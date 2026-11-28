@@ -1,5 +1,6 @@
 /** Discover Codex models through the official App Server RPC, without starting an inference turn. */
 import { withCodexCatalogRpc } from './codex-catalog-rpc.mjs';
+import { studioRuntimeCapabilities } from '../model-runtime-info.mjs';
 
 export const CODEX_PROVIDER = 'agentkit-studio-codex';
 const failure = (code, message) => Object.assign(new Error(message), { code });
@@ -14,13 +15,23 @@ export function codexModelSelection(agent, catalog) {
 
 /** Publish the App Server catalog through DSH's public LLM directory. */
 export function createCodexModelAdapter({ catalog, runtime }) {
+  // DSH's selector reads reasoning levels and compaction reads
+  // `context.contextWindow` from this adapter. Returning only id/name made
+  // every switch fail with `MODEL_SWITCH_COMPACTION_FAILED` and showed no
+  // effort levels; publish the same metadata the pi-ai adapter exposes.
+  const describe = item => {
+    const { contextWindow, reasoning } = studioRuntimeCapabilities('codex', item.resourceId);
+    return { provider: CODEX_PROVIDER, id: item.resourceId, name: item.displayName,
+      inputModalities: ['text'], context: { contextWindow }, reasoning };
+  };
   return Object.assign(Object.create(Object.getPrototypeOf(runtime)), runtime, {
     providerInfo(provider) { return { id: provider, name: 'Codex' }; },
-    async listModels(provider) { return (await catalog.list()).items.map(item => ({ provider, id: item.resourceId, name: item.displayName })); },
+    async listModels(provider) { return (await catalog.list()).items.map(item => ({ provider, id: item.resourceId, name: item.displayName,
+      contextWindow: studioRuntimeCapabilities('codex', item.resourceId).contextWindow })); },
     async resolveModel(provider, model) {
       const item = (await catalog.list()).items.find(item => item.resourceId === model);
       if (!item) throw failure('CODEX_MODEL_UNAVAILABLE', `Codex 模型不可用：${model}`);
-      return { provider, id: model, name: item.displayName };
+      return describe(item);
     },
   });
 }
