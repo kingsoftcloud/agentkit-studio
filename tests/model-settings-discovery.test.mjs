@@ -36,7 +36,8 @@ function ui(metadata, input, runtimeOptions = {}, hostOverrides = {}) {
 test('model settings auto-discover image capability, persist it and show it after reread without a checkbox', async () => {
   const view = ui({ id: 'vision', architecture: { input_modalities: ['文字', '图片'] } });
   await view.settle();
-  assert.equal(view.nodes().some(node => node.type === 'input' && node.props.type === 'checkbox'), false);
+  // 图像能力自动识别，不需要图像专用 checkbox；思考等级的档位多选是独立功能。
+  assert.equal(view.nodes().some(node => node.type === 'input' && node.props.type === 'checkbox' && !node.props['data-model-effort-level']), false);
   assert.match(view.text(), /图片/);
   await view.save();
   await view.settle();

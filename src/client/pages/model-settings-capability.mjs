@@ -2,6 +2,7 @@
  * model-settings.mjs so the section stays under the 1000-line source gate. */
 import { lookupModelCapabilities } from '../../model-capability-catalog.mjs';
 import { resolveModelBudgets } from '../../model-capabilities.mjs';
+import { STUDIO_REASONING_LEVELS } from '../../model-reasoning.mjs';
 
 /** A cloud-credential field; passwords never echo a stored value. */
 export function renderCloudField(h, { SecretInput, label, key, placeholder, type = 'text', value, onChange }) {
@@ -31,6 +32,24 @@ export function renderCapabilitySummary(h, selected) {
 /** Levels a probe found usable (accepted or confirmed), ready to write back. */
 export function applicableProbeLevels(report) {
   return (report?.outcomes || []).filter(row => row.outcome === 'accepted' || row.outcome === 'confirmed').map(row => row.level);
+}
+
+/** Toggle one level on the selected profile, preserving its preferred default. */
+export function createToggleReasoningLevel({ patchProfile, selectedIndex, selectedReasoning }) {
+  return (level, checked) => {
+    // 目录和探测都只是默认来源：档位集合可以手动校准，全部取消勾选即不启用。
+    const levels = nextReasoningLevels(Object.keys(selectedReasoning?.efforts || {}), level, checked);
+    const preferred = selectedReasoning?.defaultEffort;
+    patchProfile(selectedIndex, { reasoningLevels: levels, reasoningEfforts: levels.length > 0,
+      defaultReasoningEffort: levels.includes(preferred) ? preferred : levels.includes('high') ? 'high' : levels.at(-1) });
+  };
+}
+
+/** Manually edit the selectable set, keeping Studio's canonical level order. */
+export function nextReasoningLevels(current, level, checked) {
+  const levels = new Set(current);
+  if (checked) levels.add(level); else levels.delete(level);
+  return STUDIO_REASONING_LEVELS.filter(item => levels.has(item));
 }
 
 /** Write the probed levels into the profile as a reversible draft. */
@@ -73,7 +92,7 @@ export async function applyProfilesWithRollback({ dshModel, persistedProfiles, k
 /** Jobs for "probe all levels": only models the catalog does not describe. */
 export function createProbeAllJobs({ profiles, lookupModelCapabilities, profileKey }) {
   return profiles.map((profile, index) => ({ key: profileKey(profile, index), index, modelName: profile.modelName, connection: profile }))
-    .filter(job => job.modelName?.trim() && !lookupModelCapabilities(job.connection));
+    .filter(job => job.modelName?.trim());
 }
 
 /** "Probe all levels" runner plus the batch write-back effect. */
@@ -89,7 +108,7 @@ export function createProbeAll({ allProbe, form, lookupModelCapabilities, probeE
   const probeAllEfforts = () => {
     if (allProbe.progress) { allProbe.stop(); return; }
     const jobs = createProbeAllJobs({ profiles: form.profiles, lookupModelCapabilities, profileKey });
-    if (!jobs.length) { setMessage('所有模型都已在能力目录中，无需探测'); return; }
+    if (!jobs.length) { setMessage('没有可探测的模型'); return; }
     void allProbe.run(jobs, (job, signal) => probeEfforts(job.connection, job.modelName, signal, false));
   };
   const autoApplyJson = form.profiles.map((p, i) => allProbe.reportFor(profileKey(p, i))).filter(Boolean).map(r => JSON.stringify(r.outcomes)).join('|');

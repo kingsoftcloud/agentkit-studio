@@ -63,7 +63,7 @@ export function createUseEffortProbe({ useState, useRef, useEffect }) {
   };
 }
 
-export function renderModelEffortSettings(h, { efforts, value, levels, protocol, provisional, probing, canProbe, report, onProbe, onChange }) {
+export function renderModelEffortSettings(h, { efforts, value, levels, protocol, provisional, probing, canProbe, report, onProbe, onChange, onToggleLevel }) {
   const wire = value ? efforts[value] : '';
   const parameter = protocol === 'openai-responses' ? 'reasoning.effort' : protocol === 'anthropic-messages' ? 'output_config.effort' : 'reasoning_effort';
   const hint = probing ? '正在发送测试请求…' : [
@@ -74,9 +74,9 @@ export function renderModelEffortSettings(h, { efforts, value, levels, protocol,
     h('div', { className: 'ms-field-head' },
       h('span', { className: 'ms-label' }, '思考等级'),
       // A compact icon, not a full-height button: a 32px control here pushed the
-      // label down and misaligned this column against 模型名称. Hidden entirely
-      // once the catalog already describes the model — there is nothing to
-      // probe, so a disabled icon would only be noise.
+      // label down and misaligned this column against 模型名称. The catalog is
+      // the default source of levels; probing stays available as calibration
+      // even for catalogued models, and writes back an explicit level set.
       canProbe ? h('button', { type: 'button', className: 'ms-probe-icon', 'data-size': 'sm', onClick: onProbe,
         title: probing ? '停止探测' : '探测档位', 'aria-label': probing ? '停止探测' : '探测档位' },
         probing ? '◼' : '⟳') : null),
@@ -86,6 +86,11 @@ export function renderModelEffortSettings(h, { efforts, value, levels, protocol,
       value, disabled: probing, onChange: event => onChange(event.target.value),
     }, h('option', { value: '' }, '沿用服务默认'),
     Object.keys(efforts).map(level => h('option', { key: level, value: level }, `${REASONING_LABELS[level] || level} → ${efforts[level]}`))),
+    onToggleLevel ? h('div', { className: 'ms-effort-levels', 'data-model-effort-levels': true },
+      STUDIO_REASONING_LEVELS.map(level => h('label', { key: level, className: 'ms-effort-level' },
+        h('input', { type: 'checkbox', 'data-model-effort-level': level, checked: Boolean(efforts[level]), disabled: probing,
+          onChange: event => onToggleLevel(level, event.target.checked) }),
+        REASONING_LABELS[level] || level))) : null,
     hint ? h('span', { role: 'status', className: 'ms-hint' }, hint) : null,
     !probing && renderEffortReport(h, report));
 }

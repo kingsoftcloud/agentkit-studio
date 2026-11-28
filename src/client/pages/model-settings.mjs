@@ -3,7 +3,7 @@ import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
 import { normalizeModelEndpoint } from '../../model-endpoint.mjs';
 import { resolveModelBudgets } from '../../model-capabilities.mjs';
 import { lookupModelCapabilities, setModelCapabilityCatalog } from '../../model-capability-catalog.mjs';
-import { renderCapabilitySummary, applicableProbeLevels, createApplyProbeLevels, renderRemoveButton, saveFailureMessage, applyProfilesWithRollback, createProbeAllJobs, applyAllProbeResults, createProbeAll, renderCloudField } from './model-settings-capability.mjs';
+import { renderCapabilitySummary, applicableProbeLevels, createToggleReasoningLevel, createApplyProbeLevels, renderRemoveButton, saveFailureMessage, applyProfilesWithRollback, createProbeAllJobs, applyAllProbeResults, createProbeAll, renderCloudField } from './model-settings-capability.mjs';
 import { profileKey, headerRowId, headerRows, headerRecord, headerRowProblem, stableString, clearModelEffortRange,
   normalizedConnectionAddress, connectionIdentity, modelConnections, connectionSource, BUDGET_KEYS, budgetDraft, modelProfilePayload } from './model-settings-profiles.mjs';
 import { createModelSettingsDirectory, useModelSettingsCards } from './model-settings-directory.mjs';
@@ -729,11 +729,11 @@ export function createModelSettingsSection({
     const reasoningField = renderModelEffortSettings(h, {
       efforts: selectedReasoning.efforts, value: reasoningValue, levels: selected.reasoningLevels,
       protocol: selected.protocol, provisional: !Array.isArray(selected.reasoningLevels) && reasoningProfileFor(selected.provider).fallback,
-      probing: Boolean(effortProbe.progress), canProbe: Boolean(selected.modelName?.trim() && hostRemote.probeModelEfforts && !lookupModelCapabilities(selected)),
+      probing: Boolean(effortProbe.progress), canProbe: Boolean(selected.modelName?.trim() && hostRemote.probeModelEfforts),
       report: probeReport,
       onProbe: probeSelectedEfforts, onChange: level => patchProfile(selectedIndex, {
         reasoningEfforts: level ? true : undefined, defaultReasoningEffort: level || undefined,
-      }),
+      }), onToggleLevel: createToggleReasoningLevel({ patchProfile, selectedIndex, selectedReasoning }),
     });
 
     // 「请求预算与请求头」默认收起：只有需要覆盖网关默认值的模型才展开配置。
