@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.26 - 2026-11-29
+
+### 修复
+- Codex 与 KSXC 模型在 DSH 里切换和思考等级选择恢复正常：两个运行时适配器此前只返回模型 id 与名称，缺少 `contextWindow` 与推理元数据，切换 Codex 模型会报 `MODEL_SWITCH_COMPACTION_FAILED`，KSXC 模型则没有可选档位；现在统一按设置页的 provider 能力表发布档位，上下文窗口优先取网关上报值，缺失时回退 models.dev 目录。KSXC 的 `loadPi` 改为经包自身 exports 走 ESM 加载，不再经过 CJS 解析器，避免老运行时上 `No "exports" main defined`。
+- 模型设置支持校准思考等级：models.dev 目录里的模型也开放「探测档位」（含全部探测），探测结果写回显式 `reasoningLevels` 覆盖目录；新增档位多选，可手动编辑可选集合，全部取消勾选即不启用。
+- 同一连接的多个模型切换不再误报 `UNSUPPORTED_REASONING_EFFORT`：路由级 `reasoning` 默认值只在路由上每个模型都声明该档位时写入，宿主支持时改由各模型携带自己的 `defaultReasoningEffort`，便携运行包同样生效（#260）。
+- Windows 上锁定 profile 的普通安装不再失败：pnpm 11 记录的 virtual store 需要绝对路径，托管 profile 重建改为传绝对路径，旧构建写下的相对路径按修复项处理并重建一次（#262）。
+
+### 文档
+- 更新配置参考中的插件版本号，补充 0.0.26 版本说明；错误码参考随宿主 ESM 加载新增 `HOST_ESM_NOT_EXPORTED`。
+
 ## 0.0.25 - 2026-11-27
 
 ### 修复

@@ -1,6 +1,6 @@
 ---
 title: Release notes
-description: "From v0.0.24 through v0.0.16, what each release changes in terms you can observe — organised by \"what you will notice\", not by commit log."
+description: "From v0.0.26 through v0.0.16, what each release changes in terms you can observe — organised by \"what you will notice\", not by commit log."
 ---
 
 **Read only the part you care about.** Every entry is phrased as "what you will notice"; implementation details stay in code.
@@ -9,6 +9,7 @@ description: "From v0.0.24 through v0.0.16, what each release changes in terms y
 
 | Version | Date | In one line | Breaking |
 | --- | --- | --- | --- |
+| [0.0.26](#v0026) | 2026-11-29 | Codex and KSXC models gain thinking levels; catalogued models can be calibrated | No |
 | [0.0.25](#v0025) | 2026-11-27 | Several models on one gateway stop colliding; the catalog refresh stops leaking a timer | No |
 | [0.0.24](#v0024) | 2026-11-26 | Actionable Agent overview, richer model setup, resumable interrupted tasks | No |
 | [0.0.16](#v0016) | 2026-11-16 | Image messages survive, per-workspace Harness, in-process Harness removed | ⚠️ Yes |
@@ -17,6 +18,19 @@ description: "From v0.0.24 through v0.0.16, what each release changes in terms y
 | [0.0.13](#v0013-and-earlier) | — | Personal assistant runtime removed; Studio returns to being a generic DSH plugin | ⚠️ Yes |
 | [0.0.12](#v0013-and-earlier) | — | DSH baseline moves to `0.2.2-rc.1`; prompt prediction | Yes |
 | 0.0.11 and earlier | — | Desktop plugin alignment and cloud-instance tolerance | — |
+
+## v0.0.26
+
+### What you will notice
+
+- **Codex and KSXC models now offer thinking levels.** Switching to a Codex model used to fail outright, and KSXC models had no levels to pick; the selector now shows each model's own levels and default, and the default travels with the model you switch to.
+- **Thinking levels can be calibrated.** Catalogued models can be probed too, and the probe result overrides the catalog default; you can also edit the selectable levels by hand, including for manually named models.
+- **Switching between models on one connection is safer.** A route no longer imposes one model's default level on siblings that never declared it, so switching back no longer fails with `UNSUPPORTED_REASONING_EFFORT`.
+- **Windows fix.** Ordinary installs on a locked profile no longer fail because of a wrongly recorded virtual-store path; profiles written by the previous build rebuild once.
+
+### Upgrading
+
+There are no breaking changes.
 
 ## v0.0.25
 
