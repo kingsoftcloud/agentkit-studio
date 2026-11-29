@@ -19,11 +19,13 @@ test('artifact verification examines the native ZIP when an Actions transport ZI
   await writeFile(join(root, app, 'app.asar'), 'archive membership fixture');
   await writeFile(join(root, 'actions-artifact.zip'), 'transport container, not a native App ZIP');
   await writeFile(join(root, 'studio.dmg'), 'DMG path fixture');
-  await writeFile(join(root, 'studio.zip'), createZip([{name:app+'/app.asar',data:Buffer.from('archive membership fixture')}]));
+  await writeFile(join(root, 'studio.zip'), createZip([{name:'AgentKit Studio.app/Contents/Info.plist',data:Buffer.from('<plist><key>CFBundleShortVersionString</key><string>0.2.2-rc.1.20261129.1</string></plist>')},
+    {name:app+'/app.asar',data:Buffer.from('archive membership fixture')}]));
   await writeFile(join(root, 'studio.zip.blockmap'), gzipSync(JSON.stringify({version:'2',files:[{name:'fixture'}]})));
   const command = resolve('scripts/verify-desktop-artifact.mjs');
   assert.throws(() => execFileSync(process.execPath, [command, root], {stdio:'pipe'}), /app-update.yml/);
   await writeFile(join(root, 'studio.zip'), createZip([
+    {name:'AgentKit Studio.app/Contents/Info.plist',data:Buffer.from('<plist><key>CFBundleShortVersionString</key><string>0.2.2-rc.1.20261129.1</string></plist>')},
     {name:app+'/app.asar',data:Buffer.from('archive membership fixture')},
     {name:app+'/app-update.yml',data:Buffer.from(JSON.stringify({provider:'generic', url:'https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/feeds/mac-arm64/', channel:productChannel, updaterCacheDirName:'studio-updater'}))},
   ]));
