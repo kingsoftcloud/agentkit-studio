@@ -863,6 +863,9 @@ test('Studio creates and updates KSXC using canonical manifest receipts, without
   f.remote.DeploymentState.ObservedVersionId = f.remote.DeploymentState.DesiredVersionId;
   const ready = await f.service.refresh(creation.id);
   assert.equal(ready.status, 'READY', JSON.stringify(ready.failure));
+  const cloud = await f.service.agents.get(ready.cloudAgentId);
+  assert.equal(cloud.deployment.model, 'ksxc-preference');
+  assert.deepEqual(cloud.deployment.models, ['ksxc-preference']);
   const input = { agentId: f.input.agentId, revision: 3,
     metadata: { id: f.input.agentId, name: 'Agent', local: true, revision: 3 },
     spec: { runtime: { type: 'ksxc' }, instructions: { system: 'New behavior' }, bindings: { modelProfileId: 'ksxc-preference' } },
