@@ -14,10 +14,7 @@ const SHELL_CONFIG = [
 ];
 const TOOL_OUTCOME_INSTRUCTIONS = '只依据实际工具结果报告操作状态。工具未绑定、失败、退出码非零或结果未确认时，请明确说明。不得把失败的调用描述为成功，也不得从失败结果推断文件或内容。';
 
-function classifyError(message, credentialSource) {
-  if (credentialSource === 'environment' && /\b401\b|\b403\b|unauthorized|invalid (?:credential|token)|KSXC_EXPLICIT_AUTH_REJECTED/i.test(message)) {
-    return new KsxcRuntimeError('KSXC_EXPLICIT_AUTH_REJECTED', 'KSXC 环境变量凭据无效或已失效，请更新 Agent 的 KSXC 认证。');
-  }
+function classifyError(message) {
   if (/\b401\b|unauthorized|invalid (?:credential|token)/i.test(message)) {
     return new KsxcRuntimeError('KSXC_CONNECTION_EXPIRED', 'KSXC 企业连接已失效，请重新授权。');
   }
@@ -81,6 +78,7 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
     const directory = join(stateRoot, scope);
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const home = await mkdtemp(join(directory, 'turn-'));
+    const authorizationErrors = new WeakSet();
     try {
       await prepareKsxcHome({ home, companyConfig, companyConfigPath });
       const runtime = createAppServerRuntime({
@@ -88,7 +86,14 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
         sandbox: 'read-only', configArgs, awaitProcessExit: true,
       }, {
         id: 'ksxc', label: 'KSXC', ErrorClass: KsxcRuntimeError, command,
-        classifyError: message => classifyError(message, connection.credentialSource),
+        classifyError: message => {
+          const error = classifyError(message);
+          if (connection.verifyCredentialFailure && error && (error.code === 'KSXC_CONNECTION_EXPIRED'
+              || (error.code === 'KSXC_MODEL_FORBIDDEN' && /\b403\b/.test(message)))) {
+            authorizationErrors.add(error);
+          }
+          return error;
+        },
         verifyModel(result, model) {
           assertKsxcThreadModel(result, model);
           if (payload?.integrityVerified) input.onRuntimeVerified?.({ runtime: 'ksxc', provider: result.modelProvider,
@@ -97,6 +102,13 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
         admitModel: (catalog, model) => assertKsxcCatalogModel(ksxcCatalogModels(catalog), model),
       });
       yield* operation(runtime);
+    } catch (error) {
+      // KSXC 1.8.0 exposes the relay's HTTP status in JSON-RPC errors.
+      if (authorizationErrors.has(error) && await connection.verifyCredentialFailure(input.signal)) {
+        throw Object.assign(new KsxcRuntimeError('KSXC_EXPLICIT_AUTH_REJECTED',
+          'KSXC 环境变量凭据无效或已失效，请更新 Agent 的 KSXC 认证。'), { status: 403 });
+      }
+      throw error;
     } finally {
       await rm(home, { recursive: true, force: true, maxRetries: 3 });
     }

@@ -12,7 +12,7 @@ import { createKsxcAccounts } from '../src/host/services/ksxc-accounts.mjs';
 import { ksxcAgentPreference } from '../src/host/services/ksxc.mjs';
 import { createManagedKsxcConnectionClient } from '../src/host/services/ksxc-connection-client.mjs';
 
-async function fixture(t, { returnedModel, returnedProvider = 'ksxc', onTurn, beforeExit, onSpawn } = {}) {
+async function fixture(t, { returnedModel, returnedProvider = 'ksxc', onTurn, beforeExit, onSpawn, modelListError, verifyCredentialFailure } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'studio-ksxc-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const companyConfigPath = join(root, 'company.json');
@@ -24,7 +24,7 @@ async function fixture(t, { returnedModel, returnedProvider = 'ksxc', onTurn, be
   const runtime = createKsxcRuntime({
     commandFor: async () => ({ executable: '/fixture/ksxc', prefixArgs: [], version: '1.8.0',
       validate: async () => ({ integrityVerified: true, sha256: 'a'.repeat(64) }) }),
-    connectionFor: async ({ userId }) => ({ accountId: userId, token: userId }),
+    connectionFor: async ({ userId }) => ({ accountId: userId, token: userId, verifyCredentialFailure }),
     stateRoot: join(root, 'state'), companyConfigPath,
     env: { PATH: '/usr/bin', KSXC_AUTH_TOKEN: 'ambient-key', OTHER_SECRET: 'ambient-key' },
     spawnImpl(executable, args, options) {
@@ -46,7 +46,8 @@ async function fixture(t, { returnedModel, returnedProvider = 'ksxc', onTurn, be
           const respond = result => emit({ id: request.id, result });
           if (request.method === 'initialize') respond({ userAgent: 'fixture' });
           if (request.method === 'model/list') {
-            respond(request.params.cursor
+            if (modelListError) emit({ id: request.id, error: { code: -32603, message: modelListError } });
+            else respond(request.params.cursor
               ? { data: [{ model: options.env.KSXC_AUTH_TOKEN + '-other' }], nextCursor: null }
               : { data: [{ model: options.env.KSXC_AUTH_TOKEN }], nextCursor: 'page-2' });
           }
@@ -90,6 +91,23 @@ test('concurrent model lists use separate connections and paginate each catalog'
   await assert.rejects(Array.fromAsync(runtime.stream({ model: 'a', userId: 'b', input: 'hello' })), { code: 'KSXC_MODEL_FORBIDDEN' });
   assert.equal(events.some(event => event.method === 'thread/start'), false);
   await assert.rejects(Array.fromAsync(runtime.stream({ model: 'a', userId: 'a', modelProvider: {}, input: 'hello' })), { code: 'KSXC_MODEL_INVALID' });
+});
+
+test('ambiguous CLI errors only become a credential rejection when the relay verifies it', async t => {
+  for (const rejected of [false, true]) {
+    const signal = new AbortController().signal;
+    let probes = 0;
+    const { runtime } = await fixture(t, { modelListError: '403 Forbidden', async verifyCredentialFailure(actual) {
+      probes++;
+      assert.equal(actual, signal);
+      return rejected;
+    } });
+    await assert.rejects(runtime.listModels({ userId: 'a', signal }),
+      { code: rejected ? 'KSXC_EXPLICIT_AUTH_REJECTED' : 'KSXC_MODEL_FORBIDDEN' });
+    assert.equal(probes, 1);
+  }
+  const { runtime } = await fixture(t, { verifyCredentialFailure: () => assert.fail('Forbidden model is a local catalog result') });
+  await assert.rejects(Array.fromAsync(runtime.stream({ model: 'different', userId: 'a', input: 'hello' })), { code: 'KSXC_MODEL_FORBIDDEN' });
 });
 
 test('KSXC attests its verified binary and effective model before sending the user turn', async t => {
