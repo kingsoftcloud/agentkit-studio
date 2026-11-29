@@ -40,12 +40,13 @@ export function createDeliveryPages({
   const MoreMenu = ({ id, open, onToggle, onClose }, ...children) => h(Menu, { open, onClose, align: 'end', portal: true, compact: true, listClassName: 'studio-menu',
     anchor: Button({ size: 'sm', variant: 'ghost', 'aria-label': `更多操作 ${id}`, 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: onToggle }, '⋯') }, ...children);
 
-  function CloudDeploymentPanel({ agentId, runtime, selectedBuild, deploymentId, onBusyChange, hasCurrentBuild = Boolean(selectedBuild) }) {
+  function CloudDeploymentPanel({ agentId, runtime, selectedBuild, deploymentId, onBusyChange, building = false, hasCurrentBuild = Boolean(selectedBuild) }) {
     const [preview, setPreview] = useState(null);
     const [requestKey, setRequestKey] = useState('');
     const [records, setRecords] = useState([]);
     const [spec, setSpec] = useState('2:2');
-    const [busy, setBusy] = useState(false);
+    const [deploymentBusy, setBusy] = useState(false);
+    const busy = building || deploymentBusy;
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
     const [deleting, setDeleting] = useState('');
@@ -86,7 +87,7 @@ export function createDeliveryPages({
     useEffect(() => { setPreview(null); setRequestKey(''); setError(''); }, [inputKey]);
     useEffect(() => { setKsxcCredentials(emptyKsxcCredentials()); }, [deploymentTarget]);
     useEffect(() => { setPage(1); }, [scope, showDeleted, agentId]);
-    useEffect(() => { onBusyChange?.(busy); return () => onBusyChange?.(false); }, [busy, onBusyChange]);
+    useEffect(() => { onBusyChange?.(deploymentBusy); return () => onBusyChange?.(false); }, [deploymentBusy, onBusyChange]);
     useEffect(() => {
       let stopped = false, running = false;
       const poll = async () => {
@@ -477,7 +478,8 @@ export function createDeliveryPages({
             builds.length > historyLimit ? Button({ size: 'sm', style: { marginTop: '12px' }, onClick: () => setHistoryLimit(historyLimit + 5) }, '显示更多版本') : null) : null),
         directServerMode
           ? h(CloudDeploymentPanel, { key: `${selectedAgent}:${focusedDeploymentId || ''}`, agentId: selectedAgent,
-            runtime: currentAgent?.spec?.runtime, deploymentId: focusedDeploymentId, selectedBuild: agentLoading ? '' : selectedBuild, hasCurrentBuild, onBusyChange: setDeploymentBusy })
+            runtime: currentAgent?.spec?.runtime, deploymentId: focusedDeploymentId, selectedBuild: agentLoading ? '' : selectedBuild,
+            building: saving || agentLoading, hasCurrentBuild, onBusyChange: setDeploymentBusy })
           : h(Fragment, null, Section({ id: 'sec-deploy', 'data-delivery-section': 'deploy', number: 2, done: hasLiveDeployment && hasCurrentBuild, current: hasCurrentBuild && !hasLiveDeployment, title: '部署', className: !selectedBuild ? 'ad-step-dimmed' : undefined, meta: !selectedBuild ? '构建成功后可以部署' : undefined, help: '当前 Host 没有连接 AgentEngine Server，云端发布不可用；已构建的版本仍可导出运行包或在独立 Host 中运行。' },
             Row({ title: 'Build' }, Select({ value: selectedBuild, onChange: event => setSelectedBuild(event.target.value), disabled: directServerMode }, h('option', { value: '' }, readyBuilds.length ? '请选择 Build' : '暂无成功 Build'), readyBuilds.map(item => h('option', { key: item.id, value: item.id }, `${item.id} · Revision ${item.revision || '—'}`)))),
             Row({ title: '区域' }, Input({ value: region, onChange: event => setRegion(event.target.value), disabled: directServerMode })),
