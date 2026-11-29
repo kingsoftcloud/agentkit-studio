@@ -1,8 +1,12 @@
 /** agents operations; authentication and lifetime belong to the dispatcher. */
 import { STUDIO_DEFAULT_AUTHORING_RUNTIME } from '../../authoring-defaults.mjs';
 import { clampExecutionMode, readExecutionMode } from '../../execution-policy.mjs';
+import { KSXC_ENV_AUTH, ksxcAuthEnvironment } from '../../ksxc-auth-env.mjs';
+import { ksxcEnvironmentModels } from '../services/ksxc-auth-env.mjs';
+import { ksxcAgentPreference } from '../services/ksxc.mjs';
+import { assertKsxcCatalogModel } from '../../providers/ksxc-runtime.mjs';
 
-export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, studioBuildPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes }) {
+export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, studioBuildPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts }) {
     return async (endpoint, payload, signal) => {
         const serverClient = await serverClientPromise;
         if (endpoint === 'agents/local-delete') {
@@ -12,6 +16,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, stud
                 if (!record)
                     return { ok: false, error: { code: 'AGENT_NOT_FOUND', message: '本地 Agent 不存在', details: {} } };
                 await store.remove(String(payload.agentId));
+                ksxcAuthDrafts?.delete(record.metadata.id);
                 return { ok: true, value: { agentId: String(payload.agentId), deleted: true } };
             }
             catch (error) {
@@ -21,6 +26,16 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, stud
         if (endpoint === 'agents/create-local' || endpoint === 'agents/local-get' || endpoint === 'agents/update-local') {
             const store = await agentStorePromise;
             try {
+                const id = String(payload?.agentId || '');
+                const spec = payload?.spec;
+                const usesEnvironment = spec?.runtime?.type === 'ksxc' && spec.runtime.authMode === KSXC_ENV_AUTH;
+                let environment, catalog;
+                if (usesEnvironment) {
+                    environment = payload.ksxcCredentials === undefined && ksxcAuthDrafts?.has(id)
+                        ? ksxcAuthDrafts.get(id) : ksxcAuthEnvironment(payload.ksxcCredentials);
+                    catalog = await ksxcEnvironmentModels(serverClient, environment, signal);
+                    assertKsxcCatalogModel(catalog.items.map(({ resourceId }) => ({ id: resourceId })), ksxcAgentPreference(spec));
+                }
                 if (endpoint === 'agents/create-local') {
                     const record = await templateAuthoring.create({
                         templateSource: payload?.templateSource,
@@ -29,7 +44,8 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, stud
                         description: payload?.description || payload?.spec?.description || '',
                         spec: payload?.spec || {},
                         bindings: payload?.bindings || payload?.spec?.bindings || {},
-                    });
+                    }, { ksxcEnvironmentCatalog: catalog });
+                    if (usesEnvironment) ksxcAuthDrafts?.set(record.metadata.id, environment);
                     return { ok: true, value: { ...record, builds: [] } };
                 }
                 if (endpoint === 'agents/local-get')
@@ -39,6 +55,8 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, stud
                     spec: payload?.spec, bindings: payload?.bindings,
                     ...(payload?.expectedRevision === undefined ? {} : { expectedRevision: payload.expectedRevision }),
                 }, { assertCurrent: () => !signal?.aborted });
+                if (usesEnvironment) ksxcAuthDrafts?.set(id, environment);
+                else if (record.spec?.runtime?.authMode !== KSXC_ENV_AUTH) ksxcAuthDrafts?.delete(id);
                 return { ok: true, value: { ...record, builds: [] } };
             }
             catch (error) {

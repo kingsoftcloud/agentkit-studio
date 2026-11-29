@@ -14,7 +14,10 @@ const SHELL_CONFIG = [
 ];
 const TOOL_OUTCOME_INSTRUCTIONS = '只依据实际工具结果报告操作状态。工具未绑定、失败、退出码非零或结果未确认时，请明确说明。不得把失败的调用描述为成功，也不得从失败结果推断文件或内容。';
 
-function classifyError(message) {
+function classifyError(message, credentialSource) {
+  if (credentialSource === 'environment' && /\b401\b|\b403\b|unauthorized|invalid (?:credential|token)|KSXC_EXPLICIT_AUTH_REJECTED/i.test(message)) {
+    return new KsxcRuntimeError('KSXC_EXPLICIT_AUTH_REJECTED', 'KSXC 环境变量凭据无效或已失效，请更新 Agent 的 KSXC 认证。');
+  }
   if (/\b401\b|unauthorized|invalid (?:credential|token)/i.test(message)) {
     return new KsxcRuntimeError('KSXC_CONNECTION_EXPIRED', 'KSXC 企业连接已失效，请重新授权。');
   }
@@ -69,7 +72,7 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
     input.signal?.throwIfAborted();
     const command = await commandFor();
     const payload = await command.validate();
-    const connection = await connectionFor({ userId: input.userId, signal: input.signal });
+    const connection = await connectionFor({ userId: input.userId, agentId: input.agentId, signal: input.signal });
     if (!connection?.token || !connection?.accountId) {
       throw new KsxcRuntimeError('KSXC_CONNECTION_REQUIRED', '请先连接你自己的 KSXC 企业账号。');
     }
@@ -84,7 +87,8 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
         ...options, env: ksxcEnvironment(home, connection.token, env), inheritEnv: false, cwd: home,
         sandbox: 'read-only', configArgs, awaitProcessExit: true,
       }, {
-        id: 'ksxc', label: 'KSXC', ErrorClass: KsxcRuntimeError, command, classifyError,
+        id: 'ksxc', label: 'KSXC', ErrorClass: KsxcRuntimeError, command,
+        classifyError: message => classifyError(message, connection.credentialSource),
         verifyModel(result, model) {
           assertKsxcThreadModel(result, model);
           if (payload?.integrityVerified) input.onRuntimeVerified?.({ runtime: 'ksxc', provider: result.modelProvider,
@@ -107,8 +111,8 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
   return {
     withVerifiedModel: (id, run) => verifiedModel.run({ provider: 'ksxc', id, name: id }, run),
     verifiedModel: () => verifiedModel.getStore(),
-    async listModels({ userId, signal } = {}) {
-      for await (const models of withConnection({ userId, signal }, async function* (runtime) {
+    async listModels({ userId, agentId, signal } = {}) {
+      for await (const models of withConnection({ userId, agentId, signal }, async function* (runtime) {
         yield await list(runtime, signal);
       })) return models;
       return [];

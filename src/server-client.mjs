@@ -5,6 +5,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import aws4 from 'aws4';
 import { createCloudIdentityResolver } from './cloud-identity.mjs';
 import { createCloudEndpointPolicy } from './cloud-endpoints.mjs';
+import { publicKsxcAuthConfig } from './ksxc-auth-env.mjs';
 
 const API_VERSION = '2024-06-12';
 
@@ -99,6 +100,7 @@ function normalizeAgent(item = {}) {
   const available = ['RUNNING', 'UPDATING', 'READY', 'AVAILABLE'].includes(status);
   const systemPrompt = item.SystemPrompt ?? item.systemPrompt ?? deployment.SystemPrompt ?? deployment.systemPrompt;
   const spec = { runtime: { type: runtimeType }, bindings: { plugins } };
+  const ksxcAuth = runtimeType === 'ksxc' && publicKsxcAuthConfig(item.Advanced);
   if (typeof systemPrompt === 'string') spec.instructions = { system: systemPrompt };
   spec.description = metadata.description;
   return {
@@ -108,6 +110,7 @@ function normalizeAgent(item = {}) {
     metadata: { ...metadata, local: false }, spec,
     deployment: { ...deployment, ...(managedRuntime ? { state: status, available } : {}) }, builds: Array.isArray(item.Builds || item.builds) ? (item.Builds || item.builds) : [],
     managedRuntime,
+    ...(ksxcAuth ? { ksxcAuth } : {}),
     source: managedRuntime ? 'agentengine-managed-runtime' : 'agentengine-server',
   };
 }

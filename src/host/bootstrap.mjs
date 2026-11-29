@@ -185,14 +185,14 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
       directory: runtimeEnv.AGENTKIT_MANAGED_SESSIONS || join(runtimeEnv.AGENTKIT_HOME, 'managed-sessions'),
     })) : undefined;
   const studioStoreDir = join(runtimeEnv.AGENTKIT_HOME || join(homedir(), '.agentkit'), 'studio');
+  const ksxcAuthDrafts = new Map();
   const { createKsxcHost, KSXC_DESKTOP_USER, validateDesktopKsxcAgent } = await import('./services/ksxc.mjs');
   const ksxc = await createKsxcHost({ storeDir: studioStoreDir,
-    // Managed Hosts keep KSXC connection cache in the Agent-scoped mounted
-    // home so accepted VersionId updates and Pod restarts reuse it. Desktop
-    // Profiles continue to use the Studio store.
+    // Managed Hosts use the Agent-scoped store for their isolated runtime homes.
     ksxcStoreDir: managedRuntime ? join(runtimeEnv.AGENTKIT_USER_HOME || runtimeEnv.AGENTKIT_HOME || homedir(), '.agentkit', 'studio') : studioStoreDir,
     env: runtimeEnv,
-    credentials: ctx.get('credentials'), managedRuntime, managedResourceContext, portableRuntime });
+    credentials: ctx.get('credentials'), managedRuntime, managedResourceContext, portableRuntime,
+    authModeForAgent: async agentId => (await (await agentStorePromise).get(agentId))?.spec?.runtime?.authMode });
   if (ksxc?.accounts) ctx.effect(() => async () => {
     ksxc.accounts.close();
     await ksxc.modelAccess.close();
@@ -201,7 +201,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   let templateServices, teamTemplates;
   const services = createStudioServices(ctx, {
     env: runtimeEnv, storeDir: studioStoreDir, portableRuntime: resourceBundleRuntime, managedRuntime, managedResourceContext, cloudEndpointOptions, configurationHome, resourceAdapterFactory, hostCompatibility,
-    validateAgent: record => validateDesktopKsxcAgent(ksxc, record),
+    validateAgent: record => validateDesktopKsxcAgent(ksxc, record), ksxcAuthDrafts,
     getTemplateAuthoring: () => templateServices?.templateAuthoring, getAdmission: () => presetAdmission, getModels: () => models, getPortableBundles: () => portableBundles,
   });
   const {
@@ -824,7 +824,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     ...services, ...templateServices, studioTeams, teamTemplates, models, syncModelCredential, hostCompatibility, cloudExecutionModes,
     describeGlobalModelCredential: options => describeGlobalModelCredential({ ...options, env: runtimeEnv }),
     listCodexAgentModels, codexModels, portableBundles, getAdmission: () => presetAdmission,
-    getDshA2aControls: dshA2aControls, starHarness, ksxc,
+    getDshA2aControls: dshA2aControls, starHarness, ksxc, ksxcAuthDrafts,
   });
   const dispatch = createControlPlaneDispatcher({ bridge, serverClientPromise, routes });
   await registerControlPlaneRoutes(ctx, { ...services, models, dispatch });

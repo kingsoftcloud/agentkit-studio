@@ -78,9 +78,10 @@ test('API-created managed agents persist remote tool cards through RunAgent', as
 
 test('managed KSXC offers WPS rebind only when a rejected run has a confirmed disconnected account', async () => {
   for (const [runtime, connection, expectedActions] of [
-    ['ksxc', 'disconnected', ['RunAgent', 'GetKsxcConnection']],
-    ['ksxc', 'connected', ['RunAgent', 'GetKsxcConnection']],
-    ['ksxc', 'check-failed', ['RunAgent', 'GetKsxcConnection']],
+    ['ksxc', 'disconnected', ['RunAgent', 'GetAgent', 'GetKsxcConnection']],
+    ['ksxc', 'connected', ['RunAgent', 'GetAgent', 'GetKsxcConnection']],
+    ['ksxc', 'check-failed', ['RunAgent', 'GetAgent', 'GetKsxcConnection']],
+    ['ksxc', 'environment', ['RunAgent', 'GetAgent']],
     ['codex', 'disconnected', ['RunAgent']],
   ]) {
     const actions = [];
@@ -90,6 +91,10 @@ test('managed KSXC offers WPS rebind only when a rejected run has a confirmed di
         const action = url.pathname.split('/').at(-1);
         actions.push(action);
         if (action === 'RunAgent') return Response.json({ Code: 403, Message: '无权执行该操作', RequestId: 'run-req', Data: null });
+        if (action === 'GetAgent') return Response.json({ Code: 0, Data: {
+          Basic: { AgentId: 'ar-managed-rebind', Framework: 'ksxc' },
+          Advanced: { KsxcAuthConfig: { Configured: connection === 'environment' } },
+        } });
         assert.deepEqual(JSON.parse(init.body), {});
         if (connection === 'check-failed') return Response.json({ Code: 403, Message: '无法查询连接状态' });
         return Response.json({ Code: 0, Data: { Status: connection } });
@@ -111,6 +116,9 @@ test('managed KSXC offers WPS rebind only when a rejected run has a confirmed di
         assert.equal(chunk.reason.kind, 'error');
         assert.equal(chunk.reason.failure.code, 'KSXC_CONNECTION_REQUIRED');
         assert.match(chunk.reason.failure.message, /重新绑定 WPS/);
+      } else if (connection === 'environment') {
+        const [chunk] = await turn();
+        assert.equal(chunk.reason.failure.code, 'KSXC_EXPLICIT_AUTH_REJECTED');
       } else {
         await assert.rejects(turn, { code: 'SERVER_ACTION_FAILED', status: 403, requestId: 'run-req' });
       }

@@ -948,6 +948,15 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
         }
       } catch (error) {
         if (runtime === 'ksxc' && error?.status === 403 && !options.signal?.aborted && typeof cloudClient.action === 'function') {
+          const agent = await cloudClient.getAgent?.(agentId, { signal: options.signal }).catch(() => null);
+          if (agent?.ksxcAuth?.configured && !options.signal?.aborted) {
+            yield { type: 'finish', reason: { kind: 'error', failure: {
+              code: 'KSXC_EXPLICIT_AUTH_REJECTED',
+              message: 'KSXC 企业网关拒绝了请求。请核对 Agent 的 KSXC 认证和所选模型。',
+              status: 403,
+            } } };
+            return;
+          }
           // Server returns the same 403 for missing authorization and invalid
           // model selection. Confirm the caller's WPS status before suggesting a rebind.
           const result = await cloudClient.action('GetKsxcConnection', {}, { signal: options.signal }).catch(() => null);

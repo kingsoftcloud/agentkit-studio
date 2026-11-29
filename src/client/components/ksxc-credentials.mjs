@@ -1,0 +1,69 @@
+import { createFormKit } from './form-kit.mjs';
+
+export const emptyKsxcCredentials = () => ({ token: '', baseUrl: '', companyCode: '' });
+
+export function ksxcCredentialFields({ h, Field, Input, values, onChange, disabled = false, placeholders = {} }) {
+  const input = (field, label, properties) => Field({ label }, Input({ 'aria-label': label, value: values[field], disabled,
+    placeholder: placeholders[field], onChange: event => onChange({ ...values, [field]: event.target.value }), ...properties }));
+  return h('div', { className: 'af-stack' },
+    input('token', 'KSXC_AUTH_TOKEN', { type: 'password', autoComplete: 'new-password', spellCheck: false }),
+    input('baseUrl', 'KSXC_BASE_URL', { type: 'url', spellCheck: false }),
+    input('companyCode', 'KSXC_COMPANY_CODE', { spellCheck: false }));
+}
+
+export function createKsxcCloudAuthForm({ React, hostRemote }) {
+  const { createElement: h, useEffect, useState } = React;
+  const { Section, Field, Select, Input, Button, Note } = createFormKit({ React });
+  return function KsxcCloudAuthForm({ agentId }) {
+    const [editing, setEditing] = useState(false);
+    const [status, setStatus] = useState(null);
+    const [mode, setMode] = useState('environment');
+    const [values, setValues] = useState(emptyKsxcCredentials);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const [notice, setNotice] = useState('');
+    const [revision, setRevision] = useState(0);
+    useEffect(() => {
+      if (!editing) return;
+      const controller = new AbortController();
+      hostRemote.ksxcCloudAuth({ agentId }, controller.signal).then(result => {
+        if (controller.signal.aborted) return;
+        setStatus(result);
+      }, reason => { if (!controller.signal.aborted) setError(reason?.message || '读取 KSXC 认证状态失败。'); });
+      return () => controller.abort();
+    }, [agentId, editing, revision]);
+    if (!hostRemote.ksxcCloudAuth) return null;
+    const canSubmit = status?.ready && (mode === 'wps' || values.token.trim()
+      || status.auth?.configured && (values.baseUrl.trim() || values.companyCode.trim()));
+    const close = () => { setEditing(false); setValues(emptyKsxcCredentials()); setStatus(null); setMode('environment'); setError(''); };
+    const submit = async () => {
+      if (busy || !status?.auth) return;
+      setBusy(true); setError('');
+      try {
+        await hostRemote.ksxcCloudAuth({ agentId, expectedVersionId: status.versionId, clientToken: crypto.randomUUID(),
+          credentials: mode === 'wps' ? { clear: true } : values });
+        close();
+        setNotice('KSXC 认证更新已提交，请等待云端实例就绪。');
+      } catch (reason) {
+        setError(reason?.message || 'KSXC 认证更新失败。');
+        if (reason?.code === 'KSXC_AUTH_VERSION_CHANGED') { setStatus(null); setRevision(value => value + 1); }
+      } finally { setBusy(false); }
+    };
+    return Section({ title: 'KSXC 云端认证' },
+      editing ? h('div', { className: 'af-stack' },
+        status?.auth ? h(React.Fragment, null,
+          Note(null, status.auth.configured ? '当前使用环境变量认证。留空的网关地址和公司代码保留原值。' : '当前使用 WPS 企业账号。留空的网关地址和公司代码使用平台默认值。'),
+          Field({ label: '更新认证方式' }, Select({ 'aria-label': '更新 KSXC 认证方式', value: mode, disabled: busy, onChange: event => { setMode(event.target.value); setValues(emptyKsxcCredentials()); } },
+            h('option', { value: 'environment' }, '环境变量'),
+            status.auth.configured ? h('option', { value: 'wps' }, '切换到 WPS 企业账号') : null)),
+          mode === 'environment' ? ksxcCredentialFields({ h, Field, Input, values, onChange: setValues, disabled: busy,
+            placeholders: status.auth }) : null,
+          status.ready ? null : Button({ disabled: busy, onClick: () => setRevision(value => value + 1) }, '刷新实例状态'),
+          Button({ variant: 'primary', disabled: busy || !canSubmit, onClick: submit }, busy ? '正在提交…' : '保存 KSXC 认证'))
+          : Note(null, status ? '当前环境尚未开放此设置。' : error ? '可关闭后重新读取。' : '正在读取认证状态…'),
+        Button({ disabled: busy, onClick: close }, '关闭'),
+        error ? Note({ role: 'alert', tone: 'danger' }, error) : null)
+        : Button({ onClick: () => { setNotice(''); setEditing(true); } }, '配置 KSXC 认证'),
+      notice ? Note({ role: 'status' }, notice) : null);
+  };
+}

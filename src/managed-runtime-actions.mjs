@@ -45,7 +45,7 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
     const read = () => ksxcRuntime.listModels({ userId: owner.userId, signal });
     try { return await (managedResourceContext ? managedResourceContext.run({ headers, subjectDigest: owner.digest, signal }, read) : read()); }
     catch (error) {
-      if (['KSXC_CONNECTION_REQUIRED', 'KSXC_CONNECTION_EXPIRED', 'KSXC_MODEL_FORBIDDEN', 'KSXC_CALLER_REQUIRED',
+      if (['KSXC_CONNECTION_REQUIRED', 'KSXC_CONNECTION_EXPIRED', 'KSXC_EXPLICIT_AUTH_REJECTED', 'KSXC_MODEL_FORBIDDEN', 'KSXC_CALLER_REQUIRED',
         'KSXC_CALLER_PERMIT_REQUIRED', 'KSXC_CALLER_PERMIT_STALE', 'KSXC_RELEASE_DISABLED', 'KSXC_TARGET_VERSION_UNAVAILABLE'].includes(error?.code)) {
         throw runtimeError(error.code, error.status || 403);
       }

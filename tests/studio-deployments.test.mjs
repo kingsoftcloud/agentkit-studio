@@ -890,6 +890,38 @@ test('Studio creates and updates KSXC using canonical manifest receipts, without
   assert.equal(mismatched.failure.code, 'DEPLOYMENT_PROVENANCE_MISMATCH');
 });
 
+test('KSXC environment credentials are confirmed in memory and reach only the platform create request', async t => {
+  const f = await fixture(t, { runtime: 'ksxc', deploymentType: 'ManagedRuntime', health: false,
+    bindings: { modelProfileId: 'fixture-ksxc-model', mcpServers: [] } });
+  const token = 'ksxc-fixture-credential';
+  const environment = [{ Key: 'KSXC_AUTH_TOKEN', Value: token, IsSensitive: true },
+    { Key: 'KSXC_BASE_URL', Value: 'https://gateway.example', IsSensitive: false },
+    { Key: 'KSXC_COMPANY_CODE', Value: 'fixture-company', IsSensitive: false }];
+  const spec = { runtime: { type: 'ksxc', authMode: 'environment' }, instructions: { system: 'Fixture' },
+    bindings: { modelProfileId: 'fixture-ksxc-model' } };
+  const { id: buildId } = await f.options.build.build({ agentId: f.input.agentId, revision: 3, spec, bindings: spec.bindings });
+  const input = { ...f.input, buildId };
+  const drafts = new Map([[input.agentId, environment]]);
+  const service = createStudioDeployments({ ...f.options, ksxcAuthDrafts: drafts, serverClientPromise: Promise.resolve({
+    async action(action, payload) {
+      assert.equal(action, 'ListAgentModels');
+      assert.deepEqual(payload, { EnvironmentVariables: environment });
+      return { data: { Models: [{ id: 'fixture-ksxc-model', name: 'KSXC fixture' }] } };
+    },
+  }) });
+  const preview = await service.prepare(input);
+  assert.equal(JSON.stringify(preview).includes(token), false);
+  const request = { ...input, previewId: preview.previewId, idempotencyKey: 'ksxc-auth-fixture' };
+  await assert.rejects(service.create({ ...request, ksxcCredentials: { token: 'changed-token' } }), { code: 'DEPLOYMENT_PREVIEW_STALE' });
+  const deployment = await service.create(request);
+  await f.settled();
+  const payload = f.calls.find(([action]) => action === 'create')[1];
+  assert.deepEqual(payload.Advanced.EnvironmentVariables, environment);
+  assert.equal(payload.ManagedRuntimeConfig.Manifest.includes(token), false);
+  assert.equal(JSON.stringify(deployment).includes(token), false);
+  assert.equal(JSON.stringify(await service.get(deployment.id)).includes(token), false);
+});
+
 test('a platform-canonicalized declaration keeps managed provenance for non-KSXC runtimes', async t => {
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime',
     systemPrompt: '先确定变更范围和预期行为。\n围绕正确性与回归风险检查代码。' });

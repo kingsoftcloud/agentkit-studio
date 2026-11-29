@@ -10,6 +10,7 @@ const tokenValue = value => typeof value === 'string' && /^[^\s\x00-\x1f\x7f]{1,
 const cacheFileFor = (directory, userId) => join(directory, `${createHash('sha256').update(userId).digest('hex')}.json`);
 
 const callerErrors = new Map([
+  ['KSXC_EXPLICIT_AUTH_REJECTED', ['KSXC_EXPLICIT_AUTH_REJECTED', 'KSXC 环境变量凭据无效或已失效，请更新 Agent 的 KSXC 认证。', 403]],
   ['KSXC_ENTERPRISE_CONNECTION_REQUIRED', ['KSXC_CONNECTION_REQUIRED', '请先连接你自己的 KSXC 企业账号。', 403]],
   ['KSXC_CALLER_IDENTITY_REQUIRED', ['KSXC_CALLER_REQUIRED', '运行 KSXC 需要可验证的平台调用人。', 401]],
   ['KSXC_CALLER_PERMIT_REQUIRED', ['KSXC_CALLER_PERMIT_REQUIRED', 'KSXC 需要当前用户的托管调用许可。', 403]],
@@ -62,7 +63,8 @@ export function createManagedKsxcConnectionClient({ identity, companyConfig, env
     if (envelope?.Code !== 0 || data?.CompanyCode !== companyConfig.code || !tokenValue(data?.AuthToken)
       || typeof data?.ConnectionRef !== 'string' || !/^[a-f0-9]{64}$/.test(data.ConnectionRef)
       || typeof data.Environment !== 'string' || !data.Environment) throw unavailable();
-    return { accountId: `${data.Environment}:${data.ConnectionRef}`, token: data.AuthToken };
+    return { accountId: `${data.Environment}:${data.ConnectionRef}`, token: data.AuthToken,
+      ...(data.CredentialSource === 'environment' ? { credentialSource: 'environment' } : {}) };
   };
   getConnection.clear = clear;
   getConnection.cacheDirectory = cacheDirectory;

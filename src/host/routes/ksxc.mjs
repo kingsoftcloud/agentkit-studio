@@ -1,9 +1,22 @@
 import { KSXC_DESKTOP_USER } from '../services/ksxc.mjs';
+import { ksxcAuthEnvironment } from '../../ksxc-auth-env.mjs';
+import { ksxcEnvironmentModels, manageCloudKsxcAuth } from '../services/ksxc-auth-env.mjs';
 
-export function createKsxcRoute(ksxc, modelsChanged) {
+export function createKsxcRoute(ksxc, modelsChanged, { serverClientPromise, deploymentClientPromise, ksxcAuthDrafts } = {}) {
   return async (endpoint, payload, signal) => {
     const user = { userId: KSXC_DESKTOP_USER };
     const { releases, accounts, gatewayStatus } = ksxc || {};
+    if (endpoint === 'ksxc/environment-models') {
+      const environment = payload?.credentials === undefined && ksxcAuthDrafts?.has(payload?.agentId)
+        ? ksxcAuthDrafts.get(payload.agentId) : ksxcAuthEnvironment(payload?.credentials);
+      return { ok: true, value: await ksxcEnvironmentModels(await serverClientPromise, environment, signal) };
+    }
+    if (endpoint === 'ksxc/cloud-auth') {
+      const value = await manageCloudKsxcAuth({ client: await deploymentClientPromise,
+        agentId: payload?.agentId, credentials: payload?.credentials, clientToken: payload?.clientToken,
+        expectedVersionId: payload?.expectedVersionId, signal });
+      return { ok: true, value };
+    }
     if (endpoint === 'ksxc/status') {
       if (!releases || !accounts) return { ok: true, value: { supported: false } };
       if (payload?.gatewayOnly) {

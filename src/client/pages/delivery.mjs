@@ -2,6 +2,8 @@ import { createFormKit } from '../components/form-kit.mjs';
 import { DEPLOYMENT_ATTENTION_STATES, DEPLOYMENT_LABELS, DEPLOYMENT_POLL_STATES, deliveryDate } from '../state/deployment.mjs';
 import { BRAND as DEFAULT_BRAND, RUNTIME_LABELS as DEFAULT_RUNTIME_LABELS } from '../theme.mjs';
 import { consumeOperationsFocus } from '../operations-focus.mjs';
+import { createKsxcCloudAuthForm, emptyKsxcCredentials, ksxcCredentialFields } from '../components/ksxc-credentials.mjs';
+import { KSXC_ENV_AUTH } from '../../ksxc-auth-env.mjs';
 
 /**
  * Deployments always run on the platform's default persistent volume.
@@ -26,7 +28,9 @@ export function createDeliveryPages({
   ui: { React: { createElement: h, useEffect, useRef, useState, Fragment }, Menu, MenuItemButton, Pill, StudioPageTabs, SectionHeading, EmptyState, BRAND = DEFAULT_BRAND, RUNTIME_LABELS = DEFAULT_RUNTIME_LABELS },
   hostRemote, actions, window = globalThis.window, document = globalThis.document, setInterval = globalThis.setInterval, clearInterval = globalThis.clearInterval
 }) {
-  const { Section: FormSection, Row: FormRow, Select, Input, Button, Note: FormNote, Collapsible, Summary, Switch } = createFormKit({ React: { createElement: h } });
+  const React = { createElement: h, useEffect, useState, Fragment };
+  const { Section: FormSection, Row: FormRow, Field, Select, Input, Button, Note: FormNote, Collapsible, Summary, Switch } = createFormKit({ React });
+  const KsxcCloudAuthForm = createKsxcCloudAuthForm({ React, hostRemote });
   const Row = ({ help, title, ...props }, ...children) => FormRow({ ...props, title: help ? h('span', { title: help }, title) : title, className: 'af-row studio-srow' }, ...children);
   const Note = (props, ...children) => FormNote({ title: children.every(child => typeof child === 'string') ? children.join('') : undefined, ...props }, ...children);
   const Section = ({ number, done, current, panel = true, help, ...props }, ...children) => FormSection({ ...props,
@@ -36,7 +40,7 @@ export function createDeliveryPages({
   const MoreMenu = ({ id, open, onToggle, onClose }, ...children) => h(Menu, { open, onClose, align: 'end', portal: true, compact: true, listClassName: 'studio-menu',
     anchor: Button({ size: 'sm', variant: 'ghost', 'aria-label': `更多操作 ${id}`, 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: onToggle }, '⋯') }, ...children);
 
-  function CloudDeploymentPanel({ agentId, selectedBuild, deploymentId, onBusyChange, hasCurrentBuild = Boolean(selectedBuild) }) {
+  function CloudDeploymentPanel({ agentId, runtime, selectedBuild, deploymentId, onBusyChange, hasCurrentBuild = Boolean(selectedBuild) }) {
     const [preview, setPreview] = useState(null);
     const [requestKey, setRequestKey] = useState('');
     const [records, setRecords] = useState([]);
@@ -55,6 +59,8 @@ export function createDeliveryPages({
     const [useRecommendedImage, setUseRecommendedImage] = useState(true);
     const [recordsLoaded, setRecordsLoaded] = useState(false);
     const [recordMenu, setRecordMenu] = useState('');
+    const [ksxcCredentials, setKsxcCredentials] = useState(emptyKsxcCredentials);
+    const [ksxcCredentialRevision, setKsxcCredentialRevision] = useState(0);
     // Polling every 5s must not re-render the page when nothing changed; React
     // state updates keep the list stable across refreshes of an idle deployment.
     const recordsSignature = useRef('');
@@ -66,7 +72,9 @@ export function createDeliveryPages({
     const resources = { cpu, memoryGiB: cpu * ratio, storageGiB: DEPLOYMENT_STORAGE.storageGiB };
     // Storage is fixed now, so it no longer takes part in the "inputs changed,
     // drop the stale check" signature.
-    const inputKey = JSON.stringify([agentId, selectedBuild, spec, deploymentTarget, useRecommendedImage]);
+    const inputKey = JSON.stringify([agentId, selectedBuild, spec, deploymentTarget, useRecommendedImage, ksxcCredentialRevision]);
+    const newKsxc = deploymentTarget === 'new' && runtime?.type === 'ksxc';
+    const environmentInput = newKsxc && (ksxcCredentials.token || ksxcCredentials.baseUrl || ksxcCredentials.companyCode) ? { ksxcCredentials } : {};
     const latestInput = useRef(inputKey);
     latestInput.current = inputKey;
     const scopedRecords = records.filter(record => scope === 'all' || record.agentId === agentId);
@@ -75,7 +83,8 @@ export function createDeliveryPages({
     const currentPage = Math.min(page, pageCount);
     const otherAttention = records.filter(record => record.agentId !== agentId && DEPLOYMENT_ATTENTION_STATES.has(record.state)).length;
     const updateRecord = record => setRecords(previous => [record, ...previous.filter(item => item.id !== record.id)].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
-    useEffect(() => { setPreview(null); setRequestKey(''); setError(''); }, [agentId, selectedBuild, cpu, ratio, deploymentTarget, useRecommendedImage]);
+    useEffect(() => { setPreview(null); setRequestKey(''); setError(''); }, [inputKey]);
+    useEffect(() => { setKsxcCredentials(emptyKsxcCredentials()); }, [deploymentTarget]);
     useEffect(() => { setPage(1); }, [scope, showDeleted, agentId]);
     useEffect(() => { onBusyChange?.(busy); return () => onBusyChange?.(false); }, [busy, onBusyChange]);
     useEffect(() => {
@@ -106,7 +115,7 @@ export function createDeliveryPages({
       if (deploymentTarget !== 'new') { if (deploymentCanUpdate(targetRecord)) await inspectUpdate(targetRecord); return; }
       setBusy(true); setError(''); setPreview(null); setNotice('正在检查冻结版本、资源凭证和部署位置…');
       try {
-        const result = await hostRemote.prepareDeployment({ agentId, buildId: selectedBuild, deploymentType: 'ManagedRuntime', resources });
+        const result = await hostRemote.prepareDeployment({ agentId, buildId: selectedBuild, deploymentType: 'ManagedRuntime', resources, ...environmentInput });
         if (latestInput.current === inputKey) { setPreview(result); setRequestKey(`studio-deploy-${crypto.randomUUID()}`); }
         setNotice('');
       } catch (reason) { setError(reason?.message || '部署检查失败'); setNotice(''); }
@@ -127,8 +136,8 @@ export function createDeliveryPages({
       try {
         const record = preview.deploymentId ? await hostRemote.applyDeploymentUpdate({ ...preview, idempotencyKey: requestKey })
           : await hostRemote.createDeployment(preview.buildId, { agentId: preview.agentId, bundleId: preview.bundleId,
-          deploymentType: 'ManagedRuntime', bundleUploadId: preview.bundleUploadId, releaseId: preview.releaseId, previewId: preview.previewId, resources: preview.resources }, requestKey);
-        updateRecord(record); setPreview(null); setNotice('部署已提交，进度会自动更新。');
+          deploymentType: 'ManagedRuntime', bundleUploadId: preview.bundleUploadId, releaseId: preview.releaseId, previewId: preview.previewId, resources: preview.resources, ...environmentInput }, requestKey);
+        updateRecord(record); setPreview(null); setKsxcCredentials(emptyKsxcCredentials()); setNotice('部署已提交，进度会自动更新。');
       } catch (reason) { setError(reason?.message || '提交结果未确认，请保留当前页面并核对部署记录'); }
       finally { setBusy(false); }
     };
@@ -171,6 +180,14 @@ export function createDeliveryPages({
               SPEC_GROUPS.map(([label, options]) => h('optgroup', { key: label, label }, options.map(([value, text]) => h('option', { key: value, value }, text)))))),
         targetRecord ? Row({ title: '实例规格' }, h('span', { className: 'ad-value' }, `${targetRecord.resources?.cpu || '—'} 核 / ${targetRecord.resources?.memoryGiB || '—'} GB`)) : null,
         !targetRecord ? Row({ title: '运行镜像' }, h('span', { className: 'ad-value' }, preview?.image?.version || '检查部署后显示')) : null,
+        newKsxc ? Collapsible({ summary: 'KSXC 环境变量' },
+          Note(null, runtime.authMode === KSXC_ENV_AUTH
+            ? '留空使用创建 Agent 时暂存的凭据。重新启动 Studio 后请重新输入。'
+            : '留空使用 WPS 企业账号。填写 Token 后，留空的网关地址和公司代码使用平台默认值。'),
+          ksxcCredentialFields({ h, Field, Input, values: ksxcCredentials, disabled: busy, onChange: values => {
+            setKsxcCredentials(values); setKsxcCredentialRevision(value => value + 1);
+          } })) : null,
+        targetRecord?.runtime === 'ksxc' ? h(KsxcCloudAuthForm, { key: targetRecord.cloudAgentId, agentId: targetRecord.cloudAgentId }) : null,
         Row({ title: '对话存储', help: STORAGE_HELP, desc: '不再提供选择，实例重建后仍保留会话历史' },
           h('span', { className: 'ad-value' }, `${DEPLOYMENT_STORAGE.storageGiB} GiB 持久化云盘`,
             h('span', { className: 'ad-value-sub' }, `挂载 ${DEPLOYMENT_STORAGE.mountPath} · 按天计费`))),
@@ -460,7 +477,7 @@ export function createDeliveryPages({
             builds.length > historyLimit ? Button({ size: 'sm', style: { marginTop: '12px' }, onClick: () => setHistoryLimit(historyLimit + 5) }, '显示更多版本') : null) : null),
         directServerMode
           ? h(CloudDeploymentPanel, { key: `${selectedAgent}:${focusedDeploymentId || ''}`, agentId: selectedAgent,
-            deploymentId: focusedDeploymentId, selectedBuild: agentLoading ? '' : selectedBuild, hasCurrentBuild, onBusyChange: setDeploymentBusy })
+            runtime: currentAgent?.spec?.runtime, deploymentId: focusedDeploymentId, selectedBuild: agentLoading ? '' : selectedBuild, hasCurrentBuild, onBusyChange: setDeploymentBusy })
           : h(Fragment, null, Section({ id: 'sec-deploy', 'data-delivery-section': 'deploy', number: 2, done: hasLiveDeployment && hasCurrentBuild, current: hasCurrentBuild && !hasLiveDeployment, title: '部署', className: !selectedBuild ? 'ad-step-dimmed' : undefined, meta: !selectedBuild ? '构建成功后可以部署' : undefined, help: '当前 Host 没有连接 AgentEngine Server，云端发布不可用；已构建的版本仍可导出运行包或在独立 Host 中运行。' },
             Row({ title: 'Build' }, Select({ value: selectedBuild, onChange: event => setSelectedBuild(event.target.value), disabled: directServerMode }, h('option', { value: '' }, readyBuilds.length ? '请选择 Build' : '暂无成功 Build'), readyBuilds.map(item => h('option', { key: item.id, value: item.id }, `${item.id} · Revision ${item.revision || '—'}`)))),
             Row({ title: '区域' }, Input({ value: region, onChange: event => setRegion(event.target.value), disabled: directServerMode })),
