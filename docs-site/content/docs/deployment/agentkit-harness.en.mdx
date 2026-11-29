@@ -1,10 +1,10 @@
 ---
-title: Star Harness
-description: Star Harness as an npm plugin — its execution model, the install/upgrade/bind lifecycle, and why it must be installed before it can be selected.
+title: StarOrigin Harness
+description: StarOrigin Harness as an npm plugin — its execution model, the install/upgrade/bind lifecycle, and why it must be installed before it can be selected.
 status: new
 ---
 
-**Star Harness (`harness`) hands the entire turn to the Harness native kernel, so DSH stops running the model-and-tool loop itself.** It has exactly one published form: `@kingsoftcloud/agentkit-harness-node` installed from npm. There is no separate process and no engine address for you to write — once you have installed it on the plugin page, enabled it and bound a workspace, the Agent form starts offering Star Harness.
+**StarOrigin Harness (`harness`) hands the entire turn to the Harness native kernel, so DSH stops running the model-and-tool loop itself.** It has exactly one published form: `@kingsoftcloud/agentkit-harness-node` installed from npm. There is no separate process and no engine address for you to write — once you have installed it on the plugin page, enabled it and bound a workspace, the Agent form starts offering StarOrigin Harness.
 
 ## Execution model
 
@@ -40,7 +40,7 @@ Source: `package.json:133-135` (all three pinned, with no `^` or `~`).
 
 ## Installation and lifecycle
 
-Star Harness is driven by the **"Star Harness management"** section of the plugin page, and its five operations map onto five control endpoints:
+StarOrigin Harness is driven by the **"StarOrigin Harness management"** section of the plugin page, and its five operations map onto five control endpoints:
 
 | Operation | Endpoint | UI text |
 | --- | --- | --- |
@@ -74,14 +74,14 @@ One workspace maps to one model profile and its own isolated runtime state:
 | Rule | Behaviour | Source |
 | --- | --- | --- |
 | Absolute path required | A non-canonical absolute path → `STAR_HARNESS_INVALID_REQUEST` | `src/host/services/star-harness.mjs:212-217` |
-| No overlap | Overlap with an existing binding, the Star Harness state directory or an external Harness route → `STAR_HARNESS_WORKSPACE_CONFLICT` | `:71-72`, `:214-215` |
+| No overlap | Overlap with an existing binding, the StarOrigin Harness state directory or an external Harness route → `STAR_HARNESS_WORKSPACE_CONFLICT` | `:71-72`, `:214-215` |
 | Model must be available | The selected model profile must exist and be enabled | `:216-217` |
 | Model drift | A changed model after binding → `STAR_HARNESS_MODEL_CHANGED`; rebind | `:61-64` |
 | Missing directory | A deleted workspace shows "directory no longer valid" and stops routing | `src/client/pages/star-harness.mjs:97`, `src/host/services/star-harness.mjs:132` |
 
 ## When to choose it
 
-- You need **cross-process resume** (`resume`): of the three runtimes, only Star Harness has it.
+- You need **cross-process resume** (`resume`): of the three runtimes, only StarOrigin Harness has it.
 - You need **child tasks** (`child-tasks`) and durable receipts (`durable-receipts`): multi-role task decomposition depends on both.
 - You need tool approval as a first-class runtime capability (`tool-approval`).
 - You already run DeepSeek Harness and want the whole turn handed to the Harness kernel instead of the DSH native loop.
@@ -100,8 +100,8 @@ When none of these apply, DSH Native is simpler — see [runtime comparison](./r
 | Versions are pinned exactly | All three packages are `0.0.25`, with no floating range | `package.json:133-135` |
 | No standalone `persistence` entry | Durability is offered as `durable-receipts`, a different implementation from DSH's `persistence` | `src/runtime-contract.mjs:27` |
 
-<Callout type="warn" title="Star Harness and DSH Native own different Run ledgers">
-  Switching a runtime does not migrate Run history: old sessions keep opening on their original runtime. Star Harness Runs belong to the Harness ledger, while DSH Native Runs belong to the DSH session.
+<Callout type="warn" title="StarOrigin Harness and DSH Native own different Run ledgers">
+  Switching a runtime does not migrate Run history: old sessions keep opening on their original runtime. StarOrigin Harness Runs belong to the Harness ledger, while DSH Native Runs belong to the DSH session.
 </Callout>
 
 ## Failure shapes
@@ -114,7 +114,7 @@ When none of these apply, DSH Native is simpler — see [runtime comparison](./r
 | `STAR_HARNESS_WORKSPACE_CONFLICT` | The workspace overlaps an existing binding or the state directory | Use a non-overlapping absolute path |
 | `STAR_HARNESS_MODEL_CHANGED` | The bound model profile changed | Rebind that workspace |
 | `STAR_HARNESS_BUSY` | A task is running or a change is in flight | Wait for the task, then change version or bindings |
-| `STAR_HARNESS_CONFIG_INVALID` | The local settings file cannot be read | Inspect `settings.json` in the Star Harness state directory |
+| `STAR_HARNESS_CONFIG_INVALID` | The local settings file cannot be read | Inspect `settings.json` in the StarOrigin Harness state directory |
 | `NATIVE_ENGINE_WORKSPACE_UNAVAILABLE` | The workspace is unbound or disabled | Bind and enable the workspace first |
 | `STUDIO_NATIVE_TURN_REQUIRED` | `harness` reached the ordinary stream seam | Check whether the Host offers the whole-turn port; usually a DSH baseline mismatch |
 | `STAR_HARNESS_UNSUPPORTED` | The deployment is administrator-managed and offers no local management | Contact your administrator |

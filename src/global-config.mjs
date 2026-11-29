@@ -252,7 +252,7 @@ export function createGlobalConfiguration({ env = process.env, home = homedir(),
           dshModelRoute({ ...profile, connectionId: undefined }),
           dshModelRoute({ ...profile, connectionId: String(profile.id || '') }),
         ].includes(HARNESS_SERVICE_MODEL_PROVIDER)))
-          return Promise.reject(new ConfigurationError('模型 ID 与 Star Harness 内部路由冲突，请修改模型 ID'));
+          return Promise.reject(new ConfigurationError('模型 ID 与 StarOrigin Harness 内部路由冲突，请修改模型 ID'));
         if (value.some(profile => profile.codexApi && !['responses', 'chat-completions'].includes(profile.codexApi))) return Promise.reject(new ConfigurationError('Codex 模型接口格式无效'));
         try { value.forEach(nativeModelOptions); } catch (error) { return Promise.reject(error); }
       } else if (key === 'modelProfileKeys') {

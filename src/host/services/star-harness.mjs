@@ -10,11 +10,11 @@ import { compareStarHarnessVersions } from './star-harness-catalog.mjs';
 
 const initial = { version: null, previousVersion: null, enabled: false, bindings: [] };
 const codes = {
-  busy: () => starHarnessError('STAR_HARNESS_BUSY', 'Star Harness 正在运行任务或应用变更，请稍后重试。'),
-  closed: () => starHarnessError('STAR_HARNESS_CLOSED', 'Star Harness 管理服务已关闭。'),
-  invalid: () => starHarnessError('STAR_HARNESS_INVALID_REQUEST', 'Star Harness 操作参数无效。'),
-  notInstalled: () => starHarnessError('STAR_HARNESS_NOT_INSTALLED', '请先安装 Star Harness。'),
-  unbound: () => starHarnessError('NATIVE_ENGINE_WORKSPACE_UNAVAILABLE', '请启用 Star Harness 并在 Studio 中选择该工作区。'),
+  busy: () => starHarnessError('STAR_HARNESS_BUSY', 'StarOrigin Harness 正在运行任务或应用变更，请稍后重试。'),
+  closed: () => starHarnessError('STAR_HARNESS_CLOSED', 'StarOrigin Harness 管理服务已关闭。'),
+  invalid: () => starHarnessError('STAR_HARNESS_INVALID_REQUEST', 'StarOrigin Harness 操作参数无效。'),
+  notInstalled: () => starHarnessError('STAR_HARNESS_NOT_INSTALLED', '请先安装 StarOrigin Harness。'),
+  unbound: () => starHarnessError('NATIVE_ENGINE_WORKSPACE_UNAVAILABLE', '请启用 StarOrigin Harness 并在 Studio 中选择该工作区。'),
 };
 const contains = (parent, child) => {
   const offset = relative(parent, child);
@@ -37,7 +37,7 @@ export function createStarHarnessManager({ root, env, externalRoutes, profile, s
         || typeof row.profileId !== 'string' || typeof row.model !== 'string' || !row.model || typeof row.images !== 'boolean')) throw codes.invalid();
     configuration = found;
   } catch (error) {
-    if (error.code !== 'ENOENT') configError = starHarnessError('STAR_HARNESS_CONFIG_INVALID', 'Star Harness 的本地设置无法读取。');
+    if (error.code !== 'ENOENT') configError = starHarnessError('STAR_HARNESS_CONFIG_INVALID', 'StarOrigin Harness 的本地设置无法读取。');
   }
   const workers = new Map(), starting = new Map(), leases = new Map();
   let configuredProfiles = modelProfiles;
@@ -73,7 +73,7 @@ export function createStarHarnessManager({ root, env, externalRoutes, profile, s
   const automaticBinding = workspace => {
     if (!registeredWorkspaces().some(row => row.path === workspace)) return;
     const selected = defaultProfile(configuredProfiles);
-    return { workspace, automatic: true, profileId: selected?.id, model: selected?.modelName || 'Star Harness',
+    return { workspace, automatic: true, profileId: selected?.id, model: selected?.modelName || 'StarOrigin Harness',
       contextWindow: selected?.contextWindow, images: modelInput(selected).includes('image') };
   };
   const bindingFor = workspace => {
@@ -185,7 +185,7 @@ export function createStarHarnessManager({ root, env, externalRoutes, profile, s
       }
       catch (error) {
         applyAssets({ client: null, toolCatalog: null });
-        clientError = starHarnessError('STAR_HARNESS_RELEASE_INVALID', 'Star Harness 发行签名或文件校验失败，请在插件页安装兼容的签名版本。', { cause: error });
+        clientError = starHarnessError('STAR_HARNESS_RELEASE_INVALID', 'StarOrigin Harness 发行签名或文件校验失败，请在插件页安装兼容的签名版本。', { cause: error });
         throw clientError;
       }
     },
@@ -348,7 +348,7 @@ export function createStarHarnessManager({ root, env, externalRoutes, profile, s
         const cwd = canonicalEngineWorkspace(workspace);
         if (!cwd || typeof profileId !== 'string' || profileId.length > 128) throw codes.invalid();
         if (hasConflict(cwd) || overlaps(root, cwd) || configuration.bindings.some(row => row.workspace !== cwd && overlaps(row.workspace, cwd)))
-          throw starHarnessError('STAR_HARNESS_WORKSPACE_CONFLICT', '工作区不能与已有绑定或 Star Harness 状态目录重叠。');
+          throw starHarnessError('STAR_HARNESS_WORKSPACE_CONFLICT', '工作区不能与已有绑定或 StarOrigin Harness 状态目录重叠。');
         const available = (await settings()).modelProfiles ?? [];
         if (profileId && !available.some(item => item.id === profileId && item.enabled !== false)) throw codes.invalid();
         const selected = await profile(profileId, guard);

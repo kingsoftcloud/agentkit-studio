@@ -49,12 +49,12 @@ status: new
 | 运行时 | 界面显示 | 适合什么 |
 | --- | --- | --- |
 | `dsh-native` | DSH Native Harness | 本地原生循环，按需使用工具与资源 |
-| `harness` | Star Harness | 多角色协作与可配置的工具循环 |
+| `harness` | StarOrigin Harness | 多角色协作与可配置的工具循环 |
 | `codex` | Codex Agent | 面向代码与工程任务 |
 
 <Callout type="warn" title="运行时是不可逆选择">
   运行时的单选在编辑态被禁用，要换运行时只能新建 Agent。
-  新建时 Star Harness 会显示在选项里，但带「未开放」徽章且不可选中；编辑一个已经使用 Star Harness 的既有 Agent 时才可选（`src/client/pages/agent-form.mjs:61`、`:265-267`）。
+  新建时 StarOrigin Harness 会显示在选项里，但带「未开放」徽章且不可选中；编辑一个已经使用 StarOrigin Harness 的既有 Agent 时才可选（`src/client/pages/agent-form.mjs:61`、`:265-267`）。
 </Callout>
 
 **「下一步」什么时候可点**：Agent ID 与名称都非空。其他字段都不阻塞（`src/client/pages/agent-form.mjs:137-138`）。
@@ -75,7 +75,7 @@ status: new
 | 运行时 | 界面行为 |
 | --- | --- |
 | DSH Native Harness | 只显示「使用 DSH Native 工具循环」，无需绑定工具 |
-| Star Harness | 「按能力组调整」快捷选择 + 「高级：调整工具范围」逐项勾选 |
+| StarOrigin Harness | 「按能力组调整」快捷选择 + 「高级：调整工具范围」逐项勾选 |
 | Codex Agent | 直接列出工具选择器 |
 
 **MCP 服务**与**技能**：多选，留空表示不绑定。创建前先把 MCP Server 探测通过，否则目录里它是不可选状态，见[绑定 MCP Server](./mcp-servers.mdx)。
@@ -92,7 +92,7 @@ status: new
 
 | 运行时 | 显示 | 默认 |
 | --- | --- | --- |
-| Star Harness | 「Agent 工具约束」三选项 | `strict` |
+| StarOrigin Harness | 「Agent 工具约束」三选项 | `strict` |
 | DSH Native / Codex | 「权限：由当前运行端和 Host 管理」 | 不可改 |
 
 三个选项的含义：
@@ -122,7 +122,7 @@ status: new
 
 **记忆**——「跨会话记忆」开关默认关闭。打开后出现记忆设置面板，详见[绑定知识库与 Memory](./knowledge-memory.mdx)。
 
-**子任务角色**——仅 Star Harness 显示，用于声明多角色协作。
+**子任务角色**——仅 StarOrigin Harness 显示，用于声明多角色协作。
 
 **确认配置**——只读摘要，逐项核对 Agent ID、名称、运行时、默认模型、可用模型数量、`N Tool · N MCP · N Skill`、平台资源数量、记忆来源与模板来源。
 
@@ -138,7 +138,7 @@ status: new
 保存会写成的 spec 里有三个固定值，理解它们可以少走弯路：
 
 - `security.toolPolicy` 恒为 `deny-by-default`。
-- Star Harness 额外获得 `process:host-user`；绑定了 MCP 时再追加 `network:mcp`。
+- StarOrigin Harness 额外获得 `process:host-user`；绑定了 MCP 时再追加 `network:mcp`。
 - DSH Native 与 Codex 不追加任何权限，保持默认拒绝集。
 
 <Callout type="warn" title="编辑不会影响正在跑的会话">

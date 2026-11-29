@@ -221,8 +221,8 @@ const OPERATION_VERBS = {
 
 const OPERATION_DOMAIN_SUMMARY = {
   "star-harness": [
-    "本机 Star Harness 的安装、启用与工作区绑定。只有 Studio 宿主所有者可调用。",
-    "Local Star Harness install, enable and workspace binding. Callable by the Studio host owner only.",
+    "本机 StarOrigin Harness 的安装、启用与工作区绑定。只有 Studio 宿主所有者可调用。",
+    "Local StarOrigin Harness install, enable and workspace binding. Callable by the Studio host owner only.",
   ],
   host: [
     "Host 发现与计算机操作入口。",
@@ -654,8 +654,8 @@ const ERROR_NAMESPACE_MEANING = {
     "Skill download, authorization and runtime.",
   ],
   STAR: [
-    "本机 Star Harness 的安装、版本与工作区绑定。",
-    "Local Star Harness install, version and workspace binding.",
+    "本机 StarOrigin Harness 的安装、版本与工作区绑定。",
+    "Local StarOrigin Harness install, version and workspace binding.",
   ],
   STATELESS: ["无状态调用入参。", "Stateless call input."],
   STUDIO: ["Studio 宿主与路由。", "Studio host and routing."],
@@ -1778,8 +1778,8 @@ function pageIndex(lang) {
       "plugin-catalog",
       T("插件市场目录 Schema", "Plugin catalog schema"),
       T(
-        "DSH 索引结构、默认源与 Star Harness 签名发行",
-        "DSH index shape, default source and signed Star Harness releases",
+        "DSH 索引结构、默认源与 StarOrigin Harness 签名发行",
+        "DSH index shape, default source and signed StarOrigin Harness releases",
       ),
       T(
         `format ${data.catalog.format} · ${data.catalog.size} plugins`,
@@ -3312,10 +3312,10 @@ function pagePluginCatalog(lang) {
         `Studio serves its bundled community index at ${C(catalog.path)}. Studio adds it only when the DSH profile has no configured indexes. The DSH plugin market fetches, validates, searches and pages the index. The bundled snapshot contains ${catalog.size} plugins and is refreshed through Studio releases.`,
       ), lang),
     ),
-    secT("Star Harness 独立发行", "Independent Star Harness releases", (lang) =>
+    secT("StarOrigin Harness 独立发行", "Independent StarOrigin Harness releases", (lang) =>
       pick(T(
-        "Star Harness 管理页通过签名发布清单发现可安装的版本。Studio 校验宿主兼容性以及引擎、界面与工具目录的完整性，再激活对应版本。社区索引负责 DSH 的通用插件浏览。",
-        "The Star Harness management page discovers installable versions through a signed release manifest. Studio checks host compatibility and verifies the engine, renderer and tool catalog before activation. The community index provides general DSH plugin browsing.",
+        "StarOrigin Harness 管理页通过签名发布清单发现可安装的版本。Studio 校验宿主兼容性以及引擎、界面与工具目录的完整性，再激活对应版本。社区索引负责 DSH 的通用插件浏览。",
+        "The StarOrigin Harness management page discovers installable versions through a signed release manifest. Studio checks host compatibility and verifies the engine, renderer and tool catalog before activation. The community index provides general DSH plugin browsing.",
       ), lang),
     ),
     entrySection(
@@ -3323,7 +3323,7 @@ function pagePluginCatalog(lang) {
         ["内置索引", "Bundled index", catalog.file],
         ["索引生成和校验", "Index generation and validation", "scripts/build-plugin-market-index.mjs"],
         ["Host 索引路由", "Host index route", "src/host/routes/plugin-market-index.mjs"],
-        ["Star Harness 签名发行", "Signed Star Harness releases", "src/host/services/star-harness-release.mjs"],
+        ["StarOrigin Harness 签名发行", "Signed StarOrigin Harness releases", "src/host/services/star-harness-release.mjs"],
       ],
       testsFor("src/plugin-market.mjs", "src/host/routes/plugin-market-index.mjs", "src/host/services/star-harness-release.mjs"),
     ),
@@ -3332,8 +3332,8 @@ function pagePluginCatalog(lang) {
     lang,
     ["插件市场目录 Schema", "Plugin catalog schema"],
     [
-      `DSH 插件索引 format ${catalog.format}，当前内置 ${catalog.size} 个社区插件。另见 Star Harness 签名发行入口。`,
-      `DSH plugin index format ${catalog.format} with ${catalog.size} bundled community plugins, plus the signed Star Harness release entry point.`,
+      `DSH 插件索引 format ${catalog.format}，当前内置 ${catalog.size} 个社区插件。另见 StarOrigin Harness 签名发行入口。`,
+      `DSH plugin index format ${catalog.format} with ${catalog.size} bundled community plugins, plus the signed StarOrigin Harness release entry point.`,
     ],
     sections,
   );

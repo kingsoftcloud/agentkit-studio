@@ -22,7 +22,7 @@ status: new
 | 自动化 | [自动化与调度](./automation.mdx) | 按时间或事件触发运行 | 已部署的 Agent |
 | 接入 | [渠道（Channels）](./channels.mdx) | 从外部消息入口触发 Agent | 已部署的 Agent |
 | 观测 | [可观测性（OTel）](./observability.mdx) | 用 OpenTelemetry 采集运行轨迹 | 已部署的 Agent |
-| 运行时 | [安装、升级与绑定 Star Harness](./star-harness.mdx) | `harness` 从「未启用」变成可创建 | Node.js 与 npm 可用 |
+| 运行时 | [安装、升级与绑定 StarOrigin Harness](./star-harness.mdx) | `harness` 从「未启用」变成可创建 | Node.js 与 npm 可用 |
 
 ## 创建表单的三步
 
@@ -58,17 +58,17 @@ status: new
 | --- | --- | --- |
 | 新建 Agent 的运行时 | `dsh-native`（界面显示 DSH Native Harness） | `src/authoring-defaults.mjs:4` |
 | 可选运行时集合 | `dsh-native` / `harness` / `codex` | `src/client/theme.mjs:26` |
-| 运行时显示名 | DSH Native Harness / Star Harness / Codex Agent | `src/client/theme.mjs:28-33` |
+| 运行时显示名 | DSH Native Harness / StarOrigin Harness / Codex Agent | `src/client/theme.mjs:28-33` |
 | Agent 工具约束 | `strict` | `src/client/pages/agent-form.mjs:54` |
 | 执行策略 | `workspace-write` | `src/execution-policy.mjs:10` |
 | 记忆写入方式 | 新建 `explicit_only`，编辑 `candidate` | `src/client/state/agent-memory-config.mjs:76` |
 | 记忆写入开关 | `shadow`（只评估不写入） | `src/client/state/agent-memory-config.mjs:33` |
 | 默认模型凭证名 | `AGENTKIT_MODEL_API_KEY` | `src/client/dsh/model-bridge.mjs:17` |
 
-<Callout type="warn" title="Star Harness 要先安装并绑定工作区">
-  三种运行时里只有 Star Harness 是可插拔的：插件页装好、启用、并绑定一个工作区之后，
+<Callout type="warn" title="StarOrigin Harness 要先安装并绑定工作区">
+  三种运行时里只有 StarOrigin Harness 是可插拔的：插件页装好、启用、并绑定一个工作区之后，
   创建 Agent 时才会提供它（`creatableRuntime`，`src/client/pages/agent-form.mjs:78`）。
-  见[安装、升级与绑定 Star Harness](./star-harness.mdx)。
+  见[安装、升级与绑定 StarOrigin Harness](./star-harness.mdx)。
 </Callout>
 
 ## 每页的结构约定

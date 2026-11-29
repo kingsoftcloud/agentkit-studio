@@ -31,11 +31,11 @@
 ### 新功能
 - Studio 总览升级为可继续工作的 Agent 工作台：展示最近 Agent、24 小时运行指标与记录、待执行自动化和工作区状态；零 Agent 时改用创建与三步入门布局，不再堆叠空统计。
 - 总览直接支持进入 Agent 对话，缺少模型凭证或没有可用模型时提供配置引导；模型设置、首次配置流程和能力目录同步完善，支持模型上下文窗口、视觉能力、推理档位及连接名称展示。
-- 选模菜单与模型目录可展示 RouteMind 提供的模型评分、雷达图和相对价格；Star Harness 插件详情复用原生组件，支持签名版本、升级与回退。
+- 选模菜单与模型目录可展示 RouteMind 提供的模型评分、雷达图和相对价格；StarOrigin Harness 插件详情复用原生组件，支持签名版本、升级与回退。
 - KSXC 网关不可达时隐藏内部运行时入口，网络恢复后自动还原；既有 KSXC Agent 保留编辑和模型绑定。
 
 ### 修复
-- 中断的 Star Harness 任务可从原 Run 与事件游标续跑，避免重复执行已完成的工具调用；原生自动化与 Runtime Responses 继续保留 TokenUsage 统计，并覆盖持续网关故障后的恢复。
+- 中断的 StarOrigin Harness 任务可从原 Run 与事件游标续跑，避免重复执行已完成的工具调用；原生自动化与 Runtime Responses 继续保留 TokenUsage 统计，并覆盖持续网关故障后的恢复。
 - ManagedRuntime 部署改为比较解析后的运行声明，不再因 JS 与 Python YAML 序列化差异误判来源不一致；真正发生漂移时进入 `ACTION_REQUIRED`，而不是永久停在「准备实例」。
 - 修复 KSXC 设置首屏空白、首次模型引导重复弹出、模型预算保存误报及目录探测结果写回等问题。
 
@@ -48,8 +48,8 @@
 - 从源码 checkout 加载 Studio 时，公共 Host 模块改从正在运行的 Host 入口解析：`@deepseek-ai/dsh-app-boot` 不再因不在 Studio 依赖图里而抛错，`dsh-llm` 也不再解析到第二份副本，`STUDIO_HOST_INCOMPATIBLE: DSH baseline` 误判消失。
 - Anthropic 网关版本路径归一化补齐：本地 runtime 调用、Codex loopback proxy 和诊断 probe 不再把 `/messages` 直接拼到 `https://api.deepseek.com/anthropic` 上。
 - 模型 transport follow-up：Anthropic Messages 协议、Codex commentary phase、DSH 凭证先写再启路由、legacy binding 不再拖掉整个模型的上下文窗口、不可读的 session header 回落到原 stream。
-- Star Harness 与 Studio 解耦：生产路径不再打包 Harness 实现，改走签名插件通道；插件更新和重启保留 workspace 模型选择与原对话。
-- 打包镜像的 Star Harness release 改从安装目录旁的共享目录解析，离线 smoke 与 Agent 首次启动都能找到已验签的 release。
+- StarOrigin Harness 与 Studio 解耦：生产路径不再打包 Harness 实现，改走签名插件通道；插件更新和重启保留 workspace 模型选择与原对话。
+- 打包镜像的 StarOrigin Harness release 改从安装目录旁的共享目录解析，离线 smoke 与 Agent 首次启动都能找到已验签的 release。
 
 ## 0.0.22 - 2026-11-20
 
@@ -57,13 +57,13 @@
 
 ## 0.0.21 - 2026-11-20
 
-- 修复桌面端校验 Star Harness 发布签名失败的问题，插件页可安装和升级到签名验证通过的 0.0.27，同时更新引擎与界面。
-- 修复 Star Harness 在桌面端批准终端命令后丢失执行回执的问题。
+- 修复桌面端校验 StarOrigin Harness 发布签名失败的问题，插件页可安装和升级到签名验证通过的 0.0.27，同时更新引擎与界面。
+- 修复 StarOrigin Harness 在桌面端批准终端命令后丢失执行回执的问题。
 
 ## 0.0.20 - 2026-11-19
 
-- 支持从 Star Harness 插件页安装和升级到 0.0.26，包含子任务结果、角色配色和验收标签修复。
-- Star Harness 插件验证发布签名和兼容性，一次升级或回退同版本的引擎与任务界面。
+- 支持从 StarOrigin Harness 插件页安装和升级到 0.0.26，包含子任务结果、角色配色和验收标签修复。
+- StarOrigin Harness 插件验证发布签名和兼容性，一次升级或回退同版本的引擎与任务界面。
 
 
 ## 0.0.19 - 2026-11-19
@@ -137,7 +137,7 @@
 
 ## 0.0.16 - 2026-11-17
 
-- Star Harness 使用 Studio 随包发布的固定摘要校验运行时及其依赖，通过校验后再启动。插件只接管已绑定的工作区。
+- StarOrigin Harness 使用 Studio 随包发布的固定摘要校验运行时及其依赖，通过校验后再启动。插件只接管已绑定的工作区。
 
 - 流式 Action（`RunAgent` 等 SSE 接口）不再把「HTTP 200 + JSON 错误信封」当成事件流：网关在流式接口上返回 `{ Code, RequestId, Error }`（例如 `Code: 409` 运行时就绪）或非 `text/event-stream` 的响应时，客户端按真实状态码与 `requestId` 抛出 `AgentEngineError`（429 → `SERVER_RATE_LIMITED`，信封错误 → `SERVER_ACTION_FAILED`，其余 → `SERVER_INVALID_RESPONSE`），界面显示真实原因而不是 SSE 解析失败或卡住；未带 content-type 的响应保持原有行为，KOP inner-account 403 回退不变。
 
@@ -170,7 +170,7 @@
 - 部署面展示冻结运行时镜像 tag：部署记录的 meta 行与详情显示镜像 tag，更新检查预览拆成当前镜像与目标镜像（tag + digest），只改展示不改部署行为。
 - MCP 资源页的「认证 Header / 环境变量凭证」改为可折叠的进阶区块：默认收起，识别到自定义 Header 时自动展开；仍可直接填 Header 名称与凭证名称添加凭证行。JSON 输入框随内容自动增高，多服务配置不再挤在 5 行里。
 - 修复浅色主题下主按钮 hover 时文字不可见：全局 hover 规则不再把白色标签的主按钮改成浅色底，`.sq-btn.primary` 等类样式按钮与凭据引导弹窗一并覆盖；禁用态主按钮的标签改用次要文字色。
-- 新建 Agent 默认运行时改为 DSH Native，并在创建流程中暂时隐藏 Star Harness（编辑既有 Star Harness Agent 不受影响），待该运行时稳定后再开放创建。
+- 新建 Agent 默认运行时改为 DSH Native，并在创建流程中暂时隐藏 StarOrigin Harness（编辑既有 StarOrigin Harness Agent 不受影响），待该运行时稳定后再开放创建。
 - Studio 界面按 DSH 设计系统统一：Agent 表单改用共享表单原语并合并为三步（运行时在绑定能力之前选择，切换不再静默重置已绑工具），Agent 列表入口页改为分段控件加「更多创建方式」菜单，资源库、交付与运行中心等页面统一 DSH 设计 token；macOS 图标按 Apple 824px 网格留白，Windows 使用全出血图标。
 - 桌面端本地 Host 认证与 Chromium 隔离，并用 bundled pnpm 恢复插件 profile；专家分组以原生 DSH team 运行，冷启动 team 保留 native lead；Codex reasoning 与托管会话正确渲染；预留 native team 工具与默认模型；Agent 会话绑定到作用域 preset；恢复打包技能与托管运行时管理。
 - 保留被拒绝的上游请求的诊断信息（原始 name、数字 code、受限 message 与调用点），run 失败在 code 归一化前记录原始信息；长 AbortSignal 截止时间在进程入口与创建时追踪并记录 abort 来源；组合后的 Agent preset 日志让 bash 超时能点出具体工具。CI 的 mounted Studio Native Host proof 改为非门禁项。

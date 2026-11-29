@@ -11,14 +11,14 @@ function savedSelection(path) {
     throw Error('Invalid release selection');
   } catch (cause) {
     if (cause.code === 'ENOENT') return undefined;
-    throw starHarnessError('STAR_HARNESS_SELECTION_INVALID', '无法读取此部署使用的 Star Harness 版本。', { cause });
+    throw starHarnessError('STAR_HARNESS_SELECTION_INVALID', '无法读取此部署使用的 StarOrigin Harness 版本。', { cause });
   }
 }
 
 export async function startInstalledStarHarness({ releaseVersion, installerEnv, ...options },
   { createReleases = createStarHarnessReleases, start = startStarHarness } = {}) {
   if (releaseVersion !== undefined && !starHarnessVersion(releaseVersion))
-    throw starHarnessError('STAR_HARNESS_RELEASE_INVALID', 'Star Harness 版本无效。');
+    throw starHarnessError('STAR_HARNESS_RELEASE_INVALID', 'StarOrigin Harness 版本无效。');
   // A packaged image ships one reviewed release next to the installation and
   // points every state root at it. The state root itself cannot hold it: the
   // bundle launcher requires an empty first-run directory, and an Agent update
@@ -48,9 +48,9 @@ export async function startInstalledStarHarness({ releaseVersion, installerEnv, 
       try { version = await releases.latest(options.signal); }
       catch (cause) {
         options.signal?.throwIfAborted();
-        throw starHarnessError('STAR_HARNESS_RELEASE_UNAVAILABLE', '首次启动需要预装签名的 Star Harness 或连接发行渠道。', { cause });
+        throw starHarnessError('STAR_HARNESS_RELEASE_UNAVAILABLE', '首次启动需要预装签名的 StarOrigin Harness 或连接发行渠道。', { cause });
       }
-      if (!version) throw starHarnessError('STAR_HARNESS_RELEASE_UNAVAILABLE', '发行渠道未提供兼容的签名 Star Harness。');
+      if (!version) throw starHarnessError('STAR_HARNESS_RELEASE_UNAVAILABLE', '发行渠道未提供兼容的签名 StarOrigin Harness。');
     }
     options.signal?.throwIfAborted();
     packageDirectory ??= await releases.install(version, options.signal);
