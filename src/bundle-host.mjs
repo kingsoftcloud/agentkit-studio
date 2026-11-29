@@ -187,11 +187,11 @@ export async function prepareBundleHost({ archive, state, installation, env = pr
 export async function startBundleHarness(plan, { env = process.env, signal } = {}) {
   if (env.AGENTKIT_BUNDLE_STAR_HARNESS !== '1') return null;
   const zip = await archiveBytes(join(plan.env.AGENTKIT_HOME, 'portable-bundle.zip'));
-  if (sha256(zip) !== plan.identity.sha256) fail('BUNDLE_HOST_DIGEST_MISMATCH', 'Star Harness 绑定需要已校验的运行包');
+  if (sha256(zip) !== plan.identity.sha256) fail('BUNDLE_HOST_DIGEST_MISMATCH', 'StarOrigin Harness 绑定需要已校验的运行包');
   const { manifest, definition } = verifyPortableBundle(zip);
   if (definition.spec.runtime.type !== 'harness') return null;
   const profile = manifest.resources.profiles.find(item => item.default);
-  if (!profile) fail('PORTABLE_MODEL_MISSING', 'Star Harness 需要已冻结的默认模型');
+  if (!profile) fail('PORTABLE_MODEL_MISSING', 'StarOrigin Harness 需要已冻结的默认模型');
   const { startInstalledStarHarness } = await import('./installed-star-harness.mjs');
   const worker = await startInstalledStarHarness({ releaseVersion: env.AGENTKIT_STAR_HARNESS_VERSION,
     installerEnv: { ...plan.env, PATH: env.PATH ?? plan.env.PATH }, workspaceRoot: plan.cwd,

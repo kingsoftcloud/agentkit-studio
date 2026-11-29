@@ -46,7 +46,7 @@ A missing element returns `TEMPLATE_SOURCE_INVALID` asking you to choose the tem
 
 ### Memory write policy
 
-Enabling long-term memory requires choosing a memory store first, otherwise `TEMPLATE_MEMORY_REQUIRED`. The write mode defaults to `explicit_only`; the local default provider (Star Harness with no cloud memory bound) additionally allows `off` and `candidate`, while any other provider allows only `candidate` and `explicit_only`. Any other value returns `TEMPLATE_MEMORY_POLICY_INVALID`. Note that `off` is legal only under the local default provider — it is a property of the provider, not of an "enabled" flag.
+Enabling long-term memory requires choosing a memory store first, otherwise `TEMPLATE_MEMORY_REQUIRED`. The write mode defaults to `explicit_only`; the local default provider (StarOrigin Harness with no cloud memory bound) additionally allows `off` and `candidate`, while any other provider allows only `candidate` and `explicit_only`. Any other value returns `TEMPLATE_MEMORY_POLICY_INVALID`. Note that `off` is legal only under the local default provider — it is a property of the provider, not of an "enabled" flag.
 
 ## Team templates
 
@@ -61,7 +61,7 @@ The team template contract is `agentkit.studio.team-template/v1`, and it validat
 | First role | Must be named `lead` | `TEAM_TEMPLATE_ROLE_INVALID` |
 | Role name | `^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`, unique, never `lead` | `TEAM_TEMPLATE_ROLE_INVALID` |
 | Role source | Must lock `id`, `version`, and `digest` | `TEAM_TEMPLATE_ROLE_SOURCE_INVALID` |
-| Role runtime | DSH Native or Star Harness only | `TEAM_TEMPLATE_RUNTIME_UNSUPPORTED` |
+| Role runtime | DSH Native or StarOrigin Harness only | `TEAM_TEMPLATE_RUNTIME_UNSUPPORTED` |
 | Role nesting | May not declare an ordinary subagent | `TEAM_TEMPLATE_NESTED_TEAM_UNSUPPORTED` |
 | Role blueprint | Must carry system instructions and valid resource bindings | `TEAM_TEMPLATE_ROLE_SPEC_INVALID` |
 | Placeholder model | Names such as `one-team-model` are not real models | `TEAM_TEMPLATE_MODEL_INVALID` |
@@ -83,7 +83,7 @@ A team run maps one immutable blueprint onto a native DSH team run. It owns a **
 | Member count | 1–8 |
 | Concurrent task limit | 256 |
 | Single message limit | 65536 bytes |
-| Member runtime | Local DSH Native or Star Harness only |
+| Member runtime | Local DSH Native or StarOrigin Harness only |
 | Task text limit | 32000 characters |
 
 Members must run locally, because cloud members and Codex members are not connected yet — going beyond returns `TEAM_AGENT_UNSUPPORTED` with "choose a local DSH Native or Harness expert".
@@ -121,7 +121,7 @@ Summon is interruptible: cancelling returns `TEMPLATE_CANCELLED`, an interrupted
 | Produces | One agent | One team definition plus team runs |
 | Roles | None | 2–9 template roles / 1–8 run members |
 | Session structure | An independent session | A root session plus child sessions |
-| Allowed runtimes | Whatever the template declares | DSH Native and Star Harness only |
+| Allowed runtimes | Whatever the template declares | DSH Native and StarOrigin Harness only |
 | Referencing an ordinary agent | Not applicable | Forbidden |
 | Edit impact | Produces a new revision | Produces a new team revision |
 | Reproducibility via | `digest` | `digest` plus each role's `id`/`version`/`digest` |

@@ -68,11 +68,11 @@ A complete run identity needs all five fields: `agentId`, `revision`, `buildId`,
 | Value | UI name | Creatable | Execution model |
 | --- | --- | --- | --- |
 | `dsh-native` | DSH Native Harness | Yes (default for new agents) | `native` |
-| `harness` | Star Harness | Conditionally: installed + enabled + a usable workspace | `native-kernel` |
+| `harness` | StarOrigin Harness | Conditionally: installed + enabled + a usable workspace | `native-kernel` |
 | `codex` | Codex Agent | Yes | `codex-app-server` |
 | `ksxc` | KSXC | When an approved release is installed and enabled | `ksxc-app-server` |
 
-Star Harness is the only pluggable one of the three: it is delivered as npm packages from ksadk-harness and only appears in the creation form once it is installed and bound to a workspace. See [the three runtimes](./runtimes.mdx).
+StarOrigin Harness is the only pluggable one of the three: it is delivered as npm packages from ksadk-harness and only appears in the creation form once it is installed and bound to a workspace. See [the three runtimes](./runtimes.mdx).
 
 ## Five bindable resource kinds
 

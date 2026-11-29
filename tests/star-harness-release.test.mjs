@@ -26,7 +26,7 @@ test('the Studio bootstrap, plugin installer and tool catalog import without Har
       return next(specifier, context);
     } });
     const { createStarHarnessManager } = await import(process.argv[1]);
-    if (typeof createStarHarnessManager !== 'function') throw Error('Missing Star Harness manager');
+    if (typeof createStarHarnessManager !== 'function') throw Error('Missing StarOrigin Harness manager');
     const { nativeLocalToolContract } = await import(process.argv[2]);
     if (nativeLocalToolContract('read_workspace_file')?.executor !== 'builtin') throw Error('Missing legacy catalog');
     const { mountStudioHost } = await import(process.argv[3]);
@@ -77,7 +77,7 @@ async function installFixture(t, modifiedDependency) {
   return { manager, releases, directory, probes: () => probed };
 }
 
-test('Star Harness verifies signed files and dependencies before the first probe', async t => {
+test('StarOrigin Harness verifies signed files and dependencies before the first probe', async t => {
   const fixture = await installFixture(t, true);
   await assert.rejects(fixture.manager.install(version), { code: 'STAR_HARNESS_RELEASE_INVALID' });
   assert.equal(fixture.probes(), 0);
@@ -102,7 +102,7 @@ test('an unsigned cached installation cannot start or be reinstalled without rel
   assert.ok(await readFile(join(fixture.directory, version, 'node_modules', STAR_HARNESS_PACKAGE, 'entry.mjs')));
 });
 
-test('Star Harness rechecks cached release bytes before launching and repairs invalid installs', async t => {
+test('StarOrigin Harness rechecks cached release bytes before launching and repairs invalid installs', async t => {
   const fixture = await installFixture(t, false);
   await fixture.manager.install(version);
   assert.equal(fixture.probes(), 1);
@@ -115,7 +115,7 @@ test('Star Harness rechecks cached release bytes before launching and repairs in
   assert.equal(await readFile(entry, 'utf8'), original);
 });
 
-test('Star Harness status accepts a null payload and verifies stored configuration', async t => {
+test('StarOrigin Harness status accepts a null payload and verifies stored configuration', async t => {
   const root = await mkdtemp(join(tmpdir(), 'studio-star-route-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const options = { root, externalRoutes: new Map(), settings: async () => ({}) };
@@ -203,7 +203,7 @@ test('the release catalog follows the installed version and survives a registry 
   assert.deepEqual(rolledBack.releaseVersions.map(row => row.action), ['upgrade', 'current', 'history']);
 });
 
-test('Star Harness changes automatic model bindings without replacing a leased worker', async t => {
+test('StarOrigin Harness changes automatic model bindings without replacing a leased worker', async t => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'studio-star-model-')));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const root = join(directory, 'manager'), workspace = join(directory, 'workspace');

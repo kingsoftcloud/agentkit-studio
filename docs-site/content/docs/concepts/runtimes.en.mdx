@@ -4,7 +4,7 @@ description: A runtime type decides whose execution model serves a run. The four
 status: new
 ---
 
-**A runtime type (`runtime.type`) decides whose execution model serves a run. Studio supports DSH Native, Star Harness, Codex, and KSXC** (`STUDIO_RUNTIME_TYPES` in `src/runtime-contract.mjs:6`).
+**A runtime type (`runtime.type`) decides whose execution model serves a run. Studio supports DSH Native, StarOrigin Harness, Codex, and KSXC** (`STUDIO_RUNTIME_TYPES` in `src/runtime-contract.mjs:6`).
 
 This page covers each runtime's ownership and capabilities, what has to be true before each one is selectable, and the execution-policy layer that constrains what a run may write.
 
@@ -14,37 +14,37 @@ Reading a runtime as "a different model backend" runs into an immediate contradi
 
 | What you want to do | What it requires |
 | --- | --- |
-| Replay a past run | The runtime supports `replay` (Codex and DSH Native do; Star Harness does not) |
-| Have the agent split out child tasks | The runtime supports `child-tasks` (Star Harness only) |
-| Resume an unfinished turn from history | The runtime supports `resume` (Star Harness only) |
+| Replay a past run | The runtime supports `replay` (Codex and DSH Native do; StarOrigin Harness does not) |
+| Have the agent split out child tasks | The runtime supports `child-tasks` (StarOrigin Harness only) |
+| Resume an unfinished turn from history | The runtime supports `resume` (StarOrigin Harness only) |
 | Deploy the agent as a resident managed runtime | The runtime is deployable (DSH Native, Codex and a published KSXC release) |
 
 Choosing a runtime is therefore not a style preference; it decides what you can do later. **The runtime is locked at creation and cannot be changed** — switching runtimes means creating a new agent.
 
-## Star Harness must be installed first
+## StarOrigin Harness must be installed first
 
-Star Harness is installed from the plugin page. It is delivered as three npm packages (`@kingsoftcloud/agentkit-harness-core` / `-node` / `-ui`, currently `0.0.25`), and Studio depends on them one-way — they do not depend on Studio in return.
+StarOrigin Harness is installed from the plugin page. It is delivered as three npm packages (`@kingsoftcloud/agentkit-harness-core` / `-node` / `-ui`, currently `0.0.25`), and Studio depends on them one-way — they do not depend on Studio in return.
 
 | Runtime | Ready when | What you see before that |
 | --- | --- | --- |
 | `dsh-native` | Ready with Studio | — |
 | `codex` | The official Codex plugin is installed and enabled | Run targets shows "Provider not registered" and creation will not offer it |
-| `harness` | Installed on the plugin page + enabled + at least one usable workspace | Run targets shows "Not enabled", and the creation button is disabled with "Install and enable Star Harness on the plugin page" |
+| `harness` | Installed on the plugin page + enabled + at least one usable workspace | Run targets shows "Not enabled", and the creation button is disabled with "Install and enable StarOrigin Harness on the plugin page" |
 
-The check is `canCreate` from `starHarnessStatus()` (`creatableRuntime` in `src/client/pages/agent-form.mjs:78`). For the full procedure see [Install, upgrade, and bind Star Harness](../guides/star-harness.mdx).
+The check is `canCreate` from `starHarnessStatus()` (`creatableRuntime` in `src/client/pages/agent-form.mjs:78`). For the full procedure see [Install, upgrade, and bind StarOrigin Harness](../guides/star-harness.mdx).
 
-**The runtime is locked at creation and cannot be changed** — switching runtimes means creating a new agent. Editing an existing Star Harness agent is unaffected by the install state, because `creatableRuntime` admits `editing`.
+**The runtime is locked at creation and cannot be changed** — switching runtimes means creating a new agent. Editing an existing StarOrigin Harness agent is unaffected by the install state, because `creatableRuntime` admits `editing`.
 
-<Callout type="warn" title="Star Harness has two retired aliases">
-  Historical documentation also called Star Harness "AgentKit Harness" and "Native Harness". **Both are retired.** Write **Star Harness** (`harness`).
+<Callout type="warn" title="StarOrigin Harness has two retired aliases">
+  Historical documentation also called StarOrigin Harness "AgentKit Harness" and "Native Harness". **Both are retired.** Write **StarOrigin Harness** (`harness`).
 </Callout>
 
 ## The four runtimes
 
-| Item | DSH Native | Star Harness | Codex | KSXC |
+| Item | DSH Native | StarOrigin Harness | Codex | KSXC |
 | --- | --- | --- | --- | --- |
 | Value | `dsh-native` | `harness` | `codex` | `ksxc` |
-| UI name | DSH Native Harness | Star Harness | Codex Agent | KSXC |
+| UI name | DSH Native Harness | StarOrigin Harness | Codex Agent | KSXC |
 | Execution owner | DSH itself | The KSADK Harness native kernel | The Codex App Server adapter inside Studio | The KSXC App Server adapter inside Studio |
 | Execution model | `native` | `native-kernel` | `codex-app-server` | `ksxc-app-server` |
 | Contract | `agentkit.studio.runtime/v1` | The DSH native turn contract | `studio.codex.adapter/v1` | `studio.ksxc.adapter/v1` |
@@ -62,7 +62,7 @@ Open KSXC in Studio Settings to select, install, and enable an approved release.
 
 ## Capability matrix
 
-| Capability | DSH Native | Star Harness | Codex | KSXC |
+| Capability | DSH Native | StarOrigin Harness | Codex | KSXC |
 | --- | :---: | :---: | :---: | :---: |
 | `session` | ✅ | — | ✅ | ✅ |
 | `session-events` | ✅ | — | — | — |
@@ -84,12 +84,12 @@ All four runtimes support `cancel`. Capability entries are not feature flags and
 | Rule | Allowed values | Out-of-range result |
 | --- | --- | --- |
 | Creating an agent | The 4 official values | `RUNTIME_UNSUPPORTED` |
-| Team template roles | DSH Native and Star Harness only | `TEAM_TEMPLATE_RUNTIME_UNSUPPORTED` |
-| Team run members (runtime) | Local DSH Native and Star Harness only | `TEAM_AGENT_UNSUPPORTED` |
+| Team template roles | DSH Native and StarOrigin Harness only | `TEAM_TEMPLATE_RUNTIME_UNSUPPORTED` |
+| Team run members (runtime) | Local DSH Native and StarOrigin Harness only | `TEAM_AGENT_UNSUPPORTED` |
 | Managed deployment | DSH Native, Codex and a published KSXC release | Never appears in the deployable list |
 | Managed manifest declaration | The 4 official values | `MANAGED_RUNTIME_IDENTITY_MISMATCH` |
 
-"Teams exclude Codex members" and "managed deployments exclude Star Harness" are two independent restrictions. Do not merge them into "some scenarios are limited".
+"Teams exclude Codex members" and "managed deployments exclude StarOrigin Harness" are two independent restrictions. Do not merge them into "some scenarios are limited".
 
 ## Execution policy: the layer that limits writes
 
@@ -107,7 +107,7 @@ The ranking runs from least to most privileged. Three hard rules:
 2. **The ceiling defaults to the maximum.** Cloud execution defaults to `workspace-write` with a ceiling of `danger-full-access`, so all three modes are selectable by default.
 3. **Unattended means read-only.** The unattended execution policy is `read-only` with `approvalPolicy: never` and approval source marked as a runtime policy — nobody can approve, so only reading is possible.
 
-Besides the permission mode, a policy also carries an approval policy whose only values are `ask` and `never`. A Star Harness agent additionally carries a native permission policy (mode `strict`, `loose`, or `custom`) that **only adds tool constraints and never grants a Host capability**. New Star Harness agents default to `strict`.
+Besides the permission mode, a policy also carries an approval policy whose only values are `ask` and `never`. A StarOrigin Harness agent additionally carries a native permission policy (mode `strict`, `loose`, or `custom`) that **only adds tool constraints and never grants a Host capability**. New StarOrigin Harness agents default to `strict`.
 
 ## Related tasks
 

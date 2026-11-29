@@ -49,8 +49,8 @@ There are no breaking changes. This release also aligns the macOS first-use veri
 
 - **The overview supports continuing work.** Existing users see recent Agents, 24-hour activity, upcoming automation and workspace health, with one-click conversation navigation. Zero-Agent users see creation paths and a three-step guide instead of empty metrics.
 - **First-time model setup is clearer.** Missing credentials or an unusable model now lead to explicit guidance. The model catalog adds context windows, vision support, reasoning levels and provider names, while budget saving and catalog probes are more reliable.
-- **Model selection is richer.** RouteMind can provide model ratings, radar charts and relative prices; the Star Harness detail page retains signed versions, upgrades and rollback.
-- **Interrupted tasks can resume.** An explicit resume instruction restores the original Star Harness Run and event cursor without repeating completed tool calls. TokenUsage remains available in native automation and Runtime Responses.
+- **Model selection is richer.** RouteMind can provide model ratings, radar charts and relative prices; the StarOrigin Harness detail page retains signed versions, upgrades and rollback.
+- **Interrupted tasks can resume.** An explicit resume instruction restores the original StarOrigin Harness Run and event cursor without repeating completed tool calls. TokenUsage remains available in native automation and Runtime Responses.
 - **Unreachable KSXC no longer misleads.** Internal runtime entries disappear while the gateway is unreachable and return after recovery; existing KSXC Agents remain editable with their model bindings intact.
 - **Cloud instances no longer stall on YAML formatting.** ManagedRuntime compares parsed declarations. Genuine drift now moves to `ACTION_REQUIRED` for repair instead of leaving the instance stuck at provisioning.
 
@@ -86,7 +86,7 @@ Full steps in [upgrade to v0.0.16](./upgrade-to-0.0.16.mdx).
 | --- | --- |
 | Tasks reach the standalone service | Native sessions, Team roles, and bound A2A tasks all execute there; the desktop reconnects to the original Run |
 | Unified interface | The agent form collapses to three steps; resource library, delivery, and operations share DSH design tokens |
-| New agents default to DSH Native | Star Harness is hidden from creation (editing existing Star Harness agents still works) |
+| New agents default to DSH Native | StarOrigin Harness is hidden from creation (editing existing StarOrigin Harness agents still works) |
 | Denser MCP resource page | "Auth headers / environment credentials" folds into an advanced section that auto-expands for custom headers |
 | Light-theme buttons are readable | Primary button hover no longer flips the white label to a light background |
 | Deployment details show image tags | Update checks split into current and target image (tag + digest) |

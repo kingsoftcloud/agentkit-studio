@@ -87,7 +87,7 @@ docs-site/content/docs/
 │   ├─ index.mdx                    总览
 │   ├─ runtimes-compare.mdx         三运行时对照
 │   ├─ dsh-native.mdx               DSH Native
-│   ├─ agentkit-harness.mdx         Star Harness
+│   ├─ agentkit-harness.mdx         StarOrigin Harness
 │   ├─ codex.mdx                    Codex
 │   ├─ managed-runtime-lifecycle.mdx 托管运行时生命周期
 │   └─ degradation-retry.mdx        降级与重试
@@ -200,7 +200,7 @@ status: new               # 可选：new | beta | deprecated，渲染为侧边�
 | 一次运行 | run | `runId` | 一个 turn |
 | 运行时类型 | runtime type | `runtime.type` | 见下 |
 | DSH 原生 | DSH Native | `dsh-native` | 默认运行时 |
-| Star Harness | Star Harness | `harness` | 独立 Harness 服务（历史别名 AgentKit Harness / Native Harness，**不要再用**） |
+| StarOrigin Harness | StarOrigin Harness | `harness` | 独立 Harness 服务（历史别名 AgentKit Harness / Native Harness，**不要再用**） |
 | Codex | Codex | `codex` | Codex App Server |
 | 资源绑定 | resource binding | `resources` | 挂到 revision 上的资源集合 |
 | 托管运行时 | managed runtime | — | 云端常驻运行环境 |

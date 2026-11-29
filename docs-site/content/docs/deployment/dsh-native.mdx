@@ -76,7 +76,7 @@ status: new
 ## 从其他运行时迁回
 
 - **编辑不会自动改运行时。** 打开既有 Agent 时，`initialRuntime` 优先取 `originalSpec.runtime.type`，只有缺失时才回落默认值（`src/client/pages/agent-form.mjs:48`）。
-- **Star Harness 与 Codex 的 Run 账本不同。** 切换到 `dsh-native` 不会迁移已有的 Run 历史；旧会话仍按原运行时打开。
+- **StarOrigin Harness 与 Codex 的 Run 账本不同。** 切换到 `dsh-native` 不会迁移已有的 Run 历史；旧会话仍按原运行时打开。
 
 ## 失败形态
 

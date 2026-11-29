@@ -1169,7 +1169,7 @@ test('a committed provider backoff explains the wait before any retry actually s
   assert.equal(f.model.requests.length, 2);
 });
 
-test('Studio-installed Star Harness routes registered workspaces to isolated workers and retains Run history after a Host restart', { timeout: 30000 }, async t => {
+test('Studio-installed StarOrigin Harness routes registered workspaces to isolated workers and retains Run history after a Host restart', { timeout: 30000 }, async t => {
   const { createStarHarnessManager } = await import('../src/host/services/star-harness.mjs');
   const projects = await Promise.all(['Alpha', 'Beta'].map(async label => {
     const project = await setup(t, [

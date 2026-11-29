@@ -11,13 +11,13 @@ status: new
 | `runtime.type` | 界面名称 | 循环归属方 | 新建 Agent 时可选 |
 | --- | --- | --- | --- |
 | `dsh-native` | DSH Native Harness | DSH 原生循环 | 是（默认） |
-| `harness` | Star Harness | Harness 原生内核 | 仅编辑既有 Agent |
+| `harness` | StarOrigin Harness | Harness 原生内核 | 仅编辑既有 Agent |
 | `codex` | Codex Agent | Codex App Server | 是 |
 
 `STUDIO_RUNTIME_TYPES` 就是这三个值（`src/runtime-contract.mjs:6`），创建表单渲染的 `ALLOWED_RUNTIME_TYPES` 也是同一组（`src/client/theme.mjs:26`）。
 
-<Callout type="warn" title="Star Harness 需要先装好才能选">
-  `creatableRuntime` 对 `harness` 额外要求 `starHarnessReady`，它来自 `star-harness/status` 的 `canCreate`——即**已安装 + 已启用 + 至少一个可用工作区**三者同时成立（`src/client/pages/agent-form.mjs:61-79`、`src/host/services/star-harness.mjs:150`）。没装好之前，新建表单只列出 **DSH Native Harness** 与 **Codex Agent**；编辑既有 Star Harness Agent 则始终可选。
+<Callout type="warn" title="StarOrigin Harness 需要先装好才能选">
+  `creatableRuntime` 对 `harness` 额外要求 `starHarnessReady`，它来自 `star-harness/status` 的 `canCreate`——即**已安装 + 已启用 + 至少一个可用工作区**三者同时成立（`src/client/pages/agent-form.mjs:61-79`、`src/host/services/star-harness.mjs:150`）。没装好之前，新建表单只列出 **DSH Native Harness** 与 **Codex Agent**；编辑既有 StarOrigin Harness Agent 则始终可选。
 </Callout>
 
 ## 该选哪一条
@@ -38,7 +38,7 @@ status: new
   <Card title="DSH Native Harness" href="/docs/deployment/dsh-native">
     默认运行时：执行模型、配置入口、限制与失败形态。
   </Card>
-  <Card title="Star Harness" href="/docs/deployment/agentkit-harness">
+  <Card title="StarOrigin Harness" href="/docs/deployment/agentkit-harness">
     以 npm 插件形式发布的 Harness 运行时，支持子任务、恢复与持久回执。
   </Card>
   <Card title="Codex Agent" href="/docs/deployment/codex">

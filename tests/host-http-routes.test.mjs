@@ -58,7 +58,7 @@ test('control RPC retains request identity, envelope and EOF cancellation semant
   assert.equal(host.calls[0][2].aborted, false, 'normal request EOF and response completion are not cancellation');
 });
 
-test('Star Harness management dispatches for owners only and hides workspace status from other peers', async t => {
+test('StarOrigin Harness management dispatches for owners only and hides workspace status from other peers', async t => {
   const host = await harness(t, { admit: () => ({ peer: { principal: { kind: 'member' } } }) });
   const send = async (target, method, payload) =>
     (await (await target.request('/agentkit', JSON.stringify({ method, payload, rpcId: 'star' }))).json()).result;

@@ -17,7 +17,7 @@ export function readEngineToolCatalog(value, version) {
     || !Array.isArray(value.defaultTools) || !unique(value.defaultTools)
     || !Array.isArray(value.supportedCommandPlatforms) || !unique(value.supportedCommandPlatforms)
     || !value.supportedCommandPlatforms.every(target => typeof target === 'string' && /^(darwin|linux|win32)-(arm64|x64)$/.test(target)))
-    throw Error('Invalid Star Harness tool catalog');
+    throw Error('Invalid StarOrigin Harness tool catalog');
   /** @type {Set<string>} */
   const names = new Set();
   const tools = value.tools.map((/** @type {unknown} */ tool) => {
@@ -27,16 +27,16 @@ export function readEngineToolCatalog(value, version) {
       || typeof tool.timeoutMs !== 'number' || !Number.isSafeInteger(tool.timeoutMs) || tool.timeoutMs < 1
       || !Array.isArray(tool.permissions) || !tool.permissions.every(item => typeof item === 'string' && item.length <= 128)
       || typeof tool.availability !== 'string' || !['always', 'search', 'browser', 'local-command'].includes(tool.availability))
-      throw Error('Invalid Star Harness tool descriptor');
+      throw Error('Invalid StarOrigin Harness tool descriptor');
     const { name, description, parameters, readOnly, timeoutMs, permissions, availability } = tool;
     names.add(name);
     return { name, description, parameters, readOnly, timeoutMs, permissions, availability };
   });
-  if (!value.defaultTools.every(name => names.has(name))) throw Error('Invalid Star Harness tool defaults');
+  if (!value.defaultTools.every(name => names.has(name))) throw Error('Invalid StarOrigin Harness tool defaults');
   const { childWorkspaceTools } = value;
   if (childWorkspaceTools !== undefined && (!Array.isArray(childWorkspaceTools) || childWorkspaceTools.length > names.size
     || !unique(childWorkspaceTools) || !childWorkspaceTools.every(name => names.has(name))))
-    throw Error('Invalid Star Harness child workspace tools');
+    throw Error('Invalid StarOrigin Harness child workspace tools');
   return { schemaVersion: ENGINE_TOOL_CATALOG, version, tools, defaultTools: value.defaultTools,
     ...(childWorkspaceTools !== undefined ? { childWorkspaceTools } : {}),
     supportedCommandPlatforms: value.supportedCommandPlatforms };

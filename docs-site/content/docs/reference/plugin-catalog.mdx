@@ -1,6 +1,6 @@
 ---
 title: "插件市场目录 Schema"
-description: "DSH 插件索引 format 1，当前内置 80 个社区插件。另见 Star Harness 签名发行入口。"
+description: "DSH 插件索引 format 1，当前内置 80 个社区插件。另见 StarOrigin Harness 签名发行入口。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
@@ -19,9 +19,9 @@ description: "DSH 插件索引 format 1，当前内置 80 个社区插件。另�
 
 Studio 将内置社区清单暴露在 `/api/agentkit.plugin-market/index.json`。仅当 DSH 的配置中尚无索引时，Studio 才添加此默认源。DSH 的插件市场负责读取、校验、搜索和分页。清单目前包含 80 个插件，随 Studio 发版更新。
 
-## Star Harness 独立发行
+## StarOrigin Harness 独立发行
 
-Star Harness 管理页通过签名发布清单发现可安装的版本。Studio 校验宿主兼容性以及引擎、界面与工具目录的完整性，再激活对应版本。社区索引负责 DSH 的通用插件浏览。
+StarOrigin Harness 管理页通过签名发布清单发现可安装的版本。Studio 校验宿主兼容性以及引擎、界面与工具目录的完整性，再激活对应版本。社区索引负责 DSH 的通用插件浏览。
 
 ## 开发者入口
 
@@ -30,7 +30,7 @@ Star Harness 管理页通过签名发布清单发现可安装的版本。Studio 
 | 内置索引 | `assets/plugin-market/index.json` |
 | 索引生成和校验 | `scripts/build-plugin-market-index.mjs` |
 | Host 索引路由 | `src/host/routes/plugin-market-index.mjs` |
-| Star Harness 签名发行 | `src/host/services/star-harness-release.mjs` |
+| StarOrigin Harness 签名发行 | `src/host/services/star-harness-release.mjs` |
 
 相关测试：
 

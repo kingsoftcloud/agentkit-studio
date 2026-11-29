@@ -9,7 +9,7 @@ status: new
 <Callout type="info" title="前置条件">
   - 已经连接云端控制面。没连上时，平台资源下拉里只有「请先连接云端」。
   - 云端的知识库与记忆库实例已创建，并且当前账号有访问权限。
-  - 本地记忆（DSH Native 的本地记忆）不需要云端绑定，但只在 **Star Harness** 运行时可用。
+  - 本地记忆（DSH Native 的本地记忆）不需要云端绑定，但只在 **StarOrigin Harness** 运行时可用。
 </Callout>
 
 ## 操作步骤
@@ -70,7 +70,7 @@ status: new
 
 | 来源 | 何时出现 | 说明 |
 | --- | --- | --- |
-| 本地记忆 | 运行时是 Star Harness 且不是编辑云端 Agent | 自带本地记忆，无需绑定云记忆库 |
+| 本地记忆 | 运行时是 StarOrigin Harness 且不是编辑云端 Agent | 自带本地记忆，无需绑定云记忆库 |
 | 云记忆库 | 所有非云端编辑路径 | 绑定云端记忆库，由 AICP 召回与写入 |
 
 选**本地记忆**时会自动剔除已绑定的记忆库实例，避免留下悬空引用。选**云记忆库**但还没绑定记忆库时，保存会被拦下并提示「启用云记忆前，请在「绑定能力」步骤选择记忆库。」
@@ -181,7 +181,7 @@ status: new
 | `MEMORY_SERVICE_UNAVAILABLE` | 记忆服务不可达 | 检查云端连接与控制面地址 |
 | `MEMORY_WRITE_FAILED` | 写入记忆失败 | 检查 rollout 是否为 `shadow`；`shadow` 不写入 |
 | `MEMORY_WRITE_AUTHORITY_LOST` | 写入期间授权失效 | 重新发起会话 |
-| `MEMORY_RECALL_SKIPPED` | 召回被跳过 | 检查本地召回是否关闭、运行时是否为 Star Harness |
+| `MEMORY_RECALL_SKIPPED` | 召回被跳过 | 检查本地召回是否关闭、运行时是否为 StarOrigin Harness |
 | `MEMORY_DURABLE_WRITER_UNAVAILABLE` | 持久化写入器不可用 | 重启 Host 后重试 |
 | `MEMORY_PARTITION_MISMATCH` | 记忆分区与当前用户或 Agent 不匹配 | 确认没有跨账号复用记忆库 |
 | `MEMORY_OUTCOME_UNKNOWN` / `MEMORY_RESPONSE_UNKNOWN` | 写入结果未确认 | 不要盲目重试；先查看运行记录 |
