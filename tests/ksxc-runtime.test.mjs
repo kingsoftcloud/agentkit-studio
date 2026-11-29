@@ -219,7 +219,7 @@ test('managed credential hop binds the request and response to the authenticated
   const userId = 'aeu_' + 'a'.repeat(64);
   const token = 'a'.repeat(32);
   const env = { AGENTENGINE_RESOURCE_SERVER_URL: 'https://private.example', AGENTKIT_RUNTIME_TOKEN: token };
-  let company = 'fixture', stale = false, calls = 0;
+  let company = 'fixture', authToken = 'c'.repeat(32), stale = false, calls = 0;
   const getConnection = createManagedKsxcConnectionClient({
     identity: { agentId: 'ar-test', versionId: 'v-test', manifestSha256: 'd'.repeat(64) },
     companyConfig: { code: 'fixture' }, env, stateRoot: cacheRoot,
@@ -235,20 +235,18 @@ test('managed credential hop binds the request and response to the authenticated
         'x-agentengine-manifest-sha256': 'd'.repeat(64), 'x-agentengine-resource-permit': 'fixture-signed-permit' });
       if (stale) return Response.json({ detail: 'KSXC_CALLER_PERMIT_STALE' }, { status: 403 });
       return Response.json({ Code: 0, Data: { CompanyCode: company, Environment: 'pre',
-        ConnectionRef: 'b'.repeat(64), AuthToken: 'c'.repeat(32) } });
+        ConnectionRef: 'b'.repeat(64), AuthToken: authToken } });
     },
   });
   await assert.rejects(getConnection({ userId: 'claimed-by-client' }), { code: 'KSXC_CALLER_REQUIRED' });
   await assert.rejects(getConnection({ userId: 'aeu_' + 'e'.repeat(64) }), { code: 'KSXC_CALLER_PERMIT_REQUIRED' });
   assert.equal(calls, 0);
-  assert.equal((await getConnection({ userId })).accountId, 'pre:' + 'b'.repeat(64));
-  assert.equal((await getConnection({ userId })).accountId, 'pre:' + 'b'.repeat(64));
-  assert.equal(calls, 1, 'a valid managed connection is reused from the PVC cache');
-  const cacheFiles = await readdir(join(cacheRoot, 'connections'));
-  assert.equal(cacheFiles.length, 1);
-  assert.equal((await readFile(join(cacheRoot, 'connections', cacheFiles[0]), 'utf8')).includes('c'.repeat(32)), false,
-    'the persisted managed credential is encrypted at rest');
-  await getConnection.clear(userId);
+  const first = await getConnection({ userId });
+  assert.equal(first.accountId, 'pre:' + 'b'.repeat(64));
+  authToken = 'd'.repeat(32);
+  assert.notEqual((await getConnection({ userId })).token, first.token);
+  assert.equal(calls, 2);
+  assert.deepEqual(await readdir(cacheRoot), []);
   company = 'foreign';
   await assert.rejects(getConnection({ userId }), { code: 'KSXC_CONNECTION_SERVICE_UNAVAILABLE' });
   stale = true;
