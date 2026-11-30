@@ -5,7 +5,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import aws4 from 'aws4';
 import { createCloudIdentityResolver } from './cloud-identity.mjs';
 import { createCloudEndpointPolicy } from './cloud-endpoints.mjs';
-import { publicKsxcAuthConfig } from './ksxc-auth-env.mjs';
+import { ksxcChatFailure, KSXC_ORIGIN_CHANGE_FAILURE } from './ksxc-auth-env.mjs';
 
 const API_VERSION = '2024-06-12';
 
@@ -100,7 +100,6 @@ function normalizeAgent(item = {}) {
   const available = ['RUNNING', 'UPDATING', 'READY', 'AVAILABLE'].includes(status);
   const systemPrompt = item.SystemPrompt ?? item.systemPrompt ?? deployment.SystemPrompt ?? deployment.systemPrompt;
   const spec = { runtime: { type: runtimeType }, bindings: { plugins } };
-  const ksxcAuth = runtimeType === 'ksxc' && publicKsxcAuthConfig(item.Advanced);
   if (typeof systemPrompt === 'string') spec.instructions = { system: systemPrompt };
   spec.description = metadata.description;
   return {
@@ -110,7 +109,6 @@ function normalizeAgent(item = {}) {
     metadata: { ...metadata, local: false }, spec,
     deployment: { ...deployment, ...(managedRuntime ? { state: status, available } : {}) }, builds: Array.isArray(item.Builds || item.builds) ? (item.Builds || item.builds) : [],
     managedRuntime,
-    ...(ksxcAuth ? { ksxcAuth } : {}),
     source: managedRuntime ? 'agentengine-managed-runtime' : 'agentengine-server',
   };
 }
@@ -435,6 +433,11 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
             { status: response.status, requestId: String(envelope.RequestId || ''), action: name });
         }
         const status = !response.ok ? response.status : Number(envelope?.Code) || 502;
+        if (name === 'UpdateAgent' && status === KSXC_ORIGIN_CHANGE_FAILURE.status
+          && [envelope?.ReasonCode, envelope?.Message, envelope?.Error?.Code].includes(KSXC_ORIGIN_CHANGE_FAILURE.code)) {
+          const { code, message } = KSXC_ORIGIN_CHANGE_FAILURE;
+          throw new AgentEngineError(code, message, { status, requestId: String(envelope.RequestId || ''), action: name });
+        }
         // Upstream messages can echo input or credentials. Keep the renderer error bounded and metadata-only.
         throw new AgentEngineError(status === 429 ? 'SERVER_RATE_LIMITED' : 'SERVER_ACTION_FAILED',
           `${name} 请求失败（${status}）`, { status, requestId: String(envelope?.RequestId || ''), action: name });
@@ -560,6 +563,11 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         return streamAction(name, payload, { signal }, endpoints.innerKop);
       }
       const requestId = String(envelope?.RequestId || envelope?.ResponseMetadata?.RequestId || response.headers.get('x-request-id') || '');
+      if (name === 'RunAgent' && (response.status === 403 || response.ok && Number(envelope?.Code) === 403)) {
+        const failure = ksxcChatFailure(envelope?.ReasonCode, envelope?.Error?.Code, envelope?.ResponseMetadata?.Error?.Code,
+          envelope?.Message, envelope?.detail);
+        if (failure) throw new AgentEngineError(failure.code, failure.message, { status: failure.status, requestId, action: name });
+      }
       if (response.ok && response.body && !contentType.includes('text/event-stream')) {
         const code = Number(envelope?.Code);
         const status = Number.isFinite(code) && code > 0 ? code : response.status || 502;

@@ -1,10 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { probeKsxcPayload } from './ksxc-probe.mjs';
 import { createAppServerRuntime } from './app-server-runtime.mjs';
-import { KsxcRuntimeError, prepareKsxcHome, resolveKsxcCommand } from './ksxc-command.mjs';
+import { KsxcRuntimeError, prepareKsxcHome, readKsxcCompanyConfig, resolveKsxcCommand } from './ksxc-command.mjs';
 
 const SYSTEM_ENV = ['PATH', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL'];
 const SHELL_CONFIG = [
@@ -79,11 +80,25 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const home = await mkdtemp(join(directory, 'turn-'));
     const authorizationErrors = new WeakSet();
+    const homes = [home];
     try {
-      await prepareKsxcHome({ home, companyConfig, companyConfigPath });
+      let effectiveCompany = companyConfig;
+      const turnConfigArgs = [...configArgs];
+      if (connection.companyCode) {
+        const { baseUrl, installerUrl } = companyConfig ?? await readKsxcCompanyConfig({ companyConfigPath });
+        effectiveCompany = { baseUrl, installerUrl, code: connection.companyCode };
+        // Tools receive a separate non-secret company config. The CLI keeps
+        // its caller permit and transient home in its own process.
+        const toolHome = await mkdtemp(join(tmpdir(), 'ksxc-tools-'));
+        homes.push(toolHome);
+        await prepareKsxcHome({ home: toolHome, companyConfig: effectiveCompany });
+        turnConfigArgs.push('-c', `shell_environment_policy.set.KSXC_HOME=${JSON.stringify(toolHome)}`,
+          '-c', 'shell_environment_policy.set.KSXC_DISABLE_UPDATE="1"');
+      }
+      await prepareKsxcHome({ home, companyConfig: effectiveCompany, companyConfigPath });
       const runtime = createAppServerRuntime({
         ...options, env: ksxcEnvironment(home, connection.token, env), inheritEnv: false, cwd: home,
-        sandbox: 'read-only', configArgs, awaitProcessExit: true,
+        sandbox: 'read-only', configArgs: turnConfigArgs, awaitProcessExit: true,
       }, {
         id: 'ksxc', label: 'KSXC', ErrorClass: KsxcRuntimeError, command,
         classifyError: message => {
@@ -110,7 +125,7 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
       }
       throw error;
     } finally {
-      await rm(home, { recursive: true, force: true, maxRetries: 3 });
+      await Promise.all(homes.map(path => rm(path, { recursive: true, force: true, maxRetries: 3 })));
     }
   }
   const list = async (runtime, signal) => {

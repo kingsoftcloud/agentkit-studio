@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hostFetch } from '../../http-fetch.mjs';
 import { KsxcRuntimeError } from '../../providers/ksxc-command.mjs';
+import { validKsxcCompanyCode } from '../../ksxc-auth-env.mjs';
 
 const failure = (code, message, status) => Object.assign(new KsxcRuntimeError(code, message), { status });
 const unavailable = () => failure('KSXC_CONNECTION_SERVICE_UNAVAILABLE', '暂时无法读取 KSXC 企业连接。', 503);
@@ -34,22 +35,22 @@ export function createManagedKsxcConnectionClient({ identity, companyConfig, env
   const { root, token } = readManagedKsxcConnectionConfig(env);
   const { agentId, versionId, manifestSha256 } = identity;
   const endpoint = new URL(`/agentengine/internal/v1/dsh/agents/${encodeURIComponent(agentId)}/ksxc/connection`, root);
-  const accountEndpoint = new URL('/cli/userInfo', root);
-  accountEndpoint.searchParams.set('client', 'ksxc-cli');
-  accountEndpoint.searchParams.set('company_id', companyConfig.code);
   const cacheDirectory = join(stateRoot, 'connections');
   const clear = async userId => {
     if (!userId) { await rm(cacheDirectory, { recursive: true, force: true }); return; }
     if (!/^aeu_[a-f0-9]{64}$/.test(userId)) return;
     await rm(cacheFileFor(cacheDirectory, userId), { force: true });
   };
-  const verifyCredentialFailure = async (permit, signal) => {
+  const verifyCredentialFailure = async (companyCode, permit, signal) => {
+    const accountEndpoint = new URL('/cli/userInfo', root);
+    accountEndpoint.searchParams.set('client', 'ksxc-cli');
+    accountEndpoint.searchParams.set('company_id', companyCode);
     const timeout = AbortSignal.timeout(2500);
     try {
       const response = await fetchImpl(accountEndpoint, {
         redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         headers: { authorization: `Bearer ${permit}`, accept: 'application/json',
-          'x-ksc-company-code': companyConfig.code, 'ksyun-code-type': 'ksxc-cli' },
+          'x-ksc-company-code': companyCode, 'ksyun-code-type': 'ksxc-cli' },
       });
       if (response.status === 403) return (await response.json())?.detail === 'KSXC_EXPLICIT_AUTH_REJECTED';
       await response.body?.cancel();
@@ -79,12 +80,15 @@ export function createManagedKsxcConnectionClient({ identity, companyConfig, env
       throw args ? failure(...args) : unavailable();
     }
     const data = envelope?.Data;
-    if (envelope?.Code !== 0 || data?.CompanyCode !== companyConfig.code || !tokenValue(data?.AuthToken)
+    const explicit = data?.CredentialSource === 'environment';
+    if (envelope?.Code !== 0 || !tokenValue(data?.AuthToken)
       || typeof data?.ConnectionRef !== 'string' || !/^[a-f0-9]{64}$/.test(data.ConnectionRef)
       || typeof data.Environment !== 'string' || !data.Environment) throw unavailable();
+    if (explicit ? data.AuthToken !== permit || !validKsxcCompanyCode(data.CompanyCode)
+      : data.CompanyCode !== companyConfig.code) throw unavailable();
     return { accountId: `${data.Environment}:${data.ConnectionRef}`, token: data.AuthToken,
-      ...(data.CredentialSource === 'environment' && data.AuthToken === permit
-        ? { verifyCredentialFailure: signal => verifyCredentialFailure(permit, signal) } : {}) };
+      ...(explicit ? { companyCode: data.CompanyCode,
+        verifyCredentialFailure: signal => verifyCredentialFailure(data.CompanyCode, permit, signal) } : {}) };
   };
   getConnection.clear = clear;
   getConnection.cacheDirectory = cacheDirectory;

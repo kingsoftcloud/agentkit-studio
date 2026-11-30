@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { ksxcAuthEnvironment } from '../src/ksxc-auth-env.mjs';
+import { ksxcAuthEnvironment, ksxcAuthPatch } from '../src/ksxc-auth-env.mjs';
 import { manageCloudKsxcAuth } from '../src/host/services/ksxc-auth-env.mjs';
+import { emptyKsxcCredentials, ksxcCredentialFields } from '../src/client/components/ksxc-credentials.mjs';
+import { createAgentEngineClient } from '../src/server-client.mjs';
 
 test('KSXC rotation uses the current deployment version and never returns the old credential', async () => {
   const token = 'ksxc-fixture-credential';
@@ -27,6 +29,25 @@ test('KSXC rotation uses the current deployment version and never returns the ol
   assert.deepEqual(updates[1].EnvironmentVariablePatch, { Upsert: [{ Key: 'KSXC_COMPANY_CODE', Value: 'new-company', IsSensitive: false }] });
   await manageCloudKsxcAuth({ ...request, expectedVersionId: 'v2', credentials: { clear: true } });
   assert.deepEqual(updates[2].EnvironmentVariablePatch, { Delete: ['KSXC_AUTH_TOKEN'] });
+  await manageCloudKsxcAuth({ ...request, expectedVersionId: 'v2', credentials: { baseUrl: 'https://GATEWAY.example:443/' } });
+  assert.deepEqual(updates[3].EnvironmentVariablePatch, { Upsert: [{ Key: 'KSXC_BASE_URL', Value: 'https://GATEWAY.example:443/', IsSensitive: false }] });
+  const baseUrl = 'http://new-gateway.example:8080';
+  await assert.rejects(manageCloudKsxcAuth({ ...request, expectedVersionId: 'v2', credentials: { baseUrl } }),
+    { code: 'KSXC_AUTH_TOKEN_REQUIRED_FOR_ORIGIN_CHANGE' });
+  assert.equal(updates.length, 4);
+  await manageCloudKsxcAuth({ ...request, expectedVersionId: 'v2', credentials: { token, baseUrl } });
+  assert.deepEqual(updates[4].EnvironmentVariablePatch, { Upsert: [
+    { Key: 'KSXC_AUTH_TOKEN', Value: token, IsSensitive: true },
+    { Key: 'KSXC_BASE_URL', Value: baseUrl, IsSensitive: false },
+  ] });
+});
+
+test('the Studio Action client reports the server origin-change token rule', async () => {
+  const client = createAgentEngineClient({
+    configuration: { resolve: async () => ({ values: { cloudServerUrl: 'http://127.0.0.1:8789' } }) },
+    fetchImpl: async () => Response.json({ Code: 400, Message: 'KSXC_AUTH_TOKEN_REQUIRED_FOR_ORIGIN_CHANGE' }),
+  });
+  await assert.rejects(client.action('UpdateAgent', {}), { code: 'KSXC_AUTH_TOKEN_REQUIRED_FOR_ORIGIN_CHANGE', message: /请同时输入该网关/ });
 });
 
 test('KSXC inputs reject malformed credentials without echoing their value', () => {
@@ -36,4 +57,29 @@ test('KSXC inputs reject malformed credentials without echoing their value', () 
   gateway.username = 'fixture-user';
   gateway.password = 'fixture-pass';
   assert.throws(() => ksxcAuthEnvironment({ token: 'fixture', baseUrl: gateway.href }), { code: 'KSXC_BASE_URL_INVALID' });
+  for (const baseUrl of ['https:gateway.example', 'http://gateway.example/path', 'http://gateway.example/?', 'https://gateway.example/#']) {
+    assert.throws(() => ksxcAuthEnvironment({ token: 'fixture', baseUrl }), { code: 'KSXC_BASE_URL_INVALID' });
+  }
+  assert.throws(() => ksxcAuthEnvironment({ token: 'fixture', companyCode: '_invalid' }), { code: 'KSXC_COMPANY_CODE_INVALID' });
+});
+
+test('Studio credential fields preserve user-entered origins and company codes through create and edit', () => {
+  const entered = { KSXC_AUTH_TOKEN: 'ksxc-fixture-credential', KSXC_BASE_URL: 'http://gateway.example:8080/', KSXC_COMPANY_CODE: 'Other.company_02' };
+  let values = emptyKsxcCredentials();
+  const fields = () => ksxcCredentialFields({
+    h: (_tag, _props, ...children) => children, Field: (_props, child) => child, Input: props => props,
+    values, onChange: next => { values = next; },
+    placeholders: { baseUrl: 'https://old.example', companyCode: 'old-company' },
+  });
+  assert.deepEqual(fields().map(field => field.value), ['', '', '']);
+  assert.equal(fields()[0].type, 'password');
+  for (const label of Object.keys(entered)) {
+    const field = fields().find(input => input['aria-label'] === label);
+    field.onChange({ target: { value: entered[label] } });
+  }
+  const expected = Object.entries(entered).map(([Key, Value]) => ({ Key, Value, IsSensitive: Key === 'KSXC_AUTH_TOKEN' }));
+  assert.deepEqual(ksxcAuthEnvironment(values), expected);
+  assert.deepEqual(ksxcAuthPatch(values, true), { Upsert: expected });
+  assert.deepEqual(ksxcAuthPatch({ baseUrl: 'https://new.example:9443' }, true),
+    { Upsert: [{ Key: 'KSXC_BASE_URL', Value: 'https://new.example:9443', IsSensitive: false }] });
 });

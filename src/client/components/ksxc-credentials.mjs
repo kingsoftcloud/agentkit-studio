@@ -1,4 +1,5 @@
 import { createFormKit } from './form-kit.mjs';
+import { changedKsxcGatewayOrigin, KSXC_ORIGIN_CHANGE_FAILURE } from '../../ksxc-auth-env.mjs';
 
 export const emptyKsxcCredentials = () => ({ token: '', baseUrl: '', companyCode: '' });
 
@@ -33,11 +34,12 @@ export function createKsxcCloudAuthForm({ React, hostRemote }) {
       return () => controller.abort();
     }, [agentId, editing, revision]);
     if (!hostRemote.ksxcCloudAuth) return null;
+    const needsToken = status?.auth?.configured && changedKsxcGatewayOrigin(status.auth.baseUrl, values.baseUrl) && !values.token.trim();
     const canSubmit = status?.ready && (mode === 'wps' || values.token.trim()
-      || status.auth?.configured && (values.baseUrl.trim() || values.companyCode.trim()));
+      || status.auth?.configured && !needsToken && (values.baseUrl.trim() || values.companyCode.trim()));
     const close = () => { setEditing(false); setValues(emptyKsxcCredentials()); setStatus(null); setMode('environment'); setError(''); };
     const submit = async () => {
-      if (busy || !status?.auth) return;
+      if (busy || !status?.auth || !canSubmit) return;
       setBusy(true); setError('');
       try {
         await hostRemote.ksxcCloudAuth({ agentId, expectedVersionId: status.versionId, clientToken: crypto.randomUUID(),
@@ -52,12 +54,13 @@ export function createKsxcCloudAuthForm({ React, hostRemote }) {
     return Section({ title: 'KSXC 云端认证' },
       editing ? h('div', { className: 'af-stack' },
         status?.auth ? h(React.Fragment, null,
-          Note(null, status.auth.configured ? '当前使用环境变量认证。留空的网关地址和公司代码保留原值。' : '当前使用 WPS 企业账号。留空的网关地址和公司代码使用平台默认值。'),
+          Note(null, status.auth.configured ? '当前使用环境变量认证。留空的网关地址和公司代码保留原值。更换网关地址时需要输入 Token。' : '当前使用 WPS 企业账号。留空的网关地址和公司代码使用平台默认值。'),
           Field({ label: '更新认证方式' }, Select({ 'aria-label': '更新 KSXC 认证方式', value: mode, disabled: busy, onChange: event => { setMode(event.target.value); setValues(emptyKsxcCredentials()); } },
             h('option', { value: 'environment' }, '环境变量'),
             status.auth.configured ? h('option', { value: 'wps' }, '切换到 WPS 企业账号') : null)),
           mode === 'environment' ? ksxcCredentialFields({ h, Field, Input, values, onChange: setValues, disabled: busy,
             placeholders: status.auth }) : null,
+          mode === 'environment' && needsToken ? Note({ role: 'status' }, KSXC_ORIGIN_CHANGE_FAILURE.message) : null,
           status.ready ? null : Button({ disabled: busy, onClick: () => setRevision(value => value + 1) }, '刷新实例状态'),
           Button({ variant: 'primary', disabled: busy || !canSubmit, onClick: submit }, busy ? '正在提交…' : '保存 KSXC 认证'))
           : Note(null, status ? '当前环境尚未开放此设置。' : error ? '可关闭后重新读取。' : '正在读取认证状态…'),

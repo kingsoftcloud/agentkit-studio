@@ -12,7 +12,7 @@ import { createKsxcAccounts } from '../src/host/services/ksxc-accounts.mjs';
 import { ksxcAgentPreference } from '../src/host/services/ksxc.mjs';
 import { createManagedKsxcConnectionClient } from '../src/host/services/ksxc-connection-client.mjs';
 
-async function fixture(t, { returnedModel, returnedProvider = 'ksxc', onTurn, beforeExit, onSpawn, modelListError, verifyCredentialFailure } = {}) {
+async function fixture(t, { returnedModel, returnedProvider = 'ksxc', onTurn, beforeExit, onSpawn, modelListError, verifyCredentialFailure, connectionCompany } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'studio-ksxc-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const companyConfigPath = join(root, 'company.json');
@@ -24,12 +24,13 @@ async function fixture(t, { returnedModel, returnedProvider = 'ksxc', onTurn, be
   const runtime = createKsxcRuntime({
     commandFor: async () => ({ executable: '/fixture/ksxc', prefixArgs: [], version: '1.8.0',
       validate: async () => ({ integrityVerified: true, sha256: 'a'.repeat(64) }) }),
-    connectionFor: async ({ userId }) => ({ accountId: userId, token: userId, verifyCredentialFailure }),
+    connectionFor: async ({ userId }) => ({ accountId: userId, token: userId, verifyCredentialFailure,
+      companyCode: connectionCompany?.(userId) }),
     stateRoot: join(root, 'state'), companyConfigPath,
     env: { PATH: '/usr/bin', KSXC_AUTH_TOKEN: 'ambient-key', OTHER_SECRET: 'ambient-key' },
     spawnImpl(executable, args, options) {
       assert.equal(executable, '/fixture/ksxc');
-      onSpawn?.(args);
+      onSpawn?.(args, options);
       assert.ok(args.includes('shell_environment_policy.inherit="none"'));
       if (process.platform !== 'win32') assert.ok(args.includes('shell_environment_policy.set.PATH="/usr/bin:/bin:/usr/sbin:/sbin"'));
       assert.equal(options.env.OTHER_SECRET, undefined);
@@ -157,6 +158,35 @@ test('KSXC keeps its isolated home until the app server has exited', async t => 
   await assert.rejects(readFile(join(children[0].KSXC_HOME, 'config.json')), { code: 'ENOENT' });
 });
 
+test('managed explicit companies use isolated CLI and tool homes with the pinned relay configuration', async t => {
+  const toolHomes = new Map(), seen = [];
+  const flag = 'shell_environment_policy.set.KSXC_HOME=';
+  const { runtime } = await fixture(t, {
+    connectionCompany: userId => `company-${userId}`,
+    onSpawn(args, { env }) {
+      const toolHome = JSON.parse(args.find(arg => arg.startsWith(flag)).slice(flag.length));
+      assert.notEqual(toolHome, env.KSXC_HOME);
+      assert.ok(args.includes('shell_environment_policy.set.KSXC_DISABLE_UPDATE="1"'));
+      assert.equal(args.some(arg => arg.startsWith('shell_environment_policy.set.KSXC_AUTH_TOKEN=')), false);
+      toolHomes.set(env.KSXC_HOME, toolHome);
+    },
+    async beforeExit(home) {
+      const cli = JSON.parse(await readFile(join(home, 'config.json'), 'utf8'));
+      const tool = JSON.parse(await readFile(join(toolHomes.get(home), 'config.json'), 'utf8'));
+      assert.deepEqual(tool, cli);
+      assert.deepEqual(Object.keys(tool).sort(), ['baseUrl', 'code', 'installerUrl']);
+      assert.equal(tool.baseUrl, 'https://company.example');
+      seen.push(tool.code);
+    },
+  });
+  await Promise.all(['a', 'b'].map(userId => runtime.listModels({ userId })));
+  assert.deepEqual(seen.sort(), ['company-a', 'company-b']);
+  for (const [home, toolHome] of toolHomes) {
+    await assert.rejects(readFile(join(home, 'config.json')), { code: 'ENOENT' });
+    await assert.rejects(readFile(join(toolHome, 'config.json')), { code: 'ENOENT' });
+  }
+});
+
 test('duplicate bound-tool protocol requests execute once and cancellation interrupts the turn', async t => {
   const controller = new AbortController();
   const { runtime, events } = await fixture(t, {
@@ -237,7 +267,7 @@ test('managed credential hop binds the request and response to the authenticated
   const userId = 'aeu_' + 'a'.repeat(64);
   const token = 'a'.repeat(32);
   const env = { AGENTENGINE_RESOURCE_SERVER_URL: 'https://private.example', AGENTKIT_RUNTIME_TOKEN: token };
-  let company = 'fixture', authToken = 'c'.repeat(32), stale = false, calls = 0;
+  let company = 'fixture', authToken = 'c'.repeat(32), explicit = false, stale = false, calls = 0;
   const getConnection = createManagedKsxcConnectionClient({
     identity: { agentId: 'ar-test', versionId: 'v-test', manifestSha256: 'd'.repeat(64) },
     companyConfig: { code: 'fixture' }, env, stateRoot: cacheRoot,
@@ -245,6 +275,12 @@ test('managed credential hop binds the request and response to the authenticated
     fetchImpl: async (url, init) => {
       calls++;
       assert.equal(url.origin, 'https://private.example');
+      if (url.pathname === '/cli/userInfo') {
+        assert.equal(url.searchParams.get('company_id'), 'tenant-b');
+        assert.equal(init.headers['x-ksc-company-code'], 'tenant-b');
+        assert.equal(init.headers.authorization, 'Bearer fixture-signed-permit');
+        return Response.json({ detail: 'KSXC_EXPLICIT_AUTH_REJECTED' }, { status: 403 });
+      }
       assert.equal(url.pathname, '/agentengine/internal/v1/dsh/agents/ar-test/ksxc/connection');
       assert.equal(init.method, 'POST');
       assert.equal(init.redirect, 'error');
@@ -253,7 +289,8 @@ test('managed credential hop binds the request and response to the authenticated
         'x-agentengine-manifest-sha256': 'd'.repeat(64), 'x-agentengine-resource-permit': 'fixture-signed-permit' });
       if (stale) return Response.json({ detail: 'KSXC_CALLER_PERMIT_STALE' }, { status: 403 });
       return Response.json({ Code: 0, Data: { CompanyCode: company, Environment: 'pre',
-        ConnectionRef: 'b'.repeat(64), AuthToken: authToken } });
+        ConnectionRef: 'b'.repeat(64), AuthToken: authToken,
+        ...(explicit ? { CredentialSource: 'environment' } : {}) } });
     },
   });
   await assert.rejects(getConnection({ userId: 'claimed-by-client' }), { code: 'KSXC_CALLER_REQUIRED' });
@@ -266,6 +303,15 @@ test('managed credential hop binds the request and response to the authenticated
   assert.equal(calls, 2);
   assert.deepEqual(await readdir(cacheRoot), []);
   company = 'foreign';
+  await assert.rejects(getConnection({ userId }), { code: 'KSXC_CONNECTION_SERVICE_UNAVAILABLE' });
+  explicit = true;
+  company = 'tenant-b';
+  await assert.rejects(getConnection({ userId }), { code: 'KSXC_CONNECTION_SERVICE_UNAVAILABLE' });
+  authToken = 'fixture-signed-permit';
+  const connection = await getConnection({ userId });
+  assert.equal(connection.companyCode, 'tenant-b');
+  assert.equal(await connection.verifyCredentialFailure(), true);
+  company = '_invalid';
   await assert.rejects(getConnection({ userId }), { code: 'KSXC_CONNECTION_SERVICE_UNAVAILABLE' });
   stale = true;
   await assert.rejects(getConnection({ userId }), { code: 'KSXC_CALLER_PERMIT_STALE' });

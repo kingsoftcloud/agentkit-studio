@@ -23,6 +23,7 @@ import { resolveRuntimeBridge } from '../host/runtime-bridge.mjs';
 import { createStudioWebTools } from './studio-public-web.mjs';
 import { createUserQuestionTool } from './user-question-tool.mjs';
 import { hasManagedApprovalRun, hasManagedRun, requestManagedApproval } from '../managed-runtime-approval.mjs';
+import { ksxcChatFailure } from '../ksxc-auth-env.mjs';
 const ROUTE = 'agentkit-studio';
 /**
  * Agent preset scopes dispatch `agent/request` before the root Agent loop
@@ -423,7 +424,7 @@ async function* localFrames(handler, payload, context = {}) {
   }
 }
 
-export async function* cloudFrames(body, signal, { onEvent } = {}) {
+export async function* cloudFrames(body, signal, { onEvent, runtime } = {}) {
   const state = createChunkState();
   const textItems = new Map();
   let activeTextKey;
@@ -468,6 +469,10 @@ export async function* cloudFrames(body, signal, { onEvent } = {}) {
     const type = String(event?.type || event?.event || '');
     if (await onEvent?.(event)) continue;
     if (/^response\.(failed|error)$/i.test(type) || /^error$/i.test(type)) {
+      if (runtime === 'ksxc') {
+        const failure = ksxcChatFailure(event?.ReasonCode, event?.error?.code, event?.response?.error?.code, event?.Message);
+        if (failure) throw Object.assign(new Error(failure.message), failure);
+      }
       const detail = String(event?.error?.message || event?.message || '云端 Agent 运行失败').slice(0, 500);
       throw Object.assign(new Error(detail), { code: 'CLOUD_RUN_FAILED' });
     }
@@ -921,7 +926,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
             ? { Model: options.studioSelectedModel } : {}),
         }, { signal: options.signal });
         let assistantText = '';
-        for await (const frame of cloudFrames(upstream.body, options.signal, { onEvent: toolRecorder?.observe })) {
+        for await (const frame of cloudFrames(upstream.body, options.signal, { onEvent: toolRecorder?.observe, runtime })) {
           if (frame?.type === 'text-delta') assistantText += String(frame.text || '');
           yield frame;
         }
@@ -947,25 +952,10 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           }
         }
       } catch (error) {
-        if (runtime === 'ksxc' && error?.status === 403 && !options.signal?.aborted && typeof cloudClient.action === 'function') {
-          const agent = await cloudClient.getAgent?.(agentId, { signal: options.signal }).catch(() => null);
-          if (agent?.ksxcAuth?.configured && !options.signal?.aborted) {
-            yield { type: 'finish', reason: { kind: 'error', failure: {
-              code: 'KSXC_EXPLICIT_AUTH_REJECTED',
-              message: 'KSXC 企业网关拒绝了请求。请核对 Agent 的 KSXC 认证和所选模型。',
-              status: 403,
-            } } };
-            return;
-          }
-          // Server returns the same 403 for missing authorization and invalid
-          // model selection. Confirm the caller's WPS status before suggesting a rebind.
-          const result = await cloudClient.action('GetKsxcConnection', {}, { signal: options.signal }).catch(() => null);
-          if (result?.data?.Status === 'disconnected' && !options.signal?.aborted) {
-            yield { type: 'finish', reason: { kind: 'error', failure: {
-              code: 'KSXC_CONNECTION_REQUIRED',
-              message: 'KSXC 的 WPS 授权已断开。请在「设置 → KSXC → 托管 Agent」重新绑定 WPS 后重试。',
-              status: 403,
-            } } };
+        if (runtime === 'ksxc' && error?.status === 403 && !options.signal?.aborted) {
+          const failure = ksxcChatFailure(error.code);
+          if (failure) {
+            yield { type: 'finish', reason: { kind: 'error', failure } };
             return;
           }
         }

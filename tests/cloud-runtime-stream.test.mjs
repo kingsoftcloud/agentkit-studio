@@ -76,28 +76,22 @@ test('API-created managed agents persist remote tool cards through RunAgent', as
   }
 });
 
-test('managed KSXC offers WPS rebind only when a rejected run has a confirmed disconnected account', async () => {
-  for (const [runtime, connection, expectedActions] of [
-    ['ksxc', 'disconnected', ['RunAgent', 'GetAgent', 'GetKsxcConnection']],
-    ['ksxc', 'connected', ['RunAgent', 'GetAgent', 'GetKsxcConnection']],
-    ['ksxc', 'check-failed', ['RunAgent', 'GetAgent', 'GetKsxcConnection']],
-    ['ksxc', 'environment', ['RunAgent', 'GetAgent']],
-    ['codex', 'disconnected', ['RunAgent']],
+test('managed KSXC distinguishes explicit credential, WPS and model denials from a generic 403', async () => {
+  for (const [runtime, status, envelope, expectedCode, expectedMessage] of [
+    ['ksxc', 200, { Message: 'KSXC_EXPLICIT_AUTH_REJECTED' }, 'KSXC_EXPLICIT_AUTH_REJECTED', /更新 Agent 的 KSXC 认证/],
+    ['ksxc', 403, { ReasonCode: 'KSXC_ENTERPRISE_CONNECTION_REQUIRED' }, 'KSXC_CONNECTION_REQUIRED', /绑定 WPS/],
+    ['ksxc', 403, { Error: { Code: 'KSXC_MODEL_FORBIDDEN', Message: 'untrusted upstream text' } }, 'KSXC_MODEL_FORBIDDEN', /无权使用此 KSXC 模型/],
+    ['ksxc', 403, { Message: '无权执行该操作' }, null],
+    ['ksxc', 200, { Message: 'Bad upstream: KSXC_EXPLICIT_AUTH_REJECTED' }, null],
+    ['codex', 403, { Message: '无权执行该操作' }, null],
   ]) {
     const actions = [];
     const client = createAgentEngineClient({
       configuration: { resolve: async () => ({ values: { cloudServerUrl: 'http://127.0.0.1:8789' } }) },
-      fetchImpl: async (url, init) => {
+      fetchImpl: async url => {
         const action = url.pathname.split('/').at(-1);
         actions.push(action);
-        if (action === 'RunAgent') return Response.json({ Code: 403, Message: '无权执行该操作', RequestId: 'run-req', Data: null });
-        if (action === 'GetAgent') return Response.json({ Code: 0, Data: {
-          Basic: { AgentId: 'ar-managed-rebind', Framework: 'ksxc' },
-          Advanced: { KsxcAuthConfig: { Configured: connection === 'environment' } },
-        } });
-        assert.deepEqual(JSON.parse(init.body), {});
-        if (connection === 'check-failed') return Response.json({ Code: 403, Message: '无法查询连接状态' });
-        return Response.json({ Code: 0, Data: { Status: connection } });
+        return Response.json({ Code: 403, RequestId: 'run-req', Data: null, ...envelope }, { status });
       },
     });
     const sessionId = 'managed-rebind-session';
@@ -110,21 +104,33 @@ test('managed KSXC offers WPS rebind only when a rejected run has a confirmed di
         for await (const chunk of adapter.stream({ sessionId, messages: [{ role: 'user', content: '你好' }] })) chunks.push(chunk);
         return chunks;
       };
-      if (runtime === 'ksxc' && connection === 'disconnected') {
+      if (expectedCode) {
         const [chunk] = await turn();
         assert.equal(chunk.type, 'finish');
         assert.equal(chunk.reason.kind, 'error');
-        assert.equal(chunk.reason.failure.code, 'KSXC_CONNECTION_REQUIRED');
-        assert.match(chunk.reason.failure.message, /重新绑定 WPS/);
-      } else if (connection === 'environment') {
-        const [chunk] = await turn();
-        assert.equal(chunk.reason.failure.code, 'KSXC_EXPLICIT_AUTH_REJECTED');
+        assert.equal(chunk.reason.failure.code, expectedCode);
+        assert.match(chunk.reason.failure.message, expectedMessage);
       } else {
         await assert.rejects(turn, { code: 'SERVER_ACTION_FAILED', status: 403, requestId: 'run-req' });
       }
-      assert.deepEqual(actions, expectedActions);
+      assert.deepEqual(actions, ['RunAgent']);
     } finally { release(); }
   }
+});
+
+test('managed KSXC renders a typed stream rejection without echoing the upstream error', async () => {
+  const sessionId = 'managed-explicit-rejection';
+  const release = bindDshAgentRoute(sessionId, { agentId: 'ar-ksxc', runtime: 'ksxc', source: 'agentengine-managed-runtime' });
+  try {
+    const event = { type: 'response.failed', response: { error: { code: 'KSXC_EXPLICIT_AUTH_REJECTED', message: 'untrusted upstream text' } } };
+    const adapter = createDshRuntimeAdapter({ cloudClient: { streamAction: async () => ({
+      body: new Response(`data: ${JSON.stringify(event)}\n\n`).body,
+    }) } });
+    const [chunk] = await Array.fromAsync(adapter.stream({ sessionId, messages: [{ role: 'user', content: '你好' }] }));
+    assert.equal(chunk.reason.failure.code, 'KSXC_EXPLICIT_AUTH_REJECTED');
+    assert.match(chunk.reason.failure.message, /更新 Agent 的 KSXC 认证/);
+    assert.doesNotMatch(chunk.reason.failure.message, /untrusted upstream text/);
+  } finally { release(); }
 });
 
 test('identical text in different cloud content parts is not deduplicated', async () => {

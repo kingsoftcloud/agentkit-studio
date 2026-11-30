@@ -1,5 +1,5 @@
 import { assertKsxcCatalogModel } from '../../providers/ksxc-runtime.mjs';
-import { ksxcAuthPatch, publicKsxcAuthConfig } from '../../ksxc-auth-env.mjs';
+import { changedKsxcGatewayOrigin, ksxcAuthPatch, KSXC_ORIGIN_CHANGE_FAILURE, publicKsxcAuthConfig } from '../../ksxc-auth-env.mjs';
 
 export async function ksxcEnvironmentModels(client, environment, signal) {
   const { data } = await client.action('ListAgentModels', { EnvironmentVariables: environment }, { signal });
@@ -33,8 +33,11 @@ export async function manageCloudKsxcAuth({ client, agentId, credentials, client
   if (!ready || expectedVersionId !== status.versionId) {
     throw fail('KSXC_AUTH_VERSION_CHANGED', '云端实例版本已变化，请重新读取凭据状态后提交。', 409);
   }
-  await agent.update({
-    ExpectedVersionId: status.versionId, ClientToken: clientToken, EnvironmentVariablePatch: ksxcAuthPatch(credentials, status.auth.configured),
-  }, { signal });
+  const patch = ksxcAuthPatch(credentials, status.auth.configured);
+  if (credentials.clear !== true && status.auth.configured && !credentials.token && changedKsxcGatewayOrigin(status.auth.baseUrl, credentials.baseUrl)) {
+    const { code, message, status: errorStatus } = KSXC_ORIGIN_CHANGE_FAILURE;
+    throw fail(code, message, errorStatus);
+  }
+  await agent.update({ ExpectedVersionId: status.versionId, ClientToken: clientToken, EnvironmentVariablePatch: patch }, { signal });
   return { submitted: true };
 }
