@@ -166,7 +166,8 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
         || (input.stream !== undefined && typeof input.stream !== 'boolean'))) throw fail('RUNTIME_INPUT_INVALID');
       if (isResponses) {
         if (isHostedRun) input = await hosted.responsesInput(input, req.headers);
-        else if (platformActions) input = await platformActions.parseResponses(input, req.headers, responses, AbortSignal.timeout(30000), { runAgent: action === 'RunAgent' });
+        else if (platformActions) input = await platformActions.parseResponses(input, req.headers, responses, AbortSignal.timeout(30000),
+          { runAgent: action === 'RunAgent', directResponses: url.pathname === '/v1/responses' });
         else input = responses.parse(input, req.headers);
       }
       if (input.hosted && hosted) await hosted.prepareRun(input);
@@ -274,7 +275,8 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       let result;
       try {
         result = withResourceContext
-          ? await withResourceContext({ headers: req.headers, subjectDigest: input.principalDigest, signal: abort.signal }, invokeWithBusinessIdentity)
+          ? await withResourceContext({ headers: req.headers, subjectDigest: input.principalDigest, signal: abort.signal,
+            ...(input.agentKeyCaller ? { agentKeyCaller: true } : {}) }, invokeWithBusinessIdentity)
           : await invokeWithBusinessIdentity();
       } finally {
         // The engine may fail or be cancelled before the runner resolves. The

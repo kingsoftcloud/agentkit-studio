@@ -18,7 +18,7 @@ const ownerHeaders = subject => ({ 'x-agentengine-identity-namespace': 'business
 const runtime = { identity: { agentId: 'ar-managed', versionId: 'version-1', manifestSha256: 'a'.repeat(64), runtimeName: 'dsh-native', runtimeVersion: 'studio-1' },
   declaration: { name: 'fixture' }, agent: {} };
 
-async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false, runLog, harnessFrames = [], harnessView, ksxcRuntime } = {}) {
+async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false, runLog, harnessFrames = [], harnessView, ksxcRuntime, managedResourceContext } = {}) {
   const deployed = ksxcRuntime ? { ...runtime, identity: { ...runtime.identity, runtimeName: 'ksxc' } } : runtime;
   const root = await mkdtemp(join(tmpdir(), 'managed-actions-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -88,7 +88,7 @@ async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false
   };
   let server;
   const start = async () => {
-    const actions = await createManagedRuntimeActions({ ctx, runtime: deployed, ksxcRuntime, model: 'model', models: ['model'], directory: root,
+    const actions = await createManagedRuntimeActions({ ctx, runtime: deployed, ksxcRuntime, managedResourceContext, model: 'model', models: ['model'], directory: root,
       admit: async () => ({ presetId: 'managed-preset' }) });
     server = await startBuildRuntimeHttp({ agentId: runtime.identity.agentId, managedIdentity: deployed.identity, platformActions: actions, token, runner, withResourceContext, runLog, harnessView,
       model: 'model', port: 0, validatePrevious: async previous => {
@@ -239,6 +239,59 @@ test('managed data APIs require a complete trusted carrier; body user cannot imp
   assert.equal((await api.action('CreateSession', { SessionId: 'public-session', UserId: 'alice' }, 'bob')).status, 404);
   assert.equal((await api.action('GetSession', { SessionId: 'public-session', AgentId: 'other' })).status, 404);
   assert.equal((await api.action('CreateSession', { SessionId: '../unsafe' })).status, 400);
+});
+
+test('public KSXC Responses use an Agent credential permit and keep continuation private to the authenticated principal', async t => {
+  const deployed = { ...runtime, identity: { ...runtime.identity, runtimeName: 'ksxc' } };
+  const context = createManagedResourceContext(deployed);
+  const account = { ...ownerHeaders('tenant'), 'x-agentengine-identity-namespace': 'kscloud-iam', 'x-agentengine-subject-type': 'account' };
+  const owner = managedRuntimePrincipal(account);
+  const grant = (identity, format, extra = {}) => {
+    const claims = { format, agent_id: runtime.identity.agentId, version_id: runtime.identity.versionId,
+      manifest_sha256: runtime.identity.manifestSha256, memory_id: null, subject_digest: identity.digest,
+      expires_at: Math.floor(Date.now() / 1000) + 60, ...extra };
+    return `drp1.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.${'a'.repeat(64)}`;
+  };
+  const accountPermit = grant(owner, 'agentengine.ksxc-agent-caller/v1', { credential_generation: 'b'.repeat(32) });
+  const user = managedRuntimePrincipal(ownerHeaders('alice'));
+  const userPermit = grant(user, 'agentengine.ksxc-caller/v1');
+  const accountHeaders = { ...account, 'x-agentengine-resource-permit': accountPermit };
+  const seen = [];
+  const api = await setup(t, { managedResourceContext: context, withResourceContext: context.run,
+    ksxcRuntime: { listModels: async ({ userId }) => {
+      assert.equal(context.ksxcPermit(userId), userId === owner.userId ? accountPermit : userPermit);
+      return [{ id: 'model' }];
+    } }, onRun: request => {
+      assert.equal(context.ksxcPermit(owner.userId), accountPermit);
+      assert.throws(() => context.permit(), { code: 'MANAGED_RESOURCE_PERMIT_REQUIRED' });
+      seen.push(request.sessionId);
+    } });
+  const post = (body, headers = accountHeaders) => api.post('/v1/responses', body, 'alice', headers);
+  const missing = await post({ input: 'hello' }, account);
+  assert.equal(missing.status, 403);
+  assert.equal((await missing.json()).error.code, 'KSXC_EXPLICIT_AUTH_REQUIRED');
+  assert.equal((await post({ input: 'hello' }, { ...accountHeaders, authorization: 'Bearer public-agent-key' })).status, 401);
+  assert.equal((await post({ input: 'hello' }, { ...accountHeaders, 'x-agentengine-target-version-id': 'replaced' })).status, 409);
+  assert.equal((await post({ input: 'hello' }, { ...account, 'x-agentengine-resource-permit': userPermit })).status, 403);
+  assert.equal((await api.action('ListAgentModels', {}, 'alice', accountHeaders)).status, 401);
+  assert.equal((await api.action('RunAgent', { ResponsesInput: 'hello' }, 'alice', accountHeaders)).status, 401);
+  assert.equal((await api.post('/runs', { input: 'hello', requestId: 'other-route' }, 'alice', accountHeaders)).status, 401);
+
+  const first = await post({ input: 'turn one', session_id: 'account-session' });
+  assert.equal(first.status, 200);
+  const response = await first.json();
+  assert.equal(response.model, 'model');
+  assert.equal(response.output_text, 'answer:turn one');
+  assert.equal(JSON.stringify(response).includes(accountPermit), false);
+  await api.restart();
+  const second = await post({ input: 'turn two', previous_response_id: response.id, user: 'ignored-public-field' });
+  assert.equal(second.status, 200);
+  assert.equal((await second.json()).conversation.id, response.conversation.id);
+  assert.equal(api.counts().creates, 1);
+  assert.equal(seen[0], seen[1]);
+  assert.equal((await post({ input: 'cannot cross principals', previous_response_id: response.id },
+    { 'x-agentengine-resource-permit': userPermit })).status, 404);
+  assert.equal((await api.action('ListAgentModels', {}, 'alice', { 'x-agentengine-resource-permit': userPermit })).status, 200);
 });
 
 // Native trusted-principal binding is exercised through its whole-turn port

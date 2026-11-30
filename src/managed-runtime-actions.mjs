@@ -39,13 +39,13 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
     if ((input.AgentId && input.AgentId !== runtime.identity.agentId) || (headers['x-auth-agent-id'] && headers['x-auth-agent-id'] !== runtime.identity.agentId)) throw runtimeError('RUNTIME_AGENT_NOT_FOUND', 404);
     return managedRuntimePrincipal(headers);
   }
-  async function ksxcModels(owner, headers, signal) {
-    if (owner.subjectType !== 'user') throw runtimeError('KSXC_CALLER_REQUIRED', 401);
-    if (!ksxcRuntime) throw runtimeError('KSXC_HOST_UNAVAILABLE', 503);
+  async function ksxcModels(owner, headers, signal, agentKeyCaller = false) {
+    if (owner.subjectType !== 'user' && !agentKeyCaller) throw runtimeError('KSXC_CALLER_REQUIRED', 401);
+    if (!ksxcRuntime || (agentKeyCaller && !managedResourceContext)) throw runtimeError('KSXC_HOST_UNAVAILABLE', 503);
     const read = () => ksxcRuntime.listModels({ userId: owner.userId, signal });
-    try { return await (managedResourceContext ? managedResourceContext.run({ headers, subjectDigest: owner.digest, signal }, read) : read()); }
+    try { return await (managedResourceContext ? managedResourceContext.run({ headers, subjectDigest: owner.digest, signal, agentKeyCaller }, read) : read()); }
     catch (error) {
-      if (['KSXC_CONNECTION_REQUIRED', 'KSXC_CONNECTION_EXPIRED', 'KSXC_EXPLICIT_AUTH_REJECTED', 'KSXC_MODEL_FORBIDDEN', 'KSXC_CALLER_REQUIRED',
+      if (['KSXC_CONNECTION_REQUIRED', 'KSXC_CONNECTION_EXPIRED', 'KSXC_EXPLICIT_AUTH_REQUIRED', 'KSXC_EXPLICIT_AUTH_REJECTED', 'KSXC_MODEL_FORBIDDEN', 'KSXC_CALLER_REQUIRED',
         'KSXC_CALLER_PERMIT_REQUIRED', 'KSXC_CALLER_PERMIT_STALE', 'KSXC_RELEASE_DISABLED', 'KSXC_TARGET_VERSION_UNAVAILABLE'].includes(error?.code)) {
         throw runtimeError(error.code, error.status || 403);
       }
@@ -164,8 +164,10 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
   }
   return {
     setRunControl: value => { cancelSession = value.cancelSession; cancelRun = value.cancelRun; },
-    async parseResponses(payload, headers, responses, signal, { runAgent = false } = {}) {
+    async parseResponses(payload, headers, responses, signal, { runAgent = false, directResponses = false } = {}) {
       const owner = principal(headers);
+      const agentKeyCaller = ksxc && directResponses && owner.subjectType === 'account';
+      if (ksxc && owner.subjectType !== 'user' && !agentKeyCaller) throw runtimeError('KSXC_CALLER_REQUIRED', 401);
       // Business identity is Host authority: `responsesInput()` mints these
       // private fields for the RunAgent action only. A direct `/v1/responses`
       // caller cannot claim a business user or session, and the public
@@ -182,6 +184,7 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
       const inputPayload = publicPayload;
       const approvalInput = approvalResponseItem(inputPayload?.input);
       if (approvalInput) {
+        if (agentKeyCaller) await ksxcModels(owner, headers, signal, agentKeyCaller);
         const platformId = inputPayload?.session_id ?? inputPayload?.conversation;
         if (typeof platformId !== 'string' || !managedSessionKey(platformId)) throw runtimeError('RUNTIME_SESSION_NOT_FOUND', 404);
         const record = await requireSession(platformId, owner);
@@ -200,7 +203,7 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
       }
       const input = await parseForOwner(responses, inputPayload, headers, owner);
       if (ksxc) {
-        const catalog = await ksxcModels(owner, headers, signal);
+        const catalog = await ksxcModels(owner, headers, signal, agentKeyCaller);
         try { assertKsxcCatalogModel(catalog, input.model); }
         catch (error) { throw runtimeError(error.code, 403); }
       }
@@ -221,7 +224,8 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
       });
       if (!businessInvocation) throw runtimeError('RUNTIME_BUSINESS_INVOCATION_INVALID');
       await registry.request(record, input.runId, input.requestId);
-      return { ...input, platformSession: record, principalDigest: owner.digest, businessInvocation };
+      return { ...input, platformSession: record, principalDigest: owner.digest, businessInvocation,
+        ...(agentKeyCaller ? { agentKeyCaller: true } : {}) };
     },
     async checkRun(input) {
       const record = await requireSession(input.platformSession.sessionId, { digest: input.principalDigest });
