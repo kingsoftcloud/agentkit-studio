@@ -14,7 +14,7 @@ export function createKsxcRoute(ksxc, modelsChanged, { serverClientPromise, depl
     if (endpoint === 'ksxc/cloud-auth') {
       const value = await manageCloudKsxcAuth({ client: await deploymentClientPromise,
         agentId: payload?.agentId, credentials: payload?.credentials, clientToken: payload?.clientToken,
-        expectedVersionId: payload?.expectedVersionId, signal });
+        expectedVersionId: payload?.expectedVersionId, wpsLinked: payload?.wpsLinked, signal });
       return { ok: true, value };
     }
     if (endpoint === 'ksxc/status') {

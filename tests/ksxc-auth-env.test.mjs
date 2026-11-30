@@ -50,6 +50,35 @@ test('the Studio Action client reports the server origin-change token rule', asy
   await assert.rejects(client.action('UpdateAgent', {}), { code: 'KSXC_AUTH_TOKEN_REQUIRED_FOR_ORIGIN_CHANGE', message: /请同时输入该网关/ });
 });
 
+test('a KSXC Agent WPS link mutation leaves explicit credentials and the personal connection alone', async () => {
+  const updates = [];
+  const data = { Deployment: { DeploymentType: 'ManagedRuntime', RuntimeConfig: { Name: 'ksxc' } },
+    DeploymentState: { Ready: true, ObservedVersionId: 'v2', DesiredVersionId: 'v2' },
+    Advanced: { KsxcAuthConfig: { Configured: true, WpsLinked: true, WpsReady: false, WpsToken: 'never-return' } } };
+  const request = { client: { forAgent: () => ({ get: async () => ({ data }), update: async patch => updates.push(patch) }) },
+    agentId: 'ar-test', clientToken: randomUUID(), expectedVersionId: 'v2' };
+  assert.deepEqual(await manageCloudKsxcAuth(request), {
+    auth: { configured: true }, versionId: 'v2', ready: true, wpsLinked: true, wpsReady: false,
+  });
+  await assert.rejects(manageCloudKsxcAuth({ ...request, credentials: { clear: true }, wpsLinked: false }), { code: 'KSXC_WPS_LINK_INVALID' });
+  await manageCloudKsxcAuth({ ...request, wpsLinked: true });
+  await manageCloudKsxcAuth({ ...request, wpsLinked: false });
+  assert.deepEqual(updates, ['link', 'unlink'].map(Action => ({
+    ExpectedVersionId: 'v2', ClientToken: request.clientToken, KsxcWpsLink: { Action },
+  })));
+  delete data.Advanced.KsxcAuthConfig.WpsLinked;
+  await assert.rejects(manageCloudKsxcAuth({ ...request, wpsLinked: true }), { code: 'KSXC_WPS_LINK_UNAVAILABLE' });
+});
+
+test('the Studio Action client guides the user to WPS login when the current connection is missing', async () => {
+  const client = createAgentEngineClient({
+    configuration: { resolve: async () => ({ values: { cloudServerUrl: 'http://127.0.0.1:8789' } }) },
+    fetchImpl: async () => Response.json({ Code: 409, Message: 'KSXC_WPS_CONNECTION_REQUIRED' }),
+  });
+  await assert.rejects(client.action('UpdateAgent', { KsxcWpsLink: { Action: 'link' } }),
+    { code: 'KSXC_WPS_CONNECTION_REQUIRED', message: /登录 WPS 企业账号/ });
+});
+
 test('KSXC inputs reject malformed credentials without echoing their value', () => {
   assert.throws(() => ksxcAuthEnvironment({ token: 'Ä' }), { code: 'KSXC_AUTH_TOKEN_REQUIRED' });
   assert.throws(() => ksxcAuthEnvironment({ token: 'a'.repeat(4097) }), { code: 'KSXC_AUTH_TOKEN_REQUIRED' });

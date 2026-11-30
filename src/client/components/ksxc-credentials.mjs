@@ -51,6 +51,19 @@ export function createKsxcCloudAuthForm({ React, hostRemote }) {
         if (reason?.code === 'KSXC_AUTH_VERSION_CHANGED') { setStatus(null); setRevision(value => value + 1); }
       } finally { setBusy(false); }
     };
+    const setWpsAuthorization = async linked => {
+      if (busy || !status?.ready || typeof status.wpsLinked !== 'boolean') return;
+      setBusy(true); setError(''); setNotice('');
+      try {
+        await hostRemote.ksxcCloudAuth({ agentId, expectedVersionId: status.versionId, clientToken: crypto.randomUUID(), wpsLinked: linked });
+        setStatus(null);
+        setRevision(value => value + 1);
+        setNotice('WPS 授权变更已提交，请等待云端实例就绪。');
+      } catch (reason) {
+        setError(reason?.message || '更新此 Agent 的 WPS 授权失败。');
+        if (reason?.code === 'KSXC_AUTH_VERSION_CHANGED') { setStatus(null); setRevision(value => value + 1); }
+      } finally { setBusy(false); }
+    };
     return Section({ title: 'KSXC 云端认证' },
       editing ? h('div', { className: 'af-stack' },
         status?.auth ? h(React.Fragment, null,
@@ -62,7 +75,12 @@ export function createKsxcCloudAuthForm({ React, hostRemote }) {
             placeholders: status.auth }) : null,
           mode === 'environment' && needsToken ? Note({ role: 'status' }, KSXC_ORIGIN_CHANGE_FAILURE.message) : null,
           status.ready ? null : Button({ disabled: busy, onClick: () => setRevision(value => value + 1) }, '刷新实例状态'),
-          Button({ variant: 'primary', disabled: busy || !canSubmit, onClick: submit }, busy ? '正在提交…' : '保存 KSXC 认证'))
+          Button({ variant: 'primary', disabled: busy || !canSubmit, onClick: submit }, busy ? '正在提交…' : '保存 KSXC 认证'),
+          typeof status.wpsLinked === 'boolean' ? Section({ title: 'Agent API Key 的 WPS 授权' },
+            Note(null, '关联当前 WPS 企业账号后，此 Agent 的 API Key 可使用该授权调用模型。已配置的环境变量凭据优先。'),
+            status.wpsLinked && !status.wpsReady ? Note(null, '此 Agent 的 WPS 授权已失效。请在设置中重新登录 WPS，再为此 Agent 关联。') : null,
+            !status.wpsLinked || !status.wpsReady ? Button({ disabled: busy || !status.ready, onClick: () => setWpsAuthorization(true) }, '关联当前 WPS 企业账号') : null,
+            status.wpsLinked ? Button({ disabled: busy || !status.ready, onClick: () => setWpsAuthorization(false) }, '解除 Agent 的 WPS 授权') : null) : null)
           : Note(null, status ? '当前环境尚未开放此设置。' : error ? '可关闭后重新读取。' : '正在读取认证状态…'),
         Button({ disabled: busy, onClick: close }, '关闭'),
         error ? Note({ role: 'alert', tone: 'danger' }, error) : null)

@@ -9,6 +9,12 @@ import { ksxcChatFailure, KSXC_ORIGIN_CHANGE_FAILURE } from './ksxc-auth-env.mjs
 
 const API_VERSION = '2024-06-12';
 
+const KSXC_WPS_LINK_FAILURES = new Map([
+  ['KSXC_WPS_CONNECTION_REQUIRED', { status: 409, message: '请先在「设置 → KSXC → 托管 Agent」登录 WPS 企业账号。' }],
+  ['KSXC_CALLER_IDENTITY_REQUIRED', { status: 403, message: '请使用有此 Agent 管理权限的个人账号关联 WPS 授权。' }],
+  ['VERSION_CONFLICT', { status: 409, code: 'KSXC_AUTH_VERSION_CHANGED', message: '云端实例版本已变化，请重新读取凭据状态后提交。' }],
+]);
+
 export class AgentEngineError extends Error {
   constructor(code, message, { status = 0, requestId = '', action = '' } = {}) {
     super(message); this.code = code; this.status = status; this.requestId = requestId; this.action = action;
@@ -437,6 +443,13 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
           && [envelope?.ReasonCode, envelope?.Message, envelope?.Error?.Code].includes(KSXC_ORIGIN_CHANGE_FAILURE.code)) {
           const { code, message } = KSXC_ORIGIN_CHANGE_FAILURE;
           throw new AgentEngineError(code, message, { status, requestId: String(envelope.RequestId || ''), action: name });
+        }
+        if (name === 'UpdateAgent' && payload.KsxcWpsLink) {
+          for (const reason of [envelope?.ReasonCode, envelope?.Message, envelope?.Error?.Code, envelope?.ResponseMetadata?.Error?.Code]) {
+            const known = KSXC_WPS_LINK_FAILURES.get(reason);
+            if (known?.status === status) throw new AgentEngineError(known.code ?? reason, known.message,
+              { status, requestId: String(envelope.RequestId || ''), action: name });
+          }
         }
         // Upstream messages can echo input or credentials. Keep the renderer error bounded and metadata-only.
         throw new AgentEngineError(status === 429 ? 'SERVER_RATE_LIMITED' : 'SERVER_ACTION_FAILED',
