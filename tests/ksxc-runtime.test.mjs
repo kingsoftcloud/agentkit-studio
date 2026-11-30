@@ -267,7 +267,7 @@ test('managed credential hop binds the request and response to the authenticated
   const userId = 'aeu_' + 'a'.repeat(64);
   const token = 'a'.repeat(32);
   const env = { AGENTENGINE_RESOURCE_SERVER_URL: 'https://private.example', AGENTKIT_RUNTIME_TOKEN: token };
-  let company = 'fixture', authToken = 'c'.repeat(32), explicit = false, stale = false, calls = 0;
+  let company = 'fixture', authToken = 'c'.repeat(32), source, stale = false, calls = 0;
   const getConnection = createManagedKsxcConnectionClient({
     identity: { agentId: 'ar-test', versionId: 'v-test', manifestSha256: 'd'.repeat(64) },
     companyConfig: { code: 'fixture' }, env, stateRoot: cacheRoot,
@@ -290,7 +290,7 @@ test('managed credential hop binds the request and response to the authenticated
       if (stale) return Response.json({ detail: 'KSXC_CALLER_PERMIT_STALE' }, { status: 403 });
       return Response.json({ Code: 0, Data: { CompanyCode: company, Environment: 'pre',
         ConnectionRef: 'b'.repeat(64), AuthToken: authToken,
-        ...(explicit ? { CredentialSource: 'environment' } : {}) } });
+        ...(source ? { CredentialSource: source } : {}) } });
     },
   });
   await assert.rejects(getConnection({ userId: 'claimed-by-client' }), { code: 'KSXC_CALLER_REQUIRED' });
@@ -304,7 +304,7 @@ test('managed credential hop binds the request and response to the authenticated
   assert.deepEqual(await readdir(cacheRoot), []);
   company = 'foreign';
   await assert.rejects(getConnection({ userId }), { code: 'KSXC_CONNECTION_SERVICE_UNAVAILABLE' });
-  explicit = true;
+  source = 'environment';
   company = 'tenant-b';
   await assert.rejects(getConnection({ userId }), { code: 'KSXC_CONNECTION_SERVICE_UNAVAILABLE' });
   authToken = 'fixture-signed-permit';
@@ -312,6 +312,12 @@ test('managed credential hop binds the request and response to the authenticated
   assert.equal(connection.companyCode, 'tenant-b');
   assert.equal(await connection.verifyCredentialFailure(), true);
   company = '_invalid';
+  await assert.rejects(getConnection({ userId }), { code: 'KSXC_CONNECTION_SERVICE_UNAVAILABLE' });
+  source = 'agent-wps';
+  await assert.rejects(getConnection({ userId }), { code: 'KSXC_CONNECTION_SERVICE_UNAVAILABLE' });
+  company = 'fixture';
+  assert.equal((await getConnection({ userId })).token, 'fixture-signed-permit');
+  authToken = 'wrong-permit';
   await assert.rejects(getConnection({ userId }), { code: 'KSXC_CONNECTION_SERVICE_UNAVAILABLE' });
   stale = true;
   await assert.rejects(getConnection({ userId }), { code: 'KSXC_CALLER_PERMIT_STALE' });

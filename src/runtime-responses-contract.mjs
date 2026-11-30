@@ -110,6 +110,11 @@ export function createRuntimeResponsesContract({ agentId, buildId, definitionId,
       responseId: responseHandle(session, run, principal), conversationId: sessionHandle(session, principal), previous };
   }
   return {
+    retrieval(responseId, principal) {
+      const [session, run] = checked(responseId, 'resp', principal);
+      return { agentId, buildId, sessionId: `runtime-${session}`, runId: `run_${run}`, responseId, conversationId: sessionHandle(session, principal),
+        metadata: { agentkit: metadataIdentity } };
+    },
     cancellation(responseId) {
       // Cancellation holds the Agent bearer, but has no body carrying a user.
       // Active entries verify the complete opaque response ID before aborting.

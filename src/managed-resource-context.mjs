@@ -16,10 +16,11 @@ export function createManagedResourceContext(runtime) {
   const ksxc = runtime.identity.runtimeName === 'ksxc';
   const invalid = ksxc ? ksxcDenied : denied;
   return {
-    async run({ headers, subjectDigest, signal, agentKeyCaller = false } = {}, invoke) {
+    async run({ headers, subjectDigest, storageSubjectDigest = subjectDigest, signal, agentKeyCaller = false } = {}, invoke) {
       if (agentKeyCaller && !ksxc) throw ksxcDenied();
       if (!memoryId && !ksxc) return invoke();
       if (ksxc && !/^[a-f0-9]{64}$/.test(subjectDigest || '')) throw ksxcDenied();
+      if (storageSubjectDigest !== subjectDigest && (!agentKeyCaller || !/^[a-f0-9]{64}$/.test(storageSubjectDigest || ''))) throw invalid();
       const permit = headers?.['x-agentengine-resource-permit'];
       if (agentKeyCaller && !permit) throw ksxcExplicitRequired();
       let claims;
@@ -40,7 +41,7 @@ export function createManagedResourceContext(runtime) {
       if (claims.format.endsWith('/v2') && (claims.partition_version !== 'v2'
         || typeof claims.subject_ref !== 'string' || !/^aeu_[a-f0-9]{64}$/.test(claims.subject_ref)
         || typeof claims.resource_account_id !== 'string' || !claims.resource_account_id.trim())) throw denied();
-      const context = { permit, subjectDigest, active: true, signal, agentKeyCaller };
+      const context = { permit, storageSubjectDigest, active: true, signal, agentKeyCaller };
       try { return await agentKeyInvocations.run(agentKeyCaller ? context : undefined, () => storage.run(context, invoke)); }
       finally { context.active = false; }
     },
@@ -51,7 +52,7 @@ export function createManagedResourceContext(runtime) {
     },
     ksxcPermit(userId) {
       const context = storage.getStore();
-      if (!ksxc || !context?.active || context.signal?.aborted || userId !== `aeu_${context.subjectDigest}`) throw ksxcDenied();
+      if (!ksxc || !context?.active || context.signal?.aborted || userId !== `aeu_${context.storageSubjectDigest}`) throw ksxcDenied();
       return context.permit;
     },
     signal() {

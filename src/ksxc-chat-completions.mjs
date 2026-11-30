@@ -1,0 +1,67 @@
+import { createHash } from 'node:crypto';
+import { runtimeError } from './runtime-responses-contract.mjs';
+
+const fields = ['messages', 'model', 'stream', 'stream_options', 'n', 'user'];
+const roles = ['system', 'developer', 'user', 'assistant'];
+const object = value => value && typeof value === 'object' && !Array.isArray(value);
+const textParts = parts => Array.isArray(parts) && parts.length > 0 && parts.every(part => object(part)
+  && part.type === 'text' && typeof part.text === 'string' && Object.keys(part).every(key => ['type', 'text'].includes(key)));
+
+export function parseKsxcChatCompletion(body) {
+  if (!object(body) || Object.keys(body).some(key => !fields.includes(key)) || (body.n !== undefined && body.n !== 1)) {
+    throw runtimeError('RESPONSES_CHAT_COMPLETION_UNSUPPORTED_FIELD');
+  }
+  const options = body.stream_options;
+  if (options !== undefined && (body.stream !== true || !object(options)
+    || Object.keys(options).some(key => key !== 'include_usage')
+    || (options.include_usage !== undefined && typeof options.include_usage !== 'boolean'))) {
+    throw runtimeError('RESPONSES_CHAT_COMPLETION_STREAM_OPTIONS_INVALID');
+  }
+  if (!Array.isArray(body.messages) || body.messages.at(-1)?.role !== 'user') throw runtimeError('RESPONSES_CHAT_COMPLETION_USER_MESSAGE_REQUIRED');
+  const messages = body.messages.map(message => {
+    if (!object(message) || !roles.includes(message.role)
+      || Object.keys(message).some(key => !['role', 'content', 'name'].includes(key))
+      || (message.name !== undefined && (typeof message.name !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(message.name)))) {
+      throw runtimeError('RESPONSES_CHAT_COMPLETION_MESSAGE_UNSUPPORTED');
+    }
+    const text = typeof message.content === 'string' ? message.content
+      : textParts(message.content) ? message.content.map(part => part.text).join('') : '';
+    if (!text.trim()) throw runtimeError('RESPONSES_TEXT_INPUT_REQUIRED');
+    return { role: message.role, content: text, ...(message.name ? { name: message.name } : {}) };
+  });
+  // Chat roles describe client-supplied context inside a frozen Agent turn.
+  // They cannot replace the Agent instructions or bind a business principal.
+  const input = messages.length === 1 && !messages[0].name ? messages[0].content
+    : `Continue this client-provided chat transcript by answering the final user message.\n${JSON.stringify(messages)}`;
+  return { input: { input, model: body.model, stream: body.stream, user: body.user }, includeUsage: options?.include_usage === true };
+}
+
+function envelope(response, chunk = false) {
+  const id = createHash('sha256').update(response.id).digest('hex').slice(0, 32);
+  return { id: `chatcmpl-${id}`, object: chunk ? 'chat.completion.chunk' : 'chat.completion', created: response.created_at, model: response.model };
+}
+
+function usage(response) {
+  const value = response.usage;
+  return value && { prompt_tokens: value.input_tokens, completion_tokens: value.output_tokens, total_tokens: value.total_tokens };
+}
+
+export function ksxcChatCompletion(response) {
+  return { ...envelope(response), choices: [{ index: 0, message: { role: 'assistant', content: response.output_text }, finish_reason: 'stop' }],
+    ...(response.usage ? { usage: usage(response) } : {}) };
+}
+
+export function ksxcChatError(code, status) {
+  return { error: { code, message: code, type: status >= 500 ? 'server_error' : 'invalid_request_error', param: null } };
+}
+
+export function ksxcChatChunks(event, { response }, includeUsage) {
+  if (!response) return [];
+  if (event === 'response.failed' || event === 'response.canceled') return [ksxcChatError(response.error?.code || 'RUNTIME_RUN_FAILED', 500)];
+  if (event !== 'response.created' && event !== 'response.completed') return [];
+  const base = envelope(response, true);
+  const chunk = (delta, finish_reason = null) => ({ ...base, choices: [{ index: 0, delta, finish_reason }], ...(includeUsage ? { usage: null } : {}) });
+  if (event === 'response.created') return [chunk({ role: 'assistant' })];
+  // Only the completed projection identifies the committed assistant answer.
+  return [chunk({ content: response.output_text }), chunk({}, 'stop'), ...(includeUsage ? [{ ...base, choices: [], usage: usage(response) ?? null }] : [])];
+}

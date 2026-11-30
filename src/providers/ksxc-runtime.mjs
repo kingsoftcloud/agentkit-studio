@@ -65,16 +65,21 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
   // The tool shell inherits no process environment. Restore its executable
   // search path explicitly without forwarding the WPS credential or home.
   const configArgs = [...SHELL_CONFIG, ...(toolPath ? ['-c', `shell_environment_policy.set.PATH=${JSON.stringify(toolPath)}`] : [])];
+  async function requireConnection({ userId, agentId, signal }) {
+    signal?.throwIfAborted();
+    const connection = await connectionFor({ userId, agentId, signal });
+    if (!connection?.token || !connection?.accountId) {
+      throw new KsxcRuntimeError('KSXC_CONNECTION_REQUIRED', '请先连接你自己的 KSXC 企业账号。');
+    }
+    signal?.throwIfAborted();
+    return connection;
+  }
   async function* withConnection(input, operation) {
     if (!isAbsolute(stateRoot)) throw new TypeError('KSXC state root must be absolute');
     input.signal?.throwIfAborted();
     const command = await commandFor();
     const payload = await command.validate();
-    const connection = await connectionFor({ userId: input.userId, agentId: input.agentId, signal: input.signal });
-    if (!connection?.token || !connection?.accountId) {
-      throw new KsxcRuntimeError('KSXC_CONNECTION_REQUIRED', '请先连接你自己的 KSXC 企业账号。');
-    }
-    input.signal?.throwIfAborted();
+    const connection = await requireConnection(input);
     const scope = createHash('sha256').update(JSON.stringify([input.userId, connection.accountId, input.agentId, input.cwd])).digest('hex');
     const directory = join(stateRoot, scope);
     await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -136,6 +141,7 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
     }
   };
   return {
+    async authorizeConnection(input) { await requireConnection(input); },
     withVerifiedModel: (id, run) => verifiedModel.run({ provider: 'ksxc', id, name: id }, run),
     verifiedModel: () => verifiedModel.getStore(),
     async listModels({ userId, agentId, signal } = {}) {

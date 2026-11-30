@@ -83,7 +83,7 @@ export function createFrozenResponseProjection({ getService }) {
       || typeof session.append !== 'function') throw fail('RESPONSES_PROJECTION_HOST_UNAVAILABLE');
     return session;
   }
-  function validate(data, request) {
+  function validatePresentation(data, request) {
     const response = data.response;
     if (data.format !== FROZEN_RESPONSE_PROJECTION || data.agentId !== request.agentId
       || data.buildId !== request.buildId || data.responseId !== request.responseId
@@ -94,30 +94,62 @@ export function createFrozenResponseProjection({ getService }) {
       || !Number.isSafeInteger(response.created_at) || !Array.isArray(response.output)
       || !Array.isArray(data.events) || data.events.some(event => !event || !presentationTypes.has(event.type)
         || !event.data || typeof event.data !== 'object' || Array.isArray(event.data))) throw fail('RESPONSES_PROJECTION_INVALID');
+    return response;
+  }
+  function validate(data, request) {
+    const response = validatePresentation(data, request);
     if (data.requestFingerprint !== fingerprint(request)) throw fail('RUNTIME_REQUEST_CONFLICT');
     if (response.model !== request.model
       || response.session_id !== (request.publicSessionId || request.conversationId)
       || response.conversation?.id !== request.conversationId) throw fail('RESPONSES_PROJECTION_INVALID');
     return structuredClone({ response, events: data.events });
   }
-  function read(session, request) {
-    const rows = session.snapshotEvents().filter(event => event.type === FROZEN_RESPONSE_PROJECTION_EVENT
-      && event.data?.requestId === request.runId);
+  const matchesRun = (event, request) => event.type === FROZEN_RESPONSE_PROJECTION_EVENT && event.data?.requestId === request.runId;
+  const changedVersion = (request, recorded, current) => !request.buildId && current?.versionId && recorded?.versionId
+    && (recorded.versionId !== current.versionId || recorded.manifestSha256 !== current.manifestSha256);
+  function reissue(response, request) {
+    return { ...response, id: request.responseId, session_id: request.publicSessionId || request.conversationId,
+      conversation: { id: request.conversationId }, metadata: { ...response.metadata,
+        agentkit: { ...response.metadata.agentkit, ...request.metadata.agentkit } } };
+  }
+  function storedRecord(session, request) {
+    const rows = session.snapshotEvents().filter(event => matchesRun(event, request));
     if (!rows.length) return null;
     if (rows.length !== 1) throw fail('RESPONSES_PROJECTION_INVALID');
-    const data = rows[0].data;
+    return rows[0].data;
+  }
+  function read(session, request) {
+    const data = storedRecord(session, request);
+    if (!data) return null;
     const recorded = data.response?.metadata?.agentkit;
     const current = request.metadata?.agentkit;
-    if (!request.buildId && current?.versionId && recorded?.versionId
-      && (recorded.versionId !== current.versionId || recorded.manifestSha256 !== current.manifestSha256)) {
+    if (changedVersion(request, recorded, current)) {
       // The native invocation survives a managed update. Reissue the public
       // handles for the current deployment and retain the original delivery.
       const original = validate(data, { ...request, responseId: data.responseId, conversationId: data.response.conversation?.id });
-      const response = { ...original.response, id: request.responseId, session_id: request.publicSessionId || request.conversationId,
-        conversation: { id: request.conversationId }, metadata: { ...original.response.metadata, agentkit: { ...recorded, ...current } } };
-      return { response, events: original.events };
+      return { response: reissue(original.response, request), events: original.events };
     }
     return validate(data, request);
+  }
+  async function readPersisted(request, signal) {
+    const persistence = getService('sessionPersistence');
+    const stat = await persistence.stat(request.sessionId, { signal });
+    if (!stat || (request.nativeCreatedAt && new Date(stat.header.createdAt).toISOString() !== request.nativeCreatedAt)) return null;
+    const handle = await persistence.open(request.sessionId, 'read', { signal });
+    try {
+      let data = null;
+      for (let offset = 0; offset < (stat.eventCount ?? Infinity); offset += 128) {
+        signal.throwIfAborted();
+        const { events } = await handle.read(offset, 128, { signal });
+        for (const event of events) {
+          if (!matchesRun(event, request)) continue;
+          if (data) throw fail('RESPONSES_PROJECTION_INVALID');
+          data = event.data;
+        }
+        if (events.length < 128) break;
+      }
+      return data;
+    } finally { await handle.close(); }
   }
   return {
     contract: FROZEN_RESPONSE_PROJECTION,
@@ -125,6 +157,19 @@ export function createFrozenResponseProjection({ getService }) {
       request = structuredClone(request);
       const session = await sessionFor(request, signal, false);
       return session ? read(session, request) : null;
+    },
+    async retrieve(request, signal) {
+      const data = await readPersisted(request, signal);
+      if (!data) return null;
+      const recorded = data.response?.metadata?.agentkit;
+      const current = request.metadata.agentkit;
+      if (changedVersion(request, recorded, current)) {
+        const original = validatePresentation(data, { ...request, responseId: data.responseId });
+        return structuredClone(reissue(original, request));
+      }
+      if (data.responseId !== request.responseId) return null;
+      if (recorded?.versionId !== current.versionId || recorded?.manifestSha256 !== current.manifestSha256) return null;
+      return structuredClone(validatePresentation(data, request));
     },
     async save(request, response, events, signal) {
       request = structuredClone(request); response = structuredClone(response); events = structuredClone(events);

@@ -11,6 +11,7 @@ import { createManagedResourceIdentityResolver } from '../src/managed-resource-i
 import { createRuntimeBridge } from '../src/host/runtime-bridge.mjs';
 import { bindDshAgentRoute, createDshRuntimeAdapter } from '../src/providers/dsh-runtime.mjs';
 import { createManagedResourceContext } from '../src/managed-resource-context.mjs';
+import { createFrozenResponseProjection } from '../src/frozen-response-projection.mjs';
 
 const token = 'managed-action-component-private-token';
 const ownerHeaders = subject => ({ 'x-agentengine-identity-namespace': 'business', 'x-agentengine-business-tenant-id': 'tenant',
@@ -18,7 +19,7 @@ const ownerHeaders = subject => ({ 'x-agentengine-identity-namespace': 'business
 const runtime = { identity: { agentId: 'ar-managed', versionId: 'version-1', manifestSha256: 'a'.repeat(64), runtimeName: 'dsh-native', runtimeVersion: 'studio-1' },
   declaration: { name: 'fixture' }, agent: {} };
 
-async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false, runLog, harnessFrames = [], harnessView, ksxcRuntime, managedResourceContext } = {}) {
+async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false, runLog, harnessFrames = [], harnessView, ksxcRuntime, managedResourceContext, useProjection } = {}) {
   const deployed = ksxcRuntime ? { ...runtime, identity: { ...runtime.identity, runtimeName: 'ksxc' } } : runtime;
   const root = await mkdtemp(join(tmpdir(), 'managed-actions-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -36,11 +37,15 @@ async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false
   const controller = {
     projections: async ({ sessionId }) => stored.has(sessionId) ? { kind: 'sequenced', asOfSeq: observedEvents(sessionId).length - 1,
       values: { sessionListMetadata: { lastPromptAt: stored.get(sessionId).events.findLast(event => event.type === 'user/message')?.time } } } : null,
-    create: async ({ sessionId }) => { creates++; stored.set(sessionId, { header: { id: sessionId, createdAt: Date.now() }, events: [] }); live.set(sessionId, { id: sessionId }); return { sessionId }; },
+    create: async ({ sessionId }) => {
+      creates++; stored.set(sessionId, { header: { id: sessionId, createdAt: Date.now() }, events: [] });
+      live.set(sessionId, { id: sessionId }); return { sessionId };
+    },
+    resolveAgent: async id => ({ agent: { session: { id, snapshotEvents: () => observedEvents(id), append: (type, data) => append(id, [{ type, data }]) } } }),
     selectModel: async () => {}, cancel: () => {},
   };
   const persistence = {
-    stat: async id => stored.has(id) ? { header: stored.get(id).header, formatStatus: 'current' } : undefined,
+    stat: async id => stored.has(id) ? { header: stored.get(id).header, eventCount: stored.get(id).events.length, formatStatus: 'current' } : undefined,
     open: async id => ({ header: stored.get(id).header, read: async (offset, length) => { reads++; return { events: stored.get(id).events.slice(offset, offset + length) }; }, close: async () => {} }),
   };
   const services = { sessionController: controller, sessionPersistence: persistence,
@@ -84,13 +89,14 @@ async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false
     for (const frame of harnessFrames) request.onFrame?.({ kind: 'event', value: frame });
     request.onFrame?.({ kind: 'assistant', value: { type: 'chunk', attemptId: 'one', chunk: { type: 'text-delta', index: 0, text: `answer:${request.input}` } } });
     request.onFrame?.({ kind: 'assistant', value: { type: 'end', attemptId: 'one', outcome: { kind: 'committed', eventType: 'assistant/message' } } });
-    return { output: `answer:${request.input}` };
+    return { output: `answer:${request.input}`, tokenUsage: { inputTokens: 10, outputTokens: 5 } };
   };
   let server;
   const start = async () => {
     const actions = await createManagedRuntimeActions({ ctx, runtime: deployed, ksxcRuntime, managedResourceContext, model: 'model', models: ['model'], directory: root,
       admit: async () => ({ presetId: 'managed-preset' }) });
     server = await startBuildRuntimeHttp({ agentId: runtime.identity.agentId, managedIdentity: deployed.identity, platformActions: actions, token, runner, withResourceContext, runLog, harnessView,
+      ...(useProjection ? { responseProjection: createFrozenResponseProjection({ getService: ctx.get }) } : {}),
       model: 'model', port: 0, validatePrevious: async previous => {
         if (!stored.get(previous.sessionId)?.events.some(event => event.data?.source?.rpcId === previous.occurrenceId)) throw Object.assign(Error('absent'), { status: 404 });
       } });
@@ -142,6 +148,99 @@ test('Hosted UI gets the same safe Harness presentation during a turn and on his
   assert.equal(head.status, 200);
   assert.equal(await head.text(), '');
   assert.equal((await fetch(viewPath + 'c'.repeat(64), { headers })).status, 404);
+});
+
+test('KSXC Agent Key actions and public OpenAI routes preserve native history and isolate caller identities', async t => {
+  const deployed = { ...runtime, identity: { ...runtime.identity, runtimeName: 'ksxc' }, declaration: { resources: { memory: { id: 'personal' } } } };
+  const context = createManagedResourceContext(deployed);
+  const agent = { ...ownerHeaders(runtime.identity.agentId), 'x-agentengine-identity-namespace': 'agentengine-ksxc-agent-key', 'x-agentengine-subject-type': 'account' };
+  const direct = { ...ownerHeaders('tenant'), 'x-agentengine-identity-namespace': 'kscloud-iam', 'x-agentengine-subject-type': 'account' };
+  const issue = headers => {
+    const owner = managedRuntimePrincipal(headers);
+    const claims = { format: 'agentengine.ksxc-agent-caller/v1', agent_id: runtime.identity.agentId, version_id: runtime.identity.versionId,
+      manifest_sha256: runtime.identity.manifestSha256, memory_id: null, subject_digest: owner.digest,
+      expires_at: Math.floor(Date.now() / 1000) + 60, credential_generation: 'b'.repeat(32) };
+    return { ...headers, 'x-agentengine-resource-permit': `drp1.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.${'a'.repeat(64)}` };
+  };
+  const agentHeaders = issue(agent), directHeaders = issue(direct);
+  let pending;
+  const started = new Promise(resolve => { pending = resolve; });
+  let authorizationCalls = 0;
+  const verifyPermit = userId => assert.ok(context.ksxcPermit(userId));
+  const api = await setup(t, { useProjection: true, managedResourceContext: context, withResourceContext: context.run,
+    ksxcRuntime: { listModels: async ({ userId }) => { verifyPermit(userId); return [{ id: 'model' }]; },
+      authorizeConnection: async ({ userId }) => { verifyPermit(userId); authorizationCalls++; } },
+    onRun: request => {
+      assert.equal(request.businessInvocation.userId, undefined);
+      assert.ok(context.ksxcPermit(managedRuntimePrincipal(direct).userId));
+      assert.throws(() => context.permit(), { code: 'MANAGED_RESOURCE_PERMIT_REQUIRED' });
+      if (request.input === 'pending') pending();
+      request.onFrame?.({ kind: 'assistant', value: { type: 'chunk', attemptId: 'discard', chunk: { type: 'text-delta', index: 0, text: 'speculation' } } });
+      request.onFrame?.({ kind: 'assistant', value: { type: 'end', attemptId: 'discard', outcome: { kind: 'discarded' } } });
+    } });
+  const action = (name, body, headers = agentHeaders) => api.action(name, body, 'alice', headers);
+  const get = (path, headers = directHeaders) => fetch(`${api.origin}${path}`, { headers: { authorization: `Bearer ${token}`,
+    'x-agentengine-target-version-id': runtime.identity.versionId, 'x-agentengine-manifest-sha256': runtime.identity.manifestSha256, ...headers } });
+  const body = { SessionId: 'canonical', UserId: 'forged' };
+  assert.equal((await action('CreateSession', body, agent)).status, 403);
+  assert.equal((await action('ListAgentModels', {})).status, 200);
+  assert.equal((await action('CreateSession', body)).status, 200);
+  const run = await action('RunAgent', { ...body, BusinessSessionId: 'forged', InvocationId: 'one', ResponsesInput: 'canonical turn' });
+  assert.equal(run.status, 200);
+  const { Data: sent } = await run.json();
+  assert.equal(sent.output_text, 'answer:canonical turn');
+  assert.equal((await action('GetSession', body)).status, 200);
+  assert.equal((await action('ListSessions', {})).status, 200);
+  assert.ok((await (await action('ListSessionMessages', body)).json()).Data.Messages.length);
+  assert.ok((await (await action('ListSessionEvents', body)).json()).Data.Events.length);
+  assert.equal((await action('CancelRun', { ...body, InvocationId: 'one' })).status, 404);
+  assert.equal((await action('GetSession', body, ownerHeaders('alice'))).status, 404);
+  assert.equal((await action('GetSession', body, { ...agentHeaders, 'x-agentengine-subject-id': 'other-agent' })).status, 401);
+  const active = await action('RunAgent', { ...body, InvocationId: 'pending', ResponsesInput: 'pending', Stream: true });
+  await started;
+  assert.equal((await action('CancelRun', { ...body, InvocationId: 'pending' }, ownerHeaders('alice'))).status, 404);
+  assert.equal((await action('CancelRun', { ...body, InvocationId: 'pending' })).status, 200);
+  assert.match(await active.text(), /RUNTIME_CANCELLED/);
+  assert.deepEqual(await (await get(`/v1/responses/${sent.id}`)).json(), sent);
+  assert.deepEqual(await (await get('/v1/models')).json(), { object: 'list', data: [{ id: 'model', object: 'model', created: 0, owned_by: 'ksxc' }] });
+  assert.equal((await get('/v1/models', direct)).status, 403);
+  assert.equal((await get('/v1/models', { ...directHeaders, authorization: 'Bearer public-key' })).status, 401);
+
+  const post = (path, request, headers = directHeaders) => api.post(path, request, 'alice', headers);
+  const native = await (await post('/v1/responses', { input: 'durable response', session_id: 'public-openai' })).json();
+  assert.equal(native.session_id, 'public-openai');
+  assert.equal((await action('GetSession', { SessionId: native.session_id })).status, 200);
+  assert.ok((await (await action('ListSessions', {})).json()).Data.Sessions.some(row => row.SessionId === native.session_id));
+  const modelCalls = api.counts().modelCalls;
+  api.live.clear(); await api.restart();
+  assert.deepEqual(await (await get(`/v1/responses/${native.id}`)).json(), native);
+  assert.equal(api.counts().modelCalls, modelCalls);
+  assert.equal((await get(`/v1/responses/${native.id}`, agentHeaders)).status, 401);
+  const other = issue({ ...direct, 'x-agentengine-business-tenant-id': 'other-tenant', 'x-agentengine-subject-id': 'other-tenant' });
+  assert.equal((await get(`/v1/responses/${native.id}`, other)).status, 404);
+  assert.equal((await get(`/v1/responses/${native.id}`, direct)).status, 403);
+  assert.equal((await get(`/v1/responses/${native.id}`, { ...directHeaders, 'x-agentengine-target-version-id': 'stale' })).status, 409);
+
+  const chat = await (await post('/v1/chat/completions', { model: 'model', messages: [{ role: 'user', content: 'hello' }] })).json();
+  assert.equal(chat.object, 'chat.completion'); assert.match(chat.id, /^chatcmpl-/);
+  assert.equal(chat.choices[0].message.content, 'answer:hello');
+  assert.deepEqual(chat.usage, { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 });
+  const streamed = await post('/v1/chat/completions', { model: 'model', stream: true, stream_options: { include_usage: true },
+    messages: [{ role: 'assistant', content: 'previous reply' }, { role: 'user', content: [{ type: 'text', text: 'follow-up' }] }] });
+  assert.equal(streamed.status, 200); assert.match(streamed.headers.get('content-type'), /text\/event-stream/);
+  const wire = await streamed.text();
+  assert.doesNotMatch(wire, /speculation|response\.output|^event:/m);
+  const chunks = wire.trim().split('\n\n');
+  assert.equal(chunks.pop(), 'data: [DONE]');
+  const decoded = chunks.map(line => JSON.parse(line.slice(6)));
+  assert.equal(decoded[0].choices[0].delta.role, 'assistant');
+  assert.match(decoded[1].choices[0].delta.content, /previous reply.*follow-up/);
+  assert.equal(decoded[2].choices[0].finish_reason, 'stop');
+  assert.deepEqual(decoded[3].usage, chat.usage);
+  assert.equal((await post('/v1/chat/completions', { model: 'model', messages: [{ role: 'user', content: 'hello' }] }, direct)).status, 403);
+  assert.equal((await action('DeleteSession', body)).status, 200);
+  assert.equal((await action('GetSession', body)).status, 404);
+  assert.ok(authorizationCalls >= 9);
 });
 
 test('managed run logs use public session and invocation IDs with the deployed version', async t => {

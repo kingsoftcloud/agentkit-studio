@@ -82,11 +82,12 @@ export function createManagedKsxcConnectionClient({ identity, companyConfig, env
     }
     const data = envelope?.Data;
     const explicit = data?.CredentialSource === 'environment';
+    const agentWps = data?.CredentialSource === 'agent-wps';
     if (envelope?.Code !== 0 || !tokenValue(data?.AuthToken)
       || typeof data?.ConnectionRef !== 'string' || !/^[a-f0-9]{64}$/.test(data.ConnectionRef)
       || typeof data.Environment !== 'string' || !data.Environment) throw unavailable();
-    if (explicit ? data.AuthToken !== permit || !validKsxcCompanyCode(data.CompanyCode)
-      : data.CompanyCode !== companyConfig.code) throw unavailable();
+    if ((explicit || agentWps) && data.AuthToken !== permit) throw unavailable();
+    if (explicit ? !validKsxcCompanyCode(data.CompanyCode) : data.CompanyCode !== companyConfig.code) throw unavailable();
     return { accountId: `${data.Environment}:${data.ConnectionRef}`, token: data.AuthToken,
       ...(explicit ? { companyCode: data.CompanyCode,
         verifyCredentialFailure: signal => verifyCredentialFailure(data.CompanyCode, permit, signal) } : {}) };
