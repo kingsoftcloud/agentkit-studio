@@ -158,7 +158,7 @@ export function formatTokens(value) {
  * Live RouteMind data replaces this when a gateway is configured.
  */
 export const SCORE_SNAPSHOT = Object.freeze({
-  source: 'Studio + StarOrigin Harness 参考样本（5 道编程题，每题单次运行。速度和性价比按做对的题计算）',
+  source: 'Studio + StarOrigin Harness 样本相对分（5 道编程题，每题单次运行。速度和性价比按做对的题计算）',
   measuredAt: '2026-11-25',
   models: Object.freeze({
     'mimo-v2.6-pro': Object.freeze({ agentic: 100.0, speed: 40.0, cost: 80.0, cache: 20.0, stability: null, intelligence: null }),
@@ -180,15 +180,18 @@ const DIMENSIONS = [
 ];
 
 /** Scores for one model: live RouteMind first, then the built-in snapshot. */
-export function modelScores(id, live) {
+export function modelScores(id, live, benchmarkScores) {
+  if (benchmarkScores) {
+    const summary = modelScores(id, live);
+    return summary ? { ...benchmarkScores, summary } : benchmarkScores;
+  }
   const fromLive = live?.scores;
   const values = Object.fromEntries(DIMENSIONS.map(([key]) => {
     const value = fromLive?.[key];
     return [key, Number.isFinite(value) && value >= 0 && value <= 100 ? value : null];
   }));
   if (Object.values(values).some(value => value !== null)) {
-    return { source: 'RouteMind 网关实测', measuredAt: null, live: true,
-      values };
+    return { source: 'RouteMind 网关实测', measuredAt: null, live: true, values };
   }
   const snapshot = Object.hasOwn(SCORE_SNAPSHOT.models, id) ? SCORE_SNAPSHOT.models[id] : null;
   if (!snapshot) return null;
@@ -202,7 +205,7 @@ export const SCORE_DIMENSIONS = DIMENSIONS;
  * Build the card for one raw catalog entry (`/v1/models` item) plus optional
  * live RouteMind data for the same id.
  */
-export function modelCard(raw = {}, { live, reasoningLevels } = {}) {
+export function modelCard(raw = {}, { live, reasoningLevels, benchmarkScores } = {}) {
   const id = String(raw.id || '').trim();
   const lower = id.toLowerCase();
   const vendor = VENDORS.find(([pattern]) => pattern.test(lower));
@@ -246,7 +249,7 @@ export function modelCard(raw = {}, { live, reasoningLevels } = {}) {
     inputModalities: input,
     abilities,
     pricing,
-    scores: modelScores(id, live),
+    scores: modelScores(id, live, benchmarkScores),
     ...(Number.isFinite(live?.cost_multiplier) && live.cost_multiplier >= 0 ? { measuredCostMultiplier: live.cost_multiplier } : {}),
   };
 }

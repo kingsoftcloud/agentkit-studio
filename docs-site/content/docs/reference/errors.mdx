@@ -31,9 +31,9 @@ description: "200 个错误码：Top 30 给「错误码 → 用户动作」，�
 | --- | --- | --- |
 | `AGENT_NOT_FOUND` | `src/host/routes/agents.mjs:13` | 确认 Agent 是否已被删除，或在当前工作区重新创建 |
 | `INVALID_AGENT_ID` | `src/host/routes/agents.mjs:52` | 检查 `agentId` 是否为空或含非法字符 |
-| `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:76` | 到设置里补该模型 profile 的 API Key |
-| `MODEL_NOT_FOUND` | `src/model-service.mjs:64` | 刷新模型目录；自建端点检查 `OPENAI_BASE_URL` |
-| `MODEL_URL_INVALID` | `src/model-service.mjs:40` | 端点必须是 `http(s)://` 绝对地址 |
+| `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:77` | 到设置里补该模型 profile 的 API Key |
+| `MODEL_NOT_FOUND` | `src/model-service.mjs:65` | 刷新模型目录；自建端点检查 `OPENAI_BASE_URL` |
+| `MODEL_URL_INVALID` | `src/model-service.mjs:41` | 端点必须是 `http(s)://` 绝对地址 |
 | `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:447` | 先配置云端凭证与控制面地址 |
 | `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:119` | 该执行模式被策略拒绝，改申请更低档 |
 | `MCP_NOT_FOUND` | `src/mcp-probes.mjs:21` | 确认 MCP Server 仍在资源列表里 |
@@ -52,7 +52,7 @@ description: "200 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `BUILD_NOT_READY` | `src/host-remote.mjs:166` | 等构建进入可用状态再下载 |
 | `RUNTIME_UNSUPPORTED` | `src/runtime-contract.mjs:74` | `runtime.type` 不是 `STUDIO_RUNTIME_TYPES` 里的值时 |
 | `RUN_IDENTITY_INVALID` | `src/providers/dsh-runtime.mjs:40` | 补全 `agentId` / `sessionId` / `runId` / `buildId` |
-| `REQUEST_TOO_LARGE` | `src/model-proxy-handler.mjs:76` | 缩小请求体，或改用分片上传 |
+| `REQUEST_TOO_LARGE` | `src/model-proxy-handler.mjs:75` | 缩小请求体，或改用分片上传 |
 | `INVALID_QUERY` | `src/agent-catalog.mjs:9` | 检查查询串的类型与枚举值 |
 | `CREDENTIAL_VALUE_MISSING` | `src/host/routes/credentials.mjs:7` | 填写该凭证引用的值 |
 | `EVALUATION_TARGET_NOT_FOUND` | `src/host/services/automation.mjs:47` | 先登记评测目标 |
@@ -89,13 +89,13 @@ description: "200 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `AGENTKIT` | 3 | 未归入命名空间的独立错误码。 | `src/contracts/definitions.mjs:17` |
 | `BUILTIN` | 3 | 内置 Skill 清单。 | `src/builtin-skills.mjs:44` |
 | `MEMORY` | 3 | 记忆库写入结果。 | `src/memory-identity.mjs:53` |
-| `UPSTREAM` | 3 | 上游流式传输。 | `src/model-proxy-handler.mjs:227` |
+| `UPSTREAM` | 3 | 上游流式传输。 | `src/model-proxy-handler.mjs:232` |
 | `AGENT` | 2 | Agent 目录与修订版本解析。 | `src/host/routes/agents.mjs:13` |
 | `BUILD` | 2 | 构建与冻结运行时。 | `src/agent-preset-admission.mjs:323` |
 | `CREDENTIAL` | 2 | 凭证引用与取值。 | `src/host/routes/credentials.mjs:6` |
 | `DEPLOYMENT` | 2 | 部署中断与恢复。 | `src/deployment-rollouts.mjs:223` |
 | `EVALUATION` | 2 | 评测目标与执行。 | `src/host/routes/evaluations.mjs:8` |
-| `REQUEST` | 2 | 请求体与取消。 | `src/model-proxy-handler.mjs:76` |
+| `REQUEST` | 2 | 请求体与取消。 | `src/model-proxy-handler.mjs:75` |
 | `RUN` | 2 | 运行标识。 | `src/providers/dsh-runtime.mjs:40` |
 | `STAR` | 2 | 本机 StarOrigin Harness 的安装、版本与工作区绑定。 | `src/host/routes/http.mjs:65` |
 | `A2A` | 1 | Agent-to-Agent 控制面。 | `src/providers/native-a2a-tool-activity.mjs:175` |
@@ -107,7 +107,7 @@ description: "200 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `SCHEDULE` | 1 | 计划任务。 | `src/host/services/automation.mjs:29` |
 | `SCHEDULER` | 1 | Host 调度器。 | `src/host/routes/schedules.mjs:14` |
 | `SERVER` | 1 | 服务端连接。 | `src/remote/compatibility-methods.mjs:57` |
-| `STATELESS` | 1 | 无状态调用入参。 | `src/model-proxy-handler.mjs:84` |
+| `STATELESS` | 1 | 无状态调用入参。 | `src/model-proxy-handler.mjs:89` |
 | `SUMMON` | 1 | 模板召唤冲突。 | `src/template-summon.mjs:108` |
 | `TOOL` | 1 | 工具查找。 | `src/providers/dsh-presentation-tools.mjs:7` |
 | `USER` | 1 | 用户提问校验。 | `src/providers/user-question-tool.mjs:54` |

@@ -440,10 +440,11 @@ test('Auto prefers its own scores, then scored directory models or the RouteMind
   const directory = (await service.cards()).routeMindAutoScores;
   assert.equal(directory.values.speed, 70);
   assert.match(directory.source, /2 个模型/);
-  assert.ok(calls.every(url => url.endsWith('/routemind/models')));
+  assert.equal(calls.filter(url => url.endsWith('/catalog')).length, 1);
   models = [{ name: 'glm-5.3' }];
   const benchmark = (await service.cards()).routeMindAutoScores;
-  assert.equal(calls.at(-1), 'https://route.test/prefix/v1/catalog');
+  assert.ok(calls.includes('https://route.test/prefix/v1/catalog'));
+  assert.equal((await service.cards()).sharedScores.a.values.repositoryCoding, 80);
   assert.deepEqual(benchmark.values, { toolUse: 80, toolAssistedReasoning: 68, workflowAutomation: null, repositoryCoding: 80 });
   enabled = false;
   assert.equal((await service.cards()).routeMindAutoScores, undefined);

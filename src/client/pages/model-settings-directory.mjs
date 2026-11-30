@@ -4,7 +4,7 @@ import { dshModelRoute } from '../../model-route.mjs';
 import { routeMindAutoPreview } from '../../routemind-preview.mjs';
 import { resolveModelBudgets } from '../../model-capabilities.mjs';
 import { renderModelPreview, renderModelScoreBars } from './model-card-view.mjs';
-import { priceText } from '../../model-cards.mjs';
+import { modelScores, priceText } from '../../model-cards.mjs';
 import { profileKey } from './model-settings-profiles.mjs';
 import { catalogItems, createModelCatalogPicker, matchingModels } from './model-settings-catalog-picker.mjs';
 
@@ -30,7 +30,7 @@ export function useModelSettingsCards({ useState, useEffect, hostRemote, window 
   }, []);
   return {
     cardForProfile: profile => routeMindCards?.cardsByProvider?.[dshModelRoute(profile)]?.[profile.modelName]
-      ?? (routeMindCards?.sharedScores?.[profile.modelName] ? { scores: routeMindCards.sharedScores[profile.modelName] } : null),
+      ?? (routeMindCards ? { scores: routeMindCards.sharedScores?.[profile.modelName] ?? modelScores(profile.modelName) } : null),
     autoCard: routeMindCards ? routeMindAutoPreview(routeMindCards.routeMindAutoScores) : null,
   };
 }

@@ -157,7 +157,12 @@ test('chat selector keeps options compact and supplies a separate accessible mod
   assert.equal(loads, 1);
   const option = renderToStaticMarkup(modelLabel(createElement, Tag, index.card(provider, flash.id), { id: flash.id, name: flash.id }, 'option'));
   assert.match(option, /DeepSeek V4\.1 Flash/);
-  assert.doesNotMatch(option, /¥2|model-score-bars/);
+  assert.doesNotMatch(option, /¥2/);
+  assert.match(option, /任务完成率 60.*执行速度 80/);
+  const noPerformance = renderToStaticMarkup(modelLabel(createElement, Tag, { scores: {
+    values: { toolUse: 61, toolAssistedReasoning: 70 }, dimensions: [['toolUse', '工具执行'], ['toolAssistedReasoning', '带工具推理']],
+  } }, { id: 'test' }, 'option'));
+  assert.doesNotMatch(noPerformance, /任务完成率|执行速度/);
   const live = modelCard(flash, { reasoningLevels: ['high'],
     live: { scores: { agentic: 95, speed: 87, cost: 72, cache: 62, stability: 91, intelligence: 80 } } });
   const preview = renderToStaticMarkup(renderModelPreview(createElement, Tag, live));
@@ -170,7 +175,7 @@ test('chat selector keeps options compact and supplies a separate accessible mod
   assert.equal(index.card('codex', flash.id).pricing, null);
   assert.equal(index.card(HARNESS_SERVICE_MODEL_PROVIDER, flash.id).pricing, null);
   const other = renderToStaticMarkup(modelLabel(createElement, Tag, index.card('codex', 'kimi-k2.7-code'), { id: 'kimi-k2.7-code' }, 'option'));
-  assert.match(other, /Kimi K2\.7 Code/); assert.doesNotMatch(other, /任务完成率 20/); assert.doesNotMatch(other, /¥/);
+  assert.match(other, /Kimi K2\.7 Code/); assert.match(other, /任务完成率 20/); assert.doesNotMatch(other, /¥/);
   const unknown = renderToStaticMarkup(modelLabel(createElement, Tag, index.card('codex', 'gpt-5.4'), { id: 'gpt-5.4', name: 'GPT-5.4' }, 'option'));
   assert.doesNotMatch(unknown, /编程|¥/);
 });
