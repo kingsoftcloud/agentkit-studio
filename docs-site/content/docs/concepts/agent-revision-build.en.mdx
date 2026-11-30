@@ -56,7 +56,7 @@ A build ID looks like `build_` followed by 20 hex digits, derived from the first
 
 | Rule | Behavior |
 | --- | --- |
-| Two bundle formats | `agentkit.agent-bundle/v1` for everything except Star Harness; `v2` for Star Harness, because the execution engine is frozen too |
+| Two bundle formats | `agentkit.agent-bundle/v1` for everything except StarOrigin Harness; `v2` for StarOrigin Harness, because the execution engine is frozen too |
 | Exactly three entries | `agent-bundle/manifest.json`, `agent-bundle/spec.json`, `agent-bundle/README.md` |
 | Execution engine swapped | `BUILD_ENGINE_BINDING_CHANGED`; a new engine may not interpret an old package |
 | Download ceiling | Over 4 MiB returns `BUILD_DOWNLOAD_TOO_LARGE` |
@@ -77,7 +77,7 @@ Runs are driven by DSH session events: `turn/start` opens a turn, `turn/end` clo
 
 ## Frozen runtime: what a build locks down
 
-A Star Harness build additionally freezes its execution engine (`agentkit.build-engine/v1`), so "upgrading the engine" is a new build rather than a configuration change. The runtime itself has two fixed budgets:
+A StarOrigin Harness build additionally freezes its execution engine (`agentkit.build-engine/v1`), so "upgrading the engine" is a new build rather than a configuration change. The runtime itself has two fixed budgets:
 
 | Item | Default | Ceiling | Out-of-range behavior |
 | --- | --- | --- | --- |

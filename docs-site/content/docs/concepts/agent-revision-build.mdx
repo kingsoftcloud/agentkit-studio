@@ -56,7 +56,7 @@ Build ID 形如 `build_` 加 20 位十六进制，由 manifest 的 SHA-256 前 2
 
 | 规则 | 表现 |
 | --- | --- |
-| 两种包格式 | 非 Star Harness 用 `agentkit.agent-bundle/v1`；Star Harness 用 `v2`，因为要额外固化执行引擎 |
+| 两种包格式 | 非 StarOrigin Harness 用 `agentkit.agent-bundle/v1`；StarOrigin Harness 用 `v2`，因为要额外固化执行引擎 |
 | 包内固定三件 | `agent-bundle/manifest.json`、`agent-bundle/spec.json`、`agent-bundle/README.md` |
 | 执行引擎被换掉 | `BUILD_ENGINE_BINDING_CHANGED`，不允许用新引擎解释旧包 |
 | 下载有硬上限 | 超过 4 MiB 返回 `BUILD_DOWNLOAD_TOO_LARGE` |
@@ -77,7 +77,7 @@ Build ID 形如 `build_` 加 20 位十六进制，由 manifest 的 SHA-256 前 2
 
 ## 冻结运行时：Build 锁住了什么
 
-Star Harness 的 Build 会额外固化执行引擎（`agentkit.build-engine/v1`），所以「升级引擎」不是一次配置改动，而是一次新的构建。运行时本身还有两项固定预算：
+StarOrigin Harness 的 Build 会额外固化执行引擎（`agentkit.build-engine/v1`），所以「升级引擎」不是一次配置改动，而是一次新的构建。运行时本身还有两项固定预算：
 
 | 项 | 默认 | 上限 | 越界行为 |
 | --- | --- | --- | --- |

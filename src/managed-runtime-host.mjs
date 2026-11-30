@@ -283,7 +283,7 @@ export async function prepareManagedRuntimeHost({ manifest, state, installation,
   const ksxc = runtime.identity.runtimeName === 'ksxc';
   if (ksxc) readManagedKsxcConnectionConfig(env);
   const ksxcPayload = ksxc ? await verifyManagedKsxcPayload(env) : null;
-  if (bundledHarness && typeof startHarness !== 'function') fail('HARNESS_LAUNCHER_REQUIRED', '托管 Star Harness 缺少服务启动器');
+  if (bundledHarness && typeof startHarness !== 'function') fail('HARNESS_LAUNCHER_REQUIRED', '托管 StarOrigin Harness 缺少服务启动器');
   if (remoteHarness
     && workspacePath !== resolve(env.AGENTKIT_ENGINE_SERVICE_WORKSPACE)) {
     fail('HARNESS_SERVICE_WORKSPACE_MISMATCH', '托管 Harness 服务绑定的工作区与宿主工作区不一致');

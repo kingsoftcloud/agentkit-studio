@@ -9,7 +9,7 @@ Knowledge bases and Memory are two different things: a **knowledge base** is rea
 <Callout type="info" title="Prerequisites">
   - A connected cloud control plane. Without one, the platform resource dropdowns only offer "connect to the cloud first".
   - Knowledge base and memory instances already created in the cloud, with access granted to the current account.
-  - Local memory (DSH Native local memory) needs no cloud binding, but is available only under the **Star Harness** runtime.
+  - Local memory (DSH Native local memory) needs no cloud binding, but is available only under the **StarOrigin Harness** runtime.
 </Callout>
 
 ## Steps
@@ -70,7 +70,7 @@ A **Memory settings** panel appears. The first row is a two-way source choice:
 
 | Source | When it appears | Notes |
 | --- | --- | --- |
-| Local memory | The runtime is Star Harness and you are not editing a cloud agent | Built-in local memory; no cloud instance needed |
+| Local memory | The runtime is StarOrigin Harness and you are not editing a cloud agent | Built-in local memory; no cloud instance needed |
 | Cloud memory | Every non-cloud-editing path | Binds a cloud memory instance, recalled and written by AICP |
 
 Choosing **Local memory** automatically drops any bound memory instance so no dangling reference remains. Choosing **Cloud memory** without an instance bound blocks the save with "before enabling cloud memory, select a memory instance in the Bind capabilities step."
@@ -181,7 +181,7 @@ Editing an agent whose source is `agentengine-server` or `agentengine-managed-ru
 | `MEMORY_SERVICE_UNAVAILABLE` | The memory service is unreachable | Check the cloud connection and control plane URL |
 | `MEMORY_WRITE_FAILED` | Writing memory failed | Check whether rollout is `shadow`; `shadow` never writes |
 | `MEMORY_WRITE_AUTHORITY_LOST` | Authority expired during the write | Start a new session |
-| `MEMORY_RECALL_SKIPPED` | Recall was skipped | Check whether local recall is off, and whether the runtime is Star Harness |
+| `MEMORY_RECALL_SKIPPED` | Recall was skipped | Check whether local recall is off, and whether the runtime is StarOrigin Harness |
 | `MEMORY_DURABLE_WRITER_UNAVAILABLE` | The durable writer is unavailable | Restart the Host and retry |
 | `MEMORY_PARTITION_MISMATCH` | The memory partition does not match the current user or agent | Confirm the instance is not shared across accounts |
 | `MEMORY_OUTCOME_UNKNOWN` / `MEMORY_RESPONSE_UNKNOWN` | The write outcome is unconfirmed | Do not retry blindly; inspect the run record first |

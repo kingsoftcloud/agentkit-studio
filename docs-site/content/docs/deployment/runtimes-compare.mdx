@@ -1,6 +1,6 @@
 ---
 title: 三运行时对照
-description: 用 loop 归属、会话归属、Run 持久状态、Studio 接缝、能力集五个维度，横向比较 DSH Native、Star Harness 与 Codex。
+description: 用 loop 归属、会话归属、Run 持久状态、Studio 接缝、能力集五个维度，横向比较 DSH Native、StarOrigin Harness 与 Codex。
 status: new
 ---
 
@@ -8,7 +8,7 @@ status: new
 
 ## 五个维度横向对照
 
-| 维度 | DSH Native Harness | Star Harness | Codex Agent |
+| 维度 | DSH Native Harness | StarOrigin Harness | Codex Agent |
 | --- | --- | --- | --- |
 | **model/tool loop 归属** | DSH 原生循环（`owner: 'dsh'`） | Harness 原生内核（`owner: 'ksadk-harness'`，`execution: 'native-kernel'`） | Codex App Server（`owner: 'studio'`，`execution: 'codex-app-server'`） |
 | **会话 / transcript 归属** | DSH Session，事件源 `dsh-session` | 原生 Run 存储，事件源 `native-run-store` | DSH Session，事件源 `studio-codex-adapter` |
@@ -22,17 +22,17 @@ status: new
 
 ## 从能力集能直接读出的差异
 
-| 能力 | DSH Native | Star Harness | Codex | 含义 |
+| 能力 | DSH Native | StarOrigin Harness | Codex | 含义 |
 | --- | :--: | :--: | :--: | --- |
 | `session` | 有 | 有（`native-run`） | 有 | 三者都产出可见会话 |
 | `cancel` | 有 | 有 | 有 | 都能中断当前轮 |
 | `replay` | 有 | 无 | 有 | 只有 DSH 侧能按原生请求重放 |
 | `persistence` / `durable-receipts` | `persistence` | `durable-receipts` | 无独立项 | 落盘保证的形态不同 |
-| `resume` | 无 | **有** | 无 | 只有 Star Harness 支持跨进程续跑 |
-| `child-tasks` | 无 | **有** | 无 | 只有 Star Harness 有子任务模型 |
+| `resume` | 无 | **有** | 无 | 只有 StarOrigin Harness 支持跨进程续跑 |
+| `child-tasks` | 无 | **有** | 无 | 只有 StarOrigin Harness 有子任务模型 |
 
 <Callout type="info" title="「无」不是缺陷，是边界">
-  `resume` 与 `child-tasks` 缺失意味着 DSH Native 与 Codex 的 Run 由 DSH 会话生命周期托管；Star Harness 自己拥有 Run 账本，所以它必须自带恢复语义。选型时看你要的是「会话连续」还是「Run 可恢复」。
+  `resume` 与 `child-tasks` 缺失意味着 DSH Native 与 Codex 的 Run 由 DSH 会话生命周期托管；StarOrigin Harness 自己拥有 Run 账本，所以它必须自带恢复语义。选型时看你要的是「会话连续」还是「Run 可恢复」。
 </Callout>
 
 ## 可创建性矩阵
@@ -45,8 +45,8 @@ status: new
 
 依据：`src/client/theme.mjs:26`、`src/client/pages/agent-form.mjs:61-79`。
 
-<Callout type="warn" title="Star Harness 是可配置的，不是恒不可选">
-  `creatableRuntime` 对 `harness` 还要求 `starHarnessReady`，它取自 `star-harness/status` 的 `canCreate`——**已安装 + 已启用 + 至少一个可用工作区**（`src/client/pages/agent-form.mjs:61-79`、`src/host/services/star-harness.mjs:150`）。没装好之前按钮渲染为 `disabled` 并带「未开放」徽章；装好并绑定工作区后即可新建。安装与绑定流程见 [Star Harness](./agentkit-harness.mdx)。
+<Callout type="warn" title="StarOrigin Harness 是可配置的，不是恒不可选">
+  `creatableRuntime` 对 `harness` 还要求 `starHarnessReady`，它取自 `star-harness/status` 的 `canCreate`——**已安装 + 已启用 + 至少一个可用工作区**（`src/client/pages/agent-form.mjs:61-79`、`src/host/services/star-harness.mjs:150`）。没装好之前按钮渲染为 `disabled` 并带「未开放」徽章；装好并绑定工作区后即可新建。安装与绑定流程见 [StarOrigin Harness](./agentkit-harness.mdx)。
 </Callout>
 
 ## `runtime.type` 字段
@@ -91,7 +91,7 @@ status: new
 | --- | --- | --- |
 | 编辑既有 Agent | 保留原运行时，不自动切换 | `src/client/pages/agent-form.mjs:48` |
 | 新建时选 DSH Native | 清空已选工具，避免残留绑定进入全新原生循环 | `:83` |
-| 新建时想选 Star Harness | 需先安装、启用并绑定工作区；否则不可选 | `src/client/pages/agent-form.mjs:61-79` |
+| 新建时想选 StarOrigin Harness | 需先安装、启用并绑定工作区；否则不可选 | `src/client/pages/agent-form.mjs:61-79` |
 
 切换运行时不会迁移已有的 Run 历史：旧会话仍按原运行时打开。
 
@@ -113,6 +113,6 @@ status: new
 
 <Cards>
   <Card title="DSH Native Harness" href="/docs/deployment/dsh-native">默认运行时的执行模型与限制</Card>
-  <Card title="Star Harness" href="/docs/deployment/agentkit-harness">安装、升级与工作区绑定的完整生命周期</Card>
+  <Card title="StarOrigin Harness" href="/docs/deployment/agentkit-harness">安装、升级与工作区绑定的完整生命周期</Card>
   <Card title="Codex Agent" href="/docs/deployment/codex">Codex App Server 适配层</Card>
 </Cards>

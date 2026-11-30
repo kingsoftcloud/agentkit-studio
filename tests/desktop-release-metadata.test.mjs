@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { publishedDesktopMetadata, studioDesktopPublication, studioWindowsPublication } from '../src/desktop-release-metadata.mjs';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { assertPublishedBundleVersion, packagedBundleVersion, publishedDesktopMetadata, studioDesktopPublication, studioWindowsPublication } from '../src/desktop-release-metadata.mjs';
 import { DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
 
 const ORIGIN = 'https://agentkit.ks3-cn-beijing.ksyuncs.com';
 const prereleaseVersion = '0.2.2-rc.1.20261109.1';
+const execFileAsync = promisify(execFile);
 
 test('generated ZIP links resolve to public binary objects without changing signed byte metadata', () => {
   const version = '0.2.0-rc.2.20261013.2';
@@ -78,3 +84,33 @@ test('a prerelease build cannot be planned onto the latest or stable lane', () =
   assert.equal(studioDesktopPublication(macMetadata, { origin: ORIGIN, channel: 'nightly' }).feedKey, 'studio/feeds/mac-arm64/nightly-mac.yml');
   assert.equal(studioWindowsPublication(windowsMetadata, { origin: ORIGIN, channel: 'preview' }).feedKey, 'studio/feeds/win-x64/preview.yml');
 });
+
+test('publication refuses a feed version the packaged bundle does not report', () => {
+  // 0.2.2-rc.1.20261129.1 shipped a bundle that reported 0.2.2-rc.1, so every
+  // installed client reinstalled the same 516 MB build on every check.
+  assert.doesNotThrow(() => assertPublishedBundleVersion('0.2.2-rc.1.20261129.1', '0.2.2-rc.1.20261129.1'));
+  assert.throws(() => assertPublishedBundleVersion('0.2.2-rc.1', '0.2.2-rc.1.20261129.1'),
+    /candidate app reports version 0\.2\.2-rc\.1, but its feed publishes 0\.2\.2-rc\.1\.20261129\.1/u);
+});
+
+test('the bundle version is read from the app Info.plist inside the ZIP', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'studio-bundle-version-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const app = join(root, 'AgentKit Studio.app', 'Contents');
+  await mkdir(app, { recursive: true });
+  await writeFile(join(app, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleShortVersionString</key>
+  <string>0.2.2-rc.1.20261129.1</string>
+  <key>CFBundleVersion</key>
+  <string>0.2.2-rc.1.20261129.1</string>
+</dict>
+</plist>
+`);
+  const zip = join(root, 'candidate.zip');
+  await execFileAsync("zip", ["-qr", zip, "AgentKit Studio.app"], { cwd: root });
+  assert.equal(await packagedBundleVersion(zip), '0.2.2-rc.1.20261129.1');
+});
+

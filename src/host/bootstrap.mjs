@@ -338,12 +338,12 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   registerStarHarnessIntroductionRoute(ctx);
   registerRouteMindIntroductionRoute(ctx);
   if (starHarness) {
-    ctx.effect(() => () => starHarness.close(), 'agentkit-studio: Star Harness workers');
+    ctx.effect(() => () => starHarness.close(), 'agentkit-studio: StarOrigin Harness workers');
     const configuration = await configurationPromise;
     ctx.effect(() => configuration.onChange(({ modelProfiles }) => starHarness.refreshModelProfiles(modelProfiles ?? [])),
-      'agentkit-studio: Star Harness model settings');
+      'agentkit-studio: StarOrigin Harness model settings');
     await starHarness.restoreClientAsset().catch(error => {
-      console.warn('[agentkit-studio] Star Harness UI restore failed:', error?.code || 'STAR_HARNESS_UI_RESTORE_FAILED');
+      console.warn('[agentkit-studio] StarOrigin Harness UI restore failed:', error?.code || 'STAR_HARNESS_UI_RESTORE_FAILED');
     });
     registerStarHarnessClientRoute(ctx, starHarness);
   }

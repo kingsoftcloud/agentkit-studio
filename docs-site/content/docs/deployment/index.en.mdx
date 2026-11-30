@@ -11,13 +11,13 @@ status: new
 | `runtime.type` | UI name | Loop owner | Selectable when creating an Agent |
 | --- | --- | --- | --- |
 | `dsh-native` | DSH Native Harness | DSH native loop | Yes (default) |
-| `harness` | Star Harness | Harness native kernel | Only when editing an existing Agent |
+| `harness` | StarOrigin Harness | Harness native kernel | Only when editing an existing Agent |
 | `codex` | Codex Agent | Codex App Server | Yes |
 
 `STUDIO_RUNTIME_TYPES` holds exactly these three values (`src/runtime-contract.mjs:6`), and `ALLOWED_RUNTIME_TYPES`, which the creation form renders, is the same set (`src/client/theme.mjs:26`).
 
-<Callout type="warn" title="Star Harness must be installed before it can be selected">
-  For `harness`, `creatableRuntime` additionally requires `starHarnessReady`, which comes from `canCreate` on `star-harness/status` — that is, **installed + enabled + at least one usable workspace**, all three at once (`src/client/pages/agent-form.mjs:61-79`, `src/host/services/star-harness.mjs:150`). Before it is installed, the creation form lists only **DSH Native Harness** and **Codex Agent**; editing an existing Star Harness Agent is always allowed.
+<Callout type="warn" title="StarOrigin Harness must be installed before it can be selected">
+  For `harness`, `creatableRuntime` additionally requires `starHarnessReady`, which comes from `canCreate` on `star-harness/status` — that is, **installed + enabled + at least one usable workspace**, all three at once (`src/client/pages/agent-form.mjs:61-79`, `src/host/services/star-harness.mjs:150`). Before it is installed, the creation form lists only **DSH Native Harness** and **Codex Agent**; editing an existing StarOrigin Harness Agent is always allowed.
 </Callout>
 
 ## Which one to pick
@@ -38,7 +38,7 @@ status: new
   <Card title="DSH Native Harness" href="/en/docs/deployment/dsh-native">
     The default runtime: execution model, configuration entry points, limits and failure shapes.
   </Card>
-  <Card title="Star Harness" href="/en/docs/deployment/agentkit-harness">
+  <Card title="StarOrigin Harness" href="/en/docs/deployment/agentkit-harness">
     The Harness runtime, published as an npm plugin, with child tasks, resume and durable receipts.
   </Card>
   <Card title="Codex Agent" href="/en/docs/deployment/codex">

@@ -46,7 +46,7 @@ status: new
 
 ### 记忆的写入策略
 
-启用长期记忆前必须先选一个记忆库，否则返回 `TEMPLATE_MEMORY_REQUIRED`。写入模式默认 `explicit_only`；本地默认提供者（Star Harness 且未绑云端记忆库）额外允许 `off` 与 `candidate`，其他提供者只允许 `candidate` 与 `explicit_only`。其他值返回 `TEMPLATE_MEMORY_POLICY_INVALID`。注意 `off` 只在本地默认提供者下合法——它是提供者的属性，不是「记忆开关」的属性。
+启用长期记忆前必须先选一个记忆库，否则返回 `TEMPLATE_MEMORY_REQUIRED`。写入模式默认 `explicit_only`；本地默认提供者（StarOrigin Harness 且未绑云端记忆库）额外允许 `off` 与 `candidate`，其他提供者只允许 `candidate` 与 `explicit_only`。其他值返回 `TEMPLATE_MEMORY_POLICY_INVALID`。注意 `off` 只在本地默认提供者下合法——它是提供者的属性，不是「记忆开关」的属性。
 
 ## 专家团模板
 
@@ -61,7 +61,7 @@ status: new
 | 第一个角色 | 必须叫 `lead` | `TEAM_TEMPLATE_ROLE_INVALID` |
 | 角色标识 | `^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`，不可重复，不可叫 `lead` | `TEAM_TEMPLATE_ROLE_INVALID` |
 | 角色来源 | 必须锁定 `id`、`version`、`digest` | `TEAM_TEMPLATE_ROLE_SOURCE_INVALID` |
-| 角色运行时 | 只能是 DSH 原生或 Star Harness | `TEAM_TEMPLATE_RUNTIME_UNSUPPORTED` |
+| 角色运行时 | 只能是 DSH 原生或 StarOrigin Harness | `TEAM_TEMPLATE_RUNTIME_UNSUPPORTED` |
 | 角色嵌套 | 不能再声明普通 subagent | `TEAM_TEMPLATE_NESTED_TEAM_UNSUPPORTED` |
 | 角色蓝图 | 必须有系统指令与合法资源绑定 | `TEAM_TEMPLATE_ROLE_SPEC_INVALID` |
 | 占位模型 | `one-team-model` 之类的占位名不能当真模型 | `TEAM_TEMPLATE_MODEL_INVALID` |
@@ -83,7 +83,7 @@ status: new
 | 成员数量 | 1–8 |
 | 并发任务上限 | 256 |
 | 单条消息上限 | 65536 字节 |
-| 成员运行时 | 只能是本地 DSH 原生或 Star Harness |
+| 成员运行时 | 只能是本地 DSH 原生或 StarOrigin Harness |
 | 任务文本上限 | 32000 字 |
 
 成员必须使用本地运行时，因为云端成员与 Codex 成员尚未接入——越界返回 `TEAM_AGENT_UNSUPPORTED`，提示「请选用本机 DSH Native 或 Harness 专家」。
@@ -121,7 +121,7 @@ status: new
 | 产物 | 一个 Agent | 一份团队定义 + 团队运行 |
 | 角色 | 无 | 2–9 个模板角色 / 1–8 个运行成员 |
 | 会话结构 | 独立会话 | 根会话 + 子会话 |
-| 允许的运行时 | 模板声明什么就支持什么 | 只有 DSH 原生与 Star Harness |
+| 允许的运行时 | 模板声明什么就支持什么 | 只有 DSH 原生与 StarOrigin Harness |
 | 引用普通 Agent | 不适用 | 禁止 |
 | 编辑影响 | 生成新修订版本 | 生成新团队修订版本 |
 | 可复现性靠 | `digest` | `digest` + 每个角色的 `id/version/digest` |

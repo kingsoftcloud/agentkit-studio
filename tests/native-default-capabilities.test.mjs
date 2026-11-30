@@ -20,7 +20,7 @@ test('new Native agents freeze automatic capabilities; explicit restrictions, ol
  const defaulted=await store.create({name:'Default Native'});
  assert.equal(defaulted.spec.runtime.type,'dsh-native');
  assert.equal((defaulted.bindings.tools||[]).length,0);
- // Automatic capability freezing still applies to explicitly created Star Harness Agents.
+ // Automatic capability freezing still applies to explicitly created StarOrigin Harness Agents.
  const auto=await store.create({name:'Automatic Native',runtimeType:'harness'});
  assert.ok(auto.bindings.tools.some(ref=>ref.resourceId==='edit_workspace_file'));
  const before=structuredClone(auto.bindings.tools);

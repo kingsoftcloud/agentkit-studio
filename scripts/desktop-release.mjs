@@ -6,7 +6,7 @@ import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import YAML from 'yaml'
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs'
-import { publishedDesktopMetadata, studioDesktopPublication } from '../src/desktop-release-metadata.mjs'
+import { publishedDesktopMetadata, studioDesktopPublication, assertPublishedBundleVersion, packagedBundleVersion } from '../src/desktop-release-metadata.mjs'
 import { desktopReleaseUploads } from '../src/desktop-release-uploads.mjs'
 import { assertChannelSupportsVersion, assertReleaseChannel, channelMetadataFilename, COMPATIBILITY_RELEASE_CHANNELS, isNativeReleaseChannel, parseReleaseChannelList, RELEASE_CHANNELS } from '../src/desktop-release-channels.mjs'
 import { assertFeedLayout, compatMirrorEvidence, compatMirrorIsCurrent, compatMirrorPlan, compatMirrorUploads, feedObjectKey, FEED_LAYOUTS, parseFeedLayoutList, verifyMirroredFeed } from '../src/desktop-release-feed.mjs'
@@ -70,6 +70,7 @@ async function readCandidate(directory, selectedChannel) {
   const zip = join(root, `${expectedBase}.zip`)
   const integrity = await sha512File(zip)
   if (integrity.size !== file.size || integrity.sha512 !== file.sha512) throw new Error('candidate ZIP does not match its feed metadata')
+  assertPublishedBundleVersion(await packagedBundleVersion(zip), metadata.version)
   return { root, metadata, release, zip, zipName, expectedBase, metadataPath }
 }
 

@@ -1,5 +1,36 @@
 /** Resolve generated desktop metadata against the separately published binary directory. */
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { assertChannelSupportsVersion, assertReleaseChannel, DEFAULT_RELEASE_CHANNEL } from './desktop-release-channels.mjs';
+
+const execute = promisify(execFile);
+
+/**
+ * The version the packaged bundle reports to `electron-updater`.
+ *
+ * The updater compares `app.getVersion()` — `CFBundleShortVersionString` — with
+ * the version the feed advertises. A feed that names a version its binary does
+ * not carry makes every installed client download and install the same build
+ * forever, so publication has to prove the two agree.
+ */
+export async function packagedBundleVersion(zip) {
+  const { stdout: listing } = await execute('unzip', ['-Z1', zip], { maxBuffer: 16 * 1024 * 1024 });
+  // Helper bundles under `Contents/Frameworks` carry their own Info.plist and no
+  // short version, so only the archive's top-level app bundle answers for the release.
+  const plistPath = listing.split('\n').map(line => line.trim()).find(path => /^[^/]+\.app\/Contents\/Info\.plist$/u.test(path));
+  if (!plistPath) throw new Error('candidate ZIP has no top-level app Info.plist');
+  const { stdout } = await execute('unzip', ['-p', zip, plistPath], { maxBuffer: 16 * 1024 * 1024 });
+  const match = /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/u.exec(stdout);
+  if (!match) throw new Error('candidate app Info.plist has no CFBundleShortVersionString');
+  return match[1].trim();
+}
+
+/** Refuse to publish a feed whose version the packaged bundle does not report. */
+export function assertPublishedBundleVersion(bundleVersion, feedVersion) {
+  if (bundleVersion === feedVersion) return;
+  throw new Error(`candidate app reports version ${bundleVersion}, but its feed publishes ${feedVersion}; `
+    + 'every installed client would reinstall this build forever');
+}
 
 export function publishedDesktopMetadata(metadata, version, target = 'mac-arm64') {
   const name = `deepseek-harness-${version}-${target}.zip`;

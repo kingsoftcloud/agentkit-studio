@@ -146,7 +146,7 @@ export function formatTokens(value) {
 }
 
 /**
- * Comparative scores measured with Studio + Star Harness (ksadk-harness) on a
+ * Comparative scores measured with Studio + StarOrigin Harness (ksadk-harness) on a
  * 5-task hard coding set (Python / JavaScript / Go, hidden tests) through
  * Xingliu, one run per model and task, 15-minute limit per task.
  *   agentic: share of tasks solved

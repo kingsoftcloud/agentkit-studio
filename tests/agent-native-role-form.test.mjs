@@ -46,7 +46,7 @@ test('ordinary Native creation needs no manual tool binding and does not admit u
     { resourceId: 'enterprise-payments', source: 'external', status: 'available' },
   ] });
   await editor.flush();
-  // Star Harness is paused for new Agents; select it explicitly for this harness path.
+  // StarOrigin Harness is paused for new Agents; select it explicitly for this harness path.
   editor.nodes().find(node => node.props.role === 'radio' && node.props['data-runtime'] === 'harness')
     .props.onClick();
   // The runtime change re-runs the resource-catalog effect; render once more so

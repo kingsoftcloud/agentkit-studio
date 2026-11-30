@@ -140,7 +140,7 @@ test('new Native conversations inherit the selected project and its model after 
   ]);
 });
 
-test('a frozen Star Harness build can select a bound workspace from the binding dialog', async () => {
+test('a frozen StarOrigin Harness build can select a bound workspace from the binding dialog', async () => {
   const events = [];
   const navCtx = {
     sessions: {

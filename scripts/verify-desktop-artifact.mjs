@@ -4,6 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { assertPackagedUpdateSource } from './packaged-update-source.mjs';
+import { assertPublishedBundleVersion, packagedBundleVersion } from '../src/desktop-release-metadata.mjs';
 import product from '../src/product.json' with { type: 'json' };
 
 const artifactDir = resolve(process.env.AGENTKIT_DESKTOP_ARTIFACT_DIR || process.argv[2] || '');
@@ -31,6 +32,12 @@ const updateSource = execFileSync('unzip', ['-p', join(artifactDir, zip), 'Agent
 const update = assertPackagedUpdateSource(updateSource, { target: process.env.AGENTKIT_DESKTOP_TARGET || 'mac-arm64',
   origin: process.env.EXPECTED_UPDATE_ORIGIN || product.desktop.updates.origin,
   channel: process.env.EXPECTED_UPDATE_CHANNEL || product.desktop.updates.channel });
+// `electron-updater` compares `app.getVersion()` — `CFBundleShortVersionString` —
+// with the feed version. An artifact that reports a different version than the
+// release publishes makes every installed client reinstall the same build forever.
+const expectedVersion = process.env.EXPECTED_RELEASE_VERSION;
+const bundleVersion = await packagedBundleVersion(join(artifactDir, zip));
+assertPublishedBundleVersion(bundleVersion, expectedVersion ?? bundleVersion);
 console.log(JSON.stringify({
   status: 'artifact-passed',
   dmg: basename(dmgPath),
@@ -39,5 +46,6 @@ console.log(JSON.stringify({
   blockmapVersion: blockmapValue.version,
   blockmapFiles: blockmapValue.files.length,
   appAsar: 'present-in-zip',
+  bundleVersion,
   update,
 }, null, 2));

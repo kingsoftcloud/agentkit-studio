@@ -76,7 +76,7 @@ Do **not** choose it when you need cross-process resume (`resume`) or child task
 ## Migrating back from another runtime
 
 - **Editing never changes the runtime on its own.** Opening an existing Agent takes `initialRuntime` from `originalSpec.runtime.type` and only falls back to the default when it is missing (`src/client/pages/agent-form.mjs:48`).
-- **Star Harness and Codex own different Run ledgers.** Switching to `dsh-native` does not migrate existing Run history; old sessions keep opening on their original runtime.
+- **StarOrigin Harness and Codex own different Run ledgers.** Switching to `dsh-native` does not migrate existing Run history; old sessions keep opening on their original runtime.
 
 ## Failure shapes
 

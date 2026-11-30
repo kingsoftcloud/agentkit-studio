@@ -29,7 +29,7 @@ test('Native model options survive save/reopen and malformed options fail before
   }
 });
 
-test('reserves the normalized Star Harness service route when saving enabled model profiles', async t => {
+test('reserves the normalized StarOrigin Harness service route when saving enabled model profiles', async t => {
   const home = await mkdtemp(join(tmpdir(), 'agentkit-reserved-model-route-'));
   t.after(() => rm(home, { recursive: true, force: true }));
   const config = createGlobalConfiguration({ home, env: { AGENTKIT_HOME: home }, inheritLegacy: false });
@@ -39,7 +39,7 @@ test('reserves the normalized Star Harness service route when saving enabled mod
   await config.update({ modelProfiles: [profile] });
   for (const id of ['harness-service', 'Harness_Service', 'harness.service']) {
     await assert.rejects(config.update({ modelProfiles: [{ ...profile, id }] }), {
-      code: 'CONFIGURATION_INVALID', message: /Star Harness/,
+      code: 'CONFIGURATION_INVALID', message: /StarOrigin Harness/,
     });
   }
   assert.deepEqual(updates, ['ordinary']);

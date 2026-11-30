@@ -49,12 +49,12 @@ How the three runtimes differ (`src/client/theme.mjs:28-33`):
 | Runtime | UI label | Best for |
 | --- | --- | --- |
 | `dsh-native` | DSH Native Harness | A local native loop that uses tools and resources on demand |
-| `harness` | Star Harness | Multi-role collaboration with a configurable tool loop |
+| `harness` | StarOrigin Harness | Multi-role collaboration with a configurable tool loop |
 | `codex` | Codex Agent | Code and engineering tasks |
 
 <Callout type="warn" title="The runtime choice is irreversible">
   The runtime radio group is disabled in edit mode, so switching runtimes means creating a new agent.
-  Star Harness is visible for new agents but carries an "unavailable" badge and cannot be selected; it becomes selectable only when editing an existing Star Harness agent (`src/client/pages/agent-form.mjs:61`, `:265-267`).
+  StarOrigin Harness is visible for new agents but carries an "unavailable" badge and cannot be selected; it becomes selectable only when editing an existing StarOrigin Harness agent (`src/client/pages/agent-form.mjs:61`, `:265-267`).
 </Callout>
 
 **When Next becomes clickable**: both Agent ID and name are non-empty. No other field blocks it (`src/client/pages/agent-form.mjs:137-138`).
@@ -75,7 +75,7 @@ If the catalog read fails, the page shows only configured profiles and warns wit
 | Runtime | UI behavior |
 | --- | --- |
 | DSH Native Harness | Only shows "Uses the DSH Native tool loop"; nothing to bind |
-| Star Harness | **Adjust by capability group** shortcuts plus **Advanced: adjust tool scope** for per-item selection |
+| StarOrigin Harness | **Adjust by capability group** shortcuts plus **Advanced: adjust tool scope** for per-item selection |
 | Codex Agent | A plain tool picker |
 
 **MCP servers** and **Skills**: multi-select; leaving them empty means unbound. Probe an MCP server before creating an agent, otherwise it stays unselectable in the catalog — see [Bind an MCP server](./mcp-servers.mdx).
@@ -92,7 +92,7 @@ If the catalog read fails, the page shows only configured profiles and warns wit
 
 | Runtime | What is shown | Default |
 | --- | --- | --- |
-| Star Harness | **Agent tool policy** with three options | `strict` |
+| StarOrigin Harness | **Agent tool policy** with three options | `strict` |
 | DSH Native / Codex | "Permissions: managed by the current runtime and Host" | Not editable |
 
 What the three options mean:
@@ -122,7 +122,7 @@ Unlisted read-only tools follow the Host; every other tool is denied. Rules are 
 
 **Memory** — the **Cross-session memory** switch is off by default. Turning it on reveals the memory settings panel; see [Bind knowledge bases and Memory](./knowledge-memory.mdx).
 
-**Sub-task roles** — Star Harness only, used to declare multi-role collaboration.
+**Sub-task roles** — StarOrigin Harness only, used to declare multi-role collaboration.
 
 **Confirm configuration** — a read-only summary: Agent ID, name, runtime, default model, available-model count, `N Tool · N MCP · N Skill`, platform resource count, memory source, and template source.
 
@@ -138,7 +138,7 @@ Unlisted read-only tools follow the Host; every other tool is denied. Rules are 
 Three values are fixed in the saved spec, and knowing them saves a detour:
 
 - `security.toolPolicy` is always `deny-by-default`.
-- Star Harness additionally receives `process:host-user`, plus `network:mcp` when any MCP server is bound.
+- StarOrigin Harness additionally receives `process:host-user`, plus `network:mcp` when any MCP server is bound.
 - DSH Native and Codex receive no extra permission and keep the deny-by-default set.
 
 <Callout type="warn" title="Editing does not affect running sessions">

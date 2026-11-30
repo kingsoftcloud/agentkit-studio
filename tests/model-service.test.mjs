@@ -374,7 +374,7 @@ test('model cards and pricing follow the live RouteMind plugin inventory', async
   assert.equal(await isRouteMindPluginActive(), false);
 });
 
-test('ambiguous legacy routes cannot attach another gateway price or use the Star Harness route', async () => {
+test('ambiguous legacy routes cannot attach another gateway price or use the StarOrigin Harness route', async () => {
   // `a.b`/`a_b` normalize onto one route and `harness-service` is reserved, so
   // only `valid` yields a usable route.
   const profiles = ['a.b', 'a_b', 'harness-service', 'valid'].map(id => ({ id, connectionId: id, provider: 'custom',

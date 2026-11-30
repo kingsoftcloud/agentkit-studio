@@ -22,7 +22,7 @@ Guides are organized by what you want to accomplish. Each page gives prerequisit
 | Automate | [Automation and scheduling](./automation.mdx) | Runs trigger on a schedule or an event | A deployed agent |
 | Connect | [Channels](./channels.mdx) | External message entry points trigger the agent | A deployed agent |
 | Observe | [Observability (OTel)](./observability.mdx) | Traces are exported over OpenTelemetry | A deployed agent |
-| Runtimes | [Install, upgrade, and bind Star Harness](./star-harness.mdx) | Take `harness` from "not enabled" to creatable | Node.js and npm available |
+| Runtimes | [Install, upgrade, and bind StarOrigin Harness](./star-harness.mdx) | Take `harness` from "not enabled" to creatable | Node.js and npm available |
 
 ## The three steps of the creation form
 
@@ -58,17 +58,17 @@ These defaults come from code, not from UI copy. Before changing configuration, 
 | --- | --- | --- |
 | Runtime for a new agent | `dsh-native` (shown as DSH Native Harness) | `src/authoring-defaults.mjs:4` |
 | Selectable runtimes | `dsh-native` / `harness` / `codex` | `src/client/theme.mjs:26` |
-| Runtime display names | DSH Native Harness / Star Harness / Codex Agent | `src/client/theme.mjs:28-33` |
+| Runtime display names | DSH Native Harness / StarOrigin Harness / Codex Agent | `src/client/theme.mjs:28-33` |
 | Agent tool policy | `strict` | `src/client/pages/agent-form.mjs:54` |
 | Execution policy | `workspace-write` | `src/execution-policy.mjs:10` |
 | Memory write mode | `explicit_only` on create, `candidate` on edit | `src/client/state/agent-memory-config.mjs:76` |
 | Memory write switch | `shadow` (evaluate only, never write) | `src/client/state/agent-memory-config.mjs:33` |
 | Default model credential name | `AGENTKIT_MODEL_API_KEY` | `src/client/dsh/model-bridge.mjs:17` |
 
-<Callout type="warn" title="Star Harness must be installed and bound first">
-  Star Harness is the only pluggable one of the three runtimes: install it on the plugin page, enable it, and bind a workspace,
+<Callout type="warn" title="StarOrigin Harness must be installed and bound first">
+  StarOrigin Harness is the only pluggable one of the three runtimes: install it on the plugin page, enable it, and bind a workspace,
   and only then does the Agent form offer it (`creatableRuntime`, `src/client/pages/agent-form.mjs:78`).
-  See [Install, upgrade, and bind Star Harness](./star-harness.mdx).
+  See [Install, upgrade, and bind StarOrigin Harness](./star-harness.mdx).
 </Callout>
 
 ## How every page is structured

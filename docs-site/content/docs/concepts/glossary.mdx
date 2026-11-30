@@ -35,12 +35,12 @@ status: new
 | --- | --- | --- | --- |
 | 运行时类型 | runtime type | `runtime.type` | 决定一次运行由谁的执行模型负责。 |
 | DSH 原生 | DSH Native | `dsh-native` | 默认运行时，由 DSH 自己执行。 |
-| Star Harness | Star Harness | `harness` | 由 KSADK Harness 原生内核执行的运行时。 |
+| StarOrigin Harness | StarOrigin Harness | `harness` | 由 KSADK Harness 原生内核执行的运行时。 |
 | Codex | Codex | `codex` | 由 Codex App Server 适配器执行的运行时。 |
 | 执行策略 | execution policy | `read-only` / `workspace-write` / `danger-full-access` | 限制运行能写哪里的三档策略，默认 `workspace-write`。 |
 | 权限模式 | permission mode | `permissionMode` | 执行策略里描述写入范围的那一项。 |
 | 审批策略 | approval policy | `ask` / `never` | 遇到需要确认的动作时是否停下来询问。 |
-| 原生权限策略 | native agent policy | `strict` / `loose` / `custom` | Star Harness Agent 的额外工具约束，只收紧不授予。 |
+| 原生权限策略 | native agent policy | `strict` / `loose` / `custom` | StarOrigin Harness Agent 的额外工具约束，只收紧不授予。 |
 | 冻结运行时 | frozen runtime | — | 构建时锁定、运行时只能照做的配置。 |
 | 无人值守执行 | unattended execution | — | 没有人工可以审批的运行，固定只读。 |
 

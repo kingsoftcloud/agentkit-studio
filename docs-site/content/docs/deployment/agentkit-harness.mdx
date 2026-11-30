@@ -1,10 +1,10 @@
 ---
-title: Star Harness
-description: Star Harness 作为 npm 插件的执行模型、安装升级与工作区绑定的完整生命周期，以及它为什么必须先装好才能被选中。
+title: StarOrigin Harness
+description: StarOrigin Harness 作为 npm 插件的执行模型、安装升级与工作区绑定的完整生命周期，以及它为什么必须先装好才能被选中。
 status: new
 ---
 
-**Star Harness（`harness`）把整个 turn 交给 Harness 原生内核，DSH 不再自己跑模型与工具循环。** 它只有一种发布形态：从 npm 安装 `@kingsoftcloud/agentkit-harness-node`。没有独立进程，也没有需要你手写的引擎地址——你在插件页装好、启用、绑定工作区之后，Agent 表单才会出现 Star Harness 这个选项。
+**StarOrigin Harness（`harness`）把整个 turn 交给 Harness 原生内核，DSH 不再自己跑模型与工具循环。** 它只有一种发布形态：从 npm 安装 `@kingsoftcloud/agentkit-harness-node`。没有独立进程，也没有需要你手写的引擎地址——你在插件页装好、启用、绑定工作区之后，Agent 表单才会出现 StarOrigin Harness 这个选项。
 
 ## 执行模型
 
@@ -40,7 +40,7 @@ Studio 单向依赖 Harness 的 npm 包，版本精确锁定：
 
 ## 安装与生命周期
 
-Star Harness 由**插件页里的「Star Harness 管理」**驱动，五个操作对应五个控制端点：
+StarOrigin Harness 由**插件页里的「StarOrigin Harness 管理」**驱动，五个操作对应五个控制端点：
 
 | 操作 | 端点 | 界面文案 |
 | --- | --- | --- |
@@ -74,14 +74,14 @@ Star Harness 由**插件页里的「Star Harness 管理」**驱动，五个操�
 | 规则 | 表现 | 依据 |
 | --- | --- | --- |
 | 必须绝对路径 | 非规范绝对路径 → `STAR_HARNESS_INVALID_REQUEST` | `src/host/services/star-harness.mjs:212-217` |
-| 不得重叠 | 与已有绑定、Star Harness 状态目录或外部 Harness 路由重叠 → `STAR_HARNESS_WORKSPACE_CONFLICT` | `:71-72`、`:214-215` |
+| 不得重叠 | 与已有绑定、StarOrigin Harness 状态目录或外部 Harness 路由重叠 → `STAR_HARNESS_WORKSPACE_CONFLICT` | `:71-72`、`:214-215` |
 | 模型必须可用 | 选择的模型配置必须存在且启用 | `:216-217` |
 | 模型漂移 | 绑定后模型变了 → `STAR_HARNESS_MODEL_CHANGED`，需重新绑定 | `:61-64` |
 | 目录失效 | 工作区被删后显示「目录已失效」，且不再参与路由 | `src/client/pages/star-harness.mjs:97`、`src/host/services/star-harness.mjs:132` |
 
 ## 什么时候选它
 
-- 需要**跨进程续跑**（`resume`）：三条运行时里只有 Star Harness 具备。
+- 需要**跨进程续跑**（`resume`）：三条运行时里只有 StarOrigin Harness 具备。
 - 需要**子任务**（`child-tasks`）与持久回执（`durable-receipts`）：多角色任务分解依赖这两项。
 - 需要工具审批作为运行时一等能力（`tool-approval`）。
 - 你已经在用 DeepSeek Harness，希望整轮交给 Harness 内核而不是 DSH 原生循环。
@@ -100,8 +100,8 @@ Star Harness 由**插件页里的「Star Harness 管理」**驱动，五个操�
 | 版本精确锁定 | 三个包均为 `0.0.25`，不接受浮动范围 | `package.json:133-135` |
 | 无独立 `persistence` 项 | 持久化以 `durable-receipts` 形态提供，与 DSH 的 `persistence` 不是同一实现 | `src/runtime-contract.mjs:27` |
 
-<Callout type="warn" title="Star Harness 与 DSH Native 的 Run 账本不同">
-  切换运行时不迁移已有的 Run 历史：旧会话仍按原运行时打开。Star Harness 的 Run 由 Harness 账本拥有，DSH Native 的 Run 由 DSH 会话拥有。
+<Callout type="warn" title="StarOrigin Harness 与 DSH Native 的 Run 账本不同">
+  切换运行时不迁移已有的 Run 历史：旧会话仍按原运行时打开。StarOrigin Harness 的 Run 由 Harness 账本拥有，DSH Native 的 Run 由 DSH 会话拥有。
 </Callout>
 
 ## 失败形态
@@ -114,7 +114,7 @@ Star Harness 由**插件页里的「Star Harness 管理」**驱动，五个操�
 | `STAR_HARNESS_WORKSPACE_CONFLICT` | 工作区与已有绑定或状态目录重叠 | 换一个不重叠的绝对路径 |
 | `STAR_HARNESS_MODEL_CHANGED` | 绑定的模型配置已变化 | 重新绑定该工作区 |
 | `STAR_HARNESS_BUSY` | 有任务在跑或正在变更 | 等任务结束再改版本或绑定 |
-| `STAR_HARNESS_CONFIG_INVALID` | 本地设置文件无法读取 | 检查 Star Harness 状态目录的 `settings.json` |
+| `STAR_HARNESS_CONFIG_INVALID` | 本地设置文件无法读取 | 检查 StarOrigin Harness 状态目录的 `settings.json` |
 | `NATIVE_ENGINE_WORKSPACE_UNAVAILABLE` | 该工作区未绑定或未启用 | 先绑定并启用工作区 |
 | `STUDIO_NATIVE_TURN_REQUIRED` | `harness` 走进了普通流式接缝 | 检查 Host 是否提供整轮端口；通常是 DSH 基线不匹配 |
 | `STAR_HARNESS_UNSUPPORTED` | 该部署由管理员托管，不提供本机管理 | 联系管理员 |
