@@ -96,7 +96,8 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
       agentName: String(record.metadata?.name || record.name || ''),
       memory: prepared.memory || null,
       memoryHitCount: prepared.memoryHitCount,
-      ...(runtime === 'native-engine' ? { nativeAgentPolicy: nativeAgentPolicyFromSpec(record.spec) } : {}),
+      ...(runtime === 'native-engine' ? { nativeAgentPolicy: nativeAgentPolicyFromSpec(record.spec),
+        nativeChildRoles: structuredClone(record.spec?.subAgents ?? record.spec?.sub_agents ?? []) } : {}),
       systemPrompt,
       dynamicTools: toolBindings.map(({ spec, tool }) => nativeByName.get(spec.name) === tool ? {
         ...spec, readOnly: tool.readOnly, timeoutMs: tool.timeoutMs,

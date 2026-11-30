@@ -188,3 +188,21 @@ test('an independent browser call keeps the structured screenshot and the origin
   assert.equal(calls[0].signal, signal);
   assert.deepEqual(calls[0].args, input.arguments);
 });
+
+test('Native Harness receives the selected Agent revision’s child roles', async () => {
+  const roles = [{ name: 'reviewer', instructions: 'Review the implementation.', tools: ['read_workspace_file'] }];
+  const store = {
+    get: async () => assert.fail('A revision-scoped turn must not read the current Agent.'),
+    getRevision: async (id, revision) => {
+      assert.equal(id, 'demo');
+      assert.equal(revision, 5);
+      return { spec: { subAgents: roles } };
+    },
+  };
+  const context = createCodexResourceContext({ agentStore: store, builds: {}, resources: {} });
+  const result = await context({ agentId: 'demo', agentRevision: 5, runtime: 'native-engine', nativeService: true });
+  assert.deepEqual(result.nativeChildRoles, roles);
+  assert.notEqual(result.nativeChildRoles[0], roles[0]);
+  const codex = await context({ agentId: 'demo', agentRevision: 5, runtime: 'codex' });
+  assert.equal(codex.nativeChildRoles, undefined);
+});

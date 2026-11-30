@@ -433,7 +433,7 @@ export function createAgentForm({
       Section({ title: '确认配置' },
         capabilitySummary(),
         Summary({ rows: [['Agent ID', form.id.trim().toLowerCase()], ['名称', form.name.trim()], ['运行时', runtimeLabel], ['默认模型', (model => model?.displayName || model?.name)(catalog.model.find(item => item.resourceId === selectedModel)) || selectedModel || '未选择'], ['可用模型', `${selectedModels.length || (selectedModel ? 1 : 0)} 个`], ['能力', `${selectedTools.length} Tool · ${selectedMcp.length} MCP · ${selectedSkills.length} Skill`], ['平台资源', `${platformBindings.length} 项`], ['记忆', memoryEnabled ? (effectiveMemorySource === 'local' ? '本地记忆' : '云记忆库') : '未启用'],
-          ...(form.runtime === 'harness' && !cloudEditing ? [['子任务角色', nativeRoles.length ? nativeRoles.map(role => role.name).join('、') : '未启用']] : []),
+          ...(form.runtime === 'harness' && !cloudEditing ? [['子任务角色', nativeRoles.length ? nativeRoles.map(role => role.name).join('、') : '使用内置角色']] : []),
           ['模板', creationSeed?.name || templateSource?.id || templates.find(item => item[0] === form.template)?.[1]]] }),
         editing ? Note({ style: { marginTop: '12px' } }, cloudEditing ? '保存后调用 AgentEngine UpdateAgent；云端已有会话继续使用旧快照，新运行使用更新后的组件绑定。' : `保存后创建新的配置版本（当前 r${initialAgent.metadata.revision}）；已有会话和构建不会被自动切换。`) : null),
     );

@@ -1,6 +1,6 @@
 ---
 title: Release notes
-description: "From v0.0.26 through v0.0.16, what each release changes in terms you can observe — organised by \"what you will notice\", not by commit log."
+description: "From v0.0.27 through v0.0.16, what each release changes in terms you can observe — organised by \"what you will notice\", not by commit log."
 ---
 
 **Read only the part you care about.** Every entry is phrased as "what you will notice"; implementation details stay in code.
@@ -9,6 +9,7 @@ description: "From v0.0.26 through v0.0.16, what each release changes in terms y
 
 | Version | Date | In one line | Breaking |
 | --- | --- | --- | --- |
+| [0.0.27](#v0027) | 2026-11-30 | Built-in StarOrigin Harness subagents and RouteMind-backed Auto model selection | Auto requires a gateway update |
 | [0.0.26](#v0026) | 2026-11-29 | Codex and KSXC models gain thinking levels; catalogued models can be calibrated | No |
 | [0.0.25](#v0025) | 2026-11-27 | Several models on one gateway stop colliding; the catalog refresh stops leaking a timer | No |
 | [0.0.24](#v0024) | 2026-11-26 | Actionable Agent overview, richer model setup, resumable interrupted tasks | No |
@@ -18,6 +19,11 @@ description: "From v0.0.26 through v0.0.16, what each release changes in terms y
 | [0.0.13](#v0013-and-earlier) | — | Personal assistant runtime removed; Studio returns to being a generic DSH plugin | ⚠️ Yes |
 | [0.0.12](#v0013-and-earlier) | — | DSH baseline moves to `0.2.2-rc.1`; prompt prediction | Yes |
 | 0.0.11 and earlier | — | Desktop plugin alignment and cloud-instance tolerance | — |
+
+## v0.0.27
+
+- With StarOrigin Harness 0.0.38, the main agent can delegate to built-in read-only exploration and general execution roles. Custom Studio roles travel with the Agent revision.
+- When RouteMind is enabled, Auto selects an available StarFlow model. The model menu shows published capability scores. Update the RouteMind service to 0.1.1 or a compatible version to use Auto.
 
 ## v0.0.26
 
