@@ -8,7 +8,8 @@ export async function readNativeRequestEvents(controller, sessionId, requestId, 
     const page = await controller.page({ address: { kind: 'session', sessionId }, throughSeq, maxMessages: 200, ...(beforeSeq === undefined ? {} : { beforeSeq }) }, signal);
     const batch = (page?.records || []).filter(item => item.type === 'event').map(item => item.event);
     events = [...batch, ...events];
-    const userIndex = events.findIndex(event => event.type === 'user/message' && event.data?.source?.rpcId === requestId);
+    const continuationIndex = events.findLastIndex(event => event.type === 'user/message' && event.data?.source?.kind === 'mcp-oauth' && event.data.source.rpcId === requestId);
+    const userIndex = continuationIndex >= 0 ? continuationIndex : events.findIndex(event => event.type === 'user/message' && event.data?.source?.rpcId === requestId);
     if (userIndex >= 0) {
       const start = events.slice(0, userIndex + 1).findLastIndex(event => event.type === 'turn/start');
       if (start >= 0) {

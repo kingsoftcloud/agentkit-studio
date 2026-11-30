@@ -118,12 +118,13 @@ export async function startFrozenBuildRuntime({ ctx, build, managedRuntime, mana
   // The Hosted UI renders exactly the modes this image declares; admission
   // validates a requested mode against the same list.
   const allowedPermissionModes = executionModesUpTo(executionModeMax);
+  const oauth = managedRuntime ? (await resources())?.oauth : undefined;
   const platformActions = managedRuntime ? await createManagedRuntimeActions({ ctx, runtime: managedRuntime, admit, model, models, managedResourceContext,
     // Session ownership is Agent state, not deployment-version state: the Host
     // exports AGENTKIT_MANAGED_SESSIONS outside the version directory so an
     // accepted UpdateAgent keeps listing the Sessions it already recorded.
     directory: env.AGENTKIT_MANAGED_SESSIONS || join(env.AGENTKIT_HOME, 'managed-sessions'),
-    approval, executionPolicy: declaredPolicy, allowedPermissionModes, ksxcRuntime, env }) : undefined;
+    approval, oauth, executionPolicy: declaredPolicy, allowedPermissionModes, ksxcRuntime, env }) : undefined;
   let hosted;
   if (!managedRuntime) {
     hosted = createFrozenHostedActions({ ctx, agentId, buildId, token: env.AGENTKIT_RUNTIME_TOKEN, frozen, admit, model,
@@ -131,7 +132,7 @@ export async function startFrozenBuildRuntime({ ctx, build, managedRuntime, mana
       responses: createRuntimeResponsesContract({ agentId, buildId, token: env.AGENTKIT_RUNTIME_TOKEN, model, models,
         definitionId: undefined, versionId: undefined }) });
   }
-  return startBuildRuntimeHttp({ hosted, agentId, buildId, managedIdentity: managedRuntime?.identity, platformActions,
+  return startBuildRuntimeHttp({ hosted, agentId, buildId, managedIdentity: managedRuntime?.identity, platformActions, oauth,
     // Absent on Hosts without a managed observability bundle; undefined keeps the old behavior.
     observability: ctx.get('studioManagedObservability'),
     withResourceContext: managedResourceContext?.run, bundleSha256: env.AGENTKIT_BUNDLE_SHA256 || '',

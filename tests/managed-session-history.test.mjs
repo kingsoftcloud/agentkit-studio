@@ -69,3 +69,36 @@ test('an empty explicit forward page preserves a cursor beyond the snapshot', as
   assert.deepEqual(page.Events, []);
   assert.equal(page.EventOrder, 'session_seq'); assert.equal(page.NextCursor, 20); assert.equal(page.HasMore, false);
 });
+
+test('OAuth continuation keeps original message anchor and hides internal inputs', async () => {
+  const events = [
+    {type:'turn/start',data:{}},
+    {type:'user/message',data:{source:{rpcId:'request'},content:[{type:'text',text:'original'}]}},
+    {type:'mcp.authorization.requested',data:{schema:'ksadk.session-event/v1'}},
+    {type:'turn/end',data:{reason:{kind:'error'}}},
+    {type:'turn/start',data:{}},
+    {type:'user/message',data:{source:{kind:'mcp-oauth',rpcId:'request'},content:[{type:'text',text:'private continuation'}]}},
+    {type:'user/message',data:{content:[{type:'text',text:'internal policy'}]}},
+    {type:'assistant/message',data:{message:{content:[{type:'text',text:'done'}]}}},
+    {type:'turn/end',data:{reason:{kind:'completed'}}},
+  ].map((event,seq)=>({...event,seq,time:1700000000000+seq}));
+  const options={handle:{read:async(offset,length)=>({events:events.slice(offset,offset+length)})},session,
+    latestSeq:events.length,request:{Limit:100},invocationId:async(_,id)=>id,signal:new AbortController().signal};
+  const page=await readManagedSessionEvents(options);
+  assert.deepEqual(page.Events.filter(x=>x.EventType==='user_message').map(x=>x.Content.text),['original']);
+  assert.equal(page.Events.at(-1).Metadata.status,'completed');
+  const {readManagedSessionMessages}=await import('../src/managed-session-history.mjs');
+  const messages=(await readManagedSessionMessages(options)).Messages;
+  assert.equal(messages.length,2);
+  assert.equal(messages[0].StartSeqId,messages[1].StartSeqId);
+  assert.equal(messages[1].InvocationId,'request');
+});
+
+test('durable OAuth wait masks the native crash closer using public invocation identity', async()=>{
+ const events=nativeEvents.slice(0,5).map(e=>structuredClone(e));
+ events[4].data.reason.kind='error';
+ const page=await readManagedSessionEvents({handle:{read:async(offset,length)=>({events:events.slice(offset,offset+length)})},session,
+  latestSeq:events.length,request:{Limit:100,_managedOAuthPending:['public-request']},
+  invocationId:async()=> 'public-request',signal:new AbortController().signal});
+ assert.equal(page.Events.at(-1).Metadata.status,'in_progress');
+});

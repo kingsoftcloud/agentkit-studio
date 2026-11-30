@@ -20,7 +20,16 @@ function validateMcpEnvRefs(envRefs) {
 }
 
 function directMcp(item) {
-  if (Object.keys(item).some(key => !['id', 'endpoint', 'transport', 'env_refs'].includes(key))) fail();
+  if (Object.keys(item).some(key => !['id', 'endpoint', 'transport', 'env_refs', 'auth_mode', 'description', 'oauth'].includes(key))) fail();
+  if (['auth_mode', 'description', 'oauth'].some(key => Object.hasOwn(item, key))) {
+    if (item.auth_mode !== 'oauth' || Object.hasOwn(item, 'env_refs') || (item.transport || 'http') !== 'http'
+      || !/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(item.id)
+      || typeof item.description !== 'string' || !item.description.length || item.description.length > 4096) fail();
+    const options = item.oauth;
+    if (!mapping(options) || Object.keys(options).some(key => key !== 'scopes')
+      || !Array.isArray(options.scopes) || !options.scopes.length || options.scopes.length > 32
+      || options.scopes.some(scope => typeof scope !== 'string' || !/^[\x21\x23-\x5b\x5d-\x7e]{1,256}$/.test(scope))) fail();
+  }
   if (typeof item.endpoint !== 'string' || item.endpoint.length > 2048 || !/^[\x21-\x7e]+$/.test(item.endpoint)
     || !/^https?:\/\/[^/]/.test(item.endpoint) || /[\\?#]/.test(item.endpoint)) fail();
   let endpoint;
@@ -77,7 +86,8 @@ export function managedResourceBindings(resources) {
   }
   return { ...(plugins.length ? { plugins } : {}), ...(refs.mcp_servers?.length ? {
     mcpServers: refs.mcp_servers.map(({ id, endpoint, transport, env_refs, ...metadata }) => endpoint
-      ? { resourceId: id, endpointUrl: endpoint, transport: transport || 'http', ...(env_refs ? { envRefs: env_refs } : {}) }
+      ? { resourceId: id, endpointUrl: endpoint, transport: transport || 'http', ...(env_refs ? { envRefs: env_refs } : {}),
+        ...(metadata.auth_mode === 'oauth' ? {authMode: 'oauth', description: metadata.description, oauth: metadata.oauth} : {}) }
       : { resourceId: id, ...metadata }),
   } : {}) };
 }

@@ -135,7 +135,7 @@ export function managedResourceServerRoot(env) {
 
 export function managedResourcesNeedServer(resources = {}) {
   return Boolean(resources.knowledge_base || resources.memory || resources.skill_space || resources.skill_spaces?.length
-    || resources.mcp_servers?.some(item => !item.endpoint));
+    || resources.mcp_servers?.some(item => !item.endpoint || item.auth_mode === 'oauth'));
 }
 
 export function createManagedResourceClient({

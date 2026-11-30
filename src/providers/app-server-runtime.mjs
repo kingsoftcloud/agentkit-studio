@@ -1,3 +1,4 @@
+import { currentOAuth, withNativeOAuthCall } from '../oauth-harness/managed.mjs';
 import { readExecutionMode } from '../execution-policy.mjs';
 import { spawn as nodeSpawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -297,7 +298,7 @@ export function createAppServerRuntime(options, { id, label, ErrorClass, command
       let result;
       try {
         if (typeof toolHandler !== 'function') throw failure('TOOL_UNAVAILABLE', `${label} 请求了未注册的工具：${String(params.tool || '')}`);
-        const output = await toolHandler({
+        const output = await withNativeOAuthCall(params, () => toolHandler({
           name: String(params.tool || ''),
           namespace: params.namespace || null,
           arguments: params.arguments && typeof params.arguments === 'object' ? params.arguments : {},
@@ -305,7 +306,7 @@ export function createAppServerRuntime(options, { id, label, ErrorClass, command
           threadId: String(params.threadId || threadId),
           turnId: String(params.turnId || turnId),
           signal: toolController.signal,
-        });
+        }));
         result = { contentItems: dynamicToolContent(output), success: true };
       } catch (error) {
         result = { contentItems: [{ type: 'inputText', text: String(error?.message || error).slice(0, 2000) }], success: false };
@@ -505,7 +506,7 @@ export function createAppServerRuntime(options, { id, label, ErrorClass, command
       const developerInstructions = [String(systemPrompt || '').trim()].filter(Boolean).join('\n\n');
       const threadParams = {
         cwd,
-        ephemeral: true,
+        ephemeral: !currentOAuth(),
         experimentalRawEvents: true,
         approvalPolicy: turnApprovalPolicy,
         ...(turnSandbox ? { sandbox: turnSandbox } : {}),
@@ -514,12 +515,19 @@ export function createAppServerRuntime(options, { id, label, ErrorClass, command
         ...(developerInstructions ? { developerInstructions } : {}),
         ...(Array.isArray(dynamicTools) && dynamicTools.length ? { dynamicTools } : {}),
       };
-      const thread = await request('thread/start', threadParams);
+      const recovery = currentOAuth()?.continuation;
+      if(recovery) delete currentOAuth().continuation;
+      const thread = recovery ? await request('thread/resume', { ...threadParams, threadId: recovery.native.threadId }) : await request('thread/start', threadParams);
       threadId = idOf(thread, 'thread id');
       verifyModel?.(thread.result, selectedModel);
       if (signal?.aborted) throw asError(signal.reason, `${label} 请求已取消`);
       const context = codexConversationPrompt({ input: prompt, messages });
-      const turn = await request('turn/start', { threadId, summary: reasoningSummary, input: [
+      if (recovery) await request('thread/inject_items', {threadId, items:[
+        {type:'function_call', call_id:recovery.native.callId, name:recovery.native.tool, arguments:JSON.stringify(recovery.native.arguments)},
+        {type:'function_call_output', call_id:recovery.native.callId, output:JSON.stringify(recovery.result)},
+      ]});
+      const turn = await request('turn/start', { threadId, summary: reasoningSummary,
+        ...(recovery ? {parentTurnId:recovery.native.turnId, rootTurnId:recovery.native.turnId} : {}), input: recovery ? [] : [
         ...(context ? [{ type: 'text', text: context, text_elements: [] }] : []),
         ...imageInputs.map(url => ({ type: 'image', url })),
       ] });

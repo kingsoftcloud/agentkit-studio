@@ -1,3 +1,4 @@
+import { currentOAuth } from './oauth-harness/managed.mjs';
 /** Run automated work through the same public DSH Session/Agent API as native chats. */
 import { UNATTENDED_EXECUTION_POLICY, readExecutionMode } from './execution-policy.mjs';
 import { readNativeRequestEvents } from './native-request-history.mjs';
@@ -39,7 +40,7 @@ export function createNativeAutomationRunner({ getService, admit, observe, selec
     const signal = callerSignal ? AbortSignal.any([callerSignal, expiry]) : expiry;
     signal.throwIfAborted();
     const existing = reuseSession && await controller.projections({ sessionId }, signal);
-    if (existing && loadReplay) {
+    if (existing && loadReplay && !currentOAuth()?.continuation) {
       const replay = await loadReplay({ controller, sessionId, occurrenceId, input, images, model, requestFingerprint, signal });
       signal.throwIfAborted();
       if (replay) {
@@ -90,9 +91,15 @@ export function createNativeAutomationRunner({ getService, admit, observe, selec
         // Dispatch can wait for Host preparation after work has started. Own
         // cancellation before awaiting its acknowledgement, not only when idle.
         signal.throwIfAborted(); submitted = true;
-        await Promise.race([controller.prompt({ sessionId, requestId: occurrenceId,
+        const continuation=currentOAuth()?.continuation;
+        const dispatch = continuation ? async () => {
+          const {createUserMessage}=await import('@deepseek-ai/dsh-llm');
+          agent.followup(createUserMessage({source:{kind:'mcp-oauth',rpcId:occurrenceId},content:[{
+            type:'text',text:'The pending MCP tool '+continuation.callId+' completed: '+JSON.stringify(continuation.result)+'. Continue the original request using this result; do not repeat completed tools.'}]}));
+        } : () => controller.prompt({ sessionId, requestId: occurrenceId,
           ...(requestFingerprint === undefined ? {} : { requestFingerprint }), mode: 'queue',
-          content: [...(input || !images?.length ? [{ type: 'text', text: String(input || '') }] : []), ...(images ?? [])], clientTimeZone: 'Asia/Shanghai' }, signal), canceled]);
+          content: [...(input || !images?.length ? [{ type: 'text', text: String(input || '') }] : []), ...(images ?? [])], clientTimeZone: 'Asia/Shanghai' }, signal);
+        await Promise.race([dispatch(), canceled]);
         signal.throwIfAborted();
         await Promise.race([agent.whenIdle(), canceled]);
         signal.throwIfAborted();

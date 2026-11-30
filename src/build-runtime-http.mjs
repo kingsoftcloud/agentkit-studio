@@ -55,7 +55,7 @@ function readRequestedExecutionMode(value) {
   return mode;
 }
 
-export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity, platformActions, withResourceContext, bundleSha256 = '', deploymentVersion = 'initial', token, runner, executionPolicy, executionPolicyMax, validatePrevious, hosted, approval, responseProjection, harnessView, allowImages = false, model = '', models = [model], host = '127.0.0.1', port = 8080, maxActive = 16, observability, runLog = entry => console.info(JSON.stringify(entry)) } = {}) {
+export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity, platformActions, oauth, withResourceContext, bundleSha256 = '', deploymentVersion = 'initial', token, runner, executionPolicy, executionPolicyMax, validatePrevious, hosted, approval, responseProjection, harnessView, allowImages = false, model = '', models = [model], host = '127.0.0.1', port = 8080, maxActive = 16, observability, runLog = entry => console.info(JSON.stringify(entry)) } = {}) {
   const managed = !buildId && managedIdentity?.agentId === agentId && identity(managedIdentity?.versionId || '') && /^[a-f0-9]{64}$/.test(managedIdentity?.manifestSha256 || '');
   if (!agentId || (managedIdentity ? !managed : !/^build_[0-9a-f]{20}$/.test(buildId || '')) || String(token || '').length < 24 || typeof runner !== 'function') throw fail('RUNTIME_CONFIG_INVALID');
   const declaredPolicy = readExecutionPolicy(executionPolicy);
@@ -95,6 +95,15 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
     try {
       const url = new URL(req.url, 'http://runtime');
       if (req.method === 'GET' && url.pathname === '/health') { json(res, closing ? 503 : 200, { status: closing ? 'stopping' : 'ready' }); return; }
+      if (oauth && !req.headers.origin && req.method==='POST' && url.pathname==='/agent-kernel/extensions/mcp-authorization/v1/resolve') {
+        let size=0; const chunks=[];
+        for await (const chunk of req) {size+=chunk.length;if(size>32768) throw fail('RUNTIME_INPUT_TOO_LARGE',413);chunks.push(chunk);}
+        let envelope;
+        try { envelope=JSON.parse(Buffer.concat(chunks).toString()); } catch { throw fail('RUNTIME_INVALID_JSON',400); }
+        try { json(res,200,await oauth.accept(envelope)); }
+        catch { throw fail('MCP_COMPLETION_REJECTED',403); }
+        return;
+      }
       const bearer = /^Bearer (.+)$/i.exec(String(req.headers.authorization || ''));
       if (req.headers.origin || !bearer || !timingSafeEqual(hash(bearer[1]), tokenHash)) throw fail('RUNTIME_UNAUTHORIZED', 401);
       if (closing) throw fail('RUNTIME_STOPPING', 503);
@@ -195,7 +204,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       if (platformActions && [...active.values()].some(target => target.sessionId === sessionId)) throw fail('RUNTIME_SESSION_BUSY', 409);
       if (active.size >= maxActive) throw fail('RUNTIME_BUSY', 429);
       abort = new AbortController(); active.set(runId, { abort, responseId: input.responseId, sessionId, principalDigest: input.principalDigest });
-      res.on('close', () => { if (!res.writableEnded) abort.abort(logAbort('client-disconnect', fail('RUNTIME_CLIENT_DISCONNECTED', 499))); });
+      res.on('close', () => { if (!res.writableEnded && !oauth?.isWaiting(runId)) abort.abort(logAbort('client-disconnect', fail('RUNTIME_CLIENT_DISCONNECTED', 499))); });
       const emit = (event, data) => {
         if (res.destroyed || !input.stream) return;
         const line = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -266,7 +275,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       // Business caller identity is a private Runtime context. It is not part
       // of the DSH prompt, persisted user message, model options, or response
       // body; only the MCP boundary reads it while this RunAgent is executing.
-      const invokeWithBusinessIdentity = () => runWithBusinessInvocation(input.businessInvocation, invoke);
+      const invokeWithBusinessIdentity = () => runWithBusinessInvocation(input.businessInvocation, () => oauth ? oauth.run(input,invoke,emit,req.headers) : invoke());
       // The independent engine calls back for MCP tools over its own HTTP
       // request, which does not inherit this async context. Bind the turn's
       // business identity to its Session for exactly the duration of the run.
@@ -347,6 +356,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
   });
   server.requestTimeout = 30000;
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, () => { server.off('error', reject); resolve(); }); });
+  oauth?.startRecovery(`http://127.0.0.1:${server.address().port}`);
   return {
     address: server.address(),
     close: async () => {

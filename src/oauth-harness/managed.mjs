@@ -1,0 +1,215 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { mkdirSync, chmodSync } from 'node:fs';
+import { join } from 'node:path';
+import { managedIdentityHeaders } from '../managed-runtime-identity.mjs';
+import { createPublicKey } from 'node:crypto';
+import { RecoveryJournal, canonical } from './recovery.mjs';
+import { ManagedOAuthClient } from './managed-client.mjs';
+import { executeProviderIO } from './provider-io.mjs';
+
+export const MCP_AUTHORIZATION = Symbol('managed OAuth admission');
+const active = new AsyncLocalStorage();
+const nativeCalls = new AsyncLocalStorage();
+const sessionContexts = new Map();
+export const currentOAuth = sessionId => active.getStore() || sessionContexts.get(sessionId);
+export const withNativeOAuthCall = (call, invoke) => nativeCalls.run(call, invoke);
+const fail = code => { throw Object.assign(new Error(code), {code}); };
+export const OAUTH_CAPABILITY = {schema:'mcp.authorization/v1',digest:'b9bc3b0c286a3b21b8a5dfee00ad83eaa28aa72e418140502c58fc2e0eced938'};
+
+export function readManagedAdmission(permit, runtime, input) {
+  if (!permit) return undefined;
+  try {
+    if (typeof permit !== 'string' || permit.length > 8192 || !/^mop1\.[A-Za-z0-9_-]+\.[a-f0-9]{64}$/.test(permit)) throw Error();
+    const claims = JSON.parse(Buffer.from(permit.split('.')[1], 'base64url'));
+    if (claims.format !== 'agentengine.managed-mcp-task/v1' || claims.agent_id !== runtime.identity.agentId
+      || claims.version_id !== runtime.identity.versionId || claims.manifest_sha256 !== runtime.identity.manifestSha256
+      || claims.session_id !== input.session_id || claims.invocation_id !== input.request_id) throw Error();
+    // Broker verifies the signature; Host cannot mint this authority.
+    return {permit,claims};
+  } catch { fail('MCP_TASK_PERMIT_INVALID'); }
+}
+
+export function oauthTool(binding) {
+  return {name:'mcp_' + binding.resourceId.replace(/[^A-Za-z0-9_]/g,'_'),
+    description: binding.description + '\nUse operation=list to discover this MCP\'s tools, then operation=call with the exact tool name and its arguments. Authorization is requested only when you use this connection.',
+    inputSchema:{type:'object',properties:{operation:{type:'string',enum:['list','call']},tool:{type:'string'},arguments:{type:'object'}},required:['operation']}};
+}
+
+/** One coordinator per Host. Only OAuth-declared MCP tools enter this path. */
+export class ManagedOAuth {
+  constructor({runtime, env, ctx, directory, adapters}) {
+    Object.assign(this,{runtime,env,ctx,adapters});
+    mkdirSync(directory,{recursive:true,mode:0o700});
+    this.journal = new RecoveryJournal(join(directory,'mcp-oauth.sqlite'));
+    chmodSync(join(directory,'mcp-oauth.sqlite'),0o600);
+    this.journal.db.exec('CREATE TABLE IF NOT EXISTS managed_oauth_runs (id TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    this.client = new ManagedOAuthClient({runtime,env});
+    this.bindings = new Map(runtime.declaration.resources.mcp_servers.filter(x=>x.auth_mode==='oauth').map(x=>[x.id,x]));
+  }
+  save(context) {
+    this.journal.db.prepare('INSERT INTO managed_oauth_runs VALUES (?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value')
+      .run(context.input.runId,canonical(JSON.parse(JSON.stringify({input:context.input,admission:context.admission,wait:context.wait,
+        native:context.native,binding:context.binding,call:context.call,phase:context.phase,broker:context.broker,headers:context.headers}))));
+  }
+  listPending() { return this.journal.db.prepare('SELECT value FROM managed_oauth_runs').all().map(x=>JSON.parse(x.value)).filter(x=>x.phase==='waiting'); }
+  pendingRequestIds() { return this.listPending().map(job => job.input.requestId); }
+  isWaiting(runId) {
+    return [...sessionContexts.values()].some(context => context.service === this && context.input.runId === runId && context.phase === 'waiting');
+  }
+  async run(input, invoke, publish, headers) {
+    const admission = input[MCP_AUTHORIZATION];
+    if (!admission) return invoke();
+    const stored=this.journal.db.prepare('SELECT value FROM managed_oauth_runs WHERE id=?').get(input.runId);
+    const previous=stored && JSON.parse(stored.value);
+    if(previous?.phase==='continuing') fail('NATIVE_CONTINUATION_OUTCOME_UNKNOWN');
+    const context = {...previous,service:this,input,admission,publish,phase:previous?.phase || 'running',
+      headers:Object.fromEntries(Object.values(managedIdentityHeaders).map(key=>[key,headers[key]]))};
+    this.running ||= new Set(); this.running.add(input.runId);
+    sessionContexts.set(input.sessionId,context);
+    try { return await active.run(context,async () => {
+      if(previous?.phase==='waiting') {
+        const resolved=await this.ctx.get('sessionController').resolveAgent(input.sessionId);
+        if(resolved.error) throw resolved.error;
+        const result=await this.executePending(context);
+        context.continuation={native:context.native,result,callId:context.call.callId};
+        // DSH repairs an interrupted tool with an UNKNOWN result. If its first
+        // continuation call retries that exact operation, return our durable
+        // result instead of dispatching the completed external operation again.
+        if (this.runtime.identity.runtimeName === 'dsh-native')
+          context.recoveredCall = {binding:context.binding,args:context.call.args,result};
+        context.phase='continuing'; this.save(context);
+      }
+      const result=await invoke(); context.phase='completed';
+      if(context.wait) this.save(context);
+      return result;
+    }); }
+    finally { this.running.delete(input.runId); if (sessionContexts.get(input.sessionId)===context) sessionContexts.delete(input.sessionId); }
+  }
+  async io(taskId, configId, waitId) {
+    const body = {task_id:taskId,io_action:'claim',...(waitId?{wait_id:waitId}:{config_id:configId})};
+    const operation = await this.client.call('RuntimeMcpOAuthIO',body);
+    if (operation.status!=='execute') return operation.status;
+    let result,error;
+    try { result=await executeProviderIO(operation); } catch(e) { error=e.code || 'OAUTH_DISCOVERY_FAILED'; }
+    const completion={task_id:taskId,io_action:'complete',operation_id:operation.operation_id,claim:operation.claim,...(error?{error}:{result})};
+    // Retry only the result acknowledgement, never the token exchange.
+    for(let n=0;n<3;n++) {
+      try { await this.client.call('RuntimeMcpOAuthIO',completion); if(error) fail(error); return 'completed'; }
+      catch(e) { if(error || n===2 || (e.status && e.status<500)) throw e; }
+    }
+  }
+  async initializeAuthority() {
+    if(this.authority) return;
+    const capability=await this.client.call('GetMcpAuthorizationCapabilities');
+    if(capability.digest!==OAUTH_CAPABILITY.digest) fail('MCP_OAUTH_CONTRACT_MISMATCH');
+    const key=capability.verification_key;
+    this.authority={issuer:capability.issuer,publicKey:key.pem || createPublicKey({key,format:'jwk'}).export({format:'pem',type:'spki'})};
+  }
+  async accept(envelope) {
+    await this.initializeAuthority();
+    const binding=this.journal.db.prepare('SELECT binding FROM waits WHERE id=?').get(envelope?.command?.wait_id);
+    const stored=binding && this.journal.db.prepare('SELECT value FROM managed_oauth_runs WHERE id=?').get(JSON.parse(binding.binding).host_run_id);
+    if(!stored) fail('WAIT_NOT_DURABLE');
+    const job=JSON.parse(stored.value);
+    return this.journal.accept(envelope,{...this.authority,instanceId:job.broker.instance_id});
+  }
+  async call(binding,args,options={}) {
+    const context=currentOAuth(options.invocation?.sessionId);
+    if(!context || context.service!==this) fail('MCP_TASK_PERMIT_REQUIRED');
+    // One persisted native wait per run; parallel model calls must not overwrite it.
+    const native = nativeCalls.getStore();
+    const execution = (context.toolTail || Promise.resolve()).then(() =>
+      withNativeOAuthCall(native, () => this.callSerial(context,binding,args,options)));
+    context.toolTail = execution.catch(() => {});
+    return execution;
+  }
+  async callSerial(context,binding,args,options) {
+    const id=typeof binding==='string'?binding:binding.resourceId;
+    if(!this.bindings.has(id) || !['list','call'].includes(args.operation)
+      || (args.operation==='call' && typeof args.tool!=='string')) fail('MCP_TOOL_CALL_INVALID');
+    const recovered = context.recoveredCall;
+    delete context.recoveredCall;
+    if (recovered && recovered.binding === id && canonical(recovered.args) === canonical(args)) return recovered.result;
+    const callId=nativeCalls.getStore()?.callId || options.invocation?.callId;
+    if(!callId) fail('MCP_TOOL_CALL_ID_REQUIRED');
+    const native=nativeCalls.getStore() || {threadId:context.input.sessionId,callId};
+    const taskId=context.admission.claims.task_id;
+    const broker=await this.client.call('AdmitMcpToolCall',{task_id:taskId,config_id:id,task_permit:context.admission.permit});
+    await this.initializeAuthority();
+    for(let n=0;n<100;n++) {
+      if(await this.io(taskId,broker.config_id)==='ready') break;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    let wait=await this.client.call('EnsureMcpAuthorization',{task_id:taskId,config_id:broker.config_id,request_key:callId});
+    Object.assign(context,{broker,wait,native,binding:id,call:{callId,args},phase:'waiting'});
+    this.save(context);
+    const session=this.ctx.get('sessions')?.get(context.input.sessionId);
+    if(!session || await this.ctx.get('sessions').flush(session)!==true) fail('WAIT_NOT_DURABLE');
+    this.journal.bind(wait.wait_id,{run_id:taskId,session_id:broker.session_id,host_run_id:context.input.runId});
+    wait=await this.client.call('ConfirmMcpAuthorizationWait',{wait_id:wait.wait_id,runtime_ref:{
+      checkpoint_id:context.input.runId,thread_id:native.threadId,interrupt_id:callId, managed_run_id:context.input.requestId}});
+    context.wait=wait; this.save(context);
+    if(wait.status!=='credential_ready') await this.publish(context,'mcp.authorization.requested');
+    const result=await this.executePending(context);
+    context.phase='running'; this.save(context);
+    return result;
+  }
+  async publish(context,name) {
+    const frame={schema:'ksadk.session-event/v1',event_type:name,family:'control',
+      session_id:context.input.platformSession.sessionId,run_id:context.input.requestId,
+      seq:context.wait.revision,payload:this.publicWait(context)};
+    const session=this.ctx.get('sessions').get(context.input.sessionId);
+    if(session) {
+      session.append(name,frame,{ignorable:true});
+      if(await this.ctx.get('sessions').flush(session)!==true) fail('WAIT_NOT_DURABLE');
+    }
+    context.publish?.(name,frame);
+  }
+  publicWait(context) { return {...context.wait,run_id:context.input.requestId}; }
+  async executePending(context) {
+    const taskId=context.admission.claims.task_id;
+    while(true) {
+      await this.io(taskId,context.broker.config_id,context.wait.wait_id);
+      const wait=await this.client.call('GetMcpAuthorizationWait',{wait_id:context.wait.wait_id});
+      context.wait=wait;
+      if(['cancelled','expired','failed','authorization_failed'].includes(wait.status)) fail(wait.error || 'MCP_AUTHORIZATION_FAILED');
+      if(['credential_ready','resumed'].includes(wait.status)) {
+        const credential=await this.client.call('ResolveMcpCredential',{wait_id:wait.wait_id});
+        const binding={resourceId:'oauth:'+taskId+':'+context.binding,endpointUrl:credential.resource,transport:'http',
+          headers:{Authorization:'Bearer '+credential.access_token}};
+        const {args,callId}=context.call;
+        const result=await this.journal.execute(taskId+':'+callId,{binding:context.binding,args},()=>args.operation==='list'
+          ? this.adapters.listMcpTools(binding)
+          : this.adapters.callMcpTool(binding,args.tool,args.arguments || {}));
+        await this.client.call('ConfirmMcpAuthorizationWait',{wait_id:wait.wait_id,phase:'resumed'});
+        context.wait={...wait,status:'resumed'};
+        await this.publish(context,'mcp.authorization.updated');
+        return result;
+      }
+      await new Promise(resolve=>setTimeout(resolve,500));
+    }
+  }
+  startRecovery(origin) {
+    const launch=async () => {
+      for(const job of this.listPending()) {
+        if(this.running?.has(job.input.runId) || this.recovering?.has(job.input.runId)) continue;
+        this.recovering ||= new Set(); this.recovering.add(job.input.runId);
+        const input=job.input;
+        void fetch(origin+'/agentengine/api/v1/RunAgent',{method:'POST',headers:{...job.headers,
+          authorization:'Bearer '+this.env.AGENTKIT_RUNTIME_TOKEN,'content-type':'application/json',
+          'x-agentengine-target-version-id':this.runtime.identity.versionId,
+          'x-agentengine-manifest-sha256':this.runtime.identity.manifestSha256},body:JSON.stringify({
+            AgentId:this.runtime.identity.agentId,SessionId:input.platformSession.sessionId,InvocationId:input.requestId,
+            ResponsesInput:input.input,Stream:true,ApiFormat:'responses',Model:input.model,...(input.metadata?{Metadata:Object.fromEntries(Object.entries(input.metadata).filter(([key])=>key!=='agentkit'))}:{}),
+            McpAuthorizationPermit:job.admission.permit,
+          })}).then(async response=>{
+            if (!response.ok) throw Object.assign(new Error('MCP_RECOVERY_REQUEST_FAILED'), {status:response.status});
+            for await (const _ of response.body) {}
+          }).catch(error=>console.warn('[agentkit-studio] OAuth recovery request failed',
+            JSON.stringify({runId:input.runId,status:error.status || null}))).finally(()=>this.recovering.delete(input.runId));
+      }
+    };
+    this.timer=setInterval(()=>void launch(),5000);this.timer.unref();
+  }
+  close() { clearInterval(this.timer); this.journal.close(); }
+}
