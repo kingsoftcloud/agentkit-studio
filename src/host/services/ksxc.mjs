@@ -8,6 +8,7 @@ import { createKsxcAccounts } from './ksxc-accounts.mjs';
 import { createKsxcGatewayStatus } from './ksxc-gateway.mjs';
 import { createKsxcReleases } from './ksxc-releases.mjs';
 import { createManagedKsxcConnectionClient } from './ksxc-connection-client.mjs';
+import { KSXC_ENV_AUTH, ksxcUsesCloudAuth } from '../../ksxc-auth-env.mjs';
 
 const unavailable = () => new KsxcRuntimeError('KSXC_HOST_UNAVAILABLE', '当前 Studio Host 尚未配置 KSXC。');
 // A standalone desktop Host and its credential store belong to one DSH profile.
@@ -21,7 +22,7 @@ const shippedOrigins = new Set(Object.values(JSON.parse(readFileSync(shippedComp
 }));
 
 export async function createKsxcHost({ storeDir, ksxcStoreDir = storeDir, env, credentials, managedRuntime, managedResourceContext, portableRuntime,
-  defaultCompanyConfig = shippedCompanyConfig, gatewayFetchImpl = fetch }) {
+  defaultCompanyConfig = shippedCompanyConfig, gatewayFetchImpl = fetch, authModeForAgent }) {
   const managed = managedRuntime?.identity.runtimeName === 'ksxc';
   const desktop = !managedRuntime && !portableRuntime;
   // An explicit path always wins. Managed and portable Hosts must name their company.
@@ -57,7 +58,12 @@ export async function createKsxcHost({ storeDir, ksxcStoreDir = storeDir, env, c
     stateRoot: join(ksxcStoreDir, 'ksxc', 'runtime'), getCallerPermit: managedResourceContext.ksxcPermit }) : undefined;
   const runtime = createKsxcRuntime({
     commandFor: managed ? () => command : releases.command,
-    connectionFor: managed ? managedConnection : accounts.connection,
+    connectionFor: managed ? managedConnection : async input => {
+      if (input.agentId && (await authModeForAgent?.(input.agentId)) === KSXC_ENV_AUTH) {
+        throw new KsxcRuntimeError('KSXC_AUTH_DEPLOYMENT_REQUIRED', '此 Agent 使用云端 KSXC 凭据，请部署后从云端实例对话。');
+      }
+      return accounts.connection(input);
+    },
     companyConfig, companyConfigPath, stateRoot: join(ksxcStoreDir, 'ksxc', 'runtime'), env,
   });
   return {
@@ -75,9 +81,8 @@ export async function createKsxcHost({ storeDir, ksxcStoreDir = storeDir, env, c
 export function ksxcAgentPreference(spec = {}) {
   const bindings = spec.bindings || {};
   const model = bindings.modelProfileId;
-  // KSXC saves a catalog identifier. Endpoints, keys and provider configuration
-  // are not part of this Agent runtime's data contract.
-  if (Object.keys(spec.runtime || {}).some(key => key !== 'type') || typeof model !== 'string'
+  if (Object.keys(spec.runtime || {}).some(key => !['type', 'authMode'].includes(key))
+    || (spec.runtime?.authMode !== undefined && !ksxcUsesCloudAuth(spec.runtime.authMode)) || typeof model !== 'string'
     || !/^[^\s\x00-\x1f\x7f]{1,512}$/.test(model)
     || (bindings.modelProfileIds !== undefined && (!Array.isArray(bindings.modelProfileIds)
       || bindings.modelProfileIds.some(id => id !== model)))
@@ -91,6 +96,7 @@ export function ksxcAgentPreference(spec = {}) {
 export async function validateDesktopKsxcAgent(ksxc, record) {
   if (record.spec?.runtime?.type !== 'ksxc') return;
   const model = ksxcAgentPreference(record.spec);
+  if (ksxcUsesCloudAuth(record.spec.runtime.authMode)) return;
   if (!ksxc?.accounts) throw unavailable();
   assertKsxcCatalogModel(await ksxc.runtime.listModels({ userId: KSXC_DESKTOP_USER }), model);
 }

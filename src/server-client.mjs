@@ -5,8 +5,16 @@ import { randomUUID, createHash } from 'node:crypto';
 import aws4 from 'aws4';
 import { createCloudIdentityResolver } from './cloud-identity.mjs';
 import { createCloudEndpointPolicy } from './cloud-endpoints.mjs';
+import { ksxcChatFailure, KSXC_ORIGIN_CHANGE_FAILURE } from './ksxc-auth-env.mjs';
 
 const API_VERSION = '2024-06-12';
+
+const KSXC_WPS_FAILURES = new Map([
+  ['KSXC_WPS_CONNECTION_REQUIRED', { status: 409, message: '请先在「设置 → KSXC → 托管 Agent」登录 WPS 企业账号。' }],
+  ['KSXC_WPS_AUTH_REJECTED', { status: 403, message: 'WPS 企业账号授权已失效，请在「设置 → KSXC → 托管 Agent」重新登录。' }],
+  ['KSXC_CALLER_IDENTITY_REQUIRED', { status: 403, message: '请使用有此 Agent 管理权限的个人账号关联 WPS 授权。' }],
+  ['VERSION_CONFLICT', { status: 409, code: 'KSXC_AUTH_VERSION_CHANGED', message: '云端实例版本已变化，请重新读取凭据状态后提交。' }],
+]);
 
 export class AgentEngineError extends Error {
   constructor(code, message, { status = 0, requestId = '', action = '' } = {}) {
@@ -432,6 +440,18 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
             { status: response.status, requestId: String(envelope.RequestId || ''), action: name });
         }
         const status = !response.ok ? response.status : Number(envelope?.Code) || 502;
+        if (name === 'UpdateAgent' && status === KSXC_ORIGIN_CHANGE_FAILURE.status
+          && [envelope?.ReasonCode, envelope?.Message, envelope?.Error?.Code].includes(KSXC_ORIGIN_CHANGE_FAILURE.code)) {
+          const { code, message } = KSXC_ORIGIN_CHANGE_FAILURE;
+          throw new AgentEngineError(code, message, { status, requestId: String(envelope.RequestId || ''), action: name });
+        }
+        if ((name === 'CreateAgentProduct' || name === 'UpdateAgent') && payload.KsxcWpsLink || name === 'ListAgentModels' && payload.KsxcWpsCatalog) {
+          for (const reason of [envelope?.ReasonCode, envelope?.Message, envelope?.Error?.Code, envelope?.ResponseMetadata?.Error?.Code]) {
+            const known = KSXC_WPS_FAILURES.get(reason);
+            if (known?.status === status) throw new AgentEngineError(known.code ?? reason, known.message,
+              { status, requestId: String(envelope.RequestId || ''), action: name });
+          }
+        }
         // Upstream messages can echo input or credentials. Keep the renderer error bounded and metadata-only.
         throw new AgentEngineError(status === 429 ? 'SERVER_RATE_LIMITED' : 'SERVER_ACTION_FAILED',
           `${name} 请求失败（${status}）`, { status, requestId: String(envelope?.RequestId || ''), action: name });
@@ -557,6 +577,11 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         return streamAction(name, payload, { signal }, endpoints.innerKop);
       }
       const requestId = String(envelope?.RequestId || envelope?.ResponseMetadata?.RequestId || response.headers.get('x-request-id') || '');
+      if (name === 'RunAgent' && (response.status === 403 || response.ok && Number(envelope?.Code) === 403)) {
+        const failure = ksxcChatFailure(envelope?.ReasonCode, envelope?.Error?.Code, envelope?.ResponseMetadata?.Error?.Code,
+          envelope?.Message, envelope?.detail);
+        if (failure) throw new AgentEngineError(failure.code, failure.message, { status: failure.status, requestId, action: name });
+      }
       if (response.ok && response.body && !contentType.includes('text/event-stream')) {
         const code = Number(envelope?.Code);
         const status = Number.isFinite(code) && code > 0 ? code : response.status || 502;

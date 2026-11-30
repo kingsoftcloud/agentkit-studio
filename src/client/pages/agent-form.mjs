@@ -7,8 +7,10 @@ import { STUDIO_DEFAULT_AUTHORING_RUNTIME } from '../../authoring-defaults.mjs';
 import { NATIVE_AGENT_POLICY_CONTRACT, normalizeNativeAgentPolicy } from '../../native-agent-policy.mjs';
 import { NATIVE_CAPABILITY_PRESETS, nativeCapabilitySummary } from '../state/native-capabilities.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
+import { createKsxcCloudAuthForm, emptyKsxcCredentials, ksxcCredentialFields } from '../components/ksxc-credentials.mjs';
+import { KSXC_ENV_AUTH } from '../../ksxc-auth-env.mjs';
 
-const RUNTIME_DESCRIPTIONS = { 'dsh-native': '本地原生循环，按需使用工具与资源。', codex: '面向代码与工程任务的运行环境。', ksxc: '使用当前 WPS 企业账号授权的 KSXC 模型。', harness: '多角色协作与可配置的工具循环。' };
+const RUNTIME_DESCRIPTIONS = { 'dsh-native': '本地原生循环，按需使用工具与资源。', codex: '面向代码与工程任务的运行环境。', ksxc: '使用 KSXC 企业模型。', harness: '多角色协作与可配置的工具循环。' };
 const runtimeSetupHint = type => type === 'ksxc' ? '在 Studio 设置中安装并启用 KSXC' : '在插件页安装并启用 StarOrigin Harness';
 const NATIVE_TOOL_HELP = 'Native 自动配备可用的文件、命令和网页工具，Agent 按需调用；写入与命令仍遵循会话审批，企业资源按授权使用。';
 const POLICY_HELP = '规则随 Agent 版本固定；会话权限和 Host 审批仍可进一步拒绝。';
@@ -28,6 +30,7 @@ export function createAgentForm({
   const Row = ({ help, title, ...props }, ...children) => FormRow({ ...props, title: help ? h('span', { title: help }, title) : title, className: 'af-row studio-srow' }, ...children);
   const Note = (props, ...children) => FormNote({ title: children.every(child => typeof child === 'string') ? children.join('') : undefined, ...props }, ...children);
   const nativeRoleFields = createNativeRoleFields({ React, kit });
+  const KsxcCloudAuthForm = createKsxcCloudAuthForm({ React, hostRemote });
   function AgentCreatePage({ initialAgent = null, creationSeed = null, onBack, onCreated, onReload, allowHarnessRuntime = false }) {
     const editing = Boolean(initialAgent);
     const cloudEditing = editing && ['agentengine-server', 'agentengine-managed-runtime'].includes(initialAgent?.source);
@@ -82,6 +85,16 @@ export function createAgentForm({
     const [ksxcReady, setKsxcReady] = useState(false);
     const [ksxcGateway, setKsxcGateway] = useState({ checked: false, reachable: false });
     const [ksxcRevision, refreshKsxc] = useState(0);
+    const [ksxcAuthMode, setKsxcAuthMode] = useState(originalSpec.runtime?.authMode === KSXC_ENV_AUTH ? KSXC_ENV_AUTH : 'wps');
+    const [ksxcCredentials, setKsxcCredentials] = useState(emptyKsxcCredentials);
+    const [ksxcModelRequest, setKsxcModelRequest] = useState(null);
+    const canConfigureKsxcEnvironment = window?.__AGENTKIT_STUDIO__?.controlPlane === 'agentengine-server' && Boolean(hostRemote.ksxcEnvironmentModels);
+    const selectedKsxcAuth = ksxcAuthMode;
+    const useKsxcEnvironment = form.runtime === 'ksxc' && selectedKsxcAuth === KSXC_ENV_AUTH && canConfigureKsxcEnvironment;
+    const loadKsxcEnvironment = () => setKsxcModelRequest({
+      ...(editing ? { agentId: initialAgent.metadata.id } : {}),
+      ...(ksxcCredentials.token ? { credentials: ksxcCredentials } : {}),
+    });
     const localKsxcEditing = editing && !cloudEditing && form.runtime === 'ksxc';
     useEffect(() => {
       const changed = () => refreshKsxc(value => value + 1);
@@ -105,10 +118,11 @@ export function createAgentForm({
         return () => controller.abort();
       }
     }, [editing, localKsxcEditing, ksxcRevision]);
-    const creatableRuntime = type => type === 'ksxc' ? editing || (ksxcReady && ksxcGateway.reachable) : type !== 'harness' || editing || allowHarnessRuntime || starHarnessReady;
+    const creatableRuntime = type => type === 'ksxc' ? editing || useKsxcEnvironment || (ksxcReady && ksxcGateway.reachable) : type !== 'harness' || editing || allowHarnessRuntime || starHarnessReady;
+    const selectableRuntime = type => creatableRuntime(type) || type === 'ksxc' && canConfigureKsxcEnvironment;
     const runtimeOptions = [
-      ...ALLOWED_RUNTIME_TYPES.filter(type => (type !== 'ksxc' || editing || ksxcGateway.reachable)
-        && (!creatableRuntime(type) || !creationSeed?.runtimes || creationSeed.runtimes.includes(type))).map(runtimeType => ({ runtimeType, displayName: RUNTIME_LABELS[runtimeType] })),
+      ...ALLOWED_RUNTIME_TYPES.filter(type => (type !== 'ksxc' || editing || canConfigureKsxcEnvironment || ksxcGateway.reachable)
+        && (!selectableRuntime(type) || !creationSeed?.runtimes || creationSeed.runtimes.includes(type))).map(runtimeType => ({ runtimeType, displayName: RUNTIME_LABELS[runtimeType] })),
       // A cloud Agent's server-owned framework is not a local authoring
       // runtime option, but it must remain visible while editing.
       ...(cloudEditing && form.runtime && !ALLOWED_RUNTIME_TYPES.includes(form.runtime)
@@ -116,7 +130,7 @@ export function createAgentForm({
         : []),
     ];
     const runtimeLabel = runtimeOptions.find(item => item.runtimeType === form.runtime)?.displayName || form.runtime;
-    const ksxcCreationUnavailable = !editing && form.runtime === 'ksxc' && ksxcGateway.checked && !ksxcGateway.reachable;
+    const ksxcCreationUnavailable = !editing && form.runtime === 'ksxc' && !useKsxcEnvironment && ksxcGateway.checked && !ksxcGateway.reachable;
     const templates = [['blank', '通用助手', '通用问答起点，可自由修改提示词。', '你是一个可靠的通用助手，请直接回答用户问题；信息不足时先提出澄清问题。'], ['research', '研究助手', '适合资料检索、分析和带来源输出。', '你是研究助手。先明确问题与范围，优先使用已绑定的检索资源验证事实；回答给出来源，区分确认事实与推测。缺少资源或证据时直接说明，不得编造引用。']];
     const chooseTemplate = value => setForm(previous => {
       const next = templates.find(item => item[0] === value), old = templates.find(item => item[0] === previous.template);
@@ -134,13 +148,16 @@ export function createAgentForm({
 
     useEffect(() => {
       let alive = true;
+      const request = new AbortController();
       if (cloudEditing) {
         setCatalogStatus('ready');
         setCatalog({ model: [], tool: [], mcp: [], skill: [] });
         return () => { alive = false; };
       }
       setCatalogStatus('loading');
-      Promise.allSettled(['model', 'tool', 'mcp', 'skill'].map(kind => kind === 'model' && form.runtime === 'ksxc' ? hostRemote.ksxcModels()
+      Promise.allSettled(['model', 'tool', 'mcp', 'skill'].map(kind => kind === 'model' && form.runtime === 'ksxc'
+        ? useKsxcEnvironment ? ksxcModelRequest && hostRemote.ksxcEnvironmentModels(ksxcModelRequest, request.signal)
+          : hostRemote.ksxcModels(request.signal)
         : kind === 'model' && form.runtime === 'codex' && !cloudEditing ? hostRemote.codexModels() : hostRemote.resources(kind === 'tool' ? { kind, runtimeType: form.runtime } : kind)))
         .then(results => {
           if (!alive) return;
@@ -167,12 +184,12 @@ export function createAgentForm({
           else {
             setCatalogStatus('error');
             const failed = results.find(result => result.status === 'rejected');
-            setError(form.runtime === 'ksxc' && editing && !ksxcGateway.reachable ? ''
+            setError(useKsxcEnvironment && !ksxcModelRequest || form.runtime === 'ksxc' && editing && !useKsxcEnvironment && !ksxcGateway.reachable ? ''
               : failed?.reason?.message || (form.runtime === 'ksxc' ? '这个 KSXC 账号还没有可用模型。' : '模型资源目录读取失败'));
           }
         });
-      return () => { alive = false; };
-    }, [form.runtime, ksxcRevision]);
+      return () => { alive = false; request.abort(); };
+    }, [form.runtime, ksxcRevision, useKsxcEnvironment, ksxcModelRequest]);
 
     const boundKinds = platformBindings.filter(item => item.enabled !== false).map(item => item?.config?.binding?.resource?.kind);
     const selectedCounts = { model: selectedModel ? 1 : 0, tool: selectedTools.length, mcp: selectedMcp.length, skill: selectedSkills.length };
@@ -192,7 +209,7 @@ export function createAgentForm({
     const memoryBindingOk = !memoryEnabled || !requiresCloudBinding || memoryInstanceBound;
     const bindingReady = !missingRequirements.length && memoryBindingOk;
     const canNext = creatableRuntime(form.runtime) && (step === 0
-      ? Boolean(form.id.trim() && form.name.trim())
+      ? Boolean(form.id.trim() && form.name.trim() && (!useKsxcEnvironment || ksxcCredentials.token || (editing && originalSpec.runtime?.authMode === KSXC_ENV_AUTH)))
       : cloudEditing || (catalogStatus === 'ready' && Boolean(selectedModel) && bindingReady));
 
     const create = async () => {
@@ -230,7 +247,9 @@ export function createAgentForm({
         const spec = {
           ...originalSpec,
           description: form.description.trim() || '由 AgentKit Studio 本地创建',
-          runtime: { ...originalSpec.runtime, type: form.runtime },
+          runtime: form.runtime === 'ksxc' && !cloudEditing
+            ? { type: 'ksxc', ...(useKsxcEnvironment ? { authMode: KSXC_ENV_AUTH } : {}) }
+            : { ...originalSpec.runtime, type: form.runtime },
           instructions: { ...originalSpec.instructions, system: prompt, task: taskPrompt },
           security: editing ? originalSpec.security : { toolPolicy: 'deny-by-default', allowedPermissions },
           bindings: {
@@ -251,10 +270,12 @@ export function createAgentForm({
             : originalSpec.context,
         };
         if (form.runtime === 'harness' && !cloudEditing) { delete spec.sub_agents; spec.subAgents = nativeRoles; }
-        const created = editing ? await hostRemote.updateAgent(id, spec, initialAgent.metadata.revision, form.name.trim()) : await hostRemote.quickAuthorAgent({
+        const environmentInput = useKsxcEnvironment && ksxcCredentials.token ? ksxcCredentials : undefined;
+        const created = editing ? await hostRemote.updateAgent(id, spec, initialAgent.metadata.revision, form.name.trim(), environmentInput) : await hostRemote.quickAuthorAgent({
           name: form.name.trim(), slug: id, runtimeType: form.runtime,
           template: form.template, ...(creationSeed ? { templateSource: creationSeed.templateSource } : {}),
           description: form.description.trim() || '由 AgentKit Studio 本地创建', spec,
+          ...(environmentInput ? { ksxcCredentials: environmentInput } : {}),
         });
         const metadata = created?.metadata || {};
         onCreated({ id: metadata.id || id, name: metadata.name || form.name.trim(), revision: metadata.revision || 1, ...(initialAgent?.source ? { source: initialAgent.source } : {}) });
@@ -331,17 +352,17 @@ export function createAgentForm({
       h('div', { className: 'af-field' },
         h('div', { className: 'af-field-label' }, '运行时', h('small', null, '创建后不可更改')),
         h('div', { className: 'af-runtime-options', role: 'radiogroup', 'aria-label': '运行时' }, runtimeOptions.map(item => {
-          const unavailable = !creatableRuntime(item.runtimeType);
+          const unavailable = !selectableRuntime(item.runtimeType);
           const disabled = editing || unavailable;
           const selected = form.runtime === item.runtimeType;
-          const tabRuntime = runtimeOptions.some(option => option.runtimeType === form.runtime && creatableRuntime(option.runtimeType)) ? form.runtime : runtimeOptions.find(option => creatableRuntime(option.runtimeType))?.runtimeType;
+          const tabRuntime = runtimeOptions.some(option => option.runtimeType === form.runtime && selectableRuntime(option.runtimeType)) ? form.runtime : runtimeOptions.find(option => selectableRuntime(option.runtimeType))?.runtimeType;
           return Button({ key: item.runtimeType, role: 'radio', 'data-runtime': item.runtimeType, 'aria-label': item.displayName || item.runtimeType, 'aria-checked': selected, disabled, tabIndex: !disabled && item.runtimeType === tabRuntime ? 0 : -1,
             variant: selected ? 'primary' : undefined, className: 'af-runtime-option', title: unavailable ? runtimeSetupHint(item.runtimeType) : undefined,
             onClick: () => { if (!disabled) update('runtime', item.runtimeType); },
             onKeyDown: event => {
               if (disabled || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
               event.preventDefault();
-              const available = runtimeOptions.filter(option => creatableRuntime(option.runtimeType));
+              const available = runtimeOptions.filter(option => selectableRuntime(option.runtimeType));
               const index = available.findIndex(option => option.runtimeType === item.runtimeType);
               const next = event.key === 'Home' ? 0 : event.key === 'End' ? available.length - 1 : (index + (['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1) + available.length) % available.length;
               update('runtime', available[next].runtimeType);
@@ -350,12 +371,24 @@ export function createAgentForm({
             } }, h('span', { className: 'af-runtime-name' }, item.displayName || item.runtimeType, unavailable ? h('span', { className: 'af-runtime-tag' }, '未启用') : null), h('small', { title: RUNTIME_DESCRIPTIONS[item.runtimeType] || '由 AgentEngine Server 管理的运行环境。' }, RUNTIME_DESCRIPTIONS[item.runtimeType] || '由 AgentEngine Server 管理的运行环境。'));
         }))),
       Field({ label: '用途描述' }, TextArea({ value: form.description, onChange: e => update('description', e.target.value), placeholder: '例如：企业知识库问答与资料检索', rows: 3 })),
+      !cloudEditing && form.runtime === 'ksxc' && canConfigureKsxcEnvironment ? Section({ title: 'KSXC 认证' },
+        Row({ title: '认证方式' }, Select({ 'aria-label': 'KSXC 认证方式', value: selectedKsxcAuth, onChange: event => {
+          setKsxcAuthMode(event.target.value); setKsxcModelRequest(null); setKsxcCredentials(emptyKsxcCredentials()); setError('');
+        } }, h('option', { value: 'wps' }, 'WPS'),
+        h('option', { value: KSXC_ENV_AUTH }, '环境变量'))),
+        useKsxcEnvironment ? h(Fragment, null,
+          Note(null, '部署后从云端实例对话。Token 仅暂存在当前 Studio 会话，留空的网关地址和公司代码使用平台默认值。'),
+          ksxcCredentialFields({ h, Field, Input, values: ksxcCredentials, onChange: values => {
+            setKsxcCredentials(values); setKsxcModelRequest(null);
+          }, placeholders: { token: editing ? '留空使用当前会话中已输入的 Token' : undefined } })) : null) : null,
+      cloudEditing && initialAgent.managedRuntime && form.runtime === 'ksxc'
+        ? h(KsxcCloudAuthForm, { agentId: initialAgent.metadata.id }) : null,
       Field({ label: cloudEditing ? '云端系统 Prompt' : '角色与系统 Prompt' }, TextArea({ value: form.prompt, onChange: e => update('prompt', e.target.value), placeholder: '描述 Agent 的身份、边界和回答方式', rows: 6 })),
       !cloudEditing ? Field({ label: '任务说明（可选）' }, TextArea({ value: taskPrompt, onChange: event => setTaskPrompt(event.target.value), rows: 3 })) : null,
     ) : step === 1 ? h(Fragment, null,
       cloudEditing ? Note({ role: 'status' }, '当前是云端 Agent。模型、MCP、本地 Skill 和 Tool 由 AgentEngine Runtime 自身管理；本页只保存知识库、记忆库和 Skill Center 这三类云端 ComponentConfig。') : null,
-      !cloudEditing && form.runtime === 'ksxc' ? Row({ title: '企业模型目录', desc: '使用 Studio 设置中已连接的 WPS 企业账号。' },
-        Button({ size: 'sm', onClick: () => refreshKsxc(value => value + 1) }, '刷新目录')) : null,
+      !cloudEditing && form.runtime === 'ksxc' ? Row({ title: '企业模型目录', desc: useKsxcEnvironment ? '由 AgentEngine 使用输入的环境变量查询。' : '使用 Studio 设置中已连接的 WPS 企业账号。' },
+        Button({ size: 'sm', onClick: useKsxcEnvironment ? loadKsxcEnvironment : () => refreshKsxc(value => value + 1) }, '刷新目录')) : null,
       !cloudEditing && form.runtime === 'codex' ? Note({ role: 'status' }, '可选 Codex 账户模型或已配置的网关模型；网关模型使用对应提供商的凭证和 API 设置。导出运行包时只支持网关模型。') : null,
       !cloudEditing ? Section({ title: '模型' },
         Row({ title: '默认模型' }, Select({ 'aria-label': '默认模型', value: selectedModel, onChange: event => { setSelectedModel(event.target.value); setSelectedModels(current => current.includes(event.target.value) ? current : [event.target.value, ...current]); } },
@@ -411,10 +444,13 @@ export function createAgentForm({
       h('section', { className: 'af-layout' },
         h('nav', { className: 'af-steps', 'aria-label': '创建流程' }, steps.map((label, index) => h('button', {
           key: label, type: 'button', className: 'af-step', 'aria-current': index === step ? 'step' : undefined, 'data-done': index < step ? 'true' : undefined,
-          disabled: !(editing || index <= step), onClick: () => setStep(index),
+          disabled: !(editing || index <= step), onClick: () => {
+            if (index > 0 && useKsxcEnvironment && !ksxcModelRequest) loadKsxcEnvironment();
+            setStep(index);
+          },
         }, h('span', { className: 'af-step-index', 'aria-hidden': 'true' }, index < step ? '✓' : index + 1), label))),
         h('div', { className: 'af-body' },
-          localKsxcEditing && ksxcGateway.checked && !ksxcGateway.reachable
+          localKsxcEditing && !useKsxcEnvironment && ksxcGateway.checked && !ksxcGateway.reachable
             ? Note({ role: 'status', tone: 'warn' }, '当前无法连接 KSXC 模型网关，请检查飞连或企业网络。已有 Agent 配置保留显示，网络恢复后可继续运行。') : null,
           ksxcCreationUnavailable
             ? Note({ role: 'status', tone: 'warn' }, creationSeed
@@ -426,7 +462,10 @@ export function createAgentForm({
           h('div', { className: 'af-footer' },
             Button({ variant: 'ghost', className: 'af-cancel', onClick: onBack }, '取消'),
             step > 0 ? Button({ variant: 'outline', onClick: () => setStep(step - 1) }, '上一步') : null,
-            step < steps.length - 1 ? Button({ variant: 'primary', disabled: !canNext, onClick: () => setStep(step + 1) }, '下一步')
+            step < steps.length - 1 ? Button({ variant: 'primary', disabled: !canNext, onClick: () => {
+              if (step === 0 && useKsxcEnvironment) loadKsxcEnvironment();
+              setStep(step + 1);
+            } }, '下一步')
               : Button({ variant: 'primary', disabled: saving || !canNext, onClick: create }, saving ? '保存中…' : editing ? '保存 Agent' : '创建 Agent'))
         )
       )

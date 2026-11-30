@@ -1,42 +1,18 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hostFetch } from '../../http-fetch.mjs';
 import { KsxcRuntimeError } from '../../providers/ksxc-command.mjs';
+import { validKsxcCompanyCode } from '../../ksxc-auth-env.mjs';
 
 const failure = (code, message, status) => Object.assign(new KsxcRuntimeError(code, message), { status });
 const unavailable = () => failure('KSXC_CONNECTION_SERVICE_UNAVAILABLE', '暂时无法读取 KSXC 企业连接。', 503);
 const tokenValue = value => typeof value === 'string' && /^[^\s\x00-\x1f\x7f]{1,8192}$/.test(value);
-const CACHE_FORMAT = 'agentkit.ksxc.connection-cache/v1';
-const cacheKey = ({ runtimeToken, agentId, companyCode }) => createHash('sha256')
-  .update(`${runtimeToken}\0${agentId}\0${companyCode}`)
-  .digest();
 const cacheFileFor = (directory, userId) => join(directory, `${createHash('sha256').update(userId).digest('hex')}.json`);
 
-function permitExpiry(token) {
-  const payload = token.startsWith('drp1.') ? token.slice(5).split('.')[0] : token.split('.')[1];
-  if (!payload) return null;
-  try {
-    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    return Number.isInteger(claims.expires_at) ? claims.expires_at * 1000 : null;
-  } catch { return null; }
-}
-
-function encryptCache(value, key) {
-  const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, iv);
-  const ciphertext = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()]);
-  return JSON.stringify({ format: CACHE_FORMAT, iv: iv.toString('base64url'), tag: cipher.getAuthTag().toString('base64url'), ciphertext: ciphertext.toString('base64url') }) + '\n';
-}
-
-function decryptCache(raw, key) {
-  const record = JSON.parse(raw);
-  if (record?.format !== CACHE_FORMAT) throw new Error('invalid KSXC cache');
-  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(record.iv, 'base64url'));
-  decipher.setAuthTag(Buffer.from(record.tag, 'base64url'));
-  return JSON.parse(Buffer.concat([decipher.update(Buffer.from(record.ciphertext, 'base64url')), decipher.final()]).toString('utf8'));
-}
-
 const callerErrors = new Map([
+  ['KSXC_EXPLICIT_AUTH_REQUIRED', ['KSXC_EXPLICIT_AUTH_REQUIRED', '此 Agent 尚未配置显式 KSXC 凭据。', 403]],
+  ['KSXC_EXPLICIT_AUTH_REJECTED', ['KSXC_EXPLICIT_AUTH_REJECTED', 'KSXC 环境变量凭据无效或已失效，请更新 Agent 的 KSXC 认证。', 403]],
   ['KSXC_ENTERPRISE_CONNECTION_REQUIRED', ['KSXC_CONNECTION_REQUIRED', '请先连接你自己的 KSXC 企业账号。', 403]],
   ['KSXC_CALLER_IDENTITY_REQUIRED', ['KSXC_CALLER_REQUIRED', '运行 KSXC 需要可验证的平台调用人。', 401]],
   ['KSXC_CALLER_PERMIT_REQUIRED', ['KSXC_CALLER_PERMIT_REQUIRED', 'KSXC 需要当前用户的托管调用许可。', 403]],
@@ -61,35 +37,33 @@ export function createManagedKsxcConnectionClient({ identity, companyConfig, env
   const { agentId, versionId, manifestSha256 } = identity;
   const endpoint = new URL(`/agentengine/internal/v1/dsh/agents/${encodeURIComponent(agentId)}/ksxc/connection`, root);
   const cacheDirectory = join(stateRoot, 'connections');
-  const key = cacheKey({ runtimeToken: token, agentId, companyCode: companyConfig.code });
   const clear = async userId => {
     if (!userId) { await rm(cacheDirectory, { recursive: true, force: true }); return; }
     if (!/^aeu_[a-f0-9]{64}$/.test(userId)) return;
     await rm(cacheFileFor(cacheDirectory, userId), { force: true });
   };
-  const readCached = async userId => {
+  const verifyCredentialFailure = async (companyCode, permit, signal) => {
+    const accountEndpoint = new URL('/cli/userInfo', root);
+    accountEndpoint.searchParams.set('client', 'ksxc-cli');
+    accountEndpoint.searchParams.set('company_id', companyCode);
+    const timeout = AbortSignal.timeout(2500);
     try {
-      const value = decryptCache(await readFile(cacheFileFor(cacheDirectory, userId), 'utf8'), key);
-      if (value.userId !== userId || value.agentId !== agentId || value.versionId !== versionId
-        || value.manifestSha256 !== manifestSha256 || !tokenValue(value.token)
-        || (value.expiresAt !== null && (!Number.isFinite(value.expiresAt) || value.expiresAt <= Date.now() + 1000))) {
-        await clear(userId); return null;
-      }
-      return { accountId: value.accountId, token: value.token };
-    } catch { return null; }
-  };
-  const writeCached = async (userId, connection) => {
-    if (!connection?.token || !connection?.accountId) return;
-    await mkdir(cacheDirectory, { recursive: true, mode: 0o700 });
-    const file = cacheFileFor(cacheDirectory, userId), temporary = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
-    const payload = { userId, agentId, versionId, manifestSha256, accountId: connection.accountId, token: connection.token, expiresAt: permitExpiry(connection.token) };
-    await writeFile(temporary, encryptCache(payload, key), { mode: 0o600, flag: 'wx' });
-    await rename(temporary, file);
+      const response = await fetchImpl(accountEndpoint, {
+        redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        headers: { authorization: `Bearer ${permit}`, accept: 'application/json',
+          'x-ksc-company-code': companyCode, 'ksyun-code-type': 'ksxc-cli' },
+      });
+      if (response.status === 403) return (await response.json())?.detail === 'KSXC_EXPLICIT_AUTH_REJECTED';
+      await response.body?.cancel();
+      return false;
+    } catch {
+      signal?.throwIfAborted();
+      return false;
+    }
   };
   const getConnection = async ({ userId, signal }) => {
     if (!/^aeu_[a-f0-9]{64}$/.test(userId || '')) throw failure('KSXC_CALLER_REQUIRED', '运行 KSXC 需要可验证的平台调用人。', 401);
-    const cached = await readCached(userId);
-    if (cached) return cached;
+    // Server authorizes the current permit and credential generation on each request.
     const permit = getCallerPermit?.(userId);
     if (!permit) throw failure('KSXC_CALLER_PERMIT_REQUIRED', 'KSXC 需要当前用户的托管调用许可。', 403);
     let response, envelope;
@@ -107,12 +81,16 @@ export function createManagedKsxcConnectionClient({ identity, companyConfig, env
       throw args ? failure(...args) : unavailable();
     }
     const data = envelope?.Data;
-    if (envelope?.Code !== 0 || data?.CompanyCode !== companyConfig.code || !tokenValue(data?.AuthToken)
+    const explicit = data?.CredentialSource === 'environment';
+    const agentWps = data?.CredentialSource === 'agent-wps';
+    if (envelope?.Code !== 0 || !tokenValue(data?.AuthToken)
       || typeof data?.ConnectionRef !== 'string' || !/^[a-f0-9]{64}$/.test(data.ConnectionRef)
       || typeof data.Environment !== 'string' || !data.Environment) throw unavailable();
-    const connection = { accountId: `${data.Environment}:${data.ConnectionRef}`, token: data.AuthToken };
-    await writeCached(userId, connection);
-    return connection;
+    if ((explicit || agentWps) && data.AuthToken !== permit) throw unavailable();
+    if (explicit ? !validKsxcCompanyCode(data.CompanyCode) : data.CompanyCode !== companyConfig.code) throw unavailable();
+    return { accountId: `${data.Environment}:${data.ConnectionRef}`, token: data.AuthToken,
+      ...(explicit ? { companyCode: data.CompanyCode,
+        verifyCredentialFailure: signal => verifyCredentialFailure(data.CompanyCode, permit, signal) } : {}) };
   };
   getConnection.clear = clear;
   getConnection.cacheDirectory = cacheDirectory;

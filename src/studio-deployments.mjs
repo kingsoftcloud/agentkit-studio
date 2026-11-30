@@ -17,6 +17,8 @@ import { currentDeployment, pendingRollout, publicDeployment as publicRecord, ve
 import { createDeploymentRollouts } from './deployment-rollouts.mjs';
 import { storageSize, deploymentStorage, admitDeploymentStorage, verifyDeploymentStorage } from './deployment-storage.mjs';
 import { validManagedMcpCredential, validateManagedResources } from './managed-resource-contract.mjs';
+import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from './ksxc-auth-env.mjs';
+import { validateKsxcCloudWpsModel, validateKsxcEnvironmentModel } from './host/services/ksxc-auth-env.mjs';
 
 const cloudId = value => /^ar-(?!local-)[A-Za-z0-9-]+$/.test(value || '');
 const untrustedTls = error => [error, error?.cause, error?.cause?.cause].some(value => /^(?:CERT_|ERR_TLS_|UNABLE_TO_(?:GET|VERIFY)_|SELF_SIGNED_CERT|DEPTH_ZERO_SELF_SIGNED_CERT)/.test(value?.code || ''));
@@ -174,7 +176,7 @@ async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runti
 }
 
 export function createStudioDeployments({ storeDir, build, portableBundles, models, adapters, credentials, configuration,
-  client, operations, fetchImpl = fetch, env = process.env, storageFactory = createKs3BundleStore }) {
+  client, operations, fetchImpl = fetch, env = process.env, storageFactory = createKs3BundleStore, ksxcAuthDrafts, serverClientPromise }) {
   const previewKey = randomBytes(32);
   const store = createDeploymentStore({ storeDir }), images = createDeploymentImages({ client, configuration });
   const active = new Map(), locks = new Map();
@@ -184,7 +186,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     void settled.then(() => { if (locks.get(id) === settled) locks.delete(id); });
     return next;
   }
-  async function assemble(input, prepareBundle = false) {
+  async function assemble(input, prepareBundle = false, { creating = false } = {}) {
     const agentId = String(input?.agentId || ''), buildId = String(input?.buildId || '');
     const deploymentType = String(input?.deploymentType || env.AGENTKIT_STUDIO_DEPLOYMENT_TYPE || 'Container');
     if (!['ManagedRuntime', 'Container'].includes(deploymentType)) throw portableError('DEPLOYMENT_TYPE_INVALID', 'Studio 云端部署类型无效');
@@ -241,16 +243,38 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       identity: { kind: identity.kind, accountId: identity.accountId, userUuid: identity.userUuid, userName: identity.userName },
       resourceCounts: managedDelivery?.resourceCounts || { models: manifest.resources.profiles.length, mcps: manifest.resources.mcps.length, skills: manifest.resources.skills.length, remote: manifest.resources.remote.length },
       bundleRequired };
-    const managedEnvironment = managedDelivery?.environment || [];
+    let ksxcEnvironment = [];
+    if (creating && runtime === 'ksxc') {
+      if (input.ksxcCredentials !== undefined || frozen.spec.runtime.authMode === KSXC_ENV_AUTH) {
+        ksxcEnvironment = input.ksxcCredentials === undefined && ksxcAuthDrafts?.has(agentId)
+          ? ksxcAuthDrafts.get(agentId) : ksxcAuthEnvironment(input.ksxcCredentials);
+        if (prepareBundle) await validateKsxcEnvironmentModel(await serverClientPromise, ksxcEnvironment, ksxcAgentPreference(frozen.spec));
+      } else if (serverClientPromise) {
+        const server = await serverClientPromise;
+        const connection = await server.action('GetKsxcConnection').catch(error => {
+          if (error?.code === 'SERVER_ACTION_NOT_REGISTERED') return null;
+          throw error;
+        });
+        if (connection?.data?.AgentLinkSupported === true) {
+          if (connection.data.Status !== 'connected') throw portableError('KSXC_WPS_CONNECTION_REQUIRED', '请先在「设置 → KSXC → 托管 Agent」登录 WPS 企业账号。');
+          if (prepareBundle) await validateKsxcCloudWpsModel(server, ksxcAgentPreference(frozen.spec));
+          plan.ksxcWpsLink = true;
+        }
+      }
+      if (!plan.ksxcWpsLink && !ksxcEnvironment.length && frozen.spec.runtime.authMode === KSXC_CLOUD_WPS_AUTH) {
+        throw portableError('KSXC_WPS_LINK_UNAVAILABLE', '当前云端环境尚未开放 Agent 的 WPS 授权。');
+      }
+    }
+    const managedEnvironment = [...(managedDelivery?.environment || []), ...ksxcEnvironment];
     // Bind confirmation to the credentials inspected by this Host without
     // putting their values or an unkeyed digest on disk or in the Renderer.
     const fingerprint = managed ? createHmac('sha256', previewKey).update(JSON.stringify([plan, managedEnvironment])).digest('hex')
       : sha256(JSON.stringify(plan));
-    return { plan, zip, resolved, managedEnvironment, values, fingerprint };
+    return { plan, zip, resolved, managedEnvironment, values, fingerprint, ksxcEnvironment };
   }
   async function prepare(input) {
     await store.preflight();
-    const { plan, fingerprint } = await assemble(input, true);
+    const { plan, fingerprint } = await assemble(input, true, { creating: true });
     const { credentialScope: _, bucket, storageEndpoint, ...preview } = plan;
     return { ...preview, previewId: fingerprint, releaseId: plan.image.id,
       warnings: [...plan.image.notices,
@@ -329,6 +353,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
           ...(record.plan.bundleArtifact ? { StudioBundleArtifact: record.plan.bundleArtifact } : {}) },
         ...(record.plan.managedModelConfig ? { ModelConfig: record.plan.managedModelConfig } : {}),
         ...(record.plan.managedComponentConfig ? { ComponentConfig: record.plan.managedComponentConfig } : {}),
+        ...(record.plan.ksxcWpsLink ? { KsxcWpsLink: { Action: 'link' } } : {}),
         Resource: { Cpu: resources.cpu, Memory: resources.memoryGiB }, Scaling: { MinReplicas: 1, MaxReplicas: 1, QpsPerInstance: 10 },
         ...(deploymentStorage(resources) ? { Storage: deploymentStorage(resources) } : {}),
         Network: { EnablePublicAccess: true, EnableVpcAccess: false }, Access: { AuthType: 'ApiKey', IsPrivate: true },
@@ -344,6 +369,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
         Advanced: { IsPrivate: true, EnableObservability: true, Tags: ['agentkit-studio'], EnvironmentVariables: environment }, AutoPay: true,
       }, { requestId: record.requestId });
       if (!cloudId(result.data?.AgentId)) throw portableError('DEPLOYMENT_CREATE_UNCONFIRMED', '平台未返回有效 AgentId，请核对创建结果');
+      if (ksxcAuthDrafts?.get(record.plan.agentId) === prepared.ksxcEnvironment) ksxcAuthDrafts.delete(record.plan.agentId);
       await store.update(record.id, { cloudAgentId: result.data.AgentId, state: 'PROVISIONING' });
       await refresh(record.id);
     } catch (error) {
@@ -355,7 +381,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     return { deploymentId: record.id, summary: record.id };
   }
   async function create(input) {
-    const prepared = await assemble(input);
+    const prepared = await assemble(input, false, { creating: true });
     if (input.previewId !== prepared.fingerprint) throw portableError('DEPLOYMENT_PREVIEW_STALE', '部署版本、身份或环境已变化，请重新检查后确认');
     const nameSuffix = sha256(String(input.idempotencyKey || '')).slice(0, 12);
     const plan = { ...prepared.plan, name: `studio-${prepared.plan.runtime}-${nameSuffix}` };

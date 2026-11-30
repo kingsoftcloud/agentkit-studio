@@ -105,6 +105,22 @@ test('paired specifications default to 2 cores / 4 GB and checking never submits
   assert.equal(ui.button('确认创建云端实例'), undefined, 'changed configuration needs a fresh check');
 });
 
+test('deployment specification is editable after the build reload', async () => {
+  const props = { agentId: 'a', selectedBuild: 'build-a' };
+  const ui = harness('CloudDeploymentPanel', { ...props, building: true });
+  await ui.settle();
+  assert.equal(ui.field('实例规格').props.disabled, true);
+  assert.equal(ui.button('处理中…').props.disabled, true);
+  await ui.props(props);
+  assert.equal(ui.field('实例规格').props.disabled, false);
+  ui.field('实例规格').props.onChange({ target: { value: '1:2' } });
+  await ui.settle();
+  await ui.button('检查部署').props.onClick();
+  await ui.settle();
+  await ui.button('确认创建云端实例').props.onClick();
+  assert.deepEqual(ui.calls.at(-1)[2].resources, { cpu: 1, memoryGiB: 2, storageGiB: 20 });
+});
+
 test('delivery groups settings into panels without repeating the active tab heading', async () => {
   const ui = harness('DeliveryPage', {}); await ui.settle();
   assert.equal(ui.nodes().some(node => node.type === 'SectionHeading' && node.props.title === '构建与部署'), false);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createManagedResourceContext } from '../src/managed-resource-context.mjs';
+import { createManagedResourceContext, isManagedAgentKeyInvocation } from '../src/managed-resource-context.mjs';
 
 const runtime = { identity: { agentId: 'ar-test', versionId: 'version-test', manifestSha256: 'a'.repeat(64) },
   declaration: { resources: { memory: { id: 'mem-test' } } } };
@@ -66,4 +66,23 @@ test('KSXC uses the current caller permit even on a declaration without memory',
     assert.throws(() => context.permit(), { code: 'MANAGED_RESOURCE_PERMIT_REQUIRED' });
   });
   assert.throws(() => context.ksxcPermit(user), { code: 'KSXC_CALLER_PERMIT_REQUIRED' });
+});
+
+test('KSXC Agent-key permits cannot authorize memory or a different caller mode', async () => {
+  const ksxc = { ...runtime, identity: { ...runtime.identity, runtimeName: 'ksxc' } };
+  const subjectDigest = 'b'.repeat(64);
+  const claims = { format: 'agentengine.ksxc-agent-caller/v1', agent_id: 'ar-test', version_id: 'version-test',
+    credential_generation: 'c'.repeat(32), manifest_sha256: 'a'.repeat(64), memory_id: null,
+    subject_digest: subjectDigest, expires_at: expires };
+  const permit = `drp1.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.${'f'.repeat(64)}`;
+  const headers = { 'x-agentengine-resource-permit': permit };
+  const deny = () => assert.fail('invalid request executed');
+  const context = createManagedResourceContext(ksxc);
+  await assert.rejects(context.run({ headers, subjectDigest }, deny), { code: 'KSXC_CALLER_PERMIT_REQUIRED' });
+  await context.run({ headers, subjectDigest, agentKeyCaller: true }, async () => {
+    assert.equal(context.ksxcPermit(`aeu_${subjectDigest}`), permit);
+    assert.equal(isManagedAgentKeyInvocation(), true);
+    assert.throws(() => context.permit(), { code: 'MANAGED_RESOURCE_PERMIT_REQUIRED' });
+  });
+  assert.equal(isManagedAgentKeyInvocation(), false);
 });
