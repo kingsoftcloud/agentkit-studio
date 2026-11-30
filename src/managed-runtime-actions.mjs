@@ -85,6 +85,9 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
     if (!deleting && (retiring.has(record.nativeSessionId) || record.phase !== 'ready')) throw runtimeError('RUNTIME_SESSION_UNAVAILABLE', 409);
     return record;
   }
+  async function ownedNativeSessionId(nativeId, owner) {
+    return (await registry.list()).find(item => item.nativeSessionId === nativeId && item.owner === owner.digest)?.sessionId;
+  }
   function parseForOwner(responses, input, headers, owner) {
     return responses.parseManaged(input, headers, { principal: owner.key, findNativeSession: async label => {
       const record = await registry.read(label);
@@ -272,9 +275,9 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
       const owner = principal(headers);
       if (isKsxcAgentKeyCaller(owner, { direct: true })) await authorizeAgentKey(owner, headers, signal);
       const identity = responses.retrieval(responseId, owner.key);
-      const record = (await registry.list()).find(item => item.nativeSessionId === identity.sessionId && item.owner === owner.digest);
-      if (!record) throw runtimeError('RESPONSES_HANDLE_INVALID', 404);
-      const current = await requireSession(record.sessionId, owner);
+      const id = await ownedNativeSessionId(identity.sessionId, owner);
+      if (!id) throw runtimeError('RESPONSES_HANDLE_INVALID', 404);
+      const current = await requireSession(id, owner);
       return { ...identity, nativeCreatedAt: current.nativeCreatedAt, publicSessionId: current.sessionId };
     },
     responsesInput(request) {
@@ -344,7 +347,13 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
         await registry.write({ ...record, phase: 'deleted' });
         return { Deleted: true, RuntimeSync: 'synced', RetainedNativeHistory: true };
       });
-      const record = await requireSession(request.SessionId, owner);
+      let sessionId = request.SessionId;
+      if (agentKeyCaller && action === 'GetSession' && typeof sessionId === 'string' && /^conv_[a-f0-9]{32}_[a-f0-9]{32}$/.test(sessionId)
+        && (await registry.read(sessionId))?.owner !== owner.digest) {
+        sessionId = await ownedNativeSessionId(responses.nativeSessionForHandle(sessionId, owner.key), owner);
+        if (!sessionId) throw runtimeError('RUNTIME_SESSION_NOT_FOUND', 404);
+      }
+      const record = await requireSession(sessionId, owner);
       if (action === 'SubmitInteraction') {
         if (typeof request.RunId !== 'string' || typeof request.InteractionId !== 'string'
           || typeof request.Action !== 'string' || !Number.isSafeInteger(request.ExpectedRevision)

@@ -210,6 +210,10 @@ test('KSXC Agent Key actions and public OpenAI routes preserve native history an
   const native = await (await post('/v1/responses', { input: 'durable response', session_id: 'public-openai' })).json();
   assert.equal(native.session_id, 'public-openai');
   assert.equal((await action('GetSession', { SessionId: native.session_id })).status, 200);
+  const alias = await action('GetSession', { SessionId: native.conversation.id });
+  assert.equal(alias.status, 200);
+  assert.equal((await alias.json()).Data.Session.SessionId, native.session_id);
+  assert.equal((await action('GetSession', { SessionId: native.conversation.id }, ownerHeaders('alice'))).status, 404);
   assert.ok((await (await action('ListSessions', {})).json()).Data.Sessions.some(row => row.SessionId === native.session_id));
   const modelCalls = api.counts().modelCalls;
   api.live.clear(); await api.restart();
