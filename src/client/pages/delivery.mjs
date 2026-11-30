@@ -3,6 +3,7 @@ import { DEPLOYMENT_ATTENTION_STATES, DEPLOYMENT_LABELS, DEPLOYMENT_POLL_STATES,
 import { BRAND as DEFAULT_BRAND, RUNTIME_LABELS as DEFAULT_RUNTIME_LABELS } from '../theme.mjs';
 import { consumeOperationsFocus } from '../operations-focus.mjs';
 import { createKsxcCloudAuthForm, emptyKsxcCredentials, ksxcCredentialFields } from '../components/ksxc-credentials.mjs';
+import { beginCloudWpsLogin, pollCloudWpsLogin } from '../components/ksxc-wps-login.mjs';
 import { KSXC_ENV_AUTH } from '../../ksxc-auth-env.mjs';
 
 /**
@@ -76,6 +77,7 @@ export function createDeliveryPages({
     const inputKey = JSON.stringify([agentId, selectedBuild, spec, deploymentTarget, useRecommendedImage, ksxcCredentialRevision]);
     const newKsxc = deploymentTarget === 'new' && runtime?.type === 'ksxc';
     const environmentInput = newKsxc && (ksxcCredentials.token || ksxcCredentials.baseUrl || ksxcCredentials.companyCode) ? { ksxcCredentials } : {};
+    const [wpsLogin, setWpsLogin] = useState(null);
     const latestInput = useRef(inputKey);
     latestInput.current = inputKey;
     const scopedRecords = records.filter(record => scope === 'all' || record.agentId === agentId);
@@ -84,7 +86,7 @@ export function createDeliveryPages({
     const currentPage = Math.min(page, pageCount);
     const otherAttention = records.filter(record => record.agentId !== agentId && DEPLOYMENT_ATTENTION_STATES.has(record.state)).length;
     const updateRecord = record => setRecords(previous => [record, ...previous.filter(item => item.id !== record.id)].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
-    useEffect(() => { setPreview(null); setRequestKey(''); setError(''); }, [inputKey]);
+    useEffect(() => { setPreview(null); setWpsLogin(null); setRequestKey(''); setError(''); }, [inputKey]);
     useEffect(() => { setKsxcCredentials(emptyKsxcCredentials()); }, [deploymentTarget]);
     useEffect(() => { setPage(1); }, [scope, showDeleted, agentId]);
     useEffect(() => { onBusyChange?.(deploymentBusy); return () => onBusyChange?.(false); }, [deploymentBusy, onBusyChange]);
@@ -119,9 +121,33 @@ export function createDeliveryPages({
         const result = await hostRemote.prepareDeployment({ agentId, buildId: selectedBuild, deploymentType: 'ManagedRuntime', resources, ...environmentInput });
         if (latestInput.current === inputKey) { setPreview(result); setRequestKey(`studio-deploy-${crypto.randomUUID()}`); }
         setNotice('');
-      } catch (reason) { setError(reason?.message || '部署检查失败'); setNotice(''); }
+      } catch (reason) {
+        setNotice('');
+        if (reason?.code === 'KSXC_WPS_CONNECTION_REQUIRED' && hostRemote.ksxcCloudLogin && latestInput.current === inputKey) {
+          try { setWpsLogin({ ...await beginCloudWpsLogin(hostRemote), inputKey }); }
+          catch (loginError) { setError(loginError.message); }
+        } else setError(reason?.message || '部署检查失败');
+      }
       finally { setBusy(false); }
     };
+    useEffect(() => {
+      if (!wpsLogin || wpsLogin.inputKey !== inputKey) return;
+      const controller = new AbortController();
+      let timer;
+      const poll = async () => {
+        try {
+          const result = await pollCloudWpsLogin(hostRemote, wpsLogin.id, controller.signal);
+          if (controller.signal.aborted) return;
+          if (result.status === 'pending') { timer = setTimeout(poll, 2000); return; }
+          setWpsLogin(null);
+          await inspect();
+        } catch (reason) {
+          if (!controller.signal.aborted) { setWpsLogin(null); setError(reason.message); }
+        }
+      };
+      timer = setTimeout(poll, 1200);
+      return () => { controller.abort(); clearTimeout(timer); };
+    }, [wpsLogin, inputKey]);
     const inspectUpdate = async (record, rollbackVersionId) => {
       setBusy(true); setError(''); setPreview(null); setNotice('正在核对目标冻结版本…');
       try {
@@ -194,8 +220,11 @@ export function createDeliveryPages({
           h('span', { className: 'ad-value' }, `${DEPLOYMENT_STORAGE.storageGiB} GiB 持久化云盘`,
             h('span', { className: 'ad-value-sub' }, `挂载 ${DEPLOYMENT_STORAGE.mountPath} · 按天计费`))),
         h('div', { className: 'studio-cfoot' },
-          Button({ variant: selectedBuild && hasCurrentBuild && !existing.length && !preview ? 'primary' : 'outline', disabled: busy || !recordsLoaded || !selectedBuild || (deploymentTarget !== 'new' && (!deploymentCanUpdate(targetRecord) || (!useRecommendedImage && selectedBuild === targetRecord.buildId))), onClick: inspect },
+          Button({ variant: selectedBuild && hasCurrentBuild && !existing.length && !preview ? 'primary' : 'outline', disabled: busy || wpsLogin?.inputKey === inputKey || !recordsLoaded || !selectedBuild || (deploymentTarget !== 'new' && (!deploymentCanUpdate(targetRecord) || (!useRecommendedImage && selectedBuild === targetRecord.buildId))), onClick: inspect },
             busy ? '处理中…' : targetRecord ? '检查更新' : '检查部署')),
+        wpsLogin?.inputKey === inputKey ? Note({ role: 'status' },
+          h('a', { href: wpsLogin.url, target: '_blank', rel: 'noopener noreferrer' }, '打开 WPS 授权页'),
+          '，完成后将继续检查部署。', Button({ onClick: () => setWpsLogin(null) }, '取消授权')) : null,
         notice ? Note({ role: 'status' }, notice) : null,
         error ? Note({ role: 'alert', tone: 'danger' }, error) : null),
       preview ? h('section', { className: 'ad-preview', 'aria-label': '部署检查结果' },
@@ -205,7 +234,7 @@ export function createDeliveryPages({
         preview.warnings.length ? h('ul', { className: 'ad-warnings' }, preview.warnings.map((warning, index) => h('li', { key: index, title: warning }, warning))) : null,
         h('div', { className: 'studio-cfoot' },
           Button({ variant: 'ghost', disabled: busy, onClick: () => setPreview(null) }, '取消'),
-          Button({ variant: hasCurrentBuild && !existing.length ? 'primary' : 'outline', disabled: busy, onClick: deploy }, preview.deploymentId ? preview.rollbackVersionId ? '确认回滚当前实例' : '确认升级当前实例' : preview.ksxcWpsLink ? '确认创建并关联 WPS' : '确认创建云端实例'))) : null,
+          Button({ variant: hasCurrentBuild && !existing.length ? 'primary' : 'outline', disabled: busy, onClick: deploy }, preview.deploymentId ? preview.rollbackVersionId ? '确认回滚当前实例' : '确认升级当前实例' : preview.ksxcWpsLink ? '部署并关联当前 WPS' : '确认创建云端实例'))) : null,
       Section({ id: 'sec-records', 'data-delivery-section': 'records', number: 3, current: existing.length > 0 && hasCurrentBuild, panel: false, title: '云端实例', meta: `${visibleRecords.length} 条`, help: '部署进度每 5 秒自动刷新，页面切到后台时暂停轮询。',
           action: h('div', { className: 'ad-record-header-actions' }, Switch({ 'aria-label': '显示已删除的部署记录', label: `显示已删除（${scopedRecords.filter(record => record.state === 'DELETED').length}）`, checked: showDeleted, onChange: event => setShowDeleted(event.target.checked) }), h('div', { className: 'ad-record-scope' }, h(StudioPageTabs, { ariaLabel: '部署记录范围', value: scope, onChange: setScope, items: [{ id: 'current', label: '当前 Agent' }, { id: 'all', label: '全部' }] }))) },
         scope === 'current' && otherAttention

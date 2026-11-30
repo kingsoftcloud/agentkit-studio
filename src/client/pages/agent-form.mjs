@@ -85,14 +85,14 @@ export function createAgentForm({
     const [ksxcReady, setKsxcReady] = useState(false);
     const [ksxcGateway, setKsxcGateway] = useState({ checked: false, reachable: false });
     const [ksxcRevision, refreshKsxc] = useState(0);
-    const [ksxcAuthMode, setKsxcAuthMode] = useState(originalSpec.runtime?.authMode || (editing ? 'wps' : null));
+    const [ksxcAuthMode, setKsxcAuthMode] = useState(originalSpec.runtime?.authMode === KSXC_ENV_AUTH ? KSXC_ENV_AUTH : 'wps');
     const [ksxcCloudWps, setKsxcCloudWps] = useState(false);
     const [ksxcCredentials, setKsxcCredentials] = useState(emptyKsxcCredentials);
     const [ksxcModelRequest, setKsxcModelRequest] = useState(null);
     const canConfigureKsxcEnvironment = window?.__AGENTKIT_STUDIO__?.controlPlane === 'agentengine-server' && Boolean(hostRemote.ksxcEnvironmentModels);
-    const selectedKsxcAuth = ksxcAuthMode ?? (ksxcCloudWps ? KSXC_CLOUD_WPS_AUTH : 'wps');
+    const selectedKsxcAuth = ksxcAuthMode;
     const useKsxcEnvironment = form.runtime === 'ksxc' && selectedKsxcAuth === KSXC_ENV_AUTH && canConfigureKsxcEnvironment;
-    const useKsxcCloudWps = form.runtime === 'ksxc' && selectedKsxcAuth === KSXC_CLOUD_WPS_AUTH && Boolean(hostRemote.ksxcCloudWpsModels);
+    const useKsxcCloudWps = form.runtime === 'ksxc' && selectedKsxcAuth === 'wps' && ksxcCloudWps && (!ksxcGateway.connected || originalSpec.runtime?.authMode === KSXC_CLOUD_WPS_AUTH);
     const loadKsxcEnvironment = () => setKsxcModelRequest({
       ...(editing ? { agentId: initialAgent.metadata.id } : {}),
       ...(ksxcCredentials.token ? { credentials: ksxcCredentials } : {}),
@@ -107,7 +107,7 @@ export function createAgentForm({
       if (form.runtime !== 'ksxc' || cloudEditing || !canConfigureKsxcEnvironment || !hostRemote.ksxcCloudStatus || !hostRemote.ksxcCloudWpsModels) return;
       const controller = new AbortController();
       hostRemote.ksxcCloudStatus(controller.signal).then(value => {
-        if (!controller.signal.aborted) setKsxcCloudWps(value?.AgentLinkSupported === true);
+        if (!controller.signal.aborted) setKsxcCloudWps(value?.AgentLinkSupported === true && value.Status === 'connected');
       }, () => { if (!controller.signal.aborted) setKsxcCloudWps(false); });
       return () => controller.abort();
     }, [form.runtime, cloudEditing, canConfigureKsxcEnvironment, ksxcRevision]);
@@ -118,7 +118,7 @@ export function createAgentForm({
         hostRemote.ksxcStatus(controller.signal).then(value => {
           if (controller.signal.aborted) return;
           setKsxcReady(value.release?.ready === true);
-          setKsxcGateway({ checked: true, reachable: value.supported === true && value.gateway?.reachable === true });
+          setKsxcGateway({ checked: true, reachable: value.supported === true && value.gateway?.reachable === true, connected: value.connection?.connected === true });
         }, () => {
           if (!controller.signal.aborted) {
             setKsxcReady(false);
@@ -258,7 +258,7 @@ export function createAgentForm({
           ...originalSpec,
           description: form.description.trim() || '由 AgentKit Studio 本地创建',
           runtime: form.runtime === 'ksxc' && !cloudEditing
-            ? { type: 'ksxc', ...(useKsxcEnvironment || useKsxcCloudWps ? { authMode: selectedKsxcAuth } : {}) }
+            ? { type: 'ksxc', ...(useKsxcEnvironment || useKsxcCloudWps ? { authMode: useKsxcEnvironment ? KSXC_ENV_AUTH : KSXC_CLOUD_WPS_AUTH } : {}) }
             : { ...originalSpec.runtime, type: form.runtime },
           instructions: { ...originalSpec.instructions, system: prompt, task: taskPrompt },
           security: editing ? originalSpec.security : { toolPolicy: 'deny-by-default', allowedPermissions },
@@ -384,10 +384,8 @@ export function createAgentForm({
       !cloudEditing && form.runtime === 'ksxc' && canConfigureKsxcEnvironment ? Section({ title: 'KSXC 认证' },
         Row({ title: '认证方式' }, Select({ 'aria-label': 'KSXC 认证方式', value: selectedKsxcAuth, onChange: event => {
           setKsxcAuthMode(event.target.value); setKsxcModelRequest(null); setKsxcCredentials(emptyKsxcCredentials()); setError('');
-        } }, h('option', { value: 'wps' }, ksxcCloudWps || useKsxcCloudWps ? '本地 WPS 企业账号' : 'WPS 企业账号'),
-        ksxcCloudWps || useKsxcCloudWps ? h('option', { value: KSXC_CLOUD_WPS_AUTH }, '云端 WPS 企业账号') : null,
-        h('option', { value: KSXC_ENV_AUTH }, '云端环境变量'))),
-        useKsxcCloudWps ? Note(null, '使用当前登录的 WPS 企业账号选模型。确认创建云端实例时，将为此 Agent 关联该授权。') : null,
+        } }, h('option', { value: 'wps' }, 'WPS'),
+        h('option', { value: KSXC_ENV_AUTH }, '环境变量'))),
         useKsxcEnvironment ? h(Fragment, null,
           Note(null, '部署后从云端实例对话。Token 仅暂存在当前 Studio 会话，留空的网关地址和公司代码使用平台默认值。'),
           ksxcCredentialFields({ h, Field, Input, values: ksxcCredentials, onChange: values => {
