@@ -297,7 +297,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   const externalRoutes = engineServiceWorkspaces(runtimeEnv);
   const credentials = credentialsService;
   const routeMindActive = () => isRouteMindPluginActive(ctx.get('pluginInventory'));
-  const { mountRouteMindModels, isRouteMindModel, routeMindGateway } = await import('./services/routemind-models.mjs');
+  const { mountRouteMindModels, isRouteMindModel, ROUTEMIND_PROVIDER, routeMindGateway } = await import('./services/routemind-models.mjs');
   const routeMindConfig = async () => {
     if (!runtimeEnv.ROUTEMIND_GATEWAY_URL) {
       const settings = await models.settings();
@@ -314,11 +314,23 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   const models = await import('../model-service.mjs').then(({ createModelService }) =>
     configurationPromise.then(configuration => createModelService({ configuration, credentials, routeMindActive,
       routeMindGateway: routeMindConfig })));
+  let routeMindProxy;
   if (!managedRuntime && !portableRuntime) {
-    const syncRouteMind = mountRouteMindModels(ctx, { active: routeMindActive, gateway: routeMindConfig, credentials });
+    const { createAuthenticatedModelProxy } = await import('../providers/codex-model-proxy.mjs');
+    routeMindProxy = await createAuthenticatedModelProxy({
+      profileFor: async () => ({}),
+      selectProfile: models.selectRouteMindProfile,
+    });
+    ctx.effect(() => routeMindProxy.close, 'agentkit-studio: RouteMind inference transport');
+    const syncRouteMind = mountRouteMindModels(ctx, { active: routeMindActive,
+      gateway: async () => ({ ...routeMindProxy, local: true }), credentials });
     const configuration = await configurationPromise;
     ctx.effect(() => configuration.onChange(syncRouteMind), 'agentkit-studio: RouteMind gateway settings');
   }
+  const routeMindProfile = (provider, modelName) => routeMindProxy && provider === ROUTEMIND_PROVIDER && isRouteMindModel(modelName)
+    ? { id: provider + ':' + modelName, provider, modelName, baseUrl: routeMindProxy.baseUrl,
+        apiKey: routeMindProxy.apiKey, protocol: 'openai-completions' }
+    : null;
   const starHarness = !managedRuntime && !portableRuntime
     ? await import('./services/star-harness.mjs').then(async ({ createStarHarnessManager }) => createStarHarnessManager({
       root: join(studioStoreDir, 'star-harness'), env: runtimeEnv, externalRoutes,
@@ -436,7 +448,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
       return requestNativeHostApproval(approval, agent, request);
     },
     resolveHarnessModel: async ({ provider, model }, effort, cwd) => {
-      const routeMind = await models.routeMindProfile(provider, model);
+      const routeMind = routeMindProfile(provider, model);
       if (routeMind) return routeMind;
       const settings = await models.settings();
       const profile = provider === HARNESS_SERVICE_MODEL_PROVIDER
@@ -449,7 +461,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
         selectedReasoningEffort: ['low', 'medium', 'high', 'xhigh', 'max'].includes(wireEffort) ? wireEffort : undefined };
     },
     resolveCodexModel: async selection => {
-      const routeMind = await models.routeMindProfile(selection.provider, selection.model);
+      const routeMind = routeMindProfile(selection.provider, selection.model);
       if (!routeMind) return resolveConfiguredCodexModel(selection, models);
       return { model: routeMind.modelName, modelProvider: { baseUrl: routeMind.baseUrl, apiKey: routeMind.apiKey,
         protocol: 'openai-completions', api: 'chat-completions' } };

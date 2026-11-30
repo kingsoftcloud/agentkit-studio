@@ -65,3 +65,61 @@ test('RouteMind detail explains Studio, AgentKit and StarFlow with a bundled pro
   assert.equal(response.headers.get('content-type'), 'image/jpeg');
   assert.deepEqual([...new Uint8Array(await response.arrayBuffer()).slice(0, 3)], [255, 216, 255]);
 });
+
+test('Auto routes a real proxy request to only an admitted StarFlow model', async t => {
+  const { createAuthenticatedModelProxy } = await import('../src/providers/codex-model-proxy.mjs');
+  const { createModelService } = await import('../src/model-service.mjs');
+  const calls = [];
+  const baseUrl = 'https://kspmas.ksyun.com/v1';
+  const modelProfiles = [
+    { id: 'starflow', provider: 'ksyun', baseUrl, modelName: 'glm-5.2', credentialName: 'STARFLOW' },
+    { id: 'disabled', provider: 'ksyun', baseUrl, modelName: 'glm-disabled', enabled: false },
+    { id: 'official', baseUrl: 'https://api.deepseek.com/v1', modelName: 'deepseek-flash', credentialName: 'OFFICIAL' },
+  ];
+  let enabled = true, selection = 'glm-5.3-flash';
+  const fetchImpl = async (url, options) => {
+    calls.push([url, options]);
+    if (url === baseUrl + '/models') return Response.json({ data: [{ id: 'glm-5.3-flash' }, { id: 'glm-disabled' }] });
+    if (url === 'http://localhost:8787/v1/route') return Response.json({ status: 'selected', modelId: selection });
+    if (url === baseUrl + '/chat/completions') return Response.json({ choices: [{ message: { content: 'routed' } }] });
+    throw new Error('unexpected request');
+  };
+  const models = createModelService({
+    configuration: { resolve: async () => ({ values: { modelProfiles } }) },
+    credentials: { resolve: async name => ({ value: name === 'STARFLOW' ? 'starflow-only' : 'other-secret' }) },
+    routeMindActive: () => enabled,
+    routeMindGateway: () => ({ baseUrl: 'http://localhost:8787/v1', apiKey: 'route-only', local: true }),
+    fetchImpl,
+  });
+  const proxy = await createAuthenticatedModelProxy({ profileFor: async () => ({}), selectProfile: models.selectRouteMindProfile, fetchImpl });
+  t.after(() => proxy.close());
+  const send = (token = proxy.apiKey, withTools = true) => fetch(proxy.baseUrl + '/chat/completions', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: JSON.stringify({ model: 'auto', max_tokens: 100, messages: [{ role: 'user', content: 'PRIVATE_PROMPT' }],
+      ...(withTools ? { tools: [{ type: 'function', function: { name: 'PRIVATE_TOOL' } }] } : {}) }),
+  });
+  assert.equal((await send('invalid')).status, 401);
+  assert.equal(calls.length, 0);
+  const response = await send();
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).choices[0].message.content, 'routed');
+  const [directory, decision, inference] = calls;
+  assert.equal(directory[1].headers.Authorization, 'Bearer starflow-only');
+  assert.equal(decision[1].headers.Authorization, 'Bearer route-only');
+  const request = JSON.parse(decision[1].body);
+  assert.deepEqual(request.candidateIds, ['glm-5.2', 'glm-5.3-flash']);
+  assert.deepEqual(Object.keys(request).sort(), ['candidateIds', 'estimatedTokens', 'hasTools']);
+  assert.equal(request.hasTools, true);
+  assert.equal(request.estimatedTokens.output, 100);
+  assert.doesNotMatch(decision[1].body, /PRIVATE_PROMPT|PRIVATE_TOOL|starflow-only/);
+  assert.equal(inference[1].headers.Authorization, 'Bearer starflow-only');
+  assert.equal(JSON.parse(inference[1].body).model, 'glm-5.3-flash');
+  selection = 'deepseek-flash';
+  const rejected = await send(proxy.apiKey, false);
+  assert.equal(JSON.parse(calls.at(-1)[1].body).hasTools, false);
+  assert.equal(rejected.status, 502);
+  assert.equal((await rejected.json()).error.code, 'ROUTEMIND_DECISION_INVALID');
+  assert.equal(calls.filter(([url]) => url.endsWith('/chat/completions')).length, 1);
+  enabled = false;
+  assert.equal((await send()).status, 409);
+});

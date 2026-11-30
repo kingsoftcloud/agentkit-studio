@@ -2,7 +2,7 @@
 import { modelCard, modelDisplayName, modelScores } from '../../model-cards.mjs';
 import { HARNESS_SERVICE_MODEL_PROVIDER, ROUTEMIND_MODEL, ROUTEMIND_PROVIDER } from '../../model-route.mjs';
 import { routeMindAutoPreview } from '../../routemind-preview.mjs';
-import { renderModelPreview } from '../pages/model-card-view.mjs';
+import { renderModelPerformanceBars, renderModelPreview } from '../pages/model-card-view.mjs';
 import modelCardStyles from '../styles/model-card.css.mjs';
 
 export function createModelCardIndex(load) {
@@ -90,8 +90,10 @@ export function modelLabel(h, Tag, card, model, placement, anchor) {
     h('span', { style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, name),
     effort ? h('span', { title: '默认思考等级', style: { color: 'var(--dsw-alias-label-secondary)', whiteSpace: 'nowrap' } }, effort.name) : null,
     placement === 'trigger' ? null : badge);
+  const performance = placement === 'option' ? renderModelPerformanceBars(h, card?.scores) : null;
   return h('span', { ref: anchor, 'data-studio-model-label': placement,
-    style: { display: 'inline-flex', maxWidth: '100%', minWidth: 0 } }, nameRow);
+    style: { display: 'inline-flex', maxWidth: '100%', minWidth: 0,
+      ...(performance ? { flexDirection: 'column', alignItems: 'flex-start', gap: '3px' } : {}) } }, nameRow, performance);
 }
 
 export function installModelLabel(ctx, { React, ReactDOM, Tag, hostRemote, window }) {

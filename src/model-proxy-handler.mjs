@@ -52,7 +52,7 @@ export function upstreamRequestHeaders(profile) {
   return headers;
 }
 
-export function createModelProxyHandler({ models, admit, fetchImpl = hostFetch, codexTools = false, onRequestMetrics, onReasoningFallback = logReasoningFallback, upstreamApi = 'chat-completions', idleTimeoutMs = 120000 }) {
+export function createModelProxyHandler({ models, admit, selectProfile, fetchImpl = hostFetch, codexTools = false, onRequestMetrics, onReasoningFallback = logReasoningFallback, upstreamApi = 'chat-completions', idleTimeoutMs = 120000 }) {
   if (!['chat-completions', 'responses', 'anthropic-messages'].includes(upstreamApi)) throw new TypeError('Unsupported model proxy API');
   return async (request, response) => {
     const admission = admit(request);
@@ -67,8 +67,7 @@ export function createModelProxyHandler({ models, admit, fetchImpl = hostFetch, 
       // The profile is resolved before the body is read so its request budget
       // bounds the idle deadline itself: a slow gateway must not outlive the
       // timeout the operator configured for this model.
-      const profile = await models.profile(decodeURIComponent(match[1]));
-      const activeApi = profile.protocol === 'anthropic-messages' ? 'anthropic-messages' : upstreamApi;
+      let profile = await models.profile(decodeURIComponent(match[1]));
       deadline = createModelIdleDeadline({ signal: controller.signal, timeoutMs: profile.requestTimeoutMs ?? idleTimeoutMs });
       const chunks = []; let size = 0;
       for await (const chunk of request) {
@@ -78,6 +77,12 @@ export function createModelProxyHandler({ models, admit, fetchImpl = hostFetch, 
         deadline.touch();
       }
       const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if (selectProfile) {
+        profile = await selectProfile(input, deadline.signal);
+        deadline.dispose();
+        deadline = createModelIdleDeadline({ signal: controller.signal, timeoutMs: profile.requestTimeoutMs ?? idleTimeoutMs });
+      }
+      const activeApi = profile.protocol === 'anthropic-messages' ? 'anthropic-messages' : upstreamApi;
       const nativeResponses = activeApi === 'responses';
       const nativeAnthropic = activeApi === 'anthropic-messages';
       const convert = match[2] === 'responses' && !nativeResponses;
@@ -234,7 +239,9 @@ export function createModelProxyHandler({ models, admit, fetchImpl = hostFetch, 
     } catch (error) {
       if (response.destroyed) return;
       // Never forward upstream bodies/errors that could contain credentials.
-      const safeCodes = new Set(['REQUEST_TOO_LARGE', 'STATELESS_INPUT_REQUIRED', 'UNSUPPORTED_TOOL_TYPE', 'CODEX_TOOL_CONVERSION_FAILED', 'UPSTREAM_STREAM_TRUNCATED', 'UPSTREAM_STREAM_ERROR', 'MODEL_UPSTREAM_ERROR']);
+      const safeCodes = new Set(['REQUEST_TOO_LARGE', 'STATELESS_INPUT_REQUIRED', 'UNSUPPORTED_TOOL_TYPE', 'CODEX_TOOL_CONVERSION_FAILED', 'UPSTREAM_STREAM_TRUNCATED', 'UPSTREAM_STREAM_ERROR', 'MODEL_UPSTREAM_ERROR',
+        'ROUTEMIND_DISABLED', 'ROUTEMIND_GATEWAY_UNAVAILABLE', 'ROUTEMIND_NO_CANDIDATES',
+        'ROUTEMIND_DECISION_UNAVAILABLE', 'ROUTEMIND_NO_ELIGIBLE_MODEL', 'ROUTEMIND_DECISION_INVALID']);
       const code = safeCodes.has(error.code) ? error.code : error instanceof SyntaxError ? 'INVALID_JSON' : 'MODEL_PROXY_FAILED';
       const value = { error: { code, message: code === 'MODEL_PROXY_FAILED' ? '模型连接失败或超时' : code === 'INVALID_JSON' ? '模型请求或响应不是有效 JSON' : error.message } };
       if (!response.headersSent) {
