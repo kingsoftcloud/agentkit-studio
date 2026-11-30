@@ -8,7 +8,7 @@ import { NATIVE_AGENT_POLICY_CONTRACT, normalizeNativeAgentPolicy } from '../../
 import { NATIVE_CAPABILITY_PRESETS, nativeCapabilitySummary } from '../state/native-capabilities.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { createKsxcCloudAuthForm, emptyKsxcCredentials, ksxcCredentialFields } from '../components/ksxc-credentials.mjs';
-import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH } from '../../ksxc-auth-env.mjs';
+import { KSXC_ENV_AUTH } from '../../ksxc-auth-env.mjs';
 
 const RUNTIME_DESCRIPTIONS = { 'dsh-native': '本地原生循环，按需使用工具与资源。', codex: '面向代码与工程任务的运行环境。', ksxc: '使用 KSXC 企业模型。', harness: '多角色协作与可配置的工具循环。' };
 const runtimeSetupHint = type => type === 'ksxc' ? '在 Studio 设置中安装并启用 KSXC' : '在插件页安装并启用 StarOrigin Harness';
@@ -86,13 +86,11 @@ export function createAgentForm({
     const [ksxcGateway, setKsxcGateway] = useState({ checked: false, reachable: false });
     const [ksxcRevision, refreshKsxc] = useState(0);
     const [ksxcAuthMode, setKsxcAuthMode] = useState(originalSpec.runtime?.authMode === KSXC_ENV_AUTH ? KSXC_ENV_AUTH : 'wps');
-    const [ksxcCloudWps, setKsxcCloudWps] = useState(false);
     const [ksxcCredentials, setKsxcCredentials] = useState(emptyKsxcCredentials);
     const [ksxcModelRequest, setKsxcModelRequest] = useState(null);
     const canConfigureKsxcEnvironment = window?.__AGENTKIT_STUDIO__?.controlPlane === 'agentengine-server' && Boolean(hostRemote.ksxcEnvironmentModels);
     const selectedKsxcAuth = ksxcAuthMode;
     const useKsxcEnvironment = form.runtime === 'ksxc' && selectedKsxcAuth === KSXC_ENV_AUTH && canConfigureKsxcEnvironment;
-    const useKsxcCloudWps = form.runtime === 'ksxc' && selectedKsxcAuth === 'wps' && ksxcCloudWps && (!ksxcGateway.connected || originalSpec.runtime?.authMode === KSXC_CLOUD_WPS_AUTH);
     const loadKsxcEnvironment = () => setKsxcModelRequest({
       ...(editing ? { agentId: initialAgent.metadata.id } : {}),
       ...(ksxcCredentials.token ? { credentials: ksxcCredentials } : {}),
@@ -104,21 +102,13 @@ export function createAgentForm({
       return () => window?.removeEventListener(KSXC_CHANGED, changed);
     }, []);
     useEffect(() => {
-      if (form.runtime !== 'ksxc' || cloudEditing || !canConfigureKsxcEnvironment || !hostRemote.ksxcCloudStatus || !hostRemote.ksxcCloudWpsModels) return;
-      const controller = new AbortController();
-      hostRemote.ksxcCloudStatus(controller.signal).then(value => {
-        if (!controller.signal.aborted) setKsxcCloudWps(value?.AgentLinkSupported === true && value.Status === 'connected');
-      }, () => { if (!controller.signal.aborted) setKsxcCloudWps(false); });
-      return () => controller.abort();
-    }, [form.runtime, cloudEditing, canConfigureKsxcEnvironment, ksxcRevision]);
-    useEffect(() => {
       if (!editing || localKsxcEditing) {
         if (!hostRemote.ksxcStatus) return;
         const controller = new AbortController();
         hostRemote.ksxcStatus(controller.signal).then(value => {
           if (controller.signal.aborted) return;
           setKsxcReady(value.release?.ready === true);
-          setKsxcGateway({ checked: true, reachable: value.supported === true && value.gateway?.reachable === true, connected: value.connection?.connected === true });
+          setKsxcGateway({ checked: true, reachable: value.supported === true && value.gateway?.reachable === true });
         }, () => {
           if (!controller.signal.aborted) {
             setKsxcReady(false);
@@ -128,7 +118,7 @@ export function createAgentForm({
         return () => controller.abort();
       }
     }, [editing, localKsxcEditing, ksxcRevision]);
-    const creatableRuntime = type => type === 'ksxc' ? editing || useKsxcEnvironment || useKsxcCloudWps || (ksxcReady && ksxcGateway.reachable) : type !== 'harness' || editing || allowHarnessRuntime || starHarnessReady;
+    const creatableRuntime = type => type === 'ksxc' ? editing || useKsxcEnvironment || (ksxcReady && ksxcGateway.reachable) : type !== 'harness' || editing || allowHarnessRuntime || starHarnessReady;
     const selectableRuntime = type => creatableRuntime(type) || type === 'ksxc' && canConfigureKsxcEnvironment;
     const runtimeOptions = [
       ...ALLOWED_RUNTIME_TYPES.filter(type => (type !== 'ksxc' || editing || canConfigureKsxcEnvironment || ksxcGateway.reachable)
@@ -140,7 +130,7 @@ export function createAgentForm({
         : []),
     ];
     const runtimeLabel = runtimeOptions.find(item => item.runtimeType === form.runtime)?.displayName || form.runtime;
-    const ksxcCreationUnavailable = !editing && form.runtime === 'ksxc' && !useKsxcEnvironment && !useKsxcCloudWps && ksxcGateway.checked && !ksxcGateway.reachable;
+    const ksxcCreationUnavailable = !editing && form.runtime === 'ksxc' && !useKsxcEnvironment && ksxcGateway.checked && !ksxcGateway.reachable;
     const templates = [['blank', '通用助手', '通用问答起点，可自由修改提示词。', '你是一个可靠的通用助手，请直接回答用户问题；信息不足时先提出澄清问题。'], ['research', '研究助手', '适合资料检索、分析和带来源输出。', '你是研究助手。先明确问题与范围，优先使用已绑定的检索资源验证事实；回答给出来源，区分确认事实与推测。缺少资源或证据时直接说明，不得编造引用。']];
     const chooseTemplate = value => setForm(previous => {
       const next = templates.find(item => item[0] === value), old = templates.find(item => item[0] === previous.template);
@@ -167,7 +157,7 @@ export function createAgentForm({
       setCatalogStatus('loading');
       Promise.allSettled(['model', 'tool', 'mcp', 'skill'].map(kind => kind === 'model' && form.runtime === 'ksxc'
         ? useKsxcEnvironment ? ksxcModelRequest && hostRemote.ksxcEnvironmentModels(ksxcModelRequest, request.signal)
-          : useKsxcCloudWps ? hostRemote.ksxcCloudWpsModels(request.signal) : hostRemote.ksxcModels(request.signal)
+          : hostRemote.ksxcModels(request.signal)
         : kind === 'model' && form.runtime === 'codex' && !cloudEditing ? hostRemote.codexModels() : hostRemote.resources(kind === 'tool' ? { kind, runtimeType: form.runtime } : kind)))
         .then(results => {
           if (!alive) return;
@@ -194,12 +184,12 @@ export function createAgentForm({
           else {
             setCatalogStatus('error');
             const failed = results.find(result => result.status === 'rejected');
-            setError(useKsxcEnvironment && !ksxcModelRequest || form.runtime === 'ksxc' && editing && !useKsxcEnvironment && !useKsxcCloudWps && !ksxcGateway.reachable ? ''
+            setError(useKsxcEnvironment && !ksxcModelRequest || form.runtime === 'ksxc' && editing && !useKsxcEnvironment && !ksxcGateway.reachable ? ''
               : failed?.reason?.message || (form.runtime === 'ksxc' ? '这个 KSXC 账号还没有可用模型。' : '模型资源目录读取失败'));
           }
         });
       return () => { alive = false; request.abort(); };
-    }, [form.runtime, ksxcRevision, useKsxcEnvironment, useKsxcCloudWps, ksxcModelRequest]);
+    }, [form.runtime, ksxcRevision, useKsxcEnvironment, ksxcModelRequest]);
 
     const boundKinds = platformBindings.filter(item => item.enabled !== false).map(item => item?.config?.binding?.resource?.kind);
     const selectedCounts = { model: selectedModel ? 1 : 0, tool: selectedTools.length, mcp: selectedMcp.length, skill: selectedSkills.length };
@@ -258,7 +248,7 @@ export function createAgentForm({
           ...originalSpec,
           description: form.description.trim() || '由 AgentKit Studio 本地创建',
           runtime: form.runtime === 'ksxc' && !cloudEditing
-            ? { type: 'ksxc', ...(useKsxcEnvironment || useKsxcCloudWps ? { authMode: useKsxcEnvironment ? KSXC_ENV_AUTH : KSXC_CLOUD_WPS_AUTH } : {}) }
+            ? { type: 'ksxc', ...(useKsxcEnvironment ? { authMode: KSXC_ENV_AUTH } : {}) }
             : { ...originalSpec.runtime, type: form.runtime },
           instructions: { ...originalSpec.instructions, system: prompt, task: taskPrompt },
           security: editing ? originalSpec.security : { toolPolicy: 'deny-by-default', allowedPermissions },
@@ -460,7 +450,7 @@ export function createAgentForm({
           },
         }, h('span', { className: 'af-step-index', 'aria-hidden': 'true' }, index < step ? '✓' : index + 1), label))),
         h('div', { className: 'af-body' },
-          localKsxcEditing && !useKsxcEnvironment && !useKsxcCloudWps && ksxcGateway.checked && !ksxcGateway.reachable
+          localKsxcEditing && !useKsxcEnvironment && ksxcGateway.checked && !ksxcGateway.reachable
             ? Note({ role: 'status', tone: 'warn' }, '当前无法连接 KSXC 模型网关，请检查飞连或企业网络。已有 Agent 配置保留显示，网络恢复后可继续运行。') : null,
           ksxcCreationUnavailable
             ? Note({ role: 'status', tone: 'warn' }, creationSeed

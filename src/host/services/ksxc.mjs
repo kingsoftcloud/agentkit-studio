@@ -8,7 +8,7 @@ import { createKsxcAccounts } from './ksxc-accounts.mjs';
 import { createKsxcGatewayStatus } from './ksxc-gateway.mjs';
 import { createKsxcReleases } from './ksxc-releases.mjs';
 import { createManagedKsxcConnectionClient } from './ksxc-connection-client.mjs';
-import { ksxcUsesCloudAuth } from '../../ksxc-auth-env.mjs';
+import { KSXC_ENV_AUTH, ksxcUsesCloudAuth } from '../../ksxc-auth-env.mjs';
 
 const unavailable = () => new KsxcRuntimeError('KSXC_HOST_UNAVAILABLE', '当前 Studio Host 尚未配置 KSXC。');
 // A standalone desktop Host and its credential store belong to one DSH profile.
@@ -59,7 +59,7 @@ export async function createKsxcHost({ storeDir, ksxcStoreDir = storeDir, env, c
   const runtime = createKsxcRuntime({
     commandFor: managed ? () => command : releases.command,
     connectionFor: managed ? managedConnection : async input => {
-      if (input.agentId && ksxcUsesCloudAuth(await authModeForAgent?.(input.agentId))) {
+      if (input.agentId && (await authModeForAgent?.(input.agentId)) === KSXC_ENV_AUTH) {
         throw new KsxcRuntimeError('KSXC_AUTH_DEPLOYMENT_REQUIRED', '此 Agent 使用云端 KSXC 凭据，请部署后从云端实例对话。');
       }
       return accounts.connection(input);
