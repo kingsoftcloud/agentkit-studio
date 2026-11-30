@@ -1,6 +1,6 @@
 import { KSXC_DESKTOP_USER } from '../services/ksxc.mjs';
 import { ksxcAuthEnvironment } from '../../ksxc-auth-env.mjs';
-import { ksxcEnvironmentModels, manageCloudKsxcAuth } from '../services/ksxc-auth-env.mjs';
+import { ksxcCloudWpsModels, ksxcEnvironmentModels, manageCloudKsxcAuth } from '../services/ksxc-auth-env.mjs';
 
 export function createKsxcRoute(ksxc, modelsChanged, { serverClientPromise, deploymentClientPromise, ksxcAuthDrafts } = {}) {
   return async (endpoint, payload, signal) => {
@@ -10,6 +10,9 @@ export function createKsxcRoute(ksxc, modelsChanged, { serverClientPromise, depl
       const environment = payload?.credentials === undefined && ksxcAuthDrafts?.has(payload?.agentId)
         ? ksxcAuthDrafts.get(payload.agentId) : ksxcAuthEnvironment(payload?.credentials);
       return { ok: true, value: await ksxcEnvironmentModels(await serverClientPromise, environment, signal) };
+    }
+    if (endpoint === 'ksxc/cloud-wps-models') {
+      return { ok: true, value: await ksxcCloudWpsModels(await serverClientPromise, signal) };
     }
     if (endpoint === 'ksxc/cloud-auth') {
       const value = await manageCloudKsxcAuth({ client: await deploymentClientPromise,

@@ -472,6 +472,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         ksxcDisconnect: () => studioBridgeOperation('ksxc/disconnect', {}),
         ksxcModels: signal => studioBridgeOperation('ksxc/models', {}, signal),
         ksxcEnvironmentModels: (payload, signal) => studioBridgeOperation('ksxc/environment-models', payload, signal),
+        ksxcCloudWpsModels: signal => studioBridgeOperation('ksxc/cloud-wps-models', {}, signal),
         ksxcCloudAuth: (payload, signal) => studioBridgeOperation('ksxc/cloud-auth', payload, signal),
         ksxcCloudStatus: signal => serverAction('GetKsxcConnection', {}, signal),
         ksxcCloudLogin: () => serverAction('CreateKsxcConnection'),

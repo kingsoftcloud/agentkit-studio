@@ -1,8 +1,8 @@
 import { assertKsxcCatalogModel } from '../../providers/ksxc-runtime.mjs';
 import { changedKsxcGatewayOrigin, ksxcAuthPatch, KSXC_ORIGIN_CHANGE_FAILURE, publicKsxcAuthConfig } from '../../ksxc-auth-env.mjs';
 
-export async function ksxcEnvironmentModels(client, environment, signal) {
-  const { data } = await client.action('ListAgentModels', { EnvironmentVariables: environment }, { signal });
+async function ksxcPreflightModels(client, payload, signal) {
+  const { data } = await client.action('ListAgentModels', payload, { signal });
   const items = (Array.isArray(data?.Models) ? data.Models : []).flatMap(item => (
     typeof item?.id === 'string' && /^[^\s\x00-\x1f\x7f]{1,512}$/.test(item.id)
       ? [{ resourceId: item.id, name: typeof item.name === 'string' ? item.name : item.id, source: 'ksxc', provider: 'ksxc' }] : []
@@ -10,8 +10,16 @@ export async function ksxcEnvironmentModels(client, environment, signal) {
   return { items, ...(items.length === 1 ? { defaultModel: items[0].resourceId } : {}) };
 }
 
+export const ksxcEnvironmentModels = (client, environment, signal) => ksxcPreflightModels(client, { EnvironmentVariables: environment }, signal);
+export const ksxcCloudWpsModels = (client, signal) => ksxcPreflightModels(client, { KsxcWpsCatalog: true }, signal);
+
 export async function validateKsxcEnvironmentModel(client, environment, model, signal) {
   const { items } = await ksxcEnvironmentModels(client, environment, signal);
+  assertKsxcCatalogModel(items.map(({ resourceId: id }) => ({ id })), model);
+}
+
+export async function validateKsxcCloudWpsModel(client, model, signal) {
+  const { items } = await ksxcCloudWpsModels(client, signal);
   assertKsxcCatalogModel(items.map(({ resourceId: id }) => ({ id })), model);
 }
 

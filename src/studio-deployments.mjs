@@ -17,8 +17,8 @@ import { currentDeployment, pendingRollout, publicDeployment as publicRecord, ve
 import { createDeploymentRollouts } from './deployment-rollouts.mjs';
 import { storageSize, deploymentStorage, admitDeploymentStorage, verifyDeploymentStorage } from './deployment-storage.mjs';
 import { validManagedMcpCredential, validateManagedResources } from './managed-resource-contract.mjs';
-import { KSXC_ENV_AUTH, ksxcAuthEnvironment } from './ksxc-auth-env.mjs';
-import { validateKsxcEnvironmentModel } from './host/services/ksxc-auth-env.mjs';
+import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from './ksxc-auth-env.mjs';
+import { validateKsxcCloudWpsModel, validateKsxcEnvironmentModel } from './host/services/ksxc-auth-env.mjs';
 
 const cloudId = value => /^ar-(?!local-)[A-Za-z0-9-]+$/.test(value || '');
 const untrustedTls = error => [error, error?.cause, error?.cause?.cause].some(value => /^(?:CERT_|ERR_TLS_|UNABLE_TO_(?:GET|VERIFY)_|SELF_SIGNED_CERT|DEPTH_ZERO_SELF_SIGNED_CERT)/.test(value?.code || ''));
@@ -244,10 +244,26 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       resourceCounts: managedDelivery?.resourceCounts || { models: manifest.resources.profiles.length, mcps: manifest.resources.mcps.length, skills: manifest.resources.skills.length, remote: manifest.resources.remote.length },
       bundleRequired };
     let ksxcEnvironment = [];
-    if (creating && runtime === 'ksxc' && (input.ksxcCredentials !== undefined || frozen.spec.runtime.authMode === KSXC_ENV_AUTH)) {
-      ksxcEnvironment = input.ksxcCredentials === undefined && ksxcAuthDrafts?.has(agentId)
-        ? ksxcAuthDrafts.get(agentId) : ksxcAuthEnvironment(input.ksxcCredentials);
-      if (prepareBundle) await validateKsxcEnvironmentModel(await serverClientPromise, ksxcEnvironment, ksxcAgentPreference(frozen.spec));
+    if (creating && runtime === 'ksxc') {
+      if (input.ksxcCredentials !== undefined || frozen.spec.runtime.authMode === KSXC_ENV_AUTH) {
+        ksxcEnvironment = input.ksxcCredentials === undefined && ksxcAuthDrafts?.has(agentId)
+          ? ksxcAuthDrafts.get(agentId) : ksxcAuthEnvironment(input.ksxcCredentials);
+        if (prepareBundle) await validateKsxcEnvironmentModel(await serverClientPromise, ksxcEnvironment, ksxcAgentPreference(frozen.spec));
+      } else if (serverClientPromise) {
+        const server = await serverClientPromise;
+        const connection = await server.action('GetKsxcConnection').catch(error => {
+          if (error?.code === 'SERVER_ACTION_NOT_REGISTERED') return null;
+          throw error;
+        });
+        if (connection?.data?.AgentLinkSupported === true) {
+          if (connection.data.Status !== 'connected') throw portableError('KSXC_WPS_CONNECTION_REQUIRED', '请先在「设置 → KSXC → 托管 Agent」登录 WPS 企业账号。');
+          if (prepareBundle) await validateKsxcCloudWpsModel(server, ksxcAgentPreference(frozen.spec));
+          plan.ksxcWpsLink = true;
+        }
+      }
+      if (!plan.ksxcWpsLink && !ksxcEnvironment.length && frozen.spec.runtime.authMode === KSXC_CLOUD_WPS_AUTH) {
+        throw portableError('KSXC_WPS_LINK_UNAVAILABLE', '当前云端环境尚未开放 Agent 的 WPS 授权。');
+      }
     }
     const managedEnvironment = [...(managedDelivery?.environment || []), ...ksxcEnvironment];
     // Bind confirmation to the credentials inspected by this Host without
@@ -337,6 +353,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
           ...(record.plan.bundleArtifact ? { StudioBundleArtifact: record.plan.bundleArtifact } : {}) },
         ...(record.plan.managedModelConfig ? { ModelConfig: record.plan.managedModelConfig } : {}),
         ...(record.plan.managedComponentConfig ? { ComponentConfig: record.plan.managedComponentConfig } : {}),
+        ...(record.plan.ksxcWpsLink ? { KsxcWpsLink: { Action: 'link' } } : {}),
         Resource: { Cpu: resources.cpu, Memory: resources.memoryGiB }, Scaling: { MinReplicas: 1, MaxReplicas: 1, QpsPerInstance: 10 },
         ...(deploymentStorage(resources) ? { Storage: deploymentStorage(resources) } : {}),
         Network: { EnablePublicAccess: true, EnableVpcAccess: false }, Access: { AuthType: 'ApiKey', IsPrivate: true },

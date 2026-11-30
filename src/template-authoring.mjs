@@ -6,7 +6,7 @@ const idOf = value => typeof value === 'string' ? value : value?.resourceId;
 export function createTemplateAuthoring({ catalog, store, resources, platformResources, dependencies }) {
   return {
     prepare: ref => catalog.prepare(ref),
-    async create(payload = {}, { ksxcEnvironmentCatalog } = {}) {
+    async create(payload = {}, { ksxcCatalog } = {}) {
       const ref = payload.templateSource;
       if (!ref) return store.create(payload);
       await catalog.ensure?.(ref);
@@ -23,7 +23,7 @@ export function createTemplateAuthoring({ catalog, store, resources, platformRes
       for (const [kind, ids] of [['model', modelIds], ['mcp', (bindings.mcpServers || []).map(idOf)], ['skill', (bindings.skills || []).map(idOf)], ['tool', (bindings.tools || []).map(idOf)]]) {
         if (!ids.length) continue;
         if (kind === 'tool' && runtimeType === 'dsh-native') fail('TEMPLATE_RESOURCE_UNSUPPORTED', 'DSH Native 不支持此类 Tool 绑定');
-        const result = kind === 'model' && ksxcEnvironmentCatalog ? ksxcEnvironmentCatalog : await resources(kind, runtimeType);
+        const result = kind === 'model' && ksxcCatalog ? ksxcCatalog : await resources(kind, runtimeType);
         const available = new Set(result.items.filter(row => row.disabled !== true).map(row => row.resourceId || row.id));
         if (ids.some(id => !id || !available.has(id))) fail('TEMPLATE_RESOURCE_UNAVAILABLE', `所选 ${kind} 资源已不可用，请刷新后重新选择`);
       }

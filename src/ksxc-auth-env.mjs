@@ -3,6 +3,8 @@ const BASE_URL = 'KSXC_BASE_URL';
 const COMPANY = 'KSXC_COMPANY_CODE';
 
 export const KSXC_ENV_AUTH = 'environment';
+export const KSXC_CLOUD_WPS_AUTH = 'cloud-wps';
+export const ksxcUsesCloudAuth = mode => mode === KSXC_ENV_AUTH || mode === KSXC_CLOUD_WPS_AUTH;
 
 export const validKsxcCompanyCode = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(value);
 export const KSXC_ORIGIN_CHANGE_FAILURE = Object.freeze({

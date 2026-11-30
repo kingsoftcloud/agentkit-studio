@@ -1,8 +1,8 @@
 /** agents operations; authentication and lifetime belong to the dispatcher. */
 import { STUDIO_DEFAULT_AUTHORING_RUNTIME } from '../../authoring-defaults.mjs';
 import { clampExecutionMode, readExecutionMode } from '../../execution-policy.mjs';
-import { KSXC_ENV_AUTH, ksxcAuthEnvironment } from '../../ksxc-auth-env.mjs';
-import { ksxcEnvironmentModels } from '../services/ksxc-auth-env.mjs';
+import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from '../../ksxc-auth-env.mjs';
+import { ksxcCloudWpsModels, ksxcEnvironmentModels } from '../services/ksxc-auth-env.mjs';
 import { ksxcAgentPreference } from '../services/ksxc.mjs';
 import { assertKsxcCatalogModel } from '../../providers/ksxc-runtime.mjs';
 
@@ -29,13 +29,16 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, stud
                 const id = String(payload?.agentId || '');
                 const spec = payload?.spec;
                 const usesEnvironment = spec?.runtime?.type === 'ksxc' && spec.runtime.authMode === KSXC_ENV_AUTH;
+                const usesCloudWps = spec?.runtime?.type === 'ksxc' && spec.runtime.authMode === KSXC_CLOUD_WPS_AUTH;
                 let environment, catalog;
                 if (usesEnvironment) {
                     environment = payload.ksxcCredentials === undefined && ksxcAuthDrafts?.has(id)
                         ? ksxcAuthDrafts.get(id) : ksxcAuthEnvironment(payload.ksxcCredentials);
                     catalog = await ksxcEnvironmentModels(serverClient, environment, signal);
-                    assertKsxcCatalogModel(catalog.items.map(({ resourceId }) => ({ id: resourceId })), ksxcAgentPreference(spec));
+                } else if (usesCloudWps) {
+                    catalog = await ksxcCloudWpsModels(serverClient, signal);
                 }
+                if (catalog) assertKsxcCatalogModel(catalog.items.map(({ resourceId }) => ({ id: resourceId })), ksxcAgentPreference(spec));
                 if (endpoint === 'agents/create-local') {
                     const record = await templateAuthoring.create({
                         templateSource: payload?.templateSource,
@@ -44,7 +47,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, stud
                         description: payload?.description || payload?.spec?.description || '',
                         spec: payload?.spec || {},
                         bindings: payload?.bindings || payload?.spec?.bindings || {},
-                    }, { ksxcEnvironmentCatalog: catalog });
+                    }, { ksxcCatalog: catalog });
                     if (usesEnvironment) ksxcAuthDrafts?.set(record.metadata.id, environment);
                     return { ok: true, value: { ...record, builds: [] } };
                 }

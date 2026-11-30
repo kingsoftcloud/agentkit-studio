@@ -1,4 +1,5 @@
 import { createFormKit } from '../components/form-kit.mjs';
+import { beginCloudWpsLogin, pollCloudWpsLogin } from '../components/ksxc-wps-login.mjs';
 
 export const KSXC_CHANGED = 'agentkit-studio:ksxc-changed';
 
@@ -23,19 +24,8 @@ export function createKsxcSettings({ React, hostRemote, window }) {
   const { Button, Note, Progress, Row, Section, Select, Spinner } = createFormKit({ React });
   const cloudConnection = value => ({ connected: value?.Status === 'connected', account: value?.Account });
   const cloudStatus = hostRemote.ksxcCloudStatus && (async signal => ({ supported: true, connection: cloudConnection(await hostRemote.ksxcCloudStatus(signal)) }));
-  const cloudLogin = async () => {    const value = await hostRemote.ksxcCloudLogin();
-    const url = new URL(value?.LoginUrl);
-    if (value.Status !== 'pending' || typeof value.AttemptId !== 'string' || !value.AttemptId || url.protocol !== 'https:' || url.username || url.password) {
-      throw Error('托管 KSXC 服务返回了无效授权入口。');
-    }
-    return { id: value.AttemptId, url: url.href };
-  };
-  const cloudPoll = async (id, signal) => {
-    const value = await hostRemote.ksxcCloudLoginResult(id, signal);
-    if (value?.Status === 'pending') return { status: 'pending' };
-    if (value?.Status === 'connected') return { status: 'connected', connection: cloudConnection(value) };
-    throw Error('托管 KSXC 授权已结束，请重新登录。');
-  };
+  const cloudLogin = () => beginCloudWpsLogin(hostRemote);
+  const cloudPoll = (id, signal) => pollCloudWpsLogin(hostRemote, id, signal);
   // The settings page is the only caller that asks the Host to re-read the company
   // gateway; the Agent form and the runtime catalog read the cached answer.
   // Defined once: the status effect depends on its identity.

@@ -8,7 +8,7 @@ import { createKsxcAccounts } from './ksxc-accounts.mjs';
 import { createKsxcGatewayStatus } from './ksxc-gateway.mjs';
 import { createKsxcReleases } from './ksxc-releases.mjs';
 import { createManagedKsxcConnectionClient } from './ksxc-connection-client.mjs';
-import { KSXC_ENV_AUTH } from '../../ksxc-auth-env.mjs';
+import { ksxcUsesCloudAuth } from '../../ksxc-auth-env.mjs';
 
 const unavailable = () => new KsxcRuntimeError('KSXC_HOST_UNAVAILABLE', '当前 Studio Host 尚未配置 KSXC。');
 // A standalone desktop Host and its credential store belong to one DSH profile.
@@ -59,7 +59,7 @@ export async function createKsxcHost({ storeDir, ksxcStoreDir = storeDir, env, c
   const runtime = createKsxcRuntime({
     commandFor: managed ? () => command : releases.command,
     connectionFor: managed ? managedConnection : async input => {
-      if (input.agentId && await authModeForAgent?.(input.agentId) === KSXC_ENV_AUTH) {
+      if (input.agentId && ksxcUsesCloudAuth(await authModeForAgent?.(input.agentId))) {
         throw new KsxcRuntimeError('KSXC_AUTH_DEPLOYMENT_REQUIRED', '此 Agent 使用云端 KSXC 凭据，请部署后从云端实例对话。');
       }
       return accounts.connection(input);
@@ -82,7 +82,7 @@ export function ksxcAgentPreference(spec = {}) {
   const bindings = spec.bindings || {};
   const model = bindings.modelProfileId;
   if (Object.keys(spec.runtime || {}).some(key => !['type', 'authMode'].includes(key))
-    || (spec.runtime?.authMode !== undefined && spec.runtime.authMode !== KSXC_ENV_AUTH) || typeof model !== 'string'
+    || (spec.runtime?.authMode !== undefined && !ksxcUsesCloudAuth(spec.runtime.authMode)) || typeof model !== 'string'
     || !/^[^\s\x00-\x1f\x7f]{1,512}$/.test(model)
     || (bindings.modelProfileIds !== undefined && (!Array.isArray(bindings.modelProfileIds)
       || bindings.modelProfileIds.some(id => id !== model)))
@@ -96,7 +96,7 @@ export function ksxcAgentPreference(spec = {}) {
 export async function validateDesktopKsxcAgent(ksxc, record) {
   if (record.spec?.runtime?.type !== 'ksxc') return;
   const model = ksxcAgentPreference(record.spec);
-  if (record.spec.runtime.authMode === KSXC_ENV_AUTH) return;
+  if (ksxcUsesCloudAuth(record.spec.runtime.authMode)) return;
   if (!ksxc?.accounts) throw unavailable();
   assertKsxcCatalogModel(await ksxc.runtime.listModels({ userId: KSXC_DESKTOP_USER }), model);
 }

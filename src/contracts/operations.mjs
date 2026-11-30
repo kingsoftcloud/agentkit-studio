@@ -108,6 +108,7 @@ export const STUDIO_OPERATION_IDS = /* @__PURE__ */ Object.freeze(/** @type {con
   "ksxc/cache-clear",
   "ksxc/models",
   "ksxc/environment-models",
+  "ksxc/cloud-wps-models",
   "ksxc/cloud-auth",
   "star-harness/status",
   "star-harness/install",

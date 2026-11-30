@@ -5,6 +5,7 @@ import { ksxcAuthEnvironment, ksxcAuthPatch } from '../src/ksxc-auth-env.mjs';
 import { manageCloudKsxcAuth } from '../src/host/services/ksxc-auth-env.mjs';
 import { emptyKsxcCredentials, ksxcCredentialFields } from '../src/client/components/ksxc-credentials.mjs';
 import { createAgentEngineClient } from '../src/server-client.mjs';
+import { beginCloudWpsLogin, pollCloudWpsLogin } from '../src/client/components/ksxc-wps-login.mjs';
 
 test('KSXC rotation uses the current deployment version and never returns the old credential', async () => {
   const token = 'ksxc-fixture-credential';
@@ -77,6 +78,26 @@ test('the Studio Action client guides the user to WPS login when the current con
   });
   await assert.rejects(client.action('UpdateAgent', { KsxcWpsLink: { Action: 'link' } }),
     { code: 'KSXC_WPS_CONNECTION_REQUIRED', message: /登录 WPS 企业账号/ });
+});
+
+test('the shared WPS login flow accepts only the hosted approval response', async () => {
+  const signal = new AbortController().signal;
+  const host = {
+    ksxcCloudLogin: async () => ({ Status: 'pending', LoginUrl: 'https://login.example/authorize', AttemptId: 'fixture' }),
+    ksxcCloudLoginResult: async (id, requestSignal) => {
+      assert.equal(id, 'fixture');
+      assert.equal(requestSignal, signal);
+      return { Status: 'connected', Account: 'display-name', AuthToken: 'never-return' };
+    },
+  };
+  assert.deepEqual(await beginCloudWpsLogin(host), { id: 'fixture', url: 'https://login.example/authorize' });
+  assert.deepEqual(await pollCloudWpsLogin(host, 'fixture', signal), { status: 'connected', connection: { connected: true, account: 'display-name' } });
+  const invalidLoginUrl = new URL('https://login.example/');
+  invalidLoginUrl.username = 'fixture-user';
+  invalidLoginUrl.password = 'fixture-pass';
+  await assert.rejects(beginCloudWpsLogin({
+    ksxcCloudLogin: async () => ({ Status: 'pending', LoginUrl: invalidLoginUrl.href, AttemptId: 'fixture' }),
+  }), /无效授权入口/);
 });
 
 test('KSXC inputs reject malformed credentials without echoing their value', () => {
