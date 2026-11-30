@@ -1,3 +1,4 @@
+import { lobeEvalScores } from './lobe-eval-scores.mjs';
 import { modelCatalogLimits } from './model-capabilities.mjs';
 import { inputModalities } from './model-input.mjs';
 
@@ -180,19 +181,20 @@ const DIMENSIONS = [
 ];
 
 /** Scores for one model: live RouteMind first, then the built-in snapshot. */
-export function modelScores(id, live) {
+export function modelScores(id, live, benchmarkScores) {
+  const lobe = lobeEvalScores(id);
+  if (benchmarkScores) return { ...benchmarkScores, lobe };
   const fromLive = live?.scores;
   const values = Object.fromEntries(DIMENSIONS.map(([key]) => {
     const value = fromLive?.[key];
     return [key, Number.isFinite(value) && value >= 0 && value <= 100 ? value : null];
   }));
   if (Object.values(values).some(value => value !== null)) {
-    return { source: 'RouteMind 网关实测', measuredAt: null, live: true,
-      values };
+    return { source: 'RouteMind 网关实测', measuredAt: null, live: true, values, lobe };
   }
   const snapshot = Object.hasOwn(SCORE_SNAPSHOT.models, id) ? SCORE_SNAPSHOT.models[id] : null;
-  if (!snapshot) return null;
-  return { source: SCORE_SNAPSHOT.source, measuredAt: SCORE_SNAPSHOT.measuredAt, live: false,
+  if (!snapshot) return lobe.length ? { source: lobe[0].source, values: null, lobe } : null;
+  return { source: SCORE_SNAPSHOT.source, measuredAt: SCORE_SNAPSHOT.measuredAt, live: false, lobe,
     values: Object.fromEntries(DIMENSIONS.map(([key]) => [key, typeof snapshot[key] === 'number' ? snapshot[key] : null])) };
 }
 
@@ -202,7 +204,7 @@ export const SCORE_DIMENSIONS = DIMENSIONS;
  * Build the card for one raw catalog entry (`/v1/models` item) plus optional
  * live RouteMind data for the same id.
  */
-export function modelCard(raw = {}, { live, reasoningLevels } = {}) {
+export function modelCard(raw = {}, { live, reasoningLevels, benchmarkScores } = {}) {
   const id = String(raw.id || '').trim();
   const lower = id.toLowerCase();
   const vendor = VENDORS.find(([pattern]) => pattern.test(lower));
@@ -246,7 +248,7 @@ export function modelCard(raw = {}, { live, reasoningLevels } = {}) {
     inputModalities: input,
     abilities,
     pricing,
-    scores: modelScores(id, live),
+    scores: modelScores(id, live, benchmarkScores),
     ...(Number.isFinite(live?.cost_multiplier) && live.cost_multiplier >= 0 ? { measuredCostMultiplier: live.cost_multiplier } : {}),
   };
 }

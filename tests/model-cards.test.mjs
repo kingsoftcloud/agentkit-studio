@@ -139,7 +139,8 @@ test('catalog rows render bars, price and multiplier; details render a labelled 
   assert.doesNotMatch(unmeasuredRow.slice(0, unmeasuredRow.indexOf('</label>')), /data-studio-model-score-bars/);
   assert.match(html, /模型详情/);
   assert.match(html, /向量 \/ 重排/);
-  assert.match(renderToStaticMarkup(renderModelCardDetails(createElement, modelCard(unmeasured))), /暂无评分数据/);
+  assert.match(renderToStaticMarkup(renderModelCardDetails(createElement, modelCard(unmeasured))), /Lobe Eval 真实任务.*三次全通过 60.0%/);
+  assert.match(renderToStaticMarkup(renderModelCardDetails(createElement, modelCard({ id: 'unmeasured-fixture' }))), /暂无评分数据/);
   const radar = renderToStaticMarkup(renderRadar(createElement, { agentic: 95, speed: 45, cost: 53, cache: null, stability: 60, intelligence: 38 }));
   assert.match(radar, /aria-label="任务完成率 95，执行速度 45，成本效率 53，缓存命中 暂无数据，稳定性 60，综合能力 38"/);
   assert.doesNotMatch(radar, /<polygon[^>]+ms-card-radar-shape/);

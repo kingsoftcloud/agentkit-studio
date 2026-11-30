@@ -54,3 +54,35 @@ export function autoScoresFromBenchmarkCatalog(catalog) {
   const source = /^starflow-/i.test(catalog.version ?? '') ? '星流模型评测目录' : 'RouteMind 评测目录';
   return summarize([...priced.values()], benchmarkDimensions, source);
 }
+
+/** Model scores retain the benchmark and version that produced them. */
+export function scoresFromBenchmarkCatalog(catalog) {
+  const scores = new Map();
+  if (!Array.isArray(catalog?.models) || !catalog.dimensions) return scores;
+  const labels = new Map(benchmarkDimensions);
+  for (const model of catalog.models) {
+    if (typeof model?.id !== 'string') continue;
+    const references = (Array.isArray(model.referenceEvaluations) ? model.referenceEvaluations : []).flatMap(entry => {
+      if (typeof entry?.modelVersion !== 'string') return [];
+      return Object.entries(entry.scores ?? {}).filter(([key, item]) => labels.has(key)
+        && validScore(item?.score) && typeof item.benchmark === 'string').map(([key, item]) => ({
+        key, label: labels.get(key), value: item.score, benchmark: item.benchmark,
+        modelVersion: entry.modelVersion, versionUnverified: entry.versionUnverified === true,
+      }));
+    });
+    const values = Object.fromEntries(benchmarkDimensions.map(([key]) => [key,
+      validScore(model.scores?.[key]) ? model.scores[key] : null]));
+    // A published score on the same benchmark can fill a display-only axis.
+    // Keep results from differently named benchmarks or unverified versions in the source rows.
+    for (const item of references) {
+      if (values[item.key] === null && !item.versionUnverified
+        && catalog.dimensions[item.key]?.benchmark === item.benchmark) values[item.key] = item.value;
+    }
+    const hasRadar = Object.values(values).some(validScore);
+    if (hasRadar || references.length) scores.set(model.id, {
+      source: 'RouteMind 评测目录', dimensions: benchmarkDimensions, values: hasRadar ? values : null,
+      references,
+    });
+  }
+  return scores;
+}

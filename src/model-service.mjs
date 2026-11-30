@@ -1,12 +1,12 @@
+import { selectRouteMindModel } from './host/services/routemind-selection.mjs';
 import { hostFetch } from './http-fetch.mjs';
 /** Studio-owned model configuration. Only redacted metadata crosses Connection RPC. */
 import { syncGlobalModelCredential } from './model-credential-sync.mjs';
 import { STUDIO_REASONING_LEVELS, studioReasoning } from './model-reasoning.mjs';
 import { catalogReasoningMetadata } from './model-catalog-reasoning.mjs';
 import { modelCard } from './model-cards.mjs';
-import { isRouteMindModel, ROUTEMIND_PROVIDER } from './host/services/routemind-models.mjs';
 import { dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER } from './model-route.mjs';
-import { autoScoresFromBenchmarkCatalog, autoScoresFromModelDirectory } from './routemind-preview.mjs';
+import { autoScoresFromBenchmarkCatalog, autoScoresFromModelDirectory, scoresFromBenchmarkCatalog } from './routemind-preview.mjs';
 import { createHash } from 'node:crypto';
 import { modelCatalogLimits, admitModelCapabilities } from './model-capabilities.mjs';
 import { hasConfiguredAuthentication, providerWireApi, requestHeaders } from './model-profile-contract.mjs';
@@ -20,6 +20,7 @@ export function createModelService({ configuration, credentials, fetchImpl = hos
   const catalogs = new Map();
   const pendingCatalogs = new Map();
   const displayCatalogs = new WeakMap();
+  let benchmarkRead;
   const sync = () => syncGlobalModelCredential({ configuration, credentials });
   const settings = () => configuration.describe();
   const save = async patch => {
@@ -143,41 +144,59 @@ export function createModelService({ configuration, credentials, fetchImpl = hos
       return new Map((Array.isArray(body?.models) ? body.models : []).filter(card => typeof card?.name === 'string').map(card => [card.name, card]));
     } catch { return new Map(); }
   }
-  async function routeMindProfile(provider, modelName) {
-    if (provider !== ROUTEMIND_PROVIDER || !isRouteMindModel(modelName)) return null;
-    if (!await routeMindActive()) throw Object.assign(new Error('请先启用 RouteMind 智能路由'), { code: 'ROUTEMIND_DISABLED' });
+  async function selectRouteMindProfile(input, signal) {
+    const disabled = () => Object.assign(new Error('请先启用 RouteMind 智能路由'), { code: 'ROUTEMIND_DISABLED', status: 409 });
+    if (!await routeMindActive()) throw disabled();
     const gateway = await routeMindGateway();
-    if (!gateway || !gateway.apiKey && !gateway.local)
-      throw Object.assign(new Error('请配置可用的 RouteMind 网关和凭据'), { code: 'ROUTEMIND_GATEWAY_UNAVAILABLE' });
-    return { id: provider + ':' + modelName, provider, modelName, ...gateway, protocol: 'openai-completions' };
+    if (!gateway || !gateway.apiKey && !gateway.local) {
+      throw Object.assign(new Error('请配置可用的 RouteMind 选模服务和凭据'), { code: 'ROUTEMIND_GATEWAY_UNAVAILABLE', status: 409 });
+    }
+    const { values } = await configuration.resolve();
+    const profiles = values.modelProfiles?.length ? values.modelProfiles
+      : [{ id: 'default', provider: values.modelProvider || 'ksyun', baseUrl: values.modelBaseUrl }];
+    const selected = await selectRouteMindModel({ input, signal, gateway, profiles, resolveProfile: profile,
+      readCatalog: gatewayCatalog, fetchImpl });
+    if (!await routeMindActive()) throw disabled();
+    return selected;
   }
   const routeMindHeaders = gateway => gateway.apiKey ? { Authorization: 'Bearer ' + gateway.apiKey } : {};
   async function routeMindLiveCatalog(gateway) {
     if (!gateway) return new Map();
     return routeMindCards(gateway.baseUrl, routeMindHeaders(gateway), [{ owned_by: 'routemind' }]);
   }
-  async function routeMindBenchmarkScores(gateway) {
-    if (!gateway) return null;
-    try {
-      const response = await fetchImpl(`${gateway.baseUrl}/catalog`, {
-        headers: routeMindHeaders(gateway), signal: AbortSignal.timeout(5000), redirect: 'error',
-      });
-      if (!response.ok) { await response.body?.cancel(); return null; }
-      return autoScoresFromBenchmarkCatalog(await response.json());
-    } catch { return null; }
+  async function routeMindBenchmarkCatalog(gateway) {
+    if (!gateway || !gateway.apiKey && !gateway.local) return null;
+    const key = createHash('sha256').update(gateway.baseUrl + '\0' + (gateway.apiKey || '')).digest('hex');
+    if (benchmarkRead?.key === key && benchmarkRead.expires > Date.now()) return benchmarkRead.request;
+    const request = (async () => {
+      try {
+        const response = await fetchImpl(gateway.baseUrl + '/catalog', {
+          headers: routeMindHeaders(gateway), signal: AbortSignal.timeout(5000), redirect: 'error',
+        });
+        if (!response.ok) { await response.body?.cancel(); return null; }
+        return await response.json();
+      } catch { return null; }
+    })();
+    benchmarkRead = { key, request, expires: Date.now() + 60000 };
+    const catalog = await request;
+    if (!catalog && benchmarkRead.request === request) benchmarkRead.expires = Date.now() + 5000;
+    return catalog;
   }
-  function displayModels(selected, snapshot, shared = new Map()) {
+  function displayModels(selected, snapshot, shared, benchmarks) {
     if (!displayCatalogs.has(snapshot)) displayCatalogs.set(snapshot, routeMindCards(selected.baseUrl, snapshot.headers, snapshot.raw));
     return displayCatalogs.get(snapshot).then(live => snapshot.items.map((item, index) => ({
       ...item,
-      card: modelCard(snapshot.raw[index], { live: live.get(item.id) ?? scoreOnly(shared.get(item.id)), reasoningLevels: item.reasoningLevels }),
+      card: modelCard(snapshot.raw[index], { live: live.get(item.id) ?? scoreOnly(shared.get(item.id)),
+        reasoningLevels: item.reasoningLevels, benchmarkScores: benchmarks.get(item.id) }),
     })));
   }
   const scoreOnly = card => card && { scores: card.scores };
   async function catalogForDisplay(selected) {
     const snapshot = await gatewayCatalog(selected, true);
     if (!await routeMindActive()) return snapshot.items;
-    const items = await displayModels(selected, snapshot, await routeMindLiveCatalog(await routeMindGateway()));
+    const gateway = await routeMindGateway();
+    const [shared, benchmarkCatalog] = await Promise.all([routeMindLiveCatalog(gateway), routeMindBenchmarkCatalog(gateway)]);
+    const items = await displayModels(selected, snapshot, shared, scoresFromBenchmarkCatalog(benchmarkCatalog));
     return await routeMindActive() ? items : snapshot.items;
   }
   /**
@@ -204,24 +223,26 @@ export function createModelService({ configuration, credentials, fetchImpl = hos
     });
     const configured = await routeMindGateway();
     const gateway = configured && (configured.apiKey || configured.local) ? configured : null;
-    const shared = await routeMindLiveCatalog(gateway);
+    const [shared, benchmarkCatalog] = await Promise.all([routeMindLiveCatalog(gateway), routeMindBenchmarkCatalog(gateway)]);
+    const benchmarks = scoresFromBenchmarkCatalog(benchmarkCatalog);
+    const sharedScores = Object.fromEntries([...new Set([...shared.keys(), ...benchmarks.keys()])]
+      .map(id => [id, modelCard({ id }, { live: scoreOnly(shared.get(id)), benchmarkScores: benchmarks.get(id) }).scores])
+      .filter(([, scores]) => scores));
     if (!await routeMindActive()) return inactive;
-    const autoScores = autoScoresFromModelDirectory(shared);
-    const pendingAuto = autoScores ? Promise.resolve(autoScores) : routeMindBenchmarkScores(gateway);
+    const routeMindAutoScores = autoScoresFromModelDirectory(shared) ?? autoScoresFromBenchmarkCatalog(benchmarkCatalog);
     // Existing DSH routes can outlive a conflicting edit. Avoid attaching any
     // gateway's price to that route, even if only one catalog can be read.
     const lists = await Promise.all(routes.filter(route => !ambiguous.has(route.provider)).map(async ({ id, provider }) => {
       try {
         const selected = await profile(id);
-        return { provider, items: await displayModels(selected, await gatewayCatalog(selected), shared) };
+        return { provider, items: await displayModels(selected, await gatewayCatalog(selected), shared, benchmarks) };
       } catch {
         const names = candidates.filter(candidate => dshModelRoute(candidate) === provider && candidate.modelName);
         const items = names.map(item => ({ id: item.modelName,
-          card: modelCard({ id: item.modelName }, { live: scoreOnly(shared.get(item.modelName)) }) })).filter(item => item.card.scores);
+          card: modelCard({ id: item.modelName }, { live: scoreOnly(shared.get(item.modelName)), benchmarkScores: benchmarks.get(item.modelName) }) })).filter(item => item.card.scores);
         return items.length ? { provider, items } : null;
       }
     }));
-    const routeMindAutoScores = await pendingAuto;
     if (!await routeMindActive()) return inactive;
     const byModel = new Map(), byProvider = new Map();
     for (const list of lists.filter(Boolean)) {
@@ -234,7 +255,7 @@ export function createModelService({ configuration, credentials, fetchImpl = hos
     return { enabled: true, cards: ambiguous.size ? {} : Object.fromEntries([...byModel].filter(([, card]) => card)),
       ...(routeMindAutoScores ? { routeMindAutoScores } : {}),
       cardsByProvider: Object.fromEntries(byProvider),
-      sharedScores: Object.fromEntries([...shared].map(([id, card]) => [id, modelCard({ id }, { live: scoreOnly(card) }).scores]).filter(([, scores]) => scores)) };
+      sharedScores };
   }
   async function catalog(id, { includeCards = false } = {}) {
     const selected = await profile(id);
@@ -353,5 +374,5 @@ export function createModelService({ configuration, credentials, fetchImpl = hos
     if ((!apiKey && !hasConfiguredAuthentication(candidate?.headers)) || !baseUrl) return admitModelCapabilities(candidate);
     return capabilities({ ...candidate, baseUrl, apiKey }, signal);
   }
-  return { settings, save, create, sync, profile, routeMindProfile, catalog, cards, probe, probeEfforts, probeWire, capabilities, capabilitiesOf };
+  return { settings, save, create, sync, profile, selectRouteMindProfile, catalog, cards, probe, probeEfforts, probeWire, capabilities, capabilitiesOf };
 }

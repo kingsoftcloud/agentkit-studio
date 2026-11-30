@@ -11,7 +11,7 @@ const ABILITY_LABELS = { tools: '工具调用', reasoning: '推理', vision: '�
 const ABILITY_HINTS = { tools: '可在 Agent 中调用工具', reasoning: '目录声明了可调的推理档位', vision: '接受图片输入', video: '接受视频输入' };
 
 /** The same non-interactive score bars fit the DSH model menu and catalog. */
-export function renderModelScoreBars(h, scores, dimensions = SCORE_DIMENSIONS.slice(0, 2)) {
+export function renderModelScoreBars(h, scores, dimensions = (scores?.dimensions ?? SCORE_DIMENSIONS).slice(0, 2)) {
   const values = dimensions.filter(([key]) => Number.isFinite(scores?.values?.[key]));
   if (!values.length) return null;
   return h('span', { 'data-studio-model-score-bars': true, title: scores.source,
@@ -75,10 +75,22 @@ export function renderRadar(h, values, dimensions = SCORE_DIMENSIONS) {
 }
 
 export function renderProfileScores(h, card) {
-  if (!card?.scores) return null;
+  const scores = card?.scores;
+  if (!scores) return null;
   return h('section', { className: 'ms-card-scores', 'aria-label': '模型维度评分' },
-    renderRadar(h, card.scores.values),
-    h('p', { className: 'ms-card-note' }, card.scores.source));
+    scores.values ? h('div', null,
+      renderRadar(h, scores.values, scores.dimensions),
+      h('p', { className: 'ms-card-note' }, scores.source + (scores.measuredAt ? ' · ' + scores.measuredAt : ''))) : null,
+    scores.lobe?.length ? h('div', null,
+      h('h4', { className: 'ms-card-heading' }, 'Lobe Eval 真实任务'),
+      scores.lobe.map(item => h('div', { key: item.effort },
+        h('p', { className: 'ms-card-note' },
+          `思考档位 ${item.effort} · 三次全通过 ${item.values.pass3.toFixed(1)}% · 单次通过 ${item.values.pass1.toFixed(1)}%`))),
+      h('a', { href: scores.lobe[0].url, target: '_blank', rel: 'noopener noreferrer', className: 'ms-card-note' },
+        `30 道任务 · ${scores.lobe[0].measuredAt} · 评测来源`)) : null,
+    scores.references?.length ? h('details', null, h('summary', { className: 'ms-card-note' }, 'RouteMind 公开评测参考'),
+      h('ul', { className: 'ms-card-note' }, scores.references.map((item, index) => h('li', { key: index },
+        `${item.label} ${item.value} · ${item.benchmark} · ${item.modelVersion}${item.versionUnverified ? '（端点版本待核实）' : ''}`)))) : null);
 }
 
 function section(h, title, ...children) {
@@ -102,8 +114,7 @@ export function renderModelPreview(h, Tag, card) {
     card.abilities?.length ? h('div', { className: 'ms-card-summary' },
       card.abilities.map(ability => h(Tag, { key: ability, tone: 'neutral' }, ABILITY_LABELS[ability]))) : null,
     card.contextWindow ? h('p', { className: 'ms-card-note' }, `上下文 ${formatTokens(card.contextWindow)} tokens`) : null,
-    card.scores ? h('div', null, renderRadar(h, card.scores.values),
-      h('p', { className: 'ms-card-note' }, card.scores.live ? 'RouteMind 网关评分' : 'Studio 任务样本相对评分')) : null,
+    renderProfileScores(h, card),
     price ? h('p', { className: 'ms-card-note' }, `${price} · 每百万 tokens 输入 / 输出`) : null);
 }
 
@@ -115,11 +126,7 @@ export function renderModelCardDetails(h, card, multiplier) {
   return h('div', { className: 'ms-card-body' },
       h('p', { className: 'ms-card-intro' }, card.intro),
       card.category === 'chat' ? section(h, '评分',
-        scores ? h('div', { className: 'ms-card-scores' },
-          renderRadar(h, scores.values),
-          h('p', { className: 'ms-card-note' },
-            `${scores.source}${scores.measuredAt ? `，${scores.measuredAt}` : ''}。${scores.live ? '显示网关返回的评分（0–100）。' : '分数表示模型在这组参考样本中的相对位置（0–100）。'}`),
-        ) : h('p', { className: 'ms-card-note' }, '暂无评分数据。')) : null,
+        scores ? renderProfileScores(h, card) : h('p', { className: 'ms-card-note' }, '暂无评分数据。')) : null,
       card.contextWindow || card.maxOutputTokens ? section(h, '上下文', h('dl', { className: 'ms-card-facts' },
         card.contextWindow ? row(h, '上下文长度', `${formatTokens(card.contextWindow)} tokens`) : null,
         card.maxOutputTokens ? row(h, '最大输出', `${formatTokens(card.maxOutputTokens)} tokens`) : null)) : null,
