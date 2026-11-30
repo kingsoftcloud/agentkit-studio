@@ -744,7 +744,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
                 ? { nativeHostToolHandler: resources.nativeHostToolHandler } : {}),
               ...(runtime === 'native-engine' && resources.nativeHostReceiptHandler
                 ? { nativeHostReceiptHandler: resources.nativeHostReceiptHandler } : {}),
-              ...(serviceOwnsModel ? { agentToolPolicy: resources.nativeAgentPolicy,
+              ...(serviceOwnsModel ? { agentToolPolicy: resources.nativeAgentPolicy, childRoles: resources.nativeChildRoles,
                 requestPolicyApproval: typeof requestNativeApproval === 'function' && toolAgent
                   ? info => requestNativeApproval(toolAgent, info) : undefined } : {}),
               ...(managedApproval ? {

@@ -61,13 +61,14 @@ export async function fetchEngineServiceView(endpoint, token, sha256, fetchImpl 
 /** Host-side network transport for agentkit.engine/v1. */
 export function connectEngineService({ endpoint, token, sessionId, runId, onApproveTool, onCallTool, onReadToolReceipt, onVerifyGoal,
   onReadContext, onInvokeHook,
-  requiredToolPolicy, requiredToolEffects, observeOnly = false, runSignal, fetchImpl = fetch }) {
+  requiredToolPolicy, requiredToolEffects, childRoles, observeOnly = false, runSignal, fetchImpl = fetch }) {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) throw new Error('engine_service_binding_invalid');
   const root = engineServiceEndpoint(endpoint, token) + '/v1/sessions/' + sessionId + '/';
   const lifetime = new AbortController();
   const attachment = runSignal ? AbortSignal.any([lifetime.signal, runSignal]) : lifetime.signal;
   let poll, initializing;
   const initialization = { protocolVersions: [ENGINE_PROTOCOL], host: { name: 'agentkit-studio', ...(observeOnly ? { observeOnly } : {}) },
+    ...(childRoles?.length ? { childRoles } : {}),
     services: { approvals: Boolean(onApproveTool), durableApprovals: Boolean(onApproveTool), tools: Boolean(onCallTool),
       ...(requiredToolEffects ? { toolEffects: 'agentkit.engine-host-tool-effect/v1' } : {}),
       ...(onReadToolReceipt ? { toolReceipts: ENGINE_TOOL_RECEIPT } : {}),
@@ -136,6 +137,9 @@ export function connectEngineService({ endpoint, token, sessionId, runId, onAppr
   function initialize(reattaching = false) {
     initializing ??= (reattaching ? rpc('initialize', initialization, attachment)
       : exchange('initialize', initialization)).then(result => {
+      if (childRoles?.length && result.capabilities?.sessionChildRoles !== 'agentkit.session-child-roles/v1')
+        throw Object.assign(new Error('当前 Harness 服务不支持 Studio 已配置的子任务角色，请升级插件。'),
+          { code: 'NATIVE_ENGINE_CHILD_ROLES_UNAVAILABLE' });
       if (requiredToolPolicy && (result.capabilities?.toolPolicy !== requiredToolPolicy
         || result.capabilities?.approvals !== 'durable'))
         throw Object.assign(new Error('当前 Harness 服务不支持该 Agent 的工具审批规则。'),
