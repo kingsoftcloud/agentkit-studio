@@ -133,6 +133,51 @@ test('managed KSXC renders a typed stream rejection without echoing the upstream
   } finally { release(); }
 });
 
+test('closing a KSXC stream early cancels exactly the invocation Studio sent', async () => {
+  for (const abortBeforeClose of [false, true]) {
+    const sessionId = `cancel-before-completion-${abortBeforeClose}`;
+    const release = bindDshAgentRoute(sessionId, { agentId: 'ar-ksxc', runtime: 'ksxc', source: 'agentengine-managed-runtime' });
+    const controller = new AbortController();
+    const actions = [];
+    let request;
+    try {
+      const adapter = createDshRuntimeAdapter({ cloudClient: {
+        async streamAction(action, body) {
+          assert.equal(action, 'RunAgent');
+          request = body;
+          return { body: new Response('data: {"type":"response.output_text.delta","delta":"partial"}\n\n').body };
+        },
+        async action(name, body, { signal }) {
+          assert.equal(signal.aborted, false);
+          actions.push([name, body]);
+        },
+      } });
+      const chunks = adapter.stream({ sessionId, signal: controller.signal, messages: [{ role: 'user', content: '继续' }] });
+      await chunks.next();
+      if (abortBeforeClose) controller.abort();
+      await chunks.return();
+      assert.match(request.InvocationId, /^[0-9a-f-]{36}$/);
+      assert.deepEqual(actions, [['CancelRun', { AgentId: 'ar-ksxc', SessionId: sessionId, InvocationId: request.InvocationId }]]);
+    } finally { release(); }
+  }
+});
+
+test('closing a KSXC stream after the terminal event does not cancel the completed run', async () => {
+  const sessionId = 'settled-ksxc-iteration';
+  const release = bindDshAgentRoute(sessionId, { agentId: 'ar-ksxc', runtime: 'ksxc', source: 'agentengine-managed-runtime' });
+  let cancellations = 0;
+  try {
+    const adapter = createDshRuntimeAdapter({ cloudClient: {
+      streamAction: async () => ({ body: new Response('data: {"type":"response.completed"}\n\n').body }),
+      action: async () => { cancellations += 1; },
+    } });
+    const chunks = adapter.stream({ sessionId, messages: [{ role: 'user', content: '你好' }] });
+    assert.equal((await chunks.next()).value.type, 'finish');
+    await chunks.return();
+    assert.equal(cancellations, 0);
+  } finally { release(); }
+});
+
 test('identical text in different cloud content parts is not deduplicated', async () => {
   const chunks = await project([
     { type: 'response.output_text.delta', item_id: 'one', content_index: 0, delta: '相同' },

@@ -858,7 +858,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       }
       if (!cloudClient || typeof cloudClient.streamAction !== 'function') throw new Error('AgentEngine cloud runtime is unavailable');
       const sessionId = String(options.sessionId || '');
-      const invocationId = String(options.invocationId || options.runId || '').trim();
+      const invocationId = String(options.invocationId || options.runId || '').trim() || randomUUID();
       // When Studio itself calls the deployed RunAgent endpoint, carry the
       // business caller explicitly. Platform credentials authenticate the
       // API caller; this field identifies the business subject for MCP.
@@ -913,20 +913,37 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
         }
       }
       const toolRecorder = runtime === 'ksxc' || routed?.source === 'agentengine-managed-runtime' ? createResponsesToolRecorder(toolAgent?.session) : null;
+      let dispatched = false, streamOpened = false, terminal = false, cancellation;
+      const cancelCloudRun = () => {
+        if (!dispatched || terminal || typeof cloudClient.action !== 'function') return;
+        cancellation ??= Promise.resolve().then(() => cloudClient.action('CancelRun', {
+          AgentId: agentId, SessionId: sessionId, InvocationId: invocationId,
+        }, { signal: AbortSignal.timeout(5000) })).catch(() => {});
+        return cancellation;
+      };
+      const onAbort = () => { void cancelCloudRun(); };
       try {
+        options.signal?.throwIfAborted();
+        dispatched = true;
+        options.signal?.addEventListener('abort', onAbort, { once: true });
         const upstream = await cloudClient.streamAction('RunAgent', {
           AgentId: agentId,
           SessionId: sessionId,
           Messages: cloudMessages,
           Stream: true,
           ApiFormat: 'responses',
-          ...(invocationId ? { InvocationId: invocationId } : {}),
+          InvocationId: invocationId,
           ...(businessUserId ? { UserId: businessUserId } : {}),
           ...(runtime === 'ksxc' && options.studioSelectedModel && options.provider === 'agentkit-studio-cloud'
             ? { Model: options.studioSelectedModel } : {}),
         }, { signal: options.signal });
+        streamOpened = true;
         let assistantText = '';
-        for await (const frame of cloudFrames(upstream.body, options.signal, { onEvent: toolRecorder?.observe, runtime })) {
+        const onEvent = event => {
+          terminal ||= /^(?:response\.(?:completed|failed|error|incomplete|cancel(?:ed|led))|error)$/i.test(event?.type || event?.event || '');
+          return toolRecorder?.observe(event);
+        };
+        for await (const frame of cloudFrames(upstream.body, options.signal, { onEvent, runtime })) {
           if (frame?.type === 'text-delta') assistantText += String(frame.text || '');
           yield frame;
         }
@@ -959,19 +976,14 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
             return;
           }
         }
-        if (options.signal?.aborted && typeof cloudClient.action === 'function') {
-          // Closing the local SSE is not a cloud cancellation. Send the
-          // explicit Server control action after the upstream stream is
-          // aborted; cancellation is best-effort because the original
-          // cancellation must still surface as CLOUD_RUN_CANCELLED.
-          await cloudClient.action('CancelRun', {
-            AgentId: agentId,
-            SessionId: sessionId,
-            ...(invocationId ? { InvocationId: invocationId } : {}),
-          }).catch(() => {});
-        }
         throw error;
-      } finally { toolRecorder?.close(); }
+      } finally {
+        options.signal?.removeEventListener('abort', onAbort);
+        toolRecorder?.close();
+        // DSH can close an iterator without throwing. Cancel the exact remote
+        // invocation on early exit, and leave settled runs alone.
+        if (streamOpened || options.signal?.aborted) await (cancellation ?? cancelCloudRun());
+      }
     },
   };
   if (bridge) {
