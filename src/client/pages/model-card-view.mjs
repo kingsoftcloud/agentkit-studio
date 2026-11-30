@@ -81,13 +81,6 @@ export function renderProfileScores(h, card) {
     scores.values ? h('div', null,
       renderRadar(h, scores.values, scores.dimensions),
       h('p', { className: 'ms-card-note' }, scores.source + (scores.measuredAt ? ' · ' + scores.measuredAt : ''))) : null,
-    scores.lobe?.length ? h('div', null,
-      h('h4', { className: 'ms-card-heading' }, 'Lobe Eval 真实任务'),
-      scores.lobe.map(item => h('div', { key: item.effort },
-        h('p', { className: 'ms-card-note' },
-          `思考档位 ${item.effort} · 三次全通过 ${item.values.pass3.toFixed(1)}% · 单次通过 ${item.values.pass1.toFixed(1)}%`))),
-      h('a', { href: scores.lobe[0].url, target: '_blank', rel: 'noopener noreferrer', className: 'ms-card-note' },
-        `30 道任务 · ${scores.lobe[0].measuredAt} · 评测来源`)) : null,
     scores.references?.length ? h('details', null, h('summary', { className: 'ms-card-note' }, 'RouteMind 公开评测参考'),
       h('ul', { className: 'ms-card-note' }, scores.references.map((item, index) => h('li', { key: index },
         `${item.label} ${item.value} · ${item.benchmark} · ${item.modelVersion}${item.versionUnverified ? '（端点版本待核实）' : ''}`)))) : null);

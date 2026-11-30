@@ -1,4 +1,3 @@
-import { lobeEvalScores } from './lobe-eval-scores.mjs';
 import { modelCatalogLimits } from './model-capabilities.mjs';
 import { inputModalities } from './model-input.mjs';
 
@@ -182,19 +181,18 @@ const DIMENSIONS = [
 
 /** Scores for one model: live RouteMind first, then the built-in snapshot. */
 export function modelScores(id, live, benchmarkScores) {
-  const lobe = lobeEvalScores(id);
-  if (benchmarkScores) return { ...benchmarkScores, lobe };
+  if (benchmarkScores) return benchmarkScores;
   const fromLive = live?.scores;
   const values = Object.fromEntries(DIMENSIONS.map(([key]) => {
     const value = fromLive?.[key];
     return [key, Number.isFinite(value) && value >= 0 && value <= 100 ? value : null];
   }));
   if (Object.values(values).some(value => value !== null)) {
-    return { source: 'RouteMind 网关实测', measuredAt: null, live: true, values, lobe };
+    return { source: 'RouteMind 网关实测', measuredAt: null, live: true, values };
   }
   const snapshot = Object.hasOwn(SCORE_SNAPSHOT.models, id) ? SCORE_SNAPSHOT.models[id] : null;
-  if (!snapshot) return lobe.length ? { source: lobe[0].source, values: null, lobe } : null;
-  return { source: SCORE_SNAPSHOT.source, measuredAt: SCORE_SNAPSHOT.measuredAt, live: false, lobe,
+  if (!snapshot) return null;
+  return { source: SCORE_SNAPSHOT.source, measuredAt: SCORE_SNAPSHOT.measuredAt, live: false,
     values: Object.fromEntries(DIMENSIONS.map(([key]) => [key, typeof snapshot[key] === 'number' ? snapshot[key] : null])) };
 }
 
