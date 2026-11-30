@@ -38,8 +38,8 @@ export async function selectRouteMindModel({ input, signal, gateway, profiles, r
 
   const serialized = JSON.stringify([input.messages ?? input.input ?? [], input.instructions ?? '', input.tools ?? []]);
   const output = input.max_completion_tokens ?? input.max_output_tokens ?? input.max_tokens;
-  const payload = { currency: 'CNY', candidateIds: [...byModel.keys()].sort().slice(0, 128),
-    minimumScores: input.tools?.length ? { toolUse: 55 } : { toolAssistedReasoning: 40 },
+  const payload = { candidateIds: [...byModel.keys()].sort().slice(0, 128),
+    hasTools: Array.isArray(input.tools) && input.tools.length > 0,
     estimatedTokens: { input: Math.max(1, Math.ceil(serialized.length / 3)),
       output: Number.isSafeInteger(output) && output > 0 ? output : 2048 } };
 

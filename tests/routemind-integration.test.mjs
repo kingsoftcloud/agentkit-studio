@@ -93,10 +93,10 @@ test('Auto routes a real proxy request to only an admitted StarFlow model', asyn
   });
   const proxy = await createAuthenticatedModelProxy({ profileFor: async () => ({}), selectProfile: models.selectRouteMindProfile, fetchImpl });
   t.after(() => proxy.close());
-  const send = (token = proxy.apiKey) => fetch(proxy.baseUrl + '/chat/completions', {
+  const send = (token = proxy.apiKey, withTools = true) => fetch(proxy.baseUrl + '/chat/completions', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
     body: JSON.stringify({ model: 'auto', max_tokens: 100, messages: [{ role: 'user', content: 'PRIVATE_PROMPT' }],
-      tools: [{ type: 'function', function: { name: 'PRIVATE_TOOL' } }] }),
+      ...(withTools ? { tools: [{ type: 'function', function: { name: 'PRIVATE_TOOL' } }] } : {}) }),
   });
   assert.equal((await send('invalid')).status, 401);
   assert.equal(calls.length, 0);
@@ -108,13 +108,15 @@ test('Auto routes a real proxy request to only an admitted StarFlow model', asyn
   assert.equal(decision[1].headers.Authorization, 'Bearer route-only');
   const request = JSON.parse(decision[1].body);
   assert.deepEqual(request.candidateIds, ['glm-5.2', 'glm-5.3-flash']);
-  assert.deepEqual(request.minimumScores, { toolUse: 55 });
+  assert.deepEqual(Object.keys(request).sort(), ['candidateIds', 'estimatedTokens', 'hasTools']);
+  assert.equal(request.hasTools, true);
   assert.equal(request.estimatedTokens.output, 100);
   assert.doesNotMatch(decision[1].body, /PRIVATE_PROMPT|PRIVATE_TOOL|starflow-only/);
   assert.equal(inference[1].headers.Authorization, 'Bearer starflow-only');
   assert.equal(JSON.parse(inference[1].body).model, 'glm-5.3-flash');
   selection = 'deepseek-flash';
-  const rejected = await send();
+  const rejected = await send(proxy.apiKey, false);
+  assert.equal(JSON.parse(calls.at(-1)[1].body).hasTools, false);
   assert.equal(rejected.status, 502);
   assert.equal((await rejected.json()).error.code, 'ROUTEMIND_DECISION_INVALID');
   assert.equal(calls.filter(([url]) => url.endsWith('/chat/completions')).length, 1);
