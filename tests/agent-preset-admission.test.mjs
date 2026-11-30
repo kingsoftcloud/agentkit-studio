@@ -989,7 +989,11 @@ test('the cloud bridge sends CancelRun after an aborted upstream stream', async 
   await new Promise(resolve => setImmediate(resolve));
   controller.abort();
   await assert.rejects(pending, error => error.code === 'CLOUD_RUN_CANCELLED');
-  assert.deepEqual(cancelled, ['CancelRun', { AgentId: 'agent-1', SessionId: 'cloud-session-1', InvocationId: 'invocation-1' }]);
+  const [action, params, options] = cancelled;
+  assert.equal(action, 'CancelRun');
+  assert.deepEqual(params, { AgentId: 'agent-1', SessionId: 'cloud-session-1', InvocationId: 'invocation-1' });
+  assert.ok(options.signal instanceof AbortSignal);
+  assert.equal(options.signal.aborted, false);
 });
 
 test('concurrent resource admission registers a frozen preset once; failure permits retry', async () => {
