@@ -1290,3 +1290,25 @@ test('desktop workspace commands run confined and request approval for explicit 
   assert.equal(existsSync(join(f.cwd, 'escalated.txt')), false);
   assert.equal(events.findLast(chunk => chunk.type === 'text')?.text, 'Done.');
 });
+
+test('custom roles are bound to the authenticated engine session and require a compatible worker', async () => {
+  const { connectEngineService } = await import('../src/providers/engine-service-client.mjs');
+  const roles = [{ name: 'reviewer', instructions: 'Review.', tools: ['read_workspace_file'] }];
+  let supported = true;
+  const engine = connectEngineService({
+    endpoint: 'http://127.0.0.1:8787', token: 'fixture-engine-service-token', sessionId: 'fixture',
+    childRoles: roles, fetchImpl: async (_url, request) => {
+      const frame = JSON.parse(request.body);
+      assert.equal(frame.method, 'initialize');
+      assert.deepEqual(frame.params.childRoles, roles);
+      return Response.json({ jsonrpc: '2.0', id: frame.id, result: {
+        capabilities: supported ? { sessionChildRoles: 'agentkit.session-child-roles/v1' } : {},
+      } });
+    },
+  });
+  try {
+    await engine.initialize();
+    supported = false;
+    await assert.rejects(engine.initialize(), { code: 'NATIVE_ENGINE_CHILD_ROLES_UNAVAILABLE' });
+  } finally { await engine.close(); }
+});
