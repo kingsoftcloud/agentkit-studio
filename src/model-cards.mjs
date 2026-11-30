@@ -158,7 +158,7 @@ export function formatTokens(value) {
  * Live RouteMind data replaces this when a gateway is configured.
  */
 export const SCORE_SNAPSHOT = Object.freeze({
-  source: 'Studio + StarOrigin Harness 参考样本（5 道编程题，每题单次运行。速度和性价比按做对的题计算）',
+  source: 'Studio + StarOrigin Harness 样本相对分（5 道编程题，每题单次运行。速度和性价比按做对的题计算）',
   measuredAt: '2026-11-25',
   models: Object.freeze({
     'mimo-v2.6-pro': Object.freeze({ agentic: 100.0, speed: 40.0, cost: 80.0, cache: 20.0, stability: null, intelligence: null }),
@@ -181,7 +181,10 @@ const DIMENSIONS = [
 
 /** Scores for one model: live RouteMind first, then the built-in snapshot. */
 export function modelScores(id, live, benchmarkScores) {
-  if (benchmarkScores) return benchmarkScores;
+  if (benchmarkScores) {
+    const summary = modelScores(id, live);
+    return summary ? { ...benchmarkScores, summary } : benchmarkScores;
+  }
   const fromLive = live?.scores;
   const values = Object.fromEntries(DIMENSIONS.map(([key]) => {
     const value = fromLive?.[key];

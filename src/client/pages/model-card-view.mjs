@@ -30,6 +30,10 @@ export function renderModelScoreBars(h, scores, dimensions = (scores?.dimensions
   }));
 }
 
+export function renderModelPerformanceBars(h, scores) {
+  return renderModelScoreBars(h, scores?.summary ?? scores, SCORE_DIMENSIONS.slice(0, 2));
+}
+
 /** Inline summary for a catalog row. */
 export function renderModelCardSummary(h, Tag, card, multiplier) {
   if (!card) return null;
@@ -81,6 +85,7 @@ export function renderProfileScores(h, card) {
     scores.values ? h('div', null,
       renderRadar(h, scores.values, scores.dimensions),
       h('p', { className: 'ms-card-note' }, scores.source + (scores.measuredAt ? ' · ' + scores.measuredAt : ''))) : null,
+    scores.summary ? renderModelPerformanceBars(h, scores.summary) : null,
     scores.references?.length ? h('details', null, h('summary', { className: 'ms-card-note' }, 'RouteMind 公开评测参考'),
       h('ul', { className: 'ms-card-note' }, scores.references.map((item, index) => h('li', { key: index },
         `${item.label} ${item.value} · ${item.benchmark} · ${item.modelVersion}${item.versionUnverified ? '（端点版本待核实）' : ''}`)))) : null);
