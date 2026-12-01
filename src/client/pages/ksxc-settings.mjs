@@ -151,7 +151,7 @@ export function createKsxcSettings({ React, hostRemote, window }) {
             h('strong', null, '等待 WPS 授权'),
             h('div', { className: 'af-row-desc' }, '请在浏览器中完成授权，完成后会自动连接。'))),
         h('div', { className: 'af-ksxc-authorization-actions' },
-          h('a', { className: 'af-btn af-ksxc-authorization-link', href: pending.url, target: '_blank',
+          h('a', { className: 'af-btn af-ksxc-authorization-link', 'data-variant': 'primary', href: pending.url, target: '_blank',
             rel: 'noopener noreferrer', onClick: () => setAuthorizationOpened(true) },
           h('span', { 'aria-hidden': true }, '↗'), authorizationOpened ? '重新打开授权页' : '打开授权页'),
           Button({ variant: 'ghost', onClick: () => { setError(''); setPending(null); } }, '取消'))) })

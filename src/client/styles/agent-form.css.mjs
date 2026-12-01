@@ -56,8 +56,8 @@ export default String.raw`
 .af-ksxc-authorization-status { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .af-ksxc-authorization-status .af-spinner { flex: none; width: 20px; height: 20px; border-color: #3978ed; border-right-color: transparent; }
 .af-ksxc-authorization-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.af-btn.af-ksxc-authorization-link { gap: 6px; border-color: transparent; background: #1761df; color: #fff; text-decoration: none; }
-.af-btn.af-ksxc-authorization-link:hover { background: #124fb8; }
+.af-ksxc-authorization-link { --dsw-alias-button-primary-fill: #1761df; --dsw-alias-button-primary-hover: #124fb8; --dsw-alias-label-primary-foreground: #fff; text-decoration: none; }
+.af-ksxc-authorization-actions .af-btn:focus-visible { outline: 2px solid #3978ed; outline-offset: 2px; }
 .af-progress { height: 4px; border-radius: 2px; background: var(--dsw-alias-bg-module-platform, var(--dsw-alias-bg-layer-2,#f4f5f6)); overflow: hidden; }
 .af-progress-bar { height: 100%; background: var(--dsw-alias-button-primary-fill,#0b0b0d); transition: width .2s ease; }
 .af-progress[data-indeterminate] .af-progress-bar { width: 100% !important; background-image: linear-gradient(90deg, transparent 0, var(--dsw-alias-button-primary-fill,#0b0b0d) 50%, transparent 100%); background-size: 32px 100%; animation: af-progress-stripe .8s linear infinite; }
