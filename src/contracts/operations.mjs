@@ -157,6 +157,8 @@ export const STUDIO_OPERATION_IDS = /* @__PURE__ */ Object.freeze(/** @type {con
   "deployments/create",
   "deployments/prepareUpdate",
   "deployments/applyUpdate",
+  "deployments/verify",
+  "deployments/verifications",
   "deployments/list",
   "deployments/get",
   "deployments/refresh",

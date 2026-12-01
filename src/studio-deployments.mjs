@@ -15,6 +15,7 @@ import { createDeploymentAgents } from './deployment-agents.mjs';
 import { currentDeployment, pendingRollout, publicDeployment as publicRecord, verifyDeploymentRemote, verifyDeploymentIdentity,
   probeDeploymentVersion, deploymentVersionId, managedDeclaration, readyManagedDeployment, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
 import { createDeploymentRollouts } from './deployment-rollouts.mjs';
+import { createDeploymentVerification } from './deployment-verification.mjs';
 import { storageSize, deploymentStorage, admitDeploymentStorage, verifyDeploymentStorage } from './deployment-storage.mjs';
 import { validManagedMcpCredential, validateManagedResources } from './managed-resource-contract.mjs';
 import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from './ksxc-auth-env.mjs';
@@ -600,6 +601,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
   const rollouts = createDeploymentRollouts({ store, owned, detail, images, assemble, portableBundles, models, adapters, credentials, configuration, env,
     client, operations, fetchImpl, storageFactory, credentialScope, exclusive, failure, endpointFor, probeAccess });
   const agents = createDeploymentAgents({ store, build, portableBundles, configuration, credentialScope, owned, detail, endpointFor, fetchImpl });
+  const verification = createDeploymentVerification({ store, owned, detail, agents, client, configuration, fetchImpl });
   async function workbenchScope() {
     const { values } = await configuration.resolve();
     if (!values.cloudAccessKey || !values.cloudSecretKey) throw portableError('DEPLOYMENT_SCOPE_UNAVAILABLE', '尚未配置当前云端凭证');
@@ -631,6 +633,6 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     return { ...candidate, proof };
   }
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, remove, agents, get: async id => publicRecord(await owned(id)),
-    workbenchReceipts, workbenchScope, draftRestoreSource,
+    workbenchReceipts, workbenchScope, draftRestoreSource, verify: verification.verify, verifications: verification.list,
     list: async () => ({ items: (await store.list()).map(publicRecord) }) };
 }

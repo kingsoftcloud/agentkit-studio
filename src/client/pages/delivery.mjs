@@ -5,6 +5,7 @@ import { consumeOperationsFocus } from '../operations-focus.mjs';
 import { createKsxcCloudAuthForm, emptyKsxcCredentials, ksxcCredentialFields } from '../components/ksxc-credentials.mjs';
 import { beginCloudWpsLogin, pollCloudWpsLogin } from '../components/ksxc-wps-login.mjs';
 import { KSXC_ENV_AUTH } from '../../ksxc-auth-env.mjs';
+import { createDeploymentVerificationPanel } from './deployment-verification.mjs';
 
 /**
  * Deployments always run on the platform's default persistent volume.
@@ -29,12 +30,14 @@ const SPEC_GROUPS = [
 ];
 
 export function createDeliveryPages({
-  ui: { React: { createElement: h, useEffect, useRef, useState, Fragment }, Menu, MenuItemButton, Pill, StudioPageTabs, SectionHeading, EmptyState, BRAND = DEFAULT_BRAND, RUNTIME_LABELS = DEFAULT_RUNTIME_LABELS },
+  ui: { React: { createElement: h, useEffect, useRef, useState, Fragment }, Menu, MenuItemButton, Pill, StudioPageTabs, SectionHeading, EmptyState, ResourceDialog, BRAND = DEFAULT_BRAND, RUNTIME_LABELS = DEFAULT_RUNTIME_LABELS },
   hostRemote, actions, window = globalThis.window, document = globalThis.document, setInterval = globalThis.setInterval, clearInterval = globalThis.clearInterval
 }) {
   const React = { createElement: h, useEffect, useState, Fragment };
   const { Section: FormSection, Row: FormRow, Field, Select, Input, Button, Note: FormNote, Collapsible, Summary, Switch } = createFormKit({ React });
   const KsxcCloudAuthForm = createKsxcCloudAuthForm({ React, hostRemote });
+  const DeploymentVerification = ResourceDialog && hostRemote.verifyDeployment && hostRemote.deploymentVerifications
+    ? createDeploymentVerificationPanel({ ui: { React: { ...React, useRef }, ResourceDialog }, hostRemote }) : null;
   const Row = ({ help, title, ...props }, ...children) => FormRow({ ...props, title: help ? h('span', { title: help }, title) : title, className: 'af-row studio-srow' }, ...children);
   const Note = (props, ...children) => FormNote({ title: children.every(child => typeof child === 'string') ? children.join('') : undefined, ...props }, ...children);
   const Section = ({ number, done, current, panel = true, help, ...props }, ...children) => FormSection({ ...props,
@@ -295,6 +298,9 @@ export function createDeliveryPages({
                 record.state !== 'DELETED' ? h(Fragment, null,
                   Button({ size: 'sm', variant: 'ghost', disabled: busy, onClick: () => action(record, record.cloudAgentId ? 'refresh' : 'reconcile') }, record.cloudAgentId ? '刷新状态' : '核对创建结果'),
                   ['READY', 'AVAILABLE_UPDATING'].includes(record.state) ? Button({ size: 'sm', variant: 'ghost', disabled: busy, onClick: () => actions.bindAgent?.(record.cloudAgentId) }, '开始对话') : null) : null,
+                DeploymentVerification && record.state === 'READY' && record.agentId === agentId && record.deploymentType === 'ManagedRuntime'
+                  && record.runtime === 'dsh-native' && record.versionId && (!guidedId || record.buildId === selectedBuild)
+                  ? h(DeploymentVerification, { key: JSON.stringify([record.id, record.versionId, record.buildId]), record, disabled: busy }) : null,
                 MoreMenu({ id: record.id, open: recordMenu === record.id, onToggle: () => setRecordMenu(recordMenu === record.id ? '' : record.id), onClose: () => setRecordMenu('') },
                   MenuAction({ 'aria-expanded': Boolean(details[record.id]), onClick: () => setDetails(previous => ({ ...previous, [record.id]: !previous[record.id] })) }, details[record.id] ? '收起详情' : '详情'),
                   record.state !== 'DELETED' ? h(Fragment, null,

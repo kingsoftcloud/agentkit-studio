@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCloudDraftRestore } from '../src/client/pages/cloud-draft-restore.mjs';
 import { createCloudSessionTurns } from '../src/client/pages/cloud-session-turns.mjs';
+import { createDeploymentVerificationPanel } from '../src/client/pages/deployment-verification.mjs';
 
 function mount(create, hostRemote, props, options = {}) {
   let cursor, dirty = true, tree;
@@ -41,6 +42,39 @@ function mount(create, hostRemote, props, options = {}) {
     contains: value => visit(tree).some(node => node.children.includes(value)),
   };
 }
+
+test('business verification submits the selected deployment version once and retains an unconfirmed run', async () => {
+  const record = { id: 'dep-selected', cloudAgentId: 'ar-selected', buildId: 'build-selected', versionId: 'local-v2', environment: 'production' };
+  const pending = { id: 'verify-current', deploymentId: record.id, cloudAgentId: record.cloudAgentId,
+    buildId: record.buildId, deploymentVersion: record.versionId, current: false, status: 'unconfirmed', versionId: 'platform-v2', runId: 'runtime-response' };
+  let resolveRun;
+  const response = new Promise(resolve => { resolveRun = resolve; }), reads = [], writes = [];
+  const view = mount(createDeploymentVerificationPanel, {
+    deploymentVerifications: async id => { reads.push(id); return { items: [{ ...pending, deploymentId: 'foreign' }] }; },
+    verifyDeployment: (input, signal) => { writes.push({ input, signal }); return response; },
+  }, { record });
+  await view.settle();
+  await view.button('业务验证').props.onClick(); await view.settle();
+  assert.deepEqual(reads, [record.id]);
+  assert.equal(view.contains('runtime-response'), false);
+  assert.equal(view.button('开始一次验证').props.disabled, true);
+  const [input, expected] = view.elements().filter(node => node.type === 'textarea');
+  input.props.onChange({ target: { value: '待测问题' } });
+  expected.props.onChange({ target: { value: '固定答案' } });
+  await view.settle();
+  const { onSubmit } = view.elements().find(node => node.type === 'form').props;
+  const run = onSubmit({ preventDefault() {} });
+  await onSubmit({ preventDefault() {} });
+  assert.equal(writes.length, 1);
+  const { idempotencyKey, ...request } = writes[0].input;
+  assert.match(idempotencyKey, /^studio-verification-[0-9a-f-]{36}$/);
+  assert.deepEqual(request, { deploymentId: record.id, buildId: record.buildId, deploymentVersion: 'local-v2', input: '待测问题', expectedOutput: '固定答案' });
+  resolveRun(pending);
+  await run; await view.settle();
+  assert.equal(view.contains('结果待核对'), true);
+  assert.equal(view.contains('runtime-response'), true);
+  assert.equal(view.elements().some(node => node.children.some(child => typeof child === 'string' && child.includes('当前版本 ·'))), false);
+});
 
 test('cloud runs list each page’s latest Turn first and search only loaded Session and Turn IDs', async () => {
   const agentId = 'ar-cloud-123';

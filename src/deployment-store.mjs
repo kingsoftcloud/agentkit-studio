@@ -1,10 +1,11 @@
 /** Durable intent and single-attempt claims. No credentials or API responses. */
 import * as nodeFs from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { sha256, portableError } from './portable-resources.mjs';
 
 const valid = id => /^dep_[a-f0-9]{32}$/.test(id || '');
+const validVerification = id => /^verify_[a-f0-9]{32}$/.test(id || '');
 const withoutCredentials = ({ managedEnvironment, ...plan }) => plan;
 const intentFingerprint = ({ resourceCounts, ...plan }) => sha256(JSON.stringify(plan));
 
@@ -120,5 +121,56 @@ export function createDeploymentStore({ storeDir, clock = Date.now, fs = nodeFs 
     catch (error) { throw storageFailure(error, '读取', storeDir); }
     return (await Promise.all(names.map(name => get(name.slice(0, -5))))).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
-  return { ready, preflight, create, get, update, claim, list };
+
+  function verificationPath(deploymentId, id, kind) {
+    if (!validVerification(id)) throw portableError('DEPLOYMENT_VERIFICATION_ID_INVALID', '业务验证标识无效');
+    return `${path(deploymentId)}.${id}.${kind}`;
+  }
+  async function readVerificationFile(deploymentId, id, kind) {
+    const file = verificationPath(deploymentId, id, kind);
+    let text;
+    try { text = await fs.readFile(file, 'utf8'); }
+    catch (error) { if (error.code === 'ENOENT') return null; throw storageFailure(error, '读取', storeDir); }
+    try {
+      const value = JSON.parse(text);
+      if (value.format !== `agentkit.deployment-verification-${kind}/v1` || value.deploymentId !== deploymentId || value.id !== id) throw Error();
+      return value;
+    } catch {
+      throw portableError('DEPLOYMENT_VERIFICATION_RECORD_CORRUPT', '本机业务验证记录损坏，请保留原记录并核对云端运行');
+    }
+  }
+  async function writeVerificationFile(deploymentId, id, kind, value) {
+    const target = verificationPath(deploymentId, id, kind);
+    const temporary = `${target}.${randomUUID()}.tmp`;
+    try {
+      await durableWrite(temporary, { ...value, format: `agentkit.deployment-verification-${kind}/v1`, deploymentId, id });
+      await fs.link(temporary, target);
+      await syncDirectory();
+      return true;
+    } catch (error) {
+      if (error.code === 'EEXIST') return false;
+      throw storageFailure(error, '写入', storeDir);
+    } finally { await fs.rm(temporary, { force: true }); }
+  }
+  async function readVerification(deploymentId, id) {
+    const intent = await readVerificationFile(deploymentId, id, 'intent');
+    if (!intent) return null;
+    const result = await readVerificationFile(deploymentId, id, 'result');
+    return { intent, result };
+  }
+  async function beginVerification(deploymentId, id, intent) {
+    return writeVerificationFile(deploymentId, id, 'intent', { ...intent, createdAt: timestamp() });
+  }
+  async function finishVerification(deploymentId, id, result) {
+    return writeVerificationFile(deploymentId, id, 'result', { ...result, completedAt: timestamp() });
+  }
+  async function listVerifications(deploymentId) {
+    const prefix = `${basename(path(deploymentId))}.`;
+    await ready;
+    const names = (await fs.readdir(storeDir)).filter(name => name.startsWith(prefix) && name.endsWith('.intent')
+      && validVerification(name.slice(prefix.length, -'.intent'.length)));
+    const attempts = await Promise.all(names.map(name => readVerification(deploymentId, name.slice(prefix.length, -'.intent'.length))));
+    return attempts.filter(Boolean).sort((left, right) => right.intent.createdAt.localeCompare(left.intent.createdAt)).slice(0, 30);
+  }
+  return { ready, preflight, create, get, update, claim, list, readVerification, beginVerification, finishVerification, listVerifications };
 }
