@@ -182,6 +182,39 @@ test('deployment verification Actions stay scoped to the Node Agent client', asy
   });
 });
 
+test('the release head is only read by the Node client with the verified IAM subaccount', async () => {
+  const requests = [];
+  const cloud = { cloudServerUrl: 'https://aicp.api.ksyun.com', cloudAccessKey: 'test-ak',
+    cloudSecretKey: 'test-sk', cloudAccountId: 'unverified', cloudUserUuid: 'forged' };
+  const options = {
+    configuration: configuration(cloud),
+    fetchImpl: async (url, init) => {
+      if (url.origin === 'https://iam.api.ksyun.com') {
+        const action = new URLSearchParams(init.body).get('Action');
+        return action === 'ListAccessKeys'
+          ? Response.json({ ListAccessKeyResult: { AccessKeyMetadata: { member: [{ AccessKeyId: 'test-ak', UserName: 'operator', Status: 'Active' }] } } })
+          : Response.json({ GetUserResult: { User: { UserName: 'operator', UserId: 'user-123', Krn: 'krn:ksc:iam::123:user/operator' } } });
+      }
+      const body = JSON.parse(init.body);
+      assert.equal(url.origin, 'https://aicp.api.ksyun.com');
+      assert.equal(url.searchParams.get('Action'), 'GetStudioReleaseHead');
+      assert.match(init.headers.Authorization, /cn-beijing-6\/aicp\/aws4_request/);
+      assert.match(init.headers.Authorization, /x-ksc-user-uuid/);
+      assert.doesNotMatch(init.body, /test-sk|forged|unverified/);
+      requests.push([body.Action, body.AgentId, init.headers['X-Ksc-Account-Id'], init.headers['X-Ksc-User-uuid']]);
+      return Response.json({ Code: 0, Data: { Contract: 'agentengine.studio-release-head/v1' } });
+    },
+  };
+  await assert.rejects(() => createAgentEngineClient(options).action('GetStudioReleaseHead', { AgentId: 'ar-target' }),
+    { code: 'ACTION_NOT_ALLOWED' });
+  await assert.rejects(() => createAgentEngineDeploymentClient(options).forAgent('ar-target').getReleaseHead(), { code: 'CLOUD_ACCOUNT_MISMATCH' });
+  assert.deepEqual(requests, []);
+  cloud.cloudAccountId = '123';
+  assert.equal((await createAgentEngineDeploymentClient(options).forAgent('ar-target').getReleaseHead()).data.Contract,
+    'agentengine.studio-release-head/v1');
+  assert.deepEqual(requests, [['GetStudioReleaseHead', 'ar-target', '123', 'user-123']]);
+});
+
 test('runtime endpoint injection rejects malformed origins and the public origin before any request', () => {
   const credentialOrigin = new URL('http://kop.test');
   credentialOrigin.username = 'fixture-user';

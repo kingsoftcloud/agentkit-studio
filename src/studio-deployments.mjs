@@ -20,7 +20,7 @@ import { storageSize, deploymentStorage, admitDeploymentStorage, verifyDeploymen
 import { validManagedMcpCredential, validateManagedResources } from './managed-resource-contract.mjs';
 import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from './ksxc-auth-env.mjs';
 import { validateKsxcCloudWpsModel, validateKsxcEnvironmentModel } from './host/services/ksxc-auth-env.mjs';
-import { readRecoverableDraft, restoreSourceUnavailable } from './agent-draft-recovery.mjs';
+import { exportReleaseDefinition, readRecoverableDraft, readReleaseRecoverableDraft, restoreSourceUnavailable } from './agent-draft-recovery.mjs';
 
 const cloudId = value => /^ar-(?!local-)[A-Za-z0-9-]+$/.test(value || '');
 const untrustedTls = error => [error, error?.cause, error?.cause?.cause].some(value => /^(?:CERT_|ERR_TLS_|UNABLE_TO_(?:GET|VERIFY)_|SELF_SIGNED_CERT|DEPTH_ZERO_SELF_SIGNED_CERT)/.test(value?.code || ''));
@@ -40,7 +40,8 @@ const transientRefreshError = error => {
 const failure = error => ({ code: untrustedTls(error) ? 'DEPLOYMENT_TLS_UNTRUSTED' : /^[A-Z][A-Z0-9_]{2,80}$/.test(error?.code || '') ? error.code : 'DEPLOYMENT_FAILED',
   message: untrustedTls(error) ? '云端入口的 TLS 证书校验失败；请检查证书链，或为 Host 配置经核验的可信 CA 后刷新' : error?.code === 'DEPLOYMENT_STORAGE_MISMATCH' ? '云端存储与所选配置不符，暂不可对话；请核对实例配置' : '操作未完成，请查看部署状态并核对云端结果；不会自动重试云端写操作',
   ...(typeof error?.requestId === 'string' && /^[a-f0-9-]{36}$/.test(error.requestId) ? { requestId: error.requestId } : {}) });
-const credentialScope = values => sha256(JSON.stringify([values.cloudServerUrl || 'https://aicp.api.ksyun.com', values.cloudRegion || 'cn-beijing-6', values.cloudCustomSource || '', values.cloudAccessKey]));
+const cloudRoute = values => [values.cloudServerUrl || 'https://aicp.api.ksyun.com', values.cloudRegion || 'cn-beijing-6', values.cloudCustomSource || ''];
+const credentialScope = values => sha256(JSON.stringify([...cloudRoute(values), values.cloudAccessKey]));
 const shapeOf = input => {
   const cpu = input?.cpu ?? 2, memoryGiB = input?.memoryGiB ?? cpu * 2;
   if (![1, 2, 4, 8, 16].includes(cpu) || ![cpu * 2, cpu * 4, cpu * 8].includes(memoryGiB)) throw portableError('DEPLOYMENT_RESOURCE_INVALID', 'CPU 和内存比例须为 1:2、1:4 或 1:8');
@@ -611,7 +612,47 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     const [scope, records] = await Promise.all([workbenchScope(), store.list()]);
     return records.filter(record => record.plan.credentialScope === scope).map(publicRecord);
   }
-  async function draftRestoreSource({ cloudAgentId, deploymentId }, signal) {
+  async function workbenchReleaseScope(signal, { forceRefresh = false } = {}) {
+    const { values } = await configuration.resolve();
+    const scope = credentialScope(values);
+    let actor, environment;
+    try {
+      actor = await client.inspectIdentity({ forceRefresh, signal });
+      if (actor.kind !== 'subaccount' || !actor.accountId || !actor.userUuid) throw restoreSourceUnavailable();
+      const bootstrap = await client.getBootstrapConfig({ region: values.cloudRegion || 'cn-beijing-6', runtime: 'dsh-native' }, { signal });
+      if (bootstrap.data?.Product !== 'agentkit-studio' || bootstrap.data.ClientType !== 'studio' || bootstrap.data.Framework !== 'dsh-native') {
+        throw restoreSourceUnavailable();
+      }
+      environment = bootstrap.data.Environment;
+      if (typeof environment !== 'string' || !environment) throw restoreSourceUnavailable();
+    } catch {
+      signal?.throwIfAborted();
+      throw restoreSourceUnavailable();
+    }
+    if (credentialScope((await configuration.resolve()).values) !== scope) throw restoreSourceUnavailable();
+    const authorityScope = sha256(JSON.stringify([cloudRoute(values), actor.accountId, actor.userUuid, environment]));
+    return { authorityScope, credentialScope: scope, accountId: actor.accountId, environment };
+  }
+  async function releaseDraftRestoreSource(cloudAgentId, signal) {
+    const scope = await workbenchReleaseScope(signal, { forceRefresh: true });
+    let release;
+    try { ({ data: release } = await client.forAgent(cloudAgentId).getReleaseHead({ signal })); }
+    catch {
+      signal?.throwIfAborted();
+      throw restoreSourceUnavailable();
+    }
+    const candidate = await readReleaseRecoverableDraft({ release, cloudAgentId, accountId: scope.accountId, environment: scope.environment, build, signal });
+    if (credentialScope((await configuration.resolve()).values) !== scope.credentialScope) throw restoreSourceUnavailable();
+    signal?.throwIfAborted();
+    const source = { ...candidate.source, authorityScope: scope.authorityScope };
+    const proof = createHmac('sha256', previewKey).update(JSON.stringify([scope.credentialScope, source, candidate.definition.metadata.id])).digest('hex');
+    return { ...candidate, source, proof };
+  }
+  async function draftRestoreSource({ cloudAgentId, deploymentId, source }, signal) {
+    if (source === 'release' && deploymentId === undefined && typeof cloudAgentId === 'string' && cloudId(cloudAgentId)) {
+      return releaseDraftRestoreSource(cloudAgentId, signal);
+    }
+    if (source !== undefined) throw restoreSourceUnavailable();
     if (!cloudId(cloudAgentId) || !/^dep_[a-f0-9]{32}$/.test(deploymentId || '')) throw restoreSourceUnavailable();
     let record, remote;
     try {
@@ -632,7 +673,20 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     ])).digest('hex');
     return { ...candidate, proof };
   }
+  async function releaseDefinition({ cloudAgentId, deploymentId, buildId, cloudVersionId, manifestSha256 }, signal) {
+    const candidate = await draftRestoreSource({ cloudAgentId, deploymentId }, signal);
+    if (candidate.source.buildId !== buildId || candidate.source.cloudVersionId !== cloudVersionId
+      || candidate.manifestSha256 !== manifestSha256 || candidate.definition.spec.runtime.type !== 'dsh-native') throw restoreSourceUnavailable();
+    const record = await owned(deploymentId);
+    const actor = await client.inspectIdentity({ forceRefresh: true, signal });
+    if (actor.kind !== 'subaccount' || actor.accountId !== record.plan.identity?.accountId || actor.userUuid !== record.plan.identity?.userUuid) {
+      throw restoreSourceUnavailable();
+    }
+    signal?.throwIfAborted();
+    const { DefinitionJson, DefinitionSha256, BuildId } = exportReleaseDefinition(candidate.definition, buildId);
+    return { CandidateAgentId: cloudAgentId, VersionId: cloudVersionId, ManifestSha256: manifestSha256, DefinitionJson, DefinitionSha256, BuildId };
+  }
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, remove, agents, get: async id => publicRecord(await owned(id)),
-    workbenchReceipts, workbenchScope, draftRestoreSource, verify: verification.verify, verifications: verification.list, cloudVerifications: verification.cloudList,
+    workbenchReceipts, workbenchScope, workbenchReleaseScope, draftRestoreSource, releaseDefinition, verify: verification.verify, verifications: verification.list, cloudVerifications: verification.cloudList,
     list: async () => ({ items: (await store.list()).map(publicRecord) }) };
 }

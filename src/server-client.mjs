@@ -199,6 +199,7 @@ export function createAgentEngineDeploymentClient(options) {
     'ListAgentSchedules', 'GetAgentSchedule', 'ListAgentScheduleOccurrences',
     'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule',
     'ListDeploymentVerifications', 'CreateDeploymentVerification',
+    'GetStudioReleaseHead',
   ]));
   return {
     inspectIdentity,
@@ -223,6 +224,7 @@ export function createAgentEngineDeploymentClient(options) {
         update: (payload, request) => scoped('UpdateAgent', payload, request),
         instances: (payload, request) => scoped('ListInstances', payload, request),
         logs: (payload, request) => scoped('GetAgentLogs', payload, request),
+        getReleaseHead: request => scoped('GetStudioReleaseHead', {}, request),
         verifications: {
           list: request => scoped('ListDeploymentVerifications', { Limit: 30 }, request),
           create: (payload, request) => scoped('CreateDeploymentVerification', payload, request),
@@ -336,7 +338,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     if (!/^[A-Z][A-Za-z0-9]+$/.test(name)) throw new AgentEngineError('INVALID_ACTION', '无效 Server Action');
     if (!allowedActions.has(name)) throw new AgentEngineError('ACTION_NOT_ALLOWED', `Studio 当前不开放 ${name}`);
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId)) throw new AgentEngineError('INVALID_REQUEST_ID', '请求 ID 必须是 UUID');
-    const deploymentVerification = ['ListDeploymentVerifications', 'CreateDeploymentVerification'].includes(name);
+    const scopedStudioAction = ['ListDeploymentVerifications', 'CreateDeploymentVerification', 'GetStudioReleaseHead'].includes(name);
     const actionTimeoutMs = name === 'CreateDeploymentVerification' ? Math.max(timeoutMs, 90_000) : timeoutMs;
     const resolved = fixedConfiguration ?? await configuration.resolve();
     if (templateEnvironment !== undefined && (!['pre-online','online'].includes(templateEnvironment) || !['ListStudioTemplates','GetStudioTemplate','GetStudioTemplateDownload','GetStudioTemplateCatalogCapabilities'].includes(name))) throw new AgentEngineError('INVALID_TEMPLATE_ENVIRONMENT', '模板环境仅可用于模板读取接口');
@@ -376,9 +378,9 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       const url = new URL(kop ? `/?Action=${name}&Version=${apiVersion}` : `/agentengine/api/v1/${name}`, requestBase);
       if (kop) {
         if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在模型与凭证中配置云端 AK/SK');
-        if (deploymentIdentity && (deploymentVerification || ['CreateAgentProduct', 'UpdateAgent', 'DeleteAgent', 'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule'].includes(name))) {
+        if (deploymentIdentity && (scopedStudioAction || ['CreateAgentProduct', 'UpdateAgent', 'DeleteAgent', 'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule'].includes(name))) {
           const identity = await deploymentIdentity.resolve({ ...values, cloudServerUrl: values.cloudServerUrl || serverUrl }, { signal });
-          if ((deploymentVerification || name === 'CreateAgentProduct' || name.includes('Schedule')) && identity.kind !== 'subaccount') {
+          if ((scopedStudioAction || name === 'CreateAgentProduct' || name.includes('Schedule')) && identity.kind !== 'subaccount') {
             throw new AgentEngineError('CLOUD_SUBACCOUNT_REQUIRED', '云端创建需要已核验的子账号 AK/SK；不会使用主账号创建资源');
           }
           if (identity.userUuid) headers['X-Ksc-User-uuid'] = identity.userUuid;

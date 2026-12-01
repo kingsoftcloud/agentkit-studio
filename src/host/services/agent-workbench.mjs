@@ -1,5 +1,5 @@
 import { isManagedRuntimeType } from '../../runtime-contract.mjs';
-import { cloudSummary, listAgentWorkbench, summarizeDeployment } from './agent-workbench-projection.mjs';
+import { cloudSummary, isReleaseCloudAgent, listAgentWorkbench, restoredRelease, scopedRestoredReleases, summarizeDeployment } from './agent-workbench-projection.mjs';
 
 const localIdPattern = /^ar-local-[a-f0-9]{16}$/;
 const cloudIdPattern = /^ar-(?!local-)[A-Za-z0-9-]+$/;
@@ -28,6 +28,17 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     }
   }
 
+  async function readReleaseLinks(localAgents, receipts, signal) {
+    if (receipts === null || !localAgents.some(restoredRelease)) return new Map();
+    try {
+      const scope = await (await deployments()).workbenchReleaseScope(signal);
+      return scopedRestoredReleases(localAgents, receipts, scope);
+    } catch {
+      signal?.throwIfAborted();
+      return new Map();
+    }
+  }
+
   async function list(options = {}, signal) {
     const { page, limit, query, source } = options;
     const catalog = await agentCatalogPromise;
@@ -38,7 +49,8 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
         readReceipts(warnings, signal),
       ]);
       signal?.throwIfAborted();
-      return listAgentWorkbench({ catalog, inventory, receipts, warnings, options });
+      const releaseLinks = await readReleaseLinks(inventory.local, receipts, signal);
+      return listAgentWorkbench({ catalog, inventory, receipts, releaseLinks, warnings, options });
     }
     const [result, receipts] = await Promise.all([
       catalog.list({ source: 'local', page, limit, query }),
@@ -80,10 +92,23 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     }
     const candidates = matching.filter(active);
     const selected = requested || (candidates.length === 1 ? candidates[0] : null);
-    const localAgentId = isLocal ? agentId : selected?.agentId;
+    const agentStore = await agentStorePromise;
+    let localAgentId = isLocal ? agentId : selected?.agentId;
+    let saved = localAgentId ? await agentStore.get(localAgentId) : null;
+    const restored = restoredRelease(saved);
+    let releaseCloudId;
+    if (!selected && !candidates.length && receipts !== null && (!isLocal || restored)) {
+      const proposedCloudId = isLocal ? restored.cloudAgentId : agentId;
+      const possibleDrafts = (await agentStore.list()).filter(draft => restoredRelease(draft)?.cloudAgentId === proposedCloudId);
+      const linkedDraft = (await readReleaseLinks(possibleDrafts, receipts, signal)).get(proposedCloudId);
+      if (linkedDraft && (!isLocal || linkedDraft.metadata.id === localAgentId)) {
+        releaseCloudId = proposedCloudId;
+        localAgentId = linkedDraft.metadata.id;
+        saved = linkedDraft;
+      }
+    }
     const related = localAgentId ? (receipts || []).filter(row => row.agentId === localAgentId) : matching;
     const studio = await studioBuildPromise;
-    const saved = localAgentId ? await (await agentStorePromise).get(localAgentId) : null;
     if (isLocal && !saved && !related.length && receipts !== null) throw notFound();
     const localAgent = saved ? { ...saved, builds: await studio.build.list(localAgentId) } : null;
     let frozenAgent = null;
@@ -96,9 +121,9 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     }
     let cloudStatus = receiptStatus(matching, receipts === null);
     let cloudAgent = null;
-    const cloudAgentId = isLocal ? selected?.cloudAgentId : agentId;
+    const cloudAgentId = isLocal ? selected?.cloudAgentId || releaseCloudId : agentId;
     const cloudOnly = !isLocal && matching.length === 0;
-    if (cloudIdPattern.test(cloudAgentId) && (cloudOnly || (selected && active(selected)))) {
+    if (cloudIdPattern.test(cloudAgentId) && (cloudOnly || releaseCloudId || (selected && active(selected)))) {
       let observed;
       try {
         observed = await (await serverClientPromise).getAgent(cloudAgentId, { signal });
@@ -110,7 +135,7 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
         warnings.push({ code: 'CLOUD_AGENT_ID_MISMATCH', message: '云端返回的 Agent 身份与所选对象不一致' });
       } else if (observed) {
         if (cloudOnly && (observed.source !== 'agentengine-managed-runtime' || observed.managedRuntime !== true || !isManagedRuntimeType(observed.spec?.runtime?.type))) throw notFound();
-        cloudAgent = cloudSummary(observed);
+        if (!releaseCloudId || isReleaseCloudAgent(observed)) cloudAgent = cloudSummary(observed);
       }
       cloudStatus = cloudAgent ? 'available' : 'unknown';
     } else if (selected && active(selected)) {
@@ -119,7 +144,8 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
       cloudStatus = 'not-linked';
     }
     signal?.throwIfAborted();
-    return { localAgent, deployments: related, selectedDeploymentId: selected?.id || null, frozenAgent, cloudAgent, cloudStatus, warnings };
+    return { localAgent: releaseCloudId && !isLocal && !cloudAgent ? null : localAgent,
+      deployments: related, selectedDeploymentId: selected?.id || null, frozenAgent, cloudAgent, cloudStatus, warnings };
   }
 
   return { list, get };

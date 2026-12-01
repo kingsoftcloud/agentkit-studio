@@ -32,7 +32,8 @@ const receipt = (number, changes = {}) => ({
   ...changes,
 });
 
-function setup({ receipts = async () => [], getAgent = async () => cloud, hasLocal = true, localAgents = hasLocal ? [local] : [], managedAgents } = {}) {
+function setup({ receipts = async () => [], getAgent = async () => cloud, hasLocal = true, localAgents = hasLocal ? [local] : [], managedAgents,
+  releaseScope = async () => null } = {}) {
   const calls = { receipts: 0, cloud: [], local: [], frozen: [], managed: [] };
   const build = {
     list: async () => [{ id: 'build-1', revision: 1 }],
@@ -51,7 +52,7 @@ function setup({ receipts = async () => [], getAgent = async () => cloud, hasLoc
   const run = createAgentRoutes({
     agentStorePromise: Promise.resolve(store), studioBuildPromise: Promise.resolve({ build }),
     serverClientPromise: Promise.resolve(server), agentCatalogPromise: Promise.resolve(catalog),
-    deployments: async () => ({ workbenchReceipts: async () => { calls.receipts++; return receipts(); } }),
+    deployments: async () => ({ workbenchReceipts: async () => { calls.receipts++; return receipts(); }, workbenchReleaseScope: releaseScope }),
   });
   const remote = createProductClient({ rpc: { call: async (_channel, endpoint, payload, signal) => run(endpoint, payload, signal) } },
     { window: { location: { hash: '' } } });
@@ -144,6 +145,44 @@ test('unified workbench keeps partial cloud rows and warns when associations are
   assert.equal(result.total, 2);
   assert.equal(result.items.every(row => row.presence === 'unknown'), true);
   assert.deepEqual(result.warnings.map(warning => warning.code), ['DEPLOYMENT_LINK_AMBIGUOUS']);
+});
+
+test('an independently restored release joins the exact cloud Agent without creating a deployment link', async () => {
+  const authorityScope = 'a'.repeat(64);
+  const environment = 'pre-online';
+  const restored = { ...local, metadata: { ...local.metadata, restoreSource: {
+    type: 'release', cloudAgentId: cloudId, authorityScope, environment, releaseId: 'release-one', releaseGeneration: 4,
+  } } };
+  let scope = { authorityScope, environment };
+  const { remote } = setup({ localAgents: [restored], managedAgents: async () => ({ items: [cloud] }), releaseScope: async () => scope });
+  const unified = await remote.agentWorkbenchList({ source: 'all', filter: 'linked', query: 'Cloud Agent' });
+  assert.equal(unified.total, 1);
+  assert.equal(unified.items[0].localAgent.metadata.id, localId);
+  assert.equal(unified.items[0].cloudAgent.metadata.id, cloudId);
+  assert.deepEqual(unified.items[0].deployments, []);
+  for (const agentId of [localId, cloudId]) {
+    const detail = await remote.agentWorkbench({ agentId });
+    assert.equal(detail.localAgent.metadata.id, localId);
+    assert.equal(detail.cloudAgent.metadata.id, cloudId);
+    assert.equal(detail.cloudStatus, 'available');
+    assert.equal(detail.selectedDeploymentId, null);
+    assert.equal(detail.frozenAgent, null);
+    assert.deepEqual(detail.deployments, []);
+  }
+
+  for (const newScope of [{ authorityScope: 'b'.repeat(64), environment }, { authorityScope, environment: 'online' }]) {
+    scope = newScope;
+    const unlinked = await remote.agentWorkbenchList({ source: 'all' });
+    assert.equal(unlinked.total, 2);
+    assert.equal(unlinked.items.find(row => row.agent.metadata.id === localId).cloudAgent, null);
+    assert.equal((await remote.agentWorkbench({ agentId: localId })).cloudAgent, null);
+    assert.equal((await remote.agentWorkbench({ agentId: cloudId })).localAgent, null);
+  }
+  const duplicate = { ...restored, metadata: { ...restored.metadata, id: otherLocalId } };
+  const ambiguous = setup({ localAgents: [restored, duplicate], managedAgents: async () => ({ items: [cloud] }),
+    releaseScope: async () => ({ authorityScope, environment }) });
+  assert.equal((await ambiguous.remote.agentWorkbenchList({ source: 'all', filter: 'linked' })).total, 0);
+  assert.equal((await ambiguous.remote.agentWorkbench({ agentId: cloudId })).localAgent, null);
 });
 
 test('unified inventory keeps the verified first Server page when a later page fails', async t => {

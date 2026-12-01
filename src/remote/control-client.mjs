@@ -246,6 +246,8 @@ export function createProductClient(connection, { window = globalThis.window } =
         agentWorkbench: ({ agentId, deploymentId } = {}, signal) => studioBridgeOperation('agents/workbench', { agentId, deploymentId }, signal),
         previewCloudDraftRestore: (cloudAgentId, deploymentId, signal) => studioBridgeOperation('agents/restore-preview', { cloudAgentId, deploymentId }, signal),
         restoreCloudDraft: (cloudAgentId, deploymentId, proof, signal) => studioBridgeOperation('agents/restore-local', { cloudAgentId, deploymentId, proof }, signal),
+        previewReleaseDraftRestore: (cloudAgentId, signal) => studioBridgeOperation('agents/restore-preview', { cloudAgentId, source: 'release' }, signal),
+        restoreReleaseDraft: (cloudAgentId, proof, signal) => studioBridgeOperation('agents/restore-local', { cloudAgentId, source: 'release', proof }, signal),
         setAgentAvatar: (agentId, avatarUrl, signal) => studioBridgeOperation('agents/avatar-set', { agentId, avatarUrl }, signal),
         setAgentExecutionMode: (agentId, permissionMode) => studioBridgeOperation('agents/execution-policy-set', { agentId, permissionMode }),
         agents: async ({ page = 1, pageSize = 50, query = '', source = 'all', includeAvatars = false } = {}) => {

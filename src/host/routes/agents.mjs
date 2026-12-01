@@ -22,10 +22,15 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
             if (await store.get(localAgentId)) {
                 return { ok: false, error: { code: 'AGENT_RESTORE_DRAFT_EXISTS', message: '当前工作区已存在同一个 Agent 的草稿', details: { agentId: localAgentId } } };
             }
-            if (!commit) return { ok: true, value: { ...source, localAgentId, agentName, proof } };
+            if (!commit) {
+                const { authorityScope: _, ...publicSource } = source;
+                return { ok: true, value: { ...publicSource, localAgentId, agentName, proof } };
+            }
             if (proof !== payload.proof) return sourceChanged();
             const record = await store.restoreDraft(candidate, { signal });
-            return { ok: true, value: { localAgentId, cloudAgentId: source.cloudAgentId, deploymentId: source.deploymentId, revision: record.metadata.revision } };
+            return { ok: true, value: { localAgentId, cloudAgentId: source.cloudAgentId, revision: record.metadata.revision,
+                ...(source.type === 'release' ? { type: 'release', releaseId: source.releaseId, releaseGeneration: source.releaseGeneration }
+                    : { deploymentId: source.deploymentId }) } };
         } catch (error) {
             signal?.throwIfAborted();
             if (commit && error?.code === 'AGENT_RESTORE_SOURCE_UNAVAILABLE') return sourceChanged();

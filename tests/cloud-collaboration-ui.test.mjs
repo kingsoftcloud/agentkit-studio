@@ -253,3 +253,39 @@ test('restore previews first and commits the same source proof on explicit confi
   assert.deepEqual(calls.at(-1), ['restore', cloudAgentId, deploymentId, 'same-source-proof']);
   assert.equal(landed[0].localAgentId, localAgentId);
 });
+
+test('released draft restore is discoverable only with a scoped release and confirms that exact generation', async () => {
+  const cloudAgentId = 'ar-cloud-123', localAgentId = 'ar-local-0123456789abcdef';
+  const release = { cloudAgentId, type: 'release', releaseId: 'release-42', releaseGeneration: 7,
+    localAgentId, buildId: 'build-frozen', cloudVersionId: 'platform-v2', environment: 'pre-online', proof: 'release-proof' };
+  const discovered = Promise.withResolvers(), reads = [], writes = [], landed = [];
+  const view = mount(createCloudDraftRestore, {
+    previewReleaseDraftRestore: async id => {
+      reads.push(id);
+      return reads.length === 1 ? discovered.promise : release;
+    },
+    restoreReleaseDraft: async (id, proof) => {
+      writes.push([id, proof]);
+      return { ...release, revision: 3 };
+    },
+  }, { cloudAgentId, sourceType: 'release', onRestored: value => landed.push(value) });
+  await view.settle();
+  assert.deepEqual(reads, [cloudAgentId]);
+  assert.equal(view.button('从已发布版本恢复'), undefined);
+  discovered.resolve(release);
+  await discovered.promise; await view.settle();
+  await view.button('从已发布版本恢复').props.onClick(); await view.settle();
+  assert.deepEqual(reads, [cloudAgentId, cloudAgentId]);
+  assert.equal(view.contains('当前生效发布'), true);
+  assert.equal(view.contains('第 7 代'), true);
+  assert.deepEqual(writes, []);
+  await view.button('恢复到当前工作区').props.onClick();
+  assert.deepEqual(writes, [[cloudAgentId, 'release-proof']]);
+  assert.equal(landed[0].localAgentId, localAgentId);
+
+  const unmatched = mount(createCloudDraftRestore, {
+    previewReleaseDraftRestore: async () => ({ ...release, cloudAgentId: 'ar-other' }),
+  }, { cloudAgentId, sourceType: 'release', onRestored: () => assert.fail('wrong scope') });
+  await unmatched.settle();
+  assert.equal(unmatched.button('从已发布版本恢复'), undefined);
+});

@@ -29,13 +29,13 @@ Ordered by how soon a user hits them. Every action is directly executable withou
 
 | Code | Source | Action |
 | --- | --- | --- |
-| `AGENT_NOT_FOUND` | `src/host/routes/agents.mjs:56` | Check whether the Agent was deleted; recreate it in this workspace |
-| `INVALID_AGENT_ID` | `src/host/routes/agents.mjs:112` | Check that `agentId` is non-empty and well formed |
+| `AGENT_NOT_FOUND` | `src/host/routes/agents.mjs:61` | Check whether the Agent was deleted; recreate it in this workspace |
+| `INVALID_AGENT_ID` | `src/host/routes/agents.mjs:117` | Check that `agentId` is non-empty and well formed |
 | `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:77` | Add the API Key for that model profile in settings |
 | `MODEL_NOT_FOUND` | `src/model-service.mjs:65` | Refresh the model catalog; for a custom endpoint check `OPENAI_BASE_URL` |
 | `MODEL_URL_INVALID` | `src/model-service.mjs:41` | The endpoint must be an absolute `http(s)://` URL |
-| `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:459` | Configure cloud credentials and the control plane endpoint first |
-| `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:190` | The policy denied this execution mode; request a lower tier |
+| `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:461` | Configure cloud credentials and the control plane endpoint first |
+| `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:195` | The policy denied this execution mode; request a lower tier |
 | `MCP_NOT_FOUND` | `src/mcp-probes.mjs:21` | Confirm the MCP server still exists in the resource list |
 | `MCP_CONFIGURATION_REQUIRED` | `src/template-resource-library.mjs:36` | Complete the MCP connection config (command or URL) |
 | `SKILL_MANIFEST_MISSING` | `src/skill-files.mjs:35` | Check that the Skill package contains `SKILL.md` |
@@ -45,7 +45,7 @@ Ordered by how soon a user hits them. Every action is directly executable withou
 | `TEAM_TEMPLATE_INVALID` | `src/team-template-audit.mjs:53` | Check `kind`, `id`, `version` and required text |
 | `TEAM_TEMPLATE_ROLE_INVALID` | `src/team-template-contract.mjs:58` | `roles[0].name` must be `lead`; role names must be unique |
 | `TEAM_RUNTIME_UNAVAILABLE` | `src/studio-team-runtime.mjs:105` | A role runtime must be `dsh-native` or `harness` |
-| `DEPLOYMENT_CREATE_INTERRUPTED` | `src/studio-deployments.mjs:426` | Reconcile the cloud side before retrying |
+| `DEPLOYMENT_CREATE_INTERRUPTED` | `src/studio-deployments.mjs:427` | Reconcile the cloud side before retrying |
 | `DEPLOYMENT_UPDATE_INTERRUPTED` | `src/deployment-rollouts.mjs:275` | Same; do not retry the update repeatedly |
 | `SESSION_NOT_FOUND` | `src/host/routes/sessions.mjs:27` | Confirm `sessionId` belongs to this Host |
 | `SESSION_ID_INVALID` | `src/prompt-prediction/host.mjs:197` | `sessionId` must not be empty |

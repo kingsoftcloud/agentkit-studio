@@ -97,6 +97,10 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
           if (deleted) throw Object.assign(Error('missing'), { status: 404 });
           return { data: remote };
         },
+        getReleaseHead: async () => {
+          if (control.releaseError) throw control.releaseError;
+          return { data: control.releaseHead };
+        },
         update: async patch => {
           calls.push(['update', patch]);
           if (access.updateError && !access.responseLost) throw access.updateError;
@@ -220,6 +224,89 @@ test('restore rejects a Studio frozen definition with an inline credential', asy
   f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'v1', ObservedVersionId: 'v1' };
   await assert.rejects(f.service.draftRestoreSource({ cloudAgentId: f.remote.Basic.AgentId, deploymentId }), error =>
     error.code === 'AGENT_RESTORE_DEFINITION_UNSUPPORTED' && !error.message.includes('fixture-inline-key'));
+});
+
+test('an applied release restores one draft on a device without the deployment receipt or Build', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true,
+    bindings: { modelProfileId: 'model', mcpServers: [] }, systemPrompt: 'Publish the frozen definition' });
+  const { id: deploymentId } = await f.service.create(f.request);
+  await f.settled();
+  assert.equal((await f.service.refresh(deploymentId)).state, 'READY');
+  const cloudAgentId = f.remote.Basic.AgentId, localAgentId = f.input.agentId;
+  const candidate = { cloudAgentId, deploymentId, buildId: f.input.buildId, cloudVersionId: 'v1',
+    manifestSha256: f.remote.Deployment.RuntimeConfig.ManifestSha256 };
+  const calls = f.calls.length;
+  await assert.rejects(() => f.service.releaseDefinition({ ...candidate, cloudVersionId: 'v2' }), { code: 'AGENT_RESTORE_SOURCE_UNAVAILABLE' });
+  const snapshot = await f.service.releaseDefinition(candidate);
+  assert.equal(snapshot.CandidateAgentId, cloudAgentId);
+  assert.equal(snapshot.VersionId, candidate.cloudVersionId);
+  assert.equal(snapshot.ManifestSha256, candidate.manifestSha256);
+  assert.equal(snapshot.DefinitionSha256, sha256(snapshot.DefinitionJson));
+  assert.equal(snapshot.BuildId, candidate.buildId);
+  assert.deepEqual(Object.keys(snapshot).sort(), ['BuildId', 'CandidateAgentId', 'DefinitionJson', 'DefinitionSha256', 'ManifestSha256', 'VersionId']);
+  assert.equal(JSON.parse(snapshot.DefinitionJson).metadata.revision, 2);
+  assert.equal(JSON.stringify(snapshot).includes('model-private'), false);
+  assert.equal(JSON.stringify(snapshot).includes('platform-private-runtime-token'), false);
+  assert.equal(f.calls.length, calls);
+
+  const fresh = createStudioDeployments({ ...f.options, storeDir: join(f.root, 'independent-deployments'),
+    build: { list: async id => { assert.equal(id, localAgentId); return []; }, resolve: async () => assert.fail('local Build must not be read') },
+    adapters: { describeMcp: async () => assert.fail('resources are references'), loadSkill: async () => assert.fail('resources are references') } });
+  assert.deepEqual(await fresh.workbenchReceipts(), []);
+  const store = createAgentStore({ storeDir: join(f.root, 'independent-agents') });
+  const routes = createAgentRoutes({ agentStorePromise: Promise.resolve(store), deployments: async () => fresh });
+  const payload = { cloudAgentId, source: 'release' };
+  const head = { Contract: 'agentengine.studio-release-head/v1', AgentId: cloudAgentId, AccountId: '123', Environment: 'pre-online',
+    ReleaseId: 'release-one', Generation: 1, Status: 'applied', RuntimeId: 'runtime-test',
+    DefinitionFormat: 'agentkit.studio-release-definition/v1', Revision: 2, ...snapshot };
+  for (const wrongHead of [
+    { Status: 'pending' }, { AgentId: 'ar-another' }, { AccountId: 'foreign' }, { Environment: 'online' },
+    { ManifestSha256: 'bad' }, { DefinitionSha256: 'b'.repeat(64) }, { DefinitionFormat: 'unknown' }, { Generation: 0 },
+    { Revision: undefined }, { Revision: 99 },
+  ]) {
+    f.control.releaseHead = { ...head, ...wrongHead };
+    assert.equal((await routes('agents/restore-preview', payload)).error.code, 'AGENT_RESTORE_SOURCE_UNAVAILABLE');
+  }
+  const unsafe = JSON.parse(snapshot.DefinitionJson);
+  unsafe.spec.bindings.apiKey = 'inline-test-value';
+  const unsafeJson = JSON.stringify(unsafe);
+  f.control.releaseHead = { ...head, DefinitionJson: unsafeJson, DefinitionSha256: sha256(unsafeJson) };
+  const denied = await routes('agents/restore-preview', payload);
+  assert.equal(denied.error.code, 'AGENT_RESTORE_DEFINITION_UNSUPPORTED');
+  assert.equal(JSON.stringify(denied).includes('inline-test-value'), false);
+
+  f.control.releaseHead = head;
+  const preview = await routes('agents/restore-preview', payload);
+  assert.equal(preview.ok, true, JSON.stringify(preview.error));
+  assert.equal(preview.value.localAgentId, localAgentId);
+  assert.equal(preview.value.releaseGeneration, 1);
+  assert.equal(preview.value.cloudVersionId, 'v1');
+  assert.equal(preview.value.buildId, candidate.buildId);
+  assert.equal(preview.value.deploymentId, undefined);
+  assert.equal(preview.value.DefinitionJson, undefined);
+  assert.equal(preview.value.authorityScope, undefined);
+  assert.equal(JSON.stringify(preview).includes('Publish the frozen definition'), false);
+  const request = { ...payload, proof: preview.value.proof };
+  for (const drift of [
+    { ReleaseId: 'release-two', Generation: 2 }, { VersionId: 'v2' }, { ManifestSha256: 'c'.repeat(64) }, { BuildId: 'build_' + 'd'.repeat(20) },
+  ]) {
+    f.control.releaseHead = { ...head, ...drift };
+    assert.equal((await routes('agents/restore-local', request)).error.code, 'AGENT_RESTORE_SOURCE_CHANGED');
+    assert.equal(await store.get(localAgentId), null);
+  }
+  f.control.releaseHead = head;
+  const attempts = await Promise.all([routes('agents/restore-local', request), routes('agents/restore-local', request)]);
+  assert.deepEqual(attempts.find(item => item.ok).value, { cloudAgentId, localAgentId, revision: 3,
+    type: 'release', releaseId: 'release-one', releaseGeneration: 1 });
+  assert.equal(attempts.find(item => !item.ok).error.code, 'AGENT_RESTORE_DRAFT_EXISTS');
+  const draft = await store.get(localAgentId);
+  assert.equal(draft.spec.instructions.system, 'Publish the frozen definition');
+  assert.equal(draft.spec.bindings.modelProfileId, 'model');
+  assert.equal(draft.metadata.restoreSource.type, 'release');
+  assert.equal(draft.metadata.restoreSource.definitionSha256, snapshot.DefinitionSha256);
+  assert.equal(draft.metadata.restoreSource.authorityScope, (await fresh.workbenchReleaseScope()).authorityScope);
+  assert.deepEqual(await fresh.workbenchReceipts(), []);
+  assert.equal(f.calls.length, calls);
 });
 
 test('generated model credentials survive deployment preflight and container creation', async t => {

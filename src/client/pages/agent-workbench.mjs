@@ -272,6 +272,9 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
     const restore = !local && cloudId && targetId && target?.cloudAgentId === cloudId && onRestored
       && hostRemote.previewCloudDraftRestore && hostRemote.restoreCloudDraft
       ? h(CloudDraftRestore, { key: `${cloudId}:${targetId}`, cloudAgentId: cloudId, deploymentId: targetId, onRestored }) : null;
+    const releaseRestore = !local && cloudId && cloud.managedRuntime && cloud.spec?.runtime?.type === 'dsh-native' && onRestored
+      && hostRemote.previewReleaseDraftRestore && hostRemote.restoreReleaseDraft
+      ? h(CloudDraftRestore, { key: `${cloudId}:release`, cloudAgentId: cloudId, sourceType: 'release', onRestored }) : null;
     const showCloudSessionTurns = hostRemote.cloudSessions && hostRemote.cloudTurns;
     const cloudVerifications = DeploymentVerification && cloudId && cloud.managedRuntime && runtime === 'dsh-native'
       ? h(DeploymentVerification, { key: cloudId, cloudAgentId: cloudId }) : null;
@@ -279,8 +282,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
     let body;
     if (view === 'local') {
       if (!local) body = h(EmptyState, { title: pending ? '正在读取本地定义' : '当前工作区没有此 Agent 的本地草稿',
-        detail: cloud && !restore ? '当前没有 Studio 可验证的部署构建可用于恢复。' : null,
-        action: restore || (cloud ? Button({ variant: 'outline', onClick: () => { pickView('cloud'); setTab('versions'); setVersionTab('definition'); } }, '查看云端版本') : null) });
+        action: cloud ? h('div', { className: 'ak-workbench-row' }, releaseRestore, restore,
+          !restore ? Button({ variant: 'outline', onClick: () => { pickView('cloud'); setTab('versions'); setVersionTab('definition'); } }, '查看云端版本') : null) : null });
       else if (tab === 'delivery') body = h('div', { className: 'ak-workbench-subview' },
         h(AgentBuildComparison, { agent: local, selectedBuildId: localDelivery.buildId
           || (currentIntent ? (completedBuild?.intentId === currentIntent.guided.id ? completedBuild.id : undefined) : reviewedBuildId) }),
@@ -360,7 +363,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
       pending ? Note({ role: 'status' }, '正在读取 Agent 详情…') : null,
       view === 'cloud' && isCurrent && !error ? detail?.warnings?.map(warning => Note({ key: warning.code || warning.message, tone: 'warn' }, warning.message)) : null,
       view === 'cloud' && cloud && !local ? h('div', { className: 'ak-workbench-recovery-banner' },
-        h('span', null, restore ? '当前工作区没有本地草稿，可从已验证部署恢复。' : '当前工作区没有本地草稿，也没有可验证的 Studio 部署构建。'), restore) : null,
+        h('span', null, '当前工作区没有本地草稿。'), releaseRestore, restore) : null,
       h('div', { className: 'ak-workbench-content', role: 'tabpanel', 'aria-label': (view === 'local' ? localTabs : cloudTabs).find(item => item.id === tab)?.label }, body),
       deliveryReview ? h(ResourceDialog, { title: '核对云端交付', manageFocus: true, onClose: () => setDeliveryReview(null) },
         h('div', { className: 'ak-workbench-delivery-review' },

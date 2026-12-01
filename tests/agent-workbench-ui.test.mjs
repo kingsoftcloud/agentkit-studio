@@ -229,6 +229,18 @@ test('cloud version management exposes business evidence even with no local depl
   assert.equal(empty.props.action.props.record, undefined);
 });
 
+test('a cloud-only DSH Agent can discover a release restore when switched to the local draft view', async () => {
+  const agent = { ...cloud(targetA), managedRuntime: true, spec: { runtime: { type: 'dsh-native' } } };
+  const onRestored = () => assert.fail('no restore was requested');
+  const ui = harness(agent, async () => ({ deployments: [], cloudAgent: agent, cloudStatus: 'available' }), { onRestored },
+    { previewReleaseDraftRestore: async () => null, restoreReleaseDraft: async () => assert.fail('no restore was requested') });
+  await ui.settle();
+  ui.changeView('local'); await ui.settle();
+  const empty = ui.nodes().find(node => node.props.title === '当前工作区没有此 Agent 的本地草稿');
+  assert.equal(empty.props.action.children[0].props.sourceType, 'release');
+  assert.equal(empty.props.action.children[0].props.cloudAgentId, targetA.cloudAgentId);
+});
+
 test('ambiguous or unknown cloud state does not imply publication or enable cloud observations', async () => {
   const ui = harness(local, async input => input.deploymentId
     ? { localAgent: local, deployments: [targetA, targetB], selectedDeploymentId: targetA.id, frozenAgent: frozen, cloudStatus: 'unknown' }
