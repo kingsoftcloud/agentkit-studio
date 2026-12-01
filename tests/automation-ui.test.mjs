@@ -38,9 +38,9 @@ const task = id => ({ taskId: id, displayName: `Task ${id}`, enabled: true, revi
   target: { agentId: 'ar-test' }, schedule: { kind: 'interval', everySeconds: 60 },
   nextRunAt: new Date(Date.now() - 1000).toISOString(), command: { payload: { content: 'A saved prompt' } } });
 
-function harness() {
+function harness(initialProps = {}, confirm = async () => true) {
   const slots = [], effects = [], intervals = new Set();
-  let cursor = 0, dirty = true, tree;
+  let cursor = 0, dirty = true, tree, pageProps = initialProps;
   const useState = initial => {
     const index = cursor++;
     if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
@@ -64,9 +64,9 @@ function harness() {
   const window = { setInterval: callback => { intervals.add(callback); return callback; }, clearInterval: callback => intervals.delete(callback) };
   const names = ['StudioSubnav', 'ResourcesPage', 'CodexPluginMarketItem', 'RuntimeResourcesPage', 'OperationalPageHeading', 'Pill', 'EmptyState', 'ResourceDialog', 'StudioPageTabs', 'OperationalPager', 'ScheduleDeliveryPicker', 'ScheduleDeliveryResult'];
   const { AutomationPage: Page } = createAutomationPage({
-    ui: { React: { createElement: h, useState, useEffect, useRef, Fragment: 'fragment' }, BRAND: {}, buttonStyle: () => ({}), inputStyle: () => ({}), ...Object.fromEntries(names.map(name => [name, name])) }, hostRemote: api, actions: { confirm: async () => true }, window, document: { hidden: false },
+    ui: { React: { createElement: h, useState, useEffect, useRef, Fragment: 'fragment' }, BRAND: {}, buttonStyle: () => ({}), inputStyle: () => ({}), ...Object.fromEntries(names.map(name => [name, name])) }, hostRemote: api, actions: { confirm }, window, document: { hidden: false },
   });
-  const render = () => { cursor = 0; dirty = false; tree = Page({}); for (const effect of effects.splice(0)) effect(); return tree; };
+  const render = () => { cursor = 0; dirty = false; tree = Page(pageProps); for (const effect of effects.splice(0)) effect(); return tree; };
   const walk = node => node && typeof node === 'object' ? [node, ...node.children.flatMap(walk), ...walk(node.props.action)] : [];
   const nodes = () => { if (dirty) render(); return walk(tree); };
   const text = node => typeof node === 'string' ? node : node?.children?.map(text).join('') || '';
@@ -75,6 +75,7 @@ function harness() {
   return { api, rows, calls, nodes, buttons, settle, intervals, text,
     tick: async () => { for (const callback of [...intervals]) callback(); await settle(); },
     ready: async () => { await settle(); nodes().find(node => node.type === 'StudioPageTabs').props.onChange('cloud'); await settle(); },
+    changeProps: async props => { pageProps = props; dirty = true; await settle(); },
     dialog: () => nodes().find(node => node.type === 'ResourceDialog'),
   };
 }
@@ -147,11 +148,14 @@ test('the open detail updates to the terminal result and delivery status on a re
   const ui = harness(); await ui.ready();
   ui.api.scheduleOccurrences = async id => ({ items: [{ occurrenceId: `${id}-run`, state: 'running' }] });
   ui.buttons('详情')[0].props.onClick(); await ui.settle();
-  assert.match(ui.text(ui.dialog()), /running/);
-  ui.api.scheduleOccurrences = async id => ({ items: [{ occurrenceId: `${id}-run`, state: 'succeeded', deliveryState: 'delivered', resultText: 'Saved output' }] });
+  assert.match(ui.text(ui.dialog()), /执行中/);
+  ui.api.scheduleOccurrences = async id => ({ items: [{ occurrenceId: `${id}-run`, state: 'succeeded', trigger: 'schedule',
+    agentVersionId: 'deployed-v4', sessionId: 'scheduled-session', runId: 'scheduled-response', deliveryState: 'delivered', resultText: 'Saved output' }] });
   await ui.tick();
-  assert.doesNotMatch(ui.text(ui.dialog()), /running/);
-  assert.match(ui.text(ui.dialog()), /succeeded/);
+  assert.doesNotMatch(ui.text(ui.dialog()), /执行中/);
+  assert.match(ui.text(ui.dialog()), /执行成功/);
+  assert.match(ui.text(ui.dialog()), /定时触发.*deployed-v4.*scheduled-session.*scheduled-response/);
+  assert.equal(ui.nodes().find(node => node.props['data-schedule-occurrence'] === 'a-run').props['data-schedule-execution-state'], 'succeeded');
   const result = ui.nodes().find(node => node.type === 'ScheduleDeliveryResult');
   assert.equal(result.props.item.deliveryState, 'delivered');
 });
@@ -184,4 +188,83 @@ test('an entirely failed history shows an unavailable state and a retry can reco
   ui.nodes().find(node => node.type === 'button' && node.props['aria-label'] === '刷新').props.onClick(); await ui.settle();
   assert.match(ui.nodes().map(ui.text).join(' '), /recovered-a/);
   assert.equal(ui.nodes().some(node => node.props.role === 'alert'), false);
+});
+
+const cloudAgent = id => ({ metadata: { id, name: `Cloud ${id}` } });
+const scopedTask = (agentId, id) => ({ ...task(id), target: { agentId } });
+const scopedAvailability = agentId => ({ catalogReadable: true, triggerActive: true, readyAgentIds: [agentId] });
+
+test('embedded automation reads and manages only the current cloud Agent', async () => {
+  const cloudId = 'ar-cloud-selected';
+  const ui = harness({ embedded: true, agent: cloudAgent(cloudId) });
+  const reads = [], occurrences = [], writes = [];
+  ui.api.schedules = async (agentId, scope) => {
+    reads.push([agentId, scope]);
+    return { items: [scopedTask(cloudId, 'own'), scopedTask('ar-cloud-other', 'foreign')], availability: scopedAvailability(cloudId) };
+  };
+  ui.api.agents = async () => { assert.fail('embedded automation must not list the workspace Agent catalog'); };
+  ui.api.scheduleOccurrences = async (...args) => { occurrences.push(args); return { items: [] }; };
+  ui.api.createSchedule = async (...args) => { writes.push(['create', ...args]); };
+  ui.api.updateSchedule = async (...args) => { writes.push(['update', ...args]); };
+  ui.api.runSchedule = async (...args) => { writes.push(['run', ...args]); };
+  ui.api.deleteSchedule = async (...args) => { writes.push(['delete', ...args]); };
+  await ui.settle();
+  assert.deepEqual(reads, [[cloudId, 'cloud']]);
+  assert.deepEqual(occurrences, [['own', cloudId, 'cloud']]);
+  assert.equal(ui.nodes().some(node => node.type === 'StudioPageTabs' || node.props['aria-label'] === '按 Agent 筛选'), false);
+  assert.doesNotMatch(ui.nodes().map(ui.text).join(' '), /Task foreign|DSH 原生/);
+  ui.buttons('新建自动化')[0].props.onClick(); await ui.settle();
+  assert.match(ui.text(ui.dialog()), new RegExp(`Cloud ${cloudId}`));
+  assert.equal(ui.nodes().filter(node => node.type === 'select').length, 1, 'only the schedule type is selectable');
+  ui.nodes().find(node => node.props.placeholder === '例如：每日工作摘要').props.onChange({ target: { value: 'New cloud task' } });
+  ui.nodes().find(node => node.type === 'textarea').props.onChange({ target: { value: 'Perform the scheduled check' } }); await ui.settle();
+  ui.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} }); await ui.settle();
+  ui.nodes().find(node => node.props.role === 'switch').props.onClick(); await ui.settle();
+  ui.buttons('执行一次')[0].props.onClick(); await ui.settle();
+  ui.buttons('删除')[0].props.onClick(); await ui.settle();
+  assert.deepEqual(writes.map(entry => [entry[0], entry[1], entry.at(-1)]), [
+    ['create', cloudId, 'cloud'], ['update', cloudId, 'cloud'], ['run', cloudId, 'cloud'], ['delete', cloudId, 'cloud'],
+  ]);
+  assert.deepEqual(writes.slice(1).map(entry => entry[2]), ['own', 'own', 'own']);
+  assert.ok(reads.every(([agentId, scope]) => agentId === cloudId && scope === 'cloud'));
+});
+
+test('switching the cloud Agent ignores late requests and cancels the old delete confirmation', async () => {
+  const a = 'ar-cloud-a', b = 'ar-cloud-b';
+  const delayedRead = deferred(), confirm = deferred(), reads = [], deletes = [];
+  const ui = harness({ embedded: true, agent: cloudAgent(a) }, () => confirm.promise);
+  ui.api.schedules = async agentId => {
+    reads.push(agentId);
+    if (agentId === a && reads.length > 1) return delayedRead.promise;
+    return { items: [scopedTask(agentId, agentId)], availability: scopedAvailability(agentId) };
+  };
+  ui.api.deleteSchedule = async (...args) => { deletes.push(args); };
+  await ui.settle();
+  ui.buttons('删除')[0].props.onClick();
+  await ui.tick();
+  await ui.changeProps({ embedded: true, agent: cloudAgent(b) });
+  delayedRead.resolve({ items: [scopedTask(a, 'obsolete')], availability: scopedAvailability(a) });
+  confirm.resolve(true); await ui.settle();
+  assert.deepEqual(reads, [a, a, b]);
+  assert.deepEqual(deletes, []);
+  assert.match(ui.nodes().map(ui.text).join(' '), /Task ar-cloud-b/);
+  assert.doesNotMatch(ui.nodes().map(ui.text).join(' '), /Task ar-cloud-a|Task obsolete/);
+});
+
+test('legacy local automation keeps existing task controls without cloud or creation affordances', async () => {
+  const ui = harness({ legacyLocalOnly: true });
+  const reads = [], writes = [];
+  ui.api.schedules = async (...args) => {
+    reads.push(args);
+    return { items: ui.rows, nativeItems: [{title: 'Native task'}], availability: { triggerActive: true } };
+  };
+  ui.api.runSchedule = async (...args) => { writes.push(args); };
+  await ui.settle();
+  assert.deepEqual(reads, [[undefined, 'local']]);
+  assert.equal(ui.nodes().some(node => node.type === 'StudioPageTabs'), false);
+  assert.equal(ui.buttons('新建自动化').length, 0);
+  assert.doesNotMatch(ui.nodes().map(ui.text).join(' '), /Native task|DSH 原生|从常用任务开始/);
+  assert.ok(ui.buttons('编辑').length);
+  ui.buttons('执行一次')[0].props.onClick(); await ui.settle();
+  assert.deepEqual(writes, [['ar-test', 'a', undefined]]);
 });

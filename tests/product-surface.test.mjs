@@ -104,7 +104,7 @@ test('parent Studio mounting preserves local composer services and never install
     provide() { assert.fail('parent composer services must not be replaced'); },
   };
   mountStudio(ctx, {
-    ui: { React, ReactDOM, BRAND: {}, PANELS: [{ id: 'studio-overview', page: 'overview' }] },
+    ui: { React, ReactDOM, BRAND: {}, PANELS: [{ id: 'studio-overview', page: 'overview' }, { id: 'studio-schedules', page: 'schedules', label: '本地 Agent 计划' }, { id: 'studio-operations', page: 'operations' }] },
     authoring: { openAgentAuthoring: noop }, connectionOwner: {}, hostRemote: {},
     actions: { registerBinding: () => noop, registerSessionOpener: () => noop }, documentEffects: {},
     createDshModelBridge: () => ({}), writeConversationAgent: noop,
@@ -112,6 +112,11 @@ test('parent Studio mounting preserves local composer services and never install
   });
   assert.ok(registered.some(entry => entry.name === 'conversation.hero.agentPreset'), 'native authoring entry remains installed');
   assert.ok(registered.some(entry => entry.name === 'main' && entry.key === 'studio-overview'), 'declared panel remains installed');
+  assert.ok(registered.some(entry => entry.name === 'main' && entry.key === 'studio-operations'), 'workspace tools remain routable');
+  assert.ok(!registered.some(entry => entry.name === 'sidebar.panellist' && entry.id === 'studio-operations'), 'workspace tools are a secondary surface');
+  assert.ok(registered.some(entry => entry.name === 'main' && entry.key === 'studio-schedules'));
+  assert.ok(!registered.some(entry => entry.name === 'sidebar.panellist' && ['studio-schedules', 'schedules'].includes(entry.id)),
+    'the original DSH scheduler owns the only schedule launcher');
   const headerActions = registered.filter(entry => entry.name === 'conversation.session.header.actions').map(entry => entry.id);
   assert.ok(headerActions.includes('agentkit-studio-cloud-status'));
   assert.ok(headerActions.includes('agentkit-studio-native-children'));
@@ -239,7 +244,7 @@ test('Studio domains use the DSH left panel list and filter-chip tabs', () => {
 });
 
 test('Studio automation surface keeps Host-backed task management affordances', () => {
-  assert.match(clientSource, /hostRemote\.schedules\(undefined, scope\)/);
+  assert.match(clientSource, /hostRemote\.schedules\(embeddedAgentId \|\| undefined, scope\)/);
   assert.match(clientSource, /hostRemote\.createSchedule/);
   assert.match(clientSource, /hostRemote\.scheduleOccurrences/);
   assert.match(clientSource, /每日简报/);
@@ -248,7 +253,7 @@ test('Studio automation surface keeps Host-backed task management affordances', 
   assert.match(clientSource, /需关注/);
   assert.match(clientSource, /Automation detail/);
   assert.match(clientSource, /taskPageSize/);
-  assert.match(clientSource, /studioBridgeOperation\('schedules\/run', \{ taskId, agentId \}\)/);
+  assert.match(clientSource, /studioBridgeOperation\('schedules\/run'/);
 });
 
 test('Studio automation surface does not hide DSH session schedules', () => {
@@ -267,7 +272,7 @@ test('operations pages expose the old Studio operational workflows', () => {
   assert.match(clientSource, /开始评测/);
   assert.match(clientSource, /function ObservabilityPage/);
   assert.match(clientSource, /hostRemote\.tracesOverview/);
-  assert.match(clientSource, /原始 OTLP/);
+  assert.match(clientSource, /OTLP 投影/);
   assert.match(clientSource, /function ChannelsPage/);
   assert.match(clientSource, /ListPairingRequests/);
   assert.match(clientSource, /ApprovePairing/);
@@ -359,9 +364,9 @@ test('resource surface exposes real MCP and Skill lifecycle actions', () => {
 });
 
 test('global Agent and runtime lists expose bounded pagination and Codex provider state', () => {
-  assert.match(clientSource, /hostRemote\.agents\(\{ page, pageSize, query, source: tab === 'cloud' \? 'cloud' : 'local' \}\)/);
+  assert.match(clientSource, /hostRemote\.agentWorkbenchList\(\{ source: 'all', filter, page, pageSize, query \}, controller\.signal\)/);
   assert.doesNotMatch(clientSource, /const hydratedAgents = await Promise\.all\(listedAgents\.map/);
-  assert.match(clientSource, /maxHeight: 'min\(64vh, 680px\)'/);
+  assert.match(clientSource, /ak-agent-directory-scroll/);
   assert.match(clientSource, /Provider 未注册/);
   assert.match(clientSource, /@deepseek-ai\/dsh-subagent-codex/);
   assert.match(clientSource, /data-studio-pager/);

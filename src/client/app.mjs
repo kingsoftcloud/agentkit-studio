@@ -98,7 +98,7 @@ export function createStudioApp({ React, ReactDOM, primitives, ConversationNodeA
   Object.assign(ui, createScheduleDelivery({ ui, hostRemote }));
   Object.assign(ui, createAutomationPage({ ui, hostRemote, actions, window, document }));
   ui.EvaluationPage = createEvaluationPage({ ui, hostRemote, window, document });
-  ui.ObservabilityPage = createObservabilityPage({ ui, hostRemote, window, document });
+  ui.ObservabilityPage = createObservabilityPage({ ui, hostRemote, actions, window, document });
   ui.ChannelsPage = createChannelsPage({ ui, hostRemote, actions, window });
   Object.assign(ui, createOperationsWorkspace({ ui, window }));
   const documentEffects = createProductDocumentEffects({ window, document, MutationObserver });

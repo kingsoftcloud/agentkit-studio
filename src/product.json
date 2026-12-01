@@ -20,6 +20,9 @@
     "deliverables": {
       "zh": {"changes.title": "运行期间 {count} 个文件发生变化（可能含并发修改）", "changes.singleTitle": "运行期间 {name} 发生变化（可能含并发修改）", "changes.openReview": "查看运行期间观测到的文件变化", "review.title": "第 {turn} 轮期间的文件变化"},
       "en": {"changes.title": "{count} files changed during this turn (may include concurrent edits)", "changes.singleTitle": "{name} changed during this turn (may include concurrent edits)", "changes.openReview": "Review file changes observed during this turn", "review.title": "File changes during turn {turn}"}
+    },
+    "schedule.manager": {
+      "zh": {"panel": "定时任务", "title": "定时任务"}
     }
   },
   "desktop": {

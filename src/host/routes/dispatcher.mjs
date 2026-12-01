@@ -3,7 +3,7 @@ import { STUDIO_OPERATIONS } from '../../contracts/definitions.mjs';
 /** Preserve the existing unknown-operation, cancellation and error envelopes. */
 export function createControlPlaneDispatcher({ bridge, serverClientPromise, routes }) {
   const allowed = new Set(Object.keys(STUDIO_OPERATIONS));
-  const independent = new Set(['host', 'deployments', 'models', 'settings', 'star-harness', 'ksxc']);
+  const independent = new Set(['host', 'deployments', 'models', 'settings', 'star-harness', 'ksxc', 'traces']);
   for (const endpoint of allowed) {
     if (typeof routes[endpoint.split('/')[0]] !== 'function') {
       throw Object.assign(new Error(`Missing Studio domain route: ${endpoint}`), { code: 'STUDIO_ROUTE_MISSING' });
@@ -19,7 +19,7 @@ export function createControlPlaneDispatcher({ bridge, serverClientPromise, rout
       const operation = STUDIO_OPERATIONS[endpoint];
       operation.input(endpoint, payload);
       const domain = endpoint.split('/')[0];
-      if (!independent.has(domain)) await serverClientPromise;
+      if (!independent.has(domain) && endpoint !== 'builds/definition') await serverClientPromise;
       signal.throwIfAborted();
       const result = await routes[domain](endpoint, payload, signal);
       operation.output(endpoint, result);

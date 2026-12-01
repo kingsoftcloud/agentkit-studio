@@ -1,17 +1,17 @@
 ---
 title: "控制协议"
-description: "151 个 operation id 的完整清单，按 26 个域分组，每条给出 Host 侧处理器位置。"
+description: "160 个 operation id 的完整清单，按 26 个域分组，每条给出 Host 侧处理器位置。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 传输约定
 
-控制通道固定为 `/agentkit`，共 151 个 operation id，分布在 26 个域。
+控制通道固定为 `/agentkit`，共 160 个 operation id，分布在 26 个域。
 
 | 约定 | 值 | 源码 |
 | --- | --- | --- |
-| 控制通道 | `/agentkit` | `src/contracts/operations.mjs:160` |
+| 控制通道 | `/agentkit` | `src/contracts/operations.mjs:169` |
 | 请求信封 | `{ operationId, payload }`，payload 必须是可序列化 JSON | `src/contracts/wire.mjs` |
 | 响应信封 | `{ ok: true, value }` 或 `{ ok: false, error }` | `src/contracts/wire.mjs` |
 | 取消 | 第四个参数 `AbortSignal`；取消后只回一个终态信封，不重试未知副作用 | `src/contracts/definitions.mjs:8` |
@@ -31,7 +31,7 @@ description: "151 个 operation id 的完整清单，按 26 个域分组，每�
 | `teams` | 8 | 专家团的保存、启动、状态、历史与停止。 |
 | `team-templates` | 2 | 专家团模板的列表与详情。 |
 | `sessions` | 24 | 会话导出、原生恢复、子任务、A2A、审批与命令输出。最大的一个域。 |
-| `agents` | 11 | Agent 的本地与云端生命周期、执行策略与会话视图。 |
+| `agents` | 16 | Agent 的本地与云端生命周期、执行策略与会话视图。 |
 | `models` | 10 | 模型目录、凭证同步与 Codex 模型目录。 |
 | `resources` | 2 | 资源目录的列出与删除。 |
 | `mcp` | 4 | MCP Server 的创建、更新、探测与删除。 |
@@ -41,10 +41,10 @@ description: "151 个 operation id 的完整清单，按 26 个域分组，每�
 | `plugins` | 4 | DSH 与 Codex 插件的安装、启用、禁用与移除。 |
 | `ksxc` | 15 |  |
 | `star-harness` | 5 | 本机 StarOrigin Harness 的安装、启用与工作区绑定。只有 Studio 宿主所有者可调用。 |
-| `builds` | 4 | 构建创建、列出、下载与可移植导出。 |
+| `builds` | 5 | 构建创建、列出、下载与可移植导出。 |
 | `operations` | 2 | 长操作的列出与取消。 |
 | `schedules` | 8 | 计划任务的增删改查、手动触发与投递目标。 |
-| `traces` | 4 | 调用链概览、列表、详情与 OTLP 接收。 |
+| `traces` | 7 | 调用链概览、列表、详情与 OTLP 接收。 |
 | `evaluations` | 6 | 评测创建、查询、目标、评测集与导入。 |
 | `channels` | 4 | 渠道连接、更新与动作。 |
 | `server` | 1 | 服务端动作入口。 |
@@ -108,17 +108,22 @@ description: "151 个 operation id 的完整清单，按 26 个域分组，每�
 | `sessions` | `sessions/native-command-output` | 读取命令输出 | `src/host/routes/sessions.mjs:7`（已退役，抛 `STUDIO_LEGACY_HARNESS_RETIRED`） |
 | `sessions` | `sessions/native-approval-status` | 查询审批状态 | `src/host/routes/sessions.mjs:7`（已退役，抛 `STUDIO_LEGACY_HARNESS_RETIRED`） |
 | `sessions` | `sessions/native-approval-decision` | 提交审批决策 | `src/host/routes/sessions.mjs:7`（已退役，抛 `STUDIO_LEGACY_HARNESS_RETIRED`） |
-| `agents` | `agents/list` | 列出 | `src/host/routes/agents.mjs:115` |
-| `agents` | `agents/create-local` | 创建本地 | `src/host/routes/agents.mjs:26` |
-| `agents` | `agents/update-cloud` | 更新云端 | `src/host/routes/agents.mjs:70` |
-| `agents` | `agents/ensure-preset` | 确保预设存在 | `src/host/routes/agents.mjs:145` |
-| `agents` | `agents/managed-delete` | 删除托管资源 | `src/host/routes/agents.mjs:88` |
-| `agents` | `agents/execution-policy` | 读取执行策略 | `src/host/routes/agents.mjs:118` |
-| `agents` | `agents/execution-policy-set` | 设置执行策略 | `src/host/routes/agents.mjs:129` |
-| `agents` | `agents/conversation-surface` | 读取对话视图 | `src/host/routes/agents.mjs:168` |
-| `agents` | `agents/local-get` | 读取本地 | `src/host/routes/agents.mjs:26` |
-| `agents` | `agents/update-local` | 更新本地 | `src/host/routes/agents.mjs:26` |
-| `agents` | `agents/local-delete` | 删除本地 | `src/host/routes/agents.mjs:12` |
+| `agents` | `agents/list` | 列出 | `src/host/routes/agents.mjs:154` |
+| `agents` | `agents/workbench-list` | workbench-list | `src/host/routes/agents.mjs:158` |
+| `agents` | `agents/workbench` | workbench | `src/host/routes/agents.mjs:158` |
+| `agents` | `agents/restore-preview` | restore-preview | `src/host/routes/agents.mjs:39` |
+| `agents` | `agents/restore-local` | restore-local | `src/host/routes/agents.mjs:40` |
+| `agents` | `agents/avatar-set` | avatar-set | `src/host/routes/agents.mjs:41` |
+| `agents` | `agents/create-local` | 创建本地 | `src/host/routes/agents.mjs:65` |
+| `agents` | `agents/update-cloud` | 更新云端 | `src/host/routes/agents.mjs:109` |
+| `agents` | `agents/ensure-preset` | 确保预设存在 | `src/host/routes/agents.mjs:195` |
+| `agents` | `agents/managed-delete` | 删除托管资源 | `src/host/routes/agents.mjs:127` |
+| `agents` | `agents/execution-policy` | 读取执行策略 | `src/host/routes/agents.mjs:168` |
+| `agents` | `agents/execution-policy-set` | 设置执行策略 | `src/host/routes/agents.mjs:179` |
+| `agents` | `agents/conversation-surface` | 读取对话视图 | `src/host/routes/agents.mjs:218` |
+| `agents` | `agents/local-get` | 读取本地 | `src/host/routes/agents.mjs:65` |
+| `agents` | `agents/update-local` | 更新本地 | `src/host/routes/agents.mjs:65` |
+| `agents` | `agents/local-delete` | 删除本地 | `src/host/routes/agents.mjs:51` |
 | `models` | `models/sync-credential` | 同步凭证 | `src/host/routes/models.mjs:4` |
 | `models` | `models/credential-status` | 查询凭证状态 | `src/host/routes/models.mjs:6` |
 | `models` | `models/create` | 创建 | `src/host/routes/models.mjs:10` |
@@ -167,12 +172,13 @@ description: "151 个 operation id 的完整清单，按 26 个域分组，每�
 | `star-harness` | `star-harness/enable` | 启用 | `src/host/routes/star-harness.mjs:9` |
 | `star-harness` | `star-harness/bind` | 绑定工作区 | `src/host/routes/star-harness.mjs:10` |
 | `star-harness` | `star-harness/unbind` | 解绑工作区 | `src/host/routes/star-harness.mjs:11` |
-| `builds` | `builds/create` | 创建 | `src/host/routes/builds.mjs:5` |
-| `builds` | `builds/list` | 列出 | `src/host/routes/builds.mjs:5` |
-| `builds` | `builds/download` | 下载 | `src/host/routes/builds.mjs:5` |
-| `builds` | `builds/export-portable` | 导出可移植包 | `src/host/routes/builds.mjs:5` |
-| `operations` | `operations/list` | 列出 | `src/host/routes/builds.mjs:5` |
-| `operations` | `operations/cancel` | 取消 | `src/host/routes/builds.mjs:5` |
+| `builds` | `builds/create` | 创建 | `src/host/routes/builds.mjs:30` |
+| `builds` | `builds/list` | 列出 | `src/host/routes/builds.mjs:30` |
+| `builds` | `builds/definition` | definition | `src/host/routes/builds.mjs:29` |
+| `builds` | `builds/download` | 下载 | `src/host/routes/builds.mjs:30` |
+| `builds` | `builds/export-portable` | 导出可移植包 | `src/host/routes/builds.mjs:30` |
+| `operations` | `operations/list` | 列出 | `src/host/routes/builds.mjs:30` |
+| `operations` | `operations/cancel` | 取消 | `src/host/routes/builds.mjs:30` |
 | `schedules` | `schedules/list` | 列出 | `src/host/routes/schedules.mjs:15` |
 | `schedules` | `schedules/create` | 创建 | `src/host/routes/schedules.mjs:19` |
 | `schedules` | `schedules/get` | 读取 | `src/host/routes/schedules.mjs:21` |
@@ -181,10 +187,13 @@ description: "151 个 operation id 的完整清单，按 26 个域分组，每�
 | `schedules` | `schedules/run` | 触发运行 | `src/host/routes/schedules.mjs:27` |
 | `schedules` | `schedules/occurrences` | 读取触发记录 | `src/host/routes/schedules.mjs:29` |
 | `schedules` | `schedules/delivery-targets` | 列出投递目标 | `src/host/routes/schedules.mjs:6` |
-| `traces` | `traces/overview` | 读取概览 | `src/host/routes/traces.mjs:10` |
-| `traces` | `traces/list` | 列出 | `src/host/routes/traces.mjs:21` |
-| `traces` | `traces/get` | 读取 | `src/host/routes/traces.mjs:23` |
-| `traces` | `traces/otlp` | 接收 OTLP | `src/host/routes/traces.mjs:25` |
+| `traces` | `traces/overview` | 读取概览 | `src/host/routes/traces.mjs:23` |
+| `traces` | `traces/list` | 列出 | `src/host/routes/traces.mjs:36` |
+| `traces` | `traces/get` | 读取 | `src/host/routes/traces.mjs:38` |
+| `traces` | `traces/otlp` | 接收 OTLP | `src/host/routes/traces.mjs:40` |
+| `traces` | `traces/cloud-sessions` | cloud-sessions | `src/host/routes/traces.mjs:10` |
+| `traces` | `traces/cloud-turns` | cloud-turns | `src/host/routes/traces.mjs:10` |
+| `traces` | `traces/cloud-turn-diagnosis` | cloud-turn-diagnosis | `src/host/routes/traces.mjs:9` |
 | `evaluations` | `evaluations/list` | 列出 | `src/host/routes/evaluations.mjs:9` |
 | `evaluations` | `evaluations/create` | 创建 | `src/host/routes/evaluations.mjs:19` |
 | `evaluations` | `evaluations/get` | 读取 | `src/host/routes/evaluations.mjs:11` |
@@ -222,7 +231,7 @@ description: "151 个 operation id 的完整清单，按 26 个域分组，每�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| operation id 数 | `151` | 新增或删除都是破坏性变更 |
+| operation id 数 | `160` | 新增或删除都是破坏性变更 |
 | 域数 | `26` | 新增域需要同步本页与路由 |
 | 通道 | `/agentkit` | 客户端硬编码，不可配置 |
 
@@ -240,9 +249,9 @@ description: "151 个 operation id 的完整清单，按 26 个域分组，每�
 
 | 测试文件 | 位置 |
 | --- | --- |
+| cloud-observability.test.mjs | `tests/cloud-observability.test.mjs` |
 | control-endpoint-registration.test.mjs | `tests/control-endpoint-registration.test.mjs` |
 | host-dispatcher.test.mjs | `tests/host-dispatcher.test.mjs` |
 | host-route-contracts.test.mjs | `tests/host-route-contracts.test.mjs` |
 | ksxc-install-route.test.mjs | `tests/ksxc-install-route.test.mjs` |
 | local-agent-edit-conflicts.test.mjs | `tests/local-agent-edit-conflicts.test.mjs` |
-| studio-wire-contracts.test.mjs | `tests/studio-wire-contracts.test.mjs` |

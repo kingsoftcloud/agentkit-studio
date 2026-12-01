@@ -49,6 +49,32 @@ test('editing and saving an Agent can remove an MCP absent from its catalog', as
   assert.equal(saved[0].revision, 3);
 });
 
+test('the final local edit step can request delivery of the exact saved revision', async () => {
+  const initialAgent = { source: 'local-studio', metadata: { id: 'ar-local-agent', name: 'Agent', revision: 3, local: true },
+    spec: { runtime: { type: 'dsh-native' }, bindings: { modelProfileId: 'model' } } };
+  const delivered = [], updated = [];
+  let response = { metadata: { id: initialAgent.metadata.id } };
+  const form = formHarness({ initialAgent, onCreated: () => assert.fail('Expected delivery callback'), onReload() {},
+    onSavedForDelivery: agent => delivered.push(agent) }, {
+    resources: async kind => ({ items: kind === 'model' ? [{ resourceId: 'model' }] : [] }),
+    updateAgent: async (id, spec, revision) => { updated.push({ id, revision }); return response; },
+  });
+  const button = label => form.render().find(node => node.type === 'button' && node.children.includes(label));
+  assert.equal(button('保存并部署'), undefined);
+  button('策略与确认').props.onClick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(button('保存并部署').props.disabled, false);
+  assert.ok(button('保存 Agent'));
+  await button('保存并部署').props.onClick();
+  assert.deepEqual(delivered, []);
+  assert.ok(button('读取最新版本'));
+
+  response = { metadata: { id: initialAgent.metadata.id, name: 'Saved Agent', revision: 4 } };
+  await button('保存并部署').props.onClick();
+  assert.deepEqual(updated, Array.from({ length: 2 }, () => ({ id: initialAgent.metadata.id, revision: 3 })));
+  assert.deepEqual(delivered, [{ id: initialAgent.metadata.id, name: 'Saved Agent', revision: 4, source: 'local-studio' }]);
+});
+
 test('manual form places the back link above the heading without changing navigation', () => {
   let returned = false;
   const nodes = formHarness({ onBack: () => { returned = true; } }).render();
@@ -84,9 +110,14 @@ test('runtime radios skip the unavailable StarOrigin Harness with arrow keys and
 });
 
 test('cloud editing retains the selected server runtime and disables every runtime card', () => {
-  const nodes = formHarness({ initialAgent: { metadata: { id: 'cloud-a' }, source: 'agentengine-server', spec: { runtime: { type: 'langgraph' } } } }).render();
+  const form = formHarness({ initialAgent: { metadata: { id: 'cloud-a' }, source: 'agentengine-server', spec: { runtime: { type: 'langgraph' } } }, onSavedForDelivery: () => assert.fail('Cloud edit cannot request delivery') });
+  const nodes = form.render();
   assert.equal(nodes.find(node => node.props['data-runtime'] === 'langgraph').props['aria-checked'], true);
   assert.ok(nodes.filter(node => node.props.role === 'radio').every(node => node.props.disabled));
+  nodes.find(node => node.type === 'button' && node.children.includes('策略与确认')).props.onClick();
+  const final = form.render();
+  assert.ok(final.some(node => node.type === 'button' && node.children.includes('保存 Agent')));
+  assert.ok(!final.some(node => node.type === 'button' && node.children.includes('保存并部署')));
 });
 
 test('switching a template preserves a user-written Prompt', () => {

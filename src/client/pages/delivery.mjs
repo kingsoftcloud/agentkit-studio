@@ -41,7 +41,7 @@ export function createDeliveryPages({
   const MoreMenu = ({ id, open, onToggle, onClose }, ...children) => h(Menu, { open, onClose, align: 'end', portal: true, compact: true, listClassName: 'studio-menu',
     anchor: Button({ size: 'sm', variant: 'ghost', 'aria-label': `更多操作 ${id}`, 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: onToggle }, '⋯') }, ...children);
 
-  function CloudDeploymentPanel({ agentId, runtime, selectedBuild, deploymentId, onBusyChange, building = false, hasCurrentBuild = Boolean(selectedBuild) }) {
+  function CloudDeploymentPanel({ agentId, runtime, selectedBuild, deploymentId, requireTargetSelection, guidedId, onVerificationChange, onBusyChange, building = false, hasCurrentBuild = Boolean(selectedBuild), embedded = false, mode = 'delivery' }) {
     const [preview, setPreview] = useState(null);
     const [requestKey, setRequestKey] = useState('');
     const [records, setRecords] = useState([]);
@@ -61,43 +61,64 @@ export function createDeliveryPages({
     const [useRecommendedImage, setUseRecommendedImage] = useState(true);
     const [recordsLoaded, setRecordsLoaded] = useState(false);
     const [recordMenu, setRecordMenu] = useState('');
+    const [submittedId, setSubmittedId] = useState('');
     const [ksxcCredentials, setKsxcCredentials] = useState(emptyKsxcCredentials);
     const [ksxcCredentialRevision, setKsxcCredentialRevision] = useState(0);
     // Polling every 5s must not re-render the page when nothing changed; React
     // state updates keep the list stable across refreshes of an idle deployment.
     const recordsSignature = useRef('');
+    const guidedCheck = useRef('');
+    const deploymentsOnly = mode === 'deployments';
+    const listAgentId = embedded ? agentId : '';
+    const listDeploymentId = embedded && deploymentsOnly ? deploymentId : undefined;
     const existing = records.filter(record => record.agentId === agentId && record.cloudAgentId && record.state !== 'DELETED').sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-    const deploymentTarget = target === 'auto' ? deploymentId || existing[0]?.id || 'new' : target;
+    const defaultTarget = (guidedId || requireTargetSelection) && existing.length > 1 ? '' : existing[0]?.id || 'new';
+    const lockedTarget = guidedId && deploymentId;
+    const deploymentTarget = lockedTarget || (target === 'auto' ? deploymentId || defaultTarget : target);
     const targetRecord = existing.find(record => record.id === deploymentTarget);
     const unavailableTarget = deploymentTarget !== 'new' && !targetRecord;
+    const unconfirmedCreation = Boolean(guidedId && records.some(record => record.agentId === agentId
+      && (record.state === 'CREATE_UNKNOWN' || (!record.cloudAgentId && DEPLOYMENT_POLL_STATES.has(record.state)))));
+    const blockedCreate = deploymentTarget === 'new' && unconfirmedCreation;
+    const alreadyDeployed = Boolean(guidedId && selectedBuild && targetRecord?.state === 'READY' && targetRecord.buildId === selectedBuild);
+    const observed = guidedId && recordsLoaded && selectedBuild && (submittedId ? records.find(record => record.id === submittedId && record.agentId === agentId) : targetRecord);
+    const verifiesBuild = observed && (observed.buildId === selectedBuild || observed.rollout?.buildId === selectedBuild);
+    const verified = Boolean(verifiesBuild && observed.state === 'READY' && observed.buildId === selectedBuild && observed.cloudAgentId);
     const [cpu, ratio] = spec.split(':').map(Number);
     const resources = { cpu, memoryGiB: cpu * ratio, storageGiB: DEPLOYMENT_STORAGE.storageGiB };
     // Storage is fixed now, so it no longer takes part in the "inputs changed,
     // drop the stale check" signature.
-    const inputKey = JSON.stringify([agentId, selectedBuild, spec, deploymentTarget, useRecommendedImage, ksxcCredentialRevision]);
+    const inputKey = JSON.stringify([agentId, selectedBuild, spec, deploymentTarget, useRecommendedImage, ksxcCredentialRevision, blockedCreate]);
     const newKsxc = deploymentTarget === 'new' && runtime?.type === 'ksxc';
     const environmentInput = newKsxc && (ksxcCredentials.token || ksxcCredentials.baseUrl || ksxcCredentials.companyCode) ? { ksxcCredentials } : {};
     const [wpsLogin, setWpsLogin] = useState(null);
     const latestInput = useRef(inputKey);
     latestInput.current = inputKey;
-    const scopedRecords = records.filter(record => scope === 'all' || record.agentId === agentId);
+    const scopedRecords = records.filter(record => (!embedded && scope === 'all') || (record.agentId === agentId
+      && (!listDeploymentId || record.id === listDeploymentId)));
     const visibleRecords = scopedRecords.filter(record => showDeleted || record.state !== 'DELETED').sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     const pageCount = Math.max(1, Math.ceil(visibleRecords.length / 5));
     const currentPage = Math.min(page, pageCount);
-    const otherAttention = records.filter(record => record.agentId !== agentId && DEPLOYMENT_ATTENTION_STATES.has(record.state)).length;
+    const otherAttention = embedded ? 0 : records.filter(record => record.agentId !== agentId && DEPLOYMENT_ATTENTION_STATES.has(record.state)).length;
     const updateRecord = record => setRecords(previous => [record, ...previous.filter(item => item.id !== record.id)].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
     useEffect(() => { setPreview(null); setWpsLogin(null); setRequestKey(''); setError(''); }, [inputKey]);
     useEffect(() => { setKsxcCredentials(emptyKsxcCredentials()); }, [deploymentTarget]);
     useEffect(() => { setPage(1); }, [scope, showDeleted, agentId]);
     useEffect(() => { onBusyChange?.(deploymentBusy); return () => onBusyChange?.(false); }, [deploymentBusy, onBusyChange]);
     useEffect(() => {
+      onVerificationChange?.(verifiesBuild ? { guide: guidedId, buildId: selectedBuild, verified, record: observed } : null);
+    }, [guidedId, selectedBuild, verifiesBuild, verified, observed, onVerificationChange]);
+    useEffect(() => {
+      if (embedded && !listAgentId) return;
       let stopped = false, running = false;
       const poll = async () => {
         if (running) return;
         running = true;
         try {
-          const result = await hostRemote.deployments();
-          const rows = result.items || [];
+          const result = embedded ? await hostRemote.deployments({ agentId: listAgentId, ...(listDeploymentId ? { deploymentId: listDeploymentId } : {}) }) : await hostRemote.deployments();
+          if (stopped) return;
+          const rows = (Array.isArray(result?.items) ? result.items : []).filter(record => !embedded
+            || (record.agentId === listAgentId && (!listDeploymentId || record.id === listDeploymentId)));
           const next = await Promise.all(rows.map(async item => {
             if (!DEPLOYMENT_POLL_STATES.has(item.state)) return item;
             try { return await hostRemote.refreshDeployment(item.id); } catch { return item; }
@@ -107,23 +128,24 @@ export function createDeliveryPages({
             if (signature !== recordsSignature.current) { recordsSignature.current = signature; setRecords(next); }
             setRecordsLoaded(true);
           }
-        } catch (reason) { if (!stopped) setError(reason?.message || '部署记录读取失败'); }
+        } catch (reason) { if (!stopped) { setError(reason?.message || '部署记录读取失败'); if (guidedId) setRecordsLoaded(false); } }
         finally { running = false; }
       };
       void poll(); const timer = setInterval(() => { if (!document.hidden) void poll(); }, 5000);
       return () => { stopped = true; clearInterval(timer); };
-    }, []);
-    const inspect = async () => {
-      if (!agentId || !selectedBuild || busy) return;
+    }, [embedded, listAgentId, listDeploymentId, guidedId]);
+    const inspect = async ({ automatic = false } = {}) => {
+      if (!agentId || !selectedBuild || busy || blockedCreate || alreadyDeployed || (guidedId && !recordsLoaded)) return;
       if (deploymentTarget !== 'new') { if (deploymentCanUpdate(targetRecord)) await inspectUpdate(targetRecord); return; }
       setBusy(true); setError(''); setPreview(null); setNotice('正在检查冻结版本、资源凭证和部署位置…');
       try {
         const result = await hostRemote.prepareDeployment({ agentId, buildId: selectedBuild, deploymentType: 'ManagedRuntime', resources, ...environmentInput });
+        if (guidedId && (result?.agentId !== agentId || result?.buildId !== selectedBuild || result.deploymentId)) throw new Error('部署检查与所确认的构建或目标不一致。');
         if (latestInput.current === inputKey) { setPreview(result); setRequestKey(`studio-deploy-${crypto.randomUUID()}`); }
         setNotice('');
       } catch (reason) {
         setNotice('');
-        if (reason?.code === 'KSXC_WPS_CONNECTION_REQUIRED' && hostRemote.ksxcCloudLogin && latestInput.current === inputKey) {
+        if (!automatic && reason?.code === 'KSXC_WPS_CONNECTION_REQUIRED' && hostRemote.ksxcCloudLogin && latestInput.current === inputKey) {
           try { setWpsLogin({ ...await beginCloudWpsLogin(hostRemote), inputKey }); }
           catch (loginError) { setError(loginError.message); }
         } else setError(reason?.message || '部署检查失败');
@@ -149,25 +171,37 @@ export function createDeliveryPages({
       return () => { controller.abort(); clearTimeout(timer); };
     }, [wpsLogin, inputKey]);
     const inspectUpdate = async (record, rollbackVersionId) => {
+      if (guidedId && (record.id !== deploymentTarget || !recordsLoaded || !selectedBuild || rollbackVersionId || alreadyDeployed)) return;
       setBusy(true); setError(''); setPreview(null); setNotice('正在核对目标冻结版本…');
       try {
         const result = await hostRemote.prepareDeploymentUpdate({ deploymentId: record.id,
           ...(rollbackVersionId ? { rollbackVersionId } : { buildId: selectedBuild, useRecommendedImage }) });
+        if (guidedId && (result?.agentId !== agentId || result?.buildId !== selectedBuild || result?.deploymentId !== deploymentTarget)) throw new Error('部署检查与所确认的构建或目标不一致。');
         if (latestInput.current === inputKey) { setPreview(result); setRequestKey(`studio-update-${crypto.randomUUID()}`); } setNotice('');
       } catch (reason) { setError(reason?.message || '版本检查失败'); setNotice(''); }
       finally { setBusy(false); }
     };
     const deploy = async () => {
-      if (!preview || busy) return;
+      if (!preview || busy || blockedCreate || alreadyDeployed || (guidedId && (!recordsLoaded || preview.buildId !== selectedBuild
+        || preview.agentId !== agentId || (preview.deploymentId || 'new') !== deploymentTarget))) return;
       setBusy(true); setError('');
       try {
         const record = preview.deploymentId ? await hostRemote.applyDeploymentUpdate({ ...preview, idempotencyKey: requestKey })
           : await hostRemote.createDeployment(preview.buildId, { agentId: preview.agentId, bundleId: preview.bundleId,
           deploymentType: 'ManagedRuntime', bundleUploadId: preview.bundleUploadId, releaseId: preview.releaseId, previewId: preview.previewId, resources: preview.resources, ...environmentInput }, requestKey);
-        updateRecord(record); setPreview(null); setKsxcCredentials(emptyKsxcCredentials()); setNotice('部署已提交，进度会自动更新。');
+        updateRecord(record);
+        if (guidedId && record.agentId === agentId && record.id
+          && (record.buildId === selectedBuild || record.rollout?.buildId === selectedBuild)) setSubmittedId(record.id);
+        setPreview(null); setKsxcCredentials(emptyKsxcCredentials()); setNotice('部署已提交，进度会自动更新。');
       } catch (reason) { setError(reason?.message || '提交结果未确认，请保留当前页面并核对部署记录'); }
       finally { setBusy(false); }
     };
+    useEffect(() => {
+      if (!guidedId || guidedCheck.current === guidedId || busy || !recordsLoaded || !selectedBuild
+        || blockedCreate || alreadyDeployed || unavailableTarget || (targetRecord && !deploymentCanUpdate(targetRecord))) return;
+      guidedCheck.current = guidedId;
+      void inspect({ automatic: true });
+    }, [guidedId, busy, recordsLoaded, selectedBuild, blockedCreate, alreadyDeployed, unavailableTarget, deploymentTarget, targetRecord?.state]);
     const action = async (record, type) => {
       setBusy(true); setError('');
       try {
@@ -193,13 +227,15 @@ export function createDeliveryPages({
       ...(preview.ksxcWpsLink ? [['WPS 授权', '创建后，此 Agent 的 API Key 可使用当前 WPS 企业账号的模型授权。']] : []),
     ] : [];
     return h(Fragment, null,
-      Section({ id: 'sec-deploy', 'data-delivery-section': 'deploy', number: 2, done: existing.length > 0 && hasCurrentBuild, current: Boolean(selectedBuild) && hasCurrentBuild && !existing.length,
+      deploymentsOnly ? null : Section({ id: 'sec-deploy', 'data-delivery-section': 'deploy', number: 2, done: existing.length > 0 && hasCurrentBuild, current: Boolean(selectedBuild) && hasCurrentBuild && !existing.length,
           title: '部署', className: !selectedBuild ? 'ad-step-dimmed' : undefined, meta: !selectedBuild ? '构建成功后可以部署' : undefined, help: '更新已有实例会保留实例 ID、规格和存储；创建新实例时按下面的规格新建。' },
-        Row({ title: '部署到', desc: targetRecord ? `更新「${targetRecord.agentName}」的当前实例` : unavailableTarget ? '从列表指定的实例' : '创建新的云端实例' },
-          Select({ 'aria-label': '部署目标', value: deploymentTarget, disabled: busy, onChange: event => setTarget(event.target.value) },
-            unavailableTarget ? h('option', { value: deploymentTarget, disabled: true }, recordsLoaded ? '目标实例不可用' : '正在读取目标实例…') : null,
+        Row({ title: '部署到', desc: targetRecord ? `更新「${targetRecord.agentName}」的当前实例` : unavailableTarget ? '请选择需要检查的部署目标' : '创建新的云端实例' },
+          Select({ 'aria-label': '部署目标', value: deploymentTarget, disabled: busy || Boolean(lockedTarget), onChange: event => setTarget(event.target.value) },
+            unavailableTarget ? h('option', { value: deploymentTarget, disabled: true }, !recordsLoaded ? '正在读取目标实例…' : deploymentTarget ? '目标实例不可用' : '请选择部署目标') : null,
             existing.map(record => h('option', { key: record.id, value: record.id }, `更新 ${record.agentName} · 版本 ${record.revision} · ${record.cloudAgentId}`)),
-            h('option', { value: 'new' }, '创建新的云端实例'))),
+            h('option', { value: 'new', disabled: unconfirmedCreation }, '创建新的云端实例'))),
+        blockedCreate ? Note({ role: 'status' }, '有一条创建结果待核对。请先在云端实例中核对，避免重复创建。') : null,
+        alreadyDeployed ? Note({ role: 'status' }, '所选冻结版本已部署到当前实例。') : null,
         targetRecord
           ? Row({ title: '运行镜像', desc: `当前 ${targetRecord.imageVersion || '—'}` },
             Switch({ 'aria-label': '使用推荐运行镜像', label: '使用当前推荐的运行镜像', checked: useRecommendedImage, disabled: busy, onChange: event => setUseRecommendedImage(event.target.checked) }))
@@ -220,7 +256,7 @@ export function createDeliveryPages({
           h('span', { className: 'ad-value' }, `${DEPLOYMENT_STORAGE.storageGiB} GiB 持久化云盘`,
             h('span', { className: 'ad-value-sub' }, `挂载 ${DEPLOYMENT_STORAGE.mountPath} · 按天计费`))),
         h('div', { className: 'studio-cfoot' },
-          Button({ variant: selectedBuild && hasCurrentBuild && !existing.length && !preview ? 'primary' : 'outline', disabled: busy || wpsLogin?.inputKey === inputKey || !recordsLoaded || !selectedBuild || (deploymentTarget !== 'new' && (!deploymentCanUpdate(targetRecord) || (!useRecommendedImage && selectedBuild === targetRecord.buildId))), onClick: inspect },
+          Button({ variant: selectedBuild && hasCurrentBuild && !existing.length && !preview ? 'primary' : 'outline', disabled: busy || blockedCreate || alreadyDeployed || wpsLogin?.inputKey === inputKey || !recordsLoaded || !selectedBuild || (deploymentTarget !== 'new' && (!deploymentCanUpdate(targetRecord) || (!useRecommendedImage && selectedBuild === targetRecord.buildId))), onClick: inspect },
             busy ? '处理中…' : targetRecord ? '检查更新' : '检查部署')),
         wpsLogin?.inputKey === inputKey ? Note({ role: 'status' },
           h('a', { href: wpsLogin.url, target: '_blank', rel: 'noopener noreferrer' }, '打开 WPS 授权页'),
@@ -234,14 +270,16 @@ export function createDeliveryPages({
         preview.warnings.length ? h('ul', { className: 'ad-warnings' }, preview.warnings.map((warning, index) => h('li', { key: index, title: warning }, warning))) : null,
         h('div', { className: 'studio-cfoot' },
           Button({ variant: 'ghost', disabled: busy, onClick: () => setPreview(null) }, '取消'),
-          Button({ variant: hasCurrentBuild && !existing.length ? 'primary' : 'outline', disabled: busy, onClick: deploy }, preview.deploymentId ? preview.rollbackVersionId ? '确认回滚当前实例' : '确认升级当前实例' : preview.ksxcWpsLink ? '部署并关联当前 WPS' : '确认创建云端实例'))) : null,
-      Section({ id: 'sec-records', 'data-delivery-section': 'records', number: 3, current: existing.length > 0 && hasCurrentBuild, panel: false, title: '云端实例', meta: `${visibleRecords.length} 条`, help: '部署进度每 5 秒自动刷新，页面切到后台时暂停轮询。',
-          action: h('div', { className: 'ad-record-header-actions' }, Switch({ 'aria-label': '显示已删除的部署记录', label: `显示已删除（${scopedRecords.filter(record => record.state === 'DELETED').length}）`, checked: showDeleted, onChange: event => setShowDeleted(event.target.checked) }), h('div', { className: 'ad-record-scope' }, h(StudioPageTabs, { ariaLabel: '部署记录范围', value: scope, onChange: setScope, items: [{ id: 'current', label: '当前 Agent' }, { id: 'all', label: '全部' }] }))) },
+          Button({ variant: hasCurrentBuild && !existing.length ? 'primary' : 'outline', disabled: busy || blockedCreate || alreadyDeployed || (guidedId && !recordsLoaded), onClick: deploy }, preview.deploymentId ? preview.rollbackVersionId ? '确认回滚当前实例' : '确认升级当前实例' : preview.ksxcWpsLink ? '部署并关联当前 WPS' : '确认创建云端实例'))) : null,
+      Section({ id: 'sec-records', 'data-delivery-section': 'records', number: deploymentsOnly ? undefined : 3, current: existing.length > 0 && hasCurrentBuild, panel: false, title: '云端实例', meta: `${visibleRecords.length} 条`, help: '部署进度每 5 秒自动刷新，页面切到后台时暂停轮询。',
+          action: h('div', { className: 'ad-record-header-actions' }, Switch({ 'aria-label': '显示已删除的部署记录', label: `显示已删除（${scopedRecords.filter(record => record.state === 'DELETED').length}）`, checked: showDeleted, onChange: event => setShowDeleted(event.target.checked) }), embedded ? null : h('div', { className: 'ad-record-scope' }, h(StudioPageTabs, { ariaLabel: '部署记录范围', value: scope, onChange: setScope, items: [{ id: 'current', label: '当前 Agent' }, { id: 'all', label: '全部' }] }))) },
+        deploymentsOnly && notice ? Note({ role: 'status' }, notice) : null,
+        deploymentsOnly && error ? Note({ role: 'alert', tone: 'danger' }, error) : null,
         scope === 'current' && otherAttention
           ? Note({ role: 'status' }, `其他 Agent 有 ${otherAttention} 条部署需要处理。`, Button({ size: 'sm', onClick: () => setScope('all') }, '查看全部'))
           : null,
         !visibleRecords.length
-          ? Note(null, scopedRecords.length ? '暂无进行中的部署，可显示已删除记录查看历史。' : scope === 'current' ? '当前 Agent 尚未部署，检查通过后即可创建云端实例。' : '还没有云端部署。')
+          ? Note(null, !recordsLoaded ? (error ? '部署记录暂不可读取。' : '正在读取部署记录…') : scopedRecords.length ? '暂无进行中的部署，可显示已删除记录查看历史。' : deploymentsOnly ? '暂无对应的部署记录。' : scope === 'current' ? '当前 Agent 尚未部署，检查通过后即可创建云端实例。' : '还没有云端部署。')
           : h('div', { className: 'ad-table-scroll' }, h('table', { className: 'studio-tbl ad-records-table' },
             h('thead', null, h('tr', null, ['实例', '版本', '状态', '部署位置与规格', '操作'].map(label => h('th', { key: label }, label)))),
             h('tbody', null, visibleRecords.slice((currentPage - 1) * 5, currentPage * 5).map(record => h(Fragment, { key: record.id },
@@ -257,8 +295,8 @@ export function createDeliveryPages({
                 MoreMenu({ id: record.id, open: recordMenu === record.id, onToggle: () => setRecordMenu(recordMenu === record.id ? '' : record.id), onClose: () => setRecordMenu('') },
                   MenuAction({ 'aria-expanded': Boolean(details[record.id]), onClick: () => setDetails(previous => ({ ...previous, [record.id]: !previous[record.id] })) }, details[record.id] ? '收起详情' : '详情'),
                   record.state !== 'DELETED' ? h(Fragment, null,
-                deploymentCanUpdate(record) && record.agentId === agentId ? MenuAction({ disabled: busy || !selectedBuild || (!useRecommendedImage && selectedBuild === record.buildId), onClick: () => inspectUpdate(record) }, record.state === 'READY' ? '升级到所选版本' : '用所选版本修复') : null,
-                record.state === 'READY' && (record.versions || []).some(version => version.id !== record.versionId)
+                !guidedId && !deploymentsOnly && deploymentCanUpdate(record) && record.agentId === agentId ? MenuAction({ disabled: busy || !selectedBuild || (!useRecommendedImage && selectedBuild === record.buildId), onClick: () => inspectUpdate(record) }, record.state === 'READY' ? '升级到所选版本' : '用所选版本修复') : null,
+                !guidedId && record.state === 'READY' && (record.versions || []).some(version => version.id !== record.versionId)
                   ? h(Fragment, null,
                     Select({ size: 'sm', className: 'ad-rollback-picker', 'aria-label': '回滚版本 ' + record.agentName, value: rollback[record.id] || '', disabled: busy, onChange: event => setRollback(previous => ({ ...previous, [record.id]: event.target.value })) },
                       h('option', { value: '' }, '选择历史版本'), record.versions.filter(version => version.id !== record.versionId).map(version => h('option', { key: version.id, value: version.id }, `Revision ${version.revision} · ${version.imageVersion} · ${version.completedAt}`))),
@@ -287,8 +325,10 @@ export function createDeliveryPages({
           h('pre', { className: 'ad-log' }, log.lines.join('\n') || '暂无日志')) : null));
   }
 
-  function DeliveryPage({ focus } = {}) {
+  function DeliveryPage({ focus, embedded = false, mode = 'delivery', onBuildCompleted, onBuildRetry, onViewDeployment } = {}) {
     const directServerMode = Boolean(window.__AGENTKIT_STUDIO__?.controlPlane === 'agentengine-server');
+    const deploymentsOnly = mode === 'deployments';
+    const guided = embedded && !deploymentsOnly && focus?.guided?.id && Number.isSafeInteger(focus.guided.revision) ? focus.guided : null;
     const [agents, setAgents] = useState([]);
     const [deployments, setDeployments] = useState([]);
     const [operations, setOperations] = useState([]);
@@ -304,21 +344,49 @@ export function createDeliveryPages({
     const [agentLoading, setAgentLoading] = useState(false);
     const [deploymentBusy, setDeploymentBusy] = useState(false);
     const agentRequest = useRef(0);
+    const startedBuildRequest = useRef('');
     const pageElement = useRef(null);
     const [loadedFocus, setLoadedFocus] = useState(null);
     const [buildMenu, setBuildMenu] = useState('');
+    const [guidedAttempt, setGuidedAttempt] = useState(null);
+    const [verification, setVerification] = useState(null);
+    const activeGuidance = useRef('');
+    const guidedInFlight = useRef('');
+    const guidanceKey = guided ? `${focus.agentId}:${guided.id}:${guided.revision}` : '';
+    const attempt = guidanceKey && guidedAttempt?.scope === guidanceKey ? guidedAttempt : null;
 
-    const load = async (preferredAgent = selectedAgent) => {
+    const load = async (preferredAgent = selectedAgent, preferredBuild = selectedBuild) => {
       const request = ++agentRequest.current;
       setStatus('loading');
       setError('');
       try {
+        const scopedAgentId = embedded ? focus?.agentId : '';
+        if (embedded && !scopedAgentId) throw new Error('当前 Agent 不可读取');
+        if (embedded && deploymentsOnly) {
+          const deploymentId = focus?.deploymentId;
+          if (!deploymentId) throw new Error('缺少所选部署记录');
+          const result = await hostRemote.deployments({ agentId: scopedAgentId, deploymentId });
+          if (request !== agentRequest.current) return;
+          const rows = Array.isArray(result?.items) ? result.items : [];
+          const matches = rows.filter(item => item.id === deploymentId && item.agentId === scopedAgentId);
+          if (matches.length !== 1 || !matches[0].cloudAgentId) throw new Error('所选部署记录暂不可读取');
+          setAgents([]);
+          setSelectedAgent(scopedAgentId);
+          setSelectedBuild('');
+          setDeployments(matches);
+          setOperations([]);
+          setLoadedFocus(focus);
+          setStatus('ready');
+          return;
+        }
         const [agentResult, deploymentResult, operationResult] = await Promise.all([
-          hostRemote.agents({ source: 'local', pageSize: 100 }), hostRemote.deployments(), hostRemote.operations(),
+          embedded ? null : hostRemote.agents({ source: 'local', pageSize: 100 }),
+          embedded && directServerMode ? null : scopedAgentId ? hostRemote.deployments({ agentId: scopedAgentId }) : hostRemote.deployments(),
+          embedded && directServerMode ? null : scopedAgentId ? hostRemote.operations({ resourceId: scopedAgentId }) : hostRemote.operations(),
         ]);
         const nextAgents = Array.isArray(agentResult?.items) ? agentResult.items : [];
         if (request !== agentRequest.current) return;
-        const nextAgent = preferredAgent || nextAgents[0]?.metadata?.id || nextAgents[0]?.id || '';
+        const nextAgent = scopedAgentId || preferredAgent || nextAgents[0]?.metadata?.id || nextAgents[0]?.id || '';
         // The collection endpoint intentionally keeps list rows small and
         // does not include the revision/build history. Load the selected
         // agent detail before rendering Delivery; otherwise an agent with a
@@ -330,32 +398,44 @@ export function createDeliveryPages({
         if (request !== agentRequest.current) return;
         const detailId = detail?.metadata?.id || detail?.id;
         if (nextAgent && (detailId ? detailId !== nextAgent : !current)) throw new Error(`目标 Agent ${nextAgent} 当前不可用`);
+        if (embedded && detail?.metadata?.local !== true) throw new Error('该 Agent 没有可管理的本地交付来源');
         const builds = Array.isArray(detail?.builds) ? detail.builds : (Array.isArray(current?.builds) ? current.builds : []);
         setAgents(current ? nextAgents.map(item => item === current ? { ...item, ...detail } : item) : detail ? [...nextAgents, detail] : nextAgents);
         setSelectedAgent(nextAgent);
-        setDeployments(Array.isArray(deploymentResult?.items) ? deploymentResult.items : []);
-        setOperations(Array.isArray(operationResult?.items) ? operationResult.items : []);
-        const readyBuild = [...builds].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).find(item => String(item?.status || '').toUpperCase() === 'SUCCEEDED');
+        const deploymentRows = Array.isArray(deploymentResult?.items) ? deploymentResult.items : [];
+        const operationRows = Array.isArray(operationResult?.items) ? operationResult.items : [];
+        setDeployments(deploymentRows.filter(item => !embedded || item.agentId === nextAgent));
+        setOperations(operationRows.filter(item => !embedded || item.resourceId === nextAgent));
+        const readyBuild = [...builds].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+          .find(item => String(item?.status || '').toUpperCase() === 'SUCCEEDED' && (!preferredBuild || item.id === preferredBuild)
+            && (!guided || (preferredBuild && item.revision === guided.revision && (!item.agentId || item.agentId === nextAgent))));
         setSelectedBuild(String(readyBuild?.id || ''));
+        if (preferredBuild && !readyBuild) setError('指定的冻结构建当前不可用，请重新选择版本。');
         setLoadedFocus(focus);
         setStatus('ready');
+        return readyBuild;
       } catch (reason) {
         if (request !== agentRequest.current) return;
+        if (embedded) setLoadedFocus(focus);
         setStatus('error');
         setError(reason?.message || '构建与部署状态不可用');
       }
     };
-    useEffect(() => { void load(focus?.agentId); return () => { agentRequest.current++; }; }, [focus]);
+    useEffect(() => { void load(focus?.agentId, focus?.buildId || ''); return () => { agentRequest.current++; }; }, [embedded, focus, mode]);
+    useEffect(() => {
+      activeGuidance.current = guidanceKey;
+      return () => { activeGuidance.current = ''; };
+    }, [guidanceKey]);
     useEffect(() => {
       if (!focus || loadedFocus !== focus || status !== 'ready') return;
-      consumeOperationsFocus(window, focus);
+      if (!embedded) consumeOperationsFocus(window, focus);
       if (selectedAgent !== focus.agentId) return;
-      const section = pageElement.current?.querySelector(`[data-delivery-section="${focus.section}"]`);
+      const section = pageElement.current?.querySelector(`[data-delivery-section="${deploymentsOnly ? 'records' : focus.section}"]`);
       section?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       section?.classList.add('studio-focus-highlight');
       const timer = setTimeout(() => section?.classList.remove('studio-focus-highlight'), 1500);
       return () => { clearTimeout(timer); section?.classList.remove('studio-focus-highlight'); };
-    }, [focus, loadedFocus, status, selectedAgent]);
+    }, [embedded, deploymentsOnly, focus, loadedFocus, status, selectedAgent]);
 
     const currentAgent = agents.find(item => (item?.metadata?.id || item?.id) === selectedAgent);
     const focusedDeploymentId = focus?.agentId === selectedAgent ? focus?.deploymentId : undefined;
@@ -372,7 +452,7 @@ export function createDeliveryPages({
       const deadline = Date.now() + 10000;
       let latest = null;
       while (Date.now() < deadline) {
-        const result = await hostRemote.operations();
+        const result = embedded ? await hostRemote.operations({ resourceId: selectedAgent }) : await hostRemote.operations();
         latest = (result?.items || []).find(item => item?.id === operationId) || latest;
         const state = String(latest?.status || '').toLowerCase();
         if (['succeeded', 'failed', 'cancelled'].includes(state)) return latest;
@@ -402,22 +482,77 @@ export function createDeliveryPages({
       }).catch(reason => { if (request === agentRequest.current) setError(reason?.message || '版本读取失败，请重试'); })
         .finally(() => { if (request === agentRequest.current) setAgentLoading(false); });
     };
-    const createBuild = async () => {
-      if (!selectedAgent || saving) return;
+    const createBuild = async (requestKey = idempotency('studio-build')) => {
+      if (!selectedAgent || !canRunBuild || deploymentsOnly || saving) return;
       setSaving(true); setError(''); setMessage('');
       try {
-        const detail = await hostRemote.agent(selectedAgent);
-        const revision = Number(detail?.metadata?.revision || detail?.draft?.metadata?.revision || currentAgent?.metadata?.revision || 1);
-        const result = await hostRemote.createBuild(selectedAgent, revision, idempotency('studio-build'));
+        const revision = Number(currentAgent?.metadata?.revision || currentAgent?.draft?.metadata?.revision || 1);
+        const result = await hostRemote.createBuild(selectedAgent, revision, requestKey);
         const operation = await waitForOperation(result?.operationId);
         if (String(operation?.status || '').toLowerCase() === 'failed') throw new Error(operation?.result?.message || 'Build 执行失败');
         if (String(operation?.status || '').toLowerCase() === 'cancelled') throw new Error('构建已取消');
         const buildId = operation?.result?.buildId || result?.buildId || result?.id || '';
+        await load(selectedAgent, buildId || selectedBuild);
+        if (buildId) onBuildCompleted?.();
         setMessage(buildId ? '构建完成，已选中新版本，可以检查部署。' : '构建已提交，正在等待 Host 完成');
-        await load(selectedAgent);
       } catch (reason) { setError(reason?.message || 'Build 提交失败'); }
       finally { setSaving(false); }
     };
+    const revision = Number(currentAgent?.metadata?.revision);
+    const continueGuidedBuild = async ({ key, operationId = '', buildId = '' }) => {
+      if (!guided || !key || selectedAgent !== focus.agentId || guidedInFlight.current || !canRunBuild) return;
+      const update = (phase, values = {}) => { if (activeGuidance.current === guidanceKey) setGuidedAttempt({ scope: guidanceKey, key, operationId, buildId, phase, ...values }); };
+      if (!operationId && revision !== guided.revision) {
+        update('stale', { message: 'Agent 定义已变更，请回到定义确认当前版本。' });
+        return;
+      }
+      guidedInFlight.current = guidanceKey;
+      setSelectedBuild('');
+      setError('');
+      setSaving(true);
+      update('checking');
+      try {
+        const submitted = operationId ? null : await hostRemote.createBuild(selectedAgent, guided.revision, key);
+        operationId ||= submitted?.operationId || '';
+        const operation = !buildId && operationId ? await waitForOperation(operationId) : null;
+        if (activeGuidance.current !== guidanceKey) return;
+        if (operation && (operation.resourceId !== selectedAgent || operation.kind !== 'build' || operation.metadata?.revision !== guided.revision)) {
+          update('uncertain', { message: '构建操作与所确认的 Agent 或版本不匹配。' });
+          return;
+        }
+        const phase = String(operation?.status || submitted?.status || '').toLowerCase();
+        if (phase === 'failed' || phase === 'cancelled') {
+          update('failed', { message: phase === 'cancelled' ? '构建已取消。' : operation?.result?.message || '构建失败。' });
+          return;
+        }
+        if (phase === 'succeeded') buildId ||= operation?.result?.buildId || submitted?.buildId || '';
+        if (!buildId) { update('pending'); return; }
+        const build = await load(selectedAgent, buildId);
+        if (activeGuidance.current !== guidanceKey) return;
+        if (!build) { update('uncertain', { message: '尚未读到此操作的冻结构建，可继续查询。' }); return; }
+        update('ready');
+        onBuildCompleted?.({ agentId: selectedAgent, revision: guided.revision, buildId });
+      } catch (reason) {
+        update('uncertain', { message: reason?.message || '构建结果暂不可确认。' });
+      } finally {
+        if (guidedInFlight.current === guidanceKey) guidedInFlight.current = '';
+        setSaving(false);
+      }
+    };
+    useEffect(() => {
+      const requested = focus?.startBuild;
+      if (!embedded || deploymentsOnly || status !== 'ready' || loadedFocus !== focus || selectedAgent !== focus?.agentId
+        || !canRunBuild || saving || typeof requested?.idempotencyKey !== 'string' || !requested.idempotencyKey
+        || startedBuildRequest.current === requested.idempotencyKey) return;
+      startedBuildRequest.current = requested.idempotencyKey;
+      if (!Number.isSafeInteger(requested.revision) || requested.revision !== revision || (guided && requested.revision !== guided.revision)) {
+        setError('Agent 定义已变更，请核对当前版本后重新构建。');
+        return;
+      }
+      if (guided) {
+        if (!selectedBuild) void continueGuidedBuild({ key: requested.idempotencyKey });
+      } else void createBuild(requested.idempotencyKey);
+    }, [embedded, deploymentsOnly, status, loadedFocus, focus, selectedAgent, canRunBuild, saving, revision]);
     const createDeployment = async () => {
       if (directServerMode || !selectedBuild || saving) return;
       setSaving(true); setError(''); setMessage('');
@@ -470,59 +605,89 @@ export function createDeliveryPages({
         const succeeded = String(item.status || '').toUpperCase() === 'SUCCEEDED';
         return h('tr', { key: item.id, 'data-selected': selectedBuild === item.id ? 'true' : undefined },
           h('td', null, h('label', { className: 'ad-radio' },
-            h('input', { type: 'radio', name: 'delivery-build', 'aria-label': `选择版本 ${item.revision} ${item.id.slice(-8)}`, checked: selectedBuild === item.id, disabled: deliveryBusy || agentLoading || !succeeded, onChange: () => setSelectedBuild(item.id) }),
+            h('input', { type: 'radio', name: 'delivery-build', 'aria-label': `选择版本 ${item.revision} ${item.id.slice(-8)}`, checked: selectedBuild === item.id, disabled: Boolean(guided) || deliveryBusy || agentLoading || !succeeded, onChange: () => setSelectedBuild(item.id) }),
             `版本 ${item.revision || '—'}`)),
           h('td', { title: item.id }, `${deliveryDate(item.createdAt)} · ${item.id.slice(-8)}`),
           h('td', null, h('span', { className: 'studio-st', 'data-tone': succeeded ? 'ok' : String(item.status).toUpperCase() === 'FAILED' ? 'err' : 'neutral' }, succeeded ? '构建成功' : item.status || 'UNKNOWN')),
           h('td', null, h('div', { className: 'ad-table-cell-actions' },
-            canRunBuild && succeeded ? Button({ size: 'sm', variant: 'ghost', onClick: () => actions.bindAgent?.({ agentId: selectedAgent, buildId: item.id }) }, '在新会话运行') : null,
+            !guided && canRunBuild && succeeded ? Button({ size: 'sm', variant: 'ghost', onClick: () => actions.bindAgent?.({ agentId: selectedAgent, buildId: item.id }) }, '在新会话运行') : null,
             directServerMode && succeeded ? MoreMenu({ id: item.id, open: buildMenu === item.id, onToggle: () => setBuildMenu(buildMenu === item.id ? '' : item.id), onClose: () => setBuildMenu('') },
               MenuAction({ onClick: () => downloadBuild(item.id) }, '下载定义 ZIP'),
               canRunBuild ? MenuAction({ disabled: saving, onClick: () => exportPortableBuild(item.id) }, '导出运行包') : null) : null)));
       })
       : h('tr', null, h('td', { colSpan: 4 }, Note(null, '当前 Agent 还没有 Build。')));
-    return h('div', { 'data-studio-delivery': 'true', ref: pageElement },
-      status === 'loading' ? h(EmptyState, { icon: '·', title: '正在读取交付状态', detail: '读取 Agent、Build、Deployment 和 Operation。' }) : null,
-      status === 'error' ? h(EmptyState, { icon: '!', title: '交付状态不可用', detail: error,
-        action: Button({ onClick: () => load(focus !== loadedFocus ? focus?.agentId : undefined) }, '重新读取') }) : null,
-      status === 'ready' ? h(Fragment, null,
-        h('div', { className: 'ad-subject studio-row' },
+    const viewStatus = embedded && loadedFocus !== focus ? 'loading' : status;
+    const exactVerification = guided && verification?.guide === guided.id && verification?.buildId === selectedBuild ? verification : null;
+    const deployStepCurrent = Boolean(selectedBuild) && !exactVerification && (guided || hasCurrentBuild || focus?.section === 'deploy');
+    const guidedRetriable = attempt && ['failed', 'pending', 'uncertain'].includes(attempt.phase);
+    const retryGuidedBuild = () => {
+      if (attempt.phase !== 'failed') return continueGuidedBuild(attempt);
+      if (guidedInFlight.current || revision !== guided.revision) return;
+      const key = idempotency('studio-build');
+      startedBuildRequest.current = key;
+      onBuildRetry?.({ agentId: selectedAgent, revision: guided.revision, idempotencyKey: key });
+      return continueGuidedBuild({ key });
+    };
+    return h('div', { 'data-studio-delivery': 'true', 'data-guided-delivery': guided?.id, className: embedded ? 'ad-embedded' : undefined, ref: pageElement },
+      viewStatus === 'loading' ? h(EmptyState, { icon: '·', title: '正在读取交付状态', detail: '读取 Agent、Build、Deployment 和 Operation。' }) : null,
+      viewStatus === 'error' ? h(EmptyState, { icon: '!', title: '交付状态不可用', detail: error,
+        action: Button({ onClick: () => embedded || focus !== loadedFocus ? load(focus?.agentId, focus?.buildId || '') : load() }, '重新读取') }) : null,
+      viewStatus === 'ready' ? h(Fragment, null,
+        embedded ? null : h('div', { className: 'ad-subject studio-row' },
           h('span', { className: 'studio-tile', 'aria-hidden': 'true' }, '✦'),
           h('div', { className: 'studio-row-main' },
             h('div', { className: 'studio-row-title' }, currentAgent?.metadata?.name || currentAgent?.name || selectedAgent || '暂无本地 Agent', h('code', { className: 'studio-row-id' }, selectedAgent)),
             currentAgent ? h('div', { className: 'studio-row-meta' }, `${RUNTIME_LABELS[currentAgent.spec?.runtime?.type] || currentAgent.spec?.runtime?.type || 'Agent'} · 当前配置 r${currentAgent.metadata?.revision || '—'}`) : null),
           Select({ className: 'ad-agent-picker', 'aria-label': '目标 Agent', value: selectedAgent, onChange: chooseAgent, disabled: deliveryBusy },
             agents.length ? agents.map(item => { const id = item?.metadata?.id || item?.id; return h('option', { key: id, value: id }, item?.metadata?.name || item?.name || id); }) : h('option', { value: '' }, '暂无本地 Agent'))),
-        Section({ id: 'sec-build', 'data-delivery-section': 'build', number: 1, done: hasCurrentBuild, current: !hasCurrentBuild, title: '构建', meta: builds.length ? `${builds.length} 个构建` : '尚未构建', help: '构建保存当前提示词、模型和资源绑定；部署使用这个冻结版本。' },
+        embedded && !deploymentsOnly ? h('ol', { className: 'ad-delivery-progress', 'aria-label': '构建与部署进度' },
+          h('li', { 'aria-current': deployStepCurrent || exactVerification ? undefined : 'step' },
+            h('span', { className: 'ad-progress-index', 'aria-hidden': 'true' }, '1'), '构建'),
+          h('li', { 'aria-current': deployStepCurrent ? 'step' : undefined },
+            h('span', { className: 'ad-progress-index', 'aria-hidden': 'true' }, '2'), '部署'),
+          guided ? h('li', { 'aria-current': exactVerification ? 'step' : undefined },
+            h('span', { className: 'ad-progress-index', 'aria-hidden': 'true' }, '3'), '核对运行状态') : null) : null,
+        deploymentsOnly ? null : Section({ id: 'sec-build', 'data-delivery-section': 'build', number: 1, done: guided ? Boolean(selectedBuild) : hasCurrentBuild, current: guided ? !selectedBuild : !hasCurrentBuild, title: '构建', meta: builds.length ? `${builds.length} 个构建` : '尚未构建', help: '构建保存当前提示词、模型和资源绑定；部署使用这个冻结版本。' },
+          guided ? Row({ title: `已确认配置 r${guided.revision}`, desc: selectedBuild ? `冻结构建 ${selectedBuild}` : attempt?.operationId ? `构建操作 ${attempt.operationId}` : '等待冻结构建' },
+            selectedBuild ? Button({ variant: 'outline', disabled: deliveryBusy, onClick: () => actions.bindAgent?.({ agentId: selectedAgent, buildId: selectedBuild }) }, '在本地运行此版本')
+              : guidedRetriable ? Button({ variant: 'outline', onClick: retryGuidedBuild,
+                disabled: deliveryBusy || (attempt.phase === 'failed' && revision !== guided.revision) }, attempt.phase === 'failed' ? '重新构建已确认版本' : '继续查询构建')
+                : null)
+            : h(Fragment, null,
           Row({ title: hasCurrentBuild ? `当前配置 r${currentAgent?.metadata?.revision || 1} 已构建` : readyBuilds.length ? `配置已更新到 r${currentAgent?.metadata?.revision || 1}` : '尚未构建' },
-            Button({ variant: hasCurrentBuild ? 'outline' : 'primary', className: 'ad-build-primary', onClick: createBuild, disabled: deliveryBusy || agentLoading || !selectedAgent }, saving ? '构建中…' : hasCurrentBuild ? '重新构建' : '构建当前版本')),
+            Button({ variant: hasCurrentBuild ? 'outline' : 'primary', className: 'ad-build-primary', onClick: () => createBuild(), disabled: deliveryBusy || agentLoading || !canRunBuild }, saving ? '构建中…' : hasCurrentBuild ? '重新构建' : '构建当前版本')),
           Row({ title: '冻结版本', desc: agentLoading ? '正在读取版本…' : readyBuilds.length ? '只列出构建成功的版本' : '尚无成功的构建' },
             Select({ 'aria-label': '构建版本', value: selectedBuild, disabled: deliveryBusy || agentLoading || !readyBuilds.length, onChange: event => setSelectedBuild(event.target.value) },
               h('option', { value: '' }, agentLoading ? '正在读取版本…' : readyBuilds.length ? '选择成功的版本' : '尚无构建版本'),
-              readyBuilds.map((item, index) => h('option', { key: item.id, value: item.id }, `版本 ${item.revision} · ${deliveryDate(item.createdAt)}${index === 0 ? ' · 最新构建' : ''}`)))),
+              readyBuilds.map((item, index) => h('option', { key: item.id, value: item.id }, `版本 ${item.revision} · ${deliveryDate(item.createdAt)}${index === 0 ? ' · 最新构建' : ''}`))))),
+          guided && attempt?.phase === 'checking' ? Note({ role: 'status' }, '正在查询已确认版本的构建结果…') : null,
+          guided && attempt?.phase === 'pending' ? Note({ role: 'status' }, '构建结果尚未确认，可以继续查询同一请求。') : null,
+          guided && attempt?.message ? Note({ role: 'alert', tone: 'danger' }, attempt.message) : null,
           builds.length ? Collapsible({ summary: `构建历史 · ${builds.length} 个版本` },
-            h('div', { style: { overflowX: 'auto' } },
+            h('div', { className: 'ad-table-scroll' },
               h('table', { className: 'studio-tbl ad-table' },
                 h('thead', null, h('tr', null, ['版本', '构建时间', '状态', '操作'].map(label => h('th', { key: label }, label)))),
                 h('tbody', null, buildRows))),
             builds.length > historyLimit ? Button({ size: 'sm', style: { marginTop: '12px' }, onClick: () => setHistoryLimit(historyLimit + 5) }, '显示更多版本') : null) : null),
         directServerMode
-          ? h(CloudDeploymentPanel, { key: `${selectedAgent}:${focusedDeploymentId || ''}`, agentId: selectedAgent,
+          ? h(CloudDeploymentPanel, { key: `${mode}:${selectedAgent}:${focusedDeploymentId || ''}:${guided?.id || ''}`, agentId: selectedAgent,
             runtime: currentAgent?.spec?.runtime, deploymentId: focusedDeploymentId, selectedBuild: agentLoading ? '' : selectedBuild,
-            building: saving || agentLoading, hasCurrentBuild, onBusyChange: setDeploymentBusy })
-          : h(Fragment, null, Section({ id: 'sec-deploy', 'data-delivery-section': 'deploy', number: 2, done: hasLiveDeployment && hasCurrentBuild, current: hasCurrentBuild && !hasLiveDeployment, title: '部署', className: !selectedBuild ? 'ad-step-dimmed' : undefined, meta: !selectedBuild ? '构建成功后可以部署' : undefined, help: '当前 Host 没有连接 AgentEngine Server，云端发布不可用；已构建的版本仍可导出运行包或在独立 Host 中运行。' },
+            requireTargetSelection: focus?.agentId === selectedAgent && focus?.section === 'deploy' && Boolean(focus?.buildId),
+            guidedId: guided?.id, onVerificationChange: guided ? setVerification : undefined, building: saving || agentLoading,
+            hasCurrentBuild: guided ? Boolean(selectedBuild) : hasCurrentBuild, onBusyChange: setDeploymentBusy, embedded, mode })
+          : h(Fragment, null, deploymentsOnly ? null : Section({ id: 'sec-deploy', 'data-delivery-section': 'deploy', number: 2, done: hasLiveDeployment && hasCurrentBuild, current: hasCurrentBuild && !hasLiveDeployment, title: '部署', className: !selectedBuild ? 'ad-step-dimmed' : undefined, meta: !selectedBuild ? '构建成功后可以部署' : undefined, help: '当前 Host 没有连接 AgentEngine Server，云端发布不可用；已构建的版本仍可导出运行包或在独立 Host 中运行。' },
             Row({ title: 'Build' }, Select({ value: selectedBuild, onChange: event => setSelectedBuild(event.target.value), disabled: directServerMode }, h('option', { value: '' }, readyBuilds.length ? '请选择 Build' : '暂无成功 Build'), readyBuilds.map(item => h('option', { key: item.id, value: item.id }, `${item.id} · Revision ${item.revision || '—'}`)))),
             Row({ title: '区域' }, Input({ value: region, onChange: event => setRegion(event.target.value), disabled: directServerMode })),
             Row({ title: '环境' }, Input({ value: environment, onChange: event => setEnvironment(event.target.value), disabled: directServerMode })),
             h('div', { className: 'studio-cfoot' }, Button({ variant: hasCurrentBuild && !hasLiveDeployment ? 'primary' : 'outline', onClick: createDeployment, disabled: directServerMode || saving || !selectedBuild }, saving ? '提交中…' : '提交部署'))),
-          Section({ id: 'sec-records', 'data-delivery-section': 'records', number: 3, current: hasLiveDeployment && hasCurrentBuild, title: '云端实例', panel: false },
+          Section({ id: 'sec-records', 'data-delivery-section': 'records', number: deploymentsOnly ? undefined : 3, current: hasLiveDeployment && hasCurrentBuild, title: '云端实例', panel: false },
             deployments.length
               ? h('table', { className: 'studio-tbl ad-local-records' },
                 h('thead', null, h('tr', null, h('th', null, '实例'), h('th', null, '状态'))),
                 h('tbody', null, deployments.slice(0, 8).map(item => h('tr', { key: item.id },
                   h('td', null, item.id || '—'), h('td', null, h('span', { className: 'studio-st', 'data-tone': item.status === 'READY' ? 'ok' : 'neutral' }, item.status || 'UNKNOWN'))))))
               : Note(null, '暂无部署记录。'),
-            Collapsible({ summary: `操作记录（${visibleOperations.length}）` },
+            deploymentsOnly ? null : Collapsible({ summary: `操作记录（${visibleOperations.length}）` },
               visibleOperations.length
                 ? h('div', { className: 'ad-list' }, visibleOperations.slice(0, 8).map(item => h('div', { key: item.id, className: 'ad-record' },
                   h('div', { className: 'ad-record-head' },
@@ -530,6 +695,10 @@ export function createDeliveryPages({
                     (directServerMode ? ['QUEUED'] : ['RUNNING', 'PENDING', 'ADMITTING', 'DEPLOYING']).includes(String(item.status || '').toUpperCase())
                       ? Button({ size: 'sm', onClick: () => cancel(item.id) }, '取消') : null))))
                 : Note(null, '暂无操作记录。')))),
+        exactVerification ? Row({ title: '核对运行状态', desc: `冻结构建 ${selectedBuild}` },
+          h('span', { className: 'studio-st', 'data-tone': exactVerification.verified ? 'ok' : 'run', role: 'status' },
+            exactVerification.verified ? '选定版本已就绪' : DEPLOYMENT_LABELS[exactVerification.record.state] || '正在核对'),
+          exactVerification.verified && onViewDeployment ? Button({ variant: 'outline', onClick: () => onViewDeployment(exactVerification.record) }, '查看云端部署记录') : null) : null,
         message ? Note({ role: 'status' }, message) : null,
         error ? Note({ role: 'alert', tone: 'danger' }, error) : null,
       ) : null);

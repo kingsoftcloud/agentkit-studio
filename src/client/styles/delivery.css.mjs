@@ -1,7 +1,5 @@
 export default String.raw`
-/* Build & deployment surfaces: layout classes that delivery.mjs needs on top of
-   the shared af-* form primitives. Every color is a DSH alias token so the page
-   follows the host theme instead of Studio's own brand values. */
+/* Build and deployment surfaces built on the shared af-* form primitives. */
 [data-studio-delivery] { container-type: inline-size; container-name: studio-delivery; max-width: 960px; margin: 0 auto; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 22px; min-width: 0; }
 [data-studio-delivery] [data-studio-heading] { margin-bottom: 20px; align-items: center; }
 [data-studio-delivery] .af-section { padding: 0; margin-bottom: 24px; border: 0; }
@@ -86,6 +84,41 @@ export default String.raw`
 .ad-log { margin: 12px 0 0; padding: 12px 14px; max-height: 280px; overflow: auto; border-radius: var(--dsw-radius-md,12px); background: var(--dsw-alias-bg-module-platform, var(--dsw-alias-bg-layer-2)); white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 18px; }
 .ad-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 16px; border-top: .5px solid var(--dsw-alias-border-l2); font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 .ad-pager-actions { display: flex; align-items: center; gap: 8px; }
+
+/* Agent detail embeds Delivery inside its existing tab panel. */
+[data-studio-delivery].ad-embedded {
+  --ad-accent: var(--ak-agent-primary,#5370ff);
+  --ad-accent-fill: color-mix(in srgb,var(--ad-accent) 88%,#1d2340);
+  --ad-accent-label: color-mix(in srgb,var(--ad-accent),var(--dsw-alias-label-primary) 35%);
+  --ad-accent-bg: var(--ak-agent-selection,color-mix(in srgb,var(--ad-accent) 9%,var(--dsw-alias-bg-layer-1)));
+  --ad-surface: var(--ak-agent-surface,var(--dsw-alias-bg-layer-1));
+  --ad-subtle: var(--ak-agent-page,var(--dsw-alias-bg-module-platform));
+  --ad-line: var(--ak-agent-line,var(--dsw-alias-border-l2));
+  max-width: none;
+  margin: 0;
+}
+.ad-embedded .ad-delivery-progress { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; margin: 0 0 22px; padding: 4px; border: 1px solid var(--ad-line); border-radius: 12px; background: var(--ad-subtle); list-style: none; }
+.ad-embedded[data-guided-delivery] .ad-delivery-progress { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.ad-embedded .ad-delivery-progress li { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 12px; border: 1px solid transparent; border-radius: 8px; color: var(--dsw-alias-label-secondary); font-size: 13px; font-weight: 500; }
+.ad-embedded .ad-delivery-progress li[aria-current="step"] { border-color: var(--ak-agent-blue-border,var(--ad-line)); background: var(--ad-accent-bg); color: var(--ad-accent-label); }
+.ad-embedded .ad-progress-index { display: inline-grid; flex: none; place-items: center; width: 21px; height: 21px; border: 1px solid var(--dsw-alias-border-l3); border-radius: 50%; font-size: 11px; }
+.ad-embedded li[aria-current="step"] .ad-progress-index { border-color: transparent; background: var(--ad-accent-fill); color: #fff; }
+.ad-embedded .ad-step-number { display: none; }
+.ad-embedded .af-section { margin-bottom: 20px; }
+.ad-embedded .af-section-head { gap: 8px 12px; margin-bottom: 10px; }
+.ad-embedded .af-section-title { color: var(--dsw-alias-label-primary); font-size: 14px; font-weight: 600; }
+.ad-embedded .ad-panel, .ad-embedded .ad-preview { border-color: var(--ad-line); border-radius: 12px; background: var(--ad-surface); }
+.ad-embedded .ad-panel > .af-row { min-height: 52px; padding-block: 10px; }
+.ad-embedded .af-btn[data-variant="primary"]:not(:disabled) { --dsw-alias-button-primary-fill: var(--ad-accent-fill); --dsw-alias-button-primary-hover: var(--ak-agent-primary-hover,#4261e8); --dsw-alias-label-primary-foreground: #fff; }
+.ad-embedded .af-switch input:checked { background: var(--ad-accent-fill); }
+.ad-embedded .ad-radio input { accent-color: var(--ad-accent-fill); }
+.ad-embedded .ad-record-header-actions .af-switch { font-size: 12px; }
+.ad-embedded :is(.ad-table-scroll,.ad-local-records) { border: 1px solid var(--ad-line); border-radius: 10px; background: var(--ad-surface); }
+.ad-embedded .studio-tbl th { padding-block: 10px; background: var(--ad-subtle); color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 500; }
+.ad-embedded .studio-tbl td { padding-block: 10px; }
+.ad-embedded .studio-tbl tbody tr:last-child td { border-bottom: 0; }
+.ad-embedded .studio-tbl [data-selected="true"] td { background: var(--ad-accent-bg); }
+.ad-embedded .ad-table-scroll + .ad-pager { border-top: 0; padding-inline: 0; }
 
 @container studio-delivery (max-width: 820px) {
   [data-studio-delivery] .af-row { flex-wrap: wrap; gap: 6px; }

@@ -1,7 +1,7 @@
 import { BRAND as DEFAULT_BRAND, PANELS as DEFAULT_PANELS } from '../theme.mjs';
 
 export function createStudioShell({
-  ui: { React: { createElement: h, useEffect, useState }, Pill, AgentWorkspace, StudioAgentHub, DomainPage, OperationsWorkspace, OverviewPage, ResourceWorkspace, BRAND = DEFAULT_BRAND, PANELS = DEFAULT_PANELS },
+  ui: { React: { createElement: h, useEffect, useState }, Pill, StudioAgentHub, DomainPage, OperationsWorkspace, AutomationPage, OverviewPage, ResourceWorkspace, BRAND = DEFAULT_BRAND, PANELS = DEFAULT_PANELS },
   hostRemote, documentEffects
 }) {
   function HostStatusPill() {
@@ -37,6 +37,12 @@ export function createStudioShell({
     useEffect(() => (macDragStrip ? documentEffects?.installMacWindowDragStrip?.() : undefined), [macDragStrip]);
     if (page === 'agents') return h(StudioAgentHub, { onNavigate });
     const activeNav = PANELS.find(item => item.page === page) || PANELS[0];
+    const content = {
+      overview: [OverviewPage, { onNavigate }],
+      'resource-hub': [ResourceWorkspace],
+      schedules: [AutomationPage, { scheduleRemote, legacyLocalOnly: true }],
+      operations: [OperationsWorkspace],
+    }[page] || [DomainPage, { page }];
     return h('div', {
       'data-agentkit-studio': 'product-application',
       'data-studio-page-frame': true,
@@ -47,7 +53,7 @@ export function createStudioShell({
         h('div', null,
           h('h1', { style: { color: BRAND.ink, margin: 0, fontSize: '20px', lineHeight: '28px', fontWeight: 500 } }, activeNav.label)),
         h('div', { className: 'studio-page-actions' }, h(HostStatusPill), action || null)),
-      page === 'overview' ? h(OverviewPage, { onNavigate }) : page === 'agents' ? h(AgentWorkspace, { onNavigate }) : page === 'resource-hub' ? h(ResourceWorkspace) : page === 'operations' ? h(OperationsWorkspace, { scheduleRemote }) : h(DomainPage, { page })));
+      h(...content)));
   }
 
   function StudioPanelIcon({ size, active, glyph, panelId }) {

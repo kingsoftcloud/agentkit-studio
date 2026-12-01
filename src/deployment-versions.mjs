@@ -90,14 +90,17 @@ export function ksxcDeploymentReceipt(detail, plan) {
   return managedRuntimeReceipt(detail, plan);
 }
 
-// KSXC chat uses the signed RunAgent Action. Server's observed deployment
-// version and canonical receipt are the readiness proof for this path.
-export function readyKsxcDeployment(detail, plan) {
-  const state = detail.DeploymentState;
+export function observedManagedDeployment(detail) {
+  const state = detail.DeploymentState, { runtime, manifest } = managedDeclaration(detail);
   if (state?.Ready !== true || typeof state.ObservedVersionId !== 'string' || !state.ObservedVersionId
-    || state.ObservedVersionId !== state.DesiredVersionId) return null;
-  const receipt = ksxcDeploymentReceipt(detail, plan);
-  return receipt && { platformVersionId: state.ObservedVersionId, manifestSha256: receipt.manifestSha256 };
+    || state.ObservedVersionId !== state.DesiredVersionId || runtime.ManifestFormat !== DSH_MANIFEST_FORMAT
+    || typeof manifest !== 'string' || sha256(manifest) !== runtime.ManifestSha256) return null;
+  return { platformVersionId: state.ObservedVersionId, manifestSha256: runtime.ManifestSha256 };
+}
+
+export function readyManagedDeployment(detail, plan) {
+  const observed = observedManagedDeployment(detail);
+  return observed && managedRuntimeReceipt(detail, plan) ? observed : null;
 }
 
 /**

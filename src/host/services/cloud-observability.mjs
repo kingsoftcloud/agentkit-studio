@@ -1,0 +1,162 @@
+const sessionIdentifier = value => typeof value === 'string' && /^[^\s\u0000-\u001f\u007f]{1,256}$/u.test(value);
+const active = new Set(['starting', 'started', 'running', 'in_progress', 'resuming', 'pending', 'queued', 'waiting', 'paused', 'awaiting_input', 'waiting_for_approval', 'waiting_for_input']);
+const terminal = new Set(['completed', 'succeeded', 'success', 'failed', 'error', 'interrupted', 'resume_failed', 'aborted', 'canceled', 'cancelled', 'timeout', 'timed_out']);
+const abnormal = new Set(['failed', 'error', 'interrupted', 'resume_failed', 'aborted', 'timeout', 'timed_out']);
+const eventTypes = ['run_status', 'tool_call', 'tool_result'];
+const historySources = new Set(['runtime', 'control', 'control_fallback']);
+const knownErrorCodes = new Set(['CLOUD_RUN_FAILED', 'CLOUD_RUN_CANCELLED', 'DEPLOYMENT_CONNECTION_FAILED', 'DEPLOYMENT_RUN_FAILED']);
+const knownTriggers = new Set(['new_run', 'checkpoint_resume', 'approval_resume']);
+const historyLimit = 100;
+
+function issue(code, message, status) {
+  return Object.assign(new Error(message), { code, status });
+}
+
+const invalidResponse = () => issue('CLOUD_OBSERVATION_INVALID_RESPONSE', '云端返回的观测记录格式不兼容', 502);
+const scopeMismatch = () => issue('CLOUD_OBSERVATION_SCOPE_MISMATCH', '云端观测记录与所选 Agent 或会话不匹配', 404);
+
+function cloudAgentId(value) {
+  if (typeof value !== 'string' || !/^ar-(?!local-)[A-Za-z0-9-]{1,125}$/.test(value)) {
+    throw issue('INVALID_AGENT_ID', '云端 Agent ID 无效', 400);
+  }
+  return value;
+}
+
+function boundedInteger(value, fallback, maximum) {
+  if (value === undefined) return fallback;
+  if (!Number.isSafeInteger(value) || value < 1 || value > maximum) {
+    throw issue('INVALID_OBSERVATION_PAGE', '云端会话分页参数无效', 400);
+  }
+  return value;
+}
+
+function eventTime(value) {
+  const time = typeof value === 'string' ? Date.parse(value) : NaN;
+  return Number.isFinite(time) ? new Date(time).toISOString() : undefined;
+}
+
+function runStatus(value) {
+  const status = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return active.has(status) || terminal.has(status) ? status : undefined;
+}
+
+function latestRun(session) {
+  const runId = session.ActiveInvocationId;
+  if (!sessionIdentifier(runId)) return null;
+  const status = runStatus(session.ActiveRunStatus) || 'unknown';
+  const updatedAt = eventTime(session.ActiveRunUpdatedAt);
+  const trigger = session.ActiveRunTrigger;
+  return { runId, status, ...(updatedAt ? { updatedAt } : {}), ...(knownTriggers.has(trigger) ? { trigger } : {}) };
+}
+
+function projectTimelineEvent(event) {
+  const kind = event.EventType;
+  const eventRunId = event.InvocationId;
+  const metadataRunId = event.Metadata?.run_id;
+  if (sessionIdentifier(eventRunId) && sessionIdentifier(metadataRunId) && eventRunId !== metadataRunId) return null;
+  const runId = eventRunId || metadataRunId;
+  if (!sessionIdentifier(runId)) return null;
+  const at = eventTime(event.Timestamp);
+  const status = kind === 'run_status'
+    ? runStatus(event.Metadata?.status) || runStatus(event.Content?.status)
+    : kind === 'tool_result' && event.Metadata?.is_error === true ? 'failed' : undefined;
+  if (kind === 'run_status' && !status) return null;
+  const code = event.Metadata?.error_code || event.Content?.error_code;
+  const errorCode = (kind === 'run_status' || status === 'failed') && knownErrorCodes.has(code) ? code : undefined;
+  return {
+    runId, seq: Number.isSafeInteger(event.SeqId) ? event.SeqId : null,
+    evidence: { kind, ...(at ? { at } : {}), ...(status ? { status } : {}), ...(errorCode ? { errorCode } : {}) },
+  };
+}
+
+function projectTurns(events) {
+  const groups = new Map();
+  let incomplete = false;
+  for (const event of events) {
+    if (!eventTypes.includes(event.EventType)) continue;
+    const entry = projectTimelineEvent(event);
+    if (!entry) { incomplete = true; continue; }
+    if (!groups.has(entry.runId)) groups.set(entry.runId, []);
+    groups.get(entry.runId).push(entry);
+  }
+  const items = [];
+  for (const [runId, entries] of groups) {
+    if (entries.every(entry => entry.seq !== null)) entries.sort((a, b) => a.seq - b.seq);
+    else if (entries.every(entry => entry.evidence.at)) entries.sort((a, b) => a.evidence.at.localeCompare(b.evidence.at));
+    const timeline = entries.map(entry => entry.evidence);
+    const statuses = timeline.filter(entry => entry.kind === 'run_status');
+    const latest = statuses.at(-1);
+    if (!latest) { incomplete = true; continue; }
+    const startedAt = statuses.find(entry => ['starting', 'started', 'in_progress'].includes(entry.status) && entry.at)?.at;
+    const completedAt = terminal.has(latest.status) ? latest.at : undefined;
+    const durationMs = Date.parse(completedAt) - Date.parse(startedAt);
+    items.push({
+      runId, status: latest.status,
+      ...(startedAt ? { startedAt } : {}),
+      ...(latest.at ? { updatedAt: latest.at } : {}),
+      ...(completedAt ? { completedAt } : {}),
+      ...(Number.isFinite(durationMs) && durationMs >= 0 ? { durationMs } : {}),
+      timeline,
+    });
+  }
+  return { items: items.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')), incomplete };
+}
+
+export function createCloudObservability({ serverClientPromise, diagnoseTurn }) {
+  async function sessions(payload, signal) {
+    const agentId = cloudAgentId(payload?.agentId);
+    const page = boundedInteger(payload?.page, 1, 1000);
+    const pageSize = boundedInteger(payload?.pageSize, 20, 50);
+    const server = await serverClientPromise;
+    signal?.throwIfAborted();
+    const { data } = await server.action('ListSessions', { AgentId: agentId, Page: page, PageSize: pageSize }, { signal });
+    signal?.throwIfAborted();
+    if (!Array.isArray(data?.Sessions) || data.Sessions.length > pageSize
+      || !Number.isSafeInteger(data.Total) || data.Total < data.Sessions.length) throw invalidResponse();
+    if (data.Sessions.some(row => row?.AgentId !== agentId || !sessionIdentifier(row.SessionId))) throw scopeMismatch();
+    const items = data.Sessions.map(row => {
+      const updatedAt = eventTime(row.UpdatedAt);
+      return { sessionId: row.SessionId, ...(updatedAt ? { updatedAt } : {}), latest: latestRun(row) };
+    });
+    return { agentId, page, pageSize, total: data.Total, hasMore: page * pageSize < data.Total, source: 'agentengine-session-directory', items };
+  }
+
+  async function turns(payload, signal) {
+    const agentId = cloudAgentId(payload?.agentId);
+    const sessionId = payload?.sessionId;
+    if (!sessionIdentifier(sessionId)) throw issue('INVALID_SESSION_ID', '云端 Session ID 无效', 400);
+    const server = await serverClientPromise;
+    signal?.throwIfAborted();
+    const sessionResponse = await server.action('GetSession', { SessionId: sessionId }, { signal });
+    signal?.throwIfAborted();
+    const session = sessionResponse.data?.Session;
+    if (session?.SessionId !== sessionId || session.AgentId !== agentId) throw scopeMismatch();
+    const { data } = await server.action('ListSessionEvents', {
+      AgentId: agentId, SessionId: sessionId, EventTypes: eventTypes, Limit: historyLimit,
+    }, { signal });
+    signal?.throwIfAborted();
+    if (!Array.isArray(data?.Events) || data.Events.length > historyLimit) throw invalidResponse();
+    if (data.SessionId !== sessionId || data.Events.some(event => event?.SessionId !== sessionId)) throw scopeMismatch();
+    const source = historySources.has(data.DataSource) ? data.DataSource : 'unknown';
+    const { items, incomplete } = projectTurns(data.Events);
+    const partial = incomplete || source === 'unknown' || source === 'control_fallback' || data.Degraded === true || data.PersistenceDegraded === true
+      || (typeof data.HasMore === 'boolean' ? data.HasMore : Number.isSafeInteger(data.Total) ? data.Total > data.Events.length : data.Events.length >= historyLimit);
+    return { agentId, sessionId, source, partial, items };
+  }
+
+  async function diagnosis(payload, signal) {
+    const runId = payload?.runId;
+    if (!sessionIdentifier(runId)) throw issue('INVALID_RUN_ID', '云端 Turn ID 无效', 400);
+    const report = await turns(payload, signal);
+    const turn = report.items.find(item => item.runId === runId);
+    if (!turn) throw issue('CLOUD_TURN_DIAGNOSIS_NOT_FOUND', '所选 Turn 当前不可读取。', 404);
+    if (!abnormal.has(turn.status)) throw issue('CLOUD_TURN_DIAGNOSIS_NOT_ABNORMAL', '仅支持诊断已确认异常的 Turn。', 422);
+    signal?.throwIfAborted();
+    // The timeline already contains only fixed event types, status, timestamps
+    // and known platform error codes. The model receives no identity fields.
+    const { status, startedAt, completedAt } = turn;
+    return diagnoseTurn({ status, startedAt, completedAt, timeline: turn.timeline.slice(-24) }, signal);
+  }
+
+  return { sessions, turns, diagnosis };
+}

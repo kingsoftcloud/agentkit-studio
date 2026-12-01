@@ -13,12 +13,13 @@ import { resolveMcpConnection } from './local-resource-adapters.mjs';
 import { managedRuntimeModelConfig } from './managed-runtime-model.mjs';
 import { createDeploymentAgents } from './deployment-agents.mjs';
 import { currentDeployment, pendingRollout, publicDeployment as publicRecord, verifyDeploymentRemote, verifyDeploymentIdentity,
-  probeDeploymentVersion, deploymentVersionId, managedDeclaration, readyKsxcDeployment, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
+  probeDeploymentVersion, deploymentVersionId, managedDeclaration, readyManagedDeployment, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
 import { createDeploymentRollouts } from './deployment-rollouts.mjs';
 import { storageSize, deploymentStorage, admitDeploymentStorage, verifyDeploymentStorage } from './deployment-storage.mjs';
 import { validManagedMcpCredential, validateManagedResources } from './managed-resource-contract.mjs';
 import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from './ksxc-auth-env.mjs';
 import { validateKsxcCloudWpsModel, validateKsxcEnvironmentModel } from './host/services/ksxc-auth-env.mjs';
+import { readRecoverableDraft, restoreSourceUnavailable } from './agent-draft-recovery.mjs';
 
 const cloudId = value => /^ar-(?!local-)[A-Za-z0-9-]+$/.test(value || '');
 const untrustedTls = error => [error, error?.cause, error?.cause?.cause].some(value => /^(?:CERT_|ERR_TLS_|UNABLE_TO_(?:GET|VERIFY)_|SELF_SIGNED_CERT|DEPTH_ZERO_SELF_SIGNED_CERT)/.test(value?.code || ''));
@@ -186,7 +187,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     void settled.then(() => { if (locks.get(id) === settled) locks.delete(id); });
     return next;
   }
-  async function assemble(input, prepareBundle = false, { creating = false } = {}) {
+  async function assemble(input, prepareBundle = false, { creating = false, declarativeOnly = false } = {}) {
     const agentId = String(input?.agentId || ''), buildId = String(input?.buildId || '');
     const deploymentType = String(input?.deploymentType || env.AGENTKIT_STUDIO_DEPLOYMENT_TYPE || 'Container');
     if (!['ManagedRuntime', 'Container'].includes(deploymentType)) throw portableError('DEPLOYMENT_TYPE_INVALID', 'Studio 云端部署类型无效');
@@ -195,6 +196,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     if (!/^ar-local-[a-f0-9]{16}$/.test(agentId) || frozen.metadata.local === false) throw portableError('DEPLOYMENT_AGENT_UNSUPPORTED', '仅支持本地创建的 Agent Build 部署');
     const runtime = frozen.spec.runtime.type;
     const bundleRequired = !managed || managedBundleRequired(frozen);
+    if (declarativeOnly && bundleRequired) throw portableError('DEPLOYMENT_UPDATE_BUNDLED_UNSUPPORTED', '当前托管实例升级仅支持声明式定义，含运行包的冻结版本暂不能原地升级');
     if (runtime === 'ksxc' && (!managed || bundleRequired)) {
       throw portableError('KSXC_DEPLOYMENT_UNSUPPORTED', 'KSXC 仅支持声明式托管部署，请移除需打包本地文件的绑定。');
     }
@@ -295,13 +297,16 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     const result = (await client.forAgent(record.cloudAgentId).get({ IncludeApiKey: true })).data;
     try { verifyDeploymentRemote(result, currentDeployment(record)); }
     catch (error) {
-      if (pendingRollout(record)) { verifyDeploymentRemote(result, { ...record, plan: record.rollout.plan }); return result; }
+      if (pendingRollout(record)) {
+        try { verifyDeploymentRemote(result, { ...record, plan: record.rollout.plan }); return result; }
+        catch (rolloutError) { if (!repair || !record.rollout.repair) throw rolloutError; }
+      }
       // The update preview and its rollout are the only paths that may write a
       // drifted declaration back onto the cloud Agent. Without this branch a
       // receipt parked in ACTION_REQUIRED answers "用所选版本修复" with the very
       // mismatch it exists to repair, so the deployment stays unmanageable until
       // the operator deletes it. Identity is still proven against the cloud Agent.
-      if (repair && record.state === 'ACTION_REQUIRED' && error?.code === 'DEPLOYMENT_PROVENANCE_MISMATCH') {
+      if (repair && (record.state === 'ACTION_REQUIRED' || record.rollout?.repair === true) && error?.code === 'DEPLOYMENT_PROVENANCE_MISMATCH') {
         verifyDeploymentIdentity(result, record);
         return result;
       }
@@ -437,7 +442,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       if (record.plan.runtime === 'ksxc' && record.plan.deploymentType === 'ManagedRuntime') {
         const endpoint = endpointFor(remote, record);
         const receipt = ['RUNNING', 'UPDATING'].includes(basic.Status) && common.readyReplicas > 0
-          && readyKsxcDeployment(remote, currentDeployment(record).plan);
+          && readyManagedDeployment(remote, currentDeployment(record).plan);
         const state = receipt ? (basic.Status === 'UPDATING' ? 'AVAILABLE_UPDATING' : 'READY') : 'STARTING';
         return publicRecord(await store.update(id, { ...common, ...(endpoint ? { endpoint } : {}), state, tokenBound: false, ...receipt }));
       }
@@ -593,8 +598,39 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     return { deploymentId: id, lines: (response.data?.Logs || []).slice(-200).map(row => redact(typeof row === 'string' ? row : row.Content || row.Message || row.Log || '')), total: Number(response.data?.Total || 0) };
   }
   const rollouts = createDeploymentRollouts({ store, owned, detail, images, assemble, portableBundles, models, adapters, credentials, configuration, env,
-    client, operations, fetchImpl, storageFactory, credentialScope, exclusive, failure, endpointFor });
+    client, operations, fetchImpl, storageFactory, credentialScope, exclusive, failure, endpointFor, probeAccess });
   const agents = createDeploymentAgents({ store, build, portableBundles, configuration, credentialScope, owned, detail, endpointFor, fetchImpl });
+  async function workbenchScope() {
+    const { values } = await configuration.resolve();
+    if (!values.cloudAccessKey || !values.cloudSecretKey) throw portableError('DEPLOYMENT_SCOPE_UNAVAILABLE', '尚未配置当前云端凭证');
+    return credentialScope(values);
+  }
+  async function workbenchReceipts() {
+    const [scope, records] = await Promise.all([workbenchScope(), store.list()]);
+    return records.filter(record => record.plan.credentialScope === scope).map(publicRecord);
+  }
+  async function draftRestoreSource({ cloudAgentId, deploymentId }, signal) {
+    if (!cloudId(cloudAgentId) || !/^dep_[a-f0-9]{32}$/.test(deploymentId || '')) throw restoreSourceUnavailable();
+    let record, remote;
+    try {
+      record = await owned(deploymentId);
+      if (record.cloudAgentId !== cloudAgentId || record.state !== 'READY' || pendingRollout(record)
+        || record.plan.deploymentType !== 'ManagedRuntime') throw restoreSourceUnavailable();
+      remote = (await client.forAgent(cloudAgentId).get({}, { signal })).data;
+    } catch {
+      signal?.throwIfAborted();
+      throw restoreSourceUnavailable();
+    }
+    const candidate = await readRecoverableDraft({ record, remote, build, adapters, signal });
+    const current = await owned(deploymentId).catch(() => null);
+    if (current?.cloudAgentId !== cloudAgentId || current.state !== 'READY' || pendingRollout(current)
+      || (current.activeVersion?.id || null) !== (record.activeVersion?.id || null)) throw restoreSourceUnavailable();
+    const proof = createHmac('sha256', previewKey).update(JSON.stringify([
+      record.plan.credentialScope, candidate.source, candidate.manifestSha256, candidate.definition.metadata.id,
+    ])).digest('hex');
+    return { ...candidate, proof };
+  }
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, remove, agents, get: async id => publicRecord(await owned(id)),
+    workbenchReceipts, workbenchScope, draftRestoreSource,
     list: async () => ({ items: (await store.list()).map(publicRecord) }) };
 }

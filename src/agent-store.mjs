@@ -237,14 +237,21 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
     await validateAgent?.(record);
     record.metadata.revision = (Number(record.metadata.revision) || 1) + 1;
     record.metadata.updatedAt = new Date().toISOString();
+    guard();
+    publishRecord(record, { replace: true });
+    return record;
+  }
+
+  function publishRecord(record, { replace = false } = {}) {
     // No await between the final live-authority check and durable publication.
     // Cancellation during asynchronous preparation cannot publish a new draft.
     // A crash after revision publication but before pointer publication leaves
     // an immutable revision for explicit recovery, never silent replacement.
+    const agentId = record.metadata.id;
     const target = pathFor(agentId);
     const tmp = `${target}.${randomUUID().slice(0, 8)}.tmp`;
     const revision = revisionPath(agentId, record.metadata.revision), text = JSON.stringify(record, null, 2);
-    guard(); mkdirSync(dirname(revision), { recursive: true, mode: 0o700 });
+    mkdirSync(dirname(revision), { recursive: true, mode: 0o700 });
     const fd = openSync(tmp, 'wx', 0o600);
     try {
       writeFileSync(fd, text); fsyncSync(fd);
@@ -257,10 +264,44 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
       syncDirectory(dirname(revision));
       // The editable pointer and immutable history must not share an inode.
       const pointer = `${tmp}.pointer`, pointerFd = openSync(pointer, 'wx', 0o600);
-      try { writeFileSync(pointerFd, text); fsyncSync(pointerFd); renameSync(pointer, target); syncDirectory(dirname(target)); }
+      try {
+        writeFileSync(pointerFd, text); fsyncSync(pointerFd);
+        if (replace) renameSync(pointer, target);
+        else {
+          try { linkSync(pointer, target); }
+          catch (error) { if (error.code === 'EEXIST') throw draftExists(agentId); throw error; }
+        }
+        syncDirectory(dirname(target));
+      }
       finally { closeSync(pointerFd); if (existsSync(pointer)) unlinkSync(pointer); }
     } finally { closeSync(fd); if (existsSync(tmp)) unlinkSync(tmp); }
-    return record;
+  }
+
+  function draftExists(agentId) {
+    return new AgentStoreError('AGENT_RESTORE_DRAFT_EXISTS', '当前工作区已存在同一个 Agent 的草稿', { agentId });
+  }
+
+  async function restoreDraft({ definition, source, highestBuildRevision }, { signal } = {}) {
+    const agentId = definition.metadata.id;
+    return withMutationLock(agentId, async () => {
+      signal?.throwIfAborted();
+      if (existsSync(pathFor(agentId))) throw draftExists(agentId);
+      const revisions = await listRevisions(agentId);
+      const previous = revisions.reduce((highest, item) => Math.max(highest, item.metadata.revision), highestBuildRevision);
+      const now = new Date().toISOString();
+      const spec = structuredClone(definition.spec);
+      const record = {
+        metadata: {
+          id: agentId, name: definition.metadata.name, description: definition.metadata.description, local: true,
+          revision: previous + 1, createdAt: definition.metadata.createdAt || now, updatedAt: now, restoreSource: { ...source },
+        },
+        spec, bindings: spec.bindings,
+      };
+      await validateAgent?.(record);
+      signal?.throwIfAborted();
+      publishRecord(record);
+      return record;
+    });
   }
 
   async function remove(agentId) {
@@ -271,5 +312,5 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
     });
   }
 
-  return { create, list, get, update, remove, captureRevision, getRevision, listRevisions, root };
+  return { create, list, get, update, remove, captureRevision, getRevision, listRevisions, restoreDraft, root };
 }

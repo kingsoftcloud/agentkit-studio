@@ -37,6 +37,21 @@ test('missing, malformed or unavailable storage does not prevent navigation', ()
   assert.equal(readOperationsFocus(window), null);
 });
 
+test('operations focus retains the precise build, and observations retain their origin', () => {
+  const window = browser();
+  focusOperations({ window, agentId: 'local', section: 'deploy', buildId: 'build-one', deploymentId: 'target' });
+  const build = readOperationsFocus(window);
+  assert.deepEqual(build, { tab: 'delivery', agentId: 'local', section: 'deploy', buildId: 'build-one', deploymentId: 'target' });
+  focusOperations({ window, agentId: 'cloud', section: 'observe', source: 'cloud' });
+  consumeOperationsFocus(window, build);
+  const observation = readOperationsFocus(window);
+  assert.deepEqual(observation, { tab: 'observability', agentId: 'cloud', section: 'observe', source: 'cloud' });
+  consumeOperationsFocus(window, { ...observation, source: 'local' });
+  assert.deepEqual(readOperationsFocus(window), observation);
+  consumeOperationsFocus(window, observation);
+  assert.equal(readOperationsFocus(window), null);
+});
+
 test('Operations receives initial focus and switches back from another tab for live focus', () => {
   const window = browser(), slots = [], cleanups = [];
   const listeners = new Map();
@@ -45,18 +60,27 @@ test('Operations receives initial focus and switches back from another tab for l
   window.localStorage.setItem(OPERATIONS_FOCUS_KEY, JSON.stringify({ tab: 'delivery', agentId: 'a', section: 'build' }));
   let cursor = 0;
   const h = (type, props, ...children) => ({ type, props, children });
-  const { OperationsWorkspace } = createOperationsWorkspace({ window, ui: { React: { createElement: h,
+  const { OperationsWorkspace, OperationalPage } = createOperationsWorkspace({ window, ui: { React: { createElement: h,
     useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial; return [slots[i], value => { slots[i] = value; }]; },
-    useEffect(effect) { if (!cleanups.length) cleanups.push(effect()); } }, StudioSubnav: 'tabs', DeliveryPage: 'delivery', AutomationPage: 'automation' } });
+    useEffect(effect) { if (!cleanups.length) cleanups.push(effect()); } }, StudioSubnav: 'tabs', DeliveryPage: 'delivery', ObservabilityPage: 'observe', EvaluationPage: 'evaluation' } });
   const render = () => { cursor = 0; return OperationsWorkspace({}); };
   let tree = render();
   assert.equal(tree.children[1].props.focus.agentId, 'a');
-  tree.children[0].props.onChange('automation');
-  assert.equal(render().children[1].type, 'automation');
+  assert.deepEqual(tree.children[0].props.items.map(item => item.id), ['delivery', 'evaluation', 'observability', 'channels']);
+  tree.children[0].props.onChange('evaluation');
+  assert.equal(OperationalPage(render().children[1].props).type, 'evaluation');
   listeners.get(OPERATIONS_FOCUS_KEY)({ detail: { tab: 'delivery', agentId: 'b', section: 'deploy' } });
   tree = render();
   assert.equal(tree.children[1].type, 'delivery');
   assert.equal(tree.children[1].props.focus.agentId, 'b');
+  const focus = { tab: 'observability', agentId: 'c', section: 'observe', source: 'cloud' };
+  listeners.get(OPERATIONS_FOCUS_KEY)({ detail: focus });
+  tree = render();
+  const observation = OperationalPage(tree.children[1].props);
+  assert.equal(observation.type, 'observe');
+  assert.equal(observation.props.focus, focus);
+  observation.props.onClearFocus();
+  assert.equal(render().children[1].props.focus, undefined);
   cleanups[0]();
   assert.equal(listeners.size, 0);
 });

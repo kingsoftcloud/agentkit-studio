@@ -25,7 +25,8 @@ export const PANELS = [
   { id: 'studio-overview', page: 'overview', label: '总览', note: '工作区状态', glyph: '⌂' },
   { id: 'studio-agents', page: 'agents', label: '智能体', note: '我的智能体与模板广场', glyph: '✦' },
   { id: 'studio-resources', page: 'resource-hub', label: '资源库', note: '模型、工具与运行资源', glyph: '◈' },
-  { id: 'studio-operations', page: 'operations', label: '运行中心', note: '构建、部署与观测', glyph: '↗' },
+  { id: 'studio-schedules', page: 'schedules', label: '本地 Agent 计划', note: '已有本地计划', glyph: '◷' },
+  { id: 'studio-operations', page: 'operations', label: '运行工具', note: '构建、部署与观测', glyph: '↗' },
 ];
 
 export const ALLOWED_RUNTIME_TYPES = STUDIO_RUNTIME_TYPES;

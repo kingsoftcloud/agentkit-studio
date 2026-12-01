@@ -6,6 +6,7 @@ import { createConfirmation } from '../src/client/components/confirmation.mjs';
 import { createModelBridge } from '../src/client/dsh/model-bridge.mjs';
 import { createProductDocumentEffects } from '../src/client/dsh/product-document.mjs';
 import { leaseDocumentResource } from '../src/client/dsh/document-resource.mjs';
+import { recentAgentSessions } from '../src/client/state/observed-agent-sessions.mjs';
 
 test('late command cleanup cannot erase its replacement or another mounted Studio', async () => {
   const notices = [];
@@ -20,6 +21,43 @@ test('late command cleanup cannot erase its replacement or another mounted Studi
   assert.equal(await second.bindAgent('same-agent'), 'other-Host');
   assert.equal(await first.confirm({ title: 'late' }), false);
   assert.deepEqual(notices, []);
+});
+
+test('the native Agent session catalog uses exact durable presets and excludes uncatalogued, blank and child rows', () => {
+  const agentId = 'ar-local-0123456789abcdef';
+  const prefix = `agentkit-studio-agent-${agentId}-r`;
+  const frozenBuild = 'build_0123456789abcdef0123';
+  const row = (id, suffix, overrides) => ({ id, blank: false, projectionValues: { agentPreset: `${prefix}${suffix}` }, ...overrides });
+  const catalogued = [row('wrong-agent', '1', { projectionValues: { agentPreset: 'agentkit-studio-agent-ar-local-1111111111111111-r1' } }),
+    row('unknown', '1', { projectionValues: undefined }), row('child', '1', { origin: 'subagent' }),
+    row('blank', '1', { blank: true }), row('wrong-version', '12-red'), row('wrong-build', '12-build_1234'),
+    row('draft', '1'), row('frozen', `2-${frozenBuild}`), row('harness', '5-harness-service'),
+    row('frozen-harness', `5-${frozenBuild}-harness-service`), row('fifth', '7'), row('sixth', '8')];
+  const retained = row('retained-only', '9');
+  const snapshot = { phase: 'ready', ids: catalogued.map(item => item.id), byId: Object.fromEntries([...catalogued, retained].map(item => [item.id, item])) };
+  assert.deepEqual(recentAgentSessions(snapshot, agentId).map(item => item.id), ['draft', 'frozen', 'harness', 'frozen-harness', 'fifth']);
+  assert.deepEqual(recentAgentSessions({ ...snapshot, phase: 'pending' }, agentId), []);
+  assert.deepEqual(recentAgentSessions(snapshot, 'ar-cloud-0123456789abcdef'), []);
+});
+
+test('native session catalog releases its old DSH observable on owner replacement', () => {
+  const actions = createStudioActions({ confirm: async () => false });
+  let unsubscribed = 0, notified = 0, deliver;
+  const list = name => ({ getSnapshot: () => name, subscribe(listener) { deliver = listener; return { unsubscribe: () => { unsubscribed++; } }; } });
+  const unsubscribe = actions.subscribeSessionList(() => { notified++; });
+  const old = actions.registerSessionOpener(() => 'old session', list('old'));
+  assert.equal(actions.sessionListSnapshot(), 'old');
+  actions.registerSessionOpener(() => 'new session', list('new'));
+  old();
+  assert.equal(actions.sessionListSnapshot(), 'new');
+  assert.equal(actions.openSession('id'), 'new session');
+  deliver();
+  assert.equal(unsubscribed, 1);
+  assert.equal(notified, 3);
+  unsubscribe();
+  actions.dispose();
+  assert.equal(unsubscribed, 2);
+  assert.equal(actions.sessionListSnapshot(), null);
 });
 
 function documentFixture() {

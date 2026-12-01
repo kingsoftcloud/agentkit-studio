@@ -1,0 +1,244 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createAgentWorkbenchPage } from '../src/client/pages/agent-workbench.mjs';
+
+const localId = 'ar-local-0123456789abcdef';
+const local = {
+  metadata: { id: localId, local: true, name: '工单助手', revision: 3 },
+  spec: { runtime: { type: 'codex' }, instructions: { system: '本地草稿文本' }, bindings: { tools: ['search'] } },
+  builds: [
+    { id: 'build_failed', revision: 3, status: 'FAILED' },
+    { id: 'build_previous', revision: 2, status: 'SUCCEEDED' },
+    { id: 'build_current', revision: 3, status: 'SUCCEEDED' },
+  ],
+};
+const targetA = { id: 'dep_a', agentId: localId, cloudAgentId: 'ar-cloud-a', environment: 'pre-online', region: 'cn-beijing', revision: 2, buildId: 'build_previous', state: 'PROVISIONING' };
+const targetB = { id: 'dep_b', agentId: localId, cloudAgentId: 'ar-cloud-b', environment: 'online', region: 'cn-shanghai', revision: 3, buildId: 'build_current', state: 'READY' };
+const cloud = target => ({ metadata: { id: target.cloudAgentId, name: '云端工单助手', revision: 1, status: 'RUNNING' }, spec: { runtime: { type: 'codex' } } });
+const frozen = { metadata: { id: localId, revision: 2 }, spec: { instructions: { system: '冻结版本文本' } } };
+
+function harness(initialAgent, agentWorkbench, extraProps) {
+  const state = [];
+  const effects = [];
+  const pendingEffects = [];
+  const calls = { bound: [], edited: [] };
+  let cursor = 0;
+  let dirty = true;
+  let tree;
+  const createElement = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter(item => item != null && item !== false) });
+  function useState(initial) {
+    const index = cursor++;
+    if (!(index in state)) state[index] = initial;
+    return [state[index], update => {
+      state[index] = typeof update === 'function' ? update(state[index]) : update;
+      dirty = true;
+    }];
+  }
+  function useEffect(effect, deps) {
+    const index = cursor++;
+    const previous = effects[index];
+    if (deps.every((dependency, position) => Object.is(dependency, previous?.deps?.[position])) && previous) return;
+    pendingEffects.push(() => {
+      previous?.cleanup?.();
+      effects[index] = { deps, cleanup: effect() };
+    });
+  }
+  const Page = createAgentWorkbenchPage({
+    ui: { React: { createElement, useEffect, useMemo: factory => factory(), useRef: value => useState({ current: value })[0], useState }, EmptyState: 'empty', StudioSubnav: 'nav', StudioPageTabs: 'tabs',
+      DeliveryPage: 'delivery', ObservabilityPage: 'observability', AutomationPage: 'automation', ResourceDialog: 'dialog', RUNTIME_LABELS: {}, DEPLOYMENT_LABELS: {} },
+    window: {}, hostRemote: { agentWorkbench },
+    actions: { bindAgent: async args => calls.bound.push(args) },
+  });
+  async function settle() {
+    await Promise.resolve();
+    while (dirty) {
+      dirty = false;
+      cursor = 0;
+      tree = Page({ initialAgent, onEdit: id => calls.edited.push(id), ...extraProps });
+      for (const effect of pendingEffects.splice(0)) effect();
+      await Promise.resolve();
+    }
+  }
+  const walk = node => {
+    if (node == null || typeof node !== 'object') return [];
+    const content = typeof node.type === 'function' ? [node.type(node.props)] : node.children;
+    return [node, ...content.flatMap(walk)];
+  };
+  const nodes = () => walk(tree);
+  const button = text => nodes().find(node => node.type === 'button' && node.children.includes(text));
+  const selector = label => nodes().find(node => node.type === 'select' && node.props['aria-label'] === label);
+  const text = value => nodes().some(node => node.children.includes(value) || node.props.title === value);
+  const find = type => nodes().find(node => node.type === type);
+  return { settle, nodes, text, button, selector, calls, find, changeView: value => find('nav').props.onChange(value), changeTab: value => find('tabs').props.onChange(value) };
+}
+
+test('local workbench routes draft editing, chat, deployment and observation through the same Agent', async () => {
+  const ui = harness(local, async () => ({ localAgent: local, deployments: [], cloudStatus: 'not-linked' }));
+  await ui.settle();
+  assert.deepEqual(ui.find('tabs').props.items.map(item => item.label), ['定义', '发布', '本地运行', '上下文']);
+  assert.ok(ui.text('本地草稿文本'));
+  ui.button('编辑草稿').props.onClick();
+  assert.deepEqual(ui.calls.edited, [localId]);
+  await ui.button('对话 · 本地 Agent').props.onClick();
+  assert.deepEqual(ui.calls.bound, [localId]);
+  ui.button('部署到云端').props.onClick();
+  await ui.settle();
+  const { onBuildCompleted, onBuildRetry, onViewDeployment, ...delivery } = ui.find('delivery').props;
+  assert.equal(typeof onBuildCompleted, 'function');
+  assert.equal(typeof onBuildRetry, 'function');
+  assert.equal(typeof onViewDeployment, 'function');
+  assert.deepEqual(delivery, { embedded: true, mode: 'delivery', focus: {
+    tab: 'delivery', agentId: localId, section: 'deploy', buildId: 'build_current', deploymentId: undefined,
+    guided: { id: delivery.focus.guided.id, revision: 3 },
+  } });
+  ui.changeTab('local-run');
+  await ui.settle();
+  assert.deepEqual(ui.find('observability').props, { embedded: true, focus: {
+    tab: 'observability', agentId: localId, section: 'observe', source: 'local',
+  } });
+});
+
+test('publication entry starts a build only for the current unbuilt revision', async () => {
+  const unbuilt = { ...local, builds: local.builds.slice(0, 2) };
+  const ui = harness(unbuilt, async () => ({ localAgent: unbuilt, deployments: [], cloudStatus: 'not-linked' }));
+  await ui.settle();
+  ui.changeTab('delivery');
+  await ui.settle();
+  assert.equal(ui.find('delivery').props.focus.startBuild, undefined);
+  ui.changeTab('define');
+  await ui.settle();
+  ui.button('构建并部署').props.onClick();
+  await ui.settle();
+  const { agentId, section, startBuild, buildId } = ui.find('delivery').props.focus;
+  assert.equal(agentId, localId);
+  assert.equal(section, 'build');
+  assert.equal(buildId, undefined);
+  assert.equal(startBuild.revision, 3);
+  assert.match(startBuild.idempotencyKey, /^studio-build-[\da-f-]{36}$/);
+  ui.find('delivery').props.onBuildRetry({ agentId, revision: 3, idempotencyKey: 'retried-build' });
+  ui.changeTab('define');
+  await ui.settle();
+  ui.changeTab('delivery');
+  await ui.settle();
+  assert.equal(ui.find('delivery').props.focus.startBuild.idempotencyKey, 'retried-build');
+  ui.find('delivery').props.onBuildCompleted({ agentId, revision: 3, buildId: 'build_exact' });
+  ui.changeTab('define');
+  await ui.settle();
+  ui.changeTab('delivery');
+  await ui.settle();
+  assert.equal(ui.find('delivery').props.focus.buildId, 'build_exact');
+  assert.equal(ui.find('delivery').props.focus.startBuild, undefined);
+});
+
+test('an existing target needs explicit selection and acknowledgement, and the guided build keeps that target across tabs', async () => {
+  const unbuilt = { ...local, builds: local.builds.slice(0, 2) };
+  const ui = harness(unbuilt, async () => ({ localAgent: unbuilt, deployments: [targetA, targetB], cloudStatus: 'selection-required' }));
+  await ui.settle();
+  ui.button('构建并部署').props.onClick();
+  await ui.settle();
+  assert.equal(ui.find('dialog').props.title, '核对云端交付');
+  assert.equal(ui.selector('交付目标').props.value, '');
+  assert.ok(ui.button('开始交付').props.disabled);
+  assert.equal(ui.find('delivery'), undefined);
+  ui.selector('交付目标').props.onChange({ target: { value: targetB.id } });
+  await ui.settle();
+  assert.ok(ui.button('开始交付').props.disabled);
+  ui.nodes().find(node => node.type === 'input' && node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
+  await ui.settle();
+  assert.equal(ui.button('开始交付').props.disabled, false);
+  ui.button('开始交付').props.onClick();
+  await ui.settle();
+  const focus = ui.find('delivery').props.focus;
+  assert.equal(focus.deploymentId, targetB.id);
+  assert.deepEqual(focus.startBuild, { revision: 3, idempotencyKey: `studio-build-${focus.guided.id}` });
+  ui.changeTab('define');
+  await ui.settle();
+  ui.button('继续交付').props.onClick();
+  await ui.settle();
+  assert.deepEqual(ui.find('delivery').props.focus, focus);
+});
+
+test('save and deploy starts the exact saved revision after reading it from the Host', async () => {
+  const saved = { ...local, builds: [], metadata: { ...local.metadata, revision: 4 } };
+  const request = { agentId: localId, revision: 4 };
+  const consumed = [];
+  const ui = harness(local, async () => ({ localAgent: saved, deployments: [], cloudStatus: 'not-linked' }), {
+    deliveryAfterSave: request, onDeliveryAfterSaveConsumed: value => consumed.push(value),
+  });
+  await ui.settle();
+  assert.deepEqual(consumed, [request]);
+  assert.equal(ui.find('delivery').props.focus.startBuild.revision, 4);
+});
+
+test('switching cloud targets suppresses the previous target and focuses the exact revalidated cloud ID', async () => {
+  const reads = [];
+  let finishSecond;
+  const ui = harness({ ...cloud(targetA), deployment: { id: targetA.id } }, (input, signal) => {
+    reads.push({ input, signal });
+    if (input.deploymentId === targetB.id) return new Promise(resolve => { finishSecond = resolve; });
+    return Promise.resolve({ localAgent: local, deployments: [targetA, targetB], selectedDeploymentId: targetA.id, cloudAgent: cloud(targetA), frozenAgent: frozen, cloudStatus: 'available' });
+  });
+  await ui.settle();
+  assert.equal(ui.selector('选择云端部署目标').props.value, targetA.id);
+  assert.ok(ui.text('冻结版本文本'));
+  assert.equal(ui.text('本地草稿文本'), false);
+  assert.equal(ui.button('编辑草稿'), undefined);
+  ui.changeTab('automation');
+  await ui.settle();
+  assert.deepEqual(ui.find('automation').props, { key: targetA.cloudAgentId, agent: cloud(targetA), embedded: true });
+
+  ui.selector('选择云端部署目标').props.onChange({ target: { value: targetB.id } });
+  await ui.settle();
+  assert.deepEqual(reads.map(row => row.input), [
+    { agentId: targetA.cloudAgentId, deploymentId: targetA.id },
+    { agentId: localId, deploymentId: targetB.id },
+  ]);
+  assert.equal(reads[0].signal.aborted, true);
+  assert.equal(ui.button('对话 · 云端 Agent').props.disabled, true);
+  assert.equal(ui.find('automation'), undefined);
+  assert.equal(ui.text('冻结版本文本'), false);
+  finishSecond({ localAgent: local, deployments: [targetA, targetB], selectedDeploymentId: targetB.id, cloudAgent: cloud(targetB), cloudStatus: 'available' });
+  await ui.settle();
+  assert.deepEqual(ui.find('tabs').props.items.map(item => item.label), ['概览', '版本管理', '云端运行', '自动化']);
+  assert.deepEqual(ui.find('automation').props, { key: targetB.cloudAgentId, agent: cloud(targetB), embedded: true });
+  await ui.button('对话 · 云端 Agent').props.onClick();
+  assert.deepEqual(ui.calls.bound, [targetB.cloudAgentId]);
+  ui.changeTab('cloud-run');
+  await ui.settle();
+  assert.deepEqual(ui.find('observability').props.focus,
+    { tab: 'observability', agentId: targetB.cloudAgentId, section: 'observe', source: 'cloud' });
+  ui.changeTab('versions');
+  await ui.settle();
+  assert.deepEqual(ui.find('delivery').props, { embedded: true, mode: 'deployments', focus: {
+    tab: 'delivery', agentId: localId, section: 'deploy', deploymentId: targetB.id, buildId: targetB.buildId,
+  } });
+  ui.nodes().find(node => node.props.ariaLabel === '云端版本管理').props.onChange('definition');
+  await ui.settle();
+  assert.ok(ui.text('当前云端定义'));
+  assert.equal(ui.find('delivery'), undefined);
+});
+
+test('ambiguous or unknown cloud state does not imply publication or enable cloud observations', async () => {
+  const ui = harness(local, async input => input.deploymentId
+    ? { localAgent: local, deployments: [targetA, targetB], selectedDeploymentId: targetA.id, frozenAgent: frozen, cloudStatus: 'unknown' }
+    : { localAgent: local, deployments: [targetA, targetB], selectedDeploymentId: null, cloudStatus: 'selection-required' });
+  await ui.settle();
+  ui.changeView('cloud');
+  await ui.settle();
+  assert.equal(ui.selector('选择云端部署目标').props.value, '');
+  assert.ok(ui.text('选择部署目标'));
+  assert.equal(ui.button('对话 · 云端 Agent').props.disabled, true);
+  ui.selector('选择云端部署目标').props.onChange({ target: { value: targetA.id } });
+  await ui.settle();
+  assert.ok(ui.text('云端 · 状态未知'));
+  assert.ok(ui.text('未知'));
+  assert.ok(ui.text('部署回执状态'));
+  assert.ok(ui.text('PROVISIONING'));
+  assert.equal(ui.text('实例状态'), false);
+  assert.equal(ui.text('冻结版本文本'), false);
+  assert.equal(ui.text('已发布'), false);
+  assert.equal(ui.text('未发布'), false);
+  ui.changeTab('cloud-run');
+  await ui.settle();
+  assert.equal(ui.find('observability'), undefined);
+});

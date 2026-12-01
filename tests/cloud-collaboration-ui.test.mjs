@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createCloudDraftRestore } from '../src/client/pages/cloud-draft-restore.mjs';
+import { createCloudSessionTurns } from '../src/client/pages/cloud-session-turns.mjs';
+
+function mount(create, hostRemote, props, options = {}) {
+  let cursor, dirty = true, tree;
+  const slots = [], effects = [];
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter(child => child != null && child !== false) }),
+    useState(initial) {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = initial;
+      return [slots[index], update => { slots[index] = typeof update === 'function' ? update(slots[index]) : update; dirty = true; }];
+    },
+    useRef(initial) {
+      const index = cursor++;
+      return slots[index] ??= { current: initial };
+    },
+    useEffect(effect, dependencies) {
+      const index = cursor++;
+      const previous = slots[index];
+      if (previous && dependencies.every((value, i) => Object.is(previous.dependencies[i], value))) return;
+      effects.push(() => { previous?.cleanup?.(); slots[index] = { dependencies, cleanup: effect() }; });
+    },
+  };
+  const Page = create({ ui: { React, EmptyState: 'empty-state', ResourceDialog: 'dialog' }, hostRemote, ...options });
+  const visit = node => node && typeof node === 'object' ? [node, ...node.children.flatMap(visit)] : [];
+  return {
+    async settle() {
+      await Promise.resolve();
+      while (dirty) {
+        dirty = false; cursor = 0;
+        tree = Page(props);
+        effects.splice(0).forEach(effect => effect());
+        await Promise.resolve();
+      }
+    },
+    elements: () => visit(tree),
+    button: name => visit(tree).find(node => node.type === 'button' && node.children.includes(name)),
+    contains: value => visit(tree).some(node => node.children.includes(value)),
+  };
+}
+
+test('cloud runs list each page’s latest Turn first and search only loaded Session and Turn IDs', async () => {
+  const agentId = 'ar-cloud-123';
+  const scopes = [], copied = [];
+  const view = mount(createCloudSessionTurns, {
+    cloudSessions: async (_id, page, size) => {
+      scopes.push([_id, page, size]);
+      return { agentId, hasMore: page === 1, items: page === 1 ? [
+        { sessionId: 'sess-failed', latest: { status: 'failed', runId: 'run-failed' } },
+        { sessionId: 'sess-completed', latest: { status: 'completed', runId: 'run-completed' } },
+        { sessionId: 'sess-awaiting', latest: null },
+      ] : [{ sessionId: 'sess-later', latest: { status: 'failed', runId: 'run-later' } }] };
+    },
+  }, { agentId }, { navigator: { clipboard: { async writeText(id) { copied.push(id); } } } });
+  await view.settle();
+  const field = label => view.elements().find(node => node.props['aria-label'] === label);
+  const abnormalToggle = () => view.elements().find(node => node.props.type === 'checkbox');
+  const search = text => field('搜索本页 Turn ID 或 Session ID').props.onChange({ target: { value: text } });
+  const tableCells = () => view.elements().filter(node => node.type === 'th').map(node => node.children[0]);
+  const copyControls = () => view.elements().filter(node => node.props['aria-label']?.startsWith('复制 Turn ID'));
+
+  assert.equal(abnormalToggle().props.checked, true);
+  assert.deepEqual(tableCells(), ['Turn ID', 'Session ID', '状态', 'Turn 更新时间', '操作']);
+  assert.ok(view.contains('每页最多读取 20 个会话，展示云端目录返回的最近 Turn。搜索和筛选仅作用于本页。'));
+  assert.ok(view.contains('本页有 1 个会话的最近运行状态待核对。'));
+
+  assert.ok(view.contains('run-failed'));
+  assert.ok(view.button('查看异常 Turn'));
+  assert.ok(!view.contains('run-completed'));
+  search('RUN-FAILED'); await view.settle();
+  await field('复制 Turn ID run-failed').props.onClick(); await view.settle();
+  assert.deepEqual(copied, ['run-failed']);
+  assert.ok(view.contains('已复制 Turn ID'));
+  search('sess-completed'); await view.settle();
+  assert.ok(!view.contains('run-completed'), 'search respects the current-page abnormal filter');
+  abnormalToggle().props.onChange({ target: { checked: false } }); await view.settle();
+  assert.ok(view.contains('run-completed'), 'a matching Session ID finds its latest Turn');
+  search('sess-awaiting'); await view.settle();
+  assert.ok(view.contains('sess-awaiting'));
+  assert.equal(copyControls().length, 0, 'there is no copy action without an observed Turn ID');
+  assert.deepEqual(scopes, [[agentId, 1, 20]], 'local search and status never fan out to cloud history');
+  search(''); await view.settle();
+  view.button('下一页').props.onClick(); await view.settle();
+  assert.deepEqual(scopes, [[agentId, 1, 20], [agentId, 2, 20]]);
+  assert.ok(view.contains('run-later'));
+});
+
+test('unclassified cloud sessions require opting in and exact history consent', async () => {
+  const agentId = 'ar-cloud-123';
+  const calls = [];
+  const view = mount(createCloudSessionTurns, {
+    cloudSessions: async (id, page, size) => {
+      calls.push(['sessions', id, page, size]);
+      return { agentId, items: [
+        { sessionId: 'session-without-hint', latest: null },
+        { sessionId: 'session-with-unclassified-status', latest: { status: 'unknown', runId: 'turn-unknown' } },
+      ] };
+    },
+    cloudTurns: async (id, sessionId) => {
+      calls.push(['turns', id, sessionId]);
+      return { agentId, sessionId, items: [{ runId: 'run-now-verified', status: 'failed', timeline: [] }] };
+    },
+  }, { agentId });
+  await view.settle();
+  const coverageSwitch = view.elements().find(node => node.type === 'label'
+    && node.children.some(child => child?.children?.includes('查看待核对会话'))).children[0];
+  assert.equal(coverageSwitch.props.checked, false);
+  assert.ok(view.contains('本页有 2 个会话的最近运行状态待核对。'));
+  assert.ok(view.elements().some(node => node.type === 'empty-state' && node.props.title === '本页运行状态待核对'));
+  assert.ok(!view.contains('session-without-hint'));
+  coverageSwitch.props.onChange({ target: { checked: true } });
+  await view.settle();
+  assert.ok(view.contains('session-without-hint'));
+  assert.ok(view.contains('session-with-unclassified-status'));
+  assert.ok(view.contains('未知'));
+  assert.deepEqual(calls, [['sessions', agentId, 1, 20]]);
+  view.button('查看 Turn').props.onClick();
+  await view.settle();
+  assert.ok(view.button('读取并查看'));
+  assert.deepEqual(calls, [['sessions', agentId, 1, 20]]);
+  view.button('读取并查看').props.onClick();
+  await view.settle();
+  assert.deepEqual(calls, [['sessions', agentId, 1, 20], ['turns', agentId, 'session-without-hint']]);
+  assert.ok(view.elements().some(node => node.type === 'option' && node.props.value === 'run-now-verified'));
+});
+
+test('cloud Turn copy is unavailable when the renderer has no clipboard', async () => {
+  const agentId = 'ar-cloud-123';
+  const view = mount(createCloudSessionTurns, {
+    cloudSessions: async () => ({ agentId, items: [{ sessionId: 'session-1', latest: { runId: 'run-1', status: 'failed' } }] }),
+  }, { agentId }, { navigator: {} });
+  await view.settle();
+  assert.equal(view.button('复制').props.disabled, true);
+});
+
+test('cloud Turn opens the exact session after confirmation and keeps a missing Turn explicit', async () => {
+  const agentId = 'ar-cloud-123';
+  const calls = [];
+  const view = mount(createCloudSessionTurns, {
+    cloudSessions: async (...args) => {
+      calls.push(['sessions', ...args.slice(0, -1)]);
+      return { agentId, items: [{ sessionId: 'session-1', latest: { status: 'failed', runId: 'run-1' } }] };
+    },
+    cloudTurns: async (...args) => {
+      calls.push(['turns', ...args.slice(0, -1)]);
+      return { agentId, sessionId: 'session-1', partial: true, items: [{ runId: 'run-other', status: 'completed', timeline: [] }] };
+    },
+  }, { agentId });
+  await view.settle();
+  view.button('查看异常 Turn').props.onClick();
+  await view.settle();
+  assert.deepEqual(calls, [['sessions', agentId, 1, 20]]);
+  view.button('读取并查看').props.onClick();
+  await view.settle();
+  assert.deepEqual(calls.at(-1), ['turns', agentId, 'session-1']);
+  assert.ok(view.contains('当前 Turn 的事件不可读取'));
+  assert.ok(view.contains('云端当前仅返回部分事件。'));
+});
+
+test('restore previews first and commits the same source proof on explicit confirmation', async () => {
+  const cloudAgentId = 'ar-cloud-123', deploymentId = 'dep_0123', localAgentId = 'ar-local-0123456789abcdef';
+  const calls = [], landed = [];
+  const view = mount(createCloudDraftRestore, {
+    previewCloudDraftRestore: async (...args) => {
+      calls.push(['preview', ...args.slice(0, -1)]);
+      return { cloudAgentId, deploymentId, localAgentId, buildId: 'build-1', cloudVersionId: '1', proof: 'same-source-proof' };
+    },
+    restoreCloudDraft: async (...args) => {
+      calls.push(['restore', ...args.slice(0, -1)]);
+      return { cloudAgentId, deploymentId, localAgentId, revision: 3 };
+    },
+  }, { cloudAgentId, deploymentId, onRestored: row => landed.push(row) });
+  await view.settle();
+  await view.button('从云端恢复').props.onClick();
+  await view.settle();
+  assert.deepEqual(calls, [['preview', cloudAgentId, deploymentId]]);
+  await view.button('恢复到当前工作区').props.onClick();
+  await view.settle();
+  assert.deepEqual(calls.at(-1), ['restore', cloudAgentId, deploymentId, 'same-source-proof']);
+  assert.equal(landed[0].localAgentId, localAgentId);
+});

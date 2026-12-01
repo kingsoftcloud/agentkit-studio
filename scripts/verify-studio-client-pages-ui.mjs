@@ -21,11 +21,7 @@ export async function verifyStudioClientPages(page) {
     const name = `UI_REFACTOR_AGENT_${suffix}`;
     await page.getByText('智能体', { exact: true }).first().click();
     await page.getByRole('button', { name: '我的智能体', exact: true }).click();
-    // The Agent list keeps 对话创建 as the primary action and groups the other
-    // create paths (手动配置 / 从专家模板创建) behind the 更多创建方式 menu, so the
-    // manual entry is only rendered once that menu opens.
-    await page.getByRole('button', { name: '更多创建方式', exact: true }).click();
-    await page.getByRole('menuitem', { name: '手动配置', exact: true }).click();
+    await page.getByRole('button', { name: '手动创建 Agent', exact: true }).click();
     await page.getByLabel('Agent ID', { exact: true }).fill(`ui-refactor-${suffix}`);
     await page.getByLabel('名称', { exact: true }).fill(name);
     // The runtime is a radiogroup now; DSH Native is the default authoring
@@ -44,7 +40,6 @@ export async function verifyStudioClientPages(page) {
     await model.selectOption(modelIds[0]);
     await page.getByRole('button', { name: '下一步', exact: true }).click();
     await page.getByRole('button', { name: '创建 Agent', exact: true }).click();
-    // The Agent list renders ordinary rows as articles now, not table rows.
     const row = page.locator('[data-studio-agent-card]').filter({ hasText: name });
     await row.waitFor({ state: 'visible', timeout: 30000 });
     const local = await page.evaluate(async query => {
@@ -57,17 +52,14 @@ export async function verifyStudioClientPages(page) {
     checks.push({ name: 'create-agent-via-migrated-form', passed: true });
 
     phase = 'edit-bindings';
-    // Editing moved into the row's 更多操作 menu when the list was restyled;
-    // the row actions only become clickable while the card is hovered.
-    await row.hover();
-    await row.getByRole('button', { name: /^更多操作 / }).click();
-    await page.getByRole('menuitem', { name: '编辑 Agent', exact: true }).click();
+    await row.click();
+    await page.getByRole('button', { name: '编辑草稿', exact: true }).click();
     await page.getByPlaceholder('描述 Agent 的身份、边界和回答方式', { exact: true }).fill('Synthetic updated prompt.');
     await page.getByRole('button', { name: '下一步', exact: true }).click();
     await model.selectOption(modelIds[1]);
     await page.getByRole('button', { name: '下一步', exact: true }).click();
     await page.getByRole('button', { name: '保存 Agent', exact: true }).click();
-    await row.waitFor({ state: 'visible', timeout: 30000 });
+    await page.locator('[data-studio-agent-workbench]').waitFor({ state: 'visible', timeout: 30000 });
     const saved = await page.evaluate(async agentId => {
       const response = await fetch('/agentkit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ method: 'agents/local-get', payload: { agentId }, rpcId: 'ui-read' }) });
       const result = (await response.json()).result;
@@ -80,11 +72,7 @@ export async function verifyStudioClientPages(page) {
     checks.push({ name: 'edit-prompt-and-model-binding-durable-revision', passed: true });
 
     phase = 'native-binding';
-    // The row action that binds the Agent to a new native conversation is the
-    // plain 对话 button now; the previous 绑定到新会话 label is gone. It stays
-    // invisible (opacity/pointer-events) until the card is hovered.
-    await row.hover();
-    await row.getByRole('button', { name: '对话', exact: true }).click();
+    await page.getByRole('button', { name: '对话 · 本地 Agent', exact: true }).click();
     await page.locator('.studio-agent-trigger').filter({ hasText: name }).waitFor({ state: 'visible', timeout: 30000 });
     checks.push({ name: 'created-agent-opens-official-native-session', passed: true, sentToModel: false });
 
@@ -117,7 +105,8 @@ export async function verifyStudioClientPages(page) {
     checks.push({ name: 'resource-tabs-source-search-and-empty-state', passed: true });
 
     phase = 'build-and-deployment-view';
-    await page.getByText('运行中心', { exact: true }).click();
+    await page.getByRole('button', { name: '总览', exact: true }).click();
+    await page.getByRole('button', { name: '运行工具', exact: true }).click();
     await page.getByLabel('目标 Agent', { exact: true }).selectOption(local[0].id);
     await page.getByRole('button', { name: '构建当前版本', exact: true }).click();
     await page.getByText('构建完成，已选中新版本，可以检查部署。', { exact: true }).waitFor({ state: 'visible', timeout: 60000 });
@@ -131,34 +120,38 @@ export async function verifyStudioClientPages(page) {
     await page.locator('[data-delivery-section="records"]').waitFor({ state: 'visible', timeout: 10000 });
     checks.push({ name: 'create-real-local-build-and-view-deployment', passed: true, revision: build.revision, cloudMutation: false });
 
-    phase = 'automation-crud';
-    await page.getByRole('button', { name: '自动化', exact: true }).click();
-    await page.getByRole('button', { name: '新建自动化', exact: true }).click();
-    let editor = page.getByRole('dialog');
+    phase = 'native-scheduler-navigation';
+    const navigation = page.getByRole('navigation', { name: '全局面板' });
+    const schedulerEntry = navigation.getByRole('button', { name: '定时任务', exact: true });
+    assert.equal(await schedulerEntry.count(), 1);
+    assert.equal(await navigation.getByRole('button', { name: '自动化任务', exact: true }).count(), 0);
+    assert.equal(await schedulerEntry.getAttribute('data-panel-id'), 'schedules');
+    await schedulerEntry.click();
+    await page.getByTestId('task-manager-page').getByRole('heading', { name: '定时任务', exact: true }).waitFor({ state: 'visible' });
+    checks.push({ name: 'single-official-native-scheduler-entry', passed: true });
+
+    phase = 'legacy-local-automation';
     const taskName = `UI_REFACTOR_TASK_${suffix}`;
     syntheticTask = { agentId: local[0].id, taskName };
-    await editor.getByLabel('绑定 Agent').selectOption(local[0].id);
-    phase = 'automation-create';
-    await editor.getByLabel('任务名称', { exact: true }).fill(taskName);
-    await editor.getByLabel('到期时发送给 Agent 的提示词').fill('Synthetic scheduled prompt; acceptance only.');
-    await editor.getByLabel('触发方式').selectOption('once');
-    await editor.getByRole('button', { name: '创建', exact: true }).click();
-    await editor.getByRole('alert').filter({ hasText: '请选择未来的执行时间。' }).waitFor({ state: 'visible', timeout: 10000 });
-    await editor.getByLabel('触发方式').selectOption('interval');
-    // One week avoids running a model during this UI acceptance.
-    await editor.getByLabel('间隔秒数（最少 60）', { exact: true }).fill('604800');
-    await editor.getByRole('button', { name: '创建', exact: true }).click();
-    await editor.waitFor({ state: 'hidden', timeout: 10000 });
+    await rpc('schedules/create', { agentId: local[0].id, scope: 'local', spec: { displayName: taskName,
+      prompt: 'Synthetic scheduled prompt; acceptance only.', schedule: { kind: 'interval', everySeconds: 604800 } } });
     const schedules = await rpc('schedules/list', { agentId: local[0].id, scope: 'local' });
     const task = schedules.items.find(item => item.displayName === taskName);
     assert.ok(task); assert.equal(task.target.agentId, local[0].id); assert.equal(task.schedule.everySeconds, 604800);
     createdTask = { taskId: task.taskId, agentId: local[0].id, taskName };
+    await navigation.getByRole('button', { name: '总览', exact: true }).click();
+    await page.getByRole('button', { name: '管理本地计划', exact: true }).click();
     const taskCard = page.getByText(taskName, { exact: true }).locator('xpath=ancestor::section[1]');
     await taskCard.waitFor({ state: 'visible', timeout: 10000 });
+    assert.equal(await page.getByRole('button', { name: '新建自动化', exact: true }).count(), 0);
     phase = 'automation-edit';
     await taskCard.getByRole('button', { name: '编辑', exact: true }).click();
-    editor = page.getByRole('dialog');
+    const editor = page.getByRole('dialog');
     await editor.getByLabel('到期时发送给 Agent 的提示词').fill('Synthetic updated scheduled prompt.');
+    await editor.getByLabel('触发方式').selectOption('once');
+    await editor.getByRole('button', { name: '保存修改', exact: true }).click();
+    await editor.getByRole('alert').filter({ hasText: '请选择未来的执行时间。' }).waitFor({ state: 'visible', timeout: 10000 });
+    await editor.getByLabel('触发方式').selectOption('interval');
     await editor.getByRole('button', { name: '保存修改', exact: true }).click();
     await editor.waitFor({ state: 'hidden', timeout: 10000 });
     assert.equal((await rpc('schedules/get', { taskId: task.taskId })).command.payload.content, 'Synthetic updated scheduled prompt.');
@@ -181,7 +174,7 @@ export async function verifyStudioClientPages(page) {
     assert.equal((await rpc('schedules/list', { agentId: local[0].id, scope: 'local' })).items.some(item => item.taskId === task.taskId), false);
     createdTask = undefined;
     syntheticTask = undefined;
-    checks.push({ name: 'real-local-automation-create-edit-pause-enable-delete-and-invalid-once', passed: true, executed: false });
+    checks.push({ name: 'legacy-local-automation-edit-pause-enable-delete-and-invalid-once', passed: true, executed: false });
 
     phase = 'settings';
     for (let cycle = 0; cycle < 2; cycle++) {
