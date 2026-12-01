@@ -60,12 +60,37 @@ try {
  // alone does not register the native DSH provider/model preference namespace.
  const models=page.locator('[data-studio-model-settings]');
  await expect(models.getByRole('button',{name:'保存配置',exact:true})).toBeEnabled({timeout:90000});
- await models.getByRole('combobox',{name:/^提供商/}).first().selectOption('custom');
- await models.getByLabel('模型名称',{exact:true}).first().fill('upgrade-proof');
- await models.getByLabel('API 地址',{exact:true}).first().fill(`http://127.0.0.1:${server.address().port}/v1`);
- await models.getByLabel(/^API Key/).first().fill('qualification-local-only');
- await models.getByRole('button',{name:'保存配置',exact:true}).click();
- await expect(models).toContainText('已保存多个模型配置',{timeout:90000});
+ const baseUrl=`http://127.0.0.1:${server.address().port}/v1`;
+ const addProvider=models.getByRole('button',{name:/添加提供商/});
+ if (await addProvider.isVisible()) {
+  const providerName='Windows Update Qualification';
+  await addProvider.click();
+  const editor=models.locator('[data-model-provider-editor]');
+  await editor.getByLabel('提供商类型',{exact:true}).selectOption('custom');
+  await editor.getByLabel('提供商名称',{exact:true}).fill(providerName);
+  await editor.getByLabel('API 地址',{exact:true}).fill(baseUrl);
+  await editor.getByLabel('API Key',{exact:true}).fill('qualification-local-only');
+  await editor.getByLabel('手动填写模型 ID',{exact:true}).fill('upgrade-proof');
+  await editor.getByRole('button',{name:'添加',exact:true}).click();
+  await models.getByRole('button',{name:'保存提供商和 1 个模型',exact:true}).click();
+  await expect(editor).toBeHidden({timeout:90000});
+  const model=models.locator('[data-model-row]').filter({hasText:'upgrade-proof'});
+  if (!(await model.isVisible())) await models.getByRole('button',{name:new RegExp(providerName)}).click();
+  await model.click();
+  const setDefault=models.getByRole('button',{name:'设为默认',exact:true});
+  if (await setDefault.isVisible()) {
+   await setDefault.click();
+   await models.getByRole('button',{name:'保存配置',exact:true}).click();
+   await expect(models).toContainText('已保存多个模型配置',{timeout:90000});
+  }
+ } else {
+  await models.getByRole('combobox',{name:/^提供商/}).first().selectOption('custom');
+  await models.getByLabel('模型名称',{exact:true}).first().fill('upgrade-proof');
+  await models.getByLabel('API 地址',{exact:true}).first().fill(baseUrl);
+  await models.getByLabel(/^API Key/).first().fill('qualification-local-only');
+  await models.getByRole('button',{name:'保存配置',exact:true}).click();
+  await expect(models).toContainText('已保存多个模型配置',{timeout:90000});
+ }
  await page.keyboard.press('Escape');
  await expect(models).toBeHidden({timeout:30000});
  // The global New session action opens an inert workspace picker. Create a
