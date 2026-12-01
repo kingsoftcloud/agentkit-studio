@@ -52,7 +52,9 @@ try {
  const guide=page.locator('.agentkit-credential-onboarding-content');
  await expect(guide).toBeVisible({timeout:120000});
  await expect(page.locator('[data-desktop-onboarding]')).toHaveCount(0);
- await guide.getByRole('button',{name:/^(开始设置|去配置模型凭证)$/}).click();
+ // Studio's compact onboarding opens full model settings through this
+ // action. Keep the previous entry points for older signed baselines.
+ await guide.getByRole('button',{name:/^(打开完整设置|开始设置|去配置模型凭证)$/}).click();
  await expect(guide).toBeHidden({timeout:30000});
  // Configure through the installed product's settings. A Studio config file
  // alone does not register the native DSH provider/model preference namespace.
