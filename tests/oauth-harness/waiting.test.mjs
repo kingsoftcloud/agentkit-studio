@@ -10,7 +10,7 @@ import { createNativeAutomationRunner } from '../../src/native-automation-runner
 // Real coordinator/journal/runner, deterministic Session and Broker boundaries.
 function fixture(t, { ready = false, timeoutMs = 500, grantDelay = 750, beforeAdmit } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'oauth-wait-'));
-  let oauth, execution = Promise.resolve(), authorized = ready, state = 'idle';
+  let oauth, execution = Promise.resolve(), authorized = ready, state = 'idle', brokerStatus;
   let prompts = 0, continuations = 0, cancellations = 0, effects = 0, grants = 0;
   const session = { id: 'session', append() {} }, events = [];
   const args = { operation: 'call', tool: 'GetApiDefinition', arguments: { Action: 'DescribeVpcs' } };
@@ -53,7 +53,7 @@ function fixture(t, { ready = false, timeoutMs = 500, grantDelay = 750, beforeAd
     env: {}, directory, ctx: { get: name => services[name] },
     adapters: { callMcpTool: async () => { effects++; return { Action: 'DescribeVpcs' }; } } });
   oauth.initializeAuthority = async () => {};
-  const wait = () => ({ wait_id: 'wait', revision: 1, status: authorized ? 'credential_ready' : 'awaiting_authorization' });
+  const wait = () => ({ wait_id: 'wait', revision: 1, status: brokerStatus || (authorized ? 'credential_ready' : 'awaiting_authorization') });
   oauth.client.call = async operation => {
     if (operation === 'RuntimeMcpOAuthIO') return { status: 'ready' };
     if (operation === 'AdmitMcpToolCall') { await beforeAdmit?.(); return { config_id: 'cloud', session_id: 'session' }; }
@@ -69,7 +69,7 @@ function fixture(t, { ready = false, timeoutMs = 500, grantDelay = 750, beforeAd
       grants++; timers.push(setTimeout(() => { authorized = true; }, grantDelay));
     } }, {}, signal);
   t.after(async () => { timers.forEach(clearTimeout); authorized = true; await execution; oauth.close(); rmSync(directory, { recursive: true, force: true }); });
-  return { run, oauth, counts: () => ({ prompts, continuations, cancellations, effects, grants }) };
+  return { run, oauth, setBrokerStatus(value) { brokerStatus = value; }, authorize() { authorized = true; brokerStatus = undefined; }, counts: () => ({ prompts, continuations, cancellations, effects, grants }) };
 }
 
 test('human OAuth wait outlives the native execution budget and resumes the same task once', { timeout: 5000 }, async t => {
@@ -109,4 +109,31 @@ test('cancel during admission cannot leave a late recoverable wait', { timeout: 
   release(); await delay(50);
   assert.equal(f.oauth.listPending().length, 0);
   assert.equal(f.counts().effects, 0); assert.equal(f.counts().grants, 0);
+});
+
+for (const status of ['cancelled', 'expired', 'failed']) test(`Broker ${status} removes the persisted run from cold recovery`, { timeout: 5000 }, async t => {
+  const f = fixture(t, { grantDelay: 100000 });
+  const pending = f.run();
+  while (!f.counts().grants) await delay(5);
+  f.setBrokerStatus(status);
+  await assert.rejects(pending, { code: 'MCP_AUTHORIZATION_FAILED' });
+  assert.equal(f.oauth.listPending().length, 0);
+  assert.equal(f.counts().effects, 0);
+});
+
+test('retryable authorization failure keeps the original wait until authorization succeeds', { timeout: 5000 }, async t => {
+  const f = fixture(t, { grantDelay: 100000 });
+  let settled = false;
+  const pending = f.run().finally(() => { settled = true; });
+  void pending.catch(() => {});
+  while (!f.counts().grants) await delay(5);
+  f.setBrokerStatus('authorization_failed');
+  await delay(800);
+  assert.equal(settled, false);
+  assert.equal(f.oauth.listPending().length, 1);
+  f.authorize();
+  assert.equal((await pending).output, 'done');
+  assert.equal(f.counts().effects, 1);
+  assert.equal(f.counts().prompts, 1);
+  assert.equal(f.oauth.listPending().length, 0);
 });

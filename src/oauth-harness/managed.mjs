@@ -203,8 +203,20 @@ export class ManagedOAuth {
       context.signal?.throwIfAborted();
       await this.io(taskId,context.broker.config_id,context.wait.wait_id);
       const wait=await this.client.call('GetMcpAuthorizationWait',{wait_id:context.wait.wait_id});
+      const previousWait = context.wait;
       context.wait=wait;
-      if(['cancelled','expired','failed','authorization_failed'].includes(wait.status)) fail(wait.error || 'MCP_AUTHORIZATION_FAILED');
+      if(['cancelled','expired','failed'].includes(wait.status)) {
+        context.phase=wait.status; this.save(context);
+        await this.publish(context,'mcp.authorization.updated');
+        fail(wait.error || 'MCP_AUTHORIZATION_FAILED');
+      }
+      if(wait.status==='authorization_failed' &&
+          (previousWait?.status!==wait.status || previousWait?.revision!==wait.revision)) {
+        // The Broker permits retry on this same wait. Keep the suspended run
+        // alive instead of failing and launching it again during cold recovery.
+        this.save(context);
+        await this.publish(context,'mcp.authorization.updated');
+      }
       if(['credential_ready','resumed'].includes(wait.status)) {
         const credential=await this.client.call('ResolveMcpCredential',{wait_id:wait.wait_id});
         context.signal?.throwIfAborted();
