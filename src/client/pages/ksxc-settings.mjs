@@ -36,6 +36,7 @@ export function createKsxcSettings({ React, hostRemote, window }) {
     const [status, setStatus] = useState(null);
     const [version, setVersion] = useState('');
     const [pending, setPending] = useState(null);
+    const [authorizationOpened, setAuthorizationOpened] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [progress, setProgress] = useState(null);
@@ -110,7 +111,10 @@ export function createKsxcSettings({ React, hostRemote, window }) {
       setError('');
       try {
         const result = await operation();
-        if (login) setPending(result);
+        if (login) {
+          setAuthorizationOpened(false);
+          setPending(result);
+        }
         else {
           if (disconnect) setPending(null);
           await readStatus();
@@ -140,13 +144,20 @@ export function createKsxcSettings({ React, hostRemote, window }) {
         release.active ? Button({ disabled: busy, onClick: () => apply(() => hostRemote.ksxcEnable(!release.enabled)) },
           release.enabled ? '停用' : '启用') : null,
         release.previous ? Button({ disabled: busy, onClick: () => apply(hostRemote.ksxcRollback) }, `回退到 ${release.previous}`) : null) : null,
-      connection ? Row({ title: '企业账号', desc: connection.connected ? [connection.account, connection.companyCode].filter(Boolean).join(' · ') : '尚未连接' },
-        Button({ disabled: busy || Boolean(pending), onClick: () => apply(login, { login: true }) }, connection.connected ? '切换 WPS 账号' : '用 WPS 登录'),
-        connection.connected ? Button({ disabled: busy, onClick: () => apply(disconnectAccount, { disconnect: true }) }, '断开') : null,
-        pending ? h('span', { role: 'status' },
-          h('a', { href: pending.url, target: '_blank', rel: 'noopener noreferrer' }, '打开 WPS 授权页'),
-          ' · 等待授权',
-          Button({ size: 'sm', onClick: () => setPending(null) }, '取消')) : null) : null);
+      pending ? Row({ title: '企业账号', 'data-ksxc-authorization': true, footer: h('div', { className: 'af-ksxc-authorization' },
+        h('div', { className: 'af-ksxc-authorization-status', role: 'status' },
+          h('span', { className: 'af-spinner', 'aria-hidden': true }),
+          h('div', null,
+            h('strong', null, '等待 WPS 授权'),
+            h('div', { className: 'af-row-desc' }, '请在浏览器中完成授权，完成后会自动连接。'))),
+        h('div', { className: 'af-ksxc-authorization-actions' },
+          h('a', { className: 'af-btn af-ksxc-authorization-link', href: pending.url, target: '_blank',
+            rel: 'noopener noreferrer', onClick: () => setAuthorizationOpened(true) },
+          h('span', { 'aria-hidden': true }, '↗'), authorizationOpened ? '重新打开授权页' : '打开授权页'),
+          Button({ variant: 'ghost', onClick: () => { setError(''); setPending(null); } }, '取消'))) })
+        : connection ? Row({ title: '企业账号', desc: connection.connected ? [connection.account, connection.companyCode].filter(Boolean).join(' · ') : '尚未连接' },
+          Button({ disabled: busy, onClick: () => apply(login, { login: true }) }, connection.connected ? '切换 WPS 账号' : '用 WPS 登录'),
+          connection.connected ? Button({ disabled: busy, onClick: () => apply(disconnectAccount, { disconnect: true }) }, '断开') : null) : null);
   }
   return function KsxcSettings() {
     const [scope, setScope] = useState('desktop');

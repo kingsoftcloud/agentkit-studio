@@ -65,3 +65,34 @@ test('KSXC status is read once, not on every render (no effect loop)', async () 
   await view.settle();
   assert.equal(calls, settled, 'status reads stay flat across re-renders');
 });
+
+
+test('WPS authorization offers one browser action, polls, and can be cancelled', async () => {
+  const url = 'https://account.example.test/wps';
+  const cancelled = [];
+  let pollSignal;
+  const host = { ksxcStatus: async () => status(),
+    ksxcLogin: async () => ({ id: 'pending-login', url }),
+    ksxcLoginResult: (_id, signal) => { pollSignal = signal; return new Promise(() => {}); },
+    ksxcLoginCancel: async id => { cancelled.push(id); },
+  };
+  const view = ksxcHarness({ host });
+  await view.settle();
+  const button = title => view.nodes().find(node => node.type === 'button' && node.children.includes(title));
+  const link = () => view.nodes().find(node => node.type === 'a' && node.props.href === url);
+  await button('用 WPS 登录').props.onClick();
+  await view.settle();
+  assert.ok(view.nodes().find(node => node.props.role === 'status' && JSON.stringify(node).includes('等待 WPS 授权')));
+  assert.ok(!button('用 WPS 登录'));
+  assert.ok(link().children.includes('打开授权页'));
+  assert.equal(link().props.rel, 'noopener noreferrer');
+  link().props.onClick();
+  await view.settle();
+  assert.ok(link().children.includes('重新打开授权页'));
+  button('取消').props.onClick();
+  await view.settle();
+  assert.equal(pollSignal.aborted, true);
+  assert.deepEqual(cancelled, ['pending-login']);
+  assert.ok(!link());
+  assert.ok(button('用 WPS 登录'));
+});

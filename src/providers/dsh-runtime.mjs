@@ -9,7 +9,7 @@ import { nativeCodexUsage } from './codex-usage.mjs';
  * the AgentEngine/local-runtime stream and back into DSH text chunks.
  */
 import { prepareLocalResourceContext, writeBoundMemory } from '../local-runtime.mjs';
-import { studioCodexReasoningWire } from '../model-reasoning.mjs';
+import { STUDIO_REASONING_WIRE, studioCodexReasoningWire } from '../model-reasoning.mjs';
 import { readSse } from '../sse.mjs';
 import { CODEX_PROVIDER } from './codex-models.mjs';
 import { HARNESS_SERVICE_MODEL_PROVIDER, NATIVE_ENGINE_EVENT, NATIVE_ENGINE_TEXT, NATIVE_ENGINE_TOOL_DRAFT } from './native-engine-runtime.mjs';
@@ -619,8 +619,18 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
             throw Object.assign(new Error('外部 Harness 使用自己的模型配置，请切换到 Studio 管理的 StarOrigin Harness。'), { code: 'KSXC_HOST_UNAVAILABLE' });
           }
           const ksxcProfile = ksxcGateway ? await ksxcModelAccess.profile(selection.model, options.signal) : undefined;
-          const workspaceModelProfile = workspaceManaged
-            ? ksxcProfile ?? await resolveHarnessModel?.(selection, options.reasoningEffort, cwd) : undefined;
+          let workspaceModelProfile;
+          if (workspaceManaged) {
+            const effort = options.reasoningEffort;
+            workspaceModelProfile = ksxcProfile
+              ? { ...ksxcProfile, ...(Object.hasOwn(STUDIO_REASONING_WIRE, effort)
+                ? { selectedReasoningEffort: STUDIO_REASONING_WIRE[effort] } : {}) }
+              : await resolveHarnessModel?.(selection, effort, cwd);
+            if (selection.provider && selection.provider !== HARNESS_SERVICE_MODEL_PROVIDER && !workspaceModelProfile)
+              throw Object.assign(new Error('所选模型在 Studio 中没有可供 StarOrigin Harness 使用的配置，请重新选择模型。'), { code: 'STAR_HARNESS_MODEL_UNAVAILABLE' });
+            if (effort && !workspaceModelProfile?.selectedReasoningEffort)
+              throw Object.assign(new Error('所选模型不支持当前思考等级，请重新选择。'), { code: 'STAR_HARNESS_REASONING_EFFORT_UNAVAILABLE' });
+          }
           const selected = runtime === 'ksxc' ? { model: selection.model } : serviceOwnsModel ? {}
             : ksxcProfile ? { model: selection.model, modelProvider: { ...ksxcProfile, hostedWebSearch: false } }
             : options.provider && options.provider !== CODEX_PROVIDER
