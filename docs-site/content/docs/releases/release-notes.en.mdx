@@ -1,6 +1,6 @@
 ---
 title: Release notes
-description: "From v0.0.27 through v0.0.16, what each release changes in terms you can observe — organised by \"what you will notice\", not by commit log."
+description: "From v0.0.28 through v0.0.16, what each release changes in terms you can observe — organised by \"what you will notice\", not by commit log."
 ---
 
 **Read only the part you care about.** Every entry is phrased as "what you will notice"; implementation details stay in code.
@@ -9,6 +9,7 @@ description: "From v0.0.27 through v0.0.16, what each release changes in terms y
 
 | Version | Date | In one line | Breaking |
 | --- | --- | --- | --- |
+| [0.0.28](#v0028) | 2026-12-01 | Harness model switches preserve reasoning effort and KSXC shows WPS authorization status | None |
 | [0.0.27](#v0027) | 2026-11-30 | Built-in StarOrigin Harness subagents and RouteMind-backed Auto model selection | Auto requires a gateway update |
 | [0.0.26](#v0026) | 2026-11-29 | Codex and KSXC models gain thinking levels; catalogued models can be calibrated | No |
 | [0.0.25](#v0025) | 2026-11-27 | Several models on one gateway stop colliding; the catalog refresh stops leaking a timer | No |
@@ -19,6 +20,11 @@ description: "From v0.0.27 through v0.0.16, what each release changes in terms y
 | [0.0.13](#v0013-and-earlier) | — | Personal assistant runtime removed; Studio returns to being a generic DSH plugin | ⚠️ Yes |
 | [0.0.12](#v0013-and-earlier) | — | DSH baseline moves to `0.2.2-rc.1`; prompt prediction | Yes |
 | 0.0.11 and earlier | — | Desktop plugin alignment and cloud-instance tolerance | — |
+
+## v0.0.28
+
+- Studio-managed StarOrigin Harness sessions keep the model and reasoning effort you select. If the selected model is unavailable, Studio asks you to choose again.
+- KSXC settings show when WPS authorization is pending and let you open the authorization page or cancel.
 
 ## v0.0.27
 

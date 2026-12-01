@@ -12,7 +12,7 @@ import { prepareLocalResourceContext, writeBoundMemory } from '../local-runtime.
 import { studioCodexReasoningWire } from '../model-reasoning.mjs';
 import { readSse } from '../sse.mjs';
 import { CODEX_PROVIDER } from './codex-models.mjs';
-import { HARNESS_SERVICE_MODEL_PROVIDER, NATIVE_ENGINE_EVENT, NATIVE_ENGINE_TEXT, NATIVE_ENGINE_TOOL_DRAFT } from './native-engine-runtime.mjs';
+import { HARNESS_SERVICE_MODEL_PROVIDER, NATIVE_ENGINE_EVENT, NATIVE_ENGINE_TEXT, NATIVE_ENGINE_TOOL_DRAFT, resolveWorkspaceHarnessModel } from './native-engine-runtime.mjs';
 import { dshModelFailure } from '../model-failure.mjs';
 import { startDesktopRun } from '../telemetry/host-run.mjs';
 import { createCodexToolRecorder, createResponsesToolRecorder } from './codex-tool-events.mjs';
@@ -620,7 +620,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           }
           const ksxcProfile = ksxcGateway ? await ksxcModelAccess.profile(selection.model, options.signal) : undefined;
           const workspaceModelProfile = workspaceManaged
-            ? ksxcProfile ?? await resolveHarnessModel?.(selection, options.reasoningEffort, cwd) : undefined;
+            ? await resolveWorkspaceHarnessModel({ selection, effort: options.reasoningEffort, cwd, ksxcProfile, resolveHarnessModel }) : undefined;
           const selected = runtime === 'ksxc' ? { model: selection.model } : serviceOwnsModel ? {}
             : ksxcProfile ? { model: selection.model, modelProvider: { ...ksxcProfile, hostedWebSearch: false } }
             : options.provider && options.provider !== CODEX_PROVIDER
