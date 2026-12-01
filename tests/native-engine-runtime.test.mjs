@@ -499,6 +499,33 @@ test('Studio verifies only an explicit acceptance command on the delivered works
   }
 });
 
+test('Continue rebinds explicit acceptance to the original Run and reuses its command receipt', { timeout: 120000 }, async t => {
+  const unavailable = { status: 502, headers: { 'retry-after': '0' }, body: { error: { code: 'server_error' } } };
+  const f = await setup(t, [
+    toolCall('write', 'write_workspace_file', { path: 'out.txt', content: 'fixture' }),
+    toolCall('test', 'run_command', { command: 'test -f out.txt' }),
+    unavailable,
+  ]);
+  const runtime = await serviceRuntime(t, f, { managed: true });
+  const options = { ...f.options, sandbox: 'workspace-write', requestPolicyApproval: async () => 'allowed-once' };
+  const before = [];
+  await assert.rejects(async () => {
+    for await (const chunk of runtime.stream({ ...options, input: 'Create out.txt.\n验收命令：`test -f out.txt`' })) before.push(chunk);
+  }, { code: 'NATIVE_ENGINE_RUN_INCOMPLETE' });
+  const prior = before.find(chunk => chunk.event?.kind === 'run.started');
+  assert.ok(prior);
+  const callsAtPause = f.model.requests.length;
+  assert.equal(before.filter(chunk => chunk.event?.kind === 'tool.completed' && chunk.event.title === 'run_command').length, 1);
+  f.model.respond = () => final('Done.');
+  const chunks = await collect(runtime.stream({ ...options, input: '继续', turnId: '2',
+    previousRun: () => ({ runId: prior.runId, cursor: prior.event.seq }) }));
+  const terminal = chunks.find(chunk => chunk.event?.kind === 'run.terminal');
+  assert.equal(terminal?.runId, prior.runId);
+  assert.equal(terminal?.event.reason, 'required_acceptance_verified');
+  assert.equal(f.model.requests.length, callsAtPause + 1);
+  assert.equal(readFileSync(join(f.cwd, 'out.txt'), 'utf8'), 'fixture');
+});
+
 test('the newest matching acceptance receipt records failure and blocks on stale or unrelated evidence', () => {
   const objective = 'Create out.txt.\nAcceptance command: `node test.mjs`';
   const verifier = nativeEngineVerification({ objective, runId: 'fixture' });

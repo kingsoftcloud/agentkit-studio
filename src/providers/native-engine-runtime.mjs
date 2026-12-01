@@ -394,10 +394,17 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
         const recovered = route?.managed && !inputImages.length && CONTINUE_RUN.test(objective.trim())
           ? await recoverableRun(binding, previousRun?.(), signal) : null;
         if (recovered) runId = recovered.runId;
-        const verification = nativeEngineVerification({ objective, runId });
+        const verification = recovered ? null : nativeEngineVerification({ objective, runId });
+        // A resumed Run keeps its original, digest-bound verification goal.
+        // This callback only inspects committed evidence from that Run.
+        const onVerifyGoal = recovered ? request => {
+          const restored = text(request?.goal) ? nativeEngineVerification({ objective: request.goal, runId }) : null;
+          if (!restored) throw Error('engine_verification_binding_mismatch');
+          return restored.verify(request);
+        } : verification?.verify;
         engine = useService ? connectEngineService({ ...binding,
-          runId, runSignal: signal, childRoles: sessionChildRoles, onApproveTool, onCallTool, onReadToolReceipt, onVerifyGoal: verification?.verify,
-          onReadContext, onInvokeHook, requiredToolPolicy: policy?.contract,
+          runId, runSignal: signal, childRoles: sessionChildRoles, onApproveTool, onCallTool, onReadToolReceipt, onVerifyGoal,
+          onReadContext, onInvokeHook, requireVerification: Boolean(verification), requiredToolPolicy: policy?.contract,
           requiredToolEffects: dynamicTools.some(tool => tool.effectProtocol) }) : spawnEngine({ command, args: [...args, '--workspace', workspaceRoot, '--state-dir', stateDir, '--session', session, '--approval', standing],
           env: { ...allowed, AGENTKIT_ENGINE_MODEL_NAME: model, AGENTKIT_ENGINE_MODEL_BASE_URL: harnessModelEndpoint(modelProvider.baseUrl, modelProvider.protocol),
             AGENTKIT_ENGINE_MODEL_API_KEY_ENV: MODEL_ENV, [MODEL_ENV]: modelProvider.apiKey ?? '',
@@ -405,7 +412,7 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
             ...(Number.isSafeInteger(modelProvider.contextWindow) ? { AGENTKIT_ENGINE_MODEL_CONTEXT_WINDOW: String(modelProvider.contextWindow) } : {}),
             ...(modelProvider.images ? { AGENTKIT_ENGINE_MODEL_IMAGES: '1' } : {}),
             ...(env.KSADK_MODEL_COMPAT_RULE ? { AGENTKIT_ENGINE_MODEL_COMPAT_RULE: env.KSADK_MODEL_COMPAT_RULE } : {}) },
-          onApproveTool, onCallTool, onReadContext, onInvokeHook, onVerifyGoal: verification?.verify, runSignal: signal,
+          onApproveTool, onCallTool, onReadContext, onInvokeHook, onVerifyGoal, runSignal: signal,
           hostName: 'agentkit-studio', onLog: chunk => { diagnostics = (diagnostics + chunk).slice(-4000); } });
         let hello;
         try { hello = await engine.initialize(); }
