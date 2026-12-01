@@ -249,12 +249,21 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
       } finally { lease?.release(); }
     },
     async *stream({ input, inputImages = [], messages = [], signal, systemPrompt = '', model, modelProvider, expectedServiceModel, workspaceModelProfile, cwd, sessionId, turnId, sandbox, requestApproval, agentToolPolicy, requestPolicyApproval, dynamicTools = [], toolHandler, hostWebSearch, nativeHostToolHandler, nativeHostReceiptHandler, nextGuidance, commitGuidance, previousRun,
-      hostContext, hostHooks, executionPolicy } = {}) {
+      hostContext, hostHooks, executionPolicy, childRoles = [] } = {}) {
       if (!text(input) && !inputImages.length) throw failure('STUDIO_INPUT_REQUIRED', '请输入文字或添加图片后发送');
       const objective = text(input) ? input : '请查看用户提供的图片并说明其中的内容。';
       const workspaceRoot = canonicalEngineWorkspace(cwd);
       const route = routeFor(workspaceRoot);
       const useService = Boolean(route);
+      if (childRoles.length && !route?.managed)
+        throw failure('NATIVE_ENGINE_CHILD_ROLES_UNAVAILABLE', '子任务角色需要 Studio 管理的 StarOrigin Harness 工作区。');
+      const sessionChildRoles = childRoles.length ? childRoles.map(role => {
+        const profileId = role.modelProfileId ?? role.model_profile_id;
+        if (profileId && profileId !== workspaceModelProfile?.id)
+          throw failure('NATIVE_ENGINE_CHILD_MODEL_UNAVAILABLE', '当前 Harness 的子任务角色需要沿用父任务模型。');
+        const { modelProfileId: _model, model_profile_id: _legacyModel, ...definition } = role;
+        return definition;
+      }) : undefined;
       if (!workspaceRoot || requiresServiceWorkspace() && !route)
         throw failure('NATIVE_ENGINE_WORKSPACE_UNAVAILABLE', '该会话的工作区没有绑定到 Harness 服务，请选择已配置的工作区。');
       if (hostContext && (hostContext.definition?.contract !== ENGINE_CONTEXT
@@ -373,7 +382,7 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
         if (recovered) runId = recovered.runId;
         const verification = nativeEngineVerification({ objective, runId });
         engine = useService ? connectEngineService({ ...binding,
-          runId, runSignal: signal, onApproveTool, onCallTool, onReadToolReceipt, onVerifyGoal: verification?.verify,
+          runId, runSignal: signal, childRoles: sessionChildRoles, onApproveTool, onCallTool, onReadToolReceipt, onVerifyGoal: verification?.verify,
           onReadContext, onInvokeHook, requiredToolPolicy: policy?.contract,
           requiredToolEffects: dynamicTools.some(tool => tool.effectProtocol) }) : spawnEngine({ command, args: [...args, '--workspace', workspaceRoot, '--state-dir', stateDir, '--session', session, '--approval', standing],
           env: { ...allowed, AGENTKIT_ENGINE_MODEL_NAME: model, AGENTKIT_ENGINE_MODEL_BASE_URL: harnessModelEndpoint(modelProvider.baseUrl, modelProvider.protocol),
@@ -388,6 +397,7 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
         try { hello = await engine.initialize(); }
         catch (error) {
           if (['NATIVE_ENGINE_TOOL_POLICY_UNAVAILABLE', 'NATIVE_ENGINE_TOOL_EFFECT_UNAVAILABLE', 'NATIVE_ENGINE_VERIFICATION_UNAVAILABLE',
+            'NATIVE_ENGINE_CHILD_ROLES_UNAVAILABLE',
             'NATIVE_ENGINE_CONTEXT_UNAVAILABLE', 'NATIVE_ENGINE_HOOKS_UNAVAILABLE'].includes(error.code)) throw error;
           throw failure('NATIVE_ENGINE_UNAVAILABLE', `Native 引擎启动失败：${error.message}`);
         }

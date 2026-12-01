@@ -853,6 +853,7 @@ test('Studio creates and updates KSXC using canonical manifest receipts, without
   assert.equal(create.ManagedRuntimeConfig.RuntimeName, 'ksxc');
   assert.equal(create.ManagedRuntimeConfig.RuntimeVersion, f.release.version);
   assert.equal(create.ManagedRuntimeConfig.StudioBundleArtifact, undefined);
+  assert.equal(create.KsxcWpsLink, undefined);
   assert.deepEqual(create.ModelConfig, { Mode: 'ksxc', Model: 'ksxc-preference' });
   assert.match(create.ManagedRuntimeConfig.Manifest, /^model: ksxc-preference$/m);
   assert.notEqual(f.remote.Deployment.RuntimeConfig.ManifestSha256, sha256(create.ManagedRuntimeConfig.Manifest));
@@ -863,6 +864,9 @@ test('Studio creates and updates KSXC using canonical manifest receipts, without
   f.remote.DeploymentState.ObservedVersionId = f.remote.DeploymentState.DesiredVersionId;
   const ready = await f.service.refresh(creation.id);
   assert.equal(ready.status, 'READY', JSON.stringify(ready.failure));
+  const cloud = await f.service.agents.get(ready.cloudAgentId);
+  assert.equal(cloud.deployment.model, 'ksxc-preference');
+  assert.deepEqual(cloud.deployment.models, ['ksxc-preference']);
   const input = { agentId: f.input.agentId, revision: 3,
     metadata: { id: f.input.agentId, name: 'Agent', local: true, revision: 3 },
     spec: { runtime: { type: 'ksxc' }, instructions: { system: 'New behavior' }, bindings: { modelProfileId: 'ksxc-preference' } },
@@ -888,6 +892,66 @@ test('Studio creates and updates KSXC using canonical manifest receipts, without
   const mismatched = await f.service.refresh(creation.id);
   assert.equal(mismatched.status, 'ACTION_REQUIRED');
   assert.equal(mismatched.failure.code, 'DEPLOYMENT_PROVENANCE_MISMATCH');
+});
+
+test('a WPS deployment confirms and sends the Agent association in its single create request', async t => {
+  const f = await fixture(t, { runtime: 'ksxc', deploymentType: 'ManagedRuntime', health: false, bindings: { modelProfileId: 'ksxc-preference', mcpServers: [] } });
+  const connection = { AgentLinkSupported: true, Status: 'disconnected', Token: 'never-serialize' };
+  const service = createStudioDeployments({ ...f.options, serverClientPromise: Promise.resolve({ action: async (name, payload) => {
+    if (name === 'GetKsxcConnection') return { data: connection };
+    assert.equal(name, 'ListAgentModels');
+    assert.deepEqual(payload, { KsxcWpsCatalog: true });
+    return { data: { Models: [{ id: 'ksxc-preference' }] } };
+  } }) });
+  await assert.rejects(service.prepare(f.input), { code: 'KSXC_WPS_CONNECTION_REQUIRED' });
+  assert.equal(f.calls.some(([action]) => action === 'create'), false);
+  connection.Status = 'connected';
+  const preview = await service.prepare(f.input);
+  assert.equal(preview.ksxcWpsLink, true);
+  assert.ok(!JSON.stringify(preview).includes(connection.Token));
+  const request = { ...f.request, previewId: preview.previewId, releaseId: preview.releaseId };
+  connection.AgentLinkSupported = false;
+  await assert.rejects(service.create(request), { code: 'DEPLOYMENT_PREVIEW_STALE' });
+  connection.AgentLinkSupported = true;
+  await service.create(request);
+  await f.settled();
+  const creates = f.calls.filter(([action]) => action === 'create');
+  assert.equal(creates.length, 1);
+  assert.deepEqual(creates[0][1].KsxcWpsLink, { Action: 'link' });
+  assert.ok(!JSON.stringify(creates[0][1]).includes(connection.Token));
+  assert.equal(f.calls.some(([action]) => action === 'update'), false);
+});
+
+test('KSXC environment credentials are confirmed in memory and reach only the platform create request', async t => {
+  const f = await fixture(t, { runtime: 'ksxc', deploymentType: 'ManagedRuntime', health: false,
+    bindings: { modelProfileId: 'fixture-ksxc-model', mcpServers: [] } });
+  const token = 'ksxc-fixture-credential';
+  const environment = [{ Key: 'KSXC_AUTH_TOKEN', Value: token, IsSensitive: true },
+    { Key: 'KSXC_BASE_URL', Value: 'https://gateway.example', IsSensitive: false },
+    { Key: 'KSXC_COMPANY_CODE', Value: 'fixture-company', IsSensitive: false }];
+  const spec = { runtime: { type: 'ksxc', authMode: 'environment' }, instructions: { system: 'Fixture' },
+    bindings: { modelProfileId: 'fixture-ksxc-model' } };
+  const { id: buildId } = await f.options.build.build({ agentId: f.input.agentId, revision: 3, spec, bindings: spec.bindings });
+  const input = { ...f.input, buildId };
+  const drafts = new Map([[input.agentId, environment]]);
+  const service = createStudioDeployments({ ...f.options, ksxcAuthDrafts: drafts, serverClientPromise: Promise.resolve({
+    async action(action, payload) {
+      assert.equal(action, 'ListAgentModels');
+      assert.deepEqual(payload, { EnvironmentVariables: environment });
+      return { data: { Models: [{ id: 'fixture-ksxc-model', name: 'KSXC fixture' }] } };
+    },
+  }) });
+  const preview = await service.prepare(input);
+  assert.equal(JSON.stringify(preview).includes(token), false);
+  const request = { ...input, previewId: preview.previewId, idempotencyKey: 'ksxc-auth-fixture' };
+  await assert.rejects(service.create({ ...request, ksxcCredentials: { token: 'changed-token' } }), { code: 'DEPLOYMENT_PREVIEW_STALE' });
+  const deployment = await service.create(request);
+  await f.settled();
+  const payload = f.calls.find(([action]) => action === 'create')[1];
+  assert.deepEqual(payload.Advanced.EnvironmentVariables, environment);
+  assert.equal(payload.ManagedRuntimeConfig.Manifest.includes(token), false);
+  assert.equal(JSON.stringify(deployment).includes(token), false);
+  assert.equal(JSON.stringify(await service.get(deployment.id)).includes(token), false);
 });
 
 test('a platform-canonicalized declaration keeps managed provenance for non-KSXC runtimes', async t => {

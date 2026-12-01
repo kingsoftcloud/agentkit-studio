@@ -293,6 +293,8 @@ export async function startStarHarness({ packageDirectory, version, workspaceRoo
     env: { ...childEnvironment(env),
       ...(process.platform === 'darwin' ? { AGENTKIT_ENGINE_DESKTOP_WORKSPACE_SANDBOX: '1' } : {}),
       ...(process.versions.electron && !useDesktopNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
+      ...(env.AGENTKIT_MANAGED_STAR_HARNESS === '1' || env.AGENTKIT_BUNDLE_STAR_HARNESS === '1'
+        ? {} : { AGENTKIT_ENGINE_STUDIO_CHILD_ROLES: '1' }),
       AGENTKIT_ENGINE_SERVICE_TOKEN: token, AGENTKIT_ENGINE_MODEL_BASE_URL: harnessModelEndpoint(profile.baseUrl, profile.protocol),
       AGENTKIT_ENGINE_MODEL_API_KEY: profile.apiKey, AGENTKIT_ENGINE_MODEL_NAME: profile.modelName,
       AGENTKIT_ENGINE_MODEL_PROTOCOL: profile.protocol === 'openai-completions' ? 'openai-chat' : profile.protocol || 'openai-chat',

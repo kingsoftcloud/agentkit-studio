@@ -42,7 +42,7 @@ export function createNativeRoleFields({ React, kit }) {
       if (at !== index) return role;
       const next = { ...role }; if (value === '') delete next[key]; else next[key] = Number(value); return next;
     }));
-    return Section({ 'aria-label': 'Native 子任务角色', title: '子任务角色', help: '允许 Agent 按角色委派任务。子任务共用父任务的权限和资源边界，并单独统计用量；未配置时不启用。', meta: roles.length ? `${roles.length} 个角色` : '未启用' },
+    return Section({ 'aria-label': 'Native 子任务角色', title: '子任务角色', help: '新版 StarOrigin Harness 默认提供只读探索和通用执行。这里可选配额外角色；子任务遵循父任务的权限和资源边界，并单独统计用量。', meta: roles.length ? `${roles.length} 个自定义角色` : '使用内置角色' },
       ...roles.map((role, index) => h('fieldset', { key: index, className: 'af-fieldset' },
         h('legend', null, `角色 ${index + 1}`),
         h('div', { className: 'af-grid-2', style: { paddingTop: '12px' } },

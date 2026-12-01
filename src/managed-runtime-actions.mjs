@@ -3,7 +3,7 @@ import { MCP_AUTHORIZATION, readManagedAdmission } from './oauth-harness/managed
 import { assertKsxcCatalogModel } from './providers/ksxc-runtime.mjs';
 import { randomUUID } from 'node:crypto';
 import { createManagedSessionRegistry, managedSessionKey } from './managed-session-registry.mjs';
-import { managedRuntimePrincipal } from './managed-runtime-identity.mjs';
+import { managedIdentityHeaders, managedRuntimePrincipal } from './managed-runtime-identity.mjs';
 import { readManagedSessionMessages, readManagedSessionEvents } from './managed-session-history.mjs';
 import { runtimeError } from './runtime-responses-contract.mjs';
 import { managedRuntimeBootstrap } from './managed-runtime-capabilities.mjs';
@@ -40,18 +40,40 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
     if ((input.AgentId && input.AgentId !== runtime.identity.agentId) || (headers['x-auth-agent-id'] && headers['x-auth-agent-id'] !== runtime.identity.agentId)) throw runtimeError('RUNTIME_AGENT_NOT_FOUND', 404);
     return managedRuntimePrincipal(headers);
   }
-  async function ksxcModels(owner, headers, signal) {
-    if (owner.subjectType !== 'user') throw runtimeError('KSXC_CALLER_REQUIRED', 401);
-    if (!ksxcRuntime) throw runtimeError('KSXC_HOST_UNAVAILABLE', 503);
-    const read = () => ksxcRuntime.listModels({ userId: owner.userId, signal });
-    try { return await (managedResourceContext ? managedResourceContext.run({ headers, subjectDigest: owner.digest, signal }, read) : read()); }
+  function isKsxcAgentKeyCaller(owner, { direct = false, action = false } = {}) {
+    if (!ksxc || owner.subjectType === 'user') return false;
+    if (owner.subjectType === 'account' && (
+      (direct && owner.identityNamespace === 'kscloud-iam' && owner.subjectId === owner.tenantId)
+      || (action && owner.identityNamespace === 'agentengine-ksxc-agent-key' && owner.subjectId === runtime.identity.agentId)
+    )) return true;
+    throw runtimeError('KSXC_CALLER_REQUIRED', 401);
+  }
+  function sessionOwner(caller, headers, agentKeyCaller) {
+    if (!agentKeyCaller || caller.identityNamespace !== 'agentengine-ksxc-agent-key') return caller;
+    // Both Agent Key ingresses own the same native account sessions. Keep the
+    // canonical Action identity as the authority for its signed model permit.
+    return managedRuntimePrincipal({ ...headers, [managedIdentityHeaders.identity_namespace]: 'kscloud-iam',
+      [managedIdentityHeaders.subject_id]: caller.tenantId });
+  }
+  async function withKsxcPermit(owner, headers, signal, agentKeyCaller, read) {
+    if (!ksxcRuntime || (agentKeyCaller && !managedResourceContext)) throw runtimeError('KSXC_HOST_UNAVAILABLE', 503);
+    try { return await (managedResourceContext ? managedResourceContext.run({ headers, subjectDigest: owner.digest, signal, agentKeyCaller }, read) : read()); }
     catch (error) {
-      if (['KSXC_CONNECTION_REQUIRED', 'KSXC_CONNECTION_EXPIRED', 'KSXC_MODEL_FORBIDDEN', 'KSXC_CALLER_REQUIRED',
+      if (['KSXC_CONNECTION_REQUIRED', 'KSXC_CONNECTION_EXPIRED', 'KSXC_EXPLICIT_AUTH_REQUIRED', 'KSXC_EXPLICIT_AUTH_REJECTED', 'KSXC_MODEL_FORBIDDEN', 'KSXC_CALLER_REQUIRED',
         'KSXC_CALLER_PERMIT_REQUIRED', 'KSXC_CALLER_PERMIT_STALE', 'KSXC_RELEASE_DISABLED', 'KSXC_TARGET_VERSION_UNAVAILABLE'].includes(error?.code)) {
         throw runtimeError(error.code, error.status || 403);
       }
       throw runtimeError('KSXC_CATALOG_UNAVAILABLE', 503);
     }
+  }
+  function ksxcModels(owner, headers, signal, agentKeyCaller) {
+    return withKsxcPermit(owner, headers, signal, agentKeyCaller,
+      () => ksxcRuntime.listModels({ userId: owner.userId, signal }));
+  }
+  async function authorizeAgentKey(owner, headers, signal) {
+    if (!ksxcRuntime?.authorizeConnection) throw runtimeError('KSXC_HOST_UNAVAILABLE', 503);
+    await withKsxcPermit(owner, headers, signal, true,
+      () => ksxcRuntime.authorizeConnection({ userId: owner.userId, signal }));
   }
   async function requireSession(id, owner, { deleting = false } = {}) {
     const record = await registry.read(id);
@@ -63,6 +85,9 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
     if (record.phase === 'deleted') throw runtimeError('RUNTIME_SESSION_NOT_FOUND', 404);
     if (!deleting && (retiring.has(record.nativeSessionId) || record.phase !== 'ready')) throw runtimeError('RUNTIME_SESSION_UNAVAILABLE', 409);
     return record;
+  }
+  async function ownedNativeSessionId(nativeId, owner) {
+    return (await registry.list()).find(item => item.nativeSessionId === nativeId && item.owner === owner.digest)?.sessionId;
   }
   function parseForOwner(responses, input, headers, owner) {
     return responses.parseManaged(input, headers, { principal: owner.key, findNativeSession: async label => {
@@ -165,16 +190,18 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
   }
   return {
     setRunControl: value => { cancelSession = value.cancelSession; cancelRun = value.cancelRun; },
-    async parseResponses(payload, headers, responses, signal, { runAgent = false } = {}) {
-      const owner = principal(headers);
+    async parseResponses(payload, headers, responses, signal, { runAgent = false, directResponses = false } = {}) {
+      const caller = principal(headers);
+      const agentKeyCaller = isKsxcAgentKeyCaller(caller, { direct: directResponses, action: runAgent });
+      const owner = sessionOwner(caller, headers, agentKeyCaller);
       // Business identity is Host authority: `responsesInput()` mints these
       // private fields for the RunAgent action only. A direct `/v1/responses`
       // caller cannot claim a business user or session, and the public
       // `session_id` is never relabelled as a business session.
-      const rawBusinessUserId = runAgent ? payload?.[BUSINESS_USER_INPUT] : undefined;
+      const rawBusinessUserId = runAgent && !agentKeyCaller ? payload?.[BUSINESS_USER_INPUT] : undefined;
       const businessUserId = rawBusinessUserId === undefined ? undefined : businessInvocationId(rawBusinessUserId);
       if (rawBusinessUserId !== undefined && !businessUserId) throw runtimeError('RUNTIME_BUSINESS_USER_ID_INVALID');
-      const rawBusinessSessionId = runAgent ? payload?.[BUSINESS_SESSION_INPUT] : undefined;
+      const rawBusinessSessionId = runAgent && !agentKeyCaller ? payload?.[BUSINESS_SESSION_INPUT] : undefined;
       const businessSessionId = rawBusinessSessionId === undefined ? undefined : businessInvocationId(rawBusinessSessionId);
       if (rawBusinessSessionId !== undefined && !businessSessionId) throw runtimeError('RUNTIME_BUSINESS_SESSION_ID_INVALID');
       const publicPayload = payload && typeof payload === 'object'
@@ -184,6 +211,7 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
       const admission = runAgent ? readManagedAdmission(payload?.[MCP_AUTHORIZATION], runtime, inputPayload) : undefined;
       const approvalInput = approvalResponseItem(inputPayload?.input);
       if (approvalInput) {
+        if (agentKeyCaller) await authorizeAgentKey(caller, headers, signal);
         const platformId = inputPayload?.session_id ?? inputPayload?.conversation;
         if (typeof platformId !== 'string' || !managedSessionKey(platformId)) throw runtimeError('RUNTIME_SESSION_NOT_FOUND', 404);
         const record = await requireSession(platformId, owner);
@@ -202,7 +230,7 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
       }
       const input = await parseForOwner(responses, inputPayload, headers, owner);
       if (ksxc) {
-        const catalog = await ksxcModels(owner, headers, signal);
+        const catalog = await ksxcModels(caller, headers, signal, agentKeyCaller);
         try { assertKsxcCatalogModel(catalog, input.model); }
         catch (error) { throw runtimeError(error.code, 403); }
       }
@@ -223,7 +251,9 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
       });
       if (!businessInvocation) throw runtimeError('RUNTIME_BUSINESS_INVOCATION_INVALID');
       await registry.request(record, input.runId, input.requestId);
-      return { ...input, platformSession: record, principalDigest: owner.digest, businessInvocation, ...(admission ? { [MCP_AUTHORIZATION]: admission } : {}) };
+      return { ...input, platformSession: record, principalDigest: owner.digest, businessInvocation,
+        ...(admission ? { [MCP_AUTHORIZATION]: admission } : {}),
+        ...(agentKeyCaller ? { agentKeyCaller: true, permitSubjectDigest: caller.digest } : {}) };
     },
     async checkRun(input) {
       const record = await requireSession(input.platformSession.sessionId, { digest: input.principalDigest });
@@ -233,8 +263,25 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
         throw runtimeError('RUNTIME_BUSINESS_SESSION_CONFLICT', 409);
       }
     },
-    authorizeCancel: (headers, target) => {
-      if (principal(headers).digest !== target.principalDigest) throw runtimeError('RUNTIME_RUN_NOT_ACTIVE', 404);
+    async authorizeCancel(headers, target, signal, { directResponses = false } = {}) {
+      const caller = principal(headers);
+      const agentKeyCaller = isKsxcAgentKeyCaller(caller, { direct: directResponses });
+      const owner = sessionOwner(caller, headers, agentKeyCaller);
+      if (owner.digest !== target.principalDigest) throw runtimeError('RUNTIME_RUN_NOT_ACTIVE', 404);
+      if (agentKeyCaller) await authorizeAgentKey(caller, headers, signal);
+    },
+    async directModels(headers, signal) {
+      const owner = principal(headers);
+      return ksxcModels(owner, headers, signal, isKsxcAgentKeyCaller(owner, { direct: true }));
+    },
+    async locateResponse(responseId, headers, responses, signal) {
+      const owner = principal(headers);
+      if (isKsxcAgentKeyCaller(owner, { direct: true })) await authorizeAgentKey(owner, headers, signal);
+      const identity = responses.retrieval(responseId, owner.key);
+      const id = await ownedNativeSessionId(identity.sessionId, owner);
+      if (!id) throw runtimeError('RESPONSES_HANDLE_INVALID', 404);
+      const current = await requireSession(id, owner);
+      return { ...identity, nativeCreatedAt: current.nativeCreatedAt, publicSessionId: current.sessionId };
     },
     responsesInput(request) {
       const allowed = ['AgentId', 'SessionId', 'UserId', 'BusinessSessionId', 'AccountId', 'Messages', 'ResponsesInput', 'PreviousResponseId', 'InvocationId', 'Stream', 'ApiFormat', 'Metadata', 'Model', 'Background', 'McpAuthorizationPermit'];
@@ -247,7 +294,7 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
         ...(request.BusinessSessionId === undefined ? {} : { [BUSINESS_SESSION_INPUT]: request.BusinessSessionId }) };
     },
     async dispatch(action, request, headers, responses, signal) {
-      const owner = principal(headers, request);
+      const caller = principal(headers, request);
       const fields = {
         GetAgentUiBootstrap: ['Name', 'SessionId'], ListAgentModels: ['Name'], CreateSession: ['SessionId'],
         GetSession: ['SessionId'], DeleteSession: ['SessionId'], ListSessions: ['Page', 'PageSize'],
@@ -258,10 +305,12 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
       }[action];
       if (!fields) throw runtimeError('RUNTIME_ACTION_UNSUPPORTED', 404);
       if (Object.keys(request).some(key => !['AgentId', 'UserId', ...fields].includes(key))) throw runtimeError('RUNTIME_ACTION_INPUT_UNSUPPORTED');
+      const agentKeyCaller = isKsxcAgentKeyCaller(caller, { action: true });
+      const owner = sessionOwner(caller, headers, agentKeyCaller);
       if (ksxc && (action === 'GetAgentUiBootstrap' || action === 'ListAgentModels')) {
         if (action === 'GetAgentUiBootstrap' && request.SessionId) await requireSession(request.SessionId, owner);
         let entries, connectionStatus = 'connected';
-        try { entries = await ksxcModels(owner, headers, signal); }
+        try { entries = await ksxcModels(caller, headers, signal, agentKeyCaller); }
         catch (error) {
           if (action !== 'GetAgentUiBootstrap' || !['KSXC_CALLER_REQUIRED', 'KSXC_CONNECTION_REQUIRED', 'KSXC_CONNECTION_EXPIRED'].includes(error.code)) throw error;
           entries = [];
@@ -272,6 +321,7 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
         return { ...managedRuntimeBootstrap(runtime, model, { executionPolicy, allowedPermissionModes, oauth: Boolean(oauth) }),
           Model: current, Models: entries, ModelConnection: { Status: connectionStatus, Provider: 'ksxc' } };
       }
+      if (agentKeyCaller) await authorizeAgentKey(caller, headers, signal);
       if (action === 'GetAgentUiBootstrap') return managedRuntimeBootstrap(runtime, model, { executionPolicy, allowedPermissionModes, oauth: Boolean(oauth) });
       if (action === 'ListAgentModels') return { Models: models.map(name => ({ id: name, name, source: 'managed-manifest' })), Current: model, Source: 'managed-manifest' };
       if (action === 'CreateSession') {
@@ -301,7 +351,13 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
         await registry.write({ ...record, phase: 'deleted' });
         return { Deleted: true, RuntimeSync: 'synced', RetainedNativeHistory: true };
       });
-      const record = await requireSession(request.SessionId, owner);
+      let sessionId = request.SessionId;
+      if (agentKeyCaller && action === 'GetSession' && typeof sessionId === 'string' && /^conv_[a-f0-9]{32}_[a-f0-9]{32}$/.test(sessionId)
+        && (await registry.read(sessionId))?.owner !== owner.digest) {
+        sessionId = await ownedNativeSessionId(responses.nativeSessionForHandle(sessionId, owner.key), owner);
+        if (!sessionId) throw runtimeError('RUNTIME_SESSION_NOT_FOUND', 404);
+      }
+      const record = await requireSession(sessionId, owner);
       if (action === 'SubmitInteraction') {
         if (typeof request.RunId !== 'string' || typeof request.InteractionId !== 'string'
           || typeof request.Action !== 'string' || !Number.isSafeInteger(request.ExpectedRevision)

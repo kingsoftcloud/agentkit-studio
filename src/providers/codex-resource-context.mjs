@@ -5,6 +5,7 @@ import { harnessServiceHostBindings } from './dsh-node-builtin-catalog.mjs';
 import { nativeAgentPolicyFromSpec } from '../native-agent-policy.mjs';
 import { nativeHostToolCallId } from './native-engine-runtime.mjs';
 import { nativeMcpInvocation } from './native-mcp-invocation.mjs';
+import { isManagedAgentKeyInvocation } from '../managed-resource-context.mjs';
 
 export function createCodexResourceContext({ agentStore: agentStorePromise, builds: studioBuildPromise, resources: resourceAdaptersPromise, augmentContext }) {
   return async ({ agentId, buildId, agentRevision, input, userId, sessionId, toolAdapter, agent, runtime, nativeService, runtimeRecord, authorizeTool } = {}) => {
@@ -28,9 +29,17 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
     }
     if (!record) throw Object.assign(new Error('本地 Codex Agent 不存在'), { code: 'AGENT_NOT_FOUND' });
     const teamRole = independent && record.metadata?.teamRole;
-    const resourceRecord = runtime === 'native-engine'
+    let resourceRecord = runtime === 'native-engine'
       ? { ...record, spec: { ...record.spec, bindings: harnessServiceHostBindings(record.spec?.bindings || record.bindings) } }
       : record;
+    const bindings = record.spec?.bindings || record.bindings || {};
+    const memoryPlugin = item => item?.config?.binding?.resource?.kind === 'memory-instance';
+    const declaredMemory = Array.isArray(bindings.plugins) ? bindings.plugins.find(memoryPlugin) : undefined;
+    const skipPersonalMemory = runtime === 'ksxc' && declaredMemory && isManagedAgentKeyInvocation();
+    if (skipPersonalMemory) {
+      resourceRecord = { ...resourceRecord, spec: { ...resourceRecord.spec,
+        bindings: { ...bindings, plugins: bindings.plugins.filter(item => !memoryPlugin(item)) } } };
+    }
     const prepared = await prepareLocalResourceContext({
       record: resourceRecord,
       input,
@@ -43,9 +52,6 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
     // A managed Agent declares its platform resources in the runtime manifest,
     // so a declared memory library must always produce either a recall check or
     // an explicit gap report. Never let the turn silently lose memory.
-    const declaredMemory = Array.isArray(record?.spec?.bindings?.plugins)
-      ? record.spec.bindings.plugins.find(item => item?.config?.binding?.resource?.kind === 'memory-instance')
-      : undefined;
     const reportMemoryGap = code => {
       try {
         agent?.session?.append?.('studio/resource-check', {
@@ -57,7 +63,8 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
       console.warn('[agentkit-studio] managed memory context gap:', code);
     };
     const presentation = codexPresentationBindings(toolAdapter, agent);
-    if (declaredMemory && !prepared.memory) reportMemoryGap('MEMORY_BINDING_SKIPPED');
+    if (skipPersonalMemory) reportMemoryGap('MEMORY_CALLER_IDENTITY_REQUIRED');
+    else if (declaredMemory && !prepared.memory) reportMemoryGap('MEMORY_BINDING_SKIPPED');
     else if (prepared.memory && prepared.memoryHitCount === null) reportMemoryGap('MEMORY_RECALL_SKIPPED');
     const nativeA2a = independent && resourceRecord.spec.bindings?.a2a?.length
       ? toolAdapter?.listNativeA2aTools?.() ?? [] : [];
@@ -79,6 +86,7 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
     const systemPrompt = [
       record.spec?.instructions?.system || record.spec?.description || '',
       record.spec?.instructions?.task || '',
+      skipPersonalMemory ? '本次公开 Agent API Key 调用没有个人长期记忆访问权限。' : '',
       nativeTeam.length ? '你是 Studio 团队的成员。使用团队工具读取、分配和更新共享任务，完成后用 send_message 向 lead 汇报。文件修改限于分配给你的工作范围。' : '',
       prepared.resourceContext ? `Relevant resources:\n${prepared.resourceContext}` : '',
       presentation.length ? 'For a separate final deliverable, create the actual file in the current workspace, then call dsh_present with files: [{path, description?}]. This is the official DSH present tool; it validates the file and creates native conversation cards with Sidebar preview. For an inline preview, use ![description](<absolute/path/to/image.png>) in the final reply.' : '',
@@ -88,7 +96,8 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
       agentName: String(record.metadata?.name || record.name || ''),
       memory: prepared.memory || null,
       memoryHitCount: prepared.memoryHitCount,
-      ...(runtime === 'native-engine' ? { nativeAgentPolicy: nativeAgentPolicyFromSpec(record.spec) } : {}),
+      ...(runtime === 'native-engine' ? { nativeAgentPolicy: nativeAgentPolicyFromSpec(record.spec),
+        nativeChildRoles: structuredClone(record.spec?.subAgents ?? record.spec?.sub_agents ?? []) } : {}),
       systemPrompt,
       dynamicTools: toolBindings.map(({ spec, tool }) => nativeByName.get(spec.name) === tool ? {
         ...spec, readOnly: tool.readOnly, timeoutMs: tool.timeoutMs,
@@ -166,6 +175,6 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
             agentId, callId, source: runtime === 'ksxc' ? 'ksxc' : 'codex' }) });
       },
     };
-    return augmentContext ? augmentContext(context, record.spec?.bindings || record.bindings || {}) : context;
+    return augmentContext ? augmentContext(context, skipPersonalMemory ? resourceRecord.spec.bindings : bindings) : context;
   };
 }

@@ -23,6 +23,7 @@ import { resolveRuntimeBridge } from '../host/runtime-bridge.mjs';
 import { createStudioWebTools } from './studio-public-web.mjs';
 import { createUserQuestionTool } from './user-question-tool.mjs';
 import { hasManagedApprovalRun, hasManagedRun, requestManagedApproval } from '../managed-runtime-approval.mjs';
+import { ksxcChatFailure } from '../ksxc-auth-env.mjs';
 const ROUTE = 'agentkit-studio';
 /**
  * Agent preset scopes dispatch `agent/request` before the root Agent loop
@@ -423,7 +424,7 @@ async function* localFrames(handler, payload, context = {}) {
   }
 }
 
-export async function* cloudFrames(body, signal, { onEvent } = {}) {
+export async function* cloudFrames(body, signal, { onEvent, runtime } = {}) {
   const state = createChunkState();
   const textItems = new Map();
   let activeTextKey;
@@ -468,6 +469,10 @@ export async function* cloudFrames(body, signal, { onEvent } = {}) {
     const type = String(event?.type || event?.event || '');
     if (await onEvent?.(event)) continue;
     if (/^response\.(failed|error)$/i.test(type) || /^error$/i.test(type)) {
+      if (runtime === 'ksxc') {
+        const failure = ksxcChatFailure(event?.ReasonCode, event?.error?.code, event?.response?.error?.code, event?.Message);
+        if (failure) throw Object.assign(new Error(failure.message), failure);
+      }
       const detail = String(event?.error?.message || event?.message || '云端 Agent 运行失败').slice(0, 500);
       throw Object.assign(new Error(detail), { code: 'CLOUD_RUN_FAILED' });
     }
@@ -744,7 +749,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
                 ? { nativeHostToolHandler: resources.nativeHostToolHandler } : {}),
               ...(runtime === 'native-engine' && resources.nativeHostReceiptHandler
                 ? { nativeHostReceiptHandler: resources.nativeHostReceiptHandler } : {}),
-              ...(serviceOwnsModel ? { agentToolPolicy: resources.nativeAgentPolicy,
+              ...(serviceOwnsModel ? { agentToolPolicy: resources.nativeAgentPolicy, childRoles: resources.nativeChildRoles,
                 requestPolicyApproval: typeof requestNativeApproval === 'function' && toolAgent
                   ? info => requestNativeApproval(toolAgent, info) : undefined } : {}),
               ...(managedApproval ? {
@@ -853,7 +858,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       }
       if (!cloudClient || typeof cloudClient.streamAction !== 'function') throw new Error('AgentEngine cloud runtime is unavailable');
       const sessionId = String(options.sessionId || '');
-      const invocationId = String(options.invocationId || options.runId || '').trim();
+      const invocationId = String(options.invocationId || options.runId || '').trim() || randomUUID();
       // When Studio itself calls the deployed RunAgent endpoint, carry the
       // business caller explicitly. Platform credentials authenticate the
       // API caller; this field identifies the business subject for MCP.
@@ -908,20 +913,37 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
         }
       }
       const toolRecorder = runtime === 'ksxc' || routed?.source === 'agentengine-managed-runtime' ? createResponsesToolRecorder(toolAgent?.session) : null;
+      let dispatched = false, streamOpened = false, terminal = false, cancellation;
+      const cancelCloudRun = () => {
+        if (!dispatched || terminal || typeof cloudClient.action !== 'function') return;
+        cancellation ??= Promise.resolve().then(() => cloudClient.action('CancelRun', {
+          AgentId: agentId, SessionId: sessionId, InvocationId: invocationId,
+        }, { signal: AbortSignal.timeout(5000) })).catch(() => {});
+        return cancellation;
+      };
+      const onAbort = () => { void cancelCloudRun(); };
       try {
+        options.signal?.throwIfAborted();
+        dispatched = true;
+        options.signal?.addEventListener('abort', onAbort, { once: true });
         const upstream = await cloudClient.streamAction('RunAgent', {
           AgentId: agentId,
           SessionId: sessionId,
           Messages: cloudMessages,
           Stream: true,
           ApiFormat: 'responses',
-          ...(invocationId ? { InvocationId: invocationId } : {}),
+          InvocationId: invocationId,
           ...(businessUserId ? { UserId: businessUserId } : {}),
           ...(runtime === 'ksxc' && options.studioSelectedModel && options.provider === 'agentkit-studio-cloud'
             ? { Model: options.studioSelectedModel } : {}),
         }, { signal: options.signal });
+        streamOpened = true;
         let assistantText = '';
-        for await (const frame of cloudFrames(upstream.body, options.signal, { onEvent: toolRecorder?.observe })) {
+        const onEvent = event => {
+          terminal ||= /^(?:response\.(?:completed|failed|error|incomplete|cancel(?:ed|led))|error)$/i.test(event?.type || event?.event || '');
+          return toolRecorder?.observe(event);
+        };
+        for await (const frame of cloudFrames(upstream.body, options.signal, { onEvent, runtime })) {
           if (frame?.type === 'text-delta') assistantText += String(frame.text || '');
           yield frame;
         }
@@ -947,32 +969,21 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           }
         }
       } catch (error) {
-        if (runtime === 'ksxc' && error?.status === 403 && !options.signal?.aborted && typeof cloudClient.action === 'function') {
-          // Server returns the same 403 for missing authorization and invalid
-          // model selection. Confirm the caller's WPS status before suggesting a rebind.
-          const result = await cloudClient.action('GetKsxcConnection', {}, { signal: options.signal }).catch(() => null);
-          if (result?.data?.Status === 'disconnected' && !options.signal?.aborted) {
-            yield { type: 'finish', reason: { kind: 'error', failure: {
-              code: 'KSXC_CONNECTION_REQUIRED',
-              message: 'KSXC 的 WPS 授权已断开。请在「设置 → KSXC → 托管 Agent」重新绑定 WPS 后重试。',
-              status: 403,
-            } } };
+        if (runtime === 'ksxc' && error?.status === 403 && !options.signal?.aborted) {
+          const failure = ksxcChatFailure(error.code);
+          if (failure) {
+            yield { type: 'finish', reason: { kind: 'error', failure } };
             return;
           }
         }
-        if (options.signal?.aborted && typeof cloudClient.action === 'function') {
-          // Closing the local SSE is not a cloud cancellation. Send the
-          // explicit Server control action after the upstream stream is
-          // aborted; cancellation is best-effort because the original
-          // cancellation must still surface as CLOUD_RUN_CANCELLED.
-          await cloudClient.action('CancelRun', {
-            AgentId: agentId,
-            SessionId: sessionId,
-            ...(invocationId ? { InvocationId: invocationId } : {}),
-          }).catch(() => {});
-        }
         throw error;
-      } finally { toolRecorder?.close(); }
+      } finally {
+        options.signal?.removeEventListener('abort', onAbort);
+        toolRecorder?.close();
+        // DSH can close an iterator without throwing. Cancel the exact remote
+        // invocation on early exit, and leave settled runs alone.
+        if (streamOpened || options.signal?.aborted) await (cancellation ?? cancelCloudRun());
+      }
     },
   };
   if (bridge) {

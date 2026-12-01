@@ -313,8 +313,8 @@ export function createProductClient(connection, { window = globalThis.window } =
         quickAuthorAgent: payload => directServer()
             ? studioBridgeOperation('agents/create-local', payload)
             : request('/api/v1/authoring/quick', { method: 'POST', body: JSON.stringify(payload) }),
-        updateAgent: (id, spec, revision, name) => directServer() && String(id).startsWith('ar-local-')
-            ? studioBridgeOperation('agents/update-local', { agentId: id, spec, name, expectedRevision: revision })
+        updateAgent: (id, spec, revision, name, ksxcCredentials) => directServer() && String(id).startsWith('ar-local-')
+            ? studioBridgeOperation('agents/update-local', { agentId: id, spec, name, expectedRevision: revision, ...(ksxcCredentials === undefined ? {} : { ksxcCredentials }) })
             : directServer()
                 ? studioBridgeOperation('agents/update-cloud', { agentId: id, spec, revision, name })
                 : request('/api/v1/agents/' + encodeURIComponent(id) + (name ? '?name=' + encodeURIComponent(name) : ''), {
@@ -471,6 +471,9 @@ export function createProductClient(connection, { window = globalThis.window } =
         ksxcLoginCancel: id => studioBridgeOperation('ksxc/login-cancel', { id }),
         ksxcDisconnect: () => studioBridgeOperation('ksxc/disconnect', {}),
         ksxcModels: signal => studioBridgeOperation('ksxc/models', {}, signal),
+        ksxcEnvironmentModels: (payload, signal) => studioBridgeOperation('ksxc/environment-models', payload, signal),
+        ksxcCloudWpsModels: signal => studioBridgeOperation('ksxc/cloud-wps-models', {}, signal),
+        ksxcCloudAuth: (payload, signal) => studioBridgeOperation('ksxc/cloud-auth', payload, signal),
         ksxcCloudStatus: signal => serverAction('GetKsxcConnection', {}, signal),
         ksxcCloudLogin: () => serverAction('CreateKsxcConnection'),
         ksxcCloudLoginResult: (id, signal) => serverAction('GetKsxcConnectionResult', { AttemptId: id }, signal),

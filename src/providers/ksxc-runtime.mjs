@@ -1,10 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { probeKsxcPayload } from './ksxc-probe.mjs';
 import { createAppServerRuntime } from './app-server-runtime.mjs';
-import { KsxcRuntimeError, prepareKsxcHome, resolveKsxcCommand } from './ksxc-command.mjs';
+import { KsxcRuntimeError, prepareKsxcHome, readKsxcCompanyConfig, resolveKsxcCommand } from './ksxc-command.mjs';
 
 const SYSTEM_ENV = ['PATH', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL'];
 const SHELL_CONFIG = [
@@ -64,27 +65,55 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
   // The tool shell inherits no process environment. Restore its executable
   // search path explicitly without forwarding the WPS credential or home.
   const configArgs = [...SHELL_CONFIG, ...(toolPath ? ['-c', `shell_environment_policy.set.PATH=${JSON.stringify(toolPath)}`] : [])];
+  async function requireConnection({ userId, agentId, signal }) {
+    signal?.throwIfAborted();
+    const connection = await connectionFor({ userId, agentId, signal });
+    if (!connection?.token || !connection?.accountId) {
+      throw new KsxcRuntimeError('KSXC_CONNECTION_REQUIRED', '请先连接你自己的 KSXC 企业账号。');
+    }
+    signal?.throwIfAborted();
+    return connection;
+  }
   async function* withConnection(input, operation) {
     if (!isAbsolute(stateRoot)) throw new TypeError('KSXC state root must be absolute');
     input.signal?.throwIfAborted();
     const command = await commandFor();
     const payload = await command.validate();
-    const connection = await connectionFor({ userId: input.userId, signal: input.signal });
-    if (!connection?.token || !connection?.accountId) {
-      throw new KsxcRuntimeError('KSXC_CONNECTION_REQUIRED', '请先连接你自己的 KSXC 企业账号。');
-    }
-    input.signal?.throwIfAborted();
+    const connection = await requireConnection(input);
     const scope = createHash('sha256').update(JSON.stringify([input.userId, connection.accountId, input.agentId, input.cwd])).digest('hex');
     const directory = join(stateRoot, scope);
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const home = await mkdtemp(join(directory, 'turn-'));
+    const authorizationErrors = new WeakSet();
+    const homes = [home];
     try {
-      await prepareKsxcHome({ home, companyConfig, companyConfigPath });
+      let effectiveCompany = companyConfig;
+      const turnConfigArgs = [...configArgs];
+      if (connection.companyCode) {
+        const { baseUrl, installerUrl } = companyConfig ?? await readKsxcCompanyConfig({ companyConfigPath });
+        effectiveCompany = { baseUrl, installerUrl, code: connection.companyCode };
+        // Tools receive a separate non-secret company config. The CLI keeps
+        // its caller permit and transient home in its own process.
+        const toolHome = await mkdtemp(join(tmpdir(), 'ksxc-tools-'));
+        homes.push(toolHome);
+        await prepareKsxcHome({ home: toolHome, companyConfig: effectiveCompany });
+        turnConfigArgs.push('-c', `shell_environment_policy.set.KSXC_HOME=${JSON.stringify(toolHome)}`,
+          '-c', 'shell_environment_policy.set.KSXC_DISABLE_UPDATE="1"');
+      }
+      await prepareKsxcHome({ home, companyConfig: effectiveCompany, companyConfigPath });
       const runtime = createAppServerRuntime({
         ...options, env: ksxcEnvironment(home, connection.token, env), inheritEnv: false, cwd: home,
-        sandbox: 'read-only', configArgs, awaitProcessExit: true,
+        sandbox: 'read-only', configArgs: turnConfigArgs, awaitProcessExit: true,
       }, {
-        id: 'ksxc', label: 'KSXC', ErrorClass: KsxcRuntimeError, command, classifyError,
+        id: 'ksxc', label: 'KSXC', ErrorClass: KsxcRuntimeError, command,
+        classifyError: message => {
+          const error = classifyError(message);
+          if (connection.verifyCredentialFailure && error && (error.code === 'KSXC_CONNECTION_EXPIRED'
+              || (error.code === 'KSXC_MODEL_FORBIDDEN' && /\b403\b/.test(message)))) {
+            authorizationErrors.add(error);
+          }
+          return error;
+        },
         verifyModel(result, model) {
           assertKsxcThreadModel(result, model);
           if (payload?.integrityVerified) input.onRuntimeVerified?.({ runtime: 'ksxc', provider: result.modelProvider,
@@ -93,8 +122,15 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
         admitModel: (catalog, model) => assertKsxcCatalogModel(ksxcCatalogModels(catalog), model),
       });
       yield* operation(runtime);
+    } catch (error) {
+      // KSXC 1.8.0 exposes the relay's HTTP status in JSON-RPC errors.
+      if (authorizationErrors.has(error) && await connection.verifyCredentialFailure(input.signal)) {
+        throw Object.assign(new KsxcRuntimeError('KSXC_EXPLICIT_AUTH_REJECTED',
+          'KSXC 环境变量凭据无效或已失效，请更新 Agent 的 KSXC 认证。'), { status: 403 });
+      }
+      throw error;
     } finally {
-      await rm(home, { recursive: true, force: true, maxRetries: 3 });
+      await Promise.all(homes.map(path => rm(path, { recursive: true, force: true, maxRetries: 3 })));
     }
   }
   const list = async (runtime, signal) => {
@@ -105,10 +141,11 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
     }
   };
   return {
+    async authorizeConnection(input) { await requireConnection(input); },
     withVerifiedModel: (id, run) => verifiedModel.run({ provider: 'ksxc', id, name: id }, run),
     verifiedModel: () => verifiedModel.getStore(),
-    async listModels({ userId, signal } = {}) {
-      for await (const models of withConnection({ userId, signal }, async function* (runtime) {
+    async listModels({ userId, agentId, signal } = {}) {
+      for await (const models of withConnection({ userId, agentId, signal }, async function* (runtime) {
         yield await list(runtime, signal);
       })) return models;
       return [];

@@ -57,7 +57,10 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
     let models, profile, modelOrigins;
     if (record.plan.runtime === 'ksxc') {
       profile = { id: ksxcAgentPreference(frozen.spec) };
-      models = [];
+      // DSH requires its session model to be advertised before the first
+      // turn. Publish the frozen selection; Server still admits it against
+      // the current caller's own KSXC model catalog on every RunAgent.
+      models = [profile];
     } else if (record.plan.bundleId) {
       const zip = Buffer.from((await portableBundles.download(record.plan.agentId, record.plan.buildId, record.plan.bundleId)).base64, 'base64');
       if (sha256(zip) !== record.plan.bundleSha256) throw portableError('DEPLOYMENT_PROVENANCE_MISMATCH', '冻结运行包与部署记录不一致');
@@ -79,7 +82,7 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
     return { source: 'studio-deployment', metadata: { ...frozen.metadata, id: record.cloudAgentId, local: false,
       name: record.plan.agentName, createdAt: record.createdAt }, spec: frozen.spec,
       deployment: { id: record.id, versionId: deploymentVersionId(record), agentId: record.plan.agentId, buildId: record.plan.buildId, bundleId: record.plan.bundleId,
-        state: record.state, available: available.has(record.state), ...(record.plan.runtime === 'ksxc' ? {} : { model: profile.id }), models: models.map(item => item.id),
+        state: record.state, available: available.has(record.state), model: profile.id, models: models.map(item => item.id),
         ...(modelOrigins ? { modelOrigins } : {}), environment: record.plan.environment, region: record.plan.region } };
   }
   async function getRecord(agentId) {

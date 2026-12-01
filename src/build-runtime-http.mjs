@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createRuntimeResponsesContract } from './runtime-responses-contract.mjs';
 import { createRuntimeResponsesStream } from './runtime-responses-stream.mjs';
+import { ksxcChatChunks, ksxcChatCompletion, ksxcChatError, parseKsxcChatCompletion } from './ksxc-chat-completions.mjs';
 import { redactDiagnosticText } from './diagnostic-text.mjs';
 import { HOSTED_HARNESS_VIEW_PATH } from './harness-view-presentation.mjs';
 import { ENGINE_VIEW_HEADERS } from './host/routes/native-engine-view.mjs';
@@ -77,6 +78,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
   const json = (res, status, value) => { if (!res.destroyed) { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(value)); } };
   const server = createServer(async (req, res) => {
     let runId, abort, heartbeat, projection, approvalRun, action, input, runStartedAt, logIdentity, observationSessionId, terminalLogged = false;
+    let isChat = false, includeChatUsage = false;
     // Stdout is the existing cloud collector's input. Log only correlation and
     // outcomes: never prompts, model output, tool arguments or upstream errors.
     const logRun = (event, code, extra = {}) => {
@@ -114,6 +116,21 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       }
       if (managed && (req.headers['x-agentengine-target-version-id'] !== managedIdentity.versionId
         || req.headers['x-agentengine-manifest-sha256'] !== managedIdentity.manifestSha256)) throw fail('RUNTIME_DEPLOYMENT_CHANGED', 409);
+      if (ksxc && platformActions && req.method === 'GET') {
+        const signal = AbortSignal.timeout(30000);
+        if (url.pathname === '/v1/models') {
+          const models = await platformActions.directModels(req.headers, signal);
+          json(res, 200, { object: 'list', data: models.map(({ id }) => ({ id, object: 'model', created: 0, owned_by: 'ksxc' })) });
+          return;
+        }
+        const responseId = /^\/v1\/responses\/([^/]+)$/.exec(url.pathname)?.[1];
+        if (responseId) {
+          const identity = await platformActions.locateResponse(responseId, req.headers, responses, signal);
+          const response = active.has(identity.runId) ? null : await responseProjection?.retrieve(identity, signal);
+          if (!response) throw fail('RESPONSES_NOT_FOUND', 404);
+          json(res, 200, response); return;
+        }
+      }
       if (harnessView && ['GET', 'HEAD'].includes(req.method)
         && url.pathname.startsWith(HOSTED_HARNESS_VIEW_PATH + '/')) {
         const sha256 = url.pathname.slice(HOSTED_HARNESS_VIEW_PATH.length + 1);
@@ -132,14 +149,15 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
         const targetId = cancel ? cancel[1] : responses.cancellation(cancelResponse[1]);
         const target = active.get(targetId);
         if (!target || (cancelResponse && target.responseId !== cancelResponse[1])) throw fail('RUNTIME_RUN_NOT_ACTIVE', 404);
-        platformActions?.authorizeCancel(req.headers, target);
+        await platformActions?.authorizeCancel(req.headers, target, AbortSignal.timeout(30000), { directResponses: Boolean(cancelResponse) });
         target.abort.abort(logAbort('replaced-run-cancel', fail('RUNTIME_CANCELLED', 409)));
         json(res, 202, { runId: targetId, ...(cancelResponse ? { id: cancelResponse[1] } : {}), cancellationRequested: true }); return;
       }
       action = /^\/agentengine\/api\/v1\/([A-Za-z]+)$/.exec(url.pathname)?.[1];
       const isHostedRun = action === 'RunAgent' && hosted;
       const isManagedRun = action === 'RunAgent' && platformActions;
-      const isResponses = url.pathname === '/v1/responses' || isHostedRun || isManagedRun || (platformActions && url.pathname === '/runs');
+      isChat = Boolean(ksxc && platformActions && url.pathname === '/v1/chat/completions');
+      const isResponses = isChat || url.pathname === '/v1/responses' || isHostedRun || isManagedRun || (platformActions && url.pathname === '/runs');
       if (req.method !== 'POST' || (!isResponses && url.pathname !== '/runs' && !isHostedRun && !isManagedRun && !(action && platformActions) && !(action && hosted))) throw fail('RUNTIME_ROUTE_NOT_FOUND', 404);
       const requestedMode = readRequestedExecutionMode(req.headers[PERMISSION_MODE_HEADER]);
       if (requestedMode && !allowedPermissionModes.includes(requestedMode)) throw fail('RUNTIME_PERMISSION_MODE_DENIED', 403);
@@ -153,6 +171,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
         chunks.push(chunk);
       }
       try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw fail('RUNTIME_INVALID_JSON'); }
+      if (isChat) ({ input, includeUsage: includeChatUsage } = parseKsxcChatCompletion(input));
       if (action && !isResponses) {
         if (hosted && !isHostedRun) {
           const data = await hosted.dispatch(action, input, req.headers, AbortSignal.timeout(15000));
@@ -175,11 +194,12 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
         || (input.stream !== undefined && typeof input.stream !== 'boolean'))) throw fail('RUNTIME_INPUT_INVALID');
       if (isResponses) {
         if (isHostedRun) input = await hosted.responsesInput(input, req.headers);
-        else if (platformActions) input = await platformActions.parseResponses(input, req.headers, responses, AbortSignal.timeout(30000), { runAgent: action === 'RunAgent' });
+        else if (platformActions) input = await platformActions.parseResponses(input, req.headers, responses, AbortSignal.timeout(30000),
+          { runAgent: action === 'RunAgent', directResponses: isChat || url.pathname === '/v1/responses' });
         else input = responses.parse(input, req.headers);
       }
       if (input.hosted && hosted) await hosted.prepareRun(input);
-      if (action === 'RunAgent' && input.platformSession) input.publicSessionId = input.platformSession.sessionId;
+      if ((action === 'RunAgent' || input.agentKeyCaller) && input.platformSession) input.publicSessionId = input.platformSession.sessionId;
       if (isResponses && input.approval) {
         // Responses compatibility path: one mcp_approval_response input settles
         // an already-presented interaction; it starts no model turn.
@@ -207,7 +227,9 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       res.on('close', () => { if (!res.writableEnded && !oauth?.isWaiting(runId)) abort.abort(logAbort('client-disconnect', fail('RUNTIME_CLIENT_DISCONNECTED', 499))); });
       const emit = (event, data) => {
         if (res.destroyed || !input.stream) return;
-        const line = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+        const line = isChat ? ksxcChatChunks(event, data, includeChatUsage).map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('')
+          : `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+        if (!line) return;
         if (res.writableLength + Buffer.byteLength(line) > 4 * 1024 * 1024) { abort.abort(logAbort('slow-consumer', fail('RUNTIME_SLOW_CONSUMER'))); res.destroy(); return; }
         res.write(line);
       };
@@ -283,7 +305,8 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       let result;
       try {
         result = withResourceContext
-          ? await withResourceContext({ headers: req.headers, subjectDigest: input.principalDigest, signal: abort.signal }, invokeWithBusinessIdentity)
+          ? await withResourceContext({ headers: req.headers, subjectDigest: input.permitSubjectDigest ?? input.principalDigest, signal: abort.signal,
+            ...(input.agentKeyCaller ? { agentKeyCaller: true, storageSubjectDigest: input.principalDigest } : {}) }, invokeWithBusinessIdentity)
           : await invokeWithBusinessIdentity();
       } finally {
         // The engine may fail or be cancelled before the runner resolves. The
@@ -303,7 +326,8 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
         abort.signal.throwIfAborted();
         if (savedResponse) projection.replay(response, persisted.events); else projection.publish(response);
         logRun('runtime.run.completed');
-        if (input.stream) res.end('data: [DONE]\n\n'); else json(res, 200, action ? { Code: 0, Message: 'Success', Action: action, RequestId: String(req.headers['x-ksc-request-id'] || ''), Data: response } : response);
+        if (input.stream) res.end('data: [DONE]\n\n'); else json(res, 200, isChat ? ksxcChatCompletion(response)
+          : action ? { Code: 0, Message: 'Success', Action: action, RequestId: String(req.headers['x-ksc-request-id'] || ''), Data: response } : response);
       } else {
         logRun('runtime.run.completed');
         if (input.stream) { emit('run.completed', value); res.end(); } else json(res, 200, value);
@@ -347,7 +371,8 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
         else res.end(`event: run.failed\ndata: ${JSON.stringify({ runId, error: { code } })}\n\n`);
       }
       else if (!res.destroyed) json(res, error?.status || 500, action ? { Code: error?.status || 500, ReasonCode: code, Message: code, Action: action,
-        RequestId: String(req.headers['x-ksc-request-id'] || ''), Data: { ReasonCode: code, Error: { Code: code } } } : { error: { code } });
+        RequestId: String(req.headers['x-ksc-request-id'] || ''), Data: { ReasonCode: code, Error: { Code: code } } }
+        : isChat ? ksxcChatError(code, error?.status || 500) : { error: { code } });
     } finally {
       clearInterval(heartbeat); approvalRun?.close();
       if (observationSessionId) observe('clearRunIdentity', observationSessionId);

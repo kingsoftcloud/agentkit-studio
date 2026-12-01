@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCodexResourceContext } from '../src/providers/codex-resource-context.mjs';
+import { createManagedResourceContext } from '../src/managed-resource-context.mjs';
 
 test('a Codex Agent without resource bindings receives scoped official presentation and no unrelated tools', async () => {
   const record = { metadata: { name: 'Codex' }, spec: { instructions: { system: 'persona' } } };
@@ -33,6 +34,60 @@ test('Codex bound MCP cancellation aborts the pending resource call', async () =
   });
   const prepared = await context({ agentId: 'agent' });
   await assert.rejects(prepared.toolHandler({ name: prepared.dynamicTools[0].name, signal: controller.signal }), { name: 'AbortError' });
+});
+
+test('public KSXC calls skip personal memory without changing the Agent bindings or verified-user behavior', async () => {
+  const memory = { config: { binding: { resource: { kind: 'memory-instance', id: 'mem-test' } } } };
+  const bindings = { plugins: [memory], mcpServers: ['bound-mcp'] };
+  const record = { spec: { memory: { enabled: true, write: { mode: 'candidate' } }, bindings } };
+  const runtime = { identity: { runtimeName: 'ksxc', agentId: 'ar-test', versionId: 'v1', manifestSha256: 'a'.repeat(64) },
+    declaration: { resources: { memory: { id: 'mem-test' } } } };
+  const context = createManagedResourceContext(runtime);
+  const calls = [];
+  const resources = {
+    searchMemory: async (_id, _query, userId) => {
+      calls.push(['recall', userId, context.permit()]);
+      return [{ content: 'CONTROLLED_PERSONAL_MEMORY' }];
+    },
+    writeMemory: async (_id, userId) => {
+      calls.push(['write', userId, context.permit()]);
+      return { accepted: true };
+    },
+    listMcpTools: async () => [{ name: 'read_tool', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } }],
+    callMcpTool: async (_binding, _name, _args, options) => {
+      assert.throws(() => context.permit(), { code: 'MANAGED_RESOURCE_PERMIT_REQUIRED' });
+      assert.equal(JSON.stringify(options).includes('drp1.'), false);
+      return { content: [] };
+    },
+  };
+  const materialize = createCodexResourceContext({ agentStore: { get: async () => record }, builds: {}, resources });
+  const makeGrant = (subjectDigest, agentKeyCaller) => {
+    const claims = { format: agentKeyCaller ? 'agentengine.ksxc-agent-caller/v1' : 'agentengine.ksxc-caller/v1',
+      agent_id: 'ar-test', version_id: 'v1', manifest_sha256: 'a'.repeat(64), subject_digest: subjectDigest,
+      memory_id: agentKeyCaller ? null : 'mem-test', credential_generation: 'd'.repeat(32),
+      expires_at: Math.floor(Date.now() / 1000) + 60 };
+    return `drp1.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.${'f'.repeat(64)}`;
+  };
+  for (const agentKeyCaller of [true, false]) {
+    const subjectDigest = (agentKeyCaller ? 'b' : 'c').repeat(64);
+    const userId = `aeu_${subjectDigest}`;
+    const permit = makeGrant(subjectDigest, agentKeyCaller);
+    await context.run({ headers: { 'x-agentengine-resource-permit': permit }, subjectDigest, agentKeyCaller }, async () => {
+      const result = await materialize({ agentId: 'ar-test', runtime: 'ksxc', userId, input: 'ask a question' });
+      if (agentKeyCaller) {
+        assert.equal(result.memory, null);
+        assert.equal(result.writeMemory, null);
+        assert.doesNotMatch(result.systemPrompt, /CONTROLLED_PERSONAL_MEMORY/);
+        await result.toolHandler({ name: 'studio_mcp_read_tool', arguments: {} });
+        assert.deepEqual(calls, []);
+      } else {
+        assert.match(result.systemPrompt, /CONTROLLED_PERSONAL_MEMORY/);
+        await result.writeMemory('answer');
+        assert.deepEqual(calls, [['recall', userId, permit], ['write', userId, permit]]);
+      }
+      assert.deepEqual(record.spec.bindings, bindings);
+    });
+  }
 });
 
 test('bound Native A2A tools use the existing authorized port and keep uncertain results', async () => {
@@ -132,4 +187,22 @@ test('an independent browser call keeps the structured screenshot and the origin
   assert.equal(calls[0].agent, owner);
   assert.equal(calls[0].signal, signal);
   assert.deepEqual(calls[0].args, input.arguments);
+});
+
+test('Native Harness receives the selected Agent revision’s child roles', async () => {
+  const roles = [{ name: 'reviewer', instructions: 'Review the implementation.', tools: ['read_workspace_file'] }];
+  const store = {
+    get: async () => assert.fail('A revision-scoped turn must not read the current Agent.'),
+    getRevision: async (id, revision) => {
+      assert.equal(id, 'demo');
+      assert.equal(revision, 5);
+      return { spec: { subAgents: roles } };
+    },
+  };
+  const context = createCodexResourceContext({ agentStore: store, builds: {}, resources: {} });
+  const result = await context({ agentId: 'demo', agentRevision: 5, runtime: 'native-engine', nativeService: true });
+  assert.deepEqual(result.nativeChildRoles, roles);
+  assert.notEqual(result.nativeChildRoles[0], roles[0]);
+  const codex = await context({ agentId: 'demo', agentRevision: 5, runtime: 'codex' });
+  assert.equal(codex.nativeChildRoles, undefined);
 });

@@ -29,9 +29,11 @@ export function createRuntimeCatalogPage({
         ]);
         if (revision !== loadRevision.current) return;
         const rows = (result?.items || []).filter(item => ALLOWED_RUNTIME_TYPES.includes(item.runtimeType) && item.runtimeType !== 'ksxc');
+        const ksxcEnvironment = directServerMode && Boolean(hostRemote.ksxcEnvironmentModels);
+        if (ksxcEnvironment) rows.push({ runtimeType: 'ksxc', description: '云端环境变量认证；桌面使用 WPS 企业账号。' });
         if (ksxc?.supported && ksxc.gateway?.reachable === true) rows.push({ runtimeType: 'ksxc', description: '在 Studio 设置中管理桌面版本和 WPS 企业账号。' });
         setItems(rows);
-        setKsxcReady(ksxc?.release?.ready === true);
+        setKsxcReady(ksxcEnvironment || ksxc?.release?.ready === true);
         if (!directServerMode && pluginResult) {
           const codex = (pluginResult.items || []).find(item => String(item.pluginId || item.id || item.name || '').includes('subagent-codex'));
           setCodexProviderReady(Boolean(codex?.installed && codex?.enabled !== false));
