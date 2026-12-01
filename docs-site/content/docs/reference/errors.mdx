@@ -1,13 +1,13 @@
 ---
 title: "错误码"
-description: "208 个错误码：Top 30 给「错误码 → 用户动作」，其余按 45 个命名空间给含义与排查入口。"
+description: "210 个错误码：Top 30 给「错误码 → 用户动作」，其余按 45 个命名空间给含义与排查入口。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 错误码口径
 
-共 208 个错误码：203 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
+共 210 个错误码：205 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
 
 错误码是**稳定契约**：它出现在客户端分支、日志与排障文档里，改名就是破坏性变更。
 
@@ -62,7 +62,7 @@ description: "208 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 ## 命名空间索引
 
-其余 181 个码按命名空间分组，每组的含义与首个排查入口如下。
+其余 183 个码按命名空间分组，每组的含义与首个排查入口如下。
 
 | 命名空间 | 条数 | 含义 | 排查入口 |
 | --- | --- | --- | --- |
@@ -85,6 +85,7 @@ description: "208 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `CHANNEL` | 4 | 渠道连接与轮次。 | `src/channel-connector.mjs:8` |
 | `DSH` | 4 | DSH 基座与插件索引。 | `src/agent-preset-admission.mjs:341` |
 | `RESPONSES` | 4 | Responses 协议投影。 | `src/frozen-build-runtime.mjs:107` |
+| `STAR` | 4 | 本机 StarOrigin Harness 的安装、版本与工作区绑定。 | `src/host/routes/http.mjs:65` |
 | `TEAM` | 4 | 专家团角色与模板。 | `src/providers/codex-resource-context.mjs:19` |
 | `AGENTKIT` | 3 | 未归入命名空间的独立错误码。 | `src/contracts/definitions.mjs:17` |
 | `BUILTIN` | 3 | 内置 Skill 清单。 | `src/builtin-skills.mjs:44` |
@@ -97,7 +98,6 @@ description: "208 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `EVALUATION` | 2 | 评测目标与执行。 | `src/host/routes/evaluations.mjs:8` |
 | `REQUEST` | 2 | 请求体与取消。 | `src/model-proxy-handler.mjs:75` |
 | `RUN` | 2 | 运行标识。 | `src/providers/dsh-runtime.mjs:41` |
-| `STAR` | 2 | 本机 StarOrigin Harness 的安装、版本与工作区绑定。 | `src/host/routes/http.mjs:65` |
 | `A2A` | 1 | Agent-to-Agent 控制面。 | `src/providers/native-a2a-tool-activity.mjs:175` |
 | `BOUND` | 1 | 资源绑定解析。 | `src/providers/codex-resource-context.mjs:153` |
 | `CHANNELS` | 1 | 渠道子系统可用性。 | `src/host/routes/channels.mjs:8` |
@@ -154,6 +154,8 @@ description: "208 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 **RESPONSES** (4) — `RESPONSES_FROZEN_MODEL_MISMATCH` · `RESPONSES_PREVIOUS_NOT_COMPLETED` · `RESPONSES_PREVIOUS_NOT_FOUND` · `RESPONSES_PROJECTION_NOT_JSON`
 
+**STAR** (4) — `STAR_HARNESS_MODEL_UNAVAILABLE` · `STAR_HARNESS_OWNER_REQUIRED` · `STAR_HARNESS_REASONING_EFFORT_UNAVAILABLE` · `STAR_HARNESS_UNSUPPORTED`
+
 **TEAM** (4) — `TEAM_PRESET_CONFLICT` · `TEAM_ROLE_UNAVAILABLE` · `TEAM_RUNTIME_UNAVAILABLE` · `TEAM_TEMPLATE_NONE`
 
 **AGENTKIT** (3) — `agentkit/bad-request` · `agentkit/not-found` · `agentkit/server-unavailable`
@@ -177,8 +179,6 @@ description: "208 个错误码：Top 30 给「错误码 → 用户动作」，�
 **REQUEST** (2) — `REQUEST_CANCELLED` · `REQUEST_TOO_LARGE`
 
 **RUN** (2) — `RUN_IDENTITY_INVALID` · `RUN_IDENTITY_MISMATCH`
-
-**STAR** (2) — `STAR_HARNESS_OWNER_REQUIRED` · `STAR_HARNESS_UNSUPPORTED`
 
 **A2A** (1) — `A2A_TOOL_ACTIVITY_UNAVAILABLE`
 
@@ -210,7 +210,7 @@ description: "208 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 错误码总数 | `208` | 新增只增不改；改名要留别名 |
+| 错误码总数 | `210` | 新增只增不改；改名要留别名 |
 | wire 码 | `5` | `src/contracts/definitions.mjs` |
 | 命名空间 | `45` | 首段下划线前缀 |
 | 非错误码排除 | `ENOTFOUND · UNKNOWN · CLOUD` | Node errno / A2A 信封 / 工具标签，不是 Studio 错误码 |

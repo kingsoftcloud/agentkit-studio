@@ -91,7 +91,7 @@ test('KSXC models follow the local runtime in Studio with a scoped model profile
   }, codexRuntime: { stream: record }, nativeEngineRuntime: { stream: record,
     requiresServiceWorkspace: true, managesWorkspace: cwd => cwd === process.cwd() },
   }), bridge);
-  const request = { provider: 'ksxc', model: 'fixture', messages: [{ role: 'user', content: [{ type: 'text', text: 'Use this model' }] }] };
+  const request = { provider: 'ksxc', model: 'fixture', reasoningEffort: 'high', messages: [{ role: 'user', content: [{ type: 'text', text: 'Use this model' }] }] };
   const turn = (runtime, { local = true, cwd = process.cwd(), buildId } = {}, next = () => assert.fail('unexpected model-only dispatch')) => {
     const sessionId = randomUUID();
     bindDshAgentRoute(sessionId, { agentId: 'fixture-agent', runtime, local, buildId, agentRevision: 1,
@@ -103,7 +103,7 @@ test('KSXC models follow the local runtime in Studio with a scoped model profile
   await Array.fromAsync(turn('native-engine'));
   assert.equal(received.length, 2);
   assert.deepEqual(received[0].modelProvider, { ...chosen, hostedWebSearch: false });
-  assert.equal(received[1].workspaceModelProfile, chosen);
+  assert.deepEqual(received[1].workspaceModelProfile, { ...chosen, selectedReasoningEffort: 'high' });
   await assert.rejects(Array.fromAsync(turn('native-engine', { cwd: '/external-workspace' })), { code: 'KSXC_HOST_UNAVAILABLE' });
   await assert.rejects(Array.fromAsync(turn('codex', { local: false })), { code: 'KSXC_HOST_UNAVAILABLE' });
 });

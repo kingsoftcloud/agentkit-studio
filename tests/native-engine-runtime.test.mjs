@@ -696,7 +696,7 @@ test('redelivering the same Studio turn resumes a Run paused by continuous provi
   assert.equal(readFileSync(join(f.cwd, 'checkpoint.txt'), 'utf8'), 'done');
 });
 
-async function serviceRuntime(t, f, { images = false, contextWindow, commandSandbox } = {}) {
+async function serviceRuntime(t, f, { images = false, contextWindow, commandSandbox, managed = false } = {}) {
   const createEngineService = await createTestService();
   const token = 'fixture-studio-service-approval-token';
   const service = createEngineService({ token, startup: { workspace: f.cwd, stateDir: join(f.cwd, '..', 'service-state'),
@@ -705,44 +705,57 @@ async function serviceRuntime(t, f, { images = false, contextWindow, commandSand
     scope: { tenantId: 'local', workspaceId: 'fixture', userId: 'user', agentId: 'agent' } }, env: { MODEL_KEY: 'fixture-key' } });
   t.after(() => service.close());
   await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
-  return createNativeEngineRuntime({ stateRoot: join(f.cwd, '..', 'studio-state'), env: {
-    AGENTKIT_ENGINE_SERVICE_URL: 'http://127.0.0.1:' + service.server.address().port,
+  const endpoint = 'http://127.0.0.1:' + service.server.address().port;
+  const stateRoot = join(f.cwd, '..', 'studio-state');
+  if (managed) {
+    const workspaceRoot = realpathSync(f.cwd);
+    const route = { managed: true, workspaceRoot,
+      modelSelection: { provider: HARNESS_SERVICE_MODEL_PROVIDER, model: 'fixture-model' } };
+    return createNativeEngineRuntime({ stateRoot, starHarness: {
+      enabled: true, routes: [route], route: cwd => cwd === workspaceRoot ? route : undefined,
+      acquire: async () => ({ connection: { endpoint, token }, release() {} }),
+    } });
+  }
+  return createNativeEngineRuntime({ stateRoot, env: {
+    AGENTKIT_ENGINE_SERVICE_URL: endpoint,
     AGENTKIT_ENGINE_SERVICE_TOKEN: token, AGENTKIT_ENGINE_SERVICE_WORKSPACE: f.cwd, AGENTKIT_ENGINE_SERVICE_MODEL: 'fixture-model',
   } });
 }
 
-for (const settles of [true, false]) test(`Studio resumes an output-limited Run once (${settles ? 'completed' : 'still paused'})`,
-  { timeout: 15000 }, async t => {
-    const f = await setup(t, []);
-    const cutoff = [
-      { id: 'cutoff', choices: [{ index: 0, delta: { reasoning_content: 'Planning the next step.' } }] },
-      { id: 'cutoff', choices: [{ index: 0, delta: {}, finish_reason: 'length' }],
-        usage: { prompt_tokens: 10, completion_tokens: 32000, total_tokens: 32010,
-          completion_tokens_details: { reasoning_tokens: 32000 } } },
-    ];
-    f.model.respond = () => {
-      const count = f.model.requests.length;
-      if (count === 1) return toolCall('written-before-limit', 'write_workspace_file', { path: 'out.txt', content: 'Written once.\n' });
-      return settles && count === 5 ? final('Continued the original task.') : cutoff;
-    };
-    const runtime = await serviceRuntime(t, f), chunks = [];
-    const consume = async () => {
-      for await (const chunk of runtime.stream({ ...f.options, sandbox: 'danger-full-access', signal: AbortSignal.timeout(12000) })) chunks.push(chunk);
-    };
-    if (settles) {
-      await consume();
-      assert.equal(chunks.findLast(chunk => chunk.type === 'text')?.text, 'Continued the original task.');
-    } else {
-      await assert.rejects(consume(), { code: 'NATIVE_ENGINE_RUN_INCOMPLETE', message: /任务已暂停.*已完成的结果已保存/ });
-    }
-    const events = chunks.filter(chunk => chunk.type === 'engine-event');
-    assert.equal(new Set(events.map(chunk => chunk.runId)).size, 1);
-    assert.equal(events.filter(chunk => chunk.event.kind === 'run.started').length, 1);
-    assert.equal(events.filter(chunk => chunk.event.kind === 'tool.completed').length, 1);
-    assert.equal(readFileSync(join(f.cwd, 'out.txt'), 'utf8'), 'Written once.\n');
-    assert.equal(f.model.requests.length, settles ? 5 : 7);
-    assert.ok(f.model.requests.at(-1).messages.some(message => message.role === 'tool'));
-  });
+test('Studio keeps an output-limited Run paused until the user continues it', { timeout: 15000 }, async t => {
+  const f = await setup(t, []);
+  const cutoff = [
+    { id: 'cutoff', choices: [{ index: 0, delta: { reasoning_content: 'Planning the next step.' } }] },
+    { id: 'cutoff', choices: [{ index: 0, delta: {}, finish_reason: 'length' }],
+      usage: { prompt_tokens: 10, completion_tokens: 32000, total_tokens: 32010,
+        completion_tokens_details: { reasoning_tokens: 32000 } } },
+  ];
+  f.model.respond = () => f.model.requests.length === 1
+    ? toolCall('written-before-limit', 'write_workspace_file', { path: 'out.txt', content: 'Written once.\n' }) : cutoff;
+  const runtime = await serviceRuntime(t, f, { managed: true }), chunks = [];
+  const options = { ...f.options, sandbox: 'danger-full-access', signal: AbortSignal.timeout(12000) };
+  await assert.rejects(async () => {
+    for await (const chunk of runtime.stream(options)) chunks.push(chunk);
+  }, { code: 'NATIVE_ENGINE_RUN_INCOMPLETE', message: /任务已暂停.*已完成的结果已保存/ });
+  const events = chunks.filter(chunk => chunk.type === 'engine-event');
+  assert.equal(new Set(events.map(chunk => chunk.runId)).size, 1);
+  const runId = events.find(chunk => chunk.event.kind === 'run.started').runId;
+  assert.equal(events.filter(chunk => chunk.event.kind === 'tool.completed').length, 1);
+  assert.equal(readFileSync(join(f.cwd, 'out.txt'), 'utf8'), 'Written once.\n');
+  const engine = chunks.find(chunk => chunk.type === 'engine').engine;
+  const cutoffAttempts = engine.preset?.revision >= 4 ? 2 : 3;
+  assert.equal(f.model.requests.length, 1 + cutoffAttempts);
+
+  f.model.respond = () => final('Continued the original task.');
+  const continued = await collect(runtime.stream({ ...options, input: '继续', turnId: 'continue-after-limit',
+    previousRun: () => ({ runId, cursor: events.at(-1).event.seq }) }));
+  const terminal = continued.find(chunk => chunk.event?.kind === 'run.terminal');
+  assert.equal(terminal?.runId, runId);
+  assert.equal(continued.findLast(chunk => chunk.type === 'text')?.text, 'Continued the original task.');
+  assert.equal(f.model.requests.length, 2 + cutoffAttempts);
+  assert.ok(f.model.requests.at(-1).messages.some(message => message.role === 'tool'));
+  assert.equal(readFileSync(join(f.cwd, 'out.txt'), 'utf8'), 'Written once.\n');
+});
 
 for (const previous of ['interrupted', 'running', 'completed', 'missing', 'resume race', 'new instruction']) {
   test(`managed Harness dispatches Continue according to the previous Run status (${previous})`, async () => {

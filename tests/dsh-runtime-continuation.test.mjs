@@ -40,6 +40,14 @@ test('an existing Harness Session records the current workspace model before DSH
   assert.deepEqual(writes, [second, second]);
   listeners.get('agent/inbox/claimed')({ agent: { ...agent, session: { header: { cwd: '/unbound-workspace' } } } });
   assert.deepEqual(writes, [second, second]);
+  for (const provider of ['ksxc', 'studio-glm', 'studio-deepseek', 'studio-custom', 'studio-routemind']) {
+    const explicit = { provider, model: 'named-model', ...(provider === 'studio-routemind' ? {} : { reasoningEffort: 'high' }) };
+    selected = explicit;
+    listeners.get('agent/created')({ agent });
+    listeners.get('agent/inbox/claimed')({ agent });
+    assert.deepEqual(selected, explicit);
+  }
+  assert.deepEqual(writes, [second, second]);
 });
 
 for (const runtime of ['dsh-native', 'harness', 'codex']) {
@@ -349,6 +357,32 @@ test('a Native engine service owns model selection at the Studio entry point', a
     assertContinuousBlocks(chunks, [[0, 'text', 'Harness service response']]);
   }
   assert.deepEqual(expectedModels, [undefined, 'wide']);
+});
+
+test('a managed Harness dispatches the explicit model and refuses unavailable selections', async () => {
+  const seen = [];
+  const model = 'selected-model';
+  const adapter = createDshRuntimeAdapter({
+    resolveHarnessModel: async (selection, effort) => selection.model === model ? {
+      id: selection.provider, modelName: model, selectedReasoningEffort: effort === 'high' ? 'high' : undefined,
+    } : undefined,
+    nativeEngineRuntime: {
+      usesService: true, managesWorkspace: () => true,
+      async *stream(options) {
+        seen.push(options.workspaceModelProfile);
+        yield { type: 'text', text: 'Harness service response' };
+      },
+    },
+  });
+  const request = { ...prompt, provider: 'studio-custom', model: 'local:native-agent',
+    studioSelectedModel: model, studioRuntime: 'native-engine', sessionId: 'native-managed-session' };
+  const chunks = await Array.fromAsync(adapter.stream({ ...request, reasoningEffort: 'high' }));
+  assertContinuousBlocks(chunks, [[0, 'text', 'Harness service response']]);
+  await assert.rejects(Array.fromAsync(adapter.stream({ ...request, studioSelectedModel: 'removed-model' })),
+    { code: 'STAR_HARNESS_MODEL_UNAVAILABLE' });
+  await assert.rejects(Array.fromAsync(adapter.stream({ ...request, reasoningEffort: 'unknown' })),
+    { code: 'STAR_HARNESS_REASONING_EFFORT_UNAVAILABLE' });
+  assert.deepEqual(seen, [{ id: 'studio-custom', modelName: model, selectedReasoningEffort: 'high' }]);
 });
 
 test('an unbound workspace uses its own model even while a managed Harness is enabled', async t => {

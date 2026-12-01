@@ -315,10 +315,13 @@ function installPresetHandlers(ctx, config, { agentId, bridge, routeScope, route
       const binding = bridge.managedHarnessModel(agent.session?.header?.cwd);
       if (!binding) return;
       const current = agent.model.current();
-      if (current?.provider !== binding.provider || current?.model !== binding.model) agent.model.select(binding);
+      // A service alias follows the workspace binding. A concrete provider
+      // or Auto selection belongs to the Session and is resolved at dispatch.
+      if (!current || (current.provider === binding.provider && current.model !== binding.model))
+        agent.model.select(binding);
     };
     // DSH captures the step selection immediately after claiming input.
-    // Update the pending choice before that capture, keeping the committed
+    // Update the workspace alias before that capture, keeping the committed
     // request header available to DSH's model-switch compaction.
     ctx.on('agent/created', syncModel);
     ctx.on('agent/inbox/claimed', syncModel);
