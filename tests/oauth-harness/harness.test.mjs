@@ -7,19 +7,21 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { createNativeEngineRuntime } from '../../src/providers/native-engine-runtime.mjs';
 import { ManagedOAuth, MCP_AUTHORIZATION, oauthTool } from '../../src/oauth-harness/managed.mjs';
+import { createNativeAutomationRunner } from '../../src/native-automation-runner.mjs';
 
 const { createEngineService } = await import(new URL('engine-service.mjs',
   import.meta.resolve('@kingsoftcloud/agentkit-harness-node/native/engine-server')));
 const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1',
   () => resolve('http://127.0.0.1:' + server.address().port)));
 
-for (const scenario of ['chat', 'key', 'oauth', 'mixed']) test(`independent Harness ${scenario} through the real service and Host callback`,
-  { timeout: 30000 }, async t => {
+const grantDelay = Number(process.env.OAUTH_WAIT_TEST_DELAY_MS || 6000);
+for (const scenario of ['chat', 'key', 'oauth', 'mixed', 'waiting']) test(`independent Harness ${scenario} through the real service and Host callback`,
+  { timeout: 30000 + grantDelay }, async t => {
     const root = mkdtempSync(join(tmpdir(), 'harness-oauth-'));
     const workspace = join(root, 'workspace'); mkdirSync(workspace);
     const sessionId = 'harness-oauth-session', runId = 'original-platform-run';
     const binding = { resourceId: 'cloud', description: 'Cloud API definitions' };
-    const oauthDefinition = oauthTool(binding), useOAuth = ['oauth', 'mixed'].includes(scenario), useKey = ['key', 'mixed'].includes(scenario);
+    const oauthDefinition = oauthTool(binding), useOAuth = ['oauth', 'mixed', 'waiting'].includes(scenario), useKey = ['key', 'mixed'].includes(scenario);
     let oauth, service, callback, keyCalls = 0, oauthCalls = 0, models = 0, grants = 0, authorized = false;
     const events = [], order = [];
     t.after(async () => {
@@ -100,10 +102,12 @@ for (const scenario of ['chat', 'key', 'oauth', 'mixed']) test(`independent Harn
     } });
     const input = { runId, sessionId, requestId: 'original-request', platformSession: { sessionId },
       ...(useOAuth ? { [MCP_AUTHORIZATION]: { permit: 'fixture-permit', claims: { task_id: 'original-task' } } } : {}) };
-    const chunks = await oauth.run(input, async () => {
+    let turn = 0, nativeAbort, execution, grantTimer, prompts = 0, continuations = 0, canceled = 0;
+    const nativeEvents = [];
+    const stream = async (prompt, signal) => {
       const chunks = [];
-      for await (const chunk of runtime.stream({ input: 'Find evidence and read the VPC definition.', cwd: workspace,
-        sessionId, turnId: 'original-request', sandbox: 'workspace-write', signal: AbortSignal.timeout(25000),
+      for await (const chunk of runtime.stream({ input: prompt, cwd: workspace,
+        sessionId, turnId: 'turn-' + ++turn, sandbox: 'workspace-write', signal,
         dynamicTools: [...(useOAuth ? [oauthDefinition] : []), ...(useKey ? [{ name: 'key_search', description: 'Key search fixture', readOnly: true,
           inputSchema: { type: 'object', properties: {} } }] : [])],
         toolHandler: async call => {
@@ -116,10 +120,43 @@ for (const scenario of ['chat', 'key', 'oauth', 'mixed']) test(`independent Harn
         },
       })) chunks.push(chunk);
       return chunks;
-    }, name => { if (name === 'mcp.authorization.requested') { grants++; authorized = true; } }, {});
+    };
+    // Exercise the production runner's suspension boundary with a real remote
+    // engine. Only the DSH Session API and external IAM/MCP are fixtures.
+    const launch = prompt => {
+      nativeAbort = new AbortController();
+      execution = stream(prompt, nativeAbort.signal).then(chunks => {
+        nativeEvents.push({ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: chunks.findLast(c => c.type === 'text')?.text }] } } },
+          { type: 'turn/end', data: { reason: { kind: 'completed' } } });
+      }, error => {
+        if (!nativeAbort.signal.aborted) throw error;
+        nativeEvents.push({ type: 'turn/end', data: { reason: { kind: 'aborted' } } });
+      });
+    };
+    const agent = { session, whenIdle: () => execution,
+      cancel() { canceled++; nativeAbort.abort(); },
+      followup(message) { continuations++; launch(message.content[0].text); } };
+    const services = { sessions: context.get('sessions'), agents: { withoutInitiator: fn => fn() },
+      approval: { setPolicy() {} }, permissionPresets: { set() {} },
+      sessionController: { create: async () => {}, resolveAgent: async () => ({ agent }),
+        projections: async () => ({ asOfSeq: nativeEvents.length }),
+        page: async () => ({ records: nativeEvents.map(event => ({ type: 'event', event })) }),
+        prompt: async request => { prompts++; launch(request.content[0].text); } } };
+    const runner = createNativeAutomationRunner({ getService: name => services[name], timeoutMs: 5000,
+      admit: async () => ({ presetId: 'fixture' }) });
+    t.after(() => clearTimeout(grantTimer));
+    const result = await oauth.run(input, () => scenario === 'waiting'
+      ? runner({ sessionId, occurrenceId: runId, input: 'Read the VPC definition.' })
+      : stream('Find evidence and read the VPC definition.', AbortSignal.timeout(25000)),
+      name => { if (name === 'mcp.authorization.requested') {
+        grants++;
+        if (scenario === 'waiting') grantTimer = setTimeout(() => { authorized = true; }, grantDelay);
+        else authorized = true;
+      } }, {});
     assert.equal(grants, useOAuth ? 1 : 0); assert.equal(keyCalls, useKey ? 1 : 0); assert.equal(oauthCalls, useOAuth ? 1 : 0);
     assert.deepEqual(order, [...(useKey ? ['key'] : []), ...(useOAuth ? ['oauth'] : [])]);
-    assert.equal(chunks.findLast(chunk => chunk.type === 'text')?.text, 'Verified original task.');
+    assert.equal(scenario === 'waiting' ? result.output : result.findLast(chunk => chunk.type === 'text')?.text, 'Verified original task.');
+    if (scenario === 'waiting') assert.deepEqual({ prompts, continuations, canceled }, { prompts: 1, continuations: 1, canceled: 1 });
     assert.equal(events.includes('mcp.authorization.updated'), useOAuth);
     assert.equal(oauth.listPending().length, 0);
     const saved = oauth.journal.db.prepare('SELECT value FROM managed_oauth_runs WHERE id=?').get(runId)?.value || '';

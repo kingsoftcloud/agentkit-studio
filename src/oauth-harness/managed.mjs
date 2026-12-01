@@ -8,6 +8,7 @@ import { ManagedOAuthClient } from './managed-client.mjs';
 import { executeProviderIO } from './provider-io.mjs';
 
 export const MCP_AUTHORIZATION = Symbol('managed OAuth admission');
+export const MCP_AUTHORIZATION_SUSPENDED = Symbol('managed OAuth native wait');
 const active = new AsyncLocalStorage();
 const nativeCalls = new AsyncLocalStorage();
 const sessionContexts = new Map();
@@ -56,13 +57,13 @@ export class ManagedOAuth {
   isWaiting(runId) {
     return [...sessionContexts.values()].some(context => context.service === this && context.input.runId === runId && context.phase === 'waiting');
   }
-  async run(input, invoke, publish, headers) {
+  async run(input, invoke, publish, headers, signal) {
     const admission = input[MCP_AUTHORIZATION];
     if (!admission) return invoke();
     const stored=this.journal.db.prepare('SELECT value FROM managed_oauth_runs WHERE id=?').get(input.runId);
     const previous=stored && JSON.parse(stored.value);
     if(previous?.phase==='continuing') fail('NATIVE_CONTINUATION_OUTCOME_UNKNOWN');
-    const context = {...previous,service:this,input,admission,publish,phase:previous?.phase || 'running',
+    const context = {...previous,service:this,input,admission,publish,signal,phase:previous?.phase || 'running',
       headers:Object.fromEntries(Object.values(managedIdentityHeaders).map(key=>[key,headers[key]]))};
     this.running ||= new Set(); this.running.add(input.runId);
     sessionContexts.set(input.sessionId,context);
@@ -70,20 +71,36 @@ export class ManagedOAuth {
       if(previous?.phase==='waiting') {
         const resolved=await this.ctx.get('sessionController').resolveAgent(input.sessionId);
         if(resolved.error) throw resolved.error;
-        const result=await this.executePending(context);
-        context.continuation={native:context.native,result,callId:context.call.callId};
-        // Session runtimes repair an interrupted tool with an UNKNOWN result. If their first
-        // continuation call retries that exact operation, return our durable
-        // result instead of dispatching the completed external operation again.
-        if (['dsh-native', 'harness'].includes(this.runtime.identity.runtimeName))
-          context.recoveredCall = {binding:context.binding,args:context.call.args,result};
-        context.phase='continuing'; this.save(context);
+        await this.continuePending(context);
       }
-      const result=await invoke(); context.phase='completed';
-      if(context.wait) this.save(context);
-      return result;
+      while(true) {
+        signal?.throwIfAborted();
+        try {
+          const result=await invoke(); context.phase='completed';
+          if(context.wait) this.save(context);
+          return result;
+        } catch(error) {
+          if(error!==MCP_AUTHORIZATION_SUSPENDED || context.phase!=='waiting') throw error;
+          // Native execution has stopped and flushed. Human waiting takes place
+          // outside its tool/run budgets, using the same durable recovery path.
+          await this.continuePending(context);
+        }
+      }
     }); }
+    catch(error) {
+      if(signal?.aborted && context.wait) {context.phase='cancelled'; this.save(context);}
+      throw error;
+    }
     finally { this.running.delete(input.runId); if (sessionContexts.get(input.sessionId)===context) sessionContexts.delete(input.sessionId); }
+  }
+  async continuePending(context) {
+    const result=await this.executePending(context);
+    context.continuation={native:context.native,result,callId:context.call.callId};
+    // Retain the interrupted operation's receipt across directory discovery.
+    // Consume it only when the continuation retries that exact operation.
+    if (['dsh-native', 'harness'].includes(this.runtime.identity.runtimeName))
+      context.recoveredCall = {binding:context.binding,args:context.call.args,result};
+    context.phase='continuing'; this.save(context);
   }
   async io(taskId, configId, waitId) {
     const body = {task_id:taskId,io_action:'claim',...(waitId?{wait_id:waitId}:{config_id:configId})};
@@ -117,19 +134,23 @@ export class ManagedOAuth {
     const context=currentOAuth(options.invocation?.sessionId);
     if(!context || context.service!==this) fail('MCP_TASK_PERMIT_REQUIRED');
     // One persisted native wait per run; parallel model calls must not overwrite it.
-    const native = nativeCalls.getStore();
+    const native = nativeCalls.getStore(), nativeSignal = context.nativeSignal;
     const execution = (context.toolTail || Promise.resolve()).then(() =>
-      withNativeOAuthCall(native, () => this.callSerial(context,binding,args,options)));
+      withNativeOAuthCall(native, () => this.callSerial(context,binding,args,options,nativeSignal)));
     context.toolTail = execution.catch(() => {});
     return execution;
   }
-  async callSerial(context,binding,args,options) {
+  async callSerial(context,binding,args,options,nativeSignal) {
+    const assertActive=()=>{context.signal?.throwIfAborted(); nativeSignal?.throwIfAborted();};
+    assertActive();
     const id=typeof binding==='string'?binding:binding.resourceId;
     if(!this.bindings.has(id) || !['list','call'].includes(args.operation)
       || (args.operation==='call' && typeof args.tool!=='string')) fail('MCP_TOOL_CALL_INVALID');
     const recovered = context.recoveredCall;
-    delete context.recoveredCall;
-    if (recovered && recovered.binding === id && canonical(recovered.args) === canonical(args)) return recovered.result;
+    if (recovered && recovered.binding === id && canonical(recovered.args) === canonical(args)) {
+      delete context.recoveredCall;
+      return recovered.result;
+    }
     const callId=nativeCalls.getStore()?.callId || options.invocation?.callId;
     if(!callId) fail('MCP_TOOL_CALL_ID_REQUIRED');
     const native=nativeCalls.getStore() || {threadId:context.input.sessionId,callId};
@@ -137,20 +158,30 @@ export class ManagedOAuth {
     const broker=await this.client.call('AdmitMcpToolCall',{task_id:taskId,config_id:id,task_permit:context.admission.permit});
     await this.initializeAuthority();
     for(let n=0;n<100;n++) {
+      assertActive();
       if(await this.io(taskId,broker.config_id)==='ready') break;
       await new Promise(resolve=>setTimeout(resolve,100));
     }
+    assertActive();
     let wait=await this.client.call('EnsureMcpAuthorization',{task_id:taskId,config_id:broker.config_id,request_key:callId});
+    assertActive();
     Object.assign(context,{broker,wait,native,binding:id,call:{callId,args},phase:'waiting'});
     this.save(context);
     const session=this.ctx.get('sessions')?.get(context.input.sessionId);
     if(!session || await this.ctx.get('sessions').flush(session)!==true) fail('WAIT_NOT_DURABLE');
+    assertActive();
     this.journal.bind(wait.wait_id,{run_id:taskId,session_id:broker.session_id,host_run_id:context.input.runId});
     wait=await this.client.call('ConfirmMcpAuthorizationWait',{wait_id:wait.wait_id,runtime_ref:{
       checkpoint_id:context.input.runId,thread_id:native.threadId,interrupt_id:callId, managed_run_id:context.input.requestId}});
+    assertActive();
     context.wait=wait; this.save(context);
-    if(wait.status!=='credential_ready') await this.publish(context,'mcp.authorization.requested');
+    if(wait.status!=='credential_ready') {
+      await this.publish(context,'mcp.authorization.requested');
+      assertActive();
+      context.suspendForAuthorization?.();
+    }
     const result=await this.executePending(context);
+    assertActive();
     context.phase='running'; this.save(context);
     return result;
   }
@@ -169,12 +200,14 @@ export class ManagedOAuth {
   async executePending(context) {
     const taskId=context.admission.claims.task_id;
     while(true) {
+      context.signal?.throwIfAborted();
       await this.io(taskId,context.broker.config_id,context.wait.wait_id);
       const wait=await this.client.call('GetMcpAuthorizationWait',{wait_id:context.wait.wait_id});
       context.wait=wait;
       if(['cancelled','expired','failed','authorization_failed'].includes(wait.status)) fail(wait.error || 'MCP_AUTHORIZATION_FAILED');
       if(['credential_ready','resumed'].includes(wait.status)) {
         const credential=await this.client.call('ResolveMcpCredential',{wait_id:wait.wait_id});
+        context.signal?.throwIfAborted();
         const binding={resourceId:'oauth:'+taskId+':'+context.binding,endpointUrl:credential.resource,transport:'http',
           headers:{Authorization:'Bearer '+credential.access_token}};
         const {args,callId}=context.call;

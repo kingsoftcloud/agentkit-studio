@@ -275,7 +275,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       // Business caller identity is a private Runtime context. It is not part
       // of the DSH prompt, persisted user message, model options, or response
       // body; only the MCP boundary reads it while this RunAgent is executing.
-      const invokeWithBusinessIdentity = () => runWithBusinessInvocation(input.businessInvocation, () => oauth ? oauth.run(input,invoke,emit,req.headers) : invoke());
+      const invokeWithBusinessIdentity = () => runWithBusinessInvocation(input.businessInvocation, () => oauth ? oauth.run(input,invoke,emit,req.headers,abort.signal) : invoke());
       // The independent engine calls back for MCP tools over its own HTTP
       // request, which does not inherit this async context. Bind the turn's
       // business identity to its Session for exactly the duration of the run.

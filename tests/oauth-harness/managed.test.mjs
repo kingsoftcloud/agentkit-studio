@@ -23,17 +23,18 @@ for (const profile of ['dsh-native', 'harness']) test(`${profile} recovery retur
  } finally {oauth.close();rmSync(directory,{recursive:true,force:true});}
 });
 
-test('Harness cold coordinator reuses the original completed tool receipt before native continuation', async()=>{
+for (const profile of ['harness', 'dsh-native']) test(`${profile} recovery retains the completed receipt across rediscovery`, async()=>{
  const directory=mkdtempSync(join(tmpdir(),'harness-oauth-cold-'));
- const runtime={identity:{runtimeName:'harness'},declaration:{resources:{mcp_servers:[{id:'cloud',auth_mode:'oauth'}]}}};
+ const runtime={identity:{runtimeName:profile},declaration:{resources:{mcp_servers:[{id:'cloud',auth_mode:'oauth'}]}}};
  const input={runId:'original-run',sessionId:'session',requestId:'request',platformSession:{sessionId:'session'},
   [MCP_AUTHORIZATION]:{permit:'test',claims:{task_id:'task'}}};
  const session={append() {}};
  const ctx={get:name=>name==='sessions'?{get:()=>session,flush:async()=>true}:{resolveAgent:async()=>({})}};
- let effects=0;
+ let effects=0, listings=0;
  const result={Action:'DescribeVpcs'};
  const args={operation:'call',tool:'GetApiDefinition',arguments:{Action:'DescribeVpcs'}};
- const options={runtime,env:{},directory,ctx,adapters:{callMcpTool:async()=>{effects++;return result;}}};
+ const options={runtime,env:{},directory,ctx,adapters:{callMcpTool:async()=>{effects++;return result;},
+  listMcpTools:async()=>{listings++;return [{name:'GetApiDefinition'}];}}};
  let oauth=new ManagedOAuth(options);
  try {
   const saved={input,admission:input[MCP_AUTHORIZATION],phase:'waiting',binding:'cloud',
@@ -42,17 +43,23 @@ test('Harness cold coordinator reuses the original completed tool receipt before
   oauth.save(saved);
   await oauth.journal.execute('task:original-call',{binding:'cloud',args},options.adapters.callMcpTool);
   oauth.close();oauth=new ManagedOAuth(options);
+  oauth.initializeAuthority=async()=>{};
   oauth.client.call=async(operation)=>{
+   if(operation==='AdmitMcpToolCall')return saved.broker;
    if(operation==='RuntimeMcpOAuthIO')return {status:'ready'};
-   if(operation==='GetMcpAuthorizationWait')return saved.wait;
+   if(['GetMcpAuthorizationWait','EnsureMcpAuthorization'].includes(operation))return saved.wait;
    if(operation==='ResolveMcpCredential')return {resource:'https://fixture.example.test/mcp',access_token:'fixture-token'};
    if(operation==='ConfirmMcpAuthorizationWait')return {...saved.wait,status:'resumed'};
    assert.fail('No new authorization should be registered: '+operation);
   };
   await oauth.run(input,async()=>{
    assert.deepEqual(currentOAuth().continuation.result,result);
-   assert.deepEqual(await oauth.call('cloud',args),result);
+   await oauth.call('cloud',{operation:'list'},{invocation:{callId:'rediscover'}});
+   assert.deepEqual(await oauth.call('cloud',args,{invocation:{callId:'retry-original'}}),result);
+   assert.equal(effects,1);
+   // The one recovered operation is consumed once, not a permanent args cache.
+   await oauth.call('cloud',args,{invocation:{callId:'intentional-new-call'}});
   },()=>{},{});
-  assert.equal(effects,1);assert.equal(oauth.listPending().length,0);
+  assert.equal(effects,2);assert.equal(listings,1);assert.equal(oauth.listPending().length,0);
  } finally {oauth.close();rmSync(directory,{recursive:true,force:true});}
 });
