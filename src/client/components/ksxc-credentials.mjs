@@ -10,7 +10,9 @@ export function ksxcCredentialFields({ h, Field, Input, values, onChange, disabl
   return h('div', { className: 'af-stack' },
     input('token', 'KSXC_AUTH_TOKEN', { type: 'password', autoComplete: 'new-password', spellCheck: false }),
     input('baseUrl', 'KSXC_BASE_URL', { type: 'url', spellCheck: false }),
-    input('companyCode', 'KSXC_COMPANY_CODE', { spellCheck: false }));
+    input('companyCode', 'KSXC_COMPANY_CODE', { spellCheck: false }),
+    /^http:\/\//i.test(values.baseUrl || placeholders.baseUrl || '')
+      ? h('small', null, 'AgentEngine 将通过 HTTP 向该企业网关发送 Token。请核对网关地址。') : null);
 }
 
 export function createKsxcCloudAuthForm({ React, hostRemote }) {
@@ -101,6 +103,8 @@ export function createKsxcCloudAuthForm({ React, hostRemote }) {
           mode === 'environment' ? ksxcCredentialFields({ h, Field, Input, values, onChange: setValues, disabled: busy,
             placeholders: status.auth }) : null,
           mode === 'environment' && needsToken ? Note({ role: 'status' }, KSXC_ORIGIN_CHANGE_FAILURE.message) : null,
+          mode === 'wps' ? Note(null, status.wpsReady ? '保存后将清除 Token、网关地址和企业代码，使用 WPS 授权。'
+            : '保存后将清除 Token、网关地址和企业代码。Agent API Key 调用模型前需要关联有效的 WPS 授权。') : null,
           status.ready ? null : Button({ disabled: busy, onClick: () => setRevision(value => value + 1) }, '刷新实例状态'),
           Button({ variant: 'primary', disabled: busy || Boolean(wpsLogin) || !canSubmit, onClick: submit }, busy ? '正在提交…' : '保存 KSXC 认证'),
           typeof status.wpsLinked === 'boolean' ? Section({ title: 'Agent API Key 的 WPS 授权' },

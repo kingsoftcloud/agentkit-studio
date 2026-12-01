@@ -55,9 +55,21 @@ export function ksxcChatError(code, status) {
   return { error: { code, message: code, type: status >= 500 ? 'server_error' : 'invalid_request_error', param: null } };
 }
 
+// Some CLI errors have a domain code but no HTTP status.
+export function ksxcFailureStatus(error) {
+  if (error?.status) return error.status;
+  switch (error?.code) {
+    case 'KSXC_CONNECTION_EXPIRED': return 401;
+    case 'KSXC_CONNECTION_REQUIRED':
+    case 'KSXC_EXPLICIT_AUTH_REJECTED':
+    case 'KSXC_MODEL_FORBIDDEN': return 403;
+    case 'KSXC_MODEL_RATE_LIMITED': return 429;
+    default: return 500;
+  }
+}
+
 export function ksxcChatChunks(event, { response }, includeUsage) {
   if (!response) return [];
-  if (event === 'response.failed' || event === 'response.canceled') return [ksxcChatError(response.error?.code || 'RUNTIME_RUN_FAILED', 500)];
   if (event !== 'response.created' && event !== 'response.completed') return [];
   const base = envelope(response, true);
   const chunk = (delta, finish_reason = null) => ({ ...base, choices: [{ index: 0, delta, finish_reason }], ...(includeUsage ? { usage: null } : {}) });
