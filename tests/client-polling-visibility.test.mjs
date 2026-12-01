@@ -53,6 +53,7 @@ test('Agent detail opens observations for exactly the selected source and can cl
   const local = { traceId: 'local-trace', agentId: 'agent-a', executionLocation: 'local', sessionId: 'local-session' };
   const unrelated = { traceId: 'other-trace', agentId: 'agent-b', executionLocation: 'cloud' };
   const requests = [], opened = [];
+  let sessionIds = ['local-session'];
   const capture = (kind, query, result) => {
     requests.push([kind, Object.fromEntries(new URLSearchParams(query))]);
     return Promise.resolve(result);
@@ -65,7 +66,7 @@ test('Agent detail opens observations for exactly the selected source and can cl
       agents: async () => ({ items: [] }),
       trace: async id => [cloud, local].find(row => row.traceId === id),
     },
-    actions: { openSession: id => opened.push(id) },
+    actions: { openSession: id => opened.push(id), sessionListSnapshot: () => ({ ids: sessionIds }) },
     window: {}, document: {},
   });
   const find = type => walk(runtime.tree()).find(node => node.type === type);
@@ -88,7 +89,10 @@ test('Agent detail opens observations for exactly the selected source and can cl
   assert.equal(find('ResourceDialog'), undefined);
   await find('OperationalTable').props.onRowClick(local);
   await runtime.settle(Page, localProps);
-  walk(find('ResourceDialog')).find(node => node.children.includes('打开本地会话')).props.onClick();
+  const openLocal = walk(find('ResourceDialog')).find(node => node.children.includes('打开本地会话'));
+  openLocal.props.onClick();
+  sessionIds = [];
+  openLocal.props.onClick();
   assert.deepEqual(opened, ['local-session']);
 
   find('OperationalPageHeading').props.action.props.onClick();

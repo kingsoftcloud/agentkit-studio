@@ -236,6 +236,11 @@ export function createObservabilityPage({
                     operationalStatus(span?.status || 'unknown'),
                   )));
 
+    const localSessionId = (selected?.executionLocation || 'local') === 'local' ? selected?.sessionId || selected?.SessionId : null;
+    const canOpenLocalSession = id => Boolean(id && actions?.openSession && actions.sessionListSnapshot?.()?.ids.includes(id));
+    const openLocalSession = id => {
+      if (canOpenLocalSession(id)) actions.openSession(id);
+    };
     const drawerTitle = cloudRun && responseId ? '云端运行详情' : 'Trace 详情';
     const traceDetail = selected
       ? h(ResourceDialog, {
@@ -245,8 +250,8 @@ export function createObservabilityPage({
       },
           h('div', { className: embedded ? 'ak-observe-drawer-layout' : undefined, style: { display: 'grid', gap: '10px' } },
             h('div', { className: embedded ? 'ak-observe-drawer-actions' : undefined, style: { display: 'flex', justifyContent: 'flex-end', gap: '8px' } },
-              (selected.executionLocation || 'local') === 'local' && (selected.sessionId || selected.SessionId) && actions?.openSession
-                ? h('button', { type: 'button', className: embedded ? 'ak-observe-button' : undefined, style: embedded ? undefined : buttonStyle(), onClick: () => actions.openSession(selected.sessionId || selected.SessionId) }, '打开本地会话') : null,
+              canOpenLocalSession(localSessionId)
+                ? h('button', { type: 'button', className: embedded ? 'ak-observe-button' : undefined, style: embedded ? undefined : buttonStyle(), onClick: () => openLocalSession(localSessionId) }, '打开本地会话') : null,
               h('button', { type: 'button', className: embedded ? 'ak-observe-button' : undefined, onClick: exportSession, disabled: embedded && !(selected.sessionId || selected.SessionId), style: embedded ? undefined : { ...buttonStyle(), background: BRAND.surface } }, '导出本机 Session')),
             embedded && error ? h('p', { className: 'ak-observe-notice', role: 'status' }, error) : null,
             detailLoading
@@ -296,9 +301,6 @@ export function createObservabilityPage({
       onClearFocus?.();
     };
     const nativeSessions = scope?.source === 'local' ? recentAgentSessions(sessionList, scope.agentId) : [];
-    const openLocalSession = id => {
-      if (actions.sessionListSnapshot()?.ids.includes(id)) actions.openSession(id);
-    };
     const nativeEvidence = nativeSessions.length ? h('section', { className: embedded ? 'ak-observe-native' : 'studio-panel studio-panel-padded', 'aria-label': '关联的本地会话' },
       h('h3', { style: { margin: '0 0 10px', fontSize: '14px' } }, '关联的本地会话'),
       h(OperationalTable, { rows: nativeSessions, columns: [
