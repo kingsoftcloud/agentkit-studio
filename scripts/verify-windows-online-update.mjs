@@ -24,11 +24,31 @@ await mkdir(home,{recursive:true}); await mkdir(journals,{recursive:true});
 const environment=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/(KEY|SECRET|TOKEN|PASSWORD|CERTUM|PSMODULEPATH)/i.test(name)));
 delete environment.DSH_HOME; delete environment.AGENTKIT_HOME;
 Object.assign(environment,{DSH_TELEMETRY_DISABLED:'1',DSH_DESKTOP_UPDATE_JOURNAL_DIR:journals});
+const reply='Windows upgrade marker saved.';
 const server=createServer((request,response)=>{
  request.resume();
- if(request.url==='/v1/models') {response.setHeader('Content-Type','application/json');response.end(JSON.stringify({object:'list',data:[{id:'upgrade-proof',object:'model'}]}));return;}
+ const path=new URL(request.url,'http://127.0.0.1').pathname;
+ if(path==='/v1/models') {response.setHeader('Content-Type','application/json');response.end(JSON.stringify({object:'list',data:[{id:'upgrade-proof',object:'model'}]}));return;}
  response.setHeader('Content-Type','text/event-stream');
- for(const payload of [{id:'upgrade-proof',object:'chat.completion.chunk',model:'upgrade-proof',created:1,choices:[{index:0,delta:{role:'assistant',content:'Windows upgrade marker saved.'},finish_reason:null}]},{id:'upgrade-proof',object:'chat.completion.chunk',model:'upgrade-proof',created:1,choices:[{index:0,delta:{},finish_reason:'stop'}]}]) response.write('data: '+JSON.stringify(payload)+'\n\n');
+ if (path==='/v1/responses') {
+  let sequence=0;
+  const send=(type,fields)=>response.write(`event: ${type}\ndata: ${JSON.stringify({type,sequence_number:sequence++,...fields})}\n\n`);
+  const frame={id:'resp-proof',object:'response',created_at:1,model:'upgrade-proof',status:'in_progress',output:[]};
+  const part={type:'output_text',text:reply,annotations:[]};
+  const item={id:'msg-proof',type:'message',role:'assistant',status:'completed',content:[part]};
+  const contentIndex={output_index:0,item_id:item.id,content_index:0};
+  send('response.created',{response:frame});
+  send('response.output_item.added',{output_index:0,item:{...item,status:'in_progress',content:[]}});
+  send('response.content_part.added',{...contentIndex,part:{...part,text:''}});
+  send('response.output_text.delta',{...contentIndex,delta:reply});
+  send('response.output_text.done',{...contentIndex,text:reply});
+  send('response.content_part.done',{...contentIndex,part});
+  send('response.output_item.done',{output_index:0,item});
+  send('response.completed',{response:{...frame,status:'completed',output:[item],usage:{input_tokens:17,output_tokens:5,total_tokens:22}}});
+  response.end();
+  return;
+ }
+ for(const payload of [{id:'upgrade-proof',object:'chat.completion.chunk',model:'upgrade-proof',created:1,choices:[{index:0,delta:{role:'assistant',content:reply},finish_reason:null}]},{id:'upgrade-proof',object:'chat.completion.chunk',model:'upgrade-proof',created:1,choices:[{index:0,delta:{},finish_reason:'stop'}]}]) response.write('data: '+JSON.stringify(payload)+'\n\n');
  response.end('data: [DONE]\n\n');
 });
 await new Promise(done=>server.listen(0,'127.0.0.1',done));
