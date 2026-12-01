@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createRuntimeResponsesContract } from './runtime-responses-contract.mjs';
 import { createRuntimeResponsesStream } from './runtime-responses-stream.mjs';
-import { ksxcChatChunks, ksxcChatCompletion, ksxcChatError, parseKsxcChatCompletion } from './ksxc-chat-completions.mjs';
+import { ksxcChatChunks, ksxcChatCompletion, ksxcChatError, ksxcFailureStatus, parseKsxcChatCompletion } from './ksxc-chat-completions.mjs';
 import { redactDiagnosticText } from './diagnostic-text.mjs';
 import { HOSTED_HARNESS_VIEW_PATH } from './harness-view-presentation.mjs';
 import { ENGINE_VIEW_HEADERS } from './host/routes/native-engine-view.mjs';
@@ -342,7 +342,9 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       // the inert fallback and the duration is the only surviving clue. Record
       // the raw name, message and call site before anything normalizes them.
       try {
-        console.error('[agentkit-studio] run error', JSON.stringify({
+        console.error('[agentkit-studio] run error', JSON.stringify(ksxc ? {
+          code: safeClientCode(error?.code), status: error?.status,
+        } : {
           name: String(error?.name || ''),
           code: typeof error?.code === 'number' ? error.code : String(error?.code || ''),
           message: String(error?.message || '').slice(0, 300),
@@ -356,23 +358,25 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
         catch (settlement) { settlementFailure = settlement; }
       }
       const code = error?.code || 'RUNTIME_RUN_FAILED';
+      const status = ksxc ? ksxcFailureStatus(error) : error?.status || 500;
       // Client-facing codes stay inside the documented families, so an upstream
       // family such as CODEX_TURN_FAILED would collapse to RUNTIME_RUN_FAILED.
       // Keep the inert diagnostic token in the run log; it carries no message.
       const diagnosticCode = code === safeClientCode(code) ? '' : safeDiagnosticCode(code);
       // Only the managed Responses stream carries detail; the internal build
       // endpoints keep the code-only contract (see the credential test).
-      const detail = safeClientMessage(error?.message) === code ? '' : safeClientMessage(error?.message);
+      const detail = ksxc || safeClientMessage(error?.message) === code ? '' : safeClientMessage(error?.message);
       logRun(['RUNTIME_CANCELLED', 'RUNTIME_CLIENT_DISCONNECTED'].includes(code) ? 'runtime.run.cancelled' : 'runtime.run.failed', code,
         { ...(settlementFailure ? { settlementCode: settlementFailure?.code || 'RUNTIME_SETTLEMENT_FAILED' } : {}),
           ...(diagnosticCode ? { diagnosticCode } : {}) });
       if (res.headersSent && !res.destroyed) {
-        if (projection) { projection.fail(code, detail); res.end('data: [DONE]\n\n'); }
+        if (isChat) res.end(`data: ${JSON.stringify(ksxcChatError(safeClientCode(code), status))}\n\ndata: [DONE]\n\n`);
+        else if (projection) { projection.fail(code, detail); res.end('data: [DONE]\n\n'); }
         else res.end(`event: run.failed\ndata: ${JSON.stringify({ runId, error: { code } })}\n\n`);
       }
-      else if (!res.destroyed) json(res, error?.status || 500, action ? { Code: error?.status || 500, ReasonCode: code, Message: code, Action: action,
+      else if (!res.destroyed) json(res, status, action ? { Code: status, ReasonCode: code, Message: code, Action: action,
         RequestId: String(req.headers['x-ksc-request-id'] || ''), Data: { ReasonCode: code, Error: { Code: code } } }
-        : isChat ? ksxcChatError(code, error?.status || 500) : { error: { code } });
+        : isChat ? ksxcChatError(safeClientCode(code), status) : { error: { code } });
     } finally {
       clearInterval(heartbeat); approvalRun?.close();
       if (observationSessionId) observe('clearRunIdentity', observationSessionId);

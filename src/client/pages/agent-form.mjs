@@ -87,10 +87,11 @@ export function createAgentForm({
     const [ksxcRevision, refreshKsxc] = useState(0);
     const [ksxcAuthMode, setKsxcAuthMode] = useState(originalSpec.runtime?.authMode === KSXC_ENV_AUTH ? KSXC_ENV_AUTH : 'wps');
     const [ksxcCredentials, setKsxcCredentials] = useState(emptyKsxcCredentials);
-    const [ksxcModelRequest, setKsxcModelRequest] = useState(null);
+    const [ksxcModelRequest, setKsxcModelRequest] = useState(() => editing && !cloudEditing && originalSpec.runtime?.authMode === KSXC_ENV_AUTH
+      ? { agentId: initialAgent.metadata.id } : null);
     const canConfigureKsxcEnvironment = window?.__AGENTKIT_STUDIO__?.controlPlane === 'agentengine-server' && Boolean(hostRemote.ksxcEnvironmentModels);
     const selectedKsxcAuth = ksxcAuthMode;
-    const useKsxcEnvironment = form.runtime === 'ksxc' && selectedKsxcAuth === KSXC_ENV_AUTH && canConfigureKsxcEnvironment;
+    const useKsxcEnvironment = !cloudEditing && form.runtime === 'ksxc' && selectedKsxcAuth === KSXC_ENV_AUTH && canConfigureKsxcEnvironment;
     const loadKsxcEnvironment = () => setKsxcModelRequest({
       ...(editing ? { agentId: initialAgent.metadata.id } : {}),
       ...(ksxcCredentials.token ? { credentials: ksxcCredentials } : {}),
@@ -208,8 +209,10 @@ export function createAgentForm({
     const requiresCloudBinding = memoryRequiresCloudBinding({ state: { ...memoryConfig, source: effectiveMemorySource }, ctx: memoryCtx, memoryInstanceBound });
     const memoryBindingOk = !memoryEnabled || !requiresCloudBinding || memoryInstanceBound;
     const bindingReady = !missingRequirements.length && memoryBindingOk;
-    const canNext = creatableRuntime(form.runtime) && (step === 0
-      ? Boolean(form.id.trim() && form.name.trim() && (!useKsxcEnvironment || ksxcCredentials.token || (editing && originalSpec.runtime?.authMode === KSXC_ENV_AUTH)))
+    const hasKsxcInput = ksxcCredentials.token || (editing && ksxcModelRequest?.agentId && catalogStatus === 'ready'
+      && !ksxcCredentials.baseUrl && !ksxcCredentials.companyCode);
+    const canNext = creatableRuntime(form.runtime) && (!useKsxcEnvironment || hasKsxcInput) && (step === 0
+      ? Boolean(form.id.trim() && form.name.trim())
       : cloudEditing || (catalogStatus === 'ready' && Boolean(selectedModel) && bindingReady));
 
     const create = async () => {
@@ -377,7 +380,7 @@ export function createAgentForm({
         } }, h('option', { value: 'wps' }, 'WPS'),
         h('option', { value: KSXC_ENV_AUTH }, '环境变量'))),
         useKsxcEnvironment ? h(Fragment, null,
-          Note(null, '部署后从云端实例对话。Token 仅暂存在当前 Studio 会话，留空的网关地址和公司代码使用平台默认值。'),
+          Note(null, '部署后从云端实例对话。Token 仅暂存在当前 Studio 会话。重启 Studio 或修改网关、企业代码时，请重新输入 Token。'),
           ksxcCredentialFields({ h, Field, Input, values: ksxcCredentials, onChange: values => {
             setKsxcCredentials(values); setKsxcModelRequest(null);
           }, placeholders: { token: editing ? '留空使用当前会话中已输入的 Token' : undefined } })) : null) : null,
@@ -444,7 +447,7 @@ export function createAgentForm({
       h('section', { className: 'af-layout' },
         h('nav', { className: 'af-steps', 'aria-label': '创建流程' }, steps.map((label, index) => h('button', {
           key: label, type: 'button', className: 'af-step', 'aria-current': index === step ? 'step' : undefined, 'data-done': index < step ? 'true' : undefined,
-          disabled: !(editing || index <= step), onClick: () => {
+          disabled: !(editing || index <= step) || (index > 0 && useKsxcEnvironment && !hasKsxcInput), onClick: () => {
             if (index > 0 && useKsxcEnvironment && !ksxcModelRequest) loadKsxcEnvironment();
             setStep(index);
           },

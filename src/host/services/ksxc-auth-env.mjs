@@ -56,7 +56,7 @@ export async function manageCloudKsxcAuth({ client, agentId, credentials, client
     return { submitted: true };
   }
   const patch = ksxcAuthPatch(credentials, status.auth.configured);
-  if (credentials.clear !== true && status.auth.configured && !credentials.token && changedKsxcGatewayOrigin(status.auth.baseUrl, credentials.baseUrl)) {
+  if (patch.Upsert && status.auth.configured && !credentials.token && changedKsxcGatewayOrigin(status.auth.baseUrl, credentials.baseUrl)) {
     const { code, message, status: errorStatus } = KSXC_ORIGIN_CHANGE_FAILURE;
     throw fail(code, message, errorStatus);
   }

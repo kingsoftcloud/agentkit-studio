@@ -7,6 +7,7 @@ import { createStudioBuild } from '../src/studio-build.mjs';
 import { createPortableBundles, verifyPortableBundle } from '../src/portable-bundle.mjs';
 import { createOperationManager } from '../src/studio-operations.mjs';
 import { createStudioDeployments } from '../src/studio-deployments.mjs';
+import { createStudioRoutes } from '../src/host/routes/index.mjs';
 import { createDeploymentStore } from '../src/deployment-store.mjs';
 import { resolveDeploymentCredentials } from '../src/deployment-credentials.mjs';
 import { createDeploymentConversation } from '../src/deployment-conversation.mjs';
@@ -933,20 +934,39 @@ test('KSXC environment credentials are confirmed in memory and reach only the pl
     bindings: { modelProfileId: 'fixture-ksxc-model' } };
   const { id: buildId } = await f.options.build.build({ agentId: f.input.agentId, revision: 3, spec, bindings: spec.bindings });
   const input = { ...f.input, buildId };
-  const drafts = new Map([[input.agentId, environment]]);
-  const service = createStudioDeployments({ ...f.options, ksxcAuthDrafts: drafts, serverClientPromise: Promise.resolve({
+  const credentials = { token, baseUrl: 'https://gateway.example', companyCode: 'fixture-company' };
+  const drafts = new Map();
+  const serverClientPromise = Promise.resolve({
     async action(action, payload) {
       assert.equal(action, 'ListAgentModels');
-      assert.deepEqual(payload, { EnvironmentVariables: environment });
+      if (!payload.KsxcWpsCatalog) assert.deepEqual(payload, { EnvironmentVariables: environment });
       return { data: { Models: [{ id: 'fixture-ksxc-model', name: 'KSXC fixture' }] } };
     },
-  }) });
+  });
+  const service = createStudioDeployments({ ...f.options, ksxcAuthDrafts: drafts, serverClientPromise });
+  const data = { Deployment: {} };
+  const routes = createStudioRoutes({}, { ksxcAuthDrafts: drafts, serverClientPromise, deployments: () => service,
+    deploymentClientPromise: Promise.resolve({ forAgent: () => ({ get: async () => ({ data }) }) }),
+    templateAuthoring: { create: async () => ({ metadata: { id: input.agentId }, spec }) } });
+  await assert.rejects(routes.ksxc('ksxc/environment-models', { agentId: input.agentId }), { code: 'KSXC_AUTH_TOKEN_REQUIRED' });
+  const author = await routes.agents('agents/create-local', { spec, ksxcCredentials: credentials });
+  assert.equal(author.ok, true);
+  assert.ok(!JSON.stringify(author).includes(token));
+  const models = await routes.ksxc('ksxc/environment-models', { agentId: input.agentId });
+  assert.equal(models.value.defaultModel, 'fixture-ksxc-model');
+  assert.deepEqual(await routes.ksxc('ksxc/cloud-wps-models', {}), models);
+  const update = { agentId: 'ar-fixture', credentials };
+  await assert.rejects(routes.ksxc('ksxc/cloud-auth', update), { code: 'KSXC_MANAGED_AGENT_REQUIRED' });
+  data.Deployment = { DeploymentType: 'ManagedRuntime', RuntimeConfig: { Name: 'ksxc' } };
+  await assert.rejects(routes.ksxc('ksxc/cloud-auth', update), { code: 'KSXC_AUTH_CONFIG_UNAVAILABLE' });
   const preview = await service.prepare(input);
   assert.equal(JSON.stringify(preview).includes(token), false);
   const request = { ...input, previewId: preview.previewId, idempotencyKey: 'ksxc-auth-fixture' };
   await assert.rejects(service.create({ ...request, ksxcCredentials: { token: 'changed-token' } }), { code: 'DEPLOYMENT_PREVIEW_STALE' });
-  const deployment = await service.create(request);
+  // User re-entered the same credential in the deployment form.
+  const { value: deployment } = await routes.deployments('deployments/create', { ...request, ksxcCredentials: credentials });
   await f.settled();
+  await assert.rejects(routes.ksxc('ksxc/environment-models', { agentId: input.agentId }), { code: 'KSXC_AUTH_TOKEN_REQUIRED' });
   const payload = f.calls.find(([action]) => action === 'create')[1];
   assert.deepEqual(payload.Advanced.EnvironmentVariables, environment);
   assert.equal(payload.ManagedRuntimeConfig.Manifest.includes(token), false);

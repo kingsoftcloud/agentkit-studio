@@ -243,11 +243,12 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       identity: { kind: identity.kind, accountId: identity.accountId, userUuid: identity.userUuid, userName: identity.userName },
       resourceCounts: managedDelivery?.resourceCounts || { models: manifest.resources.profiles.length, mcps: manifest.resources.mcps.length, skills: manifest.resources.skills.length, remote: manifest.resources.remote.length },
       bundleRequired };
-    let ksxcEnvironment = [];
+    let ksxcEnvironment = [], ksxcDraft;
     if (creating && runtime === 'ksxc') {
       if (input.ksxcCredentials !== undefined || frozen.spec.runtime.authMode === KSXC_ENV_AUTH) {
-        ksxcEnvironment = input.ksxcCredentials === undefined && ksxcAuthDrafts?.has(agentId)
-          ? ksxcAuthDrafts.get(agentId) : ksxcAuthEnvironment(input.ksxcCredentials);
+        ksxcDraft = ksxcAuthDrafts?.get(agentId);
+        ksxcEnvironment = input.ksxcCredentials === undefined && ksxcDraft
+          ? ksxcDraft : ksxcAuthEnvironment(input.ksxcCredentials);
         if (prepareBundle) await validateKsxcEnvironmentModel(await serverClientPromise, ksxcEnvironment, ksxcAgentPreference(frozen.spec));
       } else if (serverClientPromise) {
         const server = await serverClientPromise;
@@ -270,7 +271,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     // putting their values or an unkeyed digest on disk or in the Renderer.
     const fingerprint = managed ? createHmac('sha256', previewKey).update(JSON.stringify([plan, managedEnvironment])).digest('hex')
       : sha256(JSON.stringify(plan));
-    return { plan, zip, resolved, managedEnvironment, values, fingerprint, ksxcEnvironment };
+    return { plan, zip, resolved, managedEnvironment, values, fingerprint, ksxcDraft };
   }
   async function prepare(input) {
     await store.preflight();
@@ -369,7 +370,8 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
         Advanced: { IsPrivate: true, EnableObservability: true, Tags: ['agentkit-studio'], EnvironmentVariables: environment }, AutoPay: true,
       }, { requestId: record.requestId });
       if (!cloudId(result.data?.AgentId)) throw portableError('DEPLOYMENT_CREATE_UNCONFIRMED', '平台未返回有效 AgentId，请核对创建结果');
-      if (ksxcAuthDrafts?.get(record.plan.agentId) === prepared.ksxcEnvironment) ksxcAuthDrafts.delete(record.plan.agentId);
+      // Remove the draft superseded by this deployment, preserving a concurrent edit.
+      if (prepared.ksxcDraft && ksxcAuthDrafts.get(record.plan.agentId) === prepared.ksxcDraft) ksxcAuthDrafts.delete(record.plan.agentId);
       await store.update(record.id, { cloudAgentId: result.data.AgentId, state: 'PROVISIONING' });
       await refresh(record.id);
     } catch (error) {

@@ -163,11 +163,14 @@ test('KSXC Agent Key actions and public OpenAI routes preserve native history an
     return { ...headers, 'x-agentengine-resource-permit': `drp1.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.${'a'.repeat(64)}` };
   };
   const agentHeaders = issue(agent), directHeaders = issue(direct);
+  const deniedToken = 'fixture-private-token-for-chat-error';
+  const runLogs = [];
   let pending;
   const started = new Promise(resolve => { pending = resolve; });
   let authorizationCalls = 0;
   const verifyPermit = userId => assert.ok(context.ksxcPermit(userId));
   const api = await setup(t, { useProjection: true, managedResourceContext: context, withResourceContext: context.run,
+    runLog: entry => runLogs.push(entry),
     ksxcRuntime: { listModels: async ({ userId }) => { verifyPermit(userId); return [{ id: 'model' }]; },
       authorizeConnection: async ({ userId }) => { verifyPermit(userId); authorizationCalls++; } },
     onRun: request => {
@@ -175,6 +178,7 @@ test('KSXC Agent Key actions and public OpenAI routes preserve native history an
       assert.ok(context.ksxcPermit(managedRuntimePrincipal(direct).userId));
       assert.throws(() => context.permit(), { code: 'MANAGED_RESOURCE_PERMIT_REQUIRED' });
       if (request.input === 'pending') pending();
+      if (request.input === 'denied') throw Object.assign(new Error(deniedToken), { code: 'KSXC_MODEL_FORBIDDEN' });
       request.onFrame?.({ kind: 'assistant', value: { type: 'chunk', attemptId: 'discard', chunk: { type: 'text-delta', index: 0, text: 'speculation' } } });
       request.onFrame?.({ kind: 'assistant', value: { type: 'end', attemptId: 'discard', outcome: { kind: 'discarded' } } });
     } });
@@ -241,6 +245,28 @@ test('KSXC Agent Key actions and public OpenAI routes preserve native history an
   assert.match(decoded[1].choices[0].delta.content, /previous reply.*follow-up/);
   assert.equal(decoded[2].choices[0].finish_reason, 'stop');
   assert.deepEqual(decoded[3].usage, chat.usage);
+  const diagnostics = t.mock.method(console, 'error', () => {});
+  const denied = { model: 'model', messages: [{ role: 'user', content: 'denied' }] };
+  const refused = await post('/v1/chat/completions', denied);
+  assert.equal(refused.status, 403);
+  const failure = await refused.json();
+  assert.equal(failure.error.type, 'invalid_request_error');
+  const failedStream = await (await post('/v1/chat/completions', { ...denied, stream: true })).text();
+  assert.ok(failedStream.endsWith(`data: ${JSON.stringify(failure)}\n\ndata: [DONE]\n\n`));
+  assert.ok(diagnostics.mock.callCount() >= 2);
+  assert.ok(!JSON.stringify([diagnostics.mock.calls.map(call => call.arguments), runLogs, failedStream]).includes(deniedToken));
+  diagnostics.mock.restore();
+  for (const [change, code] of [
+    [{ n: 2 }, 'RESPONSES_CHAT_COMPLETION_UNSUPPORTED_FIELD'],
+    [{ extra: true }, 'RESPONSES_CHAT_COMPLETION_UNSUPPORTED_FIELD'],
+    [{ messages: [{ role: 'assistant', content: 'hello' }] }, 'RESPONSES_CHAT_COMPLETION_USER_MESSAGE_REQUIRED'],
+    [{ messages: [{ role: 'user', content: '' }] }, 'RESPONSES_TEXT_INPUT_REQUIRED'],
+    [{ stream_options: { include_usage: true } }, 'RESPONSES_CHAT_COMPLETION_STREAM_OPTIONS_INVALID'],
+  ]) {
+    const invalid = await post('/v1/chat/completions', { ...denied, ...change });
+    assert.equal(invalid.status, 400);
+    assert.equal((await invalid.json()).error.code, code);
+  }
   assert.equal((await post('/v1/chat/completions', { model: 'model', messages: [{ role: 'user', content: 'hello' }] }, direct)).status, 403);
   assert.equal((await action('DeleteSession', body)).status, 200);
   assert.equal((await action('GetSession', body)).status, 404);
