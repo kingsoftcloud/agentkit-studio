@@ -50,6 +50,14 @@ export default String.raw`
 .af-row-with-footer { flex-wrap: wrap; }
 .af-row-with-footer > .af-row-text { flex: 1 1 calc(100% - 320px); }
 .af-row-with-footer > .af-progress { flex-basis: 100%; max-width: 360px; margin-top: 8px; }
+.af-row[data-ksxc-authorization] { gap: 12px; }
+.af-row[data-ksxc-authorization] > .af-row-control:empty { display: none; }
+.af-ksxc-authorization { box-sizing: border-box; flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 16px; border: 1px solid color-mix(in srgb, #3978ed 24%, transparent); border-radius: 12px; background: color-mix(in srgb, #3978ed 6%, transparent); }
+.af-ksxc-authorization-status { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.af-ksxc-authorization-status .af-spinner { flex: none; width: 20px; height: 20px; border-color: #3978ed; border-right-color: transparent; }
+.af-ksxc-authorization-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.af-ksxc-authorization-link { --dsw-alias-button-primary-fill: #1761df; --dsw-alias-button-primary-hover: #124fb8; --dsw-alias-label-primary-foreground: #fff; text-decoration: none; }
+.af-ksxc-authorization-actions .af-btn:focus-visible { outline: 2px solid #3978ed; outline-offset: 2px; }
 .af-progress { height: 4px; border-radius: 2px; background: var(--dsw-alias-bg-module-platform, var(--dsw-alias-bg-layer-2,#f4f5f6)); overflow: hidden; }
 .af-progress-bar { height: 100%; background: var(--dsw-alias-button-primary-fill,#0b0b0d); transition: width .2s ease; }
 .af-progress[data-indeterminate] .af-progress-bar { width: 100% !important; background-image: linear-gradient(90deg, transparent 0, var(--dsw-alias-button-primary-fill,#0b0b0d) 50%, transparent 100%); background-size: 32px 100%; animation: af-progress-stripe .8s linear infinite; }
