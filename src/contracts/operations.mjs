@@ -55,6 +55,7 @@ export const STUDIO_OPERATION_IDS = /* @__PURE__ */ Object.freeze(/** @type {con
   "agents/list",
   "agents/workbench-list",
   "agents/workbench",
+  "agents/release-history",
   "agents/restore-preview",
   "agents/restore-local",
   "agents/avatar-set",

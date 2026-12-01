@@ -199,7 +199,7 @@ export function createAgentEngineDeploymentClient(options) {
     'ListAgentSchedules', 'GetAgentSchedule', 'ListAgentScheduleOccurrences',
     'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule',
     'ListDeploymentVerifications', 'CreateDeploymentVerification',
-    'GetStudioReleaseHead',
+    'GetStudioReleaseHead', 'ListStudioReleases',
   ]));
   return {
     inspectIdentity,
@@ -225,6 +225,7 @@ export function createAgentEngineDeploymentClient(options) {
         instances: (payload, request) => scoped('ListInstances', payload, request),
         logs: (payload, request) => scoped('GetAgentLogs', payload, request),
         getReleaseHead: request => scoped('GetStudioReleaseHead', {}, request),
+        listReleases: request => scoped('ListStudioReleases', { Limit: 30 }, request),
         verifications: {
           list: request => scoped('ListDeploymentVerifications', { Limit: 30 }, request),
           create: (payload, request) => scoped('CreateDeploymentVerification', payload, request),
@@ -338,7 +339,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     if (!/^[A-Z][A-Za-z0-9]+$/.test(name)) throw new AgentEngineError('INVALID_ACTION', '无效 Server Action');
     if (!allowedActions.has(name)) throw new AgentEngineError('ACTION_NOT_ALLOWED', `Studio 当前不开放 ${name}`);
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId)) throw new AgentEngineError('INVALID_REQUEST_ID', '请求 ID 必须是 UUID');
-    const scopedStudioAction = ['ListDeploymentVerifications', 'CreateDeploymentVerification', 'GetStudioReleaseHead'].includes(name);
+    const scopedStudioAction = ['ListDeploymentVerifications', 'CreateDeploymentVerification', 'GetStudioReleaseHead', 'ListStudioReleases'].includes(name);
     const actionTimeoutMs = name === 'CreateDeploymentVerification' ? Math.max(timeoutMs, 90_000) : timeoutMs;
     const resolved = fixedConfiguration ?? await configuration.resolve();
     if (templateEnvironment !== undefined && (!['pre-online','online'].includes(templateEnvironment) || !['ListStudioTemplates','GetStudioTemplate','GetStudioTemplateDownload','GetStudioTemplateCatalogCapabilities'].includes(name))) throw new AgentEngineError('INVALID_TEMPLATE_ENVIRONMENT', '模板环境仅可用于模板读取接口');

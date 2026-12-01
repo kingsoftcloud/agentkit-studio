@@ -4,6 +4,7 @@ import { operationalDate } from '../state/operational-data.mjs';
 import { createAgentBuildComparison } from './agent-build-comparison.mjs';
 import { createAgentWorkbenchContext } from './agent-workbench-context.mjs';
 import { createCloudDraftRestore } from './cloud-draft-restore.mjs';
+import { createCloudReleaseHistory } from './cloud-release-history.mjs';
 import { createCloudSessionTurns } from './cloud-session-turns.mjs';
 import { createDeploymentVerificationPanel } from './deployment-verification.mjs';
 
@@ -14,6 +15,7 @@ const cloudTabs = [
   { id: 'overview', label: '概览' }, { id: 'versions', label: '版本管理' }, { id: 'cloud-run', label: '云端运行' }, { id: 'automation', label: '自动化' },
 ];
 const versionTabs = [{ id: 'deployments', label: '部署记录' }, { id: 'definition', label: '版本信息' }];
+const releaseVersionTabs = [{ id: 'releases', label: '发布记录' }, ...versionTabs];
 const runTabs = [{ id: 'sessions', label: '云端会话' }, { id: 'receipts', label: '本机留存凭据' }];
 const cloudLabels = { available: '已关联', linked: '已关联', 'not-linked': '未关联', 'selection-required': '待选部署目标', unknown: '状态未知' };
 export const agentCloudLabel = status => cloudLabels[status] || cloudLabels.unknown;
@@ -32,6 +34,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
   const AgentBuildComparison = createAgentBuildComparison({ ui, hostRemote });
   const AgentWorkbenchContext = createAgentWorkbenchContext({ ui, hostRemote });
   const CloudDraftRestore = createCloudDraftRestore({ ui, hostRemote });
+  const CloudReleaseHistory = createCloudReleaseHistory({ ui, hostRemote });
   const CloudSessionTurns = createCloudSessionTurns({ ui, hostRemote });
   const DeploymentVerification = ResourceDialog && hostRemote.cloudDeploymentVerifications
     ? createDeploymentVerificationPanel({ ui, hostRemote }) : null;
@@ -81,7 +84,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
     const initialCloud = !initialAgent?.metadata?.local;
     const [view, setView] = useState(initialCloud ? 'cloud' : 'local');
     const [tab, setTab] = useState(initialTab || (initialCloud ? 'overview' : 'define'));
-    const [versionTab, setVersionTab] = useState('deployments');
+    const [versionTab, setVersionTab] = useState(null);
     const [runTab, setRunTab] = useState('sessions');
     const [selection, setSelection] = useState({ agentId: id, deploymentId: initialAgent?.deployment?.id || '' });
     const [detail, setDetail] = useState(null);
@@ -151,7 +154,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
       if (next === view) return;
       setView(next);
       setTab(next === 'local' ? 'define' : 'overview');
-      setVersionTab('deployments');
+      setVersionTab(null);
       setCopyStatus('');
     };
     const chooseTarget = event => {
@@ -257,13 +260,15 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
     const cloudTarget = view === 'cloud' && targets.length > 1 ? Select({
       'aria-label': '选择云端部署目标', className: 'ak-workbench-target', value: selectedId, onChange: chooseTarget,
     }, h('option', { value: '', disabled: true }, '选择部署目标'), targets.map(item => h('option', { key: item.id, value: item.id }, targetLabel(item)))) : null;
+    const canReadReleaseHistory = Boolean(hostRemote.cloudReleaseHistory && cloudId && cloud.managedRuntime
+      && cloud.spec?.runtime?.type === 'dsh-native');
     const cloudFacts = facts([
       ['云端 Agent ID', cloudId || target?.cloudAgentId], ['部署目标', target && targetLabel(target)],
       ['区域', target ? undefined : cloud?.region],
       ['实例状态', cloud?.metadata?.status && (DEPLOYMENT_LABELS[cloud.metadata.status] || cloud.metadata.status)],
       ['部署回执状态', target?.state && (DEPLOYMENT_LABELS[target.state] || target.state)],
       ['本地回执版本', target?.revision ? 'r' + target.revision + ' · ' + target.buildId : null],
-      ['发布状态', '未知'],
+      ['发布状态', canReadReleaseHistory ? undefined : '未知'],
     ]);
     const canPrepare = isCurrent && !error && detail?.cloudStatus === 'not-linked' && localId;
     const cloudEmpty = h(EmptyState, { title: targets.length > 1 && !selectedId
@@ -278,6 +283,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
     const showCloudSessionTurns = hostRemote.cloudSessions && hostRemote.cloudTurns;
     const cloudVerifications = DeploymentVerification && cloudId && cloud.managedRuntime && runtime === 'dsh-native'
       ? h(DeploymentVerification, { key: cloudId, cloudAgentId: cloudId }) : null;
+    const availableVersionTabs = canReadReleaseHistory ? releaseVersionTabs : versionTabs;
+    const currentVersionTab = availableVersionTabs.some(item => item.id === versionTab) ? versionTab : availableVersionTabs[0].id;
 
     let body;
     if (view === 'local') {
@@ -309,8 +316,10 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
         : h(ObservabilityPage, { focus: cloudRun, embedded: true });
     } else if (tab === 'versions') {
       body = h('div', { className: 'ak-workbench-subview' },
-        h(StudioSubnav, { variant: 'segmented', items: versionTabs, value: versionTab, onChange: setVersionTab, ariaLabel: '云端版本管理' }),
-        versionTab === 'deployments'
+        h(StudioSubnav, { variant: 'segmented', items: availableVersionTabs, value: currentVersionTab, onChange: setVersionTab, ariaLabel: '云端版本管理' }),
+        currentVersionTab === 'releases' ? h(CloudReleaseHistory, { key: cloudId, cloudAgentId: cloudId, refreshToken: request,
+          readDeployments: () => setVersionTab('deployments') })
+          : currentVersionTab === 'deployments'
           ? targetId && cloudId && ownerId
             ? h(DeliveryPage, { focus: cloudDelivery, embedded: true, mode: 'deployments' })
             : cloudId ? h(EmptyState, { title: '暂无可读取的 Studio 部署版本', action: cloudVerifications }) : cloudEmpty

@@ -7,6 +7,7 @@ import { ksxcAgentPreference } from '../services/ksxc.mjs';
 import { assertKsxcCatalogModel } from '../../providers/ksxc-runtime.mjs';
 import { createAgentWorkbench } from '../services/agent-workbench.mjs';
 import { createAgentAvatars } from '../services/agent-avatars.mjs';
+import { loadCloudReleaseHistory } from '../services/studio-release-history.mjs';
 
 export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agentAvatarStore, studioBuildPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts }) {
     const workbench = createAgentWorkbench({ agentStorePromise, agentCatalogPromise, studioBuildPromise, deployments, serverClientPromise });
@@ -43,6 +44,15 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
         const serverClient = await serverClientPromise;
         if (endpoint === 'agents/restore-preview') return restoreDraft(payload, signal, false);
         if (endpoint === 'agents/restore-local') return restoreDraft(payload, signal, true);
+        if (endpoint === 'agents/release-history') {
+            try {
+                const value = await loadCloudReleaseHistory(await deploymentClientPromise, await deployments(), payload?.cloudAgentId, signal);
+                return { ok: true, value };
+            } catch {
+                signal?.throwIfAborted();
+                return { ok: false, error: { code: 'CLOUD_RELEASE_HISTORY_UNAVAILABLE', message: '云端发布记录暂不可读取' } };
+            }
+        }
         if (endpoint === 'agents/avatar-set') {
             if (!avatars) return { ok: false, error: { code: 'AGENT_AVATAR_UNAVAILABLE', message: '当前 Studio 不支持自定义头像' } };
             try {

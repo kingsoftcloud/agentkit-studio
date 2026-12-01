@@ -229,6 +229,23 @@ test('cloud version management exposes business evidence even with no local depl
   assert.equal(empty.props.action.props.record, undefined);
 });
 
+test('cloud-only version management prioritizes release records and retains deployment and revision views', async () => {
+  const agent = { ...cloud(targetA), managedRuntime: true, spec: { runtime: { type: 'dsh-native' } } };
+  const ui = harness(agent, async () => ({ deployments: [], cloudAgent: agent, cloudStatus: 'available' }),
+    { initialTab: 'versions' }, { cloudReleaseHistory: async () => ({ releases: [] }) });
+  await ui.settle();
+  const versionSwitch = () => ui.nodes().find(node => node.props.ariaLabel === '云端版本管理');
+  assert.deepEqual(versionSwitch().props.items.map(item => item.label), ['发布记录', '部署记录', '版本信息']);
+  assert.equal(versionSwitch().props.value, 'releases');
+  assert.ok(ui.text('正在读取云端发布记录…'));
+  versionSwitch().props.onChange('deployments');
+  await ui.settle();
+  assert.ok(ui.text('暂无可读取的 Studio 部署版本'));
+  versionSwitch().props.onChange('definition');
+  await ui.settle();
+  assert.ok(ui.text('当前云端定义'));
+});
+
 test('a cloud-only DSH Agent can discover a release restore when switched to the local draft view', async () => {
   const agent = { ...cloud(targetA), managedRuntime: true, spec: { runtime: { type: 'dsh-native' } } };
   const onRestored = () => assert.fail('no restore was requested');
