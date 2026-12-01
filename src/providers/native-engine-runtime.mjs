@@ -28,6 +28,7 @@ import { nativeEngineVerification } from './native-engine-verification.mjs';
 import { canonicalEngineWorkspace, engineServiceWorkspaces, HARNESS_SERVICE_MODEL_PROVIDER } from './engine-service-workspaces.mjs';
 import { startDesktopRun } from '../telemetry/host-run.mjs';
 import { dshModelRoute } from '../model-route.mjs';
+import { STUDIO_REASONING_WIRE } from '../model-reasoning.mjs';
 import { harnessModelEndpoint } from '../model-endpoint.mjs';
 export { HARNESS_SERVICE_MODEL_PROVIDER } from './engine-service-workspaces.mjs';
 
@@ -37,6 +38,19 @@ export const NATIVE_ENGINE_TEXT = 'agentkit/native-engine-text';
 export const NATIVE_ENGINE_TOOL_DRAFT = 'agentkit/native-engine-tool-draft';
 export const ENGINE_VIEW_CONTRACT = 'agentkit.engine-view/v1';
 const SHA256 = /^[a-f0-9]{64}$/;
+
+/** Resolve the turn-local profile before the managed worker obtains its lease. */
+export async function resolveWorkspaceHarnessModel({ selection, effort, cwd, ksxcProfile, resolveHarnessModel }) {
+  const profile = ksxcProfile
+    ? { ...ksxcProfile, ...(Object.hasOwn(STUDIO_REASONING_WIRE, effort)
+      ? { selectedReasoningEffort: STUDIO_REASONING_WIRE[effort] } : {}) }
+    : await resolveHarnessModel?.(selection, effort, cwd);
+  if (selection.provider && selection.provider !== HARNESS_SERVICE_MODEL_PROVIDER && !profile)
+    throw Object.assign(new Error('所选模型在 Studio 中没有可供 StarOrigin Harness 使用的配置，请重新选择模型。'), { code: 'STAR_HARNESS_MODEL_UNAVAILABLE' });
+  if (effort && !profile?.selectedReasoningEffort)
+    throw Object.assign(new Error('所选模型不支持当前思考等级，请重新选择。'), { code: 'STAR_HARNESS_REASONING_EFFORT_UNAVAILABLE' });
+  return profile;
+}
 
 /** Engine-delivered task views, cached by content hash. Studio stores and serves
  * the bytes; it never builds or edits them. */
