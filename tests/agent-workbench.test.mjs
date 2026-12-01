@@ -33,7 +33,7 @@ const receipt = (number, changes = {}) => ({
 });
 
 function setup({ receipts = async () => [], getAgent = async () => cloud, hasLocal = true, localAgents = hasLocal ? [local] : [], managedAgents,
-  releaseScope = async () => null } = {}) {
+  releaseScope = async () => null, listLocalAgents = async () => localAgents } = {}) {
   const calls = { receipts: 0, cloud: [], local: [], frozen: [], managed: [] };
   const build = {
     list: async () => [{ id: 'build-1', revision: 1 }],
@@ -43,7 +43,7 @@ function setup({ receipts = async () => [], getAgent = async () => cloud, hasLoc
     },
   };
   const store = {
-    list: async () => localAgents,
+    list: listLocalAgents,
     get: async agentId => { calls.local.push(agentId); return localAgents.find(agent => agent.metadata.id === agentId) || null; },
   };
   const server = { getAgent: async (id, options) => { calls.cloud.push(id); return getAgent(id, options); } };
@@ -183,6 +183,21 @@ test('an independently restored release joins the exact cloud Agent without crea
     releaseScope: async () => ({ authorityScope, environment }) });
   assert.equal((await ambiguous.remote.agentWorkbenchList({ source: 'all', filter: 'linked' })).total, 0);
   assert.equal((await ambiguous.remote.agentWorkbench({ agentId: cloudId })).localAgent, null);
+});
+
+test('standalone cloud detail remains authorized when the local draft inventory is unavailable', async () => {
+  let scopeReads = 0;
+  const { remote, calls } = setup({
+    listLocalAgents: async () => { throw Error('local draft inventory is unavailable'); },
+    releaseScope: async () => { scopeReads++; return null; },
+  });
+  const detail = await remote.agentWorkbench({ agentId: cloudId });
+  assert.equal(detail.cloudStatus, 'available');
+  assert.equal(detail.cloudAgent.metadata.id, cloudId);
+  assert.equal(detail.localAgent, null);
+  assert.deepEqual(detail.deployments, []);
+  assert.deepEqual(calls.cloud, [cloudId]);
+  assert.equal(scopeReads, 0);
 });
 
 test('unified inventory keeps the verified first Server page when a later page fails', async t => {

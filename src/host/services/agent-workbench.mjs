@@ -39,6 +39,17 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     }
   }
 
+  async function readRestoredDraft(cloudAgentId, receipts, signal) {
+    try {
+      const drafts = await (await agentStorePromise).list();
+      const candidates = drafts.filter(draft => restoredRelease(draft)?.cloudAgentId === cloudAgentId);
+      return (await readReleaseLinks(candidates, receipts, signal)).get(cloudAgentId);
+    } catch {
+      signal?.throwIfAborted();
+      return null;
+    }
+  }
+
   async function list(options = {}, signal) {
     const { page, limit, query, source } = options;
     const catalog = await agentCatalogPromise;
@@ -92,15 +103,13 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     }
     const candidates = matching.filter(active);
     const selected = requested || (candidates.length === 1 ? candidates[0] : null);
-    const agentStore = await agentStorePromise;
     let localAgentId = isLocal ? agentId : selected?.agentId;
-    let saved = localAgentId ? await agentStore.get(localAgentId) : null;
+    let saved = localAgentId ? await (await agentStorePromise).get(localAgentId) : null;
     const restored = restoredRelease(saved);
     let releaseCloudId;
     if (!selected && !candidates.length && receipts !== null && (!isLocal || restored)) {
       const proposedCloudId = isLocal ? restored.cloudAgentId : agentId;
-      const possibleDrafts = (await agentStore.list()).filter(draft => restoredRelease(draft)?.cloudAgentId === proposedCloudId);
-      const linkedDraft = (await readReleaseLinks(possibleDrafts, receipts, signal)).get(proposedCloudId);
+      const linkedDraft = await readRestoredDraft(proposedCloudId, receipts, signal);
       if (linkedDraft && (!isLocal || linkedDraft.metadata.id === localAgentId)) {
         releaseCloudId = proposedCloudId;
         localAgentId = linkedDraft.metadata.id;
