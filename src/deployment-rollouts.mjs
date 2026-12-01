@@ -141,7 +141,13 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       ? Boolean(readyManagedDeployment(remote, prepared.plan))
       : sameContent && prepared.plan.image.image === current.plan.image.image;
     if (sameVersion) {
-      throw portableError('DEPLOYMENT_VERSION_UNCHANGED', '所选冻结包和镜像已在运行');
+      const deployed = remote.Deployment?.ManagedRuntimeConfig || remote.ManagedRuntimeConfig;
+      // Older Servers accept and ignore the optional transport fields. An
+      // authoring-only update requires the current cloud version to echo its pair.
+      const authoringChanged = prepared.plan.authoringDefinitionSha256 && prepared.plan.buildId !== current.plan.buildId
+        && current.plan.authoringDefinitionSha256 && deployed?.AuthoringBuildId === current.plan.buildId
+        && deployed.AuthoringDefinitionSha256 === current.plan.authoringDefinitionSha256;
+      if (!authoringChanged) throw portableError('DEPLOYMENT_VERSION_UNCHANGED', '所选冻结包和镜像已在运行');
     }
     const previewId = sha256(JSON.stringify([record.id, deploymentVersionId(record), input.rollbackVersionId || null, prepared.plan,
       ...(declarative ? [base, prepared.fingerprint] : [])]));
@@ -150,7 +156,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
   async function prepare(input) {
     await store.preflight();
     const { plan, record, previewId } = await prepareTarget(input, true);
-    const { credentialScope: scope, bucket, storageEndpoint, ...preview } = plan;
+    const { credentialScope: scope, bucket, storageEndpoint, authoringDefinitionSha256, ...preview } = plan;
     return { ...preview, deploymentId: record.id, previewId, releaseId: plan.image.id,
       rollbackVersionId: input.rollbackVersionId || null, fromVersionId: deploymentVersionId(record),
       warnings: ['保留当前云端 Agent 和规格；切换期间暂不可发起对话', '完成后请开启新会话，历史会话仍保留',
@@ -186,7 +192,9 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
             DeploymentType: 'ManagedRuntime',
             ExpectedVersionId: receipt.platformVersionId,
             ClientToken: rollout.requestId,
-            ManagedRuntimeConfig: { Manifest: rollout.plan.managedManifest, RuntimeName: rollout.plan.runtime, RuntimeVersion: rollout.plan.runtimeVersion },
+            ManagedRuntimeConfig: { Manifest: rollout.plan.managedManifest, RuntimeName: rollout.plan.runtime, RuntimeVersion: rollout.plan.runtimeVersion,
+              ...(rollout.plan.authoringDefinitionSha256
+                ? { AuthoringBuildId: rollout.plan.buildId, AuthoringDefinitionSha256: rollout.plan.authoringDefinitionSha256 } : {}) },
             ...(Object.keys(environment).length ? { EnvironmentVariablePatch: environment } : {}),
           }, { requestId: rollout.requestId });
           if (typeof data?.TargetVersionId === 'string' && data.TargetVersionId && data.TargetVersionId !== rollout.previousVersion) {

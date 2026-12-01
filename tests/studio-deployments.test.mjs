@@ -61,7 +61,10 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
   let deleted = false;
   const setManagedReceipt = (config, version) => {
     const Manifest = '# normalized by platform fixture\n' + config.Manifest;
-    Object.assign(remote.Deployment, { ManagedRuntimeConfig: { Manifest }, RuntimeConfig: { ...remote.Deployment.RuntimeConfig,
+    const binding = control.echoAuthoringBinding && config.AuthoringBuildId ? {
+      AuthoringBuildId: config.AuthoringBuildId, AuthoringDefinitionSha256: config.AuthoringDefinitionSha256,
+    } : {};
+    Object.assign(remote.Deployment, { ManagedRuntimeConfig: { Manifest, ...binding }, RuntimeConfig: { ...remote.Deployment.RuntimeConfig,
       Name: config.RuntimeName, Version: config.RuntimeVersion, ImageDigest: release.image,
       ManifestFormat: 'agentengine.dsh-manifest/v1', ManifestSha256: sha256(Manifest),
     } });
@@ -218,7 +221,11 @@ test('restore rejects a Studio frozen definition with an inline credential', asy
     bindings: { mcpServers: [], apiKey: 'fixture-inline-key' } });
   const { id: deploymentId } = await f.service.create(f.request);
   await f.settled();
-  const { Manifest } = f.calls.find(([action]) => action === 'create')[1].ManagedRuntimeConfig;
+  const managedConfig = f.calls.find(([action]) => action === 'create')[1].ManagedRuntimeConfig;
+  const { Manifest } = managedConfig;
+  assert.equal(managedConfig.AuthoringBuildId, undefined);
+  assert.equal(managedConfig.AuthoringDefinitionSha256, undefined);
+  assert.doesNotMatch(JSON.stringify(managedConfig), /fixture-inline-key/);
   f.remote.Deployment.ManagedRuntimeConfig = { Manifest };
   Object.assign(f.remote.Deployment.RuntimeConfig, { ImageDigest: f.release.image, ManifestFormat: 'agentengine.dsh-manifest/v1', ManifestSha256: sha256(Manifest) });
   f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'v1', ObservedVersionId: 'v1' };
@@ -247,6 +254,15 @@ test('an applied release restores one draft on a device without the deployment r
   assert.equal(JSON.parse(snapshot.DefinitionJson).metadata.revision, 2);
   assert.equal(JSON.stringify(snapshot).includes('model-private'), false);
   assert.equal(JSON.stringify(snapshot).includes('platform-private-runtime-token'), false);
+  const managedConfig = f.calls.find(([action]) => action === 'create')[1].ManagedRuntimeConfig;
+  assert.equal(managedConfig.AuthoringBuildId, snapshot.BuildId);
+  assert.equal(managedConfig.AuthoringDefinitionSha256, snapshot.DefinitionSha256);
+  assert.equal(managedConfig.DefinitionJson, undefined);
+  assert.doesNotMatch(managedConfig.Manifest, /AuthoringBuildId|AuthoringDefinitionSha256|studio-release-definition/);
+  assert.equal(f.preview.authoringDefinitionSha256, undefined);
+  const { plan } = await createDeploymentStore({ storeDir: f.options.storeDir }).get(deploymentId);
+  assert.equal(plan.buildId, snapshot.BuildId);
+  assert.equal(plan.authoringDefinitionSha256, snapshot.DefinitionSha256);
   assert.equal(f.calls.length, calls);
 
   const fresh = createStudioDeployments({ ...f.options, storeDir: join(f.root, 'independent-deployments'),
@@ -1011,6 +1027,8 @@ test('Studio creates and updates KSXC using canonical manifest receipts, without
   assert.equal(create.Framework, 'ksxc');
   assert.equal(create.ManagedRuntimeConfig.RuntimeName, 'ksxc');
   assert.equal(create.ManagedRuntimeConfig.RuntimeVersion, f.release.version);
+  assert.equal(create.ManagedRuntimeConfig.AuthoringBuildId, undefined);
+  assert.equal(create.ManagedRuntimeConfig.AuthoringDefinitionSha256, undefined);
   assert.equal(create.ManagedRuntimeConfig.StudioBundleArtifact, undefined);
   assert.equal(create.KsxcWpsLink, undefined);
   assert.deepEqual(create.ModelConfig, { Mode: 'ksxc', Model: 'ksxc-preference' });
@@ -1038,6 +1056,8 @@ test('Studio creates and updates KSXC using canonical manifest receipts, without
   const update = f.calls.find(([action]) => action === 'update')[1];
   assert.equal(update.DeploymentType, 'ManagedRuntime');
   assert.equal(update.ExpectedVersionId, 'v1');
+  assert.equal(update.ManagedRuntimeConfig.AuthoringBuildId, undefined);
+  assert.equal(update.ManagedRuntimeConfig.AuthoringDefinitionSha256, undefined);
   assert.match(update.ManagedRuntimeConfig.Manifest, /^prompt: New behavior$/m);
   assert.equal(update.ManagedRuntimeConfig.RuntimeVersion, f.release.version);
   assert.equal(update.ContainerConfig, undefined);
@@ -1216,6 +1236,67 @@ test('managed Native update keeps its instance, uses exact version CAS and waits
     spec: { ...input.spec, bindings: bundledBindings }, bindings: bundledBindings });
   await assert.rejects(f.service.prepareUpdate({ deploymentId: creation.id, buildId: bundled.id }),
     { code: 'DEPLOYMENT_UPDATE_BUNDLED_UNSUPPORTED' });
+});
+
+test('a DSH Native draft-only change sends a new frozen authoring binding without changing its deployed manifest', async t => {
+  const bindings = { modelProfileId: 'model', mcpServers: [] };
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true, bindings });
+  f.control.echoAuthoringBinding = true;
+  const creation = await f.service.create(f.request); await f.settled(); await f.service.refresh(creation.id);
+  const { agentId, buildId } = f.input;
+  const original = f.calls.find(([action]) => action === 'create')[1].ManagedRuntimeConfig;
+  await assert.rejects(f.service.prepareUpdate({ deploymentId: creation.id, buildId }), { code: 'DEPLOYMENT_VERSION_UNCHANGED' });
+
+  const scope = { cloudAgentId: f.remote.Basic.AgentId, deploymentId: creation.id };
+  const originalSnapshot = await f.service.releaseDefinition({ ...scope, buildId, cloudVersionId: 'v1',
+    manifestSha256: f.remote.Deployment.RuntimeConfig.ManifestSha256 });
+  const built = await f.options.build.build({ agentId, revision: 3, bindings,
+    metadata: { id: agentId, name: 'Agent', local: true, revision: 3 },
+    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'You are a helpful assistant.', task: 'draft-only step' }, bindings } });
+  const target = { deploymentId: creation.id, buildId: built.id };
+  const echoed = f.remote.Deployment.ManagedRuntimeConfig;
+  const legacy = { Manifest: echoed.Manifest };
+  for (const unproved of [
+    legacy,
+    { ...legacy, AuthoringBuildId: echoed.AuthoringBuildId },
+    { ...echoed, AuthoringBuildId: built.id },
+    { ...echoed, AuthoringDefinitionSha256: 'f'.repeat(64) },
+  ]) {
+    f.remote.Deployment.ManagedRuntimeConfig = unproved;
+    await assert.rejects(f.service.prepareUpdate(target), { code: 'DEPLOYMENT_VERSION_UNCHANGED' });
+  }
+  f.remote.Deployment.ManagedRuntimeConfig = echoed;
+  const preview = await f.service.prepareUpdate(target);
+  assert.equal(preview.authoringDefinitionSha256, undefined);
+  assert.doesNotMatch(JSON.stringify(preview), /draft-only step/);
+  assert.equal(preview.managedManifest, original.Manifest);
+
+  const request = { ...preview, idempotencyKey: 'managed-draft-only-authoring' };
+  f.remote.Deployment.ManagedRuntimeConfig = legacy;
+  await assert.rejects(f.service.applyUpdate(request), { code: 'DEPLOYMENT_VERSION_UNCHANGED' });
+  assert.equal(f.calls.some(([action]) => action === 'update'), false);
+  f.remote.Deployment.ManagedRuntimeConfig = echoed;
+  assert.equal((await f.service.applyUpdate(request)).state, 'UPDATING');
+  await f.settled();
+  const [, update] = f.calls.find(([action]) => action === 'update');
+  assert.equal(update.ExpectedVersionId, 'v1');
+  assert.equal(update.ManagedRuntimeConfig.AuthoringBuildId, built.id);
+  assert.equal(update.ManagedRuntimeConfig.Manifest, original.Manifest);
+  assert.doesNotMatch(JSON.stringify(update), /draft-only step|DefinitionJson/);
+  const updated = await f.service.refresh(creation.id);
+  assert.equal(updated.state, 'READY');
+  assert.equal(updated.buildId, built.id);
+  const snapshot = await f.service.releaseDefinition({ ...scope, buildId: built.id, cloudVersionId: 'v2',
+    manifestSha256: f.remote.Deployment.RuntimeConfig.ManifestSha256 });
+  assert.match(snapshot.DefinitionJson, /draft-only step/);
+  assert.notEqual(snapshot.DefinitionSha256, originalSnapshot.DefinitionSha256);
+  assert.equal(snapshot.DefinitionSha256, sha256(snapshot.DefinitionJson));
+  assert.equal(snapshot.DefinitionSha256, update.ManagedRuntimeConfig.AuthoringDefinitionSha256);
+  const { activeVersion } = await createDeploymentStore({ storeDir: f.options.storeDir }).get(creation.id);
+  assert.equal(activeVersion.plan.buildId, built.id);
+  assert.equal(activeVersion.plan.authoringDefinitionSha256, snapshot.DefinitionSha256);
+  await f.service.applyUpdate(request);
+  assert.equal(f.calls.filter(([action]) => action === 'update').length, 1);
 });
 
 test('a drifted managed receipt can restore its original frozen build in place', async t => {

@@ -42,6 +42,17 @@ const failure = error => ({ code: untrustedTls(error) ? 'DEPLOYMENT_TLS_UNTRUSTE
   ...(typeof error?.requestId === 'string' && /^[a-f0-9-]{36}$/.test(error.requestId) ? { requestId: error.requestId } : {}) });
 const cloudRoute = values => [values.cloudServerUrl || 'https://aicp.api.ksyun.com', values.cloudRegion || 'cn-beijing-6', values.cloudCustomSource || ''];
 const credentialScope = values => sha256(JSON.stringify([...cloudRoute(values), values.cloudAccessKey]));
+function releaseDefinitionDigest(definition, buildId) {
+  try {
+    return exportReleaseDefinition(definition, buildId).DefinitionSha256;
+  } catch (error) {
+    // An existing deployable Build can contain authoring-only data outside the
+    // portable definition contract. It can still deploy without a release binding.
+    if (['AGENT_RESTORE_SOURCE_UNAVAILABLE', 'AGENT_RESTORE_DEFINITION_UNSUPPORTED'].includes(error?.code)) return null;
+    throw error;
+  }
+}
+
 const shapeOf = input => {
   const cpu = input?.cpu ?? 2, memoryGiB = input?.memoryGiB ?? cpu * 2;
   if (![1, 2, 4, 8, 16].includes(cpu) || ![cpu * 2, cpu * 4, cpu * 8].includes(memoryGiB)) throw portableError('DEPLOYMENT_RESOURCE_INVALID', 'CPU 和内存比例须为 1:2、1:4 或 1:8');
@@ -232,12 +243,14 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     const managedDelivery = managed
       ? await buildManagedRuntimeDelivery({ frozen, definition, manifest, runtime, image, adapters, credentials, env })
       : null;
+    const authoringDefinitionSha256 = managed && runtime === 'dsh-native' ? releaseDefinitionDigest(frozen, buildId) : null;
     const resolved = managed ? null : await resolveDeploymentCredentials({ zip, models, adapters, credentials, configuration, env });
     if (!managed) createContainerDeploymentEnvironment({ zip, expectedSha256: source.sha256, runtimeToken: randomBytes(32).toString('hex'), credentials: resolved, bundleSource: source });
     const plan = { agentId, agentName: frozen.metadata.name || agentId, buildId, bundleId, bundleSha256: zip ? sha256(zip) : null,
       revision: frozen.metadata.revision, runtime, image, catalogRevision: catalog.revision, region: catalog.region, environment: catalog.environment,
       deploymentType, ...(managed ? { bundleUploadId } : {}), runtimeVersion: image.version, managedManifest: managedDelivery?.manifest || null,
       managedManifestSha256: managedDelivery?.manifest ? sha256(managedDelivery.manifest) : null,
+      ...(authoringDefinitionSha256 ? { authoringDefinitionSha256 } : {}),
       managedModelConfig: managedDelivery?.modelConfig || null, managedComponentConfig: managedDelivery?.componentConfig || null,
       bundleArtifact: managed && bundleRequired ? {
         Format: 'agentkit.ks3-bundle/v1', Bucket: source.bucket, ObjectKey: source.objectKey, Region: catalog.region,
@@ -280,7 +293,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
   async function prepare(input) {
     await store.preflight();
     const { plan, fingerprint } = await assemble(input, true, { creating: true });
-    const { credentialScope: _, bucket, storageEndpoint, ...preview } = plan;
+    const { credentialScope: _, bucket, storageEndpoint, authoringDefinitionSha256, ...preview } = plan;
     return { ...preview, previewId: fingerprint, releaseId: plan.image.id,
       warnings: [...plan.image.notices,
         '单副本按所选规格创建；费用以平台实际计费为准', plan.resources.storageGiB
@@ -358,6 +371,8 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
         Name: name, Description: `AgentKit Studio ${record.id}`, Framework: runtime,
         Region: record.plan.region, DeploymentType: 'ManagedRuntime',
         ManagedRuntimeConfig: { Manifest: record.plan.managedManifest, RuntimeName: runtime, RuntimeVersion: record.plan.runtimeVersion,
+          ...(record.plan.authoringDefinitionSha256
+            ? { AuthoringBuildId: record.plan.buildId, AuthoringDefinitionSha256: record.plan.authoringDefinitionSha256 } : {}),
           ...(record.plan.bundleArtifact ? { StudioBundleArtifact: record.plan.bundleArtifact } : {}) },
         ...(record.plan.managedModelConfig ? { ModelConfig: record.plan.managedModelConfig } : {}),
         ...(record.plan.managedComponentConfig ? { ComponentConfig: record.plan.managedComponentConfig } : {}),
@@ -678,12 +693,16 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     if (candidate.source.buildId !== buildId || candidate.source.cloudVersionId !== cloudVersionId
       || candidate.manifestSha256 !== manifestSha256 || candidate.definition.spec.runtime.type !== 'dsh-native') throw restoreSourceUnavailable();
     const record = await owned(deploymentId);
+    const { plan } = currentDeployment(record);
     const actor = await client.inspectIdentity({ forceRefresh: true, signal });
     if (actor.kind !== 'subaccount' || actor.accountId !== record.plan.identity?.accountId || actor.userUuid !== record.plan.identity?.userUuid) {
       throw restoreSourceUnavailable();
     }
     signal?.throwIfAborted();
     const { DefinitionJson, DefinitionSha256, BuildId } = exportReleaseDefinition(candidate.definition, buildId);
+    if (plan.buildId !== BuildId || (plan.authoringDefinitionSha256 && plan.authoringDefinitionSha256 !== DefinitionSha256)) {
+      throw restoreSourceUnavailable();
+    }
     return { CandidateAgentId: cloudAgentId, VersionId: cloudVersionId, ManifestSha256: manifestSha256, DefinitionJson, DefinitionSha256, BuildId };
   }
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, remove, agents, get: async id => publicRecord(await owned(id)),
