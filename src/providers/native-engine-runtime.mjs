@@ -479,7 +479,7 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
         }
         yield { type: 'engine', engine: { version: hello.engine?.version ?? null, preset: hello.engine?.preset ?? null, protocol: hello.protocolVersion }, view };
         let finalText = null, rest;
-        let resumedOutput = false, resumedProvider = false;
+        let resumedProvider = false;
         const canResume = hello.capabilities?.methods?.includes('run/resume') && typeof engine.resume === 'function';
         let thinkingCursor = hello.capabilities?.liveThinking === true ? '' : undefined;
         let toolDraftCursor = hello.capabilities?.liveToolDrafts === true ? '' : undefined;
@@ -539,12 +539,12 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
           if (!page.running && page.events.length === 0) {
             rest = await engine.status(runId);
             if (rest.running) continue;
-            const resumeOutput = !resumedOutput && rest.reason === 'output_budget_exhausted';
+            // The engine already owns the output continuation budget. A paused
+            // output-limited Run awaits explicit input, even on a recovered transport.
             const resumeProvider = started.existing === true && !resumedProvider && rest.reason === 'provider_unavailable';
-            if (canResume && rest.phase === 'paused' && (resumeOutput || resumeProvider)) {
+            if (canResume && rest.phase === 'paused' && resumeProvider) {
               signal?.throwIfAborted();
-              resumedOutput ||= resumeOutput;
-              resumedProvider ||= resumeProvider;
+              resumedProvider = true;
               await engine.resume(runId);
               continue;
             }
