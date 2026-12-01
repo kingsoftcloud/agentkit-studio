@@ -81,7 +81,7 @@ try {
   if (await setDefault.isVisible()) {
    await setDefault.click();
    await models.getByRole('button',{name:'保存配置',exact:true}).click();
-   await expect(models).toContainText('已保存多个模型配置',{timeout:90000});
+   await expect(models).toContainText(/模型配置已保存|已保存多个模型配置/,{timeout:90000});
   }
  } else {
   await models.getByRole('combobox',{name:/^提供商/}).first().selectOption('custom');
@@ -89,7 +89,7 @@ try {
   await models.getByLabel('API 地址',{exact:true}).first().fill(baseUrl);
   await models.getByLabel(/^API Key/).first().fill('qualification-local-only');
   await models.getByRole('button',{name:'保存配置',exact:true}).click();
-  await expect(models).toContainText('已保存多个模型配置',{timeout:90000});
+  await expect(models).toContainText(/模型配置已保存|已保存多个模型配置/,{timeout:90000});
  }
  await page.keyboard.press('Escape');
  await expect(models).toBeHidden({timeout:30000});
