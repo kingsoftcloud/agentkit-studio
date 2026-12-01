@@ -98,3 +98,29 @@ test('an absent request keeps the missing-request code when the session ended cl
   await assert.rejects(run({ agentId: 'agent', sessionId: 'session', occurrenceId: 'missing', input: 'hello' }),
     { code: 'CHANNEL_REQUEST_NOT_FOUND' });
 });
+
+for (const pageSize of [3, 200]) test(`OAuth replay keeps original request identity across ${pageSize}-event history pages`, async () => {
+  const original = turn(1, 'request', 'before authorization');
+  original[1].data = { source: { rpcId: 'request', requestFingerprint: 'original-fingerprint' }, content: [{ type: 'text', text: 'original question' }] };
+  const resumed = turn(2, 'request', 'completed result');
+  resumed[1].data = { source: { rpcId: 'request', kind: 'mcp-oauth' }, content: [{ type: 'text', text: 'internal continuation' }] };
+  const events = [...original, ...resumed].map((event, seq) => ({ ...event, seq }));
+  const controller = {
+    projections: async () => ({ asOfSeq: events.length - 1 }),
+    page: async ({ beforeSeq = events.length }) => ({ records: events.slice(Math.max(0, beforeSeq - pageSize), beforeSeq).map(event => ({ type: 'event', event })), hasMore: beforeSeq > pageSize }),
+  };
+  const result = await readNativeRequestEvents(controller, 'session', 'request', new AbortController().signal, { includeRequestHeader: true });
+  assert.equal(result.find(event => event.type === 'user/message').data.source.requestFingerprint, 'original-fingerprint');
+  assert.deepEqual(result.filter(event => event.type === 'assistant/message').map(event => event.data.message.content[0].text), ['completed result']);
+  const ordinary = await readNativeRequestEvents(controller, 'session', 'request', new AbortController().signal);
+  assert.equal(ordinary.find(event => event.type === 'user/message').data.source.kind, 'mcp-oauth');
+});
+
+test('OAuth replay fails closed when the original request identity is missing', async () => {
+  const events = turn(2, 'request', 'completed result').map((event, seq) => ({ ...event, seq }));
+  events[1].data.source.kind = 'mcp-oauth';
+  const controller = { projections: async () => ({ asOfSeq: events.length - 1 }),
+    page: async () => ({ records: events.map(event => ({ type: 'event', event })) }) };
+  await assert.rejects(readNativeRequestEvents(controller, 'session', 'request', new AbortController().signal, { includeRequestHeader: true }),
+    { code: 'RUNTIME_REQUEST_HISTORY_UNAVAILABLE' });
+});

@@ -17,6 +17,20 @@ export async function readNativeRequestEvents(controller, sessionId, requestId, 
         const end = events.findIndex((event, index) => index > userIndex && event.type === 'turn/end' && event.data?.turn === turn);
         if (end < 0) throw Object.assign(new Error('渠道请求尚无完整运行终态'), { code: 'CHANNEL_TURN_INCOMPLETE' });
         const request = events.slice(start, end + 1);
+        if (includeRequestHeader && continuationIndex >= 0) {
+          // The resumed turn contains an internal tool receipt, not the user's
+          // input. Validate replay against the original accepted request while
+          // returning only the continuation's output. Its identity may be on
+          // an earlier page; never treat missing identity as a new request.
+          const original = events.find(event => event.type === 'user/message' &&
+            event.data?.source?.rpcId === requestId && event.data.source.kind !== 'mcp-oauth');
+          if (original?.data.source.requestFingerprint !== undefined) return [original, ...request];
+          if (!page?.hasMore || !batch.length || (beforeSeq !== undefined && batch[0].seq >= beforeSeq)) {
+            throw Object.assign(new Error('Original OAuth request identity unavailable'), { code: 'RUNTIME_REQUEST_HISTORY_UNAVAILABLE', status: 409 });
+          }
+          beforeSeq = batch[0].seq;
+          continue;
+        }
         if (!includeRequestHeader || events[userIndex].data.source.requestFingerprint !== undefined) return request;
         const firstOutput = request.findIndex(event => ['assistant/attempt', 'assistant/message'].includes(event.type));
         if (request.slice(0, firstOutput < 0 ? request.length : firstOutput).some(event => event.type === 'request/header')) return request;
