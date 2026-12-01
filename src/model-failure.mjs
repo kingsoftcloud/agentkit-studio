@@ -11,6 +11,13 @@ export function modelFailureDetails({ status, headers, error } = {}) {
   return details;
 }
 
+const dshFailureCodes = new Set(['AUTH', 'QUOTA', 'CONTEXT_WINDOW_EXCEEDED', 'RATE_LIMIT', 'SERVER',
+  'TIMEOUT', 'INVALID_RESPONSE', 'TRANSPORT', 'EMPTY_RESPONSE']);
+
+export function isDshModelFailureCode(value) {
+  return dshFailureCodes.has(value);
+}
+
 /** Translate only known model failures to the public DSH LlmFailure contract. */
 export function dshModelFailure(error) {
   const details = error?.details || {};

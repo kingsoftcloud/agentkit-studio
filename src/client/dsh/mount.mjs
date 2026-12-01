@@ -236,7 +236,7 @@ export function mountStudio(ctx, app) {
   // Persist every panel selection (sidebar clicks included — they go
   // through layout.selectPanel, not navigateStudio) via the panelInfo
   // observable, and restore the last one after the panels register.
-  registerPanelNavigation(ctx, { window, panels: sidebarPanels });
+  registerPanelNavigation(ctx, { window });
   // Settings remains the official DSH modal and navigation surface. Studio
   // contributes native sections into that settings dialog. The model page is Studio
   // owned; its save path also writes DSH's public llm-pi-ai settings and

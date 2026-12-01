@@ -102,7 +102,7 @@ test('cloud observations stop on identity mismatches and report bounded upstream
   await assert.rejects(offline.remote.cloudSessions(agentId), error => error.status === 403 && !error.message.includes(secret));
 });
 
-function turnEvidence(status = 'failed', owner = agentId) {
+function turnEvidence(status = 'failed', owner = agentId, errorCode = 'CLOUD_RUN_FAILED') {
   return {
     GetSession: () => ({ Session: { SessionId: sessionId, AgentId: owner, State: { prompt: secret } } }),
     ListSessionEvents: () => ({ SessionId: sessionId, DataSource: 'runtime', Events: [
@@ -111,7 +111,7 @@ function turnEvidence(status = 'failed', owner = agentId) {
       { EventType: 'tool_result', SessionId: sessionId, InvocationId: turnId, SeqId: 2, Timestamp: finishedAt,
         Metadata: { is_error: true, error_code: secret, tool_outputs: secret }, Content: { text: secret } },
       { EventType: 'run_status', SessionId: sessionId, InvocationId: turnId, SeqId: 3, Timestamp: finishedAt,
-        Metadata: { status, error_code: 'CLOUD_RUN_FAILED', raw_error: secret } },
+        Metadata: { status, error_code: errorCode, raw_error: secret } },
       { EventType: 'assistant_message', SessionId: sessionId, InvocationId: turnId, SeqId: 4, Content: { text: secret } },
       { EventType: 'run_status', SessionId: sessionId, InvocationId: 'another-turn', SeqId: 5, Metadata: { status: 'succeeded' } },
     ] }),
@@ -124,7 +124,7 @@ const diagnosis = { rootCause: '工具失败与运行失败时间相近，无法
 
 test('diagnosis sends only the scoped abnormal Turn metadata to the configured model', async () => {
   const model = [];
-  const { remote, actions, rpc } = setup(turnEvidence(), {
+  const { remote, actions, rpc } = setup(turnEvidence('failed', agentId, 'AUTH'), {
     models: { profile: async id => { assert.equal(id, ''); return modelProfile; } },
     diagnosisFetch: async (url, options) => {
       model.push([url, options]);
@@ -151,7 +151,7 @@ test('diagnosis sends only the scoped abnormal Turn metadata to the configured m
     status: 'failed', startedAt, completedAt: finishedAt,
     timeline: [{ kind: 'run_status', at: startedAt, status: 'in_progress' },
       { kind: 'tool_result', at: finishedAt, status: 'failed' },
-      { kind: 'run_status', at: finishedAt, status: 'failed', errorCode: 'CLOUD_RUN_FAILED' }],
+      { kind: 'run_status', at: finishedAt, status: 'failed', errorCode: 'AUTH' }],
   });
 });
 

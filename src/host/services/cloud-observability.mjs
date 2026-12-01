@@ -1,3 +1,5 @@
+import { isDshModelFailureCode } from '../../model-failure.mjs';
+
 const sessionIdentifier = value => typeof value === 'string' && /^[^\s\u0000-\u001f\u007f]{1,256}$/u.test(value);
 const active = new Set(['starting', 'started', 'running', 'in_progress', 'resuming', 'pending', 'queued', 'waiting', 'paused', 'awaiting_input', 'waiting_for_approval', 'waiting_for_input']);
 const terminal = new Set(['completed', 'succeeded', 'success', 'failed', 'error', 'interrupted', 'resume_failed', 'aborted', 'canceled', 'cancelled', 'timeout', 'timed_out']);
@@ -62,7 +64,9 @@ function projectTimelineEvent(event) {
     : kind === 'tool_result' && event.Metadata?.is_error === true ? 'failed' : undefined;
   if (kind === 'run_status' && !status) return null;
   const code = event.Metadata?.error_code || event.Content?.error_code;
-  const errorCode = (kind === 'run_status' || status === 'failed') && knownErrorCodes.has(code) ? code : undefined;
+  const knownPlatformFailure = (kind === 'run_status' || status === 'failed') && knownErrorCodes.has(code);
+  const knownModelFailure = kind === 'run_status' && status === 'failed' && isDshModelFailureCode(code);
+  const errorCode = knownPlatformFailure || knownModelFailure ? code : undefined;
   return {
     runId, seq: Number.isSafeInteger(event.SeqId) ? event.SeqId : null,
     evidence: { kind, ...(at ? { at } : {}), ...(status ? { status } : {}), ...(errorCode ? { errorCode } : {}) },
