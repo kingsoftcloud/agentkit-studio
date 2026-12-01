@@ -26,7 +26,8 @@ function directMcp(item) {
       || !/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(item.id)
       || typeof item.description !== 'string' || !item.description.length || item.description.length > 4096) fail();
     const options = item.oauth;
-    if (!mapping(options) || Object.keys(options).some(key => key !== 'scopes')
+    if (!mapping(options) || Object.keys(options).some(key => !['scopes', 'client_id'].includes(key))
+      || (Object.hasOwn(options, 'client_id') && (typeof options.client_id !== 'string' || !options.client_id.length || options.client_id.length > 256))
       || !Array.isArray(options.scopes) || !options.scopes.length || options.scopes.length > 32
       || options.scopes.some(scope => typeof scope !== 'string' || !/^[\x21\x23-\x5b\x5d-\x7e]{1,256}$/.test(scope))) fail();
   }

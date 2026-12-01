@@ -146,3 +146,14 @@ test('service turns keep resource ownership without re-registering the Harness w
   assert.deepEqual(calls, [['mcp-fixture', 'read_workspace_file']]);
   assert.equal(record.spec.bindings.tools.length, 3);
 });
+
+test('console OAuth assets preserve public client ID without permitting client secrets', () => {
+  const resources = { mcp_servers: [{ id: 'mcp_fixture', endpoint: 'https://mcp.example.test/mcp',
+    auth_mode: 'oauth', description: 'Cloud API', oauth: { scopes: ['read'], client_id: 'registered-public-client' } }] };
+  const parsed = parseManagedRuntimeManifest(stringify(declaration('codex', resources)),
+    { runtimeName: 'codex', runtimeVersion: 'fixture-1' });
+  assert.equal(managedResourceBindings(parsed.resources).mcpServers[0].oauth.client_id, 'registered-public-client');
+  resources.mcp_servers[0].oauth.client_secret = 'never-inline';
+  assert.throws(() => parseManagedRuntimeManifest(stringify(declaration('codex', resources)),
+    { runtimeName: 'codex', runtimeVersion: 'fixture-1' }));
+});
