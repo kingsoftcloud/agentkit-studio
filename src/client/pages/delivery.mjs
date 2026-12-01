@@ -20,6 +20,9 @@ const STORAGE_HELP = `固定 ${DEPLOYMENT_STORAGE.storageGiB} GiB 持久化云�
 const storageSummary = resources => resources?.storageGiB ? `${resources.storageGiB} GiB · ${DEPLOYMENT_STORAGE.mountPath}` : '临时存储（重建后不保留历史）';
 
 const deploymentCanUpdate = record => ['READY', 'STARTING', 'ACTION_REQUIRED'].includes(record?.state);
+const canUpdateToSelectedBuild = (record, selectedBuild, useRecommendedImage) => deploymentCanUpdate(record) && Boolean(selectedBuild)
+  && (useRecommendedImage || selectedBuild !== record.buildId
+    || (record.state === 'ACTION_REQUIRED' && record.deploymentType === 'ManagedRuntime'));
 const SPEC_GROUPS = [
   ['通用 · CPU / 内存 1:2', [1, 2, 4, 8, 16].map(value => [`${value}:2`, `${value} 核 · ${value * 2} GB`])],
   ['更多内存', [4, 8].flatMap(memoryRatio => [1, 2, 4, 8, 16].map(value => [`${value}:${memoryRatio}`, `${value} 核 · ${value * memoryRatio} GB`]))],
@@ -256,7 +259,7 @@ export function createDeliveryPages({
           h('span', { className: 'ad-value' }, `${DEPLOYMENT_STORAGE.storageGiB} GiB 持久化云盘`,
             h('span', { className: 'ad-value-sub' }, `挂载 ${DEPLOYMENT_STORAGE.mountPath} · 按天计费`))),
         h('div', { className: 'studio-cfoot' },
-          Button({ variant: selectedBuild && hasCurrentBuild && !existing.length && !preview ? 'primary' : 'outline', disabled: busy || blockedCreate || alreadyDeployed || wpsLogin?.inputKey === inputKey || !recordsLoaded || !selectedBuild || (deploymentTarget !== 'new' && (!deploymentCanUpdate(targetRecord) || (!useRecommendedImage && selectedBuild === targetRecord.buildId))), onClick: inspect },
+          Button({ variant: selectedBuild && hasCurrentBuild && !existing.length && !preview ? 'primary' : 'outline', disabled: busy || blockedCreate || alreadyDeployed || wpsLogin?.inputKey === inputKey || !recordsLoaded || !selectedBuild || (deploymentTarget !== 'new' && !canUpdateToSelectedBuild(targetRecord, selectedBuild, useRecommendedImage)), onClick: inspect },
             busy ? '处理中…' : targetRecord ? '检查更新' : '检查部署')),
         wpsLogin?.inputKey === inputKey ? Note({ role: 'status' },
           h('a', { href: wpsLogin.url, target: '_blank', rel: 'noopener noreferrer' }, '打开 WPS 授权页'),
@@ -295,7 +298,7 @@ export function createDeliveryPages({
                 MoreMenu({ id: record.id, open: recordMenu === record.id, onToggle: () => setRecordMenu(recordMenu === record.id ? '' : record.id), onClose: () => setRecordMenu('') },
                   MenuAction({ 'aria-expanded': Boolean(details[record.id]), onClick: () => setDetails(previous => ({ ...previous, [record.id]: !previous[record.id] })) }, details[record.id] ? '收起详情' : '详情'),
                   record.state !== 'DELETED' ? h(Fragment, null,
-                !guidedId && !deploymentsOnly && deploymentCanUpdate(record) && record.agentId === agentId ? MenuAction({ disabled: busy || !selectedBuild || (!useRecommendedImage && selectedBuild === record.buildId), onClick: () => inspectUpdate(record) }, record.state === 'READY' ? '升级到所选版本' : '用所选版本修复') : null,
+                !guidedId && !deploymentsOnly && deploymentCanUpdate(record) && record.agentId === agentId ? MenuAction({ disabled: busy || !canUpdateToSelectedBuild(record, selectedBuild, useRecommendedImage), onClick: () => inspectUpdate(record) }, record.state === 'READY' ? '升级到所选版本' : '用所选版本修复') : null,
                 !guidedId && record.state === 'READY' && (record.versions || []).some(version => version.id !== record.versionId)
                   ? h(Fragment, null,
                     Select({ size: 'sm', className: 'ad-rollback-picker', 'aria-label': '回滚版本 ' + record.agentName, value: rollback[record.id] || '', disabled: busy, onChange: event => setRollback(previous => ({ ...previous, [record.id]: event.target.value })) },

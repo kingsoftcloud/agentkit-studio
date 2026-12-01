@@ -136,7 +136,11 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       ? prepared.plan.managedManifestSha256 === current.plan.managedManifestSha256
         && (prepared.plan.bundleSha256 ?? null) === (current.plan.bundleSha256 ?? null)
       : prepared.plan.bundleSha256 === current.plan.bundleSha256;
-    if (sameContent && prepared.plan.image.image === current.plan.image.image) {
+    // A repair targets the verified serving declaration, which has drifted from the local receipt.
+    const sameVersion = declarative && record.state === 'ACTION_REQUIRED'
+      ? Boolean(readyManagedDeployment(remote, prepared.plan))
+      : sameContent && prepared.plan.image.image === current.plan.image.image;
+    if (sameVersion) {
       throw portableError('DEPLOYMENT_VERSION_UNCHANGED', '所选冻结包和镜像已在运行');
     }
     const previewId = sha256(JSON.stringify([record.id, deploymentVersionId(record), input.rollbackVersionId || null, prepared.plan,
@@ -226,9 +230,13 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
           EnvironmentVariablePatch: { Upsert: environment, Delete: deleted },
         }, { requestId: rollout.requestId });
       } catch (error) {
-        rollout = { ...rollout, status: rollout.status === 'APPLYING' ? 'UNKNOWN' : 'FAILED' };
-        await store.update(id, { rollout, state: rollout.status === 'UNKNOWN' ? 'UPDATE_UNKNOWN' : 'ACTION_REQUIRED', failure: failure(error) });
-        throw portableError(failure(error).code, failure(error).message);
+        const versionRejected = rollout.plan.deploymentType === 'ManagedRuntime'
+          && error?.action === 'UpdateAgent' && error.status === 409 && error.code === 'DEPLOYMENT_PREVIEW_STALE';
+        rollout = { ...rollout, status: rollout.status === 'APPLYING' && !versionRejected ? 'UNKNOWN' : 'FAILED' };
+        const result = failure(error);
+        if (versionRejected) result.message = '云端运行版本已变化，请重新检查部署';
+        await store.update(id, { rollout, state: rollout.status === 'UNKNOWN' ? 'UPDATE_UNKNOWN' : 'ACTION_REQUIRED', failure: result });
+        throw portableError(result.code, result.message);
       }
       return { deploymentId: id, summary: '更新已提交，等待入口版本验证' };
     });

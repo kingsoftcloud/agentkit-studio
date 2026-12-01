@@ -13,6 +13,7 @@ import { createAgentRoutes } from '../src/host/routes/agents.mjs';
 import { createDeploymentStore } from '../src/deployment-store.mjs';
 import { resolveDeploymentCredentials } from '../src/deployment-credentials.mjs';
 import { createDeploymentConversation } from '../src/deployment-conversation.mjs';
+import { AgentEngineError } from '../src/server-client.mjs';
 import { CLOUD_PROVIDER } from '../src/deployment-agents.mjs';
 import { sha256 } from '../src/portable-resources.mjs';
 import { createRuntimeResponsesContract } from '../src/runtime-responses-contract.mjs';
@@ -1130,28 +1131,80 @@ test('managed Native update keeps its instance, uses exact version CAS and waits
     { code: 'DEPLOYMENT_UPDATE_BUNDLED_UNSUPPORTED' });
 });
 
-test('a drifted managed receipt parks itself and can still be repaired in place', async t => {
+test('a drifted managed receipt can restore its original frozen build in place', async t => {
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
   const creation = await f.service.create(f.request); await f.settled(); await f.service.refresh(creation.id);
-  const input = { agentId: f.input.agentId, revision: 3,
-    metadata: { id: f.input.agentId, name: 'Agent', local: true, revision: 3 },
-    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'New behavior' }, bindings: { modelProfileId: 'model' } },
-  };
-  const built = await f.options.build.build({ ...input, bindings: input.spec.bindings });
-  // Someone else moved the cloud declaration after this receipt froze it.
-  const foreign = f.remote.Deployment.ManagedRuntimeConfig.Manifest.replace('You are a helpful assistant.', 'Foreign behavior.');
+  const input = { deploymentId: creation.id, buildId: f.input.buildId };
+  await assert.rejects(() => f.service.prepareUpdate(input), { code: 'DEPLOYMENT_VERSION_UNCHANGED' });
+  const original = f.remote.Deployment.ManagedRuntimeConfig.Manifest;
+  const foreign = original.replace('You are a helpful assistant.', 'Foreign behavior.');
   f.remote.Deployment.ManagedRuntimeConfig = { Manifest: foreign };
   f.remote.Deployment.RuntimeConfig.ManifestSha256 = sha256(foreign);
-  await assert.rejects(() => f.service.prepareUpdate({ deploymentId: creation.id, buildId: built.id }),
-    { code: 'DEPLOYMENT_PROVENANCE_MISMATCH' });
+  f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'v2', ObservedVersionId: 'v2' };
+  await assert.rejects(() => f.service.prepareUpdate(input), { code: 'DEPLOYMENT_PROVENANCE_MISMATCH' });
   assert.equal((await f.service.get(creation.id)).state, 'ACTION_REQUIRED');
-  // The repair preview is the only path that may write the frozen declaration back.
-  const preview = await f.service.prepareUpdate({ deploymentId: creation.id, buildId: built.id });
+
+  const preview = await f.service.prepareUpdate(input);
   assert.equal(preview.deploymentId, creation.id);
-  assert.equal(preview.buildId, built.id);
+  assert.equal(preview.buildId, f.input.buildId);
   assert.equal((await f.service.applyUpdate({ ...preview, idempotencyKey: 'managed-native-repair' })).state, 'UPDATING');
   await f.settled();
-  assert.equal((await f.service.refresh(creation.id)).buildId, built.id);
+  const ready = await f.service.refresh(creation.id);
+  const updates = f.calls.filter(([action]) => action === 'update');
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0][1].ExpectedVersionId, 'v2');
+  assert.equal(f.remote.Deployment.ManagedRuntimeConfig.Manifest, original);
+  assert.equal(f.remote.DeploymentState.ObservedVersionId, 'v3');
+  assert.equal(ready.state, 'READY');
+  assert.equal(ready.buildId, f.input.buildId);
+});
+
+test('only a definitive ManagedRuntime version rejection allows a new deployment attempt', async t => {
+  for (const code of ['DEPLOYMENT_PREVIEW_STALE', 'SERVER_ACTION_FAILED']) {
+    await t.test(code, async t => {
+      const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+      const creation = await f.service.create(f.request); await f.settled(); await f.service.refresh(creation.id);
+      const { agentId } = f.input;
+      const bindings = { modelProfileId: 'model' };
+      const built = await f.options.build.build({ agentId, revision: 3, bindings,
+        metadata: { id: agentId, name: 'Agent', local: true, revision: 3 },
+        spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'New behavior' }, bindings } });
+      const input = { deploymentId: creation.id, buildId: built.id };
+      const preview = await f.service.prepareUpdate(input);
+      const request = { ...preview, idempotencyKey: 'managed-native-rejected' };
+      f.access.updateError = new AgentEngineError(code, 'request rejected', { status: 409, action: 'UpdateAgent' });
+      assert.equal((await f.service.applyUpdate(request)).state, 'UPDATING');
+      await f.settled();
+      const rejected = await f.service.get(creation.id);
+      const writes = () => f.calls.filter(([action]) => action === 'update').map(([, patch]) => patch);
+      assert.equal(rejected.failure.code, code);
+      assert.equal(writes().length, 1);
+      assert.equal((await f.service.applyUpdate(request)).state, rejected.state);
+      assert.equal(writes().length, 1);
+
+      if (code === 'SERVER_ACTION_FAILED') {
+        assert.equal(rejected.state, 'UPDATE_UNKNOWN');
+        assert.equal(rejected.rollout.status, 'UNKNOWN');
+        assert.equal((await f.service.refresh(creation.id)).state, 'UPDATE_UNKNOWN');
+        await assert.rejects(() => f.service.prepareUpdate(input), { code: 'DEPLOYMENT_UPDATE_UNAVAILABLE' });
+        return;
+      }
+
+      assert.equal(rejected.state, 'ACTION_REQUIRED');
+      assert.equal(rejected.rollout.status, 'FAILED');
+      assert.equal(rejected.failure.message, '云端运行版本已变化，请重新检查部署');
+      f.access.updateError = null;
+      f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'v2', ObservedVersionId: 'v2' };
+      await assert.rejects(() => f.service.prepareUpdate({ ...input, buildId: f.input.buildId }), { code: 'DEPLOYMENT_VERSION_UNCHANGED' });
+      const retry = await f.service.prepareUpdate(input);
+      assert.notEqual(retry.previewId, preview.previewId);
+      await f.service.applyUpdate({ ...retry, idempotencyKey: 'managed-native-rechecked' });
+      await f.settled();
+      assert.deepEqual(writes().map(patch => patch.ExpectedVersionId), ['v1', 'v2']);
+      assert.notEqual(writes()[0].ClientToken, writes()[1].ClientToken);
+      assert.equal((await f.service.refresh(creation.id)).state, 'READY');
+    });
+  }
 });
 
 test('a scope drift names the field that changed', async t => {

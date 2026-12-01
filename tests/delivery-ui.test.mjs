@@ -363,6 +363,35 @@ test('Delivery keeps the deployment selected on the Cloud Agent card', async () 
   assert.equal(ui.field('部署目标').props.value, 'older');
 });
 
+test('Delivery can recheck the original build when a managed deployment needs repair', async () => {
+  const choices = [
+    { state: 'ACTION_REQUIRED', deploymentType: 'ManagedRuntime', allowed: true },
+    { state: 'ACTION_REQUIRED', deploymentType: 'Container', allowed: false },
+    { state: 'READY', deploymentType: 'ManagedRuntime', allowed: false },
+  ];
+  for (const { state, deploymentType, allowed } of choices) {
+    const ui = harness();
+    ui.rows.push({ id: 'target', agentId: 'a', cloudAgentId: 'ar-target', state, deploymentType, buildId: 'build-a' });
+    ui.api.prepareDeploymentUpdate = async request => {
+      ui.calls.push(['prepare-update', request]);
+      return preview({ ...request, resources: { cpu: 2, memoryGiB: 4 } });
+    };
+    await ui.settle();
+    ui.field('使用推荐运行镜像').props.onChange({ target: { checked: false } });
+    await ui.settle();
+    const check = ui.button('检查更新');
+    const menu = ui.menuItem(state === 'READY' ? '升级到所选版本' : '用所选版本修复');
+    assert.equal(check.props.disabled, !allowed);
+    assert.equal(menu.props.disabled, !allowed);
+    if (allowed) {
+      await check.props.onClick(); await ui.settle();
+      await menu.props.onSelect(); await ui.settle();
+      const expected = ['prepare-update', { deploymentId: 'target', buildId: 'build-a', useRecommendedImage: false }];
+      assert.deepEqual(ui.calls, [expected, expected]);
+    }
+  }
+});
+
 test('focused delivery of a build waits for an explicit choice among existing instances', async () => {
   const ui = harness('CloudDeploymentPanel', { agentId: 'a', selectedBuild: 'build-pinned', requireTargetSelection: true });
   for (const id of ['first', 'second']) ui.rows.push({ id, agentId: 'a', cloudAgentId: `ar-${id}`, state: 'READY' });
