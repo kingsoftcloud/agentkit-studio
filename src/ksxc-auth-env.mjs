@@ -14,6 +14,8 @@ export const KSXC_ORIGIN_CHANGE_FAILURE = Object.freeze({
 });
 
 function ksxcGatewayOrigin(value) {
+  // This is the Server-to-enterprise model gateway, which can use private HTTP.
+  // The WPS approval URL and the managed Host-to-Server URL have separate policies.
   if (typeof value !== 'string' || !/^https?:\/\/[^\s/?#@\\]+\/?$/i.test(value)) return null;
   try {
     const url = new URL(value);
@@ -68,7 +70,12 @@ export function ksxcAuthEnvironment(input, { required = true } = {}) {
 }
 
 export function ksxcAuthPatch(input, configured) {
-  if (input?.clear === true) return { Delete: [TOKEN] };
+  if (input?.clear === true) {
+    if (input.token || input.baseUrl || input.companyCode) {
+      throw Object.assign(new Error('清除 KSXC 环境变量时请勿同时填写新值。'), { code: 'KSXC_AUTH_CLEAR_CONFLICT', status: 400 });
+    }
+    return { Delete: [TOKEN, BASE_URL, COMPANY] };
+  }
   const Upsert = ksxcAuthEnvironment(input, { required: !configured });
   if (!Upsert.length) throw Object.assign(new Error('请输入要更新的 KSXC 环境变量。'), { code: 'KSXC_AUTH_UPDATE_EMPTY', status: 400 });
   return { Upsert };
