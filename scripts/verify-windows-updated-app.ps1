@@ -83,6 +83,21 @@ if(-not $skill -or $skill.Current.IsOffscreen) {throw 'Updated Skill tab is unav
 $bounds=$skill.Current.BoundingRectangle
 [UpdatedStudioWindow]::Click($app.MainWindowHandle,$bounds.X+$bounds.Width/2,$bounds.Y+$bounds.Height/2)
 $sourceCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'Skill 来源')
+# Recent Studio releases open the catalog first. The source filter belongs to
+# the installed view. Older baselines already land on that view.
+$installedCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'已安装 / 已连接')
+$resourceDeadline=(Get-Date).AddSeconds(60)
+do {
+ $installed=$element.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$installedCondition)
+ $source=$element.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$sourceCondition)
+ if(($installed -and -not $installed.Current.IsOffscreen) -or ($source -and -not $source.Current.IsOffscreen)) {break}
+ Start-Sleep -Milliseconds 500
+} while((Get-Date) -lt $resourceDeadline)
+if($installed -and -not $installed.Current.IsOffscreen -and (-not $source -or $source.Current.IsOffscreen)) {
+ $bounds=$installed.Current.BoundingRectangle
+ [UpdatedStudioWindow]::Click($app.MainWindowHandle,$bounds.X+$bounds.Width/2,$bounds.Y+$bounds.Height/2)
+}
+$resourceDeadline=(Get-Date).AddSeconds(60)
 do {
  $source=$element.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$sourceCondition)
  if($source -and -not $source.Current.IsOffscreen) {break}
