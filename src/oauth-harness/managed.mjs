@@ -72,10 +72,10 @@ export class ManagedOAuth {
         if(resolved.error) throw resolved.error;
         const result=await this.executePending(context);
         context.continuation={native:context.native,result,callId:context.call.callId};
-        // DSH repairs an interrupted tool with an UNKNOWN result. If its first
+        // Session runtimes repair an interrupted tool with an UNKNOWN result. If their first
         // continuation call retries that exact operation, return our durable
         // result instead of dispatching the completed external operation again.
-        if (this.runtime.identity.runtimeName === 'dsh-native')
+        if (['dsh-native', 'harness'].includes(this.runtime.identity.runtimeName))
           context.recoveredCall = {binding:context.binding,args:context.call.args,result};
         context.phase='continuing'; this.save(context);
       }
