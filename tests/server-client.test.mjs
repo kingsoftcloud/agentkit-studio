@@ -151,6 +151,37 @@ test('UpdateAgent maps only a structured ManagedRuntime version rejection to a s
   }
 });
 
+test('deployment verification Actions stay scoped to the Node Agent client', async () => {
+  const calls = [];
+  let versionRejected = false;
+  const options = {
+    configuration: configuration({ cloudServerUrl: 'http://127.0.0.1:8789', cloudServiceToken: 'local-token' }),
+    fetchImpl: async (url, init) => {
+      calls.push([url.pathname, JSON.parse(init.body), init.headers.Authorization]);
+      if (versionRejected) return Response.json({ Code: 409, ReasonCode: 'DEPLOYMENT_VERIFICATION_TARGET_CHANGED', Message: 'private detail' });
+      return Response.json({ Code: 0, Data: { Contract: 'agentengine.studio-deployment-verification/v1', Items: [] } });
+    },
+  };
+  const agentId = 'ar-verify';
+  const scoped = createAgentEngineDeploymentClient(options).forAgent(agentId).verifications;
+  const input = { VersionId: 'platform-version', ManifestSha256: 'a'.repeat(64),
+    ClientToken: 'verification-token', Input: 'test', ExpectedOutput: 'ok' };
+  await assert.rejects(() => createAgentEngineClient(options).action('CreateDeploymentVerification', { ...input, AgentId: agentId }),
+    { code: 'ACTION_NOT_ALLOWED' });
+  assert.throws(() => scoped.create({ ...input, AgentId: 'ar-other' }), { code: 'DEPLOYMENT_AGENT_MISMATCH' });
+  await scoped.list();
+  await scoped.create(input);
+  assert.deepEqual(calls, [
+    ['/agentengine/api/v1/ListDeploymentVerifications', { Limit: 30, AgentId: agentId }, 'Bearer local-token'],
+    ['/agentengine/api/v1/CreateDeploymentVerification', { ...input, AgentId: agentId }, 'Bearer local-token'],
+  ]);
+  versionRejected = true;
+  await assert.rejects(() => scoped.create(input), {
+    code: 'DEPLOYMENT_VERIFICATION_TARGET_CHANGED', status: 409, action: 'CreateDeploymentVerification',
+    message: '目标部署版本已变化，请刷新后重新验证',
+  });
+});
+
 test('runtime endpoint injection rejects malformed origins and the public origin before any request', () => {
   const credentialOrigin = new URL('http://kop.test');
   credentialOrigin.username = 'fixture-user';

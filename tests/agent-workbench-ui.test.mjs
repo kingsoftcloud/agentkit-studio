@@ -17,7 +17,7 @@ const targetB = { id: 'dep_b', agentId: localId, cloudAgentId: 'ar-cloud-b', env
 const cloud = target => ({ metadata: { id: target.cloudAgentId, name: '云端工单助手', revision: 1, status: 'RUNNING' }, spec: { runtime: { type: 'codex' } } });
 const frozen = { metadata: { id: localId, revision: 2 }, spec: { instructions: { system: '冻结版本文本' } } };
 
-function harness(initialAgent, agentWorkbench, extraProps) {
+function harness(initialAgent, agentWorkbench, extraProps, hostMethods = {}) {
   const state = [];
   const effects = [];
   const pendingEffects = [];
@@ -46,7 +46,7 @@ function harness(initialAgent, agentWorkbench, extraProps) {
   const Page = createAgentWorkbenchPage({
     ui: { React: { createElement, useEffect, useMemo: factory => factory(), useRef: value => useState({ current: value })[0], useState }, EmptyState: 'empty', StudioSubnav: 'nav', StudioPageTabs: 'tabs',
       DeliveryPage: 'delivery', ObservabilityPage: 'observability', AutomationPage: 'automation', ResourceDialog: 'dialog', RUNTIME_LABELS: {}, DEPLOYMENT_LABELS: {} },
-    window: {}, hostRemote: { agentWorkbench },
+    window: {}, hostRemote: { agentWorkbench, ...hostMethods },
     actions: { bindAgent: async args => calls.bound.push(args) },
   });
   async function settle() {
@@ -216,6 +216,17 @@ test('switching cloud targets suppresses the previous target and focuses the exa
   await ui.settle();
   assert.ok(ui.text('当前云端定义'));
   assert.equal(ui.find('delivery'), undefined);
+});
+
+test('cloud version management exposes business evidence even with no local deployment receipt', async () => {
+  const agent = { ...cloud(targetA), managedRuntime: true, spec: { runtime: { type: 'dsh-native' } } };
+  const ui = harness(agent, async () => ({ deployments: [], cloudAgent: agent, cloudStatus: 'available' }),
+    { initialTab: 'versions' }, { cloudDeploymentVerifications: async () => { throw Error('must wait for explicit open'); } });
+  await ui.settle();
+  assert.equal(ui.find('delivery'), undefined);
+  const empty = ui.nodes().find(node => node.props.title === '暂无可读取的 Studio 部署版本');
+  assert.equal(empty.props.action.props.cloudAgentId, targetA.cloudAgentId);
+  assert.equal(empty.props.action.props.record, undefined);
 });
 
 test('ambiguous or unknown cloud state does not imply publication or enable cloud observations', async () => {

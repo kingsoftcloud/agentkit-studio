@@ -349,6 +349,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         applyDeploymentUpdate: payload => studioBridgeOperation('deployments/applyUpdate', payload),
         verifyDeployment: (payload, signal) => studioBridgeOperation('deployments/verify', payload, signal),
         deploymentVerifications: (deploymentId, signal) => studioBridgeOperation('deployments/verifications', { deploymentId }, signal),
+        cloudDeploymentVerifications: (cloudAgentId, signal) => studioBridgeOperation('deployments/cloudVerifications', { cloudAgentId }, signal),
         prepareDeployment: payload => studioBridgeOperation('deployments/prepare', payload),
         refreshDeployment: deploymentId => studioBridgeOperation('deployments/refresh', { deploymentId }),
         repairDeploymentAccess: deploymentId => studioBridgeOperation('deployments/repairAccess', { deploymentId }),

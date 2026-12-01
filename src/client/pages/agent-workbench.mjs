@@ -5,6 +5,7 @@ import { createAgentBuildComparison } from './agent-build-comparison.mjs';
 import { createAgentWorkbenchContext } from './agent-workbench-context.mjs';
 import { createCloudDraftRestore } from './cloud-draft-restore.mjs';
 import { createCloudSessionTurns } from './cloud-session-turns.mjs';
+import { createDeploymentVerificationPanel } from './deployment-verification.mjs';
 
 const localTabs = [
   { id: 'define', label: '定义' }, { id: 'delivery', label: '发布' }, { id: 'local-run', label: '本地运行' }, { id: 'context', label: '上下文' },
@@ -32,6 +33,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
   const AgentWorkbenchContext = createAgentWorkbenchContext({ ui, hostRemote });
   const CloudDraftRestore = createCloudDraftRestore({ ui, hostRemote });
   const CloudSessionTurns = createCloudSessionTurns({ ui, hostRemote });
+  const DeploymentVerification = ResourceDialog && hostRemote.cloudDeploymentVerifications
+    ? createDeploymentVerificationPanel({ ui, hostRemote }) : null;
   const deliveryIntents = new Map();
 
   const facts = rows => h('dl', { className: 'ak-workbench-facts' }, rows.filter(([, value]) => value !== undefined && value !== null && value !== '')
@@ -270,6 +273,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
       && hostRemote.previewCloudDraftRestore && hostRemote.restoreCloudDraft
       ? h(CloudDraftRestore, { key: `${cloudId}:${targetId}`, cloudAgentId: cloudId, deploymentId: targetId, onRestored }) : null;
     const showCloudSessionTurns = hostRemote.cloudSessions && hostRemote.cloudTurns;
+    const cloudVerifications = DeploymentVerification && cloudId && cloud.managedRuntime && runtime === 'dsh-native'
+      ? h(DeploymentVerification, { key: cloudId, cloudAgentId: cloudId }) : null;
 
     let body;
     if (view === 'local') {
@@ -305,7 +310,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
         versionTab === 'deployments'
           ? targetId && cloudId && ownerId
             ? h(DeliveryPage, { focus: cloudDelivery, embedded: true, mode: 'deployments' })
-            : cloudId ? h(EmptyState, { title: '暂无可读取的 Studio 部署版本' }) : cloudEmpty
+            : cloudId ? h(EmptyState, { title: '暂无可读取的 Studio 部署版本', action: cloudVerifications }) : cloudEmpty
           : cloud ? h('div', { className: 'ak-workbench-sections' },
             Section({ title: frozen ? '部署使用的冻结定义' : '当前云端定义', className: 'ak-workbench-card ak-workbench-version-summary',
               action: frozen && local ? h(AgentBuildComparison, { agent: local, selectedBuildId: target?.buildId }) : null }, cloudFacts),

@@ -76,6 +76,43 @@ test('business verification submits the selected deployment version once and ret
   assert.equal(view.elements().some(node => node.children.some(child => typeof child === 'string' && child.includes('当前版本 ·'))), false);
 });
 
+test('cloud-only Agent verification history reads the exact Agent and never offers a write', async () => {
+  const cloudAgentId = 'ar-selected';
+  const row = { id: 'verification', cloudAgentId, source: 'cloud', status: 'passed', current: true,
+    versionId: 'platform-v2', createdAt: '2026-12-02T02:10:38.731Z', runId: 'verified-run' };
+  const reads = [];
+  const view = mount(createDeploymentVerificationPanel, {
+    cloudDeploymentVerifications: async id => {
+      reads.push(id);
+      return { cloudAvailable: true, items: [row, { ...row, id: 'other', cloudAgentId: 'ar-other', runId: 'other-run' }] };
+    },
+  }, { cloudAgentId });
+  await view.settle();
+  await view.button('业务验证').props.onClick(); await view.settle();
+  assert.deepEqual(reads, [cloudAgentId]);
+  assert.equal(view.contains('verified-run'), true);
+  assert.equal(view.contains('other-run'), false);
+  assert.equal(view.button('开始一次验证'), undefined);
+  assert.equal(view.elements().some(node => node.type === 'form'), false);
+});
+
+test('unavailable cloud verification still shows local history and requires a refresh before submitting', async () => {
+  const record = { id: 'dep-selected', cloudAgentId: 'ar-selected', buildId: 'build-selected', versionId: 'local-v2' };
+  const view = mount(createDeploymentVerificationPanel, {
+    deploymentVerifications: async () => ({ cloudUnavailable: true, items: [{
+      id: 'verify-local', deploymentId: record.id, cloudAgentId: record.cloudAgentId, status: 'passed', runId: 'local-run',
+    }] }),
+    verifyDeployment: () => { throw Error('must not submit'); },
+  }, { record });
+  await view.settle();
+  await view.button('业务验证').props.onClick(); await view.settle();
+  for (const field of view.elements().filter(node => node.type === 'textarea')) field.props.onChange({ target: { value: '测试' } });
+  await view.settle();
+  assert.equal(view.contains('local-run'), true);
+  assert.equal(view.contains('暂无法读取云端验证记录，请刷新后重试。'), true);
+  assert.equal(view.button('开始一次验证').props.disabled, true);
+});
+
 test('cloud runs list each page’s latest Turn first and search only loaded Session and Turn IDs', async () => {
   const agentId = 'ar-cloud-123';
   const scopes = [], copied = [];

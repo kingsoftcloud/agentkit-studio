@@ -633,6 +633,6 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     return { ...candidate, proof };
   }
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, remove, agents, get: async id => publicRecord(await owned(id)),
-    workbenchReceipts, workbenchScope, draftRestoreSource, verify: verification.verify, verifications: verification.list,
+    workbenchReceipts, workbenchScope, draftRestoreSource, verify: verification.verify, verifications: verification.list, cloudVerifications: verification.cloudList,
     list: async () => ({ items: (await store.list()).map(publicRecord) }) };
 }

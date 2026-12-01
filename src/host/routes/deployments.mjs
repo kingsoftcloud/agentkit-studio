@@ -22,6 +22,7 @@ export function createDeploymentRoutes({ deployments }) {
             const service = await deployments();
             if (action === 'verify') return { ok: true, value: await service.verify(payload, signal) };
             if (action === 'verifications') return { ok: true, value: await service.verifications(payload?.deploymentId, signal) };
+            if (action === 'cloudVerifications') return { ok: true, value: await service.cloudVerifications(payload?.cloudAgentId, signal) };
             const value = await service[action](['prepare', 'create', 'prepareUpdate', 'applyUpdate'].includes(action) ? payload : String(payload?.deploymentId || ''));
             return { ok: true, value };
         }
