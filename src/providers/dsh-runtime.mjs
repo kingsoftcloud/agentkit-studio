@@ -11,6 +11,7 @@ import { nativeCodexUsage } from './codex-usage.mjs';
 import { prepareLocalResourceContext, writeBoundMemory } from '../local-runtime.mjs';
 import { studioCodexReasoningWire } from '../model-reasoning.mjs';
 import { readSse } from '../sse.mjs';
+import { streamDshLocalResponse } from './dsh-local-response.mjs';
 import { CODEX_PROVIDER } from './codex-models.mjs';
 import { HARNESS_SERVICE_MODEL_PROVIDER, NATIVE_ENGINE_EVENT, NATIVE_ENGINE_TEXT, NATIVE_ENGINE_TOOL_DRAFT, resolveWorkspaceHarnessModel } from './native-engine-runtime.mjs';
 import { dshModelFailure } from '../model-failure.mjs';
@@ -289,39 +290,6 @@ async function* codexFrames(codexRuntime, options, onChunk, toolRecorder, record
   yield* finishBlocks(state);
 }
 
-function createAsyncQueue() {
-  const values = [];
-  const waiters = [];
-  let closed = false;
-  let failure;
-  return {
-    push(value) {
-      if (closed) return;
-      const waiter = waiters.shift();
-      if (waiter) waiter.resolve({ value, done: false });
-      else values.push(value);
-    },
-    close() {
-      if (closed) return;
-      closed = true;
-      while (waiters.length) waiters.shift().resolve({ value: undefined, done: true });
-    },
-    fail(error) {
-      if (closed) return;
-      closed = true;
-      failure = error;
-      while (waiters.length) waiters.shift().reject(error);
-    },
-    async next() {
-      if (values.length) return { value: values.shift(), done: false };
-      if (failure) throw failure;
-      if (closed) return { value: undefined, done: true };
-      return new Promise((resolve, reject) => waiters.push({ resolve, reject }));
-    },
-    [Symbol.asyncIterator]() { return this; },
-  };
-}
-
 function parseLocalRecord(record, state) {
   const line = String(record).split(/\r?\n/).find(item => item.startsWith('data:'));
   if (!line) return [];
@@ -366,71 +334,9 @@ function parseLocalRecord(record, state) {
   return [];
 }
 
-async function* localFrames(handler, payload, context = {}) {
-  const requestBody = Buffer.from(JSON.stringify(payload));
-  const queue = createAsyncQueue();
-  const consumer = new AbortController();
-  const signal = context.signal ? AbortSignal.any([context.signal, consumer.signal]) : consumer.signal;
-  const responseChunks = [];
-  const request = {
-    async *[Symbol.asyncIterator]() { yield requestBody; },
-  };
-  const response = {
-    headersSent: false,
-    writableEnded: false,
-    statusCode: 200,
-    writeHead(status) { this.headersSent = true; this.statusCode = status; },
-    write(chunk) {
-      const value = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
-      if (this.statusCode >= 400) responseChunks.push(value);
-      queue.push(value);
-      return true;
-    },
-    end(chunk = '') { if (chunk) this.write(chunk); this.writableEnded = true; queue.close(); },
-  };
-  const handlerPromise = Promise.resolve().then(() => handler(request, response, { ...context, signal })).catch(error => {
-    queue.fail(error);
-    throw error;
-  });
-  // The consumer can return before the local handler settles.
-  void handlerPromise.catch(() => {});
+function localFrames(handler, payload, context) {
   const state = createChunkState();
-  let buffer = '';
-  try {
-    for await (const chunk of queue) {
-      buffer += chunk;
-      let split = buffer.indexOf('\n\n');
-      while (split >= 0) {
-        const record = buffer.slice(0, split);
-        buffer = buffer.slice(split + 2);
-        yield* parseLocalRecord(record, state);
-        split = buffer.indexOf('\n\n');
-      }
-    }
-    if (buffer.trim()) yield* parseLocalRecord(buffer, state);
-    await handlerPromise;
-    if (response.statusCode >= 400) {
-      let detail;
-      try { detail = JSON.parse(responseChunks.join(''))?.error; } catch { detail = undefined; }
-      const error = new Error(detail?.message || `Studio local runtime failed (${response.statusCode})`);
-      error.code = detail?.code || 'STUDIO_LOCAL_RUNTIME_FAILED';
-      throw error;
-    }
-  } catch (error) {
-    await handlerPromise.catch(() => {});
-    if (response.statusCode >= 400) {
-      const detail = String(error?.message || 'Studio local runtime failed');
-      const wrapped = new Error(detail);
-      wrapped.code = error?.code || 'STUDIO_LOCAL_RUNTIME_FAILED';
-      throw wrapped;
-    }
-    throw error;
-  } finally {
-    if (!response.writableEnded) {
-      queue.close();
-      consumer.abort();
-    }
-  }
+  return streamDshLocalResponse(handler, payload, context, record => parseLocalRecord(record, state));
 }
 
 export async function* cloudFrames(body, signal, { onEvent, runtime } = {}) {
