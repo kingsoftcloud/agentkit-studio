@@ -2,7 +2,7 @@
 import { ksxcAgentPreference } from './host/services/ksxc.mjs';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { stringify } from 'yaml';
-import { createDeploymentStore } from './deployment-store.mjs';
+import { createDeploymentStore, deploymentIdForRequest } from './deployment-store.mjs';
 import { createDeploymentImages } from './deployment-images.mjs';
 import { createKs3BundleStore, ks3BundleEndpoint, planKs3BundleUpload } from './ks3-bundle-store.mjs';
 import { createContainerDeploymentEnvironment } from './container-deployment-env.mjs';
@@ -25,6 +25,9 @@ import { loadCloudReleaseHistory } from './host/services/studio-release-history.
 
 const cloudId = value => /^ar-(?!local-)[A-Za-z0-9-]+$/.test(value || '');
 const rollbackReleaseId = value => typeof value === 'string' && /^[A-Za-z0-9-]{1,36}$/.test(value);
+const candidateAttempt = record => record?.plan.formalCandidateAttempt ?? 0;
+const candidateRetryUnavailable = () => portableError('DEPLOYMENT_CANDIDATE_RETRY_UNAVAILABLE',
+  '无法确认该失败候选尚未发出创建请求，或已有新的部署尝试，请刷新并核对部署记录');
 const rollbackUnavailable = () => portableError('DEPLOYMENT_ROLLBACK_SOURCE_UNAVAILABLE', '无法核对所选历史发布的冻结定义与云端范围');
 const untrustedTls = error => [error, error?.cause, error?.cause?.cause].some(value => /^(?:CERT_|ERR_TLS_|UNABLE_TO_(?:GET|VERIFY)_|SELF_SIGNED_CERT|DEPTH_ZERO_SELF_SIGNED_CERT)/.test(value?.code || ''));
 // Status polling is a read path. A dropped connection, DNS hiccup or 5xx from
@@ -196,7 +199,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
   client, operations, fetchImpl = fetch, env = process.env, storageFactory = createKs3BundleStore, ksxcAuthDrafts, serverClientPromise, agentStorePromise }) {
   const previewKey = randomBytes(32);
   const store = createDeploymentStore({ storeDir }), images = createDeploymentImages({ client, configuration });
-  const active = new Map(), locks = new Map();
+  const active = new Map(), locks = new Map(), admitting = new Map();
   function exclusive(id, work) {
     const next = (locks.get(id) || Promise.resolve()).then(work, work), settled = next.catch(() => {});
     locks.set(id, settled);
@@ -227,6 +230,14 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
   }
   async function confirmsRestoredReleaseParent({ agentId, logicalAgentId, scope, history }, signal) {
     return confirmsRestoredRelease(await localReleaseSource(agentId), agentId, logicalAgentId, scope, history, signal);
+  }
+  async function canRetryBeforeCreate(record) {
+    return Boolean(record?.plan.formalReleaseLogicalAgentId && record.state === 'FAILED' && !record.cloudAgentId
+      && await store.canFenceCreate(record.id));
+  }
+  async function deploymentRecordView(record) {
+    const retryable = await canRetryBeforeCreate(record).catch(() => false);
+    return { ...publicRecord(record), ...(retryable ? { canRetryBeforeCreate: true } : {}) };
   }
   async function formalCandidateScope(logicalAgentId, plan, inspectedRollback) {
     if (!cloudId(logicalAgentId) || plan.deploymentType !== 'ManagedRuntime' || plan.runtime !== 'dsh-native' || !plan.authoringDefinitionSha256) {
@@ -261,11 +272,22 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
         || rollback.effectiveGeneration !== history.generation) throw rollbackUnavailable();
       requireRollbackChange(rollback, history);
     } else if (!receipt && !await confirmsRestoredRelease(source, plan.agentId, logicalAgentId, scope, history).catch(() => false)) throw scopeChanged();
-    const retired = records.filter(record => sameOwner(record) && record.state === 'DELETED'
+    const lineage = records.filter(record => sameOwner(record)
       && record.plan.formalReleaseLogicalAgentId === logicalAgentId && record.plan.buildId === plan.buildId
       && record.plan.rollbackToReleaseId === plan.rollbackToReleaseId
-      && record.plan.formalReleaseBaseId === history.effectiveReleaseId).length;
-    return { formalReleaseLogicalAgentId: logicalAgentId, formalReleaseBaseId: history.effectiveReleaseId, formalCandidateAttempt: retired };
+      && record.plan.formalReleaseBaseId === history.effectiveReleaseId);
+    const latest = lineage.sort((a, b) => candidateAttempt(b) - candidateAttempt(a))[0];
+    const scopeFields = { formalReleaseLogicalAgentId: logicalAgentId, formalReleaseBaseId: history.effectiveReleaseId };
+    if (plan.retryDeploymentId) {
+      const prior = lineage.find(record => record.id === plan.retryDeploymentId);
+      if (!await canRetryBeforeCreate(prior)
+        || (latest !== prior && (latest?.plan.retryDeploymentId !== prior.id || candidateAttempt(latest) !== candidateAttempt(prior) + 1))) {
+        throw candidateRetryUnavailable();
+      }
+      return { ...scopeFields, formalCandidateAttempt: candidateAttempt(prior) + 1, retryDeploymentId: prior.id };
+    }
+    return { ...scopeFields, formalCandidateAttempt: candidateAttempt(latest) + Number(latest?.state === 'DELETED'),
+      ...(latest?.state !== 'DELETED' && latest?.plan.retryDeploymentId ? { retryDeploymentId: latest.plan.retryDeploymentId } : {}) };
   }
   async function assemble(input, prepareBundle = false, { creating = false, declarativeOnly = false } = {}) {
     const agentId = String(input?.agentId || ''), buildId = String(input?.buildId || '');
@@ -338,6 +360,11 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       identity: { kind: identity.kind, accountId: identity.accountId, userUuid: identity.userUuid, userName: identity.userName },
       resourceCounts: managedDelivery?.resourceCounts || { models: manifest.resources.profiles.length, mcps: manifest.resources.mcps.length, skills: manifest.resources.skills.length, remote: manifest.resources.remote.length },
       bundleRequired, ...(rollback && { rollbackToReleaseId: rollback.source.releaseId, rollbackManifestSha256: rollback.source.manifestSha256 }) };
+    if (input.retryDeploymentId !== undefined) {
+      if (typeof input.retryDeploymentId !== 'string' || !/^dep_[a-f0-9]{32}$/.test(input.retryDeploymentId)
+        || input.formalReleaseLogicalAgentId === undefined) throw candidateRetryUnavailable();
+      plan.retryDeploymentId = input.retryDeploymentId;
+    }
     if (input.formalReleaseLogicalAgentId !== undefined) {
       if (!creating) throw portableError('DEPLOYMENT_CANDIDATE_INVALID', '候选发布需要独立部署');
       Object.assign(plan, await formalCandidateScope(input.formalReleaseLogicalAgentId, plan, rollback));
@@ -425,6 +452,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     }
   }
   async function advance(record, prepared) {
+    if ((await store.get(record.id))?.state !== 'PREPARED') return;
     try {
       const identity = await client.inspectIdentity({ forceRefresh: true });
       if (identity.kind !== 'subaccount' || identity.userUuid !== record.plan.identity.userUuid || identity.accountId !== record.plan.identity.accountId) {
@@ -496,6 +524,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
   async function create(input) {
     const prepared = await assemble(input, false, { creating: true });
     if (input.previewId !== prepared.fingerprint) throw portableError('DEPLOYMENT_PREVIEW_STALE', '部署版本、身份或环境已变化，请重新检查后确认');
+    if (prepared.plan.retryDeploymentId && !await store.fenceCreateForRetry(prepared.plan.retryDeploymentId)) throw candidateRetryUnavailable();
     const { formalReleaseLogicalAgentId, formalReleaseBaseId, formalCandidateAttempt, credentialScope, agentId, buildId, rollbackToReleaseId } = prepared.plan;
     const requestKey = formalReleaseLogicalAgentId
       ? 'studio-candidate-' + sha256(JSON.stringify([credentialScope, agentId, buildId, formalReleaseLogicalAgentId,
@@ -503,12 +532,20 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       : input.idempotencyKey;
     const nameSuffix = sha256(String(requestKey || '')).slice(0, 12);
     const plan = { ...prepared.plan, name: `studio-${prepared.plan.runtime}-${nameSuffix}` };
-    const { record, created } = await store.create(plan, requestKey);
-    if (created || record.state === 'PREPARED') {
-      await operations.submit({ kind: 'deployment', resourceId: plan.agentId, idempotencyKey: `deploy-${record.id}`, requestFingerprint: record.fingerprint,
-        metadata: { deploymentId: record.id, agentName: plan.agentName, revision: plan.revision }, runner: () => advance(record, prepared) });
+    const id = deploymentIdForRequest(requestKey);
+    admitting.set(id, (admitting.get(id) ?? 0) + 1);
+    try {
+      const { record, created } = await store.create(plan, requestKey);
+      if (created || record.state === 'PREPARED') {
+        await operations.submit({ kind: 'deployment', resourceId: plan.agentId, idempotencyKey: `deploy-${record.id}`, requestFingerprint: record.fingerprint,
+          metadata: { deploymentId: record.id, agentName: plan.agentName, revision: plan.revision }, runner: () => advance(record, prepared) });
+      }
+      return deploymentRecordView(record);
+    } finally {
+      const remaining = admitting.get(id) - 1;
+      if (remaining) admitting.set(id, remaining);
+      else admitting.delete(id);
     }
-    return publicRecord(record);
   }
   async function refresh(id) {
     if (active.has(id)) return active.get(id);
@@ -525,6 +562,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
   }
   async function refreshState(id) {
     let record = await owned(id);
+    if (record.state === 'PREPARED' && admitting.has(id)) return deploymentRecordView(record);
     if (!record.cloudAgentId && ['PREPARED', 'UPLOADING', 'UPLOADED', 'CREATING'].includes(record.state)) {
       await operations.ready;
       const jobs = await operations.list({ kind: 'deployment', resourceId: record.plan.agentId });
@@ -533,12 +571,12 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
         record = await owned(id);
         if (!record.cloudAgentId && ['PREPARED', 'UPLOADING', 'UPLOADED', 'CREATING'].includes(record.state)) {
           const state = record.state === 'CREATING' ? 'CREATE_UNKNOWN' : record.state === 'UPLOADING' ? 'UPLOAD_UNKNOWN' : 'FAILED';
-          return publicRecord(await store.update(id, { state, failure: { code: 'DEPLOYMENT_CREATE_INTERRUPTED',
-            message: '本机创建流程已中断，请在运行中心核对云端结果；不会重复创建实例' } }));
+          return deploymentRecordView(await store.update(id, { state, failure: { code: 'DEPLOYMENT_CREATE_INTERRUPTED',
+            message: '本机创建流程已中断，请在 Agent 发布页的「云端实例」核对部署状态' } }));
         }
       }
     }
-    if (!record.cloudAgentId || record.state === 'DELETED') return publicRecord(record);
+    if (!record.cloudAgentId || record.state === 'DELETED') return deploymentRecordView(record);
     try {
       const remote = await detail(record), basic = remote.Basic;
       const common = { cloudStatus: String(basic.Status || ''), cloudPhase: String(basic.Phase || ''), readyReplicas: Number(basic.ReadyReplicas || 0), lastCheckedAt: new Date().toISOString(), failure: null };
@@ -682,7 +720,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
   async function reconcile(id) {
     const record = await owned(id);
     if (record.cloudAgentId) return refresh(id);
-    if (!['CREATE_UNKNOWN', 'CREATING'].includes(record.state)) return publicRecord(record);
+    if (!['CREATE_UNKNOWN', 'CREATING'].includes(record.state)) return deploymentRecordView(record);
     const response = await client.findByName(record.plan.name);
     const agents = response.data?.Agents;
     if (!Array.isArray(agents) || Number(response.data?.Total || 0) > agents.length) throw portableError('DEPLOYMENT_CREATE_UNCONFIRMED', '创建记录查询不完整，请保留记录并核对云端结果');
@@ -719,7 +757,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
   }
   async function workbenchReceipts() {
     const [scope, records] = await Promise.all([workbenchScope(), store.list()]);
-    return records.filter(record => record.plan.credentialScope === scope).map(publicRecord);
+    return Promise.all(records.filter(record => record.plan.credentialScope === scope).map(deploymentRecordView));
   }
   async function workbenchReleaseScope(signal, { forceRefresh = false } = {}) {
     const { values } = await configuration.resolve();
@@ -903,9 +941,9 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       throw error;
     }
   }
-  return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, remove, agents, get: async id => publicRecord(await owned(id)),
+  return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, remove, agents, get: async id => deploymentRecordView(await owned(id)),
     workbenchReceipts, workbenchScope, workbenchReleaseScope, confirmsRestoredReleaseParent, draftRestoreSource,
     rollbackSource, previewRollbackSource, releaseDefinition, releaseBuildArchive,
     verify: verification.verify, verifications: verification.list, cloudVerifications: verification.cloudList,
-    list: async () => ({ items: (await store.list()).map(publicRecord) }) };
+    list: async () => ({ items: await Promise.all((await store.list()).map(deploymentRecordView)) }) };
 }

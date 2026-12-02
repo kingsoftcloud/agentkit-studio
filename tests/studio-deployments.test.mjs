@@ -218,6 +218,82 @@ test('formal candidate confirmation is scoped, independent and idempotent across
   assert.equal(f.calls.some(([action]) => action === 'update'), false);
 });
 
+for (const createClaimWon of [false, true]) test(`formal candidate retry preserves its Build and ${createClaimWon ? 'rejects a competing create claim' : 'fences the prior runner'}`, async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  f.control.echoAuthoringBinding = true;
+  const baseline = await f.service.create(f.request);
+  await f.settled();
+  const { cloudAgentId: logical } = await f.service.get(baseline.id);
+  const target = { AgentId: logical, RuntimeId: 'runtime-stable', VersionId: 'v1',
+    ManifestSha256: f.remote.Deployment.RuntimeConfig.ManifestSha256 };
+  const effective = { ReleaseId: 'rel-stable', Generation: 1, Status: 'applied', CreatedAt: '2026-12-01T02:00:00Z',
+    AppliedAt: '2026-12-01T02:01:00Z', Candidate: target, Targets: [{ ...target, Weight: 100 }] };
+  const history = { Contract: 'agentengine.studio-release-history/v1', AgentId: logical, AccountId: '123', Environment: 'pre-online',
+    Generation: 1, EffectiveReleaseId: effective.ReleaseId, PendingReleaseId: null, RouteSubmissionEnabled: true, Releases: [effective] };
+  const candidate = 'ar-cloud-retry-candidate';
+  const candidateCreates = [], jobs = new Map();
+  let identityLost = false;
+  const client = { ...f.options.client,
+    inspectIdentity: () => identityLost ? Promise.resolve({ kind: 'main-account' }) : f.options.client.inspectIdentity(),
+    forAgent: id => id === candidate ? { get: async () => ({ data: { ...f.remote,
+      Basic: { ...f.remote.Basic, AgentId: candidate, Name: candidateCreates[0]?.Name } } }) }
+      : { ...f.options.client.forAgent(id), listReleases: async () => ({ data: history }) },
+    createAgent: async payload => { candidateCreates.push(payload); return { data: { AgentId: candidate } }; },
+  };
+  let queued, finishAdmission;
+  const firstAdmission = new Promise(resolve => { queued = resolve; });
+  const pauseAdmission = new Promise(resolve => { finishAdmission = resolve; });
+  const options = { ...f.options, client, operations: { ready: Promise.resolve(), list: async () => [], async submit(job) {
+    jobs.set(job.metadata.deploymentId, job);
+    if (jobs.size === 1) { queued(job.metadata.deploymentId); await pauseAdmission; }
+  } } };
+  const service = createStudioDeployments(options);
+  const input = { ...f.input, formalReleaseLogicalAgentId: logical };
+  const confirm = async (selected, host = service) => {
+    const preview = await host.prepare(selected);
+    return { ...selected, previewId: preview.previewId, releaseId: preview.releaseId, bundleId: preview.bundleId, bundleUploadId: preview.bundleUploadId };
+  };
+  const initialCreate = service.create(await confirm(input));
+  const initialId = await firstAdmission;
+  try { assert.equal((await service.refresh(initialId)).state, 'PREPARED'); }
+  finally { finishAdmission(); }
+  const initial = await initialCreate;
+  identityLost = true;
+  await assert.rejects(jobs.get(initial.id).runner(), { code: 'CLOUD_SUBACCOUNT_REQUIRED' });
+  identityLost = false;
+  assert.deepEqual([initial.formalCandidateAttempt, (await service.get(initial.id)).state, (await service.get(initial.id)).canRetryBeforeCreate], [0, 'FAILED', true]);
+  assert.equal((await service.workbenchReceipts()).find(record => record.id === initial.id)?.canRetryBeforeCreate, true);
+  assert.equal(candidateCreates.length, 0);
+  const retry = { ...input, retryDeploymentId: initial.id };
+  const retryRequest = await confirm(retry);
+  assert.equal((await service.prepare(retry)).retryDeploymentId, initial.id);
+  const store = createDeploymentStore({ storeDir: join(f.root, 'deployments') });
+  if (createClaimWon) {
+    assert.equal(await store.claim(initial.id, 'create'), true);
+    await assert.rejects(service.create(retryRequest), { code: 'DEPLOYMENT_CANDIDATE_RETRY_UNAVAILABLE' });
+    assert.equal((await service.get(initial.id)).canRetryBeforeCreate, undefined);
+    await store.update(initial.id, { state: 'CREATE_UNKNOWN' });
+    await assert.rejects(service.prepare(retry), { code: 'DEPLOYMENT_CANDIDATE_RETRY_UNAVAILABLE' });
+    assert.equal(jobs.size, 1);
+    assert.equal(candidateCreates.length, 0);
+    return;
+  }
+  const next = await service.create(retryRequest);
+  assert.deepEqual([next.formalCandidateAttempt, next.retryDeploymentId, next.buildId, next.formalReleaseBaseId], [1, initial.id, input.buildId, effective.ReleaseId]);
+  assert.notEqual(next.id, initial.id);
+  assert.equal(await store.claim(initial.id, 'create'), false);
+  assert.equal(candidateCreates.length, 0);
+  await jobs.get(next.id).runner();
+  const restarted = createStudioDeployments(options);
+  const replacement = await restarted.create(await confirm(retry, restarted));
+  assert.equal(replacement.id, next.id);
+  assert.equal(replacement.cloudAgentId, candidate);
+  assert.equal(candidateCreates.length, 1);
+  assert.equal((await restarted.get(initial.id)).state, 'FAILED');
+  await store.update(next.id, { state: 'FAILED' });
+  await assert.rejects(restarted.prepare({ ...input, retryDeploymentId: next.id }), { code: 'DEPLOYMENT_CANDIDATE_RETRY_UNAVAILABLE' });
+});
+
 test('rollback pins the original Build, image and platform manifest when creating a replacement', async t => {
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
   f.control.echoAuthoringBinding = true;
