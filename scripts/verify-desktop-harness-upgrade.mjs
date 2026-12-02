@@ -295,22 +295,25 @@ try {
     proof.firstInstall = { before: status.version, platform: process.platform, arch: process.arch };
     await record('Fresh Windows profile has no installed Harness');
 
-    const result = page.waitForResponse(response => {
-      const request = response.request();
-      if (request.method() !== 'POST') return false;
-      try { return request.postDataJSON()?.method === 'star-harness/install'; }
-      catch { return false; }
-    }, { timeout: 215000 });
     const button = panel.getByRole('button', { name: '安装 ' + upgrade, exact: true }).first();
     await expect(button).toBeVisible({ timeout: 90000 });
     await button.click();
-    const response = await result;
-    const receipt = (await response.json()).result;
-    proof.firstInstall.rpc = { httpStatus: response.status(), ok: receipt?.ok,
-      errorCode: receipt?.error?.code, errorMessage: receipt?.error?.message };
-    await save();
-    assert.equal(receipt?.ok, true, receipt?.error?.code || 'First-install RPC did not succeed');
-    await expect.poll(async () => (await rpc('star-harness/status')).version, { timeout: 45000 }).toBe(upgrade);
+    await expect.poll(async () => {
+      try {
+        const current = await rpc('star-harness/status');
+        if (current.version === upgrade) return upgrade;
+        const notice = (await panel.getByRole('alert').allTextContents()).find(text => /StarOrigin Harness|签名发布/.test(text));
+        if (notice) {
+          proof.firstInstall.errorMessage = notice;
+          await save();
+          throw Error(notice);
+        }
+        return current.version;
+      } catch (error) {
+        if (!/Execution context was destroyed|Cannot find context|navigat/i.test(error.message)) throw error;
+        return null;
+      }
+    }, { timeout: 215000, intervals: [500, 1000, 1500] }).toBe(upgrade);
     await page.screenshot({ path: join(output, 'first-install-' + upgrade + '.png'), timeout: 60000 });
     proof.firstInstall.version = upgrade;
     assert.equal(proof.modelRequests.length, 0);
