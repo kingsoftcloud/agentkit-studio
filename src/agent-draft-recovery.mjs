@@ -103,15 +103,8 @@ export function exportReleaseDefinition(definition, buildId) {
   return { DefinitionFormat: definitionFormat, DefinitionJson, DefinitionSha256: sha256(DefinitionJson), BuildId: buildId, Revision: revision };
 }
 
-export async function readReleaseRecoverableDraft({ release, cloudAgentId, accountId, environment, build, signal, contract = releaseHeadContract }) {
-  const { Contract, AgentId, CandidateAgentId, AccountId, Environment, ReleaseId, Generation, Status, RuntimeId,
-    VersionId, ManifestSha256, BuildId, Revision, DefinitionFormat, DefinitionSha256, DefinitionJson } = release || {};
-  if (Contract !== contract || Status !== 'applied' || AgentId !== cloudAgentId || AccountId !== accountId
-    || Environment !== environment || !boundedId(accountId) || !boundedId(environment) || typeof cloudAgentId !== 'string'
-    || !cloudAgentPattern.test(cloudAgentId)
-    || typeof CandidateAgentId !== 'string' || !cloudAgentPattern.test(CandidateAgentId) || !boundedId(ReleaseId)
-    || !Number.isSafeInteger(Generation) || Generation < 1 || !boundedId(RuntimeId, 64) || !boundedId(VersionId, 36)
-    || typeof ManifestSha256 !== 'string' || !digestPattern.test(ManifestSha256) || typeof BuildId !== 'string' || !buildPattern.test(BuildId)
+export function readFrozenReleaseDefinition({ BuildId, Revision, DefinitionFormat, DefinitionSha256, DefinitionJson }) {
+  if (typeof BuildId !== 'string' || !buildPattern.test(BuildId)
     || DefinitionFormat !== definitionFormat || typeof DefinitionSha256 !== 'string' || !digestPattern.test(DefinitionSha256)
     || typeof DefinitionJson !== 'string' || Buffer.byteLength(DefinitionJson) > maxDefinitionBytes || sha256(DefinitionJson) !== DefinitionSha256) {
     throw restoreSourceUnavailable();
@@ -119,8 +112,21 @@ export async function readReleaseRecoverableDraft({ release, cloudAgentId, accou
   let definition;
   try { definition = JSON.parse(DefinitionJson); } catch { throw restoreSourceUnavailable(); }
   checkSnapshotDefinition(definition);
+  if (Revision !== definition.metadata.revision) throw restoreSourceUnavailable();
+  return definition;
+}
+
+export async function readReleaseRecoverableDraft({ release, cloudAgentId, accountId, environment, build, signal, contract = releaseHeadContract }) {
+  const { Contract, AgentId, CandidateAgentId, AccountId, Environment, ReleaseId, Generation, Status, RuntimeId,
+    VersionId, ManifestSha256, BuildId, DefinitionSha256 } = release || {};
+  if (Contract !== contract || Status !== 'applied' || AgentId !== cloudAgentId || AccountId !== accountId
+    || Environment !== environment || !boundedId(accountId) || !boundedId(environment) || typeof cloudAgentId !== 'string'
+    || !cloudAgentPattern.test(cloudAgentId)
+    || typeof CandidateAgentId !== 'string' || !cloudAgentPattern.test(CandidateAgentId) || !boundedId(ReleaseId)
+    || !Number.isSafeInteger(Generation) || Generation < 1 || !boundedId(RuntimeId, 64) || !boundedId(VersionId, 36)
+    || typeof ManifestSha256 !== 'string' || !digestPattern.test(ManifestSha256)) throw restoreSourceUnavailable();
+  const definition = readFrozenReleaseDefinition(release);
   const { id, revision } = definition.metadata;
-  if (Revision !== revision) throw restoreSourceUnavailable();
   // Cloud snapshots restore references as draft settings. This device can
   // resolve or rebind them through its normal validation before use.
   checkPlugins(definition.spec.bindings);

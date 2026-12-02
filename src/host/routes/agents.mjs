@@ -7,7 +7,7 @@ import { ksxcAgentPreference } from '../services/ksxc.mjs';
 import { assertKsxcCatalogModel } from '../../providers/ksxc-runtime.mjs';
 import { createAgentWorkbench } from '../services/agent-workbench.mjs';
 import { createAgentAvatars } from '../services/agent-avatars.mjs';
-import { loadCloudReleaseHistory } from '../services/studio-release-history.mjs';
+import { loadCloudReleaseComparison, loadCloudReleaseHistory } from '../services/studio-release-history.mjs';
 
 export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agentAvatarStore, studioBuildPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts }) {
     const workbench = createAgentWorkbench({ agentStorePromise, agentCatalogPromise, studioBuildPromise, deployments, serverClientPromise });
@@ -51,6 +51,15 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
             } catch {
                 signal?.throwIfAborted();
                 return { ok: false, error: { code: 'CLOUD_RELEASE_HISTORY_UNAVAILABLE', message: '云端发布记录暂不可读取' } };
+            }
+        }
+        if (endpoint === 'agents/release-comparison') {
+            try {
+                const value = await loadCloudReleaseComparison(await deploymentClientPromise, await deployments(), payload ?? {}, signal);
+                return { ok: true, value };
+            } catch {
+                signal?.throwIfAborted();
+                return { ok: false, error: { code: 'CLOUD_RELEASE_COMPARISON_UNAVAILABLE', message: '云端发布变更暂不可读取' } };
             }
         }
         if (endpoint === 'agents/avatar-set') {

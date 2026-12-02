@@ -2,8 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { exportReleaseDefinition } from '../src/agent-draft-recovery.mjs';
 import { createCloudReleaseHistory } from '../src/client/pages/cloud-release-history.mjs';
 import { createAgentRoutes } from '../src/host/routes/agents.mjs';
+import { createControlPlaneDispatcher } from '../src/host/routes/dispatcher.mjs';
+import { sha256 } from '../src/portable-resources.mjs';
+import { createProductClient } from '../src/remote/control-client.mjs';
 
 const base = { AgentId: 'ar-release-base', RuntimeId: 'runtime-base', VersionId: 'version-base', ManifestSha256: 'a'.repeat(64) };
 const candidate = { AgentId: 'ar-release-next', RuntimeId: 'runtime-next', VersionId: 'version-next', ManifestSha256: 'b'.repeat(64) };
@@ -21,10 +25,10 @@ function route(data, credentialScope = 'scope') {
     serverClientPromise: Promise.resolve({}),
     deploymentClientPromise: Promise.resolve({
       forAgent(agentId) {
-        return { async listReleases({ signal }) {
-          calls.push({ agentId, signal });
-          return { data };
-        } };
+        return {
+          async listReleases({ signal }) { calls.push({ agentId, signal }); return { data }; },
+          async getReleaseComparison(releaseId, { signal }) { calls.push({ agentId, releaseId, signal }); return { data }; },
+        };
       },
     }),
     deployments: async () => ({
@@ -32,22 +36,92 @@ function route(data, credentialScope = 'scope') {
       workbenchScope: async () => credentialScope,
     }),
   });
-  return { calls, get: signal => handler('agents/release-history', { cloudAgentId: base.AgentId }, signal) };
+  return { calls, handler, get: signal => handler('agents/release-history', { cloudAgentId: base.AgentId }, signal),
+    compare: signal => handler('agents/release-comparison', { cloudAgentId: base.AgentId, releaseId: 'rel-pending' }, signal) };
 }
 
 test('cloud workbench reads authoritative pending and effective releases without local deployment records', async () => {
-  const api = route({ ...history, Releases: [applied, { ...pending, DefinitionJson: 'must not reach the UI' }] });
+  const api = route({ ...history, ComparisonSupported: true, Releases: [applied, { ...pending, DefinitionJson: 'must not reach the UI' }] });
   const { signal } = new AbortController();
   const { ok, value } = await api.get(signal);
   assert.equal(ok, true);
   assert.deepEqual(api.calls, [{ agentId: base.AgentId, signal }]);
   assert.equal(value.effectiveReleaseId, applied.ReleaseId);
   assert.equal(value.pendingReleaseId, pending.ReleaseId);
+  assert.equal(value.comparisonSupported, true);
   assert.deepEqual(value.releases.map(row => row.status), ['pending', 'applied']);
   assert.equal(value.releases[1].createdBy, 'studio-owner');
   assert.equal(value.releases[1].buildId, applied.BuildId);
   assert.deepEqual(value.releases[0].targets.map(target => target.weight), [30, 70]);
   assert.ok(!JSON.stringify(value).includes('must not reach the UI'));
+});
+
+function frozenSide(target, releaseId, generation, prompt, model, resources) {
+  const snapshot = exportReleaseDefinition({ metadata: { id: 'ar-local-1234567890abcdef', name: 'Agent', local: true, revision: generation },
+    spec: { runtime: { type: 'dsh-native' }, instructions: { system: prompt }, bindings: { modelProfileId: model },
+      context: { notes: 'outside the comparison projection' } } }, 'build_' + String(generation).repeat(20));
+  return { ...target, ReleaseId: releaseId, Generation: generation, ...snapshot, Resources: resources };
+}
+
+const comparison = { Contract: 'agentengine.studio-release-comparison/v1', AgentId: base.AgentId, AccountId: '123', Environment: 'isolated',
+  ReleaseId: 'rel-pending', Generation: 3, BaselineReleaseId: 'rel-applied', BaselineGeneration: 1,
+  Before: frozenSide(base, 'rel-applied', 1, 'old prompt', 'profile-a', { Cpu: 0.5, MemoryMiB: 512, NetworkMode: 'vpc' }),
+  After: frozenSide(candidate, 'rel-pending', 3, 'new prompt', 'profile-b', { Cpu: 1, NetworkMode: 'public', Address: 'ignored-host.example.test' }) };
+
+test('compares exact persisted releases across a skipped generation and projects only reviewed fields', async () => {
+  const api = route({ ...comparison, FrozenBuild: { IdentityJson: 'never shown in comparison' } });
+  const { signal } = new AbortController();
+  const { ok, value } = await api.compare(signal);
+  assert.equal(ok, true);
+  assert.deepEqual(api.calls, [{ agentId: base.AgentId, releaseId: 'rel-pending', signal }]);
+  assert.deepEqual(value.before, { releaseId: 'rel-applied', generation: 1, versionId: 'version-base', buildId: 'build_' + '1'.repeat(20), revision: 1 });
+  assert.equal(value.after.versionId, 'version-next');
+  assert.equal(value.deploymentDetailsIncomplete, true);
+  assert.deepEqual(value.changes, [
+    { group: '基本信息', label: '模型配置', before: 'profile-a', after: 'profile-b' },
+    { group: '基本信息', label: '系统提示词', before: 'old prompt', after: 'new prompt' },
+    { group: '实例规格', label: 'CPU（核）', before: '0.5', after: '1' },
+    { group: '实例规格', label: '网络', before: 'VPC', after: '公网' },
+  ]);
+  assert.doesNotMatch(JSON.stringify(value), /outside the comparison|never shown|ignored-host/);
+});
+
+test('the typed Product comparison uses the authenticated Host operation', async () => {
+  const api = route(comparison);
+  const dispatch = createControlPlaneDispatcher({ bridge: { signal: new AbortController().signal },
+    routes: new Proxy({ agents: api.handler }, { get: (routes, key) => routes[key] || (() => null) }) });
+  const studio = createProductClient({ rpc: { call: (_, action, data, signal) => dispatch(action, data, signal) } },
+    { window: { location: { hash: '' } } });
+  const value = await studio.cloudReleaseComparison(base.AgentId, comparison.ReleaseId);
+  assert.equal(value.before.releaseId, applied.ReleaseId);
+  assert.equal(value.after.releaseId, comparison.ReleaseId);
+  assert.equal(api.calls.length, 1);
+  assert.equal(api.calls[0].signal.aborted, false);
+});
+
+test('distinguishes a first release or an unrecorded definition from no observed changes', async () => {
+  const first = await route({ ...comparison, BaselineReleaseId: null, BaselineGeneration: 0, Before: null }).compare();
+  assert.deepEqual([first.value.before, first.value.changes], [null, null]);
+  const noDefinition = Object.fromEntries(['BuildId', 'Revision', 'DefinitionFormat', 'DefinitionSha256', 'DefinitionJson'].map(key => [key, null]));
+  const missing = await route({ ...comparison, Before: { ...comparison.Before, ...noDefinition } }).compare();
+  assert.equal(missing.value.before.releaseId, 'rel-applied');
+  assert.equal(missing.value.before.revision, null);
+  assert.equal(missing.value.changes, null);
+  const unchanged = await route({ ...comparison, After: { ...comparison.Before, ReleaseId: comparison.ReleaseId, Generation: comparison.Generation } }).compare();
+  assert.deepEqual(unchanged.value.changes, []);
+});
+
+test('rejects comparisons with a changed scope, invalid baseline, or unusable or unsafe frozen definition', async () => {
+  const unsafe = JSON.parse(comparison.After.DefinitionJson);
+  unsafe.spec.bindings.environment = { DEMO: 'unsafe test fixture' };
+  const DefinitionJson = JSON.stringify(unsafe);
+  for (const api of [route(comparison, 'changed'), route({ ...comparison, AccountId: 'other' }),
+    route({ ...comparison, ReleaseId: 'wrong-release' }), route({ ...comparison, BaselineGeneration: 2 }),
+    route({ ...comparison, Before: null }), route({ ...comparison, After: { ...comparison.After, DefinitionSha256: 'c'.repeat(64) } }),
+    route({ ...comparison, After: { ...comparison.After, DefinitionJson, DefinitionSha256: sha256(DefinitionJson) } }),
+  ]) {
+    assert.deepEqual(await api.compare(), { ok: false, error: { code: 'CLOUD_RELEASE_COMPARISON_UNAVAILABLE', message: '云端发布变更暂不可读取' } });
+  }
 });
 
 test('a verified owner can read an empty release history before publishing', async () => {

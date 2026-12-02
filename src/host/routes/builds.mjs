@@ -1,27 +1,5 @@
 import { BuildError } from '../../studio-build.mjs';
-
-const text = value => typeof value === 'string' ? value : undefined;
-const reference = value => text(value) ?? text(value?.resourceId) ?? text(value?.id) ?? text(value?.name);
-const references = values => Array.isArray(values) ? values.map(reference).filter(Boolean) : undefined;
-const platformKinds = new Set(['knowledge-base', 'memory-instance', 'skill-space']);
-
-/** Read the small definition projection without returning credentials or bundle bytes. */
-function comparableDefinition({ spec, metadata }) {
-  const bindings = spec.bindings || {};
-  const resources = Array.isArray(bindings.plugins) ? bindings.plugins.flatMap(plugin => {
-    const resource = plugin?.config?.binding?.resource;
-    const id = reference(resource);
-    return platformKinds.has(resource?.kind) && id ? [{ kind: resource.kind, id }] : [];
-  }) : undefined;
-  return {
-    name: text(metadata.name), description: text(spec.description) ?? text(metadata.description),
-    runtime: text(spec.runtime?.type), systemPrompt: text(spec.instructions?.system) ?? text(spec.prompt),
-    taskPrompt: text(spec.instructions?.task),
-    models: references(bindings.modelProfileIds ?? (bindings.modelProfileId ? [bindings.modelProfileId] : undefined)),
-    mcpServers: references(bindings.mcpServers), skills: references(bindings.skills), tools: references(bindings.tools), resources,
-    memoryEnabled: typeof spec.memory?.enabled === 'boolean' ? spec.memory.enabled : undefined,
-  };
-}
+import { comparableDefinition } from '../services/agent-definition-comparison.mjs';
 
 /** Frozen Build and operation routes; the Host owns admission and cancellation. */
 export function createBuildRoutes({ studioBuildPromise, agentStorePromise, serverClientPromise, portableBundles }) {

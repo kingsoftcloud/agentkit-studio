@@ -64,6 +64,22 @@ button[aria-current="page"] [data-studio-panel-id="studio-agents"] { background:
 .ak-workbench-release-heading time { color: var(--workbench-muted); font-weight: 400; }
 .ak-workbench-releases :is(code,.af-summary-row > strong) { overflow-wrap: anywhere; }
 .ak-workbench-releases .af-details-body > ul { margin: 5px 0 0; padding-inline-start: 20px; }
+.ak-release-comparison { min-width: 0; margin-top: 10px; }
+.ak-release-comparison-content:not([hidden]) { display: grid; gap: 10px; margin-top: 10px; }
+.ak-release-comparison-content .af-note { margin: 0; }
+.ak-release-comparison-context { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.ak-release-comparison-context > div { min-width: 0; padding: 8px 10px; border: 1px solid var(--workbench-divider); border-radius: 6px; background: var(--workbench-wash); }
+.ak-release-comparison-context dt { margin: 0 0 3px; color: var(--workbench-muted); font-size: 11px; }
+.ak-release-comparison-context dd { margin: 0; overflow-wrap: anywhere; }
+.ak-release-comparison-group { min-width: 0; border: 1px solid var(--workbench-divider); border-radius: 6px; }
+.ak-release-comparison-group h4 { margin: 0; padding: 8px 10px; border-bottom: 1px solid var(--workbench-divider); background: var(--workbench-wash); font-size: 12px; }
+.ak-release-comparison-group table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.ak-release-comparison-group :is(th,td) { box-sizing: border-box; padding: 8px 10px; text-align: start; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ak-release-comparison-group tbody th { width: 26%; font-weight: 500; }
+.ak-release-comparison-group tbody td { width: 37%; color: var(--workbench-muted); }
+.ak-release-comparison-group tbody td:last-child { position: relative; padding-inline-start: 20px; color: var(--workbench-ink); }
+.ak-release-comparison-group tr + tr { border-top: 1px solid var(--workbench-divider); }
+.ak-release-comparison-arrow { position: absolute; inset-inline-start: 3px; color: var(--workbench-muted); }
 .ak-workbench-definition-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 16px; padding: 8px 12px; border: 1px solid var(--workbench-divider); border-radius: 6px; background: var(--workbench-wash); color: var(--workbench-ink); font-size: 12px; }
 .ak-workbench-draft-state { display: inline-flex; align-items: center; gap: 8px; }
 .ak-workbench-draft-state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--workbench-accent); }

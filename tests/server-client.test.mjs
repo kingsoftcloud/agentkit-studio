@@ -198,8 +198,9 @@ test('release actions are scoped to the Node client with the verified IAM subacc
       const body = JSON.parse(init.body);
       assert.equal(url.origin, 'https://aicp.api.ksyun.com');
       assert.equal(url.searchParams.get('Action'), body.Action);
-      assert.ok(['GetStudioReleaseHead', 'GetStudioRollbackSource', 'ListStudioReleases', 'CreateStudioRelease'].includes(body.Action));
+      assert.ok(['GetStudioReleaseHead', 'GetStudioRollbackSource', 'ListStudioReleases', 'GetStudioReleaseComparison', 'CreateStudioRelease'].includes(body.Action));
       if (body.Action === 'GetStudioRollbackSource') assert.equal(body.ReleaseId, 'archive');
+      if (body.Action === 'GetStudioReleaseComparison') assert.equal(body.ReleaseId, 'historical');
       if (body.Action === 'ListStudioReleases') assert.equal(body.Limit, 30);
       assert.match(init.headers.Authorization, /cn-beijing-6\/aicp\/aws4_request/);
       assert.match(init.headers.Authorization, /x-ksc-user-uuid/);
@@ -214,6 +215,8 @@ test('release actions are scoped to the Node client with the verified IAM subacc
     { code: 'ACTION_NOT_ALLOWED' });
   await assert.rejects(() => createAgentEngineClient(options).action('GetStudioRollbackSource', { AgentId: 'ar-target' }),
     { code: 'ACTION_NOT_ALLOWED' });
+  await assert.rejects(() => createAgentEngineClient(options).action('GetStudioReleaseComparison', { AgentId: 'ar-target' }),
+    { code: 'ACTION_NOT_ALLOWED' });
   await assert.rejects(() => createAgentEngineClient(options).action('CreateStudioRelease', { AgentId: 'ar-target' }),
     { code: 'ACTION_NOT_ALLOWED' });
   await assert.rejects(() => createAgentEngineDeploymentClient(options).forAgent('ar-target').getReleaseHead(), { code: 'CLOUD_ACCOUNT_MISMATCH' });
@@ -223,6 +226,7 @@ test('release actions are scoped to the Node client with the verified IAM subacc
   assert.equal((await scoped.getReleaseHead()).data.Action, 'GetStudioReleaseHead');
   assert.equal((await scoped.getRollbackSource('archive')).data.Action, 'GetStudioRollbackSource');
   assert.equal((await scoped.listReleases()).data.Action, 'ListStudioReleases');
+  assert.equal((await scoped.getReleaseComparison('historical')).data.Action, 'GetStudioReleaseComparison');
   const releaseAuthority = { accountId: '123', userUuid: 'user-123', matchesConfiguration: values => values.cloudAccountId === '123' };
   await assert.rejects(() => scoped.createRelease({ Origin: 'studio' }), { code: 'STUDIO_RELEASE_PREVIEW_CHANGED' });
   await assert.rejects(() => scoped.createRelease({ Origin: 'studio' }, { releaseAuthority: { ...releaseAuthority, userUuid: 'other' } }),
@@ -232,7 +236,7 @@ test('release actions are scoped to the Node client with the verified IAM subacc
   assert.equal((await scoped.createRelease({ Origin: 'studio' }, { releaseAuthority })).data.Action, 'CreateStudioRelease');
   assert.deepEqual(requests, [['GetStudioReleaseHead', 'ar-target', '123', 'user-123'],
     ['GetStudioRollbackSource', 'ar-target', '123', 'user-123'], ['ListStudioReleases', 'ar-target', '123', 'user-123'],
-    ['CreateStudioRelease', 'ar-target', '123', 'user-123']]);
+    ['GetStudioReleaseComparison', 'ar-target', '123', 'user-123'], ['CreateStudioRelease', 'ar-target', '123', 'user-123']]);
 });
 
 test('runtime endpoint injection rejects malformed origins and the public origin before any request', () => {

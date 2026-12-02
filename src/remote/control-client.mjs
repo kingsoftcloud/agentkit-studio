@@ -245,6 +245,7 @@ export function createProductClient(connection, { window = globalThis.window } =
             studioBridgeOperation('agents/workbench-list', { page, limit: pageSize, query, ...(source ? { source } : {}), ...(filter ? { filter } : {}) }, signal),
         agentWorkbench: ({ agentId, deploymentId } = {}, signal) => studioBridgeOperation('agents/workbench', { agentId, deploymentId }, signal),
         cloudReleaseHistory: (cloudAgentId, signal) => studioBridgeOperation('agents/release-history', { cloudAgentId }, signal),
+        cloudReleaseComparison: (cloudAgentId, releaseId, signal) => studioBridgeOperation('agents/release-comparison', { cloudAgentId, releaseId }, signal),
         previewCloudDraftRestore: (cloudAgentId, deploymentId, signal) => studioBridgeOperation('agents/restore-preview', { cloudAgentId, deploymentId }, signal),
         restoreCloudDraft: (cloudAgentId, deploymentId, proof, signal) => studioBridgeOperation('agents/restore-local', { cloudAgentId, deploymentId, proof }, signal),
         previewReleaseDraftRestore: (cloudAgentId, signal) => studioBridgeOperation('agents/restore-preview', { cloudAgentId, source: 'release' }, signal),

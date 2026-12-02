@@ -1,4 +1,8 @@
+import { readFrozenReleaseDefinition } from '../../agent-draft-recovery.mjs';
+import { comparableDefinition } from './agent-definition-comparison.mjs';
+
 const HISTORY_CONTRACT = 'agentengine.studio-release-history/v1';
+const COMPARISON_CONTRACT = 'agentengine.studio-release-comparison/v1';
 const CLOUD_ID = /^ar-[A-Za-z0-9-]{1,61}$/;
 const RELEASE_ID = /^[a-zA-Z0-9-]{1,36}$/;
 const VERIFICATION_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -6,6 +10,14 @@ const TARGET_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const BUILD_ID = /^build_[a-f0-9]{20}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 const FENCED_RELEASE = 'RELEASE_ROUTE_FENCED';
+const definitionFields = [
+  ['name', '名称'], ['description', '描述'], ['runtime', '运行时'],
+  ['models', '模型配置'], ['systemPrompt', '系统提示词'], ['taskPrompt', '任务提示词'],
+  ['skillSpace', 'Skill 空间'], ['skills', '本地技能'], ['knowledgeBase', '知识库'],
+  ['memoryInstance', '记忆库'], ['memoryEnabled', '跨会话记忆'], ['mcpServers', 'MCP 服务'], ['tools', '工具'],
+];
+const deploymentFields = [['Cpu', 'CPU（核）'], ['MemoryMiB', '内存（MiB）'], ['NetworkMode', '网络']];
+const networkModes = new Map([['none', '无'], ['public', '公网'], ['vpc', 'VPC'], ['public-and-vpc', '公网及 VPC']]);
 
 function isId(pattern, id) {
   return typeof id === 'string' && pattern.test(id);
@@ -97,6 +109,69 @@ export async function loadCloudReleaseHistory(client, deployments, cloudAgentId,
     ...(latestAttempt === undefined ? {} : { latestAttemptGeneration: latestAttempt }),
     ...(effective?.pausedAt ? { promotionPaused: true } : {}),
     ...(data.FrozenBuildArchiveSupported === true ? { frozenBuildArchiveSupported: true } : {}),
+    ...(data.ComparisonSupported === true ? { comparisonSupported: true } : {}),
     ...(typeof data.RouteSubmissionEnabled === 'boolean' ? { routeSubmissionEnabled: data.RouteSubmissionEnabled } : {}),
     effectiveReleaseId: effective?.id ?? null, pendingReleaseId: pending?.id ?? null };
+}
+
+function readComparisonSide(side, releaseId, generation) {
+  if (side?.ReleaseId !== releaseId || side.Generation !== generation) throw new Error('Invalid comparison release');
+  const { versionId } = readTarget(side);
+  const noDefinition = [side.BuildId, side.Revision, side.DefinitionFormat, side.DefinitionSha256, side.DefinitionJson].every(value => value === null);
+  const definition = noDefinition ? null : comparableDefinition(readFrozenReleaseDefinition(side));
+  const resources = side.Resources || {};
+  const deployment = {
+    Cpu: typeof resources.Cpu === 'number' && Number.isFinite(resources.Cpu) && resources.Cpu > 0 ? String(resources.Cpu) : null,
+    MemoryMiB: Number.isSafeInteger(resources.MemoryMiB) && resources.MemoryMiB > 0 ? String(resources.MemoryMiB) : null,
+    NetworkMode: networkModes.get(resources.NetworkMode) ?? null,
+  };
+  return { identity: { releaseId, generation, versionId, buildId: side.BuildId, revision: side.Revision }, definition, deployment };
+}
+
+function comparableFields(definition) {
+  const { resources = [], ...fields } = definition;
+  const resourcesOf = kind => resources.filter(resource => resource.kind === kind).map(resource => resource.id);
+  return { ...fields, skillSpace: resourcesOf('skill-space'), knowledgeBase: resourcesOf('knowledge-base'),
+    memoryInstance: resourcesOf('memory-instance') };
+}
+
+function displayValue(value) {
+  if (typeof value === 'boolean') return value ? '已开启' : '未开启';
+  if (Array.isArray(value)) return value.length ? value.join(' / ') : null;
+  return value || null;
+}
+
+function compareFields(fields, group, previous, next, { bothRecorded = false } = {}) {
+  return fields.flatMap(([key, label]) => {
+    const before = displayValue(previous[key]), after = displayValue(next[key]);
+    if (before === after || (bothRecorded && (before === null || after === null))) return [];
+    return [{ group, label, before, after }];
+  });
+}
+
+export async function loadCloudReleaseComparison(client, deployments, { cloudAgentId, releaseId } = {}, signal) {
+  if (!isId(CLOUD_ID, cloudAgentId) || !isId(RELEASE_ID, releaseId)) throw new Error('Invalid comparison request');
+  const scope = await deployments.workbenchReleaseScope(signal);
+  const { data } = await client.forAgent(cloudAgentId).getReleaseComparison(releaseId, { signal });
+  if (data?.Contract !== COMPARISON_CONTRACT || data.AgentId !== cloudAgentId || data.AccountId !== scope.accountId
+    || data.Environment !== scope.environment || data.ReleaseId !== releaseId || !Number.isSafeInteger(data.Generation) || data.Generation < 1
+    || !Number.isSafeInteger(data.BaselineGeneration) || data.BaselineGeneration < 0 || data.BaselineGeneration >= data.Generation
+    || (data.BaselineGeneration === 0 ? data.BaselineReleaseId !== null || data.Before !== null
+      : !isId(RELEASE_ID, data.BaselineReleaseId) || data.BaselineReleaseId === releaseId)
+    || await deployments.workbenchScope() !== scope.credentialScope) throw new Error('Invalid comparison scope');
+  const after = readComparisonSide(data.After, releaseId, data.Generation);
+  const result = { releaseId, generation: data.Generation, before: null, after: after.identity, changes: null };
+  signal?.throwIfAborted();
+  if (data.BaselineGeneration === 0) return result;
+  const before = readComparisonSide(data.Before, data.BaselineReleaseId, data.BaselineGeneration);
+  result.before = before.identity;
+  if (!before.definition || !after.definition) return result;
+  result.changes = [
+    ...compareFields(definitionFields, '基本信息', comparableFields(before.definition), comparableFields(after.definition)),
+    ...compareFields(deploymentFields, '实例规格', before.deployment, after.deployment, { bothRecorded: true }),
+  ];
+  if (deploymentFields.some(([key]) => before.deployment[key] === null || after.deployment[key] === null)) {
+    result.deploymentDetailsIncomplete = true;
+  }
+  return result;
 }

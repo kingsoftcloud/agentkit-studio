@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCloudDraftRestore } from '../src/client/pages/cloud-draft-restore.mjs';
+import { createCloudReleaseComparison } from '../src/client/pages/cloud-release-comparison.mjs';
 import { createCloudReleaseHistory } from '../src/client/pages/cloud-release-history.mjs';
 import { createCloudSessionTurns } from '../src/client/pages/cloud-session-turns.mjs';
 import { createDeploymentVerificationPanel } from '../src/client/pages/deployment-verification.mjs';
@@ -344,6 +345,121 @@ test('release history offers rollback only for a historical full applied version
   history.pendingReleaseId = 'rel-pending';
   view.setProps({ ...props, refreshToken: 'follow-up' }); await view.settle();
   assert.equal(view.button('准备回滚到此版本'), undefined);
+});
+
+const comparisonProps = { cloudAgentId: 'ar-logical', releaseId: 'rel-next', generation: 3, versionId: 'version-next' };
+const comparisonBefore = { releaseId: 'rel-recorded-base', generation: 1, versionId: 'version-recorded-base', buildId: 'build-before', revision: 4 };
+const comparisonAfter = { releaseId: 'rel-next', generation: 3, versionId: 'version-next', buildId: 'build-after', revision: 7 };
+const comparisonResult = { releaseId: comparisonProps.releaseId, generation: comparisonProps.generation,
+  before: comparisonBefore, after: comparisonAfter, changes: [] };
+
+test('release history exposes comparison per expanded row only when both Server and Host support it', async () => {
+  const row = { id: comparisonProps.releaseId, generation: comparisonProps.generation, status: 'applied',
+    candidate: { versionId: comparisonProps.versionId }, targets: [] };
+  const second = { ...row, id: comparisonBefore.releaseId, generation: comparisonBefore.generation,
+    candidate: { versionId: comparisonBefore.versionId } };
+  const history = { generation: row.generation, effectiveReleaseId: row.id, releases: [row, second] };
+  const reads = [];
+  const view = mount(createCloudReleaseHistory, { cloudReleaseHistory: async () => history,
+    cloudReleaseComparison: async id => reads.push(id) }, { cloudAgentId: comparisonProps.cloudAgentId });
+  const cards = () => view.elements().filter(node => node.type === 'details');
+  const compareComponents = () => view.elements().filter(node => node.type?.name === 'CloudReleaseComparison');
+  await view.settle();
+  assert.equal(cards()[0].props.onToggle, undefined);
+  assert.deepEqual(compareComponents(), []);
+  history.comparisonSupported = true;
+  view.setProps({ cloudAgentId: comparisonProps.cloudAgentId, refreshToken: 'enabled' });
+  await view.settle();
+  assert.deepEqual(compareComponents(), []);
+  const expand = async (index, open) => {
+    const target = { open };
+    cards()[index].props.onToggle({ target, currentTarget: target });
+    await view.settle();
+  };
+  await expand(1, true);
+  assert.deepEqual(compareComponents().map(node => node.props.releaseId), [second.id]);
+  await expand(0, true);
+  assert.deepEqual(compareComponents().map(node => node.props.releaseId), [row.id, second.id]);
+  await expand(1, false);
+  assert.deepEqual(compareComponents().map(node => node.props.releaseId), [row.id]);
+  assert.deepEqual(reads, []);
+});
+
+test('comparison reads on click and shows the recorded baseline and grouped before/after values', async () => {
+  const reads = [];
+  const changes = [
+    { group: '基本信息', label: '名称', before: '之前名称', after: '本次名称' },
+    { group: '实例规格', label: 'CPU', before: '1 核', after: '2 核' },
+    { group: '基本信息', label: '描述', before: null, after: '新增说明' },
+  ];
+  const view = mount(createCloudReleaseComparison, { cloudReleaseComparison: async (agentId, releaseId, signal) => {
+    reads.push({ agentId, releaseId, signal });
+    return { ...comparisonResult, changes, deploymentDetailsIncomplete: true };
+  } }, comparisonProps);
+  await view.settle();
+  assert.deepEqual(reads, []);
+  assert.equal(view.button('变更对比').props['aria-expanded'], false);
+  view.button('变更对比').props.onClick();
+  await view.settle();
+  assert.deepEqual(reads.map(({ agentId, releaseId }) => [agentId, releaseId]), [[comparisonProps.cloudAgentId, comparisonProps.releaseId]]);
+  assert.equal(view.button('收起变更对比').props['aria-expanded'], true);
+  assert.deepEqual(view.elements().filter(node => node.type === 'h4').map(node => node.children[0]), ['基本信息', '实例规格']);
+  assert.deepEqual(view.elements().filter(node => node.type === 'dt').map(node => node.children[0]), ['发布前', '本次']);
+  for (const label of ['r4', 'r7', '之前名称', '本次名称', '1 核', '2 核', '—', '新增说明', '部分历史版本缺少已核对的实例规格。']) {
+    assert.ok(view.contains(label), label);
+  }
+  view.button('收起变更对比').props.onClick();
+  await view.settle();
+  assert.equal(reads[0].signal.aborted, true);
+  assert.equal(view.contains('之前名称'), false);
+});
+
+test('comparison distinguishes first release, missing definitions and no change', async () => {
+  const scenarios = [
+    [{ ...comparisonResult, before: null, changes: null }, ['无线上版本', 'r7', '发布前尚无生效版本可供对比。']],
+    [{ ...comparisonResult, before: { ...comparisonBefore, revision: null }, after: { ...comparisonAfter, revision: null }, changes: null },
+      [comparisonBefore.versionId, comparisonAfter.versionId, '发布前或本次缺少冻结的 Agent 定义，无法比较。']],
+    [comparisonResult, ['r4', 'r7', '已记录的可对比配置一致。']],
+  ];
+  for (const [response, expected] of scenarios) {
+    const view = mount(createCloudReleaseComparison, { cloudReleaseComparison: async () => response }, comparisonProps);
+    await view.settle();
+    view.button('变更对比').props.onClick();
+    await view.settle();
+    assert.ok(expected.every(text => view.contains(text)));
+    assert.deepEqual(view.elements().filter(node => node.type === 'table'), []);
+  }
+});
+
+test('comparison errors can retry and stale scoped reads cannot show another release', async () => {
+  const pending = [];
+  const view = mount(createCloudReleaseComparison, { cloudReleaseComparison: (agentId, releaseId, signal) => new Promise((resolve, reject) => {
+    pending.push({ agentId, releaseId, signal, resolve, reject });
+  }) }, comparisonProps);
+  await view.settle();
+  view.button('变更对比').props.onClick();
+  await view.settle();
+  assert.ok(view.contains('正在读取发布变更…'));
+  pending[0].reject(new Error('credential details must stay private'));
+  await view.settle();
+  assert.ok(view.contains('暂时无法读取变更对比。'));
+  assert.equal(view.contains('credential details must stay private'), false);
+  view.button('重试').props.onClick();
+  await view.settle();
+  assert.equal(pending.length, 2);
+  view.setProps({ ...comparisonProps, cloudAgentId: 'ar-another' });
+  await view.settle();
+  assert.equal(pending[1].signal.aborted, true);
+  pending[1].resolve(comparisonResult);
+  await view.settle();
+  assert.equal(view.contains('r4'), false);
+  assert.equal(pending.length, 2);
+  view.button('变更对比').props.onClick();
+  await view.settle();
+  pending[2].resolve({ ...comparisonResult, after: { ...comparisonAfter, versionId: 'wrong-version' } });
+  await view.settle();
+  assert.ok(view.contains('暂时无法读取变更对比。'));
+  assert.equal(view.contains('wrong-version'), false);
 });
 
 test('a verified rollback candidate can be explicitly confirmed during a promotion pause', async () => {
