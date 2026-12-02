@@ -1,12 +1,41 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import childProcess from 'node:child_process';
-import { chmodSync, linkSync, lstatSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, linkSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { atomicPrivate, lockUntil, privateDirectory, readAll, tryLock } from '../src/host/private-state.mjs';
+import { atomicPrivate, lockUntil, prepareWindowsPrivateState, privateDirectory, readAll, tryLock } from '../src/host/private-state.mjs';
+
+test('Windows protects new and existing Harness state beneath a parent with inherited grants',
+  { skip: process.platform !== 'win32' }, async t => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), 'studio-harness-acl-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    execFileSync('icacls.exe', [root, '/grant', '*S-1-5-32-545:(OI)(CI)(RX)']);
+    const oldState = join(root, 'existing');
+    const receipt = join(oldState, 'commands', 'receipt.json');
+    mkdirSync(join(oldState, 'commands'), { recursive: true });
+    writeFileSync(receipt, '{"executed":true}');
+    assert.throws(() => privateDirectory(oldState), { code: 'background_state_not_private' });
+
+    await prepareWindowsPrivateState(oldState);
+    await prepareWindowsPrivateState(oldState);
+    privateDirectory(join(oldState, 'commands'));
+    assert.equal(readAll(receipt), '{"executed":true}');
+
+    const probeState = join(root, '.probe-fixture', 'state');
+    await prepareWindowsPrivateState(probeState);
+    privateDirectory(probeState);
+    const probeFile = join(probeState, 'fixture');
+    writeFileSync(probeFile, 'private');
+    assert.equal(readAll(probeFile), 'private');
+    assert.throws(() => privateDirectory(root), { code: 'background_state_not_private' });
+
+    const redirected = join(root, 'redirected');
+    symlinkSync(oldState, redirected, 'junction');
+    await assert.rejects(prepareWindowsPrivateState(redirected));
+  });
 
 test('macOS private state rejects ACL grants despite private mode bits', { skip: process.platform !== 'darwin' }, t => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), 'studio-private-acl-'));
