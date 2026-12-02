@@ -252,6 +252,28 @@ test('guided preflight uses the exact existing deployment and only explicit conf
   assert.equal(evidence.at(-1).verified, false);
 });
 
+test('a formal delivery creates an independent candidate and restores its exact record on reopening', async () => {
+  const logical = 'ar-logical';
+  const props = { agentId: 'a', guidedId: 'formal', selectedBuild: 'next', embedded: true, formalReleaseLogicalAgentId: logical };
+  const stable = { id: 'stable', agentId: 'a', cloudAgentId: logical, state: 'READY', buildId: 'old' };
+  const candidate = { id: 'candidate', agentId: 'a', cloudAgentId: 'ar-candidate', state: 'READY', buildId: 'next', formalReleaseLogicalAgentId: logical };
+  const ui = harness('CloudDeploymentPanel', props);
+  ui.rows.push(stable);
+  ui.api.prepareDeploymentUpdate = () => assert.fail('an independent candidate must never update the logical instance');
+  await ui.settle();
+  assert.equal(ui.field('部署目标'), undefined);
+  assert.equal(ui.calls[0][0], 'prepare');
+  assert.equal(ui.calls[0][1].formalReleaseLogicalAgentId, logical);
+  await ui.button('确认部署候选版本').props.onClick();
+  assert.equal(ui.calls[1][0], 'create');
+  assert.equal(ui.calls[1][2].formalReleaseLogicalAgentId, logical);
+  const reopened = harness('CloudDeploymentPanel', props);
+  reopened.rows.push(stable, candidate);
+  await reopened.settle();
+  assert.deepEqual(reopened.calls, []);
+  assert.ok(reopened.nodes().some(node => node.children.includes('候选版本已就绪，可以开始业务验证。')));
+});
+
 test('guided delivery links only an exact ready deployment record after verification', async () => {
   const focus = { agentId: 'a', section: 'deploy', buildId: 'chosen', deploymentId: 'target', guided: { id: 'guide-one', revision: 3 } };
   const opened = [];

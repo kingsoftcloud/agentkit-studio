@@ -94,6 +94,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
     const [avatar, setAvatar] = useState(null);
     const [deliveryIntent, setDeliveryIntent] = useState(deliveryIntents.get(initialCloud ? initialAgent?.deployment?.agentId : id) || null);
     const [deliveryReview, setDeliveryReview] = useState(null);
+    const [reviewRoute, setReviewRoute] = useState(null);
     const [completedBuild, setCompletedBuild] = useState(null);
     const consumedDeliverySave = useRef(null);
     const [binding, setBinding] = useState(false);
@@ -168,14 +169,15 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
       try { await actions.bindAgent(chatId); }
       finally { setBinding(false); }
     };
-    const deliveryTargets = targets.filter(item => item.cloudAgentId);
+    const deliveryTargets = targets.filter(item => item.cloudAgentId && !item.formalReleaseLogicalAgentId);
     const chooseTab = next => {
       if (next === 'delivery') setDeliveryIntent(deliveryIntents.get(localId) || null);
       setTab(next);
     };
-    const startDelivery = (deploymentId, buildId) => {
+    const startDelivery = (deploymentId, buildId, formalReleaseLogicalAgentId) => {
       const intentId = globalThis.crypto.randomUUID();
       const intent = { guided: { id: intentId, revision }, deploymentId,
+        ...(formalReleaseLogicalAgentId ? { formalReleaseLogicalAgentId } : {}),
         ...(buildId ? { section: 'deploy', buildId }
           : { section: 'build', startBuild: { revision, idempotencyKey: 'studio-build-' + intentId } }) };
       deliveryIntents.set(localId, intent);
@@ -190,6 +192,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
       if (deliveryTargets.length) {
         const deploymentId = deliveryTargets.some(item => item.id === selectedId) ? selectedId
           : deliveryTargets.length === 1 ? deliveryTargets[0].id : '';
+        setReviewRoute(null);
         setDeliveryReview({ revision, buildId: reviewedBuildId, deploymentId, acknowledged: false });
         return;
       }
@@ -207,11 +210,25 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
     }, [deliveryAfterSave, pending, id, localId, revision, error]);
     const deliveryLabel = currentIntent ? '继续交付' : reviewedBuildId ? '部署到云端' : '构建并部署';
     const reviewTarget = deliveryTargets.find(item => item.id === deliveryReview?.deploymentId);
-    const canConfirmDelivery = reviewTarget && deliveryReview?.revision === revision && deliveryReview.acknowledged && !pending && !error;
+    const reviewCloudId = reviewTarget?.runtime === 'dsh-native' && reviewTarget.deploymentType === 'ManagedRuntime'
+      && hostRemote.cloudReleaseHistory ? reviewTarget.cloudAgentId : '';
+    useEffect(() => {
+      if (!reviewCloudId) return;
+      const controller = new AbortController();
+      hostRemote.cloudReleaseHistory(reviewCloudId, controller.signal).then(result => {
+        if (!controller.signal.aborted) setReviewRoute({ id: reviewCloudId, enabled: result?.agentId === reviewCloudId
+          && result.routeSubmissionEnabled === true, effective: result?.effectiveReleaseId, pending: result?.pendingReleaseId });
+      }, () => { if (!controller.signal.aborted) setReviewRoute({ id: reviewCloudId, enabled: false }); });
+      return () => controller.abort();
+    }, [reviewCloudId]);
+    const reviewChecking = reviewCloudId && reviewRoute?.id !== reviewCloudId;
+    const formalReview = reviewCloudId && reviewRoute?.id === reviewCloudId && reviewRoute.enabled;
+    const canConfirmDelivery = reviewTarget && deliveryReview?.revision === revision && deliveryReview.acknowledged && !pending && !error
+      && !reviewChecking && (!formalReview || (reviewRoute.effective && !reviewRoute.pending));
     const onBuildCompleted = built => {
       const saved = deliveryIntents.get(localId);
       if (built?.agentId === localId && built.revision === saved?.guided?.revision && built.buildId && saved.guided.id === currentIntent?.guided.id) {
-        deliveryIntents.set(localId, { guided: saved.guided, deploymentId: saved.deploymentId, buildId: built.buildId, section: 'deploy' });
+        deliveryIntents.set(localId, { ...saved, startBuild: undefined, buildId: built.buildId, section: 'deploy' });
         setCompletedBuild({ intentId: saved.guided.id, id: built.buildId });
       }
       setRetry(value => value + 1);
@@ -227,6 +244,16 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
       setSelection({ agentId: localId, deploymentId: record.id });
       setView('cloud');
       setVersionTab('deployments');
+      setTab('versions');
+    };
+    const onViewRelease = (record, status) => {
+      if (record?.agentId !== localId || !status?.releaseId || status.candidateAgentId !== record.cloudAgentId) return;
+      const logical = targets.find(item => item.cloudAgentId === status.logicalAgentId && !item.formalReleaseLogicalAgentId);
+      const receipt = logical || (record.cloudAgentId === status.logicalAgentId && !record.formalReleaseLogicalAgentId ? record : null);
+      if (!receipt) return;
+      setSelection({ agentId: localId, deploymentId: receipt.id });
+      setView('cloud');
+      setVersionTab('releases');
       setTab('versions');
     };
     const copyId = async () => {
@@ -294,7 +321,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
       else if (tab === 'delivery') body = h('div', { className: 'ak-workbench-subview' },
         h(AgentBuildComparison, { agent: local, selectedBuildId: localDelivery.buildId
           || (currentIntent ? (completedBuild?.intentId === currentIntent.guided.id ? completedBuild.id : undefined) : reviewedBuildId) }),
-        h(DeliveryPage, { focus: localDelivery, embedded: true, mode: 'delivery', onBuildCompleted, onBuildRetry, onViewDeployment }));
+        h(DeliveryPage, { focus: localDelivery, embedded: true, mode: 'delivery', onBuildCompleted, onBuildRetry, onViewDeployment,
+          ...(hostRemote.previewDeploymentRelease ? { onViewRelease } : {}) }));
       else if (tab === 'local-run') body = h(ObservabilityPage, { focus: localRun, embedded: true });
       else if (tab === 'context') body = h(AgentWorkbenchContext, { agent: local, onEdit });
       else body = h('div', { className: 'ak-workbench-sections' },
@@ -377,18 +405,23 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
       deliveryReview ? h(ResourceDialog, { title: '核对云端交付', manageFocus: true, onClose: () => setDeliveryReview(null) },
         h('div', { className: 'ak-workbench-delivery-review' },
           Summary({ rows: [['Agent', display?.metadata?.name || localId], ['草稿修订', `r${deliveryReview.revision}`],
-            ['冻结构建', deliveryReview.buildId || '构建此修订'], ['后续步骤', '检查部署 → 更新所选实例 → 核对运行状态']] }),
+            ['冻结构建', deliveryReview.buildId || '构建此修订'], ['后续步骤', formalReview
+              ? '发布检查 → 构建 → 部署独立候选 → 业务验证 → 发布服务' : '检查部署 → 更新所选实例 → 核对运行状态']] }),
           h('label', null, '目标实例', Select({ 'aria-label': '交付目标', value: deliveryReview.deploymentId,
             onChange: event => setDeliveryReview(previous => ({ ...previous, deploymentId: event.target.value, acknowledged: false })) },
           h('option', { value: '', disabled: true }, '请选择目标实例'), deliveryTargets.map(item => h('option', { key: item.id, value: item.id }, targetLabel(item))))),
-          reviewTarget ? Note({ tone: 'warn' }, '交付会更新所选实例，可能影响正在运行的版本。检查完成后可核对实例和资源，再确认更新。') : null,
-          reviewTarget ? Switch({ label: '我已知晓会更新所选实例', checked: deliveryReview.acknowledged,
+          reviewChecking ? Note({ role: 'status' }, '正在核对所选 Agent 的正式发布状态…') : null,
+          formalReview && !reviewRoute.effective ? Note({ tone: 'warn' }, '该 Agent 尚未登记生效的发布，请先在当前已部署版本完成首次发布。') : null,
+          formalReview && reviewRoute.pending ? Note({ tone: 'warn' }, '该 Agent 有一条发布等待切流，请先查看发布记录。') : null,
+          reviewTarget && !reviewChecking && !formalReview ? Note({ tone: 'warn' }, '交付会更新所选实例，可能影响正在运行的版本。检查完成后可核对实例和资源，再确认更新。') : null,
+          reviewTarget && !reviewChecking ? Switch({ label: formalReview ? '我确认部署独立候选实例' : '我已知晓会更新所选实例', checked: deliveryReview.acknowledged,
             onChange: event => setDeliveryReview(previous => ({ ...previous, acknowledged: event.target.checked })) }) : null,
           deliveryReview.revision !== revision ? Note({ tone: 'warn' }, '草稿修订已变化，请关闭后重新核对。') : null,
           h('div', { className: 'ak-workbench-row' },
             Button({ variant: 'outline', onClick: () => setDeliveryReview(null) }, '取消'),
             Button({ variant: 'primary', disabled: !canConfirmDelivery, onClick: () => {
-              if (canConfirmDelivery) startDelivery(deliveryReview.deploymentId, deliveryReview.buildId);
+              if (canConfirmDelivery) startDelivery(formalReview ? undefined : deliveryReview.deploymentId, deliveryReview.buildId,
+                formalReview ? reviewCloudId : undefined);
             } }, '开始交付')))) : null);
   }
   return AgentWorkbenchPage;

@@ -8,6 +8,10 @@ import { createCloudEndpointPolicy } from './cloud-endpoints.mjs';
 import { ksxcChatFailure, KSXC_ORIGIN_CHANGE_FAILURE } from './ksxc-auth-env.mjs';
 
 const API_VERSION = '2024-06-12';
+const RELEASE_CONFLICTS = new Set(['RELEASE_TOKEN_CONFLICT', 'RELEASE_GENERATION_CHANGED', 'RELEASE_ROUTE_PENDING',
+  'RELEASE_ROUTE_UNCHANGED', 'RELEASE_TARGET_NOT_DISTINCT', 'RELEASE_VERIFICATION_REQUIRED', 'STUDIO_RELEASE_BASELINE_REQUIRED',
+  'STUDIO_RELEASE_DEFINITION_MISMATCH', 'STUDIO_RELEASE_TARGET_CHANGED', 'STUDIO_RELEASE_TARGET_NOT_READY',
+  'RELEASE_CANARY_ACTIVE', 'STUDIO_RELEASE_ROUTE_UNAVAILABLE']);
 
 const KSXC_WPS_FAILURES = new Map([
   ['KSXC_WPS_CONNECTION_REQUIRED', { status: 409, message: '请先在「设置 → KSXC → 托管 Agent」登录 WPS 企业账号。' }],
@@ -199,7 +203,7 @@ export function createAgentEngineDeploymentClient(options) {
     'ListAgentSchedules', 'GetAgentSchedule', 'ListAgentScheduleOccurrences',
     'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule',
     'ListDeploymentVerifications', 'CreateDeploymentVerification',
-    'GetStudioReleaseHead', 'ListStudioReleases',
+    'GetStudioReleaseHead', 'ListStudioReleases', 'CreateStudioRelease',
   ]));
   return {
     inspectIdentity,
@@ -226,6 +230,7 @@ export function createAgentEngineDeploymentClient(options) {
         logs: (payload, request) => scoped('GetAgentLogs', payload, request),
         getReleaseHead: request => scoped('GetStudioReleaseHead', {}, request),
         listReleases: request => scoped('ListStudioReleases', { Limit: 30 }, request),
+        createRelease: (payload, request) => scoped('CreateStudioRelease', payload, request),
         verifications: {
           list: request => scoped('ListDeploymentVerifications', { Limit: 30 }, request),
           create: (payload, request) => scoped('CreateDeploymentVerification', payload, request),
@@ -335,15 +340,19 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
   }
 
   const action = (name, payload, options) => performAction(name, payload, options);
-  async function performAction(name, payload = {}, { signal, apiVersion = API_VERSION, requestId = randomUUID(), templateEnvironment, preserveEnvelope = false } = {}, fixedConfiguration) {
+  async function performAction(name, payload = {}, { signal, apiVersion = API_VERSION, requestId = randomUUID(), templateEnvironment, preserveEnvelope = false, releaseAuthority } = {}, fixedConfiguration) {
     if (!/^[A-Z][A-Za-z0-9]+$/.test(name)) throw new AgentEngineError('INVALID_ACTION', '无效 Server Action');
     if (!allowedActions.has(name)) throw new AgentEngineError('ACTION_NOT_ALLOWED', `Studio 当前不开放 ${name}`);
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId)) throw new AgentEngineError('INVALID_REQUEST_ID', '请求 ID 必须是 UUID');
-    const scopedStudioAction = ['ListDeploymentVerifications', 'CreateDeploymentVerification', 'GetStudioReleaseHead', 'ListStudioReleases'].includes(name);
+    const releaseWrite = name === 'CreateStudioRelease';
+    const scopedStudioAction = releaseWrite || ['ListDeploymentVerifications', 'CreateDeploymentVerification', 'GetStudioReleaseHead', 'ListStudioReleases'].includes(name);
     const actionTimeoutMs = name === 'CreateDeploymentVerification' ? Math.max(timeoutMs, 90_000) : timeoutMs;
     const resolved = fixedConfiguration ?? await configuration.resolve();
     if (templateEnvironment !== undefined && (!['pre-online','online'].includes(templateEnvironment) || !['ListStudioTemplates','GetStudioTemplate','GetStudioTemplateDownload','GetStudioTemplateCatalogCapabilities'].includes(name))) throw new AgentEngineError('INVALID_TEMPLATE_ENVIRONMENT', '模板环境仅可用于模板读取接口');
     const values = templateEnvironment ? {...resolved.values, cloudRegion:templateEnvironment==='online'?'cn-beijing-6':templateEnvironment, cloudCustomSource:templateEnvironment==='pre-online'?'pre':''} : resolved.values;
+    const scopeChanged = () => new AgentEngineError('STUDIO_RELEASE_PREVIEW_CHANGED', '发布账号或云端范围已变化，请重新核对发布', { action: name });
+    if (releaseWrite && (!releaseAuthority?.accountId || !releaseAuthority.userUuid
+      || !releaseAuthority.matchesConfiguration?.(values))) throw scopeChanged();
     const base = resolveBase(values);
     const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname);
     // The official inner AICP endpoint is HTTP, also used by the explicit
@@ -357,6 +366,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     }
     const requestAgainst = async (requestBase, allowInnerFallback = true) => {
       const kop = endpoints.isKop(requestBase) || Boolean(resourceOrigin && requestBase.origin === resourceOrigin.origin);
+      if (releaseWrite && (!kop || !deploymentIdentity)) throw scopeChanged();
       // `pre-online` is a logical environment, not a signing region: KOP and
       // AWS4 require a real region (cn-beijing-6) plus the X-KSC-CUSTOM-SOURCE
       // marker. Signing with the literal value makes KOP reject the request.
@@ -381,6 +391,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在模型与凭证中配置云端 AK/SK');
         if (deploymentIdentity && (scopedStudioAction || ['CreateAgentProduct', 'UpdateAgent', 'DeleteAgent', 'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule'].includes(name))) {
           const identity = await deploymentIdentity.resolve({ ...values, cloudServerUrl: values.cloudServerUrl || serverUrl }, { signal });
+          if (releaseWrite && (identity.accountId !== releaseAuthority.accountId || identity.userUuid !== releaseAuthority.userUuid)) throw scopeChanged();
           if ((scopedStudioAction || name === 'CreateAgentProduct' || name.includes('Schedule')) && identity.kind !== 'subaccount') {
             throw new AgentEngineError('CLOUD_SUBACCOUNT_REQUIRED', '云端创建需要已核验的子账号 AK/SK；不会使用主账号创建资源');
           }
@@ -450,6 +461,12 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
             { status: response.status, requestId: String(envelope.RequestId || ''), action: name });
         }
         const status = !response.ok ? response.status : Number(envelope?.Code) || 502;
+        if (releaseWrite && [409, 503].includes(status)) {
+          const reason = [envelope.ReasonCode, envelope.Error?.Code, envelope.ResponseMetadata?.Error?.Code]
+            .find(code => RELEASE_CONFLICTS.has(code));
+          if (reason) throw new AgentEngineError(reason, '云端未接受这次发布，请重新核对发布状态',
+            { status, requestId: String(envelope.RequestId || ''), action: name });
+        }
         if (name === 'CreateDeploymentVerification' && status === 409
           && [envelope.ReasonCode, envelope.Error?.Code, envelope.ResponseMetadata?.Error?.Code].includes('DEPLOYMENT_VERIFICATION_TARGET_CHANGED')) {
           throw new AgentEngineError('DEPLOYMENT_VERIFICATION_TARGET_CHANGED', '目标部署版本已变化，请刷新后重新验证',

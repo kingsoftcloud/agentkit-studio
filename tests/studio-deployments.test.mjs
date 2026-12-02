@@ -167,6 +167,56 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
   return { root, service, options, input, preview, request, calls, remote, profile, mcp, values, settled, release, access, control };
 }
 
+test('formal candidate confirmation is scoped, independent and idempotent across a new Host', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  f.control.echoAuthoringBinding = true;
+  const baseline = await f.service.create(f.request);
+  await f.settled();
+  const { cloudAgentId: logical } = await f.service.get(baseline.id);
+  const target = { AgentId: logical, RuntimeId: 'runtime-stable', VersionId: 'v1',
+    ManifestSha256: f.remote.Deployment.RuntimeConfig.ManifestSha256 };
+  const effective = { ReleaseId: 'rel-stable', Generation: 1, Status: 'applied', CreatedAt: '2026-12-01T02:00:00Z',
+    AppliedAt: '2026-12-01T02:01:00Z', Candidate: target, Targets: [{ ...target, Weight: 100 }] };
+  let history = { Contract: 'agentengine.studio-release-history/v1', AgentId: logical, AccountId: '123', Environment: 'pre-online',
+    Generation: 1, EffectiveReleaseId: effective.ReleaseId, PendingReleaseId: null, RouteSubmissionEnabled: false, Releases: [effective] };
+  const candidate = 'ar-cloud-distinct-candidate';
+  const candidateCreates = [];
+  const client = { ...f.options.client, forAgent: id => id === candidate
+    ? { get: async () => ({ data: { ...f.remote, Basic: { ...f.remote.Basic, AgentId: candidate, Name: candidateCreates[0]?.Name } } }) }
+    : { ...f.options.client.forAgent(id), listReleases: async () => ({ data: history }) },
+    createAgent: async payload => { candidateCreates.push(payload); return { data: { AgentId: candidate } }; } };
+  const options = { ...f.options, client };
+  const first = createStudioDeployments(options);
+  const input = { ...f.input, formalReleaseLogicalAgentId: logical };
+  await assert.rejects(first.prepare(input), { code: 'DEPLOYMENT_CANDIDATE_ROUTE_UNAVAILABLE' });
+  await assert.rejects(first.prepare({ ...input, formalReleaseLogicalAgentId: 'ar-foreign' }), { code: 'DEPLOYMENT_CANDIDATE_SCOPE_CHANGED' });
+  history = { ...history, RouteSubmissionEnabled: true };
+  const check = async service => {
+    const next = await service.prepare(input);
+    assert.equal(next.formalReleaseLogicalAgentId, logical);
+    assert.equal(next.formalReleaseBaseId, effective.ReleaseId);
+    return { ...input, previewId: next.previewId, releaseId: next.releaseId,
+      bundleId: next.bundleId, bundleUploadId: next.bundleUploadId };
+  };
+  const confirmed = await check(first);
+  const advanced = { ...effective, ReleaseId: 'rel-later', Generation: 2 };
+  history = { ...history, Generation: 2, EffectiveReleaseId: advanced.ReleaseId, Releases: [advanced, effective] };
+  await assert.rejects(first.create({ ...confirmed, idempotencyKey: 'candidate-check-stale' }), { code: 'DEPLOYMENT_PREVIEW_STALE' });
+  history = { ...history, Generation: 1, EffectiveReleaseId: effective.ReleaseId, Releases: [effective] };
+  const created = await first.create({ ...confirmed, idempotencyKey: 'candidate-request-first' });
+  await f.settled();
+  const restarted = createStudioDeployments(options);
+  const repeated = await restarted.create({ ...await check(restarted), idempotencyKey: 'candidate-request-second' });
+  assert.equal(repeated.id, created.id);
+  assert.equal((await restarted.get(created.id)).formalReleaseLogicalAgentId, logical);
+  assert.equal((await restarted.get(created.id)).cloudAgentId, candidate);
+  await assert.rejects(restarted.prepareUpdate({ deploymentId: created.id, buildId: f.input.buildId }),
+    { code: 'DEPLOYMENT_CANDIDATE_IMMUTABLE' });
+  assert.equal((await restarted.get(baseline.id)).cloudAgentId, logical);
+  assert.equal(candidateCreates.length, 1);
+  assert.equal(f.calls.some(([action]) => action === 'update'), false);
+});
+
 test('recovering an exact active managed deployment restores one local draft under its original ID', async t => {
   const bindings = { modelProfileId: 'ksxc-preference', mcpServers: [] };
   const f = await fixture(t, { runtime: 'ksxc', deploymentType: 'ManagedRuntime', bindings, systemPrompt: 'Frozen behavior' });
@@ -236,6 +286,7 @@ test('restore rejects a Studio frozen definition with an inline credential', asy
 test('an applied release restores one draft on a device without the deployment receipt or Build', async t => {
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true,
     bindings: { modelProfileId: 'model', mcpServers: [] }, systemPrompt: 'Publish the frozen definition' });
+  f.control.echoAuthoringBinding = true;
   const { id: deploymentId } = await f.service.create(f.request);
   await f.settled();
   assert.equal((await f.service.refresh(deploymentId)).state, 'READY');
@@ -244,6 +295,10 @@ test('an applied release restores one draft on a device without the deployment r
     manifestSha256: f.remote.Deployment.RuntimeConfig.ManifestSha256 };
   const calls = f.calls.length;
   await assert.rejects(() => f.service.releaseDefinition({ ...candidate, cloudVersionId: 'v2' }), { code: 'AGENT_RESTORE_SOURCE_UNAVAILABLE' });
+  const frozenDeclaration = f.remote.Deployment.ManagedRuntimeConfig;
+  f.remote.Deployment.ManagedRuntimeConfig = { Manifest: frozenDeclaration.Manifest };
+  await assert.rejects(() => f.service.releaseDefinition(candidate), { code: 'AGENT_RESTORE_SOURCE_UNAVAILABLE' });
+  f.remote.Deployment.ManagedRuntimeConfig = frozenDeclaration;
   const snapshot = await f.service.releaseDefinition(candidate);
   assert.equal(snapshot.CandidateAgentId, cloudAgentId);
   assert.equal(snapshot.VersionId, candidate.cloudVersionId);

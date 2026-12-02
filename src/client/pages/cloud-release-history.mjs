@@ -48,6 +48,7 @@ export function createCloudReleaseHistory({ ui, hostRemote }) {
             ['发布代次', String(row.generation)],
             ['候选版本', row.candidate.versionId],
             ...(row.buildId ? [['冻结构建', row.buildId]] : []),
+            ...(row.origin ? [['发布来源', row.origin === 'studio' ? 'Studio' : 'Web']] : []),
             ...(row.createdBy ? [['操作人 ID', row.createdBy]] : []),
             ['生效时间', operationalDate(row.appliedAt)],
             ...(row.rollbackToReleaseId ? [['回滚来源', row.rollbackToReleaseId]] : []),

@@ -182,7 +182,7 @@ test('deployment verification Actions stay scoped to the Node Agent client', asy
   });
 });
 
-test('release reads are scoped to the Node client with the verified IAM subaccount', async () => {
+test('release actions are scoped to the Node client with the verified IAM subaccount', async () => {
   const requests = [];
   const cloud = { cloudServerUrl: 'https://aicp.api.ksyun.com', cloudAccessKey: 'test-ak',
     cloudSecretKey: 'test-sk', cloudAccountId: 'unverified', cloudUserUuid: 'forged' };
@@ -198,7 +198,7 @@ test('release reads are scoped to the Node client with the verified IAM subaccou
       const body = JSON.parse(init.body);
       assert.equal(url.origin, 'https://aicp.api.ksyun.com');
       assert.equal(url.searchParams.get('Action'), body.Action);
-      assert.ok(['GetStudioReleaseHead', 'ListStudioReleases'].includes(body.Action));
+      assert.ok(['GetStudioReleaseHead', 'ListStudioReleases', 'CreateStudioRelease'].includes(body.Action));
       if (body.Action === 'ListStudioReleases') assert.equal(body.Limit, 30);
       assert.match(init.headers.Authorization, /cn-beijing-6\/aicp\/aws4_request/);
       assert.match(init.headers.Authorization, /x-ksc-user-uuid/);
@@ -211,13 +211,23 @@ test('release reads are scoped to the Node client with the verified IAM subaccou
     { code: 'ACTION_NOT_ALLOWED' });
   await assert.rejects(() => createAgentEngineClient(options).action('ListStudioReleases', { AgentId: 'ar-target' }),
     { code: 'ACTION_NOT_ALLOWED' });
+  await assert.rejects(() => createAgentEngineClient(options).action('CreateStudioRelease', { AgentId: 'ar-target' }),
+    { code: 'ACTION_NOT_ALLOWED' });
   await assert.rejects(() => createAgentEngineDeploymentClient(options).forAgent('ar-target').getReleaseHead(), { code: 'CLOUD_ACCOUNT_MISMATCH' });
   assert.deepEqual(requests, []);
   cloud.cloudAccountId = '123';
   const scoped = createAgentEngineDeploymentClient(options).forAgent('ar-target');
   assert.equal((await scoped.getReleaseHead()).data.Action, 'GetStudioReleaseHead');
   assert.equal((await scoped.listReleases()).data.Action, 'ListStudioReleases');
-  assert.deepEqual(requests, [['GetStudioReleaseHead', 'ar-target', '123', 'user-123'], ['ListStudioReleases', 'ar-target', '123', 'user-123']]);
+  const releaseAuthority = { accountId: '123', userUuid: 'user-123', matchesConfiguration: values => values.cloudAccountId === '123' };
+  await assert.rejects(() => scoped.createRelease({ Origin: 'studio' }), { code: 'STUDIO_RELEASE_PREVIEW_CHANGED' });
+  await assert.rejects(() => scoped.createRelease({ Origin: 'studio' }, { releaseAuthority: { ...releaseAuthority, userUuid: 'other' } }),
+    { code: 'STUDIO_RELEASE_PREVIEW_CHANGED' });
+  await assert.rejects(() => scoped.createRelease({ Origin: 'studio' }, { releaseAuthority: { ...releaseAuthority, matchesConfiguration: () => false } }),
+    { code: 'STUDIO_RELEASE_PREVIEW_CHANGED' });
+  assert.equal((await scoped.createRelease({ Origin: 'studio' }, { releaseAuthority })).data.Action, 'CreateStudioRelease');
+  assert.deepEqual(requests, [['GetStudioReleaseHead', 'ar-target', '123', 'user-123'], ['ListStudioReleases', 'ar-target', '123', 'user-123'],
+    ['CreateStudioRelease', 'ar-target', '123', 'user-123']]);
 });
 
 test('runtime endpoint injection rejects malformed origins and the public origin before any request', () => {

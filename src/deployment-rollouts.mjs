@@ -55,6 +55,9 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
   }
   async function prepareTarget(input, exporting) {
     const record = await owned(String(input.deploymentId || '')), current = currentDeployment(record);
+    if (record.plan.formalReleaseLogicalAgentId) {
+      throw portableError('DEPLOYMENT_CANDIDATE_IMMUTABLE', '正式发布的候选实例保留冻结版本。请为新版本部署独立候选实例');
+    }
     const declarative = current.plan.deploymentType === 'ManagedRuntime';
     if (declarative && bundled(current.plan)) throw unsupportedBundle();
     // A failed application cannot become READY until its frozen package is repaired.

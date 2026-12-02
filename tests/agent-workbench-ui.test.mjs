@@ -158,6 +158,28 @@ test('an existing target needs explicit selection and acknowledgement, and the g
   assert.deepEqual(ui.find('delivery').props.focus, focus);
 });
 
+test('a formal delivery keeps the logical publish target and never selects its active instance for update', async () => {
+  const stable = { ...targetA, runtime: 'dsh-native', deploymentType: 'ManagedRuntime', state: 'READY' };
+  const candidate = { ...targetB, formalReleaseLogicalAgentId: stable.cloudAgentId };
+  const publicReads = [];
+  const ui = harness(local, async () => ({ localAgent: local, deployments: [stable, candidate], cloudStatus: 'available' }), null, {
+    cloudReleaseHistory: async id => { publicReads.push(id); return { agentId: id, routeSubmissionEnabled: true, effectiveReleaseId: 'rel-active' }; },
+  });
+  await ui.settle();
+  ui.button('部署到云端').props.onClick();
+  await ui.settle();
+  assert.deepEqual(publicReads, [stable.cloudAgentId]);
+  assert.equal(ui.selector('交付目标').props.value, stable.id);
+  assert.ok(ui.text('我确认部署独立候选实例'));
+  ui.nodes().find(node => node.type === 'input' && node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
+  await ui.settle();
+  ui.button('开始交付').props.onClick();
+  await ui.settle();
+  const { focus } = ui.find('delivery').props;
+  assert.equal(focus.formalReleaseLogicalAgentId, stable.cloudAgentId);
+  assert.equal(focus.deploymentId, undefined);
+});
+
 test('save and deploy starts the exact saved revision after reading it from the Host', async () => {
   const saved = { ...local, builds: [], metadata: { ...local.metadata, revision: 4 } };
   const request = { agentId: localId, revision: 4 };

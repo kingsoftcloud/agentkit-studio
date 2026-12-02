@@ -1,6 +1,7 @@
 const HISTORY_CONTRACT = 'agentengine.studio-release-history/v1';
 const CLOUD_ID = /^ar-[A-Za-z0-9-]{1,61}$/;
 const RELEASE_ID = /^[a-zA-Z0-9-]{1,36}$/;
+const VERIFICATION_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const TARGET_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const BUILD_ID = /^build_[a-f0-9]{20}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -26,6 +27,8 @@ function readRelease(row) {
     || !isTimestamp(row.CreatedAt)
     || !(row.CreatedBy == null || isId(TARGET_ID, row.CreatedBy))
     || !(row.BuildId == null || isId(BUILD_ID, row.BuildId))
+    || !(row.VerificationId == null || isId(VERIFICATION_ID, row.VerificationId))
+    || !(row.Origin == null || row.Origin === 'studio' || row.Origin === 'web')
     || !(row.RollbackToReleaseId == null || isId(RELEASE_ID, row.RollbackToReleaseId))
     || !(row.Status === 'applied' ? isTimestamp(row.AppliedAt) : row.Status === 'pending' && row.AppliedAt == null)
     || !Array.isArray(row.Targets) || row.Targets.length < 1 || row.Targets.length > 2) {
@@ -42,12 +45,13 @@ function readRelease(row) {
   }
   return { id: row.ReleaseId, generation: row.Generation, status: row.Status, createdAt: row.CreatedAt,
     appliedAt: row.AppliedAt ?? null, createdBy: row.CreatedBy ?? null, buildId: row.BuildId ?? null,
+    verificationId: row.VerificationId ?? null, origin: row.Origin ?? null,
     rollbackToReleaseId: row.RollbackToReleaseId ?? null, candidate, targets };
 }
 
-export async function loadCloudReleaseHistory(client, deployments, cloudAgentId, signal) {
+export async function loadCloudReleaseHistory(client, deployments, cloudAgentId, signal, verifiedScope) {
   if (!isId(CLOUD_ID, cloudAgentId)) throw new Error('Invalid cloud agent ID');
-  const scope = await deployments.workbenchReleaseScope(signal);
+  const scope = verifiedScope ?? await deployments.workbenchReleaseScope(signal);
   const { data } = await client.forAgent(cloudAgentId).listReleases({ signal });
   if (data?.Contract !== HISTORY_CONTRACT || data.AgentId !== cloudAgentId || data.AccountId !== scope.accountId
     || data.Environment !== scope.environment || !Number.isSafeInteger(data.Generation) || data.Generation < 0
@@ -64,5 +68,6 @@ export async function loadCloudReleaseHistory(client, deployments, cloudAgentId,
   }
   signal?.throwIfAborted();
   return { agentId: cloudAgentId, environment: data.Environment, generation: data.Generation, releases,
+    ...(typeof data.RouteSubmissionEnabled === 'boolean' ? { routeSubmissionEnabled: data.RouteSubmissionEnabled } : {}),
     effectiveReleaseId: effective?.id ?? null, pendingReleaseId: pending?.id ?? null };
 }

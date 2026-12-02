@@ -40,6 +40,7 @@ export function publicDeployment(record) {
   const version = item => ({ id: item.id, buildId: item.plan.buildId, revision: item.plan.revision,
     imageVersion: item.plan.image.version, completedAt: item.completedAt });
   return { ...state, agentId: plan.agentId, agentName: plan.agentName, buildId: plan.buildId, bundleId: plan.bundleId,
+    ...(original.formalReleaseLogicalAgentId ? { formalReleaseLogicalAgentId: original.formalReleaseLogicalAgentId } : {}),
     revision: plan.revision, runtime: plan.runtime, deploymentType: plan.deploymentType || 'Container', region: plan.region, environment: plan.environment,
     imageVersion: plan.image.version, imageDigest: plan.image.digest, resources: plan.resources,
     notices: plan.image.notices, identity: plan.identity, name: plan.name, status: record.state,

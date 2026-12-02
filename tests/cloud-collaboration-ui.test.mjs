@@ -28,6 +28,7 @@ function mount(create, hostRemote, props, options = {}) {
   const Page = create({ ui: { React, EmptyState: 'empty-state', ResourceDialog: 'dialog' }, hostRemote, ...options });
   const visit = node => node && typeof node === 'object' ? [node, ...node.children.flatMap(visit)] : [];
   return {
+    setProps(next) { props = next; dirty = true; },
     async settle() {
       await Promise.resolve();
       while (dirty) {
@@ -111,6 +112,148 @@ test('unavailable cloud verification still shows local history and requires a re
   assert.equal(view.contains('local-run'), true);
   assert.equal(view.contains('暂无法读取云端验证记录，请刷新后重试。'), true);
   assert.equal(view.button('开始一次验证').props.disabled, true);
+});
+
+function releaseFixture() {
+  const record = { id: 'dep-candidate', cloudAgentId: 'ar-candidate', formalReleaseLogicalAgentId: 'ar-logical',
+    buildId: 'build-candidate', versionId: 'local-v2', environment: 'isolated', region: 'cn-beijing-6', state: 'READY' };
+  const item = { id: 'verification-exact', deploymentId: record.id, cloudAgentId: record.cloudAgentId, buildId: record.buildId,
+    deploymentVersion: record.versionId, versionId: 'platform-v2', manifestSha256: '1'.repeat(64), environment: record.environment,
+    status: 'passed', source: 'cloud', current: true, runId: 'verified-run' };
+  const intent = { deploymentId: record.id, logicalAgentId: record.formalReleaseLogicalAgentId, verificationId: item.id };
+  const ready = { state: 'ready', ...intent, candidateAgentId: record.cloudAgentId, buildId: item.buildId, versionId: item.versionId,
+    manifestSha256: item.manifestSha256, environment: item.environment, expectedGeneration: 3, weight: 100, proof: 'review-proof' };
+  const { proof, ...metadata } = ready;
+  const pending = { ...metadata, state: 'pending', releaseId: 'rel-4' };
+  return { record, item, ready, pending, intent, applied: { ...pending, state: 'applied' } };
+}
+
+test('formal release shows exact evidence and waits for an observed publish result', async () => {
+  const { record, item, ready, pending, intent, applied } = releaseFixture();
+  const reads = [], writes = [], shown = [];
+  let finishSubmit;
+  const response = new Promise(resolve => { finishSubmit = resolve; });
+  const view = mount(createDeploymentVerificationPanel, {
+    deploymentVerifications: async () => ({ cloudAvailable: true, items: [
+      { ...item, id: 'local-run', source: undefined }, { ...item, id: 'old-run', buildId: 'old-build' }, item,
+    ] }),
+    previewDeploymentRelease: async payload => { reads.push(payload); return reads.length === 1 ? ready : applied; },
+    submitDeploymentRelease: payload => { writes.push(payload); return response; },
+  }, { record, releaseSubmissionEnabled: true, onViewRelease: (...args) => shown.push(args) });
+  await view.settle();
+  assert.equal(reads.length, 0);
+  await view.button('业务验证').props.onClick(); await view.settle();
+  assert.equal(reads.length, 0);
+  assert.equal(view.button('确认发布'), undefined);
+  await view.button('核对发布').props.onClick(); await view.settle();
+  assert.deepEqual(reads, [intent]);
+  assert.deepEqual(writes, []);
+  for (const label of ['ar-logical', 'ar-candidate', 'platform-v2', 'build-candidate', 'isolated', '100%（全量发布）']) {
+    assert.ok(view.contains(label), label);
+  }
+  assert.equal(view.contains(ready.proof), false);
+  assert.equal(view.button('确认发布').props.disabled, true);
+  await view.button('确认发布').props.onClick();
+  assert.deepEqual(writes, []);
+  view.elements().find(node => node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
+  await view.settle();
+  const confirm = view.button('确认发布').props.onClick;
+  const submitting = confirm();
+  await confirm();
+  await view.settle();
+  assert.deepEqual(writes, [{ ...intent, proof: ready.proof }]);
+  assert.equal(view.button('关闭').props.disabled, true);
+  finishSubmit(pending); await submitting; await view.settle();
+  assert.ok(view.contains('发布已提交，正在等待云端确认切流。'));
+  assert.equal(view.contains('发布已生效，候选版本承接 100% 流量。'), false);
+  assert.ok(view.contains(pending.releaseId));
+  view.button('查看云端发布记录').props.onClick();
+  assert.deepEqual(shown, [[record, pending]]);
+  await confirm();
+  assert.equal(writes.length, 1);
+  await view.button('刷新发布状态').props.onClick(); await view.settle();
+  assert.deepEqual(reads, [intent, intent]);
+  assert.ok(view.contains('发布已生效，候选版本承接 100% 流量。'));
+  assert.equal(writes.length, 1);
+});
+
+test('formal release remains unavailable without a capable endpoint and exact cloud evidence', async () => {
+  const { record, item, ready } = releaseFixture();
+  const oldClient = { deploymentVerifications: async () => ({ cloudAvailable: true, items: [item] }) };
+  const newClient = { ...oldClient, previewDeploymentRelease: async () => ready,
+    submitDeploymentRelease: () => { throw new Error('must not submit'); } };
+  const unavailable = [
+    [oldClient, { record, releaseSubmissionEnabled: true }],
+    [newClient, { record }],
+    [{ ...newClient, deploymentVerifications: async () => ({ cloudAvailable: true, items: [
+      { ...item, id: 'old-build', buildId: 'previous-build' },
+      { ...item, id: 'old-platform', deploymentVersion: 'local-v1' },
+      { ...item, id: 'local', source: undefined },
+      { ...item, id: 'stale', current: false },
+      { ...item, id: 'failed', status: 'failed' },
+    ] }) }, { record, releaseSubmissionEnabled: true }],
+  ];
+  for (const [client, props] of unavailable) {
+    const view = mount(createDeploymentVerificationPanel, client, props);
+    await view.settle();
+    await view.button('业务验证').props.onClick(); await view.settle();
+    assert.equal(view.button('核对发布'), undefined);
+    assert.equal(view.button('确认发布'), undefined);
+  }
+});
+
+test('ambiguous submission and stale previews require a fresh scoped read', async () => {
+  const { record, item, ready, pending } = releaseFixture();
+  let readCount = 0, writes = 0;
+  const view = mount(createDeploymentVerificationPanel, {
+    deploymentVerifications: async () => ({ cloudAvailable: true, items: [item] }),
+    previewDeploymentRelease: async () => {
+      readCount++;
+      if (readCount === 1) return { ...ready, versionId: 'different-version' };
+      if (readCount === 2) return { ...ready, expectedGeneration: 0 };
+      return pending;
+    },
+    submitDeploymentRelease: async () => {
+      writes++;
+      throw Object.assign(new Error('云端发布结果待核对'), { code: 'STUDIO_RELEASE_UNCONFIRMED' });
+    },
+  }, { record, releaseSubmissionEnabled: true });
+  await view.settle();
+  await view.button('业务验证').props.onClick(); await view.settle();
+  await view.button('核对发布').props.onClick(); await view.settle();
+  assert.equal(view.button('确认发布'), undefined);
+  await view.button('重新核对发布').props.onClick(); await view.settle();
+  const confirm = view.button('确认发布').props.onClick;
+  await confirm(); await view.settle();
+  assert.equal(writes, 1);
+  assert.equal(view.button('确认发布'), undefined);
+  assert.ok(view.contains('云端发布结果待核对'));
+  await confirm();
+  assert.equal(writes, 1);
+  await view.button('重新核对发布').props.onClick(); await view.settle();
+  assert.equal(writes, 1);
+  assert.ok(view.contains('发布已提交，正在等待云端确认切流。'));
+});
+
+test('switching the deployment aborts a release preview and clears stale controls', async () => {
+  const { record, item, ready } = releaseFixture();
+  let finishPreview, signal;
+  const response = new Promise(resolve => { finishPreview = resolve; });
+  const view = mount(createDeploymentVerificationPanel, {
+    deploymentVerifications: async () => ({ cloudAvailable: true, items: [item] }),
+    previewDeploymentRelease: (_, provided) => { signal = provided; return response; },
+    submitDeploymentRelease: () => { throw new Error('must not submit'); },
+  }, { record, releaseSubmissionEnabled: true });
+  await view.settle();
+  await view.button('业务验证').props.onClick(); await view.settle();
+  const inspecting = view.button('核对发布').props.onClick();
+  await view.settle();
+  view.setProps({ record: { ...record, id: 'another-deployment' }, releaseSubmissionEnabled: true });
+  await view.settle();
+  assert.equal(signal.aborted, true);
+  finishPreview(ready); await inspecting; await view.settle();
+  assert.equal(view.button('确认发布'), undefined);
+  assert.equal(view.contains(ready.versionId), false);
 });
 
 test('cloud runs list each page’s latest Turn first and search only loaded Session and Turn IDs', async () => {

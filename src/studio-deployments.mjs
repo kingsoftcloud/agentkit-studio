@@ -21,6 +21,7 @@ import { validManagedMcpCredential, validateManagedResources } from './managed-r
 import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from './ksxc-auth-env.mjs';
 import { validateKsxcCloudWpsModel, validateKsxcEnvironmentModel } from './host/services/ksxc-auth-env.mjs';
 import { exportReleaseDefinition, readRecoverableDraft, readReleaseRecoverableDraft, restoreSourceUnavailable } from './agent-draft-recovery.mjs';
+import { loadCloudReleaseHistory } from './host/services/studio-release-history.mjs';
 
 const cloudId = value => /^ar-(?!local-)[A-Za-z0-9-]+$/.test(value || '');
 const untrustedTls = error => [error, error?.cause, error?.cause?.cause].some(value => /^(?:CERT_|ERR_TLS_|UNABLE_TO_(?:GET|VERIFY)_|SELF_SIGNED_CERT|DEPTH_ZERO_SELF_SIGNED_CERT)/.test(value?.code || ''));
@@ -200,6 +201,28 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     void settled.then(() => { if (locks.get(id) === settled) locks.delete(id); });
     return next;
   }
+  async function formalCandidateScope(logicalAgentId, plan) {
+    if (!cloudId(logicalAgentId) || plan.deploymentType !== 'ManagedRuntime' || plan.runtime !== 'dsh-native' || !plan.authoringDefinitionSha256) {
+      throw portableError('DEPLOYMENT_CANDIDATE_INVALID', '候选部署需要可发布的 Native DSH 冻结构建');
+    }
+    const records = await store.list();
+    const sameOwner = record => record.plan.agentId === plan.agentId && record.plan.credentialScope === plan.credentialScope
+      && record.plan.identity?.accountId === plan.identity.accountId && record.plan.identity?.userUuid === plan.identity.userUuid;
+    if (records.filter(record => sameOwner(record) && record.cloudAgentId === logicalAgentId && record.state !== 'DELETED'
+      && !record.plan.formalReleaseLogicalAgentId).length !== 1) {
+      throw portableError('DEPLOYMENT_CANDIDATE_SCOPE_CHANGED', '所选线上 Agent 与当前草稿或账号不一致');
+    }
+    let history;
+    try { history = await loadCloudReleaseHistory(client, { workbenchReleaseScope, workbenchScope }, logicalAgentId); }
+    catch { throw portableError('DEPLOYMENT_CANDIDATE_ROUTE_UNAVAILABLE', '暂无法核对所选 Agent 的正式发布状态'); }
+    if (history.environment !== plan.environment || history.routeSubmissionEnabled !== true || !history.effectiveReleaseId || history.pendingReleaseId) {
+      throw portableError('DEPLOYMENT_CANDIDATE_ROUTE_UNAVAILABLE', '请先确认线上发布已生效，且当前没有待切流的发布');
+    }
+    const retired = records.filter(record => sameOwner(record) && record.state === 'DELETED'
+      && record.plan.formalReleaseLogicalAgentId === logicalAgentId && record.plan.buildId === plan.buildId
+      && record.plan.formalReleaseBaseId === history.effectiveReleaseId).length;
+    return { formalReleaseLogicalAgentId: logicalAgentId, formalReleaseBaseId: history.effectiveReleaseId, formalCandidateAttempt: retired };
+  }
   async function assemble(input, prepareBundle = false, { creating = false, declarativeOnly = false } = {}) {
     const agentId = String(input?.agentId || ''), buildId = String(input?.buildId || '');
     const deploymentType = String(input?.deploymentType || env.AGENTKIT_STUDIO_DEPLOYMENT_TYPE || 'Container');
@@ -260,6 +283,10 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       identity: { kind: identity.kind, accountId: identity.accountId, userUuid: identity.userUuid, userName: identity.userName },
       resourceCounts: managedDelivery?.resourceCounts || { models: manifest.resources.profiles.length, mcps: manifest.resources.mcps.length, skills: manifest.resources.skills.length, remote: manifest.resources.remote.length },
       bundleRequired };
+    if (input.formalReleaseLogicalAgentId !== undefined) {
+      if (!creating) throw portableError('DEPLOYMENT_CANDIDATE_INVALID', '候选发布需要独立部署');
+      Object.assign(plan, await formalCandidateScope(input.formalReleaseLogicalAgentId, plan));
+    }
     let ksxcEnvironment = [], ksxcDraft;
     if (creating && runtime === 'ksxc') {
       if (input.ksxcCredentials !== undefined || frozen.spec.runtime.authMode === KSXC_ENV_AUTH) {
@@ -293,7 +320,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
   async function prepare(input) {
     await store.preflight();
     const { plan, fingerprint } = await assemble(input, true, { creating: true });
-    const { credentialScope: _, bucket, storageEndpoint, authoringDefinitionSha256, ...preview } = plan;
+    const { credentialScope: _, bucket, storageEndpoint, authoringDefinitionSha256, formalCandidateAttempt, ...preview } = plan;
     return { ...preview, previewId: fingerprint, releaseId: plan.image.id,
       warnings: [...plan.image.notices,
         '单副本按所选规格创建；费用以平台实际计费为准', plan.resources.storageGiB
@@ -347,6 +374,12 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       const identity = await client.inspectIdentity({ forceRefresh: true });
       if (identity.kind !== 'subaccount' || identity.userUuid !== record.plan.identity.userUuid || identity.accountId !== record.plan.identity.accountId) {
         throw portableError('CLOUD_SUBACCOUNT_REQUIRED', '部署身份已变化，请重新核验子账号后提交');
+      }
+      if (record.plan.formalReleaseLogicalAgentId) {
+        const current = await formalCandidateScope(record.plan.formalReleaseLogicalAgentId, record.plan);
+        if (current.formalReleaseBaseId !== record.plan.formalReleaseBaseId || current.formalCandidateAttempt !== record.plan.formalCandidateAttempt) {
+          throw portableError('DEPLOYMENT_CANDIDATE_SCOPE_CHANGED', '当前生效发布已变化，请重新核对后创建候选版本');
+        }
       }
       let source = null;
       if (record.plan.bundleRequired) {
@@ -407,9 +440,13 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
   async function create(input) {
     const prepared = await assemble(input, false, { creating: true });
     if (input.previewId !== prepared.fingerprint) throw portableError('DEPLOYMENT_PREVIEW_STALE', '部署版本、身份或环境已变化，请重新检查后确认');
-    const nameSuffix = sha256(String(input.idempotencyKey || '')).slice(0, 12);
+    const { formalReleaseLogicalAgentId, formalReleaseBaseId, formalCandidateAttempt, credentialScope, agentId, buildId } = prepared.plan;
+    const requestKey = formalReleaseLogicalAgentId
+      ? 'studio-candidate-' + sha256(JSON.stringify([credentialScope, agentId, buildId, formalReleaseLogicalAgentId, formalReleaseBaseId, formalCandidateAttempt]))
+      : input.idempotencyKey;
+    const nameSuffix = sha256(String(requestKey || '')).slice(0, 12);
     const plan = { ...prepared.plan, name: `studio-${prepared.plan.runtime}-${nameSuffix}` };
-    const { record, created } = await store.create(plan, input.idempotencyKey);
+    const { record, created } = await store.create(plan, requestKey);
     if (created || record.state === 'PREPARED') {
       await operations.submit({ kind: 'deployment', resourceId: plan.agentId, idempotencyKey: `deploy-${record.id}`, requestFingerprint: record.fingerprint,
         metadata: { deploymentId: record.id, agentName: plan.agentName, revision: plan.revision }, runner: () => advance(record, prepared) });
@@ -646,7 +683,8 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     }
     if (credentialScope((await configuration.resolve()).values) !== scope) throw restoreSourceUnavailable();
     const authorityScope = sha256(JSON.stringify([cloudRoute(values), actor.accountId, actor.userUuid, environment]));
-    return { authorityScope, credentialScope: scope, accountId: actor.accountId, environment };
+    return { authorityScope, credentialScope: scope, accountId: actor.accountId, userUuid: actor.userUuid, environment,
+      matchesConfiguration: selected => credentialScope(selected) === scope };
   }
   async function releaseDraftRestoreSource(cloudAgentId, signal) {
     const scope = await workbenchReleaseScope(signal, { forceRefresh: true });
@@ -663,7 +701,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     const proof = createHmac('sha256', previewKey).update(JSON.stringify([scope.credentialScope, source, candidate.definition.metadata.id])).digest('hex');
     return { ...candidate, source, proof };
   }
-  async function draftRestoreSource({ cloudAgentId, deploymentId, source }, signal) {
+  async function draftRestoreSource({ cloudAgentId, deploymentId, source }, signal, requireAuthoringBinding = false) {
     if (source === 'release' && deploymentId === undefined && typeof cloudAgentId === 'string' && cloudId(cloudAgentId)) {
       return releaseDraftRestoreSource(cloudAgentId, signal);
     }
@@ -675,6 +713,12 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       if (record.cloudAgentId !== cloudAgentId || record.state !== 'READY' || pendingRollout(record)
         || record.plan.deploymentType !== 'ManagedRuntime') throw restoreSourceUnavailable();
       remote = (await client.forAgent(cloudAgentId).get({}, { signal })).data;
+      if (requireAuthoringBinding) {
+        const { plan } = currentDeployment(record);
+        const managed = remote?.Deployment?.ManagedRuntimeConfig;
+        if (!plan.authoringDefinitionSha256 || managed?.AuthoringBuildId !== plan.buildId
+          || managed.AuthoringDefinitionSha256 !== plan.authoringDefinitionSha256) throw restoreSourceUnavailable();
+      }
     } catch {
       signal?.throwIfAborted();
       throw restoreSourceUnavailable();
@@ -689,7 +733,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     return { ...candidate, proof };
   }
   async function releaseDefinition({ cloudAgentId, deploymentId, buildId, cloudVersionId, manifestSha256 }, signal) {
-    const candidate = await draftRestoreSource({ cloudAgentId, deploymentId }, signal);
+    const candidate = await draftRestoreSource({ cloudAgentId, deploymentId }, signal, true);
     if (candidate.source.buildId !== buildId || candidate.source.cloudVersionId !== cloudVersionId
       || candidate.manifestSha256 !== manifestSha256 || candidate.definition.spec.runtime.type !== 'dsh-native') throw restoreSourceUnavailable();
     const record = await owned(deploymentId);
@@ -700,7 +744,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     }
     signal?.throwIfAborted();
     const { DefinitionJson, DefinitionSha256, BuildId } = exportReleaseDefinition(candidate.definition, buildId);
-    if (plan.buildId !== BuildId || (plan.authoringDefinitionSha256 && plan.authoringDefinitionSha256 !== DefinitionSha256)) {
+    if (plan.buildId !== BuildId || plan.authoringDefinitionSha256 !== DefinitionSha256) {
       throw restoreSourceUnavailable();
     }
     return { CandidateAgentId: cloudAgentId, VersionId: cloudVersionId, ManifestSha256: manifestSha256, DefinitionJson, DefinitionSha256, BuildId };
