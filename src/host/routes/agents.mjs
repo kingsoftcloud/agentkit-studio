@@ -34,7 +34,8 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                     : { deploymentId: source.deploymentId }) } };
         } catch (error) {
             signal?.throwIfAborted();
-            if (commit && error?.code === 'AGENT_RESTORE_SOURCE_UNAVAILABLE') return sourceChanged();
+            if (commit && ['AGENT_RESTORE_SOURCE_UNAVAILABLE', 'AGENT_RESTORE_RELEASE_REQUIRED',
+                'AGENT_RESTORE_RELEASE_NOT_APPLIED', 'AGENT_RESTORE_RELEASE_UNSUPPORTED'].includes(error?.code)) return sourceChanged();
             const trusted = error?.code?.startsWith('AGENT_RESTORE_');
             return { ok: false, error: { code: trusted ? error.code : 'AGENT_RESTORE_FAILED',
                 message: trusted ? error.message : '本地草稿恢复未完成', ...(trusted && error.details ? { details: error.details } : {}) } };

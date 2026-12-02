@@ -732,3 +732,31 @@ test('released draft restore is discoverable only with a scoped release and conf
   await unmatched.settle();
   assert.equal(unmatched.button('从已发布版本恢复'), undefined);
 });
+
+test('a linked deployment is offered for restore only when the Release Actions are unregistered', async () => {
+  const cloudAgentId = 'ar-cloud-123', deploymentId = 'dep_0123';
+  for (const code of ['AGENT_RESTORE_SOURCE_UNAVAILABLE', 'AGENT_RESTORE_RELEASE_NOT_APPLIED', 'AGENT_RESTORE_RELEASE_UNSUPPORTED']) {
+    const reads = [];
+    const view = mount(createCloudDraftRestore, {
+      previewReleaseDraftRestore: async () => { throw Object.assign(new Error('release preview failed'), { code }); },
+      previewCloudDraftRestore: async (agent, deployment) => {
+        reads.push([agent, deployment]);
+        return { cloudAgentId, deploymentId, localAgentId: 'ar-local-0123456789abcdef', proof: 'legacy-proof' };
+      },
+    }, { cloudAgentId, deploymentId, sourceType: 'release', onRestored: () => assert.fail('preview must not restore') });
+    await view.settle();
+    assert.deepEqual(reads, []);
+    if (code === 'AGENT_RESTORE_RELEASE_UNSUPPORTED') {
+      await view.button('从云端恢复').props.onClick();
+      await view.settle();
+      assert.deepEqual(reads, [[cloudAgentId, deploymentId]]);
+      assert.ok(view.contains('当前已验证部署'));
+    } else {
+      assert.equal(view.button('从云端恢复'), undefined);
+      if (code === 'AGENT_RESTORE_RELEASE_NOT_APPLIED') {
+        assert.ok(view.button('从已发布版本恢复').props.disabled);
+        assert.ok(view.contains('当前 Agent 暂无可恢复的线上版本。'));
+      }
+    }
+  }
+});

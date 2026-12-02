@@ -351,12 +351,16 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
     const cloudEmpty = h(EmptyState, { title: targets.length > 1 && !selectedId
       ? '选择部署目标' : pending || error || detail?.cloudStatus === 'unknown' ? '云端状态暂不可确认' : '暂无关联的云端 Agent',
     action: canPrepare ? Button({ variant: 'primary', onClick: prepareDelivery }, deliveryLabel) : null });
-    const restore = !local && cloudId && targetId && target?.cloudAgentId === cloudId && onRestored
+    const restoreLegacyDeployment = !local && cloudId && targetId && target?.cloudAgentId === cloudId && !target.formalReleaseLogicalAgentId && onRestored
       && hostRemote.previewCloudDraftRestore && hostRemote.restoreCloudDraft
-      ? h(CloudDraftRestore, { key: `${cloudId}:${targetId}`, cloudAgentId: cloudId, deploymentId: targetId, onRestored }) : null;
-    const releaseRestore = !local && cloudId && cloud.managedRuntime && cloud.spec?.runtime?.type === 'dsh-native' && onRestored
-      && hostRemote.previewReleaseDraftRestore && hostRemote.restoreReleaseDraft
-      ? h(CloudDraftRestore, { key: `${cloudId}:release`, cloudAgentId: cloudId, sourceType: 'release', onRestored }) : null;
+      ? targetId : undefined;
+    const restoreFromRelease = !local && cloudId && cloud.managedRuntime && cloud.spec?.runtime?.type === 'dsh-native' && onRestored
+      && hostRemote.previewReleaseDraftRestore && hostRemote.restoreReleaseDraft;
+    const restoreCloudId = (restoreFromRelease && target?.formalReleaseLogicalAgentId) || cloudId;
+    const restore = restoreFromRelease || restoreLegacyDeployment ? h(CloudDraftRestore, {
+      key: `${restoreCloudId}:${restoreLegacyDeployment || 'release'}`, cloudAgentId: restoreCloudId,
+      deploymentId: restoreLegacyDeployment, ...(restoreFromRelease ? { sourceType: 'release' } : {}), onRestored,
+    }) : null;
     const showCloudSessionTurns = hostRemote.cloudSessions && hostRemote.cloudTurns;
     const cloudVerifications = DeploymentVerification && cloudId && cloud.managedRuntime && runtime === 'dsh-native'
       ? h(DeploymentVerification, { key: cloudId, cloudAgentId: cloudId }) : null;
@@ -395,8 +399,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
     let body;
     if (view === 'local') {
       if (!local) body = h(EmptyState, { title: pending ? '正在读取本地定义' : '当前工作区没有此 Agent 的本地草稿',
-        action: cloud ? h('div', { className: 'ak-workbench-row' }, releaseRestore, restore,
-          !restore ? Button({ variant: 'outline', onClick: () => { pickView('cloud'); setTab('versions'); setVersionTab('definition'); } }, '查看云端版本') : null) : null });
+        action: cloud ? h('div', { className: 'ak-workbench-row' }, restore,
+          !restoreLegacyDeployment ? Button({ variant: 'outline', onClick: () => { pickView('cloud'); setTab('versions'); setVersionTab('definition'); } }, '查看云端版本') : null) : null });
       else if (tab === 'delivery' && releaseRestoreSource && !currentIntent) body = h(EmptyState, {
         title: restoreTarget ? '交付到原云端 Agent' : '暂无法核对原云端 Agent',
         detail: restoreTarget ? restoreTarget.cloudAgentId : '请切回恢复草稿时使用的云端账号与环境，再刷新核对。',
@@ -495,7 +499,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
       pending ? Note({ role: 'status' }, '正在读取 Agent 详情…') : null,
       view === 'cloud' && isCurrent && !error ? detail?.warnings?.map(warning => Note({ key: warning.code || warning.message, tone: 'warn' }, warning.message)) : null,
       view === 'cloud' && cloud && !local ? h('div', { className: 'ak-workbench-recovery-banner' },
-        h('span', null, '当前工作区没有本地草稿。'), releaseRestore, restore) : null,
+        h('span', null, '当前工作区没有本地草稿。'), restore) : null,
       h('div', { className: 'ak-workbench-content', role: 'tabpanel', 'aria-label': (view === 'local' ? localTabs : cloudTabs).find(item => item.id === tab)?.label }, body),
       deliveryReview ? h(ResourceDialog, { title: '核对云端交付', manageFocus: true, onClose: () => setDeliveryReview(null) },
         h('div', { className: 'ak-workbench-delivery-review' },

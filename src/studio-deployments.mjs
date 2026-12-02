@@ -871,16 +871,33 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     return { cloudAgentId: source.cloudAgentId, releaseId: source.releaseId, agentId, buildId: source.buildId,
       revision: source.revision, cloudVersionId: source.cloudVersionId, manifestSha256: source.manifestSha256 };
   }
-  async function readActiveReleaseDraft(cloudAgentId, scope, signal) {
-    let release;
-    try { ({ data: release } = await client.forAgent(cloudAgentId).getReleaseHead({ signal })); }
+  async function readRestoreReleaseHead(cloudAgentId, scope, signal) {
+    try { return (await client.forAgent(cloudAgentId).getReleaseHead({ signal })).data; }
     catch (error) {
       signal?.throwIfAborted();
       if (error?.code === 'STUDIO_RELEASE_PROMOTION_PAUSED') {
         throw portableError('AGENT_RESTORE_RELEASE_PAUSED', '云端灰度放量已暂停，恢复后可从当前发布版本恢复草稿');
       }
+      const unregistered = error?.code === 'SERVER_ACTION_NOT_REGISTERED';
+      if (unregistered || error?.status === 404) {
+        let history;
+        try {
+          history = await loadCloudReleaseHistory(client, { workbenchScope }, cloudAgentId, signal, scope);
+        } catch (historyError) {
+          signal?.throwIfAborted();
+          if (unregistered && historyError?.code === 'SERVER_ACTION_NOT_REGISTERED') {
+            throw portableError('AGENT_RESTORE_RELEASE_UNSUPPORTED', '当前云端入口尚未提供正式发布恢复');
+          }
+        }
+        if (history?.effectiveReleaseId === null) {
+          throw portableError('AGENT_RESTORE_RELEASE_NOT_APPLIED', '当前 Agent 暂无可恢复的线上版本');
+        }
+      }
       throw restoreSourceUnavailable();
     }
+  }
+  async function readActiveReleaseDraft(cloudAgentId, scope, signal) {
+    const release = await readRestoreReleaseHead(cloudAgentId, scope, signal);
     const promotionRevision = release?.PromotionRevision;
     if (promotionRevision !== undefined && (!Number.isSafeInteger(promotionRevision) || promotionRevision < 0)) {
       throw restoreSourceUnavailable();
@@ -898,6 +915,19 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       scope.credentialScope, source, candidate.definition.metadata.id, candidate.promotionRevision,
     ])).digest('hex');
     return { ...candidate, source, proof };
+  }
+  async function requireLegacyDeploymentRestore(record, signal) {
+    if (record.plan.runtime !== 'dsh-native') return;
+    if (!record.plan.formalReleaseLogicalAgentId) {
+      const scope = await workbenchReleaseScope(signal);
+      if (scope.environment !== record.plan.environment || scope.credentialScope !== record.plan.credentialScope) throw restoreSourceUnavailable();
+      try { await readRestoreReleaseHead(record.cloudAgentId, scope, signal); }
+      catch (error) {
+        if (error?.code === 'AGENT_RESTORE_RELEASE_UNSUPPORTED') return;
+        throw error;
+      }
+    }
+    throw portableError('AGENT_RESTORE_RELEASE_REQUIRED', '请从该 Agent 当前生效的发布版本恢复草稿');
   }
   async function draftRestoreSource({ cloudAgentId, deploymentId, source }, signal, requireAuthoringBinding = false) {
     if (source === 'release' && deploymentId === undefined && typeof cloudAgentId === 'string' && cloudId(cloudAgentId)) {
@@ -921,6 +951,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       signal?.throwIfAborted();
       throw restoreSourceUnavailable();
     }
+    if (!requireAuthoringBinding) await requireLegacyDeploymentRestore(record, signal);
     const candidate = await readRecoverableDraft({ record, remote, build, adapters, signal });
     const current = await owned(deploymentId).catch(() => null);
     if (current?.cloudAgentId !== cloudAgentId || current.state !== 'READY' || pendingRollout(current)

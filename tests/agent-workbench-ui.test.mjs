@@ -482,6 +482,25 @@ test('a cloud-only DSH Agent can discover a release restore when switched to the
   assert.equal(empty.props.action.children[0].props.cloudAgentId, targetA.cloudAgentId);
 });
 
+test('a physical candidate exposes only its logical Agent Release as a restore source', async () => {
+  const candidate = { ...targetB, formalReleaseLogicalAgentId: targetA.cloudAgentId };
+  const agent = { ...cloud(candidate), managedRuntime: true, spec: { runtime: { type: 'dsh-native' } } };
+  const unexpected = async () => assert.fail('unexpected deployment restore');
+  const ui = harness(agent, async () => ({ deployments: [candidate], selectedDeploymentId: candidate.id, cloudAgent: agent,
+    cloudStatus: 'available' }), { onRestored: unexpected }, {
+    previewReleaseDraftRestore: async () => null, restoreReleaseDraft: unexpected,
+    previewCloudDraftRestore: unexpected, restoreCloudDraft: unexpected,
+  });
+  await ui.settle();
+  ui.changeView('local');
+  await ui.settle();
+  const empty = ui.nodes().find(node => node.props.title === '当前工作区没有此 Agent 的本地草稿');
+  const restore = empty.props.action.children[0];
+  assert.equal(restore.props.sourceType, 'release');
+  assert.equal(restore.props.cloudAgentId, targetA.cloudAgentId);
+  assert.equal(restore.props.deploymentId, undefined);
+});
+
 test('ambiguous or unknown cloud state does not imply publication or enable cloud observations', async () => {
   const ui = harness(local, async input => input.deploymentId
     ? { localAgent: local, deployments: [targetA, targetB], selectedDeploymentId: targetA.id, frozenAgent: frozen, cloudStatus: 'unknown' }

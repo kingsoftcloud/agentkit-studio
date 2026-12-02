@@ -103,8 +103,10 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
         },
         getReleaseHead: async () => {
           if (control.releaseError) throw control.releaseError;
+          if (control.releaseHead === undefined) throw new AgentEngineError('SERVER_ACTION_NOT_REGISTERED', 'missing release head');
           return { data: control.releaseHead };
         },
+        listReleases: async () => { throw new AgentEngineError('SERVER_ACTION_NOT_REGISTERED', 'missing release history'); },
         update: async patch => {
           calls.push(['update', patch]);
           if (access.updateError && !access.responseLost) throw access.updateError;
@@ -424,6 +426,72 @@ test('restore rejects a Studio frozen definition with an inline credential', asy
   f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'v1', ObservedVersionId: 'v1' };
   await assert.rejects(f.service.draftRestoreSource({ cloudAgentId: f.remote.Basic.AgentId, deploymentId }), error =>
     error.code === 'AGENT_RESTORE_DEFINITION_UNSUPPORTED' && !error.message.includes('fixture-inline-key'));
+});
+
+test('a legacy deployment proof cannot restore an older draft after Release authority is available', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true,
+    bindings: { modelProfileId: 'model', mcpServers: [] }, systemPrompt: 'Old deployment' });
+  f.control.echoAuthoringBinding = true;
+  const { id: deploymentId } = await f.service.create(f.request);
+  await f.settled();
+  assert.equal((await f.service.refresh(deploymentId)).state, 'READY');
+  const cloudAgentId = f.remote.Basic.AgentId;
+  const oldSource = { cloudAgentId, deploymentId };
+  const snapshot = await f.service.releaseDefinition({ ...oldSource, cloudVersionId: 'v1', buildId: f.input.buildId,
+    manifestSha256: f.remote.Deployment.RuntimeConfig.ManifestSha256 });
+  const definition = JSON.parse(snapshot.DefinitionJson);
+  definition.spec.instructions.system = 'Current effective release';
+  const liveJson = JSON.stringify(definition);
+  const live = { ...snapshot, Contract: 'agentengine.studio-release-head/v1', AgentId: cloudAgentId,
+    AccountId: '123', Environment: 'pre-online', ReleaseId: 'rel-current', Generation: 1, Status: 'applied',
+    VersionId: 'v2', CandidateAgentId: 'ar-new-candidate', RuntimeId: 'current-runtime', BuildId: 'build_' + 'b'.repeat(20),
+    DefinitionFormat: 'agentkit.studio-release-definition/v1', DefinitionJson: liveJson, DefinitionSha256: sha256(liveJson), Revision: 2 };
+  const lane = { AgentId: live.CandidateAgentId, RuntimeId: live.RuntimeId, VersionId: live.VersionId, ManifestSha256: live.ManifestSha256 };
+  const history = { Contract: 'agentengine.studio-release-history/v1', AgentId: cloudAgentId, AccountId: '123', Environment: 'pre-online',
+    Generation: 1, EffectiveReleaseId: live.ReleaseId, PendingReleaseId: null, RouteSubmissionEnabled: false,
+    Releases: [{ ReleaseId: live.ReleaseId, Generation: 1, Status: 'applied', CreatedAt: '2026-12-01T01:00:00Z',
+      AppliedAt: '2026-12-01T01:01:00Z', BuildId: live.BuildId, Candidate: lane, Targets: [{ ...lane, Weight: 100 }] }] };
+  const unsupported = () => { throw new AgentEngineError('SERVER_ACTION_NOT_REGISTERED', 'missing'); };
+  let readHead = unsupported;
+  let readHistory = unsupported;
+  const client = { ...f.options.client, forAgent: id => ({ ...f.options.client.forAgent(id), getReleaseHead: async () => readHead(),
+    listReleases: async () => readHistory() }) };
+  const service = createStudioDeployments({ ...f.options, client });
+  const agents = createAgentStore({ storeDir: join(f.root, 'agents') });
+  const route = createAgentRoutes({ agentStorePromise: Promise.resolve(agents), deployments: async () => service });
+  const preflight = await route('agents/restore-preview', oldSource);
+  assert.equal(preflight.ok, true, JSON.stringify(preflight.error));
+  assert.equal(preflight.value.cloudVersionId, 'v1');
+
+  const deployments = createDeploymentStore({ storeDir: f.options.storeDir });
+  const { plan } = await deployments.get(deploymentId);
+  const { record: candidate } = await deployments.create({ ...plan, formalReleaseLogicalAgentId: 'ar-logical-agent' }, 'unpublished-candidate-restore');
+  await deployments.update(candidate.id, { state: 'READY', cloudAgentId, platformVersionId: 'v1', manifestSha256: snapshot.ManifestSha256 });
+  assert.equal((await route('agents/restore-preview', { cloudAgentId, deploymentId: candidate.id })).error?.code, 'AGENT_RESTORE_RELEASE_REQUIRED');
+
+  readHistory = () => ({ data: history });
+  assert.equal((await route('agents/restore-preview', oldSource)).error?.code, 'AGENT_RESTORE_SOURCE_UNAVAILABLE');
+  const publishedSource = { cloudAgentId, source: 'release' };
+  assert.equal((await route('agents/restore-preview', publishedSource)).error?.code, 'AGENT_RESTORE_SOURCE_UNAVAILABLE');
+
+  readHead = () => { throw new AgentEngineError('SERVER_ACTION_FAILED', 'missing effective release', { status: 404 }); };
+  readHistory = () => ({ data: { ...history, Generation: 0, EffectiveReleaseId: null, PendingReleaseId: live.ReleaseId,
+    Releases: [{ ...history.Releases[0], Status: 'pending', AppliedAt: null }] } });
+  assert.equal((await route('agents/restore-preview', oldSource)).error?.code, 'AGENT_RESTORE_RELEASE_NOT_APPLIED');
+  assert.equal((await route('agents/restore-preview', publishedSource)).error?.code, 'AGENT_RESTORE_RELEASE_NOT_APPLIED');
+
+  readHead = () => ({ data: live });
+  readHistory = unsupported;
+  assert.equal((await route('agents/restore-local', { ...oldSource, proof: preflight.value.proof })).error?.code,
+    'AGENT_RESTORE_SOURCE_CHANGED');
+  assert.deepEqual(await agents.list(), []);
+  const preview = await route('agents/restore-preview', publishedSource);
+  assert.equal(preview.value.releaseId, live.ReleaseId);
+  assert.equal(preview.value.cloudVersionId, 'v2');
+  assert.equal((await route('agents/restore-local', { ...publishedSource, proof: preview.value.proof })).ok, true);
+  const restored = await agents.get(f.input.agentId);
+  assert.equal(restored.spec.instructions.system, 'Current effective release');
+  assert.equal(restored.metadata.restoreSource.releaseId, live.ReleaseId);
 });
 
 test('an applied release restores one draft on a device without the deployment receipt or Build', async t => {
