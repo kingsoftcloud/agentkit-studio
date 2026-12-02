@@ -33,6 +33,7 @@ import { boundSkillResources, loadBoundSkillDefinitions } from '../skill-binding
 import { createPromptPredictionHost } from '../prompt-prediction/host.mjs';
 import { createWorkspaceRoutedBuiltins } from '../providers/workspace-routed-builtins.mjs';
 import { requestNativeHostApproval } from '../providers/native-host-approval.mjs';
+import { mountDshStreamLoopGuard } from '../providers/dsh-stream-loop-guard.mjs';
 import { nativeCommandBackend } from '../providers/native-command-backend.mjs';
 import { sandboxRegistryName } from '../providers/sandbox-code-name.mjs';
 import { DSH_NODE_A2A_NAMES } from '../providers/dsh-node-builtin-catalog.mjs';
@@ -488,6 +489,13 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     resolveProfile: (workspace, model) => starHarness?.summaryProfile(workspace, model),
     stream: request => ctx.get('llm').stream(request),
   }), { prepend: true });
+  mountDshStreamLoopGuard(ctx, { env: runtimeEnv, isEligible(request) {
+    if (!hostCompatibility.inspect().features['agent-presets'].available || !hostCompatibility.isAgentLoopRequest(request)) return false;
+    const route = bridge.getRoute(request.sessionId);
+    if (route) return route.local && route.runtime === 'dsh-native' && route.nativeTools;
+    const session = ctx.get('sessions')?.get(request.sessionId);
+    return Boolean(session && (session.header.agentPreset ?? 'standard') === 'standard');
+  } });
   const { createBoundResourceToolExecutor } = await import('./services/resource-tools.mjs');
   ctx.effect(() => bridge.setResourceToolExecutor(createBoundResourceToolExecutor({
     agents: agentStorePromise, builds: studioBuildPromise, resources: resourceAdaptersPromise,
