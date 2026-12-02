@@ -2,11 +2,12 @@
 // are kept compatible with earlier Studio releases.
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { constants, closeSync, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync,
   openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 
 function check(condition, code) {
   if (!condition) throw Object.assign(new Error(code), { name: 'LocalCommandError', code });
@@ -182,6 +183,76 @@ foreach ($entry in $acl.GetAccessRules($true, $true, $sidType)) {
 `, 'utf16le').toString('base64');
 
 const verified = new Map();
+
+const prepareAcl = Buffer.from(String.raw`
+$ErrorActionPreference = 'Stop'
+$path = [IO.Path]::GetFullPath($env:AGENTKIT_WINDOWS_PRIVATE_STATE_PATH)
+$sidType = [System.Security.Principal.SecurityIdentifier]
+$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+$trusted = @($user.Value, 'S-1-5-18', 'S-1-5-32-544')
+
+function Assert-PlainPath($path) {
+  for ($directory = [IO.DirectoryInfo]::new($path); $null -ne $directory; $directory = $directory.Parent) {
+    try { $attributes = [IO.File]::GetAttributes($directory.FullName) }
+    catch [IO.FileNotFoundException] { continue }
+    catch [IO.DirectoryNotFoundException] { continue }
+    if (($attributes -band [IO.FileAttributes]::ReparsePoint) -or -not ($attributes -band [IO.FileAttributes]::Directory)) {
+      throw 'Expected a local directory without reparse points'
+    }
+  }
+}
+function Get-UntrustedGrants($acl) {
+  $acl.GetAccessRules($true, $true, $sidType) | Where-Object {
+    $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -notin $trusted
+  }
+}
+Assert-PlainPath $path
+if (-not [IO.Directory]::Exists($path)) {
+  [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+  $initial = [System.Security.AccessControl.DirectorySecurity]::new()
+  $initial.SetAccessRuleProtection($true, $false)
+  foreach ($sid in $trusted) {
+    $initial.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
+      [System.Security.Principal.SecurityIdentifier]::new($sid), 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+  }
+  [void][IO.Directory]::CreateDirectory($path, $initial)
+}
+Assert-PlainPath $path
+$acl = Microsoft.PowerShell.Security\Get-Acl -LiteralPath $path
+if ($acl.GetOwner($sidType).Value -notin $trusted) { throw 'Unexpected state directory owner' }
+$descriptor = [System.Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
+if ($null -eq $descriptor.DiscretionaryAcl) { throw 'Missing state directory DACL' }
+if (-not $acl.AreAccessRulesProtected -or @(Get-UntrustedGrants $acl).Count) {
+  $keep = @($acl.GetAccessRules($false, $true, $sidType) | Where-Object {
+    $_.AccessControlType -eq 'Deny' -or $_.IdentityReference.Value -in $trusted
+  })
+  $acl.SetAccessRuleProtection($true, $false)
+  foreach ($entry in @(Get-UntrustedGrants $acl)) { $acl.RemoveAccessRuleSpecific($entry) }
+  foreach ($entry in $keep) {
+    $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
+      $entry.IdentityReference, $entry.FileSystemRights, $entry.InheritanceFlags, $entry.PropagationFlags, $entry.AccessControlType))
+  }
+  # Ensure new state files and the background command store inherit access for the owner.
+  $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
+    $user, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+  [IO.Directory]::SetAccessControl($path, $acl)
+  $acl = Microsoft.PowerShell.Security\Get-Acl -LiteralPath $path
+  if (-not $acl.AreAccessRulesProtected -or @(Get-UntrustedGrants $acl).Count) { throw 'State directory ACL is not private' }
+}
+`, 'utf16le').toString('base64');
+const runPowerShell = promisify(execFile);
+
+export async function prepareWindowsPrivateState(path, signal) {
+  if (process.platform !== 'win32') return;
+  signal?.throwIfAborted();
+  const root = process.env.SystemRoot;
+  if (!root) throw new Error('Windows system directory is unavailable');
+  const executable = join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  await runPowerShell(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', prepareAcl], {
+    env: { SystemRoot: root, AGENTKIT_WINDOWS_PRIVATE_STATE_PATH: resolve(path) },
+    windowsHide: true, timeout: 10000, signal,
+  });
+}
 
 function verifyWindowsPrivateState(path, stat) {
   const identity = [stat.dev, stat.ino, stat.birthtimeMs, stat.ctimeMs].join(':');

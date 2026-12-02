@@ -11,6 +11,7 @@ import { ENGINE_PROTOCOL } from '../../providers/engine-protocol-client.mjs';
 import { verifyPackageFiles } from '../../package-integrity.mjs';
 import { ENGINE_TOOL_CATALOG_FILE, readEngineToolCatalog } from '../../contracts/engine-tool-catalog.mjs';
 import { harnessModelEndpoint } from '../../model-endpoint.mjs';
+import { prepareWindowsPrivateState } from '../private-state.mjs';
 
 import { fetchStarHarnessProof, verifyStarHarnessProof, STAR_HARNESS_PACKAGE, STAR_HARNESS_CORE, STAR_HARNESS_UI,
   STAR_HARNESS_CLIENT_FILE, starHarnessVersion, compareStarHarnessVersions } from './star-harness-catalog.mjs';
@@ -277,6 +278,13 @@ export async function inspectStarHarness(connection, { version, signal, required
 }
 
 export async function startStarHarness({ packageDirectory, version, workspaceRoot, stateDir, profile, agentId = 'studio-local-harness', env = process.env, signal }) {
+  signal?.throwIfAborted();
+  try { await prepareWindowsPrivateState(stateDir, signal); }
+  catch (cause) {
+    signal?.throwIfAborted();
+    throw starHarnessError('STAR_HARNESS_STATE_NOT_PRIVATE',
+      '无法为 StarOrigin Harness 的本地状态目录设置私有权限。请确认当前用户可以管理此目录的权限。', { cause });
+  }
   signal?.throwIfAborted();
   const token = randomBytes(32).toString('base64url');
   const desktopNode = process.versions.electron && process.resourcesPath && join(process.resourcesPath,

@@ -1,8 +1,9 @@
 /** Upgrade the signed plugin through the installed desktop UI, then continue the same conversation. */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, realpath, stat, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { _electron as electron, expect } from '@playwright/test';
 
@@ -315,6 +316,14 @@ try {
     return response.status === 404 ? null : response.json();
   }, rendererRoute), null);
   await record('Studio opened settings and plugin management before Harness UI installation');
+  if (process.platform === 'win32') {
+    const root = join(homedir(), '.agentkit', 'studio', 'star-harness');
+    // The disposable profile must be clean before adding the production ACL fixture.
+    await assert.rejects(stat(join(root, 'settings.json')), { code: 'ENOENT' });
+    await mkdir(root, { recursive: true });
+    execFileSync('icacls.exe', [root, '/grant', '*S-1-5-32-545:(OI)(CI)(RX)']);
+    await record('Added an inheritable non-owner read grant to the Windows Harness parent directory');
+  }
   // The older fixture predates the recommended version shown on a fresh profile.
   const seeded = await rpc('star-harness/install', { version: baseline });
   assert.equal(seeded.version, baseline);
