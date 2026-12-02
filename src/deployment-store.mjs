@@ -6,6 +6,7 @@ import { sha256, portableError } from './portable-resources.mjs';
 
 const valid = id => /^dep_[a-f0-9]{32}$/.test(id || '');
 const validVerification = id => /^verify_[a-f0-9]{32}$/.test(id || '');
+export const deploymentIdForRequest = key => `dep_${sha256(key).slice(0, 32)}`;
 const withoutCredentials = ({ managedEnvironment, ...plan }) => plan;
 const intentFingerprint = ({ resourceCounts, ...plan }) => sha256(JSON.stringify(plan));
 
@@ -73,7 +74,7 @@ export function createDeploymentStore({ storeDir, clock = Date.now, fs = nodeFs 
     await ready;
     if (typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9._:-]{8,200}$/.test(idempotencyKey)) throw portableError('DEPLOYMENT_REQUEST_ID_REQUIRED', '部署需要独立的请求标识');
     plan = withoutCredentials(plan);
-    const id = `dep_${sha256(idempotencyKey).slice(0, 32)}`, fingerprint = sha256(JSON.stringify(plan)), now = timestamp();
+    const id = deploymentIdForRequest(idempotencyKey), fingerprint = sha256(JSON.stringify(plan)), now = timestamp();
     const record = { format: 'agentkit.deployment/v1', id, fingerprint, plan, state: 'PREPARED', createdAt: now, updatedAt: now,
       cloudAgentId: null, requestId: randomUUID(), events: [{ at: now, state: 'PREPARED' }] };
     const temporary = `${path(id)}.${randomUUID()}.tmp`;

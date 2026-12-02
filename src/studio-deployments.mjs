@@ -16,6 +16,7 @@ import { currentDeployment, pendingRollout, publicDeployment as publicRecord, ve
   probeDeploymentVersion, deploymentVersionId, managedDeclaration, readyManagedDeployment, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
 import { createDeploymentRollouts } from './deployment-rollouts.mjs';
 import { createDeploymentVerification } from './deployment-verification.mjs';
+import { createDeploymentPublications } from './deployment-publications.mjs';
 import { storageSize, deploymentStorage, admitDeploymentStorage, verifyDeploymentStorage } from './deployment-storage.mjs';
 import { validManagedMcpCredential, validateManagedResources } from './managed-resource-contract.mjs';
 import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from './ksxc-auth-env.mjs';
@@ -177,7 +178,7 @@ async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runti
   };
 }
 
-export function createStudioDeployments({ storeDir, build, portableBundles, models, adapters, credentials, configuration,
+export function createStudioDeployments({ storeDir, localStore, build, portableBundles, models, adapters, credentials, configuration,
   client, operations, fetchImpl = fetch, env = process.env, storageFactory = createKs3BundleStore, ksxcAuthDrafts, serverClientPromise }) {
   const previewKey = randomBytes(32);
   const store = createDeploymentStore({ storeDir }), images = createDeploymentImages({ client, configuration });
@@ -653,7 +654,11 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       || (current.activeVersion?.id || null) !== (record.activeVersion?.id || null)) throw restoreSourceUnavailable();
     return proveDraft(record.plan.credentialScope, candidate);
   }
+  const publication = createDeploymentPublications({ localStore, store, operations, build, images, client, scopeFor: workbenchScope,
+    defaultResources: shapeOf, sign: intent => createHmac('sha256', previewKey).update(JSON.stringify(intent)).digest('hex'),
+    owned, detail, prepare, create, rollouts, refresh, exclusive });
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, remove, agents, get: async id => publicRecord(await owned(id)),
+    ...publication,
     workbenchReceipts, workbenchScope, draftRestoreSource, verify: verification.verify, verifications: verification.list,
     list: async () => ({ items: (await store.list()).map(publicRecord) }) };
 }

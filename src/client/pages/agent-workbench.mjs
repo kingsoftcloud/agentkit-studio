@@ -3,6 +3,7 @@ import { createFormKit } from '../components/form-kit.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
 import { createAgentBuildComparison } from './agent-build-comparison.mjs';
 import { createAgentWorkbenchContext } from './agent-workbench-context.mjs';
+import { createAgentPublication } from './agent-publication.mjs';
 import { createCloudAgentVersions } from './cloud-agent-versions.mjs';
 import { createCloudDraftRestore } from './cloud-draft-restore.mjs';
 import { createCloudSessionTurns } from './cloud-session-turns.mjs';
@@ -26,7 +27,7 @@ const bindingSummary = items => (Array.isArray(items) ? items : []).map(bindingL
 export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, document = globalThis.document }) {
   const { React: { createElement: h, useEffect, useMemo, useRef, useState }, EmptyState, StudioSubnav, StudioPageTabs,
     RUNTIME_LABELS, DEPLOYMENT_LABELS, Menu, MenuItemButton, DeliveryPage, ObservabilityPage, AutomationPage, ResourceDialog } = ui;
-  const { Button, Note, Section, Select, Summary, Switch } = createFormKit(ui);
+  const { Button, Collapsible, Note, Section, Select, Summary, Switch } = createFormKit(ui);
   const AgentAvatar = createAgentAvatar(ui);
   const AgentAvatarEditor = createAgentAvatarEditor({ ui, hostRemote, document });
   const AgentBuildComparison = createAgentBuildComparison({ ui, hostRemote });
@@ -34,6 +35,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
   const CloudAgentVersions = createCloudAgentVersions({ ui, hostRemote });
   const CloudDraftRestore = createCloudDraftRestore({ ui, hostRemote });
   const CloudSessionTurns = createCloudSessionTurns({ ui, hostRemote });
+  const { PublishConfirm, PublicationPanel } = createAgentPublication({ ui, hostRemote });
+  const oneClick = Boolean(hostRemote.preparePublication && hostRemote.publishAgent && hostRemote.agentPublications);
   const deliveryIntents = new Map();
 
   const facts = rows => h('dl', { className: 'ak-workbench-facts' }, rows.filter(([, value]) => value !== undefined && value !== null && value !== '')
@@ -90,6 +93,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
     const [avatar, setAvatar] = useState(null);
     const [deliveryIntent, setDeliveryIntent] = useState(deliveryIntents.get(initialCloud ? initialAgent?.deployment?.agentId : id) || null);
     const [deliveryReview, setDeliveryReview] = useState(null);
+    const [publicationId, setPublicationId] = useState('');
+    const [advancedDelivery, setAdvancedDelivery] = useState(false);
     const [completedBuild, setCompletedBuild] = useState(null);
     const consumedDeliverySave = useRef(null);
     const [binding, setBinding] = useState(false);
@@ -182,6 +187,12 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
     };
     const prepareDelivery = () => {
       if (pending || error || !Number.isSafeInteger(revision)) return;
+      if (oneClick) {
+        const deploymentId = deliveryTargets.some(item => item.id === selectedId) ? selectedId
+          : deliveryTargets.length === 1 ? deliveryTargets[0].id : deliveryTargets.length ? '' : null;
+        setDeliveryReview({ revision, deploymentId });
+        return;
+      }
       if (currentIntent) { setView('local'); chooseTab('delivery'); return; }
       if (deliveryTargets.length) {
         const deploymentId = deliveryTargets.some(item => item.id === selectedId) ? selectedId
@@ -201,7 +212,13 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
       }
       prepareDelivery();
     }, [deliveryAfterSave, pending, id, localId, revision, error]);
-    const deliveryLabel = currentIntent ? '继续交付' : reviewedBuildId ? '部署到云端' : '构建并部署';
+    const deliveryLabel = oneClick ? '发布至云端' : currentIntent ? '继续交付' : reviewedBuildId ? '部署到云端' : '构建并部署';
+    const publicationStarted = id => {
+      setPublicationId(id);
+      setDeliveryReview(null);
+      setView('local');
+      setTab('delivery');
+    };
     const reviewTarget = deliveryTargets.find(item => item.id === deliveryReview?.deploymentId);
     const canConfirmDelivery = reviewTarget && deliveryReview?.revision === revision && deliveryReview.acknowledged && !pending && !error;
     const onBuildCompleted = built => {
@@ -280,10 +297,17 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
       if (!local) body = h(EmptyState, { title: pending ? '正在读取本地定义' : '当前工作区没有此 Agent 的本地草稿',
         detail: cloud && !restore ? '当前没有 Studio 可验证的部署构建可用于恢复。' : null,
         action: restore || (cloud ? Button({ variant: 'outline', onClick: () => { pickView('cloud'); setTab('versions'); setVersionTab('definition'); } }, '查看云端版本') : null) });
-      else if (tab === 'delivery') body = h('div', { className: 'ak-workbench-subview' },
-        h(AgentBuildComparison, { agent: local, selectedBuildId: localDelivery.buildId
-          || (currentIntent ? (completedBuild?.intentId === currentIntent.guided.id ? completedBuild.id : undefined) : reviewedBuildId) }),
-        h(DeliveryPage, { focus: localDelivery, embedded: true, mode: 'delivery', onBuildCompleted, onBuildRetry, onViewDeployment }));
+      else if (tab === 'delivery') {
+        const tools = h('div', { className: 'ak-workbench-subview' },
+          h(AgentBuildComparison, { agent: local, selectedBuildId: localDelivery.buildId
+            || (currentIntent ? (completedBuild?.intentId === currentIntent.guided.id ? completedBuild.id : undefined) : reviewedBuildId) }),
+          h(DeliveryPage, { focus: localDelivery, embedded: true, mode: 'delivery', onBuildCompleted, onBuildRetry, onViewDeployment }));
+        body = oneClick ? h('div', { className: 'ak-workbench-subview' },
+          h(PublicationPanel, { key: localId, agentId: localId, revision, startedId: publicationId, onPublish: prepareDelivery,
+            onComplete: () => setRetry(value => value + 1), onView: onViewDeployment }),
+          Collapsible({ summary: '高级构建与部署', open: advancedDelivery, onToggle: event => setAdvancedDelivery(event.currentTarget.open) },
+            advancedDelivery ? tools : null)) : tools;
+      }
       else if (tab === 'local-run') body = h(ObservabilityPage, { focus: localRun, embedded: true });
       else if (tab === 'context') body = h(AgentWorkbenchContext, { agent: local, onEdit });
       else body = h('div', { className: 'ak-workbench-sections' },
@@ -367,7 +391,10 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
         h('span', null, restore ? (linkedDraftRestore ? '可从已验证部署恢复本地草稿。' : '可用当前云端定义生成本地草稿。')
           : '当前工作区没有本地草稿。'), restore) : null,
       h('div', { className: 'ak-workbench-content', role: 'tabpanel', 'aria-label': (view === 'local' ? localTabs : cloudTabs).find(item => item.id === tab)?.label }, body),
-      deliveryReview ? h(ResourceDialog, { title: '核对云端交付', manageFocus: true, onClose: () => setDeliveryReview(null) },
+      deliveryReview && oneClick ? h(PublishConfirm, { agentId: localId, agentName: display?.metadata?.name || localId,
+        revision: deliveryReview.revision, targets: deliveryTargets, initialTarget: deliveryReview.deploymentId,
+        onStarted: publicationStarted, onClose: () => setDeliveryReview(null) })
+        : deliveryReview ? h(ResourceDialog, { title: '核对云端交付', manageFocus: true, onClose: () => setDeliveryReview(null) },
         h('div', { className: 'ak-workbench-delivery-review' },
           Summary({ rows: [['Agent', display?.metadata?.name || localId], ['草稿修订', `r${deliveryReview.revision}`],
             ['冻结构建', deliveryReview.buildId || '构建此修订'], ['后续步骤', '检查部署 → 更新所选实例 → 核对运行状态']] }),

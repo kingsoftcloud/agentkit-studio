@@ -31,6 +31,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
   const { Button } = createFormKit(ui);
   const Avatar = createAgentAvatar(ui);
   const AgentWorkbenchPage = createAgentWorkbenchPage({ ui, window, hostRemote, actions });
+  const oneClickPublication = Boolean(hostRemote.preparePublication && hostRemote.publishAgent && hostRemote.agentPublications);
 
   function AgentWorkspace({ onNavigate }) {
     const [view, setView] = useState('list');
@@ -81,11 +82,20 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       view === 'create' ? h(AgentCreatePage, {
         onBack: list,
         onCreated: agent => { setCreated(agent); list(); notifyChanged(agent.id); },
+        oneClickPublication,
+        onSavedForDelivery: oneClickPublication ? agent => {
+          setCreated(agent);
+          setDeliveryAfterSave({ agentId: agent.id, revision: agent.revision });
+          setSelectedAgent({ metadata: { id: agent.id, name: agent.name, local: true, revision: agent.revision } });
+          setView('detail');
+          notifyChanged(agent.id);
+        } : undefined,
       }) : null,
       view === 'edit' ? h(AgentEditPage, {
         agentId: editingAgent,
         onBack: returnFromEdit,
         onSaved: savedDraft,
+        oneClickPublication,
         onSavedForDelivery: selectedAgent ? agent => {
           setDeliveryAfterSave({ agentId: agent.id, revision: agent.revision });
           savedDraft(agent);

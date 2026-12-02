@@ -12,6 +12,7 @@ import { parseManagedRuntimeManifest } from './managed-runtime-manifest.mjs';
 const managed = ['AGENTKIT_BUNDLE_SHA256', 'AGENTKIT_BUNDLE_SOURCE', 'AGENTKIT_RUNTIME_TOKEN', 'AGENTKIT_DEPLOYMENT_VERSION', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_MODEL_NAME'];
 const bundled = plan => plan.bundleRequired || plan.bundleArtifact || plan.bundleSha256;
 const unsupportedBundle = () => portableError('DEPLOYMENT_UPDATE_BUNDLED_UNSUPPORTED', '当前托管实例升级仅支持声明式定义，含运行包的部署暂不能原地升级');
+export const rolloutIdForRequest = key => `upd_${sha256(key).slice(0, 32)}`;
 
 function managedEnvironmentPatch(current, upsert) {
   const { runtime, manifest } = managedDeclaration(current);
@@ -155,10 +156,11 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
   }
   async function prepare(input) {
     await store.preflight();
-    const { plan, record, previewId, rollbackPlatformVersionId } = await prepareTarget(input, true);
+    const { plan, record, previewId, base, rollbackPlatformVersionId } = await prepareTarget(input, true);
     const { credentialScope: scope, bucket, storageEndpoint, ...preview } = plan;
     return { ...preview, deploymentId: record.id, previewId, releaseId: plan.image.id,
       rollbackVersionId: input.rollbackVersionId || null, fromVersionId: deploymentVersionId(record),
+      ...(base ? { expectedPlatformVersionId: base.platformVersionId } : {}),
       ...(rollbackPlatformVersionId ? { rollbackPlatformVersionId } : {}),
       warnings: ['保留当前云端 Agent 和规格；切换期间暂不可发起对话', '完成后请开启新会话，历史会话仍保留',
         plan.resources.storageGiB ? `保留 ${plan.resources.storageGiB} GiB 持久化存储，各冻结版本使用独立历史目录` : '当前实例使用临时存储，切换会丢失原实例的对话历史'] };
@@ -264,7 +266,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
   async function apply(input) {
     const key = String(input.idempotencyKey || '');
     if (!/^[A-Za-z0-9._:-]{8,200}$/.test(key)) throw portableError('DEPLOYMENT_REQUEST_ID_REQUIRED', '更新需要独立的请求标识');
-    const attemptId = `upd_${sha256(key).slice(0, 32)}`;
+    const attemptId = rolloutIdForRequest(key);
     const requestFingerprint = sha256(JSON.stringify([input.previewId, input.buildId, input.bundleId, input.releaseId, input.rollbackVersionId || null]));
     return exclusive(input.deploymentId, async () => {
       let record = await owned(input.deploymentId);

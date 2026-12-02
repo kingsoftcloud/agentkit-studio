@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +11,7 @@ import { createOperationManager } from '../src/studio-operations.mjs';
 import { createStudioDeployments } from '../src/studio-deployments.mjs';
 import { createStudioRoutes } from '../src/host/routes/index.mjs';
 import { createAgentRoutes } from '../src/host/routes/agents.mjs';
+import { createDeploymentRoutes } from '../src/host/routes/deployments.mjs';
 import { createDeploymentStore } from '../src/deployment-store.mjs';
 import { resolveDeploymentCredentials } from '../src/deployment-credentials.mjs';
 import { createDeploymentConversation } from '../src/deployment-conversation.mjs';
@@ -171,6 +173,97 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
   }
   return { root, service, options, input, preview, request, calls, remote, profile, mcp, values, settled, release, access, control };
 }
+
+test('one confirmed publication creates once and updates the same instance once, with version-verified history', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const { agentId } = f.input;
+  const draft = { metadata: { id: agentId, local: true, name: 'Publication test', revision: 3 },
+    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'First publication' }, bindings: { modelProfileId: 'model' } } };
+  const localStore = { get: async id => id === agentId ? draft : null,
+    getRevision: async (id, revision) => id === agentId && revision === draft.metadata.revision ? draft : null };
+  const service = createStudioDeployments({ ...f.options, localStore });
+  const routes = createDeploymentRoutes({ deployments: async () => service });
+  const read = async () => (await routes('deployments/publications', { agentId })).value.items;
+  const confirmation = async deploymentId => {
+    const input = { agentId, revision: draft.metadata.revision, deploymentId };
+    const { value: preview } = await routes('deployments/preparePublication', input);
+    return { ...input, previewId: preview.previewId, requestId: randomUUID() };
+  };
+  const publish = async input => (await routes('deployments/publish', input)).value;
+  const writes = () => f.calls.filter(([action]) => action === 'create' || action === 'update');
+
+  const create = await confirmation(null);
+  assert.equal(writes().length, 0);
+  const first = await Promise.all([publish(create), publish(create)]);
+  assert.equal(first[0].id, first[1].id);
+  await f.settled();
+  const [created] = await read();
+  assert.equal(created.state, 'succeeded');
+  assert.equal(created.platformVersionId, 'v1');
+  assert.deepEqual(created.events.map(event => event.stage), ['build', 'deploy']);
+  assert.match(writes()[0][1].ManagedRuntimeConfig.Manifest, /First publication/);
+  assert.deepEqual(writes().map(([action]) => action), ['create']);
+  await assert.rejects(confirmation(null), { code: 'PUBLICATION_TARGET_REQUIRED' });
+
+  draft.metadata.revision = 4;
+  draft.spec.instructions.system = 'Updated publication';
+  const update = await confirmation(created.deploymentId);
+  f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'v0', ObservedVersionId: 'v0' };
+  await assert.rejects(publish(update), { code: 'PUBLICATION_PREVIEW_CHANGED' });
+  assert.deepEqual(writes().map(([action]) => action), ['create']);
+
+  f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'v1', ObservedVersionId: 'v1' };
+  f.control.deferManagedReady = true;
+  const submitted = await publish(update);
+  await f.settled();
+  const [pending, original] = await read();
+  assert.equal(pending.state, 'running');
+  assert.equal(pending.stage, 'verify');
+  assert.equal(original.platformVersionId, 'v1');
+  assert.equal(pending.platformVersionId, undefined);
+  assert.equal(writes()[1][1].ExpectedVersionId, 'v1');
+  assert.match(writes()[1][1].ManagedRuntimeConfig.Manifest, /Updated publication/);
+
+  f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'v2', ObservedVersionId: 'v2' };
+  await service.refresh(created.deploymentId);
+  const [updated] = await read();
+  assert.equal(updated.id, submitted.id);
+  assert.equal(updated.state, 'succeeded');
+  assert.equal(updated.platformVersionId, 'v2');
+  assert.equal(updated.cloudAgentId, created.cloudAgentId);
+  assert.equal(updated.deploymentId, created.deploymentId);
+  assert.equal((await publish(update)).id, submitted.id);
+  assert.deepEqual(writes().map(([action]) => action), ['create', 'update']);
+  f.values.cloudAccessKey = 'other-account';
+  assert.deepEqual(await read(), []);
+});
+
+test('one-click publication reconciles a lost create response without a second cloud write', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true,
+    createError: Object.assign(new Error('transport lost the response'), { code: 'ECONNRESET' }), responseLost: true });
+  const { agentId } = f.input;
+  const localStore = { get: async () => ({ metadata: { id: agentId, local: true, revision: 2, name: 'Agent' }, spec: { runtime: { type: 'dsh-native' } } }) };
+  const service = createStudioDeployments({ ...f.options, localStore });
+  const preview = await service.preparePublication({ agentId, revision: 2 });
+  const input = { agentId, revision: 2, previewId: preview.previewId, requestId: randomUUID() };
+  const { id } = await service.publish(input);
+  await f.settled();
+
+  const restarted = createStudioDeployments({ ...f.options, localStore,
+    operations: createOperationManager({ storeDir: join(f.root, 'operations') }) });
+  const [unknown] = (await restarted.publications(agentId)).items;
+  assert.equal(unknown.id, id);
+  assert.equal(unknown.state, 'unknown');
+  assert.equal((await restarted.publish(input)).id, id);
+  await assert.rejects(restarted.preparePublication({ agentId, revision: 2 }), { code: 'PUBLICATION_TARGET_REQUIRED' });
+
+  await restarted.reconcile(unknown.deploymentId);
+  const [confirmed] = (await restarted.publications(agentId)).items;
+  assert.equal(confirmed.id, id);
+  assert.equal(confirmed.state, 'succeeded');
+  assert.equal(confirmed.platformVersionId, 'v1');
+  assert.equal(f.calls.filter(([action]) => action === 'create').length, 1);
+});
 
 test('recovering an exact active managed deployment restores one local draft under its original ID', async t => {
   const bindings = { modelProfileId: 'ksxc-preference', mcpServers: [] };

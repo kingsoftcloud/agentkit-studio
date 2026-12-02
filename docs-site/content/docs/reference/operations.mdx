@@ -1,17 +1,17 @@
 ---
 title: "控制协议"
-description: "162 个 operation id 的完整清单，按 26 个域分组，每条给出 Host 侧处理器位置。"
+description: "165 个 operation id 的完整清单，按 26 个域分组，每条给出 Host 侧处理器位置。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 传输约定
 
-控制通道固定为 `/agentkit`，共 162 个 operation id，分布在 26 个域。
+控制通道固定为 `/agentkit`，共 165 个 operation id，分布在 26 个域。
 
 | 约定 | 值 | 源码 |
 | --- | --- | --- |
-| 控制通道 | `/agentkit` | `src/contracts/operations.mjs:171` |
+| 控制通道 | `/agentkit` | `src/contracts/operations.mjs:174` |
 | 请求信封 | `{ operationId, payload }`，payload 必须是可序列化 JSON | `src/contracts/wire.mjs` |
 | 响应信封 | `{ ok: true, value }` 或 `{ ok: false, error }` | `src/contracts/wire.mjs` |
 | 取消 | 第四个参数 `AbortSignal`；取消后只回一个终态信封，不重试未知副作用 | `src/contracts/definitions.mjs:8` |
@@ -48,7 +48,7 @@ description: "162 个 operation id 的完整清单，按 26 个域分组，每�
 | `evaluations` | 6 | 评测创建、查询、目标、评测集与导入。 |
 | `channels` | 4 | 渠道连接、更新与动作。 |
 | `server` | 1 | 服务端动作入口。 |
-| `deployments` | 13 | 部署的准备、创建、更新、对账、日志与删除。 |
+| `deployments` | 16 | 部署的准备、创建、更新、对账、日志与删除。 |
 
 ## 全量清单
 
@@ -206,6 +206,9 @@ description: "162 个 operation id 的完整清单，按 26 个域分组，每�
 | `channels` | `channels/action` | 执行动作 | `src/host/routes/channels.mjs:15` |
 | `server` | `server/action` | 执行动作 | `src/host/routes/server.mjs:5` |
 | `deployments` | `deployments/prepare` | 准备 | `src/host/routes/deployments.mjs:4`（前缀分发） |
+| `deployments` | `deployments/preparePublication` | preparePublication | `src/host/routes/deployments.mjs:4`（前缀分发） |
+| `deployments` | `deployments/publish` | publish | `src/host/routes/deployments.mjs:4`（前缀分发） |
+| `deployments` | `deployments/publications` | publications | `src/host/routes/deployments.mjs:4`（前缀分发） |
 | `deployments` | `deployments/create` | 创建 | `src/host/routes/deployments.mjs:4`（前缀分发） |
 | `deployments` | `deployments/prepareUpdate` | 预检更新 | `src/host/routes/deployments.mjs:4`（前缀分发） |
 | `deployments` | `deployments/applyUpdate` | 应用更新 | `src/host/routes/deployments.mjs:4`（前缀分发） |
@@ -233,7 +236,7 @@ description: "162 个 operation id 的完整清单，按 26 个域分组，每�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| operation id 数 | `162` | 新增或删除都是破坏性变更 |
+| operation id 数 | `165` | 新增或删除都是破坏性变更 |
 | 域数 | `26` | 新增域需要同步本页与路由 |
 | 通道 | `/agentkit` | 客户端硬编码，不可配置 |
 
