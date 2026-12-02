@@ -123,7 +123,7 @@ function releaseFixture() {
     status: 'passed', source: 'cloud', current: true, runId: 'verified-run' };
   const intent = { deploymentId: record.id, logicalAgentId: record.formalReleaseLogicalAgentId, verificationId: item.id };
   const ready = { state: 'ready', ...intent, candidateAgentId: record.cloudAgentId, buildId: item.buildId, versionId: item.versionId,
-    manifestSha256: item.manifestSha256, environment: item.environment, expectedGeneration: 3, weight: 100, proof: 'review-proof' };
+    manifestSha256: item.manifestSha256, environment: item.environment, expectedGeneration: 3, generation: 4, weight: 100, proof: 'review-proof' };
   const { proof, ...metadata } = ready;
   const pending = { ...metadata, state: 'pending', releaseId: 'rel-4' };
   return { record, item, ready, pending, intent, applied: { ...pending, state: 'applied' } };
@@ -229,7 +229,7 @@ test('a first release can recheck unavailable capability without changing deploy
     },
     previewDeploymentRelease: async payload => {
       previews.push(payload);
-      return { ...ready, ...firstIntent, expectedGeneration: 0 };
+      return { ...ready, ...firstIntent, expectedGeneration: 0, generation: 1 };
     },
     submitDeploymentRelease: () => { throw Error('must preview before offering a write'); },
   }, props);
@@ -262,7 +262,7 @@ test('ambiguous submission and stale previews require a fresh scoped read', asyn
     previewDeploymentRelease: async () => {
       readCount++;
       if (readCount === 1) return { ...ready, versionId: 'different-version' };
-      if (readCount === 2) return { ...ready, expectedGeneration: 0 };
+      if (readCount === 2) return { ...ready, expectedGeneration: 0, generation: 1 };
       return pending;
     },
     submitDeploymentRelease: async () => {
@@ -284,6 +284,39 @@ test('ambiguous submission and stale previews require a fresh scoped read', asyn
   assert.equal(writes, 1);
   await view.button('重新核对发布').props.onClick(); await view.settle();
   assert.equal(writes, 1);
+  assert.ok(view.contains('发布已提交，正在等待云端确认切流。'));
+});
+
+test('confirmed failure exposes a retry preview and never resubmits on refresh', async () => {
+  const { record, item, ready, pending, intent } = releaseFixture();
+  const failed = { ...pending, state: 'failed', failedAt: '2026-12-02T02:00:00Z', failureCode: 'RELEASE_ROUTE_FENCED' };
+  const retry = { ...ready, generation: 5, retryAfterReleaseId: failed.releaseId };
+  const reads = [], writes = [];
+  const view = mount(createDeploymentVerificationPanel, {
+    cloudReleaseHistory: availableReleaseHistory,
+    deploymentVerifications: async () => ({ cloudAvailable: true, items: [item] }),
+    previewDeploymentRelease: async payload => {
+      reads.push(payload);
+      return payload.retryAfterReleaseId ? retry : failed;
+    },
+    submitDeploymentRelease: async payload => {
+      writes.push(payload);
+      return { ...pending, generation: 5, releaseId: 'rel-5', retryAfterReleaseId: failed.releaseId };
+    },
+  }, { record, releaseSubmissionEnabled: true });
+  await view.settle();
+  await view.button('业务验证').props.onClick(); await view.settle();
+  await view.button('核对发布').props.onClick(); await view.settle();
+  assert.ok(view.contains('云端已确认这次切流失败，线上流量保持原分配。'));
+  assert.equal(view.button('确认发布'), undefined);
+  await view.button('核对重试发布').props.onClick(); await view.settle();
+  assert.deepEqual(reads, [intent, { ...intent, retryAfterReleaseId: failed.releaseId }]);
+  assert.deepEqual(writes, []);
+  assert.equal(view.button('确认发布').props.disabled, true);
+  view.elements().find(node => node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
+  await view.settle();
+  await view.button('确认发布').props.onClick(); await view.settle();
+  assert.deepEqual(writes, [{ ...intent, retryAfterReleaseId: failed.releaseId, proof: retry.proof }]);
   assert.ok(view.contains('发布已提交，正在等待云端确认切流。'));
 });
 

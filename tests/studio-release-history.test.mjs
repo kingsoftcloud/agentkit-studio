@@ -82,3 +82,28 @@ test('the panel distinguishes planned canary weight from effective full traffic'
   assert.match(markup, /已全量[^]*该次发布的流量分配[^]*100%/);
   assert.doesNotMatch(markup, /灰度中/);
 });
+
+test('a fenced failure stays in history while a new generation waits and the original is still effective', async () => {
+  const failed = { ...pending, ReleaseId: 'rel-failed', Status: 'failed', ExpectedGeneration: 1,
+    FailureCode: 'RELEASE_ROUTE_FENCED', FailedAt: '2026-12-01T02:03:00Z' };
+  const newer = { ...pending, Generation: 3, ExpectedGeneration: 1 };
+  const data = { ...history, LatestAttemptGeneration: 3, Releases: [newer, failed], HeadReleases: [applied] };
+  const { ok, value } = await route(data).get();
+  assert.equal(ok, true);
+  assert.equal(value.effectiveReleaseId, applied.ReleaseId);
+  assert.equal(value.pendingReleaseId, pending.ReleaseId);
+  assert.equal(value.generation, 1);
+  assert.equal(value.latestAttemptGeneration, 3);
+  assert.deepEqual(value.releases.map(row => [row.status, row.generation, row.expectedGeneration]),
+    [['pending', 3, 1], ['failed', 2, 1], ['applied', 1, 0]]);
+  const invalid = await route({ ...data, Releases: [newer, { ...failed, FailureCode: 'TIMEOUT' }] }).get();
+  assert.equal(invalid.ok, false);
+  const state = [{ cloudAgentId: base.AgentId, attempt: 0, value }, 0];
+  const Panel = createCloudReleaseHistory({
+    ui: { React: { createElement, useEffect() {}, useState: () => [state.shift()] }, EmptyState: 'div' },
+    hostRemote: {},
+  });
+  const markup = renderToStaticMarkup(Panel({ cloudAgentId: base.AgentId }));
+  assert.match(markup, /发布失败[^]*失败时间[^]*计划流量分配/);
+  assert.match(markup, /已全量/);
+});

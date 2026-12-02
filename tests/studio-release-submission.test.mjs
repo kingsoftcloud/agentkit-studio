@@ -22,14 +22,16 @@ const historyContract = 'agentengine.studio-release-history/v1';
 const statusContract = 'agentengine.studio-release-route/v1';
 const input = { deploymentId: dep, verificationId };
 
-function historyRow(target, id, generation, { status = 'applied', verification = otherVerification, origin = 'studio' } = {}) {
+function historyRow(target, id, generation, { status = 'applied', verification = otherVerification, origin = 'studio', expected } = {}) {
   return { ReleaseId: id, Generation: generation, Status: status, CreatedAt: '2026-12-01T02:00:00Z',
+    ...(expected === undefined ? {} : { ExpectedGeneration: expected }),
+    ...(status === 'failed' ? { FailedAt: '2026-12-01T02:01:00Z', FailureCode: 'RELEASE_ROUTE_FENCED' } : {}),
     AppliedAt: status === 'applied' ? '2026-12-01T02:01:00Z' : null, Candidate: target,
     Targets: [{ ...target, Weight: 100 }], VerificationId: verification, BuildId: buildId, Origin: origin,
     CreatedBy: owner, RollbackToReleaseId: null };
 }
 
-function setup({ first = false } = {}) {
+function setup({ first = false, attempts = false } = {}) {
   const target = first ? stability : frozen;
   const identity = { accountId: '123', userUuid: owner };
   const current = { id: dep, cloudAgentId: target.AgentId, agentId: 'ar-local-1234567890abcdef', state: 'READY', buildId,
@@ -38,7 +40,7 @@ function setup({ first = false } = {}) {
   const stableRecord = { ...current, id: 'dep_' + 'e'.repeat(32), cloudAgentId: logical, formalReleaseLogicalAgentId: undefined };
   const prior = historyRow(stability, 'release-stable', 1);
   const state = { receipts: first ? [current] : [current, stableRecord], writes: [], verifyReads: 0,
-    configuredScope: 'credential', capability: true, effective: first ? null : prior, pending: null, created: null, uncertain: null };
+    configuredScope: 'credential', capability: true, effective: first ? null : prior, pending: null, created: null, uncertain: null, failed: [] };
   const proof = { id: verificationId, status: 'passed', source: 'cloud', current: true, by: owner, environment: env,
     deploymentId: dep, cloudAgentId: target.AgentId, buildId, deploymentVersion: current.versionId,
     versionId: target.VersionId, runtimeId: target.RuntimeId, manifestSha256: target.ManifestSha256,
@@ -46,20 +48,28 @@ function setup({ first = false } = {}) {
   state.verification = proof;
   const remote = {
     async listReleases() {
+      const releases = [state.pending, state.effective, ...state.failed,
+        !first && state.effective && state.effective.ReleaseId !== prior.ReleaseId ? prior : null].filter(Boolean);
       return { data: { Contract: historyContract, AgentId: logical, AccountId: identity.accountId, Environment: env,
         RouteSubmissionEnabled: state.capability, Generation: state.effective?.Generation ?? 0,
         EffectiveReleaseId: state.effective?.ReleaseId ?? null, PendingReleaseId: state.pending?.ReleaseId ?? null,
-        Releases: [state.pending, state.effective, !first && state.effective && state.effective.ReleaseId !== prior.ReleaseId ? prior : null]
-          .filter(Boolean) } };
+        ...(attempts ? { LatestAttemptGeneration: Math.max(0, ...releases.map(row => row.Generation)) } : {}),
+        Releases: releases } };
     },
     async createRelease(payload, request) {
       state.writes.push({ payload, request });
-      if (state.uncertain !== 'missing') state.pending = historyRow(target, releaseId, payload.ExpectedGeneration + 1,
+      const generation = (payload.ExpectedPreviousAttemptGeneration ?? payload.ExpectedGeneration) + 1;
+      const id = attempts ? 'release-attempt-' + generation : releaseId;
+      if (state.uncertain !== 'missing') state.pending = historyRow(target, id, generation,
         { status: 'pending', verification: state.uncertain === 'other-verification' ? otherVerification : verificationId,
-          origin: state.uncertain === 'web' ? 'web' : 'studio' });
+          origin: state.uncertain === 'web' ? 'web' : 'studio', expected: attempts ? payload.ExpectedGeneration : undefined });
+      if (state.uncertain === 'fenced') {
+        state.failed.push(historyRow(target, id, generation, { status: 'failed', verification: verificationId, expected: payload.ExpectedGeneration }));
+        state.pending = null;
+      }
       if (state.uncertain) throw Error('private ambiguous response');
-      state.created = { Contract: statusContract, AccountId: identity.accountId, AgentId: logical, Environment: env, ReleaseId: releaseId,
-        VerificationId: verificationId, ExpectedGeneration: payload.ExpectedGeneration, Generation: payload.ExpectedGeneration + 1,
+      state.created = { Contract: statusContract, AccountId: identity.accountId, AgentId: logical, Environment: env, ReleaseId: id,
+        VerificationId: verificationId, ExpectedGeneration: payload.ExpectedGeneration, Generation: generation,
         RouteDigest: 'c'.repeat(64), Status: 'pending', Origin: 'studio', Targets: [{ ...target, Weight: 100 }] };
       return { data: state.created };
     },
@@ -95,7 +105,7 @@ test('independent frozen cloud candidate stages one scoped route with restart-sa
   const preview = await host.previewDeploymentRelease(input);
   assert.deepEqual(preview, { state: 'ready', logicalAgentId: logical, candidateAgentId: next,
     deploymentId: dep, buildId, versionId: frozen.VersionId, manifestSha256: frozen.ManifestSha256,
-    environment: env, verificationId, expectedGeneration: 1, weight: 100, proof: preview.proof });
+    environment: env, verificationId, expectedGeneration: 1, generation: 2, weight: 100, proof: preview.proof });
   assert.match(preview.proof, /^[a-f0-9]{64}$/);
   assert.equal(state.writes.length, 0);
 
@@ -200,4 +210,42 @@ test('an ambiguous write only reconciles the exact Studio verification and plann
       assert.equal(state.writes[0].payload.ClientToken, state.writes[1].payload.ClientToken);
     }
   }
+});
+
+test('a confirmed failure is read back by a fresh Host and retried only after reviewing a new attempt', async () => {
+  const { state, studio } = setup({ first: true, attempts: true });
+  state.uncertain = 'fenced';
+  const first = studio();
+  const preview = await first.previewDeploymentRelease(input);
+  const initial = { ...input, proof: preview.proof };
+  const failed = await first.submitDeploymentRelease(initial);
+  assert.equal(failed.state, 'failed');
+  assert.equal(failed.failureCode, 'RELEASE_ROUTE_FENCED');
+  assert.equal(failed.generation, 1);
+  assert.equal(failed.expectedGeneration, 0);
+  assert.equal(state.failed.length, 1);
+  assert.equal(state.effective, null);
+  assert.deepEqual(await first.submitDeploymentRelease(initial), failed);
+  const reopened = studio();
+  assert.deepEqual(await reopened.previewDeploymentRelease(input), failed);
+  assert.equal(state.writes.length, 1);
+  await assert.rejects(reopened.previewDeploymentRelease({ ...input, retryAfterReleaseId: 'unrelated' }),
+    { code: 'STUDIO_RELEASE_PREVIEW_CHANGED' });
+  const retry = { ...input, retryAfterReleaseId: failed.releaseId };
+  const confirmed = await reopened.previewDeploymentRelease(retry);
+  assert.equal(confirmed.state, 'ready');
+  assert.equal(confirmed.generation, 2);
+  assert.equal(confirmed.expectedGeneration, 0);
+  await assert.rejects(reopened.submitDeploymentRelease({ ...input, proof: confirmed.proof }),
+    { code: 'STUDIO_RELEASE_PREVIEW_CHANGED' });
+  const request = { ...retry, proof: confirmed.proof };
+  state.uncertain = null;
+  const pending = await reopened.submitDeploymentRelease(request);
+  assert.equal(pending.state, 'pending');
+  assert.equal(pending.generation, 2);
+  assert.equal(state.writes.length, 2);
+  assert.deepEqual(state.writes.map(({ payload }) => payload.ExpectedPreviousAttemptGeneration), [0, 1]);
+  assert.notEqual(state.writes[0].payload.ClientToken, state.writes[1].payload.ClientToken);
+  assert.deepEqual(await reopened.submitDeploymentRelease(request), pending);
+  assert.equal(state.writes.length, 2);
 });

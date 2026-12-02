@@ -21,12 +21,25 @@ const isId = (pattern, id) => typeof id === 'string' && pattern.test(id);
 const targetEquals = (a, b) => a?.agentId === b.agentId && a.runtimeId === b.runtimeId
   && a.versionId === b.versionId && a.manifestSha256 === b.manifestSha256;
 
-function acceptedRelease(history, target, verificationId, buildId, actorId, expectedGeneration) {
-  const row = history.releases.find(entry => (entry.id === history.pendingReleaseId || entry.id === history.effectiveReleaseId)
-    && entry.verificationId === verificationId && entry.origin === 'studio' && entry.buildId === buildId && entry.createdBy === actorId
-    && (expectedGeneration === undefined || entry.generation === expectedGeneration + 1) && entry.targets.length === 1
-    && entry.targets[0].weight === FULL_WEIGHT && targetEquals(entry.candidate, target) && targetEquals(entry.targets[0], target));
-  return row ? { state: row.status, releaseId: row.id, expectedGeneration: row.generation - 1 } : null;
+function releaseMatches(entry, target, verificationId, buildId, actorId) {
+  return entry.verificationId === verificationId && entry.origin === 'studio' && entry.buildId === buildId && entry.createdBy === actorId
+    && entry.targets.length === 1 && entry.targets[0].weight === FULL_WEIGHT
+    && targetEquals(entry.candidate, target) && targetEquals(entry.targets[0], target);
+}
+
+function releaseOutcome(row) {
+  return { state: row.status, releaseId: row.id, generation: row.generation, expectedGeneration: row.expectedGeneration,
+    ...(row.status === 'failed' ? { failedAt: row.failedAt, failureCode: row.failureCode } : {}) };
+}
+
+function selectedRelease(history, matches, retryAfterReleaseId) {
+  const retryAfter = retryAfterReleaseId && history.releases.find(row => row.id === retryAfterReleaseId && row.status === 'failed' && matches(row));
+  if (retryAfterReleaseId && !retryAfter) throw previewChanged();
+  const newerMatch = row => (!retryAfter || row.generation > retryAfter.generation) && matches(row);
+  const current = history.releases.find(row => (row.id === history.pendingReleaseId || row.id === history.effectiveReleaseId) && newerMatch(row));
+  if (current) return current;
+  if (retryAfter && retryAfter.expectedGeneration !== history.generation) throw previewChanged();
+  return history.releases.find(row => row.status === 'failed' && row.expectedGeneration === history.generation && newerMatch(row));
 }
 
 function assertNewRoute(history, target) {
@@ -52,7 +65,7 @@ function outcomeFromResponse(response, scope, summary, target) {
   const lane = response?.Targets?.[0];
   if (response?.Contract !== ROUTE_CONTRACT || response.AccountId !== scope.accountId || response.Environment !== scope.environment
     || response.AgentId !== summary.logicalAgentId || response.VerificationId !== summary.verificationId || response.Origin !== 'studio'
-    || response.ExpectedGeneration !== summary.expectedGeneration || response.Generation !== summary.expectedGeneration + 1
+    || response.ExpectedGeneration !== summary.expectedGeneration || response.Generation !== summary.generation
     || !isId(RELEASE_ID, response.ReleaseId) || !isId(SHA256, response.RouteDigest)
     || (response.Status !== 'pending' && response.Status !== 'applied') || response.RollbackToReleaseId != null
     || !Array.isArray(response.Targets) || response.Targets.length !== 1 || lane?.AgentId !== target.agentId
@@ -63,9 +76,10 @@ function outcomeFromResponse(response, scope, summary, target) {
 
 export function createStudioReleaseSubmission({ deploymentClientPromise, deployments, previewKey = randomBytes(32) }) {
   async function inspect(payload, signal) {
-    const { deploymentId, logicalAgentId, verificationId } = payload ?? {};
+    const { deploymentId, logicalAgentId, verificationId, retryAfterReleaseId } = payload ?? {};
     if (!isId(DEPLOYMENT_ID, deploymentId) || !isId(VERIFICATION_ID, verificationId)
-      || (logicalAgentId !== undefined && !isId(CLOUD_ID, logicalAgentId))) throw targetUnavailable();
+      || (logicalAgentId !== undefined && !isId(CLOUD_ID, logicalAgentId))
+      || (retryAfterReleaseId !== undefined && !isId(RELEASE_ID, retryAfterReleaseId))) throw targetUnavailable();
 
     const [client, service] = await Promise.all([deploymentClientPromise, deployments()]);
     if (!client || !service?.workbenchReleaseScope || !service.releaseDefinition) throw unavailable();
@@ -120,12 +134,16 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
       || await service.workbenchScope() !== scope.credentialScope) throw previewChanged();
     signal?.throwIfAborted();
 
-    const existing = acceptedRelease(history, target, verificationId, candidate.buildId, scope.userUuid);
+    const matches = row => releaseMatches(row, target, verificationId, candidate.buildId, scope.userUuid);
+    const existing = selectedRelease(history, matches, retryAfterReleaseId);
     const summary = { logicalAgentId: logicalId, candidateAgentId: target.agentId, deploymentId, buildId: candidate.buildId,
       versionId: target.versionId, manifestSha256: target.manifestSha256, environment: scope.environment, verificationId,
-      expectedGeneration: existing?.expectedGeneration ?? history.generation, weight: FULL_WEIGHT };
+      expectedGeneration: existing?.expectedGeneration ?? history.generation,
+      generation: existing?.generation ?? (history.latestAttemptGeneration ?? history.generation) + 1,
+      weight: FULL_WEIGHT, ...(retryAfterReleaseId ? { retryAfterReleaseId } : {}) };
+    if (!Number.isSafeInteger(summary.generation)) throw unavailable();
     const intent = JSON.stringify([scope.authorityScope, summary, target.runtimeId, definition.DefinitionSha256]);
-    return { summary, scope, history, target, existing, definition, intent, readHistory, remote };
+    return { summary, scope, history, target, existing, definition, intent, readHistory, remote, matches };
   }
 
   function proofFor(intent) {
@@ -134,7 +152,7 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
 
   async function preview(payload, signal) {
     const release = await inspect(payload, signal);
-    if (release.existing) return { ...release.summary, ...release.existing };
+    if (release.existing) return { ...release.summary, ...releaseOutcome(release.existing) };
     assertNewRoute(release.history, release.target);
     return { ...release.summary, state: 'ready', proof: proofFor(release.intent).toString('hex') };
   }
@@ -142,15 +160,16 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
   async function submit(payload, signal) {
     if (!isId(SHA256, payload?.proof)) throw previewChanged();
     const release = await inspect(payload, signal);
-    const { summary, scope, target, existing, history, definition, intent, readHistory, remote } = release;
+    const { summary, scope, target, existing, history, definition, intent, readHistory, remote, matches } = release;
     if (!timingSafeEqual(proofFor(intent), Buffer.from(payload.proof, 'hex'))) throw previewChanged();
-    if (existing) return { ...summary, ...existing };
+    if (existing) return { ...summary, ...releaseOutcome(existing) };
     assertNewRoute(history, target);
     let data, failure;
     try {
       ({ data } = await remote.createRelease({ CandidateAgentId: target.agentId, RuntimeId: target.runtimeId, VersionId: target.versionId,
         ManifestSha256: target.manifestSha256, VerificationId: summary.verificationId, BuildId: definition.BuildId,
         DefinitionSha256: definition.DefinitionSha256, DefinitionJson: definition.DefinitionJson, ExpectedGeneration: summary.expectedGeneration,
+        ...(history.latestAttemptGeneration === undefined ? {} : { ExpectedPreviousAttemptGeneration: summary.generation - 1 }),
         Weight: FULL_WEIGHT, Origin: 'studio', ClientToken: 'studio-release-' + sha256(intent) }, { signal, releaseAuthority: scope }));
     } catch (error) { failure = error; }
     signal?.throwIfAborted();
@@ -158,8 +177,9 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
     if (outcome?.state === 'pending') return { ...summary, ...outcome };
     const observed = await readHistory().catch(() => null);
     signal?.throwIfAborted();
-    const reconciled = observed && acceptedRelease(observed, target, summary.verificationId, summary.buildId, scope.userUuid, summary.expectedGeneration);
-    if (reconciled && (!outcome || outcome.releaseId === reconciled.releaseId)) return { ...summary, ...reconciled };
+    const reconciled = observed?.releases.find(row => row.generation === summary.generation && row.expectedGeneration === summary.expectedGeneration
+      && (row.status === 'failed' || row.id === observed.pendingReleaseId || row.id === observed.effectiveReleaseId) && matches(row));
+    if (reconciled && (!outcome || outcome.releaseId === reconciled.id)) return { ...summary, ...releaseOutcome(reconciled) };
     if (failure?.code === 'STUDIO_RELEASE_PREVIEW_CHANGED' || failure?.status === 409) throw previewChanged();
     if (failure?.code === 'SERVER_ACTION_NOT_REGISTERED' || failure?.code === 'STUDIO_RELEASE_ROUTE_UNAVAILABLE') throw unavailable();
     throw unconfirmed();

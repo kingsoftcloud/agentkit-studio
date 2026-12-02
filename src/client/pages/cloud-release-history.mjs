@@ -28,6 +28,7 @@ export function createCloudReleaseHistory({ ui, hostRemote }) {
       action: Button({ variant: 'outline', onClick: readDeployments }, '查看部署记录') });
     function releaseStatus(row) {
       if (row.id === pendingReleaseId) return '待切流';
+      if (row.status === 'failed') return '发布失败';
       if (row.id !== effectiveReleaseId) return '曾生效';
       return row.targets.length === 2 ? '灰度中' : '已全量';
     }
@@ -42,7 +43,7 @@ export function createCloudReleaseHistory({ ui, hostRemote }) {
         releases.map(row => Collapsible({ key: row.id,
           summary: h('span', { className: 'ak-workbench-release-heading' },
             h('span', { className: 'ak-workbench-badge', 'data-tone': row.id === pendingReleaseId ? 'pending'
-              : row.id === effectiveReleaseId ? 'ready' : 'neutral' }, releaseStatus(row)),
+              : row.id === effectiveReleaseId ? 'ready' : row.status === 'failed' ? 'danger' : 'neutral' }, releaseStatus(row)),
             h('code', null, row.id), h('time', { dateTime: row.createdAt }, operationalDate(row.createdAt))) },
           Summary({ rows: [
             ['发布代次', String(row.generation)],
@@ -50,10 +51,10 @@ export function createCloudReleaseHistory({ ui, hostRemote }) {
             ...(row.buildId ? [['冻结构建', row.buildId]] : []),
             ...(row.origin ? [['发布来源', row.origin === 'studio' ? 'Studio' : 'Web']] : []),
             ...(row.createdBy ? [['操作人 ID', row.createdBy]] : []),
-            ['生效时间', operationalDate(row.appliedAt)],
+            row.status === 'failed' ? ['失败时间', operationalDate(row.failedAt)] : ['生效时间', operationalDate(row.appliedAt)],
             ...(row.rollbackToReleaseId ? [['回滚来源', row.rollbackToReleaseId]] : []),
           ] }),
-          h('strong', null, row.id === pendingReleaseId ? '计划流量分配' : '该次发布的流量分配'),
+          h('strong', null, row.id === pendingReleaseId || row.status === 'failed' ? '计划流量分配' : '该次发布的流量分配'),
           h('ul', null, row.targets.map(target => h('li', { key: target.agentId },
             h('code', null, target.versionId), ' · ', target.weight + '%', ' · ', target.agentId)))))));
   };
