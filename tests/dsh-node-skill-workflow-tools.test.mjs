@@ -2,9 +2,9 @@
  * unit doubles; the separate packed verifier covers the production registry. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync, existsSync, readdirSync, symlinkSync, renameSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync, existsSync, readdirSync, globSync, symlinkSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { join } from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { once } from 'node:events';
@@ -24,8 +24,9 @@ async function waitFor(predicate, timeoutMs = 15000) {
 }
 function records(root) {
   if (!existsSync(root)) return [];
-  return readdirSync(root, { recursive: true })
-    .filter(path => /^skill-workflows\/[a-f0-9]{64}\/runtime\/[a-f0-9]{64}\/record\.json$/u.test(path.split(sep).join('/'))).flatMap(path => {
+  // Read only durable workflow records; command staging directories are renamed during polling.
+  const digest = '[a-f0-9]'.repeat(64);
+  return globSync(`skill-workflows/${digest}/runtime/${digest}/record.json`, { cwd: root }).flatMap(path => {
     const file = join(root, path), record = JSON.parse(readFileSync(file, 'utf8'));
     return record.contract === DSH_LOCAL_SKILL_RUNTIME ? [{ file, record }] : [];
   });
