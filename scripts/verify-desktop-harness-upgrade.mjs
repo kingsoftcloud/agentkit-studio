@@ -66,8 +66,9 @@ const timeout = 120000;
 const pluginControlTimeout = 30000;
 const rendererRoute = '/api/agentkit.star-harness.client.mjs';
 let app, page, identity;
+let electronProfile = join(state, 'electron');
 async function boot() {
-  app = await electron.launch({ executablePath, args: ['--user-data-dir=' + join(state, 'electron')], env, timeout });
+  app = await electron.launch({ executablePath, args: ['--user-data-dir=' + electronProfile], env, timeout });
   identity = await app.evaluate(({ app }) => ({ pid: process.pid, version: app.getVersion(), packaged: app.isPackaged,
     electron: process.versions.electron }));
   assert.equal(identity.packaged, true);
@@ -281,6 +282,54 @@ async function reopenFirstConversation() {
 }
 
 try {
+  if (process.platform === 'win32' && process.env.GITHUB_ACTIONS === 'true') {
+    await boot();
+    const skipGuide = page.locator('.agentkit-credential-onboarding-content')
+      .getByRole('button', { name: /^(稍后设置|Set up later)$/ });
+    await expect(skipGuide.or(page.getByRole('button', { name: /^(插件|Plugins)$/ }).first()).first())
+      .toBeVisible({ timeout });
+    if (await skipGuide.isVisible()) await skipGuide.click();
+    const panel = await pluginPage();
+    const status = await rpc('star-harness/status');
+    assert.equal(status.version, null, 'Windows did not start with an empty Harness profile');
+    proof.firstInstall = { before: status.version, platform: process.platform, arch: process.arch };
+    await record('Fresh Windows profile has no installed Harness');
+
+    const result = page.waitForResponse(response => {
+      const request = response.request();
+      if (request.method() !== 'POST') return false;
+      try { return request.postDataJSON()?.method === 'star-harness/install'; }
+      catch { return false; }
+    }, { timeout: 215000 });
+    const button = panel.getByRole('button', { name: '安装 ' + upgrade, exact: true }).first();
+    await expect(button).toBeVisible({ timeout: 90000 });
+    await button.click();
+    const response = await result;
+    const receipt = (await response.json()).result;
+    proof.firstInstall.rpc = { httpStatus: response.status(), ok: receipt?.ok,
+      errorCode: receipt?.error?.code, errorMessage: receipt?.error?.message };
+    await save();
+    assert.equal(receipt?.ok, true, receipt?.error?.code || 'First-install RPC did not succeed');
+    await expect.poll(async () => (await rpc('star-harness/status')).version, { timeout: 45000 }).toBe(upgrade);
+    await page.screenshot({ path: join(output, 'first-install-' + upgrade + '.png'), timeout: 60000 });
+    proof.firstInstall.version = upgrade;
+    assert.equal(proof.modelRequests.length, 0);
+    await record('Windows plugin page installed the signed target directly without a model fixture');
+
+    const firstPid = identity.pid;
+    await quit();
+    await boot();
+    assert.notEqual(identity.pid, firstPid);
+    assert.equal((await rpc('star-harness/status')).version, upgrade);
+    proof.firstInstall.persistedAfterRestart = true;
+    await record('First-installed signed Harness version persisted across Studio restart');
+    await quit();
+
+    // The historical upgrade check needs a second empty Harness profile so
+    // installing its older baseline does not change the first-install evidence.
+    env.AGENTKIT_HOME = join(state, 'upgrade-agentkit');
+    electronProfile = join(state, 'upgrade-electron');
+  }
   await boot();
   await setModel(firstModel);
   await quit();
