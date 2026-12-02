@@ -369,6 +369,8 @@ function parseLocalRecord(record, state) {
 async function* localFrames(handler, payload, context = {}) {
   const requestBody = Buffer.from(JSON.stringify(payload));
   const queue = createAsyncQueue();
+  const consumer = new AbortController();
+  const signal = context.signal ? AbortSignal.any([context.signal, consumer.signal]) : consumer.signal;
   const responseChunks = [];
   const request = {
     async *[Symbol.asyncIterator]() { yield requestBody; },
@@ -380,16 +382,18 @@ async function* localFrames(handler, payload, context = {}) {
     writeHead(status) { this.headersSent = true; this.statusCode = status; },
     write(chunk) {
       const value = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
-      responseChunks.push(value);
+      if (this.statusCode >= 400) responseChunks.push(value);
       queue.push(value);
       return true;
     },
     end(chunk = '') { if (chunk) this.write(chunk); this.writableEnded = true; queue.close(); },
   };
-  const handlerPromise = Promise.resolve().then(() => handler(request, response, context)).catch(error => {
+  const handlerPromise = Promise.resolve().then(() => handler(request, response, { ...context, signal })).catch(error => {
     queue.fail(error);
     throw error;
   });
+  // The consumer can return before the local handler settles.
+  void handlerPromise.catch(() => {});
   const state = createChunkState();
   let buffer = '';
   try {
@@ -421,6 +425,11 @@ async function* localFrames(handler, payload, context = {}) {
       throw wrapped;
     }
     throw error;
+  } finally {
+    if (!response.writableEnded) {
+      queue.close();
+      consumer.abort();
+    }
   }
 }
 
