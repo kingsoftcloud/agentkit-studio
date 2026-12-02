@@ -163,7 +163,7 @@ test('a formal delivery keeps the logical publish target and never selects its a
   const candidate = { ...targetB, formalReleaseLogicalAgentId: stable.cloudAgentId };
   const publicReads = [];
   const ui = harness(local, async () => ({ localAgent: local, deployments: [stable, candidate], cloudStatus: 'available' }), null, {
-    cloudReleaseHistory: async id => { publicReads.push(id); return { agentId: id, routeSubmissionEnabled: true, effectiveReleaseId: 'rel-active' }; },
+    cloudReleaseHistory: async id => { publicReads.push(id); return { agentId: id, environment: stable.environment, routeSubmissionEnabled: true, effectiveReleaseId: 'rel-active' }; },
   });
   await ui.settle();
   ui.button('部署到云端').props.onClick();
@@ -178,6 +178,55 @@ test('a formal delivery keeps the logical publish target and never selects its a
   const { focus } = ui.find('delivery').props;
   assert.equal(focus.formalReleaseLogicalAgentId, stable.cloudAgentId);
   assert.equal(focus.deploymentId, undefined);
+});
+
+test('an unavailable route check does not offer an in-place update to a formal release target', async () => {
+  const stable = { ...targetA, runtime: 'dsh-native', deploymentType: 'ManagedRuntime', state: 'READY' };
+  let readRelease = async () => { throw new Error('temporary outage'); };
+  const ui = harness(local, async () => ({ localAgent: local, deployments: [stable], cloudStatus: 'available' }), null, {
+    cloudReleaseHistory: () => readRelease(),
+  });
+  await ui.settle();
+  ui.button('部署到云端').props.onClick();
+  await ui.settle();
+  const checkbox = () => ui.nodes().find(node => node.type === 'input' && node.props.type === 'checkbox');
+  assert.equal(checkbox(), undefined);
+  assert.equal(ui.button('开始交付').props.disabled, true);
+
+  readRelease = async () => ({ agentId: stable.cloudAgentId, environment: stable.environment, routeSubmissionEnabled: false,
+    effectiveReleaseId: 'rel-active', pendingReleaseId: null });
+  ui.button('重新核对发布状态').props.onClick();
+  await ui.settle();
+  assert.equal(checkbox(), undefined);
+  assert.equal(ui.button('开始交付').props.disabled, true);
+
+  readRelease = async () => ({ agentId: stable.cloudAgentId, environment: stable.environment, routeSubmissionEnabled: true,
+    effectiveReleaseId: 'rel-active', pendingReleaseId: null });
+  ui.button('重新核对发布状态').props.onClick();
+  await ui.settle();
+  assert.equal(ui.button('开始交付').props.disabled, true);
+  checkbox().props.onChange({ target: { checked: true } });
+  await ui.settle();
+  ui.button('开始交付').props.onClick();
+  await ui.settle();
+  assert.equal(ui.find('delivery').props.focus.formalReleaseLogicalAgentId, stable.cloudAgentId);
+  assert.equal(ui.find('delivery').props.focus.deploymentId, undefined);
+});
+
+test('an older endpoint without release history keeps the checked in-place update path', async () => {
+  const target = { ...targetA, runtime: 'dsh-native', deploymentType: 'ManagedRuntime', state: 'READY' };
+  const ui = harness(local, async () => ({ localAgent: local, deployments: [target], cloudStatus: 'available' }), null, {
+    cloudReleaseHistory: async () => { throw Object.assign(new Error('Missing Action'), { code: 'CLOUD_RELEASE_HISTORY_UNSUPPORTED' }); },
+  });
+  await ui.settle();
+  ui.button('部署到云端').props.onClick();
+  await ui.settle();
+  assert.ok(ui.text('我已知晓会更新所选实例'));
+  ui.nodes().find(node => node.type === 'input' && node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
+  await ui.settle();
+  ui.button('开始交付').props.onClick();
+  await ui.settle();
+  assert.equal(ui.find('delivery').props.focus.deploymentId, target.id);
 });
 
 const restoredAgent = { ...local, spec: { ...local.spec, runtime: { type: 'dsh-native' } },

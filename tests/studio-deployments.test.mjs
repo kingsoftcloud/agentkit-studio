@@ -1511,6 +1511,50 @@ test('managed Native update keeps its instance, uses exact version CAS and waits
     { code: 'DEPLOYMENT_UPDATE_BUNDLED_UNSUPPORTED' });
 });
 
+test('in-place deployment checks Release ownership before confirmation and again before the cloud write', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const creation = await f.service.create(f.request);
+  await f.settled();
+  await f.service.refresh(creation.id);
+  const cloudAgentId = f.remote.Basic.AgentId;
+  const target = { AgentId: cloudAgentId, RuntimeId: 'stable-runtime', VersionId: 'v1',
+    ManifestSha256: f.remote.Deployment.RuntimeConfig.ManifestSha256 };
+  const empty = { Contract: 'agentengine.studio-release-history/v1', AgentId: cloudAgentId, AccountId: '123', Environment: 'pre-online',
+    Generation: 0, EffectiveReleaseId: null, PendingReleaseId: null, RouteSubmissionEnabled: false, Releases: [] };
+  const record = { ReleaseId: 'rel-stable', Generation: 1, Status: 'applied', CreatedAt: '2026-12-01T02:00:00Z',
+    AppliedAt: '2026-12-01T02:01:00Z', Candidate: target, Targets: [{ ...target, Weight: 100 }] };
+  const active = { ...empty, Generation: 1, EffectiveReleaseId: record.ReleaseId, Releases: [record] };
+  let readHistory = async () => { throw new AgentEngineError('SERVER_UNAVAILABLE'); };
+  const client = { ...f.options.client, forAgent: id => ({ ...f.options.client.forAgent(id), listReleases: () => readHistory() }) };
+  const service = createStudioDeployments({ ...f.options, client });
+  const { agentId } = f.input;
+  const bindings = { modelProfileId: 'model' };
+  const build = await f.options.build.build({ agentId, revision: 3, bindings,
+    metadata: { id: agentId, name: 'Agent', local: true, revision: 3 },
+    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'Updated draft' }, bindings } });
+  const input = { deploymentId: creation.id, buildId: build.id };
+
+  await assert.rejects(service.prepareUpdate(input), { code: 'DEPLOYMENT_UPDATE_RELEASE_UNCONFIRMED' });
+  readHistory = async () => ({ data: active });
+  await assert.rejects(service.prepareUpdate(input), { code: 'DEPLOYMENT_UPDATE_RELEASE_MANAGED' });
+  readHistory = async () => { throw new AgentEngineError('SERVER_ACTION_NOT_REGISTERED'); };
+  const preview = await service.prepareUpdate(input);
+  const request = { ...preview, idempotencyKey: 'managed-release-admission-race' };
+  readHistory = async () => ({ data: active });
+  await assert.rejects(service.applyUpdate(request), { code: 'DEPLOYMENT_UPDATE_RELEASE_MANAGED' });
+
+  let reads = 0;
+  readHistory = async () => ({ data: ++reads === 1 ? empty : active });
+  assert.equal((await service.applyUpdate(request)).state, 'UPDATING');
+  await f.settled();
+  assert.equal(reads, 2);
+  const rejected = await service.get(creation.id);
+  assert.equal(rejected.rollout.status, 'FAILED');
+  assert.equal(rejected.failure.code, 'DEPLOYMENT_UPDATE_RELEASE_MANAGED');
+  assert.equal(f.calls.filter(([action]) => action === 'update').length, 0);
+  assert.equal(f.remote.DeploymentState.ObservedVersionId, 'v1');
+});
+
 test('a DSH Native draft-only change sends a new frozen authoring binding without changing its deployed manifest', async t => {
   const bindings = { modelProfileId: 'model', mcpServers: [] };
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true, bindings });
@@ -1600,8 +1644,8 @@ test('a drifted managed receipt can restore its original frozen build in place',
   assert.equal(ready.buildId, f.input.buildId);
 });
 
-test('only a definitive ManagedRuntime version rejection allows a new deployment attempt', async t => {
-  for (const code of ['DEPLOYMENT_PREVIEW_STALE', 'SERVER_ACTION_FAILED']) {
+test('definitive ManagedRuntime rejections do not leave an unknown cloud write', async t => {
+  for (const code of ['DEPLOYMENT_PREVIEW_STALE', 'DEPLOYMENT_UPDATE_RELEASE_MANAGED', 'SERVER_ACTION_FAILED']) {
     await t.test(code, async t => {
       const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
       const creation = await f.service.create(f.request); await f.settled(); await f.service.refresh(creation.id);
@@ -1633,6 +1677,10 @@ test('only a definitive ManagedRuntime version rejection allows a new deployment
 
       assert.equal(rejected.state, 'ACTION_REQUIRED');
       assert.equal(rejected.rollout.status, 'FAILED');
+      if (code === 'DEPLOYMENT_UPDATE_RELEASE_MANAGED') {
+        assert.equal(f.remote.DeploymentState.ObservedVersionId, 'v1');
+        return;
+      }
       assert.equal(rejected.failure.message, '云端运行版本已变化，请重新检查部署');
       f.access.updateError = null;
       f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'v2', ObservedVersionId: 'v2' };

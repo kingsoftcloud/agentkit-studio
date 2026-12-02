@@ -485,10 +485,15 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
           throw new AgentEngineError('DEPLOYMENT_VERIFICATION_TARGET_CHANGED', '目标部署版本已变化，请刷新后重新验证',
             { status, requestId: String(envelope.RequestId || ''), action: name });
         }
-        if (name === 'UpdateAgent' && payload.DeploymentType === 'ManagedRuntime' && payload.ExpectedVersionId && status === 409
-          && [envelope.Data?.Error?.Code, envelope.Error?.Code, envelope.ResponseMetadata?.Error?.Code].includes('VERSION_CONFLICT')) {
-          throw new AgentEngineError('DEPLOYMENT_PREVIEW_STALE', '云端运行版本已变化，请重新检查部署',
-            { status, requestId: String(envelope.RequestId || ''), action: name });
+        if (name === 'UpdateAgent' && payload.DeploymentType === 'ManagedRuntime' && payload.ExpectedVersionId && status === 409) {
+          const reasons = [envelope.Data?.Error?.Code, envelope.Error?.Code, envelope.ResponseMetadata?.Error?.Code];
+          const details = { status, requestId: String(envelope.RequestId || ''), action: name };
+          if (reasons.includes('VERSION_CONFLICT')) {
+            throw new AgentEngineError('DEPLOYMENT_PREVIEW_STALE', '云端运行版本已变化，请重新检查部署', details);
+          }
+          if (reasons.includes('STUDIO_RELEASE_TARGET_IN_USE')) {
+            throw new AgentEngineError('DEPLOYMENT_UPDATE_RELEASE_MANAGED', '该 Agent 属于已生效或待切流的发布，请通过发布入口交付', details);
+          }
         }
         if (name === 'UpdateAgent' && status === KSXC_ORIGIN_CHANGE_FAILURE.status
           && [envelope?.ReasonCode, envelope?.Message, envelope?.Error?.Code].includes(KSXC_ORIGIN_CHANGE_FAILURE.code)) {

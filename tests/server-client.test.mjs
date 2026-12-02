@@ -129,11 +129,12 @@ test('inner-account denial uses the official default KOP fallback without runtim
   assert.deepEqual(urls, [defaults.publicKop.origin, defaults.innerKop.origin]);
 });
 
-test('UpdateAgent maps only a structured ManagedRuntime version rejection to a stale deployment preview', async () => {
+test('UpdateAgent maps structured ManagedRuntime version and release conflicts', async () => {
   const conflict = { Code: 'VERSION_CONFLICT', Message: 'private upstream detail' };
   const cases = [
     { status: 409, error: { Data: { Error: conflict, CurrentVersionId: 'new-version' } }, code: 'DEPLOYMENT_PREVIEW_STALE' },
     { status: 200, error: { Error: conflict }, code: 'DEPLOYMENT_PREVIEW_STALE' },
+    { status: 200, error: { Data: { Error: { ...conflict, Code: 'STUDIO_RELEASE_TARGET_IN_USE' } } }, code: 'DEPLOYMENT_UPDATE_RELEASE_MANAGED' },
     { status: 409, error: { Message: 'VERSION_CONFLICT' }, code: 'SERVER_ACTION_FAILED' },
     { status: 409, error: { Data: { Error: { ...conflict, Code: 'AGENT_LIFECYCLE_BUSY' } } }, code: 'SERVER_ACTION_FAILED' },
   ];

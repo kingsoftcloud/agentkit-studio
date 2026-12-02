@@ -234,23 +234,37 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
     const ordinaryReviewCloudId = reviewTarget?.runtime === 'dsh-native' && reviewTarget.deploymentType === 'ManagedRuntime'
       && hostRemote.cloudReleaseHistory ? reviewTarget.cloudAgentId : '';
     const reviewCloudId = reviewedRestoredCloudId ? restoredReviewTarget?.cloudAgentId || '' : ordinaryReviewCloudId;
-    const reviewedEnvironment = restoredReviewTarget?.environment;
+    const reviewedEnvironment = restoredReviewTarget?.environment || reviewTarget?.environment;
     useEffect(() => {
       if (!reviewCloudId || !hostRemote.cloudReleaseHistory || !isCurrent || error) return;
       const controller = new AbortController();
       hostRemote.cloudReleaseHistory(reviewCloudId, controller.signal).then(result => {
-        if (!controller.signal.aborted) setReviewRoute({ id: reviewCloudId, request, enabled: result?.agentId === reviewCloudId
-          && result.routeSubmissionEnabled === true && (!reviewedEnvironment || result.environment === reviewedEnvironment),
-          effective: result?.effectiveReleaseId, pending: result?.pendingReleaseId });
-      }, () => { if (!controller.signal.aborted) setReviewRoute({ id: reviewCloudId, request, enabled: false }); });
+        if (controller.signal.aborted) return;
+        const scopeMatches = result?.agentId === reviewCloudId && (!reviewedEnvironment || result.environment === reviewedEnvironment);
+        if (!scopeMatches) {
+          setReviewRoute({ id: reviewCloudId, request, mode: 'unavailable' });
+          return;
+        }
+        const { effectiveReleaseId: effective, pendingReleaseId: pending, routeSubmissionEnabled } = result;
+        const mode = routeSubmissionEnabled === true ? 'formal' : effective || pending ? 'disabled' : 'legacy';
+        setReviewRoute({ id: reviewCloudId, request, mode, effective, pending });
+      }, reason => {
+        if (!controller.signal.aborted) setReviewRoute({ id: reviewCloudId, request,
+          mode: reason?.code === 'CLOUD_RELEASE_HISTORY_UNSUPPORTED' ? 'legacy' : 'unavailable' });
+      });
       return () => controller.abort();
     }, [reviewCloudId, reviewedEnvironment, reviewRetry, request, isCurrent, error]);
     const hasCurrentReview = isCurrent && reviewRoute?.id === reviewCloudId && reviewRoute?.request === request;
     const reviewChecking = reviewCloudId && hostRemote.cloudReleaseHistory && !hasCurrentReview;
-    const formalReview = reviewCloudId && hasCurrentReview && reviewRoute.enabled;
+    const reviewMode = hasCurrentReview ? reviewRoute.mode : null;
+    const formalReview = reviewMode === 'formal';
     const canStartFormalDelivery = Boolean(formalReview && reviewRoute.effective && !reviewRoute.pending);
-    const canConfirmDelivery = deliveryReview?.acknowledged && deliveryReview.revision === revision && !pending && !error
-      && !reviewChecking && (reviewedRestoredCloudId ? canStartFormalDelivery : reviewTarget && (!formalReview || canStartFormalDelivery));
+    const canStartLegacyDelivery = Boolean(reviewTarget && (!reviewCloudId || reviewMode === 'legacy'));
+    const deliveryConsent = canStartFormalDelivery || canStartLegacyDelivery ? (reviewCloudId ? reviewRoute : reviewTarget) : null;
+    const deliveryAcknowledged = deliveryConsent && deliveryReview?.acknowledged === deliveryConsent;
+    const canConfirmDelivery = deliveryAcknowledged && deliveryReview.revision === revision && !pending && !error;
+    const canRetryReview = reviewCloudId && !reviewChecking && (reviewMode === 'unavailable' || reviewMode === 'disabled'
+      || (reviewedRestoredCloudId && !canStartFormalDelivery));
     const onBuildCompleted = built => {
       const saved = deliveryIntents.get(localId);
       if (built?.agentId === localId && built.revision === saved?.guided?.revision && built.buildId && saved.guided.id === currentIntent?.guided.id) {
@@ -488,27 +502,29 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
           Summary({ rows: [['Agent', display?.metadata?.name || localId], ['草稿修订', `r${deliveryReview.revision}`],
             ['冻结构建', deliveryReview.buildId || '构建此修订'],
             ...(reviewedRestoredCloudId ? [['原云端 Agent', reviewedRestoredCloudId], ...(reviewedEnvironment ? [['部署环境', reviewedEnvironment]] : [])] : []),
-            ['后续步骤', formalReview || reviewedRestoredCloudId
-              ? '发布检查 → 构建 → 部署独立候选 → 业务验证 → 发布服务' : '检查部署 → 更新所选实例 → 核对运行状态']] }),
+            ...(formalReview || reviewedRestoredCloudId ? [['后续步骤', '发布检查 → 构建 → 部署独立候选 → 业务验证 → 发布服务']]
+              : canStartLegacyDelivery ? [['后续步骤', '检查部署 → 更新所选实例 → 核对运行状态']] : [])] }),
           !reviewedRestoredCloudId ? h('label', null, '目标实例', Select({ 'aria-label': '交付目标', value: deliveryReview.deploymentId,
             onChange: event => setDeliveryReview(previous => ({ ...previous, deploymentId: event.target.value, acknowledged: false })) },
           h('option', { value: '', disabled: true }, '请选择目标实例'), deliveryTargets.map(item => h('option', { key: item.id, value: item.id }, targetLabel(item))))) : null,
           reviewChecking ? Note({ role: 'status' }, '正在核对所选 Agent 的正式发布状态…') : null,
           reviewedRestoredCloudId && !reviewChecking && !formalReview
             ? Note({ tone: 'warn' }, '当前无法确认原 Agent 可接收正式发布。请重新核对发布状态。') : null,
+          !reviewedRestoredCloudId && reviewMode === 'unavailable' ? Note({ tone: 'warn' }, '暂无法核对所选 Agent 的发布状态，请重新核对。') : null,
+          !reviewedRestoredCloudId && reviewMode === 'disabled' ? Note({ tone: 'warn' }, '该 Agent 由正式 Release 管理，当前环境的发布路由暂不可用。') : null,
           formalReview && !reviewRoute.effective ? Note({ tone: 'warn' }, reviewedRestoredCloudId
             ? '原 Agent 暂无可用于交付的线上发布，请先核对云端发布记录。'
             : '该 Agent 尚未登记生效的发布，请先在当前已部署版本完成首次发布。') : null,
           formalReview && reviewRoute.pending ? Note({ tone: 'warn' }, '该 Agent 有一条发布等待切流，请先查看发布记录。') : null,
-          reviewTarget && !reviewChecking && !formalReview ? Note({ tone: 'warn' }, '交付会更新所选实例，可能影响正在运行的版本。检查完成后可核对实例和资源，再确认更新。') : null,
-          (reviewTarget && !reviewChecking) || (reviewedRestoredCloudId && canStartFormalDelivery) ? Switch({ label: formalReview ? '我确认部署独立候选实例' : '我已知晓会更新所选实例', checked: deliveryReview.acknowledged,
-            onChange: event => setDeliveryReview(previous => ({ ...previous, acknowledged: event.target.checked })) }) : null,
+          canStartLegacyDelivery ? Note({ tone: 'warn' }, '交付会更新所选实例，可能影响正在运行的版本。检查完成后可核对实例和资源，再确认更新。') : null,
+          deliveryConsent ? Switch({ label: formalReview ? '我确认部署独立候选实例' : '我已知晓会更新所选实例', checked: deliveryAcknowledged,
+            onChange: event => setDeliveryReview(previous => ({ ...previous, acknowledged: event.target.checked ? deliveryConsent : null })) }) : null,
           deliveryReview.revision !== revision ? Note({ tone: 'warn' }, '草稿修订已变化，请关闭后重新核对。') : null,
           h('div', { className: 'ak-workbench-row' },
             Button({ variant: 'outline', onClick: () => setDeliveryReview(null) }, '取消'),
             reviewedRestoredCloudId && restoreTarget && hostRemote.cloudReleaseHistory
               ? Button({ variant: 'outline', disabled: pending || !!error, onClick: viewRestoredReleases }, '查看云端发布记录') : null,
-            reviewedRestoredCloudId && !reviewChecking && !canStartFormalDelivery && reviewCloudId && hostRemote.cloudReleaseHistory
+            canRetryReview
               ? Button({ variant: 'ghost', disabled: pending || !!error, onClick: () => { setReviewRoute(null); setReviewRetry(value => value + 1); } }, '重新核对发布状态') : null,
             Button({ variant: 'primary', disabled: !canConfirmDelivery, onClick: () => {
               if (canConfirmDelivery) startDelivery(formalReview ? undefined : deliveryReview.deploymentId, deliveryReview.buildId,

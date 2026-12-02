@@ -48,8 +48,11 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
             try {
                 const value = await loadCloudReleaseHistory(await deploymentClientPromise, await deployments(), payload?.cloudAgentId, signal);
                 return { ok: true, value };
-            } catch {
+            } catch (error) {
                 signal?.throwIfAborted();
+                if (error?.code === 'SERVER_ACTION_NOT_REGISTERED') {
+                    return { ok: false, error: { code: 'CLOUD_RELEASE_HISTORY_UNSUPPORTED', message: '当前云端入口尚未提供发布记录' } };
+                }
                 return { ok: false, error: { code: 'CLOUD_RELEASE_HISTORY_UNAVAILABLE', message: '云端发布记录暂不可读取' } };
             }
         }

@@ -746,8 +746,26 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     };
     return { deploymentId: id, lines: (response.data?.Logs || []).slice(-200).map(row => redact(typeof row === 'string' ? row : row.Content || row.Message || row.Log || '')), total: Number(response.data?.Total || 0) };
   }
+  async function assertInPlaceReleaseAvailable(record) {
+    const { plan } = currentDeployment(record);
+    if (plan.deploymentType !== 'ManagedRuntime' || plan.runtime !== 'dsh-native'
+      || typeof client.forAgent(record.cloudAgentId).listReleases !== 'function') return;
+    const unconfirmed = () => portableError('DEPLOYMENT_UPDATE_RELEASE_UNCONFIRMED', '暂无法核对云端发布状态，请重新检查部署');
+    let history;
+    try {
+      history = await loadCloudReleaseHistory(client, { workbenchReleaseScope, workbenchScope }, record.cloudAgentId);
+    } catch (error) {
+      if (error?.code === 'SERVER_ACTION_NOT_REGISTERED') return;
+      throw unconfirmed();
+    }
+    if (history.environment !== plan.environment || await workbenchScope() !== plan.credentialScope) throw unconfirmed();
+    if (history.routeSubmissionEnabled === true || history.effectiveReleaseId || history.pendingReleaseId) {
+      throw portableError('DEPLOYMENT_UPDATE_RELEASE_MANAGED', '该 Agent 由正式发布流程管理，请通过发布入口核对并部署独立候选实例');
+    }
+  }
+
   const rollouts = createDeploymentRollouts({ store, owned, detail, images, assemble, portableBundles, models, adapters, credentials, configuration, env,
-    client, operations, fetchImpl, storageFactory, credentialScope, exclusive, failure, endpointFor, probeAccess });
+    client, operations, fetchImpl, storageFactory, credentialScope, exclusive, failure, endpointFor, probeAccess, assertInPlaceReleaseAvailable });
   const agents = createDeploymentAgents({ store, build, portableBundles, configuration, credentialScope, owned, detail, endpointFor, fetchImpl });
   const verification = createDeploymentVerification({ store, owned, detail, agents, client, configuration, fetchImpl });
   async function workbenchScope() {

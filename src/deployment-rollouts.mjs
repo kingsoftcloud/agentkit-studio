@@ -24,7 +24,8 @@ function managedEnvironmentPatch(current, upsert) {
 }
 
 export function createDeploymentRollouts({ store, owned, detail, images, assemble, portableBundles, models, adapters,
-  credentials, configuration, env, client, operations, fetchImpl, storageFactory, credentialScope, exclusive, failure, endpointFor, probeAccess }) {
+  credentials, configuration, env, client, operations, fetchImpl, storageFactory, credentialScope, exclusive, failure, endpointFor, probeAccess,
+  assertInPlaceReleaseAvailable }) {
   async function archive(plan) {
     const zip = Buffer.from((await portableBundles.download(plan.agentId, plan.buildId, plan.bundleId)).base64, 'base64');
     if (sha256(zip) !== plan.bundleSha256) throw portableError('DEPLOYMENT_BUNDLE_MISMATCH', '历史冻结包已变化，请核对后重试');
@@ -87,7 +88,10 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
     const base = declarative ? observedManagedDeployment(remote) : null;
     if (declarative && !base) throw portableError('DEPLOYMENT_UPDATE_UNAVAILABLE', '云端当前运行版本尚未核对，暂不能升级或回滚');
     await identity(record);
-    if (declarative) await assertManagedLifecycle(current.plan);
+    if (declarative) {
+      await assertManagedLifecycle(current.plan);
+      await assertInPlaceReleaseAvailable(record);
+    }
     let prepared;
     if (input.rollbackVersionId) {
       const version = deploymentVersions(record).find(item => item.id === input.rollbackVersionId);
@@ -188,6 +192,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
           }
           await assertManagedLifecycle(rollout.plan);
           const environment = managedEnvironmentPatch(remote, prepared.managedEnvironment);
+          await assertInPlaceReleaseAvailable(record);
           if (!await store.claim(id, `${attemptId}-apply`)) return;
           rollout = { ...rollout, status: 'APPLYING', previousVersion: receipt.platformVersionId };
           await store.update(id, { rollout });
@@ -241,11 +246,11 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
           EnvironmentVariablePatch: { Upsert: environment, Delete: deleted },
         }, { requestId: rollout.requestId });
       } catch (error) {
-        const versionRejected = rollout.plan.deploymentType === 'ManagedRuntime'
-          && error?.action === 'UpdateAgent' && error.status === 409 && error.code === 'DEPLOYMENT_PREVIEW_STALE';
-        rollout = { ...rollout, status: rollout.status === 'APPLYING' && !versionRejected ? 'UNKNOWN' : 'FAILED' };
+        const updateRejected = rollout.plan.deploymentType === 'ManagedRuntime' && error?.action === 'UpdateAgent' && error.status === 409
+          && ['DEPLOYMENT_PREVIEW_STALE', 'DEPLOYMENT_UPDATE_RELEASE_MANAGED'].includes(error.code);
+        rollout = { ...rollout, status: rollout.status === 'APPLYING' && !updateRejected ? 'UNKNOWN' : 'FAILED' };
         const result = failure(error);
-        if (versionRejected) result.message = '云端运行版本已变化，请重新检查部署';
+        if (updateRejected && error.code === 'DEPLOYMENT_PREVIEW_STALE') result.message = '云端运行版本已变化，请重新检查部署';
         await store.update(id, { rollout, state: rollout.status === 'UNKNOWN' ? 'UPDATE_UNKNOWN' : 'ACTION_REQUIRED', failure: result });
         throw portableError(result.code, result.message);
       }

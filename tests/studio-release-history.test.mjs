@@ -26,7 +26,11 @@ function route(data, credentialScope = 'scope') {
     deploymentClientPromise: Promise.resolve({
       forAgent(agentId) {
         return {
-          async listReleases({ signal }) { calls.push({ agentId, signal }); return { data }; },
+          async listReleases({ signal }) {
+            calls.push({ agentId, signal });
+            if (data instanceof Error) throw data;
+            return { data };
+          },
           async getReleaseComparison(releaseId, { signal }) { calls.push({ agentId, releaseId, signal }); return { data }; },
         };
       },
@@ -142,6 +146,12 @@ test('cloud history refuses a stale scope, a foreign response or a mixed pending
     assert.equal(result.ok, false);
     assert.equal(result.error.code, 'CLOUD_RELEASE_HISTORY_UNAVAILABLE');
   }
+});
+
+test('the Host distinguishes a missing release Action from an unavailable preflight', async () => {
+  const missing = Object.assign(new Error('invalid action'), { code: 'SERVER_ACTION_NOT_REGISTERED' });
+  assert.equal((await route(missing).get()).error.code, 'CLOUD_RELEASE_HISTORY_UNSUPPORTED');
+  assert.equal((await route(new Error('temporary outage')).get()).error.code, 'CLOUD_RELEASE_HISTORY_UNAVAILABLE');
 });
 
 test('the panel distinguishes planned canary weight from effective full traffic', async () => {
