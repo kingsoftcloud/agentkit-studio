@@ -314,3 +314,20 @@ test('a prepared replacement rolls back a paused release only for the exact hist
   assert.deepEqual(await studio().previewDeploymentRelease(intent), pending);
   assert.equal(state.writes.length, 1);
 });
+
+test('the rollback source read uses the typed product operation and the matching Host route', async () => {
+  const payload = { cloudAgentId: logical, releaseId: 'historical-release' };
+  const preflight = { ...payload, agentId: 'ar-local-1234567890abcdef', buildId, revision: 2,
+    cloudVersionId: 'old-version', manifestSha256: frozen.ManifestSha256 };
+  const deployments = async () => ({ async previewRollbackSource(value, signal) {
+    assert.deepEqual(value, payload);
+    assert.equal(signal.aborted, false);
+    return preflight;
+  } });
+  const routes = { deployments: createDeploymentRoutes({ deployments }) };
+  const dispatch = createControlPlaneDispatcher({ bridge: { signal: new AbortController().signal },
+    routes: new Proxy(routes, { get: (all, key) => all[key] || (() => null) }) });
+  const studio = createProductClient({ rpc: { call: (_, action, data, signal) => dispatch(action, data, signal) } },
+    { window: { location: { hash: '' } } });
+  assert.deepEqual(await studio.previewRollbackSource(payload), preflight);
+});
