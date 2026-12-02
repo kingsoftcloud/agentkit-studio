@@ -21,6 +21,13 @@ const boundedId = (value, maxLength = 128) => typeof value === 'string' && value
 export const restoreSourceUnavailable = () => portableError('AGENT_RESTORE_SOURCE_UNAVAILABLE', '当前无法核对该云端 Agent 的冻结定义，未创建本地草稿');
 const unsafeDefinition = () => portableError('AGENT_RESTORE_DEFINITION_UNSUPPORTED', '冻结定义含有当前无法安全恢复的配置，未创建本地草稿');
 
+export function restoredRelease(agent) {
+  const { local, id, restoreSource } = agent?.metadata || {};
+  return local === true && localAgentPattern.test(id || '') && restoreSource?.type === 'release'
+    && typeof restoreSource.cloudAgentId === 'string' && cloudAgentPattern.test(restoreSource.cloudAgentId)
+    && digestPattern.test(restoreSource.authorityScope || '') ? restoreSource : null;
+}
+
 function checkReferences(value) {
   if (!value || typeof value !== 'object') return;
   for (const [key, entry] of Object.entries(value)) {

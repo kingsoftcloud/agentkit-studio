@@ -114,7 +114,9 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
     try { await writeFile(temporary,JSON.stringify(record,null,2),{flag:'wx',mode:0o600}); await link(temporary,path); }
     catch(error) {
       if(error.code!=='EEXIST') throw error;
-      if(!isDeepStrictEqual(JSON.parse(await readFile(path,'utf8')),record)) throw new AgentStoreError('AGENT_REVISION_CONFLICT','已保存的 Agent Revision 不能被覆盖');
+      // Stored snapshots may omit the binding defaults supplied on read.
+      const persisted = normalizeRecord(JSON.parse(await readFile(path, 'utf8')));
+      if (!isDeepStrictEqual(persisted, record)) throw new AgentStoreError('AGENT_REVISION_CONFLICT', '已保存的 Agent Revision 不能被覆盖');
     } finally { await rm(temporary,{force:true}); }
     return record;
   }

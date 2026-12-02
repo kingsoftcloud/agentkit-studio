@@ -168,6 +168,7 @@ test('an independently restored release joins the exact cloud Agent without crea
     assert.equal(detail.selectedDeploymentId, null);
     assert.equal(detail.frozenAgent, null);
     assert.deepEqual(detail.deployments, []);
+    assert.deepEqual(detail.restoredReleaseTarget, { cloudAgentId: cloudId, environment });
   }
 
   for (const newScope of [{ authorityScope: 'b'.repeat(64), environment }, { authorityScope, environment: 'online' }]) {
@@ -183,6 +184,42 @@ test('an independently restored release joins the exact cloud Agent without crea
     releaseScope: async () => ({ authorityScope, environment }) });
   assert.equal((await ambiguous.remote.agentWorkbenchList({ source: 'all', filter: 'linked' })).total, 0);
   assert.equal((await ambiguous.remote.agentWorkbench({ agentId: cloudId })).localAgent, null);
+});
+
+test('a formally attached physical candidate stays under its restored logical Agent', async () => {
+  const authorityScope = 'a'.repeat(64);
+  const environment = 'pre-online';
+  const restored = { ...local, metadata: { ...local.metadata, restoreSource: {
+    type: 'release', cloudAgentId: cloudId, authorityScope, environment,
+  } } };
+  const candidateCloudId = 'ar-new-candidate';
+  const candidateCloud = { ...cloud, metadata: { ...cloud.metadata, id: candidateCloudId } };
+  const candidate = receipt(1, { cloudAgentId: candidateCloudId, formalReleaseLogicalAgentId: cloudId, runtime: 'dsh-native' });
+  let scopedAuthority = authorityScope;
+  const { remote } = setup({ localAgents: [restored], receipts: async () => [candidate],
+    managedAgents: async () => ({ items: [cloud, candidateCloud] }),
+    getAgent: async id => id === cloudId ? cloud : candidateCloud,
+    releaseScope: async () => ({ authorityScope: scopedAuthority, environment }),
+  });
+  const result = await remote.agentWorkbenchList({ source: 'all' });
+  assert.equal(result.total, 1);
+  assert.equal(result.items[0].cloudAgent.metadata.id, cloudId);
+  assert.equal(result.items[0].deployments[0].formalReleaseLogicalAgentId, cloudId);
+  for (const agentId of [localId, cloudId]) {
+    const detail = await remote.agentWorkbench({ agentId });
+    assert.equal(detail.selectedDeploymentId, null);
+    assert.equal(detail.cloudAgent.metadata.id, cloudId);
+    assert.deepEqual(detail.restoredReleaseTarget, { cloudAgentId: cloudId, environment });
+    assert.deepEqual(detail.deployments, [candidate]);
+  }
+  const physical = await remote.agentWorkbench({ agentId: localId, deploymentId: candidate.id });
+  assert.equal(physical.selectedDeploymentId, candidate.id);
+  assert.equal(physical.cloudAgent.metadata.id, candidateCloudId);
+  scopedAuthority = 'b'.repeat(64);
+  const unconfirmed = await remote.agentWorkbench({ agentId: localId });
+  assert.equal(unconfirmed.cloudAgent, null);
+  assert.equal(unconfirmed.restoredReleaseTarget, undefined);
+  assert.equal(unconfirmed.cloudStatus, 'unknown');
 });
 
 test('standalone cloud detail remains authorized when the local draft inventory is unavailable', async () => {

@@ -378,6 +378,76 @@ test('an applied release restores one draft on a device without the deployment r
   assert.equal(draft.metadata.restoreSource.authorityScope, (await fresh.workbenchReleaseScope()).authorityScope);
   assert.deepEqual(await fresh.workbenchReceipts(), []);
   assert.equal(f.calls.length, calls);
+
+  const edited = await store.update(localAgentId, { spec: { ...draft.spec, instructions: { system: 'Edit on the new workstation' } } });
+  const newBuild = createStudioBuild({ storeDir: join(f.root, 'independent-builds') });
+  const built = await newBuild.build({ agentId: localAgentId, revision: edited.metadata.revision,
+    ...edited });
+  const candidateCloudId = 'ar-cross-device-candidate';
+  const createdCandidates = [];
+  const lane = { AgentId: cloudAgentId, RuntimeId: head.RuntimeId, VersionId: head.VersionId, ManifestSha256: head.ManifestSha256 };
+  const liveRow = { ReleaseId: head.ReleaseId, Generation: head.Generation, Status: 'applied', BuildId: head.BuildId,
+    CreatedAt: '2026-12-01T00:00:00Z', AppliedAt: '2026-12-01T00:01:00Z', Candidate: lane, Targets: [{ ...lane, Weight: 100 }] };
+  let historyRow = liveRow, capability = true;
+  const client = { ...f.options.client,
+    async createAgent(payload) {
+      createdCandidates.push(payload);
+      return { data: { AgentId: candidateCloudId } };
+    },
+    forAgent(id) {
+      if (id === candidateCloudId) return { get: async () => ({ data: { ...f.remote, Basic: { ...f.remote.Basic, AgentId: id, Name: createdCandidates[0]?.Name } } }) };
+      return { ...f.options.client.forAgent(id), listReleases: async () => ({ data: {
+        Contract: 'agentengine.studio-release-history/v1', AgentId: cloudAgentId, AccountId: '123', Environment: 'pre-online',
+        Generation: historyRow.Generation, EffectiveReleaseId: historyRow.ReleaseId, PendingReleaseId: null,
+        RouteSubmissionEnabled: capability, Releases: [historyRow],
+      } }) };
+    },
+  };
+  const resumedOptions = { ...f.options, client, storeDir: join(f.root, 'independent-deployments'),
+    build: newBuild, agentStorePromise: Promise.resolve(store) };
+  const resumed = createStudioDeployments(resumedOptions);
+  const deployInput = { ...f.input, buildId: built.id };
+  const formal = { ...deployInput, formalReleaseLogicalAgentId: cloudAgentId };
+  const scopeChanged = { code: 'DEPLOYMENT_CANDIDATE_SCOPE_CHANGED' };
+  await assert.rejects(resumed.prepare(deployInput), scopeChanged);
+  await assert.rejects(resumed.prepare({ ...formal, formalReleaseLogicalAgentId: 'ar-foreign' }), scopeChanged);
+  capability = false;
+  await assert.rejects(resumed.prepare(formal), { code: 'DEPLOYMENT_CANDIDATE_ROUTE_UNAVAILABLE' });
+  capability = true;
+  const endpoint = f.values.cloudServerUrl;
+  f.values.cloudServerUrl = 'https://example.test';
+  await assert.rejects(resumed.prepare(formal), scopeChanged);
+  f.values.cloudServerUrl = endpoint;
+  const foreignDefinition = JSON.parse(head.DefinitionJson);
+  foreignDefinition.metadata.id = 'ar-local-1111111111111111';
+  const foreignText = JSON.stringify(foreignDefinition);
+  f.control.releaseHead = { ...head, DefinitionJson: foreignText, DefinitionSha256: sha256(foreignText) };
+  await assert.rejects(resumed.prepare(formal), scopeChanged);
+  f.control.releaseHead = { ...head, VersionId: 'wrong-current-version' };
+  await assert.rejects(resumed.prepare(formal), scopeChanged);
+
+  // A legitimately restored older release can fall outside the history page.
+  // The currently applied snapshot must still carry the same local identity.
+  historyRow = { ...liveRow, ReleaseId: 'release-new', Generation: 32 };
+  f.control.releaseHead = { ...head, ReleaseId: historyRow.ReleaseId, Generation: historyRow.Generation };
+  const previewCandidate = await resumed.prepare(formal);
+  assert.equal(previewCandidate.formalReleaseLogicalAgentId, cloudAgentId);
+  assert.equal(previewCandidate.formalReleaseBaseId, historyRow.ReleaseId);
+  assert.equal(createdCandidates.length, 0);
+  const submit = async (service, preview) => service.create({ ...formal, previewId: preview.previewId, releaseId: preview.releaseId,
+    bundleId: preview.bundleId, bundleUploadId: preview.bundleUploadId, idempotencyKey: 'restored-candidate' });
+  await assert.rejects(resumed.create({ ...deployInput, previewId: previewCandidate.previewId }), scopeChanged);
+  const result = await submit(resumed, previewCandidate);
+  await f.settled();
+  assert.equal(createdCandidates.length, 1);
+  const restarted = createStudioDeployments(resumedOptions);
+  const current = await restarted.get(result.id);
+  assert.equal(current.cloudAgentId, candidateCloudId);
+  assert.equal(current.formalReleaseLogicalAgentId, cloudAgentId);
+  assert.equal((await submit(restarted, await restarted.prepare(formal))).id, result.id);
+  assert.equal(createdCandidates.length, 1);
+  assert.equal((await restarted.workbenchReceipts()).some(item => item.cloudAgentId === cloudAgentId), false);
+  assert.equal(f.calls.some(([action]) => action === 'update'), false);
 });
 
 test('generated model credentials survive deployment preflight and container creation', async t => {

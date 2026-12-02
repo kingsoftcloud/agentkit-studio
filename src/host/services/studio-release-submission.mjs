@@ -81,9 +81,12 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
       || !isId(BUILD_ID, candidate.buildId)) throw targetUnavailable();
     const associatedId = candidate.formalReleaseLogicalAgentId;
     const logicalId = logicalAgentId ?? associatedId ?? candidate.cloudAgentId;
-    if (!isId(CLOUD_ID, logicalId) || (associatedId && associatedId !== logicalId)
-      || (logicalId !== candidate.cloudAgentId && !receipts.some(row => row.cloudAgentId === logicalId && row.agentId === candidate.agentId
-        && row.state !== 'DELETED' && belongs(row)))) throw targetUnavailable();
+    if (!isId(CLOUD_ID, logicalId) || (associatedId && associatedId !== logicalId)) throw targetUnavailable();
+    const roots = receipts.filter(row => row.cloudAgentId === logicalId && row.state !== 'DELETED' && !row.formalReleaseLogicalAgentId);
+    const distinct = logicalId !== candidate.cloudAgentId;
+    const needsRestoredParent = distinct && !roots.length;
+    if (distinct && (needsRestoredParent ? !associatedId || !service.confirmsRestoredReleaseParent
+      : roots.length !== 1 || roots[0].agentId !== candidate.agentId || !belongs(roots[0]))) throw targetUnavailable();
 
     const readHistory = () => loadCloudReleaseHistory(client, service, logicalId, signal, scope);
     let history;
@@ -91,6 +94,11 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
     catch { signal?.throwIfAborted(); throw unavailable(); }
     const remote = client.forAgent(logicalId);
     if (history.routeSubmissionEnabled !== true || typeof remote.createRelease !== 'function') throw unavailable();
+    if (needsRestoredParent) {
+      const authorized = await service.confirmsRestoredReleaseParent({ agentId: candidate.agentId, logicalAgentId: logicalId, scope, history }, signal)
+        .catch(() => { signal?.throwIfAborted(); return false; });
+      if (!authorized) throw targetUnavailable();
+    }
 
     const result = await service.verifications(deploymentId, signal);
     const receipt = result?.cloudAvailable === true && Array.isArray(result.items) && result.items.find(row => row.id === verificationId && row.status === 'passed'

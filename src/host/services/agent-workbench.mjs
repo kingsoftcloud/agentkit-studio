@@ -1,5 +1,6 @@
 import { isManagedRuntimeType } from '../../runtime-contract.mjs';
-import { cloudSummary, isReleaseCloudAgent, listAgentWorkbench, restoredRelease, scopedRestoredReleases, summarizeDeployment } from './agent-workbench-projection.mjs';
+import { restoredRelease } from '../../agent-draft-recovery.mjs';
+import { cloudSummary, isReleaseCloudAgent, listAgentWorkbench, scopedRestoredReleases, summarizeDeployment } from './agent-workbench-projection.mjs';
 
 const localIdPattern = /^ar-local-[a-f0-9]{16}$/;
 const cloudIdPattern = /^ar-(?!local-)[A-Za-z0-9-]+$/;
@@ -101,7 +102,8 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
       if (receipts === null) throw workbenchError(warnings[0].code, warnings[0].message);
       throw notFound();
     }
-    const candidates = matching.filter(active);
+    const targets = isLocal ? matching.filter(row => !row.formalReleaseLogicalAgentId) : matching;
+    const candidates = targets.filter(active);
     const selected = requested || (candidates.length === 1 ? candidates[0] : null);
     let localAgentId = isLocal ? agentId : selected?.agentId;
     let saved = localAgentId ? await (await agentStorePromise).get(localAgentId) : null;
@@ -128,7 +130,7 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
         warnings.push({ code: 'FROZEN_BUILD_UNAVAILABLE', message: '所选部署的本地冻结构建暂不可读取' });
       }
     }
-    let cloudStatus = receiptStatus(matching, receipts === null);
+    let cloudStatus = receiptStatus(targets, receipts === null || (!targets.some(active) && matching.some(active)));
     let cloudAgent = null;
     const cloudAgentId = isLocal ? selected?.cloudAgentId || releaseCloudId : agentId;
     const cloudOnly = !isLocal && matching.length === 0;
@@ -154,7 +156,8 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     }
     signal?.throwIfAborted();
     return { localAgent: releaseCloudId && !isLocal && !cloudAgent ? null : localAgent,
-      deployments: related, selectedDeploymentId: selected?.id || null, frozenAgent, cloudAgent, cloudStatus, warnings };
+      deployments: related, selectedDeploymentId: selected?.id || null, frozenAgent, cloudAgent, cloudStatus, warnings,
+      ...(releaseCloudId && cloudAgent ? { restoredReleaseTarget: { cloudAgentId: releaseCloudId, environment: restoredRelease(saved).environment } } : {}) };
   }
 
   return { list, get };

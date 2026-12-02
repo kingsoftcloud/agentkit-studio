@@ -1,35 +1,37 @@
 import { catalogAgentId, catalogAgentMatches, catalogPagination, compareCatalogAgents } from '../../agent-catalog.mjs';
+import { restoredRelease } from '../../agent-draft-recovery.mjs';
 import { isStudioRuntimeType } from '../../runtime-contract.mjs';
 
 const liveReceiptStates = new Set(['PROVISIONING', 'CONFIGURING', 'TOKEN_PENDING', 'STARTING', 'READY', 'AVAILABLE_UPDATING', 'UPDATING']);
-const cloudIdPattern = /^ar-(?!local-)[A-Za-z0-9-]{1,61}$/;
-
-export function restoredRelease(agent) {
-  const { local, id, restoreSource } = agent?.metadata || {};
-  return local === true && /^ar-local-[a-f0-9]{16}$/.test(id || '') && restoreSource?.type === 'release'
-    && typeof restoreSource.cloudAgentId === 'string' && cloudIdPattern.test(restoreSource.cloudAgentId)
-    && /^[a-f0-9]{64}$/.test(restoreSource.authorityScope || '') ? restoreSource : null;
-}
 
 export const isReleaseCloudAgent = agent => agent?.managedRuntime === true && agent.source === 'agentengine-managed-runtime'
   && agent.spec?.runtime?.type === 'dsh-native';
 
 export function scopedRestoredReleases(localAgents, receipts, scope) {
   const active = receipts.filter(row => row.state !== 'DELETED');
-  const deployedLocal = new Set(active.map(row => row.agentId));
+  const deployedLocal = new Map();
+  for (const row of active) {
+    const linked = deployedLocal.get(row.agentId) || [];
+    linked.push(row);
+    deployedLocal.set(row.agentId, linked);
+  }
   const deployedCloud = new Set(active.map(row => row.cloudAgentId));
   const links = new Map();
   for (const agent of localAgents) {
     const source = restoredRelease(agent);
     if (!source || source.authorityScope !== scope?.authorityScope || source.environment !== scope.environment
-      || deployedLocal.has(agent.metadata.id) || deployedCloud.has(source.cloudAgentId)) continue;
+      || deployedLocal.get(agent.metadata.id)?.some(row => row.formalReleaseLogicalAgentId !== source.cloudAgentId)
+      || deployedCloud.has(source.cloudAgentId)) continue;
     // Multiple independent drafts must not claim the same published Agent.
     links.set(source.cloudAgentId, links.has(source.cloudAgentId) ? null : agent);
   }
   return links;
 }
 
-export const summarizeDeployment = ({ id, state, cloudAgentId, region, environment }) => ({ id, state, cloudAgentId, region, environment });
+export const summarizeDeployment = ({ id, state, cloudAgentId, region, environment, formalReleaseLogicalAgentId }) => ({
+  id, state, cloudAgentId, region, environment,
+  ...(formalReleaseLogicalAgentId ? { formalReleaseLogicalAgentId } : {}),
+});
 
 export function cloudSummary(agent) {
   const { id, name, revision, status, phase, createdAt, updatedAt } = agent.metadata;
@@ -101,7 +103,8 @@ export async function listAgentWorkbench({ catalog, inventory, receipts, release
     const localId = catalogAgentId(localAgent);
     const related = receiptsByLocal.get(localId) || [];
     const active = related.filter(receipt => receipt.state !== 'DELETED');
-    const confirmed = active.flatMap(receipt => {
+    const stable = active.filter(receipt => !receipt.formalReleaseLogicalAgentId);
+    const confirmed = stable.flatMap(receipt => {
       const agent = cloud.get(receipt.cloudAgentId);
       return agent?.source === 'studio-deployment' && agent.deployment.agentId === localId ? [agent] : [];
     });
@@ -109,10 +112,16 @@ export async function listAgentWorkbench({ catalog, inventory, receipts, release
     if (releaseLinks.get(restoredCloudId) === localAgent && isReleaseCloudAgent(cloud.get(restoredCloudId))) {
       confirmed.push(cloud.get(restoredCloudId));
     }
-    for (const agent of confirmed) cloud.delete(catalogAgentId(agent));
+    const confirmedIds = new Set(confirmed.map(catalogAgentId));
+    for (const id of confirmedIds) cloud.delete(id);
+    for (const candidate of active) {
+      if (confirmedIds.has(candidate.formalReleaseLogicalAgentId) && activeReceiptsByCloud.get(candidate.cloudAgentId)?.length === 1) {
+        cloud.delete(candidate.cloudAgentId);
+      }
+    }
     const cloudAgent = confirmed.length === 1 ? confirmed[0] : null;
     const presence = confirmed.length ? 'linked' : receipts === null || active.length ? 'unknown' : 'local-only';
-    const cloudStatus = active.length > 1 ? 'selection-required' : confirmed.length ? 'linked' : presence === 'unknown' ? 'unknown' : 'not-linked';
+    const cloudStatus = stable.length > 1 ? 'selection-required' : confirmed.length ? 'linked' : presence === 'unknown' ? 'unknown' : 'not-linked';
     if ([localAgent, ...confirmed].some(agent => catalogAgentMatches(agent, needle)) ||
       active.some(receipt => catalogAgentMatches({ id: receipt.cloudAgentId, metadata: { name: receipt.agentName } }, needle))) {
       rows.push({ agent: localAgent, localAgent, cloudAgent, deployments: related.map(summarizeDeployment), cloudStatus, presence });

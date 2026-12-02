@@ -20,7 +20,7 @@ import { storageSize, deploymentStorage, admitDeploymentStorage, verifyDeploymen
 import { validManagedMcpCredential, validateManagedResources } from './managed-resource-contract.mjs';
 import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from './ksxc-auth-env.mjs';
 import { validateKsxcCloudWpsModel, validateKsxcEnvironmentModel } from './host/services/ksxc-auth-env.mjs';
-import { exportReleaseDefinition, readRecoverableDraft, readReleaseRecoverableDraft, restoreSourceUnavailable } from './agent-draft-recovery.mjs';
+import { exportReleaseDefinition, readRecoverableDraft, readReleaseRecoverableDraft, restoredRelease, restoreSourceUnavailable } from './agent-draft-recovery.mjs';
 import { loadCloudReleaseHistory } from './host/services/studio-release-history.mjs';
 
 const cloudId = value => /^ar-(?!local-)[A-Za-z0-9-]+$/.test(value || '');
@@ -191,7 +191,7 @@ async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runti
 }
 
 export function createStudioDeployments({ storeDir, build, portableBundles, models, adapters, credentials, configuration,
-  client, operations, fetchImpl = fetch, env = process.env, storageFactory = createKs3BundleStore, ksxcAuthDrafts, serverClientPromise }) {
+  client, operations, fetchImpl = fetch, env = process.env, storageFactory = createKs3BundleStore, ksxcAuthDrafts, serverClientPromise, agentStorePromise }) {
   const previewKey = randomBytes(32);
   const store = createDeploymentStore({ storeDir }), images = createDeploymentImages({ client, configuration });
   const active = new Map(), locks = new Map();
@@ -201,6 +201,31 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     void settled.then(() => { if (locks.get(id) === settled) locks.delete(id); });
     return next;
   }
+  async function localReleaseSource(agentId) {
+    const agent = await (await agentStorePromise)?.get(agentId);
+    return agent?.metadata?.id === agentId ? restoredRelease(agent) : null;
+  }
+  async function confirmsRestoredRelease(source, agentId, logicalAgentId, scope, history, signal) {
+    if (source?.cloudAgentId !== logicalAgentId || source.environment !== scope.environment
+      || source.authorityScope !== scope.authorityScope || !Number.isSafeInteger(source.releaseGeneration)
+      || source.releaseGeneration < 1 || source.releaseGeneration > history.generation) return false;
+    const effective = history.releases.find(row => row.id === history.effectiveReleaseId);
+    if (!effective) return false;
+    const restored = history.releases.find(row => row.generation === source.releaseGeneration);
+    if (restored && (restored.status !== 'applied' || restored.id !== source.releaseId || restored.buildId !== source.buildId
+      || restored.candidate.agentId !== source.candidateAgentId || restored.candidate.runtimeId !== source.runtimeId
+      || restored.candidate.versionId !== source.cloudVersionId || restored.candidate.manifestSha256 !== source.manifestSha256)) return false;
+    const head = await readActiveReleaseDraft(logicalAgentId, scope, signal);
+    return head.definition.metadata.id === agentId && head.source.releaseId === effective.id
+      && head.source.releaseGeneration === history.generation && head.source.buildId === effective.buildId
+      && head.source.candidateAgentId === effective.candidate.agentId && head.source.runtimeId === effective.candidate.runtimeId
+      && head.source.cloudVersionId === effective.candidate.versionId && head.source.manifestSha256 === effective.candidate.manifestSha256
+      && (source.releaseGeneration !== history.generation || (source.definitionSha256 === head.source.definitionSha256
+        && source.revision === head.source.revision));
+  }
+  async function confirmsRestoredReleaseParent({ agentId, logicalAgentId, scope, history }, signal) {
+    return confirmsRestoredRelease(await localReleaseSource(agentId), agentId, logicalAgentId, scope, history, signal);
+  }
   async function formalCandidateScope(logicalAgentId, plan) {
     if (!cloudId(logicalAgentId) || plan.deploymentType !== 'ManagedRuntime' || plan.runtime !== 'dsh-native' || !plan.authoringDefinitionSha256) {
       throw portableError('DEPLOYMENT_CANDIDATE_INVALID', '候选部署需要可发布的 Native DSH 冻结构建');
@@ -208,16 +233,26 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     const records = await store.list();
     const sameOwner = record => record.plan.agentId === plan.agentId && record.plan.credentialScope === plan.credentialScope
       && record.plan.identity?.accountId === plan.identity.accountId && record.plan.identity?.userUuid === plan.identity.userUuid;
-    if (records.filter(record => sameOwner(record) && record.cloudAgentId === logicalAgentId && record.state !== 'DELETED'
-      && !record.plan.formalReleaseLogicalAgentId).length !== 1) {
-      throw portableError('DEPLOYMENT_CANDIDATE_SCOPE_CHANGED', '所选线上 Agent 与当前草稿或账号不一致');
+    const roots = records.filter(record => record.plan.credentialScope === plan.credentialScope
+      && record.cloudAgentId === logicalAgentId && record.state !== 'DELETED' && !record.plan.formalReleaseLogicalAgentId);
+    const receipt = roots.length === 1 && sameOwner(roots[0]) && roots[0].plan.environment === plan.environment
+      && roots[0].plan.deploymentType === 'ManagedRuntime' && roots[0].plan.runtime === 'dsh-native';
+    const source = roots.length ? null : await localReleaseSource(plan.agentId);
+    const scopeChanged = () => portableError('DEPLOYMENT_CANDIDATE_SCOPE_CHANGED', '所选线上 Agent 与当前草稿或账号不一致');
+    if (!receipt && source?.cloudAgentId !== logicalAgentId) throw scopeChanged();
+    let history, scope;
+    try {
+      scope = await workbenchReleaseScope(undefined, { forceRefresh: true });
+      history = await loadCloudReleaseHistory(client, { workbenchScope }, logicalAgentId, undefined, scope);
     }
-    let history;
-    try { history = await loadCloudReleaseHistory(client, { workbenchReleaseScope, workbenchScope }, logicalAgentId); }
     catch { throw portableError('DEPLOYMENT_CANDIDATE_ROUTE_UNAVAILABLE', '暂无法核对所选 Agent 的正式发布状态'); }
+    if (scope.credentialScope !== plan.credentialScope || scope.accountId !== plan.identity.accountId || scope.userUuid !== plan.identity.userUuid) {
+      throw scopeChanged();
+    }
     if (history.environment !== plan.environment || history.routeSubmissionEnabled !== true || !history.effectiveReleaseId || history.pendingReleaseId) {
       throw portableError('DEPLOYMENT_CANDIDATE_ROUTE_UNAVAILABLE', '请先确认线上发布已生效，且当前没有待切流的发布');
     }
+    if (!receipt && !await confirmsRestoredRelease(source, plan.agentId, logicalAgentId, scope, history).catch(() => false)) throw scopeChanged();
     const retired = records.filter(record => sameOwner(record) && record.state === 'DELETED'
       && record.plan.formalReleaseLogicalAgentId === logicalAgentId && record.plan.buildId === plan.buildId
       && record.plan.formalReleaseBaseId === history.effectiveReleaseId).length;
@@ -230,6 +265,10 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     const managed = deploymentType === 'ManagedRuntime';
     const frozen = await build.resolve(agentId, buildId);
     if (!/^ar-local-[a-f0-9]{16}$/.test(agentId) || frozen.metadata.local === false) throw portableError('DEPLOYMENT_AGENT_UNSUPPORTED', '仅支持本地创建的 Agent Build 部署');
+    const restored = creating ? await localReleaseSource(agentId) : null;
+    if (restored && input.formalReleaseLogicalAgentId !== restored.cloudAgentId) {
+      throw portableError('DEPLOYMENT_CANDIDATE_SCOPE_CHANGED', '已恢复的线上 Agent 需要在正式发布流程创建独立候选，请重新核对发布目标');
+    }
     const runtime = frozen.spec.runtime.type;
     const bundleRequired = !managed || managedBundleRequired(frozen);
     if (declarativeOnly && bundleRequired) throw portableError('DEPLOYMENT_UPDATE_BUNDLED_UNSUPPORTED', '当前托管实例升级仅支持声明式定义，含运行包的冻结版本暂不能原地升级');
@@ -686,8 +725,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     return { authorityScope, credentialScope: scope, accountId: actor.accountId, userUuid: actor.userUuid, environment,
       matchesConfiguration: selected => credentialScope(selected) === scope };
   }
-  async function releaseDraftRestoreSource(cloudAgentId, signal) {
-    const scope = await workbenchReleaseScope(signal, { forceRefresh: true });
+  async function readActiveReleaseDraft(cloudAgentId, scope, signal) {
     let release;
     try { ({ data: release } = await client.forAgent(cloudAgentId).getReleaseHead({ signal })); }
     catch {
@@ -697,6 +735,11 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     const candidate = await readReleaseRecoverableDraft({ release, cloudAgentId, accountId: scope.accountId, environment: scope.environment, build, signal });
     if (credentialScope((await configuration.resolve()).values) !== scope.credentialScope) throw restoreSourceUnavailable();
     signal?.throwIfAborted();
+    return candidate;
+  }
+  async function releaseDraftRestoreSource(cloudAgentId, signal) {
+    const scope = await workbenchReleaseScope(signal, { forceRefresh: true });
+    const candidate = await readActiveReleaseDraft(cloudAgentId, scope, signal);
     const source = { ...candidate.source, authorityScope: scope.authorityScope };
     const proof = createHmac('sha256', previewKey).update(JSON.stringify([scope.credentialScope, source, candidate.definition.metadata.id])).digest('hex');
     return { ...candidate, source, proof };
@@ -750,6 +793,6 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     return { CandidateAgentId: cloudAgentId, VersionId: cloudVersionId, ManifestSha256: manifestSha256, DefinitionJson, DefinitionSha256, BuildId };
   }
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, remove, agents, get: async id => publicRecord(await owned(id)),
-    workbenchReceipts, workbenchScope, workbenchReleaseScope, draftRestoreSource, releaseDefinition, verify: verification.verify, verifications: verification.list, cloudVerifications: verification.cloudList,
+    workbenchReceipts, workbenchScope, workbenchReleaseScope, confirmsRestoredReleaseParent, draftRestoreSource, releaseDefinition, verify: verification.verify, verifications: verification.list, cloudVerifications: verification.cloudList,
     list: async () => ({ items: (await store.list()).map(publicRecord) }) };
 }

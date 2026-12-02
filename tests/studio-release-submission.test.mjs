@@ -70,6 +70,13 @@ function setup({ first = false } = {}) {
   const deployments = async () => ({
     workbenchReleaseScope: async () => scope, workbenchScope: async () => state.configuredScope,
     workbenchReceipts: async () => state.receipts,
+    confirmsRestoredReleaseParent: async request => {
+      assert.equal(request.agentId, current.agentId);
+      assert.equal(request.logicalAgentId, logical);
+      assert.equal(request.scope, scope);
+      assert.equal(request.history.effectiveReleaseId, state.effective?.ReleaseId);
+      return state.restoredParent === true;
+    },
     verifications: async () => { state.verifyReads++; return { items: [state.verification], cloudAvailable: true }; },
     releaseDefinition: async () => ({ CandidateAgentId: target.AgentId, VersionId: target.VersionId,
       ManifestSha256: target.ManifestSha256, BuildId: buildId, DefinitionJson, DefinitionSha256 }),
@@ -135,6 +142,31 @@ test('capability absence and scope, target, verification or proof changes preven
   state.effective = { ...state.effective, Generation: 2 };
   await assert.rejects(() => host.submitDeploymentRelease({ ...input, proof }), { code: 'STUDIO_RELEASE_PREVIEW_CHANGED' });
   assert.equal(state.writes.length, 0);
+});
+
+test('a receiptless original remains the publishing scope only while its restored association is authoritative', async () => {
+  const { state, studio } = setup();
+  const [candidate, stable] = state.receipts;
+  state.receipts = [candidate];
+  await assert.rejects(studio().previewDeploymentRelease(input), { code: 'STUDIO_RELEASE_TARGET_UNAVAILABLE' });
+  assert.equal(state.verifyReads, 0);
+  state.restoredParent = true;
+  await assert.rejects(studio().previewDeploymentRelease({ ...input, logicalAgentId: next }), { code: 'STUDIO_RELEASE_TARGET_UNAVAILABLE' });
+  const host = studio();
+  const first = await host.previewDeploymentRelease(input);
+  assert.equal(first.logicalAgentId, logical);
+  state.restoredParent = false;
+  await assert.rejects(host.submitDeploymentRelease({ ...input, proof: first.proof }), { code: 'STUDIO_RELEASE_TARGET_UNAVAILABLE' });
+  assert.deepEqual(state.writes, []);
+  state.restoredParent = true;
+  state.receipts.push({ ...stable, agentId: 'ar-local-fedcba0987654321' });
+  await assert.rejects(host.previewDeploymentRelease(input), { code: 'STUDIO_RELEASE_TARGET_UNAVAILABLE' });
+  state.receipts = [candidate];
+  const preview = await host.previewDeploymentRelease(input);
+  const pending = await host.submitDeploymentRelease({ ...input, proof: preview.proof });
+  assert.equal(pending.logicalAgentId, logical);
+  assert.deepEqual(await studio().previewDeploymentRelease(input), pending);
+  assert.equal(state.writes.length, 1);
 });
 
 test('a first release is full to its own ready deployment and cannot replace a stable scope without a baseline', async () => {
