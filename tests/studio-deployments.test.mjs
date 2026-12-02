@@ -231,7 +231,7 @@ test('rollback pins the original Build, image and platform manifest when creatin
     AppliedAt: '2026-12-01T02:01:00Z', Candidate: live, Targets: [{ ...live, Weight: 100 }] };
   const history = { Contract: 'agentengine.studio-release-history/v1', AgentId: logical, AccountId: '123',
     Environment: 'pre-online', Generation: 2, EffectiveReleaseId: applied.ReleaseId, PendingReleaseId: null,
-    RouteSubmissionEnabled: true, Releases: [applied] };
+    RouteSubmissionEnabled: true, FrozenBuildArchiveSupported: true, Releases: [applied] };
   const snapshot = exportReleaseDefinition(await f.options.build.resolve(f.input.agentId, f.input.buildId), f.input.buildId);
   const source = { Contract: 'agentengine.studio-rollback-source/v1', AgentId: logical, ReleaseId: 'release-old', Generation: 1,
     CandidateAgentId: old.AgentId, RuntimeId: old.RuntimeId, VersionId: old.VersionId, ManifestSha256: old.ManifestSha256,
@@ -240,10 +240,16 @@ test('rollback pins the original Build, image and platform manifest when creatin
   let archived = source;
   const candidate = 'ar-rollback-replacement';
   const writes = [];
+  const sourceReads = [];
+  const frozenBuild = await f.options.build.exportFrozenBuild(f.input.agentId, f.input.buildId);
   const client = { ...f.options.client, forAgent: id => id === candidate
     ? { get: async () => ({ data: { ...f.remote, Basic: { ...f.remote.Basic, AgentId: candidate, Name: writes[0].Name } } }) }
     : { ...f.options.client.forAgent(id), listReleases: async () => ({ data: history }),
-      getRollbackSource: async releaseId => { assert.equal(releaseId, source.ReleaseId); return { data: archived }; } },
+      getRollbackSource: async (releaseId, { includeFrozenBuild }) => {
+        assert.equal(releaseId, source.ReleaseId);
+        sourceReads.push(includeFrozenBuild);
+        return { data: { ...archived, ...(includeFrozenBuild ? { FrozenBuild: frozenBuild } : {}) } };
+      } },
   createAgent: async value => { writes.push(value); return { data: { AgentId: candidate } }; } };
   const service = createStudioDeployments({ ...f.options, client });
   const selection = { cloudAgentId: logical, releaseId: source.ReleaseId };
@@ -253,6 +259,15 @@ test('rollback pins the original Build, image and platform manifest when creatin
   const selected = await service.previewRollbackSource(selection);
   assert.equal(selected.buildId, f.input.buildId);
   assert.equal(selected.revision, 2);
+  assert.ok(sourceReads.every(value => value === false));
+  const freshBuild = createStudioBuild({ storeDir: join(f.root, 'fresh-workspace') });
+  const fresh = createStudioDeployments({ ...f.options, client, build: freshBuild, storeDir: join(f.root, 'fresh-deployments') });
+  await assert.rejects(freshBuild.resolve(f.input.agentId, f.input.buildId), { code: 'BUILD_NOT_FOUND' });
+  assert.deepEqual(await fresh.previewRollbackSource(selection), selected);
+  assert.deepEqual(sourceReads.slice(-2), [false, true]);
+  assert.deepEqual(await freshBuild.resolve(f.input.agentId, f.input.buildId), await f.options.build.resolve(f.input.agentId, f.input.buildId));
+  assert.deepEqual(await fresh.workbenchReceipts(), []);
+  assert.deepEqual(writes, []);
   const input = { ...f.input, formalReleaseLogicalAgentId: logical, rollbackToReleaseId: source.ReleaseId };
   const preview = await service.prepare(input);
   assert.equal(preview.rollbackToReleaseId, source.ReleaseId);

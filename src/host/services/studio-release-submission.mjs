@@ -166,7 +166,7 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
       weight: FULL_WEIGHT, ...(retryAfterReleaseId ? { retryAfterReleaseId } : {}) };
     if (!Number.isSafeInteger(summary.generation)) throw unavailable();
     const intent = JSON.stringify([scope.authorityScope, summary, target.runtimeId, definition.DefinitionSha256]);
-    return { summary, scope, history, target, existing, definition, intent, readHistory, remote, matches, rollback };
+    return { summary, scope, history, target, existing, definition, intent, readHistory, remote, matches, rollback, candidate, service };
   }
 
   function proofFor(intent) {
@@ -183,15 +183,19 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
   async function submit(payload, signal) {
     if (!isId(SHA256, payload?.proof)) throw previewChanged();
     const release = await inspect(payload, signal);
-    const { summary, scope, target, existing, history, definition, intent, readHistory, remote, matches, rollback } = release;
+    const { summary, scope, target, existing, history, definition, intent, readHistory, remote, matches, rollback, candidate, service } = release;
     if (!timingSafeEqual(proofFor(intent), Buffer.from(payload.proof, 'hex'))) throw previewChanged();
     if (existing) return { ...summary, ...releaseOutcome(existing) };
     assertNewRoute(history, target, rollback);
+    const frozenBuild = history.frozenBuildArchiveSupported
+      ? await service.releaseBuildArchive?.({ agentId: candidate.agentId, buildId: candidate.buildId }, signal) : null;
+    signal?.throwIfAborted();
     let data, failure;
     try {
       ({ data } = await remote.createRelease({ CandidateAgentId: target.agentId, RuntimeId: target.runtimeId, VersionId: target.versionId,
         ManifestSha256: target.manifestSha256, VerificationId: summary.verificationId, BuildId: definition.BuildId,
         DefinitionSha256: definition.DefinitionSha256, DefinitionJson: definition.DefinitionJson, ExpectedGeneration: summary.expectedGeneration,
+        ...(frozenBuild ? { FrozenBuild: frozenBuild } : {}),
         ...(history.latestAttemptGeneration === undefined ? {} : { ExpectedPreviousAttemptGeneration: summary.generation - 1 }),
         ...(summary.expectedPromotionRevision === undefined ? {} : { ExpectedPromotionRevision: summary.expectedPromotionRevision }),
         ...(summary.rollbackToReleaseId ? { RollbackToReleaseId: summary.rollbackToReleaseId } : {}),

@@ -40,7 +40,8 @@ function setup({ first = false, attempts = false } = {}) {
   const stableRecord = { ...current, id: 'dep_' + 'e'.repeat(32), cloudAgentId: logical, formalReleaseLogicalAgentId: undefined };
   const prior = historyRow(stability, 'release-stable', 1);
   const state = { receipts: first ? [current] : [current, stableRecord], writes: [], verifyReads: 0,
-    configuredScope: 'credential', capability: true, effective: first ? null : prior, pending: null, created: null, uncertain: null, failed: [] };
+    configuredScope: 'credential', capability: true, effective: first ? null : prior, pending: null, created: null, uncertain: null, failed: [],
+    archiveReads: [] };
   const proof = { id: verificationId, status: 'passed', source: 'cloud', current: true, by: owner, environment: env,
     deploymentId: dep, cloudAgentId: target.AgentId, buildId, deploymentVersion: current.versionId,
     versionId: target.VersionId, runtimeId: target.RuntimeId, manifestSha256: target.ManifestSha256,
@@ -52,6 +53,7 @@ function setup({ first = false, attempts = false } = {}) {
         !first && state.effective && state.effective.ReleaseId !== prior.ReleaseId ? prior : null].filter(Boolean);
       return { data: { Contract: historyContract, AgentId: logical, AccountId: identity.accountId, Environment: env,
         RouteSubmissionEnabled: state.capability, Generation: state.effective?.Generation ?? 0,
+        ...(state.archiveSupported ? { FrozenBuildArchiveSupported: true } : {}),
         EffectiveReleaseId: state.effective?.ReleaseId ?? null, PendingReleaseId: state.pending?.ReleaseId ?? null,
         ...(attempts ? { LatestAttemptGeneration: Math.max(0, ...releases.map(row => row.Generation)) } : {}),
         Releases: releases } };
@@ -98,6 +100,7 @@ function setup({ first = false, attempts = false } = {}) {
       assert.equal(payload.releaseId, state.rollback?.source.releaseId);
       return state.rollback;
     },
+    releaseBuildArchive: async input => { state.archiveReads.push(input); return state.archive; },
     verifications: async () => { state.verifyReads++; return { items: [state.verification], cloudAvailable: true }; },
     releaseDefinition: async () => ({ CandidateAgentId: target.AgentId, VersionId: target.VersionId,
       ManifestSha256: target.ManifestSha256, BuildId: buildId, DefinitionJson, DefinitionSha256 }),
@@ -330,4 +333,23 @@ test('the rollback source read uses the typed product operation and the matching
   const studio = createProductClient({ rpc: { call: (_, action, data, signal) => dispatch(action, data, signal) } },
     { window: { location: { hash: '' } } });
   assert.deepEqual(await studio.previewRollbackSource(payload), preflight);
+});
+
+test('only a confirmed publication to a capable Server sends the original frozen archive', async () => {
+  const { state, studio } = setup({ first: true });
+  const archive = { IdentityJson: '{}', Sha256: sha256('{}'), CreatedAt: '2026-11-30T02:00:00.000Z' };
+  state.archiveSupported = true;
+  state.archive = archive;
+  const host = studio();
+  const preview = await host.previewDeploymentRelease(input);
+  assert.deepEqual(state.archiveReads, []);
+  assert.equal(preview.FrozenBuild, undefined);
+  const outcome = await host.submitDeploymentRelease({ ...input, proof: preview.proof });
+  assert.equal(outcome.state, 'pending');
+  assert.deepEqual(state.archiveReads, [{ agentId: state.receipts[0].agentId, buildId }]);
+  assert.deepEqual(state.writes[0].payload.FrozenBuild, archive);
+  assert.equal(outcome.FrozenBuild, undefined);
+  await host.submitDeploymentRelease({ ...input, proof: preview.proof });
+  assert.equal(state.archiveReads.length, 1);
+  assert.equal(state.writes.length, 1);
 });

@@ -232,7 +232,9 @@ export function createAgentEngineDeploymentClient(options) {
         instances: (payload, request) => scoped('ListInstances', payload, request),
         logs: (payload, request) => scoped('GetAgentLogs', payload, request),
         getReleaseHead: request => scoped('GetStudioReleaseHead', {}, request),
-        getRollbackSource: (releaseId, request) => scoped('GetStudioRollbackSource', { ReleaseId: releaseId }, request),
+        getRollbackSource: (releaseId, { includeFrozenBuild, ...request } = {}) => scoped('GetStudioRollbackSource', {
+          ReleaseId: releaseId, ...(includeFrozenBuild === true ? { IncludeFrozenBuild: true } : {}),
+        }, request),
         listReleases: request => scoped('ListStudioReleases', { Limit: 30 }, request),
         createRelease: (payload, request) => scoped('CreateStudioRelease', payload, request),
         verifications: {

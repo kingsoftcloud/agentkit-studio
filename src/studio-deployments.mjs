@@ -752,11 +752,11 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       throw portableError('STUDIO_RELEASE_ALREADY_APPLIED', '所选历史版本已经全量生效');
     }
   }
-  async function rollbackSource({ cloudAgentId, releaseId } = {}, scope, signal) {
+  async function rollbackSource({ cloudAgentId, releaseId } = {}, scope, signal, includeFrozenBuild = false) {
     if (typeof cloudAgentId !== 'string' || !cloudId(cloudAgentId) || !rollbackReleaseId(releaseId)) throw rollbackUnavailable();
     let release;
     try {
-      ({ data: release } = await client.forAgent(cloudAgentId).getRollbackSource(releaseId, { signal }));
+      ({ data: release } = await client.forAgent(cloudAgentId).getRollbackSource(releaseId, { signal, includeFrozenBuild }));
       if (release?.ReleaseId !== releaseId || !rollbackReleaseId(release.EffectiveReleaseId) || release.EffectiveReleaseId === releaseId
         || !Number.isSafeInteger(release.EffectiveGeneration) || release.EffectiveGeneration <= release.Generation
         || credentialScope((await configuration.resolve()).values) !== scope.credentialScope) throw rollbackUnavailable();
@@ -765,7 +765,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
         contract: 'agentengine.studio-rollback-source/v1',
       });
       return { source, definition, effectiveReleaseId: release.EffectiveReleaseId, effectiveGeneration: release.EffectiveGeneration,
-        runtimeImageDigest: release.RuntimeImageDigest };
+        runtimeImageDigest: release.RuntimeImageDigest, ...(includeFrozenBuild ? { frozenBuild: release.FrozenBuild } : {}) };
     } catch {
       signal?.throwIfAborted();
       throw rollbackUnavailable();
@@ -786,17 +786,32 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     requireRollbackChange(rollback, history);
     const { source, definition } = rollback;
     const agentId = definition.metadata.id;
+    await rollbackImage(definition.spec.runtime.type, rollback.runtimeImageDigest, signal);
     let frozen;
     try {
       frozen = await build.resolve(agentId, source.buildId);
-      if (!rollbackMatchesBuild(rollback, { agentId, buildId: source.buildId, authoringDefinitionSha256: releaseDefinitionDigest(frozen, source.buildId) })) {
-        throw rollbackUnavailable();
-      }
-    } catch {
+    } catch (error) {
       signal?.throwIfAborted();
-      throw portableError('DEPLOYMENT_ROLLBACK_BUILD_UNAVAILABLE', '当前工作区缺少这次发布的原始冻结构建');
+      if (error?.code === 'BUILD_NOT_FOUND' && history.frozenBuildArchiveSupported && build.importFrozenBuild) {
+        const archived = await rollbackSource(payload, scope, signal, true);
+        if (JSON.stringify(archived.source) !== JSON.stringify(source) || archived.effectiveReleaseId !== rollback.effectiveReleaseId
+          || archived.effectiveGeneration !== rollback.effectiveGeneration || archived.runtimeImageDigest !== rollback.runtimeImageDigest) {
+          throw rollbackUnavailable();
+        }
+        if (archived.frozenBuild) {
+          if (await workbenchScope() !== scope.credentialScope) throw rollbackUnavailable();
+          signal?.throwIfAborted();
+          await build.importFrozenBuild({ agentId, buildId: source.buildId, definitionSha256: source.definitionSha256,
+            FrozenBuild: archived.frozenBuild }, { signal });
+          frozen = await build.resolve(agentId, source.buildId);
+        }
+      } else if (error?.code !== 'BUILD_NOT_FOUND') {
+        throw portableError('DEPLOYMENT_ROLLBACK_BUILD_UNAVAILABLE', '本机原冻结构建无法验证，请检查构建记录');
+      }
     }
-    await rollbackImage(frozen.spec.runtime.type, rollback.runtimeImageDigest, signal);
+    if (!frozen || !rollbackMatchesBuild(rollback, { agentId, buildId: source.buildId, authoringDefinitionSha256: releaseDefinitionDigest(frozen, source.buildId) })) {
+      throw portableError('DEPLOYMENT_ROLLBACK_BUILD_UNAVAILABLE', '找不到可核验的原冻结构建，请使用保留原构建的工作区');
+    }
     return { cloudAgentId: source.cloudAgentId, releaseId: source.releaseId, agentId, buildId: source.buildId,
       revision: source.revision, cloudVersionId: source.cloudVersionId, manifestSha256: source.manifestSha256 };
   }
@@ -876,8 +891,21 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     }
     return { CandidateAgentId: cloudAgentId, VersionId: cloudVersionId, ManifestSha256: manifestSha256, DefinitionJson, DefinitionSha256, BuildId };
   }
+  async function releaseBuildArchive({ agentId, buildId }, signal) {
+    if (!build.exportFrozenBuild) return null;
+    try {
+      const archive = await build.exportFrozenBuild(agentId, buildId);
+      signal?.throwIfAborted();
+      return archive;
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error?.code === 'BUILD_ARCHIVE_UNSUPPORTED') return null;
+      throw error;
+    }
+  }
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, remove, agents, get: async id => publicRecord(await owned(id)),
     workbenchReceipts, workbenchScope, workbenchReleaseScope, confirmsRestoredReleaseParent, draftRestoreSource,
-    rollbackSource, previewRollbackSource, releaseDefinition, verify: verification.verify, verifications: verification.list, cloudVerifications: verification.cloudList,
+    rollbackSource, previewRollbackSource, releaseDefinition, releaseBuildArchive,
+    verify: verification.verify, verifications: verification.list, cloudVerifications: verification.cloudList,
     list: async () => ({ items: (await store.list()).map(publicRecord) }) };
 }

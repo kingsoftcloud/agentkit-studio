@@ -96,6 +96,7 @@ export async function loadCloudReleaseHistory(client, deployments, cloudAgentId,
   return { agentId: cloudAgentId, environment: data.Environment, generation: data.Generation, releases,
     ...(latestAttempt === undefined ? {} : { latestAttemptGeneration: latestAttempt }),
     ...(effective?.pausedAt ? { promotionPaused: true } : {}),
+    ...(data.FrozenBuildArchiveSupported === true ? { frozenBuildArchiveSupported: true } : {}),
     ...(typeof data.RouteSubmissionEnabled === 'boolean' ? { routeSubmissionEnabled: data.RouteSubmissionEnabled } : {}),
     effectiveReleaseId: effective?.id ?? null, pendingReleaseId: pending?.id ?? null };
 }
