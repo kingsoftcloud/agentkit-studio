@@ -1,0 +1,195 @@
+diff --git a/packages/client/ui-approval/src/client/ApprovalCard.tsx b/packages/client/ui-approval/src/client/ApprovalCard.tsx
+index 50d1b4cffbc1c1fc27765bfbfa5a8c1febd07ab6..1ab17b5e95cb5390b7a42b946d5746e31c94c46b 100644
+--- a/packages/client/ui-approval/src/client/ApprovalCard.tsx
++++ b/packages/client/ui-approval/src/client/ApprovalCard.tsx
+@@ -15,7 +15,7 @@ export function ApprovalCard(props: FactoryComponentPropsOf<'conversation.approv
+ }
+ 
+ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card'>) {
+-  const { requestKey, title, description, subject, allowLabel, canAnswer, onAllow, onReject, onAlways, t } = props
++  const { requestKey, title, description, subject, allowLabel, canAnswer, onAllow, onReject, onAlways, onStop, t } = props
+   const detail = props.callId === undefined ? null : props.renderSlot('conversation.approval.detail', { callId: props.callId })
+   const [answered, setAnswered] = useState(false)
+   const waiting = useRef(false)
+@@ -73,6 +73,9 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
+           {detail !== null && <div className={css.command}>{detail}</div>}
+         </div>
+         <div className={css.actionRow}>
++          {onStop !== undefined && <Button variant="outline" disabled={answered} onClick={() => { answer(onStop) }}>
++            {t('stop')}
++          </Button>}
+           <Button variant="outline" className={css.reject} disabled={answered} onClick={() => { answer(onReject) }}>
+             {t('reject')}
+           </Button>
+diff --git a/packages/client/ui-approval/src/client/ApprovalPanel.tsx b/packages/client/ui-approval/src/client/ApprovalPanel.tsx
+index b77a757bab573c5a0a33588367f6e27a9c00fdf2..a416c1388f4cc28bd2b52cdc54426e91cb3fdda4 100644
+--- a/packages/client/ui-approval/src/client/ApprovalPanel.tsx
++++ b/packages/client/ui-approval/src/client/ApprovalPanel.tsx
+@@ -8,6 +8,8 @@ import type { ApprovalComposerProps } from './contract/slots.ts'
+  */
+ export function ApprovalPanel(props: ApprovalComposerProps) {
+   const approval = props.matched
++  const cancelAllowed = props.useAccess('session/cancel')
++  const canStop = cancelAllowed && props.sessionId === approval.sessionId
+   const reason = approval.displayReason === undefined ? approval.reason : props.resolveReason(approval.displayReason)
+   return props.renderFactorySlot('conversation.approval.card', {
+     requestKey: approval.key,
+@@ -16,5 +18,6 @@ export function ApprovalPanel(props: ApprovalComposerProps) {
+     canAnswer: () => approval.answerable,
+     onAllow: () => approval.answer('allowed-once'),
+     onReject: () => approval.answer('rejected'),
++    ...(canStop ? { onStop: () => props.stopSession(approval.sessionId) } : {}),
+   })
+ }
+diff --git a/packages/client/ui-approval/src/client/contract/slots.ts b/packages/client/ui-approval/src/client/contract/slots.ts
+index 2df54a54c440635357824191468f08e2c87e00d7..bf928e6e4d27483adc9d7697286104ea408ae54b 100644
+--- a/packages/client/ui-approval/src/client/contract/slots.ts
++++ b/packages/client/ui-approval/src/client/contract/slots.ts
+@@ -193,6 +193,8 @@ export interface ApprovalInjected {
+    * @returns text for the active UI language.
+    */
+   resolveReason(reason: NonNullable<ApprovalPresentationRequest['displayReason']>): string
++  /** Cancel the Session's in-flight turn through its normal control path. */
++  stopSession(sessionId: SessionId): Promise<void>
+ }
+ 
+ /** Full props of the approval composer takeover. */
+@@ -223,6 +225,8 @@ export interface ApprovalCardInput {
+   onAllow: () => Promise<void>
+   /** Refuse this request. */
+   onReject: () => Promise<void>
++  /** Optional cancellation of the active turn, distinct from rejecting this request. */
++  onStop?: () => Promise<void>
+   /** Explicit persistent choice; absent when the caller cannot save permission. */
+   onAlways?: () => Promise<void>
+ }
+diff --git a/packages/client/ui-approval/src/client/index.ts b/packages/client/ui-approval/src/client/index.ts
+index 4073a85aa2291fb212aff1b028628cdd72fb7da9..764491a66e2bb9d8f707352095120a4968639755 100644
+--- a/packages/client/ui-approval/src/client/index.ts
++++ b/packages/client/ui-approval/src/client/index.ts
+@@ -102,6 +102,12 @@ export function apply(ctx: ClientContext): void {
+     locale: NS,
+     inject: () => ({
+       resolveReason: (reason: NonNullable<PendingApproval['displayReason']>) => ctx.locale.resolveText(reason),
++      stopSession: async (sessionId: PendingApproval['sessionId']) => {
++        const session = ctx.sessions.binding(sessionId)?.session
++        if (session === undefined) throw new Error('approval session is unavailable')
++        const result = await session.cancel()
++        if (!result.ok) throw new Error(result.error.message)
++      },
+     }),
+   }, ApprovalPanel))
+   ctx.remote.$on('approval/request', function (request, next) {
+diff --git a/packages/client/ui-approval/src/client/locales.ts b/packages/client/ui-approval/src/client/locales.ts
+index 99408815d98cf984be8a1ea9023c3cfc0ef0ae20..a40115586e0585a56c59b4a0b1ea67fbd5ac5608 100644
+--- a/packages/client/ui-approval/src/client/locales.ts
++++ b/packages/client/ui-approval/src/client/locales.ts
+@@ -6,6 +6,7 @@ export const zh = {
+   'detail.aria': '审批详情',
+   escalation: '工具 {toolName} 请求越权执行',
+   reject: '拒绝',
++  stop: '停止生成',
+   allow: '允许',
+   allowOnce: '允许一次',
+   allowAlways: '始终允许',
+@@ -20,6 +21,7 @@ export const en = {
+   'detail.aria': 'Approval details',
+   escalation: 'Tool {toolName} requests privileged execution',
+   reject: 'Reject',
++  stop: 'Stop generating',
+   allow: 'Allow',
+   allowOnce: 'Allow once',
+   allowAlways: 'Always allow',
+@@ -31,6 +33,7 @@ export const ja = {
+   'detail.aria': '承認の詳細',
+   'escalation': 'ツール {toolName} が特権実行を要求しています',
+   'reject': '拒否',
++  stop: '生成を停止',
+   'allow': '許可',
+   'allowOnce': '1 回だけ許可',
+   'allowAlways': '常に許可',
+@@ -42,6 +45,7 @@ export const es = {
+   'detail.aria': 'Detalles de aprobación',
+   escalation: 'La herramienta {toolName} solicita ejecución privilegiada',
+   reject: 'Rechazar',
++  stop: 'Detener generación',
+   allow: 'Permitir',
+   allowOnce: 'permitir una vez',
+   allowAlways: 'Permitir siempre',
+@@ -53,6 +57,7 @@ export const fr = {
+   'detail.aria': "Détails de l'approbation",
+   escalation: "L'outil {toolName} demande une exécution privilégiée",
+   reject: 'Rejeter',
++  stop: 'Arrêter la génération',
+   allow: 'Autoriser',
+   allowOnce: 'Autoriser une fois',
+   allowAlways: 'Toujours autoriser',
+@@ -64,6 +69,7 @@ export const de = {
+   'detail.aria': 'Einzelheiten zur Genehmigung',
+   escalation: 'Tool {toolName} fordert privilegierte Ausführung an',
+   reject: 'Ablehnen',
++  stop: 'Generierung stoppen',
+   allow: 'Erlauben',
+   allowOnce: 'Einmal zulassen',
+   allowAlways: 'Immer zulassen',
+@@ -75,6 +81,7 @@ export const ru = {
+   'detail.aria': 'Детали утверждения',
+   escalation: 'Инструмент {toolName} запрашивает привилегированное выполнение',
+   reject: 'Отклонить',
++  stop: 'Остановить генерацию',
+   allow: 'Разрешить',
+   allowOnce: 'Разрешить один раз',
+   allowAlways: 'Всегда разрешать',
+@@ -86,6 +93,7 @@ export const pt = {
+   'detail.aria': 'Detalhes de aprovação',
+   escalation: 'A ferramenta {toolName} solicita execução privilegiada',
+   reject: 'Rejeitar',
++  stop: 'Parar geração',
+   allow: 'Permitir',
+   allowOnce: 'Permitir uma vez',
+   allowAlways: 'Sempre permitir',
+diff --git a/packages/client/ui-approval/tests/ui-approval.client.spec.tsx b/packages/client/ui-approval/tests/ui-approval.client.spec.tsx
+index 1885d6b047a5924b4841ac8f65811aeb3a9fdb20..b7949a92518b0a9121c4016914a899bbe1a3ab21 100644
+--- a/packages/client/ui-approval/tests/ui-approval.client.spec.tsx
++++ b/packages/client/ui-approval/tests/ui-approval.client.spec.tsx
+@@ -329,11 +329,15 @@ function panelProps(
+     'detail.aria': 'Approval details',
+     escalation: `Tool ${pending.toolName} asks`,
+     reject: 'Reject',
++    stop: 'Stop generating',
+     allowOnce: 'Allow once',
+     allowAlways: 'Always allow',
+   }
+   return {
+     matched: pending,
++    sessionId: pending.sessionId,
++    useAccess: () => false,
++    stopSession: vi.fn(async () => undefined),
+     renderFactorySlot: (_name: string, input: ApprovalCardInput) => <ApprovalCard {...{ ...input, renderSlot,
+       t: (key: string) => messages[key] ?? key } as FactoryComponentPropsOf<'conversation.approval.card'>} />,
+     resolveReason: (reason: NonNullable<PendingApproval['displayReason']>) => reason.en,
+@@ -342,6 +346,24 @@ function panelProps(
+ }
+ 
+ describe('ApprovalPanel', () => {
++  it('stops the owning session without granting or refusing its pending tool', async () => {
++    const controller = new AbortController()
++    const pending = new PendingApproval(id('s1'), { toolName: 'bash', signal: controller.signal })
++    const reason = new Error('turn stopped')
++    const stopSession = vi.fn(async () => { controller.abort(reason) })
++    const props = panelProps(pending)
++    const view = render(<ApprovalPanel {...props} stopSession={stopSession} />)
++    expect(screen.queryByRole('button', { name: 'Stop generating' })).toBeNull()
++    view.rerender(<ApprovalPanel {...props} useAccess={() => true} sessionId={id('s2')} stopSession={stopSession} />)
++    expect(screen.queryByRole('button', { name: 'Stop generating' })).toBeNull()
++    view.rerender(<ApprovalPanel {...props} useAccess={action => action === 'session/cancel'} stopSession={stopSession} />)
++    const observed = expect(pending.result).rejects.toBe(reason)
++    fireEvent.click(screen.getByRole('button', { name: 'Stop generating' }))
++    await observed
++    expect(stopSession).toHaveBeenCalledExactlyOnceWith(id('s1'))
++    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Allow once' }).disabled).toBe(true)
++  })
++
+   it('renders fallback copy without detail and returns rejection', async () => {
+     const pending = new PendingApproval(id('s1'), { toolName: 'bash' })
+     const props = panelProps(pending)
