@@ -21,6 +21,7 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
     const [running, setRunning] = useState(false);
     const [error, setError] = useState('');
     const [cloudState, setCloudState] = useState(null);
+    const [releaseCapability, setReleaseCapability] = useState(null);
     const [release, setRelease] = useState(null);
     const [acknowledged, setAcknowledged] = useState(false);
     const scope = JSON.stringify([cloudAgentId, logicalAgentId, record?.id, record?.buildId, record?.versionId, record?.environment,
@@ -39,6 +40,7 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
         setRunning(false);
         setError('');
         setCloudState(null);
+        setReleaseCapability(null);
         setRelease(null);
         setAcknowledged(false);
       }
@@ -51,8 +53,11 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
 
     const belongsToDeployment = item => item && item.cloudAgentId === cloudAgentId && Object.hasOwn(statuses, item.status)
       && (record ? item.deploymentId === record.id : item.source === 'cloud');
-    const releaseEligible = item => Boolean(record?.state === 'READY' && releaseSubmissionEnabled === true
-      && typeof hostRemote.previewDeploymentRelease === 'function' && typeof hostRemote.submitDeploymentRelease === 'function'
+    const releaseAgentId = logicalAgentId || cloudAgentId;
+    const canCheckRelease = record?.state === 'READY' && releaseSubmissionEnabled === true
+      && typeof hostRemote.cloudReleaseHistory === 'function'
+      && typeof hostRemote.previewDeploymentRelease === 'function' && typeof hostRemote.submitDeploymentRelease === 'function';
+    const releaseEligible = item => Boolean(canCheckRelease && releaseCapability === 'available'
       && cloudState === 'available' && belongsToDeployment(item) && item.status === 'passed'
       && item.source === 'cloud' && item.current === true && item.buildId === record.buildId
       && item.deploymentVersion === record.versionId && item.environment === record.environment
@@ -82,6 +87,14 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
       activePreview.current = null;
     }
 
+    async function checkReleaseCapability(signal) {
+      try {
+        const history = await hostRemote.cloudReleaseHistory(releaseAgentId, signal);
+        if (history?.agentId !== releaseAgentId) return 'unavailable';
+        return history.routeSubmissionEnabled === true ? 'available' : 'unsupported';
+      } catch { return 'unavailable'; }
+    }
+
     async function load() {
       if (writeInFlight() || selectedScope.current !== scope) return;
       const operation = startRequest('history');
@@ -90,15 +103,20 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
       setLoading(true);
       setError('');
       setCloudState(null);
+      setReleaseCapability(null);
       setRelease(null);
       setAcknowledged(false);
       activePreview.current = null;
       try {
-        const result = record ? await hostRemote.deploymentVerifications(record.id, controller.signal)
-          : await hostRemote.cloudDeploymentVerifications(cloudAgentId, controller.signal);
+        const [result, capability] = await Promise.all([
+          record ? hostRemote.deploymentVerifications(record.id, controller.signal)
+            : hostRemote.cloudDeploymentVerifications(cloudAgentId, controller.signal),
+          canCheckRelease ? checkReleaseCapability(controller.signal) : null,
+        ]);
         if (!controller.signal.aborted) {
           setItems((result?.items || []).filter(belongsToDeployment));
           setCloudState(result?.cloudUnavailable ? 'unavailable' : result?.cloudAvailable ? 'available' : 'unsupported');
+          setReleaseCapability(capability);
         }
       } catch (reason) {
         if (!controller.signal.aborted) setError(reason?.message || '无法读取验证记录。');
@@ -138,7 +156,7 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
       return { deploymentId: record.id, ...(logicalAgentId ? { logicalAgentId } : {}), verificationId: item.id };
     }
     function matchesRelease(result, item) {
-      return result?.deploymentId === record.id && result.logicalAgentId === (logicalAgentId || cloudAgentId)
+      return result?.deploymentId === record.id && result.logicalAgentId === releaseAgentId
         && result.candidateAgentId === cloudAgentId && result.buildId === item.buildId && result.versionId === item.versionId
         && result.manifestSha256 === item.manifestSha256 && result.environment === item.environment && result.verificationId === item.id
         && Number.isSafeInteger(result.expectedGeneration) && result.expectedGeneration >= 0 && result.weight === 100
@@ -221,6 +239,7 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
               Button({ size: 'sm', variant: 'ghost', onClick: load, disabled: loading || running || releasing }, '刷新记录')),
             loading ? Note({ role: 'status' }, '正在读取验证记录…') : null,
             !loading && cloudState === 'unavailable' ? Note({ tone: 'danger', role: 'status' }, '暂无法读取云端验证记录，请刷新后重试。') : null,
+            !loading && releaseCapability === 'unavailable' ? Note({ tone: 'warn', role: 'status' }, '暂无法核对发布能力，请刷新记录后重试。') : null,
             !loading && cloudState === 'unsupported' && !error ? Note(null, record ? '当前环境的验证记录保存在本机。' : '当前环境尚未提供云端验证记录。') : null,
             !loading && !items.length && !error && cloudState !== 'unavailable' && (record || cloudState === 'available') ? Note(null, '暂无验证记录') : null,
             items.length ? h('ul', null, items.slice(0, 5).map(item => h('li', { key: item.id },

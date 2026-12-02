@@ -129,12 +129,17 @@ function releaseFixture() {
   return { record, item, ready, pending, intent, applied: { ...pending, state: 'applied' } };
 }
 
+async function availableReleaseHistory(agentId) {
+  return { agentId, routeSubmissionEnabled: true };
+}
+
 test('formal release shows exact evidence and waits for an observed publish result', async () => {
   const { record, item, ready, pending, intent, applied } = releaseFixture();
   const reads = [], writes = [], shown = [];
   let finishSubmit;
   const response = new Promise(resolve => { finishSubmit = resolve; });
   const view = mount(createDeploymentVerificationPanel, {
+    cloudReleaseHistory: availableReleaseHistory,
     deploymentVerifications: async () => ({ cloudAvailable: true, items: [
       { ...item, id: 'local-run', source: undefined }, { ...item, id: 'old-run', buildId: 'old-build' }, item,
     ] }),
@@ -181,11 +186,13 @@ test('formal release shows exact evidence and waits for an observed publish resu
 test('formal release remains unavailable without a capable endpoint and exact cloud evidence', async () => {
   const { record, item, ready } = releaseFixture();
   const oldClient = { deploymentVerifications: async () => ({ cloudAvailable: true, items: [item] }) };
-  const newClient = { ...oldClient, previewDeploymentRelease: async () => ready,
+  const newClient = { ...oldClient, cloudReleaseHistory: availableReleaseHistory, previewDeploymentRelease: async () => ready,
     submitDeploymentRelease: () => { throw new Error('must not submit'); } };
   const unavailable = [
     [oldClient, { record, releaseSubmissionEnabled: true }],
     [newClient, { record }],
+    [{ ...newClient, cloudReleaseHistory: async agentId => ({ agentId, routeSubmissionEnabled: false }) },
+      { record, releaseSubmissionEnabled: true }],
     [{ ...newClient, deploymentVerifications: async () => ({ cloudAvailable: true, items: [
       { ...item, id: 'old-build', buildId: 'previous-build' },
       { ...item, id: 'old-platform', deploymentVersion: 'local-v1' },
@@ -203,10 +210,54 @@ test('formal release remains unavailable without a capable endpoint and exact cl
   }
 });
 
+test('a first release can recheck unavailable capability without changing deployments', async () => {
+  const { record: candidate, item, ready, intent } = releaseFixture();
+  const record = { ...candidate, formalReleaseLogicalAgentId: undefined };
+  const firstIntent = { ...intent, logicalAgentId: record.cloudAgentId };
+  const historyReads = [], previews = [];
+  const props = { record, logicalAgentId: record.cloudAgentId, releaseSubmissionEnabled: true };
+  const view = mount(createDeploymentVerificationPanel, {
+    deploymentVerifications: async id => {
+      assert.equal(id, record.id);
+      return { cloudAvailable: true, items: [item] };
+    },
+    cloudReleaseHistory: async id => {
+      historyReads.push(id);
+      if (historyReads.length === 1) throw Error('temporary failure');
+      if (historyReads.length === 2) return availableReleaseHistory('ar-unrelated');
+      return availableReleaseHistory(id);
+    },
+    previewDeploymentRelease: async payload => {
+      previews.push(payload);
+      return { ...ready, ...firstIntent, expectedGeneration: 0 };
+    },
+    submitDeploymentRelease: () => { throw Error('must preview before offering a write'); },
+  }, props);
+  await view.settle();
+  assert.deepEqual(historyReads, []);
+  await view.button('业务验证').props.onClick(); await view.settle();
+  assert.equal(view.contains(item.runId), true);
+  assert.equal(view.contains('暂无法核对发布能力，请刷新记录后重试。'), true);
+  assert.equal(view.button('核对发布'), undefined);
+  view.setProps({ ...props, record: { ...record } });
+  await view.settle();
+  assert.deepEqual(historyReads, [record.cloudAgentId]);
+  await view.button('刷新记录').props.onClick(); await view.settle();
+  assert.equal(view.button('核对发布'), undefined);
+  await view.button('刷新记录').props.onClick(); await view.settle();
+  assert.equal(view.contains('暂无法核对发布能力，请刷新记录后重试。'), false);
+  assert.deepEqual(historyReads, Array(3).fill(record.cloudAgentId));
+  assert.deepEqual(previews, []);
+  await view.button('核对发布').props.onClick(); await view.settle();
+  assert.deepEqual(previews, [firstIntent]);
+  assert.equal(view.button('确认发布').props.disabled, false);
+});
+
 test('ambiguous submission and stale previews require a fresh scoped read', async () => {
   const { record, item, ready, pending } = releaseFixture();
   let readCount = 0, writes = 0;
   const view = mount(createDeploymentVerificationPanel, {
+    cloudReleaseHistory: availableReleaseHistory,
     deploymentVerifications: async () => ({ cloudAvailable: true, items: [item] }),
     previewDeploymentRelease: async () => {
       readCount++;
@@ -241,6 +292,7 @@ test('switching the deployment aborts a release preview and clears stale control
   let finishPreview, signal;
   const response = new Promise(resolve => { finishPreview = resolve; });
   const view = mount(createDeploymentVerificationPanel, {
+    cloudReleaseHistory: availableReleaseHistory,
     deploymentVerifications: async () => ({ cloudAvailable: true, items: [item] }),
     previewDeploymentRelease: (_, provided) => { signal = provided; return response; },
     submitDeploymentRelease: () => { throw new Error('must not submit'); },

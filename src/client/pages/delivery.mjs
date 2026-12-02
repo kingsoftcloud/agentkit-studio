@@ -71,7 +71,6 @@ export function createDeliveryPages({
     const [submittedId, setSubmittedId] = useState('');
     const [ksxcCredentials, setKsxcCredentials] = useState(emptyKsxcCredentials);
     const [ksxcCredentialRevision, setKsxcCredentialRevision] = useState(0);
-    const [releaseScopes, setReleaseScopes] = useState(null);
     // Polling every 5s must not re-render the page when nothing changed; React
     // state updates keep the list stable across refreshes of an idle deployment.
     const recordsSignature = useRef('');
@@ -83,10 +82,6 @@ export function createDeliveryPages({
     const updateTargets = existing.filter(record => !record.formalReleaseLogicalAgentId);
     const formalCandidate = formalReleaseLogicalAgentId && records.find(record => record.agentId === agentId
       && record.formalReleaseLogicalAgentId === formalReleaseLogicalAgentId && record.buildId === selectedBuild && record.state !== 'DELETED');
-    const releaseScopeKey = !deploymentsOnly && hostRemote.cloudReleaseHistory
-      ? JSON.stringify([...new Set(existing.filter(record => record.runtime === 'dsh-native' && record.deploymentType === 'ManagedRuntime'
-        && (!guidedId || record.buildId === selectedBuild))
-        .map(record => record.formalReleaseLogicalAgentId || record.cloudAgentId))].sort()) : '';
     const defaultTarget = (guidedId || requireTargetSelection) && updateTargets.length > 1 ? '' : updateTargets[0]?.id || 'new';
     const lockedTarget = guidedId && deploymentId;
     const deploymentTarget = formalReleaseLogicalAgentId ? 'new' : lockedTarget || (target === 'auto' ? deploymentId || defaultTarget : target);
@@ -121,19 +116,6 @@ export function createDeliveryPages({
     useEffect(() => { setPreview(null); setWpsLogin(null); setRequestKey(''); setError(''); }, [inputKey]);
     useEffect(() => { setKsxcCredentials(emptyKsxcCredentials()); }, [deploymentTarget]);
     useEffect(() => { setPage(1); }, [scope, showDeleted, agentId]);
-    useEffect(() => {
-      if (!releaseScopeKey || releaseScopeKey === '[]') return;
-      const controller = new AbortController();
-      Promise.all(JSON.parse(releaseScopeKey).map(async id => {
-        try {
-          const result = await hostRemote.cloudReleaseHistory(id, controller.signal);
-          return result?.agentId === id && result.routeSubmissionEnabled === true ? id : null;
-        } catch { return null; }
-      })).then(ids => {
-        if (!controller.signal.aborted) setReleaseScopes({ key: releaseScopeKey, ids: new Set(ids.filter(Boolean)) });
-      });
-      return () => controller.abort();
-    }, [releaseScopeKey]);
     useEffect(() => { onBusyChange?.(deploymentBusy); return () => onBusyChange?.(false); }, [deploymentBusy, onBusyChange]);
     useEffect(() => {
       onVerificationChange?.(verifiesBuild ? { guide: guidedId, buildId: selectedBuild, verified, record: observed } : null);
@@ -333,8 +315,7 @@ export function createDeliveryPages({
                   && record.runtime === 'dsh-native' && record.versionId && (!guidedId || record.buildId === selectedBuild)
                   ? h(DeploymentVerification, { key: JSON.stringify([record.id, record.versionId, record.buildId]), record, disabled: busy,
                     logicalAgentId: record.formalReleaseLogicalAgentId || record.cloudAgentId, onViewRelease,
-                    releaseSubmissionEnabled: !deploymentsOnly && releaseScopes?.key === releaseScopeKey
-                      && releaseScopes.ids.has(record.formalReleaseLogicalAgentId || record.cloudAgentId) }) : null,
+                    releaseSubmissionEnabled: !deploymentsOnly }) : null,
                 MoreMenu({ id: record.id, open: recordMenu === record.id, onToggle: () => setRecordMenu(recordMenu === record.id ? '' : record.id), onClose: () => setRecordMenu('') },
                   MenuAction({ 'aria-expanded': Boolean(details[record.id]), onClick: () => setDetails(previous => ({ ...previous, [record.id]: !previous[record.id] })) }, details[record.id] ? '收起详情' : '详情'),
                   record.state !== 'DELETED' ? h(Fragment, null,
