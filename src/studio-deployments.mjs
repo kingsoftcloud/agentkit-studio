@@ -728,20 +728,29 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
   async function readActiveReleaseDraft(cloudAgentId, scope, signal) {
     let release;
     try { ({ data: release } = await client.forAgent(cloudAgentId).getReleaseHead({ signal })); }
-    catch {
+    catch (error) {
       signal?.throwIfAborted();
+      if (error?.code === 'STUDIO_RELEASE_PROMOTION_PAUSED') {
+        throw portableError('AGENT_RESTORE_RELEASE_PAUSED', '云端灰度放量已暂停，恢复后可从当前发布版本恢复草稿');
+      }
+      throw restoreSourceUnavailable();
+    }
+    const promotionRevision = release?.PromotionRevision;
+    if (promotionRevision !== undefined && (!Number.isSafeInteger(promotionRevision) || promotionRevision < 0)) {
       throw restoreSourceUnavailable();
     }
     const candidate = await readReleaseRecoverableDraft({ release, cloudAgentId, accountId: scope.accountId, environment: scope.environment, build, signal });
     if (credentialScope((await configuration.resolve()).values) !== scope.credentialScope) throw restoreSourceUnavailable();
     signal?.throwIfAborted();
-    return candidate;
+    return { ...candidate, promotionRevision };
   }
   async function releaseDraftRestoreSource(cloudAgentId, signal) {
     const scope = await workbenchReleaseScope(signal, { forceRefresh: true });
     const candidate = await readActiveReleaseDraft(cloudAgentId, scope, signal);
     const source = { ...candidate.source, authorityScope: scope.authorityScope };
-    const proof = createHmac('sha256', previewKey).update(JSON.stringify([scope.credentialScope, source, candidate.definition.metadata.id])).digest('hex');
+    const proof = createHmac('sha256', previewKey).update(JSON.stringify([
+      scope.credentialScope, source, candidate.definition.metadata.id, candidate.promotionRevision,
+    ])).digest('hex');
     return { ...candidate, source, proof };
   }
   async function draftRestoreSource({ cloudAgentId, deploymentId, source }, signal, requireAuthoringBinding = false) {

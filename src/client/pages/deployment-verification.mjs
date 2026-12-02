@@ -91,6 +91,7 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
       try {
         const history = await hostRemote.cloudReleaseHistory(releaseAgentId, signal);
         if (history?.agentId !== releaseAgentId) return 'unavailable';
+        if (history.promotionPaused === true) return 'paused';
         return history.routeSubmissionEnabled === true ? 'available' : 'unsupported';
       } catch { return 'unavailable'; }
     }
@@ -247,6 +248,7 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
             loading ? Note({ role: 'status' }, '正在读取验证记录…') : null,
             !loading && cloudState === 'unavailable' ? Note({ tone: 'danger', role: 'status' }, '暂无法读取云端验证记录，请刷新后重试。') : null,
             !loading && releaseCapability === 'unavailable' ? Note({ tone: 'warn', role: 'status' }, '暂无法核对发布能力，请刷新记录后重试。') : null,
+            !loading && releaseCapability === 'paused' ? Note({ tone: 'warn', role: 'status' }, '云端灰度放量已暂停，恢复后可刷新记录并核对发布。') : null,
             !loading && cloudState === 'unsupported' && !error ? Note(null, record ? '当前环境的验证记录保存在本机。' : '当前环境尚未提供云端验证记录。') : null,
             !loading && !items.length && !error && cloudState !== 'unavailable' && (record || cloudState === 'available') ? Note(null, '暂无验证记录') : null,
             items.length ? h('ul', null, items.slice(0, 5).map(item => h('li', { key: item.id },

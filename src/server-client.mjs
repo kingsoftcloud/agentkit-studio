@@ -11,7 +11,8 @@ const API_VERSION = '2024-06-12';
 const RELEASE_CONFLICTS = new Set(['RELEASE_TOKEN_CONFLICT', 'RELEASE_GENERATION_CHANGED', 'RELEASE_ROUTE_PENDING',
   'RELEASE_ROUTE_UNCHANGED', 'RELEASE_TARGET_NOT_DISTINCT', 'RELEASE_VERIFICATION_REQUIRED', 'STUDIO_RELEASE_BASELINE_REQUIRED',
   'STUDIO_RELEASE_DEFINITION_MISMATCH', 'STUDIO_RELEASE_TARGET_CHANGED', 'STUDIO_RELEASE_TARGET_NOT_READY',
-  'RELEASE_CANARY_ACTIVE', 'STUDIO_RELEASE_ROUTE_UNAVAILABLE']);
+  'RELEASE_CANARY_ACTIVE', 'RELEASE_ATTEMPT_CHANGED', 'RELEASE_PROMOTION_CHANGED', 'RELEASE_PROMOTION_PAUSED',
+  'STUDIO_RELEASE_ROUTE_UNAVAILABLE']);
 
 const KSXC_WPS_FAILURES = new Map([
   ['KSXC_WPS_CONNECTION_REQUIRED', { status: 409, message: '请先在「设置 → KSXC → 托管 Agent」登录 WPS 企业账号。' }],
@@ -461,6 +462,11 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
             { status: response.status, requestId: String(envelope.RequestId || ''), action: name });
         }
         const status = !response.ok ? response.status : Number(envelope?.Code) || 502;
+        if (name === 'GetStudioReleaseHead' && status === 409
+          && [envelope.ReasonCode, envelope.Error?.Code, envelope.ResponseMetadata?.Error?.Code].includes('STUDIO_RELEASE_PROMOTION_PAUSED')) {
+          throw new AgentEngineError('STUDIO_RELEASE_PROMOTION_PAUSED', '云端灰度放量已暂停，恢复后可读取当前发布定义',
+            { status, requestId: String(envelope.RequestId || ''), action: name });
+        }
         if (releaseWrite && [409, 503].includes(status)) {
           const reason = [envelope.ReasonCode, envelope.Error?.Code, envelope.ResponseMetadata?.Error?.Code]
             .find(code => RELEASE_CONFLICTS.has(code));

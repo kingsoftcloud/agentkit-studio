@@ -25,11 +25,16 @@ function readTarget(row) {
 
 function readRelease(row) {
   const expectedGeneration = row?.ExpectedGeneration ?? row?.Generation - 1;
+  const promotionRevision = row?.PromotionRevision;
+  const expectedPromotionRevision = row?.ExpectedPromotionRevision ?? undefined;
+  const pausedAt = row?.PausedAt ?? null;
   const failed = row?.Status === 'failed';
   const validTimes = row?.Status === 'applied' ? isTimestamp(row.AppliedAt)
     : (row?.Status === 'pending' || failed) && row.AppliedAt == null;
   if (!isId(RELEASE_ID, row?.ReleaseId) || !Number.isSafeInteger(row?.Generation) || row.Generation < 1
     || !Number.isSafeInteger(expectedGeneration) || expectedGeneration < 0 || expectedGeneration >= row.Generation
+    || (promotionRevision !== undefined && (!Number.isSafeInteger(promotionRevision) || promotionRevision < 0))
+    || (expectedPromotionRevision !== undefined && (!Number.isSafeInteger(expectedPromotionRevision) || expectedPromotionRevision < 0))
     || !isTimestamp(row.CreatedAt)
     || !(row.CreatedBy == null || isId(TARGET_ID, row.CreatedBy))
     || !(row.BuildId == null || isId(BUILD_ID, row.BuildId))
@@ -50,8 +55,14 @@ function readRelease(row) {
       && target.versionId === candidate.versionId && target.manifestSha256 === candidate.manifestSha256)) {
     throw new Error('Invalid release weights');
   }
+  if ((promotionRevision > 0 && (row.Status !== 'applied' || targets.length !== 2))
+    || (pausedAt !== null && (!isTimestamp(pausedAt) || !(promotionRevision > 0)))) {
+    throw new Error('Invalid canary promotion state');
+  }
   return { id: row.ReleaseId, generation: row.Generation, expectedGeneration, status: row.Status, createdAt: row.CreatedAt,
     appliedAt: row.AppliedAt ?? null, createdBy: row.CreatedBy ?? null, buildId: row.BuildId ?? null,
+    ...(promotionRevision === undefined ? {} : { promotionRevision, pausedAt }),
+    ...(expectedPromotionRevision === undefined ? {} : { expectedPromotionRevision }),
     ...(failed ? { failedAt: row.FailedAt, failureCode: FENCED_RELEASE } : {}),
     verificationId: row.VerificationId ?? null, origin: row.Origin ?? null,
     rollbackToReleaseId: row.RollbackToReleaseId ?? null, candidate, targets };
@@ -84,6 +95,7 @@ export async function loadCloudReleaseHistory(client, deployments, cloudAgentId,
   signal?.throwIfAborted();
   return { agentId: cloudAgentId, environment: data.Environment, generation: data.Generation, releases,
     ...(latestAttempt === undefined ? {} : { latestAttemptGeneration: latestAttempt }),
+    ...(effective?.pausedAt ? { promotionPaused: true } : {}),
     ...(typeof data.RouteSubmissionEnabled === 'boolean' ? { routeSubmissionEnabled: data.RouteSubmissionEnabled } : {}),
     effectiveReleaseId: effective?.id ?? null, pendingReleaseId: pending?.id ?? null };
 }

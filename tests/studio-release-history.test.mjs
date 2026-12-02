@@ -107,3 +107,25 @@ test('a fenced failure stays in history while a new generation waits and the ori
   assert.match(markup, /发布失败[^]*失败时间[^]*计划流量分配/);
   assert.match(markup, /已全量/);
 });
+
+test('paused canary history retains the observed split and labels it without projecting a restore definition', async () => {
+  const paused = { ...pending, Status: 'applied', ExpectedGeneration: 1, AppliedAt: '2026-12-01T02:01:00Z',
+    PromotionRevision: 1, PausedAt: '2026-12-01T02:05:00Z', ExpectedPromotionRevision: 0 };
+  const data = { ...history, Generation: 2, LatestAttemptGeneration: 2, EffectiveReleaseId: paused.ReleaseId, PendingReleaseId: null,
+    Releases: [paused, applied] };
+  const { ok, value } = await route(data).get();
+  assert.equal(ok, true);
+  assert.equal(value.effectiveReleaseId, paused.ReleaseId);
+  assert.equal(value.promotionPaused, true);
+  assert.equal(value.releases[0].promotionRevision, 1);
+  assert.equal(value.releases[0].expectedPromotionRevision, 0);
+  const state = [{ cloudAgentId: base.AgentId, attempt: 0, value }, 0];
+  const Panel = createCloudReleaseHistory({
+    ui: { React: { createElement, useEffect() {}, useState: () => [state.shift()] }, EmptyState: 'div' },
+    hostRemote: {},
+  });
+  const markup = renderToStaticMarkup(Panel({ cloudAgentId: base.AgentId }));
+  assert.match(markup, /线上流量保持原分配[^]*已暂停放量[^]*30%[^]*70%/);
+  const badMetadata = await route({ ...data, Releases: [{ ...paused, PromotionRevision: 0 }, applied] }).get();
+  assert.equal(badMetadata.ok, false);
+});

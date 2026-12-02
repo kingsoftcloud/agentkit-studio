@@ -63,6 +63,9 @@ function setup({ first = false, attempts = false } = {}) {
       if (state.uncertain !== 'missing') state.pending = historyRow(target, id, generation,
         { status: 'pending', verification: state.uncertain === 'other-verification' ? otherVerification : verificationId,
           origin: state.uncertain === 'web' ? 'web' : 'studio', expected: attempts ? payload.ExpectedGeneration : undefined });
+      if (state.pending && payload.ExpectedPromotionRevision !== undefined) {
+        state.pending.ExpectedPromotionRevision = payload.ExpectedPromotionRevision;
+      }
       if (state.uncertain === 'fenced') {
         state.failed.push(historyRow(target, id, generation, { status: 'failed', verification: verificationId, expected: payload.ExpectedGeneration }));
         state.pending = null;
@@ -70,6 +73,7 @@ function setup({ first = false, attempts = false } = {}) {
       if (state.uncertain) throw Error('private ambiguous response');
       state.created = { Contract: statusContract, AccountId: identity.accountId, AgentId: logical, Environment: env, ReleaseId: id,
         VerificationId: verificationId, ExpectedGeneration: payload.ExpectedGeneration, Generation: generation,
+        ...(payload.ExpectedPromotionRevision === undefined ? {} : { ExpectedPromotionRevision: payload.ExpectedPromotionRevision }),
         RouteDigest: 'c'.repeat(64), Status: 'pending', Origin: 'studio', Targets: [{ ...target, Weight: 100 }] };
       return { data: state.created };
     },
@@ -248,4 +252,28 @@ test('a confirmed failure is read back by a fresh Host and retried only after re
   assert.notEqual(state.writes[0].payload.ClientToken, state.writes[1].payload.ClientToken);
   assert.deepEqual(await reopened.submitDeploymentRelease(request), pending);
   assert.equal(state.writes.length, 2);
+});
+
+test('an observed canary pause blocks promotion and a fresh preview binds the resumed control revision', async () => {
+  const { state, studio } = setup({ attempts: true });
+  state.effective = { ...historyRow(frozen, 'release-canary', 2, { origin: 'web', expected: 1 }),
+    PromotionRevision: 0, PausedAt: null, Targets: [{ ...frozen, Weight: 10 }, { ...stability, Weight: 90 }] };
+  const host = studio();
+  const before = await host.previewDeploymentRelease(input);
+  assert.equal(before.expectedPromotionRevision, 0);
+  state.effective = { ...state.effective, PromotionRevision: 1, PausedAt: '2026-12-02T02:00:00Z' };
+  await assert.rejects(host.previewDeploymentRelease(input), { code: 'STUDIO_RELEASE_PROMOTION_PAUSED' });
+  await assert.rejects(host.submitDeploymentRelease({ ...input, proof: before.proof }), { code: 'STUDIO_RELEASE_PREVIEW_CHANGED' });
+  state.effective = { ...state.effective, PromotionRevision: 2, PausedAt: null };
+  await assert.rejects(host.submitDeploymentRelease({ ...input, proof: before.proof }), { code: 'STUDIO_RELEASE_PREVIEW_CHANGED' });
+  assert.deepEqual(state.writes, []);
+  const resumed = await host.previewDeploymentRelease(input);
+  assert.equal(resumed.expectedGeneration, 2);
+  assert.equal(resumed.expectedPromotionRevision, 2);
+  const confirmation = { ...input, proof: resumed.proof };
+  const pending = await host.submitDeploymentRelease(confirmation);
+  assert.equal(state.writes[0].payload.ExpectedPromotionRevision, 2);
+  assert.deepEqual(await host.submitDeploymentRelease(confirmation), pending);
+  assert.deepEqual(await studio().previewDeploymentRelease(input), pending);
+  assert.equal(state.writes.length, 1);
 });

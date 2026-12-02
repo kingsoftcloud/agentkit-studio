@@ -16,6 +16,7 @@ const unavailable = () => portableError('STUDIO_RELEASE_SUBMISSION_UNAVAILABLE',
 const targetUnavailable = () => portableError('STUDIO_RELEASE_TARGET_UNAVAILABLE', '请刷新并选择已就绪、已通过云端验证的冻结版本');
 const previewChanged = () => portableError('STUDIO_RELEASE_PREVIEW_CHANGED', '发布范围、版本或流量状态已变化，请重新核对发布');
 const routePending = () => portableError('STUDIO_RELEASE_ROUTE_PENDING', '已有发布等待切流确认，请先查看发布记录');
+const promotionPaused = () => portableError('STUDIO_RELEASE_PROMOTION_PAUSED', '云端灰度放量已暂停，请在恢复后重新核对发布');
 const unconfirmed = () => portableError('STUDIO_RELEASE_UNCONFIRMED', '暂无法确认是否已受理发布，请刷新发布记录核对');
 const isId = (pattern, id) => typeof id === 'string' && pattern.test(id);
 const targetEquals = (a, b) => a?.agentId === b.agentId && a.runtimeId === b.runtimeId
@@ -44,6 +45,7 @@ function selectedRelease(history, matches, retryAfterReleaseId) {
 
 function assertNewRoute(history, target) {
   if (history.pendingReleaseId) throw routePending();
+  if (history.promotionPaused) throw promotionPaused();
   if (history.generation === 0 && target.agentId !== history.agentId) {
     throw portableError('STUDIO_RELEASE_BASELINE_REQUIRED', '请先登记当前线上版本，再发布独立候选版本');
   }
@@ -66,6 +68,7 @@ function outcomeFromResponse(response, scope, summary, target) {
   if (response?.Contract !== ROUTE_CONTRACT || response.AccountId !== scope.accountId || response.Environment !== scope.environment
     || response.AgentId !== summary.logicalAgentId || response.VerificationId !== summary.verificationId || response.Origin !== 'studio'
     || response.ExpectedGeneration !== summary.expectedGeneration || response.Generation !== summary.generation
+    || (response.ExpectedPromotionRevision ?? undefined) !== summary.expectedPromotionRevision
     || !isId(RELEASE_ID, response.ReleaseId) || !isId(SHA256, response.RouteDigest)
     || (response.Status !== 'pending' && response.Status !== 'applied') || response.RollbackToReleaseId != null
     || !Array.isArray(response.Targets) || response.Targets.length !== 1 || lane?.AgentId !== target.agentId
@@ -136,10 +139,13 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
 
     const matches = row => releaseMatches(row, target, verificationId, candidate.buildId, scope.userUuid);
     const existing = selectedRelease(history, matches, retryAfterReleaseId);
+    const expectedPromotionRevision = existing ? existing.expectedPromotionRevision
+      : history.releases.find(row => row.id === history.effectiveReleaseId)?.promotionRevision;
     const summary = { logicalAgentId: logicalId, candidateAgentId: target.agentId, deploymentId, buildId: candidate.buildId,
       versionId: target.versionId, manifestSha256: target.manifestSha256, environment: scope.environment, verificationId,
       expectedGeneration: existing?.expectedGeneration ?? history.generation,
       generation: existing?.generation ?? (history.latestAttemptGeneration ?? history.generation) + 1,
+      ...(expectedPromotionRevision === undefined ? {} : { expectedPromotionRevision }),
       weight: FULL_WEIGHT, ...(retryAfterReleaseId ? { retryAfterReleaseId } : {}) };
     if (!Number.isSafeInteger(summary.generation)) throw unavailable();
     const intent = JSON.stringify([scope.authorityScope, summary, target.runtimeId, definition.DefinitionSha256]);
@@ -170,6 +176,7 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
         ManifestSha256: target.manifestSha256, VerificationId: summary.verificationId, BuildId: definition.BuildId,
         DefinitionSha256: definition.DefinitionSha256, DefinitionJson: definition.DefinitionJson, ExpectedGeneration: summary.expectedGeneration,
         ...(history.latestAttemptGeneration === undefined ? {} : { ExpectedPreviousAttemptGeneration: summary.generation - 1 }),
+        ...(summary.expectedPromotionRevision === undefined ? {} : { ExpectedPromotionRevision: summary.expectedPromotionRevision }),
         Weight: FULL_WEIGHT, Origin: 'studio', ClientToken: 'studio-release-' + sha256(intent) }, { signal, releaseAuthority: scope }));
     } catch (error) { failure = error; }
     signal?.throwIfAborted();
@@ -178,8 +185,10 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
     const observed = await readHistory().catch(() => null);
     signal?.throwIfAborted();
     const reconciled = observed?.releases.find(row => row.generation === summary.generation && row.expectedGeneration === summary.expectedGeneration
+      && row.expectedPromotionRevision === summary.expectedPromotionRevision
       && (row.status === 'failed' || row.id === observed.pendingReleaseId || row.id === observed.effectiveReleaseId) && matches(row));
     if (reconciled && (!outcome || outcome.releaseId === reconciled.id)) return { ...summary, ...releaseOutcome(reconciled) };
+    if (failure?.code === 'RELEASE_PROMOTION_PAUSED') throw promotionPaused();
     if (failure?.code === 'STUDIO_RELEASE_PREVIEW_CHANGED' || failure?.status === 409) throw previewChanged();
     if (failure?.code === 'SERVER_ACTION_NOT_REGISTERED' || failure?.code === 'STUDIO_RELEASE_ROUTE_UNAVAILABLE') throw unavailable();
     throw unconfirmed();

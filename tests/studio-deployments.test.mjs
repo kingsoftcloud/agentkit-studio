@@ -328,7 +328,7 @@ test('an applied release restores one draft on a device without the deployment r
   const routes = createAgentRoutes({ agentStorePromise: Promise.resolve(store), deployments: async () => fresh });
   const payload = { cloudAgentId, source: 'release' };
   const head = { Contract: 'agentengine.studio-release-head/v1', AgentId: cloudAgentId, AccountId: '123', Environment: 'pre-online',
-    ReleaseId: 'release-one', Generation: 1, Status: 'applied', RuntimeId: 'runtime-test',
+    ReleaseId: 'release-one', Generation: 1, Status: 'applied', RuntimeId: 'runtime-test', PromotionRevision: 0,
     DefinitionFormat: 'agentkit.studio-release-definition/v1', Revision: 2, ...snapshot };
   for (const wrongHead of [
     { Status: 'pending' }, { AgentId: 'ar-another' }, { AccountId: 'foreign' }, { Environment: 'online' },
@@ -358,8 +358,13 @@ test('an applied release restores one draft on a device without the deployment r
   assert.equal(preview.value.authorityScope, undefined);
   assert.equal(JSON.stringify(preview).includes('Publish the frozen definition'), false);
   const request = { ...payload, proof: preview.value.proof };
+  f.control.releaseError = new AgentEngineError('STUDIO_RELEASE_PROMOTION_PAUSED', 'paused', { status: 409 });
+  assert.equal((await routes('agents/restore-preview', payload)).error.code, 'AGENT_RESTORE_RELEASE_PAUSED');
+  assert.equal((await routes('agents/restore-local', request)).error.code, 'AGENT_RESTORE_RELEASE_PAUSED');
+  f.control.releaseError = null;
   for (const drift of [
-    { ReleaseId: 'release-two', Generation: 2 }, { VersionId: 'v2' }, { ManifestSha256: 'c'.repeat(64) }, { BuildId: 'build_' + 'd'.repeat(20) },
+    { ReleaseId: 'release-two', Generation: 2 }, { VersionId: 'v2' }, { ManifestSha256: 'c'.repeat(64) },
+    { BuildId: 'build_' + 'd'.repeat(20) }, { PromotionRevision: 2 },
   ]) {
     f.control.releaseHead = { ...head, ...drift };
     assert.equal((await routes('agents/restore-local', request)).error.code, 'AGENT_RESTORE_SOURCE_CHANGED');
