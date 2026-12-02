@@ -9,11 +9,6 @@ const validVerification = id => /^verify_[a-f0-9]{32}$/.test(id || '');
 const withoutCredentials = ({ managedEnvironment, ...plan }) => plan;
 const intentFingerprint = ({ resourceCounts, ...plan }) => sha256(JSON.stringify(plan));
 
-export function deploymentIdForRequest(idempotencyKey) {
-  if (typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9._:-]{8,200}$/.test(idempotencyKey)) throw portableError('DEPLOYMENT_REQUEST_ID_REQUIRED', '部署需要独立的请求标识');
-  return `dep_${sha256(idempotencyKey).slice(0, 32)}`;
-}
-
 function removeLegacyCredentials(record) {
   record.plan = withoutCredentials(record.plan);
   for (const version of [record.activeVersion, record.rollout, ...(record.versions || []), ...(record.rolloutHistory || [])]) {
@@ -76,8 +71,9 @@ export function createDeploymentStore({ storeDir, clock = Date.now, fs = nodeFs 
   }
   async function create(plan, idempotencyKey) {
     await ready;
+    if (typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9._:-]{8,200}$/.test(idempotencyKey)) throw portableError('DEPLOYMENT_REQUEST_ID_REQUIRED', '部署需要独立的请求标识');
     plan = withoutCredentials(plan);
-    const id = deploymentIdForRequest(idempotencyKey), fingerprint = sha256(JSON.stringify(plan)), now = timestamp();
+    const id = `dep_${sha256(idempotencyKey).slice(0, 32)}`, fingerprint = sha256(JSON.stringify(plan)), now = timestamp();
     const record = { format: 'agentkit.deployment/v1', id, fingerprint, plan, state: 'PREPARED', createdAt: now, updatedAt: now,
       cloudAgentId: null, requestId: randomUUID(), events: [{ at: now, state: 'PREPARED' }] };
     const temporary = `${path(id)}.${randomUUID()}.tmp`;
@@ -117,30 +113,6 @@ export function createDeploymentStore({ storeDir, clock = Date.now, fs = nodeFs 
     if (!await get(id)) throw portableError('DEPLOYMENT_NOT_FOUND', '部署记录不存在');
     try { await durableWrite(`${path(id)}.${action}`, { at: timestamp() }); await syncDirectory(); return true; }
     catch (error) { if (error.code === 'EEXIST') return false; throw storageFailure(error, '写入', storeDir); }
-  }
-  async function canFenceCreate(id) {
-    let text;
-    try { text = await fs.readFile(`${path(id)}.create`, 'utf8'); }
-    catch (error) { if (error.code === 'ENOENT') return true; throw storageFailure(error, '读取', storeDir); }
-    try { return JSON.parse(text)?.kind === 'retry'; }
-    catch { return false; }
-  }
-  async function fenceCreateForRetry(id) {
-    const record = await get(id);
-    if (!record?.plan.formalReleaseLogicalAgentId || record.state !== 'FAILED' || record.cloudAgentId) return false;
-    const target = `${path(id)}.create`;
-    const temporary = `${target}.${randomUUID()}.tmp`;
-    // Use the same exclusive claim as cloud creation. An old runner and a
-    // confirmed retry cannot both win, even when they are separate processes.
-    try {
-      await durableWrite(temporary, { kind: 'retry', at: timestamp() });
-      await fs.link(temporary, target);
-      await syncDirectory();
-      return true;
-    } catch (error) {
-      if (error.code === 'EEXIST') return canFenceCreate(id);
-      throw storageFailure(error, '写入', storeDir);
-    } finally { await fs.rm(temporary, { force: true }); }
   }
   async function list() {
     await ready;
@@ -200,6 +172,5 @@ export function createDeploymentStore({ storeDir, clock = Date.now, fs = nodeFs 
     const attempts = await Promise.all(names.map(name => readVerification(deploymentId, name.slice(prefix.length, -'.intent'.length))));
     return attempts.filter(Boolean).sort((left, right) => right.intent.createdAt.localeCompare(left.intent.createdAt)).slice(0, 30);
   }
-  return { ready, preflight, create, get, update, claim, canFenceCreate, fenceCreateForRetry, list,
-    readVerification, beginVerification, finishVerification, listVerifications };
+  return { ready, preflight, create, get, update, claim, list, readVerification, beginVerification, finishVerification, listVerifications };
 }

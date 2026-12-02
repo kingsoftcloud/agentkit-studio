@@ -31,7 +31,8 @@ export function currentDeployment(record) {
   return record.activeVersion ? { ...record, plan: record.activeVersion.plan, source: record.activeVersion.source } : record;
 }
 export function deploymentVersions(record) {
-  return record.versions?.length ? record.versions : [{ id: 'initial', plan: record.plan, source: record.source, completedAt: record.createdAt }];
+  return record.versions?.length ? record.versions : [{ id: 'initial', plan: record.plan, source: record.source, completedAt: record.createdAt,
+    platformVersionId: record.platformVersionId, manifestSha256: record.manifestSha256 }];
 }
 export function deploymentVersionId(record) { return record.activeVersion?.id || 'initial'; }
 export function publicDeployment(record) {
@@ -40,10 +41,6 @@ export function publicDeployment(record) {
   const version = item => ({ id: item.id, buildId: item.plan.buildId, revision: item.plan.revision,
     imageVersion: item.plan.image.version, completedAt: item.completedAt });
   return { ...state, agentId: plan.agentId, agentName: plan.agentName, buildId: plan.buildId, bundleId: plan.bundleId,
-    ...(original.formalReleaseLogicalAgentId ? { formalReleaseLogicalAgentId: original.formalReleaseLogicalAgentId,
-      formalReleaseBaseId: original.formalReleaseBaseId, formalCandidateAttempt: original.formalCandidateAttempt ?? 0 } : {}),
-    ...(original.retryDeploymentId ? { retryDeploymentId: original.retryDeploymentId } : {}),
-    ...(original.rollbackToReleaseId ? { rollbackToReleaseId: original.rollbackToReleaseId } : {}),
     revision: plan.revision, runtime: plan.runtime, deploymentType: plan.deploymentType || 'Container', region: plan.region, environment: plan.environment,
     imageVersion: plan.image.version, imageDigest: plan.image.digest, resources: plan.resources,
     notices: plan.image.notices, identity: plan.identity, name: plan.name, status: record.state,
@@ -72,8 +69,7 @@ export function managedDeclaration(detail) {
 export function managedRuntimeReceipt(detail, plan) {
   const { deployment, runtime, manifest } = managedDeclaration(detail);
   if (runtime.Name !== plan.runtime || runtime.Version !== plan.runtimeVersion
-    || (runtime.ImageDigest || deployment.ArtifactPath) !== plan.image.image
-    || (plan.rollbackManifestSha256 && runtime.ManifestSha256 !== plan.rollbackManifestSha256)) return null;
+    || (runtime.ImageDigest || deployment.ArtifactPath) !== plan.image.image) return null;
   const receipt = { manifestSha256: runtime.ManifestSha256, runtimeVersion: runtime.Version };
   if (typeof manifest !== 'string') {
     // Platform builds that do not echo the declaration can only be matched by the

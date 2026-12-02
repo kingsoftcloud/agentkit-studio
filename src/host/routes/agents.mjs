@@ -7,7 +7,6 @@ import { ksxcAgentPreference } from '../services/ksxc.mjs';
 import { assertKsxcCatalogModel } from '../../providers/ksxc-runtime.mjs';
 import { createAgentWorkbench } from '../services/agent-workbench.mjs';
 import { createAgentAvatars } from '../services/agent-avatars.mjs';
-import { loadCloudReleaseComparison, loadCloudReleaseHistory } from '../services/studio-release-history.mjs';
 
 export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agentAvatarStore, studioBuildPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts }) {
     const workbench = createAgentWorkbench({ agentStorePromise, agentCatalogPromise, studioBuildPromise, deployments, serverClientPromise });
@@ -23,19 +22,13 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
             if (await store.get(localAgentId)) {
                 return { ok: false, error: { code: 'AGENT_RESTORE_DRAFT_EXISTS', message: '当前工作区已存在同一个 Agent 的草稿', details: { agentId: localAgentId } } };
             }
-            if (!commit) {
-                const { authorityScope: _, ...publicSource } = source;
-                return { ok: true, value: { ...publicSource, localAgentId, agentName, proof } };
-            }
+            if (!commit) return { ok: true, value: { ...source, localAgentId, agentName, proof } };
             if (proof !== payload.proof) return sourceChanged();
             const record = await store.restoreDraft(candidate, { signal });
-            return { ok: true, value: { localAgentId, cloudAgentId: source.cloudAgentId, revision: record.metadata.revision,
-                ...(source.type === 'release' ? { type: 'release', releaseId: source.releaseId, releaseGeneration: source.releaseGeneration }
-                    : { deploymentId: source.deploymentId }) } };
+            return { ok: true, value: { localAgentId, cloudAgentId: source.cloudAgentId, deploymentId: source.deploymentId, revision: record.metadata.revision } };
         } catch (error) {
             signal?.throwIfAborted();
-            if (commit && ['AGENT_RESTORE_SOURCE_UNAVAILABLE', 'AGENT_RESTORE_RELEASE_REQUIRED',
-                'AGENT_RESTORE_RELEASE_NOT_APPLIED', 'AGENT_RESTORE_RELEASE_UNSUPPORTED'].includes(error?.code)) return sourceChanged();
+            if (commit && error?.code === 'AGENT_RESTORE_SOURCE_UNAVAILABLE') return sourceChanged();
             const trusted = error?.code?.startsWith('AGENT_RESTORE_');
             return { ok: false, error: { code: trusted ? error.code : 'AGENT_RESTORE_FAILED',
                 message: trusted ? error.message : '本地草稿恢复未完成', ...(trusted && error.details ? { details: error.details } : {}) } };
@@ -45,27 +38,6 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
         const serverClient = await serverClientPromise;
         if (endpoint === 'agents/restore-preview') return restoreDraft(payload, signal, false);
         if (endpoint === 'agents/restore-local') return restoreDraft(payload, signal, true);
-        if (endpoint === 'agents/release-history') {
-            try {
-                const value = await loadCloudReleaseHistory(await deploymentClientPromise, await deployments(), payload?.cloudAgentId, signal);
-                return { ok: true, value };
-            } catch (error) {
-                signal?.throwIfAborted();
-                if (error?.code === 'SERVER_ACTION_NOT_REGISTERED') {
-                    return { ok: false, error: { code: 'CLOUD_RELEASE_HISTORY_UNSUPPORTED', message: '当前云端入口尚未提供发布记录' } };
-                }
-                return { ok: false, error: { code: 'CLOUD_RELEASE_HISTORY_UNAVAILABLE', message: '云端发布记录暂不可读取' } };
-            }
-        }
-        if (endpoint === 'agents/release-comparison') {
-            try {
-                const value = await loadCloudReleaseComparison(await deploymentClientPromise, await deployments(), payload ?? {}, signal);
-                return { ok: true, value };
-            } catch {
-                signal?.throwIfAborted();
-                return { ok: false, error: { code: 'CLOUD_RELEASE_COMPARISON_UNAVAILABLE', message: '云端发布变更暂不可读取' } };
-            }
-        }
         if (endpoint === 'agents/avatar-set') {
             if (!avatars) return { ok: false, error: { code: 'AGENT_AVATAR_UNAVAILABLE', message: '当前 Studio 不支持自定义头像' } };
             try {

@@ -8,13 +8,6 @@ import { createCloudEndpointPolicy } from './cloud-endpoints.mjs';
 import { ksxcChatFailure, KSXC_ORIGIN_CHANGE_FAILURE } from './ksxc-auth-env.mjs';
 
 const API_VERSION = '2024-06-12';
-const RELEASE_CONFLICTS = new Set(['RELEASE_TOKEN_CONFLICT', 'RELEASE_GENERATION_CHANGED', 'RELEASE_ROUTE_PENDING',
-  'RELEASE_ROUTE_UNCHANGED', 'RELEASE_TARGET_NOT_DISTINCT', 'RELEASE_VERIFICATION_REQUIRED', 'STUDIO_RELEASE_BASELINE_REQUIRED',
-  'STUDIO_RELEASE_DEFINITION_MISMATCH', 'STUDIO_RELEASE_TARGET_CHANGED', 'STUDIO_RELEASE_TARGET_NOT_READY',
-  'RELEASE_CANARY_ACTIVE', 'RELEASE_ATTEMPT_CHANGED', 'RELEASE_PROMOTION_CHANGED', 'RELEASE_PROMOTION_PAUSED',
-  'RELEASE_ROLLBACK_NOT_APPLIED', 'RELEASE_ROLLBACK_TARGET_MISMATCH', 'RELEASE_ROLLBACK_DEFINITION_MISMATCH',
-  'STUDIO_RELEASE_ROLLBACK_IMAGE_MISMATCH',
-  'STUDIO_RELEASE_ROUTE_UNAVAILABLE']);
 
 const KSXC_WPS_FAILURES = new Map([
   ['KSXC_WPS_CONNECTION_REQUIRED', { status: 409, message: '请先在「设置 → KSXC → 托管 Agent」登录 WPS 企业账号。' }],
@@ -31,7 +24,7 @@ export class AgentEngineError extends Error {
 
 const SERVER_ACTIONS = new Set([
   'ListStudioTemplates', 'GetStudioTemplate', 'GetStudioTemplateDownload', 'GetStudioTemplateCatalogCapabilities',
-  'ListAgents', 'GetAgent', 'UpdateAgent', 'CreateSession', 'ListKnowledgeBases', 'ListMemoryInstances', 'ListMCPs',
+  'ListAgents', 'GetAgent', 'UpdateAgent', 'ListVersions', 'CreateSession', 'ListKnowledgeBases', 'ListMemoryInstances', 'ListMCPs',
   'GetMCP', 'CreateMCP', 'UpdateMCP', 'DeleteMCP', 'RetrieveKnowledge',
   'QueryMemorySdk', 'CreateMemorySdk', 'ListMemories', 'UpdateMemory', 'DeleteMemory',
   'ListSkillWorkspaces', 'ListAgentModels', 'ListSessions', 'GetSession',
@@ -112,6 +105,9 @@ function normalizeAgent(item = {}) {
   const managedRuntime = String(deployment.DeploymentType || deployment.deploymentType || item.DeploymentType || item.deploymentType || '').toLowerCase() === 'managedruntime';
   const status = String(metadata.status || '').toUpperCase();
   const available = ['RUNNING', 'UPDATING', 'READY', 'AVAILABLE'].includes(status);
+  const state = item.DeploymentState;
+  const observedVersionId = state?.Ready === true && state.DesiredVersionId === state.ObservedVersionId
+    && typeof state.ObservedVersionId === 'string' ? state.ObservedVersionId : null;
   const systemPrompt = item.SystemPrompt ?? item.systemPrompt ?? deployment.SystemPrompt ?? deployment.systemPrompt;
   const spec = { runtime: { type: runtimeType }, bindings: { plugins } };
   if (typeof systemPrompt === 'string') spec.instructions = { system: systemPrompt };
@@ -121,7 +117,7 @@ function normalizeAgent(item = {}) {
     framework: basic.Framework || basic.framework || item.Framework || item.framework,
     region: basic.Region || basic.region || item.Region || item.region,
     metadata: { ...metadata, local: false }, spec,
-    deployment: { ...deployment, ...(managedRuntime ? { state: status, available } : {}) }, builds: Array.isArray(item.Builds || item.builds) ? (item.Builds || item.builds) : [],
+    deployment: { ...deployment, ...(managedRuntime ? { state: status, available, observedVersionId } : {}) }, builds: Array.isArray(item.Builds || item.builds) ? (item.Builds || item.builds) : [],
     managedRuntime,
     source: managedRuntime ? 'agentengine-managed-runtime' : 'agentengine-server',
   };
@@ -201,12 +197,10 @@ export function createAicpResourceClient({ origin, trafficSource = 'agentkit', .
  */
 export function createAgentEngineDeploymentClient(options) {
   const { action, inspectIdentity } = createClient(options, new Set([
-    'CreateAgentProduct', 'UploadCode', 'GetPresignedUrl', 'GetAgent', 'UpdateAgent',
+    'CreateAgentProduct', 'UploadCode', 'GetPresignedUrl', 'GetAgent', 'UpdateAgent', 'RollbackVersion',
     'ListInstances', 'GetAgentLogs', 'DeleteAgent', 'GetClientBootstrapConfig', 'ListAgents',
     'ListAgentSchedules', 'GetAgentSchedule', 'ListAgentScheduleOccurrences',
     'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule',
-    'ListDeploymentVerifications', 'CreateDeploymentVerification',
-    'GetStudioReleaseHead', 'GetStudioRollbackSource', 'ListStudioReleases', 'GetStudioReleaseComparison', 'CreateStudioRelease',
   ]));
   return {
     inspectIdentity,
@@ -229,19 +223,9 @@ export function createAgentEngineDeploymentClient(options) {
       return {
         get: (payload, request) => scoped('GetAgent', payload, request),
         update: (payload, request) => scoped('UpdateAgent', payload, request),
+        rollbackVersion: (payload, request) => scoped('RollbackVersion', payload, request),
         instances: (payload, request) => scoped('ListInstances', payload, request),
         logs: (payload, request) => scoped('GetAgentLogs', payload, request),
-        getReleaseHead: request => scoped('GetStudioReleaseHead', {}, request),
-        getRollbackSource: (releaseId, { includeFrozenBuild, ...request } = {}) => scoped('GetStudioRollbackSource', {
-          ReleaseId: releaseId, ...(includeFrozenBuild === true ? { IncludeFrozenBuild: true } : {}),
-        }, request),
-        listReleases: request => scoped('ListStudioReleases', { Limit: 30 }, request),
-        getReleaseComparison: (releaseId, request) => scoped('GetStudioReleaseComparison', { ReleaseId: releaseId }, request),
-        createRelease: (payload, request) => scoped('CreateStudioRelease', payload, request),
-        verifications: {
-          list: request => scoped('ListDeploymentVerifications', { Limit: 30 }, request),
-          create: (payload, request) => scoped('CreateDeploymentVerification', payload, request),
-        },
         schedules: {
           list: request => scoped('ListAgentSchedules', {}, request),
           get: (taskId, request) => scoped('GetAgentSchedule', { TaskId: taskId }, request),
@@ -347,20 +331,13 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
   }
 
   const action = (name, payload, options) => performAction(name, payload, options);
-  async function performAction(name, payload = {}, { signal, apiVersion = API_VERSION, requestId = randomUUID(), templateEnvironment, preserveEnvelope = false, releaseAuthority } = {}, fixedConfiguration) {
+  async function performAction(name, payload = {}, { signal, apiVersion = API_VERSION, requestId = randomUUID(), templateEnvironment, preserveEnvelope = false } = {}, fixedConfiguration) {
     if (!/^[A-Z][A-Za-z0-9]+$/.test(name)) throw new AgentEngineError('INVALID_ACTION', '无效 Server Action');
     if (!allowedActions.has(name)) throw new AgentEngineError('ACTION_NOT_ALLOWED', `Studio 当前不开放 ${name}`);
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId)) throw new AgentEngineError('INVALID_REQUEST_ID', '请求 ID 必须是 UUID');
-    const releaseWrite = name === 'CreateStudioRelease';
-    const scopedStudioAction = releaseWrite || ['ListDeploymentVerifications', 'CreateDeploymentVerification', 'GetStudioReleaseHead',
-      'GetStudioRollbackSource', 'ListStudioReleases', 'GetStudioReleaseComparison'].includes(name);
-    const actionTimeoutMs = name === 'CreateDeploymentVerification' ? Math.max(timeoutMs, 90_000) : timeoutMs;
     const resolved = fixedConfiguration ?? await configuration.resolve();
     if (templateEnvironment !== undefined && (!['pre-online','online'].includes(templateEnvironment) || !['ListStudioTemplates','GetStudioTemplate','GetStudioTemplateDownload','GetStudioTemplateCatalogCapabilities'].includes(name))) throw new AgentEngineError('INVALID_TEMPLATE_ENVIRONMENT', '模板环境仅可用于模板读取接口');
     const values = templateEnvironment ? {...resolved.values, cloudRegion:templateEnvironment==='online'?'cn-beijing-6':templateEnvironment, cloudCustomSource:templateEnvironment==='pre-online'?'pre':''} : resolved.values;
-    const scopeChanged = () => new AgentEngineError('STUDIO_RELEASE_PREVIEW_CHANGED', '发布账号或云端范围已变化，请重新核对发布', { action: name });
-    if (releaseWrite && (!releaseAuthority?.accountId || !releaseAuthority.userUuid
-      || !releaseAuthority.matchesConfiguration?.(values))) throw scopeChanged();
     const base = resolveBase(values);
     const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname);
     // The official inner AICP endpoint is HTTP, also used by the explicit
@@ -374,7 +351,6 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     }
     const requestAgainst = async (requestBase, allowInnerFallback = true) => {
       const kop = endpoints.isKop(requestBase) || Boolean(resourceOrigin && requestBase.origin === resourceOrigin.origin);
-      if (releaseWrite && (!kop || !deploymentIdentity)) throw scopeChanged();
       // `pre-online` is a logical environment, not a signing region: KOP and
       // AWS4 require a real region (cn-beijing-6) plus the X-KSC-CUSTOM-SOURCE
       // marker. Signing with the literal value makes KOP reject the request.
@@ -397,10 +373,9 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       const url = new URL(kop ? `/?Action=${name}&Version=${apiVersion}` : `/agentengine/api/v1/${name}`, requestBase);
       if (kop) {
         if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在模型与凭证中配置云端 AK/SK');
-        if (deploymentIdentity && (scopedStudioAction || ['CreateAgentProduct', 'UpdateAgent', 'DeleteAgent', 'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule'].includes(name))) {
+        if (deploymentIdentity && ['CreateAgentProduct', 'UpdateAgent', 'RollbackVersion', 'DeleteAgent', 'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule'].includes(name)) {
           const identity = await deploymentIdentity.resolve({ ...values, cloudServerUrl: values.cloudServerUrl || serverUrl }, { signal });
-          if (releaseWrite && (identity.accountId !== releaseAuthority.accountId || identity.userUuid !== releaseAuthority.userUuid)) throw scopeChanged();
-          if ((scopedStudioAction || name === 'CreateAgentProduct' || name.includes('Schedule')) && identity.kind !== 'subaccount') {
+          if ((name === 'CreateAgentProduct' || name.includes('Schedule')) && identity.kind !== 'subaccount') {
             throw new AgentEngineError('CLOUD_SUBACCOUNT_REQUIRED', '云端创建需要已核验的子账号 AK/SK；不会使用主账号创建资源');
           }
           if (identity.userUuid) headers['X-Ksc-User-uuid'] = identity.userUuid;
@@ -432,7 +407,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       let response;
       try {
         response = await fetchImpl(url, { method: 'POST', headers, body, redirect: 'error',
-          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(actionTimeoutMs)]) : AbortSignal.timeout(actionTimeoutMs) });
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) });
       } catch {
         throw new AgentEngineError(signal?.aborted ? 'REQUEST_CANCELLED' : 'SERVER_UNAVAILABLE',
           signal?.aborted ? '请求已取消' : 'Server 请求未完成，请检查连接；写请求不会自动重试', { action: name });
@@ -469,31 +444,11 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
             { status: response.status, requestId: String(envelope.RequestId || ''), action: name });
         }
         const status = !response.ok ? response.status : Number(envelope?.Code) || 502;
-        if (name === 'GetStudioReleaseHead' && status === 409
-          && [envelope.ReasonCode, envelope.Error?.Code, envelope.ResponseMetadata?.Error?.Code].includes('STUDIO_RELEASE_PROMOTION_PAUSED')) {
-          throw new AgentEngineError('STUDIO_RELEASE_PROMOTION_PAUSED', '云端灰度放量已暂停，恢复后可读取当前发布定义',
+        if ((name === 'RollbackVersion' || (name === 'UpdateAgent' && payload.DeploymentType === 'ManagedRuntime'))
+          && payload.ExpectedVersionId && status === 409
+          && [envelope.Data?.Error?.Code, envelope.Error?.Code, envelope.ResponseMetadata?.Error?.Code].includes('VERSION_CONFLICT')) {
+          throw new AgentEngineError('DEPLOYMENT_PREVIEW_STALE', '云端运行版本已变化，请重新检查部署',
             { status, requestId: String(envelope.RequestId || ''), action: name });
-        }
-        if (releaseWrite && [409, 503].includes(status)) {
-          const reason = [envelope.ReasonCode, envelope.Error?.Code, envelope.ResponseMetadata?.Error?.Code]
-            .find(code => RELEASE_CONFLICTS.has(code));
-          if (reason) throw new AgentEngineError(reason, '云端未接受这次发布，请重新核对发布状态',
-            { status, requestId: String(envelope.RequestId || ''), action: name });
-        }
-        if (name === 'CreateDeploymentVerification' && status === 409
-          && [envelope.ReasonCode, envelope.Error?.Code, envelope.ResponseMetadata?.Error?.Code].includes('DEPLOYMENT_VERIFICATION_TARGET_CHANGED')) {
-          throw new AgentEngineError('DEPLOYMENT_VERIFICATION_TARGET_CHANGED', '目标部署版本已变化，请刷新后重新验证',
-            { status, requestId: String(envelope.RequestId || ''), action: name });
-        }
-        if (name === 'UpdateAgent' && payload.DeploymentType === 'ManagedRuntime' && payload.ExpectedVersionId && status === 409) {
-          const reasons = [envelope.Data?.Error?.Code, envelope.Error?.Code, envelope.ResponseMetadata?.Error?.Code];
-          const details = { status, requestId: String(envelope.RequestId || ''), action: name };
-          if (reasons.includes('VERSION_CONFLICT')) {
-            throw new AgentEngineError('DEPLOYMENT_PREVIEW_STALE', '云端运行版本已变化，请重新检查部署', details);
-          }
-          if (reasons.includes('STUDIO_RELEASE_TARGET_IN_USE')) {
-            throw new AgentEngineError('DEPLOYMENT_UPDATE_RELEASE_MANAGED', '该 Agent 属于已生效或待切流的发布，请通过发布入口交付', details);
-          }
         }
         if (name === 'UpdateAgent' && status === KSXC_ORIGIN_CHANGE_FAILURE.status
           && [envelope?.ReasonCode, envelope?.Message, envelope?.Error?.Code].includes(KSXC_ORIGIN_CHANGE_FAILURE.code)) {

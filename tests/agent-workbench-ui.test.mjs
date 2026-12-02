@@ -17,7 +17,7 @@ const targetB = { id: 'dep_b', agentId: localId, cloudAgentId: 'ar-cloud-b', env
 const cloud = target => ({ metadata: { id: target.cloudAgentId, name: '云端工单助手', revision: 1, status: 'RUNNING' }, spec: { runtime: { type: 'codex' } } });
 const frozen = { metadata: { id: localId, revision: 2 }, spec: { instructions: { system: '冻结版本文本' } } };
 
-function harness(initialAgent, agentWorkbench, extraProps, hostMethods = {}) {
+function harness(initialAgent, agentWorkbench, extraProps) {
   const state = [];
   const effects = [];
   const pendingEffects = [];
@@ -46,7 +46,7 @@ function harness(initialAgent, agentWorkbench, extraProps, hostMethods = {}) {
   const Page = createAgentWorkbenchPage({
     ui: { React: { createElement, useEffect, useMemo: factory => factory(), useRef: value => useState({ current: value })[0], useState }, EmptyState: 'empty', StudioSubnav: 'nav', StudioPageTabs: 'tabs',
       DeliveryPage: 'delivery', ObservabilityPage: 'observability', AutomationPage: 'automation', ResourceDialog: 'dialog', RUNTIME_LABELS: {}, DEPLOYMENT_LABELS: {} },
-    window: {}, hostRemote: { agentWorkbench, ...hostMethods },
+    window: {}, hostRemote: { agentWorkbench },
     actions: { bindAgent: async args => calls.bound.push(args) },
   });
   async function settle() {
@@ -158,192 +158,6 @@ test('an existing target needs explicit selection and acknowledgement, and the g
   assert.deepEqual(ui.find('delivery').props.focus, focus);
 });
 
-test('a formal delivery keeps the logical publish target and never selects its active instance for update', async () => {
-  const stable = { ...targetA, runtime: 'dsh-native', deploymentType: 'ManagedRuntime', state: 'READY' };
-  const candidate = { ...targetB, formalReleaseLogicalAgentId: stable.cloudAgentId };
-  const publicReads = [];
-  const ui = harness(local, async () => ({ localAgent: local, deployments: [stable, candidate], cloudStatus: 'available' }), null, {
-    cloudReleaseHistory: async id => { publicReads.push(id); return { agentId: id, environment: stable.environment, routeSubmissionEnabled: true, effectiveReleaseId: 'rel-active' }; },
-  });
-  await ui.settle();
-  ui.button('部署到云端').props.onClick();
-  await ui.settle();
-  assert.deepEqual(publicReads, [stable.cloudAgentId]);
-  assert.equal(ui.selector('交付目标').props.value, stable.id);
-  assert.ok(ui.text('我确认部署独立候选实例'));
-  ui.nodes().find(node => node.type === 'input' && node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
-  await ui.settle();
-  ui.button('开始交付').props.onClick();
-  await ui.settle();
-  const { focus } = ui.find('delivery').props;
-  assert.equal(focus.formalReleaseLogicalAgentId, stable.cloudAgentId);
-  assert.equal(focus.deploymentId, undefined);
-});
-
-test('an unavailable route check does not offer an in-place update to a formal release target', async () => {
-  const stable = { ...targetA, runtime: 'dsh-native', deploymentType: 'ManagedRuntime', state: 'READY' };
-  let readRelease = async () => { throw new Error('temporary outage'); };
-  const ui = harness(local, async () => ({ localAgent: local, deployments: [stable], cloudStatus: 'available' }), null, {
-    cloudReleaseHistory: () => readRelease(),
-  });
-  await ui.settle();
-  ui.button('部署到云端').props.onClick();
-  await ui.settle();
-  const checkbox = () => ui.nodes().find(node => node.type === 'input' && node.props.type === 'checkbox');
-  assert.equal(checkbox(), undefined);
-  assert.equal(ui.button('开始交付').props.disabled, true);
-
-  readRelease = async () => ({ agentId: stable.cloudAgentId, environment: stable.environment, routeSubmissionEnabled: false,
-    effectiveReleaseId: 'rel-active', pendingReleaseId: null });
-  ui.button('重新核对发布状态').props.onClick();
-  await ui.settle();
-  assert.equal(checkbox(), undefined);
-  assert.equal(ui.button('开始交付').props.disabled, true);
-
-  readRelease = async () => ({ agentId: stable.cloudAgentId, environment: stable.environment, routeSubmissionEnabled: true,
-    effectiveReleaseId: 'rel-active', pendingReleaseId: null });
-  ui.button('重新核对发布状态').props.onClick();
-  await ui.settle();
-  assert.equal(ui.button('开始交付').props.disabled, true);
-  checkbox().props.onChange({ target: { checked: true } });
-  await ui.settle();
-  ui.button('开始交付').props.onClick();
-  await ui.settle();
-  assert.equal(ui.find('delivery').props.focus.formalReleaseLogicalAgentId, stable.cloudAgentId);
-  assert.equal(ui.find('delivery').props.focus.deploymentId, undefined);
-});
-
-test('an older endpoint without release history keeps the checked in-place update path', async () => {
-  const target = { ...targetA, runtime: 'dsh-native', deploymentType: 'ManagedRuntime', state: 'READY' };
-  const ui = harness(local, async () => ({ localAgent: local, deployments: [target], cloudStatus: 'available' }), null, {
-    cloudReleaseHistory: async () => { throw Object.assign(new Error('Missing Action'), { code: 'CLOUD_RELEASE_HISTORY_UNSUPPORTED' }); },
-  });
-  await ui.settle();
-  ui.button('部署到云端').props.onClick();
-  await ui.settle();
-  assert.ok(ui.text('我已知晓会更新所选实例'));
-  ui.nodes().find(node => node.type === 'input' && node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
-  await ui.settle();
-  ui.button('开始交付').props.onClick();
-  await ui.settle();
-  assert.equal(ui.find('delivery').props.focus.deploymentId, target.id);
-});
-
-const restoredAgent = { ...local, spec: { ...local.spec, runtime: { type: 'dsh-native' } },
-  metadata: { ...local.metadata, restoreSource: { type: 'release', cloudAgentId: targetA.cloudAgentId,
-    environment: 'pre-online', releaseId: 'rel-restored', authorityScope: 'a'.repeat(64) } } };
-const restoredCloud = { ...cloud(targetA), spec: { runtime: { type: 'dsh-native' } }, managedRuntime: true };
-const restoredReleaseTarget = { cloudAgentId: targetA.cloudAgentId, environment: 'pre-online' };
-const currentRestoredHistory = { agentId: targetA.cloudAgentId, environment: 'pre-online',
-  routeSubmissionEnabled: true, effectiveReleaseId: 'rel-effective', releases: [] };
-const emptyAction = (ui, label) => ui.find('empty').props.action.children.find(node => node?.children?.includes(label));
-
-test('the publish tab of a freshly restored draft requires confirmation of its original logical Agent', async () => {
-  const workbenchReads = [];
-  const releaseReads = [];
-  const candidate = { ...targetB, formalReleaseLogicalAgentId: restoredReleaseTarget.cloudAgentId };
-  const ui = harness(restoredAgent, async input => {
-    workbenchReads.push(input);
-    return { localAgent: restoredAgent, cloudAgent: restoredCloud, cloudStatus: 'available', deployments: [], restoredReleaseTarget };
-  }, { initialTab: 'delivery' }, {
-    cloudReleaseHistory: async id => { releaseReads.push(id); return currentRestoredHistory; },
-    previewDeploymentRelease: async () => { throw Error('release must remain an explicit next step'); },
-  });
-  await ui.settle();
-  assert.equal(ui.find('delivery'), undefined);
-  assert.deepEqual(releaseReads, []);
-  emptyAction(ui, '核对发布目标').props.onClick();
-  await ui.settle();
-  assert.deepEqual(releaseReads, [restoredReleaseTarget.cloudAgentId]);
-  assert.equal(ui.selector('交付目标'), undefined);
-  assert.ok(ui.text('原云端 Agent'));
-  assert.ok(ui.text(restoredReleaseTarget.cloudAgentId));
-  assert.ok(ui.button('开始交付').props.disabled);
-  ui.nodes().find(node => node.type === 'input' && node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
-  await ui.settle();
-  ui.button('开始交付').props.onClick();
-  await ui.settle();
-  const delivery = ui.find('delivery').props;
-  assert.equal(delivery.focus.agentId, localId);
-  assert.equal(delivery.focus.formalReleaseLogicalAgentId, restoredReleaseTarget.cloudAgentId);
-  assert.equal(delivery.focus.deploymentId, undefined);
-  assert.equal(delivery.focus.buildId, 'build_current');
-  delivery.onViewRelease(candidate, { releaseId: 'rel-next', logicalAgentId: 'ar-wrong', candidateAgentId: candidate.cloudAgentId });
-  await ui.settle();
-  assert.deepEqual(workbenchReads, [{ agentId: localId }]);
-  delivery.onViewRelease(candidate, {
-    releaseId: 'rel-next', logicalAgentId: restoredReleaseTarget.cloudAgentId, candidateAgentId: candidate.cloudAgentId,
-  });
-  await ui.settle();
-  assert.deepEqual(workbenchReads.at(-1), { agentId: restoredReleaseTarget.cloudAgentId });
-  assert.equal(ui.nodes().find(node => node.props.ariaLabel === '云端版本管理').props.value, 'releases');
-});
-
-test('restored drafts keep their identity when the Host can no longer confirm the original Agent', async () => {
-  let available = false;
-  const ui = harness(restoredAgent, async () => ({
-    localAgent: restoredAgent, cloudStatus: available ? 'available' : 'not-linked', deployments: [],
-    ...(available ? { cloudAgent: restoredCloud, restoredReleaseTarget } : {}),
-  }), { initialTab: 'delivery' }, { cloudReleaseHistory: async () => currentRestoredHistory });
-  await ui.settle();
-  assert.equal(ui.find('delivery'), undefined);
-  assert.equal(ui.find('empty').props.title, '暂无法核对原云端 Agent');
-  assert.equal(ui.find('empty').props.action.children[0], '重新核对');
-  assert.equal(ui.button('开始交付'), undefined);
-  available = true;
-  ui.find('empty').props.action.props.onClick();
-  await ui.settle();
-  assert.equal(ui.find('delivery'), undefined);
-  assert.ok(emptyAction(ui, '核对发布目标'));
-});
-
-test('a mismatched scope and an existing pending Release block restored delivery without a fallback', async () => {
-  let history = { ...currentRestoredHistory, environment: 'online' };
-  const reads = [];
-  const ui = harness(restoredAgent, async input => {
-    reads.push(input);
-    return { localAgent: restoredAgent, cloudAgent: restoredCloud, cloudStatus: 'available', deployments: [], restoredReleaseTarget };
-  }, { initialTab: 'delivery' }, { cloudReleaseHistory: async () => history });
-  await ui.settle();
-  emptyAction(ui, '核对发布目标').props.onClick();
-  await ui.settle();
-  assert.ok(ui.button('开始交付').props.disabled);
-  assert.ok(ui.text('当前无法确认原 Agent 可接收正式发布。请重新核对发布状态。'));
-  history = { ...currentRestoredHistory, pendingReleaseId: 'rel-pending' };
-  ui.button('重新核对发布状态').props.onClick();
-  await ui.settle();
-  assert.ok(ui.button('开始交付').props.disabled);
-  assert.ok(ui.text('该 Agent 有一条发布等待切流，请先查看发布记录。'));
-  assert.equal(ui.find('delivery'), undefined);
-  ui.button('查看云端发布记录').props.onClick();
-  await ui.settle();
-  assert.deepEqual(reads.at(-1), { agentId: restoredReleaseTarget.cloudAgentId });
-  assert.equal(ui.nodes().find(node => node.props.ariaLabel === '云端版本管理').props.value, 'releases');
-});
-
-test('saving a restored draft reopens the formal route for its exact revision with only candidate receipts', async () => {
-  const saved = { ...restoredAgent, builds: [], metadata: { ...restoredAgent.metadata, revision: 4 } };
-  const request = { agentId: localId, revision: 4 };
-  const candidate = { ...targetB, formalReleaseLogicalAgentId: restoredReleaseTarget.cloudAgentId };
-  const consumed = [];
-  const ui = harness(restoredAgent, async () => ({
-    localAgent: saved, cloudAgent: restoredCloud, cloudStatus: 'available', deployments: [candidate], restoredReleaseTarget,
-  }), { deliveryAfterSave: request, onDeliveryAfterSaveConsumed: value => consumed.push(value) },
-  { cloudReleaseHistory: async () => currentRestoredHistory });
-  await ui.settle();
-  assert.deepEqual(consumed, [request]);
-  assert.ok(ui.button('开始交付').props.disabled);
-  assert.equal(ui.find('delivery'), undefined);
-  ui.nodes().find(node => node.type === 'input' && node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
-  await ui.settle();
-  ui.button('开始交付').props.onClick();
-  await ui.settle();
-  const { focus } = ui.find('delivery').props;
-  assert.equal(focus.formalReleaseLogicalAgentId, restoredReleaseTarget.cloudAgentId);
-  assert.equal(focus.deploymentId, undefined);
-  assert.equal(focus.startBuild.revision, 4);
-});
-
 test('save and deploy starts the exact saved revision after reading it from the Host', async () => {
   const saved = { ...local, builds: [], metadata: { ...local.metadata, revision: 4 } };
   const request = { agentId: localId, revision: 4 };
@@ -395,6 +209,11 @@ test('switching cloud targets suppresses the previous target and focuses the exa
     { tab: 'observability', agentId: targetB.cloudAgentId, section: 'observe', source: 'cloud' });
   ui.changeTab('versions');
   await ui.settle();
+  const versions = ui.nodes().find(node => node.props.ariaLabel === '云端版本管理');
+  assert.equal(versions.props.value, 'platform');
+  assert.equal(ui.find('delivery'), undefined);
+  versions.props.onChange('deployments');
+  await ui.settle();
   assert.deepEqual(ui.find('delivery').props, { embedded: true, mode: 'deployments', focus: {
     tab: 'delivery', agentId: localId, section: 'deploy', deploymentId: targetB.id, buildId: targetB.buildId,
   } });
@@ -402,103 +221,6 @@ test('switching cloud targets suppresses the previous target and focuses the exa
   await ui.settle();
   assert.ok(ui.text('当前云端定义'));
   assert.equal(ui.find('delivery'), undefined);
-});
-
-test('cloud version management exposes business evidence even with no local deployment receipt', async () => {
-  const agent = { ...cloud(targetA), managedRuntime: true, spec: { runtime: { type: 'dsh-native' } } };
-  const ui = harness(agent, async () => ({ deployments: [], cloudAgent: agent, cloudStatus: 'available' }),
-    { initialTab: 'versions' }, { cloudDeploymentVerifications: async () => { throw Error('must wait for explicit open'); } });
-  await ui.settle();
-  assert.equal(ui.find('delivery'), undefined);
-  const empty = ui.nodes().find(node => node.props.title === '暂无可读取的 Studio 部署版本');
-  assert.equal(empty.props.action.props.cloudAgentId, targetA.cloudAgentId);
-  assert.equal(empty.props.action.props.record, undefined);
-});
-
-test('cloud-only version management prioritizes release records and retains deployment and revision views', async () => {
-  const agent = { ...cloud(targetA), managedRuntime: true, spec: { runtime: { type: 'dsh-native' } } };
-  const ui = harness(agent, async () => ({ deployments: [], cloudAgent: agent, cloudStatus: 'available' }),
-    { initialTab: 'versions' }, { cloudReleaseHistory: async () => ({ releases: [] }) });
-  await ui.settle();
-  const versionSwitch = () => ui.nodes().find(node => node.props.ariaLabel === '云端版本管理');
-  assert.deepEqual(versionSwitch().props.items.map(item => item.label), ['发布记录', '部署记录', '版本信息']);
-  assert.equal(versionSwitch().props.value, 'releases');
-  assert.ok(ui.text('正在读取云端发布记录…'));
-  versionSwitch().props.onChange('deployments');
-  await ui.settle();
-  assert.ok(ui.text('暂无可读取的 Studio 部署版本'));
-  versionSwitch().props.onChange('definition');
-  await ui.settle();
-  assert.ok(ui.text('当前云端定义'));
-});
-
-test('rollback from cloud history enters delivery with the exact verified historical Build', async () => {
-  const agent = { ...cloud(targetA), managedRuntime: true, spec: { runtime: { type: 'dsh-native' } } };
-  const cloudAgentId = agent.metadata.id;
-  const row = { id: 'release-historical', buildId: 'build_historical', candidate: { versionId: 'version-historical', manifestSha256: 'a'.repeat(64) } };
-  const source = { cloudAgentId, releaseId: row.id, agentId: localId, buildId: row.buildId,
-    cloudVersionId: row.candidate.versionId, manifestSha256: row.candidate.manifestSha256, revision: 1 };
-  const reads = [];
-  let next = null;
-  const ui = harness(agent, async () => ({ deployments: [], cloudAgent: agent, cloudStatus: 'available' }),
-    { initialTab: 'versions' }, {
-      cloudReleaseHistory: async () => ({ releases: [] }),
-      previewRollbackSource: async input => {
-        reads.push(input);
-        if (!next) throw new Error('本机缺少该历史发布的冻结构建。');
-        return next;
-      },
-    });
-  await ui.settle();
-  const rollback = () => ui.nodes().find(node => node.type?.name === 'CloudReleaseHistory').props.prepareRollback(row);
-  await rollback(); await ui.settle();
-  assert.ok(ui.text('本机缺少该历史发布的冻结构建。'));
-  assert.equal(ui.find('delivery'), undefined);
-  next = { ...source, buildId: 'another-build' };
-  await rollback(); await ui.settle();
-  assert.ok(ui.text('所选历史发布与冻结构建不一致，请重新核对回滚来源。'));
-  assert.equal(ui.find('delivery'), undefined);
-  next = source;
-  await rollback(); await ui.settle();
-  const { embedded, mode, focus } = ui.find('delivery').props;
-  assert.equal(embedded, true);
-  assert.equal(mode, 'delivery');
-  assert.deepEqual(focus, { tab: 'delivery', agentId: localId, section: 'deploy', buildId: row.buildId, guided: { id: focus.guided.id, revision: 1 },
-    formalReleaseLogicalAgentId: cloudAgentId, rollbackToReleaseId: row.id });
-  assert.deepEqual(reads, Array(3).fill({ cloudAgentId, releaseId: row.id }));
-  ui.button('返回发布记录').props.onClick(); await ui.settle();
-  assert.equal(ui.find('delivery'), undefined);
-});
-
-test('a cloud-only DSH Agent can discover a release restore when switched to the local draft view', async () => {
-  const agent = { ...cloud(targetA), managedRuntime: true, spec: { runtime: { type: 'dsh-native' } } };
-  const onRestored = () => assert.fail('no restore was requested');
-  const ui = harness(agent, async () => ({ deployments: [], cloudAgent: agent, cloudStatus: 'available' }), { onRestored },
-    { previewReleaseDraftRestore: async () => null, restoreReleaseDraft: async () => assert.fail('no restore was requested') });
-  await ui.settle();
-  ui.changeView('local'); await ui.settle();
-  const empty = ui.nodes().find(node => node.props.title === '当前工作区没有此 Agent 的本地草稿');
-  assert.equal(empty.props.action.children[0].props.sourceType, 'release');
-  assert.equal(empty.props.action.children[0].props.cloudAgentId, targetA.cloudAgentId);
-});
-
-test('a physical candidate exposes only its logical Agent Release as a restore source', async () => {
-  const candidate = { ...targetB, formalReleaseLogicalAgentId: targetA.cloudAgentId };
-  const agent = { ...cloud(candidate), managedRuntime: true, spec: { runtime: { type: 'dsh-native' } } };
-  const unexpected = async () => assert.fail('unexpected deployment restore');
-  const ui = harness(agent, async () => ({ deployments: [candidate], selectedDeploymentId: candidate.id, cloudAgent: agent,
-    cloudStatus: 'available' }), { onRestored: unexpected }, {
-    previewReleaseDraftRestore: async () => null, restoreReleaseDraft: unexpected,
-    previewCloudDraftRestore: unexpected, restoreCloudDraft: unexpected,
-  });
-  await ui.settle();
-  ui.changeView('local');
-  await ui.settle();
-  const empty = ui.nodes().find(node => node.props.title === '当前工作区没有此 Agent 的本地草稿');
-  const restore = empty.props.action.children[0];
-  assert.equal(restore.props.sourceType, 'release');
-  assert.equal(restore.props.cloudAgentId, targetA.cloudAgentId);
-  assert.equal(restore.props.deploymentId, undefined);
 });
 
 test('ambiguous or unknown cloud state does not imply publication or enable cloud observations', async () => {

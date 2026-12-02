@@ -129,12 +129,11 @@ test('inner-account denial uses the official default KOP fallback without runtim
   assert.deepEqual(urls, [defaults.publicKop.origin, defaults.innerKop.origin]);
 });
 
-test('UpdateAgent maps structured ManagedRuntime version and release conflicts', async () => {
+test('UpdateAgent maps only a structured ManagedRuntime version rejection to a stale deployment preview', async () => {
   const conflict = { Code: 'VERSION_CONFLICT', Message: 'private upstream detail' };
   const cases = [
     { status: 409, error: { Data: { Error: conflict, CurrentVersionId: 'new-version' } }, code: 'DEPLOYMENT_PREVIEW_STALE' },
     { status: 200, error: { Error: conflict }, code: 'DEPLOYMENT_PREVIEW_STALE' },
-    { status: 200, error: { Data: { Error: { ...conflict, Code: 'STUDIO_RELEASE_TARGET_IN_USE' } } }, code: 'DEPLOYMENT_UPDATE_RELEASE_MANAGED' },
     { status: 409, error: { Message: 'VERSION_CONFLICT' }, code: 'SERVER_ACTION_FAILED' },
     { status: 409, error: { Data: { Error: { ...conflict, Code: 'AGENT_LIFECYCLE_BUSY' } } }, code: 'SERVER_ACTION_FAILED' },
   ];
@@ -152,92 +151,35 @@ test('UpdateAgent maps structured ManagedRuntime version and release conflicts',
   }
 });
 
-test('deployment verification Actions stay scoped to the Node Agent client', async () => {
+test('the shared version list is signed and scoped rollback is Host-only', async () => {
   const calls = [];
-  let versionRejected = false;
-  const options = {
+  const agentId = 'ar-version-test';
+  const read = createAgentEngineClient({
+    configuration: configuration({ cloudServerUrl: 'https://aicp.api.ksyun.com', cloudAccessKey: 'AKTEST', cloudSecretKey: 'SKTEST', cloudRegion: 'pre-online' }),
+    fetchImpl: async (url, init) => {
+      assert.equal(url.searchParams.get('Action'), 'ListVersions');
+      assert.match(init.headers.Authorization, /^AWS4-HMAC-SHA256 Credential=AKTEST\//);
+      assert.equal(init.headers['X-KSC-CUSTOM-SOURCE'], 'pre');
+      calls.push(JSON.parse(init.body));
+      return Response.json({ Code: 0, Data: { Versions: [], Page: 2, PageSize: 10, TotalCount: 0 } });
+    },
+  });
+  const { data } = await read.action('ListVersions', { AgentId: agentId, Page: 2, PageSize: 10 });
+  assert.equal(data.Page, 2);
+  assert.deepEqual(calls.map(({ AgentId, Page, PageSize }) => [AgentId, Page, PageSize]), [[agentId, 2, 10]]);
+  await assert.rejects(() => read.action('RollbackVersion', { AgentId: agentId }), { code: 'ACTION_NOT_ALLOWED' });
+
+  const write = createAgentEngineDeploymentClient({
     configuration: configuration({ cloudServerUrl: 'http://127.0.0.1:8789', cloudServiceToken: 'local-token' }),
     fetchImpl: async (url, init) => {
-      calls.push([url.pathname, JSON.parse(init.body), init.headers.Authorization]);
-      if (versionRejected) return Response.json({ Code: 409, ReasonCode: 'DEPLOYMENT_VERIFICATION_TARGET_CHANGED', Message: 'private detail' });
-      return Response.json({ Code: 0, Data: { Contract: 'agentengine.studio-deployment-verification/v1', Items: [] } });
+      assert.equal(url.pathname, '/agentengine/api/v1/RollbackVersion');
+      assert.deepEqual(JSON.parse(init.body), { AgentId: agentId, TargetVersionId: 'v1', ExpectedVersionId: 'v2', ClientToken: 'rollback-request' });
+      return Response.json({ Code: 409, Data: { Error: { Code: 'VERSION_CONFLICT' } } });
     },
-  };
-  const agentId = 'ar-verify';
-  const scoped = createAgentEngineDeploymentClient(options).forAgent(agentId).verifications;
-  const input = { VersionId: 'platform-version', ManifestSha256: 'a'.repeat(64),
-    ClientToken: 'verification-token', Input: 'test', ExpectedOutput: 'ok' };
-  await assert.rejects(() => createAgentEngineClient(options).action('CreateDeploymentVerification', { ...input, AgentId: agentId }),
-    { code: 'ACTION_NOT_ALLOWED' });
-  assert.throws(() => scoped.create({ ...input, AgentId: 'ar-other' }), { code: 'DEPLOYMENT_AGENT_MISMATCH' });
-  await scoped.list();
-  await scoped.create(input);
-  assert.deepEqual(calls, [
-    ['/agentengine/api/v1/ListDeploymentVerifications', { Limit: 30, AgentId: agentId }, 'Bearer local-token'],
-    ['/agentengine/api/v1/CreateDeploymentVerification', { ...input, AgentId: agentId }, 'Bearer local-token'],
-  ]);
-  versionRejected = true;
-  await assert.rejects(() => scoped.create(input), {
-    code: 'DEPLOYMENT_VERIFICATION_TARGET_CHANGED', status: 409, action: 'CreateDeploymentVerification',
-    message: '目标部署版本已变化，请刷新后重新验证',
-  });
-});
-
-test('release actions are scoped to the Node client with the verified IAM subaccount', async () => {
-  const requests = [];
-  const cloud = { cloudServerUrl: 'https://aicp.api.ksyun.com', cloudAccessKey: 'test-ak',
-    cloudSecretKey: 'test-sk', cloudAccountId: 'unverified', cloudUserUuid: 'forged' };
-  const options = {
-    configuration: configuration(cloud),
-    fetchImpl: async (url, init) => {
-      if (url.origin === 'https://iam.api.ksyun.com') {
-        const action = new URLSearchParams(init.body).get('Action');
-        return action === 'ListAccessKeys'
-          ? Response.json({ ListAccessKeyResult: { AccessKeyMetadata: { member: [{ AccessKeyId: 'test-ak', UserName: 'operator', Status: 'Active' }] } } })
-          : Response.json({ GetUserResult: { User: { UserName: 'operator', UserId: 'user-123', Krn: 'krn:ksc:iam::123:user/operator' } } });
-      }
-      const body = JSON.parse(init.body);
-      assert.equal(url.origin, 'https://aicp.api.ksyun.com');
-      assert.equal(url.searchParams.get('Action'), body.Action);
-      assert.ok(['GetStudioReleaseHead', 'GetStudioRollbackSource', 'ListStudioReleases', 'GetStudioReleaseComparison', 'CreateStudioRelease'].includes(body.Action));
-      if (body.Action === 'GetStudioRollbackSource') assert.equal(body.ReleaseId, 'archive');
-      if (body.Action === 'GetStudioReleaseComparison') assert.equal(body.ReleaseId, 'historical');
-      if (body.Action === 'ListStudioReleases') assert.equal(body.Limit, 30);
-      assert.match(init.headers.Authorization, /cn-beijing-6\/aicp\/aws4_request/);
-      assert.match(init.headers.Authorization, /x-ksc-user-uuid/);
-      assert.doesNotMatch(init.body, /test-sk|forged|unverified/);
-      requests.push([body.Action, body.AgentId, init.headers['X-Ksc-Account-Id'], init.headers['X-Ksc-User-uuid']]);
-      return Response.json({ Code: 0, Data: { Action: body.Action } });
-    },
-  };
-  await assert.rejects(() => createAgentEngineClient(options).action('GetStudioReleaseHead', { AgentId: 'ar-target' }),
-    { code: 'ACTION_NOT_ALLOWED' });
-  await assert.rejects(() => createAgentEngineClient(options).action('ListStudioReleases', { AgentId: 'ar-target' }),
-    { code: 'ACTION_NOT_ALLOWED' });
-  await assert.rejects(() => createAgentEngineClient(options).action('GetStudioRollbackSource', { AgentId: 'ar-target' }),
-    { code: 'ACTION_NOT_ALLOWED' });
-  await assert.rejects(() => createAgentEngineClient(options).action('GetStudioReleaseComparison', { AgentId: 'ar-target' }),
-    { code: 'ACTION_NOT_ALLOWED' });
-  await assert.rejects(() => createAgentEngineClient(options).action('CreateStudioRelease', { AgentId: 'ar-target' }),
-    { code: 'ACTION_NOT_ALLOWED' });
-  await assert.rejects(() => createAgentEngineDeploymentClient(options).forAgent('ar-target').getReleaseHead(), { code: 'CLOUD_ACCOUNT_MISMATCH' });
-  assert.deepEqual(requests, []);
-  cloud.cloudAccountId = '123';
-  const scoped = createAgentEngineDeploymentClient(options).forAgent('ar-target');
-  assert.equal((await scoped.getReleaseHead()).data.Action, 'GetStudioReleaseHead');
-  assert.equal((await scoped.getRollbackSource('archive')).data.Action, 'GetStudioRollbackSource');
-  assert.equal((await scoped.listReleases()).data.Action, 'ListStudioReleases');
-  assert.equal((await scoped.getReleaseComparison('historical')).data.Action, 'GetStudioReleaseComparison');
-  const releaseAuthority = { accountId: '123', userUuid: 'user-123', matchesConfiguration: values => values.cloudAccountId === '123' };
-  await assert.rejects(() => scoped.createRelease({ Origin: 'studio' }), { code: 'STUDIO_RELEASE_PREVIEW_CHANGED' });
-  await assert.rejects(() => scoped.createRelease({ Origin: 'studio' }, { releaseAuthority: { ...releaseAuthority, userUuid: 'other' } }),
-    { code: 'STUDIO_RELEASE_PREVIEW_CHANGED' });
-  await assert.rejects(() => scoped.createRelease({ Origin: 'studio' }, { releaseAuthority: { ...releaseAuthority, matchesConfiguration: () => false } }),
-    { code: 'STUDIO_RELEASE_PREVIEW_CHANGED' });
-  assert.equal((await scoped.createRelease({ Origin: 'studio' }, { releaseAuthority })).data.Action, 'CreateStudioRelease');
-  assert.deepEqual(requests, [['GetStudioReleaseHead', 'ar-target', '123', 'user-123'],
-    ['GetStudioRollbackSource', 'ar-target', '123', 'user-123'], ['ListStudioReleases', 'ar-target', '123', 'user-123'],
-    ['GetStudioReleaseComparison', 'ar-target', '123', 'user-123'], ['CreateStudioRelease', 'ar-target', '123', 'user-123']]);
+  }).forAgent(agentId);
+  const rollback = { TargetVersionId: 'v1', ExpectedVersionId: 'v2', ClientToken: 'rollback-request' };
+  assert.throws(() => write.rollbackVersion({ ...rollback, AgentId: 'ar-different' }), { code: 'DEPLOYMENT_AGENT_MISMATCH' });
+  await assert.rejects(() => write.rollbackVersion(rollback), { code: 'DEPLOYMENT_PREVIEW_STALE', action: 'RollbackVersion' });
 });
 
 test('runtime endpoint injection rejects malformed origins and the public origin before any request', () => {

@@ -23,15 +23,14 @@ function harness(name = 'CloudDeploymentPanel', initialProps = { agentId: 'a', s
     }
   };
   const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter(item => item !== null && item !== undefined && item !== false) });
-  const calls = [], rows = [], timers = new Set();
+  const calls = [], rows = [];
   const api = { deployments: async () => ({ items: rows }), prepareDeployment: async request => { calls.push(['prepare', request]); return preview(request); },
     createDeployment: async (...args) => { calls.push(['create', ...args]); return { id: 'created', agentId: 'a', state: 'CREATING' }; },
     agents: async () => ({ items: [] }), operations: async () => ({ items: [] }), agent: async () => ({ builds: [] }) };
   const names = ['Menu', 'MenuItemButton', 'Pill', 'StudioPageTabs', 'SectionHeading', 'EmptyState'];
   const Component = createDeliveryPages({
     ui: { React: { createElement: h, useState, useEffect, useRef, Fragment: 'fragment' }, BRAND: {}, RUNTIME_LABELS: {}, buttonStyle: () => ({}), inputStyle: () => ({}), ...Object.fromEntries(names.map(name => [name, name])) },
-    hostRemote: api, actions: { confirm: async () => true, bindAgent: value => calls.push(['bind', value]) }, window, document: { hidden: false },
-    setInterval: callback => { timers.add(callback); return callback; }, clearInterval: callback => timers.delete(callback),
+    hostRemote: api, actions: { confirm: async () => true, bindAgent: value => calls.push(['bind', value]) }, window, setInterval: () => 1, clearInterval: () => {},
   })[name];
   const render = () => { cursor = 0; dirty = false; tree = Component(props); for (const effect of effects.splice(0)) effect(); };
   const walk = node => node && typeof node === 'object' ? [node, ...node.children.flatMap(walk), ...walk(node.props.action), ...walk(node.props.anchor)] : [];
@@ -41,9 +40,7 @@ function harness(name = 'CloudDeploymentPanel', initialProps = { agentId: 'a', s
   const menuItem = label => nodes().find(node => node.type === 'MenuItemButton' && text(node) === label);
   const field = label => nodes().find(node => node.props['aria-label'] === label);
   const settle = async () => { for (let i = 0; i < 30; i++) { if (dirty) render(); await Promise.resolve(); } };
-  return { api, calls, rows, nodes, text, button, menuItem, field, settle,
-    poll: async () => { for (const callback of timers) callback(); await settle(); },
-    props: async value => { props = value; dirty = true; await settle(); } };
+  return { api, calls, rows, nodes, text, button, menuItem, field, settle, props: async value => { props = value; dirty = true; await settle(); } };
 }
 
 test('Delivery hydrates the preferred Agent, consumes focus and scrolls the requested section after loading', async () => {
@@ -253,197 +250,6 @@ test('guided preflight uses the exact existing deployment and only explicit conf
   assert.equal(evidence.at(-1).record.id, 'target-b');
   assert.equal(evidence.at(-1).buildId, 'next-build');
   assert.equal(evidence.at(-1).verified, false);
-});
-
-test('a formal delivery creates an independent candidate and restores its exact record on reopening', async () => {
-  const logical = 'ar-logical';
-  const props = { agentId: 'a', guidedId: 'formal', selectedBuild: 'next', embedded: true, formalReleaseLogicalAgentId: logical };
-  const stable = { id: 'stable', agentId: 'a', cloudAgentId: logical, state: 'READY', buildId: 'old' };
-  const candidate = { id: 'candidate', agentId: 'a', cloudAgentId: 'ar-candidate', state: 'READY', buildId: 'next', formalReleaseLogicalAgentId: logical };
-  const ui = harness('CloudDeploymentPanel', props);
-  ui.rows.push(stable);
-  ui.api.prepareDeploymentUpdate = () => assert.fail('an independent candidate must never update the logical instance');
-  await ui.settle();
-  assert.equal(ui.field('部署目标'), undefined);
-  assert.equal(ui.calls[0][0], 'prepare');
-  assert.equal(ui.calls[0][1].formalReleaseLogicalAgentId, logical);
-  await ui.button('确认部署候选版本').props.onClick();
-  assert.equal(ui.calls[1][0], 'create');
-  assert.equal(ui.calls[1][2].formalReleaseLogicalAgentId, logical);
-  const reopened = harness('CloudDeploymentPanel', props);
-  reopened.rows.push(stable, candidate);
-  await reopened.settle();
-  assert.deepEqual(reopened.calls, []);
-  assert.ok(reopened.nodes().some(node => node.children.includes('候选版本已就绪，可以开始业务验证。')));
-});
-
-test('rollback Delivery can prepare an exact historical Build without the current local draft', async () => {
-  const focus = { agentId: 'a', section: 'deploy', buildId: 'older', guided: { id: 'rollback', revision: 1 },
-    formalReleaseLogicalAgentId: 'ar-logical', rollbackToReleaseId: 'release-1' };
-  const ui = harness('DeliveryPage', { focus, embedded: true });
-  ui.api.agent = () => assert.fail('rollback does not read or rebuild the current draft');
-  await ui.settle();
-  const panel = ui.nodes().find(node => node.type?.name === 'CloudDeploymentPanel').props;
-  assert.equal(panel.selectedBuild, 'older');
-  assert.equal(panel.formalReleaseLogicalAgentId, focus.formalReleaseLogicalAgentId);
-  assert.equal(panel.rollbackToReleaseId, focus.rollbackToReleaseId);
-  assert.equal(ui.field('构建版本'), undefined);
-  assert.equal(ui.button('构建当前版本'), undefined);
-});
-
-test('a rollback keeps its historical release in both candidate requests and only resumes the matching candidate', async () => {
-  const props = { agentId: 'a', selectedBuild: 'older', guidedId: 'rollback', embedded: true,
-    formalReleaseLogicalAgentId: 'ar-logical', rollbackToReleaseId: 'release-1' };
-  const sameBuild = { id: 'other-candidate', agentId: 'a', cloudAgentId: 'ar-other-candidate', state: 'READY', buildId: 'older',
-    formalReleaseLogicalAgentId: props.formalReleaseLogicalAgentId };
-  const exact = { ...sameBuild, id: 'rollback-candidate', cloudAgentId: 'ar-rollback-candidate', rollbackToReleaseId: props.rollbackToReleaseId };
-  const ui = harness('CloudDeploymentPanel', props);
-  ui.rows.push(sameBuild);
-  ui.api.createDeployment = async (...args) => { ui.calls.push(['create', ...args]); return exact; };
-  await ui.settle();
-  assert.equal(ui.calls.length, 1);
-  assert.equal(ui.calls[0][1].rollbackToReleaseId, props.rollbackToReleaseId);
-  assert.equal(ui.field('部署目标'), undefined);
-  await ui.button('确认部署回滚候选').props.onClick();
-  assert.equal(ui.calls.length, 2);
-  assert.equal(ui.calls[1][2].rollbackToReleaseId, props.rollbackToReleaseId);
-  assert.equal(ui.calls[1][2].formalReleaseLogicalAgentId, props.formalReleaseLogicalAgentId);
-  const reopened = harness('CloudDeploymentPanel', props);
-  reopened.rows.push(sameBuild, exact);
-  await reopened.settle();
-  assert.deepEqual(reopened.calls, []);
-  assert.ok(reopened.nodes().some(node => node.children.includes('候选版本已就绪，可以开始业务验证。')));
-});
-
-const retryForm = { agentId: 'a', selectedBuild: 'frozen', guidedId: 'retry-rollback', embedded: true,
-  formalReleaseLogicalAgentId: 'ar-logical', rollbackToReleaseId: 'release-rollback-source' };
-const retryFailed = { id: 'dep-failed', agentId: retryForm.agentId, agentName: '旧失败记录', state: 'FAILED', buildId: retryForm.selectedBuild,
-  createdAt: '2026-12-02T02:00:00Z', formalReleaseLogicalAgentId: retryForm.formalReleaseLogicalAgentId,
-  formalReleaseBaseId: 'release-effective', formalCandidateAttempt: 0, rollbackToReleaseId: retryForm.rollbackToReleaseId,
-  canRetryBeforeCreate: true, failure: { code: 'UPLOAD_FAILURE', message: '运行包上传失败' } };
-
-test('formal candidate retry checks and confirms the same Build, rollback scope and exact prior failure', async () => {
-  const evidence = [];
-  const ui = harness('CloudDeploymentPanel', { ...retryForm, onVerificationChange: value => evidence.push(value) });
-  ui.rows.push({ ...retryFailed, id: 'wrong-build', buildId: 'different' }, retryFailed);
-  ui.api.prepareDeployment = async request => { ui.calls.push(['prepare', request]); return { ...preview(request), formalReleaseBaseId: retryFailed.formalReleaseBaseId }; };
-  ui.api.createDeployment = async (...args) => {
-    ui.calls.push(['create', ...args]);
-    return { ...retryFailed, id: 'dep-retry', agentName: '重试记录', state: 'CREATING', formalCandidateAttempt: 1,
-      retryDeploymentId: retryFailed.id, canRetryBeforeCreate: false, failure: null };
-  };
-  await ui.settle();
-  assert.deepEqual(ui.calls, []);
-  assert.ok(ui.button('重试部署'));
-  assert.equal(ui.button('确认部署回滚候选'), undefined);
-  await ui.button('重试部署').props.onClick(); await ui.settle();
-  assert.equal(ui.calls.length, 1);
-  assert.deepEqual(ui.calls[0], ['prepare', { agentId: retryForm.agentId, buildId: retryForm.selectedBuild, deploymentType: 'ManagedRuntime',
-    resources: { cpu: 2, memoryGiB: 4, storageGiB: 20 }, formalReleaseLogicalAgentId: retryForm.formalReleaseLogicalAgentId,
-    rollbackToReleaseId: retryForm.rollbackToReleaseId, retryDeploymentId: retryFailed.id }]);
-  assert.equal(ui.button('确认部署回滚候选').props.disabled, false);
-  assert.ok(ui.nodes().some(node => node.type === 'code' && ui.text(node) === retryFailed.id));
-  await ui.button('确认部署回滚候选').props.onClick(); await ui.settle();
-  const [kind, buildId, request, requestKey] = ui.calls.at(-1);
-  assert.equal(kind, 'create');
-  assert.equal(buildId, retryForm.selectedBuild);
-  assert.equal(request.retryDeploymentId, retryFailed.id);
-  assert.equal(request.formalReleaseLogicalAgentId, retryForm.formalReleaseLogicalAgentId);
-  assert.equal(request.rollbackToReleaseId, retryForm.rollbackToReleaseId);
-  assert.match(requestKey, /^studio-deploy-/);
-  assert.equal(ui.button('重试部署'), undefined);
-  assert.equal(evidence.at(-1).record.id, 'dep-retry');
-  assert.equal(evidence.at(-1).verified, false);
-  for (const name of ['旧失败记录', '重试记录', 'UPLOAD_FAILURE · 运行包上传失败']) {
-    assert.ok(ui.nodes().some(node => ui.text(node) === name), name);
-  }
-});
-
-test('formal retry requires a verified eligible failure, while a physical failed instance or unknown create remains actionable', async () => {
-  for (const item of [
-    { ...retryFailed, canRetryBeforeCreate: false },
-    { ...retryFailed, cloudAgentId: 'ar-failed-instance' },
-    { ...retryFailed, state: 'CREATE_UNKNOWN' },
-  ]) {
-    const ui = harness('CloudDeploymentPanel', retryForm);
-    ui.rows.push(item);
-    await ui.settle();
-    assert.equal(ui.button('重试部署'), undefined);
-    assert.equal(ui.button('检查部署').props.disabled, true);
-    assert.equal(ui.button('确认部署回滚候选'), undefined);
-    assert.deepEqual(ui.calls, []);
-    if (item.cloudAgentId) assert.ok(ui.nodes().some(node => node.type === 'p' && ui.text(node).includes('手动删除失败实例')));
-    if (item.state === 'CREATE_UNKNOWN') assert.ok(ui.button('核对创建结果'));
-  }
-});
-
-test('interrupted early formal candidate stages are polled and classified before retry can be offered', async () => {
-  for (const state of ['PREPARED', 'UPLOADING', 'UPLOADED', 'CREATING']) {
-    const ui = harness('CloudDeploymentPanel', retryForm);
-    ui.rows.push({ ...retryFailed, state, canRetryBeforeCreate: false }, { ...retryFailed, id: 'ordinary', formalReleaseLogicalAgentId: null, state });
-    const refreshed = [];
-    ui.api.refreshDeployment = async id => { refreshed.push(id); return retryFailed; };
-    await ui.settle();
-    assert.deepEqual(refreshed, [retryFailed.id]);
-    assert.ok(ui.button('重试部署'));
-    assert.deepEqual(ui.calls, [], 'classification never starts a deployment');
-  }
-});
-
-test('formal retry never falls back to an older failed row after a newer attempt is deleted', async () => {
-  const ui = harness('CloudDeploymentPanel', retryForm);
-  ui.rows.push(retryFailed);
-  ui.api.prepareDeployment = async request => { ui.calls.push(['prepare', request]); return { ...preview(request), formalReleaseBaseId: retryFailed.formalReleaseBaseId }; };
-  await ui.settle();
-  await ui.button('重试部署').props.onClick(); await ui.settle();
-  const staleConfirm = ui.button('确认部署回滚候选').props.onClick;
-  ui.rows.push({ ...retryFailed, id: 'dep-deleted', agentName: '已删除的较新尝试', state: 'DELETED', formalCandidateAttempt: 1,
-    createdAt: retryFailed.createdAt, retryDeploymentId: retryFailed.id });
-  await ui.poll();
-  assert.equal(ui.button('重试部署'), undefined);
-  assert.equal(ui.button('确认部署回滚候选'), undefined);
-  assert.equal(ui.button('检查部署').props.disabled, false);
-  await staleConfirm();
-  assert.equal(ui.calls.length, 1, 'no automatic check or stale confirmation');
-  await ui.button('检查部署').props.onClick(); await ui.settle();
-  assert.equal(ui.calls.length, 2);
-  assert.equal(ui.calls[1][1].retryDeploymentId, undefined);
-  assert.equal(ui.calls[1][1].buildId, retryForm.selectedBuild);
-});
-
-test('formal retry rejects a stale or mismatched check result and keeps confirmation hidden', async () => {
-  const ui = harness('CloudDeploymentPanel', retryForm);
-  ui.rows.push(retryFailed);
-  ui.api.prepareDeployment = async request => ({ ...preview(request), formalReleaseBaseId: retryFailed.formalReleaseBaseId, retryDeploymentId: 'foreign' });
-  await ui.settle();
-  await ui.button('重试部署').props.onClick(); await ui.settle();
-  assert.equal(ui.button('确认部署回滚候选'), undefined);
-  assert.ok(ui.nodes().some(node => node.props.role === 'alert' && ui.text(node) === '部署检查与所选失败记录不一致。'));
-  const late = deferred(); let request;
-  ui.api.prepareDeployment = payload => { request = payload; return late.promise; };
-  const checking = ui.button('重试部署').props.onClick(); await ui.settle();
-  ui.rows.push({ ...retryFailed, id: 'dep-unknown', state: 'CREATE_UNKNOWN', formalCandidateAttempt: 1 });
-  await ui.poll();
-  late.resolve({ ...preview(request), formalReleaseBaseId: retryFailed.formalReleaseBaseId });
-  await checking; await ui.settle();
-  assert.equal(ui.button('确认部署回滚候选'), undefined);
-  assert.equal(ui.button('重试部署'), undefined);
-  assert.ok(ui.button('核对创建结果'));
-});
-
-test('returning to the same build cannot revive a pending retry check from the previous selection', async () => {
-  const ui = harness('CloudDeploymentPanel', retryForm);
-  ui.rows.push(retryFailed);
-  const late = deferred(); let request;
-  ui.api.prepareDeployment = payload => { request = payload; return late.promise; };
-  await ui.settle();
-  const checking = ui.button('重试部署').props.onClick(); await ui.settle();
-  await ui.props({ ...retryForm, selectedBuild: 'other-build' });
-  await ui.props(retryForm);
-  late.resolve({ ...preview(request), formalReleaseBaseId: retryFailed.formalReleaseBaseId });
-  await checking; await ui.settle();
-  assert.equal(ui.button('确认部署回滚候选'), undefined);
-  assert.equal(ui.button('重试部署').props.disabled, false);
 });
 
 test('guided delivery links only an exact ready deployment record after verification', async () => {

@@ -16,7 +16,7 @@ export function createStudioServices(ctx, options) {
   const getDeployments = () => deployments();
   const agents = createAgentServices({ ...options, ...platform, ...builds, deployments: getDeployments });
   const resources = createResourceServices(ctx, { ...options, ...platform });
-  ({ deployments } = createDeploymentServices({ ...options, ...platform, ...builds, ...resources, agentStorePromise: agents.agentStorePromise }));
+  ({ deployments } = createDeploymentServices({ ...options, ...platform, ...builds, ...resources }));
   const automation = createAutomationServices(ctx, { ...options, ...platform, ...builds, ...agents, deployments });
   const authoring = createAuthoringServices(ctx, { ...platform, ...agents, ...resources, getTemplateAuthoring: () => options.getTemplateAuthoring() });
   return { ...platform, ...builds, ...agents, ...resources, ...automation, ...authoring, deployments };
