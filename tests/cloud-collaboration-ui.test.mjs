@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createCloudDraftRestore } from '../src/client/pages/cloud-draft-restore.mjs';
 import { createCloudSessionTurns } from '../src/client/pages/cloud-session-turns.mjs';
 import { createDeploymentVerificationPanel } from '../src/client/pages/deployment-verification.mjs';
+import { createCloudObservability } from '../src/host/services/cloud-observability.mjs';
 
 function mount(create, hostRemote, props, options = {}) {
   let cursor, dirty = true, tree;
@@ -300,6 +301,47 @@ test('cloud runs list each page’s latest Turn first and search only loaded Ses
   view.button('下一页').props.onClick(); await view.settle();
   assert.deepEqual(scopes, [[agentId, 1, 20], [agentId, 2, 20]]);
   assert.ok(view.contains('run-later'));
+});
+
+test('a verified latest cloud failure is visible by default and opens diagnosis for that exact Turn', async () => {
+  const agentId = 'ar-cloud-123', sessionId = 'sess-current', runId = 'turn-current-failure';
+  const updatedAt = '2026-12-02T02:10:38.731Z';
+  const actions = [];
+  const cloud = createCloudObservability({ serverClientPromise: Promise.resolve({
+    async action(action, params) {
+      actions.push([action, params]);
+      if (action === 'ListSessions') return { data: { Sessions: [{
+        AgentId: agentId, SessionId: sessionId, ActiveInvocationId: 'older-success', ActiveRunStatus: 'completed',
+        LatestTurn: { InvocationId: runId, Status: 'failed', UpdatedAt: updatedAt },
+      }], Total: 1 } };
+      if (action === 'GetSession') return { data: { Session: { AgentId: agentId, SessionId: sessionId } } };
+      if (action === 'ListSessionEvents') return { data: { SessionId: sessionId, DataSource: 'runtime', Events: [{
+        EventType: 'run_status', SessionId: sessionId, InvocationId: runId, SeqId: 1, Timestamp: updatedAt,
+        Metadata: { status: 'failed', error_code: 'CLOUD_RUN_FAILED' },
+      }] } };
+      assert.fail(`Unexpected Action ${action}`);
+    },
+  }) });
+  let directoryRead, historyRead;
+  const view = mount(createCloudSessionTurns, {
+    cloudSessions: (id, page, pageSize, signal) => directoryRead = cloud.sessions({ agentId: id, page, pageSize }, signal),
+    cloudTurns: (id, selectedSession, signal) => historyRead = cloud.turns({ agentId: id, sessionId: selectedSession }, signal),
+    cloudTurnDiagnosis: () => assert.fail('Diagnosis requires explicit confirmation'),
+  }, { agentId });
+  await view.settle(); await directoryRead; await view.settle();
+  assert.equal(view.contains(runId), true);
+  assert.equal(view.contains('older-success'), false);
+  assert.equal(view.contains('查看待核对会话'), false);
+  assert.deepEqual(actions, [['ListSessions', { AgentId: agentId, Page: 1, PageSize: 20, IncludeLatestTurn: true }]]);
+  view.button('查看异常 Turn').props.onClick(); await view.settle();
+  assert.equal(actions.length, 1);
+  view.button('读取并查看').props.onClick(); await view.settle(); await historyRead; await view.settle();
+  assert.deepEqual(actions.slice(1).map(([name]) => name), ['GetSession', 'ListSessionEvents']);
+  const diagnosis = view.elements().find(element => element.type?.name === 'TurnDiagnosis');
+  assert.ok(diagnosis);
+  assert.equal(diagnosis.props.agentId, agentId);
+  assert.equal(diagnosis.props.sessionId, sessionId);
+  assert.equal(diagnosis.props.runId, runId);
 });
 
 test('unclassified cloud sessions require opting in and exact history consent', async () => {

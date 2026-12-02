@@ -43,11 +43,15 @@ function runStatus(value) {
 }
 
 function latestRun(session) {
-  const runId = session.ActiveInvocationId;
+  // A present projection supersedes ActiveRun even when its fields cannot be
+  // used. Legacy servers omit LatestTurn and retain the existing Active hint.
+  const projected = Object.hasOwn(session, 'LatestTurn');
+  const runId = projected ? session.LatestTurn?.InvocationId : session.ActiveInvocationId;
   if (!sessionIdentifier(runId)) return null;
-  const status = runStatus(session.ActiveRunStatus) || 'unknown';
-  const updatedAt = eventTime(session.ActiveRunUpdatedAt);
-  const trigger = session.ActiveRunTrigger;
+  const updatedAt = eventTime(projected ? session.LatestTurn.UpdatedAt : session.ActiveRunUpdatedAt);
+  const observedStatus = runStatus(projected ? session.LatestTurn.Status : session.ActiveRunStatus);
+  const status = projected && !updatedAt ? 'unknown' : observedStatus || 'unknown';
+  const trigger = projected ? undefined : session.ActiveRunTrigger;
   return { runId, status, ...(updatedAt ? { updatedAt } : {}), ...(knownTriggers.has(trigger) ? { trigger } : {}) };
 }
 
@@ -113,7 +117,7 @@ export function createCloudObservability({ serverClientPromise, diagnoseTurn }) 
     const pageSize = boundedInteger(payload?.pageSize, 20, 50);
     const server = await serverClientPromise;
     signal?.throwIfAborted();
-    const { data } = await server.action('ListSessions', { AgentId: agentId, Page: page, PageSize: pageSize }, { signal });
+    const { data } = await server.action('ListSessions', { AgentId: agentId, Page: page, PageSize: pageSize, IncludeLatestTurn: true }, { signal });
     signal?.throwIfAborted();
     if (!Array.isArray(data?.Sessions) || data.Sessions.length > pageSize
       || !Number.isSafeInteger(data.Total) || data.Total < data.Sessions.length) throw invalidResponse();

@@ -41,11 +41,39 @@ test('cloud observation lists the selected Agent session metadata through the au
     agentId, page: 2, pageSize: 10, total: 31, hasMore: true, source: 'agentengine-session-directory',
     items: [{ sessionId, updatedAt: finishedAt, latest: { runId: turnId, status: 'failed', updatedAt: finishedAt, trigger: 'new_run' } }],
   });
-  assert.deepEqual(actions, [['ListSessions', { AgentId: agentId, Page: 2, PageSize: 10 }, signal]]);
+  assert.deepEqual(actions, [['ListSessions', { AgentId: agentId, Page: 2, PageSize: 10, IncludeLatestTurn: true }, signal]]);
   assert.deepEqual(rpc[0].slice(1), ['traces/cloud-sessions', { agentId, page: 2, pageSize: 10 }, signal]);
   await assert.rejects(remote.cloudSessions('ar-local-0123456789abcdef', 1, 20), { code: 'INVALID_AGENT_ID', status: 400 });
   await assert.rejects(remote.cloudSessions(agentId, 1, 999), { code: 'INVALID_OBSERVATION_PAGE', status: 400 });
   assert.equal(actions.length, 1);
+});
+
+test('cloud observation prefers the authoritative Turn outcome while keeping unsupported session rows honest', async () => {
+  const { remote, actions } = setup({ ListSessions: () => ({
+    Sessions: [
+      { AgentId: agentId, SessionId: sessionId, ActiveInvocationId: 'prior-run', ActiveRunStatus: 'completed', ActiveRunTrigger: 'approval_resume',
+        LatestTurn: { InvocationId: turnId, Status: 'FAILED', UpdatedAt: finishedAt, ErrorMessage: secret } },
+      { AgentId: agentId, SessionId: 'legacy-session', ActiveInvocationId: 'legacy-run', ActiveRunStatus: 'running' },
+      { AgentId: agentId, SessionId: 'unknown-session', LatestTurn: { InvocationId: 'turn-readable', Status: secret, UpdatedAt: secret },
+        ActiveInvocationId: 'old-failure', ActiveRunStatus: 'failed' },
+      { AgentId: agentId, SessionId: 'invalid-session', LatestTurn: { InvocationId: 'invalid id', Status: 'failed' },
+        ActiveInvocationId: 'old-failure', ActiveRunStatus: 'failed' },
+      { AgentId: agentId, SessionId: 'untimed-session', LatestTurn: { InvocationId: 'untimed-run', Status: 'failed' } },
+      { AgentId: agentId, SessionId: 'empty-session' },
+    ],
+    Total: 6,
+  }) });
+  const projection = await remote.cloudSessions(agentId);
+  assert.deepEqual(projection.items, [
+    { sessionId, latest: { runId: turnId, status: 'failed', updatedAt: finishedAt } },
+    { sessionId: 'legacy-session', latest: { runId: 'legacy-run', status: 'running' } },
+    { sessionId: 'unknown-session', latest: { runId: 'turn-readable', status: 'unknown' } },
+    { sessionId: 'invalid-session', latest: null },
+    { sessionId: 'untimed-session', latest: { runId: 'untimed-run', status: 'unknown' } },
+    { sessionId: 'empty-session', latest: null },
+  ]);
+  assert.deepEqual(actions.map(([action]) => action), ['ListSessions']);
+  assert.doesNotMatch(JSON.stringify(projection), new RegExp(secret));
 });
 
 test('cloud turns check exact session ownership before projecting a bounded metadata and tool timeline', async () => {
