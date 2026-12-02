@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createManagedApprovalRegistry, hasManagedApprovalRun, requestManagedApproval } from '../src/managed-runtime-approval.mjs';
 import { createManagedRuntimeActions } from '../src/managed-runtime-actions.mjs';
 import { managedRuntimeBootstrap } from '../src/managed-runtime-capabilities.mjs';
+import { createOtelExporter } from '../src/observability-otel.mjs';
 import { startBuildRuntimeHttp } from '../src/build-runtime-http.mjs';
 import { businessInvocationFor, currentBusinessInvocation } from '../src/providers/business-invocation-context.mjs';
 import { createManagedSessionRegistry } from '../src/managed-session-registry.mjs';
@@ -144,7 +145,7 @@ test('an approval timeout settles the interaction as cancelled', async () => {
   assert.equal(await outcome, 'cancelled');
 });
 
-async function httpFixture(t, { onRun, mcp = false, env } = {}) {
+async function httpFixture(t, { onRun, observability, mcp = false, env } = {}) {
   const runtimeConfig = mcp ? { ...runtime, declaration: { ...runtime.declaration, resources: { mcp_servers: [{ id: 'fixture-mcp' }] } } } : runtime;
   const root = await mkdtemp(join(tmpdir(), 'managed-approval-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -187,7 +188,7 @@ async function httpFixture(t, { onRun, mcp = false, env } = {}) {
   const actions = await createManagedRuntimeActions({ ctx, runtime: runtimeConfig, model: 'model', models: ['model'],
     directory: root, admit: async () => ({ presetId: 'managed-preset' }), approval, env: env ?? {} });
   const server = await startBuildRuntimeHttp({ agentId: runtimeConfig.identity.agentId, managedIdentity: runtimeConfig.identity,
-    platformActions: actions, token, runner, approval, model: 'model', port: 0, runLog: () => {},
+    platformActions: actions, token, runner, approval, observability, model: 'model', port: 0, runLog: () => {},
     validatePrevious: async () => {} });
   t.after(() => { approval.dispose(); return server.close(); });
   const base = `http://127.0.0.1:${server.address.port}`;
@@ -223,6 +224,41 @@ async function readRest(reader, decoder) {
   }
   return text;
 }
+
+test('RunAgent exports the business UserId on both OTLP routes', async t => {
+  const batches = [];
+  const observability = createOtelExporter({
+    primary: { url: 'langfuse' }, secondary: { url: 'cloud-monitor' },
+    resourceAttributes: { 'agentengine.account_id': 'fixture-account' },
+  }, { send: async (url, headers, payload) => {
+    batches.push({ url, payload });
+    return { ok: true };
+  } });
+  t.after(() => observability.stop());
+  const api = await httpFixture(t, { observability, onRun: ({ sessionId }) => {
+    for (const type of ['turn/start', 'step/start', 'step/end', 'turn/end']) {
+      observability.onSessionEvent({ id: sessionId }, { type, data: {} });
+    }
+  } });
+  for (const [traceId, userId] of [['1'.repeat(32), 'test-business-user'], ['2'.repeat(32), undefined]]) {
+    batches.length = 0;
+    const response = await api.runAgent({ SessionId: `session-${traceId}`, InvocationId: `hh-${traceId}`,
+      UserId: userId, Stream: false, ResponsesInput: 'hello' });
+    assert.equal(response.status, 200);
+    for (const target of ['langfuse', 'cloud-monitor']) {
+      const spans = batches.filter(batch => batch.url === target)
+        .flatMap(batch => batch.payload.resourceSpans[0].scopeSpans[0].spans);
+      assert.deepEqual(spans.map(span => span.name).sort(), ['chat', 'dsh.turn']);
+      for (const span of spans) {
+        assert.equal(span.traceId, traceId);
+        for (const key of ['user.id', 'langfuse.user.id']) {
+          const attr = span.attributes.find(item => item.key === key);
+          assert.deepEqual(attr?.value, userId ? { stringValue: userId } : undefined, key);
+        }
+      }
+    }
+  }
+});
 
 test('RunAgent binds business identity and continues on the same platform SessionId', async t => {
   const seen = [];
