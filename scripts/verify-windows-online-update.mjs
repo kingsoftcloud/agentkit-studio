@@ -24,11 +24,31 @@ await mkdir(home,{recursive:true}); await mkdir(journals,{recursive:true});
 const environment=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/(KEY|SECRET|TOKEN|PASSWORD|CERTUM|PSMODULEPATH)/i.test(name)));
 delete environment.DSH_HOME; delete environment.AGENTKIT_HOME;
 Object.assign(environment,{DSH_TELEMETRY_DISABLED:'1',DSH_DESKTOP_UPDATE_JOURNAL_DIR:journals});
+const reply='Windows upgrade marker saved.';
 const server=createServer((request,response)=>{
  request.resume();
- if(request.url==='/v1/models') {response.setHeader('Content-Type','application/json');response.end(JSON.stringify({object:'list',data:[{id:'upgrade-proof',object:'model'}]}));return;}
+ const path=new URL(request.url,'http://127.0.0.1').pathname;
+ if(path==='/v1/models') {response.setHeader('Content-Type','application/json');response.end(JSON.stringify({object:'list',data:[{id:'upgrade-proof',object:'model'}]}));return;}
  response.setHeader('Content-Type','text/event-stream');
- for(const payload of [{id:'upgrade-proof',object:'chat.completion.chunk',model:'upgrade-proof',created:1,choices:[{index:0,delta:{role:'assistant',content:'Windows upgrade marker saved.'},finish_reason:null}]},{id:'upgrade-proof',object:'chat.completion.chunk',model:'upgrade-proof',created:1,choices:[{index:0,delta:{},finish_reason:'stop'}]}]) response.write('data: '+JSON.stringify(payload)+'\n\n');
+ if (path==='/v1/responses') {
+  let sequence=0;
+  const send=(type,fields)=>response.write(`event: ${type}\ndata: ${JSON.stringify({type,sequence_number:sequence++,...fields})}\n\n`);
+  const frame={id:'resp-proof',object:'response',created_at:1,model:'upgrade-proof',status:'in_progress',output:[]};
+  const part={type:'output_text',text:reply,annotations:[]};
+  const item={id:'msg-proof',type:'message',role:'assistant',status:'completed',content:[part]};
+  const contentIndex={output_index:0,item_id:item.id,content_index:0};
+  send('response.created',{response:frame});
+  send('response.output_item.added',{output_index:0,item:{...item,status:'in_progress',content:[]}});
+  send('response.content_part.added',{...contentIndex,part:{...part,text:''}});
+  send('response.output_text.delta',{...contentIndex,delta:reply});
+  send('response.output_text.done',{...contentIndex,text:reply});
+  send('response.content_part.done',{...contentIndex,part});
+  send('response.output_item.done',{output_index:0,item});
+  send('response.completed',{response:{...frame,status:'completed',output:[item],usage:{input_tokens:17,output_tokens:5,total_tokens:22}}});
+  response.end();
+  return;
+ }
+ for(const payload of [{id:'upgrade-proof',object:'chat.completion.chunk',model:'upgrade-proof',created:1,choices:[{index:0,delta:{role:'assistant',content:reply},finish_reason:null}]},{id:'upgrade-proof',object:'chat.completion.chunk',model:'upgrade-proof',created:1,choices:[{index:0,delta:{},finish_reason:'stop'}]}]) response.write('data: '+JSON.stringify(payload)+'\n\n');
  response.end('data: [DONE]\n\n');
 });
 await new Promise(done=>server.listen(0,'127.0.0.1',done));
@@ -52,18 +72,45 @@ try {
  const guide=page.locator('.agentkit-credential-onboarding-content');
  await expect(guide).toBeVisible({timeout:120000});
  await expect(page.locator('[data-desktop-onboarding]')).toHaveCount(0);
- await guide.getByRole('button',{name:/^(开始设置|去配置模型凭证)$/}).click();
+ // Studio's compact onboarding opens full model settings through this
+ // action. Keep the previous entry points for older signed baselines.
+ await guide.getByRole('button',{name:/^(打开完整设置|开始设置|去配置模型凭证)$/}).click();
  await expect(guide).toBeHidden({timeout:30000});
  // Configure through the installed product's settings. A Studio config file
  // alone does not register the native DSH provider/model preference namespace.
  const models=page.locator('[data-studio-model-settings]');
  await expect(models.getByRole('button',{name:'保存配置',exact:true})).toBeEnabled({timeout:90000});
- await models.getByRole('combobox',{name:/^提供商/}).first().selectOption('custom');
- await models.getByLabel('模型名称',{exact:true}).first().fill('upgrade-proof');
- await models.getByLabel('API 地址',{exact:true}).first().fill(`http://127.0.0.1:${server.address().port}/v1`);
- await models.getByLabel(/^API Key/).first().fill('qualification-local-only');
- await models.getByRole('button',{name:'保存配置',exact:true}).click();
- await expect(models).toContainText('已保存多个模型配置',{timeout:90000});
+ const baseUrl=`http://127.0.0.1:${server.address().port}/v1`;
+ const addProvider=models.getByRole('button',{name:/添加提供商/});
+ if (await addProvider.isVisible()) {
+  const providerName='Windows Update Qualification';
+  await addProvider.click();
+  const editor=models.locator('[data-model-provider-editor]');
+  await editor.getByLabel('提供商类型',{exact:true}).selectOption('custom');
+  await editor.getByLabel('提供商名称',{exact:true}).fill(providerName);
+  await editor.getByLabel('API 地址',{exact:true}).fill(baseUrl);
+  await editor.getByLabel('API Key',{exact:true}).fill('qualification-local-only');
+  await editor.getByLabel('手动填写模型 ID',{exact:true}).fill('upgrade-proof');
+  await editor.getByRole('button',{name:'添加',exact:true}).click();
+  await models.getByRole('button',{name:'保存提供商和 1 个模型',exact:true}).click();
+  await expect(editor).toBeHidden({timeout:90000});
+  const model=models.locator('[data-model-row]').filter({hasText:'upgrade-proof'});
+  if (!(await model.isVisible())) await models.getByRole('button',{name:new RegExp(providerName)}).click();
+  await model.click();
+  const setDefault=models.getByRole('button',{name:'设为默认',exact:true});
+  if (await setDefault.isVisible()) {
+   await setDefault.click();
+   await models.getByRole('button',{name:'保存配置',exact:true}).click();
+   await expect(models).toContainText(/模型配置已保存|已保存多个模型配置/,{timeout:90000});
+  }
+ } else {
+  await models.getByRole('combobox',{name:/^提供商/}).first().selectOption('custom');
+  await models.getByLabel('模型名称',{exact:true}).first().fill('upgrade-proof');
+  await models.getByLabel('API 地址',{exact:true}).first().fill(baseUrl);
+  await models.getByLabel(/^API Key/).first().fill('qualification-local-only');
+  await models.getByRole('button',{name:'保存配置',exact:true}).click();
+  await expect(models).toContainText(/模型配置已保存|已保存多个模型配置/,{timeout:90000});
+ }
  await page.keyboard.press('Escape');
  await expect(models).toBeHidden({timeout:30000});
  // The global New session action opens an inert workspace picker. Create a

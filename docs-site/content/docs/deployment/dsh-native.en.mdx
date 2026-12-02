@@ -46,6 +46,14 @@ Do **not** choose it when you need cross-process resume (`resume`) or child task
 }
 ```
 
+## Repetitive reasoning guard
+
+Studio Host watches individual model responses in the standard assistant and local Agents using native DSH tools. The default `observe` mode logs the rule, counts and session ID when the guard matches. Model streams continue as usual.
+
+Set `AGENTKIT_LOOP_GUARD_MODE=enforce` in the Host environment to stop generation on a match. Sustained repetition produces `MODEL_REPETITIVE_OUTPUT`. When reasoning deltas across one response reach `AGENTKIT_REASONING_CHAR_LIMIT`, the session records `MODEL_REASONING_OUTPUT_LIMIT`. The default limit is 131072 UTF-16 code units, and `0` disables that limit. Both errors end the current generation and let the next user message proceed. The model retry policy skips both errors.
+
+Set `AGENTKIT_LOOP_GUARD_MODE=off` to turn off the guard. Restart the Host after changing its environment. See `src/providers/dsh-stream-loop-guard.mjs` for the implementation.
+
 ## Limits
 
 | Limit | Effect | Source |
