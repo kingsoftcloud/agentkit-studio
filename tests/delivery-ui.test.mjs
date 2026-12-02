@@ -274,6 +274,44 @@ test('a formal delivery creates an independent candidate and restores its exact 
   assert.ok(reopened.nodes().some(node => node.children.includes('候选版本已就绪，可以开始业务验证。')));
 });
 
+test('rollback Delivery can prepare an exact historical Build without the current local draft', async () => {
+  const focus = { agentId: 'a', section: 'deploy', buildId: 'older', guided: { id: 'rollback', revision: 1 },
+    formalReleaseLogicalAgentId: 'ar-logical', rollbackToReleaseId: 'release-1' };
+  const ui = harness('DeliveryPage', { focus, embedded: true });
+  ui.api.agent = () => assert.fail('rollback does not read or rebuild the current draft');
+  await ui.settle();
+  const panel = ui.nodes().find(node => node.type?.name === 'CloudDeploymentPanel').props;
+  assert.equal(panel.selectedBuild, 'older');
+  assert.equal(panel.formalReleaseLogicalAgentId, focus.formalReleaseLogicalAgentId);
+  assert.equal(panel.rollbackToReleaseId, focus.rollbackToReleaseId);
+  assert.equal(ui.field('构建版本'), undefined);
+  assert.equal(ui.button('构建当前版本'), undefined);
+});
+
+test('a rollback keeps its historical release in both candidate requests and only resumes the matching candidate', async () => {
+  const props = { agentId: 'a', selectedBuild: 'older', guidedId: 'rollback', embedded: true,
+    formalReleaseLogicalAgentId: 'ar-logical', rollbackToReleaseId: 'release-1' };
+  const sameBuild = { id: 'other-candidate', agentId: 'a', cloudAgentId: 'ar-other-candidate', state: 'READY', buildId: 'older',
+    formalReleaseLogicalAgentId: props.formalReleaseLogicalAgentId };
+  const exact = { ...sameBuild, id: 'rollback-candidate', cloudAgentId: 'ar-rollback-candidate', rollbackToReleaseId: props.rollbackToReleaseId };
+  const ui = harness('CloudDeploymentPanel', props);
+  ui.rows.push(sameBuild);
+  ui.api.createDeployment = async (...args) => { ui.calls.push(['create', ...args]); return exact; };
+  await ui.settle();
+  assert.equal(ui.calls.length, 1);
+  assert.equal(ui.calls[0][1].rollbackToReleaseId, props.rollbackToReleaseId);
+  assert.equal(ui.field('部署目标'), undefined);
+  await ui.button('确认部署回滚候选').props.onClick();
+  assert.equal(ui.calls.length, 2);
+  assert.equal(ui.calls[1][2].rollbackToReleaseId, props.rollbackToReleaseId);
+  assert.equal(ui.calls[1][2].formalReleaseLogicalAgentId, props.formalReleaseLogicalAgentId);
+  const reopened = harness('CloudDeploymentPanel', props);
+  reopened.rows.push(sameBuild, exact);
+  await reopened.settle();
+  assert.deepEqual(reopened.calls, []);
+  assert.ok(reopened.nodes().some(node => node.children.includes('候选版本已就绪，可以开始业务验证。')));
+});
+
 test('guided delivery links only an exact ready deployment record after verification', async () => {
   const focus = { agentId: 'a', section: 'deploy', buildId: 'chosen', deploymentId: 'target', guided: { id: 'guide-one', revision: 3 } };
   const opened = [];

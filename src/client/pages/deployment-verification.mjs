@@ -13,6 +13,7 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
 
   return function DeploymentVerificationPanel({ record, cloudAgentId = record?.cloudAgentId, logicalAgentId = record?.formalReleaseLogicalAgentId,
     releaseSubmissionEnabled, onViewRelease, disabled }) {
+    const rollbackToReleaseId = record?.rollbackToReleaseId;
     const [open, setOpen] = useState(false);
     const [input, setInput] = useState('');
     const [expected, setExpected] = useState('');
@@ -24,7 +25,7 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
     const [releaseCapability, setReleaseCapability] = useState(null);
     const [release, setRelease] = useState(null);
     const [acknowledged, setAcknowledged] = useState(false);
-    const scope = JSON.stringify([cloudAgentId, logicalAgentId, record?.id, record?.buildId, record?.versionId, record?.environment,
+    const scope = JSON.stringify([cloudAgentId, logicalAgentId, rollbackToReleaseId, record?.id, record?.buildId, record?.versionId, record?.environment,
       record?.state, releaseSubmissionEnabled === true]);
     const selectedScope = useRef(scope);
     const request = useRef(null);
@@ -91,7 +92,7 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
       try {
         const history = await hostRemote.cloudReleaseHistory(releaseAgentId, signal);
         if (history?.agentId !== releaseAgentId) return 'unavailable';
-        if (history.promotionPaused === true) return 'paused';
+        if (history.promotionPaused === true && !rollbackToReleaseId) return 'paused';
         return history.routeSubmissionEnabled === true ? 'available' : 'unsupported';
       } catch { return 'unavailable'; }
     }
@@ -154,13 +155,15 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
     }
 
     function releaseRequest(item) {
-      return { deploymentId: record.id, ...(logicalAgentId ? { logicalAgentId } : {}), verificationId: item.id };
+      return { deploymentId: record.id, ...(logicalAgentId ? { logicalAgentId } : {}), verificationId: item.id,
+        ...(rollbackToReleaseId ? { rollbackToReleaseId } : {}) };
     }
     function matchesRelease(result, item) {
       return result?.deploymentId === record.id && result.logicalAgentId === releaseAgentId
+        && (result.rollbackToReleaseId || undefined) === (rollbackToReleaseId || undefined)
         && result.candidateAgentId === cloudAgentId && result.buildId === item.buildId && result.versionId === item.versionId
         && result.manifestSha256 === item.manifestSha256 && result.environment === item.environment && result.verificationId === item.id
-        && Number.isSafeInteger(result.expectedGeneration) && result.expectedGeneration >= 0 && result.weight === 100
+        && Number.isSafeInteger(result.expectedGeneration) && result.expectedGeneration >= (rollbackToReleaseId ? 1 : 0) && result.weight === 100
         && Number.isSafeInteger(result.generation) && result.generation > result.expectedGeneration
         && (result.state === 'ready' ? hasValue(result.proof)
           : hasValue(result.releaseId) && (['pending', 'applied'].includes(result.state)
@@ -197,12 +200,13 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
     }
     const releaseDetails = release?.preview;
     const releaseRecorded = ['pending', 'applied', 'failed'].includes(release?.status);
-    const releaseSection = (release || evidence) ? h('section', { className: 'ak-observe-drawer-section', 'aria-label': '确认发布' },
-      h('h3', null, '发布'),
+    const releaseAction = rollbackToReleaseId ? '回滚' : '发布';
+    const releaseSection = (release || evidence) ? h('section', { className: 'ak-observe-drawer-section', 'aria-label': '确认' + releaseAction },
+      h('h3', null, releaseAction),
       release?.status === 'checking' ? Note({ role: 'status' }, '正在核对部署与发布状态…') : null,
-      release?.status === 'submitting' ? Note({ role: 'status' }, '正在提交发布…') : null,
-      release?.status === 'pending' ? Note({ role: 'status' }, '发布已提交，正在等待云端确认切流。') : null,
-      release?.status === 'applied' ? Note({ role: 'status' }, '发布已生效，候选版本承接 100% 流量。') : null,
+      release?.status === 'submitting' ? Note({ role: 'status' }, '正在提交' + releaseAction + '…') : null,
+      release?.status === 'pending' ? Note({ role: 'status' }, releaseAction + '已提交，正在等待云端确认切流。') : null,
+      release?.status === 'applied' ? Note({ role: 'status' }, releaseAction + '已生效，候选版本承接 100% 流量。') : null,
       release?.status === 'failed' ? Note({ role: 'alert', tone: 'danger' }, '云端已确认这次切流失败，线上流量保持原分配。') : null,
       release?.message ? Note({ role: 'alert', tone: 'danger' }, release.message) : null,
       releaseDetails ? Summary({ rows: [
@@ -211,7 +215,8 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
         ['部署版本', releaseDetails.versionId],
         ['冻结构建', releaseDetails.buildId], ['验证 Run', release.item.runId],
         ['发布代次', String(releaseDetails.generation)],
-        ['目标流量', '100%（全量发布）'],
+        ...(rollbackToReleaseId ? [['回滚至历史发布', rollbackToReleaseId]] : []),
+        ['目标流量', rollbackToReleaseId ? '100%（回滚）' : '100%（全量发布）'],
         ...(releaseDetails.releaseId ? [['发布记录', releaseDetails.releaseId]] : []),
       ] }) : null,
       release?.status === 'ready' && releaseDetails.expectedGeneration > 0
@@ -219,13 +224,13 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
           onChange: event => setAcknowledged(event.target.checked) }) : null,
       h('div', { className: 'ak-cloud-turn-toolbar' },
         !release && evidence ? Button({ variant: 'primary', disabled: disabled || loading || running,
-          onClick: () => publish(evidence) }, '核对发布') : null,
+          onClick: () => publish(evidence) }, '核对' + releaseAction) : null,
         release?.status === 'ready' ? Button({ variant: 'primary', disabled: disabled || running || (releaseDetails.expectedGeneration > 0 && !acknowledged),
-          onClick: () => publish(release.item, releaseDetails) }, '确认发布') : null,
+          onClick: () => publish(release.item, releaseDetails) }, '确认' + releaseAction) : null,
         release?.status === 'error' || release?.status === 'pending' ? Button({ variant: 'outline', disabled: disabled || running,
-          onClick: () => publish(release.item) }, releaseRecorded ? '刷新发布状态' : '重新核对发布') : null,
+          onClick: () => publish(release.item) }, releaseRecorded ? '刷新' + releaseAction + '状态' : '重新核对' + releaseAction) : null,
         release?.status === 'failed' ? Button({ variant: 'outline', disabled: disabled || running,
-          onClick: () => publish(release.item, undefined, releaseDetails.releaseId) }, '核对重试发布') : null,
+          onClick: () => publish(release.item, undefined, releaseDetails.releaseId) }, '核对重试' + releaseAction) : null,
         releaseRecorded && onViewRelease ? Button({ variant: 'ghost', onClick: () => onViewRelease(record, releaseDetails) }, '查看云端发布记录') : null)) : null;
 
     return h('div', null, Button({ size: 'sm', variant: 'ghost', disabled, onClick: load }, '业务验证'),

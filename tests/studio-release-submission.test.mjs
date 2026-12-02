@@ -66,6 +66,7 @@ function setup({ first = false, attempts = false } = {}) {
       if (state.pending && payload.ExpectedPromotionRevision !== undefined) {
         state.pending.ExpectedPromotionRevision = payload.ExpectedPromotionRevision;
       }
+      if (state.pending && payload.RollbackToReleaseId) state.pending.RollbackToReleaseId = payload.RollbackToReleaseId;
       if (state.uncertain === 'fenced') {
         state.failed.push(historyRow(target, id, generation, { status: 'failed', verification: verificationId, expected: payload.ExpectedGeneration }));
         state.pending = null;
@@ -74,6 +75,7 @@ function setup({ first = false, attempts = false } = {}) {
       state.created = { Contract: statusContract, AccountId: identity.accountId, AgentId: logical, Environment: env, ReleaseId: id,
         VerificationId: verificationId, ExpectedGeneration: payload.ExpectedGeneration, Generation: generation,
         ...(payload.ExpectedPromotionRevision === undefined ? {} : { ExpectedPromotionRevision: payload.ExpectedPromotionRevision }),
+        ...(payload.RollbackToReleaseId ? { RollbackToReleaseId: payload.RollbackToReleaseId } : {}),
         RouteDigest: 'c'.repeat(64), Status: 'pending', Origin: 'studio', Targets: [{ ...target, Weight: 100 }] };
       return { data: state.created };
     },
@@ -90,6 +92,11 @@ function setup({ first = false, attempts = false } = {}) {
       assert.equal(request.scope, scope);
       assert.equal(request.history.effectiveReleaseId, state.effective?.ReleaseId);
       return state.restoredParent === true;
+    },
+    rollbackSource: async payload => {
+      assert.equal(payload.cloudAgentId, logical);
+      assert.equal(payload.releaseId, state.rollback?.source.releaseId);
+      return state.rollback;
     },
     verifications: async () => { state.verifyReads++; return { items: [state.verification], cloudAvailable: true }; },
     releaseDefinition: async () => ({ CandidateAgentId: target.AgentId, VersionId: target.VersionId,
@@ -275,5 +282,35 @@ test('an observed canary pause blocks promotion and a fresh preview binds the re
   assert.equal(state.writes[0].payload.ExpectedPromotionRevision, 2);
   assert.deepEqual(await host.submitDeploymentRelease(confirmation), pending);
   assert.deepEqual(await studio().previewDeploymentRelease(input), pending);
+  assert.equal(state.writes.length, 1);
+});
+
+test('a prepared replacement rolls back a paused release only for the exact historical definition', async () => {
+  const { state, studio } = setup({ attempts: true });
+  const old = 'release-old-history';
+  const canary = { ...frozen, AgentId: 'ar-active-canary', RuntimeId: 'runtime-active-canary' };
+  state.effective = { ...historyRow(canary, 'release-paused', 2, { origin: 'web', expected: 1 }),
+    PromotionRevision: 1, PausedAt: '2026-12-02T02:00:00Z', Targets: [{ ...canary, Weight: 10 }, { ...stability, Weight: 90 }] };
+  const [receipt] = state.receipts;
+  receipt.rollbackToReleaseId = old;
+  state.rollback = { definition: { metadata: { id: receipt.agentId } },
+    source: { releaseId: old, buildId, manifestSha256: frozen.ManifestSha256, definitionSha256: DefinitionSha256 },
+    effectiveReleaseId: state.effective.ReleaseId, effectiveGeneration: 2 };
+  const host = studio();
+  await assert.rejects(host.previewDeploymentRelease(input), { code: 'STUDIO_RELEASE_TARGET_UNAVAILABLE' });
+  const intent = { ...input, rollbackToReleaseId: old };
+  state.rollback.source.definitionSha256 = 'c'.repeat(64);
+  await assert.rejects(host.previewDeploymentRelease(intent), { code: 'STUDIO_RELEASE_PREVIEW_CHANGED' });
+  state.rollback.source.definitionSha256 = DefinitionSha256;
+  const preview = await host.previewDeploymentRelease(intent);
+  assert.equal(preview.rollbackToReleaseId, old);
+  assert.deepEqual(state.writes, []);
+  const request = { ...intent, proof: preview.proof };
+  const pending = await host.submitDeploymentRelease(request);
+  assert.equal(pending.state, 'pending');
+  assert.equal(pending.rollbackToReleaseId, old);
+  assert.equal(state.writes[0].payload.RollbackToReleaseId, old);
+  assert.equal(state.writes[0].payload.ExpectedPromotionRevision, 1);
+  assert.deepEqual(await studio().previewDeploymentRelease(intent), pending);
   assert.equal(state.writes.length, 1);
 });

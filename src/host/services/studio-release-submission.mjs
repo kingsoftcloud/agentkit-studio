@@ -22,8 +22,9 @@ const isId = (pattern, id) => typeof id === 'string' && pattern.test(id);
 const targetEquals = (a, b) => a?.agentId === b.agentId && a.runtimeId === b.runtimeId
   && a.versionId === b.versionId && a.manifestSha256 === b.manifestSha256;
 
-function releaseMatches(entry, target, verificationId, buildId, actorId) {
+function releaseMatches(entry, target, verificationId, buildId, actorId, rollbackToReleaseId) {
   return entry.verificationId === verificationId && entry.origin === 'studio' && entry.buildId === buildId && entry.createdBy === actorId
+    && (entry.rollbackToReleaseId ?? undefined) === rollbackToReleaseId
     && entry.targets.length === 1 && entry.targets[0].weight === FULL_WEIGHT
     && targetEquals(entry.candidate, target) && targetEquals(entry.targets[0], target);
 }
@@ -43,14 +44,18 @@ function selectedRelease(history, matches, retryAfterReleaseId) {
   return history.releases.find(row => row.status === 'failed' && row.expectedGeneration === history.generation && newerMatch(row));
 }
 
-function assertNewRoute(history, target) {
+function assertNewRoute(history, target, rollback) {
   if (history.pendingReleaseId) throw routePending();
-  if (history.promotionPaused) throw promotionPaused();
+  if (history.promotionPaused && !rollback) throw promotionPaused();
   if (history.generation === 0 && target.agentId !== history.agentId) {
     throw portableError('STUDIO_RELEASE_BASELINE_REQUIRED', '请先登记当前线上版本，再发布独立候选版本');
   }
   const effective = history.releases.find(row => row.id === history.effectiveReleaseId);
   if (!effective) return;
+  if (rollback && effective.targets.length === 1 && effective.buildId === rollback.source.buildId
+    && effective.candidate.manifestSha256 === rollback.source.manifestSha256) {
+    throw portableError('STUDIO_RELEASE_ALREADY_APPLIED', '所选历史版本已经全量生效');
+  }
   if (effective.targets.length === 1 && targetEquals(effective.targets[0], target)) {
     throw portableError('STUDIO_RELEASE_ALREADY_APPLIED', '所选版本已经全量生效');
   }
@@ -58,7 +63,7 @@ function assertNewRoute(history, target) {
     && (row.agentId === target.agentId || row.runtimeId === target.runtimeId))) {
     throw portableError('STUDIO_RELEASE_TARGET_NOT_DISTINCT', '请选择独立候选部署，避免覆盖正在服务的实例');
   }
-  if (effective.targets.length > 1 && !targetEquals(effective.candidate, target)) {
+  if (!rollback && effective.targets.length > 1 && !targetEquals(effective.candidate, target)) {
     throw portableError('STUDIO_RELEASE_CANARY_ACTIVE', '已有灰度版本，请先完成全量或回滚');
   }
 }
@@ -70,7 +75,8 @@ function outcomeFromResponse(response, scope, summary, target) {
     || response.ExpectedGeneration !== summary.expectedGeneration || response.Generation !== summary.generation
     || (response.ExpectedPromotionRevision ?? undefined) !== summary.expectedPromotionRevision
     || !isId(RELEASE_ID, response.ReleaseId) || !isId(SHA256, response.RouteDigest)
-    || (response.Status !== 'pending' && response.Status !== 'applied') || response.RollbackToReleaseId != null
+    || (response.Status !== 'pending' && response.Status !== 'applied')
+    || (response.RollbackToReleaseId ?? undefined) !== summary.rollbackToReleaseId
     || !Array.isArray(response.Targets) || response.Targets.length !== 1 || lane?.AgentId !== target.agentId
     || lane.RuntimeId !== target.runtimeId || lane.VersionId !== target.versionId || lane.ManifestSha256 !== target.manifestSha256
     || lane.Weight !== FULL_WEIGHT) return null;
@@ -79,10 +85,11 @@ function outcomeFromResponse(response, scope, summary, target) {
 
 export function createStudioReleaseSubmission({ deploymentClientPromise, deployments, previewKey = randomBytes(32) }) {
   async function inspect(payload, signal) {
-    const { deploymentId, logicalAgentId, verificationId, retryAfterReleaseId } = payload ?? {};
+    const { deploymentId, logicalAgentId, verificationId, retryAfterReleaseId, rollbackToReleaseId } = payload ?? {};
     if (!isId(DEPLOYMENT_ID, deploymentId) || !isId(VERIFICATION_ID, verificationId)
       || (logicalAgentId !== undefined && !isId(CLOUD_ID, logicalAgentId))
-      || (retryAfterReleaseId !== undefined && !isId(RELEASE_ID, retryAfterReleaseId))) throw targetUnavailable();
+      || (retryAfterReleaseId !== undefined && !isId(RELEASE_ID, retryAfterReleaseId))
+      || (rollbackToReleaseId !== undefined && !isId(RELEASE_ID, rollbackToReleaseId))) throw targetUnavailable();
 
     const [client, service] = await Promise.all([deploymentClientPromise, deployments()]);
     if (!client || !service?.workbenchReleaseScope || !service.releaseDefinition) throw unavailable();
@@ -95,14 +102,15 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
     const belongs = row => row?.identity?.accountId === scope.accountId && row.identity.userUuid === scope.userUuid
       && row.environment === scope.environment && row.deploymentType === 'ManagedRuntime' && row.runtime === 'dsh-native';
     if (!belongs(candidate) || candidate.state !== 'READY' || !isId(CLOUD_ID, candidate.cloudAgentId)
-      || !isId(BUILD_ID, candidate.buildId)) throw targetUnavailable();
+      || !isId(BUILD_ID, candidate.buildId) || candidate.rollbackToReleaseId !== rollbackToReleaseId) throw targetUnavailable();
     const associatedId = candidate.formalReleaseLogicalAgentId;
     const logicalId = logicalAgentId ?? associatedId ?? candidate.cloudAgentId;
     if (!isId(CLOUD_ID, logicalId) || (associatedId && associatedId !== logicalId)) throw targetUnavailable();
     const roots = receipts.filter(row => row.cloudAgentId === logicalId && row.state !== 'DELETED' && !row.formalReleaseLogicalAgentId);
     const distinct = logicalId !== candidate.cloudAgentId;
     const needsRestoredParent = distinct && !roots.length;
-    if (distinct && (needsRestoredParent ? !associatedId || !service.confirmsRestoredReleaseParent
+    if (rollbackToReleaseId && (!distinct || !associatedId || !service.rollbackSource)) throw targetUnavailable();
+    if (!rollbackToReleaseId && distinct && (needsRestoredParent ? !associatedId || !service.confirmsRestoredReleaseParent
       : roots.length !== 1 || roots[0].agentId !== candidate.agentId || !belongs(roots[0]))) throw targetUnavailable();
 
     const readHistory = () => loadCloudReleaseHistory(client, service, logicalId, signal, scope);
@@ -111,7 +119,7 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
     catch { signal?.throwIfAborted(); throw unavailable(); }
     const remote = client.forAgent(logicalId);
     if (history.routeSubmissionEnabled !== true || typeof remote.createRelease !== 'function') throw unavailable();
-    if (needsRestoredParent) {
+    if (!rollbackToReleaseId && needsRestoredParent) {
       const authorized = await service.confirmsRestoredReleaseParent({ agentId: candidate.agentId, logicalAgentId: logicalId, scope, history }, signal)
         .catch(() => { signal?.throwIfAborted(); return false; });
       if (!authorized) throw targetUnavailable();
@@ -137,7 +145,15 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
       || await service.workbenchScope() !== scope.credentialScope) throw previewChanged();
     signal?.throwIfAborted();
 
-    const matches = row => releaseMatches(row, target, verificationId, candidate.buildId, scope.userUuid);
+    let rollback;
+    if (rollbackToReleaseId) {
+      rollback = await service.rollbackSource({ cloudAgentId: logicalId, releaseId: rollbackToReleaseId }, scope, signal);
+      if (rollback.definition.metadata.id !== candidate.agentId || rollback.source.releaseId !== rollbackToReleaseId
+        || rollback.source.buildId !== candidate.buildId || rollback.source.definitionSha256 !== definition.DefinitionSha256
+        || rollback.source.manifestSha256 !== target.manifestSha256 || rollback.effectiveReleaseId !== history.effectiveReleaseId
+        || rollback.effectiveGeneration !== history.generation) throw previewChanged();
+    }
+    const matches = row => releaseMatches(row, target, verificationId, candidate.buildId, scope.userUuid, rollbackToReleaseId);
     const existing = selectedRelease(history, matches, retryAfterReleaseId);
     const expectedPromotionRevision = existing ? existing.expectedPromotionRevision
       : history.releases.find(row => row.id === history.effectiveReleaseId)?.promotionRevision;
@@ -146,10 +162,11 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
       expectedGeneration: existing?.expectedGeneration ?? history.generation,
       generation: existing?.generation ?? (history.latestAttemptGeneration ?? history.generation) + 1,
       ...(expectedPromotionRevision === undefined ? {} : { expectedPromotionRevision }),
+      ...(rollbackToReleaseId ? { rollbackToReleaseId } : {}),
       weight: FULL_WEIGHT, ...(retryAfterReleaseId ? { retryAfterReleaseId } : {}) };
     if (!Number.isSafeInteger(summary.generation)) throw unavailable();
     const intent = JSON.stringify([scope.authorityScope, summary, target.runtimeId, definition.DefinitionSha256]);
-    return { summary, scope, history, target, existing, definition, intent, readHistory, remote, matches };
+    return { summary, scope, history, target, existing, definition, intent, readHistory, remote, matches, rollback };
   }
 
   function proofFor(intent) {
@@ -159,17 +176,17 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
   async function preview(payload, signal) {
     const release = await inspect(payload, signal);
     if (release.existing) return { ...release.summary, ...releaseOutcome(release.existing) };
-    assertNewRoute(release.history, release.target);
+    assertNewRoute(release.history, release.target, release.rollback);
     return { ...release.summary, state: 'ready', proof: proofFor(release.intent).toString('hex') };
   }
 
   async function submit(payload, signal) {
     if (!isId(SHA256, payload?.proof)) throw previewChanged();
     const release = await inspect(payload, signal);
-    const { summary, scope, target, existing, history, definition, intent, readHistory, remote, matches } = release;
+    const { summary, scope, target, existing, history, definition, intent, readHistory, remote, matches, rollback } = release;
     if (!timingSafeEqual(proofFor(intent), Buffer.from(payload.proof, 'hex'))) throw previewChanged();
     if (existing) return { ...summary, ...releaseOutcome(existing) };
-    assertNewRoute(history, target);
+    assertNewRoute(history, target, rollback);
     let data, failure;
     try {
       ({ data } = await remote.createRelease({ CandidateAgentId: target.agentId, RuntimeId: target.runtimeId, VersionId: target.versionId,
@@ -177,6 +194,7 @@ export function createStudioReleaseSubmission({ deploymentClientPromise, deploym
         DefinitionSha256: definition.DefinitionSha256, DefinitionJson: definition.DefinitionJson, ExpectedGeneration: summary.expectedGeneration,
         ...(history.latestAttemptGeneration === undefined ? {} : { ExpectedPreviousAttemptGeneration: summary.generation - 1 }),
         ...(summary.expectedPromotionRevision === undefined ? {} : { ExpectedPromotionRevision: summary.expectedPromotionRevision }),
+        ...(summary.rollbackToReleaseId ? { RollbackToReleaseId: summary.rollbackToReleaseId } : {}),
         Weight: FULL_WEIGHT, Origin: 'studio', ClientToken: 'studio-release-' + sha256(intent) }, { signal, releaseAuthority: scope }));
     } catch (error) { failure = error; }
     signal?.throwIfAborted();

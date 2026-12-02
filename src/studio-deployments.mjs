@@ -24,6 +24,8 @@ import { exportReleaseDefinition, readRecoverableDraft, readReleaseRecoverableDr
 import { loadCloudReleaseHistory } from './host/services/studio-release-history.mjs';
 
 const cloudId = value => /^ar-(?!local-)[A-Za-z0-9-]+$/.test(value || '');
+const rollbackReleaseId = value => typeof value === 'string' && /^[A-Za-z0-9-]{1,36}$/.test(value);
+const rollbackUnavailable = () => portableError('DEPLOYMENT_ROLLBACK_SOURCE_UNAVAILABLE', '无法核对所选历史发布的冻结定义与云端范围');
 const untrustedTls = error => [error, error?.cause, error?.cause?.cause].some(value => /^(?:CERT_|ERR_TLS_|UNABLE_TO_(?:GET|VERIFY)_|SELF_SIGNED_CERT|DEPTH_ZERO_SELF_SIGNED_CERT)/.test(value?.code || ''));
 // Status polling is a read path. A dropped connection, DNS hiccup or 5xx from
 // the platform must not be surfaced as a failed deployment write: the record
@@ -226,7 +228,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
   async function confirmsRestoredReleaseParent({ agentId, logicalAgentId, scope, history }, signal) {
     return confirmsRestoredRelease(await localReleaseSource(agentId), agentId, logicalAgentId, scope, history, signal);
   }
-  async function formalCandidateScope(logicalAgentId, plan) {
+  async function formalCandidateScope(logicalAgentId, plan, inspectedRollback) {
     if (!cloudId(logicalAgentId) || plan.deploymentType !== 'ManagedRuntime' || plan.runtime !== 'dsh-native' || !plan.authoringDefinitionSha256) {
       throw portableError('DEPLOYMENT_CANDIDATE_INVALID', '候选部署需要可发布的 Native DSH 冻结构建');
     }
@@ -239,7 +241,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       && roots[0].plan.deploymentType === 'ManagedRuntime' && roots[0].plan.runtime === 'dsh-native';
     const source = roots.length ? null : await localReleaseSource(plan.agentId);
     const scopeChanged = () => portableError('DEPLOYMENT_CANDIDATE_SCOPE_CHANGED', '所选线上 Agent 与当前草稿或账号不一致');
-    if (!receipt && source?.cloudAgentId !== logicalAgentId) throw scopeChanged();
+    if (!plan.rollbackToReleaseId && !receipt && source?.cloudAgentId !== logicalAgentId) throw scopeChanged();
     let history, scope;
     try {
       scope = await workbenchReleaseScope(undefined, { forceRefresh: true });
@@ -252,9 +254,16 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     if (history.environment !== plan.environment || history.routeSubmissionEnabled !== true || !history.effectiveReleaseId || history.pendingReleaseId) {
       throw portableError('DEPLOYMENT_CANDIDATE_ROUTE_UNAVAILABLE', '请先确认线上发布已生效，且当前没有待切流的发布');
     }
-    if (!receipt && !await confirmsRestoredRelease(source, plan.agentId, logicalAgentId, scope, history).catch(() => false)) throw scopeChanged();
+    if (plan.rollbackToReleaseId) {
+      const rollback = inspectedRollback ?? await rollbackSource({ cloudAgentId: logicalAgentId, releaseId: plan.rollbackToReleaseId }, scope);
+      if (!rollbackMatchesBuild(rollback, plan) || rollback.runtimeImageDigest !== plan.image.digest
+        || rollback.source.manifestSha256 !== plan.rollbackManifestSha256 || rollback.effectiveReleaseId !== history.effectiveReleaseId
+        || rollback.effectiveGeneration !== history.generation) throw rollbackUnavailable();
+      requireRollbackChange(rollback, history);
+    } else if (!receipt && !await confirmsRestoredRelease(source, plan.agentId, logicalAgentId, scope, history).catch(() => false)) throw scopeChanged();
     const retired = records.filter(record => sameOwner(record) && record.state === 'DELETED'
       && record.plan.formalReleaseLogicalAgentId === logicalAgentId && record.plan.buildId === plan.buildId
+      && record.plan.rollbackToReleaseId === plan.rollbackToReleaseId
       && record.plan.formalReleaseBaseId === history.effectiveReleaseId).length;
     return { formalReleaseLogicalAgentId: logicalAgentId, formalReleaseBaseId: history.effectiveReleaseId, formalCandidateAttempt: retired };
   }
@@ -270,6 +279,13 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       throw portableError('DEPLOYMENT_CANDIDATE_SCOPE_CHANGED', '已恢复的线上 Agent 需要在正式发布流程创建独立候选，请重新核对发布目标');
     }
     const runtime = frozen.spec.runtime.type;
+    let rollback;
+    if (input.rollbackToReleaseId !== undefined) {
+      if (!creating || !managed || runtime !== 'dsh-native') throw rollbackUnavailable();
+      const scope = await workbenchReleaseScope(undefined, { forceRefresh: true });
+      rollback = await rollbackSource({ cloudAgentId: input.formalReleaseLogicalAgentId, releaseId: input.rollbackToReleaseId }, scope);
+      if (!rollbackMatchesBuild(rollback, { agentId, buildId, authoringDefinitionSha256: releaseDefinitionDigest(frozen, buildId) })) throw rollbackUnavailable();
+    }
     const bundleRequired = !managed || managedBundleRequired(frozen);
     if (declarativeOnly && bundleRequired) throw portableError('DEPLOYMENT_UPDATE_BUNDLED_UNSUPPORTED', '当前托管实例升级仅支持声明式定义，含运行包的冻结版本暂不能原地升级');
     if (runtime === 'ksxc' && (!managed || bundleRequired)) {
@@ -284,7 +300,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       definition = frozen;
       manifest = await managedManifestSnapshot(frozen, models);
     }
-    const { catalog, image } = await images.resolve(runtime, input.releaseId);
+    const { catalog, image } = rollback ? await rollbackImage(runtime, rollback.runtimeImageDigest) : await images.resolve(runtime, input.releaseId);
     const identity = await client.inspectIdentity(), { values } = await configuration.resolve();
     if (identity.kind !== 'subaccount') throw portableError('CLOUD_SUBACCOUNT_REQUIRED', '部署需要已核验的子账号 AK/SK，请在设置中更新云端凭证；不会使用主账号创建资源');
     // Match AgentEngine's account-scoped storage rule, using IAM-verified
@@ -321,10 +337,10 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
       resources, bucket: source?.bucket || null, storageEndpoint: source?.endpoint || null, credentialScope: credentialScope(values),
       identity: { kind: identity.kind, accountId: identity.accountId, userUuid: identity.userUuid, userName: identity.userName },
       resourceCounts: managedDelivery?.resourceCounts || { models: manifest.resources.profiles.length, mcps: manifest.resources.mcps.length, skills: manifest.resources.skills.length, remote: manifest.resources.remote.length },
-      bundleRequired };
+      bundleRequired, ...(rollback && { rollbackToReleaseId: rollback.source.releaseId, rollbackManifestSha256: rollback.source.manifestSha256 }) };
     if (input.formalReleaseLogicalAgentId !== undefined) {
       if (!creating) throw portableError('DEPLOYMENT_CANDIDATE_INVALID', '候选发布需要独立部署');
-      Object.assign(plan, await formalCandidateScope(input.formalReleaseLogicalAgentId, plan));
+      Object.assign(plan, await formalCandidateScope(input.formalReleaseLogicalAgentId, plan, rollback));
     }
     let ksxcEnvironment = [], ksxcDraft;
     if (creating && runtime === 'ksxc') {
@@ -443,6 +459,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
         Name: name, Description: `AgentKit Studio ${record.id}`, Framework: runtime,
         Region: record.plan.region, DeploymentType: 'ManagedRuntime',
         ManagedRuntimeConfig: { Manifest: record.plan.managedManifest, RuntimeName: runtime, RuntimeVersion: record.plan.runtimeVersion,
+          ...(record.plan.rollbackManifestSha256 ? { ManifestSHA256: record.plan.rollbackManifestSha256 } : {}),
           ...(record.plan.authoringDefinitionSha256
             ? { AuthoringBuildId: record.plan.buildId, AuthoringDefinitionSha256: record.plan.authoringDefinitionSha256 } : {}),
           ...(record.plan.bundleArtifact ? { StudioBundleArtifact: record.plan.bundleArtifact } : {}) },
@@ -479,9 +496,10 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
   async function create(input) {
     const prepared = await assemble(input, false, { creating: true });
     if (input.previewId !== prepared.fingerprint) throw portableError('DEPLOYMENT_PREVIEW_STALE', '部署版本、身份或环境已变化，请重新检查后确认');
-    const { formalReleaseLogicalAgentId, formalReleaseBaseId, formalCandidateAttempt, credentialScope, agentId, buildId } = prepared.plan;
+    const { formalReleaseLogicalAgentId, formalReleaseBaseId, formalCandidateAttempt, credentialScope, agentId, buildId, rollbackToReleaseId } = prepared.plan;
     const requestKey = formalReleaseLogicalAgentId
-      ? 'studio-candidate-' + sha256(JSON.stringify([credentialScope, agentId, buildId, formalReleaseLogicalAgentId, formalReleaseBaseId, formalCandidateAttempt]))
+      ? 'studio-candidate-' + sha256(JSON.stringify([credentialScope, agentId, buildId, formalReleaseLogicalAgentId,
+        formalReleaseBaseId, formalCandidateAttempt, ...(rollbackToReleaseId ? [rollbackToReleaseId] : [])]))
       : input.idempotencyKey;
     const nameSuffix = sha256(String(requestKey || '')).slice(0, 12);
     const plan = { ...prepared.plan, name: `studio-${prepared.plan.runtime}-${nameSuffix}` };
@@ -725,6 +743,63 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     return { authorityScope, credentialScope: scope, accountId: actor.accountId, userUuid: actor.userUuid, environment,
       matchesConfiguration: selected => credentialScope(selected) === scope };
   }
+  const rollbackMatchesBuild = (rollback, plan) => rollback.definition.metadata.id === plan.agentId
+    && rollback.source.buildId === plan.buildId && rollback.source.definitionSha256 === plan.authoringDefinitionSha256;
+  function requireRollbackChange(rollback, history) {
+    const effective = history.releases.find(row => row.id === history.effectiveReleaseId);
+    if (effective?.targets.length === 1 && effective.buildId === rollback.source.buildId
+      && effective.candidate.manifestSha256 === rollback.source.manifestSha256) {
+      throw portableError('STUDIO_RELEASE_ALREADY_APPLIED', '所选历史版本已经全量生效');
+    }
+  }
+  async function rollbackSource({ cloudAgentId, releaseId } = {}, scope, signal) {
+    if (typeof cloudAgentId !== 'string' || !cloudId(cloudAgentId) || !rollbackReleaseId(releaseId)) throw rollbackUnavailable();
+    let release;
+    try {
+      ({ data: release } = await client.forAgent(cloudAgentId).getRollbackSource(releaseId, { signal }));
+      if (release?.ReleaseId !== releaseId || !rollbackReleaseId(release.EffectiveReleaseId) || release.EffectiveReleaseId === releaseId
+        || !Number.isSafeInteger(release.EffectiveGeneration) || release.EffectiveGeneration <= release.Generation
+        || credentialScope((await configuration.resolve()).values) !== scope.credentialScope) throw rollbackUnavailable();
+      const { source, definition } = await readReleaseRecoverableDraft({
+        release, cloudAgentId, accountId: scope.accountId, environment: scope.environment, build, signal,
+        contract: 'agentengine.studio-rollback-source/v1',
+      });
+      return { source, definition, effectiveReleaseId: release.EffectiveReleaseId, effectiveGeneration: release.EffectiveGeneration,
+        runtimeImageDigest: release.RuntimeImageDigest };
+    } catch {
+      signal?.throwIfAborted();
+      throw rollbackUnavailable();
+    }
+  }
+  async function rollbackImage(runtime, digest, signal) {
+    const catalog = await images.list(runtime, { signal });
+    const image = catalog.releases.find(release => release.digest === digest);
+    if (!image) throw portableError('DEPLOYMENT_ROLLBACK_IMAGE_UNAVAILABLE', '历史运行镜像暂不可用，请核对当前环境的镜像目录');
+    return { catalog, image };
+  }
+  async function previewRollbackSource(payload, signal) {
+    const scope = await workbenchReleaseScope(signal, { forceRefresh: true });
+    const rollback = await rollbackSource(payload, scope, signal);
+    const history = await loadCloudReleaseHistory(client, { workbenchScope }, rollback.source.cloudAgentId, signal, scope);
+    if (history.routeSubmissionEnabled !== true || history.pendingReleaseId || history.effectiveReleaseId !== rollback.effectiveReleaseId
+      || history.generation !== rollback.effectiveGeneration) throw rollbackUnavailable();
+    requireRollbackChange(rollback, history);
+    const { source, definition } = rollback;
+    const agentId = definition.metadata.id;
+    let frozen;
+    try {
+      frozen = await build.resolve(agentId, source.buildId);
+      if (!rollbackMatchesBuild(rollback, { agentId, buildId: source.buildId, authoringDefinitionSha256: releaseDefinitionDigest(frozen, source.buildId) })) {
+        throw rollbackUnavailable();
+      }
+    } catch {
+      signal?.throwIfAborted();
+      throw portableError('DEPLOYMENT_ROLLBACK_BUILD_UNAVAILABLE', '当前工作区缺少这次发布的原始冻结构建');
+    }
+    await rollbackImage(frozen.spec.runtime.type, rollback.runtimeImageDigest, signal);
+    return { cloudAgentId: source.cloudAgentId, releaseId: source.releaseId, agentId, buildId: source.buildId,
+      revision: source.revision, cloudVersionId: source.cloudVersionId, manifestSha256: source.manifestSha256 };
+  }
   async function readActiveReleaseDraft(cloudAgentId, scope, signal) {
     let release;
     try { ({ data: release } = await client.forAgent(cloudAgentId).getReleaseHead({ signal })); }
@@ -802,6 +877,7 @@ export function createStudioDeployments({ storeDir, build, portableBundles, mode
     return { CandidateAgentId: cloudAgentId, VersionId: cloudVersionId, ManifestSha256: manifestSha256, DefinitionJson, DefinitionSha256, BuildId };
   }
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, remove, agents, get: async id => publicRecord(await owned(id)),
-    workbenchReceipts, workbenchScope, workbenchReleaseScope, confirmsRestoredReleaseParent, draftRestoreSource, releaseDefinition, verify: verification.verify, verifications: verification.list, cloudVerifications: verification.cloudList,
+    workbenchReceipts, workbenchScope, workbenchReleaseScope, confirmsRestoredReleaseParent, draftRestoreSource,
+    rollbackSource, previewRollbackSource, releaseDefinition, verify: verification.verify, verifications: verification.list, cloudVerifications: verification.cloudList,
     list: async () => ({ items: (await store.list()).map(publicRecord) }) };
 }

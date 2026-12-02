@@ -12,6 +12,8 @@ const RELEASE_CONFLICTS = new Set(['RELEASE_TOKEN_CONFLICT', 'RELEASE_GENERATION
   'RELEASE_ROUTE_UNCHANGED', 'RELEASE_TARGET_NOT_DISTINCT', 'RELEASE_VERIFICATION_REQUIRED', 'STUDIO_RELEASE_BASELINE_REQUIRED',
   'STUDIO_RELEASE_DEFINITION_MISMATCH', 'STUDIO_RELEASE_TARGET_CHANGED', 'STUDIO_RELEASE_TARGET_NOT_READY',
   'RELEASE_CANARY_ACTIVE', 'RELEASE_ATTEMPT_CHANGED', 'RELEASE_PROMOTION_CHANGED', 'RELEASE_PROMOTION_PAUSED',
+  'RELEASE_ROLLBACK_NOT_APPLIED', 'RELEASE_ROLLBACK_TARGET_MISMATCH', 'RELEASE_ROLLBACK_DEFINITION_MISMATCH',
+  'STUDIO_RELEASE_ROLLBACK_IMAGE_MISMATCH',
   'STUDIO_RELEASE_ROUTE_UNAVAILABLE']);
 
 const KSXC_WPS_FAILURES = new Map([
@@ -204,7 +206,7 @@ export function createAgentEngineDeploymentClient(options) {
     'ListAgentSchedules', 'GetAgentSchedule', 'ListAgentScheduleOccurrences',
     'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule',
     'ListDeploymentVerifications', 'CreateDeploymentVerification',
-    'GetStudioReleaseHead', 'ListStudioReleases', 'CreateStudioRelease',
+    'GetStudioReleaseHead', 'GetStudioRollbackSource', 'ListStudioReleases', 'CreateStudioRelease',
   ]));
   return {
     inspectIdentity,
@@ -230,6 +232,7 @@ export function createAgentEngineDeploymentClient(options) {
         instances: (payload, request) => scoped('ListInstances', payload, request),
         logs: (payload, request) => scoped('GetAgentLogs', payload, request),
         getReleaseHead: request => scoped('GetStudioReleaseHead', {}, request),
+        getRollbackSource: (releaseId, request) => scoped('GetStudioRollbackSource', { ReleaseId: releaseId }, request),
         listReleases: request => scoped('ListStudioReleases', { Limit: 30 }, request),
         createRelease: (payload, request) => scoped('CreateStudioRelease', payload, request),
         verifications: {
@@ -346,7 +349,8 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     if (!allowedActions.has(name)) throw new AgentEngineError('ACTION_NOT_ALLOWED', `Studio 当前不开放 ${name}`);
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId)) throw new AgentEngineError('INVALID_REQUEST_ID', '请求 ID 必须是 UUID');
     const releaseWrite = name === 'CreateStudioRelease';
-    const scopedStudioAction = releaseWrite || ['ListDeploymentVerifications', 'CreateDeploymentVerification', 'GetStudioReleaseHead', 'ListStudioReleases'].includes(name);
+    const scopedStudioAction = releaseWrite || ['ListDeploymentVerifications', 'CreateDeploymentVerification', 'GetStudioReleaseHead',
+      'GetStudioRollbackSource', 'ListStudioReleases'].includes(name);
     const actionTimeoutMs = name === 'CreateDeploymentVerification' ? Math.max(timeoutMs, 90_000) : timeoutMs;
     const resolved = fixedConfiguration ?? await configuration.resolve();
     if (templateEnvironment !== undefined && (!['pre-online','online'].includes(templateEnvironment) || !['ListStudioTemplates','GetStudioTemplate','GetStudioTemplateDownload','GetStudioTemplateCatalogCapabilities'].includes(name))) throw new AgentEngineError('INVALID_TEMPLATE_ENVIRONMENT', '模板环境仅可用于模板读取接口');

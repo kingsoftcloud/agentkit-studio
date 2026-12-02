@@ -8,6 +8,7 @@ export function createDeploymentRoutes({ deployments, deploymentClientPromise })
             const action = endpoint.slice('deployments/'.length);
             if (action === 'release-preview') return { ok: true, value: await release.preview(payload, signal) };
             if (action === 'release-submit') return { ok: true, value: await release.submit(payload, signal) };
+            if (action === 'rollback-source') return { ok: true, value: await (await deployments()).previewRollbackSource(payload, signal) };
             const { scopeAgentId, scopeDeploymentId } = payload || {};
             if (action === 'list' && (scopeAgentId !== undefined || scopeDeploymentId !== undefined)) {
                 if (typeof scopeAgentId !== 'string' || !scopeAgentId.trim()

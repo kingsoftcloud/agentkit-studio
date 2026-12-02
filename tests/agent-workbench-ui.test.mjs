@@ -383,6 +383,44 @@ test('cloud-only version management prioritizes release records and retains depl
   assert.ok(ui.text('当前云端定义'));
 });
 
+test('rollback from cloud history enters delivery with the exact verified historical Build', async () => {
+  const agent = { ...cloud(targetA), managedRuntime: true, spec: { runtime: { type: 'dsh-native' } } };
+  const cloudAgentId = agent.metadata.id;
+  const row = { id: 'release-historical', buildId: 'build_historical', candidate: { versionId: 'version-historical', manifestSha256: 'a'.repeat(64) } };
+  const source = { cloudAgentId, releaseId: row.id, agentId: localId, buildId: row.buildId,
+    cloudVersionId: row.candidate.versionId, manifestSha256: row.candidate.manifestSha256, revision: 1 };
+  const reads = [];
+  let next = null;
+  const ui = harness(agent, async () => ({ deployments: [], cloudAgent: agent, cloudStatus: 'available' }),
+    { initialTab: 'versions' }, {
+      cloudReleaseHistory: async () => ({ releases: [] }),
+      previewRollbackSource: async input => {
+        reads.push(input);
+        if (!next) throw new Error('本机缺少该历史发布的冻结构建。');
+        return next;
+      },
+    });
+  await ui.settle();
+  const rollback = () => ui.nodes().find(node => node.type?.name === 'CloudReleaseHistory').props.prepareRollback(row);
+  await rollback(); await ui.settle();
+  assert.ok(ui.text('本机缺少该历史发布的冻结构建。'));
+  assert.equal(ui.find('delivery'), undefined);
+  next = { ...source, buildId: 'another-build' };
+  await rollback(); await ui.settle();
+  assert.ok(ui.text('所选历史发布与冻结构建不一致，请重新核对回滚来源。'));
+  assert.equal(ui.find('delivery'), undefined);
+  next = source;
+  await rollback(); await ui.settle();
+  const { embedded, mode, focus } = ui.find('delivery').props;
+  assert.equal(embedded, true);
+  assert.equal(mode, 'delivery');
+  assert.deepEqual(focus, { tab: 'delivery', agentId: localId, section: 'deploy', buildId: row.buildId, guided: { id: focus.guided.id, revision: 1 },
+    formalReleaseLogicalAgentId: cloudAgentId, rollbackToReleaseId: row.id });
+  assert.deepEqual(reads, Array(3).fill({ cloudAgentId, releaseId: row.id }));
+  ui.button('返回发布记录').props.onClick(); await ui.settle();
+  assert.equal(ui.find('delivery'), undefined);
+});
+
 test('a cloud-only DSH Agent can discover a release restore when switched to the local draft view', async () => {
   const agent = { ...cloud(targetA), managedRuntime: true, spec: { runtime: { type: 'dsh-native' } } };
   const onRestored = () => assert.fail('no restore was requested');

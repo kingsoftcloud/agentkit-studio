@@ -97,6 +97,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
     const [reviewRoute, setReviewRoute] = useState(null);
     const [reviewRetry, setReviewRetry] = useState(0);
     const [completedBuild, setCompletedBuild] = useState(null);
+    const [rollback, setRollback] = useState(null);
+    const rollbackRequest = useRef(null);
     const consumedDeliverySave = useRef(null);
     const [binding, setBinding] = useState(false);
     const [copyStatus, setCopyStatus] = useState('');
@@ -346,6 +348,35 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
       ? h(DeploymentVerification, { key: cloudId, cloudAgentId: cloudId }) : null;
     const availableVersionTabs = canReadReleaseHistory ? releaseVersionTabs : versionTabs;
     const currentVersionTab = availableVersionTabs.some(item => item.id === versionTab) ? versionTab : availableVersionTabs[0].id;
+    const activeRollback = rollback?.cloudAgentId === cloudId ? rollback : null;
+    useEffect(() => () => rollbackRequest.current?.abort(), [cloudId, view, tab, currentVersionTab]);
+
+    const prepareRollback = async row => {
+      rollbackRequest.current?.abort();
+      const controller = new AbortController();
+      rollbackRequest.current = controller;
+      setRollback({ cloudAgentId: cloudId, checking: row.id });
+      try {
+        const source = await hostRemote.previewRollbackSource({ cloudAgentId: cloudId, releaseId: row.id }, controller.signal);
+        if (controller.signal.aborted) return;
+        if (source?.cloudAgentId !== cloudId || source.releaseId !== row.id || source.buildId !== row.buildId
+          || source.cloudVersionId !== row.candidate.versionId || source.manifestSha256 !== row.candidate.manifestSha256
+          || !/^ar-local-[a-f0-9]{16}$/.test(source.agentId || '') || !Number.isSafeInteger(source.revision) || source.revision < 1) {
+          throw new Error('所选历史发布与冻结构建不一致，请重新核对回滚来源。');
+        }
+        setRollback({ cloudAgentId: cloudId, focus: {
+          tab: 'delivery', agentId: source.agentId, section: 'deploy', buildId: source.buildId,
+          guided: { id: globalThis.crypto.randomUUID(), revision: source.revision },
+          formalReleaseLogicalAgentId: cloudId, rollbackToReleaseId: row.id,
+        } });
+      } catch (reason) {
+        if (!controller.signal.aborted) setRollback({ cloudAgentId: cloudId, error: reason?.message || '暂无法读取所选发布的本地冻结构建。' });
+      }
+    };
+    const closeRollback = () => {
+      rollbackRequest.current?.abort();
+      setRollback(null);
+    };
 
     let body;
     if (view === 'local') {
@@ -387,8 +418,16 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions, docu
     } else if (tab === 'versions') {
       body = h('div', { className: 'ak-workbench-subview' },
         h(StudioSubnav, { variant: 'segmented', items: availableVersionTabs, value: currentVersionTab, onChange: setVersionTab, ariaLabel: '云端版本管理' }),
-        currentVersionTab === 'releases' ? h(CloudReleaseHistory, { key: cloudId, cloudAgentId: cloudId, refreshToken: request,
-          readDeployments: () => setVersionTab('deployments') })
+        currentVersionTab === 'releases' ? activeRollback?.focus
+          ? h('div', { className: 'ak-workbench-sections' },
+            h('div', { className: 'ak-workbench-row' }, Button({ variant: 'outline', onClick: closeRollback }, '返回发布记录')),
+            h(DeliveryPage, { focus: activeRollback.focus, embedded: true, mode: 'delivery',
+              onViewRelease: closeRollback }))
+          : h('div', null, activeRollback?.error ? Note({ role: 'alert', tone: 'danger' }, activeRollback.error) : null,
+            h(CloudReleaseHistory, { key: cloudId, cloudAgentId: cloudId, refreshToken: request,
+              readDeployments: () => setVersionTab('deployments'),
+              rollbackChecking: !rollbackRequest.current?.signal.aborted ? activeRollback?.checking : undefined,
+              ...(hostRemote.previewRollbackSource ? { prepareRollback } : {}) }))
           : currentVersionTab === 'deployments'
           ? targetId && cloudId && ownerId
             ? h(DeliveryPage, { focus: cloudDelivery, embedded: true, mode: 'deployments' })

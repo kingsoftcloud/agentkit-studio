@@ -47,7 +47,7 @@ export function createDeliveryPages({
   const MoreMenu = ({ id, open, onToggle, onClose }, ...children) => h(Menu, { open, onClose, align: 'end', portal: true, compact: true, listClassName: 'studio-menu',
     anchor: Button({ size: 'sm', variant: 'ghost', 'aria-label': `更多操作 ${id}`, 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: onToggle }, '⋯') }, ...children);
 
-  function CloudDeploymentPanel({ agentId, runtime, selectedBuild, deploymentId, formalReleaseLogicalAgentId, requireTargetSelection, guidedId,
+  function CloudDeploymentPanel({ agentId, runtime, selectedBuild, deploymentId, formalReleaseLogicalAgentId, rollbackToReleaseId, requireTargetSelection, guidedId,
     onVerificationChange, onViewRelease, onBusyChange, building = false, hasCurrentBuild = Boolean(selectedBuild), embedded = false, mode = 'delivery' }) {
     const [preview, setPreview] = useState(null);
     const [requestKey, setRequestKey] = useState('');
@@ -81,7 +81,8 @@ export function createDeliveryPages({
     const existing = records.filter(record => record.agentId === agentId && record.cloudAgentId && record.state !== 'DELETED').sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     const updateTargets = existing.filter(record => !record.formalReleaseLogicalAgentId);
     const formalCandidate = formalReleaseLogicalAgentId && records.find(record => record.agentId === agentId
-      && record.formalReleaseLogicalAgentId === formalReleaseLogicalAgentId && record.buildId === selectedBuild && record.state !== 'DELETED');
+      && record.formalReleaseLogicalAgentId === formalReleaseLogicalAgentId && record.buildId === selectedBuild
+      && (record.rollbackToReleaseId || undefined) === rollbackToReleaseId && record.state !== 'DELETED');
     const defaultTarget = (guidedId || requireTargetSelection) && updateTargets.length > 1 ? '' : updateTargets[0]?.id || 'new';
     const lockedTarget = guidedId && deploymentId;
     const deploymentTarget = formalReleaseLogicalAgentId ? 'new' : lockedTarget || (target === 'auto' ? deploymentId || defaultTarget : target);
@@ -100,14 +101,19 @@ export function createDeliveryPages({
     const resources = { cpu, memoryGiB: cpu * ratio, storageGiB: DEPLOYMENT_STORAGE.storageGiB };
     // Storage is fixed now, so it no longer takes part in the "inputs changed,
     // drop the stale check" signature.
-    const inputKey = JSON.stringify([agentId, selectedBuild, spec, deploymentTarget, formalReleaseLogicalAgentId, useRecommendedImage, ksxcCredentialRevision, blockedCreate]);
+    const inputKey = JSON.stringify([agentId, selectedBuild, spec, deploymentTarget, formalReleaseLogicalAgentId, rollbackToReleaseId, useRecommendedImage, ksxcCredentialRevision, blockedCreate]);
+    const candidateInput = {
+      ...(formalReleaseLogicalAgentId ? { formalReleaseLogicalAgentId } : {}),
+      ...(rollbackToReleaseId ? { rollbackToReleaseId } : {}),
+    };
     const newKsxc = deploymentTarget === 'new' && runtime?.type === 'ksxc';
     const environmentInput = newKsxc && (ksxcCredentials.token || ksxcCredentials.baseUrl || ksxcCredentials.companyCode) ? { ksxcCredentials } : {};
     const [wpsLogin, setWpsLogin] = useState(null);
     const latestInput = useRef(inputKey);
     latestInput.current = inputKey;
     const scopedRecords = records.filter(record => (!embedded && scope === 'all') || (record.agentId === agentId
-      && (!listDeploymentId || record.id === listDeploymentId)));
+      && (!listDeploymentId || record.id === listDeploymentId)
+      && (!rollbackToReleaseId || (record.rollbackToReleaseId === rollbackToReleaseId && record.formalReleaseLogicalAgentId === formalReleaseLogicalAgentId))));
     const visibleRecords = scopedRecords.filter(record => showDeleted || record.state !== 'DELETED').sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     const pageCount = Math.max(1, Math.ceil(visibleRecords.length / 5));
     const currentPage = Math.min(page, pageCount);
@@ -152,9 +158,10 @@ export function createDeliveryPages({
       setBusy(true); setError(''); setPreview(null); setNotice('正在检查冻结版本、资源凭证和部署位置…');
       try {
         const result = await hostRemote.prepareDeployment({ agentId, buildId: selectedBuild, deploymentType: 'ManagedRuntime', resources,
-          ...(formalReleaseLogicalAgentId ? { formalReleaseLogicalAgentId } : {}), ...environmentInput });
+          ...candidateInput, ...environmentInput });
         if (guidedId && (result?.agentId !== agentId || result?.buildId !== selectedBuild || result.deploymentId)) throw new Error('部署检查与所确认的构建或目标不一致。');
         if (formalReleaseLogicalAgentId && result?.formalReleaseLogicalAgentId !== formalReleaseLogicalAgentId) throw new Error('部署检查与所选发布目标不一致。');
+        if ((result?.rollbackToReleaseId || undefined) !== rollbackToReleaseId) throw new Error('部署检查与所选历史发布不一致。');
         if (latestInput.current === inputKey) { setPreview(result); setRequestKey(`studio-deploy-${crypto.randomUUID()}`); }
         setNotice('');
       } catch (reason) {
@@ -203,7 +210,10 @@ export function createDeliveryPages({
         const record = preview.deploymentId ? await hostRemote.applyDeploymentUpdate({ ...preview, idempotencyKey: requestKey })
           : await hostRemote.createDeployment(preview.buildId, { agentId: preview.agentId, bundleId: preview.bundleId,
           deploymentType: 'ManagedRuntime', bundleUploadId: preview.bundleUploadId, releaseId: preview.releaseId, previewId: preview.previewId, resources: preview.resources,
-          ...(formalReleaseLogicalAgentId ? { formalReleaseLogicalAgentId } : {}), ...environmentInput }, requestKey);
+          ...candidateInput, ...environmentInput }, requestKey);
+        if (rollbackToReleaseId && (record?.rollbackToReleaseId !== rollbackToReleaseId || record.formalReleaseLogicalAgentId !== formalReleaseLogicalAgentId)) {
+          throw new Error('暂无法确认回滚候选部署，请核对部署记录。');
+        }
         updateRecord(record);
         if (guidedId && record.agentId === agentId && record.id
           && (record.buildId === selectedBuild || record.rollout?.buildId === selectedBuild)) setSubmittedId(record.id);
@@ -243,8 +253,9 @@ export function createDeliveryPages({
     ] : [];
     return h(Fragment, null,
       deploymentsOnly ? null : Section({ id: 'sec-deploy', 'data-delivery-section': 'deploy', number: 2, done: existing.length > 0 && hasCurrentBuild, current: Boolean(selectedBuild) && hasCurrentBuild && !existing.length,
-          title: formalReleaseLogicalAgentId ? '部署候选版本' : '部署', className: !selectedBuild ? 'ad-step-dimmed' : undefined, meta: !selectedBuild ? '构建成功后可以部署' : undefined,
+          title: rollbackToReleaseId ? '部署回滚候选' : formalReleaseLogicalAgentId ? '部署候选版本' : '部署', className: !selectedBuild ? 'ad-step-dimmed' : undefined, meta: !selectedBuild ? '构建成功后可以部署' : undefined,
           help: formalReleaseLogicalAgentId ? '候选版本使用独立实例，部署期间线上流量继续使用已生效版本。' : '更新已有实例会保留实例 ID、规格和存储；创建新实例时按下面的规格新建。' },
+        rollbackToReleaseId ? Row({ title: '历史发布', desc: selectedBuild }, h('code', null, rollbackToReleaseId)) : null,
         formalReleaseLogicalAgentId
           ? Row({ title: '发布目标', desc: '上线前需要通过业务验证' }, h('code', null, formalReleaseLogicalAgentId))
           : Row({ title: '部署到', desc: targetRecord ? `更新「${targetRecord.agentName}」的当前实例` : unavailableTarget ? '请选择需要检查的部署目标' : '创建新的云端实例' },
@@ -288,7 +299,7 @@ export function createDeliveryPages({
         preview.warnings.length ? h('ul', { className: 'ad-warnings' }, preview.warnings.map((warning, index) => h('li', { key: index, title: warning }, warning))) : null,
         h('div', { className: 'studio-cfoot' },
           Button({ variant: 'ghost', disabled: busy, onClick: () => setPreview(null) }, '取消'),
-          Button({ variant: hasCurrentBuild && (!existing.length || formalReleaseLogicalAgentId) ? 'primary' : 'outline', disabled: busy || blockedCreate || alreadyDeployed || (guidedId && !recordsLoaded), onClick: deploy }, formalReleaseLogicalAgentId ? '确认部署候选版本'
+          Button({ variant: hasCurrentBuild && (!existing.length || formalReleaseLogicalAgentId) ? 'primary' : 'outline', disabled: busy || blockedCreate || alreadyDeployed || (guidedId && !recordsLoaded), onClick: deploy }, rollbackToReleaseId ? '确认部署回滚候选' : formalReleaseLogicalAgentId ? '确认部署候选版本'
             : preview.deploymentId ? preview.rollbackVersionId ? '确认回滚当前实例' : '确认升级当前实例' : preview.ksxcWpsLink ? '部署并关联当前 WPS' : '确认创建云端实例'))) : null,
       Section({ id: 'sec-records', 'data-delivery-section': 'records', number: deploymentsOnly ? undefined : 3, current: existing.length > 0 && hasCurrentBuild, panel: false, title: '云端实例', meta: `${visibleRecords.length} 条`, help: '部署进度每 5 秒自动刷新，页面切到后台时暂停轮询。',
           action: h('div', { className: 'ad-record-header-actions' }, Switch({ 'aria-label': '显示已删除的部署记录', label: `显示已删除（${scopedRecords.filter(record => record.state === 'DELETED').length}）`, checked: showDeleted, onChange: event => setShowDeleted(event.target.checked) }), embedded ? null : h('div', { className: 'ad-record-scope' }, h(StudioPageTabs, { ariaLabel: '部署记录范围', value: scope, onChange: setScope, items: [{ id: 'current', label: '当前 Agent' }, { id: 'all', label: '全部' }] }))) },
@@ -353,6 +364,7 @@ export function createDeliveryPages({
     const directServerMode = Boolean(window.__AGENTKIT_STUDIO__?.controlPlane === 'agentengine-server');
     const deploymentsOnly = mode === 'deployments';
     const guided = embedded && !deploymentsOnly && focus?.guided?.id && Number.isSafeInteger(focus.guided.revision) ? focus.guided : null;
+    const rollbackToReleaseId = guided && focus?.rollbackToReleaseId || undefined;
     const [agents, setAgents] = useState([]);
     const [deployments, setDeployments] = useState([]);
     const [operations, setOperations] = useState([]);
@@ -399,6 +411,17 @@ export function createDeliveryPages({
           setSelectedBuild('');
           setDeployments(matches);
           setOperations([]);
+          setLoadedFocus(focus);
+          setStatus('ready');
+          return;
+        }
+        if (rollbackToReleaseId) {
+          if (!directServerMode || !focus.formalReleaseLogicalAgentId || !focus.buildId) throw new Error('所选历史发布的回滚部署暂不可用');
+          setAgents([]);
+          setDeployments([]);
+          setOperations([]);
+          setSelectedAgent(scopedAgentId);
+          setSelectedBuild(focus.buildId);
           setLoadedFocus(focus);
           setStatus('ready');
           return;
@@ -664,14 +687,14 @@ export function createDeliveryPages({
             currentAgent ? h('div', { className: 'studio-row-meta' }, `${RUNTIME_LABELS[currentAgent.spec?.runtime?.type] || currentAgent.spec?.runtime?.type || 'Agent'} · 当前配置 r${currentAgent.metadata?.revision || '—'}`) : null),
           Select({ className: 'ad-agent-picker', 'aria-label': '目标 Agent', value: selectedAgent, onChange: chooseAgent, disabled: deliveryBusy },
             agents.length ? agents.map(item => { const id = item?.metadata?.id || item?.id; return h('option', { key: id, value: id }, item?.metadata?.name || item?.name || id); }) : h('option', { value: '' }, '暂无本地 Agent'))),
-        embedded && !deploymentsOnly ? h('ol', { className: 'ad-delivery-progress', 'aria-label': '构建与部署进度' },
+        embedded && !deploymentsOnly && !rollbackToReleaseId ? h('ol', { className: 'ad-delivery-progress', 'aria-label': '构建与部署进度' },
           h('li', { 'aria-current': deployStepCurrent || exactVerification ? undefined : 'step' },
             h('span', { className: 'ad-progress-index', 'aria-hidden': 'true' }, '1'), '构建'),
           h('li', { 'aria-current': deployStepCurrent ? 'step' : undefined },
             h('span', { className: 'ad-progress-index', 'aria-hidden': 'true' }, '2'), '部署'),
           guided ? h('li', { 'aria-current': exactVerification ? 'step' : undefined },
             h('span', { className: 'ad-progress-index', 'aria-hidden': 'true' }, '3'), '核对运行状态') : null) : null,
-        deploymentsOnly ? null : Section({ id: 'sec-build', 'data-delivery-section': 'build', number: 1, done: guided ? Boolean(selectedBuild) : hasCurrentBuild, current: guided ? !selectedBuild : !hasCurrentBuild, title: '构建', meta: builds.length ? `${builds.length} 个构建` : '尚未构建', help: '构建保存当前提示词、模型和资源绑定；部署使用这个冻结版本。' },
+        deploymentsOnly || rollbackToReleaseId ? null : Section({ id: 'sec-build', 'data-delivery-section': 'build', number: 1, done: guided ? Boolean(selectedBuild) : hasCurrentBuild, current: guided ? !selectedBuild : !hasCurrentBuild, title: '构建', meta: builds.length ? `${builds.length} 个构建` : '尚未构建', help: '构建保存当前提示词、模型和资源绑定；部署使用这个冻结版本。' },
           guided ? Row({ title: `已确认配置 r${guided.revision}`, desc: selectedBuild ? `冻结构建 ${selectedBuild}` : attempt?.operationId ? `构建操作 ${attempt.operationId}` : '等待冻结构建' },
             selectedBuild ? Button({ variant: 'outline', disabled: deliveryBusy, onClick: () => actions.bindAgent?.({ agentId: selectedAgent, buildId: selectedBuild }) }, '在本地运行此版本')
               : guidedRetriable ? Button({ variant: 'outline', onClick: retryGuidedBuild,
@@ -696,7 +719,7 @@ export function createDeliveryPages({
         directServerMode
           ? h(CloudDeploymentPanel, { key: `${mode}:${selectedAgent}:${focusedDeploymentId || ''}:${guided?.id || ''}`, agentId: selectedAgent,
             runtime: currentAgent?.spec?.runtime, deploymentId: focusedDeploymentId, selectedBuild: agentLoading ? '' : selectedBuild,
-            formalReleaseLogicalAgentId: guided && focus?.formalReleaseLogicalAgentId, onViewRelease,
+            formalReleaseLogicalAgentId: guided && focus?.formalReleaseLogicalAgentId, rollbackToReleaseId, onViewRelease,
             requireTargetSelection: focus?.agentId === selectedAgent && focus?.section === 'deploy' && Boolean(focus?.buildId),
             guidedId: guided?.id, onVerificationChange: guided ? setVerification : undefined, building: saving || agentLoading,
             hasCurrentBuild: guided ? Boolean(selectedBuild) : hasCurrentBuild, onBusyChange: setDeploymentBusy, embedded, mode })

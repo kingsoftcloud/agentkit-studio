@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCloudDraftRestore } from '../src/client/pages/cloud-draft-restore.mjs';
+import { createCloudReleaseHistory } from '../src/client/pages/cloud-release-history.mjs';
 import { createCloudSessionTurns } from '../src/client/pages/cloud-session-turns.mjs';
 import { createDeploymentVerificationPanel } from '../src/client/pages/deployment-verification.mjs';
 import { createCloudObservability } from '../src/host/services/cloud-observability.mjs';
@@ -318,6 +319,62 @@ test('confirmed failure exposes a retry preview and never resubmits on refresh',
   await view.button('确认发布').props.onClick(); await view.settle();
   assert.deepEqual(writes, [{ ...intent, retryAfterReleaseId: failed.releaseId, proof: retry.proof }]);
   assert.ok(view.contains('发布已提交，正在等待云端确认切流。'));
+});
+
+test('release history offers rollback only for a historical full applied version in an enabled environment', async () => {
+  const agentId = 'ar-logical';
+  const historical = { id: 'rel-old', buildId: 'build-old', generation: 1, status: 'applied',
+    candidate: { versionId: 'old', manifestSha256: '3'.repeat(64) }, targets: [{ agentId: 'ar-old', versionId: 'old', weight: 100 }] };
+  const effective = { ...historical, id: 'rel-active', generation: 3, buildId: 'build-active' };
+  const canary = { ...historical, id: 'rel-canary', generation: 2, targets: [...historical.targets.slice(0, 1).map(row => ({ ...row, weight: 90 })),
+    { agentId: 'ar-candidate', versionId: 'canary', weight: 10 }] };
+  const history = { effectiveReleaseId: effective.id, generation: effective.generation, routeSubmissionEnabled: true,
+    releases: [effective, canary, historical, { ...historical, generation: 4, id: 'rel-failed', status: 'failed' }] };
+  const selected = [];
+  const props = { cloudAgentId: agentId, prepareRollback: row => selected.push(row) };
+  const view = mount(createCloudReleaseHistory, { cloudReleaseHistory: async () => history }, props);
+  await view.settle();
+  assert.equal(view.elements().filter(node => node.type === 'button' && node.children.includes('准备回滚到此版本')).length, 1);
+  view.button('准备回滚到此版本').props.onClick();
+  assert.deepEqual(selected, [historical]);
+  history.releases = [{ ...effective, buildId: historical.buildId }, canary, historical];
+  view.setProps({ ...props, refreshToken: 'same-effective-build' }); await view.settle();
+  assert.equal(view.button('准备回滚到此版本'), undefined);
+  history.releases = [effective, canary, historical];
+  history.pendingReleaseId = 'rel-pending';
+  view.setProps({ ...props, refreshToken: 'follow-up' }); await view.settle();
+  assert.equal(view.button('准备回滚到此版本'), undefined);
+});
+
+test('a verified rollback candidate can be explicitly confirmed during a promotion pause', async () => {
+  const { record: candidate, item, ready, pending, intent } = releaseFixture();
+  const rollbackToReleaseId = 'rel-historical';
+  const record = { ...candidate, rollbackToReleaseId };
+  const reads = [], writes = [];
+  let response = { ...ready, rollbackToReleaseId: 'unexpected-history' };
+  const view = mount(createDeploymentVerificationPanel, {
+    cloudReleaseHistory: async agentId => ({ agentId, routeSubmissionEnabled: true, promotionPaused: true }),
+    deploymentVerifications: async () => ({ cloudAvailable: true, items: [item] }),
+    previewDeploymentRelease: async request => { reads.push(request); return response; },
+    submitDeploymentRelease: async request => { writes.push(request); return { ...pending, rollbackToReleaseId }; },
+  }, { record, releaseSubmissionEnabled: true });
+  await view.settle();
+  await view.button('业务验证').props.onClick(); await view.settle();
+  assert.equal(view.button('核对发布'), undefined);
+  await view.button('核对回滚').props.onClick(); await view.settle();
+  assert.equal(view.button('确认回滚'), undefined);
+  assert.deepEqual(writes, []);
+  response = { ...ready, rollbackToReleaseId };
+  await view.button('重新核对回滚').props.onClick(); await view.settle();
+  assert.ok(view.contains(rollbackToReleaseId));
+  assert.equal(view.button('确认回滚').props.disabled, true);
+  assert.deepEqual(writes, []);
+  view.elements().find(node => node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
+  await view.settle();
+  await view.button('确认回滚').props.onClick(); await view.settle();
+  assert.deepEqual(reads, Array(2).fill({ ...intent, rollbackToReleaseId }));
+  assert.deepEqual(writes, [{ ...intent, rollbackToReleaseId, proof: ready.proof }]);
+  assert.ok(view.contains('回滚已提交，正在等待云端确认切流。'));
 });
 
 test('switching the deployment aborts a release preview and clears stale controls', async () => {

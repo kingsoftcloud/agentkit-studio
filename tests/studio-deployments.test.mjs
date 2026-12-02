@@ -25,6 +25,7 @@ import { createSkillDiscovery } from '../src/skill-discovery.mjs';
 import { parseManagedRuntimeManifest } from '../src/managed-runtime-manifest.mjs';
 import { managedResourceBindings } from '../src/managed-resource-contract.mjs';
 import { createMcpLoopbackService } from './fixtures/mcp-loopback-service.mjs';
+import { exportReleaseDefinition } from '../src/agent-draft-recovery.mjs';
 
 async function fixture(t, { runtime = 'harness', deploymentType = 'Container', versionedManaged = false, credentialName = 'MODEL_KEY', bindings: bindingOverrides = {}, systemPrompt = 'You are a helpful assistant.', createError, responseLost = false, health = true, gatewayHealth = false, authReady = true, initialStatus = 'RUNNING', uploadDelayMs = 0, customMcp } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'studio-deploy-')); t.after(() => rm(root, { force: true, recursive: true }));
@@ -215,6 +216,57 @@ test('formal candidate confirmation is scoped, independent and idempotent across
   assert.equal((await restarted.get(baseline.id)).cloudAgentId, logical);
   assert.equal(candidateCreates.length, 1);
   assert.equal(f.calls.some(([action]) => action === 'update'), false);
+});
+
+test('rollback pins the original Build, image and platform manifest when creating a replacement', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  f.control.echoAuthoringBinding = true;
+  const baseline = await f.service.create(f.request);
+  await f.settled();
+  const { cloudAgentId: logical } = await f.service.get(baseline.id);
+  const old = { AgentId: 'ar-retired-instance', RuntimeId: 'runtime-archived', VersionId: 'archived-version',
+    ManifestSha256: f.remote.Deployment.RuntimeConfig.ManifestSha256 };
+  const live = { ...old, AgentId: logical, RuntimeId: 'runtime-live', VersionId: 'live-version', ManifestSha256: 'd'.repeat(64) };
+  const applied = { ReleaseId: 'release-live', Generation: 2, Status: 'applied', CreatedAt: '2026-12-01T02:00:00Z',
+    AppliedAt: '2026-12-01T02:01:00Z', Candidate: live, Targets: [{ ...live, Weight: 100 }] };
+  const history = { Contract: 'agentengine.studio-release-history/v1', AgentId: logical, AccountId: '123',
+    Environment: 'pre-online', Generation: 2, EffectiveReleaseId: applied.ReleaseId, PendingReleaseId: null,
+    RouteSubmissionEnabled: true, Releases: [applied] };
+  const snapshot = exportReleaseDefinition(await f.options.build.resolve(f.input.agentId, f.input.buildId), f.input.buildId);
+  const source = { Contract: 'agentengine.studio-rollback-source/v1', AgentId: logical, ReleaseId: 'release-old', Generation: 1,
+    CandidateAgentId: old.AgentId, RuntimeId: old.RuntimeId, VersionId: old.VersionId, ManifestSha256: old.ManifestSha256,
+    AccountId: '123', Environment: 'pre-online', EffectiveReleaseId: applied.ReleaseId, EffectiveGeneration: 2,
+    Status: 'applied', RuntimeImageDigest: f.preview.image.digest, ...snapshot };
+  let archived = source;
+  const candidate = 'ar-rollback-replacement';
+  const writes = [];
+  const client = { ...f.options.client, forAgent: id => id === candidate
+    ? { get: async () => ({ data: { ...f.remote, Basic: { ...f.remote.Basic, AgentId: candidate, Name: writes[0].Name } } }) }
+    : { ...f.options.client.forAgent(id), listReleases: async () => ({ data: history }),
+      getRollbackSource: async releaseId => { assert.equal(releaseId, source.ReleaseId); return { data: archived }; } },
+  createAgent: async value => { writes.push(value); return { data: { AgentId: candidate } }; } };
+  const service = createStudioDeployments({ ...f.options, client });
+  const selection = { cloudAgentId: logical, releaseId: source.ReleaseId };
+  archived = { ...source, RuntimeImageDigest: 'sha256:' + 'c'.repeat(64) };
+  await assert.rejects(service.previewRollbackSource(selection), { code: 'DEPLOYMENT_ROLLBACK_IMAGE_UNAVAILABLE' });
+  archived = source;
+  const selected = await service.previewRollbackSource(selection);
+  assert.equal(selected.buildId, f.input.buildId);
+  assert.equal(selected.revision, 2);
+  const input = { ...f.input, formalReleaseLogicalAgentId: logical, rollbackToReleaseId: source.ReleaseId };
+  const preview = await service.prepare(input);
+  assert.equal(preview.rollbackToReleaseId, source.ReleaseId);
+  const confirmation = { ...input, previewId: preview.previewId, releaseId: preview.releaseId, bundleUploadId: preview.bundleUploadId };
+  assert.deepEqual(writes, []);
+  const created = await service.create(confirmation);
+  await f.settled();
+  const readback = await service.get(created.id);
+  assert.equal(readback.cloudAgentId, candidate);
+  assert.equal(readback.rollbackToReleaseId, source.ReleaseId);
+  assert.equal(writes[0].ManagedRuntimeConfig.ManifestSHA256, old.ManifestSha256);
+  assert.equal(writes[0].ManagedRuntimeConfig.AuthoringBuildId, source.BuildId);
+  assert.equal((await service.create(confirmation)).id, created.id);
+  assert.equal(writes.length, 1);
 });
 
 test('recovering an exact active managed deployment restores one local draft under its original ID', async t => {

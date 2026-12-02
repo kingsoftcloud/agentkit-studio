@@ -103,10 +103,10 @@ export function exportReleaseDefinition(definition, buildId) {
   return { DefinitionFormat: definitionFormat, DefinitionJson, DefinitionSha256: sha256(DefinitionJson), BuildId: buildId, Revision: revision };
 }
 
-export async function readReleaseRecoverableDraft({ release, cloudAgentId, accountId, environment, build, signal }) {
+export async function readReleaseRecoverableDraft({ release, cloudAgentId, accountId, environment, build, signal, contract = releaseHeadContract }) {
   const { Contract, AgentId, CandidateAgentId, AccountId, Environment, ReleaseId, Generation, Status, RuntimeId,
     VersionId, ManifestSha256, BuildId, Revision, DefinitionFormat, DefinitionSha256, DefinitionJson } = release || {};
-  if (Contract !== releaseHeadContract || Status !== 'applied' || AgentId !== cloudAgentId || AccountId !== accountId
+  if (Contract !== contract || Status !== 'applied' || AgentId !== cloudAgentId || AccountId !== accountId
     || Environment !== environment || !boundedId(accountId) || !boundedId(environment) || typeof cloudAgentId !== 'string'
     || !cloudAgentPattern.test(cloudAgentId)
     || typeof CandidateAgentId !== 'string' || !cloudAgentPattern.test(CandidateAgentId) || !boundedId(ReleaseId)

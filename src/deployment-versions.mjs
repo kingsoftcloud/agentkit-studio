@@ -41,6 +41,7 @@ export function publicDeployment(record) {
     imageVersion: item.plan.image.version, completedAt: item.completedAt });
   return { ...state, agentId: plan.agentId, agentName: plan.agentName, buildId: plan.buildId, bundleId: plan.bundleId,
     ...(original.formalReleaseLogicalAgentId ? { formalReleaseLogicalAgentId: original.formalReleaseLogicalAgentId } : {}),
+    ...(original.rollbackToReleaseId ? { rollbackToReleaseId: original.rollbackToReleaseId } : {}),
     revision: plan.revision, runtime: plan.runtime, deploymentType: plan.deploymentType || 'Container', region: plan.region, environment: plan.environment,
     imageVersion: plan.image.version, imageDigest: plan.image.digest, resources: plan.resources,
     notices: plan.image.notices, identity: plan.identity, name: plan.name, status: record.state,
@@ -69,7 +70,8 @@ export function managedDeclaration(detail) {
 export function managedRuntimeReceipt(detail, plan) {
   const { deployment, runtime, manifest } = managedDeclaration(detail);
   if (runtime.Name !== plan.runtime || runtime.Version !== plan.runtimeVersion
-    || (runtime.ImageDigest || deployment.ArtifactPath) !== plan.image.image) return null;
+    || (runtime.ImageDigest || deployment.ArtifactPath) !== plan.image.image
+    || (plan.rollbackManifestSha256 && runtime.ManifestSha256 !== plan.rollbackManifestSha256)) return null;
   const receipt = { manifestSha256: runtime.ManifestSha256, runtimeVersion: runtime.Version };
   if (typeof manifest !== 'string') {
     // Platform builds that do not echo the declaration can only be matched by the
