@@ -114,7 +114,10 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
     try { await writeFile(temporary,JSON.stringify(record,null,2),{flag:'wx',mode:0o600}); await link(temporary,path); }
     catch(error) {
       if(error.code!=='EEXIST') throw error;
-      if(!isDeepStrictEqual(JSON.parse(await readFile(path,'utf8')),record)) throw new AgentStoreError('AGENT_REVISION_CONFLICT','已保存的 Agent Revision 不能被覆盖');
+      // Older imports omitted binding defaults. Compare the same read view
+      // while leaving the immutable snapshot on disk intact.
+      const saved = normalizeRecord(JSON.parse(await readFile(path, 'utf8')));
+      if (!isDeepStrictEqual(saved, record)) throw new AgentStoreError('AGENT_REVISION_CONFLICT', '已保存的 Agent Revision 不能被覆盖');
     } finally { await rm(temporary,{force:true}); }
     return record;
   }
@@ -290,6 +293,7 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
       const previous = revisions.reduce((highest, item) => Math.max(highest, item.metadata.revision), highestBuildRevision);
       const now = new Date().toISOString();
       const spec = structuredClone(definition.spec);
+      spec.bindings = normalizeAgentBindings(spec.bindings);
       const record = {
         metadata: {
           id: agentId, name: definition.metadata.name, description: definition.metadata.description, local: true,

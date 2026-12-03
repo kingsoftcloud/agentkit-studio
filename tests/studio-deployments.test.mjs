@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStudioBuild } from '../src/studio-build.mjs';
+import { submitAgentBuild } from '../src/build-operation.mjs';
 import { createAgentStore } from '../src/agent-store.mjs';
 import { createPortableBundles, verifyPortableBundle } from '../src/portable-bundle.mjs';
 import { createOperationManager } from '../src/studio-operations.mjs';
@@ -12,6 +13,7 @@ import { createStudioDeployments } from '../src/studio-deployments.mjs';
 import { createStudioRoutes } from '../src/host/routes/index.mjs';
 import { createAgentRoutes } from '../src/host/routes/agents.mjs';
 import { createDeploymentRoutes } from '../src/host/routes/deployments.mjs';
+import { createAgentModelSelection } from '../src/host/services/model-selection.mjs';
 import { createDeploymentStore } from '../src/deployment-store.mjs';
 import { resolveDeploymentCredentials } from '../src/deployment-credentials.mjs';
 import { createDeploymentConversation } from '../src/deployment-conversation.mjs';
@@ -367,6 +369,31 @@ test('a fresh workspace can generate a Native draft from the running cloud manif
   assert.equal(saved.spec.instructions.system, 'Production prompt');
   assert.deepEqual(saved.spec.bindings, { skills: [], plugins: [] });
   assert.deepEqual(saved.metadata.restoreSource, { kind: 'cloud-declaration', ...scope, cloudVersionId: 'v1' });
+  const localModel = { provider: 'fixture', model: 'local-model' };
+  const selectAgentModel = createAgentModelSelection({
+    agentStorePromise: Promise.resolve(store),
+    models: { settings: async () => ({}) },
+    dshModelSelection: () => localModel,
+  });
+  assert.deepEqual(await selectAgentModel(saved), localModel);
+  const revisionPath = join(store.root, 'revisions', saved.metadata.id, '1.json');
+  assert.deepEqual(JSON.parse(await readFile(revisionPath, 'utf8')), saved);
+  const edited = await routes('agents/update-local', {
+    agentId: saved.metadata.id, expectedRevision: 1, name: 'Local draft',
+  });
+  assert.equal(edited.ok, true);
+  assert.equal(edited.value.metadata.revision, 2);
+  assert.deepEqual(await store.getRevision(saved.metadata.id, 1), saved);
+  const { build, operations } = f.options;
+  const { operationId } = await submitAgentBuild({
+    payload: { agentId: saved.metadata.id, revision: 2 }, localStore: store, build, operations,
+  });
+  await f.settled();
+  const buildOperation = await operations.get(operationId);
+  assert.equal(buildOperation.status, 'succeeded');
+  const frozen = await build.resolve(saved.metadata.id, buildOperation.result.buildId);
+  assert.equal(frozen.metadata.revision, 2);
+  assert.equal(frozen.spec.instructions.system, saved.spec.instructions.system);
   assert.equal((await routes('agents/restore-preview', scope)).error.code, 'AGENT_RESTORE_DRAFT_EXISTS');
   assert.deepEqual(f.calls.filter(([action]) => action !== 'health').map(([action]) => action), ['create']);
 });
