@@ -734,8 +734,11 @@ test('managed multipart admission persists image bytes and file context; SQLite 
   await resumed.release(resumedRequest);
   assert.equal(done.phase, 'completed'); assert.equal(f.head(), null); assert.equal(f.requests.length, 1);
   assert.deepEqual({ uploads, admissions, images, files }, { uploads: 1, admissions: 1, images: 1, files: 1 });
-  const user = JSON.parse(f.requests[0].options.body).messages.findLast(message => message.role === 'user');
-  assert.deepEqual(user.content, [{ type: 'text', text: 'Inspect original attachments\nOriginal admitted file context' },
+  const mediaMessages = JSON.parse(f.requests[0].options.body).messages
+    .filter(message => message.role === 'user' && Array.isArray(message.content)
+      && message.content.some(part => part.type === 'image_url'));
+  assert.equal(mediaMessages.length, 1);
+  assert.deepEqual(mediaMessages[0].content, [{ type: 'text', text: 'Inspect original attachments\nOriginal admitted file context' },
     { type: 'image_url', image_url: { url: 'data:image/png;base64,AQID', detail: 'auto' } }]);
   assert.deepEqual(reopened.load(scope, request.runId).configuration.inputMessages[0].media,
     [{ type: 'image_url', image_url: { url: 'data:image/png;base64,AQID' } }]);
