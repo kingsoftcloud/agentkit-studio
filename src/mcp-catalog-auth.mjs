@@ -9,7 +9,7 @@ export function needsMcpOAuth(preset) {
   return preset?.authType === 'oauth';
 }
 
-export function normalizeMcpCatalogPreset(value) {
+export function normalizeMcpCatalogPreset(value, { hasLocalConnection = false } = {}) {
   if (!value) return value;
   const preset = structuredClone(value);
   // The published QCC entries currently omit auth metadata. Match the public
@@ -20,9 +20,11 @@ export function normalizeMcpCatalogPreset(value) {
     preset.authType = 'oauth';
   }
   if (needsMcpOAuth(preset)) {
-    preset.authorizationRequired = true;
+    preset.authorizationRequired = !hasLocalConnection;
     preset.autoInstall = false;
-    preset.setupReasons = [...new Set([...(preset.setupReasons || []), OAUTH_SETUP])];
+    if (!hasLocalConnection) {
+      preset.setupReasons = [...new Set([...(preset.setupReasons || []), OAUTH_SETUP])];
+    }
   }
   return preset;
 }

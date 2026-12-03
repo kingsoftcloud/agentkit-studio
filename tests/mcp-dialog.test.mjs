@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createResourceDialogs } from '../src/client/components/resource-dialogs.mjs';
 import { mcpCredentialName } from '../src/client/state/mcp-json-import.mjs';
+import { createTemplateResourceLibrary } from '../src/template-resource-library.mjs';
 
 test('failed MCP probe retry updates the saved resource instead of creating duplicates', async () => {
   const state = [], calls = [], saved = [];
@@ -105,6 +106,34 @@ function createRecordingHost() {
     updateMcpResource: async (id, payload) => { saved.push(payload); calls.push(['update', id]); return { resourceId: id }; },
     probeMcpResource: async id => { calls.push(['probe', id]); return { toolCount: 1 }; } };
 }
+
+test('managing an existing OAuth catalog connection does not ask for reauthorization', async () => {
+  const server = { transport: 'http', endpointUrl: 'https://agent.qcc.com/mcp/company/stream' };
+  const current = { resourceId: 'local-existing', name: 'qcc-company', status: 'ready',
+    server: { ...server, envRefs: { Authorization: 'env://EXISTING_REF' } } };
+
+  for (const authType of ['unspecified', 'oauth']) {
+    const item = { id: 'qcc-entry', kind: 'mcp', name: '企查查', digest: 'test',
+      preset: { key: current.name, server, authType, authorizationRequired: authType === 'oauth' } };
+    const library = createTemplateResourceLibrary({
+      catalog: { isRemote: true, listResources: async () => ({ items: [item] }), resource: () => item },
+      skills: { listInstalled: async () => ({ items: [] }) },
+      mcps: { list: async () => [current] },
+    });
+    const resource = await library.prepare({ id: item.id, digest: item.digest });
+    const harness = createDialogHarness({ host: createRecordingHost(), resource });
+    const dialog = harness.render();
+    const hints = harness.walk(dialog).filter(node => node.type === 'p').flatMap(node => node.children).join('\n');
+    assert.equal(dialog.props.title, '编辑 MCP Server');
+    assert.doesNotMatch(hints, /重新授权|尚未提供该授权流程/, authType);
+
+    const { items: [card] } = await library.list({ kind: 'mcp' });
+    assert.equal(card.authType, 'oauth');
+    assert.equal(card.installedStatus, 'ready');
+    assert.equal(card.requiresConfiguration, false);
+    assert.deepEqual(card.setupReasons, []);
+  }
+});
 
 test('bare single-server JSON with a literal custom auth header fills the form without writing the secret into the declaration', async () => {
   const host = createRecordingHost();
