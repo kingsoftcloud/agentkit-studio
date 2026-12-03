@@ -1,6 +1,7 @@
 /** Available presets are separate from installed/selectable Agent resources. */
 import { paginateResources } from './resource-catalog.mjs';
 import { catalogSkillId } from './catalog-dependencies.mjs';
+import { normalizeMcpCatalogPreset, needsMcpOAuth } from './mcp-catalog-auth.mjs';
 export function createTemplateResourceLibrary({ catalog, dependencies, skills, mcps, credentials }) {
   const refOf = value => ({ id: value.id, digest: value.digest });
   const matches = (row, item) => row.name === item.preset?.key && row.server?.transport === item.preset?.server?.transport
@@ -22,10 +23,12 @@ export function createTemplateResourceLibrary({ catalog, dependencies, skills, m
         let local;
         if (item.kind === 'skill') { const assets = item.dependencySummary ? {package:{digest:item.dependencySummary.packageDigest},skills:[item.dependencySummary.skill]} : catalog.resource(refOf(item)).dependencies; const id = catalogSkillId(assets.package, assets.skills[0]); if (localSkills.has(id)) local = { resourceId: id, status: 'ready' }; }
         else local = localMcps.find(row => matches(row, item));
-        const { preset, ...metadata } = item;
+        const { preset: rawPreset, ...metadata } = item;
+        const preset = normalizeMcpCatalogPreset(rawPreset);
+        const oauthBlocked = item.kind === 'mcp' && !local && needsMcpOAuth(preset);
         return { ...metadata, resourceId: item.id, installed: Boolean(local), installedResourceId: local?.resourceId, installedStatus: local?.status,
           requiresConfiguration: item.kind === 'mcp' && (preset.setupReasons?.length > 0 || preset.requiredCredentials?.length > 0 || preset.authorizationRequired),
-          installable: item.kind === 'skill' || Boolean(preset?.server?.endpointUrl || preset?.server?.command),
+          installable: item.kind === 'skill' || (!oauthBlocked && Boolean(preset?.server?.endpointUrl || preset?.server?.command)),
           setupReasons: preset?.setupReasons || [], authType: preset?.authType, endpointUrl: preset?.server?.endpointUrl };
       });
       return remote ? {...remote,items:rows} : paginateResources(rows, query, { source: 'personal-catalog' });
@@ -40,7 +43,8 @@ export function createTemplateResourceLibrary({ catalog, dependencies, skills, m
       await catalog.ensure?.(ref,'mcp');
       const item = catalog.resource(ref);
       if (item.kind !== 'mcp') throw new Error('请选择 MCP 连接器');
-      const preset = item.preset, current = await installed(item);
+      const preset = normalizeMcpCatalogPreset(item.preset), current = await installed(item);
+      if (!current && needsMcpOAuth(preset)) throw Object.assign(new Error('此 MCP 需要 OAuth 授权，当前 Studio 尚未提供该授权流程；请等待 OAuth 接入支持。'), { code: 'MCP_OAUTH_UNSUPPORTED' });
       const requiredCredentials = await Promise.all((preset.requiredCredentials || []).map(async row => ({ ...row, configured: Boolean((await credentials.describe(row.name))?.configured) })));
       return { ...(current || {}), name: preset.key, displayName: item.name, description: item.description, version: item.version, server: current?.server || preset.server,
         catalogRef: refOf(item), requiredCredentials, setupReasons: preset.setupReasons || [], authorizationRequired: preset.authorizationRequired === true };
