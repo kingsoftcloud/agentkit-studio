@@ -39,6 +39,13 @@ export const NATIVE_ENGINE_TOOL_DRAFT = 'agentkit/native-engine-tool-draft';
 export const ENGINE_VIEW_CONTRACT = 'agentkit.engine-view/v1';
 const SHA256 = /^[a-f0-9]{64}$/;
 
+function startHarnessTiming(enabled, runId, stage) {
+  if (!enabled) return undefined;
+  const started = performance.now();
+  return () => process.stderr.write('studio-harness-timing ' + JSON.stringify({ runId, stage,
+    durationMs: performance.now() - started }) + '\n');
+}
+
 /** Resolve the turn-local profile before the managed worker obtains its lease. */
 export async function resolveWorkspaceHarnessModel({ selection, effort, cwd, ksxcProfile, resolveHarnessModel }) {
   const profile = ksxcProfile
@@ -193,6 +200,7 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
   if (!text(stateRoot)) throw failure('NATIVE_ENGINE_CONFIG_INVALID', 'Native 引擎缺少状态目录。');
   const views = createEngineViewStore(stateRoot);
   const routes = externalRoutes ?? engineServiceWorkspaces(env);
+  const timings = env.AGENTKIT_ENGINE_TIMINGS === '1';
   const serviceRoutes = () => [...routes.values(), ...(starHarness?.routes ?? [])];
   const requiresServiceWorkspace = () => routes.size > 0 || starHarness?.enabled === true && !text(env.AGENTKIT_ENGINE_COMMAND);
   const routeFor = cwd => {
@@ -322,6 +330,7 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
         const explain = requiresApproval && !request.childRunId;
         if (typeof responder !== 'function') return requiresApproval ? nativeEngineApprovalReply('unavailable', explain) : standing;
         const tool = hostTools.originalName(request.tool ?? 'tool');
+        const stopTiming = startHarnessTiming(timings, request.runId ?? runId, 'approval_wait');
         try {
           const outcome = await responder({ toolName: `native/${tool}`,
             callId: request.interactionId ?? '', reason: approvalReason({ ...request, tool }), signal });
@@ -329,7 +338,7 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
         } catch (error) {
           if (signal?.aborted || !explain) throw error;
           return nativeEngineApprovalReply('unavailable', explain);
-        }
+        } finally { stopTiming?.(); }
       };
       let useHostWebSearch = false;
       const onCallTool = !hostWebSearch && (!dynamicTools.length || typeof toolHandler !== 'function') ? undefined : async request => {
@@ -415,13 +424,14 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
           onApproveTool, onCallTool, onReadContext, onInvokeHook, onVerifyGoal, runSignal: signal,
           hostName: 'agentkit-studio', onLog: chunk => { diagnostics = (diagnostics + chunk).slice(-4000); } });
         let hello;
+        const stopInitializeTiming = startHarnessTiming(timings, runId, 'initialize');
         try { hello = await engine.initialize(); }
         catch (error) {
           if (['NATIVE_ENGINE_TOOL_POLICY_UNAVAILABLE', 'NATIVE_ENGINE_TOOL_EFFECT_UNAVAILABLE', 'NATIVE_ENGINE_VERIFICATION_UNAVAILABLE',
             'NATIVE_ENGINE_CHILD_ROLES_UNAVAILABLE',
             'NATIVE_ENGINE_CONTEXT_UNAVAILABLE', 'NATIVE_ENGINE_HOOKS_UNAVAILABLE'].includes(error.code)) throw error;
           throw failure('NATIVE_ENGINE_UNAVAILABLE', `Native 引擎启动失败：${error.message}`);
-        }
+        } finally { stopInitializeTiming?.(); }
         if (hostContext && hello.capabilities?.hostContext !== ENGINE_CONTEXT)
           throw failure('NATIVE_ENGINE_CONTEXT_UNAVAILABLE', '当前 Harness 无法读取已绑定的宿主上下文。');
         if (hostHooks && hello.capabilities?.hostHooks !== ENGINE_HOOKS)
@@ -505,7 +515,10 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
               else canGuide = false;
             }
           }
-          const page = await engine.events(runId, cursor, 5000, thinkingCursor, toolDraftCursor, textCursor);
+          const stopEventTiming = startHarnessTiming(timings, runId, 'event_wait');
+          let page;
+          try { page = await engine.events(runId, cursor, 5000, thinkingCursor, toolDraftCursor, textCursor); }
+          finally { stopEventTiming?.(); }
           for (const event of page.events) {
             if (pendingGuidance && event.inputId === pendingGuidance.inputId) {
               if (event.kind === 'input.guidance_applied') {
