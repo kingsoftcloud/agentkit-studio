@@ -24,7 +24,7 @@ const sourcesPath = join(assetDirectory, 'sources.txt')
 const indexPath = join(assetDirectory, 'index.json')
 
 /** Registry API; the only network host generation contacts. */
-const registryUrl = 'https://registry.npmjs.org'
+export const registryUrl = 'https://registry.npmjs.org'
 const searchUrl = `${registryUrl}/-/v1/search?text=keywords:dsh-plugin&size=250`
 const searchPageSize = 250
 const sourceLimit = 80
@@ -116,7 +116,7 @@ function versionParts(version) {
  * @param right - an exact version accepted by {@link semverPattern}.
  * @returns a negative, zero, or positive number when `left` precedes, equals, or follows `right`.
  */
-function compareSemver(left, right) {
+export function compareSemver(left, right) {
   const leftParts = versionParts(left)
   const rightParts = versionParts(right)
   for (let index = 0; index < 3; index += 1) {
@@ -242,7 +242,7 @@ function titleOf(display, packument, name) {
  * @param packument - the full npm packument.
  * @returns at most {@link versionLimit} version entries.
  */
-function buildVersions(packument) {
+export function buildVersions(packument) {
   const manifests = isRecord(packument.versions) ? packument.versions : {}
   const times = isRecord(packument.time) ? packument.time : {}
   const versions = []
@@ -308,7 +308,7 @@ function comparePlugins(left, right) {
  * @param worker - the async operation for one item.
  * @returns results in input order.
  */
-async function mapWithConcurrency(items, limit, worker) {
+export async function mapWithConcurrency(items, limit, worker) {
   const results = new Array(items.length)
   let next = 0
   const run = async () => {
@@ -322,7 +322,7 @@ async function mapWithConcurrency(items, limit, worker) {
   return results
 }
 
-async function fetchJson(url) {
+export async function fetchJson(url) {
   const response = await fetch(url, {
     headers: { accept: 'application/json', 'user-agent': 'dsh-plugin-market-index' },
     signal: AbortSignal.timeout(requestTimeoutMs),
@@ -366,7 +366,7 @@ async function writeInitialSources(downloads) {
   return text
 }
 
-function parseSources(text) {
+export function parseSources(text) {
   const names = []
   const seen = new Set()
   for (const line of text.split(/\r?\n/u)) {
@@ -431,6 +431,13 @@ function validateHttpUrl(value, path, report) {
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') report(path, 'must use https: or http:')
   if (url.username !== '' || url.password !== '') report(path, 'must not contain credentials')
+  return url
+}
+
+function validateUrlWithoutExtras(value, path, report) {
+  const url = validateHttpUrl(value, path, report)
+  if (url?.href.includes('?') || url?.href.includes('#')) report(path, 'must not contain a query or fragment')
+  return url
 }
 
 function validateRepository(value, path, report) {
@@ -438,45 +445,44 @@ function validateRepository(value, path, report) {
     report(path, 'must be an object')
     return
   }
-  validateHttpUrl(value.url, `${path}.url`, report)
-  if (typeof value.url === 'string') {
-    try {
-      const url = new URL(value.url)
-      if (url.search !== '' || url.hash !== '') report(`${path}.url`, 'must not contain a query or fragment')
-    } catch {
-      // Already reported by validateHttpUrl.
-    }
-  }
-  if (value.directory !== undefined && (typeof value.directory !== 'string' || value.directory.trim() === '')) {
-    report(`${path}.directory`, 'must be a non-blank string')
+  validateUrlWithoutExtras(value.url, `${path}.url`, report)
+  if (value.directory !== undefined) validatePackagePath(value.directory, `${path}.directory`, report)
+}
+
+function validatePackagePath(value, path, report) {
+  if (typeof value !== 'string' || value.split('/').some(segment => segment === '.' || segment === '..' || !/^[A-Za-z0-9._@+-]+$/u.test(segment))) {
+    report(path, 'must be a relative package directory')
   }
 }
 
-function validatePluginMetadata(value, path, report) {
+function validatePluginMetadata(value, path, report, declarations, bundled) {
+  if (value === undefined && !bundled) return
   if (!isRecord(value)) {
     report(path, 'must be an object')
     return
   }
-  if (value.category !== undefined && (typeof value.category !== 'string' || value.category.trim() === '')) {
-    report(`${path}.category`, 'must be a non-blank string')
+  if (value.category !== undefined && (typeof value.category !== 'string' || !Object.hasOwn(declarations.categories ?? {}, value.category))) {
+    report(`${path}.category`, 'must refer to a declared category')
   }
-  if (!Array.isArray(value.keywords)) report(`${path}.keywords`, 'must be an array')
-  else {
-    value.keywords.forEach((keyword, index) => {
-      if (typeof keyword !== 'string' || keyword.trim() === '') report(`${path}.keywords[${index}]`, 'must be a non-blank string')
+  if (value.keywords !== undefined || bundled) {
+    if (!Array.isArray(value.keywords)) report(`${path}.keywords`, 'must be an array')
+    else value.keywords.forEach((keyword, index) => {
+      if (typeof keyword !== 'string' || bundled && keyword.trim() === '') report(`${path}.keywords[${index}]`, 'must be a string')
     })
   }
   if (value.labels !== undefined) {
     if (!Array.isArray(value.labels)) report(`${path}.labels`, 'must be an array')
     else {
       value.labels.forEach((label, index) => {
-        if (typeof label !== 'string' || label.trim() === '') report(`${path}.labels[${index}]`, 'must be a non-blank string')
+        if (typeof label !== 'string' || !Object.hasOwn(declarations.labels ?? {}, label)) report(`${path}.labels[${index}]`, 'must refer to a declared label')
       })
+      if (new Set(value.labels).size !== value.labels.length) report(`${path}.labels`, 'must not repeat a label')
     }
   }
-  if (!isRecord(value.sortKeys)) report(`${path}.sortKeys`, 'must be an object')
-  else {
-    for (const [key, sortValue] of Object.entries(value.sortKeys)) {
+  if (value.sortKeys !== undefined || bundled) {
+    if (!isRecord(value.sortKeys)) report(`${path}.sortKeys`, 'must be an object')
+    else for (const [key, sortValue] of Object.entries(value.sortKeys)) {
+      if (!Object.hasOwn(declarations.sortKeys ?? {}, key)) report(`${path}.sortKeys.${key}`, 'must refer to a declared sort key')
       if (typeof sortValue !== 'number' || !Number.isFinite(sortValue)) report(`${path}.sortKeys.${key}`, 'must be a finite number')
     }
   }
@@ -488,16 +494,24 @@ function validateSource(value, path, report) {
     return
   }
   if (value.type === 'npm') {
-    if (value.registry !== undefined) validateHttpUrl(value.registry, `${path}.registry`, report)
+    if (value.registry !== undefined) validateUrlWithoutExtras(value.registry, `${path}.registry`, report)
     return
   }
   if (value.type === 'git') {
-    validateHttpUrl(value.url, `${path}.url`, report)
+    const url = validateUrlWithoutExtras(value.url, `${path}.url`, report)
+    if (url && (url.protocol !== 'https:' || url.href !== value.url || !/^(?:\/[^/]+){2,}$/u.test(url.pathname) || /\.(?:tgz|tar\.gz)$/iu.test(url.pathname))) {
+      report(`${path}.url`, 'must be a canonical HTTPS repository URL')
+    }
     if (typeof value.commit !== 'string' || !commitPattern.test(value.commit)) report(`${path}.commit`, 'must be a lowercase 40-hex-digit commit SHA')
-    if (value.path !== undefined && (typeof value.path !== 'string' || value.path.trim() === '')) report(`${path}.path`, 'must be a non-blank string')
+    if (value.path !== undefined) validatePackagePath(value.path, `${path}.path`, report)
     return
   }
-  report(`${path}.type`, 'must be "npm" or "git"')
+  if (value.type === 'tarball') {
+    const url = validateUrlWithoutExtras(value.url, `${path}.url`, report)
+    if (url && !/\.(?:tgz|tar\.gz)$/iu.test(url.pathname)) report(`${path}.url`, 'must end in .tgz or .tar.gz')
+    return
+  }
+  report(`${path}.type`, 'must be "npm", "git", or "tarball"')
 }
 
 function validateVersion(value, path, report, seen) {
@@ -521,7 +535,7 @@ function validateVersion(value, path, report, seen) {
   }
 }
 
-function validatePlugin(value, path, report, names) {
+function validatePlugin(value, path, report, names, declarations, bundled, indexUrl) {
   if (!isRecord(value)) {
     report(path, 'must be an object')
     return
@@ -529,18 +543,59 @@ function validatePlugin(value, path, report, names) {
   if (!isPackageName(value.name)) report(`${path}.name`, 'must be a valid npm package name')
   else if (names.has(value.name)) report(`${path}.name`, `duplicates ${value.name}`)
   else names.add(value.name)
-  if (value.title === undefined) report(`${path}.title`, 'is required')
-  else validateLocalized(value.title, `${path}.title`, report, true)
+  validateLocalized(value.title, `${path}.title`, report, bundled)
   if (value.description !== undefined) validateLocalized(value.description, `${path}.description`, report, false)
-  if (value.icon !== undefined && (typeof value.icon !== 'string' || value.icon.trim() === '')) report(`${path}.icon`, 'must be a non-blank string')
+  if (value.icon !== undefined) validateIcon(value.icon, `${path}.icon`, report, indexUrl)
   if (value.author !== undefined && (typeof value.author !== 'string' || value.author.trim() === '')) report(`${path}.author`, 'must be a non-blank string')
   if (value.homepage !== undefined) validateHttpUrl(value.homepage, `${path}.homepage`, report)
   if (value.repository !== undefined) validateRepository(value.repository, `${path}.repository`, report)
-  validatePluginMetadata(value.metadata, `${path}.metadata`, report)
+  validatePluginMetadata(value.metadata, `${path}.metadata`, report, declarations, bundled)
   if (!Array.isArray(value.versions) || value.versions.length === 0) report(`${path}.versions`, 'must be a non-empty array')
   else {
     const seen = new Set()
     value.versions.forEach((version, index) => validateVersion(version, `${path}.versions[${index}]`, report, seen))
+  }
+}
+
+function validateIcon(value, path, report, indexUrl) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    report(path, 'must be a non-blank string')
+    return
+  }
+  if (value.startsWith('data:')) {
+    const data = /^data:image\/(?:svg\+xml|png|jpeg|webp);base64,(.+)$/u.exec(value)?.[1]
+    if (!data || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(data)
+      || Buffer.byteLength(data, 'base64') > 32 * 1024) report(path, 'must be a supported base64 image up to 32 KiB')
+    return
+  }
+  if (indexUrl && (!URL.canParse(value, indexUrl) || new URL(value, indexUrl).protocol !== 'https:')) {
+    report(path, 'must resolve to an HTTPS icon URL')
+  }
+}
+
+function validateIndexMetadata(value, report, bundled) {
+  if (value === undefined && !bundled) return
+  if (!isRecord(value)) {
+    report('$.metadata', 'must be an object')
+    return
+  }
+  if (bundled && !isRecord(value.sortKeys?.downloads)) report('$.metadata.sortKeys.downloads', 'must declare the downloads sort key')
+  for (const group of ['categories', 'labels', 'sortKeys']) {
+    const declarations = value[group]
+    if (declarations === undefined) continue
+    if (!isRecord(declarations)) {
+      report(`$.metadata.${group}`, 'must be an object')
+      continue
+    }
+    for (const [id, declaration] of Object.entries(declarations)) {
+      const path = `$.metadata.${group}.${id}`
+      if (id === '' || !isRecord(declaration)) {
+        report(path, 'must be an object with a non-empty id')
+        continue
+      }
+      validateLocalized(declaration.title, `${path}.title`, report, true)
+      if (group === 'sortKeys' && declaration.order !== 'asc' && declaration.order !== 'desc') report(`${path}.order`, 'must be "asc" or "desc"')
+    }
   }
 }
 
@@ -549,28 +604,21 @@ function validatePlugin(value, path, report, names) {
  * @param value - the parsed JSON document.
  * @returns each violation as a JSON path and the violated rule; empty when the index is valid.
  */
-function validateIndex(value) {
+export function validateIndex(value, { bundled = true, indexUrl } = {}) {
   if (!isRecord(value)) return [{ path: '$', reason: 'must be an object' }]
   const problems = []
   const report = (path, reason) => problems.push({ path, reason })
   if (value.format !== 1) report('$.format', 'must be 1')
   validateLocalized(value.title, '$.title', report, true)
   if (value.description !== undefined) validateLocalized(value.description, '$.description', report, false)
-  if (!isRecord(value.metadata)) report('$.metadata', 'must be an object')
-  else if (!isRecord(value.metadata.sortKeys)) report('$.metadata.sortKeys', 'must be an object')
-  else if (!isRecord(value.metadata.sortKeys.downloads)) report('$.metadata.sortKeys.downloads', 'must declare the downloads sort key')
-  else {
-    validateLocalized(value.metadata.sortKeys.downloads.title, '$.metadata.sortKeys.downloads.title', report, true)
-    if (value.metadata.sortKeys.downloads.order !== 'asc' && value.metadata.sortKeys.downloads.order !== 'desc') {
-      report('$.metadata.sortKeys.downloads.order', 'must be "asc" or "desc"')
-    }
-  }
+  validateIndexMetadata(value.metadata, report, bundled)
   if (!Array.isArray(value.plugins)) {
     report('$.plugins', 'must be an array')
     return problems
   }
   const names = new Set()
-  value.plugins.forEach((plugin, position) => validatePlugin(plugin, `$.plugins[${position}]`, report, names))
+  const declarations = isRecord(value.metadata) ? value.metadata : {}
+  value.plugins.forEach((plugin, position) => validatePlugin(plugin, `$.plugins[${position}]`, report, names, declarations, bundled, indexUrl))
   return problems
 }
 
@@ -659,7 +707,9 @@ async function main() {
   await generate()
 }
 
-main().catch(error => {
-  console.error(`error: ${describeError(error)}`)
-  process.exitCode = 1
-})
+if (import.meta.main) {
+  main().catch(error => {
+    console.error(`error: ${describeError(error)}`)
+    process.exitCode = 1
+  })
+}
