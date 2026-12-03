@@ -1,16 +1,15 @@
-name: Refresh desktop plugin market index
+name: Verify plugin market refresh on GitHub
 
 on:
-  schedule:
-    - cron: '37 2 * * 1'
-  workflow_dispatch:
+  push:
+    branches: [codex/plugin-market-index-proof]
 
 permissions:
   contents: write
   pull-requests: write
 
 concurrency:
-  group: plugin-market-index-refresh
+  group: plugin-market-index-proof
   cancel-in-progress: false
 
 jobs:
@@ -20,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
@@ -39,7 +38,7 @@ jobs:
             exit 0
           fi
 
-          branch=chore/plugin-market-index-refresh
+          branch=codex/plugin-market-index-proof-candidate
           ref="refs/heads/$branch"
           git add -- "$index" "$etag"
           remote="$(git ls-remote --heads origin "$ref")"
@@ -56,13 +55,13 @@ jobs:
             git push --force-with-lease="$ref:$expected" origin "HEAD:$ref"
           fi
 
-          open_pr="$(gh pr list --head "$branch" --base main --state open --json number,isCrossRepository --jq '.[] | select(.isCrossRepository | not) | .number')"
+          open_pr="$(gh pr list --head "$branch" --base codex/plugin-market-index-proof --state open --json number,isCrossRepository --jq '.[] | select(.isCrossRepository | not) | .number')"
           if [ -n "$open_pr" ]; then
             echo '::notice::The desktop plugin market refresh pull request is open'
             exit 0
           fi
-          gh pr create --base main --head "$branch" --title "$title" --body-file - <<'BODY'
-          Updates the candidate for Studio's default desktop plugin index using the current KS3 index, DSHOpen, and the curated npm packages.
+          gh pr create --draft --base codex/plugin-market-index-proof --head "$branch" --title "$title" --body-file - <<'BODY'
+          Temporary proof of the scheduled refresh workflow against live KS3, DSHOpen, and npm inputs. This pull request targets the verification branch.
 
           The refresh preserves published entries and installation sources. Review the new packages and versions before publishing. Use `distribution/plugin-market/index.etag` as the KS3 `If-Match` value when uploading the reviewed `index.json` to the existing public object.
           BODY
