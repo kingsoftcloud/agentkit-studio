@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, existsSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -499,6 +499,37 @@ test('Studio verifies only an explicit acceptance command on the delivered works
   }
 });
 
+for (const repair of [false, true]) test(
+  `a directly requested repository suite reuses its real command receipt for Studio delivery (repair=${repair})`,
+  { skip: repair && !process.env.AGENTKIT_STUDIO_TEST_ENGINE_SERVER }, async t => {
+  const script = [toolCall('write', 'write_workspace_file', { path: 'out.txt', content: 'accepted' })];
+  if (repair) script.push(final('Ready before running the suite.'));
+  const f = await setup(t, script);
+  script.push(toolCall('test', 'run_command', { command: 'npm test 2>&1', cwd: realpathSync(f.cwd) }), final('Delivered.'));
+  writeFileSync(join(f.cwd, 'package.json'), JSON.stringify({ scripts: { test: 'test -f out.txt' } }));
+  let commandPath = process.env.PATH;
+  if (process.platform === 'linux') {
+    // The fixture needs npm's exit status, so run the actual CLI without V8's
+    // JIT reservation under the production command runner's address limit.
+    const bin = join(f.cwd, '..', 'fixture-bin');
+    mkdirSync(bin);
+    const executable = "'" + process.execPath.replaceAll("'", "'\\''") + "'";
+    writeFileSync(join(bin, 'node'), `#!/bin/sh\nexec ${executable} --jitless --max-old-space-size=128 "$@"\n`, { mode: 0o755 });
+    commandPath = [bin, commandPath].filter(Boolean).join(delimiter);
+  }
+  const runtime = await serviceRuntime(t, f, { commandPath });
+  const chunks = await collect(runtime.stream({ ...f.options, sandbox: 'workspace-write', requestPolicyApproval: async () => 'allowed-once',
+    input: 'Create out.txt.\n\nRun `npm test`.\n\nReport the result.' }));
+  const events = chunks.filter(chunk => chunk.type === 'engine-event').map(chunk => chunk.event);
+  const command = events.filter(event => event.kind === 'tool.completed' && event.title === 'run_command');
+  assert.equal(events.find(event => event.kind === 'run.terminal')?.reason, 'required_acceptance_verified', JSON.stringify(command));
+  assert.equal(command.length, 1);
+  if (repair) assert.match(JSON.stringify(f.model.requests[2].messages), /请在当前工作区直接运行/);
+  if (process.env.AGENTKIT_STUDIO_TEST_ENGINE_SERVER) {
+    assert.match(JSON.stringify(f.model.requests[repair ? 3 : 2].messages), /The host has verified all required acceptance checks/);
+  }
+});
+
 test('Continue rebinds explicit acceptance to the original Run and reuses its command receipt', { timeout: 120000 }, async t => {
   const unavailable = { status: 502, headers: { 'retry-after': '0' }, body: { error: { code: 'server_error' } } };
   const f = await setup(t, [
@@ -544,6 +575,31 @@ test('the newest matching acceptance receipt records failure and blocks on stale
   assert.equal(check([{ ...failed, content: { ...failed.content, exit_code: 0 } }]).status, 'blocked');
   assert.equal(check([{ ...receipt, workspaceChangeObservation: { status: 'captured', revision: 'previous' } }]).status, 'blocked');
   assert.equal(check([{ ...receipt, call: { ...receipt.call, arguments: { command: 'true' } } }]).status, 'blocked');
+});
+
+test('an explicit standalone test instruction binds only completed unfiltered receipts', () => {
+  const objective = 'Implement the requested behavior.\n\nRun `npm test`.\n\nReport the results.';
+  const workspaceRoot = join(tmpdir(), 'current-workspace');
+  const verifier = nativeEngineVerification({ objective, runId: 'fixture', workspaceRoot });
+  assert.ok(verifier);
+  for (const example of ['Example: Run `npm test`.', '> Run `npm test`.', '    Run `npm test`.',
+    '```text\nRun `npm test`.\n```', 'Run `npm test | tail -10`.']) {
+    assert.equal(nativeEngineVerification({ objective: example, runId: 'fixture' }), null, example);
+  }
+  const receipt = { eventId: 'direct-test', status: 'ok', call: { name: 'run_command', arguments: { command: 'npm test' } },
+    content: { status: 'completed', evidence_incomplete: false, exit_code: 0 },
+    workspaceChangeObservation: { status: 'captured', revision: 'current' } };
+  const verify = calls => verifier.verify({ contract: verifier.definition.contract, definition: verifier.definition,
+    runId: 'fixture', goal: objective, workspaceRevision: 'current', operationKey: 'verify', inputDigest: 'input', evidence: { calls } });
+  assert.equal(verify([receipt]).status, 'passed');
+  const atPath = cwd => ({ ...receipt, call: { ...receipt.call, arguments: { ...receipt.call.arguments, cwd } } });
+  assert.equal(verify([atPath(workspaceRoot)]).status, 'passed');
+  const nested = atPath(join(workspaceRoot, 'nested'));
+  assert.equal(verify([nested]).status, 'blocked');
+  assert.equal(verify([nested, atPath(workspaceRoot)]).status, 'passed');
+  assert.equal(verify([{ ...receipt, call: { name: 'run_command', arguments: { command: 'npm test | tail -10' } } }]).status, 'blocked');
+  assert.equal(verify([{ ...receipt, status: 'uncertain' }]).reason, 'acceptance_command_unavailable');
+  assert.equal(verify([{ ...receipt, status: 'error', content: { execution_denied: true } }]).reason, 'acceptance_command_unavailable');
 });
 
 test('verification requires current evidence for every explicitly declared acceptance command', () => {
@@ -723,13 +779,14 @@ test('redelivering the same Studio turn resumes a Run paused by continuous provi
   assert.equal(readFileSync(join(f.cwd, 'checkpoint.txt'), 'utf8'), 'done');
 });
 
-async function serviceRuntime(t, f, { images = false, contextWindow, commandSandbox, managed = false } = {}) {
+async function serviceRuntime(t, f, { images = false, contextWindow, commandSandbox, commandPath, managed = false } = {}) {
   const createEngineService = await createTestService();
   const token = 'fixture-studio-service-approval-token';
   const service = createEngineService({ token, startup: { workspace: f.cwd, stateDir: join(f.cwd, '..', 'service-state'),
     ...(commandSandbox ? { commandSandbox } : {}),
     model: { name: 'fixture-model', baseUrl: f.model.url, apiKeyEnv: 'MODEL_KEY', images, contextWindow },
-    scope: { tenantId: 'local', workspaceId: 'fixture', userId: 'user', agentId: 'agent' } }, env: { MODEL_KEY: 'fixture-key' } });
+    scope: { tenantId: 'local', workspaceId: 'fixture', userId: 'user', agentId: 'agent' } },
+  env: { MODEL_KEY: 'fixture-key', ...(commandPath ? { PATH: commandPath } : {}) } });
   t.after(() => service.close());
   await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
   const endpoint = 'http://127.0.0.1:' + service.server.address().port;

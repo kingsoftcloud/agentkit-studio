@@ -295,10 +295,12 @@ export async function startStarHarness({ packageDirectory, version, workspaceRoo
   // flags. Run the signed worker source via argv because Node cannot read ASAR.
   const execPath = useDesktopNode ? desktopNode : process.execPath;
   const execArgv = useDesktopNode ? ['--input-type=module', '--eval', readFileSync(workerEntry, 'utf8'), '--'] : [];
+  const timings = env.AGENTKIT_ENGINE_TIMINGS === '1';
   const child = fork(workerEntry, [packageDirectory, '--workspace', workspaceRoot, '--state-dir', stateDir,
     '--agent', agentId], {
-    execPath, execArgv, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    execPath, execArgv, stdio: ['ignore', 'ignore', timings ? 'inherit' : 'ignore', 'ipc'],
     env: { ...childEnvironment(env),
+      ...(timings ? { AGENTKIT_ENGINE_TIMINGS: '1' } : {}),
       ...(process.platform === 'darwin' ? { AGENTKIT_ENGINE_DESKTOP_WORKSPACE_SANDBOX: '1' } : {}),
       ...(process.versions.electron && !useDesktopNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
       ...(env.AGENTKIT_MANAGED_STAR_HARNESS === '1' || env.AGENTKIT_BUNDLE_STAR_HARNESS === '1'

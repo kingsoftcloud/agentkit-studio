@@ -1,0 +1,75 @@
+diff --git a/packages/client/ui-conversation/src/client/apply.ts b/packages/client/ui-conversation/src/client/apply.ts
+index 5aac62a057c922e9966c19154587ab70866b37fa..41ae95fe04c09af8de0120222bf92e6072ad92ad 100644
+--- a/packages/client/ui-conversation/src/client/apply.ts
++++ b/packages/client/ui-conversation/src/client/apply.ts
+@@ -388,7 +388,7 @@ export function apply(ctx: Context, config: Config = Config({})): void {
+             }
+           }
+         }
+-      }, workspaceId === null && sessionId !== undefined ? { settingsFrom: sessionId } : undefined),
++      }, sessionId === undefined ? undefined : { settingsFrom: sessionId }),
+     }),
+   }, ConversationContent)
+ 
+diff --git a/packages/client/ui-workspace/src/client/navigation.ts b/packages/client/ui-workspace/src/client/navigation.ts
+index 445dd96121fa19d435c261fc895ee79185fbada8..47bcc6636c31a60c9df3e01556340d820a2a6947 100644
+--- a/packages/client/ui-workspace/src/client/navigation.ts
++++ b/packages/client/ui-workspace/src/client/navigation.ts
+@@ -319,17 +319,21 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+       if (cancelled()) return
+       const source = settingsFrom === undefined ? undefined : this.sessions.list.getSnapshot().byId[settingsFrom]
+       if (settingsFrom !== undefined && source?.blank !== true) throw new Error('Workspace changes require a blank source Session')
+-      if (settingsFrom !== undefined && workspaceId !== null) throw new Error('Inherited settings are only supported when clearing a Workspace')
+-      const permissions = source?.projectionValues?.permissions
++      if (source !== undefined && workspaceId !== null) {
++        const workspace = this.workspaces.list.getSnapshot().items.find(item => item.workspaceId === workspaceId)
++        if (workspace !== undefined && workspace.path === source.cwd && workspace.sessionIds.includes(source.id)) return
++      }
++      const permissions = workspaceId === null ? source?.projectionValues?.permissions : undefined
+       const permission = permissions && typeof permissions === 'object' && 'currentValue' in permissions ? permissions.currentValue : undefined
+       // A custom access policy is scoped to the Workspace. Clearing the
+       // Workspace must still create a usable ungrouped Session; let the new
+       // Session use its default named policy instead of aborting navigation.
+       const preset = source?.projectionValues?.agentPreset
+-      const model = source?.projectionValues?.modelSelection?.next
++      const model = workspaceId === null ? source?.projectionValues?.modelSelection?.next : undefined
++      const agentPreset = reuse?.agentPreset ?? (typeof preset === 'string' ? preset : undefined)
+       sessionId = await (workspaceId === null
+         ? this.sessions.create(typeof preset === 'string' ? { agentPreset: preset } : reuse ?? {})
+-        : this.connectBlank(workspaceId, reuse ?? {}))
++        : this.connectBlank(workspaceId, agentPreset === undefined ? reuse ?? {} : { agentPreset }))
+       if (cancelled()) return
+       if (model !== undefined && model !== null) {
+         const result = await this.selectModel({ sessionId, ...model, saveDefault: false })
+diff --git a/packages/client/ui-workspace/tests/workspaces-service.client.spec.ts b/packages/client/ui-workspace/tests/workspaces-service.client.spec.ts
+index b9a441cbbd30e961944cd51da6fcb2a1fdec23ca..c805404c0df7df161d8338451bb8a8ba5471f559 100644
+--- a/packages/client/ui-workspace/tests/workspaces-service.client.spec.ts
++++ b/packages/client/ui-workspace/tests/workspaces-service.client.spec.ts
+@@ -784,6 +784,27 @@ describe('UiWorkspaceService', () => {
+     expect(prepare).toHaveBeenCalledExactlyOnceWith(sid('no-folder'))
+   })
+ 
++  it('keeps the bound Agent when choosing a different Workspace for a draft', async () => {
++    const current = summary('source', { blank: true, cwd: '/w/a', projectionValues: {
++      agentPreset: 'studio-test-preset',
++      modelSelection: { next: { provider: 'gateway', model: 'chosen' }, lastUsed: null },
++      permissions: { currentValue: 'read-only' },
++    } })
++    const b = bench({ workspaces: workspaceState([workspace('a', [current.id]), workspace('b')]), sessions: sessionState([current]) })
++    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
++    const prepare = vi.fn()
++    b.sessions.create.mockClear().mockResolvedValueOnce(sid('bound-b'))
++    await b.uiWorkspace.openWorkspace(wid('a'), prepare, { settingsFrom: current.id })
++    expect(b.sessions.create).not.toHaveBeenCalled()
++    expect(prepare).not.toHaveBeenCalled()
++
++    await b.uiWorkspace.openWorkspace(wid('b'), prepare, { settingsFrom: current.id })
++    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({ workspaceId: wid('b'), agentPreset: 'studio-test-preset' })
++    expect(prepare).toHaveBeenCalledExactlyOnceWith(sid('bound-b'))
++    expect(b.selectModel).not.toHaveBeenCalled()
++    expect(b.executeCommand).not.toHaveBeenCalled()
++  })
++
+   it('keeps the old Session and draft when restoring the model fails', async () => {
+     const current = summary('source', { blank: true, projectionValues: {
+       modelSelection: { next: { provider: 'gateway', model: 'chosen' }, lastUsed: null },

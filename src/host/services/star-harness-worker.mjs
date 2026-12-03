@@ -10,6 +10,10 @@ const [{ createEngineService }, { engineStartupFromArgs }] = await Promise.all([
 const service = createEngineService({
   startup: engineStartupFromArgs(args, process.env),
   token: process.env.AGENTKIT_ENGINE_SERVICE_TOKEN,
+  log: message => {
+    if (process.env.AGENTKIT_ENGINE_TIMINGS === '1' && message.startsWith('native-timing '))
+      process.stderr.write(message + '\n');
+  },
 });
 let closing;
 const close = () => closing ??= service.close().then(() => process.exit(0), () => process.exit(1));
