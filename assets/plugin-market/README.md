@@ -54,7 +54,15 @@ GitHub Actions 每周一北京时间 10:37 检查 `src/product.json` 配置的�
 node scripts/refresh-plugin-market-index.mjs --output .artifacts/plugin-market-preview
 ```
 
-候选索引合并后，沿用 KS3 发布流程，把审核过的 `index.json` 上传到桌面默认 URL 对应的对象，并把 `index.etag` 用作 `If-Match`。若 KS3 返回 412，重新生成候选索引，纳入期间的发布修改。发布后从公网读回索引确认内容。
+候选索引合入 `main` 后，**Publish desktop plugin market index** 会上传合并提交里的 `index.json`，并把同一提交里的 `index.etag` 用作 `If-Match`。发布任务从公网回读，核对文件内容。若 KS3 返回 412，重新生成并审核候选，纳入期间的发布修改。
+
+发布任务从 GitHub 的 `studio-plugin-market` 环境读取 `STUDIO_PLUGIN_MARKET_KS3_ACCESS_KEY` 和 `STUDIO_PLUGIN_MARKET_KS3_SECRET_KEY`。为这对凭据授权 `ks3:PutObject`，资源限定为 `krn:ksc:ks3:::agentkit/studio/plugin-market/index.json`。
+
+在 Actions 手动运行发布任务时，默认只检查候选和当前 ETag。若要重试发布已合入的候选，可关闭该选项。同一份文件已可从公网读取时，任务直接完成。也可以本地检查预览目录。
+
+```sh
+node scripts/publish-plugin-market-index.mjs --dry-run --directory .artifacts/plugin-market-preview
+```
 
 ## CI 中的 `--check`
 

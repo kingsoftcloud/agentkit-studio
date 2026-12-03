@@ -1,0 +1,45 @@
+name: Publish desktop plugin market index
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - distribution/plugin-market/index.json
+      - distribution/plugin-market/index.etag
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check the reviewed index and current KS3 object before publishing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-plugin-market-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'kingsoftcloud/agentkit-studio' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: studio-plugin-market
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Check the reviewed candidate
+        if: inputs.dry_run
+        run: node scripts/publish-plugin-market-index.mjs --dry-run
+      - name: Publish the reviewed candidate and verify public bytes
+        if: '!inputs.dry_run'
+        env:
+          STUDIO_PLUGIN_MARKET_KS3_ACCESS_KEY: ${{ secrets.STUDIO_PLUGIN_MARKET_KS3_ACCESS_KEY }}
+          STUDIO_PLUGIN_MARKET_KS3_SECRET_KEY: ${{ secrets.STUDIO_PLUGIN_MARKET_KS3_SECRET_KEY }}
+        run: node scripts/publish-plugin-market-index.mjs

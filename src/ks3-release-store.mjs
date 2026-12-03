@@ -31,6 +31,14 @@ function firstEnvironmentValue(environment, names, label) {
   throw new Error(`${label} is required; checked ${names.join(', ')}`);
 }
 
+export function ks3V2Authorization({ method, bucket, objectKey, headers, accessKey, secretKey }) {
+  const canonicalHeaders = Object.keys(headers).filter(name => name.startsWith('x-kss-')).sort()
+    .map(name => `${name}:${headers[name]}\n`).join('');
+  const canonical = `${method}\n${headers['Content-MD5'] ?? ''}\n${headers['Content-Type'] ?? ''}\n${headers.Date}\n${canonicalHeaders}/${bucket}/${objectKey}`;
+  const signature = createHmac('sha1', required(secretKey, 'KS3 secret key')).update(canonical).digest('base64');
+  return `KSS ${required(accessKey, 'KS3 access key')}:${signature}`;
+}
+
 function releaseUrl(origin, objectKey) {
   const base = new URL(required(origin, 'KS3 release origin'));
   if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' || base.search || base.hash) {
@@ -132,10 +140,7 @@ export async function uploadKs3ReleaseArtifact({ origin, bucket, accessKey, secr
     'Content-Type': required(contentType, 'KS3 release content type'),
     'x-kss-acl': 'public-read',
   };
-  const canonicalHeaders = Object.keys(headers).filter(name => name.startsWith('x-kss-')).sort()
-    .map(name => `${name}:${headers[name]}\n`).join('');
-  const canonical = `PUT\n${headers['Content-MD5']}\n${headers['Content-Type']}\n${headers.Date}\n${canonicalHeaders}/${bucket}/${objectKey}`;
-  headers.Authorization = `KSS ${required(accessKey, 'KS3 access key')}:${createHmac('sha1', required(secretKey, 'KS3 secret key')).update(canonical).digest('base64')}`;
+  headers.Authorization = ks3V2Authorization({ method: 'PUT', bucket, objectKey, headers, accessKey, secretKey });
   const response = await fetchImpl(url, {
     method: 'PUT', headers, body: createReadStream(path), duplex: 'half', redirect: 'error',
     signal: AbortSignal.timeout(timeoutMs),
