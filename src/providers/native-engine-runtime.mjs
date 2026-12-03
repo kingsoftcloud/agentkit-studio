@@ -39,6 +39,13 @@ export const NATIVE_ENGINE_TOOL_DRAFT = 'agentkit/native-engine-tool-draft';
 export const ENGINE_VIEW_CONTRACT = 'agentkit.engine-view/v1';
 const SHA256 = /^[a-f0-9]{64}$/;
 
+function startHarnessTiming(enabled, runId, stage) {
+  if (!enabled) return undefined;
+  const started = performance.now();
+  return () => process.stderr.write('studio-harness-timing ' + JSON.stringify({ runId, stage,
+    durationMs: performance.now() - started }) + '\n');
+}
+
 /** Resolve the turn-local profile before the managed worker obtains its lease. */
 export async function resolveWorkspaceHarnessModel({ selection, effort, cwd, ksxcProfile, resolveHarnessModel }) {
   const profile = ksxcProfile
@@ -193,6 +200,7 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
   if (!text(stateRoot)) throw failure('NATIVE_ENGINE_CONFIG_INVALID', 'Native 引擎缺少状态目录。');
   const views = createEngineViewStore(stateRoot);
   const routes = externalRoutes ?? engineServiceWorkspaces(env);
+  const timings = env.AGENTKIT_ENGINE_TIMINGS === '1';
   const serviceRoutes = () => [...routes.values(), ...(starHarness?.routes ?? [])];
   const requiresServiceWorkspace = () => routes.size > 0 || starHarness?.enabled === true && !text(env.AGENTKIT_ENGINE_COMMAND);
   const routeFor = cwd => {
@@ -262,7 +270,7 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
         finally { signal?.removeEventListener('abort', abort); await engine.close(); }
       } finally { lease?.release(); }
     },
-    async *stream({ input, inputImages = [], messages = [], signal, systemPrompt = '', model, modelProvider, expectedServiceModel, workspaceModelProfile, cwd, sessionId, turnId, sandbox, requestApproval, agentToolPolicy, requestPolicyApproval, dynamicTools = [], toolHandler, hostWebSearch, nativeHostToolHandler, nativeHostReceiptHandler, nextGuidance, commitGuidance, previousRun,
+    async *stream({ input, inputImages = [], messages = [], signal, systemPrompt = '', model, modelProvider, expectedServiceModel, workspaceModelProfile, cwd, sessionId, turnId, sandbox, permissionMode, requestApproval, agentToolPolicy, requestPolicyApproval, dynamicTools = [], toolHandler, hostWebSearch, nativeHostToolHandler, nativeHostReceiptHandler, nextGuidance, nextGuidanceBatch, commitGuidance, observeSessionEvent, previousRun,
       hostContext, hostHooks, executionPolicy, childRoles = [] } = {}) {
       if (!text(input) && !inputImages.length) throw failure('STUDIO_INPUT_REQUIRED', '请输入文字或添加图片后发送');
       const objective = text(input) ? input : '请查看用户提供的图片并说明其中的内容。';
@@ -306,33 +314,60 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
       // An interactive approval seat decides each call. Without one, the Session's
       // permission mode decides: workspace-write and full access allow, anything else denies.
       const interactive = typeof requestApproval === 'function';
+      const cloudCompanion = env.AGENTKIT_MANAGED_STAR_HARNESS === '1' || env.AGENTKIT_BUNDLE_STAR_HARNESS === '1';
       const standing = ['workspace-write', 'danger-full-access'].includes(sandbox) ? 'allow' : 'deny';
-      const policy = useService ? sessionToolPolicy(agentToolPolicy, sandbox) : null;
+      let policy = useService ? sessionToolPolicy(agentToolPolicy, sandbox) : null;
+      let livePermission = false;
+      const liveDecision = request => {
+        if (!livePermission) return null;
+        const mode = permissionMode();
+        if (mode === 'read-only' && request.readOnly !== true) return 'deny';
+        if (mode === 'danger-full-access' && !request.childRunId
+          && ['agent', 'workspace'].includes(request.approvalSource)) return 'allow';
+        return null;
+      };
       let hostTools = { tools: [], originalName: name => name };
       const onApproveTool = !interactive && !useService ? undefined : async request => {
         // Both cloud companions share a container with their Host and use
         // a workspace that the 0.0.25 command sandbox cannot admit.
-        const cloudCompanion = env.AGENTKIT_MANAGED_STAR_HARNESS === '1' || env.AGENTKIT_BUNDLE_STAR_HARNESS === '1';
         if (useService && cloudCompanion && request.tool === 'run_command') return 'deny';
-        if (useService && sandbox === 'workspace-write' && request.workspaceWriteSafe === true
+        const currentMode = livePermission ? permissionMode() : sandbox;
+        const decision = liveDecision(request);
+        if (decision) return decision;
+        const standing = ['workspace-write', 'danger-full-access'].includes(currentMode) ? 'allow' : 'deny';
+        if (useService && currentMode === 'workspace-write' && request.workspaceWriteSafe === true
           && !request.requiresUserApproval && !request.childRunId) return 'allow';
-        const requiresApproval = request.requiresUserApproval === true || useService && sandbox === 'workspace-write'
+        const requiresApproval = request.requiresUserApproval === true || useService && currentMode === 'workspace-write'
           && (request.childRunId || ['run_command', 'stop_command', 'delete_workspace_file', 'rewind_workspace_files'].includes(request.tool));
         const responder = interactive ? requestApproval : requiresApproval ? requestPolicyApproval : null;
         const explain = requiresApproval && !request.childRunId;
         if (typeof responder !== 'function') return requiresApproval ? nativeEngineApprovalReply('unavailable', explain) : standing;
         const tool = hostTools.originalName(request.tool ?? 'tool');
+        const stopTiming = startHarnessTiming(timings, request.runId ?? runId, 'approval_wait');
+        const changed = new AbortController();
+        const approvalSignal = signal ? AbortSignal.any([signal, changed.signal]) : changed.signal;
+        const off = livePermission ? observeSessionEvent?.(event => {
+          if (event.type === 'sandbox/mode' || event.type === 'permission/preset') queueMicrotask(() => {
+            if (liveDecision(request)) changed.abort();
+          });
+        }) : undefined;
         try {
           const outcome = await responder({ toolName: `native/${tool}`,
-            callId: request.interactionId ?? '', reason: approvalReason({ ...request, tool }), signal });
+            callId: request.interactionId ?? '', reason: approvalReason({ ...request, tool }), signal: approvalSignal });
+          const latest = liveDecision(request);
+          if (latest === 'deny' || changed.signal.aborted && !signal?.aborted) return latest ?? 'deny';
           return nativeEngineApprovalReply(outcome, explain);
         } catch (error) {
+          if (changed.signal.aborted && !signal?.aborted) return liveDecision(request) ?? 'deny';
           if (signal?.aborted || !explain) throw error;
           return nativeEngineApprovalReply('unavailable', explain);
-        }
+        } finally { off?.(); stopTiming?.(); }
       };
       let useHostWebSearch = false;
       const onCallTool = !hostWebSearch && (!dynamicTools.length || typeof toolHandler !== 'function') ? undefined : async request => {
+        if (livePermission && permissionMode() === 'read-only'
+          && hostTools.tools.find(tool => tool.name === request.name)?.readOnly !== true)
+          return { status: 'error', content: { code: 'policy_denied', executed: false } };
         const call = { name: hostTools.originalName(String(request.name || '')), namespace: null, arguments: request.arguments ?? {},
           callId: String(request.callId || ''), threadId: session, turnId: String(turnId ?? ''), signal: signal ?? new AbortController().signal };
         if (useHostWebSearch && call.name === 'web_search' && request.runId === runId) {
@@ -385,7 +420,8 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
       signal?.throwIfAborted();
       const lease = route?.managed ? await starHarness.acquire(workspaceRoot, workspaceModelProfile) : null;
       const service = lease?.connection ?? route;
-      let engine, cancellation;
+      let engine, cancellation, offGuidance;
+      let canGuide = false;
       const abort = () => { cancellation ??= engine.cancel(runId).catch(() => {}); };
       try {
         signal?.throwIfAborted();
@@ -394,11 +430,11 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
         const recovered = route?.managed && !inputImages.length && CONTINUE_RUN.test(objective.trim())
           ? await recoverableRun(binding, previousRun?.(), signal) : null;
         if (recovered) runId = recovered.runId;
-        const verification = recovered ? null : nativeEngineVerification({ objective, runId });
+        const verification = recovered ? null : nativeEngineVerification({ objective, runId, workspaceRoot });
         // A resumed Run keeps its original, digest-bound verification goal.
         // This callback only inspects committed evidence from that Run.
         const onVerifyGoal = recovered ? request => {
-          const restored = text(request?.goal) ? nativeEngineVerification({ objective: request.goal, runId }) : null;
+          const restored = text(request?.goal) ? nativeEngineVerification({ objective: request.goal, runId, workspaceRoot }) : null;
           if (!restored) throw Error('engine_verification_binding_mismatch');
           return restored.verify(request);
         } : verification?.verify;
@@ -415,12 +451,20 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
           onApproveTool, onCallTool, onReadContext, onInvokeHook, onVerifyGoal, runSignal: signal,
           hostName: 'agentkit-studio', onLog: chunk => { diagnostics = (diagnostics + chunk).slice(-4000); } });
         let hello;
+        const stopInitializeTiming = startHarnessTiming(timings, runId, 'initialize');
         try { hello = await engine.initialize(); }
         catch (error) {
           if (['NATIVE_ENGINE_TOOL_POLICY_UNAVAILABLE', 'NATIVE_ENGINE_TOOL_EFFECT_UNAVAILABLE', 'NATIVE_ENGINE_VERIFICATION_UNAVAILABLE',
             'NATIVE_ENGINE_CHILD_ROLES_UNAVAILABLE',
             'NATIVE_ENGINE_CONTEXT_UNAVAILABLE', 'NATIVE_ENGINE_HOOKS_UNAVAILABLE'].includes(error.code)) throw error;
           throw failure('NATIVE_ENGINE_UNAVAILABLE', `Native 引擎启动失败：${error.message}`);
+        } finally { stopInitializeTiming?.(); }
+        livePermission = route?.managed === true && !cloudCompanion && typeof permissionMode === 'function'
+          && hello.capabilities?.livePermissionApprovals === true;
+        if (livePermission) {
+          policy = sessionToolPolicy(agentToolPolicy, 'workspace-write');
+          if (policy && (hello.capabilities.toolPolicy !== policy.contract || hello.capabilities.approvals !== 'durable'))
+            throw failure('NATIVE_ENGINE_TOOL_POLICY_UNAVAILABLE', '当前 Harness 无法执行 Agent 的工具权限策略。');
         }
         if (hostContext && hello.capabilities?.hostContext !== ENGINE_CONTEXT)
           throw failure('NATIVE_ENGINE_CONTEXT_UNAVAILABLE', '当前 Harness 无法读取已绑定的宿主上下文。');
@@ -491,30 +535,70 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
         let thinkingCursor = hello.capabilities?.liveThinking === true ? '' : undefined;
         let toolDraftCursor = hello.capabilities?.liveToolDrafts === true ? '' : undefined;
         let textCursor = hello.capabilities?.liveText === true ? '' : undefined;
-        let canGuide = typeof nextGuidance === 'function' && typeof commitGuidance === 'function'
+        const queuedGuidance = nextGuidanceBatch ?? (nextGuidance ? () => [nextGuidance()] : null);
+        canGuide = typeof queuedGuidance === 'function' && typeof commitGuidance === 'function'
           && hello.capabilities?.methods?.includes('run/guide');
-        let pendingGuidance = null;
+        const batchGuidance = typeof nextGuidanceBatch === 'function' && typeof engine.guideBatch === 'function'
+          && hello.capabilities?.methods?.includes('run/guide-batch');
+        const pendingGuidance = new Map();
+        let sendingGuidance = false;
         const contextWindow = hello.engine?.model?.contextWindow;
-        for (let cursor = recovered?.cursor ?? 0; ;) {
-          if (canGuide && !pendingGuidance) {
-            const item = nextGuidance();
-            if (item && text(item.text) && item.text.length <= 32768) {
-              const inputId = 'guide-' + createHash('sha256').update(JSON.stringify([item.id, item.text])).digest('hex');
-              const receipt = await engine.guide(runId, inputId, item.text);
-              if (['accepted', 'duplicate'].includes(receipt.status)) pendingGuidance = { inputId, item };
-              else canGuide = false;
-            }
+        const sendGuidance = async () => {
+          const limit = batchGuidance ? 8 : 1;
+          if (!canGuide || sendingGuidance || pendingGuidance.size >= limit || signal?.aborted) return;
+          const pendingIds = new Set([...pendingGuidance.values()].map(item => item.id));
+          const inputs = [];
+          let chars = 0;
+          for (const item of queuedGuidance()) {
+            if (!item || !text(item.text) || item.text.length > 32768) break;
+            if (pendingIds.has(item.id)) continue;
+            if (pendingGuidance.size >= limit || chars + item.text.length > 32768) break;
+            const inputId = 'guide-' + createHash('sha256').update(JSON.stringify([item.id, item.text])).digest('hex');
+            pendingIds.add(item.id);
+            pendingGuidance.set(inputId, item);
+            inputs.push({ inputId, text: item.text });
+            chars += item.text.length;
           }
-          const page = await engine.events(runId, cursor, 5000, thinkingCursor, toolDraftCursor, textCursor);
+          if (!inputs.length) return;
+          sendingGuidance = true;
+          try {
+            const first = inputs[0];
+            const receipts = batchGuidance ? (await engine.guideBatch(runId, inputs)).items
+              : [await engine.guide(runId, first.inputId, first.text)];
+            if (!Array.isArray(receipts) || receipts.length !== inputs.length) { canGuide = false; return; }
+            for (const [index, receipt] of receipts.entries()) {
+              if (receipt?.commandId === inputs[index].inputId && ['accepted', 'duplicate'].includes(receipt.status)) continue;
+              if (receipt?.status === 'rejected') pendingGuidance.delete(inputs[index].inputId);
+              canGuide = false;
+            }
+          } catch {
+            // Keep messages in the Studio inbox until the engine confirms
+            // application, including when the admission response is lost.
+            canGuide = false;
+          } finally {
+            sendingGuidance = false;
+            if (batchGuidance && canGuide) queueMicrotask(() => { void sendGuidance(); });
+          }
+        };
+        if (canGuide) offGuidance = observeSessionEvent?.(event => {
+          if (event.type === 'agent/inbox/spliced' && event.data?.target === 'next-step' && event.data?.inserted?.length)
+            queueMicrotask(() => { void sendGuidance(); });
+        });
+        for (let cursor = recovered?.cursor ?? 0; ;) {
+          await sendGuidance();
+          const stopEventTiming = startHarnessTiming(timings, runId, 'event_wait');
+          let page;
+          try { page = await engine.events(runId, cursor, 5000, thinkingCursor, toolDraftCursor, textCursor); }
+          finally { stopEventTiming?.(); }
           for (const event of page.events) {
-            if (pendingGuidance && event.inputId === pendingGuidance.inputId) {
-              if (event.kind === 'input.guidance_applied') {
-                commitGuidance(pendingGuidance.item);
-                pendingGuidance = null;
-              } else if (event.kind === 'command.applied' && event.status !== 'applied') {
-                canGuide = false;
-                pendingGuidance = null;
-              }
+            const guided = pendingGuidance.get(event.inputId);
+            if (guided && event.kind === 'input.guidance_applied') {
+              commitGuidance(guided);
+              pendingGuidance.delete(event.inputId);
+              if (batchGuidance) queueMicrotask(() => { void sendGuidance(); });
+            } else if (guided && event.kind === 'command.applied' && event.status !== 'applied') {
+              canGuide = false;
+              pendingGuidance.delete(event.inputId);
             }
             yield { type: 'engine-event', runId, view, event,
               ...(event.kind === 'run.started' && Number.isSafeInteger(contextWindow) && contextWindow > 0 ? { contextWindow } : {}) };
@@ -577,6 +661,8 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
         if (!rest.terminal || rest.outcome === 'failed' || rest.phase === 'failed')
           throw failure('NATIVE_ENGINE_RUN_INCOMPLETE', runFailureMessage(rest));
       } finally {
+        canGuide = false;
+        offGuidance?.();
         signal?.removeEventListener('abort', abort);
         // The turn's abort stops event polling immediately. Let its separate
         // best-effort cancel reach the service before closing the connection.

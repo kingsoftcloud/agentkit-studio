@@ -1,13 +1,13 @@
 ---
 title: "错误码"
-description: "225 个错误码：Top 30 给「错误码 → 用户动作」，其余按 45 个命名空间给含义与排查入口。"
+description: "226 个错误码：Top 30 给「错误码 → 用户动作」，其余按 45 个命名空间给含义与排查入口。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 错误码口径
 
-共 225 个错误码：220 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
+共 226 个错误码：221 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
 
 错误码是**稳定契约**：它出现在客户端分支、日志与排障文档里，改名就是破坏性变更。
 
@@ -62,14 +62,14 @@ description: "225 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 ## 命名空间索引
 
-其余 198 个码按命名空间分组，每组的含义与首个排查入口如下。
+其余 199 个码按命名空间分组，每组的含义与首个排查入口如下。
 
 | 命名空间 | 条数 | 含义 | 排查入口 |
 | --- | --- | --- | --- |
 | `STUDIO` | 23 | Studio 宿主与路由。 | `src/agent-preset-admission.mjs:158` |
 | `CLOUD` | 20 | 云端执行模式与流式响应。 | `src/cloud-execution-modes.mjs:41` |
 | `OTHER` | 17 | 未归入命名空间的独立错误码。 | `src/cloud-headers.mjs:26` |
-| `MODEL` | 12 | 模型目录、端点与凭证。 | `src/model-endpoint.mjs:9` |
+| `MODEL` | 13 | 模型目录、端点与凭证。 | `src/model-endpoint.mjs:9` |
 | `CODEX` | 11 | Codex App Server 与插件市场。 | `src/client/dsh/codex-tool.mjs:37` |
 | `NATIVE` | 11 | 原生引擎、A2A 与 Web 授权。 | `src/agent-preset-admission.mjs:333` |
 | `SKILL` | 11 | Skill 下载、授权与运行。 | `src/host/routes/resources.mjs:37` |
@@ -122,7 +122,7 @@ description: "225 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 **OTHER** (17) — `FROZEN_BUILD_UNAVAILABLE` · `KSXC` · `KSXC_AGENT_MODEL_REQUIRED` · `KSXC_AUTH_CLEAR_CONFLICT` · `KSXC_AUTH_TOKEN_REQUIRED_FOR_ORIGIN_CHANGE` · `KSXC_AUTH_UPDATE_EMPTY` · `KSXC_AUTH_VERSION_CHANGED` · `KSXC_CALLER_PERMIT_REQUIRED` · `KSXC_CONNECTION_REQUIRED` · `KSXC_EXPLICIT_AUTH_REJECTED` · `KSXC_EXPLICIT_AUTH_REQUIRED` · `KSXC_HOST_UNAVAILABLE` · `KSXC_MODEL_FORBIDDEN` · `KSXC_TOOL_NOT_APPROVED` · `ROUTEMIND_DISABLED` · `ROUTEMIND_GATEWAY_UNAVAILABLE` · `TRAFFIC_SOURCE_INVALID`
 
-**MODEL** (12) — `MODEL_CATALOG_FAILED` · `MODEL_CONNECTION_NOT_FOUND` · `MODEL_CREDENTIAL_MISSING` · `MODEL_ENDPOINT_INVALID` · `MODEL_NOT_FOUND` · `MODEL_PROBE_INPUT_INVALID` · `MODEL_PROFILE_EXISTS` · `MODEL_PROFILE_INVALID` · `MODEL_REASONING_OUTPUT_LIMIT` · `MODEL_REPETITIVE_OUTPUT` · `MODEL_UPSTREAM_ERROR` · `MODEL_URL_INVALID`
+**MODEL** (13) — `MODEL_CATALOG_FAILED` · `MODEL_CONNECTION_NOT_FOUND` · `MODEL_CONNECTION_PROTOCOL_CONFLICT` · `MODEL_CREDENTIAL_MISSING` · `MODEL_ENDPOINT_INVALID` · `MODEL_NOT_FOUND` · `MODEL_PROBE_INPUT_INVALID` · `MODEL_PROFILE_EXISTS` · `MODEL_PROFILE_INVALID` · `MODEL_REASONING_OUTPUT_LIMIT` · `MODEL_REPETITIVE_OUTPUT` · `MODEL_UPSTREAM_ERROR` · `MODEL_URL_INVALID`
 
 **CODEX** (11) — `CODEX_AGENT_REQUIRED` · `CODEX_MARKETPLACE_PARTIAL` · `CODEX_MODEL_PROVIDER_UNAVAILABLE` · `CODEX_PLUGIN_DETAILS_INVALID` · `CODEX_PLUGIN_INVENTORY_UNAVAILABLE` · `CODEX_PLUGIN_MARKETPLACE_MISSING` · `CODEX_PLUGIN_METADATA_UNAVAILABLE` · `CODEX_PLUGIN_NOT_FOUND` · `CODEX_TOOL_CONVERSION_FAILED` · `CODEX_TOOL_OUTCOME_UNKNOWN` · `CODEX_WORKSPACE_UNAVAILABLE`
 
@@ -210,7 +210,7 @@ description: "225 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 错误码总数 | `225` | 新增只增不改；改名要留别名 |
+| 错误码总数 | `226` | 新增只增不改；改名要留别名 |
 | wire 码 | `5` | `src/contracts/definitions.mjs` |
 | 命名空间 | `45` | 首段下划线前缀 |
 | 非错误码排除 | `ENOTFOUND · UNKNOWN · CLOUD` | Node errno / A2A 信封 / 工具标签，不是 Studio 错误码 |

@@ -86,6 +86,7 @@ export function connectEngine({ input, output, onApproveTool, onCallTool, onRead
     resume: runId => call('run/resume', { runId }),
     cancel: runId => call('run/cancel', { runId }),
     guide: (runId, inputId, text) => call('run/guide', { runId, inputId, text }),
+    guideBatch: (runId, inputs) => call('run/guide-batch', { runId, inputs }),
     view: () => call('ui/view'),
     shutdown: () => call('shutdown'),
     /** Follow a Run to rest, handing each projected event to `onEvent`. */

@@ -9,6 +9,7 @@ import { installBridgeStartupNotice } from './startup-notice.mjs';
 import { installProductCopy } from '../../product-copy.mjs';
 import { installNativeToolViews } from './native-tool-view.mjs';
 import { installTaskTimeline } from './task-timeline.mjs';
+import { installPendingGuidance } from './pending-guidance.mjs';
 import { installPromptPrediction } from './prompt-prediction.mjs';
 import { installModelLabel } from './model-label.mjs';
 import { routeMindOverview } from '../pages/routemind-detail.mjs';
@@ -22,6 +23,7 @@ export function mountStudio(ctx, app) {
   installNativeToolViews(ctx, React);
   installTaskTimeline(ctx, { ui, hostRemote }, ui.installHarnessTimeline);
   installPromptPrediction(ctx, { React, h, window });
+  installPendingGuidance(ctx, h);
   installModelLabel(ctx, { React, ReactDOM: ui.ReactDOM, Tag: ui.Tag, hostRemote, window });
   const { adoptProductDocumentTitle, adoptProductDocumentBrand, installResponsiveStyles, installStudioFormStyles, installWindowDragRegion } = documentEffects;
   const { openAgentAuthoring } = authoring;

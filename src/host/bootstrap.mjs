@@ -15,7 +15,7 @@ import { bindPresetRegistry } from '../preset-registry-binding.mjs';
 import { mountRuntimeBridge, ownAsyncResource } from './runtime-bridge.mjs';
 import { createStudioServices } from './services/index.mjs';
 import { alignProfileProductPlugin } from './profile-plugin-alignment.mjs';
-import { applyDefaultBundles } from './default-bundles.mjs';
+import { applyDefaultBundles, DSH_DEFAULT_MODEL_NAMESPACE, hasSynchronizedDefaultModel } from './default-bundles.mjs';
 import { createPluginMarketIndexSource } from '../plugin-market.mjs';
 import { isRouteMindPluginActive } from './services/routemind-activation.mjs';
 import dshPin from '../../dsh-pin.json' with { type: 'json' };
@@ -219,39 +219,40 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   // delay because a first-run install must never delay Host readiness.
   if (!managedRuntime && !portableRuntime) {
     const indexSource = createPluginMarketIndexSource({ getService: name => ctx.get(name) });
-    ctx.inject(['pluginManager'], pluginCtx => {
-      // The delay exists so a first-run install never blocks Host readiness. It
-      // must die with the fiber: a profile that unloads Studio inside the delay
-      // (the lifecycle acceptance loads and disposes the plugin in under a
-      // second) would otherwise align bundles after teardown, and enabling one
-      // subscribes `loader/volatile-update` on the still-running Host.
+    ctx.inject(['pluginManager', 'settings'], pluginCtx => {
+      // Model settings and bundle installation share the profile writer lock.
+      // Give the first model sync the lock before any background npm install.
       let disposed = false;
-      const timer = setTimeout(() => {
-        if (disposed) return;
-        void applyDefaultBundles({
-          manager: pluginCtx.get('pluginManager'), storeDir: studioStoreDir, version: dshPin.version,
-          env: runtimeEnv, log: message => console.log(message),
-          // Never rewrite a profile the person is still onboarding: the first-run
-          // form saves the same package.json and an on-demand install holds its
-          // writer lock. Unreadable configuration counts as configured so a
-          // transient read failure cannot suspend the alignment forever.
-          profileConfigured: () => configurationPromise.then(configuration => configuration.describe())
-            .then(state => state.modelConfigured === true, () => true),
-        }).then(result => {
-          if (!result.applied) return;
-          // With the index bundle enabled the profile still needs a source to
-          // show; the official market has no built-in one, so seed the bundled
-          // community index when the user configured none. Enabling a bundle can
-          // need a restart, in which case the next start seeds it.
-          return indexSource.ensureIndexSource().then(seeded => {
+      let timer, started = false;
+      const schedule = () => {
+        if (disposed || started || timer) return;
+        timer = setTimeout(async () => {
+          try {
+            const result = await applyDefaultBundles({
+              manager: pluginCtx.get('pluginManager'), storeDir: studioStoreDir, version: dshPin.version,
+              env: runtimeEnv, log: message => console.log(message),
+              profileConfigured: async () => {
+                const configuration = await (await configurationPromise).describe();
+                return !disposed && hasSynchronizedDefaultModel(configuration, pluginCtx.settings.describe({ redactSecrets: true }));
+              },
+            });
+            started = result.reason !== 'profile-not-configured';
+            if (disposed || !result.applied) return;
+            const seeded = await indexSource.ensureIndexSource();
             if (seeded.seeded) console.log(`[studio] added bundled plugin index source ${seeded.url}`);
             else if (seeded.reason !== 'already-configured') console.log(`[studio] plugin index source not seeded: ${seeded.reason}`);
-          });
-        }).catch(error => {
-          console.warn('[studio] default bundle alignment skipped', { message: error instanceof Error ? error.message : String(error) });
-        });
-      }, 3000);
-      timer.unref?.();
+          } catch (error) {
+            console.warn('[studio] default bundle alignment skipped', { message: error instanceof Error ? error.message : String(error) });
+          } finally {
+            timer = undefined;
+          }
+        }, 3000);
+        timer.unref?.();
+      };
+      pluginCtx.on('settings/document-updated', namespace => {
+        if (namespace === DSH_DEFAULT_MODEL_NAMESPACE) schedule();
+      });
+      schedule();
       pluginCtx.effect(() => () => {
         disposed = true;
         clearTimeout(timer);
