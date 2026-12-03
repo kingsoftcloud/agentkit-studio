@@ -639,7 +639,8 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
               ...(cwd ? { cwd } : {}),
               // The Session's current picker value; the provider validates it.
               ...(typeof permissionModeForSession === 'function' && toolAgent?.session
-                ? { sandbox: permissionModeForSession(toolAgent.session) } : {}),
+                ? { sandbox: permissionModeForSession(toolAgent.session),
+                  ...(runtime === 'native-engine' ? { permissionMode: () => permissionModeForSession(toolAgent.session) } : {}) } : {}),
               ...selected,
               ...(webTools ? { hostedWebSearch: false } : {}),
               ...(serviceOwnsModel && selection.provider === HARNESS_SERVICE_MODEL_PROVIDER ? { expectedServiceModel: selection.model } : {}),

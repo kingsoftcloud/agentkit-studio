@@ -76,8 +76,9 @@ export function createModelSettingsDirectory({ h, useState, useEffect, useRef, u
     const importGroup = catalog && connections.find(group => group.id === catalog.providerId);
     const importedCount = catalog ? [...catalog.picks.values()].reduce((total, items) => total + items.size, 0) : 0;
     const reportKey = (connection, modelName) => JSON.stringify([connection.id, modelName]);
-    const jobsFor = (items, connection) => [...(items?.keys() || [])]
-      .map(modelName => ({ key: reportKey(connection, modelName), modelName, connection }));
+    const jobsFor = (items, connection) => [...(items?.values() || [])]
+      .map(item => ({ key: reportKey(connection, item.id), modelName: item.id,
+        connection: { ...connection, protocol: item.protocol } }));
     const probeControl = jobs => {
       if (!probeEfforts || (!jobs.length && !probing)) return null;
       const run = () => batch.run(jobs, ({ connection, modelName }, signal) => probeEfforts(connection, modelName, signal));

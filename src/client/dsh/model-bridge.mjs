@@ -2,7 +2,7 @@ import { isCredentialRefName } from '../../credential-ref.mjs';
 import { harnessModelEndpoint, normalizeModelEndpoint } from '../../model-endpoint.mjs';
 import { admitModelCapabilities } from '../../model-capabilities.mjs';
 import { hostSupportsModelDefaults, modelPresentationProvider, providerDisplayName, routeReasoningDefault, studioReasoning } from '../../model-reasoning.mjs';
-import { dshConnectionHeaders, providerWireApi } from '../../model-profile-contract.mjs';
+import { dshConnectionHeaders, dshConnectionProtocol } from '../../model-profile-contract.mjs';
 import { dshModelRoute } from '../../model-route.mjs';
 export const MODEL_CREDENTIAL_NAMES = ['AGENTKIT_MODEL_API_KEY', 'OPENAI_API_KEY'];
 
@@ -69,7 +69,7 @@ export function createModelBridge({ hostRemote }) {
         const { profile, index } = members[0];
         const modelName = String(profile.modelName).trim();
         const provider = String(profile.provider || 'ksyun').trim() || 'ksyun';
-        const wire = providerWireApi(profile);
+        const wire = dshConnectionProtocol(members.map(member => member.profile));
         const baseUrl = normalizeModelEndpoint(profile.baseUrl, provider);
         if (!baseUrl) throw new Error(`模型 ${modelName} 需要填写 API 地址`);
         // DSH appends `/messages` to an Anthropic route's base URL, so the
