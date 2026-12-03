@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, existsSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -507,7 +507,17 @@ for (const repair of [false, true]) test(
   const f = await setup(t, script);
   script.push(toolCall('test', 'run_command', { command: 'npm test 2>&1', cwd: realpathSync(f.cwd) }), final('Delivered.'));
   writeFileSync(join(f.cwd, 'package.json'), JSON.stringify({ scripts: { test: 'test -f out.txt' } }));
-  const runtime = await serviceRuntime(t, f, { commandPath: process.env.PATH });
+  let commandPath = process.env.PATH;
+  if (process.platform === 'linux') {
+    // The fixture needs npm's exit status, so run the actual CLI without V8's
+    // JIT reservation under the production command runner's address limit.
+    const bin = join(f.cwd, '..', 'fixture-bin');
+    mkdirSync(bin);
+    const executable = "'" + process.execPath.replaceAll("'", "'\\''") + "'";
+    writeFileSync(join(bin, 'node'), `#!/bin/sh\nexec ${executable} --jitless --max-old-space-size=128 "$@"\n`, { mode: 0o755 });
+    commandPath = [bin, commandPath].filter(Boolean).join(delimiter);
+  }
+  const runtime = await serviceRuntime(t, f, { commandPath });
   const chunks = await collect(runtime.stream({ ...f.options, sandbox: 'workspace-write', requestPolicyApproval: async () => 'allowed-once',
     input: 'Create out.txt.\n\nRun `npm test`.\n\nReport the result.' }));
   const events = chunks.filter(chunk => chunk.type === 'engine-event').map(chunk => chunk.event);
