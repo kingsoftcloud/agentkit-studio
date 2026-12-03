@@ -25,6 +25,10 @@ jobs:
           node-version-file: .node-version
       - name: Prepare the desktop index from public sources
         run: node scripts/refresh-plugin-market-index.mjs
+      - name: Exercise the existing PR update with changed candidate bytes
+        run: |
+          test -s distribution/plugin-market/index.json
+          printf '\n' >> distribution/plugin-market/index.json
       - name: Open or update the refresh pull request
         env:
           GH_TOKEN: ${{ github.token }}
