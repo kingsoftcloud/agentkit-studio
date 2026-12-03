@@ -39,7 +39,8 @@ export function publicDeployment(record) {
   const { plan: original, source, fingerprint, format, activeVersion, versions, rollout, rolloutHistory, ...state } = record;
   const { plan } = currentDeployment(record);
   const version = item => ({ id: item.id, buildId: item.plan.buildId, revision: item.plan.revision,
-    imageVersion: item.plan.image.version, completedAt: item.completedAt });
+    imageVersion: item.plan.image.version, completedAt: item.completedAt,
+    ...(item.platformVersionId && item.manifestSha256 ? { platformVersionId: item.platformVersionId } : {}) });
   return { ...state, agentId: plan.agentId, agentName: plan.agentName, buildId: plan.buildId, bundleId: plan.bundleId,
     revision: plan.revision, runtime: plan.runtime, deploymentType: plan.deploymentType || 'Container', region: plan.region, environment: plan.environment,
     imageVersion: plan.image.version, imageDigest: plan.image.digest, resources: plan.resources,

@@ -425,7 +425,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
         if (!record.cloudAgentId && ['PREPARED', 'UPLOADING', 'UPLOADED', 'CREATING'].includes(record.state)) {
           const state = record.state === 'CREATING' ? 'CREATE_UNKNOWN' : record.state === 'UPLOADING' ? 'UPLOAD_UNKNOWN' : 'FAILED';
           return publicRecord(await store.update(id, { state, failure: { code: 'DEPLOYMENT_CREATE_INTERRUPTED',
-            message: '本机创建流程已中断，请在运行中心核对云端结果；不会重复创建实例' } }));
+            message: '本机创建流程已中断，请在智能体详情的「发布」页核对云端结果' } }));
         }
       }
     }
@@ -447,7 +447,8 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
           && readyManagedDeployment(remote, currentDeployment(record).plan);
         const state = receipt ? (basic.Status === 'UPDATING' ? 'AVAILABLE_UPDATING' : 'READY') : 'STARTING';
         return publicRecord(await store.update(id, { ...common, ...(endpoint ? { endpoint } : {}), state, tokenBound: false,
-          ...(!record.activeVersion && !record.platformVersionId ? receipt : null) }));
+          ...(receipt && !record.activeVersion && !record.platformVersionId
+            ? { ...receipt, platformVersionConfirmedAt: common.lastCheckedAt } : null) }));
       }
       const key = remote.QuickAccess?.ApiKey;
       if (typeof key !== 'string' || key.length < 24 || key.includes('*')) return publicRecord(await store.update(id, { ...common, state: 'PROVISIONING' }));
@@ -463,7 +464,8 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
             next.state = !probe.ready ? 'STARTING' : basic.Status === 'UPDATING' ? 'AVAILABLE_UPDATING' : 'READY';
             next.tokenBound = probe.ready;
             if (next.state === 'READY' && !record.activeVersion && !record.platformVersionId) {
-              Object.assign(next, readyManagedDeployment(remote, record.plan));
+              const receipt = readyManagedDeployment(remote, record.plan);
+              if (receipt) Object.assign(next, receipt, { platformVersionConfirmedAt: common.lastCheckedAt });
             }
           }
         }

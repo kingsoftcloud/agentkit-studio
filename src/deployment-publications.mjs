@@ -70,13 +70,13 @@ export function createDeploymentPublications({ localStore, store, operations, bu
 
   async function frozenBuild(agentId, revision, key) {
     const cached = (await build.list(agentId)).find(item => item.revision === revision && item.status === 'SUCCEEDED');
-    if (cached) return cached.id;
+    if (cached) return { buildId: cached.id, buildReused: true };
     const input = { agentId, revision, idempotencyKey: `${key}-build` };
     const { operationId } = await submitAgentBuild({ payload: input, localStore, build, operations });
     const deadline = Date.now() + 120_000;
     while (Date.now() < deadline) {
       const operation = await operations.get(operationId);
-      if (operation?.status === 'succeeded' && operation.result?.buildId) return operation.result.buildId;
+      if (operation?.status === 'succeeded' && operation.result?.buildId) return { buildId: operation.result.buildId, buildReused: false };
       if (!operation || !isActive(operation.status)) {
         throw portableError(operation?.result?.code || 'PUBLICATION_BUILD_FAILED', operation?.result?.message || '冻结构建失败');
       }
@@ -105,12 +105,13 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       const targetId = deploymentId || deploymentIdForRequest(createKey);
       const rolloutId = deploymentId ? rolloutIdForRequest(key) : null;
       const operation = await operations.submit({ kind, resourceId: agentId, idempotencyKey: key, requestFingerprint: previewId,
-        metadata: { scope, previewId, requestId, targetId, rolloutId, revision, agentName: summary.agentName, cloudAgentId: summary.cloudAgentId },
+        metadata: { scope, previewId, requestId, targetId, rolloutId, revision, agentName: summary.agentName, cloudAgentId: summary.cloudAgentId,
+          environment: summary.environment, region: summary.region, image: summary.image, previousPlatformVersionId: summary.platformVersionId },
         runner: async (_id, report) => {
           await report({ stage: 'build' });
-          const buildId = await frozenBuild(agentId, revision, key);
+          const { buildId, buildReused } = await frozenBuild(agentId, revision, key);
           if ((await inspect(selected)).summary.previewId !== previewId) throw changed();
-          await report({ stage: 'deploy', buildId });
+          await report({ stage: 'deploy', buildId, buildReused });
           const buildInput = { agentId, buildId, deploymentType: 'ManagedRuntime', releaseId: summary.releaseId, resources: summary.resources };
           const preview = deploymentId ? await rollouts.prepare({ deploymentId, buildId, releaseId: summary.releaseId })
             : await prepare(buildInput);
@@ -144,7 +145,8 @@ export function createDeploymentPublications({ localStore, store, operations, bu
     const scope = await scopeFor();
     const rows = (await jobs(agentId)).filter(row => row.metadata.scope === scope).slice(0, 15);
     const items = await Promise.all(rows.map(async (row, index) => {
-      const { targetId, rolloutId, revision } = row.metadata, { buildId, stage = 'check' } = row.progress || {};
+      const { targetId, rolloutId, revision, agentName, previousPlatformVersionId } = row.metadata;
+      const { buildId, buildReused, stage = 'check' } = row.progress || {};
       let record = buildId ? await store.get(targetId) : null;
       // Never infer the result of this publication from an unrelated update
       // to the same instance, or from a cached status for a different build.
@@ -166,14 +168,24 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       const actualVersion = rolloutId ? record?.versions?.find(item => item.id === rolloutId) : record;
       const platformId = actualVersion?.platformVersionId;
       const versionConfirmed = Boolean(platformId || (rolloutId && actualVersion?.plan.deploymentType === 'Container'));
-      const verifying = record?.cloudAgentId && (!rolloutId || record.rollout?.targetVersion || versionConfirmed);
+      const activeRollout = rolloutId && record?.rollout?.id === rolloutId ? record.rollout : null;
+      const verifying = record?.cloudAgentId && (!rolloutId || activeRollout?.targetVersion || versionConfirmed);
       const missingPlatformVersion = record?.state === 'READY' && !rolloutId && !versionConfirmed;
       const unknown = unknownReceiptStates.has(record?.state) || missingPlatformVersion;
       const failed = record ? failedReceiptStates.has(record.state) : row.status === 'failed' || row.status === 'cancelled';
       const state = versionConfirmed ? 'succeeded' : unknown ? 'unknown' : failed ? 'failed' : 'running';
       const events = (await operations.events(row.id)).filter(event => event.type === 'operation.progress')
         .map(event => ({ at: event.at, stage: event.data.stage }));
-      return { id: row.id, agentId, revision, buildId, state, stage: verifying ? 'verify' : stage, events, createdAt: row.createdAt,
+      const plan = actualVersion?.plan || activeRollout?.plan;
+      return { id: row.id, agentId, agentName, revision, buildId, buildReused, state, stage: verifying ? 'verify' : stage, events,
+        mode: rolloutId ? 'update' : 'create', createdAt: row.createdAt,
+        environment: row.metadata.environment || plan?.environment, region: row.metadata.region || plan?.region,
+        image: row.metadata.image || plan?.image?.image, previousPlatformVersionId,
+        submittedAt: row.status === 'succeeded' ? row.updatedAt : undefined,
+        confirmedAt: versionConfirmed ? (rolloutId ? actualVersion.completedAt : record.platformVersionConfirmedAt) : undefined,
+        checkedAt: !versionConfirmed ? record?.lastCheckedAt : undefined,
+        failedAt: failed && (row.status === 'failed' || row.status === 'cancelled') ? row.updatedAt : undefined,
+        targetPlatformVersionId: platformId || activeRollout?.targetVersion,
         ...(record ? { deploymentId: targetId, cloudAgentId: record.cloudAgentId, deploymentState: record.state } : {}),
         ...(versionConfirmed ? { platformVersionId: platformId || null } : {}),
         failure: state === 'succeeded' ? null : record?.failure

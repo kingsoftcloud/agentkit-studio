@@ -109,11 +109,9 @@ test('information confirmations use the primary action while destructive confirm
   await destructive;
 });
 
-test('actual page composition owns independent connections, commands and authoring subscriptions', async () => {
-  const listeners = new Map();
+test('actual page composition owns independent connections, commands and pending native navigation', async () => {
   const window = { __AGENTKIT_STUDIO__: {}, location: { origin: 'http://localhost', hash: '' }, localStorage: { getItem() { return null; }, setItem() {} },
-    addEventListener(type, listener) { const set = listeners.get(type) || new Set(); set.add(listener); listeners.set(type, set); },
-    removeEventListener(type, listener) { listeners.get(type)?.delete(listener); }, dispatchEvent() {},
+    dispatchEvent() {},
   };
   const React = { createElement() {}, Fragment: 'fragment' };
   const runtime = { React, primitives: {} };
@@ -126,16 +124,28 @@ test('actual page composition owns independent connections, commands and authori
   second.connectionOwner.bind({ rpc: { call: async () => ({ ok: true, value: { host: 'second' } }) } });
   assert.equal((await first.hostRemote.settings()).host, 'first');
   assert.equal((await second.hostRemote.settings()).host, 'second');
-  first.authoring.subscribe({}); second.authoring.subscribe({});
   first.actions.registerBinding(async () => 'first'); second.actions.registerBinding(async () => 'second');
-  assert.equal(listeners.get('agentkit-studio:seed-authoring').size, 2);
+
+  const releaseNavigation = Promise.withResolvers();
+  const prepared = [];
+  const services = sessionId => ({
+    uiWorkspace: { async openWorkspace(_directory, beforeOpen) {
+      await releaseNavigation.promise;
+      beforeOpen(sessionId);
+    } },
+    sessions: { binding: id => ({ id }) },
+    conversation: { input: { requestDraftInitialization(binding) { prepared.push(binding.id); return 'applied'; } } },
+  });
+  const openings = [first.authoring.openAgentAuthoring(services('first')), second.authoring.openAgentAuthoring(services('second'))];
   first.dispose(); first.dispose();
+  releaseNavigation.resolve();
+  await Promise.all(openings);
   assert.equal(first.connectionOwner.connection.rpc, undefined);
-  assert.equal(listeners.get('agentkit-studio:seed-authoring').size, 1);
+  assert.deepEqual(prepared, ['second']);
   assert.equal(await second.actions.bindAgent('agent'), 'second');
   assert.equal((await second.hostRemote.settings()).host, 'second');
   assert.deepEqual(Object.keys(window).filter(key => /^__AGENTKIT_/.test(key)), ['__AGENTKIT_STUDIO__']);
-  second.dispose(); assert.equal(listeners.get('agentkit-studio:seed-authoring').size, 0);
+  second.dispose();
 });
 
 test('late model catalog completion cannot publish providers after its owner closes', async () => {

@@ -1,5 +1,5 @@
 import { createFormKit } from '../components/form-kit.mjs';
-import { deliveryDate } from '../state/deployment.mjs';
+import { deliveryDate, deploymentEnvironmentLabel } from '../state/deployment.mjs';
 
 const statuses = {
   pending: '等待核对', passed: '通过', failed: '未通过', unconfirmed: '结果待核对',
@@ -78,7 +78,7 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
       open ? h(ResourceDialog, { title: '业务验证', placement: 'right', onClose: close },
         h('div', { className: 'ak-cloud-turn-drawer' },
           h('section', { className: 'ak-observe-drawer-section', 'aria-label': '验证目标' },
-            Summary({ rows: [['云端 Agent', record.cloudAgentId], ['冻结构建', record.buildId], ['部署环境', record.environment]] }),
+            Summary({ rows: [['云端 Agent', record.cloudAgentId], ['冻结构建', record.buildId], ['部署环境', deploymentEnvironmentLabel(record.environment)]] }),
             Note(null, '在当前版本运行一次独立会话。回复与期望文本一致时，验证通过。记录保存在当前 Studio。'),
             h('form', { onSubmit: verify },
               Field({ label: '验证输入' }, TextArea({ value: input, maxLength: 2000, rows: 3, required: true, disabled: running, onChange: event => setInput(event.target.value) })),

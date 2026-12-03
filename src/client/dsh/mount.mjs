@@ -203,16 +203,15 @@ export function mountStudio(ctx, app) {
     const releaseSession = actions.registerSessionOpener(sessionId => { if (app.closed()) return; navCtx.uiWorkspace.openSession(sessionId); ctx.layout.selectPanel(null); }, navCtx.sessions.list);
     return () => { binding.dispose(); release(); releaseSession(); };
   });
-  ctx.inject(['uiWorkspace'], authoringCtx => {
+  ctx.inject(['uiWorkspace', 'sessions', 'conversation'], authoringCtx => {
     authoringCtx.effect(() => {
       let opening = false;
       const openAuthoring = async () => {
         if (opening) return;
         opening = true;
-        try { await openAgentAuthoring(authoringCtx.uiWorkspace); }
+        try { await openAgentAuthoring(authoringCtx); }
         catch (error) {
-          authoring.cancel();
-          actions.confirm({ title: '无法打开创建会话', detail: error?.message || '请稍后重试', confirmLabel: '知道了' });
+          if (!app.closed()) actions.confirm({ title: '无法打开创建会话', detail: error?.message || '请稍后重试', confirmLabel: '知道了' });
         } finally { opening = false; }
       };
       window.addEventListener('agentkit-studio:open-authoring', openAuthoring);

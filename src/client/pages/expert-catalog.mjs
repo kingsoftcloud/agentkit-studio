@@ -2,7 +2,7 @@ import { createExpertCatalogPage } from "../../../packages/expert-catalog/src/cl
 import { createCatalogArtwork } from "../../../packages/expert-catalog/src/artwork.mjs";
 import { seed } from "../../../packages/expert-catalog/src/seed.mjs";
 function createExpertPages({ ui, hostRemote, actions, window = globalThis.window, CustomEvent = globalThis.CustomEvent }) {
-  const { React, BRAND, inputStyle, buttonStyle, pagerButtonStyle, Pill, StudioSubnav, AgentCreatePage, AgentWorkspace, McpResourceDialog, EmptyState } = ui;
+  const { React, StudioPageTabs, AgentCreatePage, AgentWorkspace } = ui;
   const { createElement: h, useState, useEffect, useRef } = React;
   const ExpertCatalogPage = createExpertCatalogPage(React, {
     artwork: createCatalogArtwork(React),
@@ -38,18 +38,11 @@ function createExpertPages({ ui, hostRemote, actions, window = globalThis.window
       window.addEventListener("agentkit-studio:agent-view", change);
       return () => window.removeEventListener("agentkit-studio:agent-view", change);
     }, []);
-    return h(
-      "div",
-      { className: "studio-template-surface studio-agent-hub ak-agent-hub", 'data-studio-page-frame': true },
-      h(
-        "div",
-        { className: 'ak-agent-hub-toolbar', 'data-studio-drag-region': 'true' },
-        h('header', { 'data-studio-header': true, className: 'ak-agent-hub-nav' },
-          h('div', { className: 'studio-page-actions' }, ui.HostStatusPill ? h(ui.HostStatusPill) : null),
-          h(StudioSubnav, { variant: 'segmented', value: view, onChange: choose, items: [{ id: 'mine', label: '我的智能体' }, { id: 'catalog', label: '模板广场' }] }))
-      ),
-      view === 'catalog' ? h(ui.StudioTemplateSquare) : h('div', { 'data-agentkit-studio': 'product-application', className: 'ak-agent-hub-body' }, h(AgentWorkspace, { onNavigate }))
-    );
+    return h('div', { className: 'studio-template-surface studio-agent-hub' },
+      h('div', { className: 'ak-agent-hub-navigation' },
+        h(StudioPageTabs, { ariaLabel: '智能体页面', value: view, onChange: choose,
+          items: [{ id: 'mine', label: '我的智能体' }, { id: 'catalog', label: '模板广场' }] })),
+      view === 'catalog' ? h(ui.StudioTemplateSquare) : h(AgentWorkspace, { onNavigate }));
   }
   return { ExpertCatalogPage, StudioAgentHub };
 }

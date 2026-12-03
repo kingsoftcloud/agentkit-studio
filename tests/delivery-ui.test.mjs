@@ -126,6 +126,56 @@ test('a completed build stays selected when another build is returned ahead of i
   assert.equal(ui.field('构建版本').props.value, 'completed-build');
 });
 
+test('a cloud version row opens the exact rollback review before any write', async () => {
+  const rollbackRequest = {
+    deploymentId: 'target', cloudAgentId: 'ar-cloud-a', versionId: 'initial',
+    platformVersionId: 'v1-id', expectedPlatformVersionId: 'v2-id', label: 'v1',
+  };
+  const ui = harness('CloudDeploymentPanel', { agentId: 'a', deploymentId: 'target', embedded: true, mode: 'deployments', rollbackRequest });
+  ui.rows.push({ id: 'target', agentId: 'a', cloudAgentId: 'ar-cloud-a', state: 'READY', versionId: 'second',
+    versions: [{ id: 'initial', platformVersionId: 'v1-id' }, { id: 'second', platformVersionId: 'v2-id' }] });
+  const prepared = {
+    ...preview({ deploymentId: 'target', rollbackVersionId: 'initial' }), previewId: 'checked',
+    rollbackPlatformVersionId: 'v1-id', expectedPlatformVersionId: 'v2-id', resources: { cpu: 2, memoryGiB: 4 },
+  };
+  ui.api.prepareDeploymentUpdate = async input => { ui.calls.push(['prepare', input]); return prepared; };
+  ui.api.applyDeploymentUpdate = async input => {
+    ui.calls.push(['apply', input]);
+    return { ...ui.rows[0], state: 'UPDATING', rollout: { kind: 'rollback', status: 'APPLYING', revision: 1 } };
+  };
+  await ui.settle();
+  assert.deepEqual(ui.calls, [['prepare', { deploymentId: 'target', rollbackVersionId: 'initial' }]]);
+  assert.ok(ui.nodes().some(node => node.type === 'strong' && ui.text(node) === 'v1 · v1-id'));
+  assert.ok(ui.nodes().some(node => node.type === 'strong' && ui.text(node) === 'v2-id'));
+  await ui.button('确认回滚当前实例').props.onClick();
+  await ui.settle();
+  const [, [, submitted]] = ui.calls;
+  assert.match(submitted.idempotencyKey, /^studio-update-/);
+  assert.deepEqual({ ...submitted, idempotencyKey: undefined }, { ...prepared, idempotencyKey: undefined });
+  assert.ok(ui.nodes().some(node => node.props.role === 'status' && ui.text(node).includes('回滚中')));
+  assert.equal(ui.button('确认回滚当前实例'), undefined);
+});
+
+test('a cloud rollback review refuses a changed serving version or mismatched deployment receipt', async () => {
+  const rollbackRequest = {
+    deploymentId: 'target', cloudAgentId: 'ar-cloud-a', versionId: 'initial',
+    platformVersionId: 'v1-id', expectedPlatformVersionId: 'v2-id', label: 'v1',
+  };
+  for (const cloudAgentId of ['ar-cloud-a', 'ar-cloud-other']) {
+    const ui = harness('CloudDeploymentPanel', { agentId: 'a', deploymentId: 'target', embedded: true, mode: 'deployments', rollbackRequest });
+    ui.rows.push({ id: 'target', agentId: 'a', cloudAgentId, state: 'READY', versionId: 'second',
+      versions: [{ id: 'initial', platformVersionId: 'v1-id' }] });
+    ui.api.prepareDeploymentUpdate = async input => {
+      ui.calls.push(['prepare', input]);
+      return { ...preview(input), previewId: 'checked', rollbackPlatformVersionId: 'v1-id', expectedPlatformVersionId: 'v3-id' };
+    };
+    await ui.settle();
+    assert.equal(ui.calls.length, cloudAgentId === rollbackRequest.cloudAgentId ? 1 : 0);
+    assert.equal(ui.button('确认回滚当前实例'), undefined);
+    assert.ok(ui.nodes().some(node => node.props.role === 'alert' && ui.text(node).includes('云端版本')));
+  }
+});
+
 test('embedded delivery consumes an explicit exact-revision build intent once without submitting deployment', async () => {
   const focus = { agentId: 'a', section: 'build', startBuild: { revision: 3, idempotencyKey: 'studio-build-one' } };
   const props = { focus, embedded: true };

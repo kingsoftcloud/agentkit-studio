@@ -1,21 +1,19 @@
 import { createFormKit } from '../components/form-kit.mjs';
+import { deploymentLocationLabel } from '../state/deployment.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
+import { createAgentPublicationLog, publicationStages as stages, publicationStepState } from './agent-publication-log.mjs';
 
-const stages = [
-  ['check', '发布检查', '核对草稿和发布目标'],
-  ['build', '构建版本', '冻结本次发布的草稿定义'],
-  ['deploy', '部署服务', '创建或更新云端实例'],
-  ['verify', '核对生效', '确认新版本已在云端运行'],
-];
 const names = Object.fromEntries(stages.map(([id, name]) => [id, name]));
+const publicationTone = { succeeded: 'success', failed: 'danger', unknown: 'signal' };
 const statusText = item => item.state === 'succeeded' ? '发布成功'
   : item.state === 'failed' ? '发布失败'
     : item.state === 'unknown' ? '待核对云端结果' : `正在发布 · ${names[item.stage] || names.check}`;
-const targetName = target => [target.environment, target.region, target.cloudAgentId].filter(Boolean).join(' · ');
+const targetName = target => [deploymentLocationLabel(target), target.cloudAgentId].filter(Boolean).join(' · ');
 
 export function createAgentPublication({ ui, hostRemote }) {
-  const { React: { createElement: h, useEffect, useRef, useState }, ResourceDialog } = ui;
+  const { React: { createElement: h, useEffect, useRef, useState }, Pill, ResourceDialog } = ui;
   const { Button, Note, Section, Select, Summary } = createFormKit(ui);
+  const PublicationLog = createAgentPublicationLog({ ui, hostRemote });
 
   function PublishConfirm({ agentId, agentName, revision, targets, initialTarget, onClose, onStarted }) {
     const [target, setTarget] = useState(initialTarget);
@@ -77,15 +75,14 @@ export function createAgentPublication({ ui, hostRemote }) {
         targets.length ? h('label', null, '目标实例', Select({ 'aria-label': '发布目标', value: target, disabled: busy,
           onChange: event => select(event.target.value) },
         h('option', { value: '', disabled: true }, '请选择目标实例'), targets.map(item => h('option', { key: item.id, value: item.id }, targetName(item))))) : null,
-        h('div', { className: 'ak-publication-review-summary' }, h('h3', null, '发布内容'),
         Summary({ rows: [['Agent', agentName], ['草稿版本', `r${revision}`],
           ...(preview ? [
-            ['部署位置', `${preview.environment === 'pre-online' ? '预发环境' : preview.environment} · ${preview.region}`],
+            ['部署位置', deploymentLocationLabel(preview)],
             ['发布方式', target ? '原地全量更新' : '创建云端实例'],
             ['实例规格', `${preview.resources.cpu} 核 · ${preview.resources.memoryGiB} GiB · ${preview.resources.replicas} 副本`],
             ['会话存储', preview.resources.storageGiB ? `${preview.resources.storageGiB} GiB 持久化云盘` : '临时存储'],
             ...(preview.platformVersionId ? [['当前运行版本', preview.platformVersionId]] : []),
-          ] : [])] })),
+          ] : [])] }),
         target !== '' && !current ? Note({ role: 'status' }, '正在核对发布目标…') : null,
         preview ? Note({ tone: target ? 'warn' : undefined }, target ? '更新可能短暂影响正在运行的会话。此操作会保留所选实例。'
           : '发布会创建云端实例，资源费用以平台计费为准。') : null,
@@ -161,8 +158,7 @@ export function createAgentPublication({ ui, hostRemote }) {
             canPublish
               ? Button({ variant: successful ? 'outline' : 'primary', size: 'sm', onClick: onPublish }, latest?.state === 'failed' ? '重新检查发布' : '发布至云端') : null),
           latest || startedId ? h('ol', { className: 'ak-publication-steps', 'aria-label': '发布阶段' }, stages.map(([id, name, detail], index) => {
-            const step = successful || index < cursor ? 'done' : index > cursor ? 'waiting'
-              : latest?.state === 'failed' ? 'failed' : latest?.state === 'unknown' ? 'unknown' : 'running';
+            const step = publicationStepState(latest, index);
             return h('li', { key: id, 'data-stage': id, 'data-progress': step, 'aria-current': index === cursor && !successful ? 'step' : undefined },
               h('span', { className: 'ak-publication-node', 'aria-hidden': true }, step === 'done' ? '✓' : step === 'failed' ? '!' : step === 'unknown' ? '…' : step === 'running' ? h('span', { className: 'af-spinner' }) : index + 1),
               h('strong', null, name), h('small', null, detail));
@@ -173,18 +169,10 @@ export function createAgentPublication({ ui, hostRemote }) {
         h('div', { className: 'studio-table-scroll' }, h('table', { className: 'studio-tbl', 'aria-label': '发布记录' },
           h('thead', null, h('tr', null, ['版本', '状态', '云端实例', '开始时间', '操作'].map(label => h('th', { key: label, scope: 'col' }, label)))),
           h('tbody', null, rows.map(item => h('tr', { key: item.id, 'data-publication-state': item.state },
-            h('td', null, `r${item.revision}`), h('td', null, h('span', { className: 'ak-publication-status' }, statusText(item))), h('td', null, item.cloudAgentId || '—'),
+            h('td', null, `r${item.revision}`, item.platformVersionId ? h('small', { className: 'ak-publication-version' }, `云端 ${item.platformVersionId}`) : null),
+            h('td', null, h(Pill, { tone: publicationTone[item.state] }, statusText(item))), h('td', null, item.cloudAgentId || '—'),
             h('td', null, operationalDate(item.createdAt)), h('td', null, Button({ variant: 'ghost', size: 'sm', onClick: () => setLogId(item.id) }, '日志')))))))) : null,
-      log ? h(ResourceDialog, { title: '发布日志', detail: `草稿 r${log.revision}`, placement: 'right', onClose: () => setLogId('') },
-        h('div', { className: 'ak-publication-flow' },
-          Note({ role: 'status' }, statusText(log)),
-          h('ol', { className: 'ak-publication-log' },
-            h('li', null, operationalDate(log.createdAt), ' · 开始发布检查'),
-            ...(log.events || []).map(event => h('li', { key: event.stage }, operationalDate(event.at), ' · ', names[event.stage])),
-            log.stage === 'verify' ? h('li', null, names.verify, log.state === 'succeeded' ? ' · 已生效' : '') : null,
-            log.buildId ? h('li', null, '构建版本 ', h('code', null, log.buildId)) : null,
-            log.platformVersionId ? h('li', null, '运行版本 ', h('code', null, log.platformVersionId)) : null,
-            log.failure?.message ? h('li', { role: 'alert' }, log.failure.message) : null))) : null);
+      log ? h(PublicationLog, { key: log.id, log, status: statusText(log), onClose: () => setLogId('') }) : null);
   }
 
   return { PublishConfirm, PublicationPanel };

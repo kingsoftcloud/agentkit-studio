@@ -1,5 +1,5 @@
 import { createFormKit } from '../components/form-kit.mjs';
-import { DEPLOYMENT_ATTENTION_STATES, DEPLOYMENT_LABELS, DEPLOYMENT_POLL_STATES, deliveryDate } from '../state/deployment.mjs';
+import { DEPLOYMENT_ATTENTION_STATES, DEPLOYMENT_LABELS, DEPLOYMENT_POLL_STATES, deliveryDate, deploymentLocationLabel } from '../state/deployment.mjs';
 import { BRAND as DEFAULT_BRAND, RUNTIME_LABELS as DEFAULT_RUNTIME_LABELS } from '../theme.mjs';
 import { consumeOperationsFocus } from '../operations-focus.mjs';
 import { createKsxcCloudAuthForm, emptyKsxcCredentials, ksxcCredentialFields } from '../components/ksxc-credentials.mjs';
@@ -47,7 +47,7 @@ export function createDeliveryPages({
   const MoreMenu = ({ id, open, onToggle, onClose }, ...children) => h(Menu, { open, onClose, align: 'end', portal: true, compact: true, listClassName: 'studio-menu',
     anchor: Button({ size: 'sm', variant: 'ghost', 'aria-label': `更多操作 ${id}`, 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: onToggle }, '⋯') }, ...children);
 
-  function CloudDeploymentPanel({ agentId, runtime, selectedBuild, deploymentId, requireTargetSelection, guidedId, onVerificationChange, onBusyChange, building = false, hasCurrentBuild = Boolean(selectedBuild), embedded = false, mode = 'delivery' }) {
+  function CloudDeploymentPanel({ agentId, runtime, selectedBuild, deploymentId, requireTargetSelection, guidedId, onVerificationChange, onBusyChange, building = false, hasCurrentBuild = Boolean(selectedBuild), embedded = false, mode = 'delivery', rollbackRequest }) {
     const [preview, setPreview] = useState(null);
     const [requestKey, setRequestKey] = useState('');
     const [records, setRecords] = useState([]);
@@ -74,6 +74,7 @@ export function createDeliveryPages({
     // state updates keep the list stable across refreshes of an idle deployment.
     const recordsSignature = useRef('');
     const guidedCheck = useRef('');
+    const checkedRollback = useRef(null);
     const deploymentsOnly = mode === 'deployments';
     const listAgentId = embedded ? agentId : '';
     const listDeploymentId = embedded && deploymentsOnly ? deploymentId : undefined;
@@ -94,7 +95,7 @@ export function createDeliveryPages({
     const resources = { cpu, memoryGiB: cpu * ratio, storageGiB: DEPLOYMENT_STORAGE.storageGiB };
     // Storage is fixed now, so it no longer takes part in the "inputs changed,
     // drop the stale check" signature.
-    const inputKey = JSON.stringify([agentId, selectedBuild, spec, deploymentTarget, useRecommendedImage, ksxcCredentialRevision, blockedCreate]);
+    const inputKey = JSON.stringify([agentId, selectedBuild, spec, deploymentTarget, useRecommendedImage, ksxcCredentialRevision, blockedCreate, rollbackRequest]);
     const newKsxc = deploymentTarget === 'new' && runtime?.type === 'ksxc';
     const environmentInput = newKsxc && (ksxcCredentials.token || ksxcCredentials.baseUrl || ksxcCredentials.companyCode) ? { ksxcCredentials } : {};
     const [wpsLogin, setWpsLogin] = useState(null);
@@ -176,13 +177,18 @@ export function createDeliveryPages({
       timer = setTimeout(poll, 1200);
       return () => { controller.abort(); clearTimeout(timer); };
     }, [wpsLogin, inputKey]);
-    const inspectUpdate = async (record, rollbackVersionId) => {
+    const inspectUpdate = async (record, rollbackVersionId, cloudVersion) => {
       if (guidedId && (record.id !== deploymentTarget || !recordsLoaded || !selectedBuild || rollbackVersionId || alreadyDeployed)) return;
       setBusy(true); setError(''); setPreview(null); setNotice('正在核对目标冻结版本…');
       try {
         const result = await hostRemote.prepareDeploymentUpdate({ deploymentId: record.id,
           ...(rollbackVersionId ? { rollbackVersionId } : { buildId: selectedBuild, useRecommendedImage }) });
         if (guidedId && (result?.agentId !== agentId || result?.buildId !== selectedBuild || result?.deploymentId !== deploymentTarget)) throw new Error('部署检查与所确认的构建或目标不一致。');
+        if (cloudVersion && (!result?.previewId || result.deploymentId !== record.id || result.rollbackVersionId !== rollbackVersionId
+          || result.rollbackPlatformVersionId !== cloudVersion.platformVersionId
+          || result.expectedPlatformVersionId !== cloudVersion.expectedPlatformVersionId)) {
+          throw new Error('云端版本已变化，请返回云端版本页刷新后重试。');
+        }
         if (latestInput.current === inputKey) { setPreview(result); setRequestKey(`studio-update-${crypto.randomUUID()}`); } setNotice('');
       } catch (reason) { setError(reason?.message || '版本检查失败'); setNotice(''); }
       finally { setBusy(false); }
@@ -198,7 +204,8 @@ export function createDeliveryPages({
         updateRecord(record);
         if (guidedId && record.agentId === agentId && record.id
           && (record.buildId === selectedBuild || record.rollout?.buildId === selectedBuild)) setSubmittedId(record.id);
-        setPreview(null); setKsxcCredentials(emptyKsxcCredentials()); setNotice('部署已提交，进度会自动更新。');
+        setPreview(null); setKsxcCredentials(emptyKsxcCredentials());
+        setNotice(preview.rollbackVersionId ? '回滚已提交，可在部署记录查看进度。' : '部署已提交，进度会自动更新。');
       } catch (reason) { setError(reason?.message || '提交结果未确认，请保留当前页面并核对部署记录'); }
       finally { setBusy(false); }
     };
@@ -208,6 +215,17 @@ export function createDeliveryPages({
       guidedCheck.current = guidedId;
       void inspect({ automatic: true });
     }, [guidedId, busy, recordsLoaded, selectedBuild, blockedCreate, alreadyDeployed, unavailableTarget, deploymentTarget, targetRecord?.state]);
+    useEffect(() => {
+      if (!deploymentsOnly || !rollbackRequest || checkedRollback.current === rollbackRequest || busy || !recordsLoaded) return;
+      checkedRollback.current = rollbackRequest;
+      const { deploymentId: targetId, cloudAgentId, versionId, platformVersionId } = rollbackRequest;
+      if (!targetRecord || targetRecord.id !== targetId || targetRecord.cloudAgentId !== cloudAgentId || targetRecord.state !== 'READY'
+        || targetRecord.versionId === versionId || !targetRecord.versions?.some(version => version.id === versionId && version.platformVersionId === platformVersionId)) {
+        setError('云端版本与当前部署记录不一致，请返回云端版本页刷新后重试。');
+        return;
+      }
+      void inspectUpdate(targetRecord, versionId, rollbackRequest);
+    }, [deploymentsOnly, rollbackRequest, busy, recordsLoaded, targetRecord]);
     const action = async (record, type) => {
       setBusy(true); setError('');
       try {
@@ -220,9 +238,14 @@ export function createDeliveryPages({
       finally { setBusy(false); }
     };
     const previewTitle = preview ? `${preview.deploymentId ? preview.rollbackVersionId ? '确认回滚' : '确认升级' : '检查通过'} · ${preview.agentName} · 版本 ${preview.revision}` : '';
+    const rollbackPlatformVersionId = preview?.rollbackPlatformVersionId;
+    const rollbackLabel = rollbackRequest?.platformVersionId === rollbackPlatformVersionId ? rollbackRequest?.label : null;
     const previewRows = preview ? [
-      ...(preview.rollbackPlatformVersionId ? [['平台回滚版本', preview.rollbackPlatformVersionId]] : []),
-      ['部署位置', `${preview.environment === 'pre-online' ? '预发环境' : preview.environment} · ${preview.region}`],
+      ...(rollbackPlatformVersionId ? [
+        ['当前运行版本', preview.expectedPlatformVersionId],
+        ['回滚目标版本', rollbackLabel && rollbackLabel !== rollbackPlatformVersionId ? `${rollbackLabel} · ${rollbackPlatformVersionId}` : rollbackPlatformVersionId],
+      ] : []),
+      ['部署位置', deploymentLocationLabel(preview)],
       ['实例规格', `${preview.resources.cpu} 核 / ${preview.resources.memoryGiB} GB · 1 个实例`],
       ['对话存储', storageSummary(preview.resources)],
       ['运行时', `${preview.runtime} · 当前镜像 ${targetRecord?.imageVersion || '—'}`],
@@ -294,7 +317,7 @@ export function createDeliveryPages({
               h('td', null, h('strong', { className: 'ad-record-title' }, record.agentName)),
               h('td', null, `版本 ${record.revision}`),
               h('td', null, h('span', { className: 'studio-st', 'data-tone': record.state === 'READY' ? 'ok' : record.failure ? 'err' : record.state === 'DELETED' ? 'neutral' : 'run' }, DEPLOYMENT_LABELS[record.state] || record.state)),
-              h('td', null, h('span', { className: 'ad-record-meta' }, `${record.environment === 'pre-online' ? '预发环境' : record.environment} · ${record.region} · ${record.resources?.cpu || '—'} 核 / ${record.resources?.memoryGiB || '—'} GB · 镜像 ${record.imageVersion || '—'} · ${deliveryDate(record.createdAt)}`)),
+              h('td', null, h('span', { className: 'ad-record-meta' }, `${deploymentLocationLabel(record)} · ${record.resources?.cpu || '—'} 核 / ${record.resources?.memoryGiB || '—'} GB · 镜像 ${record.imageVersion || '—'} · ${deliveryDate(record.createdAt)}`)),
               h('td', null, h('div', { className: 'ad-record-actions' },
                 record.state !== 'DELETED' ? h(Fragment, null,
                   Button({ size: 'sm', variant: 'ghost', disabled: busy, onClick: () => action(record, record.cloudAgentId ? 'refresh' : 'reconcile') }, record.cloudAgentId ? '刷新状态' : '核对创建结果'),
@@ -317,7 +340,9 @@ export function createDeliveryPages({
                 details[record.id] && record.cloudAgentId ? MenuAction({ disabled: busy, onClick: () => deleting === record.id ? action(record, 'remove') : setDeleting(record.id) }, deleting === record.id ? '确认删除云端实例' : '删除') : null,
                 deleting === record.id ? MenuAction({ onClick: () => setDeleting('') }, '取消') : null) : null)))),
             record.rollout || record.failure || details[record.id] ? h('tr', { className: 'ad-record-detail' }, h('td', { colSpan: 5 },
-            record.rollout ? Note(null, `${record.rollout.kind === 'rollback' ? '回滚' : '升级'}到 Revision ${record.rollout.revision} · ${record.rollout.status === 'SUCCEEDED' ? '入口版本已确认' : record.rollout.status === 'FAILED' ? '未提交成功' : '等待目标版本生效'}`) : null,
+            record.rollout?.kind === 'rollback' ? Note({ role: 'status' },
+              `${({ SUCCEEDED: '已回滚', FAILED: '回滚失败', UNKNOWN: '回滚结果待核对' })[record.rollout.status] || '回滚中'} · 本地版本 r${record.rollout.revision}`)
+              : record.rollout ? Note(null, `升级到 Revision ${record.rollout.revision} · ${record.rollout.status === 'SUCCEEDED' ? '入口版本已确认' : record.rollout.status === 'FAILED' ? '未提交成功' : '等待目标版本生效'}`) : null,
             record.failure ? Note({ tone: 'danger' }, `${record.failure.code} · ${record.failure.message}`) : null,
             details[record.id] ? h('dl', { className: 'ad-detail' },
               h('dt', null, '云端 Agent'), h('dd', null, record.cloudAgentId || record.name || '等待创建结果'),
@@ -684,7 +709,8 @@ export function createDeliveryPages({
             runtime: currentAgent?.spec?.runtime, deploymentId: focusedDeploymentId, selectedBuild: agentLoading ? '' : selectedBuild,
             requireTargetSelection: focus?.agentId === selectedAgent && focus?.section === 'deploy' && Boolean(focus?.buildId),
             guidedId: guided?.id, onVerificationChange: guided ? setVerification : undefined, building: saving || agentLoading,
-            hasCurrentBuild: guided ? Boolean(selectedBuild) : hasCurrentBuild, onBusyChange: setDeploymentBusy, embedded, mode })
+            hasCurrentBuild: guided ? Boolean(selectedBuild) : hasCurrentBuild, onBusyChange: setDeploymentBusy, embedded, mode,
+            rollbackRequest: deploymentsOnly ? focus?.rollbackRequest : undefined })
           : h(Fragment, null, deploymentsOnly ? null : Section({ id: 'sec-deploy', 'data-delivery-section': 'deploy', number: 2, done: hasLiveDeployment && hasCurrentBuild, current: hasCurrentBuild && !hasLiveDeployment, title: '部署', className: !selectedBuild ? 'ad-step-dimmed' : undefined, meta: !selectedBuild ? '构建成功后可以部署' : undefined, help: '当前 Host 没有连接 AgentEngine Server，云端发布不可用；已构建的版本仍可导出运行包或在独立 Host 中运行。' },
             Row({ title: 'Build' }, Select({ value: selectedBuild, onChange: event => setSelectedBuild(event.target.value), disabled: directServerMode }, h('option', { value: '' }, readyBuilds.length ? '请选择 Build' : '暂无成功 Build'), readyBuilds.map(item => h('option', { key: item.id, value: item.id }, `${item.id} · Revision ${item.revision || '—'}`)))),
             Row({ title: '区域' }, Input({ value: region, onChange: event => setRegion(event.target.value), disabled: directServerMode })),

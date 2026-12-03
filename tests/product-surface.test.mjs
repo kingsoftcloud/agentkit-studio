@@ -82,7 +82,7 @@ test('Agent authoring reuses the native composer and starts a fresh session from
   assert.match(clientSource, /openAgentAuthoring/);
   assert.match(clientSource, /持续更新草稿/);
   assert.match(clientSource, /我明确确认草稿后再创建/);
-  assert.match(clientSource, /agentkit-studio:seed-authoring/);
+  assert.match(clientSource, /conversation\.input\.requestDraftInitialization/);
   assert.doesNotMatch(clientSource, /function ConversationalAgentCreatePage/);
 });
 

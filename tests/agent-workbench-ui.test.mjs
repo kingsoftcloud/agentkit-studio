@@ -14,7 +14,8 @@ const local = {
 };
 const targetA = { id: 'dep_a', agentId: localId, cloudAgentId: 'ar-cloud-a', environment: 'pre-online', region: 'cn-beijing', revision: 2, buildId: 'build_previous', state: 'PROVISIONING' };
 const targetB = { id: 'dep_b', agentId: localId, cloudAgentId: 'ar-cloud-b', environment: 'online', region: 'cn-shanghai', revision: 3, buildId: 'build_current', state: 'READY' };
-const cloud = target => ({ metadata: { id: target.cloudAgentId, name: '云端工单助手', revision: 1, status: 'RUNNING' }, spec: { runtime: { type: 'codex' } } });
+const cloud = target => ({ metadata: { id: target.cloudAgentId, name: '云端工单助手', revision: 1, status: 'RUNNING' },
+  spec: { runtime: { type: 'codex' } }, deployment: { observedVersionId: 'v-observed' } });
 const frozen = { metadata: { id: localId, revision: 2 }, spec: { instructions: { system: '冻结版本文本' } } };
 
 function harness(initialAgent, agentWorkbench, extraProps) {
@@ -44,7 +45,7 @@ function harness(initialAgent, agentWorkbench, extraProps) {
     });
   }
   const Page = createAgentWorkbenchPage({
-    ui: { React: { createElement, useEffect, useMemo: factory => factory(), useRef: value => useState({ current: value })[0], useState }, EmptyState: 'empty', StudioSubnav: 'nav', StudioPageTabs: 'tabs',
+    ui: { React: { createElement, useEffect, useMemo: factory => factory(), useRef: value => useState({ current: value })[0], useState }, EmptyState: 'empty', Pill: 'pill', StudioSubnav: 'nav', StudioPageTabs: 'tabs',
       DeliveryPage: 'delivery', ObservabilityPage: 'observability', AutomationPage: 'automation', ResourceDialog: 'dialog', RUNTIME_LABELS: {}, DEPLOYMENT_LABELS: {} },
     window: {}, hostRemote: { agentWorkbench },
     actions: { bindAgent: async args => calls.bound.push(args) },
@@ -75,7 +76,7 @@ function harness(initialAgent, agentWorkbench, extraProps) {
 test('local workbench routes draft editing, chat, deployment and observation through the same Agent', async () => {
   const ui = harness(local, async () => ({ localAgent: local, deployments: [], cloudStatus: 'not-linked' }));
   await ui.settle();
-  assert.deepEqual(ui.find('tabs').props.items.map(item => item.label), ['定义', '发布', '本地运行', '上下文']);
+  assert.deepEqual(ui.find('tabs').props.items.map(item => item.label), ['定义', '发布', '本地运行']);
   assert.ok(ui.text('本地草稿文本'));
   ui.button('编辑草稿').props.onClick();
   assert.deepEqual(ui.calls.edited, [localId]);
@@ -96,6 +97,27 @@ test('local workbench routes draft editing, chat, deployment and observation thr
   assert.deepEqual(ui.find('observability').props, { embedded: true, focus: {
     tab: 'observability', agentId: localId, section: 'observe', source: 'local',
   } });
+});
+
+test('deployment environment, region and Agent ID are shown separately with distinct environment labels', async () => {
+  const ui = harness(local, async ({ deploymentId }) => {
+    const target = deploymentId === targetB.id ? targetB : targetA;
+    return { localAgent: local, deployments: [targetA, targetB], selectedDeploymentId: target.id, cloudAgent: cloud(target), cloudStatus: 'available' };
+  });
+  await ui.settle();
+  const facts = () => ui.nodes().filter(node => node.type === 'dd').flatMap(node => node.children);
+  assert.ok(facts().includes('预发环境'));
+  assert.ok(facts().includes('cn-beijing'));
+  assert.ok(facts().includes(targetA.cloudAgentId));
+  const picker = () => ui.selector('选择云端部署目标');
+  assert.deepEqual(picker().children.slice(1).map(option => option.children[0]), [
+    '预发环境 · cn-beijing · ar-cloud-a', '线上环境 · cn-shanghai · ar-cloud-b',
+  ]);
+  picker().props.onChange({ target: { value: targetB.id } });
+  await ui.settle();
+  assert.ok(facts().includes('线上环境'));
+  assert.ok(facts().includes('cn-shanghai'));
+  assert.ok(facts().includes(targetB.cloudAgentId));
 });
 
 test('publication entry starts a build only for the current unbuilt revision', async () => {
@@ -220,6 +242,8 @@ test('switching cloud targets suppresses the previous target and focuses the exa
   ui.nodes().find(node => node.props.ariaLabel === '云端版本管理').props.onChange('definition');
   await ui.settle();
   assert.ok(ui.text('当前云端定义'));
+  assert.ok(ui.text('当前运行版本'));
+  assert.ok(ui.text('v-observed'));
   assert.equal(ui.find('delivery'), undefined);
 });
 

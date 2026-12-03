@@ -24,16 +24,16 @@ export default String.raw`
 .ak-cloud-turn-diagnosis-result ul { padding-inline-start: 20px; }
 .ak-observe,
 [data-studio-dialog-placement="right"] {
-  --observe-surface: var(--ak-agent-surface, light-dark(#fff, #202024));
-  --observe-page: var(--ak-agent-page, light-dark(#f8f9fa, #19191e));
-  --observe-line: var(--ak-agent-border, light-dark(#e5e8ee, #383842));
-  --observe-ink: var(--ak-agent-text, light-dark(#0b0b0f, #f2f2f4));
-  --observe-secondary: var(--ak-agent-text-secondary, light-dark(#3f3f51, #b8b8c2));
-  --observe-muted: var(--ak-agent-muted, light-dark(#6b7080, #a1a1ad));
-  --observe-primary: var(--ak-agent-primary, #5370ff);
-  --observe-primary-ink: light-dark(#4261e8, #a8b7ff);
-  --observe-selection: var(--ak-agent-selection, light-dark(#ecf4ff, #252e5e));
-  --observe-selection-border: var(--ak-agent-blue-border, light-dark(#c9daff, #455eae));
+  --observe-surface: var(--dsw-alias-bg-layer-1);
+  --observe-page: var(--dsw-alias-bg-module-platform);
+  --observe-line: var(--dsw-alias-border-l2);
+  --observe-ink: var(--dsw-alias-label-primary);
+  --observe-secondary: var(--dsw-alias-label-secondary);
+  --observe-muted: var(--dsw-alias-label-tertiary);
+  --observe-primary: var(--dsw-alias-button-primary-fill);
+  --observe-primary-ink: var(--dsw-alias-label-primary);
+  --observe-selection: var(--dsw-alias-interactive-bg-hover);
+  --observe-selection-border: var(--dsw-alias-border-l3);
   color: var(--observe-ink);
 }
 .ak-observe { display: grid; min-width: 0; gap: 12px; }
@@ -101,6 +101,7 @@ export default String.raw`
 .ak-observe-switch > span { display: inline-flex; align-items: center; width: 22px; height: 12px; padding: 2px; box-sizing: border-box; border-radius: 8px; background: #a6acb7; }
 .ak-observe-switch > span::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #fff; }
 .ak-observe-switch[aria-checked="true"] > span { justify-content: flex-end; background: var(--observe-primary); }
+.ak-observe-switch[aria-checked="true"] > span::before { background: var(--dsw-alias-label-primary-foreground); }
 .ak-observe :is(button, input, select):focus-visible,
 [data-studio-dialog-placement="right"] button:focus-visible { outline: 2px solid var(--observe-primary); outline-offset: 2px; }
 

@@ -87,29 +87,26 @@ export default String.raw`
 
 /* Agent detail embeds Delivery inside its existing tab panel. */
 [data-studio-delivery].ad-embedded {
-  --ad-accent: var(--ak-agent-primary,#5370ff);
-  --ad-accent-fill: color-mix(in srgb,var(--ad-accent) 88%,#1d2340);
-  --ad-accent-label: color-mix(in srgb,var(--ad-accent),var(--dsw-alias-label-primary) 35%);
-  --ad-accent-bg: var(--ak-agent-selection,color-mix(in srgb,var(--ad-accent) 9%,var(--dsw-alias-bg-layer-1)));
-  --ad-surface: var(--ak-agent-surface,var(--dsw-alias-bg-layer-1));
-  --ad-subtle: var(--ak-agent-page,var(--dsw-alias-bg-module-platform));
-  --ad-line: var(--ak-agent-line,var(--dsw-alias-border-l2));
+  --ad-accent-fill: var(--dsw-alias-button-primary-fill);
+  --ad-accent-bg: var(--dsw-alias-interactive-bg-hover);
+  --ad-surface: var(--dsw-alias-bg-layer-1);
+  --ad-subtle: var(--dsw-alias-bg-module-platform);
+  --ad-line: var(--dsw-alias-border-l2);
   max-width: none;
   margin: 0;
 }
 .ad-embedded .ad-delivery-progress { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; margin: 0 0 22px; padding: 4px; border: 1px solid var(--ad-line); border-radius: 12px; background: var(--ad-subtle); list-style: none; }
 .ad-embedded[data-guided-delivery] .ad-delivery-progress { grid-template-columns: repeat(3,minmax(0,1fr)); }
 .ad-embedded .ad-delivery-progress li { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 12px; border: 1px solid transparent; border-radius: 8px; color: var(--dsw-alias-label-secondary); font-size: 13px; font-weight: 500; }
-.ad-embedded .ad-delivery-progress li[aria-current="step"] { border-color: var(--ak-agent-blue-border,var(--ad-line)); background: var(--ad-accent-bg); color: var(--ad-accent-label); }
+.ad-embedded .ad-delivery-progress li[aria-current="step"] { border-color: var(--ad-line); background: var(--ad-surface); color: var(--dsw-alias-label-primary); }
 .ad-embedded .ad-progress-index { display: inline-grid; flex: none; place-items: center; width: 21px; height: 21px; border: 1px solid var(--dsw-alias-border-l3); border-radius: 50%; font-size: 11px; }
-.ad-embedded li[aria-current="step"] .ad-progress-index { border-color: transparent; background: var(--ad-accent-fill); color: #fff; }
+.ad-embedded li[aria-current="step"] .ad-progress-index { border-color: transparent; background: var(--ad-accent-fill); color: var(--dsw-alias-label-primary-foreground); }
 .ad-embedded .ad-step-number { display: none; }
 .ad-embedded .af-section { margin-bottom: 20px; }
 .ad-embedded .af-section-head { gap: 8px 12px; margin-bottom: 10px; }
 .ad-embedded .af-section-title { color: var(--dsw-alias-label-primary); font-size: 14px; font-weight: 600; }
 .ad-embedded .ad-panel, .ad-embedded .ad-preview { border-color: var(--ad-line); border-radius: 12px; background: var(--ad-surface); }
 .ad-embedded .ad-panel > .af-row { min-height: 52px; padding-block: 10px; }
-.ad-embedded .af-btn[data-variant="primary"]:not(:disabled) { --dsw-alias-button-primary-fill: var(--ad-accent-fill); --dsw-alias-button-primary-hover: var(--ak-agent-primary-hover,#4261e8); --dsw-alias-label-primary-foreground: #fff; }
 .ad-embedded .af-switch input:checked { background: var(--ad-accent-fill); }
 .ad-embedded .ad-radio input { accent-color: var(--ad-accent-fill); }
 .ad-embedded .ad-record-header-actions .af-switch { font-size: 12px; }

@@ -356,7 +356,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         refreshDeployment: deploymentId => studioBridgeOperation('deployments/refresh', { deploymentId }),
         repairDeploymentAccess: deploymentId => studioBridgeOperation('deployments/repairAccess', { deploymentId }),
         reconcileDeployment: deploymentId => studioBridgeOperation('deployments/reconcile', { deploymentId }),
-        deploymentLogs: deploymentId => studioBridgeOperation('deployments/logs', { deploymentId }),
+        deploymentLogs: (deploymentId, signal) => studioBridgeOperation('deployments/logs', { deploymentId }, signal),
         removeDeployment: deploymentId => studioBridgeOperation('deployments/remove', { deploymentId }),
         createDeployment: (buildId, payload, idempotencyKey) => directServer() ? studioBridgeOperation('deployments/create', { ...payload, buildId, idempotencyKey }) : request('/api/v1/builds/' + encodeURIComponent(buildId) + '/deployments', {
             method: 'POST',
@@ -454,9 +454,9 @@ export function createProductClient(connection, { window = globalThis.window } =
         previewDiscoveredSkill: (inspectionToken, candidateId, path = '') => skillBridgeCall('skills/preview-discovered', { inspectionToken, candidateId, path }),
         commitDiscoveredSkill: (inspectionToken, candidateId, overwrite = false) => skillBridgeCall('skills/commit-discovered', { inspectionToken, candidateId, overwrite }),
         previewInstalledSkill: (resourceId, path = '') => skillBridgeCall('skills/preview-installed', { resourceId, path }),
-        platformResources: kind => bridgeAvailable()
-            ? studioBridgeOperation('platform/resources', { kind })
-            : request('/api/v1/platform-resources?kind=' + encodeURIComponent(kind)),
+        platformResources: (kind, signal) => bridgeAvailable()
+            ? studioBridgeOperation('platform/resources', { kind }, signal)
+            : request('/api/v1/platform-resources?kind=' + encodeURIComponent(kind), { signal }),
         bootstrapPlatformResources: () => bridgeAvailable()
             ? Promise.reject(Object.assign(new Error('请在设置中配置云端凭证后刷新资源目录'), { code: 'CLOUD_CONFIGURATION_REQUIRED' }))
             : request('/api/v1/resource-connections:bootstrap', { method: 'POST' }),

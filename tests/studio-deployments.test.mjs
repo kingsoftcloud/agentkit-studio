@@ -200,6 +200,10 @@ test('one confirmed publication creates once and updates the same instance once,
   const [created] = await read();
   assert.equal(created.state, 'succeeded');
   assert.equal(created.platformVersionId, 'v1');
+  assert.equal(created.mode, 'create');
+  assert.equal(created.image, f.release.image);
+  assert.ok(Number.isFinite(Date.parse(created.confirmedAt)));
+  assert.ok(Number.isFinite(Date.parse(created.submittedAt)));
   assert.deepEqual(created.events.map(event => event.stage), ['build', 'deploy']);
   assert.match(writes()[0][1].ManagedRuntimeConfig.Manifest, /First publication/);
   assert.deepEqual(writes().map(([action]) => action), ['create']);
@@ -219,7 +223,12 @@ test('one confirmed publication creates once and updates the same instance once,
   const [pending, original] = await read();
   assert.equal(pending.state, 'running');
   assert.equal(pending.stage, 'verify');
+  assert.equal(pending.mode, 'update');
+  assert.equal(pending.previousPlatformVersionId, 'v1');
+  assert.equal(pending.targetPlatformVersionId, 'v2');
+  assert.equal(pending.confirmedAt, undefined);
   assert.equal(original.platformVersionId, 'v1');
+  assert.equal(original.confirmedAt, created.confirmedAt);
   assert.equal(pending.platformVersionId, undefined);
   assert.equal(writes()[1][1].ExpectedVersionId, 'v1');
   assert.match(writes()[1][1].ManagedRuntimeConfig.Manifest, /Updated publication/);
@@ -230,6 +239,7 @@ test('one confirmed publication creates once and updates the same instance once,
   assert.equal(updated.id, submitted.id);
   assert.equal(updated.state, 'succeeded');
   assert.equal(updated.platformVersionId, 'v2');
+  assert.ok(Number.isFinite(Date.parse(updated.confirmedAt)));
   assert.equal(updated.cloudAgentId, created.cloudAgentId);
   assert.equal(updated.deploymentId, created.deploymentId);
   assert.equal((await publish(update)).id, submitted.id);
@@ -1260,6 +1270,9 @@ test('managed Native update keeps its instance, uses exact version CAS and waits
   assert.equal(ready.tokenBound, true);
   assert.equal((await f.service.applyUpdate(request)).state, 'READY');
   assert.equal(f.calls.filter(([action]) => action === 'update').length, 1);
+  const [visible] = await f.service.workbenchReceipts();
+  assert.deepEqual(visible.versions.map(version => version.platformVersionId), ['v1', 'v2']);
+  assert.ok(visible.versions.every(version => !version.manifestSha256 && !version.plan));
   const rollback = await f.service.prepareUpdate({ deploymentId: creation.id, rollbackVersionId: 'initial' });
   assert.equal(rollback.buildId, f.input.buildId);
   assert.equal(rollback.deploymentType, 'ManagedRuntime');

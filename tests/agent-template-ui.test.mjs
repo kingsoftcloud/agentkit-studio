@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAgentForm } from '../src/client/pages/agent-form.mjs';
+import { createPlatformResourcePicker } from '../src/client/pages/platform-resource-picker.mjs';
 import { createExpertCatalog } from '../packages/expert-catalog/src/catalog.mjs';
 const walk = node => node && typeof node === 'object' ? [node, ...node.children.flatMap(walk)] : [];
 function formHarness(props = {}, hostRemote = {}) {
@@ -22,6 +23,51 @@ test('manual configuration treats templates as an optional collapsed section', (
   assert.equal(Boolean(templates.props.open), false);
   assert.ok(walk(templates).some(node => node.type === 'summary' && node.children.includes('使用提示词模板（可选）')));
   assert.ok(nodes.some(node => node.type === 'heading' && node.props.title === '手动配置 Agent'));
+});
+
+test('a platform catalog failure keeps the saved binding visible and retries only that catalog', async () => {
+  const bound = { config: { binding: { resource: { kind: 'knowledge-base', id: 'kb-saved', name: '工单知识库' } } } };
+  const requests = [], state = [], effects = [];
+  let cursor = 0, mounted = false, knowledgeAvailable = false;
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity) }),
+    useState(initial) {
+      const index = cursor++;
+      state[index] ??= initial;
+      return [state[index], update => { state[index] = update(state[index]); }];
+    },
+    useRef: initial => React.useState({ current: initial })[0],
+    useEffect: callback => { if (!mounted) effects.push(callback); },
+  };
+  const Picker = createPlatformResourcePicker({ ui: { React }, window: new EventTarget(), hostRemote: {
+    async platformResources(kind) {
+      requests.push(kind);
+      if (kind === 'knowledge-base' && !knowledgeAvailable) throw new Error('知识库读取失败');
+      return { connectionRef: 'agentengine-server', items: kind === 'knowledge-base' ? [{ id: 'kb-saved', name: '工单知识库' }] : [] };
+    },
+  } });
+  const render = () => { cursor = 0; return walk(Picker({ value: [bound], onChange: () => assert.fail('Reading must not modify bindings') })); };
+  render();
+  mounted = true;
+  const cleanup = effects[0]();
+  try {
+    await Promise.resolve();
+    const nodes = render();
+    const select = (nodes, label) => nodes.find(node => node.type === 'select' && node.props['aria-label'] === label);
+    const knowledge = select(nodes, '知识库');
+    assert.equal(knowledge.props.disabled, true);
+    assert.equal(knowledge.props.value, 'kb-saved');
+    assert.ok(walk(knowledge).some(node => node.type === 'option' && node.children.includes('工单知识库（已绑定）')));
+    assert.equal(select(nodes, '记忆库').props.disabled, false);
+    assert.equal(select(nodes, 'Skill Center').props.disabled, false);
+    knowledgeAvailable = true;
+    nodes.find(node => node.props['aria-label'] === '重试读取知识库').props.onClick();
+    await Promise.resolve();
+    const recovered = select(render(), '知识库');
+    assert.equal(recovered.props.disabled, false);
+    assert.equal(recovered.props.value, 'kb-saved');
+    assert.deepEqual(requests, ['knowledge-base', 'memory-instance', 'skill-space', 'knowledge-base']);
+  } finally { cleanup(); }
 });
 
 test('editing and saving an Agent can remove an MCP absent from its catalog', async () => {

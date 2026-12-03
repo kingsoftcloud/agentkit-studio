@@ -29,16 +29,12 @@ export function createStudioShell({
   }
 
   function StudioShell({ scheduleRemote, page = 'overview', onNavigate, action }) {
-    // The macOS title-band strip belongs to the Studio chrome pages only. The
-    // agents hub already drags through its own subnav row (`data-window-drag`),
-    // and DSH's native session page owns its conversation header. The hook runs
-    // for every panel so the hook order stays stable; only chrome pages mount.
-    const macDragStrip = page !== 'agents';
-    useEffect(() => (macDragStrip ? documentEffects?.installMacWindowDragStrip?.() : undefined), [macDragStrip]);
-    if (page === 'agents') return h(StudioAgentHub, { onNavigate });
+    // All Studio panels share the same title band within the Host's chrome.
+    useEffect(() => documentEffects?.installMacWindowDragStrip?.(), []);
     const activeNav = PANELS.find(item => item.page === page) || PANELS[0];
     const content = {
       overview: [OverviewPage, { onNavigate }],
+      agents: [StudioAgentHub, { onNavigate }],
       'resource-hub': [ResourceWorkspace],
       schedules: [AutomationPage, { scheduleRemote, legacyLocalOnly: true }],
       operations: [OperationsWorkspace],

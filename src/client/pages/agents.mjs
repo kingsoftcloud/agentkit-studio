@@ -1,5 +1,6 @@
 import { createFormKit } from '../components/form-kit.mjs';
 import { createAgentAvatar } from '../components/agent-avatar.mjs';
+import { createHeaderAction } from '../components/header-action.mjs';
 import { refreshIcon } from '../components/refresh-icon.mjs';
 import { MANUAL_AGENT_CREATE_EVENT, consumeManualAgentCreate } from '../state/agent-create-intent.mjs';
 import { createAgentWorkbenchPage } from './agent-workbench.mjs';
@@ -30,6 +31,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
   const { React: { createElement: h, useState, useEffect, useRef, Fragment }, Menu, MenuItemButton, RuntimeCatalogPage, EmptyState, RUNTIME_LABELS, AgentCreatePage, AgentEditPage } = ui;
   const { Button } = createFormKit(ui);
   const Avatar = createAgentAvatar(ui);
+  const HeaderAction = createHeaderAction(ui);
   const AgentWorkbenchPage = createAgentWorkbenchPage({ ui, window, hostRemote, actions });
   const oneClickPublication = Boolean(hostRemote.preparePublication && hostRemote.publishAgent && hostRemote.agentPublications);
 
@@ -69,7 +71,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
 
     return h('div', { 'data-agent-workspace-view': view },
       h('div', { hidden: view !== 'list' }, h(AgentsPage, {
-        created,
+        created, visible: view === 'list',
         onOpen: agent => { setSelectedAgent(agent); setView('detail'); },
         onSmartCreate: () => dispatch('agentkit-studio:open-authoring'),
         onManualCreate: () => { setCreated(null); setView('create'); },
@@ -115,7 +117,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       })) : null);
   }
 
-  function AgentsPage({ created, onOpen, onSmartCreate, onManualCreate, onOpenTemplates, onOpenRuntime }) {
+  function AgentsPage({ created, visible = true, onOpen, onSmartCreate, onManualCreate, onOpenTemplates, onOpenRuntime }) {
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState('all');
     const [page, setPage] = useState(1);
@@ -190,19 +192,18 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     const emptyTitle = warnings.length ? '当前没有可显示的 Agent' : filtered ? '没有匹配的 Agent' : '还没有 Agent';
     const emptyAction = warnings.length ? Button({ onClick: () => void load(true) }, '重试') : filtered ? Button({ onClick: clear }, '清除搜索和筛选') : null;
 
-    return h('div', { className: 'ak-agent-list-card' },
-      h('header', { className: 'ak-agent-list-head' },
-        h('h1', null, 'Agent'),
-        h('div', { className: 'ak-agents-actions' },
+    return h('div', { className: 'ak-agents-list' },
+      visible ? h(HeaderAction, null,
+        h('div', { className: 'studio-page-actions' },
           Button({ variant: 'primary', disabled: !current, onClick: onSmartCreate }, '智能创建 Agent'),
           Button({ variant: 'outline', disabled: !current, onClick: onManualCreate }, '手动创建 Agent'),
           h(Menu, { open: menuOpen, portal: true, compact: true, align: 'end', onClose: () => setMenuOpen(false),
             anchor: Button({ variant: 'ghost', 'aria-label': '更多 Agent 入口', 'aria-haspopup': 'menu', 'aria-expanded': menuOpen, onClick: () => setMenuOpen(value => !value) }, '⋯') },
             h(MenuItemButton, { onSelect: () => { setMenuOpen(false); onOpenTemplates(); } }, '从专家模板创建'),
-            h(MenuItemButton, { onSelect: () => { setMenuOpen(false); onOpenRuntime(); } }, '运行目标')))),
+            h(MenuItemButton, { onSelect: () => { setMenuOpen(false); onOpenRuntime(); } }, '运行目标')))) : null,
       h('div', { className: 'ak-agents-toolbar' },
-        h('div', { className: 'ak-agent-filters', role: 'group', 'aria-label': 'Agent 范围' }, filters.map(([value, label]) =>
-          Button({ key: value, size: 'sm', variant: 'ghost', 'aria-pressed': filter === value, onClick: () => { setFilter(value); setPage(1); } }, label))),
+        h('div', { className: 'studio-chips ak-agent-filters', role: 'group', 'aria-label': 'Agent 范围' }, filters.map(([value, label]) =>
+          h('button', { key: value, type: 'button', 'aria-pressed': filter === value, onClick: () => { setFilter(value); setPage(1); } }, label))),
         h('div', { className: 'ak-agent-tools' },
           h('input', { type: 'search', className: 'af-input ak-agent-search', value: query, onChange: event => { setQuery(event.target.value); setPage(1); }, placeholder: '搜索名称或 ID', 'aria-label': '搜索 Agent' }),
           Button({ className: 'ak-agent-refresh', 'aria-label': '刷新 Agent', title: '刷新', disabled: status === 'refreshing', onClick: () => void load(true) }, refreshIcon(h)))),
@@ -211,14 +212,14 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       status === 'stale' ? h('p', { className: 'af-note', role: 'alert', 'data-tone': 'warn' }, `刷新失败，当前显示上次结果。${request.error}`) : null,
       warnings.length ? h('p', { className: 'af-note', role: 'status', 'data-tone': 'warn' }, warnings.map(item => item.message || item).join(' ')) : null,
       h('section', { 'data-studio-agent-list': 'true', 'aria-busy': status === 'loading' || status === 'refreshing' || undefined, className: 'ak-agents-list' },
-        h('div', { 'data-studio-agent-grid': 'true', className: 'ak-agent-directory-scroll' },
+        h('div', { 'data-studio-agent-grid': 'true', className: 'studio-table-scroll ak-agent-directory-scroll' },
           h('table', { className: 'studio-tbl ak-agent-directory' },
             h('colgroup', null, columns.map(column => h('col', { key: column }))),
             h('thead', null, h('tr', null, columns.map(column => h('th', { key: column, scope: 'col' }, column)))),
             h('tbody', null, status === 'loading' ? skeletons : ready ? rows.map(listRow) : null))),
         status === 'error' ? h(EmptyState, { icon: '!', title: 'Agent 列表读取失败', detail: request.error, action: Button({ onClick: () => void load() }, '重试') }) : null,
         status === 'ready' && !rows.length ? h(EmptyState, { title: emptyTitle, action: emptyAction }) : null,
-        ready && total > 0 ? h('div', { className: 'ak-agent-directory-pager', 'data-studio-pager': 'true' },
+        ready && total > 0 ? h('div', { className: 'studio-list-footer ak-agent-directory-pager', 'data-studio-pager': 'true' },
           h('span', null, `${total} 个 Agent`),
           h('div', null,
             h('select', { className: 'af-select studio-pick-quiet', value: String(pageSize), onChange: event => { setPageSize(Number(event.target.value)); setPage(1); }, 'aria-label': '每页显示数量' },

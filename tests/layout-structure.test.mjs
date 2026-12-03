@@ -6,13 +6,15 @@ const source = await readFile(new URL('../src/client/pages/channels.mjs', import
 const h = (type, props, ...children) => ({ type, props, children });
 // The structural probe calls the component outside a React render, so the hook
 // the shell uses to mount the macOS drag strip is a no-op here.
-const { StudioShell } = createStudioShell({ ui: { React: { createElement: h, Fragment: 'Fragment', useEffect: () => {} }, BRAND: {}, ResourceWorkspace: 'ResourceWorkspace', AutomationPage: 'AutomationPage', OperationsWorkspace: 'OperationsWorkspace' } });
+const { StudioShell } = createStudioShell({ ui: { React: { createElement: h, Fragment: 'Fragment', useEffect: () => {} }, BRAND: {}, StudioAgentHub: 'StudioAgentHub', ResourceWorkspace: 'ResourceWorkspace', AutomationPage: 'AutomationPage', OperationsWorkspace: 'OperationsWorkspace' } });
 test('page heading and content share the padded scroll container', () => {
-  const tree = StudioShell({ page: 'resource-hub' });
-  const main = tree.children.find(child => child.type === 'main');
-  assert.ok(main.children.some(child => child.type === 'ResourceWorkspace'), 'Agent page escaped main padding and scrolling');
+  for (const [page, content] of [['resource-hub', 'ResourceWorkspace'], ['agents', 'StudioAgentHub']]) {
+    const tree = StudioShell({ page });
+    const main = tree.children.find(child => child.type === 'main');
+    assert.ok(main.children.some(child => child.type === content), `${page} escaped main padding and scrolling`);
+    assert.equal(tree.children.length, 1);
+  }
   assert.match(source, /actions\.confirm/, 'destructive actions must route through the scoped Studio confirm dialog');
-  assert.equal(tree.children.length, 1);
 });
 
 test('legacy local schedules use the existing scheduling page and 运行工具 remains an independent route', () => {

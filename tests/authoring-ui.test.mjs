@@ -12,18 +12,28 @@ function harness() {
 
 test('conversation creation opens a fresh ungrouped native session before seeding', async () => {
   const ui = harness();
-  await ui.openAgentAuthoring({ openWorkspace: async (directory, beforeOpen) => {
-    assert.equal(directory, null);
-    assert.deepEqual(ui.events, []);
-    beforeOpen('new-native-session');
-    assert.deepEqual(ui.bindings, [{ agent: '', session: 'new-native-session' }]);
-    assert.deepEqual(ui.events, []);
-  } });
-  assert.equal(ui.pending(), true);
-  assert.deepEqual(ui.events, ['agentkit-studio:seed-authoring']);
-  const insertion = {};
+  const binding = {};
   let prompt;
-  assert.equal(ui.seedAgentAuthoring({ captureInsertion: () => insertion, insertText: (text, target) => { prompt = text; assert.equal(target, insertion); return true; } }), true);
+  await ui.openAgentAuthoring({
+    uiWorkspace: { async openWorkspace(directory, beforeOpen) {
+      assert.equal(directory, null);
+      assert.equal(prompt, undefined);
+      beforeOpen('new-native-session');
+      assert.ok(prompt.endsWith('我的需求是：'));
+      assert.deepEqual(ui.bindings, [{ agent: '', session: 'new-native-session' }]);
+    } },
+    sessions: { binding(sessionId) {
+      assert.equal(sessionId, 'new-native-session');
+      return binding;
+    } },
+    conversation: { input: { requestDraftInitialization(target, options) {
+      assert.equal(target, binding);
+      assert.equal(options.whenDraftExists, 'keep');
+      prompt = options.prompt;
+      return 'applied';
+    } } },
+  });
+  assert.deepEqual(ui.events, []);
   assert.match(prompt, /信息不足时逐步澄清/);
   assert.match(prompt, /持续更新草稿/);
   assert.match(prompt, /明确确认草稿后再创建/);
@@ -31,24 +41,26 @@ test('conversation creation opens a fresh ungrouped native session before seedin
 
 test('cancelled native navigation cannot seed or unbind the previous conversation', async () => {
   const ui = harness();
-  await ui.openAgentAuthoring({ openWorkspace: async () => {} });
-  assert.equal(ui.pending(), false);
+  await ui.openAgentAuthoring({ uiWorkspace: { openWorkspace: async () => {} } });
   assert.deepEqual(ui.events, []);
   assert.deepEqual(ui.bindings, []);
 });
 
 test('failed native navigation cannot seed the previous conversation', async () => {
   const ui = harness();
-  await assert.rejects(ui.openAgentAuthoring({ openWorkspace: async () => { throw new Error('navigation failed'); } }), /navigation failed/);
-  assert.equal(ui.pending(), false);
+  await assert.rejects(ui.openAgentAuthoring({ uiWorkspace: { openWorkspace: async () => { throw new Error('navigation failed'); } } }), /navigation failed/);
   assert.deepEqual(ui.events, []);
   assert.deepEqual(ui.bindings, []);
 });
 
-test('a busy native composer does not report a successful insertion', () => {
+test('a busy native composer rejects opening before changing the Agent binding', async () => {
   const ui = harness();
-  assert.equal(ui.seedAgentAuthoring(), false);
-  assert.equal(ui.seedAgentAuthoring({ captureInsertion: () => ({}), insertText: () => false }), false);
+  await assert.rejects(ui.openAgentAuthoring({
+    uiWorkspace: { openWorkspace: async (_directory, beforeOpen) => beforeOpen('busy-session') },
+    sessions: { binding: () => ({}) },
+    conversation: { input: { requestDraftInitialization: () => 'blocked' } },
+  }), /无法预填/);
+  assert.deepEqual(ui.bindings, []);
 });
 
 test('the native hero authoring entry also requests a fresh session', () => {
