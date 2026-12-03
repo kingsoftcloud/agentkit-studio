@@ -65,6 +65,26 @@ test('an Anthropic route carries the version segment DSH appends /messages to', 
 });
 
 
+test('DSH keeps each declared protocol on its own connection', async () => {
+  const namespaces = [{ ns: DSH_MODEL_SETTINGS_NS, value: { providers: {} } }, { ns: DSH_DEFAULT_MODEL_SETTINGS_NS, value: {} }];
+  const writes = [];
+  const bridge = createModelBridge({ hostRemote: { modelCatalog: async () => ({ items: [] }) } }).createDshModelBridge({
+    remote: { settings: {
+      describe: async () => ({ ok: true, value: { namespaces } }),
+      mutate: async (ns, operations) => { writes.push({ ns, operations }); return { ok: true }; },
+    } },
+  });
+  const chat = { ...profile, connectionId: 'chat-gateway' };
+  const responses = { ...profile, id: 'second', modelName: 'second', protocol: 'openai-responses', connectionId: 'responses-gateway' };
+  await assert.rejects(bridge.applyProfiles({ profiles: [chat, { ...responses, connectionId: chat.connectionId }] }),
+    { code: 'MODEL_CONNECTION_PROTOCOL_CONFLICT' });
+  assert.deepEqual(writes, []);
+  await bridge.applyProfiles({ profiles: [chat, responses] });
+  const operations = writes.find(write => write.ns === DSH_MODEL_SETTINGS_NS).operations;
+  assert.deepEqual(operations.map(op => [op.value.api, op.value.models[0].id]),
+    [['openai-completions', 'actual'], ['openai-responses', 'second']]);
+});
+
 test('DSH preserves validated connection headers and rejects conflicting headers on one route', async () => {
   const namespaces = [{ ns: DSH_MODEL_SETTINGS_NS, value: { providers: {} } }, { ns: DSH_DEFAULT_MODEL_SETTINGS_NS, value: {} }];
   const writes = [];

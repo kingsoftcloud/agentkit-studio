@@ -16,11 +16,16 @@ function nativeInboxGuidance(agent, messages) {
   const { inbox, session } = agent;
   const displayed = new Set((messages ?? []).filter(message => message.role === 'user').map(message => message.id));
   return {
-    nextGuidance() {
-      const message = inbox.nextStep[0];
-      if (message?.source?.kind !== 'user' || typeof message.id !== 'string'
-        || !Array.isArray(message.content) || !message.content.every(part => part.type === 'text')) return null;
-      return { id: message.id, text: textOf(message), message };
+    nextGuidanceBatch() {
+      const entries = [];
+      for (const message of inbox.nextStep) {
+        // Keep queue order across input types. Native guidance currently
+        // supports only text, so later messages must not pass an attachment.
+        if (message?.source?.kind !== 'user' || typeof message.id !== 'string'
+          || !Array.isArray(message.content) || !message.content.every(part => part.type === 'text')) break;
+        entries.push({ id: message.id, text: textOf(message), message });
+      }
+      return entries;
     },
     commitGuidance({ id, text, message }) {
       if (!displayed.has(id)) {
@@ -33,8 +38,14 @@ function nativeInboxGuidance(agent, messages) {
 }
 
 export function nativeSessionRunOptions(agent, messages, sessionId) {
+  const session = agent?.session;
   return {
     ...nativeInboxGuidance(agent, messages),
+    ...(session?.id === sessionId && typeof agent?.ctx?.on === 'function' ? {
+      observeSessionEvent: listener => agent.ctx.on('session/event', (source, event) => {
+        if (source === session) listener(event);
+      }),
+    } : {}),
     previousRun: () => previousNativeRun(agent, sessionId),
   };
 }

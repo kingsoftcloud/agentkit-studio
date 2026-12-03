@@ -152,6 +152,8 @@ test('wire checks bind saved credentials to their connection and leave uncertain
       const { model } = JSON.parse(options.body);
       requests.push({ url: url.href, auth: options.headers.get('authorization'), apiKey: options.headers.get('x-api-key'), project: options.headers.get('x-project') });
       if (model === 'responses') return Response.json({ output: [] });
+      if (model === 'chat' && url.pathname.endsWith('/chat/completions'))
+        return Response.json({ choices: [{ message: { role: 'assistant', content: 'OK' } }] });
       return Response.json({ error: {} }, { status: model === 'chat' ? 404 : 429 });
     },
   });
@@ -161,15 +163,35 @@ test('wire checks bind saved credentials to their connection and leave uncertain
   const report = await service.probeEfforts({ ...identity, modelName: 'limited', detectWire: true });
   assert.equal(report.wire, 'unknown');
   assert.ok(report.outcomes.every(item => item.outcome === 'untested'));
-  // A Chat-only gateway is asked twice: the Responses route 404s, then the
-  // Anthropic Messages route 404s, and only then is the wire Chat Completions.
+  // Confirm Chat only after both other routes report that they are absent.
   const responses = requests.filter(({ url }) => url === 'https://gateway.test/v1/responses');
   const messages = requests.filter(({ url }) => url === 'https://gateway.test/v1/messages');
-  assert.equal(requests.length, 5);
+  const chat = requests.filter(({ url }) => url === 'https://gateway.test/v1/chat/completions');
+  assert.equal(requests.length, 6);
   assert.equal(responses.length, 4);
   assert.equal(messages.length, 1);
-  assert.ok(responses.every(({ auth, project }) => auth === 'Bearer fixture-key' && project === 'research'));
+  assert.equal(chat.length, 1);
+  assert.ok([...responses, ...chat].every(({ auth, project }) => auth === 'Bearer fixture-key' && project === 'research'));
   assert.ok(messages.every(({ apiKey, project }) => apiKey === 'fixture-key' && project === 'research'));
+});
+
+test('a draft authenticated by headers never borrows the default credential for its endpoint', async () => {
+  let calls = 0, savedReads = 0;
+  const service = createModelService({
+    configuration: configuration({}),
+    credentials: { resolve: async () => { savedReads++; return { value: 'default-fixture' }; } },
+    fetchImpl: async (url, options) => {
+      calls++;
+      assert.equal(url.origin, 'https://draft.test');
+      assert.equal(options.headers.get('authorization'), null);
+      assert.equal(options.headers.get('x-api-key'), 'draft-fixture');
+      return Response.json({ output: [] });
+    },
+  });
+  const result = await service.probeWire({ baseUrl: 'https://draft.test/v1', modelName: 'm', headers: { 'X-API-Key': 'draft-fixture' } });
+  assert.equal(calls, 1);
+  assert.equal(savedReads, 0);
+  assert.equal(result.wire, 'openai-responses');
 });
 
 test('model service returns typed errors for missing credentials and unknown profiles', async () => {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { probeModelWire, probeModelWires } from '../src/model-wire-probe.mjs';
+import { inspectModelWire, probeModelWire, probeModelWires } from '../src/model-wire-probe.mjs';
 
 /** Serve one canned status per model id so a batch can mix outcomes. */
 async function gateway(statusFor) {
@@ -12,9 +12,12 @@ async function gateway(statusFor) {
     request.on('end', () => {
       const parsed = JSON.parse(body || '{}');
       requests.push({ url: request.url, headers: request.headers, body: parsed });
-      const status = statusFor(parsed.model);
+      const status = statusFor(parsed.model, request.url);
       response.writeHead(status, { 'Content-Type': 'application/json' });
-      response.end(JSON.stringify(status === 200 ? { id: 'resp_probe', status: 'completed', output: [] } : { error: { message: 'no' } }));
+      const success = request.url.endsWith('/chat/completions')
+        ? { choices: [{ message: { role: 'assistant', content: 'OK' } }] }
+        : { id: 'resp_probe', status: 'completed', output: [] };
+      response.end(JSON.stringify(status === 200 ? success : { error: { message: 'no' } }));
     });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -38,10 +41,31 @@ test('a gateway that answers the route speaks Responses', async () => {
   } finally { await server.close(); }
 });
 
-test('only a 404 proves the gateway is Chat-only', async () => {
-  const server = await gateway(() => 404);
+test('a Chat response proves the wire after the other routes are absent', async () => {
+  const server = await gateway((_model, route) => route.endsWith('/chat/completions') ? 200 : 404);
   try {
     assert.equal(await probeModelWire({ baseUrl: server.baseUrl, apiKey: 'sk', modelName: 'qwen3.8-max' }), 'openai-completions');
+  } finally { await server.close(); }
+});
+
+test('explicit unavailable routes allow a fallback to a valid Chat response', async () => {
+  const requests = [];
+  const wire = await probeModelWire({ baseUrl: 'https://gateway.test/v1', apiKey: 'sk', modelName: 'fixture',
+    fetchImpl: async url => {
+      requests.push(url.pathname);
+      if (url.pathname.endsWith('/responses')) return Response.json({ error: { code: 'unsupported_endpoint' } }, { status: 400 });
+      if (url.pathname.endsWith('/messages')) return new Response(null, { status: 405 });
+      return Response.json({ choices: [{ message: { role: 'assistant', content: 'OK' } }] });
+    },
+  });
+  assert.equal(wire, 'openai-completions');
+  assert.deepEqual(requests, ['/v1/responses', '/v1/messages', '/v1/chat/completions']);
+});
+
+test('a model with no reachable route has an unknown wire', async () => {
+  const server = await gateway(() => 404);
+  try {
+    assert.equal(await probeModelWire({ baseUrl: server.baseUrl, apiKey: 'sk', modelName: 'missing' }), 'unknown');
   } finally { await server.close(); }
 });
 
@@ -66,6 +90,17 @@ test('a rejected request proves nothing and stays unknown', async () => {
     const server = await gateway(() => status);
     try {
       assert.equal(await probeModelWire({ baseUrl: server.baseUrl, apiKey: 'sk', modelName: 'm' }), 'unknown', String(status));
+      assert.equal(server.requests.length, 1, String(status));
+    } finally { await server.close(); }
+  }
+});
+
+test('manual protocol diagnostics surface the upstream reason without probing extra routes', async () => {
+  for (const [status, reason] of [[429, 'rate_limit'], [401, 'authentication'], [403, 'authentication']]) {
+    const server = await gateway(() => status);
+    try {
+      assert.deepEqual(await inspectModelWire({ baseUrl: server.baseUrl, apiKey: 'sk', modelName: 'm' }), { wire: 'unknown', reason });
+      assert.equal(server.requests.length, 1);
     } finally { await server.close(); }
   }
 });
@@ -98,7 +133,7 @@ test('a configured request header reaches the probe, so a header-gated gateway c
 });
 
 test('a batch preserves input order, deduplicates, and keeps per-model outcomes', async () => {
-  const server = await gateway(model => (model === 'chat-only' ? 404 : 200));
+  const server = await gateway((model, route) => model === 'chat-only' && !route.endsWith('/chat/completions') ? 404 : 200);
   try {
     const rows = await probeModelWires({ baseUrl: server.baseUrl, apiKey: 'sk', models: ['responses-model', 'chat-only', 'responses-model', '  '] });
     assert.deepEqual(rows, [

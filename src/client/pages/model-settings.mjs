@@ -1,5 +1,6 @@
 import { DEFAULT_KSYUN_BASE_URL, DEFAULT_KSYUN_MODEL, DSH_MODEL_CREDENTIAL, modelCredentialName, modelProfileId } from '../dsh/model-bridge.mjs';
 import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
+import { hasConfiguredAuthentication, modelProtocol } from '../../model-profile-contract.mjs';
 import { normalizeModelEndpoint } from '../../model-endpoint.mjs';
 import { resolveModelBudgets } from '../../model-capabilities.mjs';
 import { lookupModelCapabilities, setModelCapabilityCatalog } from '../../model-capability-catalog.mjs';
@@ -8,7 +9,7 @@ import { profileKey, headerRowId, headerRows, headerRecord, headerRowProblem, st
   normalizedConnectionAddress, connectionIdentity, modelConnections, connectionSource, BUDGET_KEYS, budgetDraft, modelProfilePayload } from './model-settings-profiles.mjs';
 import { createModelSettingsDirectory, useModelSettingsCards } from './model-settings-directory.mjs';
 import { createUseEffortProbe, REASONING_LABELS, renderModelEffortSettings } from './model-settings-effort-probe.mjs';
-import { bindProviders, checkImportedWires, clearProviderDrafts, importedProfiles, keepDefaultModel, providerDraftCount,
+import { bindProviders, clearProviderDrafts, importedProfiles, keepDefaultModel, providerDraftCount,
   providerMetadata, rememberProviders, restoreProviders, updateProvider } from './model-provider-drafts.mjs';
 import { modelReasoningConfig, reasoningProfileFor, studioReasoning } from '../../model-reasoning.mjs';
 import { leaseDocumentResource } from '../dsh/document-resource.mjs';
@@ -131,7 +132,7 @@ export function createModelSettingsSection({
       return runtimeProfile;
     });
 
-    const hydrateModelInputs = async profiles => {
+    const hydrateModelInputs = async (profiles, { admitProtocol = false } = {}) => {
       const discovered = [...profiles];
       await Promise.all(modelConnections(profiles).map(async ({ models }) => {
         const enabled = models.find(({ profile }) => profile.enabled !== false)?.profile;
@@ -144,8 +145,10 @@ export function createModelSettingsSection({
         }
         for (const { profile, index } of models) {
           const model = items?.get(profile.modelName);
+          const protocol = admitProtocol && !profile.protocol ? modelProtocol(model?.protocol) : undefined;
           discovered[index] = model
-            ? { ...profile, ...(model.inputKnown === false ? {} : { input: model.input || ['text'] }), inputCapability: model.inputKnown === false ? 'unknown' : 'catalog' }
+            ? { ...profile, ...(protocol ? { protocol } : {}), ...(model.inputKnown === false ? {} : { input: model.input || ['text'] }),
+              inputCapability: model.inputKnown === false ? 'unknown' : 'catalog' }
             : { ...profile, inputCapability: items ? 'missing' : 'unavailable' };
         }
       }));
@@ -363,20 +366,7 @@ export function createModelSettingsSection({
           throw new Error(incomplete.modelName ? `模型 ${incomplete.modelName} 需要填写 API 地址` : '每个模型配置都需要填写模型名称');
         }
         const keys = Object.fromEntries([...configuration.providers, ...configuration.profiles].map(item => [item.credentialName, String(item.apiKey || '').trim()]).filter(([, value]) => value));
-        const added = configuration.profiles.filter(profile => profile.modelOnly && !profile.protocol && !savedProfile(profileKey(profile)));
-        const wires = typeof hostRemote.probeModelWire === 'function'
-          ? await checkImportedWires(added, (profile, models) => hostRemote.probeModelWire({ ...probeTargetFor(profile), models }))
-          : new Map();
-        const profiles = rawProfiles.map((profile, index) => {
-          const wire = wires.get(profile.id);
-          const chat = wire === 'openai-completions';
-          return {
-            ...profile, default: index === defaultIndex,
-            ...(wire ? { protocol: chat ? 'openai-chat' : 'openai-responses' } : {}),
-            ...(chat && !configuration.profiles[index].codexApi ? { codexApi: 'chat-completions' } : {}),
-          };
-        });
-        const unverified = [...wires.values()].filter(wire => wire === 'unknown').length;
+        const profiles = rawProfiles.map((profile, index) => ({ ...profile, default: index === defaultIndex }));
         const first = profiles.find(profile => profile.default === true) || profiles[0];
         if (mode === 'model' && !keys[first.credentialName] && !modelStatus[first.credentialName]?.configured) throw new Error('请填写模型 API Key');
         const payload = { modelProvider: first.provider, modelBaseUrl: first.baseUrl, modelName: first.modelName, modelProfiles: profiles, modelProfileKeys: keys, cloudAccountId: configuration.cloudAccountId.trim(), cloudRegion: configuration.cloudRegion.trim(), cloudServerUrl: configuration.cloudServerUrl.trim(), cloudBucket: configuration.cloudBucket.trim() };
@@ -395,7 +385,7 @@ export function createModelSettingsSection({
         };
         await hostRemote.updateSettings(payload);
         await hostRemote.syncModelCredential();
-        const discoveredProfiles = await hydrateModelInputs(profiles);
+        const discoveredProfiles = await hydrateModelInputs(profiles, { admitProtocol: true });
         const persistedProfiles = runtimeProfiles(discoveredProfiles);
         await hostRemote.updateSettings({ modelProfiles: persistedProfiles });
         await applyProfilesWithRollback({ dshModel, persistedProfiles, keys, hostRemote, rollbackProfiles: rollbackPayload.modelProfiles, rollbackPayload });
@@ -406,7 +396,7 @@ export function createModelSettingsSection({
           providers: configuration.providers.map(provider => ({ ...provider, apiKey: '' })), cloudAccessKey: '', cloudSecretKey: '' }));
         window.dispatchEvent(new CustomEvent('agentkit-studio:model-credential-changed'));
         setMessage([
-          unverified ? `模型配置已保存 · ${unverified} 个模型的接口待确认` : '模型配置已保存',
+          '模型配置已保存',
           clampedOutputs.length ? `最大输出已按上下文窗口折算：${clampedOutputs.join('、')}` : '',
         ].filter(Boolean).join('；'));
         await load();
@@ -478,14 +468,7 @@ export function createModelSettingsSection({
       return probe?.scope === effortScope(profile) ? probe : {};
     };
 
-    /**
-     * Ask the Host which wire this model speaks.
-     *
-     * 星流's `/v1/models` declares no capability flag, so the form cannot
-     * know statically; asking is the only honest answer. The call is
-     * read-only — it returns a recommendation and the operator decides
-     * whether to write `protocol`.
-     */
+    // Report evidence from a diagnostic the user explicitly requested.
     const probeWireFor = async profile => {
       const key = profileCatalogKey(profile);
       const modelName = String(profile.modelName || '').trim();
@@ -495,7 +478,10 @@ export function createModelSettingsSection({
       publish({ state: 'probing' });
       try {
         const result = await hostRemote.probeModelWire(probeTargetFor(profile));
-        publish({ state: 'done', wire: String(result?.wire || 'unknown') });
+        const wire = result?.wire || 'unknown';
+        const problems = { rate_limit: '网关限流（HTTP 429）', authentication: '网关拒绝鉴权，请检查凭证',
+          timeout: '网关请求超时', unavailable: '网关连接失败' };
+        publish({ state: 'done', wire, message: problems[result?.reason] });
       } catch (failure) {
         publish({ state: 'error', message: String(failure?.message || failure) });
       }
@@ -518,7 +504,7 @@ export function createModelSettingsSection({
     };
     const probeTargetFor = connection => {
       const draft = candidateFor(connection);
-      if (draft.apiKey) return draft;
+      if (draft.apiKey || hasConfiguredAuthentication(draft.headers)) return draft;
       const identity = connectionIdentity(connection);
       const matches = item => connectionIdentity(item) === identity;
       const provider = savedState.storedProviders.find(item => item.id === (connection.connectionId || connection.id) && matches(item));
@@ -527,12 +513,12 @@ export function createModelSettingsSection({
       if (!profile && !provider) throw new Error('请先填写 API Key 或保存提供商');
       return { ...(profile ? { profileId: profile.id } : { connectionId: provider.id }), modelName: draft.modelName };
     };
-    const probeEfforts = (connection, modelName, signal, detectWire = true) => hostRemote.probeModelEfforts({
+    const probeEfforts = (connection, modelName, signal) => hostRemote.probeModelEfforts({
       ...probeTargetFor({ ...connection, modelName }),
-      ...(detectWire ? { detectWire: true } : { protocol: connection.protocol || 'openai-chat' }),
+      protocol: modelProtocol(connection.protocol) || 'openai-chat',
     }, signal);
     const probeSelectedEfforts = () => effortProbe.progress ? effortProbe.stop() : effortProbe.run([{ key: selected.id }],
-      (_job, signal) => probeEfforts(selected, selected.modelName, signal, Boolean(selected.modelOnly && !selected.protocol && !savedProfile(profileKey(selected)))));
+      (_job, signal) => probeEfforts(selected, selected.modelName, signal));
     const { probeAllEfforts } = createProbeAll({ allProbe, form, lookupModelCapabilities, probeEfforts, setMessage, profileKey, useEffect, useRef, patchProfile, applicableProbeLevels, hostRemote, setModelCapabilityCatalog });
     const fetchCatalog = async profile => {
       if (profile.apiKey?.trim() && typeof hostRemote.probeModelEndpoint === 'function') {
@@ -577,7 +563,9 @@ export function createModelSettingsSection({
           if (!modelName) rememberDraft(current, currentIndex, { modelName: chosen.id });
           setForm(previous => ({ ...previous, profiles: previous.profiles.map(item => {
             if (!forThisConnection(item) || item.modelName !== current.modelName) return item;
-            return { ...item, modelName: chosen.id, input: chosen.input || ['text'], inputCapability: chosen.inputKnown === false ? 'unknown' : 'catalog' };
+            const protocol = item.protocol ?? modelProtocol(chosen.protocol);
+            return { ...item, ...(protocol ? { protocol } : {}), modelName: chosen.id,
+              input: chosen.input || ['text'], inputCapability: chosen.inputKnown === false ? 'unknown' : 'catalog' };
           }) }));
         }
         reportStatus('success', `已读取 ${items.length} 个模型`);
@@ -726,6 +714,9 @@ export function createModelSettingsSection({
     const applyProbeLevels = createApplyProbeLevels({ patchProfile, selectedIndex, setMessage });
     // 探测结果直接生效：可用档位写回草稿（可撤销），不再要用户二次点「应用」。
     useEffect(() => { const levels = applicableProbeLevels(probeReport); if (levels.length) applyProbeLevels(levels); }, [probeReport]);
+    const wireProbe = wireProbeFor(selected);
+    const wireLabel = { 'openai-chat': 'Chat Completions', 'openai-responses': 'Responses', 'anthropic-messages': 'Anthropic Messages' };
+    const detectedProtocol = modelProtocol(wireProbe.wire);
     const reasoningField = renderModelEffortSettings(h, {
       efforts: selectedReasoning.efforts, value: reasoningValue, levels: selected.reasoningLevels,
       protocol: selected.protocol, provisional: !Array.isArray(selected.reasoningLevels) && reasoningProfileFor(selected.provider).fallback,
@@ -830,7 +821,7 @@ export function createModelSettingsSection({
               onChange: event => {
                 const provider = event.target.value;
                 const fields = { provider, baseUrl: provider === 'ksyun' ? DEFAULT_KSYUN_BASE_URL : provider === 'openai' ? 'https://api.openai.com/v1' : '',
-                  input: undefined, inputCapability: 'pending', ...clearModelEffortRange(selected) };
+                  input: undefined, inputCapability: 'pending', protocol: undefined, ...clearModelEffortRange(selected) };
                 if (credentialUsage > 1 && provider !== selected.provider) Object.assign(fields, separateCredential());
                 // 切换提供商后，原档位可能不在新提供商的枚举里（例如「最高」在
                 // OpenAI 下没有 max）：自动落到新提供商的默认档，并给一条
@@ -904,35 +895,30 @@ export function createModelSettingsSection({
                 onChange: event => setProfile(selectedIndex, 'codexApi', event.target.value),
               }, h('option', { value: 'responses' }, 'Responses'), h('option', { value: 'chat-completions' }, 'Chat Completions'))),
             h('div', { className: 'ms-field' },
-              h('span', { className: 'ms-label' }, 'DSH 接口'),
-              h('span', { className: 'ms-inline', 'data-wire-probe': wireProbeFor(selected).state || 'idle' },
+              h('label', { htmlFor: 'studio-model-protocol', className: 'ms-label' }, '模型 API 协议'),
+              h('select', {
+                id: 'studio-model-protocol', className: 'ms-select', 'aria-label': '模型 API 协议',
+                value: selected.protocol || '',
+                onChange: event => setProfile(selectedIndex, 'protocol', modelProtocol(event.target.value)),
+              }, h('option', { value: '' }, '跟随目录（默认 Chat Completions）'),
+              ...Object.entries(wireLabel).map(([value, label]) => h('option', { key: value, value }, label))),
+              typeof hostRemote.probeModelWire === 'function' ? h('span', { className: 'ms-inline', 'data-wire-probe': wireProbe.state || 'idle' },
                 h('button', {
                   type: 'button', className: 'ms-btn', 'data-size': 'sm', 'data-wire-probe-button': true,
-                  disabled: wireProbeFor(selected).state === 'probing' || !String(selected.modelName || '').trim(),
+                  disabled: wireProbe.state === 'probing' || !String(selected.modelName || '').trim(),
                   onClick: () => { void probeWireFor(selected); },
-                }, wireProbeFor(selected).state === 'probing' ? '探测中…' : '探测接口'),
-                wireProbeFor(selected).state === 'done'
-                  ? h('span', { className: 'ms-hint', 'data-wire-probe-result': wireProbeFor(selected).wire },
-                    wireProbeFor(selected).wire === 'openai-responses'
-                      ? ' ✅ 支持 Responses '
-                      : wireProbeFor(selected).wire === 'openai-completions'
-                        ? ' ➖ 只支持 Chat Completions '
-                        : ' ❓ 无结论 ',
-                    (wireProbeFor(selected).wire === 'openai-responses' && selected.protocol !== 'openai-responses')
+                }, wireProbe.state === 'probing' ? '探测中…' : '探测接口'),
+                wireProbe.state === 'done'
+                  ? h('span', { className: 'ms-hint', 'data-wire-probe-result': wireProbe.wire },
+                    detectedProtocol ? `已验证 ${wireLabel[detectedProtocol]}` : wireProbe.message || '本次未能验证接口',
+                    detectedProtocol && detectedProtocol !== selected.protocol
                       ? h('button', {
                         type: 'button', className: 'ms-btn', 'data-size': 'sm', 'data-wire-probe-apply': true,
-                        onClick: () => setProfile(selectedIndex, 'protocol', 'openai-responses'),
-                      }, '让 DSH 走 Responses')
-                      : null,
-                    (wireProbeFor(selected).wire === 'openai-completions' && selected.protocol === 'openai-responses')
-                      ? h('button', {
-                        type: 'button', className: 'ms-btn', 'data-size': 'sm', 'data-wire-probe-apply': true,
-                        onClick: () => setProfile(selectedIndex, 'protocol', undefined),
-                      }, '改回 Chat Completions')
-                      : null)
-                  : wireProbeFor(selected).state === 'error'
-                    ? h('span', { className: 'ms-hint' }, ` ⚠️ ${wireProbeFor(selected).message}`)
-                    : null)),
+                        onClick: () => setProfile(selectedIndex, 'protocol', detectedProtocol),
+                      }, '使用此协议') : null)
+                  : wireProbe.state === 'error'
+                    ? h('span', { className: 'ms-hint' }, wireProbe.message)
+                    : null) : null),
             h('label', { className: 'ms-field' },
               h('span', { className: 'ms-label' }, 'Native 思考模式'),
               h('select', {

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { accessSync, constants, readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { createServer } from 'node:http';
+import { createServer, get } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -92,6 +92,47 @@ test('a completed run opens its host-bound application and rejects other entries
   assert.equal((await request({ seq: '2' })).status, 404);
   registerNativeWebDelivery(ctx, {}, { workspaceRoot, origin: 'http://example.test:18445', entryPath: 'index.html' });
   assert.equal((await request({})).status, 404);
+});
+
+test('an HTML entry declared as a file and named in the final reply is playable from both preview routes', async t => {
+  const workspaceRoot = mkdtempSync(join(tmpdir(), 'native-html-file-delivery-'));
+  writeFileSync(join(workspaceRoot, 'game.html'), '<!doctype html><title>Local game</title>');
+  let route, dispose;
+  const event = e(1, 'run.terminal', { title: 'completed', detail: 'Play `game.html` here.',
+    deliverables: [{ kind: 'file', path: 'game.html' }] });
+  const ctx = {
+    effect(create) { dispose = create(); },
+    connection: { fetch: { register: value => { route = value; } } },
+    sessionQuery: { readEvent: async ({ seq }) => ({
+      session: { cwd: workspaceRoot }, target: sessionEvent(seq, event),
+    }) },
+  };
+  registerNativeWebDelivery(ctx, {});
+  t.after(async () => { await dispose(); rmSync(workspaceRoot, { recursive: true, force: true }); });
+  const request = (extra = {}) => route.fetch(new Request(
+    'http://localhost' + route.path + '?' + new URLSearchParams({
+      sessionId: 'session', seq: '1', path: 'game.html', ...extra,
+    }), { headers: { host: 'localhost' } }));
+  const redirect = await request();
+  assert.equal(redirect.status, 302);
+  const launch = await request({ mode: 'sidebar' });
+  const { url } = await launch.json();
+  assert.equal(url, redirect.headers.get('location'));
+  const browserUrl = new URL(url);
+  const html = await new Promise((resolve, reject) => {
+    get({ hostname: '127.0.0.1', port: browserUrl.port, path: browserUrl.pathname,
+      headers: { host: browserUrl.host } }, async response => {
+      try {
+        assert.equal(response.statusCode, 200);
+        const chunks = [];
+        for await (const chunk of response) chunks.push(chunk);
+        resolve(Buffer.concat(chunks).toString());
+      } catch (error) { reject(error); }
+    }).on('error', reject);
+  });
+  assert.match(html, /<title>Local game<\/title>/);
+  assert.match(browserUrl.hostname, /^preview-[a-f0-9]{24}\.localhost$/);
+  assert.equal((await request({ path: 'other.html' })).status, 404);
 });
 
 const require = createRequire(import.meta.url);
