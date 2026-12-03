@@ -403,11 +403,11 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
         const recovered = route?.managed && !inputImages.length && CONTINUE_RUN.test(objective.trim())
           ? await recoverableRun(binding, previousRun?.(), signal) : null;
         if (recovered) runId = recovered.runId;
-        const verification = recovered ? null : nativeEngineVerification({ objective, runId });
+        const verification = recovered ? null : nativeEngineVerification({ objective, runId, workspaceRoot });
         // A resumed Run keeps its original, digest-bound verification goal.
         // This callback only inspects committed evidence from that Run.
         const onVerifyGoal = recovered ? request => {
-          const restored = text(request?.goal) ? nativeEngineVerification({ objective: request.goal, runId }) : null;
+          const restored = text(request?.goal) ? nativeEngineVerification({ objective: request.goal, runId, workspaceRoot }) : null;
           if (!restored) throw Error('engine_verification_binding_mismatch');
           return restored.verify(request);
         } : verification?.verify;
