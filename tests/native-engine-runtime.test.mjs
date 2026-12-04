@@ -508,24 +508,81 @@ test('Workspace Write auto-allows scoped writes and read-only commands, but prom
   assert.equal(chunks.some(chunk => chunk.event?.kind === 'approval.requested' && chunk.event?.callId === 'blocked'), false);
 });
 
-test('Studio verifies only an explicit acceptance command on the delivered workspace revision', {
-}, async t => {
-  for (const stale of [false, true]) {
-    const f = await setup(t, [
+for (const revision of ['current', 'stale', 'reverified']) test(
+  'Studio verifies only an explicit acceptance command on the delivered workspace revision (' + revision + ')',
+  async t => {
+    const command = 'test -f out.txt';
+    const script = [
       toolCall('write', 'write_workspace_file', { path: 'out.txt', content: 'fixture' }),
-      toolCall('test', 'run_command', { command: 'test -f out.txt' }),
-      ...(stale ? [toolCall('late', 'write_workspace_file', { path: 'late.txt', content: 'unverified change' })] : []),
-      final('Done.'),
-    ]);
+      toolCall('test', 'run_command', { command }),
+    ];
+    if (revision !== 'current') script.push(toolCall('late', 'write_workspace_file', { path: 'late.txt', content: 'unverified change' }));
+    script.push(final('Done.'));
+    if (revision === 'reverified') script.push(toolCall('fresh-test', 'run_command', { command }), final('Verified after the last change.'));
+    const f = await setup(t, script);
     const runtime = await serviceRuntime(t, f);
     const chunks = await collect(runtime.stream({ ...f.options, sandbox: 'workspace-write',
       requestPolicyApproval: async () => 'allowed-once',
-      input: 'Create out.txt.\n验收命令：`test -f out.txt`' }));
-    const terminal = chunks.find(chunk => chunk.event?.kind === 'run.terminal')?.event;
-    assert.equal(terminal?.status, stale ? 'blocked' : 'verified', JSON.stringify(terminal));
-    assert.equal(terminal?.reason, stale ? 'required_acceptance_blocked' : 'required_acceptance_verified');
-  }
-});
+      input: 'Create out.txt.\n验收命令：`' + command + '`' }));
+    const events = chunks.flatMap(chunk => chunk.event ? [chunk.event] : []);
+    const terminal = events.find(event => event.kind === 'run.terminal');
+    const commands = events.filter(event => event.kind === 'tool.completed' && event.title === 'run_command');
+    assert.ok(commands.every(event => event.result?.exit_code === 0));
+    assert.equal(commands.length, revision === 'reverified' ? 2 : 1);
+    const reports = events.filter(event => event.kind === 'verification.observed');
+    if (revision !== 'current') {
+      assert.ok(reports.some(event => event.status === 'continuing'
+        && event.checks.some(check => check.status === 'not_run')), JSON.stringify(reports));
+    }
+    assert.equal(terminal?.status, revision === 'stale' ? 'unverified' : 'verified', JSON.stringify(terminal));
+    assert.equal(terminal?.reason, revision === 'stale' ? 'repeated_verification_failure' : 'required_acceptance_verified');
+  });
+
+for (const delivery of ['workspace', 'declared-file', 'missing-file', 'model-answer']) test(
+  'Star Harness uses current acceptance evidence for the permitted delivery during a provider outage (' + delivery + ')',
+  { timeout: 15000 }, async t => {
+    const command = 'test -f out.txt';
+    const script = [toolCall('write', 'write_workspace_file', { path: 'out.txt', content: 'accepted' })];
+    if (delivery !== 'workspace') script.push(toolCall('delivery', 'declare_deliverables', {
+      artifacts: [{ kind: 'file', path: delivery === 'declared-file' ? 'out.txt' : 'missing.txt' }],
+    }));
+    const beforeOutage = script.length + 1;
+    script.push(toolCall('test', 'run_command', { command }), {
+      status: 429, headers: { 'retry-after': '60' }, body: { error: { code: 'rate_limit_exceeded' } },
+    });
+    const f = await setup(t, script);
+    const runtime = await serviceRuntime(t, f);
+    const { ENGINE_EXECUTION_POLICY } = await import('../src/providers/engine-service-client.mjs');
+    const goal = ['Create out.txt.', ...(delivery === 'model-answer' ? ['Include design details in your final answer.'] : ['交付方式：以工作区和验收回执交付']),
+      '验收命令：`' + command + '`'].join('\n');
+    const events = [];
+    const run = async () => {
+      for await (const chunk of runtime.stream({ ...f.options, input: goal, sandbox: 'workspace-write',
+        requestPolicyApproval: async () => 'allowed-once',
+        executionPolicy: { contract: ENGINE_EXECUTION_POLICY, strategy: 'direct', maxWallMs: 12000, maxModelCalls: null, maxToolCalls: null },
+      })) if (chunk.event) events.push(chunk.event);
+    };
+    const deliver = delivery === 'workspace' || delivery === 'declared-file';
+    if (deliver) await run().catch(error => {
+      t.diagnostic(JSON.stringify(events.filter(event => /workspace|verification|retry|terminal|tool.completed/.test(event.kind))
+        .map(({ kind, title, status, reason, checks }) => ({ kind, title, status, reason, checks }))));
+      throw error;
+    });
+    else await assert.rejects(run, { code: 'NATIVE_ENGINE_RUN_INCOMPLETE' });
+    const testReceipts = events.filter(event => event.kind === 'tool.completed' && event.title === 'run_command');
+    assert.equal(testReceipts.length, 1);
+    assert.equal(testReceipts[0].result.exit_code, 0);
+    assert.equal(readFileSync(join(f.cwd, 'out.txt'), 'utf8'), 'accepted');
+    assert.equal(f.model.requests.length, beforeOutage + Number(!deliver), JSON.stringify(events.filter(event =>
+      /workspace|verification|retry|terminal/.test(event.kind))));
+    if (deliver) {
+      assert.ok(events.some(event => event.kind === 'verification.workspace_delivery'));
+      assert.equal(events.find(event => event.kind === 'run.terminal')?.status, 'verified');
+    } else {
+      assert.ok(!events.some(event => event.kind === 'run.terminal' && event.status === 'verified'));
+      assert.ok(events.some(event => event.kind === 'model.retry_scheduled' && event.httpStatus === 429));
+    }
+  });
 
 for (const repair of [false, true]) test(
   `a directly requested repository suite reuses its real command receipt for Studio delivery (repair=${repair})`,
@@ -878,6 +935,107 @@ test('an interjection reaches the engine while the event request is still waitin
   assert.match(JSON.stringify(f.model.requests.at(-1).messages), /Verify the revised result/);
 });
 
+test('Star Harness immediately sends guidance to a new model request while an old stream is open', { timeout: 12000 }, async t => {
+  const f = await setup(t, []);
+  const oldRequest = Promise.withResolvers(), oldStreamClosed = Promise.withResolvers();
+  const guide = { id: 'immediate-input', text: 'Answer the new question only.' };
+  const committed = [];
+  let queued = [], listener, interruptedAt, answeredAt, sentWithInterrupt = false;
+  f.model.stream = async (_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    if (f.model.requests.length === 1) {
+      response.on('close', () => oldStreamClosed.resolve());
+      response.write('data: ' + JSON.stringify(toolCall('obsolete', 'write_workspace_file', {
+        path: 'obsolete.txt', content: 'do not write',
+      })[0]) + '\n\n');
+      oldRequest.resolve();
+      return; // The gateway never finishes this request.
+    }
+    answeredAt = performance.now();
+    for (const frame of final('Answered the latest question.')) response.write('data: ' + JSON.stringify(frame) + '\n\n');
+    response.end('data: [DONE]\n\n');
+  };
+  const runtime = await serviceRuntime(t, f, { managed: true, fetchImpl: (url, options) => {
+    const rpc = options.body && JSON.parse(options.body);
+    if (rpc?.method === 'run/guide-batch') sentWithInterrupt = rpc.params.interruptModel === true;
+    return fetch(url, options);
+  } });
+  const listening = Promise.withResolvers();
+  const run = collect(runtime.stream({ ...f.options, signal: AbortSignal.timeout(9000),
+    nextGuidanceBatch: () => queued,
+    observeSessionEvent: callback => { listener = callback; listening.resolve(); return () => { listener = undefined; }; },
+    commitGuidance: item => { committed.push(item); queued = []; },
+  }));
+  await Promise.race([Promise.all([oldRequest.promise, listening.promise]), run]);
+  interruptedAt = performance.now();
+  queued = [guide];
+  listener({ type: 'agent/inbox/spliced', data: { target: 'next-step', inserted: queued } });
+  const chunks = await run;
+  await oldStreamClosed.promise;
+  assert.ok(sentWithInterrupt);
+  const delay = Math.round(answeredAt - interruptedAt);
+  t.diagnostic('New model request started after ' + delay + ' ms while the old stream was left open by the fixture');
+  assert.ok(delay < 3000, 'new model request starts without waiting for the old stream');
+  assert.match(JSON.stringify(f.model.requests[1].messages), /Answer the new question only/);
+  assert.deepEqual(committed, [guide]);
+  assert.equal(new Set(chunks.filter(chunk => chunk.runId).map(chunk => chunk.runId)).size, 1);
+  assert.equal(f.model.requests.length, 2);
+  assert.equal(existsSync(join(f.cwd, 'obsolete.txt')), false);
+  assert.ok(!chunks.some(chunk => chunk.event?.callId === 'obsolete' && chunk.event.kind === 'tool.completed'));
+  assert.equal(chunks.findLast(chunk => chunk.type === 'text')?.text, 'Answered the latest question.');
+});
+
+test('Star Harness keeps Retry-After when immediate guidance arrives during an HTTP 429', { timeout: 12000 }, async t => {
+  const f = await setup(t, []);
+  const headersSent = Promise.withResolvers(), listening = Promise.withResolvers(), admission = Promise.withResolvers();
+  const guide = { id: 'during-rate-limit', text: 'Use the latest input after the cooldown.' };
+  let queued = [], listener, retryStart, errorCompleted;
+  const events = [];
+  f.model.stream = async (_request, response) => {
+    if (f.model.requests.length === 1) {
+      response.writeHead(429, { 'content-type': 'application/json', 'retry-after': '1' });
+      response.flushHeaders();
+      headersSent.resolve();
+      await admission.promise;
+      errorCompleted = performance.now();
+      response.end(JSON.stringify({ error: { code: 'rate_limit_exceeded' } }));
+      return;
+    }
+    retryStart = performance.now();
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    for (const frame of final('Continued with the latest input.')) response.write('data: ' + JSON.stringify(frame) + '\n\n');
+    response.end('data: [DONE]\n\n');
+  };
+  const runtime = await serviceRuntime(t, f, { managed: true, fetchImpl: async (url, options) => {
+    const rpc = options.body && JSON.parse(options.body);
+    const response = await fetch(url, options);
+    if (rpc?.method === 'run/guide-batch') admission.resolve();
+    return response;
+  } });
+  const stream = runtime.stream({ ...f.options, signal: AbortSignal.timeout(9000),
+    nextGuidanceBatch: () => queued,
+    observeSessionEvent: callback => { listener = callback; listening.resolve(); return () => { listener = undefined; }; },
+    commitGuidance: () => { queued = []; },
+  });
+  const run = (async () => {
+    for await (const chunk of stream) {
+      if (chunk.type === 'engine-event') events.push(chunk.event);
+    }
+  })();
+  await Promise.race([Promise.all([headersSent.promise, listening.promise]), run]);
+  queued = [guide];
+  listener({ type: 'agent/inbox/spliced', data: { target: 'next-step', inserted: queued } });
+  await run.catch(error => {
+    t.diagnostic(JSON.stringify({ requests: f.model.requests.length, admitted: errorCompleted !== undefined,
+      events: events.filter(event => /retry|failure|terminal|guidance/.test(event.kind)) }));
+    throw error;
+  });
+  assert.ok(events.some(event => event.kind === 'model.retry_scheduled'));
+  assert.ok(retryStart - errorCompleted >= 950, 'next request respects Retry-After');
+  assert.equal(f.model.requests.length, 2);
+  assert.match(JSON.stringify(f.model.requests[1].messages), /Use the latest input after the cooldown/);
+});
+
 test('multiple interjections reach the first available model call, including a message added during admission', { timeout: 12000 }, async t => {
   const f = await setup(t, []);
   const firstRequest = Promise.withResolvers();
@@ -894,6 +1052,12 @@ test('multiple interjections reach the first available model call, including a m
   const runtime = await serviceRuntime(t, f, { managed: true, fetchImpl: async (url, options) => {
     const rpc = options.body && JSON.parse(options.body);
     const response = await fetch(url, options);
+    if (rpc?.method === 'initialize') {
+      // Older engines still use the next safe boundary with the same queue.
+      const reply = await response.json();
+      delete reply.result.capabilities.interruptModelForGuidance;
+      return Response.json(reply, { status: response.status });
+    }
     if (rpc?.method === 'run/guide-batch') {
       const admitted = ++batches === 1 ? firstAdmission : secondAdmission;
       const { result } = await response.clone().json();

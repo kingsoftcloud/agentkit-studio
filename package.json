@@ -1,6 +1,6 @@
 {
   "name": "@kingsoftcloud/agentkit-studio",
-  "version": "0.0.31",
+  "version": "0.0.32",
   "private": false,
   "type": "module",
   "packageManager": "pnpm@10.33.2",
@@ -149,9 +149,9 @@
   "devDependencies": {
     "@deepseek-ai/dsh-util-values": "0.2.2-rc.1",
     "@electron/asar": "3.4.1",
-    "@kingsoftcloud/agentkit-harness-core": "0.0.47",
-    "@kingsoftcloud/agentkit-harness-node": "0.0.47",
-    "@kingsoftcloud/agentkit-harness-ui": "0.0.47",
+    "@kingsoftcloud/agentkit-harness-core": "0.0.50",
+    "@kingsoftcloud/agentkit-harness-node": "0.0.50",
+    "@kingsoftcloud/agentkit-harness-ui": "0.0.50",
     "@playwright/test": "1.58.2",
     "esbuild": "0.27.7",
     "react": "18.3.1",

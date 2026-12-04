@@ -540,6 +540,7 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
           && hello.capabilities?.methods?.includes('run/guide');
         const batchGuidance = typeof nextGuidanceBatch === 'function' && typeof engine.guideBatch === 'function'
           && hello.capabilities?.methods?.includes('run/guide-batch');
+        const interruptModel = route?.managed === true && hello.capabilities?.interruptModelForGuidance === true;
         const pendingGuidance = new Map();
         let sendingGuidance = false;
         const contextWindow = hello.engine?.model?.contextWindow;
@@ -563,7 +564,7 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
           sendingGuidance = true;
           try {
             const first = inputs[0];
-            const receipts = batchGuidance ? (await engine.guideBatch(runId, inputs)).items
+            const receipts = batchGuidance ? (await engine.guideBatch(runId, inputs, interruptModel)).items
               : [await engine.guide(runId, first.inputId, first.text)];
             if (!Array.isArray(receipts) || receipts.length !== inputs.length) { canGuide = false; return; }
             for (const [index, receipt] of receipts.entries()) {
