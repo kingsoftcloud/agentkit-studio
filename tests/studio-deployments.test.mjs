@@ -277,6 +277,39 @@ test('one-click publication reconciles a lost create response without a second c
   assert.equal(f.calls.filter(([action]) => action === 'create').length, 1);
 });
 
+test('retrying a frozen draft does not rewrite an earlier failed publication', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const { agentId } = f.input;
+  const draft = { metadata: { id: agentId, local: true, revision: 2, name: 'Agent' }, spec: { runtime: { type: 'dsh-native' } } };
+  const service = createStudioDeployments({ ...f.options, localStore: { get: async () => draft } });
+  const publish = async () => {
+    const input = { agentId, revision: 2 };
+    const { previewId } = await service.preparePublication(input);
+    return service.publish({ ...input, previewId, requestId: randomUUID() });
+  };
+
+  f.profile.modelName = 'invalid model name';
+  const first = await publish();
+  await f.settled();
+  const [failed] = (await service.publications(agentId)).items;
+  assert.equal(failed.id, first.id);
+  assert.equal(failed.state, 'failed');
+  assert.equal(failed.failure.code, 'MANAGED_RUNTIME_MODEL_INVALID');
+
+  f.profile.modelName = 'bound-model';
+  const retry = await publish();
+  await f.settled();
+  const [success, original] = (await service.publications(agentId)).items;
+  assert.equal(success.id, retry.id);
+  assert.equal(success.state, 'succeeded');
+  assert.equal(success.buildId, original.buildId);
+  assert.equal(original.id, first.id);
+  assert.equal(original.state, 'failed');
+  assert.equal(original.failure.code, 'MANAGED_RUNTIME_MODEL_INVALID');
+  assert.equal(original.deploymentId, undefined);
+  assert.equal(f.calls.filter(([action]) => action === 'create').length, 1);
+});
+
 test('recovering an exact active managed deployment restores one local draft under its original ID', async t => {
   const bindings = { modelProfileId: 'ksxc-preference', mcpServers: [] };
   const f = await fixture(t, { runtime: 'ksxc', deploymentType: 'ManagedRuntime', bindings, systemPrompt: 'Frozen behavior' });

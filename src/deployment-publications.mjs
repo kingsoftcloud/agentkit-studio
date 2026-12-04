@@ -147,11 +147,21 @@ export function createDeploymentPublications({ localStore, store, operations, bu
     const items = await Promise.all(rows.map(async (row, index) => {
       const { targetId, rolloutId, revision, agentName, previousPlatformVersionId } = row.metadata;
       const { buildId, buildReused, stage = 'check' } = row.progress || {};
+      const operationEvents = await operations.events(row.id);
       let record = buildId ? await store.get(targetId) : null;
       // Never infer the result of this publication from an unrelated update
       // to the same instance, or from a cached status for a different build.
       const intent = { agentId, scope, rolloutId, buildId };
       if (!matchesPublication(record, intent)) record = null;
+      // First-publish retries share the creation key for the same target.
+      // Without a recorded handoff, only recover a receipt created while this
+      // operation was running. A later retry cannot turn a failure into success.
+      if (record && !rolloutId && row.result?.deploymentId !== targetId) {
+        const receiptAt = Date.parse(record.createdAt);
+        const interruptedAt = operationEvents.find(event => event.type === 'operation.interrupted')?.at;
+        const inFlight = isActive(row.status) || receiptAt <= Date.parse(interruptedAt);
+        if (!(inFlight && receiptAt >= Date.parse(row.createdAt))) record = null;
+      }
       let refreshError;
       if (index === 0 && record && !failedReceiptStates.has(record.state)
         && (record.cloudAgentId || !isActive(row.status))
@@ -174,7 +184,7 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       const unknown = unknownReceiptStates.has(record?.state) || missingPlatformVersion;
       const failed = record ? failedReceiptStates.has(record.state) : row.status === 'failed' || row.status === 'cancelled';
       const state = versionConfirmed ? 'succeeded' : unknown ? 'unknown' : failed ? 'failed' : 'running';
-      const events = (await operations.events(row.id)).filter(event => event.type === 'operation.progress')
+      const events = operationEvents.filter(event => event.type === 'operation.progress')
         .map(event => ({ at: event.at, stage: event.data.stage }));
       const plan = actualVersion?.plan || activeRollout?.plan;
       return { id: row.id, agentId, agentName, revision, buildId, buildReused, state, stage: verifying ? 'verify' : stage, events,

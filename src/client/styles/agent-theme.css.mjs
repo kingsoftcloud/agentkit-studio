@@ -110,23 +110,20 @@ export default String.raw`
 .ak-agent-directory .ak-agent-name strong {
   line-height: 20px;
 }
-.ak-agent-row-status > span {
+.ak-agent-row-status > span[data-tone] {
   align-items: center;
-}
-.ak-agent-row-status > span .ak-agent-status-value {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 7px;
-  flex: 1;
   color: var(--agent-body);
-  font-size: 12px;
 }
-.ak-agent-status-value::before {
+.ak-agent-row-status > span > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.ak-agent-row-status > span > span::after {
   content: "";
   inline-size: 7px;
   block-size: 7px;
   flex: none;
-  align-self: center;
   border-radius: 50%;
   background: var(--status-dot, var(--agent-neutral-dot));
 }

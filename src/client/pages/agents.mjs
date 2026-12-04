@@ -180,10 +180,8 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
           Avatar({ agent, size: 36 }),
           h('span', null, h('strong', null, metadata.name || id), h('span', { className: 'ak-agent-byline' }, id)))),
         h('td', null, h('div', { className: 'ak-agent-row-status' },
-          h('span', { 'data-studio-agent-cloud-status': cloud === '状态未知' ? 'unknown' : row.cloudStatus, 'data-tone': cloudTone },
-            h('span', null, '云端'), h('span', { className: 'ak-agent-status-value' }, cloud)),
-          h('span', { 'data-tone': local ? 'accent' : 'neutral' },
-            h('span', null, '本地'), h('span', { className: 'ak-agent-status-value' }, local ? (local.revision ? `定义 r${local.revision}` : '有本地定义') : '—')))),
+          h('span', { 'data-studio-agent-cloud-status': cloud === '状态未知' ? 'unknown' : row.cloudStatus, 'data-tone': cloudTone }, h('span', null, '云端'), cloud),
+          h('span', { 'data-tone': local ? 'accent' : 'neutral' }, h('span', null, '本地'), local ? (local.revision ? `定义 r${local.revision}` : '有本地定义') : '—'))),
         h('td', { className: 'ak-agent-owner' }, owner || '—'),
         h('td', { className: 'ak-agent-updated' }, date ? h('time', { dateTime: date.toISOString(), title: date.toLocaleString('zh-CN') }, listDateFormat.format(date)) : '—'));
     };
