@@ -159,13 +159,19 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
       return [];
     },
     async *stream(input = {}) {
-      if (input.modelProvider || typeof input.model !== 'string' || !input.model.trim()) {
+      if (input.modelProvider || (input.model !== undefined && (typeof input.model !== 'string' || !input.model.trim()))) {
         throw new KsxcRuntimeError('KSXC_MODEL_INVALID', '请选择当前 KSXC 企业账号的模型。');
       }
       if (input.sandbox === 'danger-full-access') {
         throw new KsxcRuntimeError('KSXC_SANDBOX_REQUIRED', 'KSXC 使用企业模型凭证，工具需在沙箱中运行。请选择「仅可查看」或「工作区内修改」。');
       }
       const systemPrompt = [String(input.systemPrompt || '').trim(), TOOL_OUTCOME_INSTRUCTIONS].filter(Boolean).join('\n\n');
+      if (input.model === undefined) {
+        for await (const entries of withConnection(input, async function* (runtime) { yield await list(runtime, input.signal); })) {
+          if (!entries.length) throw new KsxcRuntimeError('KSXC_CATALOG_EMPTY', '这个 KSXC 账号还没有可用模型。');
+          input = { ...input, model: entries[0].id };
+        }
+      }
       yield* withConnection(input, runtime => runtime.stream({ ...input, systemPrompt }));
     },
   };
