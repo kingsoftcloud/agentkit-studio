@@ -14,6 +14,7 @@
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { dshModelRoute } from '../model-route.mjs';
 
 /** Bundles Studio enables on the first run of a given DSH version. */
 export const DEFAULT_ENABLED_BUNDLES = Object.freeze([
@@ -24,6 +25,16 @@ export const DEFAULT_ENABLED_BUNDLES = Object.freeze([
 ]);
 
 const MARKER_FILE = 'default-bundles.json';
+export const DSH_DEFAULT_MODEL_NAMESPACE = 'agent-default-model';
+
+/** Studio configuration alone does not establish that the profile can run a model. */
+export function hasSynchronizedDefaultModel(configuration, namespaces) {
+  if (!configuration?.modelConfigured) return false;
+  const enabled = (configuration.modelProfiles ?? []).filter(profile => profile.enabled !== false && profile.modelName);
+  const model = enabled.find(profile => profile.default === true) ?? enabled[0];
+  const selected = namespaces.find(entry => entry.ns === DSH_DEFAULT_MODEL_NAMESPACE)?.value;
+  return Boolean(model && selected?.provider === dshModelRoute(model) && selected.model === model.modelName);
+}
 
 /** Operator escape hatch: `AGENTKIT_STUDIO_DEFAULT_BUNDLES=0` keeps the profile untouched. */
 export function defaultBundlesDisabled(env = process.env) {

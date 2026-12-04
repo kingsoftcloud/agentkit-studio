@@ -13,7 +13,7 @@ Two execution surfaces: 56 `Makefile` targets (default `check`) and 105 check sc
 | --- | --- | --- |
 | `make <target>` | 56 | Daily development, packaging and gates; targets carry prerequisites and platform checks |
 | `node scripts/verify-*.mjs` | 105 | Single checks; the gate targets call these internally |
-| `node scripts/*.mjs` | 217 | Build, release and codegen scripts, not checks |
+| `node scripts/*.mjs` | 218 | Build, release and codegen scripts, not checks |
 
 <Callout type="info" title="Read the prerequisites">
 Most targets have prerequisites (for example `web-dev` depends on `profile-install`). Running the dependency chain beats typing commands in order by hand.

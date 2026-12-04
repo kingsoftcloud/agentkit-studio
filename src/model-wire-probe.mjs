@@ -1,48 +1,26 @@
 import { harnessModelEndpoint } from './model-endpoint.mjs';
 
-/**
- * Which wire a model gateway speaks for one model.
- *
- * The model catalog cannot answer this. 星流 serves 59 models and only 17 of
- * them implement `/v1/responses`, while the `/v1/models` body declares nothing
- * about it — no `native_endpoints`, no capability flag. A profile therefore has
- * to discover the wire, and the only honest way to discover it is to ask.
- *
- * The probe sends the smallest legal Responses request, then checks the
- * Anthropic Messages route when Responses is absent. A gateway that answers
- * 404 on both routes is the only signal read as Chat Completions. Everything
- * else stays `unknown`, so an unreachable gateway is never written as a fact.
- *
- * This module is transport agnostic: the caller owns credentials and network
- * policy, so the browser half can run it through the Host and the tests can run
- * it against a local server.
- */
-
+// Manual diagnosis for a gateway that has no usable protocol declaration.
+// Only probe the next route when the gateway explicitly rejects the previous one.
 const PROBE_PROMPT = 'OK';
 const PROBE_MAX_OUTPUT_TOKENS = 32;
 const PROBE_TIMEOUT_MS = 10_000;
+const routeUnavailable = ({ status, body }) => status === 404 || status === 405
+  || status === 400 && ['unsupported_endpoint', 'unsupported_api', 'endpoint_not_supported'].includes(body?.error?.code);
 
 /**
  * @typedef {'openai-responses' | 'openai-completions' | 'anthropic-messages' | 'unknown'} ModelWire
  */
 
-/**
- * Probe the wire one model speaks.
- *
- * @param {object} options - probe inputs.
- * @param {string} options.baseUrl - the gateway base URL (with `/v1` as configured).
- * @param {string} options.modelName - the model id to probe.
- * @param {string} [options.apiKey] - bearer credential, when the gateway needs one.
- * @param {Record<string, string>} [options.headers] - configured request headers.
- * @param {typeof fetch} [options.fetchImpl] - transport; defaults to the global fetch.
- * @param {number} [options.timeoutMs] - per-probe deadline.
- * @param {AbortSignal} [options.signal] - lifetime of the enclosing request.
- * @returns {Promise<ModelWire>} the wire, or `unknown` when the probe proved nothing.
- */
-export async function probeModelWire({ baseUrl, modelName, apiKey, headers = {}, fetchImpl = fetch, timeoutMs = PROBE_TIMEOUT_MS, signal }) {
+export async function probeModelWire(options) {
+  try { return (await inspectModelWire(options)).wire; }
+  catch { return 'unknown'; }
+}
+
+export async function inspectModelWire({ baseUrl, modelName, apiKey, headers = {}, fetchImpl = fetch, timeoutMs = PROBE_TIMEOUT_MS, signal }) {
   const model = String(modelName ?? '').trim();
   const root = String(baseUrl ?? '').trim().replace(/\/+$/, '');
-  if (!model || !root || signal?.aborted) return 'unknown';
+  if (!model || !root || signal?.aborted) return { wire: 'unknown' };
   const request = async (path, body, auth = 'bearer') => {
     let url;
     try { url = new URL(`${path === '/messages' ? harnessModelEndpoint(root, 'anthropic-messages') : root}${path}`); } catch { return { status: 0, body: null }; }
@@ -54,25 +32,35 @@ export async function probeModelWire({ baseUrl, modelName, apiKey, headers = {},
     if (auth === 'anthropic' && !requestHeaders.has('anthropic-version')) requestHeaders.set('anthropic-version', '2023-06-01');
     try {
       const response = await fetchImpl(url, { method: 'POST', headers: requestHeaders, body: JSON.stringify(body), signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal, redirect: 'error' });
-      const text = await response.text().catch(() => '');
+      const text = await response.text();
       let value; try { value = JSON.parse(text); } catch { value = null; }
       return { status: response.status, body: value };
-    } catch { return { status: 0, body: null }; }
+    } catch {
+      return { status: 0, body: null, reason: signal?.aborted ? undefined : controller.signal.aborted ? 'timeout' : 'unavailable' };
+    }
     finally { clearTimeout(timer); }
   };
-  try {
-    const responses = await request('/responses', {
-        model,
-        max_output_tokens: PROBE_MAX_OUTPUT_TOKENS,
-        input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: PROBE_PROMPT }] }],
-    });
-    if (responses.status !== 404) return responses.status >= 200 && responses.status < 300 && Array.isArray(responses.body?.output) && !responses.body.error ? 'openai-responses' : 'unknown';
-    const anthropic = await request('/messages', { model, max_tokens: PROBE_MAX_OUTPUT_TOKENS, messages: [{ role: 'user', content: PROBE_PROMPT }] }, 'anthropic');
-    if (anthropic.status !== 404) return anthropic.status >= 200 && anthropic.status < 300 && anthropic.body?.type === 'message' && Array.isArray(anthropic.body.content) ? 'anthropic-messages' : 'unknown';
-    return 'openai-completions';
-  } catch {
-    return 'unknown';
-  }
+  const result = ({ status, reason }, matches, wire) => {
+    if (status >= 200 && status < 300 && matches) return { wire };
+    const failure = status === 429 ? 'rate_limit' : status === 401 || status === 403 ? 'authentication' : reason;
+    return { wire: 'unknown', ...(failure ? { reason: failure } : {}) };
+  };
+  const responses = await request('/responses', {
+    model,
+    max_output_tokens: PROBE_MAX_OUTPUT_TOKENS,
+    input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: PROBE_PROMPT }] }],
+  });
+  if (!routeUnavailable(responses)) return result(responses,
+    Array.isArray(responses.body?.output) && !responses.body.error, 'openai-responses');
+  const anthropic = await request('/messages', { model, max_tokens: PROBE_MAX_OUTPUT_TOKENS,
+    messages: [{ role: 'user', content: PROBE_PROMPT }] }, 'anthropic');
+  if (!routeUnavailable(anthropic)) return result(anthropic,
+    anthropic.body?.type === 'message' && Array.isArray(anthropic.body.content), 'anthropic-messages');
+  const chat = await request('/chat/completions', {
+    model, max_tokens: PROBE_MAX_OUTPUT_TOKENS, messages: [{ role: 'user', content: PROBE_PROMPT }],
+  });
+  return result(chat, Array.isArray(chat.body?.choices) && !chat.body.error
+    && chat.body.choices.some(choice => choice?.message?.role === 'assistant'), 'openai-completions');
 }
 
 /**

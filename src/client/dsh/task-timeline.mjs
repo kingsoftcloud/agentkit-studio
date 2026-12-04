@@ -16,8 +16,7 @@ async function resolveWebDelivery(ctx, sessionId, delivery, signal) {
   const href = deliveryUrl({ sessionId, seq: delivery.seq, path: delivery.path, ...(delivery.application ? { application: '1' } : {}) });
   const response = await fetch(href, { method: 'HEAD', credentials: 'same-origin', signal });
   if (!response.ok) return null;
-  if (ctx.get('sidebarRightTabs')?.get('browser') === undefined) return { href };
-  return { href, async openInSidebar(openSignal) {
+  const browserUrl = async openSignal => {
     const response = await fetch(href + '&mode=sidebar', { credentials: 'same-origin', signal: openSignal });
     if (!response.ok) throw Error('无法打开交付网页');
     const { url } = await response.json();
@@ -28,8 +27,11 @@ async function resolveWebDelivery(ctx, sessionId, delivery, signal) {
     if (preview.protocol !== 'http:' || preview.username || preview.password || !validTarget)
       throw Error('交付网页地址无效');
     openSignal.throwIfAborted();
-    ctx.sidebarRight.openTab('browser', { params: { url: preview.href } });
-  } };
+    return preview.href;
+  };
+  const openInSidebar = ctx.get('sidebarRightTabs')?.get('browser') === undefined ? undefined
+    : async openSignal => ctx.sidebarRight.openTab('browser', { params: { url: await browserUrl(openSignal) } });
+  return { href, browserUrl, ...(openInSidebar ? { openInSidebar } : {}) };
 }
 
 /** The active plugin owns its timeline; the Host's transcript is available without it. */

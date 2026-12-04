@@ -1,7 +1,8 @@
+import { modelProtocol } from '../../model-profile-contract.mjs';
 import { modelCredentialName } from '../dsh/model-bridge.mjs';
 import { importedModelReasoning } from '../../model-catalog-reasoning.mjs';
 import { lookupModelCapabilities } from '../../model-capability-catalog.mjs';
-import { clearModelEffortRange, connectionRecord, headerRecord, modelConnections, normalizedConnectionAddress, stableString } from './model-settings-profiles.mjs';
+import { clearModelEffortRange, connectionRecord, headerRecord, normalizedConnectionAddress, stableString } from './model-settings-profiles.mjs';
 
 const providerDrafts = new Map();
 const same = (left, right) => stableString(left) === stableString(right);
@@ -99,10 +100,12 @@ export function importedProfiles(connections, picks, makeId) {
       // modalities: a vendor that declared text-only must not gain image input.
       const input = item.inputKnown !== true && catalog?.image && !baseInput.includes('image')
         ? [...baseInput, 'image'] : baseInput;
+      const protocol = modelProtocol(item.protocol);
       profiles.push({
         id: makeId(item), provider: source.provider, baseUrl: group.address, credentialName: source.credentialName,
         connectionId: group.id, apiKey: source.apiKey || '', connectionName: source.connectionName,
         ...(source.headers ? { headers: source.headers } : {}),
+        ...(protocol ? { protocol } : {}),
         modelName: item.id, input, inputCapability: item.inputKnown === false ? 'unknown' : 'catalog',
         ...importedModelReasoning(item, source),
         modelOnly: true, enabled: true, default: false,
@@ -111,17 +114,4 @@ export function importedProfiles(connections, picks, makeId) {
     }
   }
   return profiles;
-}
-
-/** Resolve the wire for newly imported models without changing existing profiles. */
-export async function checkImportedWires(profiles, probe) {
-  const results = await Promise.all(modelConnections(profiles).map(async ({ models }) => {
-    const list = models.map(({ profile }) => profile);
-    let items;
-    try { items = (await probe(list[0], list.map(profile => profile.modelName.trim())))?.items; }
-    catch { /* Retain the preferred wire if the connection check could not finish. */ }
-    const wires = new Map((items || []).map(({ modelName, wire }) => [modelName, wire]));
-    return list.map(profile => [profile.id, wires.get(profile.modelName.trim()) || 'unknown']);
-  }));
-  return new Map(results.flat());
 }

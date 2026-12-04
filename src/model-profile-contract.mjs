@@ -63,6 +63,12 @@ export function isSensitiveRequestHeader(name) {
   return /^(?:authorization|proxy-authorization|x-api-key|api-key|x-api-key-token)$/i.test(String(name || '').trim());
 }
 
+/** Accept a declared protocol in the profile's canonical form. */
+export function modelProtocol(value) {
+  if (value === 'openai-completions') return 'openai-chat';
+  return ['openai-chat', 'openai-responses', 'anthropic-messages'].includes(value) ? value : undefined;
+}
+
 export function modelRuntimeOptions(profile) {
   return Object.fromEntries(MODEL_RUNTIME_OPTION_KEYS.filter(key => profile[key] !== undefined)
     .map(key => [key, structuredClone(profile[key])]));
@@ -97,4 +103,13 @@ export function providerWireApi(profile) {
   if (protocol === 'openai-responses') return 'openai-responses';
   if (protocol === 'anthropic-messages') return 'anthropic-messages';
   return 'openai-completions';
+}
+
+/** DSH configures one adapter per connection. */
+export function dshConnectionProtocol(profiles) {
+  const wire = providerWireApi(profiles[0]);
+  if (profiles.some(profile => providerWireApi(profile) !== wire))
+    throw Object.assign(new Error('同一模型连接只能使用一种 API 协议。请为另一种协议添加独立连接。'),
+      { code: 'MODEL_CONNECTION_PROTOCOL_CONFLICT' });
+  return wire;
 }

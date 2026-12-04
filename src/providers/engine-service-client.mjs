@@ -5,9 +5,9 @@ import { Agent } from 'undici';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ENGINE_PROTOCOL } from './engine-protocol-client.mjs';
 
-const RETRYABLE_RPC = new Set(['initialize', 'run/start', 'run/status', 'run/events', 'run/approve', 'run/guide', 'ui/view']);
+const RETRYABLE_RPC = new Set(['initialize', 'run/start', 'run/status', 'run/events', 'run/approve', 'run/guide', 'run/guide-batch', 'ui/view']);
 // Every operation here is either read-only or has a durable identity supplied by Studio.
-const ATTACHED_RPC = new Set(['run/start', 'run/status', 'run/events', 'run/approve', 'run/guide']);
+const ATTACHED_RPC = new Set(['run/start', 'run/status', 'run/events', 'run/approve', 'run/guide', 'run/guide-batch']);
 const RETRYABLE_SOCKET_ERRORS = new Set(['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT', 'ETIMEDOUT']);
 export const ENGINE_TOOL_RECEIPT = 'agentkit.tool-receipt-observation/v1';
 export const ENGINE_VERIFICATION = 'agentkit.engine-verification/v1';
@@ -273,6 +273,7 @@ export function connectEngineService({ endpoint, token, sessionId, runId, onAppr
       ...(reply?.denialReason === undefined ? {} : { denialReason: reply.denialReason }) }),
     cancel: runId => call('run/cancel', { runId }),
     guide: (runId, inputId, text) => call('run/guide', { runId, inputId, text }),
+    guideBatch: (runId, inputs) => call('run/guide-batch', { runId, inputs }),
     view: sha256 => call('ui/view', sha256 === undefined ? {} : { sha256 }),
     async close() {
       lifetime.abort();

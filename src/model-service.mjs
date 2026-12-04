@@ -9,10 +9,10 @@ import { dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER } from './model-route.mjs
 import { autoScoresFromBenchmarkCatalog, autoScoresFromModelDirectory, scoresFromBenchmarkCatalog } from './routemind-preview.mjs';
 import { createHash } from 'node:crypto';
 import { modelCatalogLimits, admitModelCapabilities } from './model-capabilities.mjs';
-import { hasConfiguredAuthentication, providerWireApi, requestHeaders } from './model-profile-contract.mjs';
+import { hasConfiguredAuthentication, modelProtocol, providerWireApi, requestHeaders } from './model-profile-contract.mjs';
 import { normalizeModelEndpoint } from './model-endpoint.mjs';
 import { diagnoseModelEfforts, untestedEfforts } from './model-effort-probe.mjs';
-import { probeModelWire, probeModelWires } from './model-wire-probe.mjs';
+import { inspectModelWire, probeModelWire, probeModelWires } from './model-wire-probe.mjs';
 import { inputModalities, modelInput } from './model-input.mjs';
 export { modelInput };
 
@@ -106,15 +106,19 @@ export function createModelService({ configuration, credentials, fetchImpl = hos
       const data = await response.json();
       const entries = data?.data ?? data?.models;
       const raw = Array.isArray(entries) ? entries.filter(item => typeof item?.id === 'string' && item.id.trim()) : [];
-      const items = raw.map(item => ({
-        id: item.id, name: typeof item.name === 'string' && item.name.trim() ? item.name : item.id, input: modelInput(item),
-        ...modelCatalogLimits(item),
-        ...catalogReasoningMetadata(item),
-        // Distinguish "the gateway reported modalities" from "it reported none":
-        // only the former may be trusted as text-only, so the catalog cannot add
-        // vision to a model the vendor declared text-only.
-        ...(Array.isArray(inputModalities(item)) && inputModalities(item).length ? { inputKnown: true } : { inputKnown: false }),
-      }));
+      const items = raw.map(item => {
+        const protocol = modelProtocol(item.protocol);
+        return {
+          id: item.id, name: typeof item.name === 'string' && item.name.trim() ? item.name : item.id, input: modelInput(item),
+          ...(protocol ? { protocol } : {}),
+          ...modelCatalogLimits(item),
+          ...catalogReasoningMetadata(item),
+          // Distinguish "the gateway reported modalities" from "it reported none":
+          // only the former may be trusted as text-only, so the catalog cannot add
+          // vision to a model the vendor declared text-only.
+          ...(Array.isArray(inputModalities(item)) && inputModalities(item).length ? { inputKnown: true } : { inputKnown: false }),
+        };
+      });
       const snapshot = { raw, items, headers, expires: Date.now() + 60000 };
       if (catalogs.size >= 32) catalogs.delete(catalogs.keys().next().value);
       catalogs.set(key, snapshot);
@@ -336,10 +340,10 @@ export function createModelService({ configuration, credentials, fetchImpl = hos
       });
       return { items };
     }
-    if (candidate.connectionId || candidate.profileId || candidate.apiKey) {
+    if (candidate.connectionId || candidate.profileId || candidate.apiKey || hasConfiguredAuthentication(candidate.headers)) {
       const target = await probeConnection(candidate);
-      const wire = await probeModelWire({ ...target, modelName, fetchImpl, signal });
-      return { baseUrl: target.baseUrl, modelName, wire };
+      const report = await inspectModelWire({ ...target, modelName, fetchImpl, signal });
+      return { baseUrl: target.baseUrl, modelName, ...report };
     }
     // Keep the original direct-address operation available to existing callers.
     const baseUrl = normalizeModelEndpoint(candidate.baseUrl || '', candidate.provider || 'custom');
@@ -348,8 +352,8 @@ export function createModelService({ configuration, credentials, fetchImpl = hos
     let apiKey;
     try { apiKey = (await credentials.resolve(candidate.credentialName || 'AGENTKIT_MODEL_API_KEY'))?.value; }
     catch { /* Allow gateways that do not require authentication. */ }
-    const wire = await probeModelWire({ baseUrl, modelName, apiKey, headers: requestHeaders(candidate.headers), fetchImpl, signal });
-    return { baseUrl, modelName, wire };
+    const report = await inspectModelWire({ baseUrl, modelName, apiKey, headers: requestHeaders(candidate.headers), fetchImpl, signal });
+    return { baseUrl, modelName, ...report };
   }
   async function capabilities(selected, signal) {
     signal?.throwIfAborted();

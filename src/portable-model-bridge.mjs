@@ -4,7 +4,7 @@ import { dshModelSelection } from './agent-preset-admission.mjs';
 import { portableError } from './portable-resources.mjs';
 import { admitModelCapabilities } from './model-capabilities.mjs';
 import { hostSupportsModelDefaults, providerDisplayName, routeReasoningDefault, studioReasoning } from './model-reasoning.mjs';
-import { dshConnectionHeaders, providerWireApi } from './model-profile-contract.mjs';
+import { dshConnectionHeaders, dshConnectionProtocol } from './model-profile-contract.mjs';
 
 const OPERATING_MAX_OUTPUT_TOKENS = 8192;
 
@@ -43,7 +43,7 @@ export async function syncPortableModelProfiles({ settings, profiles, capabiliti
   }
   for (const [route, { members }] of routes) {
     const profile = members[0];
-    const wire = providerWireApi(profile);
+    const wire = dshConnectionProtocol(members);
     const supportsModelDefaults = hostSupportsModelDefaults(namespace);
     const models = [];
     for (const member of members) {

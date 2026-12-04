@@ -37,12 +37,24 @@ node scripts/build-plugin-market-index.mjs
 | 月下载量 | 同上搜索结果的 `downloads.monthly` |
 | 插件展示信息与版本 | `https://registry.npmjs.org/<encodeURIComponent(name)>`（完整 packument） |
 
-`index.json` 是 registry 数据的一份快照，仓库本身不会自动更新。按发布节奏定期刷新（例如每周或每次发版前）并提交生成的 diff 即可。若某个包不在搜索结果的前 250 名内，其下载量记为 0 并打印 warning，排序会靠后。
+内置 `index.json` 是 registry 数据的一份快照，按 Studio 发布节奏刷新并提交生成的 diff。若某个包不在搜索结果的前 250 名内，其下载量记为 0 并打印 warning，排序会靠后。
 
 ### 维护 `sources.txt`
 
 - 增删插件：直接编辑 `sources.txt` 后重跑生成器。
 - 重建排名：删除 `sources.txt` 后重跑生成器，会按当前搜索结果重新取前 80。
+
+## 桌面默认 KS3 索引
+
+GitHub Actions 每周一北京时间 10:37 检查 `src/product.json` 配置的桌面默认索引，也可以手动运行 **Refresh desktop plugin market index**。它以 KS3 当前目录为基准，从 [DSHOpen](https://dshopen.org/) 收录新插件，并为已有插件补充同一安装来源的较新版本。`sources.txt` 中已上架的 npm 插件和 Studio 个人助理也直接检查 npm。已有条目、已收录版本、中文信息和 `.tgz` 来源均予以保留。
+
+有新增时，工作流校验目录并创建或更新同一个 PR。PR 包含 `distribution/plugin-market/index.json` 和生成时读到的 `distribution/plugin-market/index.etag`。本地可以生成预览。
+
+```sh
+node scripts/refresh-plugin-market-index.mjs --output .artifacts/plugin-market-preview
+```
+
+候选索引合并后，沿用 KS3 发布流程，把审核过的 `index.json` 上传到桌面默认 URL 对应的对象，并把 `index.etag` 用作 `If-Match`。若 KS3 返回 412，重新生成候选索引，纳入期间的发布修改。发布后从公网读回索引确认内容。
 
 ## CI 中的 `--check`
 

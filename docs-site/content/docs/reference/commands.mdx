@@ -13,7 +13,7 @@ description: "56 个 make 目标与 105 个校验脚本的完整清单，含依�
 | --- | --- | --- |
 | `make <target>` | 56 | 日常开发、打包、门禁；目标带依赖与平台检查 |
 | `node scripts/verify-*.mjs` | 105 | 单点校验；门禁目标内部也是调它们 |
-| `node scripts/*.mjs` | 217 | 构建、发布、代码生成等非校验脚本 |
+| `node scripts/*.mjs` | 218 | 构建、发布、代码生成等非校验脚本 |
 
 <Callout type="info" title="先看依赖">
 `make` 目标大多有前置依赖（例如 `web-dev` 依赖 `profile-install`）。直接跑依赖链比手动按顺序敲命令安全。
