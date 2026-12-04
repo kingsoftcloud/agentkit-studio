@@ -71,12 +71,18 @@ export function createLegacyMemoryTools({ agentId, root, workspaceRoot, bindings
   invariant(text(agentId) && bindings?.contract === LEGACY_MEMORY_BINDINGS && Array.isArray(bindings.collectionIds)
     && bindings.collectionIds.every(text) && Object.keys(bindings).every(key => ['contract', 'collectionIds'].includes(key)),
   'legacy_memory_binding_invalid');
-  const bound = bindings.collectionIds.length > 0, backend = bound ? 'sdk' : String(env.KSADK_LTM_BACKEND ?? 'local'),
+  const bound = bindings.collectionIds.length > 0,
+    explicitBackend = String(env.KSADK_LTM_BACKEND ?? '').trim(),
+    mem0Configured = Boolean(String(env.MEM0_API_KEY ?? '').trim() && String(env.MEM0_MEMORY_ID ?? '').trim()),
+    // Use mem0 when explicitly requested or when only MEM0_* credentials are
+    // injected without KSADK_LTM_BACKEND (matches Python resolve_ltm_backend).
+    backend = (explicitBackend === 'mem0' || (!explicitBackend && mem0Configured))
+      ? 'mem0' : (bound ? 'sdk' : (explicitBackend || 'local')),
     index = String(env.KSADK_LTM_INDEX || env.KSADK_LTM_APP_NAME || 'default_app'),
     collectionIds = [...new Set(bound ? bindings.collectionIds : [String(env.KSADK_LTM_NAMESPACE || index)])],
     topK = Number(env.KSADK_LTM_TOP_K ?? 5), sceneId = String(env.KSADK_LTM_SCENE_ID || '_sys_general'),
     volatile = /^(true|1)$/i.test(String(env.KSADK_LTM_FORCE_INMEMORY ?? ''));
-  invariant(['local', 'http', 'sdk'].includes(backend) && Number.isSafeInteger(topK) && topK > 0, 'legacy_memory_settings_invalid');
+  invariant(['local', 'http', 'sdk', 'mem0'].includes(backend) && Number.isSafeInteger(topK) && topK > 0, 'legacy_memory_settings_invalid');
   invariant(backend !== 'sdk' || typeof connection?.client?.action === 'function' && /^[a-f0-9]{64}$/.test(connection.bindingDigest),
     'legacy_memory_connection_unavailable');
   const action = connection?.client?.action?.bind(connection.client), token = String(env.KSADK_LTM_HTTP_TOKEN ?? ''),
@@ -95,10 +101,21 @@ export function createLegacyMemoryTools({ agentId, root, workspaceRoot, bindings
       && !baseUrl.search && !baseUrl.hash, 'legacy_memory_http_url_invalid');
     if (!baseUrl.pathname.endsWith('/')) baseUrl.pathname += '/';
   }
+  let mem0BaseUrl, mem0ApiKey, mem0MemoryId;
+  if (backend === 'mem0') {
+    invariant(env.MEM0_BASE_URL && env.MEM0_API_KEY && env.MEM0_MEMORY_ID, 'legacy_memory_mem0_not_configured');
+    mem0BaseUrl = new URL(env.MEM0_BASE_URL);
+    invariant(['http:', 'https:'].includes(mem0BaseUrl.protocol) && !mem0BaseUrl.username && !mem0BaseUrl.password
+      && !mem0BaseUrl.search && !mem0BaseUrl.hash, 'legacy_memory_mem0_url_invalid');
+    if (!mem0BaseUrl.pathname.endsWith('/')) mem0BaseUrl.pathname += '/';
+    mem0ApiKey = String(env.MEM0_API_KEY);
+    mem0MemoryId = String(env.MEM0_MEMORY_ID);
+  }
   const binding = { contract: LEGACY_MEMORY_TOOLS, agentId, backend, bound, collectionIds: backend === 'sdk' ? collectionIds : [],
     index, topK, sceneId, volatile, ...(backend === 'local' ? { storageDigest: hash({ root: resolve(root), databasePath: databasePath === ':memory:'
       ? databasePath : databasePath ? resolve(databasePath) : '', volatile }) } : {}), connectionDigest: backend === 'sdk' ? connection.bindingDigest
-      : hash({ backend, url: baseUrl?.href ?? '', token, trafficSource }) };
+      : hash({ backend, url: baseUrl?.href ?? '', mem0Url: mem0BaseUrl?.href ?? '', mem0MemoryId: mem0MemoryId ?? '',
+        mem0ApiKey: mem0ApiKey ?? '', token, trafficSource }) };
   const effects = new LegacyMemoryEffects(join(root, 'effects')),
     ephemeral = new Map(), lifetime = new AbortController(), active = new Set(), definitions = legacyMemoryToolDefinitions();
   let local;
@@ -111,6 +128,13 @@ export function createLegacyMemoryTools({ agentId, root, workspaceRoot, bindings
       headers: { 'Content-Type': 'application/json', 'X-Traffic-Source': trafficSource, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify(payload), signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) }); }, signal);
     authority(); invariant(response.ok, 'legacy_memory_http_failed'); return response;
+  };
+  const mem0Http = async (path, payload, signal, authority) => {
+    invariant(mem0BaseUrl, 'legacy_memory_mem0_not_configured'); authority();
+    const response = await step(() => { authority(); return fetchImpl(new URL(path, mem0BaseUrl), { method: 'POST', redirect: 'error',
+      headers: { 'Content-Type': 'application/json', 'X-Traffic-Source': trafficSource, Authorization: `Token ${mem0ApiKey}` },
+      body: JSON.stringify(payload), signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) }); }, signal);
+    authority(); invariant(response.ok, 'legacy_memory_mem0_http_failed'); return response;
   };
   const sdk = async (name, payload, signal, authority, requestId) => {
     authority(); const reply = await step(() => { authority(); return action(name, copy(payload),
@@ -181,6 +205,8 @@ export function createLegacyMemoryTools({ agentId, root, workspaceRoot, bindings
               ? { payload: { index, user_id: context.userId, events: [event], metadata, session_id: context.sessionId, flush: true } }
               : backend === 'local' ? { id: `mem_${randomUUID().replaceAll('-', '').slice(0, 24)}`, content: args.content || event,
                 userId: context.userId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), operationKey, event }
+              : backend === 'mem0' ? { payload: { messages: [{ role: 'user', content: args.content }],
+                memory_id: mem0MemoryId, user_id: context.userId } }
               : { requestIds: collectionIds.map(() => randomUUID()), targets: collectionIds.map(id => ({ MemoryCollectionId: id, AgentUserId: bound ? memorySubjectId(id, context.userId, agentId)
                   : aicpCompatibleId(context.userId, memorySubjectId(id, context.userId, agentId)),
                 SessionId: bound ? memorySessionId(context.sessionId)
@@ -203,6 +229,13 @@ export function createLegacyMemoryTools({ agentId, root, workspaceRoot, bindings
                 const body = await step(() => response.json(), signal); current();
                 invariant(object(body) && Array.isArray(body.memories) && body.memories.every(item => typeof item === 'string'), 'legacy_memory_response_invalid');
                 entries = body.memories;
+              } else if (backend === 'mem0') {
+                // Relative path (no leading '/') preserves any path prefix in MEM0_BASE_URL.
+                const response = await mem0Http('v2/memories/search/', { memory_id: mem0MemoryId, user_id: context.userId, query: prepared.query, top_k: topK }, signal, current);
+                const body = await step(() => response.json(), signal); current();
+                const results = Array.isArray(body) ? body : (object(body) ? (body.results ?? body.memories) : undefined);
+                invariant(Array.isArray(results), 'legacy_memory_response_invalid');
+                entries = results.map(item => typeof item === 'string' ? item : (item.memory || item.content || item.text || '')).filter(Boolean);
               } else {
                 entries = [];
                 for (const id of collectionIds) entries.push(...await sdkQuery({ MemoryCollectionId: id,
@@ -219,6 +252,10 @@ export function createLegacyMemoryTools({ agentId, root, workspaceRoot, bindings
             }
             if (backend === 'http') {
               const response = await http('memories', prepared.payload, signal, current);
+              await step(() => response.arrayBuffer(), signal); current(); return persisted();
+            }
+            if (backend === 'mem0') {
+              const response = await mem0Http('v3/memories/add/', prepared.payload, signal, current);
               await step(() => response.arrayBuffer(), signal); current(); return persisted();
             }
             for (const [index, target] of prepared.targets.entries()) if (target.Data.Conversation.length)

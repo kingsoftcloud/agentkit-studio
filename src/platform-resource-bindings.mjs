@@ -23,7 +23,9 @@ export function platformBinding(kind, id, catalog) {
   const config = { schemaVersion: 1, binding: { id: `platform-${kind}`, connectionRef: catalog.connectionRef,
     resource: { kind, id: resource.id,
       ...(resource.name === undefined ? {} : { name: resource.name }),
-      ...(resource.region === undefined ? {} : { region: resource.region }) }, required: true } };
+      ...(resource.region === undefined ? {} : { region: resource.region }),
+      ...(kind === 'memory-instance' && resource.memory_type !== undefined ? { memory_type: resource.memory_type } : {}),
+      ...(kind === 'memory-instance' && resource.ksmem_scene_id !== undefined ? { ksmem_scene_id: resource.ksmem_scene_id } : {}) }, required: true } };
   if (kind === 'knowledge-base') config.retrieval = { mode: 'tool', topK: 5, maxChars: 16000 };
   if (kind === 'skill-space') Object.assign(config, { selectionMode: 'discovery', selectedSkills: [], includePublic: false, executionMode: 'outer-agent' });
   return { ecosystem: 'dsh', pluginRef: catalog.pluginRef, snapshotDigest: catalog.pluginSnapshotDigest,

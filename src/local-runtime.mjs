@@ -173,12 +173,14 @@ export async function writeBoundMemory({ binding, resourceAdapter, input, assist
   if (!binding || typeof resourceAdapter?.writeMemory !== 'function') return { accepted: false, reason: 'adapter_unavailable' };
   const resource = binding.config?.binding?.resource || {};
   const resourceId = resource.id || resource.resourceId;
+  const sceneId = resource.ksmem_scene_id || '';
   return checkedResource({ kind: 'memory-instance', resourceId, action: 'write', agent, onResource }, () => resourceAdapter.writeMemory(resourceId, userId || 'studio-anonymous', [
     { role: 'user', content: input },
     { role: 'assistant', content: assistantText },
   ], memoryRuntimeOptions({ base: {
     sessionId: String(sessionId || ''),
     agentId: String(agentId || ''),
+    ...(sceneId ? { sceneId } : {}),
     // AICP extracts ordinary turn syncs asynchronously. A direct "请记住"
     // request is an explicit fact-save operation and may flush this session;
     // candidate writes keep the cheaper queued path.
@@ -252,11 +254,13 @@ export async function prepareLocalResourceContext({ record, input, resourceAdapt
     }).filter(Boolean).join('\n');
   }
   if (!toolsOnly && memory && record?.spec?.memory?.recall?.enabled !== false) {
-    const resourceId = memory.config.binding.resource.id || memory.config.binding.resource.resourceId;
+    const resource = memory.config.binding.resource;
+    const resourceId = resource.id || resource.resourceId;
+    const sceneId = resource.ksmem_scene_id || '';
     if (typeof resourceAdapter.searchMemory !== 'function') throw new LocalRuntimeError('MEMORY_ADAPTER_MISSING', '记忆库适配器未启用');
     const memoryContract = record?.spec?.memory?.contract;
     const hits = await checkedResource({ kind: 'memory-instance', resourceId, action: 'recall', agent, onResource }, () => resourceAdapter.searchMemory(resourceId, input, userId,
-      memoryRuntimeOptions({ base: { agentId }, memoryContract,
+      memoryRuntimeOptions({ base: { agentId, ...(sceneId ? { sceneId } : {}) }, memoryContract,
         memoryDomain: record?.metadata?.local === true ? 'local' : 'cloud',
         profileId: record?.metadata?.profileId || userId })));
     resourceContext += '\n\nMemory binding contract: 当前 Agent 绑定了长期记忆库，下文的 Memory 召回及后续写入由 Host 管理，与上面的 Knowledge 检索片段和 MCP 专题目录分开，不需要模型调用独立记忆工具。';

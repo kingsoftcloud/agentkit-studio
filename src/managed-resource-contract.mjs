@@ -31,15 +31,21 @@ function directMcp(item) {
 }
 
 export function validateManagedResources(value) {
-  function reference(item) {
-    if (!mapping(item) || !Object.hasOwn(item, 'id') || Object.keys(item).some(key => !['id', 'region'].includes(key))) fail();
+  function reference(item, { memory = false } = {}) {
+    const allowed = ['id', 'region', ...(memory ? ['memory_type', 'ksmem_scene_id'] : [])];
+    if (!mapping(item) || !Object.hasOwn(item, 'id') || Object.keys(item).some(key => !allowed.includes(key))) fail();
     if (typeof item.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(item.id)) fail();
     if (Object.hasOwn(item, 'region') && (typeof item.region !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(item.region))) fail();
+    if (Object.hasOwn(item, 'memory_type') && !['ksmem', 'mem0'].includes(item.memory_type)) fail();
+    if (Object.hasOwn(item, 'ksmem_scene_id')) {
+      if (item.memory_type === 'mem0') fail();
+      if (typeof item.ksmem_scene_id !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(item.ksmem_scene_id)) fail();
+    }
   }
   if (!mapping(value) || Object.keys(value).some(key => !fields.has(key))) fail();
   if (Object.hasOwn(value, 'skill_space') && Object.hasOwn(value, 'skill_spaces')) fail();
   for (const [key, item] of Object.entries(value)) {
-    if (!['mcp_servers', 'skill_spaces'].includes(key)) { reference(item); continue; }
+    if (!['mcp_servers', 'skill_spaces'].includes(key)) { reference(item, { memory: key === 'memory' }); continue; }
     if (!Array.isArray(item) || item.length > 16) fail();
     const ids = new Set();
     for (const binding of item) {
