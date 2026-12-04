@@ -31,9 +31,11 @@ export function createAgentForm({
   const Note = (props, ...children) => FormNote({ title: children.every(child => typeof child === 'string') ? children.join('') : undefined, ...props }, ...children);
   const nativeRoleFields = createNativeRoleFields({ React, kit });
   const KsxcCloudAuthForm = createKsxcCloudAuthForm({ React, hostRemote });
-  function AgentCreatePage({ initialAgent = null, creationSeed = null, onBack, onCreated, onReload, allowHarnessRuntime = false }) {
+  function AgentCreatePage({ initialAgent = null, creationSeed = null, onBack, onCreated, onSavedForDelivery, onReload, allowHarnessRuntime = false, oneClickPublication = false }) {
     const editing = Boolean(initialAgent);
     const cloudEditing = editing && ['agentengine-server', 'agentengine-managed-runtime'].includes(initialAgent?.source);
+    const canSaveForDelivery = !cloudEditing && (initialAgent?.metadata?.local === true || (!editing && oneClickPublication))
+      && typeof onSavedForDelivery === 'function';
     const originalSpec = initialAgent?.spec || creationSeed?.spec || {};
     const requirements = creationSeed?.requirements || [];
     const templateSource = creationSeed?.templateSource || initialAgent?.metadata?.templateSource;
@@ -215,7 +217,7 @@ export function createAgentForm({
       ? Boolean(form.id.trim() && form.name.trim())
       : cloudEditing || (catalogStatus === 'ready' && Boolean(selectedModel) && bindingReady));
 
-    const create = async () => {
+    const create = async (saveForDelivery = false) => {
       if (!creatableRuntime(form.runtime)) { setError(`请先${runtimeSetupHint(form.runtime)}。`); setStep(0); return; }
       if (!cloudEditing && !bindingReady) { setError(requiresCloudBinding && !memoryInstanceBound ? '启用云记忆前，请在「绑定能力」步骤选择记忆库。' : (missingRequirements.map(item => item.label).join('、') || '启用长期记忆前请选择记忆库')); setStep(1); return; }
       const memoryValidation = validateAgentMemoryConfig({ ...memoryConfig, source: effectiveMemorySource });
@@ -281,7 +283,15 @@ export function createAgentForm({
           ...(environmentInput ? { ksxcCredentials: environmentInput } : {}),
         });
         const metadata = created?.metadata || {};
-        onCreated({ id: metadata.id || id, name: metadata.name || form.name.trim(), revision: metadata.revision || 1, ...(initialAgent?.source ? { source: initialAgent.source } : {}) });
+        if (saveForDelivery && (!metadata.id || !Number.isSafeInteger(metadata.revision)
+          || (editing && (metadata.id !== id || metadata.revision <= initialAgent.metadata.revision)))) {
+          setConflict(true);
+          setError('无法确认保存后的配置版本，请读取最新版本后继续部署。');
+          return;
+        }
+        const saved = { id: metadata.id || id, name: metadata.name || form.name.trim(), revision: metadata.revision || 1, ...(initialAgent?.source ? { source: initialAgent.source } : {}) };
+        if (saveForDelivery) onSavedForDelivery(saved);
+        else onCreated(saved);
       } catch (reason) {
         setConflict(reason?.code === 'AGENT_EXPECTED_REVISION_CONFLICT');
         setError(reason?.code === 'AGENT_EXPECTED_REVISION_CONFLICT'
@@ -465,11 +475,17 @@ export function createAgentForm({
           h('div', { className: 'af-footer' },
             Button({ variant: 'ghost', className: 'af-cancel', onClick: onBack }, '取消'),
             step > 0 ? Button({ variant: 'outline', onClick: () => setStep(step - 1) }, '上一步') : null,
+            step === steps.length - 1 && canSaveForDelivery && !oneClickPublication
+              ? Button({ variant: 'outline', disabled: saving || !canNext, onClick: () => create(true) }, '保存并部署') : null,
             step < steps.length - 1 ? Button({ variant: 'primary', disabled: !canNext, onClick: () => {
               if (step === 0 && useKsxcEnvironment) loadKsxcEnvironment();
               setStep(step + 1);
             } }, '下一步')
-              : Button({ variant: 'primary', disabled: saving || !canNext, onClick: create }, saving ? '保存中…' : editing ? '保存 Agent' : '创建 Agent'))
+              : canSaveForDelivery && oneClickPublication
+                ? h(Fragment, null,
+                  Button({ variant: 'outline', disabled: saving || !canNext, onClick: () => create() }, '保存草稿'),
+                  Button({ variant: 'primary', disabled: saving || !canNext, onClick: () => create(true) }, saving ? '保存中…' : '发布至云端'))
+                : Button({ variant: 'primary', disabled: saving || !canNext, onClick: () => create() }, saving ? '保存中…' : editing ? '保存 Agent' : '创建 Agent'))
         )
       )
     );

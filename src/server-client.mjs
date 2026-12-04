@@ -24,7 +24,7 @@ export class AgentEngineError extends Error {
 
 const SERVER_ACTIONS = new Set([
   'ListStudioTemplates', 'GetStudioTemplate', 'GetStudioTemplateDownload', 'GetStudioTemplateCatalogCapabilities',
-  'ListAgents', 'GetAgent', 'UpdateAgent', 'CreateSession', 'ListKnowledgeBases', 'ListMemoryInstances', 'ListMCPs',
+  'ListAgents', 'GetAgent', 'UpdateAgent', 'ListVersions', 'CreateSession', 'ListKnowledgeBases', 'ListMemoryInstances', 'ListMCPs',
   'GetMCP', 'CreateMCP', 'UpdateMCP', 'DeleteMCP', 'RetrieveKnowledge',
   'QueryMemorySdk', 'CreateMemorySdk', 'ListMemories', 'UpdateMemory', 'DeleteMemory',
   'ListSkillWorkspaces', 'ListAgentModels', 'ListSessions', 'GetSession',
@@ -105,6 +105,9 @@ function normalizeAgent(item = {}) {
   const managedRuntime = String(deployment.DeploymentType || deployment.deploymentType || item.DeploymentType || item.deploymentType || '').toLowerCase() === 'managedruntime';
   const status = String(metadata.status || '').toUpperCase();
   const available = ['RUNNING', 'UPDATING', 'READY', 'AVAILABLE'].includes(status);
+  const state = item.DeploymentState;
+  const observedVersionId = state?.Ready === true && state.DesiredVersionId === state.ObservedVersionId
+    && typeof state.ObservedVersionId === 'string' ? state.ObservedVersionId : null;
   const systemPrompt = item.SystemPrompt ?? item.systemPrompt ?? deployment.SystemPrompt ?? deployment.systemPrompt;
   const spec = { runtime: { type: runtimeType }, bindings: { plugins } };
   if (typeof systemPrompt === 'string') spec.instructions = { system: systemPrompt };
@@ -114,7 +117,7 @@ function normalizeAgent(item = {}) {
     framework: basic.Framework || basic.framework || item.Framework || item.framework,
     region: basic.Region || basic.region || item.Region || item.region,
     metadata: { ...metadata, local: false }, spec,
-    deployment: { ...deployment, ...(managedRuntime ? { state: status, available } : {}) }, builds: Array.isArray(item.Builds || item.builds) ? (item.Builds || item.builds) : [],
+    deployment: { ...deployment, ...(managedRuntime ? { state: status, available, observedVersionId } : {}) }, builds: Array.isArray(item.Builds || item.builds) ? (item.Builds || item.builds) : [],
     managedRuntime,
     source: managedRuntime ? 'agentengine-managed-runtime' : 'agentengine-server',
   };
@@ -194,7 +197,7 @@ export function createAicpResourceClient({ origin, trafficSource = 'agentkit', .
  */
 export function createAgentEngineDeploymentClient(options) {
   const { action, inspectIdentity } = createClient(options, new Set([
-    'CreateAgentProduct', 'UploadCode', 'GetPresignedUrl', 'GetAgent', 'UpdateAgent',
+    'CreateAgentProduct', 'UploadCode', 'GetPresignedUrl', 'GetAgent', 'UpdateAgent', 'RollbackVersion',
     'ListInstances', 'GetAgentLogs', 'DeleteAgent', 'GetClientBootstrapConfig', 'ListAgents',
     'ListAgentSchedules', 'GetAgentSchedule', 'ListAgentScheduleOccurrences',
     'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule',
@@ -220,6 +223,7 @@ export function createAgentEngineDeploymentClient(options) {
       return {
         get: (payload, request) => scoped('GetAgent', payload, request),
         update: (payload, request) => scoped('UpdateAgent', payload, request),
+        rollbackVersion: (payload, request) => scoped('RollbackVersion', payload, request),
         instances: (payload, request) => scoped('ListInstances', payload, request),
         logs: (payload, request) => scoped('GetAgentLogs', payload, request),
         schedules: {
@@ -369,7 +373,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       const url = new URL(kop ? `/?Action=${name}&Version=${apiVersion}` : `/agentengine/api/v1/${name}`, requestBase);
       if (kop) {
         if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在模型与凭证中配置云端 AK/SK');
-        if (deploymentIdentity && ['CreateAgentProduct', 'UpdateAgent', 'DeleteAgent', 'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule'].includes(name)) {
+        if (deploymentIdentity && ['CreateAgentProduct', 'UpdateAgent', 'RollbackVersion', 'DeleteAgent', 'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule'].includes(name)) {
           const identity = await deploymentIdentity.resolve({ ...values, cloudServerUrl: values.cloudServerUrl || serverUrl }, { signal });
           if ((name === 'CreateAgentProduct' || name.includes('Schedule')) && identity.kind !== 'subaccount') {
             throw new AgentEngineError('CLOUD_SUBACCOUNT_REQUIRED', '云端创建需要已核验的子账号 AK/SK；不会使用主账号创建资源');
@@ -440,6 +444,12 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
             { status: response.status, requestId: String(envelope.RequestId || ''), action: name });
         }
         const status = !response.ok ? response.status : Number(envelope?.Code) || 502;
+        if ((name === 'RollbackVersion' || (name === 'UpdateAgent' && payload.DeploymentType === 'ManagedRuntime'))
+          && payload.ExpectedVersionId && status === 409
+          && [envelope.Data?.Error?.Code, envelope.Error?.Code, envelope.ResponseMetadata?.Error?.Code].includes('VERSION_CONFLICT')) {
+          throw new AgentEngineError('DEPLOYMENT_PREVIEW_STALE', '云端运行版本已变化，请重新检查部署',
+            { status, requestId: String(envelope.RequestId || ''), action: name });
+        }
         if (name === 'UpdateAgent' && status === KSXC_ORIGIN_CHANGE_FAILURE.status
           && [envelope?.ReasonCode, envelope?.Message, envelope?.Error?.Code].includes(KSXC_ORIGIN_CHANGE_FAILURE.code)) {
           const { code, message } = KSXC_ORIGIN_CHANGE_FAILURE;

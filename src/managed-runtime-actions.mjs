@@ -10,6 +10,14 @@ import { businessInvocationId, normalizeBusinessInvocation } from './providers/b
 
 const BUSINESS_USER_INPUT = '__agentkit_business_user_id';
 const BUSINESS_SESSION_INPUT = '__agentkit_business_session_id';
+const TURN_STATUS_CONTRACT = 'agentengine.dsh-session-turn-status/v1';
+const MAX_TURN_STATUS_SESSIONS = 50;
+const MAX_TURN_STATUS_JOURNAL_BYTES = 256 * 1024;
+const MAX_TURN_STATUS_JOURNAL_EVENTS = 2048;
+const terminalTurnStatuses = new Map([
+  ['completed', 'completed'], ['aborted', 'cancelled'], ['blocked', 'failed'], ['error', 'failed'],
+  ['max-tokens', 'failed'], ['interrupted', 'failed'],
+]);
 
 /** Accept the Responses compatibility input for one approval decision. */
 function approvalResponseItem(value) {
@@ -187,6 +195,59 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
         invocationId: registry.invocationId, signal });
     } finally { observation[Symbol.dispose](); }
   }
+  async function latestPersistedTurn(record, signal) {
+    const nativeId = record.nativeSessionId;
+    const snapshot = await persistence.stat(nativeId, { signal });
+    if (snapshot?.header.id !== nativeId || new Date(snapshot.header.createdAt).toISOString() !== record.nativeCreatedAt) return;
+    // Native JSONL decodes the physical journal before returning a slice. This
+    // list hint only reads small, current journals and never opens a migration.
+    if (snapshot.formatStatus !== 'current' || !Number.isSafeInteger(snapshot.sizeBytes)
+      || snapshot.sizeBytes < 1 || snapshot.sizeBytes > MAX_TURN_STATUS_JOURNAL_BYTES) return null;
+    const handle = await persistence.open(nativeId, 'read', { signal });
+    try {
+      if (handle.header.id !== nativeId || new Date(handle.header.createdAt).toISOString() !== record.nativeCreatedAt) return;
+      const { events } = await handle.read(0, MAX_TURN_STATUS_JOURNAL_EVENTS + 1, { signal });
+      if (events.length > MAX_TURN_STATUS_JOURNAL_EVENTS) return null;
+      const start = events.findLastIndex(event => event.type === 'turn/start');
+      if (start < (handle.inheritedEventCount ?? 0)) return null;
+      const turnNumber = events[start].data?.turn;
+      const turn = events.slice(start + 1);
+      const end = turn.findIndex(event => event.type === 'turn/end');
+      if (end < 0 || turn.findLastIndex(event => event.type === 'turn/end') !== end
+        || !Number.isSafeInteger(turnNumber) || turn[end].data?.turn !== turnNumber) return null;
+      const status = terminalTurnStatuses.get(turn[end].data?.reason?.kind);
+      const user = turn.slice(0, end).find(event => event.type === 'user/message' && event.data?.source?.rpcId);
+      if (!status || !user || !Number.isSafeInteger(turn[end].time)) return null;
+      try {
+        const invocation = await registry.invocationId(nativeId, user.data.source.rpcId);
+        // A newer accepted native event may still be in the live write buffer.
+        // Keep the hint unknown while the physical journal trails that prefix.
+        if (sessions.get(nativeId)?.seq > events.length) return null;
+        return { InvocationId: invocation, Status: status, UpdatedAt: new Date(turn[end].time).toISOString() };
+      } catch { return null; }
+    } finally { await handle.close(); }
+  }
+  async function listSessionTurnStatuses(request, owner, signal) {
+    if (runtime.identity.runtimeName !== 'dsh-native') throw runtimeError('RUNTIME_ACTION_UNSUPPORTED', 404);
+    if (request.AgentId !== runtime.identity.agentId) throw runtimeError('RUNTIME_AGENT_NOT_FOUND', 404);
+    const ids = request.TurnStatusSessionIds;
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_TURN_STATUS_SESSIONS
+      || ids.some(id => !managedSessionKey(id)) || new Set(ids).size !== ids.length) {
+      throw runtimeError('RUNTIME_ACTION_INPUT_UNSUPPORTED');
+    }
+    const results = [];
+    for (const id of ids) {
+      signal?.throwIfAborted();
+      const current = await registry.serial(id, async () => {
+        const record = await registry.read(id);
+        if (record?.owner !== owner.digest || record.phase !== 'ready' || retiring.has(record.nativeSessionId)) return;
+        try { return await latestPersistedTurn(record, signal); }
+        catch { signal?.throwIfAborted(); }
+      });
+      if (current !== undefined) results.push({ SessionId: id, LatestTurn: current });
+    }
+    return { Contract: TURN_STATUS_CONTRACT, AgentId: runtime.identity.agentId, Sessions: results };
+  }
   return {
     setRunControl: value => { cancelSession = value.cancelSession; cancelRun = value.cancelRun; },
     async parseResponses(payload, headers, responses, signal, { runAgent = false, directResponses = false } = {}) {
@@ -292,6 +353,14 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
     },
     async dispatch(action, request, headers, responses, signal) {
       const caller = principal(headers, request);
+      // Internal bulk summary over the existing Runtime Gateway action. It
+      // cannot be combined with normal ListSessionEvents history parameters.
+      if (action === 'ListSessionEvents' && Object.hasOwn(request, 'TurnStatusSessionIds')) {
+        if (Object.keys(request).some(key => !['AgentId', 'UserId', 'TurnStatusSessionIds'].includes(key))) {
+          throw runtimeError('RUNTIME_ACTION_INPUT_UNSUPPORTED');
+        }
+        return listSessionTurnStatuses(request, caller, signal);
+      }
       const fields = {
         GetAgentUiBootstrap: ['Name', 'SessionId'], ListAgentModels: ['Name'], CreateSession: ['SessionId'],
         GetSession: ['SessionId'], DeleteSession: ['SessionId'], ListSessions: ['Page', 'PageSize'],

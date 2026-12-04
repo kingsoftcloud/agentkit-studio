@@ -104,7 +104,8 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
     try {
       response = await fetchImpl(`${endpoint}/v1/responses`, { method: 'POST', headers, body: JSON.stringify(request), redirect: 'error', signal: options.signal });
       if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream')) {
-        throw portableError(response.status === 401 ? 'DEPLOYMENT_ACCESS_REJECTED' : 'DEPLOYMENT_RUN_FAILED', `云端对话请求未成功（HTTP ${response.status}），请在运行中心核对访问配置与日志`);
+        throw portableError(response.status === 401 ? 'DEPLOYMENT_ACCESS_REJECTED' : 'DEPLOYMENT_RUN_FAILED',
+          `云端对话请求未成功（HTTP ${response.status}），请在该智能体详情的「云端 Agent」下查看运行状态`);
       }
       yield* cloudFrames(response.body, options.signal, { onEvent });
     } catch (error) {

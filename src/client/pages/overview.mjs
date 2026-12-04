@@ -97,7 +97,8 @@ export function createOverviewPage({
     }).slice(0, 5);
     const agentNames = new Map((connection.agentItems || []).map(agent => [agentIdentity(agent), agent?.metadata?.name || agent?.name || agentIdentity(agent)]));
     const recentTraces = (connection.traces || []).slice(0, 5);
-    const upcomingSchedules = (connection.schedules || []).filter(task => task?.enabled !== false && task?.nextRunAt)
+    const localSchedules = connection.schedules || [];
+    const upcomingSchedules = localSchedules.filter(task => task?.enabled !== false && task?.nextRunAt)
       .sort((a, b) => String(a.nextRunAt).localeCompare(String(b.nextRunAt))).slice(0, 4);
     const runTotal = connection.traceOverview?.total ?? connection.traceOverview?.totalRuns;
     const successRate = connection.traceOverview?.successRate;
@@ -175,14 +176,15 @@ export function createOverviewPage({
               h('button', { type: 'button', className: 'studio-overview-row-action', disabled: Boolean(bindingAgent), onClick: () => void bindAgent(agent) }, bindingAgent === id ? '绑定中…' : '对话'));
           })) : h('div', { className: 'studio-overview-compact-empty' }, connection.agents ? 'Agent 列表暂未读取，请在智能体页查看。' : '还没有 Agent，从一次对话开始吧。')),
         h('section', { className: 'studio-overview-panel studio-overview-health' },
-          h('div', { className: 'studio-overview-panel-heading' }, h('div', null, h('h2', null, '工作区状态'), h('p', null, '运行前的关键配置检查'))),
+          h('div', { className: 'studio-overview-panel-heading' }, h('div', null, h('h2', null, '工作区状态'), h('p', null, '运行前的关键配置检查')),
+            onNavigate ? h('button', { type: 'button', className: 'studio-overview-link', onClick: () => onNavigate('operations') }, '运行工具', h('span', { 'aria-hidden': 'true' }, ' →')) : null),
           h('div', { className: 'studio-overview-health-list' },
             h('div', { className: 'studio-overview-health-row' }, h('span', null, 'Host 连接'), h('span', { className: 'studio-st', 'data-tone': hostReady ? 'ok' : 'err' }, hostReady ? '连接正常' : '未连接')),
             h('div', { className: 'studio-overview-health-row' }, h('span', null, '模型配置'),
               configurationNeeded ? h('button', { type: 'button', className: 'studio-overview-health-action', onClick: () => window.dispatchEvent(new CustomEvent('agentkit-studio:open-settings')) }, !credential.configured ? '缺凭证 · 去配置' : '无可用模型 · 去配置') : h('span', { className: 'studio-st', 'data-tone': credential.status === 'loading' ? 'neutral' : 'ok' }, credential.status === 'loading' ? '检查中' : '已配置')),
             h('div', { className: 'studio-overview-health-row' }, h('span', null, '运行目标'), h('span', { className: 'studio-st', 'data-tone': connection.runtimes || connection.runtimes === null ? 'ok' : 'warn' }, connection.runtimes === null ? '由 DSH 管理' : `${connection.runtimes || 0} 个可用`))),
           h('details', { className: 'studio-start-checks' }, h('summary', null, '查看启动检查', h('span', { 'aria-hidden': 'true' }, '›')), h(StartChecks)))) : null,
-      hostReady && !onboarding ? h('div', { className: 'studio-overview-grid studio-overview-grid-secondary' },
+      hostReady && (!onboarding || localSchedules.length > 0) ? h('div', { className: 'studio-overview-grid studio-overview-grid-secondary' },
         h('section', { className: 'studio-overview-panel' },
           h('div', { className: 'studio-overview-panel-heading' }, h('div', null, h('h2', null, '最近运行'), h('p', null, connection.activityError || '近 24 小时的 Agent 运行记录')), h('span', { className: 'studio-overview-panel-badge' }, '24h')),
           recentTraces.length ? h('div', { className: 'studio-overview-activity-list' }, recentTraces.map((trace, index) => {
@@ -195,14 +197,16 @@ export function createOverviewPage({
               h('span', { className: 'studio-st', 'data-tone': tone }, statusLabel));
           })) : h('div', { className: 'studio-overview-compact-empty' }, connection.activityError ? '运行记录暂时无法读取。' : '近 24 小时还没有运行记录。')),
         h('section', { className: 'studio-overview-panel' },
-          h('div', { className: 'studio-overview-panel-heading' }, h('div', null, h('h2', null, '待执行自动化'), h('p', null, '接下来按计划执行的本地任务')), h('span', { className: 'studio-overview-panel-badge' }, `${upcomingSchedules.length} 项`)),
+          h('div', { className: 'studio-overview-panel-heading' }, h('div', null, h('h2', null, '本地 Agent 计划'), h('p', null, '接下来按计划执行的本地任务')),
+            localSchedules.length && onNavigate ? h('button', { type: 'button', className: 'studio-overview-link', onClick: () => onNavigate('schedules') }, '管理本地计划', h('span', { 'aria-hidden': 'true' }, ' →'))
+              : h('span', { className: 'studio-overview-panel-badge' }, `${upcomingSchedules.length} 项`)),
           upcomingSchedules.length ? h('div', { className: 'studio-overview-activity-list' }, upcomingSchedules.map(task => {
             const taskAgentId = String(task?.target?.agentId || '');
             return h('article', { key: task.taskId, className: 'studio-overview-activity-row' },
               h('span', { className: 'studio-overview-activity-icon', 'aria-hidden': 'true' }, '◷'),
               h('div', { className: 'studio-overview-row-main' }, h('strong', null, task.displayName || task.taskId), h('div', { className: 'studio-overview-row-meta' }, agentNames.get(taskAgentId) || taskAgentId || '未绑定 Agent')),
               h('time', { className: 'studio-overview-schedule-time', dateTime: task.nextRunAt }, formatDate(task.nextRunAt)));
-          })) : h('div', { className: 'studio-overview-compact-empty' }, '暂无待执行任务，可以在运行中心创建自动化。'))) : null);
+          })) : h('div', { className: 'studio-overview-compact-empty' }, '暂无待执行任务。'))) : null);
   }
   return OverviewPage;
 }

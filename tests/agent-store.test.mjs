@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAgentStore, normalizeAgentBindings } from '../src/agent-store.mjs';
@@ -71,20 +71,26 @@ test('Agent Store normalizes legacy records on read and persists the normalized 
   const root = await mkdtemp(join(tmpdir(), 'agentkit-store-'));
   try {
     const agentId = 'ar-local-aaaaaaaaaaaaaaaa';
-    await writeFile(join(root, `${agentId}.json`), JSON.stringify({
+    const revisionDir = join(root, 'revisions', agentId);
+    const original = JSON.stringify({
       metadata: { id: agentId, name: 'legacy', revision: 1 },
       spec: { runtime: { type: 'dsh-native' }, bindings: { skills: [cloudSkillSpace] } },
       bindings: { skills: [cloudSkillSpace] },
-    }));
+    });
+    await mkdir(revisionDir, { recursive: true });
+    await writeFile(join(root, `${agentId}.json`), original);
+    await writeFile(join(revisionDir, '1.json'), original);
     const store = createAgentStore({ storeDir: root });
     const read = await store.get(agentId);
     assert.equal(read.spec.bindings.skills.length, 0);
     assert.equal(read.spec.bindings.plugins[0].config.binding.resource.id, cloudSkillSpace);
+    assert.deepEqual(await store.captureRevision(read), read);
     const updated = await store.update(agentId, { description: 'migrated' });
     assert.equal(updated.bindings.plugins[0].config.binding.resource.kind, 'skill-space');
-    const persisted = JSON.parse(await (await import('node:fs/promises')).readFile(join(root, `${agentId}.json`), 'utf8'));
+    const persisted = JSON.parse(await readFile(join(root, `${agentId}.json`), 'utf8'));
     assert.equal(persisted.bindings.skills.length, 0);
     assert.equal(persisted.bindings.plugins[0].config.binding.resource.id, cloudSkillSpace);
+    assert.equal(await readFile(join(revisionDir, '1.json'), 'utf8'), original);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

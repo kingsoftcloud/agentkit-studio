@@ -43,6 +43,11 @@ test('legacy scheduler and disabled cloud service cannot silently create or run 
   assert.equal((await service.execute('list')).availability.triggerActive, false);
   await assert.rejects(service.execute('create', { agentId: 'ar-cloud', spec: {} }), { code: 'CLOUD_SCHEDULE_RUNTIME_UNSUPPORTED' });
   availability.Enabled = false;
+  availability.RuntimeContracts = 'agentkit.responses/v1';
+  const blocked = await service.execute('list', { agentId: 'ar-cloud' });
+  assert.deepEqual(blocked.warnings, ['云端调度服务未启用', '云端调度服务尚未声明支持 Studio 运行时']);
+  assert.equal(blocked.availability.catalogReadable, true);
+  assert.deepEqual(blocked.availability.readyAgentIds, []);
   await assert.rejects(service.execute('run', { agentId: 'ar-cloud', taskId: 'task-1' }), { code: 'CLOUD_SCHEDULER_DISABLED' });
   await service.execute('delete', { agentId: 'ar-cloud', taskId: 'task-1' });
   assert.deepEqual(writes, [['delete', 'task-1']], 'cleanup is still available when scheduler is down');

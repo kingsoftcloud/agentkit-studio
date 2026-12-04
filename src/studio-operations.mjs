@@ -150,7 +150,15 @@ export function createOperationManager({ storeDir, clock = Date.now } = {}) {
       });
     };
     try {
-      const result = await runner(operationId);
+      const result = await runner(operationId, progress => withLock(operationId, async () => {
+        const record = await read(operationId);
+        if (record?.operation.status !== 'running') return;
+        const at = new Date(clock()).toISOString();
+        record.operation.progress = progress;
+        record.operation.updatedAt = at;
+        record.events.push({ at, type: 'operation.progress', data: progress });
+        await write(record);
+      }));
       await finish('succeeded', 'operation.succeeded', { summary: String(result && typeof result === 'object' ? (result.summary || result.buildId || result.id || '') : String(result ?? '')) }, result ?? null);
     } catch (error) {
       const failure = { code: String(error?.code || 'OPERATION_FAILED'), message: String(error?.message || error).slice(0, 400) };

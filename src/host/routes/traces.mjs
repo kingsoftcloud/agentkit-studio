@@ -1,15 +1,30 @@
+import { createCloudObservability } from '../services/cloud-observability.mjs';
+import { createCloudTurnDiagnosis } from '../services/cloud-turn-diagnosis.mjs';
+
 /** traces operations; authentication and lifetime belong to the dispatcher. */
-export function createTraceRoutes({ studioObservabilityPromise, serverClientPromise }) {
+export function createTraceRoutes({ studioObservabilityPromise, serverClientPromise, models, diagnosisFetch }) {
+    const diagnoseTurn = createCloudTurnDiagnosis({ models, fetchImpl: diagnosisFetch });
+    const cloud = createCloudObservability({ serverClientPromise, diagnoseTurn });
     return async (endpoint, payload, signal) => {
-        const serverClient = await serverClientPromise;
+        const diagnosis = endpoint === 'traces/cloud-turn-diagnosis';
+        const cloudHistory = endpoint === 'traces/cloud-sessions' || endpoint === 'traces/cloud-turns' || diagnosis;
         try {
+            if (endpoint === 'traces/cloud-turn-diagnosis') {
+                return { ok: true, value: await cloud.diagnosis(payload, signal) };
+            }
+            if (cloudHistory) {
+                const read = endpoint === 'traces/cloud-sessions' ? cloud.sessions : cloud.turns;
+                return { ok: true, value: await read(payload, signal) };
+            }
             if (endpoint.startsWith('traces/')) {
                 const observability = await studioObservabilityPromise;
                 if (!observability)
                     return { ok: false, error: { code: 'OBSERVABILITY_UNAVAILABLE', message: '观测模块未初始化', details: {} } };
                 if (endpoint === 'traces/overview') {
                     const local = await observability.overview(payload || {});
+                    if (payload?.executionLocation) return { ok: true, value: local };
                     try {
+                        const serverClient = await serverClientPromise;
                         const cloud = await serverClient.getObservabilityOverview({ range: payload?.range || '24h' }, { signal });
                         const summary = cloud?.Summary || {};
                         return { ok: true, value: { ...local, cloud: { sessionCount: summary.SessionCount, tokenCount: summary.TokenCount, agentRuntimeCount: summary.AgentRuntimeCount, errorCount: summary.ErrorCount, errorRate: summary.ErrorRate } } };
@@ -27,6 +42,14 @@ export function createTraceRoutes({ studioObservabilityPromise, serverClientProm
             }
         }
         catch (error) {
+            if (cloudHistory) {
+                signal?.throwIfAborted();
+                return { ok: false, error: {
+                    code: error?.code || 'CLOUD_OBSERVATION_UNAVAILABLE',
+                    message: diagnosis && error?.code?.startsWith('CLOUD_TURN_DIAGNOSIS_') ? error.message : '暂时无法读取云端观测，请检查连接和当前访问范围',
+                    details: Number.isSafeInteger(error?.status) ? { status: error.status } : {},
+                } };
+            }
             return { ok: false, error: { code: error?.code || 'STUDIO_LOCAL_FAILED', message: error instanceof Error ? error.message : String(error), details: error?.details || {} } };
         }
     };

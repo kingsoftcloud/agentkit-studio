@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCloudAgentUpdate, createAgentEngineClient, AgentEngineError } from '../src/server-client.mjs';
+import { buildCloudAgentUpdate, createAgentEngineClient, createAgentEngineDeploymentClient, AgentEngineError } from '../src/server-client.mjs';
 import { createCloudEndpointPolicy } from '../src/cloud-endpoints.mjs';
 
 function configuration(values) { return { resolve: async () => ({ values, sources: {} }) }; }
@@ -127,6 +127,59 @@ test('inner-account denial uses the official default KOP fallback without runtim
   });
   await assert.rejects(() => client.listAgents(), { code: 'SERVER_ACTION_FAILED' });
   assert.deepEqual(urls, [defaults.publicKop.origin, defaults.innerKop.origin]);
+});
+
+test('UpdateAgent maps only a structured ManagedRuntime version rejection to a stale deployment preview', async () => {
+  const conflict = { Code: 'VERSION_CONFLICT', Message: 'private upstream detail' };
+  const cases = [
+    { status: 409, error: { Data: { Error: conflict, CurrentVersionId: 'new-version' } }, code: 'DEPLOYMENT_PREVIEW_STALE' },
+    { status: 200, error: { Error: conflict }, code: 'DEPLOYMENT_PREVIEW_STALE' },
+    { status: 409, error: { Message: 'VERSION_CONFLICT' }, code: 'SERVER_ACTION_FAILED' },
+    { status: 409, error: { Data: { Error: { ...conflict, Code: 'AGENT_LIFECYCLE_BUSY' } } }, code: 'SERVER_ACTION_FAILED' },
+  ];
+  for (const { status, error: body, code } of cases) {
+    const client = createAgentEngineDeploymentClient({
+      configuration: configuration({ cloudServerUrl: 'http://127.0.0.1:8789', cloudServiceToken: 'local-token' }),
+      fetchImpl: async () => Response.json({ Code: 409, RequestId: 'update-req', Action: 'UpdateAgent', ...body }, { status }),
+    });
+    await assert.rejects(
+      () => client.forAgent('ar-managed-test').update({ DeploymentType: 'ManagedRuntime', ExpectedVersionId: 'old-version' }),
+      error => error instanceof AgentEngineError
+        && error.code === code && error.status === 409 && error.action === 'UpdateAgent' && error.requestId === 'update-req'
+        && !error.message.includes('private upstream detail'),
+    );
+  }
+});
+
+test('the shared version list is signed and scoped rollback is Host-only', async () => {
+  const calls = [];
+  const agentId = 'ar-version-test';
+  const read = createAgentEngineClient({
+    configuration: configuration({ cloudServerUrl: 'https://aicp.api.ksyun.com', cloudAccessKey: 'AKTEST', cloudSecretKey: 'SKTEST', cloudRegion: 'pre-online' }),
+    fetchImpl: async (url, init) => {
+      assert.equal(url.searchParams.get('Action'), 'ListVersions');
+      assert.match(init.headers.Authorization, /^AWS4-HMAC-SHA256 Credential=AKTEST\//);
+      assert.equal(init.headers['X-KSC-CUSTOM-SOURCE'], 'pre');
+      calls.push(JSON.parse(init.body));
+      return Response.json({ Code: 0, Data: { Versions: [], Page: 2, PageSize: 10, TotalCount: 0 } });
+    },
+  });
+  const { data } = await read.action('ListVersions', { AgentId: agentId, Page: 2, PageSize: 10 });
+  assert.equal(data.Page, 2);
+  assert.deepEqual(calls.map(({ AgentId, Page, PageSize }) => [AgentId, Page, PageSize]), [[agentId, 2, 10]]);
+  await assert.rejects(() => read.action('RollbackVersion', { AgentId: agentId }), { code: 'ACTION_NOT_ALLOWED' });
+
+  const write = createAgentEngineDeploymentClient({
+    configuration: configuration({ cloudServerUrl: 'http://127.0.0.1:8789', cloudServiceToken: 'local-token' }),
+    fetchImpl: async (url, init) => {
+      assert.equal(url.pathname, '/agentengine/api/v1/RollbackVersion');
+      assert.deepEqual(JSON.parse(init.body), { AgentId: agentId, TargetVersionId: 'v1', ExpectedVersionId: 'v2', ClientToken: 'rollback-request' });
+      return Response.json({ Code: 409, Data: { Error: { Code: 'VERSION_CONFLICT' } } });
+    },
+  }).forAgent(agentId);
+  const rollback = { TargetVersionId: 'v1', ExpectedVersionId: 'v2', ClientToken: 'rollback-request' };
+  assert.throws(() => write.rollbackVersion({ ...rollback, AgentId: 'ar-different' }), { code: 'DEPLOYMENT_AGENT_MISMATCH' });
+  await assert.rejects(() => write.rollbackVersion(rollback), { code: 'DEPLOYMENT_PREVIEW_STALE', action: 'RollbackVersion' });
 });
 
 test('runtime endpoint injection rejects malformed origins and the public origin before any request', () => {

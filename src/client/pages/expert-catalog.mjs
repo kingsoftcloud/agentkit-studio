@@ -2,7 +2,7 @@ import { createExpertCatalogPage } from "../../../packages/expert-catalog/src/cl
 import { createCatalogArtwork } from "../../../packages/expert-catalog/src/artwork.mjs";
 import { seed } from "../../../packages/expert-catalog/src/seed.mjs";
 function createExpertPages({ ui, hostRemote, actions, window = globalThis.window, CustomEvent = globalThis.CustomEvent }) {
-  const { React, BRAND, inputStyle, buttonStyle, pagerButtonStyle, Pill, StudioSubnav, AgentCreatePage, AgentWorkspace, McpResourceDialog, EmptyState } = ui;
+  const { React, StudioPageTabs, AgentCreatePage, AgentWorkspace } = ui;
   const { createElement: h, useState, useEffect, useRef } = React;
   const ExpertCatalogPage = createExpertCatalogPage(React, {
     artwork: createCatalogArtwork(React),
@@ -19,9 +19,9 @@ function createExpertPages({ ui, hostRemote, actions, window = globalThis.window
   function StudioAgentHub({ onNavigate }) {
     const [view, setView] = useState(() => {
       try {
-        return window.localStorage.getItem("agentkit-studio:agents-view") === "mine" ? "mine" : "catalog";
+        return window.localStorage.getItem("agentkit-studio:agents-view") === "catalog" ? "catalog" : "mine";
       } catch {
-        return "catalog";
+        return "mine";
       }
     });
     const choose = (next) => {
@@ -38,17 +38,11 @@ function createExpertPages({ ui, hostRemote, actions, window = globalThis.window
       window.addEventListener("agentkit-studio:agent-view", change);
       return () => window.removeEventListener("agentkit-studio:agent-view", change);
     }, []);
-    return h(
-      "div",
-      { className: "studio-template-surface studio-agent-hub", 'data-studio-page-frame': true, style: { height: "100%", overflow: "auto", background: 'var(--dsw-alias-bg-base, #ffffff)' } },
-      h(
-        "div",
-        { "data-studio-drag-region": "true", style: { maxWidth: '960px', margin: '0 auto', padding: '28px clamp(24px, 4vw, 48px) 0' } },
-        h('header', { 'data-studio-header': true, className: 'studio-page-header' }, h('h1', null, '智能体'), h('div', { className: 'studio-page-actions' }, ui.HostStatusPill ? h(ui.HostStatusPill) : null)),
-        h(StudioSubnav, { variant: 'segmented', value: view, onChange: choose, items: [{ id: "mine", label: "\u6211\u7684\u667A\u80FD\u4F53" }, { id: "catalog", label: "\u6A21\u677F\u5E7F\u573A" }] })
-      ),
-      view === "catalog" ? h(ui.StudioTemplateSquare) : h("div", { "data-agentkit-studio": "product-application", style: { maxWidth: '960px', margin: '0 auto', padding: '8px clamp(24px, 4vw, 48px) 48px' } }, h(AgentWorkspace, { onNavigate }))
-    );
+    return h('div', { className: 'studio-template-surface studio-agent-hub' },
+      h('div', { className: 'ak-agent-hub-navigation' },
+        h(StudioPageTabs, { ariaLabel: '智能体页面', value: view, onChange: choose,
+          items: [{ id: 'mine', label: '我的智能体' }, { id: 'catalog', label: '模板广场' }] })),
+      view === 'catalog' ? h(ui.StudioTemplateSquare) : h(AgentWorkspace, { onNavigate }));
   }
   return { ExpertCatalogPage, StudioAgentHub };
 }

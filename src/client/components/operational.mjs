@@ -29,8 +29,8 @@ export function createOperationalComponents({
     return h('div', { 'data-studio-pager': 'true', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '10px', padding: '4px 0', color: BRAND.inkMuted, fontSize: '11px' } },
       h('span', null, total ? `${page * pageSize + 1}–${Math.min(total, (page + 1) * pageSize)} / ${total}` : '0 条'),
       h('div', { style: { display: 'flex', gap: '6px', flexShrink: 0 } },
-        h('button', { type: 'button', 'aria-label': '运行中心上一页', disabled: page <= 0, onClick: () => onChange(Math.max(0, page - 1)), style: pagerButtonStyle(page <= 0) }, '上一页'),
-        h('button', { type: 'button', 'aria-label': '运行中心下一页', disabled: page >= pageCount - 1, onClick: () => onChange(Math.min(pageCount - 1, page + 1)), style: pagerButtonStyle(page >= pageCount - 1) }, '下一页')));
+        h('button', { type: 'button', disabled: page <= 0, onClick: () => onChange(Math.max(0, page - 1)), style: pagerButtonStyle(page <= 0) }, '上一页'),
+        h('button', { type: 'button', disabled: page >= pageCount - 1, onClick: () => onChange(Math.min(pageCount - 1, page + 1)), style: pagerButtonStyle(page >= pageCount - 1) }, '下一页')));
   }
 
   function OperationalToolbar({ children, onRefresh, busy }) {

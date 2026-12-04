@@ -197,8 +197,7 @@ async function createConversation() {
   await page.getByRole('button', { name: /^(智能体|Agents)$/ }).first().click();
   const local = page.getByRole('button', { name: '我的智能体', exact: true });
   if (await local.isVisible()) await local.click();
-  await page.getByRole('button', { name: '更多创建方式', exact: true }).click({ timeout: 30000 });
-  await page.getByRole('menuitem', { name: '手动配置', exact: true }).click({ timeout: 30000 });
+  await page.getByRole('button', { name: '手动创建 Agent', exact: true }).click({ timeout: 30000 });
   await page.getByLabel('Agent ID', { exact: true }).fill('harness-qualification-agent');
   await page.getByLabel('名称', { exact: true }).fill('Harness qualification Agent');
   await page.locator('[role=radio][data-runtime=harness]').click({ timeout: 30000 });
@@ -214,8 +213,8 @@ async function createConversation() {
   await next.click();
   await page.getByRole('button', { name: '创建 Agent', exact: true }).click();
   const card = page.locator('[data-studio-agent-card]').filter({ hasText: 'Harness qualification Agent' });
-  await card.hover({ timeout: 30000 });
-  await card.getByRole('button', { name: '对话', exact: true }).click();
+  await card.click({ timeout: 30000 });
+  await page.getByRole('button', { name: '对话 · 本地 Agent', exact: true }).click();
   const choice = page.getByRole('combobox', { name: 'StarOrigin Harness 工作区' });
   const composer = page.locator('[contenteditable="true"]').first();
   await expect(choice.or(composer)).toBeVisible({ timeout: 40000 });
