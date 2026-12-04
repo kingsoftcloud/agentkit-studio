@@ -3,12 +3,14 @@ import { createHash, createHmac } from 'node:crypto';
 import { open } from 'node:fs/promises';
 
 const MIN_PART = 5 * 1024 * 1024;
+// Keep each request small enough for cross-region release runners.
+const DEFAULT_PART = 8 * 1024 * 1024;
 const escapeXml = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
 const decodeXml = value => value.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&amp;', '&');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export async function uploadKs3Multipart({ url, bucket, accessKey, secretKey, objectKey, path, size, contentType,
-  fetchImpl = fetch, now = () => new Date(), onProgress = () => {}, partSize = 50 * 1024 * 1024,
+  fetchImpl = fetch, now = () => new Date(), onProgress = () => {}, partSize = DEFAULT_PART,
   concurrency = 4, timeoutMs = 900_000 }) {
   if (!Number.isSafeInteger(partSize) || partSize < MIN_PART || !Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) {
     throw new Error('invalid KS3 multipart limits');
@@ -41,7 +43,9 @@ export async function uploadKs3Multipart({ url, bucket, accessKey, secretKey, ob
           const details = [code, /^[A-Za-z0-9._-]{1,128}$/u.test(requestId ?? '') ? `request ID ${requestId}` : null]
             .filter(Boolean).join(', ');
           error = new Error(`KS3 multipart ${method} failed: ${response.status}${details ? ` (${details})` : ''} ${objectKey}`);
-          error.retryable = response.status === 429 || response.status >= 500;
+          // A retry replaces the same part with the same bytes and checksum.
+          error.retryable = (method === 'PUT' && response.status === 408)
+            || response.status === 429 || response.status >= 500;
         } else {
           return { response, text };
         }
