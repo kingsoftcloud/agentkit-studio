@@ -180,8 +180,10 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
           Avatar({ agent, size: 36 }),
           h('span', null, h('strong', null, metadata.name || id), h('span', { className: 'ak-agent-byline' }, id)))),
         h('td', null, h('div', { className: 'ak-agent-row-status' },
-          h('span', { 'data-studio-agent-cloud-status': cloud === '状态未知' ? 'unknown' : row.cloudStatus, 'data-tone': cloudTone }, h('span', null, '云端'), cloud),
-          h('span', { 'data-tone': local ? 'accent' : 'neutral' }, h('span', null, '本地'), local ? (local.revision ? `定义 r${local.revision}` : '有本地定义') : '—'))),
+          h('span', { 'data-studio-agent-cloud-status': cloud === '状态未知' ? 'unknown' : row.cloudStatus, 'data-tone': cloudTone },
+            h('span', null, '云端'), h('span', { className: 'ak-agent-status-value' }, cloud)),
+          h('span', { 'data-tone': local ? 'accent' : 'neutral' },
+            h('span', null, '本地'), h('span', { className: 'ak-agent-status-value' }, local ? (local.revision ? `定义 r${local.revision}` : '有本地定义') : '—')))),
         h('td', { className: 'ak-agent-owner' }, owner || '—'),
         h('td', { className: 'ak-agent-updated' }, date ? h('time', { dateTime: date.toISOString(), title: date.toLocaleString('zh-CN') }, listDateFormat.format(date)) : '—'));
     };
@@ -192,9 +194,9 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     const emptyTitle = warnings.length ? '当前没有可显示的 Agent' : filtered ? '没有匹配的 Agent' : '还没有 Agent';
     const emptyAction = warnings.length ? Button({ onClick: () => void load(true) }, '重试') : filtered ? Button({ onClick: clear }, '清除搜索和筛选') : null;
 
-    return h('div', { className: 'ak-agents-list' },
+    return h('div', { className: 'ak-agents-list ak-agent-directory-page' },
       visible ? h(HeaderAction, null,
-        h('div', { className: 'studio-page-actions' },
+        h('div', { className: 'studio-page-actions ak-agent-list-actions' },
           Button({ variant: 'primary', disabled: !current, onClick: onSmartCreate }, '智能创建 Agent'),
           Button({ variant: 'outline', disabled: !current, onClick: onManualCreate }, '手动创建 Agent'),
           h(Menu, { open: menuOpen, portal: true, compact: true, align: 'end', onClose: () => setMenuOpen(false),
@@ -222,10 +224,10 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         ready && total > 0 ? h('div', { className: 'studio-list-footer ak-agent-directory-pager', 'data-studio-pager': 'true' },
           h('span', null, `${total} 个 Agent`),
           h('div', null,
-            h('select', { className: 'af-select studio-pick-quiet', value: String(pageSize), onChange: event => { setPageSize(Number(event.target.value)); setPage(1); }, 'aria-label': '每页显示数量' },
+            h('select', { className: 'af-select ak-agent-page-size', value: String(pageSize), onChange: event => { setPageSize(Number(event.target.value)); setPage(1); }, 'aria-label': '每页显示数量' },
               [10, 20, 50].map(size => h('option', { value: size, key: size }, `每页 ${size} 条`))),
             Button({ size: 'sm', 'aria-label': 'Agent 上一页', disabled: page <= 1, onClick: () => setPage(page - 1) }, '‹'),
-            h('span', null, `${page}/${pageCount}`),
+            h('span', { className: 'ak-agent-page-current', 'aria-current': 'page' }, `${page}/${pageCount}`),
             Button({ size: 'sm', 'aria-label': 'Agent 下一页', disabled: page >= pageCount, onClick: () => setPage(page + 1) }, '›'))) : null));
   }
 
