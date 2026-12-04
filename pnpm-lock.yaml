@@ -75,14 +75,14 @@ importers:
         specifier: 3.4.1
         version: 3.4.1
       '@kingsoftcloud/agentkit-harness-core':
-        specifier: 0.0.46
-        version: 0.0.46
+        specifier: 0.0.47
+        version: 0.0.47
       '@kingsoftcloud/agentkit-harness-node':
-        specifier: 0.0.46
-        version: 0.0.46
+        specifier: 0.0.47
+        version: 0.0.47
       '@kingsoftcloud/agentkit-harness-ui':
-        specifier: 0.0.46
-        version: 0.0.46(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 0.0.47
+        version: 0.0.47(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@playwright/test':
         specifier: 1.58.2
         version: 1.58.2
@@ -544,17 +544,17 @@ packages:
     resolution: {integrity: sha512-hloP58zRVCRSpgDxmqCWJNlizAlUgJFqG2ypq79DCvyv9tHjRYMDOcPFjzfl/A1/YxDvRCZz8wvZvmapQnKwFQ==}
     engines: {node: '>=12'}
 
-  '@kingsoftcloud/agentkit-harness-core@0.0.46':
-    resolution: {integrity: sha512-BbSPcfMRDtKMHqtDGirFc6miuWztQApVFJQRBEuOcErpm5C4/ofrnbIZzGErxLbl3TpqWHkHzV4FEEXbnLiJxA==}
+  '@kingsoftcloud/agentkit-harness-core@0.0.47':
+    resolution: {integrity: sha512-Dsvs2zEuiOzVHIF8MLJY9t5OxwlotXwLc43FCJwrXWJTBI1Nb6P/cqeSr3j8L2PzWC6WlHsL3b79UQhMxpbhcw==}
     engines: {node: '>=22.19.0'}
 
-  '@kingsoftcloud/agentkit-harness-node@0.0.46':
-    resolution: {integrity: sha512-EPjEVcDJ55XL1ssgJMkHMA2b+FqMa7b/D6Sbeh5+sb6rwq1jnepbvUeRTzYM/568lhAoGqZ8+bvPAbsBZ+hQlw==}
+  '@kingsoftcloud/agentkit-harness-node@0.0.47':
+    resolution: {integrity: sha512-bc0fzpE3jo/W8hTcr66Dc0sY84dFCmDLQmxd7mjfL+hF4XwVT39t3qfRfvA2a8SV+L+GVx7Vpa2bhupCq8/qRg==}
     engines: {node: '>=22.19.0'}
     hasBin: true
 
-  '@kingsoftcloud/agentkit-harness-ui@0.0.46':
-    resolution: {integrity: sha512-NSGe/9ijiyg3wOArVpRuncpBLRdslmmDDVDyHNQb+1BjCRsw7u7d5H1X0Lqb2ubIndrBuAsIVI54tvQnK3olYQ==}
+  '@kingsoftcloud/agentkit-harness-ui@0.0.47':
+    resolution: {integrity: sha512-Qj+yrpdP7eVZmc2QTiED/LidBEW6uqbmBVRgO8GDY5bEgDmnBeo/VziG3cvH1/s+h5dlcRiNR1RrfHepohxkxQ==}
     engines: {node: '>=22'}
     peerDependencies:
       react: '>=18'
@@ -1704,24 +1704,24 @@ snapshots:
     dependencies:
       jsbi: 4.3.2
 
-  '@kingsoftcloud/agentkit-harness-core@0.0.46':
+  '@kingsoftcloud/agentkit-harness-core@0.0.47':
     dependencies:
       ajv: 8.20.0
       ajv-draft-04: 1.0.0(ajv@8.20.0)
       ajv-formats: 3.0.1(ajv@8.20.0)
 
-  '@kingsoftcloud/agentkit-harness-node@0.0.46':
+  '@kingsoftcloud/agentkit-harness-node@0.0.47':
     dependencies:
       '@astral-sh/ruff-wasm-nodejs': 0.16.8
-      '@kingsoftcloud/agentkit-harness-core': 0.0.46
+      '@kingsoftcloud/agentkit-harness-core': 0.0.47
       diff: 9.0.0
       parse5: 7.3.0
       playwright-core: 1.58.2
       pngjs: 7.0.0
 
-  '@kingsoftcloud/agentkit-harness-ui@0.0.46(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@kingsoftcloud/agentkit-harness-ui@0.0.47(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@kingsoftcloud/agentkit-harness-core': 0.0.46
+      '@kingsoftcloud/agentkit-harness-core': 0.0.47
     optionalDependencies:
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
