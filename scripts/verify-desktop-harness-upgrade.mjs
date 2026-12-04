@@ -195,8 +195,8 @@ async function createConversation() {
   }
   await expect(picker).toHaveText(title, { timeout: 30000 });
   await page.getByRole('button', { name: /^(智能体|Agents)$/ }).first().click();
-  const local = page.getByRole('button', { name: '我的智能体', exact: true });
-  if (await local.isVisible()) await local.click();
+  const agentTabs = page.getByRole('tablist', { name: '智能体页面', exact: true });
+  await agentTabs.getByRole('tab', { name: '我的智能体', exact: true }).click();
   await page.getByRole('button', { name: '手动创建 Agent', exact: true }).click({ timeout: 30000 });
   await page.getByLabel('Agent ID', { exact: true }).fill('harness-qualification-agent');
   await page.getByLabel('名称', { exact: true }).fill('Harness qualification Agent');
@@ -211,7 +211,7 @@ async function createConversation() {
     await model.selectOption(await option.getAttribute('value'));
   }
   await next.click();
-  await page.getByRole('button', { name: '创建 Agent', exact: true }).click();
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   const card = page.locator('[data-studio-agent-card]').filter({ hasText: 'Harness qualification Agent' });
   await card.click({ timeout: 30000 });
   await page.getByRole('button', { name: '对话 · 本地 Agent', exact: true }).click();

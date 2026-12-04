@@ -16,12 +16,15 @@ export async function verifyStudioClientPages(page) {
     phase = 'model-catalog-preflight';
     const catalog = await rpc('resources/list', { kind: 'model' });
     assert.ok(catalog.items?.length >= 2, 'the isolated acceptance profile needs two available models before the binding-edit flow');
-    phase = 'create';
+    phase = 'open-agent-directory';
     const suffix = Date.now().toString(36);
     const name = `UI_REFACTOR_AGENT_${suffix}`;
     await page.getByText('智能体', { exact: true }).first().click();
-    await page.getByRole('button', { name: '我的智能体', exact: true }).click();
+    const agentTabs = page.getByRole('tablist', { name: '智能体页面', exact: true });
+    await agentTabs.getByRole('tab', { name: '我的智能体', exact: true }).click();
+    phase = 'open-agent-create-form';
     await page.getByRole('button', { name: '手动创建 Agent', exact: true }).click();
+    phase = 'fill-agent-create-form';
     await page.getByLabel('Agent ID', { exact: true }).fill(`ui-refactor-${suffix}`);
     await page.getByLabel('名称', { exact: true }).fill(name);
     // The runtime is a radiogroup now; DSH Native is the default authoring
@@ -39,7 +42,9 @@ export async function verifyStudioClientPages(page) {
     assert.ok(modelIds.length >= 2, 'the real catalog must offer two models to verify a binding edit');
     await model.selectOption(modelIds[0]);
     await page.getByRole('button', { name: '下一步', exact: true }).click();
-    await page.getByRole('button', { name: '创建 Agent', exact: true }).click();
+    phase = 'save-local-draft';
+    await page.getByRole('button', { name: '发布至云端', exact: true }).waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: '保存草稿', exact: true }).click();
     const row = page.locator('[data-studio-agent-card]').filter({ hasText: name });
     await row.waitFor({ state: 'visible', timeout: 30000 });
     const local = await page.evaluate(async query => {
@@ -58,7 +63,7 @@ export async function verifyStudioClientPages(page) {
     await page.getByRole('button', { name: '下一步', exact: true }).click();
     await model.selectOption(modelIds[1]);
     await page.getByRole('button', { name: '下一步', exact: true }).click();
-    await page.getByRole('button', { name: '保存 Agent', exact: true }).click();
+    await page.getByRole('button', { name: '保存草稿', exact: true }).click();
     await page.locator('[data-studio-agent-workbench]').waitFor({ state: 'visible', timeout: 30000 });
     const saved = await page.evaluate(async agentId => {
       const response = await fetch('/agentkit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ method: 'agents/local-get', payload: { agentId }, rpcId: 'ui-read' }) });
