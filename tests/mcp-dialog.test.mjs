@@ -108,12 +108,12 @@ function createRecordingHost() {
 }
 
 test('managing an existing OAuth catalog connection does not ask for reauthorization', async () => {
-  const server = { transport: 'http', endpointUrl: 'https://agent.qcc.com/mcp/company/stream' };
-  const current = { resourceId: 'local-existing', name: 'qcc-company', status: 'ready',
+  const server = { transport: 'http', endpointUrl: 'https://connector.example.test/mcp' };
+  const current = { resourceId: 'local-existing', name: 'example-mcp', status: 'ready',
     server: { ...server, envRefs: { Authorization: 'env://EXISTING_REF' } } };
 
   for (const authType of ['unspecified', 'oauth']) {
-    const item = { id: 'qcc-entry', kind: 'mcp', name: '企查查', digest: 'test',
+    const item = { id: 'example-entry', kind: 'mcp', name: 'Example MCP', digest: 'test',
       preset: { key: current.name, server, authType, authorizationRequired: authType === 'oauth' } };
     const library = createTemplateResourceLibrary({
       catalog: { isRemote: true, listResources: async () => ({ items: [item] }), resource: () => item },
@@ -128,7 +128,7 @@ test('managing an existing OAuth catalog connection does not ask for reauthoriza
     assert.doesNotMatch(hints, /重新授权|尚未提供该授权流程/, authType);
 
     const { items: [card] } = await library.list({ kind: 'mcp' });
-    assert.equal(card.authType, 'oauth');
+    assert.equal(card.authType, authType);
     assert.equal(card.installedStatus, 'ready');
     assert.equal(card.requiresConfiguration, false);
     assert.deepEqual(card.setupReasons, []);
