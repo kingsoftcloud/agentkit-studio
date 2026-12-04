@@ -43,11 +43,9 @@ export async function executeProviderIO(operation, {fetchImpl = hostFetch} = {})
       || !metadata.code_challenge_methods_supported?.includes('S256')) fail('OAUTH_ISSUER_MISMATCH');
     for (const key of ['authorization_endpoint','token_endpoint','registration_endpoint','revocation_endpoint'])
       if (metadata[key]) endpoint(metadata[key], authority.origin);
-    if (ksyun(authority.href)) {
-      for (const [key, path] of Object.entries({authorization_endpoint:'/oauth/authorize',token_endpoint:'/oauth/token',
-        registration_endpoint:'/oauth/register'+authority.pathname,revocation_endpoint:'/oauth/revoke'}))
-        if (metadata[key] && metadata[key] !== authority.origin + path) fail('OAUTH_UNTRUSTED_ENDPOINT');
-    }
+    // The verified issuer supplies endpoint paths; no vendor path allowlist.
+    for (const key of ['authorization_endpoint', 'token_endpoint'])
+      if (typeof metadata[key] !== 'string' || !metadata[key]) fail('OAUTH_CLIENT_INCOMPATIBLE');
     let redirectUri = config.redirect_uri;
     const redirect = new URL(redirectUri);
     if (!config.client_id && ksyun(authority.href) && redirect.protocol === 'https:'
