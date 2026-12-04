@@ -14,6 +14,7 @@ import { installPromptPrediction } from './prompt-prediction.mjs';
 import { installModelLabel } from './model-label.mjs';
 import { routeMindOverview } from '../pages/routemind-detail.mjs';
 import { installKsxcVisibility } from './ksxc-visibility.mjs';
+import { installAgentShortcuts } from './agent-shortcuts.mjs';
 import { AGENTKIT_STUDIO_BRAND as PRODUCT_BRAND } from '../../brand.js';
 
 export function mountStudio(ctx, app) {
@@ -194,6 +195,7 @@ export function mountStudio(ctx, app) {
     const next = PANELS.find(item => item.page === target || item.id === target);
     if (next) ctx.layout.selectPanel(next.id);
   };
+  installAgentShortcuts(ctx, { window, CustomEvent, actions, navigateStudio });
   // Agents are bound from the Studio Agents page. Admit the preset,
   // create its Session, select it before the first turn, then hand the
   // Session to DSH's own navigation service. This keeps the native
