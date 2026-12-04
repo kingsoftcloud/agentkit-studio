@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
+import { openKsxcTurnCatalog } from './ksxc-turn-catalog.mjs';
 import { probeKsxcPayload } from './ksxc-probe.mjs';
 import { createAppServerRuntime } from './app-server-runtime.mjs';
 import { KsxcRuntimeError, prepareKsxcHome, readKsxcCompanyConfig, resolveKsxcCommand } from './ksxc-command.mjs';
@@ -86,6 +87,7 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
     const home = await mkdtemp(join(directory, 'turn-'));
     const authorizationErrors = new WeakSet();
     const homes = [home];
+    let turnCatalog;
     try {
       let effectiveCompany = companyConfig;
       const turnConfigArgs = [...configArgs];
@@ -99,6 +101,11 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
         await prepareKsxcHome({ home: toolHome, companyConfig: effectiveCompany });
         turnConfigArgs.push('-c', `shell_environment_policy.set.KSXC_HOME=${JSON.stringify(toolHome)}`,
           '-c', 'shell_environment_policy.set.KSXC_DISABLE_UPDATE="1"');
+      }
+      if (input.model) {
+        effectiveCompany ??= await readKsxcCompanyConfig({ companyConfigPath });
+        turnCatalog = await openKsxcTurnCatalog({ company: effectiveCompany, model: input.model, token: connection.token });
+        effectiveCompany = { ...effectiveCompany, baseUrl: turnCatalog.origin };
       }
       await prepareKsxcHome({ home, companyConfig: effectiveCompany, companyConfigPath });
       const runtime = createAppServerRuntime({
@@ -130,6 +137,7 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
       }
       throw error;
     } finally {
+      turnCatalog?.close();
       await Promise.all(homes.map(path => rm(path, { recursive: true, force: true, maxRetries: 3 })));
     }
   }

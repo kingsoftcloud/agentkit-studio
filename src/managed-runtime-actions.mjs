@@ -229,6 +229,7 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
       const input = await parseForOwner(responses, inputPayload, headers, owner);
       if (ksxc) {
         const catalog = await ksxcModels(caller, headers, signal, agentKeyCaller);
+        if (inputPayload.model === undefined) input.model = catalog[0]?.id;
         try { assertKsxcCatalogModel(catalog, input.model); }
         catch (error) { throw runtimeError(error.code, 403); }
       }

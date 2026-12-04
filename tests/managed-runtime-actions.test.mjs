@@ -789,6 +789,7 @@ test('managed KSXC bootstrap, model list and both run endpoints use only the aut
   const permitted = await api.action('RunAgent', { SessionId: 'bob-session', Messages: 'hello', Model: 'bob-model' }, 'bob');
   assert.equal(permitted.status, 200);
   assert.equal((await api.post('/v1/responses', { session_id: 'alice-session', input: 'hello' }, 'alice')).status, 200);
-  assert.deepEqual(calls, ['bob-model', 'model']);
+  assert.equal((await api.post('/v1/responses', { input: 'default' }, 'bob')).status, 200);
+  assert.deepEqual(calls, ['bob-model', 'model', 'bob-model']);
   assert.equal((await api.action('GetSession', { SessionId: 'bob-session' }, 'alice')).status, 404);
 });
