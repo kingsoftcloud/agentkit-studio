@@ -183,6 +183,22 @@ test('diagnosis sends only the scoped abnormal Turn metadata to the configured m
   });
 });
 
+test('failed DSH requests preserve INVALID_REQUEST in the Turn and diagnosis evidence', async () => {
+  let diagnosisInput;
+  const { remote } = setup(turnEvidence('failed', agentId, 'INVALID_REQUEST'), {
+    models: { profile: async () => modelProfile },
+    diagnosisFetch: async (_url, { body }) => {
+      diagnosisInput = JSON.parse(JSON.parse(body).messages[1].content);
+      return Response.json({ choices: [{ message: { content: JSON.stringify(diagnosis) } }] });
+    },
+  });
+  const { items } = await remote.cloudTurns(agentId, sessionId);
+  const failure = items.find(item => item.runId === turnId).timeline.at(-1);
+  assert.equal(failure.errorCode, 'INVALID_REQUEST');
+  await remote.cloudTurnDiagnosis(request);
+  assert.deepEqual(diagnosisInput.timeline.at(-1), failure);
+});
+
 test('diagnosis does not resolve or call a model for wrong-scope, absent or non-abnormal turns', async () => {
   const model = { models: { profile: async () => assert.fail('unexpected model profile resolution') },
     diagnosisFetch: async () => assert.fail('unexpected model request') };

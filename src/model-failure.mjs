@@ -12,7 +12,7 @@ export function modelFailureDetails({ status, headers, error } = {}) {
 }
 
 const dshFailureCodes = new Set(['AUTH', 'QUOTA', 'CONTEXT_WINDOW_EXCEEDED', 'RATE_LIMIT', 'SERVER',
-  'TIMEOUT', 'INVALID_RESPONSE', 'TRANSPORT', 'EMPTY_RESPONSE']);
+  'TIMEOUT', 'INVALID_REQUEST', 'INVALID_RESPONSE', 'TRANSPORT', 'EMPTY_RESPONSE']);
 
 export function isDshModelFailureCode(value) {
   return dshFailureCodes.has(value);
