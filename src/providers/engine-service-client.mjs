@@ -273,7 +273,8 @@ export function connectEngineService({ endpoint, token, sessionId, runId, onAppr
       ...(reply?.denialReason === undefined ? {} : { denialReason: reply.denialReason }) }),
     cancel: runId => call('run/cancel', { runId }),
     guide: (runId, inputId, text) => call('run/guide', { runId, inputId, text }),
-    guideBatch: (runId, inputs) => call('run/guide-batch', { runId, inputs }),
+    guideBatch: (runId, inputs, interruptModel) => call('run/guide-batch', { runId, inputs,
+      ...(interruptModel ? { interruptModel: true } : {}) }),
     view: sha256 => call('ui/view', sha256 === undefined ? {} : { sha256 }),
     async close() {
       lifetime.abort();
