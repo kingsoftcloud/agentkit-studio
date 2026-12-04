@@ -14,9 +14,14 @@ export async function verifyStudioClientState(page) {
 
 /** Run the registered shortcuts through the real slash menu. */
 export async function verifyStudioAgentShortcuts(page, seed) {
-  let phase = 'resume';
+  let phase = 'open-session';
   try {
-    const composer = page.locator('[role="textbox"][contenteditable="true"]');
+    const open = async ({ sessionId }) => {
+      await page.locator(`[data-row-key="session:${sessionId}"] > span`).nth(1).click({ timeout: 10000 });
+      await page.locator(`[data-conversation-session="${sessionId}"]`).waitFor({ state: 'visible', timeout: 10000 });
+    };
+    await open(seed.sessions[1]);
+    const composer = page.locator('[role="textbox"][contenteditable="true"]:visible');
     const command = async (query, label) => {
       await composer.fill(`/${query}`);
       const row = page.getByRole('option').filter({ has: page.getByText(label, { exact: true }) });
@@ -24,6 +29,7 @@ export async function verifyStudioAgentShortcuts(page, seed) {
       return row;
     };
     const slash = async (query, label) => (await command(query, label)).click();
+    phase = 'resume';
     await slash('恢复会话', '恢复会话');
     await page.getByPlaceholder('搜索会话', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
     await page.getByRole('option').filter({ has: page.getByText(seed.sessions[0].title, { exact: true }) }).click({ timeout: 10000 });
@@ -36,8 +42,7 @@ export async function verifyStudioAgentShortcuts(page, seed) {
     await slash('clone', '复制会话');
     await original.waitFor({ state: 'hidden', timeout: 15000 });
     await page.locator('[data-conversation-session]').getByText(/^Reply SIDEBAR_ALPHA_CONTEXT_OK_/).waitFor({ state: 'visible', timeout: 15000 });
-    await page.locator(`[data-row-key="session:${seed.sessions[0].sessionId}"] > span`).nth(1).click({ timeout: 10000 });
-    await original.waitFor({ state: 'visible', timeout: 10000 });
+    await open(seed.sessions[0]);
     phase = 'settings';
     await slash('settings', '设置');
     const settings = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'AgentKit Studio', exact: true }) });
@@ -47,8 +52,7 @@ export async function verifyStudioAgentShortcuts(page, seed) {
     phase = 'mcp';
     await slash('mcp', 'MCP');
     await page.getByRole('button', { name: '添加 MCP', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
-    await page.locator(`[data-row-key="session:${seed.sessions[0].sessionId}"] > span`).nth(1).click({ timeout: 10000 });
-    await original.waitFor({ state: 'visible', timeout: 10000 });
+    await open(seed.sessions[0]);
     phase = 'new';
     await slash('new', '新建会话');
     await page.locator('.studio-agent-trigger').waitFor({ state: 'visible', timeout: 15000 });
