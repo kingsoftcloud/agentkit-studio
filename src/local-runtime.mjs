@@ -155,6 +155,7 @@ export function boundMemoryWritePolicy(record, input) {
   if (!memoryWriteEnabled(record, binding, input)) return null;
   const resource = binding.config.binding.resource;
   return { resourceId: String(resource.id || resource.resourceId || ''),
+    ...(resource.ksmem_scene_id ? { sceneId: String(resource.ksmem_scene_id) } : {}),
     mode: String(record?.spec?.memory?.write?.mode || 'candidate').trim().toLowerCase(), flush: explicitMemoryIntent(input) };
 }
 
@@ -222,10 +223,10 @@ export async function prepareLocalResourceContext({ record, input, resourceAdapt
   const toolsOnly = resourceMode === 'tools-only';
   const bindings = toolsOnly ? (record?.spec?.bindings || record?.bindings || {}) : promptOnly ? {} : record?.spec?.bindings || record?.bindings || {};
   const skillResources = boundSkillResources(bindings);
-  const knowledge = bindings.plugins?.find(item => item?.config?.binding?.resource?.kind === 'knowledge-base');
+  const knowledgeBindings = (bindings.plugins || []).filter(item => item?.config?.binding?.resource?.kind === 'knowledge-base');
   const memory = record?.spec?.memory?.enabled === false ? null : memoryBinding(bindings);
   const toolIds = boundToolIds(bindings.tools);
-  if ((skillResources.length || knowledge || memory || (Array.isArray(bindings.mcpServers) && bindings.mcpServers.length)) && !resourceAdapter) {
+  if ((skillResources.length || knowledgeBindings.length || memory || (Array.isArray(bindings.mcpServers) && bindings.mcpServers.length)) && !resourceAdapter) {
     throw new LocalRuntimeError('RESOURCE_ADAPTER_MISSING', '该 Agent 绑定了资源，但本地资源适配器未启用');
   }
   if (toolIds.length && !toolAdapter) {
@@ -242,11 +243,15 @@ export async function prepareLocalResourceContext({ record, input, resourceAdapt
       ? `Skill ${value.name || ''}:\n${formatSkillContext(value, { indexOnly: record?.spec?.runtime?.type === 'codex' })}`
       : `\n\n${formatSkillContext(value, { limit: 24000, indexOnly: record?.spec?.runtime?.type === 'codex' })}`).join('\n\n');
   }
-  if (!toolsOnly && knowledge) {
-    const resourceId = knowledge.config.binding.resource.id || knowledge.config.binding.resource.resourceId;
-    const hits = await checkedResource({ kind: 'knowledge-base', resourceId, action: 'search', agent, onResource }, () => resourceAdapter.searchKnowledge(resourceId, input));
+  if (!toolsOnly && knowledgeBindings.length) {
+    const allHits = [];
+    for (const kb of knowledgeBindings) {
+      const resourceId = kb.config.binding.resource.id || kb.config.binding.resource.resourceId;
+      const hits = await checkedResource({ kind: 'knowledge-base', resourceId, action: 'search', agent, onResource }, () => resourceAdapter.searchKnowledge(resourceId, input));
+      if (Array.isArray(hits)) allHits.push(...hits);
+    }
     resourceContext += '\n\nKnowledge binding contract: 当前 Agent 已绑定知识库，Host 已按当前问题检索该知识库。下面的 Knowledge 是实际检索片段，与长期 Memory 和 MCP 专题目录无关；不能因 MCP 专题为空就声称知识库未绑定。只引用实际片段，没有命中不等于没有绑定。\n';
-    resourceContext += (hits || []).map(hit => {
+    resourceContext += allHits.map(hit => {
       const segment = hit?.Segment || hit?.segment || hit;
       const content = extractText(segment);
       const title = segment?.Document?.Name || segment?.document?.name || '';

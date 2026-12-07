@@ -24,6 +24,8 @@ export function platformBinding(kind, id, catalog) {
     resource: { kind, id: resource.id,
       ...(resource.name === undefined ? {} : { name: resource.name }),
       ...(resource.region === undefined ? {} : { region: resource.region }),
+      ...(kind === 'knowledge-base' && resource.additional_dataset_ids !== undefined ? { additional_dataset_ids: resource.additional_dataset_ids } : {}),
+      ...(kind === 'knowledge-base' && resource.additional_retrievals !== undefined ? { additional_retrievals: resource.additional_retrievals } : {}),
       ...(kind === 'memory-instance' && resource.memory_type !== undefined ? { memory_type: resource.memory_type } : {}),
       ...(kind === 'memory-instance' && resource.ksmem_scene_id !== undefined ? { ksmem_scene_id: resource.ksmem_scene_id } : {}) }, required: true } };
   if (kind === 'knowledge-base') config.retrieval = { mode: 'tool', topK: 5, maxChars: 16000 };

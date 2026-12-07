@@ -24,15 +24,18 @@ export function createManagedResourceContext(runtime) {
     async run({ headers, subjectDigest, storageSubjectDigest = subjectDigest, signal, agentKeyCaller = false } = {}, invoke) {
       if (agentKeyCaller && !ksxc) throw ksxcDenied();
       if (!memoryId && !ksxc) return invoke();
-      if (isMem0 && !ksxc) {
-        // mem0 still honours active scope and cancellation even though it carries no permit.
+      if (ksxc && !/^[a-f0-9]{64}$/.test(subjectDigest || '')) throw ksxcDenied();
+      const permit = headers?.['x-agentengine-resource-permit'];
+      if (!permit && isMem0 && !ksxc) {
+        if (signal?.aborted) throw denied();
+        // Backward-compatible fallback when an older control-plane does not
+        // issue a permit header for mem0 bindings. When a permit IS provided,
+        // it is validated and forwarded below just like ksmem.
         const context = { permit: MEM0_PERMIT_PLACEHOLDER, subjectDigest, active: true, signal };
         try { return await storage.run(context, invoke); }
         finally { context.active = false; }
       }
-      if (ksxc && !/^[a-f0-9]{64}$/.test(subjectDigest || '')) throw ksxcDenied();
       if (storageSubjectDigest !== subjectDigest && (!agentKeyCaller || !/^[a-f0-9]{64}$/.test(storageSubjectDigest || ''))) throw invalid();
-      const permit = headers?.['x-agentengine-resource-permit'];
       if (agentKeyCaller && !permit) throw ksxcExplicitRequired();
       let claims;
       try {

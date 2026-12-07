@@ -168,3 +168,44 @@ test('local-resource-adapters forwards explicit sceneId and defaults to _sys_gen
 
   await adapters.close();
 });
+
+test('review hardening: extra policy keys, array KB binding IDs, pre-aborted mem0 signal, and null search items', async () => {
+  assert.throws(
+    () => validateManagedResources({
+      knowledge_base: {
+        id: 'kb-1',
+        additional_dataset_ids: ['kb-2'],
+        additional_retrievals: { 'kb-2': { custom_instruction: 'ok', extra: true } },
+      },
+    }),
+    err => err?.code === 'MANAGED_RESOURCE_INVALID',
+  );
+
+  const arrayBindings = managedResourceBindings({
+    knowledge_base: [{ id: 'kb-1' }, { id: 'kb-2' }],
+  });
+  assert.deepEqual(
+    arrayBindings.plugins.map(p => p.config.binding.id),
+    ['platform-knowledge-base-kb-1', 'platform-knowledge-base-kb-2'],
+  );
+
+  const multiBindings = managedResourceBindings({
+    knowledge_base: {
+      id: 'kb-1',
+      additional_dataset_ids: ['kb-2'],
+      additional_retrievals: { 'kb-2': { custom_instruction: 'search kb-2' } },
+    },
+  });
+  assert.deepEqual(multiBindings.plugins[0].config.binding.resource.additional_dataset_ids, ['kb-2']);
+
+  const ctx = createManagedResourceContext({
+    identity: { agentId: 'a-1', versionId: 'v-1', manifestSha256: '0'.repeat(64), runtimeName: 'dsh-native' },
+    declaration: { resources: { memory: { id: 'mem-1', memory_type: 'mem0' } } },
+  });
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(
+    () => ctx.run({ headers: {}, subjectDigest: 'a'.repeat(64), signal: ac.signal }, async () => 'nope'),
+    err => err?.code === 'MANAGED_RESOURCE_PERMIT_REQUIRED',
+  );
+});

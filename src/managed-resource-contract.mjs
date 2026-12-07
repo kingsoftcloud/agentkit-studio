@@ -65,7 +65,7 @@ export function validateManagedResources(value) {
         for (const [dsId, policy] of Object.entries(item.additional_retrievals)) {
           if (typeof dsId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(dsId)) fail();
           if (!allIds.has(dsId)) fail();
-          if (!mapping(policy)) fail();
+          if (!mapping(policy) || Object.keys(policy).some(k => k !== 'custom_instruction')) fail();
           if (!Object.hasOwn(policy, 'custom_instruction') || typeof policy.custom_instruction !== 'string' || policy.custom_instruction.length > 4096) fail();
         }
       }
@@ -107,6 +107,7 @@ export function managedResourceBindings(resources) {
       const binding = platformBinding(kind, item.id, { items: [item], connectionRef: 'agentengine-server',
         pluginRef: '@kingsoftcloud/agentkit-studio/platform-resources', componentId: kind, pluginSnapshotDigest: 'platform-resources-v1' });
       if (kind === 'skill-space' && refs.skill_spaces) binding.config.binding.id = `platform-skill-space-${item.id}`;
+      if (kind === 'knowledge-base' && Array.isArray(refs.knowledge_base)) binding.config.binding.id = `platform-knowledge-base-${item.id}`;
       plugins.push(binding);
     }
   }

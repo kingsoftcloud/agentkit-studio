@@ -24,11 +24,12 @@ const errorResult = (code, executed = false) => ({ status: 'error', content: { o
   error_type: code, message: '记忆调用失败。', ...(executed === false ? { executed: false } : {}) } });
 
 export function legacyMemoryBindings(spec = {}) {
-  const collectionIds = (spec.bindings?.plugins ?? []).filter(plugin => plugin.enabled !== false)
-    .map(plugin => plugin.config?.binding?.resource).filter(resource => resource?.kind === 'memory-instance')
-    .map(resource => resource.id || resource.resourceId);
+  const resources = (spec.bindings?.plugins ?? []).filter(plugin => plugin.enabled !== false)
+    .map(plugin => plugin.config?.binding?.resource).filter(resource => resource?.kind === 'memory-instance');
+  const collectionIds = resources.map(resource => resource.id || resource.resourceId);
   invariant(collectionIds.every(text), 'legacy_memory_binding_invalid');
-  return { contract: LEGACY_MEMORY_BINDINGS, collectionIds: [...new Set(collectionIds)] };
+  const boundScene = resources.find(resource => text(resource?.ksmem_scene_id))?.ksmem_scene_id;
+  return { contract: LEGACY_MEMORY_BINDINGS, collectionIds: [...new Set(collectionIds)], ...(boundScene ? { sceneId: boundScene.trim() } : {}) };
 }
 
 export function legacyMemoryToolDefinitions() {
@@ -69,18 +70,19 @@ function sdkReply(reply, receipt = false) {
  */
 export function createLegacyMemoryTools({ agentId, root, workspaceRoot, bindings = legacyMemoryBindings(), env = {}, connection, fetchImpl = hostFetch }) {
   invariant(text(agentId) && bindings?.contract === LEGACY_MEMORY_BINDINGS && Array.isArray(bindings.collectionIds)
-    && bindings.collectionIds.every(text) && Object.keys(bindings).every(key => ['contract', 'collectionIds'].includes(key)),
+    && bindings.collectionIds.every(text) && Object.keys(bindings).every(key => ['contract', 'collectionIds', 'sceneId'].includes(key))
+    && (bindings.sceneId === undefined || text(bindings.sceneId)),
   'legacy_memory_binding_invalid');
   const bound = bindings.collectionIds.length > 0,
     explicitBackend = String(env.KSADK_LTM_BACKEND ?? '').trim(),
-    mem0Configured = Boolean(String(env.MEM0_API_KEY ?? '').trim() && String(env.MEM0_MEMORY_ID ?? '').trim()),
+    mem0Configured = Boolean(String(env.MEM0_BASE_URL ?? '').trim() && String(env.MEM0_API_KEY ?? '').trim() && String(env.MEM0_MEMORY_ID ?? '').trim()),
     // Use mem0 when explicitly requested or when only MEM0_* credentials are
     // injected without KSADK_LTM_BACKEND (matches Python resolve_ltm_backend).
     backend = (explicitBackend === 'mem0' || (!explicitBackend && mem0Configured))
       ? 'mem0' : (bound ? 'sdk' : (explicitBackend || 'local')),
     index = String(env.KSADK_LTM_INDEX || env.KSADK_LTM_APP_NAME || 'default_app'),
     collectionIds = [...new Set(bound ? bindings.collectionIds : [String(env.KSADK_LTM_NAMESPACE || index)])],
-    topK = Number(env.KSADK_LTM_TOP_K ?? 5), sceneId = String(env.KSADK_LTM_SCENE_ID || '_sys_general'),
+    topK = Number(env.KSADK_LTM_TOP_K ?? 5), sceneId = String(env.KSADK_LTM_SCENE_ID || bindings.sceneId || '_sys_general'),
     volatile = /^(true|1)$/i.test(String(env.KSADK_LTM_FORCE_INMEMORY ?? ''));
   invariant(['local', 'http', 'sdk', 'mem0'].includes(backend) && Number.isSafeInteger(topK) && topK > 0, 'legacy_memory_settings_invalid');
   invariant(backend !== 'sdk' || typeof connection?.client?.action === 'function' && /^[a-f0-9]{64}$/.test(connection.bindingDigest),
@@ -103,13 +105,14 @@ export function createLegacyMemoryTools({ agentId, root, workspaceRoot, bindings
   }
   let mem0BaseUrl, mem0ApiKey, mem0MemoryId;
   if (backend === 'mem0') {
-    invariant(env.MEM0_BASE_URL && env.MEM0_API_KEY && env.MEM0_MEMORY_ID, 'legacy_memory_mem0_not_configured');
-    mem0BaseUrl = new URL(env.MEM0_BASE_URL);
+    const rawMem0Url = String(env.MEM0_BASE_URL ?? '').trim();
+    mem0ApiKey = String(env.MEM0_API_KEY ?? '').trim();
+    mem0MemoryId = String(env.MEM0_MEMORY_ID ?? '').trim();
+    invariant(rawMem0Url && mem0ApiKey && mem0MemoryId && !/[^\x21-\x7e]/u.test(mem0ApiKey), 'legacy_memory_mem0_not_configured');
+    try { mem0BaseUrl = new URL(rawMem0Url); } catch { invariant(false, 'legacy_memory_mem0_url_invalid'); }
     invariant(['http:', 'https:'].includes(mem0BaseUrl.protocol) && !mem0BaseUrl.username && !mem0BaseUrl.password
       && !mem0BaseUrl.search && !mem0BaseUrl.hash, 'legacy_memory_mem0_url_invalid');
     if (!mem0BaseUrl.pathname.endsWith('/')) mem0BaseUrl.pathname += '/';
-    mem0ApiKey = String(env.MEM0_API_KEY);
-    mem0MemoryId = String(env.MEM0_MEMORY_ID);
   }
   const binding = { contract: LEGACY_MEMORY_TOOLS, agentId, backend, bound, collectionIds: backend === 'sdk' ? collectionIds : [],
     index, topK, sceneId, volatile, ...(backend === 'local' ? { storageDigest: hash({ root: resolve(root), databasePath: databasePath === ':memory:'
@@ -134,7 +137,12 @@ export function createLegacyMemoryTools({ agentId, root, workspaceRoot, bindings
     const response = await step(() => { authority(); return fetchImpl(new URL(path, mem0BaseUrl), { method: 'POST', redirect: 'error',
       headers: { 'Content-Type': 'application/json', 'X-Traffic-Source': trafficSource, Authorization: `Token ${mem0ApiKey}` },
       body: JSON.stringify(payload), signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) }); }, signal);
-    authority(); invariant(response.ok, 'legacy_memory_mem0_http_failed'); return response;
+    authority();
+    if (!response.ok) {
+      await response.body?.cancel?.().catch(() => {});
+      invariant(false, 'legacy_memory_mem0_http_failed');
+    }
+    return response;
   };
   const sdk = async (name, payload, signal, authority, requestId) => {
     authority(); const reply = await step(() => { authority(); return action(name, copy(payload),
@@ -235,7 +243,13 @@ export function createLegacyMemoryTools({ agentId, root, workspaceRoot, bindings
                 const body = await step(() => response.json(), signal); current();
                 const results = Array.isArray(body) ? body : (object(body) ? (body.results ?? body.memories) : undefined);
                 invariant(Array.isArray(results), 'legacy_memory_response_invalid');
-                entries = results.map(item => typeof item === 'string' ? item : (item.memory || item.content || item.text || '')).filter(Boolean);
+                entries = results.map(item => {
+                  if (typeof item === 'string') return item;
+                  invariant(object(item), 'legacy_memory_response_invalid');
+                  const value = item.memory ?? item.content ?? item.text ?? '';
+                  invariant(typeof value === 'string', 'legacy_memory_response_invalid');
+                  return value;
+                }).filter(Boolean);
               } else {
                 entries = [];
                 for (const id of collectionIds) entries.push(...await sdkQuery({ MemoryCollectionId: id,
