@@ -1,4 +1,5 @@
 import { isDshModelFailureCode } from '../../model-failure.mjs';
+import { normalizeFailureStage, traceIdentifier } from '../../cloud-chat-contract.mjs';
 
 const sessionIdentifier = value => typeof value === 'string' && /^[^\s\u0000-\u001f\u007f]{1,256}$/u.test(value);
 const active = new Set(['starting', 'started', 'running', 'in_progress', 'resuming', 'pending', 'queued', 'waiting', 'paused', 'awaiting_input', 'waiting_for_approval', 'waiting_for_input']);
@@ -71,9 +72,14 @@ function projectTimelineEvent(event) {
   const knownPlatformFailure = (kind === 'run_status' || status === 'failed') && knownErrorCodes.has(code);
   const knownModelFailure = kind === 'run_status' && status === 'failed' && isDshModelFailureCode(code);
   const errorCode = knownPlatformFailure || knownModelFailure ? code : undefined;
+  const requestId = traceIdentifier(event.Metadata?.request_id || event.RequestId || event.Content?.request_id);
+  const failureStage = status === 'failed'
+    ? normalizeFailureStage(event.Metadata?.failure_stage || event.Content?.failure_stage)
+      || (kind === 'tool_result' ? 'tool' : knownModelFailure ? 'model' : undefined) : undefined;
   return {
     runId, seq: Number.isSafeInteger(event.SeqId) ? event.SeqId : null,
-    evidence: { kind, ...(at ? { at } : {}), ...(status ? { status } : {}), ...(errorCode ? { errorCode } : {}) },
+    evidence: { kind, ...(at ? { at } : {}), ...(status ? { status } : {}), ...(errorCode ? { errorCode } : {}),
+      ...(requestId ? { requestId } : {}), ...(failureStage ? { failureStage } : {}) },
   };
 }
 
@@ -110,7 +116,7 @@ function projectTurns(events) {
   return { items: items.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')), incomplete };
 }
 
-export function createCloudObservability({ serverClientPromise, diagnoseTurn }) {
+export function createCloudObservability({ serverClientPromise, diagnoseTurn, studioObservabilityPromise }) {
   async function sessions(payload, signal) {
     const agentId = cloudAgentId(payload?.agentId);
     const page = boundedInteger(payload?.page, 1, 1000);
@@ -147,6 +153,19 @@ export function createCloudObservability({ serverClientPromise, diagnoseTurn }) 
     if (data.SessionId !== sessionId || data.Events.some(event => event?.SessionId !== sessionId)) throw scopeMismatch();
     const source = historySources.has(data.DataSource) ? data.DataSource : 'unknown';
     const { items, incomplete } = projectTurns(data.Events);
+    const observability = await studioObservabilityPromise;
+    if (observability && items.some(item => abnormal.has(item.status))) {
+      const recent = (await observability.list({ range: '30d', agentId, sessionId, executionLocation: 'cloud' }).catch(() => null))?.items || [];
+      const byRun = new Map(recent.map(row => [row.runId, row.provenance]));
+      for (const item of items.filter(row => abnormal.has(row.status))) {
+        const local = byRun.get(item.runId);
+        const lastFailure = item.timeline.findLast(event => abnormal.has(event.status));
+        item.requestId = lastFailure?.requestId || traceIdentifier(local?.requestId);
+        item.failureStage = lastFailure?.failureStage || normalizeFailureStage(local?.failureStage);
+        if (!item.requestId) delete item.requestId;
+        if (!item.failureStage) delete item.failureStage;
+      }
+    }
     const partial = incomplete || source === 'unknown' || source === 'control_fallback' || data.Degraded === true || data.PersistenceDegraded === true
       || (typeof data.HasMore === 'boolean' ? data.HasMore : Number.isSafeInteger(data.Total) ? data.Total > data.Events.length : data.Events.length >= historyLimit);
     return { agentId, sessionId, source, partial, items };
@@ -163,7 +182,8 @@ export function createCloudObservability({ serverClientPromise, diagnoseTurn }) 
     // The timeline already contains only fixed event types, status, timestamps
     // and known platform error codes. The model receives no identity fields.
     const { status, startedAt, completedAt } = turn;
-    return diagnoseTurn({ status, startedAt, completedAt, timeline: turn.timeline.slice(-24) }, signal);
+    const timeline = turn.timeline.slice(-24).map(({ requestId: _requestId, failureStage: _failureStage, ...evidence }) => evidence);
+    return diagnoseTurn({ status, startedAt, completedAt, timeline }, signal);
   }
 
   return { sessions, turns, diagnosis };

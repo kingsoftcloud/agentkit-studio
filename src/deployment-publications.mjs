@@ -15,8 +15,10 @@ const failedReceiptStates = new Set(['FAILED', 'DELETED', 'ACTION_REQUIRED']);
 const changed = () => portableError('PUBLICATION_PREVIEW_CHANGED', '草稿、云端目标或发布配置已变化，请重新确认发布');
 
 export function createDeploymentPublications({ localStore, store, operations, build, images, client, scopeFor, defaultResources, sign,
-  owned, detail, prepare, create, rollouts, refresh, exclusive }) {
+  owned, detail, prepare, create, rollouts, refresh, exclusive, describeCandidate, describeRunning }) {
   const jobs = resourceId => operations.list({ kind, resourceId });
+  const successfulBuild = async (agentId, revision) => (await build.list(agentId))
+    .find(item => item.revision === revision && item.status === 'SUCCEEDED');
 
   async function inspect({ agentId, revision, deploymentId = null }, signal) {
     if (!/^ar-local-[a-f0-9]{16}$/.test(agentId || '') || !Number.isSafeInteger(revision) || revision < 1) throw changed();
@@ -27,6 +29,7 @@ export function createDeploymentPublications({ localStore, store, operations, bu
     if (identity.kind !== 'subaccount') throw portableError('CLOUD_SUBACCOUNT_REQUIRED', '发布需要已核验的云端子账号');
     const runtime = local.spec.runtime.type;
     let resource, pinnedReleaseId, cloudAgentId = null, currentVersionId = null, platformVersionId = null, createKey;
+    let running = null;
     if (deploymentId !== null) {
       const record = await owned(deploymentId), current = currentDeployment(record);
       if (current.plan.agentId !== agentId || current.plan.runtime !== runtime || record.state !== 'READY' || pendingRollout(record)) {
@@ -45,6 +48,10 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       }
       pinnedReleaseId = current.plan.image.id;
       resource = current.plan.resources;
+      running = {
+        revision: current.plan.revision, buildId: current.plan.buildId, versionId: platformVersionId || currentVersionId,
+        ...(await describeRunning(current, remote, signal)),
+      };
     } else {
       const related = (await store.list()).filter(row => row.plan.agentId === agentId && row.plan.credentialScope === scope);
       if (related.some(retained)) throw portableError('PUBLICATION_TARGET_REQUIRED', '已有云端实例或待核对的部署，请选择原目标');
@@ -55,11 +62,15 @@ export function createDeploymentPublications({ localStore, store, operations, bu
     }
     const { catalog, image } = await images.resolve(runtime, pinnedReleaseId);
     if (!deploymentId) admitDeploymentStorage(resource, catalog, runtime);
+    const existingBuild = await successfulBuild(agentId, revision);
+    const definition = existingBuild ? await build.resolve(agentId, existingBuild.id) : local;
+    const candidate = await describeCandidate(definition, resource);
     if (await scopeFor() !== scope) throw changed();
     signal?.throwIfAborted();
     const summary = { agentId, revision, agentName: local.metadata.name, runtime, deploymentId, cloudAgentId,
       currentVersionId, platformVersionId, environment: catalog.environment, region: catalog.region,
-      resources: resource, releaseId: image.id, image: image.image, operator: identity.userName || '' };
+      resources: resource, releaseId: image.id, image: image.image, operator: identity.userName || '',
+      comparison: { running, candidate: { revision, ...candidate } } };
     const previewId = sign([scope, identity.accountId, identity.userUuid, summary, createKey]);
     return { scope, createKey, summary: { ...summary, previewId } };
   }
@@ -69,7 +80,7 @@ export function createDeploymentPublications({ localStore, store, operations, bu
   }
 
   async function frozenBuild(agentId, revision, key) {
-    const cached = (await build.list(agentId)).find(item => item.revision === revision && item.status === 'SUCCEEDED');
+    const cached = await successfulBuild(agentId, revision);
     if (cached) return { buildId: cached.id, buildReused: true };
     const input = { agentId, revision, idempotencyKey: `${key}-build` };
     const { operationId } = await submitAgentBuild({ payload: input, localStore, build, operations });
@@ -111,6 +122,9 @@ export function createDeploymentPublications({ localStore, store, operations, bu
           await report({ stage: 'build' });
           const { buildId, buildReused } = await frozenBuild(agentId, revision, key);
           if ((await inspect(selected)).summary.previewId !== previewId) throw changed();
+          const frozen = await build.resolve(agentId, buildId);
+          const compared = await describeCandidate(frozen, summary.resources);
+          if (!isDeepStrictEqual({ revision: frozen.metadata.revision, ...compared }, summary.comparison.candidate)) throw changed();
           await report({ stage: 'deploy', buildId, buildReused });
           const buildInput = { agentId, buildId, deploymentType: 'ManagedRuntime', releaseId: summary.releaseId, resources: summary.resources };
           const preview = deploymentId ? await rollouts.prepare({ deploymentId, buildId, releaseId: summary.releaseId })

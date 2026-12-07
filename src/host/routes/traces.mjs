@@ -4,7 +4,7 @@ import { createCloudTurnDiagnosis } from '../services/cloud-turn-diagnosis.mjs';
 /** traces operations; authentication and lifetime belong to the dispatcher. */
 export function createTraceRoutes({ studioObservabilityPromise, serverClientPromise, models, diagnosisFetch }) {
     const diagnoseTurn = createCloudTurnDiagnosis({ models, fetchImpl: diagnosisFetch });
-    const cloud = createCloudObservability({ serverClientPromise, diagnoseTurn });
+    const cloud = createCloudObservability({ serverClientPromise, diagnoseTurn, studioObservabilityPromise });
     return async (endpoint, payload, signal) => {
         const diagnosis = endpoint === 'traces/cloud-turn-diagnosis';
         const cloudHistory = endpoint === 'traces/cloud-sessions' || endpoint === 'traces/cloud-turns' || diagnosis;

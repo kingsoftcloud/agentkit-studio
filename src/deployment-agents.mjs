@@ -10,6 +10,7 @@ import { modelPresentationProvider } from './model-reasoning.mjs';
 import { frozenModels } from './frozen-models.mjs';
 import { isStudioRuntimeType } from './runtime-contract.mjs';
 import { DSH_MANIFEST_FORMAT } from './managed-runtime-manifest.mjs';
+import { MANAGED_CLOUD_MODEL } from './cloud-chat-contract.mjs';
 
 const available = new Set(['READY', 'AVAILABLE_UPDATING']);
 export const CLOUD_PROVIDER = 'agentkit-studio-cloud';
@@ -148,8 +149,10 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
 }
 
 /** Frozen cloud models need no desktop model credentials or local Codex login. */
-export function createDeploymentModelAdapter({ agents, runtime }) {
-  const metadata = (provider, model) => ({ provider, id: model, name: model, modalities: ['text'] });
+export function createDeploymentModelAdapter({ agents, runtime, managedDefault = false }) {
+  const metadata = (provider, model) => ({
+    provider, id: model, name: model === MANAGED_CLOUD_MODEL ? '托管 Runtime 默认模型' : model, modalities: ['text'],
+  });
   return Object.assign(Object.create(Object.getPrototypeOf(runtime)), runtime, {
     providerInfo(provider) { return { id: provider, name: '云端部署' }; },
     async listModels(provider) {
@@ -162,6 +165,7 @@ export function createDeploymentModelAdapter({ agents, runtime }) {
           else if (entries.get(model)?.id !== origin?.id) entries.set(model, null);
         }
       }
+      if (managedDefault) entries.set(MANAGED_CLOUD_MODEL, null);
       return [...entries].map(([model, origin]) => ({
         ...metadata(provider, model), ...(origin ? { presentationProvider: origin } : {}),
       }));

@@ -13,7 +13,7 @@ import { createFrozenResponseProjection } from './frozen-response-projection.mjs
 import { createManagedApprovalRegistry } from './managed-runtime-approval.mjs';
 import { NATIVE_ENGINE_EVENT } from './providers/native-engine-runtime.mjs';
 import { hostedHarnessView } from './harness-view-presentation.mjs';
-import { DEFAULT_CLOUD_EXECUTION_MAX, DEFAULT_CLOUD_EXECUTION_MODE, cloudExecutionPolicy, executionModesUpTo, readExecutionMode } from './execution-policy.mjs';
+import { managedConversationPolicy } from './execution-policy.mjs';
 
 const durableTypes = new Set(['turn/start', 'step/start', 'assistant/message', 'assistant/attempt', 'tool/call', 'tool/result', CODEX_TOOL_EVENT, RESOURCE_CHECK_EVENT, NATIVE_ENGINE_EVENT, 'step/end', 'turn/end']);
 
@@ -77,11 +77,8 @@ export async function startFrozenBuildRuntime({ ctx, build, managedRuntime, mana
   // The image declares the default conversation policy. A deployment may narrow
   // the ceiling later through its environment; image defaults keep parity with
   // Local DSH sessions (workspace-write) while allowing every mode to be chosen.
-  const configuredDefault = readExecutionMode(env.AGENTKIT_EXECUTION_POLICY_DEFAULT) || DEFAULT_CLOUD_EXECUTION_MODE;
-  const configuredMax = readExecutionMode(env.AGENTKIT_EXECUTION_POLICY_MAX) || DEFAULT_CLOUD_EXECUTION_MAX;
-  const executionModeMax = ksxc && configuredMax === 'danger-full-access' ? 'workspace-write' : configuredMax;
-  const executionModeDefault = executionModesUpTo(executionModeMax).includes(configuredDefault) ? configuredDefault : executionModeMax;
-  const declaredPolicy = cloudExecutionPolicy(executionModeDefault);
+  const { policy: declaredPolicy, maximum: executionModeMax, allowedModes: allowedPermissionModes } =
+    managedConversationPolicy(ksxc ? 'ksxc' : frozen.spec?.runtime?.type, env);
   const nativeRun = createAutomationRunner({
     getService: name => ctx.get(name), reuseSession: true, executionPolicy: declaredPolicy,
     timeoutMs: frozenRuntimeTimeoutMs(env),
@@ -117,7 +114,6 @@ export async function startFrozenBuildRuntime({ ctx, build, managedRuntime, mana
   const approval = managedRuntime ? createManagedApprovalRegistry({ ctx }) : undefined;
   // The Hosted UI renders exactly the modes this image declares; admission
   // validates a requested mode against the same list.
-  const allowedPermissionModes = executionModesUpTo(executionModeMax);
   const platformActions = managedRuntime ? await createManagedRuntimeActions({ ctx, runtime: managedRuntime, admit, model, models, managedResourceContext,
     // Session ownership is Agent state, not deployment-version state: the Host
     // exports AGENTKIT_MANAGED_SESSIONS outside the version directory so an

@@ -25,6 +25,7 @@ import { createStudioWebTools } from './studio-public-web.mjs';
 import { createUserQuestionTool } from './user-question-tool.mjs';
 import { hasManagedApprovalRun, hasManagedRun, requestManagedApproval } from '../managed-runtime-approval.mjs';
 import { ksxcChatFailure } from '../ksxc-auth-env.mjs';
+import { cloudRouteUnavailable, MANAGED_CLOUD_MODEL, traceIdentifier } from '../cloud-chat-contract.mjs';
 const ROUTE = 'agentkit-studio';
 /**
  * Agent preset scopes dispatch `agent/request` before the root Agent loop
@@ -79,7 +80,7 @@ export function setDshResourceToolExecutor(executor, owner) {
 export async function executeDshResourceTool(input = {}, owner) {
   return resolveRuntimeBridge(owner).executeResourceTool(input);
 }
-export function streamDshRuntime(options, { agentId, runtime, local, buildId, agentRevision, cloudVersionId, toolAdapter, nativeTools } = {}, owner) {
+export function streamDshRuntime(options, { agentId, runtime, local, buildId, agentRevision, cloudVersionId, toolAdapter, nativeTools } = {}, owner, studioTurn) {
   const id = String(agentId || '').trim();
   if (!id) throw new Error('AgentKit Studio runtime bridge is unavailable');
   const runtimeType = assertStudioRuntimeType(runtime || 'harness');
@@ -104,18 +105,41 @@ export function streamDshRuntime(options, { agentId, runtime, local, buildId, ag
     ...(cloudVersionId ? { cloudVersionId } : {}),
     ...(toolAdapter ? { studioToolAdapter: toolAdapter } : {}),
     ...(nativeTools ? { studioNativeTools: true } : {}),
+    ...(studioTurn ? { studioTurn } : {}),
   }));
+}
+async function* observeTurn(start, turn, local) {
+  try {
+    for await (const chunk of start()) {
+      if (chunk?.type === 'finish' && chunk.reason?.kind === 'error') turn.failure(chunk.reason.failure);
+      if (local && (chunk?.type === 'block-start' || chunk?.type === 'text-delta'
+        || chunk?.type === 'finish' && ['stop', 'tool-calls', 'max-tokens'].includes(chunk.reason?.kind))) turn.local();
+      yield chunk;
+    }
+  } catch (error) {
+    turn.failure(error);
+    throw error;
+  }
 }
 /** A single Host waterfall owns transport selection; unrelated LLM calls
  * (including titles) retain their original adapter and credentials. */
-export function routeDshRuntime(options, next, owner, requestOrigin) {
+export function routeDshRuntime(options, next, owner, requestOrigin, { cloudAgentIdForSession, turnObservation } = {}) {
   const route = resolveRuntimeBridge(owner).getRoute(options?.sessionId);
+  const cloudAgentId = cloudAgentIdForSession?.(options?.sessionId);
   // A title request carries the same SessionId as the business loop. The
   // running Host supplies DSH's object-identity marker; copied options or a
   // caller-authored `purpose`/metadata field cannot grant execution authority.
-  if (!route || (requestOrigin && !requestOrigin(options))) return next();
-  if (options.provider === 'ksxc' && route.local && route.runtime === 'dsh-native' && !route.buildId) return next();
-  return streamDshRuntime(options, route, owner);
+  if ((!route && !cloudAgentId && !turnObservation) || (requestOrigin && !requestOrigin(options))) return next();
+  if (cloudAgentId && (!route || route.local || route.agentId !== cloudAgentId)) {
+    const error = cloudRouteUnavailable();
+    turnObservation?.failure(options.sessionId, error);
+    throw error;
+  }
+  const turn = turnObservation?.forRequest(options.sessionId, route);
+  turn?.stage(route?.local === false ? 'routing' : 'model');
+  const bypass = !route || options.provider === 'ksxc' && route.local && route.runtime === 'dsh-native' && !route.buildId;
+  const start = bypass ? next : () => streamDshRuntime(options, route, owner, turn);
+  return turn ? observeTurn(start, turn, route?.local !== false) : start();
 }
 function isUserInput(message, includeTeamMessages = false) {
   return isDshUserInput(message) || (includeTeamMessages && isDshAgentNotice(message));
@@ -472,6 +496,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
     },
     async *stream(options = {}) {
       const routed = resolveRuntimeBridge(bridge).getRoute(options.sessionId);
+      if (options.model === MANAGED_CLOUD_MODEL && !routed) throw cloudRouteUnavailable();
       if (options.provider === CODEX_PROVIDER && !routed && !options.studioRuntime) throw Object.assign(new Error('请先绑定 Codex Agent，再选择 Codex 模型。'), { code: 'CODEX_AGENT_REQUIRED' });
       const model = String(options.model || '');
       const separator = model.indexOf(':');
@@ -711,7 +736,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
               }
             }
             reportCodexRun?.('completed', { usage: traceEvents.findLast(item => item.event_type === 'model.usage')?.payload.usage });
-            await syncCodexTrace(observability, {
+            await syncCodexTrace(options.studioTurn || observability, {
               traceId,
               sessionId: String(options.sessionId || ''),
               agentId,
@@ -723,7 +748,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           } catch (error) {
             const canceled = options.signal?.aborted || error?.code === 'CODEX_CANCELED';
             reportCodexRun?.(canceled ? 'canceled' : 'failed', { error });
-            await syncCodexTrace(observability, {
+            await syncCodexTrace(options.studioTurn || observability, {
               traceId,
               sessionId: String(options.sessionId || ''),
               agentId,
@@ -753,7 +778,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
           nativeTools,
           tools: Array.isArray(options.tools) ? options.tools : [],
-        }, { signal: options.signal, toolAdapter, agent: toolAgent, runtimeRecord: routed?.runtimeRecord }); }
+        }, { signal: options.signal, toolAdapter, agent: toolAgent, runtimeRecord: routed?.runtimeRecord, studioTurn: options.studioTurn }); }
         catch (error) {
           // In a waterfall, throwing is a plugin failure. A public failure
           // finish lets DSH retry this model step and retain durable history.
@@ -775,6 +800,9 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       if (!cloudClient || typeof cloudClient.streamAction !== 'function') throw new Error('AgentEngine cloud runtime is unavailable');
       const sessionId = String(options.sessionId || '');
       const invocationId = String(options.invocationId || options.runId || '').trim() || randomUUID();
+      const requestId = randomUUID(), studioTurn = options.studioTurn;
+      studioTurn?.request({ runId: invocationId, requestId });
+      studioTurn?.stage('resources');
       // When Studio itself calls the deployed RunAgent endpoint, carry the
       // business caller explicitly. Platform credentials authenticate the
       // API caller; this field identifies the business subject for MCP.
@@ -829,7 +857,8 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           ];
         }
       }
-      const toolRecorder = runtime === 'ksxc' || routed?.source === 'agentengine-managed-runtime' ? createResponsesToolRecorder(toolAgent?.session) : null;
+      const toolRecorder = runtime === 'ksxc' || routed?.source === 'agentengine-managed-runtime'
+        ? createResponsesToolRecorder(toolAgent?.session, studioTurn?.event) : null;
       let dispatched = false, streamOpened = false, terminal = false, cancellation;
       const cancelCloudRun = () => {
         if (!dispatched || terminal || typeof cloudClient.action !== 'function') return;
@@ -841,6 +870,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       const onAbort = () => { void cancelCloudRun(); };
       try {
         options.signal?.throwIfAborted();
+        studioTurn?.stage('dispatch');
         dispatched = true;
         options.signal?.addEventListener('abort', onAbort, { once: true });
         const upstream = await cloudClient.streamAction('RunAgent', {
@@ -851,13 +881,26 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           ApiFormat: 'responses',
           InvocationId: invocationId,
           ...(businessUserId ? { UserId: businessUserId } : {}),
-          ...(runtime === 'ksxc' && options.studioSelectedModel && options.provider === 'agentkit-studio-cloud'
+          ...(runtime === 'ksxc' && options.studioSelectedModel && options.studioSelectedModel !== MANAGED_CLOUD_MODEL && options.provider === 'agentkit-studio-cloud'
             ? { Model: options.studioSelectedModel } : {}),
-        }, { signal: options.signal });
+        }, { signal: options.signal, requestId });
         streamOpened = true;
+        studioTurn?.request({ requestId: upstream.headers?.get?.('x-request-id') });
+        studioTurn?.stage('stream');
         let assistantText = '';
         const onEvent = event => {
-          terminal ||= /^(?:response\.(?:completed|failed|error|incomplete|cancel(?:ed|led))|error)$/i.test(event?.type || event?.event || '');
+          const type = event?.type || event?.event || '';
+          const response = event?.response;
+          if (studioTurn && ['response.created', 'response.in_progress', 'response.completed'].includes(type) && traceIdentifier(response?.id)) {
+            if (typeof response.session_id === 'string' && response.session_id !== sessionId) throw cloudRouteUnavailable();
+            studioTurn.cloud({ runId: invocationId, requestId: event.RequestId || event.request_id });
+          }
+          terminal ||= /^(?:response\.(?:completed|failed|error|incomplete|cancel(?:ed|led))|error)$/i.test(type);
+          if (studioTurn && /^(?:response\.(?:failed|error|incomplete)|error)$/i.test(type)) studioTurn.failure({
+            code: event.error?.code || response?.error?.code || event.ReasonCode,
+            requestId: event.RequestId || event.request_id,
+            failureStage: event.failure_stage || response?.error?.stage,
+          });
           return toolRecorder?.observe(event);
         };
         for await (const frame of cloudFrames(upstream.body, options.signal, { onEvent, runtime })) {
@@ -886,6 +929,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           }
         }
       } catch (error) {
+        studioTurn?.failure(error);
         if (runtime === 'ksxc' && error?.status === 403 && !options.signal?.aborted) {
           const failure = ksxcChatFailure(error.code);
           if (failure) {

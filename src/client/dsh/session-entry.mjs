@@ -101,7 +101,7 @@ export function createNativeSessionBinding({ navCtx, remote, layout, hostRemote,
       if (!active()) return;
       if (options.throwOnError) throw error;
       console.error('[agentkit-studio] native Agent binding failed:', error);
-      void actions.confirm({ title: 'Agent 绑定失败', detail: error?.message || 'Agent 绑定失败', confirmLabel: '知道了' });
+      void actions.confirm({ title: 'Agent 绑定失败', detail: error?.message || 'Agent 绑定失败', failure: error?.details, confirmLabel: '知道了' });
     }
   };
   return { bindAgent, dispose: () => { disposed = true; } };

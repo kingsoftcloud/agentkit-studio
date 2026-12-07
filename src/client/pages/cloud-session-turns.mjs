@@ -1,5 +1,6 @@
 import { createFormKit } from '../components/form-kit.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
+import { createRunFailureDetails } from '../components/run-failure-details.mjs';
 
 const statusLabels = { failed: '失败', error: '错误', interrupted: '中断', aborted: '中止', resume_failed: '恢复失败', timed_out: '超时', timeout: '超时',
   cancelled: '已取消', canceled: '已取消', completed: '已完成', succeeded: '已完成', success: '已完成', running: '运行中',
@@ -14,6 +15,7 @@ const hasLatestStatus = row => Object.hasOwn(statusLabels, row.latest?.status);
 export function createCloudSessionTurns({ ui, hostRemote, navigator = globalThis.navigator }) {
   const { React: { createElement: h, useEffect, useRef, useState }, EmptyState, ResourceDialog } = ui;
   const { Button, Input, Note, Select, Switch } = createFormKit(ui);
+  const FailureDetails = createRunFailureDetails({ React: ui.React, navigator });
 
   function TurnDiagnosis({ agentId, sessionId, runId, previous, onResult }) {
     const [diagnosis, setDiagnosis] = useState(previous || null);
@@ -138,13 +140,16 @@ export function createCloudSessionTurns({ ui, hostRemote, navigator = globalThis
     const current = report?.sessionId === requestedSession ? report : null;
     const turns = current?.value?.items || [];
     const turn = turns.find(item => item.runId === selectedRunId);
+    const failure = turn?.timeline?.findLast(event => abnormal.has(event.status));
     const badge = status => h('span', { className: 'ak-cloud-turn-status', 'data-abnormal': abnormal.has(status) || undefined }, statusLabel(status));
     const diagnosisKey = JSON.stringify([requestedSession, selectedRunId]);
     const readOnlyDetail = turn ? h('div', { className: 'ak-cloud-turn-drawer' },
       h('section', { className: 'ak-observe-drawer-section' }, h('h3', null, '运行信息'),
         h('div', { className: 'ak-cloud-turn-facts' }, h('code', null, turn.runId), badge(turn.status),
         turn.startedAt ? h('span', null, '开始于 ' + operationalDate(turn.startedAt)) : null,
-        Number.isFinite(turn.durationMs) ? h('span', null, `${turn.durationMs} ms`) : null)),
+        Number.isFinite(turn.durationMs) ? h('span', null, `${turn.durationMs} ms`) : null),
+        abnormal.has(turn.status) ? h(FailureDetails, { requestId: turn.requestId || failure?.requestId,
+          failureStage: turn.failureStage || failure?.failureStage }) : null),
       h('section', { className: 'ak-observe-drawer-section' }, h('h3', null, '已读取的 Turn 事件'),
         turn.timeline?.length ? h('ol', { className: 'ak-cloud-turn-events' }, turn.timeline.map((event, index) =>
           h('li', { key: index }, h('span', null, eventLabels[event.kind] || '运行事件'),

@@ -14,6 +14,7 @@ import { installModelLabel } from './model-label.mjs';
 import { routeMindOverview } from '../pages/routemind-detail.mjs';
 import { installKsxcVisibility } from './ksxc-visibility.mjs';
 import { installAgentShortcuts } from './agent-shortcuts.mjs';
+import { mountTurnExecutionView } from './turn-execution-view.mjs';
 import { AGENTKIT_STUDIO_BRAND as PRODUCT_BRAND } from '../../brand.js';
 
 export function mountStudio(ctx, app) {
@@ -34,6 +35,7 @@ export function mountStudio(ctx, app) {
   ctx.effect(() => authoring.mount(), 'agentkit-studio:authoring-owner');
   ctx.uiConversation.events.register(codexToolDefinition);
   ctx.effect(() => mountA2aObservation(ctx, { React }).dispose, 'agentkit-studio: A2A observation view');
+  ctx.effect(() => mountTurnExecutionView(ctx, React), 'agentkit-studio: turn execution details');
   // The conversation presentation slot owns Native turns as a whole. Adding
   // an engine-event iframe here renders a second process view inside DSH's
   // default transcript (and repeats its status, usage and error surfaces).
@@ -168,9 +170,10 @@ export function mountStudio(ctx, app) {
     name: 'conversation.input.permission.presentation', id: 'agentkit-cloud-permission',
     select: selectCloudPermissionPresentation,
   }, CloudPermissionPresentation));
-  ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register(
-    { name: 'conversation.session.header.actions', id: 'agentkit-studio-cloud-status', order: -10 }, CloudSessionStatus,
-  ));
+  ctx.inject(['conversation'], scope => scope.slots.inject('conversation.session.header.actions', () => scope.slots.register(
+    { name: 'conversation.session.header.actions', id: 'agentkit-studio-cloud-status', order: -10 },
+    props => h(CloudSessionStatus, { ...props, composerBlocks: scope.conversation.blocks }),
+  )));
   const requestNativeSessionStop = sessionId => ctx.remote.session.cancel({ sessionId });
   ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register(
     { name: 'conversation.session.header.actions', id: 'agentkit-studio-native-children', order: -9 },
