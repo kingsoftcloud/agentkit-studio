@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { normalizeResponsesSse } from '../src/responses-sse.mjs';
+import { createDshResponsesProxy, mountDshResponsesProxy } from '../src/host/services/dsh-responses-proxy.mjs';
+import { createCodexModelProxy } from '../src/providers/codex-model-proxy.mjs';
+
+async function collect(source) {
+  return Buffer.concat(await Array.fromAsync(normalizeResponsesSse(source))).toString();
+}
+
+test('native Responses repairs only matching adjacent blocks, including fragmented CRLF and UTF-8', async () => {
+  for (const eol of ['\n', '\r\n', '\r']) {
+    const block = (...fields) => fields.join(eol) + eol + eol;
+    const name = 'event: response.function_call_arguments.delta';
+    const data = ['data: {"type":"response.function_call_arguments.delta",', 'data: "delta":"中文"}'];
+    const correct = block('event: response.created', 'data: {"type":"response.created"}');
+    const mismatch = block('data: {"type":"other"}');
+    const error = block('event: error', 'data: {"type":"error","message":"provider error"}');
+    const remain = [block('data: {'), block('data:'), block('id: 1', ': heartbeat'), error, block('data: [DONE]'), 'data: truncated'].join('');
+    const input = correct + block(name) + block(...data) + block(name) + mismatch + remain;
+    const output = correct + block(name, ...data) + mismatch + remain;
+    for (const size of [1, 2, 7, 64, 4096]) {
+      const bytes = Buffer.from(input);
+      const chunks = [];
+      for (let i = 0; i < bytes.length; i += size) chunks.push(bytes.subarray(i, i + size));
+      assert.equal(await collect(chunks), output);
+    }
+    assert.equal(await collect([Buffer.from(correct + block(name))]), correct);
+  }
+});
+
+test('passthrough delivers heartbeats and partial ordinary data before the next upstream chunk', async () => {
+  let resume;
+  const gate = new Promise(resolve => { resume = resolve; });
+  const source = async function* () {
+    yield Buffer.from(': ping\n');
+    yield Buffer.from('\ndata: {"partial":');
+    await gate;
+    yield Buffer.from('true}\n\n');
+  };
+  const stream = normalizeResponsesSse(source());
+  try {
+    assert.equal((await stream.next()).value.toString(), ': ping\n');
+    assert.equal((await stream.next()).value.toString(), '\ndata: {"partial":');
+  } finally { resume(); }
+  assert.equal((await stream.next()).value.toString(), 'true}\n\n');
+  assert.equal((await stream.next()).done, true);
+});
+
+const split = 'event: response.completed\n\ndata: {"type":"response.completed","response":{"id":"resp_kept"}}\n\n';
+const repaired = split.replace('completed\n\n', 'completed\n');
+
+test('existing Responses passthrough sends Responses upstream and preserves the native response ID', async () => {
+  const proxy = await createCodexModelProxy({ profile: { api: 'responses', baseUrl: 'https://gateway.test/v1' },
+    fetchImpl: async (url, init) => {
+      assert.equal(url, 'https://gateway.test/v1/responses');
+      assert.equal(JSON.parse(init.body).previous_response_id, 'prev');
+      return new Response(split, { headers: { 'content-type': 'text/event-stream' } });
+    } });
+  try {
+    const r = await fetch(proxy.baseUrl + '/responses', { method: 'POST', headers: { authorization: 'Bearer ' + proxy.apiKey },
+      body: JSON.stringify({ stream: true, previous_response_id: 'prev', model: 'any-model' }) });
+    assert.equal(await r.text(), repaired);
+  } finally { await proxy.close(); }
+});
+
+test('DSH Responses relay keeps request bytes, credentials, status and errors and removes its local grant', async () => {
+  const input = '{ "model": "new-model", "stream": true, "previous_response_id": "prev" }';
+  const authHeader = 'x-agentkit-local-model-proxy';
+  let count = 0;
+  const proxy = await createDshResponsesProxy(async (url, init) => {
+    assert.equal(url, 'https://kspmas.ksyun.com/v1/responses');
+    assert.equal(init.headers.get(authHeader), null);
+    assert.equal(init.headers.get('authorization'), 'Bearer upstream-test');
+    assert.equal(init.headers.get('x-client-request-id'), 'native-session');
+    assert.equal(await new Response(init.body).text(), input);
+    if (++count === 2) return Response.json({ error: { code: 'upstream' } }, { status: 429, headers: { 'retry-after': '2' } });
+    return new Response(split, { headers: { 'content-type': 'text/event-stream', 'content-length': String(Buffer.byteLength(split)) } });
+  });
+  try {
+    const endpoint = proxy.modelUrl('https') + '/responses';
+    const init = { method: 'POST', body: input, headers: { authorization: 'Bearer upstream-test', 'x-client-request-id': 'native-session' } };
+    assert.equal((await fetch(endpoint, init)).status, 401);
+    init.headers[authHeader] = 'Bearer ' + proxy.apiKey;
+    assert.equal((await fetch(proxy.modelUrl('foreign') + '/responses', init)).status, 404);
+    assert.equal((await fetch(endpoint, { ...init, headers: { ...init.headers, origin: 'https://other.test' } })).status, 401);
+    const response = await fetch(endpoint, init);
+    assert.equal(response.headers.get('content-length'), null);
+    assert.equal(await response.text(), repaired);
+    const error = await fetch(endpoint, init);
+    assert.equal(error.status, 429);
+    assert.equal(error.headers.get('retry-after'), '2');
+    assert.deepEqual(await error.json(), { error: { code: 'upstream' } });
+    assert.equal(count, 2);
+  } finally { await proxy.close(); }
+});
+
+test('native DSH projects existing and edited Starliu Responses routes for the lifetime of this Host', async () => {
+  const hooks = new Map();
+  const gateway = { api: 'openai-responses', baseURL: 'http://kspmas.ksyun.com/v1', apiKeyEnv: 'UPSTREAM_KEY' };
+  const raw = { providers: { 'agentkit-studio-shared': gateway, manual: gateway,
+    'agentkit-studio-chat': { ...gateway, api: 'openai-completions' },
+    'agentkit-studio-foreign': { ...gateway, baseURL: 'https://upstream.example/v1' },
+    'agentkit-studio-ws': { ...gateway, transport: 'websocket' } } };
+  const provider = { config: raw, runtime: { name: 'llm-pi-ai' }, uid: 1,
+    update(config, noSave) { assert.equal(config, raw); assert.equal(noSave, true);
+      this.effective = hooks.get('internal/config')(this, () => config); } };
+  let dispose;
+  const ctx = { on(event, listener) { hooks.set(event, listener); }, effect(setup) { dispose = setup(); },
+    get(name) { if (name === 'loader') return { entries: () => [{ fiber: provider }] }; } };
+  await mountDshResponsesProxy(ctx);
+  try {
+    const projected = provider.effective.providers;
+    assert.match(projected['agentkit-studio-shared'].baseURL, /^http:\/\/127\.0\.0\.1:\d+\/agentkit\/models\/http\/v1$/);
+    assert.equal(projected['agentkit-studio-shared'].apiKeyEnv, 'UPSTREAM_KEY');
+    for (const key of Object.keys(raw.providers).slice(1)) assert.equal(projected[key], raw.providers[key]);
+    const headers = new Headers();
+    hooks.get('llm-pi-ai/request-headers')({ baseURL: gateway.baseURL }, headers, () => headers);
+    assert.equal(headers.has('x-agentkit-local-model-proxy'), false);
+    hooks.get('llm-pi-ai/request-headers')({ baseURL: projected['agentkit-studio-shared'].baseURL }, headers, () => headers);
+    assert.ok(headers.has('x-agentkit-local-model-proxy'));
+    const changed = { providers: { 'agentkit-studio-new': { ...gateway, baseURL: 'https://kspmas.ksyun.com/v1/' } } };
+    assert.match(hooks.get('internal/config')(provider, () => changed).providers['agentkit-studio-new'].baseURL, /\/https\/v1$/);
+  } finally { await dispose(); }
+  assert.equal(provider.effective, raw);
+});
