@@ -1,0 +1,52 @@
+diff --git a/packages/api/session-controller/src/agent.ts b/packages/api/session-controller/src/agent.ts
+index d16e0417734a7ea2413596808b451f72e709c247..c546bc3c7d13f2c5d5a6ad9b49ed17fc550eab43 100644
+--- a/packages/api/session-controller/src/agent.ts
++++ b/packages/api/session-controller/src/agent.ts
+@@ -13,6 +13,13 @@ import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-ses
+ import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
+ import type {} from '@deepseek-ai/dsh-typert-registry'
+ 
++declare module '@deepseek-ai/cordis' {
++  interface Events {
++    /** Restore an explicitly saved preset when opening a cold Session. */
++    'api-session/restore-agent-preset'(presetId: string): void | Promise<void>
++  }
++}
++
+ /** Cold Session identity absent from persistence. */
+ export class ApiSessionNotFound extends Error {}
+ 
+@@ -266,14 +273,22 @@ export class ApiSessionAgentController {
+   /**
+    * Resolve the preset id and pre-publication Agent setup for a create or resume.
+    * @param presetId - requested preset or the configured default when omitted.
++   * @param restoreMissing - allow restoring the preset saved on a cold Session.
+    * @returns the resolved preset identity and Agent setup callback.
+    */
+-  async composeAgent(presetId: string | undefined): Promise<ApiSessionComposition> {
++  async composeAgent(presetId: string | undefined, restoreMissing = false): Promise<ApiSessionComposition> {
+     const presets = this.ctx.get('agentPresets')
+     if (presets === undefined) {
+       return { setup: (agentCtx) => { installModelSelection(agentCtx) } }
+     }
+-    const resolvedId = (await presets.resolve(presetId)).id
++    const resolved = await presets.resolve(presetId).catch(async (error: unknown) => {
++      if (!restoreMissing || presetId === undefined || remoteErrorOf(error)?.code !== 'agent-preset/not-found') {
++        throw error
++      }
++      await this.ctx.parallel('api-session/restore-agent-preset', presetId)
++      return presets.resolve(presetId)
++    })
++    const resolvedId = resolved.id
+     return {
+       agentPreset: resolvedId,
+       setup: async (agentCtx) => {
+@@ -315,7 +330,7 @@ export class ApiSessionAgentController {
+     if (hasApiSessionSubagentOwner(this.ctx, { header: observation.header }, undefined)) {
+       throw new ApiSessionSubagentOwnership(sessionId)
+     }
+-    const composition = await this.composeAgent(this.presetForObservation(observation))
++    const composition = await this.composeAgent(this.presetForObservation(observation), true)
+     const published = this.ctx.sessions.get(sessionId)
+     const live = this.ctx.agents.get(sessionId)
+     if (published !== undefined && hasApiSessionSubagentOwner(this.ctx, published, live)) {

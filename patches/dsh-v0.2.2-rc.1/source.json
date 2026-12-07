@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "exportFormat": 1,
   "baseCommit": "66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db",
-  "headCommit": "d6ff5aab97d1d25e21c293e29063a4a4d563414e",
+  "headCommit": "e086555caea7837dec8fe65a00256c25a2525466",
   "branchRef": "refs/heads/codex/studio-dsh-v0.2.2-rc.1",
-  "tree": "77cdc16fc3eac6b0fb61f98ce2e3e4603e5a4909",
-  "sourceSha256": "917f3ca375642a900c895d69624bd3364e56db26765bada5912e3f05a0bbecc8",
+  "tree": "1a18d5bf3604f4c9da736ef74146c872ee87bcfe",
+  "sourceSha256": "7bf1da9a357f0a2cff99fe253cd055183e9e61a10ff4344e472384038c46db15",
   "bundle": {
     "file": "../../host-source/dsh-v0.2.2-rc.1/maintenance.bundle",
-    "sha256": "80ee5f153da7d1d093afcef94faa8aee9dc6edc2bf1ed375905dbd32d08d21bf"
+    "sha256": "c2fdce3f527e05cec5cafc0ca86d9a7ff03b4aeb9a528782ffc85ec703db71cc"
   },
   "commits": [
     {
@@ -424,6 +424,12 @@
       "file": "100-workspace-draft-agent-binding.patch",
       "commit": "d6ff5aab97d1d25e21c293e29063a4a4d563414e",
       "sha256": "e841a91993970f3b7e2773501b5f85b5c52557f0cd38ca345de54c1ea8be4652"
+    },
+    {
+      "id": "101",
+      "file": "101-restore-cold-session-preset.patch",
+      "commit": "e086555caea7837dec8fe65a00256c25a2525466",
+      "sha256": "948bf000a185d1c8e82795d9c1b992498b003ed1f7ac7811f5a03e7dcea6b5d1"
     }
   ]
 }

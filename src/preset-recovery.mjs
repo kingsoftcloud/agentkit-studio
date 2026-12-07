@@ -1,5 +1,13 @@
 /** Recover persisted Studio definitions through DSH's public preset registry. */
 import { isManagedRuntimeType } from './runtime-contract.mjs';
+
+/** Admit the exact cloud preset persisted on a cold session, even if unlisted. */
+export async function restoreCloudSessionPreset(presetId, admission) {
+  const agentId = /^agentkit-studio-agent-(ar-(?!local-)[A-Za-z0-9_-]+)-r[1-9]\d*$/.exec(presetId)?.[1];
+  if (!agentId || !admission?.registry) return;
+  await admission.ensure(agentId, { requestedPresetId: presetId, allowUnavailableResources: true });
+}
+
 export async function restoreLocalPresets({store,build,admission,warn=console.warn}) {
   const rows = new Map();
   for (const current of await store.list()) {
