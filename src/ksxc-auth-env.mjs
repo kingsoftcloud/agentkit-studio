@@ -39,6 +39,9 @@ const ksxcChatFailures = new Map([
   ['KSXC_MODEL_FORBIDDEN', {
     code: 'KSXC_MODEL_FORBIDDEN', message: '当前账号无权使用此 KSXC 模型，请重新选择。',
   }],
+  ['KSXC_CALLER_IDENTITY_REQUIRED', {
+    code: 'KSXC_CALLER_IDENTITY_REQUIRED', message: '托管 KSXC 对话需要有该 Agent 权限的个人子账号凭证，请检查 Studio 的云端 AK/SK 配置。',
+  }],
   ['KSXC_ENTERPRISE_CONNECTION_REQUIRED', wpsRequired],
   ['KSXC_CONNECTION_REQUIRED', wpsRequired],
 ]);

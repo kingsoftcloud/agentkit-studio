@@ -779,10 +779,8 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       // business caller explicitly. Platform credentials authenticate the
       // API caller; this field identifies the business subject for MCP.
       const businessUserId = String(options.businessUserId || options.metadata?.businessUserId || '').trim();
-      // ComponentConfig persists a cloud resource reference, but a custom
-      // runtime does not automatically expose a knowledge or Skill tool to
-      // RunAgent. Materialize bound resources at the Host boundary and send
-      // the bounded context as a system message before the user turn.
+      // Legacy cloud runtimes need Studio to materialize bound resources.
+      // Managed DSH resolves its own bindings and accepts only the user turn.
       let cloudMessages = [{ role: 'user', content: input }];
       let cloudRecord = toolAgent && typeof toolAgent === 'object'
         ? toolAgent : { id: agentId };
@@ -794,7 +792,10 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
         cloudRecord = await cloudClient.getAgent(agentId, { signal: options.signal });
       }
       const cloudBindings = cloudRecord.spec?.bindings;
-      const hasPlatformBindings = runtime !== 'ksxc' && Array.isArray(cloudBindings?.plugins)
+      const cloudRuntimeType = runtime || cloudRecord.spec?.runtime?.type;
+      const managedDsh = cloudRuntimeType === 'dsh-native'
+        && (routed?.source === 'agentengine-managed-runtime' || cloudRecord.managedRuntime === true);
+      const hasPlatformBindings = cloudRuntimeType !== 'ksxc' && !managedDsh && Array.isArray(cloudBindings?.plugins)
         && cloudBindings.plugins.some(item => {
           const kind = item?.config?.binding?.resource?.kind;
           return kind === 'knowledge-base' || kind === 'memory-instance' || kind === 'skill-space';

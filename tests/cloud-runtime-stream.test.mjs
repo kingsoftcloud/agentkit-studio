@@ -81,6 +81,7 @@ test('managed KSXC distinguishes explicit credential, WPS and model denials from
     ['ksxc', 200, { Message: 'KSXC_EXPLICIT_AUTH_REJECTED' }, 'KSXC_EXPLICIT_AUTH_REJECTED', /更新 Agent 的 KSXC 认证/],
     ['ksxc', 403, { ReasonCode: 'KSXC_ENTERPRISE_CONNECTION_REQUIRED' }, 'KSXC_CONNECTION_REQUIRED', /绑定 WPS/],
     ['ksxc', 403, { Error: { Code: 'KSXC_MODEL_FORBIDDEN', Message: 'untrusted upstream text' } }, 'KSXC_MODEL_FORBIDDEN', /无权使用此 KSXC 模型/],
+    ['ksxc', 200, { Message: 'KSXC_CALLER_IDENTITY_REQUIRED' }, 'KSXC_CALLER_IDENTITY_REQUIRED', /个人子账号凭证/],
     ['ksxc', 403, { Message: '无权执行该操作' }, null],
     ['ksxc', 200, { Message: 'Bad upstream: KSXC_EXPLICIT_AUTH_REJECTED' }, null],
     ['codex', 403, { Message: '无权执行该操作' }, null],
@@ -255,6 +256,31 @@ test('cloud bridge sends the human prompt rather than a trailing DSH runtime con
     { role: 'user', source: { kind: 'runtime-context' }, content: [{ type: 'text', text: 'Current runtime context. 文件沙箱与权限。' }] },
   ] })) {}
   assert.deepEqual(sent.Messages, [{ role: 'user', content: '金山云 AgentEngine' }]);
+});
+
+test('managed DSH sends one user message and leaves cloud resource bindings to the remote runtime', async () => {
+  const sessionId = 'managed-dsh-resource-session';
+  const agentId = 'ar-managed-dsh-resources';
+  const release = bindDshAgentRoute(sessionId, { agentId, source: 'agentengine-managed-runtime', runtime: 'dsh-native' });
+  try {
+    const adapter = createDshRuntimeAdapter({
+      cloudClient: {
+        async getAgent(id) {
+          assert.equal(id, agentId);
+          return { spec: { bindings: { plugins: ['knowledge-base', 'memory-instance', 'skill-space'].map(kind => ({
+            config: { binding: { resource: { kind, id: kind } } },
+          })) } } };
+        },
+        async streamAction(action, payload) {
+          assert.equal(action, 'RunAgent');
+          assert.deepEqual(payload.Messages, [{ role: 'user', content: '仅回复验收标记。' }]);
+          return { body: new Response('data: {"type":"response.completed"}\n\n').body };
+        },
+      },
+    });
+    const chunks = await Array.fromAsync(adapter.stream({ sessionId, messages: [{ role: 'user', content: '仅回复验收标记。' }] }));
+    assert.equal(chunks.at(-1).reason.kind, 'stop');
+  } finally { release(); }
 });
 
 test('cloud platform memory writes after a completed RunAgent turn', async () => {
