@@ -100,7 +100,7 @@ test('cloud turns check exact session ownership before projecting a bounded meta
       timeline: [
         { kind: 'run_status', at: startedAt, status: 'in_progress' },
         { kind: 'tool_call', at: startedAt },
-        { kind: 'tool_result', at: finishedAt, status: 'failed' },
+        { kind: 'tool_result', at: finishedAt, status: 'failed', failureStage: 'tool' },
         { kind: 'run_status', at: finishedAt, status: 'failed', errorCode: 'CLOUD_RUN_FAILED' },
       ],
     }],
@@ -196,7 +196,9 @@ test('failed DSH requests preserve INVALID_REQUEST in the Turn and diagnosis evi
   const failure = items.find(item => item.runId === turnId).timeline.at(-1);
   assert.equal(failure.errorCode, 'INVALID_REQUEST');
   await remote.cloudTurnDiagnosis(request);
-  assert.deepEqual(diagnosisInput.timeline.at(-1), failure);
+  const { failureStage, ...modelEvidence } = failure;
+  assert.equal(failureStage, 'model');
+  assert.deepEqual(diagnosisInput.timeline.at(-1), modelEvidence);
 });
 
 test('diagnosis does not resolve or call a model for wrong-scope, absent or non-abnormal turns', async () => {

@@ -38,6 +38,13 @@ export function cloudExecutionPolicy(mode) {
     approvalPolicy: 'never', approvalSource: 'runtime-policy' });
 }
 
+export function managedConversationPolicy(runtime, env = {}) {
+  const requested = readExecutionMode(env.AGENTKIT_EXECUTION_POLICY_DEFAULT) || DEFAULT_CLOUD_EXECUTION_MODE;
+  const configuredMax = readExecutionMode(env.AGENTKIT_EXECUTION_POLICY_MAX) || DEFAULT_CLOUD_EXECUTION_MAX;
+  const maximum = runtime === 'ksxc' && configuredMax === 'danger-full-access' ? 'workspace-write' : configuredMax;
+  return { policy: cloudExecutionPolicy(clampExecutionMode(requested, maximum)), maximum, allowedModes: executionModesUpTo(maximum) };
+}
+
 /** Missing, future or malformed wire values remain unknown. */
 export function readExecutionPolicy(value) {
   if (!value || value.format !== 'agentkit.execution-policy/v1'

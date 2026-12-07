@@ -1135,6 +1135,7 @@ const ACTION_DOCS = {
   UpdateAgent: { domain: "agent", zh: "更新 Agent 声明", en: "Update an Agent declaration" },
   ListVersions: { domain: "agent", zh: "分页读取 Agent 的平台版本", en: "Page through an Agent's platform versions", fields: "AgentId, Page, PageSize" },
   ListAgentModels: { domain: "agent", zh: "列出该 Agent 可用的模型", en: "List models available to the Agent" },
+  GetAgentUiBootstrap: { domain: "agent", zh: "核验当前身份能否使用该 Agent 的对话界面", en: "Check chat availability for the current identity and Agent", fields: "AgentId" },
   CreateSession: { domain: "session", zh: "为 Agent 建一个云会话", en: "Create a cloud session for an Agent" },
   ListSessions: { domain: "session", zh: "列出会话", en: "List sessions" },
   GetSession: { domain: "session", zh: "读取会话详情", en: "Read one session" },

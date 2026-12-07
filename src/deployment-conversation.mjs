@@ -8,6 +8,7 @@ import { sanitizeResourceCheck } from './resource-checks.mjs';
 import { hostedHarnessView, HOSTED_HARNESS_VIEW_EVENT, HOSTED_HARNESS_VIEW_PATH } from './harness-view-presentation.mjs';
 import { ENGINE_VIEW_CONTRACT, NATIVE_ENGINE_EVENT } from './providers/native-engine-runtime.mjs';
 import { fetchEngineServiceView } from './providers/engine-service-client.mjs';
+import { traceIdentifier } from './cloud-chat-contract.mjs';
 
 export function createDeploymentHarnessView({ agents, fetchImpl }) {
   return async (agentId, sha256) => {
@@ -20,6 +21,7 @@ export function createDeploymentHarnessView({ agents, fetchImpl }) {
 
 export function createDeploymentConversation({ agents, fetchImpl = fetch, observability, permissionModeFor }) {
   return async function* stream(options) {
+    const studioTurn = options.studioTurn;
     const { agent, endpoint, token, capabilities, allowedPermissionModes = [], executionModeSwitching, managedIdentity } = await (await agents()).connect(options.agentId);
     if ((options.cloudVersionId || 'initial') !== (agent.deployment.versionId || 'initial')) {
       throw portableError('DEPLOYMENT_SESSION_VERSION_CHANGED', '云端 Agent 已升级或回滚，请开启新会话使用当前版本；此会话历史仍保留');
@@ -35,6 +37,7 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
     const request = { input: options.input, stream: true, model: selected,
       session_id: `studio-${sha256(String(options.sessionId)).slice(0, 40)}`,
       request_id: `message-${sha256(JSON.stringify([options.sessionId, options.userMessage.id])).slice(0, 40)}` };
+    studioTurn?.request({ requestId: request.request_id });
     // The runtime owns the ceiling; a conversation may only select a mode the
     // frozen image declares. Old images ignore the absent header entirely.
     let permissionMode = null;
@@ -67,6 +70,7 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
           throw portableError('DEPLOYMENT_RESPONSE_MISMATCH', '云端响应与当前 Agent 冻结版本不匹配');
         }
         responseId = current.id; verified = true;
+        studioTurn?.cloud({ runId: responseId });
         if (type === 'response.completed') {
           complete = true; status = 'completed'; recordEvent('run.completed', { usage: current.usage });
           for (const value of identity.resourceChecks || []) {
@@ -102,11 +106,15 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
       return toolRecorder.observe(event);
     };
     try {
+      studioTurn?.stage('dispatch');
       response = await fetchImpl(`${endpoint}/v1/responses`, { method: 'POST', headers, body: JSON.stringify(request), redirect: 'error', signal: options.signal });
+      studioTurn?.request({ requestId: traceIdentifier(response.headers.get('x-request-id')) });
       if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream')) {
+        if ([401, 403].includes(response.status)) studioTurn?.stage('authorization');
         throw portableError(response.status === 401 ? 'DEPLOYMENT_ACCESS_REJECTED' : 'DEPLOYMENT_RUN_FAILED',
           `云端对话请求未成功（HTTP ${response.status}），请在该智能体详情的「云端 Agent」下查看运行状态`);
       }
+      studioTurn?.stage('stream');
       yield* cloudFrames(response.body, options.signal, { onEvent });
     } catch (error) {
       status = options.signal?.aborted ? 'canceled' : 'failed';
@@ -116,7 +124,7 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
       throw portableError('DEPLOYMENT_CONNECTION_FAILED', '云端对话连接失败，请检查网络和运行状态');
     } finally {
       toolRecorder.close();
-      if (verified) await observability?.syncTrace({ traceId: `cloud_${sha256(JSON.stringify([options.agentId, responseId]))}`, sessionId: options.sessionId,
+      if (verified) await (studioTurn || observability)?.syncTrace({ traceId: `cloud_${sha256(JSON.stringify([options.agentId, responseId]))}`, sessionId: options.sessionId,
         agentId: options.agentId, agentName: agent.metadata?.name, executionLocation: 'cloud', status, startedAt,
         completedAt: new Date().toISOString(), events, provenance: { cloudAgentId: options.agentId, agentId: agent.deployment.agentId,
           buildId: agent.deployment.buildId, versionId: agent.deployment.versionId || 'initial', responseId, model: request.model, resourceChecks,

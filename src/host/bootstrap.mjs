@@ -483,7 +483,26 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     observability: await studioObservabilityPromise,
   });
   ctx.effect(() => bridge.setAdapter(dshRuntimeAdapter), 'agentkit-studio: runtime transport registration');
-  const routeDshRuntime = (options, next) => routeRuntime(options, next, bridge, request => hostCompatibility.isAgentLoopRequest(request));
+  const { createCloudChatReadiness } = await import('./services/cloud-chat.mjs');
+  const { createDshTurnObservation } = await import('./services/dsh-turn-observation.mjs');
+  const desktopConversation = !managedRuntime && !portableRuntime;
+  const turnObservation = desktopConversation ? createDshTurnObservation({
+    observability: await studioObservabilityPromise, cloudAgentIdForSession: sessionId => cloudChat?.cloudAgentIdForSession(sessionId),
+  }) : undefined;
+  const cloudChat = desktopConversation ? createCloudChatReadiness({
+    registry: () => ctx.get('agentPresets'), sessions: () => ctx.get('sessions'), agents: () => ctx.get('agents'),
+    deploymentAgents, serverClient: () => serverClientPromise, compatible: () => hostCompatibility.require('agent-presets'),
+    onFailure: turnObservation.failure,
+  }) : undefined;
+  if (cloudChat) ctx.on('agent/pre-step', cloudChat.beforeStep, { global: true, prepend: true });
+  if (turnObservation) {
+    ctx.on('session/event', turnObservation.onSessionEvent, { global: true });
+    ctx.on('session/disposed', turnObservation.release, { global: true });
+    ctx.effect(() => turnObservation.flush, 'agentkit-studio: finish conversation traces');
+  }
+  const routeDshRuntime = (options, next) => routeRuntime(options, next, bridge, request =>
+    hostCompatibility.inspect().features['agent-presets'].available && hostCompatibility.isAgentLoopRequest(request),
+    { cloudAgentIdForSession: cloudChat?.cloudAgentIdForSession, turnObservation });
   ctx.on('llm/stream', routeDshRuntime);
   ctx.on('llm/stream', (options, next) => routeHarnessCompaction(options, next, {
     resolveSession: id => ctx.get('sessions')?.get(id),
@@ -515,7 +534,9 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     if (ksxc) llmCtx.effect(() => llmCtx.llm.registerAdapter(['ksxc'], ksxc.modelAccess
       ? createKsxcDesktopModelAdapter({ LlmAdapter, modelAccess: ksxc.modelAccess, hostAnchor })
       : createKsxcModelAdapter({ adapter: dshRuntimeAdapter, runtime: ksxc.runtime })), 'agentkit-studio: KSXC model route');
-    llmCtx.effect(() => llmCtx.llm.registerAdapter([CLOUD_PROVIDER], createDeploymentModelAdapter({ agents: async () => (await deployments()).agents, runtime: dshRuntimeAdapter })), 'agentkit-studio: frozen cloud models');
+    llmCtx.effect(() => llmCtx.llm.registerAdapter([CLOUD_PROVIDER], createDeploymentModelAdapter({
+      agents: async () => (await deployments()).agents, runtime: dshRuntimeAdapter, managedDefault: desktopConversation,
+    })), 'agentkit-studio: cloud models');
     const serviceModels = () => [
       ...nativeEngineRuntime.serviceModels,
       ...(managedRuntime?.harnessModelSelection ? [managedRuntime.harnessModelSelection.model] : []),
@@ -845,7 +866,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     ...services, ...templateServices, studioTeams, teamTemplates, models, syncModelCredential, hostCompatibility, cloudExecutionModes,
     describeGlobalModelCredential: options => describeGlobalModelCredential({ ...options, env: runtimeEnv }),
     listCodexAgentModels, codexModels, portableBundles, getAdmission: () => presetAdmission,
-    getDshA2aControls: dshA2aControls, starHarness, ksxc, ksxcAuthDrafts,
+    getDshA2aControls: dshA2aControls, starHarness, ksxc, ksxcAuthDrafts, cloudChat,
   });
   const dispatch = createControlPlaneDispatcher({ bridge, serverClientPromise, routes });
   await registerControlPlaneRoutes(ctx, { ...services, models, dispatch });

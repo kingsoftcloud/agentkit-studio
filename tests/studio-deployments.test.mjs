@@ -180,21 +180,28 @@ test('one confirmed publication creates once and updates the same instance once,
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
   const { agentId } = f.input;
   const draft = { metadata: { id: agentId, local: true, name: 'Publication test', revision: 3 },
-    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'First publication' }, bindings: { modelProfileId: 'model' } } };
+    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'First publication' }, bindings: { modelProfileId: 'model', mcpServers: ['search'] } } };
   const localStore = { get: async id => id === agentId ? draft : null,
     getRevision: async (id, revision) => id === agentId && revision === draft.metadata.revision ? draft : null };
   const service = createStudioDeployments({ ...f.options, localStore });
   const routes = createDeploymentRoutes({ deployments: async () => service });
   const read = async () => (await routes('deployments/publications', { agentId })).value.items;
-  const confirmation = async deploymentId => {
+  const confirmation = async (deploymentId, verify = () => {}) => {
     const input = { agentId, revision: draft.metadata.revision, deploymentId };
     const { value: preview } = await routes('deployments/preparePublication', input);
+    verify(preview.comparison);
     return { ...input, previewId: preview.previewId, requestId: randomUUID() };
   };
   const publish = async input => (await routes('deployments/publish', input)).value;
   const writes = () => f.calls.filter(([action]) => action === 'create' || action === 'update');
 
-  const create = await confirmation(null);
+  const create = await confirmation(null, ({ running, candidate }) => {
+    assert.equal(running, null);
+    assert.equal(candidate.revision, 3);
+    assert.equal(candidate.model, 'bound-model');
+    assert.deepEqual(candidate.bindings.mcpServers, ['search']);
+    assert.equal(candidate.permissions.execution, 'workspace-write');
+  });
   assert.equal(writes().length, 0);
   const first = await Promise.all([publish(create), publish(create)]);
   assert.equal(first[0].id, first[1].id);
@@ -213,7 +220,18 @@ test('one confirmed publication creates once and updates the same instance once,
 
   draft.metadata.revision = 4;
   draft.spec.instructions.system = 'Updated publication';
-  const update = await confirmation(created.deploymentId);
+  draft.spec.bindings.mcpServers = [];
+  f.remote.Deployment.Resource = { Cpu: 4, Memory: 8 };
+  const update = await confirmation(created.deploymentId, ({ running, candidate }) => {
+    assert.equal(running.versionId, 'v1');
+    assert.equal(running.revision, 3);
+    assert.equal(running.model, 'bound-model');
+    assert.deepEqual(running.bindings.mcpServers, ['search']);
+    assert.equal(running.resources.cpu, 4);
+    assert.equal(candidate.revision, 4);
+    assert.equal(candidate.resources.cpu, 2);
+    assert.deepEqual(candidate.bindings.mcpServers, []);
+  });
   f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'v0', ObservedVersionId: 'v0' };
   await assert.rejects(publish(update), { code: 'PUBLICATION_PREVIEW_CHANGED' });
   assert.deepEqual(writes().map(([action]) => action), ['create']);
