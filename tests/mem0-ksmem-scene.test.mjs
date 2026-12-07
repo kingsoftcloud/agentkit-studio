@@ -35,6 +35,38 @@ test('validateManagedResources accepts memory_type and ksmem_scene_id and reject
   );
 });
 
+test('validateManagedResources supports multi-KB additional_dataset_ids, additional_retrievals, and array form', () => {
+  const multiKb = validateManagedResources({
+    knowledge_base: {
+      id: 'kb-1',
+      region: 'cn-beijing-6',
+      additional_dataset_ids: ['kb-2', 'kb-3'],
+      additional_retrievals: {
+        'kb-2': { custom_instruction: 'Prefer API docs' },
+      },
+    },
+  });
+  assert.deepEqual(multiKb.knowledge_base.additional_dataset_ids, ['kb-2', 'kb-3']);
+
+  const kbArray = validateManagedResources({
+    knowledge_base: [{ id: 'kb-1' }, { id: 'kb-2', region: 'cn-beijing-6' }],
+  });
+  const bindings = managedResourceBindings(kbArray);
+  assert.deepEqual(bindings.plugins.map(p => p.config.binding.resource.id), ['kb-1', 'kb-2']);
+
+  // Duplicate dataset ID or unknown retrieval target must be rejected.
+  assert.throws(
+    () => validateManagedResources({ knowledge_base: { id: 'kb-1', additional_dataset_ids: ['kb-1'] } }),
+    { code: 'MANAGED_RESOURCE_INVALID' },
+  );
+  assert.throws(
+    () => validateManagedResources({
+      knowledge_base: { id: 'kb-1', additional_retrievals: { 'kb-unknown': { custom_instruction: 'x' } } },
+    }),
+    { code: 'MANAGED_RESOURCE_INVALID' },
+  );
+});
+
 test('createManagedResourceContext allows mem0 without permit while honoring active scope and abort signal', async () => {
   const ctx = createManagedResourceContext({
     declaration: { resources: { memory: { id: 'mem-1', memory_type: 'mem0' } } },
