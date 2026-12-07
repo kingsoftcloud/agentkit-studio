@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { responsesToChat, chatToResponses, createResponsesStreamTransformer, normalizeDeveloperRole } from './model-proxy.mjs';
 import { readSse } from './sse.mjs';
+import { normalizeResponsesSse } from './responses-sse.mjs';
 import { prepareCodexProxyRequest } from './codex-proxy-tools.mjs';
 import { createModelIdleDeadline } from './model-idle-deadline.mjs';
 import { requestHeaders } from './model-profile-contract.mjs';
@@ -213,7 +214,9 @@ export function createModelProxyHandler({ models, admit, selectProfile, fetchImp
       }
       response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
       const write = async data => { if (data && !response.write(data)) await once(response, 'drain', { signal: deadline.signal }); };
-      if (!convert && !nativeAnthropic) { for await (const bytes of upstream.body) { deadline.touch(); await write(bytes); } }
+      if (nativeResponses) {
+        for await (const bytes of normalizeResponsesSse(upstream.body, deadline.touch)) await write(bytes);
+      } else if (!convert && !nativeAnthropic) { for await (const bytes of upstream.body) { deadline.touch(); await write(bytes); } }
       else {
         const transformer = convert ? createResponsesStreamTransformer({ model: profile.modelName, toolContext }) : null;
         const anthropicStream = nativeAnthropic ? createAnthropicStreamTransformer() : null;

@@ -318,6 +318,8 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
       routeMindGateway: routeMindConfig })));
   let routeMindProxy;
   if (!managedRuntime && !portableRuntime) {
+    const { mountDshResponsesProxy } = await import('./services/dsh-responses-proxy.mjs');
+    await mountDshResponsesProxy(ctx);
     const { createAuthenticatedModelProxy } = await import('../providers/codex-model-proxy.mjs');
     routeMindProxy = await createAuthenticatedModelProxy({
       profileFor: async () => ({}),

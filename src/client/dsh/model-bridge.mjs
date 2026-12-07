@@ -131,10 +131,17 @@ export function createModelBridge({ hostRemote }) {
       ];
       const previousProviders = namespace?.value?.providers || {};
       const restoreProviders = Object.keys(previousProviders).filter(route => route.startsWith('agentkit-studio-'))
-        .map(route => ({ op: 'set', path: ['providers', route], value: previousProviders[route] }))
+        .map(route => {
+          // The live Host may project a gateway onto a process-local proxy port.
+          // A settings rollback must restore the endpoint from the saved profile.
+          const baseURL = namespace.user?.providers?.[route]?.baseURL ?? namespace.base?.providers?.[route]?.baseURL;
+          const value = baseURL === undefined ? previousProviders[route] : { ...previousProviders[route], baseURL };
+          return { op: 'set', path: ['providers', route], value };
+        })
         .concat(operations.map(item => item.route).filter(route => !Object.hasOwn(previousProviders, route))
           .map(route => ({ op: 'unset', path: ['providers', route] })));
-      const rollback = async (defaultNamespace, providerRevision = namespace?.revision) => {
+      let providerRevision = namespace?.revision;
+      const rollback = async (defaultNamespace) => {
         try {
           if (restoreProviders.length) await ctx.remote.settings.mutate(DSH_MODEL_SETTINGS_NS, restoreProviders, providerRevision);
           if (defaultNamespace?.value) {
@@ -165,6 +172,7 @@ export function createModelBridge({ hostRemote }) {
       catch (error) { await rollback(); throw error; }
       checkActive();
       if (!response?.ok) { await rollback(); throw new Error(response?.error?.message || 'DSH 模型配置保存失败'); }
+      providerRevision = response.value?.revision ?? providerRevision;
       const defaultNamespace = (await describe()).namespaces?.find(item => item.ns === DSH_DEFAULT_MODEL_SETTINGS_NS);
       if (!defaultNamespace) { await rollback(); throw new Error('DSH 默认模型设置不可用，无法让新会话使用该模型'); }
       const first = operations[0];
