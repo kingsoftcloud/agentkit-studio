@@ -180,11 +180,12 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
     return { total: records.length, successRate: records.length ? completed / records.length : null, avgDurationMs: durations.length ? durations.reduce((sum, value) => sum + value, 0) / durations.length : null, buckets: Object.values(buckets).sort((a, b) => a.startedAt.localeCompare(b.startedAt)), totalRuns: records.length, totalTokens: records.some(record => record.totalTokens !== null) ? records.reduce((sum, r) => sum + (r.totalTokens || 0), 0) : null, agents: Object.values(agentMap) };
   }
 
-  async function list({ range = '24h', agentId, executionLocation, query, limit = 200 } = {}) {
+  async function list({ range = '24h', agentId, sessionId, executionLocation, query, limit = 200 } = {}) {
     const ms = parseRange(range);
     const cutoff = Date.now() - ms;
     const records = (await loadAll()).filter(record => new Date(record.startedAt).getTime() >= cutoff
       && matchesTraceScope(record, agentId, executionLocation)
+      && (!sessionId || record.sessionId === sessionId)
       && (!query || `${record.agentName} ${record.agentId} ${record.traceId} ${record.runId} ${record.sessionId} ${record.status}`.toLowerCase().includes(String(query).toLowerCase())));
     records.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
     return { items: records.slice(0, Number(limit)).map(record => ({ executionLocation: record.executionLocation || 'local', provenance: record.provenance, runId: record.runId, durationMs: record.durationMs, totalTokens: record.totalTokens, traceId: record.traceId, agentId: record.agentId, agentName: record.agentName, sessionId: record.sessionId, status: record.status, startedAt: record.startedAt, completedAt: record.completedAt, tokenUsage: record.tokenUsage, spanCount: record.spanCount })) };

@@ -1,11 +1,13 @@
 import { agentFromSessionPreset } from '../state/conversation-agent.mjs';
 import { BRAND as DEFAULT_BRAND, RUNTIME_LABELS as DEFAULT_RUNTIME_LABELS } from '../theme.mjs';
 import { selectSessionModel } from './session-entry.mjs';
+import { createRunFailureDetails } from '../components/run-failure-details.mjs';
 
 export function createAgentSelector({
   ui: { React: { createElement: h, useEffect, useState }, IconChevronDownOutlineRegular, Input, Menu, MenuItemButton, NativeAuthoringButton, BRAND = DEFAULT_BRAND, RUNTIME_LABELS = DEFAULT_RUNTIME_LABELS },
   hostRemote, readConversationAgent, writeConversationAgent
 }) {
+  const FailureDetails = createRunFailureDetails({ React: { createElement: h, useState } });
   function AgentContextSelector({ sessionId, useSessions, studioRemote, modelDirectories, inputActions } = {}) {
     const [agents, setAgents] = useState([]);
     const [selected, setSelected] = useState(() => readConversationAgent(sessionId));
@@ -14,6 +16,7 @@ export function createAgentSelector({
     const [search, setSearch] = useState('');
     const [loading, setLoading] = useState(true);
     const [notice, setNotice] = useState('');
+    const [bindingFailure, setBindingFailure] = useState(null);
     const session = useSessions ? useSessions(state => state?.byId?.[sessionId]) : null;
     const presetId = session?.projectionValues?.agentPreset;
     const started = Boolean(session && session.blank === false);
@@ -38,6 +41,7 @@ export function createAgentSelector({
       const selectedAgent = readConversationAgent(sessionId);
       setSelected(selectedAgent);
       setNotice('');
+      setBindingFailure(null);
       setOpen(false);
       setLoading(true);
       (async () => {
@@ -66,6 +70,7 @@ export function createAgentSelector({
       value = value || null;
       setOpen(false);
       setNotice('');
+      setBindingFailure(null);
       if (!value) {
         if (started || !sessionId || typeof studioRemote?.agentPresets?.select !== 'function') {
           setSelected(null);
@@ -135,6 +140,7 @@ export function createAgentSelector({
         setNotice(resourceBound(selectedRecord) ? '已绑定原生会话适配器' : '已绑定当前会话');
       } catch (error) {
         setNotice(error?.message || 'Agent 尚未具备可用的 DSH provider');
+        setBindingFailure(error?.details);
       } finally {
         setBusy(false);
       }
@@ -166,6 +172,7 @@ export function createAgentSelector({
         }) : h('div', { role: 'status', style: { padding: '12px', color: BRAND.inkMuted } }, search ? '没有匹配的 Agent' : '还没有本地 Agent')),
       selected && runtime ? h('span', { style: { whiteSpace: 'nowrap', fontSize: '11px' } }, `${selectedAgent?.deployment ? '云端 · ' : '本地 · '}${RUNTIME_LABELS[runtime]}`) : null,
       notice && !notice.startsWith('已') ? h('span', { role: 'status', style: { maxWidth: '320px', color: BRAND.inkMuted, fontSize: '11px' } }, notice) : null,
+      bindingFailure ? h(FailureDetails, bindingFailure) : null,
       h(NativeAuthoringButton, { inputActions }));
   }
   return AgentContextSelector;

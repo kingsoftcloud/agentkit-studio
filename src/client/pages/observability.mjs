@@ -1,4 +1,5 @@
 import { createStatusText } from '../components/status-text.mjs';
+import { createRunFailureDetails } from '../components/run-failure-details.mjs';
 import { operationalCollection, operationalDate, operationalId, operationalLabel } from '../state/operational-data.mjs';
 import { recentAgentSessions } from '../state/observed-agent-sessions.mjs';
 import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
@@ -17,6 +18,9 @@ export function createObservabilityPage({
   hostRemote, actions, window = globalThis.window, document = globalThis.document
 }) {
   const Pill = createStatusText(h);
+  const FailureDetails = createRunFailureDetails({ React: { createElement: h, useState } });
+  const locationLabel = row => row?.provenance?.actualLocation === 'none' ? '待确认'
+    : row?.executionLocation === 'cloud' ? '云端 · 本机留存凭据' : '本地';
   function ObservabilityPage({ focus, onClearFocus, embedded = false } = {}) {
     const [clearedFocus, setClearedFocus] = useState(null);
     const scope = focus?.section === 'observe' && focus.agentId && ['local', 'cloud'].includes(focus.source)
@@ -193,7 +197,7 @@ export function createObservabilityPage({
     const runId = trace => trace?.executionLocation === 'cloud' && trace.runId === operationalId(trace) ? undefined : trace?.runId;
     const detailSummary = [
       ['状态', statusDisplay(selected?.status)],
-      ['执行位置', cloudReceipt ? '云端 · 本机留存凭据' : '本地'],
+      ['执行位置', locationLabel(selected)],
       ['Agent ID', selected?.agentId || selected?.AgentId], ['Session ID', selected?.sessionId || selected?.SessionId],
       ['Run ID', runId(selected) !== responseId ? runId(selected) : undefined], ['云端响应 ID', responseId],
       ['开始时间', selected?.startedAt && operationalDate(selected.startedAt)],
@@ -254,6 +258,9 @@ export function createObservabilityPage({
                 ? h('button', { type: 'button', className: embedded ? 'ak-observe-button' : undefined, style: embedded ? undefined : buttonStyle(), onClick: () => openLocalSession(localSessionId) }, '打开本地会话') : null,
               h('button', { type: 'button', className: embedded ? 'ak-observe-button' : undefined, onClick: exportSession, disabled: embedded && !(selected.sessionId || selected.SessionId), style: embedded ? undefined : { ...buttonStyle(), background: BRAND.surface } }, '导出本机 Session')),
             embedded && error ? h('p', { className: 'ak-observe-notice', role: 'status' }, error) : null,
+            selected.provenance?.failureStage || selected.provenance?.errorCode ? h(FailureDetails, {
+              requestId: selected.provenance.requestId, failureStage: selected.provenance.failureStage,
+            }) : null,
             detailLoading
               ? h('p', { style: { color: BRAND.inkMuted } }, embedded ? '正在读取 Trace…' : '正在读取 Span…')
               : h(Fragment, null,
@@ -270,7 +277,7 @@ export function createObservabilityPage({
     const startColumn = { id: 'startedAt', label: '开始时间', cell: row => operationalDate(row?.startedAt || row?.startTime || row?.createdAt) };
     const columns = [
       { id: 'trace', label: 'Trace', cell: row => h('div', null, h('strong', null, row?.name || operationalId(row)), h('div', { style: { color: BRAND.inkMuted, fontSize: '10px', marginTop: '3px', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' } }, operationalId(row))) },
-      { id: 'location', label: '执行位置', cell: row => row.executionLocation === 'cloud' ? '云端 · 本机留存凭据' : '本地' },
+      { id: 'location', label: '执行位置', cell: locationLabel },
       { id: 'agent', label: 'Agent / Run', cell: row => `${row?.agentId || '—'} · ${row?.runId || '—'}` },
       { id: 'status', label: '状态', cell: row => operationalStatus(row?.status) },
       durationColumn, tokensColumn, startColumn,

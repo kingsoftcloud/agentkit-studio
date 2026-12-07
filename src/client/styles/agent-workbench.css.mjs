@@ -1,4 +1,10 @@
 export default String.raw`
+.ak-publication-comparison { overflow: auto; }
+.ak-publication-comparison table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; }
+.ak-publication-comparison :is(th, td) { padding: 7px 9px; border-bottom: 1px solid var(--dsw-alias-border-l2, #e1e1e6); text-align: left; overflow-wrap: anywhere; }
+.ak-publication-comparison th:first-child { width: 23%; }
+.ak-publication-comparison tr[data-changed="true"] td:last-child { font-weight: 600; }
+.ak-publication-comparison p { font-size: 12px; color: var(--dsw-alias-label-secondary, #525867); }
 [data-studio-shell-main]:has([data-agent-workspace-view="detail"]) > [data-studio-header] { display: none !important; }
 .ak-workbench {
   --workbench-muted: var(--dsw-alias-label-tertiary);

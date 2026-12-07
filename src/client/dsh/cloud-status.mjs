@@ -1,14 +1,55 @@
-import { agentFromSessionPreset } from '../state/conversation-agent.mjs';
+import { agentFromSessionPreset, cloudAgentIdFromSessionPreset } from '../state/conversation-agent.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
+import { createRunFailureDetails } from '../components/run-failure-details.mjs';
 
 export function createCloudSessionStatus({
   ui: { React: { createElement: h, useEffect, useState, Fragment }, ResourceDialog, buttonStyle },
-  hostRemote, document = globalThis.document, setInterval = globalThis.setInterval, clearInterval = globalThis.clearInterval
+  hostRemote, document = globalThis.document, window = globalThis.window, setInterval = globalThis.setInterval, clearInterval = globalThis.clearInterval
 }) {
-  function CloudSessionStatus({ sessionId, useSessions }) {
+  const FailureDetails = createRunFailureDetails({ React: { createElement: h, useState } });
+  function CloudSessionStatus({ sessionId, useSessions, composerBlocks }) {
     const session = useSessions(state => state?.byId?.[sessionId]);
     const presetId = session?.projectionValues?.agentPreset;
+    const cloudAgentId = cloudAgentIdFromSessionPreset(presetId);
     const [agent, setAgent] = useState(null), [open, setOpen] = useState(false), [receipt, setReceipt] = useState(null), [error, setError] = useState('');
+    const [readiness, setReadiness] = useState(null), [retry, setRetry] = useState(0);
+    useEffect(() => {
+      if (!cloudAgentId || typeof hostRemote.cloudChatReadiness !== 'function') return;
+      const controller = new AbortController();
+      const { signal } = controller;
+      const store = composerBlocks?.storeFor(sessionId);
+      let owned;
+      const block = reason => {
+        const current = store?.getSnapshot();
+        if (!store || current && current !== owned) return;
+        owned = reason ? { reason } : undefined;
+        composerBlocks.set(sessionId, owned);
+      };
+      const pending = '正在检查云端执行权限';
+      block(pending);
+      setReadiness({ sessionId, presetId, pending: true });
+      hostRemote.cloudChatReadiness(sessionId, signal).then(result => {
+        if (signal.aborted) return;
+        if (result?.agentId !== cloudAgentId || result.presetId !== presetId) throw new Error('云端绑定已变化，请重新检查。');
+        block();
+        setReadiness({ sessionId, presetId, ready: true });
+      }).catch(reason => {
+        if (signal.aborted) return;
+        const message = reason?.message || '云端对话暂不可用，请重试。';
+        block('云端对话暂不可用');
+        setReadiness({ sessionId, presetId, error: message, details: reason?.details });
+      });
+      const refresh = () => { block(pending); setRetry(value => value + 1); };
+      window?.addEventListener('agentkit-studio:connection-reset', refresh);
+      return () => { controller.abort(); window?.removeEventListener('agentkit-studio:connection-reset', refresh); block(); };
+    }, [sessionId, presetId, cloudAgentId, retry, composerBlocks]);
+    const check = readiness?.sessionId === sessionId && readiness?.presetId === presetId ? readiness : null;
+    const stateChip = check?.error ? h('span', null,
+      h('button', { type: 'button', style: buttonStyle(), title: check.error, onClick: () => setOpen(true) }, '云端不可用'),
+      !agent && open ? h(ResourceDialog, { title: '云端对话不可用', onClose: () => setOpen(false) },
+        h('p', { role: 'alert' }, check.error), h(FailureDetails, check.details || {}),
+        h('button', { type: 'button', style: buttonStyle(), onClick: () => setRetry(value => value + 1) }, '重新检查')) : null)
+      : check?.pending ? h('span', { role: 'status' }, '正在检查云端执行权限') : null;
     useEffect(() => {
       let active = true; setAgent(null); setReceipt(null); setOpen(false);
       (async () => {
@@ -32,7 +73,8 @@ export function createCloudSessionStatus({
       const load = async () => {
         try {
           const rows = (await hostRemote.traces(`range=7d&agentId=${encodeURIComponent(agent.metadata.id)}`)).items || [];
-          if (active) { setReceipt(rows.find(item => item.sessionId === sessionId && item.executionLocation === 'cloud') || null); setError(''); }
+          if (active) { setReceipt(rows.find(item => item.sessionId === sessionId && item.executionLocation === 'cloud'
+            && item.provenance?.responseId && item.provenance.actualLocation !== 'none') || null); setError(''); }
         } catch { if (active) setError('执行凭据读取失败，请稍后刷新。'); }
       };
       void load(); const timer = setInterval(() => { if (!document.hidden) void load(); }, 5000);
@@ -41,7 +83,7 @@ export function createCloudSessionStatus({
     const managedRuntime = agent?.source === 'agentengine-managed-runtime' || agent?.managedRuntime === true;
     // Keep the historical source-omitted shape compatible with older local
     // deployment records, while admitting the explicit ManagedRuntime row.
-    if (!agent || (!managedRuntime && agent.source && agent.source !== 'studio-deployment') || !agent.deployment) return null;
+    if (!agent || (!managedRuntime && agent.source && agent.source !== 'studio-deployment') || !agent.deployment) return stateChip;
     const deployment = agent.deployment, bindings = agent.spec?.bindings || {}, plugins = bindings.plugins || [];
     const runtimeLabel = { codex: 'Codex', 'dsh-native': 'DSH Native' }[agent.spec?.runtime?.type] || agent.framework || agent.spec?.runtime?.type || 'ManagedRuntime';
     const modelNames = (deployment.models || [deployment.model]).filter(Boolean);
@@ -57,9 +99,13 @@ export function createCloudSessionStatus({
       return [label, resource?.id || resource?.resourceId || '未绑定'];
     }));
     const title = managedRuntime ? '托管 Runtime 与执行凭据' : '云端 Agent 与执行凭据';
-    const detail = managedRuntime ? 'AgentEngine ManagedRuntime 由云端控制面维护；每轮响应身份仍由 Host 核验。' : '绑定清单来自云端冻结版本；每轮响应身份由 Host 核验。';
+    const detail = managedRuntime ? 'AgentEngine ManagedRuntime 会话绑定' : '云端冻结版本会话绑定';
     return h(Fragment, null, h('button', { type: 'button', onClick: () => setOpen(true), title: agent.metadata.id, style: { ...buttonStyle(), fontSize: '11px', padding: '4px 8px' } }, managedRuntime ? '云端 · 托管' : '云端 · ' + (deployment.environment === 'pre-online' ? '预发' : deployment.environment)),
+      stateChip,
       open ? h(ResourceDialog, { title, detail, onClose: () => setOpen(false), wide: true },
+        check?.error ? h('div', null, h('p', { role: 'alert' }, check.error), h(FailureDetails, check.details || {}),
+          h('button', { type: 'button', style: buttonStyle(), onClick: () => setRetry(value => value + 1) }, '重新检查'))
+          : check?.ready ? h('p', null, '云端会话已通过身份与可用性检查。') : null,
         h('dl', { style: { display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', gap: '10px 18px', overflowWrap: 'anywhere' } }, pairs.map(([key, value]) => h(Fragment, { key }, h('dt', null, key), h('dd', { style: { margin: 0 } }, value)))),
         receipt ? h('div', null, h('h4', null, '最近一轮 · 云端响应已核验'), h('p', null, `${receipt.status} · ${receipt.provenance.model} · ${operationalDate(receipt.completedAt)}`),
           h('p', { style: { overflowWrap: 'anywhere', fontSize: '12px' } }, `本轮版本：r${receipt.provenance.revision || '—'} · ${receipt.provenance.buildId}`),
@@ -68,7 +114,7 @@ export function createCloudSessionStatus({
               ...(receipt.provenance.resourceBindings.platform || []).map(item => `${{ 'knowledge-base': '知识库', 'memory-instance': '记忆库', 'skill-space': 'Skill Center' }[item.kind] || item.kind} ${item.id}`)].join(' · ')) : null,
           h('p', { style: { overflowWrap: 'anywhere', fontSize: '12px' } }, `Response ID：${receipt.provenance.responseId}`),
           receipt.provenance.resourceChecks?.length ? h('ul', null, receipt.provenance.resourceChecks.map((check, i) => h('li', { key: i }, `${check.kind} · ${check.action} · ${check.resourceId} · ${check.status}${check.hitCount !== undefined ? ` · 命中 ${check.hitCount}` : ''}${check.definitionCount !== undefined ? ` · 已加载 ${check.definitionCount} 项定义` : ''}${check.accepted !== undefined ? ` · 写入${check.accepted ? '已受理' : '未受理'}` : ''}${check.code ? ' · ' + check.code : ''} · ${check.durationMs} ms`))) : h('p', null, '本轮没有资源调用凭据。旧镜像尚不返回此信息；不能据此判定资源执行成功。'))
-          : h('p', null, '此会话尚无云端响应凭据。完成一轮云端对话后可核对，历史版本不会补造凭据。'),
+          : h('p', null, '每轮执行位置和结果可在对话记录中查看。'),
         error ? h('p', { role: 'alert' }, error) : null) : null);
   }
   return CloudSessionStatus;

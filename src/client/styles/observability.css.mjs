@@ -151,6 +151,13 @@ export default String.raw`
 .ak-observe-drawer-header p { margin: 2px 0 0; color: var(--observe-muted); font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
 .ak-observe-drawer-header button { width: 32px; height: 32px; padding: 0; flex: none; border: 0; border-radius: 6px !important; background: transparent; color: var(--observe-muted); font-size: 21px; line-height: 1; cursor: pointer; }
 .ak-observe-drawer-header button:hover { background: var(--observe-page); color: var(--observe-ink); }
+html[data-windows-titlebar]:not([data-fullscreen]) .ak-observe-drawer-header {
+  padding-top: calc(12px + max(40px, env(titlebar-area-height, 0px)));
+}
+.ak-turn-execution, .ak-run-failure-details { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; font-size: 12px; }
+.ak-turn-execution { color: var(--dsw-alias-label-secondary, #525867); }
+.ak-run-failure-details code { overflow-wrap: anywhere; }
+.ak-run-failure-details button { margin-inline-start: 6px; }
 .ak-observe-drawer-body { min-height: 0; overflow: auto; padding: 16px 20px; overscroll-behavior: contain; }
 .ak-observe-drawer-layout > .studio-tabs { display: flex; flex-wrap: wrap; justify-self: start; gap: 4px; padding: 0; margin: 0; background: transparent; }
 .ak-observe-drawer-layout > .studio-tabs button { height: 26px; padding: 0 9px; border: 1px solid var(--observe-line); border-radius: 6px !important; background: var(--observe-surface); color: var(--observe-secondary); font-size: 12px; }

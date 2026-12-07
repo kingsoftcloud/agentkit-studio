@@ -9,11 +9,46 @@ const statusText = item => item.state === 'succeeded' ? '发布成功'
   : item.state === 'failed' ? '发布失败'
     : item.state === 'unknown' ? '待核对云端结果' : `正在发布 · ${names[item.stage] || names.check}`;
 const targetName = target => [deploymentLocationLabel(target), target.cloudAgentId].filter(Boolean).join(' · ');
+const permissionModes = { 'read-only': '只读', 'workspace-write': '工作区内修改', 'danger-full-access': '完全访问' };
+const authorizationModes = { 'cloud-wps': 'WPS 企业授权', environment: '实例凭证' };
+const resourceText = value => value && [
+  `${value.cpu} 核`, `${value.memoryGiB} GiB`, `${value.maxReplicas > value.replicas ? `${value.replicas}–${value.maxReplicas}` : value.replicas} 副本`,
+  value.storageGiB ? `${value.storageGiB} GiB 云盘` : '临时存储',
+].join(' · ');
+const listText = values => values ? values.join('、') || '无' : undefined;
+const permissionText = value => value?.execution && [
+  permissionModes[value.execution], value.allowedModes?.length ? '可选 ' + value.allowedModes.map(mode => permissionModes[mode]).join(' / ') : '',
+  value.approval ? (value.approval === 'never' ? '不等待人工审批' : '按策略审批') : '',
+].filter(Boolean).join(' · ');
 
 export function createAgentPublication({ ui, hostRemote }) {
   const { React: { createElement: h, useEffect, useRef, useState }, Pill, ResourceDialog } = ui;
   const { Button, Note, Section, Select, Summary } = createFormKit(ui);
   const PublicationLog = createAgentPublicationLog({ ui, hostRemote });
+
+  function PublicationComparison({ comparison }) {
+    const { running, candidate } = comparison;
+    const version = value => value && [value.versionId, value.revision ? `r${value.revision}` : null, value.buildId].filter(Boolean).join(' · ');
+    const rows = [
+      ['版本', version(running), version(candidate)],
+      ['模型', running?.model, candidate.model],
+      ['实例资源', resourceText(running?.resources), resourceText(candidate.resources)],
+      ['MCP', listText(running?.bindings?.mcpServers), listText(candidate.bindings?.mcpServers)],
+      ['技能', listText(running?.bindings?.skills), listText(candidate.bindings?.skills)],
+      ['工具', listText(running?.bindings?.tools), listText(candidate.bindings?.tools)],
+      ['平台资源', listText(running?.bindings?.platform), listText(candidate.bindings?.platform)],
+      ['执行权限', permissionText(running?.permissions), permissionText(candidate.permissions)],
+      ...(running?.permissions?.modelAuthorization || candidate.permissions?.modelAuthorization ? [
+        ['模型授权方式', authorizationModes[running?.permissions?.modelAuthorization], authorizationModes[candidate.permissions?.modelAuthorization]],
+      ] : []),
+    ];
+    return h('section', { 'aria-label': '发布前配置对比', className: 'ak-publication-comparison' },
+      h('table', null,
+        h('thead', null, h('tr', null, ['项目', '当前云端', '待发布'].map(label => h('th', { key: label, scope: 'col' }, label)))),
+        h('tbody', null, rows.map(([label, before, after]) => h('tr', { key: label, 'data-changed': Boolean(before && after && before !== after) },
+          h('th', { scope: 'row' }, label), h('td', null, before || (running ? '待核对' : '尚未部署')), h('td', null, after || '待核对'))))),
+      h('p', null, '待发布的执行权限按镜像默认策略显示，实际部署权限以运行时回读为准。'));
+  }
 
   function PublishConfirm({ agentId, agentName, revision, targets, initialTarget, onClose, onStarted }) {
     const [target, setTarget] = useState(initialTarget);
@@ -75,14 +110,16 @@ export function createAgentPublication({ ui, hostRemote }) {
         targets.length ? h('label', null, '目标实例', Select({ 'aria-label': '发布目标', value: target, disabled: busy,
           onChange: event => select(event.target.value) },
         h('option', { value: '', disabled: true }, '请选择目标实例'), targets.map(item => h('option', { key: item.id, value: item.id }, targetName(item))))) : null,
-        Summary({ rows: [['Agent', agentName], ['草稿版本', `r${revision}`],
+        Summary({ rows: [['Agent', agentName], ...(!preview?.comparison ? [['草稿版本', `r${revision}`]] : []),
           ...(preview ? [
             ['部署位置', deploymentLocationLabel(preview)],
             ['发布方式', target ? '原地全量更新' : '创建云端实例'],
-            ['实例规格', `${preview.resources.cpu} 核 · ${preview.resources.memoryGiB} GiB · ${preview.resources.replicas} 副本`],
-            ['会话存储', preview.resources.storageGiB ? `${preview.resources.storageGiB} GiB 持久化云盘` : '临时存储'],
-            ...(preview.platformVersionId ? [['当前运行版本', preview.platformVersionId]] : []),
+            ...(!preview.comparison ? [
+              ['实例规格', resourceText(preview.resources)],
+              ...(preview.platformVersionId ? [['当前运行版本', preview.platformVersionId]] : []),
+            ] : []),
           ] : [])] }),
+        preview?.comparison ? h(PublicationComparison, { comparison: preview.comparison }) : null,
         target !== '' && !current ? Note({ role: 'status' }, '正在核对发布目标…') : null,
         preview ? Note({ tone: target ? 'warn' : undefined }, target ? '更新可能短暂影响正在运行的会话。此操作会保留所选实例。'
           : '发布会创建云端实例，资源费用以平台计费为准。') : null,

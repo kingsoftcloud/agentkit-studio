@@ -1,17 +1,15 @@
 import { dshModelRoute } from '../../model-route.mjs';
 import { ksxcAgentPreference } from './ksxc.mjs';
+import { MANAGED_CLOUD_MODEL } from '../../cloud-chat-contract.mjs';
 
 /** Resolve a new Session's model without changing persisted Session projections. */
 export function createAgentModelSelection({ models, agentStorePromise, codexModels, selectCodexAgentModel, CLOUD_PROVIDER, dshModelSelection }) {
   return async agent => {
       const local = agent?.metadata?.local !== false && agent?.source !== 'agentengine-server';
       if (!local) {
-        // API-created ManagedRuntime rows do not always expose the runtime's
-        // model name in the public Agent detail. Never put `undefined` into
-        // the DSH wire request: Typert rejects the whole `request` object at
-        // the boundary before the cloud Agent can be bound. The cloud Studio
-        // bridge owns model routing for this case, so no Session selection is
-        // needed unless the deployment explicitly declares one.
+        // API-managed model availability belongs to RunAgent. Use its default
+        // through a model selection advertised even on a fresh Host.
+        if (agent?.managedRuntime === true && agent?.source !== 'studio-deployment') return { provider: CLOUD_PROVIDER, model: MANAGED_CLOUD_MODEL };
         const model = String(agent?.deployment?.model || agent?.deployment?.Model || agent?.deployment?.modelName || '').trim();
         return model ? { provider: CLOUD_PROVIDER, model } : undefined;
       }

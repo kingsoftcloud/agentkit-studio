@@ -7,8 +7,9 @@ import { ksxcAgentPreference } from '../services/ksxc.mjs';
 import { assertKsxcCatalogModel } from '../../providers/ksxc-runtime.mjs';
 import { createAgentWorkbench } from '../services/agent-workbench.mjs';
 import { createAgentAvatars } from '../services/agent-avatars.mjs';
+import { cloudRouteUnavailable, normalizeFailureStage, traceIdentifier } from '../../cloud-chat-contract.mjs';
 
-export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agentAvatarStore, studioBuildPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts }) {
+export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agentAvatarStore, studioBuildPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts, cloudChat }) {
     const workbench = createAgentWorkbench({ agentStorePromise, agentCatalogPromise, studioBuildPromise, deployments, serverClientPromise });
     const avatars = agentAvatarStore && createAgentAvatars({ store: agentAvatarStore, agentStorePromise, deployments, workbench });
     async function restoreDraft(payload, signal, commit) {
@@ -192,6 +193,19 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
             return { ok: true, value: { agentId, selectedPermissionMode,
                 allowedPermissionModes: allowed, executionPolicy: connection.executionPolicy || null } };
         }
+        if (endpoint === 'agents/cloud-chat-readiness') {
+            try {
+                if (!cloudChat) throw cloudRouteUnavailable();
+                const sessionId = traceIdentifier(payload?.sessionId);
+                if (!sessionId) throw cloudRouteUnavailable();
+                return { ok: true, value: await cloudChat.forSession(sessionId, signal) };
+            } catch (error) {
+                signal?.throwIfAborted();
+                return { ok: false, error: { code: error?.code || 'CLOUD_CHAT_CHECK_FAILED',
+                    message: error?.message || '云端对话暂不可用。',
+                    details: { requestId: traceIdentifier(error?.requestId), failureStage: normalizeFailureStage(error?.failureStage) } } };
+            }
+        }
         if (endpoint === 'agents/ensure-preset') {
             let agentId = String(payload?.agentId || '').trim();
             if (!agentId)
@@ -205,13 +219,15 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                     ? await getAdmission().ensure(agentId, { cwd: payload?.cwd, requestedPresetId: payload?.presetId,
                         agent: build ? { ...build, metadata: { ...local.metadata, ...build.metadata, local: true } } : local })
                     : await getAdmission().ensure(agentId);
+                if (value.local === false && cloudChat) await cloudChat.check({ agentId, presetId: value.presetId, signal });
                 return { ok: true, value };
             }
             catch (error) {
                 return { ok: false, error: {
                         code: error?.code || 'DSH_PRESET_ADMISSION_FAILED',
                         message: error instanceof Error ? error.message : String(error),
-                        details: error?.details || {},
+                        details: { ...error?.details, ...(traceIdentifier(error?.requestId) ? { requestId: error.requestId } : {}),
+                            ...(normalizeFailureStage(error?.failureStage) ? { failureStage: error.failureStage } : {}) },
                     } };
             }
         }

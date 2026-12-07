@@ -22,6 +22,7 @@ import { validManagedMcpCredential, validateManagedResources } from './managed-r
 import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from './ksxc-auth-env.mjs';
 import { validateKsxcCloudWpsModel, validateKsxcEnvironmentModel } from './host/services/ksxc-auth-env.mjs';
 import { readCloudDeclarationDraft, readRecoverableDraft, restoreSourceUnavailable } from './agent-draft-recovery.mjs';
+import { managedConversationPolicy, readExecutionMode, readExecutionPolicy } from './execution-policy.mjs';
 
 const cloudId = value => /^ar-(?!local-)[A-Za-z0-9-]+$/.test(value || '');
 const untrustedTls = error => [error, error?.cause, error?.cause?.cause].some(value => /^(?:CERT_|ERR_TLS_|UNABLE_TO_(?:GET|VERIFY)_|SELF_SIGNED_CERT|DEPTH_ZERO_SELF_SIGNED_CERT)/.test(value?.code || ''));
@@ -96,6 +97,27 @@ async function managedManifestSnapshot(definition, models) {
     .map(plugin => plugin?.config?.binding?.resource)
     .filter(resource => ['knowledge-base', 'memory-instance'].includes(resource?.kind));
   return { resources: { profiles, mcps: [], skills: [], remote } };
+}
+
+const bindingIds = list => [...new Set((Array.isArray(list) ? list : [])
+  .map(item => typeof item === 'string' ? item : item?.resourceId || item?.id)
+  .filter(id => typeof id === 'string' && id))].sort();
+
+function publicationBindings(spec) {
+  if (!spec) return null;
+  const bindings = spec.bindings || {};
+  const platform = (Array.isArray(bindings.plugins) ? bindings.plugins : []).flatMap(item => {
+    const resource = item.config?.binding?.resource;
+    const id = resource?.id || resource?.resourceId;
+    return typeof resource?.kind === 'string' && typeof id === 'string' ? [`${resource.kind} / ${id}`] : [];
+  });
+  return { mcpServers: bindingIds(bindings.mcpServers), skills: bindingIds(bindings.skills), tools: bindingIds(bindings.tools),
+    platform: [...new Set(platform)].sort() };
+}
+
+function declaredAuth(spec) {
+  if (spec?.runtime?.type !== 'ksxc') return null;
+  return [KSXC_ENV_AUTH, KSXC_CLOUD_WPS_AUTH].includes(spec.runtime.authMode) ? spec.runtime.authMode : null;
 }
 
 /**
@@ -656,9 +678,45 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       || (current.activeVersion?.id || null) !== (record.activeVersion?.id || null)) throw restoreSourceUnavailable();
     return proveDraft(record.plan.credentialScope, candidate);
   }
+  async function describeCandidate(definition, resources) {
+    const { spec } = definition;
+    const { profiles } = (await managedManifestSnapshot(definition, models)).resources;
+    const primary = profiles.find(profile => profile.default) || profiles[0];
+    const model = spec.runtime.type === 'ksxc' ? ksxcAgentPreference(spec) : primary?.modelName;
+    const { policy, allowedModes } = managedConversationPolicy(spec.runtime.type);
+    return { model: model || null, bindings: publicationBindings(spec), resources,
+      permissions: { modelAuthorization: declaredAuth(spec), execution: policy.permissionMode, approval: policy.approvalPolicy, allowedModes } };
+  }
+  async function describeRunning(record, remote, signal) {
+    const { plan, cloudAgentId } = record;
+    const frozen = await build.resolve(plan.agentId, plan.buildId).catch(() => null);
+    const deployment = remote.Deployment;
+    const liveResource = deployment?.Resource, scaling = deployment?.Scaling;
+    const positive = value => Number.isFinite(value) && value > 0;
+    const resources = {
+      cpu: positive(liveResource?.Cpu) ? liveResource.Cpu : plan.resources.cpu,
+      memoryGiB: positive(liveResource?.Memory) ? liveResource.Memory : plan.resources.memoryGiB,
+      replicas: positive(scaling?.MinReplicas) ? scaling.MinReplicas : plan.resources.replicas,
+      ...(positive(scaling?.MaxReplicas) ? { maxReplicas: scaling.MaxReplicas } : {}),
+      storageGiB: positive(deployment?.Storage?.SizeGi) ? deployment.Storage.SizeGi : deployment?.Storage === null ? 0 : plan.resources.storageGiB,
+    };
+    let connection;
+    try { connection = await agents.connect(cloudAgentId); }
+    catch { signal?.throwIfAborted(); }
+    const execution = readExecutionPolicy(connection?.executionPolicy);
+    const allowedModes = connection?.allowedPermissionModes?.map(readExecutionMode).filter(Boolean) || [];
+    return {
+      model: remote.ModelConfig?.Model || remote.Deployment?.ModelConfig?.Model || plan.managedModelConfig?.Model || null,
+      bindings: publicationBindings(frozen?.spec),
+      resources,
+      permissions: { modelAuthorization: plan.ksxcWpsLink ? KSXC_CLOUD_WPS_AUTH : declaredAuth(frozen?.spec),
+        execution: execution?.permissionMode || readExecutionMode(connection?.defaultPermissionMode), approval: execution?.approvalPolicy || null,
+        allowedModes },
+    };
+  }
   const publication = createDeploymentPublications({ localStore, store, operations, build, images, client, scopeFor: workbenchScope,
     defaultResources: shapeOf, sign: intent => createHmac('sha256', previewKey).update(JSON.stringify(intent)).digest('hex'),
-    owned, detail, prepare, create, rollouts, refresh, exclusive });
+    owned, detail, prepare, create, rollouts, refresh, exclusive, describeCandidate, describeRunning });
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, remove, agents, get: async id => publicRecord(await owned(id)),
     ...publication,
     workbenchReceipts, workbenchScope, draftRestoreSource, verify: verification.verify, verifications: verification.list,

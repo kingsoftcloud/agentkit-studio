@@ -1,3 +1,5 @@
+import { failureStageLabels, normalizeFailureStage, traceIdentifier } from '../../cloud-chat-contract.mjs';
+
 /** Closing the owning scope cancels only its pending dialogs. */
 export function createConfirmation({ document = globalThis.document } = {}) {
   let closed = false;
@@ -21,6 +23,38 @@ export function createConfirmation({ document = globalThis.document } = {}) {
         detail.textContent = options.detail;
         detail.style.cssText = 'color:var(--dsw-alias-label-secondary,#676767);font-size:14px;line-height:1.6;margin:10px 0 0;white-space:pre-wrap';
         card.append(detail);
+      }
+      const stage = normalizeFailureStage(options.failure?.failureStage);
+      const requestId = traceIdentifier(options.failure?.requestId);
+      if (stage || requestId) {
+        const details = document.createElement('div');
+        details.className = 'ak-run-failure-details';
+        if (stage) {
+          const label = document.createElement('span');
+          label.textContent = '失败阶段 · ' + failureStageLabels[stage];
+          details.append(label);
+        }
+        if (requestId) {
+          const label = document.createElement('span');
+          label.textContent = '请求 ID ';
+          const code = document.createElement('code');
+          code.textContent = requestId;
+          label.append(code);
+          const clipboard = document.defaultView?.navigator?.clipboard;
+          if (clipboard?.writeText) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = '复制';
+            button.setAttribute('aria-label', '复制请求 ID');
+            button.addEventListener('click', async () => {
+              try { await clipboard.writeText(requestId); button.textContent = '已复制'; }
+              catch { button.textContent = '请选择 ID 复制'; }
+            });
+            label.append(button);
+          }
+          details.append(label);
+        }
+        card.append(details);
       }
       let selection;
       if (Array.isArray(options.choices) && options.choices.length) {
@@ -54,7 +88,10 @@ export function createConfirmation({ document = globalThis.document } = {}) {
       const settle = value => { if (settled) return; settled = true; pending.delete(cancelPending); overlay.remove(); document.removeEventListener('keydown', onKey); resolve(value); };
       const cancelPending = () => settle(false);
       pending.add(cancelPending);
-      const onKey = event => { if (event.key === 'Escape') settle(false); if (event.key === 'Enter' && !selection) settle(true); };
+      const onKey = event => {
+        if (event.key === 'Escape') settle(false);
+        if (event.key === 'Enter' && !selection && (event.target?.tagName !== 'BUTTON' || event.target === confirm)) settle(true);
+      };
       selection?.addEventListener('change', () => { confirm.disabled = !selection.value; });
       cancel.addEventListener('click', () => settle(false));
       confirm.addEventListener('click', () => {
