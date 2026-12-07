@@ -6,7 +6,34 @@ import {tmpdir} from 'node:os';
 import {DshPresetAdmission,dshPresetId} from '../src/agent-preset-admission.mjs';
 import {createAgentStore} from '../src/agent-store.mjs';
 import {createStudioBuild} from '../src/studio-build.mjs';
-import {restoreLocalPresets,createStartupReconciler} from '../src/preset-recovery.mjs';
+import {restoreLocalPresets,createStartupReconciler,restoreCloudSessionPreset} from '../src/preset-recovery.mjs';
+
+test('cold session recovery admits an unlisted cloud Agent only under its saved preset', async () => {
+  const agentId = 'ar-20261204192044-12345678';
+  const current = {
+    source: 'agentengine-managed-runtime',
+    managedRuntime: true,
+    metadata: { id: agentId, revision: 1 },
+    deployment: { DeploymentType: 'ManagedRuntime' },
+    spec: { runtime: { type: 'ksxc' } },
+  };
+  const lookups = [];
+  const presets = [];
+  const admission = new DshPresetAdmission({
+    getAgent: async id => { lookups.push(id); return current; },
+    registry: { register: async value => { presets.push(value.id); } },
+  });
+  await restoreCloudSessionPreset('standard', admission);
+  await restoreCloudSessionPreset(dshPresetId('ar-local-1234567890abcdef', 1), admission);
+  assert.deepEqual(lookups, []);
+  const savedPreset = dshPresetId(agentId, 1);
+  await restoreCloudSessionPreset(savedPreset, admission);
+  assert.deepEqual(lookups, [agentId]);
+  assert.deepEqual(presets, [savedPreset]);
+  await assert.rejects(restoreCloudSessionPreset(dshPresetId(agentId, 2), admission),
+    { code: 'DSH_PRESET_ROUTE_UNAVAILABLE' });
+  assert.deepEqual(presets, [savedPreset]);
+});
 
 test('verified older builds recover both the frozen Build and the original revision preset', async () => {
   const root=await mkdtemp(join(tmpdir(),'preset-recovery-'));

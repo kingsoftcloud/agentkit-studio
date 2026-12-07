@@ -3359,12 +3359,44 @@
       ],
       "sequence": 69,
       "sha256": "e841a91993970f3b7e2773501b5f85b5c52557f0cd38ca345de54c1ea8be4652"
+    },
+    {
+      "id": "101",
+      "file": "101-restore-cold-session-preset.patch",
+      "category": "session-contract",
+      "risk": "medium",
+      "baseCommit": "66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db",
+      "dependsOn": [],
+      "affectedPackages": [
+        "@deepseek-ai/dsh-api-session-controller"
+      ],
+      "contracts": [
+        "Cold Session resume gives the Host one opportunity to restore the explicitly saved preset before rejecting an unknown preset."
+      ],
+      "maintainerRole": "Studio Desktop maintainers",
+      "upstreamStatus": {
+        "state": "not-submitted",
+        "evidence": "Studio preset recovery tests cover exact cloud preset admission."
+      },
+      "removeWhen": "The pinned Host offers a native missing preset recovery hook for cold Session resume.",
+      "verification": {
+        "hostTests": [],
+        "integrations": [
+          "source",
+          "windows"
+        ]
+      },
+      "affectedFiles": [
+        "packages/api/session-controller/src/agent.ts"
+      ],
+      "sequence": 70,
+      "sha256": "948bf000a185d1c8e82795d9c1b992498b003ed1f7ac7811f5a03e7dcea6b5d1"
     }
   ],
-  "patchedTree": "77cdc16fc3eac6b0fb61f98ce2e3e4603e5a4909",
-  "patchedSourceSha256": "917f3ca375642a900c895d69624bd3364e56db26765bada5912e3f05a0bbecc8",
+  "patchedTree": "1a18d5bf3604f4c9da736ef74146c872ee87bcfe",
+  "patchedSourceSha256": "7bf1da9a357f0a2cff99fe253cd055183e9e61a10ff4344e472384038c46db15",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "3994f49c97cc9263e807be80c1f99fd0837dc79da9771c0696647d7bce31c178"
+    "sha256": "4ba73b6db5cf082c4ed6e7d9f3ffb23fd649a362f5964bc6947a99445bdd1bef"
   }
 }

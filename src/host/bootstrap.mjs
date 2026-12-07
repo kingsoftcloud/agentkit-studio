@@ -10,7 +10,7 @@ import { loadConfiguredNativeSkills } from '../providers/native-skill-source.mjs
 import { nativeLocalToolContract } from '../native-tool-catalog.mjs';
 import { registerAuthoringTools } from '../authoring-tools.mjs';
 import { DshPresetAdmission, dshModelRoute, dshModelSelection } from '../agent-preset-admission.mjs';
-import { createStartupReconciler } from '../preset-recovery.mjs';
+import { createStartupReconciler, restoreCloudSessionPreset } from '../preset-recovery.mjs';
 import { bindPresetRegistry } from '../preset-registry-binding.mjs';
 import { mountRuntimeBridge, ownAsyncResource } from './runtime-bridge.mjs';
 import { createStudioServices } from './services/index.mjs';
@@ -808,6 +808,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     publishAdmission: admission => { presetAdmission = admission; },
     reconcile: async admission => { await reconciler.run(admission); await studioTeams.restore(admission); },
   });
+  ctx.on('api-session/restore-agent-preset', presetId => restoreCloudSessionPreset(presetId, presetAdmission));
   const { startFrozenBuildRuntime } = await import('../frozen-build-runtime.mjs');
   const bindRuntime = () => bindFrozenRuntime(ctx, {
     // The portable profile delays native schedule restoration until frozen
