@@ -312,6 +312,7 @@ export async function startStarHarness({ packageDirectory, version, workspaceRoo
       ...(profile.images ? { AGENTKIT_ENGINE_MODEL_IMAGES: '1' } : {}),
       ...(profile.contextWindow ? { AGENTKIT_ENGINE_MODEL_CONTEXT_WINDOW: String(profile.contextWindow) } : {}),
       ...(profile.maxOutputTokens ? { AGENTKIT_ENGINE_MODEL_MAX_OUTPUT_TOKENS: String(profile.maxOutputTokens) } : {}),
+      ...(profile.requestOutputTokens ? { AGENTKIT_ENGINE_MODEL_REQUEST_OUTPUT_TOKENS: String(profile.requestOutputTokens) } : {}),
       ...(env.KSADK_MODEL_COMPAT_RULE ? { AGENTKIT_ENGINE_MODEL_COMPAT_RULE: env.KSADK_MODEL_COMPAT_RULE } : {}),
     },
   });

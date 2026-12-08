@@ -1,3 +1,5 @@
+import { selectRouteMindLeadership } from './services/routemind-leadership.mjs';
+import { createRouteMindAdvisor } from './services/routemind-advisor.mjs';
 import { hostFetch } from '../http-fetch.mjs';
 /** Trusted Host startup and scoped dependency composition. Domain services
  * own their stores; route modules own RPC and HTTP transport adapters.
@@ -299,7 +301,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   const externalRoutes = engineServiceWorkspaces(runtimeEnv);
   const credentials = credentialsService;
   const routeMindActive = () => isRouteMindPluginActive(ctx.get('pluginInventory'));
-  const { mountRouteMindModels, isRouteMindModel, ROUTEMIND_PROVIDER, routeMindGateway } = await import('./services/routemind-models.mjs');
+  const { mountRouteMindModels, isRouteMindModel, ROUTEMIND_PROVIDER, ROUTEMIND_MODEL, routeMindGateway } = await import('./services/routemind-models.mjs');
   const routeMindConfig = async () => {
     if (!runtimeEnv.ROUTEMIND_GATEWAY_URL) {
       const settings = await models.settings();
@@ -363,8 +365,26 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     });
     registerStarHarnessClientRoute(ctx, starHarness);
   }
+  let takeoverCalibration;
+  try {
+    const declared = JSON.parse(runtimeEnv.AGENTKIT_ROUTEMIND_TAKEOVER_CALIBRATION || 'null');
+    const entries = Array.isArray(declared) ? declared : [declared];
+    takeoverCalibration = entries.filter(entry => entry?.contract === 'routemind.takeover-calibration/v1'
+      && Number.isSafeInteger(entry.budgetMicros) && entry.budgetMicros > 0);
+  } catch { /* A missing estimate cannot authorize a takeover. */ }
+  let advisorCalibration = null;
+  try {
+    const declared = JSON.parse(runtimeEnv.AGENTKIT_ROUTEMIND_ADVISOR_CALIBRATION || 'null');
+    if (declared?.contract === 'routemind.advisor-calibration/v1') advisorCalibration = declared;
+  } catch { /* A missing calibration leaves the original executor in charge. */ }
   const nativeEngineRuntime = createNativeEngineRuntime({ env: runtimeEnv, viewService: nativeManagedKernel?.remote,
-    stateRoot: join(studioStoreDir, 'native-engine'), externalRoutes, starHarness });
+    stateRoot: join(studioStoreDir, 'native-engine'), externalRoutes, starHarness,
+    routeMindActive,
+    routingLeadership: (runtimeEnv.AGENTKIT_ROUTEMIND_LEAD ?? runtimeEnv.AGENTKIT_ROUTEMIND_LEAD_EXPERIMENT) !== '0' ? async ({ objective, contextWindow, signal }) =>
+      await routeMindActive() ? selectRouteMindLeadership({ objective, contextWindow, signal, models, gateway: routeMindConfig }) : null : undefined,
+    routingAdvisor: runtimeEnv.AGENTKIT_ROUTEMIND_INTERVENTION === '0' ? undefined
+      : (runId, sourceBinding) => createRouteMindAdvisor({ runId, models, gateway: routeMindConfig,
+        active: routeMindActive, takeoverCalibration, advisorCalibration, sourceBinding }) });
   const resolveHarnessWorkspace = cwd => {
     const route = nativeEngineRuntime.serviceWorkspace(cwd);
     return route && { ...route, modelSelection: managedRuntime?.harnessModelSelection ?? route.modelSelection };
@@ -453,7 +473,13 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     },
     resolveHarnessModel: async ({ provider, model }, effort, cwd) => {
       const routeMind = routeMindProfile(provider, model);
-      if (routeMind) return routeMind;
+      if (routeMind) {
+        const balanced = await models.selectRouteMindProfile({ model });
+        const balancedPath = '/agentkit/models/' + encodeURIComponent('routemind-balanced:' + balanced.id + '|' + balanced.modelName) + '/v1';
+        const output = balanced.maxOutputTokens;
+        return { ...routeMind, modelName: ROUTEMIND_MODEL, balancedPath, ...(Number.isSafeInteger(output) && output > 0
+          ? { balancedOutputTokens: output } : {}) };
+      }
       const settings = await models.settings();
       const profile = provider === HARNESS_SERVICE_MODEL_PROVIDER
         ? effort && starHarness?.summaryProfile(cwd, model)

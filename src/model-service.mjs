@@ -1,4 +1,4 @@
-import { selectRouteMindModel } from './host/services/routemind-selection.mjs';
+import { isDirectStarFlowRole, isStarFlowInferenceEndpoint } from './routemind-endpoint.mjs';
 import { hostFetch } from './http-fetch.mjs';
 /** Studio-owned model configuration. Only redacted metadata crosses Connection RPC. */
 import { syncGlobalModelCredential } from './model-credential-sync.mjs';
@@ -148,20 +148,45 @@ export function createModelService({ configuration, credentials, fetchImpl = hos
       return new Map((Array.isArray(body?.models) ? body.models : []).filter(card => typeof card?.name === 'string').map(card => [card.name, card]));
     } catch { return new Map(); }
   }
-  async function selectRouteMindProfile(input, signal) {
+  async function selectRouteMindProfile(input, signal, bindingId = 'bound') {
     const disabled = () => Object.assign(new Error('请先启用 RouteMind 智能路由'), { code: 'ROUTEMIND_DISABLED', status: 409 });
     if (!await routeMindActive()) throw disabled();
-    const gateway = await routeMindGateway();
-    if (!gateway || !gateway.apiKey && !gateway.local) {
-      throw Object.assign(new Error('请配置可用的 RouteMind 选模服务和凭据'), { code: 'ROUTEMIND_GATEWAY_UNAVAILABLE', status: 409 });
-    }
     const { values } = await configuration.resolve();
-    const profiles = values.modelProfiles?.length ? values.modelProfiles
-      : [{ id: 'default', provider: values.modelProvider || 'ksyun', baseUrl: values.modelBaseUrl }];
-    const selected = await selectRouteMindModel({ input, signal, gateway, profiles, resolveProfile: profile,
-      readCatalog: gatewayCatalog, fetchImpl });
+    const balancedBinding = /^routemind-balanced:([a-zA-Z0-9._-]+)\|(ep-[a-zA-Z0-9-]+)$/.exec(bindingId);
+    if (bindingId !== 'bound' && !balancedBinding) {
+      const prefix = 'routemind-role:';
+      const requested = bindingId.startsWith(prefix) ? bindingId.slice(prefix.length) : '';
+      const candidate = values.modelProfiles?.find(item => item.id === requested && item.modelName === input.model
+        && item.enabled !== false && isDirectStarFlowRole(item));
+      if (!candidate) throw Object.assign(new Error('接管模型已停用或不可用'), { code: 'ROUTEMIND_ROLE_UNAVAILABLE', status: 409 });
+      const authorized = await profile(candidate.id);
+      if (authorized.id !== candidate.id || authorized.modelName !== candidate.modelName || !isDirectStarFlowRole(authorized)) {
+        throw Object.assign(new Error('接管模型配置已变更'), { code: 'ROUTEMIND_ROLE_UNAVAILABLE', status: 409 });
+      }
+      signal?.throwIfAborted();
+      if (!await routeMindActive()) throw disabled();
+      return { ...authorized, protocol: 'openai-chat', routeMindRole: true };
+    }
+    const pinnedProfileId = balancedBinding?.[1] ?? values.routeMindBalancedProfileId;
+    const selected = values.modelProfiles?.find(item => item.id === pinnedProfileId && item.enabled !== false
+      && (!balancedBinding || item.modelName === balancedBinding[2]) && isStarFlowInferenceEndpoint(item));
+    if (!selected) {
+      throw Object.assign(new Error('请为 RouteMind Auto 选择已启用的星流均衡接入点'), {
+        code: 'ROUTEMIND_BALANCED_ENDPOINT_REQUIRED', status: 409,
+      });
+    }
+    const resolved = await profile(selected.id);
+    // Resolve credentials against the configured profile. A concurrently changed
+    // endpoint must be revalidated before the proxy forwards a request.
+    if (resolved.id !== selected.id || resolved.modelName !== selected.modelName
+      || !isStarFlowInferenceEndpoint(resolved)) {
+      throw Object.assign(new Error('星流均衡接入点已变更，请重试'), {
+        code: 'ROUTEMIND_BALANCED_ENDPOINT_REQUIRED', status: 409,
+      });
+    }
+    signal?.throwIfAborted();
     if (!await routeMindActive()) throw disabled();
-    return selected;
+    return { ...resolved, protocol: 'openai-chat', starFlowBalanced: true };
   }
   const routeMindHeaders = gateway => gateway.apiKey ? { Authorization: 'Bearer ' + gateway.apiKey } : {};
   async function routeMindLiveCatalog(gateway) {
