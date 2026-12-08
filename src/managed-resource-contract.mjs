@@ -31,15 +31,47 @@ function directMcp(item) {
 }
 
 export function validateManagedResources(value) {
-  function reference(item) {
-    if (!mapping(item) || !Object.hasOwn(item, 'id') || Object.keys(item).some(key => !['id', 'region'].includes(key))) fail();
+  function reference(item, { memory = false } = {}) {
+    const allowed = ['id', 'region', ...(memory ? ['memory_type', 'ksmem_scene_id'] : [])];
+    if (!mapping(item) || !Object.hasOwn(item, 'id') || Object.keys(item).some(key => !allowed.includes(key))) fail();
     if (typeof item.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(item.id)) fail();
     if (Object.hasOwn(item, 'region') && (typeof item.region !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(item.region))) fail();
+    if (Object.hasOwn(item, 'memory_type') && !['ksmem', 'mem0'].includes(item.memory_type)) fail();
+    if (Object.hasOwn(item, 'ksmem_scene_id')) {
+      if (item.memory_type === 'mem0') fail();
+      if (typeof item.ksmem_scene_id !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(item.ksmem_scene_id)) fail();
+    }
   }
   if (!mapping(value) || Object.keys(value).some(key => !fields.has(key))) fail();
   if (Object.hasOwn(value, 'skill_space') && Object.hasOwn(value, 'skill_spaces')) fail();
   for (const [key, item] of Object.entries(value)) {
-    if (!['mcp_servers', 'skill_spaces'].includes(key)) { reference(item); continue; }
+    if (key === 'knowledge_base' && mapping(item) && !Array.isArray(item)) {
+      // Single binding with optional additional_dataset_ids / additional_retrievals for multi-KB.
+      const allowed = ['id', 'region', 'additional_dataset_ids', 'additional_retrievals'];
+      if (Object.keys(item).some(k => !allowed.includes(k))) fail();
+      if (typeof item.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(item.id)) fail();
+      if (Object.hasOwn(item, 'region') && (typeof item.region !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(item.region))) fail();
+      const allIds = new Set([item.id]);
+      if (Object.hasOwn(item, 'additional_dataset_ids')) {
+        if (!Array.isArray(item.additional_dataset_ids) || item.additional_dataset_ids.length > 9) fail();
+        for (const dsId of item.additional_dataset_ids) {
+          if (typeof dsId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(dsId)) fail();
+          if (allIds.has(dsId)) fail();
+          allIds.add(dsId);
+        }
+      }
+      if (Object.hasOwn(item, 'additional_retrievals')) {
+        if (!mapping(item.additional_retrievals)) fail();
+        for (const [dsId, policy] of Object.entries(item.additional_retrievals)) {
+          if (typeof dsId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(dsId)) fail();
+          if (!allIds.has(dsId)) fail();
+          if (!mapping(policy) || Object.keys(policy).some(k => k !== 'custom_instruction')) fail();
+          if (!Object.hasOwn(policy, 'custom_instruction') || typeof policy.custom_instruction !== 'string' || policy.custom_instruction.length > 4096) fail();
+        }
+      }
+      continue;
+    }
+    if (!['mcp_servers', 'skill_spaces', 'knowledge_base'].includes(key)) { reference(item, { memory: key === 'memory' }); continue; }
     if (!Array.isArray(item) || item.length > 16) fail();
     const ids = new Set();
     for (const binding of item) {
@@ -70,10 +102,14 @@ export function managedResourceBindings(resources) {
     ...(refs.skill_space ? [['skill-space', refs.skill_space]] : (refs.skill_spaces || []).map(ref => ['skill-space', ref]))];
   for (const [kind, ref] of entries) {
     if (!ref) continue;
-    const binding = platformBinding(kind, ref.id, { items: [ref], connectionRef: 'agentengine-server',
-      pluginRef: '@kingsoftcloud/agentkit-studio/platform-resources', componentId: kind, pluginSnapshotDigest: 'platform-resources-v1' });
-    if (kind === 'skill-space' && refs.skill_spaces) binding.config.binding.id = `platform-skill-space-${ref.id}`;
-    plugins.push(binding);
+    const items = Array.isArray(ref) ? ref : [ref];
+    for (const item of items) {
+      const binding = platformBinding(kind, item.id, { items: [item], connectionRef: 'agentengine-server',
+        pluginRef: '@kingsoftcloud/agentkit-studio/platform-resources', componentId: kind, pluginSnapshotDigest: 'platform-resources-v1' });
+      if (kind === 'skill-space' && refs.skill_spaces) binding.config.binding.id = `platform-skill-space-${item.id}`;
+      if (kind === 'knowledge-base' && Array.isArray(refs.knowledge_base)) binding.config.binding.id = `platform-knowledge-base-${item.id}`;
+      plugins.push(binding);
+    }
   }
   return { ...(plugins.length ? { plugins } : {}), ...(refs.mcp_servers?.length ? {
     mcpServers: refs.mcp_servers.map(({ id, endpoint, transport, env_refs, ...metadata }) => endpoint
