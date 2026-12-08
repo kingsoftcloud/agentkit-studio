@@ -32,6 +32,7 @@ function traceLongAbortDeadlines(thresholdMs = 100_000) {
 }
 
 traceLongAbortDeadlines();
+import { MASKED_MODEL_CREDENTIAL_ERROR } from '../src/managed-runtime-definition.mjs';
 import { prepareManagedRuntimeHost } from '../src/managed-runtime-host.mjs';
 import { launchRuntimeHost } from '../src/runtime-host-launcher.mjs';
 
@@ -48,7 +49,13 @@ try {
     process.exitCode = await launchRuntimeHost(plan);
   } finally { await companion?.stop(); }
 } catch (error) {
-  console.error(JSON.stringify({ event: 'manifest.host.failed', code: error.code || 'MANAGED_HOST_FAILED',
-    message: error.code === 'MANAGED_HOST_USAGE' ? error.message : '声明运行时启动失败，请检查固定安装、声明摘要、专用状态和注入配置' }));
+  const code = error.code || 'MANAGED_HOST_FAILED';
+  let message = '声明运行时启动失败，请检查固定安装、声明摘要、专用状态和注入配置';
+  if (code === 'MANAGED_HOST_USAGE') {
+    message = error.message;
+  } else if (code === MASKED_MODEL_CREDENTIAL_ERROR.code) {
+    message = MASKED_MODEL_CREDENTIAL_ERROR.message;
+  }
+  console.error(JSON.stringify({ event: 'manifest.host.failed', code, message }));
   process.exitCode = 1;
 }

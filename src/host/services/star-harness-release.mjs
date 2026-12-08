@@ -11,6 +11,7 @@ import { ENGINE_PROTOCOL } from '../../providers/engine-protocol-client.mjs';
 import { verifyPackageFiles } from '../../package-integrity.mjs';
 import { ENGINE_TOOL_CATALOG_FILE, readEngineToolCatalog } from '../../contracts/engine-tool-catalog.mjs';
 import { harnessModelEndpoint } from '../../model-endpoint.mjs';
+import { prepareWindowsPrivateState } from '../private-state.mjs';
 
 import { fetchStarHarnessProof, verifyStarHarnessProof, STAR_HARNESS_PACKAGE, STAR_HARNESS_CORE, STAR_HARNESS_UI,
   STAR_HARNESS_CLIENT_FILE, starHarnessVersion, compareStarHarnessVersions } from './star-harness-catalog.mjs';
@@ -278,6 +279,13 @@ export async function inspectStarHarness(connection, { version, signal, required
 
 export async function startStarHarness({ packageDirectory, version, workspaceRoot, stateDir, profile, agentId = 'studio-local-harness', env = process.env, signal }) {
   signal?.throwIfAborted();
+  try { await prepareWindowsPrivateState(stateDir, signal); }
+  catch (cause) {
+    signal?.throwIfAborted();
+    throw starHarnessError('STAR_HARNESS_STATE_NOT_PRIVATE',
+      '无法为 StarOrigin Harness 的本地状态目录设置私有权限。请确认当前用户可以管理此目录的权限。', { cause });
+  }
+  signal?.throwIfAborted();
   const token = randomBytes(32).toString('base64url');
   const desktopNode = process.versions.electron && process.resourcesPath && join(process.resourcesPath,
     'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node');
@@ -287,10 +295,12 @@ export async function startStarHarness({ packageDirectory, version, workspaceRoo
   // flags. Run the signed worker source via argv because Node cannot read ASAR.
   const execPath = useDesktopNode ? desktopNode : process.execPath;
   const execArgv = useDesktopNode ? ['--input-type=module', '--eval', readFileSync(workerEntry, 'utf8'), '--'] : [];
+  const timings = env.AGENTKIT_ENGINE_TIMINGS === '1';
   const child = fork(workerEntry, [packageDirectory, '--workspace', workspaceRoot, '--state-dir', stateDir,
     '--agent', agentId], {
-    execPath, execArgv, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    execPath, execArgv, stdio: ['ignore', 'ignore', timings ? 'inherit' : 'ignore', 'ipc'],
     env: { ...childEnvironment(env),
+      ...(timings ? { AGENTKIT_ENGINE_TIMINGS: '1' } : {}),
       ...(process.platform === 'darwin' ? { AGENTKIT_ENGINE_DESKTOP_WORKSPACE_SANDBOX: '1' } : {}),
       ...(process.versions.electron && !useDesktopNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
       ...(env.AGENTKIT_MANAGED_STAR_HARNESS === '1' || env.AGENTKIT_BUNDLE_STAR_HARNESS === '1'

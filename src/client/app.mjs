@@ -82,7 +82,7 @@ export function createStudioApp({ React, ReactDOM, primitives, ConversationNodeA
   ui.OverviewPage = createOverviewPage({ ui, hostRemote, actions, window, CustomEvent });
   ui.AgentContextSelector = createAgentSelector({ ui, hostRemote, readConversationAgent, writeConversationAgent });
   ui.CloudPermissionPresentation = createCloudPermissionPresentation({ ui, hostRemote, window });
-  ui.CloudSessionStatus = createCloudSessionStatus({ ui, hostRemote });
+  ui.CloudSessionStatus = createCloudSessionStatus({ ui, hostRemote, document, window });
   ui.NativeChildPanel = createNativeChildPanel({ ui, hostRemote }, harnessUI?.createNativeChildPanel);
   ui.installHarnessTimeline = harnessUI?.installTaskTimeline;
   ui.harnessUIDescriptor = harnessUIDescriptor;
@@ -98,7 +98,7 @@ export function createStudioApp({ React, ReactDOM, primitives, ConversationNodeA
   Object.assign(ui, createScheduleDelivery({ ui, hostRemote }));
   Object.assign(ui, createAutomationPage({ ui, hostRemote, actions, window, document }));
   ui.EvaluationPage = createEvaluationPage({ ui, hostRemote, window, document });
-  ui.ObservabilityPage = createObservabilityPage({ ui, hostRemote, window, document });
+  ui.ObservabilityPage = createObservabilityPage({ ui, hostRemote, actions, window, document });
   ui.ChannelsPage = createChannelsPage({ ui, hostRemote, actions, window });
   Object.assign(ui, createOperationsWorkspace({ ui, window }));
   const documentEffects = createProductDocumentEffects({ window, document, MutationObserver });

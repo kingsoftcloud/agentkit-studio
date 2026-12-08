@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDeliveryPages } from '../src/client/pages/delivery.mjs';
+import { createDeploymentRoutes } from '../src/host/routes/deployments.mjs';
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
 const preview = request => ({ ...request, agentName: 'Selected Agent', revision: 1, environment: 'pre-online', region: 'test-region',
   runtime: 'harness', image: { version: 'test' }, resourceCounts: { models: 1, mcps: 0, skills: 0, remote: 0 }, identity: { kind: 'subaccount', userName: 'operator' }, warnings: [] });
@@ -53,6 +54,7 @@ test('Delivery hydrates the preferred Agent, consumes focus and scrolls the requ
   ui.nodes().find(node => node.props['data-studio-delivery']).props.ref.current = { querySelector: selector => { selectors.push(selector); return { scrollIntoView: () => { scrolled++; }, classList: { add: value => classes.add(value), remove: value => classes.delete(value) } }; } };
   await ui.settle();
   assert.equal(ui.field('目标 Agent').props.value, 'b');
+  assert.equal(ui.field('构建与部署进度'), undefined);
   assert.deepEqual(hydrated, ['b']);
   assert.equal(stored, null);
   assert.equal(scrolled, 1);
@@ -84,6 +86,324 @@ test('Delivery retains an unavailable explicit target and never substitutes a di
   assert.ok(ui.nodes().some(node => node.props.title === '交付状态不可用' && node.props.detail === 'catalog offline'));
 });
 
+test('Delivery preserves an explicit frozen build and does not fall back when it is unusable', async () => {
+  const focus = { tab: 'delivery', agentId: 'a', section: 'deploy', buildId: 'older', deploymentId: 'target' };
+  const ui = harness('DeliveryPage', { focus });
+  ui.api.agents = async () => ({ items: [{ metadata: { id: 'a', local: true } }] });
+  ui.api.agent = async () => ({ builds: [
+    { id: 'latest', revision: 2, status: 'SUCCEEDED', createdAt: '2026-11-02' },
+    { id: 'older', revision: 1, status: 'SUCCEEDED', createdAt: '2026-11-01' },
+  ] });
+  await ui.settle();
+  const panel = () => ui.nodes().find(node => node.type?.name === 'CloudDeploymentPanel').props;
+  assert.equal(ui.field('构建版本').props.value, 'older');
+  assert.equal(panel().selectedBuild, 'older');
+  assert.equal(panel().deploymentId, 'target');
+  await ui.props({ focus: { ...focus, buildId: 'missing' } });
+  assert.equal(panel().selectedBuild, '');
+  assert.ok(ui.nodes().some(node => node.props.role === 'alert' && ui.text(node).includes('指定的冻结构建当前不可用')));
+});
+
+test('a completed build stays selected when another build is returned ahead of it', async () => {
+  const ui = harness('DeliveryPage', {});
+  const metadata = { id: 'a', revision: 2, local: true };
+  let builds = [];
+  ui.api.agents = async () => ({ items: [{ metadata }] });
+  ui.api.agent = async () => ({ metadata, builds });
+  ui.api.createBuild = async (id, revision) => {
+    ui.calls.push(['build', id, revision]);
+    builds = [
+      { id: 'another-build', revision: 3, status: 'SUCCEEDED', createdAt: '2026-11-03' },
+      { id: 'completed-build', revision: 2, status: 'SUCCEEDED', createdAt: '2026-11-02' },
+    ];
+    return { operationId: 'operation' };
+  };
+  ui.api.operations = async () => ({ items: [{ id: 'operation', status: 'succeeded', result: { buildId: 'completed-build' } }] });
+  await ui.settle();
+  await ui.button('构建当前版本').props.onClick();
+  await ui.settle();
+  assert.deepEqual(ui.calls[0], ['build', 'a', 2]);
+  assert.equal(ui.field('构建版本').props.value, 'completed-build');
+});
+
+test('a cloud version row opens the exact rollback review before any write', async () => {
+  const rollbackRequest = {
+    deploymentId: 'target', cloudAgentId: 'ar-cloud-a', versionId: 'initial',
+    platformVersionId: 'v1-id', expectedPlatformVersionId: 'v2-id', label: 'v1',
+  };
+  const ui = harness('CloudDeploymentPanel', { agentId: 'a', deploymentId: 'target', embedded: true, mode: 'deployments', rollbackRequest });
+  ui.rows.push({ id: 'target', agentId: 'a', cloudAgentId: 'ar-cloud-a', state: 'READY', versionId: 'second',
+    versions: [{ id: 'initial', platformVersionId: 'v1-id' }, { id: 'second', platformVersionId: 'v2-id' }] });
+  const prepared = {
+    ...preview({ deploymentId: 'target', rollbackVersionId: 'initial' }), previewId: 'checked',
+    rollbackPlatformVersionId: 'v1-id', expectedPlatformVersionId: 'v2-id', resources: { cpu: 2, memoryGiB: 4 },
+  };
+  ui.api.prepareDeploymentUpdate = async input => { ui.calls.push(['prepare', input]); return prepared; };
+  ui.api.applyDeploymentUpdate = async input => {
+    ui.calls.push(['apply', input]);
+    return { ...ui.rows[0], state: 'UPDATING', rollout: { kind: 'rollback', status: 'APPLYING', revision: 1 } };
+  };
+  await ui.settle();
+  assert.deepEqual(ui.calls, [['prepare', { deploymentId: 'target', rollbackVersionId: 'initial' }]]);
+  assert.ok(ui.nodes().some(node => node.type === 'strong' && ui.text(node) === 'v1 · v1-id'));
+  assert.ok(ui.nodes().some(node => node.type === 'strong' && ui.text(node) === 'v2-id'));
+  await ui.button('确认回滚当前实例').props.onClick();
+  await ui.settle();
+  const [, [, submitted]] = ui.calls;
+  assert.match(submitted.idempotencyKey, /^studio-update-/);
+  assert.deepEqual({ ...submitted, idempotencyKey: undefined }, { ...prepared, idempotencyKey: undefined });
+  assert.ok(ui.nodes().some(node => node.props.role === 'status' && ui.text(node).includes('回滚中')));
+  assert.equal(ui.button('确认回滚当前实例'), undefined);
+});
+
+test('a cloud rollback review refuses a changed serving version or mismatched deployment receipt', async () => {
+  const rollbackRequest = {
+    deploymentId: 'target', cloudAgentId: 'ar-cloud-a', versionId: 'initial',
+    platformVersionId: 'v1-id', expectedPlatformVersionId: 'v2-id', label: 'v1',
+  };
+  for (const cloudAgentId of ['ar-cloud-a', 'ar-cloud-other']) {
+    const ui = harness('CloudDeploymentPanel', { agentId: 'a', deploymentId: 'target', embedded: true, mode: 'deployments', rollbackRequest });
+    ui.rows.push({ id: 'target', agentId: 'a', cloudAgentId, state: 'READY', versionId: 'second',
+      versions: [{ id: 'initial', platformVersionId: 'v1-id' }] });
+    ui.api.prepareDeploymentUpdate = async input => {
+      ui.calls.push(['prepare', input]);
+      return { ...preview(input), previewId: 'checked', rollbackPlatformVersionId: 'v1-id', expectedPlatformVersionId: 'v3-id' };
+    };
+    await ui.settle();
+    assert.equal(ui.calls.length, cloudAgentId === rollbackRequest.cloudAgentId ? 1 : 0);
+    assert.equal(ui.button('确认回滚当前实例'), undefined);
+    assert.ok(ui.nodes().some(node => node.props.role === 'alert' && ui.text(node).includes('云端版本')));
+  }
+});
+
+test('embedded delivery consumes an explicit exact-revision build intent once without submitting deployment', async () => {
+  const focus = { agentId: 'a', section: 'build', startBuild: { revision: 3, idempotencyKey: 'studio-build-one' } };
+  const props = { focus, embedded: true };
+  const ui = harness('DeliveryPage', props);
+  const attempts = [];
+  let builds = [];
+  ui.api.agents = async () => assert.fail('embedded delivery must not query the global Agent list');
+  ui.api.deployments = async () => assert.fail('direct embedded Delivery leaves scoped polling to its child');
+  ui.api.agent = async id => ({ metadata: { id, revision: 3, local: true }, builds });
+  ui.api.createBuild = async (...args) => {
+    attempts.push(args);
+    builds = [{ id: 'same-build', revision: 3, status: 'SUCCEEDED' }];
+    return { operationId: 'built' };
+  };
+  ui.api.operations = async scope => {
+    assert.deepEqual(scope, { resourceId: 'a' });
+    return { items: [{ id: 'built', status: 'succeeded', result: { buildId: 'same-build' } }] };
+  };
+  await ui.settle();
+  assert.equal(ui.field('目标 Agent'), undefined);
+  assert.equal(ui.field('构建版本').props.value, 'same-build');
+  const steps = ui.field('构建与部署进度').children;
+  assert.deepEqual(steps.map(step => [ui.text(step), step.props['aria-current']]), [['1构建', undefined], ['2部署', 'step']]);
+  await ui.props({ ...props, focus: { ...focus } });
+  assert.deepEqual(attempts, [['a', 3, 'studio-build-one']]);
+  assert.equal(ui.calls.some(([kind]) => kind === 'create'), false);
+  await ui.props({ ...props, focus: { ...focus, startBuild: { revision: 2, idempotencyKey: 'studio-build-stale' } } });
+  assert.equal(attempts.length, 1);
+  assert.ok(ui.nodes().some(node => node.props.role === 'alert' && ui.text(node).includes('Agent 定义已变更')));
+});
+
+test('guided delivery recovers the same requested build, then runs and hands off only its exact artifact and target', async () => {
+  const guide = { id: 'guide-one', revision: 3 };
+  const focus = { agentId: 'a', section: 'build', guided: guide, deploymentId: 'target', startBuild: { revision: 3, idempotencyKey: 'once' } };
+  const completed = [], creates = [];
+  const ui = harness('DeliveryPage', { focus, embedded: true, onBuildCompleted: result => completed.push(result) });
+  const old = { id: 'old-build', revision: 1, status: 'SUCCEEDED' };
+  let builds = [old];
+  ui.api.agent = async id => ({ metadata: { id, revision: 3, local: true }, builds });
+  ui.api.createBuild = async (...args) => {
+    creates.push(args);
+    if (creates.length === 1) throw new Error('result unknown');
+    builds = [{ id: 'different-build', revision: 4, status: 'SUCCEEDED' }, old, { id: 'exact-build', revision: 3, status: 'SUCCEEDED' }];
+    return { operationId: 'build-operation', status: 'queued' };
+  };
+  ui.api.operations = async () => ({ items: [{ id: 'build-operation', kind: 'build', resourceId: 'a', status: 'succeeded',
+    metadata: { revision: 3 }, result: { buildId: 'exact-build' } }] });
+  const panel = () => ui.nodes().find(node => node.type?.name === 'CloudDeploymentPanel').props;
+  await ui.settle();
+  assert.equal(panel().selectedBuild, '');
+  assert.equal(panel().deploymentId, 'target');
+  assert.equal(ui.button('在本地运行此版本'), undefined);
+  assert.equal(ui.button('构建当前版本'), undefined);
+  await ui.button('继续查询构建').props.onClick();
+  await ui.settle();
+  assert.deepEqual(creates, [['a', 3, 'once'], ['a', 3, 'once']]);
+  assert.deepEqual(completed, [{ agentId: 'a', revision: 3, buildId: 'exact-build' }]);
+  assert.equal(panel().selectedBuild, 'exact-build');
+  assert.equal(panel().deploymentId, 'target');
+  await ui.button('在本地运行此版本').props.onClick();
+  assert.deepEqual(ui.calls, [['bind', { agentId: 'a', buildId: 'exact-build' }]]);
+  assert.deepEqual(ui.field('构建与部署进度').children.map(ui.text), ['1构建', '2部署', '3核对运行状态']);
+});
+
+test('guided recovery reads a known operation without another submission after a polling failure', async () => {
+  const focus = { agentId: 'a', section: 'build', guided: { id: 'guide-one', revision: 3 }, startBuild: { revision: 3, idempotencyKey: 'once' } };
+  const creates = [];
+  const ui = harness('DeliveryPage', { focus, embedded: true });
+  let builds = [];
+  ui.api.agent = async id => ({ metadata: { id, revision: 3, local: true }, builds });
+  ui.api.createBuild = async (...args) => { creates.push(args); return { operationId: 'existing-operation' }; };
+  ui.api.operations = async () => { throw new Error('unavailable'); };
+  await ui.settle();
+  assert.equal(ui.button('在本地运行此版本'), undefined);
+  builds = [{ id: 'exact-build', revision: 3, status: 'SUCCEEDED' }];
+  ui.api.operations = async () => ({ items: [{ id: 'existing-operation', kind: 'build', resourceId: 'a', status: 'succeeded',
+    metadata: { revision: 3 }, result: { buildId: 'exact-build' } }] });
+  await ui.button('继续查询构建').props.onClick();
+  await ui.settle();
+  assert.deepEqual(creates, [['a', 3, 'once']]);
+  assert.ok(ui.button('在本地运行此版本'));
+});
+
+test('guided builds retry with a new key only after an exact terminal failure', async () => {
+  const focus = { agentId: 'a', section: 'build', guided: { id: 'guide-one', revision: 3 }, startBuild: { revision: 3, idempotencyKey: 'first' } };
+  const creates = [], retries = [];
+  const ui = harness('DeliveryPage', { focus, embedded: true, onBuildRetry: result => retries.push(result) });
+  ui.api.agent = async id => ({ metadata: { id, revision: 3, local: true }, builds: [{ id: 'previous', revision: 2, status: 'SUCCEEDED' }] });
+  ui.api.createBuild = async (...args) => { creates.push(args); return { operationId: 'operation-' + creates.length }; };
+  ui.api.operations = async () => ({ items: [{ id: 'operation-' + creates.length, kind: 'build', resourceId: 'a', status: 'failed',
+    metadata: { revision: 3 }, result: { message: 'known failure' } }] });
+  await ui.settle();
+  assert.equal(ui.nodes().find(node => node.type?.name === 'CloudDeploymentPanel').props.selectedBuild, '');
+  await ui.button('重新构建已确认版本').props.onClick();
+  await ui.settle();
+  assert.equal(creates.length, 2);
+  assert.deepEqual(creates[1].slice(0, 2), ['a', 3]);
+  assert.notEqual(creates[1][2], 'first');
+  assert.deepEqual(retries, [{ agentId: 'a', revision: 3, idempotencyKey: creates[1][2] }]);
+  assert.ok(ui.button('重新构建已确认版本'));
+});
+
+test('guided preflight uses the exact existing deployment and only explicit confirmation applies it', async () => {
+  const evidence = [];
+  const props = { agentId: 'a', guidedId: 'g', selectedBuild: 'next-build', deploymentId: 'target-b', embedded: true, onVerificationChange: result => evidence.push(result) };
+  const ui = harness('CloudDeploymentPanel', props);
+  const target = { id: 'target-b', agentId: 'a', cloudAgentId: 'ar-cloud-b', state: 'READY', buildId: 'old-build' };
+  ui.rows.push({ id: 'target-a', agentId: 'a', cloudAgentId: 'ar-cloud-a', state: 'READY', buildId: 'next-build' }, target);
+  ui.api.prepareDeploymentUpdate = async request => { ui.calls.push(['update-check', request]); return { ...preview({ agentId: 'a', buildId: 'next-build', resources: {} }), deploymentId: request.deploymentId }; };
+  ui.api.applyDeploymentUpdate = async request => {
+    ui.calls.push(['apply-update', request]);
+    return { ...target, rollout: { buildId: 'next-build' }, state: 'UPDATING' };
+  };
+  await ui.settle();
+  assert.equal(ui.field('部署目标').props.disabled, true);
+  assert.deepEqual(ui.calls, [['update-check', { deploymentId: 'target-b', buildId: 'next-build', useRecommendedImage: true }]]);
+  assert.equal(evidence.some(result => result?.verified), false);
+  assert.equal(ui.button('确认创建云端实例'), undefined);
+  await ui.button('确认升级当前实例').props.onClick();
+  await ui.settle();
+  assert.equal(ui.calls.at(-1)[0], 'apply-update');
+  assert.equal(evidence.at(-1).record.id, 'target-b');
+  assert.equal(evidence.at(-1).buildId, 'next-build');
+  assert.equal(evidence.at(-1).verified, false);
+});
+
+test('guided delivery links only an exact ready deployment record after verification', async () => {
+  const focus = { agentId: 'a', section: 'deploy', buildId: 'chosen', deploymentId: 'target', guided: { id: 'guide-one', revision: 3 } };
+  const opened = [];
+  const ui = harness('DeliveryPage', { focus, embedded: true, onViewDeployment: record => opened.push(record) });
+  ui.api.agent = async id => ({ metadata: { id, local: true, revision: 3 }, builds: [{ id: 'chosen', revision: 3, status: 'SUCCEEDED' }] });
+  await ui.settle();
+  const verify = ui.nodes().find(node => node.type?.name === 'CloudDeploymentPanel').props.onVerificationChange;
+  verify({ guide: 'guide-one', buildId: 'different', verified: true, record: { id: 'other' } });
+  await ui.settle();
+  assert.equal(ui.button('查看云端部署记录'), undefined);
+  const record = { id: 'target', agentId: 'a', cloudAgentId: 'ar-cloud-target', state: 'READY', buildId: 'chosen' };
+  verify({ guide: 'guide-one', buildId: 'chosen', verified: true, record });
+  await ui.settle();
+  assert.equal(ui.field('构建与部署进度').children[2].props['aria-current'], 'step');
+  ui.button('查看云端部署记录').props.onClick();
+  assert.deepEqual(opened, [record]);
+});
+
+test('guided delivery leaves ambiguous targets unselected and blocks fresh creation while the outcome is unknown', async () => {
+  const props = { agentId: 'a', guidedId: 'guide', selectedBuild: 'new-build', embedded: true };
+  const ambiguous = harness('CloudDeploymentPanel', props);
+  ambiguous.rows.push({ id: 'a-live', agentId: 'a', cloudAgentId: 'ar-one', state: 'READY' },
+    { id: 'b-live', agentId: 'a', cloudAgentId: 'ar-two', state: 'READY' });
+  await ambiguous.settle();
+  assert.equal(ambiguous.field('部署目标').props.value, '');
+  assert.deepEqual(ambiguous.calls, []);
+
+  const unknown = harness('CloudDeploymentPanel', props);
+  unknown.rows.push({ id: 'pending', agentId: 'a', state: 'CREATE_UNKNOWN' });
+  await unknown.settle();
+  assert.equal(unknown.button('检查部署').props.disabled, true);
+  assert.equal(unknown.button('确认创建云端实例'), undefined);
+  await unknown.button('检查部署').props.onClick();
+  assert.deepEqual(unknown.calls, []);
+});
+
+test('embedded deployment history polls only the selected receipt and omits local construction', async () => {
+  const props = { agentId: 'a', deploymentId: 'wanted', selectedBuild: 'build-a', embedded: true, mode: 'deployments' };
+  const ui = harness('CloudDeploymentPanel', props);
+  ui.rows.push({ id: 'wanted', agentId: 'a', agentName: 'Selected instance', state: 'STARTING', cloudAgentId: 'cloud-wanted' },
+    { id: 'other-target', agentId: 'a', agentName: 'Other target', state: 'STARTING', cloudAgentId: 'cloud-other' },
+    { id: 'other-agent', agentId: 'b', agentName: 'Other agent', state: 'STARTING', cloudAgentId: 'cloud-foreign' });
+  const lists = [], refreshed = [];
+  ui.api.deployments = async scope => { lists.push(scope); return { items: ui.rows }; };
+  ui.api.refreshDeployment = async id => { refreshed.push(id); return ui.rows.find(item => item.id === id); };
+  await ui.settle();
+  assert.deepEqual(lists, [{ agentId: 'a', deploymentId: 'wanted' }]);
+  assert.deepEqual(refreshed, ['wanted']);
+  assert.ok(ui.nodes().some(node => ui.text(node) === 'Selected instance'));
+  assert.equal(ui.nodes().some(node => ['Other target', 'Other agent'].includes(ui.text(node))), false);
+  assert.equal(ui.field('部署目标'), undefined);
+  assert.equal(ui.field('部署记录范围'), undefined);
+  assert.ok(ui.button('刷新状态'));
+});
+
+test('embedded deployment history uses the verified receipt even when the local draft is gone', async () => {
+  const delivery = harness('DeliveryPage', { focus: { agentId: 'a', section: 'deploy', deploymentId: 'wanted' }, embedded: true, mode: 'deployments' });
+  const scopes = [];
+  delivery.api.agent = async () => assert.fail('deployment history must not require a local draft');
+  delivery.api.deployments = async scope => { scopes.push(scope); return { items: delivery.rows }; };
+  delivery.rows.push({ id: 'wanted', agentId: 'a', cloudAgentId: 'cloud-wanted', state: 'READY' });
+  await delivery.settle();
+  assert.deepEqual(scopes, [{ agentId: 'a', deploymentId: 'wanted' }]);
+  assert.equal(delivery.field('目标 Agent'), undefined);
+  assert.equal(delivery.button('构建当前版本'), undefined);
+  assert.equal(delivery.field('构建与部署进度'), undefined);
+  const panel = () => delivery.nodes().find(node => node.type?.name === 'CloudDeploymentPanel');
+  assert.equal(panel().props.mode, 'deployments');
+  assert.equal(panel().props.deploymentId, 'wanted');
+  delivery.rows[0] = { ...delivery.rows[0], agentId: 'different-owner' };
+  await delivery.props({ focus: { agentId: 'a', section: 'deploy', deploymentId: 'wanted' }, embedded: true, mode: 'deployments' });
+  assert.equal(panel(), undefined);
+  assert.ok(delivery.nodes().some(node => node.props.title === '交付状态不可用' && node.props.detail === '所选部署记录暂不可读取'));
+});
+
+test('the production deployment RPC preserves global reads and honors exact embedded scope', async () => {
+  const current = [{ id: 'receipt-a', agentId: 'a' }, { id: 'receipt-b', agentId: 'a' }, { id: 'receipt-c', agentId: 'b' }];
+  const items = [...current, { id: 'receipt-other-account', agentId: 'a' }];
+  let legacyReads = 0;
+  const dispatch = createDeploymentRoutes({ deployments: async () => ({
+    list: async () => { legacyReads++; return { items }; },
+    workbenchReceipts: async () => current,
+  }) });
+  assert.deepEqual((await dispatch('deployments/list', { scopeAgentId: 'a' })).value.items, current.slice(0, 2));
+  assert.deepEqual((await dispatch('deployments/list', { scopeAgentId: 'a', scopeDeploymentId: 'receipt-c' })).value.items, []);
+  assert.deepEqual((await dispatch('deployments/list', { scopeAgentId: 'a', scopeDeploymentId: 'receipt-b' })).value.items, [current[1]]);
+  assert.deepEqual((await dispatch('deployments/list', { scopeAgentId: 'a', scopeDeploymentId: 'receipt-other-account' })).value.items, []);
+  assert.equal(legacyReads, 0);
+  assert.deepEqual((await dispatch('deployments/list', {})).value.items, items);
+  assert.equal(legacyReads, 1);
+});
+
+test('invalid or unavailable embedded deployment scope never falls back to unscoped records', async () => {
+  const dispatch = createDeploymentRoutes({ deployments: async () => ({
+    list: () => assert.fail('Do not fall back to the unscoped records'),
+    workbenchReceipts: async () => { throw Error('Credentials are unavailable'); },
+  }) });
+  assert.equal((await dispatch('deployments/list', { scopeAgentId: 'a' })).error.code, 'DEPLOYMENT_SCOPE_UNAVAILABLE');
+  assert.equal((await dispatch('deployments/list', { scopeDeploymentId: 'receipt-b' })).error.code, 'DEPLOYMENT_SCOPE_INVALID');
+  assert.equal((await dispatch('deployments/list', { scopeAgentId: '' })).error.code, 'DEPLOYMENT_SCOPE_INVALID');
+});
+
 test('Delivery keeps the deployment selected on the Cloud Agent card', async () => {
   const ui = harness('CloudDeploymentPanel', { agentId: 'a', deploymentId: 'older', selectedBuild: 'build-new' });
   for (const [id, createdAt] of [['older', '2026-01-01'], ['latest', '2026-01-02']]) {
@@ -91,6 +411,50 @@ test('Delivery keeps the deployment selected on the Cloud Agent card', async () 
   }
   await ui.settle();
   assert.equal(ui.field('部署目标').props.value, 'older');
+});
+
+test('Delivery can recheck the original build when a managed deployment needs repair', async () => {
+  const choices = [
+    { state: 'ACTION_REQUIRED', deploymentType: 'ManagedRuntime', allowed: true },
+    { state: 'ACTION_REQUIRED', deploymentType: 'Container', allowed: false },
+    { state: 'READY', deploymentType: 'ManagedRuntime', allowed: false },
+  ];
+  for (const { state, deploymentType, allowed } of choices) {
+    const ui = harness();
+    ui.rows.push({ id: 'target', agentId: 'a', cloudAgentId: 'ar-target', state, deploymentType, buildId: 'build-a' });
+    ui.api.prepareDeploymentUpdate = async request => {
+      ui.calls.push(['prepare-update', request]);
+      return preview({ ...request, resources: { cpu: 2, memoryGiB: 4 } });
+    };
+    await ui.settle();
+    ui.field('使用推荐运行镜像').props.onChange({ target: { checked: false } });
+    await ui.settle();
+    const check = ui.button('检查更新');
+    const menu = ui.menuItem(state === 'READY' ? '升级到所选版本' : '用所选版本修复');
+    assert.equal(check.props.disabled, !allowed);
+    assert.equal(menu.props.disabled, !allowed);
+    if (allowed) {
+      await check.props.onClick(); await ui.settle();
+      await menu.props.onSelect(); await ui.settle();
+      const expected = ['prepare-update', { deploymentId: 'target', buildId: 'build-a', useRecommendedImage: false }];
+      assert.deepEqual(ui.calls, [expected, expected]);
+    }
+  }
+});
+
+test('focused delivery of a build waits for an explicit choice among existing instances', async () => {
+  const ui = harness('CloudDeploymentPanel', { agentId: 'a', selectedBuild: 'build-pinned', requireTargetSelection: true });
+  for (const id of ['first', 'second']) ui.rows.push({ id, agentId: 'a', cloudAgentId: `ar-${id}`, state: 'READY' });
+  ui.api.prepareDeploymentUpdate = async request => {
+    ui.calls.push(['prepare-update', request]);
+    return preview({ ...request, resources: { cpu: 2, memoryGiB: 4 } });
+  };
+  await ui.settle();
+  assert.equal(ui.field('部署目标').props.value, '');
+  assert.equal(ui.button('检查部署').props.disabled, true);
+  ui.field('部署目标').props.onChange({ target: { value: 'first' } }); await ui.settle();
+  await ui.button('检查更新').props.onClick(); await ui.settle();
+  assert.deepEqual(ui.calls, [['prepare-update', { deploymentId: 'first', buildId: 'build-pinned', useRecommendedImage: true }]]);
 });
 
 test('paired specifications default to 2 cores / 4 GB and checking never submits a create', async () => {

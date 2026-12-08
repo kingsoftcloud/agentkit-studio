@@ -1,16 +1,31 @@
 /** Single-attempt in-place updates; acceptance requires the serving bundle's identity. */
 import { randomUUID } from 'node:crypto';
-import { sha256, portableError } from './portable-resources.mjs';
+import { mcpDeploymentCredentialName, sha256, portableError } from './portable-resources.mjs';
 import { verifyPortableBundle } from './portable-bundle.mjs';
 import { planKs3BundleUpload } from './ks3-bundle-store.mjs';
 import { createContainerDeploymentEnvironment } from './container-deployment-env.mjs';
 import { resolveDeploymentCredentials, PLATFORM_CREDENTIAL_NAMES } from './deployment-credentials.mjs';
-import { currentDeployment, deploymentVersions, deploymentVersionId, pendingRollout, publicDeployment,
-  verifyDeploymentRemote, readyKsxcDeployment, probeDeploymentVersion, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
+import { currentDeployment, deploymentVersions, deploymentVersionId, managedDeclaration, pendingRollout, publicDeployment,
+  verifyDeploymentRemote, observedManagedDeployment, readyManagedDeployment, probeDeploymentVersion, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
+import { parseManagedRuntimeManifest } from './managed-runtime-manifest.mjs';
 
 const managed = ['AGENTKIT_BUNDLE_SHA256', 'AGENTKIT_BUNDLE_SOURCE', 'AGENTKIT_RUNTIME_TOKEN', 'AGENTKIT_DEPLOYMENT_VERSION', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_MODEL_NAME'];
+const bundled = plan => plan.bundleRequired || plan.bundleArtifact || plan.bundleSha256;
+const unsupportedBundle = () => portableError('DEPLOYMENT_UPDATE_BUNDLED_UNSUPPORTED', '当前托管实例升级仅支持声明式定义，含运行包的部署暂不能原地升级');
+export const rolloutIdForRequest = key => `upd_${sha256(key).slice(0, 32)}`;
+
+function managedEnvironmentPatch(current, upsert) {
+  const { runtime, manifest } = managedDeclaration(current);
+  const declaration = parseManagedRuntimeManifest(manifest, { runtimeName: runtime.Name, runtimeVersion: runtime.Version });
+  const names = new Set(upsert.map(item => item.Key));
+  const removed = (declaration.resources?.mcp_servers || []).flatMap(mcp => Object.entries(mcp.env_refs || {})
+    .filter(([header, name]) => name === mcpDeploymentCredentialName(mcp.id, header) && !names.has(name))
+    .map(([, name]) => name));
+  return { ...(upsert.length ? { Upsert: upsert } : {}), ...(removed.length ? { Delete: [...new Set(removed)] } : {}) };
+}
+
 export function createDeploymentRollouts({ store, owned, detail, images, assemble, portableBundles, models, adapters,
-  credentials, configuration, env, client, operations, fetchImpl, storageFactory, credentialScope, exclusive, failure, endpointFor }) {
+  credentials, configuration, env, client, operations, fetchImpl, storageFactory, credentialScope, exclusive, failure, endpointFor, probeAccess }) {
   async function archive(plan) {
     const zip = Buffer.from((await portableBundles.download(plan.agentId, plan.buildId, plan.bundleId)).base64, 'base64');
     if (sha256(zip) !== plan.bundleSha256) throw portableError('DEPLOYMENT_BUNDLE_MISMATCH', '历史冻结包已变化，请核对后重试');
@@ -27,8 +42,22 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
     if (credentialScope(values) !== record.plan.credentialScope) throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '云端配置已变化，请重新检查部署');
     return values;
   }
+  async function assertManagedLifecycle(plan) {
+    if (plan.runtime === 'ksxc') return;
+    // AgentEngine advertises KSXC in the storage contract only when the
+    // shared DSH lifecycle (and its UpdateAgent CAS) is enabled.
+    const response = await client.getBootstrapConfig({ region: plan.region, runtime: 'ksxc' }).catch(() => null);
+    const data = response?.data, storage = data?.Capabilities?.ContainerStorage;
+    if (data?.Product !== 'agentkit-studio' || data.ClientType !== 'studio' || data.Framework !== 'ksxc'
+      || data.Region !== plan.region || data.Environment !== plan.environment
+      || storage?.Contract !== 'agentengine.container-storage/v1' || !Array.isArray(storage.Frameworks) || !storage.Frameworks.includes('ksxc')) {
+      throw portableError('DEPLOYMENT_UPDATE_LIFECYCLE_UNAVAILABLE', '当前环境尚未确认托管实例升级能力，已停止原地更新');
+    }
+  }
   async function prepareTarget(input, exporting) {
     const record = await owned(String(input.deploymentId || '')), current = currentDeployment(record);
+    const declarative = current.plan.deploymentType === 'ManagedRuntime';
+    if (declarative && bundled(current.plan)) throw unsupportedBundle();
     // A failed application cannot become READY until its frozen package is repaired.
     // Still require the same owned, running cloud instance and no unresolved rollout.
     if (!['READY', 'STARTING', 'ACTION_REQUIRED'].includes(record.state) || pendingRollout(record)) throw portableError('DEPLOYMENT_UPDATE_UNAVAILABLE', '请等待云端实例运行且当前更新已确认后再升级或回滚');
@@ -52,23 +81,32 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       throw error;
     }
     if (remote.Basic.Status !== 'RUNNING' || !(remote.Basic.ReadyReplicas > 0)) throw portableError('DEPLOYMENT_UPDATE_UNAVAILABLE', '云端实例当前不允许更新');
+    if (declarative && managedDeclaration(remote).runtime.StudioBundleArtifact) throw unsupportedBundle();
+    const base = declarative ? observedManagedDeployment(remote) : null;
+    if (declarative && !base) throw portableError('DEPLOYMENT_UPDATE_UNAVAILABLE', '云端当前运行版本尚未核对，暂不能升级或回滚');
     await identity(record);
-    const ksxc = current.plan.runtime === 'ksxc' && current.plan.deploymentType === 'ManagedRuntime';
-    let prepared;
+    if (declarative) await assertManagedLifecycle(current.plan);
+    let prepared, rollbackPlatformVersionId;
     if (input.rollbackVersionId) {
       const version = deploymentVersions(record).find(item => item.id === input.rollbackVersionId);
       if (!version) throw portableError('DEPLOYMENT_VERSION_NOT_FOUND', '历史部署版本不存在');
-      const { image, catalog } = await images.resolve(version.plan.runtime, version.plan.image.id);
-      if (image.image !== version.plan.image.image || catalog.region !== version.plan.region || catalog.environment !== version.plan.environment) {
-        throw portableError('DEPLOYMENT_PREVIEW_STALE', '历史镜像目录已变化，不能回滚到未核验的镜像');
-      }
-      if (ksxc) {
-        prepared = await assemble({ deploymentType: 'ManagedRuntime', agentId: version.plan.agentId, buildId: version.plan.buildId,
-          releaseId: image.id, resources: version.plan.resources });
+      if (declarative && bundled(version.plan)) throw unsupportedBundle();
+      if (declarative && version.platformVersionId && version.manifestSha256) {
+        rollbackPlatformVersionId = version.platformVersionId;
+        prepared = { plan: version.plan };
       } else {
-        const { zip } = await archive(version.plan), { values } = await configuration.resolve();
-        prepared = { plan: { ...version.plan, image, catalogRevision: catalog.revision }, zip, values,
-          resolved: await resolveDeploymentCredentials({ zip, models, adapters, credentials, configuration, env }) };
+        const { image, catalog } = await images.resolve(version.plan.runtime, version.plan.image.id);
+        if (image.image !== version.plan.image.image || catalog.region !== version.plan.region || catalog.environment !== version.plan.environment) {
+          throw portableError('DEPLOYMENT_PREVIEW_STALE', '历史镜像目录已变化，不能回滚到未核验的镜像');
+        }
+        if (declarative) {
+          prepared = await assemble({ deploymentType: 'ManagedRuntime', agentId: version.plan.agentId, buildId: version.plan.buildId,
+            releaseId: image.id, resources: version.plan.resources }, false, { declarativeOnly: true });
+        } else {
+          const { zip } = await archive(version.plan), { values } = await configuration.resolve();
+          prepared = { plan: { ...version.plan, image, catalogRevision: catalog.revision }, zip, values,
+            resolved: await resolveDeploymentCredentials({ zip, models, adapters, credentials, configuration, env }) };
+        }
       }
     } else {
       const sameBuild = input.buildId === current.plan.buildId;
@@ -79,9 +117,10 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       // and answered DEPLOYMENT_UPDATE_SCOPE_CHANGED for every managed deployment.
       prepared = await assemble({ ...input, deploymentType: current.plan.deploymentType, ...(sameBuild ? { bundleId: current.plan.bundleId } : {}),
         releaseId: input.releaseId || (!input.useRecommendedImage && current.plan.image.runtimeIdentity ? current.plan.image.id : undefined),
-        agentId: current.plan.agentId, resources: { ...current.plan.resources, storageGiB: current.plan.resources.storageGiB ?? 0 } }, exporting && !sameBuild);
+        agentId: current.plan.agentId, resources: { ...current.plan.resources, storageGiB: current.plan.resources.storageGiB ?? 0 } },
+      exporting && !sameBuild, { declarativeOnly: declarative });
     }
-    if (!ksxc && !prepared.plan.image.runtimeIdentity) throw portableError('DEPLOYMENT_IMAGE_UPGRADE_REQUIRED', '目标镜像尚未声明版本探测能力，请先发布支持升级回滚的 Studio 镜像');
+    if (!rollbackPlatformVersionId && current.plan.runtime !== 'ksxc' && !prepared.plan.image.runtimeIdentity) throw portableError('DEPLOYMENT_IMAGE_UPGRADE_REQUIRED', '目标镜像尚未声明版本探测能力，请先发布支持升级回滚的 Studio 镜像');
     prepared.plan = { ...prepared.plan, name: current.plan.name };
     // Name the field that drifted: "升级须保留 Agent、运行时、账号和部署位置" alone
     // leaves the operator guessing which setting to restore, and every one of these
@@ -103,18 +142,26 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       ? prepared.plan.managedManifestSha256 === current.plan.managedManifestSha256
         && (prepared.plan.bundleSha256 ?? null) === (current.plan.bundleSha256 ?? null)
       : prepared.plan.bundleSha256 === current.plan.bundleSha256;
-    if (sameContent && prepared.plan.image.image === current.plan.image.image) {
+    // A repair targets the verified serving declaration, which has drifted from the local receipt.
+    const sameVersion = rollbackPlatformVersionId ? rollbackPlatformVersionId === base.platformVersionId
+      : declarative && record.state === 'ACTION_REQUIRED'
+      ? Boolean(readyManagedDeployment(remote, prepared.plan))
+      : sameContent && prepared.plan.image.image === current.plan.image.image;
+    if (sameVersion) {
       throw portableError('DEPLOYMENT_VERSION_UNCHANGED', '所选冻结包和镜像已在运行');
     }
-    const previewId = sha256(JSON.stringify([record.id, deploymentVersionId(record), input.rollbackVersionId || null, prepared.plan]));
-    return { ...prepared, record, previewId };
+    const previewId = sha256(JSON.stringify([record.id, deploymentVersionId(record), input.rollbackVersionId || null, prepared.plan,
+      ...(declarative ? [base, rollbackPlatformVersionId || prepared.fingerprint] : [])]));
+    return { ...prepared, record, previewId, base, rollbackPlatformVersionId };
   }
   async function prepare(input) {
     await store.preflight();
-    const { plan, record, previewId } = await prepareTarget(input, true);
+    const { plan, record, previewId, base, rollbackPlatformVersionId } = await prepareTarget(input, true);
     const { credentialScope: scope, bucket, storageEndpoint, ...preview } = plan;
     return { ...preview, deploymentId: record.id, previewId, releaseId: plan.image.id,
       rollbackVersionId: input.rollbackVersionId || null, fromVersionId: deploymentVersionId(record),
+      ...(base ? { expectedPlatformVersionId: base.platformVersionId } : {}),
+      ...(rollbackPlatformVersionId ? { rollbackPlatformVersionId } : {}),
       warnings: ['保留当前云端 Agent 和规格；切换期间暂不可发起对话', '完成后请开启新会话，历史会话仍保留',
         plan.resources.storageGiB ? `保留 ${plan.resources.storageGiB} GiB 持久化存储，各冻结版本使用独立历史目录` : '当前实例使用临时存储，切换会丢失原实例的对话历史'] };
   }
@@ -125,7 +172,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       try {
         const values = await identity(record);
         let remote;
-        try { remote = await detail(record); }
+        try { remote = await detail(record, { repair: rollout.repair === true }); }
         catch (error) {
           if (!cloudAgentGone(error)) throw error;
           await store.update(id, { state: 'DELETED', failure: null, lastCheckedAt: new Date().toISOString() });
@@ -134,21 +181,41 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
         if (remote.Basic.Status !== 'RUNNING' || !(remote.Basic.ReadyReplicas > 0)) {
           throw portableError('DEPLOYMENT_UPDATE_UNAVAILABLE', '实例尚未就绪');
         }
-        if (rollout.plan.runtime === 'ksxc') {
-          const receipt = readyKsxcDeployment(remote, currentDeployment(record).plan);
-          if (!receipt) throw portableError('DEPLOYMENT_UPDATE_UNAVAILABLE', '云端当前运行版本尚未核对。');
-          const previousVersion = receipt.platformVersionId;
+        if (rollout.plan.deploymentType === 'ManagedRuntime') {
+          const receipt = observedManagedDeployment(remote);
+          if (!receipt || receipt.platformVersionId !== rollout.base?.platformVersionId || receipt.manifestSha256 !== rollout.base?.manifestSha256) {
+            throw portableError('DEPLOYMENT_PREVIEW_STALE', '云端运行版本已变化，请重新检查部署');
+          }
+          await assertManagedLifecycle(rollout.plan);
+          const rollback = rollout.rollbackPlatformVersionId;
+          const environment = rollback ? null : managedEnvironmentPatch(remote, prepared.managedEnvironment);
           if (!await store.claim(id, `${attemptId}-apply`)) return;
-          rollout = { ...rollout, status: 'APPLYING', previousVersion };
+          rollout = { ...rollout, status: 'APPLYING', previousVersion: receipt.platformVersionId,
+            ...(rollback ? { targetVersion: rollback } : {}) };
           await store.update(id, { rollout });
-          await client.forAgent(record.cloudAgentId).update({
+          const cloud = client.forAgent(record.cloudAgentId);
+          const request = { requestId: rollout.requestId };
+          const change = { ExpectedVersionId: receipt.platformVersionId, ClientToken: rollout.requestId };
+          if (rollback) {
+            const { data } = await cloud.rollbackVersion({ ...change, TargetVersionId: rollback }, request);
+            if (data?.AgentId !== record.cloudAgentId || data?.TargetVersionId !== rollback) {
+              throw portableError('DEPLOYMENT_UPDATE_UNCONFIRMED', '平台未确认目标版本，等待核对回滚结果');
+            }
+            return { deploymentId: id, summary: '回滚已提交，等待云端版本生效' };
+          }
+          const { data } = await cloud.update({
+            ...change,
             DeploymentType: 'ManagedRuntime',
-            ExpectedVersionId: previousVersion,
-            ClientToken: rollout.requestId,
-            ManagedRuntimeConfig: { Manifest: rollout.plan.managedManifest, RuntimeName: 'ksxc', RuntimeVersion: rollout.plan.runtimeVersion },
-            ...(prepared.managedEnvironment.length ? { EnvironmentVariablePatch: { Upsert: prepared.managedEnvironment } } : {}),
-          }, { requestId: rollout.requestId });
-          return { deploymentId: id, summary: '更新已提交，等待 KSXC 版本生效' };
+            ManagedRuntimeConfig: { Manifest: rollout.plan.managedManifest, RuntimeName: rollout.plan.runtime, RuntimeVersion: rollout.plan.runtimeVersion },
+            ...(Object.keys(environment).length ? { EnvironmentVariablePatch: environment } : {}),
+          }, request);
+          if (typeof data?.TargetVersionId === 'string' && data.TargetVersionId && data.TargetVersionId !== rollout.previousVersion) {
+            rollout = { ...rollout, targetVersion: data.TargetVersionId };
+            await store.update(id, { rollout });
+          } else if (rollout.plan.runtime !== 'ksxc') {
+            throw portableError('DEPLOYMENT_UPDATE_UNCONFIRMED', '平台未返回目标版本，等待核对更新结果');
+          }
+          return { deploymentId: id, summary: '更新已提交，等待云端版本生效' };
         }
         const token = remote.QuickAccess?.ApiKey;
         if (typeof token !== 'string' || token.length < 24 || token.includes('*')) {
@@ -183,9 +250,15 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
           EnvironmentVariablePatch: { Upsert: environment, Delete: deleted },
         }, { requestId: rollout.requestId });
       } catch (error) {
-        rollout = { ...rollout, status: rollout.status === 'APPLYING' ? 'UNKNOWN' : 'FAILED' };
-        await store.update(id, { rollout, state: rollout.status === 'UNKNOWN' ? 'UPDATE_UNKNOWN' : 'ACTION_REQUIRED', failure: failure(error) });
-        throw portableError(failure(error).code, failure(error).message);
+        const versionRejected = rollout.plan.deploymentType === 'ManagedRuntime'
+          && ['UpdateAgent', 'RollbackVersion'].includes(error?.action) && error.status === 409 && error.code === 'DEPLOYMENT_PREVIEW_STALE';
+        const rollbackUnavailable = error?.action === 'RollbackVersion' && error.code === 'SERVER_ACTION_NOT_REGISTERED';
+        rollout = { ...rollout, status: rollout.status === 'APPLYING' && !versionRejected && !rollbackUnavailable ? 'UNKNOWN' : 'FAILED' };
+        const result = failure(error);
+        if (versionRejected) result.message = '云端运行版本已变化，请重新检查部署';
+        if (rollbackUnavailable) result.message = '当前云端入口无法调用平台回滚接口';
+        await store.update(id, { rollout, state: rollout.status === 'UNKNOWN' ? 'UPDATE_UNKNOWN' : 'ACTION_REQUIRED', failure: result });
+        throw portableError(result.code, result.message);
       }
       return { deploymentId: id, summary: '更新已提交，等待入口版本验证' };
     });
@@ -193,7 +266,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
   async function apply(input) {
     const key = String(input.idempotencyKey || '');
     if (!/^[A-Za-z0-9._:-]{8,200}$/.test(key)) throw portableError('DEPLOYMENT_REQUEST_ID_REQUIRED', '更新需要独立的请求标识');
-    const attemptId = `upd_${sha256(key).slice(0, 32)}`;
+    const attemptId = rolloutIdForRequest(key);
     const requestFingerprint = sha256(JSON.stringify([input.previewId, input.buildId, input.bundleId, input.releaseId, input.rollbackVersionId || null]));
     return exclusive(input.deploymentId, async () => {
       let record = await owned(input.deploymentId);
@@ -205,7 +278,9 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       const prepared = await prepareTarget(input, false);
       if (prepared.previewId !== input.previewId) throw portableError('DEPLOYMENT_PREVIEW_STALE', '部署版本、目录或配置已变化，请重新检查');
       const rollout = { id: attemptId, requestFingerprint, requestId: randomUUID(), kind: input.rollbackVersionId ? 'rollback' : 'upgrade',
-        status: 'PREPARED', fromVersionId: deploymentVersionId(record), plan: prepared.plan, startedAt: new Date().toISOString() };
+        status: 'PREPARED', fromVersionId: deploymentVersionId(record), plan: prepared.plan, startedAt: new Date().toISOString(),
+        ...(prepared.rollbackPlatformVersionId ? { rollbackPlatformVersionId: prepared.rollbackPlatformVersionId } : {}),
+        ...(prepared.base ? { base: prepared.base, ...(record.state === 'ACTION_REQUIRED' ? { repair: true } : {}) } : {}) };
       record = await store.update(record.id, { rollout, state: 'UPDATING', failure: null,
         rolloutHistory: [...(record.rolloutHistory || []), ...(record.rollout ? [record.rollout] : [])] });
       await operations.submit({ kind: 'deployment', resourceId: record.plan.agentId, idempotencyKey: `${record.id}-${attemptId}`,
@@ -223,13 +298,18 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
           failure: { code: 'DEPLOYMENT_UPDATE_INTERRUPTED', message: '更新在提交云端前中断；刷新确认原实例状态后，可重新检查版本' } });
       }
     }
-    if (rollout.plan.runtime === 'ksxc' && ['APPLYING', 'UNKNOWN'].includes(rollout.status)) {
-      const receipt = readyKsxcDeployment(remote, rollout.plan);
+    if (rollout.plan.deploymentType === 'ManagedRuntime' && ['APPLYING', 'UNKNOWN'].includes(rollout.status)) {
+      const receipt = readyManagedDeployment(remote, rollout.plan), ksxc = rollout.plan.runtime === 'ksxc';
       if (receipt && receipt.platformVersionId !== rollout.previousVersion
+        && (rollout.targetVersion ? receipt.platformVersionId === rollout.targetVersion : ksxc)
         && remote.Basic.Status === 'RUNNING' && common.readyReplicas > 0) {
-        const version = { id: rollout.id, plan: rollout.plan, source: null, completedAt: new Date().toISOString(), ...receipt };
-        return store.update(record.id, { ...common, state: 'READY', activeVersion: version,
-          versions: [...deploymentVersions(record), version], rollout: { ...rollout, status: 'SUCCEEDED' }, endpoint, tokenBound: false });
+        const tokenBound = !ksxc && endpoint && typeof token === 'string' && token.length >= 24 && !token.includes('*')
+          && Boolean((await probeAccess(endpoint, token).catch(() => null))?.ready);
+        if (ksxc || tokenBound) {
+          const version = { id: rollout.id, plan: rollout.plan, source: null, completedAt: new Date().toISOString(), ...receipt };
+          return store.update(record.id, { ...common, state: 'READY', activeVersion: version,
+            versions: [...deploymentVersions(record), version], rollout: { ...rollout, status: 'SUCCEEDED' }, endpoint, tokenBound });
+        }
       }
       return store.update(record.id, { ...common, state: rollout.status === 'UNKNOWN' ? 'UPDATE_UNKNOWN' : 'UPDATING', tokenBound: false });
     }

@@ -46,6 +46,14 @@ status: new
 }
 ```
 
+## 推理复读保护
+
+Studio Host 观察标准助手和使用 DSH 原生工具的本地智能体的单次模型响应。默认 `observe`，命中时记录规则、计数和会话 ID，模型流继续按原协议返回。
+
+在启动 Host 的环境中设置 `AGENTKIT_LOOP_GUARD_MODE=enforce` 可以启用中止。检测到持续复读时，会话记录 `MODEL_REPETITIVE_OUTPUT`。单次推理增量累计达到 `AGENTKIT_REASONING_CHAR_LIMIT` 时，会话记录 `MODEL_REASONING_OUTPUT_LIMIT`。上限默认为 131072 个 UTF-16 单元，设为 `0` 可单独关闭上限。两种错误都结束当前生成，下一条用户消息可以继续。模型请求的自动重试策略跳过这两种错误。
+
+设置 `AGENTKIT_LOOP_GUARD_MODE=off` 可以关闭观测和中止。修改环境变量后重启 Host 生效。实现位于 `src/providers/dsh-stream-loop-guard.mjs`。
+
 ## 限制
 
 | 限制 | 表现 | 依据 |

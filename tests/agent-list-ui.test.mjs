@@ -1,142 +1,166 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAgentPages } from '../src/client/pages/agents.mjs';
-const walk = node => node && typeof node === 'object' ? [node, ...node.children.flatMap(walk), ...walk(node.props.anchor)] : [];
-function render(agents, query = '', props = {}, changes = [], menuOpen = false, status = 'ready', window = {}) {
-  const states = [agents, status, '', [], query, 'all', 1, 20, agents.length, '', menuOpen];
-  let cursor = 0;
-  const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter(item => item !== null && item !== undefined && item !== false) });
-  const { AgentsPage: Page } = createAgentPages({ ui: { React: { Fragment: 'fragment', createElement: h, useState: () => { const index = cursor++; return [states[index], value => changes.push([index, value])]; }, useEffect() {}, useRef: () => ({ current: 0 }) }, Menu: 'menu', MenuItemButton: 'menuitem', BRAND: {}, inputStyle: () => ({}), buttonStyle: () => ({}), pagerButtonStyle: () => ({}), StudioSubnav: 'nav', RuntimeCatalogPage: 'runtime', EmptyState: 'empty', Pill: 'pill', RUNTIME_LABELS: {}, DEPLOYMENT_LABELS: {} }, window, hostRemote: {}, actions: {} });
-  return walk(Page(props));
+
+const local = { metadata: { id: 'ar-local-0123456789abcdef', name: '工单助手', local: true, revision: 3, updatedAt: '2026-11-30T10:00:00Z' }, spec: { runtime: { type: 'codex' } }, avatarUrl: 'data:image/png;base64,iVBORw0KGgo=' };
+const cloud = { metadata: { id: 'ar-cloud-id', name: '云端工单助手', updatedAt: '2026-11-30T11:00:00Z' } };
+const linked = { agent: local, localAgent: local, cloudAgent: cloud, deployments: [{ id: 'dep_a' }, { id: 'dep_b' }], presence: 'linked', cloudStatus: 'selection-required' };
+const cloudOnly = { agent: cloud, localAgent: null, cloudAgent: cloud, deployments: [], presence: 'cloud-only', cloudStatus: 'available' };
+const result = (items, total = items.length) => ({ items, total, warnings: [] });
+const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter(item => item !== null && item !== undefined && item !== false) });
+const walk = node => node && typeof node === 'object' ? [node, ...node.children.flatMap(walk), ...walk(node.props.anchor), ...walk(node.props.action)] : [];
+
+function harness(agentWorkbenchList, props = {}, page = 'AgentsPage') {
+  const state = [], effects = [], pending = [];
+  const listeners = new Map();
+  const requests = [];
+  let cursor = 0, dirty = true, tree;
+  const useState = initial => {
+    const index = cursor++;
+    if (!(index in state)) state[index] = initial;
+    return [state[index], update => { state[index] = typeof update === 'function' ? update(state[index]) : update; dirty = true; }];
+  };
+  const useEffect = (effect, deps) => {
+    const index = cursor++;
+    const previous = effects[index];
+    if (!previous || deps.some((value, position) => !Object.is(value, previous.deps[position]))) {
+      pending.push(() => { previous?.cleanup?.(); effects[index] = { deps, cleanup: effect() }; });
+    }
+  };
+  const window = {
+    addEventListener: (event, listener) => listeners.set(event, listener),
+    removeEventListener: event => listeners.delete(event),
+    dispatchEvent: event => listeners.get(event.type)?.(event),
+  };
+  const pages = createAgentPages({
+    ui: { React: { Fragment: 'fragment', createElement: h, useState, useEffect, useRef: initial => useState({ current: initial })[0] }, Menu: 'menu', MenuItemButton: 'menuitem', EmptyState: 'empty', RUNTIME_LABELS: {}, AgentEditPage: 'agent-edit' },
+    window, hostRemote: { agentWorkbenchList: (input, signal) => { requests.push({ input, signal }); return agentWorkbenchList(input); } }, actions: {},
+  });
+  async function settle() {
+    await Promise.resolve();
+    while (dirty) {
+      dirty = false;
+      cursor = 0;
+      tree = pages[page](props);
+      pending.splice(0).forEach(effect => effect());
+      await Promise.resolve();
+    }
+  }
+  const nodes = () => walk(tree);
+  const button = text => nodes().find(node => node.type === 'button' && node.children.includes(text));
+  const label = text => nodes().find(node => node.props['aria-label'] === text);
+  return { settle, requests, nodes, button, label, listeners };
 }
 
-test('clicking the active Agent tab keeps its list, query and page', () => {
-  const changes = [], navigation = [];
-  const nodes = render([{ metadata: { id: 'local-a' } }], 'local', { tab: 'local', onTabChange: value => navigation.push(value) }, changes);
-  const tabs = nodes.find(node => node.type === 'nav');
-  tabs.props.onChange('local');
-  assert.deepEqual(changes, []);
-  assert.deepEqual(navigation, []);
-  tabs.props.onChange('cloud');
-  assert.deepEqual(navigation, ['cloud']);
-  assert.ok(changes.some(([index, value]) => index === 1 && value === 'loading'));
+test('workspace returns to the same Agent and delivers only the confirmed edit intent', async () => {
+  const ui = harness(async () => result([linked]), {}, 'AgentWorkspace');
+  const workbench = () => ui.nodes().find(node => Object.hasOwn(node.props, 'deliveryAfterSave')).props;
+  await ui.settle();
+  ui.nodes().find(node => typeof node.props.onOpen === 'function').props.onOpen(local);
+  await ui.settle();
+  assert.equal(workbench().deliveryAfterSave, null);
+  workbench().onEdit(local.metadata.id);
+  await ui.settle();
+  ui.nodes().find(node => node.type === 'agent-edit').props.onSavedForDelivery({ id: local.metadata.id, revision: 4 });
+  await ui.settle();
+  assert.equal(ui.nodes()[0].props['data-agent-workspace-view'], 'detail');
+  assert.equal(workbench().initialAgent, local);
+  assert.equal(workbench().refreshKey, 1);
+  assert.deepEqual(workbench().deliveryAfterSave, { agentId: local.metadata.id, revision: 4 });
+  workbench().onDeliveryAfterSaveConsumed(workbench().deliveryAfterSave);
+  await ui.settle();
+  assert.equal(workbench().deliveryAfterSave, null);
+  workbench().onEdit(local.metadata.id);
+  await ui.settle();
+  ui.nodes().find(node => node.type === 'agent-edit').props.onSaved({ id: local.metadata.id, revision: 5 });
+  await ui.settle();
+  assert.equal(workbench().deliveryAfterSave, null);
+  assert.equal(workbench().refreshKey, 2);
 });
 
-test('zero search results retain the search input and do not claim there are no Agents', () => {
-  const nodes = render([], 'missing-agent');
-  assert.ok(nodes.find(node => node.props['aria-label'] === '搜索 Agent'));
-  assert.ok(nodes.find(node => node.props.title === '没有匹配的 Agent'));
-  assert.equal(nodes.some(node => node.props.title === '还没有 Agent'), false);
+test('the real Agent directory loads a unified catalog and opens the representative row with its avatar', async () => {
+  const opened = [];
+  const ui = harness(async () => result([linked, cloudOnly]), { onOpen: item => opened.push(item) });
+  await ui.settle();
+  assert.deepEqual(ui.requests.map(row => row.input), [{ source: 'all', filter: 'all', page: 1, pageSize: 20, query: '' }]);
+  assert.deepEqual(ui.nodes().filter(node => node.type === 'th').map(node => node.children[0]), ['Agent 名称', '状态', '负责人', '最近更新时间']);
+  assert.equal(ui.nodes().filter(node => node.props['data-studio-agent-card']).length, 2);
+  assert.ok(ui.nodes().some(node => node.type === 'img' && node.props.src === local.avatarUrl));
+  assert.ok(ui.nodes().some(node => node.type === 'time' && node.props.dateTime === '2026-11-30T11:00:00.000Z'));
+  assert.ok(ui.nodes().some(node => node.children.includes('定义 r3')));
+  assert.ok(ui.nodes().some(node => node.children.includes('云端存在')));
+  assert.ok(ui.nodes().some(node => node.children.includes('已关联 · 2 个目标')));
+  assert.equal(ui.nodes().some(node => node.children.includes('已发布') || node.children.includes('未发布')), false);
+  const localButton = ui.nodes().find(node => node.props['data-studio-agent-card'] === local.metadata.id);
+  let stopped = false;
+  localButton.props.onClick({ stopPropagation() { stopped = true; } });
+  assert.equal(stopped, true);
+  const cloudRow = ui.nodes().find(node => node.props['data-studio-agent-row'] === cloud.metadata.id);
+  cloudRow.props.onClick();
+  assert.deepEqual(opened, [local, cloud]);
+  assert.equal(ui.nodes().some(node => node.children.includes('删除') || node.children.includes('管理部署')), false);
 });
 
-test('Agent chips, search and refresh share one toolbar while pagination stays below the list', () => {
-  const nodes = render([{ metadata: { id: 'local-a' } }]);
-  const toolbar = nodes.find(node => node.props.className === 'ak-agents-toolbar');
-  const controls = walk(toolbar);
-  assert.ok(controls.some(node => node.type === 'nav'));
-  assert.equal(controls.find(node => node.props['aria-label'] === '搜索 Agent').props.style.width, '220px');
-  assert.ok(controls.some(node => node.props['aria-label'] === '刷新 Agent'));
-  assert.equal(controls.some(node => node.props['data-studio-pager']), false);
-  assert.ok(nodes.find(node => node.props['data-studio-pager']));
-  assert.ok(controls.find(node => node.props['aria-label'] === '筛选 Agent 状态').props.className.includes('studio-pick-quiet'));
+test('unified listing applies search and scope in the Host before paging; emptiness can be cleared', async () => {
+  const ui = harness(async input => input.query ? result([]) : result([linked], 28));
+  await ui.settle();
+  ui.label('Agent 下一页').props.onClick();
+  await ui.settle();
+  assert.deepEqual(ui.requests.at(-1).input, { source: 'all', filter: 'all', page: 2, pageSize: 20, query: '' });
+  ui.button('已关联云端').props.onClick();
+  await ui.settle();
+  assert.deepEqual(ui.requests.at(-1).input, { source: 'all', filter: 'linked', page: 1, pageSize: 20, query: '' });
+  ui.label('搜索 Agent').props.onChange({ target: { value: '无结果' } });
+  await ui.settle();
+  assert.equal(ui.requests.at(-1).input.query, '无结果');
+  assert.ok(ui.nodes().some(node => node.props.title === '没有匹配的 Agent'));
+  ui.button('清除搜索和筛选').props.onClick();
+  await ui.settle();
+  assert.deepEqual(ui.requests.at(-1).input, { source: 'all', filter: 'all', page: 1, pageSize: 20, query: '' });
 });
 
-test('a previous revision Build is shown as historical, not a built current revision', () => {
-  const nodes = render([{ metadata: { id: 'local-a', revision: 2 }, builds: [{ revision: 1, status: 'SUCCEEDED' }] }]);
-  assert.ok(nodes.find(node => node.props.className === 'studio-st' && node.children.includes('有历史构建')));
-  assert.equal(nodes.some(node => node.type === 'pill' && node.children.includes('已构建')), false);
+test('refresh failure keeps the last rows while marking cloud state unknown', async () => {
+  let failed = false;
+  const ui = harness(async () => {
+    if (failed) throw new Error('网络不可用');
+    return result([linked]);
+  });
+  await ui.settle();
+  failed = true;
+  ui.label('刷新 Agent').props.onClick();
+  await ui.settle();
+  assert.ok(ui.nodes().some(node => node.props['data-studio-agent-card'] === local.metadata.id));
+  assert.ok(ui.nodes().some(node => node.props['data-studio-agent-cloud-status'] === 'unknown' && node.children.includes('状态未知')));
+  assert.ok(ui.nodes().find(node => node.props.role === 'alert').children.some(text => text.includes('网络不可用')));
+  assert.equal(ui.nodes().some(node => node.props.title === '还没有 Agent'), false);
 });
 
-test('Agent creation offers conversation first and secondary paths in an attached menu', () => {
-  const routes = [], changes = [];
-  const props = { onCreate: route => routes.push(route), onNavigate: route => routes.push(route) };
-  let nodes = render([], '', props, changes);
-  const buttons = nodes.filter(node => node.type === 'button');
-  buttons.find(node => node.children.includes('对话创建')).props.onClick();
-  assert.equal(nodes.find(node => node.type === 'menu').props.open, false);
-  assert.equal(nodes.find(node => node.type === 'menu').props.align, 'end');
-  buttons.find(node => node.props['aria-label'] === '更多创建方式').props.onClick();
-  assert.equal(changes.at(-1)[1](false), true);
-  nodes = render([], '', props, changes, true);
-  assert.equal(nodes.find(node => node.type === 'menu').props.open, true);
-  nodes.find(node => node.type === 'menuitem' && node.children.includes('手动配置')).props.onSelect();
-  assert.deepEqual(routes, ['conversation', 'manual']);
-  nodes.find(node => node.type === 'menuitem' && node.children.includes('从专家模板创建')).props.onSelect();
-  assert.equal(routes.at(-1), 'experts');
-  nodes.find(node => node.type === 'menu').props.onClose();
-  assert.deepEqual(changes.at(-1), [10, false]);
-  assert.equal(buttons.some(node => node.children.includes('快速创建') || node.children.includes('一键创建')), false);
+test('smart and manual creation remain visible and templates and runtime remain accessible', async () => {
+  const actions = [];
+  const ui = harness(async () => result([]), { onSmartCreate: () => actions.push('smart'), onManualCreate: () => actions.push('manual'), onOpenTemplates: () => actions.push('templates'), onOpenRuntime: () => actions.push('runtime') });
+  await ui.settle();
+  assert.ok(ui.nodes().some(node => node.props.title === '还没有 Agent'));
+  assert.equal(ui.button('智能创建 Agent').props['data-variant'], 'primary');
+  assert.equal(ui.button('手动创建 Agent').props['data-variant'], 'outline');
+  ui.button('智能创建 Agent').props.onClick();
+  ui.button('手动创建 Agent').props.onClick();
+  ui.label('更多 Agent 入口').props.onClick();
+  await ui.settle();
+  assert.equal(ui.nodes().find(node => node.type === 'menu').props.open, true);
+  ui.nodes().find(node => node.type === 'menuitem' && node.children.includes('从专家模板创建')).props.onSelect();
+  ui.nodes().find(node => node.type === 'menuitem' && node.children.includes('运行目标')).props.onSelect();
+  assert.deepEqual(actions, ['smart', 'manual', 'templates', 'runtime']);
 });
 
-test('API-created ManagedRuntime cards expose separate management and deletion actions', () => {
-  const nodes = render([{ metadata: { id: 'ar-managed', name: '托管 Agent', local: false }, managedRuntime: true,
-    source: 'agentengine-managed-runtime', deployment: { available: true }, spec: { runtime: { type: 'dsh-native' } } }], '', { tab: 'cloud' });
-  assert.ok(nodes.find(node => node.type === 'button' && node.children.includes('管理')));
-  assert.ok(nodes.find(node => node.type === 'menuitem' && node.children.includes('删除')));
-  assert.equal(nodes.some(node => node.type === 'button' && node.children.includes('管理 / 删除')), false);
-});
-
-test('cloud deployment rows keep their management action without an empty more menu', () => {
-  const nodes = render([{ metadata: { id: 'dep-row', name: '云端 Agent', local: false }, source: 'studio-deployment',
-    deployment: { id: 'dep_0123456789abcdef0123456789abcdef', state: 'RUNNING', available: true } }], '', { tab: 'cloud' });
-  assert.ok(nodes.some(node => node.type === 'button' && node.children.includes('管理部署')));
-  assert.equal(nodes.some(node => node.props['aria-label'] === '更多操作 dep-row'), false);
-  assert.equal(nodes.some(node => node.type === 'menuitem' && node.children.includes('编辑 Agent')), false);
-});
-
-test('the split create group preserves unavailable manual and conversation rules', () => {
-  for (const status of ['loading', 'error']) {
-    const nodes = render([], '', {}, [], true, status);
-    assert.equal(nodes.find(node => node.type === 'button' && node.children.includes('对话创建')).props.disabled, true);
-    assert.equal(nodes.find(node => node.type === 'menuitem' && node.children.includes('手动配置')).props.disabled, true);
-    assert.equal(nodes.find(node => node.type === 'menuitem' && node.children.includes('从专家模板创建')).props.disabled, undefined);
-    assert.equal(nodes.find(node => node.props['aria-label'] === '更多创建方式').props.disabled, undefined);
-  }
-});
-
-test('Agent rows consolidate metadata while retaining keyboard and action dispatch', () => {
-  const edited = [];
-  const agent = { metadata: { id: 'local-row', name: '助手', revision: 2 }, spec: { runtime: { type: 'codex' } } };
-  const nodes = render([agent], '', { onEdit: value => edited.push(value) });
-  const row = nodes.find(node => node.props['data-studio-agent-card'] === 'local-row');
-  assert.equal(row.props.tabIndex, 0);
-  assert.ok(nodes.some(node => node.props.className === 'studio-tile'));
-  assert.ok(nodes.some(node => node.props.className === 'studio-row-meta' && node.children.includes('codex · r2')));
-  assert.ok(nodes.some(node => node.props.className === 'studio-row-id' && node.children.includes('local-row')));
-  assert.equal(nodes.find(node => node.props['data-studio-agent-grid']).props.style.flexDirection, 'column');
-  row.props.onKeyDown({ key: 'Enter', preventDefault() {} });
-  assert.deepEqual(edited, [agent]);
-});
-
-test('local rows expose one build or deploy next step and keep conversation binding', async () => {
-  for (const built of [false, true]) {
-    const routes = [], events = [], stored = [], bound = [];
-    const agent = { metadata: { id: 'a', local: true, revision: 2 }, builds: built ? [{ status: 'SUCCEEDED', revision: 2 }] : [] };
-    const window = { localStorage: { setItem: (...args) => stored.push(args) }, dispatchEvent: event => events.push(event) };
-    const nodes = render([agent], '', { onNavigate: route => routes.push(route), onBindAgent: value => bound.push(value) }, [], false, 'ready', window);
-    const next = nodes.find(node => node.type === 'button' && node.children.includes(built ? '部署' : '构建'));
-    assert.equal(next.props['data-variant'], 'outline');
-    next.props.onClick({ stopPropagation() {} });
-    assert.equal(JSON.parse(stored[0][1]).section, built ? 'deploy' : 'build');
-    assert.equal(events[0].type, 'agentkit-studio:operations-focus');
-    assert.deepEqual(routes, ['studio-operations']);
-    const chat = nodes.find(node => node.type === 'button' && node.children.includes('对话'));
-    assert.equal(chat.props['data-variant'], 'ghost');
-    await chat.props.onClick({ stopPropagation() {} });
-    assert.deepEqual(bound, [agent]);
-    assert.ok(nodes.some(node => node.type === 'menuitem' && node.children.includes('编辑 Agent')));
-    assert.ok(nodes.some(node => node.type === 'menuitem' && node.children.includes('删除')));
-  }
-  const nodes = render([{ metadata: { id: 'blocked' }, deployment: { available: false } }]);
-  assert.equal(nodes.find(node => node.type === 'button' && node.children.includes('对话')).props.disabled, true);
-});
-
-test('cloud deployment rows focus the owning local Agent and the clicked instance', () => {
-  const routes = [], events = [];
-  const agent = { source: 'studio-deployment', metadata: { id: 'ar-cloud-b' }, deployment: { id: 'dep-b', agentId: 'ar-local-b', state: 'READY' } };
-  const window = { dispatchEvent: event => events.push(event) };
-  const nodes = render([agent], '', { tab: 'cloud', onNavigate: route => routes.push(route) }, [], false, 'ready', window);
-  nodes.find(node => node.type === 'button' && node.children.includes('管理部署')).props.onClick({ stopPropagation() {} });
-  assert.deepEqual(routes, ['studio-operations']);
-  assert.deepEqual(events[0].detail, { tab: 'delivery', agentId: 'ar-local-b', deploymentId: 'dep-b', section: 'deploy' });
+test('first load retains column headings and differentiates request failure from an empty directory', async () => {
+  let fail;
+  const ui = harness(() => new Promise((_, reject) => { fail = reject; }));
+  await ui.settle();
+  assert.equal(ui.nodes().filter(node => node.type === 'th').length, 4);
+  assert.equal(ui.nodes().filter(node => node.props.className === 'ak-agent-skeleton').length, 12);
+  assert.equal(ui.button('智能创建 Agent').props.disabled, true);
+  fail(new Error('Host 不可达'));
+  await ui.settle();
+  assert.ok(ui.nodes().some(node => node.props.title === 'Agent 列表读取失败'));
+  assert.equal(ui.nodes().some(node => node.props.title === '还没有 Agent'), false);
 });

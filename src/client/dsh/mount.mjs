@@ -13,6 +13,8 @@ import { installPromptPrediction } from './prompt-prediction.mjs';
 import { installModelLabel } from './model-label.mjs';
 import { routeMindOverview } from '../pages/routemind-detail.mjs';
 import { installKsxcVisibility } from './ksxc-visibility.mjs';
+import { installAgentShortcuts } from './agent-shortcuts.mjs';
+import { mountTurnExecutionView } from './turn-execution-view.mjs';
 import { AGENTKIT_STUDIO_BRAND as PRODUCT_BRAND } from '../../brand.js';
 
 export function mountStudio(ctx, app) {
@@ -33,6 +35,7 @@ export function mountStudio(ctx, app) {
   ctx.effect(() => authoring.mount(), 'agentkit-studio:authoring-owner');
   ctx.uiConversation.events.register(codexToolDefinition);
   ctx.effect(() => mountA2aObservation(ctx, { React }).dispose, 'agentkit-studio: A2A observation view');
+  ctx.effect(() => mountTurnExecutionView(ctx, React), 'agentkit-studio: turn execution details');
   // The conversation presentation slot owns Native turns as a whole. Adding
   // an engine-event iframe here renders a second process view inside DSH's
   // default transcript (and repeats its status, usage and error surfaces).
@@ -167,9 +170,10 @@ export function mountStudio(ctx, app) {
     name: 'conversation.input.permission.presentation', id: 'agentkit-cloud-permission',
     select: selectCloudPermissionPresentation,
   }, CloudPermissionPresentation));
-  ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register(
-    { name: 'conversation.session.header.actions', id: 'agentkit-studio-cloud-status', order: -10 }, CloudSessionStatus,
-  ));
+  ctx.inject(['conversation'], scope => scope.slots.inject('conversation.session.header.actions', () => scope.slots.register(
+    { name: 'conversation.session.header.actions', id: 'agentkit-studio-cloud-status', order: -10 },
+    props => h(CloudSessionStatus, { ...props, composerBlocks: scope.conversation.blocks }),
+  )));
   const requestNativeSessionStop = sessionId => ctx.remote.session.cancel({ sessionId });
   ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register(
     { name: 'conversation.session.header.actions', id: 'agentkit-studio-native-children', order: -9 },
@@ -180,10 +184,8 @@ export function mountStudio(ctx, app) {
   // The composer-left injection was removed — conversation authoring is a
   // fresh-session flow, and a composer button let users seed it mid-chat.
 
-  // Each product domain is a first-class DSH main panel. The rows land in
-  // the official panel list directly below New Session, using the product information architecture. Page-level resource tabs remain in
-  // the content area; the four product domains never become a second row
-  // of tabs inside their own detail page.
+  // Studio's primary surfaces use the DSH panel list. The schedule launcher
+  // is owned by DSH, and workspace tools can be reached from Overview.
   const navigateStudio = target => {
     if (target === 'experts' || target === 'agents') {
       const view = target === 'experts' ? 'catalog' : 'mine';
@@ -194,6 +196,7 @@ export function mountStudio(ctx, app) {
     const next = PANELS.find(item => item.page === target || item.id === target);
     if (next) ctx.layout.selectPanel(next.id);
   };
+  installAgentShortcuts(ctx, { window, CustomEvent, actions, navigateStudio });
   // Agents are bound from the Studio Agents page. Admit the preset,
   // create its Session, select it before the first turn, then hand the
   // Session to DSH's own navigation service. This keeps the native
@@ -202,30 +205,32 @@ export function mountStudio(ctx, app) {
   ctx.inject(['uiWorkspace', 'sessions', 'modelDirectories', 'workspaces'], navCtx => {
     const binding = createNativeSessionBinding({ navCtx, remote: ctx.remote, layout: ctx.layout, hostRemote, writeConversationAgent, actions, isActive: () => !app.closed() });
     const release = actions.registerBinding(binding.bindAgent);
-    const releaseSession = actions.registerSessionOpener(sessionId => { if (app.closed()) return; navCtx.uiWorkspace.openSession(sessionId); ctx.layout.selectPanel(null); });
+    const releaseSession = actions.registerSessionOpener(sessionId => { if (app.closed()) return; navCtx.uiWorkspace.openSession(sessionId); ctx.layout.selectPanel(null); }, navCtx.sessions.list);
     return () => { binding.dispose(); release(); releaseSession(); };
   });
-  ctx.inject(['uiWorkspace'], authoringCtx => {
+  ctx.inject(['uiWorkspace', 'sessions', 'conversation'], authoringCtx => {
     authoringCtx.effect(() => {
       let opening = false;
       const openAuthoring = async () => {
         if (opening) return;
         opening = true;
-        try { await openAgentAuthoring(authoringCtx.uiWorkspace); }
+        try { await openAgentAuthoring(authoringCtx); }
         catch (error) {
-          authoring.cancel();
-          actions.confirm({ title: '无法打开创建会话', detail: error?.message || '请稍后重试', confirmLabel: '知道了' });
+          if (!app.closed()) actions.confirm({ title: '无法打开创建会话', detail: error?.message || '请稍后重试', confirmLabel: '知道了' });
         } finally { opening = false; }
       };
       window.addEventListener('agentkit-studio:open-authoring', openAuthoring);
       return () => window.removeEventListener('agentkit-studio:open-authoring', openAuthoring);
     }, 'agentkit-studio:authoring-entry');
   });
-  PANELS.forEach((panel, index) => {
+  const sidebarPanels = PANELS.filter(panel => !['operations', 'schedules'].includes(panel.page));
+  PANELS.forEach(panel => {
     ctx.slots.inject('main', () => ctx.slots.register(
       { name: 'main', key: panel.id },
       () => h(StudioShell, { page: panel.page, onNavigate: navigateStudio, scheduleRemote }),
     ));
+  });
+  sidebarPanels.forEach((panel, index) => {
     ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
       { name: 'sidebar.panellist', id: panel.id, order: 1 + index, label: panel.label },
       props => h(StudioPanelIcon, { ...props, glyph: panel.glyph, panelId: panel.id }),
@@ -235,7 +240,7 @@ export function mountStudio(ctx, app) {
   // Persist every panel selection (sidebar clicks included — they go
   // through layout.selectPanel, not navigateStudio) via the panelInfo
   // observable, and restore the last one after the panels register.
-  registerPanelNavigation(ctx, { window, panels: PANELS });
+  registerPanelNavigation(ctx, { window });
   // Settings remains the official DSH modal and navigation surface. Studio
   // contributes native sections into that settings dialog. The model page is Studio
   // owned; its save path also writes DSH's public llm-pi-ai settings and

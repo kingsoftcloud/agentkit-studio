@@ -105,13 +105,14 @@ test('pinned A2A specs reach each local runtime without sharing mutable Agent ob
   }
 });
 
-test('Skill-bound presets reuse DSH loader and shell and register definitions in their scope', async () => {
+test('Skill-bound presets reuse the DSH loader and platform shell and register definitions in their scope', async () => {
   let definition;
   const skill = { name: 'demo-skill', description: 'Check JSON', content: 'Run the script', source: 'custom', resourceBase: { kind: 'directory', path: '/tmp/test-skill' } };
   const admission = new DshPresetAdmission({ registry: { register: async value => { definition = value; } }, getAgent: async () => agent({ spec: { runtime: { type: 'dsh-native' }, bindings: { skills: ['demo'] } } }), getSkillDefinitions: async () => [skill] });
   await admission.ensure('demo/agent');
   assert.ok(definition.plugins.some(item => item.name === '@deepseek-ai/dsh-tool-skill'));
-  assert.ok(definition.plugins.some(item => item.name === '@deepseek-ai/dsh-tool-bash'));
+  const shell = process.platform === 'win32' ? '@deepseek-ai/dsh-tool-pwsh' : '@deepseek-ai/dsh-tool-bash';
+  assert.equal(definition.plugins.find(item => item.id === 'bound-skill-shell')?.name, shell);
   const runtime = definition.plugins.find(item => item.name.endsWith('/dsh-runtime-plugin'));
   assert.deepEqual(runtime.config.skillDefinitions, [skill]);
   const registrations = [];

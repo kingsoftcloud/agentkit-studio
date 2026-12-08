@@ -54,6 +54,8 @@ export function createStudioPrimitives({ React, ReactDOM }) {
       neutral: { color: BRAND.inkMuted, background: 'var(--dsw-alias-bg-layer-2, #edf2f7)' },
       accent: { color: BRAND.accentStrong, background: BRAND.accentSoft },
       signal: { color: 'var(--dsw-alias-state-warn-primary, #8a5b13)', background: 'var(--dsw-alias-state-warn-tertiary, #fff3da)' },
+      success: { color: 'color-mix(in srgb, var(--dsw-alias-state-success-primary, #137844) 55%, var(--dsw-alias-label-primary))', background: 'var(--dsw-alias-state-success-tertiary, #eaf9f0)' },
+      danger: { color: BRAND.danger, background: 'var(--dsw-alias-state-error-tertiary, #fff0f1)' },
     }[tone];
     return h('span', {
       style: {

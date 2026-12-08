@@ -23,8 +23,8 @@ export function createCloudSchedules({ agents, client, deliveryTargets }) {
     if (data.Tasks.some(task => task.AgentId !== agentId)) throw fail('CLOUD_SCHEDULE_SCOPE_MISMATCH', '云端定时任务的 Agent 身份不一致');
     const availability = data.Availability || {};
     return { items: data.Tasks.map(taskView), enabled: availability.Enabled === true,
-      deliverySupported: availability.DeliveryContracts?.includes('ChannelOutbox/v1') === true,
-      supported: availability.RuntimeContracts?.includes('agentkit.responses/v1') === true };
+      deliverySupported: Array.isArray(availability.DeliveryContracts) && availability.DeliveryContracts.includes('ChannelOutbox/v1'),
+      supported: Array.isArray(availability.RuntimeContracts) && availability.RuntimeContracts.includes('agentkit.responses/v1') };
   }
   async function ready(agentId, needsDelivery = false) {
     const result = await catalog(agentId);
@@ -53,7 +53,8 @@ export function createCloudSchedules({ agents, client, deliveryTargets }) {
             if (result.value.deliverySupported) deliveryReadyAgentIds.push(targets[index].metadata.id);
             if (result.value.enabled && result.value.supported) readyAgentIds.push(targets[index].metadata.id);
             items.push(...result.value.items);
-            if (!result.value.enabled || !result.value.supported) { active = false; warnings.push('云端调度服务未启用或尚未支持 Studio 运行时'); }
+            if (!result.value.enabled) { active = false; warnings.push('云端调度服务未启用'); }
+            if (!result.value.supported) { active = false; warnings.push('云端调度服务尚未声明支持 Studio 运行时'); }
           } else { active = false; warnings.push(`云端 Agent ${targets[index].metadata.id} 的任务读取失败：${result.reason?.message || '请求未完成'}`); }
         });
         return { items: items.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)), nativeItems: [], warnings: [...new Set(warnings)],

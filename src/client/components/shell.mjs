@@ -1,7 +1,7 @@
 import { BRAND as DEFAULT_BRAND, PANELS as DEFAULT_PANELS } from '../theme.mjs';
 
 export function createStudioShell({
-  ui: { React: { createElement: h, useEffect, useState }, Pill, AgentWorkspace, StudioAgentHub, DomainPage, OperationsWorkspace, OverviewPage, ResourceWorkspace, BRAND = DEFAULT_BRAND, PANELS = DEFAULT_PANELS },
+  ui: { React: { createElement: h, useEffect, useState }, Pill, StudioAgentHub, DomainPage, OperationsWorkspace, AutomationPage, OverviewPage, ResourceWorkspace, BRAND = DEFAULT_BRAND, PANELS = DEFAULT_PANELS },
   hostRemote, documentEffects
 }) {
   function HostStatusPill() {
@@ -29,25 +29,28 @@ export function createStudioShell({
   }
 
   function StudioShell({ scheduleRemote, page = 'overview', onNavigate, action }) {
-    // The macOS title-band strip belongs to the Studio chrome pages only. The
-    // agents hub already drags through its own subnav row (`data-window-drag`),
-    // and DSH's native session page owns its conversation header. The hook runs
-    // for every panel so the hook order stays stable; only chrome pages mount.
-    const macDragStrip = page !== 'agents';
-    useEffect(() => (macDragStrip ? documentEffects?.installMacWindowDragStrip?.() : undefined), [macDragStrip]);
-    if (page === 'agents') return h(StudioAgentHub, { onNavigate });
+    // All Studio panels share the same title band within the Host's chrome.
+    useEffect(() => documentEffects?.installMacWindowDragStrip?.(), []);
     const activeNav = PANELS.find(item => item.page === page) || PANELS[0];
+    const content = {
+      overview: [OverviewPage, { onNavigate }],
+      agents: [StudioAgentHub, { onNavigate }],
+      'resource-hub': [ResourceWorkspace],
+      schedules: [AutomationPage, { scheduleRemote, legacyLocalOnly: true }],
+      operations: [OperationsWorkspace],
+    }[page] || [DomainPage, { page }];
     return h('div', {
       'data-agentkit-studio': 'product-application',
       'data-studio-page-frame': true,
+      'data-studio-page': page,
       style: { height: '100%', minHeight: 0, minWidth: 0, overflow: 'auto', background: 'var(--dsw-alias-bg-base, #ffffff)', color: BRAND.ink, fontFamily: 'inherit' },
     },
-    h('main', { 'data-studio-shell-main': 'true', className: 'studio-page', style: { minWidth: 0, minHeight: '100%', maxWidth: page === 'overview' ? '1180px' : '960px', margin: '0 auto', padding: '0 clamp(24px, 4vw, 48px) 72px' } },
+    h('main', { 'data-studio-shell-main': 'true', className: 'studio-page', style: { minWidth: 0, minHeight: '100%', maxWidth: `var(--studio-page-max-width, ${page === 'overview' ? '1180px' : '960px'})`, margin: '0 auto', padding: '0 clamp(24px, 4vw, 48px) 72px' } },
       h('header', { 'data-studio-header': 'true', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', marginBottom: '24px' } },
         h('div', null,
-          h('h1', { style: { color: BRAND.ink, margin: 0, fontSize: '20px', lineHeight: '28px', fontWeight: 500 } }, activeNav.label)),
+          h('h1', { style: { color: BRAND.ink, margin: 0, fontSize: 'var(--studio-page-title-size, 20px)', lineHeight: 'var(--studio-page-title-line-height, 28px)', fontWeight: 500 } }, activeNav.label)),
         h('div', { className: 'studio-page-actions' }, h(HostStatusPill), action || null)),
-      page === 'overview' ? h(OverviewPage, { onNavigate }) : page === 'agents' ? h(AgentWorkspace, { onNavigate }) : page === 'resource-hub' ? h(ResourceWorkspace) : page === 'operations' ? h(OperationsWorkspace, { scheduleRemote }) : h(DomainPage, { page })));
+      h(...content)));
   }
 
   function StudioPanelIcon({ size, active, glyph, panelId }) {

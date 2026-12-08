@@ -30,6 +30,9 @@ const traceStorageId = value => {
   if (!TRACE_ID_RE.test(id)) throw new StudioObservabilityError('TRACE_ID_INVALID', 'Trace ID 无效');
   return id;
 };
+const matchesTraceScope = (record, agentId, executionLocation) =>
+  (!agentId || record.agentId === agentId)
+  && (!executionLocation || (record.executionLocation || 'local') === executionLocation);
 
 function projectSpans(events) {
   const spans = [];
@@ -155,10 +158,11 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
     return records;
   }
 
-  async function overview({ range = '24h', agentId, query } = {}) {
+  async function overview({ range = '24h', agentId, executionLocation } = {}) {
     const ms = parseRange(range);
     const cutoff = Date.now() - ms;
-    const records = (await loadAll()).filter(record => new Date(record.startedAt).getTime() >= cutoff && (!agentId || record.agentId === agentId));
+    const records = (await loadAll()).filter(record => new Date(record.startedAt).getTime() >= cutoff
+      && matchesTraceScope(record, agentId, executionLocation));
     const bucketMs = ms <= 6 * 3600 * 1000 ? 15 * 60 * 1000 : 3600 * 1000;
     const buckets = {};
     for (const record of records) {
@@ -176,10 +180,13 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
     return { total: records.length, successRate: records.length ? completed / records.length : null, avgDurationMs: durations.length ? durations.reduce((sum, value) => sum + value, 0) / durations.length : null, buckets: Object.values(buckets).sort((a, b) => a.startedAt.localeCompare(b.startedAt)), totalRuns: records.length, totalTokens: records.some(record => record.totalTokens !== null) ? records.reduce((sum, r) => sum + (r.totalTokens || 0), 0) : null, agents: Object.values(agentMap) };
   }
 
-  async function list({ range = '24h', agentId, query, limit = 200 } = {}) {
+  async function list({ range = '24h', agentId, sessionId, executionLocation, query, limit = 200 } = {}) {
     const ms = parseRange(range);
     const cutoff = Date.now() - ms;
-    const records = (await loadAll()).filter(record => new Date(record.startedAt).getTime() >= cutoff && (!agentId || record.agentId === agentId) && (!query || `${record.agentName} ${record.agentId} ${record.traceId} ${record.runId} ${record.sessionId} ${record.status}`.toLowerCase().includes(String(query).toLowerCase())));
+    const records = (await loadAll()).filter(record => new Date(record.startedAt).getTime() >= cutoff
+      && matchesTraceScope(record, agentId, executionLocation)
+      && (!sessionId || record.sessionId === sessionId)
+      && (!query || `${record.agentName} ${record.agentId} ${record.traceId} ${record.runId} ${record.sessionId} ${record.status}`.toLowerCase().includes(String(query).toLowerCase())));
     records.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
     return { items: records.slice(0, Number(limit)).map(record => ({ executionLocation: record.executionLocation || 'local', provenance: record.provenance, runId: record.runId, durationMs: record.durationMs, totalTokens: record.totalTokens, traceId: record.traceId, agentId: record.agentId, agentName: record.agentName, sessionId: record.sessionId, status: record.status, startedAt: record.startedAt, completedAt: record.completedAt, tokenUsage: record.tokenUsage, spanCount: record.spanCount })) };
   }

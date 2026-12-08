@@ -6,60 +6,36 @@ export function createNativeAuthoring({
   events = globalThis.window,
   createEvent = type => new CustomEvent(type),
 }) {
-  let pending = false;
   let generation = 0;
   let closed = false;
-  let scopeOwner = null;
-  const subscriptions = new Set();
+  let scopeOwner;
   const dispose = () => {
-    closed = true; generation++; pending = false;
-    for (const off of subscriptions) off();
-  };
-  const seedAgentAuthoring = inputActions => {
-    if (!inputActions?.captureInsertion || !inputActions?.insertText) return false;
-    return inputActions.insertText(AUTHORING_PROMPT, inputActions.captureInsertion()) !== false;
+    closed = true;
+    generation++;
+    scopeOwner = undefined;
   };
   return {
     mount() {
-      closed = false; pending = false;
+      closed = false;
       generation++;
-      // Navigation advances the request generation, so the scope identity
-      // is kept separately from outstanding navigation requests.
       const token = {};
       scopeOwner = token;
-      return () => { if (scopeOwner === token) { scopeOwner = null; dispose(); } };
+      return () => { if (scopeOwner === token) dispose(); };
     },
-    pending: () => pending,
-    seedAgentAuthoring,
     request() { if (!closed) events.dispatchEvent(createEvent('agentkit-studio:open-authoring')); },
-    consume(inputActions) {
-      if (!closed && pending && seedAgentAuthoring(inputActions)) pending = false;
-    },
-    async openAgentAuthoring(uiWorkspace) {
+    async openAgentAuthoring({ uiWorkspace, sessions, conversation }) {
       if (closed) return;
       const owner = ++generation;
-      pending = false;
-      try {
-        await uiWorkspace.openWorkspace(null, sessionId => {
-          if (closed || owner !== generation) return;
-          writeConversationAgent('', sessionId);
-          pending = true;
-        });
-      } catch (error) {
-        if (owner === generation) pending = false;
-        throw error;
-      }
-      if (!closed && owner === generation && pending) events.dispatchEvent(createEvent('agentkit-studio:seed-authoring'));
+      await uiWorkspace.openWorkspace(null, sessionId => {
+        if (closed || owner !== generation) return;
+        const binding = sessions.binding(sessionId);
+        // Prepare the retained Session before the native composer opens and restores its caret.
+        if (!binding || conversation.input.requestDraftInitialization(binding, {
+          prompt: AUTHORING_PROMPT, whenDraftExists: 'keep',
+        }) === 'blocked') throw new Error('暂时无法预填 Agent 创建提示词，请重试。');
+        writeConversationAgent('', sessionId);
+      });
     },
-    cancel() { generation++; pending = false; },
     dispose,
-    subscribe(inputActions) {
-      const seed = () => this.consume(inputActions);
-      seed();
-      events.addEventListener('agentkit-studio:seed-authoring', seed);
-      const off = () => { events.removeEventListener('agentkit-studio:seed-authoring', seed); subscriptions.delete(off); };
-      subscriptions.add(off);
-      return off;
-    },
   };
 }

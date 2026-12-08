@@ -69,6 +69,46 @@ async function waitForVersion(app, version, timeoutMs) {
   throw new Error(`installed app did not reach ${version}; last observed ${last?.version ?? 'unknown'}`)
 }
 
+// This qualification runs an isolated signed installation. Drive the same
+// updater preload contract exercised by Windows qualification.
+async function driveUpdate(app, page, targetVersion, evidence) {
+  await page.waitForFunction(() => Boolean(window.dshDesktop?.updates), {timeout:90000})
+  await page.evaluate(() => {
+    window.__qualifyUpdateDialogSettled = false
+    void window.dshDesktop.updates.open().finally(() => { window.__qualifyUpdateDialogSettled = true })
+  })
+  let readyOpened = false
+  const deadline = Date.now() + 480000
+  while (Date.now() < deadline) {
+    for (const dialog of app.windows()) {
+      if (dialog.url() !== 'dsh-app://shell/update-dialog.html') continue
+      const view = await dialog.evaluate(() => window.dshUpdateDialog.status()).catch(() => null)
+      if (!view) continue
+      const download = view.buttons.findIndex(text => /Download update|下载更新/i.test(text))
+      if (download >= 0) {
+        await dialog.screenshot({path:join(evidence,'mac-update-available.png'), timeout:10000}).catch(() => {})
+        await dialog.evaluate(index => window.dshUpdateDialog.status().then(state => window.dshUpdateDialog.respond(state.revision,index)), download)
+        console.log('Native updater requested download')
+        continue
+      }
+      if (view.message.includes(targetVersion) && /ready to install|准备就绪/i.test(view.message)) {
+        await dialog.screenshot({path:join(evidence,'mac-update-ready.png'),timeout:10000}).catch(() => {})
+        await dialog.evaluate(() => window.dshUpdateDialog.status().then(state => window.dshUpdateDialog.respond(state.revision,0))).catch(() => {})
+        console.log('Native updater confirmed installation and restart')
+        return
+      }
+      if (/could not|失败|cannot find channel|404/i.test(view.message)) throw new Error('Native updater displayed a failure')
+    }
+    const native = await page.evaluate(async () => ({state:await window.dshDesktop.updates.status(),settled:window.__qualifyUpdateDialogSettled}))
+    if (native.state.phase === 'ready' && native.settled && !readyOpened) {
+      readyOpened = true
+      await page.evaluate(() => { void window.dshDesktop.updates.open() })
+    }
+    await new Promise(wait => setTimeout(wait, 500))
+  }
+  throw new Error('Native signed update was not downloaded and confirmed')
+}
+
 async function main() {
   if (process.platform !== 'darwin') throw new Error('real macOS installed-update qualification requires macOS')
   const { values } = parseArgs({ options: {
@@ -94,10 +134,12 @@ async function main() {
   const install = values.app ? resolve(values.app) : join(root, 'AgentKit Studio.app')
   // Squirrel/LaunchServices restarts without command-line flags or inherited env.
   // Qualification of a real distribution must use the same native directories on both sides.
-  if (values['native-profile'] && (values['user-data-dir'] || values['data-home'])) throw new Error('--native-profile cannot be combined with custom data directories')
-  const userData = values['native-profile'] ? join(homedir(), 'Library/Application Support/@deepseek-ai/dsh-desktop')
+  const automated = process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_OS === 'macOS' && !values.app
+  const nativeProfile = automated || values['native-profile']
+  if (nativeProfile && (values['user-data-dir'] || values['data-home'])) throw new Error('--native-profile cannot be combined with custom data directories')
+  const userData = nativeProfile ? join(homedir(), 'Library/Application Support/@deepseek-ai/dsh-desktop')
     : values['user-data-dir'] ? resolve(values['user-data-dir']) : join(root, 'user-data')
-  const harnessHome = values['native-profile'] ? join(homedir(), '.dsh')
+  const harnessHome = nativeProfile ? join(homedir(), '.dsh')
     : values['data-home'] ? resolve(values['data-home']) : join(root, 'dsh-home')
   const retainedSessionTitles = values['retain-session-title'] || []
   const journals = join(evidenceRoot, 'journals')
@@ -132,12 +174,27 @@ async function main() {
   // Electron's early single-instance setup requires this option as one argument.
   // Use an isolated profile for existing bundles too, unless an explicit retained
   // profile was supplied for consecutive update and rollback qualification.
-  const args = values['native-profile'] ? [] : [`--user-data-dir=${userData}`]
-  const child = spawn(executable, args, { env: { ...process.env, DSH_HOME: harnessHome, DSH_DESKTOP_UPDATE_JOURNAL_DIR: journals }, stdio: ['ignore', log.fd, log.fd], detached: true })
-  await writeFile(join(evidenceRoot, 'run.json'), JSON.stringify({ root, install, userData, harnessHome, pid: child.pid, before, targetVersion, markerPath, journals, logPath }, null, 2))
-  console.log(`Real app launched at ${install}; use its visible update controls to download and restart. Evidence: ${evidenceRoot}`)
-  child.unref()
+  const args = nativeProfile ? [] : [`--user-data-dir=${userData}`]
+  const env = { ...process.env, DSH_HOME: harnessHome, DSH_DESKTOP_UPDATE_JOURNAL_DIR: journals }
+  let child
   try {
+    if (automated) {
+      // ShipIt relaunches via LaunchServices. Share the journal with that process
+      // on the disposable runner without requiring any debug flags in the successor.
+      await run('/bin/launchctl', ['setenv', 'DSH_DESKTOP_UPDATE_JOURNAL_DIR', journals])
+      const { _electron } = await import('@playwright/test')
+      const app = await _electron.launch({ executablePath: executable, args, env, timeout: 120000 })
+      child = app.process()
+      for (const stream of [child.stdout, child.stderr]) {
+        stream?.on('data', bytes => { void log.write(bytes).catch(() => {}) })
+      }
+      await driveUpdate(app, await app.firstWindow({timeout:120000}), targetVersion, evidenceRoot)
+    } else {
+      child = spawn(executable, args, { env, stdio: ['ignore', log.fd, log.fd], detached: true })
+      console.log(`Real app launched at ${install}; use its visible update controls to download and restart. Evidence: ${evidenceRoot}`)
+      child.unref()
+    }
+    await writeFile(join(evidenceRoot, 'run.json'), JSON.stringify({ root, install, userData, harnessHome, pid: child.pid, before, targetVersion, markerPath, journals, logPath }, null, 2))
     const after = await waitForVersion(install, targetVersion, timeoutMs)
     const installedAt = Date.now()
     const restartDeadline = Date.now() + 180_000
@@ -184,14 +241,19 @@ async function main() {
     }
     const journalFiles = (await readdir(journalEvidence)).filter(name => name.endsWith('.jsonl'))
     const journalEvents = new Set()
+    let detectedTarget = false
     for (const name of journalFiles) {
       for (const line of (await readFile(join(journalEvidence, name), 'utf8')).split('\n').filter(Boolean)) {
         const event = JSON.parse(line).event
         if (typeof event === 'string') journalEvents.add(event)
+        if (automated) {
+          const receipt = JSON.parse(line)
+          if (event === 'state' && receipt.phase === 'available' && receipt.targetVersion === targetVersion) detectedTarget = true
+        }
       }
     }
     for (const event of ['started', 'check-requested', 'download-requested', 'install-confirmed']) {
-      if (!journalEvents.has(event)) throw new Error(`update journal is missing ${event}`)
+      if (!(event === 'check-requested' && detectedTarget) && !journalEvents.has(event)) throw new Error(`update journal is missing ${event}`)
     }
     const report = { schemaVersion: 1, accepted: true, realElectron: true, appId, appName, before, after,
       restarted: true, successorReadiness, signatureVerifiedAfter: true, differential, fullDownload, verifiedCache, transfers, logPath,
@@ -204,6 +266,7 @@ async function main() {
     await writeFile(join(evidenceRoot, 'failed-update.json'), JSON.stringify({ accepted: false, error: error.message, install, root, before, targetVersion }, null, 2))
     throw error
   } finally {
+    if (automated) await run('/bin/launchctl', ['unsetenv', 'DSH_DESKTOP_UPDATE_JOURNAL_DIR']).catch(() => undefined)
     await log.close()
     // Retain failed installs and journal/log evidence for diagnosis; never delete an installed application.
     if (!values.app) await run('/usr/bin/pkill', ['-TERM', '-f', `${install}/Contents/MacOS/`]).catch(() => undefined)

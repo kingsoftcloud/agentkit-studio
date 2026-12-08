@@ -1,198 +1,233 @@
 import { createFormKit } from '../components/form-kit.mjs';
-import { focusOperations } from '../operations-focus.mjs';
+import { createAgentAvatar } from '../components/agent-avatar.mjs';
 import { createHeaderAction } from '../components/header-action.mjs';
 import { refreshIcon } from '../components/refresh-icon.mjs';
 import { MANUAL_AGENT_CREATE_EVENT, consumeManualAgentCreate } from '../state/agent-create-intent.mjs';
+import { createAgentWorkbenchPage } from './agent-workbench.mjs';
 
-export function createAgentPages({
-  ui,
-  window = globalThis.window, hostRemote, actions
-}) {
-  const { React: { createElement: h, useState, useEffect, useRef, Fragment }, Menu, MenuItemButton, BRAND, inputStyle, buttonStyle, pagerButtonStyle, StudioSubnav, RuntimeCatalogPage, EmptyState, Pill, RUNTIME_LABELS, DEPLOYMENT_LABELS, AgentCreatePage, AgentEditPage } = ui;
+const filters = [['all', '全部'], ['linked', '已关联云端'], ['local-only', '仅本地']];
+const columns = ['Agent 名称', '状态', '负责人', '最近更新时间'];
+const agentIdOf = agent => agent?.metadata?.id || agent?.id || '';
+const listDateFormat = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' });
+
+function cloudStatus(row, stale) {
+  if (stale || row.presence === 'unknown' || row.cloudStatus === 'unknown') return '状态未知';
+  if (row.presence === 'cloud-only') return '云端存在';
+  if (row.presence === 'linked') {
+    const targets = row.deployments.filter(item => item.state !== 'DELETED').length;
+    return targets > 1 ? `已关联 · ${targets} 个目标` : '已关联';
+  }
+  return '未关联';
+}
+
+function updatedAt(row) {
+  const dates = [row.localAgent, row.cloudAgent, row.agent]
+    .map(agent => Date.parse(agent?.metadata?.updatedAt || agent?.updatedAt))
+    .filter(Number.isFinite);
+  return dates.length ? new Date(Math.max(...dates)) : null;
+}
+
+export function createAgentPages({ ui, window = globalThis.window, hostRemote, actions }) {
+  const { React: { createElement: h, useState, useEffect, useRef, Fragment }, Menu, MenuItemButton, RuntimeCatalogPage, EmptyState, RUNTIME_LABELS, AgentCreatePage, AgentEditPage } = ui;
+  const { Button } = createFormKit(ui);
+  const Avatar = createAgentAvatar(ui);
   const HeaderAction = createHeaderAction(ui);
-  const { Button } = createFormKit({ React: { createElement: h } });
+  const AgentWorkbenchPage = createAgentWorkbenchPage({ ui, window, hostRemote, actions });
+  const oneClickPublication = Boolean(hostRemote.preparePublication && hostRemote.publishAgent && hostRemote.agentPublications);
+
   function AgentWorkspace({ onNavigate }) {
     const [view, setView] = useState('list');
-    const [tab, setTab] = useState('local');
     const [created, setCreated] = useState(null);
     const [editingAgent, setEditingAgent] = useState(null);
-    // The Overview start card asks for the manual form from another panel. This
-    // workspace owns the list/create/edit view state, so it opens the form from
-    // the announced intent and also consumes one that arrived before mounting.
+    const [selectedAgent, setSelectedAgent] = useState(null);
+    const [detailRefresh, setDetailRefresh] = useState(0);
+    const [deliveryAfterSave, setDeliveryAfterSave] = useState(null);
     useEffect(() => {
-      const openManualCreate = () => { consumeManualAgentCreate(); setView('create'); };
+      const openManualCreate = () => { consumeManualAgentCreate(); setSelectedAgent(null); setDeliveryAfterSave(null); setView('create'); };
       window.addEventListener(MANUAL_AGENT_CREATE_EVENT, openManualCreate);
       if (consumeManualAgentCreate()) setView('create');
       return () => window.removeEventListener(MANUAL_AGENT_CREATE_EVENT, openManualCreate);
     }, []);
-    if (view === 'create') {
-      return h(AgentCreatePage, {
-        onBack: () => setView('list'),
-        onCreated: agent => { setCreated(agent); setTab('local'); setView('list'); },
-      });
-    }
-    if (view === 'edit') return h(AgentEditPage, {
-      agentId: editingAgent,
-      onBack: () => setView('list'),
-      onSaved: agent => { setCreated({ ...agent, updated: true }); setView('list'); window.dispatchEvent(new CustomEvent('agentkit-studio:cloud-agent-changed')); },
-    });
-    return h(AgentsPage, {
-      created,
-      onDeleteLocal: async agentId => { try { await hostRemote.deleteLocalAgent(agentId); window.dispatchEvent(new CustomEvent('agentkit-studio:local-agent-changed', { detail: { agentId } })); } catch (reason) { window.dispatchEvent(new CustomEvent('agentkit-studio:local-agent-error', { detail: reason?.message })); } },
-      onDeleteManaged: async agentId => { try { await hostRemote.deleteManagedAgent(agentId); window.dispatchEvent(new CustomEvent('agentkit-studio:cloud-agent-changed', { detail: { agentId } })); } catch (reason) { await actions.confirm({ title: '删除托管 Runtime 失败', detail: reason?.message || '云端未确认删除，请刷新列表核对。', confirmLabel: '知道了' }); } },
-      onNavigate,
-      tab,
-      onTabChange: setTab,
-      onEdit: agent => { setEditingAgent(agent?.metadata?.id || agent.id); setView('edit'); },
-      onBindAgent: agent => actions.bindAgent(agent?.metadata?.id || agent?.id),
-      onCreate: mode => { setCreated(null); if (mode === 'conversation') window.dispatchEvent(new CustomEvent('agentkit-studio:open-authoring')); else setView('create'); },
-    });
+
+    const list = () => { setSelectedAgent(null); setDeliveryAfterSave(null); setView('list'); };
+    const edit = id => { setEditingAgent(id); setView('edit'); };
+    const dispatch = (name, detail) => window.dispatchEvent(new (window.CustomEvent || globalThis.CustomEvent)(name, { detail }));
+    const notifyChanged = agentId => {
+      const scope = String(agentId).startsWith('ar-local-') ? 'local' : 'cloud';
+      dispatch(`agentkit-studio:${scope}-agent-changed`, { agentId });
+    };
+    const deleteAgent = async (remove, agentId) => {
+      const result = await remove(agentId);
+      notifyChanged(agentId);
+      return result;
+    };
+    const returnFromEdit = () => setView(selectedAgent ? 'detail' : 'list');
+    const savedDraft = agent => {
+      setCreated({ ...agent, updated: true });
+      setDetailRefresh(value => value + 1);
+      returnFromEdit();
+      notifyChanged(agent.id);
+    };
+
+    return h('div', { 'data-agent-workspace-view': view },
+      h('div', { hidden: view !== 'list' }, h(AgentsPage, {
+        created, visible: view === 'list',
+        onOpen: agent => { setSelectedAgent(agent); setView('detail'); },
+        onSmartCreate: () => dispatch('agentkit-studio:open-authoring'),
+        onManualCreate: () => { setCreated(null); setView('create'); },
+        onOpenTemplates: () => onNavigate('experts'),
+        onOpenRuntime: () => setView('runtime'),
+      })),
+      view === 'runtime' ? h(Fragment, null,
+        Button({ variant: 'ghost', onClick: list }, '← 返回 Agent 列表'),
+        h(RuntimeCatalogPage, { onNavigate })) : null,
+      view === 'create' ? h(AgentCreatePage, {
+        onBack: list,
+        onCreated: agent => { setCreated(agent); list(); notifyChanged(agent.id); },
+        oneClickPublication,
+        onSavedForDelivery: oneClickPublication ? agent => {
+          setCreated(agent);
+          setDeliveryAfterSave({ agentId: agent.id, revision: agent.revision });
+          setSelectedAgent({ metadata: { id: agent.id, name: agent.name, local: true, revision: agent.revision } });
+          setView('detail');
+          notifyChanged(agent.id);
+        } : undefined,
+      }) : null,
+      view === 'edit' ? h(AgentEditPage, {
+        agentId: editingAgent,
+        onBack: returnFromEdit,
+        onSaved: savedDraft,
+        oneClickPublication,
+        onSavedForDelivery: selectedAgent ? agent => {
+          setDeliveryAfterSave({ agentId: agent.id, revision: agent.revision });
+          savedDraft(agent);
+        } : undefined,
+      }) : null,
+      selectedAgent ? h('div', { hidden: view !== 'detail' }, h(AgentWorkbenchPage, {
+        key: agentIdOf(selectedAgent), initialAgent: selectedAgent, refreshKey: detailRefresh, onBack: list, onEdit: edit, onEditManaged: edit, onNavigate,
+        deliveryAfterSave,
+        onDeliveryAfterSaveConsumed: consumed => setDeliveryAfterSave(pending => pending === consumed ? null : pending),
+        onDeleteLocal: agentId => deleteAgent(id => hostRemote.deleteLocalAgent(id), agentId),
+        onDeleteManaged: agentId => deleteAgent(id => hostRemote.deleteManagedAgent(id), agentId),
+        onAvatarUpdated: ({ agentId } = {}) => notifyChanged(agentId || agentIdOf(selectedAgent)),
+        onRestored: ({ localAgentId }) => {
+          setSelectedAgent(previous => ({ ...previous, deployment: undefined, metadata: { ...previous.metadata, id: localAgentId, local: true } }));
+          notifyChanged(localAgentId);
+        },
+      })) : null);
   }
 
-  function AgentsPage({ onCreate, created, onNavigate, onBindAgent, onEdit, tab, onTabChange, onDeleteLocal, onDeleteManaged }) {
-    const directServerMode = Boolean(window.__AGENTKIT_STUDIO__?.controlPlane === 'agentengine-server');
-    const [agents, setAgents] = useState([]);
-    const [status, setStatus] = useState('loading');
-    const [error, setError] = useState('');
-    const [catalogWarnings, setCatalogWarnings] = useState([]);
+  function AgentsPage({ created, visible = true, onOpen, onSmartCreate, onManualCreate, onOpenTemplates, onOpenRuntime }) {
     const [query, setQuery] = useState('');
-    const [statusFilter, setStatusFilter] = useState('all');
+    const [filter, setFilter] = useState('all');
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(20);
-    const [total, setTotal] = useState(0);
-    const [bindingAgent, setBindingAgent] = useState('');
-    const [createMenuOpen, setCreateMenuOpen] = useState(false);
-    const [rowMenu, setRowMenu] = useState('');
-    const requestVersion = useRef(0);
-    const bindAgent = async agent => {
-      if (bindingAgent) return;
-      setBindingAgent(agent?.metadata?.id || agent?.id || 'pending');
-      try { await onBindAgent?.(agent); } finally { setBindingAgent(''); }
-    };
-    const successfulBuilds = agent => (agent?.builds || []).filter(item => String(item?.status || '').toUpperCase() === 'SUCCEEDED');
-    const hasCurrentBuild = agent => successfulBuilds(agent).some(item => Number(item.revision || 1) === Number(agent?.metadata?.revision || 1));
+    const [catalog, setCatalog] = useState(null);
+    const [request, setRequest] = useState(null);
+    const [menuOpen, setMenuOpen] = useState(false);
+    const active = useRef(null);
+    const key = JSON.stringify([query, filter, page, pageSize]);
+    const current = catalog?.key === key ? catalog : null;
+    const status = request?.key === key ? request.status : 'loading';
+    const rows = current?.items || [];
+    const total = current?.total || 0;
+    const warnings = current?.warnings || [];
+    const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
-    const load = async () => {
-      const version = ++requestVersion.current;
-      setStatus('loading');
-      setError('');
+    async function load(background = false) {
+      active.current?.abort();
+      const controller = new AbortController();
+      active.current = controller;
+      const keepRows = Boolean(background && current);
+      setRequest({ key, status: keepRows ? 'refreshing' : 'loading' });
       try {
-        // Agent cards are rendered from the catalog's Revision metadata.
-        // Runtime capability discovery belongs to the separate Runtime tab;
-        // the list path must never fan out into one detail/capability call
-        // per card. Detail is loaded only when the user opens edit/inspect.
-        const agentResult = await hostRemote.agents({ page, pageSize, query, source: tab === 'cloud' ? 'cloud' : 'local' });
-        if (version !== requestVersion.current) return;
-        setCatalogWarnings(agentResult?.warnings || []);
-        const listedAgents = Array.isArray(agentResult?.items) ? agentResult.items : [];
-        setAgents(listedAgents);
-        setTotal(Number.isFinite(Number(agentResult?.total)) ? Number(agentResult.total) : listedAgents.length);
-        setStatus('ready');
+        const result = await hostRemote.agentWorkbenchList({ source: 'all', filter, page, pageSize, query }, controller.signal);
+        if (controller.signal.aborted) return;
+        const items = Array.isArray(result?.items) ? result.items : [];
+        const count = Number.isFinite(result?.total) ? result.total : items.length;
+        const lastPage = Math.max(1, Math.ceil(count / pageSize));
+        if (page > lastPage) { setPage(lastPage); return; }
+        setCatalog({ key, items, total: count, warnings: result?.warnings || [] });
+        setRequest({ key, status: 'ready' });
       } catch (reason) {
-        if (version !== requestVersion.current) return;
-        setStatus('error');
-        setError(reason?.message || 'Host 尚未连接');
+        if (!controller.signal.aborted) setRequest({ key, status: keepRows ? 'stale' : 'error', error: reason?.message || 'Agent 列表暂不可读取' });
+      } finally {
+        if (active.current === controller) active.current = null;
       }
-    };
-    useEffect(() => { if (tab !== 'runtime') void load(); return () => { requestVersion.current += 1; }; }, [page, pageSize, query, tab]);
+    }
+
+    useEffect(() => { void load(); return () => active.current?.abort(); }, [key]);
     useEffect(() => {
-      const changed = () => { if (tab !== 'runtime') void load(); };
+      const changed = () => { void load(true); };
       window.addEventListener('agentkit-studio:local-agent-changed', changed);
       window.addEventListener('agentkit-studio:cloud-agent-changed', changed);
       return () => { window.removeEventListener('agentkit-studio:local-agent-changed', changed); window.removeEventListener('agentkit-studio:cloud-agent-changed', changed); };
-    }, [page, pageSize, query, tab]);
-    useEffect(() => { setPage(1); }, [query, pageSize]);
+    }, [key, catalog]);
 
-    const filteredAgents = agents.filter(agent => {
-      const metadata = agent?.metadata || agent || {};
-      const id = metadata.id || agent?.id || '';
-      const name = metadata.name || agent?.name || id;
-      const q = query.trim().toLowerCase();
-      const built = hasCurrentBuild(agent);
-      return (!q || String(name).toLowerCase().includes(q) || String(id).toLowerCase().includes(q))
-        && (tab === 'cloud' || statusFilter === 'all' || (statusFilter === 'built' ? built : !built));
-    });
-    const filteredPageAgents = filteredAgents;
-    const pageCount = Math.max(1, Math.ceil((total || filteredPageAgents.length) / pageSize));
-    const listControls = tab !== 'runtime' && (agents.length || query.trim()) ? h('div', { className: 'studio-toolbar-controls' },
-          h('input', { type: 'search', value: query, onChange: event => setQuery(event.target.value), placeholder: '搜索 Agent 名称或 ID', 'aria-label': '搜索 Agent', style: { ...inputStyle(), marginTop: 0, width: '220px' } }),
-          h('button', { type: 'button', className: 'af-btn', 'aria-label': '刷新 Agent', title: '刷新', onClick: () => void load() }, refreshIcon(h)),
-          h('select', { className: 'af-select studio-pick-quiet', hidden: tab === 'cloud', value: statusFilter, onChange: event => setStatusFilter(event.target.value), 'aria-label': '筛选 Agent 状态', style: { display: tab === 'cloud' ? 'none' : undefined } }, h('option', { value: 'all' }, '全部状态'), h('option', { value: 'built' }, '已构建'), h('option', { value: 'draft' }, '草稿'))) : null;
-    const agentTable = agents.length || query.trim() ? h('section', { 'data-studio-agent-list': 'true', className: 'ak-agents-list' },
-      h('div', { 'data-studio-agent-grid': 'true', style: { overflow: 'auto', maxHeight: 'min(64vh, 680px)', padding: '0 8px', display: 'flex', flexDirection: 'column', gap: '2px' } }, filteredPageAgents.map(agent => {
-        const metadata = agent?.metadata || agent || {};
-        const spec = agent?.spec || {};
-        const id = metadata.id || agent?.id || '—';
-        const runtime = spec.runtime?.type || agent?.runtime?.type || 'harness';
-        const createdTime = new Date(String(metadata.createdAt || agent.createdAt || '').replace(/([+-]\d{2}:\d{2})Z$/, '$1'));
-        const bindings = spec.bindings || {};
-        const plugins = Array.isArray(bindings.plugins) ? bindings.plugins : [];
-        const platformCount = kind => plugins.filter(item => String(item?.config?.binding?.resource?.kind || '') === kind).length;
-        const counts = [
-          ['模型', bindings.modelProfileIds?.length || (bindings.modelProfileId ? 1 : 0)],
-          ['MCP', bindings.mcpServers?.length || 0],
-          ['Skill', bindings.skills?.length || 0],
-          ['Tool', bindings.tools?.length || 0],
-          ['知识库', platformCount('knowledge-base')],
-          ['记忆库', platformCount('memory-instance') || (spec.memory?.enabled ? 1 : 0)],
-          ['Skill Center', platformCount('skill-space')],
-        ].filter(([, count]) => count);
-        const built = hasCurrentBuild(agent);
-        const studioDeployment = agent.source === 'studio-deployment';
-        const statusLabel = studioDeployment ? (DEPLOYMENT_LABELS[agent.deployment?.state] || agent.deployment?.state) : agent.managedRuntime ? (agent.deployment?.available ? '托管可用' : (agent.metadata?.status || '托管不可用')) : built ? '已构建' : successfulBuilds(agent).length ? '有历史构建' : agent.source === 'local-studio' ? '本地配置' : '草稿';
-        const openCard = () => {
-          if (studioDeployment) focusOperations({ window, agentId: agent.deployment.agentId, deploymentId: agent.deployment.id, section: 'deploy', onNavigate });
-          else onEdit?.(agent);
-        };
-        const stop = event => event?.stopPropagation?.();
-        // A cloud deployment Agent owns no secondary row action, so the trigger
-        // only renders when it would open a non-empty menu.
-        const rowMenuItems = [
-          !studioDeployment && !agent.managedRuntime ? h(MenuItemButton, { onSelect: () => { setRowMenu(''); openCard(); } }, '编辑 Agent') : null,
-          agent.managedRuntime ? h(MenuItemButton, { onSelect: async () => { setRowMenu(''); if (!await actions.confirm({ title: '删除托管 Runtime', detail: `确定删除云端托管 Runtime「${metadata.name || id}」吗？删除后云端实例和访问凭据都会失效。`, confirmLabel: '删除 Runtime', danger: true })) return; await onDeleteManaged?.(id); } }, '删除') : null,
-          agent?.metadata?.local ? h(MenuItemButton, { onSelect: async () => { setRowMenu(''); if (!await actions.confirm({ title: '删除本地 Agent', detail: `确定删除本地 Agent「${agent?.metadata?.name || agent?.metadata?.id}」吗？此操作不可撤销。`, confirmLabel: '删除', danger: true })) return; void onDeleteLocal?.(agent?.metadata?.id); } }, '删除') : null,
-        ].filter(Boolean);
-        return h('article', { key: id, 'data-studio-agent-card': id, tabIndex: 0, role: 'article', onClick: openCard, onKeyDown: event => { if (['Enter', ' '].includes(event.key)) { event.preventDefault(); openCard(); } }, className: 'ak-agent-card studio-row' },
-          h('div', { className: 'studio-tile', 'aria-hidden': 'true' }, '✦'),
-          h('div', { className: 'studio-row-main' },
-            h('div', { className: 'studio-row-title' }, h('strong', null, metadata.name || id), h('code', { className: 'studio-row-id' }, id)),
-            h('div', { className: 'studio-row-meta', title: `${counts.length ? counts.map(([label, count]) => `${count} ${label}`).join(' · ') : '—'} · 创建时间：${Number.isFinite(createdTime.getTime()) ? createdTime.toLocaleString('zh-CN', { hour12: false }) : '—'}` }, [RUNTIME_LABELS[runtime] || runtime, `r${metadata.revision || 1}`].join(' · '))),
-          h('span', { className: 'studio-st', 'data-tone': built ? 'ok' : 'neutral' }, statusLabel),
-          h('div', { className: 'studio-row-actions', onClick: stop, onKeyDown: stop },
-            Button({ size: 'sm', variant: 'ghost', className: 'ak-agent-chat', disabled: Boolean(bindingAgent) || agent.deployment?.available === false, onClick: event => { stop(event); void bindAgent(agent); } }, bindingAgent === (agent?.metadata?.id || agent?.id) ? '正在绑定…' : '对话'),
-            Button({ size: 'sm', variant: 'outline', onClick: event => { stop(event); if (studioDeployment || agent.managedRuntime) openCard(); else focusOperations({ window, agentId: id, section: built ? 'deploy' : 'build', onNavigate }); } }, studioDeployment ? '管理部署' : agent.managedRuntime ? '管理' : built ? '部署' : '构建'),
-            rowMenuItems.length ? h(Menu, { open: rowMenu === id, align: 'end', portal: true, compact: true, onClose: () => setRowMenu(''),
-              anchor: Button({ size: 'sm', variant: 'ghost', 'aria-label': `更多操作 ${id}`, 'aria-haspopup': 'menu', 'aria-expanded': rowMenu === id, onClick: () => setRowMenu(rowMenu === id ? '' : id) }, '⋯') }, rowMenuItems) : null));
-      })),
-      h('div', { 'data-studio-pager': 'true', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', padding: '10px 14px', borderTop: '.5px solid var(--dsw-alias-border-l2)', color: 'var(--dsw-alias-label-tertiary)', fontSize: '12px' } },
-        h('span', null, `${total || filteredPageAgents.length} 个 Agent`),
-        h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center' } },
-          h('select', { className: 'af-select studio-pick-quiet', value: String(pageSize), onChange: event => { setPageSize(Number(event.target.value)); setPage(1); }, 'aria-label': '每页显示数量' }, h('option', { value: '10' }, '每页 10 条'), h('option', { value: '20' }, '每页 20 条'), h('option', { value: '50' }, '每页 50 条')),
-          h('button', { type: 'button', 'aria-label': 'Agent 上一页', disabled: page <= 1 || status === 'loading', onClick: () => setPage(current => Math.max(1, current - 1)), style: pagerButtonStyle(page <= 1 || status === 'loading') }, '‹'),
-          h('span', null, `${Math.min(page, pageCount)}/${pageCount}`),
-          h('button', { type: 'button', 'aria-label': 'Agent 下一页', disabled: page >= pageCount || status === 'loading', onClick: () => setPage(current => Math.min(pageCount, current + 1)), style: pagerButtonStyle(page >= pageCount || status === 'loading') }, '›')))
-    ) : null;
-    return h('div', null,
+    const listRow = row => {
+      const agent = row.agent;
+      const metadata = agent?.metadata || {};
+      const id = agentIdOf(agent);
+      const runtime = agent?.spec?.runtime?.type;
+      const runtimeName = RUNTIME_LABELS[runtime] || runtime;
+      const cloud = cloudStatus(row, status === 'stale');
+      const cloudTone = cloud === '状态未知' ? 'warn' : row.presence === 'linked' || row.presence === 'cloud-only' ? 'ok' : 'neutral';
+      const local = row.localAgent?.metadata;
+      const owner = [metadata.ownerName, metadata.owner].find(value => typeof value === 'string' && value.trim());
+      const date = updatedAt(row);
+      return h('tr', { key: id, 'data-studio-agent-row': id, onClick: () => onOpen(agent) },
+        h('td', null, h('button', { type: 'button', className: 'ak-agent-name', title: runtimeName ? `${id} · ${runtimeName}` : id, 'data-studio-agent-card': id, onClick: event => { event.stopPropagation(); onOpen(agent); } },
+          Avatar({ agent, size: 36 }),
+          h('span', null, h('strong', null, metadata.name || id), h('span', { className: 'ak-agent-byline' }, id)))),
+        h('td', null, h('div', { className: 'ak-agent-row-status' },
+          h('span', { 'data-studio-agent-cloud-status': cloud === '状态未知' ? 'unknown' : row.cloudStatus, 'data-tone': cloudTone }, h('span', null, '云端'), cloud),
+          h('span', { 'data-tone': local ? 'accent' : 'neutral' }, h('span', null, '本地'), local ? (local.revision ? `定义 r${local.revision}` : '有本地定义') : '—'))),
+        h('td', { className: 'ak-agent-owner' }, owner || '—'),
+        h('td', { className: 'ak-agent-updated' }, date ? h('time', { dateTime: date.toISOString(), title: date.toLocaleString('zh-CN') }, listDateFormat.format(date)) : '—'));
+    };
+    const skeletons = [0, 1, 2].map(row => h('tr', { key: row, 'aria-hidden': true }, columns.map(column => h('td', { key: column }, h('span', { className: 'ak-agent-skeleton' })))));
+    const ready = status === 'ready' || status === 'refreshing' || status === 'stale';
+    const filtered = Boolean(query.trim() || filter !== 'all');
+    const clear = () => { setQuery(''); setFilter('all'); setPage(1); };
+    const emptyTitle = warnings.length ? '当前没有可显示的 Agent' : filtered ? '没有匹配的 Agent' : '还没有 Agent';
+    const emptyAction = warnings.length ? Button({ onClick: () => void load(true) }, '重试') : filtered ? Button({ onClick: clear }, '清除搜索和筛选') : null;
+
+    return h('div', { className: 'ak-agents-list ak-agent-directory-page' },
+      visible ? h(HeaderAction, null,
+        h('div', { className: 'studio-page-actions ak-agent-list-actions' },
+          Button({ variant: 'primary', disabled: !current, onClick: onSmartCreate }, '智能创建 Agent'),
+          Button({ variant: 'outline', disabled: !current, onClick: onManualCreate }, '手动创建 Agent'),
+          h(Menu, { open: menuOpen, portal: true, compact: true, align: 'end', onClose: () => setMenuOpen(false),
+            anchor: Button({ variant: 'ghost', 'aria-label': '更多 Agent 入口', 'aria-haspopup': 'menu', 'aria-expanded': menuOpen, onClick: () => setMenuOpen(value => !value) }, '⋯') },
+            h(MenuItemButton, { onSelect: () => { setMenuOpen(false); onOpenTemplates(); } }, '从专家模板创建'),
+            h(MenuItemButton, { onSelect: () => { setMenuOpen(false); onOpenRuntime(); } }, '运行目标')))) : null,
       h('div', { className: 'ak-agents-toolbar' },
-        h(StudioSubnav, { ariaLabel: 'Agent 范围', value: tab, onChange: value => { if (value === tab) return; setPage(1); setQuery(''); setStatusFilter('all'); setAgents([]); setTotal(0); setStatus('loading'); onTabChange(value); }, items: [{ id: 'local', label: '本地' }, { id: 'cloud', label: '云端' }, { id: 'runtime', label: '运行目标' }] }),
-        listControls,
-        tab === 'runtime' ? null : h(HeaderAction, null, h('div', { className: 'ak-agents-actions ak-create-group' },
-          Button({ variant: 'primary', className: 'ak-create-primary', 'aria-label': '对话创建', onClick: () => onCreate('conversation'), disabled: status !== 'ready', title: '通过多轮对话完善提示词和资源绑定，确认草稿后创建' },
-            h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': 'true' }, h('path', { d: 'm12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z' })), '对话创建'),
-          h(Menu, { open: createMenuOpen, portal: true, compact: true, align: 'end', onClose: () => setCreateMenuOpen(false),
-            anchor: Button({ variant: 'primary', className: 'ak-create-more', 'aria-label': '更多创建方式', 'aria-haspopup': 'menu', 'aria-expanded': createMenuOpen, onClick: () => setCreateMenuOpen(value => !value) },
-              h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': 'true' }, h('path', { d: 'm6 9 6 6 6-6', strokeLinecap: 'round', strokeLinejoin: 'round' }))) },
-            h(MenuItemButton, { disabled: status !== 'ready', onSelect: () => { setCreateMenuOpen(false); onCreate('manual'); } }, '手动配置'),
-            h(MenuItemButton, { onSelect: () => { setCreateMenuOpen(false); onNavigate('experts'); } }, '从专家模板创建'))))),
-      tab === 'runtime' ? h(RuntimeCatalogPage, { onNavigate }) : null,
-      tab === 'runtime' ? null : h(Fragment, null,
-      created ? h('div', { role: 'status', className: 'ak-agents-notice' }, `${created.updated ? '已保存' : '已创建'} ${created.name || created.id}（r${created.revision || 1}），${created.source === 'agentengine-managed-runtime' ? '新会话将使用更新后的云端配置。' : '可在运行中心构建。'}`) : null,
-      status === 'loading' ? h(EmptyState, { icon: '·', title: directServerMode ? '正在读取 AgentEngine Server' : '正在读取 Host', detail: directServerMode ? '从 AgentEngine Server 读取 Agent Catalog 和运行时能力。' : '从 DSH Host 读取 Agent Catalog 和运行时能力。' }) : null,
-      status === 'error' ? h(EmptyState, { icon: '!', title: directServerMode ? 'AgentEngine Server 不可达' : 'Host 尚未连接', detail: error || (directServerMode ? '请检查全局 ~/.agentkit 配置、云端凭证和网络；当前不会回退到本地 DSH Host。' : '启动本地 DSH Host 后点击刷新。'), action: h('button', { type: 'button', onClick: load, style: buttonStyle() }, '重新连接') }) : null,
-      catalogWarnings.length ? h('p', { role: 'status', style: { color: BRAND.inkMuted, fontSize: '12px' } }, catalogWarnings.map(item => item.message || item).join(' ')) : null,
-      status === 'ready' && agents.length === 0 && !query.trim() ? h(EmptyState, { icon: '✦', title: tab === 'cloud' ? '暂无云端 Agent' : '还没有 Agent', detail: tab === 'cloud' ? '这里展示 Studio 部署和通过 AgentEngine API 创建的 Codex / DSH ManagedRuntime。' : '描述你希望 Agent 完成的任务，或手动填写配置。' }) : null,
-      status === 'ready' && (agents.length > 0 || query.trim()) && filteredAgents.length === 0 ? h(EmptyState, { icon: '⌕', title: '没有匹配的 Agent', detail: '调整搜索词或状态筛选。' }) : null,
-      agentTable));
+        h('div', { className: 'studio-chips ak-agent-filters', role: 'group', 'aria-label': 'Agent 范围' }, filters.map(([value, label]) =>
+          h('button', { key: value, type: 'button', 'aria-pressed': filter === value, onClick: () => { setFilter(value); setPage(1); } }, label))),
+        h('div', { className: 'ak-agent-tools' },
+          h('input', { type: 'search', className: 'af-input ak-agent-search', value: query, onChange: event => { setQuery(event.target.value); setPage(1); }, placeholder: '搜索名称或 ID', 'aria-label': '搜索 Agent' }),
+          Button({ className: 'ak-agent-refresh', 'aria-label': '刷新 Agent', title: '刷新', disabled: status === 'refreshing', onClick: () => void load(true) }, refreshIcon(h)))),
+      created ? h('div', { role: 'status', className: 'ak-agents-notice' }, `${created.updated ? '已保存' : '已创建'} ${created.name || created.id}（r${created.revision || 1}）`) : null,
+      status === 'refreshing' ? h('p', { className: 'af-note', role: 'status' }, '正在刷新 Agent 列表…') : null,
+      status === 'stale' ? h('p', { className: 'af-note', role: 'alert', 'data-tone': 'warn' }, `刷新失败，当前显示上次结果。${request.error}`) : null,
+      warnings.length ? h('p', { className: 'af-note', role: 'status', 'data-tone': 'warn' }, warnings.map(item => item.message || item).join(' ')) : null,
+      h('section', { 'data-studio-agent-list': 'true', 'aria-busy': status === 'loading' || status === 'refreshing' || undefined, className: 'ak-agents-list' },
+        h('div', { 'data-studio-agent-grid': 'true', className: 'studio-table-scroll ak-agent-directory-scroll' },
+          h('table', { className: 'studio-tbl ak-agent-directory' },
+            h('colgroup', null, columns.map(column => h('col', { key: column }))),
+            h('thead', null, h('tr', null, columns.map(column => h('th', { key: column, scope: 'col' }, column)))),
+            h('tbody', null, status === 'loading' ? skeletons : ready ? rows.map(listRow) : null))),
+        status === 'error' ? h(EmptyState, { icon: '!', title: 'Agent 列表读取失败', detail: request.error, action: Button({ onClick: () => void load() }, '重试') }) : null,
+        status === 'ready' && !rows.length ? h(EmptyState, { title: emptyTitle, action: emptyAction }) : null,
+        ready && total > 0 ? h('div', { className: 'studio-list-footer ak-agent-directory-pager', 'data-studio-pager': 'true' },
+          h('span', null, `${total} 个 Agent`),
+          h('div', null,
+            h('select', { className: 'af-select ak-agent-page-size', value: String(pageSize), onChange: event => { setPageSize(Number(event.target.value)); setPage(1); }, 'aria-label': '每页显示数量' },
+              [10, 20, 50].map(size => h('option', { value: size, key: size }, `每页 ${size} 条`))),
+            Button({ size: 'sm', 'aria-label': 'Agent 上一页', disabled: page <= 1, onClick: () => setPage(page - 1) }, '‹'),
+            h('span', { className: 'ak-agent-page-current', 'aria-current': 'page' }, `${page}/${pageCount}`),
+            Button({ size: 'sm', 'aria-label': 'Agent 下一页', disabled: page >= pageCount, onClick: () => setPage(page + 1) }, '›'))) : null));
   }
+
   return { AgentWorkspace, AgentsPage };
 }

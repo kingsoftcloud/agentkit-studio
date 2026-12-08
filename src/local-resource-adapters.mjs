@@ -462,12 +462,13 @@ export function createLocalResourceAdapters({ serverClient, skillDiscovery, cred
     if (!serverClient?.action) throw new LocalResourceError('MEMORY_SERVICE_UNAVAILABLE', '云端记忆库适配器未启用', { resourceId: resourceId(id) });
     const collectionId = resourceId(id);
     const subjectId = memoryPartitionFor(collectionId, userId, options.agentId || '', options);
+    const sceneId = String(options.sceneId || '').trim() || '_sys_general';
     const result = await serverClient.action('QueryMemorySdk', {
       MemoryCollectionId: collectionId, AgentUserId: subjectId,
       // Memory API accepts at most 512 Unicode characters. A delegated task
       // carries role guidance as well as the user task; bound only this
       // retrieval query, never the durable task/message or memory write.
-      Query: Array.from(String(query || '').trim()).slice(0,512).join(''), Limit: 5, SceneId: '_sys_general',
+      Query: Array.from(String(query || '').trim()).slice(0,512).join(''), Limit: 5, SceneId: sceneId,
     }, { apiVersion: '2025-11-14' });
     const rawData = result.data;
     let data = rawData;
@@ -481,7 +482,7 @@ export function createLocalResourceAdapters({ serverClient, skillDiscovery, cred
     return memories;
   }
 
-  function prepareMemoryWrite(id, userId, messages, { sessionId = '', agentId = '', flush = false, memoryContract, memoryDomain, profileId } = {}) {
+  function prepareMemoryWrite(id, userId, messages, { sessionId = '', agentId = '', flush = false, sceneId = '', memoryContract, memoryDomain, profileId } = {}) {
     assertOpen();
     if (!serverClient?.action) throw new LocalResourceError('MEMORY_SERVICE_UNAVAILABLE', '云端记忆库适配器未启用', { resourceId: resourceId(id) });
     const collectionId = resourceId(id);
@@ -498,7 +499,7 @@ export function createLocalResourceAdapters({ serverClient, skillDiscovery, cred
     const payload = {
       MemoryCollectionId: collectionId,
       AgentUserId: memoryPartitionFor(collectionId, userId, agentId, { memoryContract, memoryDomain, profileId }),
-      SceneId: '_sys_general',
+      SceneId: String(sceneId || '').trim() || '_sys_general',
       DataType: 'conversation',
       Data: { Conversation: conversation },
       ...(agentId ? { AgentId: String(agentId) } : {}),

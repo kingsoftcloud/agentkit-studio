@@ -15,15 +15,16 @@ export async function createCodexModelProxy({ profile, fetchImpl, onRequestMetri
 }
 
 export async function createAuthenticatedModelProxy({ profileFor, ...options }) {
+  return listenModelProxy(admit => createModelProxyHandler({ ...options, models: { profile: profileFor }, admit }));
+}
+
+/** Listen only on loopback. Each running Host owns its transport credential. */
+export async function listenModelProxy(makeHandler, authHeader = 'authorization') {
   const token = randomBytes(32).toString('hex');
   const authorization = Buffer.from(`Bearer ${token}`);
-  const handler = createModelProxyHandler({
-    ...options,
-    models: { profile: profileFor },
-    admit: request => {
-      const value = Buffer.from(String(request.headers.authorization || ''));
-      return !request.headers.origin && value.length === authorization.length && timingSafeEqual(value, authorization) ? {} : { rejection: 401 };
-    },
+  const handler = makeHandler(request => {
+    const value = Buffer.from(String(request.headers[authHeader] || ''));
+    return !request.headers.origin && value.length === authorization.length && timingSafeEqual(value, authorization) ? {} : { rejection: 401 };
   });
   const server = createServer((request, response) => { void handler(request, response).catch(() => { response.destroy(); }); });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });

@@ -79,11 +79,12 @@ try {
   await run('seed-studio-sidebar-sessions.mjs', [], { STUDIO_VERIFY_DELETED_HISTORY: '1' });
   await run('verify-studio-native-sidebar-web.mjs', [join(output, 'real-web-ui.json')], {
     STUDIO_VERIFY_CLIENT_STATE: '1', STUDIO_VERIFY_CLIENT_PAGES: '1', STUDIO_VERIFY_ROUTE_FAILURES: '1',
+    STUDIO_VERIFY_SHORTCUTS: '1',
   });
   const ui = JSON.parse(await readFile(join(output, 'real-web-ui.json'), 'utf8'));
   assert.equal(ui.passed, true); assert.equal(ui.rendererErrors, 0);
   const checks = ['checks', 'stateChecks', 'pageChecks', 'routeFailureChecks'].flatMap(key => ui[key] || []);
-  assert.equal(checks.length, 28); assert.ok(checks.every(check => check.passed));
+  assert.equal(checks.length, 30); assert.ok(checks.every(check => check.passed));
   assert.ok(requests >= 3);
   const report = { evidence: 'real-installed-dsh-web-controlled-loopback-model', passed: true, checks: checks.length, rendererErrors: 0, modelRequests: requests, externalProviderUsed: false, cloudMutations: false };
   await writeFile(join(output, 'summary.json'), JSON.stringify(report, null, 2) + '\n');

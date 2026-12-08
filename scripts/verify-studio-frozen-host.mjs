@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, readFile, readdir, writeFile } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -47,6 +47,9 @@ const requests = [];
 const businessInputs = new Set(['hosted-first', 'hosted-second', 'tool-and-freeze', 'continue-context', 'alternate-model', 'check-model-after-replay', 'cancel-me', 'unload-me']);
 let auxiliaryModelCalls = 0;
 let toolCalls = 0, pending;
+const guardCases = new Map();
+const guardReasoning = 'Reasoning guard fixture loop. ';
+const guardReply = 'REASONING_GUARD_FOLLOWUP_OK';
 const modelServer = createServer(async (request, response) => {
   try {
     if (request.url === '/v1/models') { response.setHeader('content-type', 'application/json'); response.end(JSON.stringify({ data: [{ id: 'model-a' }, { id: 'model-b' }] })); return; }
@@ -58,7 +61,31 @@ const modelServer = createServer(async (request, response) => {
     // as trailing user messages, so the business prompt is the last user message
     // that the fixture actually authored - not necessarily the final message.
     const userTexts = body.messages.filter(item => item.role === 'user').map(textOf);
-    const input = userTexts.findLast(text => businessInputs.has(text)) ?? userTexts[userTexts.length - 1] ?? '';
+    const input = userTexts.findLast(text => businessInputs.has(text) || guardCases.has(text)) ?? userTexts[userTexts.length - 1] ?? '';
+    const guard = guardCases.get(input);
+    if (guard) {
+      guard.requests++;
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      // Give an unexpected retry a terminal response so the assertion can
+      // report it instead of waiting on an unbounded `always` policy.
+      if (guard.followup || guard.requests > 1) {
+        if (guard.followup) assert.ok(!JSON.stringify(body.messages).includes(guardReasoning));
+        response.end(frame({ choices: [{ index: 0, delta: { content: guardReply }, finish_reason: 'stop' }] }) + 'data: [DONE]\n\n');
+        return;
+      }
+      let index = 0;
+      const timer = setInterval(() => {
+        const reasoning = guard.reason === 'MODEL_REPETITIVE_OUTPUT'
+          ? guardReasoning.repeat(16)
+          : createHash('sha256').update(String(index++)).digest('hex');
+        response.write(frame({ choices: [{ index: 0, delta: { reasoning_content: reasoning }, finish_reason: null }] }));
+      }, 3);
+      response.once('close', () => {
+        clearInterval(timer);
+        guard.disconnected.resolve(!response.writableEnded);
+      });
+      return;
+    }
     // Native automatic titles also call this model. They have their own prompt,
     // no tool history, and must not enter business-turn/replay call accounting.
     if (!businessInputs.has(input)) {
@@ -132,7 +159,7 @@ process.stdout.write = (chunk, ...args) => {
   if (match) launchUrl = match[1];
   args.find(value => typeof value === 'function')?.(); return true;
 };
-async function boot() {
+async function boot({ alwaysRetry = false } = {}) {
   launchUrl = undefined; output = '';
   running = await runProfile({ profile, environment: loadLayeredEnv('dsh', source), patchFiles: [overlay], args: ['--no-open', '--port', '0', '--host', '127.0.0.1'] });
   assert.ok(launchUrl);
@@ -141,7 +168,14 @@ async function boot() {
   cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
   // The product browser normally publishes these provider routes. Headless
   // fixtures use the existing public Settings bridge, outside plugin apply.
-  await syncPortableModelProfiles({ settings: running.ctx.get('settings'), profiles });
+  const settings = running.ctx.get('settings');
+  const modelSettings = alwaysRetry ? {
+    describe: options => settings.describe(options),
+    mutate: (namespace, operations, revision) => settings.mutate(namespace, operations.map(operation => ({
+      ...operation, value: { ...operation.value, retryPolicy: { mode: 'always' } },
+    })), revision),
+  } : settings;
+  await syncPortableModelProfiles({ settings: modelSettings, profiles });
   await running.ctx.root.loader.await();
 }
 async function mount(runtime = {}) {
@@ -156,6 +190,51 @@ async function rpc(method, payload = {}) {
   const result = (await response.json()).result;
   if (!result?.ok) throw Object.assign(new Error('Host RPC failed'), { code: result?.error?.code || 'RPC_FAILED' });
   return result.value;
+}
+async function verifyReasoningGuard() {
+  const controller = running.ctx.sessionController;
+  const provider = dshModelRoute(profiles[0]), model = profiles[0].modelName;
+  assert.equal((await running.ctx.llm.prepareCall({ provider, model })).retryPolicy.mode, 'always');
+  const native = await rpc('agents/create-local', { name: 'Reasoning guard fixture', runtimeType: 'dsh-native',
+    spec: { bindings: { modelProfileId: profiles[0].id } } });
+  const { presetId } = await rpc('agents/ensure-preset', { agentId: native.metadata.id, cwd: scratch });
+  for (const [preset, label, reason] of [
+    ['standard', 'standard', 'MODEL_REASONING_OUTPUT_LIMIT'],
+    [presetId, 'dsh-native', 'MODEL_REPETITIVE_OUTPUT'],
+  ]) {
+    const { sessionId } = await controller.create({ cwd: scratch, agentPreset: preset });
+    await controller.selectModel({ sessionId, provider, model, saveDefault: false });
+    const { agent, error } = await controller.resolveAgent(sessionId);
+    assert.equal(error, undefined);
+    const prompt = async input => {
+      const offset = agent.session.snapshotEvents().length;
+      await controller.prompt({ sessionId, requestId: randomUUID(), mode: 'queue', content: [{ type: 'text', text: input }] }, AbortSignal.timeout(10000));
+      await deadline(agent.whenIdle(), 10000);
+      return agent.session.snapshotEvents().slice(offset);
+    };
+    const input = `reasoning-guard-${label}`;
+    const expected = { requests: 0, reason, disconnected: Promise.withResolvers() };
+    guardCases.set(input, expected);
+    const events = await prompt(input);
+    const terminal = events.findLast(event => event.type === 'turn/end')?.data.reason;
+    assert.equal(terminal?.error?.code, reason, `${label}: ${JSON.stringify(terminal)}`);
+    assert.ok(terminal.error.message.length > 0);
+    assert.equal(expected.requests, 1);
+    assert.equal(await deadline(expected.disconnected.promise, 2000), true);
+    assert.equal(events.filter(event => event.type === 'assistant/attempt').length, 1);
+    assert.ok(events.every(event => event.type !== 'assistant/message' && event.type !== 'llm/retry'));
+    const signal = AbortSignal.timeout(10000);
+    const projection = await controller.projections({ sessionId }, signal);
+    const page = await controller.page({ address: { kind: 'session', sessionId }, throughSeq: projection.asOfSeq, maxMessages: 20 }, signal);
+    assert.ok(page.records.some(item => item.type === 'event' && item.event.type === 'turn/end' && item.event.data.reason.error?.code === reason));
+    const followup = `${input}-followup`;
+    guardCases.set(followup, { requests: 0, followup: true });
+    const continued = await prompt(followup);
+    assert.equal(continued.findLast(event => event.type === 'turn/end')?.data.reason.kind, 'completed');
+    assert.ok(continued.some(event => event.type === 'assistant/message'
+      && event.data.message.content.some(block => block.type === 'text' && block.text === guardReply)));
+    check(`reasoning-guard-${label}`, { reason, upstreamClosedEarly: true, requests: expected.requests, retryPolicy: 'always', followupCompleted: true });
+  }
 }
 async function sessionBytes() {
   const files = new Map();
@@ -454,6 +533,11 @@ try {
       check('host-scope-unload-cancels-frozen-stream-and-releases-bridge', { terminalCount: ends.length, terminalKind: 'scope-unloaded' });
     }
   }
+  stage = 'reasoning-guard';
+  await running.shutdown.shutdown(0); running = undefined;
+  await boot({ alwaysRetry: true });
+  await mount({ AGENTKIT_LOOP_GUARD_MODE: 'enforce', AGENTKIT_REASONING_CHAR_LIMIT: '16384' });
+  await verifyReasoningGuard();
   assert.equal(report.modelFailure, undefined);
   checksComplete = true;
 } catch (error) {

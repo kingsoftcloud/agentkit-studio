@@ -1,8 +1,9 @@
 /** Upgrade the signed plugin through the installed desktop UI, then continue the same conversation. */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, realpath, stat, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { _electron as electron, expect } from '@playwright/test';
 
@@ -194,10 +195,9 @@ async function createConversation() {
   }
   await expect(picker).toHaveText(title, { timeout: 30000 });
   await page.getByRole('button', { name: /^(智能体|Agents)$/ }).first().click();
-  const local = page.getByRole('button', { name: '我的智能体', exact: true });
-  if (await local.isVisible()) await local.click();
-  await page.getByRole('button', { name: '更多创建方式', exact: true }).click({ timeout: 30000 });
-  await page.getByRole('menuitem', { name: '手动配置', exact: true }).click({ timeout: 30000 });
+  const agentTabs = page.getByRole('tablist', { name: '智能体页面', exact: true });
+  await agentTabs.getByRole('tab', { name: '我的智能体', exact: true }).click();
+  await page.getByRole('button', { name: '手动创建 Agent', exact: true }).click({ timeout: 30000 });
   await page.getByLabel('Agent ID', { exact: true }).fill('harness-qualification-agent');
   await page.getByLabel('名称', { exact: true }).fill('Harness qualification Agent');
   await page.locator('[role=radio][data-runtime=harness]').click({ timeout: 30000 });
@@ -211,10 +211,10 @@ async function createConversation() {
     await model.selectOption(await option.getAttribute('value'));
   }
   await next.click();
-  await page.getByRole('button', { name: '创建 Agent', exact: true }).click();
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
   const card = page.locator('[data-studio-agent-card]').filter({ hasText: 'Harness qualification Agent' });
-  await card.hover({ timeout: 30000 });
-  await card.getByRole('button', { name: '对话', exact: true }).click();
+  await card.click({ timeout: 30000 });
+  await page.getByRole('button', { name: '对话 · 本地 Agent', exact: true }).click();
   const choice = page.getByRole('combobox', { name: 'StarOrigin Harness 工作区' });
   const composer = page.locator('[contenteditable="true"]').first();
   await expect(choice.or(composer)).toBeVisible({ timeout: 40000 });
@@ -316,6 +316,14 @@ try {
     return response.status === 404 ? null : response.json();
   }, rendererRoute), null);
   await record('Studio opened settings and plugin management before Harness UI installation');
+  if (process.platform === 'win32') {
+    const root = join(homedir(), '.agentkit', 'studio', 'star-harness');
+    // The disposable profile must be clean before adding the production ACL fixture.
+    await assert.rejects(stat(join(root, 'settings.json')), { code: 'ENOENT' });
+    await mkdir(root, { recursive: true });
+    execFileSync('icacls.exe', [root, '/grant', '*S-1-5-32-545:(OI)(CI)(RX)']);
+    await record('Added an inheritable non-owner read grant to the Windows Harness parent directory');
+  }
   // The older fixture predates the recommended version shown on a fresh profile.
   const seeded = await rpc('star-harness/install', { version: baseline });
   assert.equal(seeded.version, baseline);

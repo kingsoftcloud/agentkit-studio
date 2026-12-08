@@ -45,7 +45,8 @@ async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false
     selectModel: async () => {}, cancel: () => {},
   };
   const persistence = {
-    stat: async id => stored.has(id) ? { header: stored.get(id).header, eventCount: stored.get(id).events.length, formatStatus: 'current' } : undefined,
+    stat: async id => stored.has(id) ? { header: stored.get(id).header, eventCount: stored.get(id).events.length,
+      sizeBytes: stored.get(id).sizeBytes ?? 1024, formatStatus: 'current' } : undefined,
     open: async id => ({ header: stored.get(id).header, read: async (offset, length) => { reads++; return { events: stored.get(id).events.slice(offset, offset + length) }; }, close: async () => {} }),
   };
   const services = { sessionController: controller, sessionPersistence: persistence,
@@ -84,7 +85,7 @@ async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false
       { type: 'tool/call', data: { callId: 'call', name: 'lookup', arguments: '{}' } },
       { type: 'tool/result', data: { message: { source: { callId: 'call' }, content: [{ type: 'text', text: 'found' }] } } },
       { type: 'assistant/message', data: { message: { content: [{ type: 'reasoning', text: 'checked' }, { type: 'text', text: `answer:${request.input}` }] } } },
-      { type: 'turn/end', data: { reason: { kind: 'completed' } } },
+      { type: 'turn/end', data: { turn: modelCalls, reason: { kind: 'completed' } } },
     ]);
     for (const frame of harnessFrames) request.onFrame?.({ kind: 'event', value: frame });
     request.onFrame?.({ kind: 'assistant', value: { type: 'chunk', attemptId: 'one', chunk: { type: 'text-delta', index: 0, text: `answer:${request.input}` } } });
@@ -113,6 +114,72 @@ async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false
     restart: async () => { await server.close(); await start(); },
     counts: () => ({ creates, modelCalls, flushed, reads, observationsDisposed }), services };
 }
+
+test('the Runtime reports only owner-scoped persisted Turn status after restart', async t => {
+  const api = await setup(t);
+  assert.equal((await api.run('PRIVATE_PROMPT', 'failed-invocation', 'failed-session')).status, 200);
+  assert.equal((await api.run('foreign prompt', 'foreign-invocation', 'foreign-session', 'bob')).status, 200);
+  const [failedId, foreignId] = api.stored.keys();
+  const terminal = api.stored.get(failedId).events.at(-1);
+  terminal.data.reason = { kind: 'error', error: { code: 'AUTH', message: 'PRIVATE_ERROR' } };
+  await api.restart();
+
+  const probes = [];
+  const stat = api.services.sessionPersistence.stat;
+  api.services.sessionPersistence.stat = async (...args) => {
+    probes.push(args[0]);
+    return stat(...args);
+  };
+  const before = api.counts();
+  const response = await api.action('ListSessionEvents', {
+    TurnStatusSessionIds: ['unknown-session', 'failed-session', 'foreign-session'], UserId: 'bob',
+  });
+  assert.equal(response.status, 200);
+  const body = await response.text();
+  assert.deepEqual(JSON.parse(body).Data, {
+    Contract: 'agentengine.dsh-session-turn-status/v1', AgentId: 'ar-managed',
+    Sessions: [{ SessionId: 'failed-session', LatestTurn: {
+      InvocationId: 'failed-invocation', Status: 'failed', UpdatedAt: new Date(terminal.time).toISOString(),
+    } }],
+  });
+  assert.equal(body.includes(failedId) || body.includes(foreignId), false);
+  assert.doesNotMatch(body, /PRIVATE_|foreign-invocation/);
+  assert.deepEqual(probes, [failedId]);
+  assert.deepEqual(api.counts(), { ...before, reads: before.reads + 1 });
+});
+
+test('the Turn status hint never falls back to an earlier failure or parses oversized journals', async t => {
+  const api = await setup(t);
+  assert.equal((await api.run('first', 'older-invocation', 'public-session')).status, 200);
+  const [[nativeId, journal]] = api.stored;
+  journal.events.at(-1).data.reason = { kind: 'error' };
+  assert.equal((await api.run('second', 'newer-invocation', 'public-session')).status, 200);
+  const request = { TurnStatusSessionIds: ['public-session'] };
+  const list = async () => (await (await api.action('ListSessionEvents', request)).json()).Data.Sessions;
+  assert.deepEqual(await list(), [{ SessionId: 'public-session', LatestTurn: {
+    InvocationId: 'newer-invocation', Status: 'completed', UpdatedAt: new Date(journal.events.at(-1).time).toISOString(),
+  } }]);
+  api.live.get(nativeId).seq = journal.events.length + 1;
+  assert.deepEqual(await list(), [{ SessionId: 'public-session', LatestTurn: null }]);
+  delete api.live.get(nativeId).seq;
+  journal.events.at(-1).data.turn = 1;
+  assert.deepEqual(await list(), [{ SessionId: 'public-session', LatestTurn: null }]);
+  journal.events.pop();
+  assert.deepEqual(await list(), [{ SessionId: 'public-session', LatestTurn: null }]);
+  journal.sizeBytes = 256 * 1024 + 1;
+  const before = api.counts();
+  assert.deepEqual(await list(), [{ SessionId: 'public-session', LatestTurn: null }]);
+  assert.deepEqual(api.counts(), before);
+
+  for (const body of [
+    { ...request, SessionId: 'public-session' }, { ...request, Limit: 10 }, { TurnStatusSessionIds: [] },
+    { TurnStatusSessionIds: ['public-session', 'public-session'] }, { TurnStatusSessionIds: ['../foreign-session'] },
+    { TurnStatusSessionIds: Array.from({ length: 51 }, (_, index) => `session-${index}`) },
+  ]) assert.equal((await api.action('ListSessionEvents', body)).status, 400);
+  assert.equal((await api.post('/agentengine/api/v1/ListSessionEvents', request)).status, 404);
+  assert.equal((await api.action('ListSessionEvents', { ...request, AgentId: 'different-agent' })).status, 404);
+  assert.deepEqual(api.counts(), before);
+});
 
 test('Hosted UI gets the same safe Harness presentation during a turn and on history reload', async t => {
   const sha256 = 'b'.repeat(64);
@@ -789,6 +856,7 @@ test('managed KSXC bootstrap, model list and both run endpoints use only the aut
   const permitted = await api.action('RunAgent', { SessionId: 'bob-session', Messages: 'hello', Model: 'bob-model' }, 'bob');
   assert.equal(permitted.status, 200);
   assert.equal((await api.post('/v1/responses', { session_id: 'alice-session', input: 'hello' }, 'alice')).status, 200);
-  assert.deepEqual(calls, ['bob-model', 'model']);
+  assert.equal((await api.post('/v1/responses', { input: 'default' }, 'bob')).status, 200);
+  assert.deepEqual(calls, ['bob-model', 'model', 'bob-model']);
   assert.equal((await api.action('GetSession', { SessionId: 'bob-session' }, 'alice')).status, 404);
 });

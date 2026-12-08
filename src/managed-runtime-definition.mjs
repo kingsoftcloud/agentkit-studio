@@ -8,6 +8,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { loadManagedRuntimeManifest } from './managed-runtime-manifest.mjs';
 import { managedResourceBindings } from './managed-resource-contract.mjs';
 import { defaultNativeToolBindings } from './native-tool-catalog.mjs';
+import { isMaskedSecret } from './secret-mask.mjs';
+
+export const MASKED_MODEL_CREDENTIAL_ERROR = Object.freeze({
+  code: 'MANAGED_HOST_MODEL_CREDENTIAL_MASKED',
+  message: '平台注入了脱敏模型凭证，请检查平台侧模型密钥解析和注入配置',
+});
 
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const identifier = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value);
@@ -18,7 +24,11 @@ function loadHostModel(model, env) {
   if (!endpoint || !['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
     fail('MANAGED_HOST_MODEL_INVALID', '平台模型入口必须是无内嵌凭证的 HTTP(S) 地址');
   }
-  if (!String(env.AGENTKIT_MODEL_API_KEY || '').trim()) fail('MANAGED_HOST_MODEL_CREDENTIAL_MISSING', '平台模型凭证未注入');
+  const apiKey = env.AGENTKIT_MODEL_API_KEY;
+  if (!String(apiKey || '').trim()) fail('MANAGED_HOST_MODEL_CREDENTIAL_MISSING', '平台模型凭证未注入');
+  if (isMaskedSecret(apiKey)) {
+    fail(MASKED_MODEL_CREDENTIAL_ERROR.code, MASKED_MODEL_CREDENTIAL_ERROR.message);
+  }
   const codexApi = env.AGENTKIT_MANAGED_CODEX_API || 'responses';
   if (!['responses', 'chat-completions'].includes(codexApi)) fail('MANAGED_HOST_MODEL_INVALID', 'Codex 模型接口类型无效');
   return { id: model, modelName: model, provider: 'openai-compatible', baseUrl: endpoint.href.replace(/\/$/, ''),

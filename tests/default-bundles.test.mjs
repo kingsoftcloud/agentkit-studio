@@ -4,7 +4,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { applyDefaultBundles, DEFAULT_ENABLED_BUNDLES, defaultBundlesDisabled } from '../src/host/default-bundles.mjs';
+import { dshModelRoute } from '../src/model-route.mjs';
+import { applyDefaultBundles, DEFAULT_ENABLED_BUNDLES, defaultBundlesDisabled, hasSynchronizedDefaultModel } from '../src/host/default-bundles.mjs';
 
 const MARKET = '@deepseek-ai/dsh-experimental-plugin-market-bundle';
 const CUA = '@deepseek-ai/dsh-cua-bundle';
@@ -144,4 +145,14 @@ test('a profile that is still onboarding is left untouched and retried next star
     assert.deepEqual(manager.calls, []);
     await assert.rejects(readFile(join(storeDir, 'default-bundles.json'), 'utf8'), { code: 'ENOENT' });
   });
+});
+
+
+test('background bundle installation waits for the configured model to reach the DSH default', () => {
+  const model = { connectionId: 'provider-a', modelName: 'shared-model', default: true };
+  const configuration = { modelConfigured: true, modelProfiles: [model] };
+  const namespace = value => [{ ns: 'agent-default-model', value }];
+  assert.equal(hasSynchronizedDefaultModel(configuration, []), false);
+  assert.equal(hasSynchronizedDefaultModel(configuration, namespace({ provider: 'provider-b', model: model.modelName })), false);
+  assert.equal(hasSynchronizedDefaultModel(configuration, namespace({ provider: dshModelRoute(model), model: model.modelName })), true);
 });

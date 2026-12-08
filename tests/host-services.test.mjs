@@ -7,6 +7,37 @@ import { MockAgent, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import { createStudioServices } from '../src/host/services/index.mjs';
 import { createPlatformServices } from '../src/host/services/platform.mjs';
 
+test('invalid internal cloud origins leave local Host services available and block signed requests', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'studio-invalid-cloud-endpoint-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const requests = [];
+  mockHostRequests(t, 'https://aicp.api.ksyun.com', requests);
+  for (const [option, name] of [
+    ['innerKopUrl', 'AGENTENGINE_INNER_KOP_URL'],
+    ['innerIamUrl', 'AGENTENGINE_INNER_IAM_URL'],
+  ]) {
+    const ctx = context();
+    t.after(() => ctx.close());
+    const services = createPlatformServices(ctx, {
+      env: { AGENTKIT_HOME: home },
+      configurationHome: home, portableRuntime: {},
+      cloudEndpointOptions: { [option]: 'http://127.0.0.1:31999' },
+    });
+    const [client, deployments] = await Promise.all([
+      services.serverClientPromise, services.deploymentClientPromise,
+    ]);
+    const invalidOrigin = error => {
+      assert.equal(error.code, 'SERVER_URL_INVALID');
+      assert.match(error.message, new RegExp(name));
+      assert.doesNotMatch(error.message, /127\.0\.0\.1/);
+      return true;
+    };
+    await assert.rejects(client.action('ListAgents'), invalidOrigin);
+    await assert.rejects(deployments.inspectIdentity(), invalidOrigin);
+  }
+  assert.deepEqual(requests, []);
+});
+
 function mockHostRequests(t, origin, requests) {
   const previous = getGlobalDispatcher(), dispatcher = new MockAgent();
   dispatcher.disableNetConnect(); setGlobalDispatcher(dispatcher);

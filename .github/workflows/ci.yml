@@ -19,6 +19,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  windows-harness-state:
+    name: windows-harness-state
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: node --test tests/host-private-state.test.mjs
   test:
     name: public-gate
     runs-on: ubuntu-24.04

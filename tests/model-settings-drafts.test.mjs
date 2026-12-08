@@ -182,16 +182,10 @@ test('the tested catalog saves with its provider and defaults, and retry reuses 
   const wireChecks = [];
   const view = modelSettingsHarness({ host: {
     probeModelEndpoint: async () => ({ items: [
-      { id: 'research-thinks', input: ['text'], reasoningLevels: ['low', 'high'], defaultReasoningEffort: 'low' },
-      { id: 'research-default', input: ['text'], defaultReasoningEffort: 'high' },
+      { id: 'research-thinks', protocol: 'openai-responses', input: ['text'], reasoningLevels: ['low', 'high'], defaultReasoningEffort: 'low' },
+      { id: 'research-default', protocol: 'openai-responses', input: ['text'], defaultReasoningEffort: 'high' },
     ] }),
-    probeModelWire: async request => {
-      wireChecks.push(request.models);
-      return { items: [
-        { modelName: 'research-thinks', wire: 'openai-responses' },
-        { modelName: 'research-default', wire: 'openai-completions' },
-      ] };
-    },
+    probeModelWire: async request => { wireChecks.push(request); return { items: [] }; },
     syncModelCredential: async () => {
       if (!failFirstSync) return;
       failFirstSync = false;
@@ -221,9 +215,9 @@ test('the tested catalog saves with its provider and defaults, and retry reuses 
   assert.ok(models.every(item => item.modelOnly));
   assert.deepEqual(models[0].reasoningLevels, ['low', 'high']);
   assert.deepEqual(models[1].reasoningLevels, []);
-  assert.deepEqual(wireChecks[0], ['research-thinks', 'research-default']);
+  assert.deepEqual(wireChecks, []);
   assert.deepEqual(models.map(model => [model.protocol, model.codexApi]),
-    [['openai-responses', 'responses'], ['openai-chat', 'chat-completions']]);
+    [['openai-responses', 'responses'], ['openai-responses', 'responses']]);
   assert.equal(first.modelProfiles[0].protocol, undefined, 'existing profiles keep their wire');
 
   await button(view, '保存提供商和 2 个模型').props.onClick();
@@ -260,7 +254,7 @@ test('probing selected catalog models reports partial results without changing t
   await button(view, '探测 3 个模型的档位').props.onClick();
   await view.settle();
   assert.deepEqual(calls.map(item => item.modelName), ['known', 'edge', 'silent']);
-  assert.ok(calls.every(item => item.apiKey === 'fixture-key' && item.detectWire));
+  assert.ok(calls.every(item => item.apiKey === 'fixture-key' && item.protocol === 'openai-chat' && !item.detectWire));
   assert.match(view.text(), /请求通过 低 · 超时 中 · 未测 最高/);
   assert.match(view.text(), /沿用服务默认/);
   assert.deepEqual(view.writes, []);
@@ -410,7 +404,7 @@ test('the advanced request budget and headers are memory-only drafts that switch
   assert.deepEqual(view.writes, []);
 });
 
-test('catalog import probes and saves the same model independently on two connections', async () => {
+test('catalog import uses the declared protocol per connection without probing it on save', async () => {
   const profiles = savedProfiles();
   profiles[1].baseUrl = profiles[0].baseUrl;
   const items = [
@@ -418,14 +412,15 @@ test('catalog import probes and saves the same model independently on two connec
     { id: profiles[1].modelName, input: ['text'] },
     { id: 'shared-model', input: ['text'] },
   ];
-  const probes = [];
+  const probes = [], wireProbes = [];
   const view = modelSettingsHarness({ profiles, host: {
-    modelCatalog: async () => ({ items }),
+    modelCatalog: async id => ({ items: items.map(item => item.id !== 'shared-model' ? item
+      : { ...item, protocol: id === 'alpha' ? 'openai-responses' : 'anthropic-messages' }) }),
     probeModelEfforts: async request => {
       probes.push(request);
       return { outcomes: [{ level: request.profileId === 'alpha' ? 'low' : 'high', outcome: 'confirmed' }] };
     },
-    probeModelWire: async () => ({ items: [{ modelName: 'shared-model', wire: 'unknown' }] }),
+    probeModelWire: async request => { wireProbes.push(request); return { items: [] }; },
   } });
   const selectConnection = () => view.nodes().find(node => node.props['aria-label'] === '选择提供商');
   const checkbox = name => view.nodes().find(node => node.props.type === 'checkbox' && node.props['aria-label'] === name);
@@ -456,7 +451,8 @@ test('catalog import probes and saves the same model independently on two connec
   assert.match(view.text(), /已选 2 个模型 · 2 个连接/);
   await button(view, '探测 2 个模型的档位').props.onClick();
   await view.settle();
-  assert.deepEqual(probes.map(({ profileId, modelName }) => [profileId, modelName]), [['alpha', 'shared-model'], ['beta', 'shared-model']]);
+  assert.deepEqual(probes.map(({ profileId, modelName, protocol }) => [profileId, modelName, protocol]),
+    [['alpha', 'shared-model', 'openai-responses'], ['beta', 'shared-model', 'anthropic-messages']]);
   assert.match(view.text(), /服务回显 低/);
   selectConnection().props.onChange({ target: { value: 'beta' } });
   await view.settle();
@@ -472,8 +468,8 @@ test('catalog import probes and saves the same model independently on two connec
   const saved = view.values.modelProfiles;
   assert.deepEqual(saved.filter(profile => profile.modelName === 'shared-model').map(profile => profile.credentialName), ['ALPHA_KEY', 'BETA_KEY']);
   assert.deepEqual(saved.filter(profile => profile.modelName === 'shared-model').map(profile => [profile.reasoningLevels, profile.protocol]),
-    [[[], 'openai-responses'], [[], 'openai-responses']]);
-  assert.match(view.text(), /2 个模型的接口待确认/);
+    [[[], 'openai-responses'], [[], 'anthropic-messages']]);
+  assert.deepEqual(wireProbes, []);
   assert.ok(saved.filter(profile => profile.credentialName === 'ALPHA_KEY').every(profile => profile.connectionName === '团队网关'));
   assert.ok(saved.filter(profile => profile.credentialName === 'BETA_KEY').every(profile => !profile.connectionName));
   assert.deepEqual(saved.filter(profile => profile.default).map(profile => profile.id), ['alpha']);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bindDshAgentRoute, createDshRuntimeAdapter } from '../src/providers/dsh-runtime.mjs';
+import { bindDshAgentRoute, cloudFrames, createDshRuntimeAdapter } from '../src/providers/dsh-runtime.mjs';
 import { CODEX_TOOL_EVENT } from '../src/providers/codex-tool-events.mjs';
 import { createRuntimeResponsesStream } from '../src/runtime-responses-stream.mjs';
 import { createAgentEngineClient } from '../src/server-client.mjs';
@@ -28,6 +28,20 @@ test('cloud message completion snapshots preserve interleaved text and reasoning
   assert.deepEqual(chunks.filter(chunk => chunk.type === 'block-end').map(chunk => chunk.block), [
     { type: 'text', text: '开始。' }, { type: 'reasoning', text: '检查' }, { type: 'text', text: '失败。' },
   ]);
+});
+
+test('a detached untyped Responses text delta and its done snapshot display one answer', async () => {
+  const text = '同一段云端回复';
+  const item = { item_id: 'message-1', output_index: 0, content_index: 0 };
+  const stream = [
+    'event: response.output_text.delta\n\n',
+    'data: ' + JSON.stringify({ ...item, delta: text }) + '\n\n',
+    'data: ' + JSON.stringify({ ...item, type: 'response.output_text.done', text }) + '\n\n',
+    'data: {"type":"response.completed"}\n\n',
+  ].join('');
+  const chunks = await Array.fromAsync(cloudFrames(new Response(stream).body));
+  assert.equal(chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join(''), text);
+  assert.deepEqual(chunks.filter(chunk => chunk.type === 'block-end').map(chunk => chunk.block), [{ type: 'text', text }]);
 });
 
 test('API-created managed agents persist remote tool cards through RunAgent', async () => {
@@ -81,6 +95,7 @@ test('managed KSXC distinguishes explicit credential, WPS and model denials from
     ['ksxc', 200, { Message: 'KSXC_EXPLICIT_AUTH_REJECTED' }, 'KSXC_EXPLICIT_AUTH_REJECTED', /更新 Agent 的 KSXC 认证/],
     ['ksxc', 403, { ReasonCode: 'KSXC_ENTERPRISE_CONNECTION_REQUIRED' }, 'KSXC_CONNECTION_REQUIRED', /绑定 WPS/],
     ['ksxc', 403, { Error: { Code: 'KSXC_MODEL_FORBIDDEN', Message: 'untrusted upstream text' } }, 'KSXC_MODEL_FORBIDDEN', /无权使用此 KSXC 模型/],
+    ['ksxc', 200, { Message: 'KSXC_CALLER_IDENTITY_REQUIRED' }, 'KSXC_CALLER_IDENTITY_REQUIRED', /个人子账号凭证/],
     ['ksxc', 403, { Message: '无权执行该操作' }, null],
     ['ksxc', 200, { Message: 'Bad upstream: KSXC_EXPLICIT_AUTH_REJECTED' }, null],
     ['codex', 403, { Message: '无权执行该操作' }, null],
@@ -255,6 +270,31 @@ test('cloud bridge sends the human prompt rather than a trailing DSH runtime con
     { role: 'user', source: { kind: 'runtime-context' }, content: [{ type: 'text', text: 'Current runtime context. 文件沙箱与权限。' }] },
   ] })) {}
   assert.deepEqual(sent.Messages, [{ role: 'user', content: '金山云 AgentEngine' }]);
+});
+
+test('managed DSH sends one user message and leaves cloud resource bindings to the remote runtime', async () => {
+  const sessionId = 'managed-dsh-resource-session';
+  const agentId = 'ar-managed-dsh-resources';
+  const release = bindDshAgentRoute(sessionId, { agentId, source: 'agentengine-managed-runtime', runtime: 'dsh-native' });
+  try {
+    const adapter = createDshRuntimeAdapter({
+      cloudClient: {
+        async getAgent(id) {
+          assert.equal(id, agentId);
+          return { spec: { bindings: { plugins: ['knowledge-base', 'memory-instance', 'skill-space'].map(kind => ({
+            config: { binding: { resource: { kind, id: kind } } },
+          })) } } };
+        },
+        async streamAction(action, payload) {
+          assert.equal(action, 'RunAgent');
+          assert.deepEqual(payload.Messages, [{ role: 'user', content: '仅回复验收标记。' }]);
+          return { body: new Response('data: {"type":"response.completed"}\n\n').body };
+        },
+      },
+    });
+    const chunks = await Array.fromAsync(adapter.stream({ sessionId, messages: [{ role: 'user', content: '仅回复验收标记。' }] }));
+    assert.equal(chunks.at(-1).reason.kind, 'stop');
+  } finally { release(); }
 });
 
 test('cloud platform memory writes after a completed RunAgent turn', async () => {

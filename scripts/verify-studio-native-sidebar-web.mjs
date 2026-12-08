@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { verifyStudioNativeSidebar } from './verify-studio-native-sidebar-ui.mjs';
-import { verifyStudioClientState } from './verify-studio-client-state-ui.mjs';
+import { verifyStudioAgentShortcuts, verifyStudioClientState } from './verify-studio-client-state-ui.mjs';
 import { verifyStudioClientPages } from './verify-studio-client-pages-ui.mjs';
 import { verifyStudioRouteFailures } from './verify-studio-route-failures-ui.mjs';
 const require = createRequire(import.meta.url);
@@ -38,13 +38,16 @@ await mkdir(dirname(output), { recursive: true });
 try {
   browser = await chromium.launch({ executablePath: process.env.STUDIO_VERIFY_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
   page = await browser.newPage();
-  page.on('pageerror', error => rendererErrors.push(String(error.name || 'RendererError')));
+  page.on('pageerror', error => { rendererErrors.push(String(error.name || 'RendererError')); });
   await page.goto(await launch);
   if (routeOnly) await page.locator('.studio-agent-trigger').waitFor({ state: 'visible', timeout: 60000 });
   checks = routeOnly ? undefined : await verifyStudioNativeSidebar(page, seed);
   stateChecks = process.env.STUDIO_VERIFY_CLIENT_STATE === '1' ? await verifyStudioClientState(page) : undefined;
   pageChecks = process.env.STUDIO_VERIFY_CLIENT_PAGES === '1' ? await verifyStudioClientPages(page) : undefined;
   routeFailureChecks = process.env.STUDIO_VERIFY_ROUTE_FAILURES === '1' ? await verifyStudioRouteFailures(page) : undefined;
+  if (process.env.STUDIO_VERIFY_SHORTCUTS === '1') {
+    checks.push(...await verifyStudioAgentShortcuts(page, seed));
+  }
   assert.equal(rendererErrors.length, 0, 'the real renderer must complete without uncaught errors');
   await page.screenshot({ path: output.replace(/\.json$/, '.png'), fullPage: true });
   const report = { evidence: routeOnly ? 'real-dsh-web-installed-studio-negative-rpc' : 'real-dsh-web-installed-studio-native-sidebar', checks, rendererErrors: rendererErrors.length, ...(stateChecks ? { stateChecks } : {}), ...(pageChecks ? { pageChecks } : {}), ...(routeFailureChecks ? { routeFailureChecks } : {}), passed: true };

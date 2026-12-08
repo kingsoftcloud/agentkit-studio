@@ -10,6 +10,7 @@ import { modelPresentationProvider } from './model-reasoning.mjs';
 import { frozenModels } from './frozen-models.mjs';
 import { isStudioRuntimeType } from './runtime-contract.mjs';
 import { DSH_MANIFEST_FORMAT } from './managed-runtime-manifest.mjs';
+import { MANAGED_CLOUD_MODEL } from './cloud-chat-contract.mjs';
 
 const available = new Set(['READY', 'AVAILABLE_UPDATING']);
 export const CLOUD_PROVIDER = 'agentkit-studio-cloud';
@@ -99,7 +100,7 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
   async function connect(agentId) {
     const record = await getRecord(agentId);
     const agent = await project(record);
-    if (!available.has(record.state)) throw portableError('DEPLOYMENT_NOT_READY', '云端部署尚未就绪，请在运行中心刷新状态');
+    if (!available.has(record.state)) throw portableError('DEPLOYMENT_NOT_READY', '云端部署尚未就绪，请在智能体详情的「部署记录」中刷新状态');
     // A console-side delete leaves this binding stale; take the operator to the
     // recoverable meaning instead of a raw GetAgent 404.
     let remote;
@@ -112,7 +113,7 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
     const token = remote.QuickAccess?.ApiKey;
     const current = currentDeployment(record);
     verifyDeploymentStorage(remote, current);
-    if (!['RUNNING', 'UPDATING'].includes(remote.Basic?.Status) || !(remote.Basic?.ReadyReplicas > 0)) throw portableError('DEPLOYMENT_NOT_READY', '云端实例当前不可用，请在运行中心查看状态');
+    if (!['RUNNING', 'UPDATING'].includes(remote.Basic?.Status) || !(remote.Basic?.ReadyReplicas > 0)) throw portableError('DEPLOYMENT_NOT_READY', '云端实例当前不可用，请在智能体详情的「云端 Agent」下查看状态');
     const endpoint = endpointFor(remote, record);
     if (!endpoint || typeof token !== 'string' || token.length < 24 || token.includes('*')) throw portableError('DEPLOYMENT_NOT_READY', '云端访问配置尚未就绪');
     const unverified = () => portableError('DEPLOYMENT_NOT_READY', '运行入口尚未确认当前冻结版本，请刷新部署状态后重试');
@@ -136,7 +137,7 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
     const items = [], warnings = [];
     for (const record of rows) {
       try { items.push(await project(record)); }
-      catch { warnings.push(`部署 ${record.id} 的冻结版本不可读取，请在运行中心核对`); }
+      catch { warnings.push(`部署 ${record.id} 的冻结版本不可读取，请在智能体详情的「部署记录」中核对`); }
     }
     return { items, warnings };
   }
@@ -148,8 +149,10 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
 }
 
 /** Frozen cloud models need no desktop model credentials or local Codex login. */
-export function createDeploymentModelAdapter({ agents, runtime }) {
-  const metadata = (provider, model) => ({ provider, id: model, name: model, modalities: ['text'] });
+export function createDeploymentModelAdapter({ agents, runtime, managedDefault = false }) {
+  const metadata = (provider, model) => ({
+    provider, id: model, name: model === MANAGED_CLOUD_MODEL ? '托管 Runtime 默认模型' : model, modalities: ['text'],
+  });
   return Object.assign(Object.create(Object.getPrototypeOf(runtime)), runtime, {
     providerInfo(provider) { return { id: provider, name: '云端部署' }; },
     async listModels(provider) {
@@ -162,6 +165,7 @@ export function createDeploymentModelAdapter({ agents, runtime }) {
           else if (entries.get(model)?.id !== origin?.id) entries.set(model, null);
         }
       }
+      if (managedDefault) entries.set(MANAGED_CLOUD_MODEL, null);
       return [...entries].map(([model, origin]) => ({
         ...metadata(provider, model), ...(origin ? { presentationProvider: origin } : {}),
       }));

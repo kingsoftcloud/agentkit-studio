@@ -48,18 +48,35 @@ test('multipart verifies part bytes and signatures, then completes in numeric or
   assert.equal(progress.at(-1).completedParts, 3);
 });
 
-test('transient part failure retries the same bytes without a duplicate completion', async t => {
-  const { options } = await fixture(t, 19);
-  let attempts = 0, completions = 0;
-  await uploadKs3Multipart({ ...options, fetchImpl: async (url, init) => {
-    if (url.searchParams.has('uploads')) return response('<UploadId>id</UploadId>');
-    if (init.method === 'PUT') return ++attempts === 1 ? response('', 503) : response('', 200, { etag: 'part' });
-    completions++;
-    return response('<CompleteMultipartUploadResult></CompleteMultipartUploadResult>');
-  } });
-  assert.equal(attempts, 2);
-  assert.equal(completions, 1);
-});
+for (const timeout of ['transport', 'HTTP 408']) {
+  test(`${timeout} retries the same part using a fresh signature and completes once`, async t => {
+    const { contents, options } = await fixture(t, 19);
+    const initialTime = Date.parse('2026-10-13T00:00:00Z');
+    let now = initialTime, attempts = 0, completions = 0;
+    await uploadKs3Multipart({ ...options, now: () => new Date(now), fetchImpl: async (url, init) => {
+      if (url.searchParams.has('uploads')) return response('<UploadId>id</UploadId>');
+      if (init.method === 'PUT') {
+        assert.deepEqual(init.body, contents);
+        assert.equal(url.search, '?partNumber=1&uploadId=id');
+        const date = new Date(now).toUTCString();
+        const md5 = createHash('md5').update(contents).digest('base64');
+        const signed = `PUT\n${md5}\napplication/octet-stream\n${date}\n/ksadk/${options.objectKey}?partNumber=1&uploadId=id`;
+        assert.equal(init.headers.Date, date);
+        assert.equal(init.headers.Authorization, `KSS ak:${createHmac('sha1', 'sk').update(signed).digest('base64')}`);
+        if (++attempts === 1) {
+          now = initialTime + 16 * 60_000;
+          if (timeout === 'HTTP 408') return response('', 408);
+        throw new DOMException('Part upload timed out', 'TimeoutError');
+        }
+        return response('', 200, { etag: 'part' });
+      }
+      completions++;
+      return response('<CompleteMultipartUploadResult></CompleteMultipartUploadResult>');
+    } });
+    assert.equal(attempts, 2);
+    assert.equal(completions, 1);
+  });
+}
 
 test('fatal part failure aborts the upload and never publishes an object', async t => {
   const { options } = await fixture(t, 19);
@@ -68,8 +85,9 @@ test('fatal part failure aborts the upload and never publishes an object', async
     methods.push(init.method);
     if (url.searchParams.has('uploads')) return response('<UploadId>id</UploadId>');
     if (init.method === 'DELETE') return response('');
-    return response('', 403);
-  } }), /multipart PUT failed: 403/u);
+    return response('<Error><Code>AccessDenied</Code><Message>sensitive provider response</Message></Error>',
+      403, { 'x-kss-request-id': 'test-request-1' });
+  } }), { message: 'KS3 multipart PUT failed: 403 (AccessDenied, request ID test-request-1) ' + options.objectKey });
   assert.deepEqual(methods, ['POST', 'PUT', 'DELETE']);
 });
 

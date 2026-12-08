@@ -247,7 +247,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       // The exporter keys spans by the DSH native session id the runner receives
       // and uses the platform session/invocation for Langfuse correlation.
       observationSessionId = sessionId;
-      observe('setRunIdentity', { nativeSessionId: sessionId,
+      observe('setRunIdentity', { nativeSessionId: sessionId, userId: input.businessInvocation?.userId,
         platformSessionId: input.platformSession?.sessionId || input.publicSessionId,
         invocationId: input.requestId, runId, agentId,
         versionId: managedIdentity?.versionId, runtimeName: managedIdentity?.runtimeName });
@@ -296,8 +296,9 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
         ...(input.stream || projection ? { onFrame: frame => { if (!abort.signal.aborted && !savedResponse) { if (projection) projection.frame(frame); else emit(frame.kind === 'assistant' ? 'dsh.assistant' : 'dsh.event', frame.value); } } } : {}) });
       // Business caller identity is a private Runtime context. It is not part
       // of the DSH prompt, persisted user message, model options, or response
-      // body; only the MCP boundary reads it while this RunAgent is executing.
-      const invokeWithBusinessIdentity = () => runWithBusinessInvocation(input.businessInvocation, () => oauth ? oauth.run(input,invoke,emit,req.headers,abort.signal) : invoke());
+      // body. MCP uses the bound context, and managed spans carry the business user ID.
+      const invokeWithBusinessIdentity = () => runWithBusinessInvocation(input.businessInvocation,
+        () => oauth ? oauth.run(input, invoke, emit, req.headers, abort.signal) : invoke());
       // The independent engine calls back for MCP tools over its own HTTP
       // request, which does not inherit this async context. Bind the turn's
       // business identity to its Session for exactly the duration of the run.

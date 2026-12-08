@@ -89,3 +89,25 @@ test('delivery-target query has an independent registered read-only contract', a
   assert.deepEqual(fixture.calls, [['cloudSchedules.execute', ['delivery-targets', payload]]]);
 });
 
+test('explicit cloud schedule scope routes every operation through the cloud Host regardless of local lookup', async () => {
+  const fixture = createHostRouteFixture();
+  const dispatch = createControlPlaneDispatcher({ bridge: { signal: new AbortController().signal }, serverClientPromise: fixture.deps.serverClientPromise, routes: createStudioRoutes(fixture.ctx, fixture.deps) });
+  const connection = { rpc: { call: (_channel, endpoint, payload) => dispatch(endpoint, payload) } };
+  const client = createProductClient(connection, { window: { location: { hash: '' }, __AGENTKIT_STUDIO__: { controlPlane: 'legacy' } } });
+  const agentId = 'agent-fixture', taskId = 'task-fixture', scope = 'cloud', spec = { displayName: 'Fixture' };
+  await client.schedules(agentId, scope);
+  await client.scheduleOccurrences(taskId, agentId, scope);
+  await client.createSchedule(agentId, spec, scope);
+  await client.updateSchedule(agentId, taskId, spec, scope);
+  await client.runSchedule(agentId, taskId, scope);
+  await client.deleteSchedule(agentId, taskId, scope);
+  assert.deepEqual(fixture.calls, [
+    ['cloudSchedules.execute', ['list', { agentId, scope }]],
+    ['cloudSchedules.execute', ['occurrences', { agentId, taskId, scope }]],
+    ['cloudSchedules.execute', ['create', { agentId, spec, scope }]],
+    ['cloudSchedules.execute', ['update', { agentId, taskId, patch: spec, scope }]],
+    ['cloudSchedules.execute', ['run', { agentId, taskId, scope }]],
+    ['cloudSchedules.execute', ['delete', { agentId, taskId, scope }]],
+  ]);
+});
+

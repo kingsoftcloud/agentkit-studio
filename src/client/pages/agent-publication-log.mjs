@@ -1,0 +1,140 @@
+import { createFormKit } from '../components/form-kit.mjs';
+import { DEPLOYMENT_LABELS, deploymentLocationLabel } from '../state/deployment.mjs';
+import { operationalDate } from '../state/operational-data.mjs';
+
+export const publicationStages = [
+  ['check', '发布检查', '核对草稿和发布目标'],
+  ['build', '构建版本', '冻结本次发布的草稿定义'],
+  ['deploy', '部署服务', '创建或更新云端实例'],
+  ['verify', '核对生效', '确认新版本已在云端运行'],
+];
+
+const stageLabels = { done: '已完成', running: '进行中', waiting: '未开始', failed: '失败', unknown: '待核对' };
+
+export function publicationStepState(record, index) {
+  const current = Math.max(0, publicationStages.findIndex(([id]) => id === record?.stage));
+  if (record?.state === 'succeeded' || index < current) return 'done';
+  if (index > current) return 'waiting';
+  if (record?.state === 'failed' || record?.state === 'unknown') return record.state;
+  return 'running';
+}
+
+function duration(start, end) {
+  const seconds = Math.floor((Date.parse(end) - Date.parse(start)) / 1000);
+  if (!Number.isFinite(seconds) || seconds < 0) return null;
+  if (seconds === 0) return '不到 1 秒';
+  return seconds < 60 ? `${seconds} 秒` : `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
+}
+
+function stageDetails(log, stage) {
+  const timestamps = new Map((log.events || []).map(event => [event.stage, event.at]));
+  const buildAt = timestamps.get('build');
+  const deployAt = timestamps.get('deploy');
+  switch (stage) {
+    case 'check':
+      return {
+        entries: [[log.createdAt, 'Studio 已登记发布请求'], ...(buildAt ? [[buildAt, '发布检查通过，进入构建阶段']] : [])],
+        facts: [['部署位置', deploymentLocationLabel(log)],
+          ['发布方式', ({ create: '首次创建云端实例', update: '原地更新当前实例' })[log.mode]]],
+      };
+    case 'build':
+      return {
+        entries: [
+          ...(buildAt ? [[buildAt, '开始准备本次发布的冻结定义']] : []),
+          ...(log.buildId ? [[deployAt, log.buildReused ? '已复用现有冻结构建' : '已取得冻结构建']] : []),
+        ],
+        facts: [['草稿版本', `r${log.revision}`], ['构建版本', log.buildId]],
+      };
+    case 'deploy':
+      return {
+        entries: [
+          ...(deployAt ? [[deployAt, '开始核对冻结构建与目标实例']] : []),
+          ...(log.submittedAt ? [[log.submittedAt, '部署任务已提交给 Studio Host']] : []),
+        ],
+        facts: [['云端 Agent ID', log.cloudAgentId], ['部署回执', log.deploymentId], ['运行镜像', log.image]],
+      };
+    case 'verify':
+      return {
+        entries: log.state === 'succeeded'
+          ? [[log.confirmedAt, '目标运行版本已核对，发布已生效']]
+          : log.checkedAt ? [[log.checkedAt, 'Studio 已读取云端部署状态']] : [],
+        facts: [['发布前运行版本', log.previousPlatformVersionId],
+          [log.platformVersionId ? '运行版本' : '目标运行版本', log.platformVersionId || log.targetPlatformVersionId],
+          ['最近核对状态', log.checkedAt && DEPLOYMENT_LABELS[log.deploymentState]]],
+      };
+  }
+}
+
+export function createAgentPublicationLog({ ui, hostRemote }) {
+  const { React: { createElement: h, useEffect, useRef, useState }, ResourceDialog } = ui;
+  const { Button, Note, Summary } = createFormKit(ui);
+  const summary = rows => {
+    const populated = rows.filter(([, value]) => value);
+    return populated.length ? Summary({ rows: populated }) : null;
+  };
+
+  function InstanceLogs({ deploymentId }) {
+    const [result, setResult] = useState(null);
+    const request = useRef(null);
+    useEffect(() => () => request.current?.abort(), []);
+
+    async function read() {
+      if (request.current) return;
+      const controller = new AbortController();
+      request.current = controller;
+      setResult({ loading: true });
+      try {
+        const data = await hostRemote.deploymentLogs(deploymentId, controller.signal);
+        if (data?.deploymentId !== deploymentId || !Array.isArray(data.lines)) throw new Error('实例日志与所选部署不一致');
+        if (!controller.signal.aborted) setResult({ lines: data.lines });
+      } catch (error) {
+        if (!controller.signal.aborted) setResult({ error: error?.message || '实例日志暂不可读取' });
+      } finally {
+        request.current = null;
+      }
+    }
+
+    return h('section', { className: 'ak-publication-instance-log', 'aria-label': '云端实例日志' },
+      h('div', { className: 'ak-publication-log-title' },
+        h('h4', null, '云端实例日志'),
+        Button({ size: 'sm', variant: 'outline', onClick: read, disabled: result?.loading },
+          result?.loading ? '读取中…' : result?.error ? '重试读取' : result?.lines ? '刷新日志' : '读取实例日志')),
+      Note(null, '显示当前实例的运行输出。'),
+      result?.error ? Note({ role: 'alert', tone: 'warn' }, result.error) : null,
+      result?.lines?.length ? h('pre', { tabIndex: 0, 'aria-label': '实例运行输出' }, result.lines.join('\n'))
+        : result?.lines ? Note({ role: 'status' }, '当前实例没有可读取的日志') : null);
+  }
+
+  return function AgentPublicationLog({ log, status, onClose }) {
+    const [selected, select] = useState(null);
+    const index = Math.max(0, publicationStages.findIndex(([id]) => id === (selected || log.stage)));
+    const [stage, name] = publicationStages[index];
+    const step = publicationStepState(log, index);
+    const { entries, facts } = stageDetails(log, stage);
+    const finishedAt = log.confirmedAt || log.failedAt;
+    const failure = stage === log.stage ? log.failure : null;
+    return h(ResourceDialog, { title: '发布日志', detail: [log.agentName, `草稿 r${log.revision}`].filter(Boolean).join(' · '), placement: 'right', onClose },
+      h('div', { className: 'ak-publication-log' },
+        h('div', { className: 'ak-publication-log-title' }, h('strong', { role: 'status' }, status), h('code', null, log.id)),
+        summary([['开始时间', operationalDate(log.createdAt)], ['结束时间', finishedAt && operationalDate(finishedAt)],
+          ['耗时', duration(log.createdAt, finishedAt)]]),
+        h('div', { className: 'ak-publication-log-grid' },
+          h('nav', { className: 'ak-publication-log-nav', 'aria-label': '发布日志阶段' },
+            publicationStages.map(([id, label], position) => {
+              const phase = publicationStepState(log, position);
+              return Button({ key: id, variant: 'ghost', 'aria-current': stage === id ? 'step' : undefined, onClick: () => select(id) },
+                h('span', null, label), h('small', { 'data-phase': phase }, stageLabels[phase]));
+            })),
+          h('section', { className: 'ak-publication-log-stage', 'aria-label': name },
+            h('h3', null, name),
+            step !== 'waiting' ? summary(facts) : null,
+            entries.length ? h('ol', { className: 'ak-publication-log-entries' }, entries.map(([at, message]) =>
+              h('li', { key: message }, at ? h('time', { dateTime: at }, operationalDate(at)) : null, h('span', null, message)))) : null,
+            failure?.message ? Note({ role: 'alert', tone: log.state === 'failed' ? 'danger' : 'warn' },
+              log.failedAt ? h('time', { dateTime: log.failedAt }, operationalDate(log.failedAt) + ' ') : null,
+              failure.code ? h('code', null, failure.code + ' ') : null, failure.message) : null,
+            !entries.length && !failure?.message ? Note(null, step === 'waiting' ? '等待本阶段开始' : '正在等待状态回报') : null,
+            stage === 'deploy' && log.deploymentId && log.cloudAgentId && hostRemote.deploymentLogs
+              ? h(InstanceLogs, { key: log.deploymentId, deploymentId: log.deploymentId }) : null))));
+  };
+}

@@ -253,6 +253,8 @@ class SessionTraceState {
 function identityAttributes(identity) {
   if (!identity) return {}
   return {
+    'user.id': identity.userId,
+    'langfuse.user.id': identity.userId,
     'agentengine.invocation_id': identity.invocationId,
     'agentengine.run_id': identity.runId,
     'agentengine.platform_session_id': identity.platformSessionId,
@@ -270,6 +272,7 @@ function normalizeRunIdentity(value) {
   const invocationId = field('invocationId')
   return {
     nativeSessionId,
+    userId: field('userId'),
     platformSessionId: field('platformSessionId'),
     invocationId,
     runId: field('runId'),

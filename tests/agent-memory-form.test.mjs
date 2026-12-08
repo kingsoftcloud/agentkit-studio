@@ -375,7 +375,7 @@ test('form create(): harness local memory with recall off, candidate write, enab
   await save.props.onClick();
   assert.ok(captured.create, 'quickAuthorAgent was invoked');
   const spec = captured.create.spec;
-  assert.deepEqual(spec.bindings.nativeAgentPolicy, { contract: 'agentkit.native-agent-policy/v1', mode: 'strict', rules: {} });
+  assert.deepEqual(spec.bindings.nativeAgentPolicy, { contract: 'agentkit.native-agent-policy/v1', mode: 'loose', rules: {} });
   assert.equal(spec.memory.enabled, true);
   assert.equal(spec.memory.providerRef, MEMORY_PROVIDER_LOCAL);
   assert.equal(spec.memory.recall.enabled, false, 'recall.enabled independent of memory.enabled');
@@ -386,6 +386,17 @@ test('form create(): harness local memory with recall off, candidate write, enab
   assert.equal(spec.memory.write.flushAfterTurn, true);
   assert.equal(spec.context.rollout.memoryWrite, 'enabled');
   assert.equal((spec.bindings.plugins || []).some(b => b?.config?.binding?.resource?.kind === 'memory-instance'), false, 'no memory-instance binding carried for local memory');
+});
+
+for (const mode of ['strict', undefined]) test(`an existing Harness Agent retains its effective policy when edited (${mode ?? 'unbound'})`, async () => {
+  const initialAgent = { metadata: { id: 'existing-agent', name: 'Existing Agent', revision: 1 },
+    spec: { runtime: { type: 'harness' }, bindings: { modelProfileId: 'model-1',
+      ...(mode ? { nativeAgentPolicy: { contract: 'agentkit.native-agent-policy/v1', mode, rules: {} } } : {}) } } };
+  const harness = formHarness({ initialAgent, allowHarnessRuntime: true, onBack: () => {}, onCreated: () => {} });
+  let tree = harness.render(); await harness.flush(); tree = harness.render();
+  tree = advance(harness, tree); tree = advance(harness, tree);
+  const policy = findBy(tree, node => node.type === 'select' && node.children.some(option => option.props?.value === 'loose'));
+  assert.equal(policy?.props.value, mode ?? 'loose');
 });
 
 test('form saves exact custom Native rules and refuses malformed rules before creating an Agent', async () => {

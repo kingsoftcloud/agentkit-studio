@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "exportFormat": 1,
   "baseCommit": "66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db",
-  "headCommit": "0a90a268890fd9c401c62952e550f54a7717b7f2",
+  "headCommit": "e086555caea7837dec8fe65a00256c25a2525466",
   "branchRef": "refs/heads/codex/studio-dsh-v0.2.2-rc.1",
-  "tree": "ef427131dc0579d5fd1509f865dd6fd609cb3dd4",
-  "sourceSha256": "dfca8b32fe7c86a7f6f8d8d9486dc0f1e604944dc4baf174d8dd2650ce3fe6df",
+  "tree": "1a18d5bf3604f4c9da736ef74146c872ee87bcfe",
+  "sourceSha256": "7bf1da9a357f0a2cff99fe253cd055183e9e61a10ff4344e472384038c46db15",
   "bundle": {
     "file": "../../host-source/dsh-v0.2.2-rc.1/maintenance.bundle",
-    "sha256": "c16be232b7c04957c35709ac91b9b4f73f10b127dd7b9debc4bd3321dc35cfb6"
+    "sha256": "c2fdce3f527e05cec5cafc0ca86d9a7ff03b4aeb9a528782ffc85ec703db71cc"
   },
   "commits": [
     {
@@ -406,6 +406,30 @@
       "file": "097-desktop-profile-virtual-store.patch",
       "commit": "0a90a268890fd9c401c62952e550f54a7717b7f2",
       "sha256": "b38fd6e6bf7c5f5129bfbdf590f9195b3d1271112ea8870d5ef5f92087f4100b"
+    },
+    {
+      "id": "098",
+      "file": "098-stop-pending-session-approval.patch",
+      "commit": "995414b2d9f0ea7ebba77246e7698f3ccc9d0104",
+      "sha256": "fdc701cd1fd73ecf1854c966fb5fcf266f94c9c75d190c7804aaf24d592f0615"
+    },
+    {
+      "id": "099",
+      "file": "099-desktop-profile-physical-store-path.patch",
+      "commit": "a595f9bfe9506bcd19b33b473dc69fec4746a900",
+      "sha256": "dcf1a410bb9cb2288e791a59b93c41d0a141e4a5502479094553a2be2b445b73"
+    },
+    {
+      "id": "100",
+      "file": "100-workspace-draft-agent-binding.patch",
+      "commit": "d6ff5aab97d1d25e21c293e29063a4a4d563414e",
+      "sha256": "e841a91993970f3b7e2773501b5f85b5c52557f0cd38ca345de54c1ea8be4652"
+    },
+    {
+      "id": "101",
+      "file": "101-restore-cold-session-preset.patch",
+      "commit": "e086555caea7837dec8fe65a00256c25a2525466",
+      "sha256": "948bf000a185d1c8e82795d9c1b992498b003ed1f7ac7811f5a03e7dcea6b5d1"
     }
   ]
 }

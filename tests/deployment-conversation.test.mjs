@@ -130,6 +130,11 @@ test('wrong model, missing native identity, wrong bundle and unverified streams 
   await assert.rejects(collect(unverified(options)), { code: 'DEPLOYMENT_RESPONSE_UNVERIFIED' });
 });
 
+test('a rejected cloud request points back to the Agent details', async () => {
+  const stream = createDeploymentConversation({ agents, fetchImpl: async () => Response.json({}, { status: 503 }) });
+  await assert.rejects(collect(stream(options)), { code: 'DEPLOYMENT_RUN_FAILED', message: /HTTP 503.*智能体详情.*云端 Agent/ });
+});
+
 test('stopping a live stream cancels the exact verified remote response', async () => {
   const controller = new AbortController(), requests = [];
   let remoteId;

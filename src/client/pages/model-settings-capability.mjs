@@ -109,7 +109,7 @@ export function createProbeAll({ allProbe, form, lookupModelCapabilities, probeE
     if (allProbe.progress) { allProbe.stop(); return; }
     const jobs = createProbeAllJobs({ profiles: form.profiles, lookupModelCapabilities, profileKey });
     if (!jobs.length) { setMessage('没有可探测的模型'); return; }
-    void allProbe.run(jobs, (job, signal) => probeEfforts(job.connection, job.modelName, signal, false));
+    void allProbe.run(jobs, (job, signal) => probeEfforts(job.connection, job.modelName, signal));
   };
   const autoApplyJson = form.profiles.map((p, i) => allProbe.reportFor(profileKey(p, i))).filter(Boolean).map(r => JSON.stringify(r.outcomes)).join('|');
   useEffect(() => {

@@ -1,0 +1,54 @@
+diff --git a/packages/boot/plugin-manager/src/operations.ts b/packages/boot/plugin-manager/src/operations.ts
+index afb5d28046238c83d4a2d52916a9128b1eff64c5..bc4a4391c1c9f1cf5771dab0c8fdd55a1f0f546b 100644
+--- a/packages/boot/plugin-manager/src/operations.ts
++++ b/packages/boot/plugin-manager/src/operations.ts
+@@ -1,7 +1,7 @@
+ /** Shared profile package operations used by dsh plugin and the running manager. */
+ import { once } from 'node:events'
+ import { existsSync, readFileSync } from 'node:fs'
+-import { mkdir, mkdtemp, open, rm } from 'node:fs/promises'
++import { mkdir, mkdtemp, open, realpath, rm } from 'node:fs/promises'
+ import { isAbsolute, join, resolve } from 'node:path'
+ import { execa } from 'execa'
+ import semver from 'semver'
+@@ -284,15 +284,16 @@ async function bundledPnpmIdentity(dir: string, options: PnpmRunOptions, env: No
+ }
+ 
+ async function reinstallLockedProfile(dir: string, options: PnpmRunOptions, env: NodeJS.ProcessEnv): Promise<void> {
++  const profile = await realpath(dir)
+   const child = execa(options.command ?? 'pnpm', [
+     ...options.args ?? [], 'install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline',
+     '--config.ignore-pnpmfile=true', '--config.recursive-install=false', '--config.fetch-retries=0',
+     '--config.modules-dir=node_modules',
+-    // pnpm records this path in .modules.yaml; a relative value resolves under node_modules next install.
+-    `--config.virtual-store-dir=${resolve(dir, 'node_modules', '.pnpm')}`,
++    // pnpm compares the recorded path against the physical working directory on the next install.
++    `--config.virtual-store-dir=${join(profile, 'node_modules', '.pnpm')}`,
+     '--config.lockfile-dir=.', '--config.enable-global-virtual-store=false',
+   ], {
+-    cwd: dir, env: { ...env, CI: 'true' }, extendEnv: false, stdin: 'ignore', reject: false,
++    cwd: profile, env: { ...env, CI: 'true' }, extendEnv: false, stdin: 'ignore', reject: false,
+     killDescendants: true, timeout: PNPM_REPAIR_TIMEOUT_MS,
+     ...options.signal === undefined ? {} : { cancelSignal: options.signal },
+   })
+diff --git a/packages/boot/plugin-manager/tests/desktop-package-recovery.spec.ts b/packages/boot/plugin-manager/tests/desktop-package-recovery.spec.ts
+index 173abd79e01578af21bcbc7a550f6bb584c86441..3096554bd863b4c8afd5692c51a4dab91a1f5edc 100644
+--- a/packages/boot/plugin-manager/tests/desktop-package-recovery.spec.ts
++++ b/packages/boot/plugin-manager/tests/desktop-package-recovery.spec.ts
+@@ -1,6 +1,6 @@
+ /** Exercise Desktop profile recovery and the next package mutation with real pnpm. */
+ import { execFile } from 'node:child_process'
+-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
++import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+ import { tmpdir } from 'node:os'
+ import { isAbsolute, join, resolve } from 'node:path'
+ import { fileURLToPath } from 'node:url'
+@@ -194,7 +194,7 @@ it('rebuilds a managed profile with an absolute virtual store path', async () =>
+   expect(flag, JSON.stringify(runs)).toBeDefined()
+   const value = flag?.slice('--config.virtual-store-dir='.length) ?? ''
+   expect(isAbsolute(value), value).toBe(true)
+-  expect(resolve(value)).toBe(join(p.modules, '.pnpm'))
++  expect(resolve(value)).toBe(join(realpathSync(p.dir), 'node_modules', '.pnpm'))
+ }, 20_000)
+ 
+ it('reports a recorded virtual store path that does not resolve to node_modules/.pnpm', async () => {

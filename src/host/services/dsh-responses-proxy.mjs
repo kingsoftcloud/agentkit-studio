@@ -1,0 +1,94 @@
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { hostFetch } from '../../http-fetch.mjs';
+import { normalizeResponsesSse } from '../../responses-sse.mjs';
+import { listenModelProxy } from '../../providers/codex-model-proxy.mjs';
+
+const admissionHeader = 'x-agentkit-local-model-proxy';
+const gateways = new Map(['http', 'https'].map(scheme => [scheme, scheme + '://kspmas.ksyun.com/v1']));
+const hopHeaders = ['host', 'connection', 'keep-alive', 'transfer-encoding', 'te', 'trailer', 'upgrade',
+  'proxy-authorization', 'proxy-authenticate', 'proxy-connection', admissionHeader];
+
+function endToEndHeaders(headers) {
+  const result = new Headers(headers);
+  const connection = result.get('connection') || '';
+  for (const name of [...connection.split(',').map(value => value.trim()).filter(Boolean), ...hopHeaders]) result.delete(name);
+  return result;
+}
+
+/** The DSH adapter owns the request, including tool history, per-call headers and credentials. */
+export function createDshResponsesProxy(fetchImpl = hostFetch) {
+  return listenModelProxy(admit => async (request, response) => {
+    if (admit(request).rejection) { response.writeHead(401).end(); return; }
+    const path = new URL(request.url, 'http://localhost');
+    const scheme = /^\/agentkit\/models\/(https?)\/v1\/responses$/.exec(path.pathname)?.[1];
+    if (request.method !== 'POST' || !gateways.has(scheme)) { response.writeHead(404).end(); return; }
+    const abort = new AbortController();
+    const disconnect = () => { if (!response.writableEnded) abort.abort(); };
+    response.once('close', disconnect);
+    try {
+      const upstream = await fetchImpl(gateways.get(scheme) + '/responses' + path.search, {
+        method: 'POST', headers: endToEndHeaders(request.headers), body: request, duplex: 'half',
+        signal: abort.signal, redirect: 'error',
+      });
+      const headers = endToEndHeaders(upstream.headers);
+      const sse = upstream.ok && /^text\/event-stream(?:\s*;|$)/i.test(headers.get('content-type') || '');
+      if (sse || headers.has('content-encoding')) headers.delete('content-length');
+      headers.delete('content-encoding'); // Fetch delivers decompressed response bytes.
+      response.writeHead(upstream.status, Object.fromEntries(headers));
+      if (!upstream.body) { response.end(); return; }
+      response.flushHeaders();
+      await pipeline(Readable.from(sse ? normalizeResponsesSse(upstream.body) : upstream.body), response, { signal: abort.signal });
+    } catch {
+      if (!response.headersSent && !response.destroyed) {
+        response.writeHead(502, { 'Content-Type': 'application/json' }).end('{"error":{"message":"Model gateway connection failed"}}');
+      } else if (!response.writableEnded) response.destroy();
+    } finally {
+      response.off('close', disconnect);
+    }
+  }, admissionHeader);
+}
+
+function gatewayFor(route, profile) {
+  if (!route.startsWith('agentkit-studio-') || profile?.api !== 'openai-responses' ||
+      (profile.transport && profile.transport !== 'sse')) return;
+  const base = profile.baseURL?.replace(/\/$/, '');
+  for (const [scheme, gateway] of gateways) if (base === gateway) return scheme;
+}
+
+/** Project the live pi-ai config only. Durable profiles retain their upstream URL and credential reference. */
+export async function mountDshResponsesProxy(ctx) {
+  const proxy = await createDshResponsesProxy();
+  const local = new Set([...gateways.keys()].map(scheme => proxy.modelUrl(scheme)));
+  const isPi = fiber => fiber?.runtime?.name === 'llm-pi-ai';
+  let active = true;
+  ctx.on('internal/config', (fiber, next) => {
+    const raw = next();
+    if (!active || !isPi(fiber) || !raw?.providers) return raw;
+    let providers;
+    for (const [route, profile] of Object.entries(raw.providers)) {
+      const scheme = gatewayFor(route, profile);
+      if (!scheme) continue;
+      providers ??= { ...raw.providers };
+      providers[route] = { ...profile, baseURL: proxy.modelUrl(scheme) };
+    }
+    return providers ? { ...raw, providers } : raw;
+  }, { global: true });
+  ctx.on('llm-pi-ai/request-headers', (request, headers, next) => {
+    if (local.has(request.baseURL)) headers.set(admissionHeader, 'Bearer ' + proxy.apiKey);
+    return next();
+  }, { global: true });
+  const refresh = async () => {
+    for (const entry of ctx.get('loader')?.entries() ?? []) {
+      const fiber = entry.fiber;
+      if (isPi(fiber) && fiber.uid != null && Object.entries(fiber.config?.providers || {}).some(([route, profile]) => gatewayFor(route, profile))) {
+        await fiber.update(fiber.config, true);
+      }
+    }
+  };
+  ctx.effect(() => async () => {
+    active = false;
+    try { await refresh(); } finally { await proxy.close(); }
+  }, 'agentkit-studio: native Responses transport');
+  await refresh();
+}

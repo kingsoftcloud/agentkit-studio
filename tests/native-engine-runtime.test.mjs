@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, existsSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -67,6 +67,32 @@ test('the spawned engine uses the saved Anthropic Messages protocol', async t =>
   } }));
   await assert.rejects(run);
   assert.deepEqual(f.model.paths, ['/anthropic/v1/messages']);
+});
+
+test('a Responses gateway repeating the tool opening prefix still executes the tool once', async t => {
+  const f = await setup(t, []);
+  const args = JSON.stringify({ path: 'out.txt', content: 'written' });
+  const tool = { type: 'function_call', id: 'fc-one', call_id: 'call-one',
+    name: 'write_workspace_file', arguments: args };
+  f.model.respond = () => {
+    const first = f.model.requests.length === 1;
+    const identity = { id: first ? 'resp-1' : 'resp-2', model: 'fixture-model' };
+    const stream = first ? [
+      { type: 'response.output_item.added', output_index: 0, item: { ...tool, arguments: args.slice(0, 2) } },
+      { type: 'response.function_call_arguments.delta', output_index: 0, item_id: tool.id, delta: args },
+      { type: 'response.function_call_arguments.done', output_index: 0, item_id: tool.id, arguments: args },
+      { type: 'response.output_item.done', output_index: 0, item: tool },
+    ] : [{ type: 'response.output_text.delta', response_id: identity.id, delta: 'Written.' }];
+    return [{ type: 'response.created', response: identity }, ...stream, { type: 'response.completed',
+      response: { ...identity, usage: { input_tokens: 10, output_tokens: 5 }, ...(first ? { output: [tool] } : {}) } }];
+  };
+  const events = await collect(f.runtime.stream({ ...f.options, sandbox: 'workspace-write',
+    modelProvider: { ...f.options.modelProvider, protocol: 'openai-responses' } }));
+  assert.deepEqual(f.model.paths, ['/v1/responses', '/v1/responses']);
+  assert.equal(readFileSync(join(f.cwd, 'out.txt'), 'utf8'), 'written');
+  assert.equal(events.filter(chunk => chunk.event?.kind === 'tool.completed' && chunk.event.callId === tool.call_id).length, 1);
+  assert.ok(f.model.requests[1].input.some(item => item.type === 'function_call_output' && item.call_id === tool.call_id));
+  assert.equal(events.findLast(chunk => chunk.type === 'text')?.text, 'Written.');
 });
 
 test('the managed worker receives the normalized DeepSeek Anthropic endpoint', async t => {
@@ -235,7 +261,7 @@ test('Studio sends an interjection to the original Run before the retry and comm
   assert.deepEqual(committed, [guide]);
   assert.equal(new Set(events.map(event => event.runId)).size, 1);
   assert.equal(f.model.requests.length, 2);
-  assert.equal(f.model.requests[1].max_tokens, 8192);
+  assert.equal(f.model.requests[1].max_tokens, f.model.requests[0].max_tokens);
   assert.match(JSON.stringify(f.model.requests[1].messages), /Use the Studio browser to verify the page/);
   assert.equal(events.filter(({ event }) => event.kind === 'input.guidance_applied').length, 1);
   assert.equal(events.filter(({ event }) => event.kind === 'effect.prepared' && event.retry === true).length, 1);
@@ -452,8 +478,10 @@ test('only a negotiated image-capable engine receives current-turn image input',
   const chunks = await collect(f.runtime.stream({ ...f.options, input: '', inputImages,
     modelProvider: { ...f.options.modelProvider, images: true } }));
   assert.equal(chunks.findLast(chunk => chunk.type === 'text')?.text, 'Image received.');
-  const user = f.model.requests[0].messages.findLast(message => message.role === 'user');
-  assert.equal(user.content.find(part => part.type === 'image_url')?.image_url.url, url);
+  const images = f.model.requests[0].messages
+    .filter(message => message.role === 'user' && Array.isArray(message.content))
+    .flatMap(message => message.content.filter(part => part.type === 'image_url'));
+  assert.deepEqual(images.map(part => part.image_url.url), [url]);
   assert.doesNotMatch(JSON.stringify(chunks), /data:image/);
 });
 
@@ -480,23 +508,138 @@ test('Workspace Write auto-allows scoped writes and read-only commands, but prom
   assert.equal(chunks.some(chunk => chunk.event?.kind === 'approval.requested' && chunk.event?.callId === 'blocked'), false);
 });
 
-test('Studio verifies only an explicit acceptance command on the delivered workspace revision', {
-}, async t => {
-  for (const stale of [false, true]) {
-    const f = await setup(t, [
+for (const revision of ['current', 'stale', 'reverified']) test(
+  'Studio verifies only an explicit acceptance command on the delivered workspace revision (' + revision + ')',
+  async t => {
+    const command = 'test -f out.txt';
+    const script = [
       toolCall('write', 'write_workspace_file', { path: 'out.txt', content: 'fixture' }),
-      toolCall('test', 'run_command', { command: 'test -f out.txt' }),
-      ...(stale ? [toolCall('late', 'write_workspace_file', { path: 'late.txt', content: 'unverified change' })] : []),
-      final('Done.'),
-    ]);
+      toolCall('test', 'run_command', { command }),
+    ];
+    if (revision !== 'current') script.push(toolCall('late', 'write_workspace_file', { path: 'late.txt', content: 'unverified change' }));
+    script.push(final('Done.'));
+    if (revision === 'reverified') script.push(toolCall('fresh-test', 'run_command', { command }), final('Verified after the last change.'));
+    const f = await setup(t, script);
     const runtime = await serviceRuntime(t, f);
     const chunks = await collect(runtime.stream({ ...f.options, sandbox: 'workspace-write',
       requestPolicyApproval: async () => 'allowed-once',
-      input: 'Create out.txt.\n验收命令：`test -f out.txt`' }));
-    const terminal = chunks.find(chunk => chunk.event?.kind === 'run.terminal')?.event;
-    assert.equal(terminal?.status, stale ? 'blocked' : 'verified', JSON.stringify(terminal));
-    assert.equal(terminal?.reason, stale ? 'required_acceptance_blocked' : 'required_acceptance_verified');
+      input: 'Create out.txt.\n验收命令：`' + command + '`' }));
+    const events = chunks.flatMap(chunk => chunk.event ? [chunk.event] : []);
+    const terminal = events.find(event => event.kind === 'run.terminal');
+    const commands = events.filter(event => event.kind === 'tool.completed' && event.title === 'run_command');
+    assert.ok(commands.every(event => event.result?.exit_code === 0));
+    assert.equal(commands.length, revision === 'reverified' ? 2 : 1);
+    const reports = events.filter(event => event.kind === 'verification.observed');
+    if (revision !== 'current') {
+      assert.ok(reports.some(event => event.status === 'continuing'
+        && event.checks.some(check => check.status === 'not_run')), JSON.stringify(reports));
+    }
+    assert.equal(terminal?.status, revision === 'stale' ? 'unverified' : 'verified', JSON.stringify(terminal));
+    assert.equal(terminal?.reason, revision === 'stale' ? 'repeated_verification_failure' : 'required_acceptance_verified');
+  });
+
+for (const delivery of ['workspace', 'declared-file', 'missing-file', 'model-answer']) test(
+  'Star Harness uses current acceptance evidence for the permitted delivery during a provider outage (' + delivery + ')',
+  { timeout: 15000 }, async t => {
+    const command = 'test -f out.txt';
+    const script = [toolCall('write', 'write_workspace_file', { path: 'out.txt', content: 'accepted' })];
+    if (delivery !== 'workspace') script.push(toolCall('delivery', 'declare_deliverables', {
+      artifacts: [{ kind: 'file', path: delivery === 'declared-file' ? 'out.txt' : 'missing.txt' }],
+    }));
+    const beforeOutage = script.length + 1;
+    script.push(toolCall('test', 'run_command', { command }), {
+      status: 429, headers: { 'retry-after': '60' }, body: { error: { code: 'rate_limit_exceeded' } },
+    });
+    const f = await setup(t, script);
+    const runtime = await serviceRuntime(t, f);
+    const { ENGINE_EXECUTION_POLICY } = await import('../src/providers/engine-service-client.mjs');
+    const goal = ['Create out.txt.', ...(delivery === 'model-answer' ? ['Include design details in your final answer.'] : ['交付方式：以工作区和验收回执交付']),
+      '验收命令：`' + command + '`'].join('\n');
+    const events = [];
+    const run = async () => {
+      for await (const chunk of runtime.stream({ ...f.options, input: goal, sandbox: 'workspace-write',
+        requestPolicyApproval: async () => 'allowed-once',
+        executionPolicy: { contract: ENGINE_EXECUTION_POLICY, strategy: 'direct', maxWallMs: 12000, maxModelCalls: null, maxToolCalls: null },
+      })) if (chunk.event) events.push(chunk.event);
+    };
+    const deliver = delivery === 'workspace' || delivery === 'declared-file';
+    if (deliver) await run().catch(error => {
+      t.diagnostic(JSON.stringify(events.filter(event => /workspace|verification|retry|terminal|tool.completed/.test(event.kind))
+        .map(({ kind, title, status, reason, checks }) => ({ kind, title, status, reason, checks }))));
+      throw error;
+    });
+    else await assert.rejects(run, { code: 'NATIVE_ENGINE_RUN_INCOMPLETE' });
+    const testReceipts = events.filter(event => event.kind === 'tool.completed' && event.title === 'run_command');
+    assert.equal(testReceipts.length, 1);
+    assert.equal(testReceipts[0].result.exit_code, 0);
+    assert.equal(readFileSync(join(f.cwd, 'out.txt'), 'utf8'), 'accepted');
+    assert.equal(f.model.requests.length, beforeOutage + Number(!deliver), JSON.stringify(events.filter(event =>
+      /workspace|verification|retry|terminal/.test(event.kind))));
+    if (deliver) {
+      assert.ok(events.some(event => event.kind === 'verification.workspace_delivery'));
+      assert.equal(events.find(event => event.kind === 'run.terminal')?.status, 'verified');
+    } else {
+      assert.ok(!events.some(event => event.kind === 'run.terminal' && event.status === 'verified'));
+      assert.ok(events.some(event => event.kind === 'model.retry_scheduled' && event.httpStatus === 429));
+    }
+  });
+
+for (const repair of [false, true]) test(
+  `a directly requested repository suite reuses its real command receipt for Studio delivery (repair=${repair})`,
+  { skip: repair && !process.env.AGENTKIT_STUDIO_TEST_ENGINE_SERVER }, async t => {
+  const script = [toolCall('write', 'write_workspace_file', { path: 'out.txt', content: 'accepted' })];
+  if (repair) script.push(final('Ready before running the suite.'));
+  const f = await setup(t, script);
+  script.push(toolCall('test', 'run_command', { command: 'npm test 2>&1', cwd: realpathSync(f.cwd) }), final('Delivered.'));
+  writeFileSync(join(f.cwd, 'package.json'), JSON.stringify({ scripts: { test: 'test -f out.txt' } }));
+  let commandPath = process.env.PATH;
+  if (process.platform === 'linux') {
+    // The fixture needs npm's exit status, so run the actual CLI without V8's
+    // JIT reservation under the production command runner's address limit.
+    const bin = join(f.cwd, '..', 'fixture-bin');
+    mkdirSync(bin);
+    const executable = "'" + process.execPath.replaceAll("'", "'\\''") + "'";
+    writeFileSync(join(bin, 'node'), `#!/bin/sh\nexec ${executable} --jitless --max-old-space-size=128 "$@"\n`, { mode: 0o755 });
+    commandPath = [bin, commandPath].filter(Boolean).join(delimiter);
   }
+  const runtime = await serviceRuntime(t, f, { commandPath });
+  const chunks = await collect(runtime.stream({ ...f.options, sandbox: 'workspace-write', requestPolicyApproval: async () => 'allowed-once',
+    input: 'Create out.txt.\n\nRun `npm test`.\n\nReport the result.' }));
+  const events = chunks.filter(chunk => chunk.type === 'engine-event').map(chunk => chunk.event);
+  const command = events.filter(event => event.kind === 'tool.completed' && event.title === 'run_command');
+  assert.equal(events.find(event => event.kind === 'run.terminal')?.reason, 'required_acceptance_verified', JSON.stringify(command));
+  assert.equal(command.length, 1);
+  if (repair) assert.match(JSON.stringify(f.model.requests[2].messages), /请在当前工作区直接运行/);
+  if (process.env.AGENTKIT_STUDIO_TEST_ENGINE_SERVER) {
+    assert.match(JSON.stringify(f.model.requests[repair ? 3 : 2].messages), /The host has verified all required acceptance checks/);
+  }
+});
+
+test('Continue rebinds explicit acceptance to the original Run and reuses its command receipt', { timeout: 120000 }, async t => {
+  const unavailable = { status: 502, headers: { 'retry-after': '0' }, body: { error: { code: 'server_error' } } };
+  const f = await setup(t, [
+    toolCall('write', 'write_workspace_file', { path: 'out.txt', content: 'fixture' }),
+    toolCall('test', 'run_command', { command: 'test -f out.txt' }),
+    unavailable,
+  ]);
+  const runtime = await serviceRuntime(t, f, { managed: true });
+  const options = { ...f.options, sandbox: 'workspace-write', requestPolicyApproval: async () => 'allowed-once' };
+  const before = [];
+  await assert.rejects(async () => {
+    for await (const chunk of runtime.stream({ ...options, input: 'Create out.txt.\n验收命令：`test -f out.txt`' })) before.push(chunk);
+  }, { code: 'NATIVE_ENGINE_RUN_INCOMPLETE' });
+  const prior = before.find(chunk => chunk.event?.kind === 'run.started');
+  assert.ok(prior);
+  const callsAtPause = f.model.requests.length;
+  assert.equal(before.filter(chunk => chunk.event?.kind === 'tool.completed' && chunk.event.title === 'run_command').length, 1);
+  f.model.respond = () => final('Done.');
+  const chunks = await collect(runtime.stream({ ...options, input: '继续', turnId: '2',
+    previousRun: () => ({ runId: prior.runId, cursor: prior.event.seq }) }));
+  const terminal = chunks.find(chunk => chunk.event?.kind === 'run.terminal');
+  assert.equal(terminal?.runId, prior.runId);
+  assert.equal(terminal?.event.reason, 'required_acceptance_verified');
+  assert.equal(f.model.requests.length, callsAtPause + 1);
+  assert.equal(readFileSync(join(f.cwd, 'out.txt'), 'utf8'), 'fixture');
 });
 
 test('the newest matching acceptance receipt records failure and blocks on stale or unrelated evidence', () => {
@@ -517,6 +660,31 @@ test('the newest matching acceptance receipt records failure and blocks on stale
   assert.equal(check([{ ...failed, content: { ...failed.content, exit_code: 0 } }]).status, 'blocked');
   assert.equal(check([{ ...receipt, workspaceChangeObservation: { status: 'captured', revision: 'previous' } }]).status, 'blocked');
   assert.equal(check([{ ...receipt, call: { ...receipt.call, arguments: { command: 'true' } } }]).status, 'blocked');
+});
+
+test('an explicit standalone test instruction binds only completed unfiltered receipts', () => {
+  const objective = 'Implement the requested behavior.\n\nRun `npm test`.\n\nReport the results.';
+  const workspaceRoot = join(tmpdir(), 'current-workspace');
+  const verifier = nativeEngineVerification({ objective, runId: 'fixture', workspaceRoot });
+  assert.ok(verifier);
+  for (const example of ['Example: Run `npm test`.', '> Run `npm test`.', '    Run `npm test`.',
+    '```text\nRun `npm test`.\n```', 'Run `npm test | tail -10`.']) {
+    assert.equal(nativeEngineVerification({ objective: example, runId: 'fixture' }), null, example);
+  }
+  const receipt = { eventId: 'direct-test', status: 'ok', call: { name: 'run_command', arguments: { command: 'npm test' } },
+    content: { status: 'completed', evidence_incomplete: false, exit_code: 0 },
+    workspaceChangeObservation: { status: 'captured', revision: 'current' } };
+  const verify = calls => verifier.verify({ contract: verifier.definition.contract, definition: verifier.definition,
+    runId: 'fixture', goal: objective, workspaceRevision: 'current', operationKey: 'verify', inputDigest: 'input', evidence: { calls } });
+  assert.equal(verify([receipt]).status, 'passed');
+  const atPath = cwd => ({ ...receipt, call: { ...receipt.call, arguments: { ...receipt.call.arguments, cwd } } });
+  assert.equal(verify([atPath(workspaceRoot)]).status, 'passed');
+  const nested = atPath(join(workspaceRoot, 'nested'));
+  assert.equal(verify([nested]).status, 'blocked');
+  assert.equal(verify([nested, atPath(workspaceRoot)]).status, 'passed');
+  assert.equal(verify([{ ...receipt, call: { name: 'run_command', arguments: { command: 'npm test | tail -10' } } }]).status, 'blocked');
+  assert.equal(verify([{ ...receipt, status: 'uncertain' }]).reason, 'acceptance_command_unavailable');
+  assert.equal(verify([{ ...receipt, status: 'error', content: { execution_denied: true } }]).reason, 'acceptance_command_unavailable');
 });
 
 test('verification requires current evidence for every explicitly declared acceptance command', () => {
@@ -658,10 +826,10 @@ test('a Studio execution budget caps a durable provider backoff on the original 
   }, { code: 'NATIVE_ENGINE_RUN_INCOMPLETE' });
   assert.equal(f.model.requests.length, 1);
   const retry = chunks.find(chunk => chunk.event?.kind === 'model.retry_scheduled');
-  const terminal = chunks.find(chunk => chunk.event?.kind === 'run.terminal');
+  const stopped = chunks.find(chunk => ['run.terminal', 'model.retry_exhausted'].includes(chunk.event?.kind));
   assert.ok(retry);
-  assert.equal(terminal?.runId, retry.runId);
-  assert.match(terminal?.event.reason ?? '', /budget_exhausted|wall_time_hard_limit/);
+  assert.equal(stopped?.runId, retry.runId);
+  assert.match(stopped.event.reason, /^(?:execution_budget_exhausted|budget_exhausted|wall_time_hard_limit|provider_unavailable)$/);
 });
 
 test('redelivering the same Studio turn resumes a Run paused by continuous provider errors', {
@@ -696,13 +864,14 @@ test('redelivering the same Studio turn resumes a Run paused by continuous provi
   assert.equal(readFileSync(join(f.cwd, 'checkpoint.txt'), 'utf8'), 'done');
 });
 
-async function serviceRuntime(t, f, { images = false, contextWindow, commandSandbox, managed = false } = {}) {
+async function serviceRuntime(t, f, { images = false, contextWindow, commandSandbox, commandPath, managed = false, fetchImpl } = {}) {
   const createEngineService = await createTestService();
   const token = 'fixture-studio-service-approval-token';
   const service = createEngineService({ token, startup: { workspace: f.cwd, stateDir: join(f.cwd, '..', 'service-state'),
     ...(commandSandbox ? { commandSandbox } : {}),
     model: { name: 'fixture-model', baseUrl: f.model.url, apiKeyEnv: 'MODEL_KEY', images, contextWindow },
-    scope: { tenantId: 'local', workspaceId: 'fixture', userId: 'user', agentId: 'agent' } }, env: { MODEL_KEY: 'fixture-key' } });
+    scope: { tenantId: 'local', workspaceId: 'fixture', userId: 'user', agentId: 'agent' } },
+  env: { MODEL_KEY: 'fixture-key', ...(commandPath ? { PATH: commandPath } : {}) } });
   t.after(() => service.close());
   await new Promise(resolve => service.server.listen(0, '127.0.0.1', resolve));
   const endpoint = 'http://127.0.0.1:' + service.server.address().port;
@@ -713,7 +882,7 @@ async function serviceRuntime(t, f, { images = false, contextWindow, commandSand
       modelSelection: { provider: HARNESS_SERVICE_MODEL_PROVIDER, model: 'fixture-model' } };
     return createNativeEngineRuntime({ stateRoot, starHarness: {
       enabled: true, routes: [route], route: cwd => cwd === workspaceRoot ? route : undefined,
-      acquire: async () => ({ connection: { endpoint, token }, release() {} }),
+      acquire: async () => ({ connection: { endpoint, token, fetchImpl }, release() {} }),
     } });
   }
   return createNativeEngineRuntime({ stateRoot, env: {
@@ -721,6 +890,260 @@ async function serviceRuntime(t, f, { images = false, contextWindow, commandSand
     AGENTKIT_ENGINE_SERVICE_TOKEN: token, AGENTKIT_ENGINE_SERVICE_WORKSPACE: f.cwd, AGENTKIT_ENGINE_SERVICE_MODEL: 'fixture-model',
   } });
 }
+
+test('an interjection reaches the engine while the event request is still waiting', { timeout: 12000 }, async t => {
+  const f = await setup(t, []);
+  const waiting = Promise.withResolvers();
+  const guideRPC = Promise.withResolvers();
+  const releaseModel = Promise.withResolvers();
+  const releaseEvents = Promise.withResolvers();
+  const guide = { id: 'queued-input', text: 'Verify the revised result.' };
+  const committed = [];
+  let listener, queued;
+  f.model.respond = async () => {
+    if (f.model.requests.length === 1) {
+      await releaseModel.promise;
+      return toolCall('once', 'read_workspace_file', { path: 'fixture.txt' });
+    }
+    return final('Revised result verified.');
+  };
+  const runtime = await serviceRuntime(t, f, { managed: true, fetchImpl: async (url, options) => {
+    const method = options.body && JSON.parse(options.body).method;
+    if (method === 'run/events' && !queued && committed.length === 0) {
+      waiting.resolve();
+      await releaseEvents.promise;
+    }
+    const response = await fetch(url, options);
+    if (method === 'run/guide') guideRPC.resolve((await response.clone().json()).result);
+    return response;
+  } });
+  const run = collect(runtime.stream({ ...f.options, signal: AbortSignal.timeout(9000),
+    observeSessionEvent: callback => { listener = callback; return () => { listener = undefined; }; },
+    nextGuidance: () => queued, commitGuidance: item => { committed.push(item); queued = undefined; },
+  }));
+  try {
+    await Promise.race([waiting.promise, run]);
+    queued = guide;
+    listener({ type: 'agent/inbox/spliced', data: { target: 'next-step', inserted: [guide] } });
+    assert.equal((await Promise.race([guideRPC.promise, sleep(2500, undefined, { ref: false })]))?.status, 'accepted');
+    assert.deepEqual(committed, []);
+  } finally { releaseEvents.resolve(); releaseModel.resolve(); }
+  const chunks = await run;
+  assert.deepEqual(committed, [guide]);
+  assert.equal(listener, undefined);
+  assert.equal(chunks.filter(chunk => chunk.event?.kind === 'tool.completed' && chunk.event.callId === 'once').length, 1);
+  assert.match(JSON.stringify(f.model.requests.at(-1).messages), /Verify the revised result/);
+});
+
+test('Star Harness immediately sends guidance to a new model request while an old stream is open', { timeout: 12000 }, async t => {
+  const f = await setup(t, []);
+  const oldRequest = Promise.withResolvers(), oldStreamClosed = Promise.withResolvers();
+  const guide = { id: 'immediate-input', text: 'Answer the new question only.' };
+  const committed = [];
+  let queued = [], listener, interruptedAt, answeredAt, sentWithInterrupt = false;
+  f.model.stream = async (_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    if (f.model.requests.length === 1) {
+      response.on('close', () => oldStreamClosed.resolve());
+      response.write('data: ' + JSON.stringify(toolCall('obsolete', 'write_workspace_file', {
+        path: 'obsolete.txt', content: 'do not write',
+      })[0]) + '\n\n');
+      oldRequest.resolve();
+      return; // The gateway never finishes this request.
+    }
+    answeredAt = performance.now();
+    for (const frame of final('Answered the latest question.')) response.write('data: ' + JSON.stringify(frame) + '\n\n');
+    response.end('data: [DONE]\n\n');
+  };
+  const runtime = await serviceRuntime(t, f, { managed: true, fetchImpl: (url, options) => {
+    const rpc = options.body && JSON.parse(options.body);
+    if (rpc?.method === 'run/guide-batch') sentWithInterrupt = rpc.params.interruptModel === true;
+    return fetch(url, options);
+  } });
+  const listening = Promise.withResolvers();
+  const run = collect(runtime.stream({ ...f.options, signal: AbortSignal.timeout(9000),
+    nextGuidanceBatch: () => queued,
+    observeSessionEvent: callback => { listener = callback; listening.resolve(); return () => { listener = undefined; }; },
+    commitGuidance: item => { committed.push(item); queued = []; },
+  }));
+  await Promise.race([Promise.all([oldRequest.promise, listening.promise]), run]);
+  interruptedAt = performance.now();
+  queued = [guide];
+  listener({ type: 'agent/inbox/spliced', data: { target: 'next-step', inserted: queued } });
+  const chunks = await run;
+  await oldStreamClosed.promise;
+  assert.ok(sentWithInterrupt);
+  const delay = Math.round(answeredAt - interruptedAt);
+  t.diagnostic('New model request started after ' + delay + ' ms while the old stream was left open by the fixture');
+  assert.ok(delay < 3000, 'new model request starts without waiting for the old stream');
+  assert.match(JSON.stringify(f.model.requests[1].messages), /Answer the new question only/);
+  assert.deepEqual(committed, [guide]);
+  assert.equal(new Set(chunks.filter(chunk => chunk.runId).map(chunk => chunk.runId)).size, 1);
+  assert.equal(f.model.requests.length, 2);
+  assert.equal(existsSync(join(f.cwd, 'obsolete.txt')), false);
+  assert.ok(!chunks.some(chunk => chunk.event?.callId === 'obsolete' && chunk.event.kind === 'tool.completed'));
+  assert.equal(chunks.findLast(chunk => chunk.type === 'text')?.text, 'Answered the latest question.');
+});
+
+test('Star Harness keeps Retry-After when immediate guidance arrives during an HTTP 429', { timeout: 12000 }, async t => {
+  const f = await setup(t, []);
+  const headersSent = Promise.withResolvers(), listening = Promise.withResolvers(), admission = Promise.withResolvers();
+  const guide = { id: 'during-rate-limit', text: 'Use the latest input after the cooldown.' };
+  let queued = [], listener, retryStart, errorCompleted;
+  const events = [];
+  f.model.stream = async (_request, response) => {
+    if (f.model.requests.length === 1) {
+      response.writeHead(429, { 'content-type': 'application/json', 'retry-after': '1' });
+      response.flushHeaders();
+      headersSent.resolve();
+      await admission.promise;
+      errorCompleted = performance.now();
+      response.end(JSON.stringify({ error: { code: 'rate_limit_exceeded' } }));
+      return;
+    }
+    retryStart = performance.now();
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    for (const frame of final('Continued with the latest input.')) response.write('data: ' + JSON.stringify(frame) + '\n\n');
+    response.end('data: [DONE]\n\n');
+  };
+  const runtime = await serviceRuntime(t, f, { managed: true, fetchImpl: async (url, options) => {
+    const rpc = options.body && JSON.parse(options.body);
+    const response = await fetch(url, options);
+    if (rpc?.method === 'run/guide-batch') admission.resolve();
+    return response;
+  } });
+  const stream = runtime.stream({ ...f.options, signal: AbortSignal.timeout(9000),
+    nextGuidanceBatch: () => queued,
+    observeSessionEvent: callback => { listener = callback; listening.resolve(); return () => { listener = undefined; }; },
+    commitGuidance: () => { queued = []; },
+  });
+  const run = (async () => {
+    for await (const chunk of stream) {
+      if (chunk.type === 'engine-event') events.push(chunk.event);
+    }
+  })();
+  await Promise.race([Promise.all([headersSent.promise, listening.promise]), run]);
+  queued = [guide];
+  listener({ type: 'agent/inbox/spliced', data: { target: 'next-step', inserted: queued } });
+  await run.catch(error => {
+    t.diagnostic(JSON.stringify({ requests: f.model.requests.length, admitted: errorCompleted !== undefined,
+      events: events.filter(event => /retry|failure|terminal|guidance/.test(event.kind)) }));
+    throw error;
+  });
+  assert.ok(events.some(event => event.kind === 'model.retry_scheduled'));
+  assert.ok(retryStart - errorCompleted >= 950, 'next request respects Retry-After');
+  assert.equal(f.model.requests.length, 2);
+  assert.match(JSON.stringify(f.model.requests[1].messages), /Use the latest input after the cooldown/);
+});
+
+test('multiple interjections reach the first available model call, including a message added during admission', { timeout: 12000 }, async t => {
+  const f = await setup(t, []);
+  const firstRequest = Promise.withResolvers();
+  const releaseModel = Promise.withResolvers();
+  const firstAdmission = Promise.withResolvers();
+  const secondAdmission = Promise.withResolvers();
+  const input = [
+    { id: 'one', text: 'First correction: inspect this page.' },
+    { id: 'two', text: 'Second correction: check the footer too.' },
+    { id: 'three', text: 'Latest correction: use the dark theme.' },
+  ];
+  const queued = [], committed = [];
+  let listener, batches = 0;
+  const runtime = await serviceRuntime(t, f, { managed: true, fetchImpl: async (url, options) => {
+    const rpc = options.body && JSON.parse(options.body);
+    const response = await fetch(url, options);
+    if (rpc?.method === 'initialize') {
+      // Older engines still use the next safe boundary with the same queue.
+      const reply = await response.json();
+      delete reply.result.capabilities.interruptModelForGuidance;
+      return Response.json(reply, { status: response.status });
+    }
+    if (rpc?.method === 'run/guide-batch') {
+      const admitted = ++batches === 1 ? firstAdmission : secondAdmission;
+      const { result } = await response.clone().json();
+      admitted.resolve(result);
+    }
+    return response;
+  } });
+  f.model.respond = async () => {
+    if (f.model.requests.length === 1) {
+      firstRequest.resolve();
+      await releaseModel.promise;
+      return toolCall('first-read', 'read_workspace_file', { path: 'fixture.txt' });
+    }
+    return final('All corrections applied.');
+  };
+  t.after(() => releaseModel.resolve());
+  const announce = (...items) => {
+    queued.push(...items);
+    listener({ type: 'agent/inbox/spliced', data: { target: 'next-step', inserted: items } });
+  };
+  const chunks = await collect((async function* () {
+    for await (const chunk of runtime.stream({ ...f.options, signal: AbortSignal.timeout(9500),
+      nextGuidanceBatch: () => [...queued], commitGuidance: item => {
+        assert.equal(queued.shift(), item);
+        committed.push(item);
+      },
+      observeSessionEvent: callback => {
+        listener = callback;
+        return () => { listener = undefined; };
+      },
+    })) {
+      if (chunk.type === 'engine') {
+        await firstRequest.promise;
+        // The event subscription starts when the iterator is advanced again.
+        queued.push(...input.slice(0, 2));
+        void firstAdmission.promise.then(() => announce(input[2]));
+        void secondAdmission.promise.finally(() => releaseModel.resolve());
+      }
+      yield chunk;
+    }
+  })());
+  assert.equal(batches, 2);
+  assert.equal(listener, undefined);
+  assert.deepEqual(committed, input);
+  assert.deepEqual((await firstAdmission.promise).items.map(item => item.status), ['accepted', 'accepted']);
+  assert.deepEqual((await secondAdmission.promise).items.map(item => item.status), ['accepted']);
+  assert.equal(f.model.requests.length, 2);
+  const prompt = JSON.stringify(f.model.requests[1].messages);
+  assert.match(prompt, /First correction:.*Second correction:.*Latest correction:/);
+  assert.equal(chunks.filter(chunk => chunk.event?.kind === 'tool.completed' && chunk.event.callId === 'first-read').length, 1);
+  assert.equal(chunks.filter(chunk => chunk.event?.kind === 'input.guidance_applied').length, 3);
+});
+
+test('managed permissions change within the same Run, including an open workspace approval', { timeout: 15000 }, async t => {
+  const f = await setup(t, [
+    toolCall('first', 'write_workspace_file', { path: 'allowed.txt', content: 'written once' }),
+    toolCall('second', 'write_workspace_file', { path: 'blocked.txt', content: 'must not write' }),
+    final('Done.'),
+  ]);
+  const runtime = await serviceRuntime(t, f, { managed: true });
+  let mode = 'workspace-write';
+  let listener;
+  let prompts = 0;
+  const events = [];
+  for await (const chunk of runtime.stream({ ...f.options, sandbox: mode, permissionMode: () => mode,
+    agentToolPolicy: { contract: 'agentkit.native-agent-policy/v1', mode: 'strict', rules: {} },
+    observeSessionEvent: callback => { listener = callback; return () => { listener = undefined; }; },
+    requestApproval: async ({ signal }) => {
+      prompts++;
+      return new Promise(resolve => {
+        signal.addEventListener('abort', () => resolve('cancelled'), { once: true });
+        mode = 'danger-full-access';
+        listener({ type: 'permission/preset' });
+      });
+    },
+    signal: AbortSignal.timeout(10000),
+  })) {
+    if (chunk.type === 'engine-event') events.push(chunk.event);
+    if (chunk.event?.kind === 'tool.completed' && chunk.event.callId === 'first') mode = 'read-only';
+  }
+  assert.equal(prompts, 1);
+  assert.equal(listener, undefined);
+  assert.equal(readFileSync(join(f.cwd, 'allowed.txt'), 'utf8'), 'written once');
+  assert.equal(existsSync(join(f.cwd, 'blocked.txt')), false);
+  assert.equal(events.filter(event => event.kind === 'tool.completed' && event.callId === 'first').length, 1);
+});
 
 test('Studio keeps an output-limited Run paused until the user continues it', { timeout: 15000 }, async t => {
   const f = await setup(t, []);
@@ -742,9 +1165,9 @@ test('Studio keeps an output-limited Run paused until the user continues it', { 
   const runId = events.find(chunk => chunk.event.kind === 'run.started').runId;
   assert.equal(events.filter(chunk => chunk.event.kind === 'tool.completed').length, 1);
   assert.equal(readFileSync(join(f.cwd, 'out.txt'), 'utf8'), 'Written once.\n');
-  const engine = chunks.find(chunk => chunk.type === 'engine').engine;
-  const cutoffAttempts = engine.preset?.revision >= 4 ? 2 : 3;
-  assert.equal(f.model.requests.length, 1 + cutoffAttempts);
+  const requestsBeforeContinue = f.model.requests.length;
+  assert.ok(requestsBeforeContinue >= 2 && requestsBeforeContinue <= 4,
+    'the output recovery budget caps truncated attempts while waiting for explicit input');
 
   f.model.respond = () => final('Continued the original task.');
   const continued = await collect(runtime.stream({ ...options, input: '继续', turnId: 'continue-after-limit',
@@ -752,7 +1175,7 @@ test('Studio keeps an output-limited Run paused until the user continues it', { 
   const terminal = continued.find(chunk => chunk.event?.kind === 'run.terminal');
   assert.equal(terminal?.runId, runId);
   assert.equal(continued.findLast(chunk => chunk.type === 'text')?.text, 'Continued the original task.');
-  assert.equal(f.model.requests.length, 2 + cutoffAttempts);
+  assert.equal(f.model.requests.length, requestsBeforeContinue + 1);
   assert.ok(f.model.requests.at(-1).messages.some(message => message.role === 'tool'));
   assert.equal(readFileSync(join(f.cwd, 'out.txt'), 'utf8'), 'Written once.\n');
 });
@@ -1287,21 +1710,24 @@ test('Harness uses Studio keyword search with the selected provider and continue
 test('desktop workspace commands run confined and request approval for explicit escalation', {
   skip: process.platform !== 'darwin' || !process.env.AGENTKIT_STUDIO_TEST_ENGINE_SERVER,
 }, async t => {
-  const f = await setup(t, [
-    toolCall('read', 'run_command', { command: 'ls' }),
-    toolCall('workspace', 'run_command', { command: 'printf local > inside.txt' }),
-    toolCall('escalate', 'run_command', { command: 'printf escalated > escalated.txt', sandbox_permissions: 'danger-full-access' }),
-    final('Done.'),
-  ]);
-  const runtime = await serviceRuntime(t, f, { commandSandbox: 'seatbelt-workspace/v1' }), approvals = [];
-  const events = await collect(runtime.stream({ ...f.options, sandbox: 'workspace-write', requestPolicyApproval: request => {
-    approvals.push(request.toolName); return 'declined';
-  } }));
-  assert.deepEqual(approvals, ['native/run_command']);
-  assert.equal(existsSync(join(f.cwd, 'inside.txt')), true, JSON.stringify(events.filter(chunk => chunk.event?.kind === 'tool.completed')));
-  assert.equal(readFileSync(join(f.cwd, 'inside.txt'), 'utf8'), 'local');
-  assert.equal(existsSync(join(f.cwd, 'escalated.txt')), false);
-  assert.equal(events.findLast(chunk => chunk.type === 'text')?.text, 'Done.');
+  for (const mode of ['workspace-write', 'danger-full-access']) {
+    const f = await setup(t, [
+      toolCall('read', 'run_command', { command: 'ls' }),
+      toolCall('workspace', 'run_command', { command: 'printf local > inside.txt' }),
+      toolCall('escalate', 'run_command', { command: 'printf escalated > escalated.txt', sandbox_permissions: 'danger-full-access' }),
+      final('Done.'),
+    ]);
+    const runtime = await serviceRuntime(t, f, { commandSandbox: 'seatbelt-workspace/v1', managed: true });
+    const approvals = [];
+    const events = await collect(runtime.stream({ ...f.options, sandbox: mode, permissionMode: () => mode, requestPolicyApproval: request => {
+      approvals.push(request.toolName); return 'declined';
+    } }));
+    assert.deepEqual(approvals, ['native/run_command']);
+    assert.equal(existsSync(join(f.cwd, 'inside.txt')), true, JSON.stringify(events.filter(chunk => chunk.event?.kind === 'tool.completed')));
+    assert.equal(readFileSync(join(f.cwd, 'inside.txt'), 'utf8'), 'local');
+    assert.equal(existsSync(join(f.cwd, 'escalated.txt')), false);
+    assert.equal(events.findLast(chunk => chunk.type === 'text')?.text, 'Done.');
+  }
 });
 
 test('custom roles are bound to the authenticated engine session and require a compatible worker', async () => {

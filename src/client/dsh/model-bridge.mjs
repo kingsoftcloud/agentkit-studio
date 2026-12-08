@@ -2,7 +2,7 @@ import { isCredentialRefName } from '../../credential-ref.mjs';
 import { harnessModelEndpoint, normalizeModelEndpoint } from '../../model-endpoint.mjs';
 import { admitModelCapabilities } from '../../model-capabilities.mjs';
 import { hostSupportsModelDefaults, modelPresentationProvider, providerDisplayName, routeReasoningDefault, studioReasoning } from '../../model-reasoning.mjs';
-import { dshConnectionHeaders, providerWireApi } from '../../model-profile-contract.mjs';
+import { dshConnectionHeaders, dshConnectionProtocol } from '../../model-profile-contract.mjs';
 import { dshModelRoute } from '../../model-route.mjs';
 export const MODEL_CREDENTIAL_NAMES = ['AGENTKIT_MODEL_API_KEY', 'OPENAI_API_KEY'];
 
@@ -69,7 +69,7 @@ export function createModelBridge({ hostRemote }) {
         const { profile, index } = members[0];
         const modelName = String(profile.modelName).trim();
         const provider = String(profile.provider || 'ksyun').trim() || 'ksyun';
-        const wire = providerWireApi(profile);
+        const wire = dshConnectionProtocol(members.map(member => member.profile));
         const baseUrl = normalizeModelEndpoint(profile.baseUrl, provider);
         if (!baseUrl) throw new Error(`模型 ${modelName} 需要填写 API 地址`);
         // DSH appends `/messages` to an Anthropic route's base URL, so the
@@ -131,10 +131,17 @@ export function createModelBridge({ hostRemote }) {
       ];
       const previousProviders = namespace?.value?.providers || {};
       const restoreProviders = Object.keys(previousProviders).filter(route => route.startsWith('agentkit-studio-'))
-        .map(route => ({ op: 'set', path: ['providers', route], value: previousProviders[route] }))
+        .map(route => {
+          // The live Host may project a gateway onto a process-local proxy port.
+          // A settings rollback must restore the endpoint from the saved profile.
+          const baseURL = namespace.user?.providers?.[route]?.baseURL ?? namespace.base?.providers?.[route]?.baseURL;
+          const value = baseURL === undefined ? previousProviders[route] : { ...previousProviders[route], baseURL };
+          return { op: 'set', path: ['providers', route], value };
+        })
         .concat(operations.map(item => item.route).filter(route => !Object.hasOwn(previousProviders, route))
           .map(route => ({ op: 'unset', path: ['providers', route] })));
-      const rollback = async (defaultNamespace, providerRevision = namespace?.revision) => {
+      let providerRevision = namespace?.revision;
+      const rollback = async (defaultNamespace) => {
         try {
           if (restoreProviders.length) await ctx.remote.settings.mutate(DSH_MODEL_SETTINGS_NS, restoreProviders, providerRevision);
           if (defaultNamespace?.value) {
@@ -165,6 +172,7 @@ export function createModelBridge({ hostRemote }) {
       catch (error) { await rollback(); throw error; }
       checkActive();
       if (!response?.ok) { await rollback(); throw new Error(response?.error?.message || 'DSH 模型配置保存失败'); }
+      providerRevision = response.value?.revision ?? providerRevision;
       const defaultNamespace = (await describe()).namespaces?.find(item => item.ns === DSH_DEFAULT_MODEL_SETTINGS_NS);
       if (!defaultNamespace) { await rollback(); throw new Error('DSH 默认模型设置不可用，无法让新会话使用该模型'); }
       const first = operations[0];

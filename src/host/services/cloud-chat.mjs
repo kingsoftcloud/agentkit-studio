@@ -1,0 +1,115 @@
+import { cloudAgentIdFromSessionPreset, cloudRouteUnavailable, traceIdentifier } from '../../cloud-chat-contract.mjs';
+import { dshPresetId } from '../../agent-preset-admission.mjs';
+
+const chatError = (code, message, failureStage, requestId) =>
+  Object.assign(new Error(message), { code, failureStage, requestId: traceIdentifier(requestId) });
+
+export function createCloudChatReadiness({ registry, sessions, sessionQuery, agents, deploymentAgents, serverClient, compatible, restorePreset, onFailure }) {
+  const checkedTurns = new WeakSet();
+  const presetFor = session => session && (registry()?.presetForSession?.(session) ?? session.header?.agentPreset);
+  const cloudAgentIdForSession = id => cloudAgentIdFromSessionPreset(presetFor(sessions()?.get(id)));
+
+  async function check({ agentId, presetId, liveAgent, signal, restoreMissing = false }) {
+    signal?.throwIfAborted();
+    compatible();
+    if (cloudAgentIdFromSessionPreset(presetId) !== agentId) throw cloudRouteUnavailable();
+    const presets = registry();
+    let entry = await presets?.resolve(presetId).catch(() => null);
+    if (!entry && presets && restoreMissing && restorePreset) {
+      await restorePreset(presetId);
+      signal?.throwIfAborted();
+      entry = await presets.resolve(presetId).catch(() => null);
+    }
+    if (entry?.id !== presetId || entry.broken || liveAgent && presets.composedPreset(liveAgent.ctx) !== presetId) throw cloudRouteUnavailable();
+    const plugins = await presets.pluginsFor(presetId).catch(() => []);
+    const route = plugins.find(plugin => plugin.id === 'studio-runtime' && plugin.name === '@kingsoftcloud/agentkit-studio/dsh-runtime-plugin');
+    if (route?.config?.agentId !== agentId || route.config.local !== false) throw cloudRouteUnavailable();
+
+    const deployments = await deploymentAgents();
+    let linked;
+    try { linked = await deployments.get(agentId); }
+    catch (error) {
+      if (error?.code === 'DEPLOYMENT_ACCOUNT_CHANGED') throw chatError(error.code, error.message, 'authorization', error.requestId);
+      if (error?.code !== 'DEPLOYMENT_AGENT_NOT_FOUND') throw error;
+    }
+    if (linked) {
+      const version = linked.deployment?.versionId;
+      const expected = dshPresetId(agentId, linked.metadata?.revision, version === 'initial' ? '' : version);
+      if (linked.metadata?.id !== agentId || presetId !== expected || linked.deployment?.available !== true) throw cloudRouteUnavailable();
+      // Studio deployments own a separate runtime credential and read back
+      // the running identity. KSXC still executes through the RunAgent Action.
+      if (linked.spec?.runtime?.type !== 'ksxc') {
+        let connection;
+        try { connection = await deployments.connect(agentId); }
+        catch (error) {
+          signal?.throwIfAborted();
+          const denied = [401, 403].includes(error?.status) || /DENIED|ACCESS|CREDENTIAL|AUTH/.test(error?.code || '');
+          throw chatError(error?.code || 'CLOUD_CHAT_CHECK_FAILED',
+            denied ? '当前身份无法取得该部署的对话授权，请核对连接和授权。' : '暂时无法连接该云端部署，请检查运行状态。',
+            denied ? 'authorization' : 'routing', error?.requestId);
+        }
+        if (connection.agent?.metadata?.id !== agentId || connection.agent?.deployment?.versionId !== version) throw cloudRouteUnavailable();
+        signal?.throwIfAborted();
+        return { agentId, presetId };
+      }
+    }
+
+    // This is the Server's authenticated, read-only conversation admission.
+    // It covers the live chat surface for the current caller, including the
+    // KSXC account catalog. RunAgent still makes the per-request decision.
+    let result;
+    try { result = await (await serverClient()).action('GetAgentUiBootstrap', { AgentId: agentId }, { signal }); }
+    catch (error) {
+      signal?.throwIfAborted();
+      const denied = error?.status === 401 || error?.status === 403;
+      throw chatError(denied ? 'CLOUD_CHAT_ACCESS_DENIED' : 'CLOUD_CHAT_CHECK_FAILED',
+        denied ? '当前云端身份无权使用该 Agent 的对话，请核对登录账号和授权。' : '暂时无法核验云端 Agent 的对话能力，请检查连接后重试。',
+        denied ? 'authorization' : 'routing', error?.requestId);
+    }
+    const info = result?.data;
+    if (info?.Agent?.AgentId !== agentId || typeof info.AuthorizationScopeKey !== 'string' || !info.AuthorizationScopeKey.trim()) {
+      throw chatError('CLOUD_CHAT_IDENTITY_UNVERIFIED', '云端返回的 Agent 或当前身份范围无法核验。', 'authorization', result?.requestId);
+    }
+    if (info.Stream !== true || !Array.isArray(info.ApiFormats) || !info.ApiFormats.includes('responses')
+      || !Array.isArray(info.Modules) || !info.Modules.includes('Chat')
+      || info.SharePermissions?.Interactive === false || info.Capabilities?.HostedChat?.Enabled === false) {
+      throw chatError('CLOUD_CHAT_UNAVAILABLE', '当前云端 Agent 未开放可用的流式对话。', 'routing', result?.requestId);
+    }
+    signal?.throwIfAborted();
+    return { agentId, presetId };
+  }
+
+  async function forSession(sessionId, signal) {
+    const session = sessions()?.get(sessionId);
+    let presetId = presetFor(session);
+    // History is readable before DSH activates a cold Session. Verify the
+    // preset in its durable projection without starting an Agent or a turn.
+    if (!session && sessionQuery) {
+      const observation = await sessionQuery()?.observeSession(sessionId, { signal }).catch(() => null);
+      try {
+        if (observation?.header.id === sessionId) presetId = observation.projections?.values.agentPreset;
+      } finally {
+        observation?.[Symbol.dispose]();
+      }
+    }
+    signal?.throwIfAborted();
+    const agentId = cloudAgentIdFromSessionPreset(presetId);
+    if (!agentId) throw cloudRouteUnavailable();
+    return check({ agentId, presetId, liveAgent: agents()?.get(sessionId), signal, restoreMissing: true });
+  }
+
+  async function beforeStep({ agent, messages, signal }, next) {
+    const presetId = presetFor(agent?.session), agentId = cloudAgentIdFromSessionPreset(presetId);
+    if (agentId && !checkedTurns.has(signal)) {
+      try { await check({ agentId, presetId, liveAgent: agent, signal }); }
+      catch (error) {
+        onFailure?.(agent.session.id, error, messages?.find(message => message.source?.kind === 'user')?.source?.rpcId);
+        throw error;
+      }
+      if (signal) checkedTurns.add(signal);
+    }
+    return next();
+  }
+
+  return { check, forSession, beforeStep, cloudAgentIdForSession };
+}

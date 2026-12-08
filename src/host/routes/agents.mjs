@@ -5,10 +5,50 @@ import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from '../../k
 import { ksxcCloudWpsModels, ksxcEnvironmentModels } from '../services/ksxc-auth-env.mjs';
 import { ksxcAgentPreference } from '../services/ksxc.mjs';
 import { assertKsxcCatalogModel } from '../../providers/ksxc-runtime.mjs';
+import { createAgentWorkbench } from '../services/agent-workbench.mjs';
+import { createAgentAvatars } from '../services/agent-avatars.mjs';
+import { cloudRouteUnavailable, normalizeFailureStage, traceIdentifier } from '../../cloud-chat-contract.mjs';
 
-export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, studioBuildPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts }) {
+export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agentAvatarStore, studioBuildPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts, cloudChat }) {
+    const workbench = createAgentWorkbench({ agentStorePromise, agentCatalogPromise, studioBuildPromise, deployments, serverClientPromise });
+    const avatars = agentAvatarStore && createAgentAvatars({ store: agentAvatarStore, agentStorePromise, deployments, workbench });
+    async function restoreDraft(payload, signal, commit) {
+        const sourceChanged = () => ({ ok: false, error: { code: 'AGENT_RESTORE_SOURCE_CHANGED', message: '云端来源或核对结果已变化，请重新检查恢复来源' } });
+        if (commit && (typeof payload?.proof !== 'string' || !/^[a-f0-9]{64}$/.test(payload.proof))) return sourceChanged();
+        try {
+            const store = await agentStorePromise;
+            const candidate = await (await deployments()).draftRestoreSource(payload || {}, signal);
+            const { definition, source, proof } = candidate;
+            const { id: localAgentId, name: agentName } = definition.metadata;
+            if (await store.get(localAgentId)) {
+                return { ok: false, error: { code: 'AGENT_RESTORE_DRAFT_EXISTS', message: '当前工作区已存在同一个 Agent 的草稿', details: { agentId: localAgentId } } };
+            }
+            if (!commit) return { ok: true, value: { ...source, localAgentId, agentName, proof } };
+            if (proof !== payload.proof) return sourceChanged();
+            const record = await store.restoreDraft(candidate, { signal });
+            return { ok: true, value: { localAgentId, cloudAgentId: source.cloudAgentId, deploymentId: source.deploymentId, revision: record.metadata.revision } };
+        } catch (error) {
+            signal?.throwIfAborted();
+            if (commit && error?.code === 'AGENT_RESTORE_SOURCE_UNAVAILABLE') return sourceChanged();
+            const trusted = error?.code?.startsWith('AGENT_RESTORE_');
+            return { ok: false, error: { code: trusted ? error.code : 'AGENT_RESTORE_FAILED',
+                message: trusted ? error.message : '本地草稿恢复未完成', ...(trusted && error.details ? { details: error.details } : {}) } };
+        }
+    }
     return async (endpoint, payload, signal) => {
         const serverClient = await serverClientPromise;
+        if (endpoint === 'agents/restore-preview') return restoreDraft(payload, signal, false);
+        if (endpoint === 'agents/restore-local') return restoreDraft(payload, signal, true);
+        if (endpoint === 'agents/avatar-set') {
+            if (!avatars) return { ok: false, error: { code: 'AGENT_AVATAR_UNAVAILABLE', message: '当前 Studio 不支持自定义头像' } };
+            try {
+                return { ok: true, value: await avatars.set(payload, signal) };
+            } catch (error) {
+                signal?.throwIfAborted();
+                const expected = error?.code?.startsWith('AGENT_AVATAR_');
+                return { ok: false, error: { code: expected ? error.code : 'AGENT_AVATAR_WRITE_FAILED', message: expected ? error.message : '头像保存失败，请重试' } };
+            }
+        }
         if (endpoint === 'agents/local-delete') {
             const store = await agentStorePromise;
             try {
@@ -113,7 +153,18 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, stud
             }
         }
         if (endpoint === 'agents/list') {
-            return { ok: true, value: await (await agentCatalogPromise).list(payload, { signal }) };
+            const result = await (await agentCatalogPromise).list(payload, { signal });
+            return { ok: true, value: avatars && payload?.includeAvatars === true ? await avatars.catalog(result) : result };
+        }
+        if (endpoint === 'agents/workbench-list' || endpoint === 'agents/workbench') {
+            try {
+                const list = endpoint === 'agents/workbench-list';
+                const result = list ? await workbench.list(payload, signal) : await workbench.get(payload, signal);
+                return { ok: true, value: !avatars ? result : list ? await avatars.list(result) : await avatars.detail(result) };
+            } catch (error) {
+                signal?.throwIfAborted();
+                return { ok: false, error: { code: error?.code || 'AGENT_WORKBENCH_UNAVAILABLE', message: error?.code ? error.message : 'Agent 工作台暂不可读取' } };
+            }
         }
         if (endpoint === 'agents/execution-policy') {
             const agentId = String(payload?.agentId || '').trim();
@@ -142,6 +193,19 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, stud
             return { ok: true, value: { agentId, selectedPermissionMode,
                 allowedPermissionModes: allowed, executionPolicy: connection.executionPolicy || null } };
         }
+        if (endpoint === 'agents/cloud-chat-readiness') {
+            try {
+                if (!cloudChat) throw cloudRouteUnavailable();
+                const sessionId = traceIdentifier(payload?.sessionId);
+                if (!sessionId) throw cloudRouteUnavailable();
+                return { ok: true, value: await cloudChat.forSession(sessionId, signal) };
+            } catch (error) {
+                signal?.throwIfAborted();
+                return { ok: false, error: { code: error?.code || 'CLOUD_CHAT_CHECK_FAILED',
+                    message: error?.message || '云端对话暂不可用。',
+                    details: { requestId: traceIdentifier(error?.requestId), failureStage: normalizeFailureStage(error?.failureStage) } } };
+            }
+        }
         if (endpoint === 'agents/ensure-preset') {
             let agentId = String(payload?.agentId || '').trim();
             if (!agentId)
@@ -155,13 +219,15 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, stud
                     ? await getAdmission().ensure(agentId, { cwd: payload?.cwd, requestedPresetId: payload?.presetId,
                         agent: build ? { ...build, metadata: { ...local.metadata, ...build.metadata, local: true } } : local })
                     : await getAdmission().ensure(agentId);
+                if (value.local === false && cloudChat) await cloudChat.check({ agentId, presetId: value.presetId, signal });
                 return { ok: true, value };
             }
             catch (error) {
                 return { ok: false, error: {
                         code: error?.code || 'DSH_PRESET_ADMISSION_FAILED',
                         message: error instanceof Error ? error.message : String(error),
-                        details: error?.details || {},
+                        details: { ...error?.details, ...(traceIdentifier(error?.requestId) ? { requestId: error.requestId } : {}),
+                            ...(normalizeFailureStage(error?.failureStage) ? { failureStage: error.failureStage } : {}) },
                     } };
             }
         }

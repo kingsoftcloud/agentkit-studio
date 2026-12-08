@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStudioObservability } from '../src/studio-observability.mjs';
+import { createTraceRoutes } from '../src/host/routes/traces.mjs';
 import { createNativeSkillEventJournal, nativeSkillEventEvidence } from '../src/providers/studio-skill-event-journal.mjs';
 import { createNativeSkillEventJournal as createExistingJournal } from '@kingsoftcloud/agentkit-harness-node/native/skill-events';
 
@@ -88,6 +89,45 @@ test('overview and list filter by range and agentId', async () => {
     assert.equal(overview.totalRuns, 2);
     assert.equal(overview.agents.length, 2);
   } finally { await rm(store, { recursive: true, force: true }).catch(() => {}); }
+});
+
+test('Agent-scoped trace routes filter by execution location before pagination and omit account metrics', async () => {
+  const store = await makeStore();
+  const observability = createStudioObservability({ storeDir: store });
+  const now = Date.now();
+  const records = [
+    { traceId: 'selected-cloud', agentId: 'agent-a', executionLocation: 'cloud', status: 'failed' },
+    { traceId: 'same-agent-local', agentId: 'agent-a', executionLocation: 'local', status: 'completed' },
+    { traceId: 'other-agent-cloud', agentId: 'agent-b', executionLocation: 'cloud', status: 'completed' },
+  ];
+  let cloudReads = 0;
+  const route = createTraceRoutes({
+    studioObservabilityPromise: Promise.resolve(observability),
+    serverClientPromise: Promise.resolve({ async getObservabilityOverview() {
+      cloudReads++;
+      return { Summary: { SessionCount: 99 } };
+    } }),
+  });
+  try {
+    for (const [index, record] of records.entries()) {
+      const at = new Date(now - (3 - index) * 1000).toISOString();
+      await observability.syncTrace({ ...record, startedAt: at, completedAt: at });
+    }
+    const scope = { agentId: 'agent-a', executionLocation: 'cloud' };
+    const listed = await route('traces/list', { ...scope, limit: 1 });
+    assert.equal(listed.ok, true);
+    assert.deepEqual(listed.value.items.map(item => item.traceId), ['selected-cloud']);
+    const overview = await route('traces/overview', scope);
+    assert.equal(overview.ok, true);
+    assert.equal(overview.value.total, 1);
+    assert.equal(overview.value.successRate, 0);
+    assert.equal(overview.value.cloud, undefined);
+    assert.equal(cloudReads, 0);
+    const all = await route('traces/overview', {});
+    assert.equal(all.value.total, 3);
+    assert.equal(all.value.cloud.sessionCount, 99);
+    assert.equal(cloudReads, 1);
+  } finally { await rm(store, { recursive: true, force: true }); }
 });
 
 test('real trace rows expose measured duration, Run/Session search and completion metrics', async () => {

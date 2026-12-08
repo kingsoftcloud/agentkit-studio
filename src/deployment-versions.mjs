@@ -31,14 +31,16 @@ export function currentDeployment(record) {
   return record.activeVersion ? { ...record, plan: record.activeVersion.plan, source: record.activeVersion.source } : record;
 }
 export function deploymentVersions(record) {
-  return record.versions?.length ? record.versions : [{ id: 'initial', plan: record.plan, source: record.source, completedAt: record.createdAt }];
+  return record.versions?.length ? record.versions : [{ id: 'initial', plan: record.plan, source: record.source, completedAt: record.createdAt,
+    platformVersionId: record.platformVersionId, manifestSha256: record.manifestSha256 }];
 }
 export function deploymentVersionId(record) { return record.activeVersion?.id || 'initial'; }
 export function publicDeployment(record) {
   const { plan: original, source, fingerprint, format, activeVersion, versions, rollout, rolloutHistory, ...state } = record;
   const { plan } = currentDeployment(record);
   const version = item => ({ id: item.id, buildId: item.plan.buildId, revision: item.plan.revision,
-    imageVersion: item.plan.image.version, completedAt: item.completedAt });
+    imageVersion: item.plan.image.version, completedAt: item.completedAt,
+    ...(item.platformVersionId && item.manifestSha256 ? { platformVersionId: item.platformVersionId } : {}) });
   return { ...state, agentId: plan.agentId, agentName: plan.agentName, buildId: plan.buildId, bundleId: plan.bundleId,
     revision: plan.revision, runtime: plan.runtime, deploymentType: plan.deploymentType || 'Container', region: plan.region, environment: plan.environment,
     imageVersion: plan.image.version, imageDigest: plan.image.digest, resources: plan.resources,
@@ -90,14 +92,17 @@ export function ksxcDeploymentReceipt(detail, plan) {
   return managedRuntimeReceipt(detail, plan);
 }
 
-// KSXC chat uses the signed RunAgent Action. Server's observed deployment
-// version and canonical receipt are the readiness proof for this path.
-export function readyKsxcDeployment(detail, plan) {
-  const state = detail.DeploymentState;
+export function observedManagedDeployment(detail) {
+  const state = detail.DeploymentState, { runtime, manifest } = managedDeclaration(detail);
   if (state?.Ready !== true || typeof state.ObservedVersionId !== 'string' || !state.ObservedVersionId
-    || state.ObservedVersionId !== state.DesiredVersionId) return null;
-  const receipt = ksxcDeploymentReceipt(detail, plan);
-  return receipt && { platformVersionId: state.ObservedVersionId, manifestSha256: receipt.manifestSha256 };
+    || state.ObservedVersionId !== state.DesiredVersionId || runtime.ManifestFormat !== DSH_MANIFEST_FORMAT
+    || typeof manifest !== 'string' || sha256(manifest) !== runtime.ManifestSha256) return null;
+  return { platformVersionId: state.ObservedVersionId, manifestSha256: runtime.ManifestSha256 };
+}
+
+export function readyManagedDeployment(detail, plan) {
+  const observed = observedManagedDeployment(detail);
+  return observed && managedRuntimeReceipt(detail, plan) ? observed : null;
 }
 
 /**

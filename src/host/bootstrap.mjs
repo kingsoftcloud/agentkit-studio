@@ -10,12 +10,12 @@ import { loadConfiguredNativeSkills } from '../providers/native-skill-source.mjs
 import { nativeLocalToolContract } from '../native-tool-catalog.mjs';
 import { registerAuthoringTools } from '../authoring-tools.mjs';
 import { DshPresetAdmission, dshModelRoute, dshModelSelection } from '../agent-preset-admission.mjs';
-import { createStartupReconciler } from '../preset-recovery.mjs';
+import { createStartupReconciler, restoreCloudSessionPreset } from '../preset-recovery.mjs';
 import { bindPresetRegistry } from '../preset-registry-binding.mjs';
 import { mountRuntimeBridge, ownAsyncResource } from './runtime-bridge.mjs';
 import { createStudioServices } from './services/index.mjs';
 import { alignProfileProductPlugin } from './profile-plugin-alignment.mjs';
-import { applyDefaultBundles } from './default-bundles.mjs';
+import { applyDefaultBundles, DSH_DEFAULT_MODEL_NAMESPACE, hasSynchronizedDefaultModel } from './default-bundles.mjs';
 import { createPluginMarketIndexSource } from '../plugin-market.mjs';
 import { isRouteMindPluginActive } from './services/routemind-activation.mjs';
 import dshPin from '../../dsh-pin.json' with { type: 'json' };
@@ -33,6 +33,7 @@ import { boundSkillResources, loadBoundSkillDefinitions } from '../skill-binding
 import { createPromptPredictionHost } from '../prompt-prediction/host.mjs';
 import { createWorkspaceRoutedBuiltins } from '../providers/workspace-routed-builtins.mjs';
 import { requestNativeHostApproval } from '../providers/native-host-approval.mjs';
+import { mountDshStreamLoopGuard } from '../providers/dsh-stream-loop-guard.mjs';
 import { nativeCommandBackend } from '../providers/native-command-backend.mjs';
 import { sandboxRegistryName } from '../providers/sandbox-code-name.mjs';
 import { DSH_NODE_A2A_NAMES } from '../providers/dsh-node-builtin-catalog.mjs';
@@ -218,39 +219,40 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   // delay because a first-run install must never delay Host readiness.
   if (!managedRuntime && !portableRuntime) {
     const indexSource = createPluginMarketIndexSource({ getService: name => ctx.get(name) });
-    ctx.inject(['pluginManager'], pluginCtx => {
-      // The delay exists so a first-run install never blocks Host readiness. It
-      // must die with the fiber: a profile that unloads Studio inside the delay
-      // (the lifecycle acceptance loads and disposes the plugin in under a
-      // second) would otherwise align bundles after teardown, and enabling one
-      // subscribes `loader/volatile-update` on the still-running Host.
+    ctx.inject(['pluginManager', 'settings'], pluginCtx => {
+      // Model settings and bundle installation share the profile writer lock.
+      // Give the first model sync the lock before any background npm install.
       let disposed = false;
-      const timer = setTimeout(() => {
-        if (disposed) return;
-        void applyDefaultBundles({
-          manager: pluginCtx.get('pluginManager'), storeDir: studioStoreDir, version: dshPin.version,
-          env: runtimeEnv, log: message => console.log(message),
-          // Never rewrite a profile the person is still onboarding: the first-run
-          // form saves the same package.json and an on-demand install holds its
-          // writer lock. Unreadable configuration counts as configured so a
-          // transient read failure cannot suspend the alignment forever.
-          profileConfigured: () => configurationPromise.then(configuration => configuration.describe())
-            .then(state => state.modelConfigured === true, () => true),
-        }).then(result => {
-          if (!result.applied) return;
-          // With the index bundle enabled the profile still needs a source to
-          // show; the official market has no built-in one, so seed the bundled
-          // community index when the user configured none. Enabling a bundle can
-          // need a restart, in which case the next start seeds it.
-          return indexSource.ensureIndexSource().then(seeded => {
+      let timer, started = false;
+      const schedule = () => {
+        if (disposed || started || timer) return;
+        timer = setTimeout(async () => {
+          try {
+            const result = await applyDefaultBundles({
+              manager: pluginCtx.get('pluginManager'), storeDir: studioStoreDir, version: dshPin.version,
+              env: runtimeEnv, log: message => console.log(message),
+              profileConfigured: async () => {
+                const configuration = await (await configurationPromise).describe();
+                return !disposed && hasSynchronizedDefaultModel(configuration, pluginCtx.settings.describe({ redactSecrets: true }));
+              },
+            });
+            started = result.reason !== 'profile-not-configured';
+            if (disposed || !result.applied) return;
+            const seeded = await indexSource.ensureIndexSource();
             if (seeded.seeded) console.log(`[studio] added bundled plugin index source ${seeded.url}`);
             else if (seeded.reason !== 'already-configured') console.log(`[studio] plugin index source not seeded: ${seeded.reason}`);
-          });
-        }).catch(error => {
-          console.warn('[studio] default bundle alignment skipped', { message: error instanceof Error ? error.message : String(error) });
-        });
-      }, 3000);
-      timer.unref?.();
+          } catch (error) {
+            console.warn('[studio] default bundle alignment skipped', { message: error instanceof Error ? error.message : String(error) });
+          } finally {
+            timer = undefined;
+          }
+        }, 3000);
+        timer.unref?.();
+      };
+      pluginCtx.on('settings/document-updated', namespace => {
+        if (namespace === DSH_DEFAULT_MODEL_NAMESPACE) schedule();
+      });
+      schedule();
       pluginCtx.effect(() => () => {
         disposed = true;
         clearTimeout(timer);
@@ -316,6 +318,8 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
       routeMindGateway: routeMindConfig })));
   let routeMindProxy;
   if (!managedRuntime && !portableRuntime) {
+    const { mountDshResponsesProxy } = await import('./services/dsh-responses-proxy.mjs');
+    await mountDshResponsesProxy(ctx);
     const { createAuthenticatedModelProxy } = await import('../providers/codex-model-proxy.mjs');
     routeMindProxy = await createAuthenticatedModelProxy({
       profileFor: async () => ({}),
@@ -481,13 +485,42 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     observability: await studioObservabilityPromise,
   });
   ctx.effect(() => bridge.setAdapter(dshRuntimeAdapter), 'agentkit-studio: runtime transport registration');
-  const routeDshRuntime = (options, next) => routeRuntime(options, next, bridge, request => hostCompatibility.isAgentLoopRequest(request));
+  const { createCloudChatReadiness } = await import('./services/cloud-chat.mjs');
+  const { createDshTurnObservation } = await import('./services/dsh-turn-observation.mjs');
+  const desktopConversation = !managedRuntime && !portableRuntime;
+  const turnObservation = desktopConversation ? createDshTurnObservation({
+    observability: await studioObservabilityPromise, cloudAgentIdForSession: sessionId => cloudChat?.cloudAgentIdForSession(sessionId),
+  }) : undefined;
+  let presetAdmission;
+  const restorePreset = presetId => restoreCloudSessionPreset(presetId, presetAdmission);
+  const cloudChat = desktopConversation ? createCloudChatReadiness({
+    registry: () => ctx.get('agentPresets'), sessions: () => ctx.get('sessions'),
+    sessionQuery: () => ctx.get('sessionQuery'), agents: () => ctx.get('agents'),
+    deploymentAgents, serverClient: () => serverClientPromise, compatible: () => hostCompatibility.require('agent-presets'),
+    restorePreset, onFailure: turnObservation.failure,
+  }) : undefined;
+  if (cloudChat) ctx.on('agent/pre-step', cloudChat.beforeStep, { global: true, prepend: true });
+  if (turnObservation) {
+    ctx.on('session/event', turnObservation.onSessionEvent, { global: true });
+    ctx.on('session/disposed', turnObservation.release, { global: true });
+    ctx.effect(() => turnObservation.flush, 'agentkit-studio: finish conversation traces');
+  }
+  const routeDshRuntime = (options, next) => routeRuntime(options, next, bridge, request =>
+    hostCompatibility.inspect().features['agent-presets'].available && hostCompatibility.isAgentLoopRequest(request),
+    { cloudAgentIdForSession: cloudChat?.cloudAgentIdForSession, turnObservation });
   ctx.on('llm/stream', routeDshRuntime);
   ctx.on('llm/stream', (options, next) => routeHarnessCompaction(options, next, {
     resolveSession: id => ctx.get('sessions')?.get(id),
     resolveProfile: (workspace, model) => starHarness?.summaryProfile(workspace, model),
     stream: request => ctx.get('llm').stream(request),
   }), { prepend: true });
+  mountDshStreamLoopGuard(ctx, { env: runtimeEnv, isEligible(request) {
+    if (!hostCompatibility.inspect().features['agent-presets'].available || !hostCompatibility.isAgentLoopRequest(request)) return false;
+    const route = bridge.getRoute(request.sessionId);
+    if (route) return route.local && route.runtime === 'dsh-native' && route.nativeTools;
+    const session = ctx.get('sessions')?.get(request.sessionId);
+    return Boolean(session && (session.header.agentPreset ?? 'standard') === 'standard');
+  } });
   const { createBoundResourceToolExecutor } = await import('./services/resource-tools.mjs');
   ctx.effect(() => bridge.setResourceToolExecutor(createBoundResourceToolExecutor({
     agents: agentStorePromise, builds: studioBuildPromise, resources: resourceAdaptersPromise,
@@ -506,7 +539,9 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     if (ksxc) llmCtx.effect(() => llmCtx.llm.registerAdapter(['ksxc'], ksxc.modelAccess
       ? createKsxcDesktopModelAdapter({ LlmAdapter, modelAccess: ksxc.modelAccess, hostAnchor })
       : createKsxcModelAdapter({ adapter: dshRuntimeAdapter, runtime: ksxc.runtime })), 'agentkit-studio: KSXC model route');
-    llmCtx.effect(() => llmCtx.llm.registerAdapter([CLOUD_PROVIDER], createDeploymentModelAdapter({ agents: async () => (await deployments()).agents, runtime: dshRuntimeAdapter })), 'agentkit-studio: frozen cloud models');
+    llmCtx.effect(() => llmCtx.llm.registerAdapter([CLOUD_PROVIDER], createDeploymentModelAdapter({
+      agents: async () => (await deployments()).agents, runtime: dshRuntimeAdapter, managedDefault: desktopConversation,
+    })), 'agentkit-studio: cloud models');
     const serviceModels = () => [
       ...nativeEngineRuntime.serviceModels,
       ...(managedRuntime?.harnessModelSelection ? [managedRuntime.harnessModelSelection.model] : []),
@@ -628,7 +663,6 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   } catch (error) {
     console.warn('[agentkit-studio] model credential sync skipped:', error?.message || error);
   }
-  let presetAdmission;
   // DSH restores a Session's selected preset before the browser can issue a
   // fresh agents/ensure-preset RPC, and honors session.create calls carrying
   // an inherited agentPreset. Startup reconciliation therefore re-registers
@@ -799,6 +833,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     publishAdmission: admission => { presetAdmission = admission; },
     reconcile: async admission => { await reconciler.run(admission); await studioTeams.restore(admission); },
   });
+  ctx.on('api-session/restore-agent-preset', restorePreset);
   const { startFrozenBuildRuntime } = await import('../frozen-build-runtime.mjs');
   const bindRuntime = () => bindFrozenRuntime(ctx, {
     // The portable profile delays native schedule restoration until frozen
@@ -836,7 +871,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     ...services, ...templateServices, studioTeams, teamTemplates, models, syncModelCredential, hostCompatibility, cloudExecutionModes,
     describeGlobalModelCredential: options => describeGlobalModelCredential({ ...options, env: runtimeEnv }),
     listCodexAgentModels, codexModels, portableBundles, getAdmission: () => presetAdmission,
-    getDshA2aControls: dshA2aControls, starHarness, ksxc, ksxcAuthDrafts,
+    getDshA2aControls: dshA2aControls, starHarness, ksxc, ksxcAuthDrafts, cloudChat,
   });
   const dispatch = createControlPlaneDispatcher({ bridge, serverClientPromise, routes });
   await registerControlPlaneRoutes(ctx, { ...services, models, dispatch });

@@ -155,6 +155,7 @@ export function boundMemoryWritePolicy(record, input) {
   if (!memoryWriteEnabled(record, binding, input)) return null;
   const resource = binding.config.binding.resource;
   return { resourceId: String(resource.id || resource.resourceId || ''),
+    ...(resource.ksmem_scene_id ? { sceneId: String(resource.ksmem_scene_id) } : {}),
     mode: String(record?.spec?.memory?.write?.mode || 'candidate').trim().toLowerCase(), flush: explicitMemoryIntent(input) };
 }
 
@@ -173,12 +174,14 @@ export async function writeBoundMemory({ binding, resourceAdapter, input, assist
   if (!binding || typeof resourceAdapter?.writeMemory !== 'function') return { accepted: false, reason: 'adapter_unavailable' };
   const resource = binding.config?.binding?.resource || {};
   const resourceId = resource.id || resource.resourceId;
+  const sceneId = resource.ksmem_scene_id || '';
   return checkedResource({ kind: 'memory-instance', resourceId, action: 'write', agent, onResource }, () => resourceAdapter.writeMemory(resourceId, userId || 'studio-anonymous', [
     { role: 'user', content: input },
     { role: 'assistant', content: assistantText },
   ], memoryRuntimeOptions({ base: {
     sessionId: String(sessionId || ''),
     agentId: String(agentId || ''),
+    ...(sceneId ? { sceneId } : {}),
     // AICP extracts ordinary turn syncs asynchronously. A direct "请记住"
     // request is an explicit fact-save operation and may flush this session;
     // candidate writes keep the cheaper queued path.
@@ -220,10 +223,10 @@ export async function prepareLocalResourceContext({ record, input, resourceAdapt
   const toolsOnly = resourceMode === 'tools-only';
   const bindings = toolsOnly ? (record?.spec?.bindings || record?.bindings || {}) : promptOnly ? {} : record?.spec?.bindings || record?.bindings || {};
   const skillResources = boundSkillResources(bindings);
-  const knowledge = bindings.plugins?.find(item => item?.config?.binding?.resource?.kind === 'knowledge-base');
+  const knowledgeBindings = (bindings.plugins || []).filter(item => item?.config?.binding?.resource?.kind === 'knowledge-base');
   const memory = record?.spec?.memory?.enabled === false ? null : memoryBinding(bindings);
   const toolIds = boundToolIds(bindings.tools);
-  if ((skillResources.length || knowledge || memory || (Array.isArray(bindings.mcpServers) && bindings.mcpServers.length)) && !resourceAdapter) {
+  if ((skillResources.length || knowledgeBindings.length || memory || (Array.isArray(bindings.mcpServers) && bindings.mcpServers.length)) && !resourceAdapter) {
     throw new LocalRuntimeError('RESOURCE_ADAPTER_MISSING', '该 Agent 绑定了资源，但本地资源适配器未启用');
   }
   if (toolIds.length && !toolAdapter) {
@@ -240,11 +243,15 @@ export async function prepareLocalResourceContext({ record, input, resourceAdapt
       ? `Skill ${value.name || ''}:\n${formatSkillContext(value, { indexOnly: record?.spec?.runtime?.type === 'codex' })}`
       : `\n\n${formatSkillContext(value, { limit: 24000, indexOnly: record?.spec?.runtime?.type === 'codex' })}`).join('\n\n');
   }
-  if (!toolsOnly && knowledge) {
-    const resourceId = knowledge.config.binding.resource.id || knowledge.config.binding.resource.resourceId;
-    const hits = await checkedResource({ kind: 'knowledge-base', resourceId, action: 'search', agent, onResource }, () => resourceAdapter.searchKnowledge(resourceId, input));
+  if (!toolsOnly && knowledgeBindings.length) {
+    const allHits = [];
+    for (const kb of knowledgeBindings) {
+      const resourceId = kb.config.binding.resource.id || kb.config.binding.resource.resourceId;
+      const hits = await checkedResource({ kind: 'knowledge-base', resourceId, action: 'search', agent, onResource }, () => resourceAdapter.searchKnowledge(resourceId, input));
+      if (Array.isArray(hits)) allHits.push(...hits);
+    }
     resourceContext += '\n\nKnowledge binding contract: 当前 Agent 已绑定知识库，Host 已按当前问题检索该知识库。下面的 Knowledge 是实际检索片段，与长期 Memory 和 MCP 专题目录无关；不能因 MCP 专题为空就声称知识库未绑定。只引用实际片段，没有命中不等于没有绑定。\n';
-    resourceContext += (hits || []).map(hit => {
+    resourceContext += allHits.map(hit => {
       const segment = hit?.Segment || hit?.segment || hit;
       const content = extractText(segment);
       const title = segment?.Document?.Name || segment?.document?.name || '';
@@ -252,11 +259,13 @@ export async function prepareLocalResourceContext({ record, input, resourceAdapt
     }).filter(Boolean).join('\n');
   }
   if (!toolsOnly && memory && record?.spec?.memory?.recall?.enabled !== false) {
-    const resourceId = memory.config.binding.resource.id || memory.config.binding.resource.resourceId;
+    const resource = memory.config.binding.resource;
+    const resourceId = resource.id || resource.resourceId;
+    const sceneId = resource.ksmem_scene_id || '';
     if (typeof resourceAdapter.searchMemory !== 'function') throw new LocalRuntimeError('MEMORY_ADAPTER_MISSING', '记忆库适配器未启用');
     const memoryContract = record?.spec?.memory?.contract;
     const hits = await checkedResource({ kind: 'memory-instance', resourceId, action: 'recall', agent, onResource }, () => resourceAdapter.searchMemory(resourceId, input, userId,
-      memoryRuntimeOptions({ base: { agentId }, memoryContract,
+      memoryRuntimeOptions({ base: { agentId, ...(sceneId ? { sceneId } : {}) }, memoryContract,
         memoryDomain: record?.metadata?.local === true ? 'local' : 'cloud',
         profileId: record?.metadata?.profileId || userId })));
     resourceContext += '\n\nMemory binding contract: 当前 Agent 绑定了长期记忆库，下文的 Memory 召回及后续写入由 Host 管理，与上面的 Knowledge 检索片段和 MCP 专题目录分开，不需要模型调用独立记忆工具。';
@@ -396,7 +405,8 @@ function envelope(runId, sessionId, item) {
 
 export function createLocalConversationHandler({ agentStore, buildStore, modelService, resourceAdapter, observability, fetchImpl = fetch, modelIdleTimeoutMs = 180000, onReasoningFallback = logReasoningFallback } = {}) {
 
-  return async function handle(request, response, { signal, toolAdapter, agent, runtimeRecord } = {}) {
+  return async function handle(request, response, { signal, toolAdapter, agent, runtimeRecord, studioTurn } = {}) {
+    const traceStore = studioTurn || observability;
     let body = '';
     for await (const chunk of request) body += chunk;
     if (Buffer.byteLength(body) > 32 * 1024 * 1024) { response.writeHead(413); response.end('request too large'); return; }
@@ -463,7 +473,7 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
     }
 
     const runId = `run_local_${randomUUID()}`;
-    const reportRun = startDesktopRun('studio-local', runId);
+    const reportRun = studioTurn?.reportsLocalRun ? undefined : startDesktopRun('studio-local', runId);
     const traceEvents = [];
     let seq = 0;
     const noteTrace = (eventType, payload = {}) => traceEvents.push({ event_type: eventType, at: new Date().toISOString(), run_id: runId, payload });
@@ -527,6 +537,7 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
     noteTrace('turn.input', { chars: input.length });
     send({ kind: 'assistant_text', lifecycle: 'running', payload: { text: '' } });
 
+    let usage;
     try {
       const model = createGatewayModel({ profile, reasoningEffort: parsed.reasoningEffort, fetchImpl, signal, modelIdleTimeoutMs, onReasoningFallback });
       // One model response for the DSH Host. Agent/tool loops are not implemented here.
@@ -536,6 +547,7 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
         if (chunk.type === 'reasoning') { reasoning += chunk.text; send({ kind: 'assistant_reasoning', lifecycle: 'running', payload: { operation: 'append', text: chunk.text } }); }
         if (chunk.type === 'tool_calls') calls = chunk.calls;
         if (chunk.type === 'usage') {
+          usage = chunk.usage;
           noteTrace('model.usage', { source: 'chat-completions', usage: chunk.usage });
           send({ kind: 'usage', lifecycle: 'completed', payload: { usage: chunk.usage } });
         }
@@ -546,6 +558,7 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
           callId: call.id, name: call.name, arguments: call.arguments, protocol: 'dsh',
         } });
         send({ kind: 'progress', lifecycle: 'completed', payload: { status: 'tool_calls' } });
+        reportRun?.('completed', { usage });
         response.end('data: [DONE]\n\n'); return;
       }
       if (reasoning) send({ kind: 'assistant_reasoning', lifecycle: 'completed', payload: { text: reasoning } });
@@ -564,14 +577,14 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
         }
       }
       send({ kind: 'progress', lifecycle: 'completed', payload: { status: 'completed' } });
-      reportRun?.('completed', { usage: traceEvents.findLast(item => item.event_type === 'model.usage')?.payload.usage });
-      await observability?.syncTrace({ traceId: runId, sessionId: String(parsed.sessionId || ''), agentId, agentName, status: 'completed', events: [...traceEvents, { event_type: 'run.completed', at: new Date().toISOString(), run_id: runId }] }).catch(error => console.warn('[local-runtime] trace sync failed:', error?.message || error));
+      reportRun?.('completed', { usage });
+      await traceStore?.syncTrace({ traceId: runId, sessionId: String(parsed.sessionId || ''), agentId, agentName, status: 'completed', events: [...traceEvents, { event_type: 'run.completed', at: new Date().toISOString(), run_id: runId }] }).catch(error => console.warn('[local-runtime] trace sync failed:', error?.message || error));
       response.write(`data: ${JSON.stringify({ runId, runtimeEvent: { event_type: 'run.completed' } })}\n\n`);
       response.end('data: [DONE]\n\n');
     } catch (error) {
       if (signal?.aborted || error?.code === 'REQUEST_CANCELLED' || error?.name === 'AbortError') {
-        reportRun?.('canceled');
-        await observability?.syncTrace({ traceId: runId, sessionId: String(parsed.sessionId || ''), agentId, agentName, status: 'canceled', events: [...traceEvents, { event_type: 'run.canceled', at: new Date().toISOString(), run_id: runId, payload: { reason: 'client disconnected' } }] }).catch(traceError => console.warn('[local-runtime] trace sync failed:', traceError?.message || traceError));
+        reportRun?.('canceled', { usage });
+        await traceStore?.syncTrace({ traceId: runId, sessionId: String(parsed.sessionId || ''), agentId, agentName, status: 'canceled', events: [...traceEvents, { event_type: 'run.canceled', at: new Date().toISOString(), run_id: runId, payload: { reason: 'client disconnected' } }] }).catch(traceError => console.warn('[local-runtime] trace sync failed:', traceError?.message || traceError));
         if (!response.writableEnded && !response.destroyed) response.end('data: [DONE]\n\n');
         return;
       }
@@ -580,8 +593,8 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
         message: String(error?.message || error).slice(0, 300),
         ...(error?.details && typeof error.details === 'object' ? { details: error.details } : {}),
       } });
-      reportRun?.('failed', { error });
-      await observability?.syncTrace({ traceId: runId, sessionId: String(parsed.sessionId || ''), agentId, agentName, status: 'failed', events: [...traceEvents, { event_type: 'run.failed', at: new Date().toISOString(), run_id: runId, payload: { code: runErrorCode(error) } }] }).catch(traceError => console.warn('[local-runtime] trace sync failed:', traceError?.message || traceError));
+      reportRun?.('failed', { usage, error });
+      await traceStore?.syncTrace({ traceId: runId, sessionId: String(parsed.sessionId || ''), agentId, agentName, status: 'failed', events: [...traceEvents, { event_type: 'run.failed', at: new Date().toISOString(), run_id: runId, payload: { code: runErrorCode(error) } }] }).catch(traceError => console.warn('[local-runtime] trace sync failed:', traceError?.message || traceError));
       response.write(`data: ${JSON.stringify({ runId, runtimeEvent: { event_type: 'run.failed' } })}\n\n`);
       response.end('data: [DONE]\n\n');
     }

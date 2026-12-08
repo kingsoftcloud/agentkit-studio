@@ -1,4 +1,5 @@
 const STORAGE_KEY = 'agentkit-studio:conversation-agent';
+export { cloudAgentIdFromSessionPreset } from '../../cloud-chat-contract.mjs';
 
 /** Match durable preset identity; display storage never overrides execution. */
 export function agentFromSessionPreset(presetId, agents) {
@@ -10,12 +11,6 @@ export function agentFromSessionPreset(presetId, agents) {
     return presetId.startsWith(`agentkit-studio-agent-${encoded}-r`);
   });
   return agent?.metadata?.id || agent?.id || null;
-}
-
-export function cloudAgentIdFromSessionPreset(presetId) {
-  if (typeof presetId !== 'string') return null;
-  const match = /^agentkit-studio-agent-(ar-(?!local-)[A-Za-z0-9_-]+?)-r[1-9]\d*(?:-|_|$)/.exec(presetId);
-  return match?.[1] ?? null;
 }
 
 export function createConversationAgentState({

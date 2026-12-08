@@ -69,8 +69,15 @@ test('a catalog without capabilities displays unknown and retains the last known
   assert.deepEqual(view.values.modelProfiles[0].input, ['text', 'image']);
 });
 
-test('changing the model drops its previous image capability until the new model is discovered', async () => {
-  const view = ui([{ id: 'vision', input: ['text', 'image'] }, { id: 'text', input: ['text'] }], ['text', 'image']);
+test('saving a new model uses the catalog protocol without probing', async () => {
+  const probes = [];
+  const view = ui([{ id: 'vision', input: ['text', 'image'] }, { id: 'text', input: ['text'], protocol: 'anthropic-messages' }], ['text', 'image'],
+    { protocol: 'openai-chat' }, {
+      probeModelWire: async request => {
+        probes.push(request);
+        return { items: [{ modelName: 'text', wire: 'anthropic-messages' }] };
+      },
+    });
   await view.settle();
   view.nodes().find(node => node.type === 'input' && node.props.value === 'vision').props.onChange({ target: { value: 'text' } });
   await view.settle();
@@ -79,6 +86,34 @@ test('changing the model drops its previous image capability until the new model
   await view.settle();
   assert.deepEqual(view.values.modelProfiles[0].input, ['text']);
   assert.deepEqual(view.applied().profiles[0].input, ['text']);
+  assert.deepEqual(probes, []);
+  assert.equal(view.values.modelProfiles[0].protocol, 'anthropic-messages');
+  assert.equal(view.applied().profiles[0].protocol, 'anthropic-messages');
+});
+
+test('manual protocol selection survives a rate limited diagnostic and overrides the catalog', async () => {
+  const probes = [];
+  const view = ui({ id: 'vision', input: ['text'], protocol: 'openai-responses' }, ['text'], {}, {
+    probeModelWire: async request => {
+      probes.push(request);
+      return { wire: 'unknown', reason: 'rate_limit' };
+    },
+  });
+  await view.settle();
+  const button = view.nodes().find(node => node.props['data-wire-probe-button']);
+  button.props.onClick();
+  await view.settle();
+  assert.equal(probes.length, 1);
+  assert.match(view.text(), /网关限流（HTTP 429）/);
+  assert.equal(view.values.modelProfiles[0].protocol, undefined);
+  const select = view.nodes().find(node => node.props['aria-label'] === '模型 API 协议');
+  select.props.onChange({ target: { value: 'anthropic-messages' } });
+  await view.settle();
+  await view.save();
+  await view.settle();
+  assert.equal(probes.length, 1);
+  assert.equal(view.values.modelProfiles[0].protocol, 'anthropic-messages');
+  assert.equal(view.applied().profiles[0].protocol, 'anthropic-messages');
 });
 
 test('saving the model form preserves Native thinking, protocol and resource limits through both projections', async () => {

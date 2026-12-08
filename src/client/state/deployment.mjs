@@ -4,6 +4,14 @@ export const DEPLOYMENT_POLL_STATES = new Set(['UPDATING', 'UPDATE_UNKNOWN', 'PR
 
 export const DEPLOYMENT_ATTENTION_STATES = new Set(['CREATE_UNKNOWN', 'UPLOAD_UNKNOWN', 'UPDATE_UNKNOWN', 'DELETE_UNKNOWN', 'ACTION_REQUIRED', 'FAILED', 'TOKEN_PENDING']);
 
+export function deploymentEnvironmentLabel(environment) {
+  if (environment === 'pre-online') return '预发环境';
+  if (environment === 'online') return '线上环境';
+  return environment || '';
+}
+
+export const deploymentLocationLabel = ({ environment, region }) => [deploymentEnvironmentLabel(environment), region].filter(Boolean).join(' · ');
+
 export function deliveryDate(value) {
   const date = new Date(value);
   return value && Number.isFinite(date.getTime()) ? date.toLocaleString(undefined, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
