@@ -13,9 +13,8 @@
  * `--check` compares against a live models.dev fetch, so it is a maintenance
  * tool, not a pull-request gate: models.dev publishes continuously and the
  * comparison flips red on its own schedule, failing unrelated pull requests.
- * `.github/workflows/model-catalog.yml` refreshes the catalog daily and opens
- * the update as its own pull request; run this script by hand only when
- * resolving that pull request.
+ * `.github/workflows/model-catalog.yml` refreshes the catalog weekly or on
+ * demand and opens changed, validated snapshots as their own pull requests.
  */
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { buildCapabilityCatalog } from '../src/model-catalog-data/build.mjs';
