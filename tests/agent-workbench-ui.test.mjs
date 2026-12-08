@@ -19,7 +19,7 @@ const cloud = target => ({ metadata: { id: target.cloudAgentId, name: '云端工
   spec: { runtime: { type: 'codex' } }, deployment: { observedVersionId: 'v-observed' } });
 const frozen = { metadata: { id: localId, revision: 2 }, spec: { instructions: { system: '冻结版本文本' } } };
 
-function harness(initialAgent, agentWorkbench, extraProps) {
+function harness(initialAgent, agentWorkbench, extraProps, extraRemote) {
   const state = [];
   const effects = [];
   const pendingEffects = [];
@@ -49,7 +49,7 @@ function harness(initialAgent, agentWorkbench, extraProps) {
     ui: { React: { createElement, useEffect, useMemo: factory => factory(), useRef: value => useState({ current: value })[0], useState }, EmptyState: 'empty', Pill: 'pill', StudioSubnav: 'nav', StudioPageTabs: 'tabs',
       DeliveryPage: 'delivery', ObservabilityPage: 'observability', AutomationPage: 'automation', EvaluationPage: 'evaluation',
       ChannelsPage: 'channels', ResourceDialog: 'dialog', RUNTIME_LABELS: {}, DEPLOYMENT_LABELS: {} },
-    window: {}, hostRemote: { agentWorkbench },
+    window: {}, hostRemote: { agentWorkbench, ...extraRemote },
     actions: { bindAgent: async args => calls.bound.push(args) },
   });
   async function settle() {
@@ -74,6 +74,27 @@ function harness(initialAgent, agentWorkbench, extraProps) {
   const find = type => nodes().find(node => node.type === type);
   return { settle, nodes, text, button, selector, calls, find, changeView: value => find('nav').props.onChange(value), changeTab: value => find('tabs').props.onChange(value) };
 }
+
+test('cloud workbench reconciles a managed rollback after leaving the deployment records', async () => {
+  let target = { ...targetB, deploymentType: 'ManagedRuntime', state: 'UPDATING' };
+  const refreshed = [];
+  let finish;
+  const ui = harness(local, async () => ({
+    localAgent: local, cloudAgent: cloud(target), cloudStatus: 'available', selectedDeploymentId: target.id, deployments: [target],
+  }), {}, { refreshDeployment: id => new Promise(resolve => {
+    refreshed.push(id);
+    finish = () => { target = { ...target, state: 'READY' }; resolve(target); };
+  }) });
+  await ui.settle();
+  ui.changeView('cloud');
+  await ui.settle();
+  assert.deepEqual(refreshed, [target.id]);
+  assert.equal(ui.button('对话 · 云端 Agent').props.disabled, true);
+  finish();
+  await new Promise(resolve => setImmediate(resolve));
+  await ui.settle();
+  assert.equal(ui.button('对话 · 云端 Agent').props.disabled, false);
+});
 
 test('local workbench routes draft editing, chat, deployment and observation through the same Agent', async () => {
   const ui = harness(local, async () => ({ localAgent: local, deployments: [], cloudStatus: 'not-linked' }));

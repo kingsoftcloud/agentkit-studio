@@ -61,7 +61,7 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       const preference = local.spec.studioDeployment;
       resource = defaultResources(preference && { cpu: preference.cpu, memoryGiB: preference.memoryGiB });
     }
-    const { catalog, image } = await images.resolve(runtime, pinnedReleaseId);
+    const { catalog, image } = await images.resolve(runtime, pinnedReleaseId, { managed: true, signal });
     if (!deploymentId) admitDeploymentStorage(resource, catalog, runtime);
     const existingBuild = await successfulBuild(agentId, revision);
     const definition = existingBuild ? await build.resolve(agentId, existingBuild.id) : local;

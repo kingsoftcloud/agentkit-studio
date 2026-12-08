@@ -321,8 +321,16 @@ tr:is(:hover,:focus-within) .ak-agent-name-line > button[aria-label] { opacity: 
 .ak-agent-form-workbench .af-runtime-option small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ak-agent-form-workbench .af-runtime-option[aria-checked="true"] small { color: var(--agent-caption); }
 .ak-agent-form-workbench .af-config-panel { padding: 0; border: 0; background: transparent; }
-.ak-agent-model-credentials { display: flex; align-items: center; justify-content: space-between; gap: 5px; min-height: 32px; flex-wrap: wrap; }
+.ak-agent-field-head, .ak-agent-field-actions, .ak-agent-model-credentials {
+  display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap;
+}
+.ak-agent-field-head { justify-content: space-between; min-height: 28px; }
+.ak-agent-field-head .af-field-label { margin: 0; }
+.ak-agent-field-actions .af-btn { min-height: 24px; padding: 0 4px; }
+.ak-agent-external-link { display: inline-flex; align-items: center; gap: 4px; color: var(--agent-blue-text); font-size: 12px; }
+.ak-agent-model-credentials { justify-content: flex-end; }
 .ak-agent-model-credentials > span { color: var(--agent-caption); font-size: 12px; }
+.ak-agent-resource-entry .af-select { width: 100%; min-width: 0; }
 .ak-agent-model-picker { position: relative; }
 .ak-agent-model-picker > .ak-agent-icon { position: absolute; inset: 8px auto auto 10px; pointer-events: none; }
 .ak-agent-model-picker:has(.ak-agent-icon) > .af-select { padding-inline-start: 32px; }

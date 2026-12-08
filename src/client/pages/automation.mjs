@@ -209,6 +209,16 @@ export function createAutomationPage({
           const selected = form.deliveryMode === 'channel' ? form.deliveryTarget : null;
           const before = editingTask?.deliveryTarget;
           if (!editingTask || selected?.channelConfigId !== before?.channelConfigId || selected?.bindingId !== before?.bindingId) payload.deliveryTarget = selected;
+          if (editingTask) {
+            payload.baseTask = editingTask;
+            delete payload.enabled;
+            // Editing the prompt should keep the current calendar and its anchor.
+            const timing = editingTask.schedule;
+            if (timing?.kind === schedule.kind
+              && (schedule.kind === 'interval' ? (timing.everySeconds ?? timing.every_seconds) === schedule.everySeconds
+                : schedule.kind === 'cron' ? timing.expression === schedule.expression
+                  : new Date(timing.at).getTime() === new Date(schedule.at).getTime())) delete payload.schedule;
+          }
         }
         if (editingTask) {
           await hostRemote.updateSchedule(form.agentId, editingTask.taskId, payload, cloudScope);
@@ -249,13 +259,15 @@ export function createAutomationPage({
       if (!scopeIsCurrent() || !targetAgent) return;
       setBusyTask(task.taskId); setError(''); setMessage('');
       try {
-        await hostRemote.updateSchedule(targetAgent, task.taskId, {
+        const enabled = task.enabled === false;
+        const patch = cloudScope ? { enabled, expectedRevision: task.revision, baseTask: task } : {
           displayName: task.displayName || task.taskId,
           prompt: task?.command?.payload?.content || '',
           schedule: task.schedule,
-          enabled: task.enabled === false, expectedRevision: task.revision,
+          enabled, expectedRevision: task.revision,
           continuity: task.continuity || 'new_session',
-        }, cloudScope);
+        };
+        await hostRemote.updateSchedule(targetAgent, task.taskId, patch, cloudScope);
         if (!scopeIsCurrent()) return;
         setMessage(task.enabled === false ? '自动化已启用。' : '自动化已暂停。');
         await load();

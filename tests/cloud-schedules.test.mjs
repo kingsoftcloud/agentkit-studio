@@ -37,6 +37,19 @@ test('cloud lifecycle projects Server tasks, scope and revision without using a 
   assert.equal(rows.items[0].state, 'succeeded');
 });
 
+test('scheduled execution can advance the revision without overwriting concurrent configuration changes', async () => {
+  const { service, task, writes } = setup();
+  const owner = { agentId: 'ar-cloud', taskId: 'task-1' };
+  const baseTask = (await service.execute('get', owner));
+  task.Revision++;
+  await service.execute('update', { ...owner, patch: { prompt: '新的提示词', expectedRevision: baseTask.revision, baseTask } });
+  assert.deepEqual(writes.at(-1), ['update', 'task-1', { Prompt: '新的提示词', ExpectedRevision: task.Revision }]);
+  task.Prompt = '另一个窗口修改的提示词';
+  await assert.rejects(service.execute('update', { ...owner, patch: { enabled: false, expectedRevision: baseTask.revision, baseTask } }),
+    { code: 'CLOUD_SCHEDULE_REVISION_CONFLICT' });
+  assert.equal(writes.length, 1);
+});
+
 test('legacy scheduler and disabled cloud service cannot silently create or run Studio tasks', async () => {
   const { service, writes, availability } = setup();
   availability.RuntimeContracts = ['AgentKernel/v1'];

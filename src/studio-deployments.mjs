@@ -233,7 +233,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       definition = frozen;
       manifest = await managedManifestSnapshot(frozen, models);
     }
-    const { catalog, image } = await images.resolve(runtime, input.releaseId);
+    const { catalog, image } = await images.resolve(runtime, input.releaseId, { managed });
     const identity = await client.inspectIdentity(), { values } = await configuration.resolve();
     if (identity.kind !== 'subaccount') throw portableError('CLOUD_SUBACCOUNT_REQUIRED', '部署需要已核验的子账号 AK/SK，请在设置中更新云端凭证；不会使用主账号创建资源');
     // Match AgentEngine's account-scoped storage rule, using IAM-verified

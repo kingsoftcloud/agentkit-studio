@@ -180,6 +180,26 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       tab: 'delivery', agentId: localId, section: 'build', ...(currentIntent || {}),
     }), [localId, currentIntent]);
     const targetId = target?.id;
+    const pendingManagedRollout = target?.deploymentType === 'ManagedRuntime'
+      && ['UPDATING', 'UPDATE_UNKNOWN'].includes(target.state);
+    const showingDeploymentRecords = tab === 'versions' && versionTab === 'deployments';
+    useEffect(() => {
+      if (view !== 'cloud' || !targetId || !pendingManagedRollout || showingDeploymentRecords || !hostRemote.refreshDeployment) return;
+      let stopped = false, timer;
+      const poll = async () => {
+        if (!window?.document?.hidden) {
+          const refreshed = await hostRemote.refreshDeployment(targetId).catch(() => null);
+          if (stopped) return;
+          if (refreshed && !['UPDATING', 'UPDATE_UNKNOWN'].includes(refreshed.state)) {
+            setRetry(value => value + 1);
+            return;
+          }
+        }
+        timer = setTimeout(poll, 5000);
+      };
+      void poll();
+      return () => { stopped = true; clearTimeout(timer); };
+    }, [view, targetId, pendingManagedRollout, showingDeploymentRecords]);
     const ownerId = target?.agentId;
     const deployedBuildId = target?.buildId;
     const scopedRollback = rollbackRequest?.deploymentId === targetId && rollbackRequest?.cloudAgentId === cloudId ? rollbackRequest : null;
@@ -430,7 +450,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
         target || cloud ? Section({ title: '云端状态', meta: cloudStatus, className: 'ak-workbench-card ak-workbench-version-summary' }, cloudFacts) : cloudEmpty);
     }
 
-    const canChat = view === 'local' ? localId : cloudId && cloud?.deployment?.available !== false;
+    const canChat = view === 'local' ? localId : cloudId && !pendingManagedRollout && cloud?.deployment?.available !== false;
     const verifiedCloudStatus = error || pending ? 'unknown' : detail?.cloudStatus;
     const cloudState = agentPublicationStatus({ cloudAgent: cloud, deployments: targets, cloudStatus: verifiedCloudStatus });
     const localState = localPublicationStatus(local, targets, verifiedCloudStatus);

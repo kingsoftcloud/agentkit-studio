@@ -17,6 +17,27 @@ test('gateway model catalog supports all pages and case insensitive search', asy
   assert.deepEqual((await listStudioResources({ models, query: { kind: 'model', query: 'gLm' } })).items.map(item => item.resourceId), ['model-63']);
 });
 
+test('the StarFlow model catalogue identifies the owning connection without returning credentials', async () => {
+  const models = {
+    settings: async () => ({ modelProfiles: [
+      { id: 'profile-a', provider: 'ksyun', modelName: 'shared-model', connectionId: 'star-a', connectionName: '团队 A',
+        apiKey: 'private-fixture', credentialName: 'STAR_A_SECRET', default: true },
+      { id: 'profile-b', provider: 'ksyun', modelName: 'shared-model', connectionId: 'star-b', connectionName: '团队 B' },
+      { id: 'other', provider: 'openai-compatible', modelName: 'other-model' },
+    ] }),
+    catalog: async () => ({ items: [{ id: 'gateway-model' }] }),
+  };
+  const { items } = await listStudioResources({ models, query: { kind: 'model' } });
+  const contract = id => items.find(item => item.resourceId === id)?.contract;
+  assert.deepEqual(contract('profile-a'), {
+    model: 'shared-model', profileId: 'profile-a', provider: 'ksyun', connectionId: 'star-a', connectionName: '团队 A',
+  });
+  assert.equal(contract('profile-b').connectionId, 'star-b');
+  assert.equal(contract('gateway-model').connectionId, 'star-a');
+  assert.equal(contract('other').connectionId, undefined);
+  assert.doesNotMatch(JSON.stringify(items), /private-fixture|STAR_A_SECRET/);
+});
+
 test('merged MCP pages include later cloud pages and local entries without duplicates', async () => {
   const pages = [];
   const cloud = Array.from({ length: 121 }, (_, id) => ({ resourceId: `cloud-${id}` }));

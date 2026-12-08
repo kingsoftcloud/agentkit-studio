@@ -1,7 +1,11 @@
 /** Durable schedules belong to Server, never to the desktop's local timer. */
+import { isDeepStrictEqual } from 'node:util';
+
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const lower = value => Object.fromEntries(Object.entries(value).map(([key, item]) => [key[0].toLowerCase() + key.slice(1), item]));
 const taskView = task => ({ ...lower(task), scope: 'cloud', target: { agentId: task.AgentId }, command: { payload: { content: task.Prompt } }, deliveryTarget: task.DeliveryTarget ? lower(task.DeliveryTarget) : null });
+const taskDefinition = task => [task.displayName, task.command?.payload?.content, task.schedule,
+  task.enabled, task.continuity, task.sessionId, task.deliveryTarget];
 const specFields = { displayName: 'DisplayName', prompt: 'Prompt', schedule: 'Schedule', continuity: 'Continuity', sessionId: 'SessionId', enabled: 'Enabled', expectedRevision: 'ExpectedRevision' };
 const specPayload = spec => {
   const payload = Object.fromEntries(Object.entries(specFields).filter(([key]) => spec[key] !== undefined).map(([key, target]) => [target, spec[key]]));
@@ -70,6 +74,24 @@ export function createCloudSchedules({ agents, client, deliveryTargets }) {
         const { data } = await (await apiFor(agentId)).create(specPayload(payload.spec || {}));
         return taskView(data.Task);
       }
+      if (operation === 'update') {
+        const spec = payload.patch || {};
+        if (spec.enabled !== false || spec.deliveryTarget) await ready(agentId, Boolean(spec.deliveryTarget));
+        const { api, task } = await ownedTask(agentId, taskId);
+        const base = spec.baseTask;
+        let expectedRevision = spec.expectedRevision ?? task.Revision;
+        if (base && expectedRevision !== task.Revision) {
+          // Claiming a run advances Revision even though the editable fields
+          // are unchanged. Keep the CAS check against the newly read revision.
+          if (base.taskId !== taskId || base.revision !== expectedRevision
+            || !isDeepStrictEqual(taskDefinition(base), taskDefinition(taskView(task)))) {
+            throw fail('CLOUD_SCHEDULE_REVISION_CONFLICT', '任务配置已更新，请刷新后重新编辑');
+          }
+          expectedRevision = task.Revision;
+        }
+        const { data } = await api.update(taskId, { ...specPayload(spec), ExpectedRevision: expectedRevision });
+        return taskView(data.Task);
+      }
       const { api, task } = await ownedTask(agentId, taskId);
       if (operation === 'get') return taskView(task);
       if (operation === 'occurrences') {
@@ -79,12 +101,6 @@ export function createCloudSchedules({ agents, client, deliveryTargets }) {
       }
       if (operation === 'delete') return (await api.remove(taskId)).data;
       if (operation === 'run') { await ready(agentId); return (await api.run(taskId)).data; }
-      if (operation === 'update') {
-        const spec = payload.patch || {};
-        if (spec.enabled !== false || spec.deliveryTarget) await ready(agentId, Boolean(spec.deliveryTarget));
-        const { data } = await api.update(taskId, { ...specPayload(spec), ExpectedRevision: spec.expectedRevision ?? task.Revision });
-        return taskView(data.Task);
-      }
       throw fail('CLOUD_SCHEDULE_ACTION_INVALID', '不支持的云端定时任务操作');
     },
   };

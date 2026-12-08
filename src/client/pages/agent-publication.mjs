@@ -119,6 +119,7 @@ export function createAgentPublication({ ui, hostRemote }) {
           ...(preview ? [
             ['部署位置', deploymentLocationLabel(preview)],
             ['发布方式', target ? '原地全量更新' : '创建云端实例'],
+            ...(preview.releaseId ? [['运行时版本', preview.releaseId]] : []),
             ...(!preview.comparison ? [
               ['实例规格', resourceText(preview.resources)],
               ...(preview.platformVersionId ? [['当前运行版本', preview.platformVersionId]] : []),

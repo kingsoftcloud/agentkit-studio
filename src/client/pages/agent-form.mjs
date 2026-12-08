@@ -13,6 +13,7 @@ import { createKsxcCloudAuthForm, emptyKsxcCredentials, ksxcCredentialFields } f
 import { KSXC_ENV_AUTH } from '../../ksxc-auth-env.mjs';
 
 const RUNTIME_DESCRIPTIONS = { 'dsh-native': '本地原生循环，按需使用工具与资源。', codex: '面向代码与工程任务的运行环境。', ksxc: '使用 KSXC 企业模型。', harness: '多角色协作与可配置的工具循环。' };
+const STARFLOW_SOURCE = '通过星流 API-Key 选择';
 const runtimeSetupHint = type => type === 'ksxc' ? '在 Studio 设置中安装并启用 KSXC' : '在插件页安装并启用 StarOrigin Harness';
 const NATIVE_TOOL_HELP = 'Native 自动配备可用的文件、命令和网页工具，Agent 按需调用；写入与命令仍遵循会话审批，企业资源按授权使用。';
 const POLICY_HELP = '工作区模式下，已确认在工作区内的普通写入随会话授权。严格和自定义规则可要求额外审批，宿主仍可拒绝操作。';
@@ -428,10 +429,19 @@ export function createAgentForm({
         workbenchForm ? h('small', { className: 'ak-agent-form-count' }, `${form.prompt.length}/1000`) : null),
       !workbenchForm && !cloudEditing ? Field({ label: '任务说明（可选）' }, TextArea({ value: taskPrompt, onChange: event => setTaskPrompt(event.target.value), rows: 3 })) : null);
 
-    const modelSource = resource => resource.source || (form.runtime === 'ksxc' ? 'KSXC 企业模型' : '已配置模型');
+    const modelSource = resource => resource.contract?.provider === 'ksyun' ? STARFLOW_SOURCE
+      : resource.source || (form.runtime === 'ksxc' ? 'KSXC 企业模型' : '已配置模型');
     const chosenModel = catalog.model.find(item => item.resourceId === selectedModel);
     const selectedSource = chosenModel ? modelSource(chosenModel) : '';
     const modelSources = [...new Set(catalog.model.map(modelSource))];
+    const sourceModels = selectedSource ? catalog.model.filter(item => modelSource(item) === selectedSource) : catalog.model;
+    const starflowSelected = selectedSource === STARFLOW_SOURCE;
+    const selectedConnection = starflowSelected ? chosenModel.contract.connectionId : '';
+    const connections = new Map();
+    if (starflowSelected) for (const { contract: { connectionId, connectionName } } of sourceModels) {
+      if (!connections.has(connectionId)) connections.set(connectionId, connectionName || '');
+    }
+    const visibleModels = starflowSelected ? sourceModels.filter(item => item.contract.connectionId === selectedConnection) : sourceModels;
     const setDefaultModel = model => {
       setSelectedModel(model);
       if (model) setSelectedModels(current => current.includes(model) ? current : [model, ...current]);
@@ -452,12 +462,24 @@ export function createAgentForm({
             onChange: event => setDefaultModel(catalog.model.find(item => modelSource(item) === event.target.value)?.resourceId || '') },
           selectedSource ? null : h('option', { value: '', disabled: true }, catalogStatus === 'loading' ? '正在读取模型来源…' : '选择模型来源'),
           modelSources.map(source => h('option', { key: source, value: source }, source)))),
-          h('div', { className: 'af-field' }, h('span', { className: 'af-field-label' }, '模型凭证'), h('div', { className: 'ak-agent-model-credentials' },
-            h('span', null, chosenModel?.status === 'credential-missing' ? '待配置凭证' : selectedSource || '—'),
+          h('div', { className: 'af-field' },
+            h('div', { className: 'ak-agent-field-head' },
+            h('span', { className: 'af-field-label' }, starflowSelected ? '星流 API-Key' : '模型凭证'),
+            h('div', { className: 'ak-agent-field-actions' },
             Button({ variant: 'ghost', size: 'sm', 'aria-label': '刷新模型', onClick: () => refreshKsxc(value => value + 1) }, agentIcon(h, 'refresh')),
-            Button({ variant: 'ghost', size: 'sm', onClick: () => window?.dispatchEvent(new window.CustomEvent('agentkit-studio:open-settings')) }, '模型与凭证'))),
+            form.runtime !== 'ksxc' ? h('a', { className: 'ak-agent-external-link', href: 'https://ksp.console.ksyun.com/#/apiKey',
+              target: '_blank', rel: 'noopener noreferrer' }, '新建 API-Key', h('span', { 'aria-hidden': true }, '↗')) : null)),
+            starflowSelected ? Select({ 'aria-label': '星流 API-Key', value: selectedConnection, onChange: event => {
+              const sameModel = sourceModels.find(item => item.contract.connectionId === event.target.value && item.contract.model === chosenModel.contract.model);
+              const firstModel = sourceModels.find(item => item.contract.connectionId === event.target.value);
+              if (sameModel || firstModel) setDefaultModel((sameModel || firstModel).resourceId);
+            } }, [...connections].map(([id, name], index) => h('option', { key: id, value: id },
+              name || (connections.size === 1 ? '默认连接' : `连接 ${index + 1}`)))) : null,
+            h('div', { className: 'ak-agent-model-credentials' },
+              chosenModel?.status === 'credential-missing' ? h('span', null, '待配置凭证') : null,
+              Button({ variant: 'ghost', size: 'sm', onClick: () => window?.dispatchEvent(new window.CustomEvent('agentkit-studio:open-settings')) }, '模型与凭证'))),
           Field({ label: '模型', 'data-required': true }, h('div', { className: 'ak-agent-model-picker' },
-            modelPicker(selectedSource ? catalog.model.filter(item => modelSource(item) === selectedSource) : catalog.model, '默认模型'),
+            modelPicker(visibleModels, '默认模型'),
             /deepseek/i.test(chosenModel?.contract?.model || chosenModel?.name || selectedModel) ? agentIcon(h, 'deepseek') : null)))
           : Row({ title: '默认模型' }, modelPicker(catalog.model, '默认模型')),
         form.runtime === 'ksxc' ? null : Row({ title: '可用模型', help: '对话中可切换到这些模型；默认模型始终可用。' },
