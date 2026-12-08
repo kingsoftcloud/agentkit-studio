@@ -1,6 +1,18 @@
 import { dshModelFailure } from '../model-failure.mjs';
 import { knownRunError, replayAgeMs, validEventProps } from './contract.mjs';
 
+const tokenCount = value => Number.isSafeInteger(value) && value >= 0;
+
+export function dshUsageTotals(usage) {
+  const input = usage?.inputTokens ?? usage?.input_tokens;
+  const output = usage?.outputTokens ?? usage?.output_tokens;
+  if (!tokenCount(input) || !tokenCount(output)) return undefined;
+  // DSH sends separate cache buckets. Responses input_tokens includes cache traffic.
+  const cache = usage.inputTokens === undefined ? 0
+    : [usage.cacheReadTokens, usage.cacheWriteTokens].filter(tokenCount).reduce((sum, count) => sum + count, 0);
+  return { inputTokens: input + cache, outputTokens: output };
+}
+
 export function runErrorCode(error) {
   return knownRunError(dshModelFailure(error)?.code ?? error?.code);
 }
@@ -8,7 +20,7 @@ export function runErrorCode(error) {
 function usageFields(usage) {
   const input = usage?.inputTokens ?? usage?.input_tokens;
   const output = usage?.outputTokens ?? usage?.output_tokens;
-  if (![input, output, input + output].every(value => Number.isSafeInteger(value) && value >= 0)) return {};
+  if (![input, output, input + output].every(tokenCount)) return {};
   return { input_tokens: input, output_tokens: output, total_tokens: input + output };
 }
 

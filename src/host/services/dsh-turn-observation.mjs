@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { normalizeFailureStage, traceIdentifier, TURN_EXECUTION_EVENT } from '../../cloud-chat-contract.mjs';
+import { isProcessRuntimeType } from '../../runtime-types.mjs';
+import { dshUsageTotals, startDesktopRun } from '../../telemetry/host-run.mjs';
 
 const timestamp = value => new Date(typeof value === 'number' && Number.isFinite(value) ? value : Date.now()).toISOString();
 const turnStatus = kind => kind === 'completed' ? 'completed' : kind === 'aborted' ? 'canceled' : 'failed';
-const tokenCount = value => Number.isSafeInteger(value) && value >= 0;
 const MAX_EVENTS = 256;
 
 /** Project the DSH turn boundary once, including every step of a tool turn. */
@@ -35,15 +36,9 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
     if (event?.type === 'user/message') {
       turn.requestId ||= traceIdentifier(data.source?.rpcId || data.message?.source?.rpcId);
     } else if (event?.type === 'assistant/message' && data.usage) {
-      const usage = data.usage;
-      const inputTokens = usage.inputTokens ?? usage.input_tokens;
-      const outputTokens = usage.outputTokens ?? usage.output_tokens;
-      if (tokenCount(inputTokens) && tokenCount(outputTokens)) {
-        // Native DSH splits cached input into separate buckets. Responses wire
-        // usage already includes it in input_tokens.
-        const cacheTokens = usage.inputTokens === undefined ? 0
-          : [usage.cacheReadTokens, usage.cacheWriteTokens].filter(tokenCount).reduce((total, value) => total + value, 0);
-        append(turn, 'model.usage', { usage: { inputTokens: inputTokens + cacheTokens, outputTokens } }, event.time);
+      const usage = dshUsageTotals(data.usage);
+      if (usage) {
+        append(turn, 'model.usage', { usage }, event.time);
         turn.hasUsage = true;
       }
     } else if (event?.type === 'tool/call') {
@@ -73,6 +68,10 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
 
   function finish(turn, reason, completedAt) {
     const status = turnStatus(reason?.kind);
+    if (turn.target === 'local' && turn.reportLocalRun) {
+      const outcome = ['blocked', 'interrupted'].includes(reason?.kind) ? reason.kind : status;
+      turn.reportLocalRun(outcome, { usage: turn.localUsage, error: reason?.error });
+    }
     const failure = status === 'failed' ? {
       failureStage: turn.failureStage || turn.stage || 'execution',
       ...(turn.code || traceIdentifier(reason?.error?.code) ? { errorCode: turn.code || reason.error.code } : {}),
@@ -109,9 +108,17 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
     if (!turn) return undefined;
     if (route?.agentId) turn.agentId ||= route.agentId;
     if (route?.local === false) turn.target = 'cloud';
+    const localDsh = turn.target === 'local' && !isProcessRuntimeType(route?.runtime);
+    if (localDsh) turn.reportLocalRun ??= startDesktopRun('studio-local', turn.traceId);
     turn.failureStage = undefined;
     turn.code = undefined;
     return {
+      reportsLocalRun: localDsh && Boolean(turn.reportLocalRun),
+      addLocalUsage({ inputTokens, outputTokens }) {
+        turn.localUsage ??= { inputTokens: 0, outputTokens: 0 };
+        turn.localUsage.inputTokens += inputTokens;
+        turn.localUsage.outputTokens += outputTokens;
+      },
       stage(value) { turn.stage = value; },
       cloud({ runId, requestId }) {
         turn.location = 'cloud';
