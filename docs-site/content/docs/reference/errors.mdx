@@ -1,13 +1,13 @@
 ---
 title: "错误码"
-description: "229 个错误码：Top 30 给「错误码 → 用户动作」，其余按 45 个命名空间给含义与排查入口。"
+description: "230 个错误码：Top 30 给「错误码 → 用户动作」，其余按 45 个命名空间给含义与排查入口。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 错误码口径
 
-共 229 个错误码：224 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
+共 230 个错误码：225 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
 
 错误码是**稳定契约**：它出现在客户端分支、日志与排障文档里，改名就是破坏性变更。
 
@@ -62,7 +62,7 @@ description: "229 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 ## 命名空间索引
 
-其余 202 个码按命名空间分组，每组的含义与首个排查入口如下。
+其余 203 个码按命名空间分组，每组的含义与首个排查入口如下。
 
 | 命名空间 | 条数 | 含义 | 排查入口 |
 | --- | --- | --- | --- |
@@ -73,8 +73,8 @@ description: "229 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `CODEX` | 11 | Codex App Server 与插件市场。 | `src/client/dsh/codex-tool.mjs:37` |
 | `NATIVE` | 11 | 原生引擎、A2A 与 Web 授权。 | `src/agent-preset-admission.mjs:333` |
 | `SKILL` | 11 | Skill 下载、授权与运行。 | `src/host/routes/resources.mjs:37` |
+| `MANAGED` | 9 | 托管运行时、资源与输入冲突。 | `src/host/bootstrap.mjs:171` |
 | `INVALID` | 8 | 入参校验。 | `src/agent-catalog.mjs:16` |
-| `MANAGED` | 8 | 托管运行时、资源与输入冲突。 | `src/host/bootstrap.mjs:171` |
 | `RUNTIME` | 8 | 运行时路由与传输。 | `src/cloud-runtime-fetch.mjs:6` |
 | `MCP` | 7 | MCP Server 绑定与配置。 | `src/host/services/resource-tools.mjs:21` |
 | `AGENT` | 6 | Agent 目录与修订版本解析。 | `src/host/routes/agents.mjs:16` |
@@ -130,9 +130,9 @@ description: "229 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 **SKILL** (11) — `SKILL_AUTHORIZATION_EXPIRED` · `SKILL_BINDING_INVALID` · `SKILL_DOWNLOAD_INVALID` · `SKILL_DOWNLOAD_URL_INVALID` · `SKILL_DOWNLOAD_URL_MISSING` · `SKILL_LOAD_AUTHORITY_CHANGED` · `SKILL_MANIFEST_MISSING` · `SKILL_PAGE_BUDGET_INVALID` · `SKILL_RUNTIME_DEADLINE` · `SKILL_SCOPE_INVALID` · `SKILL_SERVICE_INVALID_RESPONSE`
 
-**INVALID** (8) — `INVALID_AGENT_ID` · `INVALID_CONVERSATION_INPUT` · `INVALID_FEEDBACK` · `INVALID_JSON` · `INVALID_QUERY` · `INVALID_RESOURCE_CURSOR` · `INVALID_RESOURCE_SOURCE` · `INVALID_SESSION_ID`
+**MANAGED** (9) — `MANAGED_HARNESS_RUN_INCOMPLETE` · `MANAGED_HOST_INPUT_CONFLICT` · `MANAGED_HOST_MODEL_CREDENTIAL_MASKED` · `MANAGED_RESOURCE_IDENTITY_UNAVAILABLE` · `MANAGED_RESOURCE_INVALID` · `MANAGED_RESOURCE_PERMIT_REQUIRED` · `MANAGED_RUNTIME_DELETE_UNCONFIRMED` · `MANAGED_RUNTIME_MODEL_INVALID` · `MANAGED_RUNTIME_REQUIRED`
 
-**MANAGED** (8) — `MANAGED_HARNESS_RUN_INCOMPLETE` · `MANAGED_HOST_INPUT_CONFLICT` · `MANAGED_RESOURCE_IDENTITY_UNAVAILABLE` · `MANAGED_RESOURCE_INVALID` · `MANAGED_RESOURCE_PERMIT_REQUIRED` · `MANAGED_RUNTIME_DELETE_UNCONFIRMED` · `MANAGED_RUNTIME_MODEL_INVALID` · `MANAGED_RUNTIME_REQUIRED`
+**INVALID** (8) — `INVALID_AGENT_ID` · `INVALID_CONVERSATION_INPUT` · `INVALID_FEEDBACK` · `INVALID_JSON` · `INVALID_QUERY` · `INVALID_RESOURCE_CURSOR` · `INVALID_RESOURCE_SOURCE` · `INVALID_SESSION_ID`
 
 **RUNTIME** (8) — `RUNTIME_HOST_CAPABILITY_UNAVAILABLE` · `RUNTIME_MODEL_UNAVAILABLE` · `RUNTIME_PROTOCOL_UNSUPPORTED` · `RUNTIME_REQUEST_CONFLICT` · `RUNTIME_REQUEST_HISTORY_UNAVAILABLE` · `RUNTIME_REQUEST_METADATA_UNAVAILABLE` · `RUNTIME_TRANSPORT_CLOSED` · `RUNTIME_UNSUPPORTED`
 
@@ -210,7 +210,7 @@ description: "229 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 错误码总数 | `229` | 新增只增不改；改名要留别名 |
+| 错误码总数 | `230` | 新增只增不改；改名要留别名 |
 | wire 码 | `5` | `src/contracts/definitions.mjs` |
 | 命名空间 | `45` | 首段下划线前缀 |
 | 非错误码排除 | `ENOTFOUND · UNKNOWN · CLOUD` | Node errno / A2A 信封 / 工具标签，不是 Studio 错误码 |
