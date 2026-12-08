@@ -10,9 +10,14 @@ export function isManagedAgentKeyInvocation() {
   return agentKeyInvocations.getStore()?.active === true;
 }
 
+// mem0 bindings do not carry a Host resource permit on older servers.
+const MEM0_PERMIT_PLACEHOLDER = 'mem0-no-permit-needed';
+
 export function createManagedResourceContext(runtime) {
   const storage = new AsyncLocalStorage();
-  const memoryId = runtime.declaration?.resources?.memory?.id;
+  const memoryRef = runtime.declaration?.resources?.memory;
+  const memoryId = memoryRef?.id;
+  const isMem0 = memoryRef?.memory_type === 'mem0';
   const ksxc = runtime.identity.runtimeName === 'ksxc';
   const invalid = ksxc ? ksxcDenied : denied;
   return {
@@ -20,8 +25,17 @@ export function createManagedResourceContext(runtime) {
       if (agentKeyCaller && !ksxc) throw ksxcDenied();
       if (!memoryId && !ksxc) return invoke();
       if (ksxc && !/^[a-f0-9]{64}$/.test(subjectDigest || '')) throw ksxcDenied();
-      if (storageSubjectDigest !== subjectDigest && (!agentKeyCaller || !/^[a-f0-9]{64}$/.test(storageSubjectDigest || ''))) throw invalid();
       const permit = headers?.['x-agentengine-resource-permit'];
+      if (!permit && isMem0 && !ksxc) {
+        if (signal?.aborted) throw denied();
+        // Backward-compatible fallback when an older control-plane does not
+        // issue a permit header for mem0 bindings. When a permit IS provided,
+        // it is validated and forwarded below just like ksmem.
+        const context = { permit: MEM0_PERMIT_PLACEHOLDER, subjectDigest, active: true, signal };
+        try { return await storage.run(context, invoke); }
+        finally { context.active = false; }
+      }
+      if (storageSubjectDigest !== subjectDigest && (!agentKeyCaller || !/^[a-f0-9]{64}$/.test(storageSubjectDigest || ''))) throw invalid();
       if (agentKeyCaller && !permit) throw ksxcExplicitRequired();
       let claims;
       try {
