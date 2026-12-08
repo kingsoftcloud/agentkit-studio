@@ -119,7 +119,7 @@ test('createLegacyMemoryTools supports mem0 backend with URL prefix and X-Traffi
       signal: controller.signal,
       assertCurrent: () => true,
       context: ctx,
-      owner: { kind: 'turn', identity: 'op-save' },
+      owner: { kind: 'dsh', identity: { agentId: 'agent-1', sessionId: 's-1', callId: 'op-save' } },
     });
     assert.equal(saveRes.status, 'ok');
     assert.equal(calls[0].url, 'https://gw.example.com/mem0-gateway/v3/memories/add/');
@@ -131,7 +131,7 @@ test('createLegacyMemoryTools supports mem0 backend with URL prefix and X-Traffi
       signal: controller.signal,
       assertCurrent: () => true,
       context: ctx,
-      owner: { kind: 'turn', identity: 'op-load' },
+      owner: { kind: 'dsh', identity: { agentId: 'agent-1', sessionId: 's-1', callId: 'op-load' } },
     });
     assert.equal(loadRes.status, 'ok');
     assert.match(String(loadRes.content), /user likes tea/);
