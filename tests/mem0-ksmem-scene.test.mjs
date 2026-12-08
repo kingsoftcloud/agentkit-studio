@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import { validateManagedResources, managedResourceBindings } from '../src/managed-resource-contract.mjs';
 import { createManagedResourceContext } from '../src/managed-resource-context.mjs';
-import { createLegacyMemoryTools } from '../src/legacy-memory-tools.mjs';
+import { createLegacyMemoryTools, legacyMemoryBindings } from '../src/legacy-memory-tools.mjs';
 import { createLocalResourceAdapters } from '../src/local-resource-adapters.mjs';
 
 test('validateManagedResources accepts memory_type and ksmem_scene_id and rejects conflicts', () => {
@@ -89,7 +89,7 @@ test('createManagedResourceContext allows mem0 without permit while honoring act
 });
 
 test('createLegacyMemoryTools supports mem0 backend with URL prefix and X-Traffic-Source', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-mem0-'));
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'studio-mem0-')));
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) });
@@ -208,4 +208,16 @@ test('review hardening: extra policy keys, array KB binding IDs, pre-aborted mem
     () => ctx.run({ headers: {}, subjectDigest: 'a'.repeat(64), signal: ac.signal }, async () => 'nope'),
     err => err?.code === 'MANAGED_RESOURCE_PERMIT_REQUIRED',
   );
+
+  // legacyMemoryBindings extracts ksmem_scene_id from memory-instance plugin
+  const extracted = legacyMemoryBindings({
+    bindings: {
+      plugins: [{
+        enabled: true,
+        config: { binding: { resource: { kind: 'memory-instance', id: 'mem-1', ksmem_scene_id: '_sys_coding_assistant' } } },
+      }],
+    },
+  });
+  assert.deepEqual(extracted.collectionIds, ['mem-1']);
+  assert.equal(extracted.sceneId, '_sys_coding_assistant');
 });

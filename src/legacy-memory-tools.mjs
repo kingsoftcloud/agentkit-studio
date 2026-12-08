@@ -76,13 +76,13 @@ export function createLegacyMemoryTools({ agentId, root, workspaceRoot, bindings
   const bound = bindings.collectionIds.length > 0,
     explicitBackend = String(env.KSADK_LTM_BACKEND ?? '').trim(),
     mem0Configured = Boolean(String(env.MEM0_BASE_URL ?? '').trim() && String(env.MEM0_API_KEY ?? '').trim() && String(env.MEM0_MEMORY_ID ?? '').trim()),
-    // Use mem0 when explicitly requested or when only MEM0_* credentials are
-    // injected without KSADK_LTM_BACKEND (matches Python resolve_ltm_backend).
-    backend = (explicitBackend === 'mem0' || (!explicitBackend && mem0Configured))
-      ? 'mem0' : (bound ? 'sdk' : (explicitBackend || 'local')),
+    // Align with Python resolve_ltm_backend: explicit KSADK_LTM_BACKEND > bound ksmem (sdk) > auto mem0 (all 3 MEM0_* env vars) > local.
+    backend = explicitBackend === 'mem0'
+      ? 'mem0'
+      : (bound ? 'sdk' : ((!explicitBackend && mem0Configured) ? 'mem0' : (explicitBackend || 'local'))),
     index = String(env.KSADK_LTM_INDEX || env.KSADK_LTM_APP_NAME || 'default_app'),
     collectionIds = [...new Set(bound ? bindings.collectionIds : [String(env.KSADK_LTM_NAMESPACE || index)])],
-    topK = Number(env.KSADK_LTM_TOP_K ?? 5), sceneId = String(env.KSADK_LTM_SCENE_ID || bindings.sceneId || '_sys_general'),
+    topK = Number(env.KSADK_LTM_TOP_K ?? 5), sceneId = String(bindings.sceneId || env.KSADK_LTM_SCENE_ID || '_sys_general'),
     volatile = /^(true|1)$/i.test(String(env.KSADK_LTM_FORCE_INMEMORY ?? ''));
   invariant(['local', 'http', 'sdk', 'mem0'].includes(backend) && Number.isSafeInteger(topK) && topK > 0, 'legacy_memory_settings_invalid');
   invariant(backend !== 'sdk' || typeof connection?.client?.action === 'function' && /^[a-f0-9]{64}$/.test(connection.bindingDigest),
