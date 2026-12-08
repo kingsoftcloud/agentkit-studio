@@ -1,3 +1,5 @@
+import { matchesDetachedResponseEvent } from './sse.mjs';
+
 const eventPrefix = Buffer.from('event:');
 const dataPrefix = Buffer.from('data:');
 const startsWith = (bytes, prefix) => bytes.subarray(0, prefix.length).equals(prefix);
@@ -7,7 +9,7 @@ function payloadMatches(event, block) {
   if (block.some(bytes => startsWith(bytes, eventPrefix))) return false;
   const data = block.filter(bytes => startsWith(bytes, dataPrefix))
     .map(bytes => bytes.toString('utf8', dataPrefix.length).replace(/[\r\n]+$/, '')).join('\n');
-  try { return JSON.parse(data)?.type === event; }
+  try { return matchesDetachedResponseEvent(event, JSON.parse(data)); }
   catch { return false; } // Empty or malformed data still goes to the downstream SDK.
 }
 

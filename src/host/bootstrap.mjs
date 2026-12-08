@@ -491,10 +491,13 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   const turnObservation = desktopConversation ? createDshTurnObservation({
     observability: await studioObservabilityPromise, cloudAgentIdForSession: sessionId => cloudChat?.cloudAgentIdForSession(sessionId),
   }) : undefined;
+  let presetAdmission;
+  const restorePreset = presetId => restoreCloudSessionPreset(presetId, presetAdmission);
   const cloudChat = desktopConversation ? createCloudChatReadiness({
-    registry: () => ctx.get('agentPresets'), sessions: () => ctx.get('sessions'), agents: () => ctx.get('agents'),
+    registry: () => ctx.get('agentPresets'), sessions: () => ctx.get('sessions'),
+    sessionQuery: () => ctx.get('sessionQuery'), agents: () => ctx.get('agents'),
     deploymentAgents, serverClient: () => serverClientPromise, compatible: () => hostCompatibility.require('agent-presets'),
-    onFailure: turnObservation.failure,
+    restorePreset, onFailure: turnObservation.failure,
   }) : undefined;
   if (cloudChat) ctx.on('agent/pre-step', cloudChat.beforeStep, { global: true, prepend: true });
   if (turnObservation) {
@@ -660,7 +663,6 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   } catch (error) {
     console.warn('[agentkit-studio] model credential sync skipped:', error?.message || error);
   }
-  let presetAdmission;
   // DSH restores a Session's selected preset before the browser can issue a
   // fresh agents/ensure-preset RPC, and honors session.create calls carrying
   // an inherited agentPreset. Startup reconciliation therefore re-registers
@@ -831,7 +833,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     publishAdmission: admission => { presetAdmission = admission; },
     reconcile: async admission => { await reconciler.run(admission); await studioTeams.restore(admission); },
   });
-  ctx.on('api-session/restore-agent-preset', presetId => restoreCloudSessionPreset(presetId, presetAdmission));
+  ctx.on('api-session/restore-agent-preset', restorePreset);
   const { startFrozenBuildRuntime } = await import('../frozen-build-runtime.mjs');
   const bindRuntime = () => bindFrozenRuntime(ctx, {
     // The portable profile delays native schedule restoration until frozen

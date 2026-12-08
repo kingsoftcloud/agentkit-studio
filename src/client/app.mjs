@@ -82,7 +82,7 @@ export function createStudioApp({ React, ReactDOM, primitives, ConversationNodeA
   ui.OverviewPage = createOverviewPage({ ui, hostRemote, actions, window, CustomEvent });
   ui.AgentContextSelector = createAgentSelector({ ui, hostRemote, readConversationAgent, writeConversationAgent });
   ui.CloudPermissionPresentation = createCloudPermissionPresentation({ ui, hostRemote, window });
-  ui.CloudSessionStatus = createCloudSessionStatus({ ui, hostRemote });
+  ui.CloudSessionStatus = createCloudSessionStatus({ ui, hostRemote, document, window });
   ui.NativeChildPanel = createNativeChildPanel({ ui, hostRemote }, harnessUI?.createNativeChildPanel);
   ui.installHarnessTimeline = harnessUI?.installTaskTimeline;
   ui.harnessUIDescriptor = harnessUIDescriptor;

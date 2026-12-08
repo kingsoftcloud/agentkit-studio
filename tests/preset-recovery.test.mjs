@@ -35,6 +35,28 @@ test('cold session recovery admits an unlisted cloud Agent only under its saved 
   assert.deepEqual(presets, [savedPreset]);
 });
 
+test('cold session recovery accepts the exact saved Studio deployment version', async () => {
+  const agentId = 'ar-20261204192044-12345678';
+  const version = 'upd_16a900389f484a408baf0188ae232821';
+  const registered = [];
+  const admission = new DshPresetAdmission({
+    getAgent: async id => {
+      assert.equal(id, agentId);
+      return {
+        source: 'studio-deployment', metadata: { id, revision: 3, local: false },
+        deployment: { id: 'dep_0123456789abcdef0123456789abcdef', versionId: version },
+        spec: { runtime: { type: 'dsh-native' } },
+      };
+    },
+    registry: { register: async preset => { registered.push(preset.id); } },
+  });
+  const savedPreset = dshPresetId(agentId, 3, version);
+  await restoreCloudSessionPreset(savedPreset, admission);
+  assert.deepEqual(registered, [savedPreset]);
+  await assert.rejects(restoreCloudSessionPreset(dshPresetId(agentId, 3, 'upd_previous'), admission), { code: 'DSH_PRESET_ROUTE_UNAVAILABLE' });
+  assert.deepEqual(registered, [savedPreset]);
+});
+
 test('verified older builds recover both the frozen Build and the original revision preset', async () => {
   const root=await mkdtemp(join(tmpdir(),'preset-recovery-'));
   try {
