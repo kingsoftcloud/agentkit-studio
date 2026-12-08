@@ -180,7 +180,8 @@ test('one confirmed publication creates once and updates the same instance once,
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
   const { agentId } = f.input;
   const draft = { metadata: { id: agentId, local: true, name: 'Publication test', revision: 3 },
-    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'First publication' }, bindings: { modelProfileId: 'model', mcpServers: ['search'] } } };
+    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'First publication' }, bindings: { modelProfileId: 'model', mcpServers: ['search'] },
+      studioDeployment: { cpu: 2, memoryGiB: 8 } } };
   const localStore = { get: async id => id === agentId ? draft : null,
     getRevision: async (id, revision) => id === agentId && revision === draft.metadata.revision ? draft : null };
   const service = createStudioDeployments({ ...f.options, localStore });
@@ -199,6 +200,7 @@ test('one confirmed publication creates once and updates the same instance once,
     assert.equal(running, null);
     assert.equal(candidate.revision, 3);
     assert.equal(candidate.model, 'bound-model');
+    assert.equal(candidate.resources.memoryGiB, 8);
     assert.deepEqual(candidate.bindings.mcpServers, ['search']);
     assert.equal(candidate.permissions.execution, 'workspace-write');
   });
@@ -221,6 +223,7 @@ test('one confirmed publication creates once and updates the same instance once,
   draft.metadata.revision = 4;
   draft.spec.instructions.system = 'Updated publication';
   draft.spec.bindings.mcpServers = [];
+  draft.spec.studioDeployment = { cpu: 8, memoryGiB: 16 };
   f.remote.Deployment.Resource = { Cpu: 4, Memory: 8 };
   const update = await confirmation(created.deploymentId, ({ running, candidate }) => {
     assert.equal(running.versionId, 'v1');
@@ -230,6 +233,7 @@ test('one confirmed publication creates once and updates the same instance once,
     assert.equal(running.resources.cpu, 4);
     assert.equal(candidate.revision, 4);
     assert.equal(candidate.resources.cpu, 2);
+    assert.equal(candidate.resources.memoryGiB, 8);
     assert.deepEqual(candidate.bindings.mcpServers, []);
   });
   f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'v0', ObservedVersionId: 'v0' };

@@ -71,12 +71,28 @@ test('workbench list batches scoped receipts and preserves local history, withou
   assert.equal(result.pageSize, 1);
   assert.deepEqual(result.items, [{
     localAgent: { ...local, builds: [{ id: 'build-1', revision: 1 }] },
-    deployments: records.slice(0, 2).map(({ id, state, cloudAgentId, region, environment }) => ({ id, state, cloudAgentId, region, environment })),
+    deployments: records.slice(0, 2).map(({ id, state, cloudAgentId, region, environment, revision }) => ({ id, state, cloudAgentId, region, environment, revision })),
     cloudStatus: 'unknown',
   }]);
   assert.equal((await run('agents/list', { source: 'local' })).value.items[0].metadata.id, localId);
   assert.equal(calls.receipts, 1);
   assert.deepEqual(calls.cloud, []);
+});
+
+test('publication filters and updated-time ordering apply to the entire scoped catalog', async () => {
+  const withDate = (id, updatedAt) => ({ ...local, metadata: { ...local.metadata, id, updatedAt } });
+  const { remote } = setup({
+    localAgents: [withDate(localId, '2026-12-01T08:00:00Z'), withDate(otherLocalId, '2026-12-05T08:00:00Z')],
+    receipts: async () => [receipt(1, { runtime: 'dsh-native' })],
+  });
+  const query = { source: 'all', sort: 'updated-desc', pageSize: 1 };
+  const newest = await remote.agentWorkbenchList(query);
+  assert.equal(newest.items[0].agent.metadata.id, otherLocalId);
+  assert.deepEqual(newest.statusCounts, { published: 1, unpublished: 1 });
+  const published = await remote.agentWorkbenchList({ ...query, publication: 'published' });
+  assert.equal(published.total, 1);
+  assert.equal(published.items[0].agent.metadata.id, localId);
+  assert.equal((await remote.agentWorkbenchList({ ...query, sort: 'updated-asc' })).items[0].agent.metadata.id, localId);
 });
 
 test('unified workbench joins exact cloud receipts and searches and filters before paging', async () => {

@@ -2,7 +2,7 @@ import { createExpertCatalogPage } from "../../../packages/expert-catalog/src/cl
 import { createCatalogArtwork } from "../../../packages/expert-catalog/src/artwork.mjs";
 import { seed } from "../../../packages/expert-catalog/src/seed.mjs";
 function createExpertPages({ ui, hostRemote, actions, window = globalThis.window, CustomEvent = globalThis.CustomEvent }) {
-  const { React, StudioPageTabs, AgentCreatePage, AgentWorkspace } = ui;
+  const { React, StudioSubnav, AgentCreatePage, AgentWorkspace } = ui;
   const { createElement: h, useState, useEffect, useRef } = React;
   const ExpertCatalogPage = createExpertCatalogPage(React, {
     artwork: createCatalogArtwork(React),
@@ -40,9 +40,9 @@ function createExpertPages({ ui, hostRemote, actions, window = globalThis.window
     }, []);
     return h('div', { className: 'studio-template-surface studio-agent-hub' },
       h('div', { className: 'ak-agent-hub-navigation' },
-        h(StudioPageTabs, { ariaLabel: '智能体页面', value: view, onChange: choose,
-          items: [{ id: 'mine', label: '我的智能体' }, { id: 'catalog', label: '模板广场' }] })),
-      view === 'catalog' ? h(ui.StudioTemplateSquare) : h(AgentWorkspace, { onNavigate }));
+        h(StudioSubnav, { variant: 'segmented', ariaLabel: '智能体页面', value: view, onChange: choose,
+          items: [{ id: 'mine', label: '我的智能体' }, { id: 'catalog', label: '智能体广场' }] })),
+      view === 'catalog' ? h(ui.StudioTemplateSquare) : h(AgentWorkspace, { onNavigate, onOpenCatalog: () => choose('catalog') }));
   }
   return { ExpertCatalogPage, StudioAgentHub };
 }

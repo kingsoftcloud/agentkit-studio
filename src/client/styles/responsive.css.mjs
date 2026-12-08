@@ -50,6 +50,9 @@ export default String.raw`
 [data-agentkit-studio="product-application"] [data-studio-tabs] > button { flex: 0 0 auto; white-space: nowrap; }
 [data-agentkit-studio="product-application"] [data-studio-heading],
 [data-agentkit-studio="product-application"] [data-studio-content-intro] { flex-wrap: wrap; align-items: flex-start; }
+@supports (height: 100dvh) {
+  .studio-dialog-backdrop { --studio-dialog-viewport: 100dvh; }
+}
 @media (max-width: 960px) {
   [data-agentkit-studio="product-application"] [style*="grid-template-columns"] { grid-template-columns: minmax(0, 1fr) !important; }
   [data-agentkit-studio="product-application"] [data-studio-agent-grid],
@@ -67,7 +70,7 @@ export default String.raw`
   [data-agentkit-studio="product-application"] [data-studio-pager] { align-items: flex-start !important; }
   [data-agentkit-studio="product-application"] [data-studio-pager] > div { width: 100%; justify-content: flex-start !important; flex-wrap: wrap !important; }
   [data-agentkit-studio="product-application"] [data-studio-pager] select { max-width: 100%; }
-  [data-agentkit-studio="product-application"] [data-studio-dialog] { width: calc(100vw - 20px) !important; max-height: calc(100vh - 20px) !important; padding: 14px !important; }
+  .studio-dialog-backdrop { --studio-dialog-gutter: 12px; --studio-dialog-padding: 14px; }
   [data-agentkit-studio="product-application"] table { font-size: 11px !important; }
 }
 @media (max-width: 560px) {

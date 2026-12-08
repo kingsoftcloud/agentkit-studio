@@ -16,7 +16,7 @@ export function createPlatformResourcePicker({
   const { createElement: h, useState, useEffect, useRef } = React;
   const { Section, Row, Select, Button, Note } = createFormKit({ React });
 
-  function PlatformResourcePicker({ value, onChange, onMemory }) {
+  function PlatformResourcePicker({ value, onChange, onMemory, compact = false }) {
     const [directories, setDirectories] = useState({});
     const active = useRef(new Map());
 
@@ -58,10 +58,11 @@ export function createPlatformResourcePicker({
 
     const unconfigured = Object.values(directories).some(item => item.status === 'unconfigured');
     const loading = resourceKinds.some(({ kind }) => !directories[kind] || directories[kind].status === 'loading');
-    return Section({ title: '平台资源', className: 'ak-platform-resource-picker',
+    return Section({ title: compact ? '云端资源与能力' : '平台资源', className: 'ak-platform-resource-picker',
       action: h('div', { className: 'studio-page-actions' },
         unconfigured ? Button({ size: 'sm', onClick: () => window.dispatchEvent(new CustomEvent('agentkit-studio:open-settings')) }, '配置云端连接') : null,
-        Button({ size: 'sm', onClick: refresh, disabled: loading }, '刷新资源')) },
+        Button({ size: 'sm', onClick: refresh, disabled: loading }, compact ? '刷新云端资源' : '刷新资源')) },
+      compact ? Note({ className: 'ak-agent-directory-info' }, '云端资源变更随下次构建或发布生效。') : null,
       resourceKinds.map(({ kind, label, description }) => {
         const { status = 'loading', catalog, message } = directories[kind] || {};
         const ready = status === 'ready', items = catalog?.items || [];

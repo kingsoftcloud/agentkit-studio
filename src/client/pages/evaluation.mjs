@@ -7,7 +7,7 @@ export function createEvaluationPage({
   hostRemote, window = globalThis.window, document = globalThis.document
 }) {
   const Pill = createStatusText(h);
-  function EvaluationPage() {
+  function EvaluationPage({ agentId } = {}) {
     const [status, setStatus] = useState('loading');
     const [error, setError] = useState('');
     const [targets, setTargets] = useState([]);
@@ -48,14 +48,18 @@ export function createEvaluationPage({
       const targetPayload = result[0].status === 'fulfilled' ? result[0].value : {};
       const evalPayload = result[1].status === 'fulfilled' ? result[1].value : {};
       const runPayload = result[2].status === 'fulfilled' ? result[2].value : {};
-      setTargets(operationalCollection(targetPayload, ['items', 'builds', 'targets']));
+      const scopedTargets = operationalCollection(targetPayload, ['items', 'builds', 'targets'])
+        .filter(item => !agentId || item.agentId === agentId);
+      const targetIds = new Set(scopedTargets.map(item => operationalId(item)));
+      setTargets(scopedTargets);
       setEvalsets(operationalCollection(evalPayload, ['items', 'evalsets', 'evaluationSets']));
-      setRuns(operationalCollection(runPayload, ['items', 'runs', 'evaluationRuns']));
+      setRuns(operationalCollection(runPayload, ['items', 'runs', 'evaluationRuns'])
+        .filter(item => !agentId || (item.agentId ? item.agentId === agentId : targetIds.has(item.targetId || item.target?.id))));
       setPage(0); setEvalsetPage(0); setTargetPage(0);
       setStatus('ready');
       if (firstError) setError('部分评测目录暂不可用，已展示可读取的数据。');
     };
-    useEffect(() => { void load(); }, []);
+    useEffect(() => { void load(); }, [agentId]);
     useEffect(() => {
       if (status !== 'ready' || !runs.some(run => ['RUNNING', 'PENDING', 'QUEUED', 'ADMITTING'].includes(String(run?.status || '').toUpperCase()))) return undefined;
       const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 4000);
@@ -79,12 +83,14 @@ export function createEvaluationPage({
     const startCreate = async event => {
       event.preventDefault();
       if (!evalsetFile.trim() || !target.trim() || creating) return;
+      if (agentId && !targets.some(item => operationalId(item) === target && item.agentId === agentId)) return;
       setCreating(true); setMessage('');
       try {
         if (!evaluators.length) throw new Error('至少选择一个评估器');
         await hostRemote.createEvaluation({
           evalsetFile: evalsetFile.trim(),
           target: { kind: targetKind, locator: target.trim() },
+          ...(agentId ? { agentId } : {}),
           config: {
             timeoutSeconds: Math.max(1, Number(timeoutSeconds) || 120),
             failFast,

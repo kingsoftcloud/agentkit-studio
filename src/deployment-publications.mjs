@@ -58,7 +58,8 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       // Two windows confirming the first deployment share the same durable
       // creation claim. A definitively retired receipt opens a new claim.
       createKey = `publication-create-${sha256(JSON.stringify([scope, agentId, related.map(row => row.id).sort()]))}`;
-      resource = defaultResources();
+      const preference = local.spec.studioDeployment;
+      resource = defaultResources(preference && { cpu: preference.cpu, memoryGiB: preference.memoryGiB });
     }
     const { catalog, image } = await images.resolve(runtime, pinnedReleaseId);
     if (!deploymentId) admitDeploymentStorage(resource, catalog, runtime);
@@ -117,7 +118,8 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       const rolloutId = deploymentId ? rolloutIdForRequest(key) : null;
       const operation = await operations.submit({ kind, resourceId: agentId, idempotencyKey: key, requestFingerprint: previewId,
         metadata: { scope, previewId, requestId, targetId, rolloutId, revision, agentName: summary.agentName, cloudAgentId: summary.cloudAgentId,
-          environment: summary.environment, region: summary.region, image: summary.image, previousPlatformVersionId: summary.platformVersionId },
+          environment: summary.environment, region: summary.region, image: summary.image, previousPlatformVersionId: summary.platformVersionId,
+          operator: summary.operator },
         runner: async (_id, report) => {
           await report({ stage: 'build' });
           const { buildId, buildReused } = await frozenBuild(agentId, revision, key);
@@ -154,12 +156,13 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       || record.versions?.some(version => version.id === rolloutId && version.plan.buildId === buildId);
   }
 
-  async function publications(agentId, signal) {
+  async function publications(agentId, signal, limit = 15) {
     if (!/^ar-local-[a-f0-9]{16}$/.test(agentId || '')) return { items: [] };
     const scope = await scopeFor();
-    const rows = (await jobs(agentId)).filter(row => row.metadata.scope === scope).slice(0, 15);
+    const history = (await jobs(agentId)).filter(row => row.metadata.scope === scope);
+    const rows = history.slice(0, Number.isSafeInteger(limit) ? Math.min(100, Math.max(1, limit)) : 15);
     const items = await Promise.all(rows.map(async (row, index) => {
-      const { targetId, rolloutId, revision, agentName, previousPlatformVersionId } = row.metadata;
+      const { targetId, rolloutId, revision, agentName, previousPlatformVersionId, operator } = row.metadata;
       const { buildId, buildReused, stage = 'check' } = row.progress || {};
       const operationEvents = await operations.events(row.id);
       let record = buildId ? await store.get(targetId) : null;
@@ -204,7 +207,7 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       return { id: row.id, agentId, agentName, revision, buildId, buildReused, state, stage: verifying ? 'verify' : stage, events,
         mode: rolloutId ? 'update' : 'create', createdAt: row.createdAt,
         environment: row.metadata.environment || plan?.environment, region: row.metadata.region || plan?.region,
-        image: row.metadata.image || plan?.image?.image, previousPlatformVersionId,
+        image: row.metadata.image || plan?.image?.image, previousPlatformVersionId, operator,
         submittedAt: row.status === 'succeeded' ? row.updatedAt : undefined,
         confirmedAt: versionConfirmed ? (rolloutId ? actualVersion.completedAt : record.platformVersionConfirmedAt) : undefined,
         checkedAt: !versionConfirmed ? record?.lastCheckedAt : undefined,
@@ -216,7 +219,7 @@ export function createDeploymentPublications({ localStore, store, operations, bu
           || (missingPlatformVersion ? { message: '实例已启动，平台尚未返回对应的运行版本。请核对云端结果。' } : null)
           || (row.status === 'failed' ? row.result : refreshError) || null };
     }));
-    return { items };
+    return { items, total: history.length };
   }
 
   return { preparePublication, publish, publications };

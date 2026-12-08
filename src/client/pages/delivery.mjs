@@ -24,7 +24,7 @@ const deploymentCanUpdate = record => ['READY', 'STARTING', 'ACTION_REQUIRED'].i
 const canUpdateToSelectedBuild = (record, selectedBuild, useRecommendedImage) => deploymentCanUpdate(record) && Boolean(selectedBuild)
   && (useRecommendedImage || selectedBuild !== record.buildId
     || (record.state === 'ACTION_REQUIRED' && record.deploymentType === 'ManagedRuntime'));
-const SPEC_GROUPS = [
+export const DEPLOYMENT_SPEC_GROUPS = [
   ['通用 · CPU / 内存 1:2', [1, 2, 4, 8, 16].map(value => [`${value}:2`, `${value} 核 · ${value * 2} GB`])],
   ['更多内存', [4, 8].flatMap(memoryRatio => [1, 2, 4, 8, 16].map(value => [`${value}:${memoryRatio}`, `${value} 核 · ${value * memoryRatio} GB`]))],
 ];
@@ -271,7 +271,7 @@ export function createDeliveryPages({
             Switch({ 'aria-label': '使用推荐运行镜像', label: '使用当前推荐的运行镜像', checked: useRecommendedImage, disabled: busy, onChange: event => setUseRecommendedImage(event.target.checked) }))
           : Row({ title: '实例规格', desc: '默认 2 核 4 GB，可按需调整' },
             Select({ 'aria-label': '实例规格', value: spec, disabled: busy, onChange: event => setSpec(event.target.value) },
-              SPEC_GROUPS.map(([label, options]) => h('optgroup', { key: label, label }, options.map(([value, text]) => h('option', { key: value, value }, text)))))),
+              DEPLOYMENT_SPEC_GROUPS.map(([label, options]) => h('optgroup', { key: label, label }, options.map(([value, text]) => h('option', { key: value, value }, text)))))),
         targetRecord ? Row({ title: '实例规格' }, h('span', { className: 'ad-value' }, `${targetRecord.resources?.cpu || '—'} 核 / ${targetRecord.resources?.memoryGiB || '—'} GB`)) : null,
         !targetRecord ? Row({ title: '运行镜像' }, h('span', { className: 'ad-value' }, preview?.image?.version || '检查部署后显示')) : null,
         newKsxc ? Collapsible({ summary: 'KSXC 环境变量' },

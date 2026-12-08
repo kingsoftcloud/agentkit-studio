@@ -12,8 +12,9 @@ export function createConfirmation({ document = globalThis.document } = {}) {
       const card = document.createElement('div');
       card.setAttribute('role', 'dialog');
       card.setAttribute('aria-modal', 'true');
+      card.setAttribute('aria-label', options.title || '确认操作');
       card.setAttribute('data-studio-controls', 'true');
-      card.style.cssText = 'width:min(420px,calc(100vw - 48px));border:1px solid var(--dsw-alias-border-l3,#d4d4d4);border-radius:var(--dsw-radius-lg,16px);background:var(--dsw-alias-bg-layer-1,#fff);padding:20px;box-shadow:0 18px 50px rgba(10,14,18,0.28);font-family:inherit';
+      card.style.cssText = 'box-sizing:border-box;width:min(420px,calc(100vw - 24px));max-height:calc(100% - 24px);overflow:auto;overflow-wrap:anywhere;border:1px solid var(--dsw-alias-border-l3,#d4d4d4);border-radius:var(--dsw-radius-lg,16px);background:var(--dsw-alias-bg-layer-1,#fff);padding:20px;box-shadow:0 18px 50px rgba(10,14,18,0.28);font-family:inherit';
       const title = document.createElement('strong');
       title.textContent = options.title || '确认操作';
       title.style.cssText = 'display:block;color:var(--dsw-alias-label-primary,#0d0d0d);font-size:15px';
@@ -71,7 +72,7 @@ export function createConfirmation({ document = globalThis.document } = {}) {
         card.append(selection);
       }
       const actions = document.createElement('div');
-      actions.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;margin-top:18px';
+      actions.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:18px';
       const cancel = document.createElement('button');
       cancel.type = 'button';
       cancel.textContent = options.cancelLabel || '取消';

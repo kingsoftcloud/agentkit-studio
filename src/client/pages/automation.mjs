@@ -10,6 +10,11 @@ const executionStates = {
   succeeded: '执行成功', completed: '执行成功', failed: '执行失败', error: '执行失败', cancelled: '已取消', rejected: '已拒绝',
 };
 const succeeded = state => ['succeeded', 'completed'].includes(String(state).toLowerCase());
+const templates = [
+  { id: 'daily', label: '每日简报', time: '工作日 10:00', description: '汇总工作区当日进展', fields: { displayName: '每日工作摘要', prompt: '整理今天工作区中的变更并给出摘要', kind: 'cron', expression: '0 10 * * 1-5' } },
+  { id: 'interval', label: '定期巡检', time: '每 30 分钟', description: '按固定周期执行巡检任务', fields: { displayName: '定期服务巡检', prompt: '检查服务状态，发现异常时给出原因和处理建议', kind: 'interval', everySeconds: '1800' } },
+  { id: 'weekly', label: '每周总结', time: '周五 17:00', description: '汇总一周进展和待办', fields: { displayName: '每周总结', prompt: '总结本周工作区中的重要进展、风险和待办', kind: 'cron', expression: '0 17 * * 5' } },
+];
 
 export function createAutomationPage({
   ui: { React: { useEffect, useState, createElement: h, useRef, Fragment }, EmptyState, OperationalPageHeading, OperationalPager, ResourceDialog, ScheduleDeliveryPicker, ScheduleDeliveryResult, StudioPageTabs, buttonStyle, inputStyle, BRAND = DEFAULT_BRAND },
@@ -336,13 +341,10 @@ export function createAutomationPage({
     ];
     const openTemplate = kind => {
       if (legacyLocalOnly || !scopeIsCurrent() || !createAgents.length) return;
-      const templates = {
-        daily: { displayName: '每日工作摘要', prompt: '整理今天工作区中的变更并给出摘要', kind: 'cron', expression: '0 10 * * 1-5' },
-        interval: { displayName: '定期服务巡检', prompt: '检查服务状态，发现异常时给出原因和处理建议', kind: 'interval', everySeconds: '1800' },
-        weekly: { displayName: '每周总结', prompt: '总结本周工作区中的重要进展、风险和待办', kind: 'cron', expression: '0 17 * * 5' },
-      };
       setEditingTask(null);
-      setForm(previous => ({ ...previous, deliveryMode: 'record', deliveryTarget: null, ...templates[kind], agentId: createAgents.some(item => agentId(item) === previous.agentId) ? previous.agentId : agentId(createAgents[0]) }));
+      setForm(previous => ({ ...previous, deliveryMode: 'record', deliveryTarget: null,
+        ...templates.find(item => item.id === kind)?.fields,
+        agentId: createAgents.some(item => agentId(item) === previous.agentId) ? previous.agentId : agentId(createAgents[0]) }));
       setEditorOpen(true); setError(''); setMessage('');
     };
     const occurrenceTable = items => h('div', { className: 'studio-table-scroll' }, h('table', { className: 'studio-tbl' },
@@ -387,8 +389,9 @@ export function createAutomationPage({
         active ? h('div', { className: 'studio-task-history' }, history.length ? occurrenceTable(history.slice(0, 8)) : occurrencePlaceholder(historyView)) : null);
     };
     const pagedTasks = visibleTasks.slice(taskPage * taskPageSize, (taskPage + 1) * taskPageSize);
+    const visibleHistory = historyRows.filter(item => visibleTasks.some(task => task.taskId === item.taskId));
     const detailTarget = detailTask ? agents.find(item => agentId(item) === detailTask?.target?.agentId) : null;
-    const detailPanel = detailTask ? h(ResourceDialog, { title: detailTask.displayName || detailTask.taskId, detail: `${detailTarget ? agentName(detailTarget) : detailTask?.target?.agentId || '目标 Agent'} · ${scheduleLabel(detailTask)}`, wide: true, onClose: () => setDetailTask(null) },
+    const detailPanel = detailTask ? h(ResourceDialog, { title: detailTask.displayName || detailTask.taskId, detail: `${detailTarget ? agentName(detailTarget) : detailTask?.target?.agentId || '目标 Agent'} · ${scheduleLabel(detailTask)}`, wide: true, manageFocus: embedded, onClose: () => setDetailTask(null) },
       h('div', { style: { display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '12px' } },
         h('div', { style: { color: BRAND.accentStrong, fontSize: '10px', fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', marginRight: 'auto' } }, 'Automation detail'),
         h(Pill, { tone: taskStatus(detailTask) === 'attention' ? 'signal' : taskStatus(detailTask) === 'running' || completedOnce(detailTask) ? 'accent' : 'neutral' }, taskStateLabel(detailTask))),
@@ -424,7 +427,7 @@ export function createAutomationPage({
       status === 'loading' ? h(EmptyState, { icon: '·', title: '正在读取自动化', detail: '读取计划、可用 Agent 和调度器状态。' }) : null,
       status === 'error' ? h(EmptyState, { icon: '!', title: '自动化不可用', detail: readError, action: h('button', { type: 'button', onClick: () => void load(), style: buttonStyle() }, '重新读取') }) : null,
       status === 'ready' ? h(Fragment, null,
-        editorOpen ? h(ResourceDialog, { title: editingTask ? '编辑自动化' : '新建自动化', detail: embedded ? '为当前云端 Agent 设置触发规则。' : scope === 'cloud' ? '选择已部署的 Agent 和触发规则，由云端调度执行。' : legacyLocalOnly ? '修改当前本地 Agent 任务的触发规则。' : '选择本地 Agent 和触发规则。', onClose: () => { if (!saving) setEditorOpen(false); } }, h('form', { onSubmit: event => { event.preventDefault(); void save(); }, style: { display: 'grid', gap: '14px' } },
+        editorOpen ? h(ResourceDialog, { title: editingTask ? '编辑自动化' : '新建自动化', detail: embedded ? '为当前云端 Agent 设置触发规则。' : scope === 'cloud' ? '选择已部署的 Agent 和触发规则，由云端调度执行。' : legacyLocalOnly ? '修改当前本地 Agent 任务的触发规则。' : '选择本地 Agent 和触发规则。', manageFocus: embedded, onClose: () => { if (!saving) setEditorOpen(false); } }, h('form', { onSubmit: event => { event.preventDefault(); void save(); }, style: { display: 'grid', gap: '14px' } },
           h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '12px' } },
             embedded ? h('div', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '绑定 Agent', h('p', { style: { color: BRAND.ink, fontSize: '13px' } }, agentName(agent)))
               : h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '绑定 Agent', h('select', { value: form.agentId, disabled: Boolean(editingTask), onChange: event => setForm(previous => ({ ...previous, agentId: event.target.value, deliveryMode: 'record', deliveryTarget: null })), style: inputStyle() }, (editingTask ? agents : createAgents).map(item => h('option', { key: agentId(item), value: agentId(item) }, `${agentName(item)} · ${agentId(item)}`)))),
@@ -446,7 +449,14 @@ export function createAutomationPage({
               h('input', { value: query, onChange: event => setQuery(event.target.value), placeholder: '搜索任务或提示词', 'aria-label': '搜索自动化', style: { ...inputStyle(), width: '180px' } }),
               !embedded ? h('select', { value: agentFilter, onChange: event => setAgentFilter(event.target.value), 'aria-label': '按 Agent 筛选', style: { ...inputStyle(), width: '170px' } }, h('option', { value: '' }, '全部 Agent'), agents.map(item => h('option', { key: agentId(item), value: agentId(item) }, agentName(item)))) : null,
               section === 'tasks' ? h('button', { type: 'button', onClick: () => setViewMode(viewMode === 'board' ? 'list' : 'board'), style: { ...buttonStyle(), background: BRAND.surface } }, viewMode === 'board' ? '列表视图' : '看板视图') : null)),
-          section === 'tasks' && !legacyLocalOnly ? h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', color: BRAND.inkMuted, fontSize: '11px' } }, h('span', null, '从常用任务开始：'), h('button', { type: 'button', onClick: () => openTemplate('daily'), disabled: !createAgents.length, style: { ...buttonStyle(), background: BRAND.surface } }, '每日简报 · 工作日 10:00'), h('button', { type: 'button', onClick: () => openTemplate('interval'), disabled: !createAgents.length, style: { ...buttonStyle(), background: BRAND.surface } }, '定期巡检 · 每 30 分钟'), h('button', { type: 'button', onClick: () => openTemplate('weekly'), disabled: !createAgents.length, style: { ...buttonStyle(), background: BRAND.surface } }, '每周总结 · 周五 17:00')) : null),
+          section === 'tasks' && !legacyLocalOnly ? embedded ? h('section', { className: 'ak-workbench-automation-templates' },
+            h('strong', null, '常用模板'), h('div', null, templates.map(template => h('article', { key: template.id },
+              h('div', null, h('strong', null, template.label), h('span', null, template.time), h('small', null, template.description)),
+              h('button', { type: 'button', className: 'af-btn', 'data-size': 'sm', disabled: !createAgents.length,
+                'aria-label': `使用模板 ${template.label}`, onClick: () => openTemplate(template.id) }, '使用模板')))))
+            : h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', color: BRAND.inkMuted, fontSize: '11px' } },
+              h('span', null, '从常用任务开始：'), templates.map(template => h('button', { key: template.id, type: 'button',
+                onClick: () => openTemplate(template.id), disabled: !createAgents.length, style: { ...buttonStyle(), background: BRAND.surface } }, `${template.label} · ${template.time}`))) : null),
 
         scope === 'local' && !legacyLocalOnly ? h('details', { style: { display: 'grid', gap: '10px', marginBottom: '14px', border: '.5px solid ' + BRAND.border, borderRadius: '12px', background: BRAND.surface } },
           h('summary', { style: { cursor: 'pointer', padding: '11px 14px', color: BRAND.ink, fontWeight: 500, fontSize: '12px' } }, `DSH 原生会话自动化 ${nativeTasks.length} · 展开查看`),
@@ -461,7 +471,7 @@ export function createAutomationPage({
                 h('span', null, '在新会话中直接说“每天 9 点提醒我整理工作摘要”，DSH 会调用 schedule_create；创建后刷新本页即可看到任务。')))) : null,
         detailPanel,
         section === 'history' && historyFailures ? h('div', { role: 'alert', style: { color: BRAND.danger, fontSize: '12px', marginBottom: '12px' } }, `${historyFailures} 个任务的执行记录读取失败，当前记录可能不完整。请刷新重试。`) : null,
-        section === 'history' ? (historyStatus === 'error' ? h(EmptyState, { icon: '!', title: '执行记录暂时无法读取', detail: '请刷新重试。' }) : historyStatus === 'loading' ? h(EmptyState, { icon: '·', title: '正在读取执行记录', detail: '读取当前执行位置的任务历史。' }) : !historyRows.length ? h(EmptyState, { icon: '◷', title: '暂无执行记录', detail: visibleTasks.length ? '任务尚未执行，或调整筛选条件。' : '调整搜索或 Agent 筛选条件。' }) : occurrenceTable(historyRows.filter(item => visibleTasks.some(task => task.taskId === item.taskId)).slice(0, 100))) : (!visibleTasks.length ? h(EmptyState, { icon: '◷', title: catalogUnavailable ? '云端任务暂时无法读取' : tasks.length ? '没有匹配的自动化' : '还没有自动化', detail: catalogUnavailable ? '请根据下方提示恢复云端服务后刷新。' : tasks.length ? (embedded ? '调整搜索条件。' : '调整搜索或 Agent 筛选条件。') : legacyLocalOnly ? '暂无本地 Agent 已有的自动化任务。' : agents.length ? scope === 'cloud' ? '计划使用触发时的云端部署版本；调度就绪后可创建。' : '可以在这里创建计划。计划绑定到 Agent，执行时使用其当前 Revision；也可以先用上面的常用任务模板。' : scope === 'cloud' ? '先将本地 Agent 部署到云端，再创建云端计划。' : '先创建一个 Agent，自动化才有可执行目标。' }) : viewMode === 'list' ? h('div', { className: 'studio-rows', style: { display: 'grid', gap: '10px' } }, pagedTasks.map(taskCard)) : h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' } }, taskGroups.map(group => {
+        section === 'history' ? (historyStatus === 'error' ? h(EmptyState, { icon: '!', title: '执行记录暂时无法读取', detail: '请刷新重试。' }) : historyStatus === 'loading' ? h(EmptyState, { icon: '·', title: '正在读取执行记录', detail: '读取当前执行位置的任务历史。' }) : !visibleHistory.length ? h(EmptyState, { icon: '◷', title: '暂无执行记录', detail: visibleTasks.length ? '任务尚未执行，或调整筛选条件。' : '调整搜索或 Agent 筛选条件。' }) : occurrenceTable(visibleHistory.slice(0, 100))) : (!visibleTasks.length ? h(EmptyState, { icon: '◷', title: catalogUnavailable ? '云端任务暂时无法读取' : tasks.length ? '没有匹配的自动化' : '还没有自动化', detail: catalogUnavailable ? '请根据下方提示恢复云端服务后刷新。' : tasks.length ? (embedded ? '调整搜索条件。' : '调整搜索或 Agent 筛选条件。') : legacyLocalOnly ? '暂无本地 Agent 已有的自动化任务。' : agents.length ? scope === 'cloud' ? '计划使用触发时的云端部署版本；调度就绪后可创建。' : '可以在这里创建计划。计划绑定到 Agent，执行时使用其当前 Revision；也可以先用上面的常用任务模板。' : scope === 'cloud' ? '先将本地 Agent 部署到云端，再创建云端计划。' : '先创建一个 Agent，自动化才有可执行目标。' }) : viewMode === 'list' ? h('div', { className: 'studio-rows', style: { display: 'grid', gap: '10px' } }, pagedTasks.map(taskCard)) : h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' } }, taskGroups.map(group => {
           const items = visibleTasks.filter(task => taskStatus(task) === group.id);
           const pageItems = pagedTasks.filter(task => taskStatus(task) === group.id);
           return h('section', { key: group.id, style: { display: 'grid', alignContent: 'start', gap: '10px', minWidth: 0 } }, h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 2px', color: BRAND.inkMuted, fontSize: '12px', fontWeight: 500 } }, h('span', null, group.label), h('span', null, String(items.length))), pageItems.length ? pageItems.map(taskCard) : h('div', { style: { border: '.5px solid ' + BRAND.border, borderRadius: '12px', padding: '18px', color: BRAND.inkMuted, fontSize: '12px', textAlign: 'center' } }, group.id === 'scheduled' && !legacyLocalOnly ? '新建任务，安排下一次执行' : '暂无任务'));

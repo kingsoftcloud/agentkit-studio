@@ -17,8 +17,7 @@ export default String.raw`
 [data-platform="darwin"] .ak-workbench { padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px)); }
 .ak-workbench > .ak-workbench-back { margin: 0 0 8px; padding-inline: 0 8px; }
 .studio-page-header.ak-workbench-heading { align-items: flex-start; flex-wrap: wrap; gap: 10px 16px; margin: 0 0 16px; }
-.ak-workbench-identity { display: flex; align-items: flex-start; gap: 12px; flex: 1 1 280px; min-width: 0; }
-.ak-workbench-title { min-width: 0; overflow-wrap: anywhere; }
+.ak-workbench-title { flex: 1 1 280px; min-width: 0; overflow-wrap: anywhere; }
 .ak-workbench-row, .ak-workbench-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .ak-workbench-meta { margin-top: 2px; color: var(--workbench-muted); font-size: 12px; line-height: 18px; }
 .ak-workbench-id { display: inline-flex; align-items: center; gap: 3px; min-width: 0; }

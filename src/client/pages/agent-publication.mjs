@@ -1,3 +1,4 @@
+import { agentIcon, createAgentTableControls } from '../components/agent-table.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { deploymentLocationLabel } from '../state/deployment.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
@@ -5,6 +6,9 @@ import { createAgentPublicationLog, publicationStages as stages, publicationStep
 
 const names = Object.fromEntries(stages.map(([id, name]) => [id, name]));
 const publicationTone = { succeeded: 'success', failed: 'danger', unknown: 'signal' };
+const statusLabels = { running: '发布中', succeeded: '发布成功', failed: '发布失败', unknown: '待核对云端结果' };
+const completedAt = item => item.confirmedAt || item.failedAt;
+const versionLabel = item => item.platformVersionId || item.targetPlatformVersionId || `r${item.revision}`;
 const statusText = item => item.state === 'succeeded' ? '发布成功'
   : item.state === 'failed' ? '发布失败'
     : item.state === 'unknown' ? '待核对云端结果' : `正在发布 · ${names[item.stage] || names.check}`;
@@ -23,7 +27,8 @@ const permissionText = value => value?.execution && [
 
 export function createAgentPublication({ ui, hostRemote }) {
   const { React: { createElement: h, useEffect, useRef, useState }, Pill, ResourceDialog } = ui;
-  const { Button, Note, Section, Select, Summary } = createFormKit(ui);
+  const { Button, Note, Section, Select, Summary, Progress } = createFormKit(ui);
+  const { Search, Filter, Sort, Pager } = createAgentTableControls(ui);
   const PublicationLog = createAgentPublicationLog({ ui, hostRemote });
 
   function PublicationComparison({ comparison }) {
@@ -132,12 +137,18 @@ export function createAgentPublication({ ui, hostRemote }) {
           Button({ variant: 'primary', disabled: busy || !acknowledged || !preview, onClick: submit }, busy ? '正在提交…' : '确认发布'))));
   }
 
-  function PublicationPanel({ agentId, revision, startedId, onComplete, onView, onPublish }) {
+  function PublicationPanel({ agentId, revision, startedId, onComplete, onView, onViewCloud, runningVersion, onPublish }) {
     const [result, setResult] = useState(null);
     const [logId, setLogId] = useState('');
     const [error, setError] = useState('');
     const [refresh, setRefresh] = useState(0);
     const [reconciling, setReconciling] = useState(false);
+    const [query, setQuery] = useState('');
+    const [statusFilter, setStatusFilter] = useState('all');
+    const [versionFilter, setVersionFilter] = useState('all');
+    const [sort, setSort] = useState({ key: 'started', ascending: false });
+    const [pageSize, setPageSize] = useState(20);
+    const [page, setPage] = useState(1);
     const notified = useRef('');
     const rows = result?.agentId === agentId ? result.items : [];
     const latest = rows.find(item => item.id === startedId) || rows[0];
@@ -145,17 +156,20 @@ export function createAgentPublication({ ui, hostRemote }) {
       const controller = new AbortController();
       let timer;
       const read = async () => {
-        let interval = 3500;
+        let interval;
         try {
-          const { items } = await hostRemote.agentPublications(agentId, controller.signal);
+          const { items, total } = await hostRemote.agentPublications(agentId, controller.signal, 100);
           if (controller.signal.aborted) return;
-          setResult({ agentId, items });
+          setResult({ agentId, items, total });
           if (items.some(item => item.state === 'running') || (startedId && !items.some(item => item.id === startedId))) interval = 850;
           setError('');
         } catch (reason) {
-          if (!controller.signal.aborted) setError(reason?.message || '暂时无法读取发布记录');
+          if (!controller.signal.aborted) {
+            setError(reason?.message || '暂时无法读取发布记录');
+            if (startedId) interval = 3500;
+          }
         } finally {
-          if (!controller.signal.aborted) timer = setTimeout(read, interval);
+          if (!controller.signal.aborted && interval) timer = setTimeout(read, interval);
         }
       };
       void read();
@@ -172,6 +186,28 @@ export function createAgentPublication({ ui, hostRemote }) {
     const title = latest ? statusText(latest) : startedId ? '正在读取发布进度…' : '将当前草稿发布至云端';
     const successful = latest?.state === 'succeeded';
     const canPublish = (!latest && !startedId) || latest?.state === 'failed' || (successful && latest.revision !== revision);
+    const versions = [...new Set(rows.map(versionLabel))];
+    const filtered = rows.filter(item => item.id.toLowerCase().includes(query.trim().toLowerCase())
+      && (statusFilter === 'all' || item.state === statusFilter)
+      && (versionFilter === 'all' || versionLabel(item) === versionFilter));
+    const dateFor = item => sort.key === 'ended' ? completedAt(item) : item.createdAt;
+    const sorted = filtered.sort((a, b) => {
+      const first = Date.parse(dateFor(a) || ''), second = Date.parse(dateFor(b) || '');
+      if (!Number.isFinite(first)) return Number.isFinite(second) ? 1 : 0;
+      if (!Number.isFinite(second)) return -1;
+      return (first - second) * (sort.ascending ? 1 : -1);
+    });
+    const currentPage = Math.min(page, Math.max(1, Math.ceil(sorted.length / pageSize)));
+    const timelineSort = (key, label) => Sort({ label, ascending: sort.key === key ? sort.ascending : undefined,
+      onClick: () => { setSort({ key, ascending: sort.key === key ? !sort.ascending : false }); setPage(1); } });
+    const cloudRecords = onViewCloud ? Button({ variant: 'outline', size: 'sm', onClick: () => onViewCloud(latest) }, '查看云端发布记录') : null;
+    const recordColumns = [
+      ['发布 ID'], ['状态', Filter({ label: '筛选发布状态', value: statusFilter,
+        onChange: event => { setStatusFilter(event.target.value); setPage(1); }, options: [['all', '全部状态'], ...Object.entries(statusLabels)] })],
+      ['发布来源'], ['目标版本', Filter({ label: '筛选目标版本', value: versionFilter,
+        onChange: event => { setVersionFilter(event.target.value); setPage(1); }, options: [['all', '全部版本'], ...versions.map(version => [version, version])] })],
+      ['历史版本'], ['开始时间', timelineSort('started', '按发布时间排序'), 'started'], ['结束时间', timelineSort('ended', '按结束时间排序'), 'ended'], ['发布人'],
+    ];
     async function reconcile() {
       if (reconciling || !latest?.deploymentId) return;
       setReconciling(true); setError('');
@@ -184,8 +220,9 @@ export function createAgentPublication({ ui, hostRemote }) {
     }
 
     return h('div', { className: 'ak-publication-sections' },
-      Section({ title: '发布流程', className: 'ak-workbench-card', 'data-studio-publication': latest?.id || undefined,
-        action: latest ? Button({ variant: 'outline', size: 'sm', onClick: () => setLogId(latest.id) }, '查看日志') : null },
+      Section({ title: '发布流程', className: 'ak-workbench-card ak-publication-flow-card', 'data-studio-publication': latest?.id || undefined,
+        action: h('div', { className: 'ak-workbench-row' }, cloudRecords,
+          latest ? Button({ variant: 'outline', size: 'sm', onClick: () => setLogId(latest.id) }, '查看日志') : null) },
         h('div', { className: 'ak-publication-flow' },
           h('div', { className: 'ak-publication-header' },
             h('strong', { role: 'status' }, title),
@@ -194,21 +231,36 @@ export function createAgentPublication({ ui, hostRemote }) {
             latest?.state === 'unknown' && latest.deploymentId ? Button({ variant: 'outline', size: 'sm', onClick: reconcile, disabled: reconciling }, '核对部署结果') : null,
             canPublish
               ? Button({ variant: successful ? 'outline' : 'primary', size: 'sm', onClick: onPublish }, latest?.state === 'failed' ? '重新检查发布' : '发布至云端') : null),
-          latest || startedId ? h('ol', { className: 'ak-publication-steps', 'aria-label': '发布阶段' }, stages.map(([id, name, detail], index) => {
-            const step = publicationStepState(latest, index);
-            return h('li', { key: id, 'data-stage': id, 'data-progress': step, 'aria-current': index === cursor && !successful ? 'step' : undefined },
-              h('span', { className: 'ak-publication-node', 'aria-hidden': true }, step === 'done' ? '✓' : step === 'failed' ? '!' : step === 'unknown' ? '…' : step === 'running' ? h('span', { className: 'af-spinner' }) : index + 1),
-              h('strong', null, name), h('small', null, detail));
-          })) : null,
+          h('ol', { className: 'ak-publication-steps', 'aria-label': '发布阶段' }, stages.map(([id, name, detail], index) => {
+            const step = latest || startedId ? publicationStepState(latest, index) : 'waiting';
+            return h('li', { key: id, 'data-stage': id, 'data-progress': step, 'aria-current': (latest || startedId) && index === cursor && !successful ? 'step' : undefined },
+              h('span', { className: 'ak-publication-node', 'aria-hidden': true }, step === 'done' ? agentIcon(h, 'check') : step === 'failed' ? '!' : step === 'unknown' ? '…' : index + 1),
+              h('strong', null, name), step === 'running' ? Progress({ indeterminate: true, label: name }) : h('small', null, detail));
+          })),
           latest?.failure?.message ? Note({ tone: latest.state === 'failed' ? 'danger' : 'warn' }, latest.failure.message) : null,
           error ? Note({ role: 'alert', tone: 'warn' }, error) : null)),
-      rows.length ? Section({ title: '发布记录', className: 'ak-workbench-card', meta: `最近 ${rows.length} 条` },
-        h('div', { className: 'studio-table-scroll' }, h('table', { className: 'studio-tbl', 'aria-label': '发布记录' },
-          h('thead', null, h('tr', null, ['版本', '状态', '云端实例', '开始时间', '操作'].map(label => h('th', { key: label, scope: 'col' }, label)))),
-          h('tbody', null, rows.map(item => h('tr', { key: item.id, 'data-publication-state': item.state },
-            h('td', null, `r${item.revision}`, item.platformVersionId ? h('small', { className: 'ak-publication-version' }, `云端 ${item.platformVersionId}`) : null),
-            h('td', null, h(Pill, { tone: publicationTone[item.state] }, statusText(item))), h('td', null, item.cloudAgentId || '—'),
-            h('td', null, operationalDate(item.createdAt)), h('td', null, Button({ variant: 'ghost', size: 'sm', onClick: () => setLogId(item.id) }, '日志')))))))) : null,
+      Section({ title: '发布记录', className: 'ak-workbench-card ak-publication-records',
+        action: Search({ label: '搜索发布 ID', placeholder: '请输入发布 ID', value: query, refreshLabel: '刷新发布记录',
+          onChange: event => { setQuery(event.target.value); setPage(1); }, onRefresh: () => setRefresh(value => value + 1) }) },
+        h('div', { className: 'studio-table-scroll ak-workbench-table-scroll', tabIndex: 0, role: 'region', 'aria-label': '发布记录表格滚动区域' }, h('table', { className: 'studio-tbl', 'aria-label': '发布记录' },
+          h('thead', null, h('tr', null, recordColumns.map(([label, control, key]) => h('th', { key: label, scope: 'col',
+            'aria-sort': key && sort.key === key ? (sort.ascending ? 'ascending' : 'descending') : undefined },
+          h('div', { className: 'ak-agent-column-heading' }, label, control))))),
+          h('tbody', null, sorted.length ? sorted.slice((currentPage - 1) * pageSize, currentPage * pageSize).map(item =>
+            h('tr', { key: item.id, 'data-publication-state': item.state },
+              h('td', null, Button({ variant: 'ghost', size: 'sm', className: 'ak-agent-text-action ak-publication-id',
+                title: item.id, onClick: () => setLogId(item.id) }, item.id)),
+              h('td', null, h(Pill, { tone: publicationTone[item.state] }, statusLabels[item.state])),
+              h('td', null, h(Pill, { tone: 'accent' }, '本地发布')),
+              h('td', null, versionLabel(item), runningVersion?.cloudAgentId === item.cloudAgentId && item.platformVersionId
+                && runningVersion?.versionId === item.platformVersionId ? h('small', { className: 'ak-publication-version' }, '当前运行') : null),
+              h('td', null, item.previousPlatformVersionId || '—'), h('td', null, operationalDate(item.createdAt)),
+              h('td', null, operationalDate(completedAt(item))), h('td', null, item.operator || '—')))
+            : h('tr', null, h('td', { colSpan: recordColumns.length, className: 'ak-agent-table-empty' },
+              error && !result ? '发布记录暂不可读' : !result ? '正在读取发布记录…' : rows.length ? '没有匹配的发布记录' : '暂无发布记录'))))),
+        result?.total > rows.length ? Note(null, `显示最近 ${rows.length} 条 Studio 发布记录`) : null,
+        sorted.length ? Pager({ page: currentPage, pageSize, total: sorted.length, onChange: setPage,
+          onSizeChange: size => { setPageSize(size); setPage(1); } }) : null),
       log ? h(PublicationLog, { key: log.id, log, status: statusText(log), onClose: () => setLogId('') }) : null);
   }
 

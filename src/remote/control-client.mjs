@@ -241,8 +241,8 @@ export function createProductClient(connection, { window = globalThis.window } =
         // `/api/v1/agents` is an older collection endpoint in some Hosts and
         // returns an array; normalize it to the Studio `{ items }` contract.
         agentExecutionPolicy: agentId => studioBridgeOperation('agents/execution-policy', { agentId }),
-        agentWorkbenchList: ({ page = 1, pageSize = 20, query = '', source, filter } = {}, signal) =>
-            studioBridgeOperation('agents/workbench-list', { page, limit: pageSize, query, ...(source ? { source } : {}), ...(filter ? { filter } : {}) }, signal),
+        agentWorkbenchList: ({ page = 1, pageSize = 20, query = '', source, filter, publication, sort } = {}, signal) =>
+            studioBridgeOperation('agents/workbench-list', { page, limit: pageSize, query, source, filter, publication, sort }, signal),
         agentWorkbench: ({ agentId, deploymentId } = {}, signal) => studioBridgeOperation('agents/workbench', { agentId, deploymentId }, signal),
         previewCloudDraftRestore: (cloudAgentId, deploymentId, signal) => studioBridgeOperation('agents/restore-preview', { cloudAgentId, deploymentId }, signal),
         restoreCloudDraft: (cloudAgentId, deploymentId, proof, signal) => studioBridgeOperation('agents/restore-local', { cloudAgentId, deploymentId, proof }, signal),
@@ -353,7 +353,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         prepareDeployment: payload => studioBridgeOperation('deployments/prepare', payload),
         preparePublication: (payload, signal) => studioBridgeOperation('deployments/preparePublication', payload, signal),
         publishAgent: payload => studioBridgeOperation('deployments/publish', payload),
-        agentPublications: (agentId, signal) => studioBridgeOperation('deployments/publications', { agentId }, signal),
+        agentPublications: (agentId, signal, limit) => studioBridgeOperation('deployments/publications', { agentId, limit }, signal),
         refreshDeployment: deploymentId => studioBridgeOperation('deployments/refresh', { deploymentId }),
         repairDeploymentAccess: deploymentId => studioBridgeOperation('deployments/repairAccess', { deploymentId }),
         reconcileDeployment: deploymentId => studioBridgeOperation('deployments/reconcile', { deploymentId }),
