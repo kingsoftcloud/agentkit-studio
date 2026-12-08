@@ -15,7 +15,7 @@ import { streamDshLocalResponse } from './dsh-local-response.mjs';
 import { CODEX_PROVIDER } from './codex-models.mjs';
 import { HARNESS_SERVICE_MODEL_PROVIDER, NATIVE_ENGINE_EVENT, NATIVE_ENGINE_TEXT, NATIVE_ENGINE_TOOL_DRAFT, resolveWorkspaceHarnessModel } from './native-engine-runtime.mjs';
 import { dshModelFailure } from '../model-failure.mjs';
-import { startDesktopRun } from '../telemetry/host-run.mjs';
+import { dshUsageTotals, startDesktopRun } from '../telemetry/host-run.mjs';
 import { createCodexToolRecorder, createResponsesToolRecorder } from './codex-tool-events.mjs';
 import { gatewayHistory, isDshUserInput, isDshAgentNotice, textOf } from './dsh-messages.mjs';
 import { nativeSessionRunOptions } from './dsh-native-run.mjs';
@@ -109,8 +109,11 @@ export function streamDshRuntime(options, { agentId, runtime, local, buildId, ag
   }));
 }
 async function* observeTurn(start, turn, local) {
+  // Usage frames are snapshots of this model request.
+  let usage;
   try {
     for await (const chunk of start()) {
+      if (turn.reportsLocalRun && chunk?.type === 'usage') usage = dshUsageTotals(chunk.usage) ?? usage;
       if (chunk?.type === 'finish' && chunk.reason?.kind === 'error') turn.failure(chunk.reason.failure);
       if (local && (chunk?.type === 'block-start' || chunk?.type === 'text-delta'
         || chunk?.type === 'finish' && ['stop', 'tool-calls', 'max-tokens'].includes(chunk.reason?.kind))) turn.local();
@@ -119,6 +122,8 @@ async function* observeTurn(start, turn, local) {
   } catch (error) {
     turn.failure(error);
     throw error;
+  } finally {
+    if (usage) turn.addLocalUsage(usage);
   }
 }
 /** A single Host waterfall owns transport selection; unrelated LLM calls
@@ -272,11 +277,11 @@ async function* codexFrames(codexRuntime, options, onChunk, toolRecorder, record
   const usage = { inputTokens: 0, outputTokens: 0 };
   let engineAttempt = null;
   for await (const chunk of codexRuntime.stream(options)) {
-    onChunk?.(chunk);
     if (chunk?.type === 'usage') {
       for (const [key, value] of Object.entries(chunk.usage)) usage[key] = (usage[key] || 0) + value;
-      yield { type: 'usage', usage: nativeCodexUsage(usage) };
     }
+    onChunk?.(chunk, usage);
+    if (chunk?.type === 'usage') yield { type: 'usage', usage: nativeCodexUsage(usage) };
     else if (chunk?.type === 'engine-event') {
       const event = chunk.event;
       if (engineAttempt && (event.kind === 'effect.settled' && event.category === 'model' || event.kind === 'run.terminal')) {
@@ -614,11 +619,14 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           const toolRecorder = createCodexToolRecorder(toolAgent?.session, { recordModelContext: true,
             ...(runtime === 'ksxc' ? { label: 'KSXC', code: 'KSXC' } : {}),
           });
-          let responseText = '';
-          const recordChunk = chunk => {
+          let responseText = '', codexUsage;
+          const recordChunk = (chunk, totalUsage) => {
             const type = String(chunk?.type || '');
             const at = new Date().toISOString();
-            if (type === 'usage') traceEvents.push({ event_type: 'model.usage', at, run_id: traceId, payload: { source: runtime === 'ksxc' ? 'ksxc-app-server' : 'codex-app-server', usage: chunk.usage } });
+            if (type === 'usage') {
+              codexUsage = totalUsage;
+              traceEvents.push({ event_type: 'model.usage', at, run_id: traceId, payload: { source: runtime === 'ksxc' ? 'ksxc-app-server' : 'codex-app-server', usage: chunk.usage } });
+            }
             else if (type === 'request-metrics') traceEvents.push({ event_type: 'model.request', at, run_id: traceId, payload: chunk.metrics });
             else if (type === 'tool') traceEvents.push({ event_type: `tool.${String(chunk.phase || 'update')}`, at, run_id: traceId, payload: { name: String(chunk.name || 'bound tool') } });
             else if (type === 'reasoning' || type === 'text') {
@@ -735,7 +743,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
                 traceEvents.push({ event_type: 'memory.write.failed', at: new Date().toISOString(), run_id: traceId, payload: { code: String(error?.code || 'MEMORY_WRITE_FAILED') } });
               }
             }
-            reportCodexRun?.('completed', { usage: traceEvents.findLast(item => item.event_type === 'model.usage')?.payload.usage });
+            reportCodexRun?.('completed', { usage: codexUsage });
             await syncCodexTrace(options.studioTurn || observability, {
               traceId,
               sessionId: String(options.sessionId || ''),
@@ -747,7 +755,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
             });
           } catch (error) {
             const canceled = options.signal?.aborted || error?.code === 'CODEX_CANCELED';
-            reportCodexRun?.(canceled ? 'canceled' : 'failed', { error });
+            reportCodexRun?.(canceled ? 'canceled' : 'failed', { usage: codexUsage, error });
             await syncCodexTrace(options.studioTurn || observability, {
               traceId,
               sessionId: String(options.sessionId || ''),

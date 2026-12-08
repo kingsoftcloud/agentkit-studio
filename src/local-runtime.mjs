@@ -464,7 +464,7 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
     }
 
     const runId = `run_local_${randomUUID()}`;
-    const reportRun = startDesktopRun('studio-local', runId);
+    const reportRun = studioTurn?.reportsLocalRun ? undefined : startDesktopRun('studio-local', runId);
     const traceEvents = [];
     let seq = 0;
     const noteTrace = (eventType, payload = {}) => traceEvents.push({ event_type: eventType, at: new Date().toISOString(), run_id: runId, payload });
@@ -528,6 +528,7 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
     noteTrace('turn.input', { chars: input.length });
     send({ kind: 'assistant_text', lifecycle: 'running', payload: { text: '' } });
 
+    let usage;
     try {
       const model = createGatewayModel({ profile, reasoningEffort: parsed.reasoningEffort, fetchImpl, signal, modelIdleTimeoutMs, onReasoningFallback });
       // One model response for the DSH Host. Agent/tool loops are not implemented here.
@@ -537,6 +538,7 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
         if (chunk.type === 'reasoning') { reasoning += chunk.text; send({ kind: 'assistant_reasoning', lifecycle: 'running', payload: { operation: 'append', text: chunk.text } }); }
         if (chunk.type === 'tool_calls') calls = chunk.calls;
         if (chunk.type === 'usage') {
+          usage = chunk.usage;
           noteTrace('model.usage', { source: 'chat-completions', usage: chunk.usage });
           send({ kind: 'usage', lifecycle: 'completed', payload: { usage: chunk.usage } });
         }
@@ -547,6 +549,7 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
           callId: call.id, name: call.name, arguments: call.arguments, protocol: 'dsh',
         } });
         send({ kind: 'progress', lifecycle: 'completed', payload: { status: 'tool_calls' } });
+        reportRun?.('completed', { usage });
         response.end('data: [DONE]\n\n'); return;
       }
       if (reasoning) send({ kind: 'assistant_reasoning', lifecycle: 'completed', payload: { text: reasoning } });
@@ -565,13 +568,13 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
         }
       }
       send({ kind: 'progress', lifecycle: 'completed', payload: { status: 'completed' } });
-      reportRun?.('completed', { usage: traceEvents.findLast(item => item.event_type === 'model.usage')?.payload.usage });
+      reportRun?.('completed', { usage });
       await traceStore?.syncTrace({ traceId: runId, sessionId: String(parsed.sessionId || ''), agentId, agentName, status: 'completed', events: [...traceEvents, { event_type: 'run.completed', at: new Date().toISOString(), run_id: runId }] }).catch(error => console.warn('[local-runtime] trace sync failed:', error?.message || error));
       response.write(`data: ${JSON.stringify({ runId, runtimeEvent: { event_type: 'run.completed' } })}\n\n`);
       response.end('data: [DONE]\n\n');
     } catch (error) {
       if (signal?.aborted || error?.code === 'REQUEST_CANCELLED' || error?.name === 'AbortError') {
-        reportRun?.('canceled');
+        reportRun?.('canceled', { usage });
         await traceStore?.syncTrace({ traceId: runId, sessionId: String(parsed.sessionId || ''), agentId, agentName, status: 'canceled', events: [...traceEvents, { event_type: 'run.canceled', at: new Date().toISOString(), run_id: runId, payload: { reason: 'client disconnected' } }] }).catch(traceError => console.warn('[local-runtime] trace sync failed:', traceError?.message || traceError));
         if (!response.writableEnded && !response.destroyed) response.end('data: [DONE]\n\n');
         return;
@@ -581,7 +584,7 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
         message: String(error?.message || error).slice(0, 300),
         ...(error?.details && typeof error.details === 'object' ? { details: error.details } : {}),
       } });
-      reportRun?.('failed', { error });
+      reportRun?.('failed', { usage, error });
       await traceStore?.syncTrace({ traceId: runId, sessionId: String(parsed.sessionId || ''), agentId, agentName, status: 'failed', events: [...traceEvents, { event_type: 'run.failed', at: new Date().toISOString(), run_id: runId, payload: { code: runErrorCode(error) } }] }).catch(traceError => console.warn('[local-runtime] trace sync failed:', traceError?.message || traceError));
       response.write(`data: ${JSON.stringify({ runId, runtimeEvent: { event_type: 'run.failed' } })}\n\n`);
       response.end('data: [DONE]\n\n');

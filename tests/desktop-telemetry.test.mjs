@@ -7,6 +7,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { createDesktopTelemetry, resolveDesktopTelemetryConfig } from '../src/telemetry/desktop.mjs';
 import { validEventProps } from '../src/telemetry/contract.mjs';
 import { stageDesktopTelemetryInputs } from '../scripts/desktop-telemetry-inputs.mjs';
+import { createDshTurnObservation } from '../src/host/services/dsh-turn-observation.mjs';
+import { createRuntimeBridge } from '../src/host/runtime-bridge.mjs';
+import { createLocalConversationHandler } from '../src/local-runtime.mjs';
+import { createDshRuntimeAdapter, routeDshRuntime } from '../src/providers/dsh-runtime.mjs';
 
 const endpoint = 'https://telemetry.example.test/v1/logs';
 const release = { endpoint, defaultBasic: true, policyRevision: 'test-1' };
@@ -232,5 +236,123 @@ test('ordinary time-driven batching does not send an idle heartbeat', async t =>
   await telemetry.writes;
   for (let attempt = 0; attempt < 25 && fetches.length === 0; attempt += 1) await sleep(10);
   assert.equal(fetches.length, 1);
+  await telemetry.drain();
+});
+
+function connectHostTelemetry(t, telemetry) {
+  const original = { send: process.send, connected: process.connected, session: process.env.AGENTKIT_STUDIO_DESKTOP_SESSION };
+  process.connected = true;
+  process.env.AGENTKIT_STUDIO_DESKTOP_SESSION = '1';
+  process.send = (message, callback) => { telemetry.localRun(message); callback?.(); };
+  t.after(() => {
+    if (original.send === undefined) delete process.send;
+    else process.send = original.send;
+    if (original.connected === undefined) delete process.connected;
+    else process.connected = original.connected;
+    if (original.session === undefined) delete process.env.AGENTKIT_STUDIO_DESKTOP_SESSION;
+    else process.env.AGENTKIT_STUDIO_DESKTOP_SESSION = original.session;
+  });
+}
+
+function reportedRuns(telemetry) {
+  return logRecords(telemetry.preview()).filter(record => record.body.stringValue === 'run_summary').map(record =>
+    Object.fromEntries(record.attributes.filter(({ key }) => key.startsWith('props.') && key !== 'props.duration_ms')
+      .map(({ key, value }) => [key.slice(6), value.stringValue ?? Number(value.intValue)])));
+}
+
+test('native DSH reports measured usage once per local turn across provider requests', async t => {
+  const { telemetry } = await fixture(t);
+  await telemetry.setPreference('run', true);
+  connectHostTelemetry(t, telemetry);
+  const bridge = createRuntimeBridge();
+  t.after(() => bridge.close());
+  const observation = createDshTurnObservation({ cloudAgentIdForSession: id => id === 'cloud' ? 'cloud-agent' : null });
+  const session = { id: 'standard', append() {} };
+  const bound = { ...session, id: 'bound' };
+  const cloud = { ...session, id: 'cloud' };
+  let seq = 0;
+  const event = (owner, type, data) => observation.onSessionEvent(owner, { type, data, seq: ++seq });
+  const request = async (owner, next, input, isAgentLoop = true) => {
+    const options = { sessionId: owner.id, ...input };
+    for await (const frame of routeDshRuntime(options, next, bridge, () => isAgentLoop, { turnObservation: observation })) {
+      assert.ok(frame.type);
+    }
+  };
+  const usage = (inputTokens, outputTokens, cacheReadTokens = 0, cacheWriteTokens = 0) =>
+    ({ type: 'usage', usage: { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } });
+  const finish = kind => ({ type: 'finish', reason: { kind } });
+
+  event(session, 'turn/start', { turn: 1 });
+  await request(session, async function* () { yield usage(900, 100); }, {}, false);
+  await request(session, async function* () {
+    yield usage(10, 1, 60);
+    yield usage(20, 3, 80, 5);
+    yield finish('tool-calls');
+  });
+  await request(session, async function* () { yield usage(33, 6, 200); yield finish('stop'); });
+  event(session, 'turn/end', { turn: 1, reason: { kind: 'completed' } });
+  event(session, 'turn/end', { turn: 1, reason: { kind: 'completed' } });
+
+  event(session, 'turn/start', { turn: 2 });
+  await request(session, async function* () { yield usage(7, 2); yield finish('tool-calls'); });
+  await request(session, async function* () { yield finish('error'); });
+  event(session, 'turn/end', { turn: 2, reason: { kind: 'error' } });
+
+  event(session, 'turn/start', { turn: 3 });
+  await request(session, async function* () { yield finish('stop'); });
+  event(session, 'turn/end', { turn: 3, reason: { kind: 'completed' } });
+
+  const localHandler = createLocalConversationHandler({
+    agentStore: async () => ({ get: async () => ({ spec: {} }) }),
+    modelService: { profile: async () => ({ baseUrl: 'http://model.test/v1', apiKey: 'test', modelName: 'fixture' }) },
+    fetchImpl: async () => new Response([
+      'data: ' + JSON.stringify({ choices: [{ delta: { content: 'answer' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 120, completion_tokens: 30, prompt_tokens_details: { cached_tokens: 80 } } }),
+      'data: [DONE]',
+    ].join('\n\n') + '\n\n'),
+  });
+  bridge.setAdapter(createDshRuntimeAdapter({ bridge, localHandler: async () => localHandler, cloudRuntime: async function* () {
+    yield usage(500, 500);
+    yield finish('stop');
+  } }));
+  bridge.bindRoute(bound.id, { agentId: 'local-agent', local: true, runtime: 'dsh-native', nativeTools: true });
+  bridge.bindRoute(cloud.id, { agentId: 'cloud-agent', local: false, runtime: 'dsh-native' });
+  const input = { messages: [{ role: 'user', content: 'hello' }] };
+  for (const owner of [bound, cloud]) {
+    event(owner, 'turn/start', { turn: 1 });
+    await request(owner, () => assert.fail('a bound route must use its own transport'), input);
+    event(owner, 'turn/end', { turn: 1, reason: { kind: 'completed' } });
+  }
+  await observation.flush();
+  assert.deepEqual(reportedRuns(telemetry), [
+    { engine: 'studio-local', status: 'completed', input_tokens: 338, output_tokens: 9, total_tokens: 347 },
+    { engine: 'studio-local', status: 'failed', input_tokens: 7, output_tokens: 2, total_tokens: 9 },
+    { engine: 'studio-local', status: 'completed' },
+    { engine: 'studio-local', status: 'completed', input_tokens: 120, output_tokens: 30, total_tokens: 150 },
+  ]);
+  await telemetry.drain();
+});
+
+test('Codex reports the sum of usage deltas, including usage received before a failure', async t => {
+  const { telemetry } = await fixture(t);
+  await telemetry.setPreference('run', true);
+  connectHostTelemetry(t, telemetry);
+  let fail = false;
+  const adapter = createDshRuntimeAdapter({ codexRuntime: { async *stream() {
+    yield { type: 'usage', usage: { inputTokens: 120, outputTokens: 8, cachedInputTokens: 70 } };
+    yield { type: 'usage', usage: { inputTokens: 61, outputTokens: 2, cachedInputTokens: 40 } };
+    if (fail) throw Object.assign(Error('fixture failure'), { code: 'TIMEOUT' });
+  } } });
+  const run = async id => {
+    for await (const frame of adapter.stream({ model: 'local:codex-agent', studioRuntime: 'codex', runId: id,
+      sessionId: 'codex-session', messages: [{ role: 'user', content: 'hello' }] })) assert.ok(frame.type);
+  };
+  await run('run-1');
+  fail = true;
+  await assert.rejects(run('run-2'), { code: 'TIMEOUT' });
+  assert.deepEqual(reportedRuns(telemetry), [
+    { engine: 'codex', status: 'completed', input_tokens: 181, output_tokens: 10, total_tokens: 191 },
+    { engine: 'codex', status: 'failed', input_tokens: 181, output_tokens: 10, total_tokens: 191, error_code: 'TIMEOUT' },
+  ]);
   await telemetry.drain();
 });
