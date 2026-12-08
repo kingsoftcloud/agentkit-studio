@@ -1,5 +1,6 @@
 /** Shared managed resource references. Credential resolution stays in the Host. */
 import { platformBinding } from './platform-resource-bindings.mjs';
+import { isMaskedSecret } from './secret-mask.mjs';
 
 export const MANAGED_RESOURCE_CONTRACT = 'agentengine.resources/v1';
 const fields = new Set(['knowledge_base', 'memory', 'skill_space', 'skill_spaces', 'mcp_servers']);
@@ -127,5 +128,5 @@ export function managedResourceCredentialNames(resources) {
 
 export function validManagedMcpCredential(value) {
   return typeof value === 'string' && Boolean(value.trim()) && value.length <= 8192
-    && /^[\x20-\x7e]+$/.test(value) && !value.includes('****');
+    && /^[\x20-\x7e]+$/.test(value) && !isMaskedSecret(value);
 }

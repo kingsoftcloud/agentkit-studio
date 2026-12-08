@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, realpath, rm, symlink, lstat, cp, utimes } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { parse, stringify } from 'yaml';
 import { FROZEN_RUNTIME_READY } from '../src/host/frozen-runtime-lifecycle.mjs';
 import { prepareManagedRuntimeHost } from '../src/managed-runtime-host.mjs';
@@ -14,6 +17,7 @@ import { startInstalledStarHarness } from '../src/installed-star-harness.mjs';
 import { connectEngineService } from '../src/providers/engine-service-client.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
+const execute = promisify(execFile);
 async function fixture(t) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'managed-host-')));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -453,6 +457,30 @@ test('input conflicts, absent credentials and personal directory links fail befo
   await assert.rejects(readFile(join(f.state, '.managed-runtime.json')), { code: 'ENOENT' });
   await mkdir(join(f.root, 'personal')); await symlink(join(f.root, 'personal'), f.state);
   await assert.rejects(prepareManagedRuntimeHost(f), { code: 'MANAGED_HOST_STATE_INVALID' });
+});
+
+test('manifest launcher reports a masked model credential before creating state', async t => {
+  const f = await fixture(t);
+  const entry = fileURLToPath(new URL('../scripts/start-agent-manifest.mjs', import.meta.url));
+  const args = [entry, '--manifest', f.manifest, '--state', f.state, '--installation', f.installation];
+  const env = { ...f.env };
+  delete env.NODE_OPTIONS;
+  for (const apiKey of ['fixture****tail', '********']) {
+    await assert.rejects(execute(process.execPath, args, {
+      env: { ...env, AGENTKIT_MODEL_API_KEY: apiKey },
+      timeout: 30_000,
+    }), error => {
+      assert.equal(error.code, 1);
+      assert.equal(error.stdout, '');
+      assert.deepEqual(JSON.parse(error.stderr), {
+        event: 'manifest.host.failed',
+        code: 'MANAGED_HOST_MODEL_CREDENTIAL_MASKED',
+        message: '平台注入了脱敏模型凭证，请检查平台侧模型密钥解析和注入配置',
+      });
+      return true;
+    });
+    await assert.rejects(lstat(f.state), { code: 'ENOENT' });
+  }
 });
 
 test('existing Harness/Codex consumers receive a read-only native definition view', async t => {
