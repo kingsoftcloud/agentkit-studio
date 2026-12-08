@@ -10,7 +10,7 @@ export function routeMindOverview(h, document, configuration) {
     h('figure', { className: 'rm-figure' },
       h('figcaption', { className: 'rm-caption' },
         h('h3', null, '让任务决定用哪个模型'),
-        h('p', null, '在 Studio 选 Auto，常规请求交给星流均衡接入点，由星流在配置的模型范围内选择承接模型。'),
+        h('p', null, '在 Studio 选 Auto 后，可把请求交给已配置的星流均衡接入点。未配置接入点时，继续按模型能力和费用自动选择。'),
         h('p', null, '在 AgentKit 中也可接入同一套选模策略。')),
       h('img', { className: 'rm-illustration', src: image,
         alt: 'Studio 模型菜单中的 Auto 和星流模型能力参考图示意', width: 1180, height: 840 })),

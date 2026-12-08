@@ -493,7 +493,7 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
           throw failure('ROUTEMIND_DISABLED', '请先启用 RouteMind 智能路由。');
         const autoBinding = autoSelected
           ? decodeURIComponent(new URL(workspaceModelProfile.baseUrl).pathname.split('/')[3] ?? '') : null;
-        const onRoutingAdvisor = autoBinding ? routingTakeover?.(runId, autoBinding) : undefined;
+        const onRoutingAdvisor = autoBinding?.startsWith('routemind-balanced:') ? routingTakeover?.(runId, autoBinding) : undefined;
         engine = useService ? connectEngineService({ ...binding,
           runId, runSignal: signal, childRoles: sessionChildRoles, onApproveTool, onCallTool, onReadToolReceipt, onVerifyGoal,
           onReadContext, onInvokeHook, onRoutingAdvisor, requireVerification: Boolean(verification), requiredToolPolicy: policy?.contract,

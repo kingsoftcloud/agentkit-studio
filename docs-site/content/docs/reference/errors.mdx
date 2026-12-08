@@ -1,13 +1,13 @@
 ---
 title: "错误码"
-description: "230 个错误码：Top 30 给「错误码 → 用户动作」，其余按 45 个命名空间给含义与排查入口。"
+description: "231 个错误码：Top 30 给「错误码 → 用户动作」，其余按 45 个命名空间给含义与排查入口。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 错误码口径
 
-共 230 个错误码：225 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
+共 231 个错误码：226 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
 
 错误码是**稳定契约**：它出现在客户端分支、日志与排障文档里，改名就是破坏性变更。
 
@@ -31,9 +31,9 @@ description: "230 个错误码：Top 30 给「错误码 → 用户动作」，�
 | --- | --- | --- |
 | `AGENT_NOT_FOUND` | `src/host/routes/agents.mjs:57` | 确认 Agent 是否已被删除，或在当前工作区重新创建 |
 | `INVALID_AGENT_ID` | `src/host/routes/agents.mjs:113` | 检查 `agentId` 是否为空或含非法字符 |
-| `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:77` | 到设置里补该模型 profile 的 API Key |
-| `MODEL_NOT_FOUND` | `src/model-service.mjs:65` | 刷新模型目录；自建端点检查 `OPENAI_BASE_URL` |
-| `MODEL_URL_INVALID` | `src/model-service.mjs:41` | 端点必须是 `http(s)://` 绝对地址 |
+| `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:78` | 到设置里补该模型 profile 的 API Key |
+| `MODEL_NOT_FOUND` | `src/model-service.mjs:66` | 刷新模型目录；自建端点检查 `OPENAI_BASE_URL` |
+| `MODEL_URL_INVALID` | `src/model-service.mjs:42` | 端点必须是 `http(s)://` 绝对地址 |
 | `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:462` | 先配置云端凭证与控制面地址 |
 | `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:191` | 该执行模式被策略拒绝，改申请更低档 |
 | `MCP_NOT_FOUND` | `src/mcp-probes.mjs:21` | 确认 MCP Server 仍在资源列表里 |
@@ -62,13 +62,13 @@ description: "230 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 ## 命名空间索引
 
-其余 203 个码按命名空间分组，每组的含义与首个排查入口如下。
+其余 204 个码按命名空间分组，每组的含义与首个排查入口如下。
 
 | 命名空间 | 条数 | 含义 | 排查入口 |
 | --- | --- | --- | --- |
 | `STUDIO` | 23 | Studio 宿主与路由。 | `src/agent-preset-admission.mjs:158` |
 | `CLOUD` | 21 | 云端执行模式与流式响应。 | `src/cloud-chat-contract.mjs:13` |
-| `OTHER` | 19 | 未归入命名空间的独立错误码。 | `src/cloud-headers.mjs:26` |
+| `OTHER` | 20 | 未归入命名空间的独立错误码。 | `src/cloud-headers.mjs:26` |
 | `MODEL` | 13 | 模型目录、端点与凭证。 | `src/model-endpoint.mjs:9` |
 | `CODEX` | 11 | Codex App Server 与插件市场。 | `src/client/dsh/codex-tool.mjs:37` |
 | `NATIVE` | 11 | 原生引擎、A2A 与 Web 授权。 | `src/agent-preset-admission.mjs:333` |
@@ -120,7 +120,7 @@ description: "230 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 **CLOUD** (21) — `CLOUD_AGENT_DELETED` · `CLOUD_AGENT_ID_INVALID` · `CLOUD_AGENT_ID_MISMATCH` · `CLOUD_AGENT_UNAVAILABLE` · `CLOUD_CATALOG_INCOMPLETE` · `CLOUD_CHAT_ROUTE_UNAVAILABLE` · `CLOUD_CONFIGURATION_REQUIRED` · `CLOUD_DELETE_UNAVAILABLE` · `CLOUD_EXECUTION_MODE_DENIED` · `CLOUD_EXECUTION_MODE_INVALID` · `CLOUD_EXECUTION_MODE_UNAVAILABLE` · `CLOUD_EXECUTION_MODE_UNSUPPORTED` · `CLOUD_IMAGE_INPUT_UNAVAILABLE` · `CLOUD_RUN_CANCELLED` · `CLOUD_RUN_FAILED` · `CLOUD_STREAM_INCOMPLETE` · `CLOUD_STREAM_INVALID` · `CLOUD_STREAM_ITEM_CHANGED` · `CLOUD_SUBACCOUNT_REQUIRED` · `CLOUD_TURN_DIAGNOSIS_INVALID` · `CLOUD_TURN_DIAGNOSIS_UNAVAILABLE`
 
-**OTHER** (19) — `FROZEN_BUILD_UNAVAILABLE` · `KSXC` · `KSXC_AGENT_MODEL_REQUIRED` · `KSXC_AUTH_CLEAR_CONFLICT` · `KSXC_AUTH_TOKEN_REQUIRED_FOR_ORIGIN_CHANGE` · `KSXC_AUTH_UPDATE_EMPTY` · `KSXC_AUTH_VERSION_CHANGED` · `KSXC_CALLER_IDENTITY_REQUIRED` · `KSXC_CALLER_PERMIT_REQUIRED` · `KSXC_CONNECTION_REQUIRED` · `KSXC_EXPLICIT_AUTH_REJECTED` · `KSXC_EXPLICIT_AUTH_REQUIRED` · `KSXC_HOST_UNAVAILABLE` · `KSXC_MODEL_FORBIDDEN` · `KSXC_TOOL_NOT_APPROVED` · `ROUTEMIND_BALANCED_ENDPOINT_REQUIRED` · `ROUTEMIND_DISABLED` · `ROUTEMIND_ROLE_UNAVAILABLE` · `TRAFFIC_SOURCE_INVALID`
+**OTHER** (20) — `FROZEN_BUILD_UNAVAILABLE` · `KSXC` · `KSXC_AGENT_MODEL_REQUIRED` · `KSXC_AUTH_CLEAR_CONFLICT` · `KSXC_AUTH_TOKEN_REQUIRED_FOR_ORIGIN_CHANGE` · `KSXC_AUTH_UPDATE_EMPTY` · `KSXC_AUTH_VERSION_CHANGED` · `KSXC_CALLER_IDENTITY_REQUIRED` · `KSXC_CALLER_PERMIT_REQUIRED` · `KSXC_CONNECTION_REQUIRED` · `KSXC_EXPLICIT_AUTH_REJECTED` · `KSXC_EXPLICIT_AUTH_REQUIRED` · `KSXC_HOST_UNAVAILABLE` · `KSXC_MODEL_FORBIDDEN` · `KSXC_TOOL_NOT_APPROVED` · `ROUTEMIND_BALANCED_ENDPOINT_REQUIRED` · `ROUTEMIND_DISABLED` · `ROUTEMIND_GATEWAY_UNAVAILABLE` · `ROUTEMIND_ROLE_UNAVAILABLE` · `TRAFFIC_SOURCE_INVALID`
 
 **MODEL** (13) — `MODEL_CATALOG_FAILED` · `MODEL_CONNECTION_NOT_FOUND` · `MODEL_CONNECTION_PROTOCOL_CONFLICT` · `MODEL_CREDENTIAL_MISSING` · `MODEL_ENDPOINT_INVALID` · `MODEL_NOT_FOUND` · `MODEL_PROBE_INPUT_INVALID` · `MODEL_PROFILE_EXISTS` · `MODEL_PROFILE_INVALID` · `MODEL_REASONING_OUTPUT_LIMIT` · `MODEL_REPETITIVE_OUTPUT` · `MODEL_UPSTREAM_ERROR` · `MODEL_URL_INVALID`
 
@@ -210,7 +210,7 @@ description: "230 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 错误码总数 | `230` | 新增只增不改；改名要留别名 |
+| 错误码总数 | `231` | 新增只增不改；改名要留别名 |
 | wire 码 | `5` | `src/contracts/definitions.mjs` |
 | 命名空间 | `45` | 首段下划线前缀 |
 | 非错误码排除 | `ENOTFOUND · UNKNOWN · CLOUD` | Node errno / A2A 信封 / 工具标签，不是 Studio 错误码 |

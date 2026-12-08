@@ -276,7 +276,9 @@ export function createModelProxyHandler({ models, admit, selectProfile, fetchImp
       if (response.destroyed) return;
       // Never forward upstream bodies/errors that could contain credentials.
       const safeCodes = new Set(['REQUEST_TOO_LARGE', 'STATELESS_INPUT_REQUIRED', 'UNSUPPORTED_TOOL_TYPE', 'CODEX_TOOL_CONVERSION_FAILED', 'UPSTREAM_STREAM_TRUNCATED', 'UPSTREAM_STREAM_ERROR', 'MODEL_UPSTREAM_ERROR',
-        'ROUTEMIND_DISABLED', 'ROUTEMIND_BALANCED_ENDPOINT_REQUIRED', 'ROUTEMIND_ROLE_UNAVAILABLE']);
+        'ROUTEMIND_DISABLED', 'ROUTEMIND_BALANCED_ENDPOINT_REQUIRED', 'ROUTEMIND_ROLE_UNAVAILABLE',
+        'ROUTEMIND_GATEWAY_UNAVAILABLE', 'ROUTEMIND_NO_CANDIDATES', 'ROUTEMIND_DECISION_UNAVAILABLE',
+        'ROUTEMIND_NO_ELIGIBLE_MODEL', 'ROUTEMIND_DECISION_INVALID']);
       const code = safeCodes.has(error.code) ? error.code : error instanceof SyntaxError ? 'INVALID_JSON' : 'MODEL_PROXY_FAILED';
       const value = { error: { code, message: code === 'MODEL_PROXY_FAILED' ? '模型连接失败或超时' : code === 'INVALID_JSON' ? '模型请求或响应不是有效 JSON' : error.message } };
       if (!response.headersSent) {

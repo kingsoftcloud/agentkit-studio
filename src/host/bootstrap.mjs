@@ -466,10 +466,13 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     resolveHarnessModel: async ({ provider, model }, effort, cwd) => {
       const routeMind = routeMindProfile(provider, model);
       if (routeMind) {
+        const auto = { ...routeMind, modelName: ROUTEMIND_MODEL };
+        if (!(await models.settings()).routeMindBalancedProfileId) return auto;
         const balanced = await models.selectRouteMindProfile({ model });
+        if (!balanced.starFlowBalanced) return auto;
         const balancedPath = '/agentkit/models/' + encodeURIComponent('routemind-balanced:' + balanced.id + '|' + balanced.modelName) + '/v1';
         const output = balanced.maxOutputTokens;
-        return { ...routeMind, modelName: ROUTEMIND_MODEL, balancedPath, ...(Number.isSafeInteger(output) && output > 0
+        return { ...auto, balancedPath, ...(Number.isSafeInteger(output) && output > 0
           ? { balancedOutputTokens: output } : {}) };
       }
       const settings = await models.settings();

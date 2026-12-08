@@ -1855,6 +1855,10 @@ test('RouteMind takeover needs an explicit Auto selection and never follow a fix
   // An explicit Auto selection uses the balanced endpoint and binds the takeover callback.
   active = true;
   route.modelSelection = { provider: HARNESS_SERVICE_MODEL_PROVIDER, model: 'workspace-default' };
+  await turn('auto-existing', { ...auto, balancedPath: undefined });
+  assert.equal(bound.at(-1).baseUrl, auto.baseUrl);
+  assert.equal(services.at(-1).routingAdvisor, undefined);
+  assert.equal(takeovers, 0);
   await turn('auto', auto);
   assert.equal(new URL(bound.at(-1).baseUrl).pathname, auto.balancedPath);
   assert.equal(bound.at(-1).modelName, 'auto');

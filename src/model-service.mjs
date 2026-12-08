@@ -1,3 +1,4 @@
+import { selectRouteMindModel } from './host/services/routemind-selection.mjs';
 import { isDirectStarFlowRole, isStarFlowInferenceEndpoint } from './routemind-endpoint.mjs';
 import { hostFetch } from './http-fetch.mjs';
 /** Studio-owned model configuration. Only redacted metadata crosses Connection RPC. */
@@ -166,6 +167,19 @@ export function createModelService({ configuration, credentials, fetchImpl = hos
       signal?.throwIfAborted();
       if (!await routeMindActive()) throw disabled();
       return { ...authorized, protocol: 'openai-chat', routeMindRole: true };
+    }
+    if (!balancedBinding && !values.routeMindBalancedProfileId) {
+      const gateway = await routeMindGateway();
+      if (!gateway || !gateway.apiKey && !gateway.local) {
+        throw Object.assign(new Error('请配置可用的 RouteMind 选模服务和凭据'), { code: 'ROUTEMIND_GATEWAY_UNAVAILABLE', status: 409 });
+      }
+      const profiles = values.modelProfiles?.length ? values.modelProfiles
+        : [{ id: 'default', provider: values.modelProvider || 'ksyun', baseUrl: values.modelBaseUrl }];
+      const selected = await selectRouteMindModel({ input, signal, gateway, profiles, resolveProfile: profile,
+        readCatalog: gatewayCatalog, fetchImpl });
+      signal?.throwIfAborted();
+      if (!await routeMindActive()) throw disabled();
+      return selected;
     }
     const pinnedProfileId = balancedBinding?.[1] ?? values.routeMindBalancedProfileId;
     const selected = values.modelProfiles?.find(item => item.id === pinnedProfileId && item.enabled !== false
