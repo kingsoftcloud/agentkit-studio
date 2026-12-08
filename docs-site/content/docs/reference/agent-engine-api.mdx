@@ -201,8 +201,8 @@ for (;;) {
 | 模板 | `GetStudioTemplateDownload` | AgentEngine Action（POST） | 取模板下载地址 | — | `src/server-client.mjs` |
 | 模板 | `GetStudioTemplateCatalogCapabilities` | AgentEngine Action（POST） | 模板目录声明的能力 | — | `src/server-client.mjs` |
 | Agent | `ListAgents` | AgentEngine Action（POST） | 列出账号下的 Agent | `Page, PageSize` | `src/server-client.mjs:207` |
-| Agent | `GetAgent` | AgentEngine Action（POST） | 读取 Agent 详情与部署记录 | `AgentId` | `src/server-client.mjs:224` |
-| Agent | `UpdateAgent` | AgentEngine Action（POST） | 更新 Agent 声明 | `AgentId` | `src/server-client.mjs:225` |
+| Agent | `GetAgent` | AgentEngine Action（POST） | 读取 Agent 详情与部署记录 | `AgentId` | `src/server-client.mjs:227` |
+| Agent | `UpdateAgent` | AgentEngine Action（POST） | 更新 Agent 声明 | `AgentId` | `src/server-client.mjs:228` |
 | Agent | `ListVersions` | AgentEngine Action（POST） | 分页读取 Agent 的平台版本 | `AgentId, Page, PageSize` | `src/server-client.mjs` |
 | 会话 | `CreateSession` | AgentEngine Action（POST） | 为 Agent 建一个云会话 | — | `src/server-client.mjs` |
 | 知识库 | `ListKnowledgeBases` | AgentEngine Action（POST） | 列出知识库 | — | `src/server-client.mjs` |
@@ -225,11 +225,11 @@ for (;;) {
 | 会话 | `GetSession` | AgentEngine Action（POST） | 读取会话详情 | — | `src/server-client.mjs` |
 | 会话 | `ListSessionMessages` | AgentEngine Action（POST） | 分页读会话消息 | — | `src/server-client.mjs` |
 | 会话 | `ListSessionEvents` | AgentEngine Action（POST） | 读会话事件流 | — | `src/server-client.mjs` |
-| 调度 | `ListAgentSchedules` | AgentEngine Action（POST） | 列出该 Agent 的定时任务 | `AgentId` | `src/server-client.mjs:230` |
-| 调度 | `GetAgentSchedule` | AgentEngine Action（POST） | 读取单个定时任务 | `AgentId` | `src/server-client.mjs:231` |
-| 调度 | `ListAgentScheduleOccurrences` | AgentEngine Action（POST） | 列出定时任务的执行实例 | `AgentId` | `src/server-client.mjs:232` |
-| 观测 | `GetObservabilityOverview` | AgentEngine Action（POST） | 区间观测总览 | `StartTime, EndTime` | `src/server-client.mjs:625` |
-| 观测 | `ListAgentRuntimeStats` | AgentEngine Action（POST） | 按 Agent 列运行统计 | `StartTime, EndTime` | `src/server-client.mjs:631` |
+| 调度 | `ListAgentSchedules` | AgentEngine Action（POST） | 列出该 Agent 的定时任务 | `AgentId` | `src/server-client.mjs:233` |
+| 调度 | `GetAgentSchedule` | AgentEngine Action（POST） | 读取单个定时任务 | `AgentId` | `src/server-client.mjs:234` |
+| 调度 | `ListAgentScheduleOccurrences` | AgentEngine Action（POST） | 列出定时任务的执行实例 | `AgentId` | `src/server-client.mjs:235` |
+| 观测 | `GetObservabilityOverview` | AgentEngine Action（POST） | 区间观测总览 | `StartTime, EndTime` | `src/server-client.mjs:628` |
+| 观测 | `ListAgentRuntimeStats` | AgentEngine Action（POST） | 按 Agent 列运行统计 | `StartTime, EndTime` | `src/server-client.mjs:634` |
 | 运行控制 | `RunAgent` | AgentEngine Action（POST） | 发一轮对话，可流式 | `AgentId, SessionId, Messages, Stream, ApiFormat, InvocationId` | `src/server-client.mjs` |
 | 运行控制 | `CancelRun` | AgentEngine Action（POST） | 取消当前 Run | — | `src/server-client.mjs` |
 | 运行控制 | `ResumeRun` | AgentEngine Action（POST） | 续跑（当前声明为不可用） | — | `src/server-client.mjs` |
