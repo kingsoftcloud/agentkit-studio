@@ -3,10 +3,15 @@ import { operationalDate } from '../state/operational-data.mjs';
 import { createRunFailureDetails } from '../components/run-failure-details.mjs';
 
 export function createCloudSessionStatus({
-  ui: { React: { createElement: h, useEffect, useState, Fragment }, ResourceDialog, buttonStyle },
+  ui: { React: { createElement: h, useEffect, useState, Fragment }, ReactDOM, ResourceDialog, buttonStyle },
   hostRemote, document = globalThis.document, window = globalThis.window, setInterval = globalThis.setInterval, clearInterval = globalThis.clearInterval
 }) {
   const FailureDetails = createRunFailureDetails({ React: { createElement: h, useState } });
+  const showDialog = (props, ...children) => {
+    const dialog = h(ResourceDialog, { ...props, manageFocus: true }, ...children);
+    // The conversation header clips its contents and is behind the chat pane.
+    return ReactDOM?.createPortal && document?.body ? ReactDOM.createPortal(dialog, document.body) : dialog;
+  };
   function CloudSessionStatus({ sessionId, useSessions, composerBlocks }) {
     const session = useSessions(state => state?.byId?.[sessionId]);
     const presetId = session?.projectionValues?.agentPreset;
@@ -44,12 +49,12 @@ export function createCloudSessionStatus({
       return () => { controller.abort(); window?.removeEventListener('agentkit-studio:connection-reset', refresh); block(); };
     }, [sessionId, presetId, cloudAgentId, retry, composerBlocks]);
     const check = readiness?.sessionId === sessionId && readiness?.presetId === presetId ? readiness : null;
-    const stateChip = check?.error ? h('span', null,
-      h('button', { type: 'button', style: buttonStyle(), title: check.error, onClick: () => setOpen(true) }, '云端不可用'),
-      !agent && open ? h(ResourceDialog, { title: '云端对话不可用', onClose: () => setOpen(false) },
-        h('p', { role: 'alert' }, check.error), h(FailureDetails, check.details || {}),
-        h('button', { type: 'button', style: buttonStyle(), onClick: () => setRetry(value => value + 1) }, '重新检查')) : null)
+    const stateChip = check?.error
+      ? h('button', { type: 'button', style: buttonStyle(), title: check.error, onClick: () => setOpen(true) }, '云端不可用')
       : check?.pending ? h('span', { role: 'status' }, '正在检查云端执行权限') : null;
+    const readinessError = check?.error ? h('div', null,
+      h('p', { role: 'alert' }, check.error), h(FailureDetails, check.details || {}),
+      h('button', { type: 'button', style: buttonStyle(), onClick: () => setRetry(value => value + 1) }, '重新检查')) : null;
     useEffect(() => {
       let active = true; setAgent(null); setReceipt(null); setOpen(false);
       (async () => {
@@ -83,7 +88,11 @@ export function createCloudSessionStatus({
     const managedRuntime = agent?.source === 'agentengine-managed-runtime' || agent?.managedRuntime === true;
     // Keep the historical source-omitted shape compatible with older local
     // deployment records, while admitting the explicit ManagedRuntime row.
-    if (!agent || (!managedRuntime && agent.source && agent.source !== 'studio-deployment') || !agent.deployment) return stateChip;
+    if (!agent || (!managedRuntime && agent.source && agent.source !== 'studio-deployment') || !agent.deployment) {
+      return h(Fragment, null, stateChip, open && readinessError
+        ? showDialog({ title: '云端对话不可用', onClose: () => setOpen(false) }, readinessError)
+        : null);
+    }
     const deployment = agent.deployment, bindings = agent.spec?.bindings || {}, plugins = bindings.plugins || [];
     const runtimeLabel = { codex: 'Codex', 'dsh-native': 'DSH Native' }[agent.spec?.runtime?.type] || agent.framework || agent.spec?.runtime?.type || 'ManagedRuntime';
     const modelNames = (deployment.models || [deployment.model]).filter(Boolean);
@@ -102,10 +111,8 @@ export function createCloudSessionStatus({
     const detail = managedRuntime ? 'AgentEngine ManagedRuntime 会话绑定' : '云端冻结版本会话绑定';
     return h(Fragment, null, h('button', { type: 'button', onClick: () => setOpen(true), title: agent.metadata.id, style: { ...buttonStyle(), fontSize: '11px', padding: '4px 8px' } }, managedRuntime ? '云端 · 托管' : '云端 · ' + (deployment.environment === 'pre-online' ? '预发' : deployment.environment)),
       stateChip,
-      open ? h(ResourceDialog, { title, detail, onClose: () => setOpen(false), wide: true },
-        check?.error ? h('div', null, h('p', { role: 'alert' }, check.error), h(FailureDetails, check.details || {}),
-          h('button', { type: 'button', style: buttonStyle(), onClick: () => setRetry(value => value + 1) }, '重新检查'))
-          : check?.ready ? h('p', null, '云端会话已通过身份与可用性检查。') : null,
+      open ? showDialog({ title, detail, onClose: () => setOpen(false), wide: true },
+        readinessError || (check?.ready ? h('p', null, '云端会话已通过身份与可用性检查。') : null),
         h('dl', { style: { display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', gap: '10px 18px', overflowWrap: 'anywhere' } }, pairs.map(([key, value]) => h(Fragment, { key }, h('dt', null, key), h('dd', { style: { margin: 0 } }, value)))),
         receipt ? h('div', null, h('h4', null, '最近一轮 · 云端响应已核验'), h('p', null, `${receipt.status} · ${receipt.provenance.model} · ${operationalDate(receipt.completedAt)}`),
           h('p', { style: { overflowWrap: 'anywhere', fontSize: '12px' } }, `本轮版本：r${receipt.provenance.revision || '—'} · ${receipt.provenance.buildId}`),

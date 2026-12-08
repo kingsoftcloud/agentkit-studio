@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bindDshAgentRoute, createDshRuntimeAdapter } from '../src/providers/dsh-runtime.mjs';
+import { bindDshAgentRoute, cloudFrames, createDshRuntimeAdapter } from '../src/providers/dsh-runtime.mjs';
 import { CODEX_TOOL_EVENT } from '../src/providers/codex-tool-events.mjs';
 import { createRuntimeResponsesStream } from '../src/runtime-responses-stream.mjs';
 import { createAgentEngineClient } from '../src/server-client.mjs';
@@ -28,6 +28,20 @@ test('cloud message completion snapshots preserve interleaved text and reasoning
   assert.deepEqual(chunks.filter(chunk => chunk.type === 'block-end').map(chunk => chunk.block), [
     { type: 'text', text: '开始。' }, { type: 'reasoning', text: '检查' }, { type: 'text', text: '失败。' },
   ]);
+});
+
+test('a detached untyped Responses text delta and its done snapshot display one answer', async () => {
+  const text = '同一段云端回复';
+  const item = { item_id: 'message-1', output_index: 0, content_index: 0 };
+  const stream = [
+    'event: response.output_text.delta\n\n',
+    'data: ' + JSON.stringify({ ...item, delta: text }) + '\n\n',
+    'data: ' + JSON.stringify({ ...item, type: 'response.output_text.done', text }) + '\n\n',
+    'data: {"type":"response.completed"}\n\n',
+  ].join('');
+  const chunks = await Array.fromAsync(cloudFrames(new Response(stream).body));
+  assert.equal(chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join(''), text);
+  assert.deepEqual(chunks.filter(chunk => chunk.type === 'block-end').map(chunk => chunk.block), [{ type: 'text', text }]);
 });
 
 test('API-created managed agents persist remote tool cards through RunAgent', async () => {

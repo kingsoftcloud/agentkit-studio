@@ -4,17 +4,22 @@ import { dshPresetId } from '../../agent-preset-admission.mjs';
 const chatError = (code, message, failureStage, requestId) =>
   Object.assign(new Error(message), { code, failureStage, requestId: traceIdentifier(requestId) });
 
-export function createCloudChatReadiness({ registry, sessions, agents, deploymentAgents, serverClient, compatible, onFailure }) {
+export function createCloudChatReadiness({ registry, sessions, sessionQuery, agents, deploymentAgents, serverClient, compatible, restorePreset, onFailure }) {
   const checkedTurns = new WeakSet();
   const presetFor = session => session && (registry()?.presetForSession?.(session) ?? session.header?.agentPreset);
   const cloudAgentIdForSession = id => cloudAgentIdFromSessionPreset(presetFor(sessions()?.get(id)));
 
-  async function check({ agentId, presetId, liveAgent, signal }) {
+  async function check({ agentId, presetId, liveAgent, signal, restoreMissing = false }) {
     signal?.throwIfAborted();
     compatible();
     if (cloudAgentIdFromSessionPreset(presetId) !== agentId) throw cloudRouteUnavailable();
     const presets = registry();
-    const entry = await presets?.resolve(presetId).catch(() => null);
+    let entry = await presets?.resolve(presetId).catch(() => null);
+    if (!entry && presets && restoreMissing && restorePreset) {
+      await restorePreset(presetId);
+      signal?.throwIfAborted();
+      entry = await presets.resolve(presetId).catch(() => null);
+    }
     if (entry?.id !== presetId || entry.broken || liveAgent && presets.composedPreset(liveAgent.ctx) !== presetId) throw cloudRouteUnavailable();
     const plugins = await presets.pluginsFor(presetId).catch(() => []);
     const route = plugins.find(plugin => plugin.id === 'studio-runtime' && plugin.name === '@kingsoftcloud/agentkit-studio/dsh-runtime-plugin');
@@ -76,10 +81,21 @@ export function createCloudChatReadiness({ registry, sessions, agents, deploymen
 
   async function forSession(sessionId, signal) {
     const session = sessions()?.get(sessionId);
-    const presetId = presetFor(session);
+    let presetId = presetFor(session);
+    // History is readable before DSH activates a cold Session. Verify the
+    // preset in its durable projection without starting an Agent or a turn.
+    if (!session && sessionQuery) {
+      const observation = await sessionQuery()?.observeSession(sessionId, { signal }).catch(() => null);
+      try {
+        if (observation?.header.id === sessionId) presetId = observation.projections?.values.agentPreset;
+      } finally {
+        observation?.[Symbol.dispose]();
+      }
+    }
+    signal?.throwIfAborted();
     const agentId = cloudAgentIdFromSessionPreset(presetId);
     if (!agentId) throw cloudRouteUnavailable();
-    return check({ agentId, presetId, liveAgent: agents()?.get(sessionId), signal });
+    return check({ agentId, presetId, liveAgent: agents()?.get(sessionId), signal, restoreMissing: true });
   }
 
   async function beforeStep({ agent, messages, signal }, next) {

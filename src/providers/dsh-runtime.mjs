@@ -182,7 +182,7 @@ async function* parseSse(body, signal) {
         }
       },
     };
-    yield* readSse(chunks);
+    yield* readSse(chunks, { repairDetachedResponseEvents: true });
   } catch (error) {
     if (signal?.aborted) throw cloudCancelledError(signal.reason);
     if (error instanceof SyntaxError) throw Object.assign(new Error('云端 Agent 流包含无效事件'), { code: 'CLOUD_STREAM_INVALID' });

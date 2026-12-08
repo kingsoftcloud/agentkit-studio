@@ -75,6 +75,48 @@ test('restored cloud sessions verify the authenticated chat capability and curre
   await assert.rejects(readiness.forSession(session.id, signal), { code: 'CLOUD_CHAT_IDENTITY_UNVERIFIED' });
 });
 
+test('opening a cold Studio cloud session restores its saved preset before checking readiness', async () => {
+  const agentId = 'ar-20261204192044-12345678', versionId = 'upd_current';
+  const presetId = dshPresetId(agentId, 3, versionId);
+  const sessionId = 'cold-cloud-session';
+  const routes = new Map();
+  const current = {
+    metadata: { id: agentId, revision: 3 }, deployment: { versionId, available: true },
+    spec: { runtime: { type: 'dsh-native' } },
+  };
+  let restored = 0, released = 0;
+  const readiness = createCloudChatReadiness({
+    registry: () => ({
+      resolve: async id => {
+        if (!routes.has(id)) throw Object.assign(Error('missing preset'), { code: 'agent-preset/not-found' });
+        return { id };
+      },
+      pluginsFor: async id => routes.get(id),
+    }),
+    sessions: () => new Map(), agents: () => new Map(), compatible() {},
+    sessionQuery: () => ({ async observeSession(id) {
+      assert.equal(id, sessionId);
+      return {
+        header: { id, agentPreset: 'standard' }, projections: { values: { agentPreset: presetId } },
+        [Symbol.dispose]() { released++; },
+      };
+    } }),
+    async restorePreset(id) {
+      assert.equal(id, presetId);
+      restored++;
+      routes.set(id, [{ id: 'studio-runtime', name: '@kingsoftcloud/agentkit-studio/dsh-runtime-plugin', config: { agentId, local: false } }]);
+    },
+    deploymentAgents: async () => ({ get: async () => current, connect: async () => ({ agent: current }) }),
+    serverClient: async () => assert.fail('Studio deployments must verify their own runtime'),
+  });
+  assert.deepEqual(await readiness.forSession(sessionId), { agentId, presetId });
+  assert.deepEqual(await readiness.forSession(sessionId), { agentId, presetId });
+  assert.equal(restored, 1);
+  current.deployment.versionId = 'upd_new';
+  await assert.rejects(readiness.forSession(sessionId), { code: 'CLOUD_CHAT_ROUTE_UNAVAILABLE' });
+  assert.equal(released, 3);
+});
+
 test('a fresh desktop advertises the Server-owned model used to open an API-managed cloud session', async () => {
   const choose = createAgentModelSelection({ CLOUD_PROVIDER });
   const selection = await choose({ metadata: { local: false }, source: 'agentengine-managed-runtime', managedRuntime: true,
