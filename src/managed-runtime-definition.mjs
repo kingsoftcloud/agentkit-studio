@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { loadManagedRuntimeManifest } from './managed-runtime-manifest.mjs';
 import { managedResourceBindings } from './managed-resource-contract.mjs';
 import { defaultNativeToolBindings } from './native-tool-catalog.mjs';
+import { isMaskedSecret } from './secret-mask.mjs';
 
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const identifier = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value);
@@ -18,7 +19,15 @@ function loadHostModel(model, env) {
   if (!endpoint || !['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
     fail('MANAGED_HOST_MODEL_INVALID', '平台模型入口必须是无内嵌凭证的 HTTP(S) 地址');
   }
-  if (!String(env.AGENTKIT_MODEL_API_KEY || '').trim()) fail('MANAGED_HOST_MODEL_CREDENTIAL_MISSING', '平台模型凭证未注入');
+  const apiKey = env.AGENTKIT_MODEL_API_KEY;
+  if (!String(apiKey || '').trim()) fail('MANAGED_HOST_MODEL_CREDENTIAL_MISSING', '平台模型凭证未注入');
+  // 平台把脱敏展示值（形如 380f****a964 / ********）投影进模型凭证 env 时，
+  // 该值会一路进入引擎，直到第一次模型调用才表现为 403 unauthorized consumer。
+  // 在启动前失败，让错误直接指向平台侧密钥投影/回填，而不是被误判成网关或权限问题。
+  if (isMaskedSecret(apiKey)) {
+    fail('MANAGED_HOST_MODEL_CREDENTIAL_MASKED',
+      '平台注入的是脱敏模型凭证（形如 380f****a964），不是真实密钥；请在平台重新签发模型密钥后再重建实例');
+  }
   const codexApi = env.AGENTKIT_MANAGED_CODEX_API || 'responses';
   if (!['responses', 'chat-completions'].includes(codexApi)) fail('MANAGED_HOST_MODEL_INVALID', 'Codex 模型接口类型无效');
   return { id: model, modelName: model, provider: 'openai-compatible', baseUrl: endpoint.href.replace(/\/$/, ''),

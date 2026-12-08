@@ -448,6 +448,10 @@ test('a cloud resource binding requires its private Server root before creating 
 test('input conflicts, absent credentials and personal directory links fail before admission', async t => {
   const f = await fixture(t);
   await assert.rejects(prepareManagedRuntimeHost({ ...f, env: { ...f.env, AGENTKIT_MODEL_API_KEY: '' } }), { code: 'MANAGED_HOST_MODEL_CREDENTIAL_MISSING' });
+  // A platform-masked credential (380f****a964 / ********) must fail before any
+  // native state is written instead of surfacing as a later 403 from the gateway.
+  await assert.rejects(prepareManagedRuntimeHost({ ...f, env: { ...f.env, AGENTKIT_MODEL_API_KEY: '380f****a964' } }), { code: 'MANAGED_HOST_MODEL_CREDENTIAL_MASKED' });
+  await assert.rejects(prepareManagedRuntimeHost({ ...f, env: { ...f.env, AGENTKIT_MODEL_API_KEY: '********' } }), { code: 'MANAGED_HOST_MODEL_CREDENTIAL_MASKED' });
   await assert.rejects(prepareManagedRuntimeHost({ ...f, env: { ...f.env, AGENTKIT_RUNTIME_BUILD_ID: 'build_0123456789abcdef0123' } }), { code: 'MANAGED_HOST_INPUT_CONFLICT' });
   await assert.rejects(prepareManagedRuntimeHost({ ...f, env: { ...f.env, AGENTENGINE_AGENT_VERSION_ID: '' } }), { code: 'MANAGED_HOST_IDENTITY_INVALID' });
   await assert.rejects(readFile(join(f.state, '.managed-runtime.json')), { code: 'ENOENT' });
