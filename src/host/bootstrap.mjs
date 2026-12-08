@@ -1,5 +1,4 @@
-import { selectRouteMindLeadership } from './services/routemind-leadership.mjs';
-import { createRouteMindAdvisor } from './services/routemind-advisor.mjs';
+import { createRouteMindTakeover } from './services/routemind-takeover.mjs';
 import { hostFetch } from '../http-fetch.mjs';
 /** Trusted Host startup and scoped dependency composition. Domain services
  * own their stores; route modules own RPC and HTTP transport adapters.
@@ -372,19 +371,12 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     takeoverCalibration = entries.filter(entry => entry?.contract === 'routemind.takeover-calibration/v1'
       && Number.isSafeInteger(entry.budgetMicros) && entry.budgetMicros > 0);
   } catch { /* A missing estimate cannot authorize a takeover. */ }
-  let advisorCalibration = null;
-  try {
-    const declared = JSON.parse(runtimeEnv.AGENTKIT_ROUTEMIND_ADVISOR_CALIBRATION || 'null');
-    if (declared?.contract === 'routemind.advisor-calibration/v1') advisorCalibration = declared;
-  } catch { /* A missing calibration leaves the original executor in charge. */ }
   const nativeEngineRuntime = createNativeEngineRuntime({ env: runtimeEnv, viewService: nativeManagedKernel?.remote,
     stateRoot: join(studioStoreDir, 'native-engine'), externalRoutes, starHarness,
     routeMindActive,
-    routingLeadership: (runtimeEnv.AGENTKIT_ROUTEMIND_LEAD ?? runtimeEnv.AGENTKIT_ROUTEMIND_LEAD_EXPERIMENT) !== '0' ? async ({ objective, contextWindow, signal }) =>
-      await routeMindActive() ? selectRouteMindLeadership({ objective, contextWindow, signal, models, gateway: routeMindConfig }) : null : undefined,
-    routingAdvisor: runtimeEnv.AGENTKIT_ROUTEMIND_INTERVENTION === '0' ? undefined
-      : (runId, sourceBinding) => createRouteMindAdvisor({ runId, models, gateway: routeMindConfig,
-        active: routeMindActive, takeoverCalibration, advisorCalibration, sourceBinding }) });
+    routingTakeover: runtimeEnv.AGENTKIT_ROUTEMIND_INTERVENTION === '0' || !takeoverCalibration?.length ? undefined
+      : (runId, sourceBinding) => createRouteMindTakeover({ runId, models, gateway: routeMindConfig,
+        active: routeMindActive, takeoverCalibration, sourceBinding }) });
   const resolveHarnessWorkspace = cwd => {
     const route = nativeEngineRuntime.serviceWorkspace(cwd);
     return route && { ...route, modelSelection: managedRuntime?.harnessModelSelection ?? route.modelSelection };

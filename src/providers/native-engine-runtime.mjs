@@ -223,7 +223,7 @@ function nativeRunBusy() {
   return failure('NATIVE_ENGINE_RUN_BUSY', '上一轮任务仍在运行，请等它结束后再发送新消息。');
 }
 
-export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnEngine = defaultSpawnEngine, resolveCommand = resolveEngineCommand, viewService, externalRoutes, starHarness, routeMindActive = () => false, routingAdvisor, routingLeadership } = {}) {
+export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnEngine = defaultSpawnEngine, resolveCommand = resolveEngineCommand, viewService, externalRoutes, starHarness, routeMindActive = () => false, routingTakeover } = {}) {
   if (!text(stateRoot)) throw failure('NATIVE_ENGINE_CONFIG_INVALID', 'Native 引擎缺少状态目录。');
   const views = createEngineViewStore(stateRoot);
   const routes = externalRoutes ?? engineServiceWorkspaces(env);
@@ -306,7 +306,7 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
       const useService = Boolean(route);
       if (childRoles.length && !route?.managed)
         throw failure('NATIVE_ENGINE_CHILD_ROLES_UNAVAILABLE', '子任务角色需要 Studio 管理的 StarOrigin Harness 工作区。');
-      let sessionChildRoles = childRoles.length ? childRoles.map(role => {
+      const sessionChildRoles = childRoles.length ? childRoles.map(role => {
         const profileId = role.modelProfileId ?? role.model_profile_id;
         if (profileId && profileId !== workspaceModelProfile?.id)
           throw failure('NATIVE_ENGINE_CHILD_MODEL_UNAVAILABLE', '当前 Harness 的子任务角色需要沿用父任务模型。');
@@ -331,10 +331,6 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
       const session = text(sessionId) ? sessionId : 'studio-session';
       const stateDir = join(stateRoot, createHash('sha256').update(JSON.stringify([workspaceRoot, session])).digest('hex').slice(0, 32));
       mkdirSync(stateDir, { recursive: true });
-      // A different executor may start a fresh session, never silently replace
-      // the writer of an existing Auto session.
-      let selectedLeadership;
-      const leadershipPath = join(stateDir, 'routemind-leadership.json');
       const autoSelected = route?.managed && workspaceModelProfile?.provider === ROUTEMIND_PROVIDER
         && workspaceModelProfile.modelName === ROUTEMIND_MODEL;
       if (autoSelected) {
@@ -356,47 +352,6 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
           // limit, when supplied, also applies to a later RouteMind takeover.
           workspaceModelProfile = { ...workspaceModelProfile, baseUrl: url.href,
             ...(Number.isSafeInteger(cap) && cap > 0 ? { maxOutputTokens: cap } : {}) };
-        }
-        selectedLeadership = pinSessionBinding(leadershipPath);
-        if (!selectedLeadership && routingLeadership && firstTurn && !inputImages.length && !childRoles.length
-          && process.platform !== 'win32' && sandbox !== 'read-only') {
-          selectedLeadership = await routingLeadership({ objective, contextWindow: workspaceModelProfile.contextWindow, signal })
-            .catch(() => null);
-          signal?.throwIfAborted();
-          selectedLeadership = pinSessionBinding(leadershipPath, selectedLeadership);
-        }
-        if (selectedLeadership) {
-          const { lead, executor } = selectedLeadership;
-          if (![lead, executor].every(role => /^[a-zA-Z0-9._-]{1,128}$/.test(role?.profileId ?? '')
-            && /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,127}$/.test(role?.modelId ?? '')) || lead.modelId === executor.modelId)
-            throw failure('ROUTEMIND_LEAD_BINDING_INVALID', '已保存的 RouteMind 主副模型配置无效。');
-          const url = new URL(workspaceModelProfile.baseUrl);
-          if (!['127.0.0.1', '[::1]'].includes(url.hostname) || !ROUTEMIND_PROXY_PATH.test(url.pathname))
-            throw failure('ROUTEMIND_LEAD_BINDING_INVALID', 'RouteMind 主导任务需要 Studio 的本地模型代理。');
-          url.pathname = '/agentkit/models/' + encodeURIComponent('routemind-role:' + lead.profileId) + '/v1';
-          const leadBudget = lead.maxOutputTokens;
-          if (leadBudget !== undefined && leadBudget !== null && (!Number.isSafeInteger(leadBudget) || leadBudget <= 0))
-            throw failure('ROUTEMIND_LEAD_BINDING_INVALID', '已保存的 RouteMind 主模型输出上限无效。');
-          // The lead owns the model limit; any explicit request limit still applies.
-          // Older role bindings keep the original model limit to reopen their runs.
-          workspaceModelProfile = { ...workspaceModelProfile, id: 'routemind-lead:' + lead.profileId,
-            modelName: lead.modelId, baseUrl: url.href,
-            ...(leadBudget !== undefined ? { maxOutputTokens: leadBudget ?? undefined } : {}) };
-          sessionChildRoles = [{
-            name: 'routemind-executor', modelProfileId: 'routemind-role:' + executor.profileId + '|' + executor.modelId,
-            description: 'Execute the agreed implementation plan in an isolated copy of the workspace.',
-            instructions: 'Implement only the delegated plan. Use the requested validation and return a compact patch summary with test results.',
-            tools: ['list_workspace_files', 'search_workspace_files', 'read_workspace_file', 'write_workspace_file',
-              'edit_workspace_file', 'run_command', 'read_command_output'],
-            inheritSkills: false, maxTurns: 16, timeoutSeconds: 600, maxToolCalls: 48,
-          }];
-          systemPrompt += '\nYou lead implementation through RouteMind. Dispatch the executor in your first actionable step. '
-            + 'If one brief read is needed to understand the task, read only that file before dispatch. '
-            + 'Call native_delegate with only role=routemind-executor and task. Use at most 1000 characters for task, covering the key design decision and risks. '
-            + 'The executor already receives the original brief, including its constraints and acceptance conditions. Do not repeat the brief, write code, '
-            + 'derive a full solution, or design additional tests before dispatch. '
-            + 'Review the returned patch against the plan and publish it with native_child_merge. '
-            + 'Use committed acceptance evidence and report the result promptly; rerun a check only when its evidence is missing or the patch changed.';
         }
       }
       const { command, args } = useService ? {} : resolveCommand(env);
@@ -534,9 +489,11 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
           if (!restored) throw Error('engine_verification_binding_mismatch');
           return restored.verify(request);
         } : verification?.verify;
-        const autoBinding = !selectedLeadership && autoSelected
+        if (autoSelected && !await routeMindActive())
+          throw failure('ROUTEMIND_DISABLED', '请先启用 RouteMind 智能路由。');
+        const autoBinding = autoSelected
           ? decodeURIComponent(new URL(workspaceModelProfile.baseUrl).pathname.split('/')[3] ?? '') : null;
-        const onRoutingAdvisor = autoBinding ? routingAdvisor?.(runId, autoBinding) : undefined;
+        const onRoutingAdvisor = autoBinding ? routingTakeover?.(runId, autoBinding) : undefined;
         engine = useService ? connectEngineService({ ...binding,
           runId, runSignal: signal, childRoles: sessionChildRoles, onApproveTool, onCallTool, onReadToolReceipt, onVerifyGoal,
           onReadContext, onInvokeHook, onRoutingAdvisor, requireVerification: Boolean(verification), requiredToolPolicy: policy?.contract,
