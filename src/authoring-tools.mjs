@@ -85,7 +85,7 @@ export function createAuthoringTools({ directory = join(process.env.AGENTKIT_HOM
   return [
     {
       name: 'studio_agent_resources',
-      description: 'List actual Studio model, MCP or Skill IDs before binding an Agent draft. Never invent IDs. This tool does not expose credentials. Knowledge/memory and cloud deployment are not handled by these authoring tools yet; do not claim they were bound or deployed.',
+      description: 'List configured Studio model profiles or actual MCP and Skill IDs before binding an Agent draft. Use the exact resource ID from this tool. This tool does not expose credentials. Knowledge/memory and cloud deployment are not handled by these authoring tools yet; do not claim they were bound or deployed.',
       parameters: { ...objectSchema({ kind: { type: 'string', enum: KINDS }, query: { type: 'string' } }), required: ['kind'] },
       output,
       async execute(args, exec) {

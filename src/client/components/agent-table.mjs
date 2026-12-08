@@ -1,0 +1,68 @@
+import { createFormKit } from './form-kit.mjs';
+
+const assetPath = '/agentkit/assets/agent-workbench/';
+const layers = {
+  add: ['add', 'add-cross'],
+  refresh: ['refresh-top', 'refresh-bottom'],
+  edit: ['edit-box', 'edit-stroke'],
+  'status-filter': ['status-filter', 'filter-chevron'],
+};
+
+export function agentIcon(h, name) {
+  return h('span', { className: 'ak-agent-icon', 'data-icon': name, 'aria-hidden': true },
+    (layers[name] || [name]).map(layer => h('img', { key: layer, src: assetPath + layer + '.svg', alt: '', draggable: false })));
+}
+
+export function createAgentTableControls(ui) {
+  const { React: { createElement: h } } = ui;
+  const { Button } = createFormKit(ui);
+
+  function Search({ label, placeholder, value, onChange, refreshLabel, busy, onRefresh }) {
+    return h('div', { className: 'ak-agent-tools' },
+      h('label', { className: 'ak-agent-search-box' },
+        h('input', { type: 'search', className: 'af-input ak-agent-search', value, onChange, placeholder, 'aria-label': label }),
+        agentIcon(h, 'search')),
+      Button({ className: 'ak-agent-refresh', variant: 'ghost', 'aria-label': refreshLabel, title: refreshLabel, disabled: busy, onClick: onRefresh },
+        agentIcon(h, 'refresh')));
+  }
+
+  function Filter({ label, value, options, onChange }) {
+    return h('label', { className: 'ak-agent-table-filter', 'data-active': value !== 'all' || undefined },
+      agentIcon(h, 'status-filter'), h('select', { value, onChange, 'aria-label': label, title: label },
+        options.map(([id, name]) => h('option', { key: id, value: id }, name))));
+  }
+
+  function Sort({ label, ascending, onClick }) {
+    return Button({ size: 'sm', variant: 'ghost', className: 'ak-agent-table-sort', 'aria-label': label, 'data-ascending': ascending, onClick },
+      agentIcon(h, 'sort'));
+  }
+
+  function Pager({ page, pageSize, total, onChange, onSizeChange, label = '记录' }) {
+    const last = Math.max(1, Math.ceil(total / pageSize));
+    const firstInnerPage = Math.min(last - 4, Math.max(2, page - 1));
+    const pages = last <= 7 ? Array.from({ length: last }, (_, i) => i + 1)
+      : [1, ...Array.from({ length: 4 }, (_, i) => firstInnerPage + i), last];
+    const go = value => { if (Number.isInteger(value) && value >= 1 && value <= last) onChange(value); };
+    const relative = (step, description) => Button({ variant: 'ghost', size: 'sm', className: 'ak-agent-page-arrow',
+      'data-direction': step > 0 ? 'next' : 'previous', 'aria-label': `${label} ${description}`,
+      disabled: page + step < 1 || page + step > last, onClick: () => go(page + step) }, agentIcon(h, 'pager-chevron'));
+    return h('div', { className: 'studio-list-footer ak-agent-directory-pager', 'data-studio-pager': 'true' },
+      h('span', null, `共 ${total} 条`),
+      h('div', null,
+        relative(-1, '上一页'),
+        pages.map((value, i) => h('span', { key: value, className: 'ak-agent-page-option' },
+          i > 0 && value - pages[i - 1] > 1 ? h('span', { 'aria-hidden': true }, '…') : null,
+          Button({ size: 'sm', 'aria-label': `第 ${value} 页`, 'aria-current': value === page ? 'page' : undefined, onClick: () => go(value) }, value))),
+        relative(1, '下一页'),
+        h('select', { className: 'af-select ak-agent-page-size', 'aria-label': '每页显示数量', value: String(pageSize),
+          onChange: event => onSizeChange(Number(event.target.value)) },
+        [10, 20, 50].map(size => h('option', { key: size, value: size }, `${size} 条 / 页`))),
+        last > 1 ? h('form', { className: 'ak-agent-page-jump', onSubmit: event => {
+          event.preventDefault();
+          go(event.currentTarget.elements.pageNumber.valueAsNumber);
+        } }, h('label', null, '前往', h('input', { key: page, type: 'number', name: 'pageNumber', 'aria-label': '前往页码',
+          className: 'af-input', min: 1, max: last, defaultValue: page, required: true }))) : null));
+  }
+
+  return { Search, Filter, Sort, Pager };
+}

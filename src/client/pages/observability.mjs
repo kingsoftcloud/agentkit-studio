@@ -13,11 +13,11 @@ const STATUS_LABELS = {
   RUNNING: ['run', '运行中'], PENDING: ['warn', '等待中'], QUEUED: ['warn', '排队中'],
 };
 
-export function createObservabilityPage({
-  ui: { React: { createElement: h, useEffect, useRef, useState, Fragment }, EmptyState, Metric, OperationalBars, OperationalPageHeading, OperationalPager, OperationalTable, OperationalToolbar, ResourceDialog, StudioPageTabs, buttonStyle, inputStyle, operationalStatus, BRAND = DEFAULT_BRAND },
-  hostRemote, actions, window = globalThis.window, document = globalThis.document
-}) {
+export function createObservabilityPage({ ui, hostRemote, actions, window = globalThis.window, document = globalThis.document }) {
+  const { React: { createElement: h, useEffect, useRef, useState, Fragment }, EmptyState, Metric, OperationalBars, OperationalPageHeading,
+    OperationalPager, OperationalTable, OperationalToolbar, ResourceDialog, StudioPageTabs, buttonStyle, inputStyle, operationalStatus, BRAND = DEFAULT_BRAND } = ui;
   const Pill = createStatusText(h);
+  const { Search, Filter, Sort, Pager } = createAgentTableControls(ui);
   const FailureDetails = createRunFailureDetails({ React: { createElement: h, useState } });
   const locationLabel = row => row?.provenance?.actualLocation === 'none' ? '待确认'
     : row?.executionLocation === 'cloud' ? '云端 · 本机留存凭据' : '本地';
@@ -26,14 +26,17 @@ export function createObservabilityPage({
     const scope = focus?.section === 'observe' && focus.agentId && ['local', 'cloud'].includes(focus.source)
       && focus !== clearedFocus ? focus : null;
     const cloudRun = embedded && scope?.source === 'cloud';
+    const localRun = embedded && scope?.source === 'local';
     const [snapshot, setSnapshot] = useState(null);
     const [sessionList, setSessionList] = useState(null);
     const [error, setError] = useState('');
-    const [range, setRange] = useState(cloudRun ? '7d' : '24h');
+    const [range, setRange] = useState(embedded ? '7d' : '24h');
     const [query, setQuery] = useState('');
     const [agentFilter, setAgentFilter] = useState('all');
     const [statusFilter, setStatusFilter] = useState('all');
     const [page, setPage] = useState(0);
+    const [localPageSize, setLocalPageSize] = useState(20);
+    const [traceSort, setTraceSort] = useState(null);
     const [selectedRecord, setSelected] = useState(null);
     const [selectedSpan, setSelectedSpan] = useState(null);
     const [detailTab, setDetailTab] = useState('spans');
@@ -42,8 +45,9 @@ export function createObservabilityPage({
     const listRequest = useRef(0);
     const detailRequest = useRef(0);
     const drawerTrigger = useRef(null);
-    const pageSize = 12;
-    const requestKey = JSON.stringify([range, scope?.agentId, scope?.source]);
+    const pageSize = localRun ? localPageSize : 12;
+    const localSearch = localRun ? query.trim() : '';
+    const requestKey = JSON.stringify([range, scope?.agentId, scope?.source, localSearch]);
     const current = snapshot?.key === requestKey ? snapshot : null;
     const { status = 'loading', overview, traces = [], agents = [], issue = '' } = current || {};
     const inScope = trace => !scope || (String(trace?.agentId || trace?.AgentId || '') === scope.agentId
@@ -95,8 +99,9 @@ export function createObservabilityPage({
     }, [scope]);
     useEffect(() => {
       if (embedded && !scope) return;
-      void load('');
-      return () => { listRequest.current++; };
+      const timer = localSearch ? setTimeout(() => { void load(localSearch); }, 200) : null;
+      if (!timer) void load('');
+      return () => { clearTimeout(timer); listRequest.current++; };
     }, [embedded, requestKey, scope]);
     useEffect(() => {
       if (scope?.source !== 'local' || !actions?.subscribeSessionList) {
@@ -110,9 +115,9 @@ export function createObservabilityPage({
     }, [scope?.source]);
     useEffect(() => {
       if (status !== 'ready' || !traces.some(trace => ['RUNNING', 'PENDING', 'QUEUED'].includes(String(trace?.status || '').toUpperCase()))) return undefined;
-      const timer = window.setInterval(() => { if (!document.hidden) void load(embedded ? '' : undefined); }, 5000);
+      const timer = window.setInterval(() => { if (!document.hidden) void load(localRun ? localSearch : embedded ? '' : undefined); }, 5000);
       return () => window.clearInterval(timer);
-    }, [status, traces]);
+    }, [status, traces, localSearch]);
 
     const filtered = traces.filter(trace => {
       const haystack = [operationalId(trace), trace?.runId, trace?.provenance?.responseId, trace?.sessionId, trace?.agentId, trace?.status, trace?.name, trace?.agentName]
@@ -123,7 +128,14 @@ export function createObservabilityPage({
       const traceAgentId = String(trace?.agentId || trace?.AgentId || '');
       return statusMatch && (agentFilter === 'all' || traceAgentId === agentFilter) && (!query.trim() || haystack.includes(query.trim().toLowerCase()));
     });
-    const rows = filtered.slice(page * pageSize, (page + 1) * pageSize);
+    if (localRun && traceSort) filtered.sort((a, b) => {
+      const from = a[traceSort.key], to = b[traceSort.key];
+      if (!Number.isFinite(from)) return Number.isFinite(to) ? 1 : 0;
+      if (!Number.isFinite(to)) return -1;
+      return (from - to) * (traceSort.ascending ? 1 : -1);
+    });
+    const currentPage = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
+    const rows = filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
 
     const openTrace = async trace => {
       const request = ++detailRequest.current;
@@ -192,6 +204,8 @@ export function createObservabilityPage({
     const tokenUsage = selected?.tokenUsage || selected?.usage;
     const statusDisplay = value => {
       const status = STATUS_LABELS[String(value || '').toUpperCase()];
+      if (localRun && status) return h('span', { className: 'ak-workbench-status', 'data-tone': status[0] === 'err' ? 'danger' : status[0] },
+        status[0] === 'run' ? agentIcon(h, 'loading') : h('i', { className: 'ak-agent-status-dot', 'aria-hidden': true }), status[1]);
       return embedded && status ? h('span', { className: 'studio-st ak-observe-status', 'data-tone': status[0] }, status[1]) : operationalStatus(value);
     };
     const runId = trace => trace?.executionLocation === 'cloud' && trace.runId === operationalId(trace) ? undefined : trace?.runId;
@@ -316,6 +330,51 @@ export function createObservabilityPage({
         { id: 'open', label: '操作', cell: row => h('button', { type: 'button', className: embedded ? 'ak-observe-button' : undefined, style: embedded ? undefined : buttonStyle(), onClick: () => openLocalSession(row.id) }, '打开会话') },
       ] })) : null;
     if (embedded && !scope) return h(EmptyState, { icon: '!', title: 'Agent 观测范围不可用' });
+    if (localRun) {
+      const number = value => Number.isFinite(value) ? value.toLocaleString() : '—';
+      const seconds = value => Number.isFinite(value) ? number(Math.round(value / 10) / 100) : '—';
+      const metrics = [
+        ['运行次数', number(overview?.totalRuns ?? overview?.total), '本机留存记录'],
+        ['完成率', Number.isFinite(overview?.successRate) ? `${(overview.successRate * 100).toFixed(1)}%` : '—', `失败 ${number(overview?.failedRuns)}`],
+        ['平均耗时（s）', seconds(overview?.avgDurationMs), `P95 ${seconds(overview?.p95DurationMs)} s`],
+        ['Token 用量', number(overview?.totalTokens), `输入 ${number(overview?.inputTokens)} · 输出 ${number(overview?.outputTokens)}`],
+      ];
+      const sort = (key, label) => Sort({ label, ascending: traceSort?.key === key ? traceSort.ascending : undefined,
+        onClick: () => { setTraceSort({ key, ascending: traceSort?.key === key ? !traceSort.ascending : false }); setPage(0); } });
+      const headings = [
+        ['Trace ID'], ['状态', Filter({ label: '运行状态', value: statusFilter, options: STATUSES,
+          onChange: event => { setStatusFilter(event.target.value); setPage(0); } })],
+        ['耗时（s）', sort('durationMs', '按耗时排序'), 'durationMs'],
+        ['Tokens', sort('totalTokens', '按 Token 用量排序'), 'totalTokens'],
+      ];
+      return h('section', { className: 'studio-operational-surface ak-observe ak-observe-workbench', 'data-observe-source': 'local', 'aria-label': '本地观测' },
+        h('div', { className: 'ak-observe-metrics', 'aria-label': '运行指标' }, metrics.map(([label, value, detail]) =>
+          h('article', { key: label }, h('div', null, label), h('strong', null, value), h('small', null, detail)))),
+        h('section', { className: 'ak-observe-table', 'aria-label': '本地 Trace' },
+          h('div', { className: 'ak-observe-workbench-toolbar' },
+            h('div', { className: 'ak-observe-ranges', role: 'group', 'aria-label': '时间范围' },
+              EMBEDDED_RANGES.map(([id, label]) => h('button', { key: id, type: 'button', 'aria-pressed': id === range,
+                onClick: () => { setRange(id); setPage(0); } }, label))),
+            Search({ label: '搜索 Trace 或 Run', placeholder: '请输入 Trace ID', value: query, busy: status === 'loading',
+              onChange: event => { setQuery(event.target.value); setPage(0); }, refreshLabel: '刷新观测', onRefresh: () => void load(localSearch) })),
+          status === 'loading' ? h('p', { className: 'ak-observe-notice', role: 'status' }, '正在读取观测数据…') : null,
+          status === 'error' ? h(EmptyState, { title: '观测暂不可用', detail: issue }) : null,
+          status === 'ready' ? h(Fragment, null,
+            h('div', { className: 'studio-table-scroll ak-workbench-table-scroll', tabIndex: 0, role: 'region', 'aria-label': 'Trace 表格滚动区域' },
+              h('table', { className: 'studio-tbl', 'aria-label': 'Trace 记录' },
+                h('thead', null, h('tr', null, headings.map(([label, control, key]) => h('th', { key: label, scope: 'col',
+                  'aria-sort': key && traceSort?.key === key ? (traceSort.ascending ? 'ascending' : 'descending') : undefined },
+                h('div', { className: 'ak-agent-column-heading' }, label, control))))),
+                h('tbody', null, rows.length ? rows.map(row =>
+                  h('tr', { key: operationalId(row) },
+                    h('td', null, h('button', { type: 'button', className: 'af-btn ak-agent-text-action', onClick: () => openTrace(row) }, operationalId(row))),
+                    h('td', null, statusDisplay(row.status)), h('td', null, seconds(row.durationMs)), h('td', null, number(row.totalTokens))))
+                  : h('tr', null, h('td', { colSpan: headings.length, className: 'ak-agent-table-empty' }, emptyTrace))))),
+            rows.length ? Pager({ page: currentPage + 1, pageSize, total: filtered.length, onChange: value => setPage(value - 1),
+              onSizeChange: size => { setLocalPageSize(size); setPage(0); } }) : null,
+            (error && !selected) || issue ? h('p', { className: 'ak-observe-notice', role: 'status' }, error && !selected ? error : issue) : null) : null),
+        nativeEvidence, traceDetail);
+    }
     if (embedded) {
       const abnormalOnly = statusFilter === 'failed';
       const updateStatus = value => { setStatusFilter(value); setPage(0); };
@@ -368,3 +427,4 @@ export function createObservabilityPage({
   }
   return ObservabilityPage;
 }
+import { agentIcon, createAgentTableControls } from '../components/agent-table.mjs';

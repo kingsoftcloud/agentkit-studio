@@ -10,8 +10,14 @@ export function createAuthoringServices(ctx, { serverClientPromise, agentStorePr
                 const configuration = await configurationPromise;
                 const credentials = ctx.get('credentials');
                 const models = await import('../../model-service.mjs').then(({ createModelService }) => createModelService({ configuration, credentials }));
-                const catalog = await models.catalog('');
-                return { items: catalog.items.map(item => ({ resourceId: item.id, name: item.name || item.id })) };
+                // A gateway inventory can include models that the native conversation
+                // cannot select. Bind authoring drafts to configured Studio profiles.
+                const { modelProfiles } = await models.settings();
+                const enabled = modelProfiles.filter(profile => profile.enabled !== false);
+                const resolved = await Promise.allSettled(enabled.map(profile => models.profile(profile.id)));
+                return { items: enabled.flatMap((profile, index) => resolved[index].status === 'fulfilled'
+                    ? [{ resourceId: profile.id, name: profile.displayName || profile.modelName || profile.id }]
+                    : []) };
             }
             if (kind === 'skill')
                 return (await skillDiscoveryPromise).listInstalled();

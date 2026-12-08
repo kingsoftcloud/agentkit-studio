@@ -216,6 +216,9 @@ test('embedded automation reads and manages only the current cloud Agent', async
   ui.buttons('新建自动化')[0].props.onClick(); await ui.settle();
   assert.match(ui.text(ui.dialog()), new RegExp(`Cloud ${cloudId}`));
   assert.equal(ui.nodes().filter(node => node.type === 'select').length, 1, 'only the schedule type is selectable');
+  ui.buttons('取消')[0].props.onClick(); await ui.settle();
+  ui.nodes().find(node => node.props['aria-label'] === '使用模板 每日简报').props.onClick(); await ui.settle();
+  assert.equal(ui.nodes().find(node => node.props.placeholder === '例如：每日工作摘要').props.value, '每日工作摘要');
   ui.nodes().find(node => node.props.placeholder === '例如：每日工作摘要').props.onChange({ target: { value: 'New cloud task' } });
   ui.nodes().find(node => node.type === 'textarea').props.onChange({ target: { value: 'Perform the scheduled check' } }); await ui.settle();
   ui.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} }); await ui.settle();

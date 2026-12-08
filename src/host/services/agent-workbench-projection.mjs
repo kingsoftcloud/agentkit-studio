@@ -1,12 +1,13 @@
 import { catalogAgentId, catalogAgentMatches, catalogPagination, compareCatalogAgents } from '../../agent-catalog.mjs';
+import { agentPublicationStatus, workbenchUpdatedAt } from '../../agent-workbench-status.mjs';
 import { isStudioRuntimeType } from '../../runtime-contract.mjs';
 
 const liveReceiptStates = new Set(['PROVISIONING', 'CONFIGURING', 'TOKEN_PENDING', 'STARTING', 'READY', 'AVAILABLE_UPDATING', 'UPDATING']);
 
-export const summarizeDeployment = ({ id, state, cloudAgentId, region, environment }) => ({ id, state, cloudAgentId, region, environment });
+export const summarizeDeployment = ({ id, state, cloudAgentId, region, environment, revision }) => ({ id, state, cloudAgentId, region, environment, revision });
 
 export function cloudSummary(agent) {
-  const { id, name, revision, status, phase, createdAt, updatedAt } = agent.metadata;
+  const { id, name, revision, status, phase, createdAt, updatedAt, owner, ownerName } = agent.metadata;
   const { region, managedRuntime, source } = agent;
   const spec = agent.spec || {};
   const plugins = (spec.bindings?.plugins || []).flatMap(plugin => {
@@ -16,7 +17,8 @@ export function cloudSummary(agent) {
     return [{ config: { binding: { resource: { kind, id, name, region } } } }];
   });
   return {
-    id, name, metadata: { id, name, revision, status, phase, createdAt, updatedAt, local: false },
+    id, name, metadata: { id, name, revision, status, phase, createdAt, updatedAt, local: false,
+      ...(typeof owner === 'string' ? { owner } : {}), ...(typeof ownerName === 'string' ? { ownerName } : {}) },
     spec: {
       runtime: { type: spec.runtime?.type },
       description: spec.description,
@@ -45,7 +47,11 @@ function receiptAgent(receipt, observed) {
 
 export async function listAgentWorkbench({ catalog, inventory, receipts, warnings, options }) {
   const filter = options.filter || 'all';
-  if (!['all', 'linked', 'local-only'].includes(filter)) {
+  const publication = options.publication || 'all';
+  const sort = options.sort;
+  if (!['all', 'linked', 'local-only'].includes(filter)
+    || !['all', 'published', 'unpublished', 'publishing', 'deleting', 'failed', 'unknown'].includes(publication)
+    || (sort !== undefined && !['updated-asc', 'updated-desc'].includes(sort))) {
     throw Object.assign(new Error('Agent 协同筛选无效'), { code: 'INVALID_QUERY' });
   }
   const { page, pageSize } = catalogPagination(options);
@@ -96,12 +102,19 @@ export async function listAgentWorkbench({ catalog, inventory, receipts, warning
     rows.push({ agent: cloudAgent, localAgent: null, cloudAgent, deployments: group.length === 1 ? group.map(summarizeDeployment) : [],
       cloudStatus: presence === 'unknown' ? 'unknown' : cloudAgent.source === 'studio-deployment' ? 'linked' : 'available', presence });
   }
-  const filtered = rows.filter(row => filter === 'all' || row.presence === filter)
-    .sort((a, b) => compareCatalogAgents(a.agent, b.agent));
+  const statusCounts = {};
+  const filtered = rows.filter(row => filter === 'all' || row.presence === filter).filter(row => {
+    const state = agentPublicationStatus(row);
+    statusCounts[state] = (statusCounts[state] || 0) + 1;
+    return publication === 'all' || state === publication;
+  }).sort((a, b) => {
+    const byDate = sort ? (workbenchUpdatedAt(b) - workbenchUpdatedAt(a)) * (sort === 'updated-asc' ? -1 : 1) : 0;
+    return byDate || compareCatalogAgents(a.agent, b.agent);
+  });
   const items = await Promise.all(filtered.slice((page - 1) * pageSize, page * pageSize).map(async row => {
     if (!row.localAgent) return row;
     const localAgent = await catalog.withBuilds(row.localAgent);
     return { ...row, localAgent, agent: localAgent };
   }));
-  return { items, total: filtered.length, page, pageSize, warnings: [...inventory.warnings, ...warnings], source: 'studio-catalog', collection: 'all' };
+  return { items, total: filtered.length, page, pageSize, statusCounts, warnings: [...inventory.warnings, ...warnings], source: 'studio-catalog', collection: 'all' };
 }

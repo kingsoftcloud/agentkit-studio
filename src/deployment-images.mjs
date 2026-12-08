@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { containerStorageCapability } from './deployment-storage.mjs';
 import { studioVersions } from './studio-version.mjs';
 import { isStudioRuntimeType } from './runtime-contract.mjs';
+import { DSH_MANIFEST_FORMAT } from './managed-runtime-manifest.mjs';
 
 export const STUDIO_IMAGE_CONFIG_KEY = 'studio.runtime.images.v1';
 const FORMAT = 'agentkit.runtime-images/v1';
@@ -127,15 +128,43 @@ export function selectStudioImage(catalog, releaseId) {
 }
 
 export function createDeploymentImages({ client, configuration, clientVersion }) {
-  async function list(runtime, options = {}) {
+  async function readScope(runtime) {
     const version = clientVersion ?? (await studioVersions()).pluginVersion;
     const { values } = await configuration.resolve();
-    const response = await client.getBootstrapConfig({ region: values.cloudRegion || 'cn-beijing-6', runtime, clientVersion: version }, options);
-    return parseStudioImageCatalog(response.data, { runtime, clientVersion: version });
+    return { region: values.cloudRegion || 'cn-beijing-6', runtime, clientVersion: version };
   }
-  async function resolve(runtime, releaseId, options) {
-    const catalog = await list(runtime, options);
-    return { catalog, image: selectStudioImage(catalog, releaseId) };
+  async function readStudioCatalog(scope, options) {
+    const response = await client.getBootstrapConfig(scope, options);
+    return parseStudioImageCatalog(response.data, scope);
+  }
+  async function list(runtime, options = {}) {
+    return readStudioCatalog(await readScope(runtime), options);
+  }
+  async function resolve(runtime, releaseId, { managed = false, ...options } = {}) {
+    const scope = await readScope(runtime);
+    const [catalog, authority] = await Promise.all([
+      readStudioCatalog(scope, options),
+      managed && client.getManagedRuntimeCatalog ? client.getManagedRuntimeCatalog(scope, options).then(response => response.data) : null,
+    ]);
+    const image = selectStudioImage(catalog, releaseId);
+    const runtimeCatalog = authority?.Configs?.['runtime.catalog'];
+    // Older environments only advertise the Studio projection.
+    if (runtimeCatalog === undefined) return { catalog, image };
+    if (authority.Environment !== catalog.environment || authority.Region !== catalog.region || authority.Framework !== runtime
+      || !object(runtimeCatalog)) {
+      fail('DEPLOYMENT_CATALOG_INVALID', '托管运行时目录的环境、区域或框架与发布目标不一致');
+    }
+    const family = runtimeCatalog[runtime];
+    const isAvailable = release => {
+      const serverRelease = (family?.versions || family)?.[release.version];
+      return serverRelease?.manifestFormat === DSH_MANIFEST_FORMAT && serverRelease.image === release.image;
+    };
+    if (isAvailable(image)) return { catalog, image };
+    if (releaseId) fail('DEPLOYMENT_IMAGE_UNAVAILABLE', '所选镜像已不在托管运行时目录，请重新选择发布版本');
+    const available = catalog.releases.filter(isAvailable);
+    const replacement = available.find(release => release.version === family?.default_version) || available.at(-1);
+    if (!replacement) fail('DEPLOYMENT_IMAGE_UNAVAILABLE', 'Studio 与托管运行时目录没有共同可用的版本，请同步该环境的镜像目录');
+    return { catalog, image: { ...replacement, notices: [...replacement.notices, 'Studio 默认镜像已下架，本次将使用可用的托管运行时版本。'] } };
   }
   return { list, resolve };
 }

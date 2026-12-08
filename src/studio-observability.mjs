@@ -176,8 +176,19 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
     const agentMap = {};
     for (const record of records) { const key = record.agentId || 'unknown'; if (!agentMap[key]) agentMap[key] = { agentId: key, agentName: record.agentName || key, runs: 0 }; agentMap[key].runs++; }
     const completed = records.filter(record => ['completed', 'succeeded'].includes(record.status)).length;
-    const durations = records.map(record => record.durationMs).filter(Number.isFinite);
-    return { total: records.length, successRate: records.length ? completed / records.length : null, avgDurationMs: durations.length ? durations.reduce((sum, value) => sum + value, 0) / durations.length : null, buckets: Object.values(buckets).sort((a, b) => a.startedAt.localeCompare(b.startedAt)), totalRuns: records.length, totalTokens: records.some(record => record.totalTokens !== null) ? records.reduce((sum, r) => sum + (r.totalTokens || 0), 0) : null, agents: Object.values(agentMap) };
+    const durations = records.map(record => record.durationMs).filter(Number.isFinite).sort((a, b) => a - b);
+    const usage = records.filter(record => Number.isFinite(record.totalTokens));
+    return {
+      total: records.length, totalRuns: records.length,
+      successRate: records.length ? completed / records.length : null,
+      failedRuns: records.filter(record => record.status === 'failed').length,
+      avgDurationMs: durations.length ? durations.reduce((sum, value) => sum + value, 0) / durations.length : null,
+      p95DurationMs: durations[Math.ceil(durations.length * 0.95) - 1] ?? null,
+      totalTokens: usage.length ? usage.reduce((sum, record) => sum + record.totalTokens, 0) : null,
+      inputTokens: usage.length ? usage.reduce((sum, record) => sum + record.tokenUsage.inputTokens, 0) : null,
+      outputTokens: usage.length ? usage.reduce((sum, record) => sum + record.tokenUsage.outputTokens, 0) : null,
+      buckets: Object.values(buckets).sort((a, b) => a.startedAt.localeCompare(b.startedAt)), agents: Object.values(agentMap),
+    };
   }
 
   async function list({ range = '24h', agentId, sessionId, executionLocation, query, limit = 200 } = {}) {

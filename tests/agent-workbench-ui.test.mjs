@@ -5,6 +5,7 @@ import { createAgentWorkbenchPage } from '../src/client/pages/agent-workbench.mj
 const localId = 'ar-local-0123456789abcdef';
 const local = {
   metadata: { id: localId, local: true, name: '工单助手', revision: 3 },
+  avatarUrl: 'data:image/png;base64,iVBORw0KGgo=',
   spec: { runtime: { type: 'codex' }, instructions: { system: '本地草稿文本' }, bindings: { tools: ['search'] } },
   builds: [
     { id: 'build_failed', revision: 3, status: 'FAILED' },
@@ -18,7 +19,7 @@ const cloud = target => ({ metadata: { id: target.cloudAgentId, name: '云端工
   spec: { runtime: { type: 'codex' } }, deployment: { observedVersionId: 'v-observed' } });
 const frozen = { metadata: { id: localId, revision: 2 }, spec: { instructions: { system: '冻结版本文本' } } };
 
-function harness(initialAgent, agentWorkbench, extraProps) {
+function harness(initialAgent, agentWorkbench, extraProps, extraRemote) {
   const state = [];
   const effects = [];
   const pendingEffects = [];
@@ -46,8 +47,9 @@ function harness(initialAgent, agentWorkbench, extraProps) {
   }
   const Page = createAgentWorkbenchPage({
     ui: { React: { createElement, useEffect, useMemo: factory => factory(), useRef: value => useState({ current: value })[0], useState }, EmptyState: 'empty', Pill: 'pill', StudioSubnav: 'nav', StudioPageTabs: 'tabs',
-      DeliveryPage: 'delivery', ObservabilityPage: 'observability', AutomationPage: 'automation', ResourceDialog: 'dialog', RUNTIME_LABELS: {}, DEPLOYMENT_LABELS: {} },
-    window: {}, hostRemote: { agentWorkbench },
+      DeliveryPage: 'delivery', ObservabilityPage: 'observability', AutomationPage: 'automation', EvaluationPage: 'evaluation',
+      ChannelsPage: 'channels', ResourceDialog: 'dialog', RUNTIME_LABELS: {}, DEPLOYMENT_LABELS: {} },
+    window: {}, hostRemote: { agentWorkbench, ...extraRemote },
     actions: { bindAgent: async args => calls.bound.push(args) },
   });
   async function settle() {
@@ -73,14 +75,36 @@ function harness(initialAgent, agentWorkbench, extraProps) {
   return { settle, nodes, text, button, selector, calls, find, changeView: value => find('nav').props.onChange(value), changeTab: value => find('tabs').props.onChange(value) };
 }
 
+test('cloud workbench reconciles a managed rollback after leaving the deployment records', async () => {
+  let target = { ...targetB, deploymentType: 'ManagedRuntime', state: 'UPDATING' };
+  const refreshed = [];
+  let finish;
+  const ui = harness(local, async () => ({
+    localAgent: local, cloudAgent: cloud(target), cloudStatus: 'available', selectedDeploymentId: target.id, deployments: [target],
+  }), {}, { refreshDeployment: id => new Promise(resolve => {
+    refreshed.push(id);
+    finish = () => { target = { ...target, state: 'READY' }; resolve(target); };
+  }) });
+  await ui.settle();
+  ui.changeView('cloud');
+  await ui.settle();
+  assert.deepEqual(refreshed, [target.id]);
+  assert.equal(ui.button('对话 · 云端 Agent').props.disabled, true);
+  finish();
+  await new Promise(resolve => setImmediate(resolve));
+  await ui.settle();
+  assert.equal(ui.button('对话 · 云端 Agent').props.disabled, false);
+});
+
 test('local workbench routes draft editing, chat, deployment and observation through the same Agent', async () => {
   const ui = harness(local, async () => ({ localAgent: local, deployments: [], cloudStatus: 'not-linked' }));
   await ui.settle();
   assert.deepEqual(ui.find('tabs').props.items.map(item => item.label), ['定义', '发布', '本地运行']);
   assert.ok(ui.text('本地草稿文本'));
-  ui.button('编辑草稿').props.onClick();
+  assert.equal(ui.nodes().some(node => node.type === 'img' && node.props.src === local.avatarUrl), false);
+  ui.button('编辑').props.onClick();
   assert.deepEqual(ui.calls.edited, [localId]);
-  await ui.button('对话 · 本地 Agent').props.onClick();
+  await ui.button('对话').props.onClick();
   assert.deepEqual(ui.calls.bound, [localId]);
   ui.button('部署到云端').props.onClick();
   await ui.settle();
@@ -97,6 +121,19 @@ test('local workbench routes draft editing, chat, deployment and observation thr
   assert.deepEqual(ui.find('observability').props, { embedded: true, focus: {
     tab: 'observability', agentId: localId, section: 'observe', source: 'local',
   } });
+  const runs = () => ui.nodes().find(node => node.props.ariaLabel === '本地运行功能');
+  assert.deepEqual(runs().props.items.map(item => item.label), ['观测', '测评', 'Channels']);
+  for (const [tab, component] of [['evaluation', 'evaluation'], ['channels', 'channels']]) {
+    runs().props.onChange(tab);
+    await ui.settle();
+    assert.equal(ui.find(component).props.agentId, localId);
+  }
+  ui.changeView('cloud');
+  await ui.settle();
+  assert.ok(ui.find('tabs').props.items.some(item => item.id === 'automation' && item.label === '自动化'));
+  ui.changeTab('automation');
+  await ui.settle();
+  assert.ok(ui.text('暂无关联的云端 Agent'));
 });
 
 test('deployment environment, region and Agent ID are shown separately with distinct environment labels', async () => {
@@ -259,7 +296,7 @@ test('ambiguous or unknown cloud state does not imply publication or enable clou
   assert.equal(ui.button('对话 · 云端 Agent').props.disabled, true);
   ui.selector('选择云端部署目标').props.onChange({ target: { value: targetA.id } });
   await ui.settle();
-  assert.ok(ui.text('云端 · 状态未知'));
+  assert.ok(ui.text('云端状态未知'));
   assert.ok(ui.text('未知'));
   assert.ok(ui.text('部署回执状态'));
   assert.ok(ui.text('PROVISIONING'));

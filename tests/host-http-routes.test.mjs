@@ -58,6 +58,20 @@ test('control RPC retains request identity, envelope and EOF cancellation semant
   assert.equal(host.calls[0][2].aborted, false, 'normal request EOF and response completion are not cancellation');
 });
 
+test('the Studio route serves packaged workbench icons through the existing HTTP admission', async t => {
+  const host = await harness(t);
+  const icon = '/agentkit/assets/agent-workbench/search.svg';
+  const response = await host.request(icon, undefined, 'GET');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'image/svg+xml');
+  assert.match(await response.text(), /^<svg\b/);
+  const head = await host.request(icon, undefined, 'HEAD');
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+  assert.equal((await host.request(icon.replace('search.svg', 'unknown.svg'), undefined, 'GET')).status, 404);
+  assert.equal(host.calls.length, 0);
+});
+
 test('control RPC returns the error message and details object required by DSH Connection', async t => {
   const host = await harness(t, { dispatch: async (_method, error) => ({ ok: false, error }) });
   const unavailable = { code: 'AGENT_RESTORE_SOURCE_UNAVAILABLE', message: '云端未返回运行定义' };

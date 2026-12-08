@@ -209,6 +209,9 @@ export function createAgentEngineDeploymentClient(options) {
       Product: 'agentkit-studio', ClientType: 'studio', ClientVersion: clientVersion,
       ...(region ? { Region: region } : {}), ...(runtime ? { Framework: runtime } : {}),
     }, request),
+    getManagedRuntimeCatalog: ({ region, runtime, clientVersion } = {}, request) => action('GetClientBootstrapConfig', {
+      Product: 'agentengine', ClientType: 'server', ClientVersion: clientVersion, Region: region, Framework: runtime,
+    }, request),
     createAgent: (payload, request) => action('CreateAgentProduct', payload, request),
     uploadCode: (payload, request) => action('UploadCode', payload, request),
     getUploadUrl: (filename, request) => action('GetPresignedUrl', { Filename: filename }, request),
