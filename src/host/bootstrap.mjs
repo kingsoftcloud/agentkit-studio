@@ -776,6 +776,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
           builtinContracts.push(...refs.map(ref => byRef.get(ref)));
         }
       }
+      const { disambiguateMcpToolName } = await import('../mcp-tool-names.mjs');
       const mcpContracts = [];
       const seenNames = new Set(builtinContracts.map(contract => String(contract?.name || '')));
       const adapters = mcpBindings.length ? await resourceAdaptersPromise : null;
@@ -795,20 +796,20 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
           throw error;
         }
         for (const tool of listed || []) {
-          const name = String(tool?.name || '').trim();
-          if (!name) continue;
-          if (seenNames.has(name)) {
-            const error = new Error(`多个绑定资源暴露了同名工具：${name}`);
-            error.code = 'MCP_TOOL_NAME_COLLISION';
-            error.details = { name, resourceId };
-            throw error;
-          }
+          const rawName = String(tool?.name || '').trim();
+          if (!rawName) continue;
+          const name = disambiguateMcpToolName(rawName, resourceId, seenNames);
           seenNames.add(name);
+          const baseDescription = String(tool.description || '');
+          const description = name !== rawName
+            ? (baseDescription ? `${baseDescription} [MCP: ${resourceId}]` : `MCP Tool ${rawName} [MCP: ${resourceId}]`)
+            : baseDescription;
           mcpContracts.push({
             resourceId,
             mcpResourceId: resourceId,
             name,
-            description: String(tool.description || ''),
+            mcpToolName: rawName,
+            description,
             parameters: tool.inputSchema || tool.parameters || { type: 'object', properties: {} },
             executor: 'mcp',
             timeoutSeconds: 120,

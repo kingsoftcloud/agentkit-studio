@@ -131,7 +131,7 @@ function registerMcpTools(ctx, contracts, config, bridge) {
         ...(config.buildId ? { buildId: config.buildId } : {}),
         ...(config.agentRevision !== undefined ? { agentRevision: config.agentRevision } : {}),
         resourceId: contract.resourceId,
-        name: contract.name,
+        name: String(contract.mcpToolName || contract.name),
         arguments: args || {},
         signal: exec?.signal,
         callId: exec?.callId,

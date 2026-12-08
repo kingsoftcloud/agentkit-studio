@@ -104,7 +104,7 @@ export function registerStudioManagedHostResources(ctx, { scope, token, resolveB
     const routes = new Map(pairs.map(pair => [pair.name, pair.tool]));
     const identity = tools.map(tool => {
       const route = routes.get(wire.originalName(tool.name));
-      return { definition: tool, name: route.name, resource: route._resourceId };
+      return { definition: tool, name: route.boundName || route.name, resource: route._resourceId };
     });
     return { adapter, policy, tools, routes, wire, port, digest: digest(canonical(identity)), context: prepared.resourceContext };
   }
@@ -183,7 +183,7 @@ export function registerStudioManagedHostResources(ctx, { scope, token, resolveB
       // The engine reaches this Host over a separate HTTP request, so the
       // RunAgent turn's async context is gone. Recover the business caller from
       // the identity bound to this Session and forward it to the MCP server.
-      const content = await resources.adapter.callMcpTool(route._resourceId, route.name, args, { signal,
+      const content = await resources.adapter.callMcpTool(route._resourceId, route.boundName || route.name, args, { signal,
         invocation: nativeMcpInvocation({ scope, agent: current.agent, agentId: scope.agentId, runId, callId,
           business: businessInvocationFor(sessionId) }) });
       return { status: 'ok', content: content ?? null };

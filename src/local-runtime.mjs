@@ -14,6 +14,7 @@ import { createModelIdleDeadline } from './model-idle-deadline.mjs';
 import { applyReasoningFallback, isReasoningEffortRejection, logReasoningFallback, reasoningFallbackAllowed, studioReasoningFallbackWire } from './model-reasoning.mjs';
 import { hasConfiguredAuthentication, providerWireApi, requestHeaders } from './model-profile-contract.mjs';
 import { anthropicRequestHeaders, chatToAnthropicRequest, createAnthropicStreamTransformer } from './anthropic-messages.mjs';
+import { disambiguateMcpToolName } from './mcp-tool-names.mjs';
 
 export class LocalRuntimeError extends Error {
   constructor(code, message, details = {}) {
@@ -88,6 +89,7 @@ export function codexToolBindings(tools = []) {
 async function collectTools(resourceAdapter, bindings) {
   const mcpBindings = Array.isArray(bindings?.mcpServers) ? bindings.mcpServers : [];
   const tools = [];
+  const seenNames = new Set();
   const warnings = [];
   for (const binding of mcpBindings) {
     const id = typeof binding === 'string' ? binding : binding?.resourceId || binding?.id || '';
@@ -103,8 +105,22 @@ async function collectTools(resourceAdapter, bindings) {
       continue;
     }
     for (const tool of listed || []) {
-      if (tools.some(existing => existing.name === tool.name)) throw new LocalRuntimeError('MCP_TOOL_NAME_COLLISION', '多个 MCP 绑定暴露了同名工具', { name: tool.name });
-      tools.push({ ...tool, _source: 'mcp', _resourceId: binding });
+      const rawName = String(tool?.name || '').trim();
+      if (!rawName) continue;
+      const exposedName = disambiguateMcpToolName(rawName, id, seenNames);
+      seenNames.add(exposedName);
+      const baseDescription = String(tool.description || '');
+      const description = exposedName !== rawName
+        ? (baseDescription ? `${baseDescription} [MCP: ${id}]` : `MCP tool ${rawName} [MCP: ${id}]`)
+        : baseDescription;
+      tools.push({
+        ...tool,
+        name: exposedName,
+        boundName: rawName,
+        ...(description ? { description } : {}),
+        _source: 'mcp',
+        _resourceId: binding,
+      });
     }
   }
   return { tools, warnings };
