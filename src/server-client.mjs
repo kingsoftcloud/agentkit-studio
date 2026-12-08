@@ -244,16 +244,26 @@ export function createAgentEngineDeploymentClient(options) {
 
 /** AK/SK stay in Node; redirects and implicit mutation retries are disabled. */
 function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000, streamTimeoutMs = Math.max(timeoutMs, 180000), sessionToken = '', serverUrl = '', innerKopUrl = '', innerIamUrl = '' }, allowedActions, resourceOrigin = null, resourceTrafficSource = null) {
-  const endpoints = createCloudEndpointPolicy({ innerKopUrl, innerIamUrl });
-  const deploymentIdentity = allowedActions.has('CreateAgentProduct') ? createCloudIdentityResolver({ fetchImpl, timeoutMs, endpointPolicy: endpoints }) : null;
-  const resolveBase = (values, fallback = endpoints.publicKop) => {
-    try { return new URL(resourceOrigin || values.cloudServerUrl || serverUrl || fallback); }
+  let endpoints, deploymentIdentity;
+  const supportsDeploymentIdentity = allowedActions.has('CreateAgentProduct');
+  // Local Studio mounts these clients before using the optional cloud connection.
+  function resolveEndpointPolicy() {
+    try { return endpoints ??= createCloudEndpointPolicy({ innerKopUrl, innerIamUrl }); }
+    catch (error) { throw new AgentEngineError('SERVER_URL_INVALID', error.message); }
+  }
+  const resolveBase = values => {
+    const value = resourceOrigin || values.cloudServerUrl || serverUrl || resolveEndpointPolicy().publicKop;
+    try { return new URL(value); }
     catch { throw new AgentEngineError('SERVER_URL_INVALID', '控制面地址无效'); }
   };
-  async function inspectIdentity(options) {
-    if (!deploymentIdentity) throw new AgentEngineError('ACTION_NOT_ALLOWED', '操作人核验仅用于部署客户端');
-    const { values } = await configuration.resolve();
+  function resolveDeploymentIdentity(values, options) {
+    deploymentIdentity ??= createCloudIdentityResolver({ fetchImpl, timeoutMs, endpointPolicy: resolveEndpointPolicy() });
     return deploymentIdentity.resolve({ ...values, cloudServerUrl: values.cloudServerUrl || serverUrl }, options);
+  }
+  async function inspectIdentity(options) {
+    if (!supportsDeploymentIdentity) throw new AgentEngineError('ACTION_NOT_ALLOWED', '操作人核验仅用于部署客户端');
+    const { values } = await configuration.resolve();
+    return resolveDeploymentIdentity(values, options);
   }
   async function listLocalAgents({ page = 1, pageSize = 20, query = '' } = {}, options = {}) {
     const { values } = await configuration.resolve();
@@ -338,6 +348,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     const resolved = fixedConfiguration ?? await configuration.resolve();
     if (templateEnvironment !== undefined && (!['pre-online','online'].includes(templateEnvironment) || !['ListStudioTemplates','GetStudioTemplate','GetStudioTemplateDownload','GetStudioTemplateCatalogCapabilities'].includes(name))) throw new AgentEngineError('INVALID_TEMPLATE_ENVIRONMENT', '模板环境仅可用于模板读取接口');
     const values = templateEnvironment ? {...resolved.values, cloudRegion:templateEnvironment==='online'?'cn-beijing-6':templateEnvironment, cloudCustomSource:templateEnvironment==='pre-online'?'pre':''} : resolved.values;
+    const endpoints = resolveEndpointPolicy();
     const base = resolveBase(values);
     const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname);
     // The official inner AICP endpoint is HTTP, also used by the explicit
@@ -373,8 +384,8 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       const url = new URL(kop ? `/?Action=${name}&Version=${apiVersion}` : `/agentengine/api/v1/${name}`, requestBase);
       if (kop) {
         if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在模型与凭证中配置云端 AK/SK');
-        if (deploymentIdentity && ['CreateAgentProduct', 'UpdateAgent', 'RollbackVersion', 'DeleteAgent', 'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule'].includes(name)) {
-          const identity = await deploymentIdentity.resolve({ ...values, cloudServerUrl: values.cloudServerUrl || serverUrl }, { signal });
+        if (supportsDeploymentIdentity && ['CreateAgentProduct', 'UpdateAgent', 'RollbackVersion', 'DeleteAgent', 'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule'].includes(name)) {
+          const identity = await resolveDeploymentIdentity(values, { signal });
           if ((name === 'CreateAgentProduct' || name.includes('Schedule')) && identity.kind !== 'subaccount') {
             throw new AgentEngineError('CLOUD_SUBACCOUNT_REQUIRED', '云端创建需要已核验的子账号 AK/SK；不会使用主账号创建资源');
           }
@@ -482,6 +493,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
   async function skillAction(name, params = {}, { signal, apiVersion = API_VERSION } = {}) {
     if (!SKILL_SERVICE_ACTIONS.has(name)) throw new AgentEngineError('ACTION_NOT_ALLOWED', `Studio 当前不开放 ${name}`);
     const { values } = await configuration.resolve();
+    const endpoints = resolveEndpointPolicy();
     const base = resolveBase(values);
     if (!endpoints.isKop(base)) throw new AgentEngineError('SKILL_SERVICE_UNAVAILABLE', 'Skill Service 需要 AICP 云端凭证');
     const controlRegion = values.cloudRegion?.toLowerCase() === 'pre-online' ? 'cn-beijing-6' : (values.cloudRegion || 'cn-beijing-6');
@@ -535,6 +547,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
   async function streamAction(name, payload = {}, { signal, requestId = randomUUID() } = {}, overrideBase = null) {
     if (!SERVER_ACTIONS.has(name)) throw new AgentEngineError('ACTION_NOT_ALLOWED', `Studio 当前不开放 ${name}`);
     const { values } = await configuration.resolve();
+    const endpoints = resolveEndpointPolicy();
     const base = resolveBase(values);
     const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname);
     if (base.username || base.password || base.search || base.hash || base.pathname !== '/' ||
@@ -724,6 +737,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
   async function bindMemoryWriter() {
     if (!allowedActions.has('CreateMemorySdk')) throw new AgentEngineError('ACTION_NOT_ALLOWED', '此客户端不能写入记忆');
     const resolved = structuredClone(await configuration.resolve()), values = resolved.values;
+    const endpoints = resolveEndpointPolicy();
     // Only the connection's public identity is persisted. Credentials remain
     // in this closure; later settings edits cannot move an admitted write.
     const binding = { contract: 'agentkit.cloud-memory-transport/v1', origin: resolveBase(values).origin,
@@ -736,7 +750,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
   }
   return {
     getObservabilityOverview, listAgentRuntimeStats, action, skillAction, streamAction, bindMemoryWriter,
-    ...(deploymentIdentity ? { inspectIdentity } : {}),
+    ...(supportsDeploymentIdentity ? { inspectIdentity } : {}),
     listAgents, getAgent, listResource, listCatalogResources,
   };
 }
