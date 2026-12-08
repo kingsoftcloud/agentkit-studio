@@ -36,8 +36,8 @@ export function createCloudEndpointPolicy({ innerKopUrl = '', innerIamUrl = '' }
   // Empty values are treated the same as an omitted runtime override. This
   // keeps the normal installation zero-configuration while still allowing a
   // trusted deployment to select another exact origin.
-  const innerKop = cleanOrigin(innerKopUrl || DEFAULT_INNER_KOP, 'inner KOP URL');
-  const innerIam = cleanOrigin(innerIamUrl || DEFAULT_INNER_IAM, 'inner IAM URL');
+  const innerKop = cleanOrigin(innerKopUrl || DEFAULT_INNER_KOP, 'AGENTENGINE_INNER_KOP_URL');
+  const innerIam = cleanOrigin(innerIamUrl || DEFAULT_INNER_IAM, 'AGENTENGINE_INNER_IAM_URL');
   // A fallback must select another origin; accepting the public origin here
   // would turn an inner-account denial into an unbounded retry loop.
   if (sameOrigin(innerKop, PUBLIC_KOP) || sameOrigin(innerIam, PUBLIC_IAM)) {

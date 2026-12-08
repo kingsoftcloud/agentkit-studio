@@ -182,18 +182,23 @@ test('the shared version list is signed and scoped rollback is Host-only', async
   await assert.rejects(() => write.rollbackVersion(rollback), { code: 'DEPLOYMENT_PREVIEW_STALE', action: 'RollbackVersion' });
 });
 
-test('runtime endpoint injection rejects malformed origins and the public origin before any request', () => {
+test('runtime endpoint injection rejects malformed origins and the public origin before any request', async () => {
   const credentialOrigin = new URL('http://kop.test');
   credentialOrigin.username = 'fixture-user';
   credentialOrigin.password = 'fixture-password';
+  const client = overrides => createAgentEngineClient({
+    configuration: configuration({}),
+    fetchImpl: async () => assert.fail('invalid runtime origin reached fetch'),
+    ...overrides,
+  });
   for (const value of [credentialOrigin.href, 'http://kop.test:8080', 'http://kop.test/path',
     'http://kop.test?key=value', 'http://kop.test#fragment', 'ftp://kop.test', 'not a URL']) {
     for (const field of ['innerKopUrl', 'innerIamUrl']) {
-      assert.throws(() => createAgentEngineClient({ configuration: configuration({}), [field]: value }));
+      await assert.rejects(client({ [field]: value }).action('ListAgents'), { code: 'SERVER_URL_INVALID' });
     }
   }
-  assert.throws(() => createAgentEngineClient({ configuration: configuration({}), innerKopUrl: 'https://aicp.api.ksyun.com' }));
-  assert.throws(() => createAgentEngineClient({ configuration: configuration({}), innerIamUrl: 'https://iam.api.ksyun.com' }));
+  await assert.rejects(client({ innerKopUrl: 'https://aicp.api.ksyun.com' }).action('ListAgents'), { code: 'SERVER_URL_INVALID' });
+  await assert.rejects(client({ innerIamUrl: 'https://iam.api.ksyun.com' }).action('ListAgents'), { code: 'SERVER_URL_INVALID' });
 });
 
 test('Skill GET falls back to the injected KOP once and does not retry its denial', async () => {
