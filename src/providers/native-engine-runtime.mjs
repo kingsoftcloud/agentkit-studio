@@ -15,7 +15,7 @@
  * host/callTool, where Studio's own handler executes and authorizes it.
  * Memory recall and write-back stay host-side around the turn, as on the
  * Codex path. Bound A2A calls retain the Host's existing A2A authority. */
-import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, linkSync, rmSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -27,7 +27,7 @@ import { nativeEngineApprovalReply } from './native-host-approval.mjs';
 import { nativeEngineVerification } from './native-engine-verification.mjs';
 import { canonicalEngineWorkspace, engineServiceWorkspaces, HARNESS_SERVICE_MODEL_PROVIDER } from './engine-service-workspaces.mjs';
 import { startDesktopRun } from '../telemetry/host-run.mjs';
-import { dshModelRoute } from '../model-route.mjs';
+import { dshModelRoute, ROUTEMIND_MODEL, ROUTEMIND_PROVIDER } from '../model-route.mjs';
 import { STUDIO_REASONING_WIRE } from '../model-reasoning.mjs';
 import { harnessModelEndpoint } from '../model-endpoint.mjs';
 export { HARNESS_SERVICE_MODEL_PROVIDER } from './engine-service-workspaces.mjs';
@@ -38,6 +38,22 @@ export const NATIVE_ENGINE_TEXT = 'agentkit/native-engine-text';
 export const NATIVE_ENGINE_TOOL_DRAFT = 'agentkit/native-engine-tool-draft';
 export const ENGINE_VIEW_CONTRACT = 'agentkit.engine-view/v1';
 const SHA256 = /^[a-f0-9]{64}$/;
+const ROUTEMIND_PROXY_PATH = /^\/agentkit\/models\/(?:bound|routemind-balanced%3A[a-zA-Z0-9._-]+%7Cep-[a-zA-Z0-9-]+)\/v1$/i;
+
+function pinSessionBinding(path, proposed) {
+  if (existsSync(path)) return JSON.parse(readFileSync(path, 'utf8'));
+  if (!proposed) return null;
+  const temporary = path + '.' + randomUUID();
+  try {
+    writeFileSync(temporary, JSON.stringify(proposed), { mode: 0o600, flag: 'wx' });
+    try { linkSync(temporary, path); }
+    catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      return JSON.parse(readFileSync(path, 'utf8'));
+    }
+    return proposed;
+  } finally { rmSync(temporary, { force: true }); }
+}
 
 function startHarnessTiming(enabled, runId, stage) {
   if (!enabled) return undefined;
@@ -165,6 +181,17 @@ const STUDIO_RUN_ID = /^studio-[a-f0-9]{32}$/;
 const RUN_NOT_FOUND = -32011;
 const RUN_BUSY = -32012;
 
+function routeExecutionPolicy(executionPolicy, deadlineAt) {
+  if (deadlineAt === undefined) return executionPolicy;
+  if (!Number.isSafeInteger(deadlineAt)) throw failure('NATIVE_ENGINE_DEADLINE_INVALID', '任务截止时间无效。');
+  const remaining = deadlineAt - Date.now();
+  if (remaining < 1) throw failure('NATIVE_ENGINE_DEADLINE_EXPIRED', '任务已经到达截止时间。');
+  if (executionPolicy?.maxWallMs != null && (!Number.isSafeInteger(executionPolicy.maxWallMs) || executionPolicy.maxWallMs < 1))
+    throw failure('NATIVE_ENGINE_DEADLINE_INVALID', '任务时间预算无效。');
+  return { contract: ENGINE_EXECUTION_POLICY, strategy: 'direct', maxModelCalls: null, maxToolCalls: null,
+    ...executionPolicy, deadlineAt, maxWallMs: Math.min(remaining, executionPolicy?.maxWallMs ?? remaining) };
+}
+
 async function recoverableRun(binding, candidate, signal) {
   if (!candidate || !STUDIO_RUN_ID.test(candidate.runId) || !Number.isSafeInteger(candidate.cursor)
     || candidate.cursor < 1) return null;
@@ -196,7 +223,7 @@ function nativeRunBusy() {
   return failure('NATIVE_ENGINE_RUN_BUSY', '上一轮任务仍在运行，请等它结束后再发送新消息。');
 }
 
-export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnEngine = defaultSpawnEngine, resolveCommand = resolveEngineCommand, viewService, externalRoutes, starHarness } = {}) {
+export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnEngine = defaultSpawnEngine, resolveCommand = resolveEngineCommand, viewService, externalRoutes, starHarness, routeMindActive = () => false, routingTakeover } = {}) {
   if (!text(stateRoot)) throw failure('NATIVE_ENGINE_CONFIG_INVALID', 'Native 引擎缺少状态目录。');
   const views = createEngineViewStore(stateRoot);
   const routes = externalRoutes ?? engineServiceWorkspaces(env);
@@ -271,7 +298,7 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
       } finally { lease?.release(); }
     },
     async *stream({ input, inputImages = [], messages = [], signal, systemPrompt = '', model, modelProvider, expectedServiceModel, workspaceModelProfile, cwd, sessionId, turnId, sandbox, permissionMode, requestApproval, agentToolPolicy, requestPolicyApproval, dynamicTools = [], toolHandler, hostWebSearch, nativeHostToolHandler, nativeHostReceiptHandler, nextGuidance, nextGuidanceBatch, commitGuidance, observeSessionEvent, previousRun,
-      hostContext, hostHooks, executionPolicy, childRoles = [] } = {}) {
+      hostContext, hostHooks, executionPolicy, deadlineAt, childRoles = [] } = {}) {
       if (!text(input) && !inputImages.length) throw failure('STUDIO_INPUT_REQUIRED', '请输入文字或添加图片后发送');
       const objective = text(input) ? input : '请查看用户提供的图片并说明其中的内容。';
       const workspaceRoot = canonicalEngineWorkspace(cwd);
@@ -296,13 +323,37 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
         throw failure('NATIVE_ENGINE_HOOKS_UNAVAILABLE', '当前运行方式无法接入已配置的宿主 Hooks。');
       const contextDefinition = hostContext && structuredClone(hostContext.definition);
       const hookDefinition = hostHooks && structuredClone(hostHooks.definition);
-      const runExecutionPolicy = executionPolicy && structuredClone(executionPolicy);
+      const declaredExecutionPolicy = executionPolicy && structuredClone(executionPolicy);
+      let runExecutionPolicy = routeExecutionPolicy(declaredExecutionPolicy, deadlineAt);
       if (route?.managed && expectedServiceModel && !workspaceModelProfile && route.modelSelection.model !== expectedServiceModel)
         throw failure('STAR_HARNESS_MODEL_CHANGED', `工作区当前使用 ${route.modelSelection.model}，请在会话中选择该模型后继续。`);
       if (!useService && (!text(model) || !text(modelProvider?.baseUrl))) throw failure('NATIVE_ENGINE_MODEL_UNAVAILABLE', '所选模型缺少可用的接口地址，请检查模型设置。');
       const session = text(sessionId) ? sessionId : 'studio-session';
       const stateDir = join(stateRoot, createHash('sha256').update(JSON.stringify([workspaceRoot, session])).digest('hex').slice(0, 32));
       mkdirSync(stateDir, { recursive: true });
+      const autoSelected = route?.managed && workspaceModelProfile?.provider === ROUTEMIND_PROVIDER
+        && workspaceModelProfile.modelName === ROUTEMIND_MODEL;
+      if (autoSelected) {
+        if (!await routeMindActive()) throw failure('ROUTEMIND_DISABLED', '请先启用 RouteMind 智能路由。');
+        const firstTurn = !messages.length && !previousRun?.();
+        const proposedPath = workspaceModelProfile.balancedPath;
+        const endpointBudget = workspaceModelProfile.balancedOutputTokens;
+        const balanced = pinSessionBinding(join(stateDir, 'routemind-balanced.json'), firstTurn && proposedPath && {
+          path: proposedPath, maxOutputTokens: Number.isSafeInteger(endpointBudget) && endpointBudget > 0 ? endpointBudget : null,
+        });
+        const path = typeof balanced === 'string' ? balanced : balanced?.path;
+        if (path) {
+          const url = new URL(workspaceModelProfile.baseUrl);
+          if (!['127.0.0.1', '[::1]'].includes(url.hostname) || !ROUTEMIND_PROXY_PATH.test(path))
+            throw failure('ROUTEMIND_BALANCED_ENDPOINT_REQUIRED', '已保存的星流均衡接入点无效。');
+          url.pathname = path;
+          const cap = typeof balanced === 'string' ? path === proposedPath ? endpointBudget : undefined : balanced.maxOutputTokens;
+          // This cap belongs to the pinned endpoint. The Run's explicit request
+          // limit, when supplied, also applies to a later RouteMind takeover.
+          workspaceModelProfile = { ...workspaceModelProfile, baseUrl: url.href,
+            ...(Number.isSafeInteger(cap) && cap > 0 ? { maxOutputTokens: cap } : {}) };
+        }
+      }
       const { command, args } = useService ? {} : resolveCommand(env);
       const allowed = Object.fromEntries(['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'USER', 'LOGNAME', 'SHELL', 'SystemRoot', 'TEMP', 'TMP']
         .filter(name => env[name] !== undefined).map(name => [name, env[name]]));
@@ -438,9 +489,14 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
           if (!restored) throw Error('engine_verification_binding_mismatch');
           return restored.verify(request);
         } : verification?.verify;
+        if (autoSelected && !await routeMindActive())
+          throw failure('ROUTEMIND_DISABLED', '请先启用 RouteMind 智能路由。');
+        const autoBinding = autoSelected
+          ? decodeURIComponent(new URL(workspaceModelProfile.baseUrl).pathname.split('/')[3] ?? '') : null;
+        const onRoutingAdvisor = autoBinding?.startsWith('routemind-balanced:') ? routingTakeover?.(runId, autoBinding) : undefined;
         engine = useService ? connectEngineService({ ...binding,
           runId, runSignal: signal, childRoles: sessionChildRoles, onApproveTool, onCallTool, onReadToolReceipt, onVerifyGoal,
-          onReadContext, onInvokeHook, requireVerification: Boolean(verification), requiredToolPolicy: policy?.contract,
+          onReadContext, onInvokeHook, onRoutingAdvisor, requireVerification: Boolean(verification), requiredToolPolicy: policy?.contract,
           requiredToolEffects: dynamicTools.some(tool => tool.effectProtocol) }) : spawnEngine({ command, args: [...args, '--workspace', workspaceRoot, '--state-dir', stateDir, '--session', session, '--approval', standing],
           env: { ...allowed, AGENTKIT_ENGINE_MODEL_NAME: model, AGENTKIT_ENGINE_MODEL_BASE_URL: harnessModelEndpoint(modelProvider.baseUrl, modelProvider.protocol),
             AGENTKIT_ENGINE_MODEL_API_KEY_ENV: MODEL_ENV, [MODEL_ENV]: modelProvider.apiKey ?? '',
@@ -476,6 +532,8 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
         if (runExecutionPolicy && (runExecutionPolicy.contract !== ENGINE_EXECUTION_POLICY
           || hello.capabilities?.executionPolicy !== ENGINE_EXECUTION_POLICY))
           throw failure('NATIVE_ENGINE_EXECUTION_POLICY_UNAVAILABLE', '当前 Harness 无法执行已指定的任务预算。');
+        if (deadlineAt !== undefined && hello.capabilities?.executionDeadline !== true)
+          throw failure('NATIVE_ENGINE_DEADLINE_UNAVAILABLE', '当前 Harness 版本无法在续跑和重启时保留任务截止时间。');
         const reserved = hello.engine?.reservedToolNames ?? [];
         useHostWebSearch = typeof hostWebSearch === 'function' && !reserved.includes('web_search')
           && !dynamicTools.some(tool => tool.name === 'web_search');
@@ -506,6 +564,7 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
         const reportRun = useService ? undefined : startDesktopRun('native-harness', runId);
         let started;
         try {
+          if (!recovered) runExecutionPolicy = routeExecutionPolicy(declaredExecutionPolicy, deadlineAt);
           started = recovered ? await engine.resume(runId) : await engine.startRun({ runId, objective, conversation: engineConversation(messages, input), hostInstructions: systemPrompt,
             ...(inputImages.length ? { inputImages } : {}), ...(toolPolicy ? { toolPolicy } : {}),
             ...(verification ? { hostVerification: verification.definition } : {}),
@@ -755,6 +814,7 @@ function approvalReason(request) {
 }
 function runFailureMessage(rest) {
   const reason = rest.reason ?? rest.phase ?? 'unknown';
+  if (reason === 'routing_delivery_time_unavailable') return '剩余时间不足以继续执行并完成验收。已暂停并保存进度。';
   if (reason === 'provider_unavailable') return '模型服务暂不可用，原运行已暂停并保存进度。重试同一轮可继续原运行。';
   if (text(rest.modelError)) return rest.modelError;
   if (reason === 'effect_outcome_unknown') return '工具执行结果未确认。请先核对实际结果，再发消息继续。';

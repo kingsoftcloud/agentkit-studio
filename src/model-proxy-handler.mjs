@@ -9,6 +9,7 @@ import { prepareCodexProxyRequest } from './codex-proxy-tools.mjs';
 import { createModelIdleDeadline } from './model-idle-deadline.mjs';
 import { requestHeaders } from './model-profile-contract.mjs';
 import { harnessModelEndpoint } from './model-endpoint.mjs';
+import { modelFailureDetails } from './model-failure.mjs';
 import { anthropicRequestHeaders, anthropicResponseToChat, chatToAnthropicRequest, createAnthropicStreamTransformer } from './anthropic-messages.mjs';
 import { applyReasoningFallback, dropCarrierlessReasoningTurns, dropOrphanToolReceipts, isReasoningEffortRejection, isReasoningReplayRejection, logReasoningFallback, normalizeEmptyAssistantTurns, normalizeReasoningContent, reasoningFallbackAllowed, studioReasoningFallbackWire } from './model-reasoning.mjs';
 
@@ -20,15 +21,21 @@ import { applyReasoningFallback, dropCarrierlessReasoningTurns, dropOrphanToolRe
  * `error.code` / `error.type` survive, which is what the DSH failure contract
  * classifies on.
  */
-export function upstreamErrorIdentifiers(detail) {
+export function upstreamErrorIdentifiers(detail, balancedThrottle = false) {
   const identifiers = {};
   if (typeof detail !== 'string' || !detail.trim()) return identifiers;
   let value;
   try { value = JSON.parse(detail); } catch { return identifiers; }
   const error = value?.error && typeof value.error === 'object' ? value.error : value;
+  // Carry only the category the engine already recognizes. Do not pass the
+  // message itself or infer a token limit from a combined RPM/TPM notice.
+  if (balancedThrottle && typeof error?.message === 'string'
+    && /\b(?:tpm|tokens[ \t]+per[ \t]+minute)\b/i.test(error.message)
+    && !/\b(?:rpm|requests[ \t]+per[ \t]+minute)\b/i.test(error.message)) identifiers.tokenThrottle = true;
   for (const [field, key] of [['upstreamCode', 'code'], ['upstreamType', 'type']]) {
     const candidate = error?.[key];
-    if (typeof candidate === 'string' && /^[\w.-]{1,80}$/.test(candidate)) identifiers[field] = candidate;
+    if (typeof candidate === 'string' && (/^[\w.-]{1,80}$/.test(candidate)
+      || balancedThrottle && field === 'upstreamType' && candidate === 'IPM Ratelimit')) identifiers[field] = candidate;
   }
   return identifiers;
 }
@@ -68,7 +75,8 @@ export function createModelProxyHandler({ models, admit, selectProfile, fetchImp
       // The profile is resolved before the body is read so its request budget
       // bounds the idle deadline itself: a slow gateway must not outlive the
       // timeout the operator configured for this model.
-      let profile = await models.profile(decodeURIComponent(match[1]));
+      const profileId = decodeURIComponent(match[1]);
+      let profile = await models.profile(profileId);
       deadline = createModelIdleDeadline({ signal: controller.signal, timeoutMs: profile.requestTimeoutMs ?? idleTimeoutMs });
       const chunks = []; let size = 0;
       for await (const chunk of request) {
@@ -79,7 +87,7 @@ export function createModelProxyHandler({ models, admit, selectProfile, fetchImp
       }
       const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       if (selectProfile) {
-        profile = await selectProfile(input, deadline.signal);
+        profile = await selectProfile(input, deadline.signal, profileId);
         deadline.dispose();
         deadline = createModelIdleDeadline({ signal: controller.signal, timeoutMs: profile.requestTimeoutMs ?? idleTimeoutMs });
       }
@@ -125,9 +133,23 @@ export function createModelProxyHandler({ models, admit, selectProfile, fetchImp
       // protocol. It replaces the client's own value (Codex derives one from its
       // config) only when the profile sets it, so an unconfigured profile keeps
       // forwarding exactly what the client asked for.
-      if (profile.maxOutputTokens) {
+      if (profile.starFlowBalanced || profile.routeMindRole) {
+        const limits = [profile.maxOutputTokens, body.max_completion_tokens, body.max_tokens]
+          .filter(value => Number.isSafeInteger(value) && value > 0);
+        if (limits.length) {
+          const field = profile.starFlowBalanced || body.max_completion_tokens !== undefined ? 'max_completion_tokens' : 'max_tokens';
+          delete body.max_completion_tokens;
+          delete body.max_tokens;
+          body[field] = Math.min(...limits);
+        }
+      } else if (profile.maxOutputTokens) {
         if (nativeResponses) body.max_output_tokens = profile.maxOutputTokens;
         else body.max_tokens = profile.maxOutputTokens;
+      }
+      if (profile.starFlowBalanced) {
+        delete body.parallel_tool_calls;
+        delete body.top_logprobs;
+        delete body.logit_bias;
       }
       if (body.stream && !nativeResponses) body.stream_options = { ...body.stream_options, include_usage: true };
       const serializeUpstream = value => JSON.stringify(nativeAnthropic
@@ -199,6 +221,17 @@ export function createModelProxyHandler({ models, admit, selectProfile, fetchImp
         // unsupported parameter), but it can also echo prompts and credentials,
         // so only bounded, credential-free identifiers leave this frame.
         const detail = upstreamBodyConsumed ? '' : (await upstream.text().catch(() => '')).slice(0, 4096);
+        if (profile.starFlowBalanced && upstream.status === 429) {
+          const { upstreamType, tokenThrottle } = upstreamErrorIdentifiers(detail, true);
+          const { providerRetryAfterMs } = modelFailureDetails({ headers: upstream.headers });
+          const headers = { 'Content-Type': 'application/json',
+            ...(providerRetryAfterMs ? { 'Retry-After': String(Math.ceil(providerRetryAfterMs / 1000)) } : {}) };
+          const error = { code: 'MODEL_UPSTREAM_ERROR', message: tokenThrottle ? '模型服务返回 429（TPM）' : '模型服务返回 429',
+            ...(upstreamType === 'IPM Ratelimit' ? { type: upstreamType } : {}) };
+          response.writeHead(429, headers);
+          response.end(JSON.stringify({ error }));
+          return;
+        }
         if (!upstreamBodyConsumed) upstreamBodyConsumed = true;
         throw Object.assign(new Error(`模型服务返回 ${upstream.status}`), {
           status: upstream.status, code: 'MODEL_UPSTREAM_ERROR',
@@ -243,8 +276,9 @@ export function createModelProxyHandler({ models, admit, selectProfile, fetchImp
       if (response.destroyed) return;
       // Never forward upstream bodies/errors that could contain credentials.
       const safeCodes = new Set(['REQUEST_TOO_LARGE', 'STATELESS_INPUT_REQUIRED', 'UNSUPPORTED_TOOL_TYPE', 'CODEX_TOOL_CONVERSION_FAILED', 'UPSTREAM_STREAM_TRUNCATED', 'UPSTREAM_STREAM_ERROR', 'MODEL_UPSTREAM_ERROR',
-        'ROUTEMIND_DISABLED', 'ROUTEMIND_GATEWAY_UNAVAILABLE', 'ROUTEMIND_NO_CANDIDATES',
-        'ROUTEMIND_DECISION_UNAVAILABLE', 'ROUTEMIND_NO_ELIGIBLE_MODEL', 'ROUTEMIND_DECISION_INVALID']);
+        'ROUTEMIND_DISABLED', 'ROUTEMIND_BALANCED_ENDPOINT_REQUIRED', 'ROUTEMIND_ROLE_UNAVAILABLE',
+        'ROUTEMIND_GATEWAY_UNAVAILABLE', 'ROUTEMIND_NO_CANDIDATES', 'ROUTEMIND_DECISION_UNAVAILABLE',
+        'ROUTEMIND_NO_ELIGIBLE_MODEL', 'ROUTEMIND_DECISION_INVALID']);
       const code = safeCodes.has(error.code) ? error.code : error instanceof SyntaxError ? 'INVALID_JSON' : 'MODEL_PROXY_FAILED';
       const value = { error: { code, message: code === 'MODEL_PROXY_FAILED' ? '模型连接失败或超时' : code === 'INVALID_JSON' ? '模型请求或响应不是有效 JSON' : error.message } };
       if (!response.headersSent) {

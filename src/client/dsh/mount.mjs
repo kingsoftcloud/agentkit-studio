@@ -11,7 +11,7 @@ import { installNativeToolViews } from './native-tool-view.mjs';
 import { installTaskTimeline } from './task-timeline.mjs';
 import { installPromptPrediction } from './prompt-prediction.mjs';
 import { installModelLabel } from './model-label.mjs';
-import { routeMindOverview } from '../pages/routemind-detail.mjs';
+import { createRouteMindOverview } from '../pages/routemind-detail.mjs';
 import { installKsxcVisibility } from './ksxc-visibility.mjs';
 import { installAgentShortcuts } from './agent-shortcuts.mjs';
 import { mountTurnExecutionView } from './turn-execution-view.mjs';
@@ -65,9 +65,10 @@ export function mountStudio(ctx, app) {
   ctx.slots.inject('plugins.item.detail', () => ctx.slots.register({
     name: 'plugins.item.detail', key: 'agentkit-star-harness',
   }, props => h(StarHarnessItem, { ...props, view: 'page' })));
+  const RouteMindOverview = createRouteMindOverview({ React, hostRemote, document: window.document });
   ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
     name: 'plugins.bundle.config', key: 'routemind-studio',
-  }, () => routeMindOverview(h, window.document)));
+  }, () => h(RouteMindOverview)));
   ctx.effect(() => {
     const open = () => ctx.layout?.selectPanel?.('plugins');
     window.addEventListener('agentkit-studio:open-plugin-center', open);
