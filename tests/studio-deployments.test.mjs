@@ -398,6 +398,15 @@ test('a fresh workspace can generate a Native draft from the running cloud manif
   const store = createAgentStore({ storeDir: join(f.root, 'fresh-agents') });
   const routes = createAgentRoutes({ agentStorePromise: Promise.resolve(store), deployments: async () => service });
   const scope = { cloudAgentId: f.remote.Basic.AgentId, deploymentId: null };
+  const manifest = f.remote.Deployment.ManagedRuntimeConfig.Manifest;
+  delete f.remote.Deployment.ManagedRuntimeConfig.Manifest;
+  f.remote.SystemPrompt = 'Unverified legacy prompt';
+  const unavailable = await routes('agents/restore-preview', scope);
+  assert.equal(unavailable.error.code, 'AGENT_RESTORE_SOURCE_UNAVAILABLE');
+  assert.match(unavailable.error.message, /云端未返回可用于生成草稿的运行定义/);
+  assert.deepEqual(await store.list(), []);
+  f.remote.Deployment.ManagedRuntimeConfig.Manifest = manifest;
+
   const preview = await routes('agents/restore-preview', scope);
   assert.equal(preview.ok, true);
   assert.equal(preview.value.kind, 'cloud-declaration');
@@ -408,7 +417,6 @@ test('a fresh workspace can generate a Native draft from the running cloud manif
   f.remote.DeploymentState.DesiredVersionId = 'v2';
   assert.equal((await routes('agents/restore-local', request)).error.code, 'AGENT_RESTORE_SOURCE_CHANGED');
   f.remote.DeploymentState.DesiredVersionId = 'v1';
-  const manifest = f.remote.Deployment.ManagedRuntimeConfig.Manifest;
   f.remote.Deployment.ManagedRuntimeConfig.Manifest = manifest.replace('Production prompt', 'Unverified prompt');
   assert.equal((await routes('agents/restore-local', request)).error.code, 'AGENT_RESTORE_SOURCE_CHANGED');
   f.remote.Deployment.ManagedRuntimeConfig.Manifest = manifest;

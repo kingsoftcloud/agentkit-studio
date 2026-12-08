@@ -58,6 +58,25 @@ test('control RPC retains request identity, envelope and EOF cancellation semant
   assert.equal(host.calls[0][2].aborted, false, 'normal request EOF and response completion are not cancellation');
 });
 
+test('control RPC returns the error message and details object required by DSH Connection', async t => {
+  const host = await harness(t, { dispatch: async (_method, error) => ({ ok: false, error }) });
+  const unavailable = { code: 'AGENT_RESTORE_SOURCE_UNAVAILABLE', message: '云端未返回运行定义' };
+  const existing = { code: 'AGENT_RESTORE_DRAFT_EXISTS', message: '已有草稿', details: { agentId: 'ar-local-fixture' } };
+  for (const [error, expected] of [
+    [unavailable, { ...unavailable, details: {} }],
+    [existing, existing],
+    [{ code: 'STUDIO_OPERATION_FAILED' }, { code: 'STUDIO_OPERATION_FAILED', message: 'Studio 操作未完成', details: {} }],
+  ]) {
+    const response = await host.request('/agentkit/agents/restore-preview', JSON.stringify({
+      method: 'agents/restore-preview', payload: error, rpcId: 'draft-check',
+    }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      type: 'server-response', rpcId: 'draft-check', result: { ok: false, error: expected },
+    });
+  }
+});
+
 test('StarOrigin Harness management dispatches for owners only and hides workspace status from other peers', async t => {
   const host = await harness(t, { admit: () => ({ peer: { principal: { kind: 'member' } } }) });
   const send = async (target, method, payload) =>

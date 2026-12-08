@@ -258,3 +258,38 @@ test('restore previews first and commits the same source proof on explicit confi
   assert.deepEqual(calls.at(-1), ['restore', cloudAgentId, deploymentId, 'same-source-proof']);
   assert.equal(landed[0].localAgentId, localAgentId);
 });
+
+test('rechecking a failed cloud draft drops the old preview and requires a new source proof', async () => {
+  const cloudAgentId = 'ar-cloud-123', localAgentId = 'ar-local-0123456789abcdef';
+  const source = { cloudAgentId, deploymentId: null, localAgentId };
+  const commits = [], landed = [];
+  const next = Promise.withResolvers();
+  let checks = 0;
+  const view = mount(createCloudDraftRestore, {
+    previewCloudDraftRestore: async () => ++checks === 1
+      ? { ...source, cloudVersionId: 'cloud-v1', proof: 'proof-1' }
+      : next.promise,
+    restoreCloudDraft: async (_cloudId, _deploymentId, proof) => {
+      commits.push(proof);
+      if (proof === 'proof-1') throw new Error('本地草稿恢复未完成');
+      return { ...source, revision: 1 };
+    },
+  }, { cloudAgentId, deploymentId: null, onRestored: saved => landed.push(saved) });
+  await view.settle();
+  await view.button('生成本地草稿').props.onClick();
+  await view.settle();
+  await view.button('生成到当前工作区').props.onClick();
+  await view.settle();
+  const recheck = view.button('重新核对').props.onClick();
+  await view.settle();
+  assert.equal(view.contains('正在核对云端运行版本…'), true);
+  assert.equal(view.contains('cloud-v1'), false);
+  assert.equal(view.button('生成到当前工作区'), undefined);
+  next.resolve({ ...source, cloudVersionId: 'cloud-v2', proof: 'proof-2' });
+  await recheck;
+  await view.settle();
+  assert.equal(view.contains('cloud-v2'), true);
+  await view.button('生成到当前工作区').props.onClick();
+  assert.deepEqual(commits, ['proof-1', 'proof-2']);
+  assert.equal(landed[0].localAgentId, localAgentId);
+});

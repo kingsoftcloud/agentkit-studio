@@ -9,7 +9,8 @@ const referenceName = /^[A-Za-z0-9_./:-]{1,160}$/;
 const platformPlugin = '@kingsoftcloud/agentkit-studio/platform-resources';
 const platformKinds = new Set(['knowledge-base', 'memory-instance', 'skill-space']);
 
-export const restoreSourceUnavailable = () => portableError('AGENT_RESTORE_SOURCE_UNAVAILABLE', '当前无法核对该云端 Agent 的运行版本，请刷新后重试');
+export const restoreSourceUnavailable = (message = '当前无法核对该云端 Agent 的运行版本，请刷新后重试') =>
+  portableError('AGENT_RESTORE_SOURCE_UNAVAILABLE', message);
 const unsafeDefinition = () => portableError('AGENT_RESTORE_DEFINITION_UNSUPPORTED', '冻结定义含有当前无法安全恢复的配置，未创建本地草稿');
 
 function checkReferences(value) {
@@ -85,7 +86,11 @@ export async function readRecoverableDraft({ record, remote, build, adapters, si
 export function readCloudDeclarationDraft({ cloudAgentId, remote, scope }) {
   const { deployment, runtime, manifest } = managedDeclaration(remote);
   if (remote?.Basic?.AgentId !== cloudAgentId || remote.Basic.Status !== 'RUNNING'
-    || deployment.DeploymentType !== 'ManagedRuntime' || runtime.Name !== 'dsh-native') throw restoreSourceUnavailable();
+    || deployment.DeploymentType !== 'ManagedRuntime') throw restoreSourceUnavailable();
+  if (typeof manifest !== 'string' || !manifest.trim()) {
+    throw restoreSourceUnavailable('云端未返回可用于生成草稿的运行定义，请检查当前部署版本后重新核对');
+  }
+  if (runtime.Name !== 'dsh-native') throw restoreSourceUnavailable();
   const observed = observedManagedDeployment(remote);
   if (!observed || !/^[A-Za-z0-9_.:-]{1,128}$/.test(observed.platformVersionId)) throw restoreSourceUnavailable();
   let declaration;

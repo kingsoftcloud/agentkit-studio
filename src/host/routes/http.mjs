@@ -66,6 +66,11 @@ export async function registerControlPlaneRoutes(ctx, { models, dispatch, server
           } else {
             result = await dispatch(endpoint, message?.payload, signal);
           }
+          // DSH Connection requires these fields even when the Studio operation omits them.
+          if (result.ok === false) {
+            const { message, details } = result.error;
+            result = { ...result, error: { ...result.error, message: message ?? 'Studio 操作未完成', details: details ?? {} } };
+          }
           if (response.destroyed) return;
           response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
           response.end(JSON.stringify({ type: 'server-response', rpcId: String(message?.rpcId || ''), result }));

@@ -13,7 +13,7 @@ export function createCloudDraftRestore({ ui, hostRemote }) {
       request.current?.abort();
       const controller = new AbortController();
       request.current = controller;
-      setDialog(previous => ({ ...previous, status, error: null, existingId: '' }));
+      setDialog(previous => ({ preview: status === 'saving' ? previous?.preview : null, status, error: null, existingId: '' }));
       try {
         const result = await task(controller.signal);
         if (!controller.signal.aborted) accept(result);
