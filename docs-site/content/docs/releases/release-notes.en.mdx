@@ -34,6 +34,7 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 - **Open an agent from Overview.** The five most recently updated agents link to their details. Chat opens a separate conversation. Returning within ten seconds shows the last successful list for the current account while it refreshes. Run metrics, recent activity and local schedules load independently.
 - **Chat and startup fixes.** Resumed cloud chats restore their saved runtime settings. This release fixes duplicate replies and truncated streams. A misconfigured cloud endpoint still allows you to open your local workspace.
 - **Memory and knowledge bases.** Managed agents can bind mem0 memory and multiple knowledge bases. Local chat usage now counts multiple model calls in the same turn.
+- **Starting a chat after a desktop update.** Some Windows installations retained two copies of the same dependency. Opening a preset with persona instructions could then report that `deployment:persona-prefix` was already registered. Update the desktop app to use your existing presets and conversation history with the fixed host.
 
 Existing drafts and conversations carry over from 0.0.32. Standalone plugin installations still require DSH `0.2.2-rc.1`.
 
