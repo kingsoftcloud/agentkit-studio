@@ -168,7 +168,9 @@ test('unified inventory keeps the verified first Server page when a later page f
   const { agentCatalogPromise } = createAgentServices({
     storeDir,
     deployments: async () => ({ agents: { list: async () => ({ items: [], warnings: [] }) } }),
-    serverClientPromise: Promise.resolve({ listAgents: async ({ page }) => {
+    serverClientPromise: Promise.resolve({ listAgents: async ({ page, remoteOnly, managedRuntimeOnly }) => {
+      assert.equal(remoteOnly, true);
+      assert.equal(managedRuntimeOnly, true);
       if (page > 1) throw Error('later cloud page unavailable');
       return { items: [cloud], total: 2 };
     } }),

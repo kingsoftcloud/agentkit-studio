@@ -562,6 +562,68 @@ test('remoteOnly ListAgents bypasses the localhost Studio draft catalog', async 
   assert.match(calls[0].url, /ListAgents/);
 });
 
+test('ManagedRuntime ListAgents requests only the frameworks Studio can list', async () => {
+  const calls = [];
+  const client = createAgentEngineClient({
+    configuration: configuration({ cloudServerUrl: 'http://127.0.0.1:8789' }),
+    sessionToken: 'studio-session',
+    fetchImpl: async (url, init) => {
+      calls.push({ path: url.pathname, body: JSON.parse(init.body) });
+      return Response.json({ Code: 0, Data: { Agents: [], Total: 0 } });
+    },
+  });
+  await client.listAgents({ remoteOnly: true, managedRuntimeOnly: true, page: 2, pageSize: 100, query: 'name' });
+  assert.deepEqual(calls, [{ path: '/agentengine/api/v1/ListAgents', body: {
+    Page: 2, PageSize: 100, Name: 'name', DeploymentType: 'ManagedRuntime', Framework: ['dsh-native', 'codex', 'ksxc'],
+  } }]);
+});
+
+test('ManagedRuntime ListAgents remembers the approved inner route for the same account and environment', async () => {
+  const values = { cloudAccessKey: 'AKTEST', cloudSecretKey: 'SKTEST', cloudRegion: 'pre-online' };
+  const publicKop = createCloudEndpointPolicy().publicKop.origin;
+  const origins = [];
+  const client = createAgentEngineClient({
+    ...endpointOptions,
+    configuration: configuration(values),
+    fetchImpl: async url => {
+      origins.push(url.origin);
+      if (origins.length === 1) return Response.json({ Error: { Message: 'The inner account can only access through intranet' } }, { status: 403 });
+      return Response.json({ Code: 0, Data: { Agents: [], Total: 0 } });
+    },
+  });
+  const scoped = { remoteOnly: true, managedRuntimeOnly: true };
+  await client.listAgents(scoped);
+  await client.listAgents(scoped);
+  await client.listAgents({ remoteOnly: true });
+  values.cloudCustomSource = 'dev';
+  await client.listAgents(scoped);
+  values.cloudCustomSource = '';
+  values.cloudAccessKey = 'AKOTHER';
+  await client.listAgents(scoped);
+  assert.deepEqual(origins, [publicKop, endpointOptions.innerKopUrl, endpointOptions.innerKopUrl,
+    publicKop, publicKop, publicKop]);
+});
+
+test('an unavailable learned ListAgents route returns to the public endpoint', async () => {
+  const publicKop = createCloudEndpointPolicy().publicKop.origin;
+  const origins = [];
+  const client = createAgentEngineClient({
+    ...endpointOptions,
+    configuration: configuration({ cloudAccessKey: 'AKTEST', cloudSecretKey: 'SKTEST' }),
+    fetchImpl: async url => {
+      origins.push(url.origin);
+      if (origins.length === 1) return Response.json({ Error: { Message: 'The inner account can only access through intranet' } }, { status: 403 });
+      if (origins.length === 3 && url.origin === endpointOptions.innerKopUrl) throw new Error('inner endpoint unavailable');
+      return Response.json({ Code: 0, Data: { Agents: [], Total: 0 } });
+    },
+  });
+  const scoped = { remoteOnly: true, managedRuntimeOnly: true };
+  await client.listAgents(scoped);
+  await client.listAgents(scoped);
+  await client.listAgents(scoped);
+  assert.deepEqual(origins, [publicKop, endpointOptions.innerKopUrl, endpointOptions.innerKopUrl, publicKop, publicKop]);
+});
+
 test('knowledge retrieval can select the AICP action version without changing the default API', async () => {
   let url;
   const client = createAgentEngineClient({

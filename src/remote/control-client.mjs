@@ -241,8 +241,11 @@ export function createProductClient(connection, { window = globalThis.window } =
         // `/api/v1/agents` is an older collection endpoint in some Hosts and
         // returns an array; normalize it to the Studio `{ items }` contract.
         agentExecutionPolicy: agentId => studioBridgeOperation('agents/execution-policy', { agentId }),
-        agentWorkbenchList: ({ page = 1, pageSize = 20, query = '', source, filter, publication, sort } = {}, signal) =>
-            studioBridgeOperation('agents/workbench-list', { page, limit: pageSize, query, source, filter, publication, sort }, signal),
+        agentWorkbenchList: ({ page = 1, pageSize = 20, query = '', source, filter, publication, sort, includeAvatars } = {}, signal) =>
+            studioBridgeOperation('agents/workbench-list', {
+                page, limit: pageSize, query, source, filter, publication, sort,
+                ...(includeAvatars === false ? { includeAvatars } : {}),
+            }, signal),
         agentWorkbench: ({ agentId, deploymentId } = {}, signal) => studioBridgeOperation('agents/workbench', { agentId, deploymentId }, signal),
         previewCloudDraftRestore: (cloudAgentId, deploymentId, signal) => studioBridgeOperation('agents/restore-preview', { cloudAgentId, deploymentId }, signal),
         restoreCloudDraft: (cloudAgentId, deploymentId, proof, signal) => studioBridgeOperation('agents/restore-local', { cloudAgentId, deploymentId, proof }, signal),

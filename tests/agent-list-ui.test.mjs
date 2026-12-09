@@ -8,7 +8,7 @@ const linked = { agent: local, localAgent: local, cloudAgent: cloud,
   deployments: ['dep_a', 'dep_b'].map(id => ({ id, state: 'READY', revision: 3 })), presence: 'linked', cloudStatus: 'selection-required' };
 const cloudOnly = { agent: cloud, localAgent: null, cloudAgent: cloud, deployments: [], presence: 'cloud-only', cloudStatus: 'available' };
 const result = (items, total = items.length) => ({ items, total, warnings: [] });
-const listRequest = overrides => ({ source: 'all', filter: 'all', publication: 'all', sort: 'updated-desc', page: 1, pageSize: 20, query: '', ...overrides });
+const listRequest = overrides => ({ source: 'all', filter: 'all', publication: 'all', sort: 'updated-desc', page: 1, pageSize: 20, query: '', includeAvatars: false, ...overrides });
 const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter(item => item !== null && item !== undefined && item !== false) });
 const walk = node => node && typeof node === 'object' ? [node, ...node.children.flatMap(walk), ...walk(node.props.anchor), ...walk(node.props.action)] : [];
 

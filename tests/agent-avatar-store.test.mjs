@@ -106,6 +106,9 @@ test('avatar RPC uses current cloud scope and projects persisted preferences wit
   assert.equal(linked.agent.avatarUrl, jpeg);
   assert.equal(linked.cloudAgent.avatarUrl, jpeg);
   assert.equal(unified.items.find(row => row.agent.metadata.id === standaloneId).agent.avatarUrl, webp);
+  const textOnly = await remote.agentWorkbenchList({ source: 'all', includeAvatars: false });
+  assert.deepEqual(textOnly.items.map(row => row.agent.metadata.id), unified.items.map(row => row.agent.metadata.id));
+  assert.equal(textOnly.items.every(row => !row.agent.avatarUrl && !row.cloudAgent?.avatarUrl), true);
   scope = 'account-two';
   assert.equal((await remote.agentWorkbench({ agentId: standaloneId })).avatarUrl, null);
   await remote.setAgentAvatar(standaloneId, png);
