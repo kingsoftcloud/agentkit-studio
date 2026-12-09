@@ -56,7 +56,7 @@ function readRequestedExecutionMode(value) {
   return mode;
 }
 
-export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity, platformActions, withResourceContext, bundleSha256 = '', deploymentVersion = 'initial', token, runner, executionPolicy, executionPolicyMax, validatePrevious, hosted, approval, responseProjection, harnessView, allowImages = false, model = '', models = [model], host = '127.0.0.1', port = 8080, maxActive = 16, observability, runLog = entry => console.info(JSON.stringify(entry)) } = {}) {
+export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity, platformActions, withResourceContext, bundleSha256 = '', deploymentVersion = 'initial', token, runner, executionPolicy, executionPolicyMax, validatePrevious, hosted, approval, responseProjection, harnessView, allowImages = false, model = '', models = [model], host = '127.0.0.1', port = 8080, maxActive = 16, observability, agentSystemPrompt, runLog = entry => console.info(JSON.stringify(entry)) } = {}) {
   const managed = !buildId && managedIdentity?.agentId === agentId && identity(managedIdentity?.versionId || '') && /^[a-f0-9]{64}$/.test(managedIdentity?.manifestSha256 || '');
   if (!agentId || (managedIdentity ? !managed : !/^build_[0-9a-f]{20}$/.test(buildId || '')) || String(token || '').length < 24 || typeof runner !== 'function') throw fail('RUNTIME_CONFIG_INVALID');
   const declaredPolicy = readExecutionPolicy(executionPolicy);
@@ -78,7 +78,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
   const json = (res, status, value) => { if (!res.destroyed) { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(value)); } };
   const server = createServer(async (req, res) => {
     let runId, abort, heartbeat, projection, approvalRun, action, input, runStartedAt, logIdentity, observationSessionId, terminalLogged = false;
-    let isChat = false, includeChatUsage = false;
+    let isChat = false, includeChatUsage = false, chatUserText;
     // Stdout is the existing cloud collector's input. Log only correlation and
     // outcomes: never prompts, model output, tool arguments or upstream errors.
     const logRun = (event, code, extra = {}) => {
@@ -162,7 +162,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
         chunks.push(chunk);
       }
       try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw fail('RUNTIME_INVALID_JSON'); }
-      if (isChat) ({ input, includeUsage: includeChatUsage } = parseKsxcChatCompletion(input));
+      if (isChat) ({ input, includeUsage: includeChatUsage, lastUserText: chatUserText } = parseKsxcChatCompletion(input));
       if (action && !isResponses) {
         if (hosted && !isHostedRun) {
           const data = await hosted.dispatch(action, input, req.headers, AbortSignal.timeout(15000));
@@ -241,7 +241,8 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       observe('setRunIdentity', { nativeSessionId: sessionId, userId: input.businessInvocation?.userId,
         platformSessionId: input.platformSession?.sessionId || input.publicSessionId,
         invocationId: input.requestId, runId, agentId,
-        versionId: managedIdentity?.versionId, runtimeName: managedIdentity?.runtimeName });
+        versionId: managedIdentity?.versionId, runtimeName: managedIdentity?.runtimeName },
+      managed ? { user: isChat ? chatUserText : input.input, system: agentSystemPrompt } : undefined);
       logRun('runtime.run.started');
       // A managed runtime is identified by VersionId + manifest digest and has
       // no Build id, so never fabricate an absent identity field here.

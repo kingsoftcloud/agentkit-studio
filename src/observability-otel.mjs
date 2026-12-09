@@ -18,14 +18,13 @@
  *   - one `dsh.turn` span per turn,
  *   - one Langfuse generation span per model step (`step/start`..`step/end`),
  *   - one tool span per `tool/call`..`tool/result`,
- *   - one tool span per `agentkit/codex-tool` lifecycle (Codex runtimes).
+ *   - one tool span per `agentkit/codex-tool` lifecycle (Codex and KSXC runtimes).
  *
  * The transport also owns the run identity: the managed runtime calls
  * `setRunIdentity` when a run starts and `clearRunIdentity` when it settles, so
- * one InvocationId maps to exactly one trace. Prompt, completion, tool
- * arguments and tool results are never exported: only model, provider, token
- * usage, tool names, run identity and error identity, so enabling
- * observability cannot leak conversation content.
+ * one InvocationId maps to exactly one trace. Managed runtimes can additionally
+ * send bounded conversation text to the primary project. Both routes keep
+ * tool arguments and results out of telemetry.
  */
 import { readFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
@@ -33,6 +32,9 @@ import { request as httpsRequest } from 'node:https'
 import { randomBytes } from 'node:crypto'
 import * as tls from 'node:tls'
 import { CODEX_TOOL_EVENT } from './providers/codex-tool-events.mjs'
+import { assistantTraceText, contentAttributes, traceText } from './observability-content.mjs'
+import { publicErrorCode } from './diagnostic-text.mjs'
+import { isManagedRuntimeType } from './runtime-types.mjs'
 
 export const name = 'agentkit-studio-observability-otel'
 
@@ -145,6 +147,7 @@ export function resolveObservabilityConfig(env = process.env) {
   if (certificatePath) {
     try { pinnedPem.push(readFileSync(certificatePath, 'utf8')) } catch { /* fall back to the platform store */ }
   }
+  const contentSetting = String(env.DSH_OBSERVABILITY_CAPTURE_CONTENT ?? '').trim().toLowerCase()
   return {
     primary,
     secondary,
@@ -153,7 +156,7 @@ export function resolveObservabilityConfig(env = process.env) {
     caPemBase64,
     certificatePath,
     caPem: pinnedPem.map(pem => pem.trim()).filter(Boolean).join('\n'),
-    captureContent: ['1', 'true', 'yes', 'on'].includes(String(env.DSH_OBSERVABILITY_CAPTURE_CONTENT || '').toLowerCase()),
+    captureContent: contentSetting === '' || ['1', 'true', 'yes', 'on'].includes(contentSetting),
   }
 }
 
@@ -173,7 +176,7 @@ function attributesToOtel(attributes) {
 }
 
 /** Builds the OTLP/HTTP JSON body for a batch of finished span records. */
-export function buildOtlpPayload(spans, { serviceName, resourceAttributes = {} } = {}) {
+export function buildOtlpPayload(spans, { serviceName, resourceAttributes = {} } = {}, includeContent = false) {
   return {
     resourceSpans: [{
       resource: {
@@ -194,7 +197,8 @@ export function buildOtlpPayload(spans, { serviceName, resourceAttributes = {} }
           kind: 1,
           startTimeUnixNano: String(span.startTimeUnixNano),
           endTimeUnixNano: String(span.endTimeUnixNano),
-          attributes: attributesToOtel(span.attributes || {}),
+          attributes: attributesToOtel(span.attributes || {}).concat(includeContent && span.content
+            ? contentAttributes(span.content, span.attributes['langfuse.observation.type'] === 'generation') : []),
           status: { code: span.error ? 2 : 1 },
         })),
       }],
@@ -246,6 +250,13 @@ class SessionTraceState {
     this.tools = new Map()
     this.model = ''
     this.provider = ''
+  }
+
+  bind(identity) {
+    this.identity = identity
+    this.turn = null
+    this.step = null
+    this.tools.clear()
   }
 }
 
@@ -306,11 +317,11 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
     if (timer) { clearTimeout(timer); timer = null }
     if (pending.length === 0) return
     const spans = pending.splice(0, pending.length)
-    const payload = buildOtlpPayload(spans, config)
     await Promise.all(targets.map(async target => {
       try {
+        const payload = buildOtlpPayload(spans, config, target === config.primary && config.captureContent === true)
         const result = await send(target.url, target.headers, payload, config.caPem)
-        if (!result.ok) warn(`trace export rejected by ${target.url}`, result.status ? `status ${result.status} ${result.body || ''}` : result.error)
+        if (!result.ok) warn(`trace export rejected by ${target.url}`, result.status ? `status ${result.status}` : result.error)
       } catch (error) {
         warn(`trace export failed for ${target.url}`, error)
       }
@@ -361,21 +372,22 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
   }
 
   /** Binds the next spans of one native DSH session to a platform run. */
-  const setRunIdentity = value => {
+  const setRunIdentity = (value, content) => {
     const identity = normalizeRunIdentity(value)
     if (!identity) return
+    if (config.captureContent && content && isManagedRuntimeType(identity.runtimeName)) {
+      identity.content = { system: traceText(content.system), user: traceText(content.user) }
+    }
     runIdentities.set(identity.nativeSessionId, identity)
     if (runIdentities.size > MAX_RUN_IDENTITIES) runIdentities.delete(runIdentities.keys().next().value)
-    const state = sessions.get(identity.nativeSessionId)
-    if (state) state.identity = identity
+    sessions.get(identity.nativeSessionId)?.bind(identity)
   }
 
   /** Drops the run identity; later spans fall back to the session trace id. */
   const clearRunIdentity = sessionId => {
     if (typeof sessionId !== 'string' || !sessionId) return
     runIdentities.delete(sessionId)
-    const state = sessions.get(sessionId)
-    if (state) state.identity = null
+    sessions.get(sessionId)?.bind(null)
   }
 
   const onSessionEvent = (session, event) => {
@@ -400,6 +412,7 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
           'dsh.turn.number': data.turn,
           ...(identity?.invocationId ? { 'langfuse.trace.name': `run ${identity.invocationId}` } : {}),
         }), startMs: eventTime }
+        if (identity?.content) state.turn.span.content = { user: identity.content.user }
         return
       }
       case 'step/start': {
@@ -414,10 +427,26 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
           startMs: eventTime,
           usage: undefined,
         }
+        if (state.turn?.span.content && state.identity?.content) {
+          delete state.turn.span.content.output
+          state.step.span.content = { system: state.identity.content.system,
+            user: state.turn.startedStep ? '' : state.identity.content.user }
+          state.turn.startedStep = true
+        }
         return
       }
       case 'assistant/message': {
-        if (state.step && state.step.span.attributes['dsh.step.number'] === data.step) state.step.usage = data.usage
+        if (state.step && state.step.span.attributes['dsh.step.number'] === data.step
+          && (data.turn === undefined || state.step.span.attributes['dsh.turn.number'] === data.turn)) {
+          state.step.usage = data.usage
+          if (state.step.span.content) {
+            const output = assistantTraceText(data.message)
+            if (output) {
+              state.step.span.content.output = output
+              if (!data.interrupted && state.turn?.span.content) state.turn.span.content.output = output
+            }
+          }
+        }
         return
       }
       case 'tool/call': {
@@ -443,7 +472,7 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
         return
       }
       case CODEX_TOOL_EVENT: {
-        // Codex owns its tool loop, so its tool lifecycle arrives as extension
+        // Codex and KSXC own their tool loops and expose their tool lifecycle as extension
         // events. Arguments, content and error reasons stay out of the export.
         const callId = data.callId
         if (typeof callId !== 'string' || !callId) return
@@ -480,6 +509,7 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
         const attributes = {
           'gen_ai.request.model': state.model,
           'gen_ai.system': state.provider,
+          'gen_ai.provider.name': state.provider,
         }
         if (step.usage) {
           attributes['gen_ai.usage.input_tokens'] = Number(step.usage.inputTokens) || 0
@@ -494,7 +524,10 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
       }
       case 'turn/end': {
         if (state.turn) {
-          finishSpan(state.turn.span, eventTime, { 'dsh.turn.reason': data.reason || '' })
+          const reason = typeof data.reason === 'string' ? data.reason : data.reason?.kind
+          const failed = reason === 'error'
+          finishSpan(state.turn.span, eventTime, { 'dsh.turn.reason': reason || '',
+            ...(failed ? { 'error.type': publicErrorCode(data.reason?.error, 'MODEL_ERROR') } : {}) }, failed)
           state.turn = null
         }
         state.step = null

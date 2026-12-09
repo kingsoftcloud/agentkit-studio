@@ -178,14 +178,22 @@ export OTEL_EXPORTER_OTLP_TRACES_HEADERS='Authorization=Bearer%20<token>'
 | --- | --- | --- |
 | `dsh.turn` | 每个 turn（`turn/start` .. `turn/end`） | `dsh.turn.number`、`langfuse.session.id`、`dsh.turn.reason` |
 | `chat` | 每个模型步骤（`step/start` .. `step/end`），类型是 generation | `gen_ai.request.model`、`gen_ai.system`、`gen_ai.usage.*`、`dsh.step.number` |
-| `execute_tool <工具名>` | 每次 `tool/call` .. `tool/result`，以及 Codex 的工具生命周期 | `gen_ai.tool.name`、`dsh.tool.call_id`、`error.type` |
+| `execute_tool <工具名>` | 每次 `tool/call` .. `tool/result`，以及 Codex 和 KSXC 的工具生命周期 | `gen_ai.tool.name`、`dsh.tool.call_id`、`error.type` |
 
 每次运行还带身份属性：`agentengine.invocation_id`、`agentengine.run_id`、`agentengine.platform_session_id`、`agentengine.agent_id`、`agentengine.version_id`、`agentengine.runtime_name`。
 当运行有平台 InvocationId 时，**trace id 就是它那 32 位十六进制**，可以直接按 trace 查。
 
 导出行为：缓冲每 **3 秒**刷写（`step/end` 与 `turn/end` 立即刷写），单次请求超时 **5 秒**，缓冲上限 **512** 个 span（超出丢弃最旧），失败日志每 **60 秒**最多一条。
 
-**提示词、模型输出、工具参数、工具结果一律不导出。** 只导出模型名、供应商、Token 用量、工具名、运行身份和错误身份——这是代码里的硬约束，不是配置项。
+### 托管 DSH、Codex 和 KSXC 的对话正文
+
+启用托管观测后，DSH（`dsh-native`）、Codex 和 KSXC 的云端镜像直接读取运行时环境变量 `DSH_OBSERVABILITY_CAPTURE_CONTENT`。未设置或留空时默认采集正文，显式设置为 `false` 时只发送运行元数据。新建实例和升级到此镜像的已有实例使用同一规则。
+
+在 Langfuse 按 InvocationId 打开一次运行。根 span 展示该轮用户输入和可见回复，展开 `chat` 可以查看配置的业务提示词和该步骤的回复。可把有代表性的输入和期望答案加入数据集，用相同样本比较提示词或模型版本。KSXC 的 Chat Completions 接口从传入的多轮消息中只提取最后一条用户消息。模型内部请求历史、检索结果、工具参数和结果、附件及推理过程均不单独采集。
+
+运行时使用 OTLP/HTTP JSON。主路由以结构化的 `gen_ai.system_instructions`、`gen_ai.input.messages`、`gen_ai.output.messages` 发送已采集的文本，并附上 `langfuse.observation.input` 和 `langfuse.observation.output` 供界面展示。每个文本字段最多 4 KiB，已知格式的密钥、认证头和令牌会脱敏。业务正文仍可能包含个人或商业信息。CloudMonitor 只接收运行元数据。
+
+若已有实例升级后需要继续只报元数据，请在升级时保留或设置 `DSH_OBSERVABILITY_CAPTURE_CONTENT=false`。运行时重启后，发送一条测试消息，到该实例的 Langfuse 项目验证。
 
 ## 常见错误
 

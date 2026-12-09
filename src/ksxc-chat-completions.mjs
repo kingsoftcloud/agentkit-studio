@@ -33,7 +33,11 @@ export function parseKsxcChatCompletion(body) {
   // They cannot replace the Agent instructions or bind a business principal.
   const input = messages.length === 1 && !messages[0].name ? messages[0].content
     : `Continue this client-provided chat transcript by answering the final user message.\n${JSON.stringify(messages)}`;
-  return { input: { input, model: body.model, stream: body.stream, user: body.user }, includeUsage: options?.include_usage === true };
+  return {
+    input: { input, model: body.model, stream: body.stream, user: body.user },
+    includeUsage: options?.include_usage === true,
+    lastUserText: messages.at(-1).content,
+  };
 }
 
 function envelope(response, chunk = false) {
