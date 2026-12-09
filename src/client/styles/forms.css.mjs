@@ -49,6 +49,10 @@ button.studio-overview-metric:hover { background: var(--dsw-alias-interactive-bg
 .studio-overview-agent-row + .studio-overview-agent-row, .studio-overview-activity-row + .studio-overview-activity-row { border-top: .5px solid var(--dsw-alias-border-l2); border-top-left-radius: 0; border-top-right-radius: 0; }
 .studio-overview-agent-row:hover, .studio-overview-activity-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .studio-overview-agent-icon, .studio-overview-activity-icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border: .5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-secondary); font-size: 13px; }
+.studio-overview-agent-detail { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; min-height: 44px; margin-block: -5px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.studio-overview-agent-detail:focus-visible { outline: 2px solid var(--dsw-alias-state-info-primary, #4662dc); outline-offset: 2px; }
+.studio-overview-agent-detail:hover strong { text-decoration: underline; }
+.studio-overview-agent-detail .studio-overview-row-meta { display: block; }
 .studio-overview-row-main { flex: 1; min-width: 0; }
 .studio-overview-row-main > strong { display: block; overflow: hidden; color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .studio-overview-row-meta { overflow: hidden; margin-top: 2px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 17px; text-overflow: ellipsis; white-space: nowrap; }

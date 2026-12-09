@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { consumeAgentDetail, requestAgentDetail } from '../src/client/state/agent-detail-intent.mjs';
 import { createAgentPages } from '../src/client/pages/agents.mjs';
 
 const local = { metadata: { id: 'ar-local-0123456789abcdef', name: '工单助手', local: true, revision: 3, updatedAt: '2026-11-30T10:00:00Z' }, spec: { runtime: { type: 'codex' } }, avatarUrl: 'data:image/png;base64,iVBORw0KGgo=' };
@@ -51,7 +52,7 @@ function harness(agentWorkbenchList, props = {}, page = 'AgentsPage') {
   const nodes = () => walk(tree);
   const button = text => nodes().find(node => node.type === 'button' && node.children.includes(text));
   const label = text => nodes().find(node => node.props['aria-label'] === text);
-  return { settle, requests, nodes, button, label, listeners };
+  return { settle, requests, nodes, button, label, listeners, window };
 }
 
 test('workspace returns to the same Agent and delivers only the confirmed edit intent', async () => {
@@ -190,4 +191,30 @@ test('row actions operate on the selected draft and never invoke a mutation on a
   assert.deepEqual(edited, [local]);
   assert.deepEqual(published, [local]);
   assert.deepEqual(deleted, [[local.metadata.id, true]]);
+});
+
+
+test('recent Agent opens its own workbench on mount and on subsequent selections', async () => {
+  const ui = harness(async () => result([linked]), {}, 'AgentWorkspace');
+  const detail = () => ui.nodes().find(node => Object.hasOwn(node.props, 'deliveryAfterSave')).props;
+  requestAgentDetail(local, ui.window);
+  await ui.settle();
+  assert.equal(ui.nodes()[0].props['data-agent-workspace-view'], 'detail');
+  assert.equal(detail().initialAgent, local);
+  assert.equal(detail().publishOnOpen, false);
+  assert.equal(consumeAgentDetail(ui.window), undefined);
+  detail().onBack();
+  await ui.settle();
+  assert.equal(ui.nodes()[0].props['data-agent-workspace-view'], 'list');
+  requestAgentDetail(cloudOnly.agent, ui.window);
+  await ui.settle();
+  assert.equal(detail().initialAgent, cloudOnly.agent);
+  assert.equal(consumeAgentDetail(ui.window), undefined);
+});
+
+test('opening detail skips the hidden directory query until the list is visible', async () => {
+  const props = { visible: false };
+  const ui = harness(async () => result([linked]), props);
+  await ui.settle();
+  assert.equal(ui.requests.length, 0);
 });

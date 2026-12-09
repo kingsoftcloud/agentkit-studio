@@ -52,7 +52,7 @@ const settings = (await readFile(new URL('../src/client/dsh/mount.mjs', import.m
 const hostEntry = await readFile(new URL('../src/host/bootstrap.mjs', import.meta.url), 'utf8');
 
 test('first Studio overview checks the redacted Host credential status and offers one guided action', () => {
-  assert.match(overview, /modelCredentialStatus\(\)/);
+  assert.match(overview, /modelCredentialStatus\(signal\)/);
   assert.match(overview, /!credential\.configured/);
   assert.match(overview, /先配置一个模型凭证/);
   assert.match(overview, /agentkit-studio:open-settings/);

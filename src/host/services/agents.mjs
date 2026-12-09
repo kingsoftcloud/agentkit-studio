@@ -17,7 +17,7 @@ export function createAgentServices({ storeDir: studioStoreDir, studioBuildPromi
                 let total = 0;
                 do {
                     const options = { page, pageSize: 100, query: query.query || '', remoteOnly: true, managedRuntimeOnly: true };
-                    const result = query.signal ? await client.listAgents(options, { signal: query.signal }) : await client.listAgents(options);
+                    const result = await client.listAgents(options, query.signal ? { signal: query.signal } : undefined, query.configuration);
                     items.push(...(result.items || []));
                     total = Number(result.total) || items.length;
                     page += 1;

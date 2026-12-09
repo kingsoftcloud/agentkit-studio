@@ -12,12 +12,12 @@ export const catalogPagination = ({ page, limit }) => ({
   page: Math.max(1, Math.floor(Number(page) || 1)), pageSize: Math.min(100, Math.max(1, Math.floor(Number(limit) || 50))),
 });
 export function createAgentCatalog({ store, builds, deployments, managedAgents }) {
-  async function inventory({ source = 'all', needle = '', includeDeploymentProjections = true, signal } = {}) {
+  async function inventory({ source = 'all', needle = '', includeDeploymentProjections = true, signal, configuration } = {}) {
     if (!['all', 'local', 'cloud'].includes(source)) throw Object.assign(new Error('Agent 来源无效'), { code: 'INVALID_QUERY' });
     const cloud = source === 'local' || !deployments || !includeDeploymentProjections ? { items: [], warnings: [] } : await deployments();
     const [managed, local] = await Promise.all([
       source === 'local' || !managedAgents ? { items: [], warnings: [] } : managedAgents({
-        page: 1, pageSize: 100, query: needle, preservePartial: !includeDeploymentProjections, signal,
+        page: 1, pageSize: 100, query: needle, preservePartial: !includeDeploymentProjections, signal, ...(configuration ? { configuration } : {}),
       }),
       source === 'cloud' ? [] : Promise.resolve().then(store).then(localStore => localStore.list()),
     ]);

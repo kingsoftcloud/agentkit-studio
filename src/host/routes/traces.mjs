@@ -22,7 +22,7 @@ export function createTraceRoutes({ studioObservabilityPromise, serverClientProm
                     return { ok: false, error: { code: 'OBSERVABILITY_UNAVAILABLE', message: '观测模块未初始化', details: {} } };
                 if (endpoint === 'traces/overview') {
                     const local = await observability.overview(payload || {});
-                    if (payload?.executionLocation) return { ok: true, value: local };
+                    if (payload?.executionLocation || String(payload?.includeCloudSummary) === 'false') return { ok: true, value: local };
                     try {
                         const serverClient = await serverClientPromise;
                         const cloud = await serverClient.getObservabilityOverview({ range: payload?.range || '24h' }, { signal });

@@ -1,6 +1,7 @@
 import { agentPublicationStatus, localPublicationStatus, workbenchUpdatedAt } from '../../agent-workbench-status.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { agentIcon, createAgentTableControls } from '../components/agent-table.mjs';
+import { AGENT_DETAIL_EVENT, consumeAgentDetail, peekAgentDetail } from '../state/agent-detail-intent.mjs';
 import { MANUAL_AGENT_CREATE_EVENT, consumeManualAgentCreate } from '../state/agent-create-intent.mjs';
 import { confirmAgentDeletion, createAgentWorkbenchPage } from './agent-workbench.mjs';
 
@@ -25,18 +26,28 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
   const oneClickPublication = Boolean(hostRemote.preparePublication && hostRemote.publishAgent && hostRemote.agentPublications);
 
   function AgentWorkspace({ onNavigate, onOpenCatalog }) {
-    const [view, setView] = useState('list');
+    const incoming = peekAgentDetail(window);
+    const [view, setView] = useState(incoming ? 'detail' : 'list');
     const [created, setCreated] = useState(null);
     const [editingAgent, setEditingAgent] = useState(null);
-    const [selectedAgent, setSelectedAgent] = useState(null);
+    const [selectedAgent, setSelectedAgent] = useState(incoming || null);
     const [detailRefresh, setDetailRefresh] = useState(0);
     const [deliveryAfterSave, setDeliveryAfterSave] = useState(null);
     const [publishOnOpen, setPublishOnOpen] = useState(false);
     useEffect(() => {
       const openManualCreate = () => { consumeManualAgentCreate(); setSelectedAgent(null); setDeliveryAfterSave(null); setView('create'); };
       window.addEventListener(MANUAL_AGENT_CREATE_EVENT, openManualCreate);
+      const showDetail = () => {
+        const agent = consumeAgentDetail(window);
+        if (agent) { setDeliveryAfterSave(null); open(agent); }
+      };
+      window.addEventListener(AGENT_DETAIL_EVENT, showDetail);
       if (consumeManualAgentCreate()) setView('create');
-      return () => window.removeEventListener(MANUAL_AGENT_CREATE_EVENT, openManualCreate);
+      showDetail();
+      return () => {
+        window.removeEventListener(MANUAL_AGENT_CREATE_EVENT, openManualCreate);
+        window.removeEventListener(AGENT_DETAIL_EVENT, showDetail);
+      };
     }, []);
 
     const list = () => { setSelectedAgent(null); setDeliveryAfterSave(null); setPublishOnOpen(false); setView('list'); };
@@ -159,13 +170,18 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       }
     }
 
-    useEffect(() => { void load(); return () => active.current?.abort(); }, [key]);
     useEffect(() => {
+      if (!visible) return;
+      void load(Boolean(current));
+      return () => active.current?.abort();
+    }, [key, visible]);
+    useEffect(() => {
+      if (!visible) return;
       const changed = () => { void load(true); };
       window.addEventListener('agentkit-studio:local-agent-changed', changed);
       window.addEventListener('agentkit-studio:cloud-agent-changed', changed);
       return () => { window.removeEventListener('agentkit-studio:local-agent-changed', changed); window.removeEventListener('agentkit-studio:cloud-agent-changed', changed); };
-    }, [key, catalog]);
+    }, [key, catalog, visible]);
 
     async function remove(row) {
       if (deletePending.current) return;

@@ -22,7 +22,7 @@ test('overview populated workspace renders real agents, activity and creation ac
     { metadata: { id: 'agent-doc', name: '文档助手', revision: 1, createdAt: '2026-11-25T08:00:00Z' }, spec: { runtime: { type: 'dsh-native' } } },
   ];
   const connection = {
-    status: 'ready', agents: 3, runtimes: 2, agentItems: agents,
+    status: 'ready', agents: 3, runtimeCatalog: { items: [{ runtimeType: 'dsh-native' }, { runtimeType: 'codex' }] }, agentItems: agents,
     traceOverview: { total: 12, successRate: 0.75 },
     traces: [{ traceId: 'trace-1', agentId: 'agent-code', status: 'SUCCEEDED', durationMs: 1200, startedAt: '2026-11-26T09:00:00Z' }],
     schedules: [{ taskId: 'task-1', displayName: '每日总结', target: { agentId: 'agent-code' }, enabled: true, nextRunAt: '2026-11-27T09:00:00Z' }],
@@ -40,6 +40,10 @@ test('overview populated workspace renders real agents, activity and creation ac
   for (const label of ['对话创建', '手动配置', '从模板开始', '去配置']) all.find(node => node.type === 'button' && text(node).includes(label)).props.onClick();
   assert.deepEqual(events, ['agentkit-studio:open-authoring', 'agentkit-studio:create-manual-agent', 'agentkit-studio:open-settings']);
   assert.deepEqual(routes, ['agents', 'experts']);
+  all.find(node => node.type === 'button' && node.props['aria-label'] === '查看 代码助手 的详情').props.onClick();
+  assert.equal(routes.at(-1), 'agents');
+  assert.equal(events.at(-1), 'agentkit-studio:open-agent-detail');
+  assert.deepEqual(bound, []);
   all.find(node => node.type === 'button' && text(node) === '对话').props.onClick();
   assert.deepEqual(bound, ['agent-code']);
   assert.equal(all.some(node => node.type === 'EmptyState'), false);
@@ -47,7 +51,7 @@ test('overview populated workspace renders real agents, activity and creation ac
 
 test('overview explains DSH runtimes and an empty activity sample without placeholder dashes', () => {
   const connection = {
-    status: 'ready', agents: 1, runtimes: null,
+    status: 'ready', agents: 1, runtimeCatalog: { source: 'dsh' },
     agentItems: [{ metadata: { id: 'agent-one', name: '示例 Agent', revision: 1 }, spec: { runtime: { type: 'dsh-native' } } }],
     traceOverview: { total: 0 }, traces: [], schedules: [],
   };
@@ -61,7 +65,7 @@ test('overview explains DSH runtimes and an empty activity sample without placeh
 
 test('overview offers model settings when credentials exist but no model is usable', () => {
   const events = [];
-  const connection = { status: 'ready', agents: 1, runtimes: null, agentItems: [{ metadata: { id: 'agent-one', name: '示例 Agent' }, spec: {} }], traceOverview: { total: 0 }, traces: [], schedules: [] };
+  const connection = { status: 'ready', agents: 1, runtimeCatalog: { source: 'dsh' }, agentItems: [{ metadata: { id: 'agent-one', name: '示例 Agent' }, spec: {} }], traceOverview: { total: 0 }, traces: [], schedules: [] };
   const Page = createOverviewPage({ ui: ui([connection, { status: 'ready', configured: true, modelConfigured: false }, '']), hostRemote: {}, window: { dispatchEvent: event => events.push(event.type) }, CustomEvent: class { constructor(type) { this.type = type; } } });
   const all = nodes(Page({}));
   assert.ok(all.some(node => node.props.role === 'status' && text(node).includes('还没有可用的模型')));
@@ -72,13 +76,13 @@ test('overview offers model settings when credentials exist but no model is usab
 
 test('overview zero-agent onboarding avoids empty workspace widgets and keeps recovery states', () => {
   for (const status of ['loading', 'error', 'ready']) {
-    const Page = createOverviewPage({ ui: ui([{ status, agents: 0, runtimes: null, agentItems: [], traces: [], schedules: [], error: 'Host offline', warning: 'Runtime unavailable' }, { status: 'ready', configured: true }, '']), hostRemote: {}, window: {} });
+    const Page = createOverviewPage({ ui: ui([{ status, agents: 0, runtimes: null, agentItems: [], traces: [], schedules: [], error: 'Host offline', warning: status === 'ready' ? '' : 'Runtime unavailable' }, { status: 'ready', configured: true }, '']), hostRemote: {}, window: {} });
     const all = nodes(Page({}));
     assert.equal(all.some(node => node.props.className === 'studio-overview-metrics'), false);
     assert.equal(all.some(node => node.props.className === 'studio-overview-grid-secondary'), false);
     assert.equal(all.some(node => node.type === 'EmptyState'), status !== 'ready');
     assert.equal(all.some(node => text(node) === '去配置'), false);
-    assert.ok(all.some(node => node.props.role === 'status' && text(node) === 'Runtime unavailable'));
+    assert.equal(all.some(node => node.props.role === 'status' && text(node) === 'Runtime unavailable'), status !== 'ready');
     if (status === 'ready') {
       assert.equal(all.filter(node => node.props.className === 'studio-start-card').length, 3);
       assert.equal(all.filter(node => node.props.className === 'studio-overview-guide-number').length, 3);
@@ -171,4 +175,34 @@ test('manual Agent create intent survives the panel switch and is consumed once'
   assert.deepEqual(events, [MANUAL_AGENT_CREATE_EVENT, MANUAL_AGENT_CREATE_EVENT]);
   assert.equal(consumeManualAgentCreate(), true);
   assert.equal(consumeManualAgentCreate(), false);
+});
+
+test('overview shows the recent workbench rows while independent metrics and schedules are pending', async () => {
+  const { readOverview } = await import('../src/client/state/overview-data.mjs');
+  const slow = Promise.withResolvers();
+  const catalog = Promise.withResolvers();
+  const fresh = Promise.withResolvers();
+  const query = [];
+  const seen = {};
+  const agent = { metadata: { id: 'ar-real-one', name: 'Recent cloud Agent' } };
+  const remote = {
+    health: async () => ({ status: 'ok' }), bootstrap: async () => ({ workspaceReady: true }),
+    agentWorkbenchList: options => { query.push(options); return options.preferCached ? catalog.promise : fresh.promise; },
+    runtimes: () => slow.promise, tracesOverview: () => slow.promise, traces: () => slow.promise, schedules: () => slow.promise,
+  };
+  const load = readOverview(remote, new AbortController().signal, patch => Object.assign(seen, patch));
+  catalog.resolve({ cached: true, total: 17, items: [{ agent }] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(seen.status, 'ready');
+  assert.deepEqual(seen.agentItems, [agent]);
+  assert.equal(seen.agents, 17);
+  assert.deepEqual(query.map(options => [options.pageSize, options.sort, options.includeAvatars, options.preferCached]),
+    [[5, 'updated-desc', false, true], [5, 'updated-desc', false, false]]);
+  fresh.resolve({ total: 0, items: [] });
+  slow.reject(Error('offline'));
+  await load;
+  assert.equal(seen.status, 'ready');
+  assert.equal(seen.agents, 0);
+  assert.equal(seen.tracesStatus, 'error');
+  assert.equal(seen.schedulesStatus, 'error');
 });

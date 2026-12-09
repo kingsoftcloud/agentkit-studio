@@ -5,7 +5,7 @@ import { cloudSummary, listAgentWorkbench, summarizeDeployment } from './agent-w
 const localIdPattern = /^ar-local-[a-f0-9]{16}$/;
 const cloudIdPattern = /^ar-(?!local-)[A-Za-z0-9-]+$/;
 const deploymentIdPattern = /^dep_[a-f0-9]{32}$/;
-const DETAIL_CACHE_TTL_MS = 10_000;
+const WORKBENCH_CACHE_TTL_MS = 10_000;
 const DETAIL_CACHE_LIMIT = 24;
 const pendingStates = new Set(['CREATE_UNKNOWN', 'UPLOAD_UNKNOWN', 'UPDATE_UNKNOWN', 'DELETE_UNKNOWN', 'DELETING']);
 const workbenchError = (code, message) => Object.assign(new Error(message), { code });
@@ -20,8 +20,14 @@ function receiptStatus(rows, unavailable) {
   return cloudIdPattern.test(targets[0].cloudAgentId) && !pendingStates.has(targets[0].state) ? 'linked' : 'unknown';
 }
 
+function scopedKey(values, selection) {
+  return createHash('sha256').update(JSON.stringify([selection, values.cloudServerUrl, values.cloudRegion, values.cloudCustomSource,
+    values.cloudAccountId, values.cloudAccessKey, values.cloudSecretKey, values.cloudSessionToken, values.cloudServiceToken])).digest('hex');
+}
+
 export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, studioBuildPromise, configurationPromise, deployments, serverClientPromise }) {
   const detailCache = new Map();
+  let recentList;
 
   async function readReceipts(warnings, signal, configuration) {
     try {
@@ -34,6 +40,36 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
   }
 
   async function list(options = {}, signal) {
+    if (options.source !== 'all' || typeof options.preferCached !== 'boolean') return readList(options, signal);
+    const configuration = await configurationPromise?.then(config => config.resolve()).catch(() => null);
+    signal?.throwIfAborted();
+    if (!configuration?.values) return readList(options, signal);
+    const { page, limit, query, source, filter, publication, sort } = options;
+    const key = scopedKey(configuration.values, [page, limit, query, source, filter, publication, sort]);
+    if (options.preferCached && recentList?.key === key && recentList.expiresAt > Date.now()) {
+      return { ...recentList.value, cached: true };
+    }
+    // Keep a single short-lived page per Host. Older reads cannot replace a newer scope or refresh.
+    const entry = recentList?.key === key ? { ...recentList } : { key };
+    recentList = entry;
+    try {
+      const result = await readList(options, signal, configuration);
+      signal?.throwIfAborted();
+      if (entry === recentList) {
+        if (result.warnings.length) recentList = undefined;
+        else {
+          entry.value = result;
+          entry.expiresAt = Date.now() + WORKBENCH_CACHE_TTL_MS;
+        }
+      }
+      return result;
+    } catch (error) {
+      if (entry === recentList && !signal?.aborted) recentList = undefined;
+      throw error;
+    }
+  }
+
+  async function readList(options, signal, configuration) {
     const { page, limit, query, source } = options;
     const catalog = await agentCatalogPromise;
     const warnings = [];
@@ -41,8 +77,8 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
       // Scoped receipts establish which drafts have no active cloud association.
       const inventorySource = options.filter === 'local-only' ? 'local' : 'all';
       const [inventory, receipts] = await Promise.all([
-        catalog.inventory({ source: inventorySource, includeDeploymentProjections: false, signal }),
-        readReceipts(warnings, signal),
+        catalog.inventory({ source: inventorySource, includeDeploymentProjections: false, signal, configuration }),
+        readReceipts(warnings, signal, configuration),
       ]);
       signal?.throwIfAborted();
       return listAgentWorkbench({ catalog, inventory, receipts, warnings, options });
@@ -83,9 +119,7 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
 
     // Pin the receipt scope and signed cloud request to the same credentials as the snapshot.
     const values = configuration.values;
-    const key = createHash('sha256').update(JSON.stringify([agentId, deploymentId,
-      values.cloudServerUrl, values.cloudRegion, values.cloudCustomSource, values.cloudAccountId,
-      values.cloudAccessKey, values.cloudSecretKey, values.cloudSessionToken, values.cloudServiceToken])).digest('hex');
+    const key = scopedKey(values, [agentId, deploymentId]);
     const previous = detailCache.get(key);
     const valid = previous?.expiresAt > Date.now();
     if (preferCached === true && valid) return { ...previous.value, cached: true };
@@ -101,7 +135,7 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
         if (value.warnings.length || value.cloudStatus === 'unknown') detailCache.delete(key);
         else {
           entry.value = value;
-          entry.expiresAt = Date.now() + DETAIL_CACHE_TTL_MS;
+          entry.expiresAt = Date.now() + WORKBENCH_CACHE_TTL_MS;
         }
       }
       return value;
