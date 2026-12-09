@@ -178,18 +178,18 @@ The export is the complete event record — useful in a ticket.
 | --- | --- | --- |
 | `dsh.turn` | Every turn (`turn/start` .. `turn/end`) | `dsh.turn.number`, `langfuse.session.id`, `dsh.turn.reason` |
 | `chat` | Every model step (`step/start` .. `step/end`), typed as a generation | `gen_ai.request.model`, `gen_ai.system`, `gen_ai.usage.*`, `dsh.step.number` |
-| `execute_tool <tool name>` | Every `tool/call` .. `tool/result`, plus Codex tool lifecycles | `gen_ai.tool.name`, `dsh.tool.call_id`, `error.type` |
+| `execute_tool <tool name>` | Every `tool/call` .. `tool/result`, plus Codex and KSXC tool lifecycles | `gen_ai.tool.name`, `dsh.tool.call_id`, `error.type` |
 
 Every run also carries identity attributes: `agentengine.invocation_id`, `agentengine.run_id`, `agentengine.platform_session_id`, `agentengine.agent_id`, `agentengine.version_id`, and `agentengine.runtime_name`.
 When a run has a platform InvocationId, **the trace id is the 32 hex characters inside it**, so you can look the trace up directly in the backend.
 
 Export behavior: the buffer flushes every **3 seconds** (immediately on `step/end` and `turn/end`), each request times out after **5 seconds**, the buffer caps at **512** spans (oldest dropped), and failures log at most one line every **60 seconds**.
 
-### Conversation content for managed Codex
+### Conversation content for managed DSH, Codex, and KSXC
 
-When managed tracing is enabled, the cloud Codex image reads `DSH_OBSERVABILITY_CAPTURE_CONTENT` from its own environment. With the variable unset or empty, it records conversation content by default. Set it to `false` to export runtime metadata only. The same rule applies to new instances and instances upgraded to this image.
+When managed tracing is enabled, the DSH (`dsh-native`), Codex, and KSXC cloud images read `DSH_OBSERVABILITY_CAPTURE_CONTENT` from its own environment. With the variable unset or empty, the runtime records conversation content by default. Set it to `false` to export runtime metadata only. The same rule applies to new instances and instances upgraded to this image.
 
-Open a run by its invocation ID in Langfuse. The root span shows the current user input and visible reply. Expand the `chat` generation to see the configured Agent instructions and that step's reply. Add representative inputs and expected answers to a dataset to compare prompt or model versions on the same cases. These excerpts exclude Codex's internal request history, retrieved documents, tool arguments and results, attachments, and reasoning.
+Open a run by its invocation ID in Langfuse. The root span shows the current user input and visible reply. Expand the `chat` generation to see the configured Agent instructions and that step's reply. Add representative inputs and expected answers to a dataset to compare prompt or model versions on the same cases. For KSXC Chat Completions requests, the exporter selects only the last user message from the supplied conversation. It omits the internal model request history, retrieved documents, tool arguments and results, attachments, and reasoning.
 
 The primary route sends structured `gen_ai.system_instructions`, `gen_ai.input.messages`, and `gen_ai.output.messages` over OTLP/HTTP JSON. The Langfuse viewer also receives `langfuse.observation.input` and `langfuse.observation.output`. Each text field is limited to 4 KiB. The exporter masks recognized credentials, authorization headers, and tokens. Conversation text can still contain personal or business information. CloudMonitor receives runtime metadata only.
 

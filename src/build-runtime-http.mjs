@@ -78,7 +78,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
   const json = (res, status, value) => { if (!res.destroyed) { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(value)); } };
   const server = createServer(async (req, res) => {
     let runId, abort, heartbeat, projection, approvalRun, action, input, runStartedAt, logIdentity, observationSessionId, terminalLogged = false;
-    let isChat = false, includeChatUsage = false;
+    let isChat = false, includeChatUsage = false, chatUserText;
     // Stdout is the existing cloud collector's input. Log only correlation and
     // outcomes: never prompts, model output, tool arguments or upstream errors.
     const logRun = (event, code, extra = {}) => {
@@ -162,7 +162,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
         chunks.push(chunk);
       }
       try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw fail('RUNTIME_INVALID_JSON'); }
-      if (isChat) ({ input, includeUsage: includeChatUsage } = parseKsxcChatCompletion(input));
+      if (isChat) ({ input, includeUsage: includeChatUsage, lastUserText: chatUserText } = parseKsxcChatCompletion(input));
       if (action && !isResponses) {
         if (hosted && !isHostedRun) {
           const data = await hosted.dispatch(action, input, req.headers, AbortSignal.timeout(15000));
@@ -242,7 +242,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
         platformSessionId: input.platformSession?.sessionId || input.publicSessionId,
         invocationId: input.requestId, runId, agentId,
         versionId: managedIdentity?.versionId, runtimeName: managedIdentity?.runtimeName },
-      managed && managedIdentity.runtimeName === 'codex' ? { user: input.input, system: agentSystemPrompt } : undefined);
+      managed ? { user: isChat ? chatUserText : input.input, system: agentSystemPrompt } : undefined);
       logRun('runtime.run.started');
       // A managed runtime is identified by VersionId + manifest digest and has
       // no Build id, so never fabricate an absent identity field here.

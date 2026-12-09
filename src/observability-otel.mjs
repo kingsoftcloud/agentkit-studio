@@ -18,11 +18,11 @@
  *   - one `dsh.turn` span per turn,
  *   - one Langfuse generation span per model step (`step/start`..`step/end`),
  *   - one tool span per `tool/call`..`tool/result`,
- *   - one tool span per `agentkit/codex-tool` lifecycle (Codex runtimes).
+ *   - one tool span per `agentkit/codex-tool` lifecycle (Codex and KSXC runtimes).
  *
  * The transport also owns the run identity: the managed runtime calls
  * `setRunIdentity` when a run starts and `clearRunIdentity` when it settles, so
- * one InvocationId maps to exactly one trace. Managed Codex can additionally
+ * one InvocationId maps to exactly one trace. Managed runtimes can additionally
  * send bounded conversation text to the primary project. Both routes keep
  * tool arguments and results out of telemetry.
  */
@@ -34,6 +34,7 @@ import * as tls from 'node:tls'
 import { CODEX_TOOL_EVENT } from './providers/codex-tool-events.mjs'
 import { assistantTraceText, contentAttributes, traceText } from './observability-content.mjs'
 import { publicErrorCode } from './diagnostic-text.mjs'
+import { isManagedRuntimeType } from './runtime-types.mjs'
 
 export const name = 'agentkit-studio-observability-otel'
 
@@ -374,7 +375,7 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
   const setRunIdentity = (value, content) => {
     const identity = normalizeRunIdentity(value)
     if (!identity) return
-    if (config.captureContent && identity.runtimeName === 'codex' && content) {
+    if (config.captureContent && content && isManagedRuntimeType(identity.runtimeName)) {
       identity.content = { system: traceText(content.system), user: traceText(content.user) }
     }
     runIdentities.set(identity.nativeSessionId, identity)
@@ -471,7 +472,7 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
         return
       }
       case CODEX_TOOL_EVENT: {
-        // Codex owns its tool loop, so its tool lifecycle arrives as extension
+        // Codex and KSXC own their tool loops and expose their tool lifecycle as extension
         // events. Arguments, content and error reasons stay out of the export.
         const callId = data.callId
         if (typeof callId !== 'string' || !callId) return

@@ -111,7 +111,7 @@ const emitOn = (exporter, sessionId, type, data, time) => exporter.onSessionEven
 const allSpans = sent => sent.flatMap(item => item.payload.resourceSpans[0].scopeSpans[0].spans)
 const attributesOf = span => Object.fromEntries(span.attributes.map(item => [item.key, item.value]))
 
-test('managed Codex content is scoped to its invocation and primary OTLP route', async () => {
+test('managed runtime content is scoped to its invocation and primary OTLP route', async () => {
   const sent = []
   const config = resolveObservabilityConfig({ ...baseEnv, AGENTENGINE_MANAGED_RUNTIME_NAME: 'codex' })
   const exporter = createOtelExporter(config, { send: async (url, headers, payload) => {
@@ -133,8 +133,9 @@ test('managed Codex content is scoped to its invocation and primary OTLP route',
     exporter.clearRunIdentity(session.id)
   }
   run(1, '业务提示词', '问题1 token=PRIVATE_TOKEN data:image/png;base64,QUJDRA==')
-  run(2, '', '🧪'.repeat(2000))
-  run(3, 'OTHER_RUNTIME', 'OTHER_RUNTIME', 'dsh-native')
+  run(2, '', '🧪'.repeat(2000), 'dsh-native')
+  run(3, 'KSXC instructions', 'KSXC question', 'ksxc')
+  run(4, 'OTHER_RUNTIME', 'OTHER_RUNTIME', 'native-engine')
   await exporter.flush()
   exporter.stop()
   const primary = allSpans(sent.filter(item => item.url === config.primary.url))
@@ -156,7 +157,8 @@ test('managed Codex content is scoped to its invocation and primary OTLP route',
   const second = JSON.parse(turns[1]['langfuse.observation.input'].stringValue)
   assert.ok(second.endsWith('…') && second.isWellFormed() && Buffer.byteLength(second) <= 4096)
   assert.doesNotMatch(JSON.stringify(primary.filter(span => span.traceId === '2'.repeat(32))), /业务提示词|回答1|问题1/)
-  assert.equal(turns[2]['langfuse.observation.input'], undefined)
+  assert.equal(JSON.parse(turns[2]['langfuse.observation.input'].stringValue), 'KSXC question')
+  assert.equal(turns[3]['langfuse.observation.input'], undefined)
   assert.ok(primary.filter(span => span.name.startsWith('execute_tool')).every(span => !attributesOf(span)['langfuse.observation.input']))
 })
 

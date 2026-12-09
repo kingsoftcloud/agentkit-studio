@@ -19,7 +19,7 @@ const ownerHeaders = subject => ({ 'x-agentengine-identity-namespace': 'business
 const runtime = { identity: { agentId: 'ar-managed', versionId: 'version-1', manifestSha256: 'a'.repeat(64), runtimeName: 'dsh-native', runtimeVersion: 'studio-1' },
   declaration: { name: 'fixture' }, agent: {} };
 
-async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false, runLog, harnessFrames = [], harnessView, ksxcRuntime, managedResourceContext, useProjection } = {}) {
+async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false, runLog, observability, harnessFrames = [], harnessView, ksxcRuntime, managedResourceContext, useProjection } = {}) {
   const deployed = ksxcRuntime ? { ...runtime, identity: { ...runtime.identity, runtimeName: 'ksxc' } } : runtime;
   const root = await mkdtemp(join(tmpdir(), 'managed-actions-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -96,7 +96,7 @@ async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false
   const start = async () => {
     const actions = await createManagedRuntimeActions({ ctx, runtime: deployed, ksxcRuntime, managedResourceContext, model: 'model', models: ['model'], directory: root,
       admit: async () => ({ presetId: 'managed-preset' }) });
-    server = await startBuildRuntimeHttp({ agentId: runtime.identity.agentId, managedIdentity: deployed.identity, platformActions: actions, token, runner, withResourceContext, runLog, harnessView,
+    server = await startBuildRuntimeHttp({ agentId: runtime.identity.agentId, managedIdentity: deployed.identity, platformActions: actions, token, runner, withResourceContext, runLog, observability, harnessView,
       ...(useProjection ? { responseProjection: createFrozenResponseProjection({ getService: ctx.get }) } : {}),
       model: 'model', port: 0, validatePrevious: async previous => {
         if (!stored.get(previous.sessionId)?.events.some(event => event.data?.source?.rpcId === previous.occurrenceId)) throw Object.assign(Error('absent'), { status: 404 });
@@ -236,7 +236,9 @@ test('KSXC Agent Key actions and public OpenAI routes preserve native history an
   const started = new Promise(resolve => { pending = resolve; });
   let authorizationCalls = 0;
   const verifyPermit = userId => assert.ok(context.ksxcPermit(userId));
+  const traceInputs = [];
   const api = await setup(t, { useProjection: true, managedResourceContext: context, withResourceContext: context.run,
+    observability: { setRunIdentity: (_identity, content) => traceInputs.push(content.user) },
     runLog: entry => runLogs.push(entry),
     ksxcRuntime: { listModels: async ({ userId }) => { verifyPermit(userId); return [{ id: 'model' }]; },
       authorizeConnection: async ({ userId }) => { verifyPermit(userId); authorizationCalls++; } },
@@ -310,6 +312,7 @@ test('KSXC Agent Key actions and public OpenAI routes preserve native history an
   const decoded = chunks.map(line => JSON.parse(line.slice(6)));
   assert.equal(decoded[0].choices[0].delta.role, 'assistant');
   assert.match(decoded[1].choices[0].delta.content, /previous reply.*follow-up/);
+  assert.equal(traceInputs.at(-1), 'follow-up');
   assert.equal(decoded[2].choices[0].finish_reason, 'stop');
   assert.deepEqual(decoded[3].usage, chat.usage);
   const diagnostics = t.mock.method(console, 'error', () => {});
