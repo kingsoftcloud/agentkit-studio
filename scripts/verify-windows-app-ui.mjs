@@ -62,7 +62,7 @@ try {
 } finally {await app.close();}
 
 await verifyDesktopUpgradedPreset({archive, profile:join(root,'dsh','profiles','desktop-agentkit-studio'),launch});
-await writeFile(join(evidence,'windows-upgraded-preset.json'),JSON.stringify({version,retainedPackagesVerified:true,workspaceSessionCreated:true,composerEditable:true},null,2));
+await writeFile(join(evidence,'windows-upgraded-preset.json'),JSON.stringify({version:expectedVersion,retainedPackagesVerified:true,workspaceSessionCreated:true,composerEditable:true},null,2));
 
 console.error('[installed-app-ui] verify DSH coexistence');
 await verifyWindowsCoexistence(executablePath, { ...environment, DSH_HOME: join(root, 'shared-dsh'), AGENTKIT_HOME: join(root, 'shared-agentkit'), DSH_TELEMETRY_DISABLED: '1' }, root, evidence);
