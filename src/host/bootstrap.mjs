@@ -202,7 +202,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   let templateServices, teamTemplates;
   const services = createStudioServices(ctx, {
     env: runtimeEnv, storeDir: studioStoreDir, portableRuntime: resourceBundleRuntime, managedRuntime, managedResourceContext, cloudEndpointOptions, configurationHome, resourceAdapterFactory, hostCompatibility,
-    validateAgent: record => validateDesktopKsxcAgent(ksxc, record), ksxcAuthDrafts,
+    validateAgent: (record, options) => validateDesktopKsxcAgent(ksxc, record, options), ksxcAuthDrafts,
     getTemplateAuthoring: () => templateServices?.templateAuthoring, getAdmission: () => presetAdmission, getModels: () => models, getPortableBundles: () => portableBundles,
   });
   const {

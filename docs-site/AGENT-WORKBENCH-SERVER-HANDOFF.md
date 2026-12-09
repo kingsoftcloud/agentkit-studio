@@ -70,6 +70,7 @@
 ## 托管运行时、模型和资源
 
 - Studio 的云端新建及生命周期验收覆盖 `ManagedRuntime`。本地 Agent 草稿通过现有发布流程创建或更新云端实例。
+- 无本地部署回执时，DSH、Codex 和 KSXC 可从已就绪的云端版本生成草稿。Studio 从 `GetAgent` 核对 `DeploymentState.Ready`、相同的 `DesiredVersionId` 和 `ObservedVersionId`，并校验 `RuntimeConfig.ManifestFormat`、`ManifestSha256` 及实际 `ManagedRuntimeConfig.Manifest`。工作区保存运行时类型、名称、描述、系统提示词和来源版本，模型与资源由用户在本地绑定。
 - 知识库、记忆库和技能空间在 AgentKit 控制台创建。Studio 支持分别打开对应页面和刷新目录，再按当前云端连接的账号及区域绑定资源。若控制台需要自动切换到 Studio 所选区域，请提供稳定的跳转参数约定。
 - 「星流 API-Key」选择 Studio 已配置的星流连接，再用该连接下的模型。新建 Key 跳转星流控制台，凭证录入继续使用 Studio「模型与凭证」。
 

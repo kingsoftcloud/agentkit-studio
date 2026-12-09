@@ -323,7 +323,7 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
         },
         spec, bindings: spec.bindings,
       };
-      await validateAgent?.(record);
+      await validateAgent?.(record, { fromCloudDeclaration: source.kind === 'cloud-declaration' });
       signal?.throwIfAborted();
       await publishNewDraft(record, signal);
       return record;

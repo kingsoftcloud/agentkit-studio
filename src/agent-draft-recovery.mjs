@@ -1,6 +1,7 @@
 import { managedDeclaration, managedRuntimeReceipt, observedManagedDeployment } from './deployment-versions.mjs';
-import { DSH_MANIFEST_FORMAT, parseManagedRuntimeManifest } from './managed-runtime-manifest.mjs';
+import { DSH_MANIFEST_FORMAT, readManagedDraftFields } from './managed-runtime-manifest.mjs';
 import { portableError, rejectInlineSecrets, sha256 } from './portable-resources.mjs';
+import { isManagedRuntimeType } from './runtime-types.mjs';
 
 const definitionFields = new Set(['description', 'runtime', 'instructions', 'security', 'bindings', 'memory', 'context', 'subAgents', 'sub_agents']);
 const privateField = /^(?:private.?key|client.?secret|passphrase|(?:access|refresh|runtime|session).?token|secret|credentials?|env|environment(?:.?variables)?|acl|audit.?log)$/i;
@@ -90,12 +91,12 @@ export function readCloudDeclarationDraft({ cloudAgentId, remote, scope }) {
   if (typeof manifest !== 'string' || !manifest.trim()) {
     throw restoreSourceUnavailable('云端未返回可用于生成草稿的运行定义，请检查当前部署版本后重新核对');
   }
-  if (runtime.Name !== 'dsh-native') throw restoreSourceUnavailable();
+  if (!isManagedRuntimeType(runtime.Name)) throw restoreSourceUnavailable();
   const observed = observedManagedDeployment(remote);
   if (!observed || !/^[A-Za-z0-9_.:-]{1,128}$/.test(observed.platformVersionId)) throw restoreSourceUnavailable();
   let declaration;
-  try { declaration = parseManagedRuntimeManifest(manifest, { runtimeName: runtime.Name, runtimeVersion: runtime.Version }); }
-  catch { throw unsafeDefinition(); }
+  try { declaration = readManagedDraftFields(manifest, { runtimeName: runtime.Name, runtimeVersion: runtime.Version }); }
+  catch { throw portableError('AGENT_RESTORE_DEFINITION_UNSUPPORTED', '云端运行定义暂无法解析，未生成本地草稿'); }
   // The manifest contains a merged runtime prompt. Only project editable
   // definition fields into the local draft; runtime dependencies need rebinding.
   const { name, description = '', prompt } = declaration;
@@ -103,7 +104,7 @@ export function readCloudDeclarationDraft({ cloudAgentId, remote, scope }) {
   return {
     definition: {
       metadata: { id, name, description },
-      spec: { description, runtime: { type: 'dsh-native' }, instructions: { system: prompt }, bindings: {} },
+      spec: { description, runtime: { type: runtime.Name }, instructions: { system: prompt }, bindings: {} },
     },
     source: { kind: 'cloud-declaration', cloudAgentId, deploymentId: null, cloudVersionId: observed.platformVersionId },
     highestBuildRevision: 0,

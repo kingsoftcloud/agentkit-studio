@@ -31,6 +31,8 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 Enter an Agent ID when customizing an expert template. Studio saves it with the local draft and shows it in the directory and detail view. Use the same ID to search and reopen the draft after restarting Studio. Leave the field empty to generate an ID. Drafts with no deployment receipts also appear under Local only when cloud credentials are unavailable.
 
+From the cloud detail view of a running managed DSH, Codex or KSXC agent, choose **Generate local draft**. Studio imports the name, description and system prompt from the verified running version and preserves the runtime type. Bind a local model and resources before running the draft.
+
 ## v0.0.33
 
 - **Managed runtime tracing.** The DSH, Codex, and KSXC cloud images send the configured Agent instructions, current user input, and visible reply to the configured Langfuse project by default, including after an image upgrade. Set `DSH_OBSERVABILITY_CAPTURE_CONTENT=false` in the runtime environment to disable content recording. CloudMonitor continues to receive tool, latency, and token metrics. See the [observability guide](../guides/observability.en.mdx).
