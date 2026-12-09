@@ -364,7 +364,7 @@ test('resource surface exposes real MCP and Skill lifecycle actions', () => {
 });
 
 test('global Agent and runtime lists expose bounded pagination and Codex provider state', () => {
-  assert.match(clientSource, /hostRemote\.agentWorkbenchList\(\{ source: 'all', filter, publication, sort, page, pageSize, query \}, controller\.signal\)/);
+  assert.match(clientSource, /hostRemote\.agentWorkbenchList\(\{ source: 'all', filter, publication, sort, page, pageSize, query, includeAvatars: false \}, controller\.signal\)/);
   assert.doesNotMatch(clientSource, /const hydratedAgents = await Promise\.all\(listedAgents\.map/);
   assert.match(clientSource, /ak-agent-directory-scroll/);
   assert.match(clientSource, /Provider 未注册/);
