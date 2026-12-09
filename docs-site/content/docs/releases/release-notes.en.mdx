@@ -28,7 +28,7 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 ## v0.0.33
 
-- **Managed Codex tracing.** New instances created by Studio send the configured prompt, current user input, and visible reply to Langfuse by default. You can opt out at publication. Existing instances keep their setting on upgrade. CloudMonitor continues to receive tool, latency, and token metrics. See the [observability guide](../guides/observability).
+- **Managed Codex tracing.** New instances created by Studio send the configured prompt, current user input, and visible reply to Langfuse by default. You can opt out at publication. Existing instances keep their setting on upgrade. CloudMonitor continues to receive tool, latency, and token metrics. See the [observability guide](../guides/observability.en.mdx).
 - **From draft to cloud.** In Agents, choose New to describe an agent, configure one manually or start from an expert template. Review the draft in its detail page and publish it to a managed runtime. You can also create a local draft from an existing cloud agent, review Studio publication records, roll back a release and resume a cloud conversation.
 - **Faster lists and details.** The local-only filter reads local drafts immediately. Public-network accounts query the cloud directly. Internal-network accounts reuse a verified route. Reopening details within the 10-second cache window shows the last result while Studio refreshes it in the background. Publishing, rolling back and sending a message still perform live checks.
 - **Chat and startup fixes.** Resumed cloud chats restore their saved runtime settings. This release fixes duplicate replies and truncated streams. A misconfigured cloud endpoint still allows you to open your local workspace.
