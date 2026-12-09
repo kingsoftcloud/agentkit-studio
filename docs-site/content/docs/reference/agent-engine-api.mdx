@@ -228,8 +228,8 @@ for (;;) {
 | 调度 | `ListAgentSchedules` | AgentEngine Action（POST） | 列出该 Agent 的定时任务 | `AgentId` | `src/server-client.mjs:235` |
 | 调度 | `GetAgentSchedule` | AgentEngine Action（POST） | 读取单个定时任务 | `AgentId` | `src/server-client.mjs:236` |
 | 调度 | `ListAgentScheduleOccurrences` | AgentEngine Action（POST） | 列出定时任务的执行实例 | `AgentId` | `src/server-client.mjs:237` |
-| 观测 | `GetObservabilityOverview` | AgentEngine Action（POST） | 区间观测总览 | `StartTime, EndTime` | `src/server-client.mjs:653` |
-| 观测 | `ListAgentRuntimeStats` | AgentEngine Action（POST） | 按 Agent 列运行统计 | `StartTime, EndTime` | `src/server-client.mjs:659` |
+| 观测 | `GetObservabilityOverview` | AgentEngine Action（POST） | 区间观测总览 | `StartTime, EndTime` | `src/server-client.mjs:655` |
+| 观测 | `ListAgentRuntimeStats` | AgentEngine Action（POST） | 按 Agent 列运行统计 | `StartTime, EndTime` | `src/server-client.mjs:661` |
 | 运行控制 | `RunAgent` | AgentEngine Action（POST） | 发一轮对话，可流式 | `AgentId, SessionId, Messages, Stream, ApiFormat, InvocationId` | `src/server-client.mjs` |
 | 运行控制 | `CancelRun` | AgentEngine Action（POST） | 取消当前 Run | — | `src/server-client.mjs` |
 | 运行控制 | `ResumeRun` | AgentEngine Action（POST） | 续跑（当前声明为不可用） | — | `src/server-client.mjs` |

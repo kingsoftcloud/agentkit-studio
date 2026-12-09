@@ -9,8 +9,8 @@ import { createAgentWorkbench } from '../services/agent-workbench.mjs';
 import { createAgentAvatars } from '../services/agent-avatars.mjs';
 import { cloudRouteUnavailable, normalizeFailureStage, traceIdentifier } from '../../cloud-chat-contract.mjs';
 
-export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agentAvatarStore, studioBuildPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts, cloudChat }) {
-    const workbench = createAgentWorkbench({ agentStorePromise, agentCatalogPromise, studioBuildPromise, deployments, serverClientPromise });
+export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agentAvatarStore, studioBuildPromise, configurationPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts, cloudChat }) {
+    const workbench = createAgentWorkbench({ agentStorePromise, agentCatalogPromise, studioBuildPromise, configurationPromise, deployments, serverClientPromise });
     const avatars = agentAvatarStore && createAgentAvatars({ store: agentAvatarStore, agentStorePromise, deployments, workbench });
     async function restoreDraft(payload, signal, commit) {
         const sourceChanged = () => ({ ok: false, error: { code: 'AGENT_RESTORE_SOURCE_CHANGED', message: '云端来源或核对结果已变化，请重新检查恢复来源' } });
@@ -162,7 +162,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                     const result = await workbench.list(payload, signal);
                     return { ok: true, value: avatars && payload?.includeAvatars !== false ? await avatars.list(result) : result };
                 }
-                const result = await workbench.get(payload, signal);
+                const result = await workbench.get(payload, signal, { cache: true });
                 return { ok: true, value: avatars ? await avatars.detail(result) : result };
             } catch (error) {
                 signal?.throwIfAborted();

@@ -246,7 +246,8 @@ export function createProductClient(connection, { window = globalThis.window } =
                 page, limit: pageSize, query, source, filter, publication, sort,
                 ...(includeAvatars === false ? { includeAvatars } : {}),
             }, signal),
-        agentWorkbench: ({ agentId, deploymentId } = {}, signal) => studioBridgeOperation('agents/workbench', { agentId, deploymentId }, signal),
+        agentWorkbench: ({ agentId, deploymentId, preferCached } = {}, signal) =>
+            studioBridgeOperation('agents/workbench', { agentId, deploymentId, ...(preferCached === true ? { preferCached: true } : {}) }, signal),
         previewCloudDraftRestore: (cloudAgentId, deploymentId, signal) => studioBridgeOperation('agents/restore-preview', { cloudAgentId, deploymentId }, signal),
         restoreCloudDraft: (cloudAgentId, deploymentId, proof, signal) => studioBridgeOperation('agents/restore-local', { cloudAgentId, deploymentId, proof }, signal),
         setAgentAvatar: (agentId, avatarUrl, signal) => studioBridgeOperation('agents/avatar-set', { agentId, avatarUrl }, signal),

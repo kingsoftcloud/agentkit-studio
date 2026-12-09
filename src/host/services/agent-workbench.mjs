@@ -1,9 +1,12 @@
+import { createHash } from 'node:crypto';
 import { isManagedRuntimeType } from '../../runtime-contract.mjs';
 import { cloudSummary, listAgentWorkbench, summarizeDeployment } from './agent-workbench-projection.mjs';
 
 const localIdPattern = /^ar-local-[a-f0-9]{16}$/;
 const cloudIdPattern = /^ar-(?!local-)[A-Za-z0-9-]+$/;
 const deploymentIdPattern = /^dep_[a-f0-9]{32}$/;
+const DETAIL_CACHE_TTL_MS = 10_000;
+const DETAIL_CACHE_LIMIT = 24;
 const pendingStates = new Set(['CREATE_UNKNOWN', 'UPLOAD_UNKNOWN', 'UPDATE_UNKNOWN', 'DELETE_UNKNOWN', 'DELETING']);
 const workbenchError = (code, message) => Object.assign(new Error(message), { code });
 const notFound = () => workbenchError('AGENT_WORKBENCH_NOT_FOUND', '当前工作区或云端范围内找不到该 Agent 或部署');
@@ -17,10 +20,12 @@ function receiptStatus(rows, unavailable) {
   return cloudIdPattern.test(targets[0].cloudAgentId) && !pendingStates.has(targets[0].state) ? 'linked' : 'unknown';
 }
 
-export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, studioBuildPromise, deployments, serverClientPromise }) {
-  async function readReceipts(warnings, signal) {
+export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, studioBuildPromise, configurationPromise, deployments, serverClientPromise }) {
+  const detailCache = new Map();
+
+  async function readReceipts(warnings, signal, configuration) {
     try {
-      return await (await deployments()).workbenchReceipts();
+      return await (await deployments()).workbenchReceipts(configuration);
     } catch {
       signal?.throwIfAborted();
       warnings.push({ code: 'DEPLOYMENT_SCOPE_UNAVAILABLE', message: '当前云端范围的部署记录暂不可读取' });
@@ -64,7 +69,7 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     return { ...result, items, warnings: [...(result.warnings || []), ...warnings] };
   }
 
-  async function get({ agentId, deploymentId } = {}, signal) {
+  async function get({ agentId, deploymentId, preferCached } = {}, signal, { cache = false } = {}) {
     const isLocal = typeof agentId === 'string' && localIdPattern.test(agentId);
     if (typeof agentId !== 'string' || (!isLocal && !cloudIdPattern.test(agentId))) {
       throw workbenchError('INVALID_AGENT_ID', 'AgentId 无效');
@@ -72,8 +77,43 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     if (deploymentId !== undefined && (typeof deploymentId !== 'string' || !deploymentIdPattern.test(deploymentId))) {
       throw workbenchError('DEPLOYMENT_ID_INVALID', '部署记录标识无效');
     }
+    const configuration = cache && await configurationPromise?.then(config => config.resolve()).catch(() => null);
+    signal?.throwIfAborted();
+    if (!configuration?.values) return readDetail(agentId, deploymentId, isLocal, signal);
+
+    // Pin the receipt scope and signed cloud request to the same credentials as the snapshot.
+    const values = configuration.values;
+    const key = createHash('sha256').update(JSON.stringify([agentId, deploymentId,
+      values.cloudServerUrl, values.cloudRegion, values.cloudCustomSource, values.cloudAccountId,
+      values.cloudAccessKey, values.cloudSecretKey, values.cloudSessionToken, values.cloudServiceToken])).digest('hex');
+    const previous = detailCache.get(key);
+    const valid = previous?.expiresAt > Date.now();
+    if (preferCached === true && valid) return { ...previous.value, cached: true };
+
+    // An older response must not replace a newer read of the same target.
+    const entry = valid ? { ...previous } : {};
+    detailCache.delete(key);
+    detailCache.set(key, entry);
+    if (detailCache.size > DETAIL_CACHE_LIMIT) detailCache.delete(detailCache.keys().next().value);
+    try {
+      const value = await readDetail(agentId, deploymentId, isLocal, signal, configuration);
+      if (detailCache.get(key) === entry) {
+        if (value.warnings.length || value.cloudStatus === 'unknown') detailCache.delete(key);
+        else {
+          entry.value = value;
+          entry.expiresAt = Date.now() + DETAIL_CACHE_TTL_MS;
+        }
+      }
+      return value;
+    } catch (error) {
+      if ((!valid || !signal?.aborted) && detailCache.get(key) === entry) detailCache.delete(key);
+      throw error;
+    }
+  }
+
+  async function readDetail(agentId, deploymentId, isLocal, signal, configuration) {
     const warnings = [];
-    const receipts = await readReceipts(warnings, signal);
+    const receipts = await readReceipts(warnings, signal, configuration);
     const matching = (receipts || []).filter(row => (isLocal ? row.agentId : row.cloudAgentId) === agentId);
     const requested = deploymentId ? matching.find(row => row.id === deploymentId) : null;
     if (deploymentId && !requested) {
@@ -103,7 +143,7 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     if (cloudIdPattern.test(cloudAgentId) && (cloudOnly || (selected && active(selected)))) {
       let observed;
       try {
-        observed = await (await serverClientPromise).getAgent(cloudAgentId, { signal });
+        observed = await (await serverClientPromise).getAgent(cloudAgentId, { signal, workbenchDetail: true }, configuration);
       } catch {
         signal?.throwIfAborted();
         warnings.push({ code: 'CLOUD_AGENT_UNAVAILABLE', message: '云端 Agent 状态暂不可读取' });
