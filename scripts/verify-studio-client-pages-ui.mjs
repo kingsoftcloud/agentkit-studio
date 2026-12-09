@@ -22,6 +22,25 @@ export async function verifyStudioClientPages(page) {
     await page.getByText('智能体', { exact: true }).first().click();
     const agentTabs = page.getByRole('navigation', { name: '智能体页面', exact: true });
     await agentTabs.getByRole('button', { name: '我的智能体', exact: true }).click();
+    phase = 'short-agent-directory-scroll';
+    const search = page.getByRole('searchbox', { name: '搜索 Agent', exact: true });
+    await search.fill(`NO_AGENT_${suffix}`);
+    await page.getByText(/^(没有匹配的 Agent|当前没有可显示的 Agent)$/).waitFor();
+    const directory = page.locator('[data-studio-page-frame][data-studio-page="agents"]');
+    const height = await directory.evaluate(frame => {
+      const main = frame.querySelector('[data-studio-shell-main]');
+      const contentEnd = main.lastElementChild.getBoundingClientRect().bottom - frame.getBoundingClientRect().top;
+      return {
+        used: Math.ceil(contentEnd + parseFloat(getComputedStyle(main).paddingBottom)),
+        viewport: frame.clientHeight,
+        scrollable: frame.scrollHeight,
+      };
+    });
+    assert.ok(height.used <= height.viewport, 'the empty directory needs a viewport tall enough to fit its content');
+    assert.ok(height.scrollable <= height.viewport + 1, 'a directory that fits must not scroll');
+    await search.fill('');
+    checks.push({ name: 'short-agent-directory-has-no-vertical-overflow', passed: true });
+
     phase = 'open-agent-create-form';
     await page.getByRole('button', { name: '新建', exact: true }).click();
     await page.getByRole('menuitem', { name: '手动新建', exact: true }).click();
@@ -129,7 +148,25 @@ export async function verifyStudioClientPages(page) {
     assert.equal(await navigation.getByRole('button', { name: '自动化任务', exact: true }).count(), 0);
     assert.equal(await schedulerEntry.getAttribute('data-panel-id'), 'schedules');
     await schedulerEntry.click();
-    await page.getByTestId('task-manager-page').getByRole('heading', { name: '定时任务', exact: true }).waitFor({ state: 'visible' });
+    const scheduler = page.getByTestId('task-manager-page');
+    const heading = scheduler.getByRole('heading', { name: '定时任务', exact: true });
+    await heading.waitFor({ state: 'visible' });
+    const regions = await heading.evaluate(title => {
+      const header = title.parentElement;
+      return {
+        platform: document.documentElement.dataset.platform,
+        header: getComputedStyle(header).getPropertyValue('-webkit-app-region'),
+        create: getComputedStyle(header.querySelector('button')).getPropertyValue('-webkit-app-region'),
+      };
+    });
+    if (regions.platform === 'darwin') {
+      assert.equal(regions.header, 'drag');
+      assert.equal(regions.create, 'no-drag');
+      const creationMenu = scheduler.getByRole('button', { name: '选择创建方式', exact: true });
+      await creationMenu.click();
+      assert.equal(await creationMenu.getAttribute('aria-expanded'), 'true');
+      await page.keyboard.press('Escape');
+    }
     checks.push({ name: 'single-official-native-scheduler-entry', passed: true });
 
     phase = 'legacy-local-automation';

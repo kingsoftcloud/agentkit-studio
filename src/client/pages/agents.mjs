@@ -125,7 +125,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     const [pageSize, setPageSize] = useState(20);
     const [catalog, setCatalog] = useState(null);
     const [request, setRequest] = useState(null);
-    const [menuOpen, setMenuOpen] = useState(false);
+    const [createMenuOpen, setCreateMenuOpen] = useState(false);
     const [feedback, setFeedback] = useState(null);
     const [deleting, setDeleting] = useState('');
     const deletePending = useRef('');
@@ -243,13 +243,16 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       h('div', { className: 'studio-chips ak-agent-filters', role: 'group', 'aria-label': 'Agent 范围' }, filters.map(([value, label]) =>
         h('button', { key: value, type: 'button', 'aria-pressed': filter === value, onClick: () => { setFilter(value); setPage(1); } }, label))),
       h('div', { className: 'ak-agents-toolbar' },
-        visible ? h(Menu, { open: menuOpen, portal: true, compact: true, align: 'start', onClose: () => setMenuOpen(false),
+        visible ? h(Menu, { open: createMenuOpen, portal: true, align: 'start',
+          listClassName: 'studio-menu ak-agent-create-menu', onClose: () => setCreateMenuOpen(false),
           anchor: Button({ variant: 'primary', className: 'ak-agent-create', 'aria-haspopup': 'menu',
-            'aria-expanded': menuOpen, onClick: () => setMenuOpen(value => !value) }, agentIcon(h, 'add'), '新建') },
-          [['智能新建', onSmartCreate], ['手动新建', onManualCreate], ['从专家模板创建', onOpenTemplates], ['运行目标', onOpenRuntime]].map(([label, run]) =>
-            h(MenuItemButton, { key: label, onSelect: () => { setMenuOpen(false); run?.(); } }, label))) : null,
-        Search({ label: '搜索 Agent', placeholder: '请输入名称或 ID 关键词', value: query,
-          onChange: event => { setQuery(event.target.value); setPage(1); }, refreshLabel: '刷新 Agent', busy: status === 'refreshing', onRefresh: () => void load(true) })),
+            'aria-expanded': createMenuOpen, onClick: () => setCreateMenuOpen(open => !open) }, agentIcon(h, 'add'), '新建') },
+        [['智能新建', onSmartCreate], ['手动新建', onManualCreate], ['从专家模板创建', onOpenTemplates]].map(([label, run]) =>
+          h(MenuItemButton, { key: label, onSelect: () => { setCreateMenuOpen(false); run?.(); } }, label))) : null,
+        h('div', { className: 'ak-agent-directory-tools' },
+          Search({ label: '搜索 Agent', placeholder: '请输入名称或 ID 关键词', value: query,
+            onChange: event => { setQuery(event.target.value); setPage(1); }, refreshLabel: '刷新 Agent', busy: status === 'refreshing', onRefresh: () => void load(true) }),
+          visible ? Button({ variant: 'ghost', className: 'ak-agent-runtime-link', onClick: onOpenRuntime }, '运行目标') : null)),
       created ? h('div', { role: 'status', className: 'ak-agents-notice' }, `${created.updated ? '已保存' : '已创建'} ${created.name || created.id}（r${created.revision || 1}）`) : null,
       feedback ? h('p', { className: 'ak-agents-notice', role: feedback.error ? 'alert' : 'status' }, feedback.message) : null,
       status === 'refreshing' ? h('p', { className: 'af-note', role: 'status' }, '正在刷新 Agent 列表…') : null,

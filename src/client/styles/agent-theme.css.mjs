@@ -47,8 +47,8 @@ export default String.raw`
 
 [data-studio-page="agents"] {
   container: studio-agent-panel / inline-size;
-  --studio-page-max-width: 800px;
-  --studio-page-inline-padding: clamp(16px, 4cqi, 48px);
+  --studio-page-max-width: clamp(864px, 75cqi, 1180px);
+  --studio-page-inline-padding: clamp(16px, 3cqi, 48px);
   --studio-page-title-size: 24px;
   --studio-page-title-line-height: 36px;
 }
@@ -99,7 +99,12 @@ export default String.raw`
 .ak-agent-directory-page .ak-agent-filters > button { height: 32px; padding-inline: 16px; border-radius: 6px; font-size: 12px; }
 .ak-agent-directory-page .ak-agent-filters > button[aria-pressed="true"] { background: var(--agent-surface); color: var(--agent-body); }
 .ak-agent-directory-page .ak-agents-toolbar { margin-block-end: 16px; }
-.ak-agent-create { padding-inline: 16px; font-size: 12px; }
+.ak-agent-create { height: 36px; padding-inline: 14px; font-size: 13px; }
+.studio-menu.ak-agent-create-menu { min-inline-size: 180px; max-inline-size: calc(100vw - 24px); }
+.ak-agent-create-menu button { min-block-size: 44px; }
+.ak-agent-directory-tools { display: flex; align-items: center; gap: 8px; flex: 0 1 410px; min-width: 0; margin-inline-start: auto; }
+.ak-agent-directory-tools .ak-agent-tools { flex: 1; margin: 0; }
+.ak-agent-runtime-link { flex: none; height: 36px; padding-inline: 8px; font-size: 12px; }
 .ak-agent-directory-info {
   display: flex;
   align-items: center;
@@ -119,6 +124,9 @@ export default String.raw`
 .ak-agent-search-box > .ak-agent-icon { position: absolute; inset: 8px 12px auto auto; pointer-events: none; }
 .ak-agent-search::-webkit-search-cancel-button { margin-right: 0; }
 .ak-agent-tools .ak-agent-refresh { width: 28px; flex: none; padding: 0; }
+.ak-agent-directory-tools .ak-agent-search-box .ak-agent-search { height: 36px; font-size: 13px; }
+.ak-agent-directory-tools .ak-agent-search-box > .ak-agent-icon { inset-block-start: 10px; }
+.ak-agent-directory-tools .ak-agent-refresh { width: 36px; height: 36px; }
 .ak-agent-directory-page .ak-agent-directory-scroll, .ak-workbench-table-scroll {
   border: 1px solid var(--agent-outline);
   border-radius: 12px;
@@ -374,7 +382,6 @@ tr:is(:hover,:focus-within) .ak-agent-name-line > button[aria-label] { opacity: 
   .ak-agent-form-workbench .af-footer .af-btn { min-height: 40px; }
 }
 @container studio-agent-directory (max-width: 704px) {
-  .ak-agent-directory-page .ak-agent-tools { flex: 1 1 min(100%, 280px); }
   .ak-agent-directory-scroll > .ak-agent-directory { display: block; min-width: 0; }
   .ak-agent-directory :is(thead, tbody) { display: block; }
   .ak-agent-directory colgroup { display: none; }
@@ -395,13 +402,20 @@ tr:is(:hover,:focus-within) .ak-agent-name-line > button[aria-label] { opacity: 
 }
 @media (max-width: 520px) {
   [data-studio-page="agents"] > [data-studio-shell-main] { padding-inline: max(12px, env(safe-area-inset-left), env(safe-area-inset-right)) !important; }
-  .ak-agent-directory-page .ak-agent-tools { flex-basis: 100%; }
+  .ak-agent-directory-tools { flex-basis: 100%; }
   .ak-agent-directory-page .ak-agent-filters > button { padding-inline: 11px; }
   .ak-agent-directory-page .ak-agent-directory-pager .af-btn,
   .ak-workbench .ak-agent-directory-pager .af-btn { min-width: 30px; min-height: 34px; }
 }
+@media (max-width: 520px), (pointer: coarse) {
+  .ak-agent-create, .ak-agent-runtime-link, .ak-agent-directory-tools .ak-agent-refresh,
+  .ak-agent-directory-tools .ak-agent-search-box .ak-agent-search { height: 44px; }
+  .ak-agent-directory-tools .ak-agent-search-box > .ak-agent-icon { inset-block-start: 14px; }
+  .ak-agent-directory-tools .ak-agent-refresh { width: 44px; }
+}
 @media (pointer: coarse) {
-  :is(.ak-agent-form-workbench, .ak-agent-directory-page, .ak-workbench) :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select:not(.ak-agent-table-filter select)) { font-size: 16px; }
+  :is(.ak-agent-form-workbench, .ak-agent-directory-page, .ak-workbench) :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select:not(.ak-agent-table-filter select)),
+  .ak-agent-directory-tools .ak-agent-search-box .ak-agent-search { font-size: 16px; }
   .ak-agent-directory .ak-agent-name-line > button[aria-label], .studio-automation-surface .studio-hover-action { opacity: 1; }
 }
 `;

@@ -15,13 +15,18 @@ import dragRegionStyles from '../src/client/styles/drag-region.css.mjs';
    over the blank 40px band. */
 
 /** Markers this sheet may make draggable, in their two platform roles. */
-const MACOS_DRAG_MARKERS = ['data-studio-drag-region', 'data-studio-header', 'data-window-drag'];
+const MACOS_DRAG_SUBJECTS = [
+  '[data-studio-drag-region]',
+  '[data-studio-header]',
+  '[data-window-drag]',
+  "[data-testid='task-manager-page'] div:has(> h1)",
+];
 
 /** The one Windows drag surface, mounted by product-document. */
 const WINDOWS_DRAG_STRIP = 'data-studio-window-drag-strip';
 
 /** The only selectors allowed to declare a drag region. */
-const DRAG_MARKERS = [...MACOS_DRAG_MARKERS, WINDOWS_DRAG_STRIP];
+const DRAG_SUBJECTS = [...MACOS_DRAG_SUBJECTS, `[${WINDOWS_DRAG_STRIP}]`];
 
 /** The marker DSH sets on the document element, which can only ever be no-drag. */
 const WINDOWS_ROOT_MARKER = 'data-windows-titlebar';
@@ -114,24 +119,18 @@ test('no drag region can be the document root', () => {
   }
 });
 
-test('only explicit Studio chrome markers become drag regions', () => {
-  const declaredMarkers = new Set();
-  for (const selector of dragSelectors) {
-    const markers = [...subjectOf(selector).matchAll(/\[(data-[\w-]+)/g)].map(([, marker]) => marker);
-    assert.ok(markers.length > 0, `drag region is not gated by an explicit marker: ${selector}`);
-    for (const marker of markers) {
-      assert.ok(DRAG_MARKERS.includes(marker), `unexpected drag marker [${marker}] in: ${selector}`);
-      declaredMarkers.add(marker);
-    }
-  }
-  assert.deepEqual([...declaredMarkers].sort(), [...DRAG_MARKERS].sort(),
-    'the draggable surfaces changed; macOS chrome rows and the Windows caption strip must keep their markers');
+test('only the approved page headings and the caption strip become drag regions', () => {
+  const declared = dragSelectors.flatMap(selector => {
+    const subject = subjectOf(selector);
+    return subject.startsWith(':is(') ? splitTopLevel(subject.slice(4, -1), ',') : [subject];
+  });
+  assert.deepEqual([...new Set(declared)].sort(), [...DRAG_SUBJECTS].sort());
 });
 
 test('macOS keeps every chrome row draggable', () => {
-  for (const marker of MACOS_DRAG_MARKERS) {
-    const selectors = dragSelectors.filter(selector => subjectOf(selector).includes(`[${marker}]`));
-    assert.equal(selectors.length, 1, `macOS lost the [${marker}] drag row`);
+  for (const subject of MACOS_DRAG_SUBJECTS) {
+    const selectors = dragSelectors.filter(selector => subjectOf(selector).includes(subject));
+    assert.equal(selectors.length, 1, `macOS lost the ${subject} drag row`);
     assert.ok(selectors[0].startsWith(DARWIN_SCOPE),
       `macOS drag rows must stay scoped to the darwin platform: ${selectors[0]}`);
   }
@@ -160,12 +159,12 @@ test('the Windows document element and body subtract themselves from any drag re
 });
 
 test('a control inside every macOS drag region keeps its own clicks', () => {
-  for (const marker of MACOS_DRAG_MARKERS) {
-    const optOut = noDragSelectors.filter(selector => selector.includes(`[${marker}]`)
+  for (const subject of MACOS_DRAG_SUBJECTS) {
+    const optOut = noDragSelectors.filter(selector => selector.includes(subject)
       && /(^|[^\w-])button(?![\w-])/.test(subjectOf(selector)));
-    assert.ok(optOut.length > 0, `a button inside [${marker}] would be a caption hit target`);
+    assert.ok(optOut.length > 0, `a button inside ${subject} would be a caption hit target`);
     assert.ok(optOut.some(selector => subjectOf(selector).includes('[tabindex]')),
-      `a tabbable custom widget inside [${marker}] would be a caption hit target`);
+      `a tabbable custom widget inside ${subject} would be a caption hit target`);
     assert.ok(optOut.every(selector => selector.startsWith(DARWIN_SCOPE)),
       `the opt-out must not affect other platforms: ${optOut.join(', ')}`);
   }

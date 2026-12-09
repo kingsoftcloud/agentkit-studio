@@ -45,7 +45,7 @@ export function createStudioShell({
       'data-studio-page': page,
       style: { height: '100%', minHeight: 0, minWidth: 0, overflow: 'auto', background: 'var(--dsw-alias-bg-base, #ffffff)', color: BRAND.ink, fontFamily: 'inherit' },
     },
-    h('main', { 'data-studio-shell-main': 'true', className: 'studio-page', style: { minWidth: 0, minHeight: '100%', maxWidth: `var(--studio-page-max-width, ${page === 'overview' ? '1180px' : '960px'})`, margin: '0 auto', padding: '0 var(--studio-page-inline-padding, clamp(24px, 4vw, 48px)) 72px' } },
+    h('main', { 'data-studio-shell-main': 'true', className: 'studio-page', style: { minWidth: 0, maxWidth: `var(--studio-page-max-width, ${page === 'overview' ? '1180px' : '960px'})`, margin: '0 auto', padding: '0 var(--studio-page-inline-padding, clamp(24px, 4vw, 48px)) 72px' } },
       h('header', { 'data-studio-header': 'true', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', marginBottom: '24px' } },
         h('div', null,
           h('h1', { style: { color: BRAND.ink, margin: 0, fontSize: 'var(--studio-page-title-size, 20px)', lineHeight: 'var(--studio-page-title-line-height, 28px)', fontWeight: 500 } }, activeNav.label)),
