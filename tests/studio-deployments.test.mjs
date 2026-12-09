@@ -27,6 +27,8 @@ import { createLocalMcpStore } from '../src/local-mcp-store.mjs';
 import { createLocalResourceAdapters } from '../src/local-resource-adapters.mjs';
 import { createSkillDiscovery } from '../src/skill-discovery.mjs';
 import { parseManagedRuntimeManifest } from '../src/managed-runtime-manifest.mjs';
+import { readCloudDeclarationDraft } from '../src/agent-draft-recovery.mjs';
+import { validateDesktopKsxcAgent } from '../src/host/services/ksxc.mjs';
 import { managedResourceBindings } from '../src/managed-resource-contract.mjs';
 import { createMcpLoopbackService } from './fixtures/mcp-loopback-service.mjs';
 
@@ -460,6 +462,45 @@ test('a fresh workspace can generate a Native draft from the running cloud manif
   assert.equal((await routes('agents/restore-preview', scope)).error.code, 'AGENT_RESTORE_DRAFT_EXISTS');
   assert.deepEqual(f.calls.filter(([action]) => action !== 'health').map(([action]) => action), ['create']);
 });
+
+for (const runtime of ['codex', 'ksxc']) {
+  test(`a cloud-only ${runtime} draft keeps its native type across restart without copying cloud bindings`, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'studio-cloud-draft-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const cloudAgentId = 'ar-cloud-test', version = '1.0.0';
+    const manifest = JSON.stringify({
+      name: 'Cloud editor', description: 'Cloud description', framework: runtime, artifact_type: 'ManagedRuntime',
+      runtime: { name: runtime, version }, model: 'cloud-model', prompt: 'Current deployed prompt',
+      resources: { mcp_servers: [{ id: 'team-tool', endpoint: 'https://team.example/mcp', env_refs: { Authorization: 'TEAM_ONLY_AUTH' } }] },
+    });
+    const runtimeConfig = { Name: runtime, Version: version, ManifestFormat: 'agentengine.dsh-manifest/v1', ManifestSha256: sha256(manifest) };
+    const remote = {
+      Basic: { AgentId: cloudAgentId, Status: 'RUNNING' },
+      Deployment: { DeploymentType: 'ManagedRuntime', RuntimeConfig: runtimeConfig, ManagedRuntimeConfig: { Manifest: manifest } },
+      DeploymentState: { DesiredVersionId: 'v1', ObservedVersionId: 'v1', Ready: true },
+    };
+    const input = { cloudAgentId, remote, scope: 'test-account' };
+    // The local importer does not install the cloud-only MCP. Runtime loading still validates its credential references.
+    assert.throws(() => parseManagedRuntimeManifest(manifest, { runtimeName: runtime, runtimeVersion: version }), { code: 'MANAGED_RESOURCE_INVALID' });
+    const candidate = readCloudDeclarationDraft(input);
+    const options = { storeDir: root, validateAgent: (record, context) => validateDesktopKsxcAgent(null, record, context) };
+    const store = createAgentStore(options);
+    const saved = await store.restoreDraft(candidate);
+    assert.equal(saved.spec.runtime.type, runtime);
+    assert.equal(saved.metadata.name, 'Cloud editor');
+    assert.equal(saved.spec.description, 'Cloud description');
+    assert.equal(saved.spec.instructions.system, 'Current deployed prompt');
+    assert.deepEqual(saved.spec.bindings, { skills: [], plugins: [] });
+    assert.equal(JSON.stringify(saved).includes('TEAM_ONLY_AUTH'), false);
+    assert.deepEqual(await createAgentStore(options).get(saved.metadata.id), saved);
+    await assert.rejects(store.restoreDraft(candidate), { code: 'AGENT_RESTORE_DRAFT_EXISTS' });
+    if (runtime === 'ksxc') {
+      await assert.rejects(store.update(saved.metadata.id, { name: 'Edit without binding a local model' }), { code: 'KSXC_MODEL_INVALID' });
+    }
+    remote.DeploymentState.DesiredVersionId = 'v2';
+    assert.throws(() => readCloudDeclarationDraft(input), { code: 'AGENT_RESTORE_SOURCE_UNAVAILABLE' });
+  });
+}
 
 test('generated model credentials survive deployment preflight and container creation', async t => {
   for (const credentialName of ['AGENTKIT_MODEL_API_KEY_MH7E4S', modelCredentialName({ id: 'custom:vision' })]) {

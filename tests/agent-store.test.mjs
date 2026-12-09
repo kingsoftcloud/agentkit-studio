@@ -6,6 +6,33 @@ import { join } from 'node:path';
 import { createAgentStore, normalizeAgentBindings } from '../src/agent-store.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
+import { createAgentCatalog } from '../src/agent-catalog.mjs';
+
+test('custom draft IDs survive a fresh store, work in catalog search, and have one owner', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'studio-custom-id-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const first = createAgentStore({ storeDir: root }), second = createAgentStore({ storeDir: root });
+  const input = { name: '长文编辑', slug: 'Studio-Editor', runtimeType: 'dsh-native' };
+  const contenders = await Promise.allSettled([first.create(input), second.create({ ...input, slug: 'studio-editor' })]);
+  const saved = contenders.find(result => result.status === 'fulfilled').value;
+  assert.equal(contenders.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal(contenders.find(result => result.status === 'rejected').reason.code, 'DRAFT_ID_TAKEN');
+  const restarted = createAgentStore({ storeDir: root });
+  const catalog = createAgentCatalog({ store: async () => restarted });
+  for (const query of ['STUDIO-EDITOR', saved.metadata.id]) {
+    const { items } = await catalog.list({ source: 'local', query });
+    assert.deepEqual(items.map(item => item.metadata.id), [saved.metadata.id]);
+  }
+  await restarted.update(saved.metadata.id, { name: '编辑助理', expectedRevision: 1 });
+  assert.equal((await restarted.get(saved.metadata.id)).metadata.slug, saved.metadata.slug);
+  const frozen = await restarted.getRevision(saved.metadata.id, 1);
+  await restarted.remove(saved.metadata.id);
+  const restored = await restarted.restoreDraft({ definition: frozen, source: {}, highestBuildRevision: 1 });
+  assert.equal(restored.metadata.slug, saved.metadata.slug);
+  const automatic = await restarted.create({ name: '默认草稿' });
+  assert.match(automatic.metadata.id, /^ar-local-[a-f0-9]{16}$/);
+  await assert.rejects(restarted.create({ ...input, slug: automatic.metadata.id }), { code: 'INVALID_DRAFT_ID' });
+});
 
 test('new local Agents default to Native while explicit runtimes and saved revisions stay intact', async t => {
   const root = await mkdtemp(join(tmpdir(), 'agent-runtime-default-')); t.after(() => rm(root, { recursive: true, force: true }));

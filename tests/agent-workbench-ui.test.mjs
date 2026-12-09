@@ -75,6 +75,18 @@ function harness(initialAgent, agentWorkbench, extraProps, extraRemote) {
   return { settle, nodes, text, button, selector, calls, find, changeView: value => find('nav').props.onChange(value), changeTab: value => find('tabs').props.onChange(value) };
 }
 
+test('cloud-only managed runtimes offer draft creation on the cloud detail', async () => {
+  for (const runtime of ['dsh-native', 'codex', 'ksxc']) {
+    const agent = { ...cloud(targetB), managedRuntime: true, spec: { runtime: { type: runtime } } };
+    const detail = { localAgent: null, cloudAgent: agent, cloudStatus: 'available', deployments: [] };
+    const ui = harness(agent, async () => detail, { onRestored: () => {} }, {
+      previewCloudDraftRestore: async () => ({}), restoreCloudDraft: async () => ({}),
+    });
+    await ui.settle();
+    assert.ok(ui.button('生成本地草稿'), runtime);
+  }
+});
+
 test('cloud workbench reconciles a managed rollback after leaving the deployment records', async () => {
   let target = { ...targetB, deploymentType: 'ManagedRuntime', state: 'UPDATING' };
   const refreshed = [];

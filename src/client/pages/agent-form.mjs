@@ -73,7 +73,7 @@ export function createAgentForm({
     const [policy, setPolicy] = useState(originalBindings.nativeAgentPolicy?.mode || originalBindings.policyTemplate || 'loose');
     const [policyRules, setPolicyRules] = useState(() => JSON.stringify(originalBindings.nativeAgentPolicy?.rules || originalBindings.policyRules || {}, null, 2));
     const [form, setForm] = useState({
-      id: initialAgent?.metadata?.id || 'local-agent', name: initialAgent?.metadata?.name || creationSeed?.name || (workbenchForm ? '' : '我的第一个 Agent'), runtime: initialRuntime,
+      id: initialAgent?.metadata?.slug || initialAgent?.metadata?.id || '', name: initialAgent?.metadata?.name || creationSeed?.name || (workbenchForm ? '' : '我的第一个 Agent'), runtime: initialRuntime,
       description: originalSpec.description || creationSeed?.description || '', prompt: originalSpec.instructions?.system || '', template: 'blank',
     });
     const [starHarnessReady, setStarHarnessReady] = useState(false);
@@ -228,7 +228,7 @@ export function createAgentForm({
     const hasKsxcInput = ksxcCredentials.token || (editing && ksxcModelRequest?.agentId && catalogStatus === 'ready'
       && !ksxcCredentials.baseUrl && !ksxcCredentials.companyCode);
     const canNext = creatableRuntime(form.runtime) && (!useKsxcEnvironment || hasKsxcInput) && (step === 0
-      ? Boolean(form.id.trim() && form.name.trim())
+      ? Boolean(form.name.trim())
       : cloudEditing || (catalogStatus === 'ready' && Boolean(selectedModel) && bindingReady));
     const canSaveWorkbench = canNext && (editing || Boolean(form.prompt.trim())) && catalogStatus === 'ready' && Boolean(selectedModel);
     const showAdvanced = step => { setStep(step); if (workbenchForm) setAdvancedOpen(true); };
@@ -249,10 +249,10 @@ export function createAgentForm({
           rules: policy === 'custom' ? JSON.parse(policyRules) : {} }); }
         catch { setError('自定义权限规则必须是 JSON 对象：工具名对应 inherit、ask 或 deny。'); showAdvanced(2); return; }
       }
-      if (saving || !form.id.trim() || !form.name.trim() || (workbenchForm && !canSaveWorkbench)
+      if (saving || !form.name.trim() || (workbenchForm && !canSaveWorkbench)
         || (!cloudEditing && (catalogStatus !== 'ready' || !selectedModel))) return;
       setSaving(true); setError(''); setConflict(false);
-      const id = form.id.trim().toLowerCase();
+      const slug = form.id.trim();
       try {
         const prompt = form.prompt.trim() || form.description.trim() || templates.find(item => item[0] === form.template)?.[3] || templates[0][3];
         // The managed Harness executes through the local host process. Its
@@ -295,23 +295,26 @@ export function createAgentForm({
         };
         if (form.runtime === 'harness' && !cloudEditing) { delete spec.sub_agents; spec.subAgents = nativeRoles; }
         const environmentInput = useKsxcEnvironment && ksxcCredentials.token ? ksxcCredentials : undefined;
-        const created = editing ? await hostRemote.updateAgent(id, spec, initialAgent.metadata.revision, form.name.trim(), environmentInput) : await hostRemote.quickAuthorAgent({
-          name: form.name.trim(), slug: id, runtimeType: form.runtime,
+        const created = editing ? await hostRemote.updateAgent(initialAgent.metadata.id, spec, initialAgent.metadata.revision, form.name.trim(), environmentInput) : await hostRemote.quickAuthorAgent({
+          name: form.name.trim(), ...(!workbenchForm && slug ? { slug } : {}), runtimeType: form.runtime,
           template: form.template, ...(creationSeed ? { templateSource: creationSeed.templateSource } : {}),
           description: form.description.trim() || '由 AgentKit Studio 本地创建', spec,
           ...(environmentInput ? { ksxcCredentials: environmentInput } : {}),
         });
         const metadata = created?.metadata || {};
         if (saveForDelivery && (!metadata.id || !Number.isSafeInteger(metadata.revision)
-          || (editing && (metadata.id !== id || metadata.revision <= initialAgent.metadata.revision)))) {
+          || (editing && (metadata.id !== initialAgent.metadata.id || metadata.revision <= initialAgent.metadata.revision)))) {
           setConflict(true);
           setError('无法确认保存后的配置版本，请读取最新版本后继续部署。');
           return;
         }
-        const saved = { id: metadata.id || id, name: metadata.name || form.name.trim(), revision: metadata.revision || 1, ...(initialAgent?.source ? { source: initialAgent.source } : {}) };
+        const savedId = metadata.id || created?.id || initialAgent?.metadata?.id;
+        if (!savedId) throw new Error('未收到保存后的 Agent ID，请在智能体列表核对草稿');
+        const saved = { id: savedId, name: metadata.name || form.name.trim(), revision: metadata.revision || 1, ...(initialAgent?.source ? { source: initialAgent.source } : {}) };
         if (saveForDelivery) onSavedForDelivery(saved);
         else onCreated(saved);
       } catch (reason) {
+        if (reason?.code === 'DRAFT_ID_TAKEN' || reason?.code === 'INVALID_DRAFT_ID') setStep(0);
         setConflict(reason?.code === 'AGENT_EXPECTED_REVISION_CONFLICT');
         setError(reason?.code === 'AGENT_EXPECTED_REVISION_CONFLICT'
           ? 'Agent 已被其他窗口更新。当前未保存的内容仍保留；读取最新版本会替换这些内容，请重新核对后保存。'
@@ -378,7 +381,7 @@ export function createAgentForm({
     const basicFields = h(Fragment, null,
       templateSource ? Note(null, `基于专家模板 ${creationSeed?.name || templateSource.id} · v${templateSource.version}，所有配置均可修改。`) : null,
       h('div', { className: 'af-grid-2' },
-        workbenchForm ? null : Field({ label: 'Agent ID' }, Input({ value: form.id, disabled: editing, onChange: e => update('id', e.target.value), placeholder: 'local-agent' })),
+        workbenchForm ? null : Field({ label: 'Agent ID' }, Input({ value: form.id, disabled: editing, maxLength: 128, onChange: e => update('id', e.target.value), placeholder: '留空自动生成' })),
         Field({ label: '名称', 'data-required': workbenchForm || undefined }, Input({ value: form.name, onChange: e => update('name', e.target.value),
           placeholder: workbenchForm ? '请输入名称，最多 128 个字符' : '我的 Agent', maxLength: workbenchForm ? 128 : undefined, required: workbenchForm }))),
       h('div', { className: 'af-field' },
@@ -521,7 +524,7 @@ export function createAgentForm({
     const confirmationSection =
       Section({ title: '确认配置' },
         capabilitySummary(),
-        Summary({ rows: [['Agent ID', form.id.trim().toLowerCase()], ['名称', form.name.trim()], ['运行时', runtimeLabel], ['默认模型', (model => model?.displayName || model?.name)(catalog.model.find(item => item.resourceId === selectedModel)) || selectedModel || '未选择'], ['可用模型', `${selectedModels.length || (selectedModel ? 1 : 0)} 个`], ['能力', `${selectedTools.length} Tool · ${selectedMcp.length} MCP · ${selectedSkills.length} Skill`], ['平台资源', `${platformBindings.length} 项`], ['记忆', memoryEnabled ? (effectiveMemorySource === 'local' ? '本地记忆' : '云记忆库') : '未启用'],
+        Summary({ rows: [['Agent ID', form.id.trim() || '保存时自动生成'], ['名称', form.name.trim()], ['运行时', runtimeLabel], ['默认模型', (model => model?.displayName || model?.name)(catalog.model.find(item => item.resourceId === selectedModel)) || selectedModel || '未选择'], ['可用模型', `${selectedModels.length || (selectedModel ? 1 : 0)} 个`], ['能力', `${selectedTools.length} Tool · ${selectedMcp.length} MCP · ${selectedSkills.length} Skill`], ['平台资源', `${platformBindings.length} 项`], ['记忆', memoryEnabled ? (effectiveMemorySource === 'local' ? '本地记忆' : '云记忆库') : '未启用'],
           ...(form.runtime === 'harness' && !cloudEditing ? [['子任务角色', nativeRoles.length ? nativeRoles.map(role => role.name).join('、') : '使用内置角色']] : []),
           ['模板', creationSeed?.name || templateSource?.id || templates.find(item => item[0] === form.template)?.[1]]] }),
         editing ? Note({ style: { marginTop: '12px' } }, cloudEditing ? '保存后调用 AgentEngine UpdateAgent；云端已有会话继续使用旧快照，新运行使用更新后的组件绑定。' : `保存后创建新的配置版本（当前 r${initialAgent.metadata.revision}）；已有会话和构建不会被自动切换。`) : null);

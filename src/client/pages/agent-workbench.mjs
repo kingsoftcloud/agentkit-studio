@@ -1,4 +1,5 @@
 import { agentPublicationStatus, localPublicationStatus } from '../../agent-workbench-status.mjs';
+import { isManagedRuntimeType } from '../../runtime-types.mjs';
 import { agentIcon } from '../components/agent-table.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { refreshIcon } from '../components/refresh-icon.mjs';
@@ -188,7 +189,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const cloudStatus = pending ? '正在核对' : cloud && !local ? '云端存在' : agentCloudLabel(error ? 'unknown' : detail?.cloudStatus);
     const builds = (local?.builds || []).filter(item => String(item.status).toUpperCase() === 'SUCCEEDED');
     const currentBuild = builds.find(item => Number(item.revision) === Number(local?.metadata?.revision));
-    const displayId = (view === 'cloud' && agentId(displayCloud)) || agentId(displayLocal) || id;
+    const displayId = (view === 'cloud' && agentId(displayCloud)) || displayLocal?.metadata?.slug || agentId(displayLocal) || initialAgent?.metadata?.slug || id;
     const display = displayLocal || displayCloud || initialAgent;
     const runtime = (view === 'cloud' ? displayCloud?.spec?.runtime?.type : null) || display?.spec?.runtime?.type;
     const revision = local?.metadata?.revision;
@@ -405,7 +406,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       ? '选择部署目标' : pending || error || detail?.cloudStatus === 'unknown' ? '云端状态暂不可确认' : '暂无关联的云端 Agent',
     action: canPrepare ? Button({ variant: 'primary', onClick: prepareDelivery }, deliveryLabel) : null });
     const linkedDraftRestore = targetId && target?.cloudAgentId === cloudId;
-    const declarationDraftRestore = !targetId && cloud?.managedRuntime && cloud.spec?.runtime?.type === 'dsh-native';
+    const declarationDraftRestore = !targetId && cloud?.managedRuntime && isManagedRuntimeType(cloud.spec?.runtime?.type);
     const restore = !local && cloudId && (linkedDraftRestore || declarationDraftRestore) && onRestored
       && hostRemote.previewCloudDraftRestore && hostRemote.restoreCloudDraft
       ? h(CloudDraftRestore, { key: `${cloudId}:${targetId || 'declaration'}`, cloudAgentId: cloudId, deploymentId: targetId || null, onRestored }) : null;

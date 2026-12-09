@@ -45,7 +45,7 @@ function receiptAgent(receipt, observed) {
   };
 }
 
-export async function listAgentWorkbench({ catalog, inventory, receipts, warnings, options }) {
+export async function listAgentWorkbench({ catalog, inventory, receipts, unlinkedDrafts, warnings, options }) {
   const filter = options.filter || 'all';
   const publication = options.publication || 'all';
   const sort = options.sort;
@@ -88,7 +88,8 @@ export async function listAgentWorkbench({ catalog, inventory, receipts, warning
     });
     for (const agent of confirmed) cloud.delete(catalogAgentId(agent));
     const cloudAgent = confirmed.length === 1 ? confirmed[0] : null;
-    const presence = confirmed.length ? 'linked' : receipts === null || active.length ? 'unknown' : 'local-only';
+    const unknownLink = active.length > 0 || (receipts === null && !unlinkedDrafts.has(localId));
+    const presence = confirmed.length ? 'linked' : unknownLink ? 'unknown' : 'local-only';
     const cloudStatus = active.length > 1 ? 'selection-required' : confirmed.length ? 'linked' : presence === 'unknown' ? 'unknown' : 'not-linked';
     if ([localAgent, ...confirmed].some(agent => catalogAgentMatches(agent, needle)) ||
       active.some(receipt => catalogAgentMatches({ id: receipt.cloudAgentId, metadata: { name: receipt.agentName } }, needle))) {

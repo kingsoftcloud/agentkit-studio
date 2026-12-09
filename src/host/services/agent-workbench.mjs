@@ -39,6 +39,17 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     }
   }
 
+  async function unlinkedDraftsWhenUnscoped(receipts, localAgents, signal) {
+    if (receipts !== null || !localAgents.length) return new Set();
+    try {
+      // Only report absence proved by the local ledger. Never return another account's receipts.
+      return await (await deployments()).draftsWithoutActiveReceipts(localAgents.map(agent => agent.metadata.id));
+    } catch {
+      signal?.throwIfAborted();
+      return new Set();
+    }
+  }
+
   async function list(options = {}, signal) {
     if (options.source !== 'all' || typeof options.preferCached !== 'boolean') return readList(options, signal);
     const configuration = await configurationPromise?.then(config => config.resolve()).catch(() => null);
@@ -80,13 +91,15 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
         catalog.inventory({ source: inventorySource, includeDeploymentProjections: false, signal, configuration }),
         readReceipts(warnings, signal, configuration),
       ]);
+      const unlinkedDrafts = await unlinkedDraftsWhenUnscoped(receipts, inventory.local, signal);
       signal?.throwIfAborted();
-      return listAgentWorkbench({ catalog, inventory, receipts, warnings, options });
+      return listAgentWorkbench({ catalog, inventory, receipts, unlinkedDrafts, warnings, options });
     }
     const [result, receipts] = await Promise.all([
       catalog.list({ source: 'local', page, limit, query }),
       readReceipts(warnings, signal),
     ]);
+    const unlinkedDrafts = await unlinkedDraftsWhenUnscoped(receipts, result.items, signal);
     signal?.throwIfAborted();
     const targets = new Map();
     for (const receipt of receipts || []) {
@@ -99,7 +112,7 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
       return {
         localAgent,
         deployments: deployments.map(summarizeDeployment),
-        cloudStatus: receiptStatus(deployments, receipts === null),
+        cloudStatus: receiptStatus(deployments, receipts === null && !unlinkedDrafts.has(localAgent.metadata.id)),
       };
     });
     return { ...result, items, warnings: [...(result.warnings || []), ...warnings] };
@@ -170,7 +183,8 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
         warnings.push({ code: 'FROZEN_BUILD_UNAVAILABLE', message: '所选部署的本地冻结构建暂不可读取' });
       }
     }
-    let cloudStatus = receiptStatus(matching, receipts === null);
+    const unlinkedDrafts = await unlinkedDraftsWhenUnscoped(receipts, isLocal && saved ? [saved] : [], signal);
+    let cloudStatus = receiptStatus(matching, receipts === null && !unlinkedDrafts.has(agentId));
     let cloudAgent = null;
     const cloudAgentId = isLocal ? selected?.cloudAgentId : agentId;
     const cloudOnly = !isLocal && matching.length === 0;

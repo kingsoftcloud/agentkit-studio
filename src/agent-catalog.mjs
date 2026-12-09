@@ -5,7 +5,7 @@ function createdAt(item) {
 }
 export const catalogAgentId = item => item.metadata?.id || item.id;
 export const catalogAgentMatches = (item, needle) => !needle || [
-  catalogAgentId(item), item.metadata?.name, item.metadata?.description, item.spec?.description,
+  catalogAgentId(item), item.metadata?.slug, item.metadata?.name, item.metadata?.description, item.spec?.description,
 ].filter(Boolean).join(' ').toLowerCase().includes(needle);
 export const compareCatalogAgents = (a, b) => createdAt(b) - createdAt(a) || String(a.metadata?.id).localeCompare(String(b.metadata?.id));
 export const catalogPagination = ({ page, limit }) => ({

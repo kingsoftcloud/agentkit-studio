@@ -93,8 +93,10 @@ export function ksxcAgentPreference(spec = {}) {
   return model;
 }
 
-export async function validateDesktopKsxcAgent(ksxc, record) {
+export async function validateDesktopKsxcAgent(ksxc, record, { fromCloudDeclaration = false } = {}) {
   if (record.spec?.runtime?.type !== 'ksxc') return;
+  // An imported text-only draft has no local model yet. Edits and runs still validate the selected model.
+  if (fromCloudDeclaration && record.spec.bindings?.modelProfileId === undefined) return;
   const model = ksxcAgentPreference(record.spec);
   if (ksxcUsesCloudAuth(record.spec.runtime.authMode)) return;
   if (!ksxc?.accounts) throw unavailable();

@@ -32,7 +32,7 @@ const receipt = (number, changes = {}) => ({
   ...changes,
 });
 
-function setup({ receipts = async () => [], getAgent = async () => cloud, hasLocal = true, localAgents = hasLocal ? [local] : [], managedAgents, configuration } = {}) {
+function setup({ receipts = async () => [], deploymentService, getAgent = async () => cloud, hasLocal = true, localAgents = hasLocal ? [local] : [], managedAgents, configuration } = {}) {
   const calls = { receipts: 0, cloud: [], local: [], frozen: [], managed: [] };
   const build = {
     list: async () => [{ id: 'build-1', revision: 1 }],
@@ -52,7 +52,7 @@ function setup({ receipts = async () => [], getAgent = async () => cloud, hasLoc
     agentStorePromise: Promise.resolve(store), studioBuildPromise: Promise.resolve({ build }),
     serverClientPromise: Promise.resolve(server), agentCatalogPromise: Promise.resolve(catalog),
     configurationPromise: configuration && Promise.resolve(configuration),
-    deployments: async () => ({ workbenchReceipts: async config => { calls.receipts++; return receipts(config); } }),
+    deployments: async () => deploymentService ?? { workbenchReceipts: async config => { calls.receipts++; return receipts(config); } },
   });
   const remote = createProductClient({ rpc: { call: async (_channel, endpoint, payload, signal) => run(endpoint, payload, signal) } },
     { window: { location: { hash: '' } } });
@@ -324,6 +324,29 @@ test('the workbench receipt reader excludes other account and region scopes with
   assert.deepEqual((await service.workbenchReceipts()).map(item => item.id), [otherAccount.id]);
   values = { ...values, cloudSecretKey: '' };
   await assert.rejects(service.workbenchReceipts(), { code: 'DEPLOYMENT_SCOPE_UNAVAILABLE' });
+});
+
+test('a signed-out workspace can search and reopen an unpublished template without exposing deployment receipts', async t => {
+  const storeDir = await mkdtemp(join(tmpdir(), 'studio-workbench-local-id-'));
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  const configuration = { resolve: async () => ({ values: {} }) };
+  const deployments = createStudioDeployments({ storeDir, configuration });
+  const ledger = createDeploymentStore({ storeDir });
+  const pending = (await ledger.create({ agentId: otherLocalId, credentialScope: 'other-account' }, 'other-account-create')).record;
+  const draft = { ...local, metadata: { ...local.metadata, slug: 'Studio-Editor' } };
+  const otherDraft = { ...local, metadata: { ...local.metadata, id: otherLocalId } };
+  const { remote } = setup({ localAgents: [draft, otherDraft], configuration, deploymentService: deployments });
+  const list = await remote.agentWorkbenchList({ source: 'all', filter: 'local-only', query: 'studio-editor' });
+  assert.equal(list.total, 1);
+  assert.equal(list.items[0].localAgent.metadata.slug, 'Studio-Editor');
+  assert.equal(list.items[0].cloudStatus, 'not-linked');
+  assert.equal((await remote.agentWorkbench({ agentId: localId })).cloudStatus, 'not-linked');
+  const other = await remote.agentWorkbench({ agentId: otherLocalId });
+  assert.equal(other.cloudStatus, 'unknown');
+  assert.deepEqual(other.deployments, []);
+  assert.equal((await remote.agentWorkbenchList({ source: 'all', filter: 'local-only' })).total, 1);
+  await ledger.update(pending.id, { state: 'DELETED' });
+  assert.equal((await remote.agentWorkbenchList({ source: 'all', filter: 'local-only' })).total, 2);
 });
 
 test('overview recent lists reuse complete snapshots only inside the same credential scope', async () => {
