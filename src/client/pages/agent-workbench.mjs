@@ -188,7 +188,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const cloudStatus = pending ? '正在核对' : cloud && !local ? '云端存在' : agentCloudLabel(error ? 'unknown' : detail?.cloudStatus);
     const builds = (local?.builds || []).filter(item => String(item.status).toUpperCase() === 'SUCCEEDED');
     const currentBuild = builds.find(item => Number(item.revision) === Number(local?.metadata?.revision));
-    const displayId = (view === 'cloud' && agentId(displayCloud)) || agentId(displayLocal) || id;
+    const displayId = (view === 'cloud' && agentId(displayCloud)) || displayLocal?.metadata?.slug || agentId(displayLocal) || initialAgent?.metadata?.slug || id;
     const display = displayLocal || displayCloud || initialAgent;
     const runtime = (view === 'cloud' ? displayCloud?.spec?.runtime?.type : null) || display?.spec?.runtime?.type;
     const revision = local?.metadata?.revision;

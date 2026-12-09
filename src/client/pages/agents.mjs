@@ -215,6 +215,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       const agent = row.agent;
       const metadata = agent?.metadata || {};
       const id = agentIdOf(agent);
+      const displayId = row.localAgent?.metadata?.slug || id;
       const runtime = agent?.spec?.runtime?.type;
       const runtimeName = RUNTIME_LABELS[runtime] || runtime;
       const verifiedCloud = status === 'stale' ? 'unknown' : row.cloudStatus;
@@ -228,12 +229,12 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       return h('tr', { key: id, role: 'row', 'data-studio-agent-row': id, onClick: () => onOpen(agent) },
         h('td', { role: 'cell' }, h('div', { className: 'ak-agent-row-name' },
           h('div', { className: 'ak-agent-name-line' },
-            h('button', { type: 'button', className: 'ak-agent-name', title: runtimeName ? `${id} · ${runtimeName}` : id,
+            h('button', { type: 'button', className: 'ak-agent-name', title: runtimeName ? `${displayId} · ${runtimeName}` : displayId,
               'data-studio-agent-card': id, onClick: event => { event.stopPropagation(); onOpen(agent); } }, h('strong', null, metadata.name || id)),
             editable && onEdit ? action('编辑智能体', () => onEdit(agent), !!deleting, 'edit') : null,
             action('复制 Agent 名称', () => copy(metadata.name || id), false, 'copy')),
-          h('div', { className: 'ak-agent-name-line' }, h('span', { className: 'ak-agent-byline', title: id }, id),
-            action('复制 Agent ID', () => copy(id), false, 'copy')))),
+          h('div', { className: 'ak-agent-name-line' }, h('span', { className: 'ak-agent-byline', title: displayId }, displayId),
+            action('复制 Agent ID', () => copy(displayId), false, 'copy')))),
         h('td', { role: 'cell' }, h('div', { className: 'ak-agent-row-status' },
           stateLine('云端', cloudStates[publicationState], verifiedCloud),
           stateLine('本地', deleting === id && row.localAgent ? ['删除中', 'loading'] : localStates[localState]))),

@@ -83,6 +83,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                     const record = await templateAuthoring.create({
                         templateSource: payload?.templateSource,
                         name: payload?.name,
+                        slug: payload?.slug,
                         runtimeType: payload?.runtimeType || payload?.spec?.runtime?.type || STUDIO_DEFAULT_AUTHORING_RUNTIME,
                         description: payload?.description || payload?.spec?.description || '',
                         spec: payload?.spec || {},

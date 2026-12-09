@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.34 - 2026-12-09
+
+- 从专家模板自定义创建智能体时，填写的 Agent ID 会随草稿保存。可以用该 ID 搜索、打开草稿，在列表和详情复制它，重启 Studio 后继续使用。留空时自动生成 ID。
+
 ## 0.0.33 - 2026-12-09
 
 - 托管 DSH、Codex 和 KSXC 镜像默认向已配置的 Langfuse 项目发送本轮用户输入、业务提示词和可见回复。设置运行时环境变量 `DSH_OBSERVABILITY_CAPTURE_CONTENT=false` 可关闭正文采集。已有实例升级镜像时也适用此规则。模型与工具的耗时、状态和 Token 用量继续通过 OTLP 上报，CloudMonitor 只接收运行元数据。

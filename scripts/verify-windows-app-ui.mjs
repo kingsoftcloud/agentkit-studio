@@ -12,6 +12,7 @@ import { verifyDesktopModuleGraph } from './desktop-module-graph.mjs';
 import { verifyWindowsCoexistence } from './verify-windows-coexistence.mjs';
 import { verifyOfficialDshCoexistence } from './verify-windows-official-dsh.mjs';
 import { verifyStudioOnboarding } from './verify-studio-onboarding-ui.mjs';
+import { verifyDesktopTemplateId } from './verify-desktop-template-id.mjs';
 import { verifyDesktopUpgradedPreset } from './verify-desktop-upgraded-preset.mjs';
 
 if (process.platform !== 'win32') throw new Error('Windows app UI acceptance requires Windows');
@@ -61,6 +62,7 @@ try {
   console.log('Actually installed Windows App rendered and reported the expected build version.');
 } finally {await app.close();}
 
+await verifyDesktopTemplateId({launch,evidence,version:expectedVersion});
 await verifyDesktopUpgradedPreset({archive, profile:join(root,'dsh','profiles','desktop-agentkit-studio'),launch});
 await writeFile(join(evidence,'windows-upgraded-preset.json'),JSON.stringify({version:expectedVersion,retainedPackagesVerified:true,workspaceSessionCreated:true,composerEditable:true},null,2));
 

@@ -7,6 +7,7 @@ import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {verifyStudioCatalogUi} from './verify-studio-catalog-ui.mjs';
 import {verifyStudioOnboarding} from './verify-studio-onboarding-ui.mjs';
+import {verifyDesktopTemplateId} from './verify-desktop-template-id.mjs';
 if(process.platform!=='darwin') throw new Error('Native macOS onboarding verification requires macOS');
 const {values}=parseArgs({options:Object.fromEntries(['app','version','output'].map(key=>[key,{type:'string'}]))});
 const appPath=resolve(values.app), evidence=resolve(values.output), root=await mkdtemp(join(tmpdir(),'studio-onboarding-mac-'));
@@ -14,7 +15,8 @@ await mkdir(evidence,{recursive:true});
 const executable=(await promisify(execFile)('/usr/libexec/PlistBuddy',['-c','Print :CFBundleExecutable',join(appPath,'Contents/Info.plist')])).stdout.trim();
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/(KEY|SECRET|TOKEN|PASSWORD|CERTUM|APPLE|CSC_)/i.test(key)));
 Object.assign(env,{DSH_HOME:join(root,'dsh'),AGENTKIT_HOME:join(root,'agentkit'),DSH_TELEMETRY_DISABLED:'1'});
-const app=await electron.launch({executablePath:join(appPath,'Contents/MacOS',executable),args:['--user-data-dir='+join(root,'electron')],cwd:root,env,timeout:120000});
+const launch=()=>electron.launch({executablePath:join(appPath,'Contents/MacOS',executable),args:['--user-data-dir='+join(root,'electron')],cwd:root,env,timeout:120000});
+const app=await launch();
 try {
   const page=await app.firstWindow({timeout:120000});
   const version=await app.evaluate(({app})=>app.getVersion());
@@ -37,3 +39,4 @@ try {
   await writeFile(join(evidence,'macos-onboarding-failure.json'),JSON.stringify({message:error.message},null,2));
   throw error;
 } finally {await app.close();}
+await verifyDesktopTemplateId({launch,evidence,version:values.version});
