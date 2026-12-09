@@ -12,6 +12,7 @@ import { verifyDesktopModuleGraph } from './desktop-module-graph.mjs';
 import { verifyWindowsCoexistence } from './verify-windows-coexistence.mjs';
 import { verifyOfficialDshCoexistence } from './verify-windows-official-dsh.mjs';
 import { verifyStudioOnboarding } from './verify-studio-onboarding-ui.mjs';
+import { verifyDesktopUpgradedPreset } from './verify-desktop-upgraded-preset.mjs';
 
 if (process.platform !== 'win32') throw new Error('Windows app UI acceptance requires Windows');
 // A floating rejection here used to surface as a bare DOMException long after
@@ -33,7 +34,8 @@ const evidence=resolve('.artifacts/windows-proof');
 const root=join(tmpdir(),'studio-installed-ui-'+Date.now());
 await mkdir(evidence,{recursive:true}); await mkdir(root,{recursive:true});
 const environment=Object.fromEntries(Object.entries(process.env).filter(([name])=> !/(?:KEY|SECRET|TOKEN|PASSWORD|CERTUM|PSMODULEPATH)/i.test(name)));
-const app=await electron.launch({executablePath,args:['--user-data-dir='+join(root,'electron')],env:{...environment,DSH_HOME:join(root,'dsh'),AGENTKIT_HOME:join(root,'agentkit'),DSH_TELEMETRY_DISABLED:'1'},timeout:120000});
+const launch=()=>electron.launch({executablePath,args:['--user-data-dir='+join(root,'electron')],env:{...environment,DSH_HOME:join(root,'dsh'),AGENTKIT_HOME:join(root,'agentkit'),DSH_TELEMETRY_DISABLED:'1'},timeout:120000});
+const app=await launch();
 try {
   const page=await app.firstWindow({timeout:120000});
   await expect(page.locator('body')).toContainText('AgentKit Studio',{timeout:120000});
@@ -58,6 +60,9 @@ try {
   await writeFile(receiptPath,JSON.stringify({...receipt,version,uiVerified:true,onboardingVisible},null,2));
   console.log('Actually installed Windows App rendered and reported the expected build version.');
 } finally {await app.close();}
+
+await verifyDesktopUpgradedPreset({archive, profile:join(root,'dsh','profiles','desktop-agentkit-studio'),launch});
+await writeFile(join(evidence,'windows-upgraded-preset.json'),JSON.stringify({version,retainedPackagesVerified:true,workspaceSessionCreated:true,composerEditable:true},null,2));
 
 console.error('[installed-app-ui] verify DSH coexistence');
 await verifyWindowsCoexistence(executablePath, { ...environment, DSH_HOME: join(root, 'shared-dsh'), AGENTKIT_HOME: join(root, 'shared-agentkit'), DSH_TELEMETRY_DISABLED: '1' }, root, evidence);
