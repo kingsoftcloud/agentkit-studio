@@ -123,6 +123,10 @@ test('Agent-scoped trace routes filter by execution location before pagination a
     assert.equal(overview.value.successRate, 0);
     assert.equal(overview.value.cloud, undefined);
     assert.equal(cloudReads, 0);
+    const overviewPanel = await route('traces/overview', { includeCloudSummary: 'false' });
+    assert.equal(overviewPanel.value.total, 3);
+    assert.equal(overviewPanel.value.cloud, undefined);
+    assert.equal(cloudReads, 0);
     const all = await route('traces/overview', {});
     assert.equal(all.value.total, 3);
     assert.equal(all.value.cloud.sessionCount, 99);

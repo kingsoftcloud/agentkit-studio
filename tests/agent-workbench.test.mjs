@@ -325,3 +325,23 @@ test('the workbench receipt reader excludes other account and region scopes with
   values = { ...values, cloudSecretKey: '' };
   await assert.rejects(service.workbenchReceipts(), { code: 'DEPLOYMENT_SCOPE_UNAVAILABLE' });
 });
+
+test('overview recent lists reuse complete snapshots only inside the same credential scope', async () => {
+  let scope = 'a';
+  let observed = 0;
+  const { remote, calls } = setup({
+    configuration: { resolve: async () => ({ values: { cloudRegion: 'test', cloudSessionToken: scope } }) },
+    managedAgents: async () => ({ items: [cloud], warnings: ++observed === 3 ? [{ code: 'UNAVAILABLE' }] : [] }),
+  });
+  const options = { source: 'all', pageSize: 5, sort: 'updated-desc', includeAvatars: false, preferCached: true };
+  assert.equal((await remote.agentWorkbenchList(options)).total, 2);
+  assert.equal((await remote.agentWorkbenchList(options)).cached, true);
+  assert.equal(calls.managed.length, 1);
+  assert.equal(calls.managed[0].configuration.values.cloudSessionToken, 'a');
+  scope = 'b';
+  assert.equal((await remote.agentWorkbenchList(options)).cached, undefined);
+  assert.equal(calls.managed[1].configuration.values.cloudSessionToken, 'b');
+  assert.equal((await remote.agentWorkbenchList({ ...options, preferCached: false })).warnings.length, 1);
+  assert.equal((await remote.agentWorkbenchList(options)).cached, undefined);
+  assert.equal(calls.managed.length, 4);
+});

@@ -662,7 +662,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     return result.data || {};
   }
 
-  async function listAgents({ page = 1, pageSize = 20, query = '', remoteOnly = false, managedRuntimeOnly = false } = {}, options) {
+  async function listAgents({ page = 1, pageSize = 20, query = '', remoteOnly = false, managedRuntimeOnly = false } = {}, options, fixedConfiguration) {
     if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100
       || typeof query !== 'string' || typeof remoteOnly !== 'boolean' || typeof managedRuntimeOnly !== 'boolean') {
       throw new AgentEngineError('INVALID_QUERY', '分页参数无效');
@@ -678,10 +678,10 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         if (!(error?.status === 404 || error?.code === 'SERVER_ACTION_FAILED')) throw error;
       }
     }
-    const result = await action('ListAgents', {
+    const result = await performAction('ListAgents', {
       Page: page, PageSize: pageSize, ...(query.trim() ? { Name: query.trim() } : {}),
       ...(managedRuntimeOnly ? { DeploymentType: 'ManagedRuntime', Framework: STUDIO_MANAGED_RUNTIME_TYPES } : {}),
-    }, options);
+    }, options, fixedConfiguration);
     if (!Array.isArray(result.data?.Agents)) throw new AgentEngineError('SERVER_INVALID_RESPONSE', 'Server Agent 列表格式不兼容');
     return { items: result.data.Agents.map(item => ({
       ...normalizeAgent(item), updatedAt: item.UpdatedAt || item.updatedAt,
