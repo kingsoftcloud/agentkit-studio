@@ -327,5 +327,6 @@ jobs:
             .artifacts/native-host-contracts.log
             .artifacts/public-web/summary.json
             .artifacts/public-web/real-web-ui.json
+            .artifacts/public-web/real-web-ui-failure.png
           if-no-files-found: error
           retention-days: 7
