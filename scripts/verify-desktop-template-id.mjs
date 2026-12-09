@@ -31,16 +31,15 @@ export async function verifyDesktopTemplateId({ launch, evidence, version }) {
         await next.click();
         await next.click();
         await expect(page.locator('.af-summary-row').filter({ hasText: 'Agent ID' })).toContainText(slug);
-        const submit = page.getByRole('button', { name: '创建 Agent', exact: true });
-        await submit.click();
-        await expect(submit).toBeHidden({ timeout: 30000 });
-        await directory.click();
-        await mine.click();
+        await page.getByRole('button', { name: '创建 Agent', exact: true }).click();
+        const receipt = page.getByRole('status').filter({ hasText: '已创建「' + name + '」' });
+        await expect(receipt).toBeVisible({ timeout: 30000 });
+        await receipt.getByRole('button', { name: '查看我的专家' }).click();
       }
       await page.getByRole('button', { name: '仅本地', exact: true }).click();
       await page.getByRole('searchbox', { name: '搜索 Agent', exact: true }).fill(slug);
       const row = page.locator('[data-studio-agent-row]').filter({ hasText: slug });
-      await expect(row).toHaveCount(1);
+      await expect(row).toHaveCount(1, { timeout: 15000 });
       await expect(row.locator('.ak-agent-byline')).toHaveText(slug);
       const id = await row.getAttribute('data-studio-agent-row');
       assert.match(id, /^ar-local-[a-f0-9]{16}$/);
