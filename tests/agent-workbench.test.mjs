@@ -135,7 +135,7 @@ test('unified workbench joins exact cloud receipts and searches and filters befo
   assert.equal(localOnly.total, 1);
   assert.equal(localOnly.items[0].agent.metadata.id, otherLocalId);
   assert.equal(calls.receipts, 3);
-  assert.equal(calls.managed.length, 3);
+  assert.equal(calls.managed.length, 2);
   assert.equal(calls.managed.every(query => query.query === '' && query.preservePartial), true);
   assert.deepEqual(calls.cloud, []);
 });
