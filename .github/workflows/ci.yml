@@ -312,6 +312,9 @@ jobs:
           # durable approval, turn ownership) stay covered deterministically by
           # verify-native-owned-recovery.mjs and verify-native-durable-approval
           # above. Tracked in the follow-up issue for the external-turn flake.
+      - name: Verify Studio Web workflows with the installed Host
+        timeout-minutes: 6
+        run: node ci/verify-public-web.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -322,5 +325,7 @@ jobs:
             .artifacts/patched-host/host-dependency-lifecycle.json
             .artifacts/frozen-host.json
             .artifacts/native-host-contracts.log
+            .artifacts/public-web/summary.json
+            .artifacts/public-web/real-web-ui.json
           if-no-files-found: error
           retention-days: 7
