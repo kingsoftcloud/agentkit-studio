@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 export async function verifyStudioCatalogUi(page) {
   const checks = [];
-  await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '智能体', exact: true }).click();
+  await page.getByRole('button', { name: '智能体', exact: true }).click();
   const agentNav = page.getByRole('navigation', { name: '智能体页面', exact: true });
   const square = agentNav.getByRole('button', { name: '智能体广场', exact: true });
   await square.click();
