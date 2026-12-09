@@ -176,6 +176,46 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
   return { root, service, options, input, preview, request, calls, remote, profile, mcp, values, settled, release, access, control };
 }
 
+test('new Codex instances bind the selected trace setting to both publication confirmations', async t => {
+  for (const captureModelContent of [true, false]) {
+    const f = await fixture(t, { runtime: 'codex', deploymentType: 'ManagedRuntime', versionedManaged: true });
+    const { agentId } = f.input;
+    const draft = await f.options.build.resolve(agentId, f.input.buildId);
+    const service = createStudioDeployments({ ...f.options, localStore: { get: async () => draft } });
+    const input = { agentId, revision: draft.metadata.revision, deploymentId: null,
+      ...(captureModelContent ? {} : { captureModelContent: false }) };
+    const preview = await service.preparePublication(input);
+    assert.equal(preview.captureModelContent, captureModelContent);
+    const confirmed = { ...input, previewId: preview.previewId, requestId: randomUUID() };
+    await assert.rejects(service.publish({ ...confirmed, captureModelContent: !captureModelContent }), { code: 'PUBLICATION_PREVIEW_CHANGED' });
+    await assert.rejects(f.service.create({ ...f.request, captureModelContent: false }), { code: 'DEPLOYMENT_PREVIEW_STALE' });
+    await service.publish(confirmed);
+    await f.settled();
+    const [, created] = f.calls.find(([action]) => action === 'create');
+    assert.deepEqual(created.Advanced.EnvironmentVariables.find(row => row.Key === 'DSH_OBSERVABILITY_CAPTURE_CONTENT'),
+      { Key: 'DSH_OBSERVABILITY_CAPTURE_CONTENT', Value: String(captureModelContent), IsSensitive: false });
+  }
+});
+
+test('upgrading a managed Codex instance never patches its existing content preference', async t => {
+  const key = 'DSH_OBSERVABILITY_CAPTURE_CONTENT';
+  for (const existing of [undefined, 'false', 'true']) {
+    const f = await fixture(t, { runtime: 'codex', deploymentType: 'ManagedRuntime', versionedManaged: true });
+    const initial = await f.service.create(f.request);
+    await f.settled();
+    const environment = f.remote.Advanced.EnvironmentVariables.filter(row => row.Key !== key);
+    if (existing !== undefined) environment.push({ Key: key, Value: existing, IsSensitive: false });
+    f.remote.Advanced.EnvironmentVariables = environment;
+    await f.service.refresh(initial.id);
+    const preview = await updatePreview(f, initial.id);
+    await f.service.applyUpdate(preview);
+    await f.settled();
+    const update = f.calls.find(([action, payload]) => action === 'update' && payload.DeploymentType === 'ManagedRuntime');
+    assert.ok(update);
+    assert.ok(!JSON.stringify(update[1]).includes(key));
+  }
+});
+
 test('one confirmed publication creates once and updates the same instance once, with version-verified history', async t => {
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
   const { agentId } = f.input;
@@ -218,6 +258,7 @@ test('one confirmed publication creates once and updates the same instance once,
   assert.deepEqual(created.events.map(event => event.stage), ['build', 'deploy']);
   assert.match(writes()[0][1].ManagedRuntimeConfig.Manifest, /First publication/);
   assert.deepEqual(writes().map(([action]) => action), ['create']);
+  assert.ok(writes()[0][1].Advanced.EnvironmentVariables.every(row => row.Key !== 'DSH_OBSERVABILITY_CAPTURE_CONTENT'));
   await assert.rejects(confirmation(null), { code: 'PUBLICATION_TARGET_REQUIRED' });
 
   draft.metadata.revision = 4;

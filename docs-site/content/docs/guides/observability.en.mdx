@@ -185,7 +185,15 @@ When a run has a platform InvocationId, **the trace id is the 32 hex characters 
 
 Export behavior: the buffer flushes every **3 seconds** (immediately on `step/end` and `turn/end`), each request times out after **5 seconds**, the buffer caps at **512** spans (oldest dropped), and failures log at most one line every **60 seconds**.
 
-**Prompts, model output, tool arguments, and tool results are never exported.** Only model name, provider, token usage, tool names, run identity, and error identity — a hard constraint in code, not a configuration option.
+### Conversation content for managed Codex
+
+Studio enables content capture when it creates a managed Codex instance. Clear the Langfuse content checkbox in the cloud publication confirmation to opt out. Upgrades and rollbacks preserve the instance setting. Existing instances without a setting continue to export metadata. Local desktop sessions and other runtimes retain their usual behavior.
+
+Open a run by its invocation ID in Langfuse. The root span shows the current user input and visible reply. Expand the `chat` generation to see the configured Agent instructions and that step's reply. Add representative inputs and expected answers to a dataset to compare prompt or model versions on the same cases. These excerpts exclude Codex's internal request history, retrieved documents, tool arguments and results, attachments, and reasoning.
+
+The primary route sends structured `gen_ai.system_instructions`, `gen_ai.input.messages`, and `gen_ai.output.messages` over OTLP/HTTP JSON. The Langfuse viewer also receives `langfuse.observation.input` and `langfuse.observation.output`. Each text field is limited to 4 KiB. The exporter masks recognized credentials, authorization headers, and tokens. Conversation text can still contain personal or business information. CloudMonitor receives runtime metadata only.
+
+To change an existing instance, set its managed runtime environment variable `DSH_OBSERVABILITY_CAPTURE_CONTENT` to `true` or `false`. Subsequent requests use the new setting once the runtime update takes effect. Verify with a non-sensitive test message in that instance's Langfuse project. Content recording requires a runtime image containing this plugin update.
 
 ## Common errors
 

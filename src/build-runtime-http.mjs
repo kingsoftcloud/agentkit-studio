@@ -56,7 +56,7 @@ function readRequestedExecutionMode(value) {
   return mode;
 }
 
-export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity, platformActions, withResourceContext, bundleSha256 = '', deploymentVersion = 'initial', token, runner, executionPolicy, executionPolicyMax, validatePrevious, hosted, approval, responseProjection, harnessView, allowImages = false, model = '', models = [model], host = '127.0.0.1', port = 8080, maxActive = 16, observability, runLog = entry => console.info(JSON.stringify(entry)) } = {}) {
+export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity, platformActions, withResourceContext, bundleSha256 = '', deploymentVersion = 'initial', token, runner, executionPolicy, executionPolicyMax, validatePrevious, hosted, approval, responseProjection, harnessView, allowImages = false, model = '', models = [model], host = '127.0.0.1', port = 8080, maxActive = 16, observability, agentSystemPrompt, runLog = entry => console.info(JSON.stringify(entry)) } = {}) {
   const managed = !buildId && managedIdentity?.agentId === agentId && identity(managedIdentity?.versionId || '') && /^[a-f0-9]{64}$/.test(managedIdentity?.manifestSha256 || '');
   if (!agentId || (managedIdentity ? !managed : !/^build_[0-9a-f]{20}$/.test(buildId || '')) || String(token || '').length < 24 || typeof runner !== 'function') throw fail('RUNTIME_CONFIG_INVALID');
   const declaredPolicy = readExecutionPolicy(executionPolicy);
@@ -241,7 +241,8 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       observe('setRunIdentity', { nativeSessionId: sessionId, userId: input.businessInvocation?.userId,
         platformSessionId: input.platformSession?.sessionId || input.publicSessionId,
         invocationId: input.requestId, runId, agentId,
-        versionId: managedIdentity?.versionId, runtimeName: managedIdentity?.runtimeName });
+        versionId: managedIdentity?.versionId, runtimeName: managedIdentity?.runtimeName },
+      managed && managedIdentity.runtimeName === 'codex' ? { user: input.input, system: agentSystemPrompt } : undefined);
       logRun('runtime.run.started');
       // A managed runtime is identified by VersionId + manifest digest and has
       // no Build id, so never fabricate an absent identity field here.

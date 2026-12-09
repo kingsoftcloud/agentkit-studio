@@ -14,13 +14,19 @@ const unknownReceiptStates = new Set(['CREATE_UNKNOWN', 'UPLOAD_UNKNOWN', 'UPDAT
 const failedReceiptStates = new Set(['FAILED', 'DELETED', 'ACTION_REQUIRED']);
 const changed = () => portableError('PUBLICATION_PREVIEW_CHANGED', '草稿、云端目标或发布配置已变化，请重新确认发布');
 
+export function newAgentTraceSettings(runtime, captureModelContent = true) {
+  if (runtime !== 'codex') return {};
+  if (typeof captureModelContent !== 'boolean') throw portableError('DEPLOYMENT_OBSERVABILITY_INVALID', '对话正文采集必须为开启或关闭');
+  return { captureModelContent };
+}
+
 export function createDeploymentPublications({ localStore, store, operations, build, images, client, scopeFor, defaultResources, sign,
   owned, detail, prepare, create, rollouts, refresh, exclusive, describeCandidate, describeRunning }) {
   const jobs = resourceId => operations.list({ kind, resourceId });
   const successfulBuild = async (agentId, revision) => (await build.list(agentId))
     .find(item => item.revision === revision && item.status === 'SUCCEEDED');
 
-  async function inspect({ agentId, revision, deploymentId = null }, signal) {
+  async function inspect({ agentId, revision, deploymentId = null, captureModelContent }, signal) {
     if (!/^ar-local-[a-f0-9]{16}$/.test(agentId || '') || !Number.isSafeInteger(revision) || revision < 1) throw changed();
     const local = await localStore?.get(agentId);
     if (local?.metadata?.id !== agentId || local.metadata.local !== true || local.metadata.revision !== revision) throw changed();
@@ -69,6 +75,7 @@ export function createDeploymentPublications({ localStore, store, operations, bu
     if (await scopeFor() !== scope) throw changed();
     signal?.throwIfAborted();
     const summary = { agentId, revision, agentName: local.metadata.name, runtime, deploymentId, cloudAgentId,
+      ...(deploymentId === null ? newAgentTraceSettings(runtime, captureModelContent) : {}),
       currentVersionId, platformVersionId, environment: catalog.environment, region: catalog.region,
       resources: resource, releaseId: image.id, image: image.image, operator: identity.userName || '',
       comparison: { running, candidate: { revision, ...candidate } } };
@@ -109,7 +116,7 @@ export function createDeploymentPublications({ localStore, store, operations, bu
         return { id: previous.id };
       }
       if (existing.some(item => isActive(item.status))) throw portableError('PUBLICATION_IN_PROGRESS', '该 Agent 已有发布流程在运行');
-      const selected = { agentId, revision, deploymentId };
+      const selected = { agentId, revision, deploymentId, captureModelContent: input.captureModelContent };
       const confirmed = await inspect(selected, signal);
       if (confirmed.scope !== scope || confirmed.summary.previewId !== previewId) throw changed();
       const { summary, createKey } = confirmed;
@@ -128,7 +135,8 @@ export function createDeploymentPublications({ localStore, store, operations, bu
           const compared = await describeCandidate(frozen, summary.resources);
           if (!isDeepStrictEqual({ revision: frozen.metadata.revision, ...compared }, summary.comparison.candidate)) throw changed();
           await report({ stage: 'deploy', buildId, buildReused });
-          const buildInput = { agentId, buildId, deploymentType: 'ManagedRuntime', releaseId: summary.releaseId, resources: summary.resources };
+          const buildInput = { agentId, buildId, deploymentType: 'ManagedRuntime', releaseId: summary.releaseId, resources: summary.resources,
+            ...(summary.captureModelContent === undefined ? {} : { captureModelContent: summary.captureModelContent }) };
           const preview = deploymentId ? await rollouts.prepare({ deploymentId, buildId, releaseId: summary.releaseId })
             : await prepare(buildInput);
           if (preview.agentId !== agentId || preview.revision !== revision || preview.buildId !== buildId

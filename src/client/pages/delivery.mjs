@@ -65,6 +65,7 @@ export function createDeliveryPages({
     const [details, setDetails] = useState({});
     const [target, setTarget] = useState('auto');
     const [useRecommendedImage, setUseRecommendedImage] = useState(true);
+    const [captureModelContent, setCaptureModelContent] = useState(true);
     const [recordsLoaded, setRecordsLoaded] = useState(false);
     const [recordMenu, setRecordMenu] = useState('');
     const [submittedId, setSubmittedId] = useState('');
@@ -95,9 +96,11 @@ export function createDeliveryPages({
     const resources = { cpu, memoryGiB: cpu * ratio, storageGiB: DEPLOYMENT_STORAGE.storageGiB };
     // Storage is fixed now, so it no longer takes part in the "inputs changed,
     // drop the stale check" signature.
-    const inputKey = JSON.stringify([agentId, selectedBuild, spec, deploymentTarget, useRecommendedImage, ksxcCredentialRevision, blockedCreate, rollbackRequest]);
+    const newCodex = deploymentTarget === 'new' && runtime?.type === 'codex';
+    const inputKey = JSON.stringify([agentId, selectedBuild, spec, deploymentTarget, useRecommendedImage, newCodex && captureModelContent, ksxcCredentialRevision, blockedCreate, rollbackRequest]);
     const newKsxc = deploymentTarget === 'new' && runtime?.type === 'ksxc';
-    const environmentInput = newKsxc && (ksxcCredentials.token || ksxcCredentials.baseUrl || ksxcCredentials.companyCode) ? { ksxcCredentials } : {};
+    const environmentInput = newCodex ? { captureModelContent }
+      : newKsxc && (ksxcCredentials.token || ksxcCredentials.baseUrl || ksxcCredentials.companyCode) ? { ksxcCredentials } : {};
     const [wpsLogin, setWpsLogin] = useState(null);
     const latestInput = useRef(inputKey);
     latestInput.current = inputKey;
@@ -274,6 +277,9 @@ export function createDeliveryPages({
               DEPLOYMENT_SPEC_GROUPS.map(([label, options]) => h('optgroup', { key: label, label }, options.map(([value, text]) => h('option', { key: value, value }, text)))))),
         targetRecord ? Row({ title: '实例规格' }, h('span', { className: 'ad-value' }, `${targetRecord.resources?.cpu || '—'} 核 / ${targetRecord.resources?.memoryGiB || '—'} GB`)) : null,
         !targetRecord ? Row({ title: '运行镜像' }, h('span', { className: 'ad-value' }, preview?.image?.version || '检查部署后显示')) : null,
+        newCodex ? Row({ title: '对话正文采集', desc: '向 Langfuse 发送 Agent 提示词、用户输入和助手回复' },
+          Switch({ 'aria-label': '对话正文采集', label: '采集正文', checked: captureModelContent, disabled: busy,
+            onChange: event => setCaptureModelContent(event.target.checked) })) : null,
         newKsxc ? Collapsible({ summary: 'KSXC 环境变量' },
           Note(null, runtime.authMode === KSXC_ENV_AUTH
             ? '留空使用创建 Agent 时暂存的凭据。重新启动 Studio 后请重新输入。'
