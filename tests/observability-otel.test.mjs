@@ -34,6 +34,16 @@ test('resolves the managed bundle only for a managed runtime', () => {
   assert.equal(resolveObservabilityConfig({ OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: 'https://x' }), null)
 })
 
+test('managed content defaults on and honors explicit runtime configuration', () => {
+  assert.equal(resolveObservabilityConfig(baseEnv).captureContent, true)
+  for (const value of ['', '  ', 'true', '  ON  ', '1', 'Yes']) {
+    assert.equal(resolveObservabilityConfig({ ...baseEnv, DSH_OBSERVABILITY_CAPTURE_CONTENT: value }).captureContent, true)
+  }
+  for (const value of ['false', '  OFF  ', '0', 'No', 'invalid']) {
+    assert.equal(resolveObservabilityConfig({ ...baseEnv, DSH_OBSERVABILITY_CAPTURE_CONTENT: value }).captureContent, false)
+  }
+})
+
 test('parses the primary route, secondary route and pinned CA', () => {
   const config = resolveObservabilityConfig({ ...baseEnv, DSH_OTEL_CA_PEM_BASE64: 'cGVt' })
   assert.equal(config.primary.url, 'https://langfuse.example/api/public/otel/v1/traces')
@@ -103,7 +113,7 @@ const attributesOf = span => Object.fromEntries(span.attributes.map(item => [ite
 
 test('managed Codex content is scoped to its invocation and primary OTLP route', async () => {
   const sent = []
-  const config = resolveObservabilityConfig({ ...baseEnv, DSH_OBSERVABILITY_CAPTURE_CONTENT: 'true' })
+  const config = resolveObservabilityConfig({ ...baseEnv, AGENTENGINE_MANAGED_RUNTIME_NAME: 'codex' })
   const exporter = createOtelExporter(config, { send: async (url, headers, payload) => {
     sent.push({ url, payload }); return { ok: true }
   } })
@@ -150,8 +160,8 @@ test('managed Codex content is scoped to its invocation and primary OTLP route',
   assert.ok(primary.filter(span => span.name.startsWith('execute_tool')).every(span => !attributesOf(span)['langfuse.observation.input']))
 })
 
-test('legacy and explicitly disabled agents send only metadata, including on rebinding', async () => {
-  for (const setting of [undefined, 'false']) {
+test('explicitly disabled agents send only metadata, including on rebinding', async () => {
+  for (const setting of ['false', '0']) {
     const sent = []
     const config = resolveObservabilityConfig({ ...baseEnv, DSH_OBSERVABILITY_CAPTURE_CONTENT: setting })
     const exporter = createOtelExporter(config, { send: async (url, headers, payload) => {

@@ -146,6 +146,7 @@ export function resolveObservabilityConfig(env = process.env) {
   if (certificatePath) {
     try { pinnedPem.push(readFileSync(certificatePath, 'utf8')) } catch { /* fall back to the platform store */ }
   }
+  const contentSetting = String(env.DSH_OBSERVABILITY_CAPTURE_CONTENT ?? '').trim().toLowerCase()
   return {
     primary,
     secondary,
@@ -154,7 +155,7 @@ export function resolveObservabilityConfig(env = process.env) {
     caPemBase64,
     certificatePath,
     caPem: pinnedPem.map(pem => pem.trim()).filter(Boolean).join('\n'),
-    captureContent: ['1', 'true', 'yes', 'on'].includes(String(env.DSH_OBSERVABILITY_CAPTURE_CONTENT || '').toLowerCase()),
+    captureContent: contentSetting === '' || ['1', 'true', 'yes', 'on'].includes(contentSetting),
   }
 }
 

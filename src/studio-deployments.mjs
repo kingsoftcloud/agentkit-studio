@@ -16,7 +16,7 @@ import { currentDeployment, pendingRollout, publicDeployment as publicRecord, ve
   probeDeploymentVersion, deploymentVersionId, managedDeclaration, readyManagedDeployment, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
 import { createDeploymentRollouts } from './deployment-rollouts.mjs';
 import { createDeploymentVerification } from './deployment-verification.mjs';
-import { createDeploymentPublications, newAgentTraceSettings } from './deployment-publications.mjs';
+import { createDeploymentPublications } from './deployment-publications.mjs';
 import { storageSize, deploymentStorage, admitDeploymentStorage, verifyDeploymentStorage } from './deployment-storage.mjs';
 import { validManagedMcpCredential, validateManagedResources } from './managed-resource-contract.mjs';
 import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from './ksxc-auth-env.mjs';
@@ -259,7 +259,6 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     const plan = { agentId, agentName: frozen.metadata.name || agentId, buildId, bundleId, bundleSha256: zip ? sha256(zip) : null,
       revision: frozen.metadata.revision, runtime, image, catalogRevision: catalog.revision, region: catalog.region, environment: catalog.environment,
       deploymentType, ...(managed ? { bundleUploadId } : {}), runtimeVersion: image.version, managedManifest: managedDelivery?.manifest || null,
-      ...(managed && creating ? newAgentTraceSettings(runtime, input.captureModelContent) : {}),
       managedManifestSha256: managedDelivery?.manifest ? sha256(managedDelivery.manifest) : null,
       managedModelConfig: managedDelivery?.modelConfig || null, managedComponentConfig: managedDelivery?.componentConfig || null,
       bundleArtifact: managed && bundleRequired ? {
@@ -294,9 +293,6 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       }
     }
     const managedEnvironment = [...(managedDelivery?.environment || []), ...ksxcEnvironment];
-    if (plan.captureModelContent !== undefined) {
-      managedEnvironment.push({ Key: 'DSH_OBSERVABILITY_CAPTURE_CONTENT', Value: String(plan.captureModelContent), IsSensitive: false });
-    }
     // Bind confirmation to the credentials inspected by this Host without
     // putting their values or an unkeyed digest on disk or in the Renderer.
     const fingerprint = managed ? createHmac('sha256', previewKey).update(JSON.stringify([plan, managedEnvironment])).digest('hex')

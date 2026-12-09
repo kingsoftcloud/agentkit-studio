@@ -187,13 +187,13 @@ export OTEL_EXPORTER_OTLP_TRACES_HEADERS='Authorization=Bearer%20<token>'
 
 ### 托管 Codex 的对话正文
 
-Studio 创建新的托管 Codex 实例时默认开启正文采集。在「确认发布至云端」可取消「向 Langfuse 发送 Agent 提示词、用户输入和助手回复」。已有实例升级或回滚时保留原配置，未配置的实例继续只记运行元数据。桌面本地会话和其他运行时沿用原有行为。
+启用托管观测后，云端 Codex 镜像直接读取运行时环境变量 `DSH_OBSERVABILITY_CAPTURE_CONTENT`。未设置或留空时默认采集正文，显式设置为 `false` 时只发送运行元数据。新建实例和升级到此镜像的已有实例使用同一规则。
 
 在 Langfuse 按 InvocationId 打开一次运行。根 span 展示该轮用户输入和可见回复，展开 `chat` 可以查看配置的业务提示词和该步骤的回复。可把有代表性的输入和期望答案加入数据集，用相同样本比较提示词或模型版本。这里展示当前轮次的文本节选，Codex 的内部请求历史、知识库原文、工具参数和结果、附件和推理过程都排除在采集范围外。
 
 运行时使用 OTLP/HTTP JSON。主路由以结构化的 `gen_ai.system_instructions`、`gen_ai.input.messages`、`gen_ai.output.messages` 发送已采集的文本，并附上 `langfuse.observation.input` 和 `langfuse.observation.output` 供界面展示。每个文本字段最多 4 KiB，已知格式的密钥、认证头和令牌会脱敏。业务正文仍可能包含个人或商业信息。CloudMonitor 只接收运行元数据。
 
-维护已有实例时，可在托管实例环境变量中设置 `DSH_OBSERVABILITY_CAPTURE_CONTENT=true` 或 `false`。更新生效后，后续调用采用新值。用一条无敏感内容的测试消息验证该实例的 Langfuse 项目。只有包含本次插件优化的运行镜像支持正文上报。
+若已有实例升级后需要继续只报元数据，请在升级时保留或设置 `DSH_OBSERVABILITY_CAPTURE_CONTENT=false`。运行时重启后，发送一条测试消息，到该实例的 Langfuse 项目验证。
 
 ## 常见错误
 

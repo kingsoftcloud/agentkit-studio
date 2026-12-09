@@ -59,21 +59,17 @@ export function createAgentPublication({ ui, hostRemote }) {
     const [target, setTarget] = useState(initialTarget);
     const [result, setResult] = useState(null);
     const [acknowledged, setAcknowledged] = useState(false);
-    const [captureModelContent, setCaptureModelContent] = useState();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [retry, setRetry] = useState(0);
     const submitting = useRef(false);
     const requestId = useRef(null);
-    const preference = target === null ? captureModelContent : undefined;
-    const current = result && result.target === target && result.revision === revision
-      && result.retry === retry && result.preference === preference ? result : null;
+    const current = result && result.target === target && result.revision === revision && result.retry === retry ? result : null;
 
     useEffect(() => {
       if (target === '') return;
-      const controller = new AbortController(), key = { target, revision, retry, preference };
-      hostRemote.preparePublication({ agentId, revision, deploymentId: target,
-        ...(preference === undefined ? {} : { captureModelContent: preference }) }, controller.signal)
+      const controller = new AbortController(), key = { target, revision, retry };
+      hostRemote.preparePublication({ agentId, revision, deploymentId: target }, controller.signal)
         .then(preview => {
           if (preview?.agentId !== agentId || preview.revision !== revision || preview.deploymentId !== target || !preview.previewId) {
             throw new Error('发布检查结果与当前草稿或目标不一致');
@@ -84,7 +80,7 @@ export function createAgentPublication({ ui, hostRemote }) {
           if (!controller.signal.aborted) setResult({ ...key, error: reason?.message || '发布检查失败' });
         });
       return () => controller.abort();
-    }, [agentId, target, revision, retry, preference]);
+    }, [agentId, target, revision, retry]);
 
     function select(next) {
       requestId.current = null;
@@ -98,7 +94,6 @@ export function createAgentPublication({ ui, hostRemote }) {
       try {
         const operation = await hostRemote.publishAgent({
           agentId, revision, deploymentId: target, previewId: current.preview.previewId, requestId: requestId.current,
-          ...(preference === undefined ? {} : { captureModelContent: preference }),
         });
         if (!operation?.id) throw new Error('发布提交结果待核对，请查看发布记录');
         onStarted(operation.id);
@@ -131,11 +126,6 @@ export function createAgentPublication({ ui, hostRemote }) {
             ] : []),
           ] : [])] }),
         preview?.comparison ? h(PublicationComparison, { comparison: preview.comparison }) : null,
-        target === null && result?.target === null && typeof result.preview?.captureModelContent === 'boolean'
-          ? h('label', { className: 'ak-publication-consent' },
-            h('input', { type: 'checkbox', checked: preference ?? result.preview.captureModelContent, disabled: busy,
-              onChange: event => { setCaptureModelContent(event.target.checked); setAcknowledged(false); requestId.current = null; } }),
-            '向 Langfuse 发送 Agent 提示词、用户输入和助手回复') : null,
         target !== '' && !current ? Note({ role: 'status' }, '正在核对发布目标…') : null,
         preview ? Note({ tone: target ? 'warn' : undefined }, target ? '更新可能短暂影响正在运行的会话。此操作会保留所选实例。'
           : '发布会创建云端实例，资源费用以平台计费为准。') : null,
