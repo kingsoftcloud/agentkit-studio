@@ -141,18 +141,25 @@ test('refresh failure keeps the last rows while marking cloud state unknown', as
   assert.equal(ui.nodes().some(node => node.props.title === '还没有 Agent'), false);
 });
 
-test('the new menu opens smart authoring, manual authoring, templates and runtime', async () => {
+test('the new menu opens the three creation modes and keeps runtime targets separate', async () => {
   const actions = [];
   const ui = harness(async () => result([]), { onSmartCreate: () => actions.push('smart'), onManualCreate: () => actions.push('manual'), onOpenTemplates: () => actions.push('templates'), onOpenRuntime: () => actions.push('runtime') });
   await ui.settle();
   assert.ok(ui.nodes().some(node => node.props.title === '还没有 Agent'));
+  const menu = () => ui.nodes().find(node => node.type === 'menu');
+  const items = () => ui.nodes().filter(node => node.type === 'menuitem');
   assert.equal(ui.button('新建').props['data-variant'], 'primary');
-  ui.button('新建').props.onClick();
-  await ui.settle();
-  assert.equal(ui.nodes().find(node => node.type === 'menu').props.open, true);
-  for (const option of ['智能新建', '手动新建', '从专家模板创建', '运行目标']) {
-    ui.nodes().find(node => node.type === 'menuitem' && node.children.includes(option)).props.onSelect();
+  const modes = ['智能新建', '手动新建', '从专家模板创建'];
+  assert.deepEqual(items().map(item => item.children[0]), modes);
+  for (const label of modes) {
+    ui.button('新建').props.onClick();
+    await ui.settle();
+    assert.equal(menu().props.open, true);
+    items().find(item => item.children.includes(label)).props.onSelect();
+    await ui.settle();
+    assert.equal(menu().props.open, false);
   }
+  ui.button('运行目标').props.onClick();
   assert.deepEqual(actions, ['smart', 'manual', 'templates', 'runtime']);
 });
 
