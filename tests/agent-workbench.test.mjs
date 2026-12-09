@@ -32,7 +32,7 @@ const receipt = (number, changes = {}) => ({
   ...changes,
 });
 
-function setup({ receipts = async () => [], getAgent = async () => cloud, hasLocal = true, localAgents = hasLocal ? [local] : [], managedAgents } = {}) {
+function setup({ receipts = async () => [], getAgent = async () => cloud, hasLocal = true, localAgents = hasLocal ? [local] : [], managedAgents, configuration } = {}) {
   const calls = { receipts: 0, cloud: [], local: [], frozen: [], managed: [] };
   const build = {
     list: async () => [{ id: 'build-1', revision: 1 }],
@@ -45,13 +45,14 @@ function setup({ receipts = async () => [], getAgent = async () => cloud, hasLoc
     list: async () => localAgents,
     get: async agentId => { calls.local.push(agentId); return localAgents.find(agent => agent.metadata.id === agentId) || null; },
   };
-  const server = { getAgent: async (id, options) => { calls.cloud.push(id); return getAgent(id, options); } };
+  const server = { getAgent: async (id, options, config) => { calls.cloud.push(id); return getAgent(id, options, config); } };
   const catalog = createAgentCatalog({ store: async () => store, builds: build.list,
     managedAgents: managedAgents && (async query => { calls.managed.push(query); return managedAgents(); }) });
   const run = createAgentRoutes({
     agentStorePromise: Promise.resolve(store), studioBuildPromise: Promise.resolve({ build }),
     serverClientPromise: Promise.resolve(server), agentCatalogPromise: Promise.resolve(catalog),
-    deployments: async () => ({ workbenchReceipts: async () => { calls.receipts++; return receipts(); } }),
+    configurationPromise: configuration && Promise.resolve(configuration),
+    deployments: async () => ({ workbenchReceipts: async config => { calls.receipts++; return receipts(config); } }),
   });
   const remote = createProductClient({ rpc: { call: async (_channel, endpoint, payload, signal) => run(endpoint, payload, signal) } },
     { window: { location: { hash: '' } } });
@@ -256,6 +257,48 @@ test('standalone cloud view enforces the catalog runtime policy and never treats
   assert.equal(result.cloudAgent, null);
   assert.equal(result.cloudStatus, 'unknown');
   assert.equal(result.warnings[0].code, 'CLOUD_AGENT_ID_MISMATCH');
+});
+
+test('detail snapshots expire and are isolated by credential and deployment target', async t => {
+  let now = 50_000;
+  t.mock.method(Date, 'now', () => now);
+  let values = { cloudAccessKey: 'example-key', cloudSecretKey: 'example-secret', cloudSessionToken: 'first' };
+  let unavailable = false;
+  const target = receipt(1);
+  const { calls, remote } = setup({
+    configuration: { resolve: async () => ({ values }) },
+    receipts: async config => { assert.equal(config.values, values); return [target]; },
+    getAgent: async (_id, options, config) => {
+      assert.equal(options.workbenchDetail, true);
+      assert.equal(config.values, values);
+      if (unavailable) throw new Error('cloud read failed');
+      return { ...cloud, metadata: { ...cloud.metadata, name: `revision-${now}` } };
+    },
+  });
+  const query = { agentId: cloudId, preferCached: true };
+  const first = await remote.agentWorkbench(query);
+  assert.equal(first.cached, undefined);
+  now += 100;
+  assert.deepEqual(await remote.agentWorkbench(query), { ...first, cached: true });
+  assert.deepEqual(calls.cloud, [cloudId]);
+
+  assert.equal((await remote.agentWorkbench({ agentId: cloudId })).cloudAgent.metadata.name, `revision-${now}`);
+  assert.equal((await remote.agentWorkbench({ ...query, deploymentId: target.id })).cached, undefined);
+  assert.equal((await remote.agentWorkbench({ ...query, deploymentId: target.id })).cached, true);
+  values = { ...values, cloudSessionToken: 'second' };
+  assert.equal((await remote.agentWorkbench(query)).cached, undefined);
+  assert.equal((await remote.agentWorkbench(query)).cached, true);
+  now += 10_000;
+  const expired = await remote.agentWorkbench(query);
+  assert.equal(expired.cached, undefined);
+  assert.equal(expired.cloudAgent.metadata.name, `revision-${now}`);
+  assert.equal(calls.cloud.length, 5);
+
+  unavailable = true;
+  assert.equal((await remote.agentWorkbench({ agentId: cloudId })).cloudStatus, 'unknown');
+  const failed = await remote.agentWorkbench(query);
+  assert.equal(failed.cached, undefined);
+  assert.equal(failed.cloudStatus, 'unknown');
 });
 
 test('the workbench receipt reader excludes other account and region scopes without altering the shared list', async t => {

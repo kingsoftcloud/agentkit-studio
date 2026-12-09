@@ -624,6 +624,38 @@ test('an unavailable learned ListAgents route returns to the public endpoint', a
   assert.deepEqual(origins, [publicKop, endpointOptions.innerKopUrl, endpointOptions.innerKopUrl, publicKop, publicKop]);
 });
 
+test('managed workbench list and detail share a verified route and ordinary Actions still start at public KOP', async () => {
+  const publicKop = createCloudEndpointPolicy().publicKop.origin;
+  const values = { cloudAccessKey: 'AKINNER', cloudSecretKey: 'SKTEST', cloudRegion: 'pre-online' };
+  const calls = [];
+  const client = createAgentEngineClient({
+    ...endpointOptions,
+    configuration: configuration(values),
+    fetchImpl: async url => {
+      const action = url.searchParams.get('Action');
+      calls.push([action, url.origin]);
+      if (calls.length === 1) return Response.json({ Error: { Message: 'The inner account can only access through intranet' } }, { status: 403 });
+      const Data = action === 'ListAgents' ? { Agents: [], Total: 0 } : { Basic: { AgentId: 'ar-managed' } };
+      return Response.json({ Code: 0, Data });
+    },
+  });
+  const getDetail = () => client.getAgent('ar-managed', { workbenchDetail: true });
+  assert.equal((await getDetail()).id, 'ar-managed');
+  await client.listAgents({ remoteOnly: true, managedRuntimeOnly: true });
+  await getDetail();
+  await client.getAgent('ar-managed');
+  await client.action('UpdateAgent', { AgentId: 'ar-managed' });
+  values.cloudAccessKey = 'AKPUBLIC';
+  await getDetail();
+  await getDetail();
+  assert.deepEqual(calls, [
+    ['GetAgent', publicKop], ['GetAgent', endpointOptions.innerKopUrl],
+    ['ListAgents', endpointOptions.innerKopUrl], ['GetAgent', endpointOptions.innerKopUrl],
+    ['GetAgent', publicKop], ['UpdateAgent', publicKop],
+    ['GetAgent', publicKop], ['GetAgent', publicKop],
+  ]);
+});
+
 test('knowledge retrieval can select the AICP action version without changing the default API', async () => {
   let url;
   const client = createAgentEngineClient({

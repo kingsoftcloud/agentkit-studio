@@ -9,7 +9,7 @@ import { ksxcChatFailure, KSXC_ORIGIN_CHANGE_FAILURE } from './ksxc-auth-env.mjs
 import { STUDIO_MANAGED_RUNTIME_TYPES } from './runtime-types.mjs';
 
 const API_VERSION = '2024-06-12';
-const LIST_AGENTS_ROUTE_TTL_MS = 60_000;
+const MANAGED_AGENT_READ_ROUTE_TTL_MS = 60_000;
 
 const KSXC_WPS_FAILURES = new Map([
   ['KSXC_WPS_CONNECTION_REQUIRED', { status: 409, message: '请先在「设置 → KSXC → 托管 Agent」登录 WPS 企业账号。' }],
@@ -249,7 +249,7 @@ export function createAgentEngineDeploymentClient(options) {
 
 /** AK/SK stay in Node; redirects and implicit mutation retries are disabled. */
 function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000, streamTimeoutMs = Math.max(timeoutMs, 180000), sessionToken = '', serverUrl = '', innerKopUrl = '', innerIamUrl = '' }, allowedActions, resourceOrigin = null, resourceTrafficSource = null) {
-  let endpoints, deploymentIdentity, managedListRoute;
+  let endpoints, deploymentIdentity, managedReadRoute;
   const supportsDeploymentIdentity = allowedActions.has('CreateAgentProduct');
   // Local Studio mounts these clients before using the optional cloud connection.
   function resolveEndpointPolicy() {
@@ -318,8 +318,8 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     };
   }
 
-  async function getLocalAgent(agentId, options = {}) {
-    const { values } = await configuration.resolve();
+  async function getLocalAgent(agentId, options = {}, fixedConfiguration) {
+    const { values } = fixedConfiguration ?? await configuration.resolve();
     const base = resolveBase(values);
     if (!['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname) || !sessionToken) {
       throw new AgentEngineError('SERVER_ACTION_FAILED', '本地 Agent 详情接口不可用', { status: 404, action: 'GetAgent' });
@@ -346,7 +346,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
   }
 
   const action = (name, payload, options) => performAction(name, payload, options);
-  async function performAction(name, payload = {}, { signal, apiVersion = API_VERSION, requestId = randomUUID(), templateEnvironment, preserveEnvelope = false } = {}, fixedConfiguration) {
+  async function performAction(name, payload = {}, { signal, apiVersion = API_VERSION, requestId = randomUUID(), templateEnvironment, preserveEnvelope = false, workbenchDetail = false } = {}, fixedConfiguration) {
     if (!/^[A-Z][A-Za-z0-9]+$/.test(name)) throw new AgentEngineError('INVALID_ACTION', '无效 Server Action');
     if (!allowedActions.has(name)) throw new AgentEngineError('ACTION_NOT_ALLOWED', `Studio 当前不开放 ${name}`);
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId)) throw new AgentEngineError('INVALID_REQUEST_ID', '请求 ID 必须是 UUID');
@@ -365,12 +365,13 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       (base.protocol !== 'https:' && !(base.protocol === 'http:' && (loopback || officialInner)))) {
       throw new AgentEngineError('SERVER_URL_INVALID', '控制面地址须为 HTTPS origin；HTTP 仅限本机或官方 AICP 内网入口');
     }
-    const listRouteKey = name === 'ListAgents' && payload?.DeploymentType === 'ManagedRuntime' && !resourceOrigin && endpoints.isPublicKop(base)
+    const managedRead = (name === 'ListAgents' && payload?.DeploymentType === 'ManagedRuntime') || (name === 'GetAgent' && workbenchDetail === true);
+    const routeKey = managedRead && !resourceOrigin && endpoints.isPublicKop(base)
       ? createHash('sha256').update(JSON.stringify([base.origin, endpoints.innerKop?.origin, apiVersion,
         values.cloudAccessKey, values.cloudSecretKey, values.cloudSessionToken, values.cloudAccountId,
         values.cloudRegion, values.cloudCustomSource])).digest('hex')
       : null;
-    const listDeadline = listRouteKey ? AbortSignal.timeout(timeoutMs) : null;
+    const readDeadline = routeKey ? AbortSignal.timeout(timeoutMs) : null;
     const requestAgainst = async (requestBase, allowInnerFallback = true) => {
       const kop = endpoints.isKop(requestBase) || Boolean(resourceOrigin && requestBase.origin === resourceOrigin.origin);
       // `pre-online` is a logical environment, not a signing region: KOP and
@@ -428,7 +429,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       }
       let response;
       try {
-        const deadline = listDeadline ?? AbortSignal.timeout(timeoutMs);
+        const deadline = readDeadline ?? AbortSignal.timeout(timeoutMs);
         response = await fetchImpl(url, { method: 'POST', headers, body, redirect: 'error',
           signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
       } catch {
@@ -455,8 +456,9 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         // (matching the legacy SDK client); HTTPS there presents a certificate
         // for another SAN and fails with ERR_TLS_CERT_ALTNAME_INVALID.
         const result = await requestAgainst(endpoints.innerKop, false);
-        if (listRouteKey && Array.isArray(result.data?.Agents)) {
-          managedListRoute = { key: listRouteKey, expiresAt: Date.now() + LIST_AGENTS_ROUTE_TTL_MS };
+        if (routeKey && !signal?.aborted && (name === 'ListAgents' ? Array.isArray(result.data?.Agents)
+          : result.data && normalizeAgent(result.data).id === payload.AgentId)) {
+          managedReadRoute = { key: routeKey, expiresAt: Date.now() + MANAGED_AGENT_READ_ROUTE_TTL_MS };
         }
         return result;
       }
@@ -497,15 +499,15 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       return { data: preserveEnvelope ? envelope : nativeResource ? (envelope.Data ?? envelope) : envelope.Data,
         requestId: responseRequestId };
     };
-    // Reuse the successful fallback briefly for this signed list scope.
-    const learnedRoute = managedListRoute;
-    if (listRouteKey && learnedRoute?.key === listRouteKey && learnedRoute.expiresAt > Date.now()) {
+    // List and detail can reuse the route of a successful signed workbench read.
+    const learnedRoute = managedReadRoute;
+    if (routeKey && learnedRoute?.key === routeKey && learnedRoute.expiresAt > Date.now()) {
       try {
         return await requestAgainst(endpoints.innerKop, false);
       } catch (error) {
         if (signal?.aborted || (error?.code !== 'SERVER_UNAVAILABLE' && error?.status !== 403)) throw error;
-        if (managedListRoute === learnedRoute) managedListRoute = undefined;
-        if (listDeadline?.aborted) throw error;
+        if (managedReadRoute === learnedRoute) managedReadRoute = undefined;
+        if (readDeadline?.aborted) throw error;
         return requestAgainst(base, false);
       }
     }
@@ -686,17 +688,17 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     })), total: result.data.Total, page: result.data.Page || page, pageSize: result.data.PageSize || pageSize,
     requestId: result.requestId, source: 'agentengine-server' };
   }
-  async function getAgent(agentId, options) {
+  async function getAgent(agentId, options, fixedConfiguration) {
     if (typeof agentId !== 'string' || !agentId.trim()) throw new AgentEngineError('INVALID_AGENT_ID', 'AgentId 不能为空');
     try {
-      const result = await action('GetAgent', { AgentId: agentId.trim() }, options);
+      const result = await performAction('GetAgent', { AgentId: agentId.trim() }, options, fixedConfiguration);
       return { ...normalizeAgent(result.data), requestId: result.requestId };
     } catch (error) {
       // Older local Studio servers expose the same resource through their
       // REST catalog but have not yet mounted the shared Web Action name.
       // Keep the public Action API first, then use that authenticated local
       // read-only seam instead of reporting a misleading network failure.
-      if (error?.status === 404 && sessionToken) return getLocalAgent(agentId.trim(), options);
+      if (error?.status === 404 && sessionToken) return getLocalAgent(agentId.trim(), options, fixedConfiguration);
       throw error;
     }
   }

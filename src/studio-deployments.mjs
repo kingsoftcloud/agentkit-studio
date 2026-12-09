@@ -631,13 +631,13 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     client, operations, fetchImpl, storageFactory, credentialScope, exclusive, failure, endpointFor, probeAccess });
   const agents = createDeploymentAgents({ store, build, portableBundles, configuration, credentialScope, owned, detail, endpointFor, fetchImpl });
   const verification = createDeploymentVerification({ store, owned, detail, agents, client, configuration, fetchImpl });
-  async function workbenchScope() {
-    const { values } = await configuration.resolve();
+  async function workbenchScope(resolved) {
+    const { values } = resolved ?? await configuration.resolve();
     if (!values.cloudAccessKey || !values.cloudSecretKey) throw portableError('DEPLOYMENT_SCOPE_UNAVAILABLE', '尚未配置当前云端凭证');
     return credentialScope(values);
   }
-  async function workbenchReceipts() {
-    const [scope, records] = await Promise.all([workbenchScope(), store.list()]);
+  async function workbenchReceipts(resolved) {
+    const [scope, records] = await Promise.all([workbenchScope(resolved), store.list()]);
     return records.filter(record => record.plan.credentialScope === scope).map(publicRecord);
   }
   function proveDraft(scope, candidate) {

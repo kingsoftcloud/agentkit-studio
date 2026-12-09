@@ -229,6 +229,37 @@ test('save and deploy starts the exact saved revision after reading it from the 
   assert.equal(ui.find('delivery').props.focus.startBuild.revision, 4);
 });
 
+test('a cached definition renders while actions wait for the live workbench read', async () => {
+  const requests = [];
+  let finish;
+  const available = { localAgent: local, deployments: [], cloudStatus: 'not-linked' };
+  const ui = harness(local, async input => {
+    requests.push(input);
+    return input.preferCached ? { ...available, cached: true } : new Promise(resolve => { finish = resolve; });
+  });
+  await ui.settle();
+  assert.deepEqual(requests, [{ agentId: localId, preferCached: true }, { agentId: localId }]);
+  assert.ok(ui.text('本地草稿文本'));
+  assert.ok(ui.text('正在刷新 Agent 详情…'));
+  await ui.button('对话').props.onClick();
+  assert.deepEqual(ui.calls.bound, []);
+  assert.equal(ui.button('对话').props.disabled, true);
+  assert.equal(ui.button('构建并部署').props.disabled, true);
+  ui.changeTab('delivery');
+  await ui.settle();
+  assert.equal(ui.find('delivery'), undefined);
+
+  const latest = { ...local, metadata: { ...local.metadata, revision: 4 }, builds: [] };
+  finish({ ...available, localAgent: latest });
+  await new Promise(resolve => setImmediate(resolve));
+  await ui.settle();
+  assert.ok(ui.find('delivery'));
+  assert.equal(ui.text('正在刷新 Agent 详情…'), false);
+  assert.equal(ui.button('构建并部署').props.disabled, false);
+  await ui.button('对话').props.onClick();
+  assert.deepEqual(ui.calls.bound, [localId]);
+});
+
 test('switching cloud targets suppresses the previous target and focuses the exact revalidated cloud ID', async () => {
   const reads = [];
   let finishSecond;
@@ -249,7 +280,7 @@ test('switching cloud targets suppresses the previous target and focuses the exa
   ui.selector('选择云端部署目标').props.onChange({ target: { value: targetB.id } });
   await ui.settle();
   assert.deepEqual(reads.map(row => row.input), [
-    { agentId: targetA.cloudAgentId, deploymentId: targetA.id },
+    { agentId: targetA.cloudAgentId, deploymentId: targetA.id, preferCached: true },
     { agentId: localId, deploymentId: targetB.id },
   ]);
   assert.equal(reads[0].signal.aborted, true);
