@@ -33,8 +33,10 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     const catalog = await agentCatalogPromise;
     const warnings = [];
     if (source === 'all') {
+      // Scoped receipts establish which drafts have no active cloud association.
+      const inventorySource = options.filter === 'local-only' ? 'local' : 'all';
       const [inventory, receipts] = await Promise.all([
-        catalog.inventory({ includeDeploymentProjections: false, signal }),
+        catalog.inventory({ source: inventorySource, includeDeploymentProjections: false, signal }),
         readReceipts(warnings, signal),
       ]);
       signal?.throwIfAborted();

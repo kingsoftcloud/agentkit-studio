@@ -42,6 +42,22 @@ test('catalog preserves real build history on supported local Agents', async () 
   assert.deepEqual((await catalog.list()).items[0].builds, [built]);
 });
 
+test('workbench inventory starts reading local drafts while the cloud catalog is pending', async () => {
+  const draft = row('local-a');
+  const cloud = Promise.withResolvers();
+  let readLocal = false;
+  const catalog = createAgentCatalog({
+    store: async () => ({ list: async () => { readLocal = true; return [draft]; } }),
+    managedAgents: () => cloud.promise,
+  });
+  const result = catalog.inventory({ includeDeploymentProjections: false });
+  await new Promise(resolve => setImmediate(resolve));
+  const readBeforeCloud = readLocal;
+  cloud.resolve({ items: [], warnings: [] });
+  assert.deepEqual((await result).local, [draft]);
+  assert.equal(readBeforeCloud, true);
+});
+
 test('cloud rows come only from deployment receipts, share sorting and never load local build history by cloud ID', async () => {
   const deployed = { ...row('cloud-new', 'codex', '2026-10-08T00:00:00Z'), source: 'studio-deployment', deployment: { id: 'deployment' } };
   const local = row('local-old', 'harness', '2026-10-07T00:00:00Z');

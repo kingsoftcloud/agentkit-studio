@@ -144,7 +144,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       const keepRows = Boolean(background && current);
       setRequest({ key, status: keepRows ? 'refreshing' : 'loading' });
       try {
-        const result = await hostRemote.agentWorkbenchList({ source: 'all', filter, publication, sort, page, pageSize, query }, controller.signal);
+        const result = await hostRemote.agentWorkbenchList({ source: 'all', filter, publication, sort, page, pageSize, query, includeAvatars: false }, controller.signal);
         if (controller.signal.aborted) return;
         const items = Array.isArray(result?.items) ? result.items : [];
         const count = Number.isFinite(result?.total) ? result.total : items.length;

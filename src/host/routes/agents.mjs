@@ -158,9 +158,12 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
         }
         if (endpoint === 'agents/workbench-list' || endpoint === 'agents/workbench') {
             try {
-                const list = endpoint === 'agents/workbench-list';
-                const result = list ? await workbench.list(payload, signal) : await workbench.get(payload, signal);
-                return { ok: true, value: !avatars ? result : list ? await avatars.list(result) : await avatars.detail(result) };
+                if (endpoint === 'agents/workbench-list') {
+                    const result = await workbench.list(payload, signal);
+                    return { ok: true, value: avatars && payload?.includeAvatars !== false ? await avatars.list(result) : result };
+                }
+                const result = await workbench.get(payload, signal);
+                return { ok: true, value: avatars ? await avatars.detail(result) : result };
             } catch (error) {
                 signal?.throwIfAborted();
                 return { ok: false, error: { code: error?.code || 'AGENT_WORKBENCH_UNAVAILABLE', message: error?.code ? error.message : 'Agent 工作台暂不可读取' } };

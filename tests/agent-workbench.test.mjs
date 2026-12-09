@@ -135,7 +135,7 @@ test('unified workbench joins exact cloud receipts and searches and filters befo
   assert.equal(localOnly.total, 1);
   assert.equal(localOnly.items[0].agent.metadata.id, otherLocalId);
   assert.equal(calls.receipts, 3);
-  assert.equal(calls.managed.length, 3);
+  assert.equal(calls.managed.length, 2);
   assert.equal(calls.managed.every(query => query.query === '' && query.preservePartial), true);
   assert.deepEqual(calls.cloud, []);
 });
@@ -168,7 +168,9 @@ test('unified inventory keeps the verified first Server page when a later page f
   const { agentCatalogPromise } = createAgentServices({
     storeDir,
     deployments: async () => ({ agents: { list: async () => ({ items: [], warnings: [] }) } }),
-    serverClientPromise: Promise.resolve({ listAgents: async ({ page }) => {
+    serverClientPromise: Promise.resolve({ listAgents: async ({ page, remoteOnly, managedRuntimeOnly }) => {
+      assert.equal(remoteOnly, true);
+      assert.equal(managedRuntimeOnly, true);
       if (page > 1) throw Error('later cloud page unavailable');
       return { items: [cloud], total: 2 };
     } }),

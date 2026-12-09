@@ -15,10 +15,12 @@ export function createAgentCatalog({ store, builds, deployments, managedAgents }
   async function inventory({ source = 'all', needle = '', includeDeploymentProjections = true, signal } = {}) {
     if (!['all', 'local', 'cloud'].includes(source)) throw Object.assign(new Error('Agent 来源无效'), { code: 'INVALID_QUERY' });
     const cloud = source === 'local' || !deployments || !includeDeploymentProjections ? { items: [], warnings: [] } : await deployments();
-    const managed = source === 'local' || !managedAgents ? { items: [], warnings: [] } : await managedAgents({
-      page: 1, pageSize: 100, query: needle, preservePartial: !includeDeploymentProjections, signal,
-    });
-    const local = source === 'cloud' ? [] : await (await store()).list();
+    const [managed, local] = await Promise.all([
+      source === 'local' || !managedAgents ? { items: [], warnings: [] } : managedAgents({
+        page: 1, pageSize: 100, query: needle, preservePartial: !includeDeploymentProjections, signal,
+      }),
+      source === 'cloud' ? [] : Promise.resolve().then(store).then(localStore => localStore.list()),
+    ]);
     const managedItems = (managed.items || []).filter(item => item.source === 'agentengine-managed-runtime'
       && item.managedRuntime === true && isManagedRuntimeType(item.spec?.runtime?.type));
     // A Studio deployment is also present in Server's Agent list. Prefer its
