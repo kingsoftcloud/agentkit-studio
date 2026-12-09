@@ -27,17 +27,36 @@ export async function verifyStudioClientPages(page) {
     await search.fill(`NO_AGENT_${suffix}`);
     await page.getByText(/^(没有匹配的 Agent|当前没有可显示的 Agent)$/).waitFor();
     const directory = page.locator('[data-studio-page-frame][data-studio-page="agents"]');
-    const height = await directory.evaluate(frame => {
-      const main = frame.querySelector('[data-studio-shell-main]');
-      const contentEnd = main.lastElementChild.getBoundingClientRect().bottom - frame.getBoundingClientRect().top;
-      return {
-        used: Math.ceil(contentEnd + parseFloat(getComputedStyle(main).paddingBottom)),
-        viewport: frame.clientHeight,
-        scrollable: frame.scrollHeight,
-      };
-    });
-    assert.ok(height.used <= height.viewport, 'the empty directory needs a viewport tall enough to fit its content');
-    assert.ok(height.scrollable <= height.viewport + 1, 'a directory that fits must not scroll');
+    const emptyAction = directory.locator('.studio-empty button');
+    await emptyAction.scrollIntoViewIfNeeded();
+    assert.ok(await emptyAction.evaluate(button => {
+      const action = button.getBoundingClientRect();
+      const frame = button.closest('[data-studio-page-frame]').getBoundingClientRect();
+      return action.top >= frame.top && action.bottom <= frame.bottom;
+    }), 'the empty-state action must be reachable with cloud status messages present or absent');
+
+    // A signed-out account can show a deployment warning even for local drafts.
+    // Check the same content in the default window and in a window tall enough to fit it.
+    const viewport = page.viewportSize();
+    const tallHeight = Math.max(900, viewport.height);
+    try {
+      for (const windowHeight of new Set([viewport.height, tallHeight])) {
+        await page.setViewportSize({ ...viewport, height: windowHeight });
+        const height = await directory.evaluate(frame => {
+          const main = frame.querySelector('[data-studio-shell-main]');
+          const contentEnd = main.lastElementChild.getBoundingClientRect().bottom - frame.getBoundingClientRect().top + frame.scrollTop;
+          return {
+            used: Math.ceil(contentEnd + parseFloat(getComputedStyle(main).paddingBottom)),
+            viewport: frame.clientHeight,
+            scrollable: frame.scrollHeight,
+          };
+        });
+        assert.ok(height.scrollable <= Math.max(height.viewport, height.used) + 1, 'scrolling must stop at the actual content');
+        if (windowHeight === tallHeight) assert.ok(height.used <= height.viewport, 'the empty directory must fit in the taller window');
+      }
+    } finally {
+      await page.setViewportSize(viewport);
+    }
     await search.fill('');
     checks.push({ name: 'short-agent-directory-has-no-vertical-overflow', passed: true });
 
