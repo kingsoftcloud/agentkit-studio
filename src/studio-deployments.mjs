@@ -640,6 +640,15 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     const [scope, records] = await Promise.all([workbenchScope(resolved), store.list()]);
     return records.filter(record => record.plan.credentialScope === scope).map(publicRecord);
   }
+  async function draftsWithoutActiveReceipts(localIds) {
+    const unlinked = new Set(localIds);
+    for (const { plan, state } of await store.list()) {
+      if (state === 'DELETED') continue;
+      if (!plan.agentId) return new Set();
+      unlinked.delete(plan.agentId);
+    }
+    return unlinked;
+  }
   function proveDraft(scope, candidate) {
     const proof = createHmac('sha256', previewKey).update(JSON.stringify([
       scope, candidate.source, candidate.manifestSha256, candidate.definition.metadata.id,
@@ -719,6 +728,6 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     owned, detail, prepare, create, rollouts, refresh, exclusive, describeCandidate, describeRunning });
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, remove, agents, get: async id => publicRecord(await owned(id)),
     ...publication,
-    workbenchReceipts, workbenchScope, draftRestoreSource, verify: verification.verify, verifications: verification.list,
+    workbenchReceipts, draftsWithoutActiveReceipts, workbenchScope, draftRestoreSource, verify: verification.verify, verifications: verification.list,
     list: async () => ({ items: (await store.list()).map(publicRecord) }) };
 }
