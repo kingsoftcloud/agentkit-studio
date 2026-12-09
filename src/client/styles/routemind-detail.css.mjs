@@ -26,6 +26,14 @@ export default String.raw`
   box-shadow: 0 8px 22px #3b487517;
 }
 .rm-note { color: var(--dsw-alias-label-secondary, #676767); margin: 14px 0 0; line-height: 1.6; }
+.rm-routing-settings { display: grid; justify-items: start; gap: 10px; margin-top: 22px; }
+.rm-routing-settings label { display: grid; gap: 6px; }
+.rm-routing-settings select, .rm-routing-settings button {
+  color: inherit; background: transparent; font: inherit; border: 1px solid currentColor;
+  border-radius: 6px; padding: 6px 10px;
+}
+.rm-routing-settings .rm-note { margin: 0; }
+.rm-routing-settings output:empty { display: none; }
 @container (max-width: 660px) {
   .rm-figure { grid-template-columns: 1fr; padding: 23px; gap: 19px; }
   .rm-illustration { max-width: 410px; justify-self: center; }

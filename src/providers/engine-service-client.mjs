@@ -60,7 +60,7 @@ export async function fetchEngineServiceView(endpoint, token, sha256, fetchImpl 
 
 /** Host-side network transport for agentkit.engine/v1. */
 export function connectEngineService({ endpoint, token, sessionId, runId, onApproveTool, onCallTool, onReadToolReceipt, onVerifyGoal,
-  onReadContext, onInvokeHook,
+  onReadContext, onInvokeHook, onRoutingAdvisor,
   requiredToolPolicy, requiredToolEffects, requireVerification = Boolean(onVerifyGoal), childRoles, observeOnly = false, runSignal, fetchImpl = fetch }) {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) throw new Error('engine_service_binding_invalid');
   const root = engineServiceEndpoint(endpoint, token) + '/v1/sessions/' + sessionId + '/';
@@ -74,6 +74,7 @@ export function connectEngineService({ endpoint, token, sessionId, runId, onAppr
       ...(onReadToolReceipt ? { toolReceipts: ENGINE_TOOL_RECEIPT } : {}),
       ...(onReadContext ? { context: ENGINE_CONTEXT } : {}),
       ...(onInvokeHook ? { hooks: ENGINE_HOOKS } : {}),
+      ...(onRoutingAdvisor ? { routingAdvisor: 'agentkit.engine-routing-advisor/v1' } : {}),
       ...(onVerifyGoal ? { verification: ENGINE_VERIFICATION } : {}) } };
   const requestPath = runId ? 'host-requests?' + new URLSearchParams({ runId, receiver: randomUUID() }) : 'host-requests';
   // One callback execution per frame for this attached Run. A transport
@@ -157,6 +158,7 @@ export function connectEngineService({ endpoint, token, sessionId, runId, onAppr
       if (onInvokeHook && result.capabilities?.hostHooks !== ENGINE_HOOKS)
         throw Object.assign(new Error('当前 Harness 服务不支持已配置的宿主 Hooks。'), { code: 'NATIVE_ENGINE_HOOKS_UNAVAILABLE' });
       if ((onCallTool || onReadToolReceipt || onVerifyGoal && verificationSupported || onReadContext || onInvokeHook
+        || onRoutingAdvisor && result.capabilities?.routingAdvisor === initialization.services.routingAdvisor
         || onApproveTool && result.capabilities?.approvals !== 'durable') && !poll)
         poll = pollHost().catch(() => { poll = undefined; });
       return result;
@@ -204,7 +206,8 @@ export function connectEngineService({ endpoint, token, sessionId, runId, onAppr
       catch { envelope.error = { code: -32603, message: 'Host verification unavailable' }; }
     } else {
       const callback = frame.method === 'host/readToolReceipt' ? onReadToolReceipt
-        : frame.method === 'host/readContext' ? onReadContext : frame.method === 'host/invokeHook' ? onInvokeHook : null;
+        : frame.method === 'host/readContext' ? onReadContext : frame.method === 'host/invokeHook' ? onInvokeHook
+        : frame.method === 'host/routingAdvisor' ? onRoutingAdvisor : null;
       if (!callback) return { ...envelope, error: { code: -32601, message: 'Unsupported host method' } };
       try {
         const expiresIn = frame.expiresAt - Date.now();

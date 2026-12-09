@@ -14,6 +14,7 @@ import { webSearchEndpoint } from './web-search-endpoint.mjs';
 
 const FIELDS = {
   webSearchBaseUrl: [],
+  routeMindBalancedProfileId: ['AGENTKIT_ROUTEMIND_BALANCED_PROFILE'],
   modelProvider: ['MODEL_PROVIDER'], modelName: ['OPENAI_MODEL_NAME', 'DEEPSEEK_MODEL_NAME'],
   modelBaseUrl: ['OPENAI_BASE_URL', 'OPENAI_API_BASE', 'DEEPSEEK_BASE_URL'],
   modelApiKey: ['AGENTKIT_MODEL_API_KEY', 'OPENAI_API_KEY', 'MODEL_AGENT_API_KEY', 'DEEPSEEK_API_KEY'],
@@ -214,6 +215,7 @@ export function createGlobalConfiguration({ env = process.env, home = homedir(),
       configurationSources: sources,
       configurationOwner: 'studio-node',
       webSearchBaseUrl: values.webSearchBaseUrl || '',
+      routeMindBalancedProfileId: values.routeMindBalancedProfileId || '',
     };
   }
   const listeners = new Set();

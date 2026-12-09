@@ -1751,3 +1751,118 @@ test('custom roles are bound to the authenticated engine session and require a c
     await assert.rejects(engine.initialize(), { code: 'NATIVE_ENGINE_CHILD_ROLES_UNAVAILABLE' });
   } finally { await engine.close(); }
 });
+
+test('RouteMind keeps the selected balanced endpoint for an existing native session', async t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'studio-routemind-session-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = join(root, 'workspace');
+  mkdirSync(cwd);
+  const profiles = [];
+  const route = { managed: true, workspaceRoot: cwd };
+  const starHarness = { enabled: true, routes: [route], route: path => path === cwd ? route : undefined,
+    async acquire(_workspace, profile) {
+      profiles.push(profile);
+      throw new Error('fixture observed the binding');
+    },
+  };
+  let active = true;
+  const runtime = createNativeEngineRuntime({ stateRoot: join(root, 'studio'), starHarness,
+    routeMindActive: () => active });
+  const profile = { id: 'routemind-auto:auto', provider: 'routemind-auto', modelName: 'auto',
+    baseUrl: 'http://127.0.0.1:12345/agentkit/models/bound/v1', protocol: 'openai-chat' };
+  const oldPath = '/agentkit/models/routemind-balanced%3Afirst%7Cep-first/v1';
+  const newPath = '/agentkit/models/routemind-balanced%3Asecond%7Cep-second/v1';
+  const start = (sessionId, balancedPath, balancedOutputTokens, messages = [], requestOutputTokens) => assert.rejects(collect(runtime.stream({
+    input: 'Read the current state.', cwd, sessionId, turnId: 'fixture', messages,
+    workspaceModelProfile: { ...profile, balancedPath, balancedOutputTokens, requestOutputTokens },
+  })), /fixture observed the binding/);
+  await start('existing', oldPath, 8192);
+  await start('existing', newPath, 12000, [{ role: 'user', content: 'Earlier turn' }]);
+  await start('new', newPath, 12000, [], 6000);
+  assert.deepEqual(profiles.map(entry => new URL(entry.baseUrl).pathname), [oldPath, oldPath, newPath]);
+  assert.deepEqual(profiles.map(entry => entry.maxOutputTokens), [8192, 8192, 12000]);
+  assert.deepEqual(profiles.map(entry => entry.requestOutputTokens), [undefined, undefined, 6000]);
+  const studioState = join(root, 'studio');
+  const previousBinding = readdirSync(studioState).map(dir => join(studioState, dir, 'routemind-balanced.json'))
+    .find(file => JSON.parse(readFileSync(file, 'utf8')).path === oldPath);
+  assert.ok(previousBinding);
+  writeFileSync(previousBinding, JSON.stringify(oldPath));
+  await start('existing', oldPath, 8192, [{ role: 'user', content: 'Earlier turn' }]);
+  assert.equal(new URL(profiles.at(-1).baseUrl).pathname, oldPath);
+  assert.equal(profiles.at(-1).maxOutputTokens, 8192);
+  active = false;
+  const sameSession = selected => collect(runtime.stream({ input: 'Continue.', cwd, sessionId: 'existing',
+    turnId: 'next', workspaceModelProfile: selected }));
+  await assert.rejects(sameSession(profile), { code: 'ROUTEMIND_DISABLED' });
+  for (const selected of [{ ...profile, modelName: 'glm-5.4' }, { ...profile, provider: 'custom' }]) {
+    await assert.rejects(sameSession(selected), /fixture observed the binding/);
+    assert.equal(profiles.at(-1).baseUrl, profile.baseUrl);
+  }
+});
+
+test('RouteMind takeover needs an explicit Auto selection and never follow a fixed model or the workspace default', async t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'studio-routemind-matrix-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = join(root, 'workspace');
+  mkdirSync(cwd);
+  const bound = [], services = [];
+  const route = { managed: true, workspaceRoot: cwd, modelSelection: { provider: HARNESS_SERVICE_MODEL_PROVIDER, model: 'workspace-default' } };
+  const starHarness = { enabled: true, routes: [route], route: path => path === cwd ? route : undefined,
+    // The worker handshake shows which host callbacks a Run was given.
+    async acquire(_workspace, profile) {
+      bound.push(profile);
+      return { release() {}, connection: { endpoint: 'http://127.0.0.1:1', token: 'fixture-token-0123456789abcdef',
+        fetchImpl: async (_url, options) => {
+          const request = JSON.parse(options.body);
+          if (request.method === 'initialize') services.push(request.params.services);
+          return Response.json({ jsonrpc: '2.0', id: request.id, error: { code: -32000, message: 'fixture stops after initialize' } });
+        } } };
+    },
+  };
+  let active = true;
+  let takeovers = 0;
+  const runtime = createNativeEngineRuntime({ stateRoot: join(root, 'studio'), starHarness, routeMindActive: () => active,
+    routingTakeover: () => { takeovers++; return async () => null; } });
+  const auto = { id: 'routemind-auto:auto', provider: 'routemind-auto', modelName: 'auto',
+    baseUrl: 'http://127.0.0.1:12345/agentkit/models/bound/v1', protocol: 'openai-chat',
+    balancedPath: '/agentkit/models/routemind-balanced%3Ap0%7Cep-1/v1', balancedOutputTokens: 8192 };
+  const fixed = { id: 'p1', provider: 'ksyun', modelName: 'glm-5.4', baseUrl: 'http://127.0.0.1:12345/agentkit/models/p1/v1',
+    apiKey: 'fixture', protocol: 'openai-chat', maxOutputTokens: 16_000 };
+  const turn = (sessionId, workspaceModelProfile) => assert.rejects(collect(runtime.stream({
+    input: 'Repair the declared file.', cwd, sessionId, turnId: 'fixture', workspaceModelProfile,
+  })), /fixture stops after initialize/);
+
+  // A fixed model stays itself whether RouteMind is active or not and whatever
+  // model the workspace would use by default.
+  for (const [state, workspaceDefault] of [[true, 'auto'], [false, 'auto'], [true, 'workspace-default']]) {
+    active = state;
+    route.modelSelection = { provider: HARNESS_SERVICE_MODEL_PROVIDER, model: workspaceDefault };
+    await turn('fixed-' + bound.length, fixed);
+    assert.equal(bound.at(-1).modelName, 'glm-5.4');
+    assert.equal(bound.at(-1).baseUrl, fixed.baseUrl);
+    assert.equal(bound.at(-1).maxOutputTokens, 16_000);
+    assert.equal(services.at(-1).routingAdvisor, undefined);
+  }
+  assert.equal(takeovers, 0);
+
+  // Auto without an active RouteMind is refused before anything is bound or asked.
+  active = false;
+  await assert.rejects(collect(runtime.stream({ input: 'Repair the declared file.', cwd, sessionId: 'auto-inactive',
+    turnId: 'fixture', workspaceModelProfile: auto })), { code: 'ROUTEMIND_DISABLED' });
+  assert.equal(bound.length, 3);
+  assert.equal(takeovers, 0);
+
+  // An explicit Auto selection uses the balanced endpoint and binds the takeover callback.
+  active = true;
+  route.modelSelection = { provider: HARNESS_SERVICE_MODEL_PROVIDER, model: 'workspace-default' };
+  await turn('auto-existing', { ...auto, balancedPath: undefined });
+  assert.equal(bound.at(-1).baseUrl, auto.baseUrl);
+  assert.equal(services.at(-1).routingAdvisor, undefined);
+  assert.equal(takeovers, 0);
+  await turn('auto', auto);
+  assert.equal(new URL(bound.at(-1).baseUrl).pathname, auto.balancedPath);
+  assert.equal(bound.at(-1).modelName, 'auto');
+  assert.equal(services.at(-1).routingAdvisor, 'agentkit.engine-routing-advisor/v1');
+  assert.equal(takeovers, 1);
+
+});

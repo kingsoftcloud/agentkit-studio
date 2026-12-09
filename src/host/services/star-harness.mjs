@@ -237,7 +237,7 @@ export function createStarHarnessManager({ root, env, externalRoutes, profile, s
         : automaticBinding(workspace);
       const profileKey = turnProfile && createHash('sha256').update(JSON.stringify([
         turnProfile.id, turnProfile.modelName, turnProfile.baseUrl, turnProfile.apiKey,
-        turnProfile.protocol, turnProfile.selectedReasoningEffort,
+        turnProfile.protocol, turnProfile.selectedReasoningEffort, turnProfile.maxOutputTokens, turnProfile.requestOutputTokens,
       ])).digest('hex');
       const binding = !turnProfile && leases.has(workspace) ? bindingFor(workspace) : turnProfile && base ? { ...base, automatic: false, turnProfile, profileKey,
         profileId: turnProfile.id, model: turnProfile.modelName, contextWindow: turnProfile.contextWindow,
