@@ -37,7 +37,7 @@ export function createAgentForm({
   function AgentCreatePage({ initialAgent = null, creationSeed = null, layout, onBack, onCreated, onSavedForDelivery, onReload, allowHarnessRuntime = false, oneClickPublication = false }) {
     const editing = Boolean(initialAgent);
     const cloudEditing = editing && ['agentengine-server', 'agentengine-managed-runtime'].includes(initialAgent?.source);
-    const workbenchForm = layout === 'workbench' && !cloudEditing;
+    const workbenchForm = layout === 'workbench';
     const canSaveForDelivery = !cloudEditing && (initialAgent?.metadata?.local === true || (!editing && oneClickPublication))
       && typeof onSavedForDelivery === 'function';
     const originalSpec = initialAgent?.spec || creationSeed?.spec || {};
@@ -230,7 +230,7 @@ export function createAgentForm({
     const canNext = creatableRuntime(form.runtime) && (!useKsxcEnvironment || hasKsxcInput) && (step === 0
       ? Boolean(form.name.trim())
       : cloudEditing || (catalogStatus === 'ready' && Boolean(selectedModel) && bindingReady));
-    const canSaveWorkbench = canNext && (editing || Boolean(form.prompt.trim())) && catalogStatus === 'ready' && Boolean(selectedModel);
+    const canSaveWorkbench = canNext && (cloudEditing || ((editing || Boolean(form.prompt.trim())) && catalogStatus === 'ready' && Boolean(selectedModel)));
     const showAdvanced = step => { setStep(step); if (workbenchForm) setAdvancedOpen(true); };
 
     const create = async (saveForDelivery = false) => {
@@ -254,7 +254,7 @@ export function createAgentForm({
       setSaving(true); setError(''); setConflict(false);
       const slug = form.id.trim();
       try {
-        const prompt = form.prompt.trim() || form.description.trim() || templates.find(item => item[0] === form.template)?.[3] || templates[0][3];
+        const prompt = cloudEditing ? form.prompt : form.prompt.trim() || form.description.trim() || templates.find(item => item[0] === form.template)?.[3] || templates[0][3];
         // The managed Harness executes through the local host process. Its
         // runtime admission contract requires this capability explicitly;
         // without it the build can succeed but conversation-surface must
@@ -269,8 +269,8 @@ export function createAgentForm({
         const [cpu, ratio] = deploymentSpec.split(':').map(Number);
         const spec = {
           ...originalSpec,
-          ...(workbenchForm ? { studioDeployment: { cpu, memoryGiB: cpu * ratio } } : {}),
-          description: form.description.trim() || '由 AgentKit Studio 本地创建',
+          ...(workbenchForm && !cloudEditing ? { studioDeployment: { cpu, memoryGiB: cpu * ratio } } : {}),
+          description: cloudEditing ? form.description.trim() : form.description.trim() || '由 AgentKit Studio 本地创建',
           runtime: form.runtime === 'ksxc' && !cloudEditing
             ? { type: 'ksxc', ...(useKsxcEnvironment ? { authMode: KSXC_ENV_AUTH } : {}) }
             : { ...originalSpec.runtime, type: form.runtime },
@@ -381,7 +381,7 @@ export function createAgentForm({
     const basicFields = h(Fragment, null,
       templateSource ? Note(null, `基于专家模板 ${creationSeed?.name || templateSource.id} · v${templateSource.version}，所有配置均可修改。`) : null,
       h('div', { className: 'af-grid-2' },
-        workbenchForm ? null : Field({ label: 'Agent ID' }, Input({ value: form.id, disabled: editing, maxLength: 128, onChange: e => update('id', e.target.value), placeholder: '留空自动生成' })),
+        workbenchForm && !editing ? null : Field({ label: 'Agent ID' }, Input({ value: form.id, disabled: editing, maxLength: 128, onChange: e => update('id', e.target.value), placeholder: '留空自动生成' })),
         Field({ label: '名称', 'data-required': workbenchForm || undefined }, Input({ value: form.name, onChange: e => update('name', e.target.value),
           placeholder: workbenchForm ? '请输入名称，最多 128 个字符' : '我的 Agent', maxLength: workbenchForm ? 128 : undefined, required: workbenchForm }))),
       h('div', { className: 'af-field' },
@@ -409,8 +409,8 @@ export function createAgentForm({
         }))),
       Field({ label: workbenchForm ? '描述' : '用途描述', className: workbenchForm ? 'ak-agent-form-description' : undefined },
         TextArea({ value: form.description, onChange: e => update('description', e.target.value), placeholder: '例如：企业知识库问答与资料检索', rows: 3,
-          maxLength: workbenchForm ? 200 : undefined }),
-        workbenchForm ? h('small', { className: 'ak-agent-form-count' }, `${form.description.length}/200`) : null));
+          maxLength: workbenchForm && !cloudEditing ? 200 : undefined }),
+        workbenchForm && !cloudEditing ? h('small', { className: 'ak-agent-form-count' }, `${form.description.length}/200`) : null));
     const authFields = h(Fragment, null,
       !cloudEditing && form.runtime === 'ksxc' && canConfigureKsxcEnvironment ? Section({ title: 'KSXC 认证' },
         Row({ title: '认证方式' }, Select({ 'aria-label': 'KSXC 认证方式', value: selectedKsxcAuth, onChange: event => {
@@ -428,8 +428,8 @@ export function createAgentForm({
     const promptFields = h(Fragment, null,
       Field({ label: workbenchForm ? '系统提示词' : cloudEditing ? '云端系统 Prompt' : '角色与系统 Prompt', 'data-required': workbenchForm && !editing || undefined },
         TextArea({ value: form.prompt, onChange: e => update('prompt', e.target.value), placeholder: '描述 Agent 的身份、边界和回答方式',
-          rows: workbenchForm ? 3 : 6, maxLength: workbenchForm && (originalSpec.instructions?.system?.length || 0) <= 1000 ? 1000 : undefined, required: workbenchForm && !editing }),
-        workbenchForm ? h('small', { className: 'ak-agent-form-count' }, `${form.prompt.length}/1000`) : null),
+          rows: workbenchForm ? 3 : 6, maxLength: workbenchForm && !cloudEditing && (originalSpec.instructions?.system?.length || 0) <= 1000 ? 1000 : undefined, required: workbenchForm && !editing }),
+        workbenchForm && !cloudEditing ? h('small', { className: 'ak-agent-form-count' }, `${form.prompt.length}/1000`) : null),
       !workbenchForm && !cloudEditing ? Field({ label: '任务说明（可选）' }, TextArea({ value: taskPrompt, onChange: event => setTaskPrompt(event.target.value), rows: 3 })) : null);
 
     const modelSource = resource => resource.contract?.provider === 'ksyun' ? STARFLOW_SOURCE
@@ -455,7 +455,7 @@ export function createAgentForm({
         ? h('option', { value: selectedModel }, `${selectedModel}（当前绑定，目录暂不可用）`) : null,
       options.map(resource => h('option', { key: resource.resourceId, value: resource.resourceId }, resource.displayName || resource.name || resource.resourceId)));
     const modelSection = h(Fragment, null,
-      cloudEditing ? Note({ role: 'status' }, '当前是云端 Agent。模型、MCP、本地 Skill 和 Tool 由 AgentEngine Runtime 自身管理；本页只保存知识库、记忆库和 Skill Center 这三类云端 ComponentConfig。') : null,
+      cloudEditing ? Note({ role: 'status' }, '保存后更新当前云端 Agent 的基本信息、系统提示词和平台资源绑定。') : null,
       !cloudEditing && form.runtime === 'ksxc' ? Row({ title: '企业模型目录', desc: useKsxcEnvironment ? '由 AgentEngine 使用输入的环境变量查询。' : '使用 Studio 设置中已连接的 WPS 企业账号。' },
         Button({ size: 'sm', onClick: useKsxcEnvironment ? loadKsxcEnvironment : () => refreshKsxc(value => value + 1) }, '刷新目录')) : null,
       !cloudEditing && form.runtime === 'codex' ? Note({ role: 'status' }, '可选 Codex 账户模型或已配置的网关模型；网关模型使用对应提供商的凭证和 API 设置。导出运行包时只支持网关模型。') : null,
@@ -490,7 +490,7 @@ export function createAgentForm({
           Collapsible({ summary: '添加', className: 'af-binding-picker' }, h('div', { className: 'af-choices' }, catalog.model.map(resource => CheckCard({ key: resource.resourceId, checked: selectedModels.includes(resource.resourceId), title: resource.displayName || resource.name || resource.resourceId,
           onChange: event => setSelectedModels(current => event.target.checked ? [...current, resource.resourceId] : current.filter(id => id !== resource.resourceId)) })))))) : null);
     const resourceSection = Section({ title: workbenchForm ? '能力与资源' : '能力' },
-      workbenchForm ? h('h4', { className: 'ak-agent-resource-heading' }, '本地资源与能力') : null,
+      workbenchForm && !cloudEditing ? h('h4', { className: 'ak-agent-resource-heading' }, '本地资源与能力') : null,
       !cloudEditing && form.runtime === 'dsh-native'
         ? Row({ title: '工具', desc: '使用 DSH Native 工具循环', help: 'DSH Native 使用自带的工具循环，无需绑定工具；MCP、Skill 和平台资源仍可按需绑定。' })
         : !cloudEditing && form.runtime === 'harness' ? FormSection({ title: '工具', help: NATIVE_TOOL_HELP, meta: `${selectedTools.length} 已选择` },
@@ -533,11 +533,11 @@ export function createAgentForm({
 
     if (workbenchForm) return h('div', { 'data-studio-agent-form': true, className: 'ak-agent-form-workbench' },
       h('header', { className: 'ak-agent-form-back' },
-        Button({ variant: 'ghost', 'aria-label': '返回 Agents', onClick: onBack }, agentIcon(h, 'back'), editing ? '编辑 Agent' : '新建 Agent')),
+        Button({ variant: 'ghost', 'aria-label': '返回 Agents', onClick: onBack }, agentIcon(h, 'back'), cloudEditing ? '编辑云端配置' : editing ? '编辑 Agent' : '新建 Agent')),
       Section({ title: '基本信息' }, basicFields, authFields),
       Section({ title: '提示词' }, promptFields, templateCards),
       modelSection,
-      Collapsible({ summary: h(Fragment, null, '高级设置（选填）', h('span', null, '能力与资源 / 云上部署')), className: 'af-details ak-agent-form-advanced',
+      cloudEditing ? resourceSection : Collapsible({ summary: h(Fragment, null, '高级设置（选填）', h('span', null, '能力与资源 / 云上部署')), className: 'af-details ak-agent-form-advanced',
         open: advancedOpen, onToggle: event => setAdvancedOpen(event.currentTarget.open) },
       advancedOpen ? h(Fragment, null, resourceSection,
         Section({ title: '云上部署' }, h('div', { className: 'af-grid-2' },
@@ -551,7 +551,7 @@ export function createAgentForm({
       error ? Note({ role: 'alert', tone: 'danger' }, error) : null,
       conflict && onReload ? Button({ disabled: saving, onClick: onReload }, '读取最新版本') : null,
       h('div', { className: 'af-footer' },
-        Button({ variant: 'primary', disabled: saving || !canSaveWorkbench, onClick: () => create() }, saving ? '保存中…' : '确定'),
+        Button({ variant: 'primary', disabled: saving || !canSaveWorkbench, onClick: () => create() }, saving ? '保存中…' : cloudEditing ? '保存云端配置' : '确定'),
         Button({ variant: 'outline', disabled: saving, onClick: onBack }, '取消'),
         canSaveForDelivery ? Button({ variant: 'outline', disabled: saving || !canSaveWorkbench, onClick: () => create(true) }, '保存并发布') : null));
     return h('div', { 'data-studio-agent-form': true },

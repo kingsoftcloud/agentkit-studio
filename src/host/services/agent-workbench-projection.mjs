@@ -4,7 +4,10 @@ import { isStudioRuntimeType } from '../../runtime-contract.mjs';
 
 const liveReceiptStates = new Set(['PROVISIONING', 'CONFIGURING', 'TOKEN_PENDING', 'STARTING', 'READY', 'AVAILABLE_UPDATING', 'UPDATING']);
 
-export const summarizeDeployment = ({ id, state, cloudAgentId, region, environment, revision }) => ({ id, state, cloudAgentId, region, environment, revision });
+export const summarizeDeployment = ({ id, state, cloudAgentId, region, environment, revision, deploymentType, cloudStatus, rollout }) => ({
+  id, state, cloudAgentId, region, environment, revision, ...(deploymentType ? { deploymentType } : {}), ...(cloudStatus ? { cloudStatus } : {}),
+  ...(rollout ? { rollout: { revision: rollout.revision, status: rollout.status } } : {}),
+});
 
 export function cloudSummary(agent) {
   const { id, name, revision, status, phase, createdAt, updatedAt, owner, ownerName } = agent.metadata;

@@ -217,13 +217,13 @@ export function createAgentEngineDeploymentClient(options) {
     createAgent: (payload, request) => action('CreateAgentProduct', payload, request),
     uploadCode: (payload, request) => action('UploadCode', payload, request),
     getUploadUrl: (filename, request) => action('GetPresignedUrl', { Filename: filename }, request),
-    forAgent(agentId) {
+    forAgent(agentId, fixedConfiguration) {
       if (typeof agentId !== 'string' || !/^ar-[A-Za-z0-9-]+$/.test(agentId)) {
         throw new AgentEngineError('INVALID_AGENT_ID', '部署需要有效的云端 AgentId');
       }
       const scoped = (name, payload = {}, request) => {
         if (payload.AgentId && payload.AgentId !== agentId) throw new AgentEngineError('DEPLOYMENT_AGENT_MISMATCH', '请求与部署记录的 AgentId 不一致');
-        return action(name, { ...payload, AgentId: agentId }, request);
+        return action(name, { ...payload, AgentId: agentId }, request, fixedConfiguration);
       };
       return {
         get: (payload, request) => scoped('GetAgent', payload, request),
@@ -345,7 +345,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     return { ...normalizeAgent(payload.draft || payload.agent || payload), requestId: String(response.headers.get('x-request-id') || '') };
   }
 
-  const action = (name, payload, options) => performAction(name, payload, options);
+  const action = (name, payload, options, fixedConfiguration) => performAction(name, payload, options, fixedConfiguration);
   async function performAction(name, payload = {}, { signal, apiVersion = API_VERSION, requestId = randomUUID(), templateEnvironment, preserveEnvelope = false, workbenchDetail = false } = {}, fixedConfiguration) {
     if (!/^[A-Z][A-Za-z0-9]+$/.test(name)) throw new AgentEngineError('INVALID_ACTION', '无效 Server Action');
     if (!allowedActions.has(name)) throw new AgentEngineError('ACTION_NOT_ALLOWED', `Studio 当前不开放 ${name}`);

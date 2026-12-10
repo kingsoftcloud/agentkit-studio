@@ -2,6 +2,7 @@ import { agentPublicationStatus, localPublicationStatus, workbenchUpdatedAt } fr
 import { createFormKit } from '../components/form-kit.mjs';
 import { agentIcon, createAgentTableControls } from '../components/agent-table.mjs';
 import { AGENT_DETAIL_EVENT, consumeAgentDetail, peekAgentDetail } from '../state/agent-detail-intent.mjs';
+import { deploymentWatchKey, followDeployments } from '../state/deployment.mjs';
 import { MANUAL_AGENT_CREATE_EVENT, consumeManualAgentCreate } from '../state/agent-create-intent.mjs';
 import { confirmAgentDeletion, createAgentWorkbenchPage } from './agent-workbench.mjs';
 
@@ -15,7 +16,7 @@ const cloudStates = {
   deleting: ['删除中', 'loading'], failed: ['发布失败', 'danger'], unknown: ['状态未知', 'neutral'],
 };
 const localStates = {
-  current: ['无未发布变更', 'neutral'], changed: ['有未发布变更', 'warn'], unknown: ['状态未知', 'neutral'], none: ['—', 'neutral'],
+  pending: ['发布待确认', 'loading'], current: ['无未发布变更', 'neutral'], changed: ['有未发布变更', 'warn'], unknown: ['状态未知', 'neutral'], none: ['—', 'neutral'],
 };
 
 export function createAgentPages({ ui, window = globalThis.window, hostRemote, actions }) {
@@ -27,6 +28,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
 
   function AgentWorkspace({ onNavigate, onOpenCatalog }) {
     const incoming = peekAgentDetail(window);
+    const submittedPublications = useRef(new Map()).current;
     const [view, setView] = useState(incoming ? 'detail' : 'list');
     const [created, setCreated] = useState(null);
     const [editingAgent, setEditingAgent] = useState(null);
@@ -78,7 +80,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
 
     return h('div', { 'data-agent-workspace-view': view },
       h('div', { hidden: view !== 'list' }, h(AgentsPage, {
-        created, visible: view === 'list',
+        created, visible: view === 'list', submittedPublications,
         onOpen: open,
         onEdit: agent => { setSelectedAgent(agent); edit(agentIdOf(agent)); },
         onDelete: deleteFromList,
@@ -104,7 +106,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         } : undefined,
       }) : null,
       view === 'edit' ? h(AgentEditPage, {
-        agentId: editingAgent, layout: 'workbench',
+        key: editingAgent, agentId: editingAgent, layout: 'workbench',
         onBack: returnFromEdit,
         onSaved: savedDraft,
         oneClickPublication,
@@ -114,7 +116,8 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         } : undefined,
       }) : null,
       selectedAgent ? h('div', { hidden: view !== 'detail' }, h(AgentWorkbenchPage, {
-        key: agentIdOf(selectedAgent), initialAgent: selectedAgent, refreshKey: detailRefresh, onBack: list, onEdit: edit, onEditManaged: edit, onNavigate,
+        key: agentIdOf(selectedAgent), initialAgent: selectedAgent, visible: view === 'detail', refreshKey: detailRefresh, onBack: list, onEdit: edit, onEditManaged: edit, onNavigate,
+        onPublicationStarted: (agentId, operationId) => submittedPublications.set(agentId, operationId),
         publishOnOpen, onPublishOnOpenConsumed: () => setPublishOnOpen(false),
         deliveryAfterSave,
         onDeliveryAfterSaveConsumed: consumed => setDeliveryAfterSave(pending => pending === consumed ? null : pending),
@@ -127,7 +130,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       })) : null);
   }
 
-  function AgentsPage({ created, visible = true, onOpen, onEdit, onDelete, onPublish, onSmartCreate, onManualCreate, onOpenTemplates, onOpenRuntime }) {
+  function AgentsPage({ created, visible = true, submittedPublications, onOpen, onEdit, onDelete, onPublish, onSmartCreate, onManualCreate, onOpenTemplates, onOpenRuntime }) {
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState('all');
     const [publication, setPublication] = useState('all');
@@ -175,6 +178,15 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       void load(Boolean(current));
       return () => active.current?.abort();
     }, [key, visible]);
+    const watchKey = deploymentWatchKey(rows.flatMap(row => row.deployments || []));
+    const watchCloud = rows.some(row => !row.deployments?.length && ['publishing', 'deleting'].includes(agentPublicationStatus(row)));
+    useEffect(() => {
+      if (!visible || !hostRemote.refreshDeployment) return;
+      return followDeployments(watchKey, { refresh: hostRemote.refreshDeployment, watchCloud,
+        submittedPublications, readPublications: hostRemote.agentPublications,
+        onFailure: item => setFeedback({ error: true, message: `${item.agentName || '智能体'}发布失败。${item.failure?.message || '请在发布记录中查看原因。'}` }),
+        document: window.document, reload: () => load(true) });
+    }, [key, visible, watchKey, watchCloud]);
     useEffect(() => {
       if (!visible) return;
       const changed = () => { void load(true); };
@@ -226,12 +238,14 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       const timestamp = workbenchUpdatedAt(row);
       const date = timestamp ? new Date(timestamp) : null;
       const editable = row.localAgent || (row.presence === 'cloud-only' && agent.managedRuntime && !agent.deployment?.id && status !== 'stale');
-      return h('tr', { key: id, role: 'row', 'data-studio-agent-row': id, onClick: () => onOpen(agent) },
+      const linked = (row.deployments || []).filter(record => record.state !== 'DELETED');
+      const selected = row.localAgent && linked.length === 1 ? { ...row.localAgent, deployment: { id: linked[0].id } } : agent;
+      return h('tr', { key: id, role: 'row', 'data-studio-agent-row': id, onClick: () => onOpen(selected) },
         h('td', { role: 'cell' }, h('div', { className: 'ak-agent-row-name' },
           h('div', { className: 'ak-agent-name-line' },
             h('button', { type: 'button', className: 'ak-agent-name', title: runtimeName ? `${displayId} · ${runtimeName}` : displayId,
-              'data-studio-agent-card': id, onClick: event => { event.stopPropagation(); onOpen(agent); } }, h('strong', null, metadata.name || id)),
-            editable && onEdit ? action('编辑智能体', () => onEdit(agent), !!deleting, 'edit') : null,
+              'data-studio-agent-card': id, onClick: event => { event.stopPropagation(); onOpen(selected); } }, h('strong', null, metadata.name || id)),
+            editable && onEdit ? action('编辑智能体', () => onEdit(selected), !!deleting, 'edit') : null,
             action('复制 Agent 名称', () => copy(metadata.name || id), false, 'copy')),
           h('div', { className: 'ak-agent-name-line' }, h('span', { className: 'ak-agent-byline', title: displayId }, displayId),
             action('复制 Agent ID', () => copy(displayId), false, 'copy')))),
@@ -242,9 +256,9 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         h('td', { role: 'cell', className: 'ak-agent-updated' }, h('span', { className: 'ak-agent-mobile-label', 'aria-hidden': true }, '最近更新'),
           date ? h('time', { dateTime: date.toISOString(), title: date.toLocaleString('zh-CN') }, listDateFormat.format(date)) : '—'),
         h('td', { role: 'cell' }, h('div', { className: 'ak-agent-row-actions' },
-          editable && onEdit ? action('编辑', () => onEdit(agent), !!deleting) : null,
+          editable && onEdit ? action('编辑', () => onEdit(selected), !!deleting) : null,
           editable && onDelete ? action('删除', () => remove(row), !!deleting) : null,
-          row.localAgent && onPublish ? action('发布云端', () => onPublish(agent), !!deleting || ['publishing', 'deleting'].includes(publicationState)) : null,
+          row.localAgent && onPublish ? action('发布云端', () => onPublish(selected), !!deleting || localState === 'pending' || ['publishing', 'deleting'].includes(publicationState)) : null,
           !editable ? '—' : null)));
     };
     const skeletons = [0, 1, 2].map(row => h('tr', { key: row, 'aria-hidden': true }, columns.map(column => h('td', { key: column }, h('span', { className: 'ak-agent-skeleton' })))));

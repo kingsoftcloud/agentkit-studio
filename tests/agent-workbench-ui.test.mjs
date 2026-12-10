@@ -108,6 +108,24 @@ test('cloud workbench reconciles a managed rollback after leaving the deployment
   assert.equal(ui.button('对话 · 云端 Agent').props.disabled, false);
 });
 
+test('the workbench follows the first deployment to readiness without manually reopening details', async () => {
+  let target = { ...targetA, deploymentType: 'ManagedRuntime', state: 'PROVISIONING' };
+  const refreshed = [];
+  const ui = harness(local, async () => ({
+    localAgent: local, cloudAgent: cloud(target), cloudStatus: 'available', selectedDeploymentId: target.id, deployments: [target],
+  }), {}, { refreshDeployment: async id => {
+    refreshed.push(id);
+    target = { ...target, state: 'READY' };
+    return target;
+  } });
+  await ui.settle();
+  ui.changeView('cloud');
+  await new Promise(resolve => setImmediate(resolve));
+  await ui.settle();
+  assert.deepEqual(refreshed, [target.id]);
+  assert.ok(ui.text('云端已发布'));
+});
+
 test('local workbench routes draft editing, chat, deployment and observation through the same Agent', async () => {
   const ui = harness(local, async () => ({ localAgent: local, deployments: [], cloudStatus: 'not-linked' }));
   await ui.settle();

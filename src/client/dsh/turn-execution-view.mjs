@@ -2,17 +2,14 @@ import { normalizeFailureStage, traceIdentifier, TURN_EXECUTION_EVENT } from '..
 import { createRunFailureDetails } from '../components/run-failure-details.mjs';
 
 const KIND = 'agentkit-turn-execution';
-const locations = { local: '本机', cloud: '云端', none: '待确认' };
-const outcomes = { completed: '已完成', failed: '失败', canceled: '已取消' };
 
 function receipt(event) {
   if (event?.type !== TURN_EXECUTION_EVENT || event.ignorable !== true || !Number.isSafeInteger(event.seq)) return null;
   const data = event.data || {};
-  if (!traceIdentifier(data.traceId) || !traceIdentifier(data.runId) || !Object.hasOwn(locations, data.executionLocation)
-    || !Object.hasOwn(outcomes, data.status)) return null;
-  return { traceId: data.traceId, sessionId: traceIdentifier(data.sessionId), runId: data.runId, executionLocation: data.executionLocation, status: data.status,
-    requestId: traceIdentifier(data.requestId), failureStage: normalizeFailureStage(data.failureStage),
-    errorCode: traceIdentifier(data.errorCode) };
+  if (data.status !== 'failed' || !traceIdentifier(data.traceId) || !traceIdentifier(data.runId)) return null;
+  const requestId = traceIdentifier(data.requestId), errorCode = traceIdentifier(data.errorCode);
+  const failureStage = normalizeFailureStage(data.failureStage);
+  return requestId || errorCode || failureStage ? { traceId: data.traceId, requestId, errorCode, failureStage } : null;
 }
 
 export const turnExecutionDefinition = {
@@ -33,11 +30,9 @@ export function mountTurnExecutionView(ctx, React) {
   const FailureDetails = createRunFailureDetails({ React });
   function View({ node }) {
     const data = node.data;
-    return h('div', { className: 'ak-turn-execution', 'data-studio-turn-execution': data.executionLocation,
-      'data-session-id': data.sessionId, 'data-run-id': data.runId, 'data-run-status': data.status, 'data-trace-id': data.traceId },
-      h('span', null, `执行位置 · ${locations[data.executionLocation]} · ${outcomes[data.status]}`),
+    return h('div', { className: 'ak-turn-execution' },
       data.errorCode ? h('code', null, data.errorCode) : null,
-      data.status === 'failed' ? h(FailureDetails, { requestId: data.requestId, failureStage: data.failureStage }) : null);
+      h(FailureDetails, { requestId: data.requestId, failureStage: data.failureStage }));
   }
   const dispose = ctx.uiConversation.events.register(turnExecutionDefinition);
   const renderer = ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({ name: 'conversation.chat.node', key: KIND }, View));
