@@ -70,21 +70,22 @@ The DSH base pin. Raw commit SHAs and digests are internal, so this page shows p
 
 ## `cordis.patch.yml`
 
-11 named entries and 1 insert blocks. `disabled: true` turns an official module off; `false` keeps it.
+12 named entries and 1 insert blocks. `disabled: true` turns an official module off; `false` keeps it.
 
 | Entry | disabled | Package | config | Location |
 | --- | --- | --- | --- | --- |
 | `ui-settings-account` | `true` | — | — | `cordis.patch.yml:2` |
-| `ui-settings-models` | `true` | — | — | `cordis.patch.yml:7` |
-| `ui-settings-general` | — | `@deepseek-ai/dsh-client-ui-settings-general` | `welcomeNoticeVersion=2026-08-13.1` | `cordis.patch.yml:12` |
-| `ui-sidebar-browser` | `false` | — | — | `cordis.patch.yml:19` |
-| `ui-brand-official` | `true` | — | — | `cordis.patch.yml:24` |
-| `time-context` | `false` | — | — | `cordis.patch.yml:27` |
-| `schedule` | `false` | — | — | `cordis.patch.yml:30` |
-| `ui-schedule` | `false` | — | — | `cordis.patch.yml:33` |
-| `ui-agent-preset` | `false` | — | — | `cordis.patch.yml:41` |
-| `agent-preset-registry` | — | — | `default=standard` | `cordis.patch.yml:46` |
-| `ui-model-selection` | `false` | — | — | `cordis.patch.yml:51` |
+| `ui-settings-models` | `false` | — | `credentialOnboarding=false` | `cordis.patch.yml:7` |
+| `llm-pi-ai` | — | `DeepSeek V4.1 Flash 1017` | `displayName=金山云模型服务` · `baseURL=https://kspmas.ksyun.com/v1` · `api=openai-completions` · `apiKeyEnv=AGENTKIT_KSYUN_MODEL_API_KEY` · `supportsDeveloperRole=false` · `supportsStore=false` · `contextWindow=1048576` · `maxTokens=393216` · `input=[text, image]` | `cordis.patch.yml:12` |
+| `ui-settings-general` | — | `@deepseek-ai/dsh-client-ui-settings-general` | `welcomeNoticeVersion=2026-09-28.1` | `cordis.patch.yml:30` |
+| `ui-sidebar-browser` | `false` | — | — | `cordis.patch.yml:37` |
+| `ui-brand-official` | `true` | — | — | `cordis.patch.yml:42` |
+| `time-context` | `false` | — | — | `cordis.patch.yml:45` |
+| `schedule` | `false` | — | — | `cordis.patch.yml:48` |
+| `ui-schedule` | `false` | — | — | `cordis.patch.yml:51` |
+| `ui-agent-preset` | `false` | — | — | `cordis.patch.yml:59` |
+| `agent-preset-registry` | — | — | `default=standard` | `cordis.patch.yml:64` |
+| `ui-model-selection` | `false` | — | — | `cordis.patch.yml:69` |
 
 ## Version and compatibility
 

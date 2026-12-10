@@ -291,7 +291,7 @@ for (;;) {
 | `SERVER_INVALID_RESPONSE` | 响应体不是合法 JSON | 检查网关/代理是否改写了响应 | `src/server-client.mjs:418` |
 | `SERVER_RATE_LIMITED` | 上游返回 429 | 退避后重试；流式请求同样受限 | `src/server-client.mjs:434` |
 | `ACTION_NOT_ALLOWED` | 该 Action 不在 `SERVER_ACTIONS` 白名单里 | Studio 不开放这个 Action，换受支持的动作 | `src/server-client.mjs:348` |
-| `CLOUD_CREDENTIALS_MISSING` | KOP 路由需要 AK/SK 但没配置 | 设置 → 模型与凭证 → 云端配置 | `src/server-client.mjs:375` |
+| `CLOUD_CREDENTIALS_MISSING` | KOP 路由需要 AK/SK 但没配置 | 设置 → 云端凭证 | `src/server-client.mjs:375` |
 | `CLOUD_SUBACCOUNT_REQUIRED` | 创建类 Action 用了主账号 AK/SK | 改用已核验的子账号 AK/SK | `src/server-client.mjs:357` |
 | `REQUEST_CANCELLED` | 调用方 AbortSignal 已触发 | 这不是失败，按取消处理 | `src/server-client.mjs:404` |
 | `SKILL_SERVICE_FAILED` | Skill Service 返回非 0/200 | 同上：读 `RequestId` 定位 | `src/server-client.mjs:492` |

@@ -58,6 +58,7 @@ export async function describeGlobalModelCredential({ configuration, credentials
   const values = resolved?.values || {};
   const profiles = Array.isArray(values.modelProfiles) ? values.modelProfiles : [];
   const names = [...new Set([
+    ...(values.nativeModelCredentialNames || []),
     ...profiles.map(profile => String(profile?.credentialName || '').trim()),
     reference, 'OPENAI_API_KEY', 'MODEL_AGENT_API_KEY', 'DEEPSEEK_API_KEY',
   ].filter(Boolean))];

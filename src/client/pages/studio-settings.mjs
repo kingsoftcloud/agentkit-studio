@@ -169,7 +169,7 @@ export function createStudioSettingsSection({
         h('button', { type: 'button', onClick: checkDesktopUpdate, disabled: !desktopUpdates || ['checking', 'downloading', 'verifying', 'installing'].includes(desktopUpdate.phase), style: buttonStyle() }, updateButtonLabel))),
     desktopTelemetry && h(PrivacySettings, { bridge: desktopTelemetry }),
     h('div', { className: 'agentkit-guide-entry' },
-      h('p', { className: 'agentkit-form-note' }, '模型配置在「模型与凭证」中。首次使用可打开配置引导。'),
+      h('p', { className: 'agentkit-form-note' }, '可在「模型」中管理供应商和模型。首次使用可打开配置引导。'),
       h('button', { type: 'button', onClick: () => window.dispatchEvent(new CustomEvent('agentkit-studio:credential-onboarding')), style: { ...buttonStyle(), marginTop: '12px' } }, '重新打开凭证引导')));
   }
   return StudioSettingsSection;

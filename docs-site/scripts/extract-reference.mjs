@@ -1231,7 +1231,7 @@ const AGENT_ENGINE_ERRORS = [
   ["SERVER_INVALID_RESPONSE", "src/server-client.mjs:418", "响应体不是合法 JSON", "The response body is not valid JSON", "检查网关/代理是否改写了响应", "Check whether a gateway or proxy rewrote the response"],
   ["SERVER_RATE_LIMITED", "src/server-client.mjs:434", "上游返回 429", "The upstream returned 429", "退避后重试；流式请求同样受限", "Back off and retry; streaming requests are limited too"],
   ["ACTION_NOT_ALLOWED", "src/server-client.mjs:348", "该 Action 不在 `SERVER_ACTIONS` 白名单里", "The Action is not in the `SERVER_ACTIONS` allowlist", "Studio 不开放这个 Action，换受支持的动作", "Studio does not expose this Action; use a supported one"],
-  ["CLOUD_CREDENTIALS_MISSING", "src/server-client.mjs:375", "KOP 路由需要 AK/SK 但没配置", "The KOP route needs AK/SK and none is configured", "设置 → 模型与凭证 → 云端配置", "Settings → Models & credentials → cloud credentials"],
+  ["CLOUD_CREDENTIALS_MISSING", "src/server-client.mjs:375", "KOP 路由需要 AK/SK 但没配置", "The KOP route needs AK/SK and none is configured", "设置 → 云端凭证", "Settings → Cloud credentials"],
   ["CLOUD_SUBACCOUNT_REQUIRED", "src/server-client.mjs:357", "创建类 Action 用了主账号 AK/SK", "A create Action used a root-account AK/SK", "改用已核验的子账号 AK/SK", "Use a verified sub-account AK/SK"],
   ["REQUEST_CANCELLED", "src/server-client.mjs:404", "调用方 AbortSignal 已触发", "The caller's AbortSignal fired", "这不是失败，按取消处理", "Not a failure — treat it as a cancellation"],
   ["SKILL_SERVICE_FAILED", "src/server-client.mjs:492", "Skill Service 返回非 0/200", "The Skill Service returned a Code other than 0/200", "同上：读 `RequestId` 定位", "As above: use `RequestId` to locate it"],

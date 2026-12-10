@@ -1,7 +1,9 @@
+export const DEFAULT_KSYUN_BASE_URL = 'https://kspmas.ksyun.com/v1';
+
 /** Complete an OpenAI-compatible base URL without discarding a custom gateway prefix. */
 export function normalizeModelEndpoint(value, provider = 'custom') {
   let input = String(value || '').trim();
-  if (!input) return provider === 'ksyun' ? 'http://kspmas.ksyun.com/v1' : provider === 'openai' ? 'https://api.openai.com/v1' : '';
+  if (!input) return provider === 'ksyun' ? DEFAULT_KSYUN_BASE_URL : provider === 'openai' ? 'https://api.openai.com/v1' : '';
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(input)) {
     input = (/^(localhost|127\.\d+\.\d+\.\d+|\[::1\])(?::\d+)?(?:\/|$)/i.test(input) ? 'http://' : 'https://') + input;
   }

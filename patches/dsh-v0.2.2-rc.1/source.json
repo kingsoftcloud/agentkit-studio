@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "exportFormat": 1,
   "baseCommit": "66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db",
-  "headCommit": "ecc29c97ecb492e859a0e3f18be856566cb8237c",
+  "headCommit": "5e70a2e2bec69a2dd68a838fa2a31a9660358c2b",
   "branchRef": "refs/heads/codex/studio-dsh-v0.2.2-rc.1",
-  "tree": "ffc7cdf4f28fc50f0fa9fc56b1ffc70348317578",
-  "sourceSha256": "da4bfb40695a6f04821c3a9a58791b7051538c685df196e6f3f580c1e1af3d9e",
+  "tree": "de7d95ea43daae7adcd5b415ffe11c1722958dea",
+  "sourceSha256": "800837bf04ff6f8581067a5698ae0161daafd6d0916abb1b9b5be688a225cf34",
   "bundle": {
     "file": "../../host-source/dsh-v0.2.2-rc.1/maintenance.bundle",
-    "sha256": "97e2ba8798c08c4df9cabec27dc341d592e71e2bdee4edd091e8318e2702a2b1"
+    "sha256": "1b1ef2a681d98a8148659fd1054ec7deb08f48fb3b0184715f17a4b78e714db7"
   },
   "commits": [
     {
@@ -436,6 +436,12 @@
       "file": "102-share-host-scope-in-profiles.patch",
       "commit": "ecc29c97ecb492e859a0e3f18be856566cb8237c",
       "sha256": "dfcbb75952236b4e425baf3a1f0b02f4a3804fe0eb0dbde8348cfe9a40e9ea91"
+    },
+    {
+      "id": "103",
+      "file": "103-studio-model-preset-discovery.patch",
+      "commit": "5e70a2e2bec69a2dd68a838fa2a31a9660358c2b",
+      "sha256": "f6266baca301f521e10eab139ccee2c6327a7647432a196ea4d8b1c9c261de89"
     }
   ]
 }

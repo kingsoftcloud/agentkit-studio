@@ -8,10 +8,10 @@ import { modelScores, priceText } from '../../model-cards.mjs';
 import { profileKey } from './model-settings-profiles.mjs';
 import { catalogItems, createModelCatalogPicker, matchingModels } from './model-settings-catalog-picker.mjs';
 
-export function useModelSettingsCards({ useState, useEffect, hostRemote, window }) {
+export function useModelSettingsCards({ useState, useEffect, hostRemote, window, enabled = true }) {
   const [routeMindCards, setRouteMindCards] = useState(null);
   useEffect(() => {
-    if (typeof hostRemote.modelCards !== 'function') return;
+    if (!enabled || typeof hostRemote.modelCards !== 'function') return;
     let revision = 0;
     const refresh = () => {
       const current = ++revision;
@@ -27,7 +27,7 @@ export function useModelSettingsCards({ useState, useEffect, hostRemote, window 
       window.removeEventListener('agentkit-studio:routemind-changed', refresh);
       window.removeEventListener('agentkit-studio:model-credential-changed', refresh);
     };
-  }, []);
+  }, [enabled]);
   return {
     cardForProfile: profile => routeMindCards?.cardsByProvider?.[dshModelRoute(profile)]?.[profile.modelName]
       ?? (routeMindCards ? { scores: routeMindCards.sharedScores?.[profile.modelName] ?? modelScores(profile.modelName) } : null),
