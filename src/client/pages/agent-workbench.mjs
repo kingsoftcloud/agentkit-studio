@@ -3,10 +3,11 @@ import { isManagedRuntimeType } from '../../runtime-types.mjs';
 import { agentIcon } from '../components/agent-table.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { refreshIcon } from '../components/refresh-icon.mjs';
-import { deploymentEnvironmentLabel, deploymentLocationLabel } from '../state/deployment.mjs';
+import { deploymentEnvironmentLabel, deploymentLocationLabel, deploymentWatchKey, followDeployments } from '../state/deployment.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
 import { createAgentBuildComparison } from './agent-build-comparison.mjs';
 import { createAgentPublication } from './agent-publication.mjs';
+import { createAgentPodLogs } from './agent-pod-logs.mjs';
 import { DEPLOYMENT_STORAGE } from './delivery.mjs';
 import { createCloudAgentVersions } from './cloud-agent-versions.mjs';
 import { createCloudDraftRestore } from './cloud-draft-restore.mjs';
@@ -30,7 +31,7 @@ const cloudBadges = {
   deleting: ['云端删除中', 'loading'], failed: ['云端发布失败', 'danger'], unknown: ['云端状态未知', 'neutral'],
 };
 const localBadges = {
-  current: ['本地已发布', 'ok'], changed: ['本地有未发布变更', 'warn'], unknown: ['本地发布状态未知', 'neutral'], none: ['无本地草稿', 'neutral'],
+  pending: ['本地版本待确认', 'loading'], current: ['本地已发布', 'ok'], changed: ['本地有未发布变更', 'warn'], unknown: ['本地发布状态未知', 'neutral'], none: ['无本地草稿', 'neutral'],
 };
 
 const agentId = agent => agent?.metadata?.id || agent?.id || '';
@@ -52,6 +53,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
   const CloudAgentVersions = createCloudAgentVersions({ ui, hostRemote });
   const CloudDraftRestore = createCloudDraftRestore({ ui, hostRemote });
   const CloudSessionTurns = createCloudSessionTurns({ ui, hostRemote });
+  const AgentPodLogs = createAgentPodLogs({ ui, hostRemote });
   const { PublishConfirm, PublicationPanel } = createAgentPublication({ ui, hostRemote });
   const oneClick = Boolean(hostRemote.preparePublication && hostRemote.publishAgent && hostRemote.agentPublications);
   const deliveryIntents = new Map();
@@ -114,7 +116,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
   }
 
   function AgentWorkbenchPage({ initialAgent, refreshKey, onBack, onEdit, onEditManaged, onDeleteLocal, onDeleteManaged, onRestored,
-    deliveryAfterSave, onDeliveryAfterSaveConsumed, publishOnOpen, onPublishOnOpenConsumed, initialTab }) {
+    deliveryAfterSave, onDeliveryAfterSaveConsumed, onPublicationStarted, publishOnOpen, onPublishOnOpenConsumed, initialTab, visible = true }) {
     const id = agentId(initialAgent);
     const initialCloud = !initialAgent?.metadata?.local;
     const [view, setView] = useState(initialCloud ? 'cloud' : 'local');
@@ -195,31 +197,20 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const revision = local?.metadata?.revision;
     const reviewedBuildId = currentBuild?.id;
     const currentIntent = deliveryIntent?.guided?.revision === revision ? deliveryIntent : null;
+    const requireTargetSelection = detail?.cloudStatus !== 'not-linked' || Boolean(local?.metadata?.restoreSource?.cloudAgentId);
     const localDelivery = useMemo(() => ({
-      tab: 'delivery', agentId: localId, section: 'build', ...(currentIntent || {}),
-    }), [localId, currentIntent]);
+      tab: 'delivery', agentId: localId, section: 'build', ...(requireTargetSelection ? { requireTargetSelection } : {}), ...(selectedId ? { deploymentId: selectedId } : {}), ...(currentIntent || {}),
+    }), [localId, selectedId, currentIntent, requireTargetSelection]);
     const targetId = target?.id;
-    const pendingManagedRollout = target?.deploymentType === 'ManagedRuntime'
-      && ['UPDATING', 'UPDATE_UNKNOWN'].includes(target.state);
+    const watchKey = deploymentWatchKey(targets);
+    const pendingManagedRollout = target?.deploymentType === 'ManagedRuntime' && !['READY', 'AVAILABLE_UPDATING'].includes(target.state);
     const canChat = verified && (view === 'local' ? localId : cloudId && !pendingManagedRollout && cloud?.deployment?.available !== false);
-    const showingDeploymentRecords = tab === 'versions' && versionTab === 'deployments';
+    const watchCloud = verified && cloud && !targets.length && ['publishing', 'deleting'].includes(agentPublicationStatus({ cloudAgent: cloud }));
     useEffect(() => {
-      if (view !== 'cloud' || !targetId || !pendingManagedRollout || showingDeploymentRecords || !hostRemote.refreshDeployment) return;
-      let stopped = false, timer;
-      const poll = async () => {
-        if (!window?.document?.hidden) {
-          const refreshed = await hostRemote.refreshDeployment(targetId).catch(() => null);
-          if (stopped) return;
-          if (refreshed && !['UPDATING', 'UPDATE_UNKNOWN'].includes(refreshed.state)) {
-            setRetry(value => value + 1);
-            return;
-          }
-        }
-        timer = setTimeout(poll, 5000);
-      };
-      void poll();
-      return () => { stopped = true; clearTimeout(timer); };
-    }, [view, targetId, pendingManagedRollout, showingDeploymentRecords]);
+      if (!visible || !verified || !hostRemote.refreshDeployment) return;
+      return followDeployments(watchKey, { refresh: hostRemote.refreshDeployment, document: window?.document,
+        watchCloud, reload: () => setRetry(value => value + 1) });
+    }, [visible, verified, watchKey, watchCloud, selection]);
     const ownerId = target?.agentId;
     const deployedBuildId = target?.buildId;
     const scopedRollback = rollbackRequest?.deploymentId === targetId && rollbackRequest?.cloudAgentId === cloudId ? rollbackRequest : null;
@@ -292,6 +283,10 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     };
     const prepareDelivery = () => {
       if (pending || error || !Number.isSafeInteger(revision)) return;
+      if (!deliveryTargets.length && (detail?.cloudStatus !== 'not-linked' || targets.length || local?.metadata?.restoreSource?.cloudAgentId)) {
+        setActionError('当前无法确认原部署目标，请核对账号、区域和部署记录后再发布。');
+        return;
+      }
       if (oneClick) {
         const deploymentId = deliveryTargets.some(item => item.id === selectedId) ? selectedId
           : deliveryTargets.length === 1 ? deliveryTargets[0].id : deliveryTargets.length ? '' : null;
@@ -328,6 +323,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     }, [publishOnOpen, pending, localId, error, revision]);
     const deliveryLabel = oneClick ? '发布至云端' : currentIntent ? '继续交付' : reviewedBuildId ? '部署到云端' : '构建并部署';
     const publicationStarted = id => {
+      onPublicationStarted?.(localId, id);
       setPublicationId(id);
       setDeliveryReview(null);
       setView('local');
@@ -444,10 +440,13 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     } else if (tab === 'automation') {
       body = cloudId ? h(AutomationPage, { key: cloudId, agent: cloud, embedded: true }) : cloudEmpty;
     } else if (tab === 'cloud-run') {
-      body = !cloudId ? cloudEmpty : showCloudSessionTurns ? h('div', { className: 'ak-workbench-subview' },
-        h(StudioSubnav, { variant: 'segmented', items: runTabs, value: runTab, onChange: setRunTab, ariaLabel: '云端运行记录来源' }),
-        runTab === 'sessions' ? h(CloudSessionTurns, { key: cloudId, agentId: cloudId }) : h(ObservabilityPage, { focus: cloudRun, embedded: true }))
-        : h(ObservabilityPage, { focus: cloudRun, embedded: true });
+      const items = [...(showCloudSessionTurns ? runTabs : runTabs.slice(1)),
+        ...(hostRemote.runtimeLogs && (cloud?.managedRuntime || target?.deploymentType === 'ManagedRuntime') ? [{ id: 'logs', label: 'Pod 日志' }] : [])];
+      const activeRunTab = items.some(item => item.id === runTab) ? runTab : items[0].id;
+      body = !cloudId ? cloudEmpty : h('div', { className: 'ak-workbench-subview' },
+        items.length > 1 ? h(StudioSubnav, { variant: 'segmented', items, value: activeRunTab, onChange: setRunTab, ariaLabel: '云端运行记录来源' }) : null,
+        activeRunTab === 'sessions' ? h(CloudSessionTurns, { key: cloudId, agentId: cloudId })
+          : activeRunTab === 'logs' ? visible && h(AgentPodLogs, { key: cloudId, agentId: cloudId }) : h(ObservabilityPage, { focus: cloudRun, embedded: true }));
     } else if (tab === 'versions') {
       let content = cloudEmpty;
       if (cloudId && versionTab === 'platform') {

@@ -37,7 +37,7 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       }
       if (current.plan.revision === revision) throw portableError('PUBLICATION_VERSION_UNCHANGED', '当前草稿版本已在所选实例运行');
       const remote = await detail(record);
-      if (remote.Basic.Status !== 'RUNNING' || !(remote.Basic.ReadyReplicas > 0)) {
+      if (remote.Basic.Status !== 'RUNNING' || (current.plan.deploymentType !== 'ManagedRuntime' && !(remote.Basic.ReadyReplicas > 0))) {
         throw portableError('PUBLICATION_TARGET_NOT_READY', '所选云端实例尚未就绪');
       }
       cloudAgentId = record.cloudAgentId;
@@ -53,8 +53,11 @@ export function createDeploymentPublications({ localStore, store, operations, bu
         ...(await describeRunning(current, remote, signal)),
       };
     } else {
-      const related = (await store.list()).filter(row => row.plan.agentId === agentId && row.plan.credentialScope === scope);
-      if (related.some(retained)) throw portableError('PUBLICATION_TARGET_REQUIRED', '已有云端实例或待核对的部署，请选择原目标');
+      const previous = (await store.list()).filter(row => row.plan.agentId === agentId);
+      const related = previous.filter(row => row.plan.credentialScope === scope);
+      if (previous.some(retained) || local.metadata.restoreSource?.cloudAgentId) {
+        throw portableError('PUBLICATION_TARGET_REQUIRED', '此草稿已有部署或云端来源，请在原账号和区域核对更新目标。');
+      }
       // Two windows confirming the first deployment share the same durable
       // creation claim. A definitively retired receipt opens a new claim.
       createKey = `publication-create-${sha256(JSON.stringify([scope, agentId, related.map(row => row.id).sort()]))}`;

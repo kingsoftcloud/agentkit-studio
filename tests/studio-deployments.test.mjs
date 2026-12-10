@@ -1212,7 +1212,7 @@ test('Studio creates and updates KSXC using canonical manifest receipts, without
   delete f.remote.Network;
   delete f.remote.QuickAccess;
   f.remote.DeploymentState.ObservedVersionId = 'stale-version';
-  assert.equal((await f.service.refresh(creation.id)).status, 'STARTING');
+  assert.equal((await f.service.refresh(creation.id)).status, 'READY', 'RUNNING is authoritative even while version confirmation is pending');
   f.remote.DeploymentState.ObservedVersionId = f.remote.DeploymentState.DesiredVersionId;
   const ready = await f.service.refresh(creation.id);
   assert.equal(ready.status, 'READY', JSON.stringify(ready.failure));
@@ -1398,7 +1398,7 @@ test('managed Native update keeps its instance, uses exact version CAS and waits
   assert.equal(ready.cloudAgentId, f.remote.Basic.AgentId);
   assert.equal(ready.buildId, built.id);
   assert.equal(ready.rollout.status, 'SUCCEEDED');
-  assert.equal(ready.tokenBound, true);
+  assert.equal(ready.tokenBound, false, 'platform status does not authenticate the runtime endpoint');
   assert.equal((await f.service.applyUpdate(request)).state, 'READY');
   assert.equal(f.calls.filter(([action]) => action === 'update').length, 1);
   const [visible] = await f.service.workbenchReceipts();
@@ -1519,4 +1519,63 @@ test('a scope drift names the field that changed', async t => {
     assert.match(error.message, /存储桶（private-test → another-bucket）/);
     return true;
   });
+});
+
+test('managed lifecycle reads use only the control plane and distinguish RUNNING from confirmation of a version', async t => {
+  for (const runtime of ['dsh-native', 'codex', 'ksxc']) {
+    const f = await fixture(t, { runtime, deploymentType: 'ManagedRuntime', versionedManaged: true });
+    let endpointReads = 0;
+    const service = createStudioDeployments({ ...f.options, fetchImpl: async () => {
+      endpointReads++;
+      throw new TypeError('runtime is unreachable from this desktop');
+    } });
+    const checked = await service.prepare(f.input);
+    const receipt = await service.create({ ...f.request, previewId: checked.previewId });
+    await f.settled();
+    f.remote.Basic.Status = 'CREATING';
+    assert.equal((await service.refresh(receipt.id)).state, 'STARTING');
+    f.remote.Basic.Status = 'RUNNING';
+    delete f.remote.Basic.ReadyReplicas;
+    f.remote.DeploymentState.Ready = false;
+    assert.equal((await service.refresh(receipt.id)).state, 'READY');
+    assert.equal(endpointReads, 0, runtime);
+    f.remote.DeploymentState.Ready = true;
+    f.remote.Basic.ReadyReplicas = 1;
+    assert.equal((await service.refresh(receipt.id)).platformVersionId, 'v1');
+    assert.equal(endpointReads, 0, runtime);
+  }
+});
+
+test('a cloud-derived draft without a verified update target cannot silently publish a new instance', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const { agentId } = f.input;
+  const localStore = { get: async () => ({ metadata: { id: agentId, revision: 2, local: true, restoreSource: { cloudAgentId: 'ar-existing' } },
+    spec: { runtime: { type: 'dsh-native' } } }) };
+  const service = createStudioDeployments({ ...f.options, localStore });
+  await assert.rejects(service.preparePublication({ agentId, revision: 2 }), { code: 'PUBLICATION_TARGET_REQUIRED' });
+  assert.equal(f.calls.filter(([action]) => action === 'create').length, 0);
+});
+
+test('the Pod log route accepts a cloud-only managed Agent and binds stdout to an instance name in the current account', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const id = 'ar-cloud-test';
+  const queries = [];
+  let reportedId = id;
+  const client = { ...f.options.client, forAgent(agentId, scope) {
+    assert.equal(agentId, id);
+    assert.ok(scope.values);
+    return {
+      get: async () => ({ data: { Basic: { AgentId: id }, Deployment: { DeploymentType: 'ManagedRuntime', RuntimeConfig: { Name: 'dsh-native' } } } }),
+      instances: async () => ({ data: { AgentId: reportedId, Total: 1, Instances: [{ InstanceId: 'instance-uuid', InstanceName: id + '-0' }] } }),
+      logs: async query => { queries.push(query); return { data: { AgentId: id, Instance: id + '-0', Total: 1, Logs: ['ready'] } }; },
+    };
+  } };
+  const service = createStudioDeployments({ ...f.options, client });
+  const routes = createDeploymentRoutes({ deployments: async () => service });
+  assert.deepEqual((await routes('deployments/runtimeLogs', { agentId: id, instance: id + '-0' })).value.lines, ['ready']);
+  assert.equal(queries[0].Instance, id + '-0');
+  assert.equal((await service.runtimeLogs({ agentId: id, instance: 'instance-uuid' })).unavailable, true);
+  reportedId = 'ar-another';
+  await assert.rejects(service.runtimeLogs({ agentId: id }), { code: 'DEPLOYMENT_LOGS_UNAVAILABLE' });
+  assert.equal(queries.length, 1);
 });

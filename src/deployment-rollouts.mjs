@@ -25,7 +25,7 @@ function managedEnvironmentPatch(current, upsert) {
 }
 
 export function createDeploymentRollouts({ store, owned, detail, images, assemble, portableBundles, models, adapters,
-  credentials, configuration, env, client, operations, fetchImpl, storageFactory, credentialScope, exclusive, failure, endpointFor, probeAccess }) {
+  credentials, configuration, env, client, operations, fetchImpl, storageFactory, credentialScope, exclusive, failure, endpointFor }) {
   async function archive(plan) {
     const zip = Buffer.from((await portableBundles.download(plan.agentId, plan.buildId, plan.bundleId)).base64, 'base64');
     if (sha256(zip) !== plan.bundleSha256) throw portableError('DEPLOYMENT_BUNDLE_MISMATCH', '历史冻结包已变化，请核对后重试');
@@ -80,7 +80,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       }
       throw error;
     }
-    if (remote.Basic.Status !== 'RUNNING' || !(remote.Basic.ReadyReplicas > 0)) throw portableError('DEPLOYMENT_UPDATE_UNAVAILABLE', '云端实例当前不允许更新');
+    if (remote.Basic.Status !== 'RUNNING' || (!declarative && !(remote.Basic.ReadyReplicas > 0))) throw portableError('DEPLOYMENT_UPDATE_UNAVAILABLE', '云端实例当前不允许更新');
     if (declarative && managedDeclaration(remote).runtime.StudioBundleArtifact) throw unsupportedBundle();
     const base = declarative ? observedManagedDeployment(remote) : null;
     if (declarative && !base) throw portableError('DEPLOYMENT_UPDATE_UNAVAILABLE', '云端当前运行版本尚未核对，暂不能升级或回滚');
@@ -178,7 +178,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
           await store.update(id, { state: 'DELETED', failure: null, lastCheckedAt: new Date().toISOString() });
           return;
         }
-        if (remote.Basic.Status !== 'RUNNING' || !(remote.Basic.ReadyReplicas > 0)) {
+        if (remote.Basic.Status !== 'RUNNING' || (rollout.plan.deploymentType !== 'ManagedRuntime' && !(remote.Basic.ReadyReplicas > 0))) {
           throw portableError('DEPLOYMENT_UPDATE_UNAVAILABLE', '实例尚未就绪');
         }
         if (rollout.plan.deploymentType === 'ManagedRuntime') {
@@ -302,14 +302,10 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       const receipt = readyManagedDeployment(remote, rollout.plan), ksxc = rollout.plan.runtime === 'ksxc';
       if (receipt && receipt.platformVersionId !== rollout.previousVersion
         && (rollout.targetVersion ? receipt.platformVersionId === rollout.targetVersion : ksxc)
-        && remote.Basic.Status === 'RUNNING' && common.readyReplicas > 0) {
-        const tokenBound = !ksxc && endpoint && typeof token === 'string' && token.length >= 24 && !token.includes('*')
-          && Boolean((await probeAccess(endpoint, token).catch(() => null))?.ready);
-        if (ksxc || tokenBound) {
-          const version = { id: rollout.id, plan: rollout.plan, source: null, completedAt: new Date().toISOString(), ...receipt };
-          return store.update(record.id, { ...common, state: 'READY', activeVersion: version,
-            versions: [...deploymentVersions(record), version], rollout: { ...rollout, status: 'SUCCEEDED' }, endpoint, tokenBound });
-        }
+        && remote.Basic.Status === 'RUNNING') {
+        const version = { id: rollout.id, plan: rollout.plan, source: null, completedAt: new Date().toISOString(), ...receipt };
+        return store.update(record.id, { ...common, state: 'READY', activeVersion: version,
+          versions: [...deploymentVersions(record), version], rollout: { ...rollout, status: 'SUCCEEDED' }, endpoint, tokenBound: false });
       }
       return store.update(record.id, { ...common, state: rollout.status === 'UNKNOWN' ? 'UPDATE_UNKNOWN' : 'UPDATING', tokenBound: false });
     }

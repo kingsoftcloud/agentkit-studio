@@ -66,7 +66,7 @@ status: new
 <Step>
 ### 确认升级
 
-点 **确认升级当前实例**。提交后实例状态变成 `UPDATING`（文案「切换版本 · 等待入口确认」），rollout 依次经过：
+点 **确认升级当前实例**。提交后实例状态变成 `UPDATING`（文案「切换版本 · 等待目标版本确认」），rollout 依次经过：
 
 | rollout 状态 | 含义 |
 | --- | --- |
@@ -74,7 +74,7 @@ status: new
 | `UPLOADING` | 正在上传新的冻结运行包 |
 | `APPLYING` | 正在提交云端容器配置（镜像 + 环境变量补丁）|
 | `UNKNOWN` | 提交过程中断，结果待核对 |
-| `SUCCEEDED` | 入口版本已确认，实例回到 `READY` |
+| `SUCCEEDED` | 平台已确认目标版本，实例回到 `READY` |
 | `FAILED` | 未提交成功，实例转到 `ACTION_REQUIRED` |
 
 展开记录行能看到一行摘要，例如「升级到 Revision 7 · 等待目标版本生效」。
@@ -103,7 +103,7 @@ status: new
 
 - 用 **开始对话** 开一个**新会话**。旧会话仍可只读查看，但会因冻结版本不同而拒绝继续（`DEPLOYMENT_SESSION_VERSION_CHANGED`）。
 - 如果实例停在 `TOKEN_PENDING` 且访问令牌没有绑上，用 **修复访问配置** 重写令牌。
-- 如果实例卡在 `UPDATE_UNKNOWN`，点 **刷新状态** 触发版本探测；探测通过会自动落到 `READY`。
+- 如果实例卡在 `UPDATE_UNKNOWN`，点 **刷新状态** 重新核对平台版本，目标版本生效后会显示 `READY`。
 
 </Step>
 

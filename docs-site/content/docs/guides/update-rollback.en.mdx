@@ -66,7 +66,7 @@ The warning lines say two things: **no conversation during the switch**, and **s
 <Step>
 ### Confirm the upgrade
 
-Choose **Confirm upgrading the current instance**. The instance state becomes `UPDATING` ("Switching version · waiting for endpoint confirmation") and the rollout runs through:
+Choose **Confirm upgrading the current instance**. The instance state becomes `UPDATING` ("Switching version · awaiting the target version") and the rollout runs through:
 
 | Rollout status | Meaning |
 | --- | --- |
@@ -103,7 +103,7 @@ Once the switch completes:
 
 - Use **Start conversation** to open a **new session**. The old session remains readable, but refuses to continue because its frozen version differs (`DEPLOYMENT_SESSION_VERSION_CHANGED`).
 - If the instance sits at `TOKEN_PENDING` with no bound access token, use **Repair access configuration** to rewrite it.
-- If the instance is stuck at `UPDATE_UNKNOWN`, choose **Refresh status** to trigger version probing; a passing probe settles it on `READY`.
+- If the instance is stuck at `UPDATE_UNKNOWN`, choose **Refresh status** to check the platform version. The record moves to `READY` once the target version takes effect.
 
 </Step>
 

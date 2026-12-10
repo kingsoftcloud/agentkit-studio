@@ -86,11 +86,11 @@ Source: `src/studio-deployments.mjs:268-430`, `src/client/state/deployment.mjs:1
 | `PROVISIONING` | Provisioning instance | Instance or token not ready yet | Wait; a long stay means the key is not ready | Yes |
 | `CONFIGURING` | Configuring access token | Writing the API key into `AGENTKIT_RUNTIME_TOKEN` | Wait | Yes |
 | `TOKEN_PENDING` | Waiting for the token to take effect | Token written, probe not passing | Wait; a long stay means the env var is masked | Yes |
-| `STARTING` | Starting | Instance running, but `/health` or the protocol probe has not passed | Wait; on repeated failure read the operations log | Yes |
-| `UPDATING` | Switching version, waiting for the entry point | Platform rolling a version | Wait for the entry point to recover | Yes |
+| `STARTING` | Starting | The platform has not reported the instance as running | Wait and check the Pod logs if startup fails | Yes |
+| `UPDATING` | Switching version, awaiting the target version | Platform rolling a version | Wait for the target version to take effect | Yes |
 | `UPDATE_UNKNOWN` | Update result unverified | Update interrupted | Verify the cloud version, then decide whether to retry | Yes |
-| `READY` | Ready | Health, protocol probe and version all pass | Use it normally | No |
-| `AVAILABLE_UPDATING` | Entry point available, platform updating | Entry point up, rollout still in progress | Usable, but avoid hard dependencies | Yes |
+| `READY` | Ready | The platform reports `RUNNING` | Use it normally | No |
+| `AVAILABLE_UPDATING` | Instance available, platform updating | Platform reports available replicas during rollout | Usable, but avoid hard dependencies | Yes |
 | `ACTION_REQUIRED` | Action required | Storage verification and similar need a human | Read `failure.code`, fix, retry | Yes |
 | `FAILED` | Failed | The cloud reported a definite failure | Read `failure`, fix, redeploy | No |
 | `DELETING` | Deleting | Deletion in flight | Wait | Yes |

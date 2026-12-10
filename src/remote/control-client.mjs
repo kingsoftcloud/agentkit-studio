@@ -284,16 +284,12 @@ export function createProductClient(connection, { window = globalThis.window } =
         },
         agent: id => directServer()
             ? (async () => {
-                // Local agents (conversation-created) live in the plugin store;
-                // cloud agents come from GetAgent. Reading order: local, cloud.
-                try {
+                if (String(id).startsWith('ar-local-')) {
                     const local = await studioBridgeOperation('agents/local-get', { agentId: id });
-                    if (local) {
-                        const builds = await studioBridgeOperation('builds/list', { agentId: id });
-                        return { ...local, builds: Array.isArray(builds?.items) ? builds.items : [] };
-                    }
+                    if (local?.metadata?.id !== id) throw new Error('当前工作区找不到所选草稿。');
+                    const builds = await studioBridgeOperation('builds/list', { agentId: id });
+                    return { ...local, builds: Array.isArray(builds?.items) ? builds.items : [] };
                 }
-                catch { /* fall through to the cloud read */ }
                 const detail = await serverAction('GetAgent', { AgentId: id });
                 try {
                     const local = await studioBridgeOperation('builds/list', { agentId: id });
@@ -359,10 +355,11 @@ export function createProductClient(connection, { window = globalThis.window } =
         preparePublication: (payload, signal) => studioBridgeOperation('deployments/preparePublication', payload, signal),
         publishAgent: payload => studioBridgeOperation('deployments/publish', payload),
         agentPublications: (agentId, signal, limit) => studioBridgeOperation('deployments/publications', { agentId, limit }, signal),
-        refreshDeployment: deploymentId => studioBridgeOperation('deployments/refresh', { deploymentId }),
+        refreshDeployment: (deploymentId, signal) => studioBridgeOperation('deployments/refresh', { deploymentId }, signal),
         repairDeploymentAccess: deploymentId => studioBridgeOperation('deployments/repairAccess', { deploymentId }),
         reconcileDeployment: deploymentId => studioBridgeOperation('deployments/reconcile', { deploymentId }),
         deploymentLogs: (deploymentId, signal) => studioBridgeOperation('deployments/logs', { deploymentId }, signal),
+        runtimeLogs: (agentId, instance, signal) => studioBridgeOperation('deployments/runtimeLogs', { agentId, instance }, signal),
         removeDeployment: deploymentId => studioBridgeOperation('deployments/remove', { deploymentId }),
         createDeployment: (buildId, payload, idempotencyKey) => directServer() ? studioBridgeOperation('deployments/create', { ...payload, buildId, idempotencyKey }) : request('/api/v1/builds/' + encodeURIComponent(buildId) + '/deployments', {
             method: 'POST',
