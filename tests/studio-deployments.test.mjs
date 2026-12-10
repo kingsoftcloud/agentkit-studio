@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStudioBuild } from '../src/studio-build.mjs';
 import { submitAgentBuild } from '../src/build-operation.mjs';
+import { createAgentCatalog } from '../src/agent-catalog.mjs';
 import { createAgentStore } from '../src/agent-store.mjs';
 import { createPortableBundles, verifyPortableBundle } from '../src/portable-bundle.mjs';
 import { createOperationManager } from '../src/studio-operations.mjs';
@@ -403,7 +404,16 @@ test('a fresh workspace can generate a Native draft from the running cloud manif
   await f.settled();
   const service = createStudioDeployments({ ...f.options, storeDir: join(f.root, 'fresh-deployments'), build: null });
   const store = createAgentStore({ storeDir: join(f.root, 'fresh-agents') });
-  const routes = createAgentRoutes({ agentStorePromise: Promise.resolve(store), deployments: async () => service });
+  const cloud = { metadata: { id: f.remote.Basic.AgentId, name: f.remote.Basic.Name, status: 'RUNNING' },
+    spec: { runtime: { type: 'dsh-native' } }, managedRuntime: true, source: 'agentengine-managed-runtime' };
+  const catalog = createAgentCatalog({ store: async () => store, managedAgents: async () => ({ items: [cloud] }) });
+  const routes = createAgentRoutes({ agentStorePromise: Promise.resolve(store), deployments: async () => service,
+    configurationPromise: Promise.resolve(f.options.configuration), agentCatalogPromise: Promise.resolve(catalog),
+    studioBuildPromise: Promise.resolve({ build: f.options.build }), serverClientPromise: Promise.resolve({ getAgent: async () => cloud }) });
+  const query = { source: 'all', preferCached: true };
+  const detailQuery = { agentId: cloud.metadata.id, preferCached: true };
+  assert.equal((await routes('agents/workbench-list', query)).value.items[0].presence, 'cloud-only');
+  assert.equal((await routes('agents/workbench', detailQuery)).value.localAgent, null);
   const scope = { cloudAgentId: f.remote.Basic.AgentId, deploymentId: null };
   const manifest = f.remote.Deployment.ManagedRuntimeConfig.Manifest;
   delete f.remote.Deployment.ManagedRuntimeConfig.Manifest;
@@ -461,6 +471,17 @@ test('a fresh workspace can generate a Native draft from the running cloud manif
   assert.equal(frozen.metadata.revision, 2);
   assert.equal(frozen.spec.instructions.system, saved.spec.instructions.system);
   assert.equal((await routes('agents/restore-preview', scope)).error.code, 'AGENT_RESTORE_DRAFT_EXISTS');
+  const linked = await routes('agents/workbench-list', query);
+  assert.deepEqual(linked.value.items.map(row => row.presence), ['linked']);
+  assert.equal((await routes('agents/workbench', detailQuery)).value.localAgent.metadata.revision, 2);
+  assert.equal((await routes('agents/local-delete', { agentId: saved.metadata.id })).ok, true);
+  assert.deepEqual((await routes('agents/workbench-list', query)).value.items.map(row => row.presence), ['cloud-only']);
+  assert.equal((await routes('agents/workbench', detailQuery)).value.localAgent, null);
+  const nextPreview = await routes('agents/restore-preview', scope);
+  const restored = await routes('agents/restore-local', { ...scope, proof: nextPreview.value.proof });
+  assert.equal(restored.value.localAgentId, saved.metadata.id);
+  assert.equal((await routes('agents/workbench', detailQuery)).value.localAgent.metadata.name, saved.metadata.name);
+  assert.deepEqual((await routes('agents/workbench-list', query)).value.items.map(row => row.presence), ['linked']);
   assert.deepEqual(f.calls.filter(([action]) => action !== 'health').map(([action]) => action), ['create']);
 });
 

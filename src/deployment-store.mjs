@@ -7,6 +7,7 @@ import { sha256, portableError } from './portable-resources.mjs';
 const valid = id => /^dep_[a-f0-9]{32}$/.test(id || '');
 const validVerification = id => /^verify_[a-f0-9]{32}$/.test(id || '');
 export const deploymentIdForRequest = key => `dep_${sha256(key).slice(0, 32)}`;
+export const credentialScope = values => sha256(JSON.stringify([values.cloudServerUrl || 'https://aicp.api.ksyun.com', values.cloudRegion || 'cn-beijing-6', values.cloudCustomSource || '', values.cloudAccessKey]));
 const withoutCredentials = ({ managedEnvironment, ...plan }) => plan;
 const intentFingerprint = ({ resourceCounts, ...plan }) => sha256(JSON.stringify(plan));
 

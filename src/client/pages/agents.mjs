@@ -16,7 +16,7 @@ const cloudStates = {
   deleting: ['删除中', 'loading'], failed: ['发布失败', 'danger'], unknown: ['状态未知', 'neutral'],
 };
 const localStates = {
-  pending: ['发布待确认', 'loading'], current: ['无未发布变更', 'neutral'], changed: ['有未发布变更', 'warn'], unknown: ['状态未知', 'neutral'], none: ['—', 'neutral'],
+  imported: ['已从云端导入', 'neutral'], pending: ['发布待确认', 'loading'], current: ['无未发布变更', 'neutral'], changed: ['有未发布变更', 'warn'], unknown: ['状态未知', 'neutral'], none: ['—', 'neutral'],
 };
 
 export function createAgentPages({ ui, window = globalThis.window, hostRemote, actions }) {

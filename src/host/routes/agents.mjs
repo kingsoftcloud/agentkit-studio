@@ -26,6 +26,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
             if (!commit) return { ok: true, value: { ...source, localAgentId, agentName, proof } };
             if (proof !== payload.proof) return sourceChanged();
             const record = await store.restoreDraft(candidate, { signal });
+            workbench.invalidate();
             return { ok: true, value: { localAgentId, cloudAgentId: source.cloudAgentId, deploymentId: source.deploymentId, revision: record.metadata.revision } };
         } catch (error) {
             signal?.throwIfAborted();
@@ -56,6 +57,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                 if (!record)
                     return { ok: false, error: { code: 'AGENT_NOT_FOUND', message: '本地 Agent 不存在', details: {} } };
                 await store.remove(String(payload.agentId));
+                workbench.invalidate();
                 ksxcAuthDrafts?.delete(record.metadata.id);
                 return { ok: true, value: { agentId: String(payload.agentId), deleted: true } };
             }
@@ -89,6 +91,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                         spec: payload?.spec || {},
                         bindings: payload?.bindings || payload?.spec?.bindings || {},
                     }, { ksxcCatalog: catalog });
+                    workbench.invalidate();
                     if (usesEnvironment) ksxcAuthDrafts?.set(record.metadata.id, environment);
                     return { ok: true, value: { ...record, builds: [] } };
                 }
@@ -99,6 +102,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                     spec: payload?.spec, bindings: payload?.bindings,
                     ...(payload?.expectedRevision === undefined ? {} : { expectedRevision: payload.expectedRevision }),
                 }, { assertCurrent: () => !signal?.aborted });
+                workbench.invalidate();
                 if (usesEnvironment) ksxcAuthDrafts?.set(id, environment);
                 else if (record.spec?.runtime?.authMode !== KSXC_ENV_AUTH) ksxcAuthDrafts?.delete(id);
                 return { ok: true, value: { ...record, builds: [] } };
@@ -120,6 +124,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
             });
             await (await deploymentClientPromise).checkDeploymentPermission('update', agentId, { signal });
             await serverClient.action('UpdateAgent', update, { signal });
+            workbench.invalidate();
             try {
                 return { ok: true, value: await serverClient.getAgent(agentId, { signal }) };
             }
@@ -148,6 +153,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                 if (payload && (payload.Deleted === false || payload.deleted === false)) {
                     return { ok: false, error: { code: 'MANAGED_RUNTIME_DELETE_UNCONFIRMED', message: '云端未确认删除托管 Runtime，请刷新云端列表核对', details: { agentId } } };
                 }
+                workbench.invalidate();
                 return { ok: true, value: { agentId, deleted: true, result: payload } };
             }
             catch (error) {

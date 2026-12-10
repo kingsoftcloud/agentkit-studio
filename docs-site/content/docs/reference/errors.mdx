@@ -29,13 +29,13 @@ description: "229 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 | 错误码 | 源码 | 用户动作 |
 | --- | --- | --- |
-| `AGENT_NOT_FOUND` | `src/host/routes/agents.mjs:57` | 确认 Agent 是否已被删除，或在当前工作区重新创建 |
-| `INVALID_AGENT_ID` | `src/host/routes/agents.mjs:114` | 检查 `agentId` 是否为空或含非法字符 |
+| `AGENT_NOT_FOUND` | `src/host/routes/agents.mjs:58` | 确认 Agent 是否已被删除，或在当前工作区重新创建 |
+| `INVALID_AGENT_ID` | `src/host/routes/agents.mjs:118` | 检查 `agentId` 是否为空或含非法字符 |
 | `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:77` | 到设置里补该模型 profile 的 API Key |
 | `MODEL_NOT_FOUND` | `src/model-service.mjs:65` | 刷新模型目录；自建端点检查 `OPENAI_BASE_URL` |
 | `MODEL_URL_INVALID` | `src/model-service.mjs:41` | 端点必须是 `http(s)://` 绝对地址 |
 | `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:465` | 先配置云端凭证与控制面地址 |
-| `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:196` | 该执行模式被策略拒绝，改申请更低档 |
+| `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:202` | 该执行模式被策略拒绝，改申请更低档 |
 | `MCP_NOT_FOUND` | `src/mcp-probes.mjs:21` | 确认 MCP Server 仍在资源列表里 |
 | `MCP_CONFIGURATION_REQUIRED` | `src/template-resource-library.mjs:39` | 补齐 MCP 连接配置（命令或 URL） |
 | `SKILL_MANIFEST_MISSING` | `src/skill-files.mjs:35` | 检查 Skill 包是否含 `SKILL.md` |
@@ -45,7 +45,7 @@ description: "229 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `TEAM_TEMPLATE_INVALID` | `src/team-template-audit.mjs:53` | 检查 `kind`、`id`、`version` 与必填文本 |
 | `TEAM_TEMPLATE_ROLE_INVALID` | `src/team-template-contract.mjs:58` | `roles[0].name` 必须是 `lead`，角色名不可重复 |
 | `TEAM_RUNTIME_UNAVAILABLE` | `src/studio-team-runtime.mjs:105` | 角色运行时只能选 `dsh-native` 或 `harness` |
-| `DEPLOYMENT_CREATE_INTERRUPTED` | `src/studio-deployments.mjs:457` | 先对账云端状态，再决定重试 |
+| `DEPLOYMENT_CREATE_INTERRUPTED` | `src/studio-deployments.mjs:456` | 先对账云端状态，再决定重试 |
 | `DEPLOYMENT_UPDATE_INTERRUPTED` | `src/deployment-rollouts.mjs:305` | 同上；不要连续重试更新 |
 | `SESSION_NOT_FOUND` | `src/host/routes/sessions.mjs:27` | 确认 `sessionId` 属于当前 Host |
 | `SESSION_ID_INVALID` | `src/prompt-prediction/host.mjs:197` | `sessionId` 不能为空 |

@@ -14,7 +14,7 @@ Studio 按《端云协同-平台改造接口设计》接入托管 Agent 的发�
 
 列表／详情使用 `Source=console|studio` 表示 Agent 创建来源，单次发布使用 `ReleaseSource`。Studio 从 `GetAgent.Deployment.Storage` 和顶层 `Network` 展示当前配置；历史版本的规格、构建状态及摘要取自所选版本。当前运行版本由 `GetAgent.DeploymentState` 回读。回滚继续按 `CanRollback`、`ExpectedVersionId`、已关联的部署回执和当前运行版本校验。
 
-`ListInstances` 按 Agent 返回 `InstanceId`、`InstanceName`、`Version`、`CreatedAt`。`GetAgentLogs` 支持按实例名及毫秒时间窗查询。发布详情中的「查看当前 Pod 日志」进入当前实例日志。展示历史发布日志还需要发布与旧 Pod 的关联、实际启动时间及日志保留期。
+`ListInstances` 按 Agent 返回 `InstanceId`、`InstanceName`、`Version`、`CreatedAt`。`GetAgentLogs` 支持按实例名及毫秒时间窗查询。已关联的智能体详情头部和「云端 Agent → 云端运行 → Pod 日志」都可以进入当前实例日志。展示历史发布日志还需要发布与旧 Pod 的关联、实际启动时间及日志保留期。
 
 ### 联调验收
 
@@ -84,6 +84,8 @@ Studio Host 使用当前 AK/SK 对实际部署 Action 签名。首次发布检�
 
 - Studio 的云端新建及生命周期验收覆盖 `ManagedRuntime`。本地 Agent 草稿通过现有发布流程创建或更新云端实例。
 - 无本地部署回执时，DSH、Codex 和 KSXC 可从已就绪的云端版本生成草稿。Studio 从 `GetAgent` 核对 `DeploymentState.Ready`、相同的 `DesiredVersionId` 和 `ObservedVersionId`，并校验 `RuntimeConfig.ManifestFormat`、`ManifestSha256` 及实际 `ManagedRuntimeConfig.Manifest`。工作区保存运行时类型、名称、描述、系统提示词和来源版本，模型与资源由用户在本地绑定。
+- 生成草稿后，列表与详情用当前云端凭证范围、云端 Agent ID 和本地草稿保存的来源匹配。核对同名独立 Agent、切换账号和区域、删除本地草稿后重新导入，以及重启后用两个 ID 分别搜索。整个过程只应读取云端，重新导入使用当前运行定义。本机尚未发布的编辑和本地凭证需另行保留。
+- 仅有云端来源的草稿没有本机发布回执。要支持将完整草稿发回同一实例，需联调如何按云端 Agent ID 和预期运行版本预检原地更新、返回可追踪的发布记录，以及版本已变化时的冲突响应。Studio 在目标无法核对时会中止发布。请用隔离实例验证整个过程始终沿用原云端 ID。
 - 知识库、记忆库和技能空间在 AgentKit 控制台创建。Studio 支持分别打开对应页面和刷新目录，再按当前云端连接的账号及区域绑定资源。若控制台需要自动切换到 Studio 所选区域，请提供稳定的跳转参数约定。
 - 「星流 API-Key」选择 Studio 已配置的星流连接，再用该连接下的模型。新建 Key 跳转星流控制台，凭证录入继续使用 Studio「模型与凭证」。
 
