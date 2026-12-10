@@ -121,15 +121,16 @@ export function createStudioPrimitives({ React, ReactDOM }) {
     h('div', { title: detail, style: { color: BRAND.inkMuted, fontSize: '12px', marginTop: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, detail));
   }
 
-  function EmptyState({ icon, title, detail, action }) {
+  function EmptyState({ icon, illustration, title, detail, action }) {
     return h('div', {
       className: 'studio-empty',
       style: {
-        minHeight: '220px', display: 'grid', placeItems: 'center', textAlign: 'center', padding: '72px 0 56px',
+        minHeight: '220px', display: 'grid', placeItems: 'center', textAlign: 'center', padding: illustration ? '24px 16px' : '72px 0 56px',
         border: 0, background: 'transparent',
       },
     },
     h('div', null,
+      illustration ? h('div', { className: 'ak-empty-illustration', 'data-state': illustration, 'aria-hidden': true }) :
       h('div', { style: { margin: '0 auto 14px', display: 'grid', placeItems: 'center', width: '40px', height: '40px', border: '0.5px solid var(--dsw-alias-border-l2, #e5e5e5)', borderRadius: '12px', color: BRAND.inkMuted, fontSize: '20px', fontWeight: 500 } }, icon),
       h('h3', { style: { margin: 0, color: BRAND.ink, fontSize: '14px', fontWeight: 500 } }, title),
       h('p', { style: { maxWidth: '420px', color: BRAND.inkMuted, lineHeight: 1.6, margin: '8px auto 16px', fontSize: '13px' } }, detail),

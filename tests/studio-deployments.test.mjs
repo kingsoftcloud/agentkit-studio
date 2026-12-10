@@ -76,6 +76,7 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
     remote.DeploymentState = { Ready: true, ObservedVersionId: version, DesiredVersionId: version };
   };
   const client = {
+    checkDeploymentPermission: async () => ({}),
     inspectIdentity: async () => ({ kind: 'subaccount', accountId: deploymentType === 'ManagedRuntime' ? '123' : 'owner', userUuid: 'actor', userName: 'operator' }),
     getBootstrapConfig: async ({ runtime: framework } = {}) => ({ data: { Product: 'agentkit-studio', ClientType: 'studio', Region: 'cn-beijing-6', Environment: 'pre-online', Framework: framework,
       Capabilities: { ContainerStorage: { Contract: 'agentengine.container-storage/v1',
@@ -1578,4 +1579,57 @@ test('the Pod log route accepts a cloud-only managed Agent and binds stdout to a
   reportedId = 'ar-another';
   await assert.rejects(service.runtimeLogs({ agentId: id }), { code: 'DEPLOYMENT_LOGS_UNAVAILABLE' });
   assert.equal(queries.length, 1);
+});
+
+test('denied deployment keeps the local draft and blocks previews, confirmed publication and direct creation before writes', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const { agentId } = f.input;
+  const draft = { metadata: { id: agentId, local: true, name: 'Local draft', revision: 2 }, spec: { runtime: { type: 'dsh-native' }, bindings: {} } };
+  const service = createStudioDeployments({ ...f.options, localStore: { get: async () => draft } });
+  const publication = { agentId, revision: 2, deploymentId: null };
+  const preview = await service.preparePublication(publication);
+  const checks = [];
+  f.options.client.checkDeploymentPermission = async (op, id) => {
+    checks.push([op, id]); throw Object.assign(new Error('Permission denied'), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+  };
+  const before = f.calls.length;
+  for (const attempt of [() => service.preparePublication(publication),
+    () => service.publish({ ...publication, previewId: preview.previewId, requestId: randomUUID() }),
+    () => service.prepare(f.input), () => service.create(f.request)]) {
+    await assert.rejects(attempt(), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+  }
+  assert.deepEqual(checks.map(([op]) => op), Array(4).fill('create'));
+  assert.equal(f.calls.length, before);
+  assert.deepEqual(await f.options.operations.list(), []);
+});
+
+test('scoped update and rollback authorization is checked on the original Agent again after preview', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const creation = await f.service.create(f.request); await f.settled(); await f.service.refresh(creation.id);
+  const { agentId } = f.input;
+  const definition = { agentId, revision: 3, metadata: { id: agentId, name: 'Agent', local: true, revision: 3 },
+    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'Changed locally' }, bindings: { modelProfileId: 'model' } } };
+  const build = await f.options.build.build({ ...definition, bindings: definition.spec.bindings });
+  const update = { deploymentId: creation.id, buildId: build.id };
+  const preview = await f.service.prepareUpdate(update);
+  const checks = [];
+  f.options.client.checkDeploymentPermission = async (op, target) => {
+    checks.push([op, target]);
+    throw Object.assign(new Error('Denied'), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+  };
+  await assert.rejects(f.service.applyUpdate({ ...preview, idempotencyKey: 'permission-test-update' }), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+  await assert.rejects(f.service.prepareUpdate({ deploymentId: creation.id, rollbackVersionId: 'initial' }), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+  assert.deepEqual(checks, [['update', f.remote.Basic.AgentId], ['rollback', f.remote.Basic.AgentId]]);
+  let admitted = true;
+  f.options.client.checkDeploymentPermission = async () => {
+    if (!admitted) throw Object.assign(new Error('Revoked'), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+    admitted = false;
+  };
+  await f.service.applyUpdate({ ...preview, idempotencyKey: 'permission-test-queue' });
+  await f.settled();
+  const current = await f.service.get(creation.id);
+  assert.equal(current.rollout.status, 'FAILED');
+  assert.equal(current.failure.code, 'DEPLOYMENT_PERMISSION_DENIED');
+  assert.equal(current.state, 'READY');
+  assert.deepEqual(f.calls.filter(([name]) => ['update', 'rollback'].includes(name)), []);
 });

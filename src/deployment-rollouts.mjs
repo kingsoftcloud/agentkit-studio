@@ -1,3 +1,4 @@
+import { deploymentPermissionMessages } from './deployment-permission.mjs';
 /** Single-attempt in-place updates; acceptance requires the serving bundle's identity. */
 import { randomUUID } from 'node:crypto';
 import { mcpDeploymentCredentialName, sha256, portableError } from './portable-resources.mjs';
@@ -61,6 +62,10 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
     // A failed application cannot become READY until its frozen package is repaired.
     // Still require the same owned, running cloud instance and no unresolved rollout.
     if (!['READY', 'STARTING', 'ACTION_REQUIRED'].includes(record.state) || pendingRollout(record)) throw portableError('DEPLOYMENT_UPDATE_UNAVAILABLE', '请等待云端实例运行且当前更新已确认后再升级或回滚');
+    const version = input.rollbackVersionId && deploymentVersions(record).find(item => item.id === input.rollbackVersionId);
+    if (input.rollbackVersionId && !version) throw portableError('DEPLOYMENT_VERSION_NOT_FOUND', '历史部署版本不存在');
+    const platformRollback = declarative && version?.platformVersionId && version.manifestSha256;
+    await client.checkDeploymentPermission(platformRollback ? 'rollback' : 'update', record.cloudAgentId);
     // The cloud Agent can be deleted from the console while this receipt stays
     // pristine. Retire the receipt and keep the product copy readable: an
     // upgrade is impossible, which is different from a transient platform fault.
@@ -87,11 +92,9 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
     await identity(record);
     if (declarative) await assertManagedLifecycle(current.plan);
     let prepared, rollbackPlatformVersionId;
-    if (input.rollbackVersionId) {
-      const version = deploymentVersions(record).find(item => item.id === input.rollbackVersionId);
-      if (!version) throw portableError('DEPLOYMENT_VERSION_NOT_FOUND', '历史部署版本不存在');
+    if (version) {
       if (declarative && bundled(version.plan)) throw unsupportedBundle();
-      if (declarative && version.platformVersionId && version.manifestSha256) {
+      if (platformRollback) {
         rollbackPlatformVersionId = version.platformVersionId;
         prepared = { plan: version.plan };
       } else {
@@ -171,6 +174,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       if (rollout?.id !== attemptId || rollout.status !== 'PREPARED') return;
       try {
         const values = await identity(record);
+        await client.checkDeploymentPermission(rollout.rollbackPlatformVersionId ? 'rollback' : 'update', record.cloudAgentId, { configuration: { values } });
         let remote;
         try { remote = await detail(record, { repair: rollout.repair === true }); }
         catch (error) {
@@ -193,7 +197,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
           rollout = { ...rollout, status: 'APPLYING', previousVersion: receipt.platformVersionId,
             ...(rollback ? { targetVersion: rollback } : {}) };
           await store.update(id, { rollout });
-          const cloud = client.forAgent(record.cloudAgentId);
+          const cloud = client.forAgent(record.cloudAgentId, { values });
           const request = { requestId: rollout.requestId };
           const change = { ExpectedVersionId: receipt.platformVersionId, ClientToken: rollout.requestId };
           if (rollback) {
@@ -244,7 +248,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
         rollout = { ...rollout, status: 'APPLYING' };
         await store.update(id, { rollout });
         const image = rollout.plan.image;
-        await client.forAgent(record.cloudAgentId).update({
+        await client.forAgent(record.cloudAgentId, { values }).update({
           ContainerConfig: { ImageType: 'Personal', NameSpace: image.namespace, ImageRepo: image.repository, ImageVersion: image.version,
             ImageAddr: image.image, Visibility: 'public', RequireCredential: false, Port: image.port },
           EnvironmentVariablePatch: { Upsert: environment, Delete: deleted },
@@ -253,11 +257,14 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
         const versionRejected = rollout.plan.deploymentType === 'ManagedRuntime'
           && ['UpdateAgent', 'RollbackVersion'].includes(error?.action) && error.status === 409 && error.code === 'DEPLOYMENT_PREVIEW_STALE';
         const rollbackUnavailable = error?.action === 'RollbackVersion' && error.code === 'SERVER_ACTION_NOT_REGISTERED';
-        rollout = { ...rollout, status: rollout.status === 'APPLYING' && !versionRejected && !rollbackUnavailable ? 'UNKNOWN' : 'FAILED' };
+        const authorizationFailure = Boolean(deploymentPermissionMessages[error?.code]);
+        const uncertain = rollout.status === 'APPLYING' && !versionRejected && !rollbackUnavailable && !authorizationFailure;
+        rollout = { ...rollout, status: uncertain ? 'UNKNOWN' : 'FAILED' };
         const result = failure(error);
         if (versionRejected) result.message = '云端运行版本已变化，请重新检查部署';
         if (rollbackUnavailable) result.message = '当前云端入口无法调用平台回滚接口';
-        await store.update(id, { rollout, state: rollout.status === 'UNKNOWN' ? 'UPDATE_UNKNOWN' : 'ACTION_REQUIRED', failure: result });
+        const state = authorizationFailure ? (rollout.previousState || 'ACTION_REQUIRED') : uncertain ? 'UPDATE_UNKNOWN' : 'ACTION_REQUIRED';
+        await store.update(id, { rollout: { ...rollout, failure: result }, state, failure: result });
         throw portableError(result.code, result.message);
       }
       return { deploymentId: id, summary: '更新已提交，等待入口版本验证' };
@@ -278,7 +285,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       const prepared = await prepareTarget(input, false);
       if (prepared.previewId !== input.previewId) throw portableError('DEPLOYMENT_PREVIEW_STALE', '部署版本、目录或配置已变化，请重新检查');
       const rollout = { id: attemptId, requestFingerprint, requestId: randomUUID(), kind: input.rollbackVersionId ? 'rollback' : 'upgrade',
-        status: 'PREPARED', fromVersionId: deploymentVersionId(record), plan: prepared.plan, startedAt: new Date().toISOString(),
+        status: 'PREPARED', previousState: record.state, fromVersionId: deploymentVersionId(record), plan: prepared.plan, startedAt: new Date().toISOString(),
         ...(prepared.rollbackPlatformVersionId ? { rollbackPlatformVersionId: prepared.rollbackPlatformVersionId } : {}),
         ...(prepared.base ? { base: prepared.base, ...(record.state === 'ACTION_REQUIRED' ? { repair: true } : {}) } : {}) };
       record = await store.update(record.id, { rollout, state: 'UPDATING', failure: null,

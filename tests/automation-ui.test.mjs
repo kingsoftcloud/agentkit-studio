@@ -271,3 +271,29 @@ test('legacy local automation keeps existing task controls without cloud or crea
   ui.buttons('执行一次')[0].props.onClick(); await ui.settle();
   assert.deepEqual(writes, [['ar-test', 'a', undefined]]);
 });
+
+test('embedded catalog distinguishes confirmed empty, denied, failed and filtered results with working recovery actions', async () => {
+  const id = 'ar-console', ui = harness({ embedded: true, agent: cloudAgent(id) });
+  const state = () => ui.nodes().find(node => node.type === 'EmptyState').props;
+  let result = { items: [], availability: { catalogReadable: false, readIssue: 'permission' }, warnings: ['private diagnostic'] };
+  ui.api.schedules = async () => result;
+  await ui.settle();
+  assert.equal(state().illustration, 'permission');
+  assert.doesNotMatch(ui.nodes().map(ui.text).join(' '), /全部任务 0|常用模板|private diagnostic|新建自动化/);
+  result.availability.readIssue = 'load';
+  ui.buttons('重新加载')[0].props.onClick(); await ui.settle();
+  assert.equal(state().illustration, 'load');
+  result = {};
+  ui.buttons('重新加载')[0].props.onClick(); await ui.settle();
+  assert.equal(state().illustration, 'load');
+  result = { items: [], availability: { catalogReadable: true, schedulerEnabled: true, readyAgentIds: [] } };
+  ui.buttons('重新加载')[0].props.onClick(); await ui.settle();
+  assert.equal(state().title, '暂无自动化任务');
+  assert.match(state().detail, /尚未确认此运行时/);
+  result = { items: [scopedTask(id, 'weekly')], availability: scopedAvailability(id) };
+  ui.buttons('重新加载')[0].props.onClick(); await ui.settle();
+  ui.nodes().find(node => node.props['aria-label'] === '搜索自动化').props.onChange({ target: { value: 'no match' } });
+  await ui.settle(); assert.equal(state().illustration, 'search');
+  ui.buttons('清除搜索')[0].props.onClick(); await ui.settle();
+  assert.equal(ui.nodes().some(node => node.type === 'EmptyState'), false);
+});

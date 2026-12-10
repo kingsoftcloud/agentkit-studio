@@ -1,3 +1,4 @@
+import { createDeploymentPermissionCheck, deploymentGatewayError, deploymentPermissionMessages } from './deployment-permission.mjs';
 import { buildCloudHeaders, resolveTrafficSource } from './cloud-headers.mjs';
 import { hostFetch } from './http-fetch.mjs';
 /** Node client for the existing AgentEngine public Action API. */
@@ -202,14 +203,14 @@ export function createAicpResourceClient({ origin, trafficSource = 'agentkit', .
  * Keep this surface separate from the browser's generic Action bridge.
  */
 export function createAgentEngineDeploymentClient(options) {
-  const { action, inspectIdentity } = createClient(options, new Set([
+  const { action, inspectIdentity, checkDeploymentPermission } = createClient(options, new Set([
     'CreateAgentProduct', 'UploadCode', 'GetPresignedUrl', 'GetAgent', 'UpdateAgent', 'RollbackVersion',
     'ListInstances', 'GetAgentLogs', 'DeleteAgent', 'GetClientBootstrapConfig', 'ListAgents',
     'ListAgentSchedules', 'GetAgentSchedule', 'ListAgentScheduleOccurrences',
     'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule',
   ]));
   return {
-    inspectIdentity,
+    inspectIdentity, checkDeploymentPermission,
     findByName: (name, request) => action('ListAgents', { Name: String(name), Page: 1, PageSize: 100 }, request),
     getBootstrapConfig: ({ region, runtime, clientVersion = '0.0.1' } = {}, request) => action('GetClientBootstrapConfig', {
       Product: 'agentkit-studio', ClientType: 'studio', ClientVersion: clientVersion,
@@ -218,7 +219,7 @@ export function createAgentEngineDeploymentClient(options) {
     getManagedRuntimeCatalog: ({ region, runtime, clientVersion } = {}, request) => action('GetClientBootstrapConfig', {
       Product: 'agentengine', ClientType: 'server', ClientVersion: clientVersion, Region: region, Framework: runtime,
     }, request),
-    createAgent: (payload, request) => action('CreateAgentProduct', payload, request),
+    createAgent: (payload, request, configuration) => action('CreateAgentProduct', payload, request, configuration),
     uploadCode: (payload, request) => action('UploadCode', payload, request),
     getUploadUrl: (filename, request) => action('GetPresignedUrl', { Filename: filename }, request),
     forAgent(agentId, fixedConfiguration) {
@@ -350,7 +351,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
   }
 
   const action = (name, payload, options, fixedConfiguration) => performAction(name, payload, options, fixedConfiguration);
-  async function performAction(name, payload = {}, { signal, apiVersion = API_VERSION, requestId = randomUUID(), templateEnvironment, preserveEnvelope = false, workbenchDetail = false } = {}, fixedConfiguration) {
+  async function performAction(name, payload = {}, { signal, apiVersion = API_VERSION, requestId = randomUUID(), templateEnvironment, preserveEnvelope = false, workbenchDetail = false } = {}, fixedConfiguration, permissionCheck = false) {
     if (!/^[A-Z][A-Za-z0-9]+$/.test(name)) throw new AgentEngineError('INVALID_ACTION', '无效 Server Action');
     if (!allowedActions.has(name)) throw new AgentEngineError('ACTION_NOT_ALLOWED', `Studio 当前不开放 ${name}`);
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId)) throw new AgentEngineError('INVALID_REQUEST_ID', '请求 ID 必须是 UUID');
@@ -369,6 +370,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       (base.protocol !== 'https:' && !(base.protocol === 'http:' && (loopback || officialInner)))) {
       throw new AgentEngineError('SERVER_URL_INVALID', '控制面地址须为 HTTPS origin；HTTP 仅限本机或官方 AICP 内网入口');
     }
+    if (permissionCheck && !endpoints.isKop(base)) throw new AgentEngineError('DEPLOYMENT_PERMISSION_UNVERIFIED', deploymentPermissionMessages.DEPLOYMENT_PERMISSION_UNVERIFIED);
     const managedRead = (name === 'ListAgents' && payload?.DeploymentType === 'ManagedRuntime') || (name === 'GetAgent' && workbenchDetail === true);
     const routeKey = managedRead && !resourceOrigin && endpoints.isPublicKop(base)
       ? createHash('sha256').update(JSON.stringify([base.origin, endpoints.innerKop?.origin, apiVersion,
@@ -399,6 +401,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       if (values.cloudAccountId) headers['X-Ksc-Account-Id'] = values.cloudAccountId;
       const url = new URL(kop ? `/?Action=${name}&Version=${apiVersion}` : `/agentengine/api/v1/${name}`, requestBase);
       if (kop) {
+        if (permissionCheck) url.searchParams.set('DryRun', 'true');
         if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在模型与凭证中配置云端 AK/SK');
         if (supportsDeploymentIdentity && ['CreateAgentProduct', 'UpdateAgent', 'RollbackVersion', 'DeleteAgent', 'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule'].includes(name)) {
           const identity = await resolveDeploymentIdentity(values, { signal });
@@ -437,6 +440,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         response = await fetchImpl(url, { method: 'POST', headers, body, redirect: 'error',
           signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
       } catch {
+        if (permissionCheck && !signal?.aborted) throw new AgentEngineError('DEPLOYMENT_PERMISSION_UNVERIFIED', deploymentPermissionMessages.DEPLOYMENT_PERMISSION_UNVERIFIED, { action: name, requestId });
         throw new AgentEngineError(signal?.aborted ? 'REQUEST_CANCELLED' : 'SERVER_UNAVAILABLE',
           signal?.aborted ? '请求已取消' : 'Server 请求未完成，请检查连接；写请求不会自动重试', { action: name, requestId });
       }
@@ -467,6 +471,18 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         return result;
       }
       const responseRequestId = String(envelope?.RequestId || envelope?.ResponseMetadata?.RequestId || response.headers.get('x-request-id') || requestId);
+      const gatewayCode = envelope?.Error?.Code || envelope?.ResponseMetadata?.Error?.Code || (!envelope && responseText.match(/<Code>([A-Za-z0-9.]+)<\/Code>/)?.[1]);
+      const info = { status: response.status, action: name, requestId: responseRequestId };
+      if (kop && ['GetAgent', 'ListAgentSchedules'].includes(name)) {
+        const failure = deploymentGatewayError(gatewayCode, response.status);
+        if (failure === 'DEPLOYMENT_PERMISSION_DENIED') throw new AgentEngineError('CLOUD_ACCESS_DENIED', '当前账号没有查看此云端资源的权限', info);
+        if (failure) throw new AgentEngineError(failure, deploymentPermissionMessages[failure], info);
+      }
+      if (kop && ['CreateAgentProduct', 'UpdateAgent', 'RollbackVersion'].includes(name)) {
+        if (permissionCheck && response.status === 412 && gatewayCode === 'DryRunOperation') return { requestId: responseRequestId };
+        const failure = deploymentGatewayError(gatewayCode, response.status) || (permissionCheck && 'DEPLOYMENT_PERMISSION_UNVERIFIED');
+        if (failure) throw new AgentEngineError(failure, deploymentPermissionMessages[failure], info);
+      }
       if (!envelope) throw new AgentEngineError('SERVER_INVALID_RESPONSE', 'Server 未返回有效 JSON', { status: response.status, action: name, requestId: responseRequestId });
       const nativeResource = ['RetrieveKnowledge', 'QueryMemorySdk', 'CreateMemorySdk', 'ListMemories', 'UpdateMemory', 'DeleteMemory'].includes(name)
         || (preserveEnvelope && name === 'ListSessions');
@@ -788,7 +804,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
   }
   return {
     getObservabilityOverview, listAgentRuntimeStats, action, skillAction, streamAction, bindMemoryWriter,
-    ...(supportsDeploymentIdentity ? { inspectIdentity } : {}),
+    ...(supportsDeploymentIdentity ? { inspectIdentity, checkDeploymentPermission: createDeploymentPermissionCheck(performAction, AgentEngineError) } : {}),
     listAgents, getAgent, listResource, listCatalogResources,
   };
 }

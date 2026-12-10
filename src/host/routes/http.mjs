@@ -9,14 +9,14 @@ const icons = new Set(['add', 'add-cross', 'back', 'chat', 'check', 'chevron', '
 async function serveWorkbenchAsset(request, response) {
   const file = request.url?.slice(iconPath.length);
   const name = file?.match(/^([a-z-]+)\.svg$/)?.[1];
-  const mascot = file === 'welcome-mascot.png';
-  if ((!mascot && !icons.has(name)) || !['GET', 'HEAD'].includes(request.method)) {
+  const png = ['welcome-mascot.png', 'empty-states-light.png', 'empty-states-dark.png'].includes(file);
+  if ((!png && !icons.has(name)) || !['GET', 'HEAD'].includes(request.method)) {
     response.writeHead(404).end();
     return;
   }
   const contents = await readFile(new URL(`../../../assets/agent-workbench/${file}`, import.meta.url)).catch(() => null);
   if (!contents) { response.writeHead(404).end(); return; }
-  response.writeHead(200, { 'content-type': mascot ? 'image/png' : 'image/svg+xml', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' });
+  response.writeHead(200, { 'content-type': png ? 'image/png' : 'image/svg+xml', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' });
   response.end(request.method === 'HEAD' ? undefined : contents);
 }
 

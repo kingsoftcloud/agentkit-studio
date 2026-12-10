@@ -99,7 +99,11 @@ export function createAgentPublication({ ui, hostRemote }) {
         onStarted(operation.id);
       } catch (reason) {
         setError(reason?.message || '发布提交结果待核对，请查看发布记录');
-        if (reason?.code === 'PUBLICATION_PREVIEW_CHANGED') {
+        if (['DEPLOYMENT_PERMISSION_DENIED', 'DEPLOYMENT_PERMISSION_UNVERIFIED', 'CLOUD_CREDENTIALS_INVALID', 'CLOUD_CREDENTIALS_MISSING', 'CLOUD_SUBACCOUNT_REQUIRED', 'CLOUD_IDENTITY_UNVERIFIED'].includes(reason?.code)) {
+          setResult({ target, revision, retry, error: reason.message });
+          setAcknowledged(false);
+          requestId.current = null;
+        } else if (reason?.code === 'PUBLICATION_PREVIEW_CHANGED') {
           requestId.current = null;
           setAcknowledged(false); setRetry(value => value + 1);
         }
@@ -134,7 +138,7 @@ export function createAgentPublication({ ui, hostRemote }) {
           h('input', { type: 'checkbox', checked: acknowledged, disabled: busy, onChange: event => setAcknowledged(event.target.checked) }), impact) : null,
         h('div', { className: 'ak-workbench-row' },
           Button({ variant: 'outline', disabled: busy, onClick: onClose }, '取消'),
-          current?.error ? Button({ variant: 'ghost', disabled: busy, onClick: () => setRetry(value => value + 1) }, '重新检查') : null,
+          current?.error ? Button({ variant: 'ghost', disabled: busy, onClick: () => { setError(''); setRetry(value => value + 1); } }, '重新检查') : null,
           Button({ variant: 'primary', disabled: busy || !acknowledged || !preview, onClick: submit }, busy ? '正在提交…' : '确认发布'))));
   }
 

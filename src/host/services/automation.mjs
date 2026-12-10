@@ -13,7 +13,7 @@ function optionalService(promise, name) {
  */
 export function createAutomationServices(ctx, {
   storeDir, agentStorePromise, studioBuildPromise, listLocalBuildTargets,
-  deployments, deploymentClientPromise, getAdmission, hostCompatibility,
+  deployments, configurationPromise, deploymentClientPromise, getAdmission, hostCompatibility,
 }) {
   const getService = name => ctx.get(name);
   const assertHostCompatible = () => hostCompatibility?.require('automation');
@@ -89,6 +89,7 @@ export function createAutomationServices(ctx, {
   const cloudSchedulesPromise = import('../../cloud-schedules.mjs').then(({ createCloudSchedules }) => createCloudSchedules({
     agents: async () => (await deployments()).agents,
     client: () => deploymentClientPromise,
+    resolveConfiguration: async () => (await configurationPromise).resolve(),
     deliveryTargets: async agentId => (await studioChannelsPromise).deliveryTargets(agentId),
   }));
   return {

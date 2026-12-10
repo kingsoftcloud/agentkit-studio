@@ -717,3 +717,46 @@ test('QueryMemorySdk accepts the native response shape without a Code field', as
   assert.equal(body.Action, 'QueryMemorySdk');
   assert.equal(body.Version, '2025-11-14');
 });
+
+test('only the exact signed KOP deployment DryRun receipt authorizes the requested action and target', async () => {
+  const seen = [];
+  let reply = () => Response.json({ Error: { Code: 'DryRunOperation' }, RequestId: 'read-only-check' }, { status: 412 });
+  const client = createAgentEngineDeploymentClient({
+    ...endpointOptions, configuration: configuration({ cloudAccessKey: 'AKTEST', cloudSecretKey: 'SKTEST', cloudRegion: 'pre-online' }),
+    fetchImpl: async (url, init) => {
+      const action = url.searchParams.get('Action');
+      if (url.hostname === 'iam.api.ksyun.com') {
+        const identityAction = new URLSearchParams(init.body).get('Action');
+        return Response.json(identityAction === 'ListAccessKeys'
+          ? { ListAccessKeyResult: { AccessKeyMetadata: { member: [{ AccessKeyId: 'AKTEST', UserName: 'operator', Status: 'Active' }] } } }
+          : { GetUserResult: { User: { UserName: 'operator', UserId: 'test-user', Krn: 'krn:ksc:iam::123456789:user/operator' } } });
+      }
+      assert.equal(url.searchParams.get('DryRun'), 'true');
+      const body = JSON.parse(init.body);
+      assert.deepEqual(Object.keys(body).sort(), [...(body.AgentId ? ['AgentId'] : []), 'Accesskey', 'Action', 'Region', 'SdkVersion', 'Service', 'Version'].sort());
+      assert.match(init.headers.Authorization, /AWS4-HMAC-SHA256/);
+      if (url.hostname !== 'kop.test') return Response.json({ Error: { Message: 'inner account' } }, { status: 403 });
+      seen.push([action, body.AgentId]);
+      return reply();
+    },
+  });
+  for (const [op, id] of [['create', undefined], ['update', 'ar-test'], ['rollback', 'ar-test']]) {
+    assert.equal((await client.checkDeploymentPermission(op, id)).requestId, 'read-only-check');
+  }
+  assert.deepEqual(seen, [['CreateAgentProduct', undefined], ['UpdateAgent', 'ar-test'], ['RollbackVersion', 'ar-test']]);
+  for (const [status, code, expected] of [
+    [403, 'AccessDenied', 'DEPLOYMENT_PERMISSION_DENIED'], [403, 'SignatureDoesNotMatch', 'CLOUD_CREDENTIALS_INVALID'],
+    [403, 'InnerAccountCanOnlyAccessThroughIntranet', 'DEPLOYMENT_PERMISSION_UNVERIFIED'],
+    [412, 'OtherCondition', 'DEPLOYMENT_PERMISSION_UNVERIFIED'], [200, 'DryRunOperation', 'DEPLOYMENT_PERMISSION_UNVERIFIED'],
+  ]) {
+    reply = () => Response.json({ Error: { Code: code, Message: 'private account detail' } }, { status });
+    await assert.rejects(client.checkDeploymentPermission('update', 'ar-test'), error => error.code === expected && !error.message.includes('private'));
+  }
+  reply = () => new Response('<ErrorResponse><Error><Code>AccessDenied</Code></Error></ErrorResponse>', { status: 403 });
+  await assert.rejects(client.checkDeploymentPermission('rollback', 'ar-test'), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+  assert.throws(() => client.checkDeploymentPermission('delete', 'ar-test'), { code: 'INVALID_DEPLOYMENT_PERMISSION_TARGET' });
+  assert.throws(() => client.checkDeploymentPermission('update'), { code: 'INVALID_DEPLOYMENT_PERMISSION_TARGET' });
+  const custom = createAgentEngineDeploymentClient({ configuration: configuration({ cloudServerUrl: 'https://example.com' }),
+    fetchImpl: () => assert.fail('never probe writes on custom endpoints') });
+  await assert.rejects(custom.checkDeploymentPermission('create'), { code: 'DEPLOYMENT_PERMISSION_UNVERIFIED' });
+});
