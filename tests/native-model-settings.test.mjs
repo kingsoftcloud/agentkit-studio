@@ -136,6 +136,8 @@ test('the Kingsoft preset can be connected with just its own key and preserves e
   assert.equal(preset.displayName, '金山云模型服务');
   assert.equal(preset.baseURL, 'https://kspmas.ksyun.com/v1');
   assert.equal(preset.apiKeyEnv, 'AGENTKIT_KSYUN_MODEL_API_KEY');
+  // A native edit merges this base with the saved protocol, including on upgraded profiles.
+  assert.equal(Object.hasOwn(preset.compat, 'supportsStore'), false);
   const docs = namespaces({ [KSYUN_DEFAULT_ROUTE]: { apiKeyEnv: 'PRESET_KEY' } });
   docs[0].base = base;
   const [profile] = nativeModelProfiles(docs, [single]);
