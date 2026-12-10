@@ -39,11 +39,25 @@ export async function verifyStudioOnboarding(page, screenshotPath) {
     await expect(switchProvider).toHaveCSS('appearance','none');
     await expect(keyLink).toHaveAttribute('href','https://ksp.console.ksyun.com/#/apiKey');
     await expect(keyLink).toHaveAttribute('target','_blank');
-    await switchProvider.focus();
-    await page.keyboard.press('Tab');
-    await expect(model.getByLabel('API Key',{exact:true})).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(keyLink).toBeFocused();
+    const keyInput=model.getByLabel('API Key',{exact:true});
+    await expect(switchProvider).toBeEnabled({timeout:30000});
+    await expect(keyInput).toBeEnabled();
+    await page.bringToFront();
+    await switchProvider.press('Tab');
+    await expect(keyInput).toBeFocused();
+    await keyInput.press('Tab');
+    try {
+      await expect(keyLink).toBeFocused();
+    } catch (error) {
+      const focus=await page.evaluate(()=>({
+        windowFocused:document.hasFocus(),
+        element:document.activeElement?.tagName,
+        label:document.activeElement?.getAttribute('aria-label'),
+        type:document.activeElement?.getAttribute('type'),
+      }));
+      console.error('Onboarding keyboard focus after API Key',focus);
+      throw error;
+    }
     await expect(keyLink).toHaveCSS('outline-style','solid');
     await switchProvider.click();
     // 每张模型卡片把「连接」折叠成 details；提供商、API 地址、API Key 和
