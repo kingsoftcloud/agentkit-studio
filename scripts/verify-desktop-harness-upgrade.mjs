@@ -129,7 +129,10 @@ async function configureFixtureModels() {
   const baseUrl = `http://127.0.0.1:${model.address().port}/v1`;
   const profiles = [firstModel, secondModel].map((modelName, index) => ({
     id: index === 0 ? 'default' : 'qualification-alternate', provider: 'custom',
-    displayName: index === 0 ? modelName : alternateLabel, modelName, baseUrl, credentialName, enabled: true, default: index === 0, protocol: 'openai-chat',
+    displayName: index === 0 ? modelName : alternateLabel,
+    modelName, baseUrl, credentialName, enabled: true, default: index === 0, protocol: 'openai-chat',
+    // A model switch budgets for the Host's 64K compaction headroom before the next turn.
+    contextWindow: 131072, maxTokens: 4096,
   }));
   await rpc('settings/update', { modelProvider: 'custom', modelBaseUrl: baseUrl, modelName: firstModel,
     modelProfiles: profiles });
@@ -140,7 +143,9 @@ async function configureFixtureModels() {
   await nativeRpc('settings/mutate', { ns: directory.ns, expectedRevision: directory.revision,
     ops: [{ op: 'set', path: ['providers', route], value: { displayName: 'Qualification fixture',
       baseURL: baseUrl, api: 'openai-completions', apiKeyEnv: credentialName,
-      models: profiles.map(({ modelName, displayName }) => ({ id: modelName, name: displayName, contextWindow: 32768, maxTokens: 4096, input: ['text'] })) } }] });
+      models: profiles.map(({ modelName, displayName, contextWindow, maxTokens }) => ({
+        id: modelName, name: displayName, contextWindow, maxTokens, input: ['text'],
+      })) } }] });
   const preferred = namespaces.find(entry => entry.ns === 'agent-default-model');
   await nativeRpc('settings/mutate', { ns: preferred.ns, expectedRevision: preferred.revision,
     ops: [{ op: 'set', path: ['provider'], value: route }, { op: 'set', path: ['model'], value: firstModel },
