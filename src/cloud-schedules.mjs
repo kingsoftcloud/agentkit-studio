@@ -72,7 +72,7 @@ export function createCloudSchedules({ agents, client, resolveConfiguration, del
         const results = await Promise.allSettled(targets.map(async target => catalog(target.metadata.id, await apiFor(target.metadata.id))));
         const warnings = [...(catalogResult.warnings || [])], items = [];
         let active = targets.length > 0, readable = 0;
-        const readyAgentIds = [], deliveryReadyAgentIds = [];
+        const readyAgentIds = [], deliveryReadyAgentIds = [], readIssues = new Set();
         results.forEach((result, index) => {
           if (result.status === 'fulfilled') {
             readable++;
@@ -81,11 +81,17 @@ export function createCloudSchedules({ agents, client, resolveConfiguration, del
             items.push(...result.value.items);
             if (!result.value.enabled) { active = false; warnings.push('云端调度服务未启用'); }
             if (!result.value.supported) { active = false; warnings.push('云端调度服务尚未声明支持 Studio 运行时'); }
-          } else { active = false; if (!agentId) warnings.push(`云端 Agent ${targets[index].metadata.id} 的任务读取失败：${result.reason?.message || '请求未完成'}`); }
+          } else {
+            active = false;
+            readIssues.add(catalogIssue(result.reason));
+          }
         });
+        const catalogReadable = readable > 0 || (targets.length === 0 && warnings.length === 0);
+        if (!agentId && readIssues.size) warnings.push(readable ? '部分云端任务暂时无法读取，当前仅显示已读取的任务。' : '云端任务暂时无法读取。');
         return { items: items.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)), nativeItems: [], warnings: [...new Set(warnings)],
-          availability: { scope: 'cloud', alwaysOn: true, lifecycleOwner: 'agentengine-server', triggerActive: active, readyAgentIds, deliveryReadyAgentIds, catalogReadable: targets.length === 0 || readable > 0,
-            ...(agentId && (results[0].status === 'rejected' ? { readIssue: catalogIssue(results[0].reason) } : { schedulerEnabled: results[0].value.enabled })) } };
+          availability: { scope: 'cloud', alwaysOn: true, lifecycleOwner: 'agentengine-server', triggerActive: active, readyAgentIds, deliveryReadyAgentIds, catalogReadable,
+            ...(!catalogReadable && { readIssue: readIssues.size === 1 ? [...readIssues][0] : 'load' }),
+            ...(agentId && results[0].status === 'fulfilled' && { schedulerEnabled: results[0].value.enabled }) } };
       }
       const api = await apiFor(agentId);
       if (operation === 'delivery-targets') {

@@ -297,3 +297,17 @@ test('embedded catalog distinguishes confirmed empty, denied, failed and filtere
   ui.buttons('清除搜索')[0].props.onClick(); await ui.settle();
   assert.equal(ui.nodes().some(node => node.type === 'EmptyState'), false);
 });
+
+test('cloud workspace keeps navigation when every task read fails and can reload the catalog', async () => {
+  const ui = harness();
+  ui.api.schedules = async (_, scope) => scope === 'cloud'
+    ? { items: [], warnings: ['private diagnostic'], availability: { catalogReadable: false, readIssue: 'permission' } }
+    : { items: [], availability: {} };
+  await ui.ready();
+  assert.equal(ui.nodes().find(node => node.type === 'EmptyState').props.illustration, 'permission');
+  assert.ok(ui.nodes().some(node => node.type === 'StudioPageTabs'));
+  assert.equal(ui.buttons('全部任务 0').length, 0);
+  ui.api.schedules = async () => ({ items: [task('recovered')], availability: scopedAvailability('ar-test') });
+  ui.buttons('重新加载')[0].props.onClick(); await ui.settle();
+  assert.ok(ui.nodes().some(node => ui.text(node).includes('Task recovered')));
+});

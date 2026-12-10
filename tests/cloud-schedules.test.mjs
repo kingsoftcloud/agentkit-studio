@@ -89,10 +89,12 @@ test('a failed catalog is not an empty success and does not hide ready targets',
   assert.deepEqual(partial.availability.readyAgentIds, ['ar-ready']);
   assert.equal(partial.availability.catalogReadable, true);
   assert.equal(partial.warnings.length, 1);
+  assert.doesNotMatch(partial.warnings[0], /ar-unregistered|Action not registered/);
   failAll = true;
   const unavailable = await service.execute('list');
   assert.deepEqual(unavailable.availability.readyAgentIds, []);
   assert.equal(unavailable.availability.catalogReadable, false);
+  assert.equal(unavailable.availability.readIssue, 'load');
 });
 
 test('delivery is gated by Server capability, scoped and serialized as references only', async () => {
