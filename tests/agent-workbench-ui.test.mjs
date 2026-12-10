@@ -64,6 +64,7 @@ function harness(initialAgent, agentWorkbench, extraProps, extraRemote) {
   }
   const walk = node => {
     if (node == null || typeof node !== 'object') return [];
+    if (node.type?.name === 'AgentPodLogs') return [node];
     const content = typeof node.type === 'function' ? [node.type(node.props)] : node.children;
     return [node, ...content.flatMap(walk)];
   };
@@ -84,6 +85,19 @@ test('cloud-only managed runtimes offer draft creation on the cloud detail', asy
     });
     await ui.settle();
     assert.ok(ui.button('生成本地草稿'), runtime);
+  }
+});
+
+test('the detail header opens Pod logs for the same managed cloud Agent from either view', async () => {
+  const agent = { ...cloud(targetB), managedRuntime: true };
+  for (const initial of [local, agent]) {
+    const ui = harness(initial, async () => ({ localAgent: local, cloudAgent: agent, cloudStatus: 'available', deployments: [] }), {},
+      { runtimeLogs: async () => ({ agentId: agent.metadata.id, instance: '', instances: [], lines: [] }) });
+    await ui.settle();
+    ui.button('Pod 日志').props.onClick();
+    await ui.settle();
+    assert.equal(ui.find('tabs').props.value, 'cloud-run');
+    assert.equal(ui.nodes().find(node => node.type?.name === 'AgentPodLogs')?.props.agentId, agent.metadata.id);
   }
 });
 

@@ -30,6 +30,10 @@ export function localPublicationStatus(localAgent, deployments = [], cloudStatus
   // when that publication is still starting or switching versions.
   if (active.some(record => Number.isSafeInteger(record.revision) && revision > record.revision
     && revision > (record.rollout?.revision ?? 0))) return 'changed';
+  if (!active.length && localAgent.metadata.restoreSource?.kind === 'cloud-declaration') {
+    if (revision > (localAgent.metadata.restoreSource.localRevision ?? 1)) return 'changed';
+    if (cloudStatus === 'available' || cloudStatus === 'linked') return 'imported';
+  }
   if (cloudStatus === 'unknown') return 'unknown';
   if (active.some(record => (publishing.has(record.state) || record.state === 'UPDATE_UNKNOWN')
     && (record.rollout?.revision ?? record.revision) === revision)) return 'pending';

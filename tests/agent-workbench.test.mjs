@@ -80,6 +80,42 @@ test('workbench list batches scoped receipts and preserves local history, withou
   assert.deepEqual(calls.cloud, []);
 });
 
+test('an imported declaration and its managed Agent stay one scoped row across both detail entry points', async () => {
+  const values = { cloudAccessKey: 'key-a', cloudSecretKey: 'secret', cloudRegion: 'pre-online' };
+  const scope = sha256(JSON.stringify(['https://aicp.api.ksyun.com', 'pre-online', '', 'key-a']));
+  const id = 'ar-local-' + sha256(JSON.stringify([scope, cloudId])).slice(0, 16);
+  const imported = { ...local, metadata: { ...local.metadata, id, name: 'Edited locally',
+    restoreSource: { kind: 'cloud-declaration', cloudAgentId: cloudId, deploymentId: null, cloudVersionId: 'v1' } } };
+  const sameName = { ...local, metadata: { ...local.metadata, name: cloud.metadata.name } };
+  const { remote, calls } = setup({ localAgents: [imported, sameName], managedAgents: async () => ({ items: [cloud] }),
+    configuration: { resolve: async () => ({ values: { ...values } }) } });
+  const all = { source: 'all' };
+  const result = await remote.agentWorkbenchList(all);
+  assert.equal(result.total, 2);
+  for (const query of [cloudId, id, 'Edited locally']) {
+    const linked = await remote.agentWorkbenchList({ ...all, filter: 'linked', query });
+    assert.equal(linked.total, 1);
+    assert.equal(linked.items[0].localAgent.metadata.id, id);
+    assert.equal(linked.items[0].cloudAgent.metadata.id, cloudId);
+    assert.deepEqual(linked.items[0].deployments, []);
+  }
+  assert.deepEqual((await remote.agentWorkbenchList({ ...all, filter: 'local-only' })).items.map(row => row.agent.metadata.id), [localId]);
+  assert.deepEqual(calls.cloud, []);
+  for (const agentId of [id, cloudId]) {
+    const detail = await remote.agentWorkbench({ agentId });
+    assert.equal(detail.localAgent.metadata.id, id);
+    assert.equal(detail.cloudAgent.metadata.id, cloudId);
+    assert.equal(detail.selectedDeploymentId, null);
+  }
+  values.cloudAccessKey = 'key-b';
+  assert.equal((await remote.agentWorkbenchList({ ...all, filter: 'linked' })).total, 0);
+  assert.equal((await remote.agentWorkbench({ agentId: cloudId })).localAgent, null);
+  const before = calls.cloud.length;
+  const foreign = await remote.agentWorkbench({ agentId: id });
+  assert.equal(foreign.cloudAgent, null);
+  assert.equal(calls.cloud.length, before);
+});
+
 test('publication filters and updated-time ordering apply to the entire scoped catalog', async () => {
   const withDate = (id, updatedAt) => ({ ...local, metadata: { ...local.metadata, id, updatedAt } });
   const { remote } = setup({

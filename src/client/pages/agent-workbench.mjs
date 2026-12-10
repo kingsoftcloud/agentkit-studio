@@ -34,7 +34,7 @@ const cloudBadges = {
   deleting: ['云端删除中', 'loading'], failed: ['云端发布失败', 'danger'], unknown: ['云端状态未知', 'neutral'],
 };
 const localBadges = {
-  pending: ['本地版本待确认', 'loading'], current: ['本地已发布', 'ok'], changed: ['本地有未发布变更', 'warn'], unknown: ['本地发布状态未知', 'neutral'], none: ['无本地草稿', 'neutral'],
+  imported: ['已从云端导入', 'neutral'], pending: ['本地版本待确认', 'loading'], current: ['本地已发布', 'ok'], changed: ['本地有未发布变更', 'warn'], unknown: ['本地发布状态未知', 'neutral'], none: ['无本地草稿', 'neutral'],
 };
 
 const agentId = agent => agent?.metadata?.id || agent?.id || '';
@@ -272,6 +272,12 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       try { await actions.bindAgent(chatId); }
       finally { setBinding(false); }
     };
+    const canReadPodLogs = Boolean(cloudId && hostRemote.runtimeLogs && (cloud.managedRuntime || target?.deploymentType === 'ManagedRuntime'));
+    const openPodLogs = () => {
+      pickView('cloud');
+      setTab('cloud-run');
+      setRunTab('logs');
+    };
     const deliveryTargets = targets.filter(item => item.cloudAgentId);
     const chooseTab = next => {
       if (next === 'delivery') setDeliveryIntent(deliveryIntents.get(localId) || null);
@@ -468,7 +474,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       body = cloudId ? h(AutomationPage, { key: cloudId, agent: cloud, embedded: true }) : cloudEmpty;
     } else if (tab === 'cloud-run') {
       const items = [...(showCloudSessionTurns ? runTabs : runTabs.slice(1)),
-        ...(hostRemote.runtimeLogs && (cloud?.managedRuntime || target?.deploymentType === 'ManagedRuntime') ? [{ id: 'logs', label: 'Pod 日志' }] : [])];
+        ...(canReadPodLogs ? [{ id: 'logs', label: 'Pod 日志' }] : [])];
       const activeRunTab = items.some(item => item.id === runTab) ? runTab : items[0].id;
       body = !cloudId ? cloudEmpty : h('div', { className: 'ak-workbench-subview' },
         items.length > 1 ? h(StudioSubnav, { variant: 'segmented', items, value: activeRunTab, onChange: setRunTab, ariaLabel: '云端运行记录来源' }) : null,
@@ -479,7 +485,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       if (cloudId && versionTab === 'history') {
         content = h(ReleaseHistory, { key: cloudId, agentId: cloudId, refreshKey: JSON.stringify([refreshKey, retry]),
           selected: release?.agentId === cloudId ? release.record : null, onSelect: openRelease,
-          onLogs: hostRemote.runtimeLogs && cloud.managedRuntime ? () => { setTab('cloud-run'); setRunTab('logs'); } : null });
+          onLogs: canReadPodLogs ? openPodLogs : null });
       } else if (cloudId && versionTab === 'platform') {
         content = h(CloudAgentVersions, { key: cloudId, agentId: cloudId,
           observedVersionId: cloud.deployment?.observedVersionId, refreshKey, refreshAttempt: retry,
@@ -523,6 +529,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
           Button({ size: 'sm', variant: draftActions ? 'outline' : 'primary', 'aria-label': view === 'local' ? '对话 · 本地 Agent' : undefined,
             disabled: !canChat || binding || deleting, onClick: chat },
             agentIcon(h, 'chat'), binding ? '正在打开对话…' : view === 'local' ? '对话' : '对话 · 云端 Agent'),
+          canReadPodLogs ? Button({ size: 'sm', variant: 'outline', onClick: openPodLogs, title: '查看云端 Pod 运行日志' }, 'Pod 日志') : null,
           draftActions && onDeleteLocal ? Button({ size: 'sm', variant: 'outline', disabled: !verified || deleting, onClick: () => deleteAgent('local', onDeleteLocal, localId) },
             deleting ? '删除中…' : '删除') : null,
           draftActions ? Button({ size: 'sm', variant: 'outline', disabled: !verified || deleting, onClick: () => onEdit(localId) }, '编辑') : null,

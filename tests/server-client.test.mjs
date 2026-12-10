@@ -280,7 +280,7 @@ test('direct server client normalizes Agent detail and platform resources', asyn
       calls.push({ url: String(url), body: JSON.parse(init.body) });
       const action = new URL(url).pathname.split('/').pop();
       const data = action === 'GetAgent'
-        ? { Basic: { AgentId: 'a1', Name: 'A', Revision: 3, Framework: 'dsh-native' }, ComponentConfig: {
+        ? { Basic: { AgentId: 'a1', Name: 'A', Creator: '研发子账号', Revision: 3, Framework: 'dsh-native' }, ComponentConfig: {
           KnowledgeBase: { Id: 'kb-1', Name: '企业知识库', Region: 'cn-beijing-6' },
           Memory: { Id: 'mem-1', Name: '长期记忆', Region: 'cn-beijing-6' },
           SkillWorkspace: { Id: 'space-1', Name: '研发 Skills', Region: 'cn-beijing-6' },
@@ -291,6 +291,7 @@ test('direct server client normalizes Agent detail and platform resources', asyn
   });
   const agent = await client.getAgent('a1');
   assert.equal(agent.metadata.revision, 3);
+  assert.equal(agent.metadata.ownerName, '研发子账号');
   assert.deepEqual(agent.spec.bindings.plugins.map(item => item.config.binding.resource), [
     { kind: 'knowledge-base', id: 'kb-1', name: '企业知识库', region: 'cn-beijing-6' },
     { kind: 'memory-instance', id: 'mem-1', name: '长期记忆', region: 'cn-beijing-6' },
@@ -534,7 +535,7 @@ test('ListAgents marks flat ManagedRuntime rows for the Studio cloud catalog', a
   const client = createAgentEngineClient({
     configuration: configuration({ cloudServerUrl: 'http://127.0.0.1:8789', cloudServiceToken: 'local-token' }),
     fetchImpl: async () => new Response(JSON.stringify({ Code: 0, Data: {
-      Agents: [{ AgentId: 'ar-managed', Name: '托管 Codex', Framework: 'codex', ArtifactType: 'ManagedRuntime', DeploymentType: 'ManagedRuntime', Status: 'RUNNING', CreatedAt: '2026-10-10T00:00:00Z' }],
+      Agents: [{ AgentId: 'ar-managed', Name: '托管 Codex', Creator: ' 研发子账号 ', Framework: 'codex', ArtifactType: 'ManagedRuntime', DeploymentType: 'ManagedRuntime', Status: 'RUNNING', CreatedAt: '2026-10-10T00:00:00Z' }],
       Total: 1, Page: 1, PageSize: 20,
     } }), { status: 200 }),
   });
@@ -543,6 +544,7 @@ test('ListAgents marks flat ManagedRuntime rows for the Studio cloud catalog', a
   assert.equal(result.items[0].managedRuntime, true);
   assert.equal(result.items[0].spec.runtime.type, 'codex');
   assert.equal(result.items[0].deployment.available, true);
+  assert.equal(result.items[0].metadata.ownerName, '研发子账号');
 });
 
 test('remoteOnly ListAgents bypasses the localhost Studio draft catalog', async () => {
@@ -716,4 +718,47 @@ test('QueryMemorySdk accepts the native response shape without a Code field', as
   assert.equal(body.Service, 'aicp');
   assert.equal(body.Action, 'QueryMemorySdk');
   assert.equal(body.Version, '2025-11-14');
+});
+
+test('only the exact signed KOP deployment DryRun receipt authorizes the requested action and target', async () => {
+  const seen = [];
+  let reply = () => Response.json({ Error: { Code: 'DryRunOperation' }, RequestId: 'read-only-check' }, { status: 412 });
+  const client = createAgentEngineDeploymentClient({
+    ...endpointOptions, configuration: configuration({ cloudAccessKey: 'AKTEST', cloudSecretKey: 'SKTEST', cloudRegion: 'pre-online' }),
+    fetchImpl: async (url, init) => {
+      const action = url.searchParams.get('Action');
+      if (url.hostname === 'iam.api.ksyun.com') {
+        const identityAction = new URLSearchParams(init.body).get('Action');
+        return Response.json(identityAction === 'ListAccessKeys'
+          ? { ListAccessKeyResult: { AccessKeyMetadata: { member: [{ AccessKeyId: 'AKTEST', UserName: 'operator', Status: 'Active' }] } } }
+          : { GetUserResult: { User: { UserName: 'operator', UserId: 'test-user', Krn: 'krn:ksc:iam::123456789:user/operator' } } });
+      }
+      assert.equal(url.searchParams.get('DryRun'), 'true');
+      const body = JSON.parse(init.body);
+      assert.deepEqual(Object.keys(body).sort(), [...(body.AgentId ? ['AgentId'] : []), 'Accesskey', 'Action', 'Region', 'SdkVersion', 'Service', 'Version'].sort());
+      assert.match(init.headers.Authorization, /AWS4-HMAC-SHA256/);
+      if (url.hostname !== 'kop.test') return Response.json({ Error: { Message: 'inner account' } }, { status: 403 });
+      seen.push([action, body.AgentId]);
+      return reply();
+    },
+  });
+  for (const [op, id] of [['create', undefined], ['update', 'ar-test'], ['rollback', 'ar-test']]) {
+    assert.equal((await client.checkDeploymentPermission(op, id)).requestId, 'read-only-check');
+  }
+  assert.deepEqual(seen, [['CreateAgentProduct', undefined], ['UpdateAgent', 'ar-test'], ['RollbackVersion', 'ar-test']]);
+  for (const [status, code, expected] of [
+    [403, 'AccessDenied', 'DEPLOYMENT_PERMISSION_DENIED'], [403, 'SignatureDoesNotMatch', 'CLOUD_CREDENTIALS_INVALID'],
+    [403, 'InnerAccountCanOnlyAccessThroughIntranet', 'DEPLOYMENT_PERMISSION_UNVERIFIED'],
+    [412, 'OtherCondition', 'DEPLOYMENT_PERMISSION_UNVERIFIED'], [200, 'DryRunOperation', 'DEPLOYMENT_PERMISSION_UNVERIFIED'],
+  ]) {
+    reply = () => Response.json({ Error: { Code: code, Message: 'private account detail' } }, { status });
+    await assert.rejects(client.checkDeploymentPermission('update', 'ar-test'), error => error.code === expected && !error.message.includes('private'));
+  }
+  reply = () => new Response('<ErrorResponse><Error><Code>AccessDenied</Code></Error></ErrorResponse>', { status: 403 });
+  await assert.rejects(client.checkDeploymentPermission('rollback', 'ar-test'), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+  assert.throws(() => client.checkDeploymentPermission('delete', 'ar-test'), { code: 'INVALID_DEPLOYMENT_PERMISSION_TARGET' });
+  assert.throws(() => client.checkDeploymentPermission('update'), { code: 'INVALID_DEPLOYMENT_PERMISSION_TARGET' });
+  const custom = createAgentEngineDeploymentClient({ configuration: configuration({ cloudServerUrl: 'https://example.com' }),
+    fetchImpl: () => assert.fail('never probe writes on custom endpoints') });
+  await assert.rejects(custom.checkDeploymentPermission('create'), { code: 'DEPLOYMENT_PERMISSION_UNVERIFIED' });
 });

@@ -1,3 +1,4 @@
+import { importedCloudAgentId } from '../../agent-draft-recovery.mjs';
 import { catalogAgentId, catalogAgentMatches, catalogPagination, compareCatalogAgents } from '../../agent-catalog.mjs';
 import { agentPublicationStatus, workbenchUpdatedAt } from '../../agent-workbench-status.mjs';
 import { isStudioRuntimeType } from '../../runtime-contract.mjs';
@@ -51,7 +52,7 @@ function receiptAgent(receipt, observed) {
   };
 }
 
-export async function listAgentWorkbench({ catalog, inventory, receipts, unlinkedDrafts, warnings, options }) {
+export async function listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options }) {
   const filter = options.filter || 'all';
   const publication = options.publication || 'all';
   const sort = options.sort;
@@ -92,9 +93,12 @@ export async function listAgentWorkbench({ catalog, inventory, receipts, unlinke
       const agent = cloud.get(receipt.cloudAgentId);
       return agent?.source === 'studio-deployment' && agent.deployment.agentId === localId ? [agent] : [];
     });
+    const origin = importedCloudAgentId(localAgent.metadata, scope);
+    const imported = cloud.get(origin);
+    if (!active.length && imported?.managedRuntime && !activeReceiptsByCloud.has(origin)) confirmed.push(imported);
     for (const agent of confirmed) cloud.delete(catalogAgentId(agent));
     const cloudAgent = confirmed.length === 1 ? confirmed[0] : null;
-    const unknownLink = active.length > 0 || (receipts === null && !unlinkedDrafts.has(localId));
+    const unknownLink = active.length > 0 || localAgent.metadata.restoreSource?.kind === 'cloud-declaration' || (receipts === null && !unlinkedDrafts.has(localId));
     const presence = confirmed.length ? 'linked' : unknownLink ? 'unknown' : 'local-only';
     const cloudStatus = active.length > 1 ? 'selection-required' : confirmed.length ? 'linked' : presence === 'unknown' ? 'unknown' : 'not-linked';
     if ([localAgent, ...confirmed].some(agent => catalogAgentMatches(agent, needle)) ||

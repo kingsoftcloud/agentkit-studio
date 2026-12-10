@@ -6,7 +6,7 @@
  * them. Shape matches the browser's `{ metadata, spec, bindings }` contract.
  */
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, writeFile, rm, link } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile, rm, link, rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
@@ -117,6 +117,16 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
     pathFor(agentId);
     if (!Number.isSafeInteger(revision) || revision < 1) throw new AgentStoreError('INVALID_AGENT_REVISION','Agent Revision 无效');
     return join(root,'revisions',agentId,`${revision}.json`);
+  }
+
+  const deletedRevisionPath = agentId => join(root, 'revisions', `${agentId}.last-deleted`);
+
+  async function lastDeletedRevision(agentId) {
+    let value;
+    try { value = Number(await readFile(deletedRevisionPath(agentId), 'utf8')); }
+    catch (error) { if (error.code === 'ENOENT') return 0; throw error; }
+    if (!Number.isSafeInteger(value) || value < 1) throw new AgentStoreError('INVALID_AGENT_REVISION', '无法核对此 Agent 上次删除的修订号');
+    return value;
   }
 
   async function captureRevision(value) {
@@ -257,7 +267,9 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
     record.spec.bindings = normalized;
     record.bindings = normalized;
     bindNewNativePolicy(record);
-    await validateAgent?.(record);
+    const importedMetadataOnly = record.metadata.restoreSource?.kind === 'cloud-declaration'
+      && patch.spec === undefined && patch.bindings === undefined;
+    await validateAgent?.(record, { fromCloudDeclaration: importedMetadataOnly });
     record.metadata.revision = (Number(record.metadata.revision) || 1) + 1;
     record.metadata.updatedAt = new Date().toISOString();
     guard();
@@ -310,7 +322,9 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
       signal?.throwIfAborted();
       if (existsSync(pathFor(agentId))) throw draftExists(agentId);
       const revisions = await listRevisions(agentId);
-      const previous = revisions.reduce((highest, item) => Math.max(highest, item.metadata.revision), highestBuildRevision);
+      const minimum = Math.max(highestBuildRevision, await lastDeletedRevision(agentId));
+      const previous = revisions.reduce((highest, item) => Math.max(highest, item.metadata.revision), minimum);
+      const revision = previous + 1;
       const now = new Date().toISOString();
       const spec = structuredClone(definition.spec);
       spec.bindings = normalizeAgentBindings(spec.bindings);
@@ -319,7 +333,8 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
         metadata: {
           id: agentId, name: definition.metadata.name, description: definition.metadata.description, local: true,
           ...(slug ? { slug } : {}),
-          revision: previous + 1, createdAt: definition.metadata.createdAt || now, updatedAt: now, restoreSource: { ...source },
+          revision, createdAt: definition.metadata.createdAt || now, updatedAt: now,
+          restoreSource: { ...source, ...(source.kind === 'cloud-declaration' && previous > 0 ? { localRevision: revision } : {}) },
         },
         spec, bindings: spec.bindings,
       };
@@ -332,6 +347,19 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
 
   async function remove(agentId) {
     return withMutationLock(agentId, async () => {
+      const record = await get(agentId);
+      if (record) {
+        // Preserve just the revision number before unlinking the draft. A stale
+        // editor or frozen build must never match a reimport of the same ID.
+        const path = deletedRevisionPath(agentId), temp = path + '.' + randomUUID() + '.tmp';
+        const revision = Math.max(record.metadata.revision, await lastDeletedRevision(agentId));
+        await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+        try {
+          await writeFile(temp, String(revision), { flag: 'wx', mode: 0o600, flush: true });
+          await rename(temp, path);
+          syncDirectory(dirname(path));
+        } finally { await rm(temp, { force: true }); }
+      }
       await rm(pathFor(agentId), { force: true });
       await rm(dirname(revisionPath(agentId,1)),{recursive:true,force:true});
       return { agentId, deleted: true };

@@ -1,8 +1,9 @@
+import { deploymentPermissionMessages } from './deployment-permission.mjs';
 /** Node orchestration for Studio-owned ManagedRuntime deployments. */
 import { ksxcAgentPreference } from './host/services/ksxc.mjs';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { stringify } from 'yaml';
-import { createDeploymentStore } from './deployment-store.mjs';
+import { createDeploymentStore, credentialScope } from './deployment-store.mjs';
 import { createDeploymentImages } from './deployment-images.mjs';
 import { createKs3BundleStore, ks3BundleEndpoint, planKs3BundleUpload } from './ks3-bundle-store.mjs';
 import { createContainerDeploymentEnvironment } from './container-deployment-env.mjs';
@@ -42,9 +43,8 @@ const transientRefreshError = error => {
   return !markers.length || markers.some(marker => /^(?:TypeError|AbortError|FetchError|E(?:CONN|TIMEDOUT|AI_AGAIN|NETUNREACH|NOTFOUND|NAME|PIPE|CONNRESET|HOSTUNREACH|ADDRNOTAVAIL)|UND_ERR_|ABORT_ERR|ERR_(?:NETWORK|TLS))/i.test(marker));
 };
 const failure = error => ({ code: untrustedTls(error) ? 'DEPLOYMENT_TLS_UNTRUSTED' : /^[A-Z][A-Z0-9_]{2,80}$/.test(error?.code || '') ? error.code : 'DEPLOYMENT_FAILED',
-  message: untrustedTls(error) ? '云端入口的 TLS 证书校验失败；请检查证书链，或为 Host 配置经核验的可信 CA 后刷新' : error?.code === 'DEPLOYMENT_STORAGE_MISMATCH' ? '云端存储与所选配置不符，暂不可对话；请核对实例配置' : '操作未完成，请查看部署状态并核对云端结果；不会自动重试云端写操作',
+  message: deploymentPermissionMessages[error?.code] ?? (untrustedTls(error) ? '云端入口的 TLS 证书校验失败；请检查证书链，或为 Host 配置经核验的可信 CA 后刷新' : error?.code === 'DEPLOYMENT_STORAGE_MISMATCH' ? '云端存储与所选配置不符，暂不可对话；请核对实例配置' : '操作未完成，请查看部署状态并核对云端结果；不会自动重试云端写操作'),
   ...(typeof error?.requestId === 'string' && /^[a-f0-9-]{36}$/.test(error.requestId) ? { requestId: error.requestId } : {}) });
-const credentialScope = values => sha256(JSON.stringify([values.cloudServerUrl || 'https://aicp.api.ksyun.com', values.cloudRegion || 'cn-beijing-6', values.cloudCustomSource || '', values.cloudAccessKey]));
 const shapeOf = input => {
   const cpu = input?.cpu ?? 2, memoryGiB = input?.memoryGiB ?? cpu * 2;
   if (![1, 2, 4, 8, 16].includes(cpu) || ![cpu * 2, cpu * 4, cpu * 8].includes(memoryGiB)) throw portableError('DEPLOYMENT_RESOURCE_INVALID', 'CPU 和内存比例须为 1:2、1:4 或 1:8');
@@ -302,6 +302,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     return { plan, zip, resolved, managedEnvironment, values, fingerprint, ksxcDraft };
   }
   async function prepare(input) {
+    await client.checkDeploymentPermission('create');
     await store.preflight();
     const { plan, fingerprint } = await assemble(input, true, { creating: true });
     const { credentialScope: _, bucket, storageEndpoint, ...preview } = plan;
@@ -359,6 +360,9 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       if (identity.kind !== 'subaccount' || identity.userUuid !== record.plan.identity.userUuid || identity.accountId !== record.plan.identity.accountId) {
         throw portableError('CLOUD_SUBACCOUNT_REQUIRED', '部署身份已变化，请重新核验子账号后提交');
       }
+      const admission = await configuration.resolve();
+      if (credentialScope(admission.values) !== record.plan.credentialScope) throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '云端配置已变化，请重新检查部署');
+      await client.checkDeploymentPermission('create', null, { configuration: admission });
       let source = null;
       if (record.plan.bundleRequired) {
         if (!await store.claim(record.id, 'upload')) return;
@@ -399,7 +403,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
         ...(deploymentStorage(resources) ? { Storage: deploymentStorage(resources) } : {}),
         Network: { EnablePublicAccess: true, EnableVpcAccess: false }, Access: { AuthType: 'ApiKey', IsPrivate: true },
         Advanced: { IsPrivate: true, EnableObservability: true, Tags: ['agentkit-studio'], EnvironmentVariables: environment }, AutoPay: true,
-      }, { requestId: record.requestId });
+      }, { requestId: record.requestId }, admission);
       if (!cloudId(result.data?.AgentId)) throw portableError('DEPLOYMENT_CREATE_UNCONFIRMED', '平台未返回有效 AgentId，请核对创建结果');
       // Remove the draft superseded by this deployment, preserving a concurrent edit.
       if (prepared.ksxcDraft && ksxcAuthDrafts.get(record.plan.agentId) === prepared.ksxcDraft) ksxcAuthDrafts.delete(record.plan.agentId);
@@ -407,13 +411,14 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       await refresh(record.id);
     } catch (error) {
       const latest = await store.get(record.id);
-      const state = latest.state === 'CREATING' ? 'CREATE_UNKNOWN' : latest.cloudAgentId ? 'ACTION_REQUIRED' : latest.state === 'UPLOADING' ? 'UPLOAD_UNKNOWN' : 'FAILED';
+      const state = latest.state === 'CREATING' && !deploymentPermissionMessages[error?.code] ? 'CREATE_UNKNOWN' : latest.cloudAgentId ? 'ACTION_REQUIRED' : latest.state === 'UPLOADING' ? 'UPLOAD_UNKNOWN' : 'FAILED';
       await store.update(record.id, { state, failure: failure(error) });
       throw portableError(failure(error).code, failure(error).message);
     }
     return { deploymentId: record.id, summary: record.id };
   }
   async function create(input) {
+    await client.checkDeploymentPermission('create');
     const prepared = await assemble(input, false, { creating: true });
     if (input.previewId !== prepared.fingerprint) throw portableError('DEPLOYMENT_PREVIEW_STALE', '部署版本、身份或环境已变化，请重新检查后确认');
     const nameSuffix = sha256(String(input.idempotencyKey || '')).slice(0, 12);
@@ -669,7 +674,13 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
         throw restoreSourceUnavailable();
       }
       signal?.throwIfAborted();
-      return proveDraft(scope, readCloudDeclarationDraft({ cloudAgentId, remote, scope }));
+      const candidate = readCloudDeclarationDraft({ cloudAgentId, remote, scope });
+      // Older Studio releases removed local revisions on deletion. A retained
+      // build still reserves its revision even on the first import after upgrade.
+      const builds = await build?.list(candidate.definition.metadata.id) || [];
+      candidate.highestBuildRevision = builds.reduce((highest, item) => Number.isSafeInteger(item.revision)
+        ? Math.max(highest, item.revision) : highest, 0);
+      return proveDraft(scope, candidate);
     }
     if (!/^dep_[a-f0-9]{32}$/.test(deploymentId)) throw restoreSourceUnavailable();
     let record, remote;

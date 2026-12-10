@@ -200,9 +200,9 @@ for (;;) {
 | Templates | `GetStudioTemplate` | AgentEngine Action (POST) | Read one template | — | `src/server-client.mjs` |
 | Templates | `GetStudioTemplateDownload` | AgentEngine Action (POST) | Resolve the template download URL | — | `src/server-client.mjs` |
 | Templates | `GetStudioTemplateCatalogCapabilities` | AgentEngine Action (POST) | Capabilities the template catalog declares | — | `src/server-client.mjs` |
-| Agents | `ListAgents` | AgentEngine Action (POST) | List Agents in the account | `Page, PageSize` | `src/server-client.mjs:213` |
-| Agents | `GetAgent` | AgentEngine Action (POST) | Read an Agent and its deployment record | `AgentId` | `src/server-client.mjs:233` |
-| Agents | `UpdateAgent` | AgentEngine Action (POST) | Update an Agent declaration | `AgentId` | `src/server-client.mjs:234` |
+| Agents | `ListAgents` | AgentEngine Action (POST) | List Agents in the account | `Page, PageSize` | `src/server-client.mjs:216` |
+| Agents | `GetAgent` | AgentEngine Action (POST) | Read an Agent and its deployment record | `AgentId` | `src/server-client.mjs:236` |
+| Agents | `UpdateAgent` | AgentEngine Action (POST) | Update an Agent declaration | `AgentId` | `src/server-client.mjs:237` |
 | Agents | `ListVersions` | AgentEngine Action (POST) | Page through an Agent's platform versions | `AgentId, Page, PageSize` | `src/server-client.mjs` |
 | Agents | `ListAgentActivations` | AgentEngine Action (POST) | Page through cloud release events | `AgentId, Page, PageSize` | `src/server-client.mjs` |
 | Agents | `GetAgentDelivery` | AgentEngine Action (POST) | Read the stages and steps of a selected release | `AgentId, ReleaseId` | `src/server-client.mjs` |
@@ -228,11 +228,11 @@ for (;;) {
 | Sessions | `GetSession` | AgentEngine Action (POST) | Read one session | — | `src/server-client.mjs` |
 | Sessions | `ListSessionMessages` | AgentEngine Action (POST) | Page through session messages | — | `src/server-client.mjs` |
 | Sessions | `ListSessionEvents` | AgentEngine Action (POST) | Read the session event stream | — | `src/server-client.mjs` |
-| Schedules | `ListAgentSchedules` | AgentEngine Action (POST) | List schedules for the Agent | `AgentId` | `src/server-client.mjs:239` |
-| Schedules | `GetAgentSchedule` | AgentEngine Action (POST) | Read one schedule | `AgentId` | `src/server-client.mjs:240` |
-| Schedules | `ListAgentScheduleOccurrences` | AgentEngine Action (POST) | List schedule occurrences | `AgentId` | `src/server-client.mjs:241` |
-| Observability | `GetObservabilityOverview` | AgentEngine Action (POST) | Observability overview for a window | `StartTime, EndTime` | `src/server-client.mjs:659` |
-| Observability | `ListAgentRuntimeStats` | AgentEngine Action (POST) | Per-Agent runtime statistics | `StartTime, EndTime` | `src/server-client.mjs:665` |
+| Schedules | `ListAgentSchedules` | AgentEngine Action (POST) | List schedules for the Agent | `AgentId` | `src/server-client.mjs:242` |
+| Schedules | `GetAgentSchedule` | AgentEngine Action (POST) | Read one schedule | `AgentId` | `src/server-client.mjs:243` |
+| Schedules | `ListAgentScheduleOccurrences` | AgentEngine Action (POST) | List schedule occurrences | `AgentId` | `src/server-client.mjs:244` |
+| Observability | `GetObservabilityOverview` | AgentEngine Action (POST) | Observability overview for a window | `StartTime, EndTime` | `src/server-client.mjs:677` |
+| Observability | `ListAgentRuntimeStats` | AgentEngine Action (POST) | Per-Agent runtime statistics | `StartTime, EndTime` | `src/server-client.mjs:683` |
 | Run control | `RunAgent` | AgentEngine Action (POST) | Send one turn, optionally streamed | `AgentId, SessionId, Messages, Stream, ApiFormat, InvocationId` | `src/server-client.mjs` |
 | Run control | `CancelRun` | AgentEngine Action (POST) | Cancel the current Run | — | `src/server-client.mjs` |
 | Run control | `ResumeRun` | AgentEngine Action (POST) | Resume a Run (declared unsupported) | — | `src/server-client.mjs` |

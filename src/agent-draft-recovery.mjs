@@ -84,6 +84,15 @@ export async function readRecoverableDraft({ record, remote, build, adapters, si
   };
 }
 
+export const cloudDeclarationDraftId = (scope, cloudAgentId) =>
+  `ar-local-${sha256(JSON.stringify([scope, cloudAgentId])).slice(0, 16)}`;
+
+export function importedCloudAgentId(metadata, scope) {
+  const source = metadata?.restoreSource;
+  if (!scope || source?.kind !== 'cloud-declaration' || !/^ar-(?!local-)[A-Za-z0-9-]+$/.test(source.cloudAgentId || '')) return null;
+  return metadata.id === cloudDeclarationDraftId(scope, source.cloudAgentId) ? source.cloudAgentId : null;
+}
+
 export function readCloudDeclarationDraft({ cloudAgentId, remote, scope }) {
   const { deployment, runtime, manifest } = managedDeclaration(remote);
   if (remote?.Basic?.AgentId !== cloudAgentId || remote.Basic.Status !== 'RUNNING'
@@ -100,7 +109,7 @@ export function readCloudDeclarationDraft({ cloudAgentId, remote, scope }) {
   // The manifest contains a merged runtime prompt. Only project editable
   // definition fields into the local draft; runtime dependencies need rebinding.
   const { name, description = '', prompt } = declaration;
-  const id = `ar-local-${sha256(JSON.stringify([scope, cloudAgentId])).slice(0, 16)}`;
+  const id = cloudDeclarationDraftId(scope, cloudAgentId);
   return {
     definition: {
       metadata: { id, name, description },

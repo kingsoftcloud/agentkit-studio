@@ -1,4 +1,13 @@
 export default String.raw`
+.ak-empty-illustration {
+  width: 120px; height: 120px; margin: 0 auto 12px;
+  background: url('/agentkit/assets/agent-workbench/empty-states-light.png') 0 0 / 600px 120px no-repeat;
+}
+body[data-ds-dark-theme] .ak-empty-illustration { background-image: url('/agentkit/assets/agent-workbench/empty-states-dark.png'); }
+.ak-empty-illustration[data-state="search"] { background-position-x: -120px; }
+.ak-empty-illustration[data-state="permission"] { background-position-x: -240px; }
+.ak-empty-illustration[data-state="load"] { background-position-x: -360px; }
+.ak-empty-illustration[data-state="billing"] { background-position-x: -480px; }
 .ak-publication-comparison { overflow: auto; }
 .ak-publication-comparison table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; }
 .ak-publication-comparison :is(th, td) { padding: 7px 9px; border-bottom: 1px solid var(--dsw-alias-border-l2, #e1e1e6); text-align: left; overflow-wrap: anywhere; }

@@ -14,7 +14,7 @@ Studio 按《端云协同-平台改造接口设计》接入托管 Agent 的发�
 
 列表／详情使用 `Source=console|studio` 表示 Agent 创建来源，单次发布使用 `ReleaseSource`。Studio 从 `GetAgent.Deployment.Storage` 和顶层 `Network` 展示当前配置；历史版本的规格、构建状态及摘要取自所选版本。当前运行版本由 `GetAgent.DeploymentState` 回读。回滚继续按 `CanRollback`、`ExpectedVersionId`、已关联的部署回执和当前运行版本校验。
 
-`ListInstances` 按 Agent 返回 `InstanceId`、`InstanceName`、`Version`、`CreatedAt`。`GetAgentLogs` 支持按实例名及毫秒时间窗查询。发布详情中的「查看当前 Pod 日志」进入当前实例日志。展示历史发布日志还需要发布与旧 Pod 的关联、实际启动时间及日志保留期。
+`ListInstances` 按 Agent 返回 `InstanceId`、`InstanceName`、`Version`、`CreatedAt`。`GetAgentLogs` 支持按实例名及毫秒时间窗查询。已关联的智能体详情头部和「云端 Agent → 云端运行 → Pod 日志」都可以进入当前实例日志。展示历史发布日志还需要发布与旧 Pod 的关联、实际启动时间及日志保留期。
 
 ### 联调验收
 
@@ -30,9 +30,17 @@ Studio 按《端云协同-平台改造接口设计》接入托管 Agent 的发�
 - 首次创建、原地更新、回滚分别记录目标 Agent ID、目标版本、运行版本和就绪副本。返回列表观察状态自动变化。更新和回滚应保持同一云端 ID，回滚后晚于运行版本的本地草稿应显示「有未发布变更」。预发曾在 `RUNNING` 时短暂返回目标与运行版本不一致，也出现过一次 IAM 身份查询失败。联调时分别记录控制面回包与时间，确认发布预览可在恢复后重新检查，期间不重复提交。
 - 预发 `ListInstances.InstanceName` 是可传给 `GetAgentLogs.Instance` 的 Pod 名称，`InstanceId` 可以是独立的 UUID。「云端运行 → Pod 日志」按 Agent 和所选 Pod 跟随最近 200 行 stdout，每 5 秒重新查询。请用有多个副本和超过 200 行的实例核对隔离及分页尾部。历史发布对应的旧 Pod、日志保留期和可续读的流式接口仍请 Server 确认。
 
+## 云端部署授权联调
+
+Studio Host 使用当前 AK/SK 对实际部署 Action 签名。首次发布检查 `CreateAgentProduct`，原地更新检查带目标 `AgentId` 的 `UpdateAgent`，平台版本回滚检查带目标的 `RollbackVersion`。KOP 签名查询参数使用 `DryRun=true`。只有 HTTP 412 且错误码为 `DryRunOperation` 才通过。授权拒绝、凭证无效和连接失败会在构建或上传前阻止提交。确认发布时重新检查，实际写入仍由服务端鉴权。
+
+联调请使用相同的预发 Agent，分别用可部署账号和仅有读取权限的子账号打开发布确认。只读账号应可保存本地草稿，确认发布不可用，网关应返回 `403 AccessDenied`，且没有 KS3 上传、正式创建或更新请求。使用只允许更新某个 Agent 的账号验证资源范围。预览后撤权再确认，也应终止。请平台方确认产品未开通的租户在 KOP 预检及实际写入各返回什么状态码和业务码；如开通状态独立于 IAM，请提供可在构建前查询的只读接口。
+
 ## 云端自动化联调
 
 「云端 Agent → 自动化」复用现有的云端调度接口和 Agent 级授权。「定时任务」由 DSH 侧栏管理。云端调度已启用且声明 `agentkit.responses/v1` 时，可为该 Agent 创建和执行任务。支持渠道投递的环境还需要声明 `ChannelOutbox/v1`。
+
+用控制台或 API 创建的受支持托管 Agent，在没有本机部署记录的 Studio 中进入「云端 Agent → 自动化」。同一账号下 `GetAgent` 确认身份后读取任务。成功返回空数组时应显示「暂无自动化任务」，撤销读取权限后应显示权限提示，断网时应能重新加载。预发已观察到 `Availability.Enabled=true` 且未返回 `RuntimeContracts` 的情形，任务可读，新建和模板入口等待调度服务声明支持。
 
 联调时用已部署的 Agent 创建一条计划，核对暂停、恢复、立即执行、执行记录和删除。切换至另一台部署实例后，计划及回执应随 Agent 一同切换。
 
@@ -76,6 +84,8 @@ Studio 按《端云协同-平台改造接口设计》接入托管 Agent 的发�
 
 - Studio 的云端新建及生命周期验收覆盖 `ManagedRuntime`。本地 Agent 草稿通过现有发布流程创建或更新云端实例。
 - 无本地部署回执时，DSH、Codex 和 KSXC 可从已就绪的云端版本生成草稿。Studio 从 `GetAgent` 核对 `DeploymentState.Ready`、相同的 `DesiredVersionId` 和 `ObservedVersionId`，并校验 `RuntimeConfig.ManifestFormat`、`ManifestSha256` 及实际 `ManagedRuntimeConfig.Manifest`。工作区保存运行时类型、名称、描述、系统提示词和来源版本，模型与资源由用户在本地绑定。
+- 生成草稿后，列表与详情用当前云端凭证范围、云端 Agent ID 和本地草稿保存的来源匹配。核对同名独立 Agent、切换账号和区域、删除本地草稿后重新导入，以及重启后用两个 ID 分别搜索。整个过程只应读取云端，重新导入使用当前运行定义。Studio 只保留上次删除的本地修订号，再次导入沿用原 ID 并增加修订号，使旧编辑窗口和旧构建无法覆盖新草稿。重新导入可恢复云端已发布的定义，本机尚未发布的编辑和本地凭证需另行保留。
+- 仅有云端来源的草稿没有本机发布回执。要支持将完整草稿发回同一实例，需联调如何按云端 Agent ID 和预期运行版本预检原地更新、返回可追踪的发布记录，以及版本已变化时的冲突响应。Studio 在目标无法核对时会中止发布。请用隔离实例验证整个过程始终沿用原云端 ID。
 - 知识库、记忆库和技能空间在 AgentKit 控制台创建。Studio 支持分别打开对应页面和刷新目录，再按当前云端连接的账号及区域绑定资源。若控制台需要自动切换到 Studio 所选区域，请提供稳定的跳转参数约定。
 - 「星流 API-Key」选择 Studio 已配置的星流连接，再用该连接下的模型。新建 Key 跳转星流控制台，凭证录入继续使用 Studio「模型与凭证」。
 
