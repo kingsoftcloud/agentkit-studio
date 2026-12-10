@@ -402,7 +402,7 @@ test('a fresh workspace can generate a Native draft from the running cloud manif
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true, systemPrompt: 'Production prompt' });
   await f.service.create(f.request);
   await f.settled();
-  const service = createStudioDeployments({ ...f.options, storeDir: join(f.root, 'fresh-deployments'), build: null });
+  const service = createStudioDeployments({ ...f.options, storeDir: join(f.root, 'fresh-deployments') });
   const store = createAgentStore({ storeDir: join(f.root, 'fresh-agents') });
   const cloud = { metadata: { id: f.remote.Basic.AgentId, name: f.remote.Basic.Name, status: 'RUNNING' },
     spec: { runtime: { type: 'dsh-native' } }, managedRuntime: true, source: 'agentengine-managed-runtime' };
@@ -480,8 +480,16 @@ test('a fresh workspace can generate a Native draft from the running cloud manif
   const nextPreview = await routes('agents/restore-preview', scope);
   const restored = await routes('agents/restore-local', { ...scope, proof: nextPreview.value.proof });
   assert.equal(restored.value.localAgentId, saved.metadata.id);
+  assert.equal(restored.value.revision, 3);
+  assert.equal((await store.get(saved.metadata.id)).metadata.restoreSource.localRevision, 3);
   assert.equal((await routes('agents/workbench', detailQuery)).value.localAgent.metadata.name, saved.metadata.name);
   assert.deepEqual((await routes('agents/workbench-list', query)).value.items.map(row => row.presence), ['linked']);
+  // A workspace last used by an older release may retain a build but no deletion marker.
+  await routes('agents/local-delete', { agentId: saved.metadata.id });
+  await rm(join(store.root, 'revisions', saved.metadata.id + '.last-deleted'));
+  const legacyPreview = await routes('agents/restore-preview', scope);
+  const legacyRestore = await routes('agents/restore-local', { ...scope, proof: legacyPreview.value.proof });
+  assert.equal(legacyRestore.value.revision, frozen.metadata.revision + 1);
   assert.deepEqual(f.calls.filter(([action]) => action !== 'health').map(([action]) => action), ['create']);
 });
 

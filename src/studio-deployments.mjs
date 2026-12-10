@@ -674,7 +674,13 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
         throw restoreSourceUnavailable();
       }
       signal?.throwIfAborted();
-      return proveDraft(scope, readCloudDeclarationDraft({ cloudAgentId, remote, scope }));
+      const candidate = readCloudDeclarationDraft({ cloudAgentId, remote, scope });
+      // Older Studio releases removed local revisions on deletion. A retained
+      // build still reserves its revision even on the first import after upgrade.
+      const builds = await build?.list(candidate.definition.metadata.id) || [];
+      candidate.highestBuildRevision = builds.reduce((highest, item) => Number.isSafeInteger(item.revision)
+        ? Math.max(highest, item.revision) : highest, 0);
+      return proveDraft(scope, candidate);
     }
     if (!/^dep_[a-f0-9]{32}$/.test(deploymentId)) throw restoreSourceUnavailable();
     let record, remote;

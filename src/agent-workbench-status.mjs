@@ -31,7 +31,7 @@ export function localPublicationStatus(localAgent, deployments = [], cloudStatus
   if (active.some(record => Number.isSafeInteger(record.revision) && revision > record.revision
     && revision > (record.rollout?.revision ?? 0))) return 'changed';
   if (!active.length && localAgent.metadata.restoreSource?.kind === 'cloud-declaration') {
-    if (revision > 1) return 'changed';
+    if (revision > (localAgent.metadata.restoreSource.localRevision ?? 1)) return 'changed';
     if (cloudStatus === 'available' || cloudStatus === 'linked') return 'imported';
   }
   if (cloudStatus === 'unknown') return 'unknown';

@@ -29,6 +29,8 @@ test('custom draft IDs survive a fresh store, work in catalog search, and have o
   await restarted.remove(saved.metadata.id);
   const restored = await restarted.restoreDraft({ definition: frozen, source: {}, highestBuildRevision: 1 });
   assert.equal(restored.metadata.slug, saved.metadata.slug);
+  assert.equal(restored.metadata.revision, 3);
+  await assert.rejects(restarted.update(saved.metadata.id, { name: 'Stale edit', expectedRevision: 2 }), { code: 'AGENT_EXPECTED_REVISION_CONFLICT' });
   const automatic = await restarted.create({ name: '默认草稿' });
   assert.match(automatic.metadata.id, /^ar-local-[a-f0-9]{16}$/);
   await assert.rejects(restarted.create({ ...input, slug: automatic.metadata.id }), { code: 'INVALID_DRAFT_ID' });
