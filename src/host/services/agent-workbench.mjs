@@ -118,7 +118,7 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     return { ...result, items, warnings: [...(result.warnings || []), ...warnings] };
   }
 
-  async function get({ agentId, deploymentId, preferCached } = {}, signal, { cache = false } = {}) {
+  async function get({ agentId, deploymentId, preferCached, recoverSnapshot } = {}, signal, { cache = false } = {}) {
     const isLocal = typeof agentId === 'string' && localIdPattern.test(agentId);
     if (typeof agentId !== 'string' || (!isLocal && !cloudIdPattern.test(agentId))) {
       throw workbenchError('INVALID_AGENT_ID', 'AgentId 无效');
@@ -144,6 +144,11 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     if (detailCache.size > DETAIL_CACHE_LIMIT) detailCache.delete(detailCache.keys().next().value);
     try {
       const value = await readDetail(agentId, deploymentId, isLocal, signal, configuration);
+      if (recoverSnapshot === true && detailCache.get(key) === entry && previous?.expiresAt > Date.now()
+        && previous.value.cloudAgent && previous.value.selectedDeploymentId === value.selectedDeploymentId
+        && value.warnings.length === 1 && value.warnings[0].code === 'CLOUD_AGENT_TEMPORARILY_UNAVAILABLE') {
+        return { ...value, cloudAgent: previous.value.cloudAgent, stale: true };
+      }
       if (detailCache.get(key) === entry) {
         if (value.warnings.length || value.cloudStatus === 'unknown') detailCache.delete(key);
         else {
@@ -192,9 +197,11 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
       let observed;
       try {
         observed = await (await serverClientPromise).getAgent(cloudAgentId, { signal, workbenchDetail: true }, configuration);
-      } catch {
+      } catch (error) {
         signal?.throwIfAborted();
-        warnings.push({ code: 'CLOUD_AGENT_UNAVAILABLE', message: '云端 Agent 状态暂不可读取' });
+        const status = error?.status || error?.details?.status;
+        const transient = status ? [408, 429, 502, 503, 504].includes(status) : error?.code === 'SERVER_UNAVAILABLE';
+        warnings.push({ code: transient ? 'CLOUD_AGENT_TEMPORARILY_UNAVAILABLE' : 'CLOUD_AGENT_UNAVAILABLE', message: '云端 Agent 状态暂不可读取' });
       }
       if (observed && observed.metadata?.id !== cloudAgentId) {
         warnings.push({ code: 'CLOUD_AGENT_ID_MISMATCH', message: '云端返回的 Agent 身份与所选对象不一致' });

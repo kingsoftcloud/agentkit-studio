@@ -21,6 +21,7 @@ export function cloudSummary(agent) {
   });
   return {
     id, name, metadata: { id, name, revision, status, phase, createdAt, updatedAt, local: false,
+      ...(agent.metadata.creationSource ? { creationSource: agent.metadata.creationSource } : {}),
       ...(typeof owner === 'string' ? { owner } : {}), ...(typeof ownerName === 'string' ? { ownerName } : {}) },
     spec: {
       runtime: { type: spec.runtime?.type },
@@ -30,6 +31,8 @@ export function cloudSummary(agent) {
     },
     deployment: { state: agent.deployment?.state || status, available: agent.deployment?.available,
       observedVersionId: agent.deployment?.observedVersionId },
+    ...(agent.deployment?.Storage ? { storage: { sizeGiB: agent.deployment.Storage.SizeGi, mountPath: agent.deployment.Storage.MountPath } } : {}),
+    ...(agent.network ? { network: agent.network } : {}),
     region: region || agent.deployment?.Region, managedRuntime, source,
   };
 }

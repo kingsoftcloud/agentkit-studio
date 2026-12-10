@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createEvaluationPage } from '../src/client/pages/evaluation.mjs';
 import { createCloudDraftRestore } from '../src/client/pages/cloud-draft-restore.mjs';
+import { createCloudReleaseViews } from '../src/client/pages/cloud-release-history.mjs';
 import { createCloudSessionTurns } from '../src/client/pages/cloud-session-turns.mjs';
 import { createDeploymentVerificationPanel } from '../src/client/pages/deployment-verification.mjs';
 import { createCloudObservability } from '../src/host/services/cloud-observability.mjs';
@@ -292,4 +294,92 @@ test('rechecking a failed cloud draft drops the old preview and requires a new s
   await view.button('生成到当前工作区').props.onClick();
   assert.deepEqual(commits, ['proof-1', 'proof-2']);
   assert.equal(landed[0].localAgentId, localAgentId);
+});
+
+test('release history filters the returned page and opens its exact release', async () => {
+  const selected = [], calls = [];
+  const args = { agentId: 'ar-a', onSelect: row => selected.push(row.ReleaseId) };
+  const view = mount(deps => createCloudReleaseViews(deps).ReleaseHistory, {
+    cloudReleaseHistory: async (id, page, size, signal) => {
+      calls.push([id, page, size]); assert.ok(signal instanceof AbortSignal);
+      return { Page: page, PageSize: size, Total: 13, Items: [
+        { AgentId: id, ReleaseId: 'pub-a', ReleaseState: 'failed', ReleaseSource: 'studio' },
+        { AgentId: id, ReleaseId: 'pub-b', ReleaseState: 'success', ReleaseSource: 'console' },
+      ] };
+    },
+  }, args);
+  await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle();
+  const search = view.elements().find(node => node.props.type === 'search');
+  search.props.onChange({ target: { value: 'pub-b' } });
+  await view.settle();
+  assert.equal(view.contains('pub-a'), false); assert.ok(view.contains('pub-b'));
+  view.button('查看发布详情').props.onClick();
+  assert.deepEqual(selected, ['pub-b']);
+  assert.deepEqual(calls, [['ar-a', 1, 10]]);
+});
+
+test('version diffs retain direction, highlight Unicode text, and hide credentials including a bare field value', async () => {
+  let invalid = true;
+  const view = mount(deps => createCloudReleaseViews(deps).VersionDiff, {
+    cloudVersionDiff: async (agentId, from, to, page, size) => ({
+      AgentId: agentId, FromVersionId: invalid ? 'foreign' : from, ToVersionId: to, Page: page, PageSize: size, Total: 3,
+      Changes: [{ Field: 'prompt', Kind: 'text', Before: '回答'.repeat(5000) + '🍎。', After: '回答'.repeat(5000) + '🍊。' },
+        { Field: 'model.apiKey', Before: 'fixture-old-key', After: 'fixture-new-key' },
+        { Field: 'runtime', Kind: 'json', Before: { authorization: 'fixture-auth' }, After: { engine: 'codex' } }],
+    }),
+  }, { agentId: 'ar-a', from: 'v1', to: 'v2' });
+  await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle();
+  assert.ok(view.button('重试'));
+  assert.equal(view.elements().some(node => node.type === 'mark'), false);
+  invalid = false; view.button('重试').props.onClick();
+  await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle();
+  assert.deepEqual(view.elements().filter(node => node.type === 'mark').map(node => node.children[0]), ['🍎','🍊']);
+  const rendered = view.elements().flatMap(node => node.children.filter(child => typeof child === 'string')).join(' ');
+  assert.match(rendered, /\[redacted\]/);
+  assert.doesNotMatch(rendered, /fixture-old-key|fixture-new-key|fixture-auth/);
+});
+
+test('release detail keeps the selected operation, phase evidence and historical baseline separate', async () => {
+  const calls = [];
+  const view = mount(deps => {
+    const { ReleaseHistory } = createCloudReleaseViews(deps);
+    return props => { const detail = ReleaseHistory(props); return detail.type(detail.props); };
+  }, {
+    cloudReleaseDetail: async (agentId, releaseId, signal) => {
+      calls.push([agentId, releaseId]); assert.ok(signal instanceof AbortSignal);
+      return { AgentId: agentId, ReleaseId: releaseId, Build: { Status: 'built', VersionName: 'v3' },
+        Deploy: { Status: 'failed', Strategy: 'replace', Steps: [{ Title: '初始化容器', Code: 'init_container', DurationMs: 0,
+          Retryable: false, ErrorCode: 'IMAGE_UNAVAILABLE', ErrorDetail: { apiKey: 'hidden-test-value' } }] }, Release: null };
+    },
+  }, { agentId: 'ar-a', selected: { ReleaseId: 'pub-b', VersionId: 'v3', ParentVersionId: 'parent' } });
+  await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle();
+  assert.deepEqual(calls, [['ar-a','pub-b']]);
+  for (const label of ['初始化容器', 'IMAGE_UNAVAILABLE', '0 ms', '否', '暂无阶段记录']) assert.ok(view.contains(label), label);
+  assert.equal(view.button('查看此次发布的版本差异'), undefined);
+  assert.doesNotMatch(JSON.stringify(view.elements()), /hidden-test-value/);
+});
+
+test('workbench evaluation polling keeps the page and a late detail read cannot reopen a closed run', async () => {
+  let poll, resolveDetail;
+  const pending = new Promise(resolve => { resolveDetail = resolve; });
+  const runs = Array.from({ length: 15 }, (_, index) => ({ id: 'evaluation-' + index, agentId: 'local', status: index ? 'partial' : 'running' }));
+  const view = mount(options => createEvaluationPage({ ...options, ui: { ...options.ui, OperationalPager: 'pager',
+    OperationalTable: 'table', inputStyle: () => ({}), buttonStyle: () => ({}), operationalStatus: String } }), {
+    evaluationTargets: async () => [], evaluationSets: async () => [], evaluationRuns: async () => runs,
+    evaluationRun: () => pending,
+  }, { agentId: 'local' }, { window: { setInterval(callback) { poll = callback; return 1; }, clearInterval() {} }, document: { hidden: false } });
+  const find = type => view.elements().find(node => node.type === type);
+  await view.settle();
+  find('pager').props.onChange(1); await view.settle();
+  await poll(); await view.settle();
+  assert.equal(find('pager').props.page, 1);
+  const row = find('table').props.rows[0];
+  find('table').props.onRowClick(row); await view.settle();
+  find('dialog').props.onClose(); await view.settle();
+  resolveDetail(row); await view.settle();
+  assert.equal(find('dialog'), undefined);
+  const status = view.elements().find(node => node.props['aria-label'] === '评测状态筛选');
+  status.props.onChange({ target: { value: 'attention' } }); await view.settle();
+  assert.equal(find('table').props.rows.length, 12);
+  assert.equal(find('pager').props.total, 14);
 });

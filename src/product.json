@@ -14,8 +14,8 @@
       "en": {"chat.deepDiving": "Working", "chat.deepDivingFor": "Working for {duration} ···", "message.turnProcess.worked": "Turn ended", "message.turnProcess.took": "Turn ended in "}
     },
     "conversation": {
-      "zh": {"placeholder.hero": "发消息或创建任务, / 调用指令, @ 文件或对话", "hero.headline": "{productName}", "hero.preview": ""},
-      "en": {"hero.headline": "{productName}", "hero.preview": ""}
+      "zh": {"placeholder.hero": "输入任务，/ 调用指令，@ 文件或对话", "hero.headline": "Hi～欢迎使用 金山云星源", "hero.preview": ""},
+      "en": {"hero.headline": "Welcome to {productName}", "hero.preview": ""}
     },
     "deliverables": {
       "zh": {"changes.title": "运行期间 {count} 个文件发生变化（可能含并发修改）", "changes.singleTitle": "运行期间 {name} 发生变化（可能含并发修改）", "changes.openReview": "查看运行期间观测到的文件变化", "review.title": "第 {turn} 轮期间的文件变化"},

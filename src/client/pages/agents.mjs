@@ -2,7 +2,7 @@ import { agentPublicationStatus, localPublicationStatus, workbenchUpdatedAt } fr
 import { createFormKit } from '../components/form-kit.mjs';
 import { agentIcon, createAgentTableControls } from '../components/agent-table.mjs';
 import { AGENT_DETAIL_EVENT, consumeAgentDetail, peekAgentDetail } from '../state/agent-detail-intent.mjs';
-import { deploymentWatchKey, followDeployments } from '../state/deployment.mjs';
+import { deploymentLocationLabel, deploymentWatchKey, followDeployments } from '../state/deployment.mjs';
 import { MANUAL_AGENT_CREATE_EVENT, consumeManualAgentCreate } from '../state/agent-create-intent.mjs';
 import { confirmAgentDeletion, createAgentWorkbenchPage } from './agent-workbench.mjs';
 
@@ -22,7 +22,7 @@ const localStates = {
 export function createAgentPages({ ui, window = globalThis.window, hostRemote, actions }) {
   const { React: { createElement: h, useState, useEffect, useRef, Fragment }, Menu, MenuItemButton, RuntimeCatalogPage, EmptyState, RUNTIME_LABELS, AgentCreatePage, AgentEditPage } = ui;
   const { Button } = createFormKit(ui);
-  const { Search, Filter, Sort, Pager } = createAgentTableControls(ui);
+  const { Search, Sort, Pager } = createAgentTableControls(ui);
   const AgentWorkbenchPage = createAgentWorkbenchPage({ ui, window, hostRemote, actions });
   const oneClickPublication = Boolean(hostRemote.preparePublication && hostRemote.publishAgent && hostRemote.agentPublications);
 
@@ -65,10 +65,34 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       if (result !== false) notifyChanged(agentId);
       return result;
     };
-    const deleteFromList = async (id, local, onConfirmed) => {
-      if (!await confirmAgentDeletion(actions, local)) return false;
-      onConfirmed();
-      return deleteAgent(local ? hostRemote.deleteLocalAgent : hostRemote.deleteManagedAgent, id);
+    const deleteFromList = async (row, allowCloud, onConfirmed) => {
+      const id = agentIdOf(row.agent);
+      const targets = allowCloud ? (row.deployments || []).filter(item => item.deploymentType === 'ManagedRuntime'
+        && item.cloudAgentId && !['DELETED', 'DELETING', 'DELETE_UNKNOWN'].includes(item.state)) : [];
+      const choices = [];
+      if (row.localAgent) choices.push({ value: 'local', label: '本地草稿 · ' + (row.localAgent.metadata.slug || id) });
+      for (const item of targets) choices.push({ value: item.id, label: [deploymentLocationLabel(item), item.cloudAgentId].filter(Boolean).join(' · ') });
+      if (!row.localAgent && !row.deployments?.length && allowCloud && row.agent.managedRuntime) {
+        choices.push({ value: 'cloud', label: '云端实例 · ' + id });
+      }
+      if (!choices.length) return false;
+      const scope = choices.length > 1 ? await actions.confirm({ title: '删除智能体', danger: true, confirmLabel: '删除所选项',
+        detail: '选择要删除的草稿或云端实例。删除云端实例后，其访问凭据也会失效。',
+        choiceLabel: '删除范围', choices }) : await confirmAgentDeletion(actions, choices[0].value === 'local') && choices[0].value;
+      if (!choices.some(item => item.value === scope)) return false;
+      onConfirmed(scope === 'local' ? 'local' : 'cloud');
+      if (scope === 'local') return deleteAgent(hostRemote.deleteLocalAgent, id);
+      if (scope === 'cloud') return deleteAgent(hostRemote.deleteManagedAgent, id);
+      const target = targets.find(item => item.id === scope);
+      const receipt = await hostRemote.removeDeployment(target.id);
+      notifyChanged(target.cloudAgentId);
+      if (receipt?.state !== 'DELETED' && receipt?.state !== 'DELETING') throw Error('云端尚未确认删除，请刷新核对。');
+      return receipt;
+    };
+    const renameDraft = async (id, revision, name) => {
+      const result = await hostRemote.updateAgent(id, undefined, revision, name);
+      if (result?.metadata?.id !== id || result.metadata.name !== name) throw Error('草稿名称尚未确认，请刷新核对。');
+      notifyChanged(id);
     };
     const returnFromEdit = () => setView(selectedAgent ? 'detail' : 'list');
     const savedDraft = agent => {
@@ -83,7 +107,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         created, visible: view === 'list', submittedPublications,
         onOpen: open,
         onEdit: agent => { setSelectedAgent(agent); edit(agentIdOf(agent)); },
-        onDelete: deleteFromList,
+        onDelete: deleteFromList, onRename: renameDraft,
         onPublish: agent => open(agent, true),
         onSmartCreate: () => dispatch('agentkit-studio:open-authoring'),
         onManualCreate: () => { setCreated(null); setView('create'); },
@@ -130,7 +154,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       })) : null);
   }
 
-  function AgentsPage({ created, visible = true, submittedPublications, onOpen, onEdit, onDelete, onPublish, onSmartCreate, onManualCreate, onOpenTemplates, onOpenRuntime }) {
+  function AgentsPage({ created, visible = true, submittedPublications, onOpen, onEdit, onDelete, onRename, onPublish, onSmartCreate, onManualCreate, onOpenTemplates, onOpenRuntime }) {
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState('all');
     const [publication, setPublication] = useState('all');
@@ -141,7 +165,10 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     const [request, setRequest] = useState(null);
     const [createMenuOpen, setCreateMenuOpen] = useState(false);
     const [feedback, setFeedback] = useState(null);
-    const [deleting, setDeleting] = useState('');
+    const [renaming, setRenaming] = useState(null);
+    const renamePending = useRef(false);
+    const [filterDraft, setFilterDraft] = useState(null);
+    const [deleting, setDeleting] = useState(null);
     const deletePending = useRef('');
     const active = useRef(null);
     const key = JSON.stringify([query, filter, publication, sort, page, pageSize]);
@@ -201,13 +228,29 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       deletePending.current = id;
       setFeedback(null);
       try {
-        if ((await onDelete(id, Boolean(row.localAgent), () => setDeleting(id))) !== false) setFeedback({ message: '删除成功' });
+        const result = await onDelete(row, status === 'ready', scope => setDeleting({ id, scope }));
+        if (result !== false) setFeedback({ message: result?.state === 'DELETING' ? '云端正在删除' : '删除成功' });
       } catch (reason) {
         setFeedback({ error: true, message: reason?.message || '删除失败，请重试' });
       } finally {
         deletePending.current = '';
-        setDeleting('');
+        setDeleting(null);
       }
+    }
+    async function saveName(event) {
+      event.preventDefault();
+      const name = renaming?.name.trim();
+      if (!name || renamePending.current) return;
+      renamePending.current = true;
+      setRenaming({ ...renaming, saving: true });
+      try {
+        await onRename(renaming.id, renaming.revision, name);
+        setRenaming(null);
+        setFeedback({ message: '名称已保存' });
+      } catch (error) {
+        setRenaming({ ...renaming, saving: false });
+        setFeedback({ error: true, message: error?.message || '名称保存失败' });
+      } finally { renamePending.current = false; }
     }
     async function copy(value) {
       try {
@@ -231,7 +274,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       const runtime = agent?.spec?.runtime?.type;
       const runtimeName = RUNTIME_LABELS[runtime] || runtime;
       const verifiedCloud = status === 'stale' ? 'unknown' : row.cloudStatus;
-      const publicationState = deleting === id && !row.localAgent ? 'deleting'
+      const publicationState = deleting?.id === id && deleting.scope === 'cloud' ? 'deleting'
         : status === 'stale' ? 'unknown' : agentPublicationStatus(row);
       const localState = localPublicationStatus(row.localAgent, row.deployments, verifiedCloud);
       const owner = [metadata.ownerName, metadata.owner].find(value => typeof value === 'string' && value.trim());
@@ -239,27 +282,35 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       const date = timestamp ? new Date(timestamp) : null;
       const editable = row.localAgent || (row.presence === 'cloud-only' && agent.managedRuntime && !agent.deployment?.id && status !== 'stale');
       const linked = (row.deployments || []).filter(record => record.state !== 'DELETED');
+      const canDelete = row.localAgent || (status === 'ready' && (editable ||
+        linked.some(item => item.deploymentType === 'ManagedRuntime' && item.cloudAgentId && !['DELETING', 'DELETE_UNKNOWN'].includes(item.state))));
       const selected = row.localAgent && linked.length === 1 ? { ...row.localAgent, deployment: { id: linked[0].id } } : agent;
       return h('tr', { key: id, role: 'row', 'data-studio-agent-row': id, onClick: () => onOpen(selected) },
         h('td', { role: 'cell' }, h('div', { className: 'ak-agent-row-name' },
-          h('div', { className: 'ak-agent-name-line' },
+          renaming?.id === id ? h('form', { className: 'ak-agent-rename', onClick: event => event.stopPropagation(), onSubmit: saveName,
+            onKeyDown: event => { if (event.key === 'Escape' && !renamePending.current) setRenaming(null); } },
+            h('input', { autoFocus: true, required: true, maxLength: 128, className: 'af-input', 'aria-label': '智能体名称', value: renaming.name,
+              disabled: renaming.saving, onChange: e => setRenaming({ ...renaming, name: e.target.value }) }),
+            Button({ size: 'sm', type: 'submit', disabled: !renaming.name.trim() || renaming.saving }, '保存名称'),
+            Button({ size: 'sm', disabled: renaming.saving, onClick: () => setRenaming(null) }, '取消')) : h('div', { className: 'ak-agent-name-line' },
             h('button', { type: 'button', className: 'ak-agent-name', title: runtimeName ? `${displayId} · ${runtimeName}` : displayId,
               'data-studio-agent-card': id, onClick: event => { event.stopPropagation(); onOpen(selected); } }, h('strong', null, metadata.name || id)),
-            editable && onEdit ? action('编辑智能体', () => onEdit(selected), !!deleting, 'edit') : null,
+            row.localAgent && onRename ? action('修改名称', () => setRenaming({ id, name: metadata.name || '', revision: metadata.revision }),
+              !!deleting || !Number.isSafeInteger(metadata.revision), 'edit') : null,
             action('复制 Agent 名称', () => copy(metadata.name || id), false, 'copy')),
           h('div', { className: 'ak-agent-name-line' }, h('span', { className: 'ak-agent-byline', title: displayId }, displayId),
             action('复制 Agent ID', () => copy(displayId), false, 'copy')))),
         h('td', { role: 'cell' }, h('div', { className: 'ak-agent-row-status' },
           stateLine('云端', cloudStates[publicationState], verifiedCloud),
-          stateLine('本地', deleting === id && row.localAgent ? ['删除中', 'loading'] : localStates[localState]))),
+          stateLine('本地', deleting?.id === id && deleting.scope === 'local' ? ['删除中', 'loading'] : localStates[localState]))),
         h('td', { role: 'cell', className: 'ak-agent-owner' }, h('span', { className: 'ak-agent-mobile-label', 'aria-hidden': true }, '负责人'), owner || '—'),
         h('td', { role: 'cell', className: 'ak-agent-updated' }, h('span', { className: 'ak-agent-mobile-label', 'aria-hidden': true }, '最近更新'),
           date ? h('time', { dateTime: date.toISOString(), title: date.toLocaleString('zh-CN') }, listDateFormat.format(date)) : '—'),
         h('td', { role: 'cell' }, h('div', { className: 'ak-agent-row-actions' },
           editable && onEdit ? action('编辑', () => onEdit(selected), !!deleting) : null,
-          editable && onDelete ? action('删除', () => remove(row), !!deleting) : null,
+          canDelete && onDelete ? action('删除', () => remove(row), !!deleting) : null,
           row.localAgent && onPublish ? action('发布云端', () => onPublish(selected), !!deleting || localState === 'pending' || ['publishing', 'deleting'].includes(publicationState)) : null,
-          !editable ? '—' : null)));
+          !editable && !canDelete ? '—' : null)));
     };
     const skeletons = [0, 1, 2].map(row => h('tr', { key: row, 'aria-hidden': true }, columns.map(column => h('td', { key: column }, h('span', { className: 'ak-agent-skeleton' })))));
     const ready = status === 'ready' || status === 'refreshing' || status === 'stale';
@@ -294,11 +345,18 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
             h('colgroup', null, columns.map(column => h('col', { key: column }))),
             h('thead', { role: 'rowgroup' }, h('tr', { role: 'row' }, columns.map((column, index) => h('th', { key: column, role: 'columnheader', scope: 'col',
               'aria-sort': index === 3 ? (sort === 'updated-asc' ? 'ascending' : 'descending') : undefined },
-            h('div', { className: 'ak-agent-column-heading' }, column, index === 1 ? Filter({
-              label: '筛选云端发布状态', value: publication, onChange: event => { setPublication(event.target.value); setPage(1); },
-              options: [['all', '全部状态'], ...Object.entries(cloudStates).map(([id, [label]]) =>
-                [id, current?.statusCounts ? `${label}（${current.statusCounts[id] || 0}）` : label])],
-            }) : index === 3 ? Sort({ label: '按最近更新时间排序', ascending: sort === 'updated-asc',
+            h('div', { className: 'ak-agent-column-heading' }, column, index === 1 ? h(Menu, { open: filterDraft !== null && visible,
+              portal: true, align: 'start', onClose: () => setFilterDraft(null),
+              anchor: Button({ className: 'ak-agent-filter-trigger', size: 'sm', variant: 'ghost', 'aria-label': '筛选云端发布状态',
+                'aria-haspopup': 'menu', 'aria-expanded': filterDraft !== null, 'data-active': publication !== 'all',
+                onClick: () => setFilterDraft(filterDraft === null ? publication : null) }, agentIcon(h, 'status-filter')) },
+              h('div', { className: 'ak-agent-filter-options' },
+                [['all', '全部状态'], ...Object.entries(cloudStates).map(([id, [label]]) =>
+                  [id, current?.statusCounts ? `${label}（${current.statusCounts[id] || 0}）` : label])].map(([id, label]) =>
+                    h('label', { key: id }, h('input', { type: 'radio', name: 'studio-publication-filter', checked: filterDraft === id,
+                      onChange: () => setFilterDraft(id) }), label)),
+                h('div', { className: 'ak-workbench-row' }, Button({ size: 'sm', onClick: () => setFilterDraft(null) }, '取消'),
+                  Button({ variant: 'primary', size: 'sm', onClick: () => { setPublication(filterDraft); setPage(1); setFilterDraft(null); } }, '确定')))) : index === 3 ? Sort({ label: '按最近更新时间排序', ascending: sort === 'updated-asc',
               onClick: () => { setSort(sort === 'updated-asc' ? 'updated-desc' : 'updated-asc'); setPage(1); } }) : null))))),
             h('tbody', { role: 'rowgroup' }, status === 'loading' ? skeletons : ready ? rows.map(listRow) : null))),
         status === 'error' ? h(EmptyState, { icon: '!', title: 'Agent 列表读取失败', detail: request.error, action: Button({ onClick: () => void load() }, '重试') }) : null,

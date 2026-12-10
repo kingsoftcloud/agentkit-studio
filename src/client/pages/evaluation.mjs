@@ -3,7 +3,7 @@ import { operationalCollection, operationalDate, operationalId, operationalLabel
 import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
 
 export function createEvaluationPage({
-  ui: { React: { createElement: h, useEffect, useState, Fragment }, EmptyState, Metric, OperationalPageHeading, OperationalPager, OperationalTable, OperationalToolbar, ResourceDialog, StudioPageTabs, buttonStyle, inputStyle, operationalStatus, BRAND = DEFAULT_BRAND },
+  ui: { React: { createElement: h, useEffect, useRef, useState, Fragment }, EmptyState, Metric, OperationalPageHeading, OperationalPager, OperationalTable, OperationalToolbar, ResourceDialog, StudioPageTabs, buttonStyle, inputStyle, operationalStatus, BRAND = DEFAULT_BRAND },
   hostRemote, window = globalThis.window, document = globalThis.document
 }) {
   const Pill = createStatusText(h);
@@ -19,7 +19,7 @@ export function createEvaluationPage({
     const [evalsetPage, setEvalsetPage] = useState(0);
     const [targetPage, setTargetPage] = useState(0);
     const [selected, setSelected] = useState(null);
-    const [detailLoading, setDetailLoading] = useState(false);
+    const [detailStatus, setDetailStatus] = useState('loading');
     const [detailTab, setDetailTab] = useState('summary');
     const [createOpen, setCreateOpen] = useState(false);
     const [evalsetFile, setEvalsetFile] = useState('');
@@ -34,16 +34,23 @@ export function createEvaluationPage({
     const [runFilter, setRunFilter] = useState('all');
     const pageSize = 12;
 
-    const load = async () => {
-      setStatus('loading'); setError('');
+    const activeRead = useRef(null);
+    const load = async (background = false) => {
+      if (background && activeRead.current) return;
+      const read = {};
+      activeRead.current = read;
+      if (!background) { setStatus('loading'); setError(''); }
       const result = await Promise.allSettled([
         hostRemote.evaluationTargets(),
         hostRemote.evaluationSets(),
         hostRemote.evaluationRuns('limit=200'),
       ]);
+      if (activeRead.current !== read) return;
+      activeRead.current = null;
       const firstError = result.find(item => item.status === 'rejected');
       if (firstError && result.every(item => item.status === 'rejected')) {
-        setStatus('error'); setError(firstError.reason?.message || '评测 Host 不可用'); return;
+        if (!background) setStatus('error');
+        setError(firstError.reason?.message || '评测 Host 不可用'); return;
       }
       const targetPayload = result[0].status === 'fulfilled' ? result[0].value : {};
       const evalPayload = result[1].status === 'fulfilled' ? result[1].value : {};
@@ -55,31 +62,53 @@ export function createEvaluationPage({
       setEvalsets(operationalCollection(evalPayload, ['items', 'evalsets', 'evaluationSets']));
       setRuns(operationalCollection(runPayload, ['items', 'runs', 'evaluationRuns'])
         .filter(item => !agentId || (item.agentId ? item.agentId === agentId : targetIds.has(item.targetId || item.target?.id))));
-      setPage(0); setEvalsetPage(0); setTargetPage(0);
       setStatus('ready');
-      if (firstError) setError('部分评测目录暂不可用，已展示可读取的数据。');
+      setError(firstError ? '部分评测目录暂不可用，已展示可读取的数据。' : '');
     };
-    useEffect(() => { void load(); }, [agentId]);
+    useEffect(() => {
+      setPage(0); setEvalsetPage(0); setTargetPage(0); setSelected(null);
+      void load();
+      return () => { activeRead.current = null; };
+    }, [agentId]);
     useEffect(() => {
       if (status !== 'ready' || !runs.some(run => ['RUNNING', 'PENDING', 'QUEUED', 'ADMITTING'].includes(String(run?.status || '').toUpperCase()))) return undefined;
-      const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 4000);
+      const timer = window.setInterval(() => { if (!document.hidden) void load(true); }, 4000);
       return () => window.clearInterval(timer);
     }, [status, runs]);
     const filteredRuns = runs.filter(run => {
       const haystack = [operationalId(run), operationalLabel(run?.evalset), operationalLabel(run?.target), run?.status, run?.createdAt].join(' ').toLowerCase();
       const state = String(run?.status || '').toUpperCase();
-      const stateMatch = runFilter === 'active' ? ['RUNNING', 'PENDING', 'QUEUED', 'ADMITTING'].includes(state) : runFilter === 'passed' ? ['PASSED', 'SUCCEEDED', 'COMPLETED'].includes(state) : runFilter === 'attention' ? ['FAILED', 'ERROR', 'INTERRUPTED', 'UNAVAILABLE'].includes(state) : true;
+      const stateMatch = runFilter === 'active' ? ['RUNNING', 'PENDING', 'QUEUED', 'ADMITTING'].includes(state) : runFilter === 'passed' ? ['PASSED', 'SUCCEEDED', 'COMPLETED'].includes(state) : runFilter === 'attention' ? ['PARTIAL', 'FAILED', 'ERROR', 'INTERRUPTED', 'UNAVAILABLE'].includes(state) : true;
       return stateMatch && (!filter.trim() || haystack.includes(filter.trim().toLowerCase()));
     });
+    useEffect(() => {
+      const clamp = total => current => Math.min(current, Math.max(0, Math.ceil(total / pageSize) - 1));
+      setPage(clamp(filteredRuns.length)); setEvalsetPage(clamp(evalsets.length)); setTargetPage(clamp(targets.length));
+    }, [filteredRuns.length, evalsets.length, targets.length]);
     const rows = filteredRuns.slice(page * pageSize, (page + 1) * pageSize);
     const visibleEvalsets = evalsets.slice(evalsetPage * pageSize, (evalsetPage + 1) * pageSize);
     const visibleTargets = targets.slice(targetPage * pageSize, (targetPage + 1) * pageSize);
-    const openRun = async run => {
-      const id = operationalId(run);
-      setSelected(run); setDetailTab('summary'); setDetailLoading(true);
-      try { setSelected(await hostRemote.evaluationRun(id)); } catch { try { setSelected(await hostRemote.evaluation(id)); } catch { /* keep list row */ } }
-      finally { setDetailLoading(false); }
-    };
+    const openRun = run => { setSelected(run); setDetailTab('summary'); setDetailStatus('loading'); };
+    const selectedId = operationalId(selected);
+    useEffect(() => {
+      if (!selectedId) return;
+      let active = true;
+      async function read() {
+        let detail;
+        try { detail = await hostRemote.evaluationRun(selectedId); }
+        catch {
+          if (!active) return;
+          try { detail = await hostRemote.evaluation(selectedId); } catch { /* show the list summary */ }
+        }
+        if (!active) return;
+        if (operationalId(detail) === selectedId && (!agentId || !detail.agentId || detail.agentId === agentId)) {
+          setSelected(detail);
+          setDetailStatus('ready');
+        } else setDetailStatus('unavailable');
+      }
+      void read();
+      return () => { active = false; };
+    }, [selectedId, agentId]);
     const startCreate = async event => {
       event.preventDefault();
       if (!evalsetFile.trim() || !target.trim() || creating) return;
@@ -137,9 +166,10 @@ export function createEvaluationPage({
     ];
     const targetKindLabel = targetKind === 'a2a' ? 'Agent 地址' : targetKind === 'local_source' ? 'Agent 源码目录' : 'Build';
     const selectedRunSummary = selected?.summary || selected?.report?.summary || {};
-    const selectedDetail = selected ? h(ResourceDialog, { title: `评测详情 · ${operationalId(selected)}`, detail: `${operationalDate(selected.createdAt)} · ${String(selected.status || 'unknown').toLowerCase()}`, wide: true, onClose: () => setSelected(null) },
+    const selectedDetail = selected ? h(ResourceDialog, { title: `评测详情 · ${operationalId(selected)}`, detail: `${operationalDate(selected.createdAt)} · ${String(selected.status || 'unknown').toLowerCase()}`, wide: true, manageFocus: true, onClose: () => setSelected(null) },
       h('div', { style: { padding: '2px 0', maxHeight: 'min(64vh, 620px)', overflow: 'auto' } },
-        detailLoading ? h('p', { style: { color: BRAND.inkMuted } }, '正在读取运行详情…') : h(Fragment, null,
+        detailStatus === 'unavailable' && h('p', { role: 'status' }, '详情暂不可用，当前展示列表摘要。'),
+        detailStatus === 'loading' ? h('p', { style: { color: BRAND.inkMuted } }, '正在读取运行详情…') : h(Fragment, null,
           h('div', { style: { display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '10px' } }, operationalStatus(selected.status), h('span', { style: { color: BRAND.inkMuted, fontSize: '11px' } }, operationalDate(selected.createdAt))),
           h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '8px', marginBottom: '12px' } },
             [['总用例', selectedRunSummary.totalCases ?? selected?.cases?.length ?? '—'], ['通过', selectedRunSummary.passedCases ?? '—'], ['失败', selectedRunSummary.failedCases ?? '—'], ['耗时', selected?.durationMs == null ? '—' : `${selected.durationMs} ms`]].map(([label, value]) => h('div', { key: label, style: { padding: '10px 11px', borderRadius: '9px', background: BRAND.canvas, border: '.5px solid ' + BRAND.border } }, h('div', { style: { color: BRAND.inkMuted, fontSize: '10px' } }, label), h('strong', { style: { display: 'block', color: BRAND.ink, marginTop: '4px', fontSize: '15px' } }, String(value))))),
@@ -155,11 +185,11 @@ export function createEvaluationPage({
       status === 'error' ? h(EmptyState, { icon: '!', title: '评测暂不可用', detail: error, action: h('button', { type: 'button', onClick: () => void load(), style: buttonStyle() }, '重新读取') }) : null,
       status === 'ready' ? h(Fragment, null,
         h('div', { className: 'studio-stats studio-panel', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px', marginBottom: '14px' } }, summary.map(item => h(Metric, { key: item[0], label: item[0], value: String(item[1]), detail: item[2] }))),
-        createOpen ? h(ResourceDialog, { title: '新建评测', detail: '选择 EvalSet、目标和评估器，提交后由 Host 在后台执行。', onClose: () => { if (!creating) setCreateOpen(false); } }, h('form', { onSubmit: startCreate, style: { display: 'grid', gap: '14px' } },
-          h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(180px, .8fr)', gap: '12px' } },
+        createOpen ? h(ResourceDialog, { title: '新建评测', manageFocus: true, detail: '选择 EvalSet、目标和评估器，提交后由 Host 在后台执行。', onClose: () => { if (!creating) setCreateOpen(false); } }, h('form', { onSubmit: startCreate, style: { display: 'grid', gap: '14px' } },
+          h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '12px' } },
             h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, 'EvalSet 文件', h('input', { value: evalsetFile, onChange: event => setEvalsetFile(event.target.value), placeholder: '.agentkit/evaluations/example.yaml', style: inputStyle(), required: true }), h('input', { type: 'file', accept: '.yaml,.yml,.json', onChange: importEvalset, disabled: evalsetUploading, style: { ...inputStyle(), marginTop: '6px', padding: '6px' } }), evalsetUploading ? h('span', { style: { color: BRAND.inkMuted, fontSize: '10px' } }, '正在导入…') : null),
             h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '评测目标类型', h('select', { value: targetKind, onChange: event => { setTargetKind(event.target.value); setTarget(''); }, style: inputStyle() }, h('option', { value: 'studio_build' }, 'Studio Build'), h('option', { value: 'a2a', disabled: true }, 'A2A Agent（尚未接入）'), h('option', { value: 'local_source', disabled: true }, '本地源码（尚未接入）')))),
-          h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 180px 180px', gap: '12px', alignItems: 'end' } },
+          h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 150px), 1fr))', gap: '12px', alignItems: 'end' } },
             h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, targetKindLabel, targetKind === 'studio_build'
               ? h('select', { value: target, onChange: event => setTarget(event.target.value), style: inputStyle(), required: true }, h('option', { value: '' }, '选择可用 Build'), targets.map(item => h('option', { key: operationalId(item), value: operationalId(item) }, `${operationalLabel(item, operationalId(item))} · ${operationalId(item)}`)))
               : h('input', { value: target, onChange: event => setTarget(event.target.value), placeholder: targetKind === 'a2a' ? 'https://agent.example.test/a2a' : '.', style: inputStyle(), required: true })),

@@ -26,7 +26,8 @@ export class AgentEngineError extends Error {
 
 const SERVER_ACTIONS = new Set([
   'ListStudioTemplates', 'GetStudioTemplate', 'GetStudioTemplateDownload', 'GetStudioTemplateCatalogCapabilities',
-  'ListAgents', 'GetAgent', 'UpdateAgent', 'ListVersions', 'CreateSession', 'ListKnowledgeBases', 'ListMemoryInstances', 'ListMCPs',
+  'ListAgents', 'GetAgent', 'UpdateAgent', 'ListVersions', 'ListAgentActivations', 'GetAgentDelivery', 'GetAgentVersionDiff',
+  'CreateSession', 'ListKnowledgeBases', 'ListMemoryInstances', 'ListMCPs',
   'GetMCP', 'CreateMCP', 'UpdateMCP', 'DeleteMCP', 'RetrieveKnowledge',
   'QueryMemorySdk', 'CreateMemorySdk', 'ListMemories', 'UpdateMemory', 'DeleteMemory',
   'ListSkillWorkspaces', 'ListAgentModels', 'GetAgentUiBootstrap', 'ListSessions', 'GetSession',
@@ -85,6 +86,7 @@ function normalizeAgent(item = {}) {
   const id = basic.AgentId || basic.agentId || basic.id || item.AgentId || item.agentId || item.id;
   const name = basic.Name || basic.name || item.Name || item.name || id;
   const metadata = {
+    ...(['studio', 'console'].includes(item.Source || basic.Source) ? { creationSource: item.Source || basic.Source } : {}),
     id, name, description: basic.Description || basic.description || item.Description || item.description || '',
     revision: Number(basic.Revision || basic.revision || item.Revision || item.revision || 1),
     status: basic.Status || basic.status || item.Status || item.status,
@@ -120,6 +122,8 @@ function normalizeAgent(item = {}) {
     region: basic.Region || basic.region || item.Region || item.region,
     metadata: { ...metadata, local: false }, spec,
     deployment: { ...deployment, ...(managedRuntime ? { state: status, available, observedVersionId } : {}) }, builds: Array.isArray(item.Builds || item.builds) ? (item.Builds || item.builds) : [],
+    ...(item.Network ? { network: { publicAccess: item.Network.EnablePublicAccess, vpcAccess: item.Network.EnableVpcAccess,
+      vpcName: item.Network.VpcName, subnetName: item.Network.SubnetName } } : {}),
     managedRuntime,
     source: managedRuntime ? 'agentengine-managed-runtime' : 'agentengine-server',
   };

@@ -27,3 +27,12 @@ test('header actions retain inline fallback outside a page frame', () => {
   assert.equal(HeaderAction({ children: action }).children[0], action);
   assert.equal(selected, null);
 });
+
+test('a workbench section keeps its controls inside the detail view when the page header is hidden', () => {
+  const hiddenHeader = {}, workbench = { querySelector: () => null }, frame = { querySelector: () => hiddenHeader };
+  const anchor = { current: { closest: selector => selector.includes('[data-studio-agent-workbench]') ? workbench : frame } };
+  const HeaderAction = createHeaderAction({ React: { createElement: h, useRef: () => anchor,
+    useState: () => [null, target => assert.equal(target, null)], useEffect: effect => effect() } });
+  const action = h('button', null, '新建评测');
+  assert.equal(HeaderAction({ children: action }).children[0], action);
+});

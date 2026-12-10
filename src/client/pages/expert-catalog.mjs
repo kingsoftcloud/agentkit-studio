@@ -1,3 +1,4 @@
+import { requestAgentDetail } from '../state/agent-detail-intent.mjs';
 import { createExpertCatalogPage } from "../../../packages/expert-catalog/src/client.mjs";
 import { createCatalogArtwork } from "../../../packages/expert-catalog/src/artwork.mjs";
 import { seed } from "../../../packages/expert-catalog/src/seed.mjs";
@@ -11,7 +12,9 @@ function createExpertPages({ ui, hostRemote, actions, window = globalThis.window
     CreatePage: AgentCreatePage,
     onSummoned: (agent) => actions.bindAgent({ agentId: agent.metadata.id, throwOnError: true }),
     onResources: (kind, query = "") => window.dispatchEvent(new CustomEvent("agentkit-studio:catalog-kind", { detail: { kind, query } })),
-    onAgents: () => {
+    onAgents: created => {
+      const metadata = created?.metadata || created;
+      if (metadata?.id) requestAgentDetail({ metadata: { ...metadata, local: true } }, window);
       window.dispatchEvent(new CustomEvent("agentkit-studio:navigate", { detail: "agents" }));
       window.dispatchEvent(new CustomEvent("agentkit-studio:agent-view", { detail: "mine" }));
     }
