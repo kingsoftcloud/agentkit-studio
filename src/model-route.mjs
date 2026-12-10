@@ -1,5 +1,6 @@
 import { DEFAULT_KSYUN_BASE_URL } from './model-endpoint.mjs';
 
+export const DEFAULT_KSYUN_MODEL = 'deepseek-v4.1-flash-1017';
 export const KSYUN_DEFAULT_ROUTE = 'agentkit-studio-ksyun-http-kspmas-ksyun-com-v1';
 export const HARNESS_SERVICE_MODEL_PROVIDER = 'agentkit-studio-harness-service';
 export const ROUTEMIND_PROVIDER = 'routemind-auto';

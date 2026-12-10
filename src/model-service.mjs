@@ -5,7 +5,7 @@ import { syncGlobalModelCredential } from './model-credential-sync.mjs';
 import { STUDIO_REASONING_LEVELS, studioReasoning } from './model-reasoning.mjs';
 import { catalogReasoningMetadata } from './model-catalog-reasoning.mjs';
 import { modelCard } from './model-cards.mjs';
-import { dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER } from './model-route.mjs';
+import { DEFAULT_KSYUN_MODEL, dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER, KSYUN_DEFAULT_ROUTE } from './model-route.mjs';
 import { autoScoresFromBenchmarkCatalog, autoScoresFromModelDirectory, scoresFromBenchmarkCatalog } from './routemind-preview.mjs';
 import { createHash } from 'node:crypto';
 import { modelCatalogLimits, admitModelCapabilities } from './model-capabilities.mjs';
@@ -73,7 +73,10 @@ export function createModelService({ configuration, storedConfiguration = config
     // while Studio settings use a stable profile id.  Accept both forms so
     // existing agents keep running after profile-backed routing is enabled.
     const selected = profiles.find(item => item.id === effectiveId && item.enabled !== false)
-      || profiles.find(item => item.modelName === effectiveId && item.enabled !== false);
+      || profiles.find(item => item.modelName === effectiveId && item.enabled !== false)
+      || (effectiveId === 'default' && !profiles.some(item => item.id === 'default')
+        ? profiles.find(item => item.enabled !== false && item.dshProvider === KSYUN_DEFAULT_ROUTE && item.modelName === DEFAULT_KSYUN_MODEL)
+        : undefined);
     if (!selected) {
       const missing = () => Object.assign(new Error('模型配置不存在、已停用或不在网关目录中'), { code: 'MODEL_NOT_FOUND', status: 404 });
       if (!id || profiles.some(item => item.enabled === false && (item.id === effectiveId || item.modelName === effectiveId))) throw missing();

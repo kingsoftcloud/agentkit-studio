@@ -8,7 +8,7 @@ import { DEFAULT_KSYUN_BASE_URL, normalizeModelEndpoint } from './model-endpoint
 import { HEADER_LIMITS, headerEntryProblem, modelRuntimeOptions } from './model-profile-contract.mjs';
 import { modelReasoningConfig } from './model-reasoning.mjs';
 import { isCredentialRefName } from './credential-ref.mjs';
-import { dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER } from './model-route.mjs';
+import { DEFAULT_KSYUN_MODEL, dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER } from './model-route.mjs';
 
 import { webSearchEndpoint } from './web-search-endpoint.mjs';
 
@@ -209,9 +209,11 @@ export function createGlobalConfiguration({ env = process.env, home = homedir(),
   }
   async function describe() {
     const { values, sources } = await resolve();
+    const hasModelSettings = Object.keys(sources).some(key => key.startsWith('model'));
+    const profiles = hasModelSettings ? storedModelProfiles(values) : storedModelProfiles({ modelName: DEFAULT_KSYUN_MODEL });
     return {
-      modelProvider: values.modelProvider || 'ksyun', modelName: values.modelName || 'deepseek-v4.1-flash',
-      modelProfiles: storedModelProfiles(values).map(({ apiKey, ...profile }) => ({ ...profile, credentialConfigured: Boolean(apiKey) })),
+      modelProvider: values.modelProvider || 'ksyun', modelName: values.modelName || (profiles.find(profile => profile.default) || profiles[0]).modelName,
+      modelProfiles: profiles.map(({ apiKey, ...profile }) => ({ ...profile, credentialConfigured: Boolean(apiKey) })),
       modelConnections: (values.modelConnections || []).map(({ apiKey, ...connection }) => ({ ...connection, credentialConfigured: Boolean(apiKey) })),
       modelBaseUrl: values.modelBaseUrl || DEFAULT_KSYUN_BASE_URL,
       cloudRegion: values.cloudRegion || 'cn-beijing-6',

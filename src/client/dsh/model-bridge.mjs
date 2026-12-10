@@ -8,7 +8,7 @@ export const MODEL_CREDENTIAL_NAMES = ['AGENTKIT_MODEL_API_KEY', 'OPENAI_API_KEY
 
 export { DEFAULT_KSYUN_BASE_URL } from '../../model-endpoint.mjs';
 
-export const DEFAULT_KSYUN_MODEL = 'deepseek-v4.1-flash';
+export { DEFAULT_KSYUN_MODEL } from '../../model-route.mjs';
 
 export const DSH_MODEL_SETTINGS_NS = 'llm-pi-ai';
 

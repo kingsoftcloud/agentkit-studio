@@ -22,10 +22,11 @@
           supportsDeveloperRole: false
           supportsStore: false
         models:
-          - id: deepseek-v4.1-flash
-            name: DeepSeek V4.1 Flash
+          - id: deepseek-v4.1-flash-1017
+            name: DeepSeek V4.1 Flash 1017
             contextWindow: 1048576
-            maxTokens: 8192
+            maxTokens: 393216
+            input: [text, image]
 - id: ui-settings-general
   # The DSH onboarding acknowledgement is not part of AgentKit Studio. Seed
   # the current official copy as acknowledged so a fresh profile never shows

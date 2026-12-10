@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parse } from 'yaml';
-import { dshModelRoute, KSYUN_DEFAULT_ROUTE } from '../src/model-route.mjs';
+import { DEFAULT_KSYUN_MODEL, dshModelRoute, KSYUN_DEFAULT_ROUTE } from '../src/model-route.mjs';
 import { storedModelProfiles } from '../src/global-config.mjs';
 import { createModelService } from '../src/model-service.mjs';
 import { nativeModelProfiles, useNativeModelConfiguration } from '../src/host/services/native-model-settings.mjs';
@@ -40,6 +40,9 @@ test('first-use Kingsoft setup discovers with the typed key, respects an existin
   assert.deepEqual(value.models.map(({ id, name, input }) => ({ id, name, input })), [
     { id: 'another-chat', name: 'Another chat', input: ['text', 'image'] }]);
   assert.deepEqual([...stored.keys()], [base.providers[KSYUN_DEFAULT_ROUTE].apiKeyEnv]);
+  models = [{ id: 'deepseek-v4.1-flash', name: 'Flash' }, { id: DEFAULT_KSYUN_MODEL, name: 'Flash 1017' }];
+  await bridge.connectKingsoftPreset('test-catalog-key');
+  assert.deepEqual(writes.at(-1)[1][0].value.models.map(model => model.id), [DEFAULT_KSYUN_MODEL]);
 });
 const original = { baseURL: legacy.baseUrl, api: 'openai-completions', apiKeyEnv: legacy.credentialName, models: [{ id: 'chat' }] };
 const namespaces = providers => [{ ns: 'llm-pi-ai', user: { providers }, value: { providers: { [route]: { baseURL: 'http://localhost:1' } } } },
@@ -110,22 +113,24 @@ test('the Kingsoft preset can be connected with just its own key and preserves e
   const [single] = storedModelProfiles({});
   assert.equal(dshModelRoute(single), KSYUN_DEFAULT_ROUTE);
   const preset = base.providers[KSYUN_DEFAULT_ROUTE];
+  assert.equal(DEFAULT_KSYUN_MODEL, 'deepseek-v4.1-flash-1017');
+  assert.equal(preset.models[0].id, DEFAULT_KSYUN_MODEL);
   assert.equal(preset.displayName, '金山云模型服务');
   assert.equal(preset.baseURL, 'https://kspmas.ksyun.com/v1');
   assert.equal(preset.apiKeyEnv, 'AGENTKIT_KSYUN_MODEL_API_KEY');
   const docs = namespaces({ [KSYUN_DEFAULT_ROUTE]: { apiKeyEnv: 'PRESET_KEY' } });
   docs[0].base = base;
   const [profile] = nativeModelProfiles(docs, [single]);
-  assert.equal(profile.id, single.id);
+  assert.match(profile.id, /^dsh-/);
   assert.equal(profile.provider, 'ksyun');
   assert.equal(profile.baseUrl, preset.baseURL);
   assert.equal(profile.credentialName, 'PRESET_KEY');
-  assert.equal(profile.modelName, single.modelName);
+  assert.equal(profile.modelName, DEFAULT_KSYUN_MODEL);
   assert.equal(profile.default, false);
   delete docs[0].user.providers[KSYUN_DEFAULT_ROUTE];
   assert.deepEqual(nativeModelProfiles(docs, [single]), []);
   const savedRoute = 'agentkit-studio-ksyun-https-kspmas-ksyun-com-v1';
-  docs[0].user.providers[savedRoute] = { ...preset, apiKeyEnv: 'EXISTING_KEY' };
+  docs[0].user.providers[savedRoute] = { ...preset, models: [{ id: single.modelName }], apiKeyEnv: 'EXISTING_KEY' };
   const [upgraded] = nativeModelProfiles(docs, [single]);
   assert.equal(upgraded.dshProvider, savedRoute);
   assert.equal(upgraded.id, single.id);
@@ -139,6 +144,11 @@ test('the Kingsoft preset can be connected with just its own key and preserves e
   vault.add(preset.apiKeyEnv);
   assert.deepEqual((await configuration.describe()).nativeModelProviders, [KSYUN_DEFAULT_ROUTE]);
   assert.equal((await configuration.resolve()).values.modelProfiles[0].credentialName, preset.apiKeyEnv);
+  const settings = await configuration.describe();
+  assert.equal(settings.modelProfiles[0].id, profile.id);
+  const service = createModelService({ configuration, credentials: { resolve: async () => ({ value: 'test-preset-key' }) } });
+  assert.equal((await service.profile('default')).modelName, DEFAULT_KSYUN_MODEL);
+  assert.equal((await service.profile(profile.id)).modelName, DEFAULT_KSYUN_MODEL);
   vault.clear();
   assert.equal((await configuration.describe()).modelConfigured, false);
 });

@@ -4,7 +4,7 @@ import { hasConfiguredAuthentication, modelProtocol } from '../../model-profile-
 import { normalizeModelEndpoint } from '../../model-endpoint.mjs';
 import { resolveModelBudgets } from '../../model-capabilities.mjs';
 import { lookupModelCapabilities, setModelCapabilityCatalog } from '../../model-capability-catalog.mjs';
-import { renderCapabilitySummary, applicableProbeLevels, createToggleReasoningLevel, createApplyProbeLevels, renderRemoveButton, saveFailureMessage, applyProfilesWithRollback, createProbeAllJobs, applyAllProbeResults, createProbeAll, renderCloudField } from './model-settings-capability.mjs';
+import { ensureModelSettingsStyles, providerLabel, sourceLabel, renderCapabilitySummary, applicableProbeLevels, createToggleReasoningLevel, createApplyProbeLevels, renderRemoveButton, saveFailureMessage, applyProfilesWithRollback, createProbeAllJobs, applyAllProbeResults, createProbeAll, renderCloudField } from './model-settings-capability.mjs';
 import { profileKey, headerRowId, headerRows, headerRecord, headerRowProblem, stableString, clearModelEffortRange,
   normalizedConnectionAddress, connectionIdentity, modelConnections, connectionSource, BUDGET_KEYS, budgetDraft, modelProfilePayload } from './model-settings-profiles.mjs';
 import { createModelSettingsDirectory, useModelSettingsCards } from './model-settings-directory.mjs';
@@ -12,23 +12,7 @@ import { createUseEffortProbe, REASONING_LABELS, renderModelEffortSettings } fro
 import { bindProviders, clearProviderDrafts, importedProfiles, keepDefaultModel, providerDraftCount,
   providerMetadata, rememberProviders, restoreProviders, updateProvider } from './model-provider-drafts.mjs';
 import { modelReasoningConfig, reasoningProfileFor, studioReasoning } from '../../model-reasoning.mjs';
-import { leaseDocumentResource } from '../dsh/document-resource.mjs';
-import modelSettingsStyles from '../styles/model-settings.css.mjs';
 import { renderProfileScores } from './model-card-view.mjs';
-import modelCardStyles from '../styles/model-card.css.mjs';
-
-/** The settings sheet is a document-level asset shared by every mount. */
-function ensureModelSettingsStyles(document) {
-  if (!document?.head) return () => {};
-  return leaseDocumentResource(document, 'agentkit-studio:model-settings', () => {
-    if (document.querySelector('style[data-agentkit-studio-model-settings]')) return () => {};
-    const style = document.createElement('style');
-    style.setAttribute('data-agentkit-studio-model-settings', 'true');
-    style.textContent = modelSettingsStyles + modelCardStyles;
-    document.head.append(style);
-    return () => style.remove();
-  });
-}
 
 /*
  * 方案 C：切换模型时，未保存的编辑只活在内存草稿里。
@@ -73,27 +57,11 @@ function restoreModelDrafts(profiles) {
   return restored.length ? restored : profiles.slice(0, 1);
 }
 
-const SOURCE_LABELS = {
-  file: '本机保存',
-  'legacy-global': '全局配置',
-  global: '全局配置',
-  workspace: '当前工作区',
-  environment: '环境变量',
-  'workspace-alias': '当前工作区',
-  'global-alias': '全局配置',
-  session: '本次会话',
-  missing: '未配置',
-};
-
-const PROVIDER_LABELS = { ksyun: '金山云模型服务', openai: 'OpenAI', custom: '自定义提供商', 'openai-compatible': 'OpenAI 兼容' };
-
 export function createModelSettingsSection({
   ui: { React: { createElement: h, useEffect, useState, useRef }, SecretInput, DisclosureRow, Tag, InfoIcon, BRAND = DEFAULT_BRAND },
   hostRemote, window = globalThis.window, document = globalThis.document, CustomEvent = globalThis.CustomEvent
 }) {
   const Chip = ({ children, tone = 'neutral', ...rest }) => h('span', { className: 'ms-chip', 'data-tone': tone, ...rest }, children);
-  const providerLabel = provider => PROVIDER_LABELS[provider] || provider || '自定义提供商';
-  const sourceLabel = source => SOURCE_LABELS[source] || source || '未配置';
   const useEffortProbe = createUseEffortProbe({ useState, useRef, useEffect });
   const { useModelSettingsDirectory, backButton } = createModelSettingsDirectory({
     h, useState, useEffect, useRef, useEffortProbe, Chip, SecretInput, providerLabel, makeId: newProfileId, DisclosureRow, Tag, InfoIcon,

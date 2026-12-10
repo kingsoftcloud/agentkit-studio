@@ -99,8 +99,11 @@ export function useNativeModelConfiguration(configuration, { settings, credentia
     },
     async describe() {
       const stored = await configuration.describe();
-      const documents = await configuredNamespaces(stored.modelProfiles || []);
-      const profiles = nativeModelProfiles(documents, stored.modelProfiles);
+      // A blank settings form suggests today's model. Only persisted Studio model data can own a resource ID.
+      const hasStoredModels = !stored.configurationSources || Object.keys(stored.configurationSources).some(key => key.startsWith('model'));
+      const legacy = hasStoredModels ? stored.modelProfiles || [] : storedModelProfiles({});
+      const documents = await configuredNamespaces(legacy);
+      const profiles = nativeModelProfiles(documents, legacy);
       const providers = providerReferences(documents);
       if (!profiles && !Object.keys(providers).length) return stored;
       const refs = [...new Set([...Object.values(providers), ...(profiles || []).map(profile => profile.credentialName)])];

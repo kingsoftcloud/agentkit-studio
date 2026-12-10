@@ -70,12 +70,17 @@ export async function verifyStudioClientPages(page) {
     await page.getByRole('radio', { name: 'DSH Native Harness', exact: true }).click();
     await page.getByPlaceholder('描述 Agent 的身份、边界和回答方式', { exact: true }).fill('Synthetic UI refactoring verification.');
     const model = page.getByLabel('默认模型');
-    const modelChoices = catalog.items.filter(item => item.resourceId && !item.disabled).slice(0, 2);
+    const modelChoices = catalog.items.filter(item => item.resourceId && !item.disabled && item.status !== 'credential-missing').slice(0, 2);
     const modelIds = modelChoices.map(item => item.resourceId);
     assert.ok(modelIds.length >= 2, 'the real catalog must offer two models to verify a binding edit');
     const chooseModel = async item => {
       const source = page.getByLabel('模型来源', { exact: true });
-      await source.selectOption(item.source || '已配置模型');
+      if (item.contract?.provider === 'ksyun') {
+        await source.selectOption('通过星流 API-Key 选择');
+        await page.getByLabel('星流 API-Key', { exact: true }).selectOption(item.contract.connectionId);
+      } else {
+        await source.selectOption(item.source || '已配置模型');
+      }
       await model.selectOption(item.resourceId);
     };
     await chooseModel(modelChoices[0]);
