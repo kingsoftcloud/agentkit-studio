@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 
 /** Exercise the migrated state through DSH's real navigation and composer. */
 export async function verifyStudioClientState(page) {
-  await page.getByRole('button', { name: '创建 Agent', exact: true }).click();
+  const card = page.locator('[data-composer-card]:visible');
+  const workspace = page.getByRole('button', { name: '选择工作区', exact: true });
+  const [workspaceBounds, cardBounds] = await Promise.all([workspace.boundingBox(), card.boundingBox()]);
+  assert.ok(workspaceBounds && cardBounds && workspaceBounds.y + workspaceBounds.height <= cardBounds.y,
+    'the native workspace picker stays above the welcome composer');
+  await card.getByRole('button', { name: '选择当前会话智能体', exact: true }).click();
+  await page.getByRole('menuitem', { name: '创建 Agent', exact: true }).click();
   const composer = page.locator('[role="textbox"][contenteditable="true"]');
   await composer.filter({ hasText: '我想通过对话创建一个 Agent' }).waitFor({ state: 'visible', timeout: 20000 });
   const draft = await composer.innerText();

@@ -161,7 +161,7 @@ export function createAgentSelector({
         }, h('span', null, busy ? '正在绑定…' : name), h(IconChevronDownOutlineRegular, { size: 12 })),
       },
         h('div', { style: { display: 'grid', padding: '6px 6px 10px' } }, h(Input, { autoFocus: true, type: 'search', value: search, placeholder: '搜索 Agent', 'aria-label': '搜索会话 Agent', onChange: event => setSearch(event.target.value), onKeyDown: event => { if (['Home', 'End'].includes(event.key)) event.stopPropagation(); } })),
-        h(MenuItemButton, { onSelect: () => select(null) }, '星源（不使用 Agent）'),
+        h(MenuItemButton, { onSelect: () => select(null) }, '不使用 Agent'),
         h(NativeAuthoringButton, { inputActions, onClose: () => setOpen(false) }),
         h('div', { role: 'separator', style: { margin: '6px 0', borderTop: '1px solid ' + BRAND.border } }),
         loading ? h('div', { role: 'status', style: { padding: '12px', color: BRAND.inkMuted } }, '正在加载…') : filtered.length ? filtered.map(agent => {
