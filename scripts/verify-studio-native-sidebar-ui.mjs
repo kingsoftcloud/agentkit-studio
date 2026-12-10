@@ -117,7 +117,7 @@ export async function verifyStudioNativeSidebar(page, seed) {
   }
   phase = 'native-session';
   await choose('不使用 Agent');
-  await page.locator('.studio-agent-trigger').filter({ hasText: '选择 Agent' }).waitFor({ state: 'visible', timeout: 30000 });
+  await page.locator('[data-composer-card] .studio-agent-trigger').filter({ hasText: /^星源$/u }).waitFor({ state: 'visible', timeout: 30000 });
   await visible('native-session');
   checks.push({ name: 'native-session-keeps-all-history', passed: true });
 

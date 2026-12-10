@@ -75,9 +75,6 @@ test('Agent context selector uses the DSH Connection catalog and official sessio
 });
 
 test('Agent authoring reuses the native composer and starts a fresh session from Agents', async () => {
-  // Keep authoring in the hero and Agents page: a parent-composer entry lets
-  // users seed authoring mid-chat, so the parent Studio bundle never exposes it.
-  assert.doesNotMatch(clientSource, /conversation\.input\.left/);
   assert.match(clientSource, /function NativeAuthoringButton/);
   assert.match(clientSource, /openAgentAuthoring/);
   assert.match(clientSource, /持续更新草稿/);
@@ -110,7 +107,7 @@ test('parent Studio mounting preserves local composer services and never install
     createDshModelBridge: () => ({}), writeConversationAgent: noop,
     window: {}, CustomEvent: class {}, closed: () => true,
   });
-  assert.ok(registered.some(entry => entry.name === 'conversation.hero.agentPreset'), 'native authoring entry remains installed');
+  assert.ok(registered.some(entry => entry.name === 'conversation.hero.agentPreset'), 'the welcome toolbar owns the only preset picker');
   assert.ok(registered.some(entry => entry.name === 'main' && entry.key === 'studio-overview'), 'declared panel remains installed');
   assert.ok(registered.some(entry => entry.name === 'main' && entry.key === 'studio-operations'), 'workspace tools remain routable');
   assert.ok(!registered.some(entry => entry.name === 'sidebar.panellist' && entry.id === 'studio-operations'), 'workspace tools are a secondary surface');
@@ -121,8 +118,8 @@ test('parent Studio mounting preserves local composer services and never install
   assert.ok(headerActions.includes('agentkit-studio-cloud-status'));
   assert.ok(headerActions.includes('agentkit-studio-native-children'));
   assert.ok(!headerActions.includes('agentkit-studio-native-approval'), 'the conversation header must not poll the retired approval API');
-  assert.equal(injected.includes('conversation.input.left'), false);
-  assert.equal(registered.some(entry => entry.name === 'conversation.input.left' || entry.id === 'studio.assistant.attachment'), false);
+  assert.deepEqual(registered.filter(entry => entry.name === 'conversation.input.left').map(entry => entry.id), ['agentkit-studio-welcome-agent']);
+  assert.equal(registered.some(entry => entry.id === 'studio.assistant.attachment'), false);
   assert.equal(ctx.conversation, composer);
   assert.equal(ctx.commandUi, commandUi);
   assert.equal(ctx.sessions, sessions);

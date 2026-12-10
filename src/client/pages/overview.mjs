@@ -31,7 +31,7 @@ function runStatus(value) {
 }
 
 function hasUsableModel(settings) {
-  if (!Array.isArray(settings?.modelProfiles)) return true;
+  if (settings?.nativeModelProviders?.length || !Array.isArray(settings?.modelProfiles)) return true;
   return settings.modelProfiles.some(profile => profile?.enabled !== false && String(profile?.modelName || '').trim());
 }
 

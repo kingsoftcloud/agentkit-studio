@@ -480,7 +480,7 @@ export function createAgentForm({
               name || (connections.size === 1 ? '默认连接' : `连接 ${index + 1}`)))) : null,
             h('div', { className: 'ak-agent-model-credentials' },
               chosenModel?.status === 'credential-missing' ? h('span', null, '待配置凭证') : null,
-              Button({ variant: 'ghost', size: 'sm', onClick: () => window?.dispatchEvent(new window.CustomEvent('agentkit-studio:open-settings')) }, '模型与凭证'))),
+              Button({ variant: 'ghost', size: 'sm', onClick: () => window?.dispatchEvent(new window.CustomEvent('agentkit-studio:open-settings')) }, '模型设置'))),
           Field({ label: '模型', 'data-required': true }, h('div', { className: 'ak-agent-model-picker' },
             modelPicker(visibleModels, '默认模型'),
             /deepseek/i.test(chosenModel?.contract?.model || chosenModel?.name || selectedModel) ? agentIcon(h, 'deepseek') : null)))

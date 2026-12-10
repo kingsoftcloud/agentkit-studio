@@ -33,6 +33,7 @@ export function hasSynchronizedDefaultModel(configuration, namespaces) {
   const enabled = (configuration.modelProfiles ?? []).filter(profile => profile.enabled !== false && profile.modelName);
   const model = enabled.find(profile => profile.default === true) ?? enabled[0];
   const selected = namespaces.find(entry => entry.ns === DSH_DEFAULT_MODEL_NAMESPACE)?.value;
+  if (selected?.model && configuration.nativeModelProviders?.includes(selected.provider)) return true;
   return Boolean(model && selected?.provider === dshModelRoute(model) && selected.model === model.modelName);
 }
 

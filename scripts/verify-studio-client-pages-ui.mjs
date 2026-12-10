@@ -70,12 +70,17 @@ export async function verifyStudioClientPages(page) {
     await page.getByRole('radio', { name: 'DSH Native Harness', exact: true }).click();
     await page.getByPlaceholder('描述 Agent 的身份、边界和回答方式', { exact: true }).fill('Synthetic UI refactoring verification.');
     const model = page.getByLabel('默认模型');
-    const modelChoices = catalog.items.filter(item => item.resourceId && !item.disabled).slice(0, 2);
+    const modelChoices = catalog.items.filter(item => item.resourceId && !item.disabled && item.status !== 'credential-missing').slice(0, 2);
     const modelIds = modelChoices.map(item => item.resourceId);
     assert.ok(modelIds.length >= 2, 'the real catalog must offer two models to verify a binding edit');
     const chooseModel = async item => {
       const source = page.getByLabel('模型来源', { exact: true });
-      await source.selectOption(item.source || '已配置模型');
+      if (item.contract?.provider === 'ksyun') {
+        await source.selectOption('通过星流 API-Key 选择');
+        await page.getByLabel('星流 API-Key', { exact: true }).selectOption(item.contract.connectionId);
+      } else {
+        await source.selectOption(item.source || '已配置模型');
+      }
       await model.selectOption(item.resourceId);
     };
     await chooseModel(modelChoices[0]);
@@ -117,15 +122,17 @@ export async function verifyStudioClientPages(page) {
     checks.push({ name: 'created-agent-opens-official-native-session', passed: true, sentToModel: false });
 
     phase = 'native-model-selection';
-    const modelTrigger = page.getByRole('button', { name: /^选择模型，当前 / });
-    await modelTrigger.click();
+    const closedModelTrigger = page.getByRole('button', { name: /^选择模型，当前 /, expanded: false })
+      .and(page.locator('[aria-busy="false"]'));
+    await closedModelTrigger.click();
     await page.getByRole('menuitem').filter({ has: page.getByText('模型', { exact: true }) }).click();
     const alternative = page.getByRole('menuitemradio', { checked: false }).first();
     await alternative.waitFor({ state: 'visible', timeout: 20000 });
     const chosenModel = (await alternative.textContent()).trim();
     await alternative.click();
-    await modelTrigger.filter({ hasText: chosenModel }).waitFor({ state: 'visible', timeout: 20000 });
-    await modelTrigger.click();
+    phase = 'native-model-selection-confirmed';
+    // The label can update before the host acknowledges the selection and closes its menu.
+    await closedModelTrigger.filter({ hasText: chosenModel }).click({ timeout: 20000 });
     await page.getByRole('menuitem').filter({ has: page.getByText('模型', { exact: true }) }).click();
     await page.getByRole('menuitemradio', { checked: true }).filter({ hasText: chosenModel }).waitFor({ state: 'visible', timeout: 10000 });
     await page.keyboard.press('Escape');
@@ -254,17 +261,19 @@ export async function verifyStudioClientPages(page) {
     const guide = page.getByRole('dialog').filter({ has: page.locator('[data-studio-onboarding-stage]') });
     await guide.getByText('可以开始对话了', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
     await guide.getByRole('button', { name: '更换模型', exact: true }).click();
-    await guide.locator('[data-studio-onboarding-stage="model"]').waitFor({ state: 'visible', timeout: 10000 });
-    const secretValues = await guide.locator('input[type="password"]').evaluateAll(inputs => inputs.map(input => input.value));
-    assert.ok(secretValues.length > 0); assert.ok(secretValues.every(value => value === ''));
-    await guide.getByRole('button', { name: '稍后设置', exact: true }).click();
     await guide.waitFor({ state: 'hidden', timeout: 10000 });
+    await page.getByRole('button', { name: '添加模型提供商', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
     await page.keyboard.press('Escape');
-    checks.push({ name: 'credential-guide-reopen-configured-state-and-no-secret-readback', passed: true, credentialsWritten: false });
+    checks.push({ name: 'credential-guide-reopen-configured-native-model-settings', passed: true, credentialsWritten: false });
     return checks;
   } catch (error) {
     const failure = new Error(`${phase}: ${String(error.message).split('\n')[0]}`);
     failure.pageProgress = checks;
+    if (phase.startsWith('native-model-selection')) {
+      failure.clickTrace = String(error.message).split('\n')
+        .filter(line => /waiting for|intercepts pointer|element was detached/.test(line))
+        .map(line => line.trim()).slice(-8);
+    }
     throw failure;
   } finally {
     if (syntheticTask) {

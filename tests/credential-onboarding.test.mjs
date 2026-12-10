@@ -107,7 +107,7 @@ test('first missing credential opens the guide, existing readiness stays quiet, 
 
 test('the DSH onboarding coordinator owns completion and model settings navigation', () => {
   assert.match(onboarding, /complete\(\)/);
-  assert.match(onboarding, /openSection\('agentkit-models'\)/);
+  assert.match(onboarding, /openSection\('models'\)/);
   assert.match(settings, /id: 'agentkit-studio-credential'/);
 });
 

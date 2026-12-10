@@ -3426,12 +3426,53 @@
       ],
       "sequence": 71,
       "sha256": "dfcbb75952236b4e425baf3a1f0b02f4a3804fe0eb0dbde8348cfe9a40e9ea91"
+    },
+    {
+      "id": "103",
+      "file": "103-studio-model-preset-discovery.patch",
+      "category": "product",
+      "risk": "medium",
+      "baseCommit": "66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db",
+      "dependsOn": [],
+      "affectedPackages": [
+        "@deepseek-ai/dsh-client-ui-settings-models",
+        "@deepseek-ai/dsh-llm-pi-ai"
+      ],
+      "contracts": [
+        "The native Kingsoft Cloud provider uses its existing route and validates a typed key against the gateway before saving. Model discovery reads chat capabilities and preserves explicit user model lists, limits and defaults."
+      ],
+      "maintainerRole": "Studio Desktop maintainers",
+      "upstreamStatus": {
+        "state": "not-submitted",
+        "evidence": "Native provider editor and discovery regressions cover key validation, live limits, rotation, and a rejected key."
+      },
+      "removeWhen": "The pinned Host supports key-only setup and chat capability discovery for the Studio provider through its native extension API.",
+      "verification": {
+        "hostTests": [
+          "packages/client/ui-settings-models/tests/components.client.spec.tsx",
+          "packages/llm/llm-pi-ai/tests/discovery.spec.ts"
+        ],
+        "integrations": [
+          "source"
+        ]
+      },
+      "affectedFiles": [
+        "packages/client/ui-settings-models/src/client/ModelListEditor.tsx",
+        "packages/client/ui-settings-models/src/client/ModelsSection.tsx",
+        "packages/client/ui-settings-models/src/client/ProviderEditor.tsx",
+        "packages/client/ui-settings-models/src/client/store.ts",
+        "packages/client/ui-settings-models/tests/components.client.spec.tsx",
+        "packages/llm/llm-pi-ai/src/discovery.ts",
+        "packages/llm/llm-pi-ai/tests/discovery.spec.ts"
+      ],
+      "sequence": 72,
+      "sha256": "f6266baca301f521e10eab139ccee2c6327a7647432a196ea4d8b1c9c261de89"
     }
   ],
-  "patchedTree": "ffc7cdf4f28fc50f0fa9fc56b1ffc70348317578",
-  "patchedSourceSha256": "da4bfb40695a6f04821c3a9a58791b7051538c685df196e6f3f580c1e1af3d9e",
+  "patchedTree": "de7d95ea43daae7adcd5b415ffe11c1722958dea",
+  "patchedSourceSha256": "800837bf04ff6f8581067a5698ae0161daafd6d0916abb1b9b5be688a225cf34",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "55361e3cea7e50e56ef395e34e5299c9b25ddad62d0252da99e978bd8d33e96a"
+    "sha256": "91be5ffdb589c70667292884363695d4feb61f73508f2dafa9dfd60610b7e93b"
   }
 }

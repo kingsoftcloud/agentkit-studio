@@ -31,8 +31,8 @@ description: "229 个错误码：Top 30 给「错误码 → 用户动作」，�
 | --- | --- | --- |
 | `AGENT_NOT_FOUND` | `src/host/routes/agents.mjs:57` | 确认 Agent 是否已被删除，或在当前工作区重新创建 |
 | `INVALID_AGENT_ID` | `src/host/routes/agents.mjs:114` | 检查 `agentId` 是否为空或含非法字符 |
-| `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:77` | 到设置里补该模型 profile 的 API Key |
-| `MODEL_NOT_FOUND` | `src/model-service.mjs:65` | 刷新模型目录；自建端点检查 `OPENAI_BASE_URL` |
+| `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:93` | 到设置里补该模型 profile 的 API Key |
+| `MODEL_NOT_FOUND` | `src/model-service.mjs:81` | 刷新模型目录；自建端点检查 `OPENAI_BASE_URL` |
 | `MODEL_URL_INVALID` | `src/model-service.mjs:41` | 端点必须是 `http(s)://` 绝对地址 |
 | `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:465` | 先配置云端凭证与控制面地址 |
 | `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:195` | 该执行模式被策略拒绝，改申请更低档 |
@@ -69,7 +69,7 @@ description: "229 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `STUDIO` | 23 | Studio 宿主与路由。 | `src/agent-preset-admission.mjs:158` |
 | `CLOUD` | 20 | 云端执行模式与流式响应。 | `src/cloud-chat-contract.mjs:13` |
 | `OTHER` | 18 | 未归入命名空间的独立错误码。 | `src/cloud-headers.mjs:26` |
-| `MODEL` | 13 | 模型目录、端点与凭证。 | `src/model-endpoint.mjs:9` |
+| `MODEL` | 13 | 模型目录、端点与凭证。 | `src/model-endpoint.mjs:11` |
 | `CODEX` | 11 | Codex App Server 与插件市场。 | `src/client/dsh/codex-tool.mjs:37` |
 | `NATIVE` | 11 | 原生引擎、A2A 与 Web 授权。 | `src/agent-preset-admission.mjs:333` |
 | `SKILL` | 11 | Skill 下载、授权与运行。 | `src/host/routes/resources.mjs:37` |

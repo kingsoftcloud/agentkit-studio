@@ -213,6 +213,11 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     studioChannelsPromise, cloudSchedulesPromise, authoringRemoteFactory, deployments,
   } = services;
 
+  const storedModelConfiguration = await configurationPromise;
+  const frozenRuntime = runtimeEnv.AGENTKIT_RUNTIME_AGENT_ID || runtimeEnv.AGENTKIT_RUNTIME_BUILD_ID;
+  const modelConfiguration = managedRuntime || portableRuntime || frozenRuntime ? storedModelConfiguration
+    : (await import('./services/native-model-settings.mjs')).useNativeModelConfiguration(storedModelConfiguration, { settings: () => ctx.get('settings'), credentials: credentialsService });
+
   // Default bundles: a desktop profile keeps the official plugin index and
   // Computer Use switched on. Managed and portable runtimes pin their own
   // profile bundles, so they are left untouched; everything runs after a short
@@ -232,7 +237,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
               manager: pluginCtx.get('pluginManager'), storeDir: studioStoreDir, version: dshPin.version,
               env: runtimeEnv, log: message => console.log(message),
               profileConfigured: async () => {
-                const configuration = await (await configurationPromise).describe();
+                const configuration = await modelConfiguration.describe();
                 return !disposed && hasSynchronizedDefaultModel(configuration, pluginCtx.settings.describe({ redactSecrets: true }));
               },
             });
@@ -250,7 +255,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
         timer.unref?.();
       };
       pluginCtx.on('settings/document-updated', namespace => {
-        if (namespace === DSH_DEFAULT_MODEL_NAMESPACE) schedule();
+        if ([DSH_DEFAULT_MODEL_NAMESPACE, 'llm-pi-ai', 'llm-deepseek-api-key'].includes(namespace)) schedule();
       });
       schedule();
       pluginCtx.effect(() => () => {
@@ -313,9 +318,10 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     }
     return routeMindGateway(runtimeEnv);
   };
-  const models = await import('../model-service.mjs').then(({ createModelService }) =>
-    configurationPromise.then(configuration => createModelService({ configuration, credentials, routeMindActive,
-      routeMindGateway: routeMindConfig })));
+  const models = await import('../model-service.mjs').then(({ createModelService }) => createModelService({
+    configuration: modelConfiguration, storedConfiguration: storedModelConfiguration, credentials, routeMindActive,
+    routeMindGateway: routeMindConfig,
+  }));
   let routeMindProxy;
   if (!managedRuntime && !portableRuntime) {
     const { mountDshResponsesProxy } = await import('./services/dsh-responses-proxy.mjs');
@@ -355,9 +361,16 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   registerRouteMindIntroductionRoute(ctx);
   if (starHarness) {
     ctx.effect(() => () => starHarness.close(), 'agentkit-studio: StarOrigin Harness workers');
-    const configuration = await configurationPromise;
-    ctx.effect(() => configuration.onChange(({ modelProfiles }) => starHarness.refreshModelProfiles(modelProfiles ?? [])),
-      'agentkit-studio: StarOrigin Harness model settings');
+    let refreshId = 0;
+    const refreshProfiles = async () => {
+      const id = ++refreshId;
+      const { modelProfiles } = await models.settings();
+      if (id === refreshId) starHarness.refreshModelProfiles(modelProfiles || []);
+    };
+    ctx.effect(() => storedModelConfiguration.onChange(refreshProfiles), 'agentkit-studio: StarOrigin Harness model settings');
+    ctx.on('settings/document-updated', namespace => {
+      if (namespace === 'llm-pi-ai' || namespace === DSH_DEFAULT_MODEL_NAMESPACE) return refreshProfiles();
+    });
     await starHarness.restoreClientAsset().catch(error => {
       console.warn('[agentkit-studio] StarOrigin Harness UI restore failed:', error?.code || 'STAR_HARNESS_UI_RESTORE_FAILED');
     });
@@ -374,16 +387,14 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     if (!localRuntimeHandlerPromise) {
       localRuntimeHandlerPromise = Promise.all([
         agentStorePromise,
-        configurationPromise,
         resourceAdaptersPromise,
         studioObservabilityPromise,
-      ]).then(async ([store, configuration, resourceAdapters, observability]) => {
-        const localModels = await import('../model-service.mjs').then(({ createModelService }) => createModelService({ configuration, credentials: credentialsService }));
+      ]).then(async ([store, resourceAdapters, observability]) => {
         const { createLocalConversationHandler } = await import('../local-runtime.mjs');
         return createLocalConversationHandler({
           agentStore: async () => store,
           buildStore: (await studioBuildPromise).build,
-          modelService: localModels,
+          modelService: models,
           resourceAdapter: resourceAdapters,
           fetchImpl: hostFetch,
           observability,
@@ -699,7 +710,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
         return (await serverClientPromise).getAgent(agentId);
       }
     },
-    getActiveModel: async () => (await configurationPromise).resolve(),
+    getActiveModel: () => modelConfiguration.resolve(),
     getModelSelection: agent => managedRuntime?.harnessModelSelection && agent.metadata?.id === managedRuntime.identity.agentId
       ? managedRuntime.harnessModelSelection : configuredModelSelection(agent),
     getSkillDefinitions: async agent => {
@@ -869,7 +880,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   const routes = createStudioRoutes(ctx, {
     capabilityCatalog,
     ...services, ...templateServices, studioTeams, teamTemplates, models, syncModelCredential, hostCompatibility, cloudExecutionModes,
-    describeGlobalModelCredential: options => describeGlobalModelCredential({ ...options, env: runtimeEnv }),
+    describeGlobalModelCredential: options => describeGlobalModelCredential({ ...options, configuration: modelConfiguration, env: runtimeEnv }),
     listCodexAgentModels, codexModels, portableBundles, getAdmission: () => presetAdmission,
     getDshA2aControls: dshA2aControls, starHarness, ksxc, ksxcAuthDrafts, cloudChat,
   });

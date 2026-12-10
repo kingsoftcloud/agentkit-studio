@@ -46,7 +46,7 @@ test('model service resolves independent provider credentials and catalog capabi
     { id: 'vision', name: 'vision', input: ['text', 'image'], inputKnown: true },
     { id: 'text', name: 'text', input: ['text'], inputKnown: true },
   ]);
-  assert.equal(calls[0].url, 'http://kspmas.ksyun.com/v1/models');
+  assert.equal(calls[0].url, 'https://kspmas.ksyun.com/v1/models');
   assert.equal(calls[0].init.headers.Authorization, 'Bearer secret-1');
   const second = await service.profile('openai-text');
   assert.equal(second.baseUrl, 'https://example.test/v1');

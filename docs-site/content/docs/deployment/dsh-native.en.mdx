@@ -33,7 +33,7 @@ Do **not** choose it when you need cross-process resume (`resume`) or child task
 | Setting | Where | Notes |
 | --- | --- | --- |
 | Runtime type | Create / edit Agent → runtime radio group | Selected by default; the option reads "local native loop, uses tools and resources on demand" (`src/client/pages/agent-form.mjs:9`) |
-| Model and credentials | Settings → Models and credentials | Credentials stay on the Host side and are never echoed into the form |
+| Model and credentials | Settings → Models | Credentials stay on the Host side and are never echoed into the form |
 | Tool / MCP / Skill bindings | Create / edit Agent → capability bindings | Creating with DSH Native clears previously selected tools (`src/client/pages/agent-form.mjs:83`) |
 | Execution policy | Policy and confirmation step | `read-only` / `workspace-write` / `danger-full-access`, default `workspace-write` (`src/execution-policy.mjs:8-10`) |
 

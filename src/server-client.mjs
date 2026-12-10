@@ -399,7 +399,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       if (values.cloudAccountId) headers['X-Ksc-Account-Id'] = values.cloudAccountId;
       const url = new URL(kop ? `/?Action=${name}&Version=${apiVersion}` : `/agentengine/api/v1/${name}`, requestBase);
       if (kop) {
-        if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在模型与凭证中配置云端 AK/SK');
+        if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在「云端凭证」中配置 AK/SK');
         if (supportsDeploymentIdentity && ['CreateAgentProduct', 'UpdateAgent', 'RollbackVersion', 'DeleteAgent', 'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule'].includes(name)) {
           const identity = await resolveDeploymentIdentity(values, { signal });
           if ((name === 'CreateAgentProduct' || name.includes('Schedule')) && identity.kind !== 'subaccount') {
@@ -538,7 +538,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     }
     const requestAgainst = async requestBase => {
       const url = new URL(`/?${query.toString()}`, requestBase);
-      if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在模型与凭证中配置云端 AK/SK');
+      if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在「云端凭证」中配置 AK/SK');
       const headers = {
         Accept: 'application/json',
         'X-Action': name,
@@ -597,7 +597,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     if (values.cloudAccountId) headers['X-Ksc-Account-Id'] = values.cloudAccountId;
     const url = new URL(kop ? `/?Action=${name}&Version=${API_VERSION}` : `/agentengine/api/v1/${name}`, requestBase);
     if (kop) {
-      if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在模型与凭证中配置云端 AK/SK');
+      if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在「云端凭证」中配置 AK/SK');
       if (values.cloudRegion?.toLowerCase() === 'pre-online') headers['X-KSC-CUSTOM-SOURCE'] = values.cloudCustomSource || 'pre';
       Object.assign(headers, { 'X-Action': name, 'X-Version': API_VERSION });
       Object.assign(headers, aws4.sign({ host: url.host, path: url.pathname + url.search, method: 'POST', headers, body, service: 'aicp', region: controlRegion }, {

@@ -31,8 +31,8 @@ Ordered by how soon a user hits them. Every action is directly executable withou
 | --- | --- | --- |
 | `AGENT_NOT_FOUND` | `src/host/routes/agents.mjs:57` | Check whether the Agent was deleted; recreate it in this workspace |
 | `INVALID_AGENT_ID` | `src/host/routes/agents.mjs:114` | Check that `agentId` is non-empty and well formed |
-| `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:77` | Add the API Key for that model profile in settings |
-| `MODEL_NOT_FOUND` | `src/model-service.mjs:65` | Refresh the model catalog; for a custom endpoint check `OPENAI_BASE_URL` |
+| `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:93` | Add the API Key for that model profile in settings |
+| `MODEL_NOT_FOUND` | `src/model-service.mjs:81` | Refresh the model catalog; for a custom endpoint check `OPENAI_BASE_URL` |
 | `MODEL_URL_INVALID` | `src/model-service.mjs:41` | The endpoint must be an absolute `http(s)://` URL |
 | `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:465` | Configure cloud credentials and the control plane endpoint first |
 | `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:195` | The policy denied this execution mode; request a lower tier |
@@ -69,7 +69,7 @@ The remaining 202 codes are grouped by namespace, with meaning and the first tri
 | `STUDIO` | 23 | Studio host and routing. | `src/agent-preset-admission.mjs:158` |
 | `CLOUD` | 20 | Cloud execution modes and streaming responses. | `src/cloud-chat-contract.mjs:13` |
 | `OTHER` | 18 | Standalone codes without a namespace prefix. | `src/cloud-headers.mjs:26` |
-| `MODEL` | 13 | Model catalog, endpoints and credentials. | `src/model-endpoint.mjs:9` |
+| `MODEL` | 13 | Model catalog, endpoints and credentials. | `src/model-endpoint.mjs:11` |
 | `CODEX` | 11 | Codex App Server and plugin market. | `src/client/dsh/codex-tool.mjs:37` |
 | `NATIVE` | 11 | Native engine, A2A and web authorization. | `src/agent-preset-admission.mjs:333` |
 | `SKILL` | 11 | Skill download, authorization and runtime. | `src/host/routes/resources.mjs:37` |

@@ -370,7 +370,6 @@ export function createResourceDialogs({
           description: form.description.trim(),
           spec: { provider: 'openai-compatible', model: form.model.trim(), endpointUrl: form.endpointUrl.trim(), credentialRef: form.credentialRef.trim() || undefined, wireApi: 'chat' },
         });
-        window.dispatchEvent(new CustomEvent('agentkit-studio:model-changed'));
         onCreated?.(result); onClose();
       } catch (reason) { setError(reason?.message || '模型创建失败'); }
       finally { setSaving(false); }

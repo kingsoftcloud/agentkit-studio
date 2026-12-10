@@ -138,7 +138,7 @@ export function createCloudIdentityResolver({ fetchImpl = fetch, timeoutMs = 150
     }
     const { cloudAccessKey, cloudSecretKey, cloudSessionToken = '' } = values;
     if (![cloudAccessKey, cloudSecretKey].every(value => text(value) && value) || !text(cloudSessionToken)) {
-      fail('CLOUD_CREDENTIALS_MISSING', '请在模型与凭证中配置有效的云端 AK/SK');
+      fail('CLOUD_CREDENTIALS_MISSING', '请在「云端凭证」中配置有效的 AK/SK');
     }
     const credentials = { cloudAccessKey, cloudSecretKey, cloudSessionToken };
     const origin = endpoints.isPublicKop(base) ? endpoints.publicIam : endpoints.innerIam;

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createNativeAuthoring } from '../src/client/state/native-authoring.mjs';
 import { createNativeAuthoringButton } from '../src/client/dsh/native-authoring.mjs';
+import { createAgentSelector } from '../src/client/dsh/agent-selector.mjs';
 
 function harness() {
   const events = [], bindings = [];
@@ -67,8 +68,19 @@ test('the native hero authoring entry also requests a fresh session', () => {
   const events = [];
   const h = (type, props) => ({ type, props });
   const authoring = createNativeAuthoring({ events: { dispatchEvent: event => events.push(event.type) }, createEvent: type => ({ type }), writeConversationAgent() {} });
-  const Button = createNativeAuthoringButton({ React: { createElement: h, useEffect() {} }, authoring, buttonStyle: () => ({}) });
-  const button = Button({ inputActions: {} });
-  button.props.onClick();
-  assert.deepEqual(events, ['agentkit-studio:open-authoring']);
+  const Button = createNativeAuthoringButton({ React: { createElement: h }, authoring, MenuItemButton: 'menuitem' });
+  const button = Button({ inputActions: {}, onClose: () => events.push('close') });
+  assert.equal(button.type, 'menuitem');
+  button.props.onSelect();
+  assert.deepEqual(events, ['close', 'agentkit-studio:open-authoring']);
+});
+
+test('only a blank session mounts the welcome picker and its authoring entry', () => {
+  const React = { createElement: (type, props) => ({ type, props }) };
+  const Picker = createAgentSelector({ ui: { React } });
+  const byId = { blank: { blank: true }, active: { blank: false } };
+  const useSessions = select => select({ byId });
+  assert.equal(Picker({ useSessions, sessionId: 'blank' }).props.session, byId.blank);
+  assert.equal(Picker({ useSessions, sessionId: 'active' }), null);
+  assert.equal(Picker({ useSessions, sessionId: 'missing' }), null);
 });
