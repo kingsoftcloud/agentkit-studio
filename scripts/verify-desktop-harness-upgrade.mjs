@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, realpath, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { _electron as electron, expect } from '@playwright/test';
+import { dshModelRoute } from '../src/model-route.mjs';
 
 const [appPath, baseline, upgrade, output, windowsProfile] = process.argv.slice(2);
 const versionPattern = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
@@ -110,12 +111,12 @@ async function rpc(method, payload = {}) {
 }
 
 // Model edits on an initialized desktop profile belong to the native Settings service.
-async function nativeSettings(method, args = {}) {
+async function nativeRpc(method, args = {}) {
   const result = await page.evaluate(async ({ method, args }) => {
-    const response = await fetch('/api/settings/' + method, {
+    const response = await fetch('/api/' + method, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ type: 'client-request', rpcId: 'harness-qualification-' + method,
-        method: 'settings/' + method, payload: { args } }),
+        method, payload: { args } }),
     });
     return (await response.json()).result;
   }, { method, args });
@@ -127,31 +128,29 @@ async function setModel(modelName) {
   const baseUrl = `http://127.0.0.1:${model.address().port}/v1`;
   const profile = { id: 'default', displayName: 'Qualification fixture', provider: 'custom', modelName, baseUrl,
     credentialName, enabled: true, default: true, protocol: 'openai-chat' };
+  // The Agent keeps this Studio resource ID when its provider's model changes.
   await rpc('settings/update', { modelProvider: profile.provider, modelBaseUrl: baseUrl, modelName,
-    modelProfiles: [profile], modelProfileKeys: { [credentialName]: 'local-fixture' } });
-  await rpc('models/sync-credential');
-  if (modelName === secondModel) {
-    const { namespaces } = await nativeSettings('describe');
-    const directory = namespaces.find(entry => entry.ns === 'llm-pi-ai');
-    const matches = Object.entries(directory.user.providers).filter(([, provider]) =>
-      provider.baseURL === baseUrl && provider.apiKeyEnv === credentialName);
-    assert.equal(matches.length, 1, 'Expected the imported fixture provider');
-    const [route, provider] = matches[0];
-    assert.deepEqual(provider.models.map(model => model.id), [firstModel]);
-    await nativeSettings('mutate', { ns: directory.ns, expectedRevision: directory.revision,
-      ops: [{ op: 'set', path: ['providers', route, 'models'],
-        value: [{ ...provider.models[0], id: modelName, name: modelName }] }] });
-    const preferred = namespaces.find(entry => entry.ns === 'agent-default-model');
-    await nativeSettings('mutate', { ns: preferred.ns, expectedRevision: preferred.revision,
-      ops: [{ op: 'set', path: ['provider'], value: route }, { op: 'set', path: ['model'], value: modelName }] });
-  }
+    modelProfiles: [profile] });
+  if (modelName === firstModel) await nativeRpc('credentials/set', { ref: credentialName, value: 'local-fixture' });
+  const { namespaces } = await nativeRpc('settings/describe');
+  const directory = namespaces.find(entry => entry.ns === 'llm-pi-ai');
+  const route = dshModelRoute(profile);
+  await nativeRpc('settings/mutate', { ns: directory.ns, expectedRevision: directory.revision,
+    ops: [{ op: 'set', path: ['providers', route], value: { displayName: profile.displayName,
+      baseURL: baseUrl, api: 'openai-completions', apiKeyEnv: credentialName,
+      models: [{ id: modelName, name: modelName, contextWindow: 32768, maxTokens: 4096, input: ['text'] }] } }] });
+  const preferred = namespaces.find(entry => entry.ns === 'agent-default-model');
+  await nativeRpc('settings/mutate', { ns: preferred.ns, expectedRevision: preferred.revision,
+    ops: [{ op: 'set', path: ['provider'], value: route }, { op: 'set', path: ['model'], value: modelName },
+      { op: 'unset', path: ['reasoningEffort'] }] });
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^(智能体|Agents)$/ }).first()).toBeVisible({ timeout });
   const saved = await rpc('settings/get');
   assert.equal(saved.modelName, modelName);
   const active = saved.modelProfiles.find(item => item.id === profile.id && item.baseUrl === baseUrl);
   assert.equal(active?.modelName, modelName);
+  assert.equal(active.default, true);
   assert.equal(active.credentialConfigured, true);
-  await page.reload();
-  await expect(page.getByRole('button', { name: /^(智能体|Agents)$/ }).first()).toBeVisible({ timeout });
 }
 
 async function pluginPage() {
@@ -248,9 +247,7 @@ async function createConversation() {
   if (!workbenchForm) await next.click();
   const model = page.getByLabel('默认模型', { exact: true });
   if (await model.isVisible()) {
-    const option = model.locator('option[value]:not([value=""])').first();
-    await option.waitFor({ state: 'attached', timeout: 30000 });
-    await model.selectOption(await option.getAttribute('value'));
+    await model.selectOption('default', { timeout: 30000 });
   }
   if (!workbenchForm) await next.click();
   await page.getByRole('button', { name: workbenchForm ? '确定' : '保存草稿', exact: true }).click();
