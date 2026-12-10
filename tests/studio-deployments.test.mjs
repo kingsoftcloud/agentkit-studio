@@ -525,7 +525,10 @@ for (const runtime of ['codex', 'ksxc']) {
     assert.deepEqual(await createAgentStore(options).get(saved.metadata.id), saved);
     await assert.rejects(store.restoreDraft(candidate), { code: 'AGENT_RESTORE_DRAFT_EXISTS' });
     if (runtime === 'ksxc') {
-      await assert.rejects(store.update(saved.metadata.id, { name: 'Edit without binding a local model' }), { code: 'KSXC_MODEL_INVALID' });
+      const renamed = await store.update(saved.metadata.id, { name: 'Renamed locally', expectedRevision: 1 });
+      assert.equal(renamed.metadata.name, 'Renamed locally');
+      assert.equal(renamed.metadata.revision, 2);
+      await assert.rejects(store.update(saved.metadata.id, { spec: { instructions: { system: 'Changed definition' } } }), { code: 'KSXC_MODEL_INVALID' });
     }
     remote.DeploymentState.DesiredVersionId = 'v2';
     assert.throws(() => readCloudDeclarationDraft(input), { code: 'AGENT_RESTORE_SOURCE_UNAVAILABLE' });

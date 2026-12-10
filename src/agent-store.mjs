@@ -267,7 +267,9 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
     record.spec.bindings = normalized;
     record.bindings = normalized;
     bindNewNativePolicy(record);
-    await validateAgent?.(record);
+    const importedMetadataOnly = record.metadata.restoreSource?.kind === 'cloud-declaration'
+      && patch.spec === undefined && patch.bindings === undefined;
+    await validateAgent?.(record, { fromCloudDeclaration: importedMetadataOnly });
     record.metadata.revision = (Number(record.metadata.revision) || 1) + 1;
     record.metadata.updatedAt = new Date().toISOString();
     guard();
