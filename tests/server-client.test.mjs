@@ -280,7 +280,7 @@ test('direct server client normalizes Agent detail and platform resources', asyn
       calls.push({ url: String(url), body: JSON.parse(init.body) });
       const action = new URL(url).pathname.split('/').pop();
       const data = action === 'GetAgent'
-        ? { Basic: { AgentId: 'a1', Name: 'A', Revision: 3, Framework: 'dsh-native' }, ComponentConfig: {
+        ? { Basic: { AgentId: 'a1', Name: 'A', Creator: '研发子账号', Revision: 3, Framework: 'dsh-native' }, ComponentConfig: {
           KnowledgeBase: { Id: 'kb-1', Name: '企业知识库', Region: 'cn-beijing-6' },
           Memory: { Id: 'mem-1', Name: '长期记忆', Region: 'cn-beijing-6' },
           SkillWorkspace: { Id: 'space-1', Name: '研发 Skills', Region: 'cn-beijing-6' },
@@ -291,6 +291,7 @@ test('direct server client normalizes Agent detail and platform resources', asyn
   });
   const agent = await client.getAgent('a1');
   assert.equal(agent.metadata.revision, 3);
+  assert.equal(agent.metadata.ownerName, '研发子账号');
   assert.deepEqual(agent.spec.bindings.plugins.map(item => item.config.binding.resource), [
     { kind: 'knowledge-base', id: 'kb-1', name: '企业知识库', region: 'cn-beijing-6' },
     { kind: 'memory-instance', id: 'mem-1', name: '长期记忆', region: 'cn-beijing-6' },
@@ -534,7 +535,7 @@ test('ListAgents marks flat ManagedRuntime rows for the Studio cloud catalog', a
   const client = createAgentEngineClient({
     configuration: configuration({ cloudServerUrl: 'http://127.0.0.1:8789', cloudServiceToken: 'local-token' }),
     fetchImpl: async () => new Response(JSON.stringify({ Code: 0, Data: {
-      Agents: [{ AgentId: 'ar-managed', Name: '托管 Codex', Framework: 'codex', ArtifactType: 'ManagedRuntime', DeploymentType: 'ManagedRuntime', Status: 'RUNNING', CreatedAt: '2026-10-10T00:00:00Z' }],
+      Agents: [{ AgentId: 'ar-managed', Name: '托管 Codex', Creator: ' 研发子账号 ', Framework: 'codex', ArtifactType: 'ManagedRuntime', DeploymentType: 'ManagedRuntime', Status: 'RUNNING', CreatedAt: '2026-10-10T00:00:00Z' }],
       Total: 1, Page: 1, PageSize: 20,
     } }), { status: 200 }),
   });
@@ -543,6 +544,7 @@ test('ListAgents marks flat ManagedRuntime rows for the Studio cloud catalog', a
   assert.equal(result.items[0].managedRuntime, true);
   assert.equal(result.items[0].spec.runtime.type, 'codex');
   assert.equal(result.items[0].deployment.available, true);
+  assert.equal(result.items[0].metadata.ownerName, '研发子账号');
 });
 
 test('remoteOnly ListAgents bypasses the localhost Studio draft catalog', async () => {

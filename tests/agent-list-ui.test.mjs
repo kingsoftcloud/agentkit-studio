@@ -103,6 +103,20 @@ test('the Agent directory opens the representative row and keeps its identity te
   assert.equal(ui.nodes().some(node => node.children.includes('删除') || node.children.includes('管理部署')), false);
 });
 
+test('owner cells show the cloud creator for linked and cloud-only rows, and only known draft owners locally', async () => {
+  const withCreator = { ...cloud, metadata: { ...cloud.metadata, ownerName: '云端创建人' } };
+  const draft = { ...local, metadata: { ...local.metadata, ownerName: '本地作者' } };
+  const ui = harness(async () => result([
+    { ...linked, agent: draft, localAgent: draft, cloudAgent: withCreator },
+    { ...cloudOnly, agent: withCreator, cloudAgent: withCreator },
+    { agent: draft, localAgent: draft, presence: 'local-only', deployments: [] },
+    { agent: local, localAgent: local, presence: 'local-only', deployments: [] },
+  ]));
+  await ui.settle();
+  assert.deepEqual(ui.nodes().filter(node => node.props.className === 'ak-agent-owner').map(node => node.children.at(-1)),
+    ['云端创建人', '云端创建人', '本地作者', '—']);
+});
+
 test('unified listing applies search and scope in the Host before paging; emptiness can be cleared', async () => {
   const ui = harness(async input => input.query ? result([]) : result([linked], 28));
   await ui.settle();

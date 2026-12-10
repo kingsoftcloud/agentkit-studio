@@ -277,7 +277,9 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       const publicationState = deleting?.id === id && deleting.scope === 'cloud' ? 'deleting'
         : status === 'stale' ? 'unknown' : agentPublicationStatus(row);
       const localState = localPublicationStatus(row.localAgent, row.deployments, verifiedCloud);
-      const owner = [metadata.ownerName, metadata.owner].find(value => typeof value === 'string' && value.trim());
+      const cloudOwner = row.cloudAgent?.metadata;
+      const owner = [cloudOwner?.ownerName, cloudOwner?.owner, metadata.ownerName, metadata.owner]
+        .find(value => typeof value === 'string' && value.trim());
       const timestamp = workbenchUpdatedAt(row);
       const date = timestamp ? new Date(timestamp) : null;
       const editable = row.localAgent || (row.presence === 'cloud-only' && agent.managedRuntime && !agent.deployment?.id && status !== 'stale');

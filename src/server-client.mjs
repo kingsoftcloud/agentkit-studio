@@ -86,7 +86,9 @@ function normalizeAgent(item = {}) {
   const component = item.ComponentConfig || item.componentConfig || item.Advanced?.ComponentConfig || deployment.ComponentConfig || deployment.componentConfig || {};
   const id = basic.AgentId || basic.agentId || basic.id || item.AgentId || item.agentId || item.id;
   const name = basic.Name || basic.name || item.Name || item.name || id;
+  const creator = [basic.Creator, basic.creator, item.Creator, item.creator].find(value => typeof value === 'string' && value.trim());
   const metadata = {
+    ...(creator ? { ownerName: creator.trim() } : {}),
     ...(['studio', 'console'].includes(item.Source || basic.Source) ? { creationSource: item.Source || basic.Source } : {}),
     id, name, description: basic.Description || basic.description || item.Description || item.description || '',
     revision: Number(basic.Revision || basic.revision || item.Revision || item.revision || 1),
