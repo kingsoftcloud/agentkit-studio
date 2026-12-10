@@ -34,7 +34,18 @@ export async function verifyStudioOnboarding(page, screenshotPath) {
     await expect(model).toBeVisible();
     await expect(model.getByLabel('API Key',{exact:true})).toBeVisible();
     await expect(model.getByRole('button',{name:'保存并继续',exact:true})).toBeDisabled();
-    await model.getByRole('button',{name:'使用其他提供商',exact:true}).click();
+    const switchProvider=model.getByRole('button',{name:'使用其他提供商',exact:true});
+    const keyLink=model.getByRole('link',{name:'获取 Key',exact:true});
+    await expect(switchProvider).toHaveCSS('appearance','none');
+    await expect(keyLink).toHaveAttribute('href','https://ksp.console.ksyun.com/#/apiKey');
+    await expect(keyLink).toHaveAttribute('target','_blank');
+    await switchProvider.focus();
+    await page.keyboard.press('Tab');
+    await expect(model.getByLabel('API Key',{exact:true})).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(keyLink).toBeFocused();
+    await expect(keyLink).toHaveCSS('outline-style','solid');
+    await switchProvider.click();
     // 每张模型卡片把「连接」折叠成 details；提供商、API 地址、API Key 和
     // 「读取模型」都在里面，不展开就找不到。
     await model.locator('summary',{hasText:'连接'}).first().click();
