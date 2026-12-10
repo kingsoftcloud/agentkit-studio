@@ -1,3 +1,4 @@
+import { externalLink } from '../components/external-link.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { DEPLOYMENT_ATTENTION_STATES, DEPLOYMENT_LABELS, DEPLOYMENT_POLL_STATES, deliveryDate, deploymentLocationLabel } from '../state/deployment.mjs';
 import { BRAND as DEFAULT_BRAND, RUNTIME_LABELS as DEFAULT_RUNTIME_LABELS } from '../theme.mjs';
@@ -289,7 +290,7 @@ export function createDeliveryPages({
           Button({ variant: selectedBuild && hasCurrentBuild && !existing.length && !preview ? 'primary' : 'outline', disabled: busy || blockedCreate || alreadyDeployed || wpsLogin?.inputKey === inputKey || !recordsLoaded || !selectedBuild || (deploymentTarget !== 'new' && !canUpdateToSelectedBuild(targetRecord, selectedBuild, useRecommendedImage)), onClick: inspect },
             busy ? '处理中…' : targetRecord ? '检查更新' : '检查部署')),
         wpsLogin?.inputKey === inputKey ? Note({ role: 'status' },
-          h('a', { href: wpsLogin.url, target: '_blank', rel: 'noopener noreferrer' }, '打开 WPS 授权页'),
+          externalLink(h, wpsLogin.url, '打开 WPS 授权页'),
           '，完成后将继续检查部署。', Button({ onClick: () => setWpsLogin(null) }, '取消授权')) : null,
         notice ? Note({ role: 'status' }, notice) : null,
         error ? Note({ role: 'alert', tone: 'danger' }, error) : null),

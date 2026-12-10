@@ -96,16 +96,16 @@ export function createCredentialOnboarding({
     const openModels = () => { close(); openSection('models'); };
     const primary = { ...buttonStyle(), height: '44px', color: BRAND.primaryText, background: BRAND.primaryFill };
     const actions = h('div', { className: 'agentkit-onboarding-actions', 'data-studio-controls': true },
-      state.status === 'error' ? h('button', { key: 'retry', type: 'button', onClick: () => check({ manual: true }), className: 'agentkit-onboarding-secondary' }, '重试') : null,
+      state.status === 'error' ? h('button', { key: 'retry', type: 'button', onClick: () => check({ manual: true }), className: 'studio-inline-action' }, '重试') : null,
       showForm
         ? [
           state.configured ? h('button', { key: 'chat', type: 'button', onClick: close, className: 'agentkit-onboarding-primary', style: primary }, '开始对话') : null,
-          h('button', { key: 'later', type: 'button', onClick: close, className: 'agentkit-onboarding-secondary' }, '稍后设置'),
-          h('button', { key: 'full', type: 'button', onClick: openModels, className: 'agentkit-onboarding-secondary' }, '打开完整设置'),
+          h('button', { key: 'later', type: 'button', onClick: close, className: 'studio-inline-action' }, '稍后设置'),
+          h('button', { key: 'full', type: 'button', onClick: openModels, className: 'studio-inline-action' }, '打开完整设置'),
         ]
         : [
           h('button', { key: 'chat', type: 'button', 'data-modal-autofocus': true, onClick: close, className: 'agentkit-onboarding-primary', style: primary }, '开始对话'),
-          h('button', { key: 'change', type: 'button', onClick: openModels, className: 'agentkit-onboarding-secondary' }, '更换模型'),
+          h('button', { key: 'change', type: 'button', onClick: openModels, className: 'studio-inline-action' }, '更换模型'),
         ]);
     return h(Modal, {
       open, onClose: close, headless: true, className: 'agentkit-onboarding-dialog', title: showForm ? '连接你的模型' : '模型凭证已就绪', footer: actions,

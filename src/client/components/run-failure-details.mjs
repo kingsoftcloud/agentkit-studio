@@ -14,7 +14,7 @@ export function createRunFailureDetails({ React, navigator = globalThis.navigato
     return h('div', { className: 'ak-run-failure-details' },
       stage ? h('span', null, '失败阶段 · ' + failureStageLabels[stage]) : null,
       id ? h('span', null, '请求 ID ', h('code', null, id), navigator?.clipboard?.writeText
-        ? h('button', { type: 'button', 'aria-label': '复制请求 ID', onClick: copy }, '复制') : null) : null,
+        ? h('button', { type: 'button', className: 'studio-inline-action', 'aria-label': '复制请求 ID', onClick: copy }, '复制') : null) : null,
       copyStatus ? h('span', { role: 'status' }, copyStatus) : null);
   };
 }

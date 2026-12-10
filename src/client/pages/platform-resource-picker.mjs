@@ -1,3 +1,4 @@
+import { externalLink } from '../components/external-link.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { agentIcon } from '../components/agent-table.mjs';
 import { platformBinding } from '../../platform-resource-bindings.mjs';
@@ -84,8 +85,7 @@ export function createPlatformResourcePicker({
             h('div', { className: 'ak-agent-field-actions' },
               Button({ size: 'sm', variant: 'ghost', 'aria-label': `刷新${compactLabel}`, disabled: status === 'loading',
                 onClick: () => void load(kind) }, agentIcon(h, 'refresh')),
-              h('a', { className: 'ak-agent-external-link', href: 'https://agentkit.console.ksyun.com/#' + consolePath,
-                target: '_blank', rel: 'noopener noreferrer' }, createLabel, h('span', { 'aria-hidden': true }, '↗')))),
+              externalLink(h, 'https://agentkit.console.ksyun.com/#' + consolePath, createLabel))),
           picker, statusNote);
       });
     return Section({ title: compact ? '云端资源与能力' : '平台资源', className: 'ak-platform-resource-picker',

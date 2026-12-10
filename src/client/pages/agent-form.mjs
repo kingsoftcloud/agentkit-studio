@@ -1,3 +1,4 @@
+import { externalLink, KSYUN_API_KEY_URL } from '../components/external-link.mjs';
 import { KSXC_CHANGED } from './ksxc-settings.mjs';
 import { STAR_HARNESS_CHANGED } from './star-harness.mjs';
 import { memorySourceContext, readAgentMemoryConfig, writeAgentMemoryConfig, validateAgentMemoryConfig, memoryRequiresCloudBinding, clampInt, clampFloat, MEMORY_WRITE_MODES, MEMORY_ROLLOUTS, MEMORY_PROVIDER_CLOUD } from '../state/agent-memory-config.mjs';
@@ -470,8 +471,7 @@ export function createAgentForm({
             h('span', { className: 'af-field-label' }, starflowSelected ? '星流 API-Key' : '模型凭证'),
             h('div', { className: 'ak-agent-field-actions' },
             Button({ variant: 'ghost', size: 'sm', 'aria-label': '刷新模型', onClick: () => refreshKsxc(value => value + 1) }, agentIcon(h, 'refresh')),
-            form.runtime !== 'ksxc' ? h('a', { className: 'ak-agent-external-link', href: 'https://ksp.console.ksyun.com/#/apiKey',
-              target: '_blank', rel: 'noopener noreferrer' }, '新建 API-Key', h('span', { 'aria-hidden': true }, '↗')) : null)),
+            form.runtime !== 'ksxc' ? externalLink(h, KSYUN_API_KEY_URL, '新建 API-Key') : null)),
             starflowSelected ? Select({ 'aria-label': '星流 API-Key', value: selectedConnection, onChange: event => {
               const sameModel = sourceModels.find(item => item.contract.connectionId === event.target.value && item.contract.model === chosenModel.contract.model);
               const firstModel = sourceModels.find(item => item.contract.connectionId === event.target.value);

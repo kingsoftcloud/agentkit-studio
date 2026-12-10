@@ -1,3 +1,4 @@
+import { externalLink, KSYUN_API_KEY_URL } from '../components/external-link.mjs';
 import { DEFAULT_KSYUN_BASE_URL, DEFAULT_KSYUN_MODEL, DSH_MODEL_CREDENTIAL, modelCredentialName, modelProfileId } from '../dsh/model-bridge.mjs';
 import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
 import { hasConfiguredAuthentication, modelProtocol } from '../../model-profile-contract.mjs';
@@ -862,8 +863,7 @@ export function createModelSettingsSection({
               })),
         h('div', { className: 'ms-field' },
           h('div', { className: 'ms-field-head' }, h('span', { className: 'ms-label' }, 'API Key'),
-            selected.provider === 'ksyun' ? h('a', { className: 'ms-link', href: 'https://ksp.console.ksyun.com/#/apiKey',
-              target: '_blank', rel: 'noopener noreferrer' }, '获取 Key ↗') : null),
+            selected.provider === 'ksyun' ? externalLink(h, KSYUN_API_KEY_URL, '获取 Key') : null),
           h(SecretInput, {
             label: 'API Key', value: selected.apiKey, className: 'ms-input',
             placeholder: profileCredential(selected).configured ? '已配置，留空保持不变' : '先填写 Key，再读取模型',
@@ -932,12 +932,11 @@ export function createModelSettingsSection({
         : h('div', { className: 'ms-intro' }, h('h3', null, '模型与提供商')),
       h('div', { className: 'ms-panel' }, detail));
     const quickSetup = offerPreset && !otherProvider;
-    const modelPanel = quickSetup ? h('section', { className: 'ms-model' },
-      h('div', { className: 'ms-field-head' }, h('strong', null, '金山云模型服务'),
-        h('button', { type: 'button', className: 'ms-link', onClick: () => setOtherProvider(true) }, '使用其他提供商')),
+    const modelPanel = quickSetup ? h('section', { className: 'ms-model ms-quick-setup' },
+      h('div', { className: 'ms-quick-heading' }, h('h2', null, '金山云模型服务'),
+        h('button', { type: 'button', className: 'studio-inline-action ms-provider-switch', onClick: () => setOtherProvider(true) }, '使用其他提供商')),
       h('div', { className: 'ms-field' },
-        h('div', { className: 'ms-field-head' }, h('span', { className: 'ms-label' }, 'API Key'),
-          h('a', { className: 'ms-link', href: 'https://ksp.console.ksyun.com/#/apiKey', target: '_blank', rel: 'noopener noreferrer' }, '获取 Key ↗')),
+        h('span', { className: 'ms-label' }, 'API Key'),
         h(SecretInput, { label: 'API Key', className: 'ms-input', value: selected.apiKey, placeholder: '输入模型 API Key',
           autoComplete: 'new-password', onChange: event => setApiKey(selectedIndex, event.target.value) })))
       : mode === 'cloud' ? null
@@ -962,7 +961,7 @@ export function createModelSettingsSection({
       h('p', { className: 'ms-hint' }, '凭证来源 · ', sourceLabel(cloudStatus.source)))) : null;
 
     return h('div', { 'data-studio-model-settings': true, 'data-onboarding-mode': mode, style: { color: BRAND.ink, minWidth: 0 } },
-      h('form', { onSubmit: save, className: 'ms-form', noValidate: true },
+      h('form', { onSubmit: save, className: 'ms-form', 'data-quick-setup': quickSetup || undefined, noValidate: true },
         status === 'error' ? h('p', { role: 'alert', className: 'ms-alert' }, error) : null,
         h('fieldset', { className: 'ms-form-content', disabled: saving || !ready }, modelPanel, cloudSection),
         h('div', { 'data-studio-form-footer': true, className: 'ms-footer' },
@@ -972,10 +971,11 @@ export function createModelSettingsSection({
               : [
                 message ? h('span', { key: 'message', role: 'status', className: 'ms-footer-note' }, message) : null,
                 error && status !== 'error' ? h('span', { key: 'error', role: 'alert', className: 'ms-footer-note', 'data-tone': 'danger' }, error) : null,
-                formDirty ? h('span', { key: 'draft', className: 'ms-footer-note', 'data-tone': 'draft' },
+                formDirty && !quickSetup ? h('span', { key: 'draft', className: 'ms-footer-note', 'data-tone': 'draft' },
                   [providerCount ? `${providerCount} 个提供商` : '', draftCount ? `${draftCount} 个模型` : ''].filter(Boolean).join('、')
                     + '未保存 · 刷新后丢失') : null,
               ]),
+          quickSetup ? externalLink(h, KSYUN_API_KEY_URL, '获取 Key') : null,
           h('div', { className: 'ms-footer-actions' }, editorActions || (importPanel
             ? h('button', { type: 'button', 'data-variant': 'primary', className: 'ms-btn', disabled: !importedCount, onClick: addSelected }, '添加所选模型')
             : [

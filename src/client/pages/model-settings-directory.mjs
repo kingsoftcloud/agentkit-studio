@@ -1,3 +1,4 @@
+import { externalLink, KSYUN_API_KEY_URL } from '../components/external-link.mjs';
 import { normalizeModelEndpoint } from '../../model-endpoint.mjs';
 import { lookupModelCapabilities } from '../../model-capability-catalog.mjs';
 import { dshModelRoute } from '../../model-route.mjs';
@@ -239,8 +240,7 @@ export function createModelSettingsDirectory({ h, useState, useEffect, useRef, u
               placeholder: '例如：https://api.example.com/v1', onChange: event => set('baseUrl', event.target.value) })),
             h('div', { className: 'ms-field' },
               h('div', { className: 'ms-field-head' }, h('span', { className: 'ms-label' }, 'API Key'),
-                provider === 'ksyun' ? h('a', { className: 'ms-link', href: 'https://ksp.console.ksyun.com/#/apiKey',
-                  target: '_blank', rel: 'noopener noreferrer' }, '获取 Key ↗') : null),
+                provider === 'ksyun' ? externalLink(h, KSYUN_API_KEY_URL, '获取 Key') : null),
               h(SecretInput, { className: 'ms-input', label: 'API Key', value: apiKey, autoComplete: 'new-password',
                 placeholder: hasKey ? '已配置，留空保持' : '添加目录模型前填写', onChange: event => set('apiKey', event.target.value) }))),
           h('div', { className: 'ms-actions' },

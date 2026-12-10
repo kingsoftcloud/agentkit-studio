@@ -1,3 +1,4 @@
+import { externalLink } from '../components/external-link.mjs';
 import { refreshStarHarnessUI } from '../dsh/star-harness-ui.mjs';
 import { STAR_HARNESS_INTRODUCTION_PATH } from '../../star-harness-detail.mjs';
 
@@ -291,8 +292,7 @@ export function createStarHarnessPage({ ui, hostRemote, window, Switch, Button, 
       h('section', { style: section },
         h('h3', { style: title }, '来源信息'),
         h('div', { style: aside }, h('span', { style: muted }, '代码来源'),
-          h('a', { href: releasesUrl, target: '_blank', rel: 'noopener noreferrer', style: { color: BRAND.ink } },
-            'kingsoftcloud/ksadk-harness')),
+          externalLink(h, releasesUrl, 'kingsoftcloud/ksadk-harness')),
         installed ? h('div', { style: aside }, h('span', { style: muted }, '当前版本'), versionTag(installed)) : null));
   };
 }

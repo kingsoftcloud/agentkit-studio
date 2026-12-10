@@ -489,11 +489,14 @@ export default String.raw`
 }
 [data-studio-model-settings] .ms-probe-icon {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 16px; height: 16px; padding: 0; margin: 0;
+  width: 28px; height: 28px; padding: 0; margin: 0;
   border: 0; background: transparent; color: var(--ms-ink-2);
   font-size: 13px; line-height: 1; cursor: pointer; border-radius: 3px;
 }
-[data-studio-model-settings] .ms-probe-icon:hover:not(:disabled) { color: var(--ms-ink-1); background: var(--ms-surface-2, rgba(0,0,0,.05)); }
+[data-studio-model-settings] .ms-probe-icon:hover:not(:disabled) { color: var(--ms-ink); background: var(--ms-fill-hover); }
+@media (pointer: coarse) {
+  [data-studio-model-settings] .ms-probe-icon { width: 44px; height: 44px; }
+}
 [data-studio-model-settings] .ms-probe-icon:disabled { opacity: .4; cursor: default; }
 [data-studio-model-settings] .ms-field {
   display: grid;
@@ -750,29 +753,13 @@ export default String.raw`
  * 方案 C: while memory drafts exist the primary save is the one action that
  * resolves them, so it gains an accent ring instead of a new colour or a modal.
  */
-[data-studio-model-settings] .ms-btn[data-variant="primary"][data-dirty="true"] {
+[data-studio-model-settings] .ms-form:not([data-quick-setup]) .ms-btn[data-variant="primary"][data-dirty="true"] {
   border-color: var(--ms-accent);
   box-shadow: var(--ms-focus-ring);
 }
 
 [data-studio-model-settings] .ms-btn[data-variant="danger"] {
   color: var(--ms-danger);
-}
-
-[data-studio-model-settings] .ms-link {
-  color: var(--ms-accent-ink);
-  font-size: 12px;
-  text-decoration: none;
-}
-
-[data-studio-model-settings] .ms-link:hover {
-  text-decoration: underline;
-}
-
-[data-studio-model-settings] .ms-link:focus-visible {
-  outline: 2px solid var(--ms-accent);
-  outline-offset: 2px;
-  border-radius: 4px;
 }
 
 /* Advanced disclosure */

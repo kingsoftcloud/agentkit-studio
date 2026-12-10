@@ -177,8 +177,8 @@ export function createResourcePages({
           needsFix && resourceKind === 'mcp' && !localMcp ? h('button', { type: 'button', className: 'af-btn', 'data-size': 'sm', onClick: () => void probeMcp(resource) }, '重新探测') : null,
           // Rows with their own lifecycle actions keep the inline view button;
           // fallback rows reach the same declaration through 查看详情.
-          lifecycleItems.length ? h('button', { type: 'button', className: 'studio-hover-action', onClick: () => setResourcePreview(resource), style: ghostButtonStyle() }, '查看') : null,
-          h(Menu, { open: resourceMenu === id, onClose: () => setResourceMenu(''), align: 'end', portal: true, compact: true, listClassName: 'studio-menu', anchor: h('button', { type: 'button', 'aria-label': `更多资源操作 ${name}`, 'aria-haspopup': 'menu', 'aria-expanded': resourceMenu === id, onClick: () => setResourceMenu(resourceMenu === id ? '' : id), style: ghostButtonStyle() }, '⋯') }, menuItems)));
+          lifecycleItems.length ? h('button', { type: 'button', className: 'studio-inline-action studio-hover-action', onClick: () => setResourcePreview(resource) }, '查看') : null,
+          h(Menu, { open: resourceMenu === id, onClose: () => setResourceMenu(''), align: 'end', portal: true, compact: true, listClassName: 'studio-menu', anchor: h('button', { type: 'button', className: 'studio-inline-action resource-more', 'aria-label': `更多资源操作 ${name}`, 'aria-haspopup': 'menu', 'aria-expanded': resourceMenu === id, onClick: () => setResourceMenu(resourceMenu === id ? '' : id) }, '⋯') }, menuItems)));
     });
     const table = rows.length ? h('div', { 'data-studio-resource-grid': resourceKind, className: 'resource-list', style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 } }, tableRows) : null;
     const platformTable = platformCatalog ? h('section', { style: { border: '1px solid ' + BRAND.border, borderRadius: '12px', padding: '14px', background: BRAND.surface } },
