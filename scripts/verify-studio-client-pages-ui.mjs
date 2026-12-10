@@ -117,15 +117,17 @@ export async function verifyStudioClientPages(page) {
     checks.push({ name: 'created-agent-opens-official-native-session', passed: true, sentToModel: false });
 
     phase = 'native-model-selection';
-    const modelTrigger = page.getByRole('button', { name: /^选择模型，当前 / });
-    await modelTrigger.click();
+    const closedModelTrigger = page.getByRole('button', { name: /^选择模型，当前 /, expanded: false })
+      .and(page.locator('[aria-busy="false"]'));
+    await closedModelTrigger.click();
     await page.getByRole('menuitem').filter({ has: page.getByText('模型', { exact: true }) }).click();
     const alternative = page.getByRole('menuitemradio', { checked: false }).first();
     await alternative.waitFor({ state: 'visible', timeout: 20000 });
     const chosenModel = (await alternative.textContent()).trim();
     await alternative.click();
-    await modelTrigger.filter({ hasText: chosenModel }).waitFor({ state: 'visible', timeout: 20000 });
-    await modelTrigger.click();
+    phase = 'native-model-selection-confirmed';
+    // The label can update before the host acknowledges the selection and closes its menu.
+    await closedModelTrigger.filter({ hasText: chosenModel }).click({ timeout: 20000 });
     await page.getByRole('menuitem').filter({ has: page.getByText('模型', { exact: true }) }).click();
     await page.getByRole('menuitemradio', { checked: true }).filter({ hasText: chosenModel }).waitFor({ state: 'visible', timeout: 10000 });
     await page.keyboard.press('Escape');
@@ -265,6 +267,11 @@ export async function verifyStudioClientPages(page) {
   } catch (error) {
     const failure = new Error(`${phase}: ${String(error.message).split('\n')[0]}`);
     failure.pageProgress = checks;
+    if (phase.startsWith('native-model-selection')) {
+      failure.clickTrace = String(error.message).split('\n')
+        .filter(line => /waiting for|intercepts pointer|element was detached/.test(line))
+        .map(line => line.trim()).slice(-8);
+    }
     throw failure;
   } finally {
     if (syntheticTask) {
