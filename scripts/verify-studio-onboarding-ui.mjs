@@ -43,19 +43,22 @@ export async function verifyStudioOnboarding(page, screenshotPath) {
     await expect(switchProvider).toBeEnabled({timeout:30000});
     await expect(keyInput).toBeEnabled();
     await page.bringToFront();
-    await switchProvider.press('Tab');
-    await expect(keyInput).toBeFocused();
-    await keyInput.press('Tab');
     try {
+      await switchProvider.focus();
+      await expect(switchProvider).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(keyInput).toBeFocused();
+      await page.keyboard.press('Tab');
       await expect(keyLink).toBeFocused();
     } catch (error) {
       const focus=await page.evaluate(()=>({
         windowFocused:document.hasFocus(),
         element:document.activeElement?.tagName,
         label:document.activeElement?.getAttribute('aria-label'),
+        text:document.activeElement?.innerText?.trim().slice(0,60),
         type:document.activeElement?.getAttribute('type'),
       }));
-      console.error('Onboarding keyboard focus after API Key',focus);
+      console.error('First-use keyboard focus',JSON.stringify(focus));
       throw error;
     }
     await expect(keyLink).toHaveCSS('outline-style','solid');
