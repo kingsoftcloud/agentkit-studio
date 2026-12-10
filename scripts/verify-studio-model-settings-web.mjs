@@ -40,6 +40,8 @@ try {
   await page.getByRole('button', { name: '设置', exact: true }).first().click();
   const settings = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: '通用设置', exact: true }) });
   await settings.getByRole('button', { name: '模型', exact: true }).click();
+  await settings.getByRole('button', { name: /^编辑 金山云模型服务/ }).waitFor();
+  pass('preinstalled Kingsoft Cloud model service in the native editor');
   await settings.getByRole('button', { name: '添加模型提供商' }).click();
   const catalog = settings.getByRole('combobox', { name: '提供商', exact: true });
   assert.match(await catalog.innerText(), /OpenAI/i);

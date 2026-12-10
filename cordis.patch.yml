@@ -9,6 +9,23 @@
   disabled: false
   config:
     credentialOnboarding: false
+- id: llm-pi-ai
+  # Keep the original route ID so saved models still resolve after an upgrade.
+  config:
+    providers:
+      agentkit-studio-ksyun-http-kspmas-ksyun-com-v1:
+        displayName: 金山云模型服务
+        baseURL: https://kspmas.ksyun.com/v1
+        api: openai-completions
+        apiKeyEnv: AGENTKIT_KSYUN_MODEL_API_KEY
+        compat:
+          supportsDeveloperRole: false
+          supportsStore: false
+        models:
+          - id: deepseek-v4.1-flash
+            name: DeepSeek V4.1 Flash
+            contextWindow: 1048576
+            maxTokens: 8192
 - id: ui-settings-general
   # The DSH onboarding acknowledgement is not part of AgentKit Studio. Seed
   # the current official copy as acknowledged so a fresh profile never shows

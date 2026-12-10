@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parse, stringify } from 'yaml';
-import { normalizeModelEndpoint } from './model-endpoint.mjs';
+import { DEFAULT_KSYUN_BASE_URL, normalizeModelEndpoint } from './model-endpoint.mjs';
 import { HEADER_LIMITS, headerEntryProblem, modelRuntimeOptions } from './model-profile-contract.mjs';
 import { modelReasoningConfig } from './model-reasoning.mjs';
 import { isCredentialRefName } from './credential-ref.mjs';
@@ -59,7 +59,7 @@ async function readDocument(path, json = false) {
 export function storedModelProfiles(values) {
   if (values.modelProfiles?.length) return values.modelProfiles;
   return [{ id: 'default', provider: values.modelProvider || 'ksyun', modelName: values.modelName || 'deepseek-v4.1-flash',
-    baseUrl: values.modelBaseUrl || 'http://kspmas.ksyun.com/v1', credentialName: 'AGENTKIT_MODEL_API_KEY',
+    baseUrl: values.modelBaseUrl || DEFAULT_KSYUN_BASE_URL, credentialName: 'AGENTKIT_MODEL_API_KEY',
     enabled: true, apiKey: values.modelApiKey }];
 }
 
@@ -213,7 +213,7 @@ export function createGlobalConfiguration({ env = process.env, home = homedir(),
       modelProvider: values.modelProvider || 'ksyun', modelName: values.modelName || 'deepseek-v4.1-flash',
       modelProfiles: storedModelProfiles(values).map(({ apiKey, ...profile }) => ({ ...profile, credentialConfigured: Boolean(apiKey) })),
       modelConnections: (values.modelConnections || []).map(({ apiKey, ...connection }) => ({ ...connection, credentialConfigured: Boolean(apiKey) })),
-      modelBaseUrl: values.modelBaseUrl || 'http://kspmas.ksyun.com/v1',
+      modelBaseUrl: values.modelBaseUrl || DEFAULT_KSYUN_BASE_URL,
       cloudRegion: values.cloudRegion || 'cn-beijing-6',
       cloudServerUrl: values.cloudServerUrl || 'https://aicp.api.ksyun.com',
       cloudAccountId: values.cloudAccountId || '', cloudBucket: values.cloudBucket || '',

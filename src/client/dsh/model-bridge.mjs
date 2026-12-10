@@ -6,7 +6,7 @@ import { dshConnectionHeaders, dshConnectionProtocol } from '../../model-profile
 import { dshModelRoute } from '../../model-route.mjs';
 export const MODEL_CREDENTIAL_NAMES = ['AGENTKIT_MODEL_API_KEY', 'OPENAI_API_KEY'];
 
-export const DEFAULT_KSYUN_BASE_URL = 'http://kspmas.ksyun.com/v1';
+export { DEFAULT_KSYUN_BASE_URL } from '../../model-endpoint.mjs';
 
 export const DEFAULT_KSYUN_MODEL = 'deepseek-v4.1-flash';
 

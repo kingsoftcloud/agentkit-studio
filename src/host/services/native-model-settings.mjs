@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { storedModelProfiles } from '../../global-config.mjs';
-import { harnessModelEndpoint, normalizeModelEndpoint } from '../../model-endpoint.mjs';
+import { DEFAULT_KSYUN_BASE_URL, harnessModelEndpoint, normalizeModelEndpoint } from '../../model-endpoint.mjs';
 import { modelProtocol, providerWireApi } from '../../model-profile-contract.mjs';
-import { dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER, ROUTEMIND_PROVIDER } from '../../model-route.mjs';
+import { dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER, KSYUN_DEFAULT_ROUTE, ROUTEMIND_PROVIDER } from '../../model-route.mjs';
 import { syncPortableModelProfiles } from '../../portable-model-bridge.mjs';
 
 const directoryOf = namespaces => namespaces.find(entry => entry.ns === 'llm-pi-ai');
@@ -13,6 +13,14 @@ export function nativeModelProfiles(namespaces, legacy = []) {
   const directory = directoryOf(namespaces);
   if (!directory?.user?.providers) return;
   const preferred = namespaces.find(entry => entry.ns === 'agent-default-model')?.value;
+  const oldHttpsRoute = 'agentkit-studio-ksyun-https-kspmas-ksyun-com-v1';
+  const savedRoute = profile => {
+    const route = dshModelRoute(profile);
+    // Explicit HTTPS setups before the preset existed already own their saved route and resource ID.
+    if (!profile.dshProvider && route === KSYUN_DEFAULT_ROUTE && profile.baseUrl === DEFAULT_KSYUN_BASE_URL &&
+      directory.user.providers[oldHttpsRoute]) return oldHttpsRoute;
+    return route;
+  };
   const profiles = [];
   for (const [route, saved] of Object.entries(directory.user.providers)) {
     if (!saved || [ROUTEMIND_PROVIDER, HARNESS_SERVICE_MODEL_PROVIDER].includes(route)) continue;
@@ -24,14 +32,14 @@ export function nativeModelProfiles(namespaces, legacy = []) {
     const credentialName = provider.apiKeyEnv || `${route.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`;
     for (const model of provider.models) {
       if (!model?.id) continue;
-      const previous = legacy.find(item => dshModelRoute(item) === route && item.modelName === model.id);
+      const previous = legacy.find(item => item.modelName === model.id && savedRoute(item) === route);
       const sameConnection = previous && previous.credentialName === credentialName
         && providerWireApi(previous) === provider.api
         && harnessModelEndpoint(previous.baseUrl, provider.api) === baseUrl;
       const identity = createHash('sha256').update(JSON.stringify([route, model.id])).digest('hex').slice(0, 24);
       profiles.push({
         id: previous?.id || `dsh-${identity}`, dshProvider: route,
-        provider: previous?.provider || 'openai-compatible', connectionId: previous?.connectionId || route,
+        provider: previous?.provider || (route === KSYUN_DEFAULT_ROUTE ? 'ksyun' : 'openai-compatible'), connectionId: previous?.connectionId || route,
         connectionName: provider.displayName || route, modelName: model.id, displayName: model.name || model.id,
         baseUrl, protocol, credentialName, enabled: true, default: preferred?.provider === route && preferred.model === model.id,
         ...(sameConnection && previous.headers ? { headers: previous.headers } : {}),
@@ -51,10 +59,26 @@ export function nativeModelProfiles(namespaces, legacy = []) {
 
 export function useNativeModelConfiguration(configuration, { settings, credentials }) {
   const namespaces = () => settings()?.describe?.({ redactSecrets: true }) || [];
+  async function configuredNamespaces(legacy) {
+    const documents = namespaces();
+    const directory = directoryOf(documents);
+    const preset = directory?.base?.providers?.[KSYUN_DEFAULT_ROUTE];
+    const saved = directory?.user?.providers;
+    if (!preset?.apiKeyEnv || saved?.[KSYUN_DEFAULT_ROUTE]) return documents;
+    // Permit the first-run migration of a user's other saved providers before adding the preset.
+    if (!saved && legacy.some(profile => profile.enabled !== false && dshModelRoute(profile) !== KSYUN_DEFAULT_ROUTE)) return documents;
+    // With a preinstalled endpoint, the native key-only editor writes just the credential.
+    if (!(await credentials.describe?.(preset.apiKeyEnv))?.configured) return documents;
+    return documents.map(entry => entry !== directory ? entry : { ...entry, user: { ...entry.user,
+      providers: { ...saved, [KSYUN_DEFAULT_ROUTE]: { apiKeyEnv: preset.apiKeyEnv } } } });
+  }
   // A built-in provider can use its adapter's catalog without declaring individual models.
   const providerReferences = documents => {
-    const refs = Object.fromEntries(Object.entries(directoryOf(documents)?.user?.providers || {})
-      .filter(([, provider]) => provider?.apiKeyEnv).map(([route, provider]) => [route, provider.apiKeyEnv]));
+    const directory = directoryOf(documents);
+    const refs = Object.fromEntries(Object.entries(directory?.user?.providers || {}).flatMap(([route, provider]) => {
+      const name = provider?.apiKeyEnv || directory.base?.providers?.[route]?.apiKeyEnv;
+      return provider && name ? [[route, name]] : [];
+    }));
     const official = documents.find(entry => entry.ns === 'llm-deepseek-api-key')?.user?.apiKeyEnv;
     if (official) refs['deepseek-official'] = official;
     return refs;
@@ -63,8 +87,9 @@ export function useNativeModelConfiguration(configuration, { settings, credentia
     ...configuration,
     async resolve() {
       const resolved = await configuration.resolve();
-      const documents = namespaces();
-      const profiles = nativeModelProfiles(documents, storedModelProfiles(resolved.values));
+      const legacy = storedModelProfiles(resolved.values);
+      const documents = await configuredNamespaces(legacy);
+      const profiles = nativeModelProfiles(documents, legacy);
       const nativeModelCredentialNames = [...new Set(Object.values(providerReferences(documents)))];
       if (!profiles) return nativeModelCredentialNames.length
         ? { ...resolved, values: { ...resolved.values, nativeModelCredentialNames } } : resolved;
@@ -74,7 +99,7 @@ export function useNativeModelConfiguration(configuration, { settings, credentia
     },
     async describe() {
       const stored = await configuration.describe();
-      const documents = namespaces();
+      const documents = await configuredNamespaces(stored.modelProfiles || []);
       const profiles = nativeModelProfiles(documents, stored.modelProfiles);
       const providers = providerReferences(documents);
       if (!profiles && !Object.keys(providers).length) return stored;

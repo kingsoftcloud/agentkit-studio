@@ -257,6 +257,7 @@ export function mountStudio(ctx, app) {
         if (app.closed()) return;
         const settings = await hostRemote.settings();
         if (app.closed()) return;
+        if (settings?.modelProfiles?.length && settings.modelProfiles.every(profile => profile.dshProvider)) return;
         if (settings?.configurationSources && !settings.modelConfigured
           && !Object.keys(settings.configurationSources).some(key => key.startsWith('model'))) return;
         const profiles = Array.isArray(settings?.modelProfiles) && settings.modelProfiles.length

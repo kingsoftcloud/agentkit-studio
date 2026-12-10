@@ -70,21 +70,22 @@ DSH 基座固定。裸 commit SHA 与摘要值属于内部信息，本页统一�
 
 ## `cordis.patch.yml`
 
-共 11 个具名条目、1 个插入块。`disabled: true` 表示关掉官方模块，`false` 表示保留。
+共 12 个具名条目、1 个插入块。`disabled: true` 表示关掉官方模块，`false` 表示保留。
 
 | 条目 | disabled | 包名 | config | 位置 |
 | --- | --- | --- | --- | --- |
 | `ui-settings-account` | `true` | — | — | `cordis.patch.yml:2` |
 | `ui-settings-models` | `false` | — | `credentialOnboarding=false` | `cordis.patch.yml:7` |
-| `ui-settings-general` | — | `@deepseek-ai/dsh-client-ui-settings-general` | `welcomeNoticeVersion=2026-09-28.1` | `cordis.patch.yml:12` |
-| `ui-sidebar-browser` | `false` | — | — | `cordis.patch.yml:19` |
-| `ui-brand-official` | `true` | — | — | `cordis.patch.yml:24` |
-| `time-context` | `false` | — | — | `cordis.patch.yml:27` |
-| `schedule` | `false` | — | — | `cordis.patch.yml:30` |
-| `ui-schedule` | `false` | — | — | `cordis.patch.yml:33` |
-| `ui-agent-preset` | `false` | — | — | `cordis.patch.yml:41` |
-| `agent-preset-registry` | — | — | `default=standard` | `cordis.patch.yml:46` |
-| `ui-model-selection` | `false` | — | — | `cordis.patch.yml:51` |
+| `llm-pi-ai` | — | `DeepSeek V4.1 Flash` | `displayName=金山云模型服务` · `baseURL=https://kspmas.ksyun.com/v1` · `api=openai-completions` · `apiKeyEnv=AGENTKIT_KSYUN_MODEL_API_KEY` · `supportsDeveloperRole=false` · `supportsStore=false` · `contextWindow=1048576` · `maxTokens=8192` | `cordis.patch.yml:12` |
+| `ui-settings-general` | — | `@deepseek-ai/dsh-client-ui-settings-general` | `welcomeNoticeVersion=2026-09-28.1` | `cordis.patch.yml:29` |
+| `ui-sidebar-browser` | `false` | — | — | `cordis.patch.yml:36` |
+| `ui-brand-official` | `true` | — | — | `cordis.patch.yml:41` |
+| `time-context` | `false` | — | — | `cordis.patch.yml:44` |
+| `schedule` | `false` | — | — | `cordis.patch.yml:47` |
+| `ui-schedule` | `false` | — | — | `cordis.patch.yml:50` |
+| `ui-agent-preset` | `false` | — | — | `cordis.patch.yml:58` |
+| `agent-preset-registry` | — | — | `default=standard` | `cordis.patch.yml:63` |
+| `ui-model-selection` | `false` | — | — | `cordis.patch.yml:68` |
 
 ## 版本与兼容性
 

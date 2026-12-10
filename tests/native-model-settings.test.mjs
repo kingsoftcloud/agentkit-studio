@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dshModelRoute } from '../src/model-route.mjs';
+import { readFile } from 'node:fs/promises';
+import { parse } from 'yaml';
+import { dshModelRoute, KSYUN_DEFAULT_ROUTE } from '../src/model-route.mjs';
+import { storedModelProfiles } from '../src/global-config.mjs';
 import { createModelService } from '../src/model-service.mjs';
 import { nativeModelProfiles, useNativeModelConfiguration } from '../src/host/services/native-model-settings.mjs';
 
@@ -68,6 +71,45 @@ test('legacy scalar settings resolve the same default resource ID as the directo
   }, { settings: () => ({ describe: () => document }), credentials: { describe: async () => ({ configured: false }) } });
   assert.equal((await configuration.describe()).modelProfiles[0].id, 'default');
   assert.equal((await configuration.resolve()).values.modelProfiles[0].id, 'default');
+});
+
+test('the Kingsoft preset can be connected with just its own key and preserves existing selections', async () => {
+  const entries = parse(await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8'));
+  const base = entries.find(entry => entry.id === 'llm-pi-ai').config;
+  const [single] = storedModelProfiles({});
+  assert.equal(dshModelRoute(single), KSYUN_DEFAULT_ROUTE);
+  const preset = base.providers[KSYUN_DEFAULT_ROUTE];
+  assert.equal(preset.displayName, '金山云模型服务');
+  assert.equal(preset.baseURL, 'https://kspmas.ksyun.com/v1');
+  assert.equal(preset.apiKeyEnv, 'AGENTKIT_KSYUN_MODEL_API_KEY');
+  const docs = namespaces({ [KSYUN_DEFAULT_ROUTE]: { apiKeyEnv: 'PRESET_KEY' } });
+  docs[0].base = base;
+  const [profile] = nativeModelProfiles(docs, [single]);
+  assert.equal(profile.id, single.id);
+  assert.equal(profile.provider, 'ksyun');
+  assert.equal(profile.baseUrl, preset.baseURL);
+  assert.equal(profile.credentialName, 'PRESET_KEY');
+  assert.equal(profile.modelName, single.modelName);
+  assert.equal(profile.default, false);
+  delete docs[0].user.providers[KSYUN_DEFAULT_ROUTE];
+  assert.deepEqual(nativeModelProfiles(docs, [single]), []);
+  const savedRoute = 'agentkit-studio-ksyun-https-kspmas-ksyun-com-v1';
+  docs[0].user.providers[savedRoute] = { ...preset, apiKeyEnv: 'EXISTING_KEY' };
+  const [upgraded] = nativeModelProfiles(docs, [single]);
+  assert.equal(upgraded.dshProvider, savedRoute);
+  assert.equal(upgraded.id, single.id);
+  assert.equal(upgraded.credentialName, 'EXISTING_KEY');
+  const vault = new Set();
+  const baseOnly = [{ ns: 'llm-pi-ai', base, user: {} }];
+  const configuration = useNativeModelConfiguration({
+    describe: async () => ({ modelConfigured: false, modelProfiles: [single] }), resolve: async () => ({ values: {} }),
+  }, { settings: () => ({ describe: () => baseOnly }), credentials: { describe: async name => ({ configured: vault.has(name) }) } });
+  assert.equal((await configuration.describe()).modelConfigured, false);
+  vault.add(preset.apiKeyEnv);
+  assert.deepEqual((await configuration.describe()).nativeModelProviders, [KSYUN_DEFAULT_ROUTE]);
+  assert.equal((await configuration.resolve()).values.modelProfiles[0].credentialName, preset.apiKeyEnv);
+  vault.clear();
+  assert.equal((await configuration.describe()).modelConfigured, false);
 });
 
 test('an explicitly configured built-in provider can use its native catalog', async () => {
