@@ -93,6 +93,9 @@ export async function verifyStudioNativeSidebar(page, seed) {
     phase = `select-${row.label}`;
     await choose(row.agentName);
     await page.locator('.studio-agent-trigger').filter({ hasText: row.agentName }).waitFor({ state: 'visible', timeout: 30000 }).catch(() => assert.fail(`select ${row.label}: selection did not finish`));
+    const headingName = page.locator('.ak-welcome-heading:visible').getByText(row.agentName, { exact: true });
+    await headingName.waitFor({ state: 'visible' });
+    assert.equal(await headingName.getAttribute('title'), row.agentName);
     const visibleAt = Date.now();
     await visible(`select-${row.label}`);
     const visibilityMs = Date.now() - visibleAt;
@@ -118,6 +121,7 @@ export async function verifyStudioNativeSidebar(page, seed) {
   phase = 'native-session';
   await choose('不使用 Agent');
   await page.locator('[data-composer-card] .studio-agent-trigger').filter({ hasText: /^星源$/u }).waitFor({ state: 'visible', timeout: 30000 });
+  await page.locator('.ak-welcome-heading:visible').getByText('星源AgentKit', { exact: true }).waitFor({ state: 'visible' });
   await visible('native-session');
   checks.push({ name: 'native-session-keeps-all-history', passed: true });
 

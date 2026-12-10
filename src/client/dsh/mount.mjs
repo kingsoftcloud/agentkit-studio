@@ -157,10 +157,10 @@ export function mountStudio(ctx, app) {
       width: 80, height: 80, alt: '', draggable: false }),
   ));
   // The welcome picker uses the native registry from inside the composer.
-  // Claim its optional hero seat so the host does not show a second picker.
+  // The session-scoped hero slot shares its confirmed selection with the heading.
   ctx.slots.inject('conversation.hero.agentPreset', () => ctx.slots.register(
-    { name: 'conversation.hero.agentPreset', priority: -20 },
-    () => null,
+    { name: 'conversation.hero.agentPreset', locale: 'conversation', priority: -20 },
+    props => h(ui.WelcomeHeading, { ...props, key: props.sessionId }),
   ));
   ctx.slots.inject('conversation.input.left', () => ctx.slots.register(
     { name: 'conversation.input.left', id: 'agentkit-studio-welcome-agent', order: -10 },
@@ -250,7 +250,11 @@ export function mountStudio(ctx, app) {
         const document = await dshModel.describe();
         const namespace = document.namespaces?.find(item => item.ns === DSH_MODEL_SETTINGS_NS);
         // Even an empty user provider map is an intentional native settings state.
-        if (!namespace || Object.hasOwn(namespace.user || {}, 'providers')) return;
+        if (!namespace) return;
+        if (Object.hasOwn(namespace.user || {}, 'providers')) {
+          await dshModel.migrateKingsoftCompat(namespace);
+          return;
+        }
         // Keep the DSH write-only credential reference warm even when the
         // Settings modal has never been opened in this profile.
         await hostRemote.syncModelCredential();

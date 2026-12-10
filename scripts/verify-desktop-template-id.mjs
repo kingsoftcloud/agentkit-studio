@@ -34,7 +34,10 @@ export async function verifyDesktopTemplateId({ launch, evidence, version }) {
         await page.getByRole('button', { name: '创建 Agent', exact: true }).click();
         const receipt = page.getByRole('status').filter({ hasText: '已创建「' + name + '」' });
         await expect(receipt).toBeVisible({ timeout: 30000 });
-        await receipt.getByRole('button', { name: '查看我的专家' }).click();
+        await receipt.getByRole('button', { name: '查看已创建的智能体', exact: true }).click();
+        await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+        await expect(page.locator('.ak-workbench-id code')).toHaveText(slug);
+        await page.getByRole('button', { name: '返回智能体列表', exact: true }).click();
       }
       await page.getByRole('button', { name: '仅本地', exact: true }).click();
       await page.getByRole('searchbox', { name: '搜索 Agent', exact: true }).fill(slug);

@@ -5,7 +5,7 @@ import { createConfirmation } from "./components/confirmation.mjs";
 import { createCredentialOnboarding } from "./pages/credential-onboarding.mjs";
 import { createStartChecks } from "./pages/start-checks.mjs";
 import { createOverviewPage } from "./pages/overview.mjs";
-import { createAgentSelector } from "./dsh/agent-selector.mjs";
+import { createAgentSelector, createWelcomeHeading } from "./dsh/agent-selector.mjs";
 import { createCloudPermissionPresentation } from './dsh/cloud-permission.mjs';
 import { createCloudSessionStatus } from "./dsh/cloud-status.mjs";
 import { createNativeChildPanel } from "./dsh/native-children.mjs";
@@ -63,7 +63,7 @@ export function createStudioApp({ React, ReactDOM, primitives, ConversationNodeA
   const { STUDIO_VERSION, STUDIO_PLUGIN_VERSION, DSH_VERSION } = readProductVersions(window.__AGENTKIT_STUDIO__);
   const connectionOwner = createConnectionOwner();
   const hostRemote = createProductClient(connectionOwner.connection, { window });
-  const { readConversationAgent, writeConversationAgent } = createConversationAgentState({ events: window, storage: () => window.localStorage, createEvent: (type, detail) => new CustomEvent(type, { detail }) });
+  const { readConversationAgent, readConversationAgentName, writeConversationAgent } = createConversationAgentState({ events: window, storage: () => window.localStorage, createEvent: (type, detail) => new CustomEvent(type, { detail }) });
 
   const confirmation = createConfirmation({ document });
   const actions = createStudioActions({ confirm: confirmation.confirm });
@@ -80,6 +80,7 @@ export function createStudioApp({ React, ReactDOM, primitives, ConversationNodeA
   Object.assign(ui, createOperationalComponents({ ui }));
   ui.StartChecks = createStartChecks({ ui, hostRemote, window, CustomEvent });
   ui.OverviewPage = createOverviewPage({ ui, hostRemote, actions, window, CustomEvent });
+  ui.WelcomeHeading = createWelcomeHeading({ React, window, readConversationAgentName });
   ui.AgentContextSelector = createAgentSelector({ ui, hostRemote, readConversationAgent, writeConversationAgent });
   ui.CloudPermissionPresentation = createCloudPermissionPresentation({ ui, hostRemote, window });
   ui.CloudSessionStatus = createCloudSessionStatus({ ui, hostRemote, document, window });

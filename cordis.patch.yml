@@ -20,13 +20,15 @@
         apiKeyEnv: AGENTKIT_KSYUN_MODEL_API_KEY
         compat:
           supportsDeveloperRole: false
-          supportsStore: false
         models:
           - id: deepseek-v4.1-flash-1017
             name: DeepSeek V4.1 Flash 1017
             contextWindow: 1048576
             maxTokens: 393216
             input: [text, image]
+            # Reasoning defaults from the bundled model catalog.
+            reasoningEfforts: { low: low, high: high, max: max }
+            defaultReasoningEffort: high
 - id: ui-settings-general
   # The DSH onboarding acknowledgement is not part of AgentKit Studio. Seed
   # the current official copy as acknowledged so a fresh profile never shows

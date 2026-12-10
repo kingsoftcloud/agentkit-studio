@@ -1,6 +1,7 @@
 import { isCredentialRefName } from '../../credential-ref.mjs';
-import { harnessModelEndpoint, normalizeModelEndpoint } from '../../model-endpoint.mjs';
+import { dshGatewayCompatibility, harnessModelEndpoint, isKingsoftModelEndpoint, normalizeModelEndpoint } from '../../model-endpoint.mjs';
 import { admitModelCapabilities } from '../../model-capabilities.mjs';
+import { catalogReasoningMetadata, importedModelReasoning } from '../../model-catalog-reasoning.mjs';
 import { hostSupportsModelDefaults, modelPresentationProvider, providerDisplayName, routeReasoningDefault, studioReasoning } from '../../model-reasoning.mjs';
 import { dshConnectionHeaders, dshConnectionProtocol } from '../../model-profile-contract.mjs';
 import { dshModelRoute, KSYUN_DEFAULT_ROUTE } from '../../model-route.mjs';
@@ -105,25 +106,7 @@ export function createModelBridge({ hostRemote }) {
             || providerDisplayName(profile), api: wire, apiKeyEnv: credentialName,
           baseURL: routedBaseUrl,
           ...dshConnectionHeaders(members.map(member => member.profile)),
-          // Kspmas validates message roles and answers
-          // `400 Invalid request: role 'developer' is not allowed`. pi-ai sends
-          // the system prompt as `developer` to every reasoning model on a route
-          // it does not detect as non-standard, and a Studio route is always an
-          // OpenAI-compatible gateway pi-ai cannot know: keep `system`.
-          //
-          // `store` is the same story one field over: the proxy is stateless
-          // (a `previous_response_id` is refused outright), so a gateway that
-          // only implements the older request shape — LiteLLM and friends —
-          // rejects the key itself, and dropping it costs a stateless route
-          // nothing it could have used.
-          //
-          // It is also an `openai-completions`-only key. DSH rejects a route
-          // that sets it while no model speaks that protocol — exactly the
-          // case a profile declaring `protocol: openai-responses` creates —
-          // so it is conditional on the wire this route actually uses.
-          ...(wire !== 'anthropic-messages' ? {
-            compat: { supportsDeveloperRole: false, ...(wire === 'openai-completions' ? { supportsStore: false } : {}) },
-          } : {}),
+          ...dshGatewayCompatibility(wire, baseUrl),
           ...(reasoning ? { reasoning } : {}),
           models,
         } } };
@@ -197,6 +180,22 @@ export function createModelBridge({ hostRemote }) {
     return {
       describe,
       applyProfiles,
+      async migrateKingsoftCompat(namespace) {
+        // The old preset also wrote this Chat-only flag into the user's overlay.
+        // Unset that one field at the observed revision, preserving native edits and the credential.
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const operations = Object.entries(namespace?.user?.providers || {})
+            .filter(([route, profile]) => route.startsWith('agentkit-studio-') && profile?.compat?.supportsStore === false
+              && isKingsoftModelEndpoint(profile.baseURL ?? namespace.base?.providers?.[route]?.baseURL))
+            .map(([route]) => ({ op: 'unset', path: ['providers', route, 'compat', 'supportsStore'] }));
+          if (!operations.length) return;
+          checkActive();
+          const response = await ctx.remote.settings.mutate(DSH_MODEL_SETTINGS_NS, operations, namespace.revision);
+          if (response?.ok) return;
+          if (attempt || response?.error?.code !== 'settings/conflict') throw new Error(response?.error?.message || '金山云模型协议兼容设置更新失败');
+          namespace = (await describe()).namespaces.find(item => item.ns === DSH_MODEL_SETTINGS_NS);
+        }
+      },
       async connectKingsoftPreset(apiKey) {
         const { namespaces } = await describe();
         const directory = namespaces.find(item => item.ns === DSH_MODEL_SETTINGS_NS);
@@ -212,13 +211,18 @@ export function createModelBridge({ hostRemote }) {
         const preferred = preset.models?.find(seed => models.some(model => model.id === seed.id));
         const model = models.find(item => item.id === preferred?.id) || models[0];
         if (!model) throw new Error('这个 Key 暂无可用的对话模型，请检查模型服务权限');
+        const connection = { provider: 'ksyun', baseUrl: preset.baseURL };
+        const declared = catalogReasoningMetadata(model);
+        const reasoning = preferred?.reasoningEfforts !== undefined && declared.reasoningLevels === undefined
+          ? { reasoningEfforts: preferred.reasoningEfforts, defaultReasoningEffort: declared.defaultReasoningEffort ?? preferred.defaultReasoningEffort }
+          : importedModelReasoning(model, connection);
         // A first install can bind its first conversation without storing another copy of the key in Studio.
-        const profile = { id: 'default', dshProvider: KSYUN_DEFAULT_ROUTE, provider: 'ksyun',
-          baseUrl: preset.baseURL, connectionName: preset.displayName, modelName: model.id,
+        const profile = { id: 'default', dshProvider: KSYUN_DEFAULT_ROUTE, ...connection,
+          connectionName: preset.displayName, modelName: model.id,
           displayName: model.name !== model.id ? model.name : preferred?.name || model.name,
           credentialName: preset.apiKeyEnv, input: model.inputModalities, contextWindow: model.contextWindow,
           maxOutputTokens: model.maxTokens, default: true,
-          ...(preferred?.reasoningEfforts !== undefined ? { reasoningEfforts: preferred.reasoningEfforts } : {}),
+          ...reasoning,
         };
         await applyProfiles({ profiles: [profile], keys: { [preset.apiKeyEnv]: apiKey }, initialize: true,
           discoveredModels: [{ ...profile, id: model.id }] });

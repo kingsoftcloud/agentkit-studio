@@ -1,5 +1,20 @@
 export const DEFAULT_KSYUN_BASE_URL = 'https://kspmas.ksyun.com/v1';
 
+export function isKingsoftModelEndpoint(baseUrl) {
+  const endpoint = String(baseUrl || '').replace(/\/+$/, '');
+  return endpoint === DEFAULT_KSYUN_BASE_URL || endpoint === 'http://kspmas.ksyun.com/v1';
+}
+
+/** Keep compatibility fields valid when a Kingsoft connection changes OpenAI protocol. */
+export function dshGatewayCompatibility(api, baseUrl) {
+  if (api === 'anthropic-messages') return {};
+  return { compat: {
+    supportsDeveloperRole: false,
+    // Older Chat-only proxies reject the store field. Kspmas accepts store: false on both APIs.
+    ...(api === 'openai-completions' && !isKingsoftModelEndpoint(baseUrl) ? { supportsStore: false } : {}),
+  } };
+}
+
 /** Complete an OpenAI-compatible base URL without discarding a custom gateway prefix. */
 export function normalizeModelEndpoint(value, provider = 'custom') {
   let input = String(value || '').trim();

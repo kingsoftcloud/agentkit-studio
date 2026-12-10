@@ -25,34 +25,39 @@ export default String.raw`
     justify-self: center;
   }
   & .ak-welcome-mascot { display: block; width: clamp(64px, 12cqi, 80px); height: auto; }
-  & span:has(> [data-slot="conversation.hero.brand.mark"]) + span {
-    grid-row: 2;
-    justify-content: center;
-    text-align: center;
-    margin-block: 4px clamp(12px, 2.5cqi, 20px);
-    align-items: baseline;
-    gap: 0 8px;
-    color: var(--dsw-alias-label-primary);
-    font: 600 clamp(18px, 4.5cqi, 24px)/1.5 var(--dsw-font-family, system-ui, sans-serif);
-  }
-  & span:has(> [data-slot="conversation.hero.brand.mark"]) + span > span + span {
-    align-self: baseline;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    font: inherit;
-    color: #5370ff;
-    background: var(--ak-welcome-gradient);
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
+  & span:has(> [data-slot="conversation.hero.brand.mark"]) + span { display: none; }
   & div:has(> [data-slot="conversation.hero.workspace"]) {
-    grid-row: 3;
+    grid-row: 2;
+    flex-wrap: wrap;
     align-self: end;
     min-width: 0;
     margin: 4px 0 8px;
     padding: 0 4px;
+  }
+  & .ak-welcome-heading {
+    display: flex;
+    flex: 0 0 100%;
+    order: -1;
+    align-items: baseline;
+    justify-content: center;
+    gap: 0 clamp(4px, 1cqi, 8px);
+    min-width: 0;
+    margin: 0 0 clamp(12px, 2.5cqi, 20px);
+    color: var(--dsw-alias-label-primary);
+    font: 600 clamp(18px, 4.5cqi, 24px)/1.5 var(--dsw-font-family, system-ui, sans-serif);
+  }
+  & .ak-welcome-heading > span { flex: none; }
+  & .ak-welcome-heading > .ak-welcome-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 240px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: #5370ff;
+    background: var(--ak-welcome-gradient);
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
   }
   & :is([data-slot="conversation.composer.bar"], [data-slot="conversation.input.dock"]) > * {
     grid-column: 1 / -1;
@@ -118,6 +123,6 @@ export default String.raw`
 }
 @media (forced-colors: active) {
   [data-composer-seat]:has(.ak-welcome-mascot) [data-composer-card] { border-color: CanvasText; }
-  [data-composer-seat] span:has(> [data-slot="conversation.hero.brand.mark"]) + span > span + span { -webkit-text-fill-color: CanvasText; }
+  [data-composer-seat] .ak-welcome-heading > .ak-welcome-name { -webkit-text-fill-color: CanvasText; }
 }
 `;
