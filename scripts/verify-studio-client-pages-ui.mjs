@@ -256,13 +256,10 @@ export async function verifyStudioClientPages(page) {
     const guide = page.getByRole('dialog').filter({ has: page.locator('[data-studio-onboarding-stage]') });
     await guide.getByText('可以开始对话了', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
     await guide.getByRole('button', { name: '更换模型', exact: true }).click();
-    await guide.locator('[data-studio-onboarding-stage="model"]').waitFor({ state: 'visible', timeout: 10000 });
-    const secretValues = await guide.locator('input[type="password"]').evaluateAll(inputs => inputs.map(input => input.value));
-    assert.ok(secretValues.length > 0); assert.ok(secretValues.every(value => value === ''));
-    await guide.getByRole('button', { name: '稍后设置', exact: true }).click();
     await guide.waitFor({ state: 'hidden', timeout: 10000 });
+    await page.getByRole('button', { name: '添加模型提供商', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
     await page.keyboard.press('Escape');
-    checks.push({ name: 'credential-guide-reopen-configured-state-and-no-secret-readback', passed: true, credentialsWritten: false });
+    checks.push({ name: 'credential-guide-reopen-configured-native-model-settings', passed: true, credentialsWritten: false });
     return checks;
   } catch (error) {
     const failure = new Error(`${phase}: ${String(error.message).split('\n')[0]}`);

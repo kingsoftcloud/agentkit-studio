@@ -20,7 +20,7 @@ async function profileCapabilities(profile, resolve) {
   return admitModelCapabilities(profile);
 }
 
-export async function syncPortableModelProfiles({ settings, profiles, capabilities: resolveCapabilities }) {
+export async function syncPortableModelProfiles({ settings, profiles, capabilities: resolveCapabilities, append = false }) {
   if (!settings?.describe || !settings?.mutate) throw portableError('PORTABLE_MODEL_BRIDGE_UNAVAILABLE', '目标 Host 缺少 DSH Settings 服务');
   const namespace = settings.describe({ redactSecrets: true }).find(item => item.ns === 'llm-pi-ai');
   if (!namespace) throw portableError('PORTABLE_MODEL_BRIDGE_UNAVAILABLE', '目标 Profile 未加载 DSH 模型提供商');
@@ -74,6 +74,16 @@ export async function syncPortableModelProfiles({ settings, profiles, capabiliti
       // declaring `protocol: openai-responses` would otherwise hit.
       compat: { supportsDeveloperRole: false, ...(wire === 'openai-completions' ? { supportsStore: false } : {}) },
       ...(reasoning ? { reasoning } : {}), models };
+    // A resource-library add may share a provider with models edited in native settings.
+    const existing = namespace.user?.providers?.[route];
+    if (append && existing) {
+      if (existing.baseURL !== value.baseURL || existing.apiKeyEnv !== value.apiKeyEnv || existing.api !== value.api)
+        throw portableError('MODEL_CONNECTION_CONFLICT', '此模型连接的地址、协议或凭证引用已经改变，请在「模型」中添加。');
+      const models = existing.models || [];
+      const additions = value.models.filter(model => !models.some(item => item.id === model.id));
+      if (additions.length) operations.push({ op: 'set', path: ['providers', route, 'models'], value: [...models, ...additions] });
+      continue;
+    }
     if (!isDeepStrictEqual(namespace.value?.providers?.[route], value)) operations.push({ op: 'set', path: ['providers', route], value });
   }
   if (operations.length) await settings.mutate('llm-pi-ai', operations, namespace.revision);

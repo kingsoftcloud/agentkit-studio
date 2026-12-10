@@ -9,12 +9,11 @@ export default String.raw`
 
   & div:has(> [data-slot="conversation.composer.bar"]) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     width: min(640px, calc(100% - clamp(24px, 5%, 48px)));
-    gap: 0 8px;
+    margin-inline: auto;
     padding: 0;
   }
-  /* The mark spans the heading and the native workspace row above the editor. */
   & div:has(> [data-slot="conversation.composer.bar"]) > div:first-child,
   & div:has(> [data-slot="conversation.composer.bar"]) > div:first-child > div:first-child,
   & div:has(> span > [data-slot="conversation.hero.brand.mark"]) {
@@ -22,15 +21,15 @@ export default String.raw`
   }
   & div:has(> span > [data-slot="conversation.hero.brand.mark"]) + :empty { display: none; }
   & span:has(> [data-slot="conversation.hero.brand.mark"]) {
-    grid-area: 1 / 2 / span 2;
-    align-self: end;
-    margin-inline-end: clamp(8px, 3cqi, 24px);
+    grid-row: 1;
+    justify-self: center;
   }
-  & .ak-welcome-mascot { display: block; width: 80px; max-width: 18cqi; height: auto; }
+  & .ak-welcome-mascot { display: block; width: clamp(64px, 12cqi, 80px); height: auto; }
   & span:has(> [data-slot="conversation.hero.brand.mark"]) + span {
-    grid-area: 1 / 1;
-    align-self: end;
-    justify-content: flex-start;
+    grid-row: 2;
+    justify-content: center;
+    text-align: center;
+    margin-block: 4px clamp(12px, 2.5cqi, 20px);
     align-items: baseline;
     gap: 0 8px;
     color: var(--dsw-alias-label-primary);
@@ -49,7 +48,7 @@ export default String.raw`
     -webkit-text-fill-color: transparent;
   }
   & div:has(> [data-slot="conversation.hero.workspace"]) {
-    grid-area: 2 / 1;
+    grid-row: 3;
     align-self: end;
     min-width: 0;
     margin: 4px 0 8px;

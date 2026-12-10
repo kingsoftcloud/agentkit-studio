@@ -157,9 +157,17 @@ export function createModelSettingsSection({
 
     const load = async ({ discardDrafts = false } = {}) => {
       setStatus('loading'); setError('');
-      if (discardDrafts) clearModelSettingsDrafts();
+      if (discardDrafts && mode !== 'cloud') clearModelSettingsDrafts();
       try {
         const settings = await hostRemote.settings();
+        setCloudStatus({ configured: Boolean(settings?.cloudAccountConfigured), source: settings?.configurationSources?.cloudAccessKey || 'missing' });
+        if (mode === 'cloud') {
+          const cloud = cloudSnapshot(settings);
+          setForm(current => ({ ...current, ...cloud }));
+          setSavedState(current => ({ ...current, cloud }));
+          setStatus('ready');
+          return;
+        }
         const legacy = { id: 'default', provider: settings?.modelProvider || 'ksyun', modelName: settings?.modelName || DEFAULT_KSYUN_MODEL, baseUrl: settings?.modelBaseUrl || (settings?.modelProvider === 'ksyun' ? DEFAULT_KSYUN_BASE_URL : ''), credentialName: DSH_MODEL_CREDENTIAL, enabled: true };
         const loaded = (Array.isArray(settings?.modelProfiles) && settings.modelProfiles.length ? settings.modelProfiles : [legacy]);
         const activeDefaultIndex = loaded.findIndex(profile => profile.enabled !== false && profile.default === true);
@@ -167,7 +175,7 @@ export function createModelSettingsSection({
         const defaultIndex = activeDefaultIndex >= 0 ? activeDefaultIndex : firstEnabledIndex >= 0 ? firstEnabledIndex : 0;
         const profiles = loaded.map((profile, index) => ({ ...legacy, ...profile, id: modelProfileId(profile, index), credentialName: modelCredentialName(profile, index), default: index === defaultIndex, apiKey: '' }));
         const discoveredProfiles = await hydrateModelInputs(profiles);
-        if (discoveredProfiles.some((profile, index) => JSON.stringify(profile.input || ['text']) !== JSON.stringify(profiles[index].input || ['text']))) {
+        if (!profiles.some(profile => profile.dshProvider) && discoveredProfiles.some((profile, index) => JSON.stringify(profile.input || ['text']) !== JSON.stringify(profiles[index].input || ['text']))) {
           // Repair profiles saved before nested architecture.input_modalities
           // was recognized, and immediately refresh DSH's provider route.
           const persistedProfiles = runtimeProfiles(discoveredProfiles);
@@ -182,7 +190,6 @@ export function createModelSettingsSection({
         const credentialStatuses = await Promise.all(credentials.map(async name => [name, await dshModel.credentialStatus(name).catch(() => ({ configured: false }))]));
         const statusMap = Object.fromEntries(credentialStatuses);
         setModelStatus(statusMap);
-        setCloudStatus({ configured: Boolean(settings?.cloudAccountConfigured), source: settings?.configurationSources?.cloudAccessKey || 'missing' });
         // Saved profiles are the comparison baseline; the editor shows the same
         // list with this window's drafts laid back over it.
         const restoredProfiles = restoreModelDrafts(boundProfiles);
@@ -336,10 +343,11 @@ export function createModelSettingsSection({
       try {
         if (mode === 'cloud') {
           const access = configuration.cloudAccessKey.trim(), secret = configuration.cloudSecretKey.trim();
-          if (!cloudStatus.configured && (!access || !secret)) throw new Error('请填写 Access Key 和 Secret Key，或跳过云端配置');
+          if (!cloudStatus.configured && (!access || !secret)) throw new Error('请填写 Access Key 和 Secret Key');
           await hostRemote.updateSettings({ ...(access ? { cloudAccessKey: access } : {}), ...(secret ? { cloudSecretKey: secret } : {}), cloudAccountId: configuration.cloudAccountId.trim(), cloudRegion: configuration.cloudRegion.trim(), cloudServerUrl: configuration.cloudServerUrl.trim(), cloudBucket: configuration.cloudBucket.trim() });
           setForm(current => ({ ...current, cloudAccessKey: '', cloudSecretKey: '' }));
           setSavedState(current => ({ ...current, cloud: { ...cloudSnapshot(configuration), cloudAccessKey: '', cloudSecretKey: '' } }));
+          await load();
           setMessage('云端凭证已保存');
           onSaved?.();
           return true;
@@ -417,7 +425,7 @@ export function createModelSettingsSection({
     };
     // 重新读取：显式回到存储里的配置，因此丢弃全部草稿；丢弃过就说明白。
     const reload = async () => {
-      const discarded = modelDrafts.size + providerDraftCount();
+      const discarded = mode === 'cloud' ? 0 : modelDrafts.size + providerDraftCount();
       setMessage('');
       if (mode === 'all') { setEditing(false); modelDirectory.showOverview(); }
       await load({ discardDrafts: true });
@@ -660,7 +668,7 @@ export function createModelSettingsSection({
       await stageProviderChanges(form.providers.filter(provider => provider.id !== group.id), remaining);
       return true;
     };
-    const { cardForProfile, autoCard } = useModelSettingsCards({ useState, useEffect, hostRemote, window });
+    const { cardForProfile, autoCard } = useModelSettingsCards({ useState, useEffect, hostRemote, window, enabled: mode !== 'cloud' });
     const modelDirectory = useModelSettingsDirectory({
       cardForProfile, autoCard,
       status, saving, connections, profileCount: profiles.length, drafts, stageModels, stageProvider, saveProvider, removeProvider,
@@ -962,7 +970,7 @@ export function createModelSettingsSection({
     return h('div', { 'data-studio-model-settings': true, 'data-onboarding-mode': mode, style: { color: BRAND.ink, minWidth: 0 } },
       h('form', { onSubmit: save, className: 'ms-form', noValidate: true },
         status === 'error' ? h('p', { role: 'alert', className: 'ms-alert' }, error) : null,
-        h('fieldset', { className: 'ms-form-content', disabled: saving }, modelPanel, cloudSection),
+        h('fieldset', { className: 'ms-form-content', disabled: saving || !ready }, modelPanel, cloudSection),
         h('div', { 'data-studio-form-footer': true, className: 'ms-footer' },
           h('div', { className: 'ms-footer-notes' },
             importPanel ? h('span', { role: 'status', className: 'ms-footer-note', 'data-tone': 'count' },
@@ -978,7 +986,7 @@ export function createModelSettingsSection({
             ? h('button', { type: 'button', 'data-variant': 'primary', className: 'ms-btn', disabled: !importedCount, onClick: addSelected }, '添加所选模型')
             : [
               h('button', { key: 'reload', type: 'button', className: 'ms-btn', onClick: reload, disabled: saving || status === 'loading' }, '重新读取'),
-              h('button', { key: 'save', type: 'submit', 'data-variant': 'primary', 'data-dirty': formDirty ? 'true' : 'false', className: 'ms-btn', disabled: saving || !ready }, saving ? '保存中…' : mode === 'model' ? '保存并继续' : mode === 'cloud' ? '保存并完成' : '保存配置'),
+              h('button', { key: 'save', type: 'submit', 'data-variant': 'primary', 'data-dirty': formDirty ? 'true' : 'false', className: 'ms-btn', disabled: saving || !ready }, saving ? '保存中…' : mode === 'model' ? '保存并继续' : mode === 'cloud' ? '保存凭证' : '保存配置'),
             ])))));
   }
   return ModelSettingsSection;

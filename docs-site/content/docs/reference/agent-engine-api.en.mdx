@@ -291,7 +291,7 @@ Rule: `Code` must be `0` or `200` and there must be no `Error` . A few resource 
 | `SERVER_INVALID_RESPONSE` | The response body is not valid JSON | Check whether a gateway or proxy rewrote the response | `src/server-client.mjs:418` |
 | `SERVER_RATE_LIMITED` | The upstream returned 429 | Back off and retry; streaming requests are limited too | `src/server-client.mjs:434` |
 | `ACTION_NOT_ALLOWED` | The Action is not in the `SERVER_ACTIONS` allowlist | Studio does not expose this Action; use a supported one | `src/server-client.mjs:348` |
-| `CLOUD_CREDENTIALS_MISSING` | The KOP route needs AK/SK and none is configured | Settings → Models & credentials → cloud credentials | `src/server-client.mjs:375` |
+| `CLOUD_CREDENTIALS_MISSING` | The KOP route needs AK/SK and none is configured | Settings → Cloud credentials | `src/server-client.mjs:375` |
 | `CLOUD_SUBACCOUNT_REQUIRED` | A create Action used a root-account AK/SK | Use a verified sub-account AK/SK | `src/server-client.mjs:357` |
 | `REQUEST_CANCELLED` | The caller's AbortSignal fired | Not a failure — treat it as a cancellation | `src/server-client.mjs:404` |
 | `SKILL_SERVICE_FAILED` | The Skill Service returned a Code other than 0/200 | As above: use `RequestId` to locate it | `src/server-client.mjs:492` |

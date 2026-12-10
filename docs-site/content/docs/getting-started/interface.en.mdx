@@ -97,14 +97,11 @@ Five secondary tabs (`src/client/pages/operations.mjs:23`):
 
 ## Settings
 
-Studio **injects two sections** into the DSH settings dialog instead of building its own settings page (`src/client/dsh/mount.mjs:301-305`):
-
-| Settings section | Order | Contents |
-| --- | --- | --- |
-| **Models & credentials** | 190 | Model list, current model, default model, input capabilities, reasoning effort, API key, provider |
-| **AgentKit Studio** | 200 | Local runtime (session binding policy, default execution target, Studio Host, prompt prediction) + Version and updates (three version numbers, desktop update) |
-
-Editing under "Models & credentials" follows **option C**: every field change lands in an in-memory draft, and only "Save" writes to host storage. Navigating away shows an "unsaved" chip, and a refresh discards the draft (the `data-unsaved` branch in `src/client/pages/model-settings.mjs`).
+| Settings page | Purpose |
+| --- | --- |
+| **Models** | Add and edit providers in native DSH settings and manage their keys, model catalogs, input capabilities and reasoning levels. |
+| **Cloud credentials** | Save the cloud account keys and select the deployment region and control-plane address. |
+| **AgentKit Studio** | Configure local runtime behavior, session binding and prompt suggestions, or check desktop versions and updates. |
 
 ## Plugin page
 

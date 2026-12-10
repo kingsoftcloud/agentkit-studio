@@ -7,6 +7,13 @@ export async function verifyStudioClientState(page) {
   const [workspaceBounds, cardBounds] = await Promise.all([workspace.boundingBox(), card.boundingBox()]);
   assert.ok(workspaceBounds && cardBounds && workspaceBounds.y + workspaceBounds.height <= cardBounds.y,
     'the native workspace picker stays above the welcome composer');
+  const mascot = await page.locator('.ak-welcome-mascot:visible').boundingBox();
+  const title = await page.getByText('金山云星源', { exact: true }).locator('..').boundingBox();
+  const center = bounds => bounds.x + bounds.width / 2;
+  assert.ok(mascot && title && Math.abs(center(mascot) - center(cardBounds)) <= 2
+    && Math.abs(center(title) - center(cardBounds)) <= 2, 'the mascot and title center over the composer');
+  assert.ok(mascot.y + mascot.height <= title.y + 1 && title.y + title.height <= workspaceBounds.y + 1,
+    'the mascot, title and native workspace picker stack vertically');
   await card.getByRole('button', { name: '选择当前会话智能体', exact: true }).click();
   await page.getByRole('menuitem', { name: '创建 Agent', exact: true }).click();
   const composer = page.locator('[role="textbox"][contenteditable="true"]');

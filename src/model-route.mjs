@@ -15,6 +15,7 @@ export const ROUTEMIND_MODEL = 'auto';
  * @returns {string} the route name.
  */
 export function dshModelRoute(profile = {}, index = 0) {
+  if (profile?.dshProvider) return profile.dshProvider;
   const provider = String(profile?.provider || 'ksyun').trim() || 'ksyun';
   const connection = String(profile?.connectionId || '').trim();
   const identity = connection || `${provider}|${String(profile?.baseUrl || '').trim()}`;

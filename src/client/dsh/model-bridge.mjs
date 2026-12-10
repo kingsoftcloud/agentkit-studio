@@ -44,9 +44,10 @@ export function createModelBridge({ hostRemote }) {
       if (!response?.ok) throw new Error(response?.error?.message || 'DSH 模型配置不可用');
       return response.value;
     };
-    const applyProfiles = async ({ profiles, keys = {} }) => {
+    const applyProfiles = async ({ profiles, keys = {}, initialize = false }) => {
       const document = await describe();
       const namespace = (document.namespaces || []).find(item => item.ns === DSH_MODEL_SETTINGS_NS);
+      if (initialize && Object.hasOwn(namespace?.user || {}, 'providers')) return;
       // Studio's bundled Host takes each model's own default; a stock Host
       // has only the route-level one.
       const supportsModelDefaults = hostSupportsModelDefaults(namespace);
@@ -167,13 +168,12 @@ export function createModelBridge({ hostRemote }) {
         checkActive();
         if (!stored?.ok) throw new Error(stored?.error?.message || `模型 ${item.modelName} 凭证保存失败`);
       }
-      let response;
-      try { response = await ctx.remote.settings.mutate(DSH_MODEL_SETTINGS_NS, providerOperations, namespace?.revision); }
-      catch (error) { await rollback(); throw error; }
+      const response = await ctx.remote.settings.mutate(DSH_MODEL_SETTINGS_NS, providerOperations, namespace?.revision);
       checkActive();
-      if (!response?.ok) { await rollback(); throw new Error(response?.error?.message || 'DSH 模型配置保存失败'); }
+      if (!response?.ok) throw new Error(response?.error?.message || 'DSH 模型配置保存失败');
       providerRevision = response.value?.revision ?? providerRevision;
       const defaultNamespace = (await describe()).namespaces?.find(item => item.ns === DSH_DEFAULT_MODEL_SETTINGS_NS);
+      if (initialize && defaultNamespace?.user?.model) return;
       if (!defaultNamespace) { await rollback(); throw new Error('DSH 默认模型设置不可用，无法让新会话使用该模型'); }
       const first = operations[0];
       // The default effort belongs to the default model: a level left behind by

@@ -55,6 +55,14 @@ async function readDocument(path, json = false) {
   } catch { throw new ConfigurationError('全局配置格式无效，请检查配置文件'); }
 }
 
+/** Preserve the stable default resource ID used by single-model configurations. */
+export function storedModelProfiles(values) {
+  if (values.modelProfiles?.length) return values.modelProfiles;
+  return [{ id: 'default', provider: values.modelProvider || 'ksyun', modelName: values.modelName || 'deepseek-v4.1-flash',
+    baseUrl: values.modelBaseUrl || 'http://kspmas.ksyun.com/v1', credentialName: 'AGENTKIT_MODEL_API_KEY',
+    enabled: true, apiKey: values.modelApiKey }];
+}
+
 function normalizeProfiles(value) {
   if (!Array.isArray(value)) return [];
   const profiles = value.filter(record).map(profile => ({
@@ -203,7 +211,7 @@ export function createGlobalConfiguration({ env = process.env, home = homedir(),
     const { values, sources } = await resolve();
     return {
       modelProvider: values.modelProvider || 'ksyun', modelName: values.modelName || 'deepseek-v4.1-flash',
-      modelProfiles: (values.modelProfiles?.length ? values.modelProfiles : [{ id: 'default', provider: values.modelProvider || 'ksyun', modelName: values.modelName || 'deepseek-v4.1-flash', baseUrl: values.modelBaseUrl || 'http://kspmas.ksyun.com/v1', credentialName: 'AGENTKIT_MODEL_API_KEY', enabled: true, apiKey: values.modelApiKey }]).map(({ apiKey, ...profile }) => ({ ...profile, credentialConfigured: Boolean(apiKey) })),
+      modelProfiles: storedModelProfiles(values).map(({ apiKey, ...profile }) => ({ ...profile, credentialConfigured: Boolean(apiKey) })),
       modelConnections: (values.modelConnections || []).map(({ apiKey, ...connection }) => ({ ...connection, credentialConfigured: Boolean(apiKey) })),
       modelBaseUrl: values.modelBaseUrl || 'http://kspmas.ksyun.com/v1',
       cloudRegion: values.cloudRegion || 'cn-beijing-6',

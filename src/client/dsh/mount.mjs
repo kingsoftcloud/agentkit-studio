@@ -2,7 +2,7 @@ import { selectCloudPermissionPresentation } from './cloud-permission.mjs';
 import { codexToolDefinition } from './codex-tool.mjs';
 import { mountA2aObservation } from './a2a-observation.mjs';
 import { HARNESS_SERVICE_PRESET_SUFFIX } from '../../harness-service-preset.mjs';
-import { DEFAULT_KSYUN_BASE_URL, DEFAULT_KSYUN_MODEL, DSH_DEFAULT_MODEL_SETTINGS_NS, DSH_MODEL_CREDENTIAL, modelCredentialName } from './model-bridge.mjs';
+import { DEFAULT_KSYUN_BASE_URL, DEFAULT_KSYUN_MODEL, DSH_MODEL_SETTINGS_NS, DSH_MODEL_CREDENTIAL, modelCredentialName } from './model-bridge.mjs';
 import { createNativeSessionBinding, selectSessionModel } from './session-entry.mjs';
 import { registerPanelNavigation } from './panel-navigation.mjs';
 import { installBridgeStartupNotice } from './startup-notice.mjs';
@@ -237,41 +237,35 @@ export function mountStudio(ctx, app) {
   // through layout.selectPanel, not navigateStudio) via the panelInfo
   // observable, and restore the last one after the panels register.
   registerPanelNavigation(ctx, { window });
-  // Settings remains the official DSH modal and navigation surface. Studio
-  // contributes native sections into that settings dialog. The model page is Studio
-  // owned; its save path also writes DSH's public llm-pi-ai settings and
-  // credentials contracts so the official composer model seat can resolve it.
   const dshModel = createDshModelBridge(ctx);
 
-  // The Studio model form is not guaranteed to be opened before the user
-  // starts a conversation. Keep the official DSH model directory in sync
-  // from the Host configuration at plugin boot and after a DSH reconnect,
-  // so a fresh chat never falls back to the stale profile default merely
-  // because the settings modal was not visited first.
+  // Import existing Studio models into a new DSH profile once. Subsequent
+  // edits, including removing the last provider, belong to native settings.
   let modelSyncInFlight = null;
   const syncModelFromStudioHost = async () => {
     if (app.closed()) return;
     if (modelSyncInFlight) return modelSyncInFlight;
     modelSyncInFlight = (async () => {
       try {
+        const document = await dshModel.describe();
+        const namespace = document.namespaces?.find(item => item.ns === DSH_MODEL_SETTINGS_NS);
+        // Even an empty user provider map is an intentional native settings state.
+        if (!namespace || Object.hasOwn(namespace.user || {}, 'providers')) return;
         // Keep the DSH write-only credential reference warm even when the
         // Settings modal has never been opened in this profile.
         await hostRemote.syncModelCredential();
         if (app.closed()) return;
         const settings = await hostRemote.settings();
         if (app.closed()) return;
+        if (settings?.configurationSources && !settings.modelConfigured
+          && !Object.keys(settings.configurationSources).some(key => key.startsWith('model'))) return;
         const profiles = Array.isArray(settings?.modelProfiles) && settings.modelProfiles.length
           ? settings.modelProfiles.map((profile, index) => ({ ...profile, credentialName: modelCredentialName(profile, index) }))
           : [{ provider: settings?.modelProvider || 'ksyun', modelName: settings?.modelName || DEFAULT_KSYUN_MODEL, baseUrl: settings?.modelBaseUrl || DEFAULT_KSYUN_BASE_URL, credentialName: DSH_MODEL_CREDENTIAL }];
         const active = profiles.find(profile => profile.enabled !== false && profile.default === true && profile.modelName)
           || profiles.find(profile => profile.enabled !== false && profile.modelName);
         if (!active?.modelName) return;
-        const document = await dshModel.describe();
-        const defaultNamespace = (document.namespaces || []).find(item => item.ns === DSH_DEFAULT_MODEL_SETTINGS_NS);
-        const defaultValue = defaultNamespace?.value || defaultNamespace?.user || {};
-        // Reconcile the full catalog, including credentials/modalities and removed rows.
-        // A matching default model alone does not prove synchronization.
-        await dshModel.applyProfiles({ profiles, keys: {} });
+        await dshModel.applyProfiles({ profiles, keys: {}, initialize: true });
       } catch (reason) {
         // DSH remains usable when the optional Studio Host is offline;
         // the settings surface reports the actionable error on demand.
@@ -284,14 +278,9 @@ export function mountStudio(ctx, app) {
   };
   void syncModelFromStudioHost();
   ctx.on('connection/reset', () => { void syncModelFromStudioHost(); });
-  ctx.effect(() => {
-    const sync = () => { void syncModelFromStudioHost(); };
-    window.addEventListener('agentkit-studio:model-changed', sync);
-    return () => window.removeEventListener('agentkit-studio:model-changed', sync);
-  }, 'agentkit-studio: model resource synchronization');
   ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section', id: 'agentkit-models', order: 190, label: '模型与凭证',
-  }, () => h(ModelSettingsSection, { dshModel })));
+    name: 'settings.section', id: 'agentkit-cloud-credentials', order: 190, label: '云端凭证',
+  }, () => h(ModelSettingsSection, { mode: 'cloud' })));
   ctx.effect(() => installKsxcVisibility({
     ctx, hostRemote, window, CustomEvent, render: () => h(KsxcSettings),
   }), 'agentkit-studio: KSXC gateway visibility');
