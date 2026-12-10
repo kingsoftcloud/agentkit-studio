@@ -11,6 +11,7 @@ test('product copy preserves the original Chinese and English branding cases and
   assert.deepEqual(copy['schedule.manager'], { zh: { panel: '定时任务', title: '定时任务' } });
   assert.equal(copy.conversation.zh['hero.headline'], 'Hi～欢迎使用');
   assert.equal(copy.conversation.zh['hero.preview'], '金山云星源');
+  assert.deepEqual([copy.conversation.zh['hero.taskPrefix'], copy.conversation.zh['hero.taskSuffix']], ['今天需要', '完成什么？']);
   assert.equal(copy.conversation.en['hero.headline'], 'Welcome to');
   assert.equal(copy.conversation.en['hero.preview'], 'AgentKit Studio');
 });

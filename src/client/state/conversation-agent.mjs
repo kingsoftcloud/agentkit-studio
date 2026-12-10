@@ -20,20 +20,22 @@ export function createConversationAgentState({
   now = Date.now,
 } = {}) {
   const key = sessionId => sessionId ? `${STORAGE_KEY}:${sessionId}` : STORAGE_KEY;
+  const read = sessionId => {
+    if (!sessionId) return null;
+    try {
+      const value = JSON.parse(storage().getItem(key(sessionId)));
+      return typeof value?.agentId === 'string' && value.agentId ? value : null;
+    } catch { return null; }
+  };
   return {
-    readConversationAgent(sessionId) {
-      if (!sessionId) return null;
-      try {
-        const raw = storage().getItem(key(sessionId));
-        if (!raw) return null;
-        const value = JSON.parse(raw);
-        return typeof value?.agentId === 'string' && value.agentId ? value.agentId : null;
-      } catch { return null; }
-    },
-    writeConversationAgent(agentId, sessionId) {
+    readConversationAgent: sessionId => read(sessionId)?.agentId ?? null,
+    readConversationAgentName: sessionId => read(sessionId)?.name || '',
+    writeConversationAgent(agentId, sessionId, name) {
+      const previous = read(sessionId);
       const value = { agentId: agentId || null, updatedAt: now() };
+      if (agentId) value.name = name ?? (previous?.agentId === agentId ? previous.name : '') ?? '';
       try { storage().setItem(key(sessionId), JSON.stringify(value)); } catch { /* private mode */ }
-      events.dispatchEvent(createEvent('agentkit-studio:conversation-context-change', value));
+      events.dispatchEvent(createEvent('agentkit-studio:conversation-context-change', { ...value, sessionId }));
     },
   };
 }

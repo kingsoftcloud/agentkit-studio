@@ -3,6 +3,27 @@ import { BRAND as DEFAULT_BRAND, RUNTIME_LABELS as DEFAULT_RUNTIME_LABELS } from
 import { selectSessionModel } from './session-entry.mjs';
 import { createRunFailureDetails } from '../components/run-failure-details.mjs';
 
+export function createWelcomeHeading({ React, window, readConversationAgentName }) {
+  return function WelcomeHeading({ sessionId, t }) {
+    const [name, setName] = React.useState(() => readConversationAgentName(sessionId));
+    React.useEffect(() => {
+      const changed = ({ detail }) => {
+        if (detail?.sessionId === sessionId) setName(detail.name || '');
+      };
+      window.addEventListener('agentkit-studio:conversation-context-change', changed);
+      setName(readConversationAgentName(sessionId));
+      return () => window.removeEventListener('agentkit-studio:conversation-context-change', changed);
+    }, [sessionId]);
+    const label = name || '星源AgentKit';
+    return React.createElement('h1', { className: 'ak-welcome-heading' },
+      React.createElement('span', null, t('hero.taskPrefix')), ' ',
+      React.createElement('span', { className: 'ak-welcome-name', title: label }, label), ' ',
+      React.createElement('span', null, t('hero.taskSuffix')));
+  };
+}
+
+const agentName = agent => agent?.metadata?.name || agent?.name;
+
 export function createAgentSelector({
   ui: { React: { createElement: h, useEffect, useState }, IconChevronDownOutlineRegular, Input, Menu, MenuItemButton, NativeAuthoringButton, BRAND = DEFAULT_BRAND, RUNTIME_LABELS = DEFAULT_RUNTIME_LABELS },
   hostRemote, readConversationAgent, writeConversationAgent
@@ -59,7 +80,8 @@ export function createAgentSelector({
         if (typeof presetId === 'string') {
           const actualAgent = agentFromSessionPreset(presetId, items);
           setSelected(actualAgent);
-          writeConversationAgent(actualAgent, sessionId);
+          const record = items.find(agent => (agent?.metadata?.id || agent?.id) === actualAgent);
+          writeConversationAgent(actualAgent, sessionId, agentName(record));
         }
       }).catch(error => { if (alive) setNotice(error?.message || 'Agent 目录暂不可读取'); }).finally(() => { if (alive) setLoading(false); });
       return () => { alive = false; };
@@ -135,7 +157,7 @@ export function createAgentSelector({
         }
         await setAgentPermission(sessionId);
         setSelected(admission.agentId || value);
-        writeConversationAgent(admission.agentId || value, sessionId);
+        writeConversationAgent(admission.agentId || value, sessionId, agentName(selectedRecord));
         setNotice(resourceBound(selectedRecord) ? '已绑定原生会话适配器' : '已绑定当前会话');
       } catch (error) {
         setNotice(error?.message || 'Agent 尚未具备可用的 DSH provider');
@@ -146,7 +168,7 @@ export function createAgentSelector({
     };
     const selectedAgent = agents.find(agent => (agent?.metadata?.id || agent?.id) === selected);
     const filtered = agents.filter(agent => [agent.metadata?.name, agent.metadata?.id, agent.name, agent.id].filter(Boolean).join(' ').toLowerCase().includes(search.trim().toLowerCase()));
-    const name = selectedAgent?.metadata?.name || selectedAgent?.name || (selected ? '已绑定 Agent' : '星源');
+    const name = agentName(selectedAgent) || (selected ? '已绑定 Agent' : '星源');
     const runtime = selectedAgent?.spec?.runtime?.type;
     return h('div', { className: 'ak-welcome-agent' },
       h(Menu, {

@@ -8,7 +8,7 @@ export async function verifyStudioClientState(page) {
   assert.ok(workspaceBounds && cardBounds && workspaceBounds.y + workspaceBounds.height <= cardBounds.y,
     'the native workspace picker stays above the welcome composer');
   const mascot = await page.locator('.ak-welcome-mascot:visible').boundingBox();
-  const title = await page.getByText('金山云星源', { exact: true }).locator('..').boundingBox();
+  const title = await page.locator('.ak-welcome-heading:visible').boundingBox();
   const center = bounds => bounds.x + bounds.width / 2;
   assert.ok(mascot && title && Math.abs(center(mascot) - center(cardBounds)) <= 2
     && Math.abs(center(title) - center(cardBounds)) <= 2, 'the mascot and title center over the composer');
