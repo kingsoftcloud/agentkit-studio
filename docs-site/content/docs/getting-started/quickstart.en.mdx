@@ -31,12 +31,13 @@ On first launch, if macOS reports that the developer cannot be verified, open
 <Step>
 ### Configure models and credentials
 
-The credential guide opens automatically on first launch. If you dismissed it, go to
-**Settings → Models**.
+On a fresh installation without a model credential, paste your Kingsoft Cloud model service key in **API Key** and choose **Save and continue**. Studio reads the chat models available to your key, preferring DeepSeek V4.1 Flash when available. It uses the context window, output limit, and input types reported by the gateway.
 
-1. Select or add a model provider endpoint.
-2. Paste the API key.
-3. Pick a model.
+Choose **Use another provider** to configure a different service, or defer setup and return to **Settings → Models**. Under the Kingsoft Cloud provider, open **Custom settings → Fetch available models** to choose and reorder models.
+
+In a standard conversation, open the model name in the lower-right corner of the composer and choose a model. Studio remembers this selection for future conversations.
+
+Upgrading with the same profile keeps your configured models, credential references, default selection, and existing conversations.
 </Step>
 
 <Step>

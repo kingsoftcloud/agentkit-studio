@@ -214,7 +214,8 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   } = services;
 
   const storedModelConfiguration = await configurationPromise;
-  const modelConfiguration = managedRuntime || portableRuntime ? storedModelConfiguration
+  const frozenRuntime = runtimeEnv.AGENTKIT_RUNTIME_AGENT_ID || runtimeEnv.AGENTKIT_RUNTIME_BUILD_ID;
+  const modelConfiguration = managedRuntime || portableRuntime || frozenRuntime ? storedModelConfiguration
     : (await import('./services/native-model-settings.mjs')).useNativeModelConfiguration(storedModelConfiguration, { settings: () => ctx.get('settings'), credentials: credentialsService });
 
   // Default bundles: a desktop profile keeps the official plugin index and

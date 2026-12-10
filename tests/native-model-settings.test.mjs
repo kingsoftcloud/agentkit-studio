@@ -6,10 +6,41 @@ import { dshModelRoute, KSYUN_DEFAULT_ROUTE } from '../src/model-route.mjs';
 import { storedModelProfiles } from '../src/global-config.mjs';
 import { createModelService } from '../src/model-service.mjs';
 import { nativeModelProfiles, useNativeModelConfiguration } from '../src/host/services/native-model-settings.mjs';
+import { createModelBridge } from '../src/client/dsh/model-bridge.mjs';
 
 const legacy = { id: 'stable-id', provider: 'custom', connectionId: 'studio', modelName: 'chat', baseUrl: 'https://original.test/v1',
   credentialName: 'ORIGINAL_KEY', headers: { Authorization: 'local-fixture' }, apiKey: 'old', codexApi: 'chat-completions' };
 const route = dshModelRoute(legacy);
+
+test('first-use Kingsoft setup discovers with the typed key, respects an existing default and rejects an unusable catalog', async () => {
+  const entries = parse(await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8'));
+  const base = entries.find(entry => entry.id === 'llm-pi-ai').config;
+  const docs = [{ ns: 'llm-pi-ai', base, user: {}, value: base, revision: 1 },
+    { ns: 'agent-default-model', user: { provider: 'existing' }, revision: 2 }];
+  const writes = [];
+  const stored = new Map();
+  let models = [];
+  const bridge = createModelBridge({ hostRemote: {} }).createDshModelBridge({ remote: {
+    settings: { describe: async () => ({ ok: true, value: { namespaces: docs } }),
+      mutate: async (ns, ops) => { writes.push([ns, ops]); return { ok: true, value: { revision: 2 } }; } },
+    credentials: { set: async (name, value) => { stored.set(name, value); return { ok: true }; },
+      describe: async names => ({ ok: true, value: Object.fromEntries(names.map(name => [name, { configured: stored.has(name) }])) }) },
+    llm: { discoverModels: async (ns, probe) => {
+      assert.equal(ns, 'llm-pi-ai'); assert.equal(probe.apiKey, 'test-catalog-key');
+      assert.equal(probe.baseURL, 'https://kspmas.ksyun.com/v1'); return { ok: true, value: models };
+    } },
+  } });
+  await assert.rejects(bridge.connectKingsoftPreset('test-catalog-key'), /暂无可用的对话模型/);
+  assert.equal(writes.length, 0); assert.equal(stored.size, 0);
+  models = [{ id: 'another-chat', name: 'Another chat', inputModalities: ['text', 'image'], contextWindow: 65536, maxTokens: 8192 }];
+  await bridge.connectKingsoftPreset('test-catalog-key');
+  assert.deepEqual(writes.map(([ns]) => ns), ['llm-pi-ai']);
+  const value = writes[0][1][0].value;
+  assert.equal(value.displayName, '金山云模型服务');
+  assert.deepEqual(value.models.map(({ id, name, input }) => ({ id, name, input })), [
+    { id: 'another-chat', name: 'Another chat', input: ['text', 'image'] }]);
+  assert.deepEqual([...stored.keys()], [base.providers[KSYUN_DEFAULT_ROUTE].apiKeyEnv]);
+});
 const original = { baseURL: legacy.baseUrl, api: 'openai-completions', apiKeyEnv: legacy.credentialName, models: [{ id: 'chat' }] };
 const namespaces = providers => [{ ns: 'llm-pi-ai', user: { providers }, value: { providers: { [route]: { baseURL: 'http://localhost:1' } } } },
   { ns: 'agent-default-model', value: { provider: route, model: 'chat' } }];

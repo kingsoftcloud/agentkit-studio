@@ -100,6 +100,8 @@ export function createModelSettingsSection({
   });
 
   function ModelSettingsSection({ dshModel, mode = 'all', onSaved, simple = false }) {
+    const [offerPreset, setOfferPreset] = useState(false);
+    const [otherProvider, setOtherProvider] = useState(false);
     const [form, setForm] = useState({
       profiles: [{ id: 'default', provider: 'ksyun', baseUrl: DEFAULT_KSYUN_BASE_URL, modelName: DEFAULT_KSYUN_MODEL, credentialName: DSH_MODEL_CREDENTIAL, apiKey: '', enabled: true, default: true }],
       providers: [],
@@ -174,7 +176,12 @@ export function createModelSettingsSection({
         const firstEnabledIndex = loaded.findIndex(profile => profile.enabled !== false);
         const defaultIndex = activeDefaultIndex >= 0 ? activeDefaultIndex : firstEnabledIndex >= 0 ? firstEnabledIndex : 0;
         const profiles = loaded.map((profile, index) => ({ ...legacy, ...profile, id: modelProfileId(profile, index), credentialName: modelCredentialName(profile, index), default: index === defaultIndex, apiKey: '' }));
-        const discoveredProfiles = await hydrateModelInputs(profiles);
+        const newSetup = simple && typeof dshModel?.connectKingsoftPreset === 'function'
+          && !settings?.modelConfigured && profiles.length === 1 && profiles[0].id === 'default'
+          && profiles[0].provider === 'ksyun' && profiles[0].baseUrl === DEFAULT_KSYUN_BASE_URL
+          && !Object.entries(settings?.configurationSources || {}).some(([key, source]) => key.startsWith('model') && source && source !== 'missing');
+        setOfferPreset(newSetup);
+        const discoveredProfiles = newSetup ? profiles : await hydrateModelInputs(profiles);
         if (!profiles.some(profile => profile.dshProvider) && discoveredProfiles.some((profile, index) => JSON.stringify(profile.input || ['text']) !== JSON.stringify(profiles[index].input || ['text']))) {
           // Repair profiles saved before nested architecture.input_modalities
           // was recognized, and immediately refresh DSH's provider route.
@@ -341,6 +348,16 @@ export function createModelSettingsSection({
       setSaving(true); setMessage(''); setError('');
       const failure = saveFailureMessage;
       try {
+        if (offerPreset && !otherProvider) {
+          const key = configuration.profiles[0]?.apiKey?.trim();
+          if (!key) throw new Error('请填写模型 API Key');
+          await dshModel.connectKingsoftPreset(key);
+          clearModelSettingsDrafts();
+          setForm(current => ({ ...current, profiles: current.profiles.map(profile => ({ ...profile, apiKey: '' })) }));
+          window.dispatchEvent(new CustomEvent('agentkit-studio:model-credential-changed'));
+          onSaved?.();
+          return true;
+        }
         if (mode === 'cloud') {
           const access = configuration.cloudAccessKey.trim(), secret = configuration.cloudSecretKey.trim();
           if (!cloudStatus.configured && (!access || !secret)) throw new Error('请填写 Access Key 和 Secret Key');
@@ -946,7 +963,16 @@ export function createModelSettingsSection({
       mode === 'all' ? backButton('返回提供商', () => { setEditing(false); setError(''); })
         : h('div', { className: 'ms-intro' }, h('h3', null, '模型与提供商')),
       h('div', { className: 'ms-panel' }, detail));
-    const modelPanel = mode === 'cloud' ? null
+    const quickSetup = offerPreset && !otherProvider;
+    const modelPanel = quickSetup ? h('section', { className: 'ms-model' },
+      h('div', { className: 'ms-field-head' }, h('strong', null, '金山云模型服务'),
+        h('button', { type: 'button', className: 'ms-link', onClick: () => setOtherProvider(true) }, '使用其他提供商')),
+      h('div', { className: 'ms-field' },
+        h('div', { className: 'ms-field-head' }, h('span', { className: 'ms-label' }, 'API Key'),
+          h('a', { className: 'ms-link', href: 'https://ksp.console.ksyun.com/#/apiKey', target: '_blank', rel: 'noopener noreferrer' }, '获取 Key ↗')),
+        h(SecretInput, { label: 'API Key', className: 'ms-input', value: selected.apiKey, placeholder: '输入模型 API Key',
+          autoComplete: 'new-password', onChange: event => setApiKey(selectedIndex, event.target.value) })))
+      : mode === 'cloud' ? null
       : importPanel || (mode === 'all' && !editing ? renderDirectory() : editor());
 
     const cloudHeading = h(mode === 'all' ? 'summary' : 'div', { className: 'ms-cloud-title' },
@@ -985,8 +1011,8 @@ export function createModelSettingsSection({
           h('div', { className: 'ms-footer-actions' }, editorActions || (importPanel
             ? h('button', { type: 'button', 'data-variant': 'primary', className: 'ms-btn', disabled: !importedCount, onClick: addSelected }, '添加所选模型')
             : [
-              h('button', { key: 'reload', type: 'button', className: 'ms-btn', onClick: reload, disabled: saving || status === 'loading' }, '重新读取'),
-              h('button', { key: 'save', type: 'submit', 'data-variant': 'primary', 'data-dirty': formDirty ? 'true' : 'false', className: 'ms-btn', disabled: saving || !ready }, saving ? '保存中…' : mode === 'model' ? '保存并继续' : mode === 'cloud' ? '保存凭证' : '保存配置'),
+              quickSetup ? null : h('button', { key: 'reload', type: 'button', className: 'ms-btn', onClick: reload, disabled: saving || status === 'loading' }, '重新读取'),
+              h('button', { key: 'save', type: 'submit', 'data-variant': 'primary', 'data-dirty': formDirty ? 'true' : 'false', className: 'ms-btn', disabled: saving || !ready || (quickSetup && !selected.apiKey?.trim()) }, saving ? '保存中…' : mode === 'model' ? '保存并继续' : mode === 'cloud' ? '保存凭证' : '保存配置'),
             ])))));
   }
   return ModelSettingsSection;

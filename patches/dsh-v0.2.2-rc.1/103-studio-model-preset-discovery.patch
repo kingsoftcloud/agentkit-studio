@@ -1,0 +1,412 @@
+diff --git a/packages/client/ui-settings-models/src/client/ModelListEditor.tsx b/packages/client/ui-settings-models/src/client/ModelListEditor.tsx
+index 05c2b3e1ab0a56bbf31e42a922aada3fb2d64e2e..c1eed00913dff69e710d2c2f9e03f462c9193ba0 100644
+--- a/packages/client/ui-settings-models/src/client/ModelListEditor.tsx
++++ b/packages/client/ui-settings-models/src/client/ModelListEditor.tsx
+@@ -136,7 +136,7 @@ function capacitySpelling(value: number | undefined): string {
+ }
+ 
+ /** Adopt a candidate, preserving disclosed capacities and input types. */
+-function adopt(candidate: LlmDiscoveredModel): ModelDraft {
++export function adopt(candidate: LlmDiscoveredModel): ModelDraft {
+   return {
+     id: candidate.id,
+     ...candidate.name === undefined ? {} : { name: candidate.name },
+diff --git a/packages/client/ui-settings-models/src/client/ModelsSection.tsx b/packages/client/ui-settings-models/src/client/ModelsSection.tsx
+index 461ab37aad22847c186518931d1e0c94ceb5d4b1..dba6359b6f3aa93c3fc15fd68af104cb73652f96 100644
+--- a/packages/client/ui-settings-models/src/client/ModelsSection.tsx
++++ b/packages/client/ui-settings-models/src/client/ModelsSection.tsx
+@@ -29,7 +29,7 @@ import type { LlmNativeAuth, SettingsNamespaceView } from '@deepseek-ai/dsh-api-
+ // Type-only: pulls this package's SlotMap merge (the two Models child slots).
+ import type {} from './slot-contract.ts'
+ import { CustomProviderCard } from './CustomProviderCard.tsx'
+-import { deriveKeyRef, protocolChoices, providerUsable, reasoningLevelChoices } from './store.ts'
++import { deriveKeyRef, protocolChoices, providerUsable, reasoningLevelChoices, STUDIO_KSYUN_ROUTE } from './store.ts'
+ import type { ModelsSettingsStore, ProviderRow } from './store.ts'
+ import type { ModelsOperations } from './operations.ts'
+ import type { SettingsSchemaOperations } from './schema-operations.ts'
+@@ -115,7 +115,7 @@ interface CatalogDraft {
+ /** Values that vary around the shared provider-editor rendering. */
+ interface ProviderEditorRenderProps extends Pick<
+   ProviderEditorProps,
+-  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose'
++  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'initialDefault'
+ > {
+   target: EditorTarget
+   row: ProviderRow
+@@ -220,6 +220,7 @@ function targetOf(row: ProviderRow): EditorTarget {
+ 
+ /** Stable visible and accessible identity for one provider target. */
+ export function providerTargetLabel(target: ProviderIdentity): string {
++  if (target.provider === STUDIO_KSYUN_ROUTE) return target.displayName
+   return target.provider === target.displayName
+     ? target.provider
+     : `${target.displayName} (${target.provider})`
+@@ -365,6 +366,11 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
+   // One fact decides both first-run postures on this page and the onboarding
+   // step: whether the user already has a provider to talk to.
+   const anyUsable = state.rows.some(providerUsable)
++  const defaultView = state.namespaces.get('agent-default-model')
++  const defaultProvider = schema.getPath(defaultView?.value, ['provider'])
++  const firstProviderDefault = defaultView && !schema.hasPath(defaultView.user, ['model'])
++    && !schema.hasPath(defaultView.user, ['provider']) && defaultProvider === 'deepseek-official'
++    && !state.rows.some(row => row.entry.provider === defaultProvider && keyConfiguredOf(row)) ? defaultView : undefined
+   const configured = state.rows.filter(row => row.configured)
+   const configurable = state.rows.filter(row => state.namespaces.has(row.entry.settingsNs))
+   const addable: AddableRow[] = state.rows.flatMap((row) => {
+@@ -468,7 +474,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
+                   {/* Only the adapter can tell a hand-declared route from a
+                       shipped one it also has a stored profile for, so the tag
+                       follows its answer and stays off when it gives none. */}
+-                  {row.entry.declared === true
++                  {row.entry.declared === true && row.entry.provider !== STUDIO_KSYUN_ROUTE
+                     ? <span className={styles['rowTag']}>{t('customTag')}</span>
+                     : null}
+                   {/* The store keeps the account row only while the account lists models. */}
+@@ -554,6 +560,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
+                   target,
+                   row,
+                   namespace,
++                  ...(firstProviderDefault && target.provider === STUDIO_KSYUN_ROUTE ? { initialDefault: firstProviderDefault } : {}),
+                   schema,
+                   operations,
+                   t,
+diff --git a/packages/client/ui-settings-models/src/client/ProviderEditor.tsx b/packages/client/ui-settings-models/src/client/ProviderEditor.tsx
+index 262f8c9d55557c1a64023b9e5e4bce0aa9bf1e9a..73d53e052cbf3736027af0e36c26e356e07a1f21 100644
+--- a/packages/client/ui-settings-models/src/client/ProviderEditor.tsx
++++ b/packages/client/ui-settings-models/src/client/ProviderEditor.tsx
+@@ -32,10 +32,10 @@ import {
+ import type { DeepSeekModelsValidationFailure } from './DeepSeekModelsEditor.tsx'
+ import { apiKeyFailure } from './apiKey.ts'
+ import { EditorFooter } from './EditorFooter.tsx'
+-import { ModelListEditor } from './ModelListEditor.tsx'
++import { adopt, ModelListEditor } from './ModelListEditor.tsx'
+ import { validateReasoningEfforts } from './ModelReasoningEfforts.tsx'
+ import type { ReasoningEffortsFailure } from './ModelReasoningEfforts.tsx'
+-import { deriveKeyRef, protocolChoices, reasoningLevelChoices } from './store.ts'
++import { deriveKeyRef, protocolChoices, reasoningLevelChoices, STUDIO_KSYUN_ROUTE } from './store.ts'
+ import { protocolLabel } from './protocol-label.ts'
+ import type { ModelsOperations } from './operations.ts'
+ import type { SettingsSchemaOperations } from './schema-operations.ts'
+@@ -50,6 +50,8 @@ type EditorLayout = 'deepseek' | 'pi-ai' | 'unknown'
+ 
+ /** Props of {@link ProviderEditor}. */
+ export interface ProviderEditorProps {
++  /** Unselected native default when connecting the first usable provider. */
++  initialDefault?: SettingsNamespaceView
+   /** Provider route id. */
+   provider: string
+   /** Display name for the card title. */
+@@ -197,6 +199,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+   const fallback = schema.getPath(namespace.value, settingsPath)
+   const disabled = props.readOnly || busy
+   const layout = layoutOf(namespace.ns)
++  const studioPreset = layout === 'pi-ai' && props.provider === STUDIO_KSYUN_ROUTE
+   const keyRef = refFor(schema, namespace, settingsPath, props.provider)
+   // The same schema read the create card makes, so the choices offered here
+   // and there cannot drift apart: both come from the adapter's own `Config`.
+@@ -269,10 +272,29 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+     const ns = namespace.ns
+     // A pi-ai profile names the conventional reference only when this page is
+     // about to store a key. Otherwise the provider keeps its native auth path.
+-    const next = layout === 'pi-ai' && stringAt(draft, 'apiKeyEnv') === undefined
++    let next = layout === 'pi-ai' && stringAt(draft, 'apiKeyEnv') === undefined
+       && stringAt(fallback, 'apiKeyEnv') === undefined && keyValue.length > 0
+       ? schema.setPath(draft, ['apiKeyEnv'], keyRef)
+       : draft
++    if (studioPreset && keyValue && props.credentialOnly !== true) {
++      const answer = await operations.discoverModels(ns, probe)
++      if (answer.kind === 'refused') return answer.message
++      const first = answer.models[0]
++      if (!first) return t('fetchEmpty')
++      // Explicit models and order belong to the user, including on key rotation.
++      if (!schema.hasPath(next, ['models'])) {
++        const available = new Map(answer.models.map(model => [model.id, model]))
++        const preferred = modelDrafts(schema.getPath(namespace.base, [...settingsPath, 'models']))
++        const models = preferred.flatMap((seed) => {
++          const found = typeof seed.id === 'string' && available.get(seed.id)
++          if (!found) return []
++          const model = { ...seed, ...adopt(found) }
++          if (found.name === found.id && seed.name) model.name = seed.name
++          return [model]
++        })
++        next = schema.setPath(next, ['models'], models.length ? models : [adopt(first)])
++      }
++    }
+     if (props.credentialOnly !== true) {
+       // The same checker gates the submit button, so a card cannot reach this
+       // with a bad row; it stays because the schema check below would refuse
+@@ -308,6 +330,14 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+     if (keyValue.length > 0) {
+       const stored = await operations.storeCredential(keyRef, keyValue)
+       if (stored !== undefined) return stored
++      const initial = props.initialDefault
++      const first = modelDrafts(schema.getPath(next, ['models']))[0]?.id
++      if (studioPreset && initial && typeof first === 'string') {
++        const result = await operations.writeSettings(initial.ns, [
++          { op: 'set', path: ['provider'], value: props.provider }, { op: 'set', path: ['model'], value: first },
++        ], initial.revision)
++        if (result.kind === 'refused') return result.message
++      }
+     }
+     setKeyDraft('')
+     return undefined
+@@ -375,7 +405,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+     const authRefs = namedRef === undefined
+       ? (nativeAuth?.env ?? []).filter(ref => !endpointEnv.includes(ref)) : [namedRef]
+     const visibleRefs = authRefs.filter(ref => !ref.toLowerCase().includes('oauth'))
+-    const keyHint = visibleRefs[0]
++    const keyHint = studioPreset ? undefined : visibleRefs[0]
+     const checkedRefs = authRefs.map(ref => [
+       ref, props.credentialChecks?.[ref] ?? (ref === namedRef ? props.credential : undefined),
+     ] as const)
+@@ -399,9 +429,10 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+     )
+     // A provider with no native key authentication has no key for this field to store.
+     const keylessNativeAuth = nativeAuth?.env.length === 0 && nativeAuth.oauth
+-    const keyPlaceholder = keyHint === undefined || props.credentialRequired === true
+-      ? t('keyPlaceholder')
+-      : t(savedCredential ? 'keyPlaceholderSaved' : 'keyPlaceholderFallback').replace('{hint}', () => keyHint)
++    const keyPlaceholder = studioPreset && savedCredential ? t('keyPlaceholderSaved')
++      : keyHint === undefined || props.credentialRequired === true
++        ? t('keyPlaceholder')
++        : t(savedCredential ? 'keyPlaceholderSaved' : 'keyPlaceholderFallback').replace('{hint}', () => keyHint)
+     /** What both family editors take: the rows, whose layer owns them, and the two writes. */
+     const catalogProps = {
+       models,
+@@ -527,7 +558,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+               : (
+                 <ModelListEditor
+                   {...catalogProps}
+-                  catalogProvider={props.declared === true ? undefined : props.provider}
++                  catalogProvider={props.declared === true || studioPreset ? undefined : props.provider}
+                   reasoningLevels={reasoningLevels}
+                   defaultInput={Array.isArray(defaultInput) ? defaultInput : undefined}
+                   probe={probe}
+@@ -549,7 +580,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+         : (
+           <div className={styles['editorHeader']}>
+             <span className={styles['editorTitle']}>{props.displayName}</span>
+-            {props.provider !== props.displayName
++            {props.provider !== props.displayName && !studioPreset
+               ? <span className={styles['editorRoute']}>{props.provider}</span>
+               : null}
+           </div>
+@@ -569,6 +600,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+         t={t}
+         busy={busy}
+         submitDisabled={disabled || layout === 'unknown'
++          || (studioPreset && props.credential?.configured === false && !keyValue && Object.keys(draft).length === 0)
+           || (props.credentialOnly !== true && modelFailure !== undefined)
+           || shownKeyFailure !== undefined
+           || (props.credentialRequired === true && keyValue.length === 0)}
+diff --git a/packages/client/ui-settings-models/src/client/store.ts b/packages/client/ui-settings-models/src/client/store.ts
+index 0877cd7da2644f07b4e4bbfa91bb8771722ba69c..562bb06bbbf9469f7165b46b359e45d6a35144ea 100644
+--- a/packages/client/ui-settings-models/src/client/store.ts
++++ b/packages/client/ui-settings-models/src/client/store.ts
+@@ -22,6 +22,9 @@ import type { SettingsSchemaOperations } from './schema-operations.ts'
+  */
+ const PROBE_ROUTE = '\u0000probe'
+ 
++/** The preinstalled Studio provider keeps this route for persisted model and Session references. */
++export const STUDIO_KSYUN_ROUTE = 'agentkit-studio-ksyun-http-kspmas-ksyun-com-v1'
++
+ /** One provider row after joining the configurable directory with live routes. */
+ export interface ProviderDirectoryEntry {
+   readonly provider: string
+diff --git a/packages/client/ui-settings-models/tests/components.client.spec.tsx b/packages/client/ui-settings-models/tests/components.client.spec.tsx
+index 08ce75a4284dc60a46c343eb237346e20ff4b60b..d3b2ba857d90b9546c0ab329fcba771a1c3733ec 100644
+--- a/packages/client/ui-settings-models/tests/components.client.spec.tsx
++++ b/packages/client/ui-settings-models/tests/components.client.spec.tsx
+@@ -21,7 +21,7 @@ import {
+ } from '../src/client/DeepSeekModelsEditor.tsx'
+ import { apiKeyFailure } from '../src/client/apiKey.ts'
+ import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/client/settings-mirror.ts'
+-import { deriveKeyRef, ModelsSettingsStore } from '../src/client/store.ts'
++import { deriveKeyRef, ModelsSettingsStore, STUDIO_KSYUN_ROUTE } from '../src/client/store.ts'
+ import { createModelsOperations } from '../src/client/operations.ts'
+ import type { ModelsOperations } from '../src/client/operations.ts'
+ import type { ProviderRow } from '../src/client/store.ts'
+@@ -283,6 +283,53 @@ function renderPiAiEditor(
+     operations={operationsWith(scriptedFace().face)} t={t} readOnly={false} onClose={vi.fn()} {...facts} />)
+ }
+ 
++describe('Studio Kingsoft preset', () => {
++  const route = STUDIO_KSYUN_ROUTE
++  const seed = { id: 'chat', name: 'Default chat', contextWindow: 128_000, maxTokens: 8192 }
++  const custom = [{ id: 'second', maxTokens: 512 }, { id: 'first' }]
++  const found = { id: 'chat', name: 'chat', contextWindow: 1_048_576, maxTokens: 393_216, inputModalities: ['text', 'image'] as const }
++  function openEditor(outcome: Awaited<ReturnType<ModelsOperations['discoverModels']>>, manual = false, selectFirst = false) {
++    const base = { baseURL: 'https://example.test/v1', apiKeyEnv: 'KINGSOFT_TEST_KEY', models: [seed] }
++    const view = { ...piAiNamespaceWith(route, base), base: { providers: { [route]: base } },
++      user: manual ? { providers: { [route]: { models: custom } } } : {} }
++    const script = scriptedFace()
++    const discoverModels = vi.fn(async () => outcome)
++    const onClose = vi.fn()
++    render(<ProviderEditor provider={route} displayName="金山云模型服务" namespace={view} schema={settingsSchema}
++      settingsPath={['providers', route]} readOnly={false} t={t} onClose={onClose}
++      {...selectFirst ? { initialDefault: { ...view, ns: 'agent-default-model', revision: 3 } } : {}}
++      credential={{ configured: manual, writable: true }} operations={{ ...operationsWith(script.face), discoverModels }} />)
++    expect(screen.queryByText(route)).toBeNull()
++    expect(discoverModels).not.toHaveBeenCalled()
++    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'probe-key' } })
++    fireEvent.click(screen.getByRole('button', { name: en.apply }))
++    return { ...script, discoverModels, onClose }
++  }
++  it('validates a typed key and initializes the preset with live capabilities', async () => {
++    const { onClose, mutate, set } = openEditor({ kind: 'found', models: [found] }, false, true)
++    await waitFor(() => expect(onClose).toHaveBeenCalled())
++    expect(mutate.mock.calls[0]?.[1]).toContainEqual({ op: 'set', path: ['providers', route, 'models'],
++      value: [{ ...seed, contextWindow: 1_048_576, maxTokens: 393_216, input: ['text', 'image'] }] })
++    expect(set).toHaveBeenCalledWith('KINGSOFT_TEST_KEY', 'probe-key')
++    expect(mutate).toHaveBeenCalledWith('agent-default-model', [
++      { op: 'set', path: ['provider'], value: route }, { op: 'set', path: ['model'], value: 'chat' },
++    ], 3)
++  })
++  it('keeps explicit lists and budgets when rotating a key', async () => {
++    const { onClose, mutate, set } = openEditor({ kind: 'found', models: [found] }, true)
++    await waitFor(() => expect(onClose).toHaveBeenCalled())
++    expect(mutate).not.toHaveBeenCalled()
++    expect(set).toHaveBeenCalledWith('KINGSOFT_TEST_KEY', 'probe-key')
++  })
++  it('retains the editor and prior settings on a refused key', async () => {
++    const { onClose, mutate, set } = openEditor({ kind: 'refused', message: '401 invalid key' })
++    await screen.findByText('401 invalid key')
++    expect(onClose).not.toHaveBeenCalled()
++    expect(mutate).not.toHaveBeenCalled()
++    expect(set).not.toHaveBeenCalled()
++  })
++})
++
+ /** Hover the key label's help button and read its tooltip; null when the label has no button. */
+ function authHelpText(): string | null {
+   const button = screen.queryByRole('button', { name: en.authHelp })
+diff --git a/packages/llm/llm-pi-ai/src/discovery.ts b/packages/llm/llm-pi-ai/src/discovery.ts
+index d171b302355247a78219f0da7df6b4c554a3b8b9..ca51aa32d73d4e29d0ba07fff509a6a2e7349957 100644
+--- a/packages/llm/llm-pi-ai/src/discovery.ts
++++ b/packages/llm/llm-pi-ai/src/discovery.ts
+@@ -82,15 +82,27 @@ interface ListingEntry {
+   maxOutputTokens?: unknown
+   max_tokens?: unknown
+   max_output_tokens?: unknown
++  max_completion_tokens?: unknown
+   maxTokens?: unknown
++  architecture?: { input_modalities?: unknown; output_modalities?: unknown } | null
+   limit?: ListingLimit | null
+   top_provider?: ListingTopProvider | null
+ }
+ 
++const isText = (value: unknown): boolean => value === 'text' || value === '文字' || value === '文本'
++const isImage = (value: unknown): boolean => value === 'image' || value === '图片' || value === '图像'
++
+ /** A positive integer field of a listing entry, or `undefined` when absent or unusable. */
+-function capacity(...candidates: readonly unknown[]): number | undefined {
++function capacity(allowUnits: boolean, ...candidates: readonly unknown[]): number | undefined {
+   for (const candidate of candidates) {
+-    if (typeof candidate === 'number' && Number.isInteger(candidate) && candidate > 0) return candidate
++    let value = candidate
++    if (allowUnits && typeof candidate === 'string') {
++      const match = /^(\d+(?:\.\d+)?)\s*([km])?$/i.exec(candidate.trim())
++      if (!match) continue
++      const unit = match[2]?.toLowerCase()
++      value = Number(match[1]) * (unit === 'm' ? 1048576 : unit === 'k' ? 1024 : 1)
++    }
++    if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return value
+   }
+   return undefined
+ }
+@@ -178,7 +190,7 @@ async function readBounded(response: Response, url: string): Promise<string> {
+  * a working endpoint's catalog. Missing names fall back to the adopted id so
+  * the Web form receives a complete human-readable row.
+  */
+-function readListing(body: unknown): LlmDiscoveredModel[] {
++function readListing(body: unknown, studioPreset: boolean): LlmDiscoveredModel[] {
+   const listing = body as { data?: unknown; models?: unknown } | null
+   const data = listing?.data
+   let listed: { readonly key?: string; readonly raw: unknown }[]
+@@ -203,8 +215,14 @@ function readListing(body: unknown): LlmDiscoveredModel[] {
+     const entry = raw as ListingEntry | null
+     const id = label(key, entry?.id)
+     if (id === undefined) continue
++    const inputs = entry?.architecture?.input_modalities
++    const outputs = entry?.architecture?.output_modalities
++    if (studioPreset && (/(?:^|[-_./])(?:bge|embed(?:ding)?s?|rerank(?:er)?)(?:$|[-_./])/i.test(id)
++      || (Array.isArray(outputs) && !outputs.some(isText))
++      || (Array.isArray(inputs) && inputs.length > 0 && !inputs.some(isText)))) continue
+     const name = label(entry?.name, entry?.display_name, entry?.displayName) ?? id
+     const contextWindow = capacity(
++      studioPreset,
+       entry?.contextWindow,
+       entry?.context_window,
+       entry?.context_length,
+@@ -212,8 +230,10 @@ function readListing(body: unknown): LlmDiscoveredModel[] {
+       entry?.limit?.context,
+     )
+     const maxTokens = capacity(
++      studioPreset,
+       entry?.maxOutputTokens,
+       entry?.max_output_tokens,
++      entry?.max_completion_tokens,
+       entry?.maxTokens,
+       entry?.max_tokens,
+       entry?.limit?.output,
+@@ -222,6 +242,8 @@ function readListing(body: unknown): LlmDiscoveredModel[] {
+     models.push({
+       id,
+       name,
++      ...(studioPreset && Array.isArray(inputs) && inputs.some(isText)
++        ? { inputModalities: inputs.some(isImage) ? ['text', 'image'] as const : ['text'] as const } : {}),
+       ...contextWindow === undefined ? {} : { contextWindow },
+       ...maxTokens === undefined ? {} : { maxTokens },
+     })
+@@ -305,6 +327,7 @@ export async function discoverModels(
+     )
+   }
+   const url = listingUrl(request.baseURL, api)
++  const studioPreset = request.provider === 'agentkit-studio-ksyun-http-kspmas-ksyun-com-v1'
+   // A key typed into the form wins: it may replace the stored key that is
+   // failing. The stored profile is asked past the catalog and protocol checks,
+   // and its credential resolver remains lazy so a typed key cannot fail over a
+@@ -327,7 +350,9 @@ export async function discoverModels(
+     response = await fetch(url, {
+       method: 'GET',
+       headers,
+-      ...request.signal === undefined ? {} : { signal: request.signal },
++      ...(studioPreset
++        ? { redirect: 'error' as const, signal: request.signal ? AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) }
++        : request.signal === undefined ? {} : { signal: request.signal }),
+     })
+   } catch (error: unknown) {
+     if (request.signal?.aborted) {
+@@ -359,5 +384,5 @@ export async function discoverModels(
+   } catch (error: unknown) {
+     throw new LlmError(`${url} did not answer with JSON`, 'DISCOVERY_FAILED', { cause: error })
+   }
+-  return readListing(body)
++  return readListing(body, studioPreset)
+ }
+diff --git a/packages/llm/llm-pi-ai/tests/discovery.spec.ts b/packages/llm/llm-pi-ai/tests/discovery.spec.ts
+index bb3862e78a3c73f23034a7d6a36297e77495834c..4f6d9419dadf8aa1d26c34af02c419e034355458 100644
+--- a/packages/llm/llm-pi-ai/tests/discovery.spec.ts
++++ b/packages/llm/llm-pi-ai/tests/discovery.spec.ts
+@@ -115,6 +115,21 @@ describe('catalog-route model discovery', () => {
+ })
+ 
+ describe('draft-provider model discovery', () => {
++  it('reads Kingsoft chat limits and modalities without adding embedding or media generation routes', async () => {
++    const chat = { input_modalities: ['文字', '图片'], output_modalities: ['文字'] }
++    const server = await listingServer({ body: JSON.stringify({ data: [
++      { id: 'chat-vision', context_length: '1024k', max_completion_tokens: '384k', architecture: chat },
++      { id: 'bge-m3', architecture: chat }, { id: 'qwen3-embedding-8b', architecture: chat },
++      { id: 'image-model', architecture: { output_modalities: ['图片'] } },
++      { id: 'video-model', architecture: { output_modalities: ['视频'] } },
++    ] }) })
++    const ctx = await harness()
++    const result = await ctx.llm.discoverModels('llm-pi-ai', {
++      provider: 'agentkit-studio-ksyun-http-kspmas-ksyun-com-v1', baseURL: server.url, apiKey: 'probe-key',
++    })
++    expect(result).toEqual([{ id: 'chat-vision', name: 'chat-vision',
++      contextWindow: 1_048_576, maxTokens: 393_216, inputModalities: ['text', 'image'] }])
++  })
+   it('reads an OpenAI-compatible listing and keeps the capacities it discloses', async () => {
+     const server = await listingServer({
+       body: JSON.stringify({
