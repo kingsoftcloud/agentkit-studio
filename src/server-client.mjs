@@ -401,7 +401,6 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       if (values.cloudAccountId) headers['X-Ksc-Account-Id'] = values.cloudAccountId;
       const url = new URL(kop ? `/?Action=${name}&Version=${apiVersion}` : `/agentengine/api/v1/${name}`, requestBase);
       if (kop) {
-        if (permissionCheck) url.searchParams.set('DryRun', 'true');
         if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在模型与凭证中配置云端 AK/SK');
         if (supportsDeploymentIdentity && ['CreateAgentProduct', 'UpdateAgent', 'RollbackVersion', 'DeleteAgent', 'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule'].includes(name)) {
           const identity = await resolveDeploymentIdentity(values, { signal });
@@ -414,6 +413,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         }
         if (values.cloudRegion?.toLowerCase() === 'pre-online') headers['X-KSC-CUSTOM-SOURCE'] = values.cloudCustomSource || 'pre';
         Object.assign(headers, { 'X-Action': name, 'X-Version': apiVersion });
+        if (permissionCheck) url.searchParams.set('DryRun', 'true');
         const signedRequest = aws4.sign({ host: url.host, path: url.pathname + url.search, method: 'POST',
           service: 'aicp', region: controlRegion, headers, body },
         { accessKeyId: values.cloudAccessKey, secretAccessKey: values.cloudSecretKey,
