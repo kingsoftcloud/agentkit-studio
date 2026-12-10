@@ -109,6 +109,20 @@ async function rpc(method, payload = {}) {
   return result.value;
 }
 
+// Model edits on an initialized desktop profile belong to the native Settings service.
+async function nativeSettings(method, args = {}) {
+  const result = await page.evaluate(async ({ method, args }) => {
+    const response = await fetch('/api/settings/' + method, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'client-request', rpcId: 'harness-qualification-' + method,
+        method: 'settings/' + method, payload: { args } }),
+    });
+    return (await response.json()).result;
+  }, { method, args });
+  assert.equal(result?.ok, true, result?.error?.message ?? method);
+  return result.value;
+}
+
 async function setModel(modelName) {
   const baseUrl = `http://127.0.0.1:${model.address().port}/v1`;
   const profile = { id: 'default', displayName: 'Qualification fixture', provider: 'custom', modelName, baseUrl,
@@ -116,7 +130,26 @@ async function setModel(modelName) {
   await rpc('settings/update', { modelProvider: profile.provider, modelBaseUrl: baseUrl, modelName,
     modelProfiles: [profile], modelProfileKeys: { [credentialName]: 'local-fixture' } });
   await rpc('models/sync-credential');
-  assert.equal((await rpc('settings/get')).modelProfiles?.[0]?.modelName, modelName);
+  if (modelName === secondModel) {
+    const { namespaces } = await nativeSettings('describe');
+    const directory = namespaces.find(entry => entry.ns === 'llm-pi-ai');
+    const matches = Object.entries(directory.user.providers).filter(([, provider]) =>
+      provider.baseURL === baseUrl && provider.apiKeyEnv === credentialName);
+    assert.equal(matches.length, 1, 'Expected the imported fixture provider');
+    const [route, provider] = matches[0];
+    assert.deepEqual(provider.models.map(model => model.id), [firstModel]);
+    await nativeSettings('mutate', { ns: directory.ns, expectedRevision: directory.revision,
+      ops: [{ op: 'set', path: ['providers', route, 'models'],
+        value: [{ ...provider.models[0], id: modelName, name: modelName }] }] });
+    const preferred = namespaces.find(entry => entry.ns === 'agent-default-model');
+    await nativeSettings('mutate', { ns: preferred.ns, expectedRevision: preferred.revision,
+      ops: [{ op: 'set', path: ['provider'], value: route }, { op: 'set', path: ['model'], value: modelName }] });
+  }
+  const saved = await rpc('settings/get');
+  assert.equal(saved.modelName, modelName);
+  const active = saved.modelProfiles.find(item => item.id === profile.id && item.baseUrl === baseUrl);
+  assert.equal(active?.modelName, modelName);
+  assert.equal(active.credentialConfigured, true);
   await page.reload();
   await expect(page.getByRole('button', { name: /^(智能体|Agents)$/ }).first()).toBeVisible({ timeout });
 }
