@@ -1,6 +1,7 @@
 import { isCredentialRefName } from '../../credential-ref.mjs';
 import { harnessModelEndpoint, normalizeModelEndpoint } from '../../model-endpoint.mjs';
 import { admitModelCapabilities } from '../../model-capabilities.mjs';
+import { catalogReasoningMetadata, importedModelReasoning } from '../../model-catalog-reasoning.mjs';
 import { hostSupportsModelDefaults, modelPresentationProvider, providerDisplayName, routeReasoningDefault, studioReasoning } from '../../model-reasoning.mjs';
 import { dshConnectionHeaders, dshConnectionProtocol } from '../../model-profile-contract.mjs';
 import { dshModelRoute, KSYUN_DEFAULT_ROUTE } from '../../model-route.mjs';
@@ -212,13 +213,18 @@ export function createModelBridge({ hostRemote }) {
         const preferred = preset.models?.find(seed => models.some(model => model.id === seed.id));
         const model = models.find(item => item.id === preferred?.id) || models[0];
         if (!model) throw new Error('这个 Key 暂无可用的对话模型，请检查模型服务权限');
+        const connection = { provider: 'ksyun', baseUrl: preset.baseURL };
+        const declared = catalogReasoningMetadata(model);
+        const reasoning = preferred?.reasoningEfforts !== undefined && declared.reasoningLevels === undefined
+          ? { reasoningEfforts: preferred.reasoningEfforts, defaultReasoningEffort: declared.defaultReasoningEffort ?? preferred.defaultReasoningEffort }
+          : importedModelReasoning(model, connection);
         // A first install can bind its first conversation without storing another copy of the key in Studio.
-        const profile = { id: 'default', dshProvider: KSYUN_DEFAULT_ROUTE, provider: 'ksyun',
-          baseUrl: preset.baseURL, connectionName: preset.displayName, modelName: model.id,
+        const profile = { id: 'default', dshProvider: KSYUN_DEFAULT_ROUTE, ...connection,
+          connectionName: preset.displayName, modelName: model.id,
           displayName: model.name !== model.id ? model.name : preferred?.name || model.name,
           credentialName: preset.apiKeyEnv, input: model.inputModalities, contextWindow: model.contextWindow,
           maxOutputTokens: model.maxTokens, default: true,
-          ...(preferred?.reasoningEfforts !== undefined ? { reasoningEfforts: preferred.reasoningEfforts } : {}),
+          ...reasoning,
         };
         await applyProfiles({ profiles: [profile], keys: { [preset.apiKeyEnv]: apiKey }, initialize: true,
           discoveredModels: [{ ...profile, id: model.id }] });
