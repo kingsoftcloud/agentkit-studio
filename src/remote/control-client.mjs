@@ -348,6 +348,8 @@ export function createProductClient(connection, { window = globalThis.window } =
         exportPortableBuild: (agentId, buildId) => studioBridgeOperation('builds/export-portable', { agentId, buildId }),
         downloadBuild: (agentId, buildId) => studioBridgeOperation('builds/download', { agentId, buildId }),
         buildDefinition: (agentId, buildId, signal) => studioBridgeOperation('builds/definition', { agentId, buildId }, signal),
+        prepareCloudRollback: (payload, signal) => studioBridgeOperation('agents/rollback-preview', payload, signal),
+        applyCloudRollback: (payload, signal) => studioBridgeOperation('agents/rollback-version', payload, signal),
         prepareDeploymentUpdate: payload => studioBridgeOperation('deployments/prepareUpdate', payload),
         applyDeploymentUpdate: payload => studioBridgeOperation('deployments/applyUpdate', payload),
         verifyDeployment: (payload, signal) => studioBridgeOperation('deployments/verify', payload, signal),

@@ -25,6 +25,12 @@ const permissionText = value => value?.execution && [
   value.approval ? (value.approval === 'never' ? '不等待人工审批' : '按策略审批') : '',
 ].filter(Boolean).join(' · ');
 
+export function publicationJustSucceeded(previous, latest, startedId) {
+  if (latest?.state !== 'succeeded') return false;
+  if (previous?.id === latest.id) return previous.state === 'running' || previous.state === 'unknown';
+  return latest.id === startedId;
+}
+
 export function createAgentPublication({ ui, hostRemote }) {
   const { React: { createElement: h, useEffect, useRef, useState }, Pill, ResourceDialog } = ui;
   const { Button, Note, Section, Select, Summary, Progress } = createFormKit(ui);
@@ -154,9 +160,9 @@ export function createAgentPublication({ ui, hostRemote }) {
     const [sort, setSort] = useState({ key: 'started', ascending: false });
     const [pageSize, setPageSize] = useState(20);
     const [page, setPage] = useState(1);
-    const notified = useRef('');
+    const previousPublication = useRef(null);
     const rows = result?.agentId === agentId ? result.items : [];
-    const latest = rows.find(item => item.id === startedId) || rows[0];
+    const latest = startedId ? rows.find(item => item.id === startedId) : rows[0];
     useEffect(() => {
       const controller = new AbortController();
       let timer;
@@ -181,10 +187,11 @@ export function createAgentPublication({ ui, hostRemote }) {
       return () => { controller.abort(); clearTimeout(timer); };
     }, [agentId, startedId, refresh]);
     useEffect(() => {
-      if (latest?.state !== 'succeeded' || notified.current === latest.id) return;
-      notified.current = latest.id;
-      onComplete?.();
-    }, [latest, onComplete]);
+      if (!latest) return;
+      const previous = previousPublication.current;
+      previousPublication.current = latest;
+      if (publicationJustSucceeded(previous, latest, startedId)) onComplete?.(latest.id);
+    }, [latest, startedId, onComplete]);
 
     const log = rows.find(item => item.id === logId);
     const cursor = Math.max(0, stages.findIndex(([id]) => id === latest?.stage));

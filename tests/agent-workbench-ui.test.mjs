@@ -1,6 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAgentWorkbenchPage } from '../src/client/pages/agent-workbench.mjs';
+import { cloudRollbackAvailability } from '../src/client/pages/cloud-agent-versions.mjs';
+import { publicationJustSucceeded } from '../src/client/pages/agent-publication.mjs';
+
+test('opening a historical success never refreshes the workbench; active and instantly completed submissions do so once', () => {
+  const success = { id: 'op-a', state: 'succeeded' };
+  assert.equal(publicationJustSucceeded(null, success, ''), false);
+  assert.equal(publicationJustSucceeded(null, success, 'op-b'), false);
+  assert.equal(publicationJustSucceeded(null, success, 'op-a'), true);
+  for (const state of ['running', 'unknown']) {
+    assert.equal(publicationJustSucceeded({ id: 'op-a', state }, success, ''), true);
+  }
+  assert.equal(publicationJustSucceeded(success, { ...success }, 'op-a'), false);
+  assert.equal(publicationJustSucceeded({ id: 'op-b', state: 'running' }, success, ''), false);
+});
+
+test('cloud versions offer a confirmed platform rollback with no receipt and reuse a matching deployment for tracked history', () => {
+  const version = { VersionId: 'v2', Status: 'historical', CanRollback: true };
+  const options = { agentId: 'ar-test', observedVersionId: 'v1', onRollback() {}, onCloudRollback() {} };
+  const availability = (overrides, row = version) => cloudRollbackAvailability(row, { ...options, ...overrides });
+  assert.deepEqual(availability({}), { trackedVersionId: null });
+  const deployment = { cloudAgentId: 'ar-test', versionId: 'local-v1', state: 'READY', versions: [{ id: 'local-v2', platformVersionId: 'v2' }] };
+  assert.deepEqual(availability({ deployment }), { trackedVersionId: 'local-v2' });
+  assert.deepEqual(availability({ deployment: { ...deployment, versionId: 'local-v2' } }), { trackedVersionId: null });
+  assert.deepEqual(availability({ deployment: { ...deployment, cloudAgentId: 'ar-other' } }), { trackedVersionId: null });
+  assert.equal(availability({ onCloudRollback: null }).reason, '请在云端控制台回滚');
+  assert.equal(availability({ observedVersionId: null }).reason, '等待云端部署就绪');
+  assert.equal(availability({ rollbackPending: true }).reason, '等待云端部署就绪');
+  assert.equal(availability({ observedVersionId: 'v2' }).reason, '当前版本');
+  assert.equal(availability({}, { ...version, CanRollback: false, RollbackDisabledReason: '版本已停用' }).reason, '版本已停用');
+});
 
 const localId = 'ar-local-0123456789abcdef';
 const local = {
