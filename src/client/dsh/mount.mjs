@@ -156,16 +156,15 @@ export function mountStudio(ctx, app) {
     () => h('img', { className: 'ak-welcome-mascot', src: '/agentkit/assets/agent-workbench/welcome-mascot.png',
       width: 80, height: 80, alt: '', draggable: false }),
   ));
-  // Use the official session-maybe hero slot so the selector receives the
-  // current sessionId/useSessions hooks. This keeps the binding scoped to
-  // one blank conversation instead of leaking a global selection across
-  // the workspace. DSH still owns session creation and locking.
+  // The welcome picker uses the native registry from inside the composer.
+  // Claim its optional hero seat so the host does not show a second picker.
   ctx.slots.inject('conversation.hero.agentPreset', () => ctx.slots.register(
-    // A negative priority intentionally shadows the optional DSH preset
-    // picker at this product entry point; the Host still owns the same
-    // public registry and session lock semantics underneath.
     { name: 'conversation.hero.agentPreset', priority: -20 },
-    props => h(AgentContextSelector, { ...props, studioRemote: ctx.remote, modelDirectories: ctx.modelDirectories }),
+    () => null,
+  ));
+  ctx.slots.inject('conversation.input.left', () => ctx.slots.register(
+    { name: 'conversation.input.left', id: 'agentkit-studio-welcome-agent', order: -10 },
+    props => h(AgentContextSelector, { ...props, studioRemote: ctx.remote }),
   ));
   ctx.slots.inject('conversation.input.permission.presentation', () => ctx.slots.register({
     name: 'conversation.input.permission.presentation', id: 'agentkit-cloud-permission',
@@ -180,10 +179,6 @@ export function mountStudio(ctx, app) {
     { name: 'conversation.session.header.actions', id: 'agentkit-studio-native-children', order: -9 },
     props => h(ui.NativeChildPanel, { ...props, requestSessionStop: requestNativeSessionStop }),
   ));
-
-  // Authoring entry: only the hero selector keeps the "创建 Agent" button.
-  // The composer-left injection was removed — conversation authoring is a
-  // fresh-session flow, and a composer button let users seed it mid-chat.
 
   // Studio's primary surfaces use the DSH panel list. The schedule launcher
   // is owned by DSH, and workspace tools can be reached from Overview.

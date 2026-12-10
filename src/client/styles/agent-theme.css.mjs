@@ -417,14 +417,6 @@ tr:is(:hover,:focus-within) .ak-agent-name-line > button[aria-label] { opacity: 
   .ak-agent-directory .ak-agent-name-line > button[aria-label], .studio-automation-surface .studio-hover-action { opacity: 1; }
 }
 
-/* Only the native welcome header containing this product's mark. */
-div:has(> span:first-child .ak-welcome-mascot) { width: min(100%, 640px); align-self: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap; padding-inline: clamp(0px, 2vw, 24px); box-sizing: border-box; }
-span:has(.ak-welcome-mascot) { order: 1; flex: none; align-self: end; }
-.ak-welcome-mascot { display: block; width: clamp(48px, 9vw, 80px); height: auto; object-fit: contain; }
-span:has(.ak-welcome-mascot) + span { display: flex; flex-wrap: wrap; align-items: center; justify-content: start; gap: 0 8px; text-align: start; font: 600 clamp(18px, 2.5vw, 24px)/1.5 var(--dsw-font-sans,system-ui,sans-serif); }
-span:has(.ak-welcome-mascot) + span > span:first-child { color: var(--dsw-alias-label-primary); background: linear-gradient(107deg,var(--dsw-alias-label-primary,CanvasText) 0 49%,#00b8bd 52%,#5370ff 75%,#712fff); background-clip: text; -webkit-text-fill-color: transparent; white-space: normal; }
-@media (forced-colors: active) { span:has(.ak-welcome-mascot) + span > span:first-child { -webkit-text-fill-color: CanvasText; } }
-
 .ak-agent-rename { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: 4px; }
 .ak-agent-rename input { min-width: 8ch; flex: 1 1 10ch; }
 .ak-agent-filter-trigger { min-width: 28px; min-height: 28px; }

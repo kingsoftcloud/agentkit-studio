@@ -68,7 +68,7 @@ export function createStudioApp({ React, ReactDOM, primitives, ConversationNodeA
   const confirmation = createConfirmation({ document });
   const actions = createStudioActions({ confirm: confirmation.confirm });
   const authoring = createNativeAuthoring({ writeConversationAgent, events: window, createEvent: type => new CustomEvent(type) });
-  const NativeAuthoringButton = createNativeAuthoringButton({ React, authoring, buttonStyle });
+  const NativeAuthoringButton = createNativeAuthoringButton({ React, authoring, MenuItemButton });
   ui.NativeAuthoringButton = NativeAuthoringButton;
   const PlatformResourcePicker = createPlatformResourcePicker({ ui, hostRemote, window });
   ui.PlatformResourcePicker = PlatformResourcePicker;
