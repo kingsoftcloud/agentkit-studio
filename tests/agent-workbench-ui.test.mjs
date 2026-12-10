@@ -72,7 +72,7 @@ function harness(initialAgent, agentWorkbench, extraProps, extraRemote) {
   const selector = label => nodes().find(node => node.type === 'select' && node.props['aria-label'] === label);
   const text = value => nodes().some(node => node.children.includes(value) || node.props.title === value);
   const find = type => nodes().find(node => node.type === type);
-  return { settle, nodes, text, button, selector, calls, find, changeView: value => find('nav').props.onChange(value), changeTab: value => find('tabs').props.onChange(value) };
+  return { settle, nodes, text, button, selector, calls, find, changeView: value => nodes().find(node => node.type === 'nav' && node.props.ariaLabel === 'Agent 视角').props.onChange(value), changeTab: value => find('tabs').props.onChange(value) };
 }
 
 test('cloud-only managed runtimes offer draft creation on the cloud detail', async () => {
@@ -268,7 +268,7 @@ test('a cached definition renders while actions wait for the live workbench read
     return input.preferCached ? { ...available, cached: true } : new Promise(resolve => { finish = resolve; });
   });
   await ui.settle();
-  assert.deepEqual(requests, [{ agentId: localId, preferCached: true }, { agentId: localId }]);
+  assert.deepEqual(requests, [{ agentId: localId, preferCached: true }, { agentId: localId, recoverSnapshot: true }]);
   assert.ok(ui.text('本地草稿文本'));
   assert.ok(ui.text('正在刷新 Agent 详情…'));
   await ui.button('对话').props.onClick();

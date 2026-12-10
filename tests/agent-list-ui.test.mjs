@@ -13,7 +13,7 @@ const listRequest = overrides => ({ source: 'all', filter: 'all', publication: '
 const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter(item => item !== null && item !== undefined && item !== false) });
 const walk = node => node && typeof node === 'object' ? [node, ...node.children.flatMap(walk), ...walk(node.props.anchor), ...walk(node.props.action)] : [];
 
-function harness(agentWorkbenchList, props = {}, page = 'AgentsPage') {
+function harness(agentWorkbenchList, props = {}, page = 'AgentsPage', { actions = {}, remote = {} } = {}) {
   const state = [], effects = [], pending = [];
   const listeners = new Map();
   const requests = [];
@@ -37,7 +37,7 @@ function harness(agentWorkbenchList, props = {}, page = 'AgentsPage') {
   };
   const pages = createAgentPages({
     ui: { React: { Fragment: 'fragment', createElement: h, useState, useEffect, useRef: initial => useState({ current: initial })[0] }, Menu: 'menu', MenuItemButton: 'menuitem', EmptyState: 'empty', RUNTIME_LABELS: {}, AgentEditPage: 'agent-edit' },
-    window, hostRemote: { agentWorkbenchList: (input, signal) => { requests.push({ input, signal }); return agentWorkbenchList(input); } }, actions: {},
+    window, hostRemote: { agentWorkbenchList: (input, signal) => { requests.push({ input, signal }); return agentWorkbenchList(input); }, ...remote }, actions,
   });
   async function settle() {
     await Promise.resolve();
@@ -112,7 +112,19 @@ test('unified listing applies search and scope in the Host before paging; emptin
   ui.button('已关联云端').props.onClick();
   await ui.settle();
   assert.deepEqual(ui.requests.at(-1).input, listRequest({ filter: 'linked' }));
-  ui.label('筛选云端发布状态').props.onChange({ target: { value: 'published' } });
+  ui.label('筛选云端发布状态').props.onClick();
+  await ui.settle();
+  const statusChoice = () => ui.nodes().find(n => n.type === 'label' && n.children.includes('已发布')).children[0];
+  statusChoice().props.onChange();
+  await ui.settle();
+  ui.button('取消').props.onClick();
+  await ui.settle();
+  assert.equal(ui.requests.at(-1).input.publication, 'all');
+  ui.label('筛选云端发布状态').props.onClick();
+  await ui.settle();
+  statusChoice().props.onChange();
+  await ui.settle();
+  ui.button('确定').props.onClick();
   await ui.settle();
   ui.label('按最近更新时间排序').props.onClick();
   await ui.settle();
@@ -180,7 +192,7 @@ test('row actions operate on the selected draft and never invoke a mutation on a
   const edited = [], published = [], deleted = [];
   const ui = harness(async () => result([linked, cloudOnly]), {
     onEdit: agent => edited.push(agent), onPublish: agent => published.push(agent),
-    onDelete: async (id, isLocal, onConfirmed) => { deleted.push([id, isLocal]); onConfirmed(); },
+    onDelete: async (row, allowCloud, onConfirmed) => { deleted.push([row, allowCloud]); onConfirmed(); },
   });
   await ui.settle();
   for (const label of ['编辑', '发布云端', '删除']) {
@@ -190,7 +202,7 @@ test('row actions operate on the selected draft and never invoke a mutation on a
   await ui.settle();
   assert.deepEqual(edited, [local]);
   assert.deepEqual(published, [local]);
-  assert.deepEqual(deleted, [[local.metadata.id, true]]);
+  assert.deepEqual(deleted, [[linked, true]]);
 });
 
 
@@ -217,4 +229,25 @@ test('opening detail skips the hidden directory query until the list is visible'
   const ui = harness(async () => result([linked]), props);
   await ui.settle();
   assert.equal(ui.requests.length, 0);
+});
+
+test('deleting from a linked row uses the chosen deployment and preserves the other scopes', async () => {
+  const targets = ['one', 'two'].map(id => ({ id: 'dep-' + id, cloudAgentId: 'ar-' + id, state: 'READY', deploymentType: 'ManagedRuntime' }));
+  const row = { agent: local, localAgent: local, deployments: targets };
+  const calls = [], confirmed = [], prompts = [];
+  let selection = false;
+  const view = harness(async () => result([row]), {}, 'AgentWorkspace', {
+    actions: { confirm: async options => { prompts.push(options); return selection; } },
+    remote: { deleteLocalAgent: async id => calls.push(['local', id]), deleteManagedAgent: async id => calls.push(['agent', id]),
+      removeDeployment: async id => { calls.push(['deployment', id]); return { state: 'DELETING' }; } },
+  });
+  await view.settle();
+  const remove = view.nodes().find(node => typeof node.props.onOpen === 'function').props.onDelete;
+  assert.equal(await remove(row, true, scope => confirmed.push(scope)), false);
+  assert.deepEqual(prompts[0].choices.map(choice => choice.value), ['local','dep-one','dep-two']);
+  assert.deepEqual(calls, []);
+  selection = 'dep-two';
+  await remove(row, true, scope => confirmed.push(scope));
+  assert.deepEqual(confirmed, ['cloud']);
+  assert.deepEqual(calls, [['deployment','dep-two']]);
 });

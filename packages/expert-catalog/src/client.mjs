@@ -109,7 +109,7 @@ export function createExpertCatalogPage(React, { remote, initialCatalog, CreateP
         onResources ? h('button', { onClick: () => onResources('skill') }, h(Icon, { kind: 'skill' }), '技能') : null,
         onResources ? h('button', { onClick: () => onResources('mcp') }, h(Icon, { kind: 'link' }), '连接器') : null) : h('strong',null,'发现适合你的专家'),
         h('div', { className: 'ec-actions' }, h('label', { className: 'ec-search' }, h(Icon, { kind: 'search', size: 16 }), h('input', { type: 'search', 'aria-label': '搜索专家', placeholder: '搜索专家', value: query, onChange: event => setQuery(event.target.value) })))),
-      created ? h('div', { className: 'ec-success', role: 'status' }, h('span', null, `已创建「${created.name}」`), h('button', { className: 'ec-button', onClick: onAgents }, '查看我的专家')) : null,
+      created ? h('div', { className: 'ec-success', role: 'status' }, h('span', null, `已创建「${created.name}」`), h('button', { className: 'ec-button', onClick: () => onAgents?.(created) }, '查看已创建的智能体')) : null,
       notice||catalog.notice?h('p',{className:'ec-notice',role:'status'},notice||catalog.notice):null,
       h('div', { className: 'ec-collections', 'aria-label': '场景专题' }, categories.filter(group => group.featured?.length).map(group => h('article', { className: 'ec-collection', key: group.id, style: { '--ec-tint': group.color } },
         h('div', { className: 'ec-collection-head' }, h('strong', null, group.name), h(Scene, { kind: group.icon })),

@@ -153,7 +153,8 @@ export function mountStudio(ctx, app) {
   ));
   ctx.slots.inject('conversation.hero.brand.mark', () => ctx.slots.register(
     { name: 'conversation.hero.brand.mark' },
-    ({ size }) => h('span', { style: { display: 'inline-flex', color: BRAND.accentStrong } }, h(StudioMark, { size, title: '' })),
+    () => h('img', { className: 'ak-welcome-mascot', src: '/agentkit/assets/agent-workbench/welcome-mascot.png',
+      width: 80, height: 80, alt: '', draggable: false }),
   ));
   // Use the official session-maybe hero slot so the selector receives the
   // current sessionId/useSessions hooks. This keeps the binding scoped to

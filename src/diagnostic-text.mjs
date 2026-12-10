@@ -1,11 +1,8 @@
-/** Public diagnostic projection shared by adapters and browser presentation.
- * Apply before bounding so a truncated credential cannot escape recognition.
- * This is for diagnostics only; successful file/terminal content is not input.
- */
-export function redactDiagnosticText(input, maxChars = 2048) {
+/** Remove credential patterns from text before presenting it in Studio. */
+export function redactSensitiveText(input) {
     const text = typeof input === 'string' ? input : '';
     const credential = '(?:authorization|proxy-authorization|api[_-]?key|access[_-]?key(?:[_-]?(?:id|secret))?|secret(?:[_-]?key)?|password|passwd|token|access[_-]?token|refresh[_-]?token|session[_-]?(?:id|token)|client[_-]?secret|cookie|set-cookie|signature|KSSAccessKeyId|KSSSecurityToken)';
-    const cleaned = text
+    return text
         .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g, '[redacted private key]')
         .replace(/\b(?:Bearer|Basic)\s+[^\s,;"'<>]+/gi, '[redacted]')
         .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/<>"']*@/gi, '$1[redacted]@')
@@ -14,6 +11,11 @@ export function redactDiagnosticText(input, maxChars = 2048) {
         .replace(/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, '[redacted]')
         .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[redacted]')
         .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
+}
+
+/** Scrub the full diagnostic before bounding it so partial credentials cannot escape. */
+export function redactDiagnosticText(input, maxChars = 2048) {
+    const cleaned = redactSensitiveText(input);
     const limit = Number.isSafeInteger(maxChars) && maxChars > 0 ? Math.min(maxChars, 8192) : 2048;
     return cleaned.length <= limit ? cleaned : cleaned.slice(0, Math.max(0, limit - 1)) + '…';
 }

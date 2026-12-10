@@ -247,8 +247,9 @@ export function createProductClient(connection, { window = globalThis.window } =
                 ...(typeof preferCached === 'boolean' ? { preferCached } : {}),
                 ...(includeAvatars === false ? { includeAvatars } : {}),
             }, signal),
-        agentWorkbench: ({ agentId, deploymentId, preferCached } = {}, signal) =>
-            studioBridgeOperation('agents/workbench', { agentId, deploymentId, ...(preferCached === true ? { preferCached: true } : {}) }, signal),
+        agentWorkbench: ({ agentId, deploymentId, preferCached, recoverSnapshot } = {}, signal) =>
+            studioBridgeOperation('agents/workbench', { agentId, deploymentId, ...(preferCached === true ? { preferCached: true } : {}),
+                ...(recoverSnapshot === true ? { recoverSnapshot: true } : {}) }, signal),
         previewCloudDraftRestore: (cloudAgentId, deploymentId, signal) => studioBridgeOperation('agents/restore-preview', { cloudAgentId, deploymentId }, signal),
         restoreCloudDraft: (cloudAgentId, deploymentId, proof, signal) => studioBridgeOperation('agents/restore-local', { cloudAgentId, deploymentId, proof }, signal),
         setAgentAvatar: (agentId, avatarUrl, signal) => studioBridgeOperation('agents/avatar-set', { agentId, avatarUrl }, signal),
@@ -492,6 +493,9 @@ export function createProductClient(connection, { window = globalThis.window } =
         ksxcCloudWpsModels: signal => studioBridgeOperation('ksxc/cloud-wps-models', {}, signal),
         ksxcCloudAuth: (payload, signal) => studioBridgeOperation('ksxc/cloud-auth', payload, signal),
         listCloudAgentVersions: (agentId, page, signal) => serverAction('ListVersions', { AgentId: agentId, Page: page, PageSize: 10 }, signal),
+        cloudReleaseHistory: (agentId, page, pageSize, signal) => serverAction('ListAgentActivations', { AgentId: agentId, Page: page, PageSize: pageSize }, signal),
+        cloudReleaseDetail: (agentId, releaseId, signal) => serverAction('GetAgentDelivery', { AgentId: agentId, ReleaseId: releaseId }, signal),
+        cloudVersionDiff: (agentId, from, to, page, pageSize, signal) => serverAction('GetAgentVersionDiff', { AgentId: agentId, FromVersionId: from, ToVersionId: to, Page: page, PageSize: pageSize }, signal),
         ksxcCloudStatus: signal => serverAction('GetKsxcConnection', {}, signal),
         ksxcCloudLogin: () => serverAction('CreateKsxcConnection'),
         ksxcCloudLoginResult: (id, signal) => serverAction('GetKsxcConnectionResult', { AttemptId: id }, signal),

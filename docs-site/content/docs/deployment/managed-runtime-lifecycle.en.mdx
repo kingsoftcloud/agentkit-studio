@@ -23,6 +23,16 @@ status: new
   `mcp_servers` credentials can only reference deployment environment variables through `env_refs`; values are injected separately at deployment time. Inline credentials, query strings, fragments and backslashes are all rejected (`src/managed-resource-contract.mjs`). Any Agent write inside the container returns `MANAGED_RUNTIME_READ_ONLY` (`src/managed-runtime-definition.mjs:79`).
 </Callout>
 
+## Inspect a cloud release in the workbench
+
+Open **Agents**, choose a row, and go to **Cloud Agent → Version management**. If the draft has multiple deployments, select the instance first.
+
+- **Cloud versions** lists platform versions. Open a version to see its specification, build status and release ID. Set one version as the comparison baseline, then compare it with a version on the same or another page.
+- **Cloud release history** lists release events from Studio and the console. Filter the current page by release ID, version, publisher, status or source. Open a release to inspect its build, deployment and release stages.
+- To follow a running instance, open **Cloud runs → Pod logs**, select a Pod, and use the follow control to pause or resume. Historical logs depend on the platform retaining the association between a release and its Pods.
+
+If the environment has not enabled a release-history API, the workbench explains this and offers a retry. Available platform versions remain readable.
+
 ## The main path: submission to ready
 
 Start with the shortest route. This diagram has seven steps and three exits — it places most day-to-day questions.

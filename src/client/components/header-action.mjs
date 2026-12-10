@@ -4,7 +4,8 @@ export function createHeaderAction({ React, ReactDOM }) {
     const anchor = useRef(null);
     const [target, setTarget] = useState(null);
     useEffect(() => {
-      setTarget(anchor.current?.closest('[data-studio-page-frame]')?.querySelector('[data-studio-header] .studio-page-actions') || null);
+      const page = anchor.current?.closest('[data-studio-agent-workbench], [data-studio-page-frame]');
+      setTarget(page?.querySelector('[data-studio-header] .studio-page-actions') || null);
     }, []);
     return h('span', { ref: anchor, style: { display: 'contents' } }, target && ReactDOM?.createPortal ? ReactDOM.createPortal(children, target) : children);
   };

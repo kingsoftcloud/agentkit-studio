@@ -2,26 +2,19 @@
 
 ## 云端发布历史
 
-本节对照《端云协同-平台改造接口设计》，范围为云端 `ManagedRuntime`。Studio `main@6e4b9f5e` 已有版本列表、回滚和实例日志，Host 白名单尚未接入 `ListAgentActivations`、`GetAgentVersionDiff`、`GetAgentDelivery`。核对的 Server `master@368bee98` 中也尚未找到这三个 Action 路由。联调时需确认这些接口在目标预发的路由、授权和真实响应。
+Studio 按《端云协同-平台改造接口设计》接入托管 Agent 的发布记录、版本差异和发布详情。2026 年 12 月 10 日，北京六预发在同一身份下成功读取 `GetAgent` 和 `ListVersions`，其中一个 Agent 有三个平台版本。下列三个 Action 均返回 HTTP 400、`SERVER_ACTION_NOT_REGISTERED`。页面会提示当前环境尚未开放该接口并支持重试。请 Server 在预发注册 Action、配置授权后，按本节步骤验证成功、失败和跨账号场景。
 
-### 发布记录
+| 页面 | 当前 Studio 行为 | 仍需 Server 配合 |
+| --- | --- | --- |
+| 云端发布记录 | 「查看云端发布记录」进入所选实例的历史。按 `ListAgentActivations(AgentId, Page, PageSize)` 分页，展示发布 ID、版本、来源、发布人、状态、步骤和时间。搜索及状态、来源筛选作用于本页。 | 验证控制台、Studio、回滚及异步失败事件。跨页搜索和排序需要服务端查询参数。 |
+| 云端版本与差异 | `ListVersions` 展示版本详情、历史规格、构建状态、摘要及发布 ID。选择基准和目标后调用 `GetAgentVersionDiff`，核对返回的版本对，按 `Changes[].Field/Label/Kind/Before/After` 分页展示，敏感值遮盖。 | 明确发布或回滚前真实的 `FromVersionId`，以及首次发布的返回约定。收到当次操作的基准才显示「查看此次发布的版本差异」。`ParentVersionId` 表示版本血缘。 |
+| 云端发布详情 | 从历史事件或带 `ReleaseId` 的版本打开 `GetAgentDelivery(AgentId, ReleaseId)`。展示 `Build`、`Deploy`、`Release` 三阶段、`StartedAt/FinishedAt/DurationMs`、`Steps[]` 的标题、失败步骤、错误码和脱敏摘要。老版本缺少发布 ID 时保留版本详情。 | 请提供真实的失败和回滚样本，明确 `Retryable` 对应的操作和授权，以及历史发布到实例和日志的关联方式。 |
 
-- **现有实现**。本地 Agent 的「发布记录」通过 `deployments/publications` 读取当前凭证范围内的 Studio 任务，按 `op_…` 展示本机发布进度和回执。搜索、筛选、排序及分页针对已加载的最近 100 条记录。「查看云端发布记录」目前打开所选 Agent 的「版本管理」，云端版本页读取 `ListVersions`。
-- **可按接口文档接入**。用云端 `AgentId`、`Page`、`PageSize` 请求 `ListAgentActivations`，用 `Items`、`Total`、`Page`、`PageSize` 做事件分页。记录可直接映射 `ReleaseId`、`ReleaseState`、`ReleaseSource`、`VersionId` / `VersionName`、`Publisher`、`StartAt` / `EndAt`，并用 `DeployStatus`、`CurrentStep`、`FailedStep`、`ErrorCode` 展示状态详情。详情通过选中的 `AgentId` 和 `ReleaseId` 打开。
-- **待联调确认**。`ReleaseId` 是云端发布事件 ID，Studio 的 `op_…`、部署回执 ID 和预览中的运行时镜像 `releaseId` 各有独立用途。若要把本地进度和云端结果合并成同一条，请在提交回执或云端记录中提供可稳定匹配的 `ReleaseId` 或持久化的操作关联标识。文档中的列表请求只有分页。若保留全量发布 ID 搜索、状态／来源／目标版本筛选和起止时间排序，需要 Server 约定查询参数及稳定排序。仅本页筛选时应标明范围。
-- **状态及旧数据**。文档确认 `success` 和 `rolled`，`publishing`、`rolling`、`failed` 还需要异步操作记录。异步记录接入前，将未识别状态显示为待核对，继续用本机回执跟踪 Studio 发起的操作。现有 `GetAgentUpdateOperation` 可按 `AgentId` 和 `OperationId` 查单次更新，发布记录仍按事件分页读取。老 Agent 的版本派生记录需要确认是否有可查询的 `ReleaseId`。缺失时显示暂无发布详情。
+本机的 `op_…` 任务由 `deployments/publications` 返回，反映 Studio 提交进度。若要与跨端的发布事件合并，需要提交回执和云端事件都提供同一个持久化标识。已有 `GetAgentUpdateOperation` 可以按 Agent 和操作 ID 查询单次更新。
 
-### 云端版本和版本差异
+列表／详情使用 `Source=console|studio` 表示 Agent 创建来源，单次发布使用 `ReleaseSource`。Studio 从 `GetAgent.Deployment.Storage` 和顶层 `Network` 展示当前配置；历史版本的规格、构建状态及摘要取自所选版本。当前运行版本由 `GetAgent.DeploymentState` 回读。回滚继续按 `CanRollback`、`ExpectedVersionId`、已关联的部署回执和当前运行版本校验。
 
-- **可直接复用**。云端版本表已通过 `ListVersions` 读取版本号、标签、时间和状态，使用 `TotalCount` 分页。运行版本由 `GetAgent.DeploymentState` 回读，`ListVersions.Status=current` 用于标识平台当前版本。托管回滚沿用 `CanRollback`、`RollbackDisabledReason`、已关联的 Studio 部署回执和 `ExpectedVersionId` 核对。
-- **版本展示要补**。文档约定的 `ListVersions.BuildStatus`、`Location`、`Spec`、`Summary`、`ReleaseId`、`ParentVersionId` 需要扩展回包及 Studio 的版本表／详情抽屉。老版本允许 `ReleaseId` 为空。`Summary` 用于展示摘要，若要校验制品需另有 digest。文档中 `BuildStatus` 目前只有 `built`，真实构建失败需单独回执。读取历史版本时使用该版本的规格。若展示模型、技能或配置快照，也需由历史版本数据提供。当前 `ListAgents`、`GetAgent` 的 Studio 调用可复用，文档新增的 `Source=console|studio` 待两端透传，用于展示 Agent 来源。`ReleaseSource` 则用于展示单次发布来源。
-- **历史差异要接**。现有「对比构建定义」按两个本地构建读取冻结快照，「发布前配置对比」使用当前云端配置和候选草稿。历史发布详情可复用对比展示，数据改接 `GetAgentVersionDiff(AgentId, FromVersionId, ToVersionId, Page, PageSize)`。核对返回的版本 ID 和版本名，按 `Changes[].Field/Label/Kind/Before/After` 渲染，使用 `Total` 分页。密钥值按 Server 脱敏结果展示。发布记录已有目标 `VersionId`，仍需确定每次发布或回滚开始前的版本。请明确在事件或详情中如何取得 `FromVersionId`，以及首次发布无基准版本时的返回约定。`ParentVersionId` 用于版本血缘，回滚时仍需按当次操作确定对比方向。
-
-### 发布详情
-
-- **可直接复用**。`GetAgent` 提供当前 Agent 状态、存储和网络。核对的回包路径是 `Deployment.Storage` 和顶层 `Network`，Studio 详情需按需投影。Host 部署客户端已有 `ListInstances` 和 `GetAgentLogs` 调用能力。现有「发布日志」按本机阶段显示四步进度，实例日志从所选本地部署回执读云端最近的 `Stdout`。
-- **云端详情要接**。`GetAgentDelivery(AgentId, ReleaseId)` 提供 `Build`、`Deploy`、`Release` 阶段及 `Deploy.Steps[]`。Studio 要新增以云端发布事件为范围的详情入口，显示阶段时间、当前及失败步骤、`FailedSubStep`、`ErrorCode` 和脱敏摘要。部署事件使用文档约定的 `deploy_started`、`prepare`、`init_container`、`network_prepare`、`workload_start` 和 `health_check`。部署步骤为空时显示阶段摘要。文档的 `Retryable` 和 `Attempt` 可展示重试信息，接入「重试部署」前需确认可调用的操作及授权。
-- **实例和日志范围待联调**。`ListInstances` 能按 Agent 查实例及状态，返回 `InstanceId`、`InstanceName`、`Version`、`CreatedAt`，请求暂无发布 ID。历史详情需确认发布如何关联实例、`Version` 能否匹配平台版本 ID，以及实际启动时间的来源。`GetAgentLogs` 支持 `Instance`、毫秒级 `StartTime/EndTime`、`Keyword` 和分页。需确认旧实例日志的保留情况及失败步骤能否用实例和时间窗准确定位。关联不足时只标注为 Agent 运行日志或暂无历史日志。
+`ListInstances` 按 Agent 返回 `InstanceId`、`InstanceName`、`Version`、`CreatedAt`。`GetAgentLogs` 支持按实例名及毫秒时间窗查询。发布详情中的「查看当前 Pod 日志」进入当前实例日志。展示历史发布日志还需要发布与旧 Pod 的关联、实际启动时间及日志保留期。
 
 ### 联调验收
 
@@ -42,6 +35,12 @@
 「云端 Agent → 自动化」复用现有的云端调度接口和 Agent 级授权。「定时任务」由 DSH 侧栏管理。云端调度已启用且声明 `agentkit.responses/v1` 时，可为该 Agent 创建和执行任务。支持渠道投递的环境还需要声明 `ChannelOutbox/v1`。
 
 联调时用已部署的 Agent 创建一条计划，核对暂停、恢复、立即执行、执行记录和删除。切换至另一台部署实例后，计划及回执应随 Agent 一同切换。
+
+## 运行观测与 Span
+
+工作台「运行观测」可以从本机保留的 Trace 打开 Span，分别查看基本信息、事件和属性。云端会话和 Turn 使用已有 AgentEngine 会话接口。若要跨设备查看云端 Trace 全量记录，请提供按当前身份和 `AgentId` 授权的 Trace 分页查询、按 Trace ID 获取 Span 的接口，以及 Turn／Invocation 与 Trace 的关联字段。每个 Span 需要稳定的 ID、父 ID、名称、类型、起止时间、状态、本 Span 自己的事件和脱敏属性。
+
+联调时从另一个设备对同一预发 Agent 发起带工具调用的会话，在 Studio 用 Turn ID 找到对应 Trace，核对父子 Span、事件归属、耗时和 Token 计数。另测无事件的 Span、无权账号、采样缺失和延迟入库。当前会话事件及本机保存的记录各自保留其数据来源。
 
 ## 云端官方诊断
 

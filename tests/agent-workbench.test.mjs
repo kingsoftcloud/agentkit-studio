@@ -368,3 +368,37 @@ test('overview recent lists reuse complete snapshots only inside the same creden
   assert.equal((await remote.agentWorkbenchList(options)).cached, undefined);
   assert.equal(calls.managed.length, 4);
 });
+
+test('a transient refresh may retain the verified cloud definition only for its original scope and TTL', async t => {
+  let now = 1_000, status = 200;
+  let values = { cloudRegion: 'cn-beijing-6', cloudAccessKey: 'scope-one', cloudSecretKey: 'test-secret' };
+  t.mock.method(Date, 'now', () => now);
+  const target = receipt(1);
+  const { remote } = setup({
+    configuration: { resolve: async () => ({ values }) }, receipts: async () => [target],
+    getAgent: async () => {
+      if (status !== 200) throw Object.assign(new Error('read failed'), { status });
+      return cloud;
+    },
+  });
+  const read = options => remote.agentWorkbench({ agentId: cloudId, deploymentId: target.id, ...options });
+  assert.equal((await read({})).cloudAgent.metadata.id, cloudId);
+  status = 503;
+  const stale = await read({ recoverSnapshot: true });
+  assert.equal(stale.stale, true);
+  assert.equal(stale.cloudStatus, 'unknown');
+  assert.equal(stale.cloudAgent.metadata.id, cloudId);
+  now += 10_001;
+  assert.equal((await read({ recoverSnapshot: true })).cloudAgent, null);
+
+  status = 200;
+  await read({});
+  status = 403;
+  assert.equal((await read({ recoverSnapshot: true })).cloudAgent, null);
+  assert.equal((await read({ preferCached: true })).cached, undefined);
+  status = 200;
+  await read({});
+  status = 503;
+  values = { ...values, cloudAccessKey: 'scope-two' };
+  assert.equal((await read({ recoverSnapshot: true })).cloudAgent, null);
+});
