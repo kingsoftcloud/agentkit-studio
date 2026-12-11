@@ -77,7 +77,7 @@ const tarInvocationFor = (target, archive, payload) => (target.startsWith('win32
   ? { args: ['-xzf', archive, '-C', payload], env: { SystemRoot: process.env.SystemRoot ?? 'C:\\Windows', LANG: 'C' } }
   : { args: ['--no-same-owner', '-xzf', archive, '-C', payload], env: { PATH: '/usr/bin:/bin', LANG: 'C' } });
 
-export function createKsxcReleases({ root, lock, companyConfigPath, fetchImpl = fetch,
+export function createKsxcReleases({ root, lock, companyConfigPath, fetchImpl = fetch, terminal,
   target = `${process.platform}-${process.arch}`,
   minFreeBytes = MIN_FREE_BYTES,
   // Injected so a POSIX host can exercise the Windows layout with its own tar.
@@ -109,6 +109,8 @@ export function createKsxcReleases({ root, lock, companyConfigPath, fetchImpl = 
       // Only a downloadable release needs a well-formed archive; a local release only runs.
       if (!item.local) sourceOf(item.archive);
     }
+    const external = await terminal?.();
+    if (external) byVersion.set(external.version, { ...external, target, protocolProfile: KSXC_PROTOCOL_PROFILE, terminal: true });
     const releases = [...byVersion.values()].sort((a, b) => compareVersions(a.version, b.version));
     // The cached archive pins archiveSha256; the executable digest exists only after installation.
     return Promise.all(releases.map(async release => ({ ...release, sha256: release.sha256 ?? await recordedDigest(release.version) })));
@@ -174,7 +176,8 @@ export function createKsxcReleases({ root, lock, companyConfigPath, fetchImpl = 
       || !versionPattern.test(latest.version) || !digestPattern.test(latest.archiveSha256)) return [];
     try { sourceOf(latest.archive); } catch { return []; }
     // The cache is keyed by target, so it is the place that stamps these on.
-    return [{ ...latest, target, protocolProfile: KSXC_PROTOCOL_PROFILE }];
+    return [{ version: latest.version, archive: latest.archive, archiveSha256: latest.archiveSha256,
+      target, protocolProfile: KSXC_PROTOCOL_PROFILE }];
   }
   async function localVersions() {
     try { return (await readdir(installed)).filter(name => versionPattern.test(name)); }
@@ -184,7 +187,23 @@ export function createKsxcReleases({ root, lock, companyConfigPath, fetchImpl = 
     try { return (await readFile(join(installed, version, DIGEST_FILE), 'utf8')).trim() || undefined; }
     catch { return undefined; }
   }
-  function command(release, directory = join(installed, release.version)) {
+  // A terminal install can serve a fresh profile without a second copy. Never
+  // silently downgrade a newer Studio install or undo a user's rollback.
+  function selection(current, releases) {
+    const external = releases.find(item => item.terminal);
+    // A terminal update or uninstall can remove the old rollback target.
+    if (current.previous && !releases.some(item => item.version === current.previous && item.sha256))
+      current = { ...current, previous: null };
+    if (current.terminal && current.previous && !releases.some(item => item.version === current.active && item.sha256))
+      current = { active: current.previous, previous: null, enabled: current.enabled };
+    if (!external || current.active === external.version) return current;
+    if (!current.active) return { active: external.version, previous: null, enabled: true };
+    if (!current.manual && compareVersions(external.version, current.active) < 0) {
+      return { ...current, active: external.version, previous: releases.some(item => item.version === current.active && item.sha256) ? current.active : null };
+    }
+    return current;
+  }
+  function command(release, directory = !lock && release.terminal ? release.directory : join(installed, release.version)) {
     // The payload was built for the release target, not for this machine, so the
     // platform/arch pair comes from it: a POSIX runner then validates a macOS or
     // Windows payload instead of rejecting it as RUNTIME_UNSUPPORTED.
@@ -264,19 +283,22 @@ export function createKsxcReleases({ root, lock, companyConfigPath, fetchImpl = 
       report({ phase: 'probe' });
       const probe = await probeKsxcPayload({ executable, expectedSha256: sha256 });
       if (probe.version.detected !== release.version) throw invalid();
+      if (!lock && await terminal?.learn?.(release.version, payload)) return;
       await rename(payload, join(installed, release.version));
       await writeFile(join(installed, release.version, DIGEST_FILE), sha256, { mode: 0o600 });
     // Windows antivirus keeps a handle on the freshly written payload, so the removal retries.
     } finally { await rm(stage, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }
   }
   async function status({ refresh: shouldRefresh = false } = {}) {
-    const current = await state();
     let catalogError = null;
     if (shouldRefresh) await refresh().catch(error => { catalogError = error.code; });
     const releases = await catalog();
+    const current = selection(await state(), releases);
     const active = releases.find(item => item.version === current.active);
     const ready = Boolean(active && current.enabled && await valid(active).then(() => true, () => false));
-    return { ...current, ready, target, versions: releases.map(item => item.version),
+    const external = releases.find(item => item.terminal);
+    return { active: current.active, enabled: current.enabled, previous: current.previous,
+      ...(external ? { terminalVersion: external.version } : {}), ready, target, versions: releases.map(item => item.version),
       installable: Boolean(companyConfigPath) && Object.hasOwn(PLATFORMS, target),
       ...(catalogError ? { catalogError } : {}) };
   }
@@ -287,8 +309,12 @@ export function createKsxcReleases({ root, lock, companyConfigPath, fetchImpl = 
       // A Host killed mid-install never reaches its finally block, and every leftover holds 200 MB or more.
       await Promise.all((await readdir(installed)).filter(name => name.startsWith('.install-'))
         .map(name => rm(join(installed, name), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })));
-      const current = await state();
-      const next = await task(current, await catalog(), onProgress);
+      const releases = await catalog();
+      const current = selection(await state(), releases);
+      const next = await task(current, releases, onProgress);
+      const external = releases.find(item => item.terminal);
+      if (external?.version === next.active) next.terminal = true;
+      else if (external && compareVersions(external.version, next.active) < 0) next.manual = true;
       const tmp = join(root, `.active-${randomUUID()}.json`);
       try {
         await writeFile(tmp, JSON.stringify(next), { mode: 0o600, flag: 'wx' });
@@ -350,8 +376,9 @@ export function createKsxcReleases({ root, lock, companyConfigPath, fetchImpl = 
     startInstall,
     installStatus,
     async command() {
-      const current = await state();
-      const release = current.enabled && (await catalog()).find(item => item.version === current.active);
+      const releases = await catalog();
+      const current = selection(await state(), releases);
+      const release = current.enabled && releases.find(item => item.version === current.active);
       if (!release) throw notInstalled();
       return command(release);
     },

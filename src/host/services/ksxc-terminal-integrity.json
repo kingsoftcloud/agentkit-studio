@@ -1,0 +1,54 @@
+{
+  "darwin-arm64": {
+    "1.10.1": {
+      "bin/codex": "150352ac4477b6c8c190f776c0aef4e666d671801acba14da87d336e03e32775",
+      "bin/codex-exec-server": "253bf15a13d46da12590b6489c563e95ad748d02617d8598466bb7859095eddb",
+      "bin/codex-code-mode-host": "90ed19bbe11eae88ed4f61afac66d789044cb8158dbc03f94836966555c62ced",
+      "codex-package.json": "1b1faf147251249491a03048270c2e3011f139edec42a2184f18afe5829625d2",
+      "codex-path/rg": "a326a1fb48074202e9ad41e4cd1e389eeea372c8c6f7d7e80da81176d5d9430e"
+    },
+    "1.8.0": {
+      "bin/codex": "e77358bfc3d69fc07d013c5bd57330c37b888fdf07eaa9ce0da8f7c25187cd3f",
+      "bin/codex-exec-server": "19081ef513a57f3068a39950693c8541c269d0dbe962039d823f278dbf1ef1fd",
+      "bin/codex-code-mode-host": "60d7c79b67767eb979c9539f9ec7c7ea10bb664105e75285b330f3600f20be66",
+      "codex-package.json": "96fb1c60d59fa760fee19441259bba466c28ca282b7752b0e469a8488d8976c8",
+      "codex-path/rg": "a326a1fb48074202e9ad41e4cd1e389eeea372c8c6f7d7e80da81176d5d9430e"
+    }
+  },
+  "darwin-x64": {
+    "1.10.1": {
+      "bin/codex": "75aeb8968fbb9f7fc19a011e34505c57770b8298c955adc33720b2e2670bd485",
+      "bin/codex-exec-server": "ae17255d263d38a35a06847f4d0a12f0adcd8157f06f9c4f837383c4b47dff4e",
+      "bin/codex-code-mode-host": "95ee4c7c5ff100b02f9f3a995d0a663c6d3df274807420dacb29a663b16bc16a",
+      "codex-package.json": "402d286dc6d37327bed5df20c5d96e665829057d4d286fff05a7305ccbf19d35",
+      "codex-path/rg": "0c9a0066db0d26b640777db88045b0ccdd58509a746700e43e1c4ff8707a5ed0"
+    },
+    "1.8.0": {
+      "bin/codex": "e2ae92287ba75b8050b74321606f0584e9df84e73a504b21906023f20b3f19bb",
+      "bin/codex-exec-server": "d413f9f2f96da02bc3a3c20d6d7422e47ed3454846b67477b0b105d3d681e819",
+      "bin/codex-code-mode-host": "60d521ac53a5475c55fae666442e80120ba526687d082e4e75c4cfb46cebf34d",
+      "codex-package.json": "113bf799b40a6fba2630d7193998abf8e487687f626445d98cbedfde868fd9fb",
+      "codex-path/rg": "0c9a0066db0d26b640777db88045b0ccdd58509a746700e43e1c4ff8707a5ed0"
+    }
+  },
+  "win32-x64": {
+    "1.10.1": {
+      "bin/codex-code-mode-host.exe": "0cf0006560ce0810e15f88875bffe18716fe257650146774ab2ef35ec999bf16",
+      "bin/codex-exec-server.exe": "bc4b9f1534350df02e436dd8aefb841a13ff5b10b1ca0a815993b031a1508820",
+      "bin/codex.exe": "57dbaaf01627f9dc40bf0551516af31513c9b236dc2a15f7bf6a9d4e27fab176",
+      "codex-package.json": "c86336b1a75581bf4533a7295e53854f54b328c68f0c97c6b839c6f551889155",
+      "codex-path/rg.exe": "14231169855ec5205cf5a1b6f1db358ff4aed4247c86b69ce8aae647c77f6680",
+      "codex-resources/codex-command-runner.exe": "471b5744cb175e06e88c670b5d66bc05e9c4ed8d4aac8b36f6ef9686c0424665",
+      "codex-resources/codex-windows-sandbox-setup.exe": "fa4b4a9c71226284df09c29aa855ab4df69ef25db0d5a477daaf1d4afdfd07fd"
+    },
+    "1.8.0": {
+      "bin/codex-code-mode-host.exe": "4cb15e9a4dda8ea4ae248364c923a27c1a8b430a82c72195651d835a8902564b",
+      "bin/codex-exec-server.exe": "e8e6de2910171720d8f7aea4721baf21b5ddcfced8839fbacf9af82c22d0ad5b",
+      "bin/codex.exe": "e3237f37e4a1e23f90bd03786fcda9ba517962c75f6bba939058815b332e0ca4",
+      "codex-package.json": "b272ed443551cc70bf387826c7c951ff987cd2fb4af89d77d8c6e7e33d29cc4e",
+      "codex-path/rg.exe": "14231169855ec5205cf5a1b6f1db358ff4aed4247c86b69ce8aae647c77f6680",
+      "codex-resources/codex-command-runner.exe": "00a4465c681e26bf3ed7ea86123daad7662a4852500b28b74df22a5f9744c043",
+      "codex-resources/codex-windows-sandbox-setup.exe": "747396f5d95c4a4d75bbea6a4571b51bd665844fecb9bfe92b6b4cb2d0734ac9"
+    }
+  }
+}
