@@ -58,7 +58,12 @@ export async function verifyStudioOnboarding(page, screenshotPath) {
         text:document.activeElement?.innerText?.trim().slice(0,60),
         type:document.activeElement?.getAttribute('type'),
       }));
-      console.error('First-use keyboard focus',JSON.stringify(focus));
+      const controls=await model.locator('button, input, a[href]').evaluateAll(nodes=>nodes.map(node=>({
+        element:node.tagName, label:node.getAttribute('aria-label') || node.textContent?.trim().slice(0,40),
+        tabIndex:node.tabIndex, disabled:node.matches(':disabled'), visible:node.checkVisibility(),
+        inert:Boolean(node.closest('[inert]')), width:Math.round(node.getBoundingClientRect().width),
+      })));
+      console.error('First-use keyboard focus',JSON.stringify({...focus,controls}));
       throw error;
     }
     await expect(keyLink).toHaveCSS('outline-style','solid');
