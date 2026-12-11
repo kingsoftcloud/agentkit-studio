@@ -10,7 +10,7 @@ description: "调用已部署 Agent 的 AgentEngine HTTP 接口：48 个 Action�
 | | Studio RPC | AgentEngine Action（本页） |
 | --- | --- | --- |
 | 谁和谁说话 | 浏览器 ↔ 本地 Host | 本地 Host ↔ 云控制面 |
-| 规模 | `167` 个 operation | `48` 个 Action + `5` 个 Skill 服务 Action |
+| 规模 | `169` 个 operation | `48` 个 Action + `5` 个 Skill 服务 Action |
 | 通道 | `/agentkit` | `POST /agentengine/api/v1/{Action}` 或 KOP `/?Action=…&Version=v1` |
 | 信封 | `{ ok, value }` / `{ ok, error }` | `{ Code, RequestId, Error, Data }` |
 | 认证 | 本地 Host 会话 | `Authorization: Bearer` 或 AWS SigV4 |
@@ -203,7 +203,7 @@ for (;;) {
 | Agent | `ListAgents` | AgentEngine Action（POST） | 列出账号下的 Agent | `Page, PageSize` | `src/server-client.mjs:216` |
 | Agent | `GetAgent` | AgentEngine Action（POST） | 读取 Agent 详情与部署记录 | `AgentId` | `src/server-client.mjs:236` |
 | Agent | `UpdateAgent` | AgentEngine Action（POST） | 更新 Agent 声明 | `AgentId` | `src/server-client.mjs:237` |
-| Agent | `ListVersions` | AgentEngine Action（POST） | 分页读取 Agent 的平台版本 | `AgentId, Page, PageSize` | `src/server-client.mjs` |
+| Agent | `ListVersions` | AgentEngine Action（POST） | 分页读取 Agent 的平台版本 | `AgentId, Page, PageSize` | `src/server-client.mjs:238` |
 | Agent | `ListAgentActivations` | AgentEngine Action（POST） | 分页读取云端发布记录 | `AgentId, Page, PageSize` | `src/server-client.mjs` |
 | Agent | `GetAgentDelivery` | AgentEngine Action（POST） | 读取选定发布的阶段和步骤 | `AgentId, ReleaseId` | `src/server-client.mjs` |
 | Agent | `GetAgentVersionDiff` | AgentEngine Action（POST） | 分页对比两个平台版本的配置 | `AgentId, FromVersionId, ToVersionId, Page, PageSize` | `src/server-client.mjs` |
@@ -228,11 +228,11 @@ for (;;) {
 | 会话 | `GetSession` | AgentEngine Action（POST） | 读取会话详情 | — | `src/server-client.mjs` |
 | 会话 | `ListSessionMessages` | AgentEngine Action（POST） | 分页读会话消息 | — | `src/server-client.mjs` |
 | 会话 | `ListSessionEvents` | AgentEngine Action（POST） | 读会话事件流 | — | `src/server-client.mjs` |
-| 调度 | `ListAgentSchedules` | AgentEngine Action（POST） | 列出该 Agent 的定时任务 | `AgentId` | `src/server-client.mjs:242` |
-| 调度 | `GetAgentSchedule` | AgentEngine Action（POST） | 读取单个定时任务 | `AgentId` | `src/server-client.mjs:243` |
-| 调度 | `ListAgentScheduleOccurrences` | AgentEngine Action（POST） | 列出定时任务的执行实例 | `AgentId` | `src/server-client.mjs:244` |
-| 观测 | `GetObservabilityOverview` | AgentEngine Action（POST） | 区间观测总览 | `StartTime, EndTime` | `src/server-client.mjs:677` |
-| 观测 | `ListAgentRuntimeStats` | AgentEngine Action（POST） | 按 Agent 列运行统计 | `StartTime, EndTime` | `src/server-client.mjs:683` |
+| 调度 | `ListAgentSchedules` | AgentEngine Action（POST） | 列出该 Agent 的定时任务 | `AgentId` | `src/server-client.mjs:243` |
+| 调度 | `GetAgentSchedule` | AgentEngine Action（POST） | 读取单个定时任务 | `AgentId` | `src/server-client.mjs:244` |
+| 调度 | `ListAgentScheduleOccurrences` | AgentEngine Action（POST） | 列出定时任务的执行实例 | `AgentId` | `src/server-client.mjs:245` |
+| 观测 | `GetObservabilityOverview` | AgentEngine Action（POST） | 区间观测总览 | `StartTime, EndTime` | `src/server-client.mjs:678` |
+| 观测 | `ListAgentRuntimeStats` | AgentEngine Action（POST） | 按 Agent 列运行统计 | `StartTime, EndTime` | `src/server-client.mjs:684` |
 | 运行控制 | `RunAgent` | AgentEngine Action（POST） | 发一轮对话，可流式 | `AgentId, SessionId, Messages, Stream, ApiFormat, InvocationId` | `src/server-client.mjs` |
 | 运行控制 | `CancelRun` | AgentEngine Action（POST） | 取消当前 Run | — | `src/server-client.mjs` |
 | 运行控制 | `ResumeRun` | AgentEngine Action（POST） | 续跑（当前声明为不可用） | — | `src/server-client.mjs` |
@@ -341,7 +341,7 @@ for (;;) {
 ## 相关页面
 
 <Cards>
-  <Card title="控制协议" href="/docs/reference/operations">`167` 个 Studio RPC operation（浏览器 ↔ 本地 Host）</Card>
+  <Card title="控制协议" href="/docs/reference/operations">`169` 个 Studio RPC operation（浏览器 ↔ 本地 Host）</Card>
   <Card title="托管运行时生命周期" href="/docs/deployment/managed-runtime-lifecycle">19 个部署状态与能力矩阵</Card>
   <Card title="错误码" href="/docs/reference/errors">全量错误码索引</Card>
   <Card title="部署到云端" href="/docs/guides/deploy-to-cloud">从 Studio 发起一次部署</Card>
