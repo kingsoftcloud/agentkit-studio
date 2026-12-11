@@ -186,6 +186,8 @@ const OPERATION_VERBS = {
   "execution-policy-set": ["设置执行策略", "Set execution policy"],
   "conversation-surface": ["读取对话视图", "Read conversation surface"],
   "managed-delete": ["删除托管资源", "Delete managed resource"],
+  "rollback-preview": ["检查云端回滚权限和目标版本", "Check cloud rollback permission and target version"],
+  "rollback-version": ["确认回滚到所选云端版本", "Confirm rollback to the selected cloud version"],
   "ensure-preset": ["确保预设存在", "Ensure preset"],
   "native-inject": ["注入原生事件", "Inject native event"],
   "native-recovery-status": ["查询恢复状态", "Read recovery status"],

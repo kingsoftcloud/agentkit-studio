@@ -206,7 +206,7 @@ export function createAicpResourceClient({ origin, trafficSource = 'agentkit', .
  */
 export function createAgentEngineDeploymentClient(options) {
   const { action, inspectIdentity, checkDeploymentPermission } = createClient(options, new Set([
-    'CreateAgentProduct', 'UploadCode', 'GetPresignedUrl', 'GetAgent', 'UpdateAgent', 'RollbackVersion',
+    'CreateAgentProduct', 'UploadCode', 'GetPresignedUrl', 'GetAgent', 'ListVersions', 'UpdateAgent', 'RollbackVersion',
     'ListInstances', 'GetAgentLogs', 'DeleteAgent', 'GetClientBootstrapConfig', 'ListAgents',
     'ListAgentSchedules', 'GetAgentSchedule', 'ListAgentScheduleOccurrences',
     'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule',
@@ -235,6 +235,7 @@ export function createAgentEngineDeploymentClient(options) {
       return {
         get: (payload, request) => scoped('GetAgent', payload, request),
         update: (payload, request) => scoped('UpdateAgent', payload, request),
+        versions: (payload, request) => scoped('ListVersions', payload, request),
         rollbackVersion: (payload, request) => scoped('RollbackVersion', payload, request),
         instances: (payload, request) => scoped('ListInstances', payload, request),
         logs: (payload, request) => scoped('GetAgentLogs', payload, request),

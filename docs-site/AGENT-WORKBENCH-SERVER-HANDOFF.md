@@ -12,7 +12,7 @@ Studio 按《端云协同-平台改造接口设计》接入托管 Agent 的发�
 
 本机的 `op_…` 任务由 `deployments/publications` 返回，反映 Studio 提交进度。若要与跨端的发布事件合并，需要提交回执和云端事件都提供同一个持久化标识。已有 `GetAgentUpdateOperation` 可以按 Agent 和操作 ID 查询单次更新。
 
-列表／详情使用 `Source=console|studio` 表示 Agent 创建来源，单次发布使用 `ReleaseSource`。Studio 从 `GetAgent.Deployment.Storage` 和顶层 `Network` 展示当前配置；历史版本的规格、构建状态及摘要取自所选版本。当前运行版本由 `GetAgent.DeploymentState` 回读。回滚继续按 `CanRollback`、`ExpectedVersionId`、已关联的部署回执和当前运行版本校验。
+列表／详情使用 `Source=console|studio` 表示 Agent 创建来源，单次发布使用 `ReleaseSource`。Studio 从 `GetAgent.Deployment.Storage` 和顶层 `Network` 展示当前配置；历史版本的规格、构建状态及摘要取自所选版本。当前运行版本由 `GetAgent.DeploymentState` 回读。有关联历史部署回执时，回滚沿用该回执。对仅在云端留有历史版本的托管 Agent，Studio 按当前账号和区域重读目标版本的 `CanRollback` 与运行版本，核验 `RollbackVersion` 权限，并携带 `ExpectedVersionId` 和同一请求的 `ClientToken` 提交。运行版本与目标一致后显示回滚已生效。
 
 `ListInstances` 按 Agent 返回 `InstanceId`、`InstanceName`、`Version`、`CreatedAt`。`GetAgentLogs` 支持按实例名及毫秒时间窗查询。已关联的智能体详情头部和「云端 Agent → 云端运行 → Pod 日志」都可以进入当前实例日志。展示历史发布日志还需要发布与旧 Pod 的关联、实际启动时间及日志保留期。
 

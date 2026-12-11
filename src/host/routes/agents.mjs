@@ -132,6 +132,11 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                 return { ok: true, value: { metadata: { id: agentId, name: update.Name || agentId, revision: Number(payload?.revision || 1) + 1 }, spec: payload?.spec || {} } };
             }
         }
+        if (endpoint === 'agents/rollback-preview') return { ok: true, value: await (await deployments()).prepareCloudRollback(payload, signal) };
+        if (endpoint === 'agents/rollback-version') {
+            try { return { ok: true, value: await (await deployments()).applyCloudRollback(payload, signal) }; }
+            finally { workbench.invalidate(); }
+        }
         if (endpoint === 'agents/managed-delete') {
             const agentId = String(payload?.agentId || '').trim();
             if (!/^ar-[A-Za-z0-9-]+$/.test(agentId)) {

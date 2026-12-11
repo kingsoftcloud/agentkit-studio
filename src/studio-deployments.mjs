@@ -17,6 +17,7 @@ import { currentDeployment, pendingRollout, publicDeployment as publicRecord, ve
   probeDeploymentVersion, deploymentVersionId, managedDeclaration, readyManagedDeployment, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
 import { createDeploymentRollouts } from './deployment-rollouts.mjs';
 import { createDeploymentVerification } from './deployment-verification.mjs';
+import { createCloudVersionRollback } from './cloud-version-rollback.mjs';
 import { createDeploymentPublications } from './deployment-publications.mjs';
 import { readDeploymentLogs } from './deployment-logs.mjs';
 import { isManagedRuntimeType } from './runtime-types.mjs';
@@ -735,11 +736,13 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
         allowedModes },
     };
   }
+  const sign = intent => createHmac('sha256', previewKey).update(JSON.stringify(intent)).digest('hex');
+  const cloudRollback = createCloudVersionRollback({ configuration, client, scopeFor: workbenchScope, sign });
   const publication = createDeploymentPublications({ localStore, store, operations, build, images, client, scopeFor: workbenchScope,
-    defaultResources: shapeOf, sign: intent => createHmac('sha256', previewKey).update(JSON.stringify(intent)).digest('hex'),
+    defaultResources: shapeOf, sign,
     owned, detail, prepare, create, rollouts, refresh, exclusive, describeCandidate, describeRunning });
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, runtimeLogs, remove, agents, get: async id => publicRecord(await owned(id)),
-    ...publication,
+    ...publication, ...cloudRollback,
     workbenchReceipts, draftsWithoutActiveReceipts, workbenchScope, draftRestoreSource, verify: verification.verify, verifications: verification.list,
     list: async () => ({ items: (await store.list()).map(publicRecord) }) };
 }
