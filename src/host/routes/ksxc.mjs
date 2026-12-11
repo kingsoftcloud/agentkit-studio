@@ -47,14 +47,14 @@ export function createKsxcRoute(ksxc, modelsChanged, { serverClientPromise, depl
       'ksxc/activate': () => releases.activate(payload?.version),
       'ksxc/enable': () => releases.enable(payload?.enabled),
       'ksxc/rollback': () => releases.rollback(),
-      'ksxc/login': () => accounts.begin(user),
+      'ksxc/login': () => payload?.source === 'terminal' ? accounts.useTerminal(user) : accounts.begin(user),
       'ksxc/login-result': () => accounts.poll({ ...user, id: payload?.id }),
       'ksxc/login-cancel': () => accounts.cancel({ ...user, id: payload?.id }),
       'ksxc/disconnect': () => accounts.disconnect(user),
       'ksxc/models': () => ksxc.desktopModels(signal),
     };
     const value = await operations[endpoint]();
-    if (endpoint === 'ksxc/disconnect' || (endpoint === 'ksxc/login-result' && value.status === 'connected')) {
+    if (endpoint === 'ksxc/disconnect' || (endpoint === 'ksxc/login' && value.connected) || (endpoint === 'ksxc/login-result' && value.status === 'connected')) {
       ksxc.modelAccess?.invalidate();
       modelsChanged?.();
     }

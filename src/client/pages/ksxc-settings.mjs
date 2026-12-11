@@ -51,7 +51,7 @@ export function createKsxcSettings({ React, hostRemote, window }) {
       const next = await getStatus(signal);
       if (signal?.aborted) return;
       setStatus(next);
-      setVersion(checked => next.release?.versions.includes(checked) ? checked : next.release?.active || next.release?.versions[0] || '');
+      setVersion(checked => next.release?.versions.includes(checked) ? checked : next.release?.versions[0] || next.release?.active || '');
     };
     const changed = () => window.dispatchEvent(new window.CustomEvent(KSXC_CHANGED));
     useEffect(() => {
@@ -125,7 +125,11 @@ export function createKsxcSettings({ React, hostRemote, window }) {
     }
     const { release, connection } = status || {};
     const installing = progress?.status === 'running';
-    const installLabel = release?.active ? '切换版本' : '安装';
+    const usingTerminal = release?.terminalVersion && release.terminalVersion === release.active;
+    const upgrade = release?.active && version === release.versions[0] && version !== release.active
+      && release.versions.includes(release.active);
+    const installLabel = version && version === release?.terminalVersion ? '使用终端版本' : upgrade ? '升级'
+      : release?.active ? '切换版本' : '安装';
     return h(React.Fragment, null,
       error ? Note({ tone: 'danger', role: 'alert' }, error) : null,
       !getStatus || status?.supported === false ? Note(null, '当前 Host 尚未配置 KSXC。') : null,
@@ -133,11 +137,11 @@ export function createKsxcSettings({ React, hostRemote, window }) {
         Button({ disabled: busy, onClick: () => apply(() => readStatus()) }, '重新读取')) : null,
       release && release.catalogError ? Note({ tone: 'warn', role: 'status' }, CATALOG_ERRORS[release.catalogError] || '无法读取 KSXC 的可用版本，请稍后重试。') : null,
       release ? Row({ title: '桌面版本',
-        desc: installing ? installProgressText(progress, version) : release.active ? `当前 ${release.active} · ${release.ready ? '已启用' : '暂不可运行'}` : '尚未安装',
+        desc: installing ? installProgressText(progress, version) : release.active ? `当前 ${release.active}${usingTerminal ? ' · 来自终端' : ''} · ${release.ready ? '已启用' : '暂不可运行'}` : '尚未安装',
         footer: installing ? Progress({ label: 'KSXC 安装进度', indeterminate: progress.phase !== 'download' || !progress.totalBytes,
           value: progress.phase === 'download' ? progress.receivedBytes : 1, max: progress.phase === 'download' ? progress.totalBytes || 1 : 1 }) : null },
         Select({ value: version, 'aria-label': 'KSXC 版本', onChange: event => setVersion(event.target.value), disabled: busy || !release.versions.length },
-          release.versions.length ? release.versions.map(item => h('option', { value: item, key: item }, item)) : h('option', { value: '' }, '无可用版本')),
+          release.versions.length ? release.versions.map(item => h('option', { value: item, key: item }, item === release.terminalVersion ? item + '（终端）' : item)) : h('option', { value: '' }, '无可用版本')),
         Button({ disabled: busy || !version || (release.active === version && release.ready),
           onClick: () => (hostRemote.ksxcInstallStart ? applyInstall(version) : apply(() => hostRemote.ksxcActivate(version))) },
           installing ? [Spinner({ label: '安装中' }), '安装中'] : installLabel),
@@ -155,7 +159,9 @@ export function createKsxcSettings({ React, hostRemote, window }) {
             rel: 'noopener noreferrer', onClick: () => setAuthorizationOpened(true) },
           h('span', { 'aria-hidden': true }, '↗'), authorizationOpened ? '重新打开授权页' : '打开授权页'),
           Button({ variant: 'ghost', onClick: () => { setError(''); setPending(null); } }, '取消'))) })
-        : connection ? Row({ title: '企业账号', desc: connection.connected ? [connection.account, connection.companyCode].filter(Boolean).join(' · ') : '尚未连接' },
+        : connection ? Row({ title: '企业账号', desc: connection.connected ? [connection.account, connection.companyCode, connection.source === 'terminal' && '来自终端'].filter(Boolean).join(' · ') : '尚未连接' },
+          !managed && connection.terminalAvailable && hostRemote.ksxcUseTerminal
+            ? Button({ disabled: busy, onClick: () => apply(hostRemote.ksxcUseTerminal) }, '使用终端账号') : null,
           Button({ disabled: busy, onClick: () => apply(login, { login: true }) }, connection.connected ? '切换 WPS 账号' : '用 WPS 登录'),
           connection.connected ? Button({ disabled: busy, onClick: () => apply(disconnectAccount, { disconnect: true }) }, '断开') : null) : null);
   }

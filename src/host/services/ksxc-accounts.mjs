@@ -8,7 +8,7 @@ const unavailable = () => new KsxcRuntimeError('KSXC_AUTH_SERVICE_UNAVAILABLE', 
 const expired = () => new KsxcRuntimeError('KSXC_LOGIN_EXPIRED', '此次 WPS 授权已结束，请重新发起。');
 const validToken = value => typeof value === 'string' && value.length <= 8192 && /^[^\s\x00-\x1f\x7f]+$/.test(value);
 
-export function createKsxcAccounts({ credentials, companyConfig, gateway, fetchImpl = fetch, now = Date.now }) {
+export function createKsxcAccounts({ credentials, companyConfig, gateway, terminal, desktopUser, fetchImpl = fetch, now = Date.now }) {
   const attempts = new Map();
   const mutations = new Map();
   const keyFor = userId => {
@@ -41,17 +41,39 @@ export function createKsxcAccounts({ credentials, companyConfig, gateway, fetchI
     if (attempt) clearTimeout(attempt.timer);
     attempts.delete(key);
   }
+  const canReuse = key => terminal && key === keyFor(desktopUser);
   async function read(key) {
     const record = await credentials.readRecord(key);
     const data = record?.kind === 'grant' ? record.payload : null;
+    if (canReuse(key)) {
+      if (data?.source === 'disconnected') return null;
+      // An explicit account switch wins over automatic terminal discovery.
+      if (data?.source !== 'wps') {
+        const linked = await terminal.read();
+        if (linked) return linked;
+      }
+    }
     return data?.companyCode === companyConfig.code && typeof data.accountId === 'string' && validToken(data.token) ? data : null;
   }
   async function view(key) {
     const data = await read(key);
-    return data ? { connected: true, companyCode: data.companyCode, account: data.displayName } : { connected: false };
+    if (data?.source === 'terminal') return { connected: true, companyCode: data.companyCode, account: data.displayName, source: 'terminal' };
+    const state = data ? { connected: true, companyCode: data.companyCode, account: data.displayName } : { connected: false };
+    if (canReuse(key) && await terminal.available()) state.terminalAvailable = true;
+    return state;
   }
   return {
     status: ({ userId }) => view(keyFor(userId)),
+    async useTerminal({ userId }) {
+      const key = keyFor(userId);
+      if (!canReuse(key)) throw connectionRequired();
+      clear(key);
+      return mutate(key, async () => {
+        if (!await terminal.read()) throw connectionRequired();
+        await credentials.deleteRecord(key);
+        return view(key);
+      });
+    },
     async begin({ userId }) {
       const key = keyFor(userId);
       clear(key);
@@ -91,7 +113,7 @@ export function createKsxcAccounts({ credentials, companyConfig, gateway, fetchI
           throw new KsxcRuntimeError('KSXC_LOGIN_IDENTITY_INVALID', 'WPS 授权未返回有效的 KSXC 企业账号。');
         }
         const record = {
-          accountId: String(userInfo.id), companyCode: companyConfig.code,
+          source: 'wps', accountId: String(userInfo.id), companyCode: companyConfig.code,
           displayName: String(userInfo.userName || userInfo.id).slice(0, 100), token: sk,
         };
         return mutate(key, async () => {
@@ -112,7 +134,9 @@ export function createKsxcAccounts({ credentials, companyConfig, gateway, fetchI
       const key = keyFor(userId);
       clear(key);
       return mutate(key, async () => {
-        await credentials.deleteRecord(key);
+        // Remember the opt-out across restarts without signing the terminal out.
+        if (canReuse(key)) await credentials.modifyRecord(key, async () => ({ kind: 'grant', payload: { source: 'disconnected' } }));
+        else await credentials.deleteRecord(key);
         return { connected: false };
       });
     },

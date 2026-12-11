@@ -145,6 +145,8 @@ Studio 从进程环境读取 164 个变量名：其中 11 个是直接 `process.
 | `KSADK_SKILL_ARTIFACT_PROJECT` | 平台注入 | `src/providers/studio-skill-runtime-files.mjs` | — |
 | `PATH` | 可配置 | `src/bundle-host.mjs` | — |
 | `ROUTEMIND_GATEWAY_URL` | 可配置 | `src/host/bootstrap.mjs` | — |
+| `USERPROFILE` | 可配置 | `src/host/services/ksxc-terminal.mjs` | — |
+| `HOME` | 可配置 | `src/host/services/ksxc-terminal.mjs` | — |
 | `ROUTEMIND_TOKEN` | 禁止修改 | `src/host/services/routemind-models.mjs` | — |
 | `STUDIO_DOWNLOAD_PROD_KS3_BUCKET` | 平台注入 | `src/ks3-release-store.mjs` | — |
 | `DOWNLOAD_PROD_KS3_BUCKET` | 平台注入 | `src/ks3-release-store.mjs` | — |
@@ -167,10 +169,8 @@ Studio 从进程环境读取 164 个变量名：其中 11 个是直接 `process.
 | `LANG` | 可配置 | `src/providers/ksxc-runtime.mjs` | — |
 | `LC_ALL` | 可配置 | `src/providers/ksxc-runtime.mjs` | — |
 | `NODE_EXTRA_CA_CERTS` | 可配置 | `src/providers/studio-e2b-command-store.mjs` | — |
-| `HOME` | 可配置 | `src/providers/studio-local-command/local-output-policy.mjs` | — |
 | `USER` | 可配置 | `src/providers/studio-local-command/local-output-policy.mjs` | — |
 | `LOGNAME` | 可配置 | `src/providers/studio-local-command/local-output-policy.mjs` | — |
-| `USERPROFILE` | 可配置 | `src/providers/studio-local-command/local-output-policy.mjs` | — |
 | `AGENTENGINE_INNER_KOP_URL` | 平台注入 | `src/host/bootstrap.mjs` | — |
 | `AGENTENGINE_INNER_IAM_URL` | 平台注入 | `src/host/bootstrap.mjs` | — |
 | `AGENTENGINE_MANIFEST_PATH` | 平台注入 | `src/host/bootstrap.mjs` | — |

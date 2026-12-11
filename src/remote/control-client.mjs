@@ -486,6 +486,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         ksxcActivate: version => studioBridgeOperation('ksxc/activate', { version }),
         ksxcEnable: enabled => studioBridgeOperation('ksxc/enable', { enabled }),
         ksxcRollback: () => studioBridgeOperation('ksxc/rollback', {}),
+        ksxcUseTerminal: () => studioBridgeOperation('ksxc/login', { source: 'terminal' }),
         ksxcLogin: () => studioBridgeOperation('ksxc/login', {}),
         ksxcLoginResult: (id, signal) => studioBridgeOperation('ksxc/login-result', { id }, signal),
         ksxcLoginCancel: id => studioBridgeOperation('ksxc/login-cancel', { id }),

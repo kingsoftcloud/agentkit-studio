@@ -58,7 +58,11 @@ The check is `canCreate` from `starHarnessStatus()` (`creatableRuntime` in `src/
 
 ### KSXC desktop releases and accounts
 
-Open KSXC in Studio Settings to select, install, and enable an approved release. Studio verifies the archive digest and App Server handshake before switching versions. Connect the enterprise account with WPS to select a model. The Agent stores a preference and the Host checks the current caller's catalog for each run. Managed deployment uses a KSXC release published for the target environment.
+Open **Settings → KSXC** to see where the desktop program and enterprise account come from. Studio can run the official terminal installation in place after verifying the executable, supporting files and App Server handshake. It keeps a newer Studio installation active. Select a newer version and choose **Upgrade** to install it in Studio while leaving your terminal installation intact. You can switch back while the previous version is available. To verify an unfamiliar terminal release, select the matching version for installation. If the files match the verified download, Studio keeps only the verification record.
+
+Studio can use an existing terminal login after confirming the account with the same enterprise gateway. You can sign in with a different WPS account or switch back to the terminal account. Disconnecting in Studio leaves the terminal signed in and prevents automatic reconnection.
+
+Managed deployments use the target environment's published image and cloud credentials. Local terminal credentials stay on your device.
 
 ## Capability matrix
 
