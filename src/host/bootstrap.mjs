@@ -281,7 +281,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   // The provider is selected by the preset-scoped listener and delegates the
   // assembled turn to the local Harness or AgentEngine cloud stream.
   const { createDshRuntimeAdapter, routeDshRuntime: routeRuntime } = await import('../providers/dsh-runtime.mjs');
-  const { LlmAdapter } = await importHostModule('@deepseek-ai/dsh-llm', hostAnchor);
+  const { LlmAdapter, resolveImageAttachmentAccess } = await importHostModule('@deepseek-ai/dsh-llm', hostAnchor);
   // Codex is a native App Server runtime, not another gateway model. Keep its
   // optional child-process boundary lazy so Studio can still load on hosts
   // without a Codex binary and report CODEX_PROVIDER_UNAVAILABLE only when a
@@ -548,7 +548,10 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     );
     llmCtx.effect(() => llmCtx.llm.registerAdapter([CODEX_PROVIDER], createCodexModelAdapter({ catalog: codexModels, runtime: dshRuntimeAdapter })), 'agentkit-studio: Codex model directory');
     if (ksxc) llmCtx.effect(() => llmCtx.llm.registerAdapter(['ksxc'], ksxc.modelAccess
-      ? createKsxcDesktopModelAdapter({ LlmAdapter, modelAccess: ksxc.modelAccess, hostAnchor })
+      ? createKsxcDesktopModelAdapter({ LlmAdapter, modelAccess: ksxc.modelAccess, hostAnchor,
+        resolveAttachments: () => ctx.get('attachments'),
+        resolveImageAccess: (attachments, ref) => resolveImageAttachmentAccess(attachments,
+          hostPath => ctx.get('fs')?.processPathFromHostPath(hostPath), ref) })
       : createKsxcModelAdapter({ adapter: dshRuntimeAdapter, runtime: ksxc.runtime })), 'agentkit-studio: KSXC model route');
     llmCtx.effect(() => llmCtx.llm.registerAdapter([CLOUD_PROVIDER], createDeploymentModelAdapter({
       agents: async () => (await deployments()).agents, runtime: dshRuntimeAdapter, managedDefault: desktopConversation,

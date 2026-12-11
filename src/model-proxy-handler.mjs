@@ -53,7 +53,8 @@ export function upstreamRequestHeaders(profile) {
   return headers;
 }
 
-export function createModelProxyHandler({ models, admit, selectProfile, fetchImpl = hostFetch, codexTools = false, onRequestMetrics, onReasoningFallback = logReasoningFallback, upstreamApi = 'chat-completions', idleTimeoutMs = 120000 }) {
+export function createModelProxyHandler({ models, admit, selectProfile, fetchImpl = hostFetch, codexTools = false, prepareResponsesInput,
+  onRequestMetrics, onReasoningFallback = logReasoningFallback, upstreamApi = 'chat-completions', idleTimeoutMs = 120000 }) {
   if (!['chat-completions', 'responses', 'anthropic-messages'].includes(upstreamApi)) throw new TypeError('Unsupported model proxy API');
   return async (request, response) => {
     const admission = admit(request);
@@ -98,6 +99,7 @@ export function createModelProxyHandler({ models, admit, selectProfile, fetchImp
       // wire forwards items verbatim and would otherwise carry `developer`
       // straight to the gateway.
       normalizeDeveloperRole(body);
+      if (nativeResponses) prepareResponsesInput?.(body.input);
       // History is built upstream of this proxy (DSH's Responses projection,
       // Codex's own replay, the Responses-to-Chat conversion here), and each of
       // them can leave an assistant turn with neither text nor tool calls. No
