@@ -157,9 +157,12 @@ test('frozen cloud model directory is independent of local gateway and Codex cat
 });
 
 test('cloud model directory includes every frozen bound model', async () => {
+  const origin = { id: 'configured', name: 'Configured provider' };
   const adapter = createDeploymentModelAdapter({ agents: async () => ({ list: async () => ({ items: [{ ...agent,
-    deployment: { ...agent.deployment, models: ['frozen-model', 'alternate-model'] } }] }) }), runtime: {} });
-  assert.deepEqual((await adapter.listModels(CLOUD_PROVIDER)).map(item => item.id), ['frozen-model', 'alternate-model']);
+    deployment: { ...agent.deployment, models: ['frozen-model', 'alternate-model'], modelOrigins: { 'alternate-model': origin } } }] }) }), runtime: {} });
+  const listed = await adapter.listModels(CLOUD_PROVIDER);
+  assert.deepEqual(listed.map(item => item.id), ['frozen-model', 'alternate-model']);
+  assert.deepEqual(listed.map(item => item.presentationProvider), [{ id: CLOUD_PROVIDER, name: '云端部署' }, origin]);
 });
 
 test('a verified cloud conversation records its remote execution receipt separately from local execution', async () => {

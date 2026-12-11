@@ -167,7 +167,7 @@ export function createDeploymentModelAdapter({ agents, runtime, managedDefault =
       }
       if (managedDefault) entries.set(MANAGED_CLOUD_MODEL, null);
       return [...entries].map(([model, origin]) => ({
-        ...metadata(provider, model), ...(origin ? { presentationProvider: origin } : {}),
+        ...metadata(provider, model), presentationProvider: origin ?? this.providerInfo(provider),
       }));
     },
     // A deleted deployment must still render historical messages. Admission and

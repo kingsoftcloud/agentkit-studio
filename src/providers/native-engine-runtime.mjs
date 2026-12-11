@@ -100,8 +100,13 @@ function sessionToolPolicy(policy, sandbox) {
 export function createHarnessServiceModelAdapter(AdapterBase, models, describeModel, canResolveSavedSelection) {
   const catalog = () => new Set(typeof models === 'function' ? models() : typeof models === 'string' ? [models] : models);
   return new class extends AdapterBase {
-    providerInfo(provider) { return { id: provider, name: '来源未标明' }; }
-    async listModels(provider) { return Promise.all([...catalog()].map(model => this.resolveModel(provider, model))); }
+    providerInfo(provider) { return { id: provider, name: '托管 Harness' }; }
+    async listModels(provider) {
+      return Promise.all([...catalog()].map(async model => {
+        const info = await this.resolveModel(provider, model);
+        return { ...info, presentationProvider: info.presentationProvider ?? this.providerInfo(provider) };
+      }));
+    }
     async resolveModel(provider, model) {
       if (!catalog().has(model)) {
         // Managed sessions written by old Studio releases can contain a stale

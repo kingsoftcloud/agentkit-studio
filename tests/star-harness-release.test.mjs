@@ -256,6 +256,7 @@ test('StarOrigin Harness changes automatic model bindings without replacing a le
   const adapter = createHarnessServiceModelAdapter(class {}, catalog, undefined, () => Boolean(catalog().length));
   assert.equal((await adapter.resolveModel('managed', 'Model A')).id, 'Model A');
   assert.deepEqual((await adapter.listModels('managed')).map(model => model.id), ['Model B']);
+  assert.equal((await adapter.listModels('managed'))[0].presentationProvider?.name, '托管 Harness');
   const continued = await restarted.acquire(workspace);
   continued.release();
   assert.deepEqual(events.at(-1), ['start', 'Model B']);

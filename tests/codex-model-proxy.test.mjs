@@ -347,6 +347,7 @@ test('native Responses forward reasoning items exactly as Codex emitted them', a
     { type: 'reasoning', id: 'rs-opaque', summary: [], content: [], encrypted_content: 'opaque' },
     { type: 'reasoning', id: 'rs-null', summary: [{ type: 'summary_text', text: 'Inspect before patching.' }], content: null },
     { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] },
+    { role: 'user', content: 'Keep the native Responses shorthand outside KSXC.' },
   ];
   try {
     const response = await fetch(`${proxy.baseUrl}/responses`, { method: 'POST',

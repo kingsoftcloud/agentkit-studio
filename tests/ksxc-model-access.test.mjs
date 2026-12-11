@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import shippedCompany from '../src/host/services/ksxc-company.json' with { type: 'json' };
 import { createKsxcModelAccess } from '../src/host/services/ksxc-model-access.mjs';
 import { createKsxcRoute } from '../src/host/routes/ksxc.mjs';
 import { createDshRuntimeAdapter, bindDshAgentRoute, routeDshRuntime, setDshRuntimeAdapter } from '../src/providers/dsh-runtime.mjs';
@@ -30,14 +31,22 @@ test('KSXC desktop catalog and Responses attach the grant only at the configured
   assert.equal(calls.length, 0);
   connection = { accountId: 'first', token: randomUUID() };
   const firstToken = connection.token;
-  assert.deepEqual(await modelAccess.list(), [{ id: 'team/fixture', name: 'Fixture Model', provider: 'ksxc', contextWindow: 512000 }]);
+  assert.deepEqual(await modelAccess.list(), [{ id: 'team/fixture', name: 'Fixture Model', provider: 'ksxc', input: ['text'], contextWindow: 512000 }]);
   await assert.rejects(modelAccess.profile('hidden'), { code: 'KSXC_MODEL_FORBIDDEN' });
   const profile = await modelAccess.profile('team/fixture');
   assert.equal(profile.protocol, 'openai-responses');
   assert.equal(profile.contextWindow, 512000);
   assert.ok(!JSON.stringify(profile).includes(firstToken));
-  const input = [{ type: 'function_call', name: 'read_file', call_id: 'read-1', arguments: '{}' },
-    { type: 'function_call_output', call_id: 'read-1', output: 'read-result' }];
+  const input = [
+    { role: 'system', content: 'Instructions' },
+    { role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
+    { type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'Hello!' }] },
+    { type: 'reasoning', id: 'rs_1', summary: [], encrypted_content: 'opaque' },
+    { type: 'function_call', name: 'read_file', call_id: 'read-1', arguments: '{}' },
+    { type: 'function_call_output', call_id: 'read-1', output: 'read-result' },
+    { role: 'user', content: [{ type: 'input_text', text: 'Read this' }, { type: 'input_image', image_url: 'data:image/png;base64,AA==' }] },
+    { role: 'user', content: '[model changed]' },
+  ];
   const send = (apiKey = profile.apiKey, headers = {}) => fetch(profile.baseUrl + '/responses', {
     method: 'POST', headers: { Authorization: 'Bearer ' + apiKey, ...headers },
     body: JSON.stringify({ model: 'different-model', input, stream: true }),
@@ -57,12 +66,31 @@ test('KSXC desktop catalog and Responses attach the grant only at the configured
     assert.equal(options.headers['X-KSC-COMPANY-CODE'], companyConfig.code);
     assert.match(options.headers['X-KSC-REQUEST-ID'], /^[a-f0-9-]{36}$/);
   }
-  assert.deepEqual(JSON.parse(inference.options.body), { model: 'team/fixture', input, stream: true });
+  assert.deepEqual(JSON.parse(inference.options.body), { model: 'team/fixture',
+    input: input.map(item => item.role ? { type: 'message', ...item } : item), stream: true });
   connection = { accountId: 'second', token: randomUUID() };
   assert.equal((await send()).status, 403);
   connection = null;
   assert.equal((await send()).status, 401);
   assert.equal(calls.filter(call => call.url.endsWith('/responses')).length, 1);
+});
+
+test('KSXC vision follows the visible catalog, with a scoped correction for the shipped kscc route', async t => {
+  const account = { accountId: 'fixture', token: randomUUID() };
+  const catalog = [
+    { model: 'kscc', isMultimodal: 0, maxTokens: 512000 },
+    { model: 'vision', isMultimodal: 1 }, { model: 'photo', input_modalities: ['text', 'image'] },
+    { model: 'text', isMultimodal: '0' }, { model: 'text', hidden: true, isMultimodal: 1 },
+  ];
+  for (const config of [shippedCompany, { ...shippedCompany, code: 'other' }, { ...shippedCompany, baseUrl: companyConfig.baseUrl }]) {
+    const access = createKsxcModelAccess({ companyConfig: config, connection: async () => account,
+      fetchImpl: async () => Response.json({ code: 200, data: catalog }) });
+    t.after(() => access.close());
+    const expected = config === shippedCompany ? ['kscc', 'vision', 'photo'] : ['vision', 'photo'];
+    assert.deepEqual((await access.list()).filter(m => m.input?.includes('image')).map(m => m.id), expected);
+    assert.equal((await access.model('kscc')).contextWindow, 512000);
+    assert.deepEqual((await access.profile('kscc')).input, config === shippedCompany ? ['text', 'image'] : ['text']);
+  }
 });
 
 test('KSXC login and disconnect refresh the existing KSXC model group', async () => {

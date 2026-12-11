@@ -124,6 +124,7 @@ test('a fresh desktop advertises the Server-owned model used to open an API-mana
   assert.deepEqual(selection, { provider: CLOUD_PROVIDER, model: MANAGED_CLOUD_MODEL });
   const adapter = createDeploymentModelAdapter({ agents: async () => ({ list: async () => ({ items: [] }) }), runtime: {}, managedDefault: true });
   assert.deepEqual((await adapter.listModels(selection.provider)).map(model => model.id), [selection.model]);
+  assert.equal((await adapter.listModels(selection.provider))[0].presentationProvider?.name, '云端部署');
 });
 
 test('plain text, successful tool turns, and failed authorization share one trace per DSH turn', async t => {
