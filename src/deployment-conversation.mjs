@@ -22,7 +22,7 @@ export function createDeploymentHarnessView({ agents, fetchImpl }) {
 export function createDeploymentConversation({ agents, fetchImpl = fetch, observability, permissionModeFor }) {
   return async function* stream(options) {
     const studioTurn = options.studioTurn;
-    const { agent, endpoint, token, capabilities, allowedPermissionModes = [], executionModeSwitching, managedIdentity } = await (await agents()).connect(options.agentId);
+    const { agent, endpoint, token, capabilities, allowedPermissionModes = [], executionModeSwitching, managedIdentity, signedClient } = await (await agents()).connect(options.agentId, { conversation: true, signal: options.signal });
     if ((options.cloudVersionId || 'initial') !== (agent.deployment.versionId || 'initial')) {
       throw portableError('DEPLOYMENT_SESSION_VERSION_CHANGED', '云端 Agent 已升级或回滚，请开启新会话使用当前版本；此会话历史仍保留');
     }
@@ -65,7 +65,8 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
           ? identity?.agentId === managedIdentity.agentId && identity.versionId === managedIdentity.versionId
             && identity.manifestSha256 === managedIdentity.manifestSha256
           : identity?.agentId === agent.deployment.agentId && identity.buildId === agent.deployment.buildId;
-        if (!identityMatches || !/^resp_[a-f0-9]{32}_[a-f0-9]{32}_[a-f0-9]{32}$/.test(current.id || '')
+        if (!identityMatches || (signedClient && current.session_id !== request.session_id)
+          || !/^resp_[a-f0-9]{32}_[a-f0-9]{32}_[a-f0-9]{32}$/.test(current.id || '')
           || (responseId && current.id !== responseId) || (current.model && current.model !== request.model)) {
           throw portableError('DEPLOYMENT_RESPONSE_MISMATCH', '云端响应与当前 Agent 冻结版本不匹配');
         }
@@ -107,7 +108,13 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
     };
     try {
       studioTurn?.stage('dispatch');
-      response = await fetchImpl(`${endpoint}/v1/responses`, { method: 'POST', headers, body: JSON.stringify(request), redirect: 'error', signal: options.signal });
+      response = signedClient
+        ? await signedClient.streamAction('RunAgent', {
+          AgentId: options.agentId, SessionId: request.session_id, InvocationId: request.request_id,
+          ApiFormat: 'responses', Stream: true, Model: selected, ResponsesInput: request.input,
+          ...(permissionMode ? { Metadata: { agentengine: { permission_mode: permissionMode } } } : {}),
+        }, { signal: options.signal })
+        : await fetchImpl(`${endpoint}/v1/responses`, { method: 'POST', headers, body: JSON.stringify(request), redirect: 'error', signal: options.signal });
       studioTurn?.request({ requestId: traceIdentifier(response.headers.get('x-request-id')) });
       if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream')) {
         if ([401, 403].includes(response.status)) studioTurn?.stage('authorization');
@@ -123,6 +130,10 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
       if (error?.code) throw error;
       throw portableError('DEPLOYMENT_CONNECTION_FAILED', '云端对话连接失败，请检查网络和运行状态');
     } finally {
+      if (signedClient && !complete && (response || options.signal?.aborted)) {
+        await signedClient.action('CancelRun', { AgentId: options.agentId, SessionId: request.session_id,
+          InvocationId: request.request_id }, { signal: AbortSignal.timeout(5000) }).catch(() => {});
+      }
       toolRecorder.close();
       if (verified) await (studioTurn || observability)?.syncTrace({ traceId: `cloud_${sha256(JSON.stringify([options.agentId, responseId]))}`, sessionId: options.sessionId,
         agentId: options.agentId, agentName: agent.metadata?.name, executionLocation: 'cloud', status, startedAt,
@@ -133,7 +144,7 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
           environment: agent.deployment.environment, region: agent.deployment.region } }).catch(() => {});
       if (!complete) {
         await response?.body?.cancel().catch(() => {});
-        if (responseId) await fetchImpl(`${endpoint}/v1/responses/${responseId}/cancel`, { method: 'POST', headers,
+        if (!signedClient && responseId) await fetchImpl(`${endpoint}/v1/responses/${responseId}/cancel`, { method: 'POST', headers,
           redirect: 'error', signal: AbortSignal.timeout(5000) }).then(reply => reply.body?.cancel()).catch(() => {});
       }
     }

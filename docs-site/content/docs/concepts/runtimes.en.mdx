@@ -64,7 +64,9 @@ Studio can use an existing terminal login after confirming the account with the 
 
 Managed deployments use the target environment's published image and cloud credentials. Local terminal credentials stay on your device.
 
-You can attach images when using kscc locally. Managed KSXC 1.10.1 supports text and tool calls. Image input is currently unavailable for managed KSXC.
+You can attach images when using kscc locally. Cloud image input requires compatible versions of Studio, the managed KSXC image, and the server. Older images support only text and tool calls even when they include KSXC 1.10.1. Updating the desktop app leaves existing deployments on their original images.
+
+Cloud KSXC sends the current turn’s images to the enterprise model gateway for description. The model answers using those descriptions and your question. Each turn accepts up to eight inline PNG, JPEG, WebP, or GIF images with a combined encoded size of 6 MiB. Remote image URLs are unsupported.
 
 ## Capability matrix
 

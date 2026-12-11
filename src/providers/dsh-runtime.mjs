@@ -25,7 +25,7 @@ import { createStudioWebTools } from './studio-public-web.mjs';
 import { createUserQuestionTool } from './user-question-tool.mjs';
 import { hasManagedApprovalRun, hasManagedRun, requestManagedApproval } from '../managed-runtime-approval.mjs';
 import { ksxcChatFailure } from '../ksxc-auth-env.mjs';
-import { cloudRouteUnavailable, MANAGED_CLOUD_MODEL, traceIdentifier } from '../cloud-chat-contract.mjs';
+import { cloudRouteUnavailable, MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL, traceIdentifier } from '../cloud-chat-contract.mjs';
 const ROUTE = 'agentkit-studio';
 /**
  * Agent preset scopes dispatch `agent/request` before the root Agent loop
@@ -501,7 +501,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
     },
     async *stream(options = {}) {
       const routed = resolveRuntimeBridge(bridge).getRoute(options.sessionId);
-      if (options.model === MANAGED_CLOUD_MODEL && !routed) throw cloudRouteUnavailable();
+      if ([MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL].includes(options.model) && !routed) throw cloudRouteUnavailable();
       if (options.provider === CODEX_PROVIDER && !routed && !options.studioRuntime) throw Object.assign(new Error('请先绑定 Codex Agent，再选择 Codex 模型。'), { code: 'CODEX_AGENT_REQUIRED' });
       const model = String(options.model || '');
       const separator = model.indexOf(':');
@@ -535,9 +535,10 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           userId: runtime === 'ksxc' ? userId : String(options.userId || options.metadata?.userId || options.user?.id || 'studio-anonymous'),
           runnerType: isProcessRuntimeType(runtime) ? runtime : 'dsh-native',
         });
-        // The independent engine owns its previous image-bearing turns. Resolve
-        // only the current attachment receipts for its next Run.
-        const history = await gatewayHistory(runtime === 'native-engine' ? [user] : options.messages,
+        // Both engines own their prior turns. Keep messages for text context
+        // while resolving attachment bytes only for the current user turn.
+        const currentOnly = runtime === 'native-engine' || runtime === 'ksxc';
+        const history = await gatewayHistory(currentOnly ? [user] : options.messages,
           { attachments, signal: options.signal, includeNotices: nativeTools });
         const content = [...history].reverse().find(message => message.role === 'user')?.content || input;
         if (isProcessRuntimeType(runtime)) {
@@ -797,7 +798,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
         }
         return;
       }
-      if (hasImage) throw Object.assign(new Error('当前云端 Agent 镜像尚不支持图片输入，请使用本地 Agent'), { code: 'CLOUD_IMAGE_INPUT_UNAVAILABLE' });
+      if (hasImage && runtime !== 'ksxc') throw Object.assign(new Error('当前云端 Agent 镜像尚不支持图片输入，请使用本地 Agent'), { code: 'CLOUD_IMAGE_INPUT_UNAVAILABLE' });
       // Studio deployment receipts have a separate endpoint/provenance
       // contract. API-created ManagedRuntime agents use the authenticated
       // AgentEngine RunAgent Action through `cloudClient` below.
@@ -818,6 +819,14 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       // Legacy cloud runtimes need Studio to materialize bound resources.
       // Managed DSH resolves its own bindings and accepts only the user turn.
       let cloudMessages = [{ role: 'user', content: input }];
+      if (hasImage) {
+        // The cloud Session already owns prior turns. Resolve only the current
+        // durable receipts and never put image bytes into a prompt string.
+        const [message] = await gatewayHistory([user], { attachments, signal: options.signal });
+        cloudMessages = [{ role: 'user', content: message.content.flatMap(part =>
+          part.type === 'image_url' ? [{ type: 'input_image', image_url: part.image_url.url }]
+            : part.text.trim() ? [{ type: 'input_text', text: part.text }] : []) }];
+      }
       let cloudRecord = toolAgent && typeof toolAgent === 'object'
         ? toolAgent : { id: agentId };
       let preparedCloudResources = null;
@@ -884,12 +893,12 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
         const upstream = await cloudClient.streamAction('RunAgent', {
           AgentId: agentId,
           SessionId: sessionId,
-          Messages: cloudMessages,
+          ...(hasImage ? { ResponsesInput: cloudMessages } : { Messages: cloudMessages }),
           Stream: true,
           ApiFormat: 'responses',
           InvocationId: invocationId,
           ...(businessUserId ? { UserId: businessUserId } : {}),
-          ...(runtime === 'ksxc' && options.studioSelectedModel && options.studioSelectedModel !== MANAGED_CLOUD_MODEL && options.provider === 'agentkit-studio-cloud'
+          ...(runtime === 'ksxc' && options.studioSelectedModel && ![MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL].includes(options.studioSelectedModel) && options.provider === 'agentkit-studio-cloud'
             ? { Model: options.studioSelectedModel } : {}),
         }, { signal: options.signal, requestId });
         streamOpened = true;

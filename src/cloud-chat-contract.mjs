@@ -1,4 +1,5 @@
 export const TURN_EXECUTION_EVENT = 'agentkit/turn-execution';
+export const MANAGED_KSXC_MODEL = 'agentengine-ksxc-default';
 export const MANAGED_CLOUD_MODEL = 'agentengine-runtime-default';
 
 export function cloudAgentIdFromSessionPreset(presetId) {
@@ -25,4 +26,20 @@ export const failureStageLabels = Object.freeze({
 
 export function normalizeFailureStage(value) {
   return typeof value === 'string' && Object.hasOwn(failureStageLabels, value) ? value : undefined;
+}
+
+export const cloudChatError = (code, message, failureStage, requestId) =>
+  Object.assign(new Error(message), { code, failureStage, requestId: traceIdentifier(requestId) });
+
+export function verifyCloudChatBootstrap(result, agentId) {
+  const info = result?.data;
+  if (info?.Agent?.AgentId !== agentId || typeof info.AuthorizationScopeKey !== 'string' || !info.AuthorizationScopeKey.trim()) {
+    throw cloudChatError('CLOUD_CHAT_IDENTITY_UNVERIFIED', '云端返回的 Agent 或当前身份范围无法核验。', 'authorization', result?.requestId);
+  }
+  if (info.Stream !== true || !Array.isArray(info.ApiFormats) || !info.ApiFormats.includes('responses')
+    || !Array.isArray(info.Modules) || !info.Modules.includes('Chat')
+    || info.SharePermissions?.Interactive === false || info.Capabilities?.HostedChat?.Enabled === false) {
+    throw cloudChatError('CLOUD_CHAT_UNAVAILABLE', '当前云端 Agent 未开放可用的流式对话。', 'routing', result?.requestId);
+  }
+  return info;
 }

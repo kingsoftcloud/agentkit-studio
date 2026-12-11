@@ -65,7 +65,8 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
   const scope = managed ? JSON.stringify([managedIdentity.versionId, managedIdentity.manifestSha256]) : buildId;
   const tokenHash = hash(token);
   const ksxc = managedIdentity?.runtimeName === 'ksxc';
-  const responses = createRuntimeResponsesContract({ agentId, buildId, definitionId: managedIdentity?.manifestSha256, versionId: managedIdentity?.versionId, token, model, models, dynamicModels: ksxc, allowImages });
+  const acceptImages = allowImages || ksxc;
+  const responses = createRuntimeResponsesContract({ agentId, buildId, definitionId: managedIdentity?.manifestSha256, versionId: managedIdentity?.versionId, token, model, models, dynamicModels: ksxc, allowImages: acceptImages });
   const active = new Map();
   platformActions?.setRunControl({ cancelRun: (runId, sessionId, principalDigest) => {
     const target = active.get(runId);
@@ -155,7 +156,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       if (isResponses && req.headers['last-event-id']) throw fail('RESPONSES_STREAM_REPLAY_UNSUPPORTED');
       if (!String(req.headers['content-type'] || '').startsWith('application/json')) throw fail('RUNTIME_JSON_REQUIRED', 415);
       const chunks = []; let bytes = 0;
-      const bodyLimit = allowImages && isResponses ? 8 * 1024 * 1024 : 256 * 1024;
+      const bodyLimit = acceptImages && isResponses ? 8 * 1024 * 1024 : 256 * 1024;
       for await (const chunk of req.iterator({ destroyOnReturn: false })) {
         bytes += chunk.length;
         if (bytes > bodyLimit) { req.resume(); throw fail('RUNTIME_INPUT_TOO_LARGE', 413); }
@@ -183,6 +184,14 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
         || typeof input.input !== 'string' || !input.input.trim() || typeof input.requestId !== 'string' || !identity(input.requestId)
         || (input.sessionId !== undefined && (typeof input.sessionId !== 'string' || !identity(input.sessionId)))
         || (input.stream !== undefined && typeof input.stream !== 'boolean'))) throw fail('RUNTIME_INPUT_INVALID');
+      if (ksxc && bytes > 256 * 1024) {
+        // The larger budget is only for inline bytes, not arbitrary text or
+        // additional fields. Account for the original JSON framing as well.
+        const parts = Array.isArray(input?.input) && input.input.length === 1 && input.input[0]?.content;
+        const encoded = Array.isArray(parts) ? parts.reduce((sum, part) => sum + (part?.type === 'input_image'
+          && typeof part.image_url === 'string' ? part.image_url.length : 0), 0) : 0;
+        if (bytes - encoded > 256 * 1024) throw fail('RUNTIME_INPUT_TOO_LARGE', 413);
+      }
       if (isResponses) {
         if (isHostedRun) input = await hosted.responsesInput(input, req.headers);
         else if (platformActions) input = await platformActions.parseResponses(input, req.headers, responses, AbortSignal.timeout(30000),

@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dshPresetId } from '../src/agent-preset-admission.mjs';
-import { MANAGED_CLOUD_MODEL, TURN_EXECUTION_EVENT } from '../src/cloud-chat-contract.mjs';
+import { MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL, TURN_EXECUTION_EVENT } from '../src/cloud-chat-contract.mjs';
 import { CLOUD_PROVIDER, createDeploymentModelAdapter } from '../src/deployment-agents.mjs';
 import { createDshRuntimeAdapter, routeDshRuntime } from '../src/providers/dsh-runtime.mjs';
 import { createRuntimeBridge } from '../src/host/runtime-bridge.mjs';
@@ -69,6 +69,15 @@ test('restored cloud sessions verify the authenticated chat capability and curre
   assert.equal(requests.length, 2);
   plugins = [route];
   denial = null;
+  route.config.runtime = 'ksxc';
+  const image = { role: 'user', source: { kind: 'user', rpcId: 'latest' }, content: [{ type: 'image' }] };
+  const turn = messages => readiness.beforeStep({ agent, signal: new AbortController().signal, messages }, () => 'ran');
+  info.Models = [{ id: 'kscc' }];
+  await assert.rejects(turn([image]), { code: 'CLOUD_IMAGE_INPUT_UNAVAILABLE' });
+  assert.equal(failures.at(-1)[2], 'latest');
+  assert.equal(await turn([image, { role: 'user', content: 'continue' }]), 'ran');
+  info.Models[0].inputModalities = ['text', 'image'];
+  assert.equal(await turn([image]), 'ran');
   info = { ...info, SharePermissions: { Interactive: false } };
   await assert.rejects(readiness.forSession(session.id, signal), { code: 'CLOUD_CHAT_UNAVAILABLE', requestId: 'request-bootstrap' });
   info = { ...info, Agent: { AgentId: 'ar-other' } };
@@ -123,8 +132,28 @@ test('a fresh desktop advertises the Server-owned model used to open an API-mana
     deployment: { Model: 'older-server-projection' } });
   assert.deepEqual(selection, { provider: CLOUD_PROVIDER, model: MANAGED_CLOUD_MODEL });
   const adapter = createDeploymentModelAdapter({ agents: async () => ({ list: async () => ({ items: [] }) }), runtime: {}, managedDefault: true });
-  assert.deepEqual((await adapter.listModels(selection.provider)).map(model => model.id), [selection.model]);
-  assert.equal((await adapter.listModels(selection.provider))[0].presentationProvider?.name, '云端部署');
+  const ksxc = await choose({ metadata: { local: false }, managedRuntime: true, spec: { runtime: { type: 'ksxc' } } });
+  assert.deepEqual(ksxc, { provider: CLOUD_PROVIDER, model: MANAGED_KSXC_MODEL });
+  const rows = await adapter.listModels(selection.provider);
+  assert.deepEqual(rows.map(model => model.id), [selection.model, ksxc.model]);
+  assert.equal(rows[0].presentationProvider?.name, '云端部署');
+  assert.deepEqual(rows.map(row => row.inputModalities), [['text'], ['text', 'image']]);
+  assert.deepEqual((await adapter.resolveModel(ksxc.provider, ksxc.model)).inputModalities, ['text', 'image']);
+});
+
+test('cloud deployment image support follows KSXC receipts without loading bundles on each turn', async () => {
+  let reads = 0;
+  const items = ['ksxc', 'dsh-native'].map(type => ({
+    spec: { runtime: { type } }, deployment: { model: type === 'ksxc' ? 'kscc' : 'other' },
+  }));
+  const adapter = createDeploymentModelAdapter({ runtime: {}, agents: async () => ({ list: async () => { reads++; return { items }; } }) });
+  const inputs = async id => (await adapter.resolveModel(CLOUD_PROVIDER, id)).inputModalities;
+  assert.deepEqual(await inputs('kscc'), ['text', 'image']);
+  assert.deepEqual(await inputs('other'), ['text']);
+  assert.equal(reads, 1);
+  items.shift();
+  await adapter.listModels(CLOUD_PROVIDER);
+  assert.deepEqual(await inputs('kscc'), ['text']);
 });
 
 test('plain text, successful tool turns, and failed authorization share one trace per DSH turn', async t => {
