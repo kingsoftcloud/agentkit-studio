@@ -5,15 +5,11 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 **Read only the part you care about.** Every entry is phrased as "what you will notice"; implementation details stay in code.
 
-## Upcoming desktop nightly
-
-When you first connect a Ksyun model service key that can access DeepSeek V4.1 Flash 1017, new conversations start at **High**. Choose **Low**, **High**, or **Max** from the model menu in the composer. The installer includes a refreshed models.dev catalog so the model editor can show its supported levels offline. Upgrades preserve saved models and keys.
-
 ## Version overview
 
 | Version | Date | In one line | Breaking |
 | --- | --- | --- | --- |
-| [0.0.34](#v0034) | 2026-12-09 | Find template drafts by the Agent ID entered during creation, including after a restart | None |
+| [0.0.34](#v0034) | 2026-12-11 | Reuse terminal KSXC and enterprise sign-in, send images to local kscc, and roll back cloud-only agents | None |
 | [0.0.33](#v0033) | 2026-12-09 | Create, publish and roll back managed agents, resume cloud chats, and reopen details faster | None |
 | [0.0.32](#v0032) | 2026-12-04 | Star Harness can pick up a new message during the current run | None |
 | [0.0.31](#v0031) | 2026-12-04 | Slash commands for finding sessions, switching models and adjusting reasoning effort | None |
@@ -33,9 +29,24 @@ When you first connect a Ksyun model service key that can access DeepSeek V4.1 F
 
 ## v0.0.34
 
-Enter an Agent ID when customizing an expert template. Studio saves it with the local draft and shows it in the directory and detail view. Use the same ID to search and reopen the draft after restarting Studio. Leave the field empty to generate an ID. Drafts with no deployment receipts also appear under Local only when cloud credentials are unavailable.
+### KSXC and model settings
 
-From the cloud detail view of a running managed DSH, Codex or KSXC agent, choose **Generate local draft**. Studio imports the name, description and system prompt from the verified running version and preserves the runtime type. Bind a local model and resources before running the draft.
+- Open **Settings → KSXC** to see which installation and account are active. Studio can reuse a verified terminal installation and a confirmed login for the same enterprise. A newer Studio installation takes precedence. Upgrade to 1.10.1 or switch back within Studio without changing the terminal installation. Disconnecting in Studio leaves the terminal signed in.
+- Switching to kscc in an existing chat now keeps the latest question in context. Local kscc accepts images. Managed KSXC 1.10.1 supports text and tool calls. Image input is unavailable for managed deployments. Terminal credentials stay on your device.
+- Enter a Ksyun model service API key to get started. If the key has access to DeepSeek V4.1 Flash 1017, new connections start at **High**. The bundled models.dev catalog lists **Low**, **High** and **Max** offline. Switch between Chat Completions and Responses with the same key. Upgrades preserve existing providers, models and conversations.
+- Use the native **Models** editor to add providers, fetch and reorder models, and adjust context windows and reasoning levels. Manage deployment access keys separately under **Cloud credentials**. The model picker shows the upstream provider when known and groups other models by cloud deployment or managed Harness.
+
+### Agents and cloud releases
+
+- Search, copy and reopen an expert template draft by the Agent ID you entered, even after a restart. Leave the ID blank to generate one. Drafts that have never been deployed appear under **Local only** even without cloud credentials.
+- Generate a local draft from a running managed DSH, Codex or KSXC agent. Studio keeps its name, description, system prompt, runtime type and cloud association. Rebind models and resources locally. The directory and details open the same editor. Rename drafts, filter by status and select what to delete.
+- Studio checks permissions and the target instance before publishing and asks you to choose when several targets exist. Status follows the server. Saved changes are marked as unpublished. Background refresh keeps your current view, and cached details remain readable during brief outages.
+- In **Cloud Agent → Version management**, compare versions across pages and inspect specifications, locations, release IDs and stages. Agents without a local draft can also roll back once Studio verifies the current and target versions. Select an instance in **Cloud runs → Pod logs** to follow the latest 200 lines of standard output.
+
+### Conversations and runs
+
+- The new chat heading follows the selected agent and truncates long names. Completed replies no longer repeat the execution location.
+- Inspect events and attributes for an individual span. Evaluation refresh keeps your page, and late responses no longer reopen dismissed details. Cloud automation explains when a deployment record is missing.
 
 ## v0.0.33
 
