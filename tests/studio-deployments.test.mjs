@@ -664,7 +664,7 @@ for (const deploymentType of ['ManagedRuntime', 'Container']) test(`${deployment
   assert.equal((await f.service.refresh(created.id)).state, 'READY');
 });
 
-test('Studio streams a managed deployment through public Responses with the observed runtime identity', async t => {
+for (const signed of [true, false]) test(`Studio checks managed identity over ${signed ? 'signed RunAgent' : 'direct Responses'}`, async t => {
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime' });
   await f.service.create(f.request);
   await f.settled();
@@ -678,6 +678,7 @@ test('Studio streams a managed deployment through public Responses with the obse
   const requests = [], traces = [];
   let responseIdentity = identity;
   const fetchImpl = async (url, init) => {
+    assert.equal(signed, false, 'signed conversations must not contact a private runtime URL');
     const { pathname } = new URL(url);
     requests.push(pathname);
     assert.equal(init.headers.Authorization, `Bearer ${f.remote.QuickAccess.ApiKey}`);
@@ -691,17 +692,41 @@ test('Studio streams a managed deployment through public Responses with the obse
     }
     assert.equal(pathname, '/v1/responses');
     assert.equal(init.headers['x-agentkit-permission-mode'], 'workspace-write');
+    return reply(JSON.parse(init.body));
+  };
+  const reply = body => {
     const contract = createRuntimeResponsesContract({ agentId: responseIdentity.agentId, versionId: responseIdentity.versionId,
       definitionId: responseIdentity.manifestSha256, model: 'bound-model', token: 'test-managed-runtime-deployment-token' });
     const events = [];
-    const writer = createRuntimeResponsesStream(contract.parse(JSON.parse(init.body)), (_type, value) => events.push(value));
+    const writer = createRuntimeResponsesStream({ ...contract.parse(body), publicSessionId: body.session_id }, (_type, value) => events.push(value));
     writer.start();
     writer.frame({ kind: 'assistant', value: { type: 'chunk', attemptId: 'first', chunk: { type: 'text-delta', index: 0, text: 'OK' } } });
     writer.frame({ kind: 'assistant', value: { type: 'end', attemptId: 'first', outcome: { kind: 'committed', eventType: 'assistant/message' } } });
     writer.complete({ output: 'OK' });
     return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } });
   };
-  const service = createStudioDeployments({ ...f.options, fetchImpl });
+  const signedClient = {
+    async action(name, payload) {
+      if (name === 'CancelRun') return;
+      assert.equal(name, 'GetAgentUiBootstrap');
+      assert.deepEqual(payload, { AgentId: agentId });
+      requests.push(name);
+      return { data: { Agent: { AgentId: agentId }, AuthorizationScopeKey: 'test-scope',
+        Stream: true, Modules: ['Chat'], ApiFormats: ['responses'], Capabilities: {
+          ExecutionPolicy: { Format: 'agentkit.execution-policy/v1', Modes: ['read-only', 'workspace-write'] },
+        } } };
+    },
+    async streamAction(name, payload) {
+      requests.push(name);
+      assert.equal(name, 'RunAgent');
+      assert.equal(payload.AgentId, agentId);
+      assert.equal(payload.Metadata.agentengine.permission_mode, 'workspace-write');
+      assert.equal(payload.Stream, true);
+      return reply({ input: payload.ResponsesInput, session_id: payload.SessionId, request_id: payload.InvocationId,
+        model: payload.Model, stream: payload.Stream });
+    },
+  };
+  const service = createStudioDeployments({ ...f.options, fetchImpl, serverClientPromise: signed ? Promise.resolve(signedClient) : undefined });
   const stream = createDeploymentConversation({ agents: async () => service.agents, fetchImpl,
     permissionModeFor: async () => 'workspace-write', observability: { syncTrace: async trace => traces.push(trace) } });
   const deltas = [];
@@ -713,7 +738,7 @@ test('Studio streams a managed deployment through public Responses with the obse
   };
   await run();
   assert.equal(deltas.join(''), 'OK');
-  assert.deepEqual(requests, ['/agentengine/api/v1/GetAgentUiBootstrap', '/v1/responses']);
+  assert.deepEqual(requests, signed ? ['GetAgentUiBootstrap', 'RunAgent'] : ['/agentengine/api/v1/GetAgentUiBootstrap', '/v1/responses']);
   assert.equal(traces[0].provenance.runtimeVersionId, versionId);
   for (const mismatched of [{ versionId: 'other-version' }, { manifestSha256: 'f'.repeat(64) }, { agentId: 'ar-other' }]) {
     responseIdentity = { ...identity, ...mismatched };

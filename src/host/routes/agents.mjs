@@ -185,7 +185,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
         if (endpoint === 'agents/execution-policy') {
             const agentId = String(payload?.agentId || '').trim();
             if (!agentId) return { ok: false, error: { code: 'INVALID_AGENT_ID', message: 'AgentId 不能为空', details: {} } };
-            const connection = await (await deployments()).agents.connect(agentId);
+            const connection = await (await deployments()).agents.connect(agentId, { conversation: true, signal });
             return { ok: true, value: { agentId, buildId: connection.agent.deployment.buildId,
                 executionPolicy: connection.executionPolicy || null,
                 allowedPermissionModes: connection.allowedPermissionModes || [],
@@ -200,7 +200,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
             if (!mode) return { ok: false, error: { code: 'CLOUD_EXECUTION_MODE_INVALID', message: '云端执行权限无效', details: {} } };
             if (!cloudExecutionModes) return { ok: false, error: { code: 'CLOUD_EXECUTION_MODE_UNAVAILABLE', message: '云端执行权限尚未启用', details: {} } };
             // Verify ownership and the frozen image declaration before persisting.
-            const connection = await (await deployments()).agents.connect(agentId);
+            const connection = await (await deployments()).agents.connect(agentId, { conversation: true, signal });
             if (connection.executionModeSwitching !== true) return { ok: false, error: { code: 'CLOUD_EXECUTION_MODE_UNSUPPORTED', message: '当前云端镜像尚不支持切换执行权限，请更新实例镜像版本', details: {} } };
             const allowed = connection.allowedPermissionModes || [];
             const clamped = clampExecutionMode(mode, allowed.at(-1));

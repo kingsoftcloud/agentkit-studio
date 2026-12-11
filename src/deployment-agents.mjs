@@ -10,12 +10,12 @@ import { modelPresentationProvider } from './model-reasoning.mjs';
 import { frozenModels } from './frozen-models.mjs';
 import { isStudioRuntimeType } from './runtime-contract.mjs';
 import { DSH_MANIFEST_FORMAT } from './managed-runtime-manifest.mjs';
-import { MANAGED_CLOUD_MODEL } from './cloud-chat-contract.mjs';
+import { MANAGED_CLOUD_MODEL, verifyCloudChatBootstrap } from './cloud-chat-contract.mjs';
 
 const available = new Set(['READY', 'AVAILABLE_UPDATING']);
 export const CLOUD_PROVIDER = 'agentkit-studio-cloud';
 
-async function inspectManagedDeployment({ remote, record, endpoint, token, fetchImpl }) {
+async function inspectManagedDeployment({ remote, record, endpoint, token, fetchImpl, signedClient, signal }) {
   const { plan, cloudAgentId } = record;
   const state = remote.DeploymentState;
   const runtime = remote.Deployment?.RuntimeConfig || remote.RuntimeConfig;
@@ -24,16 +24,22 @@ async function inspectManagedDeployment({ remote, record, endpoint, token, fetch
     || state.ObservedVersionId !== state.DesiredVersionId || runtime?.ManifestFormat !== DSH_MANIFEST_FORMAT
     || !/^[a-f0-9]{64}$/.test(plan.managedManifestSha256 || '') || !receipt) return null;
 
-  // The public bootstrap asks Server to verify the managed Host with its own runtime credential.
-  const response = await fetchImpl(`${endpoint}/agentengine/api/v1/GetAgentUiBootstrap`, {
-    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ AgentId: cloudAgentId }), redirect: 'error', signal: AbortSignal.timeout(10000),
-  });
-  if (!response.ok) { await response.body?.cancel(); return null; }
-  const bootstrap = await response.json().catch(() => null);
-  const data = bootstrap?.Data;
-  if (bootstrap?.Code !== 0 || data?.Agent?.AgentId !== cloudAgentId
-    || !Array.isArray(data.ApiFormats) || !data.ApiFormats.includes('responses')) return null;
+  let data;
+  if (signedClient) {
+    const result = await signedClient.action('GetAgentUiBootstrap', { AgentId: cloudAgentId }, { signal });
+    data = verifyCloudChatBootstrap(result, cloudAgentId);
+  } else {
+    // The public bootstrap asks Server to verify the managed Host with its own runtime credential.
+    const response = await fetchImpl(`${endpoint}/agentengine/api/v1/GetAgentUiBootstrap`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ AgentId: cloudAgentId }), redirect: 'error', signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) { await response.body?.cancel(); return null; }
+    const bootstrap = await response.json().catch(() => null);
+    data = bootstrap?.Data;
+    if (bootstrap?.Code !== 0 || data?.Agent?.AgentId !== cloudAgentId
+      || !Array.isArray(data.ApiFormats) || !data.ApiFormats.includes('responses')) return null;
+  }
   const policy = data.Capabilities?.ExecutionPolicy;
   const allowedPermissionModes = policy?.Format === 'agentkit.execution-policy/v1' && Array.isArray(policy.Modes)
     ? EXECUTION_MODES.filter(mode => policy.Modes.includes(mode)) : [];
@@ -45,7 +51,7 @@ async function inspectManagedDeployment({ remote, record, endpoint, token, fetch
   };
 }
 
-export function createDeploymentAgents({ store, build, portableBundles, configuration, credentialScope, owned, detail, endpointFor, fetchImpl }) {
+export function createDeploymentAgents({ store, build, portableBundles, configuration, credentialScope, owned, detail, endpointFor, fetchImpl, serverClientPromise }) {
   async function records(includeDeleted = false) {
     const { values } = await configuration.resolve();
     const scope = credentialScope(values);
@@ -97,30 +103,36 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
     return project(await getRecord(agentId));
   }
   // Never exposed as a browser RPC: the platform token stays on the Node Host.
-  async function connect(agentId) {
+  async function connect(agentId, { conversation = false, signal } = {}) {
     const record = await getRecord(agentId);
     const agent = await project(record);
     if (!available.has(record.state)) throw portableError('DEPLOYMENT_NOT_READY', '云端部署尚未就绪，请在智能体详情的「部署记录」中刷新状态');
     // A console-side delete leaves this binding stale; take the operator to the
     // recoverable meaning instead of a raw GetAgent 404.
+    const current = currentDeployment(record);
+    // Preproduction runtime endpoints use a private CA. For managed DSH chat
+    // keep both admission and streaming on the authenticated Server transport.
+    const signedChat = conversation && Boolean(serverClientPromise) && current.plan.environment === 'pre-online'
+      && current.plan.deploymentType === 'ManagedRuntime' && current.plan.runtime === 'dsh-native';
     let remote;
-    try { remote = await detail(record); }
+    try { remote = await detail(record, { includeApiKey: !signedChat }); }
     catch (error) {
       if (!cloudAgentGone(error)) throw error;
       await store.update(record.id, { state: 'DELETED', failure: null, lastCheckedAt: new Date().toISOString() });
       throw portableError('DEPLOYMENT_CLOUD_DELETED', CLOUD_AGENT_GONE_FAILURE.message);
     }
     const token = remote.QuickAccess?.ApiKey;
-    const current = currentDeployment(record);
     verifyDeploymentStorage(remote, current);
     if (!['RUNNING', 'UPDATING'].includes(remote.Basic?.Status) || !(remote.Basic?.ReadyReplicas > 0)) throw portableError('DEPLOYMENT_NOT_READY', '云端实例当前不可用，请在智能体详情的「云端 Agent」下查看状态');
-    const endpoint = endpointFor(remote, record);
-    if (!endpoint || typeof token !== 'string' || token.length < 24 || token.includes('*')) throw portableError('DEPLOYMENT_NOT_READY', '云端访问配置尚未就绪');
+    const endpoint = signedChat ? null : endpointFor(remote, record);
+    if (!signedChat && (!endpoint || typeof token !== 'string' || token.length < 24 || token.includes('*'))) throw portableError('DEPLOYMENT_NOT_READY', '云端访问配置尚未就绪');
     const unverified = () => portableError('DEPLOYMENT_NOT_READY', '运行入口尚未确认当前冻结版本，请刷新部署状态后重试');
     if (current.plan.deploymentType === 'ManagedRuntime') {
-      const identity = await inspectManagedDeployment({ remote, record: current, endpoint, token, fetchImpl });
+      const signedClient = signedChat ? await serverClientPromise : null;
+      if (signedChat && !signedClient) throw unverified();
+      const identity = await inspectManagedDeployment({ remote, record: current, endpoint, token, fetchImpl, signedClient, signal });
       if (!identity) throw unverified();
-      return { agent, endpoint, token, ...identity };
+      return { agent, ...(signedChat ? { signedClient } : { endpoint, token }), ...identity };
     }
     const identityRequired = record.activeVersion || current.plan.image.runtimeIdentity === true;
     const identity = identityRequired ? await inspectDeploymentVersion({ fetchImpl, endpoint, token,

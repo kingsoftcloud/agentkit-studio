@@ -1,8 +1,5 @@
-import { cloudAgentIdFromSessionPreset, cloudRouteUnavailable, traceIdentifier } from '../../cloud-chat-contract.mjs';
+import { verifyCloudChatBootstrap, cloudChatError as chatError, cloudAgentIdFromSessionPreset, cloudRouteUnavailable } from '../../cloud-chat-contract.mjs';
 import { dshPresetId } from '../../agent-preset-admission.mjs';
-
-const chatError = (code, message, failureStage, requestId) =>
-  Object.assign(new Error(message), { code, failureStage, requestId: traceIdentifier(requestId) });
 
 export function createCloudChatReadiness({ registry, sessions, sessionQuery, agents, deploymentAgents, serverClient, compatible, restorePreset, onFailure }) {
   const checkedTurns = new WeakSet();
@@ -40,9 +37,12 @@ export function createCloudChatReadiness({ registry, sessions, sessionQuery, age
       // the running identity. KSXC still executes through the RunAgent Action.
       if (linked.spec?.runtime?.type !== 'ksxc') {
         let connection;
-        try { connection = await deployments.connect(agentId); }
+        try { connection = await deployments.connect(agentId, { conversation: true, signal }); }
         catch (error) {
           signal?.throwIfAborted();
+          if (error?.failureStage) throw error;
+          if ([error, error?.cause].some(item => /^(CERT_|ERR_TLS_|UNABLE_TO_(GET|VERIFY)_|SELF_SIGNED_CERT|DEPTH_ZERO_SELF_SIGNED_CERT)/.test(item?.code || '')))
+            throw chatError('DEPLOYMENT_TLS_UNTRUSTED', '云端对话入口的证书校验失败，请检查证书链或联系管理员。', 'routing', error?.requestId);
           const denied = [401, 403].includes(error?.status) || /DENIED|ACCESS|CREDENTIAL|AUTH/.test(error?.code || '');
           throw chatError(error?.code || 'CLOUD_CHAT_CHECK_FAILED',
             denied ? '当前身份无法取得该部署的对话授权，请核对连接和授权。' : '暂时无法连接该云端部署，请检查运行状态。',
@@ -66,15 +66,7 @@ export function createCloudChatReadiness({ registry, sessions, sessionQuery, age
         denied ? '当前云端身份无权使用该 Agent 的对话，请核对登录账号和授权。' : '暂时无法核验云端 Agent 的对话能力，请检查连接后重试。',
         denied ? 'authorization' : 'routing', error?.requestId);
     }
-    const info = result?.data;
-    if (info?.Agent?.AgentId !== agentId || typeof info.AuthorizationScopeKey !== 'string' || !info.AuthorizationScopeKey.trim()) {
-      throw chatError('CLOUD_CHAT_IDENTITY_UNVERIFIED', '云端返回的 Agent 或当前身份范围无法核验。', 'authorization', result?.requestId);
-    }
-    if (info.Stream !== true || !Array.isArray(info.ApiFormats) || !info.ApiFormats.includes('responses')
-      || !Array.isArray(info.Modules) || !info.Modules.includes('Chat')
-      || info.SharePermissions?.Interactive === false || info.Capabilities?.HostedChat?.Enabled === false) {
-      throw chatError('CLOUD_CHAT_UNAVAILABLE', '当前云端 Agent 未开放可用的流式对话。', 'routing', result?.requestId);
-    }
+    verifyCloudChatBootstrap(result, agentId);
     signal?.throwIfAborted();
     return { agentId, presetId };
   }

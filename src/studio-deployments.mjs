@@ -636,7 +636,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
   }
   const rollouts = createDeploymentRollouts({ store, owned, detail, images, assemble, portableBundles, models, adapters, credentials, configuration, env,
     client, operations, fetchImpl, storageFactory, credentialScope, exclusive, failure, endpointFor });
-  const agents = createDeploymentAgents({ store, build, portableBundles, configuration, credentialScope, owned, detail, endpointFor, fetchImpl });
+  const agents = createDeploymentAgents({ store, build, portableBundles, configuration, credentialScope, owned, detail, endpointFor, fetchImpl, serverClientPromise });
   const verification = createDeploymentVerification({ store, owned, detail, agents, client, configuration, fetchImpl });
   async function workbenchScope(resolved) {
     const { values } = resolved ?? await configuration.resolve();
