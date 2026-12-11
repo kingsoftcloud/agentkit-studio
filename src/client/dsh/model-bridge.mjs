@@ -1,14 +1,15 @@
 import { isCredentialRefName } from '../../credential-ref.mjs';
-import { harnessModelEndpoint, normalizeModelEndpoint } from '../../model-endpoint.mjs';
+import { dshGatewayCompatibility, harnessModelEndpoint, isKingsoftModelEndpoint, normalizeModelEndpoint } from '../../model-endpoint.mjs';
 import { admitModelCapabilities } from '../../model-capabilities.mjs';
+import { catalogReasoningMetadata, importedModelReasoning } from '../../model-catalog-reasoning.mjs';
 import { hostSupportsModelDefaults, modelPresentationProvider, providerDisplayName, routeReasoningDefault, studioReasoning } from '../../model-reasoning.mjs';
 import { dshConnectionHeaders, dshConnectionProtocol } from '../../model-profile-contract.mjs';
-import { dshModelRoute } from '../../model-route.mjs';
+import { dshModelRoute, KSYUN_DEFAULT_ROUTE } from '../../model-route.mjs';
 export const MODEL_CREDENTIAL_NAMES = ['AGENTKIT_MODEL_API_KEY', 'OPENAI_API_KEY'];
 
-export const DEFAULT_KSYUN_BASE_URL = 'http://kspmas.ksyun.com/v1';
+export { DEFAULT_KSYUN_BASE_URL } from '../../model-endpoint.mjs';
 
-export const DEFAULT_KSYUN_MODEL = 'deepseek-v4.1-flash';
+export { DEFAULT_KSYUN_MODEL } from '../../model-route.mjs';
 
 export const DSH_MODEL_SETTINGS_NS = 'llm-pi-ai';
 
@@ -44,16 +45,18 @@ export function createModelBridge({ hostRemote }) {
       if (!response?.ok) throw new Error(response?.error?.message || 'DSH 模型配置不可用');
       return response.value;
     };
-    const applyProfiles = async ({ profiles, keys = {} }) => {
+    const applyProfiles = async ({ profiles, keys = {}, initialize = false, discoveredModels }) => {
       const document = await describe();
       const namespace = (document.namespaces || []).find(item => item.ns === DSH_MODEL_SETTINGS_NS);
+      if (initialize && Object.hasOwn(namespace?.user || {}, 'providers')) return;
       // Studio's bundled Host takes each model's own default; a stock Host
       // has only the route-level one.
       const supportsModelDefaults = hostSupportsModelDefaults(namespace);
       const valid = profiles.filter(profile => profile?.enabled !== false && String(profile?.modelName || '').trim())
         .sort((left, right) => Number(right.default === true) - Number(left.default === true));
       if (!valid.length) throw new Error('至少保留一个模型配置');
-      const catalogs = await Promise.all(valid.map(profile => hostRemote.modelCatalog(modelProfileId(profile)).catch(() => null)));
+      const catalogs = discoveredModels ? valid.map(() => ({ items: discoveredModels }))
+        : await Promise.all(valid.map(profile => hostRemote.modelCatalog(modelProfileId(profile)).catch(() => null)));
       checkActive();
       const routes = valid.map((profile, index) => dshModelRoute(profile, index));
       // DSH groups the selector by route, so one connection is one route and
@@ -89,7 +92,7 @@ export function createModelBridge({ hostRemote }) {
           const fallback = { id: memberName, name: memberName, input: member.input || ['text'] };
           const configuredModel = items.find(item => item.id === memberName);
           const capability = admitModelCapabilities({ ...member, input: member.input }, configuredModel || fallback);
-          return { id: memberName, name: memberName, contextWindow: capability.contextWindow,
+          return { id: memberName, name: member.displayName || memberName, contextWindow: capability.contextWindow,
             maxTokens: capability.maxOutputTokens, input: capability.input,
             ...(reasoningEfforts !== undefined ? { reasoningEfforts } : {}),
             // Each model keeps its own default where the Host takes one; a
@@ -99,28 +102,11 @@ export function createModelBridge({ hostRemote }) {
         });
         const reasoning = routeReasoningDefault(members.map(({ profile: member }) => member));
         return { route, modelName, provider, baseUrl, credentialName, operation: { op: 'set', path: ['providers', route], value: {
-          displayName: modelPresentationProvider(profile)?.name ?? providerDisplayName(profile), api: wire, apiKeyEnv: credentialName,
+          displayName: (route === KSYUN_DEFAULT_ROUTE ? profile.connectionName || namespace?.base?.providers?.[route]?.displayName : modelPresentationProvider(profile)?.name)
+            || providerDisplayName(profile), api: wire, apiKeyEnv: credentialName,
           baseURL: routedBaseUrl,
           ...dshConnectionHeaders(members.map(member => member.profile)),
-          // Kspmas validates message roles and answers
-          // `400 Invalid request: role 'developer' is not allowed`. pi-ai sends
-          // the system prompt as `developer` to every reasoning model on a route
-          // it does not detect as non-standard, and a Studio route is always an
-          // OpenAI-compatible gateway pi-ai cannot know: keep `system`.
-          //
-          // `store` is the same story one field over: the proxy is stateless
-          // (a `previous_response_id` is refused outright), so a gateway that
-          // only implements the older request shape — LiteLLM and friends —
-          // rejects the key itself, and dropping it costs a stateless route
-          // nothing it could have used.
-          //
-          // It is also an `openai-completions`-only key. DSH rejects a route
-          // that sets it while no model speaks that protocol — exactly the
-          // case a profile declaring `protocol: openai-responses` creates —
-          // so it is conditional on the wire this route actually uses.
-          ...(wire !== 'anthropic-messages' ? {
-            compat: { supportsDeveloperRole: false, ...(wire === 'openai-completions' ? { supportsStore: false } : {}) },
-          } : {}),
+          ...dshGatewayCompatibility(wire, baseUrl),
           ...(reasoning ? { reasoning } : {}),
           models,
         } } };
@@ -167,13 +153,12 @@ export function createModelBridge({ hostRemote }) {
         checkActive();
         if (!stored?.ok) throw new Error(stored?.error?.message || `模型 ${item.modelName} 凭证保存失败`);
       }
-      let response;
-      try { response = await ctx.remote.settings.mutate(DSH_MODEL_SETTINGS_NS, providerOperations, namespace?.revision); }
-      catch (error) { await rollback(); throw error; }
+      const response = await ctx.remote.settings.mutate(DSH_MODEL_SETTINGS_NS, providerOperations, namespace?.revision);
       checkActive();
-      if (!response?.ok) { await rollback(); throw new Error(response?.error?.message || 'DSH 模型配置保存失败'); }
+      if (!response?.ok) throw new Error(response?.error?.message || 'DSH 模型配置保存失败');
       providerRevision = response.value?.revision ?? providerRevision;
       const defaultNamespace = (await describe()).namespaces?.find(item => item.ns === DSH_DEFAULT_MODEL_SETTINGS_NS);
+      if (initialize && (defaultNamespace?.user?.model || defaultNamespace?.user?.provider)) return;
       if (!defaultNamespace) { await rollback(); throw new Error('DSH 默认模型设置不可用，无法让新会话使用该模型'); }
       const first = operations[0];
       // The default effort belongs to the default model: a level left behind by
@@ -195,6 +180,55 @@ export function createModelBridge({ hostRemote }) {
     return {
       describe,
       applyProfiles,
+      async migrateKingsoftCompat(namespace) {
+        // The old preset also wrote this Chat-only flag into the user's overlay.
+        // Unset that one field at the observed revision, preserving native edits and the credential.
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const operations = Object.entries(namespace?.user?.providers || {})
+            .filter(([route, profile]) => route.startsWith('agentkit-studio-') && profile?.compat?.supportsStore === false
+              && isKingsoftModelEndpoint(profile.baseURL ?? namespace.base?.providers?.[route]?.baseURL))
+            .map(([route]) => ({ op: 'unset', path: ['providers', route, 'compat', 'supportsStore'] }));
+          if (!operations.length) return;
+          checkActive();
+          const response = await ctx.remote.settings.mutate(DSH_MODEL_SETTINGS_NS, operations, namespace.revision);
+          if (response?.ok) return;
+          if (attempt || response?.error?.code !== 'settings/conflict') throw new Error(response?.error?.message || '金山云模型协议兼容设置更新失败');
+          namespace = (await describe()).namespaces.find(item => item.ns === DSH_MODEL_SETTINGS_NS);
+        }
+      },
+      async connectKingsoftPreset(apiKey) {
+        const { namespaces } = await describe();
+        const directory = namespaces.find(item => item.ns === DSH_MODEL_SETTINGS_NS);
+        const preset = directory?.base?.providers?.[KSYUN_DEFAULT_ROUTE];
+        if (!preset?.baseURL || !preset.apiKeyEnv || Object.hasOwn(directory.user || {}, 'providers'))
+          throw new Error('请在完整模型设置中选择要配置的提供商');
+        const answer = await ctx.remote.llm.discoverModels(DSH_MODEL_SETTINGS_NS, {
+          provider: KSYUN_DEFAULT_ROUTE, api: preset.api, baseURL: preset.baseURL, apiKey,
+        });
+        checkActive();
+        if (!answer.ok) throw new Error(answer.error?.message || '读取金山云模型目录失败');
+        const models = answer.value;
+        const preferred = preset.models?.find(seed => models.some(model => model.id === seed.id));
+        const model = models.find(item => item.id === preferred?.id) || models[0];
+        if (!model) throw new Error('这个 Key 暂无可用的对话模型，请检查模型服务权限');
+        const connection = { provider: 'ksyun', baseUrl: preset.baseURL };
+        const declared = catalogReasoningMetadata(model);
+        const reasoning = preferred?.reasoningEfforts !== undefined && declared.reasoningLevels === undefined
+          ? { reasoningEfforts: preferred.reasoningEfforts, defaultReasoningEffort: declared.defaultReasoningEffort ?? preferred.defaultReasoningEffort }
+          : importedModelReasoning(model, connection);
+        // A first install can bind its first conversation without storing another copy of the key in Studio.
+        const profile = { id: 'default', dshProvider: KSYUN_DEFAULT_ROUTE, ...connection,
+          connectionName: preset.displayName, modelName: model.id,
+          displayName: model.name !== model.id ? model.name : preferred?.name || model.name,
+          credentialName: preset.apiKeyEnv, input: model.inputModalities, contextWindow: model.contextWindow,
+          maxOutputTokens: model.maxTokens, default: true,
+          ...reasoning,
+        };
+        await applyProfiles({ profiles: [profile], keys: { [preset.apiKeyEnv]: apiKey }, initialize: true,
+          discoveredModels: [{ ...profile, id: model.id }] });
+        const status = await ctx.remote.credentials.describe([preset.apiKeyEnv]);
+        if (!status.ok || !status.value?.[preset.apiKeyEnv]?.configured) throw new Error('模型设置已变化，请重新打开完整模型设置');
+      },
       apply: async ({ provider, baseUrl, modelName, apiKey }) => applyProfiles({
         profiles: [{ provider, baseUrl, modelName, credentialName: DSH_MODEL_CREDENTIAL }],
         keys: { [DSH_MODEL_CREDENTIAL]: apiKey },

@@ -1,0 +1,47 @@
+diff --git a/packages/boot/app-boot/src/profile-resolution/resolver.ts b/packages/boot/app-boot/src/profile-resolution/resolver.ts
+index 468ec82e245b2909cbfd0caafc886e749caa6636..eb48b19052ee11ba57657ab39be784aa917d856b 100644
+--- a/packages/boot/app-boot/src/profile-resolution/resolver.ts
++++ b/packages/boot/app-boot/src/profile-resolution/resolver.ts
+@@ -586,6 +586,13 @@ class ResolutionRouter {
+     if (layer.kind === 'linked') return this.routeLinked(request, name, parent, resolution, flavor, cjs)
+ 
+     const target = resolution.entries.get(name)
++    // Presets and Host services must share the symbols and parent bindings owned by dsh-scope.
++    // An upgraded profile can retain a complete second copy with exactly the same version.
++    if (layer.active && name === '@deepseek-ai/dsh-scope' && target?.scope === 'installation') {
++      const state: ResolutionRouteState = { route: { kind: 'interception', entry: target, after: layer.after } }
++      if (memo) requests.set(request, state)
++      return state
++    }
+     const candidates: string[] = []
+     const localSearchPaths: string[] = []
+     for (const searchPath of createRequire(parent).resolve.paths(name) as string[]) {
+diff --git a/packages/boot/app-boot/tests/profile-resolution.spec.ts b/packages/boot/app-boot/tests/profile-resolution.spec.ts
+index b56d1a17748ec7706538d29d717cb0552999ebe4..35c3fff96cfe52aff7ef398fe35b5dcf10fe8c2c 100644
+--- a/packages/boot/app-boot/tests/profile-resolution.spec.ts
++++ b/packages/boot/app-boot/tests/profile-resolution.spec.ts
+@@ -227,6 +227,24 @@ function lookupWinner(matrixCase: LookupCase): LookupLayer | 'interception' | 'm
+ }
+ 
+ describe('runtime resolution', { concurrent: false }, () => {
++  it('shares the host scope with presets in an upgraded profile that has its own copy', async () => {
++    const name = '@deepseek-ai/dsh-scope'
++    const f = fixture(name)
++    const preset = join(f.profile.dir, 'node_modules', 'saved-preset')
++    pkg(preset, 'saved-preset', 1, {}, { [name]: '*' })
++    pkg(join(f.profile.dir, 'node_modules', name), name, 1)
++    pkg(join(preset, 'node_modules', name), name, 1)
++    const registration = installRuntimeInterception(await resolutionOf(f))
++    registrations.push(registration)
++
++    const host = createRequire(f.installAnchor)
++    for (const parent of [join(f.profile.dir, 'entry.cjs'), join(preset, 'index.js')]) {
++      expect(createRequire(parent).resolve(name)).toBe(host.resolve(name))
++      expect(await importFrom(name, pathToFileURL(parent).href))
++        .toBe(await importFrom(name, pathToFileURL(f.installAnchor).href))
++    }
++  })
++
+   it('computes an immutable runtime resolution without writing profile packages', async () => {
+     const f = fixture()
+     const resolution = await resolutionOf(f)

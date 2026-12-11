@@ -183,14 +183,14 @@ test('scoped local observations offer the actual DSH session even without a Trac
   await runtime.settle(Page, props);
   assert.equal(sessionTable(), undefined);
   const localPanel = runtime.tree();
-  assert.equal(localPanel.children[0].props.className, 'ak-observe-toolbar');
+  assert.equal(localPanel.children[0].props.className, 'ak-observe-metrics');
   assert.deepEqual(walk(localPanel).find(node => node.props.className === 'ak-observe-metrics').children.map(card => card.children[0].children[0]),
-    ['运行次数', '完成率', '平均耗时', 'Token 用量']);
-  assert.deepEqual(walk(localPanel).find(node => node.type === 'OperationalTable').props.columns.map(column => column.id),
-    ['trace', 'run', 'status', 'duration', 'tokens', 'startedAt', 'action']);
-  walk(localPanel).find(node => node.props['aria-label'] === '时间范围').props.onChange({ target: { value: '30d' } });
+    ['运行次数', '完成率', '平均耗时（s）', 'Token 用量']);
+  assert.deepEqual(walk(localPanel).filter(node => node.type === 'th').map(node => node.children[0].children[0]),
+    ['Trace ID', '状态', '耗时（s）', 'Tokens']);
+  walk(localPanel).find(node => node.type === 'button' && node.children.includes('近 30 天')).props.onClick();
   await runtime.settle(Page, props);
-  assert.deepEqual(readRanges, ['24h', '30d']);
+  assert.deepEqual(readRanges, ['7d', '30d']);
   snapshot = { phase: 'ready', ids: [id], byId: { [id]: row } };
   notify();
   await runtime.settle(Page, props);

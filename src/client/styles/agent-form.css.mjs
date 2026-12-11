@@ -147,7 +147,7 @@ export default String.raw`
 /* Agent navigation and directory inside the shared Studio page. */
 .studio-agent-hub { min-width: 0; }
 .studio-agent-hub:has([data-agent-workspace-view]:not([data-agent-workspace-view="list"])) > .ak-agent-hub-navigation { display: none; }
-.studio-agent-hub .sq-page { padding: 0; }
+.studio-agent-hub > .sq-page { max-width: none; padding: 0; }
 .ak-agents-list { min-width: 0; }
 .ak-agents-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
 .ak-agent-filters { margin: 0; }

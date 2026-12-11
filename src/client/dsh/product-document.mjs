@@ -3,7 +3,7 @@ import formsStyles from '../styles/forms.css.mjs';
 import agentFormStyles from '../styles/agent-form.css.mjs';
 import agentWorkbenchStyles from '../styles/agent-workbench.css.mjs';
 import agentThemeStyles from '../styles/agent-theme.css.mjs';
-import agentAvatarStyles from '../styles/agent-avatar.css.mjs';
+import welcomeStyles from '../styles/welcome.css.mjs';
 import agentAvatarSheet from '../assets/agent-avatar-sheet.mjs';
 import deliveryStyles from '../styles/delivery.css.mjs';
 import observabilityStyles from '../styles/observability.css.mjs';
@@ -132,8 +132,8 @@ export function createProductDocumentEffects({ window = globalThis.window, docum
       if (ownerDocument.querySelector('style[data-agentkit-studio-forms]')) return () => {};
       const style = ownerDocument.createElement('style');
       style.setAttribute('data-agentkit-studio-forms', 'true');
-      style.textContent = formsStyles + agentFormStyles + agentWorkbenchStyles + agentAvatarStyles
-        + `.ak-agent-avatar{background-image:url("${agentAvatarSheet}")}` + deliveryStyles + observabilityStyles + agentThemeStyles;
+      style.textContent = formsStyles + agentFormStyles + agentWorkbenchStyles
+        + `.ak-agent-avatar{background-image:url("${agentAvatarSheet}")}` + deliveryStyles + observabilityStyles + agentThemeStyles + welcomeStyles;
       ownerDocument.head.append(style);
       return () => style.remove();
     });

@@ -1,3 +1,4 @@
+import { createDeploymentPermissionCheck, deploymentGatewayError, deploymentPermissionMessages } from './deployment-permission.mjs';
 import { buildCloudHeaders, resolveTrafficSource } from './cloud-headers.mjs';
 import { hostFetch } from './http-fetch.mjs';
 /** Node client for the existing AgentEngine public Action API. */
@@ -6,8 +7,10 @@ import aws4 from 'aws4';
 import { createCloudIdentityResolver } from './cloud-identity.mjs';
 import { createCloudEndpointPolicy } from './cloud-endpoints.mjs';
 import { ksxcChatFailure, KSXC_ORIGIN_CHANGE_FAILURE } from './ksxc-auth-env.mjs';
+import { STUDIO_MANAGED_RUNTIME_TYPES } from './runtime-types.mjs';
 
 const API_VERSION = '2024-06-12';
+const MANAGED_AGENT_READ_ROUTE_TTL_MS = 60_000;
 
 const KSXC_WPS_FAILURES = new Map([
   ['KSXC_WPS_CONNECTION_REQUIRED', { status: 409, message: '请先在「设置 → KSXC → 托管 Agent」登录 WPS 企业账号。' }],
@@ -24,7 +27,8 @@ export class AgentEngineError extends Error {
 
 const SERVER_ACTIONS = new Set([
   'ListStudioTemplates', 'GetStudioTemplate', 'GetStudioTemplateDownload', 'GetStudioTemplateCatalogCapabilities',
-  'ListAgents', 'GetAgent', 'UpdateAgent', 'ListVersions', 'CreateSession', 'ListKnowledgeBases', 'ListMemoryInstances', 'ListMCPs',
+  'ListAgents', 'GetAgent', 'UpdateAgent', 'ListVersions', 'ListAgentActivations', 'GetAgentDelivery', 'GetAgentVersionDiff',
+  'CreateSession', 'ListKnowledgeBases', 'ListMemoryInstances', 'ListMCPs',
   'GetMCP', 'CreateMCP', 'UpdateMCP', 'DeleteMCP', 'RetrieveKnowledge',
   'QueryMemorySdk', 'CreateMemorySdk', 'ListMemories', 'UpdateMemory', 'DeleteMemory',
   'ListSkillWorkspaces', 'ListAgentModels', 'GetAgentUiBootstrap', 'ListSessions', 'GetSession',
@@ -82,7 +86,10 @@ function normalizeAgent(item = {}) {
   const component = item.ComponentConfig || item.componentConfig || item.Advanced?.ComponentConfig || deployment.ComponentConfig || deployment.componentConfig || {};
   const id = basic.AgentId || basic.agentId || basic.id || item.AgentId || item.agentId || item.id;
   const name = basic.Name || basic.name || item.Name || item.name || id;
+  const creator = [basic.Creator, basic.creator, item.Creator, item.creator].find(value => typeof value === 'string' && value.trim());
   const metadata = {
+    ...(creator ? { ownerName: creator.trim() } : {}),
+    ...(['studio', 'console'].includes(item.Source || basic.Source) ? { creationSource: item.Source || basic.Source } : {}),
     id, name, description: basic.Description || basic.description || item.Description || item.description || '',
     revision: Number(basic.Revision || basic.revision || item.Revision || item.revision || 1),
     status: basic.Status || basic.status || item.Status || item.status,
@@ -118,6 +125,8 @@ function normalizeAgent(item = {}) {
     region: basic.Region || basic.region || item.Region || item.region,
     metadata: { ...metadata, local: false }, spec,
     deployment: { ...deployment, ...(managedRuntime ? { state: status, available, observedVersionId } : {}) }, builds: Array.isArray(item.Builds || item.builds) ? (item.Builds || item.builds) : [],
+    ...(item.Network ? { network: { publicAccess: item.Network.EnablePublicAccess, vpcAccess: item.Network.EnableVpcAccess,
+      vpcName: item.Network.VpcName, subnetName: item.Network.SubnetName } } : {}),
     managedRuntime,
     source: managedRuntime ? 'agentengine-managed-runtime' : 'agentengine-server',
   };
@@ -196,33 +205,37 @@ export function createAicpResourceClient({ origin, trafficSource = 'agentkit', .
  * Keep this surface separate from the browser's generic Action bridge.
  */
 export function createAgentEngineDeploymentClient(options) {
-  const { action, inspectIdentity } = createClient(options, new Set([
-    'CreateAgentProduct', 'UploadCode', 'GetPresignedUrl', 'GetAgent', 'UpdateAgent', 'RollbackVersion',
+  const { action, inspectIdentity, checkDeploymentPermission } = createClient(options, new Set([
+    'CreateAgentProduct', 'UploadCode', 'GetPresignedUrl', 'GetAgent', 'ListVersions', 'UpdateAgent', 'RollbackVersion',
     'ListInstances', 'GetAgentLogs', 'DeleteAgent', 'GetClientBootstrapConfig', 'ListAgents',
     'ListAgentSchedules', 'GetAgentSchedule', 'ListAgentScheduleOccurrences',
     'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule',
   ]));
   return {
-    inspectIdentity,
+    inspectIdentity, checkDeploymentPermission,
     findByName: (name, request) => action('ListAgents', { Name: String(name), Page: 1, PageSize: 100 }, request),
     getBootstrapConfig: ({ region, runtime, clientVersion = '0.0.1' } = {}, request) => action('GetClientBootstrapConfig', {
       Product: 'agentkit-studio', ClientType: 'studio', ClientVersion: clientVersion,
       ...(region ? { Region: region } : {}), ...(runtime ? { Framework: runtime } : {}),
     }, request),
-    createAgent: (payload, request) => action('CreateAgentProduct', payload, request),
+    getManagedRuntimeCatalog: ({ region, runtime, clientVersion } = {}, request) => action('GetClientBootstrapConfig', {
+      Product: 'agentengine', ClientType: 'server', ClientVersion: clientVersion, Region: region, Framework: runtime,
+    }, request),
+    createAgent: (payload, request, configuration) => action('CreateAgentProduct', payload, request, configuration),
     uploadCode: (payload, request) => action('UploadCode', payload, request),
     getUploadUrl: (filename, request) => action('GetPresignedUrl', { Filename: filename }, request),
-    forAgent(agentId) {
+    forAgent(agentId, fixedConfiguration) {
       if (typeof agentId !== 'string' || !/^ar-[A-Za-z0-9-]+$/.test(agentId)) {
         throw new AgentEngineError('INVALID_AGENT_ID', '部署需要有效的云端 AgentId');
       }
       const scoped = (name, payload = {}, request) => {
         if (payload.AgentId && payload.AgentId !== agentId) throw new AgentEngineError('DEPLOYMENT_AGENT_MISMATCH', '请求与部署记录的 AgentId 不一致');
-        return action(name, { ...payload, AgentId: agentId }, request);
+        return action(name, { ...payload, AgentId: agentId }, request, fixedConfiguration);
       };
       return {
         get: (payload, request) => scoped('GetAgent', payload, request),
         update: (payload, request) => scoped('UpdateAgent', payload, request),
+        versions: (payload, request) => scoped('ListVersions', payload, request),
         rollbackVersion: (payload, request) => scoped('RollbackVersion', payload, request),
         instances: (payload, request) => scoped('ListInstances', payload, request),
         logs: (payload, request) => scoped('GetAgentLogs', payload, request),
@@ -244,7 +257,7 @@ export function createAgentEngineDeploymentClient(options) {
 
 /** AK/SK stay in Node; redirects and implicit mutation retries are disabled. */
 function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000, streamTimeoutMs = Math.max(timeoutMs, 180000), sessionToken = '', serverUrl = '', innerKopUrl = '', innerIamUrl = '' }, allowedActions, resourceOrigin = null, resourceTrafficSource = null) {
-  let endpoints, deploymentIdentity;
+  let endpoints, deploymentIdentity, managedReadRoute;
   const supportsDeploymentIdentity = allowedActions.has('CreateAgentProduct');
   // Local Studio mounts these clients before using the optional cloud connection.
   function resolveEndpointPolicy() {
@@ -313,8 +326,8 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     };
   }
 
-  async function getLocalAgent(agentId, options = {}) {
-    const { values } = await configuration.resolve();
+  async function getLocalAgent(agentId, options = {}, fixedConfiguration) {
+    const { values } = fixedConfiguration ?? await configuration.resolve();
     const base = resolveBase(values);
     if (!['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname) || !sessionToken) {
       throw new AgentEngineError('SERVER_ACTION_FAILED', '本地 Agent 详情接口不可用', { status: 404, action: 'GetAgent' });
@@ -340,8 +353,8 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     return { ...normalizeAgent(payload.draft || payload.agent || payload), requestId: String(response.headers.get('x-request-id') || '') };
   }
 
-  const action = (name, payload, options) => performAction(name, payload, options);
-  async function performAction(name, payload = {}, { signal, apiVersion = API_VERSION, requestId = randomUUID(), templateEnvironment, preserveEnvelope = false } = {}, fixedConfiguration) {
+  const action = (name, payload, options, fixedConfiguration) => performAction(name, payload, options, fixedConfiguration);
+  async function performAction(name, payload = {}, { signal, apiVersion = API_VERSION, requestId = randomUUID(), templateEnvironment, preserveEnvelope = false, workbenchDetail = false } = {}, fixedConfiguration, permissionCheck = false) {
     if (!/^[A-Z][A-Za-z0-9]+$/.test(name)) throw new AgentEngineError('INVALID_ACTION', '无效 Server Action');
     if (!allowedActions.has(name)) throw new AgentEngineError('ACTION_NOT_ALLOWED', `Studio 当前不开放 ${name}`);
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId)) throw new AgentEngineError('INVALID_REQUEST_ID', '请求 ID 必须是 UUID');
@@ -360,6 +373,14 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       (base.protocol !== 'https:' && !(base.protocol === 'http:' && (loopback || officialInner)))) {
       throw new AgentEngineError('SERVER_URL_INVALID', '控制面地址须为 HTTPS origin；HTTP 仅限本机或官方 AICP 内网入口');
     }
+    if (permissionCheck && !endpoints.isKop(base)) throw new AgentEngineError('DEPLOYMENT_PERMISSION_UNVERIFIED', deploymentPermissionMessages.DEPLOYMENT_PERMISSION_UNVERIFIED);
+    const managedRead = (name === 'ListAgents' && payload?.DeploymentType === 'ManagedRuntime') || (name === 'GetAgent' && workbenchDetail === true);
+    const routeKey = managedRead && !resourceOrigin && endpoints.isPublicKop(base)
+      ? createHash('sha256').update(JSON.stringify([base.origin, endpoints.innerKop?.origin, apiVersion,
+        values.cloudAccessKey, values.cloudSecretKey, values.cloudSessionToken, values.cloudAccountId,
+        values.cloudRegion, values.cloudCustomSource])).digest('hex')
+      : null;
+    const readDeadline = routeKey ? AbortSignal.timeout(timeoutMs) : null;
     const requestAgainst = async (requestBase, allowInnerFallback = true) => {
       const kop = endpoints.isKop(requestBase) || Boolean(resourceOrigin && requestBase.origin === resourceOrigin.origin);
       // `pre-online` is a logical environment, not a signing region: KOP and
@@ -383,7 +404,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       if (values.cloudAccountId) headers['X-Ksc-Account-Id'] = values.cloudAccountId;
       const url = new URL(kop ? `/?Action=${name}&Version=${apiVersion}` : `/agentengine/api/v1/${name}`, requestBase);
       if (kop) {
-        if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在模型与凭证中配置云端 AK/SK');
+        if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在「云端凭证」中配置 AK/SK');
         if (supportsDeploymentIdentity && ['CreateAgentProduct', 'UpdateAgent', 'RollbackVersion', 'DeleteAgent', 'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule'].includes(name)) {
           const identity = await resolveDeploymentIdentity(values, { signal });
           if ((name === 'CreateAgentProduct' || name.includes('Schedule')) && identity.kind !== 'subaccount') {
@@ -395,6 +416,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         }
         if (values.cloudRegion?.toLowerCase() === 'pre-online') headers['X-KSC-CUSTOM-SOURCE'] = values.cloudCustomSource || 'pre';
         Object.assign(headers, { 'X-Action': name, 'X-Version': apiVersion });
+        if (permissionCheck) url.searchParams.set('DryRun', 'true');
         const signedRequest = aws4.sign({ host: url.host, path: url.pathname + url.search, method: 'POST',
           service: 'aicp', region: controlRegion, headers, body },
         { accessKeyId: values.cloudAccessKey, secretAccessKey: values.cloudSecretKey,
@@ -417,9 +439,11 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       }
       let response;
       try {
+        const deadline = readDeadline ?? AbortSignal.timeout(timeoutMs);
         response = await fetchImpl(url, { method: 'POST', headers, body, redirect: 'error',
-          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) });
+          signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
       } catch {
+        if (permissionCheck && !signal?.aborted) throw new AgentEngineError('DEPLOYMENT_PERMISSION_UNVERIFIED', deploymentPermissionMessages.DEPLOYMENT_PERMISSION_UNVERIFIED, { action: name, requestId });
         throw new AgentEngineError(signal?.aborted ? 'REQUEST_CANCELLED' : 'SERVER_UNAVAILABLE',
           signal?.aborted ? '请求已取消' : 'Server 请求未完成，请检查连接；写请求不会自动重试', { action: name, requestId });
       }
@@ -442,9 +466,26 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         // The intranet AICP endpoint serves plain HTTP on the inner network
         // (matching the legacy SDK client); HTTPS there presents a certificate
         // for another SAN and fails with ERR_TLS_CERT_ALTNAME_INVALID.
-        return requestAgainst(endpoints.innerKop, false);
+        const result = await requestAgainst(endpoints.innerKop, false);
+        if (routeKey && !signal?.aborted && (name === 'ListAgents' ? Array.isArray(result.data?.Agents)
+          : result.data && normalizeAgent(result.data).id === payload.AgentId)) {
+          managedReadRoute = { key: routeKey, expiresAt: Date.now() + MANAGED_AGENT_READ_ROUTE_TTL_MS };
+        }
+        return result;
       }
       const responseRequestId = String(envelope?.RequestId || envelope?.ResponseMetadata?.RequestId || response.headers.get('x-request-id') || requestId);
+      const gatewayCode = envelope?.Error?.Code || envelope?.ResponseMetadata?.Error?.Code || (!envelope && responseText.match(/<Code>([A-Za-z0-9.]+)<\/Code>/)?.[1]);
+      const info = { status: response.status, action: name, requestId: responseRequestId };
+      if (kop && ['GetAgent', 'ListAgentSchedules'].includes(name)) {
+        const failure = deploymentGatewayError(gatewayCode, response.status);
+        if (failure === 'DEPLOYMENT_PERMISSION_DENIED') throw new AgentEngineError('CLOUD_ACCESS_DENIED', '当前账号没有查看此云端资源的权限', info);
+        if (failure) throw new AgentEngineError(failure, deploymentPermissionMessages[failure], info);
+      }
+      if (kop && ['CreateAgentProduct', 'UpdateAgent', 'RollbackVersion'].includes(name)) {
+        if (permissionCheck && response.status === 412 && gatewayCode === 'DryRunOperation') return { requestId: responseRequestId };
+        const failure = deploymentGatewayError(gatewayCode, response.status) || (permissionCheck && 'DEPLOYMENT_PERMISSION_UNVERIFIED');
+        if (failure) throw new AgentEngineError(failure, deploymentPermissionMessages[failure], info);
+      }
       if (!envelope) throw new AgentEngineError('SERVER_INVALID_RESPONSE', 'Server 未返回有效 JSON', { status: response.status, action: name, requestId: responseRequestId });
       const nativeResource = ['RetrieveKnowledge', 'QueryMemorySdk', 'CreateMemorySdk', 'ListMemories', 'UpdateMemory', 'DeleteMemory'].includes(name)
         || (preserveEnvelope && name === 'ListSessions');
@@ -481,6 +522,18 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       return { data: preserveEnvelope ? envelope : nativeResource ? (envelope.Data ?? envelope) : envelope.Data,
         requestId: responseRequestId };
     };
+    // List and detail can reuse the route of a successful signed workbench read.
+    const learnedRoute = managedReadRoute;
+    if (routeKey && learnedRoute?.key === routeKey && learnedRoute.expiresAt > Date.now()) {
+      try {
+        return await requestAgainst(endpoints.innerKop, false);
+      } catch (error) {
+        if (signal?.aborted || (error?.code !== 'SERVER_UNAVAILABLE' && error?.status !== 403)) throw error;
+        if (managedReadRoute === learnedRoute) managedReadRoute = undefined;
+        if (readDeadline?.aborted) throw error;
+        return requestAgainst(base, false);
+      }
+    }
     return requestAgainst(base, !resourceOrigin);
   }
 
@@ -504,7 +557,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     }
     const requestAgainst = async requestBase => {
       const url = new URL(`/?${query.toString()}`, requestBase);
-      if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在模型与凭证中配置云端 AK/SK');
+      if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在「云端凭证」中配置 AK/SK');
       const headers = {
         Accept: 'application/json',
         'X-Action': name,
@@ -563,7 +616,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     if (values.cloudAccountId) headers['X-Ksc-Account-Id'] = values.cloudAccountId;
     const url = new URL(kop ? `/?Action=${name}&Version=${API_VERSION}` : `/agentengine/api/v1/${name}`, requestBase);
     if (kop) {
-      if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在模型与凭证中配置云端 AK/SK');
+      if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在「云端凭证」中配置 AK/SK');
       if (values.cloudRegion?.toLowerCase() === 'pre-online') headers['X-KSC-CUSTOM-SOURCE'] = values.cloudCustomSource || 'pre';
       Object.assign(headers, { 'X-Action': name, 'X-Version': API_VERSION });
       Object.assign(headers, aws4.sign({ host: url.host, path: url.pathname + url.search, method: 'POST', headers, body, service: 'aicp', region: controlRegion }, {
@@ -632,14 +685,15 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     return result.data || {};
   }
 
-  async function listAgents({ page = 1, pageSize = 20, query = '', remoteOnly = false } = {}, options) {
-    if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100 || typeof query !== 'string' || typeof remoteOnly !== 'boolean') {
+  async function listAgents({ page = 1, pageSize = 20, query = '', remoteOnly = false, managedRuntimeOnly = false } = {}, options, fixedConfiguration) {
+    if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100
+      || typeof query !== 'string' || typeof remoteOnly !== 'boolean' || typeof managedRuntimeOnly !== 'boolean') {
       throw new AgentEngineError('INVALID_QUERY', '分页参数无效');
     }
     // A packaged/local Studio Host is the owner of its on-disk AgentDraft
     // registry. Read that complete local catalog first so a local Agent row
     // does not depend on AgentEngine Server capabilities or N detail calls.
-    if (!remoteOnly) {
+    if (!remoteOnly && !managedRuntimeOnly) {
       try {
         const local = await listLocalAgents({ page, pageSize, query }, options);
         return local;
@@ -647,24 +701,27 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         if (!(error?.status === 404 || error?.code === 'SERVER_ACTION_FAILED')) throw error;
       }
     }
-    const result = await action('ListAgents', { Page: page, PageSize: pageSize, ...(query.trim() ? { Name: query.trim() } : {}) }, options);
+    const result = await performAction('ListAgents', {
+      Page: page, PageSize: pageSize, ...(query.trim() ? { Name: query.trim() } : {}),
+      ...(managedRuntimeOnly ? { DeploymentType: 'ManagedRuntime', Framework: STUDIO_MANAGED_RUNTIME_TYPES } : {}),
+    }, options, fixedConfiguration);
     if (!Array.isArray(result.data?.Agents)) throw new AgentEngineError('SERVER_INVALID_RESPONSE', 'Server Agent 列表格式不兼容');
     return { items: result.data.Agents.map(item => ({
       ...normalizeAgent(item), updatedAt: item.UpdatedAt || item.updatedAt,
     })), total: result.data.Total, page: result.data.Page || page, pageSize: result.data.PageSize || pageSize,
     requestId: result.requestId, source: 'agentengine-server' };
   }
-  async function getAgent(agentId, options) {
+  async function getAgent(agentId, options, fixedConfiguration) {
     if (typeof agentId !== 'string' || !agentId.trim()) throw new AgentEngineError('INVALID_AGENT_ID', 'AgentId 不能为空');
     try {
-      const result = await action('GetAgent', { AgentId: agentId.trim() }, options);
+      const result = await performAction('GetAgent', { AgentId: agentId.trim() }, options, fixedConfiguration);
       return { ...normalizeAgent(result.data), requestId: result.requestId };
     } catch (error) {
       // Older local Studio servers expose the same resource through their
       // REST catalog but have not yet mounted the shared Web Action name.
       // Keep the public Action API first, then use that authenticated local
       // read-only seam instead of reporting a misleading network failure.
-      if (error?.status === 404 && sessionToken) return getLocalAgent(agentId.trim(), options);
+      if (error?.status === 404 && sessionToken) return getLocalAgent(agentId.trim(), options, fixedConfiguration);
       throw error;
     }
   }
@@ -750,7 +807,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
   }
   return {
     getObservabilityOverview, listAgentRuntimeStats, action, skillAction, streamAction, bindMemoryWriter,
-    ...(supportsDeploymentIdentity ? { inspectIdentity } : {}),
+    ...(supportsDeploymentIdentity ? { inspectIdentity, checkDeploymentPermission: createDeploymentPermissionCheck(performAction, AgentEngineError) } : {}),
     listAgents, getAgent, listResource, listCatalogResources,
   };
 }

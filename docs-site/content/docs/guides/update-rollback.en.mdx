@@ -66,7 +66,7 @@ The warning lines say two things: **no conversation during the switch**, and **s
 <Step>
 ### Confirm the upgrade
 
-Choose **Confirm upgrading the current instance**. The instance state becomes `UPDATING` ("Switching version · waiting for endpoint confirmation") and the rollout runs through:
+Choose **Confirm upgrading the current instance**. The instance state becomes `UPDATING` ("Switching version · awaiting the target version") and the rollout runs through:
 
 | Rollout status | Meaning |
 | --- | --- |
@@ -84,11 +84,15 @@ Nothing needs your input; the page refreshes every 5 seconds.
 <Step>
 ### Roll back to a historical version
 
+Open **Agents → Cloud Agent → Version management → Cloud versions** and choose **Roll back to this version** on the target row. For a managed Agent with cloud-only history, Studio checks the current account’s rollback permission, the serving version, and the target version. Review both versions and confirm. The target row shows **Currently running** once the platform reports it ready.
+
+To roll back through a deployment recorded in this workspace, follow these steps.
+
 1. In the **⋯** menu, pick a version from the **Select historical version** dropdown (it lists only versions other than the current one, as `Revision 3 · <image version> · <completed time>`).
 2. Choose **Check rollback**. It runs the same validation as an upgrade plus one more: the historical version's image catalog must still match, or you get `DEPLOYMENT_PREVIEW_STALE`.
 3. Choose **Confirm rolling back the current instance**.
 
-After a successful rollback the current-version pointer moves to that historical version, which is also appended to the version list — **a rollback is itself a new version**, so you can roll forward again.
+After the rollback completes, the running cloud version ID matches the historical version you selected. A rollback started from a local deployment record also adds an entry to that deployment’s local history.
 
 <Callout type="error" title="Never reissue when the submit outcome is unconfirmed">
   If the page reports "The rollback request is not confirmed yet" or "Update submit outcome unconfirmed", retry with the same idempotency key rather than issuing a new update.
@@ -103,7 +107,7 @@ Once the switch completes:
 
 - Use **Start conversation** to open a **new session**. The old session remains readable, but refuses to continue because its frozen version differs (`DEPLOYMENT_SESSION_VERSION_CHANGED`).
 - If the instance sits at `TOKEN_PENDING` with no bound access token, use **Repair access configuration** to rewrite it.
-- If the instance is stuck at `UPDATE_UNKNOWN`, choose **Refresh status** to trigger version probing; a passing probe settles it on `READY`.
+- If the instance is stuck at `UPDATE_UNKNOWN`, choose **Refresh status** to check the platform version. The record moves to `READY` once the target version takes effect.
 
 </Step>
 

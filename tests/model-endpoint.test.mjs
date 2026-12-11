@@ -5,7 +5,7 @@ test('completes host names, local endpoints and provider defaults',()=>{
   assert.equal(normalize(' api.example.com '),'https://api.example.com/v1');
   assert.equal(normalize('localhost:8000'),'http://localhost:8000/v1');
   assert.equal(normalize('[::1]:8000/v1/'),'http://[::1]:8000/v1');
-  assert.equal(normalize('','ksyun'),'http://kspmas.ksyun.com/v1');
+  assert.equal(normalize('','ksyun'),'https://kspmas.ksyun.com/v1');
   assert.equal(normalize('','openai'),'https://api.openai.com/v1');
 });
 test('accepts pasted operation URLs and preserves custom gateway prefixes',()=>{

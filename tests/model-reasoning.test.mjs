@@ -163,7 +163,7 @@ test('a route serving a single model keeps its own reasoning default', async () 
   assert.equal(provider.models.length, 1);
   assert.equal(provider.models[0].id, 'deepseek-v4.1-flash-1017');
   // Kspmas answers `400 Invalid request: role 'developer' is not allowed`.
-  assert.deepEqual(provider.compat, { supportsDeveloperRole: false, supportsStore: false });
+  assert.deepEqual(provider.compat, { supportsDeveloperRole: false });
   assert.deepEqual(provider.models[0].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' });
   // A single-model route takes its default from the route-level `reasoning`.
   assert.equal(provider.reasoning, 'high');
@@ -247,9 +247,9 @@ test('a Responses route never sets the chat-only store compat', async () => {
   assert.equal(Object.hasOwn(provider.compat, 'supportsStore'), false);
 });
 
-test('a chat route keeps the store compat', async () => {
+test('a custom Chat proxy keeps the store compatibility override', async () => {
   const { bridge, providers } = bridgeContext([{ id: 'deepseek-v4.1-flash-1017', name: 'DeepSeek', input: ['text'] }]);
-  await bridge.applyProfiles({ profiles: [{ ...reasoner, protocol: 'openai-completions' }] });
+  await bridge.applyProfiles({ profiles: [{ ...reasoner, baseUrl: 'https://gateway.example/v1', protocol: 'openai-completions' }] });
   const provider = providers['agentkit-studio-reasoner'];
   assert.equal(provider.api, 'openai-completions');
   // The proxy is stateless, so a gateway that only implements the older
@@ -257,12 +257,37 @@ test('a chat route keeps the store compat', async () => {
   assert.deepEqual(provider.compat, { supportsDeveloperRole: false, supportsStore: false });
 });
 
+test('upgrading an existing Kingsoft route removes only its legacy Chat flag at the current revision', async () => {
+  const route = 'agentkit-studio-ksyun-http-kspmas-ksyun-com-v1';
+  const legacy = { apiKeyEnv: 'EXISTING_KEY', compat: { supportsStore: false, supportsDeveloperRole: false }, models: [{ id: 'configured' }] };
+  const namespace = { ns: 'llm-pi-ai', revision: 7, base: { providers: { [route]: { baseURL: 'https://kspmas.ksyun.com/v1' } } },
+    user: { providers: {
+      [route]: legacy, 'agentkit-studio-custom': { ...legacy, baseURL: 'https://other.example/v1' },
+      independent: { ...legacy, baseURL: 'https://kspmas.ksyun.com/v1' },
+    } } };
+  const calls = [];
+  const settings = {
+    describe: async () => ({ ok: true, value: { namespaces: [{ ...namespace, revision: 8 }] } }),
+    mutate: async (...args) => {
+      calls.push(args);
+      return args[2] === 7 ? { ok: false, error: { code: 'settings/conflict' } } : { ok: true };
+    },
+  };
+  const bridge = createModelBridge({}).createDshModelBridge({ remote: { settings } });
+  await bridge.migrateKingsoftCompat(namespace);
+  const operations = [{ op: 'unset', path: ['providers', route, 'compat', 'supportsStore'] }];
+  assert.deepEqual(calls, [['llm-pi-ai', operations, 7], ['llm-pi-ai', operations, 8]]);
+  delete legacy.compat.supportsStore;
+  await bridge.migrateKingsoftCompat(namespace);
+  assert.equal(calls.length, 2);
+});
+
 test('a route serving this profile model alone keeps the concrete route default', async () => {
   const { bridge, providers } = bridgeContext([{ id: 'deepseek-v4.1-flash-1017', name: 'DeepSeek', input: ['text'] }]);
   await bridge.applyProfiles({ profiles: [reasoner] });
   const provider = providers['agentkit-studio-reasoner'];
   assert.equal(provider.reasoning, 'high');
-  assert.deepEqual(provider.compat, { supportsDeveloperRole: false, supportsStore: false });
+  assert.deepEqual(provider.compat, { supportsDeveloperRole: false });
   assert.deepEqual(provider.models[0].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' });
 });
 
@@ -374,7 +399,7 @@ test('the portable bridge publishes the same declaration', async () => {
   // Kspmas rejects the `developer` role pi-ai would otherwise send for a
   // reasoning model, so every Studio route keeps the system role.
   assert.equal(value.api, 'openai-completions', 'an undeclared profile keeps the Chat wire');
-  assert.deepEqual(value.compat, { supportsDeveloperRole: false, supportsStore: false });
+  assert.deepEqual(value.compat, { supportsDeveloperRole: false });
   assert.deepEqual(value.models[0].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' });
 
   await syncPortableModelProfiles({ settings, profiles: [{

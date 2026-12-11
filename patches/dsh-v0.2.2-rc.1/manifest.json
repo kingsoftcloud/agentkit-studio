@@ -3391,12 +3391,88 @@
       ],
       "sequence": 70,
       "sha256": "948bf000a185d1c8e82795d9c1b992498b003ed1f7ac7811f5a03e7dcea6b5d1"
+    },
+    {
+      "id": "102",
+      "file": "102-share-host-scope-in-profiles.patch",
+      "category": "session-contract",
+      "risk": "medium",
+      "baseCommit": "66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db",
+      "dependsOn": [],
+      "affectedPackages": [
+        "@deepseek-ai/dsh-app-boot"
+      ],
+      "contracts": [
+        "Active profile packages and Host services use the same installed scope identity when an older profile retains a second copy of dsh-scope."
+      ],
+      "maintainerRole": "Studio Desktop maintainers",
+      "upstreamStatus": {
+        "state": "not-submitted",
+        "evidence": "Reproduced against the published December 5 desktop Host with a retained profile copy of the scope package."
+      },
+      "removeWhen": "The pinned Host resolves the scope peer to its installation for active profile packages.",
+      "verification": {
+        "hostTests": [
+          "packages/boot/app-boot/tests/profile-resolution.spec.ts"
+        ],
+        "integrations": [
+          "source",
+          "windows"
+        ]
+      },
+      "affectedFiles": [
+        "packages/boot/app-boot/src/profile-resolution/resolver.ts",
+        "packages/boot/app-boot/tests/profile-resolution.spec.ts"
+      ],
+      "sequence": 71,
+      "sha256": "dfcbb75952236b4e425baf3a1f0b02f4a3804fe0eb0dbde8348cfe9a40e9ea91"
+    },
+    {
+      "id": "103",
+      "file": "103-studio-model-preset-discovery.patch",
+      "category": "product",
+      "risk": "medium",
+      "baseCommit": "66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db",
+      "dependsOn": [],
+      "affectedPackages": [
+        "@deepseek-ai/dsh-client-ui-settings-models",
+        "@deepseek-ai/dsh-llm-pi-ai"
+      ],
+      "contracts": [
+        "The native Kingsoft Cloud provider uses its existing route and validates a typed key against the gateway before saving. Model discovery reads chat capabilities and preserves explicit user model lists, limits and defaults."
+      ],
+      "maintainerRole": "Studio Desktop maintainers",
+      "upstreamStatus": {
+        "state": "not-submitted",
+        "evidence": "Native provider editor and discovery regressions cover key validation, live limits, rotation, and a rejected key."
+      },
+      "removeWhen": "The pinned Host supports key-only setup and chat capability discovery for the Studio provider through its native extension API.",
+      "verification": {
+        "hostTests": [
+          "packages/client/ui-settings-models/tests/components.client.spec.tsx",
+          "packages/llm/llm-pi-ai/tests/discovery.spec.ts"
+        ],
+        "integrations": [
+          "source"
+        ]
+      },
+      "affectedFiles": [
+        "packages/client/ui-settings-models/src/client/ModelListEditor.tsx",
+        "packages/client/ui-settings-models/src/client/ModelsSection.tsx",
+        "packages/client/ui-settings-models/src/client/ProviderEditor.tsx",
+        "packages/client/ui-settings-models/src/client/store.ts",
+        "packages/client/ui-settings-models/tests/components.client.spec.tsx",
+        "packages/llm/llm-pi-ai/src/discovery.ts",
+        "packages/llm/llm-pi-ai/tests/discovery.spec.ts"
+      ],
+      "sequence": 72,
+      "sha256": "f6266baca301f521e10eab139ccee2c6327a7647432a196ea4d8b1c9c261de89"
     }
   ],
-  "patchedTree": "1a18d5bf3604f4c9da736ef74146c872ee87bcfe",
-  "patchedSourceSha256": "7bf1da9a357f0a2cff99fe253cd055183e9e61a10ff4344e472384038c46db15",
+  "patchedTree": "de7d95ea43daae7adcd5b415ffe11c1722958dea",
+  "patchedSourceSha256": "800837bf04ff6f8581067a5698ae0161daafd6d0916abb1b9b5be688a225cf34",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "4ba73b6db5cf082c4ed6e7d9f3ffb23fd649a362f5964bc6947a99445bdd1bef"
+    "sha256": "91be5ffdb589c70667292884363695d4feb61f73508f2dafa9dfd60610b7e93b"
   }
 }

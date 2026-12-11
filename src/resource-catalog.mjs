@@ -51,8 +51,20 @@ export async function listStudioResources({ query = {}, models, localMcpStore, s
       catalog = {items:[],defaultModel:profiles.find(item=>item.default)?.id || profiles[0].id};
       warnings = [{code:error?.code || 'MODEL_CATALOG_UNAVAILABLE',message:'默认模型网关目录不可用，当前显示已配置的模型资源。'}];
     }
-    const configured = profiles.map(item=>({resourceId:item.id,name:item.displayName || item.modelName || item.id,source:'本地模型配置',status:item.credentialConfigured === false ? 'credential-missing' : 'configured',kind,contract:{model:item.modelName,profileId:item.id}}));
-    const gateway = catalog.items.map(item => ({ resourceId: item.id, name: item.name || item.id, source: '模型网关', status: 'available', kind, contract: { model: item.id, input: item.input } }));
+    const connection = profile => profile?.provider === 'ksyun' ? {
+      provider: profile.provider, connectionId: profile.connectionId || profile.id,
+      connectionName: profile.connectionName || '',
+    } : {};
+    const defaultProfile = profiles.find(item => item.default) || profiles[0];
+    const configured = profiles.map(item => ({
+      resourceId: item.id, name: item.displayName || item.modelName || item.id, source: '本地模型配置',
+      status: item.credentialConfigured === false ? 'credential-missing' : 'configured', kind,
+      contract: { model: item.modelName, profileId: item.id, ...connection(item) },
+    }));
+    const gateway = catalog.items.map(item => ({
+      resourceId: item.id, name: item.name || item.id, source: '模型网关', status: 'available', kind,
+      contract: { model: item.id, input: item.input, ...(!query.profileId ? connection(defaultProfile) : {}) },
+    }));
     return paginateResources([...configured,...gateway.filter(item=>!configured.some(profile=>profile.resourceId===item.resourceId))], query, { source: 'model-gateway', defaultModel: catalog.defaultModel, ...(warnings.length ? {warnings} : {}) });
   }
   const local = query.source === 'cloud' ? [] : kind === 'mcp' ? await localMcpStore.list({ limit: Infinity }) : (await skillDiscovery.listInstalled()).items;

@@ -34,7 +34,7 @@ export async function selectRouteMindModel({ input, signal, gateway, profiles, r
     }
   }
   signal?.throwIfAborted();
-  if (!byModel.size) throw routingError('ROUTEMIND_NO_CANDIDATES', '请先在「模型与凭证」配置可用的星流模型。', 409);
+  if (!byModel.size) throw routingError('ROUTEMIND_NO_CANDIDATES', '请先在「模型」中配置可用的星流模型。', 409);
 
   const serialized = JSON.stringify([input.messages ?? input.input ?? [], input.instructions ?? '', input.tools ?? []]);
   const output = input.max_completion_tokens ?? input.max_output_tokens ?? input.max_tokens;

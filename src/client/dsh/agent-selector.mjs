@@ -3,12 +3,33 @@ import { BRAND as DEFAULT_BRAND, RUNTIME_LABELS as DEFAULT_RUNTIME_LABELS } from
 import { selectSessionModel } from './session-entry.mjs';
 import { createRunFailureDetails } from '../components/run-failure-details.mjs';
 
+export function createWelcomeHeading({ React, window, readConversationAgentName }) {
+  return function WelcomeHeading({ sessionId, t }) {
+    const [name, setName] = React.useState(() => readConversationAgentName(sessionId));
+    React.useEffect(() => {
+      const changed = ({ detail }) => {
+        if (detail?.sessionId === sessionId) setName(detail.name || '');
+      };
+      window.addEventListener('agentkit-studio:conversation-context-change', changed);
+      setName(readConversationAgentName(sessionId));
+      return () => window.removeEventListener('agentkit-studio:conversation-context-change', changed);
+    }, [sessionId]);
+    const label = name || '星源AgentKit';
+    return React.createElement('h1', { className: 'ak-welcome-heading' },
+      React.createElement('span', null, t('hero.taskPrefix')), ' ',
+      React.createElement('span', { className: 'ak-welcome-name', title: label }, label), ' ',
+      React.createElement('span', null, t('hero.taskSuffix')));
+  };
+}
+
+const agentName = agent => agent?.metadata?.name || agent?.name;
+
 export function createAgentSelector({
   ui: { React: { createElement: h, useEffect, useState }, IconChevronDownOutlineRegular, Input, Menu, MenuItemButton, NativeAuthoringButton, BRAND = DEFAULT_BRAND, RUNTIME_LABELS = DEFAULT_RUNTIME_LABELS },
   hostRemote, readConversationAgent, writeConversationAgent
 }) {
   const FailureDetails = createRunFailureDetails({ React: { createElement: h, useState } });
-  function AgentContextSelector({ sessionId, useSessions, studioRemote, modelDirectories, inputActions } = {}) {
+  function AgentContextSelector({ sessionId, session, studioRemote, inputActions } = {}) {
     const [agents, setAgents] = useState([]);
     const [selected, setSelected] = useState(() => readConversationAgent(sessionId));
     const [busy, setBusy] = useState(false);
@@ -17,7 +38,6 @@ export function createAgentSelector({
     const [loading, setLoading] = useState(true);
     const [notice, setNotice] = useState('');
     const [bindingFailure, setBindingFailure] = useState(null);
-    const session = useSessions ? useSessions(state => state?.byId?.[sessionId]) : null;
     const presetId = session?.projectionValues?.agentPreset;
     const started = Boolean(session && session.blank === false);
     const resourceBound = agent => {
@@ -60,7 +80,8 @@ export function createAgentSelector({
         if (typeof presetId === 'string') {
           const actualAgent = agentFromSessionPreset(presetId, items);
           setSelected(actualAgent);
-          writeConversationAgent(actualAgent, sessionId);
+          const record = items.find(agent => (agent?.metadata?.id || agent?.id) === actualAgent);
+          writeConversationAgent(actualAgent, sessionId, agentName(record));
         }
       }).catch(error => { if (alive) setNotice(error?.message || 'Agent 目录暂不可读取'); }).finally(() => { if (alive) setLoading(false); });
       return () => { alive = false; };
@@ -136,7 +157,7 @@ export function createAgentSelector({
         }
         await setAgentPermission(sessionId);
         setSelected(admission.agentId || value);
-        writeConversationAgent(admission.agentId || value, sessionId);
+        writeConversationAgent(admission.agentId || value, sessionId, agentName(selectedRecord));
         setNotice(resourceBound(selectedRecord) ? '已绑定原生会话适配器' : '已绑定当前会话');
       } catch (error) {
         setNotice(error?.message || 'Agent 尚未具备可用的 DSH provider');
@@ -147,10 +168,9 @@ export function createAgentSelector({
     };
     const selectedAgent = agents.find(agent => (agent?.metadata?.id || agent?.id) === selected);
     const filtered = agents.filter(agent => [agent.metadata?.name, agent.metadata?.id, agent.name, agent.id].filter(Boolean).join(' ').toLowerCase().includes(search.trim().toLowerCase()));
-    const name = selectedAgent?.metadata?.name || selectedAgent?.name || (selected ? '已绑定 Agent' : '选择 Agent');
+    const name = agentName(selectedAgent) || (selected ? '已绑定 Agent' : '星源');
     const runtime = selectedAgent?.spec?.runtime?.type;
-    return h('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', minWidth: 0, color: BRAND.inkMuted, fontSize: '12px' } },
-      h('style', null, `.studio-agent-picker { width: 320px; max-width: calc(100vw - 32px); } .studio-agent-picker > [role="presentation"] { max-height: 320px; overflow-y: auto; } .studio-agent-picker [role="menuitem"] { min-width: 0; } .studio-agent-trigger:hover { background: var(--dsw-alias-interactive-bg-hover, #f3f3f3) !important; }`),
+    return h('div', { className: 'ak-welcome-agent' },
       h(Menu, {
         open: open && !busy && !started,
         portal: true, compact: true, listClassName: 'studio-agent-picker',
@@ -158,22 +178,26 @@ export function createAgentSelector({
         anchor: h('button', {
           type: 'button', className: 'studio-agent-trigger', 'data-studio-session-id': sessionId, 'aria-label': '选择当前会话智能体',
           'aria-haspopup': 'menu', 'aria-expanded': open, disabled: busy || started,
-          title: started ? '会话已开始，Agent 已锁定' : name,
+          title: started ? '会话已开始，Agent 已锁定' : runtime ? name + ' · ' + (RUNTIME_LABELS[runtime] || runtime) : name,
           onClick: () => { setSearch(''); setOpen(current => !current); },
-          style: { display: 'inline-flex', alignItems: 'center', gap: '6px', maxWidth: '240px', height: '30px', padding: '0 8px', border: 0, borderRadius: '8px', color: BRAND.ink, background: 'transparent', fontSize: '13px', cursor: 'pointer' },
-        }, h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, busy ? '正在绑定…' : name), h(IconChevronDownOutlineRegular, { size: 12 })),
+        }, h('span', null, busy ? '正在绑定…' : name), h(IconChevronDownOutlineRegular, { size: 12 })),
       },
         h('div', { style: { display: 'grid', padding: '6px 6px 10px' } }, h(Input, { autoFocus: true, type: 'search', value: search, placeholder: '搜索 Agent', 'aria-label': '搜索会话 Agent', onChange: event => setSearch(event.target.value), onKeyDown: event => { if (['Home', 'End'].includes(event.key)) event.stopPropagation(); } })),
         h(MenuItemButton, { onSelect: () => select(null) }, '不使用 Agent'),
+        h(NativeAuthoringButton, { inputActions, onClose: () => setOpen(false) }),
         h('div', { role: 'separator', style: { margin: '6px 0', borderTop: '1px solid ' + BRAND.border } }),
         loading ? h('div', { role: 'status', style: { padding: '12px', color: BRAND.inkMuted } }, '正在加载…') : filtered.length ? filtered.map(agent => {
           const id = agent.metadata?.id || agent.id;
           return h(MenuItemButton, { key: id, disabled: agent.deployment?.available === false, onSelect: () => select(id) }, h('span', { style: { display: 'flex', alignItems: 'center', gap: '12px' } }, h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, agent.metadata?.name || agent.name || id), h('span', { style: { fontSize: '11px', color: BRAND.inkMuted } }, agent.deployment ? '云端' : '本地'), selected === id ? h('span', { 'aria-label': '已选择' }, '✓') : null));
         }) : h('div', { role: 'status', style: { padding: '12px', color: BRAND.inkMuted } }, search ? '没有匹配的 Agent' : '还没有本地 Agent')),
-      selected && runtime ? h('span', { style: { whiteSpace: 'nowrap', fontSize: '11px' } }, `${selectedAgent?.deployment ? '云端 · ' : '本地 · '}${RUNTIME_LABELS[runtime]}`) : null,
-      notice && !notice.startsWith('已') ? h('span', { role: 'status', style: { maxWidth: '320px', color: BRAND.inkMuted, fontSize: '11px' } }, notice) : null,
-      bindingFailure ? h(FailureDetails, bindingFailure) : null,
-      h(NativeAuthoringButton, { inputActions }));
+      notice && !notice.startsWith('已') ? h('div', { className: 'ak-welcome-agent-notice', role: 'status' },
+        notice, bindingFailure ? h(FailureDetails, bindingFailure) : null) : null);
   }
-  return AgentContextSelector;
+  return function WelcomeAgentPicker(props) {
+    const session = props.useSessions(state => {
+      const current = state?.byId?.[props.sessionId];
+      return current?.blank === true ? current : null;
+    });
+    return session ? h(AgentContextSelector, { ...props, session }) : null;
+  }
 }

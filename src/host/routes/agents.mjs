@@ -9,8 +9,8 @@ import { createAgentWorkbench } from '../services/agent-workbench.mjs';
 import { createAgentAvatars } from '../services/agent-avatars.mjs';
 import { cloudRouteUnavailable, normalizeFailureStage, traceIdentifier } from '../../cloud-chat-contract.mjs';
 
-export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agentAvatarStore, studioBuildPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts, cloudChat }) {
-    const workbench = createAgentWorkbench({ agentStorePromise, agentCatalogPromise, studioBuildPromise, deployments, serverClientPromise });
+export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agentAvatarStore, studioBuildPromise, configurationPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts, cloudChat }) {
+    const workbench = createAgentWorkbench({ agentStorePromise, agentCatalogPromise, studioBuildPromise, configurationPromise, deployments, serverClientPromise });
     const avatars = agentAvatarStore && createAgentAvatars({ store: agentAvatarStore, agentStorePromise, deployments, workbench });
     async function restoreDraft(payload, signal, commit) {
         const sourceChanged = () => ({ ok: false, error: { code: 'AGENT_RESTORE_SOURCE_CHANGED', message: '云端来源或核对结果已变化，请重新检查恢复来源' } });
@@ -26,6 +26,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
             if (!commit) return { ok: true, value: { ...source, localAgentId, agentName, proof } };
             if (proof !== payload.proof) return sourceChanged();
             const record = await store.restoreDraft(candidate, { signal });
+            workbench.invalidate();
             return { ok: true, value: { localAgentId, cloudAgentId: source.cloudAgentId, deploymentId: source.deploymentId, revision: record.metadata.revision } };
         } catch (error) {
             signal?.throwIfAborted();
@@ -56,6 +57,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                 if (!record)
                     return { ok: false, error: { code: 'AGENT_NOT_FOUND', message: '本地 Agent 不存在', details: {} } };
                 await store.remove(String(payload.agentId));
+                workbench.invalidate();
                 ksxcAuthDrafts?.delete(record.metadata.id);
                 return { ok: true, value: { agentId: String(payload.agentId), deleted: true } };
             }
@@ -83,11 +85,13 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                     const record = await templateAuthoring.create({
                         templateSource: payload?.templateSource,
                         name: payload?.name,
+                        ...(payload?.slug === undefined ? {} : { slug: payload.slug }),
                         runtimeType: payload?.runtimeType || payload?.spec?.runtime?.type || STUDIO_DEFAULT_AUTHORING_RUNTIME,
                         description: payload?.description || payload?.spec?.description || '',
                         spec: payload?.spec || {},
                         bindings: payload?.bindings || payload?.spec?.bindings || {},
                     }, { ksxcCatalog: catalog });
+                    workbench.invalidate();
                     if (usesEnvironment) ksxcAuthDrafts?.set(record.metadata.id, environment);
                     return { ok: true, value: { ...record, builds: [] } };
                 }
@@ -98,6 +102,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                     spec: payload?.spec, bindings: payload?.bindings,
                     ...(payload?.expectedRevision === undefined ? {} : { expectedRevision: payload.expectedRevision }),
                 }, { assertCurrent: () => !signal?.aborted });
+                workbench.invalidate();
                 if (usesEnvironment) ksxcAuthDrafts?.set(id, environment);
                 else if (record.spec?.runtime?.authMode !== KSXC_ENV_AUTH) ksxcAuthDrafts?.delete(id);
                 return { ok: true, value: { ...record, builds: [] } };
@@ -117,13 +122,20 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                 name: payload?.name,
                 description: payload?.spec?.description,
             });
+            await (await deploymentClientPromise).checkDeploymentPermission('update', agentId, { signal });
             await serverClient.action('UpdateAgent', update, { signal });
+            workbench.invalidate();
             try {
                 return { ok: true, value: await serverClient.getAgent(agentId, { signal }) };
             }
             catch {
                 return { ok: true, value: { metadata: { id: agentId, name: update.Name || agentId, revision: Number(payload?.revision || 1) + 1 }, spec: payload?.spec || {} } };
             }
+        }
+        if (endpoint === 'agents/rollback-preview') return { ok: true, value: await (await deployments()).prepareCloudRollback(payload, signal) };
+        if (endpoint === 'agents/rollback-version') {
+            try { return { ok: true, value: await (await deployments()).applyCloudRollback(payload, signal) }; }
+            finally { workbench.invalidate(); }
         }
         if (endpoint === 'agents/managed-delete') {
             const agentId = String(payload?.agentId || '').trim();
@@ -146,6 +158,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                 if (payload && (payload.Deleted === false || payload.deleted === false)) {
                     return { ok: false, error: { code: 'MANAGED_RUNTIME_DELETE_UNCONFIRMED', message: '云端未确认删除托管 Runtime，请刷新云端列表核对', details: { agentId } } };
                 }
+                workbench.invalidate();
                 return { ok: true, value: { agentId, deleted: true, result: payload } };
             }
             catch (error) {
@@ -158,9 +171,12 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
         }
         if (endpoint === 'agents/workbench-list' || endpoint === 'agents/workbench') {
             try {
-                const list = endpoint === 'agents/workbench-list';
-                const result = list ? await workbench.list(payload, signal) : await workbench.get(payload, signal);
-                return { ok: true, value: !avatars ? result : list ? await avatars.list(result) : await avatars.detail(result) };
+                if (endpoint === 'agents/workbench-list') {
+                    const result = await workbench.list(payload, signal);
+                    return { ok: true, value: avatars && payload?.includeAvatars !== false ? await avatars.list(result) : result };
+                }
+                const result = await workbench.get(payload, signal, { cache: true });
+                return { ok: true, value: avatars ? await avatars.detail(result) : result };
             } catch (error) {
                 signal?.throwIfAborted();
                 return { ok: false, error: { code: error?.code || 'AGENT_WORKBENCH_UNAVAILABLE', message: error?.code ? error.message : 'Agent 工作台暂不可读取' } };

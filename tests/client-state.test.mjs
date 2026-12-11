@@ -23,12 +23,16 @@ test('display storage keeps session identities separate and emits without a wind
     events: { dispatchEvent: event => emitted.push(event) },
     createEvent: (type, detail) => ({ type, detail }), now: () => 7,
   });
-  state.writeConversationAgent('A', 'same-id');
+  state.writeConversationAgent('A', 'same-id', 'Agent A');
   state.writeConversationAgent('B', 'other-id');
   assert.equal(state.readConversationAgent('same-id'), 'A');
   assert.equal(state.readConversationAgent('other-id'), 'B');
   assert.equal(state.readConversationAgent(), null);
-  assert.deepEqual(emitted[0], { type: 'agentkit-studio:conversation-context-change', detail: { agentId: 'A', updatedAt: 7 } });
+  assert.deepEqual(emitted[0], { type: 'agentkit-studio:conversation-context-change', detail: { agentId: 'A', name: 'Agent A', sessionId: 'same-id', updatedAt: 7 } });
+  assert.equal(state.readConversationAgentName('same-id'), 'Agent A');
+  assert.equal(state.readConversationAgentName('other-id'), '');
+  state.writeConversationAgent(null, 'same-id');
+  assert.equal(state.readConversationAgentName('same-id'), '');
   values.set('agentkit-studio:conversation-agent:malformed', 'broken');
   assert.equal(state.readConversationAgent('malformed'), null);
 });

@@ -6,7 +6,7 @@
  * them. Shape matches the browser's `{ metadata, spec, bindings }` contract.
  */
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, writeFile, rm, rename, link } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile, rm, link, rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
@@ -27,6 +27,16 @@ export class AgentStoreError extends Error {
 }
 
 function resourceId(value) { return String(value?.resourceId || value?.id || value || '').trim(); }
+
+function normalizeDraftSlug(value) {
+  if (value == null || value === '') return undefined;
+  const slug = typeof value === 'string' ? value.trim() : '';
+  if (!slug || slug.length > 128 || /\p{Cc}/u.test(slug))
+    throw new AgentStoreError('INVALID_DRAFT_ID', 'Agent ID 需要 1 至 128 个可显示字符');
+  if (/^ar-(?:local-[\da-f]{16}|\d{14}-[\da-f]{8})$/i.test(slug))
+    throw new AgentStoreError('INVALID_DRAFT_ID', '该 ID 格式用于系统生成的 Agent，请换一个 ID');
+  return slug;
+}
 
 function looksLikeCloudSkillSpace(value) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(resourceId(value));
@@ -74,19 +84,23 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
   // Serializes publication of an Agent's current pointer across Host processes.
   // SQLite owns the lock lifetime, so process death cannot leave a stale file
   // lock. busy_timeout=0 plus asynchronous retry keeps the Host event loop free.
-  async function withMutationLock(agentId, callback) {
+  function withMutationLock(agentId, callback) {
     pathFor(agentId);
+    return withStoreLock(agentId, callback, { agentId });
+  }
+
+  async function withStoreLock(lockName, callback, details) {
     await ensureDir();
     const directory = join(root, '.mutation-locks');
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const deadline = performance.now() + 5000;
     for (;;) {
-      const db = new DatabaseSync(join(directory, `${agentId}.sqlite`));
+      const db = new DatabaseSync(join(directory, `${lockName}.sqlite`));
       try { db.exec('PRAGMA busy_timeout=0; BEGIN IMMEDIATE;'); }
       catch (error) {
         db.close();
         if (error.errcode !== 5 && error.errcode !== 6) throw error;
-        if (performance.now() >= deadline) throw new AgentStoreError('AGENT_MUTATION_BUSY', 'Agent 正在更新，请稍后重试', { agentId });
+        if (performance.now() >= deadline) throw new AgentStoreError('AGENT_MUTATION_BUSY', 'Agent 正在更新，请稍后重试', details);
         await delay(10); continue;
       }
       try { return await callback(); }
@@ -103,6 +117,16 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
     pathFor(agentId);
     if (!Number.isSafeInteger(revision) || revision < 1) throw new AgentStoreError('INVALID_AGENT_REVISION','Agent Revision 无效');
     return join(root,'revisions',agentId,`${revision}.json`);
+  }
+
+  const deletedRevisionPath = agentId => join(root, 'revisions', `${agentId}.last-deleted`);
+
+  async function lastDeletedRevision(agentId) {
+    let value;
+    try { value = Number(await readFile(deletedRevisionPath(agentId), 'utf8')); }
+    catch (error) { if (error.code === 'ENOENT') return 0; throw error; }
+    if (!Number.isSafeInteger(value) || value < 1) throw new AgentStoreError('INVALID_AGENT_REVISION', '无法核对此 Agent 上次删除的修订号');
+    return value;
   }
 
   async function captureRevision(value) {
@@ -135,9 +159,10 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
     return revisions.filter(Boolean);
   }
 
-  async function create({ name, runtimeType, description = '', spec = {}, bindings = {}, templateSource, creationKey, teamRole, purpose }) {
+  async function create({ name, slug, runtimeType, description = '', spec = {}, bindings = {}, templateSource, creationKey, teamRole, purpose }) {
     await ensureDir();
     const agentId = `ar-local-${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const draftSlug = normalizeDraftSlug(slug);
     const rawBindings = structuredClone(spec.bindings ?? bindings);
     const type = runtimeType ?? spec.runtime?.type ?? STUDIO_DEFAULT_AUTHORING_RUNTIME;
     if (type === 'harness' && !Object.hasOwn(rawBindings, 'tools')) rawBindings.tools = defaultNativeToolBindings();
@@ -145,6 +170,7 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
     const record = {
       metadata: {
         id: agentId,
+        ...(draftSlug ? { slug: draftSlug } : {}),
         name: String(name || '未命名 Agent'),
         description: String(description || ''),
         revision: 1,
@@ -160,17 +186,21 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
     };
     bindNewNativePolicy(record);
     await validateAgent?.(record);
-    const target = pathFor(agentId);
-    await captureRevision(record);
-    const tmp = `${target}.${randomUUID().slice(0, 8)}.tmp`;
-    await writeFile(tmp, JSON.stringify(record, null, 2));
-    await renameSafe(tmp, target);
+    await publishNewDraft(record);
     return record;
   }
 
-  async function renameSafe(from, to) {
-    const { rename } = await import('node:fs/promises');
-    await rename(from, to);
+  function publishNewDraft(record, signal) {
+    const slug = record.metadata.slug;
+    const publish = () => { signal?.throwIfAborted(); publishRecord(record); };
+    if (!slug) return publish();
+    // Two Hosts sharing a workspace must not both claim the same visible ID.
+    return withStoreLock('draft-slugs', async () => {
+      const drafts = await list({ includeTeamRoles: true });
+      if (drafts.some(draft => draft.metadata.slug?.toLowerCase() === slug.toLowerCase()))
+        throw new AgentStoreError('DRAFT_ID_TAKEN', '这个 Agent ID 已被本地草稿使用，请换一个 ID');
+      publish();
+    });
   }
 
   async function list({ includeTeamRoles = false } = {}) {
@@ -237,7 +267,9 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
     record.spec.bindings = normalized;
     record.bindings = normalized;
     bindNewNativePolicy(record);
-    await validateAgent?.(record);
+    const importedMetadataOnly = record.metadata.restoreSource?.kind === 'cloud-declaration'
+      && patch.spec === undefined && patch.bindings === undefined;
+    await validateAgent?.(record, { fromCloudDeclaration: importedMetadataOnly });
     record.metadata.revision = (Number(record.metadata.revision) || 1) + 1;
     record.metadata.updatedAt = new Date().toISOString();
     guard();
@@ -290,26 +322,44 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
       signal?.throwIfAborted();
       if (existsSync(pathFor(agentId))) throw draftExists(agentId);
       const revisions = await listRevisions(agentId);
-      const previous = revisions.reduce((highest, item) => Math.max(highest, item.metadata.revision), highestBuildRevision);
+      const minimum = Math.max(highestBuildRevision, await lastDeletedRevision(agentId));
+      const previous = revisions.reduce((highest, item) => Math.max(highest, item.metadata.revision), minimum);
+      const revision = previous + 1;
       const now = new Date().toISOString();
       const spec = structuredClone(definition.spec);
       spec.bindings = normalizeAgentBindings(spec.bindings);
+      const slug = normalizeDraftSlug(definition.metadata.slug);
       const record = {
         metadata: {
           id: agentId, name: definition.metadata.name, description: definition.metadata.description, local: true,
-          revision: previous + 1, createdAt: definition.metadata.createdAt || now, updatedAt: now, restoreSource: { ...source },
+          ...(slug ? { slug } : {}),
+          revision, createdAt: definition.metadata.createdAt || now, updatedAt: now,
+          restoreSource: { ...source, ...(source.kind === 'cloud-declaration' && previous > 0 ? { localRevision: revision } : {}) },
         },
         spec, bindings: spec.bindings,
       };
-      await validateAgent?.(record);
+      await validateAgent?.(record, { fromCloudDeclaration: source.kind === 'cloud-declaration' });
       signal?.throwIfAborted();
-      publishRecord(record);
+      await publishNewDraft(record, signal);
       return record;
     });
   }
 
   async function remove(agentId) {
     return withMutationLock(agentId, async () => {
+      const record = await get(agentId);
+      if (record) {
+        // Preserve just the revision number before unlinking the draft. A stale
+        // editor or frozen build must never match a reimport of the same ID.
+        const path = deletedRevisionPath(agentId), temp = path + '.' + randomUUID() + '.tmp';
+        const revision = Math.max(record.metadata.revision, await lastDeletedRevision(agentId));
+        await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+        try {
+          await writeFile(temp, String(revision), { flag: 'wx', mode: 0o600, flush: true });
+          await rename(temp, path);
+          syncDirectory(dirname(path));
+        } finally { await rm(temp, { force: true }); }
+      }
       await rm(pathFor(agentId), { force: true });
       await rm(dirname(revisionPath(agentId,1)),{recursive:true,force:true});
       return { agentId, deleted: true };

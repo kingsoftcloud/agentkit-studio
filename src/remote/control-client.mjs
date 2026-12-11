@@ -181,10 +181,10 @@ export function createProductClient(connection, { window = globalThis.window } =
         }
         return result.value || { configured: false, source: 'missing' };
     }
-    async function modelCredentialStatus() {
+    async function modelCredentialStatus(signal) {
         if (!connection?.rpc?.call)
             throw Object.assign(new Error('Studio Host 尚未连接，请稍后重试'), { code: 'HOST_CONNECTION_MISSING' });
-        const result = await callStudioOperation(connection, 'server/action', { action: 'models/credential-status', payload: {} });
+        const result = await callStudioOperation(connection, 'server/action', { action: 'models/credential-status', payload: {} }, signal);
         if (!result?.ok) {
             const error = new Error(result?.error?.message || 'Studio 模型凭证状态不可用');
             error.code = result?.error?.code || 'MODEL_CREDENTIAL_STATUS_FAILED';
@@ -192,8 +192,8 @@ export function createProductClient(connection, { window = globalThis.window } =
         }
         return result.value || { configured: false, source: 'missing' };
     }
-    async function studioCall(action, payload = {}) {
-        const result = await callStudioOperation(connection, 'server/action', { action, payload });
+    async function studioCall(action, payload = {}, signal) {
+        const result = await callStudioOperation(connection, 'server/action', { action, payload }, signal);
         if (!result?.ok)
             throw Object.assign(new Error(result?.error?.message || 'Studio 请求失败'), { code: result?.error?.code });
         return result.value;
@@ -224,9 +224,9 @@ export function createProductClient(connection, { window = globalThis.window } =
     return {
         computerConnection: signal => studioBridgeOperation('host/computer', {}, signal),
         get baseUrl() { return baseUrl; },
-        health: () => directServer() ? Promise.resolve({ status: 'ok', source: 'agentengine-server', controlPlane: true }) : request('/api/v1/system/health'),
-        bootstrap: () => directServer() ? Promise.resolve({ workspaceReady: true, source: 'agentengine-server' }) : request('/api/v1/system/bootstrap'),
-        settings: () => studioCall('settings/get'),
+        health: signal => directServer() ? Promise.resolve({ status: 'ok', source: 'agentengine-server', controlPlane: true }) : request('/api/v1/system/health', { signal }),
+        bootstrap: signal => directServer() ? Promise.resolve({ workspaceReady: true, source: 'agentengine-server' }) : request('/api/v1/system/bootstrap', { signal }),
+        settings: signal => studioCall('settings/get', {}, signal),
         modelCatalog: profileId => studioCall('models/catalog', { profileId }),
         capabilityCatalog: () => studioCall('models/capability-catalog', {}),
         modelCatalogWithCards: profileId => studioBridgeOperation('models/catalog', { profileId, includeCards: true }),
@@ -235,15 +235,21 @@ export function createProductClient(connection, { window = globalThis.window } =
         probeModelWire: (payload, signal) => studioBridgeOperation('models/wire', payload || {}, signal),
         probeModelEfforts: (payload, signal) => studioBridgeOperation('models/efforts', payload, signal),
         updateSettings: payload => studioCall('settings/update', payload),
-        runtimes: () => directServer()
+        runtimes: signal => directServer()
             ? Promise.resolve({ items: [{ runtimeType: 'dsh-native', label: 'DSH Native Harness', source: 'dsh' }], source: 'dsh' })
-            : request('/api/v1/catalog/runtimes'),
+            : request('/api/v1/catalog/runtimes', { signal }),
         // `/api/v1/agents` is an older collection endpoint in some Hosts and
         // returns an array; normalize it to the Studio `{ items }` contract.
         agentExecutionPolicy: agentId => studioBridgeOperation('agents/execution-policy', { agentId }),
-        agentWorkbenchList: ({ page = 1, pageSize = 20, query = '', source, filter } = {}, signal) =>
-            studioBridgeOperation('agents/workbench-list', { page, limit: pageSize, query, ...(source ? { source } : {}), ...(filter ? { filter } : {}) }, signal),
-        agentWorkbench: ({ agentId, deploymentId } = {}, signal) => studioBridgeOperation('agents/workbench', { agentId, deploymentId }, signal),
+        agentWorkbenchList: ({ page = 1, pageSize = 20, query = '', source, filter, publication, sort, includeAvatars, preferCached } = {}, signal) =>
+            studioBridgeOperation('agents/workbench-list', {
+                page, limit: pageSize, query, source, filter, publication, sort,
+                ...(typeof preferCached === 'boolean' ? { preferCached } : {}),
+                ...(includeAvatars === false ? { includeAvatars } : {}),
+            }, signal),
+        agentWorkbench: ({ agentId, deploymentId, preferCached, recoverSnapshot } = {}, signal) =>
+            studioBridgeOperation('agents/workbench', { agentId, deploymentId, ...(preferCached === true ? { preferCached: true } : {}),
+                ...(recoverSnapshot === true ? { recoverSnapshot: true } : {}) }, signal),
         previewCloudDraftRestore: (cloudAgentId, deploymentId, signal) => studioBridgeOperation('agents/restore-preview', { cloudAgentId, deploymentId }, signal),
         restoreCloudDraft: (cloudAgentId, deploymentId, proof, signal) => studioBridgeOperation('agents/restore-local', { cloudAgentId, deploymentId, proof }, signal),
         setAgentAvatar: (agentId, avatarUrl, signal) => studioBridgeOperation('agents/avatar-set', { agentId, avatarUrl }, signal),
@@ -279,16 +285,12 @@ export function createProductClient(connection, { window = globalThis.window } =
         },
         agent: id => directServer()
             ? (async () => {
-                // Local agents (conversation-created) live in the plugin store;
-                // cloud agents come from GetAgent. Reading order: local, cloud.
-                try {
+                if (String(id).startsWith('ar-local-')) {
                     const local = await studioBridgeOperation('agents/local-get', { agentId: id });
-                    if (local) {
-                        const builds = await studioBridgeOperation('builds/list', { agentId: id });
-                        return { ...local, builds: Array.isArray(builds?.items) ? builds.items : [] };
-                    }
+                    if (local?.metadata?.id !== id) throw new Error('当前工作区找不到所选草稿。');
+                    const builds = await studioBridgeOperation('builds/list', { agentId: id });
+                    return { ...local, builds: Array.isArray(builds?.items) ? builds.items : [] };
                 }
-                catch { /* fall through to the cloud read */ }
                 const detail = await serverAction('GetAgent', { AgentId: id });
                 try {
                     const local = await studioBridgeOperation('builds/list', { agentId: id });
@@ -346,6 +348,8 @@ export function createProductClient(connection, { window = globalThis.window } =
         exportPortableBuild: (agentId, buildId) => studioBridgeOperation('builds/export-portable', { agentId, buildId }),
         downloadBuild: (agentId, buildId) => studioBridgeOperation('builds/download', { agentId, buildId }),
         buildDefinition: (agentId, buildId, signal) => studioBridgeOperation('builds/definition', { agentId, buildId }, signal),
+        prepareCloudRollback: (payload, signal) => studioBridgeOperation('agents/rollback-preview', payload, signal),
+        applyCloudRollback: (payload, signal) => studioBridgeOperation('agents/rollback-version', payload, signal),
         prepareDeploymentUpdate: payload => studioBridgeOperation('deployments/prepareUpdate', payload),
         applyDeploymentUpdate: payload => studioBridgeOperation('deployments/applyUpdate', payload),
         verifyDeployment: (payload, signal) => studioBridgeOperation('deployments/verify', payload, signal),
@@ -353,11 +357,12 @@ export function createProductClient(connection, { window = globalThis.window } =
         prepareDeployment: payload => studioBridgeOperation('deployments/prepare', payload),
         preparePublication: (payload, signal) => studioBridgeOperation('deployments/preparePublication', payload, signal),
         publishAgent: payload => studioBridgeOperation('deployments/publish', payload),
-        agentPublications: (agentId, signal) => studioBridgeOperation('deployments/publications', { agentId }, signal),
-        refreshDeployment: deploymentId => studioBridgeOperation('deployments/refresh', { deploymentId }),
+        agentPublications: (agentId, signal, limit) => studioBridgeOperation('deployments/publications', { agentId, limit }, signal),
+        refreshDeployment: (deploymentId, signal) => studioBridgeOperation('deployments/refresh', { deploymentId }, signal),
         repairDeploymentAccess: deploymentId => studioBridgeOperation('deployments/repairAccess', { deploymentId }),
         reconcileDeployment: deploymentId => studioBridgeOperation('deployments/reconcile', { deploymentId }),
         deploymentLogs: (deploymentId, signal) => studioBridgeOperation('deployments/logs', { deploymentId }, signal),
+        runtimeLogs: (agentId, instance, signal) => studioBridgeOperation('deployments/runtimeLogs', { agentId, instance }, signal),
         removeDeployment: deploymentId => studioBridgeOperation('deployments/remove', { deploymentId }),
         createDeployment: (buildId, payload, idempotencyKey) => directServer() ? studioBridgeOperation('deployments/create', { ...payload, buildId, idempotencyKey }) : request('/api/v1/builds/' + encodeURIComponent(buildId) + '/deployments', {
             method: 'POST',
@@ -461,7 +466,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         bootstrapPlatformResources: () => bridgeAvailable()
             ? Promise.reject(Object.assign(new Error('请在设置中配置云端凭证后刷新资源目录'), { code: 'CLOUD_CONFIGURATION_REQUIRED' }))
             : request('/api/v1/resource-connections:bootstrap', { method: 'POST' }),
-        schedules: (agentId, scope = 'local') => useScheduleBridge(scope) ? studioBridgeOperation('schedules/list', { agentId, scope }) : request(agentId ? '/api/v1/agents/' + encodeURIComponent(agentId) + '/schedules' : '/api/v1/schedules'),
+        schedules: (agentId, scope = 'local', signal) => useScheduleBridge(scope) ? studioBridgeOperation('schedules/list', { agentId, scope }, signal) : request(agentId ? '/api/v1/agents/' + encodeURIComponent(agentId) + '/schedules' : '/api/v1/schedules', { signal }),
         scheduleDeliveryTargets: agentId => studioBridgeOperation('schedules/delivery-targets', { agentId, scope: 'cloud' }),
         scheduleOccurrences: (taskId, agentId, scope) => useScheduleBridge(scope) ? studioBridgeOperation('schedules/occurrences', { taskId, agentId, ...cloudScheduleScope(scope) }) : request(agentId
             ? '/api/v1/agents/' + encodeURIComponent(agentId) + '/schedules/' + encodeURIComponent(taskId) + '/occurrences'
@@ -490,6 +495,9 @@ export function createProductClient(connection, { window = globalThis.window } =
         ksxcCloudWpsModels: signal => studioBridgeOperation('ksxc/cloud-wps-models', {}, signal),
         ksxcCloudAuth: (payload, signal) => studioBridgeOperation('ksxc/cloud-auth', payload, signal),
         listCloudAgentVersions: (agentId, page, signal) => serverAction('ListVersions', { AgentId: agentId, Page: page, PageSize: 10 }, signal),
+        cloudReleaseHistory: (agentId, page, pageSize, signal) => serverAction('ListAgentActivations', { AgentId: agentId, Page: page, PageSize: pageSize }, signal),
+        cloudReleaseDetail: (agentId, releaseId, signal) => serverAction('GetAgentDelivery', { AgentId: agentId, ReleaseId: releaseId }, signal),
+        cloudVersionDiff: (agentId, from, to, page, pageSize, signal) => serverAction('GetAgentVersionDiff', { AgentId: agentId, FromVersionId: from, ToVersionId: to, Page: page, PageSize: pageSize }, signal),
         ksxcCloudStatus: signal => serverAction('GetKsxcConnection', {}, signal),
         ksxcCloudLogin: () => serverAction('CreateKsxcConnection'),
         ksxcCloudLoginResult: (id, signal) => serverAction('GetKsxcConnectionResult', { AttemptId: id }, signal),
@@ -530,8 +538,8 @@ export function createProductClient(connection, { window = globalThis.window } =
             const content = file?.text ? await file.text() : typeof body === 'string' ? body : JSON.stringify(body);
             return studioBridgeOperation('evaluations/import', { content, fileName: file?.name || 'uploaded.yaml' });
         },
-        tracesOverview: (query = '') => directServer() ? studioBridgeOperation('traces/overview', Object.fromEntries(new URLSearchParams(query))) : request('/api/v1/traces/overview' + (query ? '?' + query : '')),
-        traces: (query = '') => directServer() ? studioBridgeOperation('traces/list', Object.fromEntries(new URLSearchParams(query))) : request('/api/v1/traces' + (query ? '?' + query : '')),
+        tracesOverview: (query = '', signal) => directServer() ? studioBridgeOperation('traces/overview', Object.fromEntries(new URLSearchParams(query)), signal) : request('/api/v1/traces/overview' + (query ? '?' + query : ''), { signal }),
+        traces: (query = '', signal) => directServer() ? studioBridgeOperation('traces/list', Object.fromEntries(new URLSearchParams(query)), signal) : request('/api/v1/traces' + (query ? '?' + query : ''), { signal }),
         trace: id => directServer() ? studioBridgeOperation('traces/get', { traceId: id }) : request('/api/v1/traces/' + encodeURIComponent(id)),
         traceOtlp: id => directServer() ? studioBridgeOperation('traces/otlp', { traceId: id }) : request('/api/v1/traces/' + encodeURIComponent(id) + '/otlp'),
         cloudSessions: (agentId, page, pageSize, signal) => studioBridgeOperation('traces/cloud-sessions', { agentId, page, pageSize }, signal),

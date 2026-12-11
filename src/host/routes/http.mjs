@@ -1,5 +1,25 @@
+import { readFile } from 'node:fs/promises';
+
 /** DSH Connection owns admission; these adapters preserve the HTTP/SSE surface. */
 const CONTROL_CHANNEL = '/agentkit';
+const iconPath = '/agentkit/assets/agent-workbench/';
+const icons = new Set(['add', 'add-cross', 'back', 'chat', 'check', 'chevron', 'copy', 'deepseek', 'edit-box', 'edit-stroke',
+  'filter-chevron', 'information', 'loading', 'pager-chevron', 'refresh-top', 'refresh-bottom', 'search', 'sort', 'status-filter']);
+
+async function serveWorkbenchAsset(request, response) {
+  const file = request.url?.slice(iconPath.length);
+  const name = file?.match(/^([a-z-]+)\.svg$/)?.[1];
+  const png = ['welcome-mascot.png', 'empty-states-light.png', 'empty-states-dark.png'].includes(file);
+  if ((!png && !icons.has(name)) || !['GET', 'HEAD'].includes(request.method)) {
+    response.writeHead(404).end();
+    return;
+  }
+  const contents = await readFile(new URL(`../../../assets/agent-workbench/${file}`, import.meta.url)).catch(() => null);
+  if (!contents) { response.writeHead(404).end(); return; }
+  response.writeHead(200, { 'content-type': png ? 'image/png' : 'image/svg+xml', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' });
+  response.end(request.method === 'HEAD' ? undefined : contents);
+}
+
 export async function registerControlPlaneRoutes(ctx, { models, dispatch, serverClientPromise }) {
   // HostConnectionService's dedicated-RPC helper owns its registration fiber;
   // the plugin uses the same public Connection admission and WebServer route
@@ -18,6 +38,7 @@ export async function registerControlPlaneRoutes(ctx, { models, dispatch, server
           response.end(admission.rejection === 401 ? 'unauthorized' : 'forbidden');
           return;
         }
+        if (request.url?.startsWith(iconPath)) return serveWorkbenchAsset(request, response);
         // Retired URLs must not fall through this prefix into the control RPC.
         if (String(request.url || '').startsWith('/agentkit/local-conversation')) {
           response.writeHead(410, { 'content-type': 'application/json' });

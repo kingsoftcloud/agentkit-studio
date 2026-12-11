@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 export async function verifyStudioCatalogUi(page) {
   const checks = [];
-  await page.getByText('智能体', { exact: true }).first().click();
-  const agentTabs = page.getByRole('tablist', { name: '智能体页面', exact: true });
-  await agentTabs.getByRole('tab', { name: '模板广场', exact: true }).click();
+  await page.getByRole('button', { name: '智能体', exact: true }).click();
+  const agentNav = page.getByRole('navigation', { name: '智能体页面', exact: true });
+  const square = agentNav.getByRole('button', { name: '智能体广场', exact: true });
+  await square.click();
   await page.getByRole('tab', { name: '专家', exact: true }).click();
   await page.getByLabel('专家模板目录', { exact: true }).waitFor();
   await page.getByLabel('搜索专家', { exact: true }).fill('研究');
@@ -28,9 +29,10 @@ export async function verifyStudioCatalogUi(page) {
     await page.getByRole('searchbox').first().waitFor();
     checks.push(`${name}-catalog-renders`);
   }
-  await agentTabs.getByRole('tab', { name: '我的智能体', exact: true }).click();
-  await page.getByRole('button', { name: '更多 Agent 入口', exact: true }).click();
-  await page.getByText('从专家模板创建', { exact: true }).waitFor();
+  await agentNav.getByRole('button', { name: '我的智能体', exact: true }).click();
+  await page.getByRole('button', { name: '新建', exact: true }).click();
+  await page.getByRole('menuitem', { name: '从专家模板创建', exact: true }).click();
+  await page.getByLabel('专家模板目录', { exact: true }).waitFor();
   checks.push('ordinary-agent-list-remains-accessible');
   assert.equal(checks.length, 6);
   return { passed: true, checks };

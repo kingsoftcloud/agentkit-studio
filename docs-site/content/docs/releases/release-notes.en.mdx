@@ -1,14 +1,24 @@
 ---
 title: Release notes
-description: "From v0.0.28 through v0.0.16, what each release changes in terms you can observe — organised by \"what you will notice\", not by commit log."
+description: Changes to the Agent workbench, cloud conversations and local runtimes, with guidance for upgrading.
 ---
 
 **Read only the part you care about.** Every entry is phrased as "what you will notice"; implementation details stay in code.
+
+## Upcoming desktop nightly
+
+When you first connect a Ksyun model service key that can access DeepSeek V4.1 Flash 1017, new conversations start at **High**. Choose **Low**, **High**, or **Max** from the model menu in the composer. The installer includes a refreshed models.dev catalog so the model editor can show its supported levels offline. Upgrades preserve saved models and keys.
 
 ## Version overview
 
 | Version | Date | In one line | Breaking |
 | --- | --- | --- | --- |
+| [0.0.34](#v0034) | 2026-12-09 | Find template drafts by the Agent ID entered during creation, including after a restart | None |
+| [0.0.33](#v0033) | 2026-12-09 | Create, publish and roll back managed agents, resume cloud chats, and reopen details faster | None |
+| [0.0.32](#v0032) | 2026-12-04 | Star Harness can pick up a new message during the current run | None |
+| [0.0.31](#v0031) | 2026-12-04 | Slash commands for finding sessions, switching models and adjusting reasoning effort | None |
+| [0.0.30](#v0030) | 2026-12-03 | First launch finishes default model setup before enabling plugins | None |
+| [0.0.29](#v0029) | 2026-12-03 | Clearer model diagnostics, live tool permissions and follow-up messages | None |
 | [0.0.28](#v0028) | 2026-12-01 | Harness model switches preserve reasoning effort and KSXC shows WPS authorization status | None |
 | [0.0.27](#v0027) | 2026-11-30 | Built-in StarOrigin Harness subagents and RouteMind-backed Auto model selection | Auto requires a gateway update |
 | [0.0.26](#v0026) | 2026-11-29 | Codex and KSXC models gain thinking levels; catalogued models can be calibrated | No |
@@ -20,6 +30,42 @@ description: "From v0.0.28 through v0.0.16, what each release changes in terms y
 | [0.0.13](#v0013-and-earlier) | — | Personal assistant runtime removed; Studio returns to being a generic DSH plugin | ⚠️ Yes |
 | [0.0.12](#v0013-and-earlier) | — | DSH baseline moves to `0.2.2-rc.1`; prompt prediction | Yes |
 | 0.0.11 and earlier | — | Desktop plugin alignment and cloud-instance tolerance | — |
+
+## v0.0.34
+
+Enter an Agent ID when customizing an expert template. Studio saves it with the local draft and shows it in the directory and detail view. Use the same ID to search and reopen the draft after restarting Studio. Leave the field empty to generate an ID. Drafts with no deployment receipts also appear under Local only when cloud credentials are unavailable.
+
+From the cloud detail view of a running managed DSH, Codex or KSXC agent, choose **Generate local draft**. Studio imports the name, description and system prompt from the verified running version and preserves the runtime type. Bind a local model and resources before running the draft.
+
+## v0.0.33
+
+- **Managed runtime tracing.** The DSH, Codex, and KSXC cloud images send the configured Agent instructions, current user input, and visible reply to the configured Langfuse project by default, including after an image upgrade. Set `DSH_OBSERVABILITY_CAPTURE_CONTENT=false` in the runtime environment to disable content recording. CloudMonitor continues to receive tool, latency, and token metrics. See the [observability guide](../guides/observability.en.mdx).
+- **From draft to cloud.** In Agents, choose New to describe an agent, configure one manually or start from an expert template. Review the draft in its detail page and publish it to a managed runtime. You can also create a local draft from an existing cloud agent, review Studio publication records, roll back a release and resume a cloud conversation.
+- **Faster lists and details.** The local-only filter reads local drafts immediately. Public-network accounts query the cloud directly. Internal-network accounts reuse a verified route. Reopening details within the 10-second cache window shows the last result while Studio refreshes it in the background. Publishing, rolling back and sending a message still perform live checks.
+- **Open an agent from Overview.** The five most recently updated agents link to their details. Chat opens a separate conversation. Returning within ten seconds shows the last successful list for the current account while it refreshes. Run metrics, recent activity and local schedules load independently.
+- **Chat and startup fixes.** Resumed cloud chats restore their saved runtime settings. This release fixes duplicate replies and truncated streams. A misconfigured cloud endpoint still allows you to open your local workspace.
+- **Memory and knowledge bases.** Managed agents can bind mem0 memory and multiple knowledge bases. Local chat usage now counts multiple model calls in the same turn.
+- **Starting a chat after a desktop update.** Some Windows installations retained two copies of the same dependency. Opening a preset with persona instructions could then report that `deployment:persona-prefix` was already registered. Update the desktop app to use your existing presets and conversation history with the fixed host.
+
+Existing drafts and conversations carry over from 0.0.32. Standalone plugin installations still require DSH `0.2.2-rc.1`.
+
+## v0.0.32
+
+In a local Star Harness conversation, Send now shows the new message in the conversation and lets the current run pick it up. Completed tool calls keep their receipts. Studio integrates Star Harness 0.0.50.
+
+## v0.0.31
+
+Type `/` in the composer to see the Chinese-language commands for searching, resuming or copying sessions, switching models and adjusting reasoning effort.
+
+## v0.0.30
+
+On first launch Studio finishes syncing default models before enabling default plugins. This fixes a configuration write conflict during setup.
+
+## v0.0.29
+
+- Studio selects a model's protocol from its configuration or provider catalog. Manual diagnostics distinguish rate limits, authentication errors and timeouts.
+- During a local Star Harness task, you can change tool permissions and send several follow-up messages. The runtime receives them in order before its next model request.
+- Web delivery cards support sidebar previews and let you copy a link to open in your local browser.
 
 ## v0.0.28
 

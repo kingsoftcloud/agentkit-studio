@@ -9,9 +9,9 @@ export function createStudioPrimitives({ React, ReactDOM }) {
   function SecretInput({ label = 'API Key', value = '', style = {}, ...props }) {
     const [visible, setVisible] = useState(false);
     useEffect(() => { if (!value) setVisible(false); }, [value]);
-    return h('span', { style: { position: 'relative', display: 'block' } },
-      h('input', { ...props, 'aria-label': label, value, type: visible ? 'text' : 'password', autoComplete: 'new-password', style: { ...style, paddingRight: '42px' } }),
-      h('button', { type: 'button', disabled: !value, 'aria-label': (visible ? '隐藏 ' : '显示 ') + label, 'aria-pressed': visible, onClick: () => setVisible(current => !current), style: { position: 'absolute', right: '6px', top: '50%', transform: 'translateY(-50%)', width: '30px', height: '30px', display: 'grid', placeItems: 'center', border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary, #676767)', cursor: value ? 'pointer' : 'default' } },
+    return h('span', { className: 'studio-secret-input', style: { position: 'relative', display: 'block' } },
+      h('input', { ...props, 'aria-label': label, value, type: visible ? 'text' : 'password', autoComplete: 'new-password', style: { ...style, paddingRight: '48px' } }),
+      h('button', { type: 'button', disabled: !value, 'aria-label': (visible ? '隐藏 ' : '显示 ') + label, 'aria-pressed': visible, onClick: () => setVisible(current => !current), style: { position: 'absolute', right: '3px', top: '50%', transform: 'translateY(-50%)', width: '30px', height: '30px', display: 'grid', placeItems: 'center', border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary, #676767)', cursor: value ? 'pointer' : 'default' } },
         h('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': true }, h('path', { d: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z' }), h('circle', { cx: 12, cy: 12, r: 3 }), visible ? h('path', { d: 'm3 3 18 18' }) : null)));
   }
 
@@ -121,15 +121,16 @@ export function createStudioPrimitives({ React, ReactDOM }) {
     h('div', { title: detail, style: { color: BRAND.inkMuted, fontSize: '12px', marginTop: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, detail));
   }
 
-  function EmptyState({ icon, title, detail, action }) {
+  function EmptyState({ icon, illustration, title, detail, action }) {
     return h('div', {
       className: 'studio-empty',
       style: {
-        minHeight: '220px', display: 'grid', placeItems: 'center', textAlign: 'center', padding: '72px 0 56px',
+        minHeight: '220px', display: 'grid', placeItems: 'center', textAlign: 'center', padding: illustration ? '24px 16px' : '72px 0 56px',
         border: 0, background: 'transparent',
       },
     },
     h('div', null,
+      illustration ? h('div', { className: 'ak-empty-illustration', 'data-state': illustration, 'aria-hidden': true }) :
       h('div', { style: { margin: '0 auto 14px', display: 'grid', placeItems: 'center', width: '40px', height: '40px', border: '0.5px solid var(--dsw-alias-border-l2, #e5e5e5)', borderRadius: '12px', color: BRAND.inkMuted, fontSize: '20px', fontWeight: 500 } }, icon),
       h('h3', { style: { margin: 0, color: BRAND.ink, fontSize: '14px', fontWeight: 500 } }, title),
       h('p', { style: { maxWidth: '420px', color: BRAND.inkMuted, lineHeight: 1.6, margin: '8px auto 16px', fontSize: '13px' } }, detail),

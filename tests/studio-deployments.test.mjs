@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStudioBuild } from '../src/studio-build.mjs';
 import { submitAgentBuild } from '../src/build-operation.mjs';
+import { createAgentCatalog } from '../src/agent-catalog.mjs';
 import { createAgentStore } from '../src/agent-store.mjs';
 import { createPortableBundles, verifyPortableBundle } from '../src/portable-bundle.mjs';
 import { createOperationManager } from '../src/studio-operations.mjs';
@@ -27,6 +28,8 @@ import { createLocalMcpStore } from '../src/local-mcp-store.mjs';
 import { createLocalResourceAdapters } from '../src/local-resource-adapters.mjs';
 import { createSkillDiscovery } from '../src/skill-discovery.mjs';
 import { parseManagedRuntimeManifest } from '../src/managed-runtime-manifest.mjs';
+import { readCloudDeclarationDraft } from '../src/agent-draft-recovery.mjs';
+import { validateDesktopKsxcAgent } from '../src/host/services/ksxc.mjs';
 import { managedResourceBindings } from '../src/managed-resource-contract.mjs';
 import { createMcpLoopbackService } from './fixtures/mcp-loopback-service.mjs';
 
@@ -74,6 +77,7 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
     remote.DeploymentState = { Ready: true, ObservedVersionId: version, DesiredVersionId: version };
   };
   const client = {
+    checkDeploymentPermission: async () => ({}),
     inspectIdentity: async () => ({ kind: 'subaccount', accountId: deploymentType === 'ManagedRuntime' ? '123' : 'owner', userUuid: 'actor', userName: 'operator' }),
     getBootstrapConfig: async ({ runtime: framework } = {}) => ({ data: { Product: 'agentkit-studio', ClientType: 'studio', Region: 'cn-beijing-6', Environment: 'pre-online', Framework: framework,
       Capabilities: { ContainerStorage: { Contract: 'agentengine.container-storage/v1',
@@ -180,7 +184,8 @@ test('one confirmed publication creates once and updates the same instance once,
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
   const { agentId } = f.input;
   const draft = { metadata: { id: agentId, local: true, name: 'Publication test', revision: 3 },
-    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'First publication' }, bindings: { modelProfileId: 'model', mcpServers: ['search'] } } };
+    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'First publication' }, bindings: { modelProfileId: 'model', mcpServers: ['search'] },
+      studioDeployment: { cpu: 2, memoryGiB: 8 } } };
   const localStore = { get: async id => id === agentId ? draft : null,
     getRevision: async (id, revision) => id === agentId && revision === draft.metadata.revision ? draft : null };
   const service = createStudioDeployments({ ...f.options, localStore });
@@ -199,6 +204,7 @@ test('one confirmed publication creates once and updates the same instance once,
     assert.equal(running, null);
     assert.equal(candidate.revision, 3);
     assert.equal(candidate.model, 'bound-model');
+    assert.equal(candidate.resources.memoryGiB, 8);
     assert.deepEqual(candidate.bindings.mcpServers, ['search']);
     assert.equal(candidate.permissions.execution, 'workspace-write');
   });
@@ -221,6 +227,7 @@ test('one confirmed publication creates once and updates the same instance once,
   draft.metadata.revision = 4;
   draft.spec.instructions.system = 'Updated publication';
   draft.spec.bindings.mcpServers = [];
+  draft.spec.studioDeployment = { cpu: 8, memoryGiB: 16 };
   f.remote.Deployment.Resource = { Cpu: 4, Memory: 8 };
   const update = await confirmation(created.deploymentId, ({ running, candidate }) => {
     assert.equal(running.versionId, 'v1');
@@ -230,6 +237,7 @@ test('one confirmed publication creates once and updates the same instance once,
     assert.equal(running.resources.cpu, 4);
     assert.equal(candidate.revision, 4);
     assert.equal(candidate.resources.cpu, 2);
+    assert.equal(candidate.resources.memoryGiB, 8);
     assert.deepEqual(candidate.bindings.mcpServers, []);
   });
   f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'v0', ObservedVersionId: 'v0' };
@@ -394,9 +402,18 @@ test('a fresh workspace can generate a Native draft from the running cloud manif
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true, systemPrompt: 'Production prompt' });
   await f.service.create(f.request);
   await f.settled();
-  const service = createStudioDeployments({ ...f.options, storeDir: join(f.root, 'fresh-deployments'), build: null });
+  const service = createStudioDeployments({ ...f.options, storeDir: join(f.root, 'fresh-deployments') });
   const store = createAgentStore({ storeDir: join(f.root, 'fresh-agents') });
-  const routes = createAgentRoutes({ agentStorePromise: Promise.resolve(store), deployments: async () => service });
+  const cloud = { metadata: { id: f.remote.Basic.AgentId, name: f.remote.Basic.Name, status: 'RUNNING' },
+    spec: { runtime: { type: 'dsh-native' } }, managedRuntime: true, source: 'agentengine-managed-runtime' };
+  const catalog = createAgentCatalog({ store: async () => store, managedAgents: async () => ({ items: [cloud] }) });
+  const routes = createAgentRoutes({ agentStorePromise: Promise.resolve(store), deployments: async () => service,
+    configurationPromise: Promise.resolve(f.options.configuration), agentCatalogPromise: Promise.resolve(catalog),
+    studioBuildPromise: Promise.resolve({ build: f.options.build }), serverClientPromise: Promise.resolve({ getAgent: async () => cloud }) });
+  const query = { source: 'all', preferCached: true };
+  const detailQuery = { agentId: cloud.metadata.id, preferCached: true };
+  assert.equal((await routes('agents/workbench-list', query)).value.items[0].presence, 'cloud-only');
+  assert.equal((await routes('agents/workbench', detailQuery)).value.localAgent, null);
   const scope = { cloudAgentId: f.remote.Basic.AgentId, deploymentId: null };
   const manifest = f.remote.Deployment.ManagedRuntimeConfig.Manifest;
   delete f.remote.Deployment.ManagedRuntimeConfig.Manifest;
@@ -454,8 +471,69 @@ test('a fresh workspace can generate a Native draft from the running cloud manif
   assert.equal(frozen.metadata.revision, 2);
   assert.equal(frozen.spec.instructions.system, saved.spec.instructions.system);
   assert.equal((await routes('agents/restore-preview', scope)).error.code, 'AGENT_RESTORE_DRAFT_EXISTS');
+  const linked = await routes('agents/workbench-list', query);
+  assert.deepEqual(linked.value.items.map(row => row.presence), ['linked']);
+  assert.equal((await routes('agents/workbench', detailQuery)).value.localAgent.metadata.revision, 2);
+  assert.equal((await routes('agents/local-delete', { agentId: saved.metadata.id })).ok, true);
+  assert.deepEqual((await routes('agents/workbench-list', query)).value.items.map(row => row.presence), ['cloud-only']);
+  assert.equal((await routes('agents/workbench', detailQuery)).value.localAgent, null);
+  const nextPreview = await routes('agents/restore-preview', scope);
+  const restored = await routes('agents/restore-local', { ...scope, proof: nextPreview.value.proof });
+  assert.equal(restored.value.localAgentId, saved.metadata.id);
+  assert.equal(restored.value.revision, 3);
+  assert.equal((await store.get(saved.metadata.id)).metadata.restoreSource.localRevision, 3);
+  assert.equal((await routes('agents/workbench', detailQuery)).value.localAgent.metadata.name, saved.metadata.name);
+  assert.deepEqual((await routes('agents/workbench-list', query)).value.items.map(row => row.presence), ['linked']);
+  // A workspace last used by an older release may retain a build but no deletion marker.
+  await routes('agents/local-delete', { agentId: saved.metadata.id });
+  await rm(join(store.root, 'revisions', saved.metadata.id + '.last-deleted'));
+  const legacyPreview = await routes('agents/restore-preview', scope);
+  const legacyRestore = await routes('agents/restore-local', { ...scope, proof: legacyPreview.value.proof });
+  assert.equal(legacyRestore.value.revision, frozen.metadata.revision + 1);
   assert.deepEqual(f.calls.filter(([action]) => action !== 'health').map(([action]) => action), ['create']);
 });
+
+for (const runtime of ['codex', 'ksxc']) {
+  test(`a cloud-only ${runtime} draft keeps its native type across restart without copying cloud bindings`, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'studio-cloud-draft-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const cloudAgentId = 'ar-cloud-test', version = '1.0.0';
+    const manifest = JSON.stringify({
+      name: 'Cloud editor', description: 'Cloud description', framework: runtime, artifact_type: 'ManagedRuntime',
+      runtime: { name: runtime, version }, model: 'cloud-model', prompt: 'Current deployed prompt',
+      resources: { mcp_servers: [{ id: 'team-tool', endpoint: 'https://team.example/mcp', env_refs: { Authorization: 'TEAM_ONLY_AUTH' } }] },
+    });
+    const runtimeConfig = { Name: runtime, Version: version, ManifestFormat: 'agentengine.dsh-manifest/v1', ManifestSha256: sha256(manifest) };
+    const remote = {
+      Basic: { AgentId: cloudAgentId, Status: 'RUNNING' },
+      Deployment: { DeploymentType: 'ManagedRuntime', RuntimeConfig: runtimeConfig, ManagedRuntimeConfig: { Manifest: manifest } },
+      DeploymentState: { DesiredVersionId: 'v1', ObservedVersionId: 'v1', Ready: true },
+    };
+    const input = { cloudAgentId, remote, scope: 'test-account' };
+    // The local importer does not install the cloud-only MCP. Runtime loading still validates its credential references.
+    assert.throws(() => parseManagedRuntimeManifest(manifest, { runtimeName: runtime, runtimeVersion: version }), { code: 'MANAGED_RESOURCE_INVALID' });
+    const candidate = readCloudDeclarationDraft(input);
+    const options = { storeDir: root, validateAgent: (record, context) => validateDesktopKsxcAgent(null, record, context) };
+    const store = createAgentStore(options);
+    const saved = await store.restoreDraft(candidate);
+    assert.equal(saved.spec.runtime.type, runtime);
+    assert.equal(saved.metadata.name, 'Cloud editor');
+    assert.equal(saved.spec.description, 'Cloud description');
+    assert.equal(saved.spec.instructions.system, 'Current deployed prompt');
+    assert.deepEqual(saved.spec.bindings, { skills: [], plugins: [] });
+    assert.equal(JSON.stringify(saved).includes('TEAM_ONLY_AUTH'), false);
+    assert.deepEqual(await createAgentStore(options).get(saved.metadata.id), saved);
+    await assert.rejects(store.restoreDraft(candidate), { code: 'AGENT_RESTORE_DRAFT_EXISTS' });
+    if (runtime === 'ksxc') {
+      const renamed = await store.update(saved.metadata.id, { name: 'Renamed locally', expectedRevision: 1 });
+      assert.equal(renamed.metadata.name, 'Renamed locally');
+      assert.equal(renamed.metadata.revision, 2);
+      await assert.rejects(store.update(saved.metadata.id, { spec: { instructions: { system: 'Changed definition' } } }), { code: 'KSXC_MODEL_INVALID' });
+    }
+    remote.DeploymentState.DesiredVersionId = 'v2';
+    assert.throws(() => readCloudDeclarationDraft(input), { code: 'AGENT_RESTORE_SOURCE_UNAVAILABLE' });
+  });
+}
 
 test('generated model credentials survive deployment preflight and container creation', async t => {
   for (const credentialName of ['AGENTKIT_MODEL_API_KEY_MH7E4S', modelCredentialName({ id: 'custom:vision' })]) {
@@ -1167,7 +1245,7 @@ test('Studio creates and updates KSXC using canonical manifest receipts, without
   delete f.remote.Network;
   delete f.remote.QuickAccess;
   f.remote.DeploymentState.ObservedVersionId = 'stale-version';
-  assert.equal((await f.service.refresh(creation.id)).status, 'STARTING');
+  assert.equal((await f.service.refresh(creation.id)).status, 'READY', 'RUNNING is authoritative even while version confirmation is pending');
   f.remote.DeploymentState.ObservedVersionId = f.remote.DeploymentState.DesiredVersionId;
   const ready = await f.service.refresh(creation.id);
   assert.equal(ready.status, 'READY', JSON.stringify(ready.failure));
@@ -1353,7 +1431,7 @@ test('managed Native update keeps its instance, uses exact version CAS and waits
   assert.equal(ready.cloudAgentId, f.remote.Basic.AgentId);
   assert.equal(ready.buildId, built.id);
   assert.equal(ready.rollout.status, 'SUCCEEDED');
-  assert.equal(ready.tokenBound, true);
+  assert.equal(ready.tokenBound, false, 'platform status does not authenticate the runtime endpoint');
   assert.equal((await f.service.applyUpdate(request)).state, 'READY');
   assert.equal(f.calls.filter(([action]) => action === 'update').length, 1);
   const [visible] = await f.service.workbenchReceipts();
@@ -1474,4 +1552,116 @@ test('a scope drift names the field that changed', async t => {
     assert.match(error.message, /存储桶（private-test → another-bucket）/);
     return true;
   });
+});
+
+test('managed lifecycle reads use only the control plane and distinguish RUNNING from confirmation of a version', async t => {
+  for (const runtime of ['dsh-native', 'codex', 'ksxc']) {
+    const f = await fixture(t, { runtime, deploymentType: 'ManagedRuntime', versionedManaged: true });
+    let endpointReads = 0;
+    const service = createStudioDeployments({ ...f.options, fetchImpl: async () => {
+      endpointReads++;
+      throw new TypeError('runtime is unreachable from this desktop');
+    } });
+    const checked = await service.prepare(f.input);
+    const receipt = await service.create({ ...f.request, previewId: checked.previewId });
+    await f.settled();
+    f.remote.Basic.Status = 'CREATING';
+    assert.equal((await service.refresh(receipt.id)).state, 'STARTING');
+    f.remote.Basic.Status = 'RUNNING';
+    delete f.remote.Basic.ReadyReplicas;
+    f.remote.DeploymentState.Ready = false;
+    assert.equal((await service.refresh(receipt.id)).state, 'READY');
+    assert.equal(endpointReads, 0, runtime);
+    f.remote.DeploymentState.Ready = true;
+    f.remote.Basic.ReadyReplicas = 1;
+    assert.equal((await service.refresh(receipt.id)).platformVersionId, 'v1');
+    assert.equal(endpointReads, 0, runtime);
+  }
+});
+
+test('a cloud-derived draft without a verified update target cannot silently publish a new instance', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const { agentId } = f.input;
+  const localStore = { get: async () => ({ metadata: { id: agentId, revision: 2, local: true, restoreSource: { cloudAgentId: 'ar-existing' } },
+    spec: { runtime: { type: 'dsh-native' } } }) };
+  const service = createStudioDeployments({ ...f.options, localStore });
+  await assert.rejects(service.preparePublication({ agentId, revision: 2 }), { code: 'PUBLICATION_TARGET_REQUIRED' });
+  assert.equal(f.calls.filter(([action]) => action === 'create').length, 0);
+});
+
+test('the Pod log route accepts a cloud-only managed Agent and binds stdout to an instance name in the current account', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const id = 'ar-cloud-test';
+  const queries = [];
+  let reportedId = id;
+  const client = { ...f.options.client, forAgent(agentId, scope) {
+    assert.equal(agentId, id);
+    assert.ok(scope.values);
+    return {
+      get: async () => ({ data: { Basic: { AgentId: id }, Deployment: { DeploymentType: 'ManagedRuntime', RuntimeConfig: { Name: 'dsh-native' } } } }),
+      instances: async () => ({ data: { AgentId: reportedId, Total: 1, Instances: [{ InstanceId: 'instance-uuid', InstanceName: id + '-0' }] } }),
+      logs: async query => { queries.push(query); return { data: { AgentId: id, Instance: id + '-0', Total: 1, Logs: ['ready'] } }; },
+    };
+  } };
+  const service = createStudioDeployments({ ...f.options, client });
+  const routes = createDeploymentRoutes({ deployments: async () => service });
+  assert.deepEqual((await routes('deployments/runtimeLogs', { agentId: id, instance: id + '-0' })).value.lines, ['ready']);
+  assert.equal(queries[0].Instance, id + '-0');
+  assert.equal((await service.runtimeLogs({ agentId: id, instance: 'instance-uuid' })).unavailable, true);
+  reportedId = 'ar-another';
+  await assert.rejects(service.runtimeLogs({ agentId: id }), { code: 'DEPLOYMENT_LOGS_UNAVAILABLE' });
+  assert.equal(queries.length, 1);
+});
+
+test('denied deployment keeps the local draft and blocks previews, confirmed publication and direct creation before writes', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const { agentId } = f.input;
+  const draft = { metadata: { id: agentId, local: true, name: 'Local draft', revision: 2 }, spec: { runtime: { type: 'dsh-native' }, bindings: {} } };
+  const service = createStudioDeployments({ ...f.options, localStore: { get: async () => draft } });
+  const publication = { agentId, revision: 2, deploymentId: null };
+  const preview = await service.preparePublication(publication);
+  const checks = [];
+  f.options.client.checkDeploymentPermission = async (op, id) => {
+    checks.push([op, id]); throw Object.assign(new Error('Permission denied'), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+  };
+  const before = f.calls.length;
+  for (const attempt of [() => service.preparePublication(publication),
+    () => service.publish({ ...publication, previewId: preview.previewId, requestId: randomUUID() }),
+    () => service.prepare(f.input), () => service.create(f.request)]) {
+    await assert.rejects(attempt(), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+  }
+  assert.deepEqual(checks.map(([op]) => op), Array(4).fill('create'));
+  assert.equal(f.calls.length, before);
+  assert.deepEqual(await f.options.operations.list(), []);
+});
+
+test('scoped update and rollback authorization is checked on the original Agent again after preview', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const creation = await f.service.create(f.request); await f.settled(); await f.service.refresh(creation.id);
+  const { agentId } = f.input;
+  const definition = { agentId, revision: 3, metadata: { id: agentId, name: 'Agent', local: true, revision: 3 },
+    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'Changed locally' }, bindings: { modelProfileId: 'model' } } };
+  const build = await f.options.build.build({ ...definition, bindings: definition.spec.bindings });
+  const update = { deploymentId: creation.id, buildId: build.id };
+  const preview = await f.service.prepareUpdate(update);
+  const checks = [];
+  f.options.client.checkDeploymentPermission = async (op, target) => {
+    checks.push([op, target]);
+    throw Object.assign(new Error('Denied'), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+  };
+  await assert.rejects(f.service.applyUpdate({ ...preview, idempotencyKey: 'permission-test-update' }), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+  await assert.rejects(f.service.prepareUpdate({ deploymentId: creation.id, rollbackVersionId: 'initial' }), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+  assert.deepEqual(checks, [['update', f.remote.Basic.AgentId], ['rollback', f.remote.Basic.AgentId]]);
+  let admitted = true;
+  f.options.client.checkDeploymentPermission = async () => {
+    if (!admitted) throw Object.assign(new Error('Revoked'), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+    admitted = false;
+  };
+  await f.service.applyUpdate({ ...preview, idempotencyKey: 'permission-test-queue' });
+  await f.settled();
+  const current = await f.service.get(creation.id);
+  assert.equal(current.rollout.status, 'FAILED');
+  assert.equal(current.failure.code, 'DEPLOYMENT_PERMISSION_DENIED');
+  assert.equal(current.state, 'READY');
+  assert.deepEqual(f.calls.filter(([name]) => ['update', 'rollback'].includes(name)), []);
 });

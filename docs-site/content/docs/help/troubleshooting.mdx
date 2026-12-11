@@ -13,14 +13,14 @@ Studio 的错误码全部来自 `src/**` 里的 `code: '...'` 字面量，可以
 
 | 症状 | 错误码 | 原因 | 处理 |
 | --- | --- | --- | --- |
-| 发消息立刻失败，提示去配 Key | `MODEL_CREDENTIAL_MISSING` | 模型配置没有可用的 API Key（`src/model-service.mjs:71,116`） | 设置 → 模型与凭证，选中模型填 Key 后保存 |
+| 发消息立刻失败，提示去配 Key | `MODEL_CREDENTIAL_MISSING` | 模型配置没有可用的 API Key（`src/model-service.mjs:71,116`） | 设置 → 模型，选中模型填 Key 后保存 |
 | 选了模型但请求打到空 | `MODEL_NOT_FOUND` | 模型配置不存在、已停用，或不在网关目录中（`model-service.mjs:61`） | 在「默认模型」里重选；网关模式先刷新模型目录 |
 | 保存模型时报地址无效 | `MODEL_ENDPOINT_INVALID` | 服务地址不是合法 URL（`src/model-endpoint.mjs:9`） | 补全 `https://` 与主机名 |
 | 同上，但报的是协议 | `MODEL_URL_INVALID` | 只接受 `https:` 端点（`model-service.mjs:37`） | 换成 HTTPS 端点，本地调试用 localhost 代理 |
 | 保存后模型列表为空 | `MODEL_PROFILE_INVALID` | 模型名称、模型 ID 或凭证引用三者有一项无效（`model-service.mjs:34`） | 重新「读取模型目录」，从目录里选而不是手打 |
 | 想重名保存被拒 | `MODEL_PROFILE_EXISTS` | 模型资源名称已被占用（`model-service.mjs:41`） | 换一个名称 |
 | 「读取模型目录」失败 | `MODEL_CATALOG_FAILED` | 目录接口返回非 2xx（`model-service.mjs:89`） | 检查端点、Key 与出网策略；错误文案带状态码 |
-| 云端资源页空 | `CLOUD_CREDENTIALS_MISSING` | 没配云端 AK/SK（`src/server-client.mjs:361,462,519`） | 设置 → 模型与凭证 → 云端配置，填 AK/SK |
+| 云端资源页空 | `CLOUD_CREDENTIALS_MISSING` | 没配云端 AK/SK（`src/server-client.mjs:361,462,519`） | 设置 → 云端凭证，填 AK/SK |
 | 请求被 413 拒绝 | `REQUEST_TOO_LARGE` | 模型请求体超过 16 MiB（`src/model-proxy-handler.mjs:47`） | 减少附件、缩短历史，或拆成多轮 |
 | 回答只出了一半就断 | `UPSTREAM_STREAM_TRUNCATED` | 上游模型流没返回完成标记就断开（`model-proxy-handler.mjs:150`） | 重试；持续出现时检查代理/网关的空闲超时 |
 | 兼容端点要求重传历史 | `STATELESS_INPUT_REQUIRED` | 该端点不保存远端 Response ID（`model-proxy-handler.mjs:55`） | 客户端必须每轮传完整对话历史 |

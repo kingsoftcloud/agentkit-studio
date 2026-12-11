@@ -20,31 +20,73 @@ export async function verifyStudioClientPages(page) {
     const suffix = Date.now().toString(36);
     const name = `UI_REFACTOR_AGENT_${suffix}`;
     await page.getByText('智能体', { exact: true }).first().click();
-    const agentTabs = page.getByRole('tablist', { name: '智能体页面', exact: true });
-    await agentTabs.getByRole('tab', { name: '我的智能体', exact: true }).click();
+    const agentTabs = page.getByRole('navigation', { name: '智能体页面', exact: true });
+    await agentTabs.getByRole('button', { name: '我的智能体', exact: true }).click();
+    phase = 'short-agent-directory-scroll';
+    const search = page.getByRole('searchbox', { name: '搜索 Agent', exact: true });
+    await search.fill(`NO_AGENT_${suffix}`);
+    await page.getByText(/^(没有匹配的 Agent|当前没有可显示的 Agent)$/).waitFor();
+    const directory = page.locator('[data-studio-page-frame][data-studio-page="agents"]');
+    const emptyAction = directory.locator('.studio-empty button');
+    await emptyAction.scrollIntoViewIfNeeded();
+    assert.ok(await emptyAction.evaluate(button => {
+      const action = button.getBoundingClientRect();
+      const frame = button.closest('[data-studio-page-frame]').getBoundingClientRect();
+      return action.top >= frame.top && action.bottom <= frame.bottom;
+    }), 'the empty-state action must be reachable with cloud status messages present or absent');
+
+    // A signed-out account can show a deployment warning even for local drafts.
+    // Check the same content in the default window and in a window tall enough to fit it.
+    const viewport = page.viewportSize();
+    const tallHeight = Math.max(900, viewport.height);
+    try {
+      for (const windowHeight of new Set([viewport.height, tallHeight])) {
+        await page.setViewportSize({ ...viewport, height: windowHeight });
+        const height = await directory.evaluate(frame => {
+          const main = frame.querySelector('[data-studio-shell-main]');
+          const contentEnd = main.lastElementChild.getBoundingClientRect().bottom - frame.getBoundingClientRect().top + frame.scrollTop;
+          return {
+            used: Math.ceil(contentEnd + parseFloat(getComputedStyle(main).paddingBottom)),
+            viewport: frame.clientHeight,
+            scrollable: frame.scrollHeight,
+          };
+        });
+        assert.ok(height.scrollable <= Math.max(height.viewport, height.used) + 1, 'scrolling must stop at the actual content');
+        if (windowHeight === tallHeight) assert.ok(height.used <= height.viewport, 'the empty directory must fit in the taller window');
+      }
+    } finally {
+      await page.setViewportSize(viewport);
+    }
+    await search.fill('');
+    checks.push({ name: 'short-agent-directory-has-no-vertical-overflow', passed: true });
+
     phase = 'open-agent-create-form';
-    await page.getByRole('button', { name: '手动创建 Agent', exact: true }).click();
+    await page.getByRole('button', { name: '新建', exact: true }).click();
+    await page.getByRole('menuitem', { name: '手动新建', exact: true }).click();
     phase = 'fill-agent-create-form';
-    await page.getByLabel('Agent ID', { exact: true }).fill(`ui-refactor-${suffix}`);
-    await page.getByLabel('名称', { exact: true }).fill(name);
+    await page.getByPlaceholder('请输入名称，最多 128 个字符', { exact: true }).fill(name);
     // The runtime is a radiogroup now; DSH Native is the default authoring
     // runtime, and StarOrigin Harness creation stays paused for new Agents.
     await page.getByRole('radio', { name: 'DSH Native Harness', exact: true }).click();
     await page.getByPlaceholder('描述 Agent 的身份、边界和回答方式', { exact: true }).fill('Synthetic UI refactoring verification.');
-    await page.getByRole('button', { name: '下一步', exact: true }).click();
     const model = page.getByLabel('默认模型');
-    // Runtime changes keep the previous options while the new catalog loads.
-    // Wait for the required alternatives and the displayed loading state to
-    // settle before reading the actual Host resource identities.
-    await model.locator('option[value]:not([value=""])').nth(1).waitFor({ state: 'attached', timeout: 20000 });
-    await model.locator('option[value=""]').filter({ hasText: '请选择模型' }).waitFor({ state: 'attached', timeout: 20000 });
-    const modelIds = await model.locator('option').evaluateAll(options => options.map(option => option.value).filter(Boolean));
+    const modelChoices = catalog.items.filter(item => item.resourceId && !item.disabled && item.status !== 'credential-missing').slice(0, 2);
+    const modelIds = modelChoices.map(item => item.resourceId);
     assert.ok(modelIds.length >= 2, 'the real catalog must offer two models to verify a binding edit');
-    await model.selectOption(modelIds[0]);
-    await page.getByRole('button', { name: '下一步', exact: true }).click();
+    const chooseModel = async item => {
+      const source = page.getByLabel('模型来源', { exact: true });
+      if (item.contract?.provider === 'ksyun') {
+        await source.selectOption('通过星流 API-Key 选择');
+        await page.getByLabel('星流 API-Key', { exact: true }).selectOption(item.contract.connectionId);
+      } else {
+        await source.selectOption(item.source || '已配置模型');
+      }
+      await model.selectOption(item.resourceId);
+    };
+    await chooseModel(modelChoices[0]);
     phase = 'save-local-draft';
-    await page.getByRole('button', { name: '发布至云端', exact: true }).waitFor({ state: 'visible' });
-    await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+    await page.getByRole('button', { name: '保存并发布', exact: true }).waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: '确定', exact: true }).click();
     const row = page.locator('[data-studio-agent-card]').filter({ hasText: name });
     await row.waitFor({ state: 'visible', timeout: 30000 });
     const local = await page.evaluate(async query => {
@@ -58,12 +100,10 @@ export async function verifyStudioClientPages(page) {
 
     phase = 'edit-bindings';
     await row.click();
-    await page.getByRole('button', { name: '编辑草稿', exact: true }).click();
+    await page.getByRole('button', { name: '编辑', exact: true }).click();
     await page.getByPlaceholder('描述 Agent 的身份、边界和回答方式', { exact: true }).fill('Synthetic updated prompt.');
-    await page.getByRole('button', { name: '下一步', exact: true }).click();
-    await model.selectOption(modelIds[1]);
-    await page.getByRole('button', { name: '下一步', exact: true }).click();
-    await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+    await chooseModel(modelChoices[1]);
+    await page.getByRole('button', { name: '确定', exact: true }).click();
     await page.locator('[data-studio-agent-workbench]').waitFor({ state: 'visible', timeout: 30000 });
     const saved = await page.evaluate(async agentId => {
       const response = await fetch('/agentkit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ method: 'agents/local-get', payload: { agentId }, rpcId: 'ui-read' }) });
@@ -82,15 +122,17 @@ export async function verifyStudioClientPages(page) {
     checks.push({ name: 'created-agent-opens-official-native-session', passed: true, sentToModel: false });
 
     phase = 'native-model-selection';
-    const modelTrigger = page.getByRole('button', { name: /^选择模型，当前 / });
-    await modelTrigger.click();
+    const closedModelTrigger = page.getByRole('button', { name: /^选择模型，当前 /, expanded: false })
+      .and(page.locator('[aria-busy="false"]'));
+    await closedModelTrigger.click();
     await page.getByRole('menuitem').filter({ has: page.getByText('模型', { exact: true }) }).click();
     const alternative = page.getByRole('menuitemradio', { checked: false }).first();
     await alternative.waitFor({ state: 'visible', timeout: 20000 });
     const chosenModel = (await alternative.textContent()).trim();
     await alternative.click();
-    await modelTrigger.filter({ hasText: chosenModel }).waitFor({ state: 'visible', timeout: 20000 });
-    await modelTrigger.click();
+    phase = 'native-model-selection-confirmed';
+    // The label can update before the host acknowledges the selection and closes its menu.
+    await closedModelTrigger.filter({ hasText: chosenModel }).click({ timeout: 20000 });
     await page.getByRole('menuitem').filter({ has: page.getByText('模型', { exact: true }) }).click();
     await page.getByRole('menuitemradio', { checked: true }).filter({ hasText: chosenModel }).waitFor({ state: 'visible', timeout: 10000 });
     await page.keyboard.press('Escape');
@@ -132,7 +174,25 @@ export async function verifyStudioClientPages(page) {
     assert.equal(await navigation.getByRole('button', { name: '自动化任务', exact: true }).count(), 0);
     assert.equal(await schedulerEntry.getAttribute('data-panel-id'), 'schedules');
     await schedulerEntry.click();
-    await page.getByTestId('task-manager-page').getByRole('heading', { name: '定时任务', exact: true }).waitFor({ state: 'visible' });
+    const scheduler = page.getByTestId('task-manager-page');
+    const heading = scheduler.getByRole('heading', { name: '定时任务', exact: true });
+    await heading.waitFor({ state: 'visible' });
+    const regions = await heading.evaluate(title => {
+      const header = title.parentElement;
+      return {
+        platform: document.documentElement.dataset.platform,
+        header: getComputedStyle(header).getPropertyValue('-webkit-app-region'),
+        create: getComputedStyle(header.querySelector('button')).getPropertyValue('-webkit-app-region'),
+      };
+    });
+    if (regions.platform === 'darwin') {
+      assert.equal(regions.header, 'drag');
+      assert.equal(regions.create, 'no-drag');
+      const creationMenu = scheduler.getByRole('button', { name: '选择创建方式', exact: true });
+      await creationMenu.click();
+      assert.equal(await creationMenu.getAttribute('aria-expanded'), 'true');
+      await page.keyboard.press('Escape');
+    }
     checks.push({ name: 'single-official-native-scheduler-entry', passed: true });
 
     phase = 'legacy-local-automation';
@@ -201,17 +261,19 @@ export async function verifyStudioClientPages(page) {
     const guide = page.getByRole('dialog').filter({ has: page.locator('[data-studio-onboarding-stage]') });
     await guide.getByText('可以开始对话了', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
     await guide.getByRole('button', { name: '更换模型', exact: true }).click();
-    await guide.locator('[data-studio-onboarding-stage="model"]').waitFor({ state: 'visible', timeout: 10000 });
-    const secretValues = await guide.locator('input[type="password"]').evaluateAll(inputs => inputs.map(input => input.value));
-    assert.ok(secretValues.length > 0); assert.ok(secretValues.every(value => value === ''));
-    await guide.getByRole('button', { name: '稍后设置', exact: true }).click();
     await guide.waitFor({ state: 'hidden', timeout: 10000 });
+    await page.getByRole('button', { name: '添加模型提供商', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
     await page.keyboard.press('Escape');
-    checks.push({ name: 'credential-guide-reopen-configured-state-and-no-secret-readback', passed: true, credentialsWritten: false });
+    checks.push({ name: 'credential-guide-reopen-configured-native-model-settings', passed: true, credentialsWritten: false });
     return checks;
   } catch (error) {
     const failure = new Error(`${phase}: ${String(error.message).split('\n')[0]}`);
     failure.pageProgress = checks;
+    if (phase.startsWith('native-model-selection')) {
+      failure.clickTrace = String(error.message).split('\n')
+        .filter(line => /waiting for|intercepts pointer|element was detached/.test(line))
+        .map(line => line.trim()).slice(-8);
+    }
     throw failure;
   } finally {
     if (syntheticTask) {

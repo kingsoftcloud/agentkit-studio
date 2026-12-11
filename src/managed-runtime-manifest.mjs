@@ -20,7 +20,7 @@ function text(value, field, limit, empty = false) {
   return value;
 }
 
-export function parseManagedRuntimeManifest(raw, { runtimeName, runtimeVersion } = {}) {
+function readDeclaration(raw, { runtimeName, runtimeVersion } = {}) {
   if (!isStudioRuntimeType(runtimeName) || typeof runtimeVersion !== 'string' || !runtimeVersion) fail('MANAGED_RUNTIME_IDENTITY_INVALID', 'runtime selection is required');
   let source;
   try { source = typeof raw === 'string' ? raw : new TextDecoder('utf-8', { fatal: true }).decode(raw); }
@@ -37,7 +37,6 @@ export function parseManagedRuntimeManifest(raw, { runtimeName, runtimeVersion }
   } catch { fail('MANAGED_MANIFEST_INVALID', 'invalid YAML declaration'); }
   if (!mapping(value)) fail('MANAGED_MANIFEST_INVALID', 'declaration root must be a mapping');
   if (Object.keys(value).some(key => !fields.has(key))) fail('MANAGED_MANIFEST_FIELD_UNSUPPORTED', 'declaration contains unsupported fields');
-  if (Object.hasOwn(value, 'resources')) value.resources = validateManagedResources(value.resources);
   text(value.name, 'name', 240); text(value.model, 'model', 512); text(value.prompt, 'prompt', MANAGED_MANIFEST_MAX_BYTES, true);
   if (Object.hasOwn(value, 'description')) text(value.description, 'description', 4096, true);
   const runtime = value.runtime;
@@ -47,6 +46,18 @@ export function parseManagedRuntimeManifest(raw, { runtimeName, runtimeVersion }
     fail('MANAGED_RUNTIME_IDENTITY_MISMATCH', 'declaration does not match the selected runtime');
   }
   return value;
+}
+
+export function parseManagedRuntimeManifest(raw, options) {
+  const value = readDeclaration(raw, options);
+  if (Object.hasOwn(value, 'resources')) value.resources = validateManagedResources(value.resources);
+  return value;
+}
+
+/** A local draft imports editable text only. Resource bindings belong to the originating cloud account. */
+export function readManagedDraftFields(raw, options) {
+  const { name, description, prompt } = readDeclaration(raw, options);
+  return { name, description, prompt };
 }
 
 /** Accept the canonical Server payload as bytes; do not reserialize YAML

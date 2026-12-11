@@ -1,3 +1,4 @@
+import { externalLink } from './external-link.mjs';
 import { createFormKit } from './form-kit.mjs';
 import { beginCloudWpsLogin, pollCloudWpsLogin } from './ksxc-wps-login.mjs';
 import { changedKsxcGatewayOrigin, KSXC_ORIGIN_CHANGE_FAILURE } from '../../ksxc-auth-env.mjs';
@@ -113,7 +114,7 @@ export function createKsxcCloudAuthForm({ React, hostRemote }) {
             !status.wpsLinked || !status.wpsReady ? Button({ disabled: busy || Boolean(wpsLogin) || !status.ready, onClick: () => setWpsAuthorization(true) }, '关联当前 WPS 企业账号') : null,
             status.wpsLinked ? Button({ disabled: busy || Boolean(wpsLogin) || !status.ready, onClick: () => setWpsAuthorization(false) }, '解除 Agent 的 WPS 授权') : null,
             wpsLogin ? Note({ role: 'status' },
-              h('a', { href: wpsLogin.url, target: '_blank', rel: 'noopener noreferrer' }, '打开 WPS 授权页'),
+              externalLink(h, wpsLogin.url, '打开 WPS 授权页'),
               ' · 登录后将为此 Agent 关联授权',
               Button({ disabled: busy, size: 'sm', onClick: () => setWpsLogin(null) }, '取消授权')) : null) : null)
           : Note(null, status ? '当前环境尚未开放此设置。' : error ? '可关闭后重新读取。' : '正在读取认证状态…'),

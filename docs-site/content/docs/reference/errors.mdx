@@ -1,13 +1,13 @@
 ---
 title: "错误码"
-description: "230 个错误码：Top 30 给「错误码 → 用户动作」，其余按 45 个命名空间给含义与排查入口。"
+description: "229 个错误码：Top 30 给「错误码 → 用户动作」，其余按 45 个命名空间给含义与排查入口。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 错误码口径
 
-共 230 个错误码：225 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
+共 229 个错误码：224 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
 
 错误码是**稳定契约**：它出现在客户端分支、日志与排障文档里，改名就是破坏性变更。
 
@@ -29,13 +29,13 @@ description: "230 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 | 错误码 | 源码 | 用户动作 |
 | --- | --- | --- |
-| `AGENT_NOT_FOUND` | `src/host/routes/agents.mjs:57` | 确认 Agent 是否已被删除，或在当前工作区重新创建 |
-| `INVALID_AGENT_ID` | `src/host/routes/agents.mjs:113` | 检查 `agentId` 是否为空或含非法字符 |
-| `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:77` | 到设置里补该模型 profile 的 API Key |
-| `MODEL_NOT_FOUND` | `src/model-service.mjs:65` | 刷新模型目录；自建端点检查 `OPENAI_BASE_URL` |
+| `AGENT_NOT_FOUND` | `src/host/routes/agents.mjs:58` | 确认 Agent 是否已被删除，或在当前工作区重新创建 |
+| `INVALID_AGENT_ID` | `src/host/routes/agents.mjs:118` | 检查 `agentId` 是否为空或含非法字符 |
+| `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:93` | 到设置里补该模型 profile 的 API Key |
+| `MODEL_NOT_FOUND` | `src/model-service.mjs:81` | 刷新模型目录；自建端点检查 `OPENAI_BASE_URL` |
 | `MODEL_URL_INVALID` | `src/model-service.mjs:41` | 端点必须是 `http(s)://` 绝对地址 |
-| `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:462` | 先配置云端凭证与控制面地址 |
-| `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:191` | 该执行模式被策略拒绝，改申请更低档 |
+| `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:467` | 先配置云端凭证与控制面地址 |
+| `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:207` | 该执行模式被策略拒绝，改申请更低档 |
 | `MCP_NOT_FOUND` | `src/mcp-probes.mjs:21` | 确认 MCP Server 仍在资源列表里 |
 | `MCP_CONFIGURATION_REQUIRED` | `src/template-resource-library.mjs:39` | 补齐 MCP 连接配置（命令或 URL） |
 | `SKILL_MANIFEST_MISSING` | `src/skill-files.mjs:35` | 检查 Skill 包是否含 `SKILL.md` |
@@ -45,8 +45,8 @@ description: "230 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `TEAM_TEMPLATE_INVALID` | `src/team-template-audit.mjs:53` | 检查 `kind`、`id`、`version` 与必填文本 |
 | `TEAM_TEMPLATE_ROLE_INVALID` | `src/team-template-contract.mjs:58` | `roles[0].name` 必须是 `lead`，角色名不可重复 |
 | `TEAM_RUNTIME_UNAVAILABLE` | `src/studio-team-runtime.mjs:105` | 角色运行时只能选 `dsh-native` 或 `harness` |
-| `DEPLOYMENT_CREATE_INTERRUPTED` | `src/studio-deployments.mjs:449` | 先对账云端状态，再决定重试 |
-| `DEPLOYMENT_UPDATE_INTERRUPTED` | `src/deployment-rollouts.mjs:298` | 同上；不要连续重试更新 |
+| `DEPLOYMENT_CREATE_INTERRUPTED` | `src/studio-deployments.mjs:457` | 先对账云端状态，再决定重试 |
+| `DEPLOYMENT_UPDATE_INTERRUPTED` | `src/deployment-rollouts.mjs:305` | 同上；不要连续重试更新 |
 | `SESSION_NOT_FOUND` | `src/host/routes/sessions.mjs:27` | 确认 `sessionId` 属于当前 Host |
 | `SESSION_ID_INVALID` | `src/prompt-prediction/host.mjs:197` | `sessionId` 不能为空 |
 | `BUILD_NOT_READY` | `src/host-remote.mjs:166` | 等构建进入可用状态再下载 |
@@ -62,14 +62,14 @@ description: "230 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 ## 命名空间索引
 
-其余 203 个码按命名空间分组，每组的含义与首个排查入口如下。
+其余 202 个码按命名空间分组，每组的含义与首个排查入口如下。
 
 | 命名空间 | 条数 | 含义 | 排查入口 |
 | --- | --- | --- | --- |
 | `STUDIO` | 23 | Studio 宿主与路由。 | `src/agent-preset-admission.mjs:158` |
-| `CLOUD` | 21 | 云端执行模式与流式响应。 | `src/cloud-chat-contract.mjs:13` |
+| `CLOUD` | 20 | 云端执行模式与流式响应。 | `src/cloud-chat-contract.mjs:13` |
 | `OTHER` | 18 | 未归入命名空间的独立错误码。 | `src/cloud-headers.mjs:26` |
-| `MODEL` | 13 | 模型目录、端点与凭证。 | `src/model-endpoint.mjs:9` |
+| `MODEL` | 13 | 模型目录、端点与凭证。 | `src/model-endpoint.mjs:26` |
 | `CODEX` | 11 | Codex App Server 与插件市场。 | `src/client/dsh/codex-tool.mjs:37` |
 | `NATIVE` | 11 | 原生引擎、A2A 与 Web 授权。 | `src/agent-preset-admission.mjs:333` |
 | `SKILL` | 11 | Skill 下载、授权与运行。 | `src/host/routes/resources.mjs:37` |
@@ -78,7 +78,7 @@ description: "230 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `RUNTIME` | 8 | 运行时路由与传输。 | `src/cloud-runtime-fetch.mjs:6` |
 | `MCP` | 7 | MCP Server 绑定与配置。 | `src/host/services/resource-tools.mjs:21` |
 | `AGENT` | 6 | Agent 目录与修订版本解析。 | `src/host/routes/agents.mjs:16` |
-| `DEPLOYMENT` | 5 | 部署中断与恢复。 | `src/deployment-rollouts.mjs:298` |
+| `DEPLOYMENT` | 5 | 部署中断与恢复。 | `src/deployment-rollouts.mjs:305` |
 | `HOST` | 5 | Host 连接与工具调用。 | `src/host/services/host-esm-import.mjs:30` |
 | `RESOURCE` | 5 | 资源目录与适配器。 | `src/host/services/optional-resource.mjs:10` |
 | `SESSION` | 5 | 会话标识与导出。 | `src/host/routes/sessions.mjs:19` |
@@ -87,7 +87,7 @@ description: "230 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `CHANNEL` | 4 | 渠道连接与轮次。 | `src/channel-connector.mjs:8` |
 | `DSH` | 4 | DSH 基座与插件索引。 | `src/agent-preset-admission.mjs:341` |
 | `RESPONSES` | 4 | Responses 协议投影。 | `src/frozen-build-runtime.mjs:104` |
-| `STAR` | 4 | 本机 StarOrigin Harness 的安装、版本与工作区绑定。 | `src/host/routes/http.mjs:65` |
+| `STAR` | 4 | 本机 StarOrigin Harness 的安装、版本与工作区绑定。 | `src/host/routes/http.mjs:86` |
 | `TEAM` | 4 | 专家团角色与模板。 | `src/providers/codex-resource-context.mjs:19` |
 | `AGENTKIT` | 3 | 未归入命名空间的独立错误码。 | `src/contracts/definitions.mjs:17` |
 | `BUILTIN` | 3 | 内置 Skill 清单。 | `src/builtin-skills.mjs:44` |
@@ -102,7 +102,7 @@ description: "230 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `BOUND` | 1 | 资源绑定解析。 | `src/providers/codex-resource-context.mjs:153` |
 | `CHANNELS` | 1 | 渠道子系统可用性。 | `src/host/routes/channels.mjs:8` |
 | `GATEWAY` | 1 | 未归入命名空间的独立错误码。 | `src/host/routes/dispatcher.mjs:28` |
-| `LOCAL` | 1 | 本地 Harness 生命周期。 | `src/host/routes/http.mjs:24` |
+| `LOCAL` | 1 | 本地 Harness 生命周期。 | `src/host/routes/http.mjs:45` |
 | `OBSERVABILITY` | 1 | 可观测性导出。 | `src/host/routes/traces.mjs:22` |
 | `SCHEDULE` | 1 | 计划任务。 | `src/host/services/automation.mjs:29` |
 | `SCHEDULER` | 1 | Host 调度器。 | `src/host/routes/schedules.mjs:14` |
@@ -118,7 +118,7 @@ description: "230 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 **STUDIO** (23) — `STUDIO_AGENT_REQUIRED` · `STUDIO_BUILD_ENGINE_UNSUPPORTED` · `STUDIO_DEPLOYMENT_REQUIRED` · `STUDIO_DSH_A2A_UNAVAILABLE` · `STUDIO_HOST_INCOMPATIBLE` · `STUDIO_IMAGE_ATTACHMENT_UNAVAILABLE` · `STUDIO_INPUT_REQUIRED` · `STUDIO_LEGACY_HARNESS_RETIRED` · `STUDIO_NATIVE_AGENT_POLICY_INVALID` · `STUDIO_NATIVE_AGENT_POLICY_UNAVAILABLE` · `STUDIO_NATIVE_APPROVAL_DECISION_INVALID` · `STUDIO_NATIVE_MCP_SCHEMA_ENGINE_REQUIRED` · `STUDIO_NATIVE_PRESENTATION_UNAVAILABLE` · `STUDIO_NATIVE_TURN_REQUIRED` · `STUDIO_PRESET_AGENT_ID_MISSING` · `STUDIO_PRESET_REGISTRY_RETIRED` · `STUDIO_PRESET_RESOURCES_UNAVAILABLE` · `STUDIO_PRESET_RUNTIME_UNSUPPORTED` · `STUDIO_PRESET_SCOPE_CLOSED` · `STUDIO_REQUEST_INVALID` · `STUDIO_RESPONSE_INVALID` · `STUDIO_ROUTE_MISSING` · `STUDIO_SCOPE_DISPOSED`
 
-**CLOUD** (21) — `CLOUD_AGENT_DELETED` · `CLOUD_AGENT_ID_INVALID` · `CLOUD_AGENT_ID_MISMATCH` · `CLOUD_AGENT_UNAVAILABLE` · `CLOUD_CATALOG_INCOMPLETE` · `CLOUD_CHAT_ROUTE_UNAVAILABLE` · `CLOUD_CONFIGURATION_REQUIRED` · `CLOUD_DELETE_UNAVAILABLE` · `CLOUD_EXECUTION_MODE_DENIED` · `CLOUD_EXECUTION_MODE_INVALID` · `CLOUD_EXECUTION_MODE_UNAVAILABLE` · `CLOUD_EXECUTION_MODE_UNSUPPORTED` · `CLOUD_IMAGE_INPUT_UNAVAILABLE` · `CLOUD_RUN_CANCELLED` · `CLOUD_RUN_FAILED` · `CLOUD_STREAM_INCOMPLETE` · `CLOUD_STREAM_INVALID` · `CLOUD_STREAM_ITEM_CHANGED` · `CLOUD_SUBACCOUNT_REQUIRED` · `CLOUD_TURN_DIAGNOSIS_INVALID` · `CLOUD_TURN_DIAGNOSIS_UNAVAILABLE`
+**CLOUD** (20) — `CLOUD_AGENT_DELETED` · `CLOUD_AGENT_ID_INVALID` · `CLOUD_AGENT_ID_MISMATCH` · `CLOUD_CATALOG_INCOMPLETE` · `CLOUD_CHAT_ROUTE_UNAVAILABLE` · `CLOUD_CONFIGURATION_REQUIRED` · `CLOUD_DELETE_UNAVAILABLE` · `CLOUD_EXECUTION_MODE_DENIED` · `CLOUD_EXECUTION_MODE_INVALID` · `CLOUD_EXECUTION_MODE_UNAVAILABLE` · `CLOUD_EXECUTION_MODE_UNSUPPORTED` · `CLOUD_IMAGE_INPUT_UNAVAILABLE` · `CLOUD_RUN_CANCELLED` · `CLOUD_RUN_FAILED` · `CLOUD_STREAM_INCOMPLETE` · `CLOUD_STREAM_INVALID` · `CLOUD_STREAM_ITEM_CHANGED` · `CLOUD_SUBACCOUNT_REQUIRED` · `CLOUD_TURN_DIAGNOSIS_INVALID` · `CLOUD_TURN_DIAGNOSIS_UNAVAILABLE`
 
 **OTHER** (18) — `FROZEN_BUILD_UNAVAILABLE` · `KSXC` · `KSXC_AGENT_MODEL_REQUIRED` · `KSXC_AUTH_CLEAR_CONFLICT` · `KSXC_AUTH_TOKEN_REQUIRED_FOR_ORIGIN_CHANGE` · `KSXC_AUTH_UPDATE_EMPTY` · `KSXC_AUTH_VERSION_CHANGED` · `KSXC_CALLER_IDENTITY_REQUIRED` · `KSXC_CALLER_PERMIT_REQUIRED` · `KSXC_CONNECTION_REQUIRED` · `KSXC_EXPLICIT_AUTH_REJECTED` · `KSXC_EXPLICIT_AUTH_REQUIRED` · `KSXC_HOST_UNAVAILABLE` · `KSXC_MODEL_FORBIDDEN` · `KSXC_TOOL_NOT_APPROVED` · `ROUTEMIND_DISABLED` · `ROUTEMIND_GATEWAY_UNAVAILABLE` · `TRAFFIC_SOURCE_INVALID`
 
@@ -210,7 +210,7 @@ description: "230 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 错误码总数 | `230` | 新增只增不改；改名要留别名 |
+| 错误码总数 | `229` | 新增只增不改；改名要留别名 |
 | wire 码 | `5` | `src/contracts/definitions.mjs` |
 | 命名空间 | `45` | 首段下划线前缀 |
 | 非错误码排除 | `ENOTFOUND · UNKNOWN · CLOUD` | Node errno / A2A 信封 / 工具标签，不是 Studio 错误码 |

@@ -1,6 +1,7 @@
 export default String.raw`
 /* Window drag regions for the Studio product shell.
-   Only explicit markers may become drag regions: DSH also uses CSS-module
+   Only marked chrome rows and the native scheduler heading can be dragged.
+   DSH also uses CSS-module
    classes such as "_titleRow" for ordinary list rows, so matching on class-name
    substrings swallowed the buttons inside those rows.
    data-windows-titlebar is deliberately not one of them. DSH sets it on the
@@ -18,12 +19,18 @@ export default String.raw`
    shell mounts the same kind of fixed strip there (product-document's
    installMacWindowDragStrip, inserted before the React root so later controls
    subtract themselves). */
-html[data-platform='darwin'] :is([data-studio-drag-region], [data-studio-header], [data-window-drag]) {
+html[data-platform='darwin'] :is(
+  [data-studio-drag-region], [data-studio-header], [data-window-drag],
+  [data-testid='task-manager-page'] div:has(> h1)
+) {
   -webkit-app-region: drag;
 }
 /* Interactive descendants of any drag marker opt back out, so a control inside
    a draggable row still receives its own clicks. */
-html[data-platform='darwin'] :is([data-studio-drag-region], [data-studio-header], [data-window-drag]) :is(
+html[data-platform='darwin'] :is(
+  [data-studio-drag-region], [data-studio-header], [data-window-drag],
+  [data-testid='task-manager-page'] div:has(> h1)
+) :is(
   button, a, input, select, textarea, label, summary, svg, img,
   [role="button"], [role="tab"], [role="menuitem"], [role="switch"],
   [role="checkbox"], [role="link"], [contenteditable="true"],

@@ -23,6 +23,16 @@ status: new
   `mcp_servers` credentials can only reference deployment environment variables through `env_refs`; values are injected separately at deployment time. Inline credentials, query strings, fragments and backslashes are all rejected (`src/managed-resource-contract.mjs`). Any Agent write inside the container returns `MANAGED_RUNTIME_READ_ONLY` (`src/managed-runtime-definition.mjs:79`).
 </Callout>
 
+## Inspect a cloud release in the workbench
+
+Open **Agents**, choose a row, and go to **Cloud Agent → Version management**. If the draft has multiple deployments, select the instance first.
+
+- **Cloud versions** lists platform versions. Open a version to see its specification, build status and release ID. Set one version as the comparison baseline, then compare it with a version on the same or another page.
+- **Cloud release history** lists release events from Studio and the console. Filter the current page by release ID, version, publisher, status or source. Open a release to inspect its build, deployment and release stages.
+- To follow a running instance, open **Cloud runs → Pod logs**, select a Pod, and use the follow control to pause or resume. Historical logs depend on the platform retaining the association between a release and its Pods.
+
+If the environment has not enabled a release-history API, the workbench explains this and offers a retry. Available platform versions remain readable.
+
 ## The main path: submission to ready
 
 Start with the shortest route. This diagram has seven steps and three exits — it places most day-to-day questions.
@@ -86,11 +96,11 @@ Source: `src/studio-deployments.mjs:268-430`, `src/client/state/deployment.mjs:1
 | `PROVISIONING` | Provisioning instance | Instance or token not ready yet | Wait; a long stay means the key is not ready | Yes |
 | `CONFIGURING` | Configuring access token | Writing the API key into `AGENTKIT_RUNTIME_TOKEN` | Wait | Yes |
 | `TOKEN_PENDING` | Waiting for the token to take effect | Token written, probe not passing | Wait; a long stay means the env var is masked | Yes |
-| `STARTING` | Starting | Instance running, but `/health` or the protocol probe has not passed | Wait; on repeated failure read the operations log | Yes |
-| `UPDATING` | Switching version, waiting for the entry point | Platform rolling a version | Wait for the entry point to recover | Yes |
+| `STARTING` | Starting | The platform has not reported the instance as running | Wait and check the Pod logs if startup fails | Yes |
+| `UPDATING` | Switching version, awaiting the target version | Platform rolling a version | Wait for the target version to take effect | Yes |
 | `UPDATE_UNKNOWN` | Update result unverified | Update interrupted | Verify the cloud version, then decide whether to retry | Yes |
-| `READY` | Ready | Health, protocol probe and version all pass | Use it normally | No |
-| `AVAILABLE_UPDATING` | Entry point available, platform updating | Entry point up, rollout still in progress | Usable, but avoid hard dependencies | Yes |
+| `READY` | Ready | The platform reports `RUNNING` | Use it normally | No |
+| `AVAILABLE_UPDATING` | Instance available, platform updating | Platform reports available replicas during rollout | Usable, but avoid hard dependencies | Yes |
 | `ACTION_REQUIRED` | Action required | Storage verification and similar need a human | Read `failure.code`, fix, retry | Yes |
 | `FAILED` | Failed | The cloud reported a definite failure | Read `failure`, fix, redeploy | No |
 | `DELETING` | Deleting | Deletion in flight | Wait | Yes |

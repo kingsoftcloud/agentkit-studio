@@ -182,4 +182,8 @@ html[data-windows-titlebar]:not([data-fullscreen]) .ak-observe-drawer-header {
   [data-agentkit-studio="product-application"] [data-studio-dialog][data-studio-dialog-placement="right"] { width: 100vw !important; }
   :is(.ak-observe-drawer-header, .ak-observe-drawer-body) { padding-inline: 12px; }
 }
+
+.ak-span-evidence { max-height: 32vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.ak-observe-count { cursor: help; position: relative; text-decoration: none; }
+.ak-observe-count:focus-visible::after { content: attr(title); position: absolute; left: 0; top: 100%; z-index: 1; padding: 4px 8px; background: var(--dsw-alias-bg-layer-1,Canvas); color: var(--dsw-alias-label-primary,CanvasText); border: 1px solid; border-radius: 4px; font-size: 12px; }
 `;

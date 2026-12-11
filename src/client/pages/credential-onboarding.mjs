@@ -25,9 +25,7 @@ export function createCredentialOnboarding({
   function CredentialOnboarding({ explicit = false, complete = () => {}, openSection = () => {}, dshModel } = {}) {
     const [state, setState] = useState({ status: 'loading', configured: false });
     const [open, setOpen] = useState(false);
-    const [stage, setStage] = useState('welcome');
     const lifetime = useRef({ active: true, generation: 0, dismissed: false, completed: false });
-    lifetime.current.stage = stage;
     const check = async ({ manual = false } = {}) => {
       const generation = ++lifetime.current.generation;
       setState(current => ({ ...current, status: 'loading', error: '' }));
@@ -94,23 +92,24 @@ export function createCredentialOnboarding({
     };
     const loading = state.status === 'loading';
     // 未配置默认就是可填的简洁表单；已配置显示「可以开始对话了」，点更换模型才进表单。
-    const showForm = stage === 'model' || !state.configured;
+    const showForm = !state.configured;
+    const openModels = () => { close(); openSection('models'); };
     const primary = { ...buttonStyle(), height: '44px', color: BRAND.primaryText, background: BRAND.primaryFill };
     const actions = h('div', { className: 'agentkit-onboarding-actions', 'data-studio-controls': true },
-      state.status === 'error' ? h('button', { key: 'retry', type: 'button', onClick: () => check({ manual: true }), className: 'agentkit-onboarding-secondary' }, '重试') : null,
+      state.status === 'error' ? h('button', { key: 'retry', type: 'button', onClick: () => check({ manual: true }), className: 'studio-inline-action' }, '重试') : null,
       showForm
         ? [
           state.configured ? h('button', { key: 'chat', type: 'button', onClick: close, className: 'agentkit-onboarding-primary', style: primary }, '开始对话') : null,
-          h('button', { key: 'later', type: 'button', onClick: close, className: 'agentkit-onboarding-secondary' }, '稍后设置'),
-          h('button', { key: 'full', type: 'button', onClick: () => { close(); openSection('agentkit-models'); }, className: 'agentkit-onboarding-secondary' }, '打开完整设置'),
+          h('button', { key: 'later', type: 'button', onClick: close, className: 'studio-inline-action' }, '稍后设置'),
+          h('button', { key: 'full', type: 'button', onClick: openModels, className: 'studio-inline-action' }, '打开完整设置'),
         ]
         : [
           h('button', { key: 'chat', type: 'button', 'data-modal-autofocus': true, onClick: close, className: 'agentkit-onboarding-primary', style: primary }, '开始对话'),
-          h('button', { key: 'change', type: 'button', onClick: () => setStage('model'), className: 'agentkit-onboarding-secondary' }, '更换模型'),
+          h('button', { key: 'change', type: 'button', onClick: openModels, className: 'studio-inline-action' }, '更换模型'),
         ]);
     return h(Modal, {
       open, onClose: close, headless: true, className: 'agentkit-onboarding-dialog', title: showForm ? '连接你的模型' : '模型凭证已就绪', footer: actions,
-    }, h('div', { className: 'agentkit-credential-onboarding-content', 'data-studio-onboarding-stage': stage },
+    }, h('div', { className: 'agentkit-credential-onboarding-content', 'data-studio-onboarding-stage': 'welcome' },
       h('section', { className: 'agentkit-onboarding-copy' },
         h('div', { className: 'agentkit-onboarding-brand' }, h(StudioMark, { size: 32, title: '' }), h('span', null, 'AgentKit Studio')),
         h('h1', null, showForm ? '连接你的模型' : '可以开始对话了'),

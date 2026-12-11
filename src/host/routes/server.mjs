@@ -1,4 +1,6 @@
 /** server operations; authentication and lifetime belong to the dispatcher. */
+const releaseReads = new Set(['ListVersions', 'ListAgentActivations', 'GetAgentVersionDiff', 'GetAgentDelivery']);
+
 export function createServerActionRoutes({ serverClientPromise, models, syncModelCredential, describeGlobalModelCredential, configurationPromise, credentialsService }) {
     return async (endpoint, payload, signal) => {
         const serverClient = await serverClientPromise;
@@ -30,7 +32,7 @@ export function createServerActionRoutes({ serverClientPromise, models, syncMode
                 const value = await serverClient.listResource(resourceKinds[action], body);
                 return { ok: true, value };
             }
-            const value = await serverClient.action(action, body);
+            const value = releaseReads.has(action) ? await serverClient.action(action, body, { signal }) : await serverClient.action(action, body);
             return { ok: true, value: value.data, requestId: value.requestId };
         }
     };

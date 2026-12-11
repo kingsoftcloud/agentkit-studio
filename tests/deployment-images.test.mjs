@@ -143,3 +143,38 @@ test('image lookup uses the existing signed bootstrap Action and makes no mutati
   assert.equal(init.headers['X-KSC-CUSTOM-SOURCE'], 'pre');
   assert.match(init.headers.Authorization, /cn-beijing-6\/aicp\/aws4_request/);
 });
+
+test('managed publication uses a published image also admitted by the scoped Server runtime catalogue', async () => {
+  const compatible = {
+    ...release, id: 'shared', version: 'shared',
+    image: release.image.replace('a'.repeat(64), 'b'.repeat(64)),
+  };
+  const authority = {
+    Environment: 'pre-online', Region: 'cn-beijing-6', Framework: 'dsh-native',
+    Configs: { 'runtime.catalog': { 'dsh-native': {
+      default_version: 'server-only',
+      versions: {
+        shared: { image: compatible.image, manifestFormat: 'agentengine.dsh-manifest/v1' },
+        'server-only': { image: release.image, manifestFormat: 'agentengine.dsh-manifest/v1' },
+      },
+    } } },
+  };
+  const scopes = [];
+  const images = createDeploymentImages({
+    configuration: { resolve: async () => ({ values: { cloudRegion: 'pre-online' } }) },
+    clientVersion: '0.1.0',
+    client: {
+      getBootstrapConfig: async () => ({ data: response({ releases: [release, compatible] }) }),
+      getManagedRuntimeCatalog: async scope => { scopes.push(scope); return { data: authority }; },
+    },
+  });
+  assert.equal((await images.resolve('dsh-native')).image.id, release.id);
+  assert.equal(scopes.length, 0);
+  assert.equal((await images.resolve('dsh-native', null, { managed: true })).image.id, compatible.id);
+  assert.deepEqual(scopes[0], { region: 'pre-online', runtime: 'dsh-native', clientVersion: '0.1.0' });
+  await assert.rejects(images.resolve('dsh-native', release.id, { managed: true }), { code: 'DEPLOYMENT_IMAGE_UNAVAILABLE' });
+  authority.Configs['runtime.catalog']['dsh-native'].versions.shared.image = release.image;
+  await assert.rejects(images.resolve('dsh-native', null, { managed: true }), { code: 'DEPLOYMENT_IMAGE_UNAVAILABLE' });
+  authority.Region = 'cn-guangzhou-1';
+  await assert.rejects(images.resolve('dsh-native', null, { managed: true }), { code: 'DEPLOYMENT_CATALOG_INVALID' });
+});

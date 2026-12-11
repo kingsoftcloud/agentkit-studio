@@ -1,17 +1,17 @@
 ---
 title: "控制协议"
-description: "166 个 operation id 的完整清单，按 26 个域分组，每条给出 Host 侧处理器位置。"
+description: "169 个 operation id 的完整清单，按 26 个域分组，每条给出 Host 侧处理器位置。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 传输约定
 
-控制通道固定为 `/agentkit`，共 166 个 operation id，分布在 26 个域。
+控制通道固定为 `/agentkit`，共 169 个 operation id，分布在 26 个域。
 
 | 约定 | 值 | 源码 |
 | --- | --- | --- |
-| 控制通道 | `/agentkit` | `src/contracts/operations.mjs:175` |
+| 控制通道 | `/agentkit` | `src/contracts/operations.mjs:178` |
 | 请求信封 | `{ operationId, payload }`，payload 必须是可序列化 JSON | `src/contracts/wire.mjs` |
 | 响应信封 | `{ ok: true, value }` 或 `{ ok: false, error }` | `src/contracts/wire.mjs` |
 | 取消 | 第四个参数 `AbortSignal`；取消后只回一个终态信封，不重试未知副作用 | `src/contracts/definitions.mjs:8` |
@@ -31,7 +31,7 @@ description: "166 个 operation id 的完整清单，按 26 个域分组，每�
 | `teams` | 8 | 专家团的保存、启动、状态、历史与停止。 |
 | `team-templates` | 2 | 专家团模板的列表与详情。 |
 | `sessions` | 24 | 会话导出、原生恢复、子任务、A2A、审批与命令输出。最大的一个域。 |
-| `agents` | 17 | Agent 的本地与云端生命周期、执行策略与会话视图。 |
+| `agents` | 19 | Agent 的本地与云端生命周期、执行策略与会话视图。 |
 | `models` | 10 | 模型目录、凭证同步与 Codex 模型目录。 |
 | `resources` | 2 | 资源目录的列出与删除。 |
 | `mcp` | 4 | MCP Server 的创建、更新、探测与删除。 |
@@ -48,7 +48,7 @@ description: "166 个 operation id 的完整清单，按 26 个域分组，每�
 | `evaluations` | 6 | 评测创建、查询、目标、评测集与导入。 |
 | `channels` | 4 | 渠道连接、更新与动作。 |
 | `server` | 1 | 服务端动作入口。 |
-| `deployments` | 16 | 部署的准备、创建、更新、对账、日志与删除。 |
+| `deployments` | 17 | 部署的准备、创建、更新、对账、日志与删除。 |
 
 ## 全量清单
 
@@ -108,23 +108,25 @@ description: "166 个 operation id 的完整清单，按 26 个域分组，每�
 | `sessions` | `sessions/native-command-output` | 读取命令输出 | `src/host/routes/sessions.mjs:7`（已退役，抛 `STUDIO_LEGACY_HARNESS_RETIRED`） |
 | `sessions` | `sessions/native-approval-status` | 查询审批状态 | `src/host/routes/sessions.mjs:7`（已退役，抛 `STUDIO_LEGACY_HARNESS_RETIRED`） |
 | `sessions` | `sessions/native-approval-decision` | 提交审批决策 | `src/host/routes/sessions.mjs:7`（已退役，抛 `STUDIO_LEGACY_HARNESS_RETIRED`） |
-| `agents` | `agents/list` | 列出 | `src/host/routes/agents.mjs:155` |
-| `agents` | `agents/workbench-list` | workbench-list | `src/host/routes/agents.mjs:159` |
-| `agents` | `agents/workbench` | workbench | `src/host/routes/agents.mjs:159` |
-| `agents` | `agents/restore-preview` | restore-preview | `src/host/routes/agents.mjs:40` |
-| `agents` | `agents/restore-local` | restore-local | `src/host/routes/agents.mjs:41` |
-| `agents` | `agents/avatar-set` | avatar-set | `src/host/routes/agents.mjs:42` |
-| `agents` | `agents/create-local` | 创建本地 | `src/host/routes/agents.mjs:66` |
-| `agents` | `agents/update-cloud` | 更新云端 | `src/host/routes/agents.mjs:110` |
-| `agents` | `agents/ensure-preset` | 确保预设存在 | `src/host/routes/agents.mjs:209` |
-| `agents` | `agents/cloud-chat-readiness` | cloud-chat-readiness | `src/host/routes/agents.mjs:196` |
-| `agents` | `agents/managed-delete` | 删除托管资源 | `src/host/routes/agents.mjs:128` |
-| `agents` | `agents/execution-policy` | 读取执行策略 | `src/host/routes/agents.mjs:169` |
-| `agents` | `agents/execution-policy-set` | 设置执行策略 | `src/host/routes/agents.mjs:180` |
-| `agents` | `agents/conversation-surface` | 读取对话视图 | `src/host/routes/agents.mjs:234` |
-| `agents` | `agents/local-get` | 读取本地 | `src/host/routes/agents.mjs:66` |
-| `agents` | `agents/update-local` | 更新本地 | `src/host/routes/agents.mjs:66` |
-| `agents` | `agents/local-delete` | 删除本地 | `src/host/routes/agents.mjs:52` |
+| `agents` | `agents/list` | 列出 | `src/host/routes/agents.mjs:168` |
+| `agents` | `agents/workbench-list` | workbench-list | `src/host/routes/agents.mjs:172` |
+| `agents` | `agents/workbench` | workbench | `src/host/routes/agents.mjs:172` |
+| `agents` | `agents/rollback-preview` | 检查云端回滚权限和目标版本 | `src/host/routes/agents.mjs:135` |
+| `agents` | `agents/rollback-version` | 确认回滚到所选云端版本 | `src/host/routes/agents.mjs:136` |
+| `agents` | `agents/restore-preview` | restore-preview | `src/host/routes/agents.mjs:41` |
+| `agents` | `agents/restore-local` | restore-local | `src/host/routes/agents.mjs:42` |
+| `agents` | `agents/avatar-set` | avatar-set | `src/host/routes/agents.mjs:43` |
+| `agents` | `agents/create-local` | 创建本地 | `src/host/routes/agents.mjs:68` |
+| `agents` | `agents/update-cloud` | 更新云端 | `src/host/routes/agents.mjs:115` |
+| `agents` | `agents/ensure-preset` | 确保预设存在 | `src/host/routes/agents.mjs:225` |
+| `agents` | `agents/cloud-chat-readiness` | cloud-chat-readiness | `src/host/routes/agents.mjs:212` |
+| `agents` | `agents/managed-delete` | 删除托管资源 | `src/host/routes/agents.mjs:140` |
+| `agents` | `agents/execution-policy` | 读取执行策略 | `src/host/routes/agents.mjs:185` |
+| `agents` | `agents/execution-policy-set` | 设置执行策略 | `src/host/routes/agents.mjs:196` |
+| `agents` | `agents/conversation-surface` | 读取对话视图 | `src/host/routes/agents.mjs:250` |
+| `agents` | `agents/local-get` | 读取本地 | `src/host/routes/agents.mjs:68` |
+| `agents` | `agents/update-local` | 更新本地 | `src/host/routes/agents.mjs:68` |
+| `agents` | `agents/local-delete` | 删除本地 | `src/host/routes/agents.mjs:53` |
 | `models` | `models/sync-credential` | 同步凭证 | `src/host/routes/models.mjs:4` |
 | `models` | `models/credential-status` | 查询凭证状态 | `src/host/routes/models.mjs:6` |
 | `models` | `models/create` | 创建 | `src/host/routes/models.mjs:10` |
@@ -205,7 +207,7 @@ description: "166 个 operation id 的完整清单，按 26 个域分组，每�
 | `channels` | `channels/update` | 更新 | `src/host/routes/channels.mjs:11` |
 | `channels` | `channels/agent-update` | 更新 Agent 关联 | `src/host/routes/channels.mjs:13` |
 | `channels` | `channels/action` | 执行动作 | `src/host/routes/channels.mjs:15` |
-| `server` | `server/action` | 执行动作 | `src/host/routes/server.mjs:5` |
+| `server` | `server/action` | 执行动作 | `src/host/routes/server.mjs:7` |
 | `deployments` | `deployments/prepare` | 准备 | `src/host/routes/deployments.mjs:4`（前缀分发） |
 | `deployments` | `deployments/preparePublication` | preparePublication | `src/host/routes/deployments.mjs:4`（前缀分发） |
 | `deployments` | `deployments/publish` | publish | `src/host/routes/deployments.mjs:4`（前缀分发） |
@@ -221,6 +223,7 @@ description: "166 个 operation id 的完整清单，按 26 个域分组，每�
 | `deployments` | `deployments/repairAccess` | 修复访问 | `src/host/routes/deployments.mjs:4`（前缀分发） |
 | `deployments` | `deployments/reconcile` | 对账 | `src/host/routes/deployments.mjs:4`（前缀分发） |
 | `deployments` | `deployments/logs` | 读取日志 | `src/host/routes/deployments.mjs:4`（前缀分发） |
+| `deployments` | `deployments/runtimeLogs` | runtimeLogs | `src/host/routes/deployments.mjs:4`（前缀分发） |
 | `deployments` | `deployments/remove` | 移除 | `src/host/routes/deployments.mjs:4`（前缀分发） |
 
 ## 退役与仅契约的 id
@@ -237,7 +240,7 @@ description: "166 个 operation id 的完整清单，按 26 个域分组，每�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| operation id 数 | `166` | 新增或删除都是破坏性变更 |
+| operation id 数 | `169` | 新增或删除都是破坏性变更 |
 | 域数 | `26` | 新增域需要同步本页与路由 |
 | 通道 | `/agentkit` | 客户端硬编码，不可配置 |
 

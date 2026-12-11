@@ -32,7 +32,7 @@ const receipt = (number, changes = {}) => ({
   ...changes,
 });
 
-function setup({ receipts = async () => [], getAgent = async () => cloud, hasLocal = true, localAgents = hasLocal ? [local] : [], managedAgents } = {}) {
+function setup({ receipts = async () => [], deploymentService, getAgent = async () => cloud, hasLocal = true, localAgents = hasLocal ? [local] : [], managedAgents, configuration } = {}) {
   const calls = { receipts: 0, cloud: [], local: [], frozen: [], managed: [] };
   const build = {
     list: async () => [{ id: 'build-1', revision: 1 }],
@@ -45,13 +45,14 @@ function setup({ receipts = async () => [], getAgent = async () => cloud, hasLoc
     list: async () => localAgents,
     get: async agentId => { calls.local.push(agentId); return localAgents.find(agent => agent.metadata.id === agentId) || null; },
   };
-  const server = { getAgent: async (id, options) => { calls.cloud.push(id); return getAgent(id, options); } };
+  const server = { getAgent: async (id, options, config) => { calls.cloud.push(id); return getAgent(id, options, config); } };
   const catalog = createAgentCatalog({ store: async () => store, builds: build.list,
     managedAgents: managedAgents && (async query => { calls.managed.push(query); return managedAgents(); }) });
   const run = createAgentRoutes({
     agentStorePromise: Promise.resolve(store), studioBuildPromise: Promise.resolve({ build }),
     serverClientPromise: Promise.resolve(server), agentCatalogPromise: Promise.resolve(catalog),
-    deployments: async () => ({ workbenchReceipts: async () => { calls.receipts++; return receipts(); } }),
+    configurationPromise: configuration && Promise.resolve(configuration),
+    deployments: async () => deploymentService ?? { workbenchReceipts: async config => { calls.receipts++; return receipts(config); } },
   });
   const remote = createProductClient({ rpc: { call: async (_channel, endpoint, payload, signal) => run(endpoint, payload, signal) } },
     { window: { location: { hash: '' } } });
@@ -71,12 +72,64 @@ test('workbench list batches scoped receipts and preserves local history, withou
   assert.equal(result.pageSize, 1);
   assert.deepEqual(result.items, [{
     localAgent: { ...local, builds: [{ id: 'build-1', revision: 1 }] },
-    deployments: records.slice(0, 2).map(({ id, state, cloudAgentId, region, environment }) => ({ id, state, cloudAgentId, region, environment })),
+    deployments: records.slice(0, 2).map(({ id, state, cloudAgentId, region, environment, revision }) => ({ id, state, cloudAgentId, region, environment, revision })),
     cloudStatus: 'unknown',
   }]);
   assert.equal((await run('agents/list', { source: 'local' })).value.items[0].metadata.id, localId);
   assert.equal(calls.receipts, 1);
   assert.deepEqual(calls.cloud, []);
+});
+
+test('an imported declaration and its managed Agent stay one scoped row across both detail entry points', async () => {
+  const values = { cloudAccessKey: 'key-a', cloudSecretKey: 'secret', cloudRegion: 'pre-online' };
+  const scope = sha256(JSON.stringify(['https://aicp.api.ksyun.com', 'pre-online', '', 'key-a']));
+  const id = 'ar-local-' + sha256(JSON.stringify([scope, cloudId])).slice(0, 16);
+  const imported = { ...local, metadata: { ...local.metadata, id, name: 'Edited locally',
+    restoreSource: { kind: 'cloud-declaration', cloudAgentId: cloudId, deploymentId: null, cloudVersionId: 'v1' } } };
+  const sameName = { ...local, metadata: { ...local.metadata, name: cloud.metadata.name } };
+  const { remote, calls } = setup({ localAgents: [imported, sameName], managedAgents: async () => ({ items: [cloud] }),
+    configuration: { resolve: async () => ({ values: { ...values } }) } });
+  const all = { source: 'all' };
+  const result = await remote.agentWorkbenchList(all);
+  assert.equal(result.total, 2);
+  for (const query of [cloudId, id, 'Edited locally']) {
+    const linked = await remote.agentWorkbenchList({ ...all, filter: 'linked', query });
+    assert.equal(linked.total, 1);
+    assert.equal(linked.items[0].localAgent.metadata.id, id);
+    assert.equal(linked.items[0].cloudAgent.metadata.id, cloudId);
+    assert.deepEqual(linked.items[0].deployments, []);
+  }
+  assert.deepEqual((await remote.agentWorkbenchList({ ...all, filter: 'local-only' })).items.map(row => row.agent.metadata.id), [localId]);
+  assert.deepEqual(calls.cloud, []);
+  for (const agentId of [id, cloudId]) {
+    const detail = await remote.agentWorkbench({ agentId });
+    assert.equal(detail.localAgent.metadata.id, id);
+    assert.equal(detail.cloudAgent.metadata.id, cloudId);
+    assert.equal(detail.selectedDeploymentId, null);
+  }
+  values.cloudAccessKey = 'key-b';
+  assert.equal((await remote.agentWorkbenchList({ ...all, filter: 'linked' })).total, 0);
+  assert.equal((await remote.agentWorkbench({ agentId: cloudId })).localAgent, null);
+  const before = calls.cloud.length;
+  const foreign = await remote.agentWorkbench({ agentId: id });
+  assert.equal(foreign.cloudAgent, null);
+  assert.equal(calls.cloud.length, before);
+});
+
+test('publication filters and updated-time ordering apply to the entire scoped catalog', async () => {
+  const withDate = (id, updatedAt) => ({ ...local, metadata: { ...local.metadata, id, updatedAt } });
+  const { remote } = setup({
+    localAgents: [withDate(localId, '2026-12-01T08:00:00Z'), withDate(otherLocalId, '2026-12-05T08:00:00Z')],
+    receipts: async () => [receipt(1, { runtime: 'dsh-native' })],
+  });
+  const query = { source: 'all', sort: 'updated-desc', pageSize: 1 };
+  const newest = await remote.agentWorkbenchList(query);
+  assert.equal(newest.items[0].agent.metadata.id, otherLocalId);
+  assert.deepEqual(newest.statusCounts, { published: 1, unpublished: 1 });
+  const published = await remote.agentWorkbenchList({ ...query, publication: 'published' });
+  assert.equal(published.total, 1);
+  assert.equal(published.items[0].agent.metadata.id, localId);
+  assert.equal((await remote.agentWorkbenchList({ ...query, sort: 'updated-asc' })).items[0].agent.metadata.id, localId);
 });
 
 test('unified workbench joins exact cloud receipts and searches and filters before paging', async () => {
@@ -119,7 +172,7 @@ test('unified workbench joins exact cloud receipts and searches and filters befo
   assert.equal(localOnly.total, 1);
   assert.equal(localOnly.items[0].agent.metadata.id, otherLocalId);
   assert.equal(calls.receipts, 3);
-  assert.equal(calls.managed.length, 3);
+  assert.equal(calls.managed.length, 2);
   assert.equal(calls.managed.every(query => query.query === '' && query.preservePartial), true);
   assert.deepEqual(calls.cloud, []);
 });
@@ -152,7 +205,9 @@ test('unified inventory keeps the verified first Server page when a later page f
   const { agentCatalogPromise } = createAgentServices({
     storeDir,
     deployments: async () => ({ agents: { list: async () => ({ items: [], warnings: [] }) } }),
-    serverClientPromise: Promise.resolve({ listAgents: async ({ page }) => {
+    serverClientPromise: Promise.resolve({ listAgents: async ({ page, remoteOnly, managedRuntimeOnly }) => {
+      assert.equal(remoteOnly, true);
+      assert.equal(managedRuntimeOnly, true);
       if (page > 1) throw Error('later cloud page unavailable');
       return { items: [cloud], total: 2 };
     } }),
@@ -240,6 +295,48 @@ test('standalone cloud view enforces the catalog runtime policy and never treats
   assert.equal(result.warnings[0].code, 'CLOUD_AGENT_ID_MISMATCH');
 });
 
+test('detail snapshots expire and are isolated by credential and deployment target', async t => {
+  let now = 50_000;
+  t.mock.method(Date, 'now', () => now);
+  let values = { cloudAccessKey: 'example-key', cloudSecretKey: 'example-secret', cloudSessionToken: 'first' };
+  let unavailable = false;
+  const target = receipt(1);
+  const { calls, remote } = setup({
+    configuration: { resolve: async () => ({ values }) },
+    receipts: async config => { assert.equal(config.values, values); return [target]; },
+    getAgent: async (_id, options, config) => {
+      assert.equal(options.workbenchDetail, true);
+      assert.equal(config.values, values);
+      if (unavailable) throw new Error('cloud read failed');
+      return { ...cloud, metadata: { ...cloud.metadata, name: `revision-${now}` } };
+    },
+  });
+  const query = { agentId: cloudId, preferCached: true };
+  const first = await remote.agentWorkbench(query);
+  assert.equal(first.cached, undefined);
+  now += 100;
+  assert.deepEqual(await remote.agentWorkbench(query), { ...first, cached: true });
+  assert.deepEqual(calls.cloud, [cloudId]);
+
+  assert.equal((await remote.agentWorkbench({ agentId: cloudId })).cloudAgent.metadata.name, `revision-${now}`);
+  assert.equal((await remote.agentWorkbench({ ...query, deploymentId: target.id })).cached, undefined);
+  assert.equal((await remote.agentWorkbench({ ...query, deploymentId: target.id })).cached, true);
+  values = { ...values, cloudSessionToken: 'second' };
+  assert.equal((await remote.agentWorkbench(query)).cached, undefined);
+  assert.equal((await remote.agentWorkbench(query)).cached, true);
+  now += 10_000;
+  const expired = await remote.agentWorkbench(query);
+  assert.equal(expired.cached, undefined);
+  assert.equal(expired.cloudAgent.metadata.name, `revision-${now}`);
+  assert.equal(calls.cloud.length, 5);
+
+  unavailable = true;
+  assert.equal((await remote.agentWorkbench({ agentId: cloudId })).cloudStatus, 'unknown');
+  const failed = await remote.agentWorkbench(query);
+  assert.equal(failed.cached, undefined);
+  assert.equal(failed.cloudStatus, 'unknown');
+});
+
 test('the workbench receipt reader excludes other account and region scopes without altering the shared list', async t => {
   const storeDir = await mkdtemp(join(tmpdir(), 'studio-workbench-receipts-'));
   t.after(() => rm(storeDir, { recursive: true, force: true }));
@@ -263,4 +360,81 @@ test('the workbench receipt reader excludes other account and region scopes with
   assert.deepEqual((await service.workbenchReceipts()).map(item => item.id), [otherAccount.id]);
   values = { ...values, cloudSecretKey: '' };
   await assert.rejects(service.workbenchReceipts(), { code: 'DEPLOYMENT_SCOPE_UNAVAILABLE' });
+});
+
+test('a signed-out workspace can search and reopen an unpublished template without exposing deployment receipts', async t => {
+  const storeDir = await mkdtemp(join(tmpdir(), 'studio-workbench-local-id-'));
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  const configuration = { resolve: async () => ({ values: {} }) };
+  const deployments = createStudioDeployments({ storeDir, configuration });
+  const ledger = createDeploymentStore({ storeDir });
+  const pending = (await ledger.create({ agentId: otherLocalId, credentialScope: 'other-account' }, 'other-account-create')).record;
+  const draft = { ...local, metadata: { ...local.metadata, slug: 'Studio-Editor' } };
+  const otherDraft = { ...local, metadata: { ...local.metadata, id: otherLocalId } };
+  const { remote } = setup({ localAgents: [draft, otherDraft], configuration, deploymentService: deployments });
+  const list = await remote.agentWorkbenchList({ source: 'all', filter: 'local-only', query: 'studio-editor' });
+  assert.equal(list.total, 1);
+  assert.equal(list.items[0].localAgent.metadata.slug, 'Studio-Editor');
+  assert.equal(list.items[0].cloudStatus, 'not-linked');
+  assert.equal((await remote.agentWorkbench({ agentId: localId })).cloudStatus, 'not-linked');
+  const other = await remote.agentWorkbench({ agentId: otherLocalId });
+  assert.equal(other.cloudStatus, 'unknown');
+  assert.deepEqual(other.deployments, []);
+  assert.equal((await remote.agentWorkbenchList({ source: 'all', filter: 'local-only' })).total, 1);
+  await ledger.update(pending.id, { state: 'DELETED' });
+  assert.equal((await remote.agentWorkbenchList({ source: 'all', filter: 'local-only' })).total, 2);
+});
+
+test('overview recent lists reuse complete snapshots only inside the same credential scope', async () => {
+  let scope = 'a';
+  let observed = 0;
+  const { remote, calls } = setup({
+    configuration: { resolve: async () => ({ values: { cloudRegion: 'test', cloudSessionToken: scope } }) },
+    managedAgents: async () => ({ items: [cloud], warnings: ++observed === 3 ? [{ code: 'UNAVAILABLE' }] : [] }),
+  });
+  const options = { source: 'all', pageSize: 5, sort: 'updated-desc', includeAvatars: false, preferCached: true };
+  assert.equal((await remote.agentWorkbenchList(options)).total, 2);
+  assert.equal((await remote.agentWorkbenchList(options)).cached, true);
+  assert.equal(calls.managed.length, 1);
+  assert.equal(calls.managed[0].configuration.values.cloudSessionToken, 'a');
+  scope = 'b';
+  assert.equal((await remote.agentWorkbenchList(options)).cached, undefined);
+  assert.equal(calls.managed[1].configuration.values.cloudSessionToken, 'b');
+  assert.equal((await remote.agentWorkbenchList({ ...options, preferCached: false })).warnings.length, 1);
+  assert.equal((await remote.agentWorkbenchList(options)).cached, undefined);
+  assert.equal(calls.managed.length, 4);
+});
+
+test('a transient refresh may retain the verified cloud definition only for its original scope and TTL', async t => {
+  let now = 1_000, status = 200;
+  let values = { cloudRegion: 'cn-beijing-6', cloudAccessKey: 'scope-one', cloudSecretKey: 'test-secret' };
+  t.mock.method(Date, 'now', () => now);
+  const target = receipt(1);
+  const { remote } = setup({
+    configuration: { resolve: async () => ({ values }) }, receipts: async () => [target],
+    getAgent: async () => {
+      if (status !== 200) throw Object.assign(new Error('read failed'), { status });
+      return cloud;
+    },
+  });
+  const read = options => remote.agentWorkbench({ agentId: cloudId, deploymentId: target.id, ...options });
+  assert.equal((await read({})).cloudAgent.metadata.id, cloudId);
+  status = 503;
+  const stale = await read({ recoverSnapshot: true });
+  assert.equal(stale.stale, true);
+  assert.equal(stale.cloudStatus, 'unknown');
+  assert.equal(stale.cloudAgent.metadata.id, cloudId);
+  now += 10_001;
+  assert.equal((await read({ recoverSnapshot: true })).cloudAgent, null);
+
+  status = 200;
+  await read({});
+  status = 403;
+  assert.equal((await read({ recoverSnapshot: true })).cloudAgent, null);
+  assert.equal((await read({ preferCached: true })).cached, undefined);
+  status = 200;
+  await read({});
+  status = 503;
+  values = { ...values, cloudAccessKey: 'scope-two' };
+  assert.equal((await read({ recoverSnapshot: true })).cloudAgent, null);
 });

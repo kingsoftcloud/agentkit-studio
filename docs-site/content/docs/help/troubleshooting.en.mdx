@@ -13,14 +13,14 @@ The text on screen is sometimes prose, and the code lives inside a collapsed det
 
 | Symptom | Error code | Cause | Fix |
 | --- | --- | --- | --- |
-| Sending fails immediately, asking for a key | `MODEL_CREDENTIAL_MISSING` | The model profile has no usable API key (`src/model-service.mjs:71,116`) | Settings → Models & credentials, select the model, enter the key, save |
+| Sending fails immediately, asking for a key | `MODEL_CREDENTIAL_MISSING` | The model profile has no usable API key (`src/model-service.mjs:71,116`) | Settings → Models, select the model, enter the key, save |
 | A model is selected but requests go nowhere | `MODEL_NOT_FOUND` | The profile is missing, disabled, or absent from the gateway catalog (`model-service.mjs:61`) | Re-pick the default model; in gateway mode refresh the catalog first |
 | Saving reports an invalid endpoint | `MODEL_ENDPOINT_INVALID` | The service address is not a valid URL (`src/model-endpoint.mjs:9`) | Add `https://` and the host name |
 | Same step, but the error is about the protocol | `MODEL_URL_INVALID` | Only `https:` endpoints are accepted (`model-service.mjs:37`) | Use an HTTPS endpoint; local debugging goes through a localhost proxy |
 | The model list is empty after saving | `MODEL_PROFILE_INVALID` | One of model name, model ID or credential reference is invalid (`model-service.mjs:34`) | Click "Read model catalog" and pick from it instead of typing |
 | A duplicate name is rejected | `MODEL_PROFILE_EXISTS` | The model resource name is taken (`model-service.mjs:41`) | Choose a different name |
 | "Read model catalog" fails | `MODEL_CATALOG_FAILED` | The catalog endpoint returned a non-2xx status (`model-service.mjs:89`) | Check endpoint, key and egress policy; the message includes the status |
-| Cloud resource pages are empty | `CLOUD_CREDENTIALS_MISSING` | No cloud AK/SK configured (`src/server-client.mjs:361,462,519`) | Settings → Models & credentials → cloud credentials |
+| Cloud resource pages are empty | `CLOUD_CREDENTIALS_MISSING` | No cloud AK/SK configured (`src/server-client.mjs:361,462,519`) | Settings → Cloud credentials |
 | Request rejected with 413 | `REQUEST_TOO_LARGE` | The model request body exceeds 16 MiB (`src/model-proxy-handler.mjs:47`) | Fewer attachments, shorter history, or split the turn |
 | The answer stops halfway | `UPSTREAM_STREAM_TRUNCATED` | The upstream stream closed without a completion marker (`model-proxy-handler.mjs:150`) | Retry; if it persists, check proxy and gateway idle timeouts |
 | A compatible endpoint asks for history again | `STATELESS_INPUT_REQUIRED` | That endpoint does not keep a remote response ID (`model-proxy-handler.mjs:55`) | Send the full conversation history every turn |

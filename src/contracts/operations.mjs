@@ -55,6 +55,8 @@ export const STUDIO_OPERATION_IDS = /* @__PURE__ */ Object.freeze(/** @type {con
   "agents/list",
   "agents/workbench-list",
   "agents/workbench",
+  "agents/rollback-preview",
+  "agents/rollback-version",
   "agents/restore-preview",
   "agents/restore-local",
   "agents/avatar-set",
@@ -169,6 +171,7 @@ export const STUDIO_OPERATION_IDS = /* @__PURE__ */ Object.freeze(/** @type {con
   "deployments/repairAccess",
   "deployments/reconcile",
   "deployments/logs",
+  "deployments/runtimeLogs",
   "deployments/remove"
 ]));
 

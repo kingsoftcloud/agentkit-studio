@@ -93,8 +93,10 @@ export function ksxcAgentPreference(spec = {}) {
   return model;
 }
 
-export async function validateDesktopKsxcAgent(ksxc, record) {
+export async function validateDesktopKsxcAgent(ksxc, record, { fromCloudDeclaration = false } = {}) {
   if (record.spec?.runtime?.type !== 'ksxc') return;
+  // A declaration can be imported or renamed before binding a local model.
+  if (fromCloudDeclaration && record.spec.bindings?.modelProfileId === undefined) return;
   const model = ksxcAgentPreference(record.spec);
   if (ksxcUsesCloudAuth(record.spec.runtime.authMode)) return;
   if (!ksxc?.accounts) throw unavailable();

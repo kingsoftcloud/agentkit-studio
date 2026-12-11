@@ -4,11 +4,11 @@ import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parse, stringify } from 'yaml';
-import { normalizeModelEndpoint } from './model-endpoint.mjs';
+import { DEFAULT_KSYUN_BASE_URL, normalizeModelEndpoint } from './model-endpoint.mjs';
 import { HEADER_LIMITS, headerEntryProblem, modelRuntimeOptions } from './model-profile-contract.mjs';
 import { modelReasoningConfig } from './model-reasoning.mjs';
 import { isCredentialRefName } from './credential-ref.mjs';
-import { dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER } from './model-route.mjs';
+import { DEFAULT_KSYUN_MODEL, dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER } from './model-route.mjs';
 
 import { webSearchEndpoint } from './web-search-endpoint.mjs';
 
@@ -53,6 +53,14 @@ async function readDocument(path, json = false) {
     if (!record(value)) throw new Error('object required');
     return value;
   } catch { throw new ConfigurationError('全局配置格式无效，请检查配置文件'); }
+}
+
+/** Preserve the stable default resource ID used by single-model configurations. */
+export function storedModelProfiles(values) {
+  if (values.modelProfiles?.length) return values.modelProfiles;
+  return [{ id: 'default', provider: values.modelProvider || 'ksyun', modelName: values.modelName || 'deepseek-v4.1-flash',
+    baseUrl: values.modelBaseUrl || DEFAULT_KSYUN_BASE_URL, credentialName: 'AGENTKIT_MODEL_API_KEY',
+    enabled: true, apiKey: values.modelApiKey }];
 }
 
 function normalizeProfiles(value) {
@@ -201,11 +209,13 @@ export function createGlobalConfiguration({ env = process.env, home = homedir(),
   }
   async function describe() {
     const { values, sources } = await resolve();
+    const hasModelSettings = Object.keys(sources).some(key => key.startsWith('model'));
+    const profiles = hasModelSettings ? storedModelProfiles(values) : storedModelProfiles({ modelName: DEFAULT_KSYUN_MODEL });
     return {
-      modelProvider: values.modelProvider || 'ksyun', modelName: values.modelName || 'deepseek-v4.1-flash',
-      modelProfiles: (values.modelProfiles?.length ? values.modelProfiles : [{ id: 'default', provider: values.modelProvider || 'ksyun', modelName: values.modelName || 'deepseek-v4.1-flash', baseUrl: values.modelBaseUrl || 'http://kspmas.ksyun.com/v1', credentialName: 'AGENTKIT_MODEL_API_KEY', enabled: true, apiKey: values.modelApiKey }]).map(({ apiKey, ...profile }) => ({ ...profile, credentialConfigured: Boolean(apiKey) })),
+      modelProvider: values.modelProvider || 'ksyun', modelName: values.modelName || (profiles.find(profile => profile.default) || profiles[0]).modelName,
+      modelProfiles: profiles.map(({ apiKey, ...profile }) => ({ ...profile, credentialConfigured: Boolean(apiKey) })),
       modelConnections: (values.modelConnections || []).map(({ apiKey, ...connection }) => ({ ...connection, credentialConfigured: Boolean(apiKey) })),
-      modelBaseUrl: values.modelBaseUrl || 'http://kspmas.ksyun.com/v1',
+      modelBaseUrl: values.modelBaseUrl || DEFAULT_KSYUN_BASE_URL,
       cloudRegion: values.cloudRegion || 'cn-beijing-6',
       cloudServerUrl: values.cloudServerUrl || 'https://aicp.api.ksyun.com',
       cloudAccountId: values.cloudAccountId || '', cloudBucket: values.cloudBucket || '',

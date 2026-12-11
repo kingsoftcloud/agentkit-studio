@@ -1,3 +1,4 @@
+import { externalLink, KSYUN_API_KEY_URL } from '../components/external-link.mjs';
 import { normalizeModelEndpoint } from '../../model-endpoint.mjs';
 import { lookupModelCapabilities } from '../../model-capability-catalog.mjs';
 import { dshModelRoute } from '../../model-route.mjs';
@@ -8,10 +9,10 @@ import { modelScores, priceText } from '../../model-cards.mjs';
 import { profileKey } from './model-settings-profiles.mjs';
 import { catalogItems, createModelCatalogPicker, matchingModels } from './model-settings-catalog-picker.mjs';
 
-export function useModelSettingsCards({ useState, useEffect, hostRemote, window }) {
+export function useModelSettingsCards({ useState, useEffect, hostRemote, window, enabled = true }) {
   const [routeMindCards, setRouteMindCards] = useState(null);
   useEffect(() => {
-    if (typeof hostRemote.modelCards !== 'function') return;
+    if (!enabled || typeof hostRemote.modelCards !== 'function') return;
     let revision = 0;
     const refresh = () => {
       const current = ++revision;
@@ -27,7 +28,7 @@ export function useModelSettingsCards({ useState, useEffect, hostRemote, window 
       window.removeEventListener('agentkit-studio:routemind-changed', refresh);
       window.removeEventListener('agentkit-studio:model-credential-changed', refresh);
     };
-  }, []);
+  }, [enabled]);
   return {
     cardForProfile: profile => routeMindCards?.cardsByProvider?.[dshModelRoute(profile)]?.[profile.modelName]
       ?? (routeMindCards ? { scores: routeMindCards.sharedScores?.[profile.modelName] ?? modelScores(profile.modelName) } : null),
@@ -239,8 +240,7 @@ export function createModelSettingsDirectory({ h, useState, useEffect, useRef, u
               placeholder: '例如：https://api.example.com/v1', onChange: event => set('baseUrl', event.target.value) })),
             h('div', { className: 'ms-field' },
               h('div', { className: 'ms-field-head' }, h('span', { className: 'ms-label' }, 'API Key'),
-                provider === 'ksyun' ? h('a', { className: 'ms-link', href: 'https://ksp.console.ksyun.com/#/apiKey',
-                  target: '_blank', rel: 'noopener noreferrer' }, '获取 Key ↗') : null),
+                provider === 'ksyun' ? externalLink(h, KSYUN_API_KEY_URL, '获取 Key') : null),
               h(SecretInput, { className: 'ms-input', label: 'API Key', value: apiKey, autoComplete: 'new-password',
                 placeholder: hasKey ? '已配置，留空保持' : '添加目录模型前填写', onChange: event => set('apiKey', event.target.value) }))),
           h('div', { className: 'ms-actions' },

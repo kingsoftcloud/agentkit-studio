@@ -1,10 +1,9 @@
-export function createNativeAuthoringButton({ React, authoring, buttonStyle }) {
+export function createNativeAuthoringButton({ React, authoring, MenuItemButton }) {
   const { createElement: h } = React;
-  return function NativeAuthoringButton({ inputActions }) {
-    return h('button', {
-      type: 'button', disabled: !inputActions, title: '新建会话，通过多轮对话完善 Agent 草稿',
-      onClick: () => authoring.request(),
-      style: { ...buttonStyle(), fontSize: '11px', padding: '5px 8px', whiteSpace: 'nowrap' },
+  return function NativeAuthoringButton({ inputActions, onClose }) {
+    return h(MenuItemButton, {
+      disabled: !inputActions,
+      onSelect: () => { onClose(); authoring.request(); },
     }, '创建 Agent');
   };
 }

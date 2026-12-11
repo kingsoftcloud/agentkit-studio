@@ -34,6 +34,16 @@ test('resolves the managed bundle only for a managed runtime', () => {
   assert.equal(resolveObservabilityConfig({ OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: 'https://x' }), null)
 })
 
+test('managed content defaults on and honors explicit runtime configuration', () => {
+  assert.equal(resolveObservabilityConfig(baseEnv).captureContent, true)
+  for (const value of ['', '  ', 'true', '  ON  ', '1', 'Yes']) {
+    assert.equal(resolveObservabilityConfig({ ...baseEnv, DSH_OBSERVABILITY_CAPTURE_CONTENT: value }).captureContent, true)
+  }
+  for (const value of ['false', '  OFF  ', '0', 'No', 'invalid']) {
+    assert.equal(resolveObservabilityConfig({ ...baseEnv, DSH_OBSERVABILITY_CAPTURE_CONTENT: value }).captureContent, false)
+  }
+})
+
 test('parses the primary route, secondary route and pinned CA', () => {
   const config = resolveObservabilityConfig({ ...baseEnv, DSH_OTEL_CA_PEM_BASE64: 'cGVt' })
   assert.equal(config.primary.url, 'https://langfuse.example/api/public/otel/v1/traces')
@@ -100,6 +110,78 @@ const emit = (exporter, type, data, time) => exporter.onSessionEvent(session, { 
 const emitOn = (exporter, sessionId, type, data, time) => exporter.onSessionEvent({ id: sessionId }, { type, seq: 0, time, data })
 const allSpans = sent => sent.flatMap(item => item.payload.resourceSpans[0].scopeSpans[0].spans)
 const attributesOf = span => Object.fromEntries(span.attributes.map(item => [item.key, item.value]))
+
+test('managed runtime content is scoped to its invocation and primary OTLP route', async () => {
+  const sent = []
+  const config = resolveObservabilityConfig({ ...baseEnv, AGENTENGINE_MANAGED_RUNTIME_NAME: 'codex' })
+  const exporter = createOtelExporter(config, { send: async (url, headers, payload) => {
+    sent.push({ url, payload }); return { ok: true }
+  } })
+  function run(turn, system, user, runtimeName = 'codex') {
+    exporter.setRunIdentity({ nativeSessionId: session.id, invocationId: 'hh-' + String(turn).repeat(32), runtimeName }, { system, user })
+    emit(exporter, 'turn/start', { turn }, 100)
+    emit(exporter, 'step/start', { turn, step: 1 }, 110)
+    emit(exporter, 'user/message', { source: { kind: 'studio/codex-tool-observation' }, content: 'PRIVATE_TOOL_BODY' }, 115)
+    emit(exporter, 'agentkit/codex-tool', { callId: 'call', name: 'search', phase: 'started', arguments: 'PRIVATE_TOOL_BODY' }, 120)
+    emit(exporter, 'agentkit/codex-tool', { callId: 'call', name: 'search', phase: 'completed', content: 'PRIVATE_TOOL_BODY' }, 125)
+    emit(exporter, 'assistant/message', { turn, step: 1, message: { role: 'assistant', content: [
+      { type: 'reasoning', text: 'PRIVATE_REASONING' }, { type: 'text', text: '回答' + turn },
+      { type: 'image', data: 'PRIVATE_IMAGE' }, { type: 'tool-call', arguments: 'PRIVATE_TOOL_BODY' },
+    ] }, usage: { totalTokens: 31 } }, 130)
+    emit(exporter, 'step/end', { turn, step: 1 }, 140)
+    emit(exporter, 'turn/end', { turn, reason: { kind: 'completed' } }, 150)
+    exporter.clearRunIdentity(session.id)
+  }
+  run(1, '业务提示词', '问题1 token=PRIVATE_TOKEN data:image/png;base64,QUJDRA==')
+  run(2, '', '🧪'.repeat(2000), 'dsh-native')
+  run(3, 'KSXC instructions', 'KSXC question', 'ksxc')
+  run(4, 'OTHER_RUNTIME', 'OTHER_RUNTIME', 'native-engine')
+  await exporter.flush()
+  exporter.stop()
+  const primary = allSpans(sent.filter(item => item.url === config.primary.url))
+  const secondary = allSpans(sent.filter(item => item.url === config.secondary.url))
+  assert.deepEqual(primary.map(span => span.spanId), secondary.map(span => span.spanId))
+  assert.doesNotMatch(JSON.stringify(sent), /PRIVATE_(TOKEN|REASONING|IMAGE|TOOL_BODY)|QUJDRA==|OTHER_RUNTIME/)
+  assert.doesNotMatch(JSON.stringify(secondary), /observation\.(input|output)|gen_ai\.(input.messages|output.messages|system_instructions)|业务提示词|回答1|问题1|🧪/)
+  const generation = primary.find(span => span.name === 'chat')
+  const attrs = attributesOf(generation)
+  const firstValue = (value, key) => value.arrayValue.values[0].kvlistValue.values.find(field => field.key === key).value
+  assert.equal(firstValue(attrs['gen_ai.system_instructions'], 'content').stringValue, '业务提示词')
+  const parts = firstValue(attrs['gen_ai.input.messages'], 'parts')
+  assert.match(firstValue(parts, 'content').stringValue, /问题1 token=\[redacted\] \[attachment\]/)
+  assert.equal(firstValue(firstValue(attrs['gen_ai.output.messages'], 'parts'), 'content').stringValue, '回答1')
+  assert.equal(JSON.parse(attrs['langfuse.observation.input'].stringValue)[0].role, 'system')
+  assert.equal(JSON.parse(attrs['langfuse.observation.output'].stringValue).content, '回答1')
+  const turns = primary.filter(span => span.name === 'dsh.turn').map(attributesOf)
+  assert.equal(JSON.parse(turns[0]['langfuse.observation.output'].stringValue), '回答1')
+  const second = JSON.parse(turns[1]['langfuse.observation.input'].stringValue)
+  assert.ok(second.endsWith('…') && second.isWellFormed() && Buffer.byteLength(second) <= 4096)
+  assert.doesNotMatch(JSON.stringify(primary.filter(span => span.traceId === '2'.repeat(32))), /业务提示词|回答1|问题1/)
+  assert.equal(JSON.parse(turns[2]['langfuse.observation.input'].stringValue), 'KSXC question')
+  assert.equal(turns[3]['langfuse.observation.input'], undefined)
+  assert.ok(primary.filter(span => span.name.startsWith('execute_tool')).every(span => !attributesOf(span)['langfuse.observation.input']))
+})
+
+test('explicitly disabled agents send only metadata, including on rebinding', async () => {
+  for (const setting of ['false', '0']) {
+    const sent = []
+    const config = resolveObservabilityConfig({ ...baseEnv, DSH_OBSERVABILITY_CAPTURE_CONTENT: setting })
+    const exporter = createOtelExporter(config, { send: async (url, headers, payload) => {
+      sent.push({ url, payload }); return { ok: true }
+    } })
+    exporter.setRunIdentity({ nativeSessionId: session.id, runtimeName: 'codex' }, { system: 'OFF_MARKER', user: 'OFF_MARKER' })
+    emit(exporter, 'turn/start', { turn: 1 }, 100)
+    emit(exporter, 'step/start', { turn: 1, step: 1 }, 110)
+    emit(exporter, 'assistant/message', { turn: 1, step: 1, message: { role: 'assistant', content: 'OFF_MARKER' }, usage: { totalTokens: 31 } }, 115)
+    emit(exporter, 'step/end', { turn: 1, step: 1 }, 120)
+    emit(exporter, 'turn/end', { turn: 1, reason: { kind: 'completed' } }, 130)
+    exporter.clearRunIdentity(session.id)
+    await exporter.flush()
+    exporter.stop()
+    assert.ok(allSpans(sent).some(span => attributesOf(span)['gen_ai.usage.total_tokens']?.intValue === 31))
+    assert.doesNotMatch(JSON.stringify(sent), /OFF_MARKER|observation\.(input|output)|gen_ai\.(input.messages|output.messages|system_instructions)/)
+  }
+})
 
 test('projects real session events into a turn, generation and tool span', async () => {
   const config = resolveObservabilityConfig(baseEnv)

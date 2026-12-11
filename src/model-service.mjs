@@ -5,7 +5,7 @@ import { syncGlobalModelCredential } from './model-credential-sync.mjs';
 import { STUDIO_REASONING_LEVELS, studioReasoning } from './model-reasoning.mjs';
 import { catalogReasoningMetadata } from './model-catalog-reasoning.mjs';
 import { modelCard } from './model-cards.mjs';
-import { dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER } from './model-route.mjs';
+import { DEFAULT_KSYUN_MODEL, dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER, KSYUN_DEFAULT_ROUTE } from './model-route.mjs';
 import { autoScoresFromBenchmarkCatalog, autoScoresFromModelDirectory, scoresFromBenchmarkCatalog } from './routemind-preview.mjs';
 import { createHash } from 'node:crypto';
 import { modelCatalogLimits, admitModelCapabilities } from './model-capabilities.mjs';
@@ -16,7 +16,7 @@ import { inspectModelWire, probeModelWire, probeModelWires } from './model-wire-
 import { inputModalities, modelInput } from './model-input.mjs';
 export { modelInput };
 
-export function createModelService({ configuration, credentials, fetchImpl = hostFetch, routeMindActive = () => false, routeMindGateway = async () => null }) {
+export function createModelService({ configuration, storedConfiguration = configuration, credentials, fetchImpl = hostFetch, routeMindActive = () => false, routeMindGateway = async () => null }) {
   const catalogs = new Map();
   const pendingCatalogs = new Map();
   const displayCatalogs = new WeakMap();
@@ -26,7 +26,7 @@ export function createModelService({ configuration, credentials, fetchImpl = hos
   const save = async patch => {
     await configuration.update(patch);
     catalogs.clear();
-    await sync();
+    if (Object.keys(patch).some(key => key.startsWith('model'))) await sync();
     return settings();
   };
   let creating = Promise.resolve();
@@ -40,10 +40,23 @@ export function createModelService({ configuration, credentials, fetchImpl = hos
       try { url = new URL(resource.spec?.endpointUrl); } catch { /* validated below */ }
       if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw Object.assign(new Error('模型 API 地址无效'), {code:'MODEL_URL_INVALID'});
       const baseUrl = normalizeModelEndpoint(url.href, 'openai-compatible');
-      const current = await settings();
+      const current = await storedConfiguration.describe();
       const profiles = current.modelProfiles || [];
-      if (profiles.some(item => item.id === id)) throw Object.assign(new Error('模型资源名称已存在，请使用其他名称'), {code:'MODEL_PROFILE_EXISTS'});
-      await save({modelProfiles:[...profiles.map(({credentialConfigured,...item})=>item),{id,displayName:String(resource.displayName || id),provider:'openai-compatible',modelName,baseUrl,credentialName,enabled:true,default:profiles.length===0}]});
+      const added = { id, displayName: String(resource.displayName || id), provider: 'openai-compatible',
+        modelName, baseUrl, credentialName, enabled: true, default: profiles.length === 0 };
+      const previous = profiles.find(item => item.id === id);
+      if (previous) {
+        // Retry a failed native publication only when this same resource is still absent.
+        const active = await settings();
+        if (!configuration.publishResource || active.modelProfiles.some(item => item.id === id)
+          || ['modelName', 'baseUrl', 'credentialName', 'displayName'].some(key => previous[key] !== added[key]))
+          throw Object.assign(new Error('模型资源名称已存在，请使用其他名称'), { code: 'MODEL_PROFILE_EXISTS' });
+      }
+      const next = previous ? profiles : [...profiles.map(({ credentialConfigured, ...item }) => item), added];
+      if (!previous) await storedConfiguration.update({ modelProfiles: next });
+      await configuration.publishResource?.(added, next);
+      catalogs.clear();
+      await sync();
       return {resourceId:id,name:resource.displayName || id,kind:'model',status:'configured'};
     };
     const pending = creating.then(operation);
@@ -52,7 +65,7 @@ export function createModelService({ configuration, credentials, fetchImpl = hos
   }
   async function profile(id, { admittedModel } = {}) {
     const { values } = await configuration.resolve();
-    const profiles = values.modelProfiles?.length ? values.modelProfiles : [{ id: 'default', provider: values.modelProvider || 'ksyun', modelName: values.modelName || 'deepseek-v4.1-flash', baseUrl: values.modelBaseUrl, credentialName: 'AGENTKIT_MODEL_API_KEY', apiKey: values.modelApiKey }];
+    const profiles = Array.isArray(values.modelProfiles) ? values.modelProfiles : [{ id: 'default', provider: values.modelProvider || 'ksyun', modelName: values.modelName || 'deepseek-v4.1-flash', baseUrl: values.modelBaseUrl, credentialName: 'AGENTKIT_MODEL_API_KEY', apiKey: values.modelApiKey }];
     // An empty id selects the default profile (first valid when no marker
     // exists), matching the model proxy's routing default.
     const effectiveId = String(id || '').trim() || (profiles.find(item => item.enabled !== false && item.default)?.id || profiles.find(item => item.enabled !== false)?.id || '');
@@ -60,7 +73,10 @@ export function createModelService({ configuration, credentials, fetchImpl = hos
     // while Studio settings use a stable profile id.  Accept both forms so
     // existing agents keep running after profile-backed routing is enabled.
     const selected = profiles.find(item => item.id === effectiveId && item.enabled !== false)
-      || profiles.find(item => item.modelName === effectiveId && item.enabled !== false);
+      || profiles.find(item => item.modelName === effectiveId && item.enabled !== false)
+      || (effectiveId === 'default' && !profiles.some(item => item.id === 'default')
+        ? profiles.find(item => item.enabled !== false && item.dshProvider === KSYUN_DEFAULT_ROUTE && item.modelName === DEFAULT_KSYUN_MODEL)
+        : undefined);
     if (!selected) {
       const missing = () => Object.assign(new Error('模型配置不存在、已停用或不在网关目录中'), { code: 'MODEL_NOT_FOUND', status: 404 });
       if (!id || profiles.some(item => item.enabled === false && (item.id === effectiveId || item.modelName === effectiveId))) throw missing();
@@ -74,7 +90,7 @@ export function createModelService({ configuration, credentials, fetchImpl = hos
     try { resolved = await credentials.resolve(selected.credentialName || 'AGENTKIT_MODEL_API_KEY'); }
     catch { resolved = undefined; }
     const key = resolved?.value || selected.apiKey;
-    if (!key && !hasConfiguredAuthentication(selected.headers)) throw Object.assign(new Error('请先在模型与凭证中配置 API Key，或配置 Authorization/X-API-Key 请求头'), { code: 'MODEL_CREDENTIAL_MISSING', status: 409 });
+    if (!key && !hasConfiguredAuthentication(selected.headers)) throw Object.assign(new Error('请先在「模型」中配置 API Key，或配置 Authorization/X-API-Key 请求头'), { code: 'MODEL_CREDENTIAL_MISSING', status: 409 });
     const baseUrl = normalizeModelEndpoint(selected.baseUrl || '', selected.provider);
     const url = new URL(baseUrl);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw Object.assign(new Error('模型 API 地址无效'), { code: 'MODEL_URL_INVALID', status: 400 });

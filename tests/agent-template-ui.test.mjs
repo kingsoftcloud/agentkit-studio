@@ -185,3 +185,22 @@ test('catalog creation seeds the ordinary create form without turning it into an
   assert.equal(form.prompt().props.value, 'My custom role');
   assert.notEqual(draft.spec.instructions.system, 'My custom role');
 });
+
+test('the workbench cloud editor saves the same Agent without inventing a prompt or creating a local draft', async () => {
+  const id = 'ar-cloud-edit', writes = [];
+  const form = formHarness({ layout: 'workbench', initialAgent: {
+    metadata: { id, name: '托管实例', local: false, revision: 2 }, source: 'agentengine-managed-runtime',
+    spec: { runtime: { type: 'dsh-native' }, description: '云端描述', instructions: { system: '' } },
+  } }, {
+    updateAgent: async (cloudId, spec) => { writes.push([cloudId, spec.instructions.system]); return { metadata: { id, revision: 3 } }; },
+    quickAuthorAgent: () => assert.fail('editing an existing cloud Agent must not create a draft'),
+  });
+  const nodes = form.render();
+  assert.ok(nodes.some(node => node.props.className?.includes('ak-agent-form-workbench')));
+  assert.ok(!nodes.some(node => node.type === 'button' && node.children.includes('保存并发布')));
+  const save = nodes.find(node => node.type === 'button' && node.children.includes('保存云端配置'));
+  assert.ok(save);
+  assert.equal(Boolean(save.props.disabled), false);
+  await save.props.onClick();
+  assert.deepEqual(writes, [[id, '']]);
+});

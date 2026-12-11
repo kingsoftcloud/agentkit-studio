@@ -5,6 +5,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createGlobalConfiguration } from '../src/global-config.mjs';
 
+test('a fresh form suggests Flash 1017 and historical key-only installations retain their implicit model', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'agentkit-model-default-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const config = createGlobalConfiguration({ home, env: { AGENTKIT_HOME: home }, inheritLegacy: false });
+  const fresh = await config.describe();
+  assert.equal(fresh.modelName, 'deepseek-v4.1-flash-1017');
+  assert.equal(fresh.modelProfiles[0].modelName, fresh.modelName);
+  await config.update({ modelApiKey: 'test-legacy-key' });
+  const legacy = await config.describe();
+  assert.equal(legacy.modelName, 'deepseek-v4.1-flash');
+  assert.equal(legacy.modelProfiles[0].modelName, legacy.modelName);
+});
+
 test('Native model options survive save/reopen and malformed options fail before writing', async () => {
   const home = await mkdtemp(join(tmpdir(), 'agentkit-native-options-'));
   const options = { protocol: 'openai-responses', contextWindow: 64000, maxOutputTokens: 4000,

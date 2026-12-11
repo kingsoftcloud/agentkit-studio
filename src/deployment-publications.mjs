@@ -10,6 +10,7 @@ import { portableError, sha256 } from './portable-resources.mjs';
 const kind = 'publication';
 const isActive = status => status === 'queued' || status === 'running';
 const retained = record => record.state !== 'DELETED' && (record.state !== 'FAILED' || record.cloudAgentId);
+const findRollout = (record, id) => record?.rollout?.id === id ? record.rollout : record?.rolloutHistory?.find(item => item.id === id);
 const unknownReceiptStates = new Set(['CREATE_UNKNOWN', 'UPLOAD_UNKNOWN', 'UPDATE_UNKNOWN']);
 const failedReceiptStates = new Set(['FAILED', 'DELETED', 'ACTION_REQUIRED']);
 const changed = () => portableError('PUBLICATION_PREVIEW_CHANGED', '草稿、云端目标或发布配置已变化，请重新确认发布');
@@ -36,8 +37,9 @@ export function createDeploymentPublications({ localStore, store, operations, bu
         throw portableError('PUBLICATION_TARGET_NOT_READY', '所选云端实例尚不可更新，请先核对当前部署');
       }
       if (current.plan.revision === revision) throw portableError('PUBLICATION_VERSION_UNCHANGED', '当前草稿版本已在所选实例运行');
+      await client.checkDeploymentPermission('update', record.cloudAgentId, { signal });
       const remote = await detail(record);
-      if (remote.Basic.Status !== 'RUNNING' || !(remote.Basic.ReadyReplicas > 0)) {
+      if (remote.Basic.Status !== 'RUNNING' || (current.plan.deploymentType !== 'ManagedRuntime' && !(remote.Basic.ReadyReplicas > 0))) {
         throw portableError('PUBLICATION_TARGET_NOT_READY', '所选云端实例尚未就绪');
       }
       cloudAgentId = record.cloudAgentId;
@@ -53,14 +55,19 @@ export function createDeploymentPublications({ localStore, store, operations, bu
         ...(await describeRunning(current, remote, signal)),
       };
     } else {
-      const related = (await store.list()).filter(row => row.plan.agentId === agentId && row.plan.credentialScope === scope);
-      if (related.some(retained)) throw portableError('PUBLICATION_TARGET_REQUIRED', '已有云端实例或待核对的部署，请选择原目标');
+      const previous = (await store.list()).filter(row => row.plan.agentId === agentId);
+      const related = previous.filter(row => row.plan.credentialScope === scope);
+      if (previous.some(retained) || local.metadata.restoreSource?.cloudAgentId) {
+        throw portableError('PUBLICATION_TARGET_REQUIRED', '此草稿已有部署或云端来源，请在原账号和区域核对更新目标。');
+      }
+      await client.checkDeploymentPermission('create', null, { signal });
       // Two windows confirming the first deployment share the same durable
       // creation claim. A definitively retired receipt opens a new claim.
       createKey = `publication-create-${sha256(JSON.stringify([scope, agentId, related.map(row => row.id).sort()]))}`;
-      resource = defaultResources();
+      const preference = local.spec.studioDeployment;
+      resource = defaultResources(preference && { cpu: preference.cpu, memoryGiB: preference.memoryGiB });
     }
-    const { catalog, image } = await images.resolve(runtime, pinnedReleaseId);
+    const { catalog, image } = await images.resolve(runtime, pinnedReleaseId, { managed: true, signal });
     if (!deploymentId) admitDeploymentStorage(resource, catalog, runtime);
     const existingBuild = await successfulBuild(agentId, revision);
     const definition = existingBuild ? await build.resolve(agentId, existingBuild.id) : local;
@@ -117,7 +124,8 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       const rolloutId = deploymentId ? rolloutIdForRequest(key) : null;
       const operation = await operations.submit({ kind, resourceId: agentId, idempotencyKey: key, requestFingerprint: previewId,
         metadata: { scope, previewId, requestId, targetId, rolloutId, revision, agentName: summary.agentName, cloudAgentId: summary.cloudAgentId,
-          environment: summary.environment, region: summary.region, image: summary.image, previousPlatformVersionId: summary.platformVersionId },
+          environment: summary.environment, region: summary.region, image: summary.image, previousPlatformVersionId: summary.platformVersionId,
+          operator: summary.operator },
         runner: async (_id, report) => {
           await report({ stage: 'build' });
           const { buildId, buildReused } = await frozenBuild(agentId, revision, key);
@@ -150,16 +158,17 @@ export function createDeploymentPublications({ localStore, store, operations, bu
   function matchesPublication(record, { agentId, scope, rolloutId, buildId }) {
     if (record?.plan.credentialScope !== scope || record.plan.agentId !== agentId) return false;
     if (!rolloutId) return record.plan.buildId === buildId;
-    return (record.rollout?.id === rolloutId && record.rollout.plan.buildId === buildId)
+    return (findRollout(record, rolloutId)?.plan?.buildId === buildId)
       || record.versions?.some(version => version.id === rolloutId && version.plan.buildId === buildId);
   }
 
-  async function publications(agentId, signal) {
+  async function publications(agentId, signal, limit = 15) {
     if (!/^ar-local-[a-f0-9]{16}$/.test(agentId || '')) return { items: [] };
     const scope = await scopeFor();
-    const rows = (await jobs(agentId)).filter(row => row.metadata.scope === scope).slice(0, 15);
+    const history = (await jobs(agentId)).filter(row => row.metadata.scope === scope);
+    const rows = history.slice(0, Number.isSafeInteger(limit) ? Math.min(100, Math.max(1, limit)) : 15);
     const items = await Promise.all(rows.map(async (row, index) => {
-      const { targetId, rolloutId, revision, agentName, previousPlatformVersionId } = row.metadata;
+      const { targetId, rolloutId, revision, agentName, previousPlatformVersionId, operator } = row.metadata;
       const { buildId, buildReused, stage = 'check' } = row.progress || {};
       const operationEvents = await operations.events(row.id);
       let record = buildId ? await store.get(targetId) : null;
@@ -192,19 +201,19 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       const actualVersion = rolloutId ? record?.versions?.find(item => item.id === rolloutId) : record;
       const platformId = actualVersion?.platformVersionId;
       const versionConfirmed = Boolean(platformId || (rolloutId && actualVersion?.plan.deploymentType === 'Container'));
-      const activeRollout = rolloutId && record?.rollout?.id === rolloutId ? record.rollout : null;
+      const activeRollout = rolloutId ? findRollout(record, rolloutId) : null;
       const verifying = record?.cloudAgentId && (!rolloutId || activeRollout?.targetVersion || versionConfirmed);
       const missingPlatformVersion = record?.state === 'READY' && !rolloutId && !versionConfirmed;
       const unknown = unknownReceiptStates.has(record?.state) || missingPlatformVersion;
-      const failed = record ? failedReceiptStates.has(record.state) : row.status === 'failed' || row.status === 'cancelled';
-      const state = versionConfirmed ? 'succeeded' : unknown ? 'unknown' : failed ? 'failed' : 'running';
+      const failed = record ? activeRollout?.status === 'FAILED' || failedReceiptStates.has(record.state) : row.status === 'failed' || row.status === 'cancelled';
+      const state = versionConfirmed ? 'succeeded' : activeRollout?.status === 'FAILED' ? 'failed' : unknown ? 'unknown' : failed ? 'failed' : 'running';
       const events = operationEvents.filter(event => event.type === 'operation.progress')
         .map(event => ({ at: event.at, stage: event.data.stage }));
       const plan = actualVersion?.plan || activeRollout?.plan;
       return { id: row.id, agentId, agentName, revision, buildId, buildReused, state, stage: verifying ? 'verify' : stage, events,
         mode: rolloutId ? 'update' : 'create', createdAt: row.createdAt,
         environment: row.metadata.environment || plan?.environment, region: row.metadata.region || plan?.region,
-        image: row.metadata.image || plan?.image?.image, previousPlatformVersionId,
+        image: row.metadata.image || plan?.image?.image, previousPlatformVersionId, operator,
         submittedAt: row.status === 'succeeded' ? row.updatedAt : undefined,
         confirmedAt: versionConfirmed ? (rolloutId ? actualVersion.completedAt : record.platformVersionConfirmedAt) : undefined,
         checkedAt: !versionConfirmed ? record?.lastCheckedAt : undefined,
@@ -212,11 +221,11 @@ export function createDeploymentPublications({ localStore, store, operations, bu
         targetPlatformVersionId: platformId || activeRollout?.targetVersion,
         ...(record ? { deploymentId: targetId, cloudAgentId: record.cloudAgentId, deploymentState: record.state } : {}),
         ...(versionConfirmed ? { platformVersionId: platformId || null } : {}),
-        failure: state === 'succeeded' ? null : record?.failure
+        failure: state === 'succeeded' ? null : activeRollout?.failure || record?.failure
           || (missingPlatformVersion ? { message: '实例已启动，平台尚未返回对应的运行版本。请核对云端结果。' } : null)
           || (row.status === 'failed' ? row.result : refreshError) || null };
     }));
-    return { items };
+    return { items, total: history.length };
   }
 
   return { preparePublication, publish, publications };

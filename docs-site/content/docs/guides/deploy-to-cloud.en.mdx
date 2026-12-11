@@ -126,12 +126,12 @@ The list refreshes every **5 seconds** and pauses polling while the page is in t
 | `PROVISIONING` | Preparing instance | The instance exists and is being prepared | Wait |
 | `CONFIGURING` | Configuring access token | The access token is being written | Wait |
 | `TOKEN_PENDING` | Waiting for configuration | The token is written and pending | If it stays here for minutes, use **Repair access configuration** |
-| `STARTING` | Starting | The endpoint is up and version probing is running | Wait |
+| `STARTING` | Starting | Waiting for the platform to report the instance as running | Wait |
 | `READY` | Ready | The instance is usable | Choose **Start conversation** |
 | `ACTION_REQUIRED` | Action required | A human must step in; the instance may still be running | Read the failure code under **Details** first |
 | `FAILED` | Failed | Creation failed | Read `code` and `message` under **Details** |
 
-Look up the rest as needed: `UPLOADED` (uploaded, awaiting creation), `AVAILABLE_UPDATING` (endpoint up, platform updating — chat is fine, do not upgrade now), `DELETING` (deleting), `DELETED` (deleted; only visible with "Show deleted" enabled).
+Look up the rest as needed: `UPLOADED` (uploaded, awaiting creation), `AVAILABLE_UPDATING` (available replicas during a platform update — chat is fine, do not upgrade now), `DELETING` (deleting), `DELETED` (deleted; only visible with "Show deleted" enabled).
 
 ## Handling `*_UNKNOWN` states
 
@@ -141,7 +141,7 @@ The four `_UNKNOWN` states mean the platform **did not confirm the outcome of th
 | --- | --- | --- |
 | `UPLOAD_UNKNOWN` | Upload outcome unconfirmed | Choose **Reconcile creation result**; creation continues once the bundle is confirmed |
 | `CREATE_UNKNOWN` | Creation outcome unconfirmed | Choose **Reconcile creation result**. **Never** create again — reconciliation claims the instance that already exists |
-| `UPDATE_UNKNOWN` | Update outcome unconfirmed | Choose **Refresh status** to trigger version probing; a passing probe moves it to `READY` |
+| `UPDATE_UNKNOWN` | Update outcome unconfirmed | Choose **Refresh status** to check the platform version. The record moves to `READY` once the target version takes effect |
 | `DELETE_UNKNOWN` | Delete outcome unconfirmed | Choose **Refresh status**; it settles on `DELETED` once the cloud record is gone |
 
 These four, together with `ACTION_REQUIRED`, `FAILED`, and `TOKEN_PENDING`, count as "needs attention". When another agent has such records, the list header reports "N deployments of other agents need attention"; choose **View all** to widen the scope.
@@ -151,7 +151,9 @@ These four, together with `ACTION_REQUIRED`, `FAILED`, and `TOKEN_PENDING`, coun
 - The record shows `READY` with a green tone.
 - **Start conversation** appears on the row (only for `READY` and `AVAILABLE_UPDATING`).
 - Expanding **Details** shows the cloud agent, runtime, runtime image (with digest), build, and conversation storage.
-- **Logs** returns runtime output, or "No logs yet" when the instance has produced none.
+- In agent details, open **Cloud Agent → Cloud runtime → Pod logs**. Select all pods or one instance to see the latest 200 lines of standard output, refreshed every five seconds. You can pause or refresh manually.
+- The list and detail views check pending managed deployments. The cloud status shows **Published** when the platform reports `RUNNING`. Updates and rollbacks are confirmed against the requested version. A newer local draft shows **Unpublished changes**. The next publication preview identifies the existing cloud agent and draft revision.
+- Status refreshes read the control plane. Starting a conversation connects to the runtime endpoint and reports any network or certificate error there.
 
 ## Common errors
 

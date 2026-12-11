@@ -1,13 +1,31 @@
+import { redactDiagnosticText } from '../../diagnostic-text.mjs';
+import { createCloudRollbackDialog } from './cloud-version-rollback.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
 
-export function createCloudAgentVersions({ ui, hostRemote }) {
-  const { React: { createElement: h, useEffect, useState }, EmptyState } = ui;
+export function cloudRollbackAvailability(version, { agentId, deployment, observedVersionId, onRollback, onCloudRollback, rollbackPending }) {
+  if (version.VersionId === observedVersionId || version.Status === 'current') return { reason: '当前版本' };
+  if (version.CanRollback !== true) return { reason: version.RollbackDisabledReason || '平台暂不允许回滚' };
+  const receipt = deployment?.cloudAgentId === agentId && deployment.versions?.findLast(item => item.platformVersionId === version.VersionId);
+  const trackedVersionId = receipt && receipt.id !== deployment.versionId && onRollback ? receipt.id : null;
+  if (!trackedVersionId && !onCloudRollback) return { reason: '请在云端控制台回滚' };
+  if (rollbackPending || !observedVersionId || (deployment && deployment.state !== 'READY')) return { reason: '等待云端部署就绪' };
+  return { trackedVersionId };
+}
+
+export function createCloudAgentVersions({ ui, hostRemote, VersionDiff }) {
+  const { React: { createElement: h, useEffect, useState }, EmptyState, ResourceDialog } = ui;
   const { Button, Note, Section } = createFormKit(ui);
 
-  return function CloudAgentVersions({ agentId, observedVersionId, refreshKey, refreshAttempt, deployment, onRollback }) {
+  const CloudRollbackDialog = createCloudRollbackDialog({ ui, hostRemote });
+
+  return function CloudAgentVersions({ agentId, observedVersionId, refreshKey, refreshAttempt, deployment, onRollback, onCloudRollback, rollbackPending, onRelease }) {
     const [page, setPage] = useState(1);
     const [attempt, setAttempt] = useState(0);
+    const [review, setReview] = useState(null);
+    const [baseline, setBaseline] = useState(null);
+    const [comparison, setComparison] = useState(null);
+    const [inspected, setInspected] = useState(null);
     const [result, setResult] = useState(null);
     const current = result?.agentId === agentId && result.page === page && result.attempt === attempt && result.refreshKey === refreshKey
       && result.refreshAttempt === refreshAttempt ? result : null;
@@ -29,7 +47,7 @@ export function createCloudAgentVersions({ ui, hostRemote }) {
         }
       })();
       return () => controller.abort();
-    }, [agentId, page, attempt, refreshKey, refreshAttempt]);
+    }, [agentId, page, attempt, refreshKey, refreshAttempt, observedVersionId]);
 
     const { data, error } = current || {};
     const versions = data?.Versions || [];
@@ -38,27 +56,25 @@ export function createCloudAgentVersions({ ui, hostRemote }) {
       : version.Status === 'current' ? '平台当前版本' : version.Status === 'historical' ? '历史版本' : '—';
     const rows = versions.map(version => {
       const label = version.VersionName || version.VersionId;
-      const receipt = deployment?.cloudAgentId === agentId
-        ? deployment.versions?.findLast(item => item.platformVersionId === version.VersionId) : null;
-      let reason = '';
-      if (version.VersionId === observedVersionId || version.Status === 'current' || (receipt && receipt.id === deployment.versionId)) {
-        reason = '当前版本';
-      } else if (version.CanRollback !== true) {
-        reason = version.RollbackDisabledReason || '平台暂不允许回滚';
-      } else if (!receipt || !onRollback) {
-        reason = '请在云端控制台回滚';
-      } else if (!observedVersionId || deployment.state !== 'READY') {
-        reason = '等待云端部署就绪';
+      const { reason, trackedVersionId } = cloudRollbackAvailability(version, {
+        agentId, deployment, observedVersionId, onRollback, onCloudRollback, rollbackPending,
+      });
+      function reviewRollback() {
+        if (trackedVersionId) {
+          onRollback({ deploymentId: deployment.id, cloudAgentId: agentId, versionId: trackedVersionId,
+            platformVersionId: version.VersionId, expectedPlatformVersionId: observedVersionId, label });
+        } else {
+          setReview({ agentId, expectedVersionId: observedVersionId, targetVersionId: version.VersionId, page, label });
+        }
       }
       return h('tr', { key: version.VersionId },
         h('td', null, h('strong', null, label),
           label !== version.VersionId ? h('small', null, version.VersionId) : null),
         h('td', null, version.Tag || '—'), h('td', null, status(version)), h('td', null, operationalDate(version.CreatedAt)),
-        h('td', null, reason ? h('small', null, reason)
-          : Button({ size: 'sm', variant: 'outline', 'aria-label': `回滚至 ${label}`, onClick: () => onRollback({
-            deploymentId: deployment.id, cloudAgentId: agentId, versionId: receipt.id,
-            platformVersionId: version.VersionId, expectedPlatformVersionId: observedVersionId, label,
-          }) }, '回滚至该版本')));
+        h('td', null, Button({ size: 'sm', variant: 'ghost', onClick: () => setInspected(version) }, '版本详情'),
+          baseline && baseline.VersionId !== version.VersionId ? Button({ size: 'sm', variant: 'ghost', onClick: () => setComparison(version) }, '与基准对比') : null,
+          reason ? h('small', null, reason)
+          : Button({ size: 'sm', variant: 'outline', 'aria-label': `回滚至 ${label}`, onClick: reviewRollback }, '回滚至该版本')));
     });
     const table = h('div', { className: 'studio-table-scroll ak-workbench-version-table' },
       h('table', { className: 'studio-tbl', 'aria-label': '云端版本列表' },
@@ -67,6 +83,20 @@ export function createCloudAgentVersions({ ui, hostRemote }) {
     return Section({ title: '云端版本', className: 'ak-workbench-card ak-workbench-version-card',
       meta: data ? `${data.TotalCount} 个版本` : null,
       action: error ? Button({ size: 'sm', variant: 'ghost', onClick: () => setAttempt(value => value + 1) }, '重试') : null },
+    review && onCloudRollback && review.expectedVersionId === observedVersionId && !rollbackPending ? h(CloudRollbackDialog, { request: review,
+      onClose: () => setReview(null), onSubmitted: result => { setReview(null); onCloudRollback(result); } }) : null,
+    inspected && h(ResourceDialog, { title: '版本详情', manageFocus: true, onClose: () => setInspected(null) },
+      h('dl', { className: 'ak-workbench-facts' }, [['版本名', inspected.VersionName], ['版本 ID', inspected.VersionId], ['状态', status(inspected)],
+        ['构建状态', inspected.BuildStatus === 'built' ? '已构建' : inspected.BuildStatus], ['部署位置', inspected.Location], ['规格', inspected.Spec],
+        ['摘要', inspected.Summary], ['发布 ID', inspected.ReleaseId], ['父版本', inspected.ParentVersionId], ['创建时间', operationalDate(inspected.CreatedAt)]]
+        .filter(([,value]) => typeof value === 'string' && value.length).map(([label, value]) => h('div', { key: label },
+          h('dt', null, label), h('dd', null, redactDiagnosticText(value))))),
+      h('div', { className: 'ak-workbench-row' },
+        VersionDiff && Button({ size: 'sm', variant: 'outline', onClick: () => { setBaseline(inspected); setInspected(null); } }, '设为对比基准'),
+        inspected.ReleaseId && onRelease ? Button({ size: 'sm', variant: 'outline', onClick: () => { setInspected(null); onRelease(inspected); } }, '查看发布详情') : null)),
+    baseline ? Note({ role: 'status' }, '基准版本：' + (baseline.VersionName || baseline.VersionId)) : null,
+    baseline && comparison && VersionDiff ? h(VersionDiff, { key: comparison.VersionId, agentId, from: baseline.VersionId, to: comparison.VersionId,
+      onClose: () => setComparison(null) }) : null,
     !current ? Note({ role: 'status' }, '正在读取云端版本…')
       : error ? Note({ role: 'alert', tone: 'warn' }, error)
         : rows.length ? table : h(EmptyState, { title: data.TotalCount ? '此页暂无版本' : '暂无云端版本' }),

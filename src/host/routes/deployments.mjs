@@ -20,9 +20,11 @@ export function createDeploymentRoutes({ deployments }) {
                 }
             }
             const service = await deployments();
+            if (action === 'runtimeLogs') return { ok: true, value: await service.runtimeLogs(payload, signal) };
+            if (action === 'logs') return { ok: true, value: await service.logs(String(payload?.deploymentId || '')) };
             if (action === 'preparePublication') return { ok: true, value: await service.preparePublication(payload, signal) };
             if (action === 'publish') return { ok: true, value: await service.publish(payload, signal) };
-            if (action === 'publications') return { ok: true, value: await service.publications(payload?.agentId, signal) };
+            if (action === 'publications') return { ok: true, value: await service.publications(payload?.agentId, signal, payload?.limit) };
             if (action === 'verify') return { ok: true, value: await service.verify(payload, signal) };
             if (action === 'verifications') return { ok: true, value: await service.verifications(payload?.deploymentId, signal) };
             const value = await service[action](['prepare', 'create', 'prepareUpdate', 'applyUpdate'].includes(action) ? payload : String(payload?.deploymentId || ''));

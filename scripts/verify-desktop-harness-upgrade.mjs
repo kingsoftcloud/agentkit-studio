@@ -195,23 +195,32 @@ async function createConversation() {
   }
   await expect(picker).toHaveText(title, { timeout: 30000 });
   await page.getByRole('button', { name: /^(智能体|Agents)$/ }).first().click();
-  const agentTabs = page.getByRole('tablist', { name: '智能体页面', exact: true });
-  await agentTabs.getByRole('tab', { name: '我的智能体', exact: true }).click();
-  await page.getByRole('button', { name: '手动创建 Agent', exact: true }).click({ timeout: 30000 });
-  await page.getByLabel('Agent ID', { exact: true }).fill('harness-qualification-agent');
-  await page.getByLabel('名称', { exact: true }).fill('Harness qualification Agent');
+  await page.getByText('我的智能体', { exact: true }).click();
+  const create = page.getByRole('button', { name: '新建', exact: true });
+  const legacyCreate = page.getByRole('button', { name: '手动创建 Agent', exact: true });
+  await expect(create.or(legacyCreate)).toBeVisible({ timeout: 30000 });
+  const workbenchForm = await create.isVisible();
+  if (workbenchForm) {
+    await create.click();
+    await page.getByRole('menuitem', { name: '手动新建', exact: true }).click();
+    await page.getByPlaceholder('请输入名称，最多 128 个字符', { exact: true }).fill('Harness qualification Agent');
+  } else {
+    await legacyCreate.click();
+    await page.getByLabel('Agent ID', { exact: true }).fill('harness-qualification-agent');
+    await page.getByLabel('名称', { exact: true }).fill('Harness qualification Agent');
+  }
   await page.locator('[role=radio][data-runtime=harness]').click({ timeout: 30000 });
   await page.getByPlaceholder('描述 Agent 的身份、边界和回答方式', { exact: true }).fill('Reply directly to the user.');
   const next = page.getByRole('button', { name: '下一步', exact: true });
-  await next.click();
+  if (!workbenchForm) await next.click();
   const model = page.getByLabel('默认模型', { exact: true });
   if (await model.isVisible()) {
     const option = model.locator('option[value]:not([value=""])').first();
     await option.waitFor({ state: 'attached', timeout: 30000 });
     await model.selectOption(await option.getAttribute('value'));
   }
-  await next.click();
-  await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+  if (!workbenchForm) await next.click();
+  await page.getByRole('button', { name: workbenchForm ? '确定' : '保存草稿', exact: true }).click();
   const card = page.locator('[data-studio-agent-card]').filter({ hasText: 'Harness qualification Agent' });
   await card.click({ timeout: 30000 });
   await page.getByRole('button', { name: '对话 · 本地 Agent', exact: true }).click();

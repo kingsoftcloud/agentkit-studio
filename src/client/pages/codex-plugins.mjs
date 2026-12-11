@@ -1,3 +1,4 @@
+import { externalLink } from '../components/external-link.mjs';
 import { createStatusText } from '../components/status-text.mjs';
 import { refreshIcon } from '../components/refresh-icon.mjs';
 import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
@@ -25,7 +26,7 @@ export function createCodexPluginPages({
       state.error ? h('p', { role: 'alert', style: { color: BRAND.danger } }, state.error) : null,
       state.value ? h('div', { style: { fontSize: '12px', lineHeight: 1.7, color: BRAND.inkMuted } },
         state.value.runtimeError ? h('p', { role: 'status' }, state.value.runtimeError) : null,
-        state.value.apps.map(app => h('div', { key: app.id, style: { display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center', padding: '12px 0' } }, h('strong', { style: { color: BRAND.ink } }, app.name), h(Pill, { tone: app.state === 'callable' ? 'accent' : 'signal' }, labels[app.state] || labels.unknown), app.installUrl ? h('a', { href: app.installUrl, target: '_blank', rel: 'noopener noreferrer', style: { color: BRAND.accentStrong } }, '打开授权 / 管理连接') : null)),
+        state.value.apps.map(app => h('div', { key: app.id, style: { display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center', padding: '12px 0' } }, h('strong', { style: { color: BRAND.ink } }, app.name), h(Pill, { tone: app.state === 'callable' ? 'accent' : 'signal' }, labels[app.state] || labels.unknown), app.installUrl ? externalLink(h, app.installUrl, '打开授权 / 管理连接') : null)),
         state.value.apps.length ? h('p', null, '授权完成后点击刷新连接状态。可调用表示 Codex 当前允许模型使用该连接器，实际效果仍以会话工具记录为准。') : null,
         state.value.skills.length ? h('p', null, 'Skill：', state.value.skills.map(item => item.name + (item.enabled ? '' : '（未启用）')).join('、')) : null,
         state.value.mcpServers.length ? h('p', null, '声明的 MCP：', state.value.mcpServers.join('、'), '。连接和工具执行结果请在 Codex Agent 会话中检查。') : null,
@@ -123,7 +124,7 @@ export function createCodexPluginPages({
     return h('div', { 'data-codex-plugin-center': 'true', style: { display: 'grid', gap: '13px' } },
       error ? h('p', { role: 'alert', style: { margin: 0, color: BRAND.signal, fontSize: '12px', lineHeight: 1.55 } }, error) : null,
       message ? h('p', { role: 'status', style: { margin: 0, color: BRAND.accentStrong, fontSize: '12px' } }, message) : null,
-      authApps.length ? h('p', { role: 'status', style: { margin: 0, color: BRAND.inkMuted, fontSize: '12px' } }, '以下连接器仍需授权：', authApps.map(app => h('span', { key: app.id, style: { marginLeft: '10px' } }, app.installUrl ? h('a', { href: app.installUrl, target: '_blank', rel: 'noopener noreferrer' }, app.name) : app.name))) : null,
+      authApps.length ? h('p', { role: 'status', style: { margin: 0, color: BRAND.inkMuted, fontSize: '12px' } }, '以下连接器仍需授权：', authApps.map(app => h('span', { key: app.id, style: { marginLeft: '10px' } }, app.installUrl ? externalLink(h, app.installUrl, app.name) : app.name))) : null,
       busyId ? h('p', { role: 'status', style: { margin: 0, color: BRAND.inkMuted, fontSize: '12px' } }, '正在应用 Codex 插件变更，请稍候…') : null,
       selected ? detail : h(Fragment, null,
         h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },

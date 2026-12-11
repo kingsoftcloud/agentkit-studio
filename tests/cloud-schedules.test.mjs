@@ -37,6 +37,19 @@ test('cloud lifecycle projects Server tasks, scope and revision without using a 
   assert.equal(rows.items[0].state, 'succeeded');
 });
 
+test('scheduled execution can advance the revision without overwriting concurrent configuration changes', async () => {
+  const { service, task, writes } = setup();
+  const owner = { agentId: 'ar-cloud', taskId: 'task-1' };
+  const baseTask = (await service.execute('get', owner));
+  task.Revision++;
+  await service.execute('update', { ...owner, patch: { prompt: '新的提示词', expectedRevision: baseTask.revision, baseTask } });
+  assert.deepEqual(writes.at(-1), ['update', 'task-1', { Prompt: '新的提示词', ExpectedRevision: task.Revision }]);
+  task.Prompt = '另一个窗口修改的提示词';
+  await assert.rejects(service.execute('update', { ...owner, patch: { enabled: false, expectedRevision: baseTask.revision, baseTask } }),
+    { code: 'CLOUD_SCHEDULE_REVISION_CONFLICT' });
+  assert.equal(writes.length, 1);
+});
+
 test('legacy scheduler and disabled cloud service cannot silently create or run Studio tasks', async () => {
   const { service, writes, availability } = setup();
   availability.RuntimeContracts = ['AgentKernel/v1'];
@@ -76,10 +89,12 @@ test('a failed catalog is not an empty success and does not hide ready targets',
   assert.deepEqual(partial.availability.readyAgentIds, ['ar-ready']);
   assert.equal(partial.availability.catalogReadable, true);
   assert.equal(partial.warnings.length, 1);
+  assert.doesNotMatch(partial.warnings[0], /ar-unregistered|Action not registered/);
   failAll = true;
   const unavailable = await service.execute('list');
   assert.deepEqual(unavailable.availability.readyAgentIds, []);
   assert.equal(unavailable.availability.catalogReadable, false);
+  assert.equal(unavailable.availability.readIssue, 'load');
 });
 
 test('delivery is gated by Server capability, scoped and serialized as references only', async () => {
@@ -97,4 +112,36 @@ test('delivery is gated by Server capability, scoped and serialized as reference
   assert.equal('DeliveryTarget' in writes.at(-1)[2], false);
   await service.execute('update', { agentId: 'ar-cloud', taskId: 'task-1', patch: { deliveryTarget: null } });
   assert.equal(writes.at(-1)[2].DeliveryTarget, null);
+});
+
+test('a receiptless managed Agent uses its current account and one bound Agent for catalog and task reads', async () => {
+  const calls = [], configuration = { values: {} };
+  let detail = { Basic: { AgentId: 'ar-console' }, Deployment: { DeploymentType: 'ManagedRuntime', Framework: 'codex' } };
+  let lookupError = Object.assign(new Error('missing receipt'), { code: 'DEPLOYMENT_AGENT_NOT_FOUND' });
+  const service = createCloudSchedules({
+    agents: async () => ({ get: async () => { throw lookupError; } }),
+    resolveConfiguration: async () => configuration,
+    client: async () => ({ forAgent(id, fixed) {
+      assert.equal(id, 'ar-console'); assert.equal(fixed, configuration);
+      return { get: async payload => { assert.deepEqual(payload, { IncludeApiKey: false }); calls.push('get'); return { data: detail }; },
+        schedules: { list: async () => { calls.push('list'); return { data: { Tasks: [], Availability: { Enabled: true } } }; } } };
+    } }),
+  });
+  const payload = { agentId: 'ar-console' };
+  const catalog = await service.execute('list', payload);
+  assert.deepEqual(catalog.items, []); assert.equal(catalog.availability.catalogReadable, true);
+  assert.equal(catalog.availability.schedulerEnabled, true); assert.deepEqual(catalog.availability.readyAgentIds, []);
+  assert.deepEqual(calls.splice(0), ['get', 'list']);
+  await assert.rejects(service.execute('create', { ...payload, spec: {} }), { code: 'CLOUD_SCHEDULE_RUNTIME_UNSUPPORTED' });
+  assert.deepEqual(calls.splice(0), ['get', 'list']);
+  for (const [id, type, framework] of [['ar-other', 'ManagedRuntime', 'codex'], ['ar-console', 'Container', 'dsh-native'], ['ar-console', 'ManagedRuntime', 'unknown'], ['ar-console', 'ManagedRuntime', undefined]]) {
+    detail = { Basic: { AgentId: id }, Deployment: { DeploymentType: type, Framework: framework } };
+    const denied = await service.execute('list', payload);
+    assert.equal(denied.availability.catalogReadable, false); assert.equal(denied.availability.readIssue, 'agent');
+    assert.deepEqual(calls.splice(0), ['get']);
+  }
+  lookupError = Object.assign(new Error('internal account details'), { code: 'CLOUD_ACCESS_DENIED', status: 403 });
+  const denied = await service.execute('list', payload);
+  assert.equal(denied.availability.readIssue, 'permission'); assert.deepEqual(denied.warnings, []);
+  assert.deepEqual(calls, []);
 });

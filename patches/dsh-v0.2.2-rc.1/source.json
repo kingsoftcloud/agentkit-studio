@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "exportFormat": 1,
   "baseCommit": "66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db",
-  "headCommit": "e086555caea7837dec8fe65a00256c25a2525466",
+  "headCommit": "5e70a2e2bec69a2dd68a838fa2a31a9660358c2b",
   "branchRef": "refs/heads/codex/studio-dsh-v0.2.2-rc.1",
-  "tree": "1a18d5bf3604f4c9da736ef74146c872ee87bcfe",
-  "sourceSha256": "7bf1da9a357f0a2cff99fe253cd055183e9e61a10ff4344e472384038c46db15",
+  "tree": "de7d95ea43daae7adcd5b415ffe11c1722958dea",
+  "sourceSha256": "800837bf04ff6f8581067a5698ae0161daafd6d0916abb1b9b5be688a225cf34",
   "bundle": {
     "file": "../../host-source/dsh-v0.2.2-rc.1/maintenance.bundle",
-    "sha256": "c2fdce3f527e05cec5cafc0ca86d9a7ff03b4aeb9a528782ffc85ec703db71cc"
+    "sha256": "1b1ef2a681d98a8148659fd1054ec7deb08f48fb3b0184715f17a4b78e714db7"
   },
   "commits": [
     {
@@ -430,6 +430,18 @@
       "file": "101-restore-cold-session-preset.patch",
       "commit": "e086555caea7837dec8fe65a00256c25a2525466",
       "sha256": "948bf000a185d1c8e82795d9c1b992498b003ed1f7ac7811f5a03e7dcea6b5d1"
+    },
+    {
+      "id": "102",
+      "file": "102-share-host-scope-in-profiles.patch",
+      "commit": "ecc29c97ecb492e859a0e3f18be856566cb8237c",
+      "sha256": "dfcbb75952236b4e425baf3a1f0b02f4a3804fe0eb0dbde8348cfe9a40e9ea91"
+    },
+    {
+      "id": "103",
+      "file": "103-studio-model-preset-discovery.patch",
+      "commit": "5e70a2e2bec69a2dd68a838fa2a31a9660358c2b",
+      "sha256": "f6266baca301f521e10eab139ccee2c6327a7647432a196ea4d8b1c9c261de89"
     }
   ]
 }
