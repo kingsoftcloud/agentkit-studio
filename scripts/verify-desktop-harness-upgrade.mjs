@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, realpath, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { _electron as electron, expect } from '@playwright/test';
+import { dshModelRoute } from '../src/model-route.mjs';
 
 const [appPath, baseline, upgrade, output, windowsProfile] = process.argv.slice(2);
 const versionPattern = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
@@ -24,6 +25,7 @@ Object.assign(env, { DSH_TELEMETRY_DISABLED: '1', AGENTKIT_TELEMETRY_DISABLED: '
 if (process.platform !== 'win32') Object.assign(env, { DSH_HOME: join(state, 'dsh'), AGENTKIT_HOME: join(state, 'agentkit') });
 
 const firstModel = 'qualification-first', secondModel = 'qualification-second', credentialName = 'STUDIO_QUALIFICATION_FIXTURE';
+const alternateLabel = 'Alternate qualification model';
 const turns = [{ input: 'HARNESS_QUALIFICATION_FIRST', answer: 'HARNESS_FIXTURE_ACK_FIRST' },
   { input: 'HARNESS_QUALIFICATION_SWITCH', answer: 'HARNESS_FIXTURE_ACK_SWITCH' },
   { input: 'HARNESS_QUALIFICATION_RESTART', answer: 'HARNESS_FIXTURE_ACK_RESTART' },
@@ -109,16 +111,67 @@ async function rpc(method, payload = {}) {
   return result.value;
 }
 
-async function setModel(modelName) {
+// Model edits on an initialized desktop profile belong to the native Settings service.
+async function nativeRpc(method, args = {}) {
+  const result = await page.evaluate(async ({ method, args }) => {
+    const response = await fetch('/api/' + method, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'client-request', rpcId: 'harness-qualification-' + method,
+        method, payload: { args } }),
+    });
+    return (await response.json()).result;
+  }, { method, args });
+  assert.equal(result?.ok, true, result?.error?.message ?? method);
+  return result.value;
+}
+
+async function configureFixtureModels() {
   const baseUrl = `http://127.0.0.1:${model.address().port}/v1`;
-  const profile = { id: 'default', displayName: 'Qualification fixture', provider: 'custom', modelName, baseUrl,
-    credentialName, enabled: true, default: true, protocol: 'openai-chat' };
-  await rpc('settings/update', { modelProvider: profile.provider, modelBaseUrl: baseUrl, modelName,
-    modelProfiles: [profile], modelProfileKeys: { [credentialName]: 'local-fixture' } });
-  await rpc('models/sync-credential');
-  assert.equal((await rpc('settings/get')).modelProfiles?.[0]?.modelName, modelName);
+  const profiles = [firstModel, secondModel].map((modelName, index) => ({
+    id: index === 0 ? 'default' : 'qualification-alternate', provider: 'custom',
+    displayName: index === 0 ? modelName : alternateLabel,
+    modelName, baseUrl, credentialName, enabled: true, default: index === 0, protocol: 'openai-chat',
+    // A model switch budgets for the Host's 64K compaction headroom before the next turn.
+    contextWindow: 131072, maxTokens: 4096,
+  }));
+  await rpc('settings/update', { modelProvider: 'custom', modelBaseUrl: baseUrl, modelName: firstModel,
+    modelProfiles: profiles });
+  await nativeRpc('credentials/set', { ref: credentialName, value: 'local-fixture' });
+  const { namespaces } = await nativeRpc('settings/describe');
+  const directory = namespaces.find(entry => entry.ns === 'llm-pi-ai');
+  const route = dshModelRoute(profiles[0]);
+  await nativeRpc('settings/mutate', { ns: directory.ns, expectedRevision: directory.revision,
+    ops: [{ op: 'set', path: ['providers', route], value: { displayName: 'Qualification fixture',
+      baseURL: baseUrl, api: 'openai-completions', apiKeyEnv: credentialName,
+      models: profiles.map(({ modelName, displayName, contextWindow, maxTokens }) => ({
+        id: modelName, name: displayName, contextWindow, maxTokens, input: ['text'],
+      })) } }] });
+  const preferred = namespaces.find(entry => entry.ns === 'agent-default-model');
+  await nativeRpc('settings/mutate', { ns: preferred.ns, expectedRevision: preferred.revision,
+    ops: [{ op: 'set', path: ['provider'], value: route }, { op: 'set', path: ['model'], value: firstModel },
+      { op: 'unset', path: ['reasoningEffort'] }] });
   await page.reload();
   await expect(page.getByRole('button', { name: /^(智能体|Agents)$/ }).first()).toBeVisible({ timeout });
+  const saved = await rpc('settings/get');
+  assert.equal(saved.modelName, firstModel);
+  for (const profile of profiles) {
+    const active = saved.modelProfiles.find(item => item.id === profile.id && item.baseUrl === baseUrl);
+    assert.equal(active?.modelName, profile.modelName);
+    assert.equal(active.credentialConfigured, true);
+  }
+}
+
+async function selectConversationModel(modelName) {
+  const picker = page.getByRole('button', { name: /^(选择模型|Select model)/i });
+  await picker.click();
+  const modelMenu = page.getByRole('menuitem', { name: /^(模型|Model)(?:\s|$)/i });
+  const route = dshModelRoute({ provider: 'custom', baseUrl: `http://127.0.0.1:${model.address().port}/v1` });
+  const target = page.locator('[data-provider-id="' + route + '"][data-model-id="' + modelName + '"]');
+  const option = page.getByRole('menuitemradio').filter({ has: target });
+  await expect(modelMenu.or(option).first()).toBeVisible({ timeout: 30000 });
+  if (await modelMenu.isVisible()) await modelMenu.click();
+  await option.click({ timeout: 30000 });
+  await expect(picker.locator('[data-model-id="' + modelName + '"]')).toBeVisible();
 }
 
 async function pluginPage() {
@@ -215,9 +268,13 @@ async function createConversation() {
   if (!workbenchForm) await next.click();
   const model = page.getByLabel('默认模型', { exact: true });
   if (await model.isVisible()) {
-    const option = model.locator('option[value]:not([value=""])').first();
-    await option.waitFor({ state: 'attached', timeout: 30000 });
-    await model.selectOption(await option.getAttribute('value'));
+    if (workbenchForm) await page.getByRole('combobox', { name: '模型来源', exact: true })
+      .selectOption({ label: '本地模型配置' }, { timeout: 30000 });
+    await model.selectOption('default', { timeout: 30000 });
+    const choices = page.locator('.af-binding-picker').filter({ hasText: alternateLabel });
+    await choices.locator('summary').click();
+    await choices.getByRole('checkbox', { name: alternateLabel, exact: true }).check();
+    await choices.locator('summary').click();
   }
   if (!workbenchForm) await next.click();
   await page.getByRole('button', { name: workbenchForm ? '确定' : '保存草稿', exact: true }).click();
@@ -291,7 +348,7 @@ async function reopenFirstConversation() {
 
 try {
   await boot();
-  await setModel(firstModel);
+  await configureFixtureModels();
   await quit();
   await boot();
   assert.notEqual(identity.pid, proof.processes.at(-1).pid);
@@ -350,8 +407,8 @@ try {
   await checkRenderer(baseline);
   await record('The original conversation ran through the baseline engine and renderer');
 
-  await setModel(secondModel);
   await reopenFirstConversation();
+  await selectConversationModel(secondModel);
   await send(turns[1], secondModel);
   await record('The original process applied the new model to the existing conversation');
   await install(upgrade, '升级');
@@ -390,6 +447,12 @@ try {
   await record('Disabling Harness retired its workspace worker and Studio remained available');
 } catch (error) {
   proof.error = error.message;
+  const failure = page?.locator('summary').filter({ hasText: /本轮未完成|turn failed|turn did not finish/i }).last();
+  if (await failure?.isVisible().catch(() => false)) {
+    await failure.click().catch(() => {});
+    const detail = await failure.locator('..').innerText({ timeout: 3000 }).catch(() => '');
+    if (detail) console.error('Failed fixture turn:', detail.slice(0, 900));
+  }
   await save();
   await page?.screenshot({ path: join(output, 'failure.png') }).catch(() => {});
   // Keep the failure diagnosable from the job log alone. The evidence bundle

@@ -45,6 +45,17 @@ try {
   if (version!==expectedVersion) throw new Error('Installed Electron version differs from release input');
   const trayImage=await app.evaluate(({nativeImage})=>nativeImage.createFromPath(process.resourcesPath+'/tray.ico').getSize());
   if(trayImage.width<16 || trayImage.height<16) throw new Error('Native Windows tray image could not be decoded');
+  // Keyboard traversal needs the installed BrowserWindow to own native focus after the installer exits.
+  const window=await app.browserWindow(page);
+  const foreground=await window.evaluate(win=>{
+    if(win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    win.webContents.focus();
+    return { window:win.isFocused(), contents:win.webContents.isFocused() };
+  });
+  await window.dispose();
+  console.log('Installed first-use window focus',foreground);
   const onboardingProof=await verifyStudioOnboarding(page,join(evidence,'windows-onboarding-model.png'));
   const onboardingVisible=true;
   await page.screenshot({path:join(evidence,'windows-installed-ui.png'),fullPage:true});
