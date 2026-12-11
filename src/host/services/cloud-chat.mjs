@@ -1,4 +1,5 @@
 import { verifyCloudChatBootstrap, cloudChatError as chatError, cloudAgentIdFromSessionPreset, cloudRouteUnavailable } from '../../cloud-chat-contract.mjs';
+import { isDshUserInput } from '../../providers/dsh-messages.mjs';
 import { dshPresetId } from '../../agent-preset-admission.mjs';
 
 export function createCloudChatReadiness({ registry, sessions, sessionQuery, agents, deploymentAgents, serverClient, compatible, restorePreset, onFailure }) {
@@ -6,7 +7,7 @@ export function createCloudChatReadiness({ registry, sessions, sessionQuery, age
   const presetFor = session => session && (registry()?.presetForSession?.(session) ?? session.header?.agentPreset);
   const cloudAgentIdForSession = id => cloudAgentIdFromSessionPreset(presetFor(sessions()?.get(id)));
 
-  async function check({ agentId, presetId, liveAgent, signal, restoreMissing = false }) {
+  async function check({ agentId, presetId, liveAgent, signal, restoreMissing = false, hasImage = false }) {
     signal?.throwIfAborted();
     compatible();
     if (cloudAgentIdFromSessionPreset(presetId) !== agentId) throw cloudRouteUnavailable();
@@ -66,7 +67,12 @@ export function createCloudChatReadiness({ registry, sessions, sessionQuery, age
         denied ? '当前云端身份无权使用该 Agent 的对话，请核对登录账号和授权。' : '暂时无法核验云端 Agent 的对话能力，请检查连接后重试。',
         denied ? 'authorization' : 'routing', error?.requestId);
     }
-    verifyCloudChatBootstrap(result, agentId);
+    const info = verifyCloudChatBootstrap(result, agentId);
+    if (hasImage && (linked?.spec?.runtime?.type ?? route.config.runtime) === 'ksxc'
+      && !(Array.isArray(info.Models) && info.Models.some(model => Array.isArray(model?.inputModalities)
+        && model.inputModalities.includes('image')))) {
+      throw chatError('CLOUD_IMAGE_INPUT_UNAVAILABLE', '当前云端 KSXC 尚未开放图片输入，请更新托管镜像和服务端，或先发送文字。', 'routing', result?.requestId);
+    }
     signal?.throwIfAborted();
     return { agentId, presetId };
   }
@@ -93,9 +99,11 @@ export function createCloudChatReadiness({ registry, sessions, sessionQuery, age
   async function beforeStep({ agent, messages, signal }, next) {
     const presetId = presetFor(agent?.session), agentId = cloudAgentIdFromSessionPreset(presetId);
     if (agentId && !checkedTurns.has(signal)) {
-      try { await check({ agentId, presetId, liveAgent: agent, signal }); }
+      const user = messages?.findLast(isDshUserInput);
+      const hasImage = Array.isArray(user?.content) && user.content.some(part => part?.type === 'image' && part.offloaded !== true);
+      try { await check({ agentId, presetId, liveAgent: agent, signal, hasImage }); }
       catch (error) {
-        onFailure?.(agent.session.id, error, messages?.find(message => message.source?.kind === 'user')?.source?.rpcId);
+        onFailure?.(agent.session.id, error, user?.source?.rpcId);
         throw error;
       }
       if (signal) checkedTurns.add(signal);

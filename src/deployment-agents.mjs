@@ -10,7 +10,7 @@ import { modelPresentationProvider } from './model-reasoning.mjs';
 import { frozenModels } from './frozen-models.mjs';
 import { isStudioRuntimeType } from './runtime-contract.mjs';
 import { DSH_MANIFEST_FORMAT } from './managed-runtime-manifest.mjs';
-import { MANAGED_CLOUD_MODEL, verifyCloudChatBootstrap } from './cloud-chat-contract.mjs';
+import { MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL, verifyCloudChatBootstrap } from './cloud-chat-contract.mjs';
 
 const available = new Set(['READY', 'AVAILABLE_UPDATING']);
 export const CLOUD_PROVIDER = 'agentkit-studio-cloud';
@@ -162,28 +162,44 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
 
 /** Frozen cloud models need no desktop model credentials or local Codex login. */
 export function createDeploymentModelAdapter({ agents, runtime, managedDefault = false }) {
-  const metadata = (provider, model) => ({
-    provider, id: model, name: model === MANAGED_CLOUD_MODEL ? '托管 Runtime 默认模型' : model, modalities: ['text'],
+  // KSXC describes the attachment before inference. The Server still checks
+  // the caller's actual catalog on every request, including default selection.
+  let catalog;
+  const metadata = (provider, model, ksxc) => ({
+    provider, id: model, name: model === MANAGED_CLOUD_MODEL ? '托管 Runtime 默认模型'
+      : model === MANAGED_KSXC_MODEL ? 'KSXC 云端默认模型' : model,
+    inputModalities: ksxc || model === MANAGED_KSXC_MODEL ? ['text', 'image'] : ['text'],
   });
   return Object.assign(Object.create(Object.getPrototypeOf(runtime)), runtime, {
     providerInfo(provider) { return { id: provider, name: '云端部署' }; },
     async listModels(provider) {
-      const entries = new Map();
-      for (const { deployment } of (await (await agents()).list()).items) {
+      const entries = new Map(), imageModels = new Set();
+      for (const { deployment, spec } of (await (await agents()).list()).items) {
         for (const model of deployment.models || [deployment.model]) {
           if (!model) continue;
+          if (spec?.runtime?.type === 'ksxc') imageModels.add(model);
           const origin = deployment.modelOrigins?.[model] ?? null;
           if (!entries.has(model)) entries.set(model, origin);
           else if (entries.get(model)?.id !== origin?.id) entries.set(model, null);
         }
       }
-      if (managedDefault) entries.set(MANAGED_CLOUD_MODEL, null);
+      if (managedDefault) {
+        entries.set(MANAGED_CLOUD_MODEL, null);
+        entries.set(MANAGED_KSXC_MODEL, null);
+      }
+      // Display metadata only. Refresh with each catalog read, never reopen
+      // every frozen bundle during model resolution on a conversation turn.
+      catalog = imageModels;
       return [...entries].map(([model, origin]) => ({
-        ...metadata(provider, model), presentationProvider: origin ?? this.providerInfo(provider),
+        ...metadata(provider, model, imageModels.has(model)), presentationProvider: origin ?? this.providerInfo(provider),
       }));
     },
     // A deleted deployment must still render historical messages. Admission and
     // each invocation separately verify its receipt and live remote identity.
-    async resolveModel(provider, model) { return metadata(provider, model); },
+    async resolveModel(provider, model) {
+      if (model === MANAGED_CLOUD_MODEL || model === MANAGED_KSXC_MODEL) return metadata(provider, model);
+      if (!catalog) await this.listModels(provider).catch(() => {});
+      return metadata(provider, model, catalog?.has(model));
+    },
   });
 }

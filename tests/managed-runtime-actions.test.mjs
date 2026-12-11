@@ -851,6 +851,8 @@ test('managed KSXC bootstrap, model list and both run endpoints use only the aut
   const bootstrap = (await (await api.action('GetAgentUiBootstrap', {}, 'bob')).json()).Data;
   assert.equal(bootstrap.Model, null);
   assert.deepEqual(bootstrap.Models.map(item => item.id), ['bob-model']);
+  assert.deepEqual(bootstrap.Models[0].inputModalities, ['text', 'image']);
+  assert.deepEqual(aliceList.Models[0].inputModalities, ['text', 'image']);
   assert.equal((await api.action('ListAgentModels', {}, 'unconnected')).status, 403);
   assert.equal((await api.action('ListAgentModels', {}, 'alice', { 'x-agentengine-subject-type': 'account' })).status, 401);
   assert.equal((await api.post('/v1/responses', { session_id: 'denied', input: 'hidden', model: 'model', user: 'alice' }, 'bob')).status, 403);
@@ -862,4 +864,30 @@ test('managed KSXC bootstrap, model list and both run endpoints use only the aut
   assert.equal((await api.post('/v1/responses', { input: 'default' }, 'bob')).status, 200);
   assert.deepEqual(calls, ['bob-model', 'model', 'bob-model']);
   assert.equal((await api.action('GetSession', { SessionId: 'bob-session' }, 'alice')).status, 404);
+});
+
+test('managed KSXC accepts bounded inline images on Responses and RunAgent with the caller model checks intact', async t => {
+  const turns = [];
+  const api = await setup(t, { ksxcRuntime: { listModels: async () => [{ id: 'kscc' }] },
+    onRun: ({ input, images, model }) => turns.push({ input, images, model }) });
+  const content = url => [{ role: 'user', content: [{ type: 'input_text', text: 'Read this' }, { type: 'input_image', image_url: url }] }];
+  const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const image = content('data:image/png;base64,' + data);
+  const run = (ResponsesInput, Model = 'kscc') => api.action('RunAgent', { SessionId: 'vision', ResponsesInput, Model });
+  assert.equal((await run(image)).status, 200);
+  assert.equal((await api.post('/v1/responses', { input: image, model: 'kscc', session_id: 'second' })).status, 200);
+  const expected = { input: 'Read this', images: [{ type: 'image', mediaType: 'image/png', data }], model: 'kscc' };
+  assert.deepEqual(turns, [expected, expected]);
+  assert.equal((await run(image, 'foreign')).status, 403);
+  assert.equal((await run(content('https://example.invalid/never-fetch.png'))).status, 400);
+  assert.equal((await run(content('data:image/png;base64,!!!'))).status, 400);
+  assert.equal((await run([{ role: 'user', content: Array(9).fill(image[0].content[1]) }])).status, 413);
+  const chat = url => api.post('/v1/chat/completions', { model: 'kscc', messages: [{ role: 'user', content: [
+    { type: 'text', text: 'Read this' }, { type: 'image_url', image_url: { url } },
+  ] }] });
+  assert.equal((await chat('https://example.invalid/image.png')).status, 400);
+  assert.equal((await chat(image[0].content[1].image_url)).status, 200);
+  assert.deepEqual(turns.at(-1), expected);
+  assert.equal((await run('x'.repeat(257 * 1024))).status, 413);
+  assert.equal(turns.length, 3);
 });

@@ -382,6 +382,9 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
           entries = [];
           connectionStatus = 'required';
         }
+        // All managed KSXC turns use the CLI's image description endpoint.
+        // Older images omit this capability and remain usable for text.
+        entries = entries.map(entry => ({ ...entry, inputModalities: ['text', 'image'] }));
         const current = entries.find(item => item.id === model) || null;
         if (action === 'ListAgentModels') return { Models: entries, Current: current?.id ?? null, Source: 'ksxc' };
         return { ...managedRuntimeBootstrap(runtime, model, { executionPolicy, allowedPermissionModes }),

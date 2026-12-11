@@ -128,3 +128,36 @@ test('the independent Harness receives only the current DSH image receipts', asy
   assert.equal(call.input, '');
   assert.deepEqual(call.inputImages, [wireImage]);
 });
+
+test('cloud KSXC sends only this turn’s DSH image receipts to RunAgent without leaking them into text or history', async t => {
+  const { MANAGED_KSXC_MODEL } = await import('../src/cloud-chat-contract.mjs');
+  const { CLOUD_PROVIDER } = await import('../src/deployment-agents.mjs');
+  const calls = [], reads = [];
+  const adapter = createDshRuntimeAdapter({
+    attachments: { async readImageRequest(ref) { reads.push(ref.attachmentId); return { data: Uint8Array.of(1, 2, 3), mediaType: 'image/png' }; } },
+    cloudClient: { async streamAction(action, payload) {
+      assert.equal(action, 'RunAgent');
+      calls.push(payload);
+      return new Response('data: {"type":"response.completed","response":{"status":"completed","output_text":"OK"}}\n\n');
+    } },
+  });
+  for (const [source, model] of [['studio-deployment', 'kscc'], ['agentengine-managed-runtime', MANAGED_KSXC_MODEL]]) {
+    const sessionId = 'image-' + source;
+    t.after(bindDshAgentRoute(sessionId, { local: false, source, runtime: 'ksxc', agentId: 'ar-example' }));
+    const text = model === 'kscc' ? [{ type: 'text', text: 'Read this' }] : [];
+    await Array.fromAsync(adapter.stream({ sessionId, provider: CLOUD_PROVIDER, studioSelectedModel: model,
+      messages: [{ role: 'user', content: [{ ...image, attachment: { ...image.attachment, attachmentId: 'old' } }] },
+        { role: 'assistant', content: 'old answer' }, { role: 'user', content: [...text, image] }] }));
+    assert.equal(calls.at(-1).Messages, undefined);
+    assert.equal(calls.at(-1).Model, model === 'kscc' ? model : undefined);
+    assert.deepEqual(calls.at(-1).ResponsesInput, [{ role: 'user', content: [
+      ...text.map(part => ({ type: 'input_text', text: part.text })), { type: 'input_image', image_url: wireImage.image_url.url },
+    ] }]);
+  }
+  assert.deepEqual(reads, ['image-receipt', 'image-receipt']);
+  const sessionId = 'unrelated-cloud';
+  t.after(bindDshAgentRoute(sessionId, { runtime: 'dsh-native', local: false, agentId: 'ar-text' }));
+  await assert.rejects(Array.fromAsync(adapter.stream({ sessionId, messages: [{ role: 'user', content: [image] }] })),
+    { code: 'CLOUD_IMAGE_INPUT_UNAVAILABLE' });
+  assert.equal(calls.length, 2);
+});

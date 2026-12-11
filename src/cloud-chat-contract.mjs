@@ -1,4 +1,5 @@
 export const TURN_EXECUTION_EVENT = 'agentkit/turn-execution';
+export const MANAGED_KSXC_MODEL = 'agentengine-ksxc-default';
 export const MANAGED_CLOUD_MODEL = 'agentengine-runtime-default';
 
 export function cloudAgentIdFromSessionPreset(presetId) {
