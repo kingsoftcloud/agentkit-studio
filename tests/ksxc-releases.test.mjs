@@ -365,3 +365,30 @@ test('an unknown install request is reported', async t => {
   const { releases } = await fixture(t);
   assert.throws(() => releases.installStatus('nope'), { code: 'KSXC_INSTALL_UNKNOWN' });
 });
+
+test('a newly verified terminal upgrade falls back to the previous Studio install if the CLI disappears', async t => {
+  const f = await fixture(t);
+  await f.releases.activate(f.first.version);
+  const next = await f.second();
+  let linked;
+  const terminal = async () => linked;
+  terminal.learn = async (version, payload) => {
+    assert.equal(version, next.version);
+    assert.equal(sha256(await readFile(join(payload, 'bin/codex'))), next.executable);
+    linked = { directory: join(f.dir, 'release-' + version), version, sha256: next.executable };
+    return true;
+  };
+  const { releases } = f.create({ next }, { gateway: gatewayNaming(next.version) }, { terminal });
+  const upgraded = await releases.activate(next.version);
+  assert.equal(upgraded.ready, true);
+  assert.equal(upgraded.previous, f.first.version);
+  assert.equal((await releases.command()).executable, join(linked.directory, 'bin/codex'));
+  assert.deepEqual(await readdir(f.versions), [f.first.version]);
+
+  linked = undefined;
+  const restarted = f.create({}, { gateway: offline() }, { terminal }).releases;
+  const status = await restarted.status();
+  assert.equal(status.active, f.first.version);
+  assert.equal(status.ready, true);
+  assert.equal(status.previous, null);
+});

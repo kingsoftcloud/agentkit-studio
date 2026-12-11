@@ -312,7 +312,9 @@ export function createKsxcReleases({ root, lock, companyConfigPath, fetchImpl = 
       const releases = await catalog();
       const current = selection(await state(), releases);
       const next = await task(current, releases, onProgress);
-      const external = releases.find(item => item.terminal);
+      // Installing can verify a previously unknown terminal version and skip
+      // the local copy. Record the source after that verification for rollback.
+      const external = !lock && await terminal?.();
       if (external?.version === next.active) next.terminal = true;
       else if (external && compareVersions(external.version, next.active) < 0) next.manual = true;
       const tmp = join(root, `.active-${randomUUID()}.json`);
