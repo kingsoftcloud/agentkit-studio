@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
 import { createCloudExchange, recoverCloudTrace } from './cloud-turn-recovery.mjs';
-import { cloudRouteUnavailable, normalizeFailureStage, traceIdentifier, TURN_EXECUTION_EVENT } from '../../cloud-chat-contract.mjs';
+import { cloudChatError, cloudRouteUnavailable, normalizeFailureStage, traceIdentifier, TURN_EXECUTION_EVENT } from '../../cloud-chat-contract.mjs';
 import { isProcessRuntimeType } from '../../runtime-types.mjs';
 import { dshUsageTotals, startDesktopRun } from '../../telemetry/host-run.mjs';
 
 const timestamp = value => new Date(typeof value === 'number' && Number.isFinite(value) ? value : Date.now()).toISOString();
 const turnStatus = kind => kind === 'completed' ? 'completed' : kind === 'aborted' ? 'canceled' : 'failed';
 const MAX_EVENTS = 256;
+const scopeDigest = (traceId, scope) => createHash('sha256').update(JSON.stringify([traceId, scope])).digest('hex');
 
 /** Project the DSH turn boundary once, including every step of a tool turn. */
 export function createDshTurnObservation({ observability, cloudAgentIdForSession, warn = console.warn }) {
@@ -93,6 +94,7 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
     ].map(event => ({ ...event, run_id: runId, session_id: turn.session.id }));
 
     const write = Promise.resolve().then(async () => {
+      await turn.checkpoint?.catch(() => {});
       try { turn.session.append(TURN_EXECUTION_EVENT, receipt, { ignorable: true }); }
       catch (error) { warn('[agentkit-studio] turn receipt failed:', error?.code || 'SESSION_UNAVAILABLE'); }
       await observability?.syncTrace({ traceId: turn.traceId, sessionId: turn.session.id,
@@ -107,6 +109,7 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
   function forRequest(sessionId, route) {
     const turn = active.get(sessionId);
     if (!turn) return undefined;
+    if (turn.exchange) throw cloudRouteUnavailable();
     if (route?.agentId) turn.agentId ||= route.agentId;
     if (route?.local === false) turn.target = 'cloud';
     const localDsh = turn.target === 'local' && !isProcessRuntimeType(route?.runtime);
@@ -121,12 +124,27 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
         turn.localUsage.outputTokens += outputTokens;
       },
       stage(value) { turn.stage = value; },
-      beginCloud({ agentId, invocationId, wireSessionId = sessionId, scope }) {
+      async beginCloud({ agentId, invocationId, wireSessionId = sessionId, scope }) {
         if (active.get(sessionId) !== turn || turn.target !== 'cloud' || turn.agentId !== agentId || turn.exchange
           || turn.wireSessionId && turn.wireSessionId !== wireSessionId || scope && turn.scope && turn.scope !== scope) {
           throw cloudRouteUnavailable();
         }
-        return turn.exchange = createCloudExchange({ sessionId: wireSessionId, agentId, invocationId, scope: turn.scope });
+        const exchange = createCloudExchange({ sessionId: wireSessionId, agentId, invocationId, scope: turn.scope,
+          scopeDigest: turn.scope && scopeDigest(turn.traceId, turn.scope) });
+        turn.exchange = exchange;
+        turn.runId = invocationId;
+        if (observability?.checkpointCloudTurn) {
+          try {
+            turn.checkpoint = observability.checkpointCloudTurn({ traceId: turn.traceId, sessionId, agentId,
+              startedAt: turn.startedAt, provenance: exchange.provenance() });
+            await turn.checkpoint;
+          } catch {
+            turn.exchange = undefined;
+            throw cloudChatError('CLOUD_TURN_CHECKPOINT_FAILED', '无法保存本轮恢复记录，消息尚未发送。请检查本机可用空间。', 'resources');
+          }
+          if (active.get(sessionId) !== turn) throw cloudRouteUnavailable();
+        }
+        return exchange;
       },
       cloud({ runId, requestId }) {
         turn.location = 'cloud';
@@ -167,6 +185,9 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
       signal?.throwIfAborted();
       const trace = result?.items?.[0];
       if (trace && (trace.sessionId !== sessionId || trace.agentId !== agentId || trace.executionLocation !== 'cloud')) throw cloudRouteUnavailable();
+      if (trace?.provenance?.cloudScopeDigest && trace.provenance.cloudScopeDigest !== scopeDigest(trace.traceId, info.AuthorizationScopeKey)) {
+        throw cloudChatError('CLOUD_CHAT_ACCOUNT_CHANGED', '当前云端身份与本轮任务不一致，请切回原账号后再继续。', 'authorization');
+      }
       const recovered = await recoverCloudTrace(trace, server, signal, wireSessionId);
       if (active.has(sessionId)) return { status: 'starting' };
       return recovered;

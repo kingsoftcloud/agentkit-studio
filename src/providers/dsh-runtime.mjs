@@ -891,7 +891,8 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       try {
         options.signal?.throwIfAborted();
         studioTurn?.stage('dispatch');
-        exchange = studioTurn?.beginCloud?.({ agentId, invocationId });
+        exchange = await studioTurn?.beginCloud?.({ agentId, invocationId });
+        options.signal?.throwIfAborted();
         dispatched = true;
         options.signal?.addEventListener('abort', onAbort, { once: true });
         const upstream = await cloudClient.streamAction('RunAgent', {

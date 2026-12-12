@@ -121,8 +121,9 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
     };
     try {
       studioTurn?.stage('dispatch');
-      if (signedClient) exchange = studioTurn?.beginCloud?.({ agentId: options.agentId, wireSessionId: request.session_id,
+      if (signedClient) exchange = await studioTurn?.beginCloud?.({ agentId: options.agentId, wireSessionId: request.session_id,
         invocationId: request.request_id, scope });
+      options.signal?.throwIfAborted();
       response = signedClient
         ? await signedClient.streamAction('RunAgent', {
           AgentId: options.agentId, SessionId: request.session_id, InvocationId: request.request_id,

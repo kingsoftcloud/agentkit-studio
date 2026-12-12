@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setImmediate as tick } from 'node:timers/promises';
 import { createCloudChatReadiness } from '../src/host/services/cloud-chat.mjs';
 import { createDshTurnObservation } from '../src/host/services/dsh-turn-observation.mjs';
@@ -12,6 +15,7 @@ import { dshPresetId } from '../src/agent-preset-admission.mjs';
 import { createDeploymentConversation } from '../src/deployment-conversation.mjs';
 import { CLOUD_PROVIDER } from '../src/deployment-agents.mjs';
 import { sha256 } from '../src/portable-resources.mjs';
+import { createStudioObservability } from '../src/studio-observability.mjs';
 
 const agentId = 'ar-recovery', presetId = dshPresetId(agentId, 1), sessionId = 'session-a';
 const runId = 'run_' + '2'.repeat(32);
@@ -220,4 +224,40 @@ test('a passive disconnect reconciles the exact invocation without cancelling, d
   assert.doesNotMatch(JSON.stringify(recovered), /别轮/);
   assert.equal(f.actions.includes('CancelRun'), false);
   assert.equal(f.actions.filter(x => x === 'RunAgent').length, 1);
+});
+
+test('a fresh Host can find an in-flight cloud submission and cannot reuse its authority or its previous answer', async t => {
+  const storeDir = await mkdtemp(join(tmpdir(), 'cloud-restore-'));
+  t.after(() => rm(storeDir, { recursive: true }));
+  const create = () => createDshTurnObservation({ observability: createStudioObservability({ storeDir }), cloudAgentIdForSession: () => agentId });
+  const host = create(), session = { id: sessionId, append() {} };
+  const info = { Agent: { AgentId: agentId }, AuthorizationScopeKey: 'original-private-scope' };
+  const signal = new AbortController().signal;
+  const start = async number => {
+    host.onSessionEvent(session, { type: 'turn/start', seq: number, data: { turn: number }, time: Date.now() + number });
+    host.authorize(session, info);
+    const turn = host.forRequest(sessionId, { local: false, agentId });
+    return turn.beginCloud({ agentId, invocationId: 'call-' + number });
+  };
+  const end = async number => {
+    host.onSessionEvent(session, { type: 'turn/end', data: { turn: number, reason: { kind: 'completed' } } });
+    await host.flush();
+  };
+  const first = await start(1);
+  first.observe({ type: 'response.completed' });
+  await end(1);
+  const second = await start(2);
+  const cloud = { action: async () => { throw Error('unsupported'); } };
+  const cold = create();
+  const read = info => cold.recover(sessionId, agentId, info, cloud, signal);
+  const status = await read(info);
+  assert.equal(status.status, 'unconfirmed');
+  assert.equal(status.invocationId, 'call-2');
+  await assert.rejects(read({ ...info, AuthorizationScopeKey: 'other' }), { failureStage: 'authorization' });
+  const store = createStudioObservability({ storeDir });
+  assert.doesNotMatch(JSON.stringify(await store.get(status.traceId)), /original-private-scope/);
+  second.observe({ type: 'response.completed' });
+  await end(2);
+  assert.equal((await read(info)).status, 'completed');
+  assert.equal((await store.list({ sessionId })).items.length, 2, 'replace the provisional entry instead of creating another trace');
 });

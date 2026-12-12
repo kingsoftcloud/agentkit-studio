@@ -41,7 +41,7 @@ function answerFor(card, payload) {
 
 // The stream, not a browser tab, owns each available interaction. Only the
 // live Host holds the scope and the write authority. Do not persist card data.
-export function createCloudExchange({ sessionId, agentId, invocationId, scope }) {
+export function createCloudExchange({ sessionId, agentId, invocationId, scope, scopeDigest }) {
   const pending = new Map(), closed = new Set();
   let ended = false, runId, confirmed = false;
   const authorized = info => scope && info?.AuthorizationScopeKey === scope && info.Agent?.AgentId === agentId;
@@ -119,6 +119,7 @@ export function createCloudExchange({ sessionId, agentId, invocationId, scope })
   return { observe, snapshot, submit,
     close() { ended = true; pending.clear(); },
     provenance() { return { cloudSessionId: sessionId, cloudInvocationId: invocationId,
+      ...(scopeDigest ? { cloudScopeDigest: scopeDigest } : {}),
       ...(!confirmed ? { cloudOutcome: 'unconfirmed' } : {}) }; },
   };
 }
