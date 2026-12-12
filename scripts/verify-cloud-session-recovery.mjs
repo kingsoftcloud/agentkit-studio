@@ -20,20 +20,25 @@ assert.ok(source, 'Set AGENTKIT_DSH_ROOT to the built Studio-patched DSH checkou
 const studio = resolve(import.meta.dirname, '..');
 const evidence = resolve(process.env.STUDIO_RECOVERY_OUTPUT || 'output/playwright/cloud-session-recovery');
 await mkdir(evidence, { recursive: true });
+const reportPath = join(evidence, 'result.json');
+await writeFile(reportPath, JSON.stringify({ passed: false, stage: 'started' }) + '\n');
 const prompt = '请整理这份文档', draft = '这条是尚未发送的补充要求', answer = '已按要求整理好文档摘要。';
 const followup = '请核对文档标题', recoveredAnswer = '标题已核对，未发现遗漏。';
 const last = '请检查目录中的引用', lastAnswer = '目录与正文的引用一致。';
 const scratch = await mkdtemp(join(tmpdir(), 'studio-recovery-'));
-const home = join(scratch, 'dsh'), agentHome = join(scratch, 'agentkit');
+const home = join(scratch, 'dsh'), agentHome = join(scratch, 'agentkit'), workspace = join(scratch, 'recovery-demo');
 const modules = join(home, 'profiles/web/node_modules/@kingsoftcloud');
 await mkdir(modules, { recursive: true });
 await mkdir(agentHome);
+await mkdir(workspace);
 await symlink(studio, join(modules, 'agentkit-studio'), 'junction');
 const agentId = 'ar-cloud-example', name = '文档助手';
 const agent = { AgentId: agentId, Name: name, Description: '整理文档，核对格式', Framework: 'dsh-native',
   DeploymentType: 'ManagedRuntime', Status: 'RUNNING', Revision: 1, Region: 'test', UpdatedAt: new Date().toISOString() };
 const requests = [], decisions = [], cancellations = [];
-let interrupted, historyVisible = false, permit = true;
+const answerRelease = Promise.withResolvers();
+const cursor = { CursorSource: 'runtime', HistoryEpoch: 'demo-epoch', SnapshotSeqId: 10 };
+let interrupted, historyStatus, permit = true, delayCheck;
 const registry = createManagedApprovalRegistry();
 const fixture = createServer(async (req, res) => {
   let input = '';
@@ -42,30 +47,44 @@ const fixture = createServer(async (req, res) => {
 
   const data = input ? JSON.parse(input) : {};
   const reply = value => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ Code: 0, Data: value })); };
+  if (action === 'GetAgentUiBootstrap' && delayCheck) {
+    const check = delayCheck;
+    delayCheck = undefined;
+    check.started.resolve();
+    await check.release.promise;
+    res.writeHead(403); res.end('{}');
+    return;
+  }
   if (action === 'GetAgentUiBootstrap' && !permit) { res.writeHead(403); res.end('{}'); return; }
   if (action === 'GetSession' && data.SessionId === interrupted?.SessionId) return reply({ Session: { SessionId: data.SessionId, AgentId: agentId } });
-  if (action === 'ListSessionEvents' && interrupted) return reply({ SessionId: data.SessionId, DataSource: 'runtime',
-    Events: historyVisible ? [{ EventType: 'run_status', SeqId: 4, SessionId: interrupted.SessionId,
-      InvocationId: interrupted.InvocationId, Metadata: { status: 'completed' } }] : [] });
-  if (action === 'ListSessionMessages' && interrupted) return reply({ SessionId: data.SessionId, DataSource: 'runtime',
-    Messages: [{ SeqId: 3, SessionId: interrupted.SessionId, InvocationId: interrupted.InvocationId,
-      Role: 'assistant', Content: { text: interrupted.Messages[0].content === last ? lastAnswer : recoveredAnswer } }] });
+  if (action === 'ListSessionEvents' && interrupted) return reply({ ...cursor, SessionId: data.SessionId, DataSource: 'runtime',
+    Events: historyStatus ? [{ EventType: 'run_status', SeqId: 4, SessionId: interrupted.SessionId,
+      InvocationId: interrupted.InvocationId, Metadata: { status: historyStatus } }] : [] });
+  if (action === 'ListSessionMessages' && interrupted) {
+    if (Object.entries(cursor).some(([key, value]) => data[key] !== value)) { res.writeHead(409); res.end('{}'); return; }
+    return reply({ ...cursor, SessionId: data.SessionId, DataSource: 'runtime',
+      Messages: [{ SeqId: 3, SessionId: interrupted.SessionId, InvocationId: interrupted.InvocationId,
+        Role: 'assistant', Content: { text: interrupted.Messages[0].content === last ? lastAnswer : recoveredAnswer } },
+      { SeqId: 7, SessionId: interrupted.SessionId, InvocationId: 'other', Role: 'assistant', Content: { text: '另一轮回复' } }] });
+  }
   if (action === 'CancelRun') { cancellations.push(data.InvocationId); return reply({ Cancelled: true }); }
   if (action === 'ListAgents') return reply({ Agents: [agent], Total: 1 });
   if (action === 'GetAgent') return reply(agent);
   if (action === 'GetAgentUiBootstrap') return reply({ Agent: agent, AuthorizationScopeKey: 'demo', Stream: true,
-    Modules: ['Chat'], ApiFormats: ['responses'], Capabilities: { Approval: true, InteractionV1: true } });
+    Modules: ['Chat'], ApiFormats: ['responses'], Capabilities: { Approval: true, InteractionV1: true,
+      ApprovalPolicy: { Modes: ['ask', 'risk'], DefaultMode: 'risk', RuntimeOverride: true } } });
   if (action === 'RunAgent') {
     requests.push(data);
     const sessionId = data.SessionId;
     const id = randomUUID().replaceAll('-', ''), runId = 'run_' + id;
-    const writer = createRuntimeResponsesStream({ runId, publicSessionId: sessionId, metadata: { agentkit: { agentId } },
+    const writer = createRuntimeResponsesStream({ runId, publicSessionId: sessionId,
+      metadata: { agentkit: { agentId }, agentengine: { invocation_id: data.InvocationId } },
       responseId: 'resp_' + ['1'.repeat(32), id, '3'.repeat(32)].join('_') }, (type, frame) => res.write('event: ' + type + '\ndata: ' + JSON.stringify(frame) + '\n\n'));
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     writer.start();
     if (data.Messages?.[0]?.content === last) {
       interrupted = data;
-      historyVisible = false;
+      historyStatus = undefined;
       return; // keep the stream open until the temporary Host exits
     }
     if (data.Messages?.[0]?.content === followup) {
@@ -73,23 +92,35 @@ const fixture = createServer(async (req, res) => {
       res.end(); // loss after acceptance, before the terminal response
       return;
     }
-    const run = registry.begin({ runId, sessionId, nativeSessionId: sessionId, mode: 'ask',
+    const mode = data.Metadata?.agentengine?.tool_approval_mode ?? 'question-only';
+    if (mode !== 'risk') {
+      writer.fail('RUNTIME_APPROVAL_UNAVAILABLE', 'No verified default approval mode on RunAgent');
+      res.end();
+      return;
+    }
+    const run = registry.begin({ runId, sessionId, nativeSessionId: sessionId, mode,
       publish: item => item.type === 'mcp_user_question' ? writer.question(item) : writer.approval(item),
       publishDone: (key, decision, revision, detail) => detail.kind === 'question'
-        ? writer.questionSettled(key, detail.answers, revision) : writer.approvalSettled(key, decision, revision) });
+        ? answerRelease.promise.then(() => writer.questionSettled(key, detail.answers, revision))
+        : writer.approvalSettled(key, decision, revision) });
     res.on('close', () => run?.close());
     const decision = await registry.request({ sessionId, toolName: 'read_document', reason: '读取本次任务所选文档，以便生成摘要。' });
-    if (decision === 'allowed-once') await registry.request({ sessionId, kind: 'question',
-      questions: [{ id: 'answer', question: '摘要需要哪种格式？', options: ['要点列表', '简短段落'] }] });
+    if (decision === 'allowed-once') {
+      await registry.request({ sessionId, kind: 'question',
+        questions: [{ id: 'answer', question: '摘要需要哪种格式？', options: ['要点列表', '简短段落'] }] });
+      await answerRelease.promise;
+    }
     writer.complete({ output: decision === 'allowed-once' ? answer : '已停止读取文档。' });
     res.end();
     return;
   }
   if (action === 'SubmitInteraction') {
     decisions.push(data);
-    return reply(registry.resolve({ nativeSessionId: data.SessionId, sessionId: data.SessionId,
+    const receipt = registry.resolve({ nativeSessionId: data.SessionId, sessionId: data.SessionId,
       interactionId: data.InteractionId, runId: data.RunId, action: data.Action, expectedRevision: data.ExpectedRevision,
-      idempotencyKey: data.IdempotencyKey, response: data.Response }));
+      idempotencyKey: data.IdempotencyKey, response: data.Response });
+    if (data.Action === 'submit') return res.destroy(); // accepted, but the receipt is lost
+    return reply(receipt);
   }
   if (action === 'ListVersions') return reply({ Versions: [] });
   res.writeHead(404); res.end('{}');
@@ -100,7 +131,7 @@ const endpoint = 'http://127.0.0.1:' + fixture.address().port;
 const env = { HOME: scratch, PATH: process.env.PATH, TMPDIR: scratch, DSH_HOME: home, AGENTKIT_HOME: agentHome,
   DSH_TELEMETRY_DISABLED: '1', AGENTKIT_STUDIO_DEFAULT_BUNDLES: '0', AGENTENGINE_SERVER_URL: endpoint,
   AGENTKIT_STUDIO_HOST_URL: endpoint, AGENTKIT_STUDIO_HOST_SESSION_TOKEN: randomUUID(),
-  AGENTKIT_STUDIO_WORKSPACE: scratch, OPENAI_BASE_URL: endpoint + '/v1', AGENTKIT_MODEL_API_KEY: randomUUID() };
+  AGENTKIT_STUDIO_WORKSPACE: workspace, OPENAI_BASE_URL: endpoint + '/v1', AGENTKIT_MODEL_API_KEY: randomUUID() };
 let browser, page, child, stopped;
 async function startHost(port = '0') {
   let output = '';
@@ -124,7 +155,7 @@ try {
   const origin = new URL(url).origin;
   const executablePath = process.env.AGENTKIT_NATIVE_TEST_CHROMIUM;
   browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel: process.env.CHROME_CHANNEL || 'chrome' }),
-    headless: !process.argv.includes('--headed') });
+    headless: !process.argv.includes('--headed'), slowMo: process.argv.includes('--headed') ? 300 : 0 });
   const context = await browser.newContext({ viewport: { width: 1360, height: 875 }, locale: 'zh-CN' });
   await context.route('**/*', route => [origin, endpoint].includes(new URL(route.request().url()).origin) ? route.continue() : route.abort());
   page = await context.newPage();
@@ -135,25 +166,45 @@ try {
   const text = (label, tab = page) => tab.getByText(label, { exact: true });
   const shot = label => page.screenshot({ path: join(evidence, label + '.png'), animations: 'disabled' });
   const editor = page.locator('[contenteditable=true]:visible').last();
-  const newChat = () => button('新建会话').first().click();
+  const local = page.getByRole('treeitem').filter({ has: text('默认工作区') });
+  const newChat = async () => {
+    await local.hover();
+    await button('在“默认工作区”中新建会话', local).click();
+    await editor.waitFor();
+  };
   const send = async message => {
     await editor.fill(message);
     await editor.press('Enter');
   };
   await page.goto(url);
+  // Wait for Studio to create the default workspace in the isolated profile
+  // before opening the agent. The global new-session shortcut may be unbound.
+  await local.waitFor({ timeout: 30000 });
+  await editor.waitFor();
   await text('智能体').first().click();
   await text(name).first().click();
   await button('对话 · 云端 Agent').click();
   await text('托管 Runtime 默认模型').first().waitFor();
   await send(prompt);
-  await button('云端 · 等待审批').waitFor();
+  await button('云端 · 等待审批').click();
+  const late = { started: Promise.withResolvers(), release: Promise.withResolvers() };
+  delayCheck = late;
+  await button('刷新任务').click();
+  await Promise.race([late.started.promise, new Promise((_, reject) => {
+    setTimeout(() => reject(Error('No delayed readiness request')), 12000).unref();
+  })]);
+  await button('关闭').click();
   await newChat();
   await text('今天需要').first().waitFor();
+  late.release.resolve();
+  await editor.fill('本地窗口中的独立草稿');
+  assert.equal(await button('云端不可用').count(), 0);
   assert.equal(await button('云端 · 等待审批').count(), 0);
   await text(prompt).first().click();
   await button('云端 · 等待审批').waitFor();
   await page.reload();
   await button('云端 · 等待审批').click();
+  assert.equal(await text('本地窗口中的独立草稿').count(), 0);
   await text('读取本次任务所选文档，以便生成摘要。').waitFor();
   await shot('01-reopened');
   assert.equal(requests.length, 1);
@@ -174,12 +225,24 @@ try {
   await selected.waitFor({ state: 'detached', timeout: 2500 });
   await button('云端 · 等待回答').click();
   assert.equal(await selected.isChecked(), true, 'closing the dialog must keep the unsent response');
+  await page.evaluate(() => window.dispatchEvent(new Event('agentkit-studio:connection-reset')));
+  await button('云端 · 等待回答').click();
+  assert.equal(await selected.isChecked(), true, 'rechecking the same live card must preserve the unsent response');
   await page.reload();
   await button('云端 · 等待回答').click();
   assert.equal(await selected.isChecked(), true, 'reopening the tab must keep the unsent response');
   assert.equal(decisions.length, 1);
   await shot('02-question');
   await button('提交回答').click();
+  await button('云端 · 结果待核对').waitFor();
+  await page.reload();
+  await button('云端 · 结果待核对').click();
+  await text('提交结果待核对，请勿重复操作。').waitFor();
+  assert.equal(await button('提交回答').count(), 0);
+  assert.equal(await button('我已核对，允许发送新消息').count(), 0);
+  assert.equal(decisions.length, 2);
+  await shot('02b-lost-receipt');
+  answerRelease.resolve();
   await button('云端 · 已完成').waitFor();
   assert.equal(await page.evaluate(() => sessionStorage.getItem('agentkit-studio:cloud-question-drafts')), null);
   assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]'))), true, 'keep focus in the task');
@@ -209,9 +272,15 @@ try {
   await shot('04-unconfirmed');
   assert.equal(await editor.count(), 0);
   assert.equal(requests.length, 2);
-  historyVisible = true;
+  historyStatus = 'running';
+  await button('刷新任务').click();
+  await button('云端 · 运行中').waitFor();
+  assert.equal(await editor.count(), 0);
+  await shot('04b-cloud-running');
+  historyStatus = 'completed';
   await button('刷新任务').click();
   await text(recoveredAnswer).waitFor();
+  assert.equal(await text('另一轮回复').count(), 0);
   await shot('05-reconciled');
   await button('关闭').click();
   await editor.fill(draft);
@@ -219,6 +288,7 @@ try {
   await page.reload();
   await button('云端不可用').click();
   await button('重新检查').waitFor();
+  assert.equal(await text('查看会话绑定与执行凭据').count(), 0);
   await shot('06-denied');
   permit = true;
   await button('重新检查').click();
@@ -241,7 +311,7 @@ try {
   await button('云端 · 结果待核对').click();
   assert.equal(await text(recoveredAnswer).count(), 0);
   await shot('07-host-restart');
-  historyVisible = true;
+  historyStatus = 'completed';
   await button('刷新任务').click();
   await text(lastAnswer).waitFor();
   await shot('08-restored-result');
@@ -254,23 +324,32 @@ try {
   assert.deepEqual(failures, []);
   const report = { host: 'real DSH Web', cloud: 'loopback managed fixture', passed: true,
     cloudTurns: requests.length, interactions: decisions.map(row => row.Action), cancellations: cancellations.length, checks: [
-      'open-from-workbench', 'switch-away-and-reload', 'two-tabs-one-approval', 'unsent-answer-after-reload', 'answer-question',
+      'open-from-workbench', 'service-default-approval-mode', 'switch-away-and-reload', 'two-tabs-one-approval',
+      'late-denial-after-local-switch', 'connection-reset', 'unsent-answer-after-reload', 'answer-question', 'lost-interaction-receipt',
       'one-reply', 'unsent-draft-after-switch-and-reload', 'disconnect-after-acceptance',
-      'read-only-reconciliation', 'denied-and-rechecked', 'host-kill-and-cold-reopen', 'same-session-distinct-invocations',
+      'remote-still-running', 'snapshot-bound-reconciliation', 'denied-and-rechecked', 'host-kill-and-cold-reopen',
+      'same-session-distinct-invocations',
     ] };
-  await writeFile(join(evidence, 'result.json'), JSON.stringify(report, null, 2) + '\n');
+  await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify(report));
 } catch (error) {
+  await writeFile(reportPath, JSON.stringify({ passed: false, stage: 'verification', error: error.name }) + '\n');
   if (page) {
     await page.screenshot({ path: join(evidence, 'failure.png') }).catch(() => {});
     console.error((await page.locator('body').innerText().catch(() => '')).slice(-760));
   }
   throw Error(String(error?.stack || error).replace(/([?&]token=)[^&\s'"]+/g, '$1[redacted]'));
 } finally {
-  await browser?.close();
-  if (child?.exitCode === null && child.signalCode === null) child.kill();
-  await stopped;
+  answerRelease.resolve();
   registry.dispose();
+  await browser?.close();
+  if (child?.exitCode === null && child.signalCode === null) {
+    child.kill();
+    setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    }, 10000).unref();
+  }
+  await stopped;
   fixture.closeAllConnections();
   fixture.close();
   await rm(scratch, { recursive: true });
