@@ -26,7 +26,8 @@ const prompt = '请整理这份文档', draft = '这条是尚未发送的补充�
 const followup = '请核对文档标题', recoveredAnswer = '标题已核对，未发现遗漏。';
 const last = '请检查目录中的引用', lastAnswer = '目录与正文的引用一致。';
 const completionCases = process.argv.includes('--completion') ? [
-  'partial-flat', 'structured-only', 'flat-only', 'matching-delta', 'explicit-done', 'multiple-parts', 'conflict',
+  'partial-flat', 'structured-only', 'flat-only', 'matching-delta', 'explicit-done', 'multiple-parts',
+  'legacy-item', 'content-part', 'corrected', 'conflict',
 ].map((shape, index) => ({ shape, prompt: '请核对清单 ' + (index + 1), prefix: '已核对第 ' + (index + 1) + ' 份，',
   suffix: '清单共 ' + (index + 12) + ' 项。' })) : [];
 const consistentAnswer = '已通过同轮历史核对最后一份清单。';
@@ -38,13 +39,18 @@ function sendCompletion(res, sample, responseId) {
   const message = (id, ...parts) => ({ id, type: 'message', role: 'assistant', status: 'completed',
     content: parts.map(value => ({ type: 'output_text', text: value })) });
   if (!shape.endsWith('-only')) {
-    const delta = { type: 'response.output_text.delta', ...part, delta: shape === 'matching-delta' ? text : prefix,
+    const delta = { type: 'response.output_text.delta', ...(shape === 'legacy-item' ? {} : part),
+      delta: shape === 'matching-delta' ? text : shape === 'corrected' ? '尚未核对清单' : prefix,
       sequence_number: 2 };
     emit(delta);
     if (shape === 'multiple-parts') emit(delta);
+    if (shape === 'corrected') emit({ ...delta, sequence_number: 3, replace: true, delta: text });
   }
   if (shape === 'explicit-done') emit({ type: 'response.output_text.done', ...part, text });
+  if (shape === 'legacy-item') emit({ type: 'response.output_item.done', output_index: 0, item: message('m1', text) });
+  if (shape === 'content-part') emit({ type: 'response.content_part.done', ...part, part: { type: 'output_text', text } });
   const snapshot = shape === 'structured-only' ? { output: [message('m1', text)] }
+    : ['legacy-item', 'content-part'].includes(shape) ? {}
     : shape === 'multiple-parts' ? { output: [message('m1', prefix, '清单'), message('m2', suffix.slice(2))], output_text: text }
     : { output_text: shape === 'conflict' ? '不属于本次清单的答复' : text };
   emit({ type: 'response.completed', response: { id: responseId, ...snapshot } });
@@ -396,6 +402,7 @@ try {
         assert.equal(await text(answer).count(), 1, sample.shape + ' ' + view);
         assert.equal(await text(sample.prefix).count(), 0);
         assert.equal(await text(sample.suffix).count(), 0);
+        assert.equal(await text('尚未核对清单').count(), 0);
       }
       await shot('completion-' + sample.shape);
     }
