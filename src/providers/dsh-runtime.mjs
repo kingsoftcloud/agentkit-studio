@@ -25,7 +25,7 @@ import { createStudioWebTools } from './studio-public-web.mjs';
 import { createUserQuestionTool } from './user-question-tool.mjs';
 import { hasManagedApprovalRun, hasManagedRun, requestManagedApproval } from '../managed-runtime-approval.mjs';
 import { ksxcChatFailure } from '../ksxc-auth-env.mjs';
-import { cloudRouteUnavailable, MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL, traceIdentifier } from '../cloud-chat-contract.mjs';
+import { cloudRouteUnavailable, cloudStreamGuard, MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL, traceIdentifier } from '../cloud-chat-contract.mjs';
 const ROUTE = 'agentkit-studio';
 /**
  * Agent preset scopes dispatch `agent/request` before the root Agent loop
@@ -879,7 +879,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       }
       const toolRecorder = runtime === 'ksxc' || routed?.source === 'agentengine-managed-runtime'
         ? createResponsesToolRecorder(toolAgent?.session, studioTurn?.event) : null;
-      let dispatched = false, streamOpened = false, terminal = false, cancellation;
+      let dispatched = false, streamOpened = false, terminal = false, cancellation, exchange, lost = false;
       const cancelCloudRun = () => {
         if (!dispatched || terminal || typeof cloudClient.action !== 'function') return;
         cancellation ??= Promise.resolve().then(() => cloudClient.action('CancelRun', {
@@ -891,6 +891,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       try {
         options.signal?.throwIfAborted();
         studioTurn?.stage('dispatch');
+        exchange = studioTurn?.beginCloud?.({ agentId, invocationId });
         dispatched = true;
         options.signal?.addEventListener('abort', onAbort, { once: true });
         const upstream = await cloudClient.streamAction('RunAgent', {
@@ -907,25 +908,16 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
         streamOpened = true;
         studioTurn?.request({ requestId: upstream.headers?.get?.('x-request-id') });
         studioTurn?.stage('stream');
-        let assistantText = '', responseId;
+        let assistantText = '';
+        const verify = cloudStreamGuard({ sessionId, agentId, invocationId });
         const onEvent = event => {
           const type = event?.type || event?.event || '';
           const response = event?.response;
-          // An older stream may omit identity fields. Once present they
-          // must agree, even for deltas and requests without tracing.
-          if ([event?.session_id, response?.session_id, event?.item?.session_id].some(id => id != null && id !== sessionId)
-            || [event?.invocation_id, response?.invocation_id].some(id => id != null && id !== invocationId)
-            || [event?.metadata?.agentkit?.agentId, response?.metadata?.agentkit?.agentId].some(id => id != null && id !== agentId)) {
-            throw cloudRouteUnavailable();
-          }
-          for (const id of [event?.response_id, response?.id]) {
-            if (id == null) continue;
-            if (typeof id !== 'string' || !id || responseId && id !== responseId) throw cloudRouteUnavailable();
-            responseId = id;
-          }
+          verify(event);
           if (studioTurn && ['response.created', 'response.in_progress', 'response.completed'].includes(type) && traceIdentifier(response?.id)) {
             studioTurn.cloud({ runId: invocationId, requestId: event.RequestId || event.request_id });
           }
+          exchange?.observe(event);
           terminal ||= /^(?:response\.(?:completed|failed|error|incomplete|cancel(?:ed|led))|error)$/i.test(type);
           if (studioTurn && /^(?:response\.(?:failed|error|incomplete)|error)$/i.test(type)) studioTurn.failure({
             code: event.error?.code || response?.error?.code || event.ReasonCode,
@@ -960,6 +952,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           }
         }
       } catch (error) {
+        lost = streamOpened && !terminal && !options.signal?.aborted;
         studioTurn?.failure(error);
         if (runtime === 'ksxc' && error?.status === 403 && !options.signal?.aborted) {
           const failure = ksxcChatFailure(error.code);
@@ -972,9 +965,10 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       } finally {
         options.signal?.removeEventListener('abort', onAbort);
         toolRecorder?.close();
-        // DSH can close an iterator without throwing. Cancel the exact remote
-        // invocation on early exit, and leave settled runs alone.
-        if (streamOpened || options.signal?.aborted) await (cancellation ?? cancelCloudRun());
+        exchange?.close();
+        // A passive stream loss is not a user stop. Reconcile the original
+        // invocation on reopen. Explicit abort and iterator return still stop it.
+        if (streamOpened && !lost || options.signal?.aborted) await (cancellation ?? cancelCloudRun());
       }
     },
   };

@@ -15,6 +15,24 @@ export function cloudRouteUnavailable() {
   });
 }
 
+// Older Responses producers omit some of these fields. Check every explicit
+// binding before a delta, tool call or approval can reach this conversation.
+export function cloudStreamGuard({ agentId, sessionId, invocationId }, mismatch = cloudRouteUnavailable) {
+  let responseId;
+  return event => {
+    for (const part of [event, event?.response, event?.item]) {
+      if (part?.session_id != null && part.session_id !== sessionId
+        || part?.invocation_id != null && part.invocation_id !== invocationId
+        || part?.metadata?.agentkit?.agentId != null && part.metadata.agentkit.agentId !== agentId) throw mismatch();
+    }
+    for (const id of [event?.response_id, event?.response?.id, event?.item?.response_id]) {
+      if (id == null) continue;
+      if (typeof id !== 'string' || !id || responseId && id !== responseId) throw mismatch();
+      responseId = id;
+    }
+  };
+}
+
 export function traceIdentifier(value) {
   return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value) ? value : undefined;
 }

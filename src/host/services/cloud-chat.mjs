@@ -1,13 +1,14 @@
 import { verifyCloudChatBootstrap, cloudChatError as chatError, cloudAgentIdFromSessionPreset, cloudRouteUnavailable } from '../../cloud-chat-contract.mjs';
 import { isDshUserInput } from '../../providers/dsh-messages.mjs';
 import { dshPresetId } from '../../agent-preset-admission.mjs';
+import { deploymentSessionId } from '../../deployment-agents.mjs';
 
-export function createCloudChatReadiness({ registry, sessions, sessionQuery, agents, deploymentAgents, serverClient, compatible, restorePreset, onFailure }) {
+export function createCloudChatReadiness({ registry, sessions, sessionQuery, agents, deploymentAgents, serverClient, compatible, restorePreset, onFailure, turnObservation }) {
   const checkedTurns = new WeakSet();
   const presetFor = session => session && (registry()?.presetForSession?.(session) ?? session.header?.agentPreset);
   const cloudAgentIdForSession = id => cloudAgentIdFromSessionPreset(presetFor(sessions()?.get(id)));
 
-  async function check({ agentId, presetId, liveAgent, signal, restoreMissing = false, hasImage = false }) {
+  async function check({ agentId, presetId, liveAgent, signal, restoreMissing = false, hasImage = false, onVerified }) {
     signal?.throwIfAborted();
     compatible();
     if (cloudAgentIdFromSessionPreset(presetId) !== agentId) throw cloudRouteUnavailable();
@@ -37,8 +38,8 @@ export function createCloudChatReadiness({ registry, sessions, sessionQuery, age
       // Studio deployments own a separate runtime credential and read back
       // the running identity. KSXC still executes through the RunAgent Action.
       if (linked.spec?.runtime?.type !== 'ksxc') {
-        let connection;
-        try { connection = await deployments.connect(agentId, { conversation: true, signal }); }
+        let connection, bootstrap;
+        try { connection = await deployments.connect(agentId, { conversation: true, signal, onVerified: info => { bootstrap = info; } }); }
         catch (error) {
           signal?.throwIfAborted();
           if (error?.failureStage) throw error;
@@ -51,6 +52,7 @@ export function createCloudChatReadiness({ registry, sessions, sessionQuery, age
         }
         if (connection.agent?.metadata?.id !== agentId || connection.agent?.deployment?.versionId !== version) throw cloudRouteUnavailable();
         signal?.throwIfAborted();
+        if (connection.signedClient && bootstrap) onVerified?.(bootstrap, deploymentSessionId);
         return { agentId, presetId };
       }
     }
@@ -74,10 +76,11 @@ export function createCloudChatReadiness({ registry, sessions, sessionQuery, age
       throw chatError('CLOUD_IMAGE_INPUT_UNAVAILABLE', '当前云端 KSXC 尚未开放图片输入，请更新托管镜像和服务端，或先发送文字。', 'routing', result?.requestId);
     }
     signal?.throwIfAborted();
+    onVerified?.(info);
     return { agentId, presetId };
   }
 
-  async function forSession(sessionId, signal) {
+  async function forSession(sessionId, signal, { recover = false, interaction } = {}) {
     const session = sessions()?.get(sessionId);
     let presetId = presetFor(session);
     // History is readable before DSH activates a cold Session. Verify the
@@ -93,7 +96,17 @@ export function createCloudChatReadiness({ registry, sessions, sessionQuery, age
     signal?.throwIfAborted();
     const agentId = cloudAgentIdFromSessionPreset(presetId);
     if (!agentId) throw cloudRouteUnavailable();
-    return check({ agentId, presetId, liveAgent: agents()?.get(sessionId), signal, restoreMissing: true });
+    let info, wireSessionId = sessionId;
+    const admission = await check({ agentId, presetId, liveAgent: agents()?.get(sessionId), signal, restoreMissing: true,
+      onVerified: (value, mapSession) => { info = value; if (mapSession) wireSessionId = mapSession(sessionId); } });
+    if (interaction) {
+      if (!turnObservation || !info || interaction.agentId !== agentId || interaction.presetId !== presetId
+        || !session || sessions()?.get(sessionId) !== session || presetFor(session) !== presetId) throw cloudRouteUnavailable();
+      return turnObservation.submit(sessionId, agentId, info, interaction, await serverClient(), signal, wireSessionId);
+    }
+    if (!recover || !turnObservation || !info) return admission;
+    const recovery = await turnObservation.recover(sessionId, agentId, info, await serverClient(), signal, wireSessionId);
+    return { ...admission, sessionId, recovery };
   }
 
   async function beforeStep({ agent, messages, signal }, next) {
@@ -101,7 +114,8 @@ export function createCloudChatReadiness({ registry, sessions, sessionQuery, age
     if (agentId && !checkedTurns.has(signal)) {
       const user = messages?.findLast(isDshUserInput);
       const hasImage = Array.isArray(user?.content) && user.content.some(part => part?.type === 'image' && part.offloaded !== true);
-      try { await check({ agentId, presetId, liveAgent: agent, signal, hasImage }); }
+      try { await check({ agentId, presetId, liveAgent: agent, signal, hasImage,
+        onVerified: (info, mapSession) => turnObservation?.authorize(agent.session, info, mapSession?.(agent.session.id)) }); }
       catch (error) {
         onFailure?.(agent.session.id, error, user?.source?.rpcId);
         throw error;

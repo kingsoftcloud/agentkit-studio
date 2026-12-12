@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { normalizeFailureStage, traceIdentifier, TURN_EXECUTION_EVENT } from '../../cloud-chat-contract.mjs';
+import { createCloudExchange, recoverCloudTrace } from './cloud-turn-recovery.mjs';
+import { cloudRouteUnavailable, normalizeFailureStage, traceIdentifier, TURN_EXECUTION_EVENT } from '../../cloud-chat-contract.mjs';
 import { isProcessRuntimeType } from '../../runtime-types.mjs';
 import { dshUsageTotals, startDesktopRun } from '../../telemetry/host-run.mjs';
 
@@ -79,7 +80,7 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
     const runId = turn.runId || turn.traceId;
     const receipt = { traceId: turn.traceId, sessionId: turn.session.id, runId, status, executionLocation: turn.location,
       ...(turn.requestId ? { requestId: turn.requestId } : {}), ...failure };
-    const provenance = { ...turn.supplement?.provenance, actualLocation: turn.location,
+    const provenance = { ...turn.supplement?.provenance, ...turn.exchange?.provenance(), actualLocation: turn.location,
       ...(turn.requestId ? { requestId: turn.requestId } : {}), ...failure };
     const details = [...turn.events, ...(turn.supplement?.events || []).filter(event => {
       const usage = event.payload?.usage || event.payload?.tokenUsage;
@@ -120,6 +121,13 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
         turn.localUsage.outputTokens += outputTokens;
       },
       stage(value) { turn.stage = value; },
+      beginCloud({ agentId, invocationId, wireSessionId = sessionId, scope }) {
+        if (active.get(sessionId) !== turn || turn.target !== 'cloud' || turn.agentId !== agentId || turn.exchange
+          || turn.wireSessionId && turn.wireSessionId !== wireSessionId || scope && turn.scope && turn.scope !== scope) {
+          throw cloudRouteUnavailable();
+        }
+        return turn.exchange = createCloudExchange({ sessionId: wireSessionId, agentId, invocationId, scope: turn.scope });
+      },
       cloud({ runId, requestId }) {
         turn.location = 'cloud';
         turn.runId = traceIdentifier(runId) || turn.runId;
@@ -141,6 +149,33 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
 
   return {
     onSessionEvent, forRequest,
+    authorize(session, info, wireSessionId = session.id) {
+      const turn = active.get(session.id);
+      if (turn?.session === session && turn.agentId === info.Agent.AgentId && !turn.exchange) {
+        turn.scope = info.AuthorizationScopeKey;
+        turn.wireSessionId = wireSessionId;
+      }
+    },
+    async recover(sessionId, agentId, info, server, signal, wireSessionId = sessionId) {
+      const turn = active.get(sessionId);
+      if (turn) {
+        if (turn.agentId !== agentId || turn.target !== 'cloud' || turn.wireSessionId && turn.wireSessionId !== wireSessionId) throw cloudRouteUnavailable();
+        return turn.exchange?.snapshot(info) || { status: 'starting' };
+      }
+      await Promise.all(writes);
+      const result = await observability?.list({ range: '30d', agentId, sessionId, executionLocation: 'cloud', limit: 1 });
+      signal?.throwIfAborted();
+      const trace = result?.items?.[0];
+      if (trace && (trace.sessionId !== sessionId || trace.agentId !== agentId || trace.executionLocation !== 'cloud')) throw cloudRouteUnavailable();
+      const recovered = await recoverCloudTrace(trace, server, signal, wireSessionId);
+      if (active.has(sessionId)) return { status: 'starting' };
+      return recovered;
+    },
+    submit(sessionId, agentId, info, payload, server, signal, wireSessionId = sessionId) {
+      const turn = active.get(sessionId);
+      if (turn?.agentId !== agentId || !turn.exchange || turn.wireSessionId !== wireSessionId) throw cloudRouteUnavailable();
+      return turn.exchange.submit(info, payload, server, signal);
+    },
     failure(sessionId, error, inputRequestId) {
       const turn = active.get(sessionId);
       if (!turn) return;
