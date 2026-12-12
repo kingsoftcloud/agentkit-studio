@@ -4,12 +4,12 @@ import { createAgentForm } from '../src/client/pages/agent-form.mjs';
 import { createPlatformResourcePicker } from '../src/client/pages/platform-resource-picker.mjs';
 import { createExpertCatalog } from '../packages/expert-catalog/src/catalog.mjs';
 const walk = node => node && typeof node === 'object' ? [node, ...node.children.flatMap(walk)] : [];
-function formHarness(props = {}, hostRemote = {}) {
+function formHarness(props = {}, hostRemote = {}, actions = {}) {
   const states = [], effects = []; let cursor = 0, mounted = false;
   const useState = initial => { const index = cursor++; if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial; return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }]; };
   const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter(item => item !== null && item !== undefined && item !== false) });
   const useEffect = effect => { if (!mounted && hostRemote.resources) effects.push(effect); };
-  const Form = createAgentForm({ ui: { React: { createElement: h, useState, useEffect, Fragment: 'fragment' }, BRAND: {}, ALLOWED_RUNTIME_TYPES: ['dsh-native', 'harness', 'codex'], RUNTIME_LABELS: {}, buttonStyle: () => ({}), inputStyle: () => ({}), SectionHeading: 'heading', PlatformResourcePicker: 'platform', Pill: 'pill' }, hostRemote });
+  const Form = createAgentForm({ ui: { React: { createElement: h, useState, useEffect, Fragment: 'fragment' }, BRAND: {}, ALLOWED_RUNTIME_TYPES: ['dsh-native', 'harness', 'codex'], RUNTIME_LABELS: {}, buttonStyle: () => ({}), inputStyle: () => ({}), SectionHeading: 'heading', PlatformResourcePicker: 'platform', Pill: 'pill' }, hostRemote, actions });
   const render = () => { cursor = 0; const tree = walk(Form(props)); mounted = true; effects.splice(0).forEach(effect => effect()); return tree; };
   const chooseResearch = () => render().find(node => node.type === 'button' && JSON.stringify(node.children).includes('研究助手')).props.onClick();
   const prompt = () => render().find(node => node.type === 'textarea' && node.props.placeholder === '描述 Agent 的身份、边界和回答方式');
@@ -131,6 +131,83 @@ test('manual form places the back link above the heading without changing naviga
   assert.ok(nodes.indexOf(back) < nodes.indexOf(header));
   back.props.onClick();
   assert.equal(returned, true);
+});
+
+test('both Agent editors confirm discard, preserve refused edits and skip untouched or reverted changes', async () => {
+  for (const layout of ['workbench', undefined]) {
+    let exits = 0, allow = false;
+    const prompts = [];
+    const form = formHarness({ layout, onBack: () => exits++ }, {
+      resources: async kind => ({ items: kind === 'model' ? [{ resourceId: 'default' }] : [] }),
+    }, { confirm: async request => { prompts.push(request); return allow; } });
+    const back = () => form.render().find(node => node.props['aria-label'] === '返回 Agents').props.onClick();
+    const cancel = () => form.render().find(node => node.children.includes('取消')).props.onClick();
+    form.render();
+    await new Promise(resolve => setImmediate(resolve));
+    await back();
+    assert.equal(exits, 1);
+    form.prompt().props.onChange({ target: { value: 'private draft' } });
+    await cancel();
+    assert.equal(exits, 1);
+    assert.equal(form.prompt().props.value, 'private draft');
+    assert.equal(prompts.length, 1);
+    assert.doesNotMatch(JSON.stringify(prompts), /private draft/);
+    form.prompt().props.onChange({ target: { value: '' } });
+    await cancel();
+    assert.equal(exits, 2);
+    assert.equal(prompts.length, 1);
+    form.chooseResearch();
+    allow = true;
+    await back();
+    assert.equal(exits, 3);
+    assert.equal(prompts.length, 2);
+  }
+});
+
+test('agent editor protects a changed binding when reloading a conflicting revision', async () => {
+  const initialAgent = { source: 'local-studio', metadata: { id: 'ar-local-agent', name: 'Agent', revision: 1 },
+    spec: { runtime: { type: 'dsh-native' }, bindings: { modelProfileId: 'one' } } };
+  let allow = false, reloads = 0, saves = 0;
+  const form = formHarness({ layout: 'workbench', initialAgent, onReload() { reloads++; } }, {
+    resources: async kind => ({ items: kind === 'model' ? ['one', 'two', 'three'].map(id => ({
+      resourceId: id, name: '同名模型', contract: { connectionName: id === 'one' ? '连接 A' : '连接 B' },
+    })) : [] }),
+    updateAgent: async (_id, spec) => {
+      saves++;
+      assert.equal(spec.bindings.modelProfileId, 'two');
+      throw Object.assign(new Error('conflict'), { code: 'AGENT_EXPECTED_REVISION_CONFLICT' });
+    },
+  }, { confirm: async () => allow });
+  const picker = () => form.render().find(node => node.props['aria-label'] === '默认模型');
+  const button = label => form.render().find(node => node.children.includes(label));
+  form.render();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(walk(picker()).filter(item => item.type === 'option' && item.props.value).map(item => item.children[0]),
+    ['同名模型 · 连接 A', '同名模型 · 连接 B · two', '同名模型 · 连接 B · three']);
+  picker().props.onChange({ target: { value: 'two' } });
+  await button('确定').props.onClick();
+  assert.equal(saves, 1);
+  await button('读取最新版本').props.onClick();
+  assert.equal(reloads, 0);
+  assert.equal(picker().props.value, 'two');
+  allow = true;
+  await button('读取最新版本').props.onClick();
+  assert.equal(reloads, 1);
+});
+
+test('template form rejects reserved local and cloud IDs before advancing and permits a blank ID', () => {
+  const form = formHarness({ creationSeed: { name: '我的模板' } });
+  const id = () => form.render().find(node => node.props.placeholder === '留空自动生成');
+  const canContinue = () => !form.render().find(node => node.children.includes('下一步')).props.disabled;
+  for (const value of [' ar-local-0123456789ABCDEF ', 'ar-20250101000000-1234abcd', 'bad\u0001id']) {
+    id().props.onChange({ target: { value } });
+    assert.equal(id().props['aria-invalid'], true);
+    assert.equal(canContinue(), false);
+  }
+  for (const value of ['my-first-agent', '']) {
+    id().props.onChange({ target: { value } });
+    assert.equal(canContinue(), true);
+  }
 });
 
 test('research template fills an actual research Prompt', () => {

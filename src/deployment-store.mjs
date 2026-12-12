@@ -7,7 +7,15 @@ import { sha256, portableError } from './portable-resources.mjs';
 const valid = id => /^dep_[a-f0-9]{32}$/.test(id || '');
 const validVerification = id => /^verify_[a-f0-9]{32}$/.test(id || '');
 export const deploymentIdForRequest = key => `dep_${sha256(key).slice(0, 32)}`;
-export const credentialScope = values => sha256(JSON.stringify([values.cloudServerUrl || 'https://aicp.api.ksyun.com', values.cloudRegion || 'cn-beijing-6', values.cloudCustomSource || '', values.cloudAccessKey]));
+// The pre-online transport sends "pre" for both spellings. Keep the common
+// empty-source digest stable and accept earlier explicit-pre receipts on read.
+export function credentialScopes(values) {
+  const region = values.cloudRegion || 'cn-beijing-6';
+  const digest = source => sha256(JSON.stringify([values.cloudServerUrl || 'https://aicp.api.ksyun.com', region, source, values.cloudAccessKey]));
+  const source = values.cloudCustomSource || '';
+  return region === 'pre-online' && (!source || source === 'pre') ? [digest(''), digest('pre')] : [digest(source)];
+}
+export const credentialScope = values => credentialScopes(values)[0];
 const withoutCredentials = ({ managedEnvironment, ...plan }) => plan;
 const intentFingerprint = ({ resourceCounts, ...plan }) => sha256(JSON.stringify(plan));
 
@@ -71,17 +79,25 @@ export function createDeploymentStore({ storeDir, clock = Date.now, fs = nodeFs 
       return removeLegacyCredentials(record);
     } catch { throw portableError('DEPLOYMENT_RECORD_CORRUPT', '部署记录损坏，请保留文件并核对云端结果，不能重新提交创建'); }
   }
-  async function create(plan, idempotencyKey) {
+  async function create(plan, idempotencyKey, adoption) {
     await ready;
     if (typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9._:-]{8,200}$/.test(idempotencyKey)) throw portableError('DEPLOYMENT_REQUEST_ID_REQUIRED', '部署需要独立的请求标识');
     plan = withoutCredentials(plan);
     const id = deploymentIdForRequest(idempotencyKey), fingerprint = sha256(JSON.stringify(plan)), now = timestamp();
     const record = { format: 'agentkit.deployment/v1', id, fingerprint, plan, state: 'PREPARED', createdAt: now, updatedAt: now,
       cloudAgentId: null, requestId: randomUUID(), events: [{ at: now, state: 'PREPARED' }] };
+    // Link the verified base and pending update atomically. A crash must
+    // never leave an import looking like an unsent CreateAgent intent.
+    if (adoption) {
+      const { cloudAgentId, manifestSha256, platformVersionId, rollout } = adoption;
+      Object.assign(record, { cloudAgentId, manifestSha256, platformVersionId, state: 'UPDATING', rollout,
+        events: [{ at: now, state: 'UPDATING' }] });
+    }
     const temporary = `${path(id)}.${randomUUID()}.tmp`;
     try { await durableWrite(temporary, record); await fs.link(temporary, path(id)); await syncDirectory(); return { record, created: true }; }
     catch (error) {
       if (error.code !== 'EEXIST') throw storageFailure(error, '写入', storeDir);
+      if (adoption) throw portableError('DEPLOYMENT_PREVIEW_STALE', '原云端实例已有部署记录，请刷新后核对。');
       const existing = await get(id);
       if (existing.fingerprint !== fingerprint && intentFingerprint(existing.plan) !== intentFingerprint(plan)) throw portableError('DEPLOYMENT_IDEMPOTENCY_CONFLICT', '同一请求标识已用于不同部署，请刷新后检查已有记录');
       return { record: existing, created: false };

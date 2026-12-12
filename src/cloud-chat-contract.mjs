@@ -19,6 +19,19 @@ export function traceIdentifier(value) {
   return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value) ? value : undefined;
 }
 
+// Signed deployments use different session and run IDs on the wire. Never
+// join by name, timestamp, response suffix, or half of an identity pair.
+export function cloudTraceRunId(trace, agentId, sessionId) {
+  const source = trace?.provenance;
+  if (!agentId || !sessionId || trace?.executionLocation !== 'cloud' || trace.agentId !== agentId
+    || (source?.actualLocation && source.actualLocation !== 'cloud')
+    || (source?.cloudAgentId && source.cloudAgentId !== agentId)) return;
+  if (source && (Object.hasOwn(source, 'cloudSessionId') || Object.hasOwn(source, 'cloudInvocationId'))) {
+    return source.cloudSessionId === sessionId ? traceIdentifier(source.cloudInvocationId) : undefined;
+  }
+  return trace.sessionId === sessionId ? traceIdentifier(trace.runId) : undefined;
+}
+
 export const failureStageLabels = Object.freeze({
   routing: '路由检查', authorization: '身份与授权', resources: '资源准备', dispatch: '提交云端运行',
   stream: '读取运行结果', model: '模型请求', tool: '工具调用', execution: '执行',

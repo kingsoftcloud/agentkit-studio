@@ -4,7 +4,7 @@ import { STAR_HARNESS_CHANGED } from './star-harness.mjs';
 import { memorySourceContext, readAgentMemoryConfig, writeAgentMemoryConfig, validateAgentMemoryConfig, memoryRequiresCloudBinding, clampInt, clampFloat, MEMORY_WRITE_MODES, MEMORY_ROLLOUTS, MEMORY_PROVIDER_CLOUD } from '../state/agent-memory-config.mjs';
 import { createNativeRoleFields, readNativeRoleDrafts, validateNativeRoleDrafts } from './native-role-fields.mjs';
 import { nativeDefaultToolsFromCatalog } from '../../native-capability-defaults.mjs';
-import { STUDIO_DEFAULT_AUTHORING_RUNTIME } from '../../authoring-defaults.mjs';
+import { draftIdError, STUDIO_DEFAULT_AUTHORING_RUNTIME } from '../../authoring-defaults.mjs';
 import { NATIVE_AGENT_POLICY_CONTRACT, normalizeNativeAgentPolicy } from '../../native-agent-policy.mjs';
 import { NATIVE_CAPABILITY_PRESETS, nativeCapabilitySummary } from '../state/native-capabilities.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
@@ -23,9 +23,29 @@ const FLUSH_HELP = '压缩前刷新在上下文压缩前提取记忆候选；轮
 const EXTRACTION_HELP = '按累计的新对话提炼长期事实与偏好，会产生额外模型用量，每个任务最多调用 5 次。需选择候选写入、轮次后刷新和评估或实际写入；运行与子任务面板可查看状态和额外用量。';
 const ROLLOUT_DESC = { shadow: '仅评估候选策略，不写入记忆库。', enabled: '实际写入本地记忆库，请确认后再开启。', off: '不写入记忆库，已写入事实仍可召回。' };
 
+// Labels are presentation only. Never identify or bind a model by its name.
+function distinguishModels(models) {
+  const counts = values => {
+    const result = new Map();
+    for (const value of values) result.set(value, (result.get(value) || 0) + 1);
+    return result;
+  };
+  const names = models.map(item => item.displayName || item.name || item.resourceId);
+  const namesCount = counts(names);
+  const labels = models.map((item, index) => {
+    const name = names[index];
+    const source = item.contract?.connectionName || item.source;
+    return namesCount.get(name) > 1 && source ? name + ' · ' + source : name;
+  });
+  const labelsCount = counts(labels);
+  return models.map((item, index) => ({
+    ...item, displayName: labelsCount.get(labels[index]) > 1 ? labels[index] + ' · ' + item.resourceId : labels[index],
+  }));
+}
+
 export function createAgentForm({
   ui: { React, BRAND, ALLOWED_RUNTIME_TYPES, RUNTIME_LABELS, buttonStyle, inputStyle, SectionHeading, PlatformResourcePicker },
-  hostRemote, window
+  hostRemote, actions, window
 }) {
   const { createElement: h, useState, useEffect, Fragment } = React;
   const kit = createFormKit({ React });
@@ -100,6 +120,28 @@ export function createAgentForm({
     const [ksxcRevision, refreshKsxc] = useState(0);
     const [ksxcAuthMode, setKsxcAuthMode] = useState(originalSpec.runtime?.authMode === KSXC_ENV_AUTH ? KSXC_ENV_AUTH : 'wps');
     const [ksxcCredentials, setKsxcCredentials] = useState(emptyKsxcCredentials);
+    // Only persisted fields count. Opening a section or loading catalogue
+    // defaults must not turn an untouched form into an unsaved edit.
+    const fields = { form, deploymentSpec, selectedMcp, selectedSkills, platformBindings, memoryConfig,
+      taskPrompt, nativeRoles, policy, policyRules, ksxcAuthMode };
+    const [initialFields] = useState(fields);
+    const choices = { selectedModel, selectedModels, selectedTools };
+    const [initialChoices, setInitialChoices] = useState(null);
+    const rememberChoices = () => setInitialChoices(previous => previous || choices);
+    const changeTools = update => { rememberChoices(); setSelectedTools(update); };
+    const leave = async (reload = false) => {
+      if (saving) return;
+      const dirty = Object.values(ksxcCredentials).some(Boolean)
+        || JSON.stringify(fields) !== JSON.stringify(initialFields)
+        || (initialChoices && JSON.stringify(choices) !== JSON.stringify(initialChoices));
+      if (dirty && !(await actions.confirm({
+        title: '放弃未保存的改动？', danger: true, cancelLabel: '继续编辑',
+        detail: reload ? '读取最新版本后，当前改动将丢失。' : '离开后，当前改动将丢失。',
+        confirmLabel: reload ? '放弃并重新读取' : '放弃改动',
+      }))) return;
+      if (reload) onReload();
+      else onBack();
+    };
     const [ksxcModelRequest, setKsxcModelRequest] = useState(() => editing && !cloudEditing && originalSpec.runtime?.authMode === KSXC_ENV_AUTH
       ? { agentId: initialAgent.metadata.id } : null);
     const canConfigureKsxcEnvironment = window?.__AGENTKIT_STUDIO__?.controlPlane === 'agentengine-server' && Boolean(hostRemote.ksxcEnvironmentModels);
@@ -184,7 +226,8 @@ export function createAgentForm({
             next[kind] = results[index]?.status === 'fulfilled' && Array.isArray(results[index].value?.items)
               ? results[index].value.items : [];
           });
-          setCatalog(next);
+        next.model = distinguishModels(next.model);
+        setCatalog(next);
           if (!editing && form.runtime === 'harness' && !Object.hasOwn(originalBindings, 'tools'))
             setSelectedTools(nativeDefaultToolsFromCatalog(next.tool));
           const defaultId = results[0]?.value?.defaultModel || next.model?.[0]?.resourceId || '';
@@ -228,13 +271,15 @@ export function createAgentForm({
     const bindingReady = !missingRequirements.length && memoryBindingOk;
     const hasKsxcInput = ksxcCredentials.token || (editing && ksxcModelRequest?.agentId && catalogStatus === 'ready'
       && !ksxcCredentials.baseUrl && !ksxcCredentials.companyCode);
-    const canNext = creatableRuntime(form.runtime) && (!useKsxcEnvironment || hasKsxcInput) && (step === 0
+    const idError = editing || workbenchForm ? '' : draftIdError(form.id);
+    const canNext = !idError && creatableRuntime(form.runtime) && (!useKsxcEnvironment || hasKsxcInput) && (step === 0
       ? Boolean(form.name.trim())
       : cloudEditing || (catalogStatus === 'ready' && Boolean(selectedModel) && bindingReady));
     const canSaveWorkbench = canNext && (cloudEditing || ((editing || Boolean(form.prompt.trim())) && catalogStatus === 'ready' && Boolean(selectedModel)));
     const showAdvanced = step => { setStep(step); if (workbenchForm) setAdvancedOpen(true); };
 
     const create = async (saveForDelivery = false) => {
+      if (idError) { setStep(0); return; }
       if (!creatableRuntime(form.runtime)) { setError(`请先${runtimeSetupHint(form.runtime)}。`); setStep(0); return; }
       if (!cloudEditing && !bindingReady) { setError(requiresCloudBinding && !memoryInstanceBound ? '启用云记忆前，请选择记忆库。' : (missingRequirements.map(item => item.label).join('、') || '启用长期记忆前请选择记忆库')); showAdvanced(1); return; }
       const memoryValidation = validateAgentMemoryConfig({ ...memoryConfig, source: effectiveMemorySource });
@@ -382,7 +427,10 @@ export function createAgentForm({
     const basicFields = h(Fragment, null,
       templateSource ? Note(null, `基于专家模板 ${creationSeed?.name || templateSource.id} · v${templateSource.version}，所有配置均可修改。`) : null,
       h('div', { className: 'af-grid-2' },
-        workbenchForm && !editing ? null : Field({ label: 'Agent ID' }, Input({ value: form.id, disabled: editing, maxLength: 128, onChange: e => update('id', e.target.value), placeholder: '留空自动生成' })),
+        workbenchForm && !editing ? null : Field({ label: 'Agent ID' },
+          Input({ value: form.id, disabled: editing, maxLength: 128, 'aria-invalid': Boolean(idError),
+            onChange: e => update('id', e.target.value), placeholder: '留空自动生成' }),
+          idError ? Note({ role: 'alert', tone: 'danger' }, idError) : null),
         Field({ label: '名称', 'data-required': workbenchForm || undefined }, Input({ value: form.name, onChange: e => update('name', e.target.value),
           placeholder: workbenchForm ? '请输入名称，最多 128 个字符' : '我的 Agent', maxLength: workbenchForm ? 128 : undefined, required: workbenchForm }))),
       h('div', { className: 'af-field' },
@@ -445,8 +493,10 @@ export function createAgentForm({
     if (starflowSelected) for (const { contract: { connectionId, connectionName } } of sourceModels) {
       if (!connections.has(connectionId)) connections.set(connectionId, connectionName || '');
     }
+    const connectionLabels = [...connections.values()];
     const visibleModels = starflowSelected ? sourceModels.filter(item => item.contract.connectionId === selectedConnection) : sourceModels;
     const setDefaultModel = model => {
+      rememberChoices();
       setSelectedModel(model);
       if (model) setSelectedModels(current => current.includes(model) ? current : [model, ...current]);
     };
@@ -477,7 +527,8 @@ export function createAgentForm({
               const firstModel = sourceModels.find(item => item.contract.connectionId === event.target.value);
               if (sameModel || firstModel) setDefaultModel((sameModel || firstModel).resourceId);
             } }, [...connections].map(([id, name], index) => h('option', { key: id, value: id },
-              name || (connections.size === 1 ? '默认连接' : `连接 ${index + 1}`)))) : null,
+              name && connectionLabels.indexOf(name) === connectionLabels.lastIndexOf(name) ? name
+                : connections.size === 1 ? '默认连接' : (name ? name + ' · ' : '') + `连接 ${index + 1}`))) : null,
             h('div', { className: 'ak-agent-model-credentials' },
               chosenModel?.status === 'credential-missing' ? h('span', null, '待配置凭证') : null,
               Button({ variant: 'ghost', size: 'sm', onClick: () => window?.dispatchEvent(new window.CustomEvent('agentkit-studio:open-settings')) }, '模型设置'))),
@@ -488,7 +539,7 @@ export function createAgentForm({
         form.runtime === 'ksxc' ? null : Row({ title: '可用模型', help: '对话中可切换到这些模型；默认模型始终可用。' },
           h('div', { className: 'af-selected-chips' }, catalog.model.filter(resource => selectedModels.includes(resource.resourceId)).map(resource => h('span', { key: resource.resourceId, className: 'af-runtime-tag' }, resource.displayName || resource.name || resource.resourceId))),
           Collapsible({ summary: '添加', className: 'af-binding-picker' }, h('div', { className: 'af-choices' }, catalog.model.map(resource => CheckCard({ key: resource.resourceId, checked: selectedModels.includes(resource.resourceId), title: resource.displayName || resource.name || resource.resourceId,
-          onChange: event => setSelectedModels(current => event.target.checked ? [...current, resource.resourceId] : current.filter(id => id !== resource.resourceId)) })))))) : null);
+          onChange: event => { rememberChoices(); setSelectedModels(current => event.target.checked ? [...current, resource.resourceId] : current.filter(id => id !== resource.resourceId)); } })))))) : null);
     const resourceSection = Section({ title: workbenchForm ? '能力与资源' : '能力' },
       workbenchForm && !cloudEditing ? h('h4', { className: 'ak-agent-resource-heading' }, '本地资源与能力') : null,
       !cloudEditing && form.runtime === 'dsh-native'
@@ -498,10 +549,10 @@ export function createAgentForm({
             ? Note({ role: 'status' }, catalog.tool.find(tool => tool.resourceId === 'web_search').unavailableReason) : null,
           Collapsible({ summary: '按能力组调整（可选）' }, h('div', { className: 'af-chips', style: { marginBottom: 0 } }, NATIVE_CAPABILITY_PRESETS.map(preset => {
             const available = preset.tools.filter(name => catalog.tool.some(tool => tool.resourceId === name && !tool.disabled));
-            return Button({ key: preset.id, size: 'sm', title: preset.detail, disabled: !available.length, onClick: () => setSelectedTools(current => [...new Set([...current, ...available])]) }, preset.label);
+            return Button({ key: preset.id, size: 'sm', title: preset.detail, disabled: !available.length, onClick: () => changeTools(current => [...new Set([...current, ...available])]) }, preset.label);
           }))),
-          Collapsible({ summary: '高级：调整工具范围', style: { marginBottom: 0 } }, capabilitySummary(), capabilityPicker('tool', '', selectedTools, setSelectedTools)))
-        : !cloudEditing ? FormSection({ title: '工具', meta: `${selectedTools.length} 已选择` }, capabilityPicker('tool', '工具', selectedTools, setSelectedTools)) : null,
+          Collapsible({ summary: '高级：调整工具范围', style: { marginBottom: 0 } }, capabilitySummary(), capabilityPicker('tool', '', selectedTools, changeTools)))
+        : !cloudEditing ? FormSection({ title: '工具', meta: `${selectedTools.length} 已选择` }, capabilityPicker('tool', '工具', selectedTools, changeTools)) : null,
       !cloudEditing ? capabilityPicker('mcp', 'MCP 服务', selectedMcp, setSelectedMcp) : null,
       !cloudEditing ? capabilityPicker('skill', workbenchForm ? '本地技能' : '技能', selectedSkills, setSelectedSkills) : null,
       missingRequirements.length ? Note({ role: 'status', tone: 'warn' }, '此模板需要：' + missingRequirements.map(item => item.label).join('、')) : null,
@@ -533,7 +584,7 @@ export function createAgentForm({
 
     if (workbenchForm) return h('div', { 'data-studio-agent-form': true, className: 'ak-agent-form-workbench' },
       h('header', { className: 'ak-agent-form-back' },
-        Button({ variant: 'ghost', 'aria-label': '返回 Agents', onClick: onBack }, agentIcon(h, 'back'), cloudEditing ? '编辑云端配置' : editing ? '编辑 Agent' : '新建 Agent')),
+        Button({ variant: 'ghost', 'aria-label': '返回 Agents', disabled: saving, onClick: () => leave() }, agentIcon(h, 'back'), cloudEditing ? '编辑云端配置' : editing ? '编辑 Agent' : '新建 Agent')),
       Section({ title: '基本信息' }, basicFields, authFields),
       Section({ title: '提示词' }, promptFields, templateCards),
       modelSection,
@@ -549,13 +600,13 @@ export function createAgentForm({
         Section({ title: '任务提示词（可选）' }, Field({ label: '任务说明（可选）' }, TextArea({ value: taskPrompt, onChange: event => setTaskPrompt(event.target.value), rows: 3 }))),
         policySections) : null),
       error ? Note({ role: 'alert', tone: 'danger' }, error) : null,
-      conflict && onReload ? Button({ disabled: saving, onClick: onReload }, '读取最新版本') : null,
+      conflict && onReload ? Button({ disabled: saving, onClick: () => leave(true) }, '读取最新版本') : null,
       h('div', { className: 'af-footer' },
         Button({ variant: 'primary', disabled: saving || !canSaveWorkbench, onClick: () => create() }, saving ? '保存中…' : cloudEditing ? '保存云端配置' : '确定'),
-        Button({ variant: 'outline', disabled: saving, onClick: onBack }, '取消'),
+        Button({ variant: 'outline', disabled: saving, onClick: () => leave() }, '取消'),
         canSaveForDelivery ? Button({ variant: 'outline', disabled: saving || !canSaveWorkbench, onClick: () => create(true) }, '保存并发布') : null));
     return h('div', { 'data-studio-agent-form': true },
-      Button({ onClick: onBack, variant: 'ghost', size: 'sm', className: 'af-back', 'aria-label': creationSeed ? '返回模板' : '返回 Agents', title: creationSeed ? '返回模板' : '返回 Agents' }, '‹ 智能体'),
+      Button({ disabled: saving, onClick: () => leave(), variant: 'ghost', size: 'sm', className: 'af-back', 'aria-label': creationSeed ? '返回模板' : '返回 Agents', title: creationSeed ? '返回模板' : '返回 Agents' }, '‹ 智能体'),
       h('header', { 'data-studio-heading': 'true', className: 'af-page-heading' },
         h(SectionHeading, { compact: true, title: editing ? '编辑 Agent' : creationSeed ? '配置你的专家' : '手动配置 Agent' })),
       h('section', { className: 'af-layout' },
@@ -575,9 +626,9 @@ export function createAgentForm({
               : '当前无法连接 KSXC 模型网关。已保留你的 KSXC 选择，请检查飞连或企业网络，恢复后再创建；也可以选择其他运行时。') : null,
           stepContent,
           error ? Note({ role: 'alert', tone: 'danger', style: { marginTop: '16px' } }, error) : null,
-          conflict && onReload ? Button({ disabled: saving, onClick: onReload }, '读取最新版本') : null,
+          conflict && onReload ? Button({ disabled: saving, onClick: () => leave(true) }, '读取最新版本') : null,
           h('div', { className: 'af-footer' },
-            Button({ variant: 'ghost', className: 'af-cancel', onClick: onBack }, '取消'),
+            Button({ variant: 'ghost', className: 'af-cancel', disabled: saving, onClick: () => leave() }, '取消'),
             step > 0 ? Button({ variant: 'outline', onClick: () => setStep(step - 1) }, '上一步') : null,
             step === steps.length - 1 && canSaveForDelivery && !oneClickPublication
               ? Button({ variant: 'outline', disabled: saving || !canNext, onClick: () => create(true) }, '保存并部署') : null,

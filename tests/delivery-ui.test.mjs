@@ -137,6 +137,7 @@ test('a cloud version row opens the exact rollback review before any write', asy
   const prepared = {
     ...preview({ deploymentId: 'target', rollbackVersionId: 'initial' }), previewId: 'checked',
     rollbackPlatformVersionId: 'v1-id', expectedPlatformVersionId: 'v2-id', resources: { cpu: 2, memoryGiB: 4 },
+    revision: undefined, resourceCounts: undefined,
   };
   ui.api.prepareDeploymentUpdate = async input => { ui.calls.push(['prepare', input]); return prepared; };
   ui.api.applyDeploymentUpdate = async input => {

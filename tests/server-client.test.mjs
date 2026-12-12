@@ -524,11 +524,16 @@ test('GetAgent projects the server-owned SystemPrompt into the Studio edit spec'
       Basic: { AgentId: 'ar-managed', Name: '托管 Agent', Framework: 'dsh-native' },
       Deployment: { DeploymentType: 'ManagedRuntime', Framework: 'dsh-native' },
       SystemPrompt: '只回答已确认的信息。',
+      ModelConfig: { Model: 'cloud-model', ApiKey: 'sensitive-model-value' },
+      MemoryConfig: { Enabled: false, Token: 'sensitive-memory-value' },
     } }), { status: 200 }),
   });
   const agent = await client.getAgent('ar-managed');
   assert.equal(agent.source, 'agentengine-managed-runtime');
   assert.equal(agent.spec.instructions.system, '只回答已确认的信息。');
+  assert.equal(agent.spec.model, 'cloud-model');
+  assert.deepEqual(agent.spec.memory, { enabled: false });
+  assert.doesNotMatch(JSON.stringify(agent.spec), /sensitive-/);
 });
 
 test('ListAgents marks flat ManagedRuntime rows for the Studio cloud catalog', async () => {
@@ -761,4 +766,21 @@ test('only the exact signed KOP deployment DryRun receipt authorizes the request
   const custom = createAgentEngineDeploymentClient({ configuration: configuration({ cloudServerUrl: 'https://example.com' }),
     fetchImpl: () => assert.fail('never probe writes on custom endpoints') });
   await assert.rejects(custom.checkDeploymentPermission('create'), { code: 'DEPLOYMENT_PERMISSION_UNVERIFIED' });
+});
+
+test('RunAgent conflict explains known causes without echoing payloads or retrying a possible write', async () => {
+  for (const [http, envelope, hint] of [
+    [200, { Code: 409, Message: 'Target DSH Agent version is not ready' }, /版本尚未就绪/],
+    [409, { Error: { Code: 'INVOCATION_SESSION_MISMATCH' } }, /会话不匹配/],
+    [200, { Code: 409, Message: 'private model text' }, /核对执行结果/],
+  ]) {
+    let calls = 0;
+    const client = createAgentEngineClient({
+      configuration: configuration({ cloudServerUrl: 'http://127.0.0.1:8789', cloudServiceToken: 'local-token' }),
+      fetchImpl: async () => { calls++; return Response.json({ ...envelope, RequestId: 'req-conflict' }, { status: http }); },
+    });
+    await assert.rejects(client.streamAction('RunAgent', { AgentId: 'ar-a', SessionId: 's1', Stream: true }), error =>
+      error.status === 409 && error.requestId === 'req-conflict' && hint.test(error.message) && !error.message.includes('private model text'));
+    assert.equal(calls, 1);
+  }
 });

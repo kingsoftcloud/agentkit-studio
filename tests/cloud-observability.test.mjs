@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { createTraceRoutes } from '../src/host/routes/traces.mjs';
 import { createProductClient } from '../src/remote/control-client.mjs';
 import { STUDIO_OPERATION_IDS } from '../src/contracts/operations.mjs';
+import { createStudioObservability } from '../src/studio-observability.mjs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const agentId = 'ar-cloud-one';
 const sessionId = 'sess-cloud-one';
@@ -19,7 +23,7 @@ function setup(responses, model = {}) {
     rpc.push([channel, endpoint, payload, signal]);
     return route(endpoint, payload, signal);
   } } }, { window: { location: { hash: '' } } });
-  const route = createTraceRoutes({ ...model, studioObservabilityPromise: Promise.resolve(null), serverClientPromise: Promise.resolve({
+  const route = createTraceRoutes({ studioObservabilityPromise: Promise.resolve(null), ...model, serverClientPromise: Promise.resolve({
     action: async (action, params, { signal }) => {
       actions.push([action, params, signal]);
       assert.ok(Object.hasOwn(responses, action), `Unexpected cloud Action ${action}`);
@@ -181,6 +185,61 @@ test('diagnosis sends only the scoped abnormal Turn metadata to the configured m
       { kind: 'tool_result', at: finishedAt, status: 'failed' },
       { kind: 'run_status', at: finishedAt, status: 'failed', errorCode: 'AUTH' }],
   });
+});
+
+test('only uniquely matched local receipts enrich the same cloud Turn, including signed session aliases', async t => {
+  const storeDir = await mkdtemp(join(tmpdir(), 'studio-trace-test-'));
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  const store = createStudioObservability({ storeDir });
+  const receipt = { agentId, sessionId, executionLocation: 'cloud',
+    events: [{ run_id: turnId, at: new Date().toISOString(), event_type: 'run.completed', payload: { text: secret } }] };
+  const { remote } = setup(turnEvidence('completed'), { studioObservabilityPromise: Promise.resolve(store) });
+  const lookup = async () => {
+    const data = await remote.cloudTurns(agentId, sessionId);
+    assert.doesNotMatch(JSON.stringify(data), new RegExp(secret));
+    return data.items.find(item => item.runId === turnId).localTrace;
+  };
+  await store.syncTrace({ ...receipt, traceId: 'local', executionLocation: 'local' });
+  await store.syncTrace({ ...receipt, traceId: 'not-executed', provenance: { actualLocation: 'none' } });
+  await store.syncTrace({ ...receipt, traceId: 'wrong-agent', agentId: 'ar-another' });
+  await store.syncTrace({ ...receipt, traceId: 'wrong-session', sessionId: 'elsewhere' });
+  await store.syncTrace({ ...receipt, traceId: 'half-pair', provenance: { cloudSessionId: sessionId } });
+  await store.syncTrace({ ...receipt, traceId: 'wrong-pair', provenance: { cloudSessionId: sessionId, cloudInvocationId: 'wrong-turn' } });
+  assert.equal(await lookup(), undefined);
+  await store.syncTrace({ ...receipt, traceId: 'signed', sessionId: 'native-local', events: [{ ...receipt.events[0], run_id: 'resp_123' }],
+    provenance: { cloudSessionId: sessionId, cloudInvocationId: turnId, cloudAgentId: agentId, secret } });
+  assert.deepEqual(await lookup(), { traceId: 'signed', spanCount: 1 });
+  await store.syncTrace({ ...receipt, traceId: 'direct' });
+  assert.equal(await lookup(), undefined, 'ambiguous matches cannot attribute the turn');
+});
+
+test('diagnosis discloses truncated evidence, only re-reads the selected session and excludes local identifiers', async () => {
+  const { GetSession, ListSessionEvents } = turnEvidence();
+  const events = ListSessionEvents().Events;
+  const page = { SessionId: sessionId, DataSource: 'runtime', HasMore: true, Events: [
+    { ...events[0], Metadata: { status: 'running' } },
+    ...Array.from({ length: 25 }, (_, i) => ({ ...events[1], SeqId: i + 2, RequestId: 'sensitive-request' })),
+    { ...events[2], SeqId: 27 },
+  ] };
+  let payload;
+  const { remote, actions } = setup({ GetSession, ListSessionEvents: () => page }, {
+    studioObservabilityPromise: Promise.resolve({ list: () => assert.fail('No local trace access for diagnosis') }),
+    models: { profile: async () => modelProfile },
+    diagnosisFetch: async (_url, { body }) => {
+      payload = JSON.parse(JSON.parse(body).messages[1].content);
+      return Response.json({ choices: [{ message: { content: JSON.stringify(diagnosis) } }] });
+    },
+  });
+  const result = await remote.cloudTurnDiagnosis(request);
+  assert.equal(result.partial, true);
+  assert.equal(result.omittedEvents, 3);
+  assert.deepEqual(actions.map(([name]) => name), ['GetSession', 'ListSessionEvents']);
+  assert.equal(payload.partial, true);
+  assert.equal(payload.omittedEvents, 3);
+  assert.equal(payload.startedAt, startedAt);
+  assert.equal(payload.timeline.length, 24);
+  assert.equal(payload.timeline.at(-1).status, 'failed');
+  assert.doesNotMatch(JSON.stringify(payload), new RegExp(secret + '|sensitive-request|' + turnId));
 });
 
 test('failed DSH requests preserve INVALID_REQUEST in the Turn and diagnosis evidence', async () => {

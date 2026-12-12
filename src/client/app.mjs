@@ -72,7 +72,7 @@ export function createStudioApp({ React, ReactDOM, primitives, ConversationNodeA
   ui.NativeAuthoringButton = NativeAuthoringButton;
   const PlatformResourcePicker = createPlatformResourcePicker({ ui, hostRemote, window });
   ui.PlatformResourcePicker = PlatformResourcePicker;
-  const AgentCreatePage = createAgentForm({ ui, hostRemote, window });
+  const AgentCreatePage = createAgentForm({ ui, hostRemote, actions, window });
   ui.AgentCreatePage = AgentCreatePage;
   const AgentEditPage = createAgentEdit({ ui, hostRemote });
   ui.AgentEditPage = AgentEditPage;

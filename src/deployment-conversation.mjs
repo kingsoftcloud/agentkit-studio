@@ -138,6 +138,7 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
       if (verified) await (studioTurn || observability)?.syncTrace({ traceId: `cloud_${sha256(JSON.stringify([options.agentId, responseId]))}`, sessionId: options.sessionId,
         agentId: options.agentId, agentName: agent.metadata?.name, executionLocation: 'cloud', status, startedAt,
         completedAt: new Date().toISOString(), events, provenance: { cloudAgentId: options.agentId, agentId: agent.deployment.agentId,
+          ...(signedClient ? { cloudSessionId: request.session_id, cloudInvocationId: request.request_id } : {}),
           buildId: agent.deployment.buildId, versionId: agent.deployment.versionId || 'initial', responseId, model: request.model, resourceChecks,
           ...(managedIdentity ? { runtimeVersionId: managedIdentity.versionId, manifestSha256: managedIdentity.manifestSha256 } : {}),
           revision: agent.metadata?.revision, models: agent.deployment.models || [agent.deployment.model], resourceBindings,

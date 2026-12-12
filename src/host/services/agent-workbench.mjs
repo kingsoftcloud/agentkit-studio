@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { cloudDeclarationDraftId, importedCloudAgentId } from '../../agent-draft-recovery.mjs';
-import { credentialScope } from '../../deployment-store.mjs';
+import { servingVersionChanged } from '../../agent-workbench-status.mjs';
+import { credentialScopes } from '../../deployment-store.mjs';
 import { isManagedRuntimeType } from '../../runtime-contract.mjs';
 import { cloudSummary, listAgentWorkbench, summarizeDeployment } from './agent-workbench-projection.mjs';
 
@@ -16,7 +17,7 @@ const active = row => row.state !== 'DELETED';
 
 function declarationScope(configuration) {
   const values = configuration?.values;
-  return values?.cloudAccessKey && values.cloudSecretKey ? credentialScope(values) : null;
+  return values?.cloudAccessKey && values.cloudSecretKey ? credentialScopes(values) : null;
 }
 
 function receiptStatus(rows, unavailable) {
@@ -187,8 +188,14 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     const selected = requested || (candidates.length === 1 ? candidates[0] : null);
     const scope = declarationScope(configuration);
     const store = await agentStorePromise;
-    const candidateId = isLocal ? agentId : selected?.agentId || (scope && !matching.length ? cloudDeclarationDraftId(scope, agentId) : null);
-    let saved = candidateId ? await store.get(candidateId) : null;
+    const candidatesByScope = isLocal ? [agentId] : selected ? [selected.agentId]
+      : scope && !matching.length ? scope.map(key => cloudDeclarationDraftId(key, agentId)) : [];
+    let saved = null;
+    for (const id of candidatesByScope) {
+      saved = await store.get(id);
+      if (saved) break;
+    }
+    const candidateId = saved?.metadata.id;
     const origin = importedCloudAgentId(saved?.metadata, scope);
     const fromDeclaration = origin && !selected && !deploymentId
       && (isLocal || origin === agentId)
@@ -228,6 +235,10 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
       } else if (observed) {
         if (cloudOnly && (observed.source !== 'agentengine-managed-runtime' || observed.managedRuntime !== true || !isManagedRuntimeType(observed.spec?.runtime?.type))) throw notFound();
         cloudAgent = cloudSummary(observed);
+        if (servingVersionChanged(selected, cloudAgent)) {
+          frozenAgent = null;
+          warnings.push({ code: 'CLOUD_VERSION_CHANGED', message: '云端运行版本已变化，当前展示云端定义。请核对版本后再发布或发起对话。' });
+        }
       }
       cloudStatus = cloudAgent ? 'available' : 'unknown';
     } else if (selected && active(selected)) {

@@ -95,7 +95,7 @@ export function createCloudAgentVersions({ ui, hostRemote, VersionDiff }) {
         VersionDiff && Button({ size: 'sm', variant: 'outline', onClick: () => { setBaseline(inspected); setInspected(null); } }, '设为对比基准'),
         inspected.ReleaseId && onRelease ? Button({ size: 'sm', variant: 'outline', onClick: () => { setInspected(null); onRelease(inspected); } }, '查看发布详情') : null)),
     baseline ? Note({ role: 'status' }, '基准版本：' + (baseline.VersionName || baseline.VersionId)) : null,
-    baseline && comparison && VersionDiff ? h(VersionDiff, { key: comparison.VersionId, agentId, from: baseline.VersionId, to: comparison.VersionId,
+    baseline && comparison && VersionDiff ? h(VersionDiff, { key: comparison.VersionId, agentId, from: baseline.VersionId, to: comparison.VersionId, versions: [baseline, comparison],
       onClose: () => setComparison(null) }) : null,
     !current ? Note({ role: 'status' }, '正在读取云端版本…')
       : error ? Note({ role: 'alert', tone: 'warn' }, error)

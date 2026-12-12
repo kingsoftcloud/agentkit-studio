@@ -28,13 +28,16 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
   const { React: { createElement: h, useState, useEffect }, ResourceDialog, EmptyState } = ui;
   const { Button, Note, Section } = createFormKit(ui);
   const { Pager, Filter } = createAgentTableControls(ui);
-  function useRead(key, read) {
+  function useRead(key, read, fallback) {
     const [result, setResult] = useState(null);
     const [attempt, setAttempt] = useState(0);
     useEffect(() => {
       if (!key) return;
       const controller = new AbortController();
-      Promise.resolve().then(() => read(controller.signal)).then(value => {
+      Promise.resolve().then(() => read(controller.signal)).catch(error => {
+        if (!controller.signal.aborted && error?.code === 'SERVER_ACTION_NOT_REGISTERED' && fallback) return fallback(controller.signal);
+        throw error;
+      }).then(value => {
         if (!controller.signal.aborted) setResult({ key, attempt, value });
       }, error => {
         if (!controller.signal.aborted) setResult({ key, attempt, error: error?.code === 'SERVER_ACTION_NOT_REGISTERED'
@@ -78,18 +81,29 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
       h('div', { className: 'ak-workbench-resource-grid ak-release-diff' }, ['变更前', '变更后'].map((label, i) =>
         h('div', { key: label }, h('h4', null, label), h('pre', null, sides[i])))));
   }
-  function VersionDiff({ agentId, from, to, onClose }) {
+  const versionFields = [['VersionName', '版本名'], ['Tag', '标签'], ['BuildStatus', '构建状态'], ['Location', '部署位置'],
+    ['Spec', '规格'], ['Summary', '摘要'], ['ParentVersionId', '父版本'], ['ReleaseId', '发布 ID']];
+  function VersionDiff({ agentId, from, to, versions, onClose }) {
     const { page, size, pager } = usePage();
     const { data, message } = useRead(JSON.stringify([agentId, from, to, page, size]), async signal => {
       const value = await hostRemote.cloudVersionDiff(agentId, from, to, page, size, signal);
       if (!belongs(value, agentId) || value.FromVersionId !== from || value.ToVersionId !== to || !validPage(value, page, size, 'Changes')
         || !value.Changes.every(row => typeof row?.Field === 'string' && row.Field)) throw Error('版本差异与所选版本或页码不符。');
       return value;
-    });
+    }, versions && (() => {
+      const [before, after] = versions;
+      if (before?.VersionId !== from || after?.VersionId !== to || !versions.every(row => belongs(row, agentId))) {
+        throw Error('版本摘要与所选版本不符。');
+      }
+      const Changes = versionFields.filter(([key]) => text(before[key]) !== text(after[key])).map(([Field, Label]) =>
+        ({ Field, Label, Kind: 'value', Before: text(before[Field]) || '未提供', After: text(after[Field]) || '未提供' }));
+      return { Changes, summaryOnly: true, FromVersionName: before.VersionName, ToVersionName: after.VersionName };
+    }));
     return h(ResourceDialog, { title: '版本差异', manageFocus: true, wide: true, onClose },
       facts([['基准版本', data?.FromVersionName || from], ['目标版本', data?.ToVersionName || to]]), message,
-      data && (data.Changes.length ? data.Changes.map(changeSection) : h(EmptyState, { title: data.Total ? '此页暂无变更' : '所选版本没有配置差异' })),
-      data && pager(data.Total, '差异'));
+      data?.summaryOnly && Note({ role: 'status' }, '云端未开放完整配置对比，以下仅对比版本列表中的摘要字段。'),
+      data && (data.Changes.length ? data.Changes.map(changeSection) : h(EmptyState, { title: data.summaryOnly ? '版本摘要没有差异' : data.Total ? '此页暂无变更' : '所选版本没有配置差异' })),
+      data && !data.summaryOnly && pager(data.Total, '差异'));
   }
 
   function ReleaseDetail({ agentId, record, onBack, onLogs }) {
@@ -102,6 +116,9 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
         throw Error('云端返回的发布详情与所选记录不符。');
       }
       return value;
+    }, () => {
+      if (!belongs(record, agentId)) throw Error('发布记录与所选 Agent 不符。');
+      return { summaryOnly: true };
     });
     const from = data?.FromVersionId || data?.Release?.FromVersionId || record.FromVersionId;
     const to = data?.VersionId || data?.Release?.VersionId || record.VersionId;
@@ -117,14 +134,16 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
       Section({ title: '发布详情', meta: record.ReleaseId }, facts([['目标版本', record.VersionName || to],
         ['来源', record.ReleaseSource && name(sources, record.ReleaseSource)], ['发布人', text(record.Publisher)], ['状态', record.ReleaseState && name(states, record.ReleaseState)],
         ['开始时间', record.StartAt && operationalDate(record.StartAt)], ['结束时间', record.EndAt && operationalDate(record.EndAt)]]), message),
-      data && [['Build', '构建镜像'], ['Deploy', '部署实例'], ['Release', '发布版本']].map(([key, label]) => {
+      data?.summaryOnly && Note({ role: 'status' }, '云端未开放分阶段详情，仅展示已读取的记录摘要。'),
+      data?.summaryOnly && facts(versionFields.slice(1, -1).map(([field, label]) => [label, redactDiagnosticText(text(record[field]))])),
+      data && !data.summaryOnly && [['Build', '构建镜像'], ['Deploy', '部署实例'], ['Release', '发布版本']].map(([key, label]) => {
         const stage = data[key];
         return Section({ key, title: label }, stage ? stageFacts(stage) : Note(null, '暂无阶段记录'),
           Array.isArray(stage?.Steps) && stage.Steps.length ? h('ol', { className: 'ak-release-steps' }, stage.Steps.map((step, i) => h('li',
             { key: i }, h('strong', null, text(step.Title || step.Code) || `步骤 ${i + 1}`), stageFacts(step),
             step.ErrorDetail ? h('details', null, h('summary', null, '查看错误详情'), h('pre', null, displayValue('ErrorDetail', step.ErrorDetail, 8192))) : null))) : null);
       }),
-      data && distinct ? Button({ variant: 'outline', onClick: () => setDiff(true) }, '查看此次发布的版本差异') : null,
+      data && !data.summaryOnly && distinct ? Button({ variant: 'outline', onClick: () => setDiff(true) }, '查看此次发布的版本差异') : null,
       onLogs && Button({ variant: 'ghost', onClick: onLogs }, '查看当前 Pod 日志'),
       diff && distinct && h(VersionDiff, { key: JSON.stringify([agentId, from, to]), agentId, from, to, onClose: () => setDiff(false) }));
   }
@@ -140,8 +159,23 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
         throw Error('云端返回的发布记录与所选 Agent 或页码不符。');
       }
       return value;
-    });
+    }, hostRemote.listCloudAgentVersions && (async signal => {
+      const value = await hostRemote.listCloudAgentVersions(agentId, page, signal, size);
+      if (!belongs(value, agentId) || value.Page !== page || value.PageSize !== size || !Number.isSafeInteger(value.TotalCount)
+        || value.TotalCount < 0 || !Array.isArray(value.Versions)
+        || !value.Versions.every(row => belongs(row, agentId) && typeof row.VersionId === 'string' && row.VersionId)) {
+        throw Error('平台返回的版本摘要与当前 Agent 或页码不符。');
+      }
+      return { summaries: value.Versions, Total: value.TotalCount };
+    }));
     if (selected?.ReleaseId) return h(ReleaseDetail, { key: selected.ReleaseId, agentId, record: selected, onBack: () => onSelect(null), onLogs });
+    if (data?.summaries) return Section({ title: '版本摘要', className: 'ak-workbench-card ak-workbench-version-card' },
+      Note({ role: 'status' }, '云端未开放发布历史，以下来自云端版本列表，不含失败尝试和完整回滚记录。'),
+      data.summaries.length ? table('云端版本摘要', ['版本', '发布 ID', '创建时间', '摘要'], data.summaries.map(row =>
+        h('tr', { key: row.VersionId }, h('td', null, text(row.VersionName) || row.VersionId),
+          h('td', null, text(row.ReleaseId) || '—'), h('td', null, operationalDate(row.CreatedAt)),
+          h('td', null, redactDiagnosticText(text(row.Summary)) || '—')))) : h(EmptyState, { title: '暂无云端版本' }),
+      pager(data.Total, '版本摘要'));
     const needle = query.trim().toLocaleLowerCase();
     const rows = data?.Items.filter(row => (state === 'all' || state === row.ReleaseState) && (source === 'all' || source === row.ReleaseSource)
       && [row.ReleaseId, row.VersionId, row.VersionName, row.Publisher].some(value => text(value).toLocaleLowerCase().includes(needle))) || [];

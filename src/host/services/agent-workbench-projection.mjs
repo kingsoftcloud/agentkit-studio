@@ -1,19 +1,28 @@
 import { importedCloudAgentId } from '../../agent-draft-recovery.mjs';
 import { catalogAgentId, catalogAgentMatches, catalogPagination, compareCatalogAgents } from '../../agent-catalog.mjs';
-import { agentPublicationStatus, workbenchUpdatedAt } from '../../agent-workbench-status.mjs';
+import { agentPublicationStatus, receiptPlatformVersionId, workbenchUpdatedAt } from '../../agent-workbench-status.mjs';
 import { isStudioRuntimeType } from '../../runtime-contract.mjs';
 
 const liveReceiptStates = new Set(['PROVISIONING', 'CONFIGURING', 'TOKEN_PENDING', 'STARTING', 'READY', 'AVAILABLE_UPDATING', 'UPDATING']);
 
-export const summarizeDeployment = ({ id, state, cloudAgentId, region, environment, revision, deploymentType, cloudStatus, rollout }) => ({
-  id, state, cloudAgentId, region, environment, revision, ...(deploymentType ? { deploymentType } : {}), ...(cloudStatus ? { cloudStatus } : {}),
-  ...(rollout ? { rollout: { revision: rollout.revision, status: rollout.status } } : {}),
-});
+export function summarizeDeployment(receipt) {
+  const { id, state, cloudAgentId, region, environment, revision, deploymentType, cloudStatus, rollout } = receipt;
+  const platformVersionId = receiptPlatformVersionId(receipt);
+  return {
+    id, state, cloudAgentId, region, environment, revision, ...(deploymentType ? { deploymentType } : {}), ...(cloudStatus ? { cloudStatus } : {}),
+    ...(platformVersionId ? { platformVersionId } : {}), ...(receipt.adopted ? { adopted: true } : {}),
+    ...(rollout ? { rollout: { revision: rollout.revision, status: rollout.status } } : {}),
+  };
+}
 
 export function cloudSummary(agent) {
   const { id, name, revision, status, phase, createdAt, updatedAt, owner, ownerName } = agent.metadata;
   const { region, managedRuntime, source } = agent;
   const spec = agent.spec || {};
+  // Only display identifiers. Never expose the platform's raw ModelConfig or memory credentials.
+  const model = agent.deployment?.ModelConfig?.Model ?? spec.model;
+  const profile = spec.bindings?.modelProfileId || spec.bindings?.modelProfileIds?.[0];
+  const displayId = value => typeof value === 'string' && value.trim() && value.length <= 256;
   const plugins = (spec.bindings?.plugins || []).flatMap(plugin => {
     const resource = plugin.config?.binding?.resource;
     if (!resource?.id) return [];
@@ -28,7 +37,9 @@ export function cloudSummary(agent) {
       runtime: { type: spec.runtime?.type },
       description: spec.description,
       ...(typeof spec.instructions?.system === 'string' ? { instructions: { system: spec.instructions.system } } : {}),
-      bindings: { plugins },
+      ...(displayId(model) ? { model: model.trim() } : {}),
+      ...(typeof spec.memory?.enabled === 'boolean' ? { memory: { enabled: spec.memory.enabled } } : {}),
+      bindings: { plugins, ...(displayId(profile) ? { modelProfileId: profile.trim() } : {}) },
     },
     deployment: { state: agent.deployment?.state || status, available: agent.deployment?.available,
       observedVersionId: agent.deployment?.observedVersionId },
@@ -47,7 +58,8 @@ function receiptAgent(receipt, observed) {
     spec: observed?.spec || { runtime: { type: runtime } },
     deployment: {
       id: receipt.id, agentId: receipt.agentId, buildId, versionId, environment, region, state,
-      available: state === 'READY' || state === 'AVAILABLE_UPDATING',
+      available: observed?.deployment?.available ?? (state === 'READY' || state === 'AVAILABLE_UPDATING'),
+      observedVersionId: observed?.deployment?.observedVersionId,
     },
   };
 }
@@ -65,6 +77,7 @@ export async function listAgentWorkbench({ catalog, inventory, receipts, scope, 
   const needle = String(options.query || '').trim().toLowerCase();
   const cloud = new Map(inventory.cloud.map(agent => [catalogAgentId(agent), cloudSummary(agent)]));
   const receiptsByLocal = new Map(), activeReceiptsByCloud = new Map();
+  const unconfirmed = new Set();
   for (const receipt of receipts || []) {
     if (!receiptsByLocal.has(receipt.agentId)) receiptsByLocal.set(receipt.agentId, []);
     receiptsByLocal.get(receipt.agentId).push(receipt);
@@ -79,6 +92,8 @@ export async function listAgentWorkbench({ catalog, inventory, receipts, scope, 
     const [receipt] = group;
     const observed = cloud.get(cloudId);
     if (observed || (isStudioRuntimeType(receipt.runtime) && liveReceiptStates.has(receipt.state))) {
+      // Keep the association for recovery, but an old READY receipt cannot establish live availability.
+      if (!observed && receipt.deploymentType === 'ManagedRuntime' && receipt.state === 'READY') unconfirmed.add(cloudId);
       cloud.set(cloudId, receiptAgent(receipt, observed));
     }
   }
@@ -100,7 +115,8 @@ export async function listAgentWorkbench({ catalog, inventory, receipts, scope, 
     const cloudAgent = confirmed.length === 1 ? confirmed[0] : null;
     const unknownLink = active.length > 0 || localAgent.metadata.restoreSource?.kind === 'cloud-declaration' || (receipts === null && !unlinkedDrafts.has(localId));
     const presence = confirmed.length ? 'linked' : unknownLink ? 'unknown' : 'local-only';
-    const cloudStatus = active.length > 1 ? 'selection-required' : confirmed.length ? 'linked' : presence === 'unknown' ? 'unknown' : 'not-linked';
+    const cloudStatus = active.length > 1 ? 'selection-required' : unconfirmed.has(active[0]?.cloudAgentId) ? 'unknown'
+      : confirmed.length ? 'linked' : presence === 'unknown' ? 'unknown' : 'not-linked';
     if ([localAgent, ...confirmed].some(agent => catalogAgentMatches(agent, needle)) ||
       active.some(receipt => catalogAgentMatches({ id: receipt.cloudAgentId, metadata: { name: receipt.agentName } }, needle))) {
       rows.push({ agent: localAgent, localAgent, cloudAgent, deployments: related.map(summarizeDeployment), cloudStatus, presence });
@@ -111,7 +127,7 @@ export async function listAgentWorkbench({ catalog, inventory, receipts, scope, 
     const group = activeReceiptsByCloud.get(catalogAgentId(cloudAgent)) || [];
     const presence = receipts === null || group.length > 1 ? 'unknown' : 'cloud-only';
     rows.push({ agent: cloudAgent, localAgent: null, cloudAgent, deployments: group.length === 1 ? group.map(summarizeDeployment) : [],
-      cloudStatus: presence === 'unknown' ? 'unknown' : cloudAgent.source === 'studio-deployment' ? 'linked' : 'available', presence });
+      cloudStatus: presence === 'unknown' || unconfirmed.has(catalogAgentId(cloudAgent)) ? 'unknown' : cloudAgent.source === 'studio-deployment' ? 'linked' : 'available', presence });
   }
   const statusCounts = {};
   const filtered = rows.filter(row => filter === 'all' || row.presence === filter).filter(row => {

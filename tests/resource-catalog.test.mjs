@@ -23,7 +23,8 @@ test('the StarFlow model catalogue identifies the owning connection without retu
       { id: 'profile-a', provider: 'ksyun', modelName: 'shared-model', connectionId: 'star-a', connectionName: '团队 A',
         apiKey: 'private-fixture', credentialName: 'STAR_A_SECRET', default: true },
       { id: 'profile-b', provider: 'ksyun', modelName: 'shared-model', connectionId: 'star-b', connectionName: '团队 B' },
-      { id: 'other', provider: 'openai-compatible', modelName: 'other-model' },
+      { id: 'other', provider: 'openai-compatible', modelName: 'other-model', connectionName: '公司网关',
+        connectionId: 'private-fixture', credentialName: 'OTHER_SECRET' },
     ] }),
     catalog: async () => ({ items: [{ id: 'gateway-model' }] }),
   };
@@ -35,7 +36,8 @@ test('the StarFlow model catalogue identifies the owning connection without retu
   assert.equal(contract('profile-b').connectionId, 'star-b');
   assert.equal(contract('gateway-model').connectionId, 'star-a');
   assert.equal(contract('other').connectionId, undefined);
-  assert.doesNotMatch(JSON.stringify(items), /private-fixture|STAR_A_SECRET/);
+  assert.equal(contract('other').connectionName, '公司网关');
+  assert.doesNotMatch(JSON.stringify(items), /private-fixture|STAR_A_SECRET|OTHER_SECRET/);
 });
 
 test('merged MCP pages include later cloud pages and local entries without duplicates', async () => {

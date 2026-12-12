@@ -7,6 +7,7 @@ import { verifyPortableBundle } from './portable-bundle.mjs';
 import { portableError, sha256 } from './portable-resources.mjs';
 import { verifyDeploymentStorage } from './deployment-storage.mjs';
 import { modelPresentationProvider } from './model-reasoning.mjs';
+import { credentialScopes } from './deployment-store.mjs';
 import { frozenModels } from './frozen-models.mjs';
 import { isStudioRuntimeType } from './runtime-contract.mjs';
 import { DSH_MANIFEST_FORMAT } from './managed-runtime-manifest.mjs';
@@ -51,12 +52,12 @@ async function inspectManagedDeployment({ remote, record, endpoint, token, fetch
   };
 }
 
-export function createDeploymentAgents({ store, build, portableBundles, configuration, credentialScope, owned, detail, endpointFor, fetchImpl, serverClientPromise }) {
+export function createDeploymentAgents({ store, build, portableBundles, configuration, owned, detail, endpointFor, fetchImpl, serverClientPromise }) {
   async function records(includeDeleted = false) {
     const { values } = await configuration.resolve();
-    const scope = credentialScope(values);
+    const scopes = credentialScopes(values);
     return (await store.list()).filter(row => row.cloudAgentId && (includeDeleted || row.state !== 'DELETED')
-      && row.plan.credentialScope === scope && isStudioRuntimeType(row.plan.runtime));
+      && !currentDeployment(row).plan.adopted && scopes.includes(row.plan.credentialScope) && isStudioRuntimeType(row.plan.runtime));
   }
   async function project(record) {
     record = currentDeployment(record);

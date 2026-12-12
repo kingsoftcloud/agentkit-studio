@@ -190,6 +190,7 @@ button.studio-overview-metric:hover { background: var(--dsw-alias-interactive-bg
 .studio-tabs, .ak-segmented.studio-tabs { display: inline-flex; max-width: 100%; box-sizing: border-box; gap: 2px; padding: 2px; margin-bottom: 24px; border: 0; border-radius: 14px; background: var(--dsw-alias-bg-module-platform); }
 .studio-tabs > button, .ak-segmented.studio-tabs > button { flex: none; height: 30px; border: 0; border-radius: 12px; padding: 0 14px; color: var(--dsw-alias-label-secondary); background: transparent; font: inherit; font-size: 14px; font-weight: 400; white-space: nowrap; cursor: pointer; }
 .studio-tabs > button:hover { color: var(--dsw-alias-label-primary); }
+.ak-segmented.studio-tabs > button:disabled { color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); opacity: .6; cursor: not-allowed; }
 .studio-tabs > button:is([aria-selected="true"],[aria-current="page"]), .ak-segmented.studio-tabs > button[aria-current="page"] { background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-weight: 500; box-shadow: 0 0 0 .5px var(--dsw-alias-border-l3); }
 .studio-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 16px; }
 .studio-chips > button { height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 13px; cursor: pointer; }

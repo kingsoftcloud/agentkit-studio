@@ -21,6 +21,19 @@ async function fixture(t) {
   return { directory, remote, writes, make, exec };
 }
 
+test('smart creation reads an empty patch without writing and advertises the actual default runtime', async t => {
+  const { make, exec, writes } = await fixture(t);
+  const tool = make().get('studio_agent_draft');
+  const draft = await tool.execute({ patch: {} }, exec);
+  assert.equal(draft.revision, 0);
+  assert.ok(tool.description.includes('Default runtime is ' + draft.draft.runtimeType));
+  assert.equal(tool.presentCall({ patch: {} }).kind, 'read');
+  assert.equal(tool.presentCall({ reset: true }).kind, 'other');
+  await assert.rejects(tool.execute({ patch: { name: 'first' } }, exec), { code: 'DRAFT_REVISION_CONFLICT' });
+  assert.equal((await tool.execute({}, exec)).revision, 0);
+  assert.equal(writes.length, 0);
+});
+
 test('native conversation preserves the draft across turns and restart; only confirmation creates', async t => {
   const { make, writes, exec } = await fixture(t);
   let tools = make();
