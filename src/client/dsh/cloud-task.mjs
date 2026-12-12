@@ -146,7 +146,7 @@ export function createCloudTask({ React, buttonStyle, hostRemote, drafts }) {
       button('刷新任务', refresh)),
     state.hint ? h('p', { style: muted }, state.hint) : null,
     task.pending?.map(card => h(Interaction, { key: JSON.stringify([identity.sessionId, card.runId, card.id, card.revision, card.draftId]),
-      card, identity, refresh, focus })),
+      card, identity: { ...identity, invocationId: task.invocationId }, refresh, focus })),
     task.answer ? h('div', null, h('strong', null, '本轮云端回复'),
       h('div', { style: { whiteSpace: 'pre-wrap', maxHeight: 300, overflow: 'auto' } }, task.answer)) : null,
     task.status === 'unconfirmed' && !acknowledged ? h('div', { style: row }, button('我已核对，允许发送新消息', acknowledge)) : null,

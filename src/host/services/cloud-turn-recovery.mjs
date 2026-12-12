@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { cloudChatError, cloudRouteUnavailable, traceIdentifier } from '../../cloud-chat-contract.mjs';
-import { createCloudObservability } from './cloud-observability.mjs';
+import { readCloudTurnHistory } from './cloud-observability.mjs';
 
 const stale = () => cloudChatError('CLOUD_INTERACTION_STALE', '交互已变化或不属于当前会话，请重新核对。', 'routing');
 const uncertain = () => cloudChatError('CLOUD_INTERACTION_UNCONFIRMED', '未能核实提交结果，请刷新任务状态，勿重复提交。', 'dispatch');
@@ -61,8 +61,10 @@ export function createCloudExchange({ sessionId, agentId, invocationId, scope, s
     const id = traceIdentifier(type === 'response.question_resolved' ? event.question_id
       : type === 'response.approval_resolved' ? event.approval_request_id : item?.id);
     if (!id) return;
-    if (['response.question_resolved', 'response.approval_resolved', 'response.output_item.done'].includes(type)) {
-      if (pending.delete(id)) closed.add(id);
+    if (['response.question_resolved', 'response.approval_resolved'].includes(type)
+      || type === 'response.output_item.done' && (question || item?.type === 'mcp_approval_request')) {
+      // A reconnect can deliver a resolution before the replayed request.
+      if (pending.delete(id) || closed.size < 100) closed.add(id);
       return;
     }
     if (type !== 'response.output_item.added' || !question && item?.type !== 'mcp_approval_request'
@@ -93,7 +95,7 @@ export function createCloudExchange({ sessionId, agentId, invocationId, scope, s
 
   async function submit(info, payload, server, signal) {
     const card = pending.get(payload.interactionId);
-    if (ended || !card || card.revision !== payload.revision || card.runId !== payload.runId
+    if (ended || !card || invocationId !== payload.invocationId || card.revision !== payload.revision || card.runId !== payload.runId
       || !snapshot(info).pending.some(row => row.id === card.id && row.actionable)) throw stale();
     const response = answerFor(card, payload);
     signal?.throwIfAborted();
@@ -124,6 +126,12 @@ export function createCloudExchange({ sessionId, agentId, invocationId, scope, s
   };
 }
 
+function runtimePage(data, agentId, sessionId) {
+  return data?.DataSource === 'runtime' && data.SessionId === sessionId && (data.AgentId == null || data.AgentId === agentId)
+    && data.Degraded !== true && data.PersistenceDegraded !== true && data.CursorCompatibleWithRuntime !== false
+    && (data.CursorSource == null || data.CursorSource === 'runtime');
+}
+
 // Only a locally incomplete invocation needs remote reconciliation. The
 // native transcript owns all committed replies. Never append history into it.
 export async function recoverCloudTrace(trace, server, signal, sessionId) {
@@ -134,20 +142,28 @@ export async function recoverCloudTrace(trace, server, signal, sessionId) {
   const unknown = { status: 'unconfirmed', traceId: trace.traceId, invocationId };
   if (!invocationId || provenance.cloudSessionId !== sessionId) return unknown;
   try {
-    const history = createCloudObservability({ serverClientPromise: server });
-    const report = await history.turns({ agentId, sessionId }, signal, false);
-    if (report.source !== 'runtime') return unknown;
+    const report = await readCloudTurnHistory(server, { agentId, sessionId }, signal);
+    if (!runtimePage(report.data, agentId, sessionId)) return unknown;
     const turn = report.items.find(row => row.runId === invocationId);
     if (!turn) return unknown;
     const result = { ...unknown, status: turn.status, reconciled: true };
     if (!['completed', 'succeeded', 'success'].includes(turn.status)) return result;
     try {
-      const { data } = await server.action('ListSessionMessages', { AgentId: agentId, SessionId: sessionId, Limit: 20 }, { signal });
+      // Use the producer's exact window. An older service can omit both
+      // fields, but a partial cursor cannot identify a consistent snapshot.
+      const { HistoryEpoch, SnapshotSeqId } = report.data;
+      const pinned = HistoryEpoch != null || SnapshotSeqId != null;
+      if (pinned && (!text(HistoryEpoch, 256) || !Number.isSafeInteger(SnapshotSeqId) || SnapshotSeqId < 0)) return result;
+      const { data } = await server.action('ListSessionMessages', { AgentId: agentId, SessionId: sessionId, Limit: 20,
+        ...(pinned ? { HistoryEpoch, SnapshotSeqId, CursorSource: 'runtime' } : {}) }, { signal });
       signal?.throwIfAborted();
-      if (data?.SessionId !== sessionId || data.DataSource !== 'runtime' || !Array.isArray(data.Messages)
-        || data.Messages.some(message => message?.SessionId !== sessionId)) return result;
+      if (!runtimePage(data, agentId, sessionId) || !Array.isArray(data.Messages)
+        || pinned && (data.HistoryEpoch !== HistoryEpoch || data.SnapshotSeqId !== SnapshotSeqId)
+        || data.Messages.some(message => message?.SessionId !== sessionId || message.AgentId != null && message.AgentId !== agentId)) return result;
       const rows = data.Messages.filter(message => message.InvocationId === invocationId && message.Role === 'assistant'
-        && Number.isSafeInteger(message.SeqId)).sort((a, b) => a.SeqId - b.SeqId);
+        && Number.isSafeInteger(message.SeqId) && message.SeqId > 0 && (!pinned || message.SeqId <= SnapshotSeqId))
+        .sort((a, b) => a.SeqId - b.SeqId);
+      if (rows.length > 1 && rows.at(-1).SeqId === rows.at(-2).SeqId) return result;
       const answer = text(rows.at(-1)?.Content?.text, 32000);
       if (answer) result.answer = answer;
     } catch { signal?.throwIfAborted(); }

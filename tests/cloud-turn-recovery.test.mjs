@@ -51,8 +51,12 @@ async function fixture(t, { signed = false } = {}) {
           response: args.Response, idempotencyKey: args.IdempotencyKey }) };
       }
       if (name === 'GetSession') return { data: { Session: { AgentId: agentId, SessionId: wireSessionId } } };
-      if (name === 'ListSessionEvents') return { data: { SessionId: wireSessionId, DataSource: 'runtime', Events: server.events || [] } };
-      if (name === 'ListSessionMessages') return { data: { SessionId: wireSessionId, DataSource: 'runtime', Messages: server.messages || [] } };
+      if (name === 'ListSessionEvents') return { data: { SessionId: wireSessionId, DataSource: 'runtime',
+        Events: server.events || [], ...server.eventPage } };
+      if (name === 'ListSessionMessages') {
+        server.messageQuery = args;
+        return { data: { SessionId: wireSessionId, DataSource: 'runtime', Messages: server.messages || [], ...server.messagePage } };
+      }
       throw Error(name);
     },
     async streamAction(name, args) {
@@ -82,7 +86,7 @@ async function fixture(t, { signed = false } = {}) {
   const request = (op, payload = {}) => handle('agents/cloud-chat-' + op, { sessionId, ...payload }, new AbortController().signal);
   const read = () => request('readiness', { recover: true });
   const submit = (interaction, action = 'approve', extra = {}) => request('interaction', {
-    agentId, presetId, interactionId: interaction.id, runId: interaction.runId, revision: interaction.revision, action, ...extra,
+    agentId, presetId, invocationId, interactionId: interaction.id, runId: interaction.runId, revision: interaction.revision, action, ...extra,
   });
   bridge.bindRoute(sessionId, route);
   bridge.setAdapter(createDshRuntimeAdapter({ bridge, cloudClient: server,
@@ -161,6 +165,7 @@ test('reopening the same session recovers the live approval, submits once, and p
   assert.deepEqual((await f.read()).value.recovery, first.value.recovery);
   assert.equal(JSON.stringify(first).includes('caller-a'), false);
   assert.equal((await f.submit(interaction, 'approve', { runId: 'other' })).ok, false);
+  assert.equal((await f.submit(interaction, 'approve', { invocationId: 'older-turn' })).ok, false);
   assert.equal((await f.submit(interaction, 'approve', { revision: 2 })).ok, false);
   assert.equal(f.writes.length, 0);
   const results = await Promise.all([f.submit(interaction), f.submit(interaction)]);
@@ -208,6 +213,34 @@ test('a lost interaction receipt stays uncertain across clients and cannot be re
   assert.equal((await f.read()).value.recovery.pending[0].state, 'unconfirmed');
   assert.equal((await f.submit(card)).ok, false);
   assert.equal(f.writes.length, 1);
+});
+
+test('an already resolved interaction cannot be resurrected by a delayed added frame or unrelated output', async t => {
+  const f = await fixture(t);
+  const item = { id: 'approval-1', type: 'mcp_approval_request', name: 'read', session_id: sessionId,
+    run_id: runId, status: 'in_progress' };
+  f.emit({ type: 'response.approval_resolved', run_id: runId, approval_request_id: item.id, revision: 2 });
+  f.emit({ type: 'response.output_item.added', run_id: runId, item });
+  f.emit({ type: 'response.output_item.added', run_id: runId, item: { ...item, id: 'approval-2' } });
+  f.emit({ type: 'response.output_item.done', run_id: runId, item: { id: 'approval-2', type: 'message' } });
+  await tick();
+  const status = (await f.read()).value.recovery;
+  assert.deepEqual(status.pending.map(entry => entry.id), ['approval-2']);
+  assert.equal(f.writes.length, 0);
+});
+
+test('a duplicate model call cannot replace the active turn and legacy capabilities forbid interaction writes', async t => {
+  const f = await fixture(t);
+  f.ask();
+  await tick();
+  delete f.info.Capabilities;
+  const interaction = (await f.read()).value.recovery.pending[0];
+  assert.equal(interaction.actionable, false);
+  assert.equal((await f.submit(interaction)).ok, false);
+  await assert.rejects(async () => f.send(), { code: 'CLOUD_CHAT_ROUTE_UNAVAILABLE' });
+  assert.equal((await f.read()).value.recovery.invocationId, f.invocationId);
+  assert.equal(f.writes.length, 0);
+  assert.equal(f.actions.filter(x => x === 'RunAgent').length, 1);
 });
 
 test('a passive disconnect reconciles the exact invocation without cancelling, dispatching again or displaying another reply', async t => {
@@ -260,4 +293,36 @@ test('a fresh Host can find an in-flight cloud submission and cannot reuse its a
   await end(2);
   assert.equal((await read(info)).status, 'completed');
   assert.equal((await store.list({ sessionId })).items.length, 2, 'replace the provisional entry instead of creating another trace');
+});
+
+test('recovered status and reply use the same runtime snapshot, even in a long session', async t => {
+  const f = await fixture(t);
+  await f.finish(false);
+  const cursor = { CursorSource: 'runtime', HistoryEpoch: 'epoch-1', SnapshotSeqId: 320 };
+  f.server.eventPage = { ...cursor, HasMore: true };
+  f.server.messagePage = { ...cursor };
+  f.server.events = [{ EventType: 'run_status', SeqId: 320, SessionId: sessionId,
+    InvocationId: f.invocationId, Metadata: { status: 'completed' } }];
+  const message = { Role: 'assistant', SessionId: sessionId, InvocationId: f.invocationId, SeqId: 318, Content: { text: '原回复' } };
+  f.server.messages = [message];
+  const read = async () => (await f.read()).value.recovery;
+  assert.equal((await read()).answer, '原回复');
+  assert.deepEqual(f.server.messageQuery, { AgentId: agentId, SessionId: sessionId, Limit: 20, ...cursor });
+  for (const mismatch of [{ AgentId: 'ar-foreign' }, { HistoryEpoch: 'epoch-2' }, { SnapshotSeqId: 321 },
+    { CursorSource: 'control' }, { PersistenceDegraded: true }, { Degraded: true }]) {
+    f.server.messagePage = { ...cursor, ...mismatch };
+    assert.equal((await read()).answer, undefined);
+  }
+  f.server.messagePage = { ...cursor };
+  for (const mismatch of [{ AgentId: 'ar-foreign' }, { SessionId: 'another' }, { SeqId: 322 }, { InvocationId: 'other' }]) {
+    f.server.messages = [{ ...message, ...mismatch }];
+    assert.equal((await read()).answer, undefined);
+  }
+  f.server.messages = [message, { ...message, Content: { text: '冲突' } }];
+  assert.equal((await read()).answer, undefined);
+  for (const mismatch of [{ Degraded: true }, { PersistenceDegraded: true }, { DataSource: 'control_fallback' },
+    { AgentId: 'ar-foreign' }, { CursorCompatibleWithRuntime: false }]) {
+    f.server.eventPage = { ...cursor, ...mismatch };
+    assert.equal((await read()).status, 'unconfirmed');
+  }
 });

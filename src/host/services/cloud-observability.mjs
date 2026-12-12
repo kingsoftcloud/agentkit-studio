@@ -116,6 +116,28 @@ function projectTurns(events) {
   return { items: items.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')), incomplete };
 }
 
+// Host-only. The recovery reader needs the exact history window to fetch
+// messages. Neither raw events nor cursors are part of the diagnostics RPC.
+export async function readCloudTurnHistory(serverClientPromise, payload, signal) {
+  const agentId = cloudAgentId(payload?.agentId);
+  const sessionId = payload?.sessionId;
+  if (!sessionIdentifier(sessionId)) throw issue('INVALID_SESSION_ID', '云端 Session ID 无效', 400);
+  const server = await serverClientPromise;
+  signal?.throwIfAborted();
+  const sessionResponse = await server.action('GetSession', { SessionId: sessionId }, { signal });
+  signal?.throwIfAborted();
+  const session = sessionResponse.data?.Session;
+  if (session?.SessionId !== sessionId || session.AgentId !== agentId) throw scopeMismatch();
+  const { data } = await server.action('ListSessionEvents', {
+    AgentId: agentId, SessionId: sessionId, EventTypes: eventTypes, Limit: historyLimit,
+  }, { signal });
+  signal?.throwIfAborted();
+  if (!Array.isArray(data?.Events) || data.Events.length > historyLimit) throw invalidResponse();
+  const mismatched = row => row?.SessionId !== sessionId || row.AgentId != null && row.AgentId !== agentId;
+  if (mismatched(data) || data.Events.some(mismatched)) throw scopeMismatch();
+  return { agentId, sessionId, data, ...projectTurns(data.Events) };
+}
+
 export function createCloudObservability({ serverClientPromise, diagnoseTurn, studioObservabilityPromise }) {
   async function sessions(payload, signal) {
     const agentId = cloudAgentId(payload?.agentId);
@@ -136,23 +158,8 @@ export function createCloudObservability({ serverClientPromise, diagnoseTurn, st
   }
 
   async function turns(payload, signal, includeLocal = true) {
-    const agentId = cloudAgentId(payload?.agentId);
-    const sessionId = payload?.sessionId;
-    if (!sessionIdentifier(sessionId)) throw issue('INVALID_SESSION_ID', '云端 Session ID 无效', 400);
-    const server = await serverClientPromise;
-    signal?.throwIfAborted();
-    const sessionResponse = await server.action('GetSession', { SessionId: sessionId }, { signal });
-    signal?.throwIfAborted();
-    const session = sessionResponse.data?.Session;
-    if (session?.SessionId !== sessionId || session.AgentId !== agentId) throw scopeMismatch();
-    const { data } = await server.action('ListSessionEvents', {
-      AgentId: agentId, SessionId: sessionId, EventTypes: eventTypes, Limit: historyLimit,
-    }, { signal });
-    signal?.throwIfAborted();
-    if (!Array.isArray(data?.Events) || data.Events.length > historyLimit) throw invalidResponse();
-    if (data.SessionId !== sessionId || data.Events.some(event => event?.SessionId !== sessionId)) throw scopeMismatch();
+    const { agentId, sessionId, data, items, incomplete } = await readCloudTurnHistory(serverClientPromise, payload, signal);
     const source = historySources.has(data.DataSource) ? data.DataSource : 'unknown';
-    const { items, incomplete } = projectTurns(data.Events);
     const observability = includeLocal && items.length && await studioObservabilityPromise;
     if (observability) {
       const recent = (await observability.list({ range: '30d', agentId, cloudSessionId: sessionId, executionLocation: 'cloud' }).catch(() => null))?.items || [];
