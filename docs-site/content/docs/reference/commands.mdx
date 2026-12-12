@@ -1,19 +1,19 @@
 ---
 title: "命令参考"
-description: "56 个 make 目标与 107 个校验脚本的完整清单，含依赖关系、平台支持与源码位置。"
+description: "56 个 make 目标与 108 个校验脚本的完整清单，含依赖关系、平台支持与源码位置。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 命令入口
 
-仓库有两个执行面：`Makefile` 的 56 个目标（默认目标 `check`），以及 `scripts/` 下的 107 个校验脚本。
+仓库有两个执行面：`Makefile` 的 56 个目标（默认目标 `check`），以及 `scripts/` 下的 108 个校验脚本。
 
 | 入口 | 条数 | 什么时候用 |
 | --- | --- | --- |
 | `make <target>` | 56 | 日常开发、打包、门禁；目标带依赖与平台检查 |
-| `node scripts/verify-*.mjs` | 107 | 单点校验；门禁目标内部也是调它们 |
-| `node scripts/*.mjs` | 220 | 构建、发布、代码生成等非校验脚本 |
+| `node scripts/verify-*.mjs` | 108 | 单点校验；门禁目标内部也是调它们 |
+| `node scripts/*.mjs` | 221 | 构建、发布、代码生成等非校验脚本 |
 
 <Callout type="info" title="先看依赖">
 `make` 目标大多有前置依赖（例如 `web-dev` 依赖 `profile-install`）。直接跑依赖链比手动按顺序敲命令安全。
@@ -94,7 +94,7 @@ description: "56 个 make 目标与 107 个校验脚本的完整清单，含依�
 
 ## 校验脚本
 
-`scripts/verify-*.mjs` 共 107 个（顶层 106 个，另有 1 个在子目录），按文件名第二段分成 25 个家族。每个脚本的具体用途写在文件头注释里。
+`scripts/verify-*.mjs` 共 108 个（顶层 107 个，另有 1 个在子目录），按文件名第二段分成 26 个家族。每个脚本的具体用途写在文件头注释里。
 
 | 家族 | 条数 | 脚本 | 验收什么 |
 | --- | --- | --- | --- |
@@ -110,6 +110,7 @@ description: "56 个 make 目标与 107 个校验脚本的完整清单，含依�
 | `agentengine` | 1 | `verify-agentengine-responses.mjs` | AgentEngine 控制面对接 |
 | `bundle` | 1 | `verify-bundle-host.mjs` | 可移植运行包 |
 | `client` | 1 | `verify-client-modules.mjs` | 客户端构建与模块图 |
+| `cloud` | 1 | `verify-cloud-session-recovery.mjs` | 云端会话恢复与流式回复 |
 | `container` | 1 | `verify-container-bundle.mjs` | 容器部署环境 |
 | `deployed` | 1 | `verify-deployed-bundle.mjs` | 已部署运行时 |
 | `host` | 1 | `verify-host-dependency-lifecycle.mjs` | Host 路由与分发 |
@@ -130,7 +131,7 @@ description: "56 个 make 目标与 107 个校验脚本的完整清单，含依�
 | --- | --- | --- |
 | make 目标 | `56` | 新增即更新本页，否则 `--check` 失败 |
 | 默认目标 | `check` | `make` 不带参数时执行 |
-| 校验脚本 | `107` | 门禁目标复用它们 |
+| 校验脚本 | `108` | 门禁目标复用它们 |
 | 排除目标 | `2` | 面向 Intel Mac 的遗留目标，不对外发布 |
 
 ## 开发者入口

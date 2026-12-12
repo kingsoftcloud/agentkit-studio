@@ -34,7 +34,7 @@ description: "230 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:93` | 到设置里补该模型 profile 的 API Key |
 | `MODEL_NOT_FOUND` | `src/model-service.mjs:81` | 刷新模型目录；自建端点检查 `OPENAI_BASE_URL` |
 | `MODEL_URL_INVALID` | `src/model-service.mjs:41` | 端点必须是 `http(s)://` 绝对地址 |
-| `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:467` | 先配置云端凭证与控制面地址 |
+| `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:468` | 先配置云端凭证与控制面地址 |
 | `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:207` | 该执行模式被策略拒绝，改申请更低档 |
 | `MCP_NOT_FOUND` | `src/mcp-probes.mjs:21` | 确认 MCP Server 仍在资源列表里 |
 | `MCP_CONFIGURATION_REQUIRED` | `src/template-resource-library.mjs:39` | 补齐 MCP 连接配置（命令或 URL） |
@@ -67,7 +67,7 @@ description: "230 个错误码：Top 30 给「错误码 → 用户动作」，�
 | 命名空间 | 条数 | 含义 | 排查入口 |
 | --- | --- | --- | --- |
 | `STUDIO` | 23 | Studio 宿主与路由。 | `src/agent-preset-admission.mjs:158` |
-| `CLOUD` | 21 | 云端执行模式与流式响应。 | `src/cloud-chat-contract.mjs:14` |
+| `CLOUD` | 21 | 云端执行模式与流式响应。 | `src/cloud-chat-contract.mjs:17` |
 | `OTHER` | 18 | 未归入命名空间的独立错误码。 | `src/cloud-headers.mjs:26` |
 | `MODEL` | 13 | 模型目录、端点与凭证。 | `src/model-endpoint.mjs:26` |
 | `CODEX` | 11 | Codex App Server 与插件市场。 | `src/client/dsh/codex-tool.mjs:37` |

@@ -352,3 +352,74 @@ test('cloud platform memory binding writes without a local memory projection', a
   })) {}
   assert.deepEqual(written?.map(item => item.content), ['请记住我喜欢简洁回答', '已记住']);
 });
+
+test('a completed cloud turn stops reading immediately and cannot replay trailing frames', async () => {
+  const events = [
+    { type: 'response.output_text.delta', delta: '最终答复' },
+    { type: 'response.completed', response: { id: 'first' } },
+    { type: 'response.output_text.delta', delta: '最终答复' },
+    { type: 'response.completed', response: { id: 'second' } },
+  ];
+  const observed = [];
+  const body = new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join('')).body;
+  const frames = await Array.fromAsync(cloudFrames(body, undefined, { onEvent(event) { observed.push(event.type); } }));
+  assert.equal(frames.filter(frame => frame.type === 'text-delta').map(frame => frame.text).join(''), '最终答复');
+  assert.deepEqual(observed, ['response.output_text.delta', 'response.completed']);
+});
+
+test('a replayed numbered delta appears once without collapsing two intentional equal chunks', async () => {
+  const text = { type: 'response.output_text.delta', item_id: 'one', content_index: 0, delta: '好' };
+  const events = [4, 5, 4, 5].map(sequence_number => ({ ...text, sequence_number }));
+  const chunks = await project([...events, { type: 'response.output_text.done', item_id: 'one', text: '好好' },
+    { type: 'response.completed' }]);
+  assert.equal(chunks.filter(frame => frame.type === 'text-delta').map(frame => frame.text).join(''), '好好');
+  await assert.rejects(() => project([events[0], { ...events[0], delta: '变更' }, { type: 'response.completed' }]),
+    { code: 'CLOUD_STREAM_ITEM_CHANGED' });
+});
+
+test('output index and item id can identify the same part across a reconnect', async () => {
+  for (const first of [{ output_index: 0 }, { item_id: 'one' }]) {
+    const chunks = await project([
+      { type: 'response.output_text.delta', ...first, delta: '第一段' },
+      { type: 'response.output_text.done', output_index: 0, item_id: 'one', text: '第一段' },
+      { type: 'response.output_text.done', output_index: 0, text: '第一段' },
+      { type: 'response.output_text.done', item_id: 'one', text: '第一段' },
+      { type: 'response.completed' },
+    ]);
+    assert.deepEqual(chunks.filter(chunk => chunk.type === 'block-end').map(chunk => chunk.block.text), ['第一段']);
+  }
+});
+
+test('a snapshot-only legacy completion restores one answer without echoing prior deltas', async () => {
+  const terminal = { type: 'response.completed', response: { output_text: '最终内容' } };
+  for (const events of [[terminal], [{ type: 'response.output_text.delta', delta: '最终内容' }, terminal]]) {
+    const chunks = await project(events);
+    assert.equal(chunks.filter(frame => frame.type === 'text-delta').map(frame => frame.text).join(''), '最终内容');
+  }
+});
+
+test('managed cloud stream enforces explicit ownership even without a trace observer', async () => {
+  const sessionId = 'session-a', agentId = 'ar-managed-a';
+  const release = bindDshAgentRoute(sessionId, { agentId, runtime: 'ksxc', source: 'agentengine-managed-runtime' });
+  try {
+    for (const conflicting of [
+      { type: 'response.created', response: { session_id: 'session-b' } },
+      { type: 'response.created', response: { session_id: sessionId, metadata: { agentengine: { invocation_id: 'previous' } } } },
+      { type: 'response.output_text.delta', metadata: { agentengine: { invocation_id: 'previous' } }, delta: 'other' },
+      { type: 'response.in_progress', response: { id: 'resp-b', session_id: sessionId } },
+      { type: 'response.output_text.delta', response_id: 'resp-b', delta: 'other' },
+      { type: 'response.output_text.delta', session_id: 'session-b', delta: 'other' },
+      { type: 'response.completed', response: { id: 'resp-a', metadata: { agentkit: { agentId: 'ar-managed-b' } } } },
+    ]) {
+      const events = [{ type: 'response.created', response: { id: 'resp-a', session_id: sessionId } },
+        conflicting, { type: 'response.completed' }];
+      const adapter = createDshRuntimeAdapter({ cloudClient: { streamAction: async () =>
+        new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join('')) } });
+      const seen = [];
+      await assert.rejects(async () => {
+        for await (const chunk of adapter.stream({ sessionId, messages: [{ role: 'user', content: '继续' }] })) seen.push(chunk);
+      }, { code: 'CLOUD_CHAT_ROUTE_UNAVAILABLE' });
+      assert.deepEqual(seen, []);
+    }
+  } finally { release(); }
+});

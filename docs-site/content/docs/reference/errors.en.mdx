@@ -34,7 +34,7 @@ Ordered by how soon a user hits them. Every action is directly executable withou
 | `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:93` | Add the API Key for that model profile in settings |
 | `MODEL_NOT_FOUND` | `src/model-service.mjs:81` | Refresh the model catalog; for a custom endpoint check `OPENAI_BASE_URL` |
 | `MODEL_URL_INVALID` | `src/model-service.mjs:41` | The endpoint must be an absolute `http(s)://` URL |
-| `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:467` | Configure cloud credentials and the control plane endpoint first |
+| `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:468` | Configure cloud credentials and the control plane endpoint first |
 | `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:207` | The policy denied this execution mode; request a lower tier |
 | `MCP_NOT_FOUND` | `src/mcp-probes.mjs:21` | Confirm the MCP server still exists in the resource list |
 | `MCP_CONFIGURATION_REQUIRED` | `src/template-resource-library.mjs:39` | Complete the MCP connection config (command or URL) |
@@ -67,7 +67,7 @@ The remaining 203 codes are grouped by namespace, with meaning and the first tri
 | Namespace | Size | Meaning | Triage entry |
 | --- | --- | --- | --- |
 | `STUDIO` | 23 | Studio host and routing. | `src/agent-preset-admission.mjs:158` |
-| `CLOUD` | 21 | Cloud execution modes and streaming responses. | `src/cloud-chat-contract.mjs:14` |
+| `CLOUD` | 21 | Cloud execution modes and streaming responses. | `src/cloud-chat-contract.mjs:17` |
 | `OTHER` | 18 | Standalone codes without a namespace prefix. | `src/cloud-headers.mjs:26` |
 | `MODEL` | 13 | Model catalog, endpoints and credentials. | `src/model-endpoint.mjs:26` |
 | `CODEX` | 11 | Codex App Server and plugin market. | `src/client/dsh/codex-tool.mjs:37` |
