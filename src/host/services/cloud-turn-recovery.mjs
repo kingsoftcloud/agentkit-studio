@@ -1,11 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { cloudChatError, cloudRouteUnavailable, traceIdentifier } from '../../cloud-chat-contract.mjs';
+import { MANAGED_APPROVAL_MODES } from '../../managed-runtime-approval.mjs';
 import { readCloudTurnHistory } from './cloud-observability.mjs';
 
 const stale = () => cloudChatError('CLOUD_INTERACTION_STALE', '交互已变化或不属于当前会话，请重新核对。', 'routing');
 const uncertain = () => cloudChatError('CLOUD_INTERACTION_UNCONFIRMED', '未能核实提交结果，请刷新任务状态，勿重复提交。', 'dispatch');
 const text = (value, max) => typeof value === 'string' && value.trim() && value.length <= max ? value : undefined;
 const interactive = info => info?.Capabilities?.InteractionV1 === true || info?.Capabilities?.interaction_v1?.enabled === true;
+
+// Opt in only when this caller can both receive and resolve the advertised
+// default. A question-only or legacy service keeps its original request.
+export function cloudApprovalMode(info) {
+  const policy = info?.Capabilities?.ApprovalPolicy;
+  if (interactive(info) && info.Capabilities.Approval === true && policy?.RuntimeOverride === true
+    && MANAGED_APPROVAL_MODES.includes(policy.DefaultMode) && Array.isArray(policy.Modes)
+    && policy.Modes.includes(policy.DefaultMode)) return policy.DefaultMode;
+}
 
 function questionsOf(items) {
   if (!Array.isArray(items) || !items.length || items.length > 10) return;
@@ -41,7 +51,7 @@ function answerFor(card, payload) {
 
 // The stream, not a browser tab, owns each available interaction. Only the
 // live Host holds the scope and the write authority. Do not persist card data.
-export function createCloudExchange({ sessionId, agentId, invocationId, scope, scopeDigest }) {
+export function createCloudExchange({ sessionId, agentId, invocationId, scope, scopeDigest, approvalMode }) {
   const pending = new Map(), closed = new Set();
   let ended = false, runId, confirmed = false;
   const authorized = info => scope && info?.AuthorizationScopeKey === scope && info.Agent?.AgentId === agentId;
@@ -118,7 +128,7 @@ export function createCloudExchange({ sessionId, agentId, invocationId, scope, s
     }
   }
 
-  return { observe, snapshot, submit,
+  return { observe, snapshot, submit, approvalMode,
     close() { ended = true; pending.clear(); },
     provenance() { return { cloudSessionId: sessionId, cloudInvocationId: invocationId,
       ...(scopeDigest ? { cloudScopeDigest: scopeDigest } : {}),

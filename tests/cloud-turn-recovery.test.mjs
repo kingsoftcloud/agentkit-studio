@@ -25,7 +25,7 @@ const input = { sessionId, model: 'configured', provider: 'desktop',
 
 // Wire the Studio turn boundary, stream adapter and control routes to the same
 // Responses producer and interaction registry used by the managed Host.
-async function fixture(t, { signed = false } = {}) {
+async function fixture(t, { signed = false, policy = { Modes: ['ask', 'risk'], DefaultMode: 'risk', RuntimeOverride: true } } = {}) {
   const bridge = createRuntimeBridge(), registry = createManagedApprovalRegistry();
   const session = { id: sessionId, header: { agentPreset: presetId }, append() {} };
   const agent = { session, ctx: {} }, controller = new AbortController();
@@ -37,7 +37,7 @@ async function fixture(t, { signed = false } = {}) {
   const cloudAgentIdForSession = id => id === sessionId ? agentId : null;
   const turnObservation = createDshTurnObservation({ observability, cloudAgentIdForSession });
   const info = { Agent: { AgentId: agentId }, AuthorizationScopeKey: 'caller-a', Stream: true,
-    ApiFormats: ['responses'], Modules: ['Chat'], Capabilities: { InteractionV1: true, Approval: true } };
+    ApiFormats: ['responses'], Modules: ['Chat'], Capabilities: { InteractionV1: true, Approval: true, ApprovalPolicy: policy } };
   let stream, invocationId;
   const server = {
     async action(name, args) {
@@ -62,6 +62,7 @@ async function fixture(t, { signed = false } = {}) {
     async streamAction(name, args) {
       actions.push(name);
       assert.equal(args.SessionId, wireSessionId);
+      server.request = args;
       invocationId = args.InvocationId;
       return new Response(new ReadableStream({ start(value) { stream = value; } }), { headers: { 'content-type': 'text/event-stream' } });
     },
@@ -80,7 +81,7 @@ async function fixture(t, { signed = false } = {}) {
     registry: () => ({ resolve: async id => ({ id }), composedPreset: () => presetId,
       pluginsFor: async () => [{ id: 'studio-runtime', name: '@kingsoftcloud/agentkit-studio/dsh-runtime-plugin', config: route }] }),
     sessions: () => new Map([[sessionId, session]]), agents: () => new Map([[sessionId, agent]]), compatible() {},
-    serverClient: async () => server, deploymentAgents, turnObservation,
+    serverClient: async () => { server.onClient?.(); return server; }, deploymentAgents, turnObservation,
   });
   const handle = createAgentRoutes({ cloudChat, serverClientPromise: Promise.resolve(server) });
   const request = (op, payload = {}) => handle('agents/cloud-chat-' + op, { sessionId, ...payload }, new AbortController().signal);
@@ -105,7 +106,8 @@ async function fixture(t, { signed = false } = {}) {
   const writer = createRuntimeResponsesStream({ publicSessionId: wireSessionId, runId, responseId, metadata: { agentkit: identity } },
     (_, frame) => emit(frame));
   writer.start();
-  const run = registry.begin({ sessionId: wireSessionId, nativeSessionId: 'native-a', runId, mode: 'ask',
+  const run = registry.begin({ sessionId: wireSessionId, nativeSessionId: 'native-a', runId,
+    mode: server.request.Metadata?.agentengine?.tool_approval_mode ?? 'question-only',
     publish: item => item.type === 'mcp_user_question' ? writer.question(item) : writer.approval(item),
     publishDone: (id, decision, revision, detail) => detail.kind === 'question'
       ? writer.questionSettled(id, detail.answers, revision) : writer.approvalSettled(id, decision, revision) });
@@ -119,8 +121,43 @@ async function fixture(t, { signed = false } = {}) {
     return frames;
   };
   const ask = request => registry.request({ sessionId: wireSessionId, toolName: 'read_file', reason: '读取所选文档', ...request });
-  return { read, submit, info, server, ask, actions, writes, finish, traceRows, send, emit, invocationId, wireSessionId };
+  return { read, submit, info, server, ask, actions, writes, finish, traceRows, send, emit, invocationId, wireSessionId, session, event };
 }
+
+test('managed chat requests only the verified service default approval policy, including signed deployments', async t => {
+  for (const signed of [false, true]) {
+    const f = await fixture(t, { signed });
+    assert.equal(f.server.request.Metadata?.agentengine?.tool_approval_mode, 'risk');
+    await f.finish();
+  }
+  for (const policy of [null, { Modes: ['ask'], DefaultMode: 'risk', RuntimeOverride: true },
+    { Modes: ['ask'], DefaultMode: 'ask', RuntimeOverride: false }, { Modes: ['other'], DefaultMode: 'other', RuntimeOverride: true }]) {
+    const f = await fixture(t, { policy });
+    assert.equal(f.server.request.Metadata, undefined);
+    const response = f.ask({ kind: 'question', questions: [{ id: 'input', question: '项目名称' }] });
+    await tick();
+    const card = (await f.read()).value.recovery.pending[0];
+    assert.equal((await f.submit(card, 'submit', { answers: { input: 'A' } })).ok, true);
+    assert.deepEqual(await response, { answers: { input: 'A' } });
+    await f.finish();
+  }
+});
+
+test('a failed checkpoint prevents a real dispatch and discloses no storage details', async () => {
+  const session = { id: sessionId, append() {} };
+  const turnObservation = createDshTurnObservation({ cloudAgentIdForSession: () => agentId,
+    observability: { checkpointCloudTurn: async () => { throw Error('private path'); } } });
+  turnObservation.onSessionEvent(session, { type: 'turn/start', seq: 1, data: { turn: 1 } });
+  const route = { agentId, local: false, runtime: 'dsh-native', source: 'agentengine-managed-runtime' };
+  let attempts = 0;
+  const adapter = createDshRuntimeAdapter({ cloudClient: { streamAction: async () => { attempts++; } } });
+  await assert.rejects(() => Array.fromAsync(adapter.stream({ ...input, model: 'cloud:' + agentId,
+    studioTurn: turnObservation.forRequest(sessionId, route) })), error => {
+    assert.doesNotMatch(error.message, /private path/);
+    return error.code === 'CLOUD_TURN_CHECKPOINT_FAILED';
+  });
+  assert.equal(attempts, 0);
+});
 
 test('signed deployment binds local history, wire session and native approval to three distinct identities', async t => {
   const f = await fixture(t, { signed: true });
@@ -199,6 +236,45 @@ test('a question is scoped to the verified caller and cannot turn into a tool ap
   assert.deepEqual(await outcome, { answers: { answer: '表格' } });
   await f.finish();
   assert.doesNotMatch(JSON.stringify(f.traceRows), /选择格式|表格/);
+});
+
+test('late admission cannot reveal or resolve a card after the active preset becomes local', async t => {
+  const f = await fixture(t);
+  f.ask();
+  await tick();
+  const card = (await f.read()).value.recovery.pending[0];
+  const change = () => { f.session.header.agentPreset = 'standard'; };
+  f.server.onClient = change;
+  const denied = await f.read();
+  assert.equal(denied.ok, false);
+  assert.doesNotMatch(JSON.stringify(denied), /读取所选文档/);
+  f.session.header.agentPreset = presetId;
+  let calls = 0;
+  f.server.onClient = () => { if (++calls === 2) change(); };
+  assert.equal((await f.submit(card)).ok, false);
+  assert.equal(f.writes.length, 0);
+});
+
+test('a slow cloud history answer cannot overwrite a newer turn that already started and ended', async t => {
+  const f = await fixture(t);
+  await f.finish(false);
+  f.server.events = [{ EventType: 'run_status', SessionId: sessionId, InvocationId: f.invocationId,
+    SeqId: 2, Metadata: { status: 'completed' } }];
+  f.server.messages = [{ Role: 'assistant', SessionId: sessionId, InvocationId: f.invocationId, SeqId: 1, Content: { text: '旧回复' } }];
+  const original = f.server.action, started = Promise.withResolvers(), release = Promise.withResolvers();
+  f.server.action = async (name, args) => {
+    if (name === 'ListSessionMessages') { started.resolve(); await release.promise; }
+    return original(name, args);
+  };
+  const old = f.read();
+  await started.promise;
+  f.event('turn/start', { turn: 2 }, 6);
+  f.event('turn/end', { turn: 2, reason: { kind: 'error' } }, 7);
+  release.resolve();
+  const snapshot = (await old).value.recovery;
+  assert.equal(snapshot.status, 'settling');
+  assert.equal(snapshot.answer, undefined);
+  assert.equal((await f.read()).value.recovery.status, 'failed');
 });
 
 test('a lost interaction receipt stays uncertain across clients and cannot be replayed', async t => {
@@ -282,7 +358,7 @@ test('a fresh Host can find an in-flight cloud submission and cannot reuse its a
   const second = await start(2);
   const cloud = { action: async () => { throw Error('unsupported'); } };
   const cold = create();
-  const read = info => cold.recover(sessionId, agentId, info, cloud, signal);
+  const read = info => cold.recover({ sessionId, agentId, info, server: cloud, signal });
   const status = await read(info);
   assert.equal(status.status, 'unconfirmed');
   assert.equal(status.invocationId, 'call-2');

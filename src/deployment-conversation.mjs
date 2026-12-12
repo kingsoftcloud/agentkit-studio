@@ -22,10 +22,10 @@ export function createDeploymentHarnessView({ agents, fetchImpl }) {
 export function createDeploymentConversation({ agents, fetchImpl = fetch, observability, permissionModeFor }) {
   return async function* stream(options) {
     const studioTurn = options.studioTurn;
-    let scope;
+    let bootstrap;
     const { agent, endpoint, token, capabilities, allowedPermissionModes = [], executionModeSwitching, managedIdentity, signedClient } =
       await (await agents()).connect(options.agentId, { conversation: true, signal: options.signal,
-        onVerified: info => { scope = info.AuthorizationScopeKey; } });
+        onVerified: info => { bootstrap = info; } });
     if ((options.cloudVersionId || 'initial') !== (agent.deployment.versionId || 'initial')) {
       throw portableError('DEPLOYMENT_SESSION_VERSION_CHANGED', '云端 Agent 已升级或回滚，请开启新会话使用当前版本；此会话历史仍保留');
     }
@@ -122,13 +122,16 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
     try {
       studioTurn?.stage('dispatch');
       if (signedClient) exchange = await studioTurn?.beginCloud?.({ agentId: options.agentId, wireSessionId: request.session_id,
-        invocationId: request.request_id, scope });
+        invocationId: request.request_id, bootstrap });
       options.signal?.throwIfAborted();
       response = signedClient
         ? await signedClient.streamAction('RunAgent', {
           AgentId: options.agentId, SessionId: request.session_id, InvocationId: request.request_id,
           ApiFormat: 'responses', Stream: true, Model: selected, ResponsesInput: request.input,
-          ...(permissionMode ? { Metadata: { agentengine: { permission_mode: permissionMode } } } : {}),
+          ...(permissionMode || exchange?.approvalMode ? { Metadata: { agentengine: {
+            ...(permissionMode ? { permission_mode: permissionMode } : {}),
+            ...(exchange?.approvalMode ? { tool_approval_mode: exchange.approvalMode } : {}),
+          } } } : {}),
         }, { signal: options.signal })
         : await fetchImpl(`${endpoint}/v1/responses`, { method: 'POST', headers, body: JSON.stringify(request), redirect: 'error', signal: options.signal });
       studioTurn?.request({ requestId: traceIdentifier(response.headers.get('x-request-id')) });

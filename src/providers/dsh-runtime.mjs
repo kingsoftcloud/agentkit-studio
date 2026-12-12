@@ -371,18 +371,52 @@ function localFrames(handler, payload, context) {
   return streamDshLocalResponse(handler, payload, context, record => parseLocalRecord(record, state));
 }
 
+const changedCloudItem = () => Object.assign(new Error('云端已接收的消息内容发生变化'), { code: 'CLOUD_STREAM_ITEM_CHANGED' });
+
+// The same Responses item may first arrive by output index, then by item ID.
+// Use an explicit pair to join them, never the visible text or arrival time.
+function cloudTextItems() {
+  const byId = new Map(), byIndex = new Map(), numbered = new Map();
+  let next = 0, highest = -1;
+  function identify(id, index) {
+    if (id == null && index == null) return;
+    const named = byId.get(id), indexed = byIndex.get(index);
+    const item = named || indexed || { key: next++ };
+    if (named && indexed && named !== indexed || id != null && item.id != null && item.id !== id
+      || index != null && item.index != null && item.index !== index) throw changedCloudItem();
+    if (id != null) { item.id = id; byId.set(id, item); }
+    if (index != null) { item.index = index; byIndex.set(index, item); }
+    return item.key;
+  }
+  function replay(sequence, key, text, replace) {
+    if (!Number.isSafeInteger(sequence) || sequence < 0) return false;
+    if (sequence <= highest) {
+      const prior = numbered.get(sequence);
+      if (!prior || prior.key !== key || prior.text !== text || prior.replace !== replace) throw changedCloudItem();
+      return true;
+    }
+    highest = sequence;
+    numbered.set(sequence, { key, text, replace });
+    // Bound the replay window. A deeper rewind cannot safely be appended.
+    if (numbered.size > 512) numbered.delete(numbered.keys().next().value);
+    return false;
+  }
+  return { identify, replay };
+}
+
 export async function* cloudFrames(body, signal, { onEvent, runtime } = {}) {
   const state = createChunkState();
-  const textItems = new Map();
+  const textItems = new Map(), items = cloudTextItems();
   let activeTextKey;
   const textFrames = (kind, event, snapshot = false, done = false) => {
-    const identity = event.item_id ?? event.output_index;
+    const identity = items.identify(event.item_id, event.output_index);
     const text = String((done ? event.text : event.delta) || '');
+    const key = JSON.stringify([kind, identity, event.content_index ?? event.summary_index ?? 0]);
+    if (!done && items.replay(event.sequence_number, key, text, snapshot)) return [];
     if (identity === undefined) return [
       ...(snapshot ? appendSnapshot(state, kind, text) : appendBlock(state, kind, text)),
       ...(done ? closeBlock(state, kind) : []),
     ];
-    const key = JSON.stringify([kind, identity, event.content_index ?? event.summary_index ?? 0]);
     const previous = textItems.get(key) || '';
     if (done && typeof event.text !== 'string') return activeTextKey === key ? closeBlock(state, kind) : [];
     if (snapshot && text === previous) {
@@ -390,13 +424,13 @@ export async function* cloudFrames(body, signal, { onEvent, runtime } = {}) {
     }
     const frames = [];
     if (snapshot && textItems.has(key) && activeTextKey !== key) {
-      throw Object.assign(new Error('云端已结束的消息内容发生变化'), { code: 'CLOUD_STREAM_ITEM_CHANGED' });
+      throw changedCloudItem();
     }
     if (snapshot && !text.startsWith(previous)) {
       // A correction can replace an open block, but a late snapshot must never
       // overwrite another item's block or append an already displayed answer.
       if (activeTextKey !== key || state.currentKind !== kind || state.currentText !== previous) {
-        throw Object.assign(new Error('云端已结束的消息内容发生变化'), { code: 'CLOUD_STREAM_ITEM_CHANGED' });
+        throw changedCloudItem();
       }
       frames.push(...appendSnapshot(state, kind, text));
     } else {
@@ -429,6 +463,8 @@ export async function* cloudFrames(body, signal, { onEvent, runtime } = {}) {
     if (/^response\.cancel(?:ed|led)$/i.test(type)) throw cloudCancelledError();
     if (/^response\.completed$/i.test(type)) {
       completed = true;
+      const finalText = event.response?.output_text ?? event.output_text;
+      if (typeof finalText === 'string' && !state.lastTextByKind.has('text')) yield* appendBlock(state, 'text', finalText);
       const usage = event.response?.usage || event.usage;
       if (usage && ['input_tokens', 'output_tokens'].every(key => Number.isSafeInteger(usage[key]) && usage[key] >= 0)) {
         yield { type: 'usage', usage: nativeCodexUsage({ inputTokens: usage.input_tokens, outputTokens: usage.output_tokens,
@@ -437,6 +473,9 @@ export async function* cloudFrames(body, signal, { onEvent, runtime } = {}) {
       break;
     }
     const item = event?.item || event?.output_item || event?.response?.output_item || event?.data?.item || {};
+    if (type === 'response.output_item.added' && ['message', 'reasoning'].includes(item.type)) {
+      items.identify(item.id, event.output_index);
+    }
     const callId = String(event?.call_id || event?.callId || item?.call_id || item?.callId || item?.id || '').trim();
     const toolName = String(event?.name || event?.tool_name || item?.name || item?.function?.name || item?.function?.function?.name || state.toolNames.get(callId) || '').trim();
     const itemType = String(item?.type || event?.tool_type || '').toLowerCase();
@@ -902,6 +941,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           Stream: true,
           ApiFormat: 'responses',
           InvocationId: invocationId,
+          ...(exchange?.approvalMode ? { Metadata: { agentengine: { tool_approval_mode: exchange.approvalMode } } } : {}),
           ...(businessUserId ? { UserId: businessUserId } : {}),
           ...(runtime === 'ksxc' && options.studioSelectedModel && ![MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL].includes(options.studioSelectedModel) && options.provider === 'agentkit-studio-cloud'
             ? { Model: options.studioSelectedModel } : {}),

@@ -1,8 +1,7 @@
 import { isDshModelFailureCode } from '../../model-failure.mjs';
-import { cloudTraceRunId, normalizeFailureStage, traceIdentifier } from '../../cloud-chat-contract.mjs';
+import { cloudTraceRunId, isActiveCloudTurn, normalizeFailureStage, traceIdentifier } from '../../cloud-chat-contract.mjs';
 
 const sessionIdentifier = value => typeof value === 'string' && /^[^\s\u0000-\u001f\u007f]{1,256}$/u.test(value);
-const active = new Set(['starting', 'started', 'running', 'in_progress', 'resuming', 'pending', 'queued', 'waiting', 'paused', 'awaiting_input', 'waiting_for_approval', 'waiting_for_input']);
 const terminal = new Set(['completed', 'succeeded', 'success', 'failed', 'error', 'interrupted', 'resume_failed', 'aborted', 'canceled', 'cancelled', 'timeout', 'timed_out']);
 const abnormal = new Set(['failed', 'error', 'interrupted', 'resume_failed', 'aborted', 'timeout', 'timed_out']);
 const eventTypes = ['run_status', 'tool_call', 'tool_result'];
@@ -40,7 +39,7 @@ function eventTime(value) {
 
 function runStatus(value) {
   const status = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  return active.has(status) || terminal.has(status) ? status : undefined;
+  return isActiveCloudTurn(status) || terminal.has(status) ? status : undefined;
 }
 
 function latestRun(session) {

@@ -1,4 +1,5 @@
 import { BRAND } from '../theme.mjs';
+import { isActiveCloudTurn } from '../../cloud-chat-contract.mjs';
 
 const states = {
   starting: '正在启动', started: '运行中', running: '运行中', in_progress: '运行中', resuming: '恢复中', settling: '正在同步',
@@ -8,22 +9,23 @@ const states = {
   canceled: '已取消', cancelled: '已取消', aborted: '已中止', interrupted: '已中断', failed: '运行失败',
   error: '运行失败', resume_failed: '恢复失败', timed_out: '已超时', timeout: '已超时',
 };
-const active = new Set(['starting', 'started', 'running', 'in_progress', 'resuming', 'settling', 'pending',
-  'queued', 'waiting', 'paused', 'waiting_for_approval', 'awaiting_input', 'waiting_for_input']);
 
 export function cloudTaskState(task) {
   if (!task) return null;
   const waiting = task.pending?.length > 0;
   const unknown = task.status === 'unconfirmed' || task.pending?.some(card => card.state === 'unconfirmed');
-  const running = active.has(task.status);
+  const running = isActiveCloudTurn(task.status) || task.status === 'settling';
+  const detachedInteraction = !waiting && ['waiting_for_approval', 'waiting_for_input', 'awaiting_input'].includes(task.status);
   const label = unknown ? '结果待核对' : states[task.status] || '状态未知';
   const block = unknown ? '请先核对云端结果，避免重复发送' : waiting ? '请先处理待办，再发送新消息'
+    : task.status === 'settling' ? '正在核对最新云端任务'
     : running && task.reconciled ? '上一轮云端任务尚未结束' : '';
   const hint = unknown ? '暂时无法确认云端是否已执行。请先刷新或查看云端记录，避免重复提交。'
     : waiting ? '请在这里处理当前任务。聊天输入框里的草稿会保留。'
+    : detachedInteraction ? '本机连接已中断，无法在这里处理待办。请回到原任务入口审批或回答，再刷新任务。'
     : running && task.reconciled ? '与本机的连接已中断，云端任务尚未结束。请等待结果，勿重新发送。'
     : running ? '云端正在处理这条消息，离开会话后可以回来查看进度。'
-    : task.reconciled ? '已从云端核对这次提交的结果。没有重新发送消息。' : '';
+    : task.reconciled ? '本机接收已中断。这里显示云端核对结果，原消息没有重发。' : '';
   return { label, block, hint, running, unknown };
 }
 
@@ -59,7 +61,6 @@ export function createAnswerDrafts(window) {
       persist();
     },
     remove(card) { if (drafts.delete(card.draftId)) persist(); },
-    clear() { drafts.clear(); persist(); },
   };
 }
 

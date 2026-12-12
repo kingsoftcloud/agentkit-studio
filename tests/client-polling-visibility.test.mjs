@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createChannelsPage } from '../src/client/pages/channels.mjs';
 import { createDeliveryPages } from '../src/client/pages/delivery.mjs';
 import { createCloudSessionStatus } from '../src/client/dsh/cloud-status.mjs';
-import { createAnswerDrafts } from '../src/client/dsh/cloud-task.mjs';
+import { cloudTaskState, createAnswerDrafts } from '../src/client/dsh/cloud-task.mjs';
 import { createObservabilityPage } from '../src/client/pages/observability.mjs';
 import { createResourceDialog } from '../src/client/components/resource-dialog.mjs';
 
@@ -320,6 +320,15 @@ test('cloud header isolates late session reads, holds unknown operations and rel
   assert.doesNotMatch(label(), /结果待核对|等待审批|云端不可用/);
 });
 
+test('an interrupted approval without a live interaction explains where to continue', () => {
+  for (const status of ['waiting_for_approval', 'waiting_for_input', 'awaiting_input']) {
+    const state = cloudTaskState({ status, reconciled: true });
+    assert.ok(state.block);
+    assert.equal(state.running, true);
+    assert.match(state.hint, /原任务入口/);
+  }
+});
+
 test('question drafts are tab-local, scoped to a live card, validated and disposable', () => {
   const data = new Map();
   const window = { sessionStorage: { getItem: k => data.get(k), setItem: (k, v) => data.set(k, v), removeItem: k => data.delete(k) } };
@@ -332,9 +341,6 @@ test('question drafts are tab-local, scoped to a live card, validated and dispos
   assert.deepEqual(reopened.read({ ...card, draftId: 'two' }), {});
   assert.deepEqual(reopened.read({ ...card, questions: [{ id: 'how', options: ['b'], multiSelect: true }] }), {});
   reopened.remove(card);
-  assert.equal(data.size, 0);
-  reopened.save(card, { constructor: 'clear' });
-  reopened.clear();
   assert.equal(data.size, 0);
   const isolated = createAnswerDrafts({ get sessionStorage() { throw Error('storage disabled'); } });
   isolated.save(card, { constructor: 'kept in memory' });
@@ -363,4 +369,28 @@ test('cloud receipt cannot skip the newest failed turn or apply a slow older pol
   reads[0]([{ ...row, agentId: 'ar-other' }, { ...row, status: 'failed', provenance: { actualLocation: 'none' } }, row]);
   await render();
   assert.doesNotMatch(JSON.stringify(runtime.tree()), /obsolete|最近一轮 · 云端响应已核验/);
+});
+
+test('a denied readiness check cannot read or display the prior account’s deployment evidence', async () => {
+  const runtime = createHookRuntime(), agentId = 'ar-recovery', sessionId = 'session-a';
+  const presetId = 'agentkit-studio-agent-ar-recovery-r1';
+  let reads = 0;
+  const hostRemote = {
+    agents: async () => ({ items: [{ metadata: { id: agentId }, source: 'agentengine-managed-runtime',
+      deployment: { model: 'private-model' } }] }),
+    cloudChatReadiness: async () => { throw Error('授权已失效'); },
+    traces: async () => {
+      reads++;
+      return { items: [{ agentId, sessionId, executionLocation: 'cloud', provenance: { responseId: 'old-id' } }] };
+    },
+  };
+  const Component = createCloudSessionStatus({ ui: { React: runtime.React, ResourceDialog: 'dialog', buttonStyle: () => ({}) },
+    document: {}, hostRemote, setInterval: () => 1, clearInterval() {} });
+  const props = { sessionId, useSessions: select => select({ byId: { [sessionId]: { projectionValues: { agentPreset: presetId } } } }) };
+  await runtime.settle(Component, props);
+  walk(runtime.tree()).find(node => node.type === 'button').props.onClick();
+  await runtime.settle(Component, props);
+  assert.equal(reads, 0);
+  assert.doesNotMatch(JSON.stringify(runtime.tree()), /old-id|private-model/);
+  assert.match(JSON.stringify(runtime.tree()), /授权已失效/);
 });

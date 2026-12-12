@@ -23,8 +23,9 @@ export function createCloudSessionStatus({
     const [connection, setConnection] = useState(0);
     const key = JSON.stringify([sessionId, presetId, connection]);
     const [record, setAgent] = useState(null), [dialog, setDialog] = useState(null);
+    const [expanded, setExpanded] = useState(null);
     const agent = record?.key === key ? record.agent : null, open = dialog === key;
-    const setOpen = value => setDialog(value ? key : null);
+    const setOpen = value => { setDialog(value ? key : null); if (!value) setExpanded(null); };
     const [receipt, setReceipt] = useState(null), [error, setError] = useState('');
     const [readiness, setReadiness] = useState(null), [retry, setRetry] = useState(0);
     const [acknowledged, setAcknowledged] = useState(null);
@@ -71,7 +72,8 @@ export function createCloudSessionStatus({
       const reset = () => {
         controller.abort();
         block(pending);
-        drafts.clear();
+        // A transport reset can reconnect to the very same Host. Hide the
+        // card now, but only an exact, re-authorized draftId can reload it.
         previous.current = null;
         setAcknowledged(null);
         setConnection(value => value + 1);
@@ -94,6 +96,8 @@ export function createCloudSessionStatus({
     }, [key, cloudAgentId, running, retry, composerBlocks, acknowledged]);
     const check = readiness?.key === key ? readiness : null;
     const task = check?.task, state = cloudTaskState(task);
+    const admitted = !cloudAgentId || !hostRemote.cloudChatReadiness || check?.ready === true;
+    const showReceipt = open && admitted && (!task || expanded === key);
     const stateChip = check?.error
       ? h('button', { type: 'button', style: buttonStyle(), title: check.error, onClick: () => setOpen(true) }, '云端不可用')
       : check?.pending ? h('span', { role: 'status' }, '正在检查云端执行权限')
@@ -123,7 +127,7 @@ export function createCloudSessionStatus({
       return () => { active = false; };
     }, [key]);
     useEffect(() => {
-      if (!open || !agent || !hostRemote.traces) return;
+      if (!showReceipt || !agent || !hostRemote.traces) return;
       const controller = new AbortController();
       const { signal } = controller;
       const agentId = agent.metadata.id;
@@ -147,11 +151,11 @@ export function createCloudSessionStatus({
       void load();
       const timer = setInterval(() => { if (!document?.hidden) void load(); }, 5000);
       return () => { controller.abort(); clearInterval(timer); };
-    }, [open, agent, sessionId]);
+    }, [showReceipt, agent, sessionId]);
     const managedRuntime = agent?.source === 'agentengine-managed-runtime' || agent?.managedRuntime === true;
     // Keep the historical source-omitted shape compatible with older local
     // deployment records, while admitting the explicit ManagedRuntime row.
-    if (!agent || (!managedRuntime && agent.source && agent.source !== 'studio-deployment') || !agent.deployment) {
+    if (!admitted || !agent || (!managedRuntime && agent.source && agent.source !== 'studio-deployment') || !agent.deployment) {
       return h(Fragment, null, stateChip, open && (readinessError || taskView || check?.pending)
         ? showDialog({ title: readinessError ? '云端对话不可用' : '云端任务', onClose: () => setOpen(false) },
           readinessError || taskView || '正在核对任务…')
@@ -174,13 +178,13 @@ export function createCloudSessionStatus({
     const title = managedRuntime ? '托管 Runtime 与执行凭据' : '云端 Agent 与执行凭据';
     const detail = managedRuntime ? 'AgentEngine ManagedRuntime 会话绑定' : '云端冻结版本会话绑定';
     return h(Fragment, null, stateChip || h('button', { type: 'button', onClick: () => setOpen(true), title: agent.metadata.id, style: { ...buttonStyle(), fontSize: '11px', padding: '4px 8px' } }, managedRuntime ? '云端 · 托管' : '云端 · ' + (deployment.environment === 'pre-online' ? '预发' : deployment.environment)),
-      open ? showDialog({ title: readinessError ? '云端对话不可用' : taskView ? '云端任务' : title,
+      open ? showDialog({ title: taskView ? '云端任务' : title,
         detail: taskView ? agent.metadata.name || agent.metadata.id : detail, onClose: () => setOpen(false), wide: !taskView },
-        readinessError || taskView || (check?.ready ? h('p', null, '云端会话已通过身份与可用性检查。') : null),
-        h(taskView ? 'details' : Fragment, null,
+        taskView || (check?.ready ? h('p', null, '云端会话已通过身份与可用性检查。') : null),
+        h(taskView ? 'details' : Fragment, taskView ? { onToggle: event => setExpanded(event.currentTarget.open ? key : null) } : null,
         taskView ? h('summary', { tabIndex: 0, style: { cursor: 'pointer', fontSize: 13, color: BRAND.inkMuted } }, '查看会话绑定与执行凭据') : null,
         h('dl', { style: { display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', gap: '10px 18px', overflowWrap: 'anywhere' } }, pairs.map(([key, value]) => h(Fragment, { key }, h('dt', null, key), h('dd', { style: { margin: 0 } }, value)))),
-        receipt && !running && !state?.running && (!task?.traceId || task.traceId === receipt.traceId) ? h('div', null, h('h4', null, '本机留存 · 云端响应已核验'), h('p', null, `${receipt.status} · ${receipt.provenance.model} · ${operationalDate(receipt.completedAt)}`),
+        showReceipt && receipt && !running && !state?.running && (!task?.traceId || task.traceId === receipt.traceId) ? h('div', null, h('h4', null, '本机留存 · 已核验响应来源'), h('p', null, `${receipt.status} · ${receipt.provenance.model} · ${operationalDate(receipt.completedAt)}`),
           h('p', { style: { overflowWrap: 'anywhere', fontSize: '12px' } }, `本轮版本：r${receipt.provenance.revision || '—'} · ${receipt.provenance.buildId}`),
           receipt.provenance.resourceBindings ? h('p', { style: { fontSize: '12px', overflowWrap: 'anywhere' } }, '本轮绑定：',
             [`MCP ${(receipt.provenance.resourceBindings.mcpServers || []).join('、') || '无'}`, `Skill ${(receipt.provenance.resourceBindings.skills || []).join('、') || '无'}`,

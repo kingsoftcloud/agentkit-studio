@@ -99,14 +99,22 @@ export function createCloudChatReadiness({ registry, sessions, sessionQuery, age
     let info, wireSessionId = sessionId;
     const admission = await check({ agentId, presetId, liveAgent: agents()?.get(sessionId), signal, restoreMissing: true,
       onVerified: (value, mapSession) => { info = value; if (mapSession) wireSessionId = mapSession(sessionId); } });
-    if (interaction) {
-      if (!turnObservation || !info || interaction.agentId !== agentId || interaction.presetId !== presetId
-        || !session || sessions()?.get(sessionId) !== session || presetFor(session) !== presetId) throw cloudRouteUnavailable();
-      return turnObservation.submit(sessionId, agentId, info, interaction, await serverClient(), signal, wireSessionId);
+    if (interaction && (!turnObservation || !info || interaction.agentId !== agentId || interaction.presetId !== presetId
+      || !session)) throw cloudRouteUnavailable();
+    const checkBinding = () => {
+      signal?.throwIfAborted();
+      const current = sessions()?.get(sessionId);
+      if (session && current !== session || current && presetFor(current) !== presetId) throw cloudRouteUnavailable();
+    };
+    if (interaction || recover && turnObservation && info) {
+      const binding = { sessionId, wireSessionId, agentId, info, signal, server: await serverClient() };
+      checkBinding();
+      if (interaction) return turnObservation.submit(binding, interaction);
+      const recovery = await turnObservation.recover(binding);
+      checkBinding();
+      return { ...admission, sessionId, recovery };
     }
-    if (!recover || !turnObservation || !info) return admission;
-    const recovery = await turnObservation.recover(sessionId, agentId, info, await serverClient(), signal, wireSessionId);
-    return { ...admission, sessionId, recovery };
+    return admission;
   }
 
   async function beforeStep({ agent, messages, signal }, next) {

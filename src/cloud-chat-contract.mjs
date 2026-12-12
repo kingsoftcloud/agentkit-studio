@@ -1,6 +1,9 @@
 export const TURN_EXECUTION_EVENT = 'agentkit/turn-execution';
 export const MANAGED_KSXC_MODEL = 'agentengine-ksxc-default';
 export const MANAGED_CLOUD_MODEL = 'agentengine-runtime-default';
+const active = new Set(['starting', 'started', 'running', 'in_progress', 'resuming', 'pending', 'queued', 'waiting',
+  'paused', 'awaiting_input', 'waiting_for_approval', 'waiting_for_input']);
+export const isActiveCloudTurn = status => active.has(status);
 
 export function cloudAgentIdFromSessionPreset(presetId) {
   if (typeof presetId !== 'string') return null;
@@ -23,6 +26,7 @@ export function cloudStreamGuard({ agentId, sessionId, invocationId }, mismatch 
     for (const part of [event, event?.response, event?.item]) {
       if (part?.session_id != null && part.session_id !== sessionId
         || part?.invocation_id != null && part.invocation_id !== invocationId
+        || part?.metadata?.agentengine?.invocation_id != null && part.metadata.agentengine.invocation_id !== invocationId
         || part?.metadata?.agentkit?.agentId != null && part.metadata.agentkit.agentId !== agentId) throw mismatch();
     }
     for (const id of [event?.response_id, event?.response?.id, event?.item?.response_id]) {
