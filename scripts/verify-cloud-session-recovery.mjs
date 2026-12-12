@@ -1,6 +1,6 @@
 /**
  * Run after building both Studio clients and the pinned, patched DSH Web Host.
- * AGENTKIT_DSH_ROOT=/path/to/dsh node scripts/verify-cloud-session-recovery.mjs [--headed]
+ * AGENTKIT_DSH_ROOT=/path/to/dsh node scripts/verify-cloud-session-recovery.mjs [--headed] [--completion]
  * This test kills only its own temporary Host to exercise a cold reopening.
  */
 import assert from 'node:assert/strict';
@@ -25,6 +25,31 @@ await writeFile(reportPath, JSON.stringify({ passed: false, stage: 'started' }) 
 const prompt = '请整理这份文档', draft = '这条是尚未发送的补充要求', answer = '已按要求整理好文档摘要。';
 const followup = '请核对文档标题', recoveredAnswer = '标题已核对，未发现遗漏。';
 const last = '请检查目录中的引用', lastAnswer = '目录与正文的引用一致。';
+const completionCases = process.argv.includes('--completion') ? [
+  'partial-flat', 'structured-only', 'flat-only', 'matching-delta', 'explicit-done', 'multiple-parts', 'conflict',
+].map((shape, index) => ({ shape, prompt: '请核对清单 ' + (index + 1), prefix: '已核对第 ' + (index + 1) + ' 份，',
+  suffix: '清单共 ' + (index + 12) + ' 项。' })) : [];
+const consistentAnswer = '已通过同轮历史核对最后一份清单。';
+
+function sendCompletion(res, sample, responseId) {
+  const { shape, prefix, suffix } = sample, text = prefix + suffix;
+  const emit = value => res.write('data: ' + JSON.stringify(value) + '\n\n');
+  const part = { item_id: 'm1', output_index: 0, content_index: 0, response_id: responseId };
+  const message = (id, ...parts) => ({ id, type: 'message', role: 'assistant', status: 'completed',
+    content: parts.map(value => ({ type: 'output_text', text: value })) });
+  if (!shape.endsWith('-only')) {
+    const delta = { type: 'response.output_text.delta', ...part, delta: shape === 'matching-delta' ? text : prefix,
+      sequence_number: 2 };
+    emit(delta);
+    if (shape === 'multiple-parts') emit(delta);
+  }
+  if (shape === 'explicit-done') emit({ type: 'response.output_text.done', ...part, text });
+  const snapshot = shape === 'structured-only' ? { output: [message('m1', text)] }
+    : shape === 'multiple-parts' ? { output: [message('m1', prefix, '清单'), message('m2', suffix.slice(2))], output_text: text }
+    : { output_text: shape === 'conflict' ? '不属于本次清单的答复' : text };
+  emit({ type: 'response.completed', response: { id: responseId, ...snapshot } });
+  res.end();
+}
 const scratch = await mkdtemp(join(tmpdir(), 'studio-recovery-'));
 const home = join(scratch, 'dsh'), agentHome = join(scratch, 'agentkit'), workspace = join(scratch, 'recovery-demo');
 const modules = join(home, 'profiles/web/node_modules/@kingsoftcloud');
@@ -67,9 +92,11 @@ const fixture = createServer(async (req, res) => {
   if (action === 'ListSessionMessages' && interrupted) {
     if (historyStatus !== 'completed') prematureReads++;
     if (Object.entries(cursor).some(([key, value]) => data[key] !== value)) { res.writeHead(409); res.end('{}'); return; }
+    const promptText = interrupted.Messages[0].content;
+    const text = promptText === last ? lastAnswer : promptText === followup ? recoveredAnswer : consistentAnswer;
     return reply({ ...cursor, SessionId: data.SessionId, DataSource: 'runtime',
       Messages: [{ SeqId: 3, SessionId: interrupted.SessionId, InvocationId: interrupted.InvocationId,
-        Role: 'assistant', Content: { text: interrupted.Messages[0].content === last ? lastAnswer : recoveredAnswer } },
+        Role: 'assistant', Content: { text } },
       { SeqId: 7, SessionId: interrupted.SessionId, InvocationId: 'other', Role: 'assistant', Content: { text: '另一轮回复' } }] });
   }
   if (action === 'CancelRun') { cancellations.push(data.InvocationId); return reply({ Cancelled: true }); }
@@ -82,11 +109,20 @@ const fixture = createServer(async (req, res) => {
     requests.push(data);
     const sessionId = data.SessionId;
     const id = randomUUID().replaceAll('-', ''), runId = 'run_' + id;
+    const responseId = 'resp_' + ['1'.repeat(32), id, '3'.repeat(32)].join('_');
     const writer = createRuntimeResponsesStream({ runId, publicSessionId: sessionId,
       metadata: { agentkit: { agentId }, agentengine: { invocation_id: data.InvocationId } },
-      responseId: 'resp_' + ['1'.repeat(32), id, '3'.repeat(32)].join('_') }, (type, frame) => res.write('event: ' + type + '\ndata: ' + JSON.stringify(frame) + '\n\n'));
+      responseId }, (type, frame) => res.write('event: ' + type + '\ndata: ' + JSON.stringify(frame) + '\n\n'));
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     writer.start();
+    const sample = completionCases.find(entry => entry.prompt === data.Messages?.[0]?.content);
+    if (sample) {
+      if (sample.shape === 'conflict') {
+        interrupted = data;
+        historyStatus = undefined;
+      }
+      return sendCompletion(res, sample, responseId);
+    }
     if (data.Messages?.[0]?.content === last) {
       interrupted = data;
       historyStatus = undefined;
@@ -335,6 +371,40 @@ try {
   assert.deepEqual(requests.map(row => row.Messages.map(message => message.content)), [[prompt], [followup], [last]]);
   assert.equal(new Set(requests.map(row => row.SessionId)).size, 1);
   assert.equal(new Set(requests.map(row => row.InvocationId)).size, 3);
+  if (completionCases.length) await button('关闭').click();
+  for (const [index, sample] of completionCases.entries()) {
+    await send(sample.prompt);
+    if (sample.shape === 'conflict') {
+      await button('云端 · 结果待核对').waitFor();
+      await page.reload();
+      await button('云端 · 结果待核对').click();
+      assert.equal(await editor.count(), 0);
+      assert.equal(await text('不属于本次清单的答复').count(), 0);
+      await shot('completion-conflict');
+      historyStatus = 'completed';
+      await button('刷新任务').click();
+      await text(consistentAnswer).waitFor();
+      assert.equal(await text(consistentAnswer).count(), 1);
+      assert.equal(await text('另一轮回复').count(), 0);
+      await shot('completion-reconciled');
+    } else {
+      const answer = sample.prefix + sample.suffix;
+      for (const view of ['live', 'reopened']) {
+        if (view === 'reopened') await page.reload();
+        await button('云端 · 已完成').waitFor();
+        await text(answer).first().waitFor();
+        assert.equal(await text(answer).count(), 1, sample.shape + ' ' + view);
+        assert.equal(await text(sample.prefix).count(), 0);
+        assert.equal(await text(sample.suffix).count(), 0);
+      }
+      await shot('completion-' + sample.shape);
+    }
+    assert.equal(requests.length, 4 + index);
+    assert.equal(requests.at(-1).Messages[0].content, sample.prompt);
+    assert.equal(requests.at(-1).SessionId, requests[0].SessionId);
+  }
+  assert.equal(new Set(requests.map(row => row.InvocationId)).size, requests.length);
+  assert.deepEqual(cancellations, []);
   assert.equal(decisions.length, 2);
   assert.equal(prematureReads, 0);
   assert.deepEqual(failures, []);
@@ -346,6 +416,7 @@ try {
       'conflicting-status-held', 'manual-unlock-without-replay', 'remote-still-running',
       'snapshot-bound-reconciliation', 'denied-and-rechecked', 'host-kill-and-cold-reopen',
       'same-session-distinct-invocations',
+      ...completionCases.map(sample => 'completion-' + sample.shape),
     ] };
   await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify(report));
