@@ -22,17 +22,35 @@ export function cloudRouteUnavailable() {
 // binding before a delta, tool call or approval can reach this conversation.
 export function cloudStreamGuard({ agentId, sessionId, invocationId }, mismatch = cloudRouteUnavailable) {
   let responseId;
+  const verifyResponse = id => {
+    if (id == null) return;
+    if (typeof id !== 'string' || !id || responseId && id !== responseId) throw mismatch();
+    responseId = id;
+  };
+  const verify = part => {
+    if (!part) return;
+    if (part.session_id != null && part.session_id !== sessionId
+      || part.invocation_id != null && part.invocation_id !== invocationId
+      || part.metadata?.agentengine?.invocation_id != null && part.metadata.agentengine.invocation_id !== invocationId
+      || part.metadata?.agentkit?.agentId != null && part.metadata.agentkit.agentId !== agentId) throw mismatch();
+    verifyResponse(part.response_id);
+  };
+  const verifyItem = item => {
+    verify(item);
+    if (item?.type === 'message' && Array.isArray(item.content)) item.content.forEach(verify);
+  };
   return event => {
-    for (const part of [event, event?.response, event?.item]) {
-      if (part?.session_id != null && part.session_id !== sessionId
-        || part?.invocation_id != null && part.invocation_id !== invocationId
-        || part?.metadata?.agentengine?.invocation_id != null && part.metadata.agentengine.invocation_id !== invocationId
-        || part?.metadata?.agentkit?.agentId != null && part.metadata.agentkit.agentId !== agentId) throw mismatch();
-    }
-    for (const id of [event?.response_id, event?.response?.id, event?.item?.response_id]) {
-      if (id == null) continue;
-      if (typeof id !== 'string' || !id || responseId && id !== responseId) throw mismatch();
-      responseId = id;
+    const type = event?.type || event?.event;
+    if (!event?.response && /^response\.(created|in_progress|completed)$/i.test(type)) verifyResponse(event.id);
+    verifyResponse(event?.response?.id);
+    verify(event);
+    verify(event?.response);
+    verify(event?.part);
+    verifyItem(event?.item);
+    // A tool result also has an output array. Its payload is opaque data.
+    if (/^response\.completed$/i.test(type)) {
+      if (Array.isArray(event.output)) event.output.forEach(verifyItem);
+      if (Array.isArray(event.response?.output)) event.response.output.forEach(verifyItem);
     }
   };
 }

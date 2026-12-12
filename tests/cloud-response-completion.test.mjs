@@ -104,3 +104,154 @@ test('an incomplete stream is not a successful completion, even after a full tex
   await assert.rejects(stream([first, done], frames), { code: 'CLOUD_STREAM_INCOMPLETE' });
   assert.equal(frames.some(frame => frame.type === 'finish'), false);
 });
+
+test('content and message done snapshots survive a bare terminal event without replaying earlier text', async () => {
+  const part = { type: 'response.content_part.done', item_id: 'm1', output_index: 0, content_index: 0,
+    part: { type: 'output_text', text: answer } };
+  const item = { type: 'response.output_item.done', output_index: 0, item: message('m1', answer) };
+  for (const events of [[part], [item], [first, part], [first, item], [first, done, part, item]]) {
+    await check([...events, complete({})], answer);
+  }
+  await check([part, { ...item, item: message('m1', answer, '后续') },
+    { ...item, output_index: 1, item: message('m2', '后续') }, complete({})], answer + '后续后续');
+});
+
+test('conflicting mirrors or a nonterminal status on response.completed keep the result uncertain', async () => {
+  for (const event of [
+    { ...structured, output: [message('m1', '另一段正文')] },
+    { ...structured, output: [message('m2', answer)] },
+    complete({ status: 'incomplete', output_text: answer }),
+    complete({ output: [{ ...message('m1', answer), status: 'incomplete' }] }),
+    complete({ output: [message('m1', { text: answer })] }),
+  ]) {
+    const frames = [];
+    await assert.rejects(stream([event], frames), { code: 'CLOUD_STREAM_ITEM_CHANGED' });
+    assert.deepEqual(frames, []);
+  }
+});
+
+test('nested text that explicitly belongs to a different session, invocation or response cannot reach the user', async () => {
+  for (const binding of [
+    { session_id: 'other-session' }, { metadata: { agentengine: { invocation_id: 'other-turn' } } },
+    { response_id: 'other-response' }, { metadata: { agentkit: { agentId: 'other-agent' } } },
+  ]) {
+    const item = message('m1', 'foreign');
+    const content = [{ ...item.content[0], ...binding }];
+    for (const event of [complete({ output: [{ ...item, ...binding }] }), complete({ output: [{ ...item, content }] }),
+      { type: 'response.content_part.done', item_id: item.id, part: content[0] },
+      { type: 'response.output_item.done', item: { ...item, content } }]) {
+      const frames = [];
+      await assert.rejects(stream([{ type: 'response.created', response: { id: 'r1' } }, event, complete({})], frames),
+        { code: 'CLOUD_CHAT_ROUTE_UNAVAILABLE' });
+      assert.deepEqual(frames, []);
+    }
+  }
+});
+
+test('bound memory uses committed text after a correction and never copies a conflicting reply', async () => {
+  const writes = [];
+  const agent = { metadata: { id: 'bound', local: false }, spec: { bindings: { plugins: [
+    { config: { binding: { resource: { kind: 'memory-instance', id: 'memory' } } } },
+  ] } } };
+  const turn = async events => {
+    const adapter = createDshRuntimeAdapter({
+      cloudClient: { streamAction: async () => ({ body: new Response(
+        events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join('')).body }) },
+      resourceAdapter: { searchMemory: async () => [], writeMemory: async (_id, _user, messages) => {
+        writes.push(messages.at(-1).content);
+        return { accepted: true };
+      } },
+    });
+    return Array.fromAsync(adapter.stream({ model: 'cloud:bound', sessionId: 's', agent,
+      messages: [{ role: 'user', content: '核对清单' }] }));
+  };
+  const frames = await turn([{ ...first, delta: '修订前' }, { ...first, delta: answer, replace: true }, flat]);
+  assert.equal(frames.find(frame => frame.type === 'block-end').block.text, answer);
+  await assert.rejects(turn([first, complete({ output_text: '不一致' })]), { code: 'CLOUD_STREAM_ITEM_CHANGED' });
+  assert.deepEqual(writes, [answer]);
+});
+
+test('a single legacy text stream can gain or omit its slot binding without echoing its prefix', async () => {
+  const anonymous = { type: first.type, delta: first.delta };
+  const unbound = { type: done.type, text: answer };
+  const item = { type: 'response.output_item.done', output_index: 0, item: message('m1', answer) };
+  for (const events of [
+    [anonymous, done, complete({})], [anonymous, item, structured], [first, unbound, done, structured],
+    [first, done, unbound, complete({})], [{ ...first, item_id: undefined }, { ...done, output_index: undefined }, structured],
+  ]) assert.equal((await check(events, answer)).length, 1);
+  await check([{ type: 'response.output_item.done', item: message(undefined, '好', '好') }, complete({})], '好好');
+});
+
+test('reasoning may split one logical output part across native blocks without duplicating text', async () => {
+  const reasoning = { type: 'response.reasoning_summary_text.delta', item_id: 'r', output_index: 1, delta: '思考' };
+  for (const suffix of [done, { ...first, delta: answer.slice(first.delta.length) }]) {
+    const blocks = await check([first, reasoning, suffix, structured], answer);
+    assert.equal(blocks.length, 2);
+  }
+  assert.equal((await check([first, { ...done, text: first.delta }, structured], answer)).length, 1);
+});
+
+test('closed parts cannot accept fresh deltas, ambiguous snapshots or unrelated replacement text', async () => {
+  for (const events of [
+    [done, first],
+    [first, { type: 'response.output_item.done', output_index: 0, item: message('m1', '矛盾版本') }],
+    [first, { type: 'response.content_part.done', item_id: 'm1', part: { type: 'output_text', text: '矛盾版本' } }],
+    [first, { ...first, item_id: 'm2', output_index: 1 }, { type: done.type, text: answer }],
+    [first, { ...first, item_id: 'm2', output_index: 1 }, first],
+  ]) {
+    const frames = [];
+    await assert.rejects(stream([...events, complete({})], frames), { code: 'CLOUD_STREAM_ITEM_CHANGED' });
+    assert.equal(frames.some(frame => frame.type === 'finish'), false);
+    assert.equal(frames.some(frame => frame.text === '矛盾版本'), false);
+  }
+});
+
+test('opaque tool results carry data, not conversation or response bindings', async () => {
+  await check([{ type: 'response.tool_result', output: [
+    { type: 'text', text: 'tool result', session_id: 'tool-specific', response_id: 'tool-specific' },
+  ] }, structured], answer);
+});
+
+test('conflicting part and message identifiers cannot attach content to a different output slot', async () => {
+  const item = { type: 'response.output_item.done', output_index: 0, item: message('m1', answer) };
+  const part = { type: 'response.content_part.done', item_id: 'm1', output_index: 0, content_index: 0 };
+  for (const conflicting of [
+    { ...item, item_id: 'm2' }, { ...item, item: { ...item.item, output_index: 2 } },
+    { ...part, part: { type: 'output_text', item_id: 'm2', text: answer } },
+    { ...part, part: { type: 'output_text', content_index: 1, text: answer } },
+  ]) {
+    const frames = [];
+    await assert.rejects(stream([conflicting, complete({})], frames), { code: 'CLOUD_STREAM_ITEM_CHANGED' });
+    assert.deepEqual(frames, []);
+  }
+});
+
+test('typed reasoning and tool argument deltas never leak into an assistant completion', async () => {
+  const frames = await stream([
+    { type: 'response.reasoning_text.delta', delta: 'internal thought' },
+    { type: 'response.function_call_arguments.delta', delta: '{"q":"internal query"}' },
+    structured,
+  ]);
+  assert.equal(frames.filter(frame => frame.type === 'text-delta').map(frame => frame.text).join(''), answer);
+});
+
+test('a top-level legacy lifecycle ID must agree with the original stream, including on reopen', async () => {
+  for (const start of [{ type: 'response.created', response: { id: 'r1' } }, { type: 'response.created', id: 'r1' }]) {
+    const frames = [];
+    await assert.rejects(stream([start, { type: 'response.completed', id: 'r2', output_text: answer }], frames),
+      { code: 'CLOUD_CHAT_ROUTE_UNAVAILABLE' });
+    assert.deepEqual(frames, []);
+    await check([start, { type: 'response.completed', id: 'r1', output: [message('m1', answer)] }], answer);
+  }
+});
+
+test('a failed or incomplete message cannot be silently reported as a successful empty reply', async () => {
+  for (const outcome of ['incomplete', 'failed']) {
+    const item = { type: 'response.output_item.done', output_index: 0, item: { ...message('m1', answer), status: outcome } };
+    const frames = [];
+    await assert.rejects(stream([first, item, complete({})], frames), { code: 'CLOUD_STREAM_ITEM_CHANGED' });
+    assert.equal(frames.some(frame => frame.type === 'finish'), false);
+    await assert.rejects(stream([first, item, { type: 'response.failed', error: { message: 'explicit error' } }]),
+      { code: 'CLOUD_RUN_FAILED' });
+  }
+});

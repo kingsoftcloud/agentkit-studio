@@ -42,9 +42,44 @@ export async function* readCloudEvents(body, signal) {
   }
 }
 
-export const changedCloudItem = () => Object.assign(new Error('云端已接收的消息内容发生变化'), { code: 'CLOUD_STREAM_ITEM_CHANGED' });
+export const changedCloudItem = () => Object.assign(new Error('云端回复与已接收的内容不一致，请核对本轮结果。'), { code: 'CLOUD_STREAM_ITEM_CHANGED' });
 
-export const cloudPartKey = (kind, item, part) => JSON.stringify([kind, item, part ?? 0]);
+const cloudPartKey = (kind, item, part) => JSON.stringify([kind, item, part ?? 0]);
+
+function binding(outer, inner) {
+  if (outer != null && inner != null && outer !== inner) throw changedCloudItem();
+  return outer ?? inner;
+}
+
+function messageParts(item) {
+  if (item?.type !== 'message' || item.role != null && item.role !== 'assistant') return [];
+  if (item.status != null && item.status !== 'completed' || !Array.isArray(item.content)) throw changedCloudItem();
+  const content = [];
+  for (const [position, part] of item.content.entries()) {
+    if (part?.type !== 'output_text') continue;
+    if (typeof part.text !== 'string') throw changedCloudItem();
+    binding(item.id, part.item_id);
+    binding(position, part.content_index);
+    content.push([position, part.text]);
+  }
+  return content;
+}
+
+// Some producers close only the content part or the output item and then
+// send a bare response.completed. Use the same slots as output_text.done.
+export function* cloudDoneParts(event) {
+  const type = event.type || event.event;
+  if (type === 'response.content_part.done' && event.part?.type === 'output_text') {
+    if (typeof event.part.text !== 'string') throw changedCloudItem();
+    yield { item_id: binding(event.item_id, event.part.item_id), output_index: binding(event.output_index, event.part.output_index),
+      content_index: binding(event.content_index, event.part.content_index), text: event.part.text };
+  } else if (type === 'response.output_item.done' && event.item?.content != null) {
+    for (const [position, text] of messageParts(event.item)) {
+      yield { item_id: binding(event.item_id, event.item.id), output_index: binding(event.output_index, event.item.output_index),
+        content_index: position, text };
+    }
+  }
+}
 
 // Managed responses can contain completed messages from earlier tool steps,
 // with output_text describing just the last attempt. Preserve message and
@@ -54,14 +89,7 @@ function assistantOutput(output, identify) {
   const messages = new Map(), parts = new Map(), starts = new Set();
   let body = '';
   for (const [index, item] of output.entries()) {
-    if (item?.type !== 'message' || item.role != null && item.role !== 'assistant') continue;
-    if (item.status != null && item.status !== 'completed' || !Array.isArray(item.content)) throw changedCloudItem();
-    const content = [];
-    for (const [position, part] of item.content.entries()) {
-      if (part?.type !== 'output_text') continue;
-      if (typeof part.text !== 'string') throw changedCloudItem();
-      content.push([position, part.text]);
-    }
+    const content = messageParts(item);
     if (!content.length) continue;
     const id = identify(item, index);
     const signature = JSON.stringify(content);
@@ -79,20 +107,24 @@ function assistantOutput(output, identify) {
   if (parts.size) return { body, parts, starts };
 }
 
-// The same Responses item may first arrive by output index, then by item ID.
-// Use an explicit pair to join them, never the visible text or arrival time.
+// Use explicit item IDs and output indices whenever present. Legacy streams
+// can omit a binding, but a snapshot must never guess between two candidates.
 export function cloudTextItems() {
   const byId = new Map(), byIndex = new Map(), numbered = new Map();
-  const delivered = [];
+  const sole = new Map(), parts = new Map(), delivered = [];
   let next = 0, highest = -1;
-  function identify(id, index) {
-    if (id == null && index == null) return;
+  function identify(id, index, kind = 'text', snapshot = false) {
+    const single = sole.get(kind);
+    if (id == null && index == null && single === null) throw changedCloudItem();
     const named = byId.get(id), indexed = byIndex.get(index);
-    const item = named || indexed || { key: next++ };
-    if (named && indexed && named !== indexed || id != null && item.id != null && item.id !== id
+    const implicit = single && (id == null && index == null || single.id == null && single.index == null
+      || snapshot && (id == null || single.id == null) && (index == null || single.index == null));
+    const item = named || indexed || (implicit ? single : { key: next++, kind });
+    if (item.kind !== kind || named && indexed && named !== indexed || id != null && item.id != null && item.id !== id
       || index != null && item.index != null && item.index !== index) throw changedCloudItem();
     if (id != null) { item.id = id; byId.set(id, item); }
     if (index != null) { item.index = index; byIndex.set(index, item); }
+    sole.set(kind, single === undefined || single === item ? item : null);
     return item.key;
   }
   function replay(sequence, key, text, replace) {
@@ -108,38 +140,64 @@ export function cloudTextItems() {
     if (numbered.size > 512) numbered.delete(numbered.keys().next().value);
     return false;
   }
-  // Track the authoritative native blocks, not just the last delta. A replace
-  // can update an open block without emitting any additional delta.
-  function remember(state, key) {
-    if (state.currentKind !== 'text') return;
-    const last = delivered.at(-1);
-    if (last?.index === state.currentIndex) last.text = state.currentText;
-    else delivered.push({ index: state.currentIndex, key, text: state.currentText });
+  // A reasoning block can interrupt one logical text part. Track the latter
+  // independently of how many native blocks the renderer has opened.
+  function update(kind, event, done) {
+    const value = done ? event.text : event.delta;
+    if (value == null) return;
+    if (typeof value !== 'string') throw changedCloudItem();
+    const snapshot = done || event.replace === true;
+    const identity = identify(event.item_id, event.output_index, kind, snapshot);
+    const key = cloudPartKey(kind, identity, event.content_index ?? event.summary_index);
+    if (!done && replay(event.sequence_number, key, value, snapshot)) return;
+    const part = parts.get(key) || { key, text: '' };
+    if (part.done && !done) throw changedCloudItem();
+    const previous = part.text;
+    if (done) part.done = true;
+    parts.set(key, part);
+    if (snapshot && value === previous || !snapshot && !value) return;
+    const replace = snapshot && !value.startsWith(previous);
+    if (replace && (event.replace !== true || !value)) throw changedCloudItem();
+    if (kind === 'text') {
+      if (!previous) delivered.push(part);
+      else if (delivered.at(-1) !== part) throw changedCloudItem();
+    }
+    part.text = snapshot ? value : previous + value;
+    return replace ? { key, previous, replacement: value } : { key, delta: snapshot ? value.slice(previous.length) : value };
   }
 
   function remainder(event) {
     const response = event.response;
+    if ([event.status, response?.status].some(status => status != null && status !== 'completed')) throw changedCloudItem();
     const flat = response?.output_text ?? event.output_text;
+    if (flat != null && typeof flat !== 'string') throw changedCloudItem();
     if (response?.output_text != null && event.output_text != null && response.output_text !== event.output_text) throw changedCloudItem();
     // A terminal array may omit incomplete tools. An explicit item ID keeps
     // its original output index even when array positions have shifted.
     const resolve = (item, index) => identify(item.id, item.output_index ?? byId.get(item.id)?.index ?? index);
     const snapshot = assistantOutput(response?.output ?? event.output, resolve);
-    if (snapshot && flat && (typeof flat !== 'string' || !snapshot.body.endsWith(flat)
+    if (response?.output != null && event.output != null) {
+      const mirror = assistantOutput(event.output, resolve);
+      if (snapshot?.parts.size !== mirror?.parts.size) throw changedCloudItem();
+      for (const [key, part] of mirror?.parts || []) {
+        const original = snapshot.parts.get(key);
+        if (original?.offset !== part.offset || original.text !== part.text) throw changedCloudItem();
+      }
+    }
+    if (snapshot && flat && (!snapshot.body.endsWith(flat)
       || !snapshot.starts.has(snapshot.body.length - flat.length))) throw changedCloudItem();
     const body = snapshot?.body ?? flat;
     if (body == null || body === '') return '';
-    if (typeof body !== 'string') throw changedCloudItem();
     let offset = 0;
-    for (const block of delivered) {
-      if (snapshot && block.key != null) {
-        const part = snapshot.parts.get(block.key);
-        if (part?.offset !== offset || !part.text.startsWith(block.text)) throw changedCloudItem();
+    for (const part of delivered) {
+      if (snapshot) {
+        const target = snapshot.parts.get(part.key);
+        if (target?.offset !== offset || !target.text.startsWith(part.text)) throw changedCloudItem();
       }
-      if (!body.startsWith(block.text, offset)) throw changedCloudItem();
-      offset += block.text.length;
+      if (!body.startsWith(part.text, offset)) throw changedCloudItem();
+      offset += part.text.length;
     }
     return body.slice(offset);
   }
-  return { identify, replay, remember, remainder };
+  return { identify, update, remainder };
 }
