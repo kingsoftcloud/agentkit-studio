@@ -421,9 +421,53 @@ test('recovered status and reply use the same runtime snapshot, even in a long s
   }
   f.server.messages = [message, { ...message, Content: { text: '冲突' } }];
   assert.equal((await read()).answer, undefined);
+  for (const conflict of [{ SeqId: 321 }, { InvocationId: 'other' }]) {
+    f.server.messages = [message, { ...message, ...conflict, Content: { text: '冲突' } }];
+    assert.equal((await read()).answer, undefined, 'a partial or conflicted reply must not look final');
+  }
   for (const mismatch of [{ Degraded: true }, { PersistenceDegraded: true }, { DataSource: 'control_fallback' },
     { AgentId: 'ar-foreign' }, { CursorCompatibleWithRuntime: false }]) {
     f.server.eventPage = { ...cursor, ...mismatch };
     assert.equal((await read()).status, 'unconfirmed');
   }
+});
+
+test('ambiguous run statuses never unlock a disconnected conversation or fetch a reply', async t => {
+  const f = await fixture(t);
+  await f.finish(false);
+  const cursor = { HistoryEpoch: 'epoch', SnapshotSeqId: 11 };
+  const completed = { EventType: 'run_status', SessionId: sessionId, InvocationId: f.invocationId,
+    SeqId: 10, Metadata: { status: 'completed' } };
+  const running = { ...completed, Metadata: { status: 'running' } };
+  const read = async (page, events) => {
+    f.server.eventPage = page;
+    f.server.events = events;
+    return (await f.read()).value.recovery;
+  };
+  for (const [page, events] of [
+    [{ SnapshotSeqId: 11 }, [completed]],
+    [{ HistoryEpoch: 'epoch' }, [completed]],
+    [cursor, [{ ...completed, SeqId: 12 }]],
+    [cursor, [running, completed]],
+    [cursor, [completed, { ...running, SeqId: 11, Metadata: { status: 'unsupported' } }]],
+    [cursor, [completed, { ...running, SeqId: 11, Metadata: { status: 'running', run_id: 'another' } }]],
+    [cursor, [{ ...completed, Content: { status: 'running' } }]],
+    [{}, [{ ...running, SeqId: undefined }, { ...completed, SeqId: undefined }]],
+  ]) {
+    assert.equal((await read(page, events)).status, 'unconfirmed', JSON.stringify([page, events]));
+  }
+  assert.equal(f.actions.includes('ListSessionMessages'), false);
+  assert.equal(f.actions.filter(name => name === 'RunAgent').length, 1);
+  // Earlier unrelated turns do not invalidate this one. Replays with the
+  // same status and position and older, timestamp-only histories still work.
+  const other = { ...completed, InvocationId: 'other', Metadata: { status: 'unsupported' } };
+  assert.equal((await read(cursor, [completed, completed, { ...running, SeqId: 9 }, other])).status, 'completed');
+  assert.equal((await read({}, [{ ...completed, SeqId: undefined }])).status, 'completed');
+  const legacy = [
+    { ...completed, SeqId: undefined, Timestamp: '2026-01-01T00:00:01Z' },
+    { ...running, SeqId: undefined, Timestamp: '2026-01-01T00:00:00Z' },
+  ];
+  assert.equal((await read({}, legacy)).status, 'completed');
+  legacy[1].Timestamp = legacy[0].Timestamp;
+  assert.equal((await read({}, legacy)).status, 'unconfirmed');
 });

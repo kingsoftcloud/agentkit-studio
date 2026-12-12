@@ -38,7 +38,7 @@ const agent = { AgentId: agentId, Name: name, Description: '整理文档，核�
 const requests = [], decisions = [], cancellations = [];
 const answerRelease = Promise.withResolvers();
 const cursor = { CursorSource: 'runtime', HistoryEpoch: 'demo-epoch', SnapshotSeqId: 10 };
-let interrupted, historyStatus, permit = true, delayCheck;
+let interrupted, historyStatus, permit = true, delayCheck, conflicts = 0, prematureReads = 0;
 const registry = createManagedApprovalRegistry();
 const fixture = createServer(async (req, res) => {
   let input = '';
@@ -57,10 +57,15 @@ const fixture = createServer(async (req, res) => {
   }
   if (action === 'GetAgentUiBootstrap' && !permit) { res.writeHead(403); res.end('{}'); return; }
   if (action === 'GetSession' && data.SessionId === interrupted?.SessionId) return reply({ Session: { SessionId: data.SessionId, AgentId: agentId } });
-  if (action === 'ListSessionEvents' && interrupted) return reply({ ...cursor, SessionId: data.SessionId, DataSource: 'runtime',
-    Events: historyStatus ? [{ EventType: 'run_status', SeqId: 4, SessionId: interrupted.SessionId,
-      InvocationId: interrupted.InvocationId, Metadata: { status: historyStatus } }] : [] });
+  if (action === 'ListSessionEvents' && interrupted) {
+    const statuses = historyStatus === 'conflict' ? ['running', 'completed'] : historyStatus ? [historyStatus] : [];
+    if (historyStatus === 'conflict') conflicts++;
+    return reply({ ...cursor, SessionId: data.SessionId, DataSource: 'runtime',
+      Events: statuses.map(status => ({ EventType: 'run_status', SeqId: 4, SessionId: interrupted.SessionId,
+        InvocationId: interrupted.InvocationId, Metadata: { status } })) });
+  }
   if (action === 'ListSessionMessages' && interrupted) {
+    if (historyStatus !== 'completed') prematureReads++;
     if (Object.entries(cursor).some(([key, value]) => data[key] !== value)) { res.writeHead(409); res.end('{}'); return; }
     return reply({ ...cursor, SessionId: data.SessionId, DataSource: 'runtime',
       Messages: [{ SeqId: 3, SessionId: interrupted.SessionId, InvocationId: interrupted.InvocationId,
@@ -89,6 +94,7 @@ const fixture = createServer(async (req, res) => {
     }
     if (data.Messages?.[0]?.content === followup) {
       interrupted = data;
+      historyStatus = 'conflict';
       res.end(); // loss after acceptance, before the terminal response
       return;
     }
@@ -271,6 +277,15 @@ try {
   await button('云端 · 结果待核对').click();
   await shot('04-unconfirmed');
   assert.equal(await editor.count(), 0);
+  assert.ok(conflicts > 0);
+  // A deliberate override permits a new message only in this view. It does
+  // not replay the old one or record a fabricated completion after reload.
+  await button('我已核对，允许发送新消息').click();
+  await editor.waitFor();
+  assert.equal(requests.length, 2);
+  await page.reload();
+  await button('云端 · 结果待核对').click();
+  assert.equal(await editor.count(), 0);
   assert.equal(requests.length, 2);
   historyStatus = 'running';
   await button('刷新任务').click();
@@ -321,13 +336,15 @@ try {
   assert.equal(new Set(requests.map(row => row.SessionId)).size, 1);
   assert.equal(new Set(requests.map(row => row.InvocationId)).size, 3);
   assert.equal(decisions.length, 2);
+  assert.equal(prematureReads, 0);
   assert.deepEqual(failures, []);
   const report = { host: 'real DSH Web', cloud: 'loopback managed fixture', passed: true,
     cloudTurns: requests.length, interactions: decisions.map(row => row.Action), cancellations: cancellations.length, checks: [
       'open-from-workbench', 'service-default-approval-mode', 'switch-away-and-reload', 'two-tabs-one-approval',
       'late-denial-after-local-switch', 'connection-reset', 'unsent-answer-after-reload', 'answer-question', 'lost-interaction-receipt',
       'one-reply', 'unsent-draft-after-switch-and-reload', 'disconnect-after-acceptance',
-      'remote-still-running', 'snapshot-bound-reconciliation', 'denied-and-rechecked', 'host-kill-and-cold-reopen',
+      'conflicting-status-held', 'manual-unlock-without-replay', 'remote-still-running',
+      'snapshot-bound-reconciliation', 'denied-and-rechecked', 'host-kill-and-cold-reopen',
       'same-session-distinct-invocations',
     ] };
   await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');

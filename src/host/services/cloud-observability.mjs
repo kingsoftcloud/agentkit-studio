@@ -115,6 +115,29 @@ function projectTurns(events) {
   return { items: items.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')), incomplete };
 }
 
+// Diagnostics can show a partial timeline. Re-enabling the composer instead
+// requires an unambiguous order and identity for this invocation's statuses.
+export function cloudInvocationStatus({ Events, SnapshotSeqId }, invocationId) {
+  const rows = Events.filter(row => row.EventType === 'run_status'
+    && (row.InvocationId === invocationId || row.Metadata?.run_id === invocationId));
+  if (!rows.length) return;
+  const legacy = SnapshotSeqId == null && rows.every(row => row.SeqId == null);
+  const statuses = new Map();
+  for (const row of rows) {
+    if ([row.InvocationId, row.Metadata?.run_id].some(id => id != null && id !== invocationId)) return;
+    const status = runStatus(row.Metadata?.status ?? row.Content?.status);
+    if (!status || row.Content?.status != null && runStatus(row.Content.status) !== status) return;
+    if (legacy && rows.length === 1) return status;
+    if (legacy && typeof row.Timestamp !== 'string') return;
+    const position = legacy ? Date.parse(row.Timestamp) : row.SeqId;
+    if (!Number.isSafeInteger(position)) return;
+    if (!legacy && (position < 1 || SnapshotSeqId != null && position > SnapshotSeqId)) return;
+    if (statuses.has(position) && statuses.get(position) !== status) return;
+    statuses.set(position, status);
+  }
+  return statuses.get(Math.max(...statuses.keys()));
+}
+
 // Host-only. The recovery reader needs the exact history window to fetch
 // messages. Neither raw events nor cursors are part of the diagnostics RPC.
 export async function readCloudTurnHistory(serverClientPromise, payload, signal) {
@@ -134,7 +157,7 @@ export async function readCloudTurnHistory(serverClientPromise, payload, signal)
   if (!Array.isArray(data?.Events) || data.Events.length > historyLimit) throw invalidResponse();
   const mismatched = row => row?.SessionId !== sessionId || row.AgentId != null && row.AgentId !== agentId;
   if (mismatched(data) || data.Events.some(mismatched)) throw scopeMismatch();
-  return { agentId, sessionId, data, ...projectTurns(data.Events) };
+  return { agentId, sessionId, data };
 }
 
 export function createCloudObservability({ serverClientPromise, diagnoseTurn, studioObservabilityPromise }) {
@@ -157,7 +180,8 @@ export function createCloudObservability({ serverClientPromise, diagnoseTurn, st
   }
 
   async function turns(payload, signal, includeLocal = true) {
-    const { agentId, sessionId, data, items, incomplete } = await readCloudTurnHistory(serverClientPromise, payload, signal);
+    const { agentId, sessionId, data } = await readCloudTurnHistory(serverClientPromise, payload, signal);
+    const { items, incomplete } = projectTurns(data.Events);
     const source = historySources.has(data.DataSource) ? data.DataSource : 'unknown';
     const observability = includeLocal && items.length && await studioObservabilityPromise;
     if (observability) {

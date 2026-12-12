@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { cloudChatError, cloudRouteUnavailable, traceIdentifier } from '../../cloud-chat-contract.mjs';
 import { MANAGED_APPROVAL_MODES } from '../../managed-runtime-approval.mjs';
-import { readCloudTurnHistory } from './cloud-observability.mjs';
+import { cloudInvocationStatus, readCloudTurnHistory } from './cloud-observability.mjs';
 
 const stale = () => cloudChatError('CLOUD_INTERACTION_STALE', '交互已变化或不属于当前会话，请重新核对。', 'routing');
 const uncertain = () => cloudChatError('CLOUD_INTERACTION_UNCONFIRMED', '未能核实提交结果，请刷新任务状态，勿重复提交。', 'dispatch');
@@ -156,27 +156,29 @@ export async function recoverCloudTrace(trace, server, signal, sessionId) {
   try {
     const report = await readCloudTurnHistory(server, { agentId, sessionId }, signal);
     if (!runtimePage(report.data, agentId, sessionId)) return unknown;
-    const turn = report.items.find(row => row.runId === invocationId);
-    if (!turn) return unknown;
-    const result = { ...unknown, status: turn.status, reconciled: true };
-    if (!['completed', 'succeeded', 'success'].includes(turn.status)) return result;
+    // Older services may omit both fields. A partial cursor cannot even
+    // confirm the terminal event, so do not release the send guard.
+    const { HistoryEpoch, SnapshotSeqId } = report.data;
+    const pinned = HistoryEpoch != null || SnapshotSeqId != null;
+    if (pinned && (!text(HistoryEpoch, 256) || !Number.isSafeInteger(SnapshotSeqId) || SnapshotSeqId < 0)) return unknown;
+    const status = cloudInvocationStatus(report.data, invocationId);
+    if (!status) return unknown;
+    const result = { ...unknown, status, reconciled: true };
+    if (!['completed', 'succeeded', 'success'].includes(status)) return result;
     try {
-      // Use the producer's exact window. An older service can omit both
-      // fields, but a partial cursor cannot identify a consistent snapshot.
-      const { HistoryEpoch, SnapshotSeqId } = report.data;
-      const pinned = HistoryEpoch != null || SnapshotSeqId != null;
-      if (pinned && (!text(HistoryEpoch, 256) || !Number.isSafeInteger(SnapshotSeqId) || SnapshotSeqId < 0)) return result;
       const { data } = await server.action('ListSessionMessages', { AgentId: agentId, SessionId: sessionId, Limit: 20,
         ...(pinned ? { HistoryEpoch, SnapshotSeqId, CursorSource: 'runtime' } : {}) }, { signal });
       signal?.throwIfAborted();
       if (!runtimePage(data, agentId, sessionId) || !Array.isArray(data.Messages)
         || pinned && (data.HistoryEpoch !== HistoryEpoch || data.SnapshotSeqId !== SnapshotSeqId)
         || data.Messages.some(message => message?.SessionId !== sessionId || message.AgentId != null && message.AgentId !== agentId)) return result;
-      const rows = data.Messages.filter(message => message.InvocationId === invocationId && message.Role === 'assistant'
-        && Number.isSafeInteger(message.SeqId) && message.SeqId > 0 && (!pinned || message.SeqId <= SnapshotSeqId))
-        .sort((a, b) => a.SeqId - b.SeqId);
-      if (rows.length > 1 && rows.at(-1).SeqId === rows.at(-2).SeqId) return result;
-      const answer = text(rows.at(-1)?.Content?.text, 32000);
+      // Dropping one invalid later reply would turn an intermediate message
+      // into the apparent final answer. Require one owner of the last slot.
+      const rows = data.Messages.filter(message => message.InvocationId === invocationId && message.Role === 'assistant');
+      if (!rows.length || rows.some(row => !Number.isSafeInteger(row.SeqId) || row.SeqId < 1 || pinned && row.SeqId > SnapshotSeqId)) return result;
+      const last = rows.reduce((a, b) => a.SeqId > b.SeqId ? a : b);
+      if (data.Messages.filter(row => row.SeqId === last.SeqId).length !== 1) return result;
+      const answer = text(last.Content?.text, 32000);
       if (answer) result.answer = answer;
     } catch { signal?.throwIfAborted(); }
     return result;
