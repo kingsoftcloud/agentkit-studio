@@ -25,7 +25,7 @@ const input = { sessionId, model: 'configured', provider: 'desktop',
 
 // Wire the Studio turn boundary, stream adapter and control routes to the same
 // Responses producer and interaction registry used by the managed Host.
-async function fixture(t, { signed = false, policy = { Modes: ['ask', 'risk'], DefaultMode: 'risk', RuntimeOverride: true } } = {}) {
+async function fixture(t, { signed = false, dispatchStatus, policy = { Modes: ['ask', 'risk'], DefaultMode: 'risk', RuntimeOverride: true } } = {}) {
   const bridge = createRuntimeBridge(), registry = createManagedApprovalRegistry();
   const session = { id: sessionId, header: { agentPreset: presetId }, append() {} };
   const agent = { session, ctx: {} }, controller = new AbortController();
@@ -64,6 +64,7 @@ async function fixture(t, { signed = false, policy = { Modes: ['ask', 'risk'], D
       assert.equal(args.SessionId, wireSessionId);
       server.request = args;
       invocationId = args.InvocationId;
+      if (dispatchStatus) throw Object.assign(Error('dispatch failed'), { code: 'SERVER_ACTION_FAILED', status: dispatchStatus });
       return new Response(new ReadableStream({ start(value) { stream = value; } }), { headers: { 'content-type': 'text/event-stream' } });
     },
   };
@@ -102,6 +103,13 @@ async function fixture(t, { signed = false, policy = { Modes: ['ask', 'risk'], D
   const result = send().catch(error => error);
   await tick();
   assert.equal(actions.filter(name => name === 'RunAgent').length, 1);
+  if (dispatchStatus) {
+    assert.equal((await result).status, dispatchStatus);
+    event('turn/end', { turn: 1, reason: { kind: 'error' } }, 4);
+    await turnObservation.flush();
+    t.after(async () => { registry.dispose(); await bridge.close(); });
+    return { read, actions };
+  }
   const emit = frame => stream.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(frame) + '\n\n'));
   const writer = createRuntimeResponsesStream({ publicSessionId: wireSessionId, runId, responseId, metadata: { agentkit: identity } },
     (_, frame) => emit(frame));
@@ -123,6 +131,23 @@ async function fixture(t, { signed = false, policy = { Modes: ['ask', 'risk'], D
   const ask = request => registry.request({ sessionId: wireSessionId, toolName: 'read_file', reason: '读取所选文档', ...request });
   return { read, submit, info, server, ask, actions, writes, finish, traceRows, send, emit, invocationId, wireSessionId, session, event };
 }
+
+test('an explicit permission denial did not dispatch, while conflicts and lost gateways stay unconfirmed', async t => {
+  for (const signed of [false, true]) for (const status of [401, 403, 409, 502]) {
+    const f = await fixture(t, { signed, dispatchStatus: status });
+    const recovery = (await f.read()).value.recovery;
+    if ([401, 403].includes(status)) {
+      assert.equal(recovery.status, 'failed');
+      assert.equal(recovery.failureStage, 'authorization');
+      assert.equal(f.actions.includes('GetSession'), false);
+    } else {
+      assert.equal(recovery.status, 'unconfirmed');
+      assert.equal(f.actions.includes('GetSession'), true);
+    }
+    assert.equal(f.actions.includes('CancelRun'), false);
+    assert.equal(f.actions.filter(action => action === 'RunAgent').length, 1);
+  }
+});
 
 test('managed chat requests only the verified service default approval policy, including signed deployments', async t => {
   for (const signed of [false, true]) {

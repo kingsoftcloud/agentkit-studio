@@ -16,16 +16,20 @@ export function cloudTaskState(task) {
   const unknown = task.status === 'unconfirmed' || task.pending?.some(card => card.state === 'unconfirmed');
   const running = isActiveCloudTurn(task.status) || task.status === 'settling';
   const detachedInteraction = !waiting && ['waiting_for_approval', 'waiting_for_input', 'awaiting_input'].includes(task.status);
-  const label = unknown ? '结果待核对' : states[task.status] || '状态未知';
+  const denied = task.status === 'failed' && task.failureStage === 'authorization';
+  const label = unknown ? '结果待核对' : denied ? '授权未通过' : states[task.status] || '状态未知';
   const block = unknown ? '请先核对云端结果，避免重复发送' : waiting ? '请先处理待办，再发送新消息'
     : task.status === 'settling' ? '正在核对最新云端任务'
     : running && task.reconciled ? '上一轮云端任务尚未结束' : '';
   const hint = unknown ? '暂时无法确认云端是否已执行。请先刷新或查看云端记录，避免重复提交。'
+    : denied ? '云端未授权这次请求。请先核对账号和权限，再发送新消息。'
     : waiting ? '请在这里处理当前任务。聊天输入框里的草稿会保留。'
     : detachedInteraction ? '本机连接已中断，无法在这里处理待办。请回到原任务入口审批或回答，再刷新任务。'
     : running && task.reconciled ? '与本机的连接已中断，云端任务尚未结束。请等待结果，勿重新发送。'
     : running ? '云端正在处理这条消息，离开会话后可以回来查看进度。'
-    : task.reconciled ? '本机接收已中断。这里显示云端核对结果，原消息没有重发。' : '';
+    : task.reconciled && !task.answer && ['completed', 'succeeded', 'success'].includes(task.status)
+      ? '云端已确认完成，暂时没有可核对的回复正文。可刷新任务或查看云端记录。'
+      : task.reconciled ? '本机接收已中断。这里显示云端核对结果，原消息没有重发。' : '';
   return { label, block, hint, running, unknown };
 }
 

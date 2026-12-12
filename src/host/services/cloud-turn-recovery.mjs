@@ -129,6 +129,7 @@ export function createCloudExchange({ sessionId, agentId, invocationId, scope, s
   }
 
   return { observe, snapshot, submit, approvalMode,
+    admissionDenied() { confirmed = true; },
     close() { ended = true; pending.clear(); },
     provenance() { return { cloudSessionId: sessionId, cloudInvocationId: invocationId,
       ...(scopeDigest ? { cloudScopeDigest: scopeDigest } : {}),
@@ -147,7 +148,8 @@ function runtimePage(data, agentId, sessionId) {
 export async function recoverCloudTrace(trace, server, signal, sessionId) {
   if (!trace) return null;
   const { agentId, provenance } = trace;
-  if (provenance?.cloudOutcome !== 'unconfirmed') return { status: trace.status, traceId: trace.traceId };
+  if (provenance?.cloudOutcome !== 'unconfirmed') return { status: trace.status, traceId: trace.traceId,
+    ...(trace.status === 'failed' && provenance?.failureStage === 'authorization' ? { failureStage: 'authorization' } : {}) };
   const invocationId = traceIdentifier(provenance.cloudInvocationId);
   const unknown = { status: 'unconfirmed', traceId: trace.traceId, invocationId };
   if (!invocationId || provenance.cloudSessionId !== sessionId) return unknown;

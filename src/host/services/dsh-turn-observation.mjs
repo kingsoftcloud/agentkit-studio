@@ -65,6 +65,11 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
   function fail(turn, error) {
     const status = Number(error?.status);
     const code = traceIdentifier(error?.code);
+    // A pre-stream 401/403 is a denial. A gateway failure or a conflict
+    // can mean the invocation is already running and still needs a lookup.
+    if (turn.stage === 'authorization' || turn.stage === 'dispatch' && [401, 403].includes(status)) {
+      turn.exchange?.admissionDenied();
+    }
     turn.code = code === 'CLOUD_RUN_FAILED' && turn.code ? turn.code : code || turn.code;
     turn.requestId = traceIdentifier(error?.requestId) || turn.requestId;
     turn.failureStage = normalizeFailureStage(error?.failureStage)

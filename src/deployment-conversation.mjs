@@ -52,7 +52,7 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
     const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'text/event-stream',
       ...(permissionMode ? { 'x-agentkit-permission-mode': permissionMode } : {}) };
     const ownView = capabilities?.includes('harness-task-view') === true;
-    let responseId, verified = false, response, complete = false, exchange, detached = false;
+    let responseId, verified = false, response, complete = false, exchange, dispatched = false, detached = false;
     const mismatch = () => portableError('DEPLOYMENT_RESPONSE_MISMATCH', '云端响应与当前 Agent 冻结版本不匹配');
     const verify = signedClient && cloudStreamGuard({ agentId: managedIdentity?.agentId || agent.deployment.agentId, sessionId: request.session_id,
       invocationId: request.request_id }, mismatch);
@@ -124,6 +124,7 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
       if (signedClient) exchange = await studioTurn?.beginCloud?.({ agentId: options.agentId, wireSessionId: request.session_id,
         invocationId: request.request_id, bootstrap });
       options.signal?.throwIfAborted();
+      dispatched = true;
       response = signedClient
         ? await signedClient.streamAction('RunAgent', {
           AgentId: options.agentId, SessionId: request.session_id, InvocationId: request.request_id,
@@ -151,7 +152,7 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
       throw portableError('DEPLOYMENT_CONNECTION_FAILED', '云端对话连接失败，请检查网络和运行状态');
     } finally {
       exchange?.close();
-      if (signedClient && !complete && !detached && (response || options.signal?.aborted)) {
+      if (signedClient && dispatched && !complete && !detached && (response || options.signal?.aborted)) {
         await signedClient.action('CancelRun', { AgentId: options.agentId, SessionId: request.session_id,
           InvocationId: request.request_id }, { signal: AbortSignal.timeout(5000) }).catch(() => {});
       }
