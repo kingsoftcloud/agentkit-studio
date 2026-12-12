@@ -352,3 +352,41 @@ test('cloud platform memory binding writes without a local memory projection', a
   })) {}
   assert.deepEqual(written?.map(item => item.content), ['请记住我喜欢简洁回答', '已记住']);
 });
+
+test('a completed cloud turn stops reading immediately and cannot replay trailing frames', async () => {
+  const events = [
+    { type: 'response.output_text.delta', delta: '最终答复' },
+    { type: 'response.completed', response: { id: 'first' } },
+    { type: 'response.output_text.delta', delta: '最终答复' },
+    { type: 'response.completed', response: { id: 'second' } },
+  ];
+  const observed = [];
+  const body = new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join('')).body;
+  const frames = await Array.fromAsync(cloudFrames(body, undefined, { onEvent(event) { observed.push(event.type); } }));
+  assert.equal(frames.filter(frame => frame.type === 'text-delta').map(frame => frame.text).join(''), '最终答复');
+  assert.deepEqual(observed, ['response.output_text.delta', 'response.completed']);
+});
+
+test('managed cloud stream enforces explicit ownership even without a trace observer', async () => {
+  const sessionId = 'session-a', agentId = 'ar-managed-a';
+  const release = bindDshAgentRoute(sessionId, { agentId, runtime: 'ksxc', source: 'agentengine-managed-runtime' });
+  try {
+    for (const conflicting of [
+      { type: 'response.created', response: { session_id: 'session-b' } },
+      { type: 'response.in_progress', response: { id: 'resp-b', session_id: sessionId } },
+      { type: 'response.output_text.delta', response_id: 'resp-b', delta: 'other' },
+      { type: 'response.output_text.delta', session_id: 'session-b', delta: 'other' },
+      { type: 'response.completed', response: { id: 'resp-a', metadata: { agentkit: { agentId: 'ar-managed-b' } } } },
+    ]) {
+      const events = [{ type: 'response.created', response: { id: 'resp-a', session_id: sessionId } },
+        conflicting, { type: 'response.completed' }];
+      const adapter = createDshRuntimeAdapter({ cloudClient: { streamAction: async () =>
+        new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join('')) } });
+      const seen = [];
+      await assert.rejects(async () => {
+        for await (const chunk of adapter.stream({ sessionId, messages: [{ role: 'user', content: '继续' }] })) seen.push(chunk);
+      }, { code: 'CLOUD_CHAT_ROUTE_UNAVAILABLE' });
+      assert.deepEqual(seen, []);
+    }
+  } finally { release(); }
+});

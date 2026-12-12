@@ -190,6 +190,9 @@ async function* parseSse(body, signal) {
     throw error;
   } finally {
     signal?.removeEventListener('abort', abort);
+    // A lifecycle terminal frame can precede the HTTP EOF by an arbitrary
+    // delay. Release the unread transport without issuing a remote CancelRun.
+    try { void reader.cancel().catch(() => {}); } catch {}
     try { reader.releaseLock?.(); } catch {}
   }
 }
@@ -431,7 +434,7 @@ export async function* cloudFrames(body, signal, { onEvent, runtime } = {}) {
         yield { type: 'usage', usage: nativeCodexUsage({ inputTokens: usage.input_tokens, outputTokens: usage.output_tokens,
           cachedInputTokens: usage.input_tokens_details?.cached_tokens || 0, reasoningTokens: usage.output_tokens_details?.reasoning_tokens }) };
       }
-      continue;
+      break;
     }
     const item = event?.item || event?.output_item || event?.response?.output_item || event?.data?.item || {};
     const callId = String(event?.call_id || event?.callId || item?.call_id || item?.callId || item?.id || '').trim();
@@ -904,12 +907,23 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
         streamOpened = true;
         studioTurn?.request({ requestId: upstream.headers?.get?.('x-request-id') });
         studioTurn?.stage('stream');
-        let assistantText = '';
+        let assistantText = '', responseId;
         const onEvent = event => {
           const type = event?.type || event?.event || '';
           const response = event?.response;
+          // An older stream may omit identity fields. Once present they
+          // must agree, even for deltas and requests without tracing.
+          if ([event?.session_id, response?.session_id, event?.item?.session_id].some(id => id != null && id !== sessionId)
+            || [event?.invocation_id, response?.invocation_id].some(id => id != null && id !== invocationId)
+            || [event?.metadata?.agentkit?.agentId, response?.metadata?.agentkit?.agentId].some(id => id != null && id !== agentId)) {
+            throw cloudRouteUnavailable();
+          }
+          for (const id of [event?.response_id, response?.id]) {
+            if (id == null) continue;
+            if (typeof id !== 'string' || !id || responseId && id !== responseId) throw cloudRouteUnavailable();
+            responseId = id;
+          }
           if (studioTurn && ['response.created', 'response.in_progress', 'response.completed'].includes(type) && traceIdentifier(response?.id)) {
-            if (typeof response.session_id === 'string' && response.session_id !== sessionId) throw cloudRouteUnavailable();
             studioTurn.cloud({ runId: invocationId, requestId: event.RequestId || event.request_id });
           }
           terminal ||= /^(?:response\.(?:completed|failed|error|incomplete|cancel(?:ed|led))|error)$/i.test(type);
