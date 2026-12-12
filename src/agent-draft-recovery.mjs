@@ -90,7 +90,7 @@ export const cloudDeclarationDraftId = (scope, cloudAgentId) =>
 export function importedCloudAgentId(metadata, scope) {
   const source = metadata?.restoreSource;
   if (!scope || source?.kind !== 'cloud-declaration' || !/^ar-(?!local-)[A-Za-z0-9-]+$/.test(source.cloudAgentId || '')) return null;
-  return metadata.id === cloudDeclarationDraftId(scope, source.cloudAgentId) ? source.cloudAgentId : null;
+  return [scope].flat().some(key => metadata.id === cloudDeclarationDraftId(key, source.cloudAgentId)) ? source.cloudAgentId : null;
 }
 
 export function readCloudDeclarationDraft({ cloudAgentId, remote, scope }) {
@@ -115,7 +115,7 @@ export function readCloudDeclarationDraft({ cloudAgentId, remote, scope }) {
       metadata: { id, name, description },
       spec: { description, runtime: { type: runtime.Name }, instructions: { system: prompt }, bindings: {} },
     },
-    source: { kind: 'cloud-declaration', cloudAgentId, deploymentId: null, cloudVersionId: observed.platformVersionId },
+    source: { kind: 'cloud-declaration', cloudAgentId, deploymentId: null, cloudVersionId: observed.platformVersionId, manifestSha256: observed.manifestSha256 },
     highestBuildRevision: 0,
     manifestSha256: observed.manifestSha256,
   };

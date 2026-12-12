@@ -117,6 +117,10 @@ function normalizeAgent(item = {}) {
     && typeof state.ObservedVersionId === 'string' ? state.ObservedVersionId : null;
   const systemPrompt = item.SystemPrompt ?? item.systemPrompt ?? deployment.SystemPrompt ?? deployment.systemPrompt;
   const spec = { runtime: { type: runtimeType }, bindings: { plugins } };
+  const model = item.ModelConfig?.Model ?? deployment.ModelConfig?.Model;
+  if (typeof model === 'string' && model.trim() && model.length <= 256) spec.model = model.trim();
+  const memoryEnabled = item.MemoryConfig?.Enabled ?? deployment.MemoryConfig?.Enabled;
+  if (typeof memoryEnabled === 'boolean') spec.memory = { enabled: memoryEnabled };
   if (typeof systemPrompt === 'string') spec.instructions = { system: systemPrompt };
   spec.description = metadata.description;
   return {
@@ -659,6 +663,17 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         const failure = ksxcChatFailure(envelope?.ReasonCode, envelope?.Error?.Code, envelope?.ResponseMetadata?.Error?.Code,
           envelope?.Message, envelope?.detail);
         if (failure) throw new AgentEngineError(failure.code, failure.message, { status: failure.status, requestId, action: name });
+      }
+      if (name === 'RunAgent' && (response.status === 409 || (response.ok && Number(envelope?.Code) === 409))) {
+        // A conflict can mean the previous turn was admitted. Never replay it
+        // automatically or expose the untrusted response body in the chat.
+        const reason = String(envelope?.ReasonCode || envelope?.Error?.Code || '');
+        const message = envelope?.Data?.Status === 'FREEZE' ? '云端 Agent 已冻结，请先在云端恢复运行。'
+          : upstreamMessage.includes('target dsh agent version is not ready') ? '云端版本尚未就绪，请等待版本生效后重试。'
+          : reason === 'INVOCATION_SESSION_MISMATCH' ? '当前轮次与云端会话不匹配，请重新打开会话并核对记录。'
+          : upstreamMessage.includes('approval interaction is no longer pending') ? '审批已结束，请刷新会话查看最新结果。'
+          : '云端暂未接受本轮请求，请先刷新会话核对执行结果，避免重复提交。';
+        throw new AgentEngineError('SERVER_ACTION_FAILED', message, { status: 409, requestId, action: name });
       }
       if (response.ok && response.body && !contentType.includes('text/event-stream')) {
         const code = Number(envelope?.Code);

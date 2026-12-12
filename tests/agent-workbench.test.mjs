@@ -59,6 +59,33 @@ function setup({ receipts = async () => [], deploymentService, getAgent = async 
   return { calls, remote, run };
 }
 
+test('managed receipts preserve live version and safe cloud fields without inventing an available instance', async () => {
+  const managed = receipt(1, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionId: 'local-v2',
+    revision: 2, platformVersionId: 'v1', versions: [{ id: 'local-v2', platformVersionId: 'v2' }] });
+  const remoteAgent = { ...cloud, deployment: { ...cloud.deployment, observedVersionId: 'v1',
+    ModelConfig: { Model: 'cloud-kscc', ApiKey: 'raw-cloud-secret' } }, spec: { ...cloud.spec,
+    bindings: { modelProfileId: 'profile-kscc' }, memory: { enabled: true, token: 'raw-cloud-secret' } } };
+  let items = [remoteAgent];
+  const { remote } = setup({ receipts: async () => [managed], getAgent: async () => remoteAgent,
+    managedAgents: async () => ({ items, warnings: [] }) });
+  const all = { source: 'all' };
+  const [linked] = (await remote.agentWorkbenchList(all)).items;
+  assert.equal(linked.cloudAgent.deployment.observedVersionId, 'v1');
+  assert.equal(linked.deployments[0].platformVersionId, 'v2');
+  const detail = await remote.agentWorkbench({ agentId: localId });
+  assert.equal(detail.frozenAgent, null);
+  assert.equal(detail.warnings.at(-1).code, 'CLOUD_VERSION_CHANGED');
+  assert.equal(detail.cloudAgent.spec.model, 'cloud-kscc');
+  assert.equal(detail.cloudAgent.spec.bindings.modelProfileId, 'profile-kscc');
+  assert.deepEqual(detail.cloudAgent.spec.memory, { enabled: true });
+  assert.doesNotMatch(JSON.stringify(detail.cloudAgent), /raw-cloud/);
+  items = [];
+  const missing = await remote.agentWorkbenchList(all);
+  assert.equal(missing.items[0].cloudStatus, 'unknown');
+  assert.equal(missing.statusCounts.unknown, 1);
+  assert.equal(missing.items[0].deployments[0].cloudAgentId, cloudId);
+});
+
 test('workbench list batches scoped receipts and preserves local history, without a cloud detail request', async () => {
   const records = [
     receipt(1, { cloudAgentId: null, state: 'CREATE_UNKNOWN' }),

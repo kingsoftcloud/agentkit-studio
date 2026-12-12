@@ -238,7 +238,7 @@ export function createDeliveryPages({
       } catch (reason) { setError(reason?.message || '部署操作失败'); }
       finally { setBusy(false); }
     };
-    const previewTitle = preview ? `${preview.deploymentId ? preview.rollbackVersionId ? '确认回滚' : '确认升级' : '检查通过'} · ${preview.agentName} · 版本 ${preview.revision}` : '';
+    const previewTitle = preview ? `${preview.deploymentId ? preview.rollbackVersionId ? '确认回滚' : '确认升级' : '检查通过'} · ${preview.agentName} · 版本 ${preview.revision ?? preview.rollbackPlatformVersionId ?? '—'}` : '';
     const rollbackPlatformVersionId = preview?.rollbackPlatformVersionId;
     const rollbackLabel = rollbackRequest?.platformVersionId === rollbackPlatformVersionId ? rollbackRequest?.label : null;
     const previewRows = preview ? [
@@ -253,7 +253,7 @@ export function createDeliveryPages({
       // The immutable image tag and digest are the deployment identity an
       // operator checks before an upgrade rolls a frozen version.
       ['目标运行镜像', `${preview.image.version || '—'}${preview.image.digest ? ` · ${preview.image.digest}` : ''}`],
-      ['已绑定资源', `${preview.resourceCounts.models} 个模型 · ${preview.resourceCounts.mcps} 个 MCP · ${preview.resourceCounts.skills} 个 Skill · ${preview.resourceCounts.remote} 个云端资源`],
+      ...(preview.resourceCounts ? [['已绑定资源', `${preview.resourceCounts.models} 个模型 · ${preview.resourceCounts.mcps} 个 MCP · ${preview.resourceCounts.skills} 个 Skill · ${preview.resourceCounts.remote} 个云端资源`]] : []),
       ['操作人', preview.identity.kind === 'subaccount' ? preview.identity.userName : '主账号'],
       ...(preview.ksxcWpsLink ? [['WPS 授权', '创建后，此 Agent 的 API Key 可使用当前 WPS 企业账号的模型授权。']] : []),
     ] : [];
@@ -263,7 +263,7 @@ export function createDeliveryPages({
         Row({ title: '部署到', desc: targetRecord ? `更新「${targetRecord.agentName}」的当前实例` : unavailableTarget ? '请选择需要检查的部署目标' : '创建新的云端实例' },
           Select({ 'aria-label': '部署目标', value: deploymentTarget, disabled: busy || Boolean(lockedTarget), onChange: event => setTarget(event.target.value) },
             unavailableTarget ? h('option', { value: deploymentTarget, disabled: true }, !recordsLoaded ? '正在读取目标实例…' : deploymentTarget ? '目标实例不可用' : '请选择部署目标') : null,
-            existing.map(record => h('option', { key: record.id, value: record.id }, `更新 ${record.agentName} · 版本 ${record.revision} · ${record.cloudAgentId}`)),
+            existing.map(record => h('option', { key: record.id, value: record.id }, `更新 ${record.agentName} · 版本 ${record.revision ?? '云端定义'} · ${record.cloudAgentId}`)),
             h('option', { value: 'new', disabled: unresolved }, '创建新的云端实例'))),
         blockedCreate ? Note({ role: 'status' }, '有一条创建结果待核对。请先在云端实例中核对，避免重复创建。') : null,
         alreadyDeployed ? Note({ role: 'status' }, '所选冻结版本已部署到当前实例。') : null,
@@ -316,7 +316,7 @@ export function createDeliveryPages({
             h('tbody', null, visibleRecords.slice((currentPage - 1) * 5, currentPage * 5).map(record => h(Fragment, { key: record.id },
             h('tr', null,
               h('td', null, h('strong', { className: 'ad-record-title' }, record.agentName)),
-              h('td', null, `版本 ${record.revision}`),
+              h('td', null, record.revision ? `版本 ${record.revision}` : '云端定义'),
               h('td', null, h('span', { className: 'studio-st', 'data-tone': record.state === 'READY' ? 'ok' : record.failure ? 'err' : record.state === 'DELETED' ? 'neutral' : 'run' }, DEPLOYMENT_LABELS[record.state] || record.state)),
               h('td', null, h('span', { className: 'ad-record-meta' }, `${deploymentLocationLabel(record)} · ${record.resources?.cpu || '—'} 核 / ${record.resources?.memoryGiB || '—'} GB · 镜像 ${record.imageVersion || '—'} · ${deliveryDate(record.createdAt)}`)),
               h('td', null, h('div', { className: 'ad-record-actions' },
@@ -324,7 +324,7 @@ export function createDeliveryPages({
                   Button({ size: 'sm', variant: 'ghost', disabled: busy, onClick: () => action(record, record.cloudAgentId ? 'refresh' : 'reconcile') }, record.cloudAgentId ? '刷新状态' : '核对创建结果'),
                   ['READY', 'AVAILABLE_UPDATING'].includes(record.state) ? Button({ size: 'sm', variant: 'ghost', disabled: busy, onClick: () => actions.bindAgent?.(record.cloudAgentId) }, '开始对话') : null) : null,
                 DeploymentVerification && record.state === 'READY' && record.agentId === agentId && record.deploymentType === 'ManagedRuntime'
-                  && record.runtime === 'dsh-native' && record.versionId && (!guidedId || record.buildId === selectedBuild)
+                  && record.runtime === 'dsh-native' && record.versionId && record.buildId && (!guidedId || record.buildId === selectedBuild)
                   ? h(DeploymentVerification, { key: JSON.stringify([record.id, record.versionId, record.buildId]), record, disabled: busy }) : null,
                 MoreMenu({ id: record.id, open: recordMenu === record.id, onToggle: () => setRecordMenu(recordMenu === record.id ? '' : record.id), onClose: () => setRecordMenu('') },
                   MenuAction({ 'aria-expanded': Boolean(details[record.id]), onClick: () => setDetails(previous => ({ ...previous, [record.id]: !previous[record.id] })) }, details[record.id] ? '收起详情' : '详情'),
@@ -333,7 +333,7 @@ export function createDeliveryPages({
                 !guidedId && record.state === 'READY' && (record.versions || []).some(version => version.id !== record.versionId)
                   ? h(Fragment, null,
                     Select({ size: 'sm', className: 'ad-rollback-picker', 'aria-label': '回滚版本 ' + record.agentName, value: rollback[record.id] || '', disabled: busy, onChange: event => setRollback(previous => ({ ...previous, [record.id]: event.target.value })) },
-                      h('option', { value: '' }, '选择历史版本'), record.versions.filter(version => version.id !== record.versionId).map(version => h('option', { key: version.id, value: version.id }, `Revision ${version.revision} · ${version.imageVersion} · ${version.completedAt}`))),
+                      h('option', { value: '' }, '选择历史版本'), record.versions.filter(version => version.id !== record.versionId).map(version => h('option', { key: version.id, value: version.id }, `${version.revision ? 'Revision ' + version.revision : version.platformVersionId || '原云端版本'} · ${version.imageVersion} · ${version.completedAt}`))),
                     MenuAction({ disabled: busy || !rollback[record.id], onClick: () => inspectUpdate(record, rollback[record.id]) }, '检查回滚'))
                   : null,
                 record.cloudAgentId ? MenuAction({ disabled: busy, onClick: () => action(record, 'logs') }, '日志') : null,
@@ -342,7 +342,7 @@ export function createDeliveryPages({
                 deleting === record.id ? MenuAction({ onClick: () => setDeleting('') }, '取消') : null) : null)))),
             record.rollout || record.failure || details[record.id] ? h('tr', { className: 'ad-record-detail' }, h('td', { colSpan: 5 },
             record.rollout?.kind === 'rollback' ? Note({ role: 'status' },
-              `${({ SUCCEEDED: '已回滚', FAILED: '回滚失败', UNKNOWN: '回滚结果待核对' })[record.rollout.status] || '回滚中'} · 本地版本 r${record.rollout.revision}`)
+              `${({ SUCCEEDED: '已回滚', FAILED: '回滚失败', UNKNOWN: '回滚结果待核对' })[record.rollout.status] || '回滚中'} · ${record.rollout.revision ? '本地版本 r' + record.rollout.revision : '原云端版本'}`)
               : record.rollout ? Note(null, `升级到 Revision ${record.rollout.revision} · ${record.rollout.status === 'SUCCEEDED' ? '入口版本已确认' : record.rollout.status === 'FAILED' ? '未提交成功' : '等待目标版本生效'}`) : null,
             record.failure ? Note({ tone: 'danger' }, `${record.failure.code} · ${record.failure.message}`) : null,
             details[record.id] ? h('dl', { className: 'ad-detail' },

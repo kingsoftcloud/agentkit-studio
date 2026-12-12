@@ -202,6 +202,26 @@ test('first load retains column headings and differentiates request failure from
   assert.equal(ui.nodes().some(node => node.props.title === '还没有 Agent'), false);
 });
 
+test('a READY receipt does not stop following a cloud update or allow publishing an unchanged draft', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let status = 'UPDATING';
+  const receipt = { ...linked.deployments[0], deploymentType: 'ManagedRuntime', platformVersionId: 'v2' };
+  const ui = harness(async () => result([{ ...linked, cloudStatus: 'linked', deployments: [receipt], cloudAgent: {
+    ...cloud, managedRuntime: true, metadata: { ...cloud.metadata, status }, deployment: { observedVersionId: 'v2' },
+  } }]), { onPublish() {} }, 'AgentsPage', { remote: { refreshDeployment: () => assert.fail('no pending receipt') } });
+  await ui.settle();
+  assert.equal(ui.button('发布云端').props.disabled, true);
+  status = 'RUNNING';
+  t.mock.timers.tick(5000);
+  await ui.settle();
+  assert.equal(ui.requests.length, 2);
+  assert.ok(ui.nodes().some(node => node.children.includes('已发布')));
+  assert.equal(ui.button('发布云端').props.disabled, true);
+  t.mock.timers.tick(10000);
+  await ui.settle();
+  assert.equal(ui.requests.length, 2);
+});
+
 test('row actions operate on the selected draft and never invoke a mutation on an unrelated cloud row', async () => {
   const edited = [], published = [], deleted = [];
   const ui = harness(async () => result([linked, cloudOnly]), {

@@ -495,7 +495,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         ksxcEnvironmentModels: (payload, signal) => studioBridgeOperation('ksxc/environment-models', payload, signal),
         ksxcCloudWpsModels: signal => studioBridgeOperation('ksxc/cloud-wps-models', {}, signal),
         ksxcCloudAuth: (payload, signal) => studioBridgeOperation('ksxc/cloud-auth', payload, signal),
-        listCloudAgentVersions: (agentId, page, signal) => serverAction('ListVersions', { AgentId: agentId, Page: page, PageSize: 10 }, signal),
+        listCloudAgentVersions: (agentId, page, signal, pageSize = 10) => serverAction('ListVersions', { AgentId: agentId, Page: page, PageSize: pageSize }, signal),
         cloudReleaseHistory: (agentId, page, pageSize, signal) => serverAction('ListAgentActivations', { AgentId: agentId, Page: page, PageSize: pageSize }, signal),
         cloudReleaseDetail: (agentId, releaseId, signal) => serverAction('GetAgentDelivery', { AgentId: agentId, ReleaseId: releaseId }, signal),
         cloudVersionDiff: (agentId, from, to, page, pageSize, signal) => serverAction('GetAgentVersionDiff', { AgentId: agentId, FromVersionId: from, ToVersionId: to, Page: page, PageSize: pageSize }, signal),

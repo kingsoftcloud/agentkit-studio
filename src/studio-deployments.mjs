@@ -3,7 +3,7 @@ import { deploymentPermissionMessages } from './deployment-permission.mjs';
 import { ksxcAgentPreference } from './host/services/ksxc.mjs';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { stringify } from 'yaml';
-import { createDeploymentStore, credentialScope } from './deployment-store.mjs';
+import { createDeploymentStore, credentialScope, credentialScopes } from './deployment-store.mjs';
 import { createDeploymentImages } from './deployment-images.mjs';
 import { createKs3BundleStore, ks3BundleEndpoint, planKs3BundleUpload } from './ks3-bundle-store.mjs';
 import { createContainerDeploymentEnvironment } from './container-deployment-env.mjs';
@@ -14,7 +14,7 @@ import { resolveMcpConnection } from './local-resource-adapters.mjs';
 import { managedRuntimeModelConfig } from './managed-runtime-model.mjs';
 import { createDeploymentAgents } from './deployment-agents.mjs';
 import { currentDeployment, pendingRollout, publicDeployment as publicRecord, verifyDeploymentRemote, verifyDeploymentIdentity,
-  probeDeploymentVersion, deploymentVersionId, managedDeclaration, readyManagedDeployment, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
+  probeDeploymentVersion, deploymentVersionId, managedDeclaration, readyManagedDeployment, observedReceiptVersion, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
 import { createDeploymentRollouts } from './deployment-rollouts.mjs';
 import { createDeploymentVerification } from './deployment-verification.mjs';
 import { createCloudVersionRollback } from './cloud-version-rollback.mjs';
@@ -25,7 +25,7 @@ import { storageSize, deploymentStorage, admitDeploymentStorage, verifyDeploymen
 import { validManagedMcpCredential, validateManagedResources } from './managed-resource-contract.mjs';
 import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from './ksxc-auth-env.mjs';
 import { validateKsxcCloudWpsModel, validateKsxcEnvironmentModel } from './host/services/ksxc-auth-env.mjs';
-import { readCloudDeclarationDraft, readRecoverableDraft, restoreSourceUnavailable } from './agent-draft-recovery.mjs';
+import { cloudDeclarationDraftId, readCloudDeclarationDraft, readRecoverableDraft, restoreSourceUnavailable } from './agent-draft-recovery.mjs';
 import { managedConversationPolicy, readExecutionMode, readExecutionPolicy } from './execution-policy.mjs';
 
 const cloudId = value => /^ar-(?!local-)[A-Za-z0-9-]+$/.test(value || '');
@@ -317,13 +317,14 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     const record = await store.get(id);
     if (!record) throw portableError('DEPLOYMENT_NOT_FOUND', '部署记录不存在');
     const { values } = await configuration.resolve();
-    if (credentialScope(values) !== record.plan.credentialScope) throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '当前云端凭证或环境与部署记录不同，请切回原配置后管理');
+    if (!credentialScopes(values).includes(record.plan.credentialScope)) throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '当前云端凭证或环境与部署记录不同，请切回原配置后管理');
     return record;
   }
-  async function detail(record, { repair = false, includeApiKey = true } = {}) {
+  async function detail(record, { repair = false, includeApiKey = true, allowHistory = false } = {}) {
     if (!cloudId(record.cloudAgentId)) throw portableError('DEPLOYMENT_CREATE_UNCONFIRMED', '创建结果尚未确认，请先核对云端记录');
     const result = (await client.forAgent(record.cloudAgentId).get(includeApiKey ? { IncludeApiKey: true } : {})).data;
-    try { verifyDeploymentRemote(result, currentDeployment(record)); }
+    const serving = allowHistory && observedReceiptVersion(record, result);
+    try { verifyDeploymentRemote(result, serving ? { ...record, plan: serving.plan } : currentDeployment(record)); }
     catch (error) {
       if (pendingRollout(record)) {
         try { verifyDeploymentRemote(result, { ...record, plan: record.rollout.plan }); return result; }
@@ -362,7 +363,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
         throw portableError('CLOUD_SUBACCOUNT_REQUIRED', '部署身份已变化，请重新核验子账号后提交');
       }
       const admission = await configuration.resolve();
-      if (credentialScope(admission.values) !== record.plan.credentialScope) throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '云端配置已变化，请重新检查部署');
+      if (!credentialScopes(admission.values).includes(record.plan.credentialScope)) throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '云端配置已变化，请重新检查部署');
       await client.checkDeploymentPermission('create', null, { configuration: admission });
       let source = null;
       if (record.plan.bundleRequired) {
@@ -374,7 +375,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
         await store.update(record.id, { state: 'UPLOADED' });
       }
       const { values } = await configuration.resolve();
-      if (credentialScope(values) !== record.plan.credentialScope) throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '云端配置已变化，已停止创建');
+      if (!credentialScopes(values).includes(record.plan.credentialScope)) throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '云端配置已变化，已停止创建');
       const { image, resources, runtime, name, deploymentType } = record.plan;
       const environment = deploymentType === 'ManagedRuntime'
         ? prepared.managedEnvironment
@@ -462,7 +463,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     if (!record.cloudAgentId || record.state === 'DELETED') return publicRecord(record);
     try {
       const managed = record.plan.deploymentType === 'ManagedRuntime';
-      const remote = await detail(record, { includeApiKey: !managed }), basic = remote.Basic;
+      const remote = await detail(record, { includeApiKey: !managed, allowHistory: managed }), basic = remote.Basic;
       const common = { cloudStatus: String(basic.Status || ''), cloudPhase: String(basic.Phase || ''), readyReplicas: Number(basic.ReadyReplicas || 0), lastCheckedAt: new Date().toISOString(), failure: null };
       if (['FAILED', 'DELETED'].includes(basic.Status)) return publicRecord(await store.update(id, { ...common, state: basic.Status }));
       if (['DELETING', 'DELETE_UNKNOWN'].includes(record.state)) return publicRecord(await store.update(id, { ...common, failure: record.failure }));
@@ -635,17 +636,20 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     return { agentId, instance, instances, unavailable, ...tail };
   }
   const rollouts = createDeploymentRollouts({ store, owned, detail, images, assemble, portableBundles, models, adapters, credentials, configuration, env,
-    client, operations, fetchImpl, storageFactory, credentialScope, exclusive, failure, endpointFor });
-  const agents = createDeploymentAgents({ store, build, portableBundles, configuration, credentialScope, owned, detail, endpointFor, fetchImpl, serverClientPromise });
+    client, operations, fetchImpl, storageFactory, exclusive, failure, endpointFor });
+  const agents = createDeploymentAgents({ store, build, portableBundles, configuration, owned, detail, endpointFor, fetchImpl, serverClientPromise });
   const verification = createDeploymentVerification({ store, owned, detail, agents, client, configuration, fetchImpl });
-  async function workbenchScope(resolved) {
+  async function workbenchScopes(resolved) {
     const { values } = resolved ?? await configuration.resolve();
     if (!values.cloudAccessKey || !values.cloudSecretKey) throw portableError('DEPLOYMENT_SCOPE_UNAVAILABLE', '尚未配置当前云端凭证');
-    return credentialScope(values);
+    return credentialScopes(values);
+  }
+  async function workbenchScope(resolved) {
+    return (await workbenchScopes(resolved))[0];
   }
   async function workbenchReceipts(resolved) {
-    const [scope, records] = await Promise.all([workbenchScope(resolved), store.list()]);
-    return records.filter(record => record.plan.credentialScope === scope).map(publicRecord);
+    const [scopes, records] = await Promise.all([workbenchScopes(resolved), store.list()]);
+    return records.filter(record => scopes.includes(record.plan.credentialScope)).map(publicRecord);
   }
   async function draftsWithoutActiveReceipts(localIds) {
     const unlinked = new Set(localIds);
@@ -665,16 +669,26 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
   async function draftRestoreSource({ cloudAgentId, deploymentId }, signal) {
     if (!cloudId(cloudAgentId)) throw restoreSourceUnavailable();
     if (deploymentId == null) {
-      let scope, remote;
+      let scopes, remote;
       try {
-        scope = await workbenchScope();
+        scopes = await workbenchScopes();
         remote = (await client.forAgent(cloudAgentId).get({}, { signal })).data;
-        if (await workbenchScope() !== scope) throw restoreSourceUnavailable();
+        if (await workbenchScope() !== scopes[0]) throw restoreSourceUnavailable();
       } catch {
         signal?.throwIfAborted();
         throw restoreSourceUnavailable();
       }
       signal?.throwIfAborted();
+      const scope = scopes[0];
+      if ((await store.list()).some(row => scopes.includes(row.plan.credentialScope) && row.cloudAgentId === cloudAgentId && row.state !== 'DELETED')) {
+        throw restoreSourceUnavailable('此实例已有本机部署记录，请刷新后从对应部署恢复。');
+      }
+      for (const key of scopes.slice(1)) {
+        const legacyId = cloudDeclarationDraftId(key, cloudAgentId);
+        if (await localStore?.get(legacyId)) {
+          throw portableError('AGENT_RESTORE_DRAFT_EXISTS', '当前工作区已存在同一个 Agent 的草稿');
+        }
+      }
       const candidate = readCloudDeclarationDraft({ cloudAgentId, remote, scope });
       // Older Studio releases removed local revisions on deletion. A retained
       // build still reserves its revision even on the first import after upgrade.
@@ -694,7 +708,21 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       signal?.throwIfAborted();
       throw restoreSourceUnavailable();
     }
-    const candidate = await readRecoverableDraft({ record, remote, build, adapters, signal });
+    const serving = observedReceiptVersion(record, remote);
+    const effective = serving ? { ...record, activeVersion: serving } : record;
+    let candidate;
+    if (currentDeployment(effective).plan.adopted) {
+      if (!serving) throw restoreSourceUnavailable();
+      verifyDeploymentRemote(remote, currentDeployment(effective));
+      const scope = (await workbenchScopes()).find(key => cloudDeclarationDraftId(key, cloudAgentId) === record.plan.agentId);
+      if (!scope) throw restoreSourceUnavailable();
+      candidate = readCloudDeclarationDraft({ cloudAgentId, remote, scope });
+      candidate.source.deploymentId = record.id;
+      candidate.highestBuildRevision = (await build.list(record.plan.agentId)).reduce((highest, item) =>
+        Number.isSafeInteger(item.revision) ? Math.max(highest, item.revision) : highest, 0);
+    } else {
+      candidate = await readRecoverableDraft({ record: effective, remote, build, adapters, signal });
+    }
     const current = await owned(deploymentId).catch(() => null);
     if (current?.cloudAgentId !== cloudAgentId || current.state !== 'READY' || pendingRollout(current)
       || (current.activeVersion?.id || null) !== (record.activeVersion?.id || null)) throw restoreSourceUnavailable();
@@ -739,8 +767,8 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
   const sign = intent => createHmac('sha256', previewKey).update(JSON.stringify(intent)).digest('hex');
   const cloudRollback = createCloudVersionRollback({ configuration, client, scopeFor: workbenchScope, sign });
   const publication = createDeploymentPublications({ localStore, store, operations, build, images, client, scopeFor: workbenchScope,
-    defaultResources: shapeOf, sign,
-    owned, detail, prepare, create, rollouts, refresh, exclusive, describeCandidate, describeRunning });
+    scopesFor: workbenchScopes, defaultResources: shapeOf, managedBundleRequired, sign,
+    owned, detail, prepare, create, rollouts, refresh, exclusive, describeCandidate, describeRunning, publicationBindings });
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, runtimeLogs, remove, agents, get: async id => publicRecord(await owned(id)),
     ...publication, ...cloudRollback,
     workbenchReceipts, draftsWithoutActiveReceipts, workbenchScope, draftRestoreSource, verify: verification.verify, verifications: verification.list,

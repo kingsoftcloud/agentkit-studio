@@ -94,7 +94,7 @@ function harness(initialAgent, agentWorkbench, extraProps, extraRemote) {
   }
   const walk = node => {
     if (node == null || typeof node !== 'object') return [];
-    if (node.type?.name === 'AgentPodLogs') return [node];
+    if (['AgentPodLogs', 'PublishConfirm'].includes(node.type?.name)) return [node];
     const content = typeof node.type === 'function' ? [node.type(node.props)] : node.children;
     return [node, ...content.flatMap(walk)];
   };
@@ -106,6 +106,28 @@ function harness(initialAgent, agentWorkbench, extraProps, extraRemote) {
   return { settle, nodes, text, button, selector, calls, find, changeView: value => nodes().find(node => node.type === 'nav' && node.props.ariaLabel === 'Agent 视角').props.onChange(value), changeTab: value => find('tabs').props.onChange(value) };
 }
 
+test('workbench binds publication of a restored draft to its verified remote ID without a local receipt', async () => {
+  const cloudAgent = { ...cloud(targetA), managedRuntime: true };
+  const restoreSource = { kind: 'cloud-declaration', cloudAgentId: targetA.cloudAgentId, cloudVersionId: 'v-observed' };
+  const draft = { ...local, metadata: { ...local.metadata, restoreSource } };
+  const backend = { preparePublication() {}, publishAgent() {}, agentPublications() {} };
+  for (const remote of [cloudAgent, { ...cloud(targetB), managedRuntime: true }, null]) {
+    const ui = harness(draft, async () => ({ localAgent: draft, cloudAgent: remote,
+      deployments: [], cloudStatus: remote ? 'available' : 'unknown' }), {}, backend);
+    await ui.settle();
+    ui.button('发布至云端').props.onClick();
+    await ui.settle();
+    const review = ui.nodes().find(node => node.type?.name === 'PublishConfirm');
+    if (remote === cloudAgent) {
+      assert.equal(review.props.initialTarget, null);
+      assert.equal(review.props.sourceCloudAgentId, targetA.cloudAgentId);
+    } else {
+      assert.equal(review, undefined);
+      assert.ok(ui.text('当前无法确认原部署目标，请核对账号、区域和部署记录后再发布。'));
+    }
+  }
+});
+
 test('cloud-only managed runtimes offer draft creation on the cloud detail', async () => {
   for (const runtime of ['dsh-native', 'codex', 'ksxc']) {
     const agent = { ...cloud(targetB), managedRuntime: true, spec: { runtime: { type: runtime } } };
@@ -116,6 +138,61 @@ test('cloud-only managed runtimes offer draft creation on the cloud detail', asy
     await ui.settle();
     assert.ok(ui.button('生成本地草稿'), runtime);
   }
+});
+
+test('a deleted local draft opens the available cloud view and still offers recovery', async () => {
+  const agent = { ...cloud(targetB), managedRuntime: true, metadata: { ...cloud(targetB).metadata, local: false } };
+  const ui = harness(local, async () => ({ localAgent: null, cloudAgent: agent, cloudStatus: 'available',
+    deployments: [targetB], selectedDeploymentId: targetB.id }), { onRestored() {} }, {
+    previewCloudDraftRestore: async () => ({}), restoreCloudDraft: async () => ({}),
+  });
+  await ui.settle();
+  const nav = () => ui.nodes().find(node => node.props.ariaLabel === 'Agent 视角');
+  assert.equal(nav().props.value, 'cloud');
+  assert.equal(nav().props.items[0].disabled, true);
+  assert.ok(ui.button('从云端恢复'));
+  assert.equal(ui.text('未配置'), false);
+  assert.equal(ui.text('未开启'), false);
+  ui.changeView('local');
+  await ui.settle();
+  assert.equal(nav().props.value, 'cloud');
+});
+
+test('a READY deployment watches platform updates and stops showing stale build details after rollback', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const target = { ...targetB, deploymentType: 'ManagedRuntime', platformVersionId: 'v1', versionId: 'local-v2',
+    versions: [{ id: 'local-v2', platformVersionId: 'v2' }] };
+  const agent = { ...cloud(target), managedRuntime: true, metadata: { ...cloud(target).metadata, status: 'UPDATING', local: false },
+    deployment: { observedVersionId: 'v2' }, spec: { model: 'kscc', memory: { enabled: true } } };
+  let reads = 0;
+  const ui = harness(local, async () => {
+    reads++;
+    return { localAgent: local, cloudAgent: structuredClone(agent), frozenAgent: frozen,
+      deployments: [target], selectedDeploymentId: target.id, cloudStatus: 'available' };
+  }, {}, { refreshDeployment: () => assert.fail('no pending receipt') });
+  await ui.settle();
+  assert.ok(ui.text('云端发布中'));
+  agent.metadata.status = 'RUNNING';
+  t.mock.timers.tick(5000);
+  await new Promise(resolve => setImmediate(resolve));
+  await ui.settle();
+  assert.equal(reads, 2);
+  assert.ok(ui.text('本地已发布'));
+  assert.equal(ui.button('部署到云端').props.disabled, true);
+  ui.changeView('cloud');
+  await ui.settle();
+  assert.ok(ui.text('部署版本 r3 · 只读'));
+  agent.deployment.observedVersionId = 'v1';
+  ui.nodes().find(n => n.props['aria-label'] === '刷新 Agent 详情').props.onClick();
+  await ui.settle();
+  assert.ok(ui.text('本地有未发布变更'));
+  assert.ok(ui.text('当前云端定义 · 只读'));
+  assert.ok(ui.text('kscc'));
+  assert.ok(ui.text('已开启'));
+  assert.equal(ui.button('对话 · 云端 Agent').props.disabled, true);
+  ui.changeView('local');
+  await ui.settle();
+  assert.equal(ui.button('部署到云端').props.disabled, false);
 });
 
 test('the detail header opens Pod logs for the same managed cloud Agent from either view', async () => {

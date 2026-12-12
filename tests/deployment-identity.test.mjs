@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { managedRuntimeReceipt } from '../src/deployment-versions.mjs';
+import { sha256 } from '../src/portable-resources.mjs';
 import { createAgentEngineDeploymentClient } from '../src/server-client.mjs';
 
 const values = { cloudServerUrl: 'https://aicp.api.ksyun.com', cloudRegion: 'pre-online', cloudAccessKey: 'AK-operator', cloudSecretKey: 'SK-operator' };
@@ -16,6 +18,23 @@ function iamResponse(action) {
   } } });
   throw Error('unexpected IAM Action');
 }
+
+test('adopted receipts require a returned manifest whose bytes and platform digest match the original declaration', () => {
+  const manifest = 'model: kscc\n';
+  const plan = { adopted: true, runtime: 'ksxc', runtimeVersion: 'release-a', image: { image: 'ksxc@sha256:verified' },
+    managedManifestSha256: sha256(manifest) };
+  const runtime = { Name: plan.runtime, Version: plan.runtimeVersion, ImageDigest: plan.image.image,
+    ManifestSha256: plan.managedManifestSha256 };
+  const check = (Manifest, changes) => managedRuntimeReceipt({ Deployment: {
+    RuntimeConfig: { ...runtime, ...changes }, ManagedRuntimeConfig: { Manifest },
+  } }, plan);
+  assert.equal(check(manifest).manifestSha256, plan.managedManifestSha256);
+  assert.equal(check(undefined), null);
+  assert.equal(check(manifest + ' '), null);
+  assert.equal(check(manifest + ' ', { ManifestSha256: sha256(manifest + ' ') }), null);
+  assert.equal(check(manifest, { Version: 'release-b' }), null);
+  assert.equal(check(manifest, { ImageDigest: 'another-image' }), null);
+});
 
 test('deployment creation sends the IAM-verified operator in signed KOP headers', async () => {
   const calls = [];

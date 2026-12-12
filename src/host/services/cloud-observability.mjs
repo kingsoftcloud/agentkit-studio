@@ -1,5 +1,5 @@
 import { isDshModelFailureCode } from '../../model-failure.mjs';
-import { normalizeFailureStage, traceIdentifier } from '../../cloud-chat-contract.mjs';
+import { cloudTraceRunId, normalizeFailureStage, traceIdentifier } from '../../cloud-chat-contract.mjs';
 
 const sessionIdentifier = value => typeof value === 'string' && /^[^\s\u0000-\u001f\u007f]{1,256}$/u.test(value);
 const active = new Set(['starting', 'started', 'running', 'in_progress', 'resuming', 'pending', 'queued', 'waiting', 'paused', 'awaiting_input', 'waiting_for_approval', 'waiting_for_input']);
@@ -73,7 +73,7 @@ function projectTimelineEvent(event) {
   const knownModelFailure = kind === 'run_status' && status === 'failed' && isDshModelFailureCode(code);
   const errorCode = knownPlatformFailure || knownModelFailure ? code : undefined;
   const requestId = traceIdentifier(event.Metadata?.request_id || event.RequestId || event.Content?.request_id);
-  const failureStage = status === 'failed'
+  const failureStage = abnormal.has(status)
     ? normalizeFailureStage(event.Metadata?.failure_stage || event.Content?.failure_stage)
       || (kind === 'tool_result' ? 'tool' : knownModelFailure ? 'model' : undefined) : undefined;
   return {
@@ -101,7 +101,7 @@ function projectTurns(events) {
     const statuses = timeline.filter(entry => entry.kind === 'run_status');
     const latest = statuses.at(-1);
     if (!latest) { incomplete = true; continue; }
-    const startedAt = statuses.find(entry => ['starting', 'started', 'in_progress'].includes(entry.status) && entry.at)?.at;
+    const startedAt = statuses.find(entry => ['starting', 'started', 'in_progress', 'running'].includes(entry.status) && entry.at)?.at;
     const completedAt = terminal.has(latest.status) ? latest.at : undefined;
     const durationMs = Date.parse(completedAt) - Date.parse(startedAt);
     items.push({
@@ -135,7 +135,7 @@ export function createCloudObservability({ serverClientPromise, diagnoseTurn, st
     return { agentId, page, pageSize, total: data.Total, hasMore: page * pageSize < data.Total, source: 'agentengine-session-directory', items };
   }
 
-  async function turns(payload, signal) {
+  async function turns(payload, signal, includeLocal = true) {
     const agentId = cloudAgentId(payload?.agentId);
     const sessionId = payload?.sessionId;
     if (!sessionIdentifier(sessionId)) throw issue('INVALID_SESSION_ID', '云端 Session ID 无效', 400);
@@ -153,12 +153,24 @@ export function createCloudObservability({ serverClientPromise, diagnoseTurn, st
     if (data.SessionId !== sessionId || data.Events.some(event => event?.SessionId !== sessionId)) throw scopeMismatch();
     const source = historySources.has(data.DataSource) ? data.DataSource : 'unknown';
     const { items, incomplete } = projectTurns(data.Events);
-    const observability = await studioObservabilityPromise;
-    if (observability && items.some(item => abnormal.has(item.status))) {
-      const recent = (await observability.list({ range: '30d', agentId, sessionId, executionLocation: 'cloud' }).catch(() => null))?.items || [];
-      const byRun = new Map(recent.map(row => [row.runId, row.provenance]));
-      for (const item of items.filter(row => abnormal.has(row.status))) {
-        const local = byRun.get(item.runId);
+    const observability = includeLocal && items.length && await studioObservabilityPromise;
+    if (observability) {
+      const recent = (await observability.list({ range: '30d', agentId, cloudSessionId: sessionId, executionLocation: 'cloud' }).catch(() => null))?.items || [];
+      signal?.throwIfAborted();
+      const byRun = new Map();
+      for (const row of recent) {
+        const id = cloudTraceRunId(row, agentId, sessionId);
+        if (id) byRun.set(id, byRun.has(id) ? null : row);
+      }
+      for (const item of items) {
+        const match = byRun.get(item.runId);
+        if (!match) continue;
+        const traceId = traceIdentifier(match.traceId);
+        if (traceId) item.localTrace = { traceId,
+          ...(Number.isSafeInteger(match.spanCount) && match.spanCount >= 0 ? { spanCount: match.spanCount } : {}),
+          ...(Number.isSafeInteger(match.totalTokens) && match.totalTokens >= 0 ? { totalTokens: match.totalTokens } : {}) };
+        if (!abnormal.has(item.status)) continue;
+        const local = match.provenance;
         const lastFailure = item.timeline.findLast(event => abnormal.has(event.status));
         item.requestId = lastFailure?.requestId || traceIdentifier(local?.requestId);
         item.failureStage = lastFailure?.failureStage || normalizeFailureStage(local?.failureStage);
@@ -174,7 +186,7 @@ export function createCloudObservability({ serverClientPromise, diagnoseTurn, st
   async function diagnosis(payload, signal) {
     const runId = payload?.runId;
     if (!sessionIdentifier(runId)) throw issue('INVALID_RUN_ID', '云端 Turn ID 无效', 400);
-    const report = await turns(payload, signal);
+    const report = await turns(payload, signal, false);
     const turn = report.items.find(item => item.runId === runId);
     if (!turn) throw issue('CLOUD_TURN_DIAGNOSIS_NOT_FOUND', '所选 Turn 当前不可读取。', 404);
     if (!abnormal.has(turn.status)) throw issue('CLOUD_TURN_DIAGNOSIS_NOT_ABNORMAL', '仅支持诊断已确认异常的 Turn。', 422);
@@ -182,8 +194,11 @@ export function createCloudObservability({ serverClientPromise, diagnoseTurn, st
     // The timeline already contains only fixed event types, status, timestamps
     // and known platform error codes. The model receives no identity fields.
     const { status, startedAt, completedAt } = turn;
-    const timeline = turn.timeline.slice(-24).map(({ requestId: _requestId, failureStage: _failureStage, ...evidence }) => evidence);
-    return diagnoseTurn({ status, startedAt, completedAt, timeline }, signal);
+    const timeline = turn.timeline.slice(-24).map(({ kind, at, status, errorCode }) => ({ kind, at, status, errorCode }));
+    const omittedEvents = turn.timeline.length - timeline.length;
+    const limits = report.partial || omittedEvents ? { partial: true, omittedEvents } : {};
+    const result = await diagnoseTurn({ status, startedAt, completedAt, timeline, ...limits }, signal);
+    return { ...result, ...limits };
   }
 
   return { sessions, turns, diagnosis };

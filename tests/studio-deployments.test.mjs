@@ -15,7 +15,9 @@ import { createStudioRoutes } from '../src/host/routes/index.mjs';
 import { createAgentRoutes } from '../src/host/routes/agents.mjs';
 import { createDeploymentRoutes } from '../src/host/routes/deployments.mjs';
 import { createAgentModelSelection } from '../src/host/services/model-selection.mjs';
-import { createDeploymentStore } from '../src/deployment-store.mjs';
+import { localPublicationStatus } from '../src/agent-workbench-status.mjs';
+import { summarizeDeployment } from '../src/host/services/agent-workbench-projection.mjs';
+import { createDeploymentStore, credentialScopes } from '../src/deployment-store.mjs';
 import { resolveDeploymentCredentials } from '../src/deployment-credentials.mjs';
 import { createDeploymentConversation } from '../src/deployment-conversation.mjs';
 import { AgentEngineError } from '../src/server-client.mjs';
@@ -180,7 +182,7 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
   return { root, service, options, input, preview, request, calls, remote, profile, mcp, values, settled, release, access, control };
 }
 
-test('one confirmed publication creates once and updates the same instance once, with version-verified history', async t => {
+test('one-click publication confirms history and can republish to the same instance after an external rollback', async t => {
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
   const { agentId } = f.input;
   const draft = { metadata: { id: agentId, local: true, name: 'Publication test', revision: 3 },
@@ -272,6 +274,35 @@ test('one confirmed publication creates once and updates the same instance once,
   assert.equal(updated.deploymentId, created.deploymentId);
   assert.equal((await publish(update)).id, submitted.id);
   assert.deepEqual(writes().map(([action]) => action), ['create', 'update']);
+  await assert.rejects(confirmation(created.deploymentId), { code: 'PUBLICATION_VERSION_UNCHANGED' });
+
+  // An external rollback does not change the active local receipt. Compare the
+  // real v1 with the unchanged r4 draft and update that same Agent using v1 CAS.
+  f.control.deferManagedReady = false;
+  const requestId = randomUUID();
+  await f.options.client.forAgent(created.cloudAgentId).rollbackVersion({
+    ExpectedVersionId: 'v2', TargetVersionId: 'v1', ClientToken: requestId,
+  }, { requestId });
+  assert.equal((await service.refresh(created.deploymentId)).state, 'READY');
+  const rolledBack = await confirmation(created.deploymentId, ({ running, candidate }) => {
+    assert.equal(running.versionId, 'v1');
+    assert.equal(running.revision, 3);
+    assert.deepEqual(running.bindings.mcpServers, ['search']);
+    assert.equal(candidate.revision, 4);
+  });
+  f.remote.DeploymentState.ObservedVersionId = 'unrelated';
+  f.remote.DeploymentState.DesiredVersionId = 'unrelated';
+  await assert.rejects(publish(rolledBack), { code: 'DEPLOYMENT_PROVENANCE_MISMATCH' });
+  f.remote.DeploymentState.ObservedVersionId = 'v1';
+  f.remote.DeploymentState.DesiredVersionId = 'v1';
+  const republished = await publish(rolledBack);
+  await f.settled();
+  assert.deepEqual(writes().map(([action]) => action), ['create', 'update', 'update']);
+  assert.equal(writes().at(-1)[1].ExpectedVersionId, 'v1');
+  assert.match(writes().at(-1)[1].ManagedRuntimeConfig.Manifest, /Updated publication/);
+  assert.equal((await service.refresh(created.deploymentId)).state, 'READY');
+  assert.equal((await read()).find(item => item.id === republished.id)?.state, 'succeeded');
+
   f.values.cloudAccessKey = 'other-account';
   assert.deepEqual(await read(), []);
 });
@@ -444,7 +475,7 @@ test('a fresh workspace can generate a Native draft from the running cloud manif
   const saved = await store.get(response.value.localAgentId);
   assert.equal(saved.spec.instructions.system, 'Production prompt');
   assert.deepEqual(saved.spec.bindings, { skills: [], plugins: [] });
-  assert.deepEqual(saved.metadata.restoreSource, { kind: 'cloud-declaration', ...scope, cloudVersionId: 'v1' });
+  assert.deepEqual(saved.metadata.restoreSource, { kind: 'cloud-declaration', ...scope, cloudVersionId: 'v1', manifestSha256: sha256(manifest) });
   const localModel = { provider: 'fixture', model: 'local-model' };
   const selectAgentModel = createAgentModelSelection({
     agentStorePromise: Promise.resolve(store),
@@ -1689,4 +1720,94 @@ test('scoped update and rollback authorization is checked on the original Agent 
   assert.equal(current.failure.code, 'DEPLOYMENT_PERMISSION_DENIED');
   assert.equal(current.state, 'READY');
   assert.deepEqual(f.calls.filter(([name]) => ['update', 'rollback'].includes(name)), []);
+});
+
+for (const legacy of [false, true]) test(`imported draft confirms the original single-replica Agent and never creates (legacy pre: ${legacy})`, async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  await f.service.create(f.request);
+  await f.settled();
+  const { remote, values, options } = f;
+  Object.assign(remote.Deployment, { Region: 'cn-beijing-6', Resource: { Cpu: 2, Memory: 8 },
+    Scaling: { MinReplicas: 1, MaxReplicas: 1 } });
+  const cloudAgentId = remote.Basic.AgentId;
+  f.release.id = 'catalog-alias-for-current-version';
+  const storeDir = join(f.root, 'other-deployments');
+  const localStore = createAgentStore({ storeDir: join(f.root, 'other-local') });
+  const service = createStudioDeployments({ ...options, storeDir, localStore });
+  const source = legacy ? readCloudDeclarationDraft({ cloudAgentId, remote, scope: credentialScopes(values)[1] })
+    : await service.draftRestoreSource({ cloudAgentId });
+  if (legacy) delete source.source.manifestSha256;
+  const saved = await localStore.restoreDraft(source);
+  if (legacy) await assert.rejects(service.draftRestoreSource({ cloudAgentId }), { code: 'AGENT_RESTORE_DRAFT_EXISTS' });
+  const agentId = saved.metadata.id;
+  await assert.rejects(service.preparePublication({ agentId, revision: 1, sourceCloudAgentId: cloudAgentId }),
+    { code: 'MANAGED_RUNTIME_MODEL_INVALID' });
+  await localStore.update(agentId, { expectedRevision: 1, spec: { ...saved.spec, instructions: { system: 'after import' },
+    bindings: { modelProfileId: 'model' } } });
+  const input = { agentId, revision: 2, sourceCloudAgentId: cloudAgentId };
+  const prepare = () => service.preparePublication(input);
+  await assert.rejects(service.preparePublication({ agentId, revision: 2 }), { code: 'PUBLICATION_TARGET_REQUIRED' });
+  await assert.rejects(service.preparePublication({ ...input, sourceCloudAgentId: 'ar-other' }), { code: 'PUBLICATION_PREVIEW_CHANGED' });
+  values.cloudCustomSource = 'another';
+  await assert.rejects(prepare(), { code: 'PUBLICATION_TARGET_REQUIRED' });
+  values.cloudCustomSource = 'pre';
+  remote.Deployment.Scaling.MaxReplicas = 3;
+  await assert.rejects(prepare(), { code: 'DEPLOYMENT_RESOURCE_INVALID' });
+  remote.Deployment.Scaling.MaxReplicas = 1;
+  const check = options.client.checkDeploymentPermission;
+  options.client.checkDeploymentPermission = async () => { throw Object.assign(Error('denied'), { code: 'DEPLOYMENT_PERMISSION_DENIED' }); };
+  await assert.rejects(prepare(), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+  options.client.checkDeploymentPermission = async (action, id) => {
+    assert.equal(action, 'update');
+    assert.equal(id, cloudAgentId);
+    return check(action, id);
+  };
+  const preview = await prepare();
+  assert.equal(preview.cloudAgentId, cloudAgentId);
+  assert.equal(preview.platformVersionId, 'v1');
+  assert.equal(preview.resources.memoryGiB, 8);
+  assert.equal(preview.releaseId, f.release.id);
+  assert.deepEqual(preview.comparison.running.bindings.mcpServers, ['search']);
+  const payload = { ...input, previewId: preview.previewId, requestId: randomUUID() };
+  remote.DeploymentState.DesiredVersionId = remote.DeploymentState.ObservedVersionId = 'v-other';
+  await assert.rejects(service.publish(payload), { code: 'PUBLICATION_PREVIEW_CHANGED' });
+  remote.DeploymentState.DesiredVersionId = remote.DeploymentState.ObservedVersionId = 'v1';
+  assert.deepEqual(await service.workbenchReceipts(), []);
+  const op = await service.publish(payload);
+  assert.equal((await service.publish(payload)).id, op.id);
+  await f.settled();
+  const state = await options.operations.get(op.id);
+  assert.equal(state.status, 'succeeded', JSON.stringify(state.result));
+  assert.deepEqual(f.calls.filter(([a]) => ['create', 'update'].includes(a)).map(([a]) => a), ['create', 'update']);
+  const change = f.calls.find(([a]) => a === 'update')[1];
+  assert.equal(change.ExpectedVersionId, 'v1');
+  assert.match(change.ManagedRuntimeConfig.Manifest, /after import/);
+  const [item] = (await service.publications(agentId)).items;
+  assert.equal(item.mode, 'update');
+  assert.equal(item.state, 'succeeded');
+  assert.equal(item.platformVersionId, 'v2');
+  values.cloudCustomSource = '';
+  const again = createStudioDeployments({ ...options, storeDir, localStore });
+  const [receipt] = await again.workbenchReceipts();
+  assert.equal(receipt.cloudAgentId, cloudAgentId);
+  assert.equal(receipt.revision, 2);
+  const json = await readFile(join(storeDir, receipt.id + '.json'), 'utf8');
+  assert.doesNotMatch(json, /model-private|search-private|test-sk|normalized by platform fixture/);
+  assert.equal((await again.publications(agentId)).items[0].state, 'succeeded');
+  options.client.checkDeploymentPermission = check;
+  const rollback = await again.prepareUpdate({ deploymentId: receipt.id, rollbackVersionId: 'initial' });
+  assert.equal(rollback.rollbackPlatformVersionId, 'v1');
+  await again.applyUpdate({ ...rollback, idempotencyKey: randomUUID() });
+  await f.settled();
+  const original = await again.refresh(receipt.id);
+  assert.equal(original.state, 'READY');
+  assert.equal(localPublicationStatus(await localStore.get(agentId), [summarizeDeployment(original)], 'available'), 'changed');
+  const restored = await again.draftRestoreSource({ cloudAgentId, deploymentId: receipt.id });
+  assert.equal(restored.source.cloudVersionId, 'v1');
+  assert.equal(restored.definition.metadata.id, agentId);
+  assert.equal(restored.highestBuildRevision, 2);
+  const repeat = await again.preparePublication({ agentId, revision: 2, deploymentId: receipt.id });
+  assert.equal(repeat.comparison.running.versionId, 'v1');
+  assert.equal(repeat.comparison.running.model, preview.comparison.running.model);
+  assert.deepEqual(repeat.comparison.running.bindings.mcpServers, ['search']);
 });

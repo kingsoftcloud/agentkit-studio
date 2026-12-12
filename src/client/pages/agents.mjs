@@ -206,7 +206,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       return () => active.current?.abort();
     }, [key, visible]);
     const watchKey = deploymentWatchKey(rows.flatMap(row => row.deployments || []));
-    const watchCloud = rows.some(row => !row.deployments?.length && ['publishing', 'deleting'].includes(agentPublicationStatus(row)));
+    const watchCloud = rows.some(row => row.cloudAgent && ['publishing', 'deleting'].includes(agentPublicationStatus(row)));
     useEffect(() => {
       if (!visible || !hostRemote.refreshDeployment) return;
       return followDeployments(watchKey, { refresh: hostRemote.refreshDeployment, watchCloud,
@@ -276,7 +276,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       const verifiedCloud = status === 'stale' ? 'unknown' : row.cloudStatus;
       const publicationState = deleting?.id === id && deleting.scope === 'cloud' ? 'deleting'
         : status === 'stale' ? 'unknown' : agentPublicationStatus(row);
-      const localState = localPublicationStatus(row.localAgent, row.deployments, verifiedCloud);
+      const localState = localPublicationStatus(row.localAgent, row.deployments, verifiedCloud, row.cloudAgent);
       const cloudOwner = row.cloudAgent?.metadata;
       const owner = [cloudOwner?.ownerName, cloudOwner?.owner, metadata.ownerName, metadata.owner]
         .find(value => typeof value === 'string' && value.trim());
@@ -311,7 +311,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         h('td', { role: 'cell' }, h('div', { className: 'ak-agent-row-actions' },
           editable && onEdit ? action('编辑', () => onEdit(selected), !!deleting) : null,
           canDelete && onDelete ? action('删除', () => remove(row), !!deleting) : null,
-          row.localAgent && onPublish ? action('发布云端', () => onPublish(selected), !!deleting || localState === 'pending' || ['publishing', 'deleting'].includes(publicationState)) : null,
+          row.localAgent && onPublish ? action('发布云端', () => onPublish(selected), !!deleting || localState === 'pending' || (linked.length === 1 && localState === 'current') || ['publishing', 'deleting'].includes(publicationState)) : null,
           !editable && !canDelete ? '—' : null)));
     };
     const skeletons = [0, 1, 2].map(row => h('tr', { key: row, 'aria-hidden': true }, columns.map(column => h('td', { key: column }, h('span', { className: 'ak-agent-skeleton' })))));
