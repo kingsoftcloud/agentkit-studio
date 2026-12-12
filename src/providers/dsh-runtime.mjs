@@ -10,7 +10,7 @@ import { nativeCodexUsage } from './codex-usage.mjs';
  */
 import { prepareLocalResourceContext, writeBoundMemory } from '../local-runtime.mjs';
 import { studioCodexReasoningWire } from '../model-reasoning.mjs';
-import { changedCloudItem, cloudCancelledError, cloudTextItems, readCloudEvents } from './cloud-response-stream.mjs';
+import { changedCloudItem, cloudCancelledError, cloudPartKey, cloudTextItems, readCloudEvents } from './cloud-response-stream.mjs';
 import { streamDshLocalResponse } from './dsh-local-response.mjs';
 import { CODEX_PROVIDER } from './codex-models.mjs';
 import { HARNESS_SERVICE_MODEL_PROVIDER, NATIVE_ENGINE_EVENT, NATIVE_ENGINE_TEXT, NATIVE_ENGINE_TOOL_DRAFT, resolveWorkspaceHarnessModel } from './native-engine-runtime.mjs';
@@ -337,12 +337,14 @@ export async function* cloudFrames(body, signal, { onEvent, runtime } = {}) {
   const textFrames = (kind, event, snapshot = false, done = false) => {
     const identity = items.identify(event.item_id, event.output_index);
     const text = String((done ? event.text : event.delta) || '');
-    const key = JSON.stringify([kind, identity, event.content_index ?? event.summary_index ?? 0]);
+    const key = cloudPartKey(kind, identity, event.content_index ?? event.summary_index);
     if (!done && items.replay(event.sequence_number, key, text, snapshot)) return [];
-    if (identity === undefined) return [
-      ...(snapshot ? appendSnapshot(state, kind, text) : appendBlock(state, kind, text)),
-      ...(done ? closeBlock(state, kind) : []),
-    ];
+    if (identity === undefined) {
+      const frames = snapshot ? appendSnapshot(state, kind, text) : appendBlock(state, kind, text);
+      if (kind === 'text') items.remember(state);
+      if (done) frames.push(...closeBlock(state, kind));
+      return frames;
+    }
     const previous = textItems.get(key) || '';
     if (done && typeof event.text !== 'string') return activeTextKey === key ? closeBlock(state, kind) : [];
     if (snapshot && text === previous) {
@@ -367,6 +369,7 @@ export async function* cloudFrames(body, signal, { onEvent, runtime } = {}) {
       frames.push(...appendBlock(state, kind, snapshot ? text.slice(previous.length) : text));
     }
     textItems.set(key, snapshot ? text : previous + text);
+    if (kind === 'text') items.remember(state, key);
     if (done) frames.push(...closeBlock(state, kind));
     return frames;
   };
@@ -374,6 +377,10 @@ export async function* cloudFrames(body, signal, { onEvent, runtime } = {}) {
   for await (const event of readCloudEvents(body, signal)) {
     if (signal?.aborted) throw cloudCancelledError(signal.reason);
     const type = String(event?.type || event?.event || '');
+    // Validate before the Host records a successful terminal event. A
+    // contradictory snapshot must still be reconciled on the original run.
+    const completedEvent = /^response\.completed$/i.test(type);
+    const remainder = completedEvent ? items.remainder(event) : '';
     if (await onEvent?.(event)) continue;
     if (/^response\.(failed|error)$/i.test(type) || /^error$/i.test(type)) {
       if (runtime === 'ksxc') {
@@ -387,10 +394,9 @@ export async function* cloudFrames(body, signal, { onEvent, runtime } = {}) {
       throw Object.assign(new Error('云端 Agent 流未完整结束'), { code: 'CLOUD_STREAM_INCOMPLETE' });
     }
     if (/^response\.cancel(?:ed|led)$/i.test(type)) throw cloudCancelledError();
-    if (/^response\.completed$/i.test(type)) {
+    if (completedEvent) {
       completed = true;
-      const finalText = event.response?.output_text ?? event.output_text;
-      if (typeof finalText === 'string' && !state.lastTextByKind.has('text')) yield* appendBlock(state, 'text', finalText);
+      yield* appendBlock(state, 'text', remainder);
       const usage = event.response?.usage || event.usage;
       if (usage && ['input_tokens', 'output_tokens'].every(key => Number.isSafeInteger(usage[key]) && usage[key] >= 0)) {
         yield { type: 'usage', usage: nativeCodexUsage({ inputTokens: usage.input_tokens, outputTokens: usage.output_tokens,
@@ -431,7 +437,7 @@ export async function* cloudFrames(body, signal, { onEvent, runtime } = {}) {
       const reasoning = event?.reasoning_content || event?.reasoning;
       const text = event?.delta || event?.output_text?.delta || event?.response?.output_text?.delta;
       if (reasoning) yield* appendBlock(state, 'reasoning', reasoning);
-      if (text) yield* appendBlock(state, 'text', text);
+      if (text) yield* textFrames('text', { ...event, delta: text });
     }
   }
   if (signal?.aborted) throw cloudCancelledError(signal.reason);

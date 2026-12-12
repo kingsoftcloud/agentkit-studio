@@ -360,6 +360,25 @@ test('a passive disconnect reconciles the exact invocation without cancelling, d
   assert.equal(f.actions.filter(x => x === 'RunAgent').length, 1);
 });
 
+test('a conflicting terminal body stays guarded until the same cloud invocation is reconciled', async t => {
+  for (const signed of [false, true]) {
+    const f = await fixture(t, { signed });
+    const identity = signed ? { agentId, versionId: 'v1', manifestSha256: 'f'.repeat(64) } : { agentId };
+    f.emit({ type: 'response.output_text.delta', item_id: 'm', output_index: 0, delta: '先收到的正文' });
+    f.emit({ type: 'response.completed', response: { id: responseId, session_id: f.wireSessionId,
+      metadata: { agentkit: identity }, output_text: '矛盾的另一份正文' } });
+    assert.equal((await f.finish(false)).code, 'CLOUD_STREAM_ITEM_CHANGED');
+    assert.equal((await f.read()).value.recovery.status, 'unconfirmed');
+    assert.equal((await f.read()).value.recovery.status, 'unconfirmed');
+    f.server.events = [{ EventType: 'run_status', SessionId: f.wireSessionId,
+      InvocationId: f.invocationId, SeqId: 4, Metadata: { status: 'completed' } }];
+    f.server.messages = [{ SessionId: f.wireSessionId, InvocationId: f.invocationId,
+      SeqId: 3, Role: 'assistant', Content: { text: '最终可核对的答复' } }];
+    assert.equal((await f.read()).value.recovery.answer, '最终可核对的答复');
+    assert.deepEqual(f.actions.filter(name => ['RunAgent', 'SubmitInteraction', 'CancelRun'].includes(name)), ['RunAgent']);
+  }
+});
+
 test('a fresh Host can find an in-flight cloud submission and cannot reuse its authority or its previous answer', async t => {
   const storeDir = await mkdtemp(join(tmpdir(), 'cloud-restore-'));
   t.after(() => rm(storeDir, { recursive: true }));
