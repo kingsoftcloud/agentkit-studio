@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createChannelsPage } from '../src/client/pages/channels.mjs';
 import { createDeliveryPages } from '../src/client/pages/delivery.mjs';
 import { createCloudSessionStatus } from '../src/client/dsh/cloud-status.mjs';
+import { createAnswerDrafts } from '../src/client/dsh/cloud-task.mjs';
 import { createObservabilityPage } from '../src/client/pages/observability.mjs';
 import { createResourceDialog } from '../src/client/components/resource-dialog.mjs';
 
@@ -277,4 +278,89 @@ test('cloud execution receipt polling skips hidden documents but keeps the first
   document.hidden = false;
   await interval(); await runtime.settle(CloudSessionStatus, props);
   assert.equal(reads, 2, 'a visible tab resumes polling');
+});
+
+test('cloud header isolates late session reads, holds unknown operations and releases only its own block', async () => {
+  const runtime = createHookRuntime(), window = new EventTarget(), document = new EventTarget();
+  const blocks = new Map(), reads = [], agentId = 'ar-recovery', presetId = 'agentkit-studio-agent-ar-recovery-r1';
+  const composerBlocks = {
+    storeFor: id => ({ getSnapshot: () => blocks.get(id) }),
+    set: (id, block) => block ? blocks.set(id, block) : blocks.delete(id),
+  };
+  const hostRemote = {
+    agents: async () => ({ items: [] }),
+    cloudChatReadiness: (id, signal) => new Promise(resolve => reads.push({ id, signal,
+      reply: (status, sessionId = id) => resolve({ sessionId, agentId, presetId, recovery: { status, traceId: 'trace-' + id } }) })),
+  };
+  const Component = createCloudSessionStatus({ ui: { React: runtime.React, ResourceDialog: 'dialog', buttonStyle: () => ({}) },
+    document, window, hostRemote, setInterval: () => 1, clearInterval() {} });
+  const render = (sessionId, agentPreset = presetId) => runtime.settle(Component, { sessionId, composerBlocks,
+    useSessions: select => select({ byId: { [sessionId]: { projectionValues: { agentPreset } } } }) });
+  const label = () => walk(runtime.tree()).flatMap(node => node.children.filter(child => typeof child === 'string')).join(' ');
+  await render('a');
+  await render('b');
+  assert.equal(reads[0].signal.aborted, true);
+  reads[1].reply('unconfirmed');
+  reads[0].reply('waiting_for_approval');
+  await render('b');
+  assert.match(label(), /结果待核对/);
+  assert.doesNotMatch(label(), /等待审批/);
+  assert.equal(blocks.has('a'), false);
+  assert.match(blocks.get('b').reason, /核对/);
+  window.dispatchEvent(new Event('agentkit-studio:connection-reset'));
+  await render('b');
+  reads[2].reply('completed', 'a');
+  await render('b');
+  assert.match(label(), /云端不可用/);
+  const foreign = { reason: '其他插件' };
+  blocks.set('b', foreign);
+  await render('local', 'agentkit-studio-agent-ar-local-draft-r1');
+  assert.equal(blocks.get('b'), foreign);
+  assert.equal(reads.length, 3);
+  assert.doesNotMatch(label(), /结果待核对|等待审批|云端不可用/);
+});
+
+test('question drafts are tab-local, scoped to a live card, validated and disposable', () => {
+  const data = new Map();
+  const window = { sessionStorage: { getItem: k => data.get(k), setItem: (k, v) => data.set(k, v), removeItem: k => data.delete(k) } };
+  const questions = [{ id: 'constructor', options: [] }, { id: 'how', options: ['a', 'b'], multiSelect: true }];
+  const card = { draftId: 'one', questions };
+  const drafts = createAnswerDrafts(window);
+  drafts.save(card, { constructor: 'keep', how: ['a'], other: 'ignored' });
+  const reopened = createAnswerDrafts(window);
+  assert.deepEqual(reopened.read(card), { constructor: 'keep', how: ['a'] });
+  assert.deepEqual(reopened.read({ ...card, draftId: 'two' }), {});
+  assert.deepEqual(reopened.read({ ...card, questions: [{ id: 'how', options: ['b'], multiSelect: true }] }), {});
+  reopened.remove(card);
+  assert.equal(data.size, 0);
+  reopened.save(card, { constructor: 'clear' });
+  reopened.clear();
+  assert.equal(data.size, 0);
+  const isolated = createAnswerDrafts({ get sessionStorage() { throw Error('storage disabled'); } });
+  isolated.save(card, { constructor: 'kept in memory' });
+  assert.deepEqual(isolated.read(card), { constructor: 'kept in memory' });
+});
+
+test('cloud receipt cannot skip the newest failed turn or apply a slow older poll', async () => {
+  const runtime = createHookRuntime(), agentId = 'ar-recovery', sessionId = 'session-a';
+  const presetId = 'agentkit-studio-agent-ar-recovery-r1', reads = [];
+  let interval;
+  const hostRemote = {
+    agents: async () => ({ items: [{ metadata: { id: agentId }, source: 'agentengine-managed-runtime', deployment: {} }] }),
+    cloudChatReadiness: async () => ({ sessionId, agentId, presetId }),
+    traces: () => new Promise(resolve => reads.push(items => resolve({ items }))),
+  };
+  const Component = createCloudSessionStatus({ ui: { React: runtime.React, ResourceDialog: 'dialog', buttonStyle: () => ({}) },
+    document: {}, hostRemote, setInterval: callback => { interval = callback; return callback; }, clearInterval() {} });
+  const props = { sessionId, useSessions: select => select({ byId: { [sessionId]: { projectionValues: { agentPreset: presetId } } } }) };
+  const render = () => runtime.settle(Component, props);
+  await render();
+  walk(runtime.tree()).find(node => node.type === 'button').props.onClick();
+  await render();
+  void interval();
+  assert.equal(reads.length, 1);
+  const row = { sessionId, agentId, executionLocation: 'cloud', status: 'completed', provenance: { responseId: 'obsolete' } };
+  reads[0]([{ ...row, agentId: 'ar-other' }, { ...row, status: 'failed', provenance: { actualLocation: 'none' } }, row]);
+  await render();
+  assert.doesNotMatch(JSON.stringify(runtime.tree()), /obsolete|最近一轮 · 云端响应已核验/);
 });
