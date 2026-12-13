@@ -20,5 +20,7 @@ test('Linux Host CI provisions and exercises the sandbox before running the work
   const setup = steps.slice(0, verify).find(step => step.run?.includes('bubblewrap'));
   assert.equal(setup?.if, "runner.os == 'Linux'");
   assert.match(setup.run, /apt-get .*install .*\bbubblewrap\b/);
+  assert.match(setup.run, /^\/usr\/bin\/bwrap .*\{\s+userns,\s+\}/m);
+  assert.doesNotMatch(setup.run, /sysctl\s+-w|apparmor_restrict_unprivileged_userns\s*=\s*0/);
   assert.match(setup.run, /^bwrap --ro-bind \/ \/ .*--die-with-parent -- true$/m);
 });
