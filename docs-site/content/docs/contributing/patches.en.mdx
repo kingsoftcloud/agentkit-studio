@@ -21,7 +21,7 @@ approach: **keep changes on a maintenance branch and treat the patches as that b
 | Baseline commit | `bb6cdc38…` (full SHA) | `commit` / `baseCommit` in `dsh-pin.json` |
 | Upstream ref | `dsh-v0.3.0-rc.1` | `ref` in `dsh-pin.json` |
 | Current patch series | Entries in `patches` | `patches/dsh-v0.3.0-rc.1/manifest.json` |
-| Retired patches | 22, including 14 consolidated entries | `retired` in the same file |
+| Retired patches | 35, including 26 consolidated entries | `retired` in the same file |
 | Patch directory | `patches/dsh-v0.3.0-rc.1/` | `patchDirectory` in `dsh-pin.json` |
 
 <Callout type="warn" title="Do not write version numbers from memory">
@@ -30,8 +30,12 @@ approach: **keep changes on a maintenance branch and treat the patches as that b
 
 ## RC.1 patch ownership
 
-The RC.1 series combines 77 commits into 63. Replaying both series on `bb6cdc38` gives the same Git tree, `a27db51da58a9618224865ac0639ce4520d7bb59`. The 14 consolidated records point to their active owners in `retired[].equivalence.replacements`. The tree on each record identifies the historical comparison.
+The RC.1 series now has 50 maintenance commits. The 26 entries consolidated in two passes point to their active owners in `retired[].equivalence.replacements`. Before removing `004`, replaying 77, 63 or 51 patches on `bb6cdc38` produced the same Git tree, `a27db51da58a9618224865ac0639ce4520d7bb59`.
 
+Patch `004` intercepted clicks during capture, preventing native plugin and schedule rows from receiving them. The RC binds selection to each keyed `PanelRow`. Restoring upstream `SidebarRoot.tsx` passed all 132 tests in nine sidebar files, including late registration, disposal, repeated selection and menu events. Run `pnpm exec vitest run packages/client/ui-sidebar/tests` in the patched Host to reproduce. The verification list for `085` keeps the panel list and sidebar root tests. Global panels still need a right sidebar without an active Session. The Session action slot requires a Session.
+
+- Maintain product packages in `009`, desktop identity in `014` and release feeds in `019`. Windows packaging and single-range settings belong to `032`. Measured transfer bytes belong to `033`. Patch `077` handles existing macOS signing keychains.
+- Keep the Chat presentation and task summary in `084`. RouteMind details belong to `092` and supplier metadata, capabilities and selection belong to `094`. Patch `096` provides anonymous search only when neither a model route nor an explicitly configured provider handles the request.
 - Keep profile recovery and its virtual store tests in `082`. Desktop activation and deactivation tests belong to `074`. The log in `078` records version differences without replacing installed packages.
 - Edit draft transfer in `017`, approval cancellation in `105` and external file observations in `054`. Keep workflow guest regeneration with the raw number changes in `080`.
 - Regenerate the shared Cordis catalogs and persistence projections once in `108`, after the features that produce them. Keep persistence change records in their feature commits. Review the generated diff whenever upstream changes slots or event types.
@@ -41,7 +45,7 @@ The RC.1 series combines 77 commits into 63. Replaying both series on `bb6cdc38`
 ```text
 dsh-pin.json                       Pinned baseline: version / commit / ref / patchDirectory / digests
 patches/dsh-v0.3.0-rc.1/
-├─ 004-sidebar-panel-lifecycle.patch   Sequence number + name + .patch
+├─ 009-desktop-product-package.patch   Sequence number + name + .patch
 ├─ 080-native-owned-turn-recovery-and-dispatch.patch
 ├─ …                                   Applied in ascending order
 ├─ 100-scoped-tools-approval-preflight.patch
@@ -81,9 +85,9 @@ Make your change in the maintenance checkout, then **one patch per commit**:
 
 ```sh
 cd ../dsh-maintenance
-git commit -m "004: fix sidebar panel lifecycle
+git commit -m "009: update desktop product setup
 
-Studio-Patch: 004"
+Studio-Patch: 009"
 ```
 
 Two hard rules:
@@ -198,7 +202,7 @@ Every entry in `manifest.json` requires these fields; omitting one fails the gat
 
 | Field | Allowed values | Purpose |
 | --- | --- | --- |
-| `id` | Three digits, e.g. `004` | Stable identifier matching the filename prefix |
+| `id` | Three digits, e.g. `009` | Stable identifier matching the filename prefix |
 | `category` | `product` / `packaging` / `lifecycle` / `session-contract` / `general-fix` / `generated-docs` / `updater` / `signing` | Classifies the blast radius |
 | `risk` | `low` / `medium` / `high` | Sets the review bar |
 | `dependsOn` | Array of other `id`s | Must point at earlier patches in the series |

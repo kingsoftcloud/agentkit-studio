@@ -128,6 +128,90 @@ index f1acddb8a8d8cdc23c55753da9ab591c28889989..2327833c460f0efc3bb0f74d1890ca39
      }, undefined, 2)}\n`)
      for (const file of DESKTOP_HOST_RUNTIME_FILES) {
        if (!existsSync(join(DSH_OUTPUT_ROOT, 'node_modules', DESKTOP_HOST_PACKAGE, file))) {
+diff --git a/apps/desktop/scripts/prepare-package-set.ts b/apps/desktop/scripts/prepare-package-set.ts
+index 4cffa7018b48f8fdd5a0547e9d869c6612d12ad5..225d96ab3e27f81fe2d8faef17b4fb41b2d57a1b 100644
+--- a/apps/desktop/scripts/prepare-package-set.ts
++++ b/apps/desktop/scripts/prepare-package-set.ts
+@@ -12,7 +12,7 @@ import {
+   statSync,
+   writeFileSync,
+ } from 'node:fs'
+-import { basename, join, resolve } from 'node:path'
++import { basename, delimiter, join, resolve } from 'node:path'
+ import { parseArgs } from 'node:util'
+ import * as yaml from 'js-yaml'
+ import {
+@@ -29,6 +29,18 @@ import { desktopTargetPlatform, resolveDesktopBuildTarget, resolveDesktopTargetB
+ 
+ const DSH_PACKAGE = '@deepseek-ai/dsh'
+ const ROOT_PACKAGES = [DSH_PACKAGE, DESKTOP_HOST_PACKAGE] as const
++
++function configuredNames(variable: string): string[] {
++  const raw = process.env[variable]?.trim()
++  if (raw === undefined || raw === '') return []
++  return raw.split(',').map(value => value.trim()).filter(Boolean)
++}
++
++function configuredInputs(): string[] {
++  const raw = process.env.DSH_DESKTOP_PLUGIN_INPUTS?.trim()
++  if (raw === undefined || raw === '') return []
++  return raw.split(delimiter).map(value => value.trim()).filter(Boolean).map(value => resolve(value))
++}
+ const APP_ROOT = resolve(import.meta.dirname, '..')
+ const REPOSITORY_ROOT = resolve(APP_ROOT, '..', '..')
+ 
+@@ -71,6 +83,7 @@ function dependencyNames(manifest: Readonly<Record<string, unknown>>, section: s
+ export function selectDesktopPackageClosure(
+   available: ReadonlyMap<string, PackedDesktopPackage>,
+   target: ReturnType<typeof desktopTargetPlatform>,
++  roots: readonly string[] = ROOT_PACKAGES,
+ ): PackedDesktopPackage[] {
+   const workspace = yaml.load(readFileSync(join(REPOSITORY_ROOT, 'pnpm-workspace.yaml'), 'utf8')) as { packages: string[] }
+   const workspaceNames = new Set(globSync(workspace.packages.map(pattern => `${pattern}/package.json`), { cwd: REPOSITORY_ROOT })
+@@ -95,7 +108,7 @@ export function selectDesktopPackageClosure(
+         && supportsTarget(optional.manifest, 'cpu', target.arch)) visit(dependency)
+     }
+   }
+-  for (const name of ROOT_PACKAGES) {
++  for (const name of roots) {
+     if (!available.has(name)) throw new Error(`desktop package set: packed inputs omit ${name}`)
+     visit(name)
+   }
+@@ -147,11 +160,15 @@ export function assertDesktopHostPackageFiles(files: readonly string[]): void {
+  * @param inputs - Release tarball directories.
+  * @param output - Destination package-set directory.
+  * @param target - Platform and architecture of the installer payload.
++ * @param roots - Package roots, including configured external product bundles.
+  */
+ export function prepareDesktopPackageSet(
+-  inputs: readonly string[], output: string, target: ReturnType<typeof desktopTargetPlatform>,
++  inputs: readonly string[],
++  output: string,
++  target: ReturnType<typeof desktopTargetPlatform>,
++  roots: readonly string[] = ROOT_PACKAGES,
+ ): void {
+-  const selected = selectDesktopPackageClosure(packedPackages(inputs), target)
++  const selected = selectDesktopPackageClosure(packedPackages(inputs), target, roots)
+   const host = selected.find(packed => packed.manifest.name === DESKTOP_HOST_PACKAGE)
+   if (host === undefined) throw new Error(`desktop package set: selected closure omits ${DESKTOP_HOST_PACKAGE}`)
+   assertDesktopHostPackageFiles(tarballFiles(host.tarball))
+@@ -186,6 +203,7 @@ function main(): void {
+     buildPaths.packedDsh,
+     buildPaths.packedVendor,
+     buildPaths.packedLandlock,
++    ...configuredInputs(),
+   ]
+   const { values } = parseArgs({
+     options: { from: { type: 'string', multiple: true }, out: { type: 'string' } },
+@@ -193,7 +211,7 @@ function main(): void {
+   })
+   const inputs = (values.from ?? defaultInputs).map(path => resolve(REPOSITORY_ROOT, path))
+   const output = values.out === undefined ? buildPaths.packageSet : resolve(REPOSITORY_ROOT, values.out)
+-  prepareDesktopPackageSet(inputs, output, desktopTargetPlatform(resolveDesktopBuildTarget()))
++  prepareDesktopPackageSet(inputs, output, desktopTargetPlatform(resolveDesktopBuildTarget()), [...ROOT_PACKAGES, ...configuredNames('DSH_DESKTOP_PLUGIN_ROOTS')])
+   console.log(`desktop package set: prepared ${output}`)
+ }
+ 
 diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
 index 53c7a277d1556e341531a754bc94bf03923f6c16..f13ad7c6821776956ad037369d87186c25c71f23 100644
 --- a/apps/desktop/scripts/smoke-packaged-runtime.ts
@@ -194,10 +278,23 @@ index ede9ee2cb1cda235cd9e0a8894ff04cd44bb5c68..7a3a5310c3d6d5c72886173de41c5d14
        raiseAfterUpdate = false
        await showWelcome()
 diff --git a/apps/desktop/src/project-manager.ts b/apps/desktop/src/project-manager.ts
-index 182f08e5bfb5877010f1c4982cfaa08ee6c1f0d8..199babd6e9babfca48b973e26c4bd9797da681fd 100644
+index e8e7d5affe6c10eb8db782874df527bbf5bddad7..199babd6e9babfca48b973e26c4bd9797da681fd 100644
 --- a/apps/desktop/src/project-manager.ts
 +++ b/apps/desktop/src/project-manager.ts
-@@ -91,7 +91,7 @@ export class DesktopProjectManager {
+@@ -31,6 +31,12 @@ const CORE_BUILD_PACKAGE = '@deepseek-ai/dsh-subprocess-local'
+ const WEB_PROFILE = PROFILE_TEMPLATES.web as ProfileTemplate
+ const DESKTOP_BUNDLES = [...WEB_PROFILE.bundles, DESKTOP_HOST_PACKAGE]
+ const WORKSPACE_SETTINGS = 'nodeLinker: hoisted\nautoInstallPeers: false\n'
++
++function configuredPluginBundles(): string[] {
++  const raw = process.env.DSH_DESKTOP_PLUGIN_BUNDLES?.trim()
++  if (raw === undefined || raw === '') return []
++  return [...new Set(raw.split(',').map(value => value.trim()).filter(Boolean))]
++}
+ function writeJson(path: string, value: unknown): void {
+   writeFileSync(path, `${JSON.stringify(value, undefined, 2)}\n`, { mode: 0o600 })
+ }
+@@ -85,7 +91,7 @@ export class DesktopProjectManager {
        // Validation only: an unreadable or mismatched runtime descriptor stops preparation before the Host starts.
        readDesktopRuntime(this.runtime.dsh)
        migrateProfileSettings(this.paths.profile)
@@ -206,7 +303,16 @@ index 182f08e5bfb5877010f1c4982cfaa08ee6c1f0d8..199babd6e9babfca48b973e26c4bd979
        removeLinkProjections(this.paths.profile)
      })
    }
-@@ -177,8 +177,8 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
+@@ -139,7 +145,7 @@ export function createRuntimeProjectMetadata(projectDir: string, release: Deskto
+     private: true,
+     version: '0.0.0',
+     dependencies: desktopCorePackageOverrides(packageSet),
+-    dsh: { profile: { bundles: [...DESKTOP_BUNDLES] } },
++    dsh: { profile: { bundles: [...DESKTOP_BUNDLES, ...configuredPluginBundles()] } },
+   }
+   writeJson(join(projectDir, 'package.json'), manifest)
+   writeFileSync(
+@@ -171,8 +177,8 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
  }
  
  /** Initialize the desktop profile and retain its private bundle in existing compositions. */
@@ -217,7 +323,7 @@ index 182f08e5bfb5877010f1c4982cfaa08ee6c1f0d8..199babd6e9babfca48b973e26c4bd979
    const manifest = readProfileManifest('dsh', projectDir)
    const bundles = manifest.dsh?.profile?.bundles ?? []
    if (bundles.includes(DESKTOP_HOST_PACKAGE)) return
-@@ -187,3 +187,18 @@ export function createPluginProfile(projectDir: string): void {
+@@ -181,3 +187,18 @@ export function createPluginProfile(projectDir: string): void {
      ...bundles.slice(0, hostIndex), DESKTOP_HOST_PACKAGE, ...bundles.slice(hostIndex),
    ])
  }
@@ -289,10 +395,11 @@ index 33667a8cea1f6dcbc3ec8c5429a287ffdc802f08..87d461211623ec3207be3453fe04202a
      disableAllPlugins = harness.disableAllPlugins
 diff --git a/apps/desktop/tests/product-branding.spec.ts b/apps/desktop/tests/product-branding.spec.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..6b2c2c9e91cc64895da58370752eb05f63e02a1d
+index 0000000000000000000000000000000000000000..47fa62b1ebdba9ad0e0779c3f5ce7f98796f0f84
 --- /dev/null
 +++ b/apps/desktop/tests/product-branding.spec.ts
-@@ -0,0 +1,18 @@
+@@ -0,0 +1,22 @@
++import { SHIPPED_LOCALE_IDS } from '../../../scripts/shipped-locales.ts'
 +import { expect, it } from 'vitest'
 +import { fileURLToPath } from 'node:url'
 +import { createElectronBuilderConfig } from '../scripts/electron-builder-config.mjs'
@@ -304,7 +411,10 @@ index 0000000000000000000000000000000000000000..6b2c2c9e91cc64895da58370752eb05f
 +  expect(config.mac.icon).toBe('/tmp/studio-icon.png')
 +  expect(config.asarUnpack).toContain('**/@openai/codex*/**/*')
 +  expect(config.extraResources).toContainEqual({ from: '/tmp/studio-icon.png', to: 'icon.png' })
-+  expect(config.mac.extendInfo).toMatchObject({ CFBundleLocalizations: ['en', 'zh_CN'], NSMicrophoneUsageDescription: 'AgentKit Studio uses your microphone to transcribe speech into message drafts.' })
++  expect(config.mac.extendInfo).toMatchObject({
++    CFBundleLocalizations: SHIPPED_LOCALE_IDS.map(id => id === 'zh' ? 'zh_CN' : id),
++    NSMicrophoneUsageDescription: 'AgentKit Studio uses your microphone to transcribe speech into message drafts.',
++  })
 +})
 +it('ordinary DSH builds keep the official icon and name', () => {
 +  const config = createElectronBuilderConfig(env, 'darwin', 'arm64')

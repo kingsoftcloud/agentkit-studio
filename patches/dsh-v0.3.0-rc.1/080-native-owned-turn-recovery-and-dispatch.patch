@@ -2869,22 +2869,24 @@ index 2ffee7bdcd98685c76d0d46caf3c903454729daf..9cc155457835054bf7c2375180a4fe4e
     * at once; program call limits remain separate. Undefined allows
 diff --git a/packages/core/tools/tests/caller-options.spec.ts b/packages/core/tools/tests/caller-options.spec.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..07deb2f86a4220488c0551f6877449c89e8e0460
+index 0000000000000000000000000000000000000000..ed483e7535cf78856e68e497f48abb2d1fd163ba
 --- /dev/null
 +++ b/packages/core/tools/tests/caller-options.spec.ts
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,220 @@
 +import { Context } from '@deepseek-ai/cordis'
 +import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 +import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 +import ToolRuntime, { type ToolCallerOptions } from '@deepseek-ai/dsh-tools'
 +import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 +import { ToolCallId } from '@deepseek-ai/dsh-llm'
-+import { Session, SessionId } from '@deepseek-ai/dsh-session'
++import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
++import { SessionId } from '@deepseek-ai/dsh-session'
 +import type { Agent } from '@deepseek-ai/dsh-agent'
 +import { describe, it, expect } from 'vitest'
 +
 +async function fixture(native = true) {
 +  const ctx = new Context()
++  await ctx.plugin(MemorySessionDataService)
 +  await ctx.plugin(SessionProjectionRegistry)
 +  await ctx.plugin(SystemPrompt)
 +  await ctx.plugin(ToolRuntime)
@@ -2975,7 +2977,7 @@ index 0000000000000000000000000000000000000000..07deb2f86a4220488c0551f6877449c8
 +  it.each(['dsh.tool-preflight-defer/v1', 'dsh.tool-preflight-defer/v2'] as const)(
 +    'records no completed result or result notification for pending %s control', async (contract) => {
 +      const { ctx } = await fixture()
-+      const session = Session.create(SessionId(`pending-${contract.endsWith('v1') ? 'v1' : 'v2'}`))
++      const session = await createUnpublishedSession(ctx, { id: SessionId(`pending-${contract.endsWith('v1') ? 'v1' : 'v2'}`) })
 +      session.append('turn/start', { turn: 1 })
 +      session.append('step/start', { turn: 1, step: 1 })
 +      const agent = { session } as unknown as Agent

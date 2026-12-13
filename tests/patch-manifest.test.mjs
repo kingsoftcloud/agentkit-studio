@@ -18,9 +18,9 @@ const invalid = error => error.code === 'PATCH_MANIFEST_INVALID';
 
 test('all shipped patches have exact content, paths, ordered dependencies and verification ownership', async () => {
   const { report } = await checkPatchManifest(fileURLToPath(directory));
-  assert.equal(report.patches, 63);
-  assert.equal(report.paths, 471);
-  assert.equal(report.hostTests.length, 137);
+  assert.equal(report.patches, 50);
+  assert.equal(report.paths, 470);
+  assert.equal(report.hostTests.length, 139);
   assert.ok(report.hostTests.includes('packages/boot/app-boot/tests/profile-resolution.spec.ts'));
   assert.ok(report.hostTests.includes('apps/desktop/tests/preload-app.spec.ts'));
   assert.ok(report.hostTests.includes('packages/boot/app-boot/tests/profile.spec.ts'));
@@ -69,10 +69,22 @@ test('generated catalogs have one final owner after their source changes', async
   assert.ok(projection.affectedFiles.every(path => path.startsWith('docs/') || path.endsWith('-catalog.ts')));
 });
 
+test('native sidebar selection stays upstream and its lifecycle is covered by the global panel gates', async () => {
+  const { manifest } = await inputs();
+  const { patches, retired } = manifest;
+  const sidebar = 'packages/client/ui-sidebar/';
+  assert.ok(retired.some(entry => entry.id === '004' && entry.equivalence?.baseCommit === manifest.baseCommit));
+  assert.ok(!patches.some(entry => entry.affectedFiles.includes(sidebar + 'src/client/SidebarRoot.tsx')));
+  const tests = patches.find(entry => entry.id === '085').verification.hostTests;
+  for (const file of ['panel-list', 'sidebar-root']) {
+    assert.ok(tests.includes(sidebar + 'tests/' + file + '.client.spec.tsx'));
+  }
+});
+
 test('consolidation records identify live owners and retain their historical tree', async () => {
   const { manifest, files } = await inputs();
   const moved = manifest.retired.filter(entry => entry.equivalence?.replacements);
-  assert.equal(moved.length, 14);
+  assert.equal(moved.length, 26);
   const record = moved[0].equivalence;
   const owners = record.replacements;
   for (const invalidOwners of [[], [moved[0].id], ['999'], [...owners, ...owners]]) {

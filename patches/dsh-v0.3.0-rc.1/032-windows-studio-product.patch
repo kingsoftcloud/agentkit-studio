@@ -1,53 +1,5 @@
-diff --git a/apps/desktop-publisher/src/desktop-auto-update-environment.mjs b/apps/desktop-publisher/src/desktop-auto-update-environment.mjs
-index acd6c05eaf37af09ef6523590b8d8f3f5da2ee54..8fd2828d60f18fe18bc55667d1b219793a4be817 100644
---- a/apps/desktop-publisher/src/desktop-auto-update-environment.mjs
-+++ b/apps/desktop-publisher/src/desktop-auto-update-environment.mjs
-@@ -174,7 +174,8 @@ export function resolveDesktopAutoUpdateConfig(env, platform, arch) {
-     if (originEnvName === undefined) throw new Error('desktop auto-update: selected deployment has no origin')
-     origin = httpsOrigin(requiredEnvironmentValue(env, originEnvName), originEnvName)
-   }
--  let releasePrefix = 'dsh-desk'
-+  let releasePrefix = environment === 'production' && platform === 'win32'
-+    && env.DSH_DESKTOP_APP_ID === 'com.kingsoftcloud.agentkit-studio' ? 'studio' : 'dsh-desk'
-   if (environment === 'test') {
-     const releaseId = requiredEnvironmentValue(env, 'DOWNLOAD_TEST_RELEASE_ID')
-     if (!/^[a-f0-9]{32}$/u.test(releaseId)) {
-diff --git a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
-index 44b13475726b70e74946c005b6a86db7c4799d73..c747311d64a58a611668ce4a38ad8b6199e0556a 100644
---- a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
-+++ b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
-@@ -164,7 +164,7 @@ it.each([['darwin', 'arm64', 'mac-arm64', 'stable-mac.yml'], ['darwin', 'x64', '
- 
- it.each(['stable', 'develop', 'nightly'] as const)('isolates %s binaries while preserving feed paths', (channel) => {
-   for (const [platform, arch, target] of [['darwin', 'arm64', 'mac-arm64'], ['win32', 'x64', 'win-x64']] as const) {
--    const config = resolveDesktopAutoUpdateConfig({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
-+    const config = resolveDesktopAutoUpdateConfig({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com',
-       DSH_DESKTOP_UPDATE_CHANNEL: channel }, platform, arch)
-     expect(config.keyPrefix).toBe(`dsh-desk/feeds/${target}`)
-     expect(config.binaryKeyPrefix).toBe(`dsh-desk/bin/${target}${channel === 'nightly' ? '' : `/${channel}`}`)
-@@ -172,3 +172,20 @@ it.each(['stable', 'develop', 'nightly'] as const)('isolates %s binaries while p
-       .toBe(`${channel}${platform === 'darwin' ? '-mac' : ''}.yml`)
-   }
- })
-+
-+it('uses the Studio prefix for sealed Windows Studio production feeds and stable binaries', () => {
-+  const environment = {
-+    DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
-+    DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
-+    DSH_DESKTOP_UPDATE_ORIGIN: 'https://agentkit.ks3-cn-beijing.ksyuncs.com',
-+    DSH_DESKTOP_UPDATE_CHANNEL: 'stable',
-+  }
-+  expect(resolveDesktopAutoUpdateConfig(environment, 'win32', 'x64')).toMatchObject({
-+    channel: 'stable',
-+    publicUrl: 'https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/feeds/win-x64/',
-+    keyPrefix: 'studio/feeds/win-x64',
-+    binaryKeyPrefix: 'studio/bin/win-x64/stable',
-+  })
-+  expect(resolveDesktopAutoUpdateConfig({ ...environment, DSH_DESKTOP_UPDATE_CHANNEL: 'nightly' }, 'win32', 'x64'))
-+    .toMatchObject({ channel: 'nightly', binaryKeyPrefix: 'studio/bin/win-x64' })
-+})
 diff --git a/apps/desktop/electron-builder.config.d.mts b/apps/desktop/electron-builder.config.d.mts
-index 153d020f0833b9980bf03cb2b3024e893b8a0d00..265fdfa641fc432f44b4402518fc7895bc37d383 100644
+index 153d020f0833b9980bf03cb2b3024e893b8a0d00..2c063f997aa802a7ffbfa9f99eef76a79a8ad4b7 100644
 --- a/apps/desktop/electron-builder.config.d.mts
 +++ b/apps/desktop/electron-builder.config.d.mts
 @@ -10,8 +10,12 @@ export interface DesktopElectronBuilderConfig {
@@ -65,11 +17,27 @@ index 153d020f0833b9980bf03cb2b3024e893b8a0d00..265fdfa641fc432f44b4402518fc7895
    readonly asarUnpack: readonly string[]
    readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'icon.png' | 'tray.ico' }[]
    readonly mac: {
+@@ -54,7 +58,7 @@ export interface DesktopElectronBuilderConfig {
+   readonly afterPack: (context: AfterPackContext) => Promise<void>
+   readonly afterSign: (context: AfterPackContext) => Promise<void>
+   readonly artifactBuildCompleted: (artifact: { readonly file: string }) => Promise<void> | undefined
+-  readonly publish: readonly [{ readonly provider: 'generic', readonly url: string }] | null
++  readonly publish: readonly [{ readonly provider: 'generic', readonly url: string, readonly useMultipleRangeRequest?: false }] | null
+ }
+ 
+ /**
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 5789f2a007128e189f517ae77dcaa7a6837a583d..8b6cbfbfd4f6e663394e205f417f97c62739ddb5 100644
+index 5789f2a007128e189f517ae77dcaa7a6837a583d..d2487030ce54abc2efd4f0dacb4d14de0e95e2e9 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -122,6 +122,7 @@ export function createElectronBuilderConfig(
+@@ -116,12 +116,14 @@ export function createElectronBuilderConfig(
+   const productVersion = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version
+   const productName = env.DSH_CLIENT_TITLE?.trim() || 'DeepSeek Harness'
+   const productIcon = env.DSH_DESKTOP_PRODUCT_ICON?.trim()
++  const productTrayIcon = env.DSH_DESKTOP_PRODUCT_TRAY_ICON?.trim()
+   const buildVersion = resolveDesktopBuildVersion(env, productVersion)
+   const packaged = resolveDesktopBuildCommit(env)
+   return {
      appId,
      protocols: [{ name: 'DeepSeek Harness', schemes: ['dsh'] }],
      extraMetadata: {
@@ -77,7 +45,7 @@ index 5789f2a007128e189f517ae77dcaa7a6837a583d..8b6cbfbfd4f6e663394e205f417f97c6
        dshDesktopAppId: appId,
        dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
        ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
-@@ -141,7 +142,8 @@ export function createElectronBuilderConfig(
+@@ -141,7 +143,8 @@ export function createElectronBuilderConfig(
        if (resolvedPlatform !== 'win32') return true
        await promisify(execFile)('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
          fileURLToPath(new URL('./prepare-windows-installer.ps1', import.meta.url)),
@@ -87,6 +55,26 @@ index 5789f2a007128e189f517ae77dcaa7a6837a583d..8b6cbfbfd4f6e663394e205f417f97c6
          env: scrubWindowsSigningEnvironment(env), windowsHide: true,
        })
        await writeFile(join(buildPaths.root, 'installer-ui', 'strings.nsh'), renderInstallerStrings(readInstallerLocales()), 'utf8')
+@@ -176,7 +179,7 @@ export function createElectronBuilderConfig(
+       { from: buildPaths.runtime, to: 'runtime' },
+       { from: productIcon || fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
+       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
+-      ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
++      ...(packagesWindows ? [{ from: productTrayIcon || fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
+     ],
+     mac: {
+       icon: productIcon || fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)),
+@@ -289,6 +292,9 @@ export function createElectronBuilderConfig(
+       differentialPackage: true,
+     },
+     detectUpdateChannel: false,
+-    publish: update === undefined ? null : [{ provider: 'generic', url: update.publicUrl, channel: update.channel }],
++    publish: update === undefined ? null : [{ provider: 'generic', url: update.publicUrl, channel: update.channel,
++      // KS3 supports individual byte ranges, but rejects multipart ranges with 416.
++      ...(packagesWindows && appId === 'com.kingsoftcloud.agentkit-studio' ? { useMultipleRangeRequest: false } : {}),
++    }],
+   }
+ }
 diff --git a/apps/desktop/scripts/prepare-windows-installer.ps1 b/apps/desktop/scripts/prepare-windows-installer.ps1
 index e073e169260edaa4058a31e0443ab4fce8975a36..cf1558d3ca9fce1a685f3e3c8ffaec26574324bf 100644
 --- a/apps/desktop/scripts/prepare-windows-installer.ps1
@@ -151,10 +139,10 @@ index cf03e38c3653773c307f128aca3aaced15caaa93..dd8339f38182972c368c0164e33698b2
    }
  }
 diff --git a/apps/desktop/tests/product-branding.spec.ts b/apps/desktop/tests/product-branding.spec.ts
-index 7940bf343aed9704c32eae2d61844f652b2abbd4..24a7f0292f35ab9fd56e074660964988e2dae336 100644
+index 66059ec07c5a400d657672549181ca51f8430d8a..bd1ad1e6ea7f62b4aca73a77b181227830d3a141 100644
 --- a/apps/desktop/tests/product-branding.spec.ts
 +++ b/apps/desktop/tests/product-branding.spec.ts
-@@ -26,3 +26,9 @@ it('ordinary DSH builds keep the official icon and name', () => {
+@@ -30,3 +30,9 @@ it('ordinary DSH builds keep the official icon and name', () => {
    expect(config.productName).toBe('DeepSeek Harness')
    expect(config.mac.icon).toBe(fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)))
  })
@@ -183,3 +171,51 @@ index 0000000000000000000000000000000000000000..89a9a8e873e90f4b6d2ab51ab6c7171b
 +  expect(resolveDesktopPaths(sharedHome, 'darwin', 'AgentKit Studio').profile).toBe(join(sharedHome, 'profiles', 'desktop'))
 +  expect(resolveDesktopPaths(sharedHome, 'win32', 'DeepSeek Harness').profile).toBe(join(sharedHome, 'profiles', 'desktop'))
 +})
+diff --git a/apps/desktop/tests/windows-asar-unpack.spec.ts b/apps/desktop/tests/windows-asar-unpack.spec.ts
+index 3c44444a0b64b0fc84ebe5862cbfdaf47e15ce3b..cb4c8aad33ce00d31104e6a9f4b558540783be36 100644
+--- a/apps/desktop/tests/windows-asar-unpack.spec.ts
++++ b/apps/desktop/tests/windows-asar-unpack.spec.ts
+@@ -60,6 +60,43 @@ function unsignedWindowsConfig(appId: string, source: string) {
+   }, 'win32', 'x64', source)
+ }
+ 
++it('uses single byte ranges for the Studio KS3 Windows update provider', () => {
++  const config = createElectronBuilderConfig({
++    DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
++    DSH_CLIENT_TITLE: 'AgentKit Studio',
++    DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++    DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
++    DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com',
++    DSH_DESKTOP_UPDATE_ORIGIN: 'https://agentkit.ks3-cn-beijing.ksyuncs.com',
++    DSH_DESKTOP_UPDATE_CHANNEL: 'stable',
++  }, 'win32', 'x64')
++  expect(config.publish?.[0]).toMatchObject({ useMultipleRangeRequest: false })
++})
++
++it('does not enable Studio single range from the product title alone', () => {
++  const config = createElectronBuilderConfig({
++    DSH_DESKTOP_APP_ID: 'com.deepseek.harness',
++    DSH_CLIENT_TITLE: 'AgentKit Studio',
++    DSH_DESKTOP_AUTO_UPDATE_ENV: 'test',
++    DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
++    DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }),
++    DOWNLOAD_TEST_ORIGIN: 'https://updates.example.com',
++    DOWNLOAD_TEST_RELEASE_ID: '0123456789abcdef0123456789abcdef',
++    DSH_DESKTOP_UPDATE_CHANNEL: 'stable',
++  }, 'win32', 'x64')
++  expect(config.publish?.[0]).not.toHaveProperty('useMultipleRangeRequest')
++})
++
++it('packages the product tray icon independently of the application icon', () => {
++  const config = createElectronBuilderConfig({
++    DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio', DSH_DESKTOP_UNSIGNED: '1',
++    DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
++    DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }),
++    DSH_DESKTOP_PRODUCT_TRAY_ICON: '/product/nexus-tray.ico',
++  }, 'win32', 'x64')
++  expect(config.extraResources.find(resource => resource.to === 'tray.ico')?.from).toBe('/product/nexus-tray.ico')
++})
++
+ async function fixture(external: boolean) {
+   const root = await mkdtemp(join(tmpdir(), 'windows-asar-'))
+   roots.push(root)

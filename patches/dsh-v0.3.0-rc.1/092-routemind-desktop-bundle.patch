@@ -88,7 +88,7 @@ index 6b6447665f6e44b7b4911d883246d62f8e86bc46..bb84e100e0ec9c66a9670a2aded6b03f
    object-fit: contain;
  }
 diff --git a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
-index 8391fc6142ff45531396bf242fa4d3e0f4ea187f..4d6fbe436ceb6df700942c225fc22e8ed551554c 100644
+index 8391fc6142ff45531396bf242fa4d3e0f4ea187f..89a90be6a927ba6b2c7c83f9d17d3ac69503f14a 100644
 --- a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
 +++ b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
 @@ -14,10 +14,10 @@ import {
@@ -192,7 +192,21 @@ index 8391fc6142ff45531396bf242fa4d3e0f4ea187f..4d6fbe436ceb6df700942c225fc22e8e
            {detail.version === undefined ? null : <Tag className={css.versionTag} tone="neutral">{t('versionTag', { version: detail.version })}</Tag>}
            {detail.updateAvailable ? <Tag className={css.statusTag} tone="info">{t('statusUpdateAvailable')}</Tag> : null}
          </div>
-@@ -896,7 +911,7 @@ function PackageDetail({
+@@ -890,13 +905,21 @@ function PackageDetail({
+   const update = useCallback((): void => { onUpdate(pkg) }, [onUpdate, pkg])
+   const checkVersions = useCallback((): void => { onCheckVersions(pkg) }, [onCheckVersions, pkg])
+   const updateVersion = useCallback((version: string): void => { onUpdateVersion(pkg, version) }, [onUpdateVersion, pkg])
++  const rows = isBuiltInRouteMind(pkg) ? pkg.rows.map(row => row.moduleName !== 'routemind-studio' ? row : {
++    ...row,
++    meta: {
++      ...row.meta,
++      title: { zh: 'RouteMind Studio 集成', en: 'RouteMind Studio integration' },
++      description: { zh: '提供 Auto 入口，并在模型菜单展示已有评分和价格。', en: 'Adds Auto and displays available model scores and prices.' },
++    },
++  }) : pkg.rows
+   return (
+     <div className={css.detail} data-plugin-detail={pkg.name}>
+       <DetailTop
          crumbLabel={inMore ? t('backToPackage', { name: t('moreTitle') }) : t('backToList')}
          crumbText={t(inMore ? 'moreTitle' : 'crumbRoot')}
          onBack={onBack}
@@ -201,7 +215,7 @@ index 8391fc6142ff45531396bf242fa4d3e0f4ea187f..4d6fbe436ceb6df700942c225fc22e8e
          actions={(
            <div className={css.detailActions}>
              {renderSlot('plugins.detail.actions', { subject })}
-@@ -909,7 +924,7 @@ function PackageDetail({
+@@ -909,7 +932,7 @@ function PackageDetail({
              {newer === undefined ? null : (
                <UpdateVersionButton version={newer} t={t} busy={busy} onUpdate={updateVersion} />
              )}
@@ -210,7 +224,16 @@ index 8391fc6142ff45531396bf242fa4d3e0f4ea187f..4d6fbe436ceb6df700942c225fc22e8e
                ? (
                  <Button
                    variant="outline"
-@@ -969,7 +984,7 @@ function PackageDetail({
+@@ -960,7 +983,7 @@ function PackageDetail({
+         ))}
+         {/* A Host error with no rows can mean the Host never read the patch, so the page does not claim the bundle has no components. */}
+         {pkg.availability === 'missing' || (pkg.error !== undefined && pkg.rows.length === 0) ? null : (<RowsSection
+-          rows={pkg.rows}
++          rows={rows}
+           t={t}
+           resolveText={resolveText}
+           toggle={pkg.enabled ? { busy: row => busy || rowBusy(row), onSetEnabled: onSetRowEnabled } : undefined}
+@@ -969,7 +992,7 @@ function PackageDetail({
          <VersionSection
            pkg={pkg} check={versions} t={t} busy={busy} onEnsure={onEnsureVersions} onCheck={checkVersions} onUpdate={updateVersion}
          />
@@ -219,7 +242,7 @@ index 8391fc6142ff45531396bf242fa4d3e0f4ea187f..4d6fbe436ceb6df700942c225fc22e8e
          {renderSlot('plugins.detail.section', { subject })}
        </div>
      </div>
-@@ -1731,8 +1746,9 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
+@@ -1731,8 +1754,9 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
    const listed = state.packages.filter(pkg => !HIDDEN_BUNDLES.has(pkg.name)
      && (desktop || !DESKTOP_ONLY_BUNDLES.has(pkg.name))
      && (pkg.listedByDefault !== false || pkg.enabled || pkg.installed || rowsRunning(pkg))
@@ -231,7 +254,7 @@ index 8391fc6142ff45531396bf242fa4d3e0f4ea187f..4d6fbe436ceb6df700942c225fc22e8e
    const official = listed.filter(pkg => pkg.official)
    // Both lists read one order over the eligible bundles: the main list holds the always-held ones plus the held-back
    // ones the profile enabled, and the More list holds the eligible ones, so enabling a bundle from the More list pins it
-@@ -1838,9 +1854,12 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
+@@ -1838,9 +1862,12 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
        onSetEnabled={setPackageEnabled}
      />
    )
@@ -247,7 +270,16 @@ index 8391fc6142ff45531396bf242fa4d3e0f4ea187f..4d6fbe436ceb6df700942c225fc22e8e
    const renderGroup = (id: 'basic' | 'extensions' | 'bundles', heading: string, cards: readonly ReactNode[]): ReactNode => {
      const offersMore = id === 'extensions' && more.length > 0
      if (cards.length === 0 && !offersMore) return null
-@@ -2029,7 +2048,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
+@@ -2009,7 +2036,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
+               renderFactory={props.renderFactorySlot}
+               renderSlot={renderSlot}
+               inMore={backToMore}
+-              detail={(
++              detail={isBuiltInRouteMind(openPkg) && ledger.bundles.has(openPkg.name) ? null : (
+                 <BundleDetailSection name={openPkg.name} version={openPkg.version} fromNpm={openPkg.availability === 'missing'}
+                   language={language} details={bundleDetails} t={t}
+                   load={props.loadDetail} retry={props.retryDetail} image={props.detailImage} />
+@@ -2029,7 +2056,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
          {onInstalled && loaded && openItem !== undefined
            ? ledger.managedDetails?.has(openItem.id) === true
              ? renderSlot('plugins.item.detail', {
@@ -256,7 +288,7 @@ index 8391fc6142ff45531396bf242fa4d3e0f4ea187f..4d6fbe436ceb6df700942c225fc22e8e
                  onBack={backToList} />,
              }, { entryKey: openItem.id })
              : <ItemDetail form={formFor(openItem.id)} item={openItem} t={t} renderSlot={renderSlot} onBack={backToList} />
-@@ -2103,7 +2122,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
+@@ -2103,7 +2130,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
          : (
            <ConfirmDialog
              name={packageText(
@@ -266,22 +298,25 @@ index 8391fc6142ff45531396bf242fa4d3e0f4ea187f..4d6fbe436ceb6df700942c225fc22e8e
              ).title}
              t={t}
 diff --git a/packages/client/ui-plugin-manager/src/client/presentation.ts b/packages/client/ui-plugin-manager/src/client/presentation.ts
-index 6808df13e01b62402c9e66527d68b3decb9f2bd0..fd02359904179add7c579b483f827249aa55eeef 100644
+index 6808df13e01b62402c9e66527d68b3decb9f2bd0..5e67baf941f2f9e51289083043ee4d9e24256989 100644
 --- a/packages/client/ui-plugin-manager/src/client/presentation.ts
 +++ b/packages/client/ui-plugin-manager/src/client/presentation.ts
-@@ -132,6 +132,11 @@ export function shortName(name: string): string {
-   return unscoped.replace(/^dsh-(?:host-|client-)?/, '')
+@@ -133,14 +133,31 @@ export function shortName(name: string): string {
  }
  
-+/** RouteMind joins the built-in group only when the desktop runtime carries it. */
+ /**
++ * Whether a package is the RouteMind bundle supplied by the sealed Desktop runtime.
++ * @param pkg - package identity and resolution availability.
++ * @returns true for RouteMind resolved from the installation, not an ordinary profile or market package.
++ */
 +export function isBuiltInRouteMind(pkg: Pick<PackageView, 'name' | 'availability'>): boolean {
 +  return pkg.name === 'routemind-studio' && pkg.availability === 'installation'
 +}
 +
- /**
++/**
   * Resolve installed package metadata without changing its technical identity.
   * @param pkg - package identity and local metadata.
-@@ -139,8 +144,16 @@ export function shortName(name: string): string {
+  * @param resolveText - current-locale package text resolver.
   * @returns localized copy with a technical-name fallback and the independent beta status.
   */
  export function packageText(
@@ -291,8 +326,8 @@ index 6808df13e01b62402c9e66527d68b3decb9f2bd0..fd02359904179add7c579b483f827249
 +  if (isBuiltInRouteMind(pkg)) return {
 +    title: resolveText({ zh: 'RouteMind 智能路由', en: 'RouteMind' }),
 +    description: resolveText({
-+      zh: '通过 RouteMind 网关自动选择模型，在对话选模菜单中查看模型评分和价格。',
-+      en: 'Route requests through the RouteMind gateway and see model scores and prices in the conversation model picker.',
++      zh: '面向 Studio 和 AgentKit 的智能路由，按任务自动选择合适的星流模型。',
++      en: 'Task-aware routing for Studio and AgentKit, with automatic StarFlow model selection.',
 +    }),
 +    beta: false,
 +  }
@@ -300,7 +335,7 @@ index 6808df13e01b62402c9e66527d68b3decb9f2bd0..fd02359904179add7c579b483f827249
      title: pkg.meta?.title === undefined ? pkg.name : resolveText(pkg.meta.title),
      description: pkg.meta?.description === undefined ? undefined : resolveText(pkg.meta.description) || undefined,
 diff --git a/packages/client/ui-plugin-manager/tests/components.client.spec.tsx b/packages/client/ui-plugin-manager/tests/components.client.spec.tsx
-index 36a81f562e2b4c6634577ca98493ee31fe6fde7d..278c49f70c46a46067b229173784146ac5d4c289 100644
+index 36a81f562e2b4c6634577ca98493ee31fe6fde7d..619c55713bab549381b5423aadfee83d351f6fe0 100644
 --- a/packages/client/ui-plugin-manager/tests/components.client.spec.tsx
 +++ b/packages/client/ui-plugin-manager/tests/components.client.spec.tsx
 @@ -23,7 +23,7 @@ import type { PluginTab } from '../src/client/tab-ledger.ts'
@@ -322,13 +357,14 @@ index 36a81f562e2b4c6634577ca98493ee31fe6fde7d..278c49f70c46a46067b229173784146a
        if (!('view' in owner) || (owner.view !== 'summary' && owner.view !== 'page')) {
          throw new Error('Plugin configuration fixture requires a summary or page view')
        }
-@@ -265,6 +264,50 @@ describe('PluginManagerPage', () => {
+@@ -265,6 +264,55 @@ describe('PluginManagerPage', () => {
      expect(screen.queryByText(en.clientSyncing)).toBeNull()
    })
  
 +  it.each([[false, false], [true, true], [true, false]])('renders bundled RouteMind once in built-ins (market install: %s, enabled: %s)', (installed, enabled) => {
 +    const name = 'routemind-studio'
-+    const { actions } = renderTab({ packages: [pkg({ name, availability: 'installation', version: '0.1.2', installed, enabled, removable: false })] })
++    const { actions } = renderTab({ packages: [pkg({ name, availability: 'installation', version: '0.1.2', installed, enabled, removable: false,
++      rows: [row({ moduleName: name, meta: { description: 'Legacy gateway description' } })] })] })
 +    const selector = '[data-plugin-package="routemind-studio"]'
 +    expect(document.querySelectorAll(selector)).toHaveLength(1)
 +    const basic = document.querySelector('[data-plugin-group="basic"]') as HTMLElement
@@ -340,6 +376,10 @@ index 36a81f562e2b4c6634577ca98493ee31fe6fde7d..278c49f70c46a46067b229173784146a
 +    expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, !enabled)
 +    fireEvent.click(within(basic).getByRole('button', { name: 'View RouteMind' }))
 +    expect(screen.getByRole('heading', { name: 'RouteMind' })).toBeTruthy()
++    expect(screen.getByText('Task-aware routing for Studio and AgentKit, with automatic StarFlow model selection.')).toBeTruthy()
++    expect(screen.getByText('RouteMind Studio integration')).toBeTruthy()
++    expect(screen.getByText('Adds Auto and displays available model scores and prices.')).toBeTruthy()
++    expect(screen.queryByText('Legacy gateway description')).toBeNull()
 +    expect(document.querySelector('[data-plugin-detail="routemind-studio"] [data-studio-plugin-artwork="routemind"]')).toBeTruthy()
 +    expect(within(document.querySelector('[data-plugin-source]') as HTMLElement).getByText(en.sourceBuiltIn)).toBeTruthy()
 +    expect(screen.queryByRole('button', { name: 'Uninstall RouteMind' })).toBeNull()

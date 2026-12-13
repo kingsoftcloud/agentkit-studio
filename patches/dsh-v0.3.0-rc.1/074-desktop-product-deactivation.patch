@@ -40,24 +40,69 @@ index fe090174cbd804ac56616cd12421a2aaa5fa853a..ca092a674f7b7cf0646eb62d8108c14d
  4. 主应用的“插件”页面通过共享[插件管理器](../../packages/boot/plugin-manager/README.zh.md)操作 Desktop profile。包操作使用内置 pnpm 及正常的用户和 profile 配置。
  5. 共享管理器负责安装错误、激活和重启要求。即使 Host 无法启动，原生恢复仍可禁用第三方 bundle。
 diff --git a/apps/desktop/src/project-manager.ts b/apps/desktop/src/project-manager.ts
-index 7e9088b56bdb76a04251542763d0f3d6d5484d6a..3c4848dffd88b86626ef1d8595e96bd53cb933f3 100644
+index 199babd6e9babfca48b973e26c4bd9797da681fd..3c4848dffd88b86626ef1d8595e96bd53cb933f3 100644
 --- a/apps/desktop/src/project-manager.ts
 +++ b/apps/desktop/src/project-manager.ts
-@@ -188,7 +188,8 @@ function ensureDesktopHost(projectDir: string): void {
+@@ -176,18 +176,47 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
+   writeFileSync(join(projectDir, 'pnpm-workspace.yaml'), workspaceFile(), { mode: 0o600 })
+ }
  
- /**
-  * Initialize profile files and add newly shipped product bundles once, without installing packages.
-- * Later deactivation, including native recovery, survives subsequent launches.
+-/** Initialize the desktop profile and retain its private bundle in existing compositions. */
+-export function createPluginProfile(projectDir: string, defaults: readonly string[] = DESKTOP_BUNDLES): void {
+-  initProfile(projectDir, [...defaults])
++function ensureDesktopHost(projectDir: string): void {
+   const manifest = readProfileManifest('dsh', projectDir)
+-  const bundles = manifest.dsh?.profile?.bundles ?? []
+-  if (bundles.includes(DESKTOP_HOST_PACKAGE)) return
+-  const hostIndex = bundles.findLastIndex(name => WEB_PROFILE.bundles.includes(name)) + 1
++  const selected = manifest.dsh?.profile?.bundles ?? []
++  if (selected.includes(DESKTOP_HOST_PACKAGE)) return
++  const hostIndex = selected.findLastIndex(name => WEB_PROFILE.bundles.includes(name)) + 1
+   writeProfileBundles(projectDir, manifest, [
+-    ...bundles.slice(0, hostIndex), DESKTOP_HOST_PACKAGE, ...bundles.slice(hostIndex),
++    ...selected.slice(0, hostIndex), DESKTOP_HOST_PACKAGE, ...selected.slice(hostIndex),
+   ])
+ }
+ 
++/**
++ * Initialize profile files and add newly shipped product bundles once, without installing packages.
 + * Explicit deactivation persists across native recovery and runtime changes;
 + * third-party bundle deactivation remains in the profile manifest.
-  * @param projectDir - Desktop-owned external plugin profile directory.
-  * @param bundles - Default bundle list from the packaged runtime.
-  */
++ * @param projectDir - Desktop-owned external plugin profile directory.
++ * @param bundles - Default bundle list from the packaged runtime.
++ */
++export function createPluginProfile(projectDir: string, bundles: readonly string[] = DESKTOP_BUNDLES): void {
++  initProfile(projectDir, [...bundles])
++  ensureDesktopHost(projectDir)
++  const products = bundles.filter(name => !DESKTOP_BUNDLES.includes(name))
++  if (products.length === 0) return
++  const historyPath = join(projectDir, 'desktop-product-bundles.json')
++  const history: unknown = existsSync(historyPath) ? JSON.parse(readFileSync(historyPath, 'utf8')) : []
++  if (!Array.isArray(history) || history.some(name => typeof name !== 'string' || name.trim() === '')) {
++    throw new Error('desktop project: invalid product bundle activation history')
++  }
++  const added = products.filter(name => !history.includes(name))
++  if (added.length === 0) return
++  const manifest = readProfileManifest('dsh', projectDir)
++  const current = manifest.dsh?.profile?.bundles ?? []
++  if (!Array.isArray(current) || current.some(name => typeof name !== 'string' || name.trim() === '')) {
++    throw new Error('desktop project: invalid profile bundle list')
++  }
++  const missing = added.filter(name => !current.includes(name))
++  if (missing.length > 0) writeProfileBundles(projectDir, manifest, [...current, ...missing])
++  // Persist after the manifest so an interrupted launch can retry the addition.
++  // Remember observed defaults even when recovery later disables the bundle.
++  writeJson(historyPath, [...new Set([...(history as string[]), ...products])])
++}
++
+ /** Product defaults travel with the sealed runtime, never with launch-time environment. */
+ export function readRuntimeProfileBundles(runtimeDir: string): string[] {
+   const manifestPath = join(runtimeDir, 'package.json')
 diff --git a/apps/desktop/tests/project-manager.spec.ts b/apps/desktop/tests/project-manager.spec.ts
-index 9b0ba8341576e2ccc4951838daf4cf2e955dc860..748f7a5bf8e68907d0e9a01373aba332b7fcd4e6 100644
+index de7c0cae1510297fee2c9f2d6a496831f90383bd..748f7a5bf8e68907d0e9a01373aba332b7fcd4e6 100644
 --- a/apps/desktop/tests/project-manager.spec.ts
 +++ b/apps/desktop/tests/project-manager.spec.ts
-@@ -39,6 +39,7 @@ function setup(): { root: string; manager: DesktopProjectManager } {
+@@ -39,17 +39,143 @@ function setup(): { root: string; manager: DesktopProjectManager } {
    return { root, manager: new DesktopProjectManager(resolveDesktopPaths(join(root, '.dsh')), { dsh }) }
  }
  afterEach(() => {
@@ -65,11 +110,25 @@ index 9b0ba8341576e2ccc4951838daf4cf2e955dc860..748f7a5bf8e68907d0e9a01373aba332
    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
  })
  
-@@ -61,18 +62,100 @@ describe('desktop external plugin profile', () => {
-     expect(JSON.parse(readFileSync(join(manager.paths.profile, 'package.json'), 'utf8'))).toEqual(manifest)
-   })
- 
--  it('does not re-enable a product bundle disabled by the user or recovery', async () => {
+ describe('desktop external plugin profile', () => {
++  it('adds packaged product bundles to an existing desktop profile while preserving plugin settings', async () => {
++    const { manager } = setup()
++    await manager.applyRelease()
++    seedPlugin(manager)
++    writeFileSync(join(manager.paths.profile, 'cordis.patch.yml'), '# user settings\n[]\n')
++    writeFileSync(join(manager.paths.profile, 'pnpm-lock.yaml'), 'user lockfile')
++    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio'] } } }))
++    await manager.applyRelease()
++    const manifest = readProfileManifest('dsh', manager.paths.profile)
++    expect(manifest.dsh?.profile?.bundles).toContain('@kingsoftcloud/agentkit-studio')
++    expect(manifest.dsh?.profile?.bundles).toContain('plugin')
++    expect(manifest.dependencies?.plugin).toBe('1.0.0')
++    expect(readFileSync(join(manager.paths.profile, 'cordis.patch.yml'), 'utf8')).toBe('# user settings\n[]\n')
++    expect(readFileSync(join(manager.paths.profile, 'pnpm-lock.yaml'), 'utf8')).toBe('user lockfile')
++    await manager.applyRelease()
++    expect(JSON.parse(readFileSync(join(manager.paths.profile, 'package.json'), 'utf8'))).toEqual(manifest)
++  })
++
 +  it('keeps sealed product bundles active without rewriting the installed profile package', async () => {
 +    const { root, manager } = setup()
 +    const product = '@kingsoftcloud/agentkit-studio'
@@ -133,18 +192,14 @@ index 9b0ba8341576e2ccc4951838daf4cf2e955dc860..748f7a5bf8e68907d0e9a01373aba332
 +  })
 +
 +  it('preserves sealed-product and third-party deactivation across native recovery', async () => {
-     const { manager } = setup()
-     writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio'] } } }))
-     await manager.applyRelease()
++    const { manager } = setup()
++    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio'] } } }))
++    await manager.applyRelease()
 +    seedPlugin(manager)
-     await manager.disableAllPlugins()
-     await manager.applyRelease()
--    expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).not.toContain('@kingsoftcloud/agentkit-studio')
--    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio', 'new-product-bundle'] } } }))
--    await manager.applyRelease()
-     const bundles = readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles
--    expect(bundles).toContain('new-product-bundle')
-     expect(bundles).not.toContain('@kingsoftcloud/agentkit-studio')
++    await manager.disableAllPlugins()
++    await manager.applyRelease()
++    const bundles = readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles
++    expect(bundles).not.toContain('@kingsoftcloud/agentkit-studio')
 +    expect(bundles).not.toContain('plugin')
 +    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio', 'new-product-bundle'] } } }))
 +    await manager.applyRelease()
@@ -168,6 +223,46 @@ index 9b0ba8341576e2ccc4951838daf4cf2e955dc860..748f7a5bf8e68907d0e9a01373aba332
 +    })
 +    await manager.applyRelease()
 +    expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).not.toContain('@kingsoftcloud/agentkit-studio')
++  })
++
++  it('rejects malformed product activation history without changing the profile', async () => {
++    const { manager } = setup()
++    await manager.applyRelease()
++    const manifestPath = join(manager.paths.profile, 'package.json')
++    const before = readFileSync(manifestPath, 'utf8')
++    writeFileSync(join(manager.paths.profile, 'desktop-product-bundles.json'), '{broken')
++    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['product'] } } }))
++    await expect(manager.applyRelease()).rejects.toThrow()
++    expect(readFileSync(manifestPath, 'utf8')).toBe(before)
++  })
++
+   it('uses packaged product bundles for a clean profile without relying on launch environment', async () => {
+     const { manager } = setup()
+     const manifestPath = join(manager.runtime.dsh, 'package.json')
+     writeFileSync(manifestPath, JSON.stringify({ type: 'module', dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@kingsoftcloud/agentkit-studio'] } } }))
+     await manager.applyRelease()
+-    const manifest = JSON.parse(readFileSync(join(manager.paths.profile, 'package.json'), 'utf8'))
+-    expect(manifest.dsh.profile.bundles).toContain('@kingsoftcloud/agentkit-studio')
++    const manifest = readProfileManifest('dsh', manager.paths.profile)
++    expect(manifest.dsh?.profile?.bundles).toContain('@kingsoftcloud/agentkit-studio')
    })
- 
-   it('rejects malformed product activation history without changing the profile', async () => {
+   it('preserves installed packages, profile state, and the lockfile when preparing a launch', async () => {
+     const { manager } = setup()
+@@ -123,13 +249,13 @@ describe('desktop external plugin profile', () => {
+     expect(backupPath).toBe(join(manager.paths.profile, backups[0]!))
+     expect(readFileSync(join(manager.paths.profile, backups[0]!), 'utf8')).toBe(': broken')
+     expect(existsSync(join(manager.paths.profile, 'node_modules/plugin/package.json'))).toBe(true)
+-    const manifest = JSON.parse(readFileSync(join(manager.paths.profile, 'package.json'), 'utf8')) as {
++    const manifest = readProfileManifest('dsh', manager.paths.profile) as {
+       dependencies: Record<string, string>
+       dsh: { profile: { bundles: string[] } }
+     }
+-    expect(manifest.dependencies.plugin).toBe('1.0.0')
+-    expect(manifest.dsh.profile.bundles).not.toContain('plugin')
+-    expect(manifest.dsh.profile.bundles).toContain('@deepseek-ai/dsh-web-app')
++    expect(manifest.dependencies?.plugin).toBe('1.0.0')
++    expect(manifest.dsh?.profile?.bundles).not.toContain('plugin')
++    expect(manifest.dsh?.profile?.bundles).toContain('@deepseek-ai/dsh-web-app')
+     await manager.applyRelease()
+     expect(readFileSync(patch, 'utf8')).toContain('[]')
+   })

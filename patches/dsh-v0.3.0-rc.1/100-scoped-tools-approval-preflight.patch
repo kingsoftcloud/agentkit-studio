@@ -203,10 +203,10 @@ index 9cc155457835054bf7c2375180a4fe4e83beb92a..cb544a7e2694c9f254d4c319f2a6228d
     * Add one tool. A registry without scopes ignores the caller's scope.
     * @param tool - validated definition; duplicate names in the same place fail.
 diff --git a/packages/core/tools/tests/caller-options.spec.ts b/packages/core/tools/tests/caller-options.spec.ts
-index 07deb2f86a4220488c0551f6877449c89e8e0460..a52ba81ec35cf7610d20c9d959281063358d8472 100644
+index ed483e7535cf78856e68e497f48abb2d1fd163ba..a52ba81ec35cf7610d20c9d959281063358d8472 100644
 --- a/packages/core/tools/tests/caller-options.spec.ts
 +++ b/packages/core/tools/tests/caller-options.spec.ts
-@@ -1,15 +1,18 @@
+@@ -1,7 +1,8 @@
  import { Context } from '@deepseek-ai/cordis'
  import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
  import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -215,19 +215,8 @@ index 07deb2f86a4220488c0551f6877449c89e8e0460..a52ba81ec35cf7610d20c9d959281063
 +import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
  import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
  import { ToolCallId } from '@deepseek-ai/dsh-llm'
--import { Session, SessionId } from '@deepseek-ai/dsh-session'
-+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
-+import { SessionId } from '@deepseek-ai/dsh-session'
- import type { Agent } from '@deepseek-ai/dsh-agent'
- import { describe, it, expect } from 'vitest'
- 
- async function fixture(native = true) {
-   const ctx = new Context()
-+  await ctx.plugin(MemorySessionDataService)
-   await ctx.plugin(SessionProjectionRegistry)
-   await ctx.plugin(SystemPrompt)
-   await ctx.plugin(ToolRuntime)
-@@ -71,9 +74,14 @@ describe('negotiated batch caller options', () => {
+ import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+@@ -73,9 +74,14 @@ describe('negotiated batch caller options', () => {
    })
    it('yields marked v2 control without body, guards, output schema or projections', async () => {
      const { ctx, counts, execute } = await fixture()
@@ -244,7 +233,7 @@ index 07deb2f86a4220488c0551f6877449c89e8e0460..a52ba81ec35cf7610d20c9d959281063
        expect(counts).toEqual({ body:0,guard:0,render:0,project:0,finalize:0 })
      } finally {await ctx.fiber.dispose()}
    })
-@@ -83,6 +91,20 @@ describe('negotiated batch caller options', () => {
+@@ -85,6 +91,20 @@ describe('negotiated batch caller options', () => {
      try {expect((await execute()).isError).toBe(true); expect(counts.body).toBe(0); expect(counts.guard).toBe(0)}
      finally {await ctx.fiber.dispose()}
    })
@@ -265,15 +254,6 @@ index 07deb2f86a4220488c0551f6877449c89e8e0460..a52ba81ec35cf7610d20c9d959281063
    it('keeps the v1 output declaration without entering the body', async () => {
      const { ctx, counts, execute } = await fixture()
      ctx.on('tools/pre-execute', async () => ({ kind:'defer',value:'pending-v1' }))
-@@ -100,7 +122,7 @@ describe('negotiated batch caller options', () => {
-   it.each(['dsh.tool-preflight-defer/v1', 'dsh.tool-preflight-defer/v2'] as const)(
-     'records no completed result or result notification for pending %s control', async (contract) => {
-       const { ctx } = await fixture()
--      const session = Session.create(SessionId(`pending-${contract.endsWith('v1') ? 'v1' : 'v2'}`))
-+      const session = await createUnpublishedSession(ctx, { id: SessionId(`pending-${contract.endsWith('v1') ? 'v1' : 'v2'}`) })
-       session.append('turn/start', { turn: 1 })
-       session.append('step/start', { turn: 1, step: 1 })
-       const agent = { session } as unknown as Agent
 diff --git a/packages/core/tools/tests/registry-composition.spec.ts b/packages/core/tools/tests/registry-composition.spec.ts
 index fdef59769eca154da58a7b7963c4d4b346ad4215..c249a19ee44e57af5aef1871a3882d7220d9aee5 100644
 --- a/packages/core/tools/tests/registry-composition.spec.ts

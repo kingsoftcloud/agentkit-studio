@@ -100,7 +100,6 @@
       "reason": "Canonicalize installed application and smoke profile paths at their respective owners.",
       "equivalence": {
         "replacements": [
-          "027",
           "030"
         ],
         "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
@@ -203,7 +202,8 @@
           "035",
           "085",
           "091",
-          "095"
+          "092",
+          "094"
         ],
         "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
       }
@@ -231,6 +231,139 @@
           "107"
         ],
         "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
+      }
+    },
+    {
+      "id": "006",
+      "reason": "Ship the external package roots and profile bundles with desktop product setup.",
+      "equivalence": {
+        "replacements": [
+          "009"
+        ],
+        "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
+      }
+    },
+    {
+      "id": "008",
+      "reason": "A retained Session keeps its composer when the user clears the Workspace.",
+      "equivalence": {
+        "replacements": [
+          "017"
+        ],
+        "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
+      }
+    },
+    {
+      "id": "013",
+      "reason": "Handle first activation and later deactivation in one desktop profile migration.",
+      "equivalence": {
+        "replacements": [
+          "014",
+          "074"
+        ],
+        "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
+      }
+    },
+    {
+      "id": "020",
+      "reason": "Use one product name from packaging through signing and startup.",
+      "equivalence": {
+        "replacements": [
+          "014"
+        ],
+        "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
+      }
+    },
+    {
+      "id": "024",
+      "reason": "Pass the packaged version with the rest of the desktop product identity.",
+      "equivalence": {
+        "replacements": [
+          "014"
+        ],
+        "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
+      }
+    },
+    {
+      "id": "027",
+      "reason": "Resolve the installed application and profile paths in the same smoke check.",
+      "equivalence": {
+        "replacements": [
+          "030"
+        ],
+        "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
+      }
+    },
+    {
+      "id": "034",
+      "reason": "Package the tray icon with the Windows product identity.",
+      "equivalence": {
+        "replacements": [
+          "032"
+        ],
+        "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
+      }
+    },
+    {
+      "id": "060",
+      "reason": "The transcript presenter owns task status in the same viewport as the composer.",
+      "equivalence": {
+        "replacements": [
+          "084"
+        ],
+        "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
+      }
+    },
+    {
+      "id": "069",
+      "reason": "Resolve the installed executable with the product name used to package it.",
+      "equivalence": {
+        "replacements": [
+          "014"
+        ],
+        "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
+      }
+    },
+    {
+      "id": "076",
+      "reason": "Resolve the Studio feed prefix for all supported platforms in the publisher.",
+      "equivalence": {
+        "replacements": [
+          "019"
+        ],
+        "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
+      }
+    },
+    {
+      "id": "093",
+      "reason": "Own route labels in the model picker and RouteMind details in the native bundle.",
+      "equivalence": {
+        "replacements": [
+          "092",
+          "094"
+        ],
+        "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
+      }
+    },
+    {
+      "id": "095",
+      "reason": "Keep supplier metadata with the model catalog and RouteMind copy with its bundle.",
+      "equivalence": {
+        "replacements": [
+          "092",
+          "094"
+        ],
+        "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
+      }
+    },
+    {
+      "id": "004",
+      "reason": "Use the native keyed panel rows. The capture listener swallowed the official plugin and automation menu events.",
+      "equivalence": {
+        "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
+        "testFile": "packages/client/ui-sidebar/tests/panel-list.client.spec.tsx",
+        "evidence": "docs-site/content/docs/contributing/patches.mdx",
+        "patchedTree": "db15b7a447e91a9ae0d3434cf96cd96a1087e1be"
       }
     }
   ],
@@ -297,125 +430,19 @@
   },
   "patches": [
     {
-      "id": "004",
-      "file": "004-sidebar-panel-lifecycle.patch",
-      "category": "lifecycle",
-      "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "6d026548210b9c51c8cdb65157c8930b13920ca1abcb78ee5e9b2360a5adf1ff",
-      "dependsOn": [],
-      "affectedFiles": [
-        "packages/client/ui-sidebar/src/client/SidebarRoot.tsx"
-      ],
-      "affectedPackages": [
-        "@deepseek-ai/dsh-client-ui-sidebar"
-      ],
-      "contracts": [
-        "修复动态面板注册后的侧栏选择"
-      ],
-      "risk": "medium",
-      "maintainerRole": "DSH compatibility maintainers",
-      "upstreamStatus": {
-        "state": "unverified",
-        "evidence": "No upstream submission or merge receipt has been verified for this patch series."
-      },
-      "removeWhen": "上游侧栏生命周期修复进入发布版本",
-      "verification": {
-        "hostTests": [],
-        "integrations": [
-          "source",
-          "web",
-          "electron",
-          "lifecycle",
-          "frozen"
-        ]
-      },
-      "sequence": 1
-    },
-    {
-      "id": "006",
-      "file": "006-desktop-plugin-package-set.patch",
-      "category": "packaging",
-      "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "c2e2f17f6d6a57c1badd5dc25c32e2ae20427a31a5b45509964e36eea3cb6747",
-      "dependsOn": [],
-      "affectedFiles": [
-        "apps/desktop/scripts/prepare-package-set.ts",
-        "apps/desktop/src/project-manager.ts"
-      ],
-      "affectedPackages": [
-        "@deepseek-ai/dsh-desktop"
-      ],
-      "contracts": [
-        "让官方 Desktop package-set 接受额外的 Studio tarball，并把 Studio bundle 写入内置 Profile"
-      ],
-      "risk": "medium",
-      "maintainerRole": "Studio Desktop maintainers",
-      "upstreamStatus": {
-        "state": "unverified",
-        "evidence": "No upstream submission or merge receipt has been verified for this patch series."
-      },
-      "removeWhen": "上游支持外部产品 bundle 的 Desktop package-set/profile 配置",
-      "verification": {
-        "hostTests": [],
-        "integrations": [
-          "source",
-          "macos",
-          "windows",
-          "product-profiles"
-        ]
-      },
-      "sequence": 2
-    },
-    {
-      "id": "008",
-      "file": "008-agent-session-without-workspace.patch",
-      "category": "session-contract",
-      "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "092d486f561128815187a96b8ab7e70159c8797f8103304a1de0671b68e3da26",
-      "dependsOn": [],
-      "affectedFiles": [
-        "packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx"
-      ],
-      "affectedPackages": [
-        "@deepseek-ai/dsh-client-ui-conversation"
-      ],
-      "contracts": [
-        "允许已有 Agent 会话在未选择 Workspace 时直接使用原生 composer；Workspace 仍可作为 cwd/文件工具上下文"
-      ],
-      "risk": "medium",
-      "maintainerRole": "DSH compatibility maintainers",
-      "upstreamStatus": {
-        "state": "unverified",
-        "evidence": "No upstream submission or merge receipt has been verified for this patch series."
-      },
-      "removeWhen": "上游把 Workspace 从会话发送前置条件改为可选上下文",
-      "verification": {
-        "hostTests": [],
-        "integrations": [
-          "source",
-          "web",
-          "electron",
-          "lifecycle",
-          "frozen"
-        ]
-      },
-      "sequence": 3
-    },
-    {
       "id": "009",
-      "file": "009-local-macos-package.patch",
+      "file": "009-desktop-product-package.patch",
       "category": "packaging",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "3e4b407ecd056d0d91fcd8280be55d14064132e905b911d620d16f7358951d13",
-      "dependsOn": [
-        "006"
-      ],
+      "sha256": "e64caa3e92f94754b1ee6db8858dd577d944cc53c340e64508564ea5687acbf5",
+      "dependsOn": [],
       "affectedFiles": [
         "apps/desktop-host/src/index.ts",
         "apps/desktop/electron-builder.config.d.mts",
         "apps/desktop/scripts/electron-builder-config.mjs",
         "apps/desktop/scripts/package-target.ts",
         "apps/desktop/scripts/prepare-dsh.ts",
+        "apps/desktop/scripts/prepare-package-set.ts",
         "apps/desktop/scripts/smoke-packaged-runtime.ts",
         "apps/desktop/src/main.ts",
         "apps/desktop/src/project-manager.ts",
@@ -432,15 +459,16 @@
         "@deepseek-ai/dsh-desktop-host"
       ],
       "contracts": [
-        "显式 `--unsigned` macOS 本地测试包复用官方离线运行时流水线；根 manifest 保留产品 bundle，干净 Profile 使用该 bundle，启动器从根 manifest 解析插件；Studio 跳过仅适用于 DeepSeek 的 welcome。支持产品名称和 macOS 图标覆盖，保留普通 DSH 默认品牌；正式签名、公证与发布门禁保持启用"
+        "显式 `--unsigned` macOS 本地测试包复用官方离线运行时流水线；根 manifest 保留产品 bundle，干净 Profile 使用该 bundle，启动器从根 manifest 解析插件；Studio 跳过仅适用于 DeepSeek 的 welcome。支持产品名称和 macOS 图标覆盖，保留普通 DSH 默认品牌；正式签名、公证与发布门禁保持启用",
+        "让官方 Desktop package-set 接受额外的 Studio tarball，并把 Studio bundle 写入内置 Profile"
       ],
       "risk": "medium",
       "maintainerRole": "Studio Desktop maintainers",
       "upstreamStatus": {
         "state": "unverified",
-        "evidence": "No upstream submission or merge receipt has been verified for this patch series."
+        "evidence": "Product package, onboarding and project tests cover clean installations and the upstream defaults."
       },
-      "removeWhen": "上游提供 macOS 本地验收包、产品首次配置和打包插件解析的等价合同",
+      "removeWhen": "Upstream accepts external package roots and profile bundles and supports the unsigned local product build.",
       "verification": {
         "hostTests": [
           "apps/desktop/tests/macos-signature.spec.ts",
@@ -459,7 +487,7 @@
           "product-profiles"
         ]
       },
-      "sequence": 4
+      "sequence": 1
     },
     {
       "id": "010",
@@ -498,7 +526,7 @@
           "frozen"
         ]
       },
-      "sequence": 5
+      "sequence": 2
     },
     {
       "id": "012",
@@ -552,14 +580,14 @@
           "frozen"
         ]
       },
-      "sequence": 6
+      "sequence": 3
     },
     {
-      "id": "013",
-      "file": "013-existing-product-profile.patch",
-      "category": "packaging",
+      "id": "014",
+      "file": "014-desktop-product-identity.patch",
+      "category": "product",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "3a20a4bcdb606a528d14bf5ee7b4c889986395fa93237af403ff4748a1dfa27f",
+      "sha256": "e4307febd923d0f92951abd540391315332131260375f7529cb3d2c75b419cce",
       "dependsOn": [
         "009"
       ],
@@ -567,52 +595,15 @@
         "apps/desktop/README.i18n.yaml",
         "apps/desktop/README.md",
         "apps/desktop/README.zh.md",
-        "apps/desktop/src/project-manager.ts",
-        "apps/desktop/tests/project-manager.spec.ts"
-      ],
-      "affectedPackages": [
-        "@deepseek-ai/dsh-desktop"
-      ],
-      "contracts": [
-        "已有 Desktop Profile 首次遇到新的产品 bundle 时补齐激活项，保留现有插件、设置和锁文件；记录已见默认项，保留后续用户或恢复操作的禁用选择"
-      ],
-      "risk": "medium",
-      "maintainerRole": "Studio Desktop maintainers",
-      "upstreamStatus": {
-        "state": "unverified",
-        "evidence": "No upstream submission or merge receipt has been verified for this patch series."
-      },
-      "removeWhen": "上游支持已有桌面 Profile 的产品默认项迁移",
-      "verification": {
-        "hostTests": [
-          "apps/desktop/tests/project-manager.spec.ts"
-        ],
-        "integrations": [
-          "source",
-          "macos",
-          "windows",
-          "product-profiles"
-        ]
-      },
-      "sequence": 7
-    },
-    {
-      "id": "014",
-      "file": "014-desktop-product-brand.patch",
-      "category": "product",
-      "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "10f0f116cef2e0a0a13476521d3dab2afaad6343e34a9d95ab029535d99e4089",
-      "dependsOn": [
-        "009",
-        "013"
-      ],
-      "affectedFiles": [
-        "apps/desktop/README.i18n.yaml",
-        "apps/desktop/README.md",
-        "apps/desktop/README.zh.md",
+        "apps/desktop/cli/dsh",
+        "apps/desktop/cli/dsh.cmd",
+        "apps/desktop/scripts/package-macos.ts",
         "apps/desktop/scripts/package-target.ts",
+        "apps/desktop/scripts/prepare-cli.ts",
+        "apps/desktop/scripts/smoke-packaged-runtime.ts",
         "apps/desktop/src/locale.ts",
         "apps/desktop/src/main.ts",
+        "apps/desktop/tests/cli-launcher.spec.ts",
         "apps/desktop/tests/expected/application-menu-en-US.json",
         "apps/desktop/tests/expected/application-menu-zh-CN.json",
         "apps/desktop/tests/expected/product-brand-zh-CN.json",
@@ -625,20 +616,24 @@
         "@deepseek-ai/dsh-desktop"
       ],
       "contracts": [
-        "原生菜单、“关于”和恢复提示使用安装产品名称，修复图标已更新但仍显示 DeepSeek Harness 的混合品牌；保留默认 DSH 文案、模型提供方名称和用户数据目录"
+        "原生菜单、“关于”和恢复提示使用安装产品名称，修复图标已更新但仍显示 DeepSeek Harness 的混合品牌；保留默认 DSH 文案、模型提供方名称和用户数据目录",
+        "让正式签名、公证和签名后 smoke 沿用产品 bundle 名称，而不是硬编码查找 `DeepSeek Harness.app`；默认 DSH 品牌保持不变",
+        "用 Electron `app.getVersion()` 向 Host 注入实际桌面构建版本，Studio 设置页不再误用固定的 `DSH_CLIENT_VERSION` 宿主基线",
+        "安装后的 dsh 启动器按构建产品名启动应用可执行文件，不再固定 DeepSeek Harness；上游默认构建的启动行为不变"
       ],
-      "risk": "low",
+      "risk": "medium",
       "maintainerRole": "Studio Desktop maintainers",
       "upstreamStatus": {
         "state": "unverified",
-        "evidence": "No upstream submission or merge receipt has been verified for this patch series."
+        "evidence": "The desktop startup, menu and CLI use the selected product identity. Signed installer acceptance is separate."
       },
-      "removeWhen": "上游提供原生 shell 的产品品牌合同",
+      "removeWhen": "The packaged product name, app version, CLI and signed application path all resolve from the native product inputs.",
       "verification": {
         "hostTests": [
           "apps/desktop/tests/package-target-stages.spec.ts",
           "apps/desktop/tests/main-startup.spec.ts",
-          "apps/desktop/tests/locale.spec.ts"
+          "apps/desktop/tests/locale.spec.ts",
+          "apps/desktop/tests/cli-launcher.spec.ts"
         ],
         "integrations": [
           "source",
@@ -646,7 +641,7 @@
           "windows"
         ]
       },
-      "sequence": 8
+      "sequence": 4
     },
     {
       "id": "016",
@@ -692,17 +687,15 @@
           "persistence"
         ]
       },
-      "sequence": 9
+      "sequence": 5
     },
     {
       "id": "017",
       "file": "017-ungrouped-new-session.patch",
       "category": "session-contract",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "a247fb9e4c7252f4eccea0a2698afa0db26d606641f78a72c52b30f54f5e0f28",
-      "dependsOn": [
-        "008"
-      ],
+      "sha256": "5b16e1d1bacfc4b7915b5d65a05319fc9cffcf3bd2aefc044b62ea450c17d757",
+      "dependsOn": [],
       "affectedFiles": [
         "apps/web/tests/expected/agent-preset-selection/hero.expected.md",
         "apps/web/tests/lifecycle-chrome.e2e.ts",
@@ -753,15 +746,16 @@
         "Initialize one empty editor paragraph through real typing and deletion before capturing the hero ARIA snapshot",
         "Preserve the existing recorded Session generations and replay-consumption assertions",
         "草稿切换工作区时保留 Agent，沿用目标会话自己的模型与权限。",
-        "Workspace changes carry the original session identity together with the draft and preserve the native remember-choice policy."
+        "Workspace changes carry the original session identity together with the draft and preserve the native remember-choice policy.",
+        "允许已有 Agent 会话在未选择 Workspace 时直接使用原生 composer；Workspace 仍可作为 cwd/文件工具上下文"
       ],
       "risk": "medium",
       "maintainerRole": "DSH compatibility maintainers",
       "upstreamStatus": {
         "state": "unverified",
-        "evidence": "No upstream submission or merge receipt has been verified for this patch series."
+        "evidence": "Conversation, Workspace and picker tests cover creation, clearing, errors and model selection."
       },
-      "removeWhen": "上游支持从未分组创建无工作区会话及取消所选目录",
+      "removeWhen": "Native ungrouped creation and Workspace clearing preserve drafts and keep an existing Session interactive.",
       "verification": {
         "hostTests": [
           "packages/client/ui-conversation/tests/apply-inject.client.spec.tsx",
@@ -785,14 +779,14 @@
           "web"
         ]
       },
-      "sequence": 10
+      "sequence": 6
     },
     {
       "id": "019",
       "file": "019-studio-product-update-feed.patch",
       "category": "updater",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "df5f502b0f3501d8d18edc0469e5f58ec57568ed5532ab3eaede3586f580b4d8",
+      "sha256": "0a667da9dfca4f50d0c657df91c76979191d0be6f190a58c9c2ac20fff08255e",
       "dependsOn": [
         "009",
         "014"
@@ -822,12 +816,14 @@
         "apps/desktop/scripts/publish-desktop-ci.ts",
         "apps/desktop/tests/desktop-channel-version.spec.ts",
         "apps/desktop/tests/desktop-edgeone.spec.ts",
+        "apps/desktop/tests/desktop-package-environment.spec.ts",
         "apps/desktop/tests/desktop-publication-preflight.spec.ts",
         "apps/desktop/tests/desktop-publication-summary.spec.ts",
         "apps/desktop/tests/desktop-rollout.spec.ts",
         "apps/desktop/tests/desktop-upload-plan.spec.ts",
         "apps/desktop/tests/expected/latest-installer-uploads.json",
         "apps/desktop/tests/expected/publication-production-website.md",
+        "apps/desktop/tests/expected/publication-three-channels.md",
         "apps/desktop/tests/installer-packaging.spec.ts",
         "apps/desktop/tests/macos-disk-image-signature.spec.ts",
         "apps/desktop/tests/macos-signature.spec.ts",
@@ -836,18 +832,21 @@
         "apps/desktop/tests/windows-update-publisher.spec.ts"
       ],
       "affectedPackages": [
-        "@deepseek-ai/dsh-desktop"
+        "@deepseek-ai/dsh-desktop",
+        "@deepseek-ai/dsh-desktop-publisher"
       ],
       "contracts": [
-        "Desktop 生产构建显式指定产品更新源和通道。Studio 使用独立的应用身份和更新源，原生通道为 nightly、stable 和 develop。"
+        "Desktop 生产构建显式指定产品更新源和通道。Studio 使用独立的应用身份和更新源，原生通道为 nightly、stable 和 develop。",
+        "Production Studio packaging resolves `<origin>/studio/feeds/<target>/` on macOS and Windows alike: the feed prefix keeps the Studio app-id condition and no longer requires the Windows platform gate.",
+        "The focused updater test pins the Studio public feed directory for darwin/arm64, darwin/x64 and win32/x64."
       ],
       "risk": "high",
       "maintainerRole": "Studio Desktop maintainers",
       "upstreamStatus": {
         "state": "unverified",
-        "evidence": "No upstream submission or merge receipt has been verified for this patch series."
+        "evidence": "Publisher tests and loopback feed checks validate channel-specific manifest and binary locations."
       },
-      "removeWhen": "上游允许产品包显式指定 App ID、更新源和原生更新通道，并在生产构建中校验这些输入。",
+      "removeWhen": "Product origins, App IDs and channel prefixes work on both Windows and macOS in the publisher and installed updater.",
       "verification": {
         "hostTests": [
           "apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts",
@@ -867,55 +866,18 @@
           "apps/desktop/tests/macos-disk-image-signature.spec.ts",
           "apps/desktop/tests/upload-target.spec.ts",
           "apps/desktop/tests/windows-package-preset.spec.ts",
-          "apps/desktop/tests/windows-update-publisher.spec.ts"
+          "apps/desktop/tests/windows-update-publisher.spec.ts",
+          "apps/desktop/tests/desktop-package-environment.spec.ts"
         ],
         "integrations": [
           "source",
           "macos",
           "windows",
-          "installed-update"
+          "installed-update",
+          "electron"
         ]
       },
-      "sequence": 11
-    },
-    {
-      "id": "020",
-      "file": "020-studio-signed-product-name.patch",
-      "category": "packaging",
-      "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "cec5f297df24e4f65f823ce590971b61340d1fffd8254af2c92b004e1f6e61cf",
-      "dependsOn": [
-        "009",
-        "014",
-        "019"
-      ],
-      "affectedFiles": [
-        "apps/desktop/scripts/package-macos.ts",
-        "apps/desktop/scripts/package-target.ts",
-        "apps/desktop/scripts/smoke-packaged-runtime.ts"
-      ],
-      "affectedPackages": [
-        "@deepseek-ai/dsh-desktop"
-      ],
-      "contracts": [
-        "让正式签名、公证和签名后 smoke 沿用产品 bundle 名称，而不是硬编码查找 `DeepSeek Harness.app`；默认 DSH 品牌保持不变"
-      ],
-      "risk": "medium",
-      "maintainerRole": "Studio Desktop maintainers",
-      "upstreamStatus": {
-        "state": "unverified",
-        "evidence": "No upstream submission or merge receipt has been verified for this patch series."
-      },
-      "removeWhen": "上游签名和公证路径统一使用 `DSH_DESKTOP_PRODUCT_NAME`",
-      "verification": {
-        "hostTests": [],
-        "integrations": [
-          "source",
-          "macos",
-          "windows"
-        ]
-      },
-      "sequence": 12
+      "sequence": 7
     },
     {
       "id": "022",
@@ -955,7 +917,7 @@
           "installed-update"
         ]
       },
-      "sequence": 13
+      "sequence": 8
     },
     {
       "id": "023",
@@ -993,56 +955,18 @@
           "installed-update"
         ]
       },
-      "sequence": 14
-    },
-    {
-      "id": "024",
-      "file": "024-desktop-build-version.patch",
-      "category": "product",
-      "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "c1f70c5d0d7fc6b07a35200073b6247f9737ff53eda6c9f36f84dae47bb368f9",
-      "dependsOn": [
-        "014"
-      ],
-      "affectedFiles": [
-        "apps/desktop/src/main.ts",
-        "apps/desktop/tests/main-startup.spec.ts"
-      ],
-      "affectedPackages": [
-        "@deepseek-ai/dsh-desktop"
-      ],
-      "contracts": [
-        "用 Electron `app.getVersion()` 向 Host 注入实际桌面构建版本，Studio 设置页不再误用固定的 `DSH_CLIENT_VERSION` 宿主基线"
-      ],
-      "risk": "low",
-      "maintainerRole": "Studio Desktop maintainers",
-      "upstreamStatus": {
-        "state": "unverified",
-        "evidence": "No upstream submission or merge receipt has been verified for this patch series."
-      },
-      "removeWhen": "上游向产品插件提供实际桌面 App 版本；设置页、Info.plist 和 updater 当前版本一致",
-      "verification": {
-        "hostTests": [
-          "apps/desktop/tests/main-startup.spec.ts"
-        ],
-        "integrations": [
-          "source",
-          "macos",
-          "windows"
-        ]
-      },
-      "sequence": 15
+      "sequence": 9
     },
     {
       "id": "025",
       "file": "025-windows-certificate-store-signing.patch",
       "category": "signing",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "993e82f810c7518b8e9694de964e2e5e6d8f3f3f9d9a725c6b1a1f65d6e3bd1e",
+      "sha256": "c8ad26e43a07a059a5dc4ff093f26be6452e462cda3b927210dc02c82caba786",
       "dependsOn": [
         "009",
-        "019",
-        "020"
+        "014",
+        "019"
       ],
       "affectedFiles": [
         "apps/desktop/scripts/desktop-package-environment.mjs",
@@ -1066,7 +990,10 @@
         "@deepseek-ai/dsh-desktop"
       ],
       "contracts": [
-        "支持经验证的 Windows 证书存储签名，保留时间戳和发行者检查"
+        "支持经验证的 Windows 证书存储签名，保留时间戳和发行者检查",
+        "Certificate-store Windows packaging compiles and signs the probe without a SafeNet key container or PIN; the token path still verifies the public container identity before signing.",
+        "The Windows signing preflight records the certificate-store thumbprint, rejects an unknown signing mode before compiling or signing, and keeps the configured certificate and timestamp verification.",
+        "The manual Windows installer signing harness passes the selected signing mode so certificate-store signing works there too."
       ],
       "risk": "high",
       "maintainerRole": "Studio Desktop maintainers",
@@ -1089,7 +1016,7 @@
           "installed-update"
         ]
       },
-      "sequence": 16
+      "sequence": 10
     },
     {
       "id": "026",
@@ -1130,45 +1057,7 @@
           "frozen"
         ]
       },
-      "sequence": 17
-    },
-    {
-      "id": "027",
-      "file": "027-windows-installed-path-smoke.patch",
-      "category": "packaging",
-      "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "5d04154dd829cdd6970ba38b8a29b6d6fafebddc608f2627ce1d9d8e64641f3a",
-      "dependsOn": [
-        "020"
-      ],
-      "affectedFiles": [
-        "apps/desktop/scripts/smoke-packaged-runtime.ts",
-        "apps/desktop/scripts/windows-smoke-application.d.mts",
-        "apps/desktop/scripts/windows-smoke-application.mjs"
-      ],
-      "affectedPackages": [
-        "@deepseek-ai/dsh-desktop"
-      ],
-      "contracts": [
-        "在完整 App 的短安装路径执行签名、模块与 Office 检查",
-        "Resolve the installed application path before starting the Windows smoke check."
-      ],
-      "risk": "medium",
-      "maintainerRole": "Studio Desktop maintainers",
-      "upstreamStatus": {
-        "state": "unverified",
-        "evidence": "No upstream submission or merge receipt has been verified for this patch series."
-      },
-      "removeWhen": "上游打包检查使用实际安装长度的目录",
-      "verification": {
-        "hostTests": [],
-        "integrations": [
-          "source",
-          "macos",
-          "windows"
-        ]
-      },
-      "sequence": 18
+      "sequence": 11
     },
     {
       "id": "029",
@@ -1210,19 +1099,22 @@
           "installed-update"
         ]
       },
-      "sequence": 19
+      "sequence": 12
     },
     {
       "id": "030",
-      "file": "030-plugin-smoke-diagnostics.patch",
+      "file": "030-packaged-runtime-smoke.patch",
       "category": "packaging",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "bd712008a2d791cb7aeea75ce3371e726982a91d71efdd021ecb431195466036",
+      "sha256": "9d8f39de5f6ef5f25fb17690beb676dafd58285b06511fe581db22ceb29b5b01",
       "dependsOn": [
-        "027"
+        "014"
       ],
       "affectedFiles": [
+        "apps/desktop/scripts/smoke-packaged-runtime.ts",
         "apps/desktop/scripts/smoke-runtime.ts",
+        "apps/desktop/scripts/windows-smoke-application.d.mts",
+        "apps/desktop/scripts/windows-smoke-application.mjs",
         "apps/desktop/src/host-process.ts",
         "apps/desktop/tests/host-process.spec.ts",
         "apps/desktop/tests/smoke-runtime.spec.ts"
@@ -1233,15 +1125,17 @@
       "contracts": [
         "隔离打包失败记录插件导入、执行、共享 Context、依赖服务和脱敏诊断",
         "等待异步注入的插件路由，仍要求真实 HTTP 200 和指定正文",
-        "Resolve the smoke profile to its canonical path to avoid duplicate module identities."
+        "Resolve the smoke profile to its canonical path to avoid duplicate module identities.",
+        "在完整 App 的短安装路径执行签名、模块与 Office 检查",
+        "Resolve the installed application path before starting the Windows smoke check."
       ],
       "risk": "medium",
       "maintainerRole": "Studio Desktop maintainers",
       "upstreamStatus": {
         "state": "unverified",
-        "evidence": "No upstream submission or merge receipt has been verified for this patch series."
+        "evidence": "Smoke and Host process tests cover route readiness. Verify installed paths with the packaged application."
       },
-      "removeWhen": "上游提供等价的打包失败诊断",
+      "removeWhen": "Native smoke tests resolve the installed paths, await asynchronous plugin routes and retain bounded diagnostics.",
       "verification": {
         "hostTests": [
           "apps/desktop/tests/host-process.spec.ts",
@@ -1253,48 +1147,49 @@
           "windows"
         ]
       },
-      "sequence": 20
+      "sequence": 13
     },
     {
       "id": "032",
       "file": "032-windows-studio-product.patch",
       "category": "packaging",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "bf511faf095461e125996c3cb60859659d09410823cfb07321c70ed568706da0",
+      "sha256": "b8e99985437fefd56b1fc33a2a6592b1d8424893adad4422805d546ca57535ff",
       "dependsOn": [
         "009",
         "019",
         "025"
       ],
       "affectedFiles": [
-        "apps/desktop-publisher/src/desktop-auto-update-environment.mjs",
-        "apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts",
         "apps/desktop/electron-builder.config.d.mts",
         "apps/desktop/scripts/electron-builder-config.mjs",
         "apps/desktop/scripts/prepare-windows-installer.ps1",
         "apps/desktop/src/paths.ts",
         "apps/desktop/tests/product-branding.spec.ts",
-        "apps/desktop/tests/studio-paths.spec.ts"
+        "apps/desktop/tests/studio-paths.spec.ts",
+        "apps/desktop/tests/windows-asar-unpack.spec.ts"
       ],
       "affectedPackages": [
         "@deepseek-ai/dsh-desktop",
         "@deepseek-ai/dsh-desktop-host"
       ],
       "contracts": [
-        "Windows 产品 App ID、用户数据目录、NSIS 品牌与安装完成后启动输入，保留 DSH 默认产品路径"
+        "Windows 产品 App ID、用户数据目录、NSIS 品牌与安装完成后启动输入，保留 DSH 默认产品路径",
+        "托盘图标独立使用产品输入，Studio 不再复制官方鲸鱼 ICO；保留官方默认值",
+        "The Windows Studio Generic Provider requests one byte range at a time. Other products keep their native defaults."
       ],
       "risk": "medium",
       "maintainerRole": "Studio Desktop maintainers",
       "upstreamStatus": {
         "state": "unverified",
-        "evidence": "No upstream submission or merge receipt has been verified for this patch series."
+        "evidence": "Windows ASAR, product branding and Studio paths tests cover native defaults and Studio overrides."
       },
-      "removeWhen": "上游 Windows 产品配置提供等价 App ID、数据路径、安装品牌和完成后启动合同",
+      "removeWhen": "Windows product packaging supplies isolated paths, tray artwork, installer branding and single-range provider settings.",
       "verification": {
         "hostTests": [
-          "apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts",
           "apps/desktop/tests/product-branding.spec.ts",
-          "apps/desktop/tests/studio-paths.spec.ts"
+          "apps/desktop/tests/studio-paths.spec.ts",
+          "apps/desktop/tests/windows-asar-unpack.spec.ts"
         ],
         "integrations": [
           "source",
@@ -1302,47 +1197,43 @@
           "windows"
         ]
       },
-      "sequence": 21
+      "sequence": 14
     },
     {
       "id": "033",
-      "file": "033-windows-single-range-evidence.patch",
+      "file": "033-update-byte-evidence.patch",
       "category": "updater",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "5191ae47f8d7105e2492f164a136d2221f61b87a599d9f62b151fcc97a5ada55",
+      "sha256": "da2f432a0ded14629e3e7be86c370a7ac12c8ffef835ffaf8044e456e5634af0",
       "dependsOn": [
         "019",
         "029",
         "032"
       ],
       "affectedFiles": [
-        "apps/desktop/electron-builder.config.d.mts",
-        "apps/desktop/scripts/electron-builder-config.mjs",
         "apps/desktop/src/ipc.ts",
         "apps/desktop/src/update-coordinator.ts",
         "apps/desktop/src/update-journal.ts",
         "apps/desktop/tests/update-coordinator.spec.ts",
-        "apps/desktop/tests/update-journal.spec.ts",
-        "apps/desktop/tests/windows-asar-unpack.spec.ts"
+        "apps/desktop/tests/update-journal.spec.ts"
       ],
       "affectedPackages": [
         "@deepseek-ai/dsh-desktop"
       ],
       "contracts": [
-        "Windows Studio 的 Generic Provider 使用 KS3 单区间请求；保留原生下载实际字节数用于增量验收，差分计划日志不能单独证明通过"
+        "Keep measured transfer bytes in the update journal through successful completion. A differential plan alone is insufficient."
       ],
       "risk": "high",
       "maintainerRole": "Studio Desktop maintainers",
       "upstreamStatus": {
         "state": "unverified",
-        "evidence": "No upstream submission or merge receipt has been verified for this patch series."
+        "evidence": "Coordinator and journal tests distinguish downloaded bytes from the candidate size and the planned transfer."
       },
-      "removeWhen": "上游 Windows 产品配置支持单区间请求和实际下载字节记录",
+      "removeWhen": "The native update journal preserves observed transfer byte counts through completion.",
       "verification": {
         "hostTests": [
           "apps/desktop/tests/update-coordinator.spec.ts",
-          "apps/desktop/tests/update-journal.spec.ts",
-          "apps/desktop/tests/windows-asar-unpack.spec.ts"
+          "apps/desktop/tests/update-journal.spec.ts"
         ],
         "integrations": [
           "source",
@@ -1351,45 +1242,7 @@
           "installed-update"
         ]
       },
-      "sequence": 22
-    },
-    {
-      "id": "034",
-      "file": "034-product-windows-tray.patch",
-      "category": "product",
-      "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "3d7c3fcf23e0ac2c409c6e3b4a041c6ee3d59c04a0bd4ccd91fbb337687ae3e9",
-      "dependsOn": [
-        "033"
-      ],
-      "affectedFiles": [
-        "apps/desktop/scripts/electron-builder-config.mjs",
-        "apps/desktop/tests/windows-asar-unpack.spec.ts"
-      ],
-      "affectedPackages": [
-        "@deepseek-ai/dsh-desktop"
-      ],
-      "contracts": [
-        "托盘图标独立使用产品输入，Studio 不再复制官方鲸鱼 ICO；保留官方默认值"
-      ],
-      "risk": "low",
-      "maintainerRole": "Studio Desktop maintainers",
-      "upstreamStatus": {
-        "state": "unverified",
-        "evidence": "No upstream submission or merge receipt has been verified for this patch series."
-      },
-      "removeWhen": "上游支持产品托盘资源输入",
-      "verification": {
-        "hostTests": [
-          "apps/desktop/tests/windows-asar-unpack.spec.ts"
-        ],
-        "integrations": [
-          "source",
-          "macos",
-          "windows"
-        ]
-      },
-      "sequence": 23
+      "sequence": 15
     },
     {
       "id": "035",
@@ -1450,7 +1303,7 @@
           "product-profiles"
         ]
       },
-      "sequence": 24
+      "sequence": 16
     },
     {
       "id": "038",
@@ -1509,7 +1362,7 @@
           "windows"
         ]
       },
-      "sequence": 25
+      "sequence": 17
     },
     {
       "id": "039",
@@ -1519,8 +1372,8 @@
       "sha256": "33492554b5680106c49d8142f5ade810a2b12620371b18cce936cab468a12f7c",
       "dependsOn": [
         "019",
-        "033",
-        "034"
+        "032",
+        "033"
       ],
       "affectedFiles": [
         "apps/desktop/electron-builder.config.d.mts",
@@ -1567,7 +1420,7 @@
           "windows"
         ]
       },
-      "sequence": 26
+      "sequence": 18
     },
     {
       "id": "040",
@@ -1614,7 +1467,7 @@
           "windows"
         ]
       },
-      "sequence": 27
+      "sequence": 19
     },
     {
       "id": "054",
@@ -1676,7 +1529,7 @@
         "snapshots/session/agent-instructions-external/workspace/nested/task.txt"
       ],
       "sha256": "588f379f95568c7e9c16907580296787ecfa6bd532b5e7cec637d89007753f6d",
-      "sequence": 28
+      "sequence": 20
     },
     {
       "id": "058",
@@ -1714,52 +1567,14 @@
         "packages/client/ui-chat/tests/chat-scroll-overflow.client.spec.ts"
       ],
       "sha256": "4a704badc658c1224ef0d2e087ba86ef3ec4be67e90483854137c35063040efc",
-      "sequence": 29
-    },
-    {
-      "id": "060",
-      "file": "060-conversation-status-todo-owner.patch",
-      "category": "general-fix",
-      "risk": "low",
-      "dependsOn": [],
-      "contracts": [
-        "An active viewport task-status presenter owns the task summary for its conversation, suppressing the duplicate composer todo strip.",
-        "The underlying todo projection and tool execution remain unchanged; conversations without a status presenter keep their resident todo dock."
-      ],
-      "affectedPackages": [
-        "@deepseek-ai/dsh-client-ui-conversation"
-      ],
-      "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "maintainerRole": "Studio Native Harness integration owner",
-      "upstreamStatus": {
-        "state": "not-submitted",
-        "evidence": "The nine existing Todo panel checks pass; a rendered Native conversation verifies the dock is hidden while its viewport status panel is present."
-      },
-      "removeWhen": "Upstream coordinates task-status ownership between the viewport presenter and the resident todo dock.",
-      "verification": {
-        "hostTests": [
-          "packages/client/ui-conversation/tests/todo-panel.client.spec.tsx",
-          "packages/client/ui-conversation/tests/header-styles.client.spec.ts"
-        ],
-        "integrations": [
-          "source"
-        ]
-      },
-      "affectedFiles": [
-        "packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css",
-        "packages/client/ui-conversation/src/client/skeleton/TodoPanel.tsx",
-        "packages/client/ui-conversation/tests/header-styles.client.spec.ts",
-        "packages/client/ui-conversation/tests/todo-panel.client.spec.tsx"
-      ],
-      "sha256": "ad46914c590474eb3fd2498797c26212193a183ab50274b0c617606ad2fdaafe",
-      "sequence": 30
+      "sequence": 21
     },
     {
       "id": "064",
       "file": "064-macos-studio-identity.patch",
       "category": "packaging",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "a017e20eea288d7a6ed2d2d1e72b1bc42f0ba744cb109c1c61fba9b43094eb32",
+      "sha256": "fdeb30c0ffce175d33286c04ec4c31009803f916095cc34cbcf174e634b53c86",
       "dependsOn": [
         "032",
         "039",
@@ -1798,7 +1613,7 @@
           "macos"
         ]
       },
-      "sequence": 31
+      "sequence": 22
     },
     {
       "id": "067",
@@ -1840,48 +1655,7 @@
         "native/system/test/flock.test.js"
       ],
       "sha256": "5308b85d6836a2feecdd05168e990d6273032d9dcd03c9ca19a17cc0afd70d05",
-      "sequence": 32
-    },
-    {
-      "id": "069",
-      "file": "069-desktop-cli-product-name.patch",
-      "category": "packaging",
-      "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "55ef2335d2be3ccf0545e7b4844db0a2706bddf69bf962b34df5e8a53c411445",
-      "dependsOn": [
-        "014",
-        "020"
-      ],
-      "affectedFiles": [
-        "apps/desktop/cli/dsh",
-        "apps/desktop/cli/dsh.cmd",
-        "apps/desktop/scripts/prepare-cli.ts",
-        "apps/desktop/tests/cli-launcher.spec.ts"
-      ],
-      "affectedPackages": [
-        "@deepseek-ai/dsh-desktop"
-      ],
-      "contracts": [
-        "安装后的 dsh 启动器按构建产品名启动应用可执行文件，不再固定 DeepSeek Harness；上游默认构建的启动行为不变"
-      ],
-      "risk": "low",
-      "maintainerRole": "Studio Desktop maintainers",
-      "upstreamStatus": {
-        "state": "unverified",
-        "evidence": "No upstream submission or merge receipt has been verified for this patch series."
-      },
-      "removeWhen": "上游 CLI 启动脚本按产品名解析可执行文件",
-      "verification": {
-        "hostTests": [
-          "apps/desktop/tests/cli-launcher.spec.ts"
-        ],
-        "integrations": [
-          "source",
-          "macos",
-          "windows"
-        ]
-      },
-      "sequence": 33
+      "sequence": 23
     },
     {
       "id": "074",
@@ -1889,7 +1663,7 @@
       "category": "packaging",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
       "dependsOn": [
-        "013",
+        "009",
         "064"
       ],
       "affectedFiles": [
@@ -1904,7 +1678,8 @@
       ],
       "contracts": [
         "Adding a sealed product preserves installed profile packages, dependencies and lockfiles.",
-        "After initial selection, user and recovery deactivation survive subsequent launches, including changes to the sealed product set."
+        "After initial selection, user and recovery deactivation survive subsequent launches, including changes to the sealed product set.",
+        "已有 Desktop Profile 首次遇到新的产品 bundle 时补齐激活项，保留现有插件、设置和锁文件；记录已见默认项，保留后续用户或恢复操作的禁用选择"
       ],
       "risk": "medium",
       "maintainerRole": "Studio Desktop maintainers",
@@ -1919,77 +1694,23 @@
         ],
         "integrations": [
           "source",
-          "macos"
-        ]
-      },
-      "sequence": 34,
-      "sha256": "85adc6071e929673510d82fc6b548c8319a6461ff7295e24cc817e28ec682159"
-    },
-    {
-      "id": "076",
-      "file": "076-studio-feed-prefix-all-platforms.patch",
-      "category": "updater",
-      "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "d2428591dc782538e7cb3ef486f0f88bd271d769d6ad21d1f81efdad74fc3765",
-      "dependsOn": [
-        "019",
-        "032"
-      ],
-      "affectedFiles": [
-        "apps/desktop-publisher/src/desktop-auto-update-environment.mjs",
-        "apps/desktop-publisher/src/publish-desktop-rollout-ci.ts",
-        "apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts",
-        "apps/desktop/scripts/publish-desktop-ci.ts",
-        "apps/desktop/tests/desktop-channel-version.spec.ts",
-        "apps/desktop/tests/desktop-package-environment.spec.ts",
-        "apps/desktop/tests/desktop-publication-preflight.spec.ts",
-        "apps/desktop/tests/desktop-rollout.spec.ts",
-        "apps/desktop/tests/expected/publication-three-channels.md",
-        "apps/desktop/tests/installer-packaging.spec.ts"
-      ],
-      "affectedPackages": [
-        "@deepseek-ai/dsh-desktop",
-        "@deepseek-ai/dsh-desktop-publisher"
-      ],
-      "contracts": [
-        "Production Studio packaging resolves `<origin>/studio/feeds/<target>/` on macOS and Windows alike: the feed prefix keeps the Studio app-id condition and no longer requires the Windows platform gate.",
-        "The focused updater test pins the Studio public feed directory for darwin/arm64, darwin/x64 and win32/x64."
-      ],
-      "risk": "medium",
-      "maintainerRole": "Studio Desktop maintainers",
-      "upstreamStatus": {
-        "state": "not-submitted",
-        "evidence": "Backport of the rc2 041 integration feed-prefix change to the DSH 0.2.2-rc.1 maintenance source; the rc1 target has no direct upstream merge."
-      },
-      "removeWhen": "The pinned upstream DSH derives the Studio product feed prefix on every target platform without a Windows-only gate.",
-      "verification": {
-        "hostTests": [
-          "apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts",
-          "apps/desktop/tests/desktop-channel-version.spec.ts",
-          "apps/desktop/tests/desktop-package-environment.spec.ts",
-          "apps/desktop/tests/desktop-publication-preflight.spec.ts",
-          "apps/desktop/tests/desktop-rollout.spec.ts",
-          "apps/desktop/tests/installer-packaging.spec.ts"
-        ],
-        "integrations": [
-          "source",
           "macos",
           "windows",
-          "electron"
+          "product-profiles"
         ]
       },
-      "sequence": 35
+      "sequence": 24,
+      "sha256": "9d9eb7b37d7ee7c5cd7cd4efd520aa453f4cc805d227ec2c3abb7c2a54149bc9"
     },
     {
       "id": "077",
-      "file": "077-certificate-store-signing-parity.patch",
+      "file": "077-macos-signing-keychain.patch",
       "category": "signing",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
       "sha256": "fb57903de71faac55e3b8e437797542ae75ac099b6f8796855b063acd1d1eaea",
       "dependsOn": [
         "019",
-        "025",
-        "076"
+        "025"
       ],
       "affectedFiles": [
         "apps/desktop/.env.macos.example",
@@ -2003,22 +1724,18 @@
         "@deepseek-ai/dsh-desktop"
       ],
       "contracts": [
-        "Certificate-store Windows packaging compiles and signs the probe without a SafeNet key container or PIN; the token path still verifies the public container identity before signing.",
-        "The Windows signing preflight records the certificate-store thumbprint, rejects an unknown signing mode before compiling or signing, and keeps the configured certificate and timestamp verification.",
-        "An existing macOS signing keychain can be selected with DSH_DESKTOP_MACOS_SIGNING_KEYCHAIN instead of CSC_LINK and CSC_KEY_PASSWORD; the keychain is never unlocked, modified or deleted by the packaging invocation.",
-        "The manual Windows installer signing harness passes the selected signing mode so certificate-store signing works there too."
+        "An existing macOS signing keychain can be selected with DSH_DESKTOP_MACOS_SIGNING_KEYCHAIN instead of CSC_LINK and CSC_KEY_PASSWORD; the keychain is never unlocked, modified or deleted by the packaging invocation."
       ],
       "risk": "high",
       "maintainerRole": "Studio Desktop release maintainers",
       "upstreamStatus": {
-        "state": "not-submitted",
-        "evidence": "Backport of the rc2 041 integration signing configuration to the DSH 0.2.2-rc.1 maintenance source; the rc2 patch set does not adapt the 0.2.2 certificate-store preflight."
+        "state": "unverified",
+        "evidence": "The package environment and keychain tests cover conflicting credentials and failed builds."
       },
-      "removeWhen": "The pinned upstream DSH preflight understands certificate-store signing and its packaging scripts accept an existing macOS signing keychain.",
+      "removeWhen": "Native macOS signing accepts an existing keychain exclusively and leaves it unchanged.",
       "verification": {
         "hostTests": [
           "apps/desktop/tests/macos-signing-keychain.spec.ts",
-          "apps/desktop/tests/windows-signing-preflight.spec.ts",
           "apps/desktop/tests/desktop-package-environment.spec.ts"
         ],
         "integrations": [
@@ -2027,7 +1744,7 @@
           "windows"
         ]
       },
-      "sequence": 36
+      "sequence": 25
     },
     {
       "id": "078",
@@ -2036,7 +1753,7 @@
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
       "sha256": "7149608b4f8e5da9f1a095709a4efea6dce9ee0aafe980f75c7a08a2f3bbb7ba",
       "dependsOn": [
-        "024",
+        "014",
         "074"
       ],
       "affectedFiles": [
@@ -2071,7 +1788,7 @@
           "windows"
         ]
       },
-      "sequence": 37
+      "sequence": 26
     },
     {
       "id": "079",
@@ -2134,14 +1851,14 @@
           "source"
         ]
       },
-      "sequence": 38
+      "sequence": 27
     },
     {
       "id": "080",
       "file": "080-native-owned-turn-recovery-and-dispatch.patch",
       "category": "session-contract",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "3f25384e6e6142f3bcbfbc2709e4994a9678d4c5209ad2869f9f3773a0fe1cb4",
+      "sha256": "41745b68a7fe3ebad6e4f063b1256eae2fb9ff275790cc59cd4ddc6f2879e842",
       "dependsOn": [
         "016",
         "038",
@@ -2279,7 +1996,7 @@
           "source"
         ]
       },
-      "sequence": 39
+      "sequence": 28
     },
     {
       "id": "081",
@@ -2316,7 +2033,7 @@
           "source"
         ]
       },
-      "sequence": 40
+      "sequence": 29
     },
     {
       "id": "082",
@@ -2384,7 +2101,7 @@
           "product-profiles"
         ]
       },
-      "sequence": 41,
+      "sequence": 30,
       "sha256": "6ea888b06ea511e63eb89b30d6738f14041e602ee9a6edc0e931680c36d55441"
     },
     {
@@ -2434,7 +2151,7 @@
           "windows"
         ]
       },
-      "sequence": 42,
+      "sequence": 31,
       "sha256": "ad5b9bf51ac8c1c4375cb0a40bf98a352526f81d18a24f2d788944cd94287dc6"
     },
     {
@@ -2443,8 +2160,7 @@
       "category": "product",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
       "dependsOn": [
-        "058",
-        "060"
+        "058"
       ],
       "affectedFiles": [
         "packages/client/ui-chat/src/client/apply.ts",
@@ -2457,38 +2173,44 @@
         "packages/client/ui-chat/src/client/contract/slots.ts",
         "packages/client/ui-chat/tests/chat-view.client.spec.tsx",
         "packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css",
+        "packages/client/ui-conversation/src/client/skeleton/TodoPanel.tsx",
         "packages/client/ui-conversation/tests/header-styles.client.spec.ts",
+        "packages/client/ui-conversation/tests/todo-panel.client.spec.tsx",
         "packages/client/ui-sidebar-browser/src/client/view/IframePresentation.ts",
         "packages/client/ui-sidebar-browser/tests/browser-body.client.spec.tsx"
       ],
       "affectedPackages": [
         "@deepseek-ai/dsh-client-ui-chat",
-        "@deepseek-ai/dsh-client-ui-sidebar-browser"
+        "@deepseek-ai/dsh-client-ui-sidebar-browser",
+        "@deepseek-ai/dsh-client-ui-conversation"
       ],
       "contracts": [
-        "A session presenter can render the transcript inside the shared Chat viewport. The default flow and shared assistant actions remain available through the same host contract."
+        "A session presenter can render the transcript inside the shared Chat viewport. The default flow and shared assistant actions remain available through the same host contract.",
+        "An active viewport task-status presenter owns the task summary for its conversation, suppressing the duplicate composer todo strip.",
+        "The underlying todo projection and tool execution remain unchanged; conversations without a status presenter keep their resident todo dock."
       ],
       "risk": "medium",
       "maintainerRole": "Studio UI maintainers",
       "upstreamStatus": {
-        "state": "not-submitted",
-        "evidence": "Chat view and plugin registration regression tests."
+        "state": "unverified",
+        "evidence": "Chat, header and Todo tests cover default presentation and the contributed transcript."
       },
-      "removeWhen": "The host offers a session-specific chat presenter with access to existing assistant actions.",
+      "removeWhen": "Native Chat presenters can own transcript and task status inside the resident viewport without duplicating the composer summary.",
       "verification": {
         "hostTests": [
           "packages/client/ui-chat/tests/chat-apply.client.spec.tsx",
           "packages/client/ui-chat/tests/chat-view.client.spec.tsx",
           "packages/client/ui-sidebar-browser/tests/browser-body.client.spec.tsx",
-          "packages/client/ui-conversation/tests/header-styles.client.spec.ts"
+          "packages/client/ui-conversation/tests/header-styles.client.spec.ts",
+          "packages/client/ui-conversation/tests/todo-panel.client.spec.tsx"
         ],
         "integrations": [
           "source",
           "web"
         ]
       },
-      "sequence": 43,
-      "sha256": "a6db8d89475a97cf1ef8f21bcc9003c5cfdfea91dd0e1c6be61b9c56e482fb8d"
+      "sequence": 32,
+      "sha256": "36323877e19e46ec190698cb88c0cddf1d746b93a817441b47aa0c1036ee37a0"
     },
     {
       "id": "085",
@@ -2510,7 +2232,8 @@
         "packages/client/ui-sidebar-right/tests/seat.client.spec.tsx"
       ],
       "affectedPackages": [
-        "@deepseek-ai/dsh-client-ui-sidebar-right"
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-sidebar"
       ],
       "contracts": [
         "A global main panel may register native right-sidebar tabs without creating or borrowing a Session. The frame still owns the divider and the retained column width.",
@@ -2526,15 +2249,19 @@
       "verification": {
         "hostTests": [
           "packages/client/ui-sidebar-right/tests/apply.client.spec.ts",
-          "packages/client/ui-sidebar-right/tests/seat.client.spec.tsx"
+          "packages/client/ui-sidebar-right/tests/seat.client.spec.tsx",
+          "packages/client/ui-sidebar/tests/panel-list.client.spec.tsx",
+          "packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx"
         ],
         "integrations": [
           "source",
           "web",
-          "electron"
+          "electron",
+          "lifecycle",
+          "frozen"
         ]
       },
-      "sequence": 44,
+      "sequence": 33,
       "sha256": "0debb11e138ad3f0c7b3b0754dc1c3584c25ac069d505618db5497d78aceaf1d"
     },
     {
@@ -2598,13 +2325,13 @@
           "windows"
         ]
       },
-      "sequence": 45,
+      "sequence": 34,
       "sha256": "3e6d5a85989443ce2bb52f5fd3feafeec4bdd75f740c29b61aaf5cba0a641325"
     },
     {
       "id": "087",
       "file": "087-plugin-market-tarball-sources.patch",
-      "sequence": 46,
+      "sequence": 35,
       "category": "product",
       "risk": "medium",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
@@ -2664,7 +2391,7 @@
     {
       "id": "088",
       "file": "088-desktop-default-plugin-index.patch",
-      "sequence": 47,
+      "sequence": 36,
       "category": "product",
       "risk": "medium",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
@@ -2757,7 +2484,7 @@
           "dsh-web"
         ]
       },
-      "sequence": 48,
+      "sequence": 37,
       "sha256": "272209beda9c47cffb7aa40041dc7f744f352fa24f5a7e9b08ef8afd7575960e"
     },
     {
@@ -2793,7 +2520,7 @@
           "dsh-web"
         ]
       },
-      "sequence": 49,
+      "sequence": 38,
       "sha256": "408a8019b72fe598d71a7edfb4a91a67d639d27cebe93e40227111a3974791e7"
     },
     {
@@ -2840,7 +2567,7 @@
           "installed-update"
         ]
       },
-      "sequence": 50,
+      "sequence": 39,
       "sha256": "acdb7673c86a0cb71108b6bc699d19ecf18b3e4853a13a0ae29ba12eab75d834"
     },
     {
@@ -2854,7 +2581,9 @@
       "contracts": [
         "Installation-owned RouteMind appears once in the native built-ins group, with a switch, source details and dedicated artwork. Star Harness uses its own artwork on the card and detail page.",
         "RouteMind ships without default activation. Desktop startup preserves the user selection, including an earlier marketplace installation.",
-        "Discover identifies installation-owned bundles as provided even if the profile previously installed a copy."
+        "Discover identifies installation-owned bundles as provided even if the profile previously installed a copy.",
+        "Prefer a supplied RouteMind overview in the native bundle detail page.",
+        "Describe RouteMind as task-level model selection for Harness."
       ],
       "affectedPackages": [
         "apps/desktop",
@@ -2892,59 +2621,8 @@
           "windows"
         ]
       },
-      "sequence": 51,
-      "sha256": "696271c8de9ebbad670ef9deef51ee0be4ce4bc0d40eedea1a581e865053f6a5"
-    },
-    {
-      "id": "093",
-      "file": "093-studio-model-upstream-presentation.patch",
-      "category": "product",
-      "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "risk": "medium",
-      "maintainerRole": "Studio model directory maintainers",
-      "removeWhen": "The upstream native picker groups equivalent hosted entries by their upstream connection and supports a bundle overview.",
-      "contracts": [
-        "Group catalog aliases by their upstream connection without changing the actual provider on a selection.",
-        "Prefer a supplied RouteMind overview in the native bundle detail page."
-      ],
-      "affectedPackages": [
-        "packages/llm/llm",
-        "packages/client/ui-model-selection",
-        "packages/client/ui-plugin-manager",
-        "@deepseek-ai/dsh-api-settings-controller"
-      ],
-      "affectedFiles": [
-        "packages/api/settings-controller/src/models.ts",
-        "packages/api/settings-controller/src/types.ts",
-        "packages/client/ui-model-selection/src/client/ModelSelect.tsx",
-        "packages/client/ui-model-selection/tests/model-select.client.spec.tsx",
-        "packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx",
-        "packages/llm/llm/src/types.ts"
-      ],
-      "dependsOn": [
-        "010",
-        "038",
-        "079",
-        "091",
-        "092"
-      ],
-      "upstreamStatus": {
-        "state": "not-submitted",
-        "evidence": "Studio integration for its hosted model aliases and product bundle."
-      },
-      "verification": {
-        "hostTests": [
-          "packages/client/ui-model-selection/tests/model-select.client.spec.tsx",
-          "packages/client/ui-plugin-manager/tests/components.client.spec.tsx",
-          "packages/api/settings-controller/tests/models.host.spec.ts"
-        ],
-        "integrations": [
-          "source",
-          "product-profiles"
-        ]
-      },
-      "sequence": 52,
-      "sha256": "ddf97f9f985b2892832163d7ba19ac6dcc99664b3c08ee10c937390f5f634c11"
+      "sequence": 40,
+      "sha256": "055dfb3d4f4704bc49871befecc77beb535fb1b3002f330aa84edfa827c6ab83"
     },
     {
       "id": "094",
@@ -2957,23 +2635,30 @@
       "contracts": [
         "Keep model identity and source consistent across runtimes while preserving existing selections.",
         "Expose the RouteMind Auto model in the Studio catalog.",
-        "Dispatch model-backed search for the exact active provider and model."
+        "Dispatch model-backed search for the exact active provider and model.",
+        "Group catalog aliases by their upstream connection without changing the actual provider on a selection.",
+        "Preserve adapter-provided model supplier metadata through catalog discovery."
       ],
       "affectedPackages": [
         "packages/client/ui-model-selection",
         "packages/llm/llm-pi-ai",
         "packages/web/tool-web",
         "packages/web/web",
-        "@deepseek-ai/dsh-api-settings-controller"
+        "@deepseek-ai/dsh-api-settings-controller",
+        "packages/llm/llm"
       ],
       "affectedFiles": [
         "docs/subsystems/web.md",
         "docs/subsystems/web.zh.md",
         "packages/api/settings-controller/src/models.ts",
         "packages/api/settings-controller/src/types.ts",
+        "packages/api/settings-controller/tests/models.host.spec.ts",
         "packages/client/ui-model-selection/src/client/ModelSelect.tsx",
         "packages/client/ui-model-selection/tests/model-select.client.spec.tsx",
         "packages/llm/llm-pi-ai/src/adapter.ts",
+        "packages/llm/llm/src/index.ts",
+        "packages/llm/llm/src/types.ts",
+        "packages/llm/llm/tests/service.spec.ts",
         "packages/web/tool-web/src/readiness.ts",
         "packages/web/tool-web/src/search.ts",
         "packages/web/tool-web/tests/tool-web.spec.ts",
@@ -2987,7 +2672,7 @@
         "079",
         "080",
         "089",
-        "093"
+        "092"
       ],
       "upstreamStatus": {
         "state": "not-submitted",
@@ -2998,63 +2683,16 @@
           "packages/client/ui-model-selection/tests/model-select.client.spec.tsx",
           "packages/web/web/tests/web.spec.ts",
           "packages/api/settings-controller/tests/models.host.spec.ts",
-          "packages/web/tool-web/tests/tool-web.spec.ts"
+          "packages/web/tool-web/tests/tool-web.spec.ts",
+          "packages/llm/llm/tests/service.spec.ts"
         ],
         "integrations": [
           "source",
           "product-profiles"
         ]
       },
-      "sequence": 53,
-      "sha256": "a6c0ef19ddc4fc67b53da2847803e7d599fca3c21de8ecf8a7dfa6539001ac87"
-    },
-    {
-      "id": "095",
-      "file": "095-studio-model-supplier-and-routemind.patch",
-      "category": "product",
-      "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "risk": "low",
-      "maintainerRole": "Studio model directory maintainers",
-      "removeWhen": "The host forwards model supplier metadata and supports Studio-owned plugin descriptions.",
-      "contracts": [
-        "Preserve adapter-provided model supplier metadata through catalog discovery.",
-        "Describe RouteMind as task-level model selection for Harness."
-      ],
-      "affectedPackages": [
-        "packages/client/ui-plugin-manager",
-        "packages/llm/llm",
-        "@deepseek-ai/dsh-api-settings-controller"
-      ],
-      "affectedFiles": [
-        "packages/api/settings-controller/tests/models.host.spec.ts",
-        "packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx",
-        "packages/client/ui-plugin-manager/src/client/presentation.ts",
-        "packages/client/ui-plugin-manager/tests/components.client.spec.tsx",
-        "packages/llm/llm/src/index.ts",
-        "packages/llm/llm/tests/service.spec.ts"
-      ],
-      "dependsOn": [
-        "092",
-        "093",
-        "094"
-      ],
-      "upstreamStatus": {
-        "state": "not-submitted",
-        "evidence": "Studio supplier presentation and RouteMind product copy."
-      },
-      "verification": {
-        "hostTests": [
-          "packages/client/ui-plugin-manager/tests/components.client.spec.tsx",
-          "packages/llm/llm/tests/service.spec.ts",
-          "packages/api/settings-controller/tests/models.host.spec.ts"
-        ],
-        "integrations": [
-          "source",
-          "product-profiles"
-        ]
-      },
-      "sequence": 54,
-      "sha256": "1af328a3eb8ee9ed15d9d9f0dff47b5cefc1f7e4b9b336ab09c41162d1957c8e"
+      "sequence": 41,
+      "sha256": "b92558e93ff688a177028c0e00394a3479fe0d615ad1f78cedcaa1c2c384721b"
     },
     {
       "id": "096",
@@ -3063,9 +2701,9 @@
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
       "risk": "low",
       "maintainerRole": "Studio web tools maintainers",
-      "removeWhen": "The host can provide anonymous search for every model route.",
+      "removeWhen": "Native search supports an anonymous fallback after model and explicitly configured routes.",
       "contracts": [
-        "Give Studio anonymous search precedence over model and configured search providers."
+        "Use anonymous Host search only when the selected model has no search route and no explicit provider is configured."
       ],
       "affectedPackages": [
         "packages/web/web"
@@ -3080,8 +2718,8 @@
         "094"
       ],
       "upstreamStatus": {
-        "state": "not-submitted",
-        "evidence": "Studio search must be independent of model credentials."
+        "state": "unverified",
+        "evidence": "The RC provider selector prefers named routes. The Web tests verify precedence, readiness and disposal of the anonymous fallback."
       },
       "verification": {
         "hostTests": [
@@ -3092,7 +2730,7 @@
           "product-profiles"
         ]
       },
-      "sequence": 55,
+      "sequence": 42,
       "sha256": "4642ca07da79594350d1d008d438e7b761e75e01a3f244f533ff346ab06db4eb"
     },
     {
@@ -3100,7 +2738,7 @@
       "file": "100-scoped-tools-approval-preflight.patch",
       "category": "session-contract",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "506182c5c09300aa64fffb240d754f5a1df69672cfb202c5bb67a4b7501bbd01",
+      "sha256": "b96fc19824b50c4bd592a56e7c3fdbf00bb3ac184752979b5b0157b1296eb533",
       "dependsOn": [
         "080",
         "096"
@@ -3148,7 +2786,7 @@
           "source"
         ]
       },
-      "sequence": 56
+      "sequence": 43
     },
     {
       "id": "101",
@@ -3188,7 +2826,7 @@
           "persistence"
         ]
       },
-      "sequence": 57
+      "sequence": 44
     },
     {
       "id": "103",
@@ -3197,7 +2835,7 @@
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
       "sha256": "6c7f15644870fe8667f1b28c35c08e4bba82981f7a64dd68d6747ea88832427f",
       "dependsOn": [
-        "024",
+        "014",
         "033",
         "086",
         "088"
@@ -3247,7 +2885,7 @@
           "installed-update"
         ]
       },
-      "sequence": 58
+      "sequence": 45
     },
     {
       "id": "104",
@@ -3293,7 +2931,7 @@
           "persistence"
         ]
       },
-      "sequence": 59
+      "sequence": 46
     },
     {
       "id": "105",
@@ -3343,7 +2981,7 @@
           "dsh-web"
         ]
       },
-      "sequence": 60
+      "sequence": 47
     },
     {
       "id": "106",
@@ -3377,7 +3015,7 @@
         "packages/boot/app-boot/src/profile-resolution/resolver.ts",
         "packages/boot/app-boot/tests/profile-resolution.spec.ts"
       ],
-      "sequence": 61,
+      "sequence": 48,
       "sha256": "9886b9df0df1bba6aac98e534321573c82dfd4fc956b6a2864164e1111205e12"
     },
     {
@@ -3418,7 +3056,7 @@
         "packages/llm/llm-pi-ai/src/discovery.ts",
         "packages/llm/llm-pi-ai/tests/discovery.spec.ts"
       ],
-      "sequence": 62,
+      "sequence": 49,
       "sha256": "25bb02624b3ba8fb3203d89df5a3834cc0e60aa7b3e16d4b14643a770ae2f237"
     },
     {
@@ -3438,9 +3076,8 @@
         "080",
         "085",
         "091",
-        "093",
+        "092",
         "094",
-        "095",
         "096",
         "100",
         "104",
@@ -3500,14 +3137,14 @@
           "electron"
         ]
       },
-      "sequence": 63,
+      "sequence": 50,
       "sha256": "3080dbcfed0e5250ea56e4d81569bedf5ba7929e882cb78aefe2fd539ff1cb13"
     }
   ],
-  "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59",
-  "patchedSourceSha256": "a1d32ac6ba5e232547567c1cda67edc4db80d30edbacbc36fe7a22643ba9d9d7",
+  "patchedTree": "db15b7a447e91a9ae0d3434cf96cd96a1087e1be",
+  "patchedSourceSha256": "72e8e8f7f8a4c9a2f2bd284e65d14c33c63e3b5882bbb61c70ef982629cf999a",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "91d5b8611d19a7c03dac3fb158fdb5c23ab2ebe386a439fa9dfdbae33fe9e945"
+    "sha256": "8369810b7117f00bfa78ce6c7f359133c51014789a336f13d0d97d34494b51cb"
   }
 }

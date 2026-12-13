@@ -242,12 +242,12 @@ index 48d65b7b914b90ea6026b57ef927fce230c97e0e..75fb4287a1b71bcbe73e1379b54b2eee
    const inspect = options.inspect ?? inspectWindowsRuntimeSignature
    if ((await inspect(output)).status !== 'NotSigned') throw new Error('Windows signing preflight requires a new unsigned probe')
 diff --git a/apps/desktop/tests/product-branding.spec.ts b/apps/desktop/tests/product-branding.spec.ts
-index 6b2c2c9e91cc64895da58370752eb05f63e02a1d..7940bf343aed9704c32eae2d61844f652b2abbd4 100644
+index 47fa62b1ebdba9ad0e0779c3f5ce7f98796f0f84..66059ec07c5a400d657672549181ca51f8430d8a 100644
 --- a/apps/desktop/tests/product-branding.spec.ts
 +++ b/apps/desktop/tests/product-branding.spec.ts
-@@ -11,6 +11,16 @@ it('product builds use the supplied icon in the macOS bundle and bundled resourc
-   expect(config.extraResources).toContainEqual({ from: '/tmp/studio-icon.png', to: 'icon.png' })
-   expect(config.mac.extendInfo).toMatchObject({ CFBundleLocalizations: ['en', 'zh_CN'], NSMicrophoneUsageDescription: 'AgentKit Studio uses your microphone to transcribe speech into message drafts.' })
+@@ -15,6 +15,16 @@ it('product builds use the supplied icon in the macOS bundle and bundled resourc
+     NSMicrophoneUsageDescription: 'AgentKit Studio uses your microphone to transcribe speech into message drafts.',
+   })
  })
 +it('uses the supplied product icon for the Windows bundle', () => {
 +  const config = createElectronBuilderConfig({

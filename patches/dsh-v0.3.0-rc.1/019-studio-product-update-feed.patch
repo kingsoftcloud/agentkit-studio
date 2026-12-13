@@ -23,7 +23,7 @@ index 9b81936bfaf8829b5084f697fd0f77fc9530af91..f65d0dffc9062c8a60f052a62b305c4b
  /** Public updater URL and object prefixes for one release target. */
  export interface DesktopAutoUpdateConfig {
 diff --git a/apps/desktop-publisher/src/desktop-auto-update-environment.mjs b/apps/desktop-publisher/src/desktop-auto-update-environment.mjs
-index e42cf4c754dbe26c74c1710de305a720fc8750a4..acd6c05eaf37af09ef6523590b8d8f3f5da2ee54 100644
+index e42cf4c754dbe26c74c1710de305a720fc8750a4..2e5a6e378f832cfd82e5394681496b87f2a75002 100644
 --- a/apps/desktop-publisher/src/desktop-auto-update-environment.mjs
 +++ b/apps/desktop-publisher/src/desktop-auto-update-environment.mjs
 @@ -4,6 +4,8 @@ import { valid } from 'semver'
@@ -60,6 +60,16 @@ index e42cf4c754dbe26c74c1710de305a720fc8750a4..acd6c05eaf37af09ef6523590b8d8f3f
  }
  
  /**
+@@ -171,7 +174,8 @@ export function resolveDesktopAutoUpdateConfig(env, platform, arch) {
+     if (originEnvName === undefined) throw new Error('desktop auto-update: selected deployment has no origin')
+     origin = httpsOrigin(requiredEnvironmentValue(env, originEnvName), originEnvName)
+   }
+-  let releasePrefix = 'dsh-desk'
++  let releasePrefix = environment === 'production'
++    && env.DSH_DESKTOP_APP_ID === 'com.kingsoftcloud.agentkit-studio' ? 'studio' : 'dsh-desk'
+   if (environment === 'test') {
+     const releaseId = requiredEnvironmentValue(env, 'DOWNLOAD_TEST_RELEASE_ID')
+     if (!/^[a-f0-9]{32}$/u.test(releaseId)) {
 diff --git a/apps/desktop-publisher/src/desktop-publish-config.ts b/apps/desktop-publisher/src/desktop-publish-config.ts
 index e6fc025317e73203bdc551af719a27c4c3a59553..a8112de86a8b420d8e1600d1a6126c723d84c67a 100644
 --- a/apps/desktop-publisher/src/desktop-publish-config.ts
@@ -102,22 +112,23 @@ index 5cd1cb972970d0fd16f29bac13f289032882674f..e65f1e7f914b1c818e0262682efd511f
        artifacts: [{ path, filename: file.name, key, channelMetadata: false,
          contentDisposition,
 diff --git a/apps/desktop-publisher/src/publish-desktop-rollout-ci.ts b/apps/desktop-publisher/src/publish-desktop-rollout-ci.ts
-index 39b936556d720c892bd9bf8b9812a1d92793c4db..1337bebdab13f56c01f323b8fd5bb7d0f2859554 100644
+index 39b936556d720c892bd9bf8b9812a1d92793c4db..7c9b8c59fdb43931f675f4b229d38ba0df3e7853 100644
 --- a/apps/desktop-publisher/src/publish-desktop-rollout-ci.ts
 +++ b/apps/desktop-publisher/src/publish-desktop-rollout-ci.ts
-@@ -94,7 +94,10 @@ export async function prepareDesktopRolloutCi(env: NodeJS.ProcessEnv) {
+@@ -94,7 +94,11 @@ export async function prepareDesktopRolloutCi(env: NodeJS.ProcessEnv) {
    const environment = source.preset === 'test'
      ? { DSH_DESKTOP_AUTO_UPDATE_ENV: 'test', DOWNLOAD_TEST_ORIGIN: config.origin,
        DOWNLOAD_TEST_RELEASE_ID: source.testReleaseId ?? '', DOWNLOAD_TEST_COS_BUCKET: config.bucket }
 -    : { DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DOWNLOAD_PROD_COS_BUCKET: config.bucket }
 +    : {
 +      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: config.origin,
++      DSH_DESKTOP_APP_ID: env.DSH_DESKTOP_APP_ID,
 +      DOWNLOAD_PROD_COS_BUCKET: config.bucket,
 +    }
    const recordsRoot = join(dirname(root), 'upload-records')
    const plans = []
    for (const channel of channels) {
-@@ -164,7 +167,7 @@ export async function publishDesktopRolloutCi(mode: 'check' | 'apply' | 'website
+@@ -164,7 +168,7 @@ export async function publishDesktopRolloutCi(mode: 'check' | 'apply' | 'website
          '',
          `目标放量比例：${targetLine}。`,
          '',
@@ -149,7 +160,7 @@ index ef334c33c0ea5941dd0aa6029669ce9c3de0069d..700337d00aa0c728aba885e9de7cab6c
    const client = new teo.v20220901.Client({ credential: credentials, region: '',
      profile: { httpProfile: { endpoint: 'teo.tencentcloudapi.com', reqTimeout: 30 } } })
 diff --git a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
-index 2054ca3c861c38fb892af8d5c2cd1c853fa827bc..44b13475726b70e74946c005b6a86db7c4799d73 100644
+index 2054ca3c861c38fb892af8d5c2cd1c853fa827bc..a71544226805025e999fb0cf8b8950547306b183 100644
 --- a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
 +++ b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
 @@ -10,6 +10,7 @@ import {
@@ -193,7 +204,18 @@ index 2054ca3c861c38fb892af8d5c2cd1c853fa827bc..44b13475726b70e74946c005b6a86db7
    })
  
    it('rejects a test download URL that is not an HTTPS origin', () => {
-@@ -123,6 +127,7 @@ describe('desktop auto-update environment', () => {
+@@ -111,7 +115,9 @@ describe('desktop auto-update environment', () => {
+       DSH_DESKTOP_AUTO_UPDATE_ENV: 'staging',
+     })).toThrow(/test.*production/u)
+     expect(resolveDesktopAutoUpdateTarget('linux', 'x64')).toBe('linux-x64')
+-    expect(() => resolveDesktopUploadConfig({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production' }, 'linux', 'x64')).toThrow(/unsupported target/u)
++    expect(() => resolveDesktopUploadConfig({
++      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: PRODUCTION_ORIGIN,
++    }, 'linux', 'x64')).toThrow(/unsupported target/u)
+     expect(desktopBuildRecordFilename('linux-x64')).toBe('linux-x64-release.json')
+   })
+ 
+@@ -123,6 +129,7 @@ describe('desktop auto-update environment', () => {
      expect(desktopUpdateMetadataFilename('1.2.3-beta.2', 'win32', 'nightly')).toBe('nightly.yml')
      expect(resolveDesktopAutoUpdateConfig({
        DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
@@ -201,7 +223,7 @@ index 2054ca3c861c38fb892af8d5c2cd1c853fa827bc..44b13475726b70e74946c005b6a86db7
        DSH_DESKTOP_UPDATE_CHANNEL: 'nightly',
      }, 'win32', 'x64')).toMatchObject({
        channel: 'nightly',
-@@ -139,13 +144,16 @@ it.each([
+@@ -139,13 +146,16 @@ it.each([
    ['mac-arm64', 'dsh-latest-macos-arm64.dmg'],
    ['mac-x64', 'dsh-latest-macos-x64.dmg'],
    ['win-x64', 'dsh-latest-windows-x64.exe'],
@@ -221,6 +243,39 @@ index 2054ca3c861c38fb892af8d5c2cd1c853fa827bc..44b13475726b70e74946c005b6a86db7
    expect(config.channel).toBe('stable')
    expect(config.keyPrefix).toBe(`dsh-desk/feeds/${target}`)
    expect(config.binaryKeyPrefix).toBe(`dsh-desk/bin/${target}/stable`)
+@@ -156,7 +166,7 @@ it.each([['darwin', 'arm64', 'mac-arm64', 'stable-mac.yml'], ['darwin', 'x64', '
+ 
+ it.each(['stable', 'develop', 'nightly'] as const)('isolates %s binaries while preserving feed paths', (channel) => {
+   for (const [platform, arch, target] of [['darwin', 'arm64', 'mac-arm64'], ['win32', 'x64', 'win-x64']] as const) {
+-    const config = resolveDesktopAutoUpdateConfig({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++    const config = resolveDesktopAutoUpdateConfig({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com',
+       DSH_DESKTOP_UPDATE_CHANNEL: channel }, platform, arch)
+     expect(config.keyPrefix).toBe(`dsh-desk/feeds/${target}`)
+     expect(config.binaryKeyPrefix).toBe(`dsh-desk/bin/${target}${channel === 'nightly' ? '' : `/${channel}`}`)
+@@ -164,3 +174,23 @@ it.each(['stable', 'develop', 'nightly'] as const)('isolates %s binaries while p
+       .toBe(`${channel}${platform === 'darwin' ? '-mac' : ''}.yml`)
+   }
+ })
++
++it.each([['darwin', 'arm64', 'mac-arm64'], ['darwin', 'x64', 'mac-x64'], ['win32', 'x64', 'win-x64']] as const)
++('uses Studio feed and binary prefixes for sealed Studio production on %s/%s', (platform, arch, target) => {
++  const environment = {
++    DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
++    DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++    DSH_DESKTOP_UPDATE_ORIGIN: 'https://agentkit.ks3-cn-beijing.ksyuncs.com',
++    DSH_DESKTOP_UPDATE_CHANNEL: 'stable',
++  }
++  expect(resolveDesktopAutoUpdateConfig(environment, platform, arch)).toMatchObject({
++    channel: 'stable',
++    publicUrl: `https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/feeds/${target}/`,
++    keyPrefix: `studio/feeds/${target}`,
++    binaryKeyPrefix: `studio/bin/${target}/stable`,
++  })
++  expect(resolveDesktopAutoUpdateConfig({ ...environment, DSH_DESKTOP_UPDATE_CHANNEL: 'develop' }, platform, arch))
++    .toMatchObject({ channel: 'develop', keyPrefix: `studio/feeds/${target}`, binaryKeyPrefix: `studio/bin/${target}/develop` })
++  expect(resolveDesktopAutoUpdateConfig({ ...environment, DSH_DESKTOP_UPDATE_CHANNEL: 'nightly' }, platform, arch))
++    .toMatchObject({ channel: 'nightly', binaryKeyPrefix: `studio/bin/${target}` })
++})
 diff --git a/apps/desktop-publisher/tests/desktop-publish-config.spec.ts b/apps/desktop-publisher/tests/desktop-publish-config.spec.ts
 index c7e731abb94ed8010271a2d03a2e3cc5fa991212..e473902ccd9e8873ae8e2d184ff3dc8c52f6d94c 100644
 --- a/apps/desktop-publisher/tests/desktop-publish-config.spec.ts
@@ -560,22 +615,23 @@ index 635a57a3c9cab8848eadb9fb302d26117d4fb475..971698fb529040c1edadb277d79571ac
  }
  
 diff --git a/apps/desktop/scripts/publish-desktop-ci.ts b/apps/desktop/scripts/publish-desktop-ci.ts
-index a124f292d9e103c66281fcc8e907250f81240c2c..62cd235a88e96ab6ae8ff232328c2b04b08afdfe 100644
+index a124f292d9e103c66281fcc8e907250f81240c2c..6364ff15aa4d30c6b56c0b392971fc09065377a9 100644
 --- a/apps/desktop/scripts/publish-desktop-ci.ts
 +++ b/apps/desktop/scripts/publish-desktop-ci.ts
-@@ -93,7 +93,10 @@ export async function prepareDesktopPublication(
+@@ -93,7 +93,11 @@ export async function prepareDesktopPublication(
    const environment = source.preset === 'test'
      ? { DSH_DESKTOP_AUTO_UPDATE_ENV: 'test', DOWNLOAD_TEST_ORIGIN: config.origin,
        DOWNLOAD_TEST_RELEASE_ID: source.testReleaseId ?? '', DOWNLOAD_TEST_COS_BUCKET: config.bucket }
 -    : { DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DOWNLOAD_PROD_COS_BUCKET: config.bucket }
 +    : {
 +      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: config.origin,
++      DSH_DESKTOP_APP_ID: env.DSH_DESKTOP_APP_ID,
 +      DOWNLOAD_PROD_COS_BUCKET: config.bucket,
 +    }
    const plans = []
    for (const channel of channels) {
      const plan = await createDesktopUploadPlan(source.target, {
-@@ -222,7 +225,7 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
+@@ -222,7 +226,7 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
        }
        if (env.GITHUB_STEP_SUMMARY && !env.DESKTOP_APPROVED_PACKAGE) await appendFile(env.GITHUB_STEP_SUMMARY,
          await desktopPublicationSummary(manifest.source, plans, approval, uploadWebsite,
@@ -585,7 +641,7 @@ index a124f292d9e103c66281fcc8e907250f81240c2c..62cd235a88e96ab6ae8ff232328c2b04
          `app-client-id=${config.githubApp.clientId}\napp-key-file=${config.githubApp.privateKeyFile}\n`)
        process.stdout.write(`desktop publish: verified ${route.target} ${manifest.source.version}; no credentials read or COS requests made\n`)
 diff --git a/apps/desktop/tests/desktop-channel-version.spec.ts b/apps/desktop/tests/desktop-channel-version.spec.ts
-index df6af437a44ffc03a08177f9c282a766f8d8da0a..5efeb471889479fef7c860db484ea2fdbb22c8ee 100644
+index df6af437a44ffc03a08177f9c282a766f8d8da0a..a32b855c975ca458a0be65d64fc4c9a3511c892d 100644
 --- a/apps/desktop/tests/desktop-channel-version.spec.ts
 +++ b/apps/desktop/tests/desktop-channel-version.spec.ts
 @@ -26,8 +26,9 @@ it.each([['stable', 'arm64'], ['stable', 'x64'], ['develop', 'arm64'], ['develop
@@ -604,7 +660,7 @@ index df6af437a44ffc03a08177f9c282a766f8d8da0a..5efeb471889479fef7c860db484ea2fd
    }, 'darwin', arch)
    expect(config.extraMetadata).toMatchObject({ version, dshDesktopUpdateChannel: channel })
 -  expect(config.publish).toEqual([{ provider: 'generic', url: `https://download.deepseek.com/dsh-desk/feeds/mac-${arch}/`, channel }])
-+  expect(config.publish).toEqual([{ provider: 'generic', url: `https://studio-updates.example.com/dsh-desk/feeds/mac-${arch}/`, channel }])
++  expect(config.publish).toEqual([{ provider: 'generic', url: `https://studio-updates.example.com/studio/feeds/mac-${arch}/`, channel }])
  })
  
  it.each(['stable', 'develop', 'nightly'] as const)('accepts a %s prerelease in an unsigned Windows x64 configuration', (channel) => {
@@ -646,8 +702,22 @@ index cada969378087b359a2b4e4921600d29c0f98cce..b5a6e0f4356fd0467ec6226a2dc3ee27
    })
  })
  
+diff --git a/apps/desktop/tests/desktop-package-environment.spec.ts b/apps/desktop/tests/desktop-package-environment.spec.ts
+index 82789e8bb8fe4ae728f99a6abc2ab4a611406419..eac08c153ae9ef0fd1b37629fceacba412f345e2 100644
+--- a/apps/desktop/tests/desktop-package-environment.spec.ts
++++ b/apps/desktop/tests/desktop-package-environment.spec.ts
+@@ -31,7 +31,8 @@ describe('Desktop local packaging configuration', () => {
+   it.each(['test', 'production'])('loads the Linux %s preset without signing files', async (preset) => {
+     await withDirectory(async (directory) => {
+       await mkdir(join(directory, 'presets'))
+-      const settings = preset === 'test' ? RELEASE : { DSH_DESKTOP_APP_ID: RELEASE.DSH_DESKTOP_APP_ID,
++      const settings = preset === 'test' ? RELEASE : { DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
++        DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com',
+         DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com' }
+       await writeFile(join(directory, 'presets', `${preset}.env`),
+         Object.entries({ ...settings, DSH_DESKTOP_AUTO_UPDATE_ENV: preset }).map(([key, value]) => `${key}=${value}`).join('\n'))
 diff --git a/apps/desktop/tests/desktop-publication-preflight.spec.ts b/apps/desktop/tests/desktop-publication-preflight.spec.ts
-index 02943f052cab25fb6b811cddc9149fff7d0f436b..9f209146456034662a2c0e67e496baabaf866b73 100644
+index 02943f052cab25fb6b811cddc9149fff7d0f436b..744f8880c32bfc39ff283d6ee0e9cf3267186861 100644
 --- a/apps/desktop/tests/desktop-publication-preflight.spec.ts
 +++ b/apps/desktop/tests/desktop-publication-preflight.spec.ts
 @@ -61,7 +61,7 @@ it.each(['mac-arm64', 'win-x64'] as const)('preflights a complete retained %s bu
@@ -682,11 +752,19 @@ index 02943f052cab25fb6b811cddc9149fff7d0f436b..9f209146456034662a2c0e67e496baab
      await writeFile(join(artifacts, 'mac-arm64-release.json'), JSON.stringify({
        schemaVersion: 1, channel: 'stable', target: 'mac-arm64', environment: 'production', version: '1.0.0', commit, dirty: false,
 -      publicUrl: 'https://download.deepseek.com/dsh-desk/feeds/mac-arm64/',
-+      publicUrl: 'https://studio-updates.example.com/dsh-desk/feeds/mac-arm64/',
++      publicUrl: 'https://studio-updates.example.com/studio/feeds/mac-arm64/',
      }))
      await writeFile(join(artifacts, 'stable-mac.yml'), JSON.stringify({
        version: '1.0.0', files: [{ url: `${base}.zip`, size: Buffer.byteLength(bytes),
-@@ -142,7 +142,7 @@ it('verifies signatures once when publishing a stable-marked build to all three
+@@ -125,6 +125,7 @@ it('verifies signatures once when publishing a stable-marked build to all three
+     }))
+     const env = {
+       DSH_PACKAGING_CONFIG_DIR: configRoot, DSH_PACKAGING_PRESET: 'production',
++      DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
+       DESKTOP_PUBLISH_RUNNERS: JSON.stringify({ 'fixture-runner': { label: 'dsh-fixture', target: ['mac-arm64'] } }),
+       DSH_DESKTOP_TARGET_PLATFORM: 'darwin', DSH_DESKTOP_TARGET_ARCH: 'arm64',
+       PACKAGE_SOURCE_REF: 'master', PACKAGE_SOURCE_SHA: commit, PACKAGE_VERSION: '1.0.0', PACKAGE_SKIP_NOTARIZATION: 'false',
+@@ -142,7 +143,7 @@ it('verifies signatures once when publishing a stable-marked build to all three
      expect(dual.plans.map(entry => entry.plan.artifacts.find(file => file.channelMetadata)!.filename))
        .toEqual(['stable-mac.yml', 'develop-mac.yml', 'nightly-mac.yml'])
      const dualSummary = await desktopPublicationSummary(
@@ -695,17 +773,39 @@ index 02943f052cab25fb6b811cddc9149fff7d0f436b..9f209146456034662a2c0e67e496baab
      )
      await expect(dualSummary).toMatchFileSnapshot('./expected/publication-three-channels.md')
      expect(dualSummary).toContain('<code>stable</code>、<code>develop</code>、<code>nightly</code>')
-@@ -155,6 +155,10 @@ it('verifies signatures once when publishing a stable-marked build to all three
+@@ -155,6 +156,11 @@ it('verifies signatures once when publishing a stable-marked build to all three
      }, async () => { signatureChecks++ })
      expect(signatureChecks).toBe(2)
      expect(websiteOnly.plans).toEqual([])
 +    const websiteOnlySummary = await desktopPublicationSummary(
-+      websiteOnly.manifest.source, websiteOnly.plans, websiteOnly.approval, true, websiteOnly.config.bucket, websiteOnly.config.origin,
++      websiteOnly.manifest.source, websiteOnly.plans, websiteOnly.approval, true,
++      websiteOnly.route.deploymentEnvironment!, websiteOnly.config.bucket, websiteOnly.config.origin,
 +    )
 +    expect(websiteOnlySummary).toContain('studio-updates.example.com/desktop/dsh-latest-macos-arm64.dmg')
      await expect(prepareDesktopPublication({
        ...env, DESKTOP_PUBLISH_STABLE: 'false', DESKTOP_PUBLISH_NIGHTLY: 'false', DESKTOP_UPLOAD_WEBSITE: 'false',
      }, async () => {})).rejects.toThrow('select publish_stable, publish_develop, publish_nightly, or upload_website')
+@@ -163,7 +169,7 @@ it('verifies signatures once when publishing a stable-marked build to all three
+ 
+     // Multi-channel publish creates desktop-v<version> as soon as stable finishes even if nightly is superseded.
+     const objects = new Map<string, { contents: string; size: number; sha512: string }>([
+-      ['dsh-desk/feeds/mac-arm64/nightly-mac.yml', {
++      ['studio/feeds/mac-arm64/nightly-mac.yml', {
+         contents: 'version: 2.0.0\n',
+         size: Buffer.byteLength('version: 2.0.0\n'),
+         sha512: createHash('sha512').update('version: 2.0.0\n').digest('base64'),
+@@ -193,8 +199,8 @@ it('verifies signatures once when publishing a stable-marked build to all three
+     expect(outputDuringUpload).toContain('record=')
+     expect((await readFile(publishOutput, 'utf8')).match(/^record=/gmu)).toHaveLength(3)
+     expect(tagCalls).toEqual(Array(2).fill(`owner/repo@1.0.0#${commit}:fixture-app-token`))
+-    expect(objects.get('dsh-desk/feeds/mac-arm64/stable-mac.yml')?.contents).toContain('version: 1.0.0')
+-    expect(objects.get('dsh-desk/feeds/mac-arm64/develop-mac.yml')?.contents)
+-      .toContain('https://download.deepseek.com/dsh-desk/bin/mac-arm64/develop/')
++    expect(objects.get('studio/feeds/mac-arm64/stable-mac.yml')?.contents).toContain('version: 1.0.0')
++    expect(objects.get('studio/feeds/mac-arm64/develop-mac.yml')?.contents)
++      .toContain('https://studio-updates.example.com/studio/bin/mac-arm64/develop/')
+   } finally { await rm(root, { recursive: true, force: true }) }
+ })
 diff --git a/apps/desktop/tests/desktop-publication-summary.spec.ts b/apps/desktop/tests/desktop-publication-summary.spec.ts
 index b8ce9a1ef1badbb0f7a4eee24fe1828189d11e90..fd1ac22cb73b64957193b22cd4795c4fefe9083c 100644
 --- a/apps/desktop/tests/desktop-publication-summary.spec.ts
@@ -768,7 +868,7 @@ index b8ce9a1ef1badbb0f7a4eee24fe1828189d11e90..fd1ac22cb73b64957193b22cd4795c4f
    expect(summary).toContain('<code>desktop-production</code>')
  })
 diff --git a/apps/desktop/tests/desktop-rollout.spec.ts b/apps/desktop/tests/desktop-rollout.spec.ts
-index 795625d62d783d5608ab572475fe9745943d0212..f1a7ab82d0ea3fccdde27924e605d9889dd23e2f 100644
+index 795625d62d783d5608ab572475fe9745943d0212..757571a3aa58fbb717400f78a93cc86c48ed3a2b 100644
 --- a/apps/desktop/tests/desktop-rollout.spec.ts
 +++ b/apps/desktop/tests/desktop-rollout.spec.ts
 @@ -20,6 +20,8 @@ import { readRetainedDesktopManifest, type DesktopRetainedManifest } from '@deep
@@ -800,7 +900,24 @@ index 795625d62d783d5608ab572475fe9745943d0212..f1a7ab82d0ea3fccdde27924e605d988
        githubApp: { clientId: 'app', privateKeyFile: join(f.root, 'absent-key') },
      }))
      const route = { ...f.manifest.source, runnerLabel: 'dsh-runner' }
-@@ -239,7 +243,7 @@ it.each(['apply', 'changed-approval', 'replaced-feed', 'website'] as const)('che
+@@ -176,6 +180,16 @@ it('requires initial publication evidence and prepares approval without installe
+     await record.record({ type: 'feeds-complete' })
+     const context = await prepareDesktopRolloutCi(env)
+     expect(context.target).toBe(30)
++    const studioDestination = `bucket-123/${PRODUCTION_ORIGIN}/studio/feeds/mac-arm64/develop`
++    const studioRecord = await createDesktopPublicationRecord(join(f.root, 'upload-records'), {
++      repository: 'owner/repo', runId: '42', attempt: '1', destination: studioDestination,
++      actor: 'operator', operation: 'publish', reason: 'fixture', stagingPercentage: 10,
++    })
++    await studioRecord.record({ type: 'feeds-complete' })
++    const develop = { ...env, DESKTOP_ROLLOUT_NIGHTLY: 'false', DESKTOP_ROLLOUT_DEVELOP: 'true' }
++    await expect(prepareDesktopRolloutCi(develop)).rejects.toThrow(/initial COS/u)
++    const studio = await prepareDesktopRolloutCi({ ...develop, DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio' })
++    expect(studio.destination).toBe(studioDestination)
+     expect((await prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_PERCENTAGE: '100' })).approval).not.toBe(context.approval)
+     await expect(prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_PERCENTAGE: '' })).rejects.toThrow(/percentage is required/u)
+     await expect(prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_NIGHTLY: 'false', DESKTOP_ROLLOUT_PERCENTAGE: '' }))
+@@ -239,7 +253,7 @@ it.each(['apply', 'changed-approval', 'replaced-feed', 'website'] as const)('che
      await mkdir(join(config, 'publishing'), { recursive: true })
      await writeFile(credentialsFile, JSON.stringify({ secretId: 'fixture', secretKey: 'fixture' }))
      await writeFile(join(config, 'publishing/production.json'), JSON.stringify({
@@ -809,7 +926,7 @@ index 795625d62d783d5608ab572475fe9745943d0212..f1a7ab82d0ea3fccdde27924e605d988
        githubApp: { clientId: 'app', privateKeyFile: join(f.root, 'absent-key') },
      }))
      if (scenario !== 'website') {
-@@ -264,6 +268,7 @@ it.each(['apply', 'changed-approval', 'replaced-feed', 'website'] as const)('che
+@@ -264,6 +278,7 @@ it.each(['apply', 'changed-approval', 'replaced-feed', 'website'] as const)('che
        const summary = await readFile(env.GITHUB_STEP_SUMMARY, 'utf8')
        expect(summary).toContain('仅官网发布跳过渠道首次发布记录校验')
        expect(summary).toContain('固定下载地址无防降级保护，发布较早版本会替换较新安装包')
@@ -817,7 +934,7 @@ index 795625d62d783d5608ab572475fe9745943d0212..f1a7ab82d0ea3fccdde27924e605d988
      }
      const mock = transport(dump({ ...(load(nightlyPlan.expected) as object), stagingPercentage: 10 }))
      if (scenario === 'replaced-feed') mock.replace(null)
-@@ -403,7 +408,7 @@ it.each(['missing-yaml', 'wrong-approval', 'not-uploaded', 'wrong-zone', 'not-se
+@@ -403,7 +418,7 @@ it.each(['missing-yaml', 'wrong-approval', 'not-uploaded', 'wrong-zone', 'not-se
        await mkdir(join(config, 'publishing'), { recursive: true })
        await writeFile(credentialsFile, JSON.stringify({ secretId: 'fixture-id', secretKey: 'fixture-key' }))
        await writeFile(join(config, 'publishing/production.json'), JSON.stringify({
@@ -826,7 +943,7 @@ index 795625d62d783d5608ab572475fe9745943d0212..f1a7ab82d0ea3fccdde27924e605d988
          githubApp: { clientId: 'app', privateKeyFile: join(f.root, 'absent-key') },
        }))
        if (scenario === 'wrong-zone') {
-@@ -415,7 +420,8 @@ it.each(['missing-yaml', 'wrong-approval', 'not-uploaded', 'wrong-zone', 'not-se
+@@ -415,7 +430,8 @@ it.each(['missing-yaml', 'wrong-approval', 'not-uploaded', 'wrong-zone', 'not-se
        const directory = join(f.root, 'upload-records', 'website-99-mac-arm64')
        await mkdir(directory, { recursive: true })
        const approval = websitePublisher.websiteApproval(await readRetainedDesktopManifest(join(f.root, 'releases'), '42', '1'), 'bucket-123')
@@ -945,11 +1062,74 @@ index b4a825700978413be7a5ce4e0d0541d44f4b0686..e8e57540e17dbf852ac9601b26b175f3
  | Git tag | <code>desktop-v1.0.0</code> |
  
  ### 批准后将执行
+diff --git a/apps/desktop/tests/expected/publication-three-channels.md b/apps/desktop/tests/expected/publication-three-channels.md
+index 3cc6d35377fdfb6735b87560fb67338e26fe1b7e..10ddd1905819841f90eb40c077774215ef436d40 100644
+--- a/apps/desktop/tests/expected/publication-three-channels.md
++++ b/apps/desktop/tests/expected/publication-three-channels.md
+@@ -13,11 +13,11 @@
+ | 更新灰度比例（develop） | 20% |
+ | 更新灰度比例（nightly） | 20% |
+ | 平台 | <code>mac-arm64</code> |
+-| 下载地址预览 | <a href="https&#58;//download.deepseek.com/dsh-desk/bin/mac-arm64/stable/deepseek-harness-1.0.0-mac-arm64.dmg">https&#58;//download.deepseek.com/dsh-desk/bin/mac-arm64/stable/deepseek-harness-1.0.0-mac-arm64.dmg</a><br><a href="https&#58;//download.deepseek.com/dsh-desk/bin/mac-arm64/develop/deepseek-harness-1.0.0-mac-arm64.dmg">https&#58;//download.deepseek.com/dsh-desk/bin/mac-arm64/develop/deepseek-harness-1.0.0-mac-arm64.dmg</a><br><a href="https&#58;//download.deepseek.com/dsh-desk/bin/mac-arm64/deepseek-harness-1.0.0-mac-arm64.dmg">https&#58;//download.deepseek.com/dsh-desk/bin/mac-arm64/deepseek-harness-1.0.0-mac-arm64.dmg</a><br>发布后的目标地址，审批前不保证可下载。 |
+-| 升级 YAML | <a href="https&#58;//download.deepseek.com/dsh-desk/feeds/mac-arm64/stable-mac.yml">https&#58;//download.deepseek.com/dsh-desk/feeds/mac-arm64/stable-mac.yml</a><br><a href="https&#58;//download.deepseek.com/dsh-desk/feeds/mac-arm64/develop-mac.yml">https&#58;//download.deepseek.com/dsh-desk/feeds/mac-arm64/develop-mac.yml</a><br><a href="https&#58;//download.deepseek.com/dsh-desk/feeds/mac-arm64/nightly-mac.yml">https&#58;//download.deepseek.com/dsh-desk/feeds/mac-arm64/nightly-mac.yml</a><br>本次发布将更新此文件；审批前可能不存在或仍指向旧版本。 |
++| 下载地址预览 | <a href="https&#58;//studio-updates.example.com/studio/bin/mac-arm64/stable/deepseek-harness-1.0.0-mac-arm64.dmg">https&#58;//studio-updates.example.com/studio/bin/mac-arm64/stable/deepseek-harness-1.0.0-mac-arm64.dmg</a><br><a href="https&#58;//studio-updates.example.com/studio/bin/mac-arm64/develop/deepseek-harness-1.0.0-mac-arm64.dmg">https&#58;//studio-updates.example.com/studio/bin/mac-arm64/develop/deepseek-harness-1.0.0-mac-arm64.dmg</a><br><a href="https&#58;//studio-updates.example.com/studio/bin/mac-arm64/deepseek-harness-1.0.0-mac-arm64.dmg">https&#58;//studio-updates.example.com/studio/bin/mac-arm64/deepseek-harness-1.0.0-mac-arm64.dmg</a><br>发布后的目标地址，审批前不保证可下载。 |
++| 升级 YAML | <a href="https&#58;//studio-updates.example.com/studio/feeds/mac-arm64/stable-mac.yml">https&#58;//studio-updates.example.com/studio/feeds/mac-arm64/stable-mac.yml</a><br><a href="https&#58;//studio-updates.example.com/studio/feeds/mac-arm64/develop-mac.yml">https&#58;//studio-updates.example.com/studio/feeds/mac-arm64/develop-mac.yml</a><br><a href="https&#58;//studio-updates.example.com/studio/feeds/mac-arm64/nightly-mac.yml">https&#58;//studio-updates.example.com/studio/feeds/mac-arm64/nightly-mac.yml</a><br>本次发布将更新此文件；审批前可能不存在或仍指向旧版本。 |
+ | 打包来源 | <a href="https&#58;//github.com/owner/repo/actions/runs/11/attempts/1">查看打包运行 #11 · 第 1 次尝试</a><br>源码：<code>master @ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</code><br>打包机器：<code>fixture-runner</code> |
+ | 签名与公证 | DMG 校验通过<br>ZIP 内应用校验通过 |
+-| 官网固定安装包 | <a href="https&#58;//download.deepseek.com/desktop/dsh-latest-macos-arm64.dmg">https&#58;//download.deepseek.com/desktop/dsh-latest-macos-arm64.dmg</a><br>替换为版本 <code>1.0.0</code>；已有安装包会被替换，无防降级保护；官网上传与刷新在后续 job 中执行，可能需另行审批。 |
++| 官网固定安装包 | <a href="https&#58;//studio-updates.example.com/desktop/dsh-latest-macos-arm64.dmg">https&#58;//studio-updates.example.com/desktop/dsh-latest-macos-arm64.dmg</a><br>替换为版本 <code>1.0.0</code>；已有安装包会被替换，无防降级保护；官网上传与刷新在后续 job 中执行，可能需另行审批。 |
+ | Git tag | <code>desktop-v1.0.0</code> |
+ 
+ ### 批准后将执行
+@@ -38,18 +38,18 @@ COS 存储桶：<code>prod-1250000000</code>
+ 
+ | 文件 | 大小 | SHA-256 |
+ | --- | --- | --- |
+-| <a href="https&#58;//download.deepseek.com/dsh-desk/bin/mac-arm64/stable/deepseek-harness-1.0.0-mac-arm64.dmg">deepseek-harness-1.0.0-mac-arm64.dmg</a> | 11 字节 | <code>eac5da462cb16554774d722fa4093739ffc9ade2f4c6e8ee54041e71908f1408</code> |
+-| <a href="https&#58;//download.deepseek.com/dsh-desk/bin/mac-arm64/stable/deepseek-harness-1.0.0-mac-arm64.zip">deepseek-harness-1.0.0-mac-arm64.zip</a> | 17 字节 | <code>2a0b19afdfe6ba2d01a822bf194bf3a6e59fb0cf1dd907141a6f081a735bfd88</code> |
+-| <a href="https&#58;//download.deepseek.com/dsh-desk/bin/mac-arm64/stable/deepseek-harness-1.0.0-mac-arm64.zip.blockmap">deepseek-harness-1.0.0-mac-arm64.zip.blockmap</a> | 16 字节 | <code>4fd6c7d73e713d7f54f173dfc845d046d267f9e62c80a92670b0696131bfb74a</code> |
+-| <a href="https&#58;//download.deepseek.com/dsh-desk/feeds/mac-arm64/stable-mac.yml">stable-mac.yml</a> | 282 字节 | <code>bb448c67a6e5c9840045500f0a551bf6394497c7e924c31f0debb789e8b5dcd2</code> |
+-| <a href="https&#58;//download.deepseek.com/dsh-desk/bin/mac-arm64/develop/deepseek-harness-1.0.0-mac-arm64.dmg">deepseek-harness-1.0.0-mac-arm64.dmg</a> | 11 字节 | <code>eac5da462cb16554774d722fa4093739ffc9ade2f4c6e8ee54041e71908f1408</code> |
+-| <a href="https&#58;//download.deepseek.com/dsh-desk/bin/mac-arm64/develop/deepseek-harness-1.0.0-mac-arm64.zip">deepseek-harness-1.0.0-mac-arm64.zip</a> | 17 字节 | <code>2a0b19afdfe6ba2d01a822bf194bf3a6e59fb0cf1dd907141a6f081a735bfd88</code> |
+-| <a href="https&#58;//download.deepseek.com/dsh-desk/bin/mac-arm64/develop/deepseek-harness-1.0.0-mac-arm64.zip.blockmap">deepseek-harness-1.0.0-mac-arm64.zip.blockmap</a> | 16 字节 | <code>4fd6c7d73e713d7f54f173dfc845d046d267f9e62c80a92670b0696131bfb74a</code> |
+-| <a href="https&#58;//download.deepseek.com/dsh-desk/feeds/mac-arm64/develop-mac.yml">develop-mac.yml</a> | 283 字节 | <code>29314cc9813a543395bee880970432059e71e35e5a4d4ff1eb3f558063d6a378</code> |
+-| <a href="https&#58;//download.deepseek.com/dsh-desk/bin/mac-arm64/deepseek-harness-1.0.0-mac-arm64.dmg">deepseek-harness-1.0.0-mac-arm64.dmg</a> | 11 字节 | <code>eac5da462cb16554774d722fa4093739ffc9ade2f4c6e8ee54041e71908f1408</code> |
+-| <a href="https&#58;//download.deepseek.com/dsh-desk/bin/mac-arm64/deepseek-harness-1.0.0-mac-arm64.zip">deepseek-harness-1.0.0-mac-arm64.zip</a> | 17 字节 | <code>2a0b19afdfe6ba2d01a822bf194bf3a6e59fb0cf1dd907141a6f081a735bfd88</code> |
+-| <a href="https&#58;//download.deepseek.com/dsh-desk/bin/mac-arm64/deepseek-harness-1.0.0-mac-arm64.zip.blockmap">deepseek-harness-1.0.0-mac-arm64.zip.blockmap</a> | 16 字节 | <code>4fd6c7d73e713d7f54f173dfc845d046d267f9e62c80a92670b0696131bfb74a</code> |
+-| <a href="https&#58;//download.deepseek.com/dsh-desk/feeds/mac-arm64/nightly-mac.yml">nightly-mac.yml</a> | 275 字节 | <code>f4128d0bac098b054851a4e75df7a790243aaa45005f2c1fc32306750a7e2ed1</code> |
++| <a href="https&#58;//studio-updates.example.com/studio/bin/mac-arm64/stable/deepseek-harness-1.0.0-mac-arm64.dmg">deepseek-harness-1.0.0-mac-arm64.dmg</a> | 11 字节 | <code>eac5da462cb16554774d722fa4093739ffc9ade2f4c6e8ee54041e71908f1408</code> |
++| <a href="https&#58;//studio-updates.example.com/studio/bin/mac-arm64/stable/deepseek-harness-1.0.0-mac-arm64.zip">deepseek-harness-1.0.0-mac-arm64.zip</a> | 17 字节 | <code>2a0b19afdfe6ba2d01a822bf194bf3a6e59fb0cf1dd907141a6f081a735bfd88</code> |
++| <a href="https&#58;//studio-updates.example.com/studio/bin/mac-arm64/stable/deepseek-harness-1.0.0-mac-arm64.zip.blockmap">deepseek-harness-1.0.0-mac-arm64.zip.blockmap</a> | 16 字节 | <code>4fd6c7d73e713d7f54f173dfc845d046d267f9e62c80a92670b0696131bfb74a</code> |
++| <a href="https&#58;//studio-updates.example.com/studio/feeds/mac-arm64/stable-mac.yml">stable-mac.yml</a> | 285 字节 | <code>2bf43acdcb10b1abecb3ff389f0ccee4bd50f3808b7ddee2d871e9571ca242c9</code> |
++| <a href="https&#58;//studio-updates.example.com/studio/bin/mac-arm64/develop/deepseek-harness-1.0.0-mac-arm64.dmg">deepseek-harness-1.0.0-mac-arm64.dmg</a> | 11 字节 | <code>eac5da462cb16554774d722fa4093739ffc9ade2f4c6e8ee54041e71908f1408</code> |
++| <a href="https&#58;//studio-updates.example.com/studio/bin/mac-arm64/develop/deepseek-harness-1.0.0-mac-arm64.zip">deepseek-harness-1.0.0-mac-arm64.zip</a> | 17 字节 | <code>2a0b19afdfe6ba2d01a822bf194bf3a6e59fb0cf1dd907141a6f081a735bfd88</code> |
++| <a href="https&#58;//studio-updates.example.com/studio/bin/mac-arm64/develop/deepseek-harness-1.0.0-mac-arm64.zip.blockmap">deepseek-harness-1.0.0-mac-arm64.zip.blockmap</a> | 16 字节 | <code>4fd6c7d73e713d7f54f173dfc845d046d267f9e62c80a92670b0696131bfb74a</code> |
++| <a href="https&#58;//studio-updates.example.com/studio/feeds/mac-arm64/develop-mac.yml">develop-mac.yml</a> | 286 字节 | <code>351251b792085282652ca4987f018429a8189d249780ba7db0fa555d8fa27907</code> |
++| <a href="https&#58;//studio-updates.example.com/studio/bin/mac-arm64/deepseek-harness-1.0.0-mac-arm64.dmg">deepseek-harness-1.0.0-mac-arm64.dmg</a> | 11 字节 | <code>eac5da462cb16554774d722fa4093739ffc9ade2f4c6e8ee54041e71908f1408</code> |
++| <a href="https&#58;//studio-updates.example.com/studio/bin/mac-arm64/deepseek-harness-1.0.0-mac-arm64.zip">deepseek-harness-1.0.0-mac-arm64.zip</a> | 17 字节 | <code>2a0b19afdfe6ba2d01a822bf194bf3a6e59fb0cf1dd907141a6f081a735bfd88</code> |
++| <a href="https&#58;//studio-updates.example.com/studio/bin/mac-arm64/deepseek-harness-1.0.0-mac-arm64.zip.blockmap">deepseek-harness-1.0.0-mac-arm64.zip.blockmap</a> | 16 字节 | <code>4fd6c7d73e713d7f54f173dfc845d046d267f9e62c80a92670b0696131bfb74a</code> |
++| <a href="https&#58;//studio-updates.example.com/studio/feeds/mac-arm64/nightly-mac.yml">nightly-mac.yml</a> | 278 字节 | <code>f4a8ff7f54987515b618dfca29b9bf20795abecff833d6844ed47559197b194c</code> |
+ 
+ </details>
+ 
 diff --git a/apps/desktop/tests/installer-packaging.spec.ts b/apps/desktop/tests/installer-packaging.spec.ts
-index a0288fcef654a64d61f231a11a625f7d86b705ad..ace3486221fb5d2031701980bd827d6755c3ef4f 100644
+index a0288fcef654a64d61f231a11a625f7d86b705ad..bc4fc877e28e6b41ecd93c50b013ec75270d850e 100644
 --- a/apps/desktop/tests/installer-packaging.spec.ts
 +++ b/apps/desktop/tests/installer-packaging.spec.ts
-@@ -59,8 +59,9 @@ describe('installer preparation preserves application dependencies', () => {
+@@ -50,17 +50,19 @@ describe('installer preparation preserves application dependencies', () => {
+ 
+   it.each(['stable', 'develop', 'nightly'])('embeds the production %s feed in the Linux AppImage', async (channel) => {
+     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
+-    const config = createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.deepseek.dsh',
++    const config = createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
++      DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com',
+       DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_CHANNEL: channel,
+       DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com' }, 'linux', 'x64')
+-    expect(config).toMatchObject({ toolsets: { appimage: '1.0.3' }, appId: 'com.deepseek.dsh', extraMetadata: { dshDesktopUpdateChannel: channel },
+-      publish: [{ provider: 'generic', url: 'https://download.deepseek.com/dsh-desk/feeds/linux-x64/', channel }] })
++    expect(config).toMatchObject({ toolsets: { appimage: '1.0.3' }, appId: 'com.kingsoftcloud.agentkit-studio', extraMetadata: { dshDesktopUpdateChannel: channel },
++      publish: [{ provider: 'generic', url: 'https://studio-updates.example.com/studio/feeds/linux-x64/', channel }] })
+   })
  
    it.each(['win32', 'darwin'] as const)('rejects a missing production policy before signing on %s', async (platform) => {
      const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
@@ -960,7 +1140,7 @@ index a0288fcef654a64d61f231a11a625f7d86b705ad..ace3486221fb5d2031701980bd827d67
        DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://test.example.com',
      }, platform, 'x64')).toThrow('DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN')
    })
-@@ -153,8 +154,9 @@ describe('installer preparation preserves application dependencies', () => {
+@@ -153,8 +155,9 @@ describe('installer preparation preserves application dependencies', () => {
      expect(referenced.size).toBeGreaterThan(0)
      const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
      const config = createElectronBuilderConfig({

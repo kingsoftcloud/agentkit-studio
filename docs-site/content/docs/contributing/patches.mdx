@@ -19,7 +19,7 @@ DSH 是官方宿主，我们不改它的源码树。但产品需要的一些行�
 | 基线 commit | `bb6cdc38…`（完整 SHA） | `dsh-pin.json` 的 `commit` / `baseCommit` |
 | 上游 ref | `dsh-v0.3.0-rc.1` | `dsh-pin.json` 的 `ref` |
 | 当前补丁序列 | 以 `patches` 数组为准 | `patches/dsh-v0.3.0-rc.1/manifest.json` |
-| 已退役补丁 | 22 个，其中 14 个已归并 | 同上 `retired` |
+| 已退役补丁 | 35 个，其中 26 个已归并 | 同上 `retired` |
 | 补丁目录 | `patches/dsh-v0.3.0-rc.1/` | `dsh-pin.json` 的 `patchDirectory` |
 
 <Callout type="warn" title="版本号不要凭记忆写">
@@ -28,8 +28,12 @@ DSH 是官方宿主，我们不改它的源码树。但产品需要的一些行�
 
 ## RC.1 补丁归属
 
-RC.1 的维护提交从 77 个归并到 63 个。在 `bb6cdc38` 上重放两套补丁，得到同一棵 Git 树 `a27db51da58a9618224865ac0639ce4520d7bb59`。14 条归并记录通过 `retired[].equivalence.replacements` 指向当前负责的补丁，记录中的树摘要对应归并当时的比较结果。
+RC.1 的维护提交从 77 个减到 50 个。分两次归并的 26 个补丁在 `retired[].equivalence.replacements` 中记录当前归属。只做归并时，77、63 和 51 个补丁在 `bb6cdc38` 上重放都得到同一棵 Git 树 `a27db51da58a9618224865ac0639ce4520d7bb59`。
 
+最后移除了 `004`。它在捕获阶段拦截点击，导致原生插件和定时任务入口无法收到点击事件。RC 的 `PanelRow` 已按面板 ID 绑定选择操作。恢复上游 `SidebarRoot.tsx` 后，9 个侧栏测试文件共 132 项通过，覆盖延迟注册、卸载、重复选择和入口事件。复核时在应用补丁的 Host 中执行 `pnpm exec vitest run packages/client/ui-sidebar/tests`。在 `085` 的验证清单里保留面板列表和侧栏根组件测试。全局主面板仍需独立于会话的右侧栏，不能用绑定会话的操作插槽替代。
+
+- 桌面插件包、产品身份和升级源分别由 `009`、`014` 和 `019` 维护。`032` 控制 Windows 打包和单区间下载设置，`033` 记录实际传输量。`077` 处理已有的 macOS 签名钥匙串。
+- 在 `084` 一起处理聊天视图和待办显示。RouteMind 详情由 `092` 维护，模型来源、能力和筛选由 `094` 维护。`096` 仅在模型和显式配置都没有指定搜索路径时提供匿名搜索。
 - 在 `082` 一起维护 Profile 恢复与虚拟存储路径测试。`074` 覆盖桌面产品的首次激活和后续停用，`078` 记录版本差异，不替换已安装的包。
 - 在 `017` 维护工作区草稿迁移，在 `105` 维护待审批时的取消操作，在 `054` 维护外部文件操作通知。工作流内嵌代码随 `080` 的原始数字处理一起更新。
 - 等功能改动完成后，在 `108` 统一生成共享的 Cordis 目录和持久化目录。持久化变更记录跟随对应功能提交。上游修改插槽或事件类型时，要复核生成结果。
@@ -39,7 +43,7 @@ RC.1 的维护提交从 77 个归并到 63 个。在 `bb6cdc38` 上重放两套�
 ```text
 dsh-pin.json                       固定基线：version / commit / ref / patchDirectory / 摘要
 patches/dsh-v0.3.0-rc.1/
-├─ 004-sidebar-panel-lifecycle.patch   编号 + 名称 + .patch
+├─ 009-desktop-product-package.patch   编号 + 名称 + .patch
 ├─ 080-native-owned-turn-recovery-and-dispatch.patch
 ├─ …                                   按编号升序应用
 ├─ 100-scoped-tools-approval-preflight.patch
@@ -77,9 +81,9 @@ make patch-source-import DSH_MAINTENANCE_ROOT=../dsh-maintenance
 
 ```sh
 cd ../dsh-maintenance
-git commit -m "004: fix sidebar panel lifecycle
+git commit -m "009: update desktop product setup
 
-Studio-Patch: 004"
+Studio-Patch: 009"
 ```
 
 两条硬规则：
@@ -193,7 +197,7 @@ make patch-source-verify DSH_ROOT=../deepseek-harness
 
 | 字段 | 允许值 | 作用 |
 | --- | --- | --- |
-| `id` | 三位数字，如 `004` | 稳定标识，与文件名前缀一致 |
+| `id` | 三位数字，如 `009` | 稳定标识，与文件名前缀一致 |
 | `category` | `product` / `packaging` / `lifecycle` / `session-contract` / `general-fix` / `generated-docs` / `updater` / `signing` | 归类，便于判断影响面 |
 | `risk` | `low` / `medium` / `high` | 决定评审强度 |
 | `dependsOn` | 其它 `id` 数组 | 必须指向序列中更早的补丁 |

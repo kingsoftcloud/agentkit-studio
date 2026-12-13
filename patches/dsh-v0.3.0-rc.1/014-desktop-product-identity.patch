@@ -1,23 +1,35 @@
 diff --git a/apps/desktop/README.i18n.yaml b/apps/desktop/README.i18n.yaml
-index 91ae6db8b9575aa12ed31bf76670e3ad8fa1c8f6..5d1b8bde64b37832e4e10d71d31c39a7bec90af6 100644
+index 4cc5304a63443266551a5644883ea8a4b65ca6f1..5d1b8bde64b37832e4e10d71d31c39a7bec90af6 100644
 --- a/apps/desktop/README.i18n.yaml
 +++ b/apps/desktop/README.i18n.yaml
-@@ -33,8 +33,8 @@
+@@ -33,11 +33,11 @@
    en: 372297005b57a08b
    zh: 074a635ac17e4362
  /deepseek-harness-desktop/installation-ownership:
--  en: c31447287e598924
--  zh: b7ba86ea9f7878f3
+-  en: b9eff63ca25bb96d
+-  zh: 50feb6af9cb8c54d
 +  en: 01b1bf85fbc0fd71
 +  zh: 512d572ff3541824
  /deepseek-harness-desktop/installation-ownership/runtime-and-plugin-activation:
-   en: e5f04ad6babb45f7
-   zh: 108d0b143eb5970d
+-  en: 4951cd3ee659eb33
+-  zh: 96bdd6358dad587a
++  en: e5f04ad6babb45f7
++  zh: 108d0b143eb5970d
+ /deepseek-harness-desktop/installation-ownership/host-environment:
+   en: 98cf848762482d48
+   zh: 74f9100a39ec8c2f
 diff --git a/apps/desktop/README.md b/apps/desktop/README.md
-index 0f54ffdcad470826eee68b466f68d837607d43c9..84feebce4b31975df5218674363a93c5498b1ab6 100644
+index 1efdb13b6950e55d43b1b04322bdf958d0367783..84feebce4b31975df5218674363a93c5498b1ab6 100644
 --- a/apps/desktop/README.md
 +++ b/apps/desktop/README.md
-@@ -165,6 +165,8 @@ Update copy preserves the complete version, including prerelease suffixes, witho
+@@ -159,12 +159,14 @@ Only the main application window enables `<webview>`. Guest attachment must matc
+ 
+ The `dsh-app://shell/` origin serves packaged update documents, scripts, and styles without contacting the Host. Static requests retain GET/HEAD, path-containment, and MIME handling; each update document keeps its isolated preload and owned-window IPC checks.
+ 
+-The product UI retains Web actions, including "Open In..." through the shared authenticated HTTP routes. Desktop uses Web's automatic directory-picker selection and initializes new profiles with the shared Web template's bundles.
++The product UI retains Web actions, including "Open In..." through the shared authenticated HTTP routes. Desktop uses Web's automatic directory-picker selection and initializes new profiles with the packaged runtime's bundle defaults, including the shared Web template.
+ 
+ Update copy preserves the complete version, including prerelease suffixes, without adding v or V. When no update is available, the dialog title reports the result and the body shows the current version.
  
  Electron chooses typed shell copy in the eight [shipped Client languages](../../packages/client/locale/README.md) from its application locale and falls back to English. The macOS application bundle declares all eight languages in `CFBundleLocalizations`, allowing macOS to match the initial application language to the user’s preferred languages. Saved Client UI language preferences still take precedence for the main interface. Windows NSIS installer resources live in one JSON file per language under `installer/locales/`; packaging generates NSIS strings and discovers the installer language list from these files. All shipped language resources must have matching keys, format placeholders, and command examples; `pnpm run check:i18n` validates them. The native installer test builds and exercises each configured language. Platform account pages and onboarding artwork use English for languages other than Chinese. On Windows, the main document's language updates desktop menus, recovery and update prompts. The repository Client UI i18n gate checks desktop sources.
  
@@ -26,11 +38,27 @@ index 0f54ffdcad470826eee68b466f68d837607d43c9..84feebce4b31975df5218674363a93c5
  Windows and macOS relay native fullscreen transitions and the state after each page load to the renderer, so overlays can adapt their caption clearance. The Windows Application and Edit entries stay hidden during fullscreen and return when fullscreen ends. The document enters fullscreen only through the Fullscreen API, which frame forwarding offers to plugins; Electron then makes the window fullscreen, and the same relay applies.
  
  Windows uses a 40-DIP caption with native window controls and colors synchronized from the application palette. Localized Application and Edit entries beside the sidebar toggle open native popup menus. They mount only after the application frame publishes its shell overlay seat, and remain absent during startup loading. Application provides About, Settings, Check for Updates, Manage dsh Command, Developer tools, and Exit; Edit provides undo, redo, cut, copy, paste, delete, and select all by sending the corresponding keys to the focused editor, independently of custom shortcut bindings. Plugin management uses the main application's Plugins page. No separate native menu row appears on Alt. Other platforms retain their native menus. Editable fields retain keyboard commands and a context menu without shortcut labels; Chromium supplies command availability, and selected read-only text offers Copy.
+@@ -176,7 +178,7 @@ On macOS the custom menu retains Electron's standard Window menu and application
+ The signed `resources/app.asar/dsh/desktop-runtime.json` binds the shell version, Electron's Node version, platform, architecture, shared package versions, and final file inventory. Startup reads the metadata and checks shared package records. Release schema, shell version, target compatibility, and file integrity are verified during packaging. Reintroducing startup release comparisons requires a concrete installation failure that packaging validation and actual Host diagnostics cannot adequately explain. Core packages are never copied into profile storage or installed by pnpm at first launch.
+ 
+ 1. The main window loads the shared Web loading page offscreen from packaged static assets before profile preparation or backend startup. Shared profile initialization creates missing manifest, empty user patch, and pnpm workspace files without overwriting existing files.
+-2. Before Host startup, Desktop validates the runtime descriptor and prepares the profile without modifying installed packages, declarations, or the lockfile; it removes only the `.dsh-module-fallback` projections earlier link-backend launches wrote, and startup never runs pnpm. Packages inside the profile keep native precedence, and installation package names resolve through the runtime resolution ([lookup order](../../.agents/notes/implemented/architecture/2026-09-19-profile-resolution-lookup-order.md); [cleanup removal](../../.agents/notes/implemented/simplification/2026-09-19-remove-desktop-profile-core-cleanup.md)).
++2. Before Host startup, Desktop validates the runtime descriptor and prepares the profile without modifying installed packages, dependency declarations, or the lockfile. Newly shipped product bundles are added to the activation list once; `desktop-product-bundles.json` remembers observed defaults so later user or recovery deactivation persists. Invalid activation history stops startup. Desktop removes only the `.dsh-module-fallback` projections earlier link-backend launches wrote, and startup never runs pnpm. Packages inside the profile keep native precedence, and installation package names resolve through the runtime resolution ([lookup order](../../.agents/notes/implemented/architecture/2026-09-19-profile-resolution-lookup-order.md); [cleanup removal](../../.agents/notes/implemented/simplification/2026-09-19-remove-desktop-profile-core-cleanup.md)).
+ 3. Changes to Electron's Node version, platform, or architecture preserve installed plugins. Native incompatibilities surface during loading and can be repaired through pnpm.
+ 4. The main application’s Plugins page uses the shared [plugin manager](../../packages/boot/plugin-manager/README.md) against the Desktop profile. Package operations use bundled pnpm with normal user and profile configuration.
+ 5. The shared manager owns installation errors, activation, and restart requirements. Native recovery can disable third-party bundles even when the Host cannot start.
 diff --git a/apps/desktop/README.zh.md b/apps/desktop/README.zh.md
-index 6cc2dbb8216a2fc96c927d121f335f2b46cad021..7d9e70ef658b7133948cfd774aeb6457a7c3e993 100644
+index 1c910da4b8ad27fd5357c05bb51a2e8322cbbaa1..7d9e70ef658b7133948cfd774aeb6457a7c3e993 100644
 --- a/apps/desktop/README.zh.md
 +++ b/apps/desktop/README.zh.md
-@@ -165,6 +165,8 @@ Electron 拥有 `$DSH_HOME/profiles/desktop`。其 `dependencies` 包含 pnpm 
+@@ -159,12 +159,14 @@ Electron 拥有 `$DSH_HOME/profiles/desktop`。其 `dependencies` 包含 pnpm 
+ 
+ `dsh-app://shell/` 无需联系 Host 即可提供打包的更新文档、脚本和样式。静态请求保留 GET/HEAD、路径范围和 MIME 处理；每个更新文档继续使用隔离 preload 和所属窗口的 IPC 校验。
+ 
+-产品 UI 保留 Web 操作，包括通过共享认证 HTTP 路由执行的“打开方式…”。Desktop 使用 Web 的自动目录选择机制，并以共享 Web 模板的 bundle 列表初始化新 profile。
++产品 UI 保留 Web 操作，包括通过共享认证 HTTP 路由执行的“打开方式…”。Desktop 使用 Web 的自动目录选择机制，并以打包运行时的默认 bundle 列表初始化新 profile，其中包含共享 Web 模板。
+ 
+ 升级文案完整展示版本号（包括预发布后缀），不额外添加 v 或 V。无可用更新时，弹窗标题显示检查结果，正文显示当前版本。
  
  Electron 根据应用语言选择类型化的八种[内置 Client 语言](../../packages/client/locale/README.zh.md)的 shell 文案，并回退到英文。macOS 应用包通过 `CFBundleLocalizations` 声明支持全部八种语言，让 macOS 根据用户的首选语言匹配初始应用语言。主界面仍优先使用已保存的 Client UI 语言偏好。Windows NSIS 安装器在 `installer/locales/` 下按语言保存独立 JSON 资源；打包从这些文件生成 NSIS 文案和安装器语言清单。全部内置语言资源的键、格式占位符和命令示例必须一致，`pnpm run check:i18n` 负责检查。原生安装器测试逐个构建并验证配置中的语言。账户平台页面和引导插图对中文以外的语言使用英文。在 Windows 上，主文档的语言会更新桌面菜单、恢复与更新提示。仓库 Client UI i18n 检查覆盖桌面端源码。
  
@@ -39,8 +67,61 @@ index 6cc2dbb8216a2fc96c927d121f335f2b46cad021..7d9e70ef658b7133948cfd774aeb6457
  Windows 和 macOS 会在原生全屏切换及每次页面加载后向渲染器同步全屏状态，让浮层调整顶栏避让距离。Windows 的“应用”和“编辑”入口在全屏期间隐藏，退出全屏后恢复。文档只通过 Fullscreen API 进入全屏，帧转发把它提供给插件；Electron 随后让窗口全屏，同样的状态同步随之生效。
  
  Windows 使用 40 DIP 顶栏，保留原生窗口按钮，颜色随应用调色板同步。侧栏开关旁的本地化“应用”和“编辑”入口打开原生弹出菜单。仅当应用框架发布 shell overlay 席位后才挂载菜单，启动加载期间不显示。“应用”提供关于、设置、检查更新、管理 dsh 命令、开发者工具和退出；“编辑”向当前编辑器发送对应按键，提供撤销、重做、剪切、复制、粘贴、删除和全选，不受自定义快捷键绑定影响。插件管理使用主应用的“插件”页面。按 Alt 不会出现额外的原生菜单行。其他平台保留原生菜单。可编辑区域保留快捷键和不带快捷键标注的右键菜单；命令可用状态由 Chromium 提供，选中的只读文本提供“复制”命令。
+@@ -176,7 +178,7 @@ macOS 上自定义菜单保留 Electron 的标准 Window 菜单及应用隐藏
+ 签名资源中的 `resources/app.asar/dsh/desktop-runtime.json` 绑定 shell 版本、Electron 的 Node 版本、平台、架构、共享包版本和最终文件清单。启动读取元数据，并检查共享包记录。发布 schema、shell 版本、目标兼容性和文件完整性在打包时验证。只有出现打包校验与实际 Host 诊断无法充分解释的具体安装故障，才重新引入启动时的发布信息比较。首次启动不会把核心包复制到 profile 存储或通过 pnpm 安装核心包。
+ 
+ 1. 主窗口在 profile 准备或后端启动前，从打包静态资源于屏幕外加载共享 Web 加载页。共享 profile 初始化创建缺失的 manifest、空用户 patch 与 pnpm workspace 文件，不覆盖现有文件。
+-2. 启动 Host 前，Desktop 校验运行时描述符并准备 profile，不改动已安装的包、依赖声明与锁文件；只删除早期 Link 后端启动写下的 `.dsh-module-fallback` 投影，启动从不运行 pnpm。profile 内的包保持原生优先级，本体包名通过 runtime resolution 解析（[查找顺序](../../.agents/notes/implemented/architecture/2026-09-19-profile-resolution-lookup-order.zh.md)；[清理移除](../../.agents/notes/implemented/simplification/2026-09-19-remove-desktop-profile-core-cleanup.zh.md)）。
++2. 启动 Host 前，Desktop 校验运行时描述符并准备 profile，不改动已安装的包、依赖声明与锁文件。新随包提供的产品 bundle 只加入激活列表一次；`desktop-product-bundles.json` 记录已见过的默认项，后续用户或恢复操作的禁用选择会保留。激活历史无效时停止启动。Desktop 只删除早期 Link 后端启动写下的 `.dsh-module-fallback` 投影，启动从不运行 pnpm。profile 内的包保持原生优先级，本体包名通过 runtime resolution 解析（[查找顺序](../../.agents/notes/implemented/architecture/2026-09-19-profile-resolution-lookup-order.zh.md)；[清理移除](../../.agents/notes/implemented/simplification/2026-09-19-remove-desktop-profile-core-cleanup.zh.md)）。
+ 3. Electron 的 Node 版本、平台或架构变化时保留已安装插件。原生兼容性问题在加载时报错，可通过 pnpm 修复。
+ 4. 主应用的“插件”页面通过共享[插件管理器](../../packages/boot/plugin-manager/README.zh.md)操作 Desktop profile。包操作使用内置 pnpm 及正常的用户和 profile 配置。
+ 5. 共享管理器负责安装错误、激活和重启要求。即使 Host 无法启动，原生恢复仍可禁用第三方 bundle。
+diff --git a/apps/desktop/cli/dsh b/apps/desktop/cli/dsh
+index 105372ddff35b891634be32c782a3f5de73dd5b6..3334a116ca02c54df01536dc5fd2dc1a2055abef 100644
+--- a/apps/desktop/cli/dsh
++++ b/apps/desktop/cli/dsh
+@@ -1,5 +1,6 @@
+ #!/bin/sh
+ # Run the installed CLI without changing the invoking shell or working directory.
++# The packaging step seals the executable name from the build product name.
+ set -e
+ launcher=$0
+ while [ -L "$launcher" ]; do
+@@ -13,6 +14,6 @@ done
+ resources=$(CDPATH= cd -- "$(dirname -- "$launcher")/../../.." && pwd -P)
+ case "$(uname -s)" in
+   Linux) executable="$resources/../deepseek-harness" ;;
+-  *) executable="$resources/../MacOS/DeepSeek Harness" ;;
++  *) executable="$resources/../MacOS/@DSH_DESKTOP_EXECUTABLE@" ;;
+ esac
+ ELECTRON_RUN_AS_NODE=1 exec "$executable" --expose-internals "$resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js" "$@"
+diff --git a/apps/desktop/cli/dsh.cmd b/apps/desktop/cli/dsh.cmd
+index 73af33537af9d5220784917ed361caf8ab3c9b03..2801e714f100e9d500df1a27f30817760375ff54 100644
+--- a/apps/desktop/cli/dsh.cmd
++++ b/apps/desktop/cli/dsh.cmd
+@@ -1,5 +1,5 @@
+ @echo off
+ setlocal DisableDelayedExpansion
+ set "ELECTRON_RUN_AS_NODE=1"
+-"%~dp0..\..\..\..\DeepSeek Harness.exe" --expose-internals "%~dp0..\..\..\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js" %*
++"%~dp0..\..\..\..\@DSH_DESKTOP_EXECUTABLE@.exe" --expose-internals "%~dp0..\..\..\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js" %*
+ exit /b %errorlevel%
+diff --git a/apps/desktop/scripts/package-macos.ts b/apps/desktop/scripts/package-macos.ts
+index 23087c72e6f324e3625db6410773d30619bb0a24..efc363c58e777f190f4d3336a58b8f6d0e099133 100644
+--- a/apps/desktop/scripts/package-macos.ts
++++ b/apps/desktop/scripts/package-macos.ts
+@@ -78,7 +78,8 @@ export async function packageMacOSArtifacts(
+   const expected = resolveMacOSSigningEnvironment(environment)
+   const credentials = resolveMacOSNotarizationEnvironment(environment)
+   const update = resolveDesktopAutoUpdateConfig(environment, 'darwin', arch)
+-  const appPath = join(artifactsRoot, arch === 'arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app')
++  const productName = environment.DSH_DESKTOP_PRODUCT_NAME?.trim() || 'DeepSeek Harness'
++  const appPath = join(artifactsRoot, arch === 'arm64' ? 'mac-arm64' : 'mac', `${productName}.app`)
+   const root = await mkdtemp(join(dirname(artifactsRoot), 'notarization-'))
+   const zipApp = join(root, 'zip', basename(appPath))
+   const dmgApp = join(root, 'dmg', basename(appPath))
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index 90ffb6cc9e413184f17a1f60ff3b02c7f4621484..f14a1a5fd5036752817b9cb587aaa06fa8a669ef 100644
+index 90ffb6cc9e413184f17a1f60ff3b02c7f4621484..5871528a9c318522bc96374dec01837614ea6f82 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
 @@ -440,8 +440,11 @@ export async function packageTarget(
@@ -57,6 +138,64 @@ index 90ffb6cc9e413184f17a1f60ff3b02c7f4621484..f14a1a5fd5036752817b9cb587aaa06f
    const targetEnv: NodeJS.ProcessEnv = {
      ...buildEnv,
      DSH_DESKTOP_MACOS_SKIP_NOTARIZATION: invocation.skipNotarization ? '1' : '0',
+@@ -576,7 +579,8 @@ export async function packageTarget(
+   } else if (target.platform === 'darwin' && !invocation.unsigned && !invocation.skipNotarization) {
+     await execute([...desktopElectronBuilderArguments(target, true), '--config.mac.notarize=false'], electronBuilderEnv)
+     await execute(['exec', 'tsx', 'scripts/smoke-packaged-runtime.ts'], targetEnv)
+-    const appPath = join(buildPaths.artifacts, target.arch === 'arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app')
++    const productName = electronBuilderEnv.DSH_DESKTOP_PRODUCT_NAME?.trim() || 'DeepSeek Harness'
++    const appPath = join(buildPaths.artifacts, target.arch === 'arm64' ? 'mac-arm64' : 'mac', `${productName}.app`)
+     await withMacOSNotarizationProxy(mac?.notarizationProxy,
+       () => notarizeMacOS({ appPath, ...resolveMacOSNotarizationEnvironment(environment) }), undefined, undefined, proxyEvent)
+   } else {
+diff --git a/apps/desktop/scripts/prepare-cli.ts b/apps/desktop/scripts/prepare-cli.ts
+index ad60996b4adfab4db24cc7f584429438ba740e40..3f132d8bd93bff2bdd6c6b2026ca2404b672db09 100644
+--- a/apps/desktop/scripts/prepare-cli.ts
++++ b/apps/desktop/scripts/prepare-cli.ts
+@@ -1,17 +1,23 @@
+ /** Package terminal launch scripts that reuse the installed Electron runtime. */
+ 
+-import { chmodSync, copyFileSync, mkdirSync } from 'node:fs'
++import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+ import { join } from 'node:path'
+ 
++/** Placeholder replaced with the packaged application's executable name. */
++const executablePlaceholder = '@DSH_DESKTOP_EXECUTABLE@'
++
+ /**
+  * Copy the platform launcher into the application's public command directory.
++ * The launcher starts the executable this product build ships, not the upstream default name.
+  * @param destination - Physical runtime/cli directory prepared for the application.
+  * @param platform - Target Desktop operating system.
+  */
+ export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win32' | 'linux'): void {
+   const name = platform === 'win32' ? 'dsh.cmd' : 'dsh'
+   const command = join(destination, 'bin', name)
++  const executable = process.env.DSH_DESKTOP_PRODUCT_NAME?.trim() || 'DeepSeek Harness'
++  const template = readFileSync(join(import.meta.dirname, '..', 'cli', name), 'utf8')
+   mkdirSync(join(destination, 'bin'), { recursive: true })
+-  copyFileSync(join(import.meta.dirname, '..', 'cli', name), command)
++  writeFileSync(command, template.replaceAll(executablePlaceholder, executable))
+   if (platform !== 'win32') chmodSync(command, 0o755)
+ }
+diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
+index f13ad7c6821776956ad037369d87186c25c71f23..7f3adffb291f332e05541ac448b4dcd80b8116a7 100644
+--- a/apps/desktop/scripts/smoke-packaged-runtime.ts
++++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
+@@ -12,11 +12,11 @@ const { values } = parseArgs({ options: { unsigned: { type: 'boolean', default:
+ const target = resolveDesktopBuildTarget()
+ const windows = target === 'win-x64'
+ const artifacts = desktopArtifactOutput(paths, { unsigned: values.unsigned, skipNotarization: values['skip-notarization'] }).directory
+-const productName = values.unsigned && !windows ? process.env.DSH_CLIENT_TITLE || 'DeepSeek Harness' : 'DeepSeek Harness'
++const productName = process.env.DSH_DESKTOP_PRODUCT_NAME?.trim() || process.env.DSH_CLIENT_TITLE?.trim() || 'DeepSeek Harness'
+ const application = windows ? join(artifacts, 'win-unpacked')
+   : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', `${productName}.app`, 'Contents')
+ const resources = join(application, windows ? 'resources' : 'Resources')
+-const executable = windows ? join(application, 'DeepSeek Harness.exe') : join(application, 'MacOS', productName)
++const executable = windows ? join(application, `${productName}.exe`) : join(application, 'MacOS', productName)
+ const descriptor = await verifyDesktopRuntime(paths.dsh, readDesktopRuntime(paths.dsh).release.version,
+   resolveDesktopPackageTarget(target))
+ if (windows && !values.unsigned) await verifyWindowsCode(dirname(executable))
 diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
 index ea261784b1cb11fb0ba97bacf20273b73a88e7ce..a2a54ad45c8eeb8178acf9282919381fad8de64d 100644
 --- a/apps/desktop/src/locale.ts
@@ -105,7 +244,7 @@ index ea261784b1cb11fb0ba97bacf20273b73a88e7ce..a2a54ad45c8eeb8178acf9282919381f
  
  /** Replace named placeholders in one locale-owned message. */
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 7a3a5310c3d6d5c72886173de41c5d14d45c2f89..8c0c9d38d13c4623cd80be595e360f9098fd237e 100644
+index 7a3a5310c3d6d5c72886173de41c5d14d45c2f89..f38409693ac4b2969d1000d0ae95fcb877788dda 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -95,8 +95,13 @@ const rendererConsole = new RendererConsoleTail()
@@ -133,7 +272,18 @@ index 7a3a5310c3d6d5c72886173de41c5d14d45c2f89..8c0c9d38d13c4623cd80be595e360f90
    windowsLanguage = locale.id
    let mandatoryPolicy: DesktopMandatoryUpdatePolicy | undefined
    let mandatoryUI: DesktopMandatoryUpdateWindow | undefined
-@@ -940,7 +946,7 @@ async function main(): Promise<void> {
+@@ -549,7 +555,9 @@ async function main(): Promise<void> {
+   const backend = new DesktopBackendController((onFailure) => {
+     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
+       inspectPort: developmentHostInspectPort(development),
+-      environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() },
++      environment: {
++        ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion(), AGENTKIT_STUDIO_DESKTOP_VERSION: app.getVersion(),
++      },
+       primaryRuntime,
+       packageManager: resources,
+       frameReceiverPath: resources.frameReceiverPath,
+@@ -940,7 +948,7 @@ async function main(): Promise<void> {
      const window = mainWindow
      if (window === undefined || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame
        || typeof next !== 'string') return
@@ -142,7 +292,7 @@ index 7a3a5310c3d6d5c72886173de41c5d14d45c2f89..8c0c9d38d13c4623cd80be595e360f90
      writeDesktopLocaleCache(app.getPath('userData'), current.id)
      if (current.id === locale.id) return
      locale = current
-@@ -1245,7 +1251,7 @@ async function main(): Promise<void> {
+@@ -1245,7 +1253,7 @@ async function main(): Promise<void> {
    const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
      : join(process.resourcesPath, 'icon.png')
    app.setAboutPanelOptions({
@@ -151,7 +301,7 @@ index 7a3a5310c3d6d5c72886173de41c5d14d45c2f89..8c0c9d38d13c4623cd80be595e360f90
      applicationVersion: app.getVersion(),
      // The release has no separate build number; omit Electron's bundle version.
      version: '',
-@@ -1559,7 +1565,7 @@ async function main(): Promise<void> {
+@@ -1559,7 +1567,7 @@ async function main(): Promise<void> {
      const state = await readWelcomeState()
      if (isQuitting() || backend.state.phase !== 'ready') return
      nativeTheme.themeSource = state.themePreference
@@ -160,6 +310,46 @@ index 7a3a5310c3d6d5c72886173de41c5d14d45c2f89..8c0c9d38d13c4623cd80be595e360f90
      writeDesktopLocaleCache(app.getPath('userData'), locale.id)
      windowsLanguage = locale.id
      refreshApplicationMenu()
+diff --git a/apps/desktop/tests/cli-launcher.spec.ts b/apps/desktop/tests/cli-launcher.spec.ts
+index 0099287f0fe43cec20113b37697e512ff942db67..565aa64fce5c76600a05bbccf84fc41ca9dd6519 100644
+--- a/apps/desktop/tests/cli-launcher.spec.ts
++++ b/apps/desktop/tests/cli-launcher.spec.ts
+@@ -5,10 +5,10 @@ import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeF
+ import { rm } from 'node:fs/promises'
+ import { tmpdir } from 'node:os'
+ import { dirname, join, relative } from 'node:path'
+-import { expect, it, onTestFinished } from 'vitest'
++import { expect, it, onTestFinished, vi } from 'vitest'
+ import { prepareDesktopCli } from '../scripts/prepare-cli.ts'
+ 
+-function fixture() {
++function fixture(productName = process.env.DSH_DESKTOP_PRODUCT_NAME?.trim() || 'DeepSeek Harness') {
+   const root = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-cli-launcher-')))
+   const children: ChildProcessWithoutNullStreams[] = []
+   const exits: Promise<unknown>[] = []
+@@ -25,7 +25,7 @@ function fixture() {
+   const resources = join(application, ...platform === 'darwin' ? ['Contents', 'Resources'] : ['resources'])
+   const cli = join(resources, 'runtime', 'cli')
+   prepareDesktopCli(cli, platform)
+-  const executablePath = { darwin: ['Contents', 'MacOS', 'DeepSeek Harness'], linux: ['deepseek-harness'], win32: ['DeepSeek Harness.exe'] }[platform]
++  const executablePath = { darwin: ['Contents', 'MacOS', productName], linux: ['deepseek-harness'], win32: [productName + '.exe'] }[platform]
+   const electron = join(application, ...executablePath)
+   mkdirSync(dirname(electron), { recursive: true })
+   if (platform === 'win32') copyFileSync(process.execPath, electron)
+@@ -87,3 +87,13 @@ it.skipIf(process.platform === 'win32')('resolves chained command symlinks witho
+   expect(await run.closed, run.stderr()).toBe(23)
+   expect(JSON.parse(run.stdout())).toMatchObject({ args, cwd: f.root, nodeMode: '1' })
+ })
++
++it('launches the packaged product executable instead of the upstream default name', async () => {
++  vi.stubEnv('DSH_DESKTOP_PRODUCT_NAME', 'AgentKit Studio')
++  onTestFinished(() => { vi.unstubAllEnvs() })
++  const f = fixture('AgentKit Studio')
++  const run = f.start(['--version'])
++  run.child.stdin.end()
++  expect(await run.closed, run.stderr()).toBe(23)
++  expect(JSON.parse(run.stdout())).toMatchObject({ args: ['--version'], nodeMode: '1' })
++})
 diff --git a/apps/desktop/tests/expected/application-menu-en-US.json b/apps/desktop/tests/expected/application-menu-en-US.json
 index 8ed5ca42ea9596774a5d6b41409b9b3d88fed88a..2cee75d6bd5f5e1466ed56e51ec3ac9eabb38b0a 100644
 --- a/apps/desktop/tests/expected/application-menu-en-US.json
@@ -237,7 +427,7 @@ index d1de8206f7c419297197749710fbc75508b12d57..5cab7585198ebf09682c627df8a9e5f5
      expect(Object.keys(zh)).toEqual(Object.keys(en))
      expect(Object.keys(ja)).toEqual(Object.keys(en))
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 87d461211623ec3207be3453fe04202a6fd57cd1..3209ab940226ca3101e4f2be7445e14d9e4f1376 100644
+index 87d461211623ec3207be3453fe04202a6fd57cd1..70138c31a566925aa0f94a0a4ea1f9aa540497f1 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -188,7 +188,7 @@ const harness = await vi.hoisted(async () => {
@@ -301,6 +491,14 @@ index 87d461211623ec3207be3453fe04202a6fd57cd1..3209ab940226ca3101e4f2be7445e14d
      expect(report.time).toBeInstanceOf(Date)
      host.exited.resolve()
      await harness.quitCompleted.promise
+@@ -3184,6 +3204,7 @@ describe('desktop main startup', () => {
+     })
+     expect(harness.hosts[0]!.options.environment).not.toBe(process.env)
+     expect(harness.hosts[0]!.options.environment?.DSH_CLIENT_VERSION).toBe('1.2.3')
++    expect(harness.hosts[0]!.options.environment?.AGENTKIT_STUDIO_DESKTOP_VERSION).toBe('1.0.0')
+     expect(harness.hosts[0]!.options.environment?.DSH_TEST_LOGIN_SHELL).toBe('login')
+     expect(console.warn).toHaveBeenCalledWith('desktop login shell: /account/shell failed (timeout)')
+     expect(harness.analytics).toHaveBeenCalledExactlyOnceWith({ eventName: 'desktop_app_launch', timestamp: Date.now(), attributes: {} })
 diff --git a/apps/desktop/tests/package-target-stages.spec.ts b/apps/desktop/tests/package-target-stages.spec.ts
 index 01b40f4aadf576f3831eb1a40ec93218c4d40923..b4dae5c815846329a005de33674cb164c6ee7a74 100644
 --- a/apps/desktop/tests/package-target-stages.spec.ts
