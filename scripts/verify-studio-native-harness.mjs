@@ -1,3 +1,4 @@
+import { sdkHostAuthentication } from '../tests/fixtures/studio-sdk-auth.mjs';
 import { createRequire } from 'node:module';
 /** Actual Studio Native Host through a selected preset and the shipped DSH SDK. */
 import assert from 'node:assert/strict';
@@ -370,6 +371,7 @@ try {
     '    - id: studio-proof-webserver', "      name: '@deepseek-ai/dsh-host-webserver'", '      config:',
     "        host: '127.0.0.1'", '        port: 0',
     '    - id: studio-proof-connection', "      name: '@deepseek-ai/dsh-client-connection'",
+    ...await sdkHostAuthentication({ source, installation, installed }),
     '    - id: studio-proof-model-selection-settings', "      name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'",
     ...sessionWorkspaceProof || values.automation || values.recovery || workspaceRepairProof || conversationForkProof || conversationRewindProof ? ['    - id: studio-proof-workspace', "      name: '@deepseek-ai/dsh-workspace'",
       '    - id: studio-proof-file-upload', "      name: '@deepseek-ai/dsh-client-file-upload'",

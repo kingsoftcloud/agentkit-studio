@@ -1,0 +1,171 @@
+diff --git a/apps/desktop/scripts/smoke-runtime.ts b/apps/desktop/scripts/smoke-runtime.ts
+index 175aa3e985d2823800c3c9ea3867885cb90fab6f..dec4f76b5b7aef2c21aff70a6862f02a326067f4 100644
+--- a/apps/desktop/scripts/smoke-runtime.ts
++++ b/apps/desktop/scripts/smoke-runtime.ts
+@@ -1,6 +1,6 @@
+ /** Boot the materialized target runtime without access to a user's Harness profile. */
+ 
+-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
++import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+ import { rm } from 'node:fs/promises'
+ import { tmpdir } from 'node:os'
+ import { join } from 'node:path'
+@@ -38,7 +38,7 @@ export function assertOfficeSkillsLoadable(results: ReadonlyArray<{ readonly nam
+ export async function smokeDesktopRuntime(
+   root: string, node: string, runtime: DesktopRuntimeDescriptor, environment: NodeJS.ProcessEnv, resourcesRuntime: string,
+ ): Promise<void> {
+-  const home = mkdtempSync(join(tmpdir(), 'dsh-desktop-smoke-'))
++  const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-desktop-smoke-')))
+   const profile = join(home, 'profiles', 'desktop')
+   const hostEnvironment = {
+     ...Object.fromEntries(Object.entries(environment).filter(([name]) => !/^(?:npm|pnpm|corepack)_/iu.test(name))),
+@@ -56,6 +56,7 @@ export async function smokeDesktopRuntime(
+   try {
+     writeFileSync(join(home, 'npmrc'), '')
+     createPluginProfile(profile)
++    const probe = join(home, 'plugin-probe.json')
+     const pluginName = 'desktop-runtime-smoke-plugin'
+     const plugin = join(home, pluginName)
+     mkdirSync(plugin, { recursive: true })
+@@ -95,9 +96,24 @@ export function apply(ctx) {
+     const cordis = runtime.sharedPackages.find(entry => entry.name === '@deepseek-ai/cordis')
+     if (cordis === undefined) throw new Error('desktop runtime: missing shared Cordis package')
+     writeFileSync(join(plugin, 'package.json'), JSON.stringify({
+-      name: pluginName, version: '1.0.0', type: 'module', exports: './index.js',
++      name: pluginName, version: '1.0.0', type: 'module', exports: { '.': './index.js', './probe': './probe.js' },
+       peerDependencies: { '@deepseek-ai/cordis': cordis.version }, dsh: { bundle: { patch: './bundle.yml' } },
+     }))
++    writeFileSync(join(plugin, 'probe.js'), `
++import { Context } from '@deepseek-ai/cordis'
++import { writeFileSync } from 'node:fs'
++const state = { imported: true, applied: false, sharedContext: false, services: {} }
++const save = () => writeFileSync(${JSON.stringify(probe)}, JSON.stringify(state))
++save()
++export function apply(ctx) {
++  state.applied = true
++  state.sharedContext = ctx instanceof Context
++  save()
++  for (const service of ['webServer', 'officeKit', 'skills']) {
++    ctx.inject([service], () => { state.services[service] = true; save() })
++  }
++}
++`)
+     writeFileSync(join(plugin, 'index.js'), `
+ import { Context } from '@deepseek-ai/cordis'
+ import { inspect } from 'node:util'
+@@ -172,7 +188,7 @@ export function apply(ctx) {
+   }
+ }
+ `)
+-    writeFileSync(join(plugin, 'bundle.yml'), '- insert:\n    - id: desktop-runtime-smoke-plugin\n      name: desktop-runtime-smoke-plugin\n      inject: [webServer, officeKit, pluginManager, skills]\n')
++    writeFileSync(join(plugin, 'bundle.yml'), '- insert:\n    - id: desktop-runtime-smoke-probe\n      name: desktop-runtime-smoke-plugin/probe\n    - id: desktop-runtime-smoke-plugin\n      name: desktop-runtime-smoke-plugin\n      inject: [webServer, officeKit, pluginManager, skills]\n')
+     cpSync(plugin, join(profile, 'node_modules', pluginName), { recursive: true })
+     const manifest = JSON.parse(readFileSync(join(profile, 'package.json'), 'utf8')) as {
+       dependencies?: Record<string, string>
+@@ -191,8 +207,31 @@ export function apply(ctx) {
+     if (response.status !== 200 || !(await response.text()).includes('<html')) {
+       throw new Error('desktop runtime: packaged frontend smoke failed')
+     }
+-    const pluginResponse = await fetch(new URL('/desktop-smoke', ready.url), { headers: { cookie } })
+-    if (await pluginResponse.text() !== 'plugin route ready') throw new Error('desktop runtime: plugin HTTP route failed')
++    // A listening WebServer does not guarantee that asynchronously injected plugins have mounted.
++    const pluginDeadline = Date.now() + 30_000
++    let pluginReady = false
++    let pluginStatus = 0
++    while (Date.now() < pluginDeadline) {
++      const pluginResponse = await fetch(new URL('/desktop-smoke', ready.url), {
++        headers: { cookie }, signal: AbortSignal.timeout(5_000),
++      })
++      pluginStatus = pluginResponse.status
++      if (pluginResponse.ok && await pluginResponse.text() === 'plugin route ready') {
++        pluginReady = true
++        break
++      }
++      await pluginResponse.body?.cancel().catch(() => undefined)
++      await new Promise(done => setTimeout(done, 200))
++    }
++    if (!pluginReady) {
++      let state: unknown = { imported: false }
++      try { state = JSON.parse(readFileSync(probe, 'utf8')) } catch { /* No imported probe is itself diagnostic. */ }
++      // This child uses an isolated credential-free profile. Still scrub authentication URLs and key fields.
++      const diagnostic = host.diagnosticOutput.replace(/https?:\/\/[^\s]+/gu, '[url]')
++        .replace(/((?:token|secret|password|api[-_]?key|authorization)\s*[:=]\s*)[^\s,;]+/giu, '$1[redacted]')
++      console.error('desktop runtime: plugin readiness evidence', JSON.stringify(state), diagnostic)
++      throw new Error(`desktop runtime: plugin HTTP route failed after 30 seconds (HTTP ${pluginStatus})`)
++    }
+     const installation = await fetch(new URL('/desktop-smoke-install', ready.url), {
+       headers: { cookie }, signal: AbortSignal.timeout(120_000),
+     })
+diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
+index 3eac24036c0b14817a436011a1fa01b4ddf2af57..692b4a85307d4dfbc2edb485b1a2336f5cd73af1 100644
+--- a/apps/desktop/src/host-process.ts
++++ b/apps/desktop/src/host-process.ts
+@@ -225,6 +225,9 @@ export class DesktopHostProcess {
+   })
+   private exitPromise: Promise<void> | undefined
+   private stderr = ''
++  /** Bounded child stderr for startup failure diagnostics, without modifying child lifecycle. */
++  get diagnosticOutput(): string { return this.stderr }
++
+   private failureReported = false
+   private stopping = false
+   private shutdownCompleted = false
+diff --git a/apps/desktop/tests/host-process.spec.ts b/apps/desktop/tests/host-process.spec.ts
+index 8bd4db0b0985649030bb7bf11b6ae226790dcf03..11984ce8d5b241b2d67bdeea6f42e07e0204aedd 100644
+--- a/apps/desktop/tests/host-process.spec.ts
++++ b/apps/desktop/tests/host-process.spec.ts
+@@ -433,6 +433,7 @@ process.send({ type: 'starting', runId: randomUUID() })
+     await fetch(new URL('/crash', url))
+     await expect.poll(() => failure.mock.calls.length).toBe(1)
+     expect(failure).toHaveBeenCalledWith(expect.objectContaining({ message: 'dsh desktop host exited with 7: plugin crashed', hostRunId: 'c254ab28-97c9-4382-95e6-2db9c66f98c8' }))
++    expect(host.diagnosticOutput).toContain('plugin crashed')
+   })
+ 
+   it('retains only recent diagnostics from a noisy child', async () => {
+diff --git a/apps/desktop/tests/smoke-runtime.spec.ts b/apps/desktop/tests/smoke-runtime.spec.ts
+index dc318c4424a645b0c18a6508aa49eaf574f53320..095f6a51aff45894aa9c7e42c895bf365a76f543 100644
+--- a/apps/desktop/tests/smoke-runtime.spec.ts
++++ b/apps/desktop/tests/smoke-runtime.spec.ts
+@@ -1,6 +1,6 @@
+ /** Packaged runtime HTTP authentication and Office skill probe results. */
+ 
+-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
++import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+ import { rm } from 'node:fs/promises'
+ import { tmpdir } from 'node:os'
+ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+@@ -95,7 +95,7 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
+       const installed = join(home, 'profiles', 'desktop', 'node_modules', 'desktop-installed-smoke-plugin')
+       if (args.includes('add')) cpSync(join(home, 'desktop-installed-smoke-plugin'), installed, { recursive: true })
+       else {
+-        if (!args.includes('remove') || !isAbsolute(home) || dirname(home) !== resolve(tmpdir())
++        if (!args.includes('remove') || !isAbsolute(home) || dirname(home) !== realpathSync.native(tmpdir())
+           || !basename(home).startsWith('dsh-desktop-smoke-')) throw new Error('unexpected package-manager fixture operation')
+         expect(readFileSync(join(installed, 'index.js'), 'utf8')).toContain('installed plugin ready')
+         rmSync(installed, { recursive: true })
+@@ -104,6 +104,13 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
+     return { stdout: '', stderr: '' }
+   })
+   vi.spyOn(console, 'log').mockImplementation(() => {})
++  let bundle = ''
++  let probe = ''
++  boundary.stop.mockImplementation(async () => {
++    const root = join(smokeHome!, 'profiles', 'desktop', 'node_modules', 'desktop-runtime-smoke-plugin')
++    bundle = readFileSync(join(root, 'bundle.yml'), 'utf8')
++    probe = readFileSync(join(root, 'probe.js'), 'utf8')
++  })
+   await smokeDesktopRuntime(join(root, 'payload'), process.execPath, runtime, {}, resources)
+   expect(requests.map(request => request.path)).toEqual([
+     '/', '/desktop-smoke', '/desktop-smoke-install', '/desktop-smoke-installed', '/desktop-smoke-skills',
+@@ -112,6 +119,11 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
+   ])
+   expect(requests.every(request => request.cookie === cookie)).toBe(true)
+   expect(boundary.stop).toHaveBeenCalledOnce()
++  expect(bundle).toContain('desktop-runtime-smoke-plugin/probe')
++  expect(bundle).toContain('inject: [webServer, officeKit, pluginManager, skills]')
++  expect(probe).toContain("['webServer', 'officeKit', 'skills']")
++  expect(bundle).not.toContain('officeToPdf')
++  expect(probe).not.toContain('officeToPdf')
+   expect(smokeHome).toBeDefined()
+   expect(existsSync(smokeHome!)).toBe(false)
+ })

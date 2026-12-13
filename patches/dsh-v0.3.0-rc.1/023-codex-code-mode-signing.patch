@@ -1,0 +1,64 @@
+diff --git a/apps/desktop/scripts/codex-code-mode-host-entitlements.plist b/apps/desktop/scripts/codex-code-mode-host-entitlements.plist
+new file mode 100644
+index 0000000000000000000000000000000000000000..26b12f28868c0dca58d8163ebd3112bcd081616b
+--- /dev/null
++++ b/apps/desktop/scripts/codex-code-mode-host-entitlements.plist
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>com.apple.security.cs.allow-jit</key>
++	<true/>
++	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
++	<true/>
++</dict>
++</plist>
+diff --git a/apps/desktop/scripts/macos-runtime.ts b/apps/desktop/scripts/macos-runtime.ts
+index bc1c846b762c31a6e32551880c46c8d660f69fd6..906eddacc9990ccf2b9042a8435977d1f4a9aa11 100644
+--- a/apps/desktop/scripts/macos-runtime.ts
++++ b/apps/desktop/scripts/macos-runtime.ts
+@@ -75,10 +75,16 @@ export async function signMacOSRuntime(
+       if (path === undefined) return
+       const identifier = `${appId}.runtime.${createHash('sha256').update(path).digest('hex')}`
+       const isNode = path === 'dependencies/node/bin/node'
+-      const needsJit = isNode
++      // Codex Code Mode embeds V8. Its official macOS release requires both
++      // JIT and unsigned executable memory; generic runtime signing strips them.
++      const isCodexCodeModeHost =
++        /^node_modules\/@openai\/codex-darwin-(?:arm64|x64)\/vendor\/(?:aarch64|x86_64)-apple-darwin\/bin\/codex-code-mode-host$/u.test(
++          path,
++        )
++      const needsJit = isNode || isCodexCodeModeHost
+         || /^node_modules\/@deepseek-ai\/libreoffice-kit-darwin-(?:arm64|x64)\/bin\/[^/]+$/u.test(path)
+-      const entitlementsFile = isNode && arch === 'x64'
+-        ? 'node-x64-entitlements.plist' : 'jit-entitlements.plist'
++      const entitlementsFile = isCodexCodeModeHost ? 'codex-code-mode-host-entitlements.plist'
++        : isNode && arch === 'x64' ? 'node-x64-entitlements.plist' : 'jit-entitlements.plist'
+       const entitlements = needsJit ? join(import.meta.dirname, entitlementsFile) : undefined
+       const file = join(root, path)
+       const thin = ['cefaedfe', 'cffaedfe', 'feedface', 'feedfacf'].includes(magic(file))
+diff --git a/apps/desktop/tests/macos-runtime.spec.ts b/apps/desktop/tests/macos-runtime.spec.ts
+index 187bdf75061c0d592ce7518df80464c416e102b3..5017880edf5baaac68c84c40ca3d6609740cdec5 100644
+--- a/apps/desktop/tests/macos-runtime.spec.ts
++++ b/apps/desktop/tests/macos-runtime.spec.ts
+@@ -135,6 +135,19 @@ it.each(['arm64', 'x64'] as const)('selects %s Node entitlements and keeps helpe
+   expect(signMacOSRuntimeCode).toHaveBeenCalledWith(library, expect.any(String), identity, undefined)
+ })
+ 
++it.each([['arm64', 'aarch64'], ['x64', 'x86_64']] as const)('grants Codex Code Mode V8 entitlements on %s', async (arch, vendorArch) => {
++  const path = root()
++  const host = join(path, `node_modules/@openai/codex-darwin-${arch}/vendor/${vendorArch}-apple-darwin/bin/codex-code-mode-host`)
++  machO(host)
++  await signMacOSRuntime(path, 'com.example.app', identity, arch)
++  const entitlements = join(import.meta.dirname, '../scripts/codex-code-mode-host-entitlements.plist')
++  expect(signMacOSRuntimeCode).toHaveBeenCalledExactlyOnceWith(host, expect.any(String), identity, entitlements)
++  expect(verifyMacOSRuntimeCode).toHaveBeenCalledExactlyOnceWith(host, identity)
++  const xml = readFileSync(entitlements, 'utf8')
++  expect(xml).toMatch(/<key>com\.apple\.security\.cs\.allow-jit<\/key>\s*<true\s*\/>/u)
++  expect(xml).toMatch(/<key>com\.apple\.security\.cs\.allow-unsigned-executable-memory<\/key>\s*<true\s*\/>/u)
++})
++
+ it('grants JIT to every Mach-O executable directly under a darwin Kit engine bin directory regardless of its name', async () => {
+   const path = root()
+   const helpers = ['dsoffice', 'renamed-helper'].map(name => join(path, 'node_modules/@deepseek-ai/libreoffice-kit-darwin-arm64/bin', name))

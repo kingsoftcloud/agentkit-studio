@@ -7,10 +7,11 @@ test('retiring an old registry scope cannot dispose the replacement admission', 
   let connect, current;
   const record = { metadata: { id: 'ar-local-0123456789abcdef', local: true, revision: 1 },
     spec: { runtime: { type: 'harness' } } };
-  const disposed = [], registered = [];
+  const disposed = [], registered = [], signals = [];
   bindPresetRegistry({ inject(_deps, callback) { connect = callback; } }, {
     createAdmission: registry => new DshPresetAdmission({ registry, getAgent: async () => record }),
-    publishAdmission: admission => { current = admission; }, reconcile: async () => {},
+    publishAdmission: admission => { current = admission; },
+    reconcile: async (_admission, signal) => { signals.push(signal); },
   });
   async function scope(id) {
     let retire;
@@ -23,10 +24,13 @@ test('retiring an old registry scope cannot dispose the replacement admission', 
   await current.ensure(record.metadata.id);
   const retireNew = await scope('new');
   await retireOld();
+  assert.equal(signals[0].aborted, true);
+  assert.equal(signals[1].aborted, false);
   await current.ensure(record.metadata.id);
   assert.deepEqual(registered, ['old', 'new']);
   assert.deepEqual(disposed, ['old']);
   await retireNew();
+  assert.equal(signals[1].aborted, true);
   assert.deepEqual(disposed, ['old', 'new']);
 });
 

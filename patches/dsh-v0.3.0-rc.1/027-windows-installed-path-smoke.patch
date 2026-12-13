@@ -1,0 +1,79 @@
+diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
+index 7f3adffb291f332e05541ac448b4dcd80b8116a7..7af36713261c978745e02329648659c655f7f42e 100644
+--- a/apps/desktop/scripts/smoke-packaged-runtime.ts
++++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
+@@ -1,11 +1,12 @@
+ /** Validate the assembled application, including native Office conversion outside ASAR. */
+-import { dirname, join } from 'node:path'
++import { join } from 'node:path'
+ import { parseArgs } from 'node:util'
+ import { desktopArtifactOutput, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths, unpackedDesktopPaths } from './desktop-build-paths.mjs'
+ import { readDesktopRuntime, verifyDesktopRuntime } from '../src/runtime-tree.ts'
+ import { verifyWindowsCode } from './windows-runtime-signature.mjs'
+ import { smokePreparedRuntime } from './smoke-prepared-runtime.ts'
+ import { resolveDesktopPackageTarget } from './package-target.ts'
++import { withWindowsSmokeApplication } from './windows-smoke-application.mjs'
+ 
+ const paths = resolveDesktopTargetBuildPaths()
+ const { values } = parseArgs({ options: { unsigned: { type: 'boolean', default: false }, 'skip-notarization': { type: 'boolean', default: false } }, allowPositionals: false })
+@@ -15,9 +16,16 @@ const artifacts = desktopArtifactOutput(paths, { unsigned: values.unsigned, skip
+ const productName = process.env.DSH_DESKTOP_PRODUCT_NAME?.trim() || process.env.DSH_CLIENT_TITLE?.trim() || 'DeepSeek Harness'
+ const application = windows ? join(artifacts, 'win-unpacked')
+   : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', `${productName}.app`, 'Contents')
+-const resources = join(application, windows ? 'resources' : 'Resources')
+-const executable = windows ? join(application, `${productName}.exe`) : join(application, 'MacOS', productName)
+ const descriptor = await verifyDesktopRuntime(paths.dsh, readDesktopRuntime(paths.dsh).release.version,
+   resolveDesktopPackageTarget(target))
+-if (windows && !values.unsigned) await verifyWindowsCode(dirname(executable))
+-await smokePreparedRuntime(join(resources, 'app.asar', 'dsh'), executable, join(resources, 'runtime'), descriptor)
++async function smokeApplication(directory: string): Promise<void> {
++  const resources = join(directory, windows ? 'resources' : 'Resources')
++  const executable = windows ? join(directory, `${productName}.exe`) : join(directory, 'MacOS', productName)
++  if (windows && !values.unsigned) await verifyWindowsCode(directory)
++  await smokePreparedRuntime(join(resources, 'app.asar', 'dsh'), executable, join(resources, 'runtime'), descriptor)
++}
++if (target === 'linux-x64') {
++  const { executable, resources } = unpackedDesktopPaths(artifacts, target)
++  await smokePreparedRuntime(join(resources, 'app.asar', 'dsh'), executable, join(resources, 'runtime'), descriptor)
++} else if (windows) await withWindowsSmokeApplication(application, smokeApplication)
++else await smokeApplication(application)
+diff --git a/apps/desktop/scripts/windows-smoke-application.d.mts b/apps/desktop/scripts/windows-smoke-application.d.mts
+new file mode 100644
+index 0000000000000000000000000000000000000000..4f09beefdd5e2e325d2cc610add48c4ce3159763
+--- /dev/null
++++ b/apps/desktop/scripts/windows-smoke-application.d.mts
+@@ -0,0 +1,2 @@
++/** Run the same assembled Windows app at an install-sized path and clean its private copy. */
++export function withWindowsSmokeApplication<T>(application: string, action: (directory: string) => Promise<T>): Promise<T>
+diff --git a/apps/desktop/scripts/windows-smoke-application.mjs b/apps/desktop/scripts/windows-smoke-application.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..4ff174022f293f7088fc8115e7c19803d421a208
+--- /dev/null
++++ b/apps/desktop/scripts/windows-smoke-application.mjs
+@@ -0,0 +1,26 @@
++/** Exercise the signed Windows app at an install-sized path, away from deep build directories. */
++import { cp, mkdtemp, realpath, rm } from 'node:fs/promises'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++
++/**
++ * Preserve the complete assembled app; archive integrity and signatures are checked by the caller.
++ * @template T
++ * @param {string} application Assembled Windows app directory.
++ * @param {(directory: string) => Promise<T>} action Actual signed-runtime acceptance.
++ * @returns {Promise<T>} Acceptance result after teardown.
++ */
++export async function withWindowsSmokeApplication(application, action) {
++  // Windows TEMP can use an 8.3 alias while runtime peer resolution uses its long path.
++  // Pass one canonical installation path to Electron so module identities remain shared.
++  const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-app-')))
++  try {
++    const installed = join(root, 'app')
++    // LibreOffice's native directory enumeration still observes MAX_PATH.
++    // The isolated source/build path can exceed that limit even though a normal install does not.
++    await cp(application, installed, { recursive: true, force: false, errorOnExist: true })
++    return await action(installed)
++  } finally {
++    await rm(root, { recursive: true, force: true })
++  }
++}

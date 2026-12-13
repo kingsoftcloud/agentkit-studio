@@ -1,3 +1,4 @@
+import { sdkHostAuthentication } from '../tests/fixtures/studio-sdk-auth.mjs';
 import { createRequire } from 'node:module';
 /** Verify the packed production E2B binding with the installed JS SDK and a
  * refused endpoint, then restore history in a new Host process without input.
@@ -123,6 +124,7 @@ try {
     '    - id: studio-proof-webserver', "      name: '@deepseek-ai/dsh-host-webserver'", '      config:',
     "        host: '127.0.0.1'", '        port: 0',
     '    - id: studio-proof-connection', "      name: '@deepseek-ai/dsh-client-connection'",
+    ...await sdkHostAuthentication({ source, installed }),
     '    - id: studio-proof-model-selection-settings', "      name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'",
     '    - id: studio-proof-preset-registry', "      name: '@deepseek-ai/dsh-agent-preset-registry'", '      config:',
     "        default: standard",

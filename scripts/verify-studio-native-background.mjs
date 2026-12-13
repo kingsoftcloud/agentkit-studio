@@ -1,3 +1,4 @@
+import { sdkHostAuthentication } from '../tests/fixtures/studio-sdk-auth.mjs';
 import { canonical } from '@kingsoftcloud/agentkit-harness-core';
 import { createRequire } from 'node:module';
 /** Real packed Host: no-input background wake, cold discovery, and SIGKILL. */
@@ -88,6 +89,7 @@ try {
     ['bg-presets', '@deepseek-ai/dsh-agent-preset-registry', ['        default: standard']]];
   await writeFile(patch, ['- id: session-persistence-jsonl', '  config:', `    root: ${JSON.stringify(join(root, 'sessions'))}`, '    compression: none', '- insert:',
     ...plugins.flatMap(([id, name, config]) => [`    - id: ${id}`, `      name: ${JSON.stringify(name)}`, ...config ? ['      config:', ...config] : []]),
+    ...await sdkHostAuthentication({ source, installed }),
     '    - id: bg-proof', `      name: ${JSON.stringify(pathToFileURL(join(installed, 'tests/fixtures/studio-native-background.mjs')).href)}`, '      config:',
     `        directory: ${JSON.stringify(root)}`, `        boundary: ${values.boundary}`,
     `        frozen: ${values.frozen}`,

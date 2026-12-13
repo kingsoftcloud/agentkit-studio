@@ -10,16 +10,16 @@ description: Plugin and desktop versions, update channels, release verification 
 | Version | Current value | Used by | What changes when it moves |
 | --- | --- | --- | --- |
 | Plugin version | `0.0.34` | `package.json#version`, the npm package | Which plugin you install |
-| DSH baseline | `0.2.2-rc.1` | `studio.plugin.json#requiredDsh` | Must be **exactly equal** to the running DSH |
-| Host API | `dsh-native/0.2.2-rc.1` | `studio.plugin.json#requiredHostApi` | DSH uses it to admit the plugin |
+| DSH baseline | `0.3.0-rc.1` | `studio.plugin.json#requiredDsh` | Must be **exactly equal** to the running DSH |
+| Host API | `dsh-native/0.3.0-rc.1` | `studio.plugin.json#requiredHostApi` | DSH uses it to admit the plugin |
 | Host contract | `1` | `studio.plugin.json#requiredHostContract` | Increments when the capability surface changes |
-| Desktop version | `<DSH version>.<YYYYMMDD>.<ordinal>` | Electron installer and update feed | Determines whether an update can land |
+| Desktop version | `<dsh-version>.<YYYYMMDD>.<ordinal>` | Electron installer and update feed | Determines whether an update can land |
 
 Source: `package.json:2-3`, `studio.plugin.json:2-6`, `src/desktop-release-channels.mjs:14-16`.
 
 <Callout type="info" title="Desktop versions are not plugin versions">
-  A desktop version looks like `0.2.2-rc.1.20261116.1` — DSH version, build date, and same-day ordinal.
-  Multiple builds in one day therefore become `…20261116.1`, `…20261116.2`, and so on. The plugin semver is unaffected.
+  A desktop version looks like `0.3.0-rc.1.20261212.1` — DSH version, build date, and same-day ordinal.
+  Multiple builds in one day therefore become `…20261128.1`, `…20261128.2`, and so on. The plugin semver is unaffected.
 </Callout>
 
 ## What this chapter covers
@@ -27,25 +27,26 @@ Source: `package.json:2-3`, `studio.plugin.json:2-6`, `src/desktop-release-chann
 | Page | Question it answers | For |
 | --- | --- | --- |
 | [Release notes](./release-notes.mdx) | What changed in each version | Anyone deciding "is it worth upgrading" |
-| [Version compatibility](./compatibility.mdx) | Plugin version × DSH baseline × minimum Node × supported platforms | Anyone making an upgrade decision |
+| [Version compatibility](./compatibility.mdx) | Plugin version × DSH baseline × Node runtime range × supported platforms | Anyone making an upgrade decision |
 | [Upgrade to v0.0.16](./upgrade-to-0.0.16.mdx) | Breaking changes and steps | Anyone already running and moving up |
-| [Desktop update channels](./desktop-update-channels.mdx) | Four channels × two feed targets × two layouts | Operators and release engineers |
+| [Desktop update channels](./desktop-update-channels.mdx) | Five channels × two feed targets × two layouts | Operators and release engineers |
 
 ## Channels at a glance
 
 | Channel | Kind | Accepts prerelease | Notes |
 | --- | --- | --- | --- |
 | `nightly` | Native | ✅ | **Product default** |
-| `latest` | Native | ❌ | GA lane; three-segment releases only |
-| `preview` | Compatibility | ✅ | Historical lane, mirrored on every publication |
-| `stable` | Compatibility | ❌ | Historical lane, same comparison rule as `latest` |
+| `develop` | Native | ✅ | Selectable directly, requires its own publication |
+| `stable` | Native | ✅ | Accepts prereleases |
+| `latest` | Legacy | ❌ | Historical stable-only feed; three-segment releases only |
+| `preview` | Compatibility mirror | ✅ | Historical nightly lane, mirrored on every publication |
 
-Source: `src/desktop-release-channels.mjs:20-35,59`.
+Source: `src/desktop-release-channels.mjs:15-52`.
 
-**Why is `nightly` the default?** The pinned DSH version carries an `-rc.N` suffix, and the Studio desktop version inherits it —
-so every Studio build is a prerelease, and only the `nightly` native lane accepts those. Once DSH ships a stable release
-and Studio produces a three-segment version, publishing on `latest` becomes possible.
-Source: `src/desktop-release-channels.mjs:51-58`.
+**Why is `nightly` the default?** Studio desktop builds inherit the prerelease suffix of the pinned DSH version. Routine builds publish to `nightly` by default, so new installations check that channel for updates.
+The native `nightly`, `develop` and `stable` channels all accept prereleases. A valid saved selection takes priority over the packaged channel.
+Legacy `latest` accepts only three-segment stable versions, while `preview` mirrors every publication for historical nightly clients.
+Source: `src/desktop-release-channels.mjs:46-52,101-115`.
 
 ## What a release must clear
 

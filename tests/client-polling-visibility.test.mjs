@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 import { createChannelsPage } from '../src/client/pages/channels.mjs';
+import { createCloudSessionPage } from '../src/client/pages/cloud-session.mjs';
 import { createDeliveryPages } from '../src/client/pages/delivery.mjs';
 import { createCloudSessionStatus } from '../src/client/dsh/cloud-status.mjs';
 import { cloudTaskState, createAnswerDrafts } from '../src/client/dsh/cloud-task.mjs';
@@ -44,6 +47,219 @@ function createHookRuntime() {
   };
   return { React, settle, tree: () => tree };
 }
+
+function mountCloudSessionPicker(managedCloudSessions, agent = { id: 'ar-cloud' }, cloudSessionTitlePreview, cloudExecutionPolicy, cloudSessionSummary) {
+  const runtime = createHookRuntime(), window = new EventTarget();
+  const props = { agent };
+  const Page = createCloudSessionPage({ ui: { React: runtime.React },
+    hostRemote: { managedCloudSessions, cloudSessionTitlePreview, cloudExecutionPolicy, cloudSessionSummary }, window });
+  return {
+    settle: () => runtime.settle(Page, props),
+    online: () => window.dispatchEvent(new Event('online')),
+    picker: () => walk(runtime.tree()).find(node => node.type === 'select'),
+    heading: () => walk(runtime.tree()).find(node => node.type === 'h1')?.children[0],
+    search: () => walk(runtime.tree()).find(node => node.type === 'input' && node.props.type === 'search'),
+    text: label => walk(runtime.tree()).some(node => node.children.includes(label)),
+    button: label => walk(runtime.tree()).find(node => node.type === 'button'
+      && (node.props['aria-label'] === label || walk(node).some(child => child.children.includes(label)))),
+  };
+}
+
+test('the mobile cloud directory shows the session heading and the Agent sandbox before opening a session', async () => {
+  const requests = [];
+  const view = mountCloudSessionPicker(async () => ({ sessions: [{ sessionId: 'existing-session', title: '项目会话' }] }),
+    { id: 'ar-cloud', carrier: 'native-mobile', name: '验收 Agent' }, undefined, async ({ agentId }) => {
+      requests.push(agentId);
+      if (requests.length === 1) return { modes: ['read-only', 'workspace-write'], defaultMode: 'workspace-write' };
+      throw Object.assign(new Error('Unknown mobile action'), { status: 404 });
+    });
+  await view.settle();
+  assert.equal(view.heading(), '会话列表');
+  assert(view.button('项目会话'));
+  assert(view.text('验收 Agent'));
+  assert(view.text('沙箱等级'));
+  assert(view.text('工作区内修改'));
+  view.online();
+  await view.settle();
+  assert.deepEqual(requests, ['ar-cloud', 'ar-cloud']);
+  assert(view.text('等级未提供'));
+  assert.equal(view.text('工作区内修改'), false);
+  view.search().props.onChange({ target: { value: 'EXISTING-SESSION' } });
+  await view.settle();
+  assert(view.button('项目会话'));
+  view.search().props.onChange({ target: { value: '没有匹配的标题' } });
+  await view.settle();
+  assert.equal(view.button('项目会话'), undefined);
+  assert(view.text('暂无匹配会话'));
+});
+
+async function loadMobileRemote() {
+  const entry = fileURLToPath(new URL('../src/mobile/remote.mjs', import.meta.url));
+  const { outputFiles: [module] } = await build({ entryPoints: [entry], bundle: true, format: 'esm', platform: 'browser', write: false });
+  const { createMobileRemote } = await import('data:text/javascript;base64,' + Buffer.from(module.contents).toString('base64'));
+  return createMobileRemote;
+}
+
+test('mobile sandbox reads recover from temporary bootstrap faults without replaying writes or ignoring cancellation', async () => {
+  const createMobileRemote = await loadMobileRemote();
+  const agentId = 'ar-cloud';
+  const calls = [];
+  const responses = [502, 200, 403, 503, 503, 503, 504];
+  const remote = createMobileRemote({ origin: 'https://mobile.example.test', doFetch: async url => {
+    if (url.pathname.endsWith('/targets')) return Response.json({ targets: [{ id: agentId, kind: 'cloud' }] });
+    calls.push(url.pathname.split('/').at(-1));
+    const status = responses.shift();
+    if (status !== 200) return Response.json({}, { status });
+    return Response.json({ Code: 0, Data: { AgentId: agentId, ExecutionPolicy: {
+      Format: 'agentkit.execution-policy/v1', Modes: ['read-only'], DefaultMode: 'read-only',
+    } } });
+  } });
+  await remote.targets();
+  const read = signal => remote.cloudExecutionPolicy({ agentId }, signal);
+  assert.deepEqual(await read(), { modes: ['read-only'], defaultMode: 'read-only' });
+  await assert.rejects(read(), { status: 403 });
+  assert.equal(calls.length, 3);
+  await assert.rejects(read(), { status: 503 });
+  assert.equal(calls.length, 6);
+  const stop = new AbortController();
+  const pending = read(stop.signal);
+  await new Promise(resolve => setImmediate(resolve));
+  stop.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.deepEqual(calls, Array(7).fill('GetExecutionPolicy'));
+});
+
+test('a paired mobile Agent keeps its directory usable while restoring authored title previews', async () => {
+  const createMobileRemote = await loadMobileRemote();
+  const agentId = 'ar-cloud';
+  const sessionId = 'recent-ab1234';
+  const olderId = 'older-session-abc';
+  const origin = 'https://mobile.example.test';
+  const requests = [];
+  const history = Promise.withResolvers();
+  const remote = createMobileRemote({ origin, doFetch: async (url, options) => {
+    const body = JSON.parse(options.body);
+    requests.push([url.pathname, body]);
+    if (url.pathname.endsWith('/targets')) return Response.json({ targets: [{ id: agentId, kind: 'cloud' }] });
+    if (url.pathname.endsWith('/GetSession')) return Response.json({ Code: 0, Data: { Session: {
+      SessionId: body.SessionId, AgentId: body.SessionId === olderId ? agentId : 'ar-other', UpdatedAt: '2026-11-10T06:00:00Z',
+    } } });
+    if (url.pathname.endsWith('/ListSessionMessages') && body.SessionId === olderId) {
+      const first = body.AfterSeqId === 0;
+      return Response.json({ Code: 0, Data: { SessionId: olderId, HasMore: !first, Messages: [
+        { SessionId: olderId, Role: 'user', Content: { text: first ? '较早的对话标题' : '发送的最新消息' } },
+      ] } });
+    }
+    if (url.pathname.endsWith('/ListSessionMessages')) return history.promise;
+    return Response.json({ Code: 0, Data: {
+      Total: 4,
+      Sessions: [{ AgentId: agentId, SessionId: 'existing-session', Title: '项目会话' },
+        { AgentId: agentId, SessionId: 'untitled-7', FirstPrompt: '  手机上的验收记录  ' },
+        { AgentId: agentId, SessionId: sessionId, LastPrompt: '后续消息不应取代会话标题', UpdatedAt: '2026-12-07T12:00:00Z' },
+        { AgentId: 'ar-other', SessionId: 'unrelated-session', Title: '其他 Agent 会话' }],
+    } });
+  } });
+  await remote.targets();
+  const view = mountCloudSessionPicker(remote.managedCloudSessions, { id: agentId, carrier: 'native-mobile', sessionId }, remote.cloudSessionTitlePreview);
+  await view.settle();
+  assert.equal(requests.length, 3);
+  assert.equal(requests[1][0], '/agentengine/mobile/v1/agents/ar-cloud/actions/ListSessions');
+  assert.deepEqual({ AgentId: requests[1][1].AgentId, Page: requests[1][1].Page }, { AgentId: agentId, Page: 1 });
+  assert.deepEqual(requests[2], ['/agentengine/mobile/v1/agents/ar-cloud/actions/ListSessionMessages', {
+    AgentId: agentId, SessionId: sessionId, Limit: 6, IncludeReasoning: false, IncludeToolEvents: false, IncludeAttachments: false, AfterSeqId: 0,
+  }]);
+  assert.equal(view.picker(), undefined);
+  assert(view.button('项目会话'));
+  assert(view.button('手机上的验收记录'));
+  assert(view.button('会话 AB1234'));
+  assert.equal(view.button('其他 Agent 会话'), undefined);
+
+  history.resolve(Response.json({ Code: 0, Data: { SessionId: sessionId, Messages: [
+    { SessionId: sessionId, Role: 'user', Content: { text: '  跟进手机\n配对反馈  ' } },
+    { SessionId: sessionId, Role: 'user', Content: { text: '发送的最新消息' } },
+    { SessionId: sessionId, Role: 'assistant', Content: { text: 'Agent 的回复' } },
+    { SessionId: 'unrelated-session', Role: 'user', Content: { text: '其他会话的消息' } },
+  ] } }));
+  await view.settle();
+  assert.equal(view.button('会话 AB1234'), undefined);
+  assert.equal(view.button('继续上次会话'), view.button('跟进手机 配对反馈'));
+  assert.equal(view.button('其他会话的消息'), undefined);
+  view.button('继续上次会话').props.onClick();
+  await view.settle();
+  assert.equal(view.heading(), '跟进手机 配对反馈');
+  assert.equal(requests.length, 3);
+
+  view.button('会话列表').props.onClick();
+  await view.settle();
+  assert.deepEqual(requests.slice(3), [requests[1]]);
+  assert(view.button('跟进手机 配对反馈'));
+  view.search().props.onChange({ target: { value: '手机上的验收' } });
+  await view.settle();
+  assert(view.button('手机上的验收记录'));
+  assert.equal(view.button('跟进手机 配对反馈'), undefined);
+
+  const older = mountCloudSessionPicker(remote.managedCloudSessions, { id: agentId, carrier: 'native-mobile', sessionId: olderId },
+    remote.cloudSessionTitlePreview, undefined, remote.cloudSessionSummary);
+  await older.settle();
+  assert.equal(older.button('继续上次会话'), older.button('较早的对话标题'));
+  assert(older.button('较早的对话标题'));
+  const olderRequests = requests.filter(([, body]) => body.SessionId === olderId);
+  assert.deepEqual(olderRequests.map(([path, body]) => [path.split('/').at(-1), body.AfterSeqId]), [
+    ['GetSession', undefined], ['ListSessionMessages', 0],
+  ]);
+  await assert.rejects(remote.cloudSessionSummary({ agentId, sessionId: 'another-session' }), { code: 'CLOUD_SESSION_NOT_FOUND' });
+});
+
+test('cloud session picker retries a failed read on reconnect and leaves the successful result alone', async () => {
+  const requests = [];
+  const view = mountCloudSessionPicker(async request => {
+    requests.push(request);
+    if (requests.length === 1) throw new TypeError('Failed to fetch');
+    return { sessions: [{ sessionId: 'resumed-session' }], hasMore: false };
+  });
+  await view.settle();
+  assert.equal(view.picker().props.disabled, true);
+  assert.equal(view.button('重试列表').props.disabled, false);
+
+  view.online();
+  await view.settle();
+  assert.deepEqual(requests, [{ agentId: 'ar-cloud', page: 1 }, { agentId: 'ar-cloud', page: 1 }]);
+  assert.equal(view.picker().props.disabled, false);
+  assert.deepEqual(view.picker().children.map(option => option.props.value), ['', 'resumed-session']);
+  assert.equal(view.button('重试列表'), undefined);
+
+  view.online();
+  await view.settle();
+  assert.equal(requests.length, 2, 'an online event must not refresh an already loaded list');
+});
+
+test('cloud session picker retries the in-flight page after reconnect and ignores its stale response', async () => {
+  const firstPage = { sessionId: 'existing-session' }, recovered = { sessionId: 'next-session' };
+  const delayed = Promise.withResolvers(), requests = [];
+  const view = mountCloudSessionPicker(async ({ page }, signal) => {
+    requests.push({ page, signal });
+    if (page === 1) return { sessions: [firstPage], hasMore: true };
+    if (requests.length === 2) return delayed.promise;
+    return { sessions: [recovered], hasMore: false };
+  });
+  await view.settle();
+  view.picker().props.onChange({ target: { value: firstPage.sessionId } });
+  view.button('更多会话').props.onClick();
+  await view.settle();
+  assert.deepEqual(requests.map(request => request.page), [1, 2]);
+  assert.equal(requests[1].signal.aborted, false);
+
+  view.online();
+  delayed.resolve({ sessions: [{ sessionId: 'stale-session' }], hasMore: true });
+  await Promise.resolve();
+  await Promise.resolve();
+  await view.settle();
+  assert.deepEqual(requests.map(request => request.page), [1, 2, 2]);
+  assert.equal(requests[1].signal.aborted, true);
+  assert.deepEqual(view.picker().children.map(option => option.props.value), ['', firstPage.sessionId, recovered.sessionId]);
+  assert.equal(view.picker().props.value, firstPage.sessionId);
+  assert.equal(view.button('更多会话'), undefined);
+});
 
 test('Agent detail opens observations for exactly the selected source and can clear the focus', async () => {
   const runtime = createHookRuntime();

@@ -11,6 +11,11 @@ test('Git text diffs can create, modify and delete files without a checkout', ()
   }
 });
 
+test('apply_patch examples inside valid unified diff content are not wrapper markers', () => {
+  const example = added.replace('+example', '+Patch text: start with *** Begin Patch and end with *** End Patch.');
+  assert.doesNotThrow(() => validatePatchFormat(example));
+});
+
 test('wrapper markers and malformed hunks cannot pass the format gate', () => {
   assert.throws(() => validatePatchFormat(`*** Begin Patch\n${added}*** End Patch\n`), /wrapper/);
   assert.throws(() => validatePatchFormat(added.replace('@@ -0,0 +1 @@', '@@ -0,zero +1 @@')), /Git rejected/);

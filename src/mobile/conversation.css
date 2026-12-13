@@ -1,0 +1,172 @@
+.remote-cloud { display: flex; flex-direction: column; }
+.remote-cloud .studio-cloud-session, .remote-cloud .studio-cloud-conversation {
+  display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; width: 100%; max-width: 52rem; margin-inline: auto;
+}
+.remote-cloud .studio-cloud-conversation { overflow-y: auto; overscroll-behavior: contain; }
+.remote-cloud .remote-list-refresh { padding: 0; width: 44px; color: var(--ink); }
+.remote-cloud .af-btn { display: inline-flex; justify-content: center; align-items: center; gap: 5px; color: var(--ink); cursor: pointer; }
+:is(.remote-cloud, .remote-owner) .af-btn[data-variant="outline"] { border-color: var(--line); color: var(--ink); background: var(--paper); }
+:is(.remote-cloud, .remote-owner) .af-btn:disabled { opacity: .58; cursor: default; }
+.remote-cloud .af-note { margin: 6px 0; color: var(--muted); line-height: 1.55; font-size: 14px; overflow-wrap: anywhere; }
+.remote-cloud .af-note[role=alert] { padding: 9px 13px; border-radius: 12px; background: var(--alert-soft); color: var(--alert); }
+.remote-cloud > .remote-notice { flex: none; margin: 0; }
+.remote-session-directory {
+  min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: 14px max(18px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+}
+.remote-directory-overview { border-radius: 19px; background: var(--canvas); padding: 14px 15px; }
+.remote-directory-agent, .remote-directory-sandbox, .remote-directory-sandbox > div, .remote-directory-heading,
+.remote-directory-heading > div, .remote-session-search, .remote-session-list button { display: flex; align-items: center; }
+.remote-directory-agent { gap: 12px; }
+.remote-directory-agent strong { display: block; font-size: 16px; overflow-wrap: anywhere; line-height: 1.35; }
+.remote-directory-agent > div > span { color: var(--muted); font-size: 12px; }
+.remote-directory-sandbox { margin-top: 11px; gap: 6px; font-size: 13px; }
+.remote-directory-sandbox > svg { color: var(--cloud-icon); }
+.remote-directory-sandbox > div { gap: 8px; flex-wrap: wrap; }
+.remote-directory-sandbox span { color: var(--muted); }
+.remote-directory-sandbox .remote-sandbox-detail { margin-left: auto; font-size: 12px; text-align: right; }
+.remote-directory-heading { justify-content: space-between; gap: 4px; margin: 14px 0 9px; }
+.remote-directory-heading > div { flex-wrap: wrap; gap: 4px 9px; }
+.remote-directory-heading h2 { margin: 0; font-size: 18px; letter-spacing: -.03em; }
+.remote-directory-count { color: var(--muted); font-size: 12px; }
+.remote-cloud .remote-new-session { flex: none; border-radius: 14px; padding: 0 14px 0 11px; font-weight: 590; font-size: 14px; }
+.remote-session-search { min-height: 45px; gap: 8px; border-radius: 14px; padding-inline: 14px; background: var(--soft); color: var(--muted); }
+.remote-session-search input { min-width: 0; width: 100%; min-height: 42px; padding: 0; border: none; background: none; color: var(--ink); font-size: 16px; }
+.remote-session-search:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+.remote-session-search input:focus { outline: none; }
+.remote-session-list { list-style: none; padding: 0; margin: 8px 0; }
+.remote-session-list li + li { border-top: 1px solid var(--line); }
+.remote-session-list button { min-height: 78px; width: 100%; gap: 12px; text-align: left; padding-block: 14px; }
+.remote-session-list button:active { background: var(--soft); }
+.remote-session-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 13px; background: var(--soft); color: var(--muted); }
+.remote-session-list button[aria-current=true] .remote-session-icon { color: var(--accent); background: var(--accent-soft); }
+.remote-session-list button > .remote-icon { color: var(--subtle); }
+.remote-session-row-text { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.remote-session-row-text small { color: var(--accent); font-size: 12px; font-weight: 580; }
+.remote-session-row-text strong {
+  font-size: 15px; line-height: 1.44; font-weight: 560; overflow-wrap: anywhere; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.remote-session-row-text time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.remote-cloud-empty { padding: 48px 0; }
+.remote-cloud-empty .remote-session-icon { margin: 0 auto 14px; width: 54px; height: 54px; border-radius: 19px; color: var(--accent); }
+.remote-more-sessions { width: 100%; }
+.remote-cloud .studio-cloud-session-actions, .remote-cloud .studio-cloud-session-meta, .remote-connected, .remote-offline, .remote-copy {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 7px;
+}
+.remote-cloud .remote-run-bar { padding: 0 9px 0 18px; min-height: 45px; flex: none; gap: 4px; border-bottom: 1px solid var(--line); }
+.remote-run-bar .studio-cloud-session-meta { flex: 1; gap: 12px; color: var(--muted); font-size: 12px; }
+.remote-run-bar .studio-cloud-session-meta strong { font-weight: 580; }
+.remote-run-bar [data-status=running] { color: var(--accent); }
+.remote-run-bar [data-status=waiting], .remote-offline { color: var(--warning); }
+.remote-connected { color: var(--ok); }
+.remote-connected::before { display: inline-block; content: ""; width: 7px; height: 7px; border-radius: 50%; background: #16b381; }
+.remote-cloud .remote-run-bar .af-btn[aria-label="刷新会话"] { width: 44px; padding: 0; border: none; color: var(--muted); }
+.remote-cloud .studio-cloud-conversation > .studio-cloud-session-actions:not(.remote-run-bar) { padding: 5px 16px; }
+.remote-cloud .studio-cloud-session-history {
+  flex: 1 1 0; min-height: 72px; padding: 9px 18px; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scroll-padding-bottom: 12px;
+}
+.remote-cloud .studio-cloud-earlier { text-align: center; }
+.remote-cloud .studio-cloud-earlier .af-btn { min-height: 44px; padding-inline: 16px; font-size: 14px; color: var(--accent); }
+.remote-cloud .studio-cloud-session-message { min-width: 0; margin: 11px 0; font-size: 16px; line-height: 1.62; overflow-wrap: anywhere; }
+.remote-cloud .studio-cloud-session-message > strong { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--cloud-icon); font-weight: 600; }
+.remote-cloud .studio-cloud-session-message p { margin: 6px 0 0; white-space: pre-wrap; }
+.remote-reply { min-width: 0; margin-top: 6px; white-space: pre-wrap; }
+.remote-reply :is(h3, h4) { margin: 16px 0 6px; font-size: 17px; line-height: 1.45; font-weight: 650; }
+.remote-reply h4 { font-size: 16px; }
+.remote-reply :is(ul, ol) { margin: 7px 0; padding-inline-start: 1.4em; }
+.remote-reply li + li { margin-top: 4px; }
+.remote-reply li::marker { color: var(--muted); }
+.remote-reply blockquote { margin: 10px 0; padding-inline-start: 12px; border-inline-start: 3px solid var(--line); color: var(--muted); }
+.remote-reply hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
+.remote-reply code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .9em; }
+.remote-reply :not(pre) > code {
+  border-radius: 5px; background: var(--soft); padding: .1em .3em; -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.remote-reply .remote-table {
+  max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; margin: 12px 0; border: 1px solid var(--line); border-radius: 12px;
+}
+.remote-table table { width: 100%; border-spacing: 0; text-align: left; font-size: 14px; line-height: 1.5; }
+.remote-table :is(th, td) { padding: 9px 11px; min-width: 5.5em; max-width: 18em; vertical-align: top; }
+.remote-table th { background: var(--canvas); font-weight: 600; }
+.remote-table td { border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.remote-table [data-align=right] { text-align: right; }
+.remote-table [data-align=center] { text-align: center; }
+.remote-table td code { background: none; padding: 0; }
+.remote-reply > :first-child { margin-top: 0; }
+.remote-reply > :last-child { margin-bottom: 0; }
+.remote-cloud .studio-cloud-session-message[data-role=user] {
+  margin: 14px 0 19px auto; padding: 11px 15px; max-width: 87%; width: fit-content;
+  border-radius: 20px 20px 5px 20px; color: var(--ink); background: var(--accent-soft);
+}
+.remote-cloud .studio-cloud-session-message[data-role=user] p { margin: 0; }
+.remote-cloud .studio-cloud-session-message[data-role=user] strong, .remote-composer-row .af-field-label {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+.remote-copy { margin-left: -11px; min-height: 44px; min-width: 44px; color: var(--muted); font-size: 12px; padding: 0 11px; }
+.remote-no-messages { min-height: 100%; display: flex; align-items: center; justify-content: center; flex-direction: column; color: var(--muted); }
+.remote-no-messages .remote-icon { color: var(--accent); }
+.remote-no-messages h2 { font-size: 19px; color: var(--ink); margin: 12px 0 0; }
+.remote-no-messages p { font-size: 14px; margin-top: 6px; }
+.remote-cloud .studio-cloud-tool-approval {
+  flex: none; margin: 5px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  padding: 13px 14px; background: var(--warning-soft); border: 1px solid var(--warning-line);
+  border-radius: 19px; max-height: min(48dvh, 25rem); overflow-y: auto; overscroll-behavior: contain;
+}
+.remote-cloud .studio-cloud-tool-approval h3 { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--warning); font-size: 15px; }
+.remote-cloud .studio-cloud-tool-approval .studio-cloud-session-meta > code { margin-left: auto; font-size: 13px; overflow-wrap: anywhere; }
+.remote-cloud .studio-cloud-tool-details p { margin: 8px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.remote-cloud pre { margin: 9px 0; padding: 12px; background: var(--canvas); border-radius: 12px; overflow-x: auto; line-height: 1.45; }
+.remote-cloud code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; }
+.remote-cloud .studio-cloud-tool-details pre { background: var(--paper); white-space: pre-wrap; overflow-wrap: anywhere; }
+.remote-cloud .studio-cloud-tool-approval .studio-cloud-session-actions { margin-top: 12px; gap: 10px; flex-direction: row-reverse; }
+.remote-cloud .studio-cloud-tool-approval .af-btn { min-height: 46px; flex: 1; font-size: 15px; border-radius: 14px; }
+.remote-cloud .studio-cloud-tool-approval .af-btn[data-variant=outline] { color: var(--alert); }
+.remote-policy-bar {
+  flex: none; display: flex; gap: 4px 10px; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  border-top: 1px solid var(--line); margin-top: 4px; padding: 5px 15px;
+}
+.remote-policy-selector { min-width: 0; display: flex; gap: 7px; align-items: center; color: var(--cloud-icon); }
+.remote-cloud .remote-sandbox { display: grid; gap: 1px; text-align: left; min-width: 0; }
+.remote-cloud .remote-sandbox .af-field-label { color: var(--muted); font-size: 11px; font-weight: 500; }
+.remote-cloud .remote-sandbox :is(.af-select,strong) {
+  min-width: 0; height: auto; line-height: 1.5; border: none; border-radius: 0; box-shadow: none; background: transparent;
+  color: var(--ink); font-size: 13px; font-weight: 570; padding: 0; cursor: pointer;
+}
+.remote-cloud .remote-sandbox select.af-select { appearance: auto; margin: -2px -4px; padding: 2px 3px; }
+.remote-cloud [data-mode="danger-full-access"] :is(.af-select,strong) { color: var(--alert); }
+.remote-policy-warning { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; color: var(--warning); }
+.remote-cloud .studio-cloud-session-option { display: flex; align-items: center; min-height: 44px; gap: 8px; color: var(--muted); font-size: 13px; }
+.remote-cloud .studio-cloud-session-option input {
+  order: 1; display: grid; align-items: center; flex: none; width: 38px; height: 23px; border: 0; border-radius: 20px; appearance: none;
+  margin: 0; padding: 3px; background: var(--subtle); cursor: pointer;
+}
+.remote-cloud .studio-cloud-session-option input::before { content: ""; width: 17px; height: 17px; border-radius: 50%; background: #fff; }
+.remote-cloud .studio-cloud-session-option input:checked { background: var(--accent-strong); }
+.remote-cloud .studio-cloud-session-option input:checked::before { justify-self: end; }
+.remote-cloud .studio-cloud-session-option:has(:disabled) { opacity: .62; }
+.remote-cloud .studio-cloud-session-send {
+  flex: none; padding: 1px max(13px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(13px, env(safe-area-inset-left));
+}
+.remote-composer-row { display: flex; align-items: flex-end; min-height: 56px; padding: 5px; gap: 7px; background: var(--soft);
+  border-radius: 26px; border: 1px solid transparent; }
+.remote-composer-row:focus-within { border-color: var(--accent); background: var(--paper); }
+.remote-composer-row .af-field { display: flex; flex: 1; min-width: 0; margin: 0; gap: 0; }
+.remote-composer-row textarea.af-textarea {
+  display: block; box-sizing: border-box; min-height: 44px; padding: 10px 0 10px 10px; line-height: 24px; font-size: 16px;
+  height: auto; width: 100%; border: 0; background: transparent; box-shadow: none; outline: none; resize: none;
+  max-height: min(24dvh, 130px); field-sizing: content;
+}
+.remote-cloud .af-btn.remote-send-message { flex: none; width: 44px; padding: 0; height: 44px; border-radius: 50%; }
+.remote-cloud .af-btn.remote-send-message:disabled { background: var(--line); color: var(--muted); opacity: 1; }
+@media (max-width: 360px) {
+  .remote-session-directory { padding-inline: 12px; }
+  .remote-policy-bar { padding-inline: 10px; gap: 4px; }
+  .remote-policy-selector > svg, .remote-directory-sandbox .remote-sandbox-detail { display: none; }
+  .remote-cloud .studio-cloud-session-option { font-size: 12px; gap: 5px; }
+}
+@media (max-height: 530px) {
+  .remote-cloud .studio-cloud-tool-approval { max-height: none; }
+  .remote-cloud .studio-cloud-conversation:has(.studio-cloud-tool-approval) .studio-cloud-session-history { min-height: 12px; }
+}

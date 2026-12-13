@@ -27,7 +27,8 @@ for (const runtime of ['dsh-native']) {
         },
       });
       const adapter = createDshRuntimeAdapter({ localHandler: async () => handler,
-        attachments: { readImageRequest: async (ref, _target, signal) => {
+        attachments: { readImageRequest: async (ref, target, signal) => {
+          assert.deepEqual(target, { width: 1, height: 1, maxImageBytes: 2 * 1024 * 1024, imageTargetBytes: 2 * 1024 * 1024 });
           reads.push(ref); assert.equal(signal, undefined);
           return { data: Uint8Array.of(1, 2, 3), mediaType: ref.mediaType };
         } },

@@ -90,6 +90,10 @@ for (const scenario of ['mcp', 'a2a', 'lost-host-reply', 'known-remote-task', 'u
     effect(fn) { dispose.push(fn()); },
     inject(_deps, mount) {
       mount({ effect(fn) { dispose.push(fn()); }, webServer: { register(value) {
+        const policy = (method, path) => value.auth({ method, url: new URL(value.path + '/' + path, 'http://127.0.0.1') });
+        assert.equal(policy('POST', 'admit'), 'anonymous');
+        assert.equal(policy('GET', 'admit'), 'deny');
+        assert.equal(policy('POST', 'unknown'), 'deny');
         route = value;
         return () => { route = undefined; };
       } } });
@@ -241,6 +245,8 @@ for (const scenario of ['mcp', 'a2a', 'lost-host-reply', 'known-remote-task', 'u
   }
 
   await start();
+  const missing = await fetch(endpoint + '/_agentkit/managed-host/v1/admit', { method: 'POST', body: '{}' });
+  assert.equal(missing.status, 401);
   const unauthenticated = await fetch(endpoint + '/_agentkit/managed-host/v1/admit', { method: 'POST', headers, body: '{}' });
   assert.equal(unauthenticated.status, 401);
   assert.equal((await send(command({ session_id: 'other-session' }))).status, 503);
@@ -302,7 +308,7 @@ for (const scenario of ['mcp', 'a2a', 'lost-host-reply', 'known-remote-task', 'u
     if (scenario === 'lost-host-reply') assert(!requestsToPeer.includes('GetTask'));
     if (scenario === 'known-remote-task') assert.equal(requestsToPeer.filter(method => method === 'GetTask').length, 3);
     const services = { sessionController: { resolveAgent: async () => ({ agent }) },
-      sessionProjections: { stateOf: () => 'studio-preset' } };
+      agentPresets: { presetForSession: () => 'studio-preset' } };
     const controls = createStudioDshA2aControls({ ctx: { get: name => services[name] },
       agentEvents: () => ({ serial() { assert.fail('should use managed A2A port'); } }),
       resolveManagedBinding: resources.resolveA2aBinding });

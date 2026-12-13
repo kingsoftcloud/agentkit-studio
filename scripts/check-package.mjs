@@ -23,6 +23,7 @@ try {
   if (manifest.id !== 'agentkit-studio' || manifest.version !== metadata.version || manifest.requiredDsh !== dshPin.version) throw Error('Studio manifest identity/Host mismatch');
   if (metadata.exports?.['./agentkit-harness'] || metadata.scripts?.['build:native-source'] || metadata.scripts?.['pack:harness']) throw Error('Legacy Harness entry is still exposed');
   for (const file of files) {
+    if (file.startsWith('dist/mobile-remote/')) throw Error('The standalone mobile site must be packaged separately');
     if (/^(?:docs|tests|examples|host-source|patches)\//.test(file)
       || /^packages\/agentkit-harness(?:-|\/)/.test(file)
       || /^scripts\/(?:build-native|pack-native|sync-from-studio|native-source-snapshot)/.test(file))

@@ -3,8 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HARNESS_SERVICE_PRESET_SUFFIX } from './agent-preset-admission.mjs';
-import { OFFICIAL_TEAM_TOOL_MODULE, usesOfficialTeamTools } from './studio-team-runtime.mjs';
-import { installStudioTeamTools, studioTeammateRequest } from './studio-team-tools.mjs';
+import { assertStudioTeamPrerequisites, OFFICIAL_TEAM_TOOL_MODULE, usesOfficialTeamTools } from './studio-team-runtime.mjs';
+import { installStudioTeamTools, preassignStudioRoleChild, studioTeammateRequest } from './studio-team-tools.mjs';
 import { isTeamRuntimeType } from './runtime-contract.mjs';
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
@@ -37,7 +37,10 @@ function sourceOf(input) {
 
 function normalizeRole(input, lead = false) {
   const name = lead ? 'lead' : String(input?.name || '').trim();
-  if (!lead && (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(name) || name.length > 64 || name === 'lead')) {
+  if (!lead && name.length > 32) {
+    throw fail('TEAM_INVALID', '成员标识不能超过 32 字；旧团队定义请先缩短成员标识后新建运行');
+  }
+  if (!lead && (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(name) || name === 'lead')) {
     throw fail('TEAM_INVALID', '成员标识须为唯一的小写英文或连字符，不能使用 lead');
   }
   const role = {
@@ -89,12 +92,14 @@ function roleAgentId(run, role) {
   return `team-role-${createHash('sha256').update(JSON.stringify([run.teamId, run.id, role.name, role.source, role.instructions])).digest('hex').slice(0, 24)}`;
 }
 
-function nativeTeamSpawnRequest(run, role, signal) {
+function nativeTeamSpawnRequest(role, parent, signal) {
+  preassignStudioRoleChild(role);
   return studioTeammateRequest({
     role,
-    run,
-    // DSH persists an initial prompt when creating a teammate. Keep it a
-    // readiness check; the Lead assigns the work once the roster is complete.
+    parent,
+    childId: role.nativeMemberId,
+    // The activation records this readiness prompt in the child's own inbox.
+    // The Lead assigns work after the configured roster is complete.
     prompt: '请简短确认已就绪，等待主理人分配任务。收到任务前不要开始工作或发送团队消息。',
     signal,
   });
@@ -161,10 +166,178 @@ export function createStudioTeams({ ctx, directory, agents, getAdmission, runtim
     }
     return record;
   }
+  function configuredRoleForId(run, id) {
+    if (!id) return undefined;
+    const roles = run?.roles || [];
+    return roles.find(role => role.nativeMemberId === id || role.childSessionId === id)
+      || (roles[0] && id === (run.dshRootSessionId || run.id) ? roles[0] : undefined);
+  }
+  function taskViews(tasks, run) {
+    return (tasks || []).map(task => {
+      const view = copy(task);
+      if (view.ownerId && !view.ownerName) {
+        const role = configuredRoleForId(run, view.ownerId);
+        if (role) view.ownerName = role.name;
+      }
+      return view;
+    });
+  }
+  function nativeMarker(member, synthetic) {
+    Object.defineProperty(member, 'synthetic', { value: synthetic, enumerable: false });
+    return member;
+  }
   function services() {
-    const teams = ctx.get('agentTeams'), controller = ctx.get('sessionController');
-    if (!teams || !controller || !ctx.get('agentPresets')) throw fail('TEAM_RUNTIME_UNAVAILABLE', '官方 agent-teams 或会话服务尚未就绪，请重试');
-    return { teams, controller };
+    const nativeTeams = ctx.get('agentTeams'), controller = ctx.get('sessionController');
+    const subagents = assertStudioTeamPrerequisites(ctx);
+    if (!nativeTeams || !controller || !ctx.get('agentPresets')) throw fail('TEAM_RUNTIME_UNAVAILABLE', '官方 agent-teams 或会话服务尚未就绪，请重试');
+    const liveAgents = ctx.get('agents');
+    const liveStatus = id => liveAgents?.get(id)?.status === 'running' ? 'running' : 'inactive';
+    const signalOf = signal => signal || new AbortController().signal;
+    const requireLead = caller => {
+      const root = subagents.rootOf(caller);
+      if (root !== caller) throw fail('TEAM_LEAD_REQUIRED', '仅团队主理人可以启动成员');
+      return root;
+    };
+    async function listMembers(callerOrRootId, run, signal) {
+      const rootId = typeof callerOrRootId === 'string' ? callerOrRootId : callerOrRootId.id;
+      const root = typeof callerOrRootId === 'string' ? liveAgents?.get(rootId) : callerOrRootId;
+      const entries = await subagents.listDescendants(rootId, signal);
+      const members = [nativeMarker({
+        id: rootId, name: 'lead', role: 'lead', status: liveStatus(rootId), diagnostics: [], description: 'root agent',
+      }, false)];
+      for (const entry of entries) {
+        const configured = configuredRoleForId(run, entry.id);
+        if (entry.kind === 'diagnostic') {
+          members.push(nativeMarker({
+            id: entry.id, name: configured?.name || entry.path || entry.id, role: 'teammate', status: entry.reason,
+            description: configured?.label, diagnostics: [entry.reason],
+          }, false));
+          continue;
+        }
+        // Ordinary one-shot and external delegations are not Team members that
+        // Studio can continue. Their continuable descendants remain visible.
+        if (entry.mode !== 'continuable') continue;
+        members.push(nativeMarker({
+          id: entry.id,
+          name: configured?.name || entry.path || entry.name || entry.id,
+          role: 'teammate',
+          // listDescendants.activity means Session residency, not turn work.
+          status: liveStatus(entry.id),
+          description: entry.label || configured?.label,
+          diagnostics: [],
+        }, false));
+      }
+      // Activation rejection has no catalog row. Studio's TeamRun is the sole
+      // authority for those provisioning/failed configured-role records.
+      for (const role of (run?.roles || []).slice(1)) {
+        if (!['provisioning', 'failed'].includes(role.status)) continue;
+        if (members.some(member => member.id === role.nativeMemberId || member.id === role.childSessionId)) continue;
+        const member = nativeMarker({
+          id: role.nativeMemberId || role.childSessionId || role.name,
+          name: role.name,
+          role: 'teammate',
+          status: role.status,
+          description: role.label,
+          diagnostics: role.error ? [role.error.message] : [],
+          ...(role.error ? { lastError: copy(role.error) } : {}),
+        }, true);
+        members.push(member);
+      }
+      return members;
+    }
+    const teams = {
+      requireLead,
+      listMembers,
+      isEnabled: caller => nativeTeams.isEnabled(caller),
+      setEnabled: (root, enabled, signal) => nativeTeams.setEnabled(root, enabled, signal),
+      async spawnTeammate(caller, request, run) {
+        const root = requireLead(caller);
+        const signal = signalOf(request.signal);
+        await nativeTeams.setEnabled(root, true, signal);
+        const role = (run?.roles || []).find(item => item.name === request.name);
+        if (role?.status === 'failed') throw fail('TEAM_MEMBER_START_FAILED', '该成员本次启动失败，请停止并新建运行；本次运行不能复用失败成员名');
+        const childId = request.childId || (role ? preassignStudioRoleChild(role) : randomUUID());
+        if (role) {
+          role.nativeMemberId = childId;
+          role.childSessionId = childId;
+          role.status = 'provisioning';
+          delete role.error;
+          await write('runs', run);
+        }
+        let activation;
+        try {
+          activation = await subagents.startActivation({
+            parent: root,
+            provider: 'spawn',
+            label: request.label,
+            name: request.name,
+            childId,
+            prompt: request.prompt,
+            ...(request.agentPreset ? { agentPreset: request.agentPreset } : {}),
+            signal,
+            delivery: 'parent',
+          });
+          // Deliberately do not await activation.result: startup returns after
+          // publication and the parent receives settlement through DSH.
+        } catch (error) {
+          if (role) {
+            role.status = 'failed';
+            role.error = {
+              code: String(error.code || 'TEAM_MEMBER_START_FAILED'),
+              message: '成员启动失败，请检查模型与资源后新建运行',
+            };
+            await write('runs', run);
+          }
+          throw error;
+        }
+        const member = nativeMarker({
+          id: activation.childId,
+          name: activation.name || request.name,
+          role: 'teammate',
+          status: liveStatus(activation.childId),
+          description: request.label,
+          diagnostics: [],
+        }, false);
+        if (role) {
+          role.nativeMemberId = activation.childId;
+          role.childSessionId = activation.childId;
+          role.status = member.status;
+          await write('runs', run);
+        }
+        return { member, reused: false };
+      },
+      async sendMessage(caller, request) {
+        const signal = signalOf(request.signal);
+        const targetId = await subagents.resolveName(caller, request.agent ?? request.target, signal);
+        const messageId = await subagents.sendMessage(caller, targetId, request.content, { signal });
+        return { messageId };
+      },
+      async interrupt(caller, agent, signal) {
+        const targetId = await subagents.resolveName(caller, agent, signalOf(signal));
+        subagents.interrupt(targetId, { kind: 'ancestor', agent: caller });
+        return { accepted: true };
+      },
+      async createTask(caller, request, signal, run) {
+        return taskViews([await nativeTeams.createTask(caller, request, signal)], run)[0];
+      },
+      listTasks(caller, run) {
+        return taskViews(nativeTeams.listTasks(caller), run);
+      },
+      getTask(caller, id, run) {
+        return taskViews([nativeTeams.getTask(caller, id)], run)[0];
+      },
+      async updateTask(caller, request, signal, run) {
+        const owner = request.owner === undefined
+          ? undefined
+          : await subagents.resolveName(caller, request.owner, signalOf(signal));
+        const task = await nativeTeams.updateTask(caller, {
+          ...request,
+          ...(owner === undefined ? {} : { owner }),
+        }, signal);
+        return taskViews([task], run)[0];
+      },
+    };
+    return { teams, controller, subagents };
   }
   async function resolveRoleAgent(run, role) {
     if (run.runtimeAgents?.has(role.name)) return run.runtimeAgents.get(role.name);
@@ -272,17 +445,19 @@ export function createStudioTeams({ ctx, directory, agents, getAdmission, runtim
     const { teams } = services();
     const root = parent ? ctx.get('agents')?.get(parent) : agent;
     if (!root) throw fail('TEAM_ROOT_UNAVAILABLE', '无法恢复团队根会话');
-    const name = parent ? teams.listMembers(root).find(row => row.id === agent.id)?.name : 'lead';
-    const role = run.roles.find(row => row.name === name);
+    // agent/created can precede catalog publication. Configured child
+    // identity comes only from the id reserved before startActivation.
+    const role = parent
+      ? run.roles.find(row => row.nativeMemberId === agent.id || row.childSessionId === agent.id)
+      : run.roles[0];
     const initializing = startup.get(run.id);
     if (parent && role && initializing?.spawning) initializing.teammates.add(agent.id);
-    // Official DSH Team tools intentionally allow the Lead to create extra
-    // native teammates. They are real Team members, but have no Studio role
-    // mapping or preset admission. Leave their inherited composition intact
-    // and only install the optional Studio adapter when the official tools are
-    // not active; the adapter's own spawn path remains role-limited.
+    // Official extra teammates have no Studio role mapping or preset admission.
+    // They retain their independently selected preset and receive only the
+    // optional Studio policy/adapter appropriate to the current tool mode.
     const useOfficialTools = await usesOfficialTeamTools(ctx);
     if (!role) {
+      if (parent) agent.ctx.tools.restrict?.({ deny: ['subagent', 'subagent_fork', 'workflow'] });
       mountTools(agent, { teams, run, useOfficialTools });
       return;
     }
@@ -298,6 +473,9 @@ export function createStudioTeams({ ctx, directory, agents, getAdmission, runtim
       else await registry.recompose(agent.ctx, admission.presetId);
     }
     if (parent && admission.modelSelection) agent.model.select(admission.modelSelection);
+    // Apply after any preset recompose so the restriction belongs to the final
+    // child scope. Configured presets also remove these rows at composition.
+    if (parent) agent.ctx.tools.restrict?.({ deny: ['subagent', 'subagent_fork', 'workflow'] });
     mountTools(agent, { teams, run, useOfficialTools });
     if (!parent && run.instructions) {
       if (initializing) {
@@ -318,11 +496,14 @@ export function createStudioTeams({ ctx, directory, agents, getAdmission, runtim
       agent.ctx.systemPrompt.section({
         name: 'studio:team-coordination',
         order: 106,
-        text: [
+        text: () => [
           `你是「${run.name}」的主理人。以下成员已经加入团队，直接分配任务即可。`,
           run.instructions,
-          `已配置成员：${run.roles.slice(1).map(member => `${member.name}（${member.label}）：${member.instructions}`).join('；')}`,
-          '用共享任务板安排工作，通过 send_message 向各成员分配具体任务。收到并核对成员报告后再汇总。',
+          `已配置成员：${run.roles.slice(1).map(member => {
+            const id = member.nativeMemberId || member.childSessionId;
+            return `${member.name}（${member.label}）：${member.instructions}${id ? `；会话 ${id}（历史目录若未命名，send_message 的 agent 和任务 owner 使用此 ID）` : ''}`;
+          }).join('；')}`,
+          '用共享任务板安排工作，通过 send_message({agent:"成员名称或历史会话ID",message:"具体任务"}) 分配任务。收到并核对成员报告后再汇总。',
         ].join('\n'),
       });
     }
@@ -342,16 +523,23 @@ export function createStudioTeams({ ctx, directory, agents, getAdmission, runtim
   function childSessionId(member) {
     return member?.sessionId || member?.session?.header?.id || member?.id || null;
   }
+  function resolveConfiguredRoleMember(role, rows) {
+    const hasStoredId = Boolean(role.nativeMemberId || role.childSessionId);
+    const member = rows.find(row => row.id === role.nativeMemberId || row.id === role.childSessionId)
+      || (!hasStoredId ? rows.find(row => row.name === role.name) : undefined);
+    return { member, hasStoredId };
+  }
   async function reconcileRoster(run, root, teams) {
-    const rows = teams.listMembers(root).filter(member => member.role === 'teammate');
-    const byName = new Map(rows.map(member => [member.name, member]));
+    const rows = (await teams.listMembers(root, run)).filter(member => member.role === 'teammate' && !member.synthetic);
     for (const role of run.roles.slice(1)) {
-      const member = byName.get(role.name);
+      // Legacy Team member/mail records are not consulted. A configured id is
+      // authoritative; name adoption is only for records predating stored ids.
+      const { member, hasStoredId } = resolveConfiguredRoleMember(role, rows);
       if (member) {
-        role.nativeMemberId ||= member.id || null;
-        role.childSessionId ||= childSessionId(member);
+        role.nativeMemberId = member.id;
+        role.childSessionId = childSessionId(member);
         role.status = member.status || role.status || 'provisioning';
-      } else if (role.nativeMemberId) {
+      } else if (hasStoredId) {
         role.status = 'failed';
       } else {
         role.status ||= 'provisioning';
@@ -476,18 +664,22 @@ export function createStudioTeams({ ctx, directory, agents, getAdmission, runtim
           const resolved = await controller.resolveAgent(run.id);
           if (resolved.error) throw resolved.error;
           const root = resolved.agent;
+          const rootSignal = new AbortController().signal;
+          await teams.setEnabled(root, true, rootSignal);
           await ctx.get('commands').execute(root, '/permission read-only', [], new AbortController().signal);
-          const existing = new Set(teams.listMembers(root).filter(member => member.role === 'teammate').map(member => member.name));
+          const existing = (await teams.listMembers(root, run)).filter(member => member.role === 'teammate' && !member.synthetic);
           for (const role of run.roles.slice(1)) {
-            if (existing.has(role.name)) continue;
+            const { member } = resolveConfiguredRoleMember(role, existing);
+            if (member) {
+              role.nativeMemberId = member.id;
+              role.childSessionId = childSessionId(member);
+              role.status = member.status;
+              await write('runs', run);
+              continue;
+            }
             const childAdmission = await admitRole(run, role);
             role.agentPreset ||= childAdmission.presetId;
-            const result = await teams.spawnTeammate(root, nativeTeamSpawnRequest(run, role, new AbortController().signal));
-            role.nativeMemberId = result.member.id;
-            // DSH 0.2.2-RC1 exposes the child Session durable ID as the native
-            // roster member `id`; newer runtimes may also expose `sessionId`.
-            role.childSessionId = result.member.sessionId || result.member.session?.header?.id || result.member.id || null;
-            await write('runs', run);
+            await teams.spawnTeammate(root, nativeTeamSpawnRequest(role, root, new AbortController().signal), run);
           }
           await controller.prompt({
             sessionId: run.id,
@@ -519,6 +711,7 @@ export function createStudioTeams({ ctx, directory, agents, getAdmission, runtim
       const root = liveAgents?.get(sessionId);
       const projection = await controller.projections?.({ sessionId }, AbortSignal.timeout(10000)).catch(() => null);
       async function sessionEvents(id) {
+        if (!id) return [];
         const events = liveAgents?.get(id)?.session?.snapshotEvents?.();
         if (events) return events;
         const page = await controller.page?.({ address: { kind: 'session', sessionId: id }, maxMessages: 40 }, AbortSignal.timeout(5000)).catch(() => null);
@@ -532,12 +725,15 @@ export function createStudioTeams({ ctx, directory, agents, getAdmission, runtim
         if (events[i].type === 'assistant/message') output = events[i].data?.message?.content?.filter(item => item.type === 'text').map(item => item.text).join('') || '';
       }
       const teamProjection = projection?.values?.agentTeam;
-      const members = root ? teams.listMembers(root).map(copy) : (teamProjection?.members || []).map(member => ({
-        ...member, status: member.phase === 'active' ? 'inactive' : member.phase,
-      }));
-      const rolesByName = new Map((run.roles || []).map(role => [role.name, role]));
+      const roster = await teams.listMembers(root || sessionId, run, AbortSignal.timeout(10000)).catch(error => {
+        // The TeamRun is persisted before its root Session is created.
+        if (run.error && !root && error?.code === 'SESSION_QUERY_SESSION_NOT_FOUND') return [];
+        throw error;
+      });
+      const members = roster.map(copy);
       for (const member of members) {
-        const role = rolesByName.get(member.name);
+        const role = configuredRoleForId(run, member.id)
+          || (run.roles || []).find(candidate => candidate.name === member.name);
         if (role?.model && role.agentPreset?.endsWith(HARNESS_SERVICE_PRESET_SUFFIX)) member.model = role.model;
       }
       await Promise.all(members.filter(member => member.role === 'teammate' && member.status === 'inactive').map(async member => {
@@ -547,7 +743,7 @@ export function createStudioTeams({ ctx, directory, agents, getAdmission, runtim
           message: '最近一次执行失败，请打开成员会话查看详情',
         };
       }));
-      const teamTasks = teamProjection?.tasks ? copy(teamProjection.tasks) : (root ? teams.listTasks(root).map(copy) : []);
+      const teamTasks = taskViews(teamProjection?.tasks || (root ? teams.listTasks(root, run) : []), run);
       return {
         ...stored(run),
         sessionId,
@@ -573,9 +769,21 @@ export function createStudioTeams({ ctx, directory, agents, getAdmission, runtim
       await hydrate(run);
       await admitRoles(run, true);
       runs.set(runId, run);
-      const result = await services().controller.resolveAgent(run.dshRootSessionId || runId);
-      if (result.error) throw result.error;
-      if (run.dshRootSessionId) await reconcileRoster(run, result.agent, services().teams);
+      const { teams, controller } = services();
+      const result = await controller.resolveAgent(run.dshRootSessionId || runId);
+      if (result.error) {
+        if (run.error && result.error.code === 'session/not-found') return api.status({ runId });
+        throw result.error;
+      }
+      if (run.dshRootSessionId) {
+        const root = result.agent;
+        await reconcileRoster(run, root, teams);
+        // RC1 runs had no mode event. The wire projection reports both an
+        // absent selection and an explicit opt-out as disabled.
+        const hasModeSelection = root.session.snapshotEvents(root.session.inheritedEventCount)
+          .some(event => event.type === 'team/mode');
+        if (!hasModeSelection) await teams.setEnabled(root, true, AbortSignal.timeout(10000));
+      }
       return api.status({ runId });
     },
 
@@ -584,9 +792,15 @@ export function createStudioTeams({ ctx, directory, agents, getAdmission, runtim
       const root = ctx.get('agents')?.get(run?.dshRootSessionId || runId)
         || (run ? (await ctx.get('sessionController')?.resolveAgent(run.dshRootSessionId || runId).catch(() => ({ error: true }))).agent : null);
       if (root) {
-        const { teams } = services();
-        for (const member of teams.listMembers(root).filter(row => row.role === 'teammate' && row.status === 'running')) teams.interrupt(root, member.name);
-        root.cancel?.({ kind: 'user' });
+        try {
+          const { teams } = services();
+          const signal = AbortSignal.timeout(10000);
+          const members = await teams.listMembers(root, run, signal);
+          await Promise.all(members.filter(row => row.role === 'teammate' && row.status === 'running')
+            .map(member => teams.interrupt(root, member.id, signal)));
+        } finally {
+          root.cancel?.({ kind: 'user' });
+        }
       }
       return api.status({ runId });
     },

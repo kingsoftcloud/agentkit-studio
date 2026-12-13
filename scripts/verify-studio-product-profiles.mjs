@@ -67,13 +67,14 @@ async function launch(caseRoot, active, marker) {
   const profile = join(caseRoot, 'dsh/profiles/desktop-agentkit-studio');
   const diagnostics = join(dirname(output), 'profile-diagnostics', `${basename(caseRoot)}-${Date.now()}.log`);
   (result.diagnosticFiles ??= []).push(diagnostics);
-  const check = await withAssembledDesktopHost({ runtime, node: values.node, profile, diagnostics, environment: {
+  const check = await withAssembledDesktopHost({ source, runtime, node: values.node, profile, diagnostics, environment: {
     DSH_HOME: join(caseRoot, 'dsh'), AGENTKIT_HOME: join(caseRoot, 'agentkit'), DSH_CLIENT_VERSION: packagedManifest.version,
-  } }, async ({ url }) => {
-    const context = await browser.newContext({ locale: 'en-US' });
+  } }, async ({ url, attachPage }) => {
+    const context = await browser.newContext({ locale: 'en-US', serviceWorkers: 'block' });
     try {
       const page = await context.newPage(), rendererErrors = [];
       page.on('pageerror', error => rendererErrors.push(error.name));
+      await attachPage(page);
       await page.goto(url);
       await page.locator('[class*="frame"]').first().waitFor({ state: 'visible', timeout: 60000 });
       const status = await page.evaluate(async () => {
@@ -89,6 +90,7 @@ async function launch(caseRoot, active, marker) {
       if (active) { assert.equal(status.ok, true); await page.locator('.studio-agent-trigger').waitFor({ state: 'attached', timeout: 60000 }); }
       else assert.equal(await page.locator('.studio-agent-trigger').count(), 0);
       if (marker) assert.equal(existsSync(marker), true, 'The existing user bundle must run in the real Host');
+      assert.equal((await context.cookies()).some(item => item.name === 'dsh-desktop-session'), false);
       assert.deepEqual(rendererErrors, [], 'The assembled profile must render without page errors');
       return { hostStatus: status.status, studioClientMounted: active, existingBundleActive: Boolean(marker), rendererErrors: rendererErrors.length };
     } finally { await context.close(); }

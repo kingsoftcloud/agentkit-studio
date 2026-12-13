@@ -4,6 +4,10 @@
   # Studio uses its own model credentials and settings.onboarding step;
   # disabling the product UI leaves DSH Agent, Session and runtime services intact.
   disabled: true
+- id: ui-account-notifications
+  # Account notifications depend on the disabled DeepSeek account settings UI.
+  # Studio owns its own credential/onboarding notifications instead.
+  disabled: true
 - id: ui-settings-models
   # DSH owns the provider and model editors. Studio supplies the first-run guide.
   disabled: false

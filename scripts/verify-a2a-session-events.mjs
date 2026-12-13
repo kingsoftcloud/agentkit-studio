@@ -4,9 +4,8 @@
  * full Studio persistence plugin (the mounted Host verifier covers that). */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { createA2aVerificationSession } from '../tests/fixtures/a2a-verified-session.mjs';
 import { parseArgs } from 'node:util';
 import { fork } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -18,11 +17,7 @@ import { internalPeer, scope, spec } from '../tests/fixtures/native-a2a-internal
 
 const { values } = parseArgs({ options: { source: { type: 'string' } } });
 assert.ok(values.source, '--source <built maintained DSH checkout> is required');
-const source = resolve(values.source), require = createRequire(join(source, 'packages/core/session/package.json'));
-const { Context } = await import(pathToFileURL(require.resolve('@deepseek-ai/cordis')).href);
-const { default: SessionStore } = await import(pathToFileURL(join(source, 'packages/core/session/lib/index.js')).href);
-const { default: Projections } = await import(pathToFileURL(join(source, 'packages/session/session-projection/lib/index.js')).href);
-const { agentPresetProjectionDefinition } = await import(pathToFileURL(join(source, 'packages/preset/agent-preset-registry/lib/index.js')).href);
+const source = resolve(values.source);
 const signal = () => new AbortController().signal;
 const sourceKey = 'a'.repeat(64), owner = { scope, sessionId: 'logical-child' };
 function fact(seq, change = {}) {
@@ -30,14 +25,7 @@ function fact(seq, change = {}) {
     event_type: 'item.started', item_id: 'message', item_kind: 'message', ...change };
 }
 async function harness(t, { seed, preset = dshPresetId('agent', 1), flush = true } = {}) {
-  const ctx = new Context(); await ctx.plugin(SessionStore); await ctx.plugin(Projections);
-  ctx.sessionProjections.register(agentPresetProjectionDefinition);
-  // Read through a registered fold, including constructor resume markers;
-  // never call the deprecated synchronous Session event accessors.
-  ctx.sessionProjections.register({ key: 'verificationLog', stateVersion: 1, init: () => [],
-    apply: (state, event) => [...state, event], stateSchema: { parse: value => value } });
-  const session = ctx.sessions.create('session', { ...(seed ? { seed } : {}), meta: { agentPreset: preset } });
-  const log = () => ctx.sessionProjections.stateOf(session, 'verificationLog');
+  const { ctx, session, log } = await createA2aVerificationSession(source, { preset, seed });
   const sink = createStudioA2aSessionSink({ ctx }), writer = sink.forPreset({ agentId: 'agent' });
   t.after(async () => { await sink.close(); await ctx.fiber.dispose(); });
   let flushCalls = 0, durable = seed?.slice() ?? [], mode = flush;
@@ -66,7 +54,7 @@ await test('actual Session global seq, concurrent sources, no model history and 
   const restored = await harness(t, { seed: f.durable });
   assert.equal((await restored.write([first])).sessionSeq, 0);
   assert.equal(restored.log.filter(e => e.type === A2A_SESSION_EVENT).length, 2);
-  assert.equal(restored.ctx.sessionProjections.stateOf(restored.session, A2A_SESSION_PROJECTION).sources[sourceKey].through, 1);
+  assert.equal(restored.session.readonlyView().getState(A2A_SESSION_PROJECTION).value.sources[sourceKey].through, 1);
 });
 await test('lost flush acknowledgement retries without appending again, and still performs a durability barrier', async t => {
   const f = await harness(t, { flush: new Error('carrier unavailable') });
@@ -83,6 +71,40 @@ await test('preset drift, wrong DSH destination, content conflict and sequence g
     { code: 'A2A_SESSION_OWNER_CONFLICT' });
   const drift = await harness(t, { preset: dshPresetId('agent', 2) });
   await assert.rejects(drift.write(), { code: 'A2A_SESSION_PRESET_CHANGED' }); assert.equal(drift.log.length, 0);
+  const changed = await harness(t);
+  changed.session.append('agent-preset/selected', { agentPreset: dshPresetId('agent', 2) });
+  assert.equal(changed.session.header.agentPreset, dshPresetId('agent', 1));
+  await assert.rejects(changed.write(), { code: 'A2A_SESSION_PRESET_CHANGED' });
+  assert.equal(changed.log.length, 1);
+});
+await test('replacement of SessionData during flush invalidates both the receipt and the registration', async t => {
+  const f = await harness(t), replacement = await harness(t);
+  let provider = f.ctx;
+  const sink = createStudioA2aSessionSink({ ctx: { get: key => (key === 'sessionData' ? provider : f.ctx).get(key) } });
+  t.after(() => sink.close());
+  const writer = sink.forPreset({ agentId: 'agent' });
+  const write = () => writer.write({ owner, destinationSessionId: 'session', sourceKey, events: [fact(1)], signal: signal() });
+  f.setMode(() => { provider = replacement.ctx; });
+  await assert.rejects(write(), { code: 'A2A_SESSION_UNAVAILABLE' });
+  await assert.rejects(write(), { code: 'A2A_SESSION_SERVICES_CHANGED' });
+  assert.equal(f.log.length, 1);
+  assert.equal(replacement.log.length, 0);
+});
+await test('an equal-id replacement cannot receive a write admitted before SessionData registration settles', async t => {
+  const original = await harness(t), replacement = await harness(t);
+  let current = original.session;
+  const sessions = { get: () => current, flush: () => assert.fail('the stale destination must not flush') };
+  const sink = createStudioA2aSessionSink({ ctx: { get(key) {
+    if (key === 'sessions') return sessions;
+    if (key === 'sessionData') queueMicrotask(() => { current = replacement.session; });
+    return original.ctx.get(key);
+  } } });
+  t.after(() => sink.close());
+  const writer = sink.forPreset({ agentId: 'agent' });
+  await assert.rejects(writer.write({ owner, destinationSessionId: 'session', sourceKey, events: [fact(1)], signal: signal() }),
+    { code: 'A2A_SESSION_UNAVAILABLE' });
+  assert.equal(original.log.length, 0);
+  assert.equal(replacement.log.length, 0);
 });
 await test('retirement aborts a noncooperative flush and cannot acknowledge its late success', async t => {
   let finish, entered;
@@ -108,7 +130,7 @@ await test('Frozen revision and Build remain pinned; a replaced live Session can
 });
 
 for (const dsh of [false, true]) await test(`${dsh ? 'DSH' : 'Native child'} original journal consumes into actual Session, reopens with no task replay`, async t => {
-  const peer = await internalPeer(), f = await harness(t), prepare = dsh ? prepareDshA2AHost : prepareNativeA2AHost;
+  const f = await harness(t), peer = await internalPeer(), prepare = dsh ? prepareDshA2AHost : prepareNativeA2AHost;
   const fields = dsh ? { agentId: 'agent', agentRevision: 1, buildId: null } : { scope: { ...scope, agentId: 'agent:child:research' } };
   const sessionId = dsh ? 'session' : 'logical-child';
   let available = false, badReceipt = true;

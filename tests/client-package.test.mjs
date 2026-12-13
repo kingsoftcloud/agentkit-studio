@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -32,9 +32,16 @@ test('packing a source-only tree generates the DSH client and never ships a stal
   assert.match(expected, /window\.__ModuleLoader__\.load\(/);
   const packed = async () => (await run('tar', ['-xOzf', archive, 'package/dist/client.js'])).stdout;
   assert.equal(await packed(), expected, 'Git-ignore must not exclude the package client export');
+  const files = async () => (await run('tar', ['-tzf', archive])).stdout.split('\n').sort();
+  const cleanContents = await files();
+  // The mobile site has its own build and deployment. A prior DEV build in
+  // the same checkout must not change which files a desktop upgrade ships.
+  await mkdir(join(source, 'dist/mobile-remote'));
+  await writeFile(join(source, 'dist/mobile-remote/app.js'), 'previous H5 build');
   await writeFile(join(source, 'dist/client.js'), 'stale build');
   await run('pnpm', ['pack', '--pack-destination', root]);
   assert.equal(await packed(), expected, 'prepack must rebuild even when dist exists');
+  assert.deepEqual(await files(), cleanContents);
   await rm(archive);
   await writeFile(join(source, 'src/client.js'), 'invalid JavaScript {{{');
   await assert.rejects(run('pnpm', ['pack', '--pack-destination', root]));

@@ -1,0 +1,173 @@
+diff --git a/packages/api/settings-controller/src/models.ts b/packages/api/settings-controller/src/models.ts
+index 137ccb93b91e03373c5463ba700352c445c03101..cf13d32d8f6eaf81b1fbc0402ba5cc84474545bf 100644
+--- a/packages/api/settings-controller/src/models.ts
++++ b/packages/api/settings-controller/src/models.ts
+@@ -43,6 +43,7 @@ async function buildModelCatalog(ctx: Context): Promise<ModelCatalog> {
+           name: model.name,
+           ...(model.description === undefined ? {} : { description: model.description }),
+           ...(reasoning === undefined ? {} : { reasoning }),
++          ...(model.presentationProvider === undefined ? {} : { presentationProvider: model.presentationProvider }),
+           ...(model.badge === undefined ? {} : { badge: model.badge }),
+         }
+       }))
+diff --git a/packages/api/settings-controller/src/types.ts b/packages/api/settings-controller/src/types.ts
+index 08fb953628b203c2bb8e5c0952a3cdea9cf54e3d..4182b436a6b3907e5b8055e33079cb7e49c5dde1 100644
+--- a/packages/api/settings-controller/src/types.ts
++++ b/packages/api/settings-controller/src/types.ts
+@@ -54,6 +54,7 @@ export interface ModelReasoning {
+ 
+ /** One model displayed inside its provider group. */
+ export interface ModelCatalogModel {
++  readonly presentationProvider?: { readonly id: string; readonly name: string }
+   readonly id: string
+   readonly name: string
+   readonly description?: string
+diff --git a/packages/client/ui-model-selection/src/client/ModelSelect.tsx b/packages/client/ui-model-selection/src/client/ModelSelect.tsx
+index 3cb84c2e132e9cd54cdf2b2451d24d1ca20c0bbe..4d4c0727378062121568fb33d92338d611a1c220 100644
+--- a/packages/client/ui-model-selection/src/client/ModelSelect.tsx
++++ b/packages/client/ui-model-selection/src/client/ModelSelect.tsx
+@@ -34,7 +34,7 @@ import {
+ } from 'react'
+ import clsx from 'clsx'
+ import type { ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
+-import type { ModelReasoningEffort } from '@deepseek-ai/dsh-api-settings-controller/types'
++import type { ModelProviderGroup, ModelReasoningEffort } from '@deepseek-ai/dsh-api-settings-controller/types'
+ import {
+   IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseFillRegular,
+   IconDataOutlineRegular, IconWarningOutlineRegular, Input, StateDot, Tag, Toast,
+@@ -72,6 +72,32 @@ interface EffortChoice {
+   label: string
+ }
+ 
++/** Keep the real provider on each row. The current alias wins its duplicate
++ * so reopening the menu preserves its selected route and capabilities. */
++export function presentationGroups(groups: readonly ModelProviderGroup[], selected: ModelSelection | null) {
++  const output = new Map<string, { provider: { id: string; name: string }
++    rows: Map<string, ModelProviderGroup['models'][number] & {
++      route: { id: string; name: string }
++    }> }>()
++  for (const group of groups) {
++    for (const model of group.models) {
++      const provider = model.presentationProvider ?? { id: group.id, name: group.name }
++      let display = output.get(provider.id)
++      if (display === undefined) {
++        display = { provider, rows: new Map() }
++        output.set(provider.id, display)
++      }
++      const previous = display.rows.get(model.id)
++      const current = selected?.provider === group.id && selected.model === model.id
++      const previousCurrent = selected?.provider === previous?.route.id && selected?.model === model.id
++      if (previous === undefined || current || !previousCurrent && previous.route.id !== provider.id && group.id === provider.id) {
++        display.rows.set(model.id, { ...model, route: { id: group.id, name: group.name } })
++      }
++    }
++  }
++  return [...output.values()].map(group => ({ id: group.provider.id, provider: group.provider, models: [...group.rows.values()] }))
++}
++
+ /**
+  * Render the composer model seat.
+  * @param props - owner share (locked) + injected face (shared directory
+@@ -133,14 +159,17 @@ export function ModelSelect(
+       } satisfies ModelSelection,
+     }))), [groups])
+   const showSearch = choices.length > 4
+-  const groupIndexes = useMemo(() => groups.map(group => ({
++  const displayGroups = useMemo(() => presentationGroups(
++    groups.map(group => ({ ...group, name: group.provider.name })), state.current,
++  ), [groups, state.current])
++  const groupIndexes = useMemo(() => displayGroups.map(group => ({
+     group, index: new TextSearchIndex(group.models, model => ({ fuzzy: [model.name, model.id], substring: [model.description] })),
+-  })), [groups])
++  })), [displayGroups])
+   const filteredGroups = useMemo(() => groupIndexes.map(({ group, index }) => ({
+     ...group, models: index.search(showSearch ? query : ''),
+   })).filter(group => group.models.length > 0), [groupIndexes, query, showSearch])
+   const visibleModels = useMemo(() => filteredGroups.flatMap(group => group.models.map(model => ({
+-    provider: group.id, model: model.id,
++    provider: model.route.id, model: model.id,
+   }))), [filteredGroups])
+   const currentVisibleIndex = visibleModels.findIndex(model =>
+     model.provider === state.current?.provider && model.model === state.current.model)
+@@ -640,7 +669,7 @@ export function ModelSelect(
+                     <MenuGroup key={group.id} label={group.provider.name}>
+                       {group.models.map((model) => {
+                         const index = modelIndex++
+-                        const selected = state.current?.provider === group.id && state.current.model === model.id
++                        const selected = state.current?.provider === model.route.id && state.current.model === model.id
+                         return (
+                           <button
+                             ref={itemRef()}
+@@ -661,13 +690,13 @@ export function ModelSelect(
+                             key={model.id}
+                             title={model.name}
+                             disabled={busy}
+-                            onClick={() => { choose({ provider: group.id, model: model.id }) }}
++                            onClick={() => { choose({ provider: model.route.id, model: model.id }) }}
+                           >
+                             <span className={css.optionCopy}>
+-                              <span className={css.modelName}>{renderModelLabel(group.provider, model, 'option', selected)}</span>
++                              <span className={css.modelName}>{renderModelLabel(model.route, model, 'option', selected)}</span>
+                             </span>
+                             <span className={css.check}>
+-                              {pending?.provider === group.id && pending.model === model.id
++                              {pending?.provider === model.route.id && pending.model === model.id
+                                 ? <StateDot state="ongoing" />
+                                 : selected ? <IconCheckOutlineRegular /> : null}
+                             </span>
+diff --git a/packages/client/ui-model-selection/tests/model-select.client.spec.tsx b/packages/client/ui-model-selection/tests/model-select.client.spec.tsx
+index 88a23d4347166f00793b2279ac82cd55358790d7..2e43c061d12b1c67ecc63027ecbbbabbd9735f30 100644
+--- a/packages/client/ui-model-selection/tests/model-select.client.spec.tsx
++++ b/packages/client/ui-model-selection/tests/model-select.client.spec.tsx
+@@ -8,7 +8,7 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+ import type { ComponentProps } from 'react'
+ import type { OwnerOf } from '@deepseek-ai/dsh-client-ui-slots/client'
+ import type { ModelDirectoryState } from '../src/client/directory.ts'
+-import { ModelSelect } from '../src/client/ModelSelect.tsx'
++import { ModelSelect, presentationGroups } from '../src/client/ModelSelect.tsx'
+ import { en, zh } from '../src/client/locales.ts'
+ import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
+ import { brandString } from '@deepseek-ai/dsh-brand'
+@@ -1225,3 +1225,16 @@ it('dismisses contributed options with focus on the trigger before opening anoth
+   })
+   expect(screen.queryByRole('menu')).toBeNull()
+ })
++
++it('groups hosted aliases with their upstream without combining distinct providers', () => {
++  const model = { id: 'deepseek-flash', name: 'DeepSeek Flash' }
++  const groups = [
++    { id: 'starflow', name: '星流', models: [model] },
++    { id: 'official', name: 'DeepSeek', models: [model] },
++    { id: 'workspace', name: 'Harness', models: [{ ...model, presentationProvider: { id: 'starflow', name: '星流' } }] },
++  ]
++  const selected = presentationGroups(groups, { provider: 'workspace', model: model.id })
++  expect(selected.map(group => group.provider.name)).toEqual(['星流', 'DeepSeek'])
++  expect(selected.map(group => group.models.map(row => row.route.id))).toEqual([['workspace'], ['official']])
++  expect(presentationGroups(groups, null)[0]?.models[0]?.route.id).toBe('starflow')
++})
+diff --git a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
+index 4d6fbe436ceb6df700942c225fc22e8ed551554c..3ecef1b10fc6d64674eeefb0a4e42be1d60d1f58 100644
+--- a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
++++ b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
+@@ -2028,7 +2028,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
+               renderFactory={props.renderFactorySlot}
+               renderSlot={renderSlot}
+               inMore={backToMore}
+-              detail={(
++              detail={isBuiltInRouteMind(openPkg) && ledger.bundles.has(openPkg.name) ? null : (
+                 <BundleDetailSection name={openPkg.name} version={openPkg.version} fromNpm={openPkg.availability === 'missing'}
+                   language={language} details={bundleDetails} t={t}
+                   load={props.loadDetail} retry={props.retryDetail} image={props.detailImage} />
+diff --git a/packages/llm/llm/src/types.ts b/packages/llm/llm/src/types.ts
+index 75beaf5e7f6ead08d6da96b7dfc63a03ebfe0b73..b7f40a7a45738c069f482ac326be6a2ac1568af6 100644
+--- a/packages/llm/llm/src/types.ts
++++ b/packages/llm/llm/src/types.ts
+@@ -375,6 +375,8 @@ export interface LlmModelInfo {
+   name: string
+   /** Optional user-facing distinction from otherwise similar models. */
+   description?: string
++  /** Upstream grouping for hosted model aliases. This cannot change the request route. */
++  presentationProvider?: { id: string; name: string }
+   /** Accepted request modalities; absent means unknown, while an explicit omission is negative capability. */
+   inputModalities?: readonly ModelModality[]
+   /**

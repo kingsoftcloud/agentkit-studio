@@ -1,17 +1,15 @@
-/** Node.js support matrix for the October 2026 security release.
+/** Node.js support matrix inherited from the DSH 0.3.0 runtime.
  *
- * CVE-2026-111497 (Brotli decoder remote code execution) and the TLS
- * hostname-verification fixes shipped in 22.23.4, 24.22.1 and 26.12.1.
- * Studio refuses runtimes that predate the fix on their release line;
- * future majors are newer than every fixed release.
+ * DSH accepts Node 24 starting at 24.22.3 and Node 26 starting at 26.13.1;
+ * later majors are accepted by the same >=26.13.1 range. These minimums also
+ * include the October 2026 Brotli and TLS security fixes.
  */
 const FIXED_MINIMUMS = Object.freeze({
-  22: Object.freeze([23, 4]),
-  24: Object.freeze([22, 1]),
-  26: Object.freeze([12, 1]),
+  24: Object.freeze([22, 3]),
+  26: Object.freeze([13, 1]),
 });
 
-export const NODE_VERSION_GUIDANCE = 'Node.js 22.23.4+（22.x）、24.22.1+（24.x）或 26.12.1+（26.x）';
+export const NODE_VERSION_GUIDANCE = 'Node.js 24.22.3+（24.x）或 26.13.1+（26.x 及更新主版本）';
 
 /** Parse `v22.23.4` / `22.23.4` into [major, minor, patch]. */
 export function parseNodeVersion(version) {
@@ -29,5 +27,5 @@ export function nodeVersionSupported(version) {
 }
 
 export function nodeVersionSummary(version) {
-  return `Node.js ${version}（安全基线 22.23.4 / 24.22.1 / 26.12.1）`;
+  return `Node.js ${version}（DSH 基线 24.22.3 / 26.13.1）`;
 }

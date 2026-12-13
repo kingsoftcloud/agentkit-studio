@@ -1,0 +1,560 @@
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index f38409693ac4b2969d1000d0ae95fcb877788dda..b02e04ee4b230187b9e49d91c96cf43919d26b84 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -722,7 +722,7 @@ async function main(): Promise<void> {
+     startup ??= (async () => {
+       await navigateMain(applicationUrl)
+       await backend.start(async () => {
+-        await Promise.all([manager.applyRelease(), prepareHostEnvironment()])
++        await Promise.all([manager.applyRelease({ logsDirectory: join(app.getPath('userData'), 'logs') }), prepareHostEnvironment()])
+       })
+       if (backend.host !== undefined) await openInitialWindow()
+       if (backend.host !== undefined) updateJournal?.action('workspace-ready')
+diff --git a/apps/desktop/src/plugin-alignment-log.ts b/apps/desktop/src/plugin-alignment-log.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..40c9c658e85e145556d71c7b7dd2fdd26dc0cbbf
+--- /dev/null
++++ b/apps/desktop/src/plugin-alignment-log.ts
+@@ -0,0 +1,239 @@
++/**
++ * Startup diagnostics for profile plugin alignment.
++ *
++ * An upgrade that keeps loading an older profile copy of the product plugin is
++ * invisible without a record: the window looks exactly like the broken build.
++ * The shell therefore writes what it compared, what it did, and which version
++ * the Host will load, plus one sample of the loaded document. Records are
++ * bounded so a machine that launches the application every day cannot grow the
++ * directory without limit.
++ */
++
++import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
++import { join } from 'node:path'
++/** Current activation or migration result for one runtime-carried product bundle. */
++export interface PluginMigrationOutcome {
++  readonly packageName: string
++  readonly action: 'degraded' | 'downgraded' | 'kept-newer' | 'missing-runtime-copy' | 'repaired-corrupt' | 'reselected' | 'retired' | 'restored' | 'skipped-absent' | 'skipped-equal'
++  readonly previousVersion?: string | undefined
++  readonly bundledVersion?: string | undefined
++  readonly resolvedVersion?: string | undefined
++  readonly profileCopyPath?: string | undefined
++  readonly reason?: string | undefined
++  readonly warning?: string | undefined
++  readonly backupPath?: string | undefined
++  readonly installationBacked: boolean
++}
++
++/** Stable name of the latest alignment record. */
++export const ALIGNMENT_LOG_FILE = 'plugin-alignment.json'
++/** Stable name of the latest window sample. */
++export const WINDOW_DIAGNOSTIC_FILE = 'window-diagnostic.json'
++/** Records kept per name: the current file plus four rotations. */
++export const LOG_RETENTION = 5
++/** Upper bound for one record; a bound record is trimmed, never dropped. */
++export const LOG_MAX_BYTES = 262_144
++
++/** Action vocabulary an operator reads first. */
++export type AlignmentLogAction = 'kept' | 'reinstalled' | 'retired' | 'failed'
++
++/** One profile copy that was inspected for a shadowing product plugin. */
++export interface AlignmentLogCopy {
++  readonly packageName: string
++  readonly path: string
++  readonly version: string | null
++}
++
++/** One alignment decision for one product bundle. */
++export interface AlignmentLogEvent {
++  readonly packageName: string
++  readonly action: AlignmentLogAction
++  readonly previousVersion: string | null
++  readonly bundledVersion: string | null
++  readonly reason?: string
++  readonly warning?: string
++  readonly backupPath?: string
++}
++
++/** The record written for one launch. */
++export interface AlignmentReport {
++  readonly schemaVersion: 1
++  readonly timestamp: string
++  readonly platform: string
++  readonly bundledPluginVersion: string | null
++  readonly loadedPluginVersion: string | null
++  readonly action: AlignmentLogAction
++  readonly actions: readonly AlignmentLogEvent[]
++  readonly profileCopies: readonly AlignmentLogCopy[]
++}
++
++/** Inputs the shell gathers before writing the record. */
++export interface AlignmentReportInput {
++  readonly platform?: string | undefined
++  readonly bundledVersion?: string | undefined
++  readonly loadedVersion?: string | undefined
++  readonly copies?: readonly AlignmentLogCopy[] | undefined
++  readonly outcomes: readonly PluginMigrationOutcome[]
++  readonly now?: (() => number) | undefined
++}
++
++/** Properties that must never reach a diagnostic file. */
++const FORBIDDEN_KEY = /token|secret|passw(?:or)?d|authorization|cookie|credential|api[-_]?key/i
++/** Longest diagnostic string kept verbatim; stack traces are not wanted here. */
++const MAX_TEXT = 512
++
++/**
++ * Translate an alignment outcome into the operator-facing vocabulary.
++ *
++ * Retirement and quarantine both put the installation copy back in charge, so a
++ * repaired or downgraded profile reads as `reinstalled`; a degraded run reads as
++ * `failed` and carries its reason.
++ * @param outcome - one outcome from {@link alignBundledProductPlugins}.
++ * @returns the action recorded for that bundle.
++ */
++export function alignmentLogAction(outcome: PluginMigrationOutcome): AlignmentLogAction {
++  switch (outcome.action) {
++    case 'retired': return 'retired'
++    case 'reselected': return 'reinstalled'
++    case 'repaired-corrupt':
++    case 'downgraded': return 'reinstalled'
++    case 'skipped-equal':
++    case 'skipped-absent':
++    case 'kept-newer': return 'kept'
++    default: return 'failed'
++  }
++}
++
++/** Aggregate order: a failure outranks a migration, which outranks an unchanged profile. */
++const ACTION_PRECEDENCE: readonly AlignmentLogAction[] = ['failed', 'retired', 'reinstalled', 'kept']
++
++/** Shorten one diagnostic string without cutting a surrogate pair in half. */
++function clamp(value: string, limit = MAX_TEXT): string {
++  if (value.length <= limit) return value
++  let end = limit
++  const code = value.charCodeAt(end - 1)
++  if (code >= 0xd800 && code <= 0xdbff) end -= 1
++  return `${value.slice(0, end)}...`
++}
++
++/**
++ * Drop secret-shaped properties and bound every string.
++ *
++ * The record is built from paths, versions and error messages, none of which
++ * carry credentials; this guard keeps a later field addition from turning the
++ * file into a credential leak.
++ * @param value - candidate report value.
++ * @returns the same shape with secret-shaped keys removed and text bounded.
++ */
++export function sanitizeReportValue(value: unknown): unknown {
++  if (typeof value === 'string') return clamp(value)
++  if (typeof value === 'number' || typeof value === 'boolean' || value === null) return value
++  if (Array.isArray(value)) return value.map(entry => sanitizeReportValue(entry))
++  if (typeof value !== 'object') return undefined
++  const result: Record<string, unknown> = {}
++  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
++    if (FORBIDDEN_KEY.test(key)) continue
++    const sanitized = sanitizeReportValue(entry)
++    if (sanitized !== undefined) result[key] = sanitized
++  }
++  return result
++}
++
++/** Build the record for one launch from the outcomes and the copies that were seen. */
++export function buildAlignmentReport(input: AlignmentReportInput): AlignmentReport {
++  const actions: AlignmentLogEvent[] = input.outcomes.map(outcome => ({
++    packageName: outcome.packageName,
++    action: alignmentLogAction(outcome),
++    previousVersion: outcome.previousVersion ?? null,
++    bundledVersion: outcome.bundledVersion ?? null,
++    ...(outcome.action === 'restored' && outcome.reason !== undefined ? { reason: clamp(outcome.reason) } : {}),
++    ...(outcome.warning === undefined ? {} : { warning: clamp(outcome.warning) }),
++    ...(outcome.backupPath === undefined ? {} : { backupPath: outcome.backupPath }),
++  }))
++  const observed = new Set(actions.map(entry => entry.action))
++  const action = ACTION_PRECEDENCE.find(candidate => observed.has(candidate)) ?? 'kept'
++  const primary = input.outcomes.find(outcome => outcome.resolvedVersion !== undefined)
++  return {
++    schemaVersion: 1,
++    timestamp: new Date(input.now?.() ?? Date.now()).toISOString(),
++    platform: input.platform ?? process.platform,
++    bundledPluginVersion: input.bundledVersion ?? primary?.bundledVersion ?? null,
++    loadedPluginVersion: input.loadedVersion ?? primary?.resolvedVersion ?? null,
++    action,
++    actions,
++    profileCopies: (input.copies ?? []).slice(0, 32).map(copy => ({
++      packageName: copy.packageName, path: copy.path, version: copy.version,
++    })),
++  }
++}
++
++/** Move the current record to `.1` and shift older rotations down one slot. */
++function rotateLog(path: string, retention: number): void {
++  for (let index = retention - 1; index >= 1; index -= 1) {
++    const from = `${path}.${String(index)}`
++    if (!existsSync(from)) continue
++    const to = `${path}.${String(index + 1)}`
++    rmSync(to, { force: true })
++    renameSync(from, to)
++  }
++  rmSync(`${path}.${String(retention)}`, { force: true })
++  if (existsSync(path)) renameSync(path, `${path}.1`)
++}
++
++/** Remove rotations a smaller retention no longer owns. */
++function pruneRotations(directory: string, name: string, retention: number): void {
++  let names: string[]
++  try {
++    names = readdirSync(directory)
++  } catch {
++    return
++  }
++  for (const entry of names) {
++    const match = /^(.*)\.(\d+)$/.exec(entry)
++    if (match === null || match[1] !== name) continue
++    if (Number.parseInt(match[2] ?? '0', 10) <= retention) continue
++    rmSync(join(directory, entry), { force: true })
++  }
++}
++
++/**
++ * Write one JSON record under a bounded retention.
++ *
++ * Every failure is swallowed: startup diagnostics must never become a startup
++ * failure, and a read-only data directory simply means no record this launch.
++ * @param directory - log directory, normally `<userData>/logs`.
++ * @param name - record file name inside the directory.
++ * @param value - report object; secret-shaped properties are removed first.
++ * @returns the written path, or undefined when nothing was written.
++ */
++export function writeDiagnosticRecord(directory: string, name: string, value: unknown): string | undefined {
++  try {
++    mkdirSync(directory, { recursive: true, mode: 0o700 })
++    const path = join(directory, name)
++    let body = `${JSON.stringify(sanitizeReportValue(value), undefined, 2)}\n`
++    if (Buffer.byteLength(body) > LOG_MAX_BYTES) {
++      const bounded = { ...(value as Record<string, unknown>), truncated: true }
++      body = `${JSON.stringify(sanitizeReportValue(bounded), undefined, 2)}\n`
++      if (Buffer.byteLength(body) > LOG_MAX_BYTES) body = `${body.slice(0, LOG_MAX_BYTES)}\n`
++    }
++    rotateLog(path, LOG_RETENTION)
++    pruneRotations(directory, name, LOG_RETENTION)
++    // Write through a sibling so an interrupted launch never leaves a partial record.
++    const temporary = `${path}.${String(process.pid)}.tmp`
++    writeFileSync(temporary, body, { mode: 0o600 })
++    renameSync(temporary, path)
++    return path
++  } catch {
++    return undefined
++  }
++}
++
++/**
++ * Write the startup alignment record.
++ * @param directory - log directory owned by the shell.
++ * @param input - outcomes plus the copies and versions that were observed.
++ * @returns the written path, or undefined when the directory is unusable.
++ */
++export function writeAlignmentReport(directory: string, input: AlignmentReportInput): string | undefined {
++  return writeDiagnosticRecord(directory, ALIGNMENT_LOG_FILE, buildAlignmentReport(input))
++}
+diff --git a/apps/desktop/src/project-manager.ts b/apps/desktop/src/project-manager.ts
+index 3c4848dffd88b86626ef1d8595e96bd53cb933f3..0b4b085b14f4b5c313c0ec8ab1895256c5882f82 100644
+--- a/apps/desktop/src/project-manager.ts
++++ b/apps/desktop/src/project-manager.ts
+@@ -22,6 +22,7 @@ import {
+ import type { DesktopPaths } from './paths.ts'
+ import type { DesktopRelease } from './release.ts'
+ import { readDesktopRuntime } from './runtime-tree.ts'
++import { writeAlignmentReport, type AlignmentLogCopy, type PluginMigrationOutcome } from './plugin-alignment-log.ts'
+ import { initProfile, readProfileManifest, writeProfileBundles, removeLinkProjections, sanitizeProfile } from '@deepseek-ai/dsh-app-boot'
+ import { PROFILE_TEMPLATES, type ProfileTemplate } from '@deepseek-ai/dsh-official-bundles'
+ 
+@@ -41,6 +42,32 @@ function writeJson(path: string, value: unknown): void {
+   writeFileSync(path, `${JSON.stringify(value, undefined, 2)}\n`, { mode: 0o600 })
+ }
+ 
++function packageVersion(directory: string): string | undefined {
++  try {
++    const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as { version?: unknown }
++    return typeof manifest.version === 'string' ? manifest.version : undefined
++  } catch {
++    return undefined
++  }
++}
++
++function activationHistory(projectDir: string): readonly string[] {
++  try {
++    const history: unknown = JSON.parse(readFileSync(join(projectDir, 'desktop-product-bundles.json'), 'utf8'))
++    return Array.isArray(history) ? history.filter((value): value is string => typeof value === 'string') : []
++  } catch {
++    return []
++  }
++}
++
++function selectedBundles(projectDir: string): readonly string[] {
++  try {
++    return readProfileManifest('dsh', projectDir).dsh?.profile?.bundles ?? []
++  } catch {
++    return []
++  }
++}
++
+ function workspaceFile(overrides: Readonly<Record<string, string>> = {}): string {
+   const entries = Object.entries(overrides).sort(([left], [right]) => left.localeCompare(right))
+   const overrideSection = entries.length === 0
+@@ -83,16 +110,69 @@ export class DesktopProjectManager {
+     return this.withLock(() => sanitizeProfile('dsh', this.paths.profile, DESKTOP_BUNDLES))
+   }
+ 
++  /** Inspect activation and profile resolution without changing packages or selection. */
++  private inspectMigration(): {
++    copies: readonly AlignmentLogCopy[]
++    outcomes: readonly PluginMigrationOutcome[]
++    bundledVersion?: string
++    loadedVersion?: string
++  } {
++    const products = readRuntimeProfileBundles(this.runtime.dsh).filter(name => !DESKTOP_BUNDLES.includes(name))
++    const history = activationHistory(this.paths.profile)
++    const selected = selectedBundles(this.paths.profile)
++    const copiesByName = new Map<string, AlignmentLogCopy>()
++    for (const packageName of new Set([...history, ...products])) {
++      const path = join(this.paths.profile, 'node_modules', packageName)
++      if (!existsSync(path)) continue
++      copiesByName.set(packageName, { packageName, path, version: packageVersion(path) ?? null })
++    }
++    const copies = [...copiesByName.values()]
++    const outcomes: PluginMigrationOutcome[] = []
++    for (const packageName of products) {
++      const copy = copiesByName.get(packageName)
++      const bundledVersion = packageVersion(join(this.runtime.dsh, 'node_modules', packageName))
++      const resolvedVersion = copy === undefined ? bundledVersion : copy.version ?? undefined
++      if (!history.includes(packageName)) {
++        outcomes.push({
++          packageName, action: 'reselected', previousVersion: copy?.version ?? undefined, bundledVersion,
++          resolvedVersion, profileCopyPath: copy?.path, installationBacked: copy === undefined,
++          reason: 'currently sealed product is selected by activation history',
++        })
++        continue
++      }
++      if (selected.includes(packageName) && copy !== undefined && (bundledVersion === undefined || copy.version !== bundledVersion)) {
++        const warning = bundledVersion === undefined
++          ? 'sealed runtime copy is unavailable; the profile package remains selected'
++          : `profile package ${copy.version ?? 'unknown'} shadows sealed runtime ${bundledVersion} and is left unchanged`
++        outcomes.push({
++          packageName, action: 'degraded', previousVersion: copy.version ?? undefined, bundledVersion,
++          resolvedVersion, profileCopyPath: copy.path, installationBacked: false,
++          reason: 'profile package takes precedence and is not rewritten', warning,
++        })
++      }
++    }
++    return {
++      copies, outcomes,
++      bundledVersion: outcomes.find(outcome => outcome.bundledVersion !== undefined)?.bundledVersion,
++      loadedVersion: outcomes.find(outcome => outcome.resolvedVersion !== undefined)?.resolvedVersion,
++    }
++  }
++
+   /**
+    * Load application metadata and prepare the external plugin profile without installing packages.
++   * @param options - startup diagnostics owned by the shell; omitted by recovery-only callers.
+    */
+-  async applyRelease(): Promise<void> {
++  async applyRelease(options: { readonly logsDirectory?: string | undefined } = {}): Promise<void> {
+     await this.withLock(() => {
+       // Validation only: an unreadable or mismatched runtime descriptor stops preparation before the Host starts.
+       readDesktopRuntime(this.runtime.dsh)
+       migrateProfileSettings(this.paths.profile)
++      const migration = options.logsDirectory === undefined ? undefined : this.inspectMigration()
+       createPluginProfile(this.paths.profile, readRuntimeProfileBundles(this.runtime.dsh))
+       removeLinkProjections(this.paths.profile)
++      if (options.logsDirectory !== undefined && migration !== undefined) {
++        writeAlignmentReport(options.logsDirectory, migration)
++      }
+     })
+   }
+ 
+diff --git a/apps/desktop/tests/plugin-alignment-log.spec.ts b/apps/desktop/tests/plugin-alignment-log.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..8190cf427af0f302d39c90d1e7cb8f2719c46851
+--- /dev/null
++++ b/apps/desktop/tests/plugin-alignment-log.spec.ts
+@@ -0,0 +1,115 @@
++import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { afterEach, describe, expect, it } from 'vitest'
++import {
++  ALIGNMENT_LOG_FILE, LOG_RETENTION, alignmentLogAction, buildAlignmentReport, sanitizeReportValue,
++  writeAlignmentReport, writeDiagnosticRecord, type PluginMigrationOutcome,
++} from '../src/plugin-alignment-log.ts'
++
++const roots: string[] = []
++
++function temporaryRoot(): string {
++  const root = mkdtempSync(join(tmpdir(), 'dsh-alignment-log-'))
++  roots.push(root)
++  return root
++}
++
++function outcome(overrides: Partial<PluginMigrationOutcome>): PluginMigrationOutcome {
++  return { packageName: '@kingsoftcloud/agentkit-studio', action: 'retired', installationBacked: true, ...overrides }
++}
++
++afterEach(() => {
++  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
++})
++
++describe('plugin alignment record', () => {
++  it('translates every outcome into the operator vocabulary', () => {
++    expect(alignmentLogAction(outcome({ action: 'retired' }))).toBe('retired')
++    expect(alignmentLogAction(outcome({ action: 'reselected' }))).toBe('reinstalled')
++    expect(alignmentLogAction(outcome({ action: 'repaired-corrupt' }))).toBe('reinstalled')
++    expect(alignmentLogAction(outcome({ action: 'downgraded' }))).toBe('reinstalled')
++    expect(alignmentLogAction(outcome({ action: 'skipped-equal' }))).toBe('kept')
++    expect(alignmentLogAction(outcome({ action: 'skipped-absent' }))).toBe('kept')
++    expect(alignmentLogAction(outcome({ action: 'kept-newer' }))).toBe('kept')
++    expect(alignmentLogAction(outcome({ action: 'restored', reason: 'locked' }))).toBe('failed')
++    expect(alignmentLogAction(outcome({ action: 'missing-runtime-copy' }))).toBe('failed')
++  })
++
++  it('reports a failure above a migration in the aggregate action', () => {
++    const report = buildAlignmentReport({
++      platform: 'win32',
++      copies: [{ packageName: '@kingsoftcloud/agentkit-studio', path: 'C:\\p', version: '0.0.12' }],
++      outcomes: [
++        outcome({ action: 'retired', previousVersion: '0.0.12', bundledVersion: '0.0.13', resolvedVersion: '0.0.13' }),
++        outcome({ packageName: 'other', action: 'restored', bundledVersion: '1.0.0', reason: 'EBUSY' }),
++      ],
++    })
++    expect(report.action).toBe('failed')
++    expect(report.actions.map(entry => entry.action)).toEqual(['retired', 'failed'])
++    expect(report.actions[1]?.reason).toBe('EBUSY')
++    expect(report.loadedPluginVersion).toBe('0.0.13')
++    expect(report.platform).toBe('win32')
++  })
++
++  it('writes the required fields and keeps five records', () => {
++    const directory = join(temporaryRoot(), 'logs')
++    for (let index = 0; index < LOG_RETENTION + 2; index += 1) {
++      const path = writeAlignmentReport(directory, {
++        outcomes: [outcome({ action: 'skipped-equal', previousVersion: '0.0.13', bundledVersion: '0.0.13', resolvedVersion: '0.0.13' })],
++        copies: [], bundledVersion: '0.0.13', now: () => 1_700_000_000_000 + index,
++      })
++      expect(path).toBe(join(directory, ALIGNMENT_LOG_FILE))
++    }
++    const names = readdirSync(directory).filter(name => name.startsWith(ALIGNMENT_LOG_FILE)).sort()
++    expect(names).toEqual([
++      ALIGNMENT_LOG_FILE, `${ALIGNMENT_LOG_FILE}.1`, `${ALIGNMENT_LOG_FILE}.2`,
++      `${ALIGNMENT_LOG_FILE}.3`, `${ALIGNMENT_LOG_FILE}.4`,
++    ])
++    const latest = JSON.parse(readFileSync(join(directory, ALIGNMENT_LOG_FILE), 'utf8')) as Record<string, unknown>
++    expect(latest).toMatchObject({
++      schemaVersion: 1, action: 'kept', bundledPluginVersion: '0.0.13', loadedPluginVersion: '0.0.13',
++      profileCopies: [],
++    })
++    expect(typeof latest.timestamp).toBe('string')
++    expect(typeof latest.platform).toBe('string')
++  })
++
++  it('never writes credential-shaped properties', () => {
++    const directory = join(temporaryRoot(), 'logs')
++    // A future caller adding credentials to a record must not leak them.
++    const path = writeDiagnosticRecord(directory, ALIGNMENT_LOG_FILE, {
++      schemaVersion: 1, accessToken: 'leaked', nested: { apiKey: 'leaked', keep: 'visible' },
++    })
++    const body = readFileSync(path!, 'utf8')
++    expect(body).not.toContain('leaked')
++    expect(body).toContain('visible')
++    expect(sanitizeReportValue({ authToken: 'x' })).toEqual({})
++  })
++
++  it('bounds one record instead of dropping it', () => {
++    const directory = join(temporaryRoot(), 'logs')
++    const path = writeDiagnosticRecord(directory, ALIGNMENT_LOG_FILE, {
++      schemaVersion: 1, filler: 'x'.repeat(400_000),
++    })
++    expect(path).toBe(join(directory, ALIGNMENT_LOG_FILE))
++    expect(readFileSync(path!, 'utf8').length).toBeLessThanOrEqual(262_144)
++  })
++
++  it('returns undefined instead of throwing when the directory cannot be written', () => {
++    const root = temporaryRoot()
++    const directory = join(root, 'logs')
++    mkdirSync(directory, { recursive: true })
++    writeFileSync(join(directory, 'occupied'), 'x')
++    chmodSync(directory, 0o500)
++    try {
++      expect(writeAlignmentReport(directory, { outcomes: [outcome({ action: 'retired' })] })).toBeUndefined()
++    } finally {
++      chmodSync(directory, 0o700)
++    }
++    // A path that is a file, not a directory, is equally survivable.
++    const blocked = join(root, 'logs-file')
++    writeFileSync(blocked, 'x')
++    expect(writeAlignmentReport(join(blocked, 'logs'), { outcomes: [] })).toBeUndefined()
++  })
++})
+diff --git a/apps/desktop/tests/project-manager.spec.ts b/apps/desktop/tests/project-manager.spec.ts
+index 748f7a5bf8e68907d0e9a01373aba332b7fcd4e6..7c311f8a75fc7c08140b9a5c753ccaf741b9603b 100644
+--- a/apps/desktop/tests/project-manager.spec.ts
++++ b/apps/desktop/tests/project-manager.spec.ts
+@@ -6,7 +6,7 @@ import { resolveDesktopPaths } from '../src/paths.ts'
+ import { createPluginProfile, DesktopProjectManager } from '../src/project-manager.ts'
+ import { readProfileManifest, writeProfileManifest, readProfilePlugins } from '@deepseek-ai/dsh-app-boot'
+ import { runtimeFixture } from './runtime-fixture.ts'
+-
++import { ALIGNMENT_LOG_FILE } from '../src/plugin-alignment-log.ts'
+ const roots: string[] = []
+ function temporaryRoot(): string {
+   const root = mkdtempSync(join(tmpdir(), 'dsh-desktop-test-'))
+@@ -124,6 +124,51 @@ describe('desktop external plugin profile', () => {
+     expect(readFileSync(join(manager.paths.profile, 'pnpm-lock.yaml'), 'utf8')).toBe('user lockfile')
+   })
+ 
++  it('records retained deactivation without claiming runtime replacement', async () => {
++    const { root, manager } = setup()
++    const product = '@kingsoftcloud/agentkit-studio'
++    const logsDirectory = join(root, 'logs')
++    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: [product] } } }))
++    const bundled = join(manager.runtime.dsh, 'node_modules', product)
++    mkdirSync(bundled, { recursive: true })
++    writeFileSync(join(bundled, 'package.json'), JSON.stringify({ name: product, version: '9.0.0' }))
++    await manager.applyRelease()
++    await manager.disableAllPlugins()
++    const installed = join(manager.paths.profile, 'node_modules', product)
++    mkdirSync(installed, { recursive: true })
++    writeFileSync(join(installed, 'package.json'), JSON.stringify({ name: product, version: '1.0.0' }))
++    const profileManifest = join(manager.paths.profile, 'package.json')
++    const manifest = JSON.parse(readFileSync(profileManifest, 'utf8')) as { dependencies: Record<string, string> }
++    manifest.dependencies[product] = '1.0.0'
++    writeFileSync(profileManifest, JSON.stringify(manifest))
++
++    await manager.applyRelease({ logsDirectory })
++    const selected = JSON.parse(readFileSync(join(logsDirectory, ALIGNMENT_LOG_FILE), 'utf8')) as Record<string, unknown>
++    expect(selected).toMatchObject({
++      action: 'kept', bundledPluginVersion: null, loadedPluginVersion: null,
++      profileCopies: [{ packageName: product, version: '1.0.0' }],
++    })
++    expect(readProfileManifest('dsh', manager.paths.profile).dependencies?.[product]).toBe('1.0.0')
++    const current = readProfileManifest('dsh', manager.paths.profile)
++    writeProfileManifest(manager.paths.profile, {
++      ...current,
++      dsh: {
++        ...current.dsh,
++        profile: {
++          ...current.dsh?.profile,
++          bundles: (current.dsh?.profile?.bundles ?? []).filter(name => name !== product),
++        },
++      },
++    })
++
++    writeFileSync(join(manager.runtime.dsh, 'package.json'), '{}')
++    await manager.applyRelease({ logsDirectory })
++    const deactivated = JSON.parse(readFileSync(join(logsDirectory, ALIGNMENT_LOG_FILE), 'utf8')) as Record<string, unknown>
++    expect(deactivated).toMatchObject({ action: 'kept', loadedPluginVersion: null })
++    expect(JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'))).toMatchObject({ version: '1.0.0' })
++    expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).not.toContain(product)
++  })
++
+   it('preserves sealed-product and third-party deactivation across native recovery', async () => {
+     const { manager } = setup()
+     writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio'] } } }))

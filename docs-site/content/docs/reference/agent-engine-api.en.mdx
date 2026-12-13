@@ -10,7 +10,7 @@ description: "The AgentEngine HTTP surface for a deployed Agent: 48 Actions, two
 | | Studio RPC | AgentEngine Action (this page) |
 | --- | --- | --- |
 | Who talks to whom | Browser ↔ local Host | Local Host ↔ cloud control plane |
-| Size | `170` operations | `48` Actions + `5` skill-service Actions |
+| Size | `181` operations | `48` Actions + `5` skill-service Actions |
 | Channel | `/agentkit` | `POST /agentengine/api/v1/{Action}` or KOP `/?Action=…&Version=v1` |
 | Envelope | `{ ok, value }` / `{ ok, error }` | `{ Code, RequestId, Error, Data }` |
 | Authentication | Local Host session | `Authorization: Bearer` or AWS SigV4 |
@@ -231,8 +231,8 @@ for (;;) {
 | Schedules | `ListAgentSchedules` | AgentEngine Action (POST) | List schedules for the Agent | `AgentId` | `src/server-client.mjs:247` |
 | Schedules | `GetAgentSchedule` | AgentEngine Action (POST) | Read one schedule | `AgentId` | `src/server-client.mjs:248` |
 | Schedules | `ListAgentScheduleOccurrences` | AgentEngine Action (POST) | List schedule occurrences | `AgentId` | `src/server-client.mjs:249` |
-| Observability | `GetObservabilityOverview` | AgentEngine Action (POST) | Observability overview for a window | `StartTime, EndTime` | `src/server-client.mjs:693` |
-| Observability | `ListAgentRuntimeStats` | AgentEngine Action (POST) | Per-Agent runtime statistics | `StartTime, EndTime` | `src/server-client.mjs:699` |
+| Observability | `GetObservabilityOverview` | AgentEngine Action (POST) | Observability overview for a window | `StartTime, EndTime` | `src/server-client.mjs:719` |
+| Observability | `ListAgentRuntimeStats` | AgentEngine Action (POST) | Per-Agent runtime statistics | `StartTime, EndTime` | `src/server-client.mjs:725` |
 | Run control | `RunAgent` | AgentEngine Action (POST) | Send one turn, optionally streamed | `AgentId, SessionId, Messages, Stream, ApiFormat, InvocationId` | `src/server-client.mjs` |
 | Run control | `CancelRun` | AgentEngine Action (POST) | Cancel the current Run | — | `src/server-client.mjs` |
 | Run control | `ResumeRun` | AgentEngine Action (POST) | Resume a Run (declared unsupported) | — | `src/server-client.mjs` |
@@ -341,7 +341,7 @@ Resending with the same `InvocationId`  is what lets the cloud treat the two cal
 ## Related pages
 
 <Cards>
-  <Card title="Control protocol" href="/docs/reference/operations">`170` Studio RPC operations (browser ↔ local Host)</Card>
+  <Card title="Control protocol" href="/docs/reference/operations">`181` Studio RPC operations (browser ↔ local Host)</Card>
   <Card title="Managed runtime lifecycle" href="/docs/deployment/managed-runtime-lifecycle">19 deployment states and the capability matrix</Card>
   <Card title="Error codes" href="/docs/reference/errors">The full error-code index</Card>
   <Card title="Deploy to the cloud" href="/docs/guides/deploy-to-cloud">Start a deployment from Studio</Card>

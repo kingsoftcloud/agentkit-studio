@@ -1,0 +1,485 @@
+diff --git a/docs/subsystems/web.md b/docs/subsystems/web.md
+index 772fea7efaedd3b1e91e921f831d5d89e7799503..69e60b0b8ced853369352e62d6e02577ec195950 100644
+--- a/docs/subsystems/web.md
++++ b/docs/subsystems/web.md
+@@ -186,6 +186,13 @@ Selection semantics (resolved at execution time, never order-dependent):
+ registerSearchProvider(provider: WebSearchProvider): () => void
+ 
+ /**
++ * Register a search resolver for requests backed by a specific model.
++ * @param resolve - return a search for an exact provider/model, or undefined to use ordinary provider selection.
++ * @returns the disposer that removes the resolver.
++ */
++registerModelSearch(resolve: ResolveModelSearch): () => void
++
++/**
+  * Register a fetch provider, with the listing, disposal, and event behavior
+  * of {@link WebRuntime.registerSearchProvider}. Throws {@link WebError}
+  * `WEB_DUPLICATE_PROVIDER` if its id is already registered for fetch.
+@@ -208,9 +215,10 @@ registerFetchProvider(provider: WebFetchProvider): () => void
+  * if the provider over-returns, `sources[]` is truncated and `truncated` set.
+  * @param request - the query, the optional result limit, and the route of the model request the search serves.
+  * @param signal - optional cancellation signal forwarded to the provider.
++ * @param model - exact active provider/model route eligible for model-backed search.
+  * @returns the provider's results, capped to `request.maxResults`.
+  */
+-async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult>
++async search(request: WebSearchRequest, signal?: AbortSignal, model?: WebSearchModel): Promise<WebSearchResult>
+ 
+ /**
+  * Whether the provider `search()` would select can authenticate a search made for a
+@@ -218,9 +226,10 @@ async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearch
+  * one without `ready()` counts as ready. Makes no network calls. A selection failure
+  * answers true, because `search()` reports that failure as a structured `WebError`.
+  * @param llmProvider - the provider route id of the model request, when known.
++ * @param model - the exact model id on that route, when known.
+  * @returns false only when the selected provider reports that it cannot authenticate.
+  */
+-async searchReady(llmProvider?: string): Promise<boolean>
++async searchReady(llmProvider?: string, model?: string): Promise<boolean>
+ 
+ /**
+  * Retrieve one URL through the selected provider. Resolves the provider at
+diff --git a/docs/subsystems/web.zh.md b/docs/subsystems/web.zh.md
+index 054c5e684a9cccf56065f84987341919ab2a75b7..2a0f3713c598ecbec93a8748931f67b3274fa497 100644
+--- a/docs/subsystems/web.zh.md
++++ b/docs/subsystems/web.zh.md
+@@ -186,6 +186,13 @@ Selection semantics (resolved at execution time, never order-dependent):
+ registerSearchProvider(provider: WebSearchProvider): () => void
+ 
+ /**
++ * Register a search resolver for requests backed by a specific model.
++ * @param resolve - return a search for an exact provider/model, or undefined to use ordinary provider selection.
++ * @returns the disposer that removes the resolver.
++ */
++registerModelSearch(resolve: ResolveModelSearch): () => void
++
++/**
+  * Register a fetch provider, with the listing, disposal, and event behavior
+  * of {@link WebRuntime.registerSearchProvider}. Throws {@link WebError}
+  * `WEB_DUPLICATE_PROVIDER` if its id is already registered for fetch.
+@@ -208,9 +215,10 @@ registerFetchProvider(provider: WebFetchProvider): () => void
+  * if the provider over-returns, `sources[]` is truncated and `truncated` set.
+  * @param request - the query, the optional result limit, and the route of the model request the search serves.
+  * @param signal - optional cancellation signal forwarded to the provider.
++ * @param model - exact active provider/model route eligible for model-backed search.
+  * @returns the provider's results, capped to `request.maxResults`.
+  */
+-async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult>
++async search(request: WebSearchRequest, signal?: AbortSignal, model?: WebSearchModel): Promise<WebSearchResult>
+ 
+ /**
+  * Whether the provider `search()` would select can authenticate a search made for a
+@@ -218,9 +226,10 @@ async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearch
+  * one without `ready()` counts as ready. Makes no network calls. A selection failure
+  * answers true, because `search()` reports that failure as a structured `WebError`.
+  * @param llmProvider - the provider route id of the model request, when known.
++ * @param model - the exact model id on that route, when known.
+  * @returns false only when the selected provider reports that it cannot authenticate.
+  */
+-async searchReady(llmProvider?: string): Promise<boolean>
++async searchReady(llmProvider?: string, model?: string): Promise<boolean>
+ 
+ /**
+  * Retrieve one URL through the selected provider. Resolves the provider at
+diff --git a/packages/api/settings-controller/src/models.ts b/packages/api/settings-controller/src/models.ts
+index cf13d32d8f6eaf81b1fbc0402ba5cc84474545bf..75b2c56d16d7172444343aec168e4c0b6d7e64e8 100644
+--- a/packages/api/settings-controller/src/models.ts
++++ b/packages/api/settings-controller/src/models.ts
+@@ -22,9 +22,12 @@ async function buildModelCatalog(ctx: Context): Promise<ModelCatalog> {
+   const providers = ctx.llm.listProviders()
+   const catalog = await Promise.all(providers.map(async (provider) => {
+     try {
+-      const models = await ctx.llm.listModels(provider.id)
++      const models = (await ctx.llm.listModels(provider.id)).filter(model =>
++        !['auto-cost', 'auto-balance', 'auto-quality'].includes(model.id)
++        || provider.id !== 'routemind-auto' && !/^RouteMind(?:\s|$)/i.test(provider.name))
+       const entries = await Promise.all(models.map(async (model) => {
+         const resolved = await ctx.llm.resolveModelInfo(provider.id, model.id)
++        const inputModalities = resolved.inputModalities ?? model.inputModalities
+         let reasoning: ModelReasoning | undefined
+         if (resolved.reasoning !== undefined) {
+           reasoning = {
+@@ -44,6 +47,8 @@ async function buildModelCatalog(ctx: Context): Promise<ModelCatalog> {
+           ...(model.description === undefined ? {} : { description: model.description }),
+           ...(reasoning === undefined ? {} : { reasoning }),
+           ...(model.presentationProvider === undefined ? {} : { presentationProvider: model.presentationProvider }),
++          ...(inputModalities === undefined ? {} : { inputModalities }),
++          ...(resolved.context === undefined ? {} : { contextWindow: resolved.context.contextWindow }),
+           ...(model.badge === undefined ? {} : { badge: model.badge }),
+         }
+       }))
+diff --git a/packages/api/settings-controller/src/types.ts b/packages/api/settings-controller/src/types.ts
+index 4182b436a6b3907e5b8055e33079cb7e49c5dde1..71a7273d52f4d96e03fab13f34e3d5d692d71b7e 100644
+--- a/packages/api/settings-controller/src/types.ts
++++ b/packages/api/settings-controller/src/types.ts
+@@ -54,6 +54,8 @@ export interface ModelReasoning {
+ 
+ /** One model displayed inside its provider group. */
+ export interface ModelCatalogModel {
++  readonly inputModalities?: readonly string[]
++  readonly contextWindow?: number
+   readonly presentationProvider?: { readonly id: string; readonly name: string }
+   readonly id: string
+   readonly name: string
+diff --git a/packages/client/ui-model-selection/src/client/ModelSelect.tsx b/packages/client/ui-model-selection/src/client/ModelSelect.tsx
+index 4d4c0727378062121568fb33d92338d611a1c220..4bad36c23abbab9ca21e801ec0ab8e7a3eed5575 100644
+--- a/packages/client/ui-model-selection/src/client/ModelSelect.tsx
++++ b/packages/client/ui-model-selection/src/client/ModelSelect.tsx
+@@ -78,10 +78,18 @@ export function presentationGroups(groups: readonly ModelProviderGroup[], select
+   const output = new Map<string, { provider: { id: string; name: string }
+     rows: Map<string, ModelProviderGroup['models'][number] & {
+       route: { id: string; name: string }
++      direct: boolean
+     }> }>()
++  const hasOfficialDeepSeek = groups.some(group => group.id === 'deepseek-official'
++    || group.models.some(model => model.presentationProvider?.id === 'deepseek-official'))
+   for (const group of groups) {
+     for (const model of group.models) {
+-      const provider = model.presentationProvider ?? { id: group.id, name: group.name }
++      const provider = model.presentationProvider ?? (
++        (group.id === 'deepseek-official' || group.id === 'deepseek-account' && hasOfficialDeepSeek) ? { id: 'deepseek-official', name: 'DeepSeek 官方' }
++          : group.id === 'agentkit-studio-harness-service' || group.id === 'agentkit-studio-cloud'
++            ? { id: 'unknown-upstream', name: '来源未标明' }
++            : { id: group.id, name: group.name }
++      )
+       let display = output.get(provider.id)
+       if (display === undefined) {
+         display = { provider, rows: new Map() }
+@@ -90,8 +98,11 @@ export function presentationGroups(groups: readonly ModelProviderGroup[], select
+       const previous = display.rows.get(model.id)
+       const current = selected?.provider === group.id && selected.model === model.id
+       const previousCurrent = selected?.provider === previous?.route.id && selected?.model === model.id
+-      if (previous === undefined || current || !previousCurrent && previous.route.id !== provider.id && group.id === provider.id) {
+-        display.rows.set(model.id, { ...model, route: { id: group.id, name: group.name } })
++      const direct = model.presentationProvider === undefined || group.id === provider.id
++        || group.id.startsWith('agentkit-studio-') && group.id !== 'agentkit-studio-harness-service'
++          && group.id !== 'agentkit-studio-cloud'
++      if (previous === undefined || current || !previousCurrent && direct && !previous.direct) {
++        display.rows.set(model.id, { ...model, route: { id: group.id, name: group.name }, direct })
+       }
+     }
+   }
+@@ -177,7 +188,9 @@ export function ModelSelect(
+   const selectedIndex = state.current === null
+     ? -1
+     : choices.findIndex(c => c.selection.provider === state.current?.provider && c.selection.model === state.current.model)
+-  const currentChoice = choices[selectedIndex]
++  const currentChoice = choices[selectedIndex] ?? (state.current?.provider === 'routemind-auto'
++    ? choices.find(choice => choice.selection.provider === 'routemind-auto' && choice.selection.model === 'auto')
++    : undefined)
+   const reasoning = currentChoice?.model.reasoning
+   const effectiveEffort = state.current?.reasoningEffort ?? reasoning?.defaultEffort
+   const effortLabel = currentChoice === undefined
+diff --git a/packages/client/ui-model-selection/tests/model-select.client.spec.tsx b/packages/client/ui-model-selection/tests/model-select.client.spec.tsx
+index 2e43c061d12b1c67ecc63027ecbbbabbd9735f30..c96daab802f400958de25faaf72c70f1ccc2a588 100644
+--- a/packages/client/ui-model-selection/tests/model-select.client.spec.tsx
++++ b/packages/client/ui-model-selection/tests/model-select.client.spec.tsx
+@@ -1238,3 +1238,21 @@ it('groups hosted aliases with their upstream without combining distinct provide
+   expect(selected.map(group => group.models.map(row => row.route.id))).toEqual([['workspace'], ['official']])
+   expect(presentationGroups(groups, null)[0]?.models[0]?.route.id).toBe('starflow')
+ })
++
++
++it('keeps one choice per supplier and preserves an already-selected runtime route', () => {
++  const model = { id: 'deepseek-flash', name: 'DeepSeek Flash' }
++  const starflow = { ...model, presentationProvider: { id: 'starflow', name: '星流' } }
++  const groups = [
++    { id: 'agentkit-studio-harness-service', name: 'Harness', models: [starflow] },
++    { id: 'agentkit-studio-ksyun-key', name: '金山云模型服务', models: [starflow] },
++    { id: 'deepseek-official', name: 'DeepSeek', models: [model] },
++    { id: 'deepseek-account', name: 'DeepSeek account', models: [model] },
++  ]
++  const next = presentationGroups(groups, null)
++  expect(next.map(group => group.provider.name)).toEqual(['星流', 'DeepSeek 官方'])
++  expect(next.map(group => group.models.map(row => row.route.id)))
++    .toEqual([['agentkit-studio-ksyun-key'], ['deepseek-official']])
++  expect(presentationGroups(groups, { provider: 'agentkit-studio-harness-service', model: model.id })[0]?.models[0]?.route.id)
++    .toBe('agentkit-studio-harness-service')
++})
+diff --git a/packages/llm/llm-pi-ai/src/adapter.ts b/packages/llm/llm-pi-ai/src/adapter.ts
+index 344f0c92896f09662b95a0215af6a5a8e137b825..9f422e6b88913a76beeb11618d147b004264af97 100644
+--- a/packages/llm/llm-pi-ai/src/adapter.ts
++++ b/packages/llm/llm-pi-ai/src/adapter.ts
+@@ -396,12 +396,18 @@ export class PiAiAdapter extends LlmAdapter {
+         if (error instanceof LlmError && error.code === 'MISSING_CREDENTIAL') return []
+         throw error
+       }
+-      return snapshot.models.getModels(provider).map(model => ({
+-        provider,
+-        id: model.id,
+-        name: model.name,
+-        inputModalities: [...model.input],
+-      }))
++      return snapshot.models.getModels(provider).map((model) => {
++        const hostname = URL.canParse(model.baseUrl) ? new URL(model.baseUrl).hostname : ''
++        const upstream = hostname === 'kspmas.ksyun.com' ? { id: 'starflow', name: '星流' }
++          : hostname === 'api.deepseek.com' ? { id: 'deepseek-official', name: 'DeepSeek 官方' } : undefined
++        return {
++          provider,
++          id: model.id,
++          name: model.name,
++          inputModalities: [...model.input],
++          ...upstream === undefined ? {} : { presentationProvider: upstream },
++        }
++      })
+     })
+   }
+ 
+diff --git a/packages/web/tool-web/src/readiness.ts b/packages/web/tool-web/src/readiness.ts
+index f9748e3119f33c18949f9e9c049cf7904197aaf4..d42a19a970736062906da1ff736272e7ee8911e2 100644
+--- a/packages/web/tool-web/src/readiness.ts
++++ b/packages/web/tool-web/src/readiness.ts
+@@ -18,11 +18,12 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+  * warning per provider until a check for that provider succeeds.
+  * @param ctx - plugin context owning the registration and its listeners.
+  * @param tool - Web tool definition.
+- * @param ready - whether the provider's Web backend can authenticate for the route; `provider` is undefined when the Agent has no route.
++ * @param ready - whether the provider's Web backend can authenticate for the exact route;
++ * both values are undefined when the Agent has no route.
+  * @returns the registry holding the tool; `get(tool.name, agent)` reports whether that Agent currently has it.
+  */
+ export function addWhenRouteReady(
+-  ctx: Context, tool: ToolDefinition, ready: (provider: string | undefined) => Promise<boolean>,
++  ctx: Context, tool: ToolDefinition, ready: (provider: string | undefined, model: string | undefined) => Promise<boolean>,
+ ): AgentToolRegistry {
+   const registry = new AgentToolRegistry()
+   ctx.effect(() => registry.register(tool), `tool-web.${tool.name}`)
+@@ -30,7 +31,7 @@ export function addWhenRouteReady(
+   let closed = false
+   ctx.effect(() => () => { closed = true }, `tool-web.${tool.name}.checks`)
+   // The latest check for each Agent, keyed by identity so a newer check supersedes it.
+-  const checks = new WeakMap<Agent, { provider: string | undefined }>()
++  const checks = new WeakMap<Agent, { provider: string | undefined; model: string | undefined }>()
+   // Providers whose failed check was already reported; a successful check re-arms the warning.
+   const failing = new Set<string | undefined>()
+   // An answer that settles after unload is dropped silently.
+@@ -38,11 +39,12 @@ export function addWhenRouteReady(
+     if (!closed) ctx.logger[level](`${message}: %o`, error)
+   }
+   const check = async (agent: Agent): Promise<void> => {
+-    const latest = { provider: agent.model.current()?.provider }
++    const selection = agent.model.current()
++    const latest = { provider: selection?.provider, model: selection?.model }
+     checks.set(agent, latest)
+     let available = false
+     try {
+-      available = await ready(latest.provider)
++      available = await ready(latest.provider, latest.model)
+       failing.delete(latest.provider)
+     } catch (error: unknown) {
+       if (!failing.has(latest.provider)) {
+@@ -63,8 +65,10 @@ export function addWhenRouteReady(
+     if (event.type !== 'model/selection' && event.type !== 'request/header' && event.type !== 'agent-preset/selected') return
+     const agent = ctx.agents.get(session.id)
+     if (agent === undefined) return
+-    // A recorded selection or request changes the route only when it names another provider.
+-    if (event.type !== 'agent-preset/selected' && checks.get(agent)?.provider === agent.model.current()?.provider) return
++    // A recorded selection or request changes readiness when it names another exact model route.
++    const current = agent.model.current()
++    const previous = checks.get(agent)
++    if (event.type !== 'agent-preset/selected' && previous?.provider === current?.provider && previous?.model === current?.model) return
+     checkInBackground(agent)
+   })
+   ctx.on('credentials/reference-updated', checkAll)
+diff --git a/packages/web/tool-web/src/search.ts b/packages/web/tool-web/src/search.ts
+index 30151a5617bf25167733661342f1e19c48f9f451..8cec6a585fadb748424426df4e8e1cb44a299b1d 100644
+--- a/packages/web/tool-web/src/search.ts
++++ b/packages/web/tool-web/src/search.ts
+@@ -262,6 +262,7 @@ export function presentSearchResult(args: WebSearchArgs, result: ToolResult): We
+  * @param maxResults - the deployment's source cap for the combined result.
+  * @param llmProvider - provider route of the model request that called the tool, when known.
+  * @param signal - cancellation signal forwarded to every search.
++ * @param model - exact active provider/model route eligible for model-backed search.
+  * @returns the combined search result.
+  */
+ async function runSearchQueries(
+@@ -270,10 +271,11 @@ async function runSearchQueries(
+   maxResults: number,
+   llmProvider: string | undefined,
+   signal: AbortSignal,
++  model?: { provider: string; model: string },
+ ): Promise<WebSearchResult> {
+   const route = llmProvider === undefined ? {} : { llmProvider }
+   if (queries.length === 1) {
+-    return ctx.web.search({ query: queries[0] as string, maxResults, ...route }, signal)
++    return ctx.web.search({ query: queries[0] as string, maxResults, ...route }, signal, model)
+   }
+   const controller = new AbortController()
+   const batchSignal = AbortSignal.any([signal, controller.signal])
+@@ -281,7 +283,7 @@ async function runSearchQueries(
+   const results: WebSearchResult[] = []
+   const searches = queries.map(async (query, index) => {
+     try {
+-      results[index] = await ctx.web.search({ query, maxResults, ...route }, batchSignal)
++      results[index] = await ctx.web.search({ query, maxResults, ...route }, batchSignal, model)
+     } catch (error) {
+       if (firstFailure === undefined) firstFailure = { error }
+       controller.abort(error)
+@@ -400,9 +402,9 @@ export function applyWebSearchTool(
+       // Availability follows the calling Agent's model route, so a call without an Agent has none.
+       if (exec.agent === undefined) throw new ToolContextUnavailableError('web_search requires a calling agent')
+       const queries = parseSearchArgs(args, maxQueries)
+-      // The latest request context names the route that served the model request which called this tool.
+-      const llmProvider = exec.agent.session.requestContext()?.provider
+-      const result = await runSearchQueries(ctx, queries, maxResults, llmProvider, exec.signal)
++      // The latest request context names the exact route that served the model request which called this tool.
++      const requestContext = exec.agent.session.requestContext()
++      const result = await runSearchQueries(ctx, queries, maxResults, requestContext?.provider, exec.signal, requestContext)
+       return {
+         ...result.content !== undefined ? { content: result.content } : {},
+         sources: result.sources.map(source => modelSource(source, summaryMaxChars)),
+@@ -411,7 +413,7 @@ export function applyWebSearchTool(
+     },
+     presentCall: presentSearchCall,
+     presentResult: (args, result) => presentSearchResult(args, result),
+-  }), provider => ctx.web.searchReady(provider))
++  }), (provider, model) => ctx.web.searchReady(provider, model))
+ 
+   ctx.systemPrompt.section({
+     name: 'tool:web_search',
+diff --git a/packages/web/tool-web/tests/tool-web.spec.ts b/packages/web/tool-web/tests/tool-web.spec.ts
+index 281c09f71880d4f9e40cb9ea7ccee0612261980a..814ddff6403297d38ddc7eba90f4564fc4c19a3d 100644
+--- a/packages/web/tool-web/tests/tool-web.spec.ts
++++ b/packages/web/tool-web/tests/tool-web.spec.ts
+@@ -1344,10 +1344,10 @@ describe('web tools offered by route readiness', () => {
+     expect((await step()).tools).toContain('web_search')
+     select('deepseek-official')
+     expect((await step()).tools).not.toContain('web_search')
+-    // Another model on the same route keeps the answer without asking again.
++    // Model-backed search can differ between models on one provider route.
+     select('deepseek-official', 'deepseek-v4-pro')
+     expect((await step()).tools).not.toContain('web_search')
+-    expect(asked).toEqual(['deepseek-account', 'deepseek-official'])
++    expect(asked).toEqual(['deepseek-account', 'deepseek-official', 'deepseek-official'])
+     select('deepseek-account')
+     expect((await step()).tools).toContain('web_search')
+   })
+diff --git a/packages/web/web/src/index.ts b/packages/web/web/src/index.ts
+index 2a645bb344cb0b154eadf769915d7bb7c77e1bc1..81a1b9ccd8274b397827d62cdc134a981b6b4440 100644
+--- a/packages/web/web/src/index.ts
++++ b/packages/web/web/src/index.ts
+@@ -44,6 +44,19 @@ declare module '@deepseek-ai/cordis' {
+   }
+ }
+ 
++/** Exact model route that admitted a model-backed search. */
++export interface WebSearchModel {
++  readonly provider: string
++  readonly model: string
++}
++
++/** One search implementation selected for an exact model route. */
++export type ModelSearch = (
++  request: WebSearchRequest, signal?: AbortSignal,
++) => Promise<WebSearchResult>
++/** Resolve the model-backed search for an exact route, or decline it for ordinary provider selection. */
++export type ResolveModelSearch = (model: WebSearchModel) => Promise<ModelSearch | undefined>
++
+ /** Selection inputs for execution-time provider resolution. */
+ interface Selection<P> {
+   /** The configured provider id for this capability, if any. */
+@@ -112,6 +125,7 @@ export class WebRuntime extends TypertRemoteService {
+     fetchProvider: z.string().volatile(),
+   })
+ 
++  private readonly modelSearch = new Set<ResolveModelSearch>()
+   private searchProviders = new Map<string, WebSearchProvider>()
+   private fetchProviders = new Map<string, WebFetchProvider>()
+   private readonly searchProviderEnv: string | undefined
+@@ -137,6 +151,19 @@ export class WebRuntime extends TypertRemoteService {
+   }
+ 
+   /**
++   * Register a search resolver for requests backed by a specific model.
++   * @param resolve - return a search for an exact provider/model, or undefined to use ordinary provider selection.
++   * @returns the disposer that removes the resolver.
++   */
++  registerModelSearch(resolve: ResolveModelSearch): () => void {
++    if (this.modelSearch.size !== 0) {
++      throw new WebError('a model search resolver is already registered', 'WEB_DUPLICATE_PROVIDER')
++    }
++    this.modelSearch.add(resolve)
++    return () => { this.modelSearch.delete(resolve) }
++  }
++
++  /**
+    * Register a fetch provider, with the listing, disposal, and event behavior
+    * of {@link WebRuntime.registerSearchProvider}. Throws {@link WebError}
+    * `WEB_DUPLICATE_PROVIDER` if its id is already registered for fetch.
+@@ -202,10 +229,15 @@ export class WebRuntime extends TypertRemoteService {
+    * if the provider over-returns, `sources[]` is truncated and `truncated` set.
+    * @param request - the query, the optional result limit, and the route of the model request the search serves.
+    * @param signal - optional cancellation signal forwarded to the provider.
++   * @param model - exact active provider/model route eligible for model-backed search.
+    * @returns the provider's results, capped to `request.maxResults`.
+    */
+-  async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
+-    const result = await this.selectSearchProvider(request.llmProvider).search(request, signal)
++  async search(request: WebSearchRequest, signal?: AbortSignal, model?: WebSearchModel): Promise<WebSearchResult> {
++    const search = model === undefined ? undefined : await this.modelSearch.values().next().value?.(model)
++    signal?.throwIfAborted()
++    const result = search === undefined
++      ? await this.selectSearchProvider(request.llmProvider).search(request, signal)
++      : await search(request, signal)
+     return capSources(result, request.maxResults)
+   }
+ 
+@@ -215,9 +247,13 @@ export class WebRuntime extends TypertRemoteService {
+    * one without `ready()` counts as ready. Makes no network calls. A selection failure
+    * answers true, because `search()` reports that failure as a structured `WebError`.
+    * @param llmProvider - the provider route id of the model request, when known.
++   * @param model - the exact model id on that route, when known.
+    * @returns false only when the selected provider reports that it cannot authenticate.
+    */
+-  async searchReady(llmProvider?: string): Promise<boolean> {
++  async searchReady(llmProvider?: string, model?: string): Promise<boolean> {
++    const resolve = this.modelSearch.values().next().value
++    if (llmProvider !== undefined && model !== undefined && resolve !== undefined
++      && await resolve({ provider: llmProvider, model }) !== undefined) return true
+     return await selectedProviderReady(() => this.selectSearchProvider(llmProvider), llmProvider)
+   }
+ 
+diff --git a/packages/web/web/tests/web.spec.ts b/packages/web/web/tests/web.spec.ts
+index 34340461c1d87d0237102be5dd4f0caf26b85d8a..b99b5d6a23dd4b4c7d7da22a0607c4daa92b7f10 100644
+--- a/packages/web/web/tests/web.spec.ts
++++ b/packages/web/web/tests/web.spec.ts
+@@ -142,6 +142,24 @@ describe('WebRuntime provider listing', () => {
+ })
+ 
+ describe('WebRuntime execution resolution', () => {
++  it('adopts model search for the exact model in the new session and keeps the configured provider for other models', async () => {
++    const { web } = await mountWeb()
++    web.registerSearchProvider({
++      ...makeSearchProvider('default', available, () => Promise.resolve(searchResult('default'))),
++      ready: () => Promise.resolve(false),
++    })
++    const dispose = web.registerModelSearch(async ({ provider, model }) =>
++      provider === 'starflow' && model === 'flash' ? async ({ query }) => searchResult(query) : undefined)
++    await expect(web.searchReady('starflow', 'flash')).resolves.toBe(true)
++    await expect(web.searchReady('other', 'flash')).resolves.toBe(false)
++    await expect(web.search({ query: 'route lookup' }, undefined, { provider: 'starflow', model: 'flash' }))
++      .resolves.toMatchObject({ content: 'route lookup' })
++    await expect(web.search({ query: 'other lookup' }, undefined, { provider: 'other', model: 'flash' }))
++      .resolves.toMatchObject({ content: 'default' })
++    dispose()
++    await expect(web.searchReady('starflow', 'flash')).resolves.toBe(false)
++  })
++
+   it('throws WEB_PROVIDER_UNAVAILABLE when nothing is registered', async () => {
+     const { web } = await mountWeb()
+     await expect(web.search({ query: 'q' })).rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_UNAVAILABLE' }))
+diff --git a/scripts/gen-cordis-catalog.ts b/scripts/gen-cordis-catalog.ts
+index da96979a5673244f7ac8f7058058234918128367..36af427a4274c41f237965e67085ae1711a1e3c1 100644
+--- a/scripts/gen-cordis-catalog.ts
++++ b/scripts/gen-cordis-catalog.ts
+@@ -1189,6 +1189,9 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
+   WebSearchProvider: 'web.md',
+   WebSearchRequest: 'web.md',
+   WebSearchResult: 'web.md',
++  WebSearchModel: 'web.md',
++  ModelSearch: 'web.md',
++  ResolveModelSearch: 'web.md',
+   WorkflowRun: 'workflow.md',
+   VerifiedWebhookDelivery: 'webhook.md',
+   WebhookRule: 'webhook.md',

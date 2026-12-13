@@ -127,11 +127,13 @@ const modelServer = createServer(async (request, response) => {
 modelServer.listen(0, '127.0.0.1'); await once(modelServer, 'listening');
 const baseUrl = `http://127.0.0.1:${modelServer.address().port}/v1`;
 const fixtureId = randomUUID().slice(0, 8);
+// The headless Host validates catalog availability against its launch credentials.
+process.env.STUDIO_FROZEN_FIXTURE_KEY = 'synthetic-frozen-fixture';
 // Both models sit on one gateway, so they share a connection and therefore one DSH route.
 const profiles = ['a', 'b'].map(letter => ({ id: `frozen-${letter}-${fixtureId}`, connectionId: `frozen-${fixtureId}`, modelName: `model-${letter}`, provider: 'openai-compatible', baseUrl, credentialName: 'STUDIO_FROZEN_FIXTURE_KEY', enabled: true, default: letter === 'a' }));
 await writeFile(join(home, 'config.yaml'), JSON.stringify({
   modelProfiles: profiles,
-  modelProfileKeys: { STUDIO_FROZEN_FIXTURE_KEY: 'synthetic-frozen-fixture' },
+  modelProfileKeys: { STUDIO_FROZEN_FIXTURE_KEY: process.env.STUDIO_FROZEN_FIXTURE_KEY },
 }), { mode: 0o600 });
 // The verifier supplies its locked development fixture as an external process.
 const engineServer = fileURLToPath(import.meta.resolve('@kingsoftcloud/agentkit-harness-node/native/engine-server'));
@@ -176,11 +178,11 @@ async function boot({ alwaysRetry = false } = {}) {
     })), revision),
   } : settings;
   await syncPortableModelProfiles({ settings: modelSettings, profiles });
-  await running.ctx.root.loader.await();
+  await running.ctx.loader.await();
 }
 async function mount(runtime = {}) {
-  fiber = await running.ctx.plugin({ name: 'studio-frozen-host-proof', inject: ['connection', 'webServer', 'credentials'],
-    apply: ctx => mountStudioHost(ctx, { env: { ...env, ...runtime }, configurationHome: home, resourceAdapterFactory }),
+  fiber = await running.ctx.plugin({ name: 'studio-frozen-host-proof', inject: ['connection', 'webServer', 'credentials', 'loader'],
+    async apply(ctx) { await mountStudioHost(ctx, { env: { ...env, ...runtime }, configurationHome: home, resourceAdapterFactory }); },
   });
   assert.equal(fiber.state, 2);
 }
@@ -553,7 +555,7 @@ try {
     const namespace = settings.describe({ redactSecrets: true }).find(item => item.ns === 'llm-pi-ai');
     const owned = profiles.map(profile => dshModelRoute(profile)).filter(route => Object.hasOwn(namespace?.value?.providers || {}, route));
     if (owned.length) await settings.mutate('llm-pi-ai', owned.map(route => ({ op: 'unset', path: ['providers', route] })), namespace.revision);
-    await running.ctx.root.loader.await();
+    await running.ctx.loader.await();
   }
   await running?.shutdown.shutdown(process.exitCode || 0);
   modelServer.closeAllConnections(); await new Promise(resolve => modelServer.close(resolve));

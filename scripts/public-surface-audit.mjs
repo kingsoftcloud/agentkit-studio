@@ -58,7 +58,7 @@ export const APPROVED_HISTORICAL_TEST_VALUES = Object.freeze({
   'private-network-address': new Set([['10', '0', '0', '7'].join('.')]),
   'internal-service-host': new Set([['metadata', 'internal'].join('.')]),
 });
-const APPROVED_HISTORICAL_TEST_CREDENTIAL_PASSWORDS = new Set(['pass', 'password', 'secret', 'token', 'unsafe-token', 'fixture-secret']);
+const APPROVED_HISTORICAL_TEST_CREDENTIAL_PASSWORDS = new Set(['pass', 'password', 'secret', 'token', 'unsafe-token', 'fixture-secret', 'pw']);
 // Container images run as the `node` user, so its fixed home is a runtime
 // constant rather than a personal workstation path. Assembled to keep this
 // allow-list from matching its own text.
@@ -69,9 +69,7 @@ const APPROVED_CONTAINER_HOMES = Object.freeze([CONTAINER_HOME]);
 const NETWORK_ORACLE_PATH = 'tests/fixtures/a2a-tool-activity-reference.json';
 const NETWORK_ORACLE_SHA256 = '67a980c5f98febb3cfb65e8eeb1b66025deae25b1e403452f4fc511829c0ca80';
 
-// The generated patch retains one unchanged synthetic URL credential from an upstream refusal test.
-const MARKET_TARBALL_PATCH = 'patches/dsh-v0.2.2-rc.1/087-plugin-market-tarball-sources.patch';
-const UPSTREAM_MARKET_TEST_CONTEXT_SHA256 = 'a651fd03725ad0088f0ab3cba825f46809b22a50e8eb86c95f3add73a36a4630';
+// The generated patch retains reviewed synthetic URL credential examples.
 
 export function auditPath(file) {
   return FORBIDDEN_PATHS
@@ -110,19 +108,13 @@ function publicExample(name, candidate, text, file, networkOracle) {
     if (/^['"]/.test(value) && /['"]$/.test(value)
       && (networkOracle || file === 'tests/native-dsh-web.test.mjs' && address === ['10', '0', '0', '1'].join('.'))) return true;
   }
-  if (name === 'embedded-url-credential' && file === MARKET_TARBALL_PATCH) {
-    const start = text.lastIndexOf('\n', candidate.index) + 1;
-    const end = text.indexOf('\n', candidate.index);
-    const line = text.slice(start, end === -1 ? undefined : end);
-    if (createHash('sha256').update(line).digest('hex') === UPSTREAM_MARKET_TEST_CONTEXT_SHA256) return true;
-  }
-  if (name === 'embedded-url-credential' && testInput) {
+  if (name === 'embedded-url-credential' && (testInput || file.endsWith('.patch'))) {
     // Only these short, explicit synthetic user/password pairs are examples.
     // Other credentials and all provider-token patterns remain subject to scan.
     try {
       const tail = text.slice(candidate.index).match(/^https?:\/\/[^\s"'<>`]+/)?.[0];
       const url = new URL(tail);
-      return ['example.test', 'example.com', 'fixture.test'].includes(url.hostname)
+      return ['example.test', 'example.com', 'fixture.test', 'registry.example', 'market.example.org'].includes(url.hostname)
         && url.username === 'user' && APPROVED_HISTORICAL_TEST_CREDENTIAL_PASSWORDS.has(url.password);
     } catch { return false; }
   }

@@ -304,6 +304,31 @@ details[open] > .studio-privacy-summary::after { transform: rotate(45deg); }
 .agentkit-check-state { font-size: 12px; color: var(--dsw-alias-label-tertiary); white-space: nowrap; }
 [data-check-state=confirmed] .agentkit-check-state { color: var(--dsw-alias-state-success-primary,var(--dsw-alias-label-secondary)); }
 [data-check-state=missing] .agentkit-check-state { color: var(--dsw-alias-state-warn-primary); }
+.studio-cloud-session, .studio-cloud-conversation { min-width: 0; display: grid; gap: 14px; }
+.studio-cloud-session-meta { min-width: 0; flex: 1; overflow-wrap: anywhere; display: grid; gap: 3px; }
+.studio-cloud-session-meta h2 { margin: 0; font-size: 17px; }
+.studio-cloud-session-meta :is(span, code) { color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.studio-cloud-session-actions, .studio-cloud-session-picker { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.studio-cloud-session-picker { align-items: end; }
+.studio-cloud-session-picker .af-field { flex: 1 1 min(100%, 240px); min-width: 0; }
+.studio-cloud-session-picker select { width: 100%; }
+.studio-cloud-session-history { min-width: 0; max-height: min(48vh, 480px); overflow: auto; border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md, 12px); padding: 0 14px; }
+.studio-cloud-session-history:empty { display: none; }
+.studio-cloud-session-message { padding: 12px 0; overflow-wrap: anywhere; }
+.studio-cloud-session-message + .studio-cloud-session-message { border-top: .5px solid var(--dsw-alias-border-l2); }
+.studio-cloud-session-message strong { font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.studio-cloud-session-message p { margin: 4px 0 0; white-space: pre-wrap; }
+.studio-cloud-tool-approval { min-width: 0; display: grid; justify-items: start; gap: 10px; padding: 12px 14px; border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md, 12px); }
+.studio-cloud-tool-approval h3 { margin: 0; font-size: 14px; }
+.studio-cloud-tool-approval .af-note { margin: 0; }
+.studio-cloud-tool-details { width: 100%; min-width: 0; }
+.studio-cloud-tool-details p { margin: 0 0 6px; font-size: 12px; overflow-wrap: anywhere; }
+.studio-cloud-tool-details code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.studio-cloud-tool-details pre { margin: 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md, 12px); }
+.studio-cloud-session-send { display: grid; gap: 10px; min-width: 0; }
+.studio-cloud-session-send textarea { width: 100%; min-width: 0; resize: vertical; }
+.studio-cloud-session-send-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.studio-cloud-session-option { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 @container (max-width: 540px) {
   [data-studio-settings-row], .agentkit-check-row { flex-wrap: wrap; gap: 8px; }
   [data-studio-settings-row] > div { flex-basis: 100%; }
@@ -316,6 +341,8 @@ details[open] > .studio-privacy-summary::after { transform: rotate(45deg); }
   .studio-row-main { flex-basis: calc(100% - 56px); }
   .studio-srow-label { flex-basis: 100%; }
   .studio-srow-control { max-width: 100%; flex-wrap: wrap; }
+  .studio-cloud-session-actions .studio-cloud-session-meta { flex-basis: 100%; }
+  .studio-cloud-session-send-actions { flex-direction: column; align-items: stretch; }
 }
 
 /* The built-in plugin slot supplies a summary. Place its toggle in the
@@ -330,4 +357,18 @@ details[open] > .studio-privacy-summary::after { transform: rotate(45deg); }
   transform: translateY(-50%);
   z-index: 1;
 }
+.remote-pairing-invitation {
+  display: grid; justify-items: start; gap: 12px; margin-block: 12px; padding: 14px;
+  border: 1px solid var(--dsw-alias-border-l2, var(--line)); border-radius: var(--dsw-radius-md, 12px);
+}
+.remote-pairing-credentials { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; max-width: 100%; }
+.remote-pairing-invitation img { display: block; max-width: 100%; height: auto; }
+.remote-pairing-instructions { flex: 1 1 150px; min-width: 0; }
+.remote-pairing-instructions p { margin: 4px 0 0; color: var(--dsw-alias-label-secondary, var(--muted)); font-size: 13px; }
+.remote-pairing-confirmation { display: block; margin-block: 4px 8px; font-size: 28px; font-weight: 600; letter-spacing: .15em; font-variant-numeric: tabular-nums; }
+.remote-pairing-records { margin-block-start: 16px; }
+.remote-pairing-records h3 { margin-block: 0 8px; font-size: 14px; }
+.remote-pairing-records ul { display: grid; gap: 6px; padding: 0; list-style: none; }
+.remote-pairing-record { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.remote-pairing-record p { margin-block: 3px; }
 `;

@@ -1,0 +1,359 @@
+diff --git a/apps/desktop/README.i18n.yaml b/apps/desktop/README.i18n.yaml
+index 91ae6db8b9575aa12ed31bf76670e3ad8fa1c8f6..5d1b8bde64b37832e4e10d71d31c39a7bec90af6 100644
+--- a/apps/desktop/README.i18n.yaml
++++ b/apps/desktop/README.i18n.yaml
+@@ -33,8 +33,8 @@
+   en: 372297005b57a08b
+   zh: 074a635ac17e4362
+ /deepseek-harness-desktop/installation-ownership:
+-  en: c31447287e598924
+-  zh: b7ba86ea9f7878f3
++  en: 01b1bf85fbc0fd71
++  zh: 512d572ff3541824
+ /deepseek-harness-desktop/installation-ownership/runtime-and-plugin-activation:
+   en: e5f04ad6babb45f7
+   zh: 108d0b143eb5970d
+diff --git a/apps/desktop/README.md b/apps/desktop/README.md
+index 0f54ffdcad470826eee68b466f68d837607d43c9..84feebce4b31975df5218674363a93c5498b1ab6 100644
+--- a/apps/desktop/README.md
++++ b/apps/desktop/README.md
+@@ -165,6 +165,8 @@ Update copy preserves the complete version, including prerelease suffixes, witho
+ 
+ Electron chooses typed shell copy in the eight [shipped Client languages](../../packages/client/locale/README.md) from its application locale and falls back to English. The macOS application bundle declares all eight languages in `CFBundleLocalizations`, allowing macOS to match the initial application language to the user’s preferred languages. Saved Client UI language preferences still take precedence for the main interface. Windows NSIS installer resources live in one JSON file per language under `installer/locales/`; packaging generates NSIS strings and discovers the installer language list from these files. All shipped language resources must have matching keys, format placeholders, and command examples; `pnpm run check:i18n` validates them. The native installer test builds and exercises each configured language. Platform account pages and onboarding artwork use English for languages other than Chinese. On Windows, the main document's language updates desktop menus, recovery and update prompts. The repository Client UI i18n gate checks desktop sources.
+ 
++Desktop packaging copies `DSH_CLIENT_TITLE` into the build-only `DSH_DESKTOP_PRODUCT_NAME` before the official client build resolves its own title, and seals the product name into the About panel and localized shell copy, including native menus and recovery prompts; it defaults to DeepSeek Harness. Electron may retain an internal package identifier in `app.name`, so shell copy does not use that value as the product brand. Branding does not change Electron's application name or user-data directory, and model-provider names remain unchanged.
++
+ Windows and macOS relay native fullscreen transitions and the state after each page load to the renderer, so overlays can adapt their caption clearance. The Windows Application and Edit entries stay hidden during fullscreen and return when fullscreen ends. The document enters fullscreen only through the Fullscreen API, which frame forwarding offers to plugins; Electron then makes the window fullscreen, and the same relay applies.
+ 
+ Windows uses a 40-DIP caption with native window controls and colors synchronized from the application palette. Localized Application and Edit entries beside the sidebar toggle open native popup menus. They mount only after the application frame publishes its shell overlay seat, and remain absent during startup loading. Application provides About, Settings, Check for Updates, Manage dsh Command, Developer tools, and Exit; Edit provides undo, redo, cut, copy, paste, delete, and select all by sending the corresponding keys to the focused editor, independently of custom shortcut bindings. Plugin management uses the main application's Plugins page. No separate native menu row appears on Alt. Other platforms retain their native menus. Editable fields retain keyboard commands and a context menu without shortcut labels; Chromium supplies command availability, and selected read-only text offers Copy.
+diff --git a/apps/desktop/README.zh.md b/apps/desktop/README.zh.md
+index 6cc2dbb8216a2fc96c927d121f335f2b46cad021..7d9e70ef658b7133948cfd774aeb6457a7c3e993 100644
+--- a/apps/desktop/README.zh.md
++++ b/apps/desktop/README.zh.md
+@@ -165,6 +165,8 @@ Electron 拥有 `$DSH_HOME/profiles/desktop`。其 `dependencies` 包含 pnpm 
+ 
+ Electron 根据应用语言选择类型化的八种[内置 Client 语言](../../packages/client/locale/README.zh.md)的 shell 文案，并回退到英文。macOS 应用包通过 `CFBundleLocalizations` 声明支持全部八种语言，让 macOS 根据用户的首选语言匹配初始应用语言。主界面仍优先使用已保存的 Client UI 语言偏好。Windows NSIS 安装器在 `installer/locales/` 下按语言保存独立 JSON 资源；打包从这些文件生成 NSIS 文案和安装器语言清单。全部内置语言资源的键、格式占位符和命令示例必须一致，`pnpm run check:i18n` 负责检查。原生安装器测试逐个构建并验证配置中的语言。账户平台页面和引导插图对中文以外的语言使用英文。在 Windows 上，主文档的语言会更新桌面菜单、恢复与更新提示。仓库 Client UI i18n 检查覆盖桌面端源码。
+ 
++Desktop 打包在官方客户端构建解析自身标题前，将 `DSH_CLIENT_TITLE` 保存为仅用于构建的 `DSH_DESKTOP_PRODUCT_NAME`，再把产品名称固定到“关于”面板和本地化 shell 文案中，包括原生菜单与恢复提示；默认名称为 DeepSeek Harness。Electron 的 `app.name` 可能保留内部包标识，因此 shell 文案不把它当作产品品牌。品牌文案不改变 Electron 的应用名称或用户数据目录，模型提供方名称也保持原样。
++
+ Windows 和 macOS 会在原生全屏切换及每次页面加载后向渲染器同步全屏状态，让浮层调整顶栏避让距离。Windows 的“应用”和“编辑”入口在全屏期间隐藏，退出全屏后恢复。文档只通过 Fullscreen API 进入全屏，帧转发把它提供给插件；Electron 随后让窗口全屏，同样的状态同步随之生效。
+ 
+ Windows 使用 40 DIP 顶栏，保留原生窗口按钮，颜色随应用调色板同步。侧栏开关旁的本地化“应用”和“编辑”入口打开原生弹出菜单。仅当应用框架发布 shell overlay 席位后才挂载菜单，启动加载期间不显示。“应用”提供关于、设置、检查更新、管理 dsh 命令、开发者工具和退出；“编辑”向当前编辑器发送对应按键，提供撤销、重做、剪切、复制、粘贴、删除和全选，不受自定义快捷键绑定影响。插件管理使用主应用的“插件”页面。按 Alt 不会出现额外的原生菜单行。其他平台保留原生菜单。可编辑区域保留快捷键和不带快捷键标注的右键菜单；命令可用状态由 Chromium 提供，选中的只读文本提供“复制”命令。
+diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
+index 90ffb6cc9e413184f17a1f60ff3b02c7f4621484..f14a1a5fd5036752817b9cb587aaa06fa8a669ef 100644
+--- a/apps/desktop/scripts/package-target.ts
++++ b/apps/desktop/scripts/package-target.ts
+@@ -440,8 +440,11 @@ export async function packageTarget(
+     rmSync(`${releaseRecordPath}.tmp`, { force: true })
+   }
+   const artifactsRoot = desktopArtifactOutput(buildPaths, invocation).directory
+-  const buildEnv = withoutWindowsSigningEnvironment(withoutDesktopUploadCredentials(
+-    desktopElectronBuilderEnvironment(environment, invocation.unsigned)))
++  const buildEnv = {
++    ...withoutWindowsSigningEnvironment(withoutDesktopUploadCredentials(
++      desktopElectronBuilderEnvironment(environment, invocation.unsigned))),
++    DSH_DESKTOP_PRODUCT_NAME: environment.DSH_CLIENT_TITLE?.trim() || 'DeepSeek Harness',
++  }
+   const targetEnv: NodeJS.ProcessEnv = {
+     ...buildEnv,
+     DSH_DESKTOP_MACOS_SKIP_NOTARIZATION: invocation.skipNotarization ? '1' : '0',
+diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
+index ea261784b1cb11fb0ba97bacf20273b73a88e7ce..a2a54ad45c8eeb8178acf9282919381fad8de64d 100644
+--- a/apps/desktop/src/locale.ts
++++ b/apps/desktop/src/locale.ts
+@@ -1562,29 +1562,32 @@ export interface DesktopLocale {
+ }
+ 
+ /** Resolve Electron's locale to one shipped Desktop dictionary. */
+-export function resolveDesktopLocale(locale: string): DesktopLocale {
++export function resolveDesktopLocale(locale: string, productName = 'DeepSeek Harness'): DesktopLocale {
+   const primary = locale.toLowerCase().split('-')[0]
+-  if (primary !== undefined && Object.hasOwn(dictionaries, primary)) {
+-    const id = primary as keyof typeof dictionaries
+-    return { id: id === 'zh' ? 'zh-CN' : id, messages: dictionaries[id] }
+-  }
+-  return { id: 'en', messages: en }
++  const selected: DesktopLocale = primary !== undefined && Object.hasOwn(dictionaries, primary)
++    ? (() => { const id = primary as keyof typeof dictionaries; return { id: id === 'zh' ? 'zh-CN' : id, messages: dictionaries[id] } })()
++    : { id: 'en' as const, messages: en }
++  if (productName === 'DeepSeek Harness') return selected
++  const messages = Object.fromEntries(Object.entries(selected.messages)
++    .map(([key, value]) => [key, value.replaceAll('DeepSeek Harness', () => productName)])) as DesktopMessages
++  return { ...selected, messages }
+ }
+ 
+ /**
+  * Choose a built-in dictionary from the shared preference, then ordered OS languages.
+  * @param preference - explicit locale.preference, or null when no language was selected.
+  * @param languages - operating-system languages in preference order.
++ * @param productName - Installed application name, or the default Harness brand.
+  * @returns the supported dictionary, falling back to English.
+  */
+-export function resolveDesktopStartupLocale(preference: string | null, languages: readonly string[]): DesktopLocale {
++export function resolveDesktopStartupLocale(preference: string | null, languages: readonly string[], productName = 'DeepSeek Harness'): DesktopLocale {
+   const selected = preference?.toLowerCase()
+-  if (selected !== undefined && Object.hasOwn(dictionaries, selected)) return resolveDesktopLocale(selected)
++  if (selected !== undefined && Object.hasOwn(dictionaries, selected)) return resolveDesktopLocale(selected, productName)
+   for (const language of languages) {
+     const primary = language.toLowerCase().split('-')[0]
+-    if (primary !== undefined && Object.hasOwn(dictionaries, primary)) return resolveDesktopLocale(primary)
++    if (primary !== undefined && Object.hasOwn(dictionaries, primary)) return resolveDesktopLocale(primary, productName)
+   }
+-  return resolveDesktopLocale('en')
++  return resolveDesktopLocale('en', productName)
+ }
+ 
+ /** Replace named placeholders in one locale-owned message. */
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index 7a3a5310c3d6d5c72886173de41c5d14d45c2f89..8c0c9d38d13c4623cd80be595e360f9098fd237e 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -95,8 +95,13 @@ const rendererConsole = new RendererConsoleTail()
+ // set before ready so the first fatal report already resolves under it.
+ app.setAppLogsPath()
+ 
++function desktopProductName(): string {
++  // The Desktop bundle seals this build value; Electron app.name may be a package id.
++  return process.env.DSH_DESKTOP_PRODUCT_NAME?.trim() || 'DeepSeek Harness'
++}
++
+ function currentDesktopLocale(): ReturnType<typeof resolveDesktopLocale> {
+-  return resolveDesktopLocale(windowsLanguage ?? app.getLocale())
++  return resolveDesktopLocale(windowsLanguage ?? app.getLocale(), desktopProductName())
+ }
+ /** Quit without the task confirmation; the caller has already decided the application must stop. */
+ function quitWithoutConfirmation(): void {
+@@ -448,7 +453,8 @@ async function main(): Promise<void> {
+     ...(channelState?.error === undefined ? {} : { configurationError: channelState.error }) })
+   const systemLanguages = app.getPreferredSystemLanguages()
+   let locale = windowsLanguage === undefined
+-    ? resolveDesktopStartupLocale(null, systemLanguages) : resolveDesktopLocale(windowsLanguage)
++    ? resolveDesktopStartupLocale(null, systemLanguages, desktopProductName())
++    : resolveDesktopLocale(windowsLanguage, desktopProductName())
+   windowsLanguage = locale.id
+   let mandatoryPolicy: DesktopMandatoryUpdatePolicy | undefined
+   let mandatoryUI: DesktopMandatoryUpdateWindow | undefined
+@@ -940,7 +946,7 @@ async function main(): Promise<void> {
+     const window = mainWindow
+     if (window === undefined || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame
+       || typeof next !== 'string') return
+-    const current = resolveDesktopStartupLocale(next, systemLanguages)
++    const current = resolveDesktopStartupLocale(next, systemLanguages, desktopProductName())
+     writeDesktopLocaleCache(app.getPath('userData'), current.id)
+     if (current.id === locale.id) return
+     locale = current
+@@ -1245,7 +1251,7 @@ async function main(): Promise<void> {
+   const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
+     : join(process.resourcesPath, 'icon.png')
+   app.setAboutPanelOptions({
+-    applicationName: 'DeepSeek Harness',
++    applicationName: desktopProductName(),
+     applicationVersion: app.getVersion(),
+     // The release has no separate build number; omit Electron's bundle version.
+     version: '',
+@@ -1559,7 +1565,7 @@ async function main(): Promise<void> {
+     const state = await readWelcomeState()
+     if (isQuitting() || backend.state.phase !== 'ready') return
+     nativeTheme.themeSource = state.themePreference
+-    locale = resolveDesktopStartupLocale(state.localePreference, systemLanguages)
++    locale = resolveDesktopStartupLocale(state.localePreference, systemLanguages, desktopProductName())
+     writeDesktopLocaleCache(app.getPath('userData'), locale.id)
+     windowsLanguage = locale.id
+     refreshApplicationMenu()
+diff --git a/apps/desktop/tests/expected/application-menu-en-US.json b/apps/desktop/tests/expected/application-menu-en-US.json
+index 8ed5ca42ea9596774a5d6b41409b9b3d88fed88a..2cee75d6bd5f5e1466ed56e51ec3ac9eabb38b0a 100644
+--- a/apps/desktop/tests/expected/application-menu-en-US.json
++++ b/apps/desktop/tests/expected/application-menu-en-US.json
+@@ -24,6 +24,13 @@
+     "type": "separator"
+   },
+   {
++    "label": "Reload Page",
++    "role": "reload"
++  },
++  {
++    "label": "Restart App and Host"
++  },
++  {
+     "role": "toggleDevTools",
+     "label": "Developer tools"
+   },
+diff --git a/apps/desktop/tests/expected/application-menu-zh-CN.json b/apps/desktop/tests/expected/application-menu-zh-CN.json
+index 978bf0d7eed9cd70ac7ea489eda4036db0891b77..bb5cb7588e0ddfcfb3211710e2753719ac744d20 100644
+--- a/apps/desktop/tests/expected/application-menu-zh-CN.json
++++ b/apps/desktop/tests/expected/application-menu-zh-CN.json
+@@ -24,6 +24,13 @@
+     "type": "separator"
+   },
+   {
++    "label": "刷新页面",
++    "role": "reload"
++  },
++  {
++    "label": "重启应用与 Host"
++  },
++  {
+     "role": "toggleDevTools",
+     "label": "开发者工具"
+   },
+diff --git a/apps/desktop/tests/expected/product-brand-zh-CN.json b/apps/desktop/tests/expected/product-brand-zh-CN.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..cc0ba526afa6657098173989d9c2c432415212b0
+--- /dev/null
++++ b/apps/desktop/tests/expected/product-brand-zh-CN.json
+@@ -0,0 +1,17 @@
++{
++  "commands": [
++    {
++      "role": "about",
++      "label": "关于 AgentKit Studio"
++    },
++    {
++      "role": "hide",
++      "label": "隐藏 AgentKit Studio"
++    },
++    {
++      "role": "quit",
++      "label": "退出 AgentKit Studio"
++    }
++  ],
++  "applicationName": "AgentKit Studio"
++}
+diff --git a/apps/desktop/tests/locale.spec.ts b/apps/desktop/tests/locale.spec.ts
+index d1de8206f7c419297197749710fbc75508b12d57..5cab7585198ebf09682c627df8a9e5f582eeb26b 100644
+--- a/apps/desktop/tests/locale.spec.ts
++++ b/apps/desktop/tests/locale.spec.ts
+@@ -9,6 +9,12 @@ describe('desktop locale dictionaries', () => {
+     }
+   })
+ 
++  it('uses the installed product name for shell copy without changing provider terminology', () => {
++    expect(resolveDesktopLocale('zh-CN', 'AgentKit Studio').messages.aboutMenu).toBe('关于 AgentKit Studio')
++    expect(resolveDesktopStartupLocale(null, ['en-US'], 'AgentKit Studio').messages.quitTitle).toBe('Quit AgentKit Studio?')
++    expect(resolveDesktopLocale('en-US', 'AgentKit Studio').messages.welcomeKeyDescription).toBe(en.welcomeKeyDescription)
++    expect(en.aboutProduct).toBe('DeepSeek Harness')
++  })
+   it('ships baseline and Japanese keys and falls back for unsupported languages', () => {
+     expect(Object.keys(zh)).toEqual(Object.keys(en))
+     expect(Object.keys(ja)).toEqual(Object.keys(en))
+diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
+index 87d461211623ec3207be3453fe04202a6fd57cd1..3209ab940226ca3101e4f2be7445e14d9e4f1376 100644
+--- a/apps/desktop/tests/main-startup.spec.ts
++++ b/apps/desktop/tests/main-startup.spec.ts
+@@ -188,7 +188,7 @@ const harness = await vi.hoisted(async () => {
+   }
+   const app = Object.assign(new EventEmitter(), {
+     isPackaged: true,
+-    name: 'Desktop test',
++    name: 'DeepSeek Harness',
+     whenReady: () => Promise.resolve(),
+     getLocale: (): string => 'en-US',
+     getPreferredSystemLanguages: () => ['en-US'],
+@@ -943,6 +943,25 @@ describe('desktop main startup', () => {
+     expect(harness.windows[0]!.options).toMatchObject({ webPreferences: { devTools: true } })
+   })
+ 
++  it('uses the packaged product name in macOS About and application commands', async () => {
++    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
++    vi.spyOn(harness.app, 'getLocale').mockReturnValue('zh-CN')
++    vi.spyOn(harness.app, 'getPreferredSystemLanguages').mockReturnValue(['zh-CN'])
++    const originalName = harness.app.name
++    // Real Electron retains the manifest package name, independently of CFBundleDisplayName.
++    harness.app.name = '@deepseek-ai/dsh-desktop'
++    vi.stubEnv('DSH_DESKTOP_PRODUCT_NAME', 'AgentKit Studio')
++    try {
++      await readyForUpdate()
++      const commands = applicationMenuItems().filter(item => ['about', 'hide', 'quit'].includes(item.role ?? ''))
++        .map(item => ({ role: item.role, label: item.label }))
++      const options = harness.app.setAboutPanelOptions.mock.calls[0]![0]
++      await expect(JSON.stringify({ commands, applicationName: options.applicationName }, null, 2) + '\n')
++        .toMatchFileSnapshot('./expected/product-brand-zh-CN.json')
++      expect(harness.app.name).toBe('@deepseek-ai/dsh-desktop')
++    } finally { harness.app.name = originalName }
++  })
++
+   it.each([
+     ['darwin', true, 'en-US'],
+     ['darwin', false, 'zh-CN'],
+@@ -1512,7 +1531,7 @@ describe('desktop main startup', () => {
+       .find(items => items.some(item => item.role === 'editMenu'))
+     if (template === undefined) throw new Error('application menu missing')
+     expect(template.map(describeItem)).toEqual(platform === 'darwin'
+-      ? ['Desktop test', en.fileMenu, 'editMenu', 'windowMenu']
++      ? ['DeepSeek Harness', en.fileMenu, 'editMenu', 'windowMenu']
+       : ['Application', 'editMenu'])
+     const describeEdit = (items: MenuItemConstructorOptions[]): unknown[] => items.map(item => Array.isArray(item.submenu)
+       ? [describeItem(item), describeEdit(item.submenu)]
+@@ -1538,6 +1557,7 @@ describe('desktop main startup', () => {
+     vi.spyOn(harness.app, 'getPreferredSystemLanguages').mockReturnValue([locale])
+     const originalName = harness.app.name
+     harness.app.name = '@deepseek-ai/dsh-desktop'
++    harness.app.isPackaged = false
+     try {
+       await import('../src/main.ts')
+       await harness.preparing.promise
+@@ -3022,7 +3042,7 @@ describe('desktop main startup', () => {
+     expect(report.error).toBeInstanceOf(Error)
+     expect((report.error as Error).message).toContain('fatal uncaught exception: ENOENT')
+     expect(report.rendererConsole).toEqual(['dsh-app://app/assets/entry.js:12 client-modules: bundle script plugins/??a/client.js&rev=1 failed to load'])
+-    expect(report.app).toMatchObject({ name: 'Desktop test', version: '1.0.0', platform: process.platform, locale: 'en' })
++    expect(report.app).toMatchObject({ name: 'DeepSeek Harness', version: '1.0.0', platform: process.platform, locale: 'en' })
+     expect(report.time).toBeInstanceOf(Date)
+     host.exited.resolve()
+     await harness.quitCompleted.promise
+diff --git a/apps/desktop/tests/package-target-stages.spec.ts b/apps/desktop/tests/package-target-stages.spec.ts
+index 01b40f4aadf576f3831eb1a40ec93218c4d40923..b4dae5c815846329a005de33674cb164c6ee7a74 100644
+--- a/apps/desktop/tests/package-target-stages.spec.ts
++++ b/apps/desktop/tests/package-target-stages.spec.ts
+@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs'
+ import { resolve } from 'node:path'
+ import { setImmediate } from 'node:timers/promises'
+ import { afterEach, expect, it, vi } from 'vitest'
++import { clientBuildProcessEnvironment, officialClientBuildEnvironment } from '../../../scripts/client-build-environment.ts'
+ import { packageTarget, parseDesktopPackageInvocation } from '../scripts/package-target.ts'
+ import { withMacOSNotarizationProxy } from '../scripts/macos-notarization-proxy.ts'
+ import { packageMacOSArtifacts } from '../scripts/package-macos.ts'
+@@ -481,3 +482,16 @@ it.each([undefined, '7'])('applies file-owned compression only to the final nota
+   expect(dmg?.[3].env.ELECTRON_BUILDER_COMPRESSION_LEVEL).toBe('9')
+   expect(writeFileSync).toHaveBeenCalledOnce()
+ })
++
++it('preserves the product shell title through the official client build environment', async () => {
++  const { run } = supervisor()
++  await packageTarget(parseDesktopPackageInvocation(['mac-arm64', '--unsigned'], 'darwin', 'arm64'), {
++    ...environment, DSH_CLIENT_TITLE: 'AgentKit Studio',
++  }, run)
++  // rc1 selects the local profile build for unsigned macOS targets; both stages share the build environment.
++  const build = run.run.mock.calls.find(call => call[0] === 'run build --profile local')![3].env
++  const official = officialClientBuildEnvironment(process.cwd(), build)
++  const child = clientBuildProcessEnvironment(build, official)
++  expect(child.DSH_CLIENT_TITLE).toBe('DeepSeek Harness')
++  expect(child.DSH_DESKTOP_PRODUCT_NAME).toBe('AgentKit Studio')
++})
+diff --git a/apps/desktop/tsdown.config.ts b/apps/desktop/tsdown.config.ts
+index ddf9c2d6db33e22d7a5922c322b12ff08ff23e0f..f91a6f82bbe05a2c8e9ee6dafd222d5f2daa0e8f 100644
+--- a/apps/desktop/tsdown.config.ts
++++ b/apps/desktop/tsdown.config.ts
+@@ -29,8 +29,11 @@ const clientEnvironment = resolveClientBuildEnvironment(process.env.DSH_CLIENT_V
+ const clientVersion = clientEnvironment.DSH_CLIENT_VERSION
+ if (clientVersion === undefined) throw new Error('desktop build: the client environment carries no DSH_CLIENT_VERSION')
+ 
+-/** Inline the one public build value the Node entry reads; every other variable stays a runtime lookup. */
+-const clientVersionDefine = { 'process.env.DSH_CLIENT_VERSION': JSON.stringify(clientVersion) }
++/** Seal public client identity into the Node entry; credentials remain runtime lookups. */
++const clientBuildDefines = {
++  'process.env.DSH_CLIENT_VERSION': JSON.stringify(clientVersion),
++  'process.env.DSH_DESKTOP_PRODUCT_NAME': JSON.stringify(process.env.DSH_DESKTOP_PRODUCT_NAME?.trim() || 'DeepSeek Harness'),
++}
+ 
+ export default defineConfig([
+   {
+@@ -56,7 +59,7 @@ export default defineConfig([
+   {
+     entry: ['lib/types/main.js'],
+     plugins: [packagedImportsPlugin(mainProcessImports)],
+-    define: clientVersionDefine,
++    define: clientBuildDefines,
+     onSuccess: async () => {
+       await build({
+         configFile: false,

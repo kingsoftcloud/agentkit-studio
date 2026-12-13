@@ -10,6 +10,9 @@ import { createModelService } from '../src/model-service.mjs';
 import { dshModelRoute } from '../src/agent-preset-admission.mjs';
 if (!process.env.AGENTKIT_DSH_ROOT || !process.env.DSH_HOME || !process.env.AGENTKIT_HOME) throw new Error('Specify isolated DSH root and homes');
 const root = resolve(process.env.AGENTKIT_DSH_ROOT);
+// This script embeds runProfile, so argv[1] names Studio's script. Resolve Host
+// capabilities and request identity from the same CLI graph as runProfile.
+process.env.AGENTKIT_DSH_HOST_ENTRY = join(root, 'apps/cli/lib/bin.js');
 const require = createRequire(join(root, 'apps/cli/package.json'));
 const load = name => import(pathToFileURL(require.resolve(`@deepseek-ai/${name}`)).href);
 const { loadLayeredEnv } = await load('dsh-app-boot');
@@ -17,7 +20,9 @@ const { createUserMessage } = await load('dsh-llm');
 const { runProfile } = await import(pathToFileURL(join(root, 'apps/cli/lib/profile-boot.js')).href);
 const studioRequire = createRequire(import.meta.url);
 const { chromium } = studioRequire(studioRequire.resolve('playwright', { paths: [dirname(studioRequire.resolve('@playwright/test/package.json'))] }));
-const models = createModelService({ configuration: createGlobalConfiguration(), credentials: { resolve: async () => null } });
+const models = createModelService({ configuration: createGlobalConfiguration({
+  inheritLegacy: process.env.AGENTKIT_STUDIO_INHERIT_LEGACY_CONFIG !== '0',
+}), credentials: { resolve: async () => null } });
 const profile = await models.profile('');
 const settings = await models.settings();
 const provider = dshModelRoute(settings.modelProfiles?.length ? profile : { ...profile, id: undefined });
@@ -38,8 +43,26 @@ process.stdout.write = (chunk, ...args) => {
   args.find(value => typeof value === 'function')?.(); return true;
 };
 try {
-  running = await runProfile({ profile: process.env.STUDIO_VERIFY_PROFILE || 'studio-refactor', environment: loadLayeredEnv('dsh', root), patchFiles: [], args: ['--no-open', '--port', '0', '--host', '127.0.0.1'] });
+  // A headless runner may have no OS Documents folder. Keep the initial
+  // workspace in this verification's isolated home across Host restarts.
+  const documents = resolve(process.env.DSH_HOME, 'sidebar-proof-documents');
+  const overlay = join(scratch, 'workspace.patch.yml');
+  await mkdir(documents, { recursive: true });
+  await writeFile(overlay, JSON.stringify([{ id: 'workspace-controller', config: { documentsDirectory: documents } }]));
+  running = await runProfile({ profile: process.env.STUDIO_VERIFY_PROFILE || 'studio-refactor', environment: loadLayeredEnv('dsh', root), patchFiles: [overlay], args: ['--no-open', '--port', '0', '--host', '127.0.0.1'] });
   assert.ok(launch, 'official local launch URL');
+  // Earlier headless Team checks can leave sessions without any Workspace.
+  // DSH skips first-use creation when history exists. Register an isolated
+  // directory only in that case and keep the clean-profile flow unchanged.
+  stage = 'workspace-setup';
+  const registry = running.ctx.workspaceRegistry;
+  const path = join(documents, 'sidebar-workspace');
+  await mkdir(path, { recursive: true });
+  if (!registry.list().length && (await running.ctx.sessionPersistence.list()).length) {
+    await running.ctx.workspaceController.create({ path });
+  }
+  const isolated = await registry.resolveByPath(path);
+  if (isolated) report.workspaceTitle = isolated.title;
   stage = 'real-browser-model-sync';
   browser = await chromium.launch({ executablePath: process.env.STUDIO_VERIFY_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
   const page = await browser.newPage();
@@ -55,15 +78,20 @@ try {
   }
   assert.ok(nativeModel, 'real browser must synchronize the configured native model');
   const origin = new URL(launch).origin;
-  const login = await fetch(launch, { redirect: 'manual' });
-  const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+  // Share the browser login so the seed does not register a second DSH device.
   launch = null;
   const call = async (method, payload) => {
-    const response = await fetch(`${origin}/agentkit`, { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' }, body: JSON.stringify({ method, payload, rpcId: method }) });
+    const response = await page.request.post(`${origin}/agentkit`, {
+      headers: { origin }, data: { method, payload, rpcId: method }, maxRedirects: 0,
+    });
     const result = (await response.json()).result;
     if (!result?.ok) throw Object.assign(new Error('Studio operation refused'), { code: result?.error?.code });
     return result.value;
   };
+  stage = 'host-compatibility';
+  const host = await call('host/compatibility', {});
+  assert.equal(host.features['agent-presets'].available, true, 'the running Host must support Agent presets before creating local records');
+  report.dshVersion = host.baseline.actual;
   for (const label of supplement ? ['DELETED'] : ['ALPHA', 'BETA']) {
     stage = `create-${label}`;
     const agentName = `SIDEBAR_${label}_AGENT_${basename(scratch).slice(-6)}`;

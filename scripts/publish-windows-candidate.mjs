@@ -29,8 +29,8 @@ export async function publishWindowsCandidate({ candidate, proof, origin, source
   environment = process.env, fetchImpl = fetch, upload = uploadKs3ReleaseArtifact }) {
   if (!/^[0-9a-f]{40}$/.test(source || '') || !previous) throw Error('Source and previous feed state are required');
   assertReleaseChannel(channel, 'channel');
-  // A prerelease feed on the latest lane leaves every packaged client unable to
-  // check for updates; refuse to publish it before reading or uploading anything.
+  // Historical latest clients reject prereleases; reject that legacy pairing
+  // before reading or uploading anything. Native stable accepts prereleases.
   assertChannelSupportsVersion(channel, version, 'candidate version');
   const root = resolve(candidate), output = join(root, '.publication');
   const metadata = YAML.parse(await readFile(join(root, `${channel}.yml`), 'utf8'));

@@ -29,7 +29,7 @@ function decode(data) {
   return event;
 }
 
-/** Host-only index rebuilt by the maintained projection registry on restore.
+/** Host-only index rebuilt by SessionData on restore.
  * Full canonical values live once in the Session log, encoded losslessly as
  * a string because DSH's JSON envelope intentionally rejects negative zero. */
 export function a2aSessionProjection() {
@@ -63,17 +63,20 @@ export function a2aSessionProjection() {
 }
 
 export function createStudioA2aSessionSink({ ctx } = {}) {
-  let registration, registeredProjections, closed = false;
+  let registration, registeredData, closed = false;
   const lifetime = new AbortController();
   const chains = new Map();
   function services() {
     invariant(!closed, 'A2A_SESSION_SINK_CLOSED');
-    const sessions = ctx.get('sessions'), projections = ctx.get('sessionProjections');
+    const sessions = ctx.get('sessions'), data = ctx.get('sessionData');
     invariant(typeof sessions?.get === 'function' && typeof sessions.flush === 'function'
-      && typeof projections?.stateOf === 'function' && typeof projections.register === 'function', 'A2A_SESSION_SERVICES_UNAVAILABLE');
-    if (!registration) { registration = projections.register(a2aSessionProjection()); registeredProjections = serviceIdentity(projections); }
-    invariant(serviceIdentity(projections) === registeredProjections, 'A2A_SESSION_SERVICES_CHANGED');
-    return { sessions, projections };
+      && typeof data?.register === 'function', 'A2A_SESSION_SERVICES_UNAVAILABLE');
+    if (!registration) {
+      registration = data.register(a2aSessionProjection());
+      registeredData = serviceIdentity(data);
+    }
+    invariant(serviceIdentity(data) === registeredData, 'A2A_SESSION_SERVICES_CHANGED');
+    return { sessions, registration };
   }
   return Object.freeze({
     forPreset({ agentId, agentRevision = 1, buildId = null, scopedPresetId }) {
@@ -99,17 +102,21 @@ export function createStudioA2aSessionSink({ ctx } = {}) {
             decode(data); return data;
           });
           const work = async () => {
-            signal.throwIfAborted(); const { sessions, projections } = services(), session = sessions.get(destinationSessionId);
+            signal.throwIfAborted();
+            const { sessions, registration: ready } = services();
+            // Pin the live destination before yielding to the registration handoff.
+            const session = sessions.get(destinationSessionId);
+            const observations = await ready;
             const guard = () => {
               signal.throwIfAborted(); invariant(!closed && serviceIdentity(sessions) === serviceIdentity(ctx.get('sessions'))
-                && serviceIdentity(projections) === serviceIdentity(ctx.get('sessionProjections'))
+                && registeredData === serviceIdentity(ctx.get('sessionData'))
                 && session && sessions.get(destinationSessionId) === session && String(session.id) === destinationSessionId,
               'A2A_SESSION_UNAVAILABLE');
-              invariant(projections.stateOf(session, 'agentPreset') === preset, 'A2A_SESSION_PRESET_CHANGED');
+              invariant(ctx.get('agentPresets')?.presetForSession?.(session) === preset, 'A2A_SESSION_PRESET_CHANGED');
             };
             guard();
             const state = () => {
-              const value = projections.stateOf(session, A2A_SESSION_PROJECTION);
+              const value = observations.stateOf(session);
               invariant(value, 'A2A_SESSION_PROJECTION_UNAVAILABLE'); return value;
             };
             let last;
@@ -136,6 +143,6 @@ export function createStudioA2aSessionSink({ ctx } = {}) {
         },
       });
     },
-    async close() { closed = true; lifetime.abort(); await Promise.allSettled(chains.values()); registration?.(); },
+    async close() { closed = true; lifetime.abort(); await Promise.allSettled(chains.values()); await registration?.(); },
   });
 }

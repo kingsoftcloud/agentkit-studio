@@ -1,0 +1,203 @@
+diff --git a/apps/desktop/README.i18n.yaml b/apps/desktop/README.i18n.yaml
+index 4cc5304a63443266551a5644883ea8a4b65ca6f1..91ae6db8b9575aa12ed31bf76670e3ad8fa1c8f6 100644
+--- a/apps/desktop/README.i18n.yaml
++++ b/apps/desktop/README.i18n.yaml
+@@ -33,11 +33,11 @@
+   en: 372297005b57a08b
+   zh: 074a635ac17e4362
+ /deepseek-harness-desktop/installation-ownership:
+-  en: b9eff63ca25bb96d
+-  zh: 50feb6af9cb8c54d
++  en: c31447287e598924
++  zh: b7ba86ea9f7878f3
+ /deepseek-harness-desktop/installation-ownership/runtime-and-plugin-activation:
+-  en: 4951cd3ee659eb33
+-  zh: 96bdd6358dad587a
++  en: e5f04ad6babb45f7
++  zh: 108d0b143eb5970d
+ /deepseek-harness-desktop/installation-ownership/host-environment:
+   en: 98cf848762482d48
+   zh: 74f9100a39ec8c2f
+diff --git a/apps/desktop/README.md b/apps/desktop/README.md
+index 1efdb13b6950e55d43b1b04322bdf958d0367783..0f54ffdcad470826eee68b466f68d837607d43c9 100644
+--- a/apps/desktop/README.md
++++ b/apps/desktop/README.md
+@@ -159,7 +159,7 @@ Only the main application window enables `<webview>`. Guest attachment must matc
+ 
+ The `dsh-app://shell/` origin serves packaged update documents, scripts, and styles without contacting the Host. Static requests retain GET/HEAD, path-containment, and MIME handling; each update document keeps its isolated preload and owned-window IPC checks.
+ 
+-The product UI retains Web actions, including "Open In..." through the shared authenticated HTTP routes. Desktop uses Web's automatic directory-picker selection and initializes new profiles with the shared Web template's bundles.
++The product UI retains Web actions, including "Open In..." through the shared authenticated HTTP routes. Desktop uses Web's automatic directory-picker selection and initializes new profiles with the packaged runtime's bundle defaults, including the shared Web template.
+ 
+ Update copy preserves the complete version, including prerelease suffixes, without adding v or V. When no update is available, the dialog title reports the result and the body shows the current version.
+ 
+@@ -176,7 +176,7 @@ On macOS the custom menu retains Electron's standard Window menu and application
+ The signed `resources/app.asar/dsh/desktop-runtime.json` binds the shell version, Electron's Node version, platform, architecture, shared package versions, and final file inventory. Startup reads the metadata and checks shared package records. Release schema, shell version, target compatibility, and file integrity are verified during packaging. Reintroducing startup release comparisons requires a concrete installation failure that packaging validation and actual Host diagnostics cannot adequately explain. Core packages are never copied into profile storage or installed by pnpm at first launch.
+ 
+ 1. The main window loads the shared Web loading page offscreen from packaged static assets before profile preparation or backend startup. Shared profile initialization creates missing manifest, empty user patch, and pnpm workspace files without overwriting existing files.
+-2. Before Host startup, Desktop validates the runtime descriptor and prepares the profile without modifying installed packages, declarations, or the lockfile; it removes only the `.dsh-module-fallback` projections earlier link-backend launches wrote, and startup never runs pnpm. Packages inside the profile keep native precedence, and installation package names resolve through the runtime resolution ([lookup order](../../.agents/notes/implemented/architecture/2026-09-19-profile-resolution-lookup-order.md); [cleanup removal](../../.agents/notes/implemented/simplification/2026-09-19-remove-desktop-profile-core-cleanup.md)).
++2. Before Host startup, Desktop validates the runtime descriptor and prepares the profile without modifying installed packages, dependency declarations, or the lockfile. Newly shipped product bundles are added to the activation list once; `desktop-product-bundles.json` remembers observed defaults so later user or recovery deactivation persists. Invalid activation history stops startup. Desktop removes only the `.dsh-module-fallback` projections earlier link-backend launches wrote, and startup never runs pnpm. Packages inside the profile keep native precedence, and installation package names resolve through the runtime resolution ([lookup order](../../.agents/notes/implemented/architecture/2026-09-19-profile-resolution-lookup-order.md); [cleanup removal](../../.agents/notes/implemented/simplification/2026-09-19-remove-desktop-profile-core-cleanup.md)).
+ 3. Changes to Electron's Node version, platform, or architecture preserve installed plugins. Native incompatibilities surface during loading and can be repaired through pnpm.
+ 4. The main application’s Plugins page uses the shared [plugin manager](../../packages/boot/plugin-manager/README.md) against the Desktop profile. Package operations use bundled pnpm with normal user and profile configuration.
+ 5. The shared manager owns installation errors, activation, and restart requirements. Native recovery can disable third-party bundles even when the Host cannot start.
+diff --git a/apps/desktop/README.zh.md b/apps/desktop/README.zh.md
+index 1c910da4b8ad27fd5357c05bb51a2e8322cbbaa1..6cc2dbb8216a2fc96c927d121f335f2b46cad021 100644
+--- a/apps/desktop/README.zh.md
++++ b/apps/desktop/README.zh.md
+@@ -159,7 +159,7 @@ Electron 拥有 `$DSH_HOME/profiles/desktop`。其 `dependencies` 包含 pnpm 
+ 
+ `dsh-app://shell/` 无需联系 Host 即可提供打包的更新文档、脚本和样式。静态请求保留 GET/HEAD、路径范围和 MIME 处理；每个更新文档继续使用隔离 preload 和所属窗口的 IPC 校验。
+ 
+-产品 UI 保留 Web 操作，包括通过共享认证 HTTP 路由执行的“打开方式…”。Desktop 使用 Web 的自动目录选择机制，并以共享 Web 模板的 bundle 列表初始化新 profile。
++产品 UI 保留 Web 操作，包括通过共享认证 HTTP 路由执行的“打开方式…”。Desktop 使用 Web 的自动目录选择机制，并以打包运行时的默认 bundle 列表初始化新 profile，其中包含共享 Web 模板。
+ 
+ 升级文案完整展示版本号（包括预发布后缀），不额外添加 v 或 V。无可用更新时，弹窗标题显示检查结果，正文显示当前版本。
+ 
+@@ -176,7 +176,7 @@ macOS 上自定义菜单保留 Electron 的标准 Window 菜单及应用隐藏
+ 签名资源中的 `resources/app.asar/dsh/desktop-runtime.json` 绑定 shell 版本、Electron 的 Node 版本、平台、架构、共享包版本和最终文件清单。启动读取元数据，并检查共享包记录。发布 schema、shell 版本、目标兼容性和文件完整性在打包时验证。只有出现打包校验与实际 Host 诊断无法充分解释的具体安装故障，才重新引入启动时的发布信息比较。首次启动不会把核心包复制到 profile 存储或通过 pnpm 安装核心包。
+ 
+ 1. 主窗口在 profile 准备或后端启动前，从打包静态资源于屏幕外加载共享 Web 加载页。共享 profile 初始化创建缺失的 manifest、空用户 patch 与 pnpm workspace 文件，不覆盖现有文件。
+-2. 启动 Host 前，Desktop 校验运行时描述符并准备 profile，不改动已安装的包、依赖声明与锁文件；只删除早期 Link 后端启动写下的 `.dsh-module-fallback` 投影，启动从不运行 pnpm。profile 内的包保持原生优先级，本体包名通过 runtime resolution 解析（[查找顺序](../../.agents/notes/implemented/architecture/2026-09-19-profile-resolution-lookup-order.zh.md)；[清理移除](../../.agents/notes/implemented/simplification/2026-09-19-remove-desktop-profile-core-cleanup.zh.md)）。
++2. 启动 Host 前，Desktop 校验运行时描述符并准备 profile，不改动已安装的包、依赖声明与锁文件。新随包提供的产品 bundle 只加入激活列表一次；`desktop-product-bundles.json` 记录已见过的默认项，后续用户或恢复操作的禁用选择会保留。激活历史无效时停止启动。Desktop 只删除早期 Link 后端启动写下的 `.dsh-module-fallback` 投影，启动从不运行 pnpm。profile 内的包保持原生优先级，本体包名通过 runtime resolution 解析（[查找顺序](../../.agents/notes/implemented/architecture/2026-09-19-profile-resolution-lookup-order.zh.md)；[清理移除](../../.agents/notes/implemented/simplification/2026-09-19-remove-desktop-profile-core-cleanup.zh.md)）。
+ 3. Electron 的 Node 版本、平台或架构变化时保留已安装插件。原生兼容性问题在加载时报错，可通过 pnpm 修复。
+ 4. 主应用的“插件”页面通过共享[插件管理器](../../packages/boot/plugin-manager/README.zh.md)操作 Desktop profile。包操作使用内置 pnpm 及正常的用户和 profile 配置。
+ 5. 共享管理器负责安装错误、激活和重启要求。即使 Host 无法启动，原生恢复仍可禁用第三方 bundle。
+diff --git a/apps/desktop/src/project-manager.ts b/apps/desktop/src/project-manager.ts
+index 199babd6e9babfca48b973e26c4bd9797da681fd..7e9088b56bdb76a04251542763d0f3d6d5484d6a 100644
+--- a/apps/desktop/src/project-manager.ts
++++ b/apps/desktop/src/project-manager.ts
+@@ -176,18 +176,46 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
+   writeFileSync(join(projectDir, 'pnpm-workspace.yaml'), workspaceFile(), { mode: 0o600 })
+ }
+ 
+-/** Initialize the desktop profile and retain its private bundle in existing compositions. */
+-export function createPluginProfile(projectDir: string, defaults: readonly string[] = DESKTOP_BUNDLES): void {
+-  initProfile(projectDir, [...defaults])
++function ensureDesktopHost(projectDir: string): void {
+   const manifest = readProfileManifest('dsh', projectDir)
+-  const bundles = manifest.dsh?.profile?.bundles ?? []
+-  if (bundles.includes(DESKTOP_HOST_PACKAGE)) return
+-  const hostIndex = bundles.findLastIndex(name => WEB_PROFILE.bundles.includes(name)) + 1
++  const selected = manifest.dsh?.profile?.bundles ?? []
++  if (selected.includes(DESKTOP_HOST_PACKAGE)) return
++  const hostIndex = selected.findLastIndex(name => WEB_PROFILE.bundles.includes(name)) + 1
+   writeProfileBundles(projectDir, manifest, [
+-    ...bundles.slice(0, hostIndex), DESKTOP_HOST_PACKAGE, ...bundles.slice(hostIndex),
++    ...selected.slice(0, hostIndex), DESKTOP_HOST_PACKAGE, ...selected.slice(hostIndex),
+   ])
+ }
+ 
++/**
++ * Initialize profile files and add newly shipped product bundles once, without installing packages.
++ * Later deactivation, including native recovery, survives subsequent launches.
++ * @param projectDir - Desktop-owned external plugin profile directory.
++ * @param bundles - Default bundle list from the packaged runtime.
++ */
++export function createPluginProfile(projectDir: string, bundles: readonly string[] = DESKTOP_BUNDLES): void {
++  initProfile(projectDir, [...bundles])
++  ensureDesktopHost(projectDir)
++  const products = bundles.filter(name => !DESKTOP_BUNDLES.includes(name))
++  if (products.length === 0) return
++  const historyPath = join(projectDir, 'desktop-product-bundles.json')
++  const history: unknown = existsSync(historyPath) ? JSON.parse(readFileSync(historyPath, 'utf8')) : []
++  if (!Array.isArray(history) || history.some(name => typeof name !== 'string' || name.trim() === '')) {
++    throw new Error('desktop project: invalid product bundle activation history')
++  }
++  const added = products.filter(name => !history.includes(name))
++  if (added.length === 0) return
++  const manifest = readProfileManifest('dsh', projectDir)
++  const current = manifest.dsh?.profile?.bundles ?? []
++  if (!Array.isArray(current) || current.some(name => typeof name !== 'string' || name.trim() === '')) {
++    throw new Error('desktop project: invalid profile bundle list')
++  }
++  const missing = added.filter(name => !current.includes(name))
++  if (missing.length > 0) writeProfileBundles(projectDir, manifest, [...current, ...missing])
++  // Persist after the manifest so an interrupted launch can retry the addition.
++  // Remember observed defaults even when recovery later disables the bundle.
++  writeJson(historyPath, [...new Set([...(history as string[]), ...products])])
++}
++
+ /** Product defaults travel with the sealed runtime, never with launch-time environment. */
+ export function readRuntimeProfileBundles(runtimeDir: string): string[] {
+   const manifestPath = join(runtimeDir, 'package.json')
+diff --git a/apps/desktop/tests/project-manager.spec.ts b/apps/desktop/tests/project-manager.spec.ts
+index de7c0cae1510297fee2c9f2d6a496831f90383bd..9b0ba8341576e2ccc4951838daf4cf2e955dc860 100644
+--- a/apps/desktop/tests/project-manager.spec.ts
++++ b/apps/desktop/tests/project-manager.spec.ts
+@@ -43,13 +43,56 @@ afterEach(() => {
+ })
+ 
+ describe('desktop external plugin profile', () => {
++  it('adds packaged product bundles to an existing desktop profile while preserving plugin settings', async () => {
++    const { manager } = setup()
++    await manager.applyRelease()
++    seedPlugin(manager)
++    writeFileSync(join(manager.paths.profile, 'cordis.patch.yml'), '# user settings\n[]\n')
++    writeFileSync(join(manager.paths.profile, 'pnpm-lock.yaml'), 'user lockfile')
++    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio'] } } }))
++    await manager.applyRelease()
++    const manifest = readProfileManifest('dsh', manager.paths.profile)
++    expect(manifest.dsh?.profile?.bundles).toContain('@kingsoftcloud/agentkit-studio')
++    expect(manifest.dsh?.profile?.bundles).toContain('plugin')
++    expect(manifest.dependencies?.plugin).toBe('1.0.0')
++    expect(readFileSync(join(manager.paths.profile, 'cordis.patch.yml'), 'utf8')).toBe('# user settings\n[]\n')
++    expect(readFileSync(join(manager.paths.profile, 'pnpm-lock.yaml'), 'utf8')).toBe('user lockfile')
++    await manager.applyRelease()
++    expect(JSON.parse(readFileSync(join(manager.paths.profile, 'package.json'), 'utf8'))).toEqual(manifest)
++  })
++
++  it('does not re-enable a product bundle disabled by the user or recovery', async () => {
++    const { manager } = setup()
++    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio'] } } }))
++    await manager.applyRelease()
++    await manager.disableAllPlugins()
++    await manager.applyRelease()
++    expect(readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles).not.toContain('@kingsoftcloud/agentkit-studio')
++    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['@kingsoftcloud/agentkit-studio', 'new-product-bundle'] } } }))
++    await manager.applyRelease()
++    const bundles = readProfileManifest('dsh', manager.paths.profile).dsh?.profile?.bundles
++    expect(bundles).toContain('new-product-bundle')
++    expect(bundles).not.toContain('@kingsoftcloud/agentkit-studio')
++  })
++
++  it('rejects malformed product activation history without changing the profile', async () => {
++    const { manager } = setup()
++    await manager.applyRelease()
++    const manifestPath = join(manager.paths.profile, 'package.json')
++    const before = readFileSync(manifestPath, 'utf8')
++    writeFileSync(join(manager.paths.profile, 'desktop-product-bundles.json'), '{broken')
++    writeFileSync(join(manager.runtime.dsh, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['product'] } } }))
++    await expect(manager.applyRelease()).rejects.toThrow()
++    expect(readFileSync(manifestPath, 'utf8')).toBe(before)
++  })
++
+   it('uses packaged product bundles for a clean profile without relying on launch environment', async () => {
+     const { manager } = setup()
+     const manifestPath = join(manager.runtime.dsh, 'package.json')
+     writeFileSync(manifestPath, JSON.stringify({ type: 'module', dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@kingsoftcloud/agentkit-studio'] } } }))
+     await manager.applyRelease()
+-    const manifest = JSON.parse(readFileSync(join(manager.paths.profile, 'package.json'), 'utf8'))
+-    expect(manifest.dsh.profile.bundles).toContain('@kingsoftcloud/agentkit-studio')
++    const manifest = readProfileManifest('dsh', manager.paths.profile)
++    expect(manifest.dsh?.profile?.bundles).toContain('@kingsoftcloud/agentkit-studio')
+   })
+   it('preserves installed packages, profile state, and the lockfile when preparing a launch', async () => {
+     const { manager } = setup()
+@@ -123,13 +166,13 @@ describe('desktop external plugin profile', () => {
+     expect(backupPath).toBe(join(manager.paths.profile, backups[0]!))
+     expect(readFileSync(join(manager.paths.profile, backups[0]!), 'utf8')).toBe(': broken')
+     expect(existsSync(join(manager.paths.profile, 'node_modules/plugin/package.json'))).toBe(true)
+-    const manifest = JSON.parse(readFileSync(join(manager.paths.profile, 'package.json'), 'utf8')) as {
++    const manifest = readProfileManifest('dsh', manager.paths.profile) as {
+       dependencies: Record<string, string>
+       dsh: { profile: { bundles: string[] } }
+     }
+-    expect(manifest.dependencies.plugin).toBe('1.0.0')
+-    expect(manifest.dsh.profile.bundles).not.toContain('plugin')
+-    expect(manifest.dsh.profile.bundles).toContain('@deepseek-ai/dsh-web-app')
++    expect(manifest.dependencies?.plugin).toBe('1.0.0')
++    expect(manifest.dsh?.profile?.bundles).not.toContain('plugin')
++    expect(manifest.dsh?.profile?.bundles).toContain('@deepseek-ai/dsh-web-app')
+     await manager.applyRelease()
+     expect(readFileSync(patch, 'utf8')).toContain('[]')
+   })

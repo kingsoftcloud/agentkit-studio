@@ -147,8 +147,19 @@ test('remote approval rejection separately authorizes original CancelTask, never
 });
 
 test('original deadline expires an uncooperative question without sending or cancelling', async t => {
-  const f = await setup(t, { timeout: 1 }); const deadline = f.record().deadlineAt;
-  const command = await f.wait(host(() => new Promise(() => {}), () => assert.fail('expired question cannot authorize a send')));
+  // Advance time only after dispatch, keeping the question deadline inside the run lease.
+  const f = await setup(t, { timeout: 15 });
+  const deadline = f.record().deadlineAt;
+  assert.equal(f.record().projection.state, 'input_required');
+  let now = deadline - 100, presentations = 0;
+  t.mock.method(Date, 'now', () => now);
+  const command = await f.wait(host(({ wait }) => {
+    assert.equal(wait.deadlineAt, deadline);
+    presentations++;
+    now = deadline;
+    return new Promise(() => {});
+  }, () => assert.fail('expired question cannot authorize a send')), AbortSignal.timeout(6000));
+  assert.equal(presentations, 1);
   assert.equal(f.record().deadlineAt, deadline); assert.equal(f.record().managed.questionOutcome.errorCode, 'A2A_OVERALL_TIMEOUT');
   assert.equal(f.calls.filter(call => call.wireMethod === 'SendMessage').length, 1);
   assert.equal(f.calls.filter(call => call.wireMethod === 'CancelTask').length, 0);

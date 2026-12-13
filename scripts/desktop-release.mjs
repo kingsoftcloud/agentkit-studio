@@ -8,7 +8,7 @@ import YAML from 'yaml'
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs'
 import { publishedDesktopMetadata, studioDesktopPublication, assertPublishedBundleVersion, packagedBundleVersion } from '../src/desktop-release-metadata.mjs'
 import { desktopReleaseUploads } from '../src/desktop-release-uploads.mjs'
-import { assertChannelSupportsVersion, assertReleaseChannel, channelMetadataFilename, COMPATIBILITY_RELEASE_CHANNELS, isNativeReleaseChannel, parseReleaseChannelList, RELEASE_CHANNELS } from '../src/desktop-release-channels.mjs'
+import { assertChannelSupportsVersion, assertReleaseChannel, channelMetadataFilename, COMPATIBILITY_RELEASE_CHANNELS, isNativeReleaseChannel, NATIVE_RELEASE_CHANNELS, parseReleaseChannelList, RELEASE_CHANNELS } from '../src/desktop-release-channels.mjs'
 import { assertFeedLayout, compatMirrorEvidence, compatMirrorIsCurrent, compatMirrorPlan, compatMirrorUploads, feedObjectKey, FEED_LAYOUTS, parseFeedLayoutList, verifyMirroredFeed } from '../src/desktop-release-feed.mjs'
 
 const STUDIO_ROOT = resolve(new URL('..', import.meta.url).pathname)
@@ -56,8 +56,8 @@ async function readCandidate(directory, selectedChannel) {
   const release = JSON.parse(await readFile(releasePath, 'utf8'))
   if (!metadata || typeof metadata !== 'object' || typeof metadata.version !== 'string') throw new Error('candidate metadata is invalid')
   if (release.version !== metadata.version || release.target !== TARGET) throw new Error('candidate release record does not match metadata')
-  // DSH 0.2.2-rc.1 writes the sealed channel into the release record. A candidate
-  // built for another channel must not be relabeled by the publication command.
+  // The release record identifies the feed selected while packaging. Preserve
+  // that publication identity; it is separate from the runtime settings choice.
   if (release.channel !== undefined && release.channel !== selectedChannel) {
     throw new Error(`candidate release record was packaged for channel ${String(release.channel)}, not ${selectedChannel}`)
   }
@@ -203,8 +203,8 @@ async function mirrorCompatFeeds({ version, sourceChannel, sourceFeed, feedOrigi
 }
 
 async function publish({ candidate, feedOrigin, selectedChannel, expectedPreviousVersion, layout, storageOrigin, mode, compatibilityOrigin, compatEnabled, compatChannels, compatLayouts }) {
-  // Fail before uploading anything: a prerelease feed on `latest` makes every
-  // packaged client throw and stop checking for updates.
+  // Fail before uploading anything: historical latest clients reject
+  // prereleases; all native channels and the preview mirror accept them.
   assertChannelSupportsVersion(selectedChannel, candidate.metadata.version, 'candidate version')
   const credentialsFor = selectedOrigin => resolveKs3OriginCredentials(process.env, selectedOrigin)
   const output = join(candidate.root, '.desktop-release')
@@ -315,7 +315,7 @@ else {
     const feedOrigin = origin(values.origin, values['allow-loopback'] === true)
     const selectedChannel = channel(values.channel)
     if (!isNativeReleaseChannel(selectedChannel)) {
-      console.warn(`desktop release: ${selectedChannel} is a legacy channel; DSH 0.2.2-rc.1 only accepts nightly or latest in a packaged manifest`)
+      console.warn(`desktop release: ${selectedChannel} is a legacy feed channel; native runtime channels are ${NATIVE_RELEASE_CHANNELS.join(', ')}`)
     }
     const layout = values.layout || 'studio', mode = values['update-mode'] || 'incremental'
     if (!['legacy', 'studio'].includes(layout) || !['incremental', 'full'].includes(mode) || layout === 'legacy' && mode !== 'incremental') throw new Error('unsupported publication layout or update mode')

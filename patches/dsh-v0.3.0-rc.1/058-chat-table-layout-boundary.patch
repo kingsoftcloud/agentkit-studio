@@ -1,0 +1,65 @@
+diff --git a/packages/client/ui-chat/src/client/chat/AssistantMarkdown.module.css b/packages/client/ui-chat/src/client/chat/AssistantMarkdown.module.css
+index 284b26e2f88b386f2337f00ee5858cee15d8f7b0..7dd7a21a3dc224dec261e9b04f442d16bdb9a129 100644
+--- a/packages/client/ui-chat/src/client/chat/AssistantMarkdown.module.css
++++ b/packages/client/ui-chat/src/client/chat/AssistantMarkdown.module.css
+@@ -31,6 +31,10 @@
+ /* Replies override MarkdownText's hover reveal and its resting padding so
+    native scrolling stays available without changing table height on hover. */
+ .body > :where(:not(.reasoning)) :global(.md-table-wide) {
++  /* Give wide tables the free space to the right of the centered message column. */
++  --dsh-table-spare: max(0px, calc((100cqw - var(--dsh-chat-content-width)) / 2));
++  width: calc(100% + var(--dsh-table-spare));
++  max-width: none;
+   overflow-x: auto;
+   padding-bottom: 0;
+ }
+@@ -38,6 +42,8 @@
+ /* Auto sizing preserves the natural width of short tables and wraps long
+    cells before their minimum widths require horizontal scrolling. */
+ .body > :where(:not(.reasoning)) :global(.md-table-wide) > table {
++  position: relative;
++  z-index: 1;
+   width: auto;
+   max-width: none;
+ }
+diff --git a/packages/client/ui-chat/src/client/chat/ChatView.module.css b/packages/client/ui-chat/src/client/chat/ChatView.module.css
+index 9999911599a613a07d79d9bb894a0f2d152fa622..16a6ae7317d1a9ef2b24b8b720251ecd0ae9a4a6 100644
+--- a/packages/client/ui-chat/src/client/chat/ChatView.module.css
++++ b/packages/client/ui-chat/src/client/chat/ChatView.module.css
+@@ -29,6 +29,7 @@
+ }
+ 
+ .scroll {
++  container-type: inline-size;
+   flex: 1 1 auto;
+   min-height: 0;
+   /* Never expose horizontal scrollable overflow: the absolutely positioned
+diff --git a/packages/client/ui-chat/src/client/chat/ChatView.tsx b/packages/client/ui-chat/src/client/chat/ChatView.tsx
+index 992726453ae887e0b6f31a7c395c14d182ef92ba..652d57711ecf8535c5a1b4ed2c8c457e289e9fac 100644
+--- a/packages/client/ui-chat/src/client/chat/ChatView.tsx
++++ b/packages/client/ui-chat/src/client/chat/ChatView.tsx
+@@ -256,7 +256,7 @@ export function ChatView({
+       <ChatAside renderSlot={renderSlot} />
+       <div className={css.root} data-chat-following-tail={scroll.followingTail ? '' : undefined}
+         data-conversation-overscroll="none" data-conversation-scroll-anchor={scroll.followingTail ? 'none' : undefined}>
+-        <div ref={listRef} className={css.scroll} tabIndex={-1}>
++        <div ref={listRef} className={css.scroll} tabIndex={-1} data-markdown-table-layout-root="true">
+           <div ref={scroll.columnRef} className={css.column} data-chat-flow=""
+             data-chat-motion={deferCompletedTurns && scroll.initialized
+               && (running || motionTail || pendingInputs.length > 0) ? '' : undefined}>
+diff --git a/packages/client/ui-chat/tests/chat-scroll-overflow.client.spec.ts b/packages/client/ui-chat/tests/chat-scroll-overflow.client.spec.ts
+index 7056b609def12e4c5eb7e1d43535264772b6033c..3dd618796ba7fdf0486e7e9e607278fe0526c9b1 100644
+--- a/packages/client/ui-chat/tests/chat-scroll-overflow.client.spec.ts
++++ b/packages/client/ui-chat/tests/chat-scroll-overflow.client.spec.ts
+@@ -21,4 +21,11 @@ describe('Transcript scroll overflow', () => {
+     expect(rule(css, '.scroll')).toMatch(/overflow-x:\s*clip/)
+     expect(rule(css, '.scroll:is(:global([data-conversation-scroll]) *)')).toMatch(/overflow-x:\s*clip/)
+   })
++
++  it('marks the Chat-owned inline-size viewport used by wide markdown tables', () => {
++    expect(read('ChatView.tsx')).toContain('ref={listRef} className={css.scroll} tabIndex={-1} data-markdown-table-layout-root="true"')
++    expect(rule(read('ChatView.module.css'), '.scroll')).toMatch(/container-type:\s*inline-size/)
++    expect(read('AssistantMarkdown.module.css')).toMatch(/calc\(\(100cqw - var\(--dsh-chat-content-width\)\) \/ 2\)/)
++  })
++
+ })

@@ -7,7 +7,7 @@ import { registerControlPlaneRoutes } from '../src/host/routes/http.mjs';
 async function harness(t, options = {}) {
   const routes = new Map(), releases = [], calls = [];
   const webCtx = {
-    connection: { admit: options.admit || (() => ({})) },
+    connection: { admit: options.admit || (() => ({ peer: { principal: { kind: 'owner' } } })) },
     webServer: { register: spec => { routes.set(spec.path, spec.handler); return () => routes.delete(spec.path); } },
     effect: setup => releases.push(setup()),
   };
@@ -103,6 +103,21 @@ test('StarOrigin Harness management dispatches for owners only and hides workspa
   for (const operation of ['status', 'install', 'enable', 'bind', 'unbind'])
     assert.equal((await send(owner, 'star-harness/' + operation, {})).ok, true);
   assert.equal(owner.calls.length, 5);
+});
+
+test('cloud session controls do not lend the Studio owner credential to a non-owner peer', async t => {
+  const member = await harness(t, { admit: () => ({ peer: { principal: { kind: 'member' } } }) });
+  const owner = await harness(t, { admit: () => ({ peer: { principal: { kind: 'owner' } } }) });
+  const send = async (host, method, payload = {}) =>
+    (await (await host.request('/agentkit', JSON.stringify({ method, payload, rpcId: 'cloud' }))).json()).result;
+  for (const method of ['agents/cloud-sessions', 'agents/cloud-session', 'agents/cloud-session-send', 'agents/cloud-session-cancel', 'agents/cloud-session-approval', 'agents/conversation-surface']) {
+    assert.equal((await send(member, method)).error.code, 'CLOUD_SESSION_OWNER_REQUIRED');
+    assert.equal((await send(owner, method)).ok, true);
+  }
+  assert.equal((await send(member, 'server/action', { action: 'RunAgent' })).error.code, 'CLOUD_SESSION_OWNER_REQUIRED');
+  assert.equal((await member.request('/agentkit/cloud-conversation', '{}')).status, 403);
+  assert.equal(member.calls.length, 0);
+  assert.equal(owner.calls.length, 6);
 });
 
 for (const reason of ['disconnect', 'scope-unload']) {

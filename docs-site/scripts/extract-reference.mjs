@@ -3926,8 +3926,8 @@ const MAKE_TARGET_DOC = {
   ],
   "verify-desktop-update": ["验证桌面更新", "Verify desktop update"],
   "verify-desktop-differential": [
-    "差分验证桌面产物",
-    "Differentially verify desktop artifacts",
+    "用本地更新源验证版本选择和差分下载",
+    "Check version selection and differential downloads using local feeds",
   ],
   "verify-desktop-artifact": ["验证桌面安装包", "Verify the desktop installer"],
   "verify-dsh-sdk": ["验证 DSH SDK 契约", "Verify the DSH SDK contract"],

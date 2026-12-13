@@ -1,30 +1,35 @@
 ---
 title: 桌面更新通道
-description: 4 个通道 × 2 个 feed 目标 × 2 种布局：更新怎么发、为什么默认 nightly、兼容车道做什么。
+description: 了解三个原生更新通道、两个历史通道，以及如何保留已安装用户的更新选择。
 ---
 
-**一次发布不是一个文件，是 8 个 feed 键的矩阵。** 客户端只认自己 `app-update.yml` 里封死的通道，改不了——所以每次发布都要同时维护多条车道。
+Studio 安装包会写入更新源和默认通道。0.3.0-rc.1 首次启动和未选择过通道的升级安装沿用安装包通道，普通发布使用 `nightly`。在桌面设置显式选择过通道后，重启与升级继续使用用户所选通道。历史客户端按其已安装版本的 feed 规则更新。
 
-## 通道（4 个）
+在 **设置 → 通用设置 → 更新渠道** 中，可以直接选择正式版（`stable`）或开发版（`develop`）。首次主动切换到每日构建（`nightly`）时，连续点击五次 **当前版本** 并确认风险。即使安装包默认使用 `nightly`，也需要完成确认才能保存这项选择。已解锁后切换到其他通道会保留解锁资格。
+
+显式保存但未解锁的 `nightly` 配置按 `stable` 处理。旧版无版本号的设置文件也会将已有的 `nightly` 选择迁移到 `stable`。如果没有保存过任何通道，Studio 会继续使用安装包的默认值。
+
+## 通道（5 个）
 
 | 通道 | 类型 | 接受预发布版本 | 默认 | 说明 |
 | --- | --- | --- | --- | --- |
-| `nightly` | 原生 | ✅ | **是** | 产品默认车道，`allowPrerelease = true` |
-| `latest` | 原生 | ❌ | — | GA 车道，只接三段式正式版本 |
-| `preview` | 兼容 | ✅ | — | 历史车道，每次发布自动镜像 |
-| `stable` | 兼容 | ❌ | — | 历史车道，与 `latest` 同比较规则 |
+| `nightly` | 原生 | ✅ | **是** | 产品默认车道 |
+| `stable` | 原生 | ✅ | — | 可直接选择的正式版通道 |
+| `develop` | 原生 | ✅ | — | 可直接选择的开发版通道，需要单独发布更新 |
+| `latest` | 历史 | ❌ | — | 历史稳定车道，只接三段式正式版本 |
+| `preview` | 兼容镜像 | ✅ | — | 历史 nightly 客户端的兼容车道，每次发布自动镜像 |
 
-源码：`src/desktop-release-channels.mjs:20-26,59`。
+源码：`src/desktop-release-channels.mjs:15-52`。
 
 ### 为什么默认是 nightly
 
 | 事实 | 后果 |
 | --- | --- |
-| 固定的 DSH 版本带 `-rc.N` 后缀 | 桌面版本 `<DSH 版本>.<日期>.<序号>` 继承了这个后缀 |
-| 每个 Studio 构建因此都是预发布版本 | `latest` / `stable` 会拒绝 |
-| DSH 更新协调器 `allowPrerelease = channel === 'nightly'` | 只有 `nightly` 接受预发布 |
+| 当前 DSH 基线是预发布版本 | 桌面版本 `<dsh-version>.<YYYYMMDD>.<ordinal>` 继承了这个后缀 |
+| 当前每个 Studio 构建因此都是预发布版本 | 三个原生通道都接受，历史 `latest` 会拒绝 |
+| 日常发布和安装默认使用 `nightly` | 历史 `preview` 安装可从镜像更新，新安装从 `nightly` 继续接收后续版本 |
 
-源码：`src/desktop-release-channels.mjs:10-16,51-58`。
+源码：`src/desktop-release-channels.mjs:46-52,101-115`。
 
 <Callout type="error" title="把预发布 feed 发到 latest 会让所有客户端失去更新">
   DSH 的更新协调器遇到 `latest` 车道上的预发布版本会直接抛错，
@@ -58,16 +63,18 @@ description: 4 个通道 × 2 个 feed 目标 × 2 种布局：更新怎么发�
 布局与二进制位置是**分开校验**的：`legacy` 布局的 feed 合法地指向规范 `studio/<version>/` 字节，
 而 Studio 之前写入的 feed 指向 `dsh-desk/bin/...`。两个前缀都接受。
 
-## 8 个 feed 键
+## Feed 对象键
 
 ```text
 <对象根>/feeds/<目标>/<通道元数据文件名>
 ```
 
-| 目标 | 原生通道（`studio` 布局） | 兼容通道（`legacy` 布局） |
+| 目标 | 原生通道（`studio` 布局） | 历史通道（`legacy` 布局） |
 | --- | --- | --- |
-| `mac-arm64` | `studio/feeds/mac-arm64/{nightly,latest}-mac.yml` | `dsh-desk/feeds/mac-arm64/{preview,stable}-mac.yml` |
-| `win-x64` | `studio/feeds/win-x64/{nightly,latest}.yml` | `dsh-desk/feeds/win-x64/{preview,stable}.yml` |
+| `mac-arm64` | `studio/feeds/mac-arm64/{nightly,stable,develop}-mac.yml` | `dsh-desk/feeds/mac-arm64/{latest,preview}-mac.yml` |
+| `win-x64` | `studio/feeds/win-x64/{nightly,stable,develop}.yml` | `dsh-desk/feeds/win-x64/{latest,preview}.yml` |
+
+向某个原生通道发布时，仅更新所选通道及其历史兼容镜像 `preview`。例如发布 `nightly` 不会填充 `develop`。请确认目标平台已经发布对应的 feed 再切换。三个原生通道均禁止自动降级。
 
 源码：`src/desktop-release-feed.mjs:71-76`。
 
@@ -119,7 +126,7 @@ node scripts/desktop-release.mjs publish  # 3. 先发不可变资产，再推进
 
 | 顺序 | 动作 | 为什么不能反 |
 | --- | --- | --- |
-| 1 | 预检 | 调 `assertChannelSupportsVersion`：`latest` / `stable` 配预发布版本直接失败 |
+| 1 | 预检 | `assertChannelSupportsVersion` 对历史 `latest` 拒绝预发布版本，三个原生通道均接受 |
 | 2 | 打包 | 产物落在 `.artifacts/` |
 | 3 | 上传 DMG / ZIP / blockmap | **URL 不可变**，重复上传无副作用 |
 | 4 | 推进 feed | feed 是唯一可变对象，用绝对 URL 指向不可变二进制并带 `electron-updater` 校验的摘要；反了会让客户端拿到 404 |
@@ -130,7 +137,7 @@ node scripts/desktop-release.mjs publish  # 3. 先发不可变资产，再推进
 | 配置项 | 位置 | 当前值 |
 | --- | --- | --- |
 | 默认环境 | `product.json#desktop.updates.environment` | `production` |
-| 默认通道 | `product.json#desktop.updates.channel` | `nightly` |
+| 默认发布与安装通道 | `product.json#desktop.updates.channel` | `nightly` |
 | 更新源 | `product.json#desktop.updates.origin` | 由构建注入（不写进文档） |
 | 允许的环境值 | `scripts/product-config.mjs:47` | `production` / `test` |
 
@@ -139,8 +146,8 @@ node scripts/desktop-release.mjs publish  # 3. 先发不可变资产，再推进
 | 错误 | 原因 | 处理 |
 | --- | --- | --- |
 | `channel is required` | 通道为空 | 传 `--channel` 或保留产品默认 |
-| `channel must be one of …` | 通道名不在 4 个取值里 | 用 `nightly` / `latest` / `preview` / `stable` |
-| `latest channel requires a stable three-segment version` | 预发布版本发到稳定车道 | 改发 `nightly` |
+| `channel must be one of …` | 发布工具无法识别通道名 | 新打包用 `nightly` / `stable` / `develop`，历史 feed 还可用 `latest` / `preview` |
+| `latest channel requires a stable three-segment version` | 预发布版本发到历史 `latest` 车道 | 改发合适的原生通道 |
 | `feed layout must be one of …` | 布局不是 `studio` / `legacy` | 检查 `--compat-layouts` |
 | `feed target must be one of …` | 目标不是 `mac-arm64` / `win-x64` | 检查 `--target` |
 | `Studio storage must be an HTTPS origin` | 更新源不是纯 HTTPS origin | 去掉 path / query / 凭据 |

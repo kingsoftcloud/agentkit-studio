@@ -1,0 +1,185 @@
+diff --git a/apps/desktop-publisher/src/desktop-auto-update-environment.mjs b/apps/desktop-publisher/src/desktop-auto-update-environment.mjs
+index acd6c05eaf37af09ef6523590b8d8f3f5da2ee54..8fd2828d60f18fe18bc55667d1b219793a4be817 100644
+--- a/apps/desktop-publisher/src/desktop-auto-update-environment.mjs
++++ b/apps/desktop-publisher/src/desktop-auto-update-environment.mjs
+@@ -174,7 +174,8 @@ export function resolveDesktopAutoUpdateConfig(env, platform, arch) {
+     if (originEnvName === undefined) throw new Error('desktop auto-update: selected deployment has no origin')
+     origin = httpsOrigin(requiredEnvironmentValue(env, originEnvName), originEnvName)
+   }
+-  let releasePrefix = 'dsh-desk'
++  let releasePrefix = environment === 'production' && platform === 'win32'
++    && env.DSH_DESKTOP_APP_ID === 'com.kingsoftcloud.agentkit-studio' ? 'studio' : 'dsh-desk'
+   if (environment === 'test') {
+     const releaseId = requiredEnvironmentValue(env, 'DOWNLOAD_TEST_RELEASE_ID')
+     if (!/^[a-f0-9]{32}$/u.test(releaseId)) {
+diff --git a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
+index 44b13475726b70e74946c005b6a86db7c4799d73..c747311d64a58a611668ce4a38ad8b6199e0556a 100644
+--- a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
++++ b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
+@@ -164,7 +164,7 @@ it.each([['darwin', 'arm64', 'mac-arm64', 'stable-mac.yml'], ['darwin', 'x64', '
+ 
+ it.each(['stable', 'develop', 'nightly'] as const)('isolates %s binaries while preserving feed paths', (channel) => {
+   for (const [platform, arch, target] of [['darwin', 'arm64', 'mac-arm64'], ['win32', 'x64', 'win-x64']] as const) {
+-    const config = resolveDesktopAutoUpdateConfig({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++    const config = resolveDesktopAutoUpdateConfig({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com',
+       DSH_DESKTOP_UPDATE_CHANNEL: channel }, platform, arch)
+     expect(config.keyPrefix).toBe(`dsh-desk/feeds/${target}`)
+     expect(config.binaryKeyPrefix).toBe(`dsh-desk/bin/${target}${channel === 'nightly' ? '' : `/${channel}`}`)
+@@ -172,3 +172,20 @@ it.each(['stable', 'develop', 'nightly'] as const)('isolates %s binaries while p
+       .toBe(`${channel}${platform === 'darwin' ? '-mac' : ''}.yml`)
+   }
+ })
++
++it('uses the Studio prefix for sealed Windows Studio production feeds and stable binaries', () => {
++  const environment = {
++    DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
++    DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++    DSH_DESKTOP_UPDATE_ORIGIN: 'https://agentkit.ks3-cn-beijing.ksyuncs.com',
++    DSH_DESKTOP_UPDATE_CHANNEL: 'stable',
++  }
++  expect(resolveDesktopAutoUpdateConfig(environment, 'win32', 'x64')).toMatchObject({
++    channel: 'stable',
++    publicUrl: 'https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/feeds/win-x64/',
++    keyPrefix: 'studio/feeds/win-x64',
++    binaryKeyPrefix: 'studio/bin/win-x64/stable',
++  })
++  expect(resolveDesktopAutoUpdateConfig({ ...environment, DSH_DESKTOP_UPDATE_CHANNEL: 'nightly' }, 'win32', 'x64'))
++    .toMatchObject({ channel: 'nightly', binaryKeyPrefix: 'studio/bin/win-x64' })
++})
+diff --git a/apps/desktop/electron-builder.config.d.mts b/apps/desktop/electron-builder.config.d.mts
+index 153d020f0833b9980bf03cb2b3024e893b8a0d00..265fdfa641fc432f44b4402518fc7895bc37d383 100644
+--- a/apps/desktop/electron-builder.config.d.mts
++++ b/apps/desktop/electron-builder.config.d.mts
+@@ -10,8 +10,12 @@ export interface DesktopElectronBuilderConfig {
+   readonly directories: {
+     readonly output: string
+   }
+-  readonly files: readonly [...string[], { readonly from: string, readonly to: 'dsh', readonly filter: readonly ['**/*'] }, { readonly from: string, readonly to: 'dsh/node_modules', readonly filter: readonly ['**/*'] }]
+-  readonly extraMetadata: { readonly dshDesktopAppId: string }
++  readonly files: readonly [
++    ...string[],
++    { readonly from: string, readonly to: 'dsh', readonly filter: readonly ['**/*'] },
++    { readonly from: string, readonly to: 'dsh/node_modules', readonly filter: readonly ['**/*'] },
++  ]
++  readonly extraMetadata: { readonly name?: string; readonly dshDesktopAppId: string }
+   readonly asarUnpack: readonly string[]
+   readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'icon.png' | 'tray.ico' }[]
+   readonly mac: {
+diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
+index 5789f2a007128e189f517ae77dcaa7a6837a583d..8b6cbfbfd4f6e663394e205f417f97c62739ddb5 100644
+--- a/apps/desktop/scripts/electron-builder-config.mjs
++++ b/apps/desktop/scripts/electron-builder-config.mjs
+@@ -122,6 +122,7 @@ export function createElectronBuilderConfig(
+     appId,
+     protocols: [{ name: 'DeepSeek Harness', schemes: ['dsh'] }],
+     extraMetadata: {
++      ...(packagesWindows && productName === 'AgentKit Studio' ? { name: 'agentkit-studio-desktop' } : {}),
+       dshDesktopAppId: appId,
+       dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
+       ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
+@@ -141,7 +142,8 @@ export function createElectronBuilderConfig(
+       if (resolvedPlatform !== 'win32') return true
+       await promisify(execFile)('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+         fileURLToPath(new URL('./prepare-windows-installer.ps1', import.meta.url)),
+-        '-OutputDirectory', join(buildPaths.root, 'installer-ui')], {
++        '-OutputDirectory', join(buildPaths.root, 'installer-ui'), '-ProductName', productName,
++        ...(productIcon ? ['-ProductIcon', productIcon] : [])], {
+         env: scrubWindowsSigningEnvironment(env), windowsHide: true,
+       })
+       await writeFile(join(buildPaths.root, 'installer-ui', 'strings.nsh'), renderInstallerStrings(readInstallerLocales()), 'utf8')
+diff --git a/apps/desktop/scripts/prepare-windows-installer.ps1 b/apps/desktop/scripts/prepare-windows-installer.ps1
+index e073e169260edaa4058a31e0443ab4fce8975a36..cf1558d3ca9fce1a685f3e3c8ffaec26574324bf 100644
+--- a/apps/desktop/scripts/prepare-windows-installer.ps1
++++ b/apps/desktop/scripts/prepare-windows-installer.ps1
+@@ -1,6 +1,6 @@
+ ﻿<# Compile the x86 DWM helper and raster assets embedded in the NSIS installer. #>
+ [CmdletBinding()]
+-param([string]$OutputDirectory, [switch]$TestProgress, [switch]$CompileProgressOnly)
++param([string]$OutputDirectory, [switch]$TestProgress, [switch]$CompileProgressOnly, [string]$ProductName = 'DeepSeek Harness', [string]$ProductIcon)
+ $ErrorActionPreference = 'Stop'
+ $installerRoot = Join-Path $PSScriptRoot '../installer'
+ if (-not $OutputDirectory) { $OutputDirectory = Join-Path $PSScriptRoot '../.desktop-build/targets/win-x64/installer-ui' }
+@@ -77,7 +77,29 @@ foreach ($asset in @('brand', 'brand-2x', 'brand-dark', 'brand-dark-2x', 'uninst
+             try {
+                 $background = if ($asset -like '*dark*') { [Drawing.Color]::FromArgb(21, 21, 23) } else { [Drawing.Color]::White }
+                 $graphics.Clear($background)
+-                $graphics.DrawImage($image, 0, 0, $image.Width, $image.Height)
++                if ($ProductName -eq 'AgentKit Studio') {
++                    if (-not $ProductIcon -or -not (Test-Path -LiteralPath $ProductIcon)) { throw 'Studio installer requires the product icon' }
++                    $icon = [Drawing.Image]::FromFile($ProductIcon)
++                    try {
++                        $graphics.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias
++                        $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
++                        if ($asset -eq 'uninstaller-sidebar') {
++                            $size = [Math]::Min(96, $image.Width - 32)
++                            $graphics.DrawImage($icon, [int](($image.Width - $size) / 2), 48, $size, $size)
++                        } else {
++                            $scale = $image.Width / 600.0
++                            $graphics.DrawImage($icon, [int](244 * $scale), [int](4 * $scale), [int](112 * $scale), [int](112 * $scale))
++                            $font = [Drawing.Font]::new('Segoe UI', [single](30 * $scale), [Drawing.FontStyle]::Bold, [Drawing.GraphicsUnit]::Pixel)
++                            $brush = [Drawing.SolidBrush]::new($(if ($asset -like '*dark*') { [Drawing.Color]::White } else { [Drawing.Color]::FromArgb(11, 18, 32) }))
++                            $format = [Drawing.StringFormat]::new()
++                            try {
++                                $format.Alignment = [Drawing.StringAlignment]::Center
++                                $format.LineAlignment = [Drawing.StringAlignment]::Center
++                                $graphics.DrawString($ProductName, $font, $brush, [Drawing.RectangleF]::new(0, [single](130 * $scale), $image.Width, [single](55 * $scale)), $format)
++                            } finally { $format.Dispose(); $brush.Dispose(); $font.Dispose() }
++                        }
++                    } finally { $icon.Dispose() }
++                } else { $graphics.DrawImage($image, 0, 0, $image.Width, $image.Height) }
+             } finally { $graphics.Dispose() }
+             $bitmap.Save((Join-Path $output "$asset.bmp"), [Drawing.Imaging.ImageFormat]::Bmp)
+         } finally { $bitmap.Dispose() }
+diff --git a/apps/desktop/src/paths.ts b/apps/desktop/src/paths.ts
+index cf03e38c3653773c307f128aca3aaced15caaa93..dd8339f38182972c368c0164e33698b2d8985907 100644
+--- a/apps/desktop/src/paths.ts
++++ b/apps/desktop/src/paths.ts
+@@ -14,9 +14,12 @@ export interface DesktopPaths {
+  * @param dshHome - Harness home shared with npm-installed dsh.
+  * @returns immutable desktop path set.
+  */
+-export function resolveDesktopPaths(dshHome: string = resolveDshHome()): DesktopPaths {
++export function resolveDesktopPaths(dshHome: string = resolveDshHome(), platform = process.platform,
++  productName = process.env.DSH_DESKTOP_PRODUCT_NAME?.trim()): DesktopPaths {
++  // Only the plugin profile is product-owned. Sessions and credentials retain the shared DSH home.
++  const profileName = platform === 'win32' && productName === 'AgentKit Studio' ? 'desktop-agentkit-studio' : 'desktop'
+   return {
+-    profile: join(dshHome, 'profiles', 'desktop'),
+-    lock: join(dshHome, 'profiles', 'desktop', 'lock'),
++    profile: join(dshHome, 'profiles', profileName),
++    lock: join(dshHome, 'profiles', profileName, 'lock'),
+   }
+ }
+diff --git a/apps/desktop/tests/product-branding.spec.ts b/apps/desktop/tests/product-branding.spec.ts
+index 7940bf343aed9704c32eae2d61844f652b2abbd4..24a7f0292f35ab9fd56e074660964988e2dae336 100644
+--- a/apps/desktop/tests/product-branding.spec.ts
++++ b/apps/desktop/tests/product-branding.spec.ts
+@@ -26,3 +26,9 @@ it('ordinary DSH builds keep the official icon and name', () => {
+   expect(config.productName).toBe('DeepSeek Harness')
+   expect(config.mac.icon).toBe(fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)))
+ })
++
++it('Windows Studio owns its Electron identity without migrating macOS state', () => {
++  const windows = { ...env, DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio', DSH_DESKTOP_TARGET_PLATFORM: 'win32', DSH_DESKTOP_TARGET_ARCH: 'x64', DSH_CLIENT_TITLE: 'AgentKit Studio', DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://updates.example.com' }
++  expect(createElectronBuilderConfig(windows, 'win32', 'x64').extraMetadata.name).toBe('agentkit-studio-desktop')
++  expect(createElectronBuilderConfig({ ...env, DSH_CLIENT_TITLE: 'AgentKit Studio' }, 'darwin', 'arm64').extraMetadata.name).toBeUndefined()
++})
+diff --git a/apps/desktop/tests/studio-paths.spec.ts b/apps/desktop/tests/studio-paths.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..89a9a8e873e90f4b6d2ab51ab6c7171b44ab5ed0
+--- /dev/null
++++ b/apps/desktop/tests/studio-paths.spec.ts
+@@ -0,0 +1,13 @@
++import { expect, it } from 'vitest'
++import { join } from 'node:path'
++import { tmpdir } from 'node:os'
++const sharedHome = join(tmpdir(), 'studio-paths-shared-dsh')
++import { resolveDesktopPaths } from '../src/paths.ts'
++it('Windows Studio isolates plugin state while retaining the DSH home', () => {
++  expect(resolveDesktopPaths(sharedHome, 'win32', 'AgentKit Studio')).toEqual({
++    profile: join(sharedHome, 'profiles', 'desktop-agentkit-studio'),
++    lock: join(sharedHome, 'profiles', 'desktop-agentkit-studio', 'lock'),
++  })
++  expect(resolveDesktopPaths(sharedHome, 'darwin', 'AgentKit Studio').profile).toBe(join(sharedHome, 'profiles', 'desktop'))
++  expect(resolveDesktopPaths(sharedHome, 'win32', 'DeepSeek Harness').profile).toBe(join(sharedHome, 'profiles', 'desktop'))
++})

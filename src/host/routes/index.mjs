@@ -17,6 +17,7 @@ import { createEvaluationRoutes } from './evaluations.mjs';
 import { createChannelRoutes } from './channels.mjs';
 import { createServerActionRoutes } from './server.mjs';
 import { createIntegrationServices } from '../services/integrations.mjs';
+import { handleStudioMobileRemote } from '../services/mobile-remote.mjs';
 
 /** Each domain captures only its declared dependencies from this Host. */
 export function createStudioRoutes(ctx, services) {
@@ -39,6 +40,9 @@ export function createStudioRoutes(ctx, services) {
     plugins: createPluginRoutes(deps),
     ksxc: createKsxcRoute(deps.ksxc, () => ctx.emit('llm/models-updated', 'ksxc'), deps),
     'star-harness': createStarHarnessRoutes(deps.starHarness),
+    'mobile-remote': (endpoint, payload, signal, admission) => handleStudioMobileRemote({
+      mobileRemote: deps.mobileRemote, ...admission, endpoint, payload, signal,
+    }),
     sessions: createSessionRoutes(deps),
     schedules: createScheduleRoutes(deps),
     traces: createTraceRoutes(deps),

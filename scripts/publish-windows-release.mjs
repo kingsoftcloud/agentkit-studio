@@ -75,8 +75,8 @@ export async function publishWindowsRelease({ candidate, evidence, origin, chann
     const response = await fetch(`${origin}/${objectKey}`, { cache: 'no-store', redirect: 'error' });
     if (!response.ok || Buffer.compare(Buffer.from(await response.arrayBuffer()), await readFile(path))) throw new Error('Public Windows feed/release bytes differ from publication');
   }
-  // Old installs keep reading the channel sealed into their own manifest, so
-  // mirror the verified feed bytes onto the compatibility lanes (both layouts).
+  // Historical installs keep requesting the channel in their own app-update.yml,
+  // so mirror the verified feed bytes onto the compatibility lanes (both layouts).
   const compatMirrors = [];
   const feedBytes = await readFile(feed);
   for (const mirror of compatMirrorPlan({ version: metadata.version, sourceChannel: channel, target: 'win-x64', channels: COMPATIBILITY_RELEASE_CHANNELS }).mirrors) {

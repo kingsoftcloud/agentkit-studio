@@ -1,0 +1,49 @@
+:8080 {
+	handle_path /.well-known/acme-challenge/* {
+		root * /var/run/caddy/acme
+		header Cache-Control "no-store"
+		file_server
+	}
+
+	@studioOrigins host {$AGENTKIT_STUDIO_REMOTE_HOSTS:studio-disabled.invalid}
+	handle @studioOrigins {
+		reverse_proxy {$AGENTKIT_MOBILE_GATEWAY}
+	}
+
+	@studioControl path /_studio-relay/*
+	handle @studioControl {
+		reverse_proxy {$AGENTKIT_STUDIO_RELAY_CONTROL:127.0.0.1:8787}
+	}
+
+	@mobileApi path /agentengine/mobile/v1/*
+	handle @mobileApi {
+		reverse_proxy {$AGENTKIT_MOBILE_GATEWAY}
+	}
+
+	@ownerPairing path /agentengine/native-dsh/v1/PairMobile /agentengine/native-dsh/v1/pair-mobile.js /agentengine/native-dsh/v1/pair-mobile.css
+	handle @ownerPairing {
+		root * /srv/mobile
+		@ownerPage path /agentengine/native-dsh/v1/PairMobile
+		@ownerScript path /agentengine/native-dsh/v1/pair-mobile.js
+		@ownerStyle path /agentengine/native-dsh/v1/pair-mobile.css
+		rewrite @ownerPage /pair-mobile.html
+		rewrite @ownerScript /pair-mobile.js
+		rewrite @ownerStyle /app.css
+		header Cache-Control "no-store"
+		header Referrer-Policy "no-referrer"
+		header X-Content-Type-Options "nosniff"
+		header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		file_server
+	}
+
+	handle {
+		root * /srv/mobile
+		encode zstd gzip
+		header Cache-Control "no-cache"
+		header Referrer-Policy "no-referrer"
+		header X-Content-Type-Options "nosniff"
+		header Content-Security-Policy "frame-src {$AGENTKIT_STUDIO_REMOTE_FRAME_ORIGINS:'none'}; frame-ancestors 'none'"
+		header /manifest.webmanifest Content-Type "application/manifest+json"
+		file_server
+	}
+}

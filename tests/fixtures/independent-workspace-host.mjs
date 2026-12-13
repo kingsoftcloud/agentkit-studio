@@ -1,10 +1,11 @@
+import { sdkHostCookie } from './studio-sdk-auth.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 export const name = 'studio-workspace-cutover-proof';
-export const inject = ['llm', 'sessions', 'sessionProjections', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer', 'sessionController'];
+export const inject = ['loader', 'llm', 'sessions', 'sessionProjections', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer', 'sessionController'];
 
 function runHistory(events, runId) {
   const history = events.filter(event => event.type === 'agentkit/native-engine-event'
@@ -120,9 +121,12 @@ export async function apply(ctx, { root, studio, bindings, a2aOrigin, phase, inb
         }
         return;
       }
-      const login = await fetch(ctx.connection.authenticatedUrl(origin + '/connect'), { redirect: 'manual', signal: AbortSignal.timeout(5000) });
-      assert.equal(login.status, 302);
-      const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+      assert.equal((await fetch(origin + '/agentkit', { method: 'POST', body: '{}' })).status, 401);
+      const index = origin + '/api/agentkit.plugin-market/index.json';
+      assert.equal((await (await fetch(index)).json()).format, 1);
+      assert.equal((await fetch(index, { method: 'HEAD' })).status, 200);
+      assert.equal((await fetch(index, { method: 'POST' })).status, 403);
+      const cookie = await sdkHostCookie(ctx, origin);
       const rpc = async (method, payload) => {
         const response = await fetch(origin + '/agentkit', { method: 'POST', headers: { origin, cookie, 'content-type': 'application/json' },
           body: JSON.stringify({ method, payload, rpcId: method }), signal: AbortSignal.timeout(10000) });

@@ -1,0 +1,185 @@
+{{- $name := .Release.Name -}}
+{{- $siteImage := required "images.site must point to the built mobile site image" .Values.images.site -}}
+{{- $relayImage := required "images.relay must point to the scoped Relay image" .Values.images.relay -}}
+{{- range $image := list $siteImage $relayImage -}}
+  {{- if not (regexMatch "^[^@[:space:]]+@sha256:[a-f0-9]{64}$" $image) -}}
+    {{- fail "Use immutable sha256 image references for the mobile site and Relay" -}}
+  {{- end -}}
+{{- end -}}
+{{- $routingSecret := required "relayRoutingSecret must contain routing.json for this Relay" .Values.relayRoutingSecret -}}
+{{- $portal := required "portalHost must be the mobile portal hostname" .Values.portalHost -}}
+{{- $domain := required "domain must be the parent domain for the mobile portal and Studio hosts" .Values.domain -}}
+{{- $studioHosts := required "studioHosts must list the registered Studio hostnames" .Values.studioHosts -}}
+{{- $hosts := prepend $studioHosts $portal -}}
+{{- range $host := $hosts -}}
+  {{- if not (and (hasSuffix (printf ".%s" $domain) $host) (regexMatch "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$" $host)) -}}
+    {{- fail (printf "Expected an exact hostname under %s, got %s" $domain $host) -}}
+  {{- end -}}
+{{- end -}}
+{{- if ne (len (uniq $hosts)) (len $hosts) -}}
+  {{- fail "Portal and Studio hostnames must be distinct" -}}
+{{- end -}}
+{{- $agentHost := printf "*.%s" $domain -}}
+{{- $studioOrigins := list -}}
+{{- range $host := $studioHosts -}}
+  {{- $studioOrigins = append $studioOrigins (printf "https://%s" $host) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $name }}
+      app.kubernetes.io/name: agentkit-mobile-remote
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ $name }}
+        app.kubernetes.io/name: agentkit-mobile-remote
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        fsGroup: 1000
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.imagePullSecret }}
+      imagePullSecrets:
+        - name: {{ . | quote }}
+      {{- end }}
+      containers:
+        - name: site
+          image: {{ $siteImage | quote }}
+          command: [caddy, run, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
+          ports:
+            - {name: site, containerPort: 8080}
+          env:
+            - name: AGENTKIT_MOBILE_GATEWAY
+              value: {{ printf "%s.%s.svc.cluster.local:%d" .Values.gateway.service .Release.Namespace (int .Values.gateway.port) | quote }}
+            - name: AGENTKIT_STUDIO_RELAY_CONTROL
+              value: "127.0.0.1:8787"
+            - name: AGENTKIT_STUDIO_REMOTE_HOSTS
+              value: {{ join " " $studioHosts | quote }}
+            - name: AGENTKIT_STUDIO_REMOTE_FRAME_ORIGINS
+              value: {{ join " " $studioOrigins | quote }}
+            - name: XDG_DATA_HOME
+              value: /var/run/caddy/data
+            - name: XDG_CONFIG_HOME
+              value: /var/run/caddy/config
+          volumeMounts:
+            - {name: site-runtime, mountPath: /var/run/caddy}
+          readinessProbe:
+            httpGet: {path: /manifest.webmanifest, port: site}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+        - name: relay
+          image: {{ $relayImage | quote }}
+          ports:
+            - {name: control, containerPort: 8787}
+            - {name: private-relay, containerPort: 8788}
+          env:
+            - name: STUDIO_RELAY_ROUTING_FILE
+              value: /var/run/studio-relay/routing.json
+          volumeMounts:
+            - {name: relay-routing, mountPath: /var/run/studio-relay, readOnly: true}
+          readinessProbe:
+            httpGet: {path: /_studio-relay/healthz, port: control}
+          livenessProbe:
+            httpGet: {path: /_studio-relay/healthz, port: control}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 1000m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+      volumes:
+        - name: site-runtime
+          emptyDir: {}
+        - name: relay-routing
+          secret:
+            secretName: {{ $routingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - {key: routing.json, path: routing.json}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: {{ $name }}
+    app.kubernetes.io/name: agentkit-mobile-remote
+  ports:
+    - {name: site, port: 8080, targetPort: site}
+    - {name: private-relay, port: 8788, targetPort: private-relay}
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: {{ .Values.ingress.timeoutSeconds | quote }}
+    nginx.ingress.kubernetes.io/proxy-send-timeout: {{ .Values.ingress.timeoutSeconds | quote }}
+spec:
+  ingressClassName: {{ required "ingress.className is required" .Values.ingress.className | quote }}
+  tls:
+    - hosts: {{ $hosts | toJson }}
+      secretName: {{ required "ingress.tlsSecret must contain a publicly trusted certificate for the registered origins" .Values.ingress.tlsSecret | quote }}
+    {{- if .Values.gateway.cloudPairing }}
+    - hosts: [{{ $agentHost | quote }}]
+      secretName: {{ required "gateway.cloudTlsSecret is required for the Agent pairing route" .Values.gateway.cloudTlsSecret | quote }}
+    {{- end }}
+  rules:
+    {{- range $host := $hosts }}
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $name }}
+                port: {name: site}
+    {{- end }}
+    {{- if .Values.gateway.cloudPairing }}
+    - host: {{ $agentHost | quote }}
+      http:
+        paths:
+          {{- range (list "IssueMobilePairing" "ManageMobileDevices") }}
+          - path: /agentengine/native-dsh/v1/{{ . }}
+            pathType: Exact
+            backend:
+              service:
+                name: {{ $.Values.gateway.service | quote }}
+                port: {number: {{ int $.Values.gateway.port }}}
+          {{- end }}
+          {{- range (list "PairMobile" "pair-mobile.js" "pair-mobile.css") }}
+          - path: /agentengine/native-dsh/v1/{{ . }}
+            pathType: Exact
+            backend:
+              service:
+                name: {{ $name }}
+                port: {name: site}
+          {{- end }}
+    {{- end }}
+{{- end }}

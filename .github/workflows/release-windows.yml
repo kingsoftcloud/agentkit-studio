@@ -46,7 +46,7 @@ on:
         required: false
         default: ''
       channel:
-        description: Empty uses the qualified product definition; otherwise nightly, latest, preview or stable
+        description: Publication lane, nightly, stable or develop for new packages. Empty uses the source product default.
         type: string
         default: ''
       update_origin:
@@ -120,20 +120,40 @@ jobs:
           ref: ${{ github.workflow_sha }}
           path: .product-tools
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Resolve qualified public product inputs
+        id: product
+        shell: pwsh
+        env:
+          STUDIO_PRODUCT_BUILD_VERSION: ${{ inputs.build_version }}
+          STUDIO_PRODUCT_UPDATE_ORIGIN: ${{ inputs.update_origin }}
+          STUDIO_PRODUCT_CHANNEL: ${{ inputs.channel }}
+          STUDIO_REUSE_CANDIDATE: ${{ inputs.candidate_run_id != '' }}
+        run: |
+          $values = & node .product-tools/scripts/product-config.mjs github-outputs "$PWD"
+          if ($LASTEXITCODE) { throw 'Public product input resolution failed' }
+          $pins = & node .product-tools/scripts/product-config.mjs github-dsh-outputs "$PWD"
+          if ($LASTEXITCODE) { throw 'Qualified DSH pin resolution failed' }
+          ($values + $pins) | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
       - uses: actions/checkout@v4
         if: ${{ inputs.candidate_run_id == '' }}
         with:
           repository: deepseek-ai/deepseek-harness
-          ref: dsh-v0.2.2-rc.1
+          ref: ${{ steps.product.outputs.dsh_ref }}
           path: dsh-source
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
+      - name: Verify the DSH checkout against the accepted pin
+        if: ${{ inputs.candidate_run_id == '' }}
+        shell: pwsh
+        env:
+          DSH_COMMIT: ${{ steps.product.outputs.dsh_commit }}
+        run: |
+          if ((git -C dsh-source rev-parse HEAD) -ne $env:DSH_COMMIT) { throw 'DSH baseline mismatch' }
       - uses: pnpm/action-setup@v4
         if: ${{ inputs.candidate_run_id == '' }}
         with:
-          version: 11.28.5
           package_json_file: dsh-source/package.json
       - uses: pnpm/action-setup@v4
         if: ${{ inputs.candidate_run_id != '' }}
@@ -141,18 +161,17 @@ jobs:
           version: 10.33.2
           package_json_file: package.json
       - name: Select the Electron download mirror
-        # The GitHub release CDN intermittently answers 504 for the Electron
-        # inputs. The checksum manifest and the platform archive fail
-        # independently - on 2026-11-09 the manifest was healthy while
-        # electron-v44.7.0-win32-x64.zip returned 504 for every attempt, which
-        # aborted packaging after the probe had already passed. Probe both with
-        # a HEAD request and only redirect Electron downloads to the npmmirror
-        # copy when the official source is unusable, so a healthy runner keeps
-        # using GitHub.
+        if: ${{ inputs.candidate_run_id == '' }}
+        # Probe both assets because the checksum manifest and archive can fail independently.
         shell: pwsh
         run: |
-          $base = 'https://github.com/electron/electron/releases/download/v44.7.0'
-          $probes = @("$base/SHASUMS256.txt", "$base/electron-v44.7.0-win32-x64.zip")
+          $packageJson = & pnpm --dir dsh-source/apps/desktop list electron --lockfile-only --depth 0 --json
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read the Electron version from the DSH lockfile' }
+          $packages = ConvertFrom-Json -InputObject ($packageJson -join "`n")
+          $electronVersion = @($packages)[0].devDependencies.electron.version
+          if ($electronVersion -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw 'Invalid Electron version in DSH lockfile' }
+          $base = "https://github.com/electron/electron/releases/download/v$electronVersion"
+          $probes = @("$base/SHASUMS256.txt", "$base/electron-v$electronVersion-win32-x64.zip")
           $unreachable = @()
           foreach ($probe in $probes) {
             curl.exe -fsSLI --retry 3 --retry-delay 2 --max-time 60 --output NUL $probe
@@ -165,17 +184,6 @@ jobs:
             'ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/' | Out-File $env:GITHUB_ENV -Append -Encoding utf8
             Write-Host 'electron mirror fallback: enabled'
           }
-      - name: Resolve qualified public product inputs
-        id: product
-        shell: pwsh
-        env:
-          STUDIO_PRODUCT_BUILD_VERSION: ${{ inputs.build_version }}
-          STUDIO_PRODUCT_UPDATE_ORIGIN: ${{ inputs.update_origin }}
-          STUDIO_PRODUCT_CHANNEL: ${{ inputs.channel }}
-        run: |
-          $values = & node .product-tools/scripts/product-config.mjs github-outputs "$PWD"
-          if ($LASTEXITCODE) { throw 'Public product input resolution failed' }
-          $values | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
       - name: Prepare verified signed candidate reuse
         if: ${{ inputs.candidate_run_id != '' }}
         shell: pwsh
@@ -200,7 +208,6 @@ jobs:
         if: ${{ inputs.candidate_run_id == '' }}
         shell: pwsh
         run: |
-          if ((git -C dsh-source rev-parse HEAD) -ne '66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db') { throw 'DSH baseline mismatch' }
           git config --system core.longpaths true
           pnpm install --frozen-lockfile
           if ($LASTEXITCODE) { throw 'Studio dependency installation failed' }
@@ -278,6 +285,9 @@ jobs:
         shell: pwsh
         env:
           BUILD_VERSION: ${{ steps.product.outputs.build_version }}
+          DSH_COMMIT: ${{ steps.product.outputs.dsh_commit }}
+          DSH_VERSION: ${{ steps.product.outputs.dsh_version }}
+          DSH_PATCHES: ${{ steps.product.outputs.dsh_patches }}
           DSH_CLIENT_TITLE: ${{ steps.product.outputs.name }}
           DSH_DESKTOP_PLUGIN_ROOTS: ${{ steps.product.outputs.plugin_roots }}
           DSH_DESKTOP_PLUGIN_BUNDLES: ${{ steps.product.outputs.plugin_bundles }}
@@ -285,7 +295,7 @@ jobs:
           STUDIO_PRODUCT_TRAY_ICON: ${{ steps.product.outputs.windows_tray_icon }}
           AGENTKIT_TELEMETRY_RELEASE_POLICY: ${{ inputs.qualify_telemetry && '{"endpoint":"https://127.0.0.1:49331/v1/logs","defaultBasic":false,"policyRevision":"qualification-v1"}' || vars.STUDIO_TELEMETRY_RELEASE_POLICY }}
         run: |
-          [string[]]$packageArguments = @('--source', "$PWD/dsh-source", '--output', "$env:RUNNER_TEMP/studio-build", '--patches', "$PWD/patches/dsh-v0.2.2-rc.1", '--commit', '66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db', '--target', 'win-x64', '--dsh-version', '0.2.2-rc.1', '--studio-version', $env:STUDIO_PACKAGE_VERSION, '--build-version', $env:BUILD_VERSION)
+          [string[]]$packageArguments = @('--source', "$PWD/dsh-source", '--output', "$env:RUNNER_TEMP/studio-build", '--patches', "$PWD/$env:DSH_PATCHES", '--commit', $env:DSH_COMMIT, '--target', 'win-x64', '--dsh-version', $env:DSH_VERSION, '--studio-version', $env:STUDIO_PACKAGE_VERSION, '--build-version', $env:BUILD_VERSION)
           if ('${{ inputs.diagnostic_only }}' -eq 'true') { $packageArguments += '--unsigned' }
           $env:DSH_DESKTOP_PRODUCT_ICON = Join-Path $PWD $env:STUDIO_PRODUCT_ICON
           $env:DSH_DESKTOP_PRODUCT_TRAY_ICON = Join-Path $PWD $env:STUDIO_PRODUCT_TRAY_ICON
@@ -368,9 +378,16 @@ jobs:
         shell: pwsh
         env:
           BUILD_VERSION: ${{ steps.product.outputs.build_version }}
+          EXPECTED_DSH_COMMIT: ${{ steps.product.outputs.dsh_commit }}
+          EXPECTED_DSH_VERSION: ${{ steps.product.outputs.dsh_version }}
           AGENTKIT_TELEMETRY_DISABLED: '1'
         run: |
-          node .qualification-tools/scripts/verify-desktop-module-graph.mjs (Join-Path (Split-Path $env:STUDIO_INSTALLED_APP) 'resources/app.asar') --studio | Out-File .artifacts/windows-proof/studio-module-graph.json -Encoding utf8
+          $archive = Join-Path (Split-Path $env:STUDIO_INSTALLED_APP) 'resources/app.asar'
+          if ($env:EXPECTED_DSH_COMMIT) {
+            node --input-type=module -e 'import asar from "@electron/asar"; const archive = process.argv[1]; const read = path => JSON.parse(asar.extractFile(archive, path).toString("utf8")); if (read("package.json").dshBuildCommit !== process.env.EXPECTED_DSH_COMMIT || read("dsh/package.json").version !== process.env.EXPECTED_DSH_VERSION) throw Error("Installed DSH differs from the Studio pin");' $archive
+            if ($LASTEXITCODE) { throw 'Installed DSH identity verification failed' }
+          }
+          node .qualification-tools/scripts/verify-desktop-module-graph.mjs $archive --studio | Out-File .artifacts/windows-proof/studio-module-graph.json -Encoding utf8
           if ($LASTEXITCODE) { throw 'Installed Studio archive verification failed' }
           node .qualification-tools/scripts/verify-desktop-harness-release.mjs $env:STUDIO_INSTALLED_APP
           if ($LASTEXITCODE) { throw 'Installed Studio Harness signature verification failed' }

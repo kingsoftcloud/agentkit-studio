@@ -31,7 +31,7 @@ description: "`agentkit.studio.team-template/v1` 的字段约束、拒绝形状�
 | `name` | 120 | 字符 |
 | `roles[].label` | 80 | 字符 |
 | `roles[].template.version` | 64 | 字符 |
-| `roles[].name` | 64 | 字符 |
+| `rawName` | 32 | 字符 |
 
 此外还有格式约束：
 
@@ -63,9 +63,9 @@ description: "`agentkit.studio.team-template/v1` 的字段约束、拒绝形状�
 | `TEAM_TEMPLATE_MODEL_INVALID` | `src/team-template-contract.mjs:32` | 专家团角色与模板。 |
 | `TEAM_TEMPLATE_ROLE_SOURCE_INVALID` | `src/team-template-contract.mjs:38` | 专家团角色与模板。 |
 | `TEAM_TEMPLATE_ROLE_INVALID` | `src/team-template-contract.mjs:58` | 专家团角色与模板。 |
-| `TEAM_TEMPLATE_ROLE_SPEC_INVALID` | `src/team-template-contract.mjs:92` | 专家团角色与模板。 |
-| `TEAM_TEMPLATE_RUNTIME_UNSUPPORTED` | `src/team-template-contract.mjs:94` | 专家团角色与模板。 |
-| `TEAM_TEMPLATE_NESTED_TEAM_UNSUPPORTED` | `src/team-template-contract.mjs:95` | 专家团角色与模板。 |
+| `TEAM_TEMPLATE_ROLE_SPEC_INVALID` | `src/team-template-contract.mjs:94` | 专家团角色与模板。 |
+| `TEAM_TEMPLATE_RUNTIME_UNSUPPORTED` | `src/team-template-contract.mjs:96` | 专家团角色与模板。 |
+| `TEAM_TEMPLATE_NESTED_TEAM_UNSUPPORTED` | `src/team-template-contract.mjs:97` | 专家团角色与模板。 |
 
 ## 版本与兼容性
 

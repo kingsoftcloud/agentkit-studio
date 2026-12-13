@@ -21,8 +21,9 @@ const require = createRequire(join(root, 'packages/llm/llm-retry/package.json'))
 const load = name => import(pathToFileURL(require.resolve(`@deepseek-ai/${name}`)).href);
 const { Context } = await load('cordis');
 const { LlmAdapter, createUserMessage } = await load('dsh-llm');
+const { mountAgentLoopTestDependencies } = await load('dsh-agent-loop-testkit');
 const { SessionId } = await load('dsh-session');
-const { defineContentToolFixture } = await load('dsh-tools');
+const { defineContentToolFixture } = await load('dsh-tool-testkit');
 const models = createModelService({ configuration: createGlobalConfiguration(), credentials: { resolve: async () => null } });
 const profile = await models.profile('');
 const provider = dshModelRoute(profile);
@@ -33,9 +34,9 @@ const deferred = () => { let resolve; const promise = new Promise(value => { res
 
 async function setup(runtime) {
   const ctx = new Context();
-  for (const name of ['llm', 'session', 'session-projection', 'system-prompt', 'tools', 'agent']) await ctx.plugin((await load(`dsh-${name}`)).default);
+  await mountAgentLoopTestDependencies(ctx);
   await ctx.plugin((await import(pathToFileURL(join(root, 'packages/skill/skill/lib/index.js')).href)).default);
-  await ctx.plugin((await load('dsh-agent-loop')).default, { agents: [] });
+  await ctx.plugin((await load('dsh-agent-loop')).default);
   const bridge = mountRuntimeBridge(ctx);
   const opened = deferred();
   const children = new Set();
@@ -73,7 +74,7 @@ async function turn(subject, input) {
 }
 
 try {
-  for (const runtime of (process.env.STUDIO_VERIFY_RUNTIMES || 'harness,dsh-native,codex').split(',')) {
+  for (const runtime of (process.env.STUDIO_VERIFY_RUNTIMES || 'dsh-native,codex').split(',')) {
     let host, handle, canceled, stage = 'setup';
     const checks = {};
     try {

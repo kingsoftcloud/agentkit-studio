@@ -11,7 +11,7 @@ status: new
 
 | 包 | 版本 | 作用 | 源码 |
 | --- | --- | --- | --- |
-| `@kingsoftcloud/agentkit-studio` | `0.0.16` | 产品插件本体（DSH plugin） | `package.json:2-3` |
+| `@kingsoftcloud/agentkit-studio` | `0.0.25` | 产品插件本体（DSH plugin） | `package.json:2-3` |
 | `@kingsoftcloud/agentkit-harness-core` | `0.0.25` | 独立 Harness 执行内核 | `package.json:133` |
 | `@kingsoftcloud/agentkit-harness-node` | `0.0.25` | Node 适配层 | `package.json:134` |
 | `@kingsoftcloud/agentkit-harness-ui` | `0.0.25` | Harness 任务 UI | `package.json:135` |
@@ -26,22 +26,22 @@ status: new
 
 <Tabs items={['DSH 插件管理器（推荐）', 'pnpm', '桌面端']}>
   <Tab value="DSH 插件管理器（推荐）">
-    在 **智能体面板 → 插件 → 插件市场** 里找到条目点安装，或在 Host 侧手动指定 spec：
+    在 **智能体面板 → 插件 → 插件市场** 里找到条目并安装。维护 Studio 时，可以用独立的 DSH 配置验证默认组件。
 
     ```sh
-    AGENTKIT_DSH_HOME=/tmp/isolated-dsh pnpm verify-dsh-plugin-market --execute --all
+    AGENTKIT_DSH_ROOT=../deepseek-harness AGENTKIT_DSH_HOME="$(mktemp -d)" \
+      pnpm verify-dsh-plugin-market --execute --all
     ```
 
-    `--execute` 会真实写入 profile。**必须**设置隔离的 `AGENTKIT_DSH_HOME` 或 `DSH_HOME`，否则脚本拒绝执行。
-    源码：`scripts/verify-dsh-plugin-market.mjs:21-29`。
+    `AGENTKIT_DSH_ROOT` 指向构建过的 DSH 源码目录。`--execute` 会写入 profile，须设置隔离的
+    `AGENTKIT_DSH_HOME` 或 `DSH_HOME`。脚本会启用 Host 自带的组件。需要按需安装时，
+    它使用 Host 指定的安装目标。仅验证一个默认组件时，可以将 `--all` 换成
+    `--plugin @deepseek-ai/dsh-client-ui-connectors`。
   </Tab>
   <Tab value="pnpm">
-    ```sh
-    pnpm add @kingsoftcloud/agentkit-studio@0.0.16
-    ```
+    请选择 `engines.dsh` 与宿主匹配的已发布版本。npm 上的 `0.0.25` 对应 `0.2.2-rc.1`。
 
-    包是 `private: false` + `publishConfig.access: public`，走公共 npm registry
-    （`package.json:4,160-163`）。
+    `0.3.0-rc.1` 源码候选的安装方式见[本地插件包](../getting-started/install.mdx)。
   </Tab>
   <Tab value="桌面端">
     直接装安装包即可，插件已内置。macOS 只发 Apple Silicon，Windows 为 NSIS 安装器。
@@ -53,13 +53,13 @@ status: new
 
 | 声明 | 值 | 位置 |
 | --- | --- | --- |
-| `engines` | `node >=24.9.0`、`dsh 0.2.2-rc.1` | `package.json:86-89` |
-| `peerDependencies` | `@deepseek-ai/cordis ^4.1.0` | `package.json:127-129` |
+| `engines` | `node ^24.22.3 \|\| >=26.13.1`、`dsh 0.3.0-rc.1` | `package.json:86-89` |
+| `peerDependencies` | `@deepseek-ai/cordis ^4.2.0` | `package.json:127-129` |
 | `packageManager` / `license` | `pnpm@10.33.2` / `Apache-2.0` | `package.json:6,172` |
 
 <Callout type="warn" title="专家目录的 engines 与主包不同">
   `@kingsoftcloud/agentkit-expert-catalog` 声明 `node: "^22.23.4 || >=24.22.1"`
-  （`packages/expert-catalog/package.json:7`），比主包的 `>=24.9.0` 更严格。
+  （`packages/expert-catalog/package.json:7`）。主包使用 `^24.22.3 || >=26.13.1`，不支持 Node 22 和 25；不要把专家目录的范围套到 Studio。
   用它自己的 peer `@deepseek-ai/cordis ^4.0.4` 也比主包低一个次版本。
 </Callout>
 
@@ -84,7 +84,7 @@ status: new
 
 | 文件 | 作用 | 关键字段 |
 | --- | --- | --- |
-| `studio.plugin.json` | 声明身份、Host 基线、能力与贡献 | `id: agentkit-studio`、`requiredHostApi: dsh-native/0.2.2-rc.1`、`requiredDsh: 0.2.2-rc.1`、`requiredHostContract: 1`、4 个 `capabilities`、3 个 `contributes` |
+| `studio.plugin.json` | 声明身份、Host 基线、能力与贡献 | `id: agentkit-studio`、`requiredHostApi: dsh-native/0.3.0-rc.1`、`requiredDsh: 0.3.0-rc.1`、`requiredHostContract: 1`、4 个 `capabilities`、3 个 `contributes` |
 | `cordis.patch.yml` | 在 DSH 组合图上插入本插件 | 末尾 `insert: - id: agentkit-studio, name: '@kingsoftcloud/agentkit-studio'` |
 
 `package.json` 里另外三块告诉 DSH 前端怎么加载：`dsh.bundle.patch` 指向 `./cordis.patch.yml`（`:123-125`）、
@@ -124,7 +124,8 @@ pnpm build:harness        # = node scripts/verify-native-dependencies.mjs
 
 ```sh
 node -e "console.log(require('@kingsoftcloud/agentkit-studio/package.json').version)"  # 1. 清单可解析
-pnpm verify-dsh-plugin-market --execute --all   # 2. Host 兼容 + 三个精选插件的能力探针
+AGENTKIT_DSH_ROOT=../deepseek-harness AGENTKIT_DSH_HOME="$(mktemp -d)" \
+  pnpm verify-dsh-plugin-market --execute --all  # 2. 重启后复核默认组件
 pnpm verify-studio-plugin-lifecycle             # 3. 安装/启用/停用/更新/卸载五个动作
 make check && make release-check                # 4. 全量门禁
 ```
@@ -132,7 +133,7 @@ make check && make release-check                # 4. 全量门禁
 | 步骤 | 验证什么 | 源码 |
 | --- | --- | --- |
 | 1 | 包版本号与预期一致 | `package.json:3` |
-| 2 | 启动真实 DSH Host、加载 Studio 适配器，对三个精选插件逐个跑 `expectedEntries` + `service` 探针 | `scripts/verify-dsh-plugin-market.mjs:15-40` |
+| 2 | 启用插件市场、Computer Use 和连接器，重启 DSH 后逐项核对来源、启用状态与实际加载的条目 | `scripts/verify-dsh-plugin-market.mjs` |
 | 3 | 五个插件生命周期动作在真实 Host 上生效 | `package.json:61` |
 | 4 | DSH pin、Node 版本、契约类型、可移植性与完整测试 | `package.json:49` |
 
@@ -157,9 +158,9 @@ npm 包由 GitHub Actions 用 **Trusted Publishing（OIDC）** 发布，仓库�
 
 | 步骤 | 内容 |
 | --- | --- |
-| 触发 / Runner | `release: published` 或手动 `workflow_dispatch`；`ubuntu-24.04`、Node 22、pnpm `10.33.2` |
+| 触发 / Runner | `release: published` 或手动 `workflow_dispatch`；`ubuntu-24.04`、`.node-version` 固定的 Node、pnpm `10.33.2` |
 | 前置 / 构建 | `pnpm install --frozen-lockfile` → `pnpm test` → `npm run prepack` |
-| 幂等 | 版本已存在则跳过退出 |
+| 幂等 | 已发布版本的宿主要求匹配时跳过，版本冲突时失败 |
 | 发布 | 用 GitHub OIDC token 换短期 npm token，`pnpm publish --access public --no-git-checks --ignore-scripts` |
 
 源码：`.github/workflows/publish-npm.yml:1-65`。
@@ -168,8 +169,8 @@ npm 包由 GitHub Actions 用 **Trusted Publishing（OIDC）** 发布，仓库�
 
 | 症状 | 原因 | 处理 |
 | --- | --- | --- |
-| `EBADENGINE` / 启动即退出 | Node 低于 `24.9.0` | 升级 Node，见[版本兼容表](../releases/compatibility.mdx) |
-| `STUDIO_HOST_INCOMPATIBLE` | DSH 不是 `0.2.2-rc.1` | 精确对齐 DSH 版本 |
+| `EBADENGINE` / 启动即退出 | Node 不在 `^24.22.3 \|\| >=26.13.1` 范围内；Node 22 和 25 不受支持 | 安装 Node 24.22.3 或 26.13.1 及更新版本，见[版本兼容表](../releases/compatibility.mdx) |
+| `STUDIO_HOST_INCOMPATIBLE` | DSH 不是 `0.3.0-rc.1` | 精确对齐 DSH 版本 |
 | 装完没有界面 / 插件加载失败 | `dist/client.js` 缺失，或 `cordis.patch.yml` 未生效 | 确认 `files` 含 `dist`、`dsh.bundle.patch` 指向该文件，重装触发 `prepack` |
 | 摘要校验失败 | 包被替换或版本漂移 | 重新安装，不要改 `native-package-pins.json` 绕过 |
 | `Cannot find module '@deepseek-ai/cordis'` | peer 未满足 | 装 `^4.1.0`（专家目录为 `^4.0.4`） |

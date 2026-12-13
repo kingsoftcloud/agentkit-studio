@@ -1,5 +1,6 @@
 const fail = code => Object.assign(new Error(code), { code });
 import { NATIVE_DSH_CONTENT_FORMAT } from '../contracts/native-dsh.mjs';
+import { readDshImageRequest } from './dsh-messages.mjs';
 
 /** Resolve a Host-admitted content block list without consulting message paths or URLs. */
 export async function projectNativeDshContent(content, { attachments, fileRequestText, signal } = {}, images = new Map()) {
@@ -18,7 +19,7 @@ export async function projectNativeDshContent(content, { attachments, fileReques
       if (!ref?.attachmentId || typeof store?.readImageRequest !== 'function') throw fail('STUDIO_IMAGE_ATTACHMENT_UNAVAILABLE');
       const key = JSON.stringify(ref);
       if (!images.has(key)) {
-        const image = await store.readImageRequest(ref, { width: ref.width, height: ref.height, maxBytes: 2 * 1024 * 1024 }, signal);
+        const image = await readDshImageRequest(store, ref, signal);
         signal?.throwIfAborted();
         if (!image || !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(image.mediaType)
           || !(image.data instanceof Uint8Array)) throw fail('STUDIO_IMAGE_ATTACHMENT_INVALID');

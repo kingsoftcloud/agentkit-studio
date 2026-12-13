@@ -66,7 +66,8 @@ async function setup(t, { runtime = 'dsh-native', busy = false, lost = false, re
   const bridge = createRuntimeBridge(), effects = [], listeners = new Map(), registered = new Map(), ports = [];
   const agent = { id: 'session', session: { id: 'session' } };
   const services = { studioRuntimeBridge: bridge, sessions: { flush: async () => true },
-    sessionProjections: { stateOf: (_session, name) => name === 'turnBoundary' ? { lastTurn: 1, openTurnStartSeq: 0 } : preset },
+    agents: { turnBoundaryOf: () => ({ lastTurn: 1, openTurnStartSeq: 0 }) },
+    agentPresets: { presetForSession: () => preset },
     sessionController: { resolveAgent: id => lookup ? lookup(id) : Promise.resolve({ agent }) },
     sandboxPolicy: { resolve: () => ({ mode: 'workspace-write' }) },
     approval: { request: async input => { counts.approval++; approvals.push(input); return approve(input); } } };

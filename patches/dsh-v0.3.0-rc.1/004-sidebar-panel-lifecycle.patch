@@ -1,0 +1,50 @@
+diff --git a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
+index d1a99e1aaec05ea28385e5ffb7b0fc320a268cd3..39766e831a788037a4958a2c001577dcdf188b8d 100644
+--- a/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
++++ b/packages/client/ui-sidebar/src/client/SidebarRoot.tsx
+@@ -75,6 +75,7 @@ function PanelRow({
+           type="button"
+           className={css.panelRow}
+           aria-label={label}
++          data-panel-id={id}
+           aria-describedby={trailing}
+           aria-current={active ? 'page' : undefined}
+           onClick={() => {
+@@ -168,6 +169,28 @@ export function SidebarRoot({
+   const unpinned = useEntryPins(ids => ids)
+   const activePanelId = usePanelInfo(info => info.activePanelId)
+   const hasEntryActions = useEntryActions(registered => registered)
++  const panelList = useRef<HTMLElement | null>(null)
++  // Panel catalog entries can arrive while the shell is booting (for
++  // example, a plugin registers a global panel after the workspace UI). The
++  // host may reconcile row props before React replaces the delegated click
++  // closure. Route from the actual DOM data attribute in capture phase so the
++  // visible row always selects its own panel; the row handler remains as the
++  // normal fallback for non-catalog callers.
++  useEffect(() => {
++    const root = panelList.current
++    if (root === null) return
++    const onClick = (event: MouseEvent): void => {
++      const target = event.target as { closest?: (selector: string) => HTMLElement | null } | null
++      const button = target?.closest?.('[data-panel-id]') ?? null
++      if (button === null || !root.contains(button)) return
++      const id = button.dataset.panelId as SidebarPanelMetadata['id'] | undefined
++      if (id === undefined || id.length === 0) return
++      event.stopPropagation()
++      selectPanel(id)
++    }
++    root.addEventListener('click', onClick, true)
++    return () => { root.removeEventListener('click', onClick, true) }
++  }, [panels.length, selectPanel])
+   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'sidebar.left.toggle'))
+   const newShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.new'))
+   // A page whose access snapshot excludes starting a Session offers no New Session affordance.
+@@ -392,7 +415,7 @@ export function SidebarRoot({
+           data-sidebar-scrollport={wide ? '' : undefined}
+         >
+           {panels.length > 0 && (
+-            <nav className={css.panelList} aria-label={t('panels.label')}>
++            <nav ref={panelList} className={css.panelList} aria-label={t('panels.label')}>
+               {panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (
+                 <PanelRow
+                   key={id}

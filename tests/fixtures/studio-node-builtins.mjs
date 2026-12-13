@@ -1,4 +1,5 @@
 /** Actual packed Host/preset/DSH ToolRegistry proof, without a model request. */
+import { sdkHostCookie } from './studio-sdk-auth.mjs';
 import assert from 'node:assert/strict';
 import { appendFile, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -23,7 +24,7 @@ async function executeTool({ agent, callId, name, arguments: args, signal }) {
 }
 
 export const name = 'studio-node-builtin-proof';
-export const inject = ['llm', 'sessions', 'sessionProjections', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer', 'sessionController'];
+export const inject = ['loader', 'llm', 'sessions', 'sessionProjections', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer', 'sessionController'];
 export async function apply(ctx, options) {
   const home = options.directory, workspaceRoot = join(home, 'workspace');
   const skillBackend = options.skillBackend ?? 'local_process', e2b = skillBackend === 'e2b';
@@ -207,9 +208,7 @@ export async function apply(ctx, options) {
     const { setSandboxMode } = await import('@deepseek-ai/dsh-sandbox-policy');
     const { setApprovalPolicy } = await import('@deepseek-ai/dsh-user-approval');
     const origin = ctx.webServer.getOrigin();
-    const login = await fetch(ctx.connection.authenticatedUrl(origin + '/connect'), { redirect: 'manual' });
-    assert.equal(login.status, 302);
-    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    const cookie = await sdkHostCookie(ctx, origin);
     const rpc = async (method, payload) => {
       const response = await fetch(origin + '/agentkit', { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
         body: JSON.stringify({ method, payload }) });

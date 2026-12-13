@@ -1,5 +1,6 @@
 /** Full production Host/preset/registry/SessionController/ApprovalService.
  * Controlled HTTP peer and human answerer; deliberately no model/CLI request. */
+import { sdkHostCookie } from './studio-sdk-auth.mjs';
 import assert from 'node:assert/strict';
 import { appendFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -8,7 +9,7 @@ import { createAgentStore } from '../../src/agent-store.mjs';
 import { mountStudioHost } from '../../src/host/bootstrap.mjs';
 import { createNativeA2aTaskState } from '../../src/client/state/native-a2a.mjs';
 export const name = 'studio-dsh-a2a-controls-proof';
-export const inject = ['llm', 'sessions', 'sessionProjections', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer', 'sessionController'];
+export const inject = ['loader', 'llm', 'sessions', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer', 'sessionController'];
 export async function apply(ctx, options) {
   const root = options.directory, workspace = join(root, 'workspace'); await mkdir(workspace, { recursive: true });
   const previous = existsSync(join(root, 'proof.json')) ? JSON.parse(await readFile(join(root, 'proof.json'), 'utf8')) : null;
@@ -55,8 +56,7 @@ export async function apply(ctx, options) {
     const origin = ctx.webServer.getOrigin(), denied = await fetch(origin + '/agentkit', { method: 'POST',
       headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ method: 'sessions/dsh-a2a-history', payload: {} }) });
     assert.equal(denied.status, 401); await denied.text();
-    const login = await fetch(ctx.connection.authenticatedUrl(origin + '/connect'), { redirect: 'manual' }); assert.equal(login.status, 302);
-    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    const cookie = await sdkHostCookie(ctx, origin);
     const rpc = async (method, payload, signal) => {
       const response = await fetch(origin + '/agentkit', { method: 'POST', headers: { origin, cookie, 'content-type': 'application/json' },
         body: JSON.stringify({ method, payload }), signal }); assert.equal(response.status, 200);
@@ -82,7 +82,7 @@ export async function apply(ctx, options) {
         const result = await remote.controlDshA2aTask(interrupted.input);
         assert.equal(result.outcome, 'submitted'); assert.equal(result.state, 'completed');
         assert.equal(agent.externalTurns.pending(), null);
-        assert.equal(ctx.sessionProjections.stateOf(agent.session, 'turnBoundary').lastTurn, interrupted.turn,
+        assert.equal(ctx.agents.turnBoundaryOf(agent.session).lastTurn, interrupted.turn,
           'explicit recovery closes the SAME approval turn');
         assert.deepEqual(await remote.controlDshA2aTask(interrupted.input), result);
         assert.deepEqual((await ledgerFiles()).filter(([name]) => name.endsWith('record.json')), interrupted.receiptBefore);
@@ -120,7 +120,7 @@ export async function apply(ctx, options) {
           return result;
         };
         const paused = await call('paused-call', 'paused'); assert.equal(paused.isError, false, JSON.stringify(paused));
-        assert.equal(ctx.sessionProjections.stateOf(agent.session, 'turnBoundary').openTurnStartSeq, null,
+        assert.equal(ctx.agents.turnBoundaryOf(agent.session).openTurnStartSeq, null,
           'the original conversation turn is closed before history control');
         const receiptBefore = (await ledgerFiles()).filter(([name]) => name.endsWith('record.json'));
         const inventory = await remote.dshA2aTaskHistory(identity); assert.equal(inventory.items.length, 1);
@@ -130,7 +130,7 @@ export async function apply(ctx, options) {
         const input = { ...inventory.items[0], kind: 'continue', commandId: 'approved-continue',
           pauseDigest: controller.getSnapshot().task.pauseDigest, json: '{"answer":9007199254740993}' };
         if (options.crashApproval) await writeFile(join(root, 'interrupted-command.json'), JSON.stringify({ ...identity,
-          turn: ctx.sessionProjections.stateOf(agent.session, 'turnBoundary').lastTurn + 1, input, receiptBefore }));
+          turn: ctx.agents.turnBoundaryOf(agent.session).lastTurn + 1, input, receiptBefore }));
         const result = await remote.controlDshA2aTask(input); assert.equal(result.outcome, 'submitted'); assert.equal(result.state, 'completed');
         commands.push({ input, result }); controller.dispose();
         assert.deepEqual((await ledgerFiles()).filter(([name]) => name.endsWith('record.json')), receiptBefore);

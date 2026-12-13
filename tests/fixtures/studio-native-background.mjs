@@ -1,4 +1,5 @@
 /** Observes a real packed Host; never supplies an executor, ledger, or wake. */
+import { sdkHostCookie } from './studio-sdk-auth.mjs';
 import { appendFileSync, existsSync, writeFileSync, openSync, fsyncSync, closeSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,7 +8,7 @@ import { dshPresetId } from '../../src/agent-preset-admission.mjs';
 import { parseNativeJson } from '@kingsoftcloud/agentkit-harness-core';
 
 export const name = 'studio-native-background-proof';
-export const inject = ['llm', 'sessions', 'sessionProjections', 'agents', 'agentPresets',
+export const inject = ['loader', 'llm', 'sessions', 'agents', 'agentPresets',
   'credentials', 'connection', 'webServer', 'sessionController', 'permissionPresets', 'approval'];
 export async function apply(ctx, options) {
   const root = options.directory, workspace = join(root, 'workspace');
@@ -57,9 +58,7 @@ export async function apply(ctx, options) {
     if (agent.session.id !== identity.sessionId) return;
     if (source !== 'resume') {
       const origin = ctx.webServer.getOrigin();
-      const login = await fetch(ctx.connection.authenticatedUrl(origin + '/connect'), { redirect: 'manual', signal: AbortSignal.timeout(5000) });
-      if (login.status !== 302) throw Error('Background proof authentication failed');
-      const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+      const cookie = await sdkHostCookie(ctx, origin);
       const response = await fetch(origin + '/agentkit', { method: 'POST', headers: { origin, cookie, 'content-type': 'application/json' },
         body: JSON.stringify({ method: 'agents/ensure-preset', payload: { agentId: identity.agentId,
           ...(record.buildId ? { buildId: record.buildId } : {}) } }), signal: AbortSignal.timeout(10000) });
@@ -67,7 +66,7 @@ export async function apply(ctx, options) {
       if (!result?.ok || result.value.presetId !== presetId) throw Error('Production background preset admission failed');
       await ctx.agentPresets.select(agent, presetId);
     } else {
-      if (ctx.sessionProjections.stateOf(agent.session, 'agentPreset') !== presetId) throw Error('Cold background preset changed');
+      if (ctx.agentPresets.presetForSession(agent.session) !== presetId) throw Error('Cold background preset changed');
       await ctx.agentPresets.recompose(agent.ctx, presetId);
     }
     appendFileSync(join(root, 'session-loads.jsonl'), JSON.stringify({ source, sessionId: agent.session.id, pid: process.pid }) + '\n');

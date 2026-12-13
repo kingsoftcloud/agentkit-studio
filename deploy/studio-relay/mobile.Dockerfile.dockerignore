@@ -1,0 +1,7 @@
+**
+!dist/
+!dist/mobile-remote/
+!dist/mobile-remote/**
+!deploy/
+!deploy/studio-relay/
+!deploy/studio-relay/mobile.Caddyfile

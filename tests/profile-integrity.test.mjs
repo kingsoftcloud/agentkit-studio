@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { dshPin } from '../scripts/dsh-pin.mjs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -22,8 +23,8 @@ async function fixture() {
   await writeFile(resolve(pluginRoot, 'studio.plugin.json'), JSON.stringify({
     id: 'agentkit-studio',
     version: '0.0.1',
-    requiredDsh: '0.2.2-rc.1',
-    requiredHostApi: 'dsh-native/0.2.2-rc.1',
+    requiredDsh: dshPin.version,
+    requiredHostApi: `dsh-native/${dshPin.version}`,
   }));
   await writeFile(resolve(pluginRoot, 'dist/client.js'), '');
   await writeFile(resolve(pluginRoot, 'src/index.mjs'), '');

@@ -1,0 +1,893 @@
+diff --git a/docs/persistence-changes/2026-10-15-prompt-request-fingerprint.i18n.yaml b/docs/persistence-changes/2026-10-15-prompt-request-fingerprint.i18n.yaml
+new file mode 100644
+index 0000000000000000000000000000000000000000..3023b0d325484adffc8040436e60658923ba411e
+--- /dev/null
++++ b/docs/persistence-changes/2026-10-15-prompt-request-fingerprint.i18n.yaml
+@@ -0,0 +1,28 @@
++# Bilingual-pair consistency record for 2026-10-15-prompt-request-fingerprint.md (docs/i18n/README.md): per heading
++# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
++# After editing either side, bring the other along and re-record with:
++#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-10-15-prompt-request-fingerprint.md
++/:
++  en: 3d5a424ae7d7e46b
++  zh: c22a8e4a62d8cc1a
++/2026-10-15-prompt-request-fingerprint:
++  en: 8d87e114f5b0548f
++  zh: 231fb78c99e5e9c2
++/2026-10-15-prompt-request-fingerprint/summary:
++  en: 632a5c562d27c3b7
++  zh: bf381162452c7dd0
++/2026-10-15-prompt-request-fingerprint/table-of-contents:
++  en: 6cf314a069ceb451
++  zh: 9adff678e9ecab3b
++/2026-10-15-prompt-request-fingerprint/declaration:
++  en: 6907136f28e48c90
++  zh: 02f8298485f3d8e7
++/2026-10-15-prompt-request-fingerprint/compatibility:
++  en: d3e5b395d6256e95
++  zh: 20cc11627175478d
++/2026-10-15-prompt-request-fingerprint/verification:
++  en: 273d36a4dd7cc426
++  zh: c210bdea3c0785c1
++/2026-10-15-prompt-request-fingerprint/dev-note:
++  en: b75c8458928b72b9
++  zh: 003ba4e17b4b5269
+diff --git a/docs/persistence-changes/2026-10-15-prompt-request-fingerprint.md b/docs/persistence-changes/2026-10-15-prompt-request-fingerprint.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..83cd51b94b3a0040f14250350c2048563685437e
+--- /dev/null
++++ b/docs/persistence-changes/2026-10-15-prompt-request-fingerprint.md
+@@ -0,0 +1,60 @@
++---
++description: "Records a persistence type transition and its compatibility acknowledgement."
++kind: persistence-change
++---
++
++# 2026-10-15-prompt-request-fingerprint
++
++English | [中文](2026-10-15-prompt-request-fingerprint.zh.md)
++
++## Summary
++
++Adds an optional caller-computed requestFingerprint to the persisted user-rpc and retry-rpc message sources used by nonempty and empty Session prompts.
++
++## Table of Contents
++
++- [Declaration](#declaration)
++- [Compatibility](#compatibility)
++- [Verification](#verification)
++- [Dev Note](#dev-note)
++
++<a id="declaration"></a>
++## Declaration
++
++```yaml persistence-change
++schemaVersion: 1
++id: 2026-10-15-prompt-request-fingerprint
++baseline: false
++changes:
++  - root: "event:agent/inbox/spliced"
++    previous: "2026-11-25-latest-reminder-source"
++    after: "9afe09c45ceec5bf4c90164e025604208d67b3ea35dca3296b256a98e08eb55a"
++    decision: same-version
++  - root: "event:developer/message"
++    previous: "2026-11-25-latest-reminder-source"
++    after: "da138369db17e1db7b9f5af47f3f481ebcd117b29d3d1c1b91aef0e13e6d1f51"
++    decision: same-version
++  - root: "event:session/title-llm-request"
++    previous: "2026-11-25-latest-reminder-source"
++    after: "c6f806985d6d43510dbbfeff6bbea781f00d16a84e5cba6900df512214edf095"
++    decision: same-version
++  - root: "event:user/message"
++    previous: "2026-11-25-latest-reminder-source"
++    after: "f02a6c5b75226ffc4ca564a2a4c574ac812fc775fa59bbcc27d8d53451e9d314"
++    decision: same-version
++```
++
++<a id="compatibility"></a>
++## Compatibility
++
++This remains Session format V4 and requires no migration or backfill. Current readers preserve historical user-rpc and retry-rpc records whose sources omit the fingerprint; request-ID dedupe then matches only retries that also omit it. Readers predating this acknowledgment accept the extensible source objects, preserve unknown JSON metadata when records round-trip, and derive model history and replay inbox or user-message events without reading the new key. Their retry admission deduplicates by requestId alone, so they do not detect changed-fingerprint conflicts; this weakens only the new admission check, not record readability or replay. Both source kinds retain their existing discriminators and caller metadata, and no required field or Session header version changes.
++
++<a id="verification"></a>
++## Verification
++
++pnpm exec vitest run packages/api/session-controller/tests/commands-upload-file.host.spec.ts packages/api/session-controller/tests/empty-prompt.host.spec.ts packages/api/session-controller/tests/session-presets.host.spec.ts packages/api/session-controller/tests/commands-create-fork.host.spec.ts packages/api/session-controller/tests/continuation.host.spec.ts: 130 tests passed across 5 files, covering matching, changed, and present-versus-absent fingerprints, legacy user-rpc and retry-rpc records, claimed, canceled and restored recovery, concurrent admission, empty retry-rpc persistence, and the existing prompt-receipt recovery checkpoints. pnpm run gen-cordis-catalog refreshed the owned API catalog without drift.
++
++<a id="dev-note"></a>
++## Dev Note
++
++None.
+diff --git a/docs/persistence-changes/2026-10-15-prompt-request-fingerprint.schema.json b/docs/persistence-changes/2026-10-15-prompt-request-fingerprint.schema.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..c8c7afd19492562e5b4dc3d4859b6f5683296847
+--- /dev/null
++++ b/docs/persistence-changes/2026-10-15-prompt-request-fingerprint.schema.json
+@@ -0,0 +1,306 @@
++{
++  "formatVersion": 2,
++  "roots": [
++    {"key":"event:agent/inbox/spliced","kind":"event","event":"agent/inbox/spliced","surface":false,"digest":"9afe09c45ceec5bf4c90164e025604208d67b3ea35dca3296b256a98e08eb55a"},
++    {"key":"event:developer/message","kind":"event","event":"developer/message","surface":true,"digest":"da138369db17e1db7b9f5af47f3f481ebcd117b29d3d1c1b91aef0e13e6d1f51"},
++    {"key":"event:session/title-llm-request","kind":"event","event":"session/title-llm-request","surface":false,"digest":"c6f806985d6d43510dbbfeff6bbea781f00d16a84e5cba6900df512214edf095"},
++    {"key":"event:user/message","kind":"event","event":"user/message","surface":true,"digest":"f02a6c5b75226ffc4ca564a2a4c574ac812fc775fa59bbcc27d8d53451e9d314"}
++  ],
++  "types": [],
++  "nodes": {
++    "0203243b72fc867a": {"kind":"object","properties":[{"name":"kind","type":"24b10f7cdae64928","optional":false}],"indices":[]},
++    "022623b9ef98ec47": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"f68c335306535a00","optional":false}],"indices":[]},
++    "02b2c23f2d94b028": {"kind":"object","properties":[{"name":"kind","type":"c5687b1313206a6f","optional":false}],"indices":[]},
++    "038ba1f0b7f09055": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"fd784d54eff00ac4","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "04c12e59a9ed4d7a": {"kind":"object","properties":[{"name":"content","type":"b52f215a6cd69105","optional":false},{"name":"id","type":"4cd48f3e5108bd6e","optional":false},{"name":"role","type":"8af841fc9b265ade","optional":false},{"name":"source","type":"3d1339bcc98cb537","optional":false}],"indices":[]},
++    "05205074b24d8340": {"kind":"literal","value":"action-cards"},
++    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
++    "06ce8cdbf66d164a": {"kind":"object","properties":[{"name":"kind","type":"5f3690f565b819bc","optional":false}],"indices":[]},
++    "07e1a58c58b593f5": {"kind":"object","properties":[{"name":"model","type":"4cd48f3e5108bd6e","optional":false},{"name":"provider","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "09655b34d7f3cf1e": {"kind":"literal","value":"system-prompt"},
++    "09ba0796f9b32234": {"kind":"object","properties":[{"name":"content","type":"b52f215a6cd69105","optional":false},{"name":"id","type":"4cd48f3e5108bd6e","optional":false},{"name":"role","type":"68f44f59e91c4139","optional":false},{"name":"source","type":"daaabffdfcfe0946","optional":false,"compatibility":{"version":1,"policy":"session-source-attribution","binding":"session.user-message.source","discriminator":"kind","unknownKinds":"preserve","attributionKinds":["action-cards","im","latest-reminder","tmux-context","user-question-reply","working-directory"]}}],"indices":[]},
++    "0a92c5bdfa06c2e2": {"kind":"object","properties":[{"name":"displayName","type":"4cd48f3e5108bd6e","optional":true},{"name":"providerId","type":"4cd48f3e5108bd6e","optional":false},{"name":"subjectId","type":"4cd48f3e5108bd6e","optional":false},{"name":"tenantId","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "0afced3ae5858748": {"kind":"literal","value":"session-auto-resume"},
++    "0b9e308d7aefb1a3": {"kind":"object","properties":[{"name":"label","type":"4cd48f3e5108bd6e","optional":false},{"name":"packageName","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "0ed8d1108fe7a5e1": {"kind":"object","properties":[{"name":"kind","type":"a9059a81430b3207","optional":false}],"indices":[]},
++    "0eeb17e1df89b1eb": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"24b10f7cdae64928","optional":false}],"indices":[]},
++    "0f46153645c29784": {"kind":"object","properties":[{"name":"height","type":"0657d3ca5ac4e7bf","optional":false},{"name":"width","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
++    "0fe52387f6505270": {"kind":"literal","value":"plan-mode"},
++    "11638dc58a31496f": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"2f3f201c8846e19c","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false}],"indices":[]},
++    "12a1ba2394f0312e": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"b8cce99008f63540","optional":false}],"indices":[]},
++    "12d5808fac1996b9": {"kind":"object","properties":[{"name":"attachment","type":"b0b0eb1b16490f6b","optional":false},{"name":"offloaded","type":"dacf3d5f3e4ff619","optional":true},{"name":"type","type":"fb8b6a2e53cb9cf4","optional":false}],"indices":[]},
++    "1379f0b72275994d": {"kind":"literal","value":"developer/message"},
++    "16d0507cb94b4cfc": {"kind":"literal","value":"relay"},
++    "1922cd79a70806c1": {"kind":"literal","value":"skill-invocation"},
++    "1938c8c20f1cba7c": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"d9edf1862e4471d6","optional":false}],"indices":[]},
++    "1cabcb769659bbb0": {"kind":"object","properties":[{"name":"kind","type":"0afced3ae5858748","optional":false}],"indices":[]},
++    "1e0b0b66b6f0c53f": {"kind":"literal","value":"aborted"},
++    "1e709346005826eb": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"d9edf1862e4471d6","optional":false}],"indices":[]},
++    "1ebc6f9ff3aa9e3a": {"kind":"literal","value":"completed"},
++    "1f0133217eeeffd8": {"kind":"literal","value":"tool-call"},
++    "1f1385dbc3e875c0": {"kind":"literal","value":"repeat-tool-reminder"},
++    "1fdad624334d3548": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"bb94f3217aa56c88","optional":false}],"indices":[]},
++    "2152caf1a71e588e": {"kind":"object","properties":[{"name":"kind","type":"2e4debca12f2c449","optional":false},{"name":"messageId","type":"4cd48f3e5108bd6e","optional":false},{"name":"senderId","type":"4cd48f3e5108bd6e","optional":false},{"name":"senderName","type":"4cd48f3e5108bd6e","optional":false},{"name":"teamId","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "2235d957bf4b7c6c": {"kind":"object","properties":[{"name":"kind","type":"7b1ce60193fa8b69","optional":false}],"indices":[]},
++    "224aa11d4d5f88c4": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"23af3759678a30de","optional":false}],"indices":[]},
++    "23af3759678a30de": {"kind":"literal","value":"dsh-session-title-llm"},
++    "24b10f7cdae64928": {"kind":"literal","value":"runtime-context"},
++    "24ce31aa528272e5": {"kind":"object","properties":[{"name":"kind","type":"99e7e7d7fed55ae6","optional":false}],"indices":[]},
++    "260523b412c19ad8": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"2f3f201c8846e19c","optional":false}],"indices":[]},
++    "2765e9119edf5816": {"kind":"literal","value":"model"},
++    "277b61f9c6f81704": {"kind":"literal","value":"file"},
++    "28936c614bd4e7e2": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"d9edf1862e4471d6","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false}],"indices":[]},
++    "290f32bfd81ff85a": {"kind":"object","properties":[{"name":"kind","type":"23af3759678a30de","optional":false}],"indices":[]},
++    "297fbd8067d7815a": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"a9059a81430b3207","optional":false}],"indices":[]},
++    "2aad1179f9576314": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"24b10f7cdae64928","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false}],"indices":[]},
++    "2ab12a0e345658f9": {"kind":"array","element":"83da72c6857601c7"},
++    "2e4debca12f2c449": {"kind":"literal","value":"team-message"},
++    "2f1e6a7ebace43d7": {"kind":"union","types":["3f74ba74acd10644","58f94390b982f8a5","de30b1fa12c75f81","ebb768d85ec87fb6"]},
++    "2f3f201c8846e19c": {"kind":"literal","value":"tool-goal"},
++    "312aee2f0c42aabb": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"d9edf1862e4471d6","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "31907de956375182": {"kind":"object","properties":[{"name":"compactionId","type":"4cd48f3e5108bd6e","optional":false},{"name":"kind","type":"6b23ed9ce1b397e6","optional":false},{"name":"sourceCommandId","type":"4cd48f3e5108bd6e","optional":true}],"indices":[]},
++    "3247e566f4340029": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"05205074b24d8340","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false},{"name":"through","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
++    "335e242de1fcc17b": {"kind":"union","types":["bcf0caf62d964b2f","e438a9d4fb883b3e"]},
++    "355781ad90406380": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"5f3690f565b819bc","optional":false}],"indices":[]},
++    "383cf73ae4748e5b": {"kind":"literal","value":"recall"},
++    "3b04790e08b35241": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"0fe52387f6505270","optional":false}],"indices":[]},
++    "3b4f2c9ef2c1217e": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"bb94f3217aa56c88","optional":false}],"indices":[]},
++    "3bd652ebfa8726b3": {"kind":"union","types":["0657d3ca5ac4e7bf","938f7c7357bc403e"]},
++    "3bdb8dc6989655b0": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"a9059a81430b3207","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false}],"indices":[]},
++    "3c2535ca0a2062f1": {"kind":"literal","value":"reasoning"},
++    "3d1339bcc98cb537": {"kind":"object","properties":[{"name":"complete","type":"dacf3d5f3e4ff619","optional":true},{"name":"kind","type":"09655b34d7f3cf1e","optional":false},{"name":"reset","type":"dacf3d5f3e4ff619","optional":true},{"name":"sections","type":"8decd4949d9ee4ad","optional":true}],"indices":[]},
++    "3de1a8d9b48263ef": {"kind":"array","element":"5fcf92aec3fae514"},
++    "3e2ece4967cfebe9": {"kind":"literal","value":"next-step"},
++    "3f74ba74acd10644": {"kind":"literal","value":"image/jpeg"},
++    "408927267422a7b2": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"0fe52387f6505270","optional":false}],"indices":[]},
++    "43e311235aa537df": {"kind":"object","properties":[{"name":"toolName","type":"4cd48f3e5108bd6e","optional":false},{"name":"type","type":"83d6916021eede8f","optional":false}],"indices":[]},
++    "45f005e6bbb76452": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"05205074b24d8340","optional":false},{"name":"through","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
++    "4902846b72aabae5": {"kind":"literal","value":"retired"},
++    "4991dfc415c9efeb": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"1f1385dbc3e875c0","optional":false}],"indices":[]},
++    "49dab019d00e8c26": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"78a9be340090b735","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false}],"indices":[]},
++    "4a561c111a78d452": {"kind":"literal","value":"refusal"},
++    "4a9bef9f27a94252": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"82470020b5bfcb1a","optional":false},{"name":"senderSessionId","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "4b259f7f8f0a44ad": {"kind":"object","properties":[{"name":"content","type":"b52f215a6cd69105","optional":false},{"name":"id","type":"4cd48f3e5108bd6e","optional":false},{"name":"isError","type":"aa93010d0e521ad7","optional":true},{"name":"role","type":"a13d8f379222ece8","optional":false},{"name":"source","type":"d9c462b9f62fdd3e","optional":false},{"name":"toolCallId","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
++    "4d60dddaa65d3da8": {"kind":"object","properties":[{"name":"actor","type":"0a92c5bdfa06c2e2","optional":false},{"name":"kind","type":"6ba7edb6447b6a3e","optional":false},{"name":"shareId","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "4e44c9118152f682": {"kind":"literal","value":"text"},
++    "4e88776858652856": {"kind":"object","properties":[{"name":"text","type":"4cd48f3e5108bd6e","optional":false},{"name":"type","type":"4e44c9118152f682","optional":false}],"indices":[]},
++    "4edec1b770e8ec4c": {"kind":"literal","value":"ptc-mode"},
++    "4f91f187baeabef5": {"kind":"object","properties":[{"name":"capturedFormatVersion","type":"0657d3ca5ac4e7bf","optional":true},{"name":"capturedThroughSeq","type":"3bd652ebfa8726b3","optional":false},{"name":"compacted","type":"aa93010d0e521ad7","optional":false},{"name":"inputIndex","type":"0657d3ca5ac4e7bf","optional":false},{"name":"label","type":"4cd48f3e5108bd6e","optional":false},{"name":"omittedBytes","type":"0657d3ca5ac4e7bf","optional":false},{"name":"omittedMessages","type":"0657d3ca5ac4e7bf","optional":false},{"name":"originalMessages","type":"0657d3ca5ac4e7bf","optional":false},{"name":"retainedMessages","type":"0657d3ca5ac4e7bf","optional":false},{"name":"sessionId","type":"4cd48f3e5108bd6e","optional":false},{"name":"truncated","type":"aa93010d0e521ad7","optional":false}],"indices":[]},
++    "52c6113cb0e53f34": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"9ac52f0f84fec2eb","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false}],"indices":[]},
++    "537f4fa03a74a9de": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"b8cce99008f63540","optional":false}],"indices":[]},
++    "53cf1704ae0709c7": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"99e7e7d7fed55ae6","optional":false}],"indices":[]},
++    "5654685d7557ec74": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"f68c335306535a00","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false}],"indices":[]},
++    "566ff6353402bf04": {"kind":"literal","value":"cua-activity"},
++    "58015da1c1950a66": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"24b10f7cdae64928","optional":false}],"indices":[]},
++    "587bb11da730e06a": {"kind":"literal","value":"session/title-llm-request"},
++    "589d0d91239681f8": {"kind":"literal","value":"developer"},
++    "58f94390b982f8a5": {"kind":"literal","value":"image/png"},
++    "5b7abd24d8a133e7": {"kind":"union","types":["792eb6cb1f6bed83","a408aa610f991ff3"]},
++    "5bb69b88517f6214": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"99e7e7d7fed55ae6","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "5bc66269cfaf614c": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"d9edf1862e4471d6","optional":false}],"indices":[]},
++    "5cdbf342b7748d15": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"f68c335306535a00","optional":false}],"indices":[]},
++    "5d03ba38734809bc": {"kind":"array","element":"0657d3ca5ac4e7bf"},
++    "5d7a64ed6aac5551": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"8067b0d232c350f1","optional":false}],"indices":[]},
++    "5d9bebd452e54363": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"5f3690f565b819bc","optional":false}],"indices":[]},
++    "5f3690f565b819bc": {"kind":"literal","value":"latest-reminder"},
++    "5fcf92aec3fae514": {"kind":"union","types":["04c12e59a9ed4d7a","09ba0796f9b32234","4b259f7f8f0a44ad","f1f380c11c1a527d","fa87537f4a9c1e25"]},
++    "6085488d223aeffd": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"2f3f201c8846e19c","optional":false}],"indices":[]},
++    "60c64068f68dd22a": {"kind":"object","properties":[{"name":"clientTimeZone","type":"4cd48f3e5108bd6e","optional":true},{"name":"kind","type":"68f44f59e91c4139","optional":false},{"name":"principal","type":"824a4aad44a54e24","optional":true},{"name":"requestFingerprint","type":"4cd48f3e5108bd6e","optional":true},{"name":"rpcId","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "6292bcbedaa97fea": {"kind":"object","properties":[{"name":"kind","type":"f68c335306535a00","optional":false}],"indices":[]},
++    "62ecb62dc0fe1b5e": {"kind":"literal","value":"next-turn"},
++    "638f9f6cf94327bf": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"fd784d54eff00ac4","optional":false}],"indices":[]},
++    "63ba8895cc09e469": {"kind":"literal","value":"retry"},
++    "65d583e66518c523": {"kind":"object","properties":[{"name":"entries","type":"aba175fb20ffc711","optional":false},{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"incomplete","type":"dacf3d5f3e4ff619","optional":true},{"name":"kind","type":"6ebcc2dbec9f2dab","optional":false},{"name":"update","type":"dacf3d5f3e4ff619","optional":true}],"indices":[]},
++    "672c4aa2a9b736e3": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"1922cd79a70806c1","optional":false},{"name":"name","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "68141cbe3994a5ff": {"kind":"literal","value":"max-tokens"},
++    "68f44f59e91c4139": {"kind":"literal","value":"user"},
++    "6b23ed9ce1b397e6": {"kind":"literal","value":"compact-checkpoint"},
++    "6ba7edb6447b6a3e": {"kind":"literal","value":"share-viewer"},
++    "6ccb6bc423fb3952": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"f68c335306535a00","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "6d246d41defcf7c2": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"fd784d54eff00ac4","optional":false}],"indices":[]},
++    "6ea608bdc8a7a63d": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"a9059a81430b3207","optional":false}],"indices":[]},
++    "6ebcc2dbec9f2dab": {"kind":"literal","value":"skill-catalog"},
++    "6f22a9d02b9a1f11": {"kind":"object","properties":[{"name":"baseline","type":"dacf3d5f3e4ff619","optional":true},{"name":"baselineIdentity","type":"4cd48f3e5108bd6e","optional":true},{"name":"changes","type":"2ab12a0e345658f9","optional":false},{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"fbd2c74b346a1595","optional":false}],"indices":[]},
++    "6f44f32be9bcd9a8": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"1f1385dbc3e875c0","optional":false}],"indices":[]},
++    "6f9e00383836275e": {"kind":"literal","value":"snapshot"},
++    "719c51f67074f970": {"kind":"object","properties":[{"name":"kind","type":"2765e9119edf5816","optional":false},{"name":"model","type":"4cd48f3e5108bd6e","optional":false},{"name":"provider","type":"4cd48f3e5108bd6e","optional":false},{"name":"replayState","type":"bbc5696e3f13c758","optional":true}],"indices":[]},
++    "7382c4fc95fe8c5d": {"kind":"literal","value":"remove"},
++    "7554565be416b034": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"2f3f201c8846e19c","optional":false}],"indices":[]},
++    "756b5e23a5cb2c7f": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"8067b0d232c350f1","optional":false}],"indices":[]},
++    "77e14b8a21af9bab": {"kind":"object","properties":[{"name":"inserted","type":"9ee6cbd67d040b74","optional":false},{"name":"outcome","type":"d4e4d575abeb4b72","optional":true},{"name":"removedCount","type":"0657d3ca5ac4e7bf","optional":true},{"name":"start","type":"0657d3ca5ac4e7bf","optional":false},{"name":"target","type":"96f4a9c81fc0f940","optional":false}],"indices":[]},
++    "78a9be340090b735": {"kind":"literal","value":"tmux-context"},
++    "792eb6cb1f6bed83": {"kind":"object","properties":[{"name":"contentIndex","type":"0657d3ca5ac4e7bf","optional":false},{"name":"name","type":"4cd48f3e5108bd6e","optional":false},{"name":"noticeIndex","type":"5d03ba38734809bc","optional":true},{"name":"order","type":"0657d3ca5ac4e7bf","optional":false},{"name":"state","type":"c8e6f48878cc2a2f","optional":false}],"indices":[]},
++    "795ce8dd19d6ed88": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"b8cce99008f63540","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "7b1ce60193fa8b69": {"kind":"literal","value":"working-directory"},
++    "7bb142d2af81beee": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"5f3690f565b819bc","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "7df62978a2b7de85": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"78a9be340090b735","optional":false}],"indices":[]},
++    "7eaef7a763ba5b94": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"23af3759678a30de","optional":false}],"indices":[]},
++    "7f13860ee89a2d35": {"kind":"literal","value":"session-reference"},
++    "7f7cc4903d822e9a": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"566ff6353402bf04","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "7f959241c24128b4": {"kind":"object","properties":[{"name":"goalId","type":"4cd48f3e5108bd6e","optional":false},{"name":"kind","type":"b815d7b91cdd9fc6","optional":false},{"name":"revision","type":"0657d3ca5ac4e7bf","optional":false},{"name":"round","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
++    "8064c03c87c357fd": {"kind":"union","types":["12d5808fac1996b9","43e311235aa537df","4e88776858652856","814d9434e1ddf907","8e611bf46821e500","c1f0f17b6493b85d","f2da0f27c1e6add5"]},
++    "80677c8c8b804189": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"23af3759678a30de","optional":false}],"indices":[]},
++    "8067b0d232c350f1": {"kind":"literal","value":"time-context"},
++    "814d9434e1ddf907": {"kind":"object","properties":[{"name":"text","type":"4cd48f3e5108bd6e","optional":false},{"name":"type","type":"3c2535ca0a2062f1","optional":false}],"indices":[]},
++    "82470020b5bfcb1a": {"kind":"literal","value":"agent-message"},
++    "824a4aad44a54e24": {"kind":"union","types":["4d60dddaa65d3da8","deebfc7c62177ea8"]},
++    "825ca23416b1ea9d": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"f68c335306535a00","optional":false}],"indices":[]},
++    "829a2fb3be6efd4b": {"kind":"literal","value":"agent/inbox/spliced"},
++    "83079c8a3f733ac3": {"kind":"object","properties":[{"name":"description","type":"4cd48f3e5108bd6e","optional":false},{"name":"name","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "8338ee303e2bd448": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"23af3759678a30de","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "83d6916021eede8f": {"kind":"literal","value":"tool-removal"},
++    "83da72c6857601c7": {"kind":"object","properties":[{"name":"action","type":"904bf499d98be4a3","optional":false},{"name":"digest","type":"4cd48f3e5108bd6e","optional":true},{"name":"path","type":"4cd48f3e5108bd6e","optional":false},{"name":"scope","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "848639f8787f035b": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"bf16d2e98a7f1389","optional":false},{"name":"senderSessionId","type":"4cd48f3e5108bd6e","optional":false},{"name":"stopReason","type":"866f7b2dbdc5b421","optional":true},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "854db3efdfb0cd39": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"bb94f3217aa56c88","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "85d6d96ff8842974": {"kind":"literal","value":"answered"},
++    "85f9b505b7bdff1f": {"kind":"literal","value":"tool-addition"},
++    "85fe96bf15d5c755": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"8067b0d232c350f1","optional":false}],"indices":[]},
++    "8620189c8e335827": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"1f1385dbc3e875c0","optional":false}],"indices":[]},
++    "866f7b2dbdc5b421": {"kind":"union","types":["1e0b0b66b6f0c53f","1ebc6f9ff3aa9e3a","4a561c111a78d452","68141cbe3994a5ff","a2be0f0cb59f0d4a"]},
++    "86e1e384495ee09a": {"kind":"object","properties":[{"name":"name","type":"4cd48f3e5108bd6e","optional":false},{"name":"text","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "87b1a33564b9a4d6": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"a9059a81430b3207","optional":false}],"indices":[]},
++    "88841202942c7683": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"bb94f3217aa56c88","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false}],"indices":[]},
++    "8a046b52331959aa": {"kind":"object","properties":[{"name":"kind","type":"78a9be340090b735","optional":false}],"indices":[]},
++    "8a2e3e7a523e622b": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"9d42da116fccdc39","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "8af841fc9b265ade": {"kind":"literal","value":"system"},
++    "8c1c4f72755a78ea": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"0fe52387f6505270","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false}],"indices":[]},
++    "8c627d7a45fa406c": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"2f3f201c8846e19c","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "8d5a23e1b28d571e": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"fd784d54eff00ac4","optional":false}],"indices":[]},
++    "8decd4949d9ee4ad": {"kind":"array","element":"5b7abd24d8a133e7"},
++    "8e611bf46821e500": {"kind":"object","properties":[{"name":"tool","type":"fcf427290c6213c2","optional":true},{"name":"toolName","type":"4cd48f3e5108bd6e","optional":false},{"name":"type","type":"85f9b505b7bdff1f","optional":false}],"indices":[]},
++    "8f324cea3916c051": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"2f3f201c8846e19c","optional":false}],"indices":[]},
++    "8fcb0b44a575e998": {"kind":"object","properties":[{"name":"kind","type":"a720757f704a2512","optional":false}],"indices":[]},
++    "904bf499d98be4a3": {"kind":"union","types":["7382c4fc95fe8c5d","b765ee31033cea46","f6cb462f808309e3"]},
++    "938f7c7357bc403e": {"kind":"primitive","type":"null"},
++    "95a3ffccbf3c8afc": {"kind":"literal","value":"owner"},
++    "95c0e88fcf0bafb2": {"kind":"literal","value":"assistant"},
++    "9645cf93769a6dfb": {"kind":"literal","value":"user-question-reply"},
++    "96bfb916a727cd44": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"24b10f7cdae64928","optional":false}],"indices":[]},
++    "96f4a9c81fc0f940": {"kind":"union","types":["3e2ece4967cfebe9","62ecb62dc0fe1b5e"]},
++    "99135d8a39379779": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"9ac52f0f84fec2eb","optional":false}],"indices":[]},
++    "99e7e7d7fed55ae6": {"kind":"literal","value":"tool-jobs"},
++    "99f0e98184709ad1": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"bb94f3217aa56c88","optional":false}],"indices":[]},
++    "9ac52f0f84fec2eb": {"kind":"literal","value":"model-selection"},
++    "9afe09c45ceec5bf": {"kind":"object","properties":[{"name":"data","type":"77e14b8a21af9bab","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"829a2fb3be6efd4b","optional":false}],"indices":[]},
++    "9d42da116fccdc39": {"kind":"literal","value":"cua-held-inputs"},
++    "9edc162949abf93b": {"kind":"object","properties":[{"name":"deliveryId","type":"4cd48f3e5108bd6e","optional":false},{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"db6c5246911d47a7","optional":false},{"name":"provider","type":"4cd48f3e5108bd6e","optional":false},{"name":"ruleId","type":"4cd48f3e5108bd6e","optional":false},{"name":"source","type":"4cd48f3e5108bd6e","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "9ee6cbd67d040b74": {"kind":"array","element":"09ba0796f9b32234"},
++    "9f65c43e340bba31": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"78a9be340090b735","optional":false}],"indices":[]},
++    "9fef7fc0c415d326": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"5f3690f565b819bc","optional":false}],"indices":[]},
++    "a13d8f379222ece8": {"kind":"literal","value":"tool"},
++    "a15a19ef63cf5d1b": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"9ac52f0f84fec2eb","optional":false}],"indices":[]},
++    "a16e567c8cd2c55c": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"d9edf1862e4471d6","optional":false}],"indices":[]},
++    "a2066bd52f61218b": {"kind":"object","properties":[{"name":"kind","type":"2f3f201c8846e19c","optional":false}],"indices":[]},
++    "a2be0f0cb59f0d4a": {"kind":"literal","value":"error"},
++    "a3c6f1ea38e9a61d": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"9ac52f0f84fec2eb","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "a408aa610f991ff3": {"kind":"object","properties":[{"name":"name","type":"4cd48f3e5108bd6e","optional":false},{"name":"noticeIndex","type":"5d03ba38734809bc","optional":true},{"name":"state","type":"4902846b72aabae5","optional":false}],"indices":[]},
++    "a6816f39283ae26f": {"kind":"literal","value":"cua-inputs-released"},
++    "a720757f704a2512": {"kind":"literal","value":"tool-registry"},
++    "a9059a81430b3207": {"kind":"literal","value":"hooks-claude-code"},
++    "aa2bf9e82b9fdeb9": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"f68c335306535a00","optional":false}],"indices":[]},
++    "aa93010d0e521ad7": {"kind":"primitive","type":"boolean"},
++    "aae343bc3d663c83": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"9ac52f0f84fec2eb","optional":false}],"indices":[]},
++    "aba175fb20ffc711": {"kind":"array","element":"83079c8a3f733ac3"},
++    "ad51b7d7d1dd684e": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"5f3690f565b819bc","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false}],"indices":[]},
++    "ada310bf0bdb8fed": {"kind":"object","properties":[{"name":"kind","type":"68f44f59e91c4139","optional":false}],"indices":[]},
++    "ade057f4fdc387ae": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"99e7e7d7fed55ae6","optional":false}],"indices":[]},
++    "aec150797b655c5f": {"kind":"literal","value":"catalog"},
++    "b062078e899958f9": {"kind":"object","properties":[{"name":"kind","type":"1f1385dbc3e875c0","optional":false}],"indices":[]},
++    "b0b0eb1b16490f6b": {"kind":"object","properties":[{"name":"attachmentId","type":"4cd48f3e5108bd6e","optional":false},{"name":"bytes","type":"0657d3ca5ac4e7bf","optional":false},{"name":"height","type":"0657d3ca5ac4e7bf","optional":false},{"name":"mediaType","type":"2f1e6a7ebace43d7","optional":false},{"name":"name","type":"4cd48f3e5108bd6e","optional":true},{"name":"originalDimensions","type":"0f46153645c29784","optional":true},{"name":"width","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
++    "b2a5c8c008a31e3d": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"23af3759678a30de","optional":false}],"indices":[]},
++    "b3681c026a0b98e9": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"78a9be340090b735","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "b4ec0af39fd52ed9": {"kind":"object","properties":[{"name":"kind","type":"bb94f3217aa56c88","optional":false}],"indices":[]},
++    "b52f215a6cd69105": {"kind":"array","element":"8064c03c87c357fd"},
++    "b613f83572fe2fbf": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"05205074b24d8340","optional":false},{"name":"through","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
++    "b6f94c17dd9bbd7c": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"bb94f3217aa56c88","optional":false}],"indices":[]},
++    "b70f3e81fe11b7a5": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"a9059a81430b3207","optional":false}],"indices":[]},
++    "b765ee31033cea46": {"kind":"literal","value":"set"},
++    "b79641a9d25e7566": {"kind":"object","properties":[{"name":"kind","type":"8067b0d232c350f1","optional":false}],"indices":[]},
++    "b815d7b91cdd9fc6": {"kind":"literal","value":"goal"},
++    "b8cce99008f63540": {"kind":"literal","value":"im"},
++    "b8ed92a5ca59733f": {"kind":"object","properties":[{"name":"clientTimeZone","type":"4cd48f3e5108bd6e","optional":true},{"name":"kind","type":"68f44f59e91c4139","optional":false}],"indices":[]},
++    "ba2a1a8f194b1bb2": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"05205074b24d8340","optional":false},{"name":"through","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
++    "ba4c40b4381e0dcd": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"23af3759678a30de","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false}],"indices":[]},
++    "ba738b8079039e56": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"fd784d54eff00ac4","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false}],"indices":[]},
++    "baccc97ec34be6c4": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"0fe52387f6505270","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "bb94f3217aa56c88": {"kind":"literal","value":"hooks-codex"},
++    "bbc5696e3f13c758": {"kind":"opaque","reason":"unknown"},
++    "bcf0caf62d964b2f": {"kind":"object","properties":[{"name":"endSeq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"op","type":"f6cb462f808309e3","optional":false},{"name":"startSeq","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
++    "bf16d2e98a7f1389": {"kind":"literal","value":"subagent-settled"},
++    "c1eb6d2b22749806": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"b8cce99008f63540","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false}],"indices":[]},
++    "c1f0f17b6493b85d": {"kind":"object","properties":[{"name":"arguments","type":"4cd48f3e5108bd6e","optional":false},{"name":"id","type":"4cd48f3e5108bd6e","optional":false},{"name":"name","type":"4cd48f3e5108bd6e","optional":false},{"name":"type","type":"1f0133217eeeffd8","optional":false}],"indices":[]},
++    "c3d334fed2811d72": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"f9b3db5578007c00","optional":false},{"name":"packages","type":"f035412b0ca48db9","optional":false},{"name":"version","type":"f88f1b7b6bb733f6","optional":false}],"indices":[]},
++    "c5228b7a55498d84": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"99e7e7d7fed55ae6","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false}],"indices":[]},
++    "c55827fba7018198": {"kind":"object","properties":[{"name":"callId","type":"4cd48f3e5108bd6e","optional":false},{"name":"kind","type":"9645cf93769a6dfb","optional":false},{"name":"outcome","type":"85d6d96ff8842974","optional":false}],"indices":[]},
++    "c5687b1313206a6f": {"kind":"literal","value":"cordis-host-runner"},
++    "c6f806985d6d4351": {"kind":"object","properties":[{"name":"data","type":"ca343960b60e0639","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"587bb11da730e06a","optional":false}],"indices":[]},
++    "c748fb42c80a1200": {"kind":"array","element":"86e1e384495ee09a"},
++    "c77ac037cb8af460": {"kind":"literal","value":"timeline-priority"},
++    "c8e6f48878cc2a2f": {"kind":"literal","value":"active"},
++    "ca343960b60e0639": {"kind":"object","properties":[{"name":"maxTokens","type":"0657d3ca5ac4e7bf","optional":false},{"name":"messageSeqs","type":"5d03ba38734809bc","optional":false},{"name":"messages","type":"3de1a8d9b48263ef","optional":false},{"name":"reasoningEffort","type":"4cd48f3e5108bd6e","optional":true},{"name":"route","type":"07e1a58c58b593f5","optional":false},{"name":"system","type":"4cd48f3e5108bd6e","optional":false},{"name":"titleProvider","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "cb1c8959e1726f82": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"24b10f7cdae64928","optional":false}],"indices":[]},
++    "ccd824ca6b9bd375": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"5f3690f565b819bc","optional":false}],"indices":[]},
++    "cda2345a9be9d139": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"24b10f7cdae64928","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "ce6e647c9e653b5d": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"a6816f39283ae26f","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "d215701afb7aafbf": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"c77ac037cb8af460","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "d2b55fbfadf7c0c2": {"kind":"object","properties":[{"name":"headerSeq","type":"0657d3ca5ac4e7bf","optional":true},{"name":"message","type":"f1f380c11c1a527d","optional":false},{"name":"step","type":"0657d3ca5ac4e7bf","optional":false},{"name":"turn","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
++    "d32b71397f71f1cf": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"b8cce99008f63540","optional":false}],"indices":[]},
++    "d3341cf4172570fc": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"b8cce99008f63540","optional":false}],"indices":[]},
++    "d4e4d575abeb4b72": {"kind":"literal","value":"canceled"},
++    "d85590a5675c6e2f": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"1f1385dbc3e875c0","optional":false}],"indices":[]},
++    "d9c462b9f62fdd3e": {"kind":"object","properties":[{"name":"callId","type":"4cd48f3e5108bd6e","optional":false},{"name":"kind","type":"a13d8f379222ece8","optional":false}],"indices":[]},
++    "d9edf1862e4471d6": {"kind":"literal","value":"schedule"},
++    "da138369db17e1db": {"kind":"object","properties":[{"name":"data","type":"d2b55fbfadf7c0c2","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"sourceEventSeqs","type":"5d03ba38734809bc","optional":true},{"name":"surfaceOp","type":"335e242de1fcc17b","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"1379f0b72275994d","optional":false}],"indices":[]},
++    "da8b69f78156efd2": {"kind":"object","properties":[{"name":"kind","type":"fd784d54eff00ac4","optional":false}],"indices":[]},
++    "daaabffdfcfe0946": {"kind":"union","types":["0203243b72fc867a","022623b9ef98ec47","02b2c23f2d94b028","038ba1f0b7f09055","06ce8cdbf66d164a","0ed8d1108fe7a5e1","0eeb17e1df89b1eb","11638dc58a31496f","12a1ba2394f0312e","1938c8c20f1cba7c","1cabcb769659bbb0","1e709346005826eb","1fdad624334d3548","2152caf1a71e588e","2235d957bf4b7c6c","224aa11d4d5f88c4","24ce31aa528272e5","260523b412c19ad8","28936c614bd4e7e2","290f32bfd81ff85a","297fbd8067d7815a","2aad1179f9576314","312aee2f0c42aabb","31907de956375182","3247e566f4340029","355781ad90406380","3b04790e08b35241","3b4f2c9ef2c1217e","3bdb8dc6989655b0","3d1339bcc98cb537","408927267422a7b2","45f005e6bbb76452","4991dfc415c9efeb","49dab019d00e8c26","4a9bef9f27a94252","52c6113cb0e53f34","537f4fa03a74a9de","53cf1704ae0709c7","5654685d7557ec74","58015da1c1950a66","5bb69b88517f6214","5bc66269cfaf614c","5cdbf342b7748d15","5d7a64ed6aac5551","5d9bebd452e54363","6085488d223aeffd","60c64068f68dd22a","6292bcbedaa97fea","638f9f6cf94327bf","65d583e66518c523","672c4aa2a9b736e3","6ccb6bc423fb3952","6d246d41defcf7c2","6ea608bdc8a7a63d","6f22a9d02b9a1f11","6f44f32be9bcd9a8","719c51f67074f970","7554565be416b034","756b5e23a5cb2c7f","795ce8dd19d6ed88","7bb142d2af81beee","7df62978a2b7de85","7eaef7a763ba5b94","7f7cc4903d822e9a","7f959241c24128b4","80677c8c8b804189","825ca23416b1ea9d","8338ee303e2bd448","848639f8787f035b","854db3efdfb0cd39","85fe96bf15d5c755","8620189c8e335827","87b1a33564b9a4d6","88841202942c7683","8a046b52331959aa","8a2e3e7a523e622b","8c1c4f72755a78ea","8c627d7a45fa406c","8d5a23e1b28d571e","8f324cea3916c051","8fcb0b44a575e998","96bfb916a727cd44","99135d8a39379779","99f0e98184709ad1","9edc162949abf93b","9f65c43e340bba31","9fef7fc0c415d326","a15a19ef63cf5d1b","a16e567c8cd2c55c","a2066bd52f61218b","a3c6f1ea38e9a61d","aa2bf9e82b9fdeb9","aae343bc3d663c83","ad51b7d7d1dd684e","ada310bf0bdb8fed","ade057f4fdc387ae","b062078e899958f9","b2a5c8c008a31e3d","b3681c026a0b98e9","b4ec0af39fd52ed9","b613f83572fe2fbf","b6f94c17dd9bbd7c","b70f3e81fe11b7a5","b79641a9d25e7566","b8ed92a5ca59733f","ba2a1a8f194b1bb2","ba4c40b4381e0dcd","ba738b8079039e56","baccc97ec34be6c4","c1eb6d2b22749806","c3d334fed2811d72","c5228b7a55498d84","c55827fba7018198","cb1c8959e1726f82","ccd824ca6b9bd375","cda2345a9be9d139","ce6e647c9e653b5d","d215701afb7aafbf","d32b71397f71f1cf","d3341cf4172570fc","d85590a5675c6e2f","d9c462b9f62fdd3e","da8b69f78156efd2","db06ef35b27a3842","dba54c09c6e7aafc","dd00cdccd0ba487b","dd5ee8762bd8a14b","dd6cc2bb2a8f2824","dde0cdf9d426768b","deaae5cd30987d4f","e365a58846759315","e3f1665d7a10e6a5","e7f4cbb3a57f4cbd","edbbfff1128099fd","ee577a0cc18664c9","f230c0b583e23b25","f29d63336e8266d8","f4a66f654996c093","f56c5b59ca016131","f6329fb30c7ea801","f6605d6c57933aea","f6afe41e3926f422","f7283223aacdc39b","f97f47b0eb87905e","fcf81d3c58c13593","fe1a7acdeed4d0f5","ffaa37ebadea0bdc"]},
++    "dacf3d5f3e4ff619": {"kind":"literal","value":true},
++    "db06ef35b27a3842": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"1f1385dbc3e875c0","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false}],"indices":[]},
++    "db6c5246911d47a7": {"kind":"literal","value":"webhook"},
++    "dba54c09c6e7aafc": {"kind":"object","properties":[{"name":"kind","type":"4edec1b770e8ec4c","optional":false}],"indices":[]},
++    "dd00cdccd0ba487b": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"05205074b24d8340","optional":false},{"name":"through","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
++    "dd5ee8762bd8a14b": {"kind":"object","properties":[{"name":"form","type":"aec150797b655c5f","optional":false},{"name":"kind","type":"99e7e7d7fed55ae6","optional":false}],"indices":[]},
++    "dd6cc2bb2a8f2824": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"99e7e7d7fed55ae6","optional":false}],"indices":[]},
++    "dde0cdf9d426768b": {"kind":"object","properties":[{"name":"kind","type":"05205074b24d8340","optional":false},{"name":"through","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
++    "de25352d2dc41963": {"kind":"literal","value":"user/message"},
++    "de30b1fa12c75f81": {"kind":"literal","value":"image/gif"},
++    "deaae5cd30987d4f": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"0fe52387f6505270","optional":false}],"indices":[]},
++    "deebfc7c62177ea8": {"kind":"object","properties":[{"name":"kind","type":"95a3ffccbf3c8afc","optional":false}],"indices":[]},
++    "df843efd87c78cf8": {"kind":"array","element":"4f91f187baeabef5"},
++    "e365a58846759315": {"kind":"object","properties":[{"name":"kind","type":"b8cce99008f63540","optional":false}],"indices":[]},
++    "e3f1665d7a10e6a5": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"fd784d54eff00ac4","optional":false}],"indices":[]},
++    "e438a9d4fb883b3e": {"kind":"literal","value":"append"},
++    "e7f4cbb3a57f4cbd": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"05205074b24d8340","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false},{"name":"through","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
++    "e8de0f457fed5b9f": {"kind":"literal","value":"notice"},
++    "ebb768d85ec87fb6": {"kind":"literal","value":"image/webp"},
++    "edbbfff1128099fd": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"a9059a81430b3207","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "ee577a0cc18664c9": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"8067b0d232c350f1","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "f02a6c5b75226ffc": {"kind":"object","properties":[{"name":"data","type":"09ba0796f9b32234","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"sourceEventSeqs","type":"5d03ba38734809bc","optional":true},{"name":"surfaceOp","type":"335e242de1fcc17b","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"de25352d2dc41963","optional":false}],"indices":[]},
++    "f035412b0ca48db9": {"kind":"array","element":"0b9e308d7aefb1a3"},
++    "f19bee84bf3d2090": {"kind":"object","properties":[{"name":"attachmentId","type":"4cd48f3e5108bd6e","optional":false},{"name":"bytes","type":"0657d3ca5ac4e7bf","optional":false},{"name":"name","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "f1f380c11c1a527d": {"kind":"object","properties":[{"name":"content","type":"b52f215a6cd69105","optional":false},{"name":"id","type":"4cd48f3e5108bd6e","optional":false},{"name":"role","type":"589d0d91239681f8","optional":false},{"name":"source","type":"daaabffdfcfe0946","optional":false,"compatibility":{"version":1,"policy":"session-source-attribution","binding":"session.developer-message.source","discriminator":"kind","unknownKinds":"preserve","attributionKinds":["action-cards","im","latest-reminder","tmux-context","user-question-reply","working-directory"]}}],"indices":[]},
++    "f230c0b583e23b25": {"kind":"object","properties":[{"name":"form","type":"6f9e00383836275e","optional":false},{"name":"kind","type":"8067b0d232c350f1","optional":false},{"name":"sections","type":"c748fb42c80a1200","optional":false}],"indices":[]},
++    "f29d63336e8266d8": {"kind":"object","properties":[{"name":"kind","type":"d9edf1862e4471d6","optional":false}],"indices":[]},
++    "f2da0f27c1e6add5": {"kind":"object","properties":[{"name":"attachment","type":"f19bee84bf3d2090","optional":false},{"name":"type","type":"277b61f9c6f81704","optional":false}],"indices":[]},
++    "f4a66f654996c093": {"kind":"object","properties":[{"name":"kind","type":"0fe52387f6505270","optional":false}],"indices":[]},
++    "f56c5b59ca016131": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"7f13860ee89a2d35","optional":false},{"name":"references","type":"df843efd87c78cf8","optional":false},{"name":"version","type":"f88f1b7b6bb733f6","optional":false}],"indices":[]},
++    "f6329fb30c7ea801": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"0fe52387f6505270","optional":false}],"indices":[]},
++    "f6605d6c57933aea": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"9ac52f0f84fec2eb","optional":false}],"indices":[]},
++    "f68c335306535a00": {"kind":"literal","value":"user-approval"},
++    "f6afe41e3926f422": {"kind":"object","properties":[{"name":"form","type":"fee1caf8ab6a65c1","optional":false},{"name":"kind","type":"8067b0d232c350f1","optional":false}],"indices":[]},
++    "f6cb462f808309e3": {"kind":"literal","value":"replace"},
++    "f7283223aacdc39b": {"kind":"object","properties":[{"name":"kind","type":"9ac52f0f84fec2eb","optional":false}],"indices":[]},
++    "f88f1b7b6bb733f6": {"kind":"literal","value":1},
++    "f97f47b0eb87905e": {"kind":"object","properties":[{"name":"form","type":"16d0507cb94b4cfc","optional":false},{"name":"kind","type":"78a9be340090b735","optional":false}],"indices":[]},
++    "f9b3db5578007c00": {"kind":"literal","value":"plugin-reference"},
++    "fa87537f4a9c1e25": {"kind":"object","properties":[{"name":"content","type":"b52f215a6cd69105","optional":false},{"name":"id","type":"4cd48f3e5108bd6e","optional":false},{"name":"role","type":"95c0e88fcf0bafb2","optional":false},{"name":"source","type":"719c51f67074f970","optional":false}],"indices":[]},
++    "fb8b6a2e53cb9cf4": {"kind":"literal","value":"image"},
++    "fbd2c74b346a1595": {"kind":"literal","value":"agent-instructions"},
++    "fcf427290c6213c2": {"kind":"primitive","type":"never"},
++    "fcf81d3c58c13593": {"kind":"object","properties":[{"name":"form","type":"383cf73ae4748e5b","optional":false},{"name":"kind","type":"78a9be340090b735","optional":false}],"indices":[]},
++    "fd784d54eff00ac4": {"kind":"literal","value":"todo-reminder"},
++    "fe1a7acdeed4d0f5": {"kind":"object","properties":[{"name":"form","type":"e8de0f457fed5b9f","optional":false},{"name":"kind","type":"1f1385dbc3e875c0","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
++    "fee1caf8ab6a65c1": {"kind":"literal","value":"instructions"},
++    "ffaa37ebadea0bdc": {"kind":"object","properties":[{"name":"clientTimeZone","type":"4cd48f3e5108bd6e","optional":true},{"name":"kind","type":"63ba8895cc09e469","optional":false},{"name":"principal","type":"824a4aad44a54e24","optional":true},{"name":"requestFingerprint","type":"4cd48f3e5108bd6e","optional":true},{"name":"rpcId","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]}
++  }
++}
+diff --git a/docs/persistence-changes/2026-10-15-prompt-request-fingerprint.zh.md b/docs/persistence-changes/2026-10-15-prompt-request-fingerprint.zh.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..d9ec5b6c581c2c7bbff825be07793eab160a455e
+--- /dev/null
++++ b/docs/persistence-changes/2026-10-15-prompt-request-fingerprint.zh.md
+@@ -0,0 +1,60 @@
++---
++description: "记录持久化类型更改及其兼容性确认。"
++kind: persistence-change
++---
++
++# 2026-10-15-prompt-request-fingerprint
++
++[English](2026-10-15-prompt-request-fingerprint.md) | 中文
++
++## 概述
++
++为非空和空 Session 提示词使用的持久化 user-rpc 与 retry-rpc 消息来源增加可选的调用方请求指纹 requestFingerprint。
++
++## 目录
++
++- [声明](#declaration)
++- [兼容性](#compatibility)
++- [验证](#verification)
++- [开发备注](#dev-note)
++
++<a id="declaration"></a>
++## 声明
++
++```yaml persistence-change
++schemaVersion: 1
++id: 2026-10-15-prompt-request-fingerprint
++baseline: false
++changes:
++  - root: "event:agent/inbox/spliced"
++    previous: "2026-11-25-latest-reminder-source"
++    after: "9afe09c45ceec5bf4c90164e025604208d67b3ea35dca3296b256a98e08eb55a"
++    decision: same-version
++  - root: "event:developer/message"
++    previous: "2026-11-25-latest-reminder-source"
++    after: "da138369db17e1db7b9f5af47f3f481ebcd117b29d3d1c1b91aef0e13e6d1f51"
++    decision: same-version
++  - root: "event:session/title-llm-request"
++    previous: "2026-11-25-latest-reminder-source"
++    after: "c6f806985d6d43510dbbfeff6bbea781f00d16a84e5cba6900df512214edf095"
++    decision: same-version
++  - root: "event:user/message"
++    previous: "2026-11-25-latest-reminder-source"
++    after: "f02a6c5b75226ffc4ca564a2a4c574ac812fc775fa59bbcc27d8d53451e9d314"
++    decision: same-version
++```
++
++<a id="compatibility"></a>
++## 兼容性
++
++此更改保持 Session format V4，无需迁移或回填。当前读取器保留来源中省略指纹的历史 user-rpc 与 retry-rpc 记录；此时 request ID 去重只接受同样省略指纹的重试。早于此确认的读取器接受可扩展的来源对象，在记录往返时保留未知 JSON 元数据，并在派生模型历史、回放 inbox 或 user-message 事件时忽略新字段。它们的重试准入只按 requestId 去重，因此不会检测指纹变化冲突；这只削弱新的准入检查，不影响记录可读性或回放。两种来源都保留已有判别字段和调用方元数据，不增加必填字段，也不改变 Session header 版本。
++
++<a id="verification"></a>
++## 验证
++
++pnpm exec vitest run packages/api/session-controller/tests/commands-upload-file.host.spec.ts packages/api/session-controller/tests/empty-prompt.host.spec.ts packages/api/session-controller/tests/session-presets.host.spec.ts packages/api/session-controller/tests/commands-create-fork.host.spec.ts packages/api/session-controller/tests/continuation.host.spec.ts：5 个文件共 130 个测试通过，覆盖匹配、变化及有无指纹之间的冲突、旧 user-rpc 与 retry-rpc 记录、领取、取消与恢复后的身份恢复、并发准入、空 retry-rpc 持久化，以及现有 prompt-receipt 恢复检查点。pnpm run gen-cordis-catalog 通过所属生成器刷新 API 目录，无生成漂移。
++
++<a id="dev-note"></a>
++## 开发备注
++
++无。
+diff --git a/packages/api/session-controller/README.i18n.yaml b/packages/api/session-controller/README.i18n.yaml
+index 080aed9bd6b9feb17568ebcd35e258fa5309147c..68c5ffb9fecda6079ec4a657a998276da9126d54 100644
+--- a/packages/api/session-controller/README.i18n.yaml
++++ b/packages/api/session-controller/README.i18n.yaml
+@@ -15,8 +15,8 @@
+   en: 1fdf707322fb6996
+   zh: 0204f7e9d4aa3cce
+ /session-controller/use-this-package:
+-  en: 36e6a3c91b469252
+-  zh: e42bd21fab5eda29
++  en: ec92a64a1a5ed667
++  zh: 73f7b9d61032f150
+ /session-controller/client-references:
+   en: 8c9fb80b590c47ff
+   zh: db2902daf76e46f8
+diff --git a/packages/api/session-controller/README.md b/packages/api/session-controller/README.md
+index 32f82d5c867cfc555a2538ea9270146b6e9f1e38..660f3fd46872e8d9bba6a42a3100b030362cddf3 100644
+--- a/packages/api/session-controller/README.md
++++ b/packages/api/session-controller/README.md
+@@ -37,7 +37,7 @@ History pages and follow opening snapshots carry one `{ type: 'event', event: Se
+ 
+ The Client journal validates current Session event envelopes before publishing follow snapshots, live entries, or history pages. It reuses the browser-safe Session validators for required surface markers, exact replacement endpoints, earlier unique source seqs, embedded Assistant provider metadata, request-header omissions, and tool-error consistency. Invalid records fail without field stripping or normalization; range membership and source existence remain durable-log checks on the Host.
+ 
+-Each endpoint states its activation policy. For a cold Session, list reads only stored headers and projection-cache rows: it never calls per-session stat or opens a cold Session body. An attached Session is summarized from its in-memory log. A current-format cache identity may supply every list hint; a lifecycle-matching predecessor cache may supply only its version-compatible title as a stale display fact, never as an authoritative fold seed. Search, history pages, log following, and skill discovery can inspect persistence without activating an Agent. Cancellation requires live state; queue mutation, model, rename, prompt, and file-reference operations may resolve or resume an ordinary Session. Prompt rejects content with neither non-whitespace text nor an attachment before resolving the Agent or appending Session events; queue edits accept only non-empty text content. Prompt admission consumes opaque receipts from the injected [`fileUploads`](../../client/file-upload/README.md) Host service and resolves every same-Agent receipt before sending the complete ordered content list through `ctx.attachments`. A receipt names a staged file or a staged image, and an image receipt subjects the prompt to the same image-input check as an encoded image. Prompt retries whose `requestId` is already queued or logged return the original acceptance without inserting another message. Create and fork are the only operations that create a new Agent directly. The service applies one preset-aware resume policy and the subagent ownership fence determined by `origin: 'subagent'` to its own methods and to the Typert Agent and Session lookups used by other Remote namespaces. Queue mutation has one narrow exception: a live child whose current projected identity is continuable and comes from its own non-seed suffix accepts the ordinary Edit, Remove, and QueueDock Steer actions across both inbox destinations. One-shot, missing, unknown, corrupt, seed-only, or cold children remain rejected without resume. The skill catalog uses a live Agent's effective working directory and scoped registry when present. Cold listing uses the projected current directory, falling back to the recorded origin and then the configured directory default. It retains the preset standing scope without activating an Agent. `session.projections` normally reads an exact baseline, including current-format cold logs, and returns `kind: sequenced`. Only a read requiring migration returns `kind: migration-required` hints without `asOfSeq`; missing keys remain absent. It returns null for a missing Session. Fork callers may set `allowMigration: false` to receive `session/migration-required` instead of starting source migration; omission retains automatic migration. Fork callers may also set `origin: 'side'` to record the child header as a side conversation; the Client placeholder carries the same origin. The Client exposes shared values and explicit-read state through `projectionsBySession`; domains select their own keys. Session-list summaries carry `agentAvailable`, updated through existing summary and status events independently of durable projections. Sequenced reads and live projection frames use the same sequence ordering; cached reads fill hints without replacing sequenced values.
++Each endpoint states its activation policy. For a cold Session, list reads only stored headers and projection-cache rows: it never calls per-session stat or opens a cold Session body. An attached Session is summarized from its in-memory log. A current-format cache identity may supply every list hint; a lifecycle-matching predecessor cache may supply only its version-compatible title as a stale display fact, never as an authoritative fold seed. Search, history pages, log following, and skill discovery can inspect persistence without activating an Agent. Cancellation requires live state; queue mutation, model, rename, prompt, and file-reference operations may resolve or resume an ordinary Session. Prompt rejects content with neither non-whitespace text nor an attachment before resolving the Agent or appending Session events; queue edits accept only non-empty text content. Prompt admission consumes opaque receipts from the injected [`fileUploads`](../../client/file-upload/README.md) Host service and resolves every same-Agent receipt before sending the complete ordered content list through `ctx.attachments`. A receipt names a staged file or a staged image, and an image receipt subjects the prompt to the same image-input check as an encoded image. Prompt retries whose `requestId` is already queued or logged return the original acceptance only when the optional `requestFingerprint` also matches, including absence. The first inbox insertion retains this identity after claim, cancellation, or Session restoration; new work requires a new request ID. Conflicts return `session/request-conflict`, and the Host exposes `promptFingerprintVersion = 1`. Existing messages without fingerprints remain readable and accept retries that also omit them. Create and fork are the only operations that create a new Agent directly. The service applies one preset-aware resume policy and the subagent ownership fence determined by `origin: 'subagent'` to its own methods and to the Typert Agent and Session lookups used by other Remote namespaces. Queue mutation has one narrow exception: a live child whose current projected identity is continuable and comes from its own non-seed suffix accepts the ordinary Edit, Remove, and QueueDock Steer actions across both inbox destinations. One-shot, missing, unknown, corrupt, seed-only, or cold children remain rejected without resume. The skill catalog uses a live Agent's effective working directory and scoped registry when present. Cold listing uses the projected current directory, falling back to the recorded origin and then the configured directory default. It retains the preset standing scope without activating an Agent. `session.projections` normally reads an exact baseline, including current-format cold logs, and returns `kind: sequenced`. Only a read requiring migration returns `kind: migration-required` hints without `asOfSeq`; missing keys remain absent. It returns null for a missing Session. Fork callers may set `allowMigration: false` to receive `session/migration-required` instead of starting source migration; omission retains automatic migration. Fork callers may also set `origin: 'side'` to record the child header as a side conversation; the Client placeholder carries the same origin. The Client exposes shared values and explicit-read state through `projectionsBySession`; domains select their own keys. Session-list summaries carry `agentAvailable`, updated through existing summary and status events independently of durable projections. Sequenced reads and live projection frames use the same sequence ordering; cached reads fill hints without replacing sequenced values.
+ 
+ Every Remote endpoint is access-controlled: a Peer whose principal is not the owner reaches an endpoint only when, on every resource the call touches, a binding of that principal kind's policy in [`dsh-api-remote-access`](../remote-access/README.md) grants a role listing the action ([Peer principals Agent Note](../../../.agents/notes/implemented/architecture/2026-10-12-peer-principal-and-remote-access.md)). The controller injects `remoteAccess` and registers a default resolver for the `session` resource kind through `typert.resources`. It reads a named `sessionId` parameter, otherwise the first object argument's `sessionId` or `address`; unrelated string parameters name no Session. An object containing both `sessionId` and `address` is invalid, even when they name the same Session. `session/events`, the deprecated `session/page`, `session/observeEvent`, and `session/follow` use this resolver to read `address.sessionId` for an ordinary Session address and `address.childSessionId` for a subagent address; whether access to the parent Session covers its children is the policy's rule. `session/projections`, `session/observeProjections`, `session/state`, `session/observeState`, and `session/wait` read the Session resource from `request.sessionId`, so each call and subscription names only the Sessions it may read. `session/list`, `session/search`, and `session/control` read no resource, so their calls touch the `global` resource and need a `global` role; for a non-owner caller, `session/list` returns only the rows, `session/search` only the hits, and `session/control` only the baseline projections and projection frames, whose Session `ctx.remoteAccess.allows()` admits for the same action, so that action also belongs to a `session` role; owner results are unfiltered. `session/prompt` builds the durable `user-rpc` message source in its Remote method and records `principal` only for a non-owner caller, read through `principalOf(this.ctx.invocation)`; a source without `principal` belongs to the owner.
+ 
+diff --git a/packages/api/session-controller/README.zh.md b/packages/api/session-controller/README.zh.md
+index b02f407b373392fb535260a649fbccc682edc542..14cd75828bcd772acd8ed73bacb8990e19a1f5a3 100644
+--- a/packages/api/session-controller/README.zh.md
++++ b/packages/api/session-controller/README.zh.md
+@@ -37,7 +37,7 @@ fork 保留包含截点的 `atSeq` 请求字段，并默认选择已完成轮次
+ 
+ Client journal 在发布 follow 快照、live entry 或历史页之前验证当前 Session 事件 envelope。它复用浏览器安全的 Session validator，检查必需的 surface marker、精确的 replacement endpoint、更早且唯一的 source seq、内嵌 Assistant 提供方元数据、request header 可选字段的省略规则以及工具错误一致性。无效 record 直接失败，不删除字段或归一化；范围成员与来源存在性仍由 Host 的持久日志检查。
+ 
+-每个 endpoint 都声明自己的激活策略。对冷 Session，列表只读取持久化 header 与 projection cache row，绝不调用逐 Session stat 或打开冷 Session body。已接入 Session 从其内存日志生成摘要。当前格式 cache identity 可以提供全部列表 hint；生命周期匹配的 predecessor cache 只能提供版本兼容的 title，作为可能过时的展示事实，绝不能作为权威 fold seed。搜索、历史页、日志跟随、以及 skill 发现可以在不激活 Agent 的情况下检查 persistence。取消要求 live 状态；queue 变更、模型、重命名、prompt 和文件引用操作可以解析或恢复普通 Session。提示词会在解析 Agent 或追加 Session 事件前，拒绝既没有非空白文本也没有附件的 content；queue edit 只接受非空文本 content。prompt 准入从注入的 [`fileUploads`](../../client/file-upload/README.zh.md) Host 服务取得不透明凭证，在把完整有序内容列表交给 `ctx.attachments` 前解析每个属于同一 Agent 的凭证。凭证指向一个暂存文件或一张暂存图片；图片凭证与编码图片一样要经过图片输入检查。`requestId` 已进入 queue 或日志时，prompt 重试直接返回原来的接受结果，不会重复插入消息。只有 create 与 fork 会直接创建新 Agent。该服务把同一套感知 preset 的恢复策略和由 `origin: 'subagent'` 确定的 subagent ownership fence 同时用于自身方法，以及其他 Remote namespace 使用的 Typert Agent 与 Session lookup。Queue 变更只有一个狭窄例外：当前 projection identity 为 continuable 且来自自身非 seed suffix 的在线 child，可以在两个 inbox 目标上使用普通 Edit、Remove 与 QueueDock Steer action。One-shot、缺失、未知、损坏、仅含 seed identity 或冷 child 继续被拒绝，且不会恢复。skill 目录优先使用已有 live Agent 的有效工作目录与限定范围内的注册表。冷态列表使用投影中的当前目录，依次回退到记录的起始目录与配置的默认目录。它保留 preset 常驻 scope，不会激活 Agent。`session.projections` 正常读取准确基线，包括当前格式的冷日志，返回 `kind: sequenced`。只有需要迁移时才返回不带 `asOfSeq` 的 `kind: migration-required` 提示，缺少的键保持缺席。Session 不存在时返回 null。Fork 调用者可设置 `allowMigration: false`，在源历史需要迁移时收到 `session/migration-required`；省略则保持自动迁移。Fork 调用方也可以设置 `origin: 'side'`，把子 Session header 记录为侧边对话；Client 占位行带有相同的 origin。Client 通过 `projectionsBySession` 暴露共享值和显式读取状态，由领域选择自身的 key。Session 列表摘要携带 `agentAvailable`，通过已有摘要与状态事件更新，与持久化 projection 相互独立。有序读取与实时 projection 帧使用相同的序号排序规则；缓存读取只补充提示，不替换有序值。
++每个 endpoint 都声明自己的激活策略。对冷 Session，列表只读取持久化 header 与 projection cache row，绝不调用逐 Session stat 或打开冷 Session body。已接入 Session 从其内存日志生成摘要。当前格式 cache identity 可以提供全部列表 hint；生命周期匹配的 predecessor cache 只能提供版本兼容的 title，作为可能过时的展示事实，绝不能作为权威 fold seed。搜索、历史页、日志跟随、以及 skill 发现可以在不激活 Agent 的情况下检查 persistence。取消要求 live 状态；queue 变更、模型、重命名、prompt 和文件引用操作可以解析或恢复普通 Session。提示词会在解析 Agent 或追加 Session 事件前，拒绝既没有非空白文本也没有附件的 content；queue edit 只接受非空文本 content。prompt 准入从注入的 [`fileUploads`](../../client/file-upload/README.zh.md) Host 服务取得不透明凭证，在把完整有序内容列表交给 `ctx.attachments` 前解析每个属于同一 Agent 的凭证。凭证指向一个暂存文件或一张暂存图片；图片凭证与编码图片一样要经过图片输入检查。`requestId` 已进入 queue 或日志时，只有可选 `requestFingerprint` 也匹配（包括同样缺省）才返回原来的接受结果，不重复插入消息。首次 inbox 插入保留此身份，即使消息已被领取、取消或 Session 已恢复；提交新工作需要新 request ID。冲突返回 `session/request-conflict`，Host 暴露 `promptFingerprintVersion = 1`；已有不带指纹的消息仍可读取，并接受同样省略指纹的重试。只有 create 与 fork 会直接创建新 Agent。该服务把同一套感知 preset 的恢复策略和由 `origin: 'subagent'` 确定的 subagent ownership fence 同时用于自身方法，以及其他 Remote namespace 使用的 Typert Agent 与 Session lookup。Queue 变更只有一个狭窄例外：当前 projection identity 为 continuable 且来自自身非 seed suffix 的在线 child，可以在两个 inbox 目标上使用普通 Edit、Remove 与 QueueDock Steer action。One-shot、缺失、未知、损坏、仅含 seed identity 或冷 child 继续被拒绝，且不会恢复。skill 目录优先使用已有 live Agent 的有效工作目录与限定范围内的注册表。冷态列表使用投影中的当前目录，依次回退到记录的起始目录与配置的默认目录。它保留 preset 常驻 scope，不会激活 Agent。`session.projections` 正常读取准确基线，包括当前格式的冷日志，返回 `kind: sequenced`。只有需要迁移时才返回不带 `asOfSeq` 的 `kind: migration-required` 提示，缺少的键保持缺席。Session 不存在时返回 null。Fork 调用者可设置 `allowMigration: false`，在源历史需要迁移时收到 `session/migration-required`；省略则保持自动迁移。Fork 调用方也可以设置 `origin: 'side'`，把子 Session header 记录为侧边对话；Client 占位行带有相同的 origin。Client 通过 `projectionsBySession` 暴露共享值和显式读取状态，由领域选择自身的 key。Session 列表摘要携带 `agentAvailable`，通过已有摘要与状态事件更新，与持久化 projection 相互独立。有序读取与实时 projection 帧使用相同的序号排序规则；缓存读取只补充提示，不替换有序值。
+ 
+ 每个 Remote 端点都受访问控制：principal 不是 owner 的 Peer 只有在本次调用访问的每个资源上，该 principal kind 在 [`dsh-api-remote-access`](../remote-access/README.zh.md) 中的 policy 都有某个 binding 授予列出该 action 的 role 时，才能调用该端点（[Peer 身份属性 Agent Note](../../../.agents/notes/implemented/architecture/2026-10-12-peer-principal-and-remote-access.zh.md)）。控制器注入 `remoteAccess`，并经 `typert.resources` 为 `session` 资源种类登记默认 resolver。它读取具名 `sessionId` 参数，否则读取第一个对象参数的 `sessionId` 或 `address`；无关字符串参数不指明 Session。对象同时包含 `sessionId` 和 `address` 时无效，即使两者指向同一 Session。`session/events`、已弃用的 `session/page`、`session/observeEvent` 与 `session/follow` 使用该 resolver：对普通 Session 地址读 `address.sessionId`，对 subagent 地址读 `address.childSessionId`；父会话的访问权是否覆盖其子会话由 policy 决定。`session/projections`、`session/observeProjections`、`session/state`、`session/observeState` 与 `session/wait` 从 `request.sessionId` 读取会话资源，因此每次调用与订阅都只点名它可读的会话。`session/list`、`session/search` 与 `session/control` 不读取资源，其调用访问 `global` 资源，需要 `global` role；对非 owner 调用方，`session/list` 只返回其 Session 被 `ctx.remoteAccess.allows()` 按同一 action 允许的行，`session/search` 只返回这类 Session 的命中，`session/control` 也只返回这类 Session 的 baseline projection 与 projection 帧，因此该 action 也要列在 `session` role 中；owner 的结果不过滤。`session/prompt` 在其 Remote 方法内构造持久的 `user-rpc` 消息 source，且只为非 owner 调用方记录经 `principalOf(this.ctx.invocation)` 读取的 `principal`；不带 `principal` 的 source 属于 owner。
+ 
+diff --git a/packages/api/session-controller/src/commands.ts b/packages/api/session-controller/src/commands.ts
+index 4012c78a20e12384f278ce439afd06298fa94653..b3113e781efc6a96f3cc181d7c01ab7d976bddbc 100644
+--- a/packages/api/session-controller/src/commands.ts
++++ b/packages/api/session-controller/src/commands.ts
+@@ -45,13 +45,14 @@ import type {
+   SessionForkValue,
+   SessionPromptRequest,
+   SessionPromptValue,
++  SessionRequestFingerprint,
++  SessionRequestId,
+   SessionRenameRequest,
+   SessionRenameValue,
+   SessionSelectModelRequest,
+   SessionSelectModelValue,
+   SessionUpdateQueueRequest,
+   SessionUpdateQueueValue,
+-  SessionRequestId,
+ } from './types.ts'
+ 
+ type PromptContentCandidate =
+@@ -89,7 +90,7 @@ export class SessionCommandController {
+   private readonly promptReceipts = new WeakMap<Session, {
+     offset: SessionLogOffset
+     messages: Set<MessageId>
+-    requests: Set<SessionRequestId>
++    requests: Map<SessionRequestId, SessionRequestFingerprint | undefined>
+   }>()
+ 
+   private continuation!: ProjectionHandle<ContinuationState>
+@@ -345,7 +346,7 @@ export class SessionCommandController {
+    */
+   async prompt(request: SessionPromptRequest, source: MessageSource): Promise<SessionPromptValue> {
+     const agent = await this.resolveAgent(request.sessionId)
+-    if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
++    if (this.hasPromptRequest(agent.session, request)) return { accepted: true }
+     if (request.content.length === 0) {
+       try {
+         return await agent.runMaintenance(() => {
+@@ -371,7 +372,7 @@ export class SessionCommandController {
+     const hasImage = admission.content.some(part => part.type === 'image')
+     const admit = async (): Promise<SessionPromptValue> => {
+       try {
+-        if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
++        if (this.hasPromptRequest(agent.session, request)) return { accepted: true }
+         if (hasImage) {
+           const current = agent.model.current()
+           if (current !== undefined) {
+@@ -386,7 +387,7 @@ export class SessionCommandController {
+           }
+         }
+         const content = await this.ctx.attachments.admitPromptContent(admission.content)
+-        if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
++        if (this.hasPromptRequest(agent.session, request)) return { accepted: true }
+         const message: UserMessage = createUserMessage({ content, source })
+         if (this.ctx.agents.get(agent.id) !== agent) {
+           throw new RemoteError(
+@@ -395,12 +396,13 @@ export class SessionCommandController {
+             { sessionId: agent.id },
+           )
+         }
++        if (this.hasPromptRequest(agent.session, request)) return { accepted: true }
+         using binding = this.ctx.fileUploads.bindPrompt(agent, admission.receiptIds, request.requestId)
+         if (request.mode === 'steer') agent.steer(message)
+         else agent.followup(message)
+         binding.commit()
+       } catch (error) {
+-        if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
++        if (this.hasPromptRequest(agent.session, request)) return { accepted: true }
+         if (remoteErrorOf(error) !== undefined) throw error
+         if (error instanceof AttachmentError) {
+           throw new RemoteError('session/attachment-invalid', error.message, { reason: error.code })
+@@ -414,10 +416,10 @@ export class SessionCommandController {
+   }
+ 
+   /** Recover first input acceptance, including claimed or removed messages, from unseen log entries. */
+-  private hasPromptRequest(session: Session, requestId: SessionRequestId): boolean {
++  private hasPromptRequest(session: Session, request: SessionPromptRequest): boolean {
+     let receipts = this.promptReceipts.get(session)
+     if (receipts === undefined) {
+-      receipts = { offset: SessionLogOffset(0), messages: new Set(), requests: new Set() }
++      receipts = { offset: SessionLogOffset(0), messages: new Set(), requests: new Map() }
+       this.promptReceipts.set(session, receipts)
+     }
+     if (receipts.offset !== session.seq) {
+@@ -431,12 +433,21 @@ export class SessionCommandController {
+           // A copied input is not a new request in the child, even if later reinserted there.
+           if (event.seq < session.inheritedEventCount) continue
+           const source = message.source
+-          if ((source.kind === 'user' || source.kind === 'retry') && 'rpcId' in source) receipts.requests.add(source.rpcId)
++          if ((source.kind === 'user' || source.kind === 'retry') && 'rpcId' in source
++            && !receipts.requests.has(source.rpcId)) {
++            receipts.requests.set(source.rpcId, source.requestFingerprint)
++          }
+         }
+       }
+       receipts.offset = session.seq
+     }
+-    return receipts.requests.has(requestId)
++    if (!receipts.requests.has(request.requestId)) return false
++    if (receipts.requests.get(request.requestId) !== request.requestFingerprint) {
++      throw new RemoteError('session/request-conflict', 'request fingerprint differs from the accepted prompt', {
++        requestId: request.requestId,
++      })
++    }
++    return true
+   }
+ 
+   private async requireModel(selection: Pick<AgentModelSelection, 'provider' | 'model'>): Promise<void> {
+diff --git a/packages/api/session-controller/src/index.ts b/packages/api/session-controller/src/index.ts
+index 0b923b13b96dedc999588b7af88dcde28fe87b57..e427b17d72fda9ee94e634606ae2c66fc2d92b07 100644
+--- a/packages/api/session-controller/src/index.ts
++++ b/packages/api/session-controller/src/index.ts
+@@ -79,6 +79,10 @@ type ResolvedConfig = Config & { readonly listWorkSliceMs: number }
+ 
+ /** Host service backing the generated `ctx.remote.session` namespace. */
+ export class SessionController extends TypertRemoteService {
++  /** Version of prompt fingerprint persistence and retry conflict checks. */
++  // oxlint-disable-next-line typescript/prefer-as-const -- The generated public Typert catalog requires an explicit property type.
++  readonly promptFingerprintVersion: 1 = 1
++
+   static inject = [
+     'agentDefaultModel',
+     'agents',
+@@ -299,6 +303,7 @@ export class SessionController extends TypertRemoteService {
+     const source: MessageSource = {
+       kind: request.content.length === 0 ? 'retry' : 'user',
+       rpcId: request.requestId,
++      ...(request.requestFingerprint === undefined ? {} : { requestFingerprint: request.requestFingerprint }),
+       ...(clientTimeZone === undefined ? {} : { clientTimeZone }),
+       ...(principal === undefined ? {} : { principal }),
+     }
+diff --git a/packages/api/session-controller/src/types.ts b/packages/api/session-controller/src/types.ts
+index 30b04d2955c80e20a93a7793242fbdefe68f485d..7e5c617d579fe022864c9b809d75df8b0d434e51 100644
+--- a/packages/api/session-controller/src/types.ts
++++ b/packages/api/session-controller/src/types.ts
+@@ -139,6 +139,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
+     'session/writer-held': { readonly sessionId: SessionId }
+     'session/agent-busy': { readonly reason: string }
+     'session/invalid-time-zone': { readonly value: string }
++    'session/request-conflict': { readonly requestId: SessionRequestId }
+     'session/workspace-attach-failed': { readonly sessionId: SessionId; readonly workspaceId: string }
+     'agent-preset/conflict': {
+       readonly sessionId: SessionId
+@@ -271,6 +272,8 @@ export interface SessionForkValue {
+ export interface SessionPromptRequest {
+   /** Client-minted identity persisted on the accepted inbox input, including empty continuation. */
+   readonly requestId: SessionRequestId
++  /** Caller-owned request fingerprint; retries must preserve the same value, including absence. */
++  readonly requestFingerprint?: SessionRequestFingerprint
+   readonly sessionId: SessionId
+   readonly mode: 'queue' | 'steer'
+   /** Non-whitespace text or attachments; an empty array continues an eligible failed idle Session. */
+@@ -322,6 +325,9 @@ export interface SessionCancelValue {
+ /** Client-minted prompt identity used to reconcile optimistic and durable messages. */
+ export type SessionRequestId = Branded<'session-request-id'>
+ 
++/** Opaque caller-computed identity of the payload associated with one request id. */
++export type SessionRequestFingerprint = Branded<'session-request-fingerprint'>
++
+ declare module '@deepseek-ai/dsh-llm' {
+   interface MessageSourceMap {
+     /**
+@@ -329,9 +335,9 @@ declare module '@deepseek-ai/dsh-llm' {
+      * caller that submitted the prompt. `principal` is written only for a
+      * caller other than the owner, so an absent `principal` means the owner.
+      */
+-    'user-rpc': { kind: 'user'; rpcId: SessionRequestId; clientTimeZone?: string; principal?: Principal }
+-    /** Empty retry user message with browser prompt correlation and caller metadata. */
+-    'retry-rpc': { kind: 'retry'; rpcId: SessionRequestId; clientTimeZone?: string; principal?: Principal }
++    'user-rpc': { kind: 'user'; rpcId: SessionRequestId; requestFingerprint?: SessionRequestFingerprint; clientTimeZone?: string; principal?: Principal }
++    /** Empty retry user message with browser prompt correlation, caller metadata, and optional request identity. */
++    'retry-rpc': { kind: 'retry'; rpcId: SessionRequestId; requestFingerprint?: SessionRequestFingerprint; clientTimeZone?: string; principal?: Principal }
+   }
+ }
+ 
+diff --git a/packages/api/session-controller/tests/commands-upload-file.host.spec.ts b/packages/api/session-controller/tests/commands-upload-file.host.spec.ts
+index e722f8acf43d27f6278ccc3ab5e15bed2fcf5033..4247735aad11b49b9e75a463d663367d45cf33b8 100644
+--- a/packages/api/session-controller/tests/commands-upload-file.host.spec.ts
++++ b/packages/api/session-controller/tests/commands-upload-file.host.spec.ts
+@@ -3,7 +3,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
+ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+ import { Context, FiberState } from '@deepseek-ai/cordis'
+ import AgentRegistry from '@deepseek-ai/dsh-agent'
+-import { MemorySessionDataService, createInboxStub, createLiveSession, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
++import { MemorySessionDataService, createInboxStub, createLiveSession, createUnpublishedSession, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+ import type { Agent, InboxTarget } from '@deepseek-ai/dsh-agent'
+ import AttachmentStore from '@deepseek-ai/dsh-attachment'
+ import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
+@@ -23,7 +23,7 @@ import type { FileUploadReceiptId } from '@deepseek-ai/dsh-client-file-upload/ty
+ import { describe, expect, it, onTestFinished, vi } from 'vitest'
+ import { ApiSessionAgentController } from '../src/agent.ts'
+ import { SessionCommandController } from '../src/commands.ts'
+-import type { SessionRequestId } from '../src/types.ts'
++import type { SessionRequestFingerprint, SessionRequestId } from '../src/types.ts'
+ 
+ const SESSION = brandString<SessionId>('upload-session')
+ const IMAGE_LIMITS: ImageAttachmentLimits = {
+@@ -174,7 +174,99 @@ function promptRequest(content: Parameters<SessionCommandController['prompt']>[0
+   }
+ }
+ 
++function ownerPrompt(
++  controller: SessionCommandController,
++  request: Parameters<SessionCommandController['prompt']>[0],
++  sourceKind: 'user' | 'retry' = 'user',
++) {
++  return controller.prompt(request, { kind: sourceKind, rpcId: request.requestId,
++    ...(request.requestFingerprint === undefined ? {} : { requestFingerprint: request.requestFingerprint }) })
++}
++
+ describe('Session file uploads', () => {
++  it.each([
++    { location: 'next-turn', sourceKind: 'user' },
++    { location: 'next-step', sourceKind: 'user' },
++    { location: 'restored', sourceKind: 'user' },
++    { location: 'restored', sourceKind: 'retry' },
++  ] as const)('checks request fingerprints against $location messages before admission ($sourceKind)', async ({ location, sourceKind }) => {
++    const { ctx, controller, agent, followup } = await uploadHarness()
++    try {
++      const request = {
++        ...promptRequest([{ type: 'text', text: 'question' }]),
++        requestFingerprint: 'payload-a' as SessionRequestFingerprint,
++      }
++      const message = createUserMessage({ content: [{ type: 'text', text: 'question' }], source: {
++        kind: sourceKind, rpcId: request.requestId, requestFingerprint: request.requestFingerprint,
++      } })
++      if (location === 'restored') {
++        agent.session.append('user/message', message, { surfaceOp: 'append' })
++        const replay = new Context()
++        onTestFinished(() => replay.fiber.dispose())
++        await replay.plugin(MemorySessionDataService)
++        const restored = replaySessionFixture(replay, {
++          id: agent.id, header: structuredClone(agent.session.header),
++          inheritedEventCount: agent.session.inheritedEventCount,
++          events: structuredClone(await agent.session.readEvents()), eventState: 'detached',
++        })
++        Object.assign(agent, { session: restored })
++      } else {
++        agent.session.append('agent/inbox/spliced', { target: location, start: 0, inserted: [message] })
++        agent.inbox.append(location, message)
++      }
++      await expect(ownerPrompt(controller, request, sourceKind)).resolves.toEqual({ accepted: true })
++      await expect(ownerPrompt(controller, promptRequest([{ type: 'text', text: 'question' }]), sourceKind)).rejects.toMatchObject({ code: 'session/request-conflict' })
++      await expect(ownerPrompt(controller, { ...request, requestFingerprint: 'payload-b' as SessionRequestFingerprint }, sourceKind)).rejects.toMatchObject({ code: 'session/request-conflict' })
++      expect(followup).not.toHaveBeenCalled()
++    } finally { await ctx.fiber.dispose() }
++  })
++
++  it('publishes the fingerprint with the admitted message and rejects a competing admission', async () => {
++    const { ctx, controller, agent, followup } = await uploadHarness()
++    try {
++      const first = { ...promptRequest([{ type: 'text', text: 'question' }]), requestFingerprint: 'payload-a' as SessionRequestFingerprint }
++      const results = await Promise.allSettled([
++        ownerPrompt(controller, first), ownerPrompt(controller, { ...first, requestFingerprint: 'payload-b' as SessionRequestFingerprint }),
++      ])
++      expect(results.map(result => result.status)).toEqual(['fulfilled', 'rejected'])
++      expect(results[1]).toMatchObject({ reason: { code: 'session/request-conflict' } })
++      expect(followup).toHaveBeenCalledOnce()
++      expect(agent.inbox.nextTurn[0]?.source).toEqual({ kind: 'user', rpcId: first.requestId, requestFingerprint: 'payload-a' })
++    } finally { await ctx.fiber.dispose() }
++  })
++
++  it.each(['user', 'retry'] as const)('keeps legacy %s prompts without fingerprints readable and refuses to invent their identity', async (sourceKind) => {
++    const { ctx, controller, agent, followup } = await uploadHarness()
++    try {
++      const request = promptRequest([{ type: 'text', text: 'legacy' }])
++      agent.session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'legacy' }], source: { kind: sourceKind, rpcId: request.requestId } }), { surfaceOp: 'append' })
++      await expect(ownerPrompt(controller, request, sourceKind)).resolves.toEqual({ accepted: true })
++      await expect(ownerPrompt(controller, { ...request, requestFingerprint: 'new-identity' as SessionRequestFingerprint }, sourceKind)).rejects.toMatchObject({ code: 'session/request-conflict' })
++      expect(followup).not.toHaveBeenCalled()
++    } finally { await ctx.fiber.dispose() }
++  })
++
++  it.each([
++    { outcome: 'claimed', sourceKind: 'user' },
++    { outcome: 'canceled', sourceKind: 'retry' },
++  ] as const)('preserves the accepted fingerprint after a queued prompt is $outcome ($sourceKind)', async ({ outcome, sourceKind }) => {
++    const { ctx, controller, agent, followup } = await uploadHarness()
++    try {
++      const request = { ...promptRequest([{ type: 'text', text: 'question' }]), requestFingerprint: 'payload-a' as SessionRequestFingerprint }
++      const message = createUserMessage({ content: [{ type: 'text', text: 'question' }], source: {
++        kind: sourceKind, rpcId: request.requestId, requestFingerprint: request.requestFingerprint,
++      } })
++      agent.session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] })
++      agent.session.append('agent/inbox/spliced', {
++        target: 'next-turn', start: 0, removedCount: 1, inserted: [],
++        ...(outcome === 'canceled' ? { outcome } : {}),
++      })
++      await expect(ownerPrompt(controller, request, sourceKind)).resolves.toEqual({ accepted: true })
++      await expect(ownerPrompt(controller, { ...request, requestFingerprint: 'payload-b' as SessionRequestFingerprint }, sourceKind)).rejects.toMatchObject({ code: 'session/request-conflict' })
++      expect(followup).not.toHaveBeenCalled()
++    } finally { await ctx.fiber.dispose() }
++  })
++
+   it('registers an HTTP route bound to the upload service', async () => {
+     const { uploadRoute } = await uploadHarness()
+     await expect(uploadRoute(new Request('http://host/upload')))
+diff --git a/packages/api/session-controller/tests/empty-prompt.host.spec.ts b/packages/api/session-controller/tests/empty-prompt.host.spec.ts
+index b9732b464749fd754c765f5f1532c7e46ced8dc0..b9f190285772a47332a97b170eccbf627502ad1e 100644
+--- a/packages/api/session-controller/tests/empty-prompt.host.spec.ts
++++ b/packages/api/session-controller/tests/empty-prompt.host.spec.ts
+@@ -6,7 +6,7 @@ import { createUserMessage, LlmError } from '@deepseek-ai/dsh-llm'
+ import type { SessionId } from '@deepseek-ai/dsh-session'
+ import { expect, it, onTestFinished } from 'vitest'
+ import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+-import type { SessionPromptRequest, SessionRequestId } from '../src/types.ts'
++import type { SessionPromptRequest, SessionRequestFingerprint, SessionRequestId } from '../src/types.ts'
+ import { createSessionTestRemote } from './test-remote.ts'
+ import { brandString } from '@deepseek-ai/dsh-brand'
+ 
+@@ -20,24 +20,26 @@ async function setup() {
+   ctx.effect(() => ctx.llm.registerAdapter(['mock'], adapter))
+   const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'mock', model: 'mock' }), cwd: '/workspace' })
+   const agent = await ctx.agentLoop.create(brandString<SessionId>('empty-prompt'), { provider: 'mock', model: 'mock' })
+-  const request = (id: string, mode: SessionPromptRequest['mode'] = 'queue'): SessionPromptRequest => ({
++  const request = (id: string, mode: SessionPromptRequest['mode'] = 'queue', requestFingerprint?: SessionRequestFingerprint): SessionPromptRequest => ({
+     sessionId: agent.id, requestId: id as SessionRequestId, content: [], mode,
++    ...(requestFingerprint === undefined ? {} : { requestFingerprint }),
+   })
+   return { ctx, remote, agent, adapter, request }
+ }
+ 
+ it('records empty retry user messages without duplicate requests', async () => {
+-  const { remote, agent, adapter, request } = await setup()
++  const { ctx, remote, agent, adapter, request } = await setup()
++  expect(ctx.sessionController.promptFingerprintVersion).toBe(1)
+   agent.followup(createUserMessage({ content: [{ type: 'text', text: 'original task' }], source: { kind: 'user' } }))
+   await agent.whenIdle()
+-  const first = request('continue-1')
++  const first = request('continue-1', 'queue', 'continue-fingerprint-1' as SessionRequestFingerprint)
+   expect((await remote.prompt(first)).ok).toBe(true)
+   await agent.whenIdle()
+   expect(adapter.requests).toHaveLength(2)
+   expect((await remote.prompt(first)).ok).toBe(true)
+   await agent.whenIdle()
+   expect(adapter.requests).toHaveLength(2)
+-  expect((await remote.prompt(request('continue-2'))).ok).toBe(true)
++  expect((await remote.prompt(request('continue-2', 'queue', 'continue-fingerprint-2' as SessionRequestFingerprint))).ok).toBe(true)
+   await agent.whenIdle()
+   expect(adapter.requests).toHaveLength(3)
+   const events = agent.session.snapshotEvents()
+@@ -46,8 +48,8 @@ it('records empty retry user messages without duplicate requests', async () => {
+   const retries = events.flatMap(event => event.type === 'user/message' && event.data.source.kind === 'retry' ? [event.data] : [])
+   expect(retries).toHaveLength(2)
+   expect(retries).toMatchObject([
+-    { content: [], source: { kind: 'retry', rpcId: 'continue-1' } },
+-    { content: [], source: { kind: 'retry', rpcId: 'continue-2' } },
++    { content: [], source: { kind: 'retry', rpcId: 'continue-1', requestFingerprint: 'continue-fingerprint-1' } },
++    { content: [], source: { kind: 'retry', rpcId: 'continue-2', requestFingerprint: 'continue-fingerprint-2' } },
+   ])
+   const controls = events.flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : [])
+     .filter(message => message.source.kind === 'retry')
+@@ -110,15 +112,19 @@ it('deduplicates empty continuation after claim and before user-message admissio
+     }
+     return next()
+   })
+-  const continuation = request('continue-once')
++  const continuation = request('continue-once', 'queue', 'continue-fingerprint' as SessionRequestFingerprint)
+   expect((await remote.prompt(continuation)).ok).toBe(true)
+   await claimed.promise
+   expect(agent.inbox.nextTurn).toEqual([])
+   expect(agent.session.snapshotEvents().some(event => event.type === 'user/message' && event.data.source.kind === 'retry')).toBe(false)
+   expect((await remote.prompt(continuation)).ok).toBe(true)
++  const changed = { ...continuation, requestFingerprint: 'changed-fingerprint' as SessionRequestFingerprint }
++  expect(await remote.prompt(changed)).toMatchObject({ ok: false, error: { code: 'session/request-conflict' } })
+   release.resolve(undefined)
+   await agent.whenIdle()
+   expect(adapter.requests).toHaveLength(2)
+   expect(agent.session.snapshotEvents().flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : [])
+-    .filter(message => message.source.kind === 'retry')).toHaveLength(1)
++    .filter(message => message.source.kind === 'retry')).toMatchObject([
++    { source: { kind: 'retry', rpcId: 'continue-once', requestFingerprint: 'continue-fingerprint' } },
++  ])
+ })

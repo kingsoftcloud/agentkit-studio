@@ -119,7 +119,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       ])) : null);
   }
 
-  function AgentWorkbenchPage({ initialAgent, refreshKey, onBack, onEdit, onEditManaged, onDeleteLocal, onDeleteManaged, onRestored,
+  function AgentWorkbenchPage({ initialAgent, refreshKey, onBack, onEdit, onEditManaged, onDeleteLocal, onDeleteManaged, onRestored, onOpenCloudSession,
     deliveryAfterSave, onDeliveryAfterSaveConsumed, onPublicationStarted, publishOnOpen, onPublishOnOpenConsumed, initialTab, visible = true }) {
     const id = agentId(initialAgent);
     const initialCloud = !initialAgent?.metadata?.local;
@@ -559,6 +559,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
         displayTarget || displayCloud ? Section({ title: '云端状态', meta: cloudStatus, className: 'ak-workbench-card ak-workbench-version-summary' }, cloudFacts) : cloudEmpty);
     }
 
+    const canOpenCloudSession = view === 'cloud' && canChat && cloud?.source === 'agentengine-managed-runtime'
+      && cloud.spec?.runtime?.type === 'dsh-native' && onOpenCloudSession;
     const draftActions = view === 'local' && displayLocal;
     return h('div', { className: 'ak-workbench', 'data-studio-agent-workbench': id, 'data-view': view, 'aria-busy': pending || undefined },
       breadcrumb(h, { parent: '智能体', current: display?.metadata?.name || displayId, label: '返回智能体列表', onBack, autoFocus: true }),
@@ -576,6 +578,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
           Button({ size: 'sm', variant: draftActions ? 'outline' : 'primary', 'aria-label': view === 'local' ? '对话 · 本地 Agent' : undefined,
             disabled: !canChat || binding || deleting, onClick: chat },
             agentIcon(h, 'chat'), binding ? '正在打开对话…' : view === 'local' ? '对话' : '对话 · 云端 Agent'),
+          canOpenCloudSession ? Button({ size: 'sm', variant: 'outline', disabled: binding || deleting,
+            onClick: () => onOpenCloudSession({ id: cloudId, name: cloud.metadata?.name || cloudId }) }, '云端会话') : null,
           canReadPodLogs ? Button({ size: 'sm', variant: 'outline', onClick: openPodLogs, title: '查看云端 Pod 运行日志' }, 'Pod 日志') : null,
           draftActions && onDeleteLocal ? Button({ size: 'sm', variant: 'outline', disabled: !verified || deleting, onClick: () => deleteAgent('local', onDeleteLocal, localId) },
             deleting ? '删除中…' : '删除') : null,

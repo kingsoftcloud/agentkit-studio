@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { dshPin } from '../scripts/dsh-pin.mjs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -134,13 +135,13 @@ async function installedHost(t) {
   await mkdir(join(root, 'host', 'lib'), { recursive: true });
   await writeFile(entry, 'export {};\n');
   const modules = {
-    'dsh-app-boot': 'export function getDshRuntimeVersion() { return "0.2.2-rc.1"; }\n',
+    'dsh-app-boot': `export function getDshRuntimeVersion() { return ${JSON.stringify(dshPin.version)}; }\n`,
     'dsh-llm': 'const owned = new WeakSet();\nexport const isAgentLoopRequest = value => owned.has(value);\nexport const own = value => { owned.add(value); return value; };\n',
   };
   for (const [name, source] of Object.entries(modules)) {
     const directory = join(root, 'host', 'node_modules', '@deepseek-ai', name);
     await mkdir(directory, { recursive: true });
-    await writeFile(join(directory, 'package.json'), JSON.stringify({ name: `@deepseek-ai/${name}`, version: '0.2.2-rc.1', type: 'module', main: 'index.js' }));
+    await writeFile(join(directory, 'package.json'), JSON.stringify({ name: `@deepseek-ai/${name}`, version: dshPin.version, type: 'module', main: 'index.js' }));
     await writeFile(join(directory, 'index.js'), source);
   }
   return { root, entry };
@@ -157,7 +158,7 @@ test('the Host anchor is the running entry, not the first Electron argument', as
 test('public Host modules come from the running Host module graph', async t => {
   const { entry } = await installedHost(t);
   const boot = await importHostModule('@deepseek-ai/dsh-app-boot', entry);
-  assert.equal(boot.getDshRuntimeVersion(), '0.2.2-rc.1');
+  assert.equal(boot.getDshRuntimeVersion(), dshPin.version);
   // Identity, not just resolution: the Host's own marker must accept a request
   // the Host created, which a second copy of the module would reject.
   const llm = await importHostModule('@deepseek-ai/dsh-llm', entry);
@@ -169,7 +170,7 @@ test('compatibility reads the running Host version through the anchor', async t 
   const { entry } = await installedHost(t);
   const compatibility = await loadHostCompatibility({ get: () => undefined }, { anchor: entry });
   const report = compatibility.inspect();
-  assert.equal(report.baseline.actual, '0.2.2-rc.1');
+  assert.equal(report.baseline.actual, dshPin.version);
   assert.equal(report.baseline.compatible, true);
   assert.equal(report.capabilities['agent-loop-origin'], 1);
 });

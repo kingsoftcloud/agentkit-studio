@@ -1,0 +1,187 @@
+diff --git a/packages/api/settings-controller/tests/models.host.spec.ts b/packages/api/settings-controller/tests/models.host.spec.ts
+index e0c423aeb53f5bc2ccd0825626846f1020be3e62..64cd1651ee596c33173c21e174c931be2b00fac7 100644
+--- a/packages/api/settings-controller/tests/models.host.spec.ts
++++ b/packages/api/settings-controller/tests/models.host.spec.ts
+@@ -126,6 +126,59 @@ describe('models catalog', () => {
+     } finally { await ctx.fiber.dispose() }
+   })
+ 
++  it('hides only saved RouteMind aliases before resolving the models shown in the catalog', async () => {
++    const { ctx, models } = await boot()
++    const presets = ['auto-cost', 'auto-balance', 'auto-quality']
++    const aliases = (provider: string) => presets.map(id => ({ provider, id, name: id }))
++    ctx.llm.registerAdapter(['routemind-auto'], new CatalogAdapter('Auto', [
++      { provider: 'routemind-auto', id: 'auto', name: 'Auto' },
++      ...aliases('routemind-auto'),
++    ]))
++    ctx.llm.registerAdapter(['saved-route'], new CatalogAdapter('RouteMind Legacy',
++      aliases('saved-route'), undefined, new Error('hidden aliases must not be resolved')))
++    ctx.llm.registerAdapter(['other'], new CatalogAdapter('RouteMinder', aliases('other')))
++    try {
++      const catalog = await models.catalog()
++      expect(catalog.failures).toEqual([])
++      expect(catalog.routableProviders).toEqual(['routemind-auto', 'other'])
++      expect(catalog.groups).toEqual([
++        { id: 'routemind-auto', name: 'Auto', models: [{ id: 'auto', name: 'Auto' }] },
++        { id: 'other', name: 'RouteMinder', models: presets.map(id => ({ id, name: id })) },
++      ])
++      // Filtering is a selector concern. Existing Sessions retain their saved route.
++      await expect(ctx.llm.isModelInCatalog('routemind-auto', 'auto-quality')).resolves.toBe(true)
++    } finally { await ctx.fiber.dispose() }
++  })
++
++  it('keeps the request route while projecting supplier and exact model capabilities', async () => {
++    const { ctx, models } = await boot()
++    const provider = 'agentkit-studio-harness-service'
++    const presentationProvider = { id: 'upstream', name: 'Upstream' }
++    ctx.llm.registerAdapter([provider], new class extends CatalogAdapter {
++      override resolveModel(route: string, model: string): Promise<LlmResolvedModelInfo> {
++        if (model !== 'vision') return super.resolveModel(route, model)
++        return Promise.resolve({
++          provider: route, id: model, name: model,
++          context: { contextWindow: 131072 }, inputModalities: ['text', 'image'],
++        })
++      }
++    }('Hosted', [
++      { provider, id: 'vision', name: 'Vision', presentationProvider, inputModalities: ['text'] },
++      { provider, id: 'text', name: 'Text', inputModalities: ['text'] },
++    ]))
++    try {
++      const catalog = await models.catalog()
++      expect(catalog.failures).toEqual([])
++      expect(catalog.routableProviders).toEqual([provider])
++      expect(catalog.groups).toEqual([{
++        id: provider, name: 'Hosted', models: [
++          { id: 'vision', name: 'Vision', presentationProvider, contextWindow: 131072, inputModalities: ['text', 'image'] },
++          { id: 'text', name: 'Text', inputModalities: ['text'] },
++        ],
++      }])
++    } finally { await ctx.fiber.dispose() }
++  })
++
+   it('preserves optional catalog metadata and string provider failures', async () => {
+     const { ctx, models } = await boot()
+     ctx.llm.registerAdapter(['plain'], new CatalogAdapter('Plain', [
+diff --git a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
+index 3ecef1b10fc6d64674eeefb0a4e42be1d60d1f58..89a90be6a927ba6b2c7c83f9d17d3ac69503f14a 100644
+--- a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
++++ b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
+@@ -905,6 +905,14 @@ function PackageDetail({
+   const update = useCallback((): void => { onUpdate(pkg) }, [onUpdate, pkg])
+   const checkVersions = useCallback((): void => { onCheckVersions(pkg) }, [onCheckVersions, pkg])
+   const updateVersion = useCallback((version: string): void => { onUpdateVersion(pkg, version) }, [onUpdateVersion, pkg])
++  const rows = isBuiltInRouteMind(pkg) ? pkg.rows.map(row => row.moduleName !== 'routemind-studio' ? row : {
++    ...row,
++    meta: {
++      ...row.meta,
++      title: { zh: 'RouteMind Studio 集成', en: 'RouteMind Studio integration' },
++      description: { zh: '提供 Auto 入口，并在模型菜单展示已有评分和价格。', en: 'Adds Auto and displays available model scores and prices.' },
++    },
++  }) : pkg.rows
+   return (
+     <div className={css.detail} data-plugin-detail={pkg.name}>
+       <DetailTop
+@@ -975,7 +983,7 @@ function PackageDetail({
+         ))}
+         {/* A Host error with no rows can mean the Host never read the patch, so the page does not claim the bundle has no components. */}
+         {pkg.availability === 'missing' || (pkg.error !== undefined && pkg.rows.length === 0) ? null : (<RowsSection
+-          rows={pkg.rows}
++          rows={rows}
+           t={t}
+           resolveText={resolveText}
+           toggle={pkg.enabled ? { busy: row => busy || rowBusy(row), onSetEnabled: onSetRowEnabled } : undefined}
+diff --git a/packages/client/ui-plugin-manager/src/client/presentation.ts b/packages/client/ui-plugin-manager/src/client/presentation.ts
+index fd02359904179add7c579b483f827249aa55eeef..5e67baf941f2f9e51289083043ee4d9e24256989 100644
+--- a/packages/client/ui-plugin-manager/src/client/presentation.ts
++++ b/packages/client/ui-plugin-manager/src/client/presentation.ts
+@@ -132,7 +132,11 @@ export function shortName(name: string): string {
+   return unscoped.replace(/^dsh-(?:host-|client-)?/, '')
+ }
+ 
+-/** RouteMind joins the built-in group only when the desktop runtime carries it. */
++/**
++ * Whether a package is the RouteMind bundle supplied by the sealed Desktop runtime.
++ * @param pkg - package identity and resolution availability.
++ * @returns true for RouteMind resolved from the installation, not an ordinary profile or market package.
++ */
+ export function isBuiltInRouteMind(pkg: Pick<PackageView, 'name' | 'availability'>): boolean {
+   return pkg.name === 'routemind-studio' && pkg.availability === 'installation'
+ }
+@@ -149,8 +153,8 @@ export function packageText(
+   if (isBuiltInRouteMind(pkg)) return {
+     title: resolveText({ zh: 'RouteMind 智能路由', en: 'RouteMind' }),
+     description: resolveText({
+-      zh: '通过 RouteMind 网关自动选择模型，在对话选模菜单中查看模型评分和价格。',
+-      en: 'Route requests through the RouteMind gateway and see model scores and prices in the conversation model picker.',
++      zh: '面向 Studio 和 AgentKit 的智能路由，按任务自动选择合适的星流模型。',
++      en: 'Task-aware routing for Studio and AgentKit, with automatic StarFlow model selection.',
+     }),
+     beta: false,
+   }
+diff --git a/packages/client/ui-plugin-manager/tests/components.client.spec.tsx b/packages/client/ui-plugin-manager/tests/components.client.spec.tsx
+index 278c49f70c46a46067b229173784146ac5d4c289..619c55713bab549381b5423aadfee83d351f6fe0 100644
+--- a/packages/client/ui-plugin-manager/tests/components.client.spec.tsx
++++ b/packages/client/ui-plugin-manager/tests/components.client.spec.tsx
+@@ -266,7 +266,8 @@ describe('PluginManagerPage', () => {
+ 
+   it.each([[false, false], [true, true], [true, false]])('renders bundled RouteMind once in built-ins (market install: %s, enabled: %s)', (installed, enabled) => {
+     const name = 'routemind-studio'
+-    const { actions } = renderTab({ packages: [pkg({ name, availability: 'installation', version: '0.1.2', installed, enabled, removable: false })] })
++    const { actions } = renderTab({ packages: [pkg({ name, availability: 'installation', version: '0.1.2', installed, enabled, removable: false,
++      rows: [row({ moduleName: name, meta: { description: 'Legacy gateway description' } })] })] })
+     const selector = '[data-plugin-package="routemind-studio"]'
+     expect(document.querySelectorAll(selector)).toHaveLength(1)
+     const basic = document.querySelector('[data-plugin-group="basic"]') as HTMLElement
+@@ -278,6 +279,10 @@ describe('PluginManagerPage', () => {
+     expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, !enabled)
+     fireEvent.click(within(basic).getByRole('button', { name: 'View RouteMind' }))
+     expect(screen.getByRole('heading', { name: 'RouteMind' })).toBeTruthy()
++    expect(screen.getByText('Task-aware routing for Studio and AgentKit, with automatic StarFlow model selection.')).toBeTruthy()
++    expect(screen.getByText('RouteMind Studio integration')).toBeTruthy()
++    expect(screen.getByText('Adds Auto and displays available model scores and prices.')).toBeTruthy()
++    expect(screen.queryByText('Legacy gateway description')).toBeNull()
+     expect(document.querySelector('[data-plugin-detail="routemind-studio"] [data-studio-plugin-artwork="routemind"]')).toBeTruthy()
+     expect(within(document.querySelector('[data-plugin-source]') as HTMLElement).getByText(en.sourceBuiltIn)).toBeTruthy()
+     expect(screen.queryByRole('button', { name: 'Uninstall RouteMind' })).toBeNull()
+diff --git a/packages/llm/llm/src/index.ts b/packages/llm/llm/src/index.ts
+index eab0253348be8d3ae41470bbc35758afbddf0604..84d41269749b68e006f5a9ed9ca2168fe4854934 100644
+--- a/packages/llm/llm/src/index.ts
++++ b/packages/llm/llm/src/index.ts
+@@ -722,6 +722,7 @@ export class LlmRuntime extends TypertRemoteService {
+         id: model.id,
+         name: model.name,
+         ...model.description === undefined ? {} : { description: model.description },
++        ...model.presentationProvider === undefined ? {} : { presentationProvider: { ...model.presentationProvider } },
+         ...inputModalities === undefined ? {} : { inputModalities },
+         ...badge === undefined ? {} : {
+           badge: { text: typeof badge.text === 'string' ? badge.text : { ...badge.text }, tone: badge.tone },
+diff --git a/packages/llm/llm/tests/service.spec.ts b/packages/llm/llm/tests/service.spec.ts
+index 0b0d48bc4793c75e6b7fdcca537406d06e55d604..f3e91f892a61ffed45b93c0616068a7ee14d4727 100644
+--- a/packages/llm/llm/tests/service.spec.ts
++++ b/packages/llm/llm/tests/service.spec.ts
+@@ -682,6 +682,7 @@ describe('LlmRuntime', () => {
+       id: 'fast',
+       name: 'Fast',
+       description: 'Low latency',
++      presentationProvider: { id: 'starflow', name: '星流' },
+       inputModalities: ['text'] as const,
+     }
+     ctx.llm.registerAdapter(['catalog'], new CatalogAdapter(provider, [model]))
+@@ -691,14 +692,17 @@ describe('LlmRuntime', () => {
+     expect(providers).toEqual([provider])
+     expect(models).toEqual([model])
+     expect(models[0]!.inputModalities).not.toBe(model.inputModalities)
++    expect(models[0]!.presentationProvider).not.toBe(model.presentationProvider)
+ 
+     providers[0]!.name = 'mutated'
+     models[0]!.name = 'mutated'
++    models[0]!.presentationProvider!.name = 'mutated'
+     provider.name = 'source mutated'
+     model.name = 'source mutated'
+     expect(ctx.llm.listProviders()).toEqual([{ id: 'catalog', name: 'Catalog Provider' }])
+     await expect(ctx.llm.listModels('catalog')).resolves.toEqual([{
+       provider: 'catalog', id: 'fast', name: 'source mutated', description: 'Low latency', inputModalities: ['text'],
++      presentationProvider: { id: 'starflow', name: '星流' },
+     }])
+   })
+ 

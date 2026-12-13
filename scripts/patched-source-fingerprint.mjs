@@ -7,6 +7,18 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const execute = promisify(execFile);
+// Read the actual Git tree, including files created by patches. A rehearsal
+// keeps this tree in a private index, so the checkout can still be pristine.
+export async function inspectSourceTree(checkout, tree) {
+  if (!/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(tree)) throw new Error('invalid source tree');
+  const { stdout: entries } = await execute('git', ['ls-tree', '-r', '-z', '--full-tree', tree], {
+    cwd: checkout, encoding: null, maxBuffer: 32 * 1024 * 1024,
+  });
+  const rows = entries.toString().split('\0').filter(Boolean);
+  const regularFiles = new Set(rows.filter(row => /^100(?:644|755) blob /.test(row)).map(row => row.slice(row.indexOf('\t') + 1)));
+  return { fingerprint: { tree, sha256: createHash('sha256').update(entries).digest('hex'), files: rows.length }, regularFiles };
+}
+
 export async function fingerprintPatchedSource(checkout) {
   const temporary = await mkdtemp(join(tmpdir(), 'studio-source-fingerprint-'));
   const invoke = async (args, env = process.env) => (await execute('git', args, { cwd: checkout, env, encoding: null, maxBuffer: 32 * 1024 * 1024 })).stdout;
@@ -24,8 +36,7 @@ export async function fingerprintPatchedSource(checkout) {
     await invoke(['read-tree', indexedTree], env);
     await invoke(['add', '--all', '--', '.'], env);
     const tree = (await invoke(['write-tree'], env)).toString().trim();
-    const entries = await invoke(['ls-tree', '-r', '-z', '--full-tree', tree], env);
-    return { tree, sha256: createHash('sha256').update(entries).digest('hex'), files: entries.toString().split('\0').filter(Boolean).length };
+    return (await inspectSourceTree(checkout, tree)).fingerprint;
   } finally { await rm(temporary, { recursive: true, force: true }); }
 }
 

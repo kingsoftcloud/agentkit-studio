@@ -3,6 +3,24 @@ import assert from 'node:assert/strict';
 import { createDshPresentationTools, codexPresentationBindings } from '../src/providers/dsh-presentation-tools.mjs';
 
 const schema = { name: 'present', description: 'official file delivery', parameters: { files: { type: 'array', required: true } } };
+test('DSH 0.3 projects scoped definitions and executes present only through its batch registry', async () => {
+  const agent = { id: 'owner' };
+  const calls = [];
+  const adapter = createDshPresentationTools({ tools: {
+    getAll: owner => owner === agent ? [{ ...schema, execute: () => assert.fail('unscoped dispatch'), output: {} }] : [],
+    schemas: () => assert.fail('a missing scoped entry must stay unavailable'),
+    execute: async input => {
+      calls.push(input);
+      return { results: [{ callId: 'display', result: { isError: false, content: [] } }], additionalContexts: [], concluded: false };
+    },
+  } });
+  assert.deepEqual(adapter.listPresentationTools(agent), [schema]);
+  assert.deepEqual(adapter.listPresentationTools({}), []);
+  const args = { files: [{ path: 'review.txt' }] };
+  await adapter.callPresentationTool('present', args, { agent, callId: 'display' });
+  assert.equal(calls[0].agent, agent);
+  assert.deepEqual(calls[0].calls, [{ type: 'tool-call', name: 'present', arguments: JSON.stringify(args), id: 'display' }]);
+});
 for (const mode of ['native', 'ptc']) {
   test(`Codex reuses official present under ${mode} with the owning DSH Agent`, async () => {
     const calls = [], agent = { id: 'session', session: { header: { cwd: '/tmp/workspace' } } };

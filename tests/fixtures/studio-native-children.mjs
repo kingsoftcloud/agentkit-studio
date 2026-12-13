@@ -1,3 +1,4 @@
+import { sdkHostCookie } from './studio-sdk-auth.mjs';
 import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { closeSync, existsSync, fsyncSync, openSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -7,7 +8,7 @@ import { dshPresetId } from '../../src/agent-preset-admission.mjs';
 import { mountStudioHost } from '../../src/host/bootstrap.mjs';
 
 export const name = 'studio-native-children-proof';
-export const inject = ['llm', 'sessions', 'sessionProjections', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer'];
+export const inject = ['loader', 'llm', 'sessions', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer'];
 export async function apply(ctx, options) {
   const home = options.directory, workspaceRoot = join(home, 'workspace');
   let grantProof;
@@ -155,9 +156,7 @@ export async function apply(ctx, options) {
   let activeAgent;
   const authenticate = async () => {
     const origin = ctx.webServer.getOrigin();
-    const login = await fetch(ctx.connection.authenticatedUrl(origin + '/connect'), { redirect: 'manual', signal: AbortSignal.timeout(5000) });
-    if (login.status !== 302) throw Error('Child proof authentication failed');
-    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    const cookie = await sdkHostCookie(ctx, origin);
     await writeFile(join(home, 'control-auth.json'), JSON.stringify({ origin, cookie }), { mode: 0o600 });
     return { origin, cookie };
   };
@@ -218,7 +217,7 @@ export async function apply(ctx, options) {
       catch (error) { if (error.code !== 'agent-preset/not-found' || Date.now() >= deadline) throw error; await new Promise(resolve => setTimeout(resolve, 25)); }
     }
     if (source === 'resume') {
-      if (ctx.sessionProjections.stateOf(agent.session, 'agentPreset') !== presetId) throw Error('Child proof persisted preset changed');
+      if (ctx.agentPresets.presetForSession(agent.session) !== presetId) throw Error('Child proof persisted preset changed');
       await ctx.agentPresets.recompose(agent.ctx, presetId);
     } else await ctx.agentPresets.select(agent, presetId);
     if (options.commandWorkspace) agent.ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {

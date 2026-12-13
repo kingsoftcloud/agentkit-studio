@@ -101,17 +101,15 @@ try {
     const diagnostics = join(dirname(output), 'persistence-diagnostics', `${label}-${Date.now()}.log`);
     report.diagnosticFiles.push(diagnostics);
     let proof;
-    await withAssembledDesktopHost({ runtime, node: values.node, profile, diagnostics, environment: {
+    await withAssembledDesktopHost({ source, runtime, node: values.node, profile, diagnostics, environment: {
       DSH_HOME: dshHome, AGENTKIT_HOME: join(home, 'agentkit'), DSH_CLIENT_VERSION: manifest.version,
       STUDIO_PERSISTENCE_PROBE_INPUT: input,
-    } }, async ({ url }) => {
-      const login = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(15000) });
-      assert.equal(login.status, 303);
-      const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; '), origin = new URL(url).origin;
-      const response = await fetch(origin + '/agentkit', { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' }, body: JSON.stringify({ method: 'settings/get', payload: {}, rpcId: label }), signal: AbortSignal.timeout(15000) });
+    } }, async ({ fetchHost }) => {
+      const response = await fetchHost('/agentkit', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ method: 'settings/get', payload: {}, rpcId: label }), signal: AbortSignal.timeout(15000) });
       assert.equal(response.status, studioEnabled ? 200 : 405);
       if (studioEnabled) assert.equal((await response.json()).result.ok, true);
-            const deadline = Date.now() + 15000;
+      const deadline = Date.now() + 15000;
       for (;;) {
         try { proof = await json(resultPath); break; }
         catch (error) {

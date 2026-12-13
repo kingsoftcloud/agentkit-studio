@@ -1,14 +1,15 @@
 ---
 title: Version compatibility
-description: Plugin version × DSH baseline × minimum Node × supported platforms, plus why macOS ships Apple Silicon only.
+description: Plugin version × DSH baseline × Node runtime range × supported platforms, plus why macOS ships Apple Silicon only.
 ---
 
-**Confirm three things before upgrading: the plugin version matches, the DSH baseline is exactly equal, and Node has the security patch.** Any one failing means startup is refused.
+**Confirm three things before upgrading: the plugin version matches, the DSH baseline is exactly equal, and Node is inside the supported range.** Any one failing means startup is refused.
 
 ## Four-dimensional matrix
 
-| Plugin version | DSH baseline | `requiredHostApi` | Host contract | Minimum Node (runtime) | macOS | Windows | Browser |
+| Plugin version | DSH baseline | `requiredHostApi` | Host contract | Node runtime range | macOS | Windows | Browser |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Source candidate** | `0.3.0-rc.1` | `dsh-native/0.3.0-rc.1` | `1` | `^24.22.3 \|\| >=26.13.1` | Target arm64 | Target x64 | Target Web |
 | **0.0.34** (current) | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
 | 0.0.16 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
 | 0.0.15 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
@@ -37,28 +38,25 @@ Both must match. `make release-check` enforces it.
 
 | Your DSH | `requiredDsh` | Result |
 | --- | --- | --- |
-| `0.2.2-rc.1` | `0.2.2-rc.1` | ✅ Pass |
-| `0.2.2` | `0.2.2-rc.1` | ❌ `STUDIO_HOST_INCOMPATIBLE` |
-| `0.2.1-rc.2` | `0.2.2-rc.1` | ❌ Same |
-| Unreadable | `0.2.2-rc.1` | ❌ Same (`actual: null`) |
+| `0.3.0-rc.1` | `0.3.0-rc.1` | ✅ Pass |
+| `0.2.3` | `0.3.0-rc.1` | ❌ `STUDIO_HOST_INCOMPATIBLE` |
+| `0.2.1-rc.2` | `0.3.0-rc.1` | ❌ Same |
+| Unreadable | `0.3.0-rc.1` | ❌ Same (`actual: null`) |
 
 Source: `src/host/compatibility.mjs:25`. Details in [host compatibility](../ecosystem/host-compatibility.mdx).
 
 ### 3. Node version
 
-There are **two different thresholds** here, and they are easy to confuse:
+The DSH runtime range and repository default are:
 
 | Threshold | Value | Used by | On violation |
 | --- | --- | --- | --- |
-| Minimum runtime | `>=24.9.0` | `package.json#engines`, `dsh-pin.json#nodeRange` | Install/startup fails |
-| Security baseline | 22.23.4+ / 24.22.1+ / 26.12.1+ | `scripts/node-version.mjs`, `make check:node` | Gate fails |
-| Repository default | `24.22.1` | `.node-version` | nvm/fnm switches to it |
+| DSH runtime range | `^24.22.3 \|\| >=26.13.1` | `package.json#engines`, `dsh-pin.json#nodeRange`, `scripts/node-version.mjs` | Install, startup, or gate fails |
+| Repository default | `24.22.3` | `.node-version` | nvm/fnm switches to it |
 
-<Callout type="warn" title="Both thresholds must pass">
-  `engines` says `>=24.9.0`, but the security baseline requires 24.x to be at least `24.22.1`.
-  From source, both run: `>=24.9.0` alone fails `make check:node`.
-  The baseline comes from the October 2026 Node.js security releases (Brotli decoder RCE and TLS hostname verification fixes).
-  Source: `scripts/node-version.mjs:1-14`.
+<Callout type="warn" title="Node must be inside the DSH support range">
+  Node 24 must be at least `24.22.3`, and Node 26 at least `26.13.1`; Node 22 and 25 are unsupported.
+  This range also includes the October 2026 Node.js security fixes. Source: `scripts/node-version.mjs:1-14`.
 </Callout>
 
 ## Supported platforms
@@ -89,15 +87,16 @@ Source: `src/desktop-release-channels.mjs:49`, `src/product.json:34-38`, `script
 
 ## How the version numbers relate
 
-| Version | Value at 0.0.16 | How often it changes |
+| Version | Source candidate value | How often it changes |
 | --- | --- | --- |
-| Plugin semver | `0.0.16` | Every release |
-| DSH baseline | `0.2.2-rc.1` | Follows DSH upgrades, infrequent |
+| Plugin semver | Set to a new version for npm publication | Every release |
+| DSH baseline | `0.3.0-rc.1` | Follows DSH upgrades, infrequent |
 | Host contract | `1` | Only when the capability surface changes |
-| Desktop version | `0.2.2-rc.1.<YYYYMMDD>.<ordinal>` | Multiple builds per day |
+| Desktop version | `<dsh-version>.<YYYYMMDD>.<ordinal>` | Multiple builds per day |
 
-**The desktop version inherits the DSH version**, so it inherently carries an `-rc` suffix — which is exactly why the default
-channel must be `nightly`. See [desktop update channels](./desktop-update-channels.mdx).
+**The desktop version inherits the DSH version**, including its prerelease suffix. The native channels
+`nightly`, `develop` and `stable` accept prereleases, and `nightly` remains the default. Legacy `latest` accepts only three-segment stable
+versions, while `preview` remains the compatibility mirror. See [desktop update channels](./desktop-update-channels.mdx).
 
 ## Compatibility troubleshooting order
 

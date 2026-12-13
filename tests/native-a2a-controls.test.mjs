@@ -80,6 +80,13 @@ async function setup(t, { dsh = false, protocol = 'JSONRPC', timeout, expectedPa
   const origin = `http://127.0.0.1:${server.address().port}`;
   const env = { KSADK_A2A_SERVICE_URL: origin, KSADK_A2A_SERVICE_TOKEN: 'test-service-token', KSADK_A2A_ALLOW_PRIVATE: 'true' };
   const prepared = (dsh ? prepareDshA2AHost : prepareNativeA2AHost)({ env, bindings: [{ ...spec, ...(timeout ? { timeout_seconds: timeout } : {}) }] });
+  // Initial dispatch can reject too. Do not strand the loopback server when
+  // the fixture fails before it returns control to the test.
+  t.after(async () => {
+    for (const value of owners) value.close(); await prepared.close(); server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve)); rmSync(root, { recursive: true, force: true });
+    assert.deepEqual(errors, []);
+  });
   const ownerBinding = dsh ? { agentId: 'agent', agentRevision: 3, buildId: 'build' } : { scope };
   function owner(extra = {}) {
     const value = prepared.forSession({ ...ownerBinding, sessionId: 'session', stateRoot: join(root, 'state'), workspaceRoot,
@@ -101,11 +108,6 @@ async function setup(t, { dsh = false, protocol = 'JSONRPC', timeout, expectedPa
   const get = (target, commandId = 'inspect') => target.control.execute(input('get', commandId));
   const follow = (target, pauseDigest, commandId = 'reply') => target.control.execute(input('continue', commandId,
     { pauseDigest, parts: [{ data: { answer: '用户的回答😀' } }] }));
-  t.after(async () => {
-    for (const value of owners) value.close(); await prepared.close(); server.closeAllConnections();
-    await new Promise(resolve => server.close(resolve)); rmSync(root, { recursive: true, force: true });
-    assert.deepEqual(errors, []);
-  });
   return { root, owner, original, locator, input, get, follow, record, counts, setMode: value => { mode = value; },
     retireOriginal: () => { originalAlive = false; original.close(); }, revoke: () => { controlAlive = false; },
     deny: () => { consent = 'deny'; }, authorize: value => { authorize = value; },
@@ -149,8 +151,11 @@ test('lost continuation response is never resent, including with a new command I
   assert.equal(f.counts.sends, 1); assert.equal(f.counts.discovery, 1);
 });
 test('continuation cannot receive a fresh deadline after human input or Host replacement', async t => {
-  const f = await setup(t, { timeout: 0.3 }), before = await f.get(f.original);
-  await new Promise(resolve => setTimeout(resolve, 310)); f.retireOriginal();
+  const f = await setup(t, { timeout: 30 }), before = await f.get(f.original);
+  const { deadlineAt } = f.record();
+  assert.ok(Number.isFinite(deadlineAt) && deadlineAt > Date.now());
+  t.mock.method(Date, 'now', () => deadlineAt + 1);
+  f.retireOriginal();
   await assert.rejects(f.follow(f.owner(), before.pauseDigest), { code: 'A2A_CONTINUATION_DEADLINE_EXCEEDED' });
   assert.equal(f.counts.continues, 0); assert.equal(f.counts.sends, 1);
 });

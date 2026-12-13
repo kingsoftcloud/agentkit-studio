@@ -62,7 +62,8 @@ async function setup(t, { expectedAnswer = 42, managed = false, scoped = false, 
   }) };
   const services = { sandboxPolicy: { resolve: () => ({ mode: 'workspace-write' }) },
     sessions: { flush: async () => true },
-    sessionProjections: { stateOf: (_session, name) => name === 'turnBoundary' ? { lastTurn: 1, openTurnStartSeq: 0 } : 'actual-preset' },
+    agents: { turnBoundaryOf: () => ({ lastTurn: 1, openTurnStartSeq: 0 }) },
+    sessionProjections: { stateOf: () => 'actual-preset' },
     sessionController: { resolveAgent: async id => { assert.equal(id, 'session'); return { agent }; } },
     approval: { request: async request => { approvals++; approvalRequests.push(request); return decision; } } };
   const config = { agentId: 'agent', a2aBindings: [{ local_name: 'remote', binding_id: 'binding', space_id: 'space',

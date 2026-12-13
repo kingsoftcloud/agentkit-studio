@@ -5,6 +5,7 @@ import { AGENT_DETAIL_EVENT, consumeAgentDetail, peekAgentDetail } from '../stat
 import { deploymentLocationLabel, deploymentWatchKey, followDeployments } from '../state/deployment.mjs';
 import { MANUAL_AGENT_CREATE_EVENT, consumeManualAgentCreate } from '../state/agent-create-intent.mjs';
 import { confirmAgentDeletion, createAgentWorkbenchPage } from './agent-workbench.mjs';
+import { createCloudSessionPage } from './cloud-session.mjs';
 
 const filters = [['all', '全部'], ['linked', '已关联云端'], ['local-only', '仅本地']];
 const columns = ['Agent 名称 / ID', '状态', '负责人', '最近更新时间', '操作'];
@@ -24,6 +25,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
   const { Button } = createFormKit(ui);
   const { Search, Sort, Pager } = createAgentTableControls(ui);
   const AgentWorkbenchPage = createAgentWorkbenchPage({ ui, window, hostRemote, actions });
+  const CloudSessionPage = createCloudSessionPage({ ui, window, hostRemote, actions });
   const oneClickPublication = Boolean(hostRemote.preparePublication && hostRemote.publishAgent && hostRemote.agentPublications);
 
   function AgentWorkspace({ onNavigate, onOpenCatalog }) {
@@ -33,6 +35,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     const [created, setCreated] = useState(null);
     const [editingAgent, setEditingAgent] = useState(null);
     const [selectedAgent, setSelectedAgent] = useState(incoming || null);
+    const [sessionAgent, setSessionAgent] = useState(null);
     const [detailRefresh, setDetailRefresh] = useState(0);
     const [deliveryAfterSave, setDeliveryAfterSave] = useState(null);
     const [publishOnOpen, setPublishOnOpen] = useState(false);
@@ -94,11 +97,12 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       if (result?.metadata?.id !== id || result.metadata.name !== name) throw Error('草稿名称尚未确认，请刷新核对。');
       notifyChanged(id);
     };
-    const returnFromEdit = () => setView(selectedAgent ? 'detail' : 'list');
+    const returnToAgent = () => setView(selectedAgent ? 'detail' : 'list');
+    const openCloudSession = agent => { setSessionAgent(agent); setView('cloud-session'); };
     const savedDraft = agent => {
       setCreated({ ...agent, updated: true });
       setDetailRefresh(value => value + 1);
-      returnFromEdit();
+      returnToAgent();
       notifyChanged(agent.id);
     };
 
@@ -113,6 +117,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         onManualCreate: () => { setCreated(null); setView('create'); },
         onOpenTemplates: onOpenCatalog || (() => onNavigate('experts')),
         onOpenRuntime: () => setView('runtime'),
+        onOpenNativeDsh: target => { setSelectedAgent(null); openCloudSession({ ...target, carrier: 'native-dev' }); },
       })),
       view === 'runtime' ? h(Fragment, null,
         Button({ variant: 'ghost', onClick: list }, '← 返回 Agent 列表'),
@@ -131,13 +136,17 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       }) : null,
       view === 'edit' ? h(AgentEditPage, {
         key: editingAgent, agentId: editingAgent, layout: 'workbench',
-        onBack: returnFromEdit,
+        onBack: returnToAgent,
         onSaved: savedDraft,
         oneClickPublication,
         onSavedForDelivery: selectedAgent ? agent => {
           setDeliveryAfterSave({ agentId: agent.id, revision: agent.revision });
           savedDraft(agent);
         } : undefined,
+      }) : null,
+      view === 'cloud-session' && sessionAgent ? h(CloudSessionPage, {
+        key: sessionAgent.id, agent: sessionAgent,
+        onBack: () => { setSessionAgent(null); returnToAgent(); },
       }) : null,
       selectedAgent ? h('div', { hidden: view !== 'detail' }, h(AgentWorkbenchPage, {
         key: agentIdOf(selectedAgent), initialAgent: selectedAgent, visible: view === 'detail', refreshKey: detailRefresh, onBack: list, onEdit: edit, onEditManaged: edit, onNavigate,
@@ -147,6 +156,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         onDeliveryAfterSaveConsumed: consumed => setDeliveryAfterSave(pending => pending === consumed ? null : pending),
         onDeleteLocal: agentId => deleteAgent(id => hostRemote.deleteLocalAgent(id), agentId),
         onDeleteManaged: agentId => deleteAgent(id => hostRemote.deleteManagedAgent(id), agentId),
+        onOpenCloudSession: openCloudSession,
         onRestored: ({ localAgentId }) => {
           setSelectedAgent(previous => ({ ...previous, deployment: undefined, metadata: { ...previous.metadata, id: localAgentId, local: true } }));
           notifyChanged(localAgentId);
@@ -154,7 +164,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       })) : null);
   }
 
-  function AgentsPage({ created, visible = true, submittedPublications, onOpen, onEdit, onDelete, onRename, onPublish, onSmartCreate, onManualCreate, onOpenTemplates, onOpenRuntime }) {
+  function AgentsPage({ created, visible = true, submittedPublications, onOpen, onEdit, onDelete, onRename, onPublish, onSmartCreate, onManualCreate, onOpenTemplates, onOpenRuntime, onOpenNativeDsh }) {
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState('all');
     const [publication, setPublication] = useState('all');
@@ -170,6 +180,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     const [filterDraft, setFilterDraft] = useState(null);
     const [deleting, setDeleting] = useState(null);
     const deletePending = useRef('');
+    const [nativeTarget, setNativeTarget] = useState(null);
     const active = useRef(null);
     const key = JSON.stringify([query, filter, publication, sort, page, pageSize]);
     const current = catalog?.key === key ? catalog : null;
@@ -200,6 +211,14 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       }
     }
 
+    useEffect(() => {
+      if (!visible || !hostRemote.nativeDshTarget) return;
+      const controller = new AbortController();
+      hostRemote.nativeDshTarget(controller.signal).then(({ target } = {}) => {
+        if (!controller.signal.aborted) setNativeTarget(typeof target?.id === 'string' && typeof target.sessionId === 'string' ? target : null);
+      }).catch(() => { if (!controller.signal.aborted) setNativeTarget(null); });
+      return () => controller.abort();
+    }, [visible]);
     useEffect(() => {
       if (!visible) return;
       void load(Boolean(current));
@@ -336,6 +355,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         h('div', { className: 'ak-agent-directory-tools' },
           Search({ label: '搜索 Agent', placeholder: '请输入名称或 ID 关键词', value: query,
             onChange: event => { setQuery(event.target.value); setPage(1); }, refreshLabel: '刷新 Agent', busy: status === 'refreshing', onRefresh: () => void load(true) }),
+          visible && nativeTarget && onOpenNativeDsh ? Button({ variant: 'ghost', onClick: () => onOpenNativeDsh(nativeTarget) }, '打开 DEV 原生 DSH 会话') : null,
           visible ? Button({ variant: 'ghost', className: 'ak-agent-runtime-link', onClick: onOpenRuntime }, '运行目标') : null)),
       created ? h('div', { role: 'status', className: 'ak-agents-notice' }, `${created.updated ? '已保存' : '已创建'} ${created.name || created.id}（r${created.revision || 1}）`) : null,
       feedback ? h('p', { className: 'ak-agents-notice', role: feedback.error ? 'alert' : 'status' }, feedback.message) : null,

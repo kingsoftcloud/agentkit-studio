@@ -145,7 +145,7 @@ jobs:
           package_json_file: .ci-dsh/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24.22.1'
+          node-version: '24.22.3'
       - run: node scripts/check-node-version.mjs
       - name: Apply the pinned DSH patch series
         shell: bash
@@ -219,7 +219,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '24.22.1'
+          node-version: '24.22.3'
       - run: node scripts/check-node-version.mjs
       - uses: pnpm/action-setup@v4
         with:

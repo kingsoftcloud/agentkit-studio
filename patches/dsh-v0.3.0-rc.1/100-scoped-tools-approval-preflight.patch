@@ -1,0 +1,428 @@
+diff --git a/packages/core/tools/README.i18n.yaml b/packages/core/tools/README.i18n.yaml
+index f60bbca956f3bb26be47777b88239ba7f17b635c..92fbde4dc04d33c8c3e89072b7374ab045432722 100644
+--- a/packages/core/tools/README.i18n.yaml
++++ b/packages/core/tools/README.i18n.yaml
+@@ -15,8 +15,8 @@
+   en: d152484eb41ac6b4
+   zh: 09388d293f9be9cb
+ /deepseek-ai-dsh-tools/use-this-package:
+-  en: a897e26009d8c566
+-  zh: 215f764d7d618cf2
++  en: db496cdecacfff86
++  zh: 35e2f1001328fd57
+ /deepseek-ai-dsh-tools/use-this-package/register-a-tool:
+   en: f2971fdb57873793
+   zh: 051c2ee5f5d60f38
+diff --git a/packages/core/tools/README.md b/packages/core/tools/README.md
+index b9aab00a12f08e90df9f1c2436765449c6031088..b3d3e5fde11564ff0928fb1d0911874b6ae4ea73 100644
+--- a/packages/core/tools/README.md
++++ b/packages/core/tools/README.md
+@@ -27,7 +27,7 @@ Use `dsh-tools` to expose typed capabilities to models, validate calls, enforce
+ 
+ `ctx.tools.execute()` runs a complete raw call batch against the entries of the Agent's selected root registry; every call record carries the `definition` it resolved. `agent` is absent for standalone service calls; `log` is absent for programmatic calls outside a model step, including initialization hooks. An Agent without `log` still supplies tool scope but does not produce root call/result events.
+ 
+-Programmatic execution owners may pass `callerOptions` only when the exact selected root registry advertises `dsh.tool-batch-caller-options/v1`. The options preserve exact numeric argument tokens for execution only, delegate result retention after policy to the caller, or negotiate pre-dispatch deferral. Raw numbers fail closed without intrinsic runtime support and never enter durable Session values. Deferral without opt-in fails closed. V2 pending control bypasses tool output schemas and projectors, carries `preflightDeferred` with a null value, and still receives post-policy; v1 uses the declared output. Only pipeline-owned failures before around-dispatch receive `preflightRejected`. Neither marker is authorization or a successful tool receipt.
++Programmatic execution owners can query `ctx.tools.callerOptionsContractFor(agent)` on the root that would run their batch. Omitting the Agent queries the unscoped root. An advertisement of `dsh.tool-batch-caller-options/v1` allows passing `callerOptions` to preserve exact numeric argument tokens for execution, retain results after policy, or negotiate root-call deferral. Raw numbers fail closed without intrinsic runtime support and stay out of durable Session values. A nested call or a call without the negotiated option rejects a defer decision. V2 pending control bypasses tool output schemas and projectors, receives post-policy, and returns the detached control value with `preflightDeferred` to the batch caller. V1 uses the declared output. Only pipeline-owned failures before around-dispatch carry `preflightRejected`. Treat either marker as control information outside tool execution receipts.
+ 
+ Mount `dsh-tools` and one root registry wherever agents call tools: `ctx.tools` routes every registration to the root the scope selects. Registering a tool is enough to make it visible: the root declares it to the model directly or binds it in programs. Describe a tool to the model in its description and parameter descriptions.
+ 
+diff --git a/packages/core/tools/README.zh.md b/packages/core/tools/README.zh.md
+index e2ca6e815d73dabba6525c32bc84af3dca9f5219..052d998f5267b610d4299cd85ae2d7081fd57879 100644
+--- a/packages/core/tools/README.zh.md
++++ b/packages/core/tools/README.zh.md
+@@ -27,7 +27,7 @@ kind: "package-reference"
+ 
+ `ctx.tools.execute()` 针对 Agent 选中的根注册表的条目运行完整的原始调用批次；每条调用记录都携带其解析出的 `definition`。独立服务调用没有 `agent`；模型步骤之外的程序调用（包括初始化钩子）没有 `log`。没有 `log` 的 Agent 仍提供工具作用域，但不会产生根调用／结果事件。
+ 
+-程序化执行的所有者只能在实际选中的根注册表声明支持 `dsh.tool-batch-caller-options/v1` 时传入 `callerOptions`。这些选项仅为执行保留精确数值参数、将策略处理后的结果保留交给调用方，或协商分派前挂起。运行时没有内在支持时，原始数字会失败关闭，且绝不进入持久 Session 值。未协商的挂起会被拒绝。V2 待处理控制绕过工具输出 schema 和投影器，携带 `preflightDeferred` 和空值，但仍经过后置策略；v1 使用声明的输出类型。只有执行链路确认尚未进入分派包装器的失败才带有 `preflightRejected`。这两个标记都不代表授权或工具执行成功。
++程序化调用方可通过 `ctx.tools.callerOptionsContractFor(agent)` 查询将执行批次的根注册表所支持的选项协议。省略 Agent 时查询无作用域的根注册表。根注册表声明 `dsh.tool-batch-caller-options/v1` 时，调用方可传入 `callerOptions`，为执行保留精确数值参数、保留经过后置策略处理的结果，或协商挂起根调用。运行时缺少原始数字支持时会拒绝调用，持久 Session 不记录原始数字。嵌套调用和未协商挂起选项的调用会拒绝挂起决定。V2 控制值跳过工具输出 schema 和投影器，经过后置策略后，将独立的控制值连同 `preflightDeferred` 返回给批次调用方。V1 使用声明的输出类型。只有执行链路确认尚未进入分派包装器的失败才带有 `preflightRejected`。这两个标记仅提供控制信息，工具执行凭证另行记录。
+ 
+ 在任何 agent 调用工具的地方挂载 `dsh-tools` 和一个根注册表：`ctx.tools` 把每个注册送达作用域选中的根注册表。注册一个工具就足以让它可见：根注册表会把它直接声明给模型，或在程序中绑定它。用工具的描述与参数描述向模型说明该工具。
+ 
+diff --git a/packages/core/tools/src/contracts.ts b/packages/core/tools/src/contracts.ts
+index 650504453091be68d59c8d270295806936c5b76b..bb157e345b77f8fb263e077ba7227aa5c53bcdbf 100644
+--- a/packages/core/tools/src/contracts.ts
++++ b/packages/core/tools/src/contracts.ts
+@@ -247,7 +247,7 @@ export interface ToolCallerOptions {
+   readonly argumentEncoding?: 'dsh.raw-json-number/v1'
+   /** The caller retains full results after all authorization and post-policy. */
+   readonly resultRetention?: 'caller/v1'
+-  /** Permit a policy to yield without entering guards, wrappers, or the body. */
++  /** Permit a policy to yield on a root call without entering guards, wrappers, or the body. */
+   readonly preflightDefer?: 'dsh.tool-preflight-defer/v1' | 'dsh.tool-preflight-defer/v2'
+ }
+ 
+@@ -451,7 +451,7 @@ export class ToolOutputError extends HarnessError {
+ /** Successful canonical tool execution, including its Native/model projection. */
+ export interface ToolExecutionSuccess {
+   readonly isError: false
+-  /** Execution-local canonical value; deliberately omitted from durable events. */
++  /** Execution-local canonical value, or preflight control data when marked; omitted from durable events. */
+   readonly value: JsonValue
+   /** Negotiated pre-dispatch control data; not a tool execution result. */
+   readonly preflightDeferred?: 'dsh.tool-preflight-defer/v2'
+diff --git a/packages/core/tools/src/index.ts b/packages/core/tools/src/index.ts
+index bd96061768a89a7a03ac5d9af77c76cff1cdbc87..80b7c481df39176b6ce4e409c1ccb4acda070304 100644
+--- a/packages/core/tools/src/index.ts
++++ b/packages/core/tools/src/index.ts
+@@ -10,7 +10,7 @@ import type { ToolRegistry, ToolBatchInput, ToolBatchResult } from './registry.t
+ import './events.ts'
+ import { projectToolSchema } from './schema.ts'
+ import { RUN_CODE_NAME, ToolCompositionError, ToolNotFoundError } from './contracts.ts'
+-import type { ToolDefinition, ToolGuidance, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial } from './contracts.ts'
++import type { ToolCallerOptions, ToolDefinition, ToolGuidance, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial } from './contracts.ts'
+ import { assertToolDefinition, collectToolCandidates, findToolCandidate, listToolCandidates, mergeToolCandidate, resolveToolCandidate, resolveToolList } from './entries.ts'
+ import type { ToolCandidate, ToolSource } from './entries.ts'
+ import type { ToolStep } from './step.ts'
+@@ -477,12 +477,23 @@ export class ToolsService extends Service implements ToolRegistry {
+   /**
+    * Resolve the nearest root selected along the scope chain, ending with the unscoped selection.
+    * @param scope - Agent or preset scope; omitted reads only the unscoped selection.
+-   * @returns the selected root; throws when it is missing or unloaded.
++   * @returns the selected root, or undefined when it is missing or unloaded.
+    */
+-  private selectBaseRoot(scope?: ScopeKey): ToolRegistry {
++  private selectedRoot(scope?: ScopeKey): ToolRegistry | undefined {
+     const record = [...scopeChainOf(scope), this.unscoped].map(key => this.roots.get(key)).find(found => found !== undefined)
+-    if (record?.registry === undefined) throw new ToolRegistryUnavailableError()
+-    return record.registry
++    return record?.registry
++  }
++
++  /** Resolve the base registry before the execution-host view is applied. */
++  private selectBaseRoot(scope?: ScopeKey): ToolRegistry {
++    const root = this.selectedRoot(scope)
++    if (root === undefined) throw new ToolRegistryUnavailableError()
++    return root
++  }
++
++  /** Look up the execution-host view that can wrap a scope's root. */
++  private hostRoot(scope?: ScopeKey): ToolRegistry | undefined {
++    return [...scopeChainOf(scope), this.unscoped].map(key => this.hosts.get(key)).find(found => found !== undefined)
+   }
+ 
+   /**
+@@ -491,9 +502,9 @@ export class ToolsService extends Service implements ToolRegistry {
+    * @param scope - Agent or preset scope; omitted reads only the unscoped selections.
+    * @throws ToolRegistryUnavailableError when the scope's root is missing or unloaded.
+    */
+-  private selectRoot(scope?: ScopeKey): ToolSource {
++  private selectRoot(scope?: ScopeKey): ToolRegistry {
+     const root = this.selectBaseRoot(scope)
+-    return [...scopeChainOf(scope), this.unscoped].map(key => this.hosts.get(key)).find(found => found !== undefined) ?? root
++    return this.hostRoot(scope) ?? root
+   }
+ 
+   /**
+@@ -535,6 +546,42 @@ export class ToolsService extends Service implements ToolRegistry {
+   }
+ 
+   /**
++   * Read the caller-options protocol of the root that would execute a batch.
++   * @param scope - Agent or preset scope; omitted reads only the unscoped root.
++   * @returns the advertised protocol, or undefined if the selected root is absent or does not support it.
++   */
++  callerOptionsContractFor(scope?: ScopeKey): ToolRegistry['callerOptionsContract'] {
++    return this.callRoot(() => {
++      const contract = this.selectedRoot(scope)?.callerOptionsContract
++      const host = this.hostRoot(scope)
++      return host === undefined || host.callerOptionsContract === contract ? contract : undefined
++    })
++  }
++
++  /** Caller-options protocol advertised by the unscoped root. */
++  get callerOptionsContract(): ToolRegistry['callerOptionsContract'] { return this.callerOptionsContractFor() }
++
++  /** Argument encodings accepted by the unscoped root. */
++  get argumentEncodings(): readonly NonNullable<ToolCallerOptions['argumentEncoding']>[] {
++    return this.callerOptionsContract ? ['dsh.raw-json-number/v1'] : []
++  }
++
++  /** Result-retention options accepted by the unscoped root. */
++  get resultRetentions(): readonly NonNullable<ToolCallerOptions['resultRetention']>[] {
++    return this.callerOptionsContract ? ['caller/v1'] : []
++  }
++
++  /** Legacy preflight protocol accepted by the unscoped root. */
++  get preflightDeferContract(): 'dsh.tool-preflight-defer/v1' | undefined {
++    return this.callerOptionsContract ? 'dsh.tool-preflight-defer/v1' : undefined
++  }
++
++  /** Preflight protocols accepted by the unscoped root. */
++  get preflightDeferContracts(): readonly NonNullable<ToolCallerOptions['preflightDefer']>[] {
++    return this.callerOptionsContract ? ['dsh.tool-preflight-defer/v1', 'dsh.tool-preflight-defer/v2'] : []
++  }
++
++  /**
+    * Execute a complete batch of calls to the entries of the root the Agent
+    * selects, or the unscoped context's root for a standalone call. Each call runs the entry the root
+    * resolves for the Agent; with a model step, only the exact entry the step
+@@ -556,7 +603,7 @@ export class ToolsService extends Service implements ToolRegistry {
+    */
+   async execute(input: ToolBatchInput): Promise<ToolBatchResult> {
+     const root = this.selectRoot(input.agent)
+-    if (input.callerOptions !== undefined && root.callerOptionsContract !== 'dsh.tool-batch-caller-options/v1') {
++    if (input.callerOptions !== undefined && this.callerOptionsContractFor(input.agent) !== 'dsh.tool-batch-caller-options/v1') {
+       throw new TypeError('The selected tool registry does not support caller options')
+     }
+     const pipeline = new ToolExecutionPipeline(this.ctx, {
+diff --git a/packages/core/tools/src/pipeline.ts b/packages/core/tools/src/pipeline.ts
+index 78fb2c8391bc0fe611c348c941409b1d2eaa33aa..8c4b13928944620cc969b4e2b30c1f665cff8030 100644
+--- a/packages/core/tools/src/pipeline.ts
++++ b/packages/core/tools/src/pipeline.ts
+@@ -345,7 +345,7 @@ export class ToolExecutionPipeline {
+       if (decision.kind === 'defer') {
+         if (this.callerCancelled(exec)) return { kind: 'post-result', exec, result: toolAbortedBeforeDispatchResult() }
+         const definition = this.capturedDefinition(exec)
+-        if (exec.preflightDefer === undefined) {
++        if (exec.preflightDefer === undefined || exec.parent !== undefined) {
+           return { kind: 'post-result', exec, result: toolErrorResult(new Error('Tool preflight deferral was not negotiated')) }
+         }
+         this.preflightDefers.add(exec)
+@@ -354,8 +354,7 @@ export class ToolExecutionPipeline {
+           this.contentFinalizers.delete(exec)
+           const control = deepFreeze(snapshotToolValue(exec.name, decision.value))
+           return { kind: 'post-result', exec, result: this.markCanonical(exec, {
+-            // v2 is control only: it never becomes a pending value in PTC guest code.
+-            isError: false, value: null, preflightDeferred: 'dsh.tool-preflight-defer/v2',
++            isError: false, value: control, preflightDeferred: 'dsh.tool-preflight-defer/v2',
+             content: [{ type: 'text', text: JSON.stringify(control) }],
+           }) }
+         }
+diff --git a/packages/core/tools/src/registry.ts b/packages/core/tools/src/registry.ts
+index 9cc155457835054bf7c2375180a4fe4e83beb92a..cb544a7e2694c9f254d4c319f2a6228d61c6e905 100644
+--- a/packages/core/tools/src/registry.ts
++++ b/packages/core/tools/src/registry.ts
+@@ -16,7 +16,7 @@ import type { ToolStep } from './step.ts'
+  */
+ export interface ToolRegistry {
+   /** Explicit support for trusted caller options in this selected root. */
+-  readonly callerOptionsContract?: 'dsh.tool-batch-caller-options/v1'
++  readonly callerOptionsContract?: 'dsh.tool-batch-caller-options/v1' | undefined
+   /**
+    * Add one tool. A registry without scopes ignores the caller's scope.
+    * @param tool - validated definition; duplicate names in the same place fail.
+diff --git a/packages/core/tools/tests/caller-options.spec.ts b/packages/core/tools/tests/caller-options.spec.ts
+index 07deb2f86a4220488c0551f6877449c89e8e0460..a52ba81ec35cf7610d20c9d959281063358d8472 100644
+--- a/packages/core/tools/tests/caller-options.spec.ts
++++ b/packages/core/tools/tests/caller-options.spec.ts
+@@ -1,15 +1,18 @@
+ import { Context } from '@deepseek-ai/cordis'
+ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+-import ToolRuntime, { type ToolCallerOptions } from '@deepseek-ai/dsh-tools'
++import ToolRuntime, { type ToolCallerOptions, type ToolExecutionToken } from '@deepseek-ai/dsh-tools'
++import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
+ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+ import { ToolCallId } from '@deepseek-ai/dsh-llm'
+-import { Session, SessionId } from '@deepseek-ai/dsh-session'
++import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
++import { SessionId } from '@deepseek-ai/dsh-session'
+ import type { Agent } from '@deepseek-ai/dsh-agent'
+ import { describe, it, expect } from 'vitest'
+ 
+ async function fixture(native = true) {
+   const ctx = new Context()
++  await ctx.plugin(MemorySessionDataService)
+   await ctx.plugin(SessionProjectionRegistry)
+   await ctx.plugin(SystemPrompt)
+   await ctx.plugin(ToolRuntime)
+@@ -71,9 +74,14 @@ describe('negotiated batch caller options', () => {
+   })
+   it('yields marked v2 control without body, guards, output schema or projections', async () => {
+     const { ctx, counts, execute } = await fixture()
+-    ctx.on('tools/pre-execute', async () => ({ kind:'defer',value:{ pending:true } }))
++    const pending = { pending: true }
++    ctx.on('tools/pre-execute', async () => ({ kind: 'defer', value: pending }))
+     try {
+-      expect(await execute(v2)).toMatchObject({ isError: false, value: null, preflightDeferred: v2.preflightDefer })
++      const result = await execute(v2)
++      expect(result).toMatchObject({ isError: false, value: pending, preflightDeferred: v2.preflightDefer,
++        content: [{ type: 'text', text: JSON.stringify(pending) }] })
++      expect(result.value).not.toBe(pending)
++      expect(Object.isFrozen(result.value)).toBe(true)
+       expect(counts).toEqual({ body:0,guard:0,render:0,project:0,finalize:0 })
+     } finally {await ctx.fiber.dispose()}
+   })
+@@ -83,6 +91,20 @@ describe('negotiated batch caller options', () => {
+     try {expect((await execute()).isError).toBe(true); expect(counts.body).toBe(0); expect(counts.guard).toBe(0)}
+     finally {await ctx.fiber.dispose()}
+   })
++  it('keeps pending approval control out of nested execution results', async () => {
++    const { ctx, counts } = await fixture()
++    ctx.on('tools/pre-execute', async () => ({ kind: 'defer', value: { pending: true } }))
++    const pipeline = new ToolExecutionPipeline(ctx, { get: name => ctx.tools.get(name) })
++    try {
++      await expect(pipeline.prepare({
++        callId: ToolCallId('program-child'), name: 'owned', arguments: {},
++        signal: new AbortController().signal, parent: { token: Symbol('program') as ToolExecutionToken, host: undefined },
++        ...v2,
++      })).resolves.toMatchObject({ kind: 'post-result', result: { isError: true,
++        error: { message: 'Tool preflight deferral was not negotiated' } } })
++      expect(counts.body).toBe(0)
++    } finally { await ctx.fiber.dispose() }
++  })
+   it('keeps the v1 output declaration without entering the body', async () => {
+     const { ctx, counts, execute } = await fixture()
+     ctx.on('tools/pre-execute', async () => ({ kind:'defer',value:'pending-v1' }))
+@@ -100,7 +122,7 @@ describe('negotiated batch caller options', () => {
+   it.each(['dsh.tool-preflight-defer/v1', 'dsh.tool-preflight-defer/v2'] as const)(
+     'records no completed result or result notification for pending %s control', async (contract) => {
+       const { ctx } = await fixture()
+-      const session = Session.create(SessionId(`pending-${contract.endsWith('v1') ? 'v1' : 'v2'}`))
++      const session = await createUnpublishedSession(ctx, { id: SessionId(`pending-${contract.endsWith('v1') ? 'v1' : 'v2'}`) })
+       session.append('turn/start', { turn: 1 })
+       session.append('step/start', { turn: 1, step: 1 })
+       const agent = { session } as unknown as Agent
+diff --git a/packages/core/tools/tests/registry-composition.spec.ts b/packages/core/tools/tests/registry-composition.spec.ts
+index fdef59769eca154da58a7b7963c4d4b346ad4215..c249a19ee44e57af5aef1871a3882d7220d9aee5 100644
+--- a/packages/core/tools/tests/registry-composition.spec.ts
++++ b/packages/core/tools/tests/registry-composition.spec.ts
+@@ -127,6 +127,40 @@ describe('root registries', () => {
+     expect(names(ToolStep.capture(ctx.tools, agent).declarations)).toEqual(['read'])
+   })
+ 
++  it('advertises options for the same root that admits each batch', async () => {
++    const ctx = await mount()
++    const preset = await presetScope(ctx)
++    const { agent } = await agentScope(ctx, 'scoped', preset.key)
++    const protocol = 'dsh.tool-batch-caller-options/v1'
++    const callerOptions = { preflightDefer: 'dsh.tool-preflight-defer/v2' } as const
++    const input = { calls: [], signal, agent, callerOptions }
++    expect(ctx.tools.callerOptionsContract).toBe(protocol)
++    expect(ctx.tools.argumentEncodings).toEqual(['dsh.raw-json-number/v1'])
++    expect(ctx.tools.resultRetentions).toEqual(['caller/v1'])
++    expect(ctx.tools.preflightDeferContract).toBe('dsh.tool-preflight-defer/v1')
++    expect(ctx.tools.preflightDeferContracts).toEqual(['dsh.tool-preflight-defer/v1', 'dsh.tool-preflight-defer/v2'])
++    expect(ctx.tools.callerOptionsContractFor(agent)).toBe(protocol)
++    const removeHosts = preset.scope.ctx.tools.setHosts({
++      register: () => () => {}, include: () => () => {}, get: () => undefined, getAll: () => [],
++    })
++    expect(ctx.tools.callerOptionsContractFor(agent)).toBeUndefined()
++    await expect(ctx.tools.execute(input)).rejects.toThrow('does not support caller options')
++    removeHosts()
++    expect(ctx.tools.callerOptionsContractFor(agent)).toBe(protocol)
++    const dispose = preset.scope.ctx.tools.setRoot({
++      register: () => () => {}, include: () => () => {}, get: () => undefined, getAll: () => [],
++    })
++    expect(ctx.tools.callerOptionsContract).toBe(protocol)
++    expect(ctx.tools.callerOptionsContractFor(agent)).toBeUndefined()
++    await expect(ctx.tools.execute(input)).rejects.toThrow('does not support caller options')
++    dispose()
++    expect(ctx.tools.callerOptionsContractFor(agent)).toBeUndefined()
++    await expect(ctx.tools.execute(input)).rejects.toBeInstanceOf(ToolRegistryUnavailableError)
++    preset.scope.ctx.tools.setRoot(new NativeToolRegistry())
++    expect(ctx.tools.callerOptionsContractFor(agent)).toBe(protocol)
++    await expect(ctx.tools.execute(input)).resolves.toMatchObject({ results: [] })
++  })
++
+   it('checks conflicts only for tools registered through ctx.tools', async () => {
+     const ctx = await mount({ root: false })
+     const root = new NativeToolRegistry()
+diff --git a/packages/spill/spill-policy/README.i18n.yaml b/packages/spill/spill-policy/README.i18n.yaml
+index 16cd5c9dba4a3ab74d8522d518ebf958875911d0..14decc1058b16c3e68f6fd2988af08c498c8112c 100644
+--- a/packages/spill/spill-policy/README.i18n.yaml
++++ b/packages/spill/spill-policy/README.i18n.yaml
+@@ -24,8 +24,8 @@
+   en: 7cb5bba705975712
+   zh: 26adbdee1252d2bb
+ /deepseek-ai-dsh-spill-policy/use-this-package/which-results-are-affected:
+-  en: 467c1b1457748187
+-  zh: b0ae4ae9d56ecb77
++  en: 3136de6ad5118c28
++  zh: b6d2b1f85b20af5f
+ /deepseek-ai-dsh-spill-policy/use-this-package/best-effort-failure-behavior:
+   en: b4d94d99a8a9e52f
+   zh: d5cec6295cbf5ef6
+diff --git a/packages/spill/spill-policy/README.md b/packages/spill/spill-policy/README.md
+index 6d1552722608f9e439827666f7d8a13542e2ddbb..df3c717ec84278308f61fe645290d233e79ddebd 100644
+--- a/packages/spill/spill-policy/README.md
++++ b/packages/spill/spill-policy/README.md
+@@ -62,6 +62,8 @@ The policy accepts text/image sequences. Results within budget, `read`, blocked
+ 
+ An execution with negotiated `resultRetention: 'caller/v1'` keeps its complete post-policy content for caller-owned budgeting and artifact retrieval. This skips only spill retention; denial, redaction, and other post-execute decisions remain authoritative.
+ 
++A pending `dsh.tool-preflight-defer/v2` decision returns the detached control value to the batch caller. Post-execute policies can still deny it. The spill policy never stores pending approval data as a tool result, even when the control value exceeds the inline budget.
++
+ ### Best-effort failure behavior
+ 
+ A missing owner or spill backend, failed storage, missing route image pricing, or unavailable execution-world image path logs a warning and keeps the original content. The policy never substitutes an unreadable path for an image.
+diff --git a/packages/spill/spill-policy/README.zh.md b/packages/spill/spill-policy/README.zh.md
+index 65df9d4273bc23e9a430eae26cc039d9a0e05067..8fa52e5a21ae72ce0d35212fae67e6322dabc9d9 100644
+--- a/packages/spill/spill-policy/README.zh.md
++++ b/packages/spill/spill-policy/README.zh.md
+@@ -62,6 +62,8 @@ kind: "package-reference"
+ 
+ 协商了 `resultRetention: 'caller/v1'` 的执行会为调用方的预算管理与产物检索保留完整的后置策略内容。这只跳过溢出保留策略；拒绝、脱敏与其他后置执行决策仍然有效。
+ 
++协商 `dsh.tool-preflight-defer/v2` 后，待审批时会向批次调用方返回独立的控制数据副本。后置执行策略仍可拒绝请求。即使控制数据超过内联预算，溢出策略也不会将待审批数据作为工具结果保存。
++
+ ### 尽力而为的故障行为
+ 
+ 缺少归属或 spill 后端、存储失败、缺少模型图片计量或图片路径无法在执行环境读取时，策略记录警告并保留原内容。策略不会用无法读取的路径替换图片。
+diff --git a/packages/spill/spill-policy/src/index.ts b/packages/spill/spill-policy/src/index.ts
+index 08a74f29e159474e32b54179324c2e513550ae40..e3041afb4370901358ae7e512fba62ef59c8deb2 100644
+--- a/packages/spill/spill-policy/src/index.ts
++++ b/packages/spill/spill-policy/src/index.ts
+@@ -133,7 +133,9 @@ export function apply(ctx: Context, config: Config): void {
+ 
+   ctx.on('tools/post-execute', async (exec, result, next): Promise<PostToolDecision> => {
+     const decision = await next()
+-    if (exec.resultRetention === 'caller/v1') return decision
++    // Pending control belongs to the batch caller. Preserve downstream policy
++    // without storing approval data as completed tool output.
++    if (exec.resultRetention === 'caller/v1' || result.preflightDeferred !== undefined) return decision
+     if (decision.kind !== 'accept' || Object.hasOwn(decision, 'value') || exec.name === 'read') return decision
+     const content = decision.content ?? result.content
+     const hasImages = content.some(block => block.type === 'image')
+diff --git a/packages/spill/spill-policy/tests/spill-policy.spec.ts b/packages/spill/spill-policy/tests/spill-policy.spec.ts
+index b07bfc8a8ed68ba45ef26764b70f1f4d8d9799c0..8d4939992d3963f6ecaa167a3fb30fad7569b2a5 100644
+--- a/packages/spill/spill-policy/tests/spill-policy.spec.ts
++++ b/packages/spill/spill-policy/tests/spill-policy.spec.ts
+@@ -381,17 +381,40 @@ describe.each(PTC_MODES)('the durable dispatch-log arm ($mode)', (mode) => {
+     expect(spill.saves).toHaveLength(0)
+   })
+ 
+-  it('keeps negotiated v2 preflight control out of PTC guest execution', async () => {
++  it('returns negotiated v2 preflight control only to the caller, without PTC execution or spill', async () => {
++    const pending = { pending: 'control-only', detail: 'x'.repeat(2_000) }
++    const dispatched = vi.fn()
+     const { result, events, spill } = await runCodeWith(
+-      'inspect((await tools.small_read({})).pending)', 200, [],
++      'await tools.small_read({})', 200, [],
+       { preflightDefer: 'dsh.tool-preflight-defer/v2' },
+-      (ctx) => { ctx.on('tools/pre-execute', async exec => exec.name === 'run_code'
+-        ? { kind: 'defer', value: { pending: 'control-only' } }
+-        : { kind: 'allow' }) },
++      (ctx) => {
++        ctx.on('tools/pre-execute', async exec => exec.name === 'run_code'
++          ? { kind: 'defer', value: pending }
++          : { kind: 'allow' })
++        ctx.on('tools/execute', async (_exec, next) => { dispatched(); return next() })
++      },
+     )
+     expect(result).toMatchObject({
+-      isError: false, value: null, preflightDeferred: 'dsh.tool-preflight-defer/v2',
++      isError: false, value: pending, preflightDeferred: 'dsh.tool-preflight-defer/v2',
+     })
++    expect(result.value).not.toBe(pending)
++    expect(dispatched).not.toHaveBeenCalled()
++    expect(events.filter(event => event.type.startsWith('tool/ptc-dispatch'))).toEqual([])
++    expect(spill.saves).toHaveLength(0)
++    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(pending) }])
++  })
++
++  it('preserves a post-policy refusal of pending v2 preflight control', async () => {
++    const { result, events, spill } = await runCodeWith(
++      'await tools.small_read({})', 200, [],
++      { preflightDefer: 'dsh.tool-preflight-defer/v2' },
++      (ctx) => {
++        ctx.on('tools/pre-execute', async () => ({ kind: 'defer', value: { pending: true } }))
++        ctx.on('tools/post-execute', async () => ({ kind: 'block', feedback: [{ type: 'text', text: 'denied' }] }))
++      },
++    )
++    expect(result).toMatchObject({ isError: true, preflightRejected: 'dsh.tool-preflight-defer/v2' })
++    expect(textOf(result.content)).toBe('denied')
+     expect(events.filter(event => event.type.startsWith('tool/ptc-dispatch'))).toEqual([])
+     expect(spill.saves).toHaveLength(0)
+   })

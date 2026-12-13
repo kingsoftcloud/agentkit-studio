@@ -13,9 +13,10 @@ const root = resolve(process.env.AGENTKIT_DSH_ROOT || fileURLToPath(new URL('../
 const require = createRequire(join(root, 'packages/llm/llm-retry/package.json'));
 const load = name => import(pathToFileURL(require.resolve(name)).href);
 const { Context } = await load('@deepseek-ai/cordis');
-const { default: LlmRuntime, LlmAdapter, createUserMessage, resolveRetryPolicy } = await load('@deepseek-ai/dsh-llm');
-const { default: SessionStore, SessionId } = await load('@deepseek-ai/dsh-session');
-const { defineContentToolFixture } = await load('@deepseek-ai/dsh-tools');
+const { LlmAdapter, createUserMessage, resolveRetryPolicy } = await load('@deepseek-ai/dsh-llm');
+const { mountAgentLoopTestDependencies } = await load('@deepseek-ai/dsh-agent-loop-testkit');
+const { SessionId } = await load('@deepseek-ai/dsh-session');
+const { defineContentToolFixture } = await load('@deepseek-ai/dsh-tool-testkit');
 const frame = value => `data: ${JSON.stringify(value)}\n\n`;
 const answer = () => new Response(frame({ choices: [{ delta: { content: 'RECOVERED' }, finish_reason: 'stop' }] }) + 'data: [DONE]\n\n');
 const failed = (status, code, headers) => Response.json({ error: { code } }, { status, headers });
@@ -23,11 +24,9 @@ const failed = (status, code, headers) => Response.json({ error: { code } }, { s
 async function proof({ name, fetch, attempts: expectedAttempts, retries: expectedRetries, recovered = true, cancel = false, nativeTools = true, toolCalls = 0, policy }) {
   const ctx = new Context();
   const bridge = mountRuntimeBridge(ctx);
-  await ctx.plugin(LlmRuntime);
-  await ctx.plugin(SessionStore);
-  for (const name of ['session-projection', 'system-prompt', 'tools', 'agent']) await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default);
+  await mountAgentLoopTestDependencies(ctx);
   await ctx.plugin(await load('@deepseek-ai/dsh-llm-retry'));
-  await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default, { agents: [] });
+  await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default);
   let attempts = 0, executions = 0;
   const profile = { id: 'retry-proof', baseUrl: 'http://synthetic.invalid/v1', apiKey: 'test-only', modelName: 'fixture' };
   const provider = dshModelRoute(profile);
@@ -42,11 +41,11 @@ async function proof({ name, fetch, attempts: expectedAttempts, retries: expecte
   const disposeAdapter = ctx.llm.registerAdapter([provider], adapter);
   const disposeBridge = setDshRuntimeAdapter(adapter, bridge);
   // Exercise the actual preset request hook, including an Agent with no tools.
-  if (nativeTools) applyRuntimePreset(ctx, { agentId: 'retry-proof', runtime: 'harness', local: true });
-  const disposeRoute = nativeTools ? () => {} : bindDshAgentRoute(name, { agentId: 'retry-proof', runtime: 'harness', local: true, nativeTools: false }, bridge);
+  if (nativeTools) applyRuntimePreset(ctx, { agentId: 'retry-proof', runtime: 'dsh-native', local: true });
+  const disposeRoute = nativeTools ? () => {} : bindDshAgentRoute(name, { agentId: 'retry-proof', runtime: 'dsh-native', local: true, nativeTools: false }, bridge);
   ctx.on('llm/stream', (options, next) => routeDshRuntime(options, next, bridge));
   try {
-    const agent = await ctx.agentLoop.create(SessionId(name), { provider, model: 'fixture' });
+    const { agent } = await ctx.agents.create({ sessionId: SessionId(name), agentOptions: { provider, model: 'fixture' } });
     if (cancel) ctx.on('session/event', (session, event) => { if (session === agent.session && event.type === 'llm/retry') agent.cancel({ kind: 'user' }); });
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'recover' }], source: { kind: 'user' } }));
     await agent.whenIdle();

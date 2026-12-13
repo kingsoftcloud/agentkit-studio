@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { registerPluginMarketIndexRoute } from '../src/host/routes/plugin-market-index.mjs';
 import { createPluginMarketIndexSource, PLUGIN_MARKET_INDEX_PATH } from '../src/plugin-market.mjs';
 
 const DOCUMENT = JSON.stringify({ format: 1, title: { en: 'Community' }, plugins: [] });
@@ -65,4 +66,15 @@ test('the bundled document is read once and cached', async () => {
   assert.equal(reads, 1);
   const broken = createPluginMarketIndexSource({ getService: () => undefined, readIndexFile: async () => '{' });
   await assert.rejects(() => broken.readBuiltinDocument(), { code: 'PLUGIN_MARKET_UNAVAILABLE' });
+});
+
+test('public market access only admits reads of the exact bundled index', () => {
+  let route;
+  registerPluginMarketIndexRoute({ inject(_deps, mount) {
+    mount({ webServer: { register(value) { route = value; return () => {}; } }, effect() {} });
+  } });
+  assert.equal(route.kind, 'exact');
+  assert.equal(route.path, PLUGIN_MARKET_INDEX_PATH);
+  for (const method of ['GET', 'HEAD']) assert.equal(route.auth({ method }), 'anonymous');
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', undefined]) assert.equal(route.auth({ method }), 'deny');
 });

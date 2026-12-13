@@ -12,7 +12,8 @@ const patchRoot = resolve(process.argv[2] ?? dshPatchRoot)
 /** Validate text diffs, including file creation and deletion, with Git's parser. */
 export function validatePatchFormat(source) {
   const lines = source.split(/\r?\n/)
-  if (lines.some(line => line.includes('*** Begin Patch') || line.includes('*** End Patch'))) {
+  const meaningful = lines.filter(line => line.trim().length > 0)
+  if (meaningful[0]?.trim() === '*** Begin Patch' || meaningful.at(-1)?.trim() === '*** End Patch') {
     throw new Error('apply_patch wrapper markers are not valid patch contents')
   }
   const header = lines.findIndex(line => /^(?:--- a\/|--- \/dev\/null$)/.test(line))

@@ -1,0 +1,27 @@
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index 8c0c9d38d13c4623cd80be595e360f9098fd237e..f38409693ac4b2969d1000d0ae95fcb877788dda 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -555,7 +555,9 @@ async function main(): Promise<void> {
+   const backend = new DesktopBackendController((onFailure) => {
+     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
+       inspectPort: developmentHostInspectPort(development),
+-      environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() },
++      environment: {
++        ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion(), AGENTKIT_STUDIO_DESKTOP_VERSION: app.getVersion(),
++      },
+       primaryRuntime,
+       packageManager: resources,
+       frameReceiverPath: resources.frameReceiverPath,
+diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
+index 3209ab940226ca3101e4f2be7445e14d9e4f1376..70138c31a566925aa0f94a0a4ea1f9aa540497f1 100644
+--- a/apps/desktop/tests/main-startup.spec.ts
++++ b/apps/desktop/tests/main-startup.spec.ts
+@@ -3204,6 +3204,7 @@ describe('desktop main startup', () => {
+     })
+     expect(harness.hosts[0]!.options.environment).not.toBe(process.env)
+     expect(harness.hosts[0]!.options.environment?.DSH_CLIENT_VERSION).toBe('1.2.3')
++    expect(harness.hosts[0]!.options.environment?.AGENTKIT_STUDIO_DESKTOP_VERSION).toBe('1.0.0')
+     expect(harness.hosts[0]!.options.environment?.DSH_TEST_LOGIN_SHELL).toBe('login')
+     expect(console.warn).toHaveBeenCalledWith('desktop login shell: /account/shell failed (timeout)')
+     expect(harness.analytics).toHaveBeenCalledExactlyOnceWith({ eventName: 'desktop_app_launch', timestamp: Date.now(), attributes: {} })

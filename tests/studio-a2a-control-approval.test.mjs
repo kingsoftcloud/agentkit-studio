@@ -23,7 +23,7 @@ function fixture({ open = false } = {}) {
     },
     resume: async (engine, execute) => { assert.equal(pending.engine, engine); log.push(['resume']); return executeTurn(pending, execute); },
   };
-  const services = { sessionProjections: { stateOf: () => ({ ...boundary }) },
+  const services = { agents: { turnBoundaryOf: () => ({ ...boundary }) },
     sessions: { flush: async () => { flushes++; log.push(['flush']); return durable(); } },
     approval: { request: async req => { asks++; log.push(['ask']); assert.equal(req.agent, agent); return decide(req); } } };
   const ctx = { get: key => services[key], on(name, fn) {

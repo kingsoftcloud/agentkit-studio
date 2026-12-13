@@ -1,0 +1,415 @@
+diff --git a/apps/desktop/scripts/desktop-package-environment.mjs b/apps/desktop/scripts/desktop-package-environment.mjs
+index d66866b9b636e3365f8adfd0ad68172755a99a6d..fe0828bf702450b74f6863bc02e4309767d3a25d 100644
+--- a/apps/desktop/scripts/desktop-package-environment.mjs
++++ b/apps/desktop/scripts/desktop-package-environment.mjs
+@@ -17,7 +17,7 @@ import { resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
+ const APP_ROOT = fileURLToPath(new URL('..', import.meta.url))
+ const SHARED_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|UPDATE_ORIGIN|UPDATE_CHANNEL|NPM_REGISTRY|MANDATORY_UPDATE_(?:CONFIG|(?:TEST|PROD)_ORIGIN))|DOWNLOAD_TEST_RELEASE_ID|DOWNLOAD_PROD_EO_ZONE_ID|DOWNLOAD_(?:TEST|PROD)_(?:ORIGIN|COS_BUCKET|COS_SECRET_ID|COS_SECRET_KEY))$/u
+ const PUBLIC_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|UPDATE_ORIGIN|UPDATE_CHANNEL|NPM_REGISTRY|MANDATORY_UPDATE_(?:CONFIG|(?:TEST|PROD)_ORIGIN))|DOWNLOAD_TEST_(?:ORIGIN|RELEASE_ID))$/u
+-const WINDOWS_SETTING = /^DSH_DESKTOP_WINDOWS_(?:CER_FILE|SIGNTOOL|KEY_CONTAINER|TOKEN_PIN|SIGNATURE_CACHE_DIR|SIGNATURE_CACHE_CONCURRENCY|PACK_CONCURRENCY|COMPRESSION_LEVEL)$/u
++const WINDOWS_SETTING = /^DSH_DESKTOP_WINDOWS_(?:SIGNING_MODE|CER_FILE|SIGNTOOL|KEY_CONTAINER|TOKEN_PIN|SIGNATURE_CACHE_DIR|SIGNATURE_CACHE_CONCURRENCY|PACK_CONCURRENCY|COMPRESSION_LEVEL)$/u
+ const MACOS_SETTING = /^(?:DSH_DESKTOP_MACOS_(?:SIGNING_IDENTITY|TEAM_ID|SIGNATURE_CACHE_DIR|PACK_CONCURRENCY|ZIP_COMPRESSION_LEVEL|DOWNLOAD_PROXY|NOTARIZATION_PROXY)|APPLE_(?:API_KEY|API_KEY_ID|API_ISSUER|ID|APP_SPECIFIC_PASSWORD|TEAM_ID|KEYCHAIN|KEYCHAIN_PROFILE)|CSC_(?:LINK|KEY_PASSWORD))$/u
+ const AMBIENT_RELEASE_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|MANDATORY_UPDATE_.*|WINDOWS_.*|MACOS_.*)|APPLE_.*|(?:WIN_)?CSC_.*|DOWNLOAD_(?:TEST|PROD)_.*)$/iu
+ 
+@@ -70,7 +70,7 @@ export function loadDesktopPackageEnvironment(platform, environment = process.en
+   }
+   const platformSetting = platform === 'win32' ? WINDOWS_SETTING : MACOS_SETTING
+   const publicPlatformSetting = platform === 'win32'
+-    ? /^DSH_DESKTOP_WINDOWS_(?:SIGNATURE_CACHE_(?:DIR|CONCURRENCY)|PACK_CONCURRENCY|COMPRESSION_LEVEL)$/u
++    ? /^DSH_DESKTOP_WINDOWS_(?:SIGNING_MODE|SIGNATURE_CACHE_(?:DIR|CONCURRENCY)|PACK_CONCURRENCY|COMPRESSION_LEVEL)$/u
+     : /^DSH_DESKTOP_MACOS_(?:SIGNATURE_CACHE_DIR|PACK_CONCURRENCY|ZIP_COMPRESSION_LEVEL|DOWNLOAD_PROXY|NOTARIZATION_PROXY)$/u
+   const settings = readSettings(path, name => {
+     if (platform === 'linux') return PUBLIC_SETTING.test(name)
+@@ -140,6 +140,7 @@ export function validateDesktopPackageEnvironment(environment, target, options =
+   if (!options.prepareOnly) resolveDesktopAutoUpdateConfig(environment, target.platform, target.arch)
+   if (target.platform === 'win32') {
+     if (!options.prepareOnly) createWindowsTokenSigner({
++      mode: environment.DSH_DESKTOP_WINDOWS_SIGNING_MODE,
+       certificateFile: environment.DSH_DESKTOP_WINDOWS_CER_FILE,
+       signTool: environment.DSH_DESKTOP_WINDOWS_SIGNTOOL,
+       tokenPin: environment.DSH_DESKTOP_WINDOWS_TOKEN_PIN,
+diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
+index f4cede72d752af881edb24b29b162df80899edcc..5789f2a007128e189f517ae77dcaa7a6837a583d 100644
+--- a/apps/desktop/scripts/electron-builder-config.mjs
++++ b/apps/desktop/scripts/electron-builder-config.mjs
+@@ -91,6 +91,7 @@ export function createElectronBuilderConfig(
+     '**/node_modules/@deepseek-ai/dsh-cua-animations/native/bin/**/*']
+   const windowsSigner = packagesWindows && !unsigned
+     ? createWindowsTokenSigner({
++        mode: env.DSH_DESKTOP_WINDOWS_SIGNING_MODE,
+         certificateFile: env.DSH_DESKTOP_WINDOWS_CER_FILE,
+         signTool: env.DSH_DESKTOP_WINDOWS_SIGNTOOL,
+         tokenPin: env.DSH_DESKTOP_WINDOWS_TOKEN_PIN,
+@@ -257,7 +258,7 @@ export function createElectronBuilderConfig(
+       )
+     },
+     win: {
+-      icon: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
++      icon: productIcon || fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
+       forceCodeSigning: !unsigned,
+       signtoolOptions: {
+         sign: windowsSigner,
+diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
+index 5871528a9c318522bc96374dec01837614ea6f82..d39cdd691436ed356219236aae1553d24d8ee9e6 100644
+--- a/apps/desktop/scripts/package-target.ts
++++ b/apps/desktop/scripts/package-target.ts
+@@ -31,6 +31,7 @@ const APP_ROOT = resolve(import.meta.dirname, '..')
+ const REPOSITORY_ROOT = resolve(APP_ROOT, '..', '..')
+ const WINDOWS_SIGNING_ENV_PREFIX = 'DSH_DESKTOP_WINDOWS_'
+ const WINDOWS_SIGNING_ENV_NAMES = [
++  'DSH_DESKTOP_WINDOWS_SIGNING_MODE',
+   'DSH_DESKTOP_WINDOWS_CER_FILE',
+   'DSH_DESKTOP_WINDOWS_KEY_CONTAINER',
+   'DSH_DESKTOP_WINDOWS_SIGNTOOL',
+diff --git a/apps/desktop/scripts/sign-primary-runtime.ts b/apps/desktop/scripts/sign-primary-runtime.ts
+index a15e3786252a3f6efe9bbe842311911b3f7db9b1..8225d1c701d04f826ba0c8a0a1825310b58f31b9 100644
+--- a/apps/desktop/scripts/sign-primary-runtime.ts
++++ b/apps/desktop/scripts/sign-primary-runtime.ts
+@@ -58,7 +58,8 @@ async function main(): Promise<void> {
+   try {
+     await withWindowsSigningStage({ stage: process.argv.includes('--dsh') ? 'dsh-runtime' : 'primary-runtime', record }, async () => {
+       const paths = resolveDesktopTargetBuildPaths()
+-      const sign = createWindowsTokenSigner({ certificateFile, signTool: process.env.DSH_DESKTOP_WINDOWS_SIGNTOOL,
++      const sign = createWindowsTokenSigner({
++        mode: process.env.DSH_DESKTOP_WINDOWS_SIGNING_MODE, certificateFile, signTool: process.env.DSH_DESKTOP_WINDOWS_SIGNTOOL,
+         keyContainer: process.env.DSH_DESKTOP_WINDOWS_KEY_CONTAINER, tokenPin: process.env.DSH_DESKTOP_WINDOWS_TOKEN_PIN })
+       const identity = await signatureCacheIdentity([
+         await realpath(certificateFile), await realpath(process.env.DSH_DESKTOP_WINDOWS_SIGNTOOL!),
+diff --git a/apps/desktop/scripts/test-windows-installer.mjs b/apps/desktop/scripts/test-windows-installer.mjs
+index a3a711d76ae678e895ec1e2aff9a342cc155d7ed..894d252c266d47c340f626611499b489ad7cf54d 100644
+--- a/apps/desktop/scripts/test-windows-installer.mjs
++++ b/apps/desktop/scripts/test-windows-installer.mjs
+@@ -35,6 +35,7 @@ const signingEnvironment = process.argv.includes('--signed') ? loadDesktopPackag
+ const signingRun = process.argv.includes('--signed')
+   ? createPackagingRun(join(output, 'packaging-runs'), { target: 'installer-test' }) : undefined
+ const sign = process.argv.includes('--signed') ? createWindowsTokenSigner({
++  mode: signingEnvironment.DSH_DESKTOP_WINDOWS_SIGNING_MODE,
+   certificateFile: signingEnvironment.DSH_DESKTOP_WINDOWS_CER_FILE,
+   signTool: signingEnvironment.DSH_DESKTOP_WINDOWS_SIGNTOOL,
+   tokenPin: signingEnvironment.DSH_DESKTOP_WINDOWS_TOKEN_PIN,
+diff --git a/apps/desktop/scripts/windows-sign.cmd b/apps/desktop/scripts/windows-sign.cmd
+index 8afed8833e44c8a9ba2634b8e3e4d30bb205f8eb..5e6fb6793e61ef94c909710885d439b59c55d345 100644
+--- a/apps/desktop/scripts/windows-sign.cmd
++++ b/apps/desktop/scripts/windows-sign.cmd
+@@ -1,5 +1,7 @@
+ @echo off
+ setlocal DisableDelayedExpansion
++set "signingMode=%DSH_DESKTOP_WINDOWS_SIGNING_MODE%"
++set "thumbprint=%DSH_DESKTOP_WINDOWS_SIGN_THUMBPRINT%"
+ set "signTool=%DSH_DESKTOP_WINDOWS_SIGNTOOL%"
+ set "certificateFile=%DSH_DESKTOP_WINDOWS_CER_FILE%"
+ set "tokenPin=%DSH_DESKTOP_WINDOWS_TOKEN_PIN%"
+@@ -7,11 +9,18 @@ set "keyContainer=%DSH_DESKTOP_WINDOWS_KEY_CONTAINER%"
+ set "targetFile=%DSH_DESKTOP_WINDOWS_SIGN_TARGET%"
+ set "appendSignature="
+ if "%DSH_DESKTOP_WINDOWS_SIGN_APPEND%"=="1" set "appendSignature=/as"
++set "DSH_DESKTOP_WINDOWS_SIGNING_MODE="
++set "DSH_DESKTOP_WINDOWS_SIGN_THUMBPRINT="
+ set "DSH_DESKTOP_WINDOWS_SIGNTOOL="
+ set "DSH_DESKTOP_WINDOWS_CER_FILE="
+ set "DSH_DESKTOP_WINDOWS_TOKEN_PIN="
+ set "DSH_DESKTOP_WINDOWS_KEY_CONTAINER="
+ set "DSH_DESKTOP_WINDOWS_SIGN_TARGET="
+ set "DSH_DESKTOP_WINDOWS_SIGN_APPEND="
++if "%signingMode%"=="certificate-store" goto certificateStore
+ set "signTool=" & set "certificateFile=" & set "tokenPin=" & set "keyContainer=" & set "targetFile=" & set "appendSignature=" & "%signTool%" sign /v /fd sha256 /f "%certificateFile%" /kc "[{{%tokenPin%}}]=%keyContainer%" /csp "eToken Base Cryptographic Provider" %appendSignature% "%targetFile%"
+ exit /b %errorlevel%
++
++:certificateStore
++set "signTool=" & set "thumbprint=" & set "signingMode=" & set "certificateFile=" & set "tokenPin=" & set "keyContainer=" & set "targetFile=" & set "appendSignature=" & "%signTool%" sign /v /fd sha256 /sha1 "%thumbprint%" /s My %appendSignature% "%targetFile%"
++exit /b %errorlevel%
+diff --git a/apps/desktop/scripts/windows-sign.d.mts b/apps/desktop/scripts/windows-sign.d.mts
+index c49c6f6993a32710e61bdb4fb7167d7c90147945..a92185f6dfc26a2602f89bb4f924d509acfd6773 100644
+--- a/apps/desktop/scripts/windows-sign.d.mts
++++ b/apps/desktop/scripts/windows-sign.d.mts
+@@ -10,8 +10,10 @@ export function buildWindowsSigningEnvironment(environment: NodeJS.ProcessEnv, i
+   signTool: string
+   path: string
+   isNest: boolean
+-  tokenPin: string
+-  keyContainer: string
++  mode?: 'token' | 'certificate-store'
++  thumbprint?: string
++  tokenPin?: string
++  keyContainer?: string
+ }): NodeJS.ProcessEnv
+ 
+ /**
+@@ -28,6 +30,7 @@ export function resolveWindowsUpdatePublisher(certificateFile: string | undefine
+  * @returns The signing hook.
+  */
+ export function createWindowsTokenSigner(options: {
++  mode?: string | undefined
+   certificateFile?: string | undefined
+   signTool?: string | undefined
+   tokenPin?: string | undefined
+diff --git a/apps/desktop/scripts/windows-sign.mjs b/apps/desktop/scripts/windows-sign.mjs
+index 78459c4c1f775837c266975672b5bd9aa43dcd11..4fbe4ee9b263b010ceb0f8514760e7aa4f02e050 100644
+--- a/apps/desktop/scripts/windows-sign.mjs
++++ b/apps/desktop/scripts/windows-sign.mjs
+@@ -144,7 +144,7 @@ export function createRedactedWindowsSigningError(error, path, secrets) {
+  * Build the minimal CMD environment for one Electron artifact.
+  *
+  * @param {NodeJS.ProcessEnv} environment Parent environment.
+- * @param {{ certificateFile: string, signTool: string, path: string, isNest: boolean, tokenPin: string, keyContainer: string }} input Validated signing identity and task.
++ * @param {{ certificateFile: string, signTool: string, path: string, isNest: boolean, mode?: string, thumbprint?: string, tokenPin?: string, keyContainer?: string }} input Validated signing identity and task.
+  * @returns {NodeJS.ProcessEnv} Scrubbed environment plus fields consumed and cleared by the signing CMD.
+  */
+ export function buildWindowsSigningEnvironment(environment, input) {
+@@ -152,8 +152,13 @@ export function buildWindowsSigningEnvironment(environment, input) {
+     ...scrubWindowsSigningEnvironment(environment),
+     DSH_DESKTOP_WINDOWS_SIGNTOOL: input.signTool,
+     DSH_DESKTOP_WINDOWS_CER_FILE: input.certificateFile,
+-    DSH_DESKTOP_WINDOWS_TOKEN_PIN: input.tokenPin,
+-    DSH_DESKTOP_WINDOWS_KEY_CONTAINER: input.keyContainer,
++    ...(input.mode === 'certificate-store' ? {
++      DSH_DESKTOP_WINDOWS_SIGNING_MODE: 'certificate-store',
++      DSH_DESKTOP_WINDOWS_SIGN_THUMBPRINT: input.thumbprint,
++    } : {
++      DSH_DESKTOP_WINDOWS_TOKEN_PIN: input.tokenPin,
++      DSH_DESKTOP_WINDOWS_KEY_CONTAINER: input.keyContainer,
++    }),
+     DSH_DESKTOP_WINDOWS_SIGN_TARGET: input.path,
+     DSH_DESKTOP_WINDOWS_SIGN_APPEND: input.isNest ? '1' : '',
+   }
+@@ -162,13 +167,15 @@ export function buildWindowsSigningEnvironment(environment, input) {
+ /**
+  * Serialize SafeNet signing and stop all queued tasks after the first failure.
+  *
+- * @param {{ certificateFile?: string, signTool?: string, tokenPin?: string, keyContainer?: string, commandInterpreter?: string, runDirectory?: string, stateDirectory?: string, preserveSignature?: (path: string) => Promise<boolean> }} options Release identity, supervised run, verified-copy preservation, and test-only isolated interlock directory.
++ * @param {{ certificateFile?: string, signTool?: string, mode?: string, tokenPin?: string, keyContainer?: string, commandInterpreter?: string, runDirectory?: string, stateDirectory?: string, preserveSignature?: (path: string) => Promise<boolean> }} options Release identity, supervised run, verified-copy preservation, and test-only isolated interlock directory.
+  * @returns {(configuration: { path: string, hash: string, isNest: boolean }) => Promise<void>} The signing hook.
+  */
+ export function createWindowsTokenSigner(options) {
+   const { path: certificateFile, certificate } = resolveCertificateFile(options.certificateFile)
+   const signTool = resolveSignTool(options.signTool)
+-  const { keyContainer, tokenPin } = resolveTokenIdentity(options)
++  const mode = options.mode ?? 'token'
++  if (mode !== 'token' && mode !== 'certificate-store') throw new Error('Windows signing mode must be token or certificate-store')
++  const { keyContainer, tokenPin } = mode === 'token' ? resolveTokenIdentity(options) : {}
+   const commandInterpreter = options.commandInterpreter
+     ?? process.env.ComSpec
+     ?? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe')
+@@ -180,7 +187,7 @@ export function createWindowsTokenSigner(options) {
+       }
+       if (configuration.isNest) throw new Error('Windows release signing does not support appended signatures')
+       if (await options.preserveSignature?.(configuration.path)) return
+-      const secrets = [tokenPin]
++      const secrets = tokenPin === undefined ? [] : [tokenPin]
+       const runDirectory = options.runDirectory ?? process.env.DSH_DESKTOP_PACKAGING_RUN_DIR
+       if (!runDirectory) throw new Error('Windows hardware signing requires a supervised packaging run')
+       const { inspectWindowsRuntimeSignature: inspect } = await import('./windows-runtime-signature.mjs')
+@@ -211,6 +218,8 @@ export function createWindowsTokenSigner(options) {
+                   signTool,
+                   path,
+                   isNest: false,
++                  mode,
++                  thumbprint,
+                   tokenPin,
+                   keyContainer,
+                 }),
+diff --git a/apps/desktop/scripts/windows-signing-preflight.ts b/apps/desktop/scripts/windows-signing-preflight.ts
+index 48d65b7b914b90ea6026b57ef927fce230c97e0e..75fb4287a1b71bcbe73e1379b54b2eee91f7eb32 100644
+--- a/apps/desktop/scripts/windows-signing-preflight.ts
++++ b/apps/desktop/scripts/windows-signing-preflight.ts
+@@ -38,6 +38,7 @@ export async function preflightWindowsSigning(options: SigningPreflightOptions):
+   const { environment, runDirectory } = options
+   const record = (event: object): void => { recordPackagingEvent(runDirectory, event) }
+   const signer = createWindowsTokenSigner({
++    mode: environment.DSH_DESKTOP_WINDOWS_SIGNING_MODE,
+     certificateFile: environment.DSH_DESKTOP_WINDOWS_CER_FILE,
+     signTool: environment.DSH_DESKTOP_WINDOWS_SIGNTOOL,
+     keyContainer: environment.DSH_DESKTOP_WINDOWS_KEY_CONTAINER,
+@@ -73,12 +74,14 @@ export async function preflightWindowsSigning(options: SigningPreflightOptions):
+     compilerSha256: createHash('sha256').update(await readFile(compiler)).digest('hex'),
+     signToolSha256: createHash('sha256').update(await readFile(environment.DSH_DESKTOP_WINDOWS_SIGNTOOL!)).digest('hex'),
+     certificateSha256: createHash('sha256').update(certificate).digest('hex') })
+-  const identity = await (options.inspectIdentity ?? inspectWindowsTokenIdentity)({
+-    certificate, container: environment.DSH_DESKTOP_WINDOWS_KEY_CONTAINER!.trim(),
+-    environment: scrubWindowsSigningEnvironment(environment),
+-  })
+-  record({ type: 'signing-preflight-public-identity', result: identity, pinSupplied: false })
+-  if (identity !== 'matched') throw new Error(windowsTokenIdentityFailure(identity))
++  if (environment.DSH_DESKTOP_WINDOWS_SIGNING_MODE !== 'certificate-store') {
++    const identity = await (options.inspectIdentity ?? inspectWindowsTokenIdentity)({
++      certificate, container: environment.DSH_DESKTOP_WINDOWS_KEY_CONTAINER!.trim(),
++      environment: scrubWindowsSigningEnvironment(environment),
++    })
++    record({ type: 'signing-preflight-public-identity', result: identity, pinSupplied: false })
++    if (identity !== 'matched') throw new Error(windowsTokenIdentityFailure(identity))
++  }
+   await (options.compile ?? compileProbe)(compiler, source, output, environment)
+   const inspect = options.inspect ?? inspectWindowsRuntimeSignature
+   if ((await inspect(output)).status !== 'NotSigned') throw new Error('Windows signing preflight requires a new unsigned probe')
+diff --git a/apps/desktop/tests/product-branding.spec.ts b/apps/desktop/tests/product-branding.spec.ts
+index 6b2c2c9e91cc64895da58370752eb05f63e02a1d..7940bf343aed9704c32eae2d61844f652b2abbd4 100644
+--- a/apps/desktop/tests/product-branding.spec.ts
++++ b/apps/desktop/tests/product-branding.spec.ts
+@@ -11,6 +11,16 @@ it('product builds use the supplied icon in the macOS bundle and bundled resourc
+   expect(config.extraResources).toContainEqual({ from: '/tmp/studio-icon.png', to: 'icon.png' })
+   expect(config.mac.extendInfo).toMatchObject({ CFBundleLocalizations: ['en', 'zh_CN'], NSMicrophoneUsageDescription: 'AgentKit Studio uses your microphone to transcribe speech into message drafts.' })
+ })
++it('uses the supplied product icon for the Windows bundle', () => {
++  const config = createElectronBuilderConfig({
++    ...env, DSH_DESKTOP_TARGET_PLATFORM: 'win32', DSH_DESKTOP_TARGET_ARCH: 'x64',
++    DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
++    DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }),
++    DSH_CLIENT_TITLE: 'AgentKit Studio', DSH_DESKTOP_PRODUCT_ICON: '/tmp/studio-icon.png',
++  }, 'win32', 'x64')
++  expect(config.win.icon).toBe('/tmp/studio-icon.png')
++  expect(config.extraResources).toContainEqual({ from: '/tmp/studio-icon.png', to: 'icon.png' })
++})
+ it('ordinary DSH builds keep the official icon and name', () => {
+   const config = createElectronBuilderConfig(env, 'darwin', 'arm64')
+   expect(config.productName).toBe('DeepSeek Harness')
+diff --git a/apps/desktop/tests/windows-package-preset.spec.ts b/apps/desktop/tests/windows-package-preset.spec.ts
+index ca2f48e5d8b9a734b76719f516fb09d152d1a500..a2a962a40609b0bfd6a7ff77a07c6df81681ecb2 100644
+--- a/apps/desktop/tests/windows-package-preset.spec.ts
++++ b/apps/desktop/tests/windows-package-preset.spec.ts
+@@ -140,3 +140,15 @@ it.each(['win32', 'darwin'] as const)('loads the configured origin and preset ch
+       .toMatchObject({ DSH_DESKTOP_UPDATE_CHANNEL: 'stable' })
+   })
+ })
++
++it('loads certificate-store signing mode from the public Windows preset', async () => {
++  await withPreset(async (root) => {
++    await writeFile(join(root, 'presets/production.env'), [
++      'DSH_DESKTOP_AUTO_UPDATE_ENV=production', 'DSH_DESKTOP_WINDOWS_SIGNING_MODE=certificate-store', '',
++    ].join('\n'))
++    const environment = loadDesktopPackageEnvironment('win32', {
++      DSH_PACKAGING_CONFIG_DIR: root, DSH_PACKAGING_PRESET: 'production',
++    }, root, { unsigned: true })
++    expect(environment.DSH_DESKTOP_WINDOWS_SIGNING_MODE).toBe('certificate-store')
++  })
++})
+diff --git a/apps/desktop/tests/windows-sign.spec.ts b/apps/desktop/tests/windows-sign.spec.ts
+index b76ca35d5ded06e5bb144062b3b613c8b8b6a3db..128b2eec48088891f754d6d6c334be67ea0921d2 100644
+--- a/apps/desktop/tests/windows-sign.spec.ts
++++ b/apps/desktop/tests/windows-sign.spec.ts
+@@ -48,6 +48,36 @@ const CERTIFICATE_FILE = 'C:\\release\\server.cer'
+ const SIGN_SCRIPT = resolve(import.meta.dirname, '../scripts/windows-sign.cmd')
+ 
+ describe('Windows token signing', () => {
++  it('selects an authenticated certificate store without hardware PIN credentials', async () => {
++    const root = await mkdtemp(join(tmpdir(), 'dsh-store-signing-'))
++    try {
++      const certificateFile = join(root, 'server.cer')
++      const signTool = join(root, 'signtool.exe')
++      await writeFile(certificateFile, 'code-signing-certificate-fixture')
++      await writeFile(signTool, 'fixture')
++      expect(() => createWindowsTokenSigner({ certificateFile, signTool, mode: 'certificate-store' })).not.toThrow()
++      expect(() => createWindowsTokenSigner({ certificateFile, signTool, mode: 'invalid' })).toThrow('signing mode')
++      expect(() => createWindowsTokenSigner({ certificateFile, signTool })).toThrow('KEY_CONTAINER')
++      const env = buildWindowsSigningEnvironment({ CERTUM_TOTP_SECRET: 'private-fixture', DSH_DESKTOP_WINDOWS_TOKEN_PIN: 'inherited' }, {
++        certificateFile, signTool, path: join(root, 'app.exe'), isNest: false,
++        mode: 'certificate-store', thumbprint: 'A'.repeat(40),
++      })
++      expect(env.CERTUM_TOTP_SECRET).toBeUndefined()
++      expect(env.DSH_DESKTOP_WINDOWS_TOKEN_PIN).toBeUndefined()
++      expect(env.DSH_DESKTOP_WINDOWS_KEY_CONTAINER).toBeUndefined()
++      expect(env.DSH_DESKTOP_WINDOWS_SIGNING_MODE).toBe('certificate-store')
++      expect(env.DSH_DESKTOP_WINDOWS_SIGN_THUMBPRINT).toBe('A'.repeat(40))
++    } finally { await rm(root, { recursive: true, force: true }) }
++  })
++
++  it('seals the certificate-store command without hardware-token arguments', async () => {
++    const text = (await readFile(SIGN_SCRIPT)).toString('ascii')
++    expect(text).toContain('if "%signingMode%"=="certificate-store" goto certificateStore\r\n')
++    expect(text).toContain('set "DSH_DESKTOP_WINDOWS_SIGNING_MODE="\r\n')
++    expect(text).toContain('set "DSH_DESKTOP_WINDOWS_SIGN_THUMBPRINT="\r\n')
++    expect(text).toContain('"%signTool%" sign /v /fd sha256 /sha1 "%thumbprint%" /s My %appendSignature% "%targetFile%"\r\n')
++  })
++
+   it.each(['invalid-primary', 'timestamp-exhausted', 'timestamp-recovered', 'normalization-corrupt'] as const)(
+     'keeps hardware protection separate from %s', async (mode) => {
+       const root = await mkdtemp(join(tmpdir(), 'dsh-sign-completion-'))
+diff --git a/apps/desktop/tests/windows-signing-preflight.spec.ts b/apps/desktop/tests/windows-signing-preflight.spec.ts
+index 008b9bfcc0ae5cae632752d0732f3b43645e8555..aec1e2ee27232b766e073ef9d223cef2d9c7cd09 100644
+--- a/apps/desktop/tests/windows-signing-preflight.spec.ts
++++ b/apps/desktop/tests/windows-signing-preflight.spec.ts
+@@ -100,6 +100,21 @@ it('compiles one new probe and verifies one production-format signature before s
+   expect(events).not.toContain('fixture-pin')
+ })
+ 
++it('uses certificate-store preflight without inspecting token identity or PIN credentials', async () => {
++  const options = await fixture()
++  const environment: NodeJS.ProcessEnv = {
++    ...options.environment,
++    DSH_DESKTOP_WINDOWS_SIGNING_MODE: 'certificate-store',
++    DSH_DESKTOP_WINDOWS_KEY_CONTAINER: undefined,
++    DSH_DESKTOP_WINDOWS_TOKEN_PIN: undefined,
++  }
++  const inspectIdentity = vi.fn(async () => { throw new Error('token identity must not be read') })
++  await preflightWindowsSigning({ ...options, environment, inspectIdentity })
++  expect(inspectIdentity).not.toHaveBeenCalled()
++  expect(options.sequence).toEqual(['compile', 'inspect', 'sign', 'inspect'])
++  expect(options.sign).toHaveBeenCalledOnce()
++})
++
+ it.each(['interlock', 'fatal', 'compiler', 'certificate', 'signTool', 'pin', 'audit'] as const)
+ ('rejects static %s failure without compiling or signing', async (failure) => {
+   const options = await fixture()
+diff --git a/apps/desktop/windows-signing/README.i18n.yaml b/apps/desktop/windows-signing/README.i18n.yaml
+index 27f6eca83db6c794c61330413be3aa1de59cf713..894cda4a4266ca7234b3383de21c960f23b33400 100644
+--- a/apps/desktop/windows-signing/README.i18n.yaml
++++ b/apps/desktop/windows-signing/README.i18n.yaml
+@@ -30,11 +30,11 @@
+   en: 31ffd631dd215fc6
+   zh: ebfe8a3a64ed6e02
+ /windows-signing-and-runner-operations/signing-configuration:
+-  en: b38f6fbfcfd73f7a
+-  zh: f3afb7053af7480b
++  en: 684d80aa696ce219
++  zh: 69c59b73366e1035
+ /windows-signing-and-runner-operations/signing-and-timestamp-completion:
+-  en: a8d23c931cafc236
+-  zh: 28fd4860549cdc7b
++  en: d76b386d57094bfd
++  zh: 33153834888c5ea3
+ /windows-signing-and-runner-operations/failure-records-and-operator-recovery:
+   en: 5401b605a2f3a44e
+   zh: fc1f6ee667bcd20d
+diff --git a/apps/desktop/windows-signing/README.md b/apps/desktop/windows-signing/README.md
+index 8d09658e1a34480d92639b1e27e96908f2413380..79f0caad19c82b25150e2d433e81defd235f8799 100644
+--- a/apps/desktop/windows-signing/README.md
++++ b/apps/desktop/windows-signing/README.md
+@@ -83,6 +83,8 @@ The [machine preset configuration](../packaging/README.md#configuration-and-loca
+ 
+ Fill in `.env.windows` with `DSH_DESKTOP_WINDOWS_CER_FILE` (public EV leaf certificate), `DSH_DESKTOP_WINDOWS_SIGNTOOL` (SafeNet-compatible SignTool), `DSH_DESKTOP_WINDOWS_KEY_CONTAINER` (matching private-key container), and `DSH_DESKTOP_WINDOWS_TOKEN_PIN` (Token Password). The private key stays on the USB token; keep the certificate and local credential file out of Git.
+ 
++For an authenticated certificate already installed in the Windows certificate store, set `DSH_DESKTOP_WINDOWS_SIGNING_MODE=certificate-store` in the public preset or target dotenv. This mode does not read or forward the token container or PIN. The signing CMD selects the configured leaf by its SHA-1 thumbprint with `/sha1` and `/s My`, while preflight skips the token CSP identity query and still requires the configured certificate and a valid timestamp. Omitted mode retains the hardware-token behavior.
++
+ The PIN cannot contain `]`, a quote, or a line break because those characters delimit the SafeNet `/kc` value or its CMD argument. The CMD disables delayed expansion so a PIN containing `!` reaches SafeNet unchanged. Packaging withholds every `DSH_DESKTOP_WINDOWS_*` field from build and runtime-preparation subprocesses, gives signing preflight, the dedicated runtime signing stages and electron-builder only the four configured inputs, gives the signing CMD only the validated signing fields in an otherwise scrubbed environment, clears those fields before SignTool starts, and redacts SignTool diagnostics. SafeNet still requires the PIN in the SignTool process command line. The local `.env.windows` or machine-owned `secrets/windows-signing.env` stores the PIN in plaintext and needs restricted file access. CI reads the machine-owned file outside the checkout and retains it across jobs. Do not commit or share its contents or print credentials in logs. Configuration checks consume no token PIN attempts; signing still stops the batch on its first failure.
+ 
+ Signed Windows configuration derives the updater's `publisherName` from the same public certificate's `CN`, `O`, and `C` attributes. Each must be present, nonempty, and single-valued. These identity attributes allow certificate renewal without pinning a leaf thumbprint. The installed application's `app-update.yml` carries the expected publisher; the downloaded feed does not choose it. Unsigned test builds omit updater configuration. See the [signature qualification record](../tests/README.md) for real-file verification and its limits.
+@@ -95,7 +97,7 @@ Follow the [version and build instructions](../packaging/README.md#release-versi
+ 
+ Signed Windows builds run a supervised signing preflight before compilation or dependency preparation. Static configuration, certificate validity, audit storage, compiler availability and any retained signing interlock are checked without token access. The local .NET Framework C# compiler creates a small private probe; the production signer signs it once, and verification requires the configured certificate and a timestamp before building continues. The probe is never executed. The overall 60-second preflight deadline includes timestamp attempts; deadline expiry, hardware signing errors and verification failures stop the run without another hardware attempt. Success proves the current signing path works, not that the PIN was independently authenticated: SafeNet may reuse login state. Do not log out or repeat authentication to test the PIN. `--check`, preparation-only and `--unsigned` modes do not run this hardware preflight; unsigned artifacts remain ineligible for release upload. Automated regression tests use a fake signer; release operators qualify real hardware separately.
+ 
+-Public identity queries require PowerShell 7 (`pwsh`) on the build account’s `PATH`; an unavailable or failed query process stops signing with an unknown identity result. Before compiling the probe, a separate noninteractive process reads public keys from the fixed eToken CSP using `CRYPT_VERIFYCONTEXT | CRYPT_SILENT`. It receives the container name but no PIN or signing credentials, and has a 15-second deadline within the existing preflight deadline. Both RSA key slots must be read completely (an absent slot is allowed); at least one public key must match the configured certificate. Provider/container access failure, unsupported public reads, malformed output, timeout or mismatch stops before hardware signing. A container-access error does not establish that the device or container is absent. Public information can be cached by middleware: a match does not authenticate the device, validate the PIN or establish remaining retries. This path is covered by a simulated CSP; the installed SafeNet version still requires separate operator qualification. No failure automatically retries authentication or clears the existing interlock.
++Token-mode public identity queries require PowerShell 7 (`pwsh`) on the build account’s `PATH`; an unavailable or failed query process stops signing with an unknown identity result. Before compiling the probe, a separate noninteractive process reads public keys from the fixed eToken CSP using `CRYPT_VERIFYCONTEXT | CRYPT_SILENT`. It receives the container name but no PIN or signing credentials, and has a 15-second deadline within the existing preflight deadline. Both RSA key slots must be read completely (an absent slot is allowed); at least one public key must match the configured certificate. Provider/container access failure, unsupported public reads, malformed output, timeout or mismatch stops before hardware signing. A container-access error does not establish that the device or container is absent. Public information can be cached by middleware: a match does not authenticate the device, validate the PIN or establish remaining retries. This path is covered by a simulated CSP; the installed SafeNet version still requires separate operator qualification. No failure automatically retries authentication or clears the existing interlock.
+ 
+ Insert and unlock the token before packaging. The electron-builder hook passes each artifact to the CRLF `scripts/windows-sign.cmd`, which invokes the configured SignTool once with `/f`, SafeNet `/kc "[{{PIN}}]=container"`, `/csp "eToken Base Cryptographic Provider"`, a SHA-256 file digest, without a timestamp. The hook then completes a DigiCert SHA-256 RFC 3161 timestamp on isolated copies without signing credentials. The hook never substitutes electron-builder's bundled SignTool and never retries a failed signing request. Windows release packaging fails instead of emitting unsigned artifacts when the SignTool, certificate, container, PIN, token, or signature is unavailable.
+ 
+diff --git a/apps/desktop/windows-signing/README.zh.md b/apps/desktop/windows-signing/README.zh.md
+index 1823284025ef1c9792efbef5aa680958911e0447..923d55d83bf10ba4c7f29467a891e3d23d7e7c36 100644
+--- a/apps/desktop/windows-signing/README.zh.md
++++ b/apps/desktop/windows-signing/README.zh.md
+@@ -83,6 +83,8 @@ Windows 打包要求 `PATH` 中提供 PowerShell 7（`pwsh`）。工具链检查
+ 
+ 在 `.env.windows` 中填写 `DSH_DESKTOP_WINDOWS_CER_FILE`（公开 EV 叶证书）、`DSH_DESKTOP_WINDOWS_SIGNTOOL`（SafeNet 兼容的 SignTool）、`DSH_DESKTOP_WINDOWS_KEY_CONTAINER`（匹配的私钥容器）和 `DSH_DESKTOP_WINDOWS_TOKEN_PIN`（Token Password）。私钥仍保留在 USB Token；不要把证书或本地凭据文件提交到 Git。
+ 
++若证书已安装并完成 Windows 证书存储认证，可在公开 preset 或目标 dotenv 中设置 `DSH_DESKTOP_WINDOWS_SIGNING_MODE=certificate-store`。此模式不读取或转发 Token 容器和 PIN。签名 CMD 使用 `/sha1` 和 `/s My` 按配置叶证书的 SHA-1 指纹选择证书；预检跳过 Token CSP 身份查询，但仍要求配置证书和有效时间戳。省略该设置时保留硬件 Token 行为。
++
+ PIN 不能包含 `]`、引号或换行，因为这些字符用于分隔 SafeNet `/kc` 值或对应的 CMD 参数。CMD 会禁用延迟展开，因此包含 `!` 的 PIN 可以原样到达 SafeNet。打包流程不会把任何 `DSH_DESKTOP_WINDOWS_*` 字段传给构建与 运行时准备子进程；它只向签名预检、独立的第一方运行时签名阶段与 electron-builder 提供四个配置输入，在其他字段已经清理的环境中只向签名 CMD 提供经过校验的签名字段，在 SignTool 启动前清除这些字段，并遮盖 SignTool 诊断。SafeNet 仍要求 PIN 出现在 SignTool 进程命令行中。本地 `.env.windows` 或机器管理的 `secrets/windows-signing.env` 明文保存 PIN，应限制文件访问权限。CI 读取 checkout 外的机器签名文件，并在任务结束后保留。不要提交或分享文件内容，也不要把凭据写入日志。配置检查不会消耗 Token 的 PIN 尝试次数；签名仍在首次失败后停止整批任务。
+ 
+ 签名 Windows 配置从同一份公开证书的 `CN`、`O` 和 `C` 属性生成 updater 的 `publisherName`。每个属性都必须存在、非空且只有一个值。这些身份属性允许证书续期，无需固定叶证书指纹。已安装应用的 `app-update.yml` 保存预期发布者，下载的清单不能选择该身份。未签名测试构建省略 updater 配置。真实文件验证及其限制见[签名验收记录](../tests/README.zh.md)。
+@@ -95,7 +97,7 @@ PIN 不能包含 `]`、引号或换行，因为这些字符用于分隔 SafeNet
+ 
+ Windows 签名构建在编译或准备依赖前执行受监督的签名预检。静态配置、证书有效期、审计存储、编译器可用性及遗留签名锁的检查不访问 Token。本地 .NET Framework C# 编译器生成一个专用小探针，由正式签名器仅签名一次，随后必须验出配置的证书和时间戳才能继续构建。探针绝不执行。预检的整体 60 秒期限包含时间戳尝试；超时、硬件签名报错或验签失败都会停止本轮流程，不再次调用硬件。成功只证明当前签名路径可用，不证明 PIN 已独立认证：SafeNet 可能复用登录状态。不要为了验证 PIN 而注销或重复认证。`--check`、仅准备和 `--unsigned` 模式不执行此硬件预检；未签名产物仍不能发布上传。自动回归测试使用假签名器，真实硬件由发布操作人员单独验收。
+ 
+-公开身份查询要求构建账户的 `PATH` 中有 PowerShell 7（`pwsh`）；查询进程不可用或失败时，以身份未知结果停止签名。编译探针前，独立非交互进程使用 `CRYPT_VERIFYCONTEXT | CRYPT_SILENT` 从固定的 eToken CSP 读取公钥。该进程只接收容器名，不接收 PIN 或签名凭据；15 秒期限计入已有预检总期限。两个 RSA 密钥槽必须完整读取（允许槽不存在），且至少一个公钥与配置证书匹配。提供程序或容器访问失败、不支持公开读取、输出损坏、超时或不匹配时，在硬件签名前停止。容器访问错误不能证明设备或容器不存在。中间件可能缓存公开信息，因此匹配不代表设备已认证、PIN 正确或已确认剩余尝试次数。此路径已由模拟 CSP 覆盖，当前 SafeNet 版本仍需操作人员单独验收。任何失败都不会自动重试认证或清除已有保护锁。
++Token 模式的公开身份查询要求构建账户的 `PATH` 中有 PowerShell 7（`pwsh`）；查询进程不可用或失败时，以身份未知结果停止签名。编译探针前，独立非交互进程使用 `CRYPT_VERIFYCONTEXT | CRYPT_SILENT` 从固定的 eToken CSP 读取公钥。该进程只接收容器名，不接收 PIN 或签名凭据；15 秒期限计入已有预检总期限。两个 RSA 密钥槽必须完整读取（允许槽不存在），且至少一个公钥与配置证书匹配。提供程序或容器访问失败、不支持公开读取、输出损坏、超时或不匹配时，在硬件签名前停止。容器访问错误不能证明设备或容器不存在。中间件可能缓存公开信息，因此匹配不代表设备已认证、PIN 正确或已确认剩余尝试次数。此路径已由模拟 CSP 覆盖，当前 SafeNet 版本仍需操作人员单独验收。任何失败都不会自动重试认证或清除已有保护锁。
+ 
+ 打包前插入并解锁 Token。electron-builder 钩子把每个产物交给采用 CRLF 的 `scripts/windows-sign.cmd`；该 CMD 只调用一次已配置的 SignTool，并指定 `/f`、SafeNet `/kc "[{{PIN}}]=容器"`、`/csp "eToken Base Cryptographic Provider"`和 SHA-256 文件摘要，不请求时间戳。随后钩子在隔离副本上完成 DigiCert SHA-256 RFC 3161 时间戳，不传递签名凭据。钩子不会改用 electron-builder 内置的 SignTool，也不会重试失败的签名请求。SignTool、证书、容器、PIN、Token 或签名不可用时，Windows 发布打包会失败，不会生成未签名产物。
+ 

@@ -1,0 +1,1087 @@
+diff --git a/apps/desktop-publisher/src/desktop-auto-update-environment.d.mts b/apps/desktop-publisher/src/desktop-auto-update-environment.d.mts
+index 9b81936bfaf8829b5084f697fd0f77fc9530af91..f65d0dffc9062c8a60f052a62b305c4b29be5753 100644
+--- a/apps/desktop-publisher/src/desktop-auto-update-environment.d.mts
++++ b/apps/desktop-publisher/src/desktop-auto-update-environment.d.mts
+@@ -1,5 +1,7 @@
+ /** Environment variable that selects the Desktop update deployment. */
+ export const DESKTOP_AUTO_UPDATE_ENV: 'DSH_DESKTOP_AUTO_UPDATE_ENV'
++/** Environment variable that selects the production update and website origin. */
++export const DESKTOP_UPDATE_ORIGIN_ENV: 'DSH_DESKTOP_UPDATE_ORIGIN'
+ 
+ /** Supported Desktop update deployment. */
+ export type DesktopAutoUpdateEnvironment = 'test' | 'production'
+@@ -17,9 +19,10 @@ export function desktopLatestInstallerFilename(target: DesktopAutoUpdateTarget):
+ /**
+  * Resolve the production website installer URL shared by approval, upload and purge.
+  * @param target Supported Desktop target.
++ * @param origin Validated production HTTPS origin.
+  * @returns Fixed production download URL.
+  */
+-export function desktopWebsiteInstallerUrl(target: DesktopAutoUpdateTarget): string
++export function desktopWebsiteInstallerUrl(target: DesktopAutoUpdateTarget, origin: string): string
+ 
+ /** Public updater URL and object prefixes for one release target. */
+ export interface DesktopAutoUpdateConfig {
+diff --git a/apps/desktop-publisher/src/desktop-auto-update-environment.mjs b/apps/desktop-publisher/src/desktop-auto-update-environment.mjs
+index e42cf4c754dbe26c74c1710de305a720fc8750a4..acd6c05eaf37af09ef6523590b8d8f3f5da2ee54 100644
+--- a/apps/desktop-publisher/src/desktop-auto-update-environment.mjs
++++ b/apps/desktop-publisher/src/desktop-auto-update-environment.mjs
+@@ -4,6 +4,8 @@ import { valid } from 'semver'
+ 
+ /** Environment variable that selects the Desktop update deployment. */
+ export const DESKTOP_AUTO_UPDATE_ENV = 'DSH_DESKTOP_AUTO_UPDATE_ENV'
++/** Environment variable that selects the production update and website origin. */
++export const DESKTOP_UPDATE_ORIGIN_ENV = 'DSH_DESKTOP_UPDATE_ORIGIN'
+ 
+ /**
+  * Resolve the channel embedded in the installer; omitted local settings default to stable.
+@@ -25,8 +27,8 @@ const UPDATE_ENVIRONMENTS = {
+     secretKeyEnvName: 'DOWNLOAD_TEST_COS_SECRET_KEY',
+   },
+   production: {
+-    originEnvName: undefined,
+-    fixedOrigin: 'https://download.deepseek.com',
++    originEnvName: DESKTOP_UPDATE_ORIGIN_ENV,
++    fixedOrigin: undefined,
+     bucketEnvName: 'DOWNLOAD_PROD_COS_BUCKET',
+     secretIdEnvName: 'DOWNLOAD_PROD_COS_SECRET_ID',
+     secretKeyEnvName: 'DOWNLOAD_PROD_COS_SECRET_KEY',
+@@ -49,10 +51,11 @@ export function desktopLatestInstallerFilename(target) {
+ /**
+  * Resolve the production website installer URL shared by approval, upload and purge.
+  * @param {'mac-arm64' | 'mac-x64' | 'win-x64'} target Supported Desktop target.
++ * @param {string} origin Validated production HTTPS origin.
+  * @returns {string} Fixed production download URL.
+  */
+-export function desktopWebsiteInstallerUrl(target) {
+-  return `${UPDATE_ENVIRONMENTS.production.fixedOrigin}/desktop/${desktopLatestInstallerFilename(target)}`
++export function desktopWebsiteInstallerUrl(target, origin) {
++  return `${origin}/desktop/${desktopLatestInstallerFilename(target)}`
+ }
+ 
+ /**
+diff --git a/apps/desktop-publisher/src/desktop-publish-config.ts b/apps/desktop-publisher/src/desktop-publish-config.ts
+index e6fc025317e73203bdc551af719a27c4c3a59553..a8112de86a8b420d8e1600d1a6126c723d84c67a 100644
+--- a/apps/desktop-publisher/src/desktop-publish-config.ts
++++ b/apps/desktop-publisher/src/desktop-publish-config.ts
+@@ -26,8 +26,8 @@ export type DesktopPublishConfig = z.infer<typeof schema>
+ export async function readDesktopPublishConfig(configRoot: string, preset: 'test' | 'production'): Promise<DesktopPublishConfig> {
+   if (!isAbsolute(configRoot)) throw new Error('desktop publish: configuration root must be absolute')
+   const config = schema.parse(JSON.parse(await readFile(join(configRoot, 'publishing', `${preset}.json`), 'utf8')))
+-  if (preset === 'production' && (config.origin !== 'https://download.deepseek.com' || !config.githubApp)) {
+-    throw new Error('desktop publish: production requires its fixed origin and GitHub App configuration')
++  if (preset === 'production' && !config.githubApp) {
++    throw new Error('desktop publish: production requires GitHub App configuration')
+   }
+   return config
+ }
+diff --git a/apps/desktop-publisher/src/desktop-website-installer.ts b/apps/desktop-publisher/src/desktop-website-installer.ts
+index 5cd1cb972970d0fd16f29bac13f289032882674f..e65f1e7f914b1c818e0262682efd511fbcc446cc 100644
+--- a/apps/desktop-publisher/src/desktop-website-installer.ts
++++ b/apps/desktop-publisher/src/desktop-website-installer.ts
+@@ -27,10 +27,11 @@ export interface DesktopWebsiteInstaller {
+  * @param route Pinned build identity from the credential-free routing job.
+  * @param repository Repository expected by the workflow.
+  * @param bucket Approved production COS bucket.
++ * @param origin Validated production website origin.
+  * @returns An open verified installer; callers must close its handle in finally.
+  */
+ export async function prepareWebsiteInstaller(directory: string, manifest: DesktopRetainedManifest,
+-  route: DesktopPublishRoute, repository: string, bucket: string): Promise<DesktopWebsiteInstaller> {
++  route: DesktopPublishRoute, repository: string, bucket: string, origin: string): Promise<DesktopWebsiteInstaller> {
+   const source = manifest.source
+   if (route.target === 'linux-x64' || source.channel !== 'stable' || route.preset !== 'production' || source.preset !== 'production'
+     || source.repository !== repository || source.runId !== route.runId || source.attempt !== route.attempt
+@@ -63,7 +64,7 @@ export async function prepareWebsiteInstaller(directory: string, manifest: Deskt
+     const contentDisposition = `attachment; filename="${file.name}"`
+     return { handle, digest, contentDisposition, md5: md5.digest('base64'), plan: {
+       environment: 'production', target: route.target, version: source.version, commit: source.commit, dirty: false,
+-      bucket, publicUrl: desktopWebsiteInstallerUrl(route.target),
++      bucket, publicUrl: desktopWebsiteInstallerUrl(route.target, origin),
+       secretIdEnvName: 'DOWNLOAD_PROD_COS_SECRET_ID', secretKeyEnvName: 'DOWNLOAD_PROD_COS_SECRET_KEY',
+       artifacts: [{ path, filename: file.name, key, channelMetadata: false,
+         contentDisposition,
+diff --git a/apps/desktop-publisher/src/publish-desktop-rollout-ci.ts b/apps/desktop-publisher/src/publish-desktop-rollout-ci.ts
+index 39b936556d720c892bd9bf8b9812a1d92793c4db..1337bebdab13f56c01f323b8fd5bb7d0f2859554 100644
+--- a/apps/desktop-publisher/src/publish-desktop-rollout-ci.ts
++++ b/apps/desktop-publisher/src/publish-desktop-rollout-ci.ts
+@@ -94,7 +94,10 @@ export async function prepareDesktopRolloutCi(env: NodeJS.ProcessEnv) {
+   const environment = source.preset === 'test'
+     ? { DSH_DESKTOP_AUTO_UPDATE_ENV: 'test', DOWNLOAD_TEST_ORIGIN: config.origin,
+       DOWNLOAD_TEST_RELEASE_ID: source.testReleaseId ?? '', DOWNLOAD_TEST_COS_BUCKET: config.bucket }
+-    : { DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DOWNLOAD_PROD_COS_BUCKET: config.bucket }
++    : {
++      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: config.origin,
++      DOWNLOAD_PROD_COS_BUCKET: config.bucket,
++    }
+   const recordsRoot = join(dirname(root), 'upload-records')
+   const plans = []
+   for (const channel of channels) {
+@@ -164,7 +167,7 @@ export async function publishDesktopRolloutCi(mode: 'check' | 'apply' | 'website
+         '',
+         `目标放量比例：${targetLine}。`,
+         '',
+-        `官网：${website ? `${desktopWebsiteInstallerUrl(route.target)}（上传安装包并刷新缓存）` : '不变'}。${websiteNote}`,
++        `官网：${website ? `${desktopWebsiteInstallerUrl(route.target, config.origin)}（上传安装包并刷新缓存）` : '不变'}。${websiteNote}`,
+         '',
+         checkLine,
+         '',
+diff --git a/apps/desktop-publisher/src/publish-website-ci.ts b/apps/desktop-publisher/src/publish-website-ci.ts
+index ef334c33c0ea5941dd0aa6029669ce9c3de0069d..700337d00aa0c728aba885e9de7cab6c4a6ca970 100644
+--- a/apps/desktop-publisher/src/publish-website-ci.ts
++++ b/apps/desktop-publisher/src/publish-website-ci.ts
+@@ -66,7 +66,7 @@ export async function publishWebsiteCi(mode: 'upload' | 'purge', env: NodeJS.Pro
+   const credentials = await readDesktopUploadCredentials(config)
+   if (mode === 'upload') {
+     const installer = await prepareWebsiteInstaller(retainedDesktopPath(root, route.runId, route.attempt), manifest, route,
+-      env.GITHUB_REPOSITORY || '', config.bucket)
++      env.GITHUB_REPOSITORY || '', config.bucket, config.origin)
+     try {
+       const outcome = await withDesktopChannelLock(join(dirname(root), 'publish-locks'), `${config.bucket}/${installer.plan.artifacts[0].key}`, async () => {
+         const previouslyUploaded = state.uploadConfirmed === true || state.upload === 'uploaded'
+@@ -86,7 +86,7 @@ export async function publishWebsiteCi(mode: 'upload' | 'purge', env: NodeJS.Pro
+   }
+   if (state.upload !== 'uploaded') throw new Error('website publication: upload completion is not confirmed; recover the upload job first')
+   const { desktopWebsiteInstallerUrl } = await import('./desktop-auto-update-environment.mjs')
+-  const publicUrl = desktopWebsiteInstallerUrl(route.target)
++  const publicUrl = desktopWebsiteInstallerUrl(route.target, config.origin)
+   const { teo } = await import('tencentcloud-sdk-nodejs-teo')
+   const client = new teo.v20220901.Client({ credential: credentials, region: '',
+     profile: { httpProfile: { endpoint: 'teo.tencentcloudapi.com', reqTimeout: 30 } } })
+diff --git a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
+index 2054ca3c861c38fb892af8d5c2cd1c853fa827bc..44b13475726b70e74946c005b6a86db7c4799d73 100644
+--- a/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
++++ b/apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts
+@@ -10,6 +10,7 @@ import {
+ } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
+ 
+ const RELEASE_ID = '0123456789abcdef0123456789abcdef'
++const PRODUCTION_ORIGIN = 'https://studio-updates.example.com'
+ 
+ describe('desktop auto-update environment', () => {
+   it.each([undefined, 'test'])('requires a release ID for deployment %s', (deployment) => {
+@@ -62,17 +63,17 @@ describe('desktop auto-update environment', () => {
+ 
+   it.each([undefined, RELEASE_ID, 'unused-test-value'])('keeps production paths independent of test release ID %s', (id) => {
+     expect(resolveDesktopAutoUpdateConfig({
+-      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: PRODUCTION_ORIGIN,
+       DOWNLOAD_TEST_RELEASE_ID: id,
+     }, 'win32', 'x64')).toMatchObject({
+       environment: 'production',
+       channel: 'stable',
+       target: 'win-x64',
+-      publicUrl: 'https://download.deepseek.com/dsh-desk/feeds/win-x64/',
++      publicUrl: `${PRODUCTION_ORIGIN}/dsh-desk/feeds/win-x64/`,
+       binaryKeyPrefix: 'dsh-desk/bin/win-x64/stable',
+     })
+     expect(resolveDesktopUploadConfig({
+-      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: PRODUCTION_ORIGIN,
+       DOWNLOAD_PROD_COS_BUCKET: 'production-download-bucket',
+     }, 'win32', 'x64')).toMatchObject({
+       bucket: 'production-download-bucket',
+@@ -94,7 +95,10 @@ describe('desktop auto-update environment', () => {
+     }, 'darwin', 'arm64')).toThrow(/DOWNLOAD_TEST_COS_BUCKET/u)
+     expect(() => resolveDesktopUploadConfig({
+       DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
+-    }, 'win32', 'x64')).toThrow(/DOWNLOAD_PROD_COS_BUCKET/u)
++    }, 'win32', 'x64')).toThrow(/DSH_DESKTOP_UPDATE_ORIGIN/u)
++    expect(() => resolveDesktopAutoUpdateConfig({
++      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: 'http://studio-updates.example.com',
++    }, 'win32', 'x64')).toThrow(/HTTPS origin/u)
+   })
+ 
+   it('rejects a test download URL that is not an HTTPS origin', () => {
+@@ -123,6 +127,7 @@ describe('desktop auto-update environment', () => {
+     expect(desktopUpdateMetadataFilename('1.2.3-beta.2', 'win32', 'nightly')).toBe('nightly.yml')
+     expect(resolveDesktopAutoUpdateConfig({
+       DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++      DSH_DESKTOP_UPDATE_ORIGIN: PRODUCTION_ORIGIN,
+       DSH_DESKTOP_UPDATE_CHANNEL: 'nightly',
+     }, 'win32', 'x64')).toMatchObject({
+       channel: 'nightly',
+@@ -139,13 +144,16 @@ it.each([
+   ['mac-arm64', 'dsh-latest-macos-arm64.dmg'],
+   ['mac-x64', 'dsh-latest-macos-x64.dmg'],
+   ['win-x64', 'dsh-latest-windows-x64.exe'],
+-] as const)('uses the production origin for website target %s', (target, filename) => {
+-  expect(desktopWebsiteInstallerUrl(target)).toBe(`https://download.deepseek.com/desktop/${filename}`)
++] as const)('uses the validated origin for website target %s', (target, filename) => {
++  expect(desktopWebsiteInstallerUrl(target, PRODUCTION_ORIGIN)).toBe(`${PRODUCTION_ORIGIN}/desktop/${filename}`)
++  expect(desktopWebsiteInstallerUrl(target, 'https://download.deepseek.com')).toBe(`https://download.deepseek.com/desktop/${filename}`)
+ })
+ 
+ it.each([['darwin', 'arm64', 'mac-arm64', 'stable-mac.yml'], ['darwin', 'x64', 'mac-x64', 'stable-mac.yml'], ['win32', 'x64', 'win-x64', 'stable.yml']] as const)
+ ('routes stable metadata and binaries separately for %s %s', (platform, arch, target, filename) => {
+-  const config = resolveDesktopAutoUpdateConfig({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_CHANNEL: 'stable' }, platform, arch)
++  const config = resolveDesktopAutoUpdateConfig({
++    DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: PRODUCTION_ORIGIN, DSH_DESKTOP_UPDATE_CHANNEL: 'stable',
++  }, platform, arch)
+   expect(config.channel).toBe('stable')
+   expect(config.keyPrefix).toBe(`dsh-desk/feeds/${target}`)
+   expect(config.binaryKeyPrefix).toBe(`dsh-desk/bin/${target}/stable`)
+diff --git a/apps/desktop-publisher/tests/desktop-publish-config.spec.ts b/apps/desktop-publisher/tests/desktop-publish-config.spec.ts
+index c7e731abb94ed8010271a2d03a2e3cc5fa991212..e473902ccd9e8873ae8e2d184ff3dc8c52f6d94c 100644
+--- a/apps/desktop-publisher/tests/desktop-publish-config.spec.ts
++++ b/apps/desktop-publisher/tests/desktop-publish-config.spec.ts
+@@ -20,6 +20,21 @@ it('reads public settings without opening the absent credential file and require
+   } finally { await rm(root, { recursive: true, force: true }) }
+ })
+ 
++it('accepts a configured Studio production origin and the existing DeepSeek origin', async () => {
++  const root = await mkdtemp(join(tmpdir(), 'publish-config-origin-'))
++  try {
++    await mkdir(join(root, 'publishing'))
++    const base = { bucket: 'prod-1250000000', credentialsFile: join(root, 'absent.json'),
++      githubApp: { clientId: 'app-id', privateKeyFile: join(root, 'key.pem') } }
++    for (const origin of ['https://studio-updates.example.com', 'https://download.deepseek.com']) {
++      await writeFile(join(root, 'publishing/production.json'), JSON.stringify({ ...base, origin }))
++      await expect(readDesktopPublishConfig(root, 'production')).resolves.toMatchObject({ origin })
++    }
++    await writeFile(join(root, 'publishing/production.json'), JSON.stringify({ ...base, origin: 'http://studio-updates.example.com' }))
++    await expect(readDesktopPublishConfig(root, 'production')).rejects.toHaveProperty('issues.0.path', ['origin'])
++  } finally { await rm(root, { recursive: true, force: true }) }
++})
++
+ it('does not include malformed credential contents in errors', async () => {
+   const root = await mkdtemp(join(tmpdir(), 'publish-config-'))
+   try {
+diff --git a/apps/desktop-publisher/tests/desktop-website-installer.spec.ts b/apps/desktop-publisher/tests/desktop-website-installer.spec.ts
+index 8cd2915908b6030196798cadb97d0f95ec3c343c..de26e1eb199e1714530146bb42d3a07491f9b662 100644
+--- a/apps/desktop-publisher/tests/desktop-website-installer.spec.ts
++++ b/apps/desktop-publisher/tests/desktop-website-installer.spec.ts
+@@ -11,6 +11,7 @@ import type { DesktopRetainedManifest } from '@deepseek-ai/dsh-desktop-publisher
+ import type { DesktopPublishRoute } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-route.ts'
+ 
+ const roots: string[] = []
++const ORIGIN = 'https://studio-updates.example.com'
+ afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
+ async function fixture(target: DesktopPublishRoute['target'] = 'mac-arm64') {
+   const directory = await mkdtemp(join(tmpdir(), 'website-installer-'))
+@@ -32,9 +33,10 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('accepts only the final %s
+   const f = await fixture(target)
+   f.manifest = { ...f.manifest, files: [...f.manifest.files,
+     { name: 'missing-update.zip', size: 1, sha512: 'unused' }, { name: 'nightly.yml', size: 1, sha512: 'unused' }] }
+-  const installer = await prepareWebsiteInstaller(f.directory, f.manifest, f.route, 'owner/repo', 'production-123')
++  const installer = await prepareWebsiteInstaller(f.directory, f.manifest, f.route, 'owner/repo', 'production-123', ORIGIN)
+   try {
+     expect(installer.plan.version).toBe('0.2.1-rc.5')
++    expect(installer.plan.publicUrl).toBe(`${ORIGIN}/desktop/dsh-latest-${target === 'win-x64' ? 'windows-x64.exe' : `macos-${target === 'mac-arm64' ? 'arm64' : 'x64'}.dmg`}`)
+     expect(installer.plan.artifacts).toHaveLength(1)
+     expect(installer.digest).toEqual({ size: f.bytes.length, sha512: f.manifest.files[0]!.sha512 })
+   } finally { await installer.handle.close() }
+@@ -43,7 +45,7 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('accepts only the final %s
+ it('rejects changed installer bytes', async () => {
+   const f = await fixture()
+   await writeFile(join(f.directory, f.manifest.files[0]!.name), 'wrong bytes')
+-  await expect(prepareWebsiteInstaller(f.directory, f.manifest, f.route, 'owner/repo', 'production-123')).rejects.toThrow('differs from build manifest')
++  await expect(prepareWebsiteInstaller(f.directory, f.manifest, f.route, 'owner/repo', 'production-123', ORIGIN)).rejects.toThrow('differs from build manifest')
+ })
+ 
+ it.each(['preset', 'qualification', 'attempt', 'commit', 'target', 'repository', 'runId', 'runnerName', 'sourceRef', 'channel'] as const)('rejects mismatched %s even when file bytes match', async (field) => {
+@@ -59,12 +61,12 @@ it.each(['preset', 'qualification', 'attempt', 'commit', 'target', 'repository',
+   if (field === 'runnerName') source.runnerName = 'other'
+   if (field === 'sourceRef') source.sourceRef = 'dsh-v0.2.1'
+   if (field === 'channel') source.channel = 'nightly'
+-  await expect(prepareWebsiteInstaller(f.directory, { ...f.manifest, source }, f.route, 'owner/repo', 'production-123')).rejects.toThrow('identity or production qualification mismatch')
++  await expect(prepareWebsiteInstaller(f.directory, { ...f.manifest, source }, f.route, 'owner/repo', 'production-123', ORIGIN)).rejects.toThrow('identity or production qualification mismatch')
+ })
+ 
+ it.each(['absent', 'missing-header', 'wrong-header', 'header-not-retained'] as const)('reconciles %s after audit failure without repeating the fixed-object PUT', async (initial) => {
+   const f = await fixture()
+-  const installer = await prepareWebsiteInstaller(f.directory, f.manifest, f.route, 'owner/repo', 'production-123')
++  const installer = await prepareWebsiteInstaller(f.directory, f.manifest, f.route, 'owner/repo', 'production-123', ORIGIN)
+   let stored: Buffer | undefined = initial === 'absent' ? undefined : f.bytes
+   const disposition = `attachment; filename="${f.manifest.files[0]!.name}"`
+   let storedDisposition = initial === 'wrong-header' ? 'attachment; filename="old.dmg"' : undefined
+@@ -104,7 +106,7 @@ it.each(['absent', 'missing-header', 'wrong-header', 'header-not-retained'] as c
+ 
+ it('does not replace changed bytes when recovering an already completed publication', async () => {
+   const f = await fixture()
+-  const installer = await prepareWebsiteInstaller(f.directory, f.manifest, f.route, 'owner/repo', 'production-123')
++  const installer = await prepareWebsiteInstaller(f.directory, f.manifest, f.route, 'owner/repo', 'production-123', ORIGIN)
+   try {
+     await expect(uploadWebsiteInstaller(installer, { secretId: 'fixture-id', secretKey: 'fixture-key' },
+       { read: async () => ({ size: 1, sha512: 'different' }) }, async () => { throw new Error('unexpected write intent') },
+@@ -116,13 +118,13 @@ it('rejects an unsupported source ref even when route and manifest agree', async
+   const f = await fixture()
+   const route = { ...f.route, sourceRef: 'feature/unapproved' }
+   const manifest = { ...f.manifest, source: { ...f.manifest.source, sourceRef: route.sourceRef } }
+-  await expect(prepareWebsiteInstaller(f.directory, manifest, route, 'owner/repo', 'production-123')).rejects.toThrow('identity or production qualification mismatch')
++  await expect(prepareWebsiteInstaller(f.directory, manifest, route, 'owner/repo', 'production-123', ORIGIN)).rejects.toThrow('identity or production qualification mismatch')
+ })
+ 
+ 
+ it.each(['develop', 'nightly'] as const)('rejects a %s installer even when the routed identity matches', async (channel) => {
+   const f = await fixture()
+   const manifest = { ...f.manifest, source: { ...f.manifest.source, channel } }
+-  await expect(prepareWebsiteInstaller(f.directory, manifest, { ...f.route, channel }, 'owner/repo', 'production-123'))
++  await expect(prepareWebsiteInstaller(f.directory, manifest, { ...f.route, channel }, 'owner/repo', 'production-123', ORIGIN))
+     .rejects.toThrow('identity or production qualification mismatch')
+ })
+diff --git a/apps/desktop-publisher/tests/expected/website-purge-accepted.md b/apps/desktop-publisher/tests/expected/website-purge-accepted.md
+index c0f73b77851b134f51dfbfaee6e336c3647ddfda..c89beac3f954d2bee61478e7ed24db5bcdee9350 100644
+--- a/apps/desktop-publisher/tests/expected/website-purge-accepted.md
++++ b/apps/desktop-publisher/tests/expected/website-purge-accepted.md
+@@ -2,7 +2,7 @@
+ 
+ 刷新已提交，执行结果未确认
+ 
+-https://download.deepseek.com/desktop/dsh-latest-macos-arm64.dmg
++https://studio-updates.example.com/desktop/dsh-latest-macos-arm64.dmg
+ Task: job-1
+ Observed: 2026-10-30T00:00:00.000Z
+ task query failed; check EdgeOne history and DescribePurgeTasks permission
+diff --git a/apps/desktop-publisher/tests/expected/website-purge-unconfirmed.md b/apps/desktop-publisher/tests/expected/website-purge-unconfirmed.md
+index 13f04a394a6e6fd45d2d3dfbe380e7aea331291b..1a183399bd055e5e482d186d87e1b71deee7210b 100644
+--- a/apps/desktop-publisher/tests/expected/website-purge-unconfirmed.md
++++ b/apps/desktop-publisher/tests/expected/website-purge-unconfirmed.md
+@@ -2,7 +2,7 @@
+ 
+ 刷新提交未确认，可能尚未提交
+ 
+-https://download.deepseek.com/desktop/dsh-latest-macos-arm64.dmg
++https://studio-updates.example.com/desktop/dsh-latest-macos-arm64.dmg
+ Task: unknown
+ Observed: 2026-10-30T00:00:00.000Z
+ task query failed; check EdgeOne history and DescribePurgeTasks permission
+diff --git a/apps/desktop-publisher/tests/publish-website-ci.spec.ts b/apps/desktop-publisher/tests/publish-website-ci.spec.ts
+index d0617643e1697d01e92e4ef880d952af373b65f6..679138d0e546240d49926da50e3aa9e3ed5e29a3 100644
+--- a/apps/desktop-publisher/tests/publish-website-ci.spec.ts
++++ b/apps/desktop-publisher/tests/publish-website-ci.spec.ts
+@@ -22,7 +22,7 @@ it.each(['accepted', 'unconfirmed', 'incomplete', 'wrong-journal', 'upload', 'pu
+     const credentialsFile = join(root, 'credentials.json')
+     await writeFile(credentialsFile, JSON.stringify({ secretId: 'fixture-id', secretKey: 'fixture-key' }))
+     await writeFile(join(config, 'publishing', 'production.json'), JSON.stringify({
+-      edgeOneZoneId: scenario === 'missing-zone' ? undefined : 'zone-fixture', bucket: 'production-123', origin: 'https://download.deepseek.com', credentialsFile,
++      edgeOneZoneId: scenario === 'missing-zone' ? undefined : 'zone-fixture', bucket: 'production-123', origin: 'https://studio-updates.example.com', credentialsFile,
+       githubApp: { clientId: 'app', privateKeyFile: join(root, 'app.pem') },
+     }))
+     const route = { runId: '12', attempt: '1', commit: 'a'.repeat(40), sourceRef: 'master', channel: 'stable',
+@@ -34,7 +34,7 @@ it.each(['accepted', 'unconfirmed', 'incomplete', 'wrong-journal', 'upload', 'pu
+     await writeFile(join(root, 'releases', '12', '1', 'manifest.json'), JSON.stringify(manifest))
+     const approval = websiteApproval(manifest, 'production-123')
+     await writeFile(join(records, 'state.json'), JSON.stringify({ approval, upload: 'uploaded' }))
+-    if (scenario === 'metadata') await writeFile(join(records, 'state.json'), JSON.stringify({ approval, upload: 'uploaded', purgeAttempt: '1', purge: { zoneId: 'zone-fixture', publicUrl: 'https://download.deepseek.com/desktop/dsh-latest-macos-arm64.dmg', submittedAt: '2026-10-30T00:00:00.000Z', jobId: 'old-job', status: 'success' } }))
++    if (scenario === 'metadata') await writeFile(join(records, 'state.json'), JSON.stringify({ approval, upload: 'uploaded', purgeAttempt: '1', purge: { zoneId: 'zone-fixture', publicUrl: 'https://studio-updates.example.com/desktop/dsh-latest-macos-arm64.dmg', submittedAt: '2026-10-30T00:00:00.000Z', jobId: 'old-job', status: 'success' } }))
+     if (scenario === 'metadata-retry') await writeFile(join(records, 'state.json'), JSON.stringify({ approval, upload: 'upload-intent', uploadConfirmed: true }))
+     const env = { RUNNER_NAME: 'mini', GITHUB_REPOSITORY: 'owner/repo', GITHUB_RUN_ID: '99',
+       GITHUB_RUN_ATTEMPT: '1', DSH_PACKAGING_CONFIG_DIR: config, DESKTOP_PUBLISH_ROUTE: JSON.stringify(route),
+diff --git a/apps/desktop/publishing/README.i18n.yaml b/apps/desktop/publishing/README.i18n.yaml
+index 40ad606b410a0a7bd85eea3b13e44482e92d1833..8bf783697415f404628c2dada67e68f81ac43f62 100644
+--- a/apps/desktop/publishing/README.i18n.yaml
++++ b/apps/desktop/publishing/README.i18n.yaml
+@@ -18,14 +18,14 @@
+   en: b407de63118c9bf9
+   zh: de19f1ba9feacbbf
+ /desktop-publication/deployment-and-test-release-identity:
+-  en: eed7c4ed0d4e2758
+-  zh: 026fe6076e11018e
++  en: 26d14a8191fa5b58
++  zh: 478f7e6cddc14947
+ /desktop-publication/publish-installers-and-update-feeds:
+   en: e230ab4ffb293615
+   zh: 612f2e0d1b0429b2
+ /desktop-publication/fixed-installer-downloads:
+-  en: ccf4a3fa21ef71c1
+-  zh: d2dd1fe480fd5004
++  en: 5407a0c4fdaf1631
++  zh: 7c5c2ec90c6688af
+ /desktop-publication/upload-credentials:
+   en: 47442fb912fa4d5d
+   zh: a21a0d67cd01724b
+diff --git a/apps/desktop/publishing/README.md b/apps/desktop/publishing/README.md
+index 4a9acbc63b4783c9ad3edefdd04fbe06ea157c69..f02c75820d000f53c82765f803b96f13f331e63c 100644
+--- a/apps/desktop/publishing/README.md
++++ b/apps/desktop/publishing/README.md
+@@ -31,14 +31,14 @@ Publication requires completed release artifacts and explicit operator authoriza
+ 
+ ## Deployment and test release identity
+ 
+-`DSH_DESKTOP_AUTO_UPDATE_ENV` selects `test` or `production` for both the URL embedded during packaging and the later COS upload; an absent value selects `test`. Test packaging requires its HTTPS origin in `DOWNLOAD_TEST_ORIGIN`; production uses `https://download.deepseek.com`. Upload requires the selected bucket in `DOWNLOAD_TEST_COS_BUCKET` or `DOWNLOAD_PROD_COS_BUCKET`. Production feeds use `dsh-desk/feeds/<target>/` and binaries use `dsh-desk/bin/<target>/`. Test releases require `DOWNLOAD_TEST_RELEASE_ID`: 32 lowercase hexadecimal characters inserted as `dsh-desk/<release-id>/feeds/<target>/` and `dsh-desk/<release-id>/bin/<target>/`. YAML references, stable-channel aliases, and blockmaps stay inside that release directory. Targets are `mac-arm64`, `mac-x64`, and `win-x64`.
++`DSH_DESKTOP_AUTO_UPDATE_ENV` selects `test` or `production` for both the URL embedded during packaging and the later COS upload; an absent value selects `test`. Test packaging requires its HTTPS origin in `DOWNLOAD_TEST_ORIGIN`; production requires an explicit HTTPS origin in `DSH_DESKTOP_UPDATE_ORIGIN`, which may remain `https://download.deepseek.com` or name the configured Studio origin. Upload requires the selected bucket in `DOWNLOAD_TEST_COS_BUCKET` or `DOWNLOAD_PROD_COS_BUCKET`. Production feeds use `dsh-desk/feeds/<target>/` and binaries use `dsh-desk/bin/<target>/`. Test releases require `DOWNLOAD_TEST_RELEASE_ID`: 32 lowercase hexadecimal characters inserted as `dsh-desk/<release-id>/feeds/<target>/` and `dsh-desk/<release-id>/bin/<target>/`. YAML references, stable-channel aliases, and blockmaps stay inside that release directory. Targets are `mac-arm64`, `mac-x64`, and `win-x64`.
+ 
+ The update destination and upload credentials follow the selected deployment; production fixed downloads also require the [EdgeOne settings](#fixed-downloads):
+ 
+ | Environment | Public origin | COS bucket | COS credentials |
+ |---|---|---|---|
+ | `test` or unset | `DOWNLOAD_TEST_ORIGIN` | `DOWNLOAD_TEST_COS_BUCKET` | `DOWNLOAD_TEST_COS_SECRET_ID`, `DOWNLOAD_TEST_COS_SECRET_KEY` |
+-| `production` | `https://download.deepseek.com` | `DOWNLOAD_PROD_COS_BUCKET` | `DOWNLOAD_PROD_COS_SECRET_ID`, `DOWNLOAD_PROD_COS_SECRET_KEY` |
++| `production` | `DSH_DESKTOP_UPDATE_ORIGIN` | `DOWNLOAD_PROD_COS_BUCKET` | `DOWNLOAD_PROD_COS_SECRET_ID`, `DOWNLOAD_PROD_COS_SECRET_KEY` |
+ 
+ Generate a fresh ID for each test release batch with the command below and copy its output into `DOWNLOAD_TEST_RELEASE_ID` in `.env.macos` or `.env.windows`. These Git-ignored platform files own the value; shell variables do not override it, and dotenv values are not shell-expanded. Keep the ID through packaging, upload, and retries; upload rejects a completion record with a different update URL. To test an upgrade between versions, reuse the installed client’s ID for the later version. Production does not use this field.
+ 
+@@ -71,7 +71,7 @@ Windows NSIS uploads require the generated, nonempty `.exe.blockmap` beside the
+ 
+ Uploads set `Content-Disposition: attachment` with the verified installer basename as `filename`, preserving the complete version, platform and architecture. The fixed `dsh-latest-*` URL remains independent of stable/develop/nightly update channels; no additional naming suffix is added. Verify CDN header forwarding and the browser save name after publication.
+ 
+-Fixed installer downloads use `pnpm run upload:latest:mac:arm64`, `pnpm run upload:latest:mac:x64`, or `pnpm run upload:latest:win:x64` from the repository root. They upload the completed target's DMG or EXE to `desktop/dsh-latest-macos-arm64.dmg`, `desktop/dsh-latest-macos-x64.dmg`, or `desktop/dsh-latest-windows-x64.exe`. Production URLs start with `https://download.deepseek.com/`; test URLs use `DOWNLOAD_TEST_ORIGIN`. Both deployments reuse the target dotenv's deployment, bucket, and credentials, all normal release validation, and the upload audit below. Each command replaces one fixed object without publishing feeds, blockmaps, or release tags. Test fixed downloads are shared across release IDs in the test bucket; the packaged update URL still requires its original release ID. Fixed installers require a build with the embedded `stable` channel; selecting stable as the upload target does not qualify a package built for another channel. Publication is explicit, including prerelease versions. Production commands then submit one EdgeOne URL purge and report its task ID; they do not query or wait for cache completion. Test uploads retain deployment-managed cache policy. Local loopback tests cover the upload; release operators own real COS and CDN acceptance.
++Fixed installer downloads use `pnpm run upload:latest:mac:arm64`, `pnpm run upload:latest:mac:x64`, or `pnpm run upload:latest:win:x64` from the repository root. They upload the completed target's DMG or EXE to `desktop/dsh-latest-macos-arm64.dmg`, `desktop/dsh-latest-macos-x64.dmg`, or `desktop/dsh-latest-windows-x64.exe`. Production URLs start with `DSH_DESKTOP_UPDATE_ORIGIN`; test URLs use `DOWNLOAD_TEST_ORIGIN`. Both deployments reuse the target dotenv's deployment, bucket, and credentials, all normal release validation, and the upload audit below. Each command replaces one fixed object without publishing feeds, blockmaps, or release tags. Test fixed downloads are shared across release IDs in the test bucket; the packaged update URL still requires its original release ID. Fixed installers require a build with the embedded `stable` channel; selecting stable as the upload target does not qualify a package built for another channel. Publication is explicit, including prerelease versions. Production commands then submit one EdgeOne URL purge and report its task ID; they do not query or wait for cache completion. Test uploads retain deployment-managed cache policy. Local loopback tests cover the upload; release operators own real COS and CDN acceptance.
+ 
+ Production fixed downloads require `DOWNLOAD_PROD_EO_ZONE_ID` in the target dotenv and `teo:CreatePurgeTask` permission for that zone on the existing `DOWNLOAD_PROD_COS_SECRET_ID` / `DOWNLOAD_PROD_COS_SECRET_KEY` identity. The release operator must confirm that permission before use; no additional CI Secret is required. Required settings are resolved before uploading. The submission has a 30-second request timeout and is never retried automatically.
+ 
+diff --git a/apps/desktop/publishing/README.zh.md b/apps/desktop/publishing/README.zh.md
+index 3303e9e10591145a0b1a6f0de5a9f40ab77095f1..6283d59e6dbd3435118450852b2e304e6216a18f 100644
+--- a/apps/desktop/publishing/README.zh.md
++++ b/apps/desktop/publishing/README.zh.md
+@@ -31,14 +31,14 @@ description: "将完整 Desktop 安装包与更新清单发布到选定下载服
+ 
+ ## 部署环境与测试发布标识
+ 
+-`DSH_DESKTOP_AUTO_UPDATE_ENV` 同时选择打包写入的 URL 与后续 COS 上传环境，可取 `test` 或 `production`；缺省为 `test`。测试打包通过 `DOWNLOAD_TEST_ORIGIN` 提供 HTTPS origin；生产使用 `https://download.deepseek.com`。上传通过 `DOWNLOAD_TEST_COS_BUCKET` 或 `DOWNLOAD_PROD_COS_BUCKET` 提供所选 bucket。生产清单位于 `dsh-desk/feeds/<target>/`，安装包位于 `dsh-desk/bin/<target>/`。测试发布必须配置 `DOWNLOAD_TEST_RELEASE_ID`：32 位小写十六进制字符，分别插入路径 `dsh-desk/<release-id>/feeds/<target>/` 和 `dsh-desk/<release-id>/bin/<target>/`。YAML 引用、稳定通道别名和 blockmap 都位于该发布目录内。目标为 `mac-arm64`、`mac-x64` 和 `win-x64`。
++`DSH_DESKTOP_AUTO_UPDATE_ENV` 同时选择打包写入的 URL 与后续 COS 上传环境，可取 `test` 或 `production`；缺省为 `test`。测试打包通过 `DOWNLOAD_TEST_ORIGIN` 提供 HTTPS origin；生产必须在 `DSH_DESKTOP_UPDATE_ORIGIN` 中显式配置 HTTPS origin，可继续使用 `https://download.deepseek.com`，也可使用配置的 Studio origin。上传通过 `DOWNLOAD_TEST_COS_BUCKET` 或 `DOWNLOAD_PROD_COS_BUCKET` 提供所选 bucket。生产清单位于 `dsh-desk/feeds/<target>/`，安装包位于 `dsh-desk/bin/<target>/`。测试发布必须配置 `DOWNLOAD_TEST_RELEASE_ID`：32 位小写十六进制字符，分别插入路径 `dsh-desk/<release-id>/feeds/<target>/` 和 `dsh-desk/<release-id>/bin/<target>/`。YAML 引用、稳定通道别名和 blockmap 都位于该发布目录内。目标为 `mac-arm64`、`mac-x64` 和 `win-x64`。
+ 
+ 更新目标与上传凭据都与所选环境对应；生产固定下载还需配置 [EdgeOne 设置](#fixed-downloads)：
+ 
+ | 环境 | 公开 origin | COS bucket | COS 凭据 |
+ |---|---|---|---|
+ | `test` 或未设置 | `DOWNLOAD_TEST_ORIGIN` | `DOWNLOAD_TEST_COS_BUCKET` | `DOWNLOAD_TEST_COS_SECRET_ID`、`DOWNLOAD_TEST_COS_SECRET_KEY` |
+-| `production` | `https://download.deepseek.com` | `DOWNLOAD_PROD_COS_BUCKET` | `DOWNLOAD_PROD_COS_SECRET_ID`、`DOWNLOAD_PROD_COS_SECRET_KEY` |
++| `production` | `DSH_DESKTOP_UPDATE_ORIGIN` | `DOWNLOAD_PROD_COS_BUCKET` | `DOWNLOAD_PROD_COS_SECRET_ID`、`DOWNLOAD_PROD_COS_SECRET_KEY` |
+ 
+ 每个测试发布批次用下方命令生成新 ID，将输出填入 `.env.macos` 或 `.env.windows` 的 `DOWNLOAD_TEST_RELEASE_ID`。这两个被 Git 忽略的平台文件管理该值，shell 变量不能覆盖它，dotenv 值也不会进行 shell 展开。打包、上传和重试必须沿用同一个 ID；上传会拒绝更新 URL 不一致的完成记录。需要验证跨版本升级时，后续版本沿用已安装客户端的 ID。生产环境不使用该字段。
+ 
+@@ -71,7 +71,7 @@ Windows NSIS 上传要求安装包旁存在生成的非空 `.exe.blockmap`。blo
+ 
+ 上传设置 `Content-Disposition: attachment`，`filename` 沿用经校验安装包的 basename，保留完整版本、平台和架构。固定 `dsh-latest-*` URL 与 stable/develop/nightly 升级通道独立，不另加命名后缀。发布后需验证 CDN 响应头透传及浏览器保存文件名。
+ 
+-固定安装包下载在仓库根目录使用 `pnpm run upload:latest:mac:arm64`、`pnpm run upload:latest:mac:x64` 或 `pnpm run upload:latest:win:x64`。它们把已完成目标的 DMG 或 EXE 上传到 `desktop/dsh-latest-macos-arm64.dmg`、`desktop/dsh-latest-macos-x64.dmg` 或 `desktop/dsh-latest-windows-x64.exe`。生产 URL 以 `https://download.deepseek.com/` 开头；测试 URL 使用 `DOWNLOAD_TEST_ORIGIN`。两个部署环境均复用目标 dotenv 中的部署、bucket 和凭据、全部常规发布校验以及下述上传审计。每个命令覆盖一个固定对象，不发布更新清单、blockmap 或发布标签。测试固定下载在测试 bucket 中跨发布 ID 共享；包内更新 URL 仍要求原有发布 ID。固定安装包只接受内置 `stable` 渠道的构建；选择 stable 作为上传目标不能改变其他渠道包的资格。发布由操作人员显式执行，也允许预发布版本。生产命令随后提交一次 EdgeOne URL 缓存清除任务并报告任务 ID，不查询或等待缓存清除完成。测试上传仍由部署基础设施管理缓存策略。本地回环测试覆盖上传行为；真实 COS 和 CDN 验收由发布操作人员负责。
++固定安装包下载在仓库根目录使用 `pnpm run upload:latest:mac:arm64`、`pnpm run upload:latest:mac:x64` 或 `pnpm run upload:latest:win:x64`。它们把已完成目标的 DMG 或 EXE 上传到 `desktop/dsh-latest-macos-arm64.dmg`、`desktop/dsh-latest-macos-x64.dmg` 或 `desktop/dsh-latest-windows-x64.exe`。生产 URL 以 `DSH_DESKTOP_UPDATE_ORIGIN` 开头；测试 URL 使用 `DOWNLOAD_TEST_ORIGIN`。两个部署环境均复用目标 dotenv 中的部署、bucket 和凭据、全部常规发布校验以及下述上传审计。每个命令覆盖一个固定对象，不发布更新清单、blockmap 或发布标签。测试固定下载在测试 bucket 中跨发布 ID 共享；包内更新 URL 仍要求原有发布 ID。固定安装包只接受内置 `stable` 渠道的构建；选择 stable 作为上传目标不能改变其他渠道包的资格。发布由操作人员显式执行，也允许预发布版本。生产命令随后提交一次 EdgeOne URL 缓存清除任务并报告任务 ID，不查询或等待缓存清除完成。测试上传仍由部署基础设施管理缓存策略。本地回环测试覆盖上传行为；真实 COS 和 CDN 验收由发布操作人员负责。
+ 
+ 生产固定下载要求在目标 dotenv 中配置 `DOWNLOAD_PROD_EO_ZONE_ID`，且既有 `DOWNLOAD_PROD_COS_SECRET_ID` / `DOWNLOAD_PROD_COS_SECRET_KEY` 身份具备对应站点的 `teo:CreatePurgeTask` 权限。发布操作人员须在使用前确认该权限；无需新增 CI Secret。上传前解析必需配置。提交请求超时为 30 秒，不自动重试。
+ 
+diff --git a/apps/desktop/publishing/ci/README.i18n.yaml b/apps/desktop/publishing/ci/README.i18n.yaml
+index f82ee4e5f416e8165ce12606da4c47adff7504ff..9a6ec410ae50f5a2237219dcb7796d78cfe2e53e 100644
+--- a/apps/desktop/publishing/ci/README.i18n.yaml
++++ b/apps/desktop/publishing/ci/README.i18n.yaml
+@@ -21,8 +21,8 @@
+   en: 6992c7418078f4e7
+   zh: 745fde1c93d2cdb5
+ /desktop-ci-publication/machine-setup:
+-  en: 41c4ebc7c8331bfb
+-  zh: da4f4f0e7afe6017
++  en: ab8265bdf285fae0
++  zh: d95b83d5cdf7636a
+ /desktop-ci-publication/package-and-publish:
+   en: e65cc1b7936801bd
+   zh: 98f268ee1e8b3058
+diff --git a/apps/desktop/publishing/ci/README.md b/apps/desktop/publishing/ci/README.md
+index 309c5e25a7c47b94f728e6491b94685eacc30e00..3d8a13612367270a29f4d10aacfe216f31b41179 100644
+--- a/apps/desktop/publishing/ci/README.md
++++ b/apps/desktop/publishing/ci/README.md
+@@ -58,9 +58,9 @@ For a queued job, compare the job page's requested labels with **Settings → Ac
+ 
+ Keep `DSH_PACKAGING_CONFIG_DIR` pointed at the existing machine packaging directory. Completed attempts are copied to its sibling `releases/<run-id>/<attempt>/`; `DSH_DESKTOP_RELEASES_DIR` overrides that root with an absolute path. The inventory includes installers, update archives, blockmaps, completion metadata and a credential-free manifest. Debug packages are retained but cannot publish. Copies are checked before the attempt directory becomes visible, and an existing attempt cannot be replaced. GitHub retains the same file inventory for 14 days. Local files remain until an operator removes them; do not delete an attempt while it is being verified or published.
+ 
+-Start from the [macOS test](../../config/publishing/macos/test.json.example), [macOS production](../../config/publishing/macos/production.json.example), [Windows test](../../config/publishing/windows/test.json.example), or [Windows production](../../config/publishing/windows/production.json.example) template. Create the `publishing/` directory and copy the selected file to `publishing/<preset>.json` below `DSH_PACKAGING_CONFIG_DIR`. Replace the example bucket, test origin, absolute paths, macOS signing identity and team ID or Windows certificate thumbprint, and production App client ID with the machine settings; keep the fixed production origin. Templates contain no credentials and do not grant COS, GitHub, or signing permissions. Store referenced secrets outside Git with access restricted to the publishing account. macOS uses the same configuration for arm64 and x64; the retained package determines the target.
++Start from the [macOS test](../../config/publishing/macos/test.json.example), [macOS production](../../config/publishing/macos/production.json.example), [Windows test](../../config/publishing/windows/test.json.example), or [Windows production](../../config/publishing/windows/production.json.example) template. Create the `publishing/` directory and copy the selected file to `publishing/<preset>.json` below `DSH_PACKAGING_CONFIG_DIR`. Replace the example bucket, test and production origins, absolute paths, macOS signing identity and team ID or Windows certificate thumbprint, and production App client ID with the machine settings. Templates contain no credentials and do not grant COS, GitHub, or signing permissions. Store referenced secrets outside Git with access restricted to the publishing account. macOS uses the same configuration for arm64 and x64; the retained package determines the target.
+ 
+-Each configuration declares `bucket`, HTTPS `origin` without a path, and an absolute `credentialsFile`. The credential file contains only `secretId` and `secretKey`. macOS also requires `macOS.signingIdentity` and `macOS.teamId`; Windows requires `windows.certificateThumbprint`. Production requires the exact origin `https://download.deepseek.com` and `githubApp.clientId` plus an absolute `githubApp.privateKeyFile`. The uploader supports permanent COS credentials, not STS session credentials. Administrators must keep test and production buckets unversioned (neither enabled nor suspended). Publication assumes this deployment prerequisite and does not call `GetBucketVersioning` or require its permission. Immutable binary PUTs retain `x-cos-forbid-overwrite`; their protection depends on administrators maintaining the bucket configuration.
++Each configuration declares `bucket`, HTTPS `origin` without a path, and an absolute `credentialsFile`. The credential file contains only `secretId` and `secretKey`. macOS also requires `macOS.signingIdentity` and `macOS.teamId`; Windows requires `windows.certificateThumbprint`. Production requires a schema-validated configured origin and `githubApp.clientId` plus an absolute `githubApp.privateKeyFile`; `https://download.deepseek.com` remains a valid origin. The uploader supports permanent COS credentials, not STS session credentials. Administrators must keep test and production buckets unversioned (neither enabled nor suspended). Publication assumes this deployment prerequisite and does not call `GetBucketVersioning` or require its permission. Immutable binary PUTs retain `x-cos-forbid-overwrite`; their protection depends on administrators maintaining the bucket configuration.
+ 
+ Set the repository variable `DESKTOP_PUBLISH_RUNNERS` to a JSON mapping of registered runner names to unique labels and targets, for example `{"mini":{"label":"dsh-mini-publish","target":["mac-arm64","mac-x64"]}}`. Assign that label to exactly that runner. A target may be a single name or a nonempty list; the Mac entry above authorizes both packaging workflows on the same machine. Windows uses target `win-x64`. The retained target must match the selected packaging workflow. The routing job checks the original successful job, and the publisher checks its own runner name against the recorded name. Machines need no shared filesystem or LAN connection to each other.
+ 
+diff --git a/apps/desktop/publishing/ci/README.zh.md b/apps/desktop/publishing/ci/README.zh.md
+index c7ce90cf8a6097f438b4849497edfdbd0dec600f..6a5e6b67cb3d67fc8647ea8826e63b044d2da137 100644
+--- a/apps/desktop/publishing/ci/README.zh.md
++++ b/apps/desktop/publishing/ci/README.zh.md
+@@ -58,9 +58,9 @@ job 排队时，先对照 job 页面请求的标签与 **Settings → Actions 
+ 
+ 保持 `DSH_PACKAGING_CONFIG_DIR` 指向现有机器打包目录。完成的构建复制到其同级 `releases/<run-id>/<attempt>/`；`DSH_DESKTOP_RELEASES_DIR` 可用绝对路径覆盖该根目录。文件清单包含安装包、更新归档、blockmap、完成记录和不含凭据的 manifest。调试包会留存，但不能发布。复制内容通过校验后才开放 attempt 目录，已有 attempt 不能被替换。GitHub 保留相同文件清单 14 天。本地文件保留到操作员删除；校验或发布期间不要删除对应 attempt。
+ 
+-从 [macOS test](../../config/publishing/macos/test.json.example)、[macOS production](../../config/publishing/macos/production.json.example)、[Windows test](../../config/publishing/windows/test.json.example) 或 [Windows production](../../config/publishing/windows/production.json.example) 模板开始，创建 `publishing/` 目录，将所选文件复制到 `DSH_PACKAGING_CONFIG_DIR` 下的 `publishing/<preset>.json`。用机器实际配置替换示例 bucket、test origin、绝对路径、macOS 签名身份和 Team ID 或 Windows 证书指纹，以及 production App client ID；保留固定的 production origin。模板不含凭据，也不授予 COS、GitHub 或签名权限。引用的秘密文件保存在 Git 之外，只允许发布账户访问。macOS 的 arm64 和 x64 共用配置，目标由留存包决定。
++从 [macOS test](../../config/publishing/macos/test.json.example)、[macOS production](../../config/publishing/macos/production.json.example)、[Windows test](../../config/publishing/windows/test.json.example) 或 [Windows production](../../config/publishing/windows/production.json.example) 模板开始，创建 `publishing/` 目录，将所选文件复制到 `DSH_PACKAGING_CONFIG_DIR` 下的 `publishing/<preset>.json`。用机器实际配置替换示例 bucket、test 和 production origin、绝对路径、macOS 签名身份和 Team ID 或 Windows 证书指纹，以及 production App client ID。模板不含凭据，也不授予 COS、GitHub 或签名权限。引用的秘密文件保存在 Git 之外，只允许发布账户访问。macOS 的 arm64 和 x64 共用配置，目标由留存包决定。
+ 
+-每份配置声明 `bucket`、不带路径的 HTTPS `origin` 和绝对路径 `credentialsFile`。凭据文件只包含 `secretId` 和 `secretKey`。macOS 还需 `macOS.signingIdentity` 和 `macOS.teamId`；Windows 需要 `windows.certificateThumbprint`。production 必须使用 origin `https://download.deepseek.com`，并提供 `githubApp.clientId` 和绝对路径 `githubApp.privateKeyFile`。上传器支持长期 COS 凭据，不支持 STS 会话凭据。管理员必须维持 test 和 production bucket 未启用版本控制（不能是已启用或已暂停状态）。发布流程以此为部署前提，不调用 `GetBucketVersioning`，也不要求该权限。二进制 PUT 仍携带 `x-cos-forbid-overwrite`；防覆盖保证依赖管理员维持桶配置。
++每份配置声明 `bucket`、不带路径的 HTTPS `origin` 和绝对路径 `credentialsFile`。凭据文件只包含 `secretId` 和 `secretKey`。macOS 还需 `macOS.signingIdentity` 和 `macOS.teamId`；Windows 需要 `windows.certificateThumbprint`。production 必须使用通过 schema 校验的已配置 origin，并提供 `githubApp.clientId` 和绝对路径 `githubApp.privateKeyFile`；`https://download.deepseek.com` 仍是有效 origin。上传器支持长期 COS 凭据，不支持 STS 会话凭据。管理员必须维持 test 和 production bucket 未启用版本控制（不能是已启用或已暂停状态）。发布流程以此为部署前提，不调用 `GetBucketVersioning`，也不要求该权限。二进制 PUT 仍携带 `x-cos-forbid-overwrite`；防覆盖保证依赖管理员维持桶配置。
+ 
+ 将仓库变量 `DESKTOP_PUBLISH_RUNNERS` 配置为已注册 runner 名称到唯一标签和目标的 JSON 映射，例如 `{"mini":{"label":"dsh-mini-publish","target":["mac-arm64","mac-x64"]}}`。该标签只能分配给这台 runner。目标可为单个名称或非空列表；上述 Mac 条目允许同一台机器处理两种架构的打包工作流。Windows 使用目标 `win-x64`。留存包的目标必须与所选打包工作流一致。路由 job 检查原构建成功的 job，发布器再检查自身 runner 名称与记录一致。机器之间不需要共享文件系统或局域网连接。
+ 
+diff --git a/apps/desktop/scripts/desktop-package-environment.mjs b/apps/desktop/scripts/desktop-package-environment.mjs
+index 48a66b457ab4e0d8c327f9bef8434d3fdbbe6fbe..d66866b9b636e3365f8adfd0ad68172755a99a6d 100644
+--- a/apps/desktop/scripts/desktop-package-environment.mjs
++++ b/apps/desktop/scripts/desktop-package-environment.mjs
+@@ -15,8 +15,8 @@ import { resolveWindowsPackageSettings } from './windows-package-settings.mjs'
+ import { resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
+ 
+ const APP_ROOT = fileURLToPath(new URL('..', import.meta.url))
+-const SHARED_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|NPM_REGISTRY|MANDATORY_UPDATE_(?:CONFIG|(?:TEST|PROD)_ORIGIN))|DOWNLOAD_TEST_RELEASE_ID|DOWNLOAD_PROD_EO_ZONE_ID|DOWNLOAD_(?:TEST|PROD)_(?:ORIGIN|COS_BUCKET|COS_SECRET_ID|COS_SECRET_KEY))$/u
+-const PUBLIC_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|NPM_REGISTRY|MANDATORY_UPDATE_(?:CONFIG|(?:TEST|PROD)_ORIGIN))|DOWNLOAD_TEST_(?:ORIGIN|RELEASE_ID))$/u
++const SHARED_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|UPDATE_ORIGIN|UPDATE_CHANNEL|NPM_REGISTRY|MANDATORY_UPDATE_(?:CONFIG|(?:TEST|PROD)_ORIGIN))|DOWNLOAD_TEST_RELEASE_ID|DOWNLOAD_PROD_EO_ZONE_ID|DOWNLOAD_(?:TEST|PROD)_(?:ORIGIN|COS_BUCKET|COS_SECRET_ID|COS_SECRET_KEY))$/u
++const PUBLIC_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|UPDATE_ORIGIN|UPDATE_CHANNEL|NPM_REGISTRY|MANDATORY_UPDATE_(?:CONFIG|(?:TEST|PROD)_ORIGIN))|DOWNLOAD_TEST_(?:ORIGIN|RELEASE_ID))$/u
+ const WINDOWS_SETTING = /^DSH_DESKTOP_WINDOWS_(?:CER_FILE|SIGNTOOL|KEY_CONTAINER|TOKEN_PIN|SIGNATURE_CACHE_DIR|SIGNATURE_CACHE_CONCURRENCY|PACK_CONCURRENCY|COMPRESSION_LEVEL)$/u
+ const MACOS_SETTING = /^(?:DSH_DESKTOP_MACOS_(?:SIGNING_IDENTITY|TEAM_ID|SIGNATURE_CACHE_DIR|PACK_CONCURRENCY|ZIP_COMPRESSION_LEVEL|DOWNLOAD_PROXY|NOTARIZATION_PROXY)|APPLE_(?:API_KEY|API_KEY_ID|API_ISSUER|ID|APP_SPECIFIC_PASSWORD|TEAM_ID|KEYCHAIN|KEYCHAIN_PROFILE)|CSC_(?:LINK|KEY_PASSWORD))$/u
+ const AMBIENT_RELEASE_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|MANDATORY_UPDATE_.*|WINDOWS_.*|MACOS_.*)|APPLE_.*|(?:WIN_)?CSC_.*|DOWNLOAD_(?:TEST|PROD)_.*)$/iu
+diff --git a/apps/desktop/scripts/desktop-publication-summary.ts b/apps/desktop/scripts/desktop-publication-summary.ts
+index 2a422843e9e11ed6ad6903bb2e6cc02f37a089bb..e5f467ac955506f1e3e2cddad5f17dd611cedc66 100644
+--- a/apps/desktop/scripts/desktop-publication-summary.ts
++++ b/apps/desktop/scripts/desktop-publication-summary.ts
+@@ -25,6 +25,7 @@ function link(url: string, label = url): string { return `<a href="${text(url)}"
+  * @param uploadWebsite Whether the selected operation also replaces the production website installer.
+  * @param environment Deployment environment selected by the preparation job.
+  * @param bucketOverride Bucket name used when website-only publication has no channel upload plan.
++ * @param websiteOrigin Validated production website origin.
+  * @returns GitHub-flavored Markdown with final URLs and upload-byte fingerprints, without credentials or local paths.
+  */
+ export async function desktopPublicationSummary(
+@@ -33,7 +34,8 @@ export async function desktopPublicationSummary(
+   approval: string,
+   uploadWebsite: boolean,
+   environment: ReturnType<typeof desktopDeploymentEnvironment>,
+-  bucketOverride?: string,
++  bucketOverride: string | undefined,
++  websiteOrigin: string,
+ ): Promise<string> {
+   const first = plans[0]?.plan
+   const environmentName = first?.environment ?? source.preset
+@@ -89,7 +91,7 @@ export async function desktopPublicationSummary(
+     row('打包来源', `${link(runUrl, `查看打包运行 #${source.runId} · 第 ${source.attempt} 次尝试`)}<br>源码：${code(`${source.sourceRef} @ ${source.commit}`)}<br>打包机器：${code(source.runnerName)}`),
+     target === 'linux-x64' ? row('AppImage 完整性', '大小与 SHA-512 校验通过') : row('签名与公证', signingResult),
+     ...(uploadWebsite && environmentName === 'production' ? [row('官网固定安装包',
+-      `${link(desktopWebsiteInstallerUrl(target))}<br>替换为版本 ${code(version)}；已有安装包会被替换，无防降级保护；官网上传与刷新在后续 job 中执行，可能需另行审批。`)] : []),
++      `${link(desktopWebsiteInstallerUrl(target, websiteOrigin))}<br>替换为版本 ${code(version)}；已有安装包会被替换，无防降级保护；官网上传与刷新在后续 job 中执行，可能需另行审批。`)] : []),
+     row('Git tag', tag), '', automatic ? '### 自动发布步骤' : '### 批准后将执行', '',
+     ...(plans.length > 0 ? [
+       '1. 重新校验产物与发布目标；若与审批摘要不一致则停止。',
+diff --git a/apps/desktop/scripts/desktop-release-environment.mjs b/apps/desktop/scripts/desktop-release-environment.mjs
+index 635a57a3c9cab8848eadb9fb302d26117d4fb475..971698fb529040c1edadb277d79571acce80c5a5 100644
+--- a/apps/desktop/scripts/desktop-release-environment.mjs
++++ b/apps/desktop/scripts/desktop-release-environment.mjs
+@@ -65,6 +65,10 @@ export function resolveDesktopAppId(env) {
+   if (!/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/u.test(appId)) {
+     throw new Error(`desktop release environment: ${DESKTOP_APP_ID_ENV} must be a reverse-DNS identifier`)
+   }
++  if (env.DSH_DESKTOP_AUTO_UPDATE_ENV?.trim() === 'production'
++    && appId !== 'com.kingsoftcloud.agentkit-studio') {
++    throw new Error(`desktop release environment: production ${DESKTOP_APP_ID_ENV} must be com.kingsoftcloud.agentkit-studio`)
++  }
+   return appId
+ }
+ 
+diff --git a/apps/desktop/scripts/publish-desktop-ci.ts b/apps/desktop/scripts/publish-desktop-ci.ts
+index a124f292d9e103c66281fcc8e907250f81240c2c..62cd235a88e96ab6ae8ff232328c2b04b08afdfe 100644
+--- a/apps/desktop/scripts/publish-desktop-ci.ts
++++ b/apps/desktop/scripts/publish-desktop-ci.ts
+@@ -93,7 +93,10 @@ export async function prepareDesktopPublication(
+   const environment = source.preset === 'test'
+     ? { DSH_DESKTOP_AUTO_UPDATE_ENV: 'test', DOWNLOAD_TEST_ORIGIN: config.origin,
+       DOWNLOAD_TEST_RELEASE_ID: source.testReleaseId ?? '', DOWNLOAD_TEST_COS_BUCKET: config.bucket }
+-    : { DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DOWNLOAD_PROD_COS_BUCKET: config.bucket }
++    : {
++      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: config.origin,
++      DOWNLOAD_PROD_COS_BUCKET: config.bucket,
++    }
+   const plans = []
+   for (const channel of channels) {
+     const plan = await createDesktopUploadPlan(source.target, {
+@@ -222,7 +225,7 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
+       }
+       if (env.GITHUB_STEP_SUMMARY && !env.DESKTOP_APPROVED_PACKAGE) await appendFile(env.GITHUB_STEP_SUMMARY,
+         await desktopPublicationSummary(manifest.source, plans, approval, uploadWebsite,
+-          deploymentEnvironmentSchema.parse(route.deploymentEnvironment), config.bucket))
++          deploymentEnvironmentSchema.parse(route.deploymentEnvironment), config.bucket, config.origin))
+       if (env.GITHUB_OUTPUT && config.githubApp) await appendFile(env.GITHUB_OUTPUT,
+         `app-client-id=${config.githubApp.clientId}\napp-key-file=${config.githubApp.privateKeyFile}\n`)
+       process.stdout.write(`desktop publish: verified ${route.target} ${manifest.source.version}; no credentials read or COS requests made\n`)
+diff --git a/apps/desktop/tests/desktop-channel-version.spec.ts b/apps/desktop/tests/desktop-channel-version.spec.ts
+index df6af437a44ffc03a08177f9c282a766f8d8da0a..5efeb471889479fef7c860db484ea2fdbb22c8ee 100644
+--- a/apps/desktop/tests/desktop-channel-version.spec.ts
++++ b/apps/desktop/tests/desktop-channel-version.spec.ts
+@@ -26,8 +26,9 @@ it.each([['stable', 'arm64'], ['stable', 'x64'], ['develop', 'arm64'], ['develop
+   const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
+   const version = `${desktopBuildVersionPrefix(manifest.version)}20261103.1`
+   const config = createElectronBuilderConfig({
+-    DSH_DESKTOP_APP_ID: 'com.example.channel-test',
++    DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
+     DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++    DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com',
+     DSH_DESKTOP_UPDATE_CHANNEL: channel,
+     DSH_DESKTOP_BUILD_VERSION: version,
+     DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com',
+@@ -36,15 +37,16 @@ it.each([['stable', 'arm64'], ['stable', 'x64'], ['develop', 'arm64'], ['develop
+     APPLE_KEYCHAIN_PROFILE: 'channel-test',
+   }, 'darwin', arch)
+   expect(config.extraMetadata).toMatchObject({ version, dshDesktopUpdateChannel: channel })
+-  expect(config.publish).toEqual([{ provider: 'generic', url: `https://download.deepseek.com/dsh-desk/feeds/mac-${arch}/`, channel }])
++  expect(config.publish).toEqual([{ provider: 'generic', url: `https://studio-updates.example.com/dsh-desk/feeds/mac-${arch}/`, channel }])
+ })
+ 
+ it.each(['stable', 'develop', 'nightly'] as const)('accepts a %s prerelease in an unsigned Windows x64 configuration', (channel) => {
+   const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
+   const version = `${desktopBuildVersionPrefix(manifest.version)}20261103.1`
+   const config = createElectronBuilderConfig({
+-    DSH_DESKTOP_APP_ID: 'com.example.channel-test',
++    DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
+     DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++    DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com',
+     DSH_DESKTOP_UPDATE_CHANNEL: channel,
+     DSH_DESKTOP_BUILD_VERSION: version,
+     DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com',
+diff --git a/apps/desktop/tests/desktop-edgeone.spec.ts b/apps/desktop/tests/desktop-edgeone.spec.ts
+index cada969378087b359a2b4e4921600d29c0f98cce..b5a6e0f4356fd0467ec6226a2dc3ee27a02a4bac 100644
+--- a/apps/desktop/tests/desktop-edgeone.spec.ts
++++ b/apps/desktop/tests/desktop-edgeone.spec.ts
+@@ -3,7 +3,8 @@ import { teo } from 'tencentcloud-sdk-nodejs-teo'
+ import { purgeDesktopInstaller, resolveDesktopPurgeConfig } from '../scripts/desktop-edgeone.ts'
+ 
+ const environment = {
+-  DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DOWNLOAD_PROD_COS_BUCKET: 'fixture-bucket',
++  DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com',
++  DOWNLOAD_PROD_COS_BUCKET: 'fixture-bucket',
+   DOWNLOAD_PROD_COS_SECRET_ID: 'fixture-secret-id', DOWNLOAD_PROD_COS_SECRET_KEY: 'fixture-secret-key',
+   DOWNLOAD_PROD_EO_ZONE_ID: 'zone-fixture',
+ }
+@@ -23,10 +24,10 @@ describe('production EdgeOne configuration', () => {
+   })
+ 
+   it('uses the upload plan URL verbatim and derives only cache-only destinations', () => {
+-    const url = 'https://download.deepseek.com/changed/installer.dmg'
++    const url = 'https://studio-updates.example.com/changed/installer.dmg'
+     expect(resolveDesktopPurgeConfig(environment, 'mac-arm64', url).publicUrl).toBe(url)
+-    expect(resolveDesktopPurgeConfig(environment, 'win-x64').publicUrl).toBe('https://download.deepseek.com/desktop/dsh-latest-windows-x64.exe')
+-    expect(resolveDesktopPurgeConfig(environment, 'mac-x64').publicUrl).toBe('https://download.deepseek.com/desktop/dsh-latest-macos-x64.dmg')
++    expect(resolveDesktopPurgeConfig(environment, 'win-x64').publicUrl).toBe('https://studio-updates.example.com/desktop/dsh-latest-windows-x64.exe')
++    expect(resolveDesktopPurgeConfig(environment, 'mac-x64').publicUrl).toBe('https://studio-updates.example.com/desktop/dsh-latest-macos-x64.dmg')
+   })
+ })
+ 
+diff --git a/apps/desktop/tests/desktop-publication-preflight.spec.ts b/apps/desktop/tests/desktop-publication-preflight.spec.ts
+index 02943f052cab25fb6b811cddc9149fff7d0f436b..9f209146456034662a2c0e67e496baabaf866b73 100644
+--- a/apps/desktop/tests/desktop-publication-preflight.spec.ts
++++ b/apps/desktop/tests/desktop-publication-preflight.spec.ts
+@@ -61,7 +61,7 @@ it.each(['mac-arm64', 'win-x64'] as const)('preflights a complete retained %s bu
+     await expect(prepareDesktopPublication({ ...env, DESKTOP_UPLOAD_WEBSITE: 'true' }, signature))
+       .rejects.toThrow('installer must be built for stable')
+     expect(signatureChecks).toBe(1)
+-    const summary = await desktopPublicationSummary(prepared.manifest.source, prepared.plans, 'c'.repeat(64), false, prepared.route.deploymentEnvironment!)
++    const summary = await desktopPublicationSummary(prepared.manifest.source, prepared.plans, 'c'.repeat(64), false, prepared.route.deploymentEnvironment!, undefined, prepared.config.origin)
+     await expect(summary).toMatchFileSnapshot(`./expected/publication-${target}.md`)
+     const feed = preparedPlan.artifacts.find(file => file.channelMetadata)!
+     expect(summary).toContain(createHash('sha256').update(feed.contents!).digest('hex'))
+@@ -75,7 +75,7 @@ it.each(['mac-arm64', 'win-x64'] as const)('preflights a complete retained %s bu
+       const stagedFeed = stagedPlan.artifacts.find(file => file.channelMetadata)!
+       expect(load(stagedFeed.contents!)).toMatchObject({ stagingPercentage: Number(percentage) })
+       expect(staged.approval).not.toBe(prepared.approval)
+-      expect(await desktopPublicationSummary(staged.manifest.source, staged.plans, staged.approval, false, staged.route.deploymentEnvironment!)).toContain(`${percentage}%`)
++      expect(await desktopPublicationSummary(staged.manifest.source, staged.plans, staged.approval, false, staged.route.deploymentEnvironment!, undefined, staged.config.origin)).toContain(`${percentage}%`)
+       await expect(prepareDesktopPublication({ ...env, DESKTOP_STAGING_PERCENTAGE: percentage,
+         DESKTOP_APPROVED_PACKAGE: prepared.approval }, signature)).rejects.toThrow(/changed after approval/u)
+     }
+@@ -105,7 +105,7 @@ it('verifies signatures once when publishing a stable-marked build to all three
+     await writeFile(join(app, 'package.json'), JSON.stringify({ version: '1.0.0' }))
+     await writeFile(join(configRoot, 'presets/production.env'), 'DSH_DESKTOP_AUTO_UPDATE_ENV=production\n')
+     await writeFile(join(configRoot, 'publishing/production.json'), JSON.stringify({
+-      edgeOneZoneId: 'zone-fixture', bucket: 'prod-1250000000', origin: 'https://download.deepseek.com',
++      edgeOneZoneId: 'zone-fixture', bucket: 'prod-1250000000', origin: 'https://studio-updates.example.com',
+       credentialsFile: join(root, 'absent-credentials.json'),
+       githubApp: { clientId: 'app', privateKeyFile: join(root, 'absent-app.pem') },
+     }))
+@@ -117,7 +117,7 @@ it('verifies signatures once when publishing a stable-marked build to all three
+     await writeFile(join(artifacts, `${base}.dmg`), 'fixture DMG')
+     await writeFile(join(artifacts, 'mac-arm64-release.json'), JSON.stringify({
+       schemaVersion: 1, channel: 'stable', target: 'mac-arm64', environment: 'production', version: '1.0.0', commit, dirty: false,
+-      publicUrl: 'https://download.deepseek.com/dsh-desk/feeds/mac-arm64/',
++      publicUrl: 'https://studio-updates.example.com/dsh-desk/feeds/mac-arm64/',
+     }))
+     await writeFile(join(artifacts, 'stable-mac.yml'), JSON.stringify({
+       version: '1.0.0', files: [{ url: `${base}.zip`, size: Buffer.byteLength(bytes),
+@@ -142,7 +142,7 @@ it('verifies signatures once when publishing a stable-marked build to all three
+     expect(dual.plans.map(entry => entry.plan.artifacts.find(file => file.channelMetadata)!.filename))
+       .toEqual(['stable-mac.yml', 'develop-mac.yml', 'nightly-mac.yml'])
+     const dualSummary = await desktopPublicationSummary(
+-      dual.manifest.source, dual.plans, 'c'.repeat(64), true, dual.route.deploymentEnvironment!, dual.config.bucket,
++      dual.manifest.source, dual.plans, 'c'.repeat(64), true, dual.route.deploymentEnvironment!, dual.config.bucket, dual.config.origin,
+     )
+     await expect(dualSummary).toMatchFileSnapshot('./expected/publication-three-channels.md')
+     expect(dualSummary).toContain('<code>stable</code>、<code>develop</code>、<code>nightly</code>')
+@@ -155,6 +155,10 @@ it('verifies signatures once when publishing a stable-marked build to all three
+     }, async () => { signatureChecks++ })
+     expect(signatureChecks).toBe(2)
+     expect(websiteOnly.plans).toEqual([])
++    const websiteOnlySummary = await desktopPublicationSummary(
++      websiteOnly.manifest.source, websiteOnly.plans, websiteOnly.approval, true, websiteOnly.config.bucket, websiteOnly.config.origin,
++    )
++    expect(websiteOnlySummary).toContain('studio-updates.example.com/desktop/dsh-latest-macos-arm64.dmg')
+     await expect(prepareDesktopPublication({
+       ...env, DESKTOP_PUBLISH_STABLE: 'false', DESKTOP_PUBLISH_NIGHTLY: 'false', DESKTOP_UPLOAD_WEBSITE: 'false',
+     }, async () => {})).rejects.toThrow('select publish_stable, publish_develop, publish_nightly, or upload_website')
+diff --git a/apps/desktop/tests/desktop-publication-summary.spec.ts b/apps/desktop/tests/desktop-publication-summary.spec.ts
+index b8ce9a1ef1badbb0f7a4eee24fe1828189d11e90..fd1ac22cb73b64957193b22cd4795c4fefe9083c 100644
+--- a/apps/desktop/tests/desktop-publication-summary.spec.ts
++++ b/apps/desktop/tests/desktop-publication-summary.spec.ts
+@@ -21,9 +21,10 @@ const plan: DesktopUploadPlan = {
+ }
+ 
+ const planned = [{ channel: 'stable' as const, plan }]
++const WEBSITE_ORIGIN = 'https://studio-updates.example.com'
+ 
+ it('shows production destinations and tag after approval with upload-byte fingerprints', async () => {
+-  const summary = await desktopPublicationSummary(source, planned, 'c'.repeat(64), false, 'desktop-production')
++  const summary = await desktopPublicationSummary(source, planned, 'c'.repeat(64), false, 'desktop-production', undefined, WEBSITE_ORIGIN)
+   await expect(summary).toMatchFileSnapshot('./expected/publication-production.md')
+   expect(summary).toContain('/stable/deepseek-harness-1.0.0-win-x64.exe')
+   expect(summary).toContain('https&#58;//download.example.com/dsh-desk/feeds/win-x64/stable.yml')
+@@ -34,7 +35,7 @@ it('shows production destinations and tag after approval with upload-byte finger
+ })
+ 
+ it('escapes runner display text without adding Markdown rows or HTML elements', async () => {
+-  const summary = await desktopPublicationSummary({ ...source, runnerName: 'runner|\n<script>`&"__win__![x](https://example.com/x.png)' }, planned, 'c'.repeat(64), false, 'desktop-production')
++  const summary = await desktopPublicationSummary({ ...source, runnerName: 'runner|\n<script>`&"__win__![x](https://example.com/x.png)' }, planned, 'c'.repeat(64), false, 'desktop-production', undefined, WEBSITE_ORIGIN)
+   expect(summary).toContain('runner&#124;&#10;&#60;script&#62;&#96;&#38;&#34;')
+   expect(summary).not.toContain('<script>')
+   expect(summary).toContain('&#95;&#95;win&#95;&#95;&#33;&#91;x&#93;&#40;https&#58;//example.com/x.png&#41;')
+@@ -44,28 +45,28 @@ it('fails instead of rendering success when an upload file cannot be read', asyn
+   await expect(desktopPublicationSummary(source, [{ channel: 'stable', plan: { ...plan,
+     artifacts: [{ path: '/missing-desktop-summary-artifact/installer.exe', filename: 'installer.exe',
+       key: 'installer.exe', contentType: 'application/octet-stream', channelMetadata: false }],
+-  } }], 'c'.repeat(64), false, 'desktop-production')).rejects.toThrow()
++  } }], 'c'.repeat(64), false, 'desktop-production', undefined, WEBSITE_ORIGIN)).rejects.toThrow()
+ })
+ 
+ it('shows the fixed website replacement before production approval only when selected', async () => {
+-  const summary = await desktopPublicationSummary(source, planned, 'c'.repeat(64), true, 'desktop-production')
++  const summary = await desktopPublicationSummary(source, planned, 'c'.repeat(64), true, 'desktop-production', undefined, WEBSITE_ORIGIN)
+   await expect(summary).toMatchFileSnapshot('./expected/publication-production-website.md')
+-  expect(summary).toContain('download.deepseek.com/desktop/dsh-latest-windows-x64.exe')
++  expect(summary).toContain('studio-updates.example.com/desktop/dsh-latest-windows-x64.exe')
+   expect(summary).toContain('无防降级保护')
+-  expect(await desktopPublicationSummary(source, planned, 'c'.repeat(64), false, 'desktop-production')).not.toContain('官网固定安装包')
++  expect(await desktopPublicationSummary(source, planned, 'c'.repeat(64), false, 'desktop-production', undefined, WEBSITE_ORIGIN)).not.toContain('官网固定安装包')
+   expect(await desktopPublicationSummary({ ...source, preset: 'test', testReleaseId: 'a'.repeat(32) },
+-    [{ channel: 'stable', plan: { ...plan, environment: 'test' } }], 'c'.repeat(64), true, 'desktop-test')).not.toContain('官网固定安装包')
++    [{ channel: 'stable', plan: { ...plan, environment: 'test' } }], 'c'.repeat(64), true, 'desktop-test', undefined, WEBSITE_ORIGIN)).not.toContain('官网固定安装包')
+ })
+ 
+ it('shows the automatic deployment environment for a production nightly-only publication', async () => {
+-  const summary = await desktopPublicationSummary({ ...source, channel: 'nightly' }, [{ channel: 'nightly', plan }], 'c'.repeat(64), false, 'desktop-production-nightly')
++  const summary = await desktopPublicationSummary({ ...source, channel: 'nightly' }, [{ channel: 'nightly', plan }], 'c'.repeat(64), false, 'desktop-production-nightly', undefined, WEBSITE_ORIGIN)
+   expect(summary).toContain('desktop-production-nightly')
+   expect(summary).not.toContain('Review deployments')
+ })
+ 
+ it('displays required approval for a nightly-only plan routed to desktop-production', async () => {
+   const summary = await desktopPublicationSummary({ ...source, channel: 'nightly' }, [{ channel: 'nightly', plan }],
+-    'c'.repeat(64), false, 'desktop-production')
++    'c'.repeat(64), false, 'desktop-production', undefined, WEBSITE_ORIGIN)
+   expect(summary).toContain('Review deployments')
+   expect(summary).toContain('<code>desktop-production</code>')
+ })
+diff --git a/apps/desktop/tests/desktop-rollout.spec.ts b/apps/desktop/tests/desktop-rollout.spec.ts
+index 795625d62d783d5608ab572475fe9745943d0212..f1a7ab82d0ea3fccdde27924e605d9889dd23e2f 100644
+--- a/apps/desktop/tests/desktop-rollout.spec.ts
++++ b/apps/desktop/tests/desktop-rollout.spec.ts
+@@ -20,6 +20,8 @@ import { readRetainedDesktopManifest, type DesktopRetainedManifest } from '@deep
+ import { resolveRetainedDesktopPublication } from '@deepseek-ai/dsh-desktop-publisher/resolve-retained-desktop-publish-ci.ts'
+ import type { DesktopPublishEvent, DesktopRemoteObject, DesktopPublishTransport } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish.ts'
+ 
++const PRODUCTION_ORIGIN = 'https://studio-updates.example.com'
++
+ const digest = (contents: string) => ({
+   size: Buffer.byteLength(contents), sha512: createHash('sha512').update(contents).digest('base64'),
+ })
+@@ -47,7 +49,9 @@ async function fixture(target: 'mac-arm64' | 'mac-x64' | 'win-x64' = 'mac-arm64'
+     ] }
+     await writeFile(join(directory, filename), contents)
+     await writeFile(join(directory, 'manifest.json'), JSON.stringify(manifest))
+-    const environment = { DSH_DESKTOP_AUTO_UPDATE_ENV: preset, DOWNLOAD_PROD_COS_BUCKET: 'bucket-123',
++    const environment = {
++      DSH_DESKTOP_AUTO_UPDATE_ENV: preset, DSH_DESKTOP_UPDATE_ORIGIN: PRODUCTION_ORIGIN,
++      DOWNLOAD_PROD_COS_BUCKET: 'bucket-123',
+       DOWNLOAD_TEST_ORIGIN: 'https://test.example.com', DOWNLOAD_TEST_COS_BUCKET: 'test-123', DOWNLOAD_TEST_RELEASE_ID: 'a'.repeat(32) }
+     const plan = await prepareDesktopRollout(directory, manifest, environment, channel)
+     return { root, directory, manifest, plan, filename, environment }
+@@ -144,7 +148,7 @@ it('requires initial publication evidence and prepares approval without installe
+     const config = join(f.root, 'config')
+     await mkdir(join(config, 'publishing'), { recursive: true })
+     await writeFile(join(config, 'publishing/production.json'), JSON.stringify({
+-      bucket: 'bucket-123', origin: 'https://download.deepseek.com', credentialsFile: join(f.root, 'absent-secret'),
++      bucket: 'bucket-123', origin: 'https://studio-updates.example.com', credentialsFile: join(f.root, 'absent-secret'),
+       githubApp: { clientId: 'app', privateKeyFile: join(f.root, 'absent-key') },
+     }))
+     const route = { ...f.manifest.source, runnerLabel: 'dsh-runner' }
+@@ -239,7 +243,7 @@ it.each(['apply', 'changed-approval', 'replaced-feed', 'website'] as const)('che
+     await mkdir(join(config, 'publishing'), { recursive: true })
+     await writeFile(credentialsFile, JSON.stringify({ secretId: 'fixture', secretKey: 'fixture' }))
+     await writeFile(join(config, 'publishing/production.json'), JSON.stringify({
+-      edgeOneZoneId: 'zone-fixture', bucket: 'bucket-123', origin: 'https://download.deepseek.com', credentialsFile,
++      edgeOneZoneId: 'zone-fixture', bucket: 'bucket-123', origin: 'https://studio-updates.example.com', credentialsFile,
+       githubApp: { clientId: 'app', privateKeyFile: join(f.root, 'absent-key') },
+     }))
+     if (scenario !== 'website') {
+@@ -264,6 +268,7 @@ it.each(['apply', 'changed-approval', 'replaced-feed', 'website'] as const)('che
+       const summary = await readFile(env.GITHUB_STEP_SUMMARY, 'utf8')
+       expect(summary).toContain('仅官网发布跳过渠道首次发布记录校验')
+       expect(summary).toContain('固定下载地址无防降级保护，发布较早版本会替换较新安装包')
++      expect(summary).toContain(PRODUCTION_ORIGIN)
+     }
+     const mock = transport(dump({ ...(load(nightlyPlan.expected) as object), stagingPercentage: 10 }))
+     if (scenario === 'replaced-feed') mock.replace(null)
+@@ -403,7 +408,7 @@ it.each(['missing-yaml', 'wrong-approval', 'not-uploaded', 'wrong-zone', 'not-se
+       await mkdir(join(config, 'publishing'), { recursive: true })
+       await writeFile(credentialsFile, JSON.stringify({ secretId: 'fixture-id', secretKey: 'fixture-key' }))
+       await writeFile(join(config, 'publishing/production.json'), JSON.stringify({
+-        edgeOneZoneId: 'zone-fixture', bucket: 'bucket-123', origin: 'https://download.deepseek.com', credentialsFile,
++        edgeOneZoneId: 'zone-fixture', bucket: 'bucket-123', origin: 'https://studio-updates.example.com', credentialsFile,
+         githubApp: { clientId: 'app', privateKeyFile: join(f.root, 'absent-key') },
+       }))
+       if (scenario === 'wrong-zone') {
+@@ -415,7 +420,8 @@ it.each(['missing-yaml', 'wrong-approval', 'not-uploaded', 'wrong-zone', 'not-se
+       const directory = join(f.root, 'upload-records', 'website-99-mac-arm64')
+       await mkdir(directory, { recursive: true })
+       const approval = websitePublisher.websiteApproval(await readRetainedDesktopManifest(join(f.root, 'releases'), '42', '1'), 'bucket-123')
+-      const publicUrl = desktopWebsiteInstallerUrl('mac-arm64')
++      const publicUrl = desktopWebsiteInstallerUrl('mac-arm64', PRODUCTION_ORIGIN)
++      expect(publicUrl).toBe(`${PRODUCTION_ORIGIN}/desktop/dsh-latest-macos-arm64.dmg`)
+       await writeFile(join(directory, 'state.json'), JSON.stringify({ approval,
+         upload: scenario === 'not-uploaded' ? 'pending' : 'uploaded', purgeAttempt: '1',
+         purge: { zoneId: 'zone-fixture', publicUrl, submittedAt: '2026-11-04T00:00:00.000Z',
+diff --git a/apps/desktop/tests/desktop-upload-plan.spec.ts b/apps/desktop/tests/desktop-upload-plan.spec.ts
+index 0ec627aa2b1ee55d00915dd5fe525e502756416d..26d989d05a52a4714a7faec35c1880abc6106d2a 100644
+--- a/apps/desktop/tests/desktop-upload-plan.spec.ts
++++ b/apps/desktop/tests/desktop-upload-plan.spec.ts
+@@ -17,6 +17,7 @@ const TEST_ORIGIN = 'https://desktop-updates.example.com'
+ const TEST_BUCKET = 'test-download-bucket-1250000000'
+ const RELEASE_ID = '0123456789abcdef0123456789abcdef'
+ const PRODUCTION_BUCKET = 'production-download-bucket-1250000000'
++const PRODUCTION_ORIGIN = 'https://studio-updates.example.com'
+ const require = createRequire(import.meta.url)
+ const { createBlockmap } = require('app-builder-lib/out/targets/differentialUpdateInfoBuilder.js') as {
+   createBlockmap: (file: string, target: object, packager: { info: { emitArtifactBuildCompleted(event: object): Promise<void> } },
+@@ -53,7 +54,7 @@ async function fixture(
+   const base = `deepseek-harness-${version}-${os}-${arch}`
+   const origin = environment === 'test'
+     ? TEST_ORIGIN
+-    : 'https://download.deepseek.com'
++    : PRODUCTION_ORIGIN
+   await writeFile(join(artifactsRoot, `${target}-release.json`), `${JSON.stringify({
+     schemaVersion: 1,
+     channel,
+@@ -104,6 +105,7 @@ async function fixture(
+       : {
+         DSH_DESKTOP_UPDATE_CHANNEL: channel,
+         DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++        DSH_DESKTOP_UPDATE_ORIGIN: PRODUCTION_ORIGIN,
+         DOWNLOAD_PROD_COS_BUCKET: PRODUCTION_BUCKET,
+       },
+   }
+@@ -199,7 +201,7 @@ describe('desktop upload plan', () => {
+         const payload = plan.artifacts.find(file => file.filename.endsWith(target === 'win-x64' ? '.exe' : '.zip'))!
+         expect(payload.key).toContain(`/bin/${target}/stable/`)
+         expect(load(feed.contents!)).toMatchObject({ version, files: [{
+-          url: `${environment === 'test' ? TEST_ORIGIN : 'https://download.deepseek.com'}/${payload.key}`,
++          url: `${environment === 'test' ? TEST_ORIGIN : 'https://studio-updates.example.com'}/${payload.key}`,
+         }] })
+         summaries.push({ environment, version, keys: plan.artifacts.map(file => file.key) })
+       }
+@@ -218,7 +220,7 @@ describe('desktop upload plan', () => {
+     expect(load(plan.artifacts[2]!.contents!)).toMatchObject({
+       version: '1.2.3',
+       files: [{
+-        url: 'https://download.deepseek.com/dsh-desk/bin/win-x64/deepseek-harness-1.2.3-win-x64.exe',
++        url: 'https://studio-updates.example.com/dsh-desk/bin/win-x64/deepseek-harness-1.2.3-win-x64.exe',
+         sha512: digest('signed NSIS executable fixture'),
+       }],
+     })
+@@ -293,7 +295,7 @@ describe('desktop upload plan', () => {
+       'nightly.yml',
+     ])
+     expect(plan).toMatchObject({
+-      publicUrl: 'https://download.deepseek.com/dsh-desk/feeds/win-x64/',
++      publicUrl: 'https://studio-updates.example.com/dsh-desk/feeds/win-x64/',
+       bucket: PRODUCTION_BUCKET,
+     })
+   })
+@@ -374,7 +376,7 @@ describe('desktop upload plan', () => {
+     expect(load(toNightly.artifacts[3]!.contents!)).toMatchObject({
+       version: '1.2.3-rc.1',
+       stagingPercentage: 25,
+-      files: [{ url: 'https://download.deepseek.com/dsh-desk/bin/mac-arm64/deepseek-harness-1.2.3-rc.1-mac-arm64.zip' }],
++      files: [{ url: 'https://studio-updates.example.com/dsh-desk/bin/mac-arm64/deepseek-harness-1.2.3-rc.1-mac-arm64.zip' }],
+     })
+     await expect(createDesktopUploadPlan('mac-arm64', {
+       ...stablePaths,
+diff --git a/apps/desktop/tests/expected/latest-installer-uploads.json b/apps/desktop/tests/expected/latest-installer-uploads.json
+index b4b6d90b4f5d093f3a6014d64eaebd414e6a4df2..818d8210f05a55e36c4f05f33df3db3680cb767f 100644
+--- a/apps/desktop/tests/expected/latest-installer-uploads.json
++++ b/apps/desktop/tests/expected/latest-installer-uploads.json
+@@ -3,7 +3,7 @@
+     "environment": "production",
+     "target": "mac-arm64",
+     "bucket": "production-download-bucket-1250000000",
+-    "publicUrl": "https://download.deepseek.com/desktop/dsh-latest-macos-arm64.dmg",
++    "publicUrl": "https://studio-updates.example.com/desktop/dsh-latest-macos-arm64.dmg",
+     "filename": "dsh-latest-macos-arm64.dmg",
+     "key": "desktop/dsh-latest-macos-arm64.dmg",
+     "contentType": "application/x-apple-diskimage",
+@@ -13,7 +13,7 @@
+     "environment": "production",
+     "target": "mac-x64",
+     "bucket": "production-download-bucket-1250000000",
+-    "publicUrl": "https://download.deepseek.com/desktop/dsh-latest-macos-x64.dmg",
++    "publicUrl": "https://studio-updates.example.com/desktop/dsh-latest-macos-x64.dmg",
+     "filename": "dsh-latest-macos-x64.dmg",
+     "key": "desktop/dsh-latest-macos-x64.dmg",
+     "contentType": "application/x-apple-diskimage",
+@@ -23,7 +23,7 @@
+     "environment": "production",
+     "target": "win-x64",
+     "bucket": "production-download-bucket-1250000000",
+-    "publicUrl": "https://download.deepseek.com/desktop/dsh-latest-windows-x64.exe",
++    "publicUrl": "https://studio-updates.example.com/desktop/dsh-latest-windows-x64.exe",
+     "filename": "dsh-latest-windows-x64.exe",
+     "key": "desktop/dsh-latest-windows-x64.exe",
+     "contentType": "application/vnd.microsoft.portable-executable",
+diff --git a/apps/desktop/tests/expected/publication-production-website.md b/apps/desktop/tests/expected/publication-production-website.md
+index b4a825700978413be7a5ce4e0d0541d44f4b0686..e8e57540e17dbf852ac9601b26b175f384398079 100644
+--- a/apps/desktop/tests/expected/publication-production-website.md
++++ b/apps/desktop/tests/expected/publication-production-website.md
+@@ -15,7 +15,7 @@
+ | 升级 YAML | <a href="https&#58;//download.example.com/dsh-desk/feeds/win-x64/stable.yml">https&#58;//download.example.com/dsh-desk/feeds/win-x64/stable.yml</a><br>本次发布将更新此文件；审批前可能不存在或仍指向旧版本。 |
+ | 打包来源 | <a href="https&#58;//github.com/owner/repo/actions/runs/20/attempts/3">查看打包运行 #20 · 第 3 次尝试</a><br>源码：<code>dsh-v1.0.0 @ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</code><br>打包机器：<code>windows-publisher</code> |
+ | 签名与公证 | EXE 签名校验通过 |
+-| 官网固定安装包 | <a href="https&#58;//download.deepseek.com/desktop/dsh-latest-windows-x64.exe">https&#58;//download.deepseek.com/desktop/dsh-latest-windows-x64.exe</a><br>替换为版本 <code>1.0.0</code>；已有安装包会被替换，无防降级保护；官网上传与刷新在后续 job 中执行，可能需另行审批。 |
++| 官网固定安装包 | <a href="https&#58;//studio-updates.example.com/desktop/dsh-latest-windows-x64.exe">https&#58;//studio-updates.example.com/desktop/dsh-latest-windows-x64.exe</a><br>替换为版本 <code>1.0.0</code>；已有安装包会被替换，无防降级保护；官网上传与刷新在后续 job 中执行，可能需另行审批。 |
+ | Git tag | <code>desktop-v1.0.0</code> |
+ 
+ ### 批准后将执行
+diff --git a/apps/desktop/tests/installer-packaging.spec.ts b/apps/desktop/tests/installer-packaging.spec.ts
+index a0288fcef654a64d61f231a11a625f7d86b705ad..ace3486221fb5d2031701980bd827d6755c3ef4f 100644
+--- a/apps/desktop/tests/installer-packaging.spec.ts
++++ b/apps/desktop/tests/installer-packaging.spec.ts
+@@ -59,8 +59,9 @@ describe('installer preparation preserves application dependencies', () => {
+ 
+   it.each(['win32', 'darwin'] as const)('rejects a missing production policy before signing on %s', async (platform) => {
+     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
+-    expect(() => createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.example.installer',
++    expect(() => createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
+       DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++      DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com',
+       DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://test.example.com',
+     }, platform, 'x64')).toThrow('DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN')
+   })
+@@ -153,8 +154,9 @@ describe('installer preparation preserves application dependencies', () => {
+     expect(referenced.size).toBeGreaterThan(0)
+     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
+     const config = createElectronBuilderConfig({
+-      DSH_DESKTOP_APP_ID: 'com.example.installer',
++      DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
+       DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++      DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com',
+       DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://harness-test.deepseek.com',
+       DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com',
+       DSH_DESKTOP_MACOS_SIGNING_IDENTITY: 'Example Company (TEAMID1234)',
+diff --git a/apps/desktop/tests/macos-disk-image-signature.spec.ts b/apps/desktop/tests/macos-disk-image-signature.spec.ts
+index 5aaf21f969c8966a40204e9b88e7e0133ad0f5c9..821ab189a0d66bec424f8f12bd97380f0d42cb90 100644
+--- a/apps/desktop/tests/macos-disk-image-signature.spec.ts
++++ b/apps/desktop/tests/macos-disk-image-signature.spec.ts
+@@ -11,7 +11,8 @@ afterEach(() => { vi.resetAllMocks() })
+ const signingIdentity = 'Example Company (TEAMID1234)'
+ const teamId = 'TEAMID1234'
+ const environment = {
+-  DSH_DESKTOP_APP_ID: 'com.example.desktop', DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++  DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio', DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++  DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com',
+   DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com',
+   DOWNLOAD_PROD_ORIGIN: 'https://updates.example.com',
+   DSH_DESKTOP_MACOS_SIGNING_IDENTITY: signingIdentity, DSH_DESKTOP_MACOS_TEAM_ID: teamId,
+diff --git a/apps/desktop/tests/macos-signature.spec.ts b/apps/desktop/tests/macos-signature.spec.ts
+index e35e8f4ab8e65532d981f860f317b9ab270d2fa4..5e6b4ea98d2536e61bbfc7fc4005a78a77dde67f 100644
+--- a/apps/desktop/tests/macos-signature.spec.ts
++++ b/apps/desktop/tests/macos-signature.spec.ts
+@@ -246,6 +246,16 @@ describe('desktop macOS release signature', () => {
+     })).toThrow(/10 uppercase/u)
+   })
+ 
++  it('requires Studio release identity while preserving local test identities', () => {
++    expect(resolveDesktopAppId({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++      DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio' })).toBe('com.kingsoftcloud.agentkit-studio')
++    for (const appId of ['com.deepseek.harness', 'com.kingsoftcloud.agentkit-studio.local', 'com.example.desktop']) {
++      expect(() => resolveDesktopAppId({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_APP_ID: appId }))
++        .toThrow(/production DSH_DESKTOP_APP_ID/u)
++    }
++    expect(resolveDesktopAppId({ DSH_DESKTOP_APP_ID: 'com.example.fixture' })).toBe('com.example.fixture')
++  })
++
+   it('requires one complete notarization credential strategy', () => {
+     expect(resolveMacOSNotarizationEnvironment(RELEASE_ENVIRONMENT)).toEqual({
+       appleApiKey: RELEASE_ENVIRONMENT.APPLE_API_KEY,
+diff --git a/apps/desktop/tests/upload-target.spec.ts b/apps/desktop/tests/upload-target.spec.ts
+index fa62fbf9d26a489d38960e3b02589ebd564d3db1..006eb6511df565f83118b7120e645dcf76762f39 100644
+--- a/apps/desktop/tests/upload-target.spec.ts
++++ b/apps/desktop/tests/upload-target.spec.ts
+@@ -71,7 +71,8 @@ describe('desktop upload command', () => {
+ })
+ 
+ const productionEnvironment = {
+-  DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DOWNLOAD_PROD_COS_BUCKET: 'fixture-bucket',
++  DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com',
++  DOWNLOAD_PROD_COS_BUCKET: 'fixture-bucket',
+   DOWNLOAD_PROD_COS_SECRET_ID: 'fixture-id', DOWNLOAD_PROD_COS_SECRET_KEY: 'fixture-key', DOWNLOAD_PROD_EO_ZONE_ID: 'zone-fixture',
+ }
+ 
+@@ -86,7 +87,7 @@ describe('cache-only submission command', () => {
+     expect(uploadDesktopRelease).not.toHaveBeenCalled()
+     expect(tagDesktopRelease).not.toHaveBeenCalled()
+     expect(purgeDesktopInstaller).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+-      publicUrl: 'https://download.deepseek.com/desktop/dsh-latest-macos-arm64.dmg',
++      publicUrl: 'https://studio-updates.example.com/desktop/dsh-latest-macos-arm64.dmg',
+     }))
+   })
+ 
+@@ -115,6 +116,7 @@ describe('cache-only submission command', () => {
+     const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
+     const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+     vi.stubEnv('DSH_DESKTOP_AUTO_UPDATE_ENV', 'production')
++    vi.stubEnv('DSH_DESKTOP_UPDATE_ORIGIN', 'https://studio-updates.example.com')
+     vi.stubEnv('DOWNLOAD_PROD_COS_BUCKET', 'fixture-bucket')
+     vi.stubEnv('DOWNLOAD_PROD_COS_SECRET_ID', 'injected-id')
+     vi.stubEnv('DOWNLOAD_PROD_COS_SECRET_KEY', 'injected-key')
+diff --git a/apps/desktop/tests/windows-package-preset.spec.ts b/apps/desktop/tests/windows-package-preset.spec.ts
+index bbf205cf45344e23a0972e0faf1fa215d4d26a5f..ca2f48e5d8b9a734b76719f516fb09d152d1a500 100644
+--- a/apps/desktop/tests/windows-package-preset.spec.ts
++++ b/apps/desktop/tests/windows-package-preset.spec.ts
+@@ -123,3 +123,20 @@ it.each(['win32', 'darwin'] as const)('applies an explicit test channel override
+       .toThrow(/requires the test preset/u)
+   })
+ })
++
++it.each(['win32', 'darwin'] as const)('loads the configured origin and preset channel on %s while forwarding an ambient channel override', async (platform) => {
++  await withPreset(async (root) => {
++    await writeFile(join(root, 'presets/production.env'), [
++      'DSH_DESKTOP_AUTO_UPDATE_ENV=production',
++      'DSH_DESKTOP_UPDATE_ORIGIN=https://studio-updates.example.com',
++      'DSH_DESKTOP_UPDATE_CHANNEL=nightly',
++      '',
++    ].join('\n'))
++    const env = { DSH_PACKAGING_CONFIG_DIR: root, DSH_PACKAGING_PRESET: 'production' }
++    expect(loadDesktopPackageEnvironment(platform, env, root, { unsigned: true })).toMatchObject({
++      DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com', DSH_DESKTOP_UPDATE_CHANNEL: 'nightly',
++    })
++    expect(loadDesktopPackageEnvironment(platform, { ...env, DSH_DESKTOP_UPDATE_CHANNEL: 'stable' }, root, { unsigned: true }))
++      .toMatchObject({ DSH_DESKTOP_UPDATE_CHANNEL: 'stable' })
++  })
++})
+diff --git a/apps/desktop/tests/windows-update-publisher.spec.ts b/apps/desktop/tests/windows-update-publisher.spec.ts
+index a1af8d5416708f93bd530877aad00540fce7d991..d6ac538871f7a4a2d9b2682967cd0ec1e65a7cbc 100644
+--- a/apps/desktop/tests/windows-update-publisher.spec.ts
++++ b/apps/desktop/tests/windows-update-publisher.spec.ts
+@@ -49,7 +49,7 @@ async function withCertificate(subject: unknown, action: (file: string, signTool
+ 
+ describe('Windows update publisher', () => {
+   beforeAll(() => {
+-    vi.stubEnv('DSH_DESKTOP_APP_ID', 'com.example.publisher-test')
++    vi.stubEnv('DSH_DESKTOP_APP_ID', 'com.kingsoftcloud.agentkit-studio')
+     vi.stubEnv('DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN', 'https://policy.example.com')
+     vi.stubEnv('DSH_DESKTOP_MANDATORY_UPDATE_CONFIG', JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }))
+     vi.stubEnv('DSH_DESKTOP_TARGET_PLATFORM', 'win32')
+@@ -79,7 +79,8 @@ describe('Windows update publisher', () => {
+     const { createElectronBuilderConfig } = await import('../electron-builder.config.mjs')
+     await withCertificate({ CN: 'Publisher', O: 'Company', C: 'CN' }, async (file, signTool) => {
+       const config = createElectronBuilderConfig({
+-        DSH_DESKTOP_APP_ID: 'com.example.publisher-test',
++        DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio',
++        DSH_DESKTOP_UPDATE_ORIGIN: 'https://studio-updates.example.com',
+         DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
+         DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com',
+         ...(explicitTarget ? { DSH_DESKTOP_TARGET_PLATFORM: 'win32' } : {}),
