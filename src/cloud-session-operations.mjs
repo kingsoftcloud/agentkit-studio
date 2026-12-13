@@ -147,6 +147,67 @@ function projectEvent(event) {
   return [{ id: String(event.SeqId), role, text, ...(typeof event.InvocationId === 'string' ? { invocationId: event.InvocationId } : {}) }];
 }
 
+// Some gateways buffer the SSE headers until the turn ends, including while it
+// needs a decision. Confirm this exact invocation from the live Runtime without
+// sending another prompt. Stop the losing request as soon as either path wins.
+async function submitCloudTurn(client, request, callerSignal) {
+  const { AgentId, SessionId, InvocationId } = request;
+  const pending = new AbortController();
+  const signal = callerSignal ? AbortSignal.any([callerSignal, pending.signal]) : pending.signal;
+  const receipt = { ok: true, value: { invocationId: InvocationId } };
+
+  async function stream() {
+    const upstream = await client.streamAction('RunAgent', request, { signal });
+    for await (const frame of readSse(upstream.body)) {
+      const type = frame?.type || frame?.event;
+      if (type === 'response.created' || type === 'response.in_progress' || type === 'response.completed') {
+        if (frame.response?.session_id !== SessionId || frame.response?.metadata?.agentkit?.agentId !== AgentId) break;
+        return receipt;
+      }
+      if (type === 'response.failed' || type === 'response.canceled' || type === 'error') break;
+    }
+    throw fail('CLOUD_SESSION_SUBMISSION_UNCONFIRMED', '云端尚未确认本次提交，请先刷新会话状态', 502);
+  }
+
+  async function history() {
+    for (let delay = 1000; ; delay = Math.min(4000, delay * 2)) {
+      signal.throwIfAborted();
+      await new Promise(resolve => {
+        const timer = setTimeout(done, delay);
+        function done() {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', done);
+          resolve();
+        }
+        signal.addEventListener('abort', done, { once: true });
+      });
+      signal.throwIfAborted();
+      const query = { AgentId, SessionId, Limit: 1, EventTypes: ['run_status'] };
+      let current;
+      try {
+        ({ data: current } = await client.action('ListSessionEvents', query, { signal }));
+      } catch {
+        // Failure of the optional read must not interrupt an admitted stream.
+        continue;
+      }
+      signal.throwIfAborted();
+      if (current?.CursorSource === 'runtime' && !current.Degraded && !current.PersistenceDegraded
+        && current.SessionId === SessionId && (current.AgentId === undefined || current.AgentId === AgentId)
+        && current.ActiveInvocationId === InvocationId && ['running', 'waiting'].includes(current.ActiveRunStatus)) {
+        return receipt;
+      }
+    }
+  }
+
+  try {
+    signal.throwIfAborted();
+    // ContinueOnDisconnect keeps the accepted turn alive after this response.
+    return await Promise.race([stream(), history()]);
+  } finally {
+    pending.abort();
+  }
+}
+
 export function createCloudSessionRoutes({ serverClientPromise, getNativeDshCarrier }) {
   return async (endpoint, payload, signal) => {
     if (endpoint === 'agents/cloud-session-native-target') {
@@ -321,22 +382,10 @@ export function createCloudSessionRoutes({ serverClientPromise, getNativeDshCarr
     const ask = payload.requestToolApproval === true && permissionMode !== 'danger-full-access';
     // With no explicit sandbox choice, retain the approval-first behavior.
     const requestedMode = permissionMode || (ask ? 'read-only' : null);
-    const upstream = await client.streamAction('RunAgent', {
+    return submitCloudTurn(client, {
       AgentId: agentId, SessionId: sessionId, InvocationId: invocationId, Messages: [{ role: 'user', content: text }],
       Stream: true, ApiFormat: 'responses', ContinueOnDisconnect: true,
       ...(requestedMode ? { Metadata: { agentengine: { permission_mode: requestedMode, ...(ask ? { tool_approval_mode: 'ask' } : {}) } } } : {}),
-    }, { signal });
-    // Cloud continuation keeps its upstream open after the Studio subscriber
-    // closes. We only acknowledge stream admission here; history remains the source
-    // of execution progress and the UI never resends on a dropped response.
-    for await (const frame of readSse(upstream.body)) {
-      const type = frame?.type || frame?.event;
-      if (type === 'response.created' || type === 'response.in_progress' || type === 'response.completed') {
-        if (frame.response?.session_id !== sessionId || frame.response?.metadata?.agentkit?.agentId !== agentId) break;
-        return { ok: true, value: { invocationId } };
-      }
-      if (type === 'response.failed' || type === 'response.canceled' || type === 'error') break;
-    }
-    throw fail('CLOUD_SESSION_SUBMISSION_UNCONFIRMED', '云端尚未确认本次提交，请先刷新会话状态', 502);
+    }, signal);
   };
 }

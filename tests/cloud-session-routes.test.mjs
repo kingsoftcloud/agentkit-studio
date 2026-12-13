@@ -25,7 +25,8 @@ function setup({ agent = managed, sessionAgent = ref.agentId, events, actions = 
     if (Object.hasOwn(actions, name)) return { data: actions[name] };
     assert.fail(`unexpected action ${name}`);
   }, streamAction: async (name, input, options) => {
-    assert.equal(options.signal, signal);
+    if (input.ContinueOnDisconnect) assert.equal(options.signal.aborted, false);
+    else assert.equal(options.signal, signal);
     calls.push([name, input]);
     return streamAction();
   } };
@@ -293,4 +294,78 @@ test('an explicit cloud sandbox choice is carried by the original RunAgent reque
     invocationId: 'run-test', text: 'hello', permissionMode: 'unsupported',
   }), { code: 'CLOUD_SESSION_PERMISSION_INVALID' });
   assert.equal(invalid.calls.some(([action]) => action === 'RunAgent'), false);
+});
+
+function bufferedSubmission(pages, { bodyOnly = false } = {}) {
+  const calls = [];
+  const controller = new AbortController();
+  const client = {
+    async getAgent() { return managed; },
+    async action(name, query, { signal }) {
+      if (name === 'GetSession') return { data: { Session: { AgentId: ref.agentId, SessionId: ref.sessionId } } };
+      calls.push({ name, query, signal });
+      const data = pages.shift();
+      if (data instanceof Error) throw data;
+      return { data };
+    },
+    streamAction(name, query, { signal }) {
+      calls.push({ name, query, signal });
+      if (bodyOnly) return new Response(new ReadableStream({
+        start(stream) { signal.addEventListener('abort', () => stream.error(signal.reason), { once: true }); },
+      }));
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    },
+  };
+  const run = createCloudSessionRoutes({ serverClientPromise: Promise.resolve(client) });
+  const submitted = run('agents/cloud-session-send', {
+    ...ref, invocationId: 'inv-1', text: '只执行一次', requestToolApproval: true,
+  }, controller.signal);
+  return { submitted, controller, calls };
+}
+
+const flushMicrotasks = () => new Promise(resolve => setImmediate(resolve));
+const activeRun = { ActiveInvocationId: 'inv-1', ActiveRunStatus: 'waiting' };
+
+test('a buffered stream admits the original live run once, then discards its pending reader', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const bodyOnly of [false, true]) {
+    const { submitted, calls } = bufferedSubmission([
+      new Error('history briefly unavailable'),
+      history([], { ...activeRun, ActiveRunStatus: bodyOnly ? 'running' : 'waiting' }),
+    ], { bodyOnly });
+    await flushMicrotasks();
+    t.mock.timers.tick(1000);
+    await flushMicrotasks();
+    t.mock.timers.tick(2000);
+    assert.deepEqual(await submitted, { ok: true, value: { invocationId: 'inv-1' } });
+    t.mock.timers.tick(4000);
+    await flushMicrotasks();
+    assert.deepEqual(calls.map(c => c.name), ['RunAgent', 'ListSessionEvents', 'ListSessionEvents']);
+    assert.ok(calls[0].signal.aborted);
+    assert.equal(calls[0].query.ContinueOnDisconnect, true);
+    assert.deepEqual(calls[1].query, { AgentId: ref.agentId, SessionId: ref.sessionId, Limit: 1, EventTypes: ['run_status'] });
+  }
+});
+
+test('a buffered submission never trusts a different, degraded or inactive run and stops when cancelled', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pages = [
+    { AgentId: 'other' }, { SessionId: 'other' }, { ActiveInvocationId: 'previous' },
+    { CursorSource: 'database' }, { ActiveRunStatus: 'idle' }, { Degraded: true }, { PersistenceDegraded: true },
+  ].map(change => history([], { ...activeRun, ...change }));
+  const count = pages.length;
+  const { submitted, calls, controller } = bufferedSubmission(pages);
+  await flushMicrotasks();
+  for (let i = 0; i < count; i++) {
+    t.mock.timers.tick(4000);
+    await flushMicrotasks();
+  }
+  controller.abort();
+  await assert.rejects(submitted, { name: 'AbortError' });
+  t.mock.timers.tick(10000);
+  await flushMicrotasks();
+  assert.equal(calls.filter(c => c.name === 'ListSessionEvents').length, count);
+  assert.equal(calls.filter(c => c.name === 'RunAgent').length, 1);
 });
