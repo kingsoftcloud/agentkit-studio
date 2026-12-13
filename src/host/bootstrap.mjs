@@ -508,7 +508,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     registry: () => ctx.get('agentPresets'), sessions: () => ctx.get('sessions'),
     sessionQuery: () => ctx.get('sessionQuery'), agents: () => ctx.get('agents'),
     deploymentAgents, serverClient: () => serverClientPromise, compatible: () => hostCompatibility.require('agent-presets'),
-    restorePreset, onFailure: turnObservation.failure,
+    restorePreset, turnObservation, onFailure: turnObservation.failure,
   }) : undefined;
   if (cloudChat) ctx.on('agent/pre-step', cloudChat.beforeStep, { global: true, prepend: true });
   if (turnObservation) {

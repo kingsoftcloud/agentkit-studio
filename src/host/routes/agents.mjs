@@ -209,12 +209,13 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
             return { ok: true, value: { agentId, selectedPermissionMode,
                 allowedPermissionModes: allowed, executionPolicy: connection.executionPolicy || null } };
         }
-        if (endpoint === 'agents/cloud-chat-readiness') {
+        if (endpoint === 'agents/cloud-chat-readiness' || endpoint === 'agents/cloud-chat-interaction') {
             try {
                 if (!cloudChat) throw cloudRouteUnavailable();
                 const sessionId = traceIdentifier(payload?.sessionId);
                 if (!sessionId) throw cloudRouteUnavailable();
-                return { ok: true, value: await cloudChat.forSession(sessionId, signal) };
+                return { ok: true, value: await cloudChat.forSession(sessionId, signal, endpoint === 'agents/cloud-chat-interaction'
+                    ? { interaction: payload } : { recover: payload.recover === true }) };
             } catch (error) {
                 signal?.throwIfAborted();
                 return { ok: false, error: { code: error?.code || 'CLOUD_CHAT_CHECK_FAILED',

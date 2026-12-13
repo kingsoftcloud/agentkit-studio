@@ -15,8 +15,9 @@ import { MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL, verifyCloudChatBootstrap } fro
 
 const available = new Set(['READY', 'AVAILABLE_UPDATING']);
 export const CLOUD_PROVIDER = 'agentkit-studio-cloud';
+export const deploymentSessionId = id => `studio-${sha256(String(id)).slice(0, 40)}`;
 
-async function inspectManagedDeployment({ remote, record, endpoint, token, fetchImpl, signedClient, signal }) {
+async function inspectManagedDeployment({ remote, record, endpoint, token, fetchImpl, signedClient, signal, onVerified }) {
   const { plan, cloudAgentId } = record;
   const state = remote.DeploymentState;
   const runtime = remote.Deployment?.RuntimeConfig || remote.RuntimeConfig;
@@ -29,6 +30,7 @@ async function inspectManagedDeployment({ remote, record, endpoint, token, fetch
   if (signedClient) {
     const result = await signedClient.action('GetAgentUiBootstrap', { AgentId: cloudAgentId }, { signal });
     data = verifyCloudChatBootstrap(result, cloudAgentId);
+    onVerified?.(data);
   } else {
     // The public bootstrap asks Server to verify the managed Host with its own runtime credential.
     const response = await fetchImpl(`${endpoint}/agentengine/api/v1/GetAgentUiBootstrap`, {
@@ -104,7 +106,7 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
     return project(await getRecord(agentId));
   }
   // Never exposed as a browser RPC: the platform token stays on the Node Host.
-  async function connect(agentId, { conversation = false, signal } = {}) {
+  async function connect(agentId, { conversation = false, signal, onVerified } = {}) {
     const record = await getRecord(agentId);
     const agent = await project(record);
     if (!available.has(record.state)) throw portableError('DEPLOYMENT_NOT_READY', '云端部署尚未就绪，请在智能体详情的「部署记录」中刷新状态');
@@ -131,7 +133,7 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
     if (current.plan.deploymentType === 'ManagedRuntime') {
       const signedClient = signedChat ? await serverClientPromise : null;
       if (signedChat && !signedClient) throw unverified();
-      const identity = await inspectManagedDeployment({ remote, record: current, endpoint, token, fetchImpl, signedClient, signal });
+      const identity = await inspectManagedDeployment({ remote, record: current, endpoint, token, fetchImpl, signedClient, signal, onVerified });
       if (!identity) throw unverified();
       return { agent, ...(signedChat ? { signedClient } : { endpoint, token }), ...identity };
     }

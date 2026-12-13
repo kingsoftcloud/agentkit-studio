@@ -113,6 +113,17 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
   const traceLimit = Number.isInteger(maxTraces) && maxTraces > 0 ? maxTraces : 500;
   async function ensureDir() { await mkdir(storeDir, { recursive: true, mode: 0o700 }); }
 
+  // Write the identity before crossing the network boundary. syncTrace
+  // atomically replaces this same file at turn/end and handles retention.
+  async function checkpointCloudTurn({ traceId, sessionId, agentId, startedAt, provenance }) {
+    await ensureDir();
+    await saveTrace(join(storeDir, `${traceStorageId(traceId)}.json`), {
+      traceId, sessionId, agentId, agentName: agentId, runId: provenance.cloudInvocationId,
+      status: 'unconfirmed', executionLocation: 'cloud', startedAt, completedAt: null,
+      spanCount: 0, spans: [], events: [], provenance,
+    });
+  }
+
   async function syncTrace({ traceId, sessionId, agentId, agentName, status, startedAt, completedAt, executionLocation = 'local', provenance, events = [], measuredTokenUsage }) {
     await ensureDir();
     if (!Array.isArray(events) || events.length > MAX_TRACE_EVENTS || events.some(event => Buffer.byteLength(JSON.stringify(event), 'utf8') > MAX_TRACE_EVENT_BYTES)) throw new StudioObservabilityError('TRACE_TOO_LARGE', 'Trace 事件超过大小或数量上限');
@@ -213,5 +224,5 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
     return trace?.otlp || null;
   }
 
-  return { syncTrace, overview, list, get, getOtlp };
+  return { checkpointCloudTurn, syncTrace, overview, list, get, getOtlp };
 }

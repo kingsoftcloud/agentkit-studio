@@ -10,7 +10,7 @@ import { nativeCodexUsage } from './codex-usage.mjs';
  */
 import { prepareLocalResourceContext, writeBoundMemory } from '../local-runtime.mjs';
 import { studioCodexReasoningWire } from '../model-reasoning.mjs';
-import { readSse } from '../sse.mjs';
+import { changedCloudItem, cloudCancelledError, cloudDoneParts, cloudTextItems, readCloudEvents } from './cloud-response-stream.mjs';
 import { streamDshLocalResponse } from './dsh-local-response.mjs';
 import { CODEX_PROVIDER } from './codex-models.mjs';
 import { HARNESS_SERVICE_MODEL_PROVIDER, NATIVE_ENGINE_EVENT, NATIVE_ENGINE_TEXT, NATIVE_ENGINE_TOOL_DRAFT, resolveWorkspaceHarnessModel } from './native-engine-runtime.mjs';
@@ -25,7 +25,7 @@ import { createStudioWebTools } from './studio-public-web.mjs';
 import { createUserQuestionTool } from './user-question-tool.mjs';
 import { hasManagedApprovalRun, hasManagedRun, requestManagedApproval } from '../managed-runtime-approval.mjs';
 import { ksxcChatFailure } from '../ksxc-auth-env.mjs';
-import { cloudRouteUnavailable, MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL, traceIdentifier } from '../cloud-chat-contract.mjs';
+import { cloudRouteUnavailable, cloudStreamGuard, MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL, traceIdentifier } from '../cloud-chat-contract.mjs';
 const ROUTE = 'agentkit-studio';
 /**
  * Agent preset scopes dispatch `agent/request` before the root Agent loop
@@ -154,44 +154,6 @@ function lastUser(messages, includeTeamMessages = false) {
   const reversed = [...(Array.isArray(messages) ? messages : [])].reverse();
   return reversed.find(message => isUserInput(message, includeTeamMessages))
     || (includeTeamMessages ? reversed.find(message => message?.role === 'user') : undefined);
-}
-
-function cloudCancelledError(reason) {
-  const detail = reason instanceof Error ? reason.message : String(reason || '');
-  return Object.assign(new Error(detail && detail !== 'This operation was aborted' ? `云端 Agent 运行已取消：${detail}` : '云端 Agent 运行已取消'), {
-    code: 'CLOUD_RUN_CANCELLED',
-  });
-}
-
-async function* parseSse(body, signal) {
-  if (signal?.aborted) throw cloudCancelledError(signal.reason);
-  if (!body) return;
-  const reader = body.getReader?.();
-  if (!reader) return;
-  const abort = () => { try { void reader.cancel?.(signal.reason); } catch {} };
-  signal?.addEventListener('abort', abort, { once: true });
-  try {
-    const chunks = {
-      async *[Symbol.asyncIterator]() {
-        for (;;) {
-          if (signal?.aborted) throw cloudCancelledError(signal.reason);
-          const { done, value } = await reader.read();
-          if (signal?.aborted) throw cloudCancelledError(signal.reason);
-          if (done) break;
-          yield value;
-        }
-      },
-    };
-    yield* readSse(chunks, { repairDetachedResponseEvents: true });
-  } catch (error) {
-    if (signal?.aborted) throw cloudCancelledError(signal.reason);
-    if (error instanceof SyntaxError) throw Object.assign(new Error('云端 Agent 流包含无效事件'), { code: 'CLOUD_STREAM_INVALID' });
-    if (error?.code === 'UPSTREAM_STREAM_TRUNCATED') throw Object.assign(new Error('云端 Agent 流在事件结束前断开'), { code: 'CLOUD_STREAM_INCOMPLETE' });
-    throw error;
-  } finally {
-    signal?.removeEventListener('abort', abort);
-    try { reader.releaseLock?.(); } catch {}
-  }
 }
 
 function createChunkState() {
@@ -370,47 +332,33 @@ function localFrames(handler, payload, context) {
 
 export async function* cloudFrames(body, signal, { onEvent, runtime } = {}) {
   const state = createChunkState();
-  const textItems = new Map();
+  const items = cloudTextItems();
   let activeTextKey;
-  const textFrames = (kind, event, snapshot = false, done = false) => {
-    const identity = event.item_id ?? event.output_index;
-    const text = String((done ? event.text : event.delta) || '');
-    if (identity === undefined) return [
-      ...(snapshot ? appendSnapshot(state, kind, text) : appendBlock(state, kind, text)),
-      ...(done ? closeBlock(state, kind) : []),
-    ];
-    const key = JSON.stringify([kind, identity, event.content_index ?? event.summary_index ?? 0]);
-    const previous = textItems.get(key) || '';
-    if (done && typeof event.text !== 'string') return activeTextKey === key ? closeBlock(state, kind) : [];
-    if (snapshot && text === previous) {
-      return done && activeTextKey === key ? closeBlock(state, kind) : [];
-    }
-    const frames = [];
-    if (snapshot && textItems.has(key) && activeTextKey !== key) {
-      throw Object.assign(new Error('云端已结束的消息内容发生变化'), { code: 'CLOUD_STREAM_ITEM_CHANGED' });
-    }
-    if (snapshot && !text.startsWith(previous)) {
-      // A correction can replace an open block, but a late snapshot must never
-      // overwrite another item's block or append an already displayed answer.
-      if (activeTextKey !== key || state.currentKind !== kind || state.currentText !== previous) {
-        throw Object.assign(new Error('云端已结束的消息内容发生变化'), { code: 'CLOUD_STREAM_ITEM_CHANGED' });
+  const textFrames = (kind, event, done = false) => {
+    const edit = items.update(kind, event, done);
+    if (!edit) return [];
+    if (edit.replacement != null) {
+      // Corrections can only replace one still-open native block.
+      if (activeTextKey !== edit.key || state.currentKind !== kind || state.currentText !== edit.previous) {
+        throw changedCloudItem();
       }
-      frames.push(...appendSnapshot(state, kind, text));
-    } else {
-      if (activeTextKey !== key) {
-        frames.push(...closeCurrentBlock(state));
-        activeTextKey = key;
-      }
-      frames.push(...appendBlock(state, kind, snapshot ? text.slice(previous.length) : text));
+      return appendSnapshot(state, kind, edit.replacement);
     }
-    textItems.set(key, snapshot ? text : previous + text);
-    if (done) frames.push(...closeBlock(state, kind));
-    return frames;
+    // A part's done event can precede a longer lifecycle snapshot. Leave
+    // the native block open until the next part or response.completed.
+    const frames = activeTextKey === edit.key ? [] : closeCurrentBlock(state);
+    activeTextKey = edit.key;
+    return [...frames, ...appendBlock(state, kind, edit.delta)];
   };
-  let completed = false;
-  for await (const event of parseSse(body, signal)) {
+  let completed = false, incompleteMessage = false;
+  for await (const event of readCloudEvents(body, signal)) {
     if (signal?.aborted) throw cloudCancelledError(signal.reason);
     const type = String(event?.type || event?.event || '');
+    // Validate before the Host records a successful terminal event. A
+    // contradictory snapshot must still be reconciled on the original run.
+    const completedEvent = /^response\.completed$/i.test(type);
+    if (completedEvent && incompleteMessage) throw changedCloudItem();
+    const remainder = completedEvent ? items.remainder(event) : '';
     if (await onEvent?.(event)) continue;
     if (/^response\.(failed|error)$/i.test(type) || /^error$/i.test(type)) {
       if (runtime === 'ksxc') {
@@ -424,16 +372,25 @@ export async function* cloudFrames(body, signal, { onEvent, runtime } = {}) {
       throw Object.assign(new Error('云端 Agent 流未完整结束'), { code: 'CLOUD_STREAM_INCOMPLETE' });
     }
     if (/^response\.cancel(?:ed|led)$/i.test(type)) throw cloudCancelledError();
-    if (/^response\.completed$/i.test(type)) {
+    if (completedEvent) {
       completed = true;
+      yield* appendBlock(state, 'text', remainder);
       const usage = event.response?.usage || event.usage;
       if (usage && ['input_tokens', 'output_tokens'].every(key => Number.isSafeInteger(usage[key]) && usage[key] >= 0)) {
         yield { type: 'usage', usage: nativeCodexUsage({ inputTokens: usage.input_tokens, outputTokens: usage.output_tokens,
           cachedInputTokens: usage.input_tokens_details?.cached_tokens || 0, reasoningTokens: usage.output_tokens_details?.reasoning_tokens }) };
       }
-      continue;
+      break;
     }
     const item = event?.item || event?.output_item || event?.response?.output_item || event?.data?.item || {};
+    if (type === 'response.output_item.added' && ['message', 'reasoning'].includes(item.type)) {
+      items.identify(item.id, event.output_index, item.type === 'reasoning' ? 'reasoning' : 'text');
+    }
+    if (type === 'response.output_item.done' && item.type === 'message' && item.status != null && item.status !== 'completed') {
+      // Wait for the lifecycle failure or cancellation so its reason wins.
+      incompleteMessage = true;
+      continue;
+    }
     const callId = String(event?.call_id || event?.callId || item?.call_id || item?.callId || item?.id || '').trim();
     const toolName = String(event?.name || event?.tool_name || item?.name || item?.function?.name || item?.function?.function?.name || state.toolNames.get(callId) || '').trim();
     const itemType = String(item?.type || event?.tool_type || '').toLowerCase();
@@ -451,19 +408,23 @@ export async function* cloudFrames(body, signal, { onEvent, runtime } = {}) {
       continue;
     }
     if (type.includes('reasoning_summary_text.delta')) {
-      yield* textFrames('reasoning', event, event.replace === true);
+      yield* textFrames('reasoning', event);
     } else if (type.includes('output_text.delta')) {
-      yield* textFrames('text', event, event.replace === true);
+      yield* textFrames('text', event);
     } else if (type.includes('reasoning_summary_text.done')) {
-      yield* textFrames('reasoning', event, true, true);
+      yield* textFrames('reasoning', event, true);
     } else if (type.includes('output_text.done')) {
-      yield* textFrames('text', event, true, true);
-    }
-    else {
+      yield* textFrames('text', event, true);
+    } else if (type === 'response.content_part.done' || type === 'response.output_item.done') {
+      for (const part of cloudDoneParts(event)) yield* textFrames('text', part, true);
+    } else {
       const reasoning = event?.reasoning_content || event?.reasoning;
-      const text = event?.delta || event?.output_text?.delta || event?.response?.output_text?.delta;
+      // Legacy unnamed deltas are text. Do not interpret other Responses
+      // payloads (tool arguments, raw reasoning, etc.) as a user-facing answer.
+      const legacy = !type.startsWith('response.') || type === 'response.delta' || type === 'response.text.delta';
+      const text = (legacy && event?.delta) || event?.output_text?.delta || event?.response?.output_text?.delta;
       if (reasoning) yield* appendBlock(state, 'reasoning', reasoning);
-      if (text) yield* appendBlock(state, 'text', text);
+      if (text) yield* textFrames('text', { ...event, delta: text });
     }
   }
   if (signal?.aborted) throw cloudCancelledError(signal.reason);
@@ -876,7 +837,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       }
       const toolRecorder = runtime === 'ksxc' || routed?.source === 'agentengine-managed-runtime'
         ? createResponsesToolRecorder(toolAgent?.session, studioTurn?.event) : null;
-      let dispatched = false, streamOpened = false, terminal = false, cancellation;
+      let dispatched = false, streamOpened = false, terminal = false, cancellation, exchange, lost = false;
       const cancelCloudRun = () => {
         if (!dispatched || terminal || typeof cloudClient.action !== 'function') return;
         cancellation ??= Promise.resolve().then(() => cloudClient.action('CancelRun', {
@@ -888,6 +849,8 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       try {
         options.signal?.throwIfAborted();
         studioTurn?.stage('dispatch');
+        exchange = await studioTurn?.beginCloud?.({ agentId, invocationId });
+        options.signal?.throwIfAborted();
         dispatched = true;
         options.signal?.addEventListener('abort', onAbort, { once: true });
         const upstream = await cloudClient.streamAction('RunAgent', {
@@ -897,6 +860,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           Stream: true,
           ApiFormat: 'responses',
           InvocationId: invocationId,
+          ...(exchange?.approvalMode ? { Metadata: { agentengine: { tool_approval_mode: exchange.approvalMode } } } : {}),
           ...(businessUserId ? { UserId: businessUserId } : {}),
           ...(runtime === 'ksxc' && options.studioSelectedModel && ![MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL].includes(options.studioSelectedModel) && options.provider === 'agentkit-studio-cloud'
             ? { Model: options.studioSelectedModel } : {}),
@@ -905,13 +869,15 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
         studioTurn?.request({ requestId: upstream.headers?.get?.('x-request-id') });
         studioTurn?.stage('stream');
         let assistantText = '';
+        const verify = cloudStreamGuard({ sessionId, agentId, invocationId });
         const onEvent = event => {
           const type = event?.type || event?.event || '';
           const response = event?.response;
+          verify(event);
           if (studioTurn && ['response.created', 'response.in_progress', 'response.completed'].includes(type) && traceIdentifier(response?.id)) {
-            if (typeof response.session_id === 'string' && response.session_id !== sessionId) throw cloudRouteUnavailable();
             studioTurn.cloud({ runId: invocationId, requestId: event.RequestId || event.request_id });
           }
+          exchange?.observe(event);
           terminal ||= /^(?:response\.(?:completed|failed|error|incomplete|cancel(?:ed|led))|error)$/i.test(type);
           if (studioTurn && /^(?:response\.(?:failed|error|incomplete)|error)$/i.test(type)) studioTurn.failure({
             code: event.error?.code || response?.error?.code || event.ReasonCode,
@@ -921,7 +887,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           return toolRecorder?.observe(event);
         };
         for await (const frame of cloudFrames(upstream.body, options.signal, { onEvent, runtime })) {
-          if (frame?.type === 'text-delta') assistantText += String(frame.text || '');
+          if (frame?.type === 'block-end' && frame.block.type === 'text') assistantText += frame.block.text;
           yield frame;
         }
         if (preparedCloudResources?.memoryWrite && preparedCloudResources.memory) {
@@ -946,6 +912,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           }
         }
       } catch (error) {
+        lost = streamOpened && !terminal && !options.signal?.aborted;
         studioTurn?.failure(error);
         if (runtime === 'ksxc' && error?.status === 403 && !options.signal?.aborted) {
           const failure = ksxcChatFailure(error.code);
@@ -958,9 +925,10 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       } finally {
         options.signal?.removeEventListener('abort', onAbort);
         toolRecorder?.close();
-        // DSH can close an iterator without throwing. Cancel the exact remote
-        // invocation on early exit, and leave settled runs alone.
-        if (streamOpened || options.signal?.aborted) await (cancellation ?? cancelCloudRun());
+        exchange?.close();
+        // A passive stream loss is not a user stop. Reconcile the original
+        // invocation on reopen. Explicit abort and iterator return still stop it.
+        if (streamOpened && !lost || options.signal?.aborted) await (cancellation ?? cancelCloudRun());
       }
     },
   };

@@ -302,7 +302,8 @@ export function createProductClient(connection, { window = globalThis.window } =
             })()
             : request('/api/v1/agents/' + encodeURIComponent(id)),
         ensureDshPreset,
-        cloudChatReadiness: (sessionId, signal) => studioBridgeOperation('agents/cloud-chat-readiness', { sessionId }, signal),
+        cloudChatReadiness: (sessionId, signal) => studioBridgeOperation('agents/cloud-chat-readiness', { sessionId, recover: true }, signal),
+        cloudChatInteraction: (payload, signal) => studioBridgeOperation('agents/cloud-chat-interaction', payload, signal),
         syncModelCredential,
         modelCredentialStatus,
         teams: (action, payload = {}) => studioBridgeOperation(`teams/${action}`, payload),

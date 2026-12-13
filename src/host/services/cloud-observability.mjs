@@ -1,8 +1,7 @@
 import { isDshModelFailureCode } from '../../model-failure.mjs';
-import { cloudTraceRunId, normalizeFailureStage, traceIdentifier } from '../../cloud-chat-contract.mjs';
+import { cloudTraceRunId, isActiveCloudTurn, normalizeFailureStage, traceIdentifier } from '../../cloud-chat-contract.mjs';
 
 const sessionIdentifier = value => typeof value === 'string' && /^[^\s\u0000-\u001f\u007f]{1,256}$/u.test(value);
-const active = new Set(['starting', 'started', 'running', 'in_progress', 'resuming', 'pending', 'queued', 'waiting', 'paused', 'awaiting_input', 'waiting_for_approval', 'waiting_for_input']);
 const terminal = new Set(['completed', 'succeeded', 'success', 'failed', 'error', 'interrupted', 'resume_failed', 'aborted', 'canceled', 'cancelled', 'timeout', 'timed_out']);
 const abnormal = new Set(['failed', 'error', 'interrupted', 'resume_failed', 'aborted', 'timeout', 'timed_out']);
 const eventTypes = ['run_status', 'tool_call', 'tool_result'];
@@ -40,7 +39,7 @@ function eventTime(value) {
 
 function runStatus(value) {
   const status = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  return active.has(status) || terminal.has(status) ? status : undefined;
+  return isActiveCloudTurn(status) || terminal.has(status) ? status : undefined;
 }
 
 function latestRun(session) {
@@ -116,6 +115,51 @@ function projectTurns(events) {
   return { items: items.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')), incomplete };
 }
 
+// Diagnostics can show a partial timeline. Re-enabling the composer instead
+// requires an unambiguous order and identity for this invocation's statuses.
+export function cloudInvocationStatus({ Events, SnapshotSeqId }, invocationId) {
+  const rows = Events.filter(row => row.EventType === 'run_status'
+    && (row.InvocationId === invocationId || row.Metadata?.run_id === invocationId));
+  if (!rows.length) return;
+  const legacy = SnapshotSeqId == null && rows.every(row => row.SeqId == null);
+  const statuses = new Map();
+  for (const row of rows) {
+    if ([row.InvocationId, row.Metadata?.run_id].some(id => id != null && id !== invocationId)) return;
+    const status = runStatus(row.Metadata?.status ?? row.Content?.status);
+    if (!status || row.Content?.status != null && runStatus(row.Content.status) !== status) return;
+    if (legacy && rows.length === 1) return status;
+    if (legacy && typeof row.Timestamp !== 'string') return;
+    const position = legacy ? Date.parse(row.Timestamp) : row.SeqId;
+    if (!Number.isSafeInteger(position)) return;
+    if (!legacy && (position < 1 || SnapshotSeqId != null && position > SnapshotSeqId)) return;
+    if (statuses.has(position) && statuses.get(position) !== status) return;
+    statuses.set(position, status);
+  }
+  return statuses.get(Math.max(...statuses.keys()));
+}
+
+// Host-only. The recovery reader needs the exact history window to fetch
+// messages. Neither raw events nor cursors are part of the diagnostics RPC.
+export async function readCloudTurnHistory(serverClientPromise, payload, signal) {
+  const agentId = cloudAgentId(payload?.agentId);
+  const sessionId = payload?.sessionId;
+  if (!sessionIdentifier(sessionId)) throw issue('INVALID_SESSION_ID', '云端 Session ID 无效', 400);
+  const server = await serverClientPromise;
+  signal?.throwIfAborted();
+  const sessionResponse = await server.action('GetSession', { SessionId: sessionId }, { signal });
+  signal?.throwIfAborted();
+  const session = sessionResponse.data?.Session;
+  if (session?.SessionId !== sessionId || session.AgentId !== agentId) throw scopeMismatch();
+  const { data } = await server.action('ListSessionEvents', {
+    AgentId: agentId, SessionId: sessionId, EventTypes: eventTypes, Limit: historyLimit,
+  }, { signal });
+  signal?.throwIfAborted();
+  if (!Array.isArray(data?.Events) || data.Events.length > historyLimit) throw invalidResponse();
+  const mismatched = row => row?.SessionId !== sessionId || row.AgentId != null && row.AgentId !== agentId;
+  if (mismatched(data) || data.Events.some(mismatched)) throw scopeMismatch();
+  return { agentId, sessionId, data };
+}
+
 export function createCloudObservability({ serverClientPromise, diagnoseTurn, studioObservabilityPromise }) {
   async function sessions(payload, signal) {
     const agentId = cloudAgentId(payload?.agentId);
@@ -136,23 +180,9 @@ export function createCloudObservability({ serverClientPromise, diagnoseTurn, st
   }
 
   async function turns(payload, signal, includeLocal = true) {
-    const agentId = cloudAgentId(payload?.agentId);
-    const sessionId = payload?.sessionId;
-    if (!sessionIdentifier(sessionId)) throw issue('INVALID_SESSION_ID', '云端 Session ID 无效', 400);
-    const server = await serverClientPromise;
-    signal?.throwIfAborted();
-    const sessionResponse = await server.action('GetSession', { SessionId: sessionId }, { signal });
-    signal?.throwIfAborted();
-    const session = sessionResponse.data?.Session;
-    if (session?.SessionId !== sessionId || session.AgentId !== agentId) throw scopeMismatch();
-    const { data } = await server.action('ListSessionEvents', {
-      AgentId: agentId, SessionId: sessionId, EventTypes: eventTypes, Limit: historyLimit,
-    }, { signal });
-    signal?.throwIfAborted();
-    if (!Array.isArray(data?.Events) || data.Events.length > historyLimit) throw invalidResponse();
-    if (data.SessionId !== sessionId || data.Events.some(event => event?.SessionId !== sessionId)) throw scopeMismatch();
-    const source = historySources.has(data.DataSource) ? data.DataSource : 'unknown';
+    const { agentId, sessionId, data } = await readCloudTurnHistory(serverClientPromise, payload, signal);
     const { items, incomplete } = projectTurns(data.Events);
+    const source = historySources.has(data.DataSource) ? data.DataSource : 'unknown';
     const observability = includeLocal && items.length && await studioObservabilityPromise;
     if (observability) {
       const recent = (await observability.list({ range: '30d', agentId, cloudSessionId: sessionId, executionLocation: 'cloud' }).catch(() => null))?.items || [];

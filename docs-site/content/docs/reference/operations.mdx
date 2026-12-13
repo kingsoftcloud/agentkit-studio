@@ -1,17 +1,17 @@
 ---
 title: "控制协议"
-description: "169 个 operation id 的完整清单，按 26 个域分组，每条给出 Host 侧处理器位置。"
+description: "170 个 operation id 的完整清单，按 26 个域分组，每条给出 Host 侧处理器位置。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 传输约定
 
-控制通道固定为 `/agentkit`，共 169 个 operation id，分布在 26 个域。
+控制通道固定为 `/agentkit`，共 170 个 operation id，分布在 26 个域。
 
 | 约定 | 值 | 源码 |
 | --- | --- | --- |
-| 控制通道 | `/agentkit` | `src/contracts/operations.mjs:178` |
+| 控制通道 | `/agentkit` | `src/contracts/operations.mjs:179` |
 | 请求信封 | `{ operationId, payload }`，payload 必须是可序列化 JSON | `src/contracts/wire.mjs` |
 | 响应信封 | `{ ok: true, value }` 或 `{ ok: false, error }` | `src/contracts/wire.mjs` |
 | 取消 | 第四个参数 `AbortSignal`；取消后只回一个终态信封，不重试未知副作用 | `src/contracts/definitions.mjs:8` |
@@ -31,7 +31,7 @@ description: "169 个 operation id 的完整清单，按 26 个域分组，每�
 | `teams` | 8 | 专家团的保存、启动、状态、历史与停止。 |
 | `team-templates` | 2 | 专家团模板的列表与详情。 |
 | `sessions` | 24 | 会话导出、原生恢复、子任务、A2A、审批与命令输出。最大的一个域。 |
-| `agents` | 19 | Agent 的本地与云端生命周期、执行策略与会话视图。 |
+| `agents` | 20 | Agent 的本地与云端生命周期、执行策略与会话视图。 |
 | `models` | 10 | 模型目录、凭证同步与 Codex 模型目录。 |
 | `resources` | 2 | 资源目录的列出与删除。 |
 | `mcp` | 4 | MCP Server 的创建、更新、探测与删除。 |
@@ -118,12 +118,13 @@ description: "169 个 operation id 的完整清单，按 26 个域分组，每�
 | `agents` | `agents/avatar-set` | avatar-set | `src/host/routes/agents.mjs:43` |
 | `agents` | `agents/create-local` | 创建本地 | `src/host/routes/agents.mjs:68` |
 | `agents` | `agents/update-cloud` | 更新云端 | `src/host/routes/agents.mjs:115` |
-| `agents` | `agents/ensure-preset` | 确保预设存在 | `src/host/routes/agents.mjs:225` |
-| `agents` | `agents/cloud-chat-readiness` | cloud-chat-readiness | `src/host/routes/agents.mjs:212` |
+| `agents` | `agents/ensure-preset` | 确保预设存在 | `src/host/routes/agents.mjs:226` |
+| `agents` | `agents/cloud-chat-readiness` | 检查云端会话权限与任务状态 | `src/host/routes/agents.mjs:212` |
+| `agents` | `agents/cloud-chat-interaction` | 提交云端会话的审批决定或回答 | `src/host/routes/agents.mjs:212` |
 | `agents` | `agents/managed-delete` | 删除托管资源 | `src/host/routes/agents.mjs:140` |
 | `agents` | `agents/execution-policy` | 读取执行策略 | `src/host/routes/agents.mjs:185` |
 | `agents` | `agents/execution-policy-set` | 设置执行策略 | `src/host/routes/agents.mjs:196` |
-| `agents` | `agents/conversation-surface` | 读取对话视图 | `src/host/routes/agents.mjs:250` |
+| `agents` | `agents/conversation-surface` | 读取对话视图 | `src/host/routes/agents.mjs:251` |
 | `agents` | `agents/local-get` | 读取本地 | `src/host/routes/agents.mjs:68` |
 | `agents` | `agents/update-local` | 更新本地 | `src/host/routes/agents.mjs:68` |
 | `agents` | `agents/local-delete` | 删除本地 | `src/host/routes/agents.mjs:53` |
@@ -240,7 +241,7 @@ description: "169 个 operation id 的完整清单，按 26 个域分组，每�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| operation id 数 | `169` | 新增或删除都是破坏性变更 |
+| operation id 数 | `170` | 新增或删除都是破坏性变更 |
 | 域数 | `26` | 新增域需要同步本页与路由 |
 | 通道 | `/agentkit` | 客户端硬编码，不可配置 |
 
