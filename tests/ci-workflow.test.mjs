@@ -11,3 +11,14 @@ test('CI produces the required checks for merge-queue entries', () => {
   assert.equal(workflow.jobs.test.name, 'public-gate');
   assert.equal(workflow.jobs['patched-host'].name, 'patched-dsh-host');
 });
+
+test('Linux Host CI provisions and exercises the sandbox before running the workflow tests', () => {
+  const workflow = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
+  const steps = workflow.jobs['patched-host'].steps;
+  const verify = steps.findIndex(step => step.run?.includes('verify-patched-dsh-host.mjs'));
+  assert.ok(verify > 0);
+  const setup = steps.slice(0, verify).find(step => step.run?.includes('bubblewrap'));
+  assert.equal(setup?.if, "runner.os == 'Linux'");
+  assert.match(setup.run, /apt-get .*install .*\bbubblewrap\b/);
+  assert.match(setup.run, /^bwrap --ro-bind \/ \/ .*--die-with-parent -- true$/m);
+});

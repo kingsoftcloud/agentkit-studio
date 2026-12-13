@@ -233,17 +233,19 @@ jobs:
           key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', '.ci-dsh/pnpm-lock.yaml') }}
           restore-keys: |
             pnpm-store-${{ runner.os }}-
-      - name: Install native libc test toolchain
+      - name: Prepare Linux libc and workflow sandbox tests
         if: runner.os == 'Linux'
         timeout-minutes: 8
         run: |
           set -euo pipefail
-          # musl-tools is supplied by Ubuntu. Other runner repositories cannot
+          # Both dependencies are supplied by Ubuntu. Other runner repositories cannot
           # provide this dependency and need not be reachable for this job.
           ubuntu_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
           sudo apt-get "${ubuntu_sources[@]}" update -o Acquire::Retries=5 \
             -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20
-          sudo apt-get "${ubuntu_sources[@]}" install -y --no-install-recommends musl-tools
+          sudo apt-get "${ubuntu_sources[@]}" install -y --no-install-recommends musl-tools bubblewrap
+          # Match the pinned Host's read-only probe before starting the full build.
+          bwrap --ro-bind / / --dev /dev --unshare-pid --proc /proc --die-with-parent -- true
       - name: Build and test the patched DSH host
         timeout-minutes: 15
         run: pnpm exec node scripts/verify-patched-dsh-host.mjs --source .ci-dsh --patches "${{ steps.dsh-pin.outputs.patches }}" --output .artifacts/patched-host --report .artifacts/patched-host-acceptance.json
