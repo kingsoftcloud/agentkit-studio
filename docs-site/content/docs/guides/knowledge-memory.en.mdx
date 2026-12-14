@@ -12,6 +12,24 @@ Knowledge bases and Memory are two different things: a **knowledge base** is rea
   - Local memory (DSH Native local memory) needs no cloud binding, but is available only under the **StarOrigin Harness** runtime.
 </Callout>
 
+## Manage instances in the resource library
+
+Open **Resources → My resources** and check the account and region in **Cloud credentials**. Click an instance name for details or use its row menu to edit or delete it.
+
+| Location | Purpose | Supported actions |
+| --- | --- | --- |
+| Knowledge base → KCBase | Document retrieval | Create, inspect, rename and delete. New bases use 1 CU and intelligent indexing |
+| Memory → KCMem | Mem0-compatible memory | Select **Create in console**. Inspect, rename, edit the description or delete existing instances. Some custom servers only support viewing |
+| Memory → KSMem | Cloud long-term memory for agents | Create, inspect, rename, edit the description and delete. New instances use the basic tier and the general memory strategy |
+
+KCMem uses the public service endpoint by default. For accounts restricted to an intranet, set `AGENTENGINE_INNER_MILVUS_URL` in the trusted Studio Host environment and restart. Use the service origin supplied by the administrator, without a path or credentials.
+
+The agent form binds cloud memory through **KSMem**. A KCMem instance ID cannot be used for a KSMem binding. Different knowledge base capacities and creation methods use the same service.
+
+<Callout type="warn" title="Check charges and dependencies">
+Review the region, tier and possible charges before creating a metered resource. To delete a resource, enter its full name. Deletion affects all agents using it. To disconnect a single agent, remove its binding in the agent editor.
+</Callout>
+
 ## Steps
 
 <Steps>

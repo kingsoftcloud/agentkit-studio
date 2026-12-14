@@ -29,8 +29,8 @@ Panels are defined in `src/client/theme.mjs:19-24`; their order is the left navi
 | Panel | Internal id | One-liner | Glyph |
 | --- | --- | --- | --- |
 | **Overview** | `overview` | Workspace status | ⌂ |
-| **Agents** | `agents` | My agents and the template gallery | ✦ |
-| **Resources** | `resource-hub` | Models, tools and runtime resources | ◈ |
+| **Agents** | `agents` | My agents and my teams | ✦ |
+| **Resources** | `resource-hub` | My resources and Discover | ◈ |
 | **Operations** | `operations` | Builds, deployments and observability | ↗ |
 
 ### Overview
@@ -67,20 +67,22 @@ Only three secondary tabs (`src/client/pages/agents.mjs:170`):
 
 ### Resources
 
-The primary tabs are **six resource kinds** (`src/client/pages/resources.mjs:45-48`):
+The sidebar has one **Resources** entry. It opens **My resources**. Switch to **Discover** in the header to search for teams, experts, connectors and skills. Click a card for details or **+** to use it. Studio prompts for any missing model or credentials.
+
+Switching back from **Discover** restores the selected resource kind.
 
 | Resource kind | Secondary tabs | Notes |
 | --- | --- | --- |
 | Model | — | Model profiles and credential references |
-| MCP | Catalog / Installed | A successful probe only proves the connection and tool list were read |
-| Skill | Catalog / Installed | Imported locally ≠ available in the cloud ≠ dependencies verified |
-| Knowledge base | — | One binding per kind by default |
-| Memory | — | One binding per kind by default |
+| MCP | All / Local / AgentKit Cloud | Add a local connection or manage a cloud MCP service |
+| Skill | All / Local / AgentKit Cloud | Import a local skill or manage a cloud skill space |
+| Knowledge base | KCBase | View, create, rename and delete knowledge bases |
+| Memory | KCMem / KSMem | Manage the two services separately. Create KCMem instances in the console |
 | Runtime resources | — | Resources exposed by the runtime targets |
 
-<Callout type="info" title="The resource library does not own bindings">
-The resource library only owns the resource catalog lifecycle: discovery, import, probing, viewing, deletion and status refresh.
-**Adding or changing an Agent binding** happens on the Agent create or edit page.
+<Callout type="info" title="Binding resources">
+Click a cloud resource name to view its details. Its row menu also offers edit and delete actions.
+Choose the resources an agent can use when creating or editing the agent.
 </Callout>
 
 ### Operations
@@ -127,9 +129,7 @@ Only a few interface preferences persist to `localStorage`:
 
 ```text
 agentkit-studio:agents-view          # last secondary tab in the Agents panel
-agentkit-studio:resource-kind        # last resource kind in the library
-agentkit-studio:resource-library-view # catalog / installed
-agentkit-studio:resource-tab         # last tab in resource detail
+agentkit-studio:resource-tab         # one-time navigation to runtime resources
 agentkit-studio.prompt-prediction.enabled # prompt prediction toggle
 ```
 
