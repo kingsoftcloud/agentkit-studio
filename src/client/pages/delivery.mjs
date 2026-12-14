@@ -297,6 +297,7 @@ export function createDeliveryPages({
       preview ? h('section', { className: 'ad-preview', 'aria-label': '部署检查结果' },
         h('div', { className: 'ad-preview-head' }, h('strong', null, previewTitle)),
         h('ul', { className: 'ad-checks' }, ['冻结版本', '资源凭证', '部署位置与配额'].map(label => h('li', { key: label }, h('span', { className: 'studio-st', 'data-tone': 'ok' }, label)))),
+        preview.rollbackVersionId && Note({ tone: 'warn' }, '部署期间服务可能中断。若部署失败，需要手动恢复服务。'),
         Summary({ rows: previewRows }),
         preview.warnings.length ? h('ul', { className: 'ad-warnings' }, preview.warnings.map((warning, index) => h('li', { key: index, title: warning }, warning))) : null,
         h('div', { className: 'studio-cfoot' },

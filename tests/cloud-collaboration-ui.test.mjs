@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createEvaluationPage } from '../src/client/pages/evaluation.mjs';
 import { createAgentPublication } from '../src/client/pages/agent-publication.mjs';
 import { createCloudDraftRestore } from '../src/client/pages/cloud-draft-restore.mjs';
+import { createCloudAgentVersions } from '../src/client/pages/cloud-agent-versions.mjs';
 import { createCloudReleaseViews } from '../src/client/pages/cloud-release-history.mjs';
 import { createCloudSessionTurns } from '../src/client/pages/cloud-session-turns.mjs';
 import { createDeploymentVerificationPanel } from '../src/client/pages/deployment-verification.mjs';
@@ -482,6 +483,27 @@ test('release history filters the returned page and opens its exact release', as
   assert.deepEqual(calls, [['ar-a', 1, 10]]);
 });
 
+test('the version drawer reuses the row rollback review and cannot submit a rollback by opening it', async () => {
+  const requests = [];
+  const view = mount(createCloudAgentVersions, {
+    listCloudAgentVersions: async () => ({ Page: 1, PageSize: 10, TotalCount: 1,
+      Versions: [{ VersionId: 'older', VersionName: 'v1', CanRollback: true }] }),
+  }, { agentId: 'ar-a', observedVersionId: 'running', onRollback: request => requests.push(request),
+    deployment: { id: 'deploy-a', cloudAgentId: 'ar-a', state: 'READY', versionId: 'receipt-2',
+      versions: [{ id: 'receipt-1', platformVersionId: 'older' }] } });
+  await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle();
+  view.button('版本详情').props.onClick();
+  await view.settle();
+  assert.equal(requests.length, 0);
+  const dialog = view.elements().find(node => node.type === 'dialog');
+  const action = dialog.children.flatMap(node => node.children).find(node => node.type === 'button' && node.children.includes('回滚至该版本'));
+  action.props.onClick();
+  await view.settle();
+  assert.equal(view.elements().some(node => node.type === 'dialog'), false);
+  assert.deepEqual(requests, [{ deploymentId: 'deploy-a', cloudAgentId: 'ar-a', versionId: 'receipt-1',
+    platformVersionId: 'older', expectedPlatformVersionId: 'running', label: 'v1' }]);
+});
+
 test('version diffs retain direction, highlight Unicode text, and hide credentials including a bare field value', async () => {
   let invalid = true;
   const view = mount(deps => createCloudReleaseViews(deps).VersionDiff, {
@@ -546,6 +568,7 @@ test('release detail reads the activation header for a stages-only response and 
 
 test('release pipeline uses the returned stages and labels a version parent separately from release history', async () => {
   const calls = [];
+  let opened = false;
   const view = mount(deps => {
     const { ReleaseHistory } = createCloudReleaseViews(deps);
     return props => { const detail = ReleaseHistory(props); return detail.type(detail.props); };
@@ -561,11 +584,13 @@ test('release pipeline uses the returned stages and labels a version parent sepa
       return { Page: page, PageSize: 1, TotalCount: 2, Versions: [page === 1 ? { VersionId: 'rev-3' }
         : { VersionId: 'rev-2', ParentVersionId: 'rev-1', Spec: '2 核' }] };
     },
-  }, { agentId: 'ar-a', selected: { ReleaseId: 'pub-a', VersionId: 'rev-2' } });
+  }, { agentId: 'ar-a', selected: { ReleaseId: 'pub-a', VersionId: 'rev-2' }, onLogs: () => { opened = true; } });
   for (let i = 0; i < 3; i++) { await view.settle(); await new Promise(resolve => setImmediate(resolve)); }
   assert.deepEqual(calls, [['ar-a', 1], ['ar-a', 2]]);
   for (const label of ['启动服务', '1/1 初始化', 'INIT_CONTAINER_FAILED', '2 核']) assert.ok(view.contains(label), label);
   assert.equal(view.contains('legacy-step'), false);
+  view.button('查看当前运行日志').props.onClick();
+  assert.equal(opened, true);
   assert.equal(view.contains('other-activation'), false);
   assert.equal(view.contains('服务中断，请重试或人工恢复。'), false);
   view.button('与前序版本对比').props.onClick();

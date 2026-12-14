@@ -137,9 +137,9 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
       return value.records;
     });
     return Section({ title: '当前实例', meta: '仅显示当前运行环境' }, message,
-      data && (data.length ? table('当前实例', ['实例', '状态', '版本', '规格', '重启次数', '操作'], data.map(row =>
+      data && (data.length ? table('当前实例', ['实例', '状态', '版本', '规格', '创建时间', '重启次数', '操作'], data.map(row =>
         h('tr', { key: row.name }, h('td', null, row.name), h('td', null, text(row.Status)), h('td', null, text(row.Version)),
-          h('td', null, text(row.Spec)), h('td', null, text(row.Restarts)),
+          h('td', null, text(row.Spec)), h('td', null, operationalDate(row.CreatedAt)), h('td', null, text(row.Restarts)),
           h('td', null, Button({ size: 'sm', variant: 'ghost', onClick: () => setInstance(row.name) }, '查看日志')))))
         : Note(null, '暂无运行实例')),
       instance && h(ResourceDialog, { title: '实例日志', manageFocus: true, wide: true, onClose: () => setInstance(null) },
@@ -172,9 +172,9 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
     // status and actor can change while the user is viewing the history table.
     const event = data?.ReleaseId === record.ReleaseId ? data : null;
     const previous = event?.FromVersionId || event?.Release?.FromVersionId || record.FromVersionId;
-    const state = event?.Status || record.ReleaseState;
-    const started = event?.StartedAt || record.StartAt;
-    const ended = event?.Status ? event.FinishedAt : record.EndAt;
+    const state = event?.Status || record.ReleaseState || event?.Release?.Status;
+    const started = event?.StartedAt || record.StartAt || event?.Release?.StartedAt;
+    const ended = event?.Status ? event.FinishedAt : record.EndAt || event?.Release?.FinishedAt;
     const to = data?.VersionId || data?.Release?.VersionId || record.VersionId;
     const lookup = data && !data.summaryOnly && to && hostRemote.listCloudAgentVersions;
     const version = useRead(lookup ? JSON.stringify([agentId, to]) : null, signal => findVersion(agentId, row => row.VersionId === to, signal));
@@ -184,16 +184,16 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
     const stages = data?.Stages?.length ? data.Stages : [['Build', '构建镜像'], ['Deploy', '部署实例'], ['Release', '发布版本']]
       .map(([key, Title]) => ({ ...data?.[key], Title, Code: key, missing: !data?.[key] }));
     const failed = state === 'failed' || (!data?.versionScoped && (data?.Deploy?.Status === 'failed' || stages.some(stage => stage.Status === 'failed')));
-    const stageFacts = stage => facts([['状态', name(statusLabels, stage.Status || stage.ReleaseState)], ['开始时间', stage.StartedAt && operationalDate(stage.StartedAt)],
+    const stageFacts = (stage, summary = false) => facts([['状态', summary ? null : name(statusLabels, stage.Status || stage.ReleaseState)], ['开始时间', stage.StartedAt && operationalDate(stage.StartedAt)],
       ['结束时间', stage.FinishedAt && operationalDate(stage.FinishedAt)], ['当前步骤', text(stage.CurrentStep)], ['失败步骤', text(stage.FailedStep)],
       ['失败子步骤', redactDiagnosticText(text(stage.FailedSubStep || stage.Detail))], ['错误码', text(stage.ErrorCode) || (stage.Code === 'init_container' && stage.Status === 'failed' ? 'INIT_CONTAINER_FAILED' : '')], ['摘要', redactDiagnosticText(stage.Message || stage.ErrorMessage)],
-      ['耗时', Number.isFinite(stage.DurationMs) ? stage.DurationMs + ' ms' : null], ['构建版本', text(stage.VersionName)],
+      ['耗时', !summary && Number.isFinite(stage.DurationMs) ? stage.DurationMs + ' ms' : null], ['构建版本', text(stage.VersionName)],
       ['部署策略', text(stage.Strategy)], ['发布流量', Number.isFinite(stage.TrafficPercentage) ? stage.TrafficPercentage + '%' : null],
       ['尝试次数', stage.Attempt], ['允许重试', typeof stage.Retryable === 'boolean' ? (stage.Retryable ? '是' : '否') : null]]);
     return h('div', { className: 'ak-workbench-subview' },
       breadcrumb(h, { parent: '云端发布记录', current: record.ReleaseId, onBack }),
       Section({ title: '发布详情', meta: record.ReleaseId }, facts([['目标版本', record.VersionName || to],
-        ['来源', record.ReleaseSource && name(sources, record.ReleaseSource)], ['发布人', text(event?.Actor || record.Publisher)], ['状态', state && name(statusLabels, state)],
+        ['来源', record.ReleaseSource && name(sources, record.ReleaseSource)], ['发布人', text(event?.Actor || record.Publisher || event?.Release?.Actor)], ['状态', state && name(statusLabels, state)],
         ['开始时间', started && operationalDate(started)], ['结束时间', ended && operationalDate(ended)],
         ['耗时', Number.isFinite(event?.DurationMs) ? event.DurationMs + ' ms' : null]]), message),
       data?.summaryOnly && Note({ role: 'status' }, '云端未开放分阶段详情，仅展示已读取的记录摘要。'),
@@ -206,17 +206,31 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
         ['专有网络', cloud?.network?.vpcName], ['子网', cloud?.network?.subnetName],
         ['发布流量', data.Stages?.length && Number.isFinite(data.Release?.TrafficPercentage) ? data.Release.TrafficPercentage + '%' : null]]),
       failed && Note({ role: 'alert', tone: 'warn' }, '服务中断，请重试或人工恢复。'),
-      data && !data.summaryOnly && stages.map((stage, index) => {
-        const progress = stage.Progress;
-        const steps = stage.SubSteps || stage.Steps;
-        const meta = steps?.length && Number.isSafeInteger(progress?.Index) && progress.Index > 0
-          && progress.Index <= progress.Total && progress.Total === steps.length
-          ? `${progress.Index}/${progress.Total} ${text(progress.Title)}` : text(stage.Description);
-        return Section({ key: stage.Code || index, title: text(stage.Title), meta }, stage.missing ? Note(null, '暂无阶段记录') : stageFacts(stage),
-          steps?.length ? h('ol', { className: 'ak-release-steps' }, steps.map((step, i) => h('li',
-            { key: i }, h('strong', null, text(step.Title || step.Code) || `步骤 ${i + 1}`), stageFacts(step),
-            step.ErrorDetail ? h('details', null, h('summary', null, '查看错误详情'), h('pre', null, displayValue('ErrorDetail', step.ErrorDetail, 8192))) : null))) : null);
-      }),
+      data && !data.summaryOnly && h('section', { 'aria-label': '发布流程', className: 'ak-release-pipeline' },
+        stages.map((stage, index) => {
+          const progress = stage.Progress;
+          const steps = stage.SubSteps || stage.Steps;
+          const status = stage.Status || stage.ReleaseState;
+          const failedStep = status === 'failed' || steps?.some(step => step.Status === 'failed');
+          const meta = steps?.length && Number.isSafeInteger(progress?.Index) && progress.Index > 0
+            && progress.Index <= progress.Total && progress.Total === steps.length
+            ? `${progress.Index}/${progress.Total} ${text(progress.Title)}` : text(stage.Description);
+          const title = text(stage.Title);
+          const key = stage.Code || index;
+          if (stage.missing) return h('div', { className: 'ak-release-missing', key },
+            h('strong', null, title), h('span', null, '暂无阶段记录'));
+          return h('details', { key, open: failedStep || ['running', 'publishing', 'rolling'].includes(status) },
+            h('summary', null, h('strong', null, title),
+              h('span', { 'data-status': status }, name(statusLabels, status)),
+              h('span', null, meta),
+              Number.isFinite(stage.DurationMs) && h('span', null, stage.DurationMs + ' ms')),
+            stageFacts(stage, true),
+            steps?.length ? h('ol', { className: 'ak-release-steps' }, steps.map((step, i) => h('li',
+              { key: i }, h('strong', null, text(step.Title || step.Code) || `步骤 ${i + 1}`), stageFacts(step),
+              step.ErrorDetail ? h('details', null, h('summary', null, '查看错误详情'),
+                h('pre', null, displayValue('ErrorDetail', step.ErrorDetail, 8192))) : null))) : null,
+            failedStep && onLogs && Button({ size: 'sm', variant: 'outline', onClick: onLogs }, '查看当前运行日志'));
+        })),
       data && !data.summaryOnly && distinct ? Button({ variant: 'outline', onClick: () => setDiff(true) }, previous ? '查看此次发布的版本差异' : '与前序版本对比') : null,
       data && onLogs && hostRemote.runtimeInstances && h(Instances, { agentId }),
       onLogs && Button({ variant: 'ghost', onClick: onLogs }, '查看当前 Pod 日志'),
