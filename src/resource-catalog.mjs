@@ -74,14 +74,21 @@ export async function listStudioResources({ query = {}, models, localMcpStore, s
   let cloud = [], warnings = [];
   try { if(query.source !== 'local') cloud = await cloudItems(serverClient, kind === 'skill' ? 'skill-space' : kind, signal); }
   catch (error) {
-    if (signal?.aborted) throw error;
-    warnings = [{ code: error?.code || 'CLOUD_CATALOG_UNAVAILABLE', message: '云端资源目录不可用，当前仅显示本地资源。' }];
+    if (signal?.aborted || query.source === 'cloud') throw error;
+    const unconfigured = ['CLOUD_CREDENTIALS_MISSING', 'CLOUD_CONFIGURATION_REQUIRED'].includes(error?.code);
+    warnings = [{ code: error?.code || 'CLOUD_CATALOG_UNAVAILABLE', message: unconfigured
+      ? '当前显示本地资源。配置云端凭证后，可同时查看 AgentKit 云端资源。' : '云端资源目录不可用，当前仅显示本地资源。' }];
   }
   const items = [...local.map(item => ({ ...item, kind, source: item.source || 'local' })),
     ...cloud.map(item => ({ ...item, kind, source: 'agentengine-server',
       resourceId: item.resourceId || item.id, name: item.name || item.displayName || item.resourceId || item.id }))];
   const observed = kind === 'mcp' && mcpProbes ? await Promise.all(items.map(async item => ({ ...item, ...await mcpProbes.get(item.resourceId) }))) : items;
-  return paginateResources(observed, query, { source: 'agentkit-studio', warnings });
+  const page = paginateResources(observed, query, { source: 'agentkit-studio', warnings });
+  // Only a complete page with no id collisions can be filtered by source in memory.
+  if ((!query.source || query.source === 'all') && !warnings.length && !query.cursor && page.items.length === items.length) {
+    page.sourceTotals = { local: local.length, cloud: cloud.length };
+  }
+  return page;
 }
 
 /** A bounded overview of the same typed catalogs used by Agent authoring. */

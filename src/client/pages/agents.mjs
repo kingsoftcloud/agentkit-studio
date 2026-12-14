@@ -1,3 +1,4 @@
+import { expertPortrait } from '../components/template-symbols.mjs';
 import { agentPublicationStatus, localPublicationStatus, workbenchUpdatedAt } from '../../agent-workbench-status.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { agentIcon, createAgentTableControls } from '../components/agent-table.mjs';
@@ -308,6 +309,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       const selected = row.localAgent && linked.length === 1 ? { ...row.localAgent, deployment: { id: linked[0].id } } : agent;
       return h('tr', { key: id, role: 'row', 'data-studio-agent-row': id, onClick: () => onOpen(selected) },
         h('td', { role: 'cell' }, h('div', { className: 'ak-agent-row-name' },
+          renaming?.id !== id && expertPortrait(h, row.localAgent, 32),
           renaming?.id === id ? h('form', { className: 'ak-agent-rename', onClick: event => event.stopPropagation(), onSubmit: saveName,
             onKeyDown: event => { if (event.key === 'Escape' && !renamePending.current) setRenaming(null); } },
             h('input', { autoFocus: true, required: true, maxLength: 128, className: 'af-input', 'aria-label': '智能体名称', value: renaming.name,

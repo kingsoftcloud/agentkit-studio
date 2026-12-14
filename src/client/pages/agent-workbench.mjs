@@ -1,3 +1,4 @@
+import { expertPortrait } from '../components/template-symbols.mjs';
 import { breadcrumb } from '../components/breadcrumb.mjs';
 import { agentPublicationStatus, localPublicationStatus, servingVersionChanged } from '../../agent-workbench-status.mjs';
 import { isManagedRuntimeType } from '../../runtime-types.mjs';
@@ -565,6 +566,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     return h('div', { className: 'ak-workbench', 'data-studio-agent-workbench': id, 'data-view': view, 'aria-busy': pending || undefined },
       breadcrumb(h, { parent: '智能体', current: display?.metadata?.name || displayId, label: '返回智能体列表', onBack, autoFocus: true }),
       h('header', { className: 'studio-page-header ak-workbench-heading' },
+        expertPortrait(h, displayLocal, 40),
         h('div', { className: 'ak-workbench-title' },
           h('div', { className: 'ak-workbench-row ak-workbench-name' },
             h('h1', null, display?.metadata?.name || displayId),

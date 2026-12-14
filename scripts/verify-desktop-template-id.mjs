@@ -22,8 +22,11 @@ export async function verifyDesktopTemplateId({ launch, evidence, version }) {
       if (phase === 'created') {
         await page.getByRole('button', { name: '新建', exact: true }).click();
         await page.getByRole('menuitem', { name: '从专家模板创建' }).click();
-        await page.getByLabel('搜索专家', { exact: true }).fill('长文编辑');
-        await page.getByRole('button', { name: /^查看.*长文编辑/ }).click();
+        const experts = page.getByLabel('专家模板', { exact: true });
+        const first = experts.getByRole('button', { name: /^查看.+详情$/ }).first();
+        const label = await first.getAttribute('aria-label');
+        await page.getByLabel('搜索所有资源', { exact: true }).fill(label.slice(2, -2));
+        await experts.getByRole('button', { name: label, exact: true }).first().click();
         await page.getByRole('dialog').getByRole('button', { name: '自定义创建' }).click();
         await page.getByLabel('Agent ID', { exact: true }).fill(slug);
         await page.getByLabel('名称', { exact: true }).fill(name);

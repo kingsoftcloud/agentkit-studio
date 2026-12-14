@@ -139,6 +139,10 @@ export default String.raw`
 .ak-agent-directory col:nth-child(3) { width: 14%; }
 .ak-agent-directory col:nth-child(4) { width: 22%; }
 .ak-agent-directory col:nth-child(5) { width: 22%; }
+.ak-agent-directory:has(.ak-portraits) col:nth-child(1) { width: 27%; }
+.ak-agent-directory:has(.ak-portraits) col:nth-child(2) { width: 19%; }
+.ak-agent-directory:has(.ak-portraits) col:nth-child(3) { width: 11%; }
+.ak-agent-directory:has(.ak-portraits) col:nth-child(4) { width: 21%; }
 .ak-agent-directory :is(th, td), .ak-workbench-table-scroll :is(th, td) {
   padding-inline: 12px;
   color: var(--agent-body);
@@ -169,6 +173,9 @@ th:not(:last-child) > .ak-agent-column-heading::after {
 .ak-agent-directory td { height: 62px; padding-block: 10px; vertical-align: middle; }
 .ak-agent-mobile-label { display: none; }
 :is(.ak-agent-directory,.ak-workbench-table-scroll) tr:last-child td { border-block-end: 0; }
+.ak-agent-row-name:has(> .ak-portraits) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; }
+.ak-agent-row-name > .ak-portraits { grid-row: 1 / span 2; border-radius: 25%; }
+.ak-workbench-heading > .ak-portraits { border-radius: 25%; }
 .ak-agent-name-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .ak-agent-name { width: auto; min-width: 0; border-radius: 4px; }
 .ak-agent-directory .ak-agent-name strong { color: var(--agent-body); font-size: 12px; font-weight: 500; line-height: 18px; }

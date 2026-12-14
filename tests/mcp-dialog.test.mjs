@@ -107,6 +107,27 @@ function createRecordingHost() {
     probeMcpResource: async id => { calls.push(['probe', id]); return { toolCount: 1 }; } };
 }
 
+test('advanced catalog settings enforce the active credential without reusing it at another address', async () => {
+  const host = createRecordingHost();
+  const resource = { name: 'helpdesk', displayName: 'Helpdesk', catalogRef: { id: 'helpdesk' },
+    server: { transport: 'http', endpointUrl: 'https://help.example.test/mcp', envRefs: { Authorization: 'env://HELP_KEY' } },
+    requiredCredentials: [{ name: 'HELP_KEY', header: 'Authorization', configured: false }] };
+  const dialog = createDialogHarness({ host, resource });
+  dialog.find(node => node.type === 'button' && node.children.includes('详细配置')).props.onClick();
+  await dialog.submit();
+  assert.match(JSON.stringify(dialog.render()), /请先填写服务所需的凭证/);
+  dialog.byAria('HELP_KEY').props.onChange({ target: { value: 'only-the-selected-service' } });
+  dialog.byPlaceholder('例如：https://mcp.example.com').props.onChange({ target: { value: 'https://other.example.test/mcp' } });
+  await dialog.submit();
+  assert.match(JSON.stringify(dialog.render()), /服务地址已更改/);
+  assert.deepEqual(host.calls, []);
+  dialog.byPlaceholder('例如：SEARCH_API_KEY').props.onChange({ target: { value: 'OTHER_KEY' } });
+  await dialog.submit();
+  assert.deepEqual(host.calls, ['create', ['probe', 'mcp-recorded']]);
+  assert.equal(host.saved[0].catalogRef, undefined);
+  assert.deepEqual(host.saved[0].server.envRefs, { Authorization: 'env://OTHER_KEY' });
+});
+
 test('managing an existing OAuth catalog connection does not ask for reauthorization', async () => {
   const server = { transport: 'http', endpointUrl: 'https://connector.example.test/mcp' };
   const current = { resourceId: 'local-existing', name: 'example-mcp', status: 'ready',

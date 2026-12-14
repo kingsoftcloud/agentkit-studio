@@ -5,7 +5,7 @@ export function createSettingsLauncher({
   function StudioSettingsLauncher({ wide, settingsOpen, settingsShortcut, openSettings, openOnboarding, t }) {
     const label = t('trigger');
     useEffect(() => {
-      const open = () => openSettings?.();
+      const open = event => event?.detail === 'agentkit-cloud-credentials' ? openSettings?.(event.detail) : openSettings?.();
       const guide = () => openOnboarding?.('agentkit-studio-credential');
       window.addEventListener('agentkit-studio:open-settings', open);
       window.addEventListener('agentkit-studio:credential-onboarding', guide);

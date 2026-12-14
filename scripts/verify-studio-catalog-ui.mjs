@@ -5,54 +5,57 @@ export async function verifyStudioCatalogUi(page) {
   const checks = [];
   const button = (name, scope = page) => scope.getByRole('button', { name, exact: true });
   const agentNav = page.getByRole('navigation', { name: '智能体页面', exact: true });
-  const types = page.getByRole('navigation', { name: '模板类型', exact: true });
-  const experts = page.getByLabel('专家模板目录', { exact: true });
-  const openSquare = async () => {
-    await button('智能体').click();
-    await button('智能体广场', agentNav).click();
-    await types.waitFor();
-  };
-  const closeDialog = async name => {
-    const dialog = page.getByRole('dialog', name ? { name, exact: true } : {});
-    await dialog.waitFor();
+  const views = page.getByRole('navigation', { name: '资源库视图', exact: true });
+  const types = page.getByRole('navigation', { name: '发现资源', exact: true });
+  const search = page.getByLabel('搜索所有资源', { exact: true });
+  const close = async dialog => {
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
   };
 
-  await openSquare();
-  await button('专家', types).click();
-  // Catalog content ships separately. Search for an actual visible entry.
-  const first = experts.getByRole('button', { name: /^查看.+/ }).first();
-  const label = await first.getAttribute('aria-label');
-  const search = page.getByLabel('搜索专家', { exact: true });
-  await search.fill(label.slice(2));
-  await button(label, experts).first().click();
-  checks.push('expert-catalog-renders-and-searches');
-  await closeDialog();
-  await search.clear();
-  checks.push('expert-detail-opens-and-closes');
+  await button('资源库').click();
+  await button('我的资源', views).click();
+  await page.getByRole('tablist', { name: '资源类型', exact: true }).waitFor();
+  await button('发现', views).click();
+  await types.waitFor();
+  checks.push('one-library-with-management-and-discovery');
 
-  await button('专家团', types).click();
-  await button('查看分工').first().click();
-  await closeDialog('专家团模板详情');
-  checks.push('team-template-detail-opens-and-closes');
+  for (const name of ['专家', '专家团', '技能', '连接器']) {
+    await button(name, types).click();
+    // The independent catalog may change. Use a visible name from that catalog.
+    const list = page.getByLabel(name + '模板', { exact: true });
+    const first = list.getByRole('button', { name: /^查看.+详情$/ }).first();
+    const label = await first.getAttribute('aria-label');
+    assert.ok(label?.length > 4);
+    if (name === '专家') {
+      await search.fill(label.slice(2, -2));
+      await button('全部', types).waitFor();
+    }
+    await button(label, list).first().click();
+    const dialog = page.getByRole('dialog', { name: label.slice(2), exact: true });
+    await dialog.waitFor();
+    if (name === '专家') await button('自定义创建', dialog).waitFor();
+    await close(dialog);
+    if (name === '专家') {
+      await search.clear();
+      await button('推荐', types).waitFor();
+    }
+    checks.push(name + '-detail-opens-and-closes');
+  }
+
+  await button('智能体').click();
   await button('我的专家团', agentNav).click();
   await button('新建专家团').click();
-  await closeDialog('编辑专家团');
+  const editor = page.getByRole('dialog', { name: '编辑专家团', exact: true });
+  await editor.waitFor();
+  await close(editor);
   checks.push('native-team-editor-opens-and-closes');
 
-  for (const name of ['技能', '连接器']) {
-    await button('智能体广场', agentNav).click();
-    await button(`${name}模板 ↗`).click();
-    await page.getByLabel(`搜索${name}模板`, { exact: true }).waitFor();
-    checks.push(`${name}-catalog-renders`);
-    await button('智能体').click();
-  }
   await button('我的智能体', agentNav).click();
   await button('新建').click();
   await page.getByRole('menuitem', { name: '从专家模板创建', exact: true }).click();
-  await experts.waitFor();
-  checks.push('ordinary-agent-list-remains-accessible');
-  assert.equal(checks.length, 7);
+  await page.getByLabel('专家模板', { exact: true }).waitFor();
+  assert.equal(await button('专家', types).getAttribute('aria-pressed'), 'true');
+  checks.push('agent-editor-links-to-expert-library');
   return { passed: true, checks };
 }

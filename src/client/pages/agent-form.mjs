@@ -606,7 +606,7 @@ export function createAgentForm({
         Button({ variant: 'outline', disabled: saving, onClick: () => leave() }, '取消'),
         canSaveForDelivery ? Button({ variant: 'outline', disabled: saving || !canSaveWorkbench, onClick: () => create(true) }, '保存并发布') : null));
     return h('div', { 'data-studio-agent-form': true },
-      Button({ disabled: saving, onClick: () => leave(), variant: 'ghost', size: 'sm', className: 'af-back', 'aria-label': creationSeed ? '返回模板' : '返回 Agents', title: creationSeed ? '返回模板' : '返回 Agents' }, '‹ 智能体'),
+      Button({ disabled: saving, onClick: () => leave(), variant: 'ghost', size: 'sm', className: 'af-back', 'aria-label': creationSeed ? '返回模板' : '返回 Agents', title: creationSeed ? '返回模板' : '返回 Agents' }, creationSeed ? '‹ 返回模板' : '‹ 智能体'),
       h('header', { 'data-studio-heading': 'true', className: 'af-page-heading' },
         h(SectionHeading, { compact: true, title: editing ? '编辑 Agent' : creationSeed ? '配置你的专家' : '手动配置 Agent' })),
       h('section', { className: 'af-layout' },

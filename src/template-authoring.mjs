@@ -72,7 +72,8 @@ export function createTemplateAuthoring({ catalog, store, resources, platformRes
       spec.security = { toolPolicy: 'deny-by-default', allowedPermissions: runtimeType === 'harness'
         ? ['process:host-user', ...((bindings.mcpServers || []).length ? ['network:mcp'] : [])] : [] };
       const catalogId = catalog.prepare(ref).templateSource.catalogId;
-      return store.create({ ...payload, runtimeType, spec, templateSource: { catalog: ref.catalog, ...(catalogId ? { catalogId } : {}), id: item.id, version: item.version, digest: item.digest } });
+      return store.create({ ...payload, runtimeType, spec, templateSource: { catalog: ref.catalog, ...(catalogId ? { catalogId } : {}), id: item.id, version: item.version,
+        digest: item.digest, ...(Number.isInteger(item.portrait) && { portrait: item.portrait }) } });
     },
   };
 }

@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
+import { resourcePage } from './template-listing.mjs';
 import { platformBinding } from './platform-resource-bindings.mjs';
 const fail = (code, message) => { throw Object.assign(new Error(message), { code, status: 409 }); };
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -13,10 +14,25 @@ export function createTemplateSummon({ catalog, authoring, store, dependencies, 
     if (item.availability?.state === 'blocked') fail('TEMPLATE_DEPENDENCIES_INCOMPLETE', item.availability.reasons.join('；'));
     if (!item.runtimes.includes(runtimeType)) fail('TEMPLATE_RUNTIME_UNSUPPORTED', '模板不支持所选运行时');
     const modelCatalog = await resources('model', runtimeType), selected = payload.bindings || {};
-    let defaultId = '';
-    try { const profile = await models.profile(''); defaultId = modelCatalog.items.some(row => (row.resourceId || row.id) === profile.id) ? profile.id : profile.modelName; } catch { /* show the model selector below */ }
-    const modelId = selected.modelId || defaultId, missing = [], catalogs = {};
-    if (!modelId || !modelCatalog.items.some(row => (row.resourceId || row.id) === modelId && row.disabled !== true && row.status !== 'credential-missing')) missing.push({ kind: 'model', label: '选择可用模型' });
+    const idOf = row => row.resourceId || row.id;
+    const usable = row => !row.disabled && row.status !== 'credential-missing';
+    const available = id => id && modelCatalog.items.some(row => usable(row) && idOf(row) === id);
+    let modelId = selected.modelId;
+    if (!modelId) {
+      try {
+        const profile = await models.profile('');
+        modelId = available(profile.id) ? profile.id : profile.modelName;
+      } catch { /* A missing default need not block the only configured profile. */ }
+      if (!available(modelId)) {
+        const profiles = modelCatalog.items.filter(row => row.status === 'configured' && usable(row));
+        if (profiles.length === 1) {
+          const id = idOf(profiles[0]);
+          try { await models.profile(id); modelId = id; } catch { /* Let the user fix the credential. */ }
+        }
+      }
+    }
+    const missing = [], catalogs = {};
+    if (!available(modelId)) missing.push({ kind: 'model', label: '选择可用模型' });
     const choosePlatform = payload.configure || item.requirements.some(req => req.required && ['knowledge-base', 'memory-instance'].includes(req.kind)) || selected['knowledge-base'] || selected['memory-instance'];
     for (const kind of ['knowledge-base', 'memory-instance']) {
       const required = item.requirements.some(req => req.kind === kind && req.required);
@@ -29,7 +45,7 @@ export function createTemplateSummon({ catalog, authoring, store, dependencies, 
     // Public unauthenticated MCPs can be materialized by summon; no silent OAuth or account migration.
     missing.push(...mcp.missing.filter(value => !item.dependencies.mcp.find(row => row.key === value.key)?.autoInstall));
     return { ref: { id: item.id, version: item.version, digest: item.digest, ...(item.catalogId ? { catalogId: item.catalogId } : {}) }, name: item.name, runtimeType, runtimes: item.runtimes,
-      modelId, models: modelCatalog.items.map(row => ({ id: row.resourceId || row.id, name: row.name, disabled: row.disabled || row.status === 'credential-missing' })),
+      modelId, models: modelCatalog.items.map(row => ({ id: idOf(row), name: row.name, disabled: !usable(row) })),
       bindings: selected, catalogs, missing, requirements: item.requirements,
       dependencies: { skills: (item.dependencies?.skills?.length || 0) + (item.dependencies?.additional || []).reduce((sum, group) => sum + (group.skills?.length || 0), 0), mcp: item.dependencies?.mcp?.length || 0 } };
   }
@@ -98,7 +114,12 @@ export function createTemplateSummon({ catalog, authoring, store, dependencies, 
   }
   return { plan, prepareDependencies, async list(query = {}) {
     const mine = (await store.list()).filter(row => row.metadata.creationKey), directory = await catalog.list(query);
-    return { ...directory, items: directory.items.map(item => {
+    const listing = query.browse ? resourcePage(directory.items, { ...query, kind: 'agent' }, directory) : directory;
+    return { ...listing, items: listing.items.map(item => {
+      if (query.browse) {
+        const { spec, migration, ...summary } = item;
+        item = summary;
+      }
       const instance = mine.find(row => row.metadata.templateSource?.id === item.id && row.metadata.templateSource?.digest === item.digest);
       return instance ? { ...item, instantiated: { agentId: instance.metadata.id, name: instance.metadata.name } } : item;
     }) };

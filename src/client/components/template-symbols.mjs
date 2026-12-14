@@ -1,36 +1,80 @@
-// Small, local illustrations give the grid a stable identity without a network round trip.
-const colors = [
-  ['#e8eeff', '#405cc2'], ['#def5ed', '#10765e'], ['#fff0d8', '#a9620b'],
-  ['#efeafe', '#7551bc'], ['#fae7ec', '#b24868'], ['#e1f2fb', '#2474a3'],
+// The two sheets are bundled artwork. No catalog content or third-party URL is needed to paint a card.
+const symbols = [
+  'briefcase clipboard memo calendar tear-off-calendar pushpin spiral-notepad round-pushpin',
+  'file-folder open-file-folder card-file-box card-index-dividers ledger notebook-with-decorative-cover closed-book blue-book',
+  'green-book books bookmark-tabs receipt newspaper chart-increasing bar-chart pie-chart',
+  'calculator triangular-ruler straight-ruler magnifying-glass-tilted-left telescope flashlight light-bulb crystal-ball',
+  'laptop desktop-computer keyboard computer-mouse floppy-disk optical-disk movie-camera film-frames',
+  'clapper-board video-camera camera camera-with-flash television studio-microphone microphone musical-note',
+  'headphone loudspeaker megaphone artist-palette paintbrush fountain-pen pencil mobile-phone',
+  'telephone-receiver open-mailbox-with-raised-flag envelope-with-arrow e-mail inbox-tray outbox-tray package shopping-bags',
+  'rocket globe-with-meridians globe-showing-asia-australia compass world-map satellite satellite-antenna gear',
+  'nut-and-bolt wrench screwdriver toolbox microscope binoculars test-tube funnel',
+  'magnet robot electric-plug battery key shield fingerprint locked',
+  'unlocked construction vertical-traffic-light stop-sign bell alarm-clock hourglass-not-done stopwatch',
+  'graduation-cap school backpack office-building house factory classical-building cityscape',
+  'high-speed-train airplane delivery-truck ship bus flag trophy sports-medal',
+  'bullseye game-die puzzle-piece video-game bowling kite magic-wand sparkles',
+  'star crown gem-stone fire sun cloud rainbow snowflake',
+  'high-voltage busts-in-silhouette handshake waving-hand speaking-head eye speech-balloon thought-balloon',
+  'incoming-envelope heart-hands banner masks treasure ribbon wrapped-gift scroll',
+  'bookmark label paperclip link card-index pen open-book orange-book',
+  'notebook printer scanner input-numbers coin money-bag credit-card balance-scale',
+  'seedling potted-plant sunflower deciduous-tree cactus umbrella four-leaf-clover deadline',
+  'code cone cursor check quote swap database upload',
+  'hot-beverage teapot fork-and-knife chef bento-box shortcake cookie popcorn',
+  'network desk-globe store hard-hat podium award invention planner',
+].join(' ').split(' ');
+
+function seed(item) {
+  let hash = 0;
+  for (const c of String(item.id || item.label || item.name)) hash = (Math.imul(hash, 31) + c.codePointAt(0)) >>> 0;
+  return hash;
+}
+
+function sheet(h, name, rows, index, size) {
+  return h('span', { 'aria-hidden': true, className: 'ak-illustration ak-' + name, style: {
+    width: size, height: size, flex: 'none', display: 'inline-block',
+    backgroundImage: 'url("/agentkit/assets/agent-workbench/library-' + name + '.webp")',
+    backgroundSize: '1600% ' + (rows * 100) + '%',
+    backgroundPosition: (100 * (index % 16) / 15) + '% ' + (100 * Math.floor(index / 16) / (rows - 1)) + '%',
+  } });
+}
+
+const fallbacks = [
+  [/招聘|人才|人力|面试|\bhr\b|resume/i, 'briefcase'], [/股票|投研|证券|财报|投[资顾]|stock|finance/i, 'chart-increasing'],
+  [/销售|开店|选品|零售|电商|shop|store/i, 'store'], [/海报|图像|摄影|图片|image|photo/i, 'camera'],
+  [/写作|文案|文章|创作|出版|编辑|书写|write|editor/i, 'fountain-pen'], [/音乐|音频|播客|music|audio/i, 'headphone'],
+  [/助手|助理|机器人|automate|agent/i, 'robot'], [/学习|教[学育]|课程|学校|education|learn/i, 'graduation-cap'],
+  [/计划|项目|管理|规划|project|planner/i, 'clipboard'], [/社交|社区|消息|对话|chat|messag/i, 'speech-balloon'],
+  [/天气|气象|weather/i, 'sun'], [/地图|旅游|旅行|出行|travel|maps?/i, 'compass'],
+  [/法[律务]|合规|合同|legal/i, 'balance-scale'], [/审计|安全|风险|security/i, 'shield'],
+  [/云端|服务部署|cloud/i, 'cloud'], [/测试|检查|校对|审核|test|check/i, 'check'],
+  [/笔记|日记|备忘|note/i, 'notebook'], [/产品|构思|策划|idea/i, 'light-bulb'],
+  [/日历|日程|calendar/i, 'calendar'], [/表格|excel|sheet/i, 'calculator'], [/网页|网站|web/i, 'globe-with-meridians'],
+  [/会议|记录|meeting/i, 'memo'], [/编程|代码|开发|git|code/i, 'laptop'], [/邮件|mail/i, 'incoming-envelope'],
+  [/视频|video/i, 'clapper-board'], [/文档|文稿|阅读|doc/i, 'books'], [/搜索|检索|研究|search/i, 'magnifying-glass-tilted-left'],
+  [/演示|报告|PPT|图表|统计|数据|data/i, 'bar-chart'], [/设计|创意|绘图|design/i, 'artist-palette'],
 ];
-const shapes = [
-  [/日历|日程|calendar/i, 0, 'M4 6h16v15H4zM8 3v5m8-5v5M4 11h16m-12 5h1m3 0h1'],
-  [/会议|记录|meeting/i, 0, 'M4 4h16v12h-7l-6 5v-5H4zM8 8h8m-8 4h5'],
-  [/对账|表格|excel|table|sheet/i, 1, 'M3 4h18v16H3zM3 9h18M9 9v11m3-5 2 2 4-4'],
-  [/反馈|工单|调研|feedback/i, 3, 'M3 3h13v10H9l-4 3v-3H3zM10 17h5l4 4v-4h2V8h-2M7 7h5'],
-  [/验收|检查|测试|qa\b/i, 0, 'M8 5H5v16h14V5h-3M9 3h6v4H9zM8 13l3 3 5-5'],
-  [/比选|决策|方案|decision/i, 2, 'M12 3v17M4 6h16M8 21h8M5 7l-3 7h6L5 7zm14 0-3 7h6l-3-7z'],
-  [/发布|上线|release/i, 1, 'M8 16 3 21m7-6-5-5 5-1C14 3 17 3 21 3c0 5-1 8-6 11l-1 5-4-4zm5-7 1 1'],
-  [/周报|汇报|报告|report/i, 3, 'M3 20h18M5 16v-5m6 5V8m6 8V4M4 7l6-4'],
-  [/复盘|故障|诊断|incident/i, 4, 'M3 10a9 9 0 1 1 2 8M3 5v5h5m4-3v5l4 2'],
-  [/接口|API|协议/i, 5, 'M8 5H4v14h4m8-14h4v14h-4M9 12h6m-3-3 3 3-3 3'],
-  [/代码|审查|开发|编程|Svelte|code|git/i, 0, 'M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16'],
-  [/校审|校对|编辑|写作|文案|写稿|撰写/i, 2, 'M15 5l4 4M4 20l4-1L21 6l-3-3L5 16zM13 20h7'],
-  [/搜索|检索|研究|资料|Context7|search/i, 1, 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zm-2 5 6 6M7 10h6'],
-  [/文档|文稿|阅读|learn|doc/i, 5, 'M12 6C9 4 6 4 3 5v14q5-2 9 1 4-3 9-1V5q-5-2-9 1zm0 0v14M6 9h2m8 0h2'],
-  [/数据|统计|图表|财务|分析|data/i, 1, 'M4 20V4m0 16h16M7 15l4-5 3 3 6-7m-5 0h5v5'],
-];
-const fallback = {
-  team: 'M3 20a6 6 0 0 1 12 0m-2-12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zm3-3a4 4 0 0 1 0 7m1 3q4 1 4 5',
-  skill: 'M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z',
-  mcp: 'M10 8l3-3a5 5 0 0 1 7 7l-3 3M14 16l-3 3a5 5 0 0 1-7-7l3-3m2 6 6-6',
-};
-export function templateSymbol(h, item, kind, size) {
-  const match = shapes.find(([pattern]) => pattern.test(item.name));
-  const [paper, ink] = colors[match?.[1] ?? item.id.length % colors.length];
-  return h('svg', { width: size, height: size, viewBox: '0 0 40 40', 'aria-hidden': true },
-    h('rect', { width: 40, height: 40, rx: 12, fill: paper }),
-    h('path', { d: 'M27 0h1a12 12 0 0 1 12 12v8Q29 19 27 0Z', fill: ink, opacity: .09 }),
-    h('path', { d: match?.[2] || fallback[kind], transform: 'translate(8 8)', stroke: ink,
-      fill: 'none', strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round' }));
+
+export function expertPortrait(h, agent, size) {
+  const index = agent?.metadata?.templateSource?.portrait;
+  return Number.isInteger(index) && index >= 0 && index < 256 ? sheet(h, 'portraits', 16, index, size) : null;
+}
+
+export function templateSymbol(h, item, kind = item.kind, size = 48) {
+  // Catalogs can supply miniature brand marks. Never load arbitrary remote images or active SVG.
+  if (typeof item.logo === 'string' && item.logo.length <= 8192
+      && /^data:image\/webp;base64,[a-zA-Z0-9+/]+=*$/.test(item.logo)) {
+    return h('img', { className: 'ak-illustration ak-brand', alt: '', width: size, height: size, src: item.logo });
+  }
+  if (kind === 'agent') {
+    const portrait = Number.isInteger(item.portrait) && item.portrait >= 0 && item.portrait < 256
+      ? item.portrait : seed(item) % 256;
+    return sheet(h, 'portraits', 16, portrait, size);
+  }
+  const match = symbols.includes(item.icon) ? item.icon : fallbacks.find(([pattern]) => pattern.test(item.name))?.[1];
+  const symbol = symbols.indexOf(match);
+  const fallback = kind === 'mcp' ? 'link' : kind === 'team' ? 'busts-in-silhouette' : 'puzzle-piece';
+  return sheet(h, 'symbols', 12, symbol < 0 ? symbols.indexOf(fallback) : symbol, size);
 }

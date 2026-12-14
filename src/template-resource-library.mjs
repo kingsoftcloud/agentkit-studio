@@ -59,7 +59,7 @@ export function createTemplateResourceLibrary({ catalog, dependencies, skills, m
       if (!preset?.server?.endpointUrl && !preset?.server?.command) throw new Error('此模板缺少可用的服务地址或启动命令');
       const requiredCredentials = await Promise.all((preset.requiredCredentials || []).map(async row => ({ ...row, configured: Boolean((await credentials.describe(row.name))?.configured) })));
       return { ...(current || {}), name: preset.key, displayName: item.name, description: item.description, version: item.version, server: current?.server || preset.server,
-        ...(!dependency && { catalogRef: refOf(item) }), requiredCredentials, setupReasons: preset.setupReasons || [], authorizationRequired: preset.authorizationRequired === true };
+        ...(!dependency && { catalogRef: refOf(item), logo: item.logo }), requiredCredentials, setupReasons: preset.setupReasons || [], authorizationRequired: preset.authorizationRequired === true };
     },
   };
 }

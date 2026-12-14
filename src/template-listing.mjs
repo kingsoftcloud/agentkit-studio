@@ -7,15 +7,20 @@ export function isStudioTemplate(item) {
     dependencies?.mcp, dependencies?.skills, dependencySummary?.skill, item.origin?.sourceId]));
 }
 
-export function resourcePage(items, { kind, query, limit, cursor } = {}, metadata = {}) {
+export function resourcePage(items, { kind, query, limit, cursor, browse, topic } = {}, metadata = {}) {
   const needle = String(query || '').trim().toLowerCase();
-  const matching = items.filter(item => item.kind === kind && (!needle || [
-    item.name, item.description, item.preset?.key, ...item.tags || [], ...item.roles?.map(role => role.label) || [],
-  ].join(' ').toLowerCase().includes(needle)));
+  const topics = new Set();
+  const matching = items.filter(item => {
+    if (item.kind !== kind || (browse && (item.availability?.state === 'blocked' || !isStudioTemplate(item)))) return false;
+    if (needle && ![item.name, item.description, item.preset?.key, item.topic, item.deliverable,
+      ...item.tags || [], ...item.roles?.map(role => role.label) || []].join(' ').toLowerCase().includes(needle)) return false;
+    if (item.topic) topics.add(item.topic);
+    return !topic || item.topic === topic;
+  });
   const page = Math.max(1, Math.trunc(Number(cursor)) || 1);
   const size = Math.max(1, Math.min(1000, Math.trunc(Number(limit)) || 60));
   const end = page * size;
-  return { ...metadata, items: matching.slice(end - size, end), total: matching.length,
+  return { ...metadata, ...(browse && { topics: [...topics] }), items: matching.slice(end - size, end), total: matching.length,
     hasMore: end < matching.length, nextCursor: end < matching.length ? String(page + 1) : null };
 }
 

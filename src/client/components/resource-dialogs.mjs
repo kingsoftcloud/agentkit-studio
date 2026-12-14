@@ -6,7 +6,7 @@ export function createResourceDialogs({
   ui: { React: { createElement: h, useState }, ResourceDialog, SecretInput, buttonStyle, inputStyle, Pill, BRAND = DEFAULT_BRAND },
   hostRemote, window = globalThis.window, CustomEvent = globalThis.CustomEvent
 }) {
-  function McpResourceDialog({ resource, onClose, onCreated, onProbed }) {
+  function McpResourceDialog({ resource, onClose, onCreated, onProbed, initialError }) {
     const preset = Boolean((resource?.catalogRef || onProbed) && resource?.server?.endpointUrl && !resource.resourceId);
     const [showAdvanced, setShowAdvanced] = useState(!preset);
     const [savedResourceId, setSavedResourceId] = useState(resource?.resourceId || '');
@@ -23,14 +23,14 @@ export function createResourceDialogs({
       description: String(resource?.description || ''), version: String(resource?.version || server.version || '1.0.0'),
       transport: String(server.transport || 'http'), endpointUrl: String(server.endpointUrl || ''), command: String(server.command || ''),
       args: Array.isArray(server.args) ? JSON.stringify(server.args) : '', apiKeyName: initialCredentialName, apiKeyValue: '',
-      envRefs: Object.entries(existingEnvRefs).map(([key, value]) => `${key}=${normalizeRef(value)}`).join(', '),
+      envRefs: Object.entries(existingEnvRefs).filter(([key]) => !preset || key !== 'Authorization').map(([key, value]) => `${key}=${normalizeRef(value)}`).join(', '),
     }));
     const [jsonDraft, setJsonDraft] = useState('');
     const [jsonError, setJsonError] = useState('');
     const [recognition, setRecognition] = useState(null);
     const [credentialValues, setCredentialValues] = useState({});
     const [saving, setSaving] = useState(false);
-    const [error, setError] = useState('');
+    const [error, setError] = useState(initialError || '');
     const [draftHeader, setDraftHeader] = useState('');
     const [draftCredential, setDraftCredential] = useState('');
     const [credentialError, setCredentialError] = useState('');
@@ -38,8 +38,13 @@ export function createResourceDialogs({
     // recognized or saved custom credential row exists. `null` means "follow
     // the row count"; a boolean is the user's explicit choice.
     const [credentialOpen, setCredentialOpen] = useState(null);
-    const setField = (key, value) => setForm(current => ({ ...current, [key]: value }));
-    const requiredCredentialNames = new Set((resource?.requiredCredentials || []).map(row => row.name));
+    const setField = (key, value) => setForm(current => ({ ...current, [key]: value, ...(key === 'apiKeyName' && { apiKeyValue: '' }) }));
+    const sameServer = form.endpointUrl.trim() === server.endpointUrl && form.transport === server.transport;
+    const required = resource?.requiredCredentials || [];
+    const requiredCredentialNames = new Set(required.map(row => row.name));
+    const visibleCredentials = required.filter(row => (!preset || sameServer)
+      && (row.header !== 'Authorization' || (row.name === form.apiKeyName.trim() && !recognition)));
+    const namedAuthorization = visibleCredentials.some(row => row.header === 'Authorization');
     // Every envRefs row is a Host credential reference. Keep a per-header secret
     // input so non-Authorization headers (for example X-Service-Token) can also be
     // configured and rotated instead of silently probing without credentials.
@@ -81,7 +86,7 @@ export function createResourceDialogs({
       // Literal JSON secrets only enter this transient form state; saving writes
       // them to the Host credential service, never to the resource declaration.
       // Switching entries must also drop the previous entry's imported secrets.
-      const keptNames = new Set([...requiredCredentialNames, ...entry.credentialHeaders.map(row => row.reference)]);
+      const keptNames = new Set(entry.credentialHeaders.filter(row => row !== authorization).map(row => row.reference));
       setCredentialValues(current => {
         const next = Object.fromEntries(Object.entries(current).filter(([credentialName]) => keptNames.has(credentialName)));
         for (const row of entry.credentialHeaders) if (row !== authorization && row.value !== undefined && row.value !== '') next[row.reference] = row.value;
@@ -100,10 +105,6 @@ export function createResourceDialogs({
       event.preventDefault();
       if (saving) return;
       setError('');
-      if (preset && !showAdvanced && resource.requiredCredentials?.some(row => !row.configured && !credentialValues[row.name]?.trim())) {
-        setError('请先填写服务所需的凭证。');
-        return;
-      }
       const name = form.name.trim() || form.displayName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
       if (!name || !form.displayName.trim()) { setError('请填写 MCP 名称和显示名称。'); return; }
       if (form.transport === 'http' || form.transport === 'sse') {
@@ -127,6 +128,19 @@ export function createResourceDialogs({
       });
       if (invalidRefs.length) { setError(`环境变量引用需要使用 env://凭证名称 格式：${invalidRefs.join('、')}`); return; }
       const credentialName = form.apiKeyName.trim();
+      if (credentialName) envRefs[form.transport === 'stdio' ? credentialName : 'Authorization'] = `env://${credentialName}`;
+      // Validate the mapping that will be saved. Expanding advanced settings
+      // must not skip a required secret or write an obsolete reference.
+      const used = new Set(Object.values(envRefs).map(ref => ref.slice('env://'.length)));
+      if (preset && !sameServer && required.some(row => used.has(row.name))) {
+        setError('服务地址已更改，请移除原连接器的凭证引用，或为新地址指定其他凭证。');
+        return;
+      }
+      if (preset && sameServer && required.some(row => !envRefs[row.header]
+        || (used.has(row.name) && !row.configured && !credentialValues[row.name]?.trim() && !(row.name === credentialName && form.apiKeyValue.trim())))) {
+        setError('请先填写服务所需的凭证。');
+        return;
+      }
       let args;
       try { args = form.args.trim().startsWith('[') ? JSON.parse(form.args) : form.args.split(/\s+/).filter(Boolean); if (!Array.isArray(args) || args.some(value => typeof value !== 'string')) throw new Error(); }
       catch { setError('命令参数请填写字符串 JSON 数组，例如 ["-y", "@acme/server"]'); return; }
@@ -136,12 +150,11 @@ export function createResourceDialogs({
       const environment = { ...(server.env && typeof server.env === 'object' ? server.env : {}), ...(selectedEntry?.publicEnv || {}) };
       setSaving(true);
       try {
-        for (const [credential, value] of Object.entries(credentialValues)) if (String(value).trim()) await hostRemote.putCredential(credential, String(value).trim());
+        for (const [credential, value] of Object.entries(credentialValues)) if (used.has(credential) && String(value).trim()) await hostRemote.putCredential(credential, String(value).trim());
         if (credentialName && form.apiKeyValue.trim()) await hostRemote.putCredential(credentialName, form.apiKeyValue.trim());
-        if (credentialName) envRefs[form.transport === 'stdio' ? credentialName : 'Authorization'] = `env://${credentialName}`;
         const payload = {
           displayName: form.displayName.trim(), description: form.description.trim(),
-          ...(resource?.catalogRef ? { catalogRef: resource.catalogRef } : {}),
+          ...(sameServer && resource?.catalogRef && { catalogRef: resource.catalogRef, logo: resource.logo }),
           server: { name, version: form.version.trim() || '1.0.0', transport: form.transport, endpointUrl: form.endpointUrl.trim() || undefined, command: form.command.trim() || undefined, args, envRefs,
             ...(Object.keys(headers).length ? { headers } : {}), ...(Object.keys(environment).length ? { env: environment } : {}) },
         };
@@ -168,7 +181,7 @@ export function createResourceDialogs({
           h('span', null, resource.description),
           h('code', { style: { overflowWrap: 'anywhere', color: BRAND.inkMuted } }, form.endpointUrl)),
         resource?.setupReasons?.length || resource?.authorizationRequired ? h('p', { style: { color: BRAND.inkMuted, fontSize: '12px', lineHeight: 1.7 } }, [...(resource.setupReasons || []), ...(resource.authorizationRequired ? ['需要你在此服务重新授权；源应用的登录状态不会迁移。请使用服务提供的访问凭证。'] : [])].join('；')) : null,
-        ...(resource?.requiredCredentials || []).map(row => h('label', { key: row.name, style: { display: 'grid', gap: '5px', fontSize: '12px' } }, `${row.header} · ${row.name}${row.configured ? '（已有凭证，可留空）' : ''}`, h(SecretInput, { label: row.name, value: credentialValues[row.name] || '', onChange: event => setCredentialValues({ ...credentialValues, [row.name]: event.target.value }), placeholder: '仅保存到本机凭证服务', style: inputStyle() }))),
+        ...visibleCredentials.map(row => h('label', { key: row.name, style: { display: 'grid', gap: '5px', fontSize: '12px' } }, `${row.header} · ${row.name}${row.configured ? '（已有凭证，可留空）' : ''}`, h(SecretInput, { label: row.name, value: credentialValues[row.name] || '', onChange: event => setCredentialValues({ ...credentialValues, [row.name]: event.target.value }), placeholder: '仅保存到本机凭证服务', style: inputStyle() }))),
         preset && h('button', { type: 'button', 'aria-expanded': showAdvanced, onClick: () => setShowAdvanced(!showAdvanced),
           style: { ...buttonStyle(), justifySelf: 'start' } }, showAdvanced ? '收起详细配置' : '详细配置'),
         ...(showAdvanced ? [
@@ -193,7 +206,7 @@ export function createResourceDialogs({
           field('说明', 'description', '这个 MCP 提供什么能力？'),
           (form.transport === 'stdio' ? field('启动命令', 'command', '例如：npx') : field('服务地址', 'endpointUrl', '例如：https://mcp.example.com')),
           form.transport === 'stdio' ? field('命令参数', 'args', '例如：-y @acme/search-mcp') : null,
-          h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' } }, field('Authorization 凭证名称（可选）', 'apiKeyName', '例如：SEARCH_API_KEY'), field('Authorization 凭证值（仅本次保存）', 'apiKeyValue', '不会写入资源目录', 'password')),
+          h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' } }, field('Authorization 凭证名称（可选）', 'apiKeyName', '例如：SEARCH_API_KEY'), !namedAuthorization && field('Authorization 凭证值（仅本次保存）', 'apiKeyValue', '不会写入资源目录', 'password')),
           field('环境变量引用（可选）', 'envRefs', '例如：API_KEY=env://SEARCH_API_KEY'),
           h('details', { 'data-studio-mcp-credentials': 'true', open: credentialExpanded, onToggle: event => setCredentialOpen(event.currentTarget.open),
             style: { padding: '12px', border: '1px solid ' + BRAND.border, borderRadius: '10px', background: BRAND.canvas } },

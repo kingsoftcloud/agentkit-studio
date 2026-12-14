@@ -48,9 +48,21 @@ test('merged MCP pages include later cloud pages and local entries without dupli
   const first = await listStudioResources({ query: { kind: 'mcp', limit: 10 }, localMcpStore, serverClient });
   const next = await listStudioResources({ query: { kind: 'mcp', limit: 10, cursor: first.nextCursor }, localMcpStore, serverClient });
   assert.equal(first.total, 122);
+  assert.equal(first.sourceTotals, undefined);
+  const complete = await listStudioResources({ query: { kind: 'mcp', source: 'all', limit: 200 },
+    localMcpStore: { list: async () => [{ resourceId: 'local' }] },
+    serverClient: { listResource: async () => ({ items: cloud.slice(0, 3), total: 3 }) } });
+  assert.deepEqual(complete.sourceTotals, { local: 1, cloud: 3 });
   assert.deepEqual(pages, [1, 2, 1, 2]);
   assert.equal(first.items[0].resourceId, 'local-one');
   assert.ok(next.items.every(item => !first.items.some(previous => previous.resourceId === item.resourceId)));
+});
+
+test('a failed cloud-only query never reports an empty catalog or local results', async () => {
+  await assert.rejects(listStudioResources({
+    query: { kind: 'mcp', source: 'cloud' },
+    serverClient: { async listResource() { throw new Error('云端目录读取失败'); } },
+  }), /云端目录读取失败/);
 });
 
 test('cloud failure preserves usable local Skills with explicit degraded status', async () => {

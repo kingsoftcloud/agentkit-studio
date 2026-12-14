@@ -227,3 +227,20 @@ test('catalog publication preserves an existing readable store and rejects lost 
   assert.deepEqual((await discovery.listInstalled()).items.map(item => item.name), ['first']);
   await assert.rejects(discovery.registerBundleSkills([first], { assertCurrent: async () => true }), { code: 'SKILL_PUBLICATION_AUTHORITY_LOST' });
 });
+
+test('removing an installed catalog Skill keeps sibling registrations and the shared package intact', async t => {
+  const root = await makeHome();
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const discovery = createSkillDiscovery({ storeDir: join(root, 'store') });
+  const directory = join(root, 'package');
+  await mkdir(directory);
+  await writeFile(join(directory, 'SKILL.md'), 'sample');
+  const [one, two] = ['a', 'b'].map(name => ({ resourceId: 'skill-catalog-' + name.repeat(24),
+    name, directory, digest: name, source: 'catalog-import', kind: 'skill' }));
+  await discovery.registerBundleSkills([one, two]);
+  await discovery.removeInstalled(one.resourceId);
+  await assert.rejects(discovery.resolveInstalled(one.resourceId), { code: 'SKILL_NOT_INSTALLED' });
+  assert.equal((await discovery.previewInstalled(two.resourceId, 'SKILL.md')).content, 'sample');
+  await discovery.registerBundleSkills([one]);
+  assert.equal((await discovery.listInstalled()).total, 2);
+});

@@ -4,9 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { createStudioShell } from '../src/client/components/shell.mjs';
 const source = await readFile(new URL('../src/client/pages/channels.mjs', import.meta.url), 'utf8');
 const h = (type, props, ...children) => ({ type, props, children });
-// The structural probe calls the component outside a React render, so the hook
-// the shell uses to mount the macOS drag strip is a no-op here.
-const { StudioShell } = createStudioShell({ ui: { React: { createElement: h, Fragment: 'Fragment', useEffect: () => {} }, BRAND: {}, StudioAgentHub: 'StudioAgentHub', ResourceWorkspace: 'ResourceWorkspace', AutomationPage: 'AutomationPage', OperationsWorkspace: 'OperationsWorkspace' } });
+// This structural probe only renders the shell's initial state.
+const { StudioShell } = createStudioShell({ ui: { React: { createElement: h, Fragment: 'Fragment', useEffect: () => {}, useRef: current => ({ current }), useState: initial => [initial, () => {}] }, BRAND: {}, StudioAgentHub: 'StudioAgentHub', ResourceWorkspace: 'ResourceWorkspace', AutomationPage: 'AutomationPage', OperationsWorkspace: 'OperationsWorkspace' } });
 test('page heading and content share the padded scroll container', () => {
   for (const [page, content] of [['resource-hub', 'ResourceWorkspace'], ['agents', 'StudioAgentHub']]) {
     const tree = StudioShell({ page });

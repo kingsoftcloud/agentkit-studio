@@ -112,6 +112,8 @@ export function createLocalMcpStore({ storeDir } = {}) {
       resourceId, id: resourceId, name, displayName,
       description: String(payload.description || ''), version: String(server.version || payload.version || '1.0.0'),
       ...(payload.catalogRef ? { catalogRef: payload.catalogRef } : {}),
+      ...(payload.catalogRef && typeof payload.logo === 'string' && payload.logo.length <= 8192
+        && /^data:image\/webp;base64,[a-zA-Z0-9+/]+=*$/.test(payload.logo) && { logo: payload.logo }),
       server: { ...server, name, transport, envRefs: server.envRefs && typeof server.envRefs === 'object' ? server.envRefs : {} },
       status: 'pending', contract: { discoveredTools: [] }, health: { status: 'pending', toolCount: 0, tools: [] },
       createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
@@ -132,6 +134,8 @@ export function createLocalMcpStore({ storeDir } = {}) {
     if (transport === 'stdio' && !String(server.command || '').trim()) throw new LocalMcpStoreError('MCP_COMMAND_INVALID', 'stdio MCP 需要启动命令');
     return save({
       ...current,
+      ...(server.endpointUrl !== current.server?.endpointUrl || transport !== current.server?.transport
+        ? { logo: undefined, catalogRef: undefined } : {}),
       name,
       displayName,
       description: payload.description === undefined ? current.description : String(payload.description || ''),
