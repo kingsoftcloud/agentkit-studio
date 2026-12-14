@@ -87,7 +87,7 @@ export function createCloudSessionPage({ ui, hostRemote, actions, pendingRuns = 
       async function watch() {
         clearTimeout(timer);
         const current = ++generation;
-        if (document?.hidden) return;
+        if (document?.hidden || (mobile && window.navigator?.onLine === false)) return;
         await next.refresh();
         if (generation !== current || document?.hidden) return;
         const { status, pending, hasMore } = next.getSnapshot();
@@ -118,16 +118,25 @@ export function createCloudSessionPage({ ui, hostRemote, actions, pendingRuns = 
               cursor = state.cursor;
               wake();
             }
-          } catch {
+          } catch (error) {
             if (read.signal.aborted) return;
-            delay = 2000;
+            // A Runtime without native observation still serves history. Probe less often
+            // until a rollout enables it, or visibility/online triggers a fresh attach.
+            delay = error?.status === 404 && error.code === 'RUNTIME_ACTION_UNSUPPORTED' ? 60_000 : 2000;
             setNativeConnected(false);
           }
           nativeTimer = setTimeout(() => void poll(), delay);
         };
         void poll();
       };
-      const offline = () => { stopNative(); setNativeConnected(false); };
+      const offline = () => {
+        if (mobile) {
+          generation++;
+          clearTimeout(timer);
+        }
+        stopNative();
+        setNativeConnected(false);
+      };
       document?.addEventListener('visibilitychange', reattach);
       window.addEventListener('online', reattach);
       if (native) window.addEventListener('offline', offline);

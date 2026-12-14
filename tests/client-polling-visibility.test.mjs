@@ -65,6 +65,81 @@ function mountCloudSessionPicker(managedCloudSessions, agent = { id: 'ar-cloud' 
   };
 }
 
+async function mountMobileConversation(observeCloudNativeDsh) {
+  const root = createHookRuntime(), conversation = createHookRuntime();
+  const window = Object.assign(new EventTarget(), { document: new EventTarget(), navigator: { onLine: true } });
+  const agent = { id: 'ar-cloud', carrier: 'native-mobile', sessionId: 'platform-session' };
+  let reads = 0;
+  const hostRemote = {
+    managedCloudSessions: async () => ({ sessions: [{ sessionId: agent.sessionId, title: '已有会话' }] }),
+    cloudSession: async () => {
+      reads++;
+      return { status: 'idle', events: [], cursor: { source: 'runtime', historyEpoch: 'epoch', seq: 1 } };
+    },
+    observeCloudNativeDsh,
+  };
+  let hooks = root.React;
+  const React = { ...hooks, useEffect: (...args) => hooks.useEffect(...args),
+    useState: initial => hooks.useState(initial), useRef: initial => hooks.useRef(initial) };
+  const Page = createCloudSessionPage({ ui: { React }, hostRemote, window });
+  await root.settle(Page, { agent, resumeConversation: true });
+  const child = walk(root.tree()).find(node => node.props.sessionId === agent.sessionId);
+  assert.ok(child);
+  hooks = conversation.React;
+  const settle = () => conversation.settle(child.type, child.props);
+  await settle();
+  return { window, settle, reads: () => reads, connected: () => walk(conversation.tree()).some(node => node.children.includes('DSH 原生连接')) };
+}
+
+test('unsupported native observation backs off without blocking history and probes again on foreground', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let attempts = 0;
+  const view = await mountMobileConversation(async () => {
+    if (++attempts <= 2) throw Object.assign(new Error(), { code: 'RUNTIME_ACTION_UNSUPPORTED', status: 404 });
+    return { available: true, cursor: 3 };
+  });
+  assert.equal(attempts, 1);
+  t.mock.timers.tick(59_999);
+  await view.settle();
+  assert.ok(view.reads() > 1);
+  assert.equal(attempts, 1);
+  t.mock.timers.tick(1);
+  await view.settle();
+  assert.equal(attempts, 2);
+  view.window.document.dispatchEvent(new Event('visibilitychange'));
+  await view.settle();
+  assert.equal(attempts, 3);
+  assert.ok(view.connected());
+});
+
+test('mobile observation retries transient errors, pauses both reads offline and resumes on reconnect', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let attempts = 0;
+  const view = await mountMobileConversation(async () => {
+    if (++attempts === 1) throw Object.assign(new Error(), { status: 502 });
+    return { available: true, cursor: 7 };
+  });
+  t.mock.timers.tick(2_000);
+  await view.settle();
+  assert.equal(attempts, 2);
+  assert.ok(view.connected());
+  const reads = view.reads();
+  view.window.navigator.onLine = false;
+  view.window.dispatchEvent(new Event('offline'));
+  view.window.document.dispatchEvent(new Event('visibilitychange'));
+  t.mock.timers.tick(45_000);
+  await view.settle();
+  assert.equal(view.connected(), false);
+  assert.equal(view.reads(), reads);
+  assert.equal(attempts, 2);
+  view.window.navigator.onLine = true;
+  view.window.dispatchEvent(new Event('online'));
+  await view.settle();
+  assert.ok(view.reads() > reads);
+  assert.equal(attempts, 3);
+  assert.ok(view.connected());
+});
+
 test('the mobile cloud directory shows the session heading and the Agent sandbox before opening a session', async () => {
   const requests = [];
   const view = mountCloudSessionPicker(async () => ({ sessions: [{ sessionId: 'existing-session', title: '项目会话' }] }),
