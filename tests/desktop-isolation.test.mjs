@@ -121,7 +121,7 @@ test('CI build version reaches the official package CLI instead of being lost in
   const calls=join(input.root,'calls.jsonl');
   const fake=join(bin,'pnpm');
   const launchToken=['fixture','launch','key'].join('-');
-  await writeFile(fake,`#!${process.execPath}\nimport('node:fs').then(fs=>{fs.appendFileSync(process.env.PACKAGE_CALLS,JSON.stringify(process.argv.slice(2))+'\\n');${sealedUpdateFixture}});
+  await writeFile(fake,`#!${process.execPath}\nimport('node:fs').then(fs=>{fs.appendFileSync(process.env.PACKAGE_CALLS,JSON.stringify({args:process.argv.slice(2),commit:process.env.DSH_CLIENT_COMMIT_HASH})+'\\n');${sealedUpdateFixture}});
 process.stdout.write('dsh web: http://127.0.0.1:12345/?tok');
 setImmediate(()=>{process.stdout.write('en=${launchToken}');process.stderr.write('diagnostic http://127.0.0.1:12345/?mode=web&token=${launchToken}');});\n`);
   await chmod(fake,0o755);
@@ -140,7 +140,9 @@ setImmediate(()=>{process.stdout.write('en=${launchToken}');process.stderr.write
     assert.match(output,/token=\[redacted\]/);
   }
   const recorded=(await readFile(calls,'utf8')).trim().split('\n').map(line=>JSON.parse(line));
-  assert.deepEqual(recorded[1],['--dir','apps/desktop','run','package','mac-arm64','--build-version','0.2.0-rc.2.20261012.0']);
+  assert.deepEqual(recorded[1].args,['--dir','apps/desktop','run','package','mac-arm64','--build-version','0.2.0-rc.2.20261012.0']);
+  assert.equal(recorded[1].commit,execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),
+    'remote pages must distinguish different Studio releases on the same DSH baseline');
 });
 
 test('Windows target reads its own settings and delegates NSIS packaging to DSH', async t => {
