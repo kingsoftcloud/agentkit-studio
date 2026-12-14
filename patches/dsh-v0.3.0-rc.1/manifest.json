@@ -924,7 +924,7 @@
       "file": "023-codex-code-mode-signing.patch",
       "category": "signing",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "1f1dd4d50378312755888d90465305f45397a8e15bf52fceb051f3ee807166c8",
+      "sha256": "c9fb19ccde89b72795ab5c110659bf68b15c0008c5cbe98f97005b979de08c19",
       "dependsOn": [],
       "affectedFiles": [
         "apps/desktop/scripts/codex-code-mode-host-entitlements.plist",
@@ -935,7 +935,8 @@
         "@deepseek-ai/dsh-desktop"
       ],
       "contracts": [
-        "为 Codex 的 Code Mode 执行助手保留官方 `allow-jit` 和 `allow-unsigned-executable-memory` 权限；只匹配 Codex macOS 平台包中的该助手，不扩大其他运行时文件权限"
+        "为 Codex 的 Code Mode 执行助手保留官方 `allow-jit` 和 `allow-unsigned-executable-memory` 权限；只匹配 Codex macOS 平台包中的该助手，不扩大其他运行时文件权限",
+        "单独验证上游已公证的 macOS Computer Use 辅助应用及其发布者，其余运行时组件继续校验 Studio 的签名"
       ],
       "risk": "high",
       "maintainerRole": "Studio Desktop maintainers",
@@ -943,7 +944,7 @@
         "state": "unverified",
         "evidence": "No upstream submission or merge receipt has been verified for this patch series."
       },
-      "removeWhen": "上游运行时签名识别 Codex Code Mode 助手，并验证其所需权限",
+      "removeWhen": "上游运行时签名能分别识别 Codex Code Mode 助手所需权限与独立签发的 Computer Use 辅助应用",
       "verification": {
         "hostTests": [
           "apps/desktop/tests/macos-runtime.spec.ts"
@@ -3151,10 +3152,10 @@
       "sha256": "3080dbcfed0e5250ea56e4d81569bedf5ba7929e882cb78aefe2fd539ff1cb13"
     }
   ],
-  "patchedTree": "e41b816d64eb9cac931c0deb3653a51aa170d946",
-  "patchedSourceSha256": "14a486606de5692a943a0182118b4a959f062cebcc04452b580cad5758447472",
+  "patchedTree": "b747655a2defb556e5fc46e4713f5a7ef6929e00",
+  "patchedSourceSha256": "c847fa5b5353359c837f0b34ee731a6e0e016704594f32e122f9fb7fa7c25382",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "4f45baafc83f472378d5838cda633f77e2f132a7a84e36fcd863efc628a64469"
+    "sha256": "af470c7706e003ef07743ef5e00c28980bf4829dc2025f6064f563bc0b07f1c5"
   }
 }

@@ -175,6 +175,8 @@ make patch-source-verify DSH_ROOT=../deepseek-harness
 
    第二条命令让 DSH 自带的 `electron-updater` 请求本机临时更新源。它分别模拟 macOS 和 Windows 客户端切换三个原生频道，检查跨 RC 升级、同版本、回退和暂停发布的判断，再验证差分下载。结果写入 `.artifacts/desktop-differential.json`。其中的下版版本号仅用于测试。
 
+   升级 DSH 时同步核对 `scripts/windows-official-installer.mjs` 的官方安装包及摘要，并在 `scripts/desktop-cua-helper.mjs` 中更新同版本 `@deepseek-ai/dsh-cua-macos` 的包大小和 npm `dist.integrity`。macOS 打包和更新包解压后都要验证官方辅助程序的摘要、签名和公证。安装后打开「实验性插件 → 自动电脑操作」，分别确认 macOS 后端已运行、辅助功能和屏幕录制已获授权。
+
 6. 另用真实模型验证模型选择和流式回复。用手机流量验证本机扫码、断开本机后继续云会话，以及待审批断线 45 秒后用同一会话和待办完成允许一次与拒绝，确认桌面同步和运行回执只出现一次。签名后从已安装版本验证更新，确认客户端能继续读取下一版 feed。
 
 ## 为什么不能直接改 .patch

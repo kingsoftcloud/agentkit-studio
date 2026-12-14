@@ -475,12 +475,21 @@ jobs:
           app_update="$app/Contents/Resources/app-update.yml"
           test -f "$app_update"
           export APP_UPDATE_PATH="$app_update" ZIP_PATH="$zip" METADATA_PATH="$metadata"
+          export DESKTOP_CHECKOUT="${artifacts%/apps/desktop/.desktop-build/targets/mac-arm64/artifacts}"
+          export BUILT_APP_RESOURCES="$artifacts/mac-arm64/$(basename "$app")/Contents/Resources"
           node --input-type=module <<'NODE'
           import { createHash } from 'node:crypto'
           import { readFile, stat } from 'node:fs/promises'
-          import { basename } from 'node:path'
+          import { basename, dirname } from 'node:path'
           import YAML from 'yaml'
+          import { verifyMacCuaUpdate } from './scripts/desktop-cua-helper.mjs'
 
+          await verifyMacCuaUpdate({
+            target: 'mac-arm64',
+            checkout: process.env.DESKTOP_CHECKOUT,
+            builtResources: process.env.BUILT_APP_RESOURCES,
+            resources: dirname(process.env.APP_UPDATE_PATH),
+          })
           const appUpdate = YAML.parse(await readFile(process.env.APP_UPDATE_PATH, 'utf8'))
           const expectedFeedUrl = `${process.env.EXPECTED_UPDATE_ORIGIN}/studio/feeds/mac-arm64/`
           if (appUpdate?.provider !== 'generic' || appUpdate.url !== expectedFeedUrl || appUpdate.channel !== process.env.EXPECTED_UPDATE_CHANNEL) {

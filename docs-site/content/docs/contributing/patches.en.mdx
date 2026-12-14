@@ -179,6 +179,8 @@ checkout and is the last gate before you commit.
 
    The second command runs the desktop checkout’s `electron-updater` against temporary loopback feeds. It simulates macOS and Windows clients switching between the three native channels, checks upgrades across RCs, equal versions, downgrades and paused rollouts, then verifies differential downloads. See `.artifacts/desktop-differential.json` for results. The next release number is a test fixture.
 
+   When upgrading DSH, review the official installer and digest in `scripts/windows-official-installer.mjs`. Update the size and npm `dist.integrity` of the matching `@deepseek-ai/dsh-cua-macos` release in `scripts/desktop-cua-helper.mjs`. Check the helper digest, signature and notarization in both the built macOS app and the extracted update. After installation, open Experimental Plugins → Computer Use. Verify that the macOS backend is running and check Accessibility and Screen Recording permissions separately.
+
 6. Verify model selection and streaming replies with a live model. On cellular data, pair with local Studio, continue a cloud Session after disconnecting Studio, and restore pending approvals after a 45-second drop. Exercise both allow once and deny on the original pending items, then confirm desktop sync and a single receipt per run. After signing, qualify an update from an installed build and confirm the app can read the next version's feed.
 
 ## Why you cannot edit a .patch directly

@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dshPin, dshPatchRoot, dshPinBranchRef, repositoryRoot } from './dsh-pin.mjs';
 import { officialWindowsInstaller } from './windows-official-installer.mjs';
+import { macCuaProvider } from './desktop-cua-helper.mjs';
 
 const readJson = async path => JSON.parse(await readFile(join(repositoryRoot, path), 'utf8'));
 const readText = async path => readFile(join(repositoryRoot, path), 'utf8');
@@ -16,6 +17,7 @@ export async function checkDshPin() {
     check(typeof value === 'string' && value.length > 0, `${name} is required`);
   }
   officialWindowsInstaller(dshPin.version);
+  macCuaProvider(dshPin.version);
   check(/^[a-f0-9]{40}$/.test(dshPin.commit), 'commit must be a full Git SHA');
   check(/^[a-f0-9]{40}$/.test(dshPin.baseCommit), 'baseCommit must be a full Git SHA');
   check(dshPin.commit === dshPin.baseCommit, 'pin must start from its pinned tag commit');

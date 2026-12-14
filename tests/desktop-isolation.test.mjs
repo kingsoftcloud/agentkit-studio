@@ -128,11 +128,13 @@ setImmediate(()=>{process.stdout.write('en=${launchToken}');process.stderr.write
   await mkdir(join(input.source,'apps/desktop'),{recursive:true});
   await writeFile(join(input.source,'apps/desktop/.env.macos'),'DSH_DESKTOP_APP_ID=com.example.studio\n');
   const {promisify}=await import('node:util'); const {execFile}=await import('node:child_process');
-  const build=await promisify(execFile)(process.execPath,['scripts/package-desktop.mjs',
+  const loader=new URL('./fixtures/desktop-cua-toolchain.mjs',import.meta.url).href;
+  const build=await promisify(execFile)(process.execPath,['--import',loader,'scripts/package-desktop.mjs',
     '--source',input.source,'--output',input.output,'--patches',input.patches,'--commit',input.commit,
     '--target','mac-arm64','--dsh-version','0.2.0-rc.2','--studio-version',studioVersion],{
     env:{...process.env,PATH:`${bin}:${process.env.PATH}`,PACKAGE_CALLS:calls,DSH_DESKTOP_PLUGIN_INPUTS:'',DSH_DESKTOP_BUILD_VERSION:'0.2.0-rc.2.20261012.0'},
   });
+  assert.match(build.stdout,/fixture provider verified[\s\S]*fixture provider disposed/);
   for(const output of [build.stdout,build.stderr]) {
     assert.equal(output.includes(launchToken),false,'child launch tokens must be masked before reaching build output');
     assert.match(output,/token=\[redacted\]/);

@@ -51,7 +51,8 @@ async function fixture(t, result = 'success') {
   const artifact = join(output, `AgentKit-Studio-${studioVersion}-mac-arm64-local.dmg`);
   await writeFile(artifact, 'old image');
   const execute = (nextResult = result, target = 'desktop-package-mac-arm64-unsigned') => run('make', [target, '-o', 'desktop-package-preflight', `DSH_ROOT=${dsh}`, `PACK_DIR=${output}`, `PATCH_ROOT=${patches}`, `DSH_COMMIT=${commit}`, 'DSH_VERSION=0.2.0-rc.2', `DESKTOP_PLUGIN_INPUTS=${patches}`], {
-    cwd: root, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, STUDIO_TEST_SOURCE: source, STUDIO_TEST_RESULT: nextResult },
+    cwd: root, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, STUDIO_TEST_SOURCE: source, STUDIO_TEST_RESULT: nextResult,
+      NODE_OPTIONS: '--import=' + new URL('./fixtures/desktop-cua-toolchain.mjs', import.meta.url).href },
   });
   const preflight = () => run('make', ['desktop-package-preflight', `DSH_ROOT=${dsh}`, `PACK_DIR=${output}`, `PATCH_ROOT=${patches}`, `DSH_COMMIT=${commit}`, 'DSH_VERSION=0.2.0-rc.2', `DESKTOP_PLUGIN_INPUTS=${patches}`], {
     cwd: root, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, STUDIO_PACK_TARBALL: join(output, `kingsoftcloud-agentkit-studio-${studioVersion}.tgz`) },
