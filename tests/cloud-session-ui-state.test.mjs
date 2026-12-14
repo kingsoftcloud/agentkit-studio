@@ -170,6 +170,20 @@ function browserReceiptStorage() {
   return { window, entries };
 }
 
+test('revoking one mobile grant keeps the other Agent’s pending run across reloads', () => {
+  const { window } = browserReceiptStorage();
+  const pending = createMobilePendingRuns(window);
+  const scope = agentId => JSON.stringify([agentId, identity.sessionId, 'native-mobile']);
+  for (const agentId of ['ar-removed', 'ar-kept']) {
+    pending.set(scope(agentId), { invocationId: id, phase: 'accepted' });
+  }
+  pending.retainAgents(agentId => agentId === 'ar-kept');
+  assert(!pending.has(scope('ar-removed')));
+  const reloaded = createMobilePendingRuns(window);
+  assert.equal(reloaded.size, 1);
+  assert.equal(reloaded.get(scope('ar-kept')).invocationId, id);
+});
+
 test('a reloaded mobile page reconciles the original in-flight invocation before accepting another send', async () => {
   const { window, entries } = browserReceiptStorage();
   const text = 'Keep this message out of browser storage';

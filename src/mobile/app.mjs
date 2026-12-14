@@ -32,8 +32,12 @@ function saveSelection(selection) {
 function pairedTargets(targets) {
   const saved = readSelection();
   const keys = new Set(targets.map(targetKey));
+  const pairedCloud = id => keys.has('cloud:' + id);
+  pendingRuns.retainAgents(pairedCloud);
+  approvalAttempts.retainAgents(pairedCloud);
   const names = Object.fromEntries(Object.entries(saved.names || {}).filter(([key]) => keys.has(key)));
-  const sessions = Object.fromEntries(Object.entries(saved.sessions || {}).filter(([id]) => keys.has('cloud:' + id)));
+  const sessions = Object.fromEntries(Object.entries(saved.sessions || {}).filter(([id]) => pairedCloud(id)));
+  if (saved.agentId && !pairedCloud(saved.agentId)) delete saved.agentId;
   if (saved.last && !keys.has(saved.last.key)) delete saved.last;
   if (saved.targetId && !keys.has(saved.kind + ':' + saved.targetId)) {
     delete saved.targetId;
@@ -205,7 +209,7 @@ function MobileRemoteApp() {
   const requestedSession = useRef(initialEntry.sessionLink);
   const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
-  const loadTargets = useCallback(async (restore = false, activeStudio = '') => {
+  const loadTargets = useCallback(async (restore = false, activeTarget = '') => {
     targetRequest.current?.abort();
     const request = new AbortController();
     targetRequest.current = request;
@@ -234,9 +238,12 @@ function MobileRemoteApp() {
         setSelected(current => current && targets.find(target => target.id === current.id && target.kind === current.kind) || null);
         if (targets.length < 2) setSwitching(false);
       }
-      const ended = activeStudio && !targets.some(target => targetKey(target) === activeStudio);
+      const ended = activeTarget && !targets.some(target => targetKey(target) === activeTarget);
       if (ended) setSwitching(false);
-      setState({ loading: false, targets, message: ended ? '电脑已结束这次远控。要重新连接，请再次扫码。' : '' });
+      const message = activeTarget.startsWith('cloud:')
+        ? '此云端 Agent 的授权已失效。要重新连接，请再次扫码。'
+        : '电脑已结束这次远控。要重新连接，请再次扫码。';
+      setState({ loading: false, targets, message: ended ? message : '' });
     } catch (error) {
       if (request.signal.aborted) return;
       if (error.status === 401) {
@@ -246,7 +253,7 @@ function MobileRemoteApp() {
         approvalAttempts.clear();
         setSelected(null);
         setState({ loading: false, targets: [], message: requestedSession.current ? '请用已配对的浏览器打开这条会话。'
-          : activeStudio ? '远控授权已失效，请再次扫码。' : '' });
+          : activeTarget ? '远控授权已失效，请再次扫码。' : '' });
       } else {
         setState(current => ({ ...current, loading: false, message: '连接暂不可用，请检查网络后重试。' }));
       }
@@ -255,16 +262,16 @@ function MobileRemoteApp() {
     }
   }, []);
 
-  // An active Studio iframe is cross-origin. When the owner ends this login,
-  // retire the frame without inspecting it or transmitting its credentials.
-  const activeStudio = !pairing && selected?.kind === 'studio' ? targetKey(selected) : '';
+  // A missing cloud session and a revoked grant can both return 404.
+  // Reconcile the open view against the gateway's grants, including Studio frames.
+  const activeTarget = !pairing && selected ? targetKey(selected) : '';
   useEffect(() => {
-    if (!activeStudio) return;
+    if (!activeTarget) return;
     const timer = setInterval(() => {
-      if (!document.hidden && navigator.onLine !== false && !targetRequest.current) void loadTargets(false, activeStudio);
+      if (!document.hidden && navigator.onLine !== false && !targetRequest.current) void loadTargets(false, activeTarget);
     }, 15000);
     return () => clearInterval(timer);
-  }, [activeStudio, loadTargets]);
+  }, [activeTarget, loadTargets]);
 
   useEffect(() => {
     const viewport = window.visualViewport;

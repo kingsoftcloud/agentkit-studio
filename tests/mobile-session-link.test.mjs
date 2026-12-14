@@ -20,12 +20,14 @@ test('a mobile session link opens only an existing session on a paired Agent', {
   const origin = 'https://mobile.example.test';
   const api = '/agentengine/mobile/v1';
   const agentId = 'ar-authorized';
+  const cloud = { id: agentId, kind: 'cloud', name: '验收 Agent' };
+  const studio = { id: 'studio-a', kind: 'studio', origin: 'https://a.example.test', name: 'A 电脑' };
   const session = { AgentId: agentId, SessionId: 'saved-session', Title: '验收会话标题' };
   const reply = '这是原来的云端回复';
   const earlier = '会话第一条消息';
   const message = (SeqId, text) => ({ SessionId: session.SessionId, EventType: 'assistant_message', SeqId, Content: { text } });
   const reads = [];
-  let paired = false;
+  let targets = null;
 
   await page.route(origin + '/**', async route => {
     const request = route.request();
@@ -36,9 +38,9 @@ test('a mobile session link opens only an existing session on a paired Agent', {
     }
     if (pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: app.text });
     if (pathname === api + '/targets') {
-      return paired
-        ? route.fulfill({ json: { targets: [{ id: agentId, kind: 'cloud', name: '验收 Agent' }] } })
-        : route.fulfill({ status: 401, json: {} });
+      if (targets === null) return route.fulfill({ status: 401, json: {} });
+      if (targets === 'offline') return route.fulfill({ status: 503 });
+      return route.fulfill({ json: { targets } });
     }
     if (!pathname.startsWith(api + '/agents/')) return route.fulfill({ status: 404 });
     const body = request.postDataJSON();
@@ -58,11 +60,12 @@ test('a mobile session link opens only an existing session on a paired Agent', {
 
   const link = (target, sessionId) => origin + '/#' + new URLSearchParams({ cloud: target, session: sessionId });
   const visibleText = text => page.getByText(text, { exact: true }).waitFor({ timeout: 8000 });
+  await page.clock.install();
   await page.goto(link(agentId, session.SessionId));
   await visibleText('请用已配对的浏览器打开这条会话。');
   assert.deepEqual(reads, []);
 
-  paired = true;
+  targets = [cloud, studio];
   await page.reload();
   await visibleText(session.Title);
   await visibleText(reply);
@@ -80,6 +83,22 @@ test('a mobile session link opens only an existing session on a paired Agent', {
   assert.equal(await loadEarlier.count(), 0);
   assert.deepEqual(reads.filter(row => row.before).map(row => row.before), [30]);
 
+  // A failed refresh cannot end a grant. A confirmed owner revocation must
+  // retire the open conversation without requiring a tap or a page reload.
+  targets = 'offline';
+  await page.clock.fastForward(16000);
+  await visibleText('连接暂不可用，请检查网络后重试。');
+  await visibleText(reply);
+  targets = [studio];
+  await page.clock.fastForward(16000);
+  await page.getByRole('heading', { name: '我的连接' }).waitFor();
+  await page.getByRole('button', { name: /A 电脑/ }).waitFor();
+  assert.equal(await log.count(), 0);
+  assert.equal(await page.getByRole('button', { name: '发送', exact: true }).count(), 0);
+  const saved = await page.evaluate(() => localStorage.getItem('agentkit-mobile-selection'));
+  assert(!saved?.includes(agentId) && !saved?.includes(session.SessionId));
+
+  targets = [cloud, studio];
   await page.goto(link('ar-unpaired', session.SessionId));
   await visibleText('此设备没有该云端会话的访问授权。');
   await page.goto(link(agentId, 'missing-session'));

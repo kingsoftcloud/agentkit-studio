@@ -49,6 +49,15 @@ function createReceiptStore(window, storageKey, normalize) {
     delete(scope) {
       if (receipts.delete(scope)) save();
     },
+    retainAgents(isPaired) {
+      const previousSize = receipts.size;
+      for (const scope of receipts.keys()) {
+        let key;
+        try { key = JSON.parse(scope); } catch { /* Drop malformed storage entries below. */ }
+        if (!Array.isArray(key) || typeof key[0] !== 'string' || !isPaired(key[0])) receipts.delete(scope);
+      }
+      if (receipts.size !== previousSize) save();
+    },
     clear() {
       receipts.clear();
       save();
