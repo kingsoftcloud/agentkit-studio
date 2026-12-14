@@ -60,37 +60,37 @@ description: "56 个 make 目标与 109 个校验脚本的完整清单，含依�
 | `make verify-patched-host` | — | 验证打补丁后的 Host | `Makefile:156` |
 | `make dsh-bootstrap` | — | 拉取并构建 DSH 基座 | `Makefile:163` |
 | `make profile-install` | `pack` | 把插件装进目标 Profile | `Makefile:177` |
-| `make profile-check` | — | 检查 Profile 状态 | `Makefile:197` |
-| `make patch-check` | — | 校验补丁能否应用 | `Makefile:204` |
-| `make patch-apply` | `patch-check` | 应用补丁 | `Makefile:211` |
-| `make verify-dsh` | — | 验证 DSH 基座 | `Makefile:214` |
-| `make verify-dsh-lifecycle` | — | 验证 DSH 生命周期 | `Makefile:219` |
-| `make verify-dsh-live-runtime` | — | 用真实运行时验证 DSH | `Makefile:223` |
-| `make verify-studio-plugin-lifecycle` | — | 验证插件生命周期 | `Makefile:228` |
-| `make verify-studio-desktop-dev` | — | 验证桌面开发运行时 | `Makefile:232` |
-| `make verify-desktop-update` | — | 验证桌面更新 | `Makefile:236` |
-| `make verify-desktop-differential` | — | 用本地更新源验证版本选择和差分下载 | `Makefile:241` |
-| `make verify-desktop-artifact` | — | 验证桌面安装包 | `Makefile:245` |
-| `make verify-dsh-sdk` | — | 验证 DSH SDK 契约 | `Makefile:249` |
-| `make web-build` | `client-build` | 构建 Web 客户端 | `Makefile:255` |
-| `make web-dev` | `profile-install` | 构建并启动 Web 开发环境 | `Makefile:261` |
-| `make web-start` | `web-dev` | 启动已构建的 Web 客户端 | `Makefile:266` |
-| `make desktop-build` | `client-build` | 构建桌面产物 | `Makefile:270` |
-| `make desktop-dev` | — | 构建并启动桌面开发运行时 | `Makefile:276` |
-| `make desktop-start` | `client-build` | 启动已构建的桌面运行时 | `Makefile:280` |
-| `make desktop-package-preflight` | `pack` | 桌面打包预检 | `Makefile:285` |
-| `make desktop-package-mac-arm64` | `desktop-package-preflight` | 打 macOS arm64 签名安装包 | `Makefile:293` |
-| `make desktop-package-mac-arm64-unsigned` | `desktop-package-preflight` | 打 macOS arm64 未签名包 | `Makefile:298` |
-| `make desktop-package-mac-arm64-dir` | `desktop-package-preflight` | 打 macOS arm64 目录形态（不装包） | `Makefile:302` |
-| `make desktop-package-win-x64` | `desktop-package-preflight` | 打 Windows x64 安装包 | `Makefile:315` |
-| `make desktop-package-win-x64-unsigned` | `desktop-package-preflight` | 打 Windows x64 未签名包 | `Makefile:318` |
-| `make desktop-check-package` | — | 检查桌面安装包 | `Makefile:321` |
-| `make docs-site-build` | — | 静态导出文档站 | `Makefile:328` |
-| `make docs-site-dev` | — | 本地起文档站开发服务器 | `Makefile:332` |
-| `make docs-site-check` | — | 文档站门禁：双语、链接与生成器 | `Makefile:335` |
-| `make docs-site-preview` | `docs-site-build` | 预览已导出的文档站 | `Makefile:338` |
-| `make ci` | `public-gate` | CI 总入口 | `Makefile:343` |
-| `make clean` | — | 清理构建产物与临时目录 | `Makefile:345` |
+| `make profile-check` | — | 检查 Profile 状态 | `Makefile:198` |
+| `make patch-check` | — | 校验补丁能否应用 | `Makefile:205` |
+| `make patch-apply` | `patch-check` | 应用补丁 | `Makefile:212` |
+| `make verify-dsh` | — | 验证 DSH 基座 | `Makefile:215` |
+| `make verify-dsh-lifecycle` | — | 验证 DSH 生命周期 | `Makefile:220` |
+| `make verify-dsh-live-runtime` | — | 用真实运行时验证 DSH | `Makefile:224` |
+| `make verify-studio-plugin-lifecycle` | — | 验证插件生命周期 | `Makefile:229` |
+| `make verify-studio-desktop-dev` | — | 验证桌面开发运行时 | `Makefile:233` |
+| `make verify-desktop-update` | — | 验证桌面更新 | `Makefile:237` |
+| `make verify-desktop-differential` | — | 用本地更新源验证版本选择和差分下载 | `Makefile:242` |
+| `make verify-desktop-artifact` | — | 验证桌面安装包 | `Makefile:246` |
+| `make verify-dsh-sdk` | — | 验证 DSH SDK 契约 | `Makefile:250` |
+| `make web-build` | `client-build` | 构建 Web 客户端 | `Makefile:256` |
+| `make web-dev` | `profile-install` | 构建并启动 Web 开发环境 | `Makefile:262` |
+| `make web-start` | `web-dev` | 启动已构建的 Web 客户端 | `Makefile:267` |
+| `make desktop-build` | `client-build` | 构建桌面产物 | `Makefile:271` |
+| `make desktop-dev` | — | 构建并启动桌面开发运行时 | `Makefile:277` |
+| `make desktop-start` | `client-build` | 启动已构建的桌面运行时 | `Makefile:281` |
+| `make desktop-package-preflight` | `pack` | 桌面打包预检 | `Makefile:286` |
+| `make desktop-package-mac-arm64` | `desktop-package-preflight` | 打 macOS arm64 签名安装包 | `Makefile:294` |
+| `make desktop-package-mac-arm64-unsigned` | `desktop-package-preflight` | 打 macOS arm64 未签名包 | `Makefile:299` |
+| `make desktop-package-mac-arm64-dir` | `desktop-package-preflight` | 打 macOS arm64 目录形态（不装包） | `Makefile:303` |
+| `make desktop-package-win-x64` | `desktop-package-preflight` | 打 Windows x64 安装包 | `Makefile:316` |
+| `make desktop-package-win-x64-unsigned` | `desktop-package-preflight` | 打 Windows x64 未签名包 | `Makefile:319` |
+| `make desktop-check-package` | — | 检查桌面安装包 | `Makefile:322` |
+| `make docs-site-build` | — | 静态导出文档站 | `Makefile:329` |
+| `make docs-site-dev` | — | 本地起文档站开发服务器 | `Makefile:333` |
+| `make docs-site-check` | — | 文档站门禁：双语、链接与生成器 | `Makefile:336` |
+| `make docs-site-preview` | `docs-site-build` | 预览已导出的文档站 | `Makefile:339` |
+| `make ci` | `public-gate` | CI 总入口 | `Makefile:344` |
+| `make clean` | — | 清理构建产物与临时目录 | `Makefile:346` |
 
 ## 校验脚本
 

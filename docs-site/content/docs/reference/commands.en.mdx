@@ -60,37 +60,37 @@ All 56 supported targets in definition order. An empty prerequisite list shows a
 | `make verify-patched-host` | — | Verify the patched Host | `Makefile:156` |
 | `make dsh-bootstrap` | — | Fetch and build the DSH base | `Makefile:163` |
 | `make profile-install` | `pack` | Install the plugin into the target profile | `Makefile:177` |
-| `make profile-check` | — | Check profile state | `Makefile:197` |
-| `make patch-check` | — | Check that patches apply | `Makefile:204` |
-| `make patch-apply` | `patch-check` | Apply patches | `Makefile:211` |
-| `make verify-dsh` | — | Verify the DSH base | `Makefile:214` |
-| `make verify-dsh-lifecycle` | — | Verify the DSH lifecycle | `Makefile:219` |
-| `make verify-dsh-live-runtime` | — | Verify DSH against a live runtime | `Makefile:223` |
-| `make verify-studio-plugin-lifecycle` | — | Verify the plugin lifecycle | `Makefile:228` |
-| `make verify-studio-desktop-dev` | — | Verify the desktop dev runtime | `Makefile:232` |
-| `make verify-desktop-update` | — | Verify desktop update | `Makefile:236` |
-| `make verify-desktop-differential` | — | Check version selection and differential downloads using local feeds | `Makefile:241` |
-| `make verify-desktop-artifact` | — | Verify the desktop installer | `Makefile:245` |
-| `make verify-dsh-sdk` | — | Verify the DSH SDK contract | `Makefile:249` |
-| `make web-build` | `client-build` | Build the web client | `Makefile:255` |
-| `make web-dev` | `profile-install` | Build and start the web dev environment | `Makefile:261` |
-| `make web-start` | `web-dev` | Start the built web client | `Makefile:266` |
-| `make desktop-build` | `client-build` | Build desktop artifacts | `Makefile:270` |
-| `make desktop-dev` | — | Build and start the desktop dev runtime | `Makefile:276` |
-| `make desktop-start` | `client-build` | Start the built desktop runtime | `Makefile:280` |
-| `make desktop-package-preflight` | `pack` | Desktop packaging preflight | `Makefile:285` |
-| `make desktop-package-mac-arm64` | `desktop-package-preflight` | Package the signed macOS arm64 installer | `Makefile:293` |
-| `make desktop-package-mac-arm64-unsigned` | `desktop-package-preflight` | Package the unsigned macOS arm64 build | `Makefile:298` |
-| `make desktop-package-mac-arm64-dir` | `desktop-package-preflight` | Package macOS arm64 as a directory | `Makefile:302` |
-| `make desktop-package-win-x64` | `desktop-package-preflight` | Package the Windows x64 installer | `Makefile:315` |
-| `make desktop-package-win-x64-unsigned` | `desktop-package-preflight` | Package the unsigned Windows x64 build | `Makefile:318` |
-| `make desktop-check-package` | — | Check the desktop installer | `Makefile:321` |
-| `make docs-site-build` | — | Static-export the docs site | `Makefile:328` |
-| `make docs-site-dev` | — | Start the docs site dev server | `Makefile:332` |
-| `make docs-site-check` | — | Docs site gate: i18n, links and the generator | `Makefile:335` |
-| `make docs-site-preview` | `docs-site-build` | Preview the exported docs site | `Makefile:338` |
-| `make ci` | `public-gate` | The CI entry point | `Makefile:343` |
-| `make clean` | — | Clean build artifacts and temp directories | `Makefile:345` |
+| `make profile-check` | — | Check profile state | `Makefile:198` |
+| `make patch-check` | — | Check that patches apply | `Makefile:205` |
+| `make patch-apply` | `patch-check` | Apply patches | `Makefile:212` |
+| `make verify-dsh` | — | Verify the DSH base | `Makefile:215` |
+| `make verify-dsh-lifecycle` | — | Verify the DSH lifecycle | `Makefile:220` |
+| `make verify-dsh-live-runtime` | — | Verify DSH against a live runtime | `Makefile:224` |
+| `make verify-studio-plugin-lifecycle` | — | Verify the plugin lifecycle | `Makefile:229` |
+| `make verify-studio-desktop-dev` | — | Verify the desktop dev runtime | `Makefile:233` |
+| `make verify-desktop-update` | — | Verify desktop update | `Makefile:237` |
+| `make verify-desktop-differential` | — | Check version selection and differential downloads using local feeds | `Makefile:242` |
+| `make verify-desktop-artifact` | — | Verify the desktop installer | `Makefile:246` |
+| `make verify-dsh-sdk` | — | Verify the DSH SDK contract | `Makefile:250` |
+| `make web-build` | `client-build` | Build the web client | `Makefile:256` |
+| `make web-dev` | `profile-install` | Build and start the web dev environment | `Makefile:262` |
+| `make web-start` | `web-dev` | Start the built web client | `Makefile:267` |
+| `make desktop-build` | `client-build` | Build desktop artifacts | `Makefile:271` |
+| `make desktop-dev` | — | Build and start the desktop dev runtime | `Makefile:277` |
+| `make desktop-start` | `client-build` | Start the built desktop runtime | `Makefile:281` |
+| `make desktop-package-preflight` | `pack` | Desktop packaging preflight | `Makefile:286` |
+| `make desktop-package-mac-arm64` | `desktop-package-preflight` | Package the signed macOS arm64 installer | `Makefile:294` |
+| `make desktop-package-mac-arm64-unsigned` | `desktop-package-preflight` | Package the unsigned macOS arm64 build | `Makefile:299` |
+| `make desktop-package-mac-arm64-dir` | `desktop-package-preflight` | Package macOS arm64 as a directory | `Makefile:303` |
+| `make desktop-package-win-x64` | `desktop-package-preflight` | Package the Windows x64 installer | `Makefile:316` |
+| `make desktop-package-win-x64-unsigned` | `desktop-package-preflight` | Package the unsigned Windows x64 build | `Makefile:319` |
+| `make desktop-check-package` | — | Check the desktop installer | `Makefile:322` |
+| `make docs-site-build` | — | Static-export the docs site | `Makefile:329` |
+| `make docs-site-dev` | — | Start the docs site dev server | `Makefile:333` |
+| `make docs-site-check` | — | Docs site gate: i18n, links and the generator | `Makefile:336` |
+| `make docs-site-preview` | `docs-site-build` | Preview the exported docs site | `Makefile:339` |
+| `make ci` | `public-gate` | The CI entry point | `Makefile:344` |
+| `make clean` | — | Clean build artifacts and temp directories | `Makefile:346` |
 
 ## Check scripts
 
