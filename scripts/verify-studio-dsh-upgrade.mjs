@@ -71,7 +71,8 @@ async function runHost(home, build, phase, endpoint, model) {
       AGENTKIT_HOME: join(home, 'studio'), CODEX_HOME: join(home, 'codex'), DSH_HOME: join(home, 'dsh'),
       DSH_AGENTS_HOME: join(home, 'agents'), AGENTKIT_STUDIO_WORKSPACE: join(home, 'workspace'),
       AGENTKIT_DSH_HOST_ENTRY: join(build.cli, 'lib/bin.js'), AGENTKIT_STUDIO_INHERIT_LEGACY_CONFIG: '0',
-      DSH_TELEMETRY_DISABLED: '1', UPGRADE_MODEL_KEY: 'local-fixture',
+      // Only the two supplied builds should change the rehearsal profile.
+      AGENTKIT_STUDIO_DEFAULT_BUNDLES: '0', DSH_TELEMETRY_DISABLED: '1', UPGRADE_MODEL_KEY: 'local-fixture',
     },
     execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   });

@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { waitForTeamIdle } from './team-idle.mjs';
 
 assert(process.send, 'Run verify-studio-dsh-upgrade.mjs');
 const [{ phase, endpoint, profile, version }] = await once(process, 'message');
@@ -36,7 +37,7 @@ if (seed) {
 
 // Consume the Web Host login in this process only. No launch links, cookies,
 // model messages or session IDs enter the report.
-let launch, origin, cookie, host, buffer = '';
+let launch, origin, cookie, host, evidence, buffer = '';
 const stdout = process.stdout.write;
 process.stdout.write = (chunk, ...args) => {
   buffer = (buffer + String(chunk)).slice(-8192);
@@ -86,8 +87,11 @@ async function restoreTeam() {
     for (const method of ['teams/status', 'teams/resume']) {
       stage(method);
       const restored = await rpc(method, { runId: run.id });
+      stage(method + ' run state');
       assert.equal(restored.status, run.status);
+      stage(method + ' lead output');
       assert(restored.output.includes('TEAM_SUM_42'));
+      stage(method + ' roster');
       assert.deepEqual(restored.members.map(member => member.id).sort(), run.memberIds);
       assert(restored.members.every(member => !member.lastError && member.status !== 'failed'));
     }
@@ -101,12 +105,20 @@ async function runTeam() {
     const status = await rpc('teams/status', { runId: run.id });
     assert(!['failed', 'stopped'].includes(status.status));
     if (status.output.includes('TEAM_SUM_42') && status.status !== 'running' && status.members.every(m => m.status !== 'running')) {
-      assert.equal(status.members.length, 2);
-      assert(status.members.every(m => !m.lastError));
+      stage('team settlement');
       const lead = host.ctx.get('agents').get(run.id);
+      const subagents = host.ctx.get('subagents');
+      if (!seed) assert.equal(typeof subagents?.waitForTreeWork, 'function');
+      await waitForTeamIdle(lead, subagents);
+      stage('settled team state');
+      const settled = await rpc('teams/status', { runId: run.id });
+      assert.equal(settled.status, 'inactive');
+      assert(settled.output.includes('TEAM_SUM_42'));
+      assert.equal(settled.members.length, 2);
+      assert(settled.members.every(m => m.status === 'inactive' && !m.lastError));
       assert(lead.session.snapshotEvents().some(event =>
         event.type === 'agent/inbox/spliced' && JSON.stringify(event.data).includes('MEMBER_SUM_42')));
-      data.runs.push({ id: run.id, memberIds: status.members.map(member => member.id).sort(), status: status.status });
+      data.runs.push({ id: run.id, memberIds: settled.members.map(member => member.id).sort(), status: settled.status });
       return;
     }
     await delay(250);
@@ -177,11 +189,13 @@ try {
     await runTeam();
     await writeFile(receipt, JSON.stringify(data));
   }
-  const evidence = { passed: true, agents: data.agents.length, restoredRuns, chatTurns: seed ? 1 : 2 };
-  await new Promise(resolve => process.send({ stage: 'shutdown', evidence }, resolve));
+  evidence = { passed: true, agents: data.agents.length, restoredRuns, chatTurns: seed ? 1 : 2 };
+  stage('shutdown');
 } catch {
   process.exitCode = 1;
 } finally {
   process.stdout.write = stdout;
   await host?.shutdown.shutdown(process.exitCode || 0);
 }
+// A forced exit at the DSH shutdown deadline can also carry code zero.
+if (evidence) await new Promise(resolve => process.send({ stage: 'closed', evidence }, resolve));
