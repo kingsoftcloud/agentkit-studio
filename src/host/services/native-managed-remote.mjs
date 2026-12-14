@@ -23,7 +23,12 @@ export function registerStudioManagedNativeRemote(ctx, { endpoint, token, caFile
   const lifetime = new AbortController();
   ctx.effect(() => () => lifetime.abort(), 'agentkit-studio: remote managed Native Kernel');
   ctx.inject(['webServer'], webCtx => {
-    const release = webCtx.webServer.register({ kind: 'prefix', path: PATH, handler });
+    // Server commands carry a signed Kernel permit. The handler verifies it
+    // against the operation and payload before contacting the engine.
+    const release = webCtx.webServer.register({
+      kind: 'prefix', path: PATH, handler,
+      auth: ({ method, url }) => method === 'POST' && routes.has(url.pathname) ? 'anonymous' : 'deny',
+    });
     webCtx.effect(() => release, 'agentkit-studio: remote managed Native Kernel transport');
   });
 

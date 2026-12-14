@@ -5,6 +5,7 @@ import { delimiter, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { connectEngineService, ENGINE_COMMAND_VERIFIER, ENGINE_VERIFICATION } from '../../providers/engine-service-client.mjs';
 import { ENGINE_PROTOCOL } from '../../providers/engine-protocol-client.mjs';
@@ -107,11 +108,23 @@ export function createStarHarnessReleases({ directory, env = process.env, packag
         throw starHarnessError('STAR_HARNESS_RELEASE_UNREVIEWED', '此版本尚无签名发布清单。', { cause });
       throw starHarnessError('STAR_HARNESS_RELEASE_UNAVAILABLE', '暂时无法下载签名发布清单，请重试。', { cause });
     }
-    try {
-      return { release: await validateProof(version, proof, false), proof };
-    } catch (cause) {
-      signal?.throwIfAborted();
-      throw starHarnessError('STAR_HARNESS_RELEASE_UNREVIEWED', '此版本的签名发布清单尚不可用或与当前 Studio 不兼容。', { cause });
+    // A trust metadata outage says nothing about release compatibility.
+    // Retry only a transient online fetch, keeping the same proof and verifier.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return { release: await validateProof(version, proof, false), proof };
+      } catch (cause) {
+        signal?.throwIfAborted();
+        if (cause.code === 'TUF_REFRESH_METADATA_ERROR') {
+          const reason = cause.cause?.cause?.code ?? cause.cause?.code;
+          if (!attempt && ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT'].includes(reason)) {
+            await delay(250, undefined, { signal });
+            continue;
+          }
+          throw starHarnessError('STAR_HARNESS_RELEASE_UNAVAILABLE', '无法更新签名验证所需的信任数据，请检查网络后重试。', { cause });
+        }
+        throw starHarnessError('STAR_HARNESS_RELEASE_UNREVIEWED', '此版本的签名发布清单尚不可用或与当前 Studio 不兼容。', { cause });
+      }
     }
   };
   async function registryMetadata(suffix, signal) {

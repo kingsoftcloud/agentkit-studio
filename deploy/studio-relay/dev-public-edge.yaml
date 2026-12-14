@@ -1,0 +1,132 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agentkit-studio-relay-dev-public
+  namespace: agentkit-dev
+data:
+  Caddyfile: |
+    {
+        admin off
+        persist_config off
+        auto_https off
+        default_sni {$STUDIO_RELAY_PUBLIC_IP}
+        http_port 8080
+        https_port 8443
+        servers {
+            protocols h1 h2
+        }
+    }
+
+    http://{$STUDIO_RELAY_PUBLIC_IP} {
+        handle_path /.well-known/acme-challenge/* {
+            root * /data/acme-challenges
+            file_server
+        }
+        handle {
+            redir https://{$STUDIO_RELAY_PUBLIC_IP}{uri} 308
+        }
+    }
+
+    import /data/tls/current/*.caddy
+  https.caddy: |
+    https://{$STUDIO_RELAY_PUBLIC_IP} {
+        tls /data/tls/current/fullchain.pem /data/tls/current/privkey.pem
+        @relay_control path /_studio-relay /_studio-relay/*
+        handle @relay_control {
+            reverse_proxy agentkit-studio-relay-dev:8787
+        }
+        handle {
+            reverse_proxy agentkit-studio-relay-dev:8788
+        }
+    }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: agentkit-studio-relay-dev-public-tls
+  namespace: agentkit-dev
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: STUDIO_RELAY_STORAGE_CLASS
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentkit-studio-relay-dev-public
+  namespace: agentkit-dev
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agentkit-studio-relay-dev-public
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agentkit-studio-relay-dev-public
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: kce-registry-secret
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: edge
+          image: STUDIO_RELAY_EDGE_IMAGE
+          command: [caddy, run, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
+          env:
+            - name: STUDIO_RELAY_PUBLIC_IP
+              value: "STUDIO_RELAY_EDGE_IP"
+            - name: XDG_DATA_HOME
+              value: /data
+            - name: XDG_CONFIG_HOME
+              value: /config
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: https
+              containerPort: 8443
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: caddyfile
+              mountPath: /etc/caddy
+              readOnly: true
+            - name: data
+              mountPath: /data
+            - name: config
+              mountPath: /config
+      volumes:
+        - name: caddyfile
+          configMap:
+            name: agentkit-studio-relay-dev-public
+        - name: data
+          persistentVolumeClaim:
+            claimName: agentkit-studio-relay-dev-public-tls
+        - name: config
+          emptyDir: {}

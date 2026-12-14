@@ -1,6 +1,7 @@
 /** agents operations; authentication and lifetime belong to the dispatcher. */
 import { STUDIO_DEFAULT_AUTHORING_RUNTIME } from '../../authoring-defaults.mjs';
 import { clampExecutionMode, readExecutionMode } from '../../execution-policy.mjs';
+import { createCloudSessionRoutes } from '../../cloud-session-operations.mjs';
 import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from '../../ksxc-auth-env.mjs';
 import { ksxcCloudWpsModels, ksxcEnvironmentModels } from '../services/ksxc-auth-env.mjs';
 import { ksxcAgentPreference } from '../services/ksxc.mjs';
@@ -9,7 +10,8 @@ import { createAgentWorkbench } from '../services/agent-workbench.mjs';
 import { createAgentAvatars } from '../services/agent-avatars.mjs';
 import { cloudRouteUnavailable, normalizeFailureStage, traceIdentifier } from '../../cloud-chat-contract.mjs';
 
-export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agentAvatarStore, studioBuildPromise, configurationPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts, cloudChat }) {
+export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agentAvatarStore, studioBuildPromise, configurationPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts, cloudChat, getNativeDshCarrier }) {
+    const cloudSessions = createCloudSessionRoutes({ serverClientPromise, getNativeDshCarrier });
     const workbench = createAgentWorkbench({ agentStorePromise, agentCatalogPromise, studioBuildPromise, configurationPromise, deployments, serverClientPromise });
     const avatars = agentAvatarStore && createAgentAvatars({ store: agentAvatarStore, agentStorePromise, deployments, workbench });
     async function restoreDraft(payload, signal, commit) {
@@ -37,6 +39,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
         }
     }
     return async (endpoint, payload, signal) => {
+        if (endpoint.startsWith('agents/cloud-session')) return cloudSessions(endpoint, payload, signal);
         const serverClient = await serverClientPromise;
         if (endpoint === 'agents/restore-preview') return restoreDraft(payload, signal, false);
         if (endpoint === 'agents/restore-local') return restoreDraft(payload, signal, true);

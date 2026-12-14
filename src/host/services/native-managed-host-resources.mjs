@@ -46,8 +46,13 @@ export function registerStudioManagedHostResources(ctx, { scope, token, resolveB
     a2aPorts.clear();
     await Promise.allSettled(closing);
   }, 'agentkit-studio: managed Harness resource callbacks');
+  const paths = new Set(['admit', 'tool', 'receipt', ...(sessionDelivery ? ['claim', 'finish'] : [])].map(action => PATH + '/' + action));
   ctx.inject(['webServer'], webCtx => {
-    const release = webCtx.webServer.register({ kind: 'prefix', path: PATH, handler });
+    // Engine callbacks use the dedicated service token checked by handler.
+    const release = webCtx.webServer.register({
+      kind: 'prefix', path: PATH, handler,
+      auth: ({ method, url }) => method === 'POST' && paths.has(url.pathname) ? 'anonymous' : 'deny',
+    });
     webCtx.effect(() => release, 'agentkit-studio: managed Harness resource transport');
   });
 
@@ -215,9 +220,8 @@ export function registerStudioManagedHostResources(ctx, { scope, token, resolveB
     try {
       signal.throwIfAborted();
       if (!equal(request.headers.authorization ?? '', 'Bearer ' + token)) return json(401, { error: 'unauthorized' });
-      const paths = sessionDelivery ? ['admit', 'tool', 'receipt', 'claim', 'finish'] : ['admit', 'tool', 'receipt'];
       const action = request.url?.slice(PATH.length + 1);
-      if (request.method !== 'POST' || !paths.includes(action) || request.url !== PATH + '/' + action)
+      if (request.method !== 'POST' || !paths.has(request.url))
         return json(404, { error: 'unsupported' });
       const limit = action === 'finish' || action === 'claim' ? MANAGED_SESSION_DELIVERY_LIMIT : LIMIT;
       const chunks = [];

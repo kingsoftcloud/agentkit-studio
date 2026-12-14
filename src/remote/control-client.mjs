@@ -254,6 +254,13 @@ export function createProductClient(connection, { window = globalThis.window } =
         restoreCloudDraft: (cloudAgentId, deploymentId, proof, signal) => studioBridgeOperation('agents/restore-local', { cloudAgentId, deploymentId, proof }, signal),
         setAgentAvatar: (agentId, avatarUrl, signal) => studioBridgeOperation('agents/avatar-set', { agentId, avatarUrl }, signal),
         setAgentExecutionMode: (agentId, permissionMode) => studioBridgeOperation('agents/execution-policy-set', { agentId, permissionMode }),
+        managedCloudSessions: (payload, signal) => studioBridgeOperation('agents/cloud-sessions', payload, signal),
+        cloudSession: (payload, signal) => studioBridgeOperation('agents/cloud-session', payload, signal),
+        sendCloudSession: (payload, signal) => studioBridgeOperation('agents/cloud-session-send', payload, signal),
+        cancelCloudSession: (payload, signal) => studioBridgeOperation('agents/cloud-session-cancel', payload, signal),
+        decideCloudSessionApproval: (payload, signal) => studioBridgeOperation('agents/cloud-session-approval', payload, signal),
+        nativeDshTarget: signal => studioBridgeOperation('agents/cloud-session-native-target', {}, signal),
+        observeCloudNativeDsh: (payload, signal) => studioBridgeOperation('agents/cloud-session-native-observe', payload, signal),
         agents: async ({ page = 1, pageSize = 50, query = '', source = 'all', includeAvatars = false } = {}) => {
             // DSH Web renders plugin UI in an opaque srcdoc frame.  Use the
             // authenticated Connection carrier for the local control plane;
@@ -516,6 +523,10 @@ export function createProductClient(connection, { window = globalThis.window } =
         enableStarHarness: enabled => studioBridgeOperation('star-harness/enable', { enabled }),
         bindStarHarness: (workspace, profileId) => studioBridgeOperation('star-harness/bind', { workspace, profileId }),
         unbindStarHarness: workspace => studioBridgeOperation('star-harness/unbind', { workspace }),
+        mobileRemoteStatus: signal => studioBridgeOperation('mobile-remote/status', {}, signal),
+        setMobileRemoteEnabled: (enabled, signal) => studioBridgeOperation('mobile-remote/set-enabled', { enabled }, signal),
+        createMobileRemotePairing: signal => studioBridgeOperation('mobile-remote/pair', {}, signal),
+        manageMobileRemote: (action, id, signal) => studioBridgeOperation('mobile-remote/manage', { action, id }, signal),
         codexPlugins: () => bridgeAvailable() ? studioBridgeOperation('plugins/codex-list', {}) : request('/api/v1/plugin-ecosystems/codex/plugins'),
         inspectCodexPlugin: pluginId => studioBridgeOperation('plugins/codex-inspect', { pluginId }),
         installCodexPlugin: (pluginId, marketplaceName) => bridgeAvailable() ? studioBridgeOperation('plugins/codex-install', { pluginId, marketplaceName }) : request('/api/v1/plugin-ecosystems/codex/plugins/' + encodeURIComponent(pluginId) + ':install', {

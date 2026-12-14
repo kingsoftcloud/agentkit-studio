@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 
 /** DSH Connection owns admission; these adapters preserve the HTTP/SSE surface. */
 const CONTROL_CHANNEL = '/agentkit';
+const CLOUD_SESSION_ACTIONS = new Set(['CreateSession', 'GetSession', 'ListSessions', 'ListSessionMessages',
+  'ListSessionEvents', 'RunAgent', 'CancelRun', 'ResumeRun', 'SubmitInteraction', 'SubmitAgentControl']);
 const iconPath = '/agentkit/assets/agent-workbench/';
 const icons = new Set(['add', 'add-cross', 'back', 'chat', 'check', 'chevron', 'copy', 'deepseek', 'edit-box', 'edit-stroke',
   'filter-chevron', 'information', 'loading', 'pager-chevron', 'refresh-top', 'refresh-bottom', 'search', 'sort', 'status-filter']);
@@ -20,15 +22,34 @@ async function serveWorkbenchAsset(request, response) {
   response.end(request.method === 'HEAD' ? undefined : contents);
 }
 
-export async function registerControlPlaneRoutes(ctx, { models, dispatch, serverClientPromise }) {
+export async function registerControlPlaneRoutes(ctx, { models, dispatch, serverClientPromise, mobileRemote }) {
   // HostConnectionService's dedicated-RPC helper owns its registration fiber;
   // the plugin uses the same public Connection admission and WebServer route
   // boundary directly so this optional control plane can coexist with DSH's
   // single shared /api Typert interceptor.
   const { createModelProxyHandler } = await import('../../model-proxy-handler.mjs');
-  ctx.inject(['connection', 'webServer'], (webCtx) => {
+  ctx.inject(['connection', 'connection.authentication', 'webServer'], (webCtx) => {
     const lifetime = new AbortController();
     webCtx.effect(() => () => lifetime.abort(), 'agentkit-studio: HTTP request lifetime');
+    let mobileNative;
+    if (mobileRemote?.restore) {
+      webCtx.inject(['webApp', 'typertGateway'], nativeCtx => {
+        nativeCtx.effect(() => {
+          mobileNative = {
+            advertisedRoot: () => {
+              try { return nativeCtx.webApp.getAdvertisedUrl(); }
+              catch { return undefined; }
+            },
+            createInvitation: (peer, signal) => nativeCtx.typertGateway.invoke({
+              peer, namespace: 'remoteConnection', method: 'create', args: {}, signal,
+            }),
+          };
+          void mobileRemote.restore(mobileNative.advertisedRoot());
+          return () => { mobileNative = undefined; return mobileRemote.pause(); };
+        }, 'agentkit-studio: mobile remote native owner');
+      });
+      webCtx.effect(() => () => mobileRemote.close(), 'agentkit-studio: mobile remote service');
+    }
     const modelRoute = webCtx.webServer.register({ kind: 'prefix', path: '/agentkit/models/', handler: createModelProxyHandler({ models, admit: request => webCtx.connection.admit(request) }) });
     webCtx.effect(() => modelRoute, 'agentkit-studio: model compatibility route');
     const controlHandler = async (request, response) => {
@@ -80,12 +101,16 @@ export async function registerControlPlaneRoutes(ctx, { models, dispatch, server
           const endpoint = String(message?.method || '');
           signal.throwIfAborted();
           let result;
-          if (endpoint.startsWith('star-harness/') && admission.peer?.principal?.kind !== 'owner') {
+          const cloudSession = endpoint.startsWith('agents/cloud-session') || endpoint === 'agents/conversation-surface'
+            || (endpoint === 'server/action' && CLOUD_SESSION_ACTIONS.has(message?.payload?.action));
+          if (cloudSession && admission.peer?.principal?.kind !== 'owner') {
+            result = { ok: false, error: { code: 'CLOUD_SESSION_OWNER_REQUIRED', message: '云端会话需要 Studio 宿主所有者权限。', details: { status: 403 } } };
+          } else if (endpoint.startsWith('star-harness/') && admission.peer?.principal?.kind !== 'owner') {
             result = endpoint === 'star-harness/status'
               ? { ok: true, value: { supported: false, canCreate: false } }
               : { ok: false, error: { code: 'STAR_HARNESS_OWNER_REQUIRED', message: '此操作需要 Studio 宿主所有者权限。', details: { status: 403 } } };
           } else {
-            result = await dispatch(endpoint, message?.payload, signal);
+            result = await dispatch(endpoint, message?.payload, signal, { request, peer: admission.peer, native: mobileNative });
           }
           // DSH Connection requires these fields even when the Studio operation omits them.
           if (result.ok === false) {
@@ -113,6 +138,7 @@ export async function registerControlPlaneRoutes(ctx, { models, dispatch, server
       handler: async (request, response) => {
         const admission = webCtx.connection.admit(request);
         if ('rejection' in admission) { response.writeHead(admission.rejection); response.end(admission.rejection === 401 ? 'unauthorized' : 'forbidden'); return; }
+        if (admission.peer?.principal?.kind !== 'owner') { response.writeHead(403); response.end('forbidden'); return; }
         if (request.method !== 'POST') { response.writeHead(404); response.end('not found'); return; }
         const controller = new AbortController();
         const signal = AbortSignal.any([lifetime.signal, controller.signal]);

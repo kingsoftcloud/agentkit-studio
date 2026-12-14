@@ -31,8 +31,8 @@ export async function runOwnedRecoveryWorker(api, { directory, fault, recovering
   try {
     await mountAgentLoopTestDependencies(ctx);
     await ctx.plugin(JsonlSessionPersistence, { root: path('sessions'), compression: 'none' });
-    await ctx.plugin(AgentLoop, { agents: [] });
-    ctx.sessionProjections.register(nativeDeliveryProjection());
+    await ctx.plugin(AgentLoop);
+    const projections = await ctx.sessionData.register(nativeDeliveryProjection());
     ctx.llm.registerAdapter(['fixture'], { providerInfo: id => ({ id, name: id }),
       providerRetryPolicy: () => undefined, resolveModel: (provider, id) => ({ provider, id, name: id }),
       prepareCall: () => { append(path('default.jsonl'), {}); throw Error('Default DSH loop must never execute'); },
@@ -62,7 +62,7 @@ export async function runOwnedRecoveryWorker(api, { directory, fault, recovering
       } };
     let firstFlush = true;
     const execute = createNativeDshTurnExecutor({ store, durableOwnership: true,
-      projections: ctx.sessionProjections, owner: `process-${process.pid}`,
+      projections, owner: `process-${process.pid}`,
       flush: async session => {
         const durable = await ctx.sessions.flush(session);
         if (!recovering && firstFlush) {

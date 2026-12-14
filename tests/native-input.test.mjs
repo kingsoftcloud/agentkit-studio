@@ -9,7 +9,8 @@ test('Native input preserves admitted context and resolves image bytes only thro
     { ...user([{ type: 'text', text: 'Trusted resource context' }]), source: { kind: 'tool' } },
     user([{ type: 'text', text: 'Describe this' }, { type: 'image', attachment: ref }])];
   const result = await projectNativeDshInput(input, { attachments: { readImageRequest: async (receipt, target) => {
-    assert.deepEqual(receipt, ref); assert.equal(target.maxBytes, 2 * 1024 * 1024);
+    assert.deepEqual(receipt, ref);
+    assert.deepEqual(target, { width: ref.width, height: ref.height, maxImageBytes: 2 * 1024 * 1024, imageTargetBytes: 2 * 1024 * 1024 });
     reads++; return { mediaType: 'image/png', data: new Uint8Array([1, 2, 3]) };
   } } });
   assert.equal(reads, 1); assert.equal(result.objective, 'Describe this');

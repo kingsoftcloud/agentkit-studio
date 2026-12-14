@@ -15,8 +15,9 @@ const root = resolve(process.env.AGENTKIT_DSH_ROOT || fileURLToPath(new URL('../
 const require = createRequire(join(root, 'packages/core/agent-loop/package.json'));
 const load = name => import(pathToFileURL(require.resolve(name)).href);
 const { Context } = await load('@deepseek-ai/cordis');
-const { default: LlmRuntime, LlmAdapter, createUserMessage } = await load('@deepseek-ai/dsh-llm');
-const { default: SessionStore, SessionId } = await load('@deepseek-ai/dsh-session');
+const { LlmAdapter, createUserMessage } = await load('@deepseek-ai/dsh-llm');
+const { createLiveSession, mountAgentLoopTestDependencies } = await load('@deepseek-ai/dsh-agent-loop-testkit');
+const { SessionId } = await load('@deepseek-ai/dsh-session');
 const { defineContentToolFixture } = await load('@deepseek-ai/dsh-tool-testkit');
 const persistenceRequire = createRequire(join(root, 'packages/session/session-persistence-jsonl/package.json'));
 const JsonlPersistence = await import(pathToFileURL(persistenceRequire.resolve('@deepseek-ai/dsh-session-persistence-jsonl')).href);
@@ -25,11 +26,8 @@ const cases = ['lookup', 'codex/command'].flatMap(toolName => ['completed', 'fai
 for (const { toolName, outcome } of cases) {
   const toolArgs = toolName === 'lookup' ? { card: 'P7' } : { command: 'python3 scripts/check.py', cwd: '/imported/skill' };
   const ctx = new Context();
-  await ctx.plugin(LlmRuntime); await ctx.plugin(SessionStore);
-  for (const name of ['session-projection', 'system-prompt', 'tools']) await ctx.plugin((await load(`@deepseek-ai/dsh-${name}`)).default);
-  await ctx.plugin(await load('@deepseek-ai/dsh-tool-executor-native'));
-  await ctx.plugin((await load('@deepseek-ai/dsh-agent')).default);
-  await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default, { agents: [] });
+  await mountAgentLoopTestDependencies(ctx);
+  await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default);
   let executions = 0, streamed = 0;
   ctx.tools.register(defineContentToolFixture({ name: 'lookup', description: 'Must never dispatch from DSH', parameters: {}, execute: async () => { executions++; return [{ type: 'text', text: 'incorrect execution' }]; } }));
   const adapter = createDshRuntimeAdapter({ AdapterBase: LlmAdapter, codexRuntime: { async *stream({ messages }) {
@@ -48,7 +46,7 @@ for (const { toolName, outcome } of cases) {
     yield { type: 'text', text: 'Final answer' };
   } } });
   const disposeAdapter = ctx.llm.registerAdapter([CODEX_PROVIDER], adapter);
-  const agent = await ctx.agentLoop.create(SessionId(`codex-cards-${outcome}`), { provider: CODEX_PROVIDER, model: 'fixture' }, { cwd: process.cwd() });
+  const { agent } = await ctx.agents.create({ sessionId: SessionId(`codex-cards-${outcome}`), agentOptions: { provider: CODEX_PROVIDER, model: 'fixture' }, meta: { cwd: process.cwd() } });
   const disposeRoute = bindDshAgentRoute(agent.id, { agentId: 'fixture', runtime: 'codex', local: true, agent });
   try {
     agent.followup(createUserMessage({ content: [{ type: 'text', text: '查询 P7' }], source: { kind: 'user' } }));
@@ -64,11 +62,11 @@ for (const { toolName, outcome } of cases) {
     assert.equal(derived.some(message => message.role === 'tool' || message.content.some(block => block.type === 'tool-call')), false);
     // Native model observations survive replay without requiring Studio event consumers.
     const seed = JSON.parse(JSON.stringify(events));
-    const restored = ctx.sessions.create(SessionId(`restored-${outcome}`), { seed });
+    const restored = await createLiveSession(ctx, { id: SessionId(`restored-${outcome}`), seed });
     assert.deepEqual(restored.deriveMessages(), derived);
     const observations = derived.filter(message => message.source?.kind === CODEX_OBSERVATION_SOURCE);
     assert.equal(observations.length, 1);
-    const withoutCards = ctx.sessions.create(SessionId(`without-cards-${outcome}`), { seed: seed.map(event => event.type === 'agentkit/codex-tool' ? { ...event, type: 'reader-unknown/presentation', data: {} } : event) });
+    const withoutCards = await createLiveSession(ctx, { id: SessionId(`without-cards-${outcome}`), seed: seed.map(event => event.type === 'agentkit/codex-tool' ? { ...event, type: 'reader-unknown/presentation', data: {} } : event) });
     assert.deepEqual(withoutCards.deriveMessages(), derived, 'ignoring presentation payloads cannot change model history');
     const disk = await mkdtemp(join(tmpdir(), 'studio-codex-persistence-'));
     try {
@@ -85,7 +83,7 @@ for (const { toolName, outcome } of cases) {
         try {
           const reopened = (await reader.read()).events;
           assert.deepEqual(reopened, events);
-          const replay = ctx.sessions.create(SessionId(`disk-replayed-${outcome}`), { seed: reopened });
+          const replay = await createLiveSession(ctx, { id: SessionId(`disk-replayed-${outcome}`), seed: reopened });
           assert.deepEqual(replay.deriveMessages(), derived);
         } finally { await reader.close(); }
       } finally { await readerContext.fiber.dispose(); }
@@ -106,7 +104,7 @@ for (const { toolName, outcome } of cases) {
     const replacementPrompt = codexConversationPrompt({ input: 'continue', messages: agent.session.deriveMessages() });
     assert.doesNotMatch(replacementPrompt, /result-canary|CODEX_TOOL_OUTCOME_UNKNOWN/);
     assert.deepEqual(agent.session.snapshotEvents().slice(0, beforeReplacement.length), beforeReplacement);
-    const replacedReplay = ctx.sessions.create(SessionId(`replaced-${outcome}`), { seed: agent.session.snapshotEvents() });
+    const replacedReplay = await createLiveSession(ctx, { id: SessionId(`replaced-${outcome}`), seed: agent.session.snapshotEvents() });
     migrateLegacyCodexObservations(replacedReplay);
     assert.equal(codexConversationPrompt({ input: 'continue', messages: replacedReplay.deriveMessages() }), replacementPrompt);
     console.log(JSON.stringify({ outcome, toolName, recorded: tools.length, dshExecutions: executions, restored: true, diskReopened: true, nextTurnContext: true, presentationOptional: true, replacedObservationNotReintroduced: true }));
@@ -116,9 +114,9 @@ for (const { toolName, outcome } of cases) {
 // Independently authored legacy log: no new native observations in the fixture.
 for (const replaced of [false, true]) {
   const ctx = new Context();
-  await ctx.plugin(SessionStore);
+  await mountAgentLoopTestDependencies(ctx);
   try {
-    const session = ctx.sessions.create(SessionId(`legacy-codex-${replaced}`));
+    const session = await createLiveSession(ctx, { id: SessionId(`legacy-codex-${replaced}`) });
     session.append('turn/start', { turn: 1 });
     const original = session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'Legacy lookup' }], source: { kind: 'user' } }), { surfaceOp: 'append' });
     session.append('agentkit/codex-tool', { callId: 'legacy:lookup', name: 'lookup', phase: 'completed', arguments: '{}', content: [{ type: 'text', text: 'legacy-result-canary' }] }, { ignorable: true });
@@ -132,7 +130,7 @@ for (const replaced of [false, true]) {
     assert.equal(prompt.includes('legacy-result-canary'), !replaced);
     migrateLegacyCodexObservations(session);
     assert.deepEqual(session.snapshotEvents(), after, 'import is idempotent');
-    const reopened = ctx.sessions.create(SessionId(`legacy-reopened-${replaced}`), { seed: JSON.parse(JSON.stringify(after)) });
+    const reopened = await createLiveSession(ctx, { id: SessionId(`legacy-reopened-${replaced}`), seed: JSON.parse(JSON.stringify(after)) });
     const resumed = reopened.snapshotEvents();
     assert.deepEqual(resumed.slice(0, after.length), after);
     assert.equal(resumed.at(-1).type, 'session/end-seed');
@@ -165,6 +163,7 @@ import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
 import { ConversationNodeAssembler, UiConversation } from '../../ui-conversation/src/client/index.ts'
 import { registerConversationNodes } from '../../ui-chat/src/client/conversation-nodes/register.ts'
 import { useDisclosure } from '../../ui-chat/src/client/chat/use-disclosure.ts'
+import { presentationPolicyFor } from '../../ui-chat/src/client/presentation-policy.ts'
 import { ToolCallTree } from '../src/client/tool/ToolCallTree.tsx'
 import { BashRow } from '../src/client/tool/toolviews/bash-sample.tsx'
 import { codexToolDefinition as definition } from ${JSON.stringify(definitionModule)}
@@ -174,7 +173,8 @@ function toolView(node) {
   const t = key => key
   return createElement(ToolCallTree, {
     node, sessionId, useDisclosure, t,
-    useHostInfo: select => select({}), useContextMenu: contextMenuHook,
+    useHostInfo: select => select({}), useContextMenu: contextMenuHook(),
+    usePresentation: select => select(presentationPolicyFor('detailed')),
     renderSlot(_slot, props, { entryKey, fallback }) {
       return entryKey === 'bash' ? createElement(BashRow, {
         ...props, sessionId, t, useSessions: select => select({ byId: {} }),

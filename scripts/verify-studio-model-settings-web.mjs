@@ -59,13 +59,18 @@ try {
   await picker.getByRole('button', { name: '更新列表' }).click();
   await panel.getByRole('button', { name: '创建提供商' }).click();
   const edit = settings.getByRole('button', { name: '编辑 ' + route, exact: true });
-  await edit.click();
-  pass('discover and save a custom provider and model through the Host');
-  await settings.getByText('自定义设置', { exact: true }).click();
   const idField = settings.getByLabel('模型 ID 1', { exact: true });
-  assert.equal(await idField.inputValue(), modelId);
-  await settings.getByLabel('显示名称 1', { exact: true }).fill('Studio verification');
+  const modelName = settings.getByLabel('显示名称 1', { exact: true });
+  async function openTestModel() {
+    await edit.click();
+    await settings.getByRole('button', { name: '模型选项 1', exact: true }).click();
+    assert.equal(await idField.inputValue(), modelId);
+  }
+  await openTestModel();
+  pass('discover and save a custom provider and model through the Host');
+  await modelName.fill('Studio verification');
   await settings.getByRole('button', { name: '保存', exact: true }).click();
+  await idField.waitFor({ state: 'detached' });
   await settings.getByRole('button', { name: '云端凭证', exact: true }).click();
   const cloud = settings.locator('[data-onboarding-mode="cloud"]');
   await cloud.getByRole('button', { name: '保存凭证' }).waitFor();
@@ -76,9 +81,8 @@ try {
   await page.locator('.studio-agent-trigger').waitFor();
   await page.getByRole('button', { name: '设置', exact: true }).first().click();
   await settings.getByRole('button', { name: '模型', exact: true }).click();
-  await edit.click();
-  await settings.getByText('自定义设置', { exact: true }).click();
-  assert.equal(await settings.getByLabel('显示名称 1', { exact: true }).inputValue(), 'Studio verification');
+  await openTestModel();
+  assert.equal(await modelName.inputValue(), 'Studio verification');
   pass('edited native model survives reload');
   await settings.getByRole('button', { name: '取消', exact: true }).click();
   await settings.getByRole('button', { name: '删除 ' + route, exact: true }).click();

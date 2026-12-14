@@ -1,0 +1,600 @@
+diff --git a/apps/desktop/electron-builder.config.d.mts b/apps/desktop/electron-builder.config.d.mts
+index ae56d00629b22e0096ca7503059e127b9aec2d4c..912f8adcf4e7d74a1b2b1f85f5c9479c2120a187 100644
+--- a/apps/desktop/electron-builder.config.d.mts
++++ b/apps/desktop/electron-builder.config.d.mts
+@@ -17,7 +17,7 @@ export interface DesktopElectronBuilderConfig {
+   })[]
+   readonly extraMetadata: { readonly name?: string; readonly dshDesktopAppId: string }
+   readonly asarUnpack: readonly string[]
+-  readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'icon.png' | 'tray.ico' }[]
++  readonly extraResources: readonly { readonly from: string, readonly to: 'runtime' | 'icon.png' | 'tray.ico' | 'studio-telemetry' }[]
+   readonly mac: {
+     readonly icon: string
+     readonly extendInfo: {
+diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
+index 3fe404f63315534934def9672dd931105d859355..859e3825e13cbabe4a4993b5a51298f2b17e7939 100644
+--- a/apps/desktop/scripts/electron-builder-config.mjs
++++ b/apps/desktop/scripts/electron-builder-config.mjs
+@@ -182,6 +182,8 @@ export function createElectronBuilderConfig(
+     extraResources: [
+       { from: buildPaths.runtime, to: 'runtime' },
+       { from: productIcon || fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
++      ...(productName === 'AgentKit Studio' && env.DSH_STUDIO_TELEMETRY_RESOURCES
++        ? [{ from: env.DSH_STUDIO_TELEMETRY_RESOURCES, to: 'studio-telemetry' }] : []),
+       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
+       ...(packagesWindows ? [{ from: productTrayIcon || fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
+     ],
+diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
+index 692b4a85307d4dfbc2edb485b1a2336f5cd73af1..525e837f995548fd5f6b2f45d5c497be45556ec2 100644
+--- a/apps/desktop/src/host-process.ts
++++ b/apps/desktop/src/host-process.ts
+@@ -208,6 +208,8 @@ export interface DesktopHostProcessOptions {
+   readonly onPlatformSession?: (session: PlatformSession | null) => void
+   /** Diagnostic sink; malformed records are ignored without failing the Host. */
+   readonly onPluginOperation?: (record: PluginOperationRecord) => void
++  /** Optional Studio sink for local Run start and terminal statistics. */
++  readonly onStudioTelemetry?: (message: Record<string, unknown>) => void
+   /** Feature exchanges attached before the spawned Host sends its first message. */
+   readonly channels?: readonly DesktopHostChannel[]
+ }
+@@ -282,6 +284,11 @@ export class DesktopHostProcess {
+       stopping: () => this.stopping,
+     }))
+     child.on('message', (message: unknown) => {
++      if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'studio-telemetry-run') {
++        try { this.options.onStudioTelemetry?.(message) }
++        catch { /* Telemetry IPC is optional and never drives the Host lifecycle. */ }
++        return
++      }
+       if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'plugin-operation') {
+         const record = 'record' in message ? parsePluginOperationRecord(message.record) : undefined
+         if (record !== undefined && record.runId === this.runId) {
+diff --git a/apps/desktop/src/ipc.ts b/apps/desktop/src/ipc.ts
+index 67ac8fd81748a0354d75718c799c86ac567f251a..d5a9cbbcdf9a0ae64845bc02d67275251cbe8545 100644
+--- a/apps/desktop/src/ipc.ts
++++ b/apps/desktop/src/ipc.ts
+@@ -42,6 +42,10 @@ export const DESKTOP_IPC = {
+   updatesStatus: 'dsh-desktop:updates-status',
+   updatesOpen: 'dsh-desktop:updates-open',
+   updatesPresentation: 'dsh-desktop:updates-presentation',
++  studioTelemetryStatus: 'dsh-desktop:studio-telemetry-status',
++  studioTelemetrySet: 'dsh-desktop:studio-telemetry-set',
++  studioTelemetryStop: 'dsh-desktop:studio-telemetry-stop',
++  studioTelemetryPreview: 'dsh-desktop:studio-telemetry-preview',
+   nativeThemeSet: 'dsh-desktop:native-theme-set',
+   windowFullscreen: 'dsh-desktop:window-fullscreen',
+   windowsAppearance: 'dsh-desktop:windows-appearance',
+@@ -97,6 +101,25 @@ export interface DesktopUpdatePresentation {
+   readonly configurationError?: DesktopChannelState['error']
+ }
+ 
++export type StudioTelemetryCategory = 'basic' | 'crash' | 'run'
++export interface StudioTelemetryStatus {
++  readonly available: boolean
++  readonly defaultBasic: boolean
++  readonly selfHosted: boolean
++  readonly noticePending: boolean
++  readonly endpoint: string | null
++  readonly enabled: Record<StudioTelemetryCategory, boolean>
++  readonly installId: string | null
++  readonly queued: number
++  readonly diagnostics: {
++    readonly send_failed: number
++    readonly queue_drop: number
++    readonly rejected: number
++    readonly storage: number
++    readonly export: number
++  }
++}
++
+ /** Product documents cannot supply update versions, package URLs, or installation authorization. */
+ export interface DshDesktopProductApi {
+   readonly fileActions: DesktopFileActions
+@@ -121,6 +144,12 @@ export interface DshDesktopProductApi {
+     open(): Promise<void>
+     subscribe(listener: (state: DesktopUpdatePresentation) => void): () => void
+   }
++  readonly telemetry: {
++    status(): Promise<StudioTelemetryStatus | null>
++    set(category: StudioTelemetryCategory, enabled: boolean): Promise<StudioTelemetryStatus | null>
++    stop(clear: boolean): Promise<StudioTelemetryStatus | null>
++    preview(mode?: 'queued' | 'example'): Promise<string>
++  }
+ }
+ 
+ /** Scheme of Desktop-owned application documents. */
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index 28540770886b9ec59d65a51050ca325780d0da14..81d35172f8ad52c7bb7e79d9c45f7871473df7a2 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -72,6 +72,7 @@ import { DesktopUpdateOverlays } from './update-overlay.ts'
+ import { DesktopQuitConfirmation } from './quit-confirmation.ts'
+ import { DesktopTray } from './tray.ts'
+ import { DesktopBackgroundNotice } from './background-notice.ts'
++import { openStudioTelemetry, type StudioTelemetry } from './studio-telemetry.ts'
+ 
+ let focusPrimaryWindow = (): void => {}
+ let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
+@@ -88,6 +89,8 @@ let windowsLanguage: string | undefined = readDesktopLocaleCache(app.getPath('us
+  * failure while tearing down a ready backend still reads as `running`.
+  */
+ let backendReady = false
++let studioTelemetry: StudioTelemetry | undefined
++const launchStarted = performance.now()
+ /** Error-level console output of the primary window, attached to crash reports. */
+ const rendererConsole = new RendererConsoleTail()
+ 
+@@ -177,7 +180,11 @@ function persistCrashReport(error: unknown, source: CrashReportSource): Promise<
+   return report
+ }
+ 
+-function reportFatal(error: unknown, source: CrashReportSource): void {
++function reportFatal(error: unknown, source: CrashReportSource, code?: string): void {
++  const phase = backendReady ? 'running' : 'startup'
++  studioTelemetry?.finishLaunch('failed')
++  if (source === 'host') studioTelemetry?.track('host_unexpected_exit', { phase, error_code: 'PROCESS_EXIT' })
++  else studioTelemetry?.track('app_crash', { source, phase, error_code: code ?? 'OTHER' })
+   console.error(error)
+   if (shuttingDown) {
+     // No dialog during shutdown, but the report still records what failed on the way out.
+@@ -391,6 +398,11 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+ }
+ 
+ async function main(): Promise<void> {
++  const studioDesktop = desktopProductName() === 'AgentKit Studio'
++  if (studioDesktop) {
++    studioTelemetry = await openStudioTelemetry()
++    studioTelemetry?.beginLaunch()
++  }
+   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
+   void pruneCrashReports(app.getPath('logs'))
+   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
+@@ -557,6 +569,7 @@ async function main(): Promise<void> {
+       inspectPort: developmentHostInspectPort(development),
+       environment: {
+         ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion(), AGENTKIT_STUDIO_DESKTOP_VERSION: app.getVersion(),
++        AGENTKIT_STUDIO_DESKTOP_SESSION: studioDesktop ? '1' : undefined,
+       },
+       primaryRuntime,
+       packageManager: resources,
+@@ -573,6 +586,7 @@ async function main(): Promise<void> {
+         })
+         operationJournal.enqueue(JSON.stringify(record))
+       },
++      onStudioTelemetry: message => studioTelemetry?.localRun(message),
+     })
+     return {
+       start: async () => {
+@@ -669,6 +683,16 @@ async function main(): Promise<void> {
+   }
+   const publishUpdate = (state: DesktopUpdateState): DesktopUpdateState => {
+     updateJournal?.state(state)
++    if (updateState.phase === 'checking' && ['idle', 'available', 'error'].includes(state.phase)) {
++      const outcome = state.phase === 'idle' ? 'no_update' : state.phase === 'available' ? 'available' : 'failed'
++      studioTelemetry?.track('update_check_result', { outcome })
++    }
++    if (['downloading', 'verifying'].includes(updateState.phase) && !['downloading', 'verifying'].includes(state.phase)) {
++      const targetVersion = state.version ?? updateState.version
++      const outcome = state.phase === 'ready' ? 'ready' : state.phase === 'error' ? 'failed' : 'canceled'
++      if (targetVersion) studioTelemetry?.track('update_download_result', { target_version: targetVersion, outcome })
++    }
++    if (state.phase === 'error' && state.failedOperation === 'install') studioTelemetry?.finishUpdate('failed')
+     updateState = state
+     mandatoryUI?.sync()
+     for (const window of BrowserWindow.getAllWindows()) {
+@@ -779,6 +803,8 @@ async function main(): Promise<void> {
+       // The update lock rejects new HTTP requests, including analytics intake.
+       await track('desktop_upgrade_install_restart_click', {})
+       if (backend.host !== host) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
++      const targetVersion = updates.state.version
++      if (targetVersion) await studioTelemetry?.startUpdate(targetVersion).catch(() => {})
+       try {
+         const stillActive = await host.updateTasks('lock')
+         if (stillActive && !active) throw new DesktopUpdatePreparationError('tasks-changed', locale.messages.updateTasksChanged)
+@@ -1018,6 +1044,24 @@ async function main(): Promise<void> {
+     assertProductSender(event)
+     return updatePresentation(updates.state)
+   })
++  ipcMain.handle(DESKTOP_IPC.studioTelemetryStatus, (event) => {
++    assertProductSender(event)
++    return studioTelemetry?.status() ?? null
++  })
++  ipcMain.handle(DESKTOP_IPC.studioTelemetrySet, async (event, category: unknown, enabled: unknown) => {
++    const window = assertProductSender(event)
++    const state = await studioTelemetry?.setPreference(category, enabled)
++    if (state?.enabled.basic && window.isFocused() && enteredWorkspace) studioTelemetry?.activity()
++    return state ?? null
++  })
++  ipcMain.handle(DESKTOP_IPC.studioTelemetryStop, async (event, clear: unknown) => {
++    assertProductSender(event)
++    return await studioTelemetry?.stopAll({ clear: clear === true }) ?? null
++  })
++  ipcMain.handle(DESKTOP_IPC.studioTelemetryPreview, (event, mode: unknown) => {
++    assertProductSender(event)
++    return studioTelemetry?.preview(mode === 'example' ? 'example' : 'queued') ?? ''
++  })
+   ipcMain.handle(DESKTOP_IPC.deviceInfo, (event) => {
+     assertProductSender(event)
+     return readDeviceInfo()
+@@ -1417,12 +1461,21 @@ async function main(): Promise<void> {
+       window.hide()
+     }
+   }
++  const openedWindow = (window: BrowserWindow): void => {
++    const telemetry = studioTelemetry
++    if (!telemetry || window.isDestroyed() || !window.isVisible() || window.isMinimized() || recovery.active || quitting) return
++    if (backendReady) telemetry.finishLaunch('ready', Math.round(performance.now() - launchStarted))
++    if (window === mainWindow && enteredWorkspace && backendReady) telemetry.finishUpdate('applied')
++    if (!window.isFocused()) return
++    telemetry.activity()
++  }
+   const createMainWindow = (): BrowserWindow => {
+     const window = createWindow(appPreload, false, true)
+     mainWindow = window
+     browserGuests.bind(window, (guest, name) => shortcuts.attachGuest(window, guest, name))
+     shortcuts.attach(window)
+     window.on('focus', automaticCheck)
++    window.on('focus', () => { if (enteredWorkspace) openedWindow(window) })
+     // Closing hides: the page and the Host keep running, and the next show resumes the same document.
+     window.on('close', (event) => {
+       if (quitting || shellInstallerOwnsQuit || sessionEnding) return
+@@ -1470,7 +1523,7 @@ async function main(): Promise<void> {
+       void textures.reset().catch((error: unknown) => { console.error('Shared texture cleanup failed', error) })
+       navigation = undefined
+       if (!quitting && !window.isDestroyed() && details.reason !== 'clean-exit') {
+-        reportFatal(new Error(`Desktop renderer exited: ${details.reason}`), 'renderer')
++        reportFatal(new Error(`Desktop renderer exited: ${details.reason}`), 'renderer', details.reason === 'oom' ? 'OOM' : 'PROCESS_EXIT')
+       }
+     })
+     return window
+@@ -1486,6 +1539,7 @@ async function main(): Promise<void> {
+     const wasInWorkspace = enteredWorkspace
+     enteredWorkspace = true
+     if (!wasInWorkspace) refreshApplicationMenu()
++    openedWindow(window)
+     if (welcomeWindow !== undefined) {
+       welcomeWindow.close()
+       window.webContents.send(DESKTOP_IPC.enterWorkspace)
+@@ -1543,6 +1597,10 @@ async function main(): Promise<void> {
+         skip: enterWorkspace,
+       })
+       const window = welcomeWindow
++      if (studioTelemetry) {
++        window.on('focus', () => { openedWindow(window) })
++        openedWindow(window)
++      }
+       window.once('closed', () => {
+         void welcomeBackend?.account.state().then((state) => {
+           if (state.attempt !== null && !enteredWorkspace) return welcomeBackend?.account.cancel(state.attempt.id)
+@@ -1621,7 +1679,10 @@ async function main(): Promise<void> {
+     updateSchedule.dispose()
+     updateDialog.dispose()
+     mandatoryUI?.dispose()
+-    void Promise.all([stopOperationReports(), Promise.resolve(mandatoryPolicy?.dispose()).then(() => policyAuth?.dispose()),
++    studioTelemetry?.finishLaunch('canceled')
++    void Promise.all([
++      stopOperationReports(), studioTelemetry?.drain() ?? Promise.resolve(),
++      Promise.resolve(mandatoryPolicy?.dispose()).then(() => policyAuth?.dispose()),
+       backend.close().then(async () => { await operationJournal?.drain(500) }, async (error: unknown) => {
+         await operationJournal?.drain(500)
+         throw error
+diff --git a/apps/desktop/src/preload-app.ts b/apps/desktop/src/preload-app.ts
+index 89f2b18c162bda793694bdebf230d1e0089fb2cc..0bc7cb24252453f4e7a33c085e78b3f54df0a802 100644
+--- a/apps/desktop/src/preload-app.ts
++++ b/apps/desktop/src/preload-app.ts
+@@ -35,6 +35,12 @@ function createProductApi(): DshDesktopProductApi {
+       }) },
+     },
+     deviceInfo: () => ipcRenderer.invoke(DESKTOP_IPC.deviceInfo) as Promise<string>,
++    telemetry: {
++      status: () => ipcRenderer.invoke(DESKTOP_IPC.studioTelemetryStatus) as ReturnType<DshDesktopProductApi['telemetry']['status']>,
++      set: (category, enabled) => ipcRenderer.invoke(DESKTOP_IPC.studioTelemetrySet, category, enabled) as ReturnType<DshDesktopProductApi['telemetry']['set']>,
++      stop: clear => ipcRenderer.invoke(DESKTOP_IPC.studioTelemetryStop, clear) as ReturnType<DshDesktopProductApi['telemetry']['stop']>,
++      preview: mode => ipcRenderer.invoke(DESKTOP_IPC.studioTelemetryPreview, mode) as Promise<string>,
++    },
+     keyboard: {
+       closeWindow: revision => ipcRenderer.invoke(DESKTOP_IPC.shortcutsCloseWindow, revision) as Promise<void>,
+       subscribe: (listener) => {
+diff --git a/apps/desktop/src/studio-telemetry.ts b/apps/desktop/src/studio-telemetry.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e8fc3db8ad7a573c19dab4217711cea3c1b6d9da
+--- /dev/null
++++ b/apps/desktop/src/studio-telemetry.ts
+@@ -0,0 +1,82 @@
++import { randomUUID } from 'node:crypto'
++import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
++import { join } from 'node:path'
++import { pathToFileURL } from 'node:url'
++import { app } from 'electron'
++import { DesktopUpdateSettings } from './update-settings.ts'
++import type { StudioTelemetryStatus } from './ipc.ts'
++
++async function purgeOutbox(directory: string): Promise<void> {
++  const path = join(directory, 'outbox.jsonl')
++  const temporary = join(directory, 'outbox-' + randomUUID() + '.tmp')
++  try {
++    if ((await stat(path)).size > 6 * 1024 * 1024) return
++    const first = (await readFile(path, 'utf8')).split('\n', 1)[0]
++    const state = JSON.parse(first ?? '') as Record<string, unknown>
++    if (state.version !== 1) return
++    await writeFile(temporary, JSON.stringify({ ...state, launch: null, update: null, finishedRuns: {}, retryAt: 0 }) + '\n',
++      { mode: 0o600, flag: 'wx' })
++    await rename(temporary, path)
++  } catch { /* Missing state is normal and on-disk choices take precedence on upgrade. */ }
++  finally { await rm(temporary, { force: true }).catch(() => {}) }
++}
++
++export interface StudioTelemetry {
++  status(): StudioTelemetryStatus
++  setPreference(category: unknown, enabled: unknown): Promise<StudioTelemetryStatus>
++  stopAll(options?: { clear?: boolean }): Promise<StudioTelemetryStatus>
++  preview(mode: 'queued' | 'example'): string
++  beginLaunch(): void
++  finishLaunch(outcome: 'ready' | 'failed' | 'canceled', duration?: number): void
++  activity(): void
++  track(name: string, props: Record<string, unknown>): void
++  startUpdate(targetVersion: string): Promise<void>
++  finishUpdate(outcome: 'applied' | 'failed'): void
++  localRun(message: Record<string, unknown>): void
++  drain(): Promise<void>
++}
++
++interface StudioTelemetryExports {
++  resolveDesktopTelemetryConfig(options: {
++    release: unknown
++    selfHosted: string | undefined
++    disabled: string | undefined
++    packaged: boolean
++  }): unknown
++  createDesktopTelemetry(options: {
++    directory: string
++    config: unknown
++    dimensions: Record<string, string>
++  }): Promise<StudioTelemetry>
++}
++
++/**
++ * Load the Studio-owned sender from immutable packaging inputs. Native DSH
++ * artifacts don't carry it. A development run may point at its own staged inputs.
++ */
++export async function openStudioTelemetry(): Promise<StudioTelemetry | undefined> {
++  const source = app.isPackaged ? join(process.resourcesPath, 'studio-telemetry') : process.env.DSH_STUDIO_TELEMETRY_RESOURCES
++  if (!source) return undefined
++  const directory = join(app.getPath('userData'), 'studio-telemetry')
++  try {
++    const release = JSON.parse(await readFile(join(source, 'policy.json'), 'utf8')) as { buildOff?: boolean }
++    if (release.buildOff === true) {
++      await purgeOutbox(directory)
++      return undefined
++    }
++    const api = await import(pathToFileURL(join(source, 'desktop.mjs')).href) as StudioTelemetryExports
++    const config = api.resolveDesktopTelemetryConfig({
++      release, selfHosted: process.env.AGENTKIT_TELEMETRY_ENDPOINT,
++      disabled: process.env.AGENTKIT_TELEMETRY_DISABLED, packaged: app.isPackaged,
++    })
++    const settings = await new DesktopUpdateSettings(app.getPath('userData')).load()
++    const channel = settings.kind === 'ready' ? settings.channel : 'stable'
++    return await api.createDesktopTelemetry({ directory, config, dimensions: {
++      app_version: app.getVersion(), channel,
++      platform: process.platform, arch: process.arch,
++    } })
++  } catch {
++    console.warn('Studio telemetry is unavailable')
++    return undefined
++  }
++}
+diff --git a/apps/desktop/tests/host-process.spec.ts b/apps/desktop/tests/host-process.spec.ts
+index 11984ce8d5b241b2d67bdeea6f42e07e0204aedd..e0bbff8bc044c03035891e7850949a38e95ee1b3 100644
+--- a/apps/desktop/tests/host-process.spec.ts
++++ b/apps/desktop/tests/host-process.spec.ts
+@@ -197,6 +197,16 @@ ${HTTP_HOST}`)
+     } finally { warning.mockRestore() }
+   })
+ 
++  it('forwards Studio telemetry IPC without changing Host lifecycle', async () => {
++    const runtime = projectWithHost(`process.send({ type: 'studio-telemetry-run', eventName: 'synthetic.run' })\n${HTTP_HOST}`)
++    const sink = vi.fn()
++    const host = new DesktopHostProcess(process.execPath, runtime, runtime, { onStudioTelemetry: sink })
++    hosts.push(host)
++    await host.start()
++    expect(sink).toHaveBeenCalledExactlyOnceWith({ type: 'studio-telemetry-run', eventName: 'synthetic.run' })
++    await host.stop()
++  })
++
+   it('correlates authorized file resources and rejects Host denial over private IPC', async () => {
+     const host = hostProcess(projectWithHost())
+     await host.start()
+diff --git a/apps/desktop/tests/product-branding.spec.ts b/apps/desktop/tests/product-branding.spec.ts
+index 8014c3449b1beaf0e574d091c3e0287fb128c3da..8f048865255438945f38e9eaa900854978312953 100644
+--- a/apps/desktop/tests/product-branding.spec.ts
++++ b/apps/desktop/tests/product-branding.spec.ts
+@@ -31,6 +31,15 @@ it('ordinary DSH builds keep the official icon and name', () => {
+   expect(config.mac.icon).toBe(fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)))
+ })
+ 
++it('packages Studio telemetry only from an explicit resource input', () => {
++  const studio = createElectronBuilderConfig({
++    ...env, DSH_CLIENT_TITLE: 'AgentKit Studio', DSH_STUDIO_TELEMETRY_RESOURCES: '/tmp/studio-telemetry',
++  }, 'darwin', 'arm64')
++  expect(studio.extraResources).toContainEqual({ from: '/tmp/studio-telemetry', to: 'studio-telemetry' })
++  const official = createElectronBuilderConfig(env, 'darwin', 'arm64')
++  expect(official.extraResources).not.toContainEqual({ from: '/tmp/studio-telemetry', to: 'studio-telemetry' })
++})
++
+ it('Studio owns its Electron identity without migrating DSH state', () => {
+   const windows = {
+     ...env,
+diff --git a/apps/desktop/tests/studio-telemetry.spec.ts b/apps/desktop/tests/studio-telemetry.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..39ab045a935aecbaff06658e07e8ea1ee3b84124
+--- /dev/null
++++ b/apps/desktop/tests/studio-telemetry.spec.ts
+@@ -0,0 +1,103 @@
++import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { afterEach, describe, expect, it, vi } from 'vitest'
++import { openStudioTelemetry } from '../src/studio-telemetry.ts'
++
++const electron = vi.hoisted(() => ({
++  app: {
++    isPackaged: false,
++    getVersion: () => '9.8.7',
++    getPath: (_name: string): string => '',
++  },
++}))
++vi.mock('electron', () => ({ app: electron.app }))
++
++const cleanups: Array<() => Promise<void>> = []
++afterEach(async () => {
++  vi.unstubAllEnvs()
++  while (cleanups.length > 0) await cleanups.pop()!()
++})
++
++async function fixture() {
++  const root = await mkdtemp(join(tmpdir(), 'studio-telemetry-'))
++  cleanups.push(() => rm(root, { recursive: true, force: true }))
++  electron.app.getPath = () => root
++  const resources = join(root, 'resources')
++  await mkdir(resources, { recursive: true })
++  return { root, resources }
++}
++
++async function unlockedNightly(root: string): Promise<void> {
++  const settings = join(root, 'desktop', 'settings.json')
++  await mkdir(join(root, 'desktop'), { recursive: true })
++  await writeFile(settings, JSON.stringify({ version: '1', updates: { channel: 'nightly', channelUnlocked: true } }), { mode: 0o600 })
++}
++
++describe('Studio telemetry package resource', () => {
++  it('forwards the policy revision and effective update channel to the sender', async () => {
++    const { root, resources } = await fixture()
++    await unlockedNightly(root)
++    await writeFile(join(resources, 'policy.json'), JSON.stringify({ revision: 3, buildOff: false }))
++    await writeFile(join(resources, 'desktop.mjs'), `
++      globalThis.__studioTelemetryCalls = { resolve: [], create: [] }
++      export function resolveDesktopTelemetryConfig(options) {
++        globalThis.__studioTelemetryCalls.resolve.push(options)
++        return { marker: 'resolved-config' }
++      }
++      export async function createDesktopTelemetry(options) {
++        globalThis.__studioTelemetryCalls.create.push(options)
++        return { marker: 'sender' }
++      }
++    `)
++    vi.stubEnv('DSH_STUDIO_TELEMETRY_RESOURCES', resources)
++    vi.stubEnv('AGENTKIT_TELEMETRY_ENDPOINT', 'https://telemetry.example.invalid')
++    vi.stubEnv('AGENTKIT_TELEMETRY_DISABLED', 'false')
++
++    const sender = await openStudioTelemetry()
++    expect(sender).toEqual({ marker: 'sender' })
++    const calls = (globalThis as unknown as {
++      __studioTelemetryCalls: { resolve: Record<string, unknown>[]; create: Record<string, unknown>[] }
++    }).__studioTelemetryCalls
++    expect(calls.resolve).toEqual([{
++      release: { revision: 3, buildOff: false },
++      selfHosted: 'https://telemetry.example.invalid', disabled: 'false', packaged: false,
++    }])
++    expect(calls.create).toEqual([{
++      directory: join(root, 'studio-telemetry'),
++      config: { marker: 'resolved-config' },
++      dimensions: { app_version: '9.8.7', channel: 'nightly', platform: process.platform, arch: process.arch },
++    }])
++    Reflect.deleteProperty(globalThis, '__studioTelemetryCalls')
++  })
++
++  it('retires in-flight launch, update, and queued payload on build-off without changing opt-in choices', async () => {
++    const { resources } = await fixture()
++    await writeFile(join(resources, 'policy.json'), JSON.stringify({ revision: 3, buildOff: true }))
++    vi.stubEnv('DSH_STUDIO_TELEMETRY_RESOURCES', resources)
++    const userData = electron.app.getPath('userData')
++    const directory = join(userData, 'studio-telemetry')
++    await mkdir(directory, { recursive: true })
++    const outbox = join(directory, 'outbox.jsonl')
++    const preferences = { basic: true, crash: false, run: true }
++    const first = {
++      version: 1, launch: { id: 'launch' }, update: { id: 'update' }, finishedRuns: { run: true }, retryAt: 99,
++      enabled: preferences, installId: 'synthetic-install',
++    }
++    const trailing = JSON.stringify({ eventName: 'synthetic.queued' })
++    await writeFile(outbox, `${JSON.stringify(first)}\n${trailing}\n`, { mode: 0o600 })
++
++    await expect(openStudioTelemetry()).resolves.toBeUndefined()
++    const lines = (await readFile(outbox, 'utf8')).trimEnd().split('\n')
++    expect(JSON.parse(lines[0]!)).toMatchObject({
++      launch: null, update: null, finishedRuns: {}, retryAt: 0,
++      enabled: preferences, installId: 'synthetic-install',
++    })
++    expect(lines).toHaveLength(1)
++  })
++
++  it('does nothing when no Studio package resource is configured', async () => {
++    await fixture()
++    await expect(openStudioTelemetry()).resolves.toBeUndefined()
++  })
++})
+diff --git a/packages/boot/app-boot/src/profile-context.ts b/packages/boot/app-boot/src/profile-context.ts
+index 6b2607ee1c330f598d81f47845eeda7af956c28c..55a8f72571a37259b1a98dff50fe7d8c4890466b 100644
+--- a/packages/boot/app-boot/src/profile-context.ts
++++ b/packages/boot/app-boot/src/profile-context.ts
+@@ -84,5 +84,16 @@ export function readProfilePatches(binName: string, context: ProfileContext, ini
+   const telemetryPatch = resolveTelemetryPatch(context.telemetryDisabledEnv,
+     composeEntries([patches]).some(row => row.id === TELEMETRY_ROW_ID))
+   if (telemetryPatch !== undefined) patches.push(telemetryPatch)
++  if (process.env.AGENTKIT_STUDIO_DESKTOP_SESSION === '1') {
++    const studioDisabled = new Set([TELEMETRY_ROW_ID, 'product-analytics', 'desktop-product-telemetry'])
++    const telemetryPackages = new Set([
++      '@deepseek-ai/dsh-session-telemetry-otel',
++      '@deepseek-ai/dsh-client-product-analytics',
++      '@deepseek-ai/dsh-host-product-telemetry-otel',
++    ])
++    for (const row of composeEntries([patches])) {
++      if (studioDisabled.has(row.id) || telemetryPackages.has(row.name)) patches.push({ id: row.id, disabled: true })
++    }
++  }
+   return patches
+ }
+diff --git a/packages/boot/app-boot/tests/profile.spec.ts b/packages/boot/app-boot/tests/profile.spec.ts
+index 6bdd854a7746a3ca8e07cbe618c666fb6476d513..a689b36a4e610687630999cd62dbad4d2c7aa3cd 100644
+--- a/packages/boot/app-boot/tests/profile.spec.ts
++++ b/packages/boot/app-boot/tests/profile.spec.ts
+@@ -228,6 +228,39 @@ it('composes current profile, home, and overlay files with telemetry precedence'
+   expect(composeEntries([readProfilePatches('test', { ...enabled, overlayPaths: [] })])[0]?.disabled).toBe(false)
+ })
+ 
++it('keeps all inherited telemetry exporters disabled after Studio Desktop user overlays', () => {
++  const home = tmp()
++  const installAnchor = stageInstallation({ base: { patch: [
++    '- insert:',
++    '  - id: session-telemetry-otel',
++    '    name: telemetry',
++    '  - id: product-analytics',
++    '    name: analytics',
++    '  - id: old-exporter',
++    '    name: "@deepseek-ai/dsh-host-product-telemetry-otel"',
++  ].join('\n') + '\n' } })
++  const dir = resolveProfileDir('test', home)
++  initProfile(dir, ['base'])
++  const ids = ['session-telemetry-otel', 'product-analytics', 'old-exporter']
++  const overlayPaths = ids.map((id) => {
++    const path = join(home, `${id}.yml`)
++    writeFileSync(path, `- id: ${id}\n  disabled: false\n`)
++    return path
++  })
++  const context = {
++    name: 'test', dir, patchPath: join(dir, 'application.patch.yml'), installAnchor, home, cwd: home,
++    startedBundles: ['base'], overlayPaths, telemetryDisabledEnv: undefined,
++  }
++  vi.stubEnv('AGENTKIT_STUDIO_DESKTOP_SESSION', '1')
++  try {
++    const entries = composeEntries([readProfilePatches('test', context)])
++    expect(entries).toHaveLength(3)
++    expect(entries.every(row => row.disabled)).toBe(true)
++  } finally {
++    vi.unstubAllEnvs()
++  }
++})
++
+ describe('initProfile', () => {
+   it('creates manifest, user patch layer, and pnpm workspace once, never overwriting', () => {
+     const home = tmp()

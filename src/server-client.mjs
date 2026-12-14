@@ -259,6 +259,22 @@ export function createAgentEngineDeploymentClient(options) {
   };
 }
 
+// JSON actions need the deadline through body consumption, but must release
+// the timer when a response or a cancelled Host scope ends the request early.
+function actionDeadline(timeoutMs, signal) {
+  const controller = new AbortController();
+  const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  const timer = setTimeout(() => controller.abort(new DOMException('The operation timed out', 'TimeoutError')), timeoutMs);
+  timer.unref?.();
+  const dispose = () => {
+    clearTimeout(timer);
+    combined.removeEventListener('abort', dispose);
+  };
+  if (combined.aborted) dispose();
+  else combined.addEventListener('abort', dispose, { once: true });
+  return { signal: combined, dispose };
+}
+
 /** AK/SK stay in Node; redirects and implicit mutation retries are disabled. */
 function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000, streamTimeoutMs = Math.max(timeoutMs, 180000), sessionToken = '', serverUrl = '', innerKopUrl = '', innerIamUrl = '' }, allowedActions, resourceOrigin = null, resourceTrafficSource = null) {
   let endpoints, deploymentIdentity, managedReadRoute;
@@ -384,7 +400,8 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         values.cloudAccessKey, values.cloudSecretKey, values.cloudSessionToken, values.cloudAccountId,
         values.cloudRegion, values.cloudCustomSource])).digest('hex')
       : null;
-    const readDeadline = routeKey ? AbortSignal.timeout(timeoutMs) : null;
+    // Managed workbench reads share one deadline across public/inner fallback.
+    const readDeadline = routeKey ? actionDeadline(timeoutMs, signal) : null;
     const requestAgainst = async (requestBase, allowInnerFallback = true) => {
       const kop = endpoints.isKop(requestBase) || Boolean(resourceOrigin && requestBase.origin === resourceOrigin.origin);
       // `pre-online` is a logical environment, not a signing region: KOP and
@@ -397,10 +414,16 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       // JSON body when IsPostJson is enabled. Keep these fields on the signed
       // request as well; resource Actions such as QueryMemorySdk otherwise
       // respond with a misleading 404 even though the Action route exists.
-      const requestPayload = kop ? {
-        ...payload, Service: 'aicp', Action: name, Version: apiVersion,
-        SdkVersion: 'agentkit-studio', Region: controlRegion, Accesskey: values.cloudAccessKey,
-      } : payload;
+      // SubmitInteraction's strict Server schema accepts the outer Action
+      // with InteractionAction, while the other KOP fields stay in the signed
+      // request metadata.
+      let requestPayload = payload;
+      if (kop) {
+        requestPayload = name === 'SubmitInteraction' ? { ...payload, Action: name } : {
+          ...payload, Service: 'aicp', Action: name, Version: apiVersion,
+          SdkVersion: 'agentkit-studio', Region: controlRegion, Accesskey: values.cloudAccessKey,
+        };
+      }
       const body = JSON.stringify(requestPayload);
       const headers = buildCloudHeaders({ 'Content-Type': 'application/json', Accept: 'application/json',
         'X-Ksc-Request-Id': requestId, 'X-Ksc-Region': controlRegion,
@@ -439,24 +462,23 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         // loopback origins; remote custom origins still require their own
         // explicit service token.
         if (loopback && sessionToken) headers['X-AgentKit-Session'] = sessionToken;
-        else if (!loopback) throw new AgentEngineError('SERVER_CREDENTIALS_MISSING', '自定义 Server 需要专属服务凭证');
+        else if (!loopback && !values.cloudServiceToken) throw new AgentEngineError('SERVER_CREDENTIALS_MISSING', '自定义 Server 需要专属服务凭证');
       }
-      let response;
+      const deadline = readDeadline ?? actionDeadline(timeoutMs, signal);
+      let response, envelope;
+      let responseText = '';
       try {
-        const deadline = readDeadline ?? AbortSignal.timeout(timeoutMs);
-        response = await fetchImpl(url, { method: 'POST', headers, body, redirect: 'error',
-          signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
+        response = await fetchImpl(url, { method: 'POST', headers, body, redirect: 'error', signal: deadline.signal });
+        responseText = await response.text();
       } catch {
         if (permissionCheck && !signal?.aborted) throw new AgentEngineError('DEPLOYMENT_PERMISSION_UNVERIFIED', deploymentPermissionMessages.DEPLOYMENT_PERMISSION_UNVERIFIED, { action: name, requestId });
         throw new AgentEngineError(signal?.aborted ? 'REQUEST_CANCELLED' : 'SERVER_UNAVAILABLE',
           signal?.aborted ? '请求已取消' : 'Server 请求未完成，请检查连接；写请求不会自动重试', { action: name, requestId });
+      } finally {
+        if (!readDeadline) deadline.dispose();
       }
-      let envelope;
-      let responseText = '';
-      try {
-        responseText = await response.text();
-        envelope = responseText ? JSON.parse(responseText) : null;
-      } catch { envelope = null; }
+      try { envelope = responseText ? JSON.parse(responseText) : null; }
+      catch { envelope = null; }
       // KOP emits XML for the same inner-account transport denial on both
       // regular Actions and streaming Actions. Keep the fallback symmetric so
       // a fresh cloud Session can be admitted before its first RunAgent.
@@ -526,19 +548,23 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       return { data: preserveEnvelope ? envelope : nativeResource ? (envelope.Data ?? envelope) : envelope.Data,
         requestId: responseRequestId };
     };
-    // List and detail can reuse the route of a successful signed workbench read.
-    const learnedRoute = managedReadRoute;
-    if (routeKey && learnedRoute?.key === routeKey && learnedRoute.expiresAt > Date.now()) {
-      try {
-        return await requestAgainst(endpoints.innerKop, false);
-      } catch (error) {
-        if (signal?.aborted || (error?.code !== 'SERVER_UNAVAILABLE' && error?.status !== 403)) throw error;
-        if (managedReadRoute === learnedRoute) managedReadRoute = undefined;
-        if (readDeadline?.aborted) throw error;
-        return requestAgainst(base, false);
+    try {
+      // List and detail can reuse the route of a successful signed workbench read.
+      const learnedRoute = managedReadRoute;
+      if (routeKey && learnedRoute?.key === routeKey && learnedRoute.expiresAt > Date.now()) {
+        try {
+          return await requestAgainst(endpoints.innerKop, false);
+        } catch (error) {
+          if (signal?.aborted || (error?.code !== 'SERVER_UNAVAILABLE' && error?.status !== 403)) throw error;
+          if (managedReadRoute === learnedRoute) managedReadRoute = undefined;
+          if (readDeadline?.signal.aborted) throw error;
+          return await requestAgainst(base, false);
+        }
       }
+      return await requestAgainst(base, !resourceOrigin);
+    } finally {
+      readDeadline?.dispose();
     }
-    return requestAgainst(base, !resourceOrigin);
   }
 
   /**
@@ -629,7 +655,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     } else {
       if (values.cloudServiceToken) headers.Authorization = `Bearer ${values.cloudServiceToken}`;
       if (loopback && sessionToken) headers['X-AgentKit-Session'] = sessionToken;
-      else if (!loopback) throw new AgentEngineError('SERVER_CREDENTIALS_MISSING', '自定义 Server 需要专属服务凭证');
+      else if (!loopback && !values.cloudServiceToken) throw new AgentEngineError('SERVER_CREDENTIALS_MISSING', '自定义 Server 需要专属服务凭证');
     }
     let response;
     try {

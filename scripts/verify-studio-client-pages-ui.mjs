@@ -172,11 +172,11 @@ export async function verifyStudioClientPages(page) {
     const schedulerEntry = navigation.getByRole('button', { name: '定时任务', exact: true });
     assert.equal(await schedulerEntry.count(), 1);
     assert.equal(await navigation.getByRole('button', { name: '自动化任务', exact: true }).count(), 0);
-    assert.equal(await schedulerEntry.getAttribute('data-panel-id'), 'schedules');
     await schedulerEntry.click();
     const scheduler = page.getByTestId('task-manager-page');
     const heading = scheduler.getByRole('heading', { name: '定时任务', exact: true });
     await heading.waitFor({ state: 'visible' });
+    assert.equal(await schedulerEntry.getAttribute('aria-current'), 'page');
     const regions = await heading.evaluate(title => {
       const header = title.parentElement;
       return {

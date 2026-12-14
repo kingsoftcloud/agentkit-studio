@@ -10,7 +10,7 @@ status: new
 
 | Package | Version | Purpose | Source |
 | --- | --- | --- | --- |
-| `@kingsoftcloud/agentkit-studio` | `0.0.16` | The product plugin (DSH plugin) | `package.json:2-3` |
+| `@kingsoftcloud/agentkit-studio` | `0.0.25` | The product plugin (DSH plugin) | `package.json:2-3` |
 | `@kingsoftcloud/agentkit-harness-core` | `0.0.25` | Standalone Harness execution core | `package.json:133` |
 | `@kingsoftcloud/agentkit-harness-node` | `0.0.25` | Node adapter layer | `package.json:134` |
 | `@kingsoftcloud/agentkit-harness-ui` | `0.0.25` | Harness task UI | `package.json:135` |
@@ -25,22 +25,22 @@ status: new
 
 <Tabs items={['DSH plugin manager (recommended)', 'pnpm', 'Desktop app']}>
   <Tab value="DSH plugin manager (recommended)">
-    Find the entry in **Agents panel → Plugins → Plugin market** and click install, or pass a spec on the Host side:
+    Install the entry under **Agents panel → Plugins → Plugin market**. Studio maintainers can verify the default bundles in an isolated DSH profile.
 
     ```sh
-    AGENTKIT_DSH_HOME=/tmp/isolated-dsh pnpm verify-dsh-plugin-market --execute --all
+    AGENTKIT_DSH_ROOT=../deepseek-harness AGENTKIT_DSH_HOME="$(mktemp -d)" \
+      pnpm verify-dsh-plugin-market --execute --all
     ```
 
-    `--execute` really writes to the profile. An isolated `AGENTKIT_DSH_HOME` or `DSH_HOME` is **required**,
-    otherwise the script refuses to run. Source: `scripts/verify-dsh-plugin-market.mjs:21-29`.
+    Set `AGENTKIT_DSH_ROOT` to a built DSH checkout. `--execute` writes to the profile and requires
+    an isolated `AGENTKIT_DSH_HOME` or `DSH_HOME`. The probe enables bundled packages and uses the
+    Host's install target for on-demand packages. To check a single default bundle, replace `--all`
+    with `--plugin @deepseek-ai/dsh-client-ui-connectors`.
   </Tab>
   <Tab value="pnpm">
-    ```sh
-    pnpm add @kingsoftcloud/agentkit-studio@0.0.16
-    ```
+    Choose a published package whose `engines.dsh` matches your Host. The existing `0.0.25` npm artifact is for `0.2.2-rc.1`.
 
-    The package is `private: false` with `publishConfig.access: public`, served from the public npm registry
-    (`package.json:4,160-163`).
+    For the `0.3.0-rc.1` source candidate, use the [local plugin tarball](../getting-started/install.mdx).
   </Tab>
   <Tab value="Desktop app">
     Just install the packaged app — the plugin is already bundled. macOS ships Apple Silicon only; Windows uses an
@@ -52,13 +52,13 @@ status: new
 
 | Declaration | Value | Location |
 | --- | --- | --- |
-| `engines` | `node >=24.9.0`, `dsh 0.2.2-rc.1` | `package.json:86-89` |
-| `peerDependencies` | `@deepseek-ai/cordis ^4.1.0` | `package.json:127-129` |
+| `engines` | `node ^24.22.3 \|\| >=26.13.1`, `dsh 0.3.0-rc.1` | `package.json:86-89` |
+| `peerDependencies` | `@deepseek-ai/cordis ^4.2.0` | `package.json:127-129` |
 | `packageManager` / `license` | `pnpm@10.33.2` / `Apache-2.0` | `package.json:6,172` |
 
 <Callout type="warn" title="The expert catalog's engines differ from the main package">
   `@kingsoftcloud/agentkit-expert-catalog` declares `node: "^22.23.4 || >=24.22.1"`
-  (`packages/expert-catalog/package.json:7`), stricter than the main package's `>=24.9.0`.
+  (`packages/expert-catalog/package.json:7`). The main package uses `^24.22.3 || >=26.13.1` and does not support Node 22 or 25; do not apply the catalog's range to Studio.
   Its peer `@deepseek-ai/cordis ^4.0.4` is also one minor version behind.
 </Callout>
 
@@ -83,7 +83,7 @@ The package reaches the Host through two manifests; both are required:
 
 | File | Role | Key fields |
 | --- | --- | --- |
-| `studio.plugin.json` | Declares identity, Host baseline, capabilities, contributions | `id: agentkit-studio`, `requiredHostApi: dsh-native/0.2.2-rc.1`, `requiredDsh: 0.2.2-rc.1`, `requiredHostContract: 1`, four `capabilities`, three `contributes` |
+| `studio.plugin.json` | Declares identity, Host baseline, capabilities, contributions | `id: agentkit-studio`, `requiredHostApi: dsh-native/0.3.0-rc.1`, `requiredDsh: 0.3.0-rc.1`, `requiredHostContract: 1`, four `capabilities`, three `contributes` |
 | `cordis.patch.yml` | Inserts the plugin into the DSH composition graph | Trailing `insert: - id: agentkit-studio, name: '@kingsoftcloud/agentkit-studio'` |
 
 Three more `package.json` blocks tell the DSH frontend how to load it: `dsh.bundle.patch` points at `./cordis.patch.yml`
@@ -124,7 +124,8 @@ A digest mismatch means the package was replaced or the version drifted — **do
 
 ```sh
 node -e "console.log(require('@kingsoftcloud/agentkit-studio/package.json').version)"  # 1. manifest resolves
-pnpm verify-dsh-plugin-market --execute --all   # 2. Host compatibility + capability probes
+AGENTKIT_DSH_ROOT=../deepseek-harness AGENTKIT_DSH_HOME="$(mktemp -d)" \
+  pnpm verify-dsh-plugin-market --execute --all  # 2. recheck default bundles after restart
 pnpm verify-studio-plugin-lifecycle             # 3. install/enable/disable/update/uninstall
 make check && make release-check                # 4. full gate
 ```
@@ -132,7 +133,7 @@ make check && make release-check                # 4. full gate
 | Step | What it proves | Source |
 | --- | --- | --- |
 | 1 | The package version matches expectations | `package.json:3` |
-| 2 | Boots a real DSH Host, loads the Studio adapter, and runs `expectedEntries` + `service` probes for each curated plugin | `scripts/verify-dsh-plugin-market.mjs:15-40` |
+| 2 | Enables the plugin market, Computer Use and connectors, restarts DSH, and checks the source, enabled state and live entries of each bundle | `scripts/verify-dsh-plugin-market.mjs` |
 | 3 | All five lifecycle actions take effect against a real Host | `package.json:61` |
 | 4 | DSH pin, Node version, contract types, portability, and the full test suite | `package.json:49` |
 
@@ -157,9 +158,9 @@ The npm package is published by GitHub Actions using **Trusted Publishing (OIDC)
 
 | Step | Detail |
 | --- | --- |
-| Trigger / runner | `release: published` or manual `workflow_dispatch`; `ubuntu-24.04`, Node 22, pnpm `10.33.2` |
+| Trigger / runner | `release: published` or manual `workflow_dispatch`; `ubuntu-24.04`, Node from `.node-version`, pnpm `10.33.2` |
 | Prerequisite / build | `pnpm install --frozen-lockfile` → `pnpm test` → `npm run prepack` |
-| Idempotency | Exits early when the version is already published |
+| Idempotency | Skips an existing version with matching Host requirements and fails on a version collision |
 | Publish | Exchanges the GitHub OIDC token for a short-lived npm token, then `pnpm publish --access public --no-git-checks --ignore-scripts` |
 
 Source: `.github/workflows/publish-npm.yml:1-65`.
@@ -168,8 +169,8 @@ Source: `.github/workflows/publish-npm.yml:1-65`.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `EBADENGINE` or immediate exit | Node below `24.9.0` | Upgrade Node, see [version compatibility](../releases/compatibility.mdx) |
-| `STUDIO_HOST_INCOMPATIBLE` | DSH is not `0.2.2-rc.1` | Align the DSH version exactly |
+| `EBADENGINE` or immediate exit | Node is outside `^24.22.3 \|\| >=26.13.1`; Node 22 and 25 are unsupported | Install Node 24.22.3 or 26.13.1 and newer; see [version compatibility](../releases/compatibility.mdx) |
+| `STUDIO_HOST_INCOMPATIBLE` | DSH is not `0.3.0-rc.1` | Align the DSH version exactly |
 | No UI / plugin fails to load | `dist/client.js` missing, or `cordis.patch.yml` not applied | Confirm `files` includes `dist` and `dsh.bundle.patch` points at the file; reinstall to trigger `prepack` |
 | Digest verification fails | Package replaced or version drifted | Reinstall; never edit `native-package-pins.json` to bypass |
 | `Cannot find module '@deepseek-ai/cordis'` | Peer unmet | Install `^4.1.0` (`^4.0.4` for the expert catalog) |

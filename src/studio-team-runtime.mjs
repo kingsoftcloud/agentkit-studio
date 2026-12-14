@@ -1,6 +1,6 @@
-const OFFICIAL_TEAM_MODULE='@deepseek-ai/dsh-experimental-agent-team';
-export const OFFICIAL_TEAM_TOOL_MODULE='@deepseek-ai/dsh-experimental-tool-agent-team';
-const OFFICIAL_TEAM_BUNDLE='@deepseek-ai/dsh-experimental-agent-team-profile';
+const OFFICIAL_TEAM_MODULE='@deepseek-ai/dsh-agent-team';
+export const OFFICIAL_TEAM_TOOL_MODULE='@deepseek-ai/dsh-tool-agent-team';
+const OFFICIAL_TEAM_BUNDLE=OFFICIAL_TEAM_MODULE;
 /** Grace period the declared official entry gets before Studio mounts a fallback. */
 const OFFICIAL_TEAMS_WAIT_MS=20000;
 
@@ -8,7 +8,7 @@ const OFFICIAL_TEAMS_WAIT_MS=20000;
 function officialTeamEntries(ctx){
   const found=[];
   try{
-    const loader=ctx.root?.loader;
+    const loader=ctx.loader;
     if(typeof loader?.entries!=='function')return found;
     for(const entry of loader.entries())if(entry?.options?.name===OFFICIAL_TEAM_MODULE)found.push(entry);
   }catch{/* an unreadable tree carries no entries */ }
@@ -38,7 +38,7 @@ function entryDisabled(entry){
  * - An entry that appears after Studio started (market install) takes the
  *   service over from a mounted fallback before it applies.
  */
-export function ensureStudioTeamRuntime(ctx, { load = () => import('@deepseek-ai/dsh-experimental-agent-team'), waitMs = OFFICIAL_TEAMS_WAIT_MS } = {}) {
+export function ensureStudioTeamRuntime(ctx, { load = () => import('@deepseek-ai/dsh-agent-team'), waitMs = OFFICIAL_TEAMS_WAIT_MS } = {}) {
   let stopped=false;
   let fallback;
   const timers=new Set();
@@ -72,7 +72,7 @@ export function ensureStudioTeamRuntime(ctx, { load = () => import('@deepseek-ai
   const ready=(async()=>{
     // Loader composition may contain the optional official profile after Studio.
     // Wait outside plugin apply before deciding whether a service is missing.
-    await ctx.root.loader.await();
+    await ctx.loader.await();
     if(stopped||hasService())return;
     const declared=officialTeamEntries(ctx);
     if(declared.length){
@@ -93,7 +93,7 @@ export function ensureStudioTeamRuntime(ctx, { load = () => import('@deepseek-ai
     const beforeMount=new Set(officialTeamEntries(ctx).map(entryKey));
     const module=await load();
     if(stopped||hasService())return;
-    const mounted=ctx.plugin(module.default,{maxMembers:8,maxTasks:256,maxMessageBytes:65536,disposalTimeoutMs:5000});
+    const mounted=ctx.plugin(module.default,{maxTasks:256});
     fallback=mounted;
     await mounted;
     // A market entry created while the fallback was loading must own the
@@ -104,10 +104,35 @@ export function ensureStudioTeamRuntime(ctx, { load = () => import('@deepseek-ai
     }
     if(!hasService())throw Object.assign(new Error('官方 agent-teams 服务未启动'),{code:'TEAM_RUNTIME_UNAVAILABLE'});
   })();
-  void ready.catch(error=>console.warn('[agentkit-studio] team runtime unavailable:',error.code||'TEAM_RUNTIME_UNAVAILABLE'));
-  return ready;
+  const verified=ready.then(()=>{
+    // A deliberately disabled declared entry owns the service name but does not
+    // make Team runtime claims on Studio's behalf.
+    if(hasService())assertStudioTeamPrerequisites(ctx);
+  });
+  void verified.catch(error=>console.warn('[agentkit-studio] team runtime unavailable:',error.code||'TEAM_RUNTIME_UNAVAILABLE'));
+  return verified;
 }
-export async function usesOfficialTeamTools(ctx) {
+
+/** Reserved child IDs require a continuable local provider with an independent preset. */
+export function assertStudioTeamPrerequisites(ctx){
+  const subagents=ctx.get('subagents');
+  const spawn=subagents?.getProvider?.('spawn');
+  const valid=subagents
+    &&['startActivation','listDescendants','resolveName','sendMessage','interrupt'].every(name=>typeof subagents[name]==='function')
+    &&spawn?.continuable===true
+    &&spawn.capabilities?.agentPreset===true
+    &&spawn.inheritsParentContext===false;
+  if(!valid)throw Object.assign(new Error('DSH subagents/spawn 尚未就绪，或 spawn 不支持独立 agent preset'),{code:'TEAM_RUNTIME_UNAVAILABLE'});
+  return subagents;
+}
+export async function usesOfficialTeamTools(ctx, { composingPreset = false } = {}) {
+  // A declared tool owns its names before activation and across toggles.
+  // Registering compatibility tools now would break a later re-enable.
+  try {
+    for (const entry of ctx.loader?.entries?.() ?? []) {
+      if (entry?.options?.name === OFFICIAL_TEAM_TOOL_MODULE) return true;
+    }
+  } catch { /* fall through to profile metadata */ }
   const manager=ctx.get('pluginManager');
   // The profile manager exposes the curated bundle rows before every Loader
   // entry has reached `active`.  Reserve the official tool names as soon as
@@ -119,8 +144,11 @@ export async function usesOfficialTeamTools(ctx) {
       const bundles=await manager.listBundles();
       const bundle=bundles.find(row=>row?.name===OFFICIAL_TEAM_BUNDLE||row?.pluginId===OFFICIAL_TEAM_BUNDLE);
       if(bundle && (bundle.installed===true || bundle.availability!=='missing') && bundle.enabled!==false)return true;
-    }catch{/* fall through to the exact Loader/plugin rows */}
+    }catch{/* the activation path can still check legacy plugin rows */}
   }
+  // listPlugins() audits every preset and can wait for the Host Loader.
+  // During Team recovery the Loader is waiting for this preset to register.
+  if (composingPreset) return false;
   if(manager?.listPlugins){
     try{
       const plugins=await manager.listPlugins();
@@ -129,14 +157,7 @@ export async function usesOfficialTeamTools(ctx) {
         return (key===OFFICIAL_TEAM_TOOL_MODULE||key==='tool-agent-team'||key.endsWith(':tool-agent-team')||key.endsWith('#tool-agent-team'))
           && row?.fiberPhase==='active';
       }))return true;
-    }catch{/* fall through to the composed Loader tree */}
+    }catch{/* no active official tool reported */}
   }
-  // A declared entry owns the names before activation and across toggles.
-  // Installing compatibility tools while it is disabled would make a later
-  // enable fail when DSH installs its tools into the existing Agent scopes.
-  try{
-    const loader=ctx.root?.loader;
-    if(typeof loader?.entries!=='function')return false;
-    return loader.entries().some(entry=>entry?.options?.name===OFFICIAL_TEAM_TOOL_MODULE);
-  }catch{return false}
+  return false;
 }

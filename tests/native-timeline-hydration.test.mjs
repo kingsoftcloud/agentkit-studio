@@ -68,12 +68,13 @@ test('real mounted React never paints the transport footer before Native hydrati
     assert.equal(await page.locator('#legacy-paints').textContent(), '0');assert.deepEqual(errors, []);
   });
 
-test('Studio displays cloud conversations when their saved presets are absent from the local catalog', browserTest, async t => {
+test('Studio displays cloud and team role history without hiding missing local presets', browserTest, async t => {
   const { page, origin, errors } = await openTimeline(t);
   const fallback = page.getByText('FOREIGN_RENDERER', { exact: true });
   const routeError = page.getByTestId('task-runtime-error');
   for (const preset of ['agentkit-studio-agent-ar-20261118155600-e5f60708-r1',
-    'agentkit-studio-agent-ar-20261118155600-e5f60708-r2-ver_123']) {
+    'agentkit-studio-agent-ar-20261118155600-e5f60708-r2-ver_123',
+    'agentkit-studio-agent-team-role-0123456789abcdef01234567-r3']) {
     await page.goto(`${origin}?${new URLSearchParams({ preset })}`);
     await fallback.or(routeError).waitFor();
     assert.equal(await fallback.isVisible(), true, await page.locator('#presentation').innerText());

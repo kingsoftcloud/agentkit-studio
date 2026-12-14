@@ -728,10 +728,10 @@ for (const action of ['send', 'cancel', 'promote']) test(`managed: original chil
 function installChildQuestionHost(f, answer) {
   const agent = f.payload.agent, handlers = new Set(), oldState = f.services.sessionProjections.stateOf;
   agent.id = 'live-parent';
-  f.services.agents = { get: id => id === agent.id ? agent : undefined, roots: () => [agent] };
+  f.services.agents = { get: id => id === agent.id ? agent : undefined, roots: () => [agent],
+    turnBoundaryOf: () => ({ lastTurn: 1, openTurnStartSeq: 1 }) };
   f.services.sessionController = { resolveAgent: async id => { assert.equal(id, agent.session.id); return { agent }; } };
-  f.services.sessionProjections.stateOf = (session, key) => key === 'agentPreset' ? 'parent-preset'
-    : key === 'turnBoundary' ? { lastTurn: 1, openTurnStartSeq: 1 } : oldState(session, key);
+  f.services.sessionProjections.stateOf = (session, key) => key === 'agentPreset' ? 'parent-preset' : oldState(session, key);
   f.ctx.on = (event, handler) => { assert.equal(event, 'session/event'); handlers.add(handler); return () => handlers.delete(handler); };
   let asked = 0, approved = 0;
   const publish = (type, data) => {

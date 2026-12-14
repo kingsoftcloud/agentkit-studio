@@ -2,8 +2,8 @@
  *
  * DSH ships two kinds of optional bundle: `OPTIONAL_BUNDLES` (installed with
  * the product, switched off until a person enables them) and `ON_DEMAND_BUNDLES`
- * (installed through the ordinary bundle installer). Studio wants both of the
- * bundles below on by default, so the first Host start of a DSH version enables
+ * (installed through the ordinary bundle installer). Studio enables the
+ * bundles below by default, so the first Host start of a DSH version enables
  * the shipped one and installs the on-demand one.
  *
  * Applying once per DSH version is what keeps this from fighting the user: a
@@ -22,6 +22,8 @@ export const DEFAULT_ENABLED_BUNDLES = Object.freeze([
   '@deepseek-ai/dsh-experimental-plugin-market-bundle',
   // Computer Use (CUA): background clicks, typing and scrolling. macOS today.
   '@deepseek-ai/dsh-cua-bundle',
+  // Official connector catalog and custom MCP server management.
+  '@deepseek-ai/dsh-client-ui-connectors',
 ]);
 
 const MARKER_FILE = 'default-bundles.json';
@@ -106,10 +108,11 @@ export async function applyDefaultBundles({ manager, storeDir, version, env = pr
     if (bundle.enabled !== false) continue;
     try {
       const spec = String(bundle.installTarget?.spec || '');
-      if (bundle.availability === 'missing' && spec) {
-        await manager.installBundle(spec, { enabled: true, saveExact: true });
-      } else {
-        await manager.setBundleEnabled(name, true);
+      const result = bundle.availability === 'missing' && spec
+        ? await manager.installBundle(spec, { enabled: true, saveExact: true })
+        : await manager.setBundleEnabled(name, true);
+      if (result?.application !== 'applied' && result?.application !== 'restart-required') {
+        throw new Error(`plugin manager returned ${result?.application || 'no result'}`);
       }
       enabled.push(name);
       log(`[studio] enabled default bundle ${name}`);

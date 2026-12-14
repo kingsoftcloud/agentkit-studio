@@ -15,35 +15,56 @@ DSH 是官方宿主，我们不改它的源码树。但产品需要的一些行�
 
 | 事实 | 值 | 依据 |
 | --- | --- | --- |
-| 固定基线版本 | `0.2.2-rc.1` | `dsh-pin.json` 的 `version` |
-| 基线 commit | `66491b05…`（完整 SHA） | `dsh-pin.json` 的 `commit` / `baseCommit` |
-| 上游 ref | `dsh-v0.2.2-rc.1` | `dsh-pin.json` 的 `ref` |
-| 当前补丁序列 | 66 个 | `patches/dsh-v0.2.2-rc.1/manifest.json` |
-| 已退役补丁 | 7 个 | 同上 `retired` |
-| 补丁目录 | `patches/dsh-v0.2.2-rc.1/` | `dsh-pin.json` 的 `patchDirectory` |
+| 固定基线版本 | `0.3.0-rc.1` | `dsh-pin.json` 的 `version` |
+| 基线 commit | `bb6cdc38…`（完整 SHA） | `dsh-pin.json` 的 `commit` / `baseCommit` |
+| 上游 ref | `dsh-v0.3.0-rc.1` | `dsh-pin.json` 的 `ref` |
+| 当前补丁序列 | 以 `patches` 数组为准 | `patches/dsh-v0.3.0-rc.1/manifest.json` |
+| 已退役补丁 | 35 个，其中 26 个已归并 | 同上 `retired` |
+| 补丁目录 | `patches/dsh-v0.3.0-rc.1/` | `dsh-pin.json` 的 `patchDirectory` |
 
 <Callout type="warn" title="版本号不要凭记忆写">
-  仓库里同时存在 `patches/dsh-v0.2.0-rc.2/`、`patches/dsh-v0.2.1-rc.2/`、
-  `patches/dsh-v0.2.2-rc.1/` 三个目录：前两个历史目录分别有 34、64 个补丁，当前序列的补丁数见上表。
-  只有 `dsh-pin.json` 指向的那个才是当前序列；写文档时以它为准。
+  历史目录保留各版的源码和校验信息。当前生效的补丁目录由 `dsh-pin.json` 中的 `patchDirectory` 指定。
 </Callout>
+
+## RC.1 补丁归属
+
+RC.1 的维护提交从 77 个减到 50 个。分两次归并的 26 个补丁在 `retired[].equivalence.replacements` 中记录当前归属。只做归并时，77、63 和 51 个补丁在 `bb6cdc38` 上重放都得到同一棵 Git 树 `a27db51da58a9618224865ac0639ce4520d7bb59`。
+
+最后移除了 `004`。它在捕获阶段拦截点击，导致原生插件和定时任务入口无法收到点击事件。RC 的 `PanelRow` 已按面板 ID 绑定选择操作。恢复上游 `SidebarRoot.tsx` 后，9 个侧栏测试文件共 132 项通过，覆盖延迟注册、卸载、重复选择和入口事件。复核时在应用补丁的 Host 中执行 `pnpm exec vitest run packages/client/ui-sidebar/tests`。在 `085` 的验证清单里保留面板列表和侧栏根组件测试。全局主面板仍需独立于会话的右侧栏，不能用绑定会话的操作插槽替代。
+
+- 桌面插件包、产品身份和升级源分别由 `009`、`014` 和 `019` 维护。`032` 控制 Windows 打包和单区间下载设置，`033` 记录实际传输量。`077` 处理已有的 macOS 签名钥匙串。
+- 遇到 Apple 公证等待超时，`077` 用原提交编号再等待一次。复验时应看到一次上传、两次等待。连续超时、公证拒绝或编号不符都必须阻止发布。
+- 在团队成员会话里，`085` 停止订阅独立的 Git 状态。复验时从主会话进入成员，刷新页面，再返回主会话。成员页不应提示连接中断，主会话仍能显示本地变更。
+- `009` 还负责让已打包客户端的模块版本在重启后保持稳定。Electron 会给归档内的文件分配每次启动的时间戳。复验时，保持手机停留在原会话，退出桌面端至少 45 秒再重开同一安装包，确认消息区和输入框自动恢复。替换归档后，客户端仍须识别新版本。
+- 在 `084` 一起处理聊天视图和待办显示。RouteMind 详情由 `092` 维护，模型来源、能力和筛选由 `094` 维护。`096` 仅在模型和显式配置都没有指定搜索路径时提供匿名搜索。
+- 在 `082` 一起维护 Profile 恢复与虚拟存储路径测试。`074` 覆盖桌面产品的首次激活和后续停用，`078` 记录版本差异，不替换已安装的包。
+- 在 `017` 维护工作区草稿迁移，在 `105` 维护待审批时的取消操作，在 `054` 维护外部文件操作通知。工作流内嵌代码随 `080` 的原始数字处理一起更新。
+- 等功能改动完成后，在 `108` 统一生成共享的 Cordis 目录和持久化目录。持久化变更记录跟随对应功能提交。上游修改插槽或事件类型时，要复核生成结果。
 
 ## 目录布局
 
 ```text
 dsh-pin.json                       固定基线：version / commit / ref / patchDirectory / 摘要
-patches/dsh-v0.2.2-rc.1/
-├─ 004-sidebar-panel-lifecycle.patch   编号 + 名称 + .patch
+patches/dsh-v0.3.0-rc.1/
+├─ 009-desktop-product-package.patch   编号 + 名称 + .patch
 ├─ 080-native-owned-turn-recovery-and-dispatch.patch
-├─ …                                   共 66 个，按编号升序应用
+├─ …                                   按编号升序应用
+├─ 100-scoped-tools-approval-preflight.patch
+├─ 101-unowned-admission-queue-wake.patch
+├─ 103-studio-desktop-packaged-update-default.patch
+├─ 104-restore-cold-session-preset.patch
+├─ 105-approval-composer-stop.patch
+├─ 106-share-host-scope-in-profiles.patch
+├─ 107-studio-model-preset-discovery.patch
+├─ 108-generated-host-contracts.patch
 ├─ manifest.json                       评审元数据：类别、风险、依赖、验证矩阵、退出条件
 └─ source.json                         导出物描述符：commit 序列、tree、bundle 摘要
-host-source/dsh-v0.2.2-rc.1/
+host-source/dsh-v0.3.0-rc.1/
 └─ maintenance.bundle                  Git bundle，含基线前置与维护分支
 ```
 
 `PATCH_ROOT` 由 `Makefile` 从 `dsh-pin.json` 的 `patchDirectory` 解析，默认
-`patches/dsh-v0.2.2-rc.1`。`DSH_MAINTENANCE_ROOT` 是你自己的维护检出目录，必须显式指定。
+`patches/dsh-v0.3.0-rc.1`。`DSH_MAINTENANCE_ROOT` 是你自己的维护检出目录，必须显式指定。
 
 ## 四步工作流
 
@@ -63,9 +84,9 @@ make patch-source-import DSH_MAINTENANCE_ROOT=../dsh-maintenance
 
 ```sh
 cd ../dsh-maintenance
-git commit -m "004: fix sidebar panel lifecycle
+git commit -m "009: update desktop product setup
 
-Studio-Patch: 004"
+Studio-Patch: 009"
 ```
 
 两条硬规则：
@@ -97,6 +118,70 @@ make patch-source-verify DSH_ROOT=../deepseek-harness
 `patch-source-check` 不需要 DSH 检出，适合在快速循环里跑；`patch-source-verify` 需要真实检出，
 是提交前的最后一道。
 
+## 跟进新 DSH 版本
+
+1. 从当前 Studio 分支检查候选版本。先在独立目录检出已核验的官方 tag，并保留当前 pin 的 Git 对象。
+
+   ```sh
+   candidate=../dsh-candidate
+   tag="$(git -C "$candidate" describe --tags --exact-match --match 'dsh-v*')"
+   mkdir -p .artifacts
+   node scripts/check-dsh-candidate.mjs "$candidate" "$tag" > .artifacts/dsh-candidate.json
+   ```
+
+   脚本检查根包和 CLI 的 Node 版本要求，用临时索引试应用补丁，并查询 npm 上的 CLI、Team、API Gateway、Util Values 和 Cordis 版本。它只读取候选版本的元数据，不安装依赖，也不运行候选代码。
+
+   先看 `publicationPassed` 和 `sourceCheckPassed`。前者要求五个包都已发布，且 npm 上的 CLI 与标签声明相同的 Node 版本范围。若 `nodeRangeChanged` 为 `true`，请对照 Studio 的 `.node-version`、桌面构建和运行时镜像复核新要求。
+
+   `applicationPassed` 只表示所有补丁都能直接应用。脚本随后从临时索引计算 `candidateSource`，并在应用补丁后的文件树中查找清单声明的 Host 和原生测试。检查 `missingTests` 是否为空，移植后按清单实际执行测试。同一基线重放还要求 `matchesReviewedSource` 为 `true`，即 Git tree 和源码摘要都与清单一致。跨基线时此字段为 `null`，请将新导出的源提交树和摘要与 `candidateSource` 比较，检查差异。
+
+   即使预检通过，也要检查 `reviewPatches`。每个补丁的 `upstreamFiles` 和 `upstreamTests` 分别列出上游改过的目标文件和关联测试。发布检查或源码检查失败时，命令返回非零。缺少旧基线时，`reviewPatches` 为 `null`，命令同样返回非零，补齐历史后重试。离线演练可使用 `scripts/rehearse-dsh-patches.mjs`。
+
+   报告列出无法直接应用的补丁、受阻的依赖和相关 Host 测试。对于每个 `needs-rework`，脚本会复制临时索引，再试一次三方合并。根据 `threeWay` 选择下一步。
+
+   | 结果 | 下一步 |
+   | --- | --- |
+   | `clean` | 在新基线上重放源提交，复核差异并重新导出补丁。 |
+   | `conflict` | 逐个处理冲突，保留上游改动和 Studio 所需的行为。 |
+   | `unchanged` | 检查上游是否已覆盖该行为，验证通过后再考虑移除。 |
+   | `unavailable` | 检查补丁是否含原始文件的对象 ID，以及本地 Git 是否有对应对象。浅克隆可能缺少旧对象。 |
+
+   三方合并只供诊断。只要有补丁不能直接应用，脚本就返回非零，依赖它的补丁仍标记为受阻。补丁全部应用后仍需验证行为。
+2. 在候选基线上新建维护分支，按顺序移植上一版维护提交。验证上游行为等价后再将补丁记入 `retired`，保留依据。更新 `dsh-pin.json`、补丁清单和精确 DSH 依赖，导出并校验新 bundle。macOS、Windows 和签名前的 Host 验收均读取所选 Studio 提交的 pin。Node 运行时要求变化时，同步更新 `.node-version` 和 Ezone 的 musl 归档。
+3. 构建打过补丁的 Host 后，用全新配置检查插件市场、Computer Use 和连接器。将 `AGENTKIT_DSH_ROOT` 指向维护分支的检出目录。脚本启用组件后会重启 Host，逐项复核加载结果。
+
+   ```sh
+   AGENTKIT_DSH_ROOT=../deepseek-harness AGENTKIT_DSH_HOME="$(mktemp -d)" \
+     pnpm verify-dsh-plugin-market --execute --all
+   ```
+
+4. 验证旧会话和专家团（Team）能否跨版本恢复。先构建候选 Host，再用临时配置安装当前 Studio 插件。下例假定上版可信桌面包的运行时已解包到 `../previous-runtime`。也可以传入上版编译好的 `apps/cli` 和配套插件目录。
+
+   ```sh
+   export AGENTKIT_DSH_ROOT=../deepseek-harness
+   export DSH_HOME="$(mktemp -d)"
+   export STUDIO_VERIFY_PROFILE=studio-upgrade-check
+   make profile-install DSH_ROOT="$AGENTKIT_DSH_ROOT" DSH_PROFILE="$STUDIO_VERIFY_PROFILE"
+   old=../previous-runtime/dsh/node_modules
+   node scripts/verify-studio-dsh-upgrade.mjs \
+     "$old/@deepseek-ai/dsh" "$old/@kingsoftcloud/agentkit-studio"
+   ```
+
+   脚本使用本机模拟模型，依次启动三个独立的 Host 进程。上版先创建会话并完成一次团队任务，候选版接续原会话并再次执行团队任务，最后冷启动只读回历史。检查 `passed` 为 `true`，三次 `restoredRuns` 依次为 0、1、2，第二次的 `model.priorContext` 为 `true`，第三次的 `model.requests` 为 0。演练用的会话会自动清理。上面的临时配置目录由调用方管理。
+
+5. 先用未打补丁的官方检出目录检查更新配置。再用已安装桌面依赖的维护分支验证更新器。两次检查都不会发布更新。
+
+   ```sh
+   make verify-desktop-update DSH_ROOT=../dsh-candidate
+   make verify-desktop-differential DSH_ROOT="$AGENTKIT_DSH_ROOT"
+   ```
+
+   第二条命令让 DSH 自带的 `electron-updater` 请求本机临时更新源。它分别模拟 macOS 和 Windows 客户端切换三个原生频道，检查跨 RC 升级、同版本、回退和暂停发布的判断，再验证差分下载。结果写入 `.artifacts/desktop-differential.json`。其中的下版版本号仅用于测试。
+
+   升级 DSH 时同步核对 `scripts/windows-official-installer.mjs` 的官方安装包及摘要，并在 `scripts/desktop-cua-helper.mjs` 中更新同版本 `@deepseek-ai/dsh-cua-macos` 的包大小和 npm `dist.integrity`。macOS 打包和更新包解压后都要验证官方辅助程序的摘要、签名和公证。安装后打开「实验性插件 → 自动电脑操作」，分别确认 macOS 后端已运行、辅助功能和屏幕录制已获授权。
+
+6. 另用真实模型验证模型选择和流式回复。用手机流量验证本机扫码、断开本机后继续云会话，以及待审批断线 45 秒后用同一会话和待办完成允许一次与拒绝，确认桌面同步和运行回执只出现一次。签名后从已安装版本验证更新，确认客户端能继续读取下一版 feed。
+
 ## 为什么不能直接改 .patch
 
 因为补丁有四重绑定，任何一层对不上都会失败：
@@ -117,7 +202,7 @@ make patch-source-verify DSH_ROOT=../deepseek-harness
 
 | 字段 | 允许值 | 作用 |
 | --- | --- | --- |
-| `id` | 三位数字，如 `004` | 稳定标识，与文件名前缀一致 |
+| `id` | 三位数字，如 `009` | 稳定标识，与文件名前缀一致 |
 | `category` | `product` / `packaging` / `lifecycle` / `session-contract` / `general-fix` / `generated-docs` / `updater` / `signing` | 归类，便于判断影响面 |
 | `risk` | `low` / `medium` / `high` | 决定评审强度 |
 | `dependsOn` | 其它 `id` 数组 | 必须指向序列中更早的补丁 |

@@ -3541,8 +3541,8 @@ const TOP_ERRORS = [
   ],
   [
     "MODEL_NOT_FOUND",
-    "刷新模型目录；自建端点检查 `OPENAI_BASE_URL`",
-    "Refresh the model catalog; for a custom endpoint check `OPENAI_BASE_URL`",
+    "检查当前 Studio 的模型连接。跨端打开时使用原配置，或给智能体重新绑定可用模型后新建会话。自建端点请检查 `OPENAI_BASE_URL` 并刷新模型目录",
+    "Check the model connection in this Studio profile. Use the original profile or rebind the Agent and start a new session. For custom endpoints, check `OPENAI_BASE_URL` and refresh the model catalog",
   ],
   [
     "MODEL_URL_INVALID",
@@ -3926,8 +3926,8 @@ const MAKE_TARGET_DOC = {
   ],
   "verify-desktop-update": ["验证桌面更新", "Verify desktop update"],
   "verify-desktop-differential": [
-    "差分验证桌面产物",
-    "Differentially verify desktop artifacts",
+    "用本地更新源验证版本选择和差分下载",
+    "Check version selection and differential downloads using local feeds",
   ],
   "verify-desktop-artifact": ["验证桌面安装包", "Verify the desktop installer"],
   "verify-dsh-sdk": ["验证 DSH SDK 契约", "Verify the DSH SDK contract"],

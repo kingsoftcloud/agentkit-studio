@@ -11,10 +11,13 @@ make setup DSH_ROOT=../deepseek-harness
 
 The DSH checkout must match the version and commit declared by the repository Makefile. Keep the checkout and all user data outside Git.
 
+When an existing Web Profile was installed with a different pnpm major, `make profile-install` uses the Host's local pnpm if it matches the Profile. This affects only the install command. For a custom store, keep the original store location and package manager available during upgrades.
+
 Edit browser sources under `src/client/`; do not commit generated `dist/` files.
 For a source-linked plugin, run `pnpm build:client` before loading it in DSH.
 Normal checks, tests and packing run this build through their lifecycle hooks.
-The package allowlist deliberately includes `dist/` even though Git ignores it.
+The package includes the generated browser and MCP clients. Run `pnpm build:mobile-remote`
+to build the standalone mobile site separately in `dist/mobile-remote/`.
 
 ## Documentation
 

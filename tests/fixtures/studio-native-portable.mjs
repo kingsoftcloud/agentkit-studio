@@ -18,6 +18,7 @@
  *  Boundary: this verifies the "imported Frozen Build executed from the target
  *  store" path, not the loadPortableRuntime/portable HTTP path (the portable
  *  archive is intentionally removed so loadPortableRuntime returns null). */
+import { sdkHostCookie } from './studio-sdk-auth.mjs';
 import assert from 'node:assert/strict';
 import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -30,7 +31,7 @@ import { dshPresetId } from '../../src/agent-preset-admission.mjs';
 import { readZipFiles } from '../../src/zip.mjs';
 
 export const name = 'studio-native-portable-proof';
-export const inject = ['llm', 'sessions', 'sessionProjections', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer', 'sessionController'];
+export const inject = ['loader', 'llm', 'sessions', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer', 'sessionController'];
 
 const TEN_TOOLS = ['workspace_status', 'list_workspace_files', 'read_workspace_file', 'write_workspace_file',
   'write_workspace_files', 'edit_workspace_file', 'multi_edit_workspace_file', 'lint_workspace_file',
@@ -150,9 +151,7 @@ function registerHooks(ctx, root, agentId, buildId, preset) {
       body: JSON.stringify({ method: 'host/compatibility', payload: {} }), signal: AbortSignal.timeout(5000) });
     if (unauthorized.status !== 401) throw Error('Mounted Host accepted unauthenticated control RPC');
     await unauthorized.text();
-    const login = await fetch(ctx.connection.authenticatedUrl(origin + '/connect'), { redirect: 'manual', signal: AbortSignal.timeout(5000) });
-    if (login.status !== 302) throw Error('Portable proof connection authentication failed');
-    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    const cookie = await sdkHostCookie(ctx, origin);
     const rpc = async (method, payload = {}) => {
       const response = await fetch(origin + '/agentkit', { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
         body: JSON.stringify({ method, payload, rpcId: method }), signal: AbortSignal.timeout(10000) });
@@ -175,7 +174,7 @@ function registerHooks(ctx, root, agentId, buildId, preset) {
       catch (error) { if (error.code !== 'agent-preset/not-found' || Date.now() >= deadline) throw error; await new Promise(resolve => setTimeout(resolve, 25)); }
     }
     if (source === 'resume') {
-      if (ctx.sessionProjections.stateOf(agent.session, 'agentPreset') !== preset) throw Error('Portable proof preset identity was not persisted');
+      if (ctx.agentPresets.presetForSession(agent.session) !== preset) throw Error('Portable proof preset identity was not persisted');
       await ctx.agentPresets.recompose(agent.ctx, preset);
     } else await ctx.agentPresets.select(agent, preset);
   });

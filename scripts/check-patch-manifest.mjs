@@ -47,6 +47,11 @@ export function validatePatchManifest(manifest, files, { baseCommit = manifest.b
   const retired = new Set();
   for (const entry of manifest.retired || []) {
     if (!/^\d{3}$/.test(entry.id || '') || ids.has(entry.id) || retired.has(entry.id) || !text(entry.reason)) reject('invalid retired patch record');
+    const replacements = entry.equivalence?.replacements;
+    if (replacements !== undefined && (!list(replacements) || new Set(replacements).size !== replacements.length
+      || replacements.some(id => !ids.has(id)) || !/^[a-f0-9]{40}$/.test(entry.equivalence.patchedTree || ''))) {
+      reject(`${entry.id}: invalid consolidated patch references`);
+    }
     retired.add(entry.id);
   }
   const active = new Set(), done = new Set(), ancestors = new Map();

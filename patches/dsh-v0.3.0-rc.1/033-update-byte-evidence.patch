@@ -1,0 +1,86 @@
+diff --git a/apps/desktop/src/ipc.ts b/apps/desktop/src/ipc.ts
+index d763e90fb3a2203cfb54aeee19cf51977b0dd1b2..67ac8fd81748a0354d75718c799c86ac567f251a 100644
+--- a/apps/desktop/src/ipc.ts
++++ b/apps/desktop/src/ipc.ts
+@@ -61,6 +61,9 @@ export interface DesktopUpdateState {
+   /** Main-owned diagnostics without subprocess output or credentials; hidden until expanded. */
+   readonly technicalDetails?: string
+   readonly percent?: number
++  /** Actual updater download bytes; differential progress excludes bytes copied from the old installer. */
++  readonly transferredBytes?: number
++  readonly totalDownloadBytes?: number
+   readonly failedOperation?: 'check' | 'download' | 'install' | 'configuration'
+   /** Main-owned preparation cause; UI wording is selected by the active locale. */
+   readonly preparationFailure?: DesktopUpdatePreparationFailureKind
+diff --git a/apps/desktop/src/update-coordinator.ts b/apps/desktop/src/update-coordinator.ts
+index 7ec11062a8555c655556e1b0c9c2f640ec4d5929..1692d76f92f112dd36b8875b034a844544f7ad1e 100644
+--- a/apps/desktop/src/update-coordinator.ts
++++ b/apps/desktop/src/update-coordinator.ts
+@@ -35,7 +35,10 @@ export class DesktopUpdateCoordinator {
+   private readonly onProgress = (progress: ProgressInfo): void => {
+     if (this.downloadGeneration !== this.generation || this.downloadOperation === undefined || this.downloaded) return
+     const percent = Math.min(100, Math.max(0, progress.percent))
+-    this.setState({ phase: percent >= 100 ? 'verifying' : 'downloading', ...this.target(), percent })
++    this.setState({ phase: percent >= 100 ? 'verifying' : 'downloading', ...this.target(), percent,
++      ...(Number.isSafeInteger(progress.transferred) && progress.transferred >= 0 ? { transferredBytes: progress.transferred } : {}),
++      ...(Number.isSafeInteger(progress.total) && progress.total > 0 ? { totalDownloadBytes: progress.total } : {}),
++    })
+   }
+ 
+   private readonly onDownloaded = (info: UpdateInfo): void => {
+diff --git a/apps/desktop/src/update-journal.ts b/apps/desktop/src/update-journal.ts
+index bb6a179d6f6ce49b34b87fe76d25267e78716617..b6a9c6548e68521a749d88128b0c030325dd9a45 100644
+--- a/apps/desktop/src/update-journal.ts
++++ b/apps/desktop/src/update-journal.ts
+@@ -22,6 +22,11 @@ export function desktopUpdateJournalState(state: DesktopUpdateState): object {
+     phase: state.phase,
+     ...(state.version !== undefined ? { targetVersion: state.version } : {}),
+     ...(state.phase === 'downloading' && state.percent !== undefined ? { percent: Math.floor(state.percent) } : {}),
++    ...(['downloading', 'verifying'].includes(state.phase) && state.transferredBytes !== undefined
++      && Number.isSafeInteger(state.transferredBytes) && state.transferredBytes >= 0 ? { transferredBytes: state.transferredBytes } : {}),
++    ...(['downloading', 'verifying'].includes(state.phase) && state.totalDownloadBytes !== undefined
++      && Number.isSafeInteger(state.totalDownloadBytes) && state.totalDownloadBytes > 0
++      ? { totalDownloadBytes: state.totalDownloadBytes } : {}),
+     ...(state.phase === 'error' ? {
+       failedOperation: state.failedOperation,
+       errorCode: ERROR_CODES.find(code => state.message?.includes(code)) ?? 'UNCLASSIFIED',
+diff --git a/apps/desktop/tests/update-coordinator.spec.ts b/apps/desktop/tests/update-coordinator.spec.ts
+index 8062465e0bdd2d08a519092b6a9f7d8930030178..d1ead49d39213da851938a83a90a822ce44454db 100644
+--- a/apps/desktop/tests/update-coordinator.spec.ts
++++ b/apps/desktop/tests/update-coordinator.spec.ts
+@@ -78,6 +78,18 @@ function fixture(channel: 'nightly' | 'stable' | 'develop' = 'nightly', version
+ }
+ 
+ describe('desktop update coordinator', () => {
++  it('retains actual download bytes independently of the full installer size', async () => {
++    const f = fixture()
++    f.downloadUpdate.mockImplementationOnce(async () => {
++      f.events.emit('download-progress', { percent: 100, transferred: 1048576, total: 1048576 })
++      f.events.emit('update-downloaded', { version: '1.1.0-rc.2' })
++      return ['verified-package']
++    })
++    await f.coordinator.check()
++    await f.coordinator.download('1.1.0-rc.2')
++    expect(f.states).toContainEqual({ phase: 'verifying', version: '1.1.0-rc.2', percent: 100,
++      transferredBytes: 1048576, totalDownloadBytes: 1048576 })
++  })
+   it.each(['stop-failed', 'fullscreen-timeout'] as const)('keeps safe %s diagnostics separate and clears them on an explicit retry', async (kind) => {
+     const f = fixture()
+     await f.coordinator.check()
+diff --git a/apps/desktop/tests/update-journal.spec.ts b/apps/desktop/tests/update-journal.spec.ts
+index e6344c333ffb6e1593df425f55db725a09356b09..be9a06dc48e16bf07e10bdf454342e7b33ea0a0c 100644
+--- a/apps/desktop/tests/update-journal.spec.ts
++++ b/apps/desktop/tests/update-journal.spec.ts
+@@ -5,6 +5,12 @@ import { describe, expect, it } from 'vitest'
+ import { DesktopUpdateJournal, desktopUpdateJournalState } from '../src/update-journal.ts'
+ 
+ describe('desktop qualification update journal', () => {
++  it('keeps completed download byte counters for differential qualification', () => {
++    expect(desktopUpdateJournalState({ phase: 'verifying', version: '1.2.3', percent: 100,
++      transferredBytes: 1024, totalDownloadBytes: 1024 })).toEqual({ phase: 'verifying', targetVersion: '1.2.3',
++      transferredBytes: 1024, totalDownloadBytes: 1024 })
++    expect(desktopUpdateJournalState({ phase: 'verifying', transferredBytes: NaN, totalDownloadBytes: -1 })).toEqual({ phase: 'verifying' })
++  })
+   it('keeps both versions in separate files in the shared evidence directory', async () => {
+     const directory = await mkdtemp(join(tmpdir(), 'dsh-update-journal-'))
+     try {

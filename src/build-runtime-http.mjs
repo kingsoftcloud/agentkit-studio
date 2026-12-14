@@ -1,6 +1,7 @@
 /** Authenticated transport for one frozen Build. DSH remains the runtime and history owner. */
 import { CLOUD_EXECUTION_POLICY_CAPABILITY, executionModesUpTo, readExecutionMode, readExecutionPolicy } from './execution-policy.mjs';
 import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createRuntimeResponsesContract } from './runtime-responses-contract.mjs';
 import { createRuntimeResponsesStream } from './runtime-responses-stream.mjs';
@@ -9,6 +10,7 @@ import { redactDiagnosticText } from './diagnostic-text.mjs';
 import { HOSTED_HARNESS_VIEW_PATH } from './harness-view-presentation.mjs';
 import { ENGINE_VIEW_HEADERS } from './host/routes/native-engine-view.mjs';
 import { bindBusinessInvocation, runWithBusinessInvocation } from './providers/business-invocation-context.mjs';
+import { registerManagedDshMux } from './managed-dsh-mux.mjs';
 
 const hash = value => createHash('sha256').update(value).digest();
 const identity = value => /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value);
@@ -74,8 +76,23 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
     target.abort.abort(logAbort('control-cancel', fail('RUNTIME_CANCELLED', 409))); return true;
   }, cancelSession: sessionId => {
     for (const target of active.values()) if (target.sessionId === sessionId) target.abort.abort(logAbort('session-cancel', fail('RUNTIME_CANCELLED', 409)));
+  }, readActiveRun: (sessionId, principalDigest) => {
+    for (const [runId, target] of active) {
+      if (target.sessionId !== sessionId) continue;
+      if (target.principalDigest !== principalDigest || target.abort.signal.aborted || !target.invocationId) return { status: 'unknown' };
+      return { runId, invocationId: target.invocationId };
+    }
   } });
   let closing = false;
+  function authenticate(headers) {
+    const bearer = /^Bearer (.+)$/i.exec(String(headers.authorization || ''));
+    if (headers.origin || !bearer || !timingSafeEqual(hash(bearer[1]), tokenHash)) throw fail('RUNTIME_UNAUTHORIZED', 401);
+    if (closing) throw fail('RUNTIME_STOPPING', 503);
+  }
+  function verifyTarget(headers) {
+    if (managed && (headers['x-agentengine-target-version-id'] !== managedIdentity.versionId
+      || headers['x-agentengine-manifest-sha256'] !== managedIdentity.manifestSha256)) throw fail('RUNTIME_DEPLOYMENT_CHANGED', 409);
+  }
   const json = (res, status, value) => { if (!res.destroyed) { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(value)); } };
   const server = createServer(async (req, res) => {
     let runId, abort, heartbeat, projection, approvalRun, action, input, runStartedAt, logIdentity, observationSessionId, terminalLogged = false;
@@ -98,16 +115,13 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
     try {
       const url = new URL(req.url, 'http://runtime');
       if (req.method === 'GET' && url.pathname === '/health') { json(res, closing ? 503 : 200, { status: closing ? 'stopping' : 'ready' }); return; }
-      const bearer = /^Bearer (.+)$/i.exec(String(req.headers.authorization || ''));
-      if (req.headers.origin || !bearer || !timingSafeEqual(hash(bearer[1]), tokenHash)) throw fail('RUNTIME_UNAUTHORIZED', 401);
-      if (closing) throw fail('RUNTIME_STOPPING', 503);
+      authenticate(req.headers);
       if (req.method === 'GET' && url.pathname === '/v1/agentkit/runtime') {
         const owner = managed ? { format: 'agentengine.managed-runtime/v1', ...managedIdentity }
           : { format: 'agentkit.runtime-identity/v1', agentId, buildId, bundleSha256, deploymentVersion };
         json(res, 200, { ...owner, status: 'ready', ...(ksxc ? {} : { model, models }), ...(declaredPolicy ? { executionPolicy: declaredPolicy } : {}), ...(declaredPolicy && allowedPermissionModes.length ? { allowedPermissionModes } : {}), capabilities: ['bound-model-selection', 'resource-checks', ...(harnessView ? ['harness-task-view'] : []), ...(declaredPolicy && allowedPermissionModes.length ? [CLOUD_EXECUTION_POLICY_CAPABILITY] : [])] }); return;
       }
-      if (managed && (req.headers['x-agentengine-target-version-id'] !== managedIdentity.versionId
-        || req.headers['x-agentengine-manifest-sha256'] !== managedIdentity.manifestSha256)) throw fail('RUNTIME_DEPLOYMENT_CHANGED', 409);
+      verifyTarget(req.headers);
       if (ksxc && platformActions && req.method === 'GET') {
         const signal = AbortSignal.timeout(30000);
         if (url.pathname === '/v1/models') {
@@ -171,6 +185,28 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
         }
         if (platformActions) {
           if (!input || typeof input !== 'object' || Array.isArray(input)) throw fail('RUNTIME_INPUT_INVALID');
+          if (action === 'ObserveNativeDshState') {
+            const disconnected = new AbortController();
+            const cancel = () => disconnected.abort();
+            res.on('close', cancel);
+            const signal = AbortSignal.any([disconnected.signal, AbortSignal.timeout(55_000)]);
+            try {
+              const states = await platformActions.observeNativeDsh(input, req.headers, signal);
+              for await (const state of states) {
+                signal.throwIfAborted();
+                if (!res.headersSent) res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+                if (!res.write(`event: native-dsh.state\ndata: ${JSON.stringify({ SessionId: input.SessionId, ...state })}\n\n`)) {
+                  await once(res, 'drain', { signal });
+                }
+              }
+              if (!res.headersSent && !signal.aborted) throw fail('RUNTIME_DSH_REMOTE_OBSERVATION_EMPTY', 502);
+              if (!res.destroyed) res.end();
+            } catch (error) {
+              if (!signal.aborted) throw error;
+              if (!res.destroyed) res.end();
+            } finally { res.off('close', cancel); }
+            return;
+          }
           const data = await platformActions.dispatch(action, input, req.headers, responses, AbortSignal.timeout(30000));
           json(res, 200, { Code: 0, Message: 'Success', RequestId: String(req.headers['x-ksc-request-id'] || ''), Action: action, Data: data }); return;
         }
@@ -223,7 +259,9 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       if (active.has(runId)) throw fail('RUNTIME_RUN_ACTIVE', 409);
       if (platformActions && [...active.values()].some(target => target.sessionId === sessionId)) throw fail('RUNTIME_SESSION_BUSY', 409);
       if (active.size >= maxActive) throw fail('RUNTIME_BUSY', 429);
-      abort = new AbortController(); active.set(runId, { abort, responseId: input.responseId, sessionId, principalDigest: input.principalDigest });
+      abort = new AbortController();
+      const activeRun = { abort, responseId: input.responseId, sessionId, principalDigest: input.principalDigest };
+      active.set(runId, activeRun);
       res.on('close', () => { if (!res.writableEnded) abort.abort(logAbort('client-disconnect', fail('RUNTIME_CLIENT_DISCONNECTED', 499))); });
       const emit = (event, data) => {
         if (res.destroyed || !input.stream) return;
@@ -287,14 +325,17 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
         else emit('run.started', { runId, sessionId, agentId, buildId, requestId: input.requestId });
         heartbeat = setInterval(() => { if (!res.destroyed && !abort.signal.aborted) res.write(': keepalive\n\n'); }, 15000); heartbeat.unref();
       }
-      const invoke = () => runner({ agentId, buildId, sessionId, occurrenceId: runId, input: input.input,
-        ...(input.images?.length ? { images: input.images } : {}),
-        ...(input.businessInvocation ? { businessInvocation: input.businessInvocation } : {}),
-        ...(savedResponse ? { requireReplay: true } : {}), ...(isResponses ? { model: input.model } : {}),
-        ...(approvalRun ? { approvalPolicy: approvalRun.policy } : {}),
-        signal: abort.signal,
-        ...(requestedMode || declaredPolicy?.permissionMode ? { permissionMode: requestedMode || declaredPolicy.permissionMode } : {}),
-        ...(input.stream || projection ? { onFrame: frame => { if (!abort.signal.aborted && !savedResponse) { if (projection) projection.frame(frame); else emit(frame.kind === 'assistant' ? 'dsh.assistant' : 'dsh.event', frame.value); } } } : {}) });
+      const invoke = () => {
+        if (!savedResponse) activeRun.invocationId = input.requestId;
+        return runner({ agentId, buildId, sessionId, occurrenceId: runId, input: input.input,
+          ...(input.images?.length ? { images: input.images } : {}),
+          ...(input.businessInvocation ? { businessInvocation: input.businessInvocation } : {}),
+          ...(savedResponse ? { requireReplay: true } : {}), ...(isResponses ? { model: input.model } : {}),
+          ...(approvalRun ? { approvalPolicy: approvalRun.policy } : {}),
+          signal: abort.signal,
+          ...(requestedMode || declaredPolicy?.permissionMode ? { permissionMode: requestedMode || declaredPolicy.permissionMode } : {}),
+          ...(input.stream || projection ? { onFrame: frame => { if (!abort.signal.aborted && !savedResponse) { if (projection) projection.frame(frame); else emit(frame.kind === 'assistant' ? 'dsh.assistant' : 'dsh.event', frame.value); } } } : {}) });
+      };
       // Business caller identity is a private Runtime context. It is not part
       // of the DSH prompt, persisted user message, model options, or response
       // body. MCP uses the bound context, and managed spans carry the business user ID.
@@ -310,6 +351,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
             ...(input.agentKeyCaller ? { agentKeyCaller: true, storageSubjectDigest: input.principalDigest } : {}) }, invokeWithBusinessIdentity)
           : await invokeWithBusinessIdentity();
       } finally {
+        activeRun.invocationId = undefined;
         // The engine may fail or be cancelled before the runner resolves. The
         // Session registry must never outlive this turn in either case.
         releaseBusinessBinding();
@@ -384,12 +426,19 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       if (abort && active.get(runId)?.abort === abort) active.delete(runId);
     }
   });
+  const closeMux = managed && typeof platformActions?.openNativeDshMux === 'function'
+    ? registerManagedDshMux(server, (req, signal) => {
+      authenticate(req.headers);
+      verifyTarget(req.headers);
+      return platformActions.openNativeDshMux(req.headers, signal);
+    }) : undefined;
   server.requestTimeout = 30000;
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, () => { server.off('error', reject); resolve(); }); });
   return {
     address: server.address(),
     close: async () => {
       closing = true;
+      closeMux?.();
       for (const { abort } of active.values()) abort.abort(logAbort('runtime-stopping', fail('RUNTIME_STOPPING', 503)));
       const closed = new Promise(resolve => server.close(resolve));
       server.closeAllConnections();

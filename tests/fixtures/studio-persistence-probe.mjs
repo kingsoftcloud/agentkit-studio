@@ -4,11 +4,12 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { Session, SessionId } from '@deepseek-ai/dsh-session';
+import { SessionId, checkSessionLog } from '@deepseek-ai/dsh-session';
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data';
 import { SessionFormatUnsupportedError } from '@deepseek-ai/dsh-session-persistence';
 
 export const name = 'studio-persistence-probe';
-export const inject = ['sessions', 'sessionPersistence'];
+export const inject = ['sessions', 'sessionData', 'sessionPersistence'];
 
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
@@ -19,7 +20,14 @@ const digest = value => createHash('sha256').update(JSON.stringify(canonical(val
 
 async function stored(ctx, id, work) {
   const reader = await ctx.sessionPersistence.open(SessionId(id), 'read');
-  try { return await work(reader, await reader.read()); }
+  try {
+    const read = await reader.read();
+    // Replay into detached data so the synthetic restore marker never reaches disk.
+    const log = checkSessionLog(SessionId(id), reader.header, read.events, reader.inheritedEventCount, read.eventState);
+    const data = new ArraySessionData(log, ctx.sessionData);
+    try { return await work(ctx.sessions.prepare(data, { mode: 'restore' }), read); }
+    finally { await data.close(); }
+  }
   finally { await reader.close(); }
 }
 
@@ -42,34 +50,29 @@ async function useResource(session, spec) {
 /** Run once per fresh Host process; the parent owns the isolated profile and input file. */
 async function verify(ctx, spec) {
   const id = SessionId('studio-persistence-proof');
-  if (spec.phase === 'create') {
-    const session = ctx.sessions.prepare(id);
-    const writer = await ctx.sessionPersistence.create(session.header);
-    ctx.effect(() => ctx.sessions.enter(session));
-    ctx.sessions.announce(session);
+  if (spec.phase === 'create' || spec.phase === 'resume') {
+    const creating = spec.phase === 'create';
+    const data = creating ? await ctx.sessionData.create(id) : await ctx.sessionData.open(id, { mode: 'write' });
+    let detach;
     try {
-      session.append('turn/start', { turn: 1 });
-      session.append('user/message', { id: 'persistence-user', role: 'user', content: [{ type: 'text', text: 'Preserve this fixture message.' }], source: { kind: 'user' } }, { surfaceOp: 'append' });
-      await useResource(session, spec);
-      session.append('turn/end', { turn: 1, reason: { kind: 'completed' } });
-      await ctx.sessions.flush(session);
-    } finally { await writer.close(); }
-  } else if (spec.phase === 'resume') {
-    const writer = await ctx.sessionPersistence.open(id, 'write');
-    try {
-      const read = await writer.read();
-      assert.equal(digest(read.events), spec.expected.eventSha256);
-      const session = Session.fromRestore(id, read.events, writer.header, writer.inheritedEventCount, read.eventState);
-      // Restore adds its lifecycle marker before publication, as in agent-loop.
-      await writer.append(session.snapshotEvents(read.events.length));
-      ctx.effect(() => ctx.sessions.enter(session));
+      if (!creating) assert.equal(digest(await data.readEvents()), spec.expected.eventSha256);
+      const session = ctx.sessions.prepare(data, { mode: creating ? 'create' : 'restore' });
+      // Flush the unpublished prefix once. Live records are owned by session/event.
+      await data.flush();
+      detach = ctx.sessions.enter(session);
       ctx.sessions.announce(session);
+      if (creating) {
+        session.append('turn/start', { turn: 1 });
+        session.append('user/message', { id: 'persistence-user', role: 'user', content: [{ type: 'text', text: 'Preserve this fixture message.' }], source: { kind: 'user' } }, { surfaceOp: 'append' });
+      }
       await useResource(session, spec);
-      await ctx.sessions.flush(session);
-    } finally { await writer.close(); }
+      if (creating) session.append('turn/end', { turn: 1, reason: { kind: 'completed' } });
+      assert.equal(await ctx.sessions.flush(session), true);
+    } finally {
+      try { await data.close(); } finally { detach?.(); }
+    }
   }
-  const result = await stored(ctx, id, (reader, read) => {
-    const session = Session.fromRestore(id, read.events, reader.header, reader.inheritedEventCount, read.eventState);
+  const result = await stored(ctx, id, (session, read) => {
     const checks = read.events.filter(event => event.type === 'studio/resource-check');
     assert.equal(checks.length, spec.phase === 'resume' || spec.expected?.resourceChecks === 2 ? 2 : 1);
     assert.ok(checks.every(event => event.ignorable === true));
@@ -85,8 +88,7 @@ async function verify(ctx, spec) {
     }
     return snapshot;
   });
-  await stored(ctx, 'studio-legacy-proof', (reader, read) => {
-    const session = Session.fromRestore(SessionId('studio-legacy-proof'), read.events, reader.header, reader.inheritedEventCount, read.eventState);
+  await stored(ctx, 'studio-legacy-proof', (session, read) => {
     assert.equal(session.deriveMessages().length, 1);
     assert.equal(read.events.length, 3);
   });

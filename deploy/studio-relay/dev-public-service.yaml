@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentkit-studio-relay-dev-public
+  namespace: agentkit-dev
+  annotations:
+    service.beta.kubernetes.io/ksc-loadbalancer-type: public
+    service.beta.kubernetes.io/ksc-loadbalancer-charge-type: DailyPaidByTransfer
+    service.beta.kubernetes.io/ksc-loadbalancer-bandwidth: "5"
+    service.beta.kubernetes.io/ksc-loadbalancer-protocol-port: "TCP:80,TCP:443"
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Cluster
+  selector:
+    app.kubernetes.io/name: agentkit-studio-relay-dev-public
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+    - name: https
+      port: 443
+      targetPort: https

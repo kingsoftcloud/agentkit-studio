@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import WebSocket, { WebSocketServer } from 'ws';
 import { managedRuntimePrincipal } from '../src/managed-runtime-identity.mjs';
 import { createManagedRuntimeActions } from '../src/managed-runtime-actions.mjs';
 import { startBuildRuntimeHttp } from '../src/build-runtime-http.mjs';
@@ -11,6 +14,7 @@ import { createManagedResourceIdentityResolver } from '../src/managed-resource-i
 import { createRuntimeBridge } from '../src/host/runtime-bridge.mjs';
 import { bindDshAgentRoute, createDshRuntimeAdapter } from '../src/providers/dsh-runtime.mjs';
 import { createManagedResourceContext } from '../src/managed-resource-context.mjs';
+import { createStudioNativeDshClient } from '../src/managed-dsh-remote-client.mjs';
 import { createFrozenResponseProjection } from '../src/frozen-response-projection.mjs';
 
 const token = 'managed-action-component-private-token';
@@ -19,7 +23,7 @@ const ownerHeaders = subject => ({ 'x-agentengine-identity-namespace': 'business
 const runtime = { identity: { agentId: 'ar-managed', versionId: 'version-1', manifestSha256: 'a'.repeat(64), runtimeName: 'dsh-native', runtimeVersion: 'studio-1' },
   declaration: { name: 'fixture' }, agent: {} };
 
-async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false, runLog, observability, harnessFrames = [], harnessView, ksxcRuntime, managedResourceContext, useProjection } = {}) {
+async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false, runLog, observability, harnessFrames = [], harnessView, ksxcRuntime, nativeDshServices, managedResourceContext, useProjection } = {}) {
   const deployed = ksxcRuntime ? { ...runtime, identity: { ...runtime.identity, runtimeName: 'ksxc' } } : runtime;
   const root = await mkdtemp(join(tmpdir(), 'managed-actions-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -49,7 +53,7 @@ async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false
       sizeBytes: stored.get(id).sizeBytes ?? 1024, formatStatus: 'current' } : undefined,
     open: async id => ({ header: stored.get(id).header, read: async (offset, length) => { reads++; return { events: stored.get(id).events.slice(offset, offset + length) }; }, close: async () => {} }),
   };
-  const services = { sessionController: controller, sessionPersistence: persistence,
+  const services = { ...nativeDshServices, sessionController: controller, sessionPersistence: persistence,
     sessionQuery: { observeSession: async id => {
       const events = observedEvents(id);
       return { header: stored.get(id).header, cursor: events.length - 1, events,
@@ -95,6 +99,7 @@ async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false
   let server;
   const start = async () => {
     const actions = await createManagedRuntimeActions({ ctx, runtime: deployed, ksxcRuntime, managedResourceContext, model: 'model', models: ['model'], directory: root,
+      env: nativeDshServices ? { AGENTKIT_MANAGED_DSH_REMOTE: '1' } : {},
       admit: async () => ({ presetId: 'managed-preset' }) });
     server = await startBuildRuntimeHttp({ agentId: runtime.identity.agentId, managedIdentity: deployed.identity, platformActions: actions, token, runner, withResourceContext, runLog, observability, harnessView,
       ...(useProjection ? { responseProjection: createFrozenResponseProjection({ getService: ctx.get }) } : {}),
@@ -114,6 +119,136 @@ async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false
     restart: async () => { await server.close(); await start(); },
     counts: () => ({ creates, modelCalls, flushed, reads, observationsDisposed }), services };
 }
+
+test('managed DSH native read and observe use one-session non-owner Remote permissions after platform admission', async t => {
+  let policy, policyKind, disposed = 0;
+  const calls = [];
+  const scope = (request, kind) => {
+    assert.equal(request.namespace, 'session');
+    assert.equal(request.peer.principal.kind, policyKind);
+    assert.equal(request.peer.interactions, 'none');
+    const bindings = policy.bindings(request.peer.principal);
+    assert.equal(bindings.length, 1);
+    const { role, resource } = bindings[0];
+    assert.equal(resource.kind, 'session');
+    assert.equal(resource.id, kind === 'events' ? request.args.request.address.sessionId : request.args.request.sessionId);
+    assert.notEqual(resource.id, 'public-session');
+    assert.ok(role.actions.includes('session/' + kind));
+    assert.ok(!role.actions.includes('session/prompt'));
+    calls.push(kind);
+  };
+  const nativeState = { cursor: 4, active: true, running: false, pendingInput: ['approval'], queue: [{ content: 'private queue' }] };
+  const nativeDshServices = {
+    connection: { createPeer: ({ principal, interactions }) => ({ principal, interactions, dispose: async () => {
+      assert.deepEqual(policy.bindings(principal), []); disposed++;
+    } }) },
+    remoteAccess: { registerPolicy: (kind, registered) => { policyKind = kind; policy = registered; } },
+    typertGateway: {
+      invoke: async request => {
+        scope(request, request.method);
+        if (request.method === 'state') return nativeState;
+        return { cursor: 4, hasMore: false, records: [
+          { type: 'user/message', seq: 1, data: { source: { kind: 'context', rpcId: 'pinned' }, content: [{ type: 'text', text: 'private context' }] } },
+          { type: 'user/message', seq: 2, data: { source: { kind: 'user', rpcId: 'pinned' }, content: [{ type: 'text', text: 'question' }] } },
+          { type: 'assistant/message', seq: 4, data: { message: { content: [{ type: 'reasoning', text: 'private reasoning' }, { type: 'text', text: 'answer' }] } } },
+        ].map(event => ({ type: 'event', event })) };
+      },
+      stream: async function* (request) { scope(request, 'observeState'); yield nativeState; yield { ...nativeState, cursor: 5 }; },
+    },
+  };
+  const api = await setup(t, { nativeDshServices });
+  const subject = { SessionId: 'public-session' };
+  assert.equal((await api.action('CreateSession', subject)).status, 200);
+  assert.equal((await api.action('GetNativeDshState', subject, 'bob')).status, 404);
+  assert.equal((await api.action('ObserveNativeDshState', subject, 'alice', { 'x-agentengine-target-version-id': 'stale' })).status, 409);
+  assert.equal((await api.action('GetNativeDshState', subject, 'alice', { authorization: 'Bearer wrong' })).status, 401);
+  assert.equal((await api.action('ListNativeDshMessages', { ...subject, NativeSessionId: 'untrusted' })).status, 400);
+  assert.deepEqual(calls, []);
+
+  const state = { ...subject, cursor: 4, active: true, running: false, queued: 1, pendingInput: ['approval'] };
+  assert.deepEqual((await (await api.action('GetNativeDshState', subject)).json()).Data, state);
+  assert.deepEqual((await (await api.action('ListNativeDshMessages', { ...subject, ThroughSeq: 4, BeforeSeq: 5, MaxMessages: 10 })).json()).Data, {
+    ...subject, cursor: 4, hasMore: false, messages: [{ seq: 2, role: 'user', text: 'question' }, { seq: 4, role: 'assistant', text: 'answer' }],
+  });
+  const watch = await api.action('ObserveNativeDshState', subject);
+  assert.match(watch.headers.get('content-type'), /text\/event-stream/);
+  const frames = (await watch.text()).split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)));
+  assert.deepEqual(frames, [state, { ...state, cursor: 5 }]);
+  assert.deepEqual(calls, ['state', 'events', 'observeState']);
+  assert.equal(disposed, 3);
+});
+
+test('managed native DSH remains disabled by default', async t => {
+  const api = await setup(t);
+  const subject = { SessionId: 'public-session' };
+  for (const name of ['GetNativeDshAddress', 'GetNativeDshState', 'ListNativeDshMessages', 'ObserveNativeDshState']) {
+    const response = await api.action(name, subject);
+    assert.equal(response.status, 404);
+    assert.equal((await response.json()).ReasonCode, 'RUNTIME_ACTION_UNSUPPORTED');
+  }
+});
+
+test('managed native Mux uses a one-use loopback grant and revokes the session Peer on deletion', async t => {
+  const backend = createServer(), ws = new WebSocketServer({ noServer: true });
+  backend.listen(0, '127.0.0.1');
+  await once(backend, 'listening');
+  let provider, policy, upgrades = 0, grantEvidence, lastPeer;
+  t.after(async () => {
+    for (const socket of ws.clients) socket.terminate();
+    await new Promise(resolve => backend.close(resolve));
+  });
+  backend.on('upgrade', (req, socket, head) => {
+    upgrades++;
+    const facts = { headers: req.headers, method: req.method, transport: 'upgrade', url: 'http://placeholder' + req.url };
+    lastPeer = provider.authenticate(facts);
+    grantEvidence = { singleUse: provider.authenticate(facts) === undefined,
+      rootBearerForwarded: req.headers.authorization !== undefined,
+      ownerForwarded: req.headers['x-agentengine-subject-id'] !== undefined };
+    if (!lastPeer) { socket.destroy(); return; }
+    ws.handleUpgrade(req, socket, head, client => client.on('message', bytes => {
+      const frame = JSON.parse(bytes);
+      if (frame.type === 'open') client.send(JSON.stringify({ type: 'item', streamId: frame.streamId,
+        value: { cursor: 3, active: true, running: false, queue: [{ content: 'private queue' }], pendingInput: [] } }));
+    }));
+  });
+  const api = await setup(t, { nativeDshServices: {
+    connection: { createPeer: options => {
+      const lifetime = new AbortController();
+      return { ...options, signal: lifetime.signal, dispose: async () => lifetime.abort() };
+    } },
+    'connection.authentication': { register: value => { provider = value; } },
+    remoteAccess: { registerPolicy: (_, value) => { policy = value; } },
+    webServer: { getOrigin: () => 'http://127.0.0.1:' + backend.address().port },
+    typertGateway: { invoke() {}, stream() {} },
+  } });
+  const SessionId = 'public-session';
+  assert.equal((await api.action('CreateSession', { SessionId })).status, 200);
+  const open = (user = 'alice', extra = {}) => new WebSocket(api.origin.replace('http:', 'ws:') + '/api/remote.mux', {
+    headers: { authorization: `Bearer ${token}`, 'x-auth-agent-id': runtime.identity.agentId,
+      'x-agentkit-dsh-session-id': SessionId, 'x-agentengine-target-version-id': runtime.identity.versionId,
+      'x-agentengine-manifest-sha256': runtime.identity.manifestSha256, ...ownerHeaders(user), ...extra },
+  });
+  for (const [status, user, headers] of [[404, 'bob'], [401, 'alice', { origin: 'https://example.invalid' }],
+    [409, 'alice', { 'x-agentengine-manifest-sha256': 'f'.repeat(64) }]]) {
+    const rejected = open(user, headers);
+    await assert.rejects(once(rejected, 'open', { signal: AbortSignal.timeout(2000) }), new RegExp('response: ' + status));
+  }
+  assert.equal(upgrades, 0);
+  const studio = createStudioNativeDshClient({ agentId: runtime.identity.agentId, sessionId: SessionId,
+    action: async (name, payload) => ({ data: (await (await api.action(name, payload)).json()).Data }),
+    streamAction: () => assert.fail('read-only native Mux'), openMux: () => open(),
+  });
+  const stream = studio.observe({ signal: AbortSignal.timeout(3000) });
+  try {
+    assert.deepEqual((await stream.next()).value, { cursor: 3, active: true, running: false, queued: 1, pendingInput: [] });
+    assert.deepEqual(grantEvidence, { singleUse: true, rootBearerForwarded: false, ownerForwarded: false });
+    assert.equal(lastPeer.interactions, 'none');
+    assert.deepEqual(policy.bindings(lastPeer.principal)[0].role.actions, ['session/observeState']);
+    assert.equal((await api.action('DeleteSession', { SessionId })).status, 200);
+    await assert.rejects(stream.next(), { code: 'STUDIO_NATIVE_DSH_CARRIER_CLOSED' });
+    assert.deepEqual(policy.bindings(lastPeer.principal), []);
+  } finally { await stream.return(); }
+});
 
 test('the Runtime reports only owner-scoped persisted Turn status after restart', async t => {
   const api = await setup(t);
@@ -744,6 +879,52 @@ test('history rejects a replaced native source and bounds an oversized invocatio
   api.append(id, [{ type: 'turn/end', data: { reason: { kind: 'completed' } } }]);
   const limited = await api.action('ListSessionMessages', { SessionId: 'public-session' });
   assert.equal(limited.status, 429); assert.equal((await limited.json()).ReasonCode, 'HISTORY_PROJECTION_BUDGET_EXCEEDED');
+});
+
+test('owned live status distinguishes unknown and idle and carries only the executing platform invocation', async t => {
+  const api = await setup(t);
+  const session = { SessionId: 'public-session' };
+  assert.equal((await api.action('CreateSession', session)).status, 200);
+  const project = async () => (await (await api.action('ListSessionEvents', session)).json()).Data;
+
+  let page = await project();
+  assert.equal(page.ActiveRunStatus, 'unknown', 'a runtime without observable native state cannot assert idle');
+  assert.equal(Object.hasOwn(page, 'ActiveInvocationId'), false);
+  api.services.sessionController.state = async () => ({ running: false, active: false, pendingInput: [], queue: null });
+  page = await project();
+  assert.equal(page.ActiveRunStatus, 'idle');
+  assert.equal(Object.hasOwn(page, 'ActiveInvocationId'), false);
+  api.services.sessionController.state = async () => ({ running: false, active: true, pendingInput: [],
+    queue: [{ content: 'unattributed queued input' }] });
+  page = await project();
+  assert.equal(page.ActiveRunStatus, 'unknown');
+  assert.doesNotMatch(JSON.stringify(page), /unattributed queued input/);
+  api.services.sessionController.state = async () => ({ running: true, active: true, pendingInput: [], queue: [] });
+  assert.equal((await project()).ActiveRunStatus, 'unknown', 'unattributed native execution has no public InvocationId');
+
+  const response = await api.action('RunAgent', {
+    ...session, InvocationId: 'platform-invocation', ResponsesInput: 'pending', Stream: true,
+  });
+  t.after(() => response.body.cancel().catch(() => {}));
+  assert.equal(response.status, 200);
+  const iterator = readSse(response.body)[Symbol.asyncIterator]();
+  assert.equal((await iterator.next()).value.type, 'response.created');
+  page = await project();
+  assert.equal(page.ActiveRunStatus, 'running');
+  assert.equal(page.ActiveInvocationId, 'platform-invocation');
+  assert.deepEqual(page.PendingInteractions, []);
+  const details = (await (await api.action('GetSession', session)).json()).Data.Session;
+  assert.equal(details.ActiveInvocationId, 'platform-invocation');
+  assert.equal(details.ActiveRunStatus, 'running');
+  assert.equal((await api.action('ListSessionEvents', session, 'bob')).status, 404);
+  assert.equal((await api.action('GetSession', session, 'bob')).status, 404);
+
+  assert.equal((await api.action('CancelRun', { ...session, InvocationId: 'platform-invocation' })).status, 200);
+  for await (const _ of { [Symbol.asyncIterator]: () => iterator }) { /* let native cancellation settle */ }
+  api.services.sessionController.state = async () => ({ running: false, active: true, pendingInput: [], queue: [] });
+  page = await project();
+  assert.equal(page.ActiveRunStatus, 'idle');
+  assert.equal(Object.hasOwn(page, 'ActiveInvocationId'), false);
 });
 
 test('CancelRun validates the subject and invocation, and waits for native durability before its stream terminal', async t => {

@@ -106,6 +106,28 @@ function harness(initialAgent, agentWorkbench, extraProps, extraRemote) {
   return { settle, nodes, text, button, selector, calls, find, changeView: value => nodes().find(node => node.type === 'nav' && node.props.ariaLabel === 'Agent 视角').props.onChange(value), changeTab: value => find('tabs').props.onChange(value) };
 }
 
+test('an available native DSH cloud target opens its own remote session view', async () => {
+  const base = cloud(targetA);
+  const managed = { ...base, source: 'agentengine-managed-runtime', managedRuntime: true,
+    spec: { runtime: { type: 'dsh-native' } } };
+  const opened = [];
+  const show = async (cloudAgent, detail = {}) => {
+    const ui = harness(cloudAgent, async () => ({ cloudAgent, cloudStatus: 'available', deployments: [], ...detail }),
+      { onOpenCloudSession: agent => opened.push(agent) });
+    await ui.settle();
+    return ui.button('云端会话');
+  };
+
+  (await show(managed)).props.onClick();
+  assert.deepEqual(opened, [{ id: targetA.cloudAgentId, name: base.metadata.name }]);
+  assert.equal(await show({ ...managed, deployment: { available: false } }), undefined);
+  assert.equal(await show({ ...managed, spec: base.spec }), undefined);
+  assert.equal(await show({ ...managed, source: 'studio-deployment' }), undefined);
+  assert.equal(await show(managed, { stale: true }), undefined);
+  assert.equal(await show(managed, { selectedDeploymentId: targetA.id,
+    deployments: [{ ...targetA, deploymentType: 'ManagedRuntime' }] }), undefined);
+});
+
 test('workbench binds publication of a restored draft to its verified remote ID without a local receipt', async () => {
   const cloudAgent = { ...cloud(targetA), managedRuntime: true };
   const restoreSource = { kind: 'cloud-declaration', cloudAgentId: targetA.cloudAgentId, cloudVersionId: 'v-observed' };

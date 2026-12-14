@@ -58,7 +58,11 @@ try {
   await continueButton.waitFor({ state: 'visible', timeout: 20000 });
   await continueButton.click();
   phase = 'native-first-run-credential-guide';
+  // With the account bundle, the sign-in chooser opens before the key editor.
+  const addKey = page.getByRole('button', { name: 'Add API Key', exact: true });
   const configureLater = page.getByRole('button', { name: 'Configure later', exact: true });
+  await addKey.or(configureLater).first().waitFor({ state: 'visible', timeout: 20000 });
+  if (await addKey.isVisible()) await addKey.click();
   await configureLater.waitFor({ state: 'visible', timeout: 20000 });
   await configureLater.click();
   await configureLater.waitFor({ state: 'hidden' });

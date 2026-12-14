@@ -96,8 +96,16 @@ export function modelLabel(h, Tag, card, model, placement, anchor) {
       ...(performance ? { flexDirection: 'column', alignItems: 'flex-start', gap: '3px' } : {}) } }, nameRow, performance);
 }
 
-export function installModelLabel(ctx, { React, ReactDOM, Tag, hostRemote, window }) {
-  if (!ctx.slots?.inject || typeof hostRemote?.modelCards !== 'function') return;
+export function installModelLabel(ctx, { React, ReactDOM, Tag, hostRemote, window, pairedMobileView }) {
+  if (!ctx.slots?.inject) return;
+  const name = 'conversation.input.model.label';
+  const register = render => ctx.slots.inject(name, () => ctx.slots.register({ name }, render));
+  if (pairedMobileView) {
+    // DSH already supplies the paired device's choices. The desktop card catalog is owner-only.
+    register(({ model, placement }) => modelLabel(React.createElement, Tag, null, model, placement));
+    return;
+  }
+  if (typeof hostRemote?.modelCards !== 'function') return;
   const index = createModelCardIndex(() => hostRemote.modelCards());
   function ModelLabel({ provider, model, placement }) {
     const h = React.createElement;
@@ -216,7 +224,5 @@ export function installModelLabel(ctx, { React, ReactDOM, Tag, hostRemote, windo
       window.removeEventListener('agentkit-studio:connection-reset', invalidate);
     };
   }, 'agentkit-studio:model-cards');
-  ctx.slots.inject('conversation.input.model.label', () => ctx.slots.register(
-    { name: 'conversation.input.model.label' }, ModelLabel,
-  ));
+  register(ModelLabel);
 }

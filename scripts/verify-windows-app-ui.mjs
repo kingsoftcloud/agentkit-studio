@@ -11,7 +11,7 @@ import YAML from 'yaml';
 import { verifyDesktopModuleGraph } from './desktop-module-graph.mjs';
 import { verifyWindowsCoexistence } from './verify-windows-coexistence.mjs';
 import { verifyOfficialDshCoexistence } from './verify-windows-official-dsh.mjs';
-import { verifyStudioOnboarding } from './verify-studio-onboarding-ui.mjs';
+import { verifyDesktopRemoteSettings, verifyStudioOnboarding } from './verify-studio-onboarding-ui.mjs';
 import { verifyDesktopTemplateId } from './verify-desktop-template-id.mjs';
 import { verifyDesktopUpgradedPreset } from './verify-desktop-upgraded-preset.mjs';
 
@@ -62,6 +62,7 @@ try {
   // Windows exposes both the brand row and the separate new-session button.
   await expect(page.getByRole('button',{name:/^(新会话|新建会话|New session|New chat)$/}).first()).toBeVisible({timeout:120000});
   await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
+  Object.assign(onboardingProof, await verifyDesktopRemoteSettings(page, join(evidence, 'windows-remote.png')));
   await page.getByRole('button',{name:'AgentKit Studio',exact:true}).click();
   await expect(page.getByText(expectedVersion,{exact:true}).first()).toBeVisible({timeout:30000});
   await page.screenshot({path:join(evidence,'windows-version-settings.png'),fullPage:true});

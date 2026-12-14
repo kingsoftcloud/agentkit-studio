@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util';
 import { NativeKernel, MemoryRunStore, canonical, configure, emptyUsage } from '@kingsoftcloud/agentkit-harness-core';
 import { nativeDshBuiltinOutput, renderNativeDshBuiltinOutput } from '../src/providers/native-output.mjs';
 import { projectNativeDshContent } from '../src/providers/native-input.mjs';
+import { gatewayHistory } from '../src/providers/dsh-messages.mjs';
 
 const { values } = parseArgs({ options: { source: { type: 'string' } } });
 assert.ok(values.source, 'Use --source <built maintained DSH checkout>');
@@ -34,6 +35,8 @@ try {
   const projected = await projectNativeDshContent(blocks, { attachments: reopened });
   assert.equal(projected.media.length, 1);
   assert.deepEqual(Buffer.from(projected.media[0].image_url.url.split(',')[1], 'base64'), bytes);
+  const history = await gatewayHistory([{ role: 'user', content: [blocks[1]] }], { attachments: reopened });
+  assert.deepEqual(history, [{ role: 'user', content: projected.media }]);
   const redacted = await projectNativeDshContent(blocks.filter(block => block.type === 'text'), { attachments: reopened });
   assert.equal(redacted.media, undefined);
   await assert.rejects(nativeDshBuiltinOutput({ ...outcome, context: { media: [outcome.context.media[0],

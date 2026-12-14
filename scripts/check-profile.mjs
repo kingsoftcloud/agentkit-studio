@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { delimiter, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { dshPin } from './dsh-pin.mjs';
@@ -11,6 +11,27 @@ const EXPECTED_DSH = dshPin.version;
 function readJson(path, label) {
   if (!existsSync(path)) throw new Error(`${label} is missing: ${path}`);
   return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+// Source installs run pnpm in the Profile, outside both pinned workspaces.
+// Existing stores cannot be relinked across pnpm majors by `pnpm add`.
+export async function profileInstallPath(profileDir, hostDir, path = process.env.PATH) {
+  const modules = resolve(profileDir, 'node_modules/.modules.yaml');
+  if (!existsSync(modules)) return path;
+  // The development doctor also imports this file before dependencies exist.
+  const { parse } = await import('yaml');
+  const installed = parse(readFileSync(modules, 'utf8'))?.packageManager;
+  const major = /^pnpm@(\d+)\.\d+\.\d+$/.exec(installed)?.[1];
+  if (!major) return path;
+  const hostBin = resolve(hostDir, 'node_modules/.bin');
+  const hostManifest = resolve(hostDir, 'node_modules/pnpm/package.json');
+  if (!existsSync(resolve(hostBin, 'pnpm')) || !existsSync(hostManifest)) return path;
+  const host = readJson(hostManifest, 'Host pnpm');
+  if (host.name !== 'pnpm' || host.version?.split('.')[0] !== major) return path;
+  const caller = execFileSync('pnpm', ['--version'], {
+    cwd: profileDir, env: { ...process.env, PATH: path }, encoding: 'utf8',
+  }).trim();
+  return caller.split('.')[0] === major ? path : hostBin + delimiter + path;
 }
 
 export function checkInstalledProfile(profileDir, expectedVersion, archive) {
@@ -60,7 +81,11 @@ export function checkInstalledProfile(profileDir, expectedVersion, archive) {
   return { profile: profile.name, version: packageJson.version, dependency };
 }
 
-function main() {
+async function main() {
+  if (process.argv[2] === '--install-path') {
+    process.stdout.write(await profileInstallPath(process.argv[3], process.argv[4]));
+    return;
+  }
   const profileDir = process.argv[2];
   const expectedVersion = process.argv[3];
   if (!profileDir || !expectedVersion) {
@@ -71,4 +96,4 @@ function main() {
   console.log(`profile integrity: ${result.profile} loads ${PLUGIN_PACKAGE}@${result.version} (${result.dependency})`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

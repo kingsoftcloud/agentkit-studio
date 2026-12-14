@@ -117,6 +117,44 @@ test('a local draft follows a catalog model selected on its bound gateway; froze
   assert.equal(requests.length, 1);
 });
 
+test('a draft can explicitly select a remaining bound route without substituting an unavailable one', async () => {
+  const requests = [], lookups = [];
+  const record = { metadata: { id: 'draft', local: true },
+    spec: { bindings: { modelProfileId: 'removed', modelProfileIds: ['removed', 'kept'] } } };
+  let code = 'MODEL_NOT_FOUND';
+  const handler = createLocalConversationHandler({
+    agentStore: async () => ({ getRevision: async () => record }), buildStore: { resolve: async () => record },
+    modelService: {
+      profile: async id => {
+        if (id !== 'kept') throw Object.assign(new Error('missing'), { code });
+        return { id, connectionId: id, modelName: 'primary', baseUrl: 'https://kept.test/v1', apiKey: 'test' };
+      },
+      catalog: async id => { lookups.push(id); return { items: [{ id: 'alternate' }] }; },
+    },
+    fetchImpl: async (url, init) => {
+      requests.push([new URL(url).hostname, JSON.parse(init.body).model]);
+      return new Response('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    },
+  });
+  const selection = { provider: 'agentkit-studio-kept', model: 'primary' };
+  async function check(changes = {}, options) {
+    const body = { agentId: 'draft', agentRevision: 2, nativeTools: true, modelSelection: selection, input: 'hello', ...changes };
+    const response = responseSink();
+    await handler(Readable.from([JSON.stringify(body)]), response, options);
+    return response.status;
+  }
+  assert.equal(await check(), 200);
+  assert.equal(await check({ modelSelection: { ...selection, model: 'alternate' } }), 200);
+  assert.equal(await check({ modelSelection: undefined }), 409);
+  assert.equal(await check({ modelSelection: { ...selection, provider: 'agentkit-studio-other' } }), 409);
+  assert.equal(await check({ buildId: 'build_11111111111111111111' }), 409);
+  assert.equal(await check({}, { runtimeRecord: record }), 409);
+  code = 'MODEL_CREDENTIAL_MISSING';
+  assert.equal(await check(), 409);
+  assert.deepEqual(lookups, ['kept']);
+  assert.deepEqual(requests, [['kept.test', 'primary'], ['kept.test', 'alternate']]);
+});
+
 test('native model selection reaches the actual frozen gateway and rejects an unbound route', async () => {
   const profiles = [
     { id: 'first', provider: 'openai-compatible', modelName: 'model-a', baseUrl: 'http://first.test/v1', apiKey: 'key-a' },

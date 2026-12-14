@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkPatchManifest, validatePatchManifest } from '../scripts/check-patch-manifest.mjs';
 import { packageDesktop } from '../scripts/package-desktop.mjs';
+import { dshPin } from '../scripts/dsh-pin.mjs';
 
-const directory = new URL('../patches/dsh-v0.2.2-rc.1/', import.meta.url);
+const directory = new URL(`../${dshPin.patchDirectory}/`, import.meta.url);
 async function inputs() {
   const manifest = JSON.parse(await readFile(new URL('manifest.json', directory), 'utf8'));
   const files = new Map(await Promise.all((await readdir(directory)).filter(name => name.endsWith('.patch')).map(async name => [name, await readFile(new URL(name, directory))])));
@@ -16,17 +17,29 @@ async function inputs() {
 const invalid = error => error.code === 'PATCH_MANIFEST_INVALID';
 
 test('all shipped patches have exact content, paths, ordered dependencies and verification ownership', async () => {
-  const { report } = await checkPatchManifest(fileURLToPath(directory));
-  assert.equal(report.patches, 72);
-  assert.equal(report.paths, 385);
+  const { manifest, report } = await checkPatchManifest(fileURLToPath(directory));
+  const modified = new Set(manifest.patches.flatMap(patch => patch.affectedFiles));
+  assert.equal(report.patches, manifest.patches.length);
+  assert.equal(report.paths, modified.size);
+  for (const path of modified) {
+    if (/\.spec\.[cm]?[jt]sx?$/.test(path)) assert.ok(report.hostTests.includes(path), path);
+  }
+  assert.ok(report.hostTests.includes('packages/experimental/app-cast/tests/helper.host.spec.ts'));
   assert.ok(report.hostTests.includes('packages/boot/app-boot/tests/profile-resolution.spec.ts'));
   assert.ok(report.hostTests.includes('apps/desktop/tests/preload-app.spec.ts'));
   assert.ok(report.hostTests.includes('packages/boot/app-boot/tests/profile.spec.ts'));
   assert.ok(report.hostTests.includes('apps/desktop/tests/local-macos-package.spec.ts'));
   assert.ok(report.hostTests.includes('apps/desktop/tests/product-branding.spec.ts'));
   assert.ok(report.hostTests.includes('packages/context/agent-instructions/tests/agent-instructions.spec.ts'));
+  assert.ok(report.hostTests.includes('packages/workflow/workflow-ptc/tests/source-runtime.compat.spec.ts'));
+  assert.ok(report.hostTests.includes('packages/util/values/tests/raw-number.spec.ts'));
+  assert.ok(report.hostTests.includes('apps/desktop/tests/studio-telemetry.spec.ts'));
   assert.ok(report.hostTests.includes('packages/client/ui-workspace/tests/apply.client.spec.ts'));
-  assert.ok(report.hostTests.includes('apps/desktop/tests/bundled-plugin-alignment.spec.ts'));
+  assert.ok(report.hostTests.includes('apps/desktop/tests/project-manager.spec.ts'));
+  assert.ok(report.hostTests.includes('apps/desktop/tests/plugin-alignment-log.spec.ts'));
+  assert.ok(report.hostTests.includes('packages/core/session-store/tests/session.spec.ts'));
+  assert.ok(report.hostTests.includes('packages/api/settings-controller/tests/models.host.spec.ts'));
+  assert.ok(report.hostTests.includes('packages/core/tools/tests/caller-options.spec.ts'));
   assert.ok(report.hostTests.includes('packages/boot/plugin-manager/tests/desktop-package-recovery.spec.ts'));
   assert.ok(report.hostTests.includes('packages/client/ui-chat/tests/chat-view.client.spec.tsx'));
   assert.ok(report.hostTests.includes('packages/client/ui-sidebar-browser/tests/browser-body.client.spec.tsx'));
@@ -40,6 +53,51 @@ test('all shipped patches have exact content, paths, ordered dependencies and ve
   assert.ok(report.hostTests.includes('packages/client/ui-approval/tests/ui-approval.client.spec.tsx'));
   assert.ok(report.hostTests.includes('packages/llm/token-meter/tests/token-usage-projection.spec.ts'));
   assert.deepEqual(report.nativeTests, ['native/system/test/flock.test.js']);
+});
+
+test('generated catalogs have one final owner after their source changes', async () => {
+  const { manifest: { patches } } = await inputs();
+  const projection = patches.find(patch => patch.id === '108');
+  assert.equal(projection.category, 'generated-docs');
+  for (const producer of ['026', '079', '080', '085', '091', '105']) {
+    assert.ok(projection.dependsOn.includes(producer), producer);
+  }
+  for (const path of [
+    'packages/extensions/cordis-host-runner/src/api-catalog.ts',
+    'packages/extensions/cordis-client-runner/src/client/slot-catalog.ts',
+    'docs/persistence-schema.json',
+  ]) {
+    const owners = patches.filter(patch => patch.affectedFiles.includes(path));
+    assert.deepEqual(owners.map(owner => owner.id), [projection.id], path);
+  }
+  assert.ok(projection.affectedFiles.every(path => path.startsWith('docs/') || path.endsWith('-catalog.ts')));
+});
+
+test('native sidebar selection stays upstream and its lifecycle is covered by the global panel gates', async () => {
+  const { manifest } = await inputs();
+  const { patches, retired } = manifest;
+  const sidebar = 'packages/client/ui-sidebar/';
+  assert.ok(retired.some(entry => entry.id === '004' && entry.equivalence?.baseCommit === manifest.baseCommit));
+  assert.ok(!patches.some(entry => entry.affectedFiles.includes(sidebar + 'src/client/SidebarRoot.tsx')));
+  const tests = patches.find(entry => entry.id === '085').verification.hostTests;
+  for (const file of ['panel-list', 'sidebar-root']) {
+    assert.ok(tests.includes(sidebar + 'tests/' + file + '.client.spec.tsx'));
+  }
+});
+
+test('consolidation records identify live owners and retain their historical tree', async () => {
+  const { manifest, files } = await inputs();
+  const moved = manifest.retired.filter(entry => entry.equivalence?.replacements);
+  assert.equal(moved.length, 26);
+  const record = moved[0].equivalence;
+  const owners = record.replacements;
+  for (const invalidOwners of [[], [moved[0].id], ['999'], [...owners, ...owners]]) {
+    record.replacements = invalidOwners;
+    assert.throws(() => validatePatchManifest(manifest, files), /invalid consolidated patch references/);
+  }
+  record.replacements = owners;
+  record.patchedTree = 'unknown';
+  assert.throws(() => validatePatchManifest(manifest, files), /invalid consolidated patch references/);
 });
 
 test('unregistered patch files and modified content cannot enter a build', async () => {

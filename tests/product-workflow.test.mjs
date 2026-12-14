@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parse } from 'yaml';
-import { resolveProductInputs, resolveWorkflowProductOutputs, resolveWorkflowSourceOutputs } from '../scripts/product-config.mjs';
+import { resolveProductInputs, resolveWorkflowDshOutputs, resolveWorkflowProductOutputs, resolveWorkflowSourceOutputs } from '../scripts/product-config.mjs';
 
 test('empty workflow fields resolve from the product definition and explicit release fields override them', () => {
   const defaults = resolveWorkflowProductOutputs({ buildVersion: '', updateOrigin: '', storageOrigin: '', channel: '' });
@@ -60,6 +60,28 @@ test('historical signed sources keep their frozen identity and require explicit 
   assert.throws(() => resolveWorkflowSourceOutputs(directory, inputs), /supported/);
 });
 
+test('desktop workflows read the DSH version, commit and patches from the selected Studio source', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'studio-workflow-dsh-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const ref = 'dsh-v0.2.4-rc.1', version = '0.2.4-rc.1', commit = 'b'.repeat(40);
+  const patchDirectory = `patches/${ref}`;
+  writeFileSync(join(directory, 'studio.plugin.json'), JSON.stringify({ requiredDsh: version }));
+  const pin = { schemaVersion: 1, version, ref, commit, baseCommit: commit, patchDirectory };
+  writeFileSync(join(directory, 'dsh-pin.json'), JSON.stringify(pin));
+  const outputs = { dsh_ref: ref, dsh_commit: commit, dsh_version: version, dsh_patches: patchDirectory };
+  assert.deepEqual(resolveWorkflowDshOutputs(directory), outputs);
+  assert.deepEqual(resolveWorkflowDshOutputs(directory, { expectedRef: commit, expectedCommit: commit }), outputs);
+  assert.throws(() => resolveWorkflowDshOutputs(directory, { expectedRef: 'dsh-v0.2.2-rc.1' }), /disagrees/);
+  assert.throws(() => resolveWorkflowDshOutputs(directory, { expectedCommit: 'a'.repeat(40) }), /disagrees/);
+  writeFileSync(join(directory, 'dsh-pin.json'), JSON.stringify({ ...pin, patchDirectory: '../wrong-patches' }));
+  assert.throws(() => resolveWorkflowDshOutputs(directory), /invalid DSH pin/);
+  rmSync(join(directory, 'dsh-pin.json'));
+  assert.throws(() => resolveWorkflowDshOutputs(directory), /ENOENT/);
+  assert.deepEqual(resolveWorkflowDshOutputs(directory, { reuseCandidate: true }), {});
+  assert.deepEqual(resolveWorkflowDshOutputs(directory, { expectedRef: ref, expectedCommit: commit, reuseCandidate: true }),
+    { dsh_ref: ref, dsh_commit: commit });
+});
+
 test('workflow output CLI emits only normalized public values and its consumers declare the gate dependency', () => {
   const output = execFileSync(process.execPath, ['scripts/product-config.mjs', 'github-outputs'], { encoding: 'utf8', env: { ...process.env,
     STUDIO_PRODUCT_BUILD_VERSION: '0.2.0-rc.2.20261015.3', STUDIO_PRODUCT_CHANNEL: 'nightly',
@@ -100,6 +122,26 @@ test('release workflow separates the candidate builds from hosted publication', 
   assert.match(workflow.jobs['qualify-installed-update'].if, /needs\.macos-arm64\.result == 'skipped' && inputs\.candidate_run_id != ''/);
 });
 
+test('desktop qualification and signing use the DSH inputs accepted for the immutable Studio source', () => {
+  const workflow = parse(readFileSync('.github/workflows/release-desktop.yml', 'utf8'));
+  const { steps, outputs } = workflow.jobs['source-gate'];
+  const pin = steps.find(step => step.id === 'product');
+  assert.match(pin.run, /github-dsh-outputs/);
+  const dshOutput = name => '${{ needs.source-gate.outputs.' + name + ' }}';
+  for (const name of ['dsh_ref', 'dsh_commit', 'dsh_version', 'dsh_patches']) {
+    assert.equal(outputs[name], '${{ steps.product.outputs.' + name + ' }}');
+  }
+  const macos = workflow.jobs['macos-arm64'].steps;
+  assert.equal(macos.find(step => step.name === 'Checkout pinned DSH').with.ref, dshOutput('dsh_ref'));
+  const signed = macos.find(step => step.name === 'Build, sign and notarize Studio');
+  assert.equal(signed.env.DSH_COMMIT, dshOutput('dsh_commit'));
+  assert.equal(signed.env.DSH_VERSION, dshOutput('dsh_version'));
+  assert.ok(signed.env.PATCH_ROOT.endsWith(dshOutput('dsh_patches')));
+  const host = workflow.jobs['web-and-host'].steps;
+  assert.equal(host.find(step => step.name === 'Checkout pinned DSH').with.ref, dshOutput('dsh_ref'));
+  assert.equal(host.find(step => step.name === 'Build and verify the maintained Host').env.DSH_PATCHES, dshOutput('dsh_patches'));
+});
+
 test('candidate archive extraction expands the configured product name in Bash', { skip: process.platform === 'win32' && 'The owning macOS publication step runs Bash.' }, t => {
   const directory = mkdtempSync(join(tmpdir(), 'studio-workflow-archive-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -125,8 +167,12 @@ test('Windows normalizes source-owned product inputs before signing and propagat
   assert.ok(normalizer >= 0 && normalizer < steps.findIndex(step => step.id === 'certum'));
   const resolver = steps.find(step => step.with?.path === '.product-tools');
   assert.equal(resolver.with.ref, '${{ github.workflow_sha }}');
+  const dsh = steps.find(step => step.with?.path === 'dsh-source');
+  assert.equal(dsh.with.ref, '${{ steps.product.outputs.dsh_ref }}');
+  assert.ok(normalizer < steps.indexOf(dsh));
   const packaging = steps.find(step => step.name === 'Package the official DSH Windows target');
-  for (const [name, output] of Object.entries({ BUILD_VERSION: 'build_version', DSH_CLIENT_TITLE: 'name', DSH_DESKTOP_PLUGIN_ROOTS: 'plugin_roots', DSH_DESKTOP_PLUGIN_BUNDLES: 'plugin_bundles', STUDIO_PRODUCT_ICON: 'windows_icon', STUDIO_PRODUCT_TRAY_ICON: 'windows_tray_icon' })) {
+  for (const [name, output] of Object.entries({ BUILD_VERSION: 'build_version', DSH_COMMIT: 'dsh_commit', DSH_VERSION: 'dsh_version', DSH_PATCHES: 'dsh_patches',
+    DSH_CLIENT_TITLE: 'name', DSH_DESKTOP_PLUGIN_ROOTS: 'plugin_roots', DSH_DESKTOP_PLUGIN_BUNDLES: 'plugin_bundles', STUDIO_PRODUCT_ICON: 'windows_icon', STUDIO_PRODUCT_TRAY_ICON: 'windows_tray_icon' })) {
     assert.equal(packaging.env[name], '${{ steps.product.outputs.' + output + ' }}');
   }
   const signing = steps.find(step => step.name === 'Configure verified certificate-store signing');

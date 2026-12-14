@@ -11,7 +11,7 @@ is copy-pasteable; the targets and defaults come from `Makefile`, `package.json`
 
 | Dependency | Version | Source of truth |
 | --- | --- | --- |
-| Node.js | 24.22.1 (security baseline: 22.23.4+ / 24.22.1+ / 26.12.1+) | `.node-version`, `scripts/node-version.mjs` |
+| Node.js | 24.22.3 (DSH range: `^24.22.3 \|\| >=26.13.1`; Node 22 and 25 are unsupported) | `.node-version`, `scripts/node-version.mjs` |
 | pnpm | 10.33.2 | `packageManager` in `package.json` |
 | Git, Make, C toolchain | Any recent version | `make setup` compiles DSH native modules |
 | Node development headers | `include/node/node_api.h` must exist | `scripts/development-doctor.mjs` |
@@ -105,14 +105,15 @@ make dev DSH_ROOT=../deepseek-harness
 | Desktop | `make desktop-dev` | Build Electron inputs and start the dev runtime |
 | Environment | `make doctor` | Read-only diagnostics; resets nothing |
 
-`dist/` is generated. Git ignores it, but the `files` allowlist in `package.json` ships it — do not
-hand-edit it and do not commit it.
+Build scripts generate `dist/`. Leave it out of Git and edit the sources. The plugin packages
+the browser and MCP clients from this directory. Run `pnpm build:mobile-remote` to build the
+standalone mobile site and deploy the contents of `dist/mobile-remote/` separately.
 
 ## Common failures
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `Node.js … 低于安全基线` | Runtime predates the security baseline | Install 24.22.1 or newer per `.node-version` |
+| `Node.js … 不在 DSH 支持范围` | Runtime is outside the DSH support matrix | Use 24.22.3 per `.node-version`, or install 26.13.1 and newer; Node 22 and 25 are unsupported |
 | `Studio 需要 pnpm@10.33.2` | Corepack not enabled or wrong version | Run `corepack enable` and retry |
 | `DSH checkout 不是 … 基线` | Checkout `HEAD` differs from the pinned `commit` | Re-clone, or use a fresh `DSH_ROOT` |
 | `DSH 原生模块需要 Node 开发头文件` | Node installed without `include/node` | Use an official distribution or add the headers |

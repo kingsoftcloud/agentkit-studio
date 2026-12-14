@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dshPin, dshPatchRoot, dshPinBranchRef, repositoryRoot } from './dsh-pin.mjs';
+import { officialWindowsInstaller } from './windows-official-installer.mjs';
+import { macCuaProvider } from './desktop-cua-helper.mjs';
 
 const readJson = async path => JSON.parse(await readFile(join(repositoryRoot, path), 'utf8'));
 const readText = async path => readFile(join(repositoryRoot, path), 'utf8');
@@ -14,9 +16,11 @@ export async function checkDshPin() {
   for (const [name, value] of [['version', dshPin.version], ['commit', dshPin.commit], ['ref', dshPin.ref], ['baseCommit', dshPin.baseCommit], ['nodeRange', dshPin.nodeRange], ['patchDirectory', dshPin.patchDirectory], ['patchedTree', dshPin.patchedTree], ['patchedSourceSha256', dshPin.patchedSourceSha256], ['maintenanceSource', dshPin.maintenanceSource]]) {
     check(typeof value === 'string' && value.length > 0, `${name} is required`);
   }
+  officialWindowsInstaller(dshPin.version);
+  macCuaProvider(dshPin.version);
   check(/^[a-f0-9]{40}$/.test(dshPin.commit), 'commit must be a full Git SHA');
   check(/^[a-f0-9]{40}$/.test(dshPin.baseCommit), 'baseCommit must be a full Git SHA');
-  check(dshPin.commit === dshPin.baseCommit, 'rc pin must start from its pinned tag commit');
+  check(dshPin.commit === dshPin.baseCommit, 'pin must start from its pinned tag commit');
   check(/^[a-f0-9]{40}$/.test(dshPin.patchedTree), 'patchedTree must be a Git tree SHA');
   check(/^[a-f0-9]{64}$/.test(dshPin.patchedSourceSha256), 'patchedSourceSha256 must be SHA-256');
   check(dshPatchRoot === join(repositoryRoot, dshPin.patchDirectory), 'patchDirectory must stay repository-relative');
@@ -29,7 +33,11 @@ export async function checkDshPin() {
   check(Array.isArray(pkg.files) && pkg.files.includes('dsh-pin.json'), 'package.files must ship dsh-pin.json for runtime metadata');
   exact(pkg.engines?.dsh, dshPin.version, 'package.engines.dsh');
   exact(pkg.engines?.node, dshPin.nodeRange, 'package.engines.node');
-  exact(pkg.dependencies?.['@deepseek-ai/dsh-experimental-agent-team'], dshPin.version, 'agent-team dependency');
+  exact(pkg.dependencies?.['@deepseek-ai/dsh-agent-team'], dshPin.version, 'agent-team dependency');
+  for (const name of ['@deepseek-ai/dsh-api-gateway', '@deepseek-ai/dsh-util-values']) {
+    exact(pkg.devDependencies?.[name], dshPin.version, `${name} development dependency`);
+    check(lockfile.includes(`${name}@${dshPin.version}`), `pnpm lockfile has no pinned ${name} package`);
+  }
   exact(plugin.requiredDsh, dshPin.version, 'studio.plugin.requiredDsh');
   exact(plugin.requiredHostApi, `dsh-native/${dshPin.version}`, 'studio.plugin.requiredHostApi');
   exact(plugin.requiredHostContract, dshPin.hostContract, 'studio.plugin.requiredHostContract');
@@ -57,7 +65,7 @@ export async function checkDshPin() {
   check(adapter.includes('export const DSH_VERSION = dshPin.version'), 'session adapter DSH_VERSION is not sourced from dshPin');
   check(adapter.includes('export const DSH_COMMIT = dshPin.commit'), 'session adapter DSH_COMMIT is not sourced from dshPin');
   check(lockfile.includes(`specifier: ${dshPin.version}`), 'pnpm lockfile has no pinned DSH specifier');
-  check(lockfile.includes(`@deepseek-ai/dsh-experimental-agent-team@${dshPin.version}`), 'pnpm lockfile has no pinned agent-team package');
+  check(lockfile.includes(`@deepseek-ai/dsh-agent-team@${dshPin.version}`), 'pnpm lockfile has no pinned agent-team package');
   // The published landing page is the first place a visitor sees the baseline, so
   // it must render the pin rather than a hand-copied string that drifts.
   check(landing.includes('{{DSH_VERSION}}'), 'docs-site/landing/index.html must render the DSH baseline from {{DSH_VERSION}}');

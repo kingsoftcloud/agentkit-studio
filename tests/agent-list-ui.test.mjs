@@ -81,6 +81,38 @@ test('workspace returns to the same Agent and delivers only the confirmed edit i
   assert.equal(workbench().refreshKey, 2);
 });
 
+test('the Agent workspace returns to the same workbench after opening its cloud session', async () => {
+  const ui = harness(async () => result([cloudOnly]), {}, 'AgentWorkspace');
+  await ui.settle();
+  ui.nodes().find(node => typeof node.props.onOpen === 'function').props.onOpen(cloud);
+  await ui.settle();
+
+  const target = { id: cloud.metadata.id, name: cloud.metadata.name };
+  ui.nodes().find(node => node.props.onOpenCloudSession).props.onOpenCloudSession(target);
+  await ui.settle();
+  const session = ui.nodes().find(node => node.props.agent === target);
+  assert.equal(ui.nodes()[0].props['data-agent-workspace-view'], 'cloud-session');
+  session.props.onBack();
+  await ui.settle();
+  assert.equal(ui.nodes()[0].props['data-agent-workspace-view'], 'detail');
+  assert.equal(ui.nodes().find(node => node.props.onOpenCloudSession).props.initialAgent, cloud);
+});
+
+test('the directory opens only the configured native DEV session from the toolbar', async () => {
+  const target = { id: cloud.metadata.id, sessionId: 'session-dev' };
+  const opened = [];
+  const show = async value => {
+    const ui = harness(async () => result([]), { onOpenNativeDsh: item => opened.push(item) }, 'AgentsPage',
+      { remote: { nativeDshTarget: async () => ({ target: value }) } });
+    await ui.settle();
+    return ui.button('打开 DEV 原生 DSH 会话');
+  };
+  assert.equal(await show(null), undefined);
+  assert.equal(await show({ id: target.id }), undefined);
+  (await show(target)).props.onClick();
+  assert.deepEqual(opened, [target]);
+});
+
 test('the Agent directory opens the representative row and keeps its identity text-only', async () => {
   const opened = [];
   const ui = harness(async () => result([linked, cloudOnly]), { onOpen: item => opened.push(item) });

@@ -53,7 +53,7 @@ export function mountRouteMindModels(ctx, { active, gateway, credentials }) {
   ctx.on('plugin-manager/changed', sync);
   ctx.on('app-boot/config-reload', sync);
   ctx.effect(() => {
-    void Promise.resolve(ctx.root?.loader?.await()).then(sync).catch(() => {});
+    void Promise.resolve(ctx.loader.await()).then(sync).catch(() => {});
     return () => { closed = true; };
   }, 'agentkit-studio: RouteMind model directory');
   ctx.on('llm/stream', async function* (request, next) {

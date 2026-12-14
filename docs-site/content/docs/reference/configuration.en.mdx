@@ -43,8 +43,8 @@ Product identity and packaging input. `copy` is the only optional section and co
 | --- | --- | --- |
 | `id` | `agentkit-studio` | Plugin identifier |
 | `version` | `0.0.34` | Follows `package.json#version` |
-| `requiredHostApi` | `dsh-native/0.2.2-rc.1` | Required Host API version |
-| `requiredDsh` | `0.2.2-rc.1` | Required DSH version |
+| `requiredHostApi` | `dsh-native/0.3.0-rc.1` | Required Host API version |
+| `requiredDsh` | `0.3.0-rc.1` | Required DSH version |
 | `requiredHostContract` | `1` | Host contract number |
 | `capabilities` | `studio.agent.catalog` · `studio.runtime.capabilities` · `studio.session.adapter` · `studio.workspace.dock` | Declared capabilities |
 | `contributes` | `route` · `resource` · `command` | Contribution kinds |
@@ -57,35 +57,36 @@ The DSH base pin. Raw commit SHAs and digests are internal, so this page shows p
 | --- | --- | --- |
 | `schemaVersion` | `1` | Pin file schema |
 | `repository` | `[dsh-repository]` | DSH upstream repository (redacted here) |
-| `version` | `0.2.2-rc.1` | Pinned DSH version |
-| `ref` | `dsh-v0.2.2-rc.1` | Pinned tag |
+| `version` | `0.3.0-rc.1` | Pinned DSH version |
+| `ref` | `dsh-v0.3.0-rc.1` | Pinned tag |
 | `commit` | `[commit-sha]` | Pinned commit; raw SHA is not shown here |
 | `baseCommit` | `[commit-sha]` | Base commit |
 | `patchedTree` | `[commit-sha]` | Tree object after patching |
 | `hostContract` | `1` | Host contract number |
-| `nodeRange` | `>=24.9.0` | Minimum Node version |
-| `patchDirectory` | `patches/dsh-v0.2.2-rc.1` | Patch directory |
+| `nodeRange` | `^24.22.3 \|\| >=26.13.1` | Minimum Node version |
+| `patchDirectory` | `patches/dsh-v0.3.0-rc.1` | Patch directory |
 | `patchedSourceSha256` | `[sha256]` | Digest of the patched source |
-| `maintenanceSource` | `patches/dsh-v0.2.2-rc.1/source.json` | Maintenance manifest |
+| `maintenanceSource` | `patches/dsh-v0.3.0-rc.1/source.json` | Maintenance manifest |
 
 ## `cordis.patch.yml`
 
-12 named entries and 1 insert blocks. `disabled: true` turns an official module off; `false` keeps it.
+13 named entries and 1 insert blocks. `disabled: true` turns an official module off; `false` keeps it.
 
 | Entry | disabled | Package | config | Location |
 | --- | --- | --- | --- | --- |
 | `ui-settings-account` | `true` | — | — | `cordis.patch.yml:2` |
-| `ui-settings-models` | `false` | — | `credentialOnboarding=false` | `cordis.patch.yml:7` |
-| `llm-pi-ai` | — | `DeepSeek V4.1 Flash 1017` | `displayName=金山云模型服务` · `baseURL=https://kspmas.ksyun.com/v1` · `api=openai-completions` · `apiKeyEnv=AGENTKIT_KSYUN_MODEL_API_KEY` · `supportsDeveloperRole=false` · `contextWindow=1048576` · `maxTokens=393216` · `input=[text, image]` · `reasoningEfforts={ low: low, high: high, max: max }` · `defaultReasoningEffort=high` | `cordis.patch.yml:12` |
-| `ui-settings-general` | — | `@deepseek-ai/dsh-client-ui-settings-general` | `welcomeNoticeVersion=2026-09-28.1` | `cordis.patch.yml:32` |
-| `ui-sidebar-browser` | `false` | — | — | `cordis.patch.yml:39` |
-| `ui-brand-official` | `true` | — | — | `cordis.patch.yml:44` |
-| `time-context` | `false` | — | — | `cordis.patch.yml:47` |
-| `schedule` | `false` | — | — | `cordis.patch.yml:50` |
-| `ui-schedule` | `false` | — | — | `cordis.patch.yml:53` |
-| `ui-agent-preset` | `false` | — | — | `cordis.patch.yml:61` |
-| `agent-preset-registry` | — | — | `default=standard` | `cordis.patch.yml:66` |
-| `ui-model-selection` | `false` | — | — | `cordis.patch.yml:71` |
+| `ui-account-notifications` | `true` | — | — | `cordis.patch.yml:7` |
+| `ui-settings-models` | `false` | — | `credentialOnboarding=false` | `cordis.patch.yml:11` |
+| `llm-pi-ai` | — | `DeepSeek V4.1 Flash 1017` | `displayName=金山云模型服务` · `baseURL=https://kspmas.ksyun.com/v1` · `api=openai-completions` · `apiKeyEnv=AGENTKIT_KSYUN_MODEL_API_KEY` · `supportsDeveloperRole=false` · `contextWindow=1048576` · `maxTokens=393216` · `input=[text, image]` · `reasoningEfforts={ low: low, high: high, max: max }` · `defaultReasoningEffort=high` | `cordis.patch.yml:16` |
+| `ui-settings-general` | — | `@deepseek-ai/dsh-client-ui-settings-general` | `welcomeNoticeVersion=2026-09-28.1` | `cordis.patch.yml:36` |
+| `ui-sidebar-browser` | `false` | — | — | `cordis.patch.yml:43` |
+| `ui-brand-official` | `true` | — | — | `cordis.patch.yml:48` |
+| `time-context` | `false` | — | — | `cordis.patch.yml:51` |
+| `schedule` | `false` | — | — | `cordis.patch.yml:54` |
+| `ui-schedule` | `false` | — | — | `cordis.patch.yml:57` |
+| `ui-agent-preset` | `false` | — | — | `cordis.patch.yml:65` |
+| `agent-preset-registry` | — | — | `default=standard` | `cordis.patch.yml:70` |
+| `ui-model-selection` | `false` | — | — | `cordis.patch.yml:75` |
 
 ## Version and compatibility
 
@@ -94,7 +95,7 @@ The DSH base pin. Raw commit SHAs and digests are internal, so this page shows p
 | Product schema | `1` | A new required key is a breaking change |
 | Plugin version | `0.0.34` | Matches `package.json#version` |
 | Host contract | `1` | Must equal `dsh-pin.json#hostContract` |
-| DSH version | `0.2.2-rc.1` | Pinned, does not follow npm latest |
+| DSH version | `0.3.0-rc.1` | Pinned, does not follow npm latest |
 
 ## Developer entry points
 
