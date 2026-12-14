@@ -133,6 +133,31 @@ test('full source verification accepts the shallow upstream baseline used by Act
   assert.equal(git(output, 'status', '--porcelain'), '');
 });
 
+test('maintenance objects in the source cannot mask an incomplete bundle on re-export', async t => {
+  const input = await fixture(t);
+  await exportMaintenanceSource(input);
+  const descriptorPath = join(input.patches, 'source.json'), manifestPath = join(input.patches, 'manifest.json');
+  const descriptor = JSON.parse(await readFile(descriptorPath)), manifest = JSON.parse(await readFile(manifestPath));
+  const path = join(input.patches, descriptor.bundle.file);
+  // Keep the declared prerequisite but omit the first patch's objects, which
+  // exist in the maintainer checkout and are absent from a depth-one baseline.
+  const original = await readFile(path);
+  const partial = join(input.root, 'partial.bundle');
+  git(input.source, 'bundle', 'create', '--version=2', partial, branchRef, '^' + descriptor.commits[0].commit);
+  const bytes = await readFile(partial);
+  const incomplete = Buffer.concat([original.subarray(0, original.indexOf('\n\n')), bytes.subarray(bytes.indexOf('\n\n'))]);
+  await writeFile(path, incomplete);
+  descriptor.bundle.sha256 = digest(incomplete);
+  manifest.maintenanceSource.sha256 = digest(json(descriptor));
+  await writeFile(descriptorPath, json(descriptor)); await writeFile(manifestPath, json(manifest));
+  assert.equal((await checkMaintenanceSource({ patches: input.patches })).verified, true);
+  await assert.rejects(checkMaintenanceSource(input), { code: 'DSH_MAINTENANCE_SOURCE_INVALID' });
+  const repaired = await exportMaintenanceSource(input);
+  assert.equal(repaired.headCommit, input.head);
+  assert.notEqual(repaired.bundleSha256, descriptor.bundle.sha256);
+  assert.equal((await checkMaintenanceSource(input)).verified, true);
+});
+
 test('bundle corruption, mixed baseline and reordered commits fail admission', async t => {
   const input = await fixture(t); await exportMaintenanceSource(input);
   const descriptorPath = join(input.patches, 'source.json'), manifestPath = join(input.patches, 'manifest.json');

@@ -189,7 +189,7 @@ index e0c423aeb53f5bc2ccd0825626846f1020be3e62..64cd1651ee596c33173c21e174c931be
      const { ctx, models } = await boot()
      ctx.llm.registerAdapter(['plain'], new CatalogAdapter('Plain', [
 diff --git a/packages/client/ui-model-selection/src/client/ModelSelect.tsx b/packages/client/ui-model-selection/src/client/ModelSelect.tsx
-index 3cb84c2e132e9cd54cdf2b2451d24d1ca20c0bbe..4bad36c23abbab9ca21e801ec0ab8e7a3eed5575 100644
+index 3cb84c2e132e9cd54cdf2b2451d24d1ca20c0bbe..e27aba2e6f8fc609665fc0cfc966d073b1eba60a 100644
 --- a/packages/client/ui-model-selection/src/client/ModelSelect.tsx
 +++ b/packages/client/ui-model-selection/src/client/ModelSelect.tsx
 @@ -34,7 +34,7 @@ import {
@@ -201,7 +201,7 @@ index 3cb84c2e132e9cd54cdf2b2451d24d1ca20c0bbe..4bad36c23abbab9ca21e801ec0ab8e7a
  import {
    IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseFillRegular,
    IconDataOutlineRegular, IconWarningOutlineRegular, Input, StateDot, Tag, Toast,
-@@ -72,6 +72,43 @@ interface EffortChoice {
+@@ -72,6 +72,47 @@ interface EffortChoice {
    label: string
  }
  
@@ -213,12 +213,16 @@ index 3cb84c2e132e9cd54cdf2b2451d24d1ca20c0bbe..4bad36c23abbab9ca21e801ec0ab8e7a
 +      route: { id: string; name: string }
 +      direct: boolean
 +    }> }>()
-+  const hasOfficialDeepSeek = groups.some(group => group.id === 'deepseek-official'
++  // A native catalog keeps the account and API provider as separate choices.
++  const hasStudioRoutes = groups.some(group => group.id.startsWith('agentkit-studio-')
++    || group.models.some(model => model.presentationProvider !== undefined))
++  const combineDeepSeek = hasStudioRoutes && groups.some(group => group.id === 'deepseek-official'
 +    || group.models.some(model => model.presentationProvider?.id === 'deepseek-official'))
 +  for (const group of groups) {
 +    for (const model of group.models) {
 +      const provider = model.presentationProvider ?? (
-+        (group.id === 'deepseek-official' || group.id === 'deepseek-account' && hasOfficialDeepSeek) ? { id: 'deepseek-official', name: 'DeepSeek 官方' }
++        combineDeepSeek && (group.id === 'deepseek-official' || group.id === 'deepseek-account')
++          ? { id: 'deepseek-official', name: 'DeepSeek 官方' }
 +          : group.id === 'agentkit-studio-harness-service' || group.id === 'agentkit-studio-cloud'
 +            ? { id: 'unknown-upstream', name: '来源未标明' }
 +            : { id: group.id, name: group.name }
@@ -245,7 +249,7 @@ index 3cb84c2e132e9cd54cdf2b2451d24d1ca20c0bbe..4bad36c23abbab9ca21e801ec0ab8e7a
  /**
   * Render the composer model seat.
   * @param props - owner share (locked) + injected face (shared directory
-@@ -133,14 +170,17 @@ export function ModelSelect(
+@@ -133,14 +174,17 @@ export function ModelSelect(
        } satisfies ModelSelection,
      }))), [groups])
    const showSearch = choices.length > 4
@@ -266,7 +270,7 @@ index 3cb84c2e132e9cd54cdf2b2451d24d1ca20c0bbe..4bad36c23abbab9ca21e801ec0ab8e7a
    }))), [filteredGroups])
    const currentVisibleIndex = visibleModels.findIndex(model =>
      model.provider === state.current?.provider && model.model === state.current.model)
-@@ -148,7 +188,9 @@ export function ModelSelect(
+@@ -148,7 +192,9 @@ export function ModelSelect(
    const selectedIndex = state.current === null
      ? -1
      : choices.findIndex(c => c.selection.provider === state.current?.provider && c.selection.model === state.current.model)
@@ -277,7 +281,7 @@ index 3cb84c2e132e9cd54cdf2b2451d24d1ca20c0bbe..4bad36c23abbab9ca21e801ec0ab8e7a
    const reasoning = currentChoice?.model.reasoning
    const effectiveEffort = state.current?.reasoningEffort ?? reasoning?.defaultEffort
    const effortLabel = currentChoice === undefined
-@@ -640,7 +682,7 @@ export function ModelSelect(
+@@ -640,7 +686,7 @@ export function ModelSelect(
                      <MenuGroup key={group.id} label={group.provider.name}>
                        {group.models.map((model) => {
                          const index = modelIndex++
@@ -286,7 +290,7 @@ index 3cb84c2e132e9cd54cdf2b2451d24d1ca20c0bbe..4bad36c23abbab9ca21e801ec0ab8e7a
                          return (
                            <button
                              ref={itemRef()}
-@@ -661,13 +703,13 @@ export function ModelSelect(
+@@ -661,13 +707,13 @@ export function ModelSelect(
                              key={model.id}
                              title={model.name}
                              disabled={busy}
@@ -303,6 +307,82 @@ index 3cb84c2e132e9cd54cdf2b2451d24d1ca20c0bbe..4bad36c23abbab9ca21e801ec0ab8e7a
                                  ? <StateDot state="ongoing" />
                                  : selected ? <IconCheckOutlineRegular /> : null}
                              </span>
+diff --git a/packages/client/ui-model-selection/src/client/index.ts b/packages/client/ui-model-selection/src/client/index.ts
+index 3918baa7f4d7f41158f16f3f05f8ea1f8db58940..ec429edeccbf8732337cdc33ab521bccd529e71a 100644
+--- a/packages/client/ui-model-selection/src/client/index.ts
++++ b/packages/client/ui-model-selection/src/client/index.ts
+@@ -25,7 +25,7 @@ import { IconDataOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/cl
+ import { modelSelectable, type ModelDirectoryState } from './directory.ts'
+ import { ModelDirectoryResolver } from './service.ts'
+ import type { ModelSelectInjected } from './slots.ts'
+-import { ModelSelect } from './ModelSelect.tsx'
++import { ModelSelect, presentationGroups } from './ModelSelect.tsx'
+ import { en, ja, es, fr, de, ru, pt, zh, type ModelKey } from './locales.ts'
+ import { orderModelProviders } from './provider-order.ts'
+ 
+@@ -50,15 +50,15 @@ function rowId(providerId: string, modelId: string): string {
+ /** Flatten the directory into popup rows; failure rows are listed for visibility but never selectable. */
+ function optionsOf(directory: ModelDirectoryState, t: TranslateNS<'model'>): SelectOption[] {
+   const rows: SelectOption[] = []
+-  for (const group of orderModelProviders(directory.groups)) {
+-    const name = group.id === 'deepseek-account' ? t('provider.account') : group.name
++  for (const group of presentationGroups(orderModelProviders(directory.groups), directory.current)) {
++    const name = group.id === 'deepseek-account' ? t('provider.account') : group.provider.name
+     for (const model of group.models) {
+       rows.push({
+-        id: rowId(group.id, model.id),
++        id: rowId(model.route.id, model.id),
+         label: model.name,
+         group: { name: group.id, label: name },
+         ...(directory.current !== null
+-          && directory.current.provider === group.id
++          && directory.current.provider === model.route.id
+           && directory.current.model === model.id
+           ? { active: true } : {}),
+       })
+diff --git a/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts b/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts
+index c3e015d905d8eea4a883faf80bb81b76d7c26bf3..e2194ce95be97e269bc8e96a726ee96b36a18172 100644
+--- a/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts
++++ b/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts
+@@ -300,6 +300,38 @@ describe('ui-model-selection dual entry', () => {
+     }
+   })
+ 
++  it('keeps the selected Studio route when the popup groups matching suppliers', async () => {
++    const b = await bench()
++    try {
++      const model = GROUPS[0]!.models[0]!
++      const starflow = { ...model, presentationProvider: { id: 'starflow', name: '星流' } }
++      const cloud = 'agentkit-studio-cloud'
++      const local = 'agentkit-studio-ksyun-key'
++      b.setGroups([
++        { id: cloud, name: 'Cloud', models: [starflow] },
++        { id: local, name: 'Key', models: [starflow] },
++        { ...GROUPS[0]!, models: [model] },
++      ])
++      b.remote.emit('llm/adapters-updated', [])
++      b.mint('s1')
++      const session = projection('s1')
++      const load = () => b.popup().options(session, new AbortController().signal)
++      const options = await load()
++      expect(options.map(row => row.group?.label)).toEqual(['DeepSeek 官方', '星流'])
++      await b.popup().onSelect(options[1]!, session)
++      expect(b.hostCurrent()).toMatchObject({ provider: local, model: model.id })
++      const seat = b.seat().inject!(sid('s1'))
++      await seat.select({ provider: cloud, model: model.id })
++      const active = (await load()).filter(row => row.active)
++      expect(active).toHaveLength(1)
++      expect(active[0]?.group?.label).toBe('星流')
++      await b.popup().onSelect(active[0]!, session)
++      expect(b.hostCurrent()).toMatchObject({ provider: cloud, model: model.id })
++    } finally {
++      await b.ctx.fiber.dispose()
++    }
++  })
++
+   it('a seat selection is the current the popup marks active next — one shared state', async () => {
+     const b = await bench()
+     b.mint('s1')
 diff --git a/packages/client/ui-model-selection/tests/model-select.client.spec.tsx b/packages/client/ui-model-selection/tests/model-select.client.spec.tsx
 index 88a23d4347166f00793b2279ac82cd55358790d7..c96daab802f400958de25faaf72c70f1ccc2a588 100644
 --- a/packages/client/ui-model-selection/tests/model-select.client.spec.tsx

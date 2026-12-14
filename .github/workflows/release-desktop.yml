@@ -236,7 +236,8 @@ jobs:
     if: ${{ inputs.candidate_run_id == '' }}
     runs-on: macos-latest
     environment: studio-signing
-    timeout-minutes: 60
+    # The RC build, notarization and artifact upload can together exceed an hour.
+    timeout-minutes: 90
     steps:
       - name: Checkout workflow repository
         uses: actions/checkout@v4

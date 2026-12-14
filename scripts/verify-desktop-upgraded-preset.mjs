@@ -5,7 +5,7 @@ import asar from '@electron/asar';
 import { expect } from '@playwright/test';
 
 /** Reopen the disposable installation profile with same-version packages left by an earlier install. */
-export async function verifyDesktopUpgradedPreset({ archive, profile, launch }) {
+export async function verifyDesktopUpgradedPreset({ archive, profile, launch, evidence }) {
   const modules = join(profile, 'node_modules', '@deepseek-ai');
   const staged = await mkdtemp(join(dirname(profile), 'retained-packages-'));
   const names = ['dsh-scope', 'dsh-agent-preset-registry'];
@@ -54,6 +54,11 @@ export async function verifyDesktopUpgradedPreset({ archive, profile, launch }) 
       const relative = 'dsh/node_modules/@deepseek-ai/' + name + '/lib/index.js';
       assert.deepEqual(await readFile(join(modules, name, 'lib', 'index.js')), asar.extractFile(archive, normalize(relative)));
     }
+    await page.screenshot({ path: join(evidence, 'retained-session.png') });
+  } catch (error) {
+    const page = app.windows()[0];
+    await page?.screenshot({ path: join(evidence, 'retained-session-failure.png'), timeout: 5000 }).catch(() => {});
+    throw error;
   } finally {
     await app.close();
   }

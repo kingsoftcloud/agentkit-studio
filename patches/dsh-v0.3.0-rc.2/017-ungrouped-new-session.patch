@@ -432,10 +432,10 @@ index 87ea1273322a4ddb293b8ae1bd8de89219f429b3..39545461d01e3d9e70f695c47837b172
  }
  
 diff --git a/packages/client/ui-conversation/src/client/skeleton/HeroShell.module.css b/packages/client/ui-conversation/src/client/skeleton/HeroShell.module.css
-index b77a34c2c6cebe30d3eb9220276a388b8fac3862..dd1fca680fa1ea8972ea85dc1886507bd8268cf3 100644
+index b77a34c2c6cebe30d3eb9220276a388b8fac3862..f5d07366b0c63151b0fe3b041700bdef4efd6a9d 100644
 --- a/packages/client/ui-conversation/src/client/skeleton/HeroShell.module.css
 +++ b/packages/client/ui-conversation/src/client/skeleton/HeroShell.module.css
-@@ -149,6 +149,39 @@
+@@ -149,6 +149,41 @@
     Overflow-driven degradation, no breakpoint: the label shrinks with an
     ellipsis down to nothing, so folder and chevron always sit snug against
     whatever text remains — full text, ellipsized text, or none. */
@@ -463,8 +463,10 @@ index b77a34c2c6cebe30d3eb9220276a388b8fac3862..dd1fca680fa1ea8972ea85dc1886507b
 +  cursor: pointer;
 +}
 +
-+.clearWorkspace:hover {
-+  background: var(--dsw-alias-label-primary);
++@media (hover: hover) {
++  .clearWorkspace:hover {
++    background: var(--dsw-alias-label-primary);
++  }
 +}
 +
 +.clearWorkspace:focus-visible {
@@ -733,7 +735,7 @@ index dabb0b872b82cb82d472982227fb25403c122590..28a8681111937278e28eaf765b7d7284
    ctx.slots.provideRoot({
      hooks: { workspaces: workspaces.list },
 diff --git a/packages/client/ui-workspace/src/client/navigation.ts b/packages/client/ui-workspace/src/client/navigation.ts
-index 4a7051e1ce510842771da9cd8ed2c8fce4db10f3..dc49b468ff6a938284131bc4d084c159b3219750 100644
+index 4a7051e1ce510842771da9cd8ed2c8fce4db10f3..1f87b0fcefc375fb43ea3c18700026dd51613491 100644
 --- a/packages/client/ui-workspace/src/client/navigation.ts
 +++ b/packages/client/ui-workspace/src/client/navigation.ts
 @@ -47,7 +47,7 @@ export interface UiWorkspace {
@@ -779,7 +781,15 @@ index 4a7051e1ce510842771da9cd8ed2c8fce4db10f3..dc49b468ff6a938284131bc4d084c159
    /**
     * Archive a Session and clear it when it is the current selection.
     * @param sessionId - Session to archive.
-@@ -195,6 +195,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+@@ -184,6 +184,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+   )
+   private mainReference: SessionReference | undefined
+   private readonly recentViews: RecentSessionViews
++  private initialSelectionPending = true
+   private restorationNavigation: AbortSignal | undefined
+ 
+   /**
+@@ -195,6 +196,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     * @param notify - show one notice through the Workspace notice channel.
     * @param recentViewLimit - Host-synced count of recently viewed Sessions needing no attention kept
     * besides the main-view Session; absent until a value arrives, and followed while it changes.
@@ -788,7 +798,7 @@ index 4a7051e1ce510842771da9cd8ed2c8fce4db10f3..dc49b468ff6a938284131bc4d084c159
     */
    constructor(
      ctx: Context,
-@@ -204,6 +206,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+@@ -204,6 +207,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
      private readonly view: Pick<WorkspaceViewStoreActions, 'pinSessionOrder' | 'placeForkOrder'>,
      private readonly notify: (toast: RowToast) => void,
      recentViewLimit: ObservableSnapshot<number | undefined>,
@@ -797,7 +807,7 @@ index 4a7051e1ce510842771da9cd8ed2c8fce4db10f3..dc49b468ff6a938284131bc4d084c159
    ) {
      super(ctx, 'uiWorkspace')
      this.recentViews = new RecentSessionViews(sessions, workspaces, ctx.uiSession.sessionStatus, recentViewLimit)
-@@ -311,29 +315,63 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+@@ -311,29 +316,66 @@ class UiWorkspaceService extends Service implements UiWorkspace {
    }
  
    openWorkspace(
@@ -808,6 +818,9 @@ index 4a7051e1ce510842771da9cd8ed2c8fce4db10f3..dc49b468ff6a938284131bc4d084c159
 +    options: Pick<StartSessionOptions, 'agentPreset'> & { readonly settingsFrom?: SessionId } = {},
    ): Promise<void> {
 -    return this.openWorkspaceSession(workspaceId, beforeOpen, options)
++    // A Workspace row can be clicked before the Session list arrives. Its
++    // pending creation owns navigation even before it has a main reference.
++    this.initialSelectionPending = false
 +    const { settingsFrom, ...reuse } = options
 +    return this.openWorkspaceSession(workspaceId, beforeOpen, reuse, settingsFrom)
    }
@@ -868,7 +881,7 @@ index 4a7051e1ce510842771da9cd8ed2c8fce4db10f3..dc49b468ff6a938284131bc4d084c159
      this.replaceMain(sessionId, navigation, 'reveal', beforeOpen)
    }
  
-@@ -370,7 +408,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+@@ -370,7 +412,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
      )
    }
  
@@ -877,7 +890,7 @@ index 4a7051e1ce510842771da9cd8ed2c8fce4db10f3..dc49b468ff6a938284131bc4d084c159
      const { agentPreset, ...draft } = options ?? {}
      const draftOptions = options === undefined ? undefined : draft
      const initializeDraft = draftOptions !== undefined && (draftOptions.prompt !== undefined
-@@ -384,7 +422,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+@@ -384,7 +426,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
      const recent = workspace.phase === 'ready' && sessions.phase === 'ready'
        ? recentWorkspace(workspace.items, sessions.byId)
        : undefined
@@ -886,6 +899,42 @@ index 4a7051e1ce510842771da9cd8ed2c8fce4db10f3..dc49b468ff6a938284131bc4d084c159
      if (target === undefined) {
        if (initializeDraft) {
          this.notify({ kind: 'createFailed', message: this.ctx.locale.bind('workspace')('draft.workspaceRequired') })
+@@ -472,27 +514,20 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+   }
+ 
+   private watchNavigation(): () => void {
+-    let initial: 'waiting' | 'connecting' | 'done' = 'waiting'
+     const reconcile = (): void => {
+       if (this.lifetime.signal.aborted) return
+       if (this.clearArchivedCurrent()) return
+-      if (initial !== 'waiting' || this.restorationNavigation?.aborted === true) return
++      if (!this.initialSelectionPending || this.restorationNavigation?.aborted === true) return
+       const workspace = this.workspaces.list.getSnapshot()
+       const sessions = this.sessions.list.getSnapshot()
+       if (workspace.phase !== 'ready' || sessions.phase !== 'ready') return
+-      if (this.mainReference !== undefined) {
+-        initial = 'done'
+-        return
+-      }
+-      initial = 'connecting'
+-      void this.restoreSelection(workspace, sessions).then(
+-        () => { initial = 'done' },
+-        (reason: unknown) => {
+-          if (this.lifetime.signal.aborted) return
+-          initial = 'waiting'
+-          console.warn('initial Session restoration failed:', reason)
+-        },
+-      )
++      this.initialSelectionPending = false
++      if (this.mainReference !== undefined) return
++      void this.restoreSelection(workspace, sessions).catch((reason: unknown) => {
++        if (this.lifetime.signal.aborted) return
++        this.initialSelectionPending = true
++        console.warn('initial Session restoration failed:', reason)
++      })
+     }
+ 
+     const disposeWorkspaces = this.workspaces.list.subscribe(reconcile)
 diff --git a/packages/client/ui-workspace/src/client/rows/Rows.tsx b/packages/client/ui-workspace/src/client/rows/Rows.tsx
 index a040d1b5474362a00347d1b776ee650c073595ee..c1af90a05cba28c580389ae10d86d7e2156b637b 100644
 --- a/packages/client/ui-workspace/src/client/rows/Rows.tsx
@@ -1208,7 +1257,7 @@ index 061256b3b0afdeb11ca2e71826b3aefaa0e5361f..f71c0b4caa3d334036cdbb52b727a65c
    runtime.ctx.provide('locale', locale)
    runtime.slots.installLocale(locale)
 diff --git a/packages/client/ui-workspace/tests/workspaces-service.client.spec.ts b/packages/client/ui-workspace/tests/workspaces-service.client.spec.ts
-index c39ebfc4e4759f9dedb6dc8a2b0c844cacbb5d10..68637546747ad76b9e617fb1a33ad29b14a28d37 100644
+index c39ebfc4e4759f9dedb6dc8a2b0c844cacbb5d10..053e0b3fbcf19eb98625f275c7e0ec2b939782c0 100644
 --- a/packages/client/ui-workspace/tests/workspaces-service.client.spec.ts
 +++ b/packages/client/ui-workspace/tests/workspaces-service.client.spec.ts
 @@ -11,6 +11,7 @@ import type {
@@ -1252,7 +1301,33 @@ index c39ebfc4e4759f9dedb6dc8a2b0c844cacbb5d10..68637546747ad76b9e617fb1a33ad29b
      )
      uiWorkspace.openSession(sid('a'))
      const binding = sessions.binding('a')
-@@ -974,6 +982,141 @@ describe('UiWorkspaceService', () => {
+@@ -625,6 +633,25 @@ describe('UiWorkspaceService', () => {
+     expect(warning).not.toHaveBeenCalled()
+   })
+ 
++  it('reveals an explicitly opened Workspace when the startup Session list arrives during creation', async () => {
++    persistSelection({ sessionId: sid('saved') })
++    const b = bench({
++      workspaces: workspaceState([workspace('a', [sid('saved')])]),
++      sessions: sessionState([], 'pending'),
++    })
++    b.layout.selectPanel('other-panel' as MainPanelId)
++    const created = Promise.withResolvers<SessionId>()
++    b.sessions.create.mockReturnValueOnce(created.promise)
++    const opening = b.uiWorkspace.openWorkspace(wid('a'))
++    b.sessions.list.set(sessionState([summary('saved', { blank: true, cwd: '/w/a' })]))
++    created.resolve(sid('chosen'))
++    await opening
++
++    expect(b.selectPanel).toHaveBeenLastCalledWith(null)
++    expect(b.sessions.retain).toHaveBeenCalledExactlyOnceWith(sid('chosen'), { source: 'mainView', facets: { conversation: true } })
++    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({ workspaceId: wid('a') })
++  })
++
+   it('does not run startup selection after a main Session was chosen while catalogs loaded', () => {
+     const b = bench()
+     b.uiWorkspace.openSession(sid('chosen'))
+@@ -974,6 +1001,141 @@ describe('UiWorkspaceService', () => {
      expect(b.notify).toHaveBeenCalledTimes(3)
    })
  
