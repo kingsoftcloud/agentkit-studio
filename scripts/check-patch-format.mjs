@@ -6,11 +6,11 @@ import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { dshPatchRoot } from './dsh-pin.mjs'
 
-const repoRoot = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
 const patchRoot = resolve(process.argv[2] ?? dshPatchRoot)
 
 /** Validate text diffs, including file creation and deletion, with Git's parser. */
-export function validatePatchFormat(source) {
+export function validatePatchFile(file) {
+  const source = readFileSync(file, 'utf8')
   const lines = source.split(/\r?\n/)
   const meaningful = lines.filter(line => line.trim().length > 0)
   if (meaningful[0]?.trim() === '*** Begin Patch' || meaningful.at(-1)?.trim() === '*** End Patch') {
@@ -21,7 +21,11 @@ export function validatePatchFormat(source) {
     || !lines.some(line => line.startsWith('@@ '))) {
     throw new Error('expected a unified text diff with file headers and hunks')
   }
-  const parsed = spawnSync('git', ['apply', '--numstat', '--'], { input: source, encoding: 'utf8' })
+  // Large patches can stall the synchronous stdin pipe on macOS. Give Git
+  // the original file so validation never depends on a writer closing stdin.
+  const parsed = spawnSync('git', ['apply', '--numstat', '--', resolve(file)], {
+    stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8',
+  })
   if (parsed.error) throw parsed.error
   if (parsed.status !== 0 || !parsed.stdout.trim()) throw new Error('Git rejected the unified diff syntax')
 }
@@ -46,7 +50,7 @@ if (process.argv[1] !== fileURLToPath(import.meta.url)) {
 
   for (const name of files) {
     const file = join(patchRoot, name)
-    try { validatePatchFormat(readFileSync(file, 'utf8')) }
+    try { validatePatchFile(file) }
     catch (error) { fail(`${name}: ${error.message}`) }
   }
 
