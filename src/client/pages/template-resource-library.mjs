@@ -13,15 +13,11 @@ function createTemplateResourcePages({ ui, hostRemote, window = globalThis.windo
     });
     const [result, setResult] = useState({ items: [], total: 0 }), [cursor, setCursor] = useState(null), [history, setHistory] = useState([]);
     const [loading, setLoading] = useState(true), [busy, setBusy] = useState(""), [error, setError] = useState(""), [message, setMessage] = useState(""), [revision, setRevision] = useState(0);
-    const [transfer, setTransfer] = useState(null), [cache, setCache] = useState(null);
+    const [transfer, setTransfer] = useState(null);
     const [detail, setDetail] = useState(null), detailRef = useRef(null);
     useEffect(() => {
       if (detail && detailRef.current && !detailRef.current.open) detailRef.current.showModal();
     }, [detail]);
-    useEffect(() => {
-      hostRemote.templateCache().then(setCache).catch(() => {
-      });
-    }, [revision, refreshKey]);
     useEffect(() => {
       let current = true;
       setLoading(true);
@@ -71,15 +67,6 @@ function createTemplateResourcePages({ ui, hostRemote, window = globalThis.windo
       h("p", { style: { fontSize: 12, color: BRAND.inkMuted, lineHeight: 1.7 } }, kind === "mcp" ? "\u8FDE\u63A5\u5668\u914D\u7F6E\u6309\u539F\u58F0\u660E\u8FC1\u79FB\u3002\u9700\u8981\u767B\u5F55\u7684\u670D\u52A1\u4F7F\u7528\u4F60\u7684\u65B0\u6388\u6743\uFF1B\u672C\u5730\u5E94\u7528\u9700\u8981\u5148\u542F\u52A8\u3002\u63A2\u6D4B\u901A\u8FC7\u540E\uFF0C\u624D\u4F1A\u8FDB\u5165 Agent \u53EF\u7ED1\u5B9A\u8D44\u6E90\u5217\u8868\u3002" : "\u5B89\u88C5\u4F1A\u4FDD\u7559\u5B8C\u6574\u811A\u672C\u3001\u8D44\u6599\u53CA\u76F8\u5BF9\u8DEF\u5F84\uFF0C\u4E0D\u4F1A\u8986\u76D6\u5DF2\u6709\u540C\u540D\u6280\u80FD\u3002\u6587\u4EF6\u5B89\u88C5\u5B8C\u6210\u540E\uFF0C\u53EF\u7EE7\u7EED\u5728\u539F Agent \u521B\u5EFA\u548C\u7F16\u8F91\u6D41\u7A0B\u4E2D\u7ED1\u5B9A\u3002"),
       error ? h("p", { role: "alert", style: { color: BRAND.danger } }, error) : null,
       message ? h("p", { role: "status", style: { color: BRAND.accentStrong } }, message) : null,
-      cache ? h("div", { style: { display: "flex", gap: 12, alignItems: "center", fontSize: 12, color: BRAND.inkMuted } }, h("span", null, `\u4E0B\u8F7D\u7F13\u5B58 ${(cache.bytes / 1024 / 1024).toFixed(1)} MB`), h("button", { style: buttonStyle(), disabled: !!busy || !cache.bytes, onClick: async () => {
-        try {
-          await hostRemote.clearTemplateCache();
-          setCache(await hostRemote.templateCache());
-          setMessage("\u4E0B\u8F7D\u7F13\u5B58\u5DF2\u6E05\u7406\uFF0C\u5DF2\u5B89\u88C5\u7684 Skill \u6587\u4EF6\u4FDD\u7559\u3002");
-        } catch (reason) {
-          setError(reason.message);
-        }
-      } }, "\u6E05\u7406\u4E0B\u8F7D\u7F13\u5B58")) : null,
       transfer ? h("div", { role: "status", style: { display: "flex", alignItems: "center", gap: 12, fontSize: 12 } }, h("span", null, transfer.label || { "downloading": "\u6B63\u5728\u4E0B\u8F7D\u5B8C\u6574\u6280\u80FD\u8D44\u6E90", "cache-hit": "\u4F7F\u7528\u672C\u673A\u7F13\u5B58", "verifying": "\u6B63\u5728\u6821\u9A8C\u8D44\u6E90", "installing": "\u6B63\u5728\u5B89\u88C5\u6280\u80FD\u6587\u4EF6" }[transfer.phase] || "\u6B63\u5728\u51C6\u5907\u6280\u80FD"), transfer.phase === "downloading" && transfer.total ? h("progress", { "aria-label": "\u6280\u80FD\u4E0B\u8F7D\u8FDB\u5EA6", max: transfer.total, value: transfer.received }) : null, transfer.phase === "downloading" && transfer.total ? h("span", null, `${(transfer.received / 1024 / 1024).toFixed(1)} / ${(transfer.total / 1024 / 1024).toFixed(1)} MB`) : null, transfer.cancellable ? h("button", { style: buttonStyle(), onClick: () => hostRemote.cancelTemplateWorkflow(transfer.requestId) }, "\u53D6\u6D88\u5B89\u88C5") : null) : null,
       loading ? h("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u76EE\u5F55\u2026") : null,
       h("div", { className: "rl-grid" }, result.items.map((item) => {

@@ -1,3 +1,4 @@
+import { createTemplateCacheRow } from './template-cache-row.mjs';
 import { selectCloudPermissionPresentation } from './cloud-permission.mjs';
 import { codexToolDefinition } from './codex-tool.mjs';
 import { mountA2aObservation } from './a2a-observation.mjs';
@@ -144,6 +145,9 @@ export function mountStudio(ctx, app) {
   ctx.effect(() => installStudioFormStyles(), 'agentkit-studio: native forms');
   ctx.effect(() => installBridgeStartupNotice({ window }), 'agentkit-studio: bridge startup notice');
   ctx.effect(() => installWindowDragRegion(), 'agentkit-studio: window drag region');
+  ctx.slots.inject('settings.general.group.data.item', () => ctx.slots.register(
+    { name: 'settings.general.group.data.item', id: 'agentkit-template-cache', order: 95 }, createTemplateCacheRow(React, hostRemote),
+  ));
   // The public launcher owns only the entry button. DSH retains settings
   // state, shortcuts and the original modal, including Studio's sections.
   ctx.slots.inject('settings.launcher', () => ctx.slots.register(
