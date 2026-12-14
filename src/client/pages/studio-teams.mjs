@@ -1,3 +1,5 @@
+import { needsTemplateInput } from '../../../packages/expert-catalog/src/client.mjs';
+
 function createStudioTeamPages({ ui, hostRemote, actions, window = globalThis.window, document = globalThis.document, CustomEvent = globalThis.CustomEvent }) {
   const { React, BRAND, inputStyle, buttonStyle, pagerButtonStyle, Pill, StudioSubnav, AgentCreatePage, AgentWorkspace, McpResourceDialog, EmptyState } = ui;
   const { createElement: h, useState, useEffect, useRef } = React;
@@ -115,11 +117,11 @@ function createStudioTeamPages({ ui, hostRemote, actions, window = globalThis.wi
               window.dispatchEvent(new CustomEvent('agentkit-studio:credential-onboarding'));
             } }, '配置模型'))
             : plan.missing.some((x) => x.kind === "model") ? h("label", { className: "studio-srow" }, "\u56E2\u961F\u4F7F\u7528\u7684\u6A21\u578B", h("select", { "aria-label": "\u56E2\u961F\u4F7F\u7528\u7684\u6A21\u578B", value: bindings.modelId || "", onChange: (e) => setBindings({ ...bindings, modelId: e.target.value }) }, h("option", { value: "" }, "\u9009\u62E9\u6A21\u578B"), plan.models.map((model) => h("option", { key: model.id, value: model.id, disabled: model.disabled }, model.name)))) : null,
-          plan.missing.filter(x => x.kind === 'mcp').map(x => h(ui.TemplateConnector, { key: x.key, dependency: x, plan, bindings })),
+          plan.missing.filter(x => x.kind === 'mcp').map(x => h(ui.TemplateConnector, { key: x.key, dependency: x, plan, setPlan, bindings })),
           ["knowledge-base", "memory-instance"].filter((kind) => plan.catalogs?.[kind]).map((kind) => h("label", { key: kind }, kind === "knowledge-base" ? "\u77E5\u8BC6\u5E93" : "\u8BB0\u5FC6\u5E93", h("select", { value: bindings[kind] || "", onChange: (e) => setBindings({ ...bindings, [kind]: e.target.value }) }, h("option", { value: "" }, "\u8BF7\u9009\u62E9"), plan.catalogs[kind].items.map((x) => h("option", { key: x.id, value: x.id, disabled: x.disabled }, x.name)))))
         ) : null,
         progress ? h("div", { role: "status", className: "sq-run-task" }, h("span", null, progress.label || "\u6B63\u5728\u51C6\u5907\u4E13\u5BB6\u56E2\u2026"), progress.total ? h("progress", { "aria-label": "\u56E2\u961F\u8D44\u6E90\u4E0B\u8F7D\u8FDB\u5EA6", max: progress.total, value: progress.received || 0, style: { display: "block", width: "100%", marginTop: 12 } }) : null) : null,
-        h('div', { className: 'sq-sticky' }, h('button', { className: 'sq-btn primary', disabled: busy || (plan?.missing.some(x => x.kind === 'model') && !bindings.modelId), onClick: () => summon() },
+        h('div', { className: 'sq-sticky' }, h('button', { className: 'sq-btn primary', disabled: busy || needsTemplateInput(plan, bindings), onClick: () => summon() },
           busy ? '正在准备团队…' : '使用模板'))
       ) : null
     );

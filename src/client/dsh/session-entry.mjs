@@ -94,8 +94,15 @@ export function createNativeSessionBinding({ navCtx, remote, layout, hostRemote,
         if (permission?.ok === false) console.warn('[agentkit-studio] Agent permission default was not applied:', permission.error?.message || permission.error);
       } catch (error) { console.warn('[agentkit-studio] Agent permission default unavailable:', error?.message || error); }
       if (!active()) return;
-      writeConversationAgent(value, sessionId);
-      navCtx.uiWorkspace.openSession(sessionId);
+      // Keep this exact session alive until DSH takes ownership of the draft and main view.
+      const draft = options.prompt ? navCtx.sessions.retain(sessionId, { source: 'draft', connection: false }) : null;
+      try {
+        if (draft && navCtx.conversation.input.requestDraftInitialization(draft.binding, {
+          prompt: options.prompt, whenDraftExists: 'keep',
+        }) === 'blocked') throw new Error('暂时无法填入示例任务，请重试。');
+        writeConversationAgent(value, sessionId);
+        navCtx.uiWorkspace.openSession(sessionId);
+      } finally { draft?.release(); }
       layout.selectPanel(null);
     } catch (error) {
       if (!active()) return;

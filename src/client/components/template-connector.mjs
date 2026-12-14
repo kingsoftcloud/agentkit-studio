@@ -1,11 +1,11 @@
 // Keep the requesting dialog and its draft alive while the user connects a service.
 export function createTemplateConnector({ ui, hostRemote }) {
   const { createElement: h, useState, useRef, useEffect } = ui.React;
-  return function TemplateConnector({ dependency, plan, bindings }) {
+  return function TemplateConnector({ dependency, plan, setPlan, bindings }) {
     const [resource, setResource] = useState(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
-    const [ready, setReady] = useState(false);
+    const ready = dependency.connected;
     const dialog = useRef(null);
     useEffect(() => {
       const node = dialog.current;
@@ -29,7 +29,11 @@ export function createTemplateConnector({ ui, hostRemote }) {
         const updated = await hostRemote.planTemplateSummon({ ref: plan.ref, runtimeType: plan.runtimeType, bindings });
         if (updated.missing.some(row => row.kind === 'mcp' && row.key === dependency.key)) {
           setError('服务已保存，地址或启动配置与模板要求不一致。');
-        } else setReady(true);
+        } else {
+          setPlan(current => current && {
+            ...current, missing: current.missing.map(row => row === dependency ? { ...row, connected: true } : row),
+          });
+        }
       } catch (reason) {
         setError(reason.message);
       } finally {

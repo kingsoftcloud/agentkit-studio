@@ -12,7 +12,7 @@ function createExpertPages({ ui, hostRemote, actions, window = globalThis.window
     artwork: createCatalogArtwork(React),
     remote: hostRemote,
     CreatePage: AgentCreatePage,
-    onSummoned: (agent) => actions.bindAgent({ agentId: agent.metadata.id, throwOnError: true }),
+    onSummoned: (agent, prompt) => actions.bindAgent({ agentId: agent.metadata.id, prompt, throwOnError: true }),
     onAgents: created => {
       const metadata = created?.metadata || created;
       if (metadata?.id) requestAgentDetail({ metadata: { ...metadata, local: true } }, window);

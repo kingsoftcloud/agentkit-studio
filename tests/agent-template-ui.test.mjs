@@ -4,18 +4,47 @@ import { createAgentForm } from '../src/client/pages/agent-form.mjs';
 import { createPlatformResourcePicker } from '../src/client/pages/platform-resource-picker.mjs';
 import { seed as exampleCatalog } from '../packages/expert-catalog/test/fixture.mjs';
 import { createExpertCatalog } from '../packages/expert-catalog/src/catalog.mjs';
+import { createExpertCatalogPage } from '../packages/expert-catalog/src/client.mjs';
 const walk = node => node && typeof node === 'object' ? [node, ...node.children.flatMap(walk)] : [];
-function formHarness(props = {}, hostRemote = {}, actions = {}) {
+function mountTemplatePage(create, props, runEffects = false) {
   const states = [], effects = []; let cursor = 0, mounted = false;
   const useState = initial => { const index = cursor++; if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial; return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }]; };
   const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter(item => item !== null && item !== undefined && item !== false) });
-  const useEffect = effect => { if (!mounted && hostRemote.resources) effects.push(effect); };
-  const Form = createAgentForm({ ui: { React: { createElement: h, useState, useEffect, Fragment: 'fragment' }, BRAND: {}, ALLOWED_RUNTIME_TYPES: ['dsh-native', 'harness', 'codex'], RUNTIME_LABELS: {}, buttonStyle: () => ({}), inputStyle: () => ({}), SectionHeading: 'heading', PlatformResourcePicker: 'platform', Pill: 'pill' }, hostRemote, actions });
-  const render = () => { cursor = 0; const tree = walk(Form(props)); mounted = true; effects.splice(0).forEach(effect => effect()); return tree; };
+  const useEffect = effect => { if (!mounted && runEffects) effects.push(effect); };
+  const Form = create({ createElement: h, useState, useEffect, useRef: initial => useState({ current: initial })[0], Fragment: 'fragment' });
+  return () => { cursor = 0; const tree = walk(Form(props)); mounted = true; effects.splice(0).forEach(effect => effect()); return tree; };
+}
+function formHarness(props = {}, hostRemote = {}, actions = {}) {
+  const render = mountTemplatePage(React => createAgentForm({ ui: { React, BRAND: {}, ALLOWED_RUNTIME_TYPES: ['dsh-native', 'harness', 'codex'], RUNTIME_LABELS: {}, buttonStyle: () => ({}), inputStyle: () => ({}), SectionHeading: 'heading', PlatformResourcePicker: 'platform', Pill: 'pill' }, hostRemote, actions }), props, hostRemote.resources);
   const chooseResearch = () => render().find(node => node.type === 'button' && JSON.stringify(node.children).includes('研究助手')).props.onClick();
   const prompt = () => render().find(node => node.type === 'textarea' && node.props.placeholder === '描述 Agent 的身份、边界和回答方式');
   return { chooseResearch, prompt, render };
 }
+
+test('choosing an expert example preserves model setup and stages only the final example for this chat', async () => {
+  const catalog = createExpertCatalog(exampleCatalog).list(), [item] = catalog.items;
+  const [first, second] = item.examples, requests = [], opened = [];
+  const agent = { metadata: { id: 'saved' } };
+  const render = mountTemplatePage(React => createExpertCatalogPage(React, {
+    initialCatalog: catalog, artwork: {}, onSummoned: (expert, prompt) => opened.push([expert, prompt]),
+    remote: { async summonTemplate(request) {
+      requests.push(request);
+      return request.bindings.modelId ? { status: 'created', agent } : { status: 'needs-input',
+        plan: { models: [{ id: 'selected', name: 'Test' }], catalogs: {}, missing: [{ kind: 'model' }] } };
+    } },
+  }), { inline: true });
+  const button = name => render().find(node => node.type === 'button' && walk(node).some(child => child.children.includes(name))).props;
+  render().find(node => node.props['aria-label'] === '查看' + item.name).props.onClick();
+  await button(first).onClick();
+  assert.equal(button('确认召唤').disabled, true);
+  render().find(node => node.type === 'select').props.onChange({ target: { value: 'selected' } });
+  await button(second).onClick();
+  assert.equal(button('确认召唤').disabled, false);
+  await button('确认召唤').onClick();
+  assert.equal(requests.length, 2);
+  assert.ok(requests.every(request => !request.task));
+  assert.deepEqual(opened, [[agent, second]]);
+});
 
 test('manual configuration treats templates as an optional collapsed section', () => {
   const nodes = formHarness().render();

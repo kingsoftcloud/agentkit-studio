@@ -223,7 +223,7 @@ export function mountStudio(ctx, app) {
   // Session to DSH's own navigation service. This keeps the native
   // composer visible from the first frame and makes binding an explicit
   // action rather than a side effect of opening a custom chat page.
-  ctx.inject(['uiWorkspace', 'sessions', 'modelDirectories', 'workspaces'], navCtx => {
+  ctx.inject(['uiWorkspace', 'sessions', 'modelDirectories', 'workspaces', 'conversation'], navCtx => {
     const binding = createNativeSessionBinding({ navCtx, remote: ctx.remote, layout: ctx.layout, hostRemote, writeConversationAgent, actions, isActive: () => !app.closed() });
     const release = actions.registerBinding(binding.bindAgent);
     const releaseSession = actions.registerSessionOpener(sessionId => { if (app.closed()) return; navCtx.uiWorkspace.openSession(sessionId); ctx.layout.selectPanel(null); }, navCtx.sessions.list);
