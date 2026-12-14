@@ -699,7 +699,7 @@
       "file": "017-ungrouped-new-session.patch",
       "category": "session-contract",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "5b16e1d1bacfc4b7915b5d65a05319fc9cffcf3bd2aefc044b62ea450c17d757",
+      "sha256": "1160d0a84f873ce25afef055cbe9f73d569d58ca42f554fa4f27fbe938927067",
       "dependsOn": [],
       "affectedFiles": [
         "apps/web/tests/expected/agent-preset-selection/hero.expected.md",
@@ -752,7 +752,8 @@
         "Preserve the existing recorded Session generations and replay-consumption assertions",
         "草稿切换工作区时保留 Agent，沿用目标会话自己的模型与权限。",
         "Workspace changes carry the original session identity together with the draft and preserve the native remember-choice policy.",
-        "允许已有 Agent 会话在未选择 Workspace 时直接使用原生 composer；Workspace 仍可作为 cwd/文件工具上下文"
+        "允许已有 Agent 会话在未选择 Workspace 时直接使用原生 composer；Workspace 仍可作为 cwd/文件工具上下文",
+        "会话列表尚未载入时，用户在工作区新建会话的操作优先于启动时的会话恢复。"
       ],
       "risk": "medium",
       "maintainerRole": "DSH compatibility maintainers",
@@ -773,7 +774,8 @@
           "packages/client/ui-workspace/tests/host-home-staleness.client.spec.tsx",
           "packages/client/ui-workspace/tests/rename-assembly.client.spec.tsx",
           "packages/client/ui-workspace/tests/rows.client.spec.tsx",
-          "packages/client/ui-workspace/tests/workspace-picker-factory.client.spec.tsx"
+          "packages/client/ui-workspace/tests/workspace-picker-factory.client.spec.tsx",
+          "packages/client/ui-theme/tests/hover-styles.client.spec.ts"
         ],
         "integrations": [
           "dsh-web",
@@ -2642,7 +2644,9 @@
         "hostTests": [
           "apps/desktop/tests/project-manager.spec.ts",
           "packages/boot/plugin-market/tests/detail-remote.spec.ts",
-          "packages/client/ui-plugin-manager/tests/components.client.spec.tsx"
+          "packages/client/ui-plugin-manager/tests/components.client.spec.tsx",
+          "packages/client/ui-theme/tests/color-tokens.client.spec.ts",
+          "packages/client/ui-theme/tests/radius-styles.client.spec.ts"
         ],
         "integrations": [
           "source",
@@ -2652,7 +2656,7 @@
         ]
       },
       "sequence": 40,
-      "sha256": "055dfb3d4f4704bc49871befecc77beb535fb1b3002f330aa84edfa827c6ab83"
+      "sha256": "658012a87056fdc37654fd012e175f32ec02a84a9dca1ad068f67698f2618c3e"
     },
     {
       "id": "094",
@@ -2684,6 +2688,8 @@
         "packages/api/settings-controller/src/types.ts",
         "packages/api/settings-controller/tests/models.host.spec.ts",
         "packages/client/ui-model-selection/src/client/ModelSelect.tsx",
+        "packages/client/ui-model-selection/src/client/index.ts",
+        "packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts",
         "packages/client/ui-model-selection/tests/model-select.client.spec.tsx",
         "packages/llm/llm-pi-ai/src/adapter.ts",
         "packages/llm/llm/src/index.ts",
@@ -2711,6 +2717,7 @@
       "verification": {
         "hostTests": [
           "packages/client/ui-model-selection/tests/model-select.client.spec.tsx",
+          "packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts",
           "packages/web/web/tests/web.spec.ts",
           "packages/api/settings-controller/tests/models.host.spec.ts",
           "packages/web/tool-web/tests/tool-web.spec.ts",
@@ -2722,7 +2729,7 @@
         ]
       },
       "sequence": 41,
-      "sha256": "b92558e93ff688a177028c0e00394a3479fe0d615ad1f78cedcaa1c2c384721b"
+      "sha256": "b231abc968466d3ebeea18c31310fdfedd2f2ab538ac5e9370f90dda084882c1"
     },
     {
       "id": "096",
@@ -3171,10 +3178,10 @@
       "sha256": "3080dbcfed0e5250ea56e4d81569bedf5ba7929e882cb78aefe2fd539ff1cb13"
     }
   ],
-  "patchedTree": "5b08876bc70510d47a478965d33df23c92b74c9f",
-  "patchedSourceSha256": "e6d2688fecbd5d55b24c158c62a23d2c7fc95390b617b5c2c1c4837192d789e7",
+  "patchedTree": "27d6fce00e7296af13e5e48574b221aeb9ccd39d",
+  "patchedSourceSha256": "0e46df3846a2855b1a0519cc2b38089c7ebcf0dd212db8b4b64052482aeea6e5",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "87bb0f87d24c34bffeaf5c2139ea9bef0cdaaec3fab3d97ba095a633001b460c"
+    "sha256": "effd11a995656dedfc3278036ce592c6c416e4ac717fe99b694af81eec474dc8"
   }
 }

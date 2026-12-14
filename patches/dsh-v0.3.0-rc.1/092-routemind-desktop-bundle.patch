@@ -59,10 +59,10 @@ index 5d4c3819fef8203eb6a7fa3c153f128d01387544..130d71fd8bc3e0604358fbc900f4602f
    const installedVersion = bundle.version
    if (installedVersion === version) return { status: 'installed', installedVersion }
 diff --git a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css
-index 6b6447665f6e44b7b4911d883246d62f8e86bc46..bb84e100e0ec9c66a9670a2aded6b03fbd5ce51e 100644
+index 6b6447665f6e44b7b4911d883246d62f8e86bc46..054c0e85c902cf107ac51f5e8102e4c7ecbcf3c2 100644
 --- a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css
 +++ b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css
-@@ -480,6 +480,24 @@
+@@ -480,6 +480,25 @@
    padding: 0 var(--card-head-inset) var(--card-head-inset) calc(var(--card-head-inset) + var(--card-icon-size) + var(--card-head-gap));
  }
  
@@ -71,17 +71,18 @@ index 6b6447665f6e44b7b4911d883246d62f8e86bc46..bb84e100e0ec9c66a9670a2aded6b03f
 +  place-items: center;
 +  inline-size: 28px;
 +  block-size: 28px;
-+  border-radius: 8px;
-+  color: white;
-+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
++  border-radius: var(--dsw-radius-sm);
++  color: var(--dsw-alias-label-on-color);
++  background-image: linear-gradient(145deg, var(--dsw-alias-bg-mask-1), var(--dsw-alias-bg-mask-3));
++  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent);
 +}
 +
 +.starHarnessArtwork {
-+  background: linear-gradient(145deg, #9258dc, #5834ad);
++  background-color: var(--dsw-alias-state-done-primary);
 +}
 +
 +.routeMindArtwork {
-+  background: linear-gradient(145deg, #159286, #08685d);
++  background-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 70%, var(--dsw-alias-trajectory-accent));
 +}
 +
  .packageImage {
