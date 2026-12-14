@@ -8,7 +8,7 @@
   "sourceSha256": "0e46df3846a2855b1a0519cc2b38089c7ebcf0dd212db8b4b64052482aeea6e5",
   "bundle": {
     "file": "../../host-source/dsh-v0.3.0-rc.1/maintenance.bundle",
-    "sha256": "a2af23cff48d77f10187be9d333a6e8656adece42d9ec2fce1dcaaa2b8b6ba6c"
+    "sha256": "dc52d94d6464545556100dbabe2e64227308c2da22115673f9ef014ccb305516"
   },
   "commits": [
     {
