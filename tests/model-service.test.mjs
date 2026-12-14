@@ -203,6 +203,25 @@ test('model service returns typed errors for missing credentials and unknown pro
   await assert.rejects(() => service.profile('unknown'), error => error.code === 'MODEL_NOT_FOUND' && error.status === 404);
 });
 
+test('a DSH binding from another Studio profile cannot be reinterpreted as a model on this gateway', async () => {
+  const id = 'dsh-' + 'a'.repeat(24);
+  let calls = 0;
+  const gateway = { id: 'gateway', modelName: 'model-a', default: true, baseUrl: 'https://example.test/v1' };
+  const values = { modelProfiles: [gateway] };
+  const service = createModelService({
+    configuration: configuration(values),
+    credentials: { resolve: async () => ({ value: 'test' }) },
+    fetchImpl: async () => { calls++; return Response.json({ data: [{ id }] }); },
+  });
+  for (const name of ['model-a', id]) {
+    gateway.modelName = name;
+    await assert.rejects(service.profile(id), { code: 'MODEL_NOT_FOUND', status: 404, message: /重新绑定.*新建会话/ });
+  }
+  assert.equal(calls, 0);
+  values.modelProfiles.push({ ...gateway, id, modelName: 'original', default: false });
+  assert.equal((await service.profile(id)).modelName, 'original');
+});
+
 test('a model advertised by the configured gateway uses that profile credential without changing its default', async () => {
   const values = { modelProfiles: [{ id: 'gateway', modelName: 'model-a', baseUrl: 'https://example.test/v1', credentialName: 'GATEWAY', default: true }, { id: 'disabled', modelName: 'off', enabled: false }] };
   const service = createModelService({ configuration: configuration(values), credentials: { resolve: async name => ({ value: name === 'GATEWAY' ? 'test-key' : '' }) }, fetchImpl: async () => ({ ok: true, json: async () => ({ data: [{ id: 'model-a' }, { id: 'model-b' }] }) }) });
