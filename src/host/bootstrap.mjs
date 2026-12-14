@@ -218,11 +218,10 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   const modelConfiguration = managedRuntime || portableRuntime || frozenRuntime ? storedModelConfiguration
     : (await import('./services/native-model-settings.mjs')).useNativeModelConfiguration(storedModelConfiguration, { settings: () => ctx.get('settings'), credentials: credentialsService });
 
-  // Default bundles: desktop profiles start with the official plugin index,
-  // Computer Use and Connectors. Managed and portable runtimes pin their own
-  // profile bundles, so they are left untouched; everything runs after a short
-  // delay because a first-run install must never delay Host readiness.
-  if (!managedRuntime && !portableRuntime) {
+  // Desktop records product defaults during profile creation. Reapplying
+  // them here would undo a manual deactivation after a runtime upgrade.
+  const desktopProfile = ctx.get('profileContext')?.startedBundles?.includes('@deepseek-ai/dsh-desktop-host');
+  if (!desktopProfile && !managedRuntime && !portableRuntime) {
     const indexSource = createPluginMarketIndexSource({ getService: name => ctx.get(name) });
     ctx.inject(['pluginManager', 'settings'], pluginCtx => {
       // Model settings and bundle installation share the profile writer lock.

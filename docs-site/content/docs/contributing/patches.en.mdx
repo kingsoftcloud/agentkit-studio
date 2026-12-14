@@ -17,16 +17,22 @@ approach: **keep changes on a maintenance branch and treat the patches as that b
 
 | Fact | Value | Source |
 | --- | --- | --- |
-| Pinned baseline version | `0.3.0-rc.1` | `version` in `dsh-pin.json` |
-| Baseline commit | `bb6cdc38…` (full SHA) | `commit` / `baseCommit` in `dsh-pin.json` |
-| Upstream ref | `dsh-v0.3.0-rc.1` | `ref` in `dsh-pin.json` |
-| Current patch series | Entries in `patches` | `patches/dsh-v0.3.0-rc.1/manifest.json` |
+| Pinned baseline version | `0.3.0-rc.2` | `version` in `dsh-pin.json` |
+| Baseline commit | `3c8592f5…` (full SHA) | `commit` / `baseCommit` in `dsh-pin.json` |
+| Upstream ref | `dsh-v0.3.0-rc.2` | `ref` in `dsh-pin.json` |
+| Current patch series | Entries in `patches` | `patches/dsh-v0.3.0-rc.2/manifest.json` |
 | Retired patches | 35, including 26 consolidated entries | `retired` in the same file |
-| Patch directory | `patches/dsh-v0.3.0-rc.1/` | `patchDirectory` in `dsh-pin.json` |
+| Patch directory | `patches/dsh-v0.3.0-rc.2/` | `patchDirectory` in `dsh-pin.json` |
 
 <Callout type="warn" title="Do not write version numbers from memory">
   Historical directories retain the source and checksums for each baseline. Use the `patchDirectory` field in `dsh-pin.json` to select the active series.
 </Callout>
+
+## RC.2 integration
+
+The RC.2 series retains 50 maintenance commits. The upstream `plugins.item.control` slot puts the same switch on a card and in its detail header. Patch `091` still renders the signed StarOrigin Harness versions and their actions. Keep the native icon lookup and control when changing `091` or `092`.
+
+Computer Use now uses `ui-cua.config.enabled` in Studio's `cordis.patch.yml`. DSH migrates the previous selection. Native sources and owner tests live under `packages/computer-use/`. The event producer and consumer graph is generated on demand and is no longer part of `108`.
 
 ## RC.1 patch ownership
 
@@ -47,7 +53,7 @@ Patch `004` intercepted clicks during capture, preventing native plugin and sche
 
 ```text
 dsh-pin.json                       Pinned baseline: version / commit / ref / patchDirectory / digests
-patches/dsh-v0.3.0-rc.1/
+patches/dsh-v0.3.0-rc.2/
 ├─ 009-desktop-product-package.patch   Sequence number + name + .patch
 ├─ 080-native-owned-turn-recovery-and-dispatch.patch
 ├─ …                                   Applied in ascending order
@@ -61,12 +67,12 @@ patches/dsh-v0.3.0-rc.1/
 ├─ 108-generated-host-contracts.patch
 ├─ manifest.json                       Review metadata: category, risk, dependencies, verification, exit condition
 └─ source.json                         Export descriptor: commit sequence, tree, bundle digest
-host-source/dsh-v0.3.0-rc.1/
+host-source/dsh-v0.3.0-rc.2/
 └─ maintenance.bundle                  Git bundle with the baseline prerequisite and the maintenance branch
 ```
 
 `PATCH_ROOT` is derived by the `Makefile` from `patchDirectory` in `dsh-pin.json`, defaulting to
-`patches/dsh-v0.3.0-rc.1`. `DSH_MAINTENANCE_ROOT` is your own maintenance checkout and must be set
+`patches/dsh-v0.3.0-rc.2`. `DSH_MAINTENANCE_ROOT` is your own maintenance checkout and must be set
 explicitly.
 
 ## The four-step workflow
@@ -152,7 +158,7 @@ checkout and is the last gate before you commit.
 
    The three-way result is diagnostic only. Any patch that fails direct application keeps the exit code nonzero and its dependents blocked. Successful application still requires behavioral verification.
 2. Start a new maintenance branch at the candidate commit and replay the previous maintenance commits in order. Verify upstream equivalents before recording them in `retired`, and keep the evidence. Update `dsh-pin.json`, the patch inventory, and the exact DSH dependencies. Export and verify the new bundle. macOS and Windows packaging and the pre-signing Host check read the pin from the selected Studio commit. When the Node requirement changes, update `.node-version` and the Ezone musl archive together.
-3. After building the patched Host, use a fresh profile to verify the plugin market, Computer Use and connectors across a process restart. Set `AGENTKIT_DSH_ROOT` to the patched checkout.
+3. After building the patched Host, use a fresh profile to verify all 10 default optional bundles across a process restart. Set `AGENTKIT_DSH_ROOT` to the patched checkout.
 
    ```sh
    AGENTKIT_DSH_ROOT=../deepseek-harness AGENTKIT_DSH_HOME="$(mktemp -d)" \
@@ -182,7 +188,7 @@ checkout and is the last gate before you commit.
 
    The second command runs the desktop checkout’s `electron-updater` against temporary loopback feeds. It simulates macOS and Windows clients switching between the three native channels, checks upgrades across RCs, equal versions, downgrades and paused rollouts, then verifies differential downloads. See `.artifacts/desktop-differential.json` for results. The next release number is a test fixture.
 
-   When upgrading DSH, review the official installer and digest in `scripts/windows-official-installer.mjs`. Update the size and npm `dist.integrity` of the matching `@deepseek-ai/dsh-cua-macos` release in `scripts/desktop-cua-helper.mjs`. Check the helper digest, signature and notarization in both the built macOS app and the extracted update. After installation, open Experimental Plugins → Computer Use. Verify that the macOS backend is running and check Accessibility and Screen Recording permissions separately.
+   When upgrading DSH, review the official installer and digest in `scripts/windows-official-installer.mjs`. Update the size and npm `dist.integrity` of the matching `@deepseek-ai/dsh-cua-macos` release in `scripts/desktop-cua-helper.mjs`. Check the helper digest, signature and notarization in both the built macOS app and the extracted update. After installation, open Plugins → Built-in plugin configuration → Computer Use. Verify that the macOS backend is running and check Accessibility and Screen Recording permissions separately.
 
 6. Verify model selection and streaming replies with a live model. On cellular data, pair with local Studio, continue a cloud Session after disconnecting Studio, and restore pending approvals after a 45-second drop. Exercise both allow once and deny on the original pending items, then confirm desktop sync and a single receipt per run. After signing, qualify an update from an installed build and confirm the app can read the next version's feed.
 

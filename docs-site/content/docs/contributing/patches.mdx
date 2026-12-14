@@ -15,16 +15,22 @@ DSH 是官方宿主，我们不改它的源码树。但产品需要的一些行�
 
 | 事实 | 值 | 依据 |
 | --- | --- | --- |
-| 固定基线版本 | `0.3.0-rc.1` | `dsh-pin.json` 的 `version` |
-| 基线 commit | `bb6cdc38…`（完整 SHA） | `dsh-pin.json` 的 `commit` / `baseCommit` |
-| 上游 ref | `dsh-v0.3.0-rc.1` | `dsh-pin.json` 的 `ref` |
-| 当前补丁序列 | 以 `patches` 数组为准 | `patches/dsh-v0.3.0-rc.1/manifest.json` |
+| 固定基线版本 | `0.3.0-rc.2` | `dsh-pin.json` 的 `version` |
+| 基线 commit | `3c8592f5…`（完整 SHA） | `dsh-pin.json` 的 `commit` / `baseCommit` |
+| 上游 ref | `dsh-v0.3.0-rc.2` | `dsh-pin.json` 的 `ref` |
+| 当前补丁序列 | 以 `patches` 数组为准 | `patches/dsh-v0.3.0-rc.2/manifest.json` |
 | 已退役补丁 | 35 个，其中 26 个已归并 | 同上 `retired` |
-| 补丁目录 | `patches/dsh-v0.3.0-rc.1/` | `dsh-pin.json` 的 `patchDirectory` |
+| 补丁目录 | `patches/dsh-v0.3.0-rc.2/` | `dsh-pin.json` 的 `patchDirectory` |
 
 <Callout type="warn" title="版本号不要凭记忆写">
   历史目录保留各版的源码和校验信息。当前生效的补丁目录由 `dsh-pin.json` 中的 `patchDirectory` 指定。
 </Callout>
+
+## RC.2 适配
+
+RC.2 保留 50 个维护提交。官方新增的 `plugins.item.control` 可以在卡片和详情页头复用同一个开关。StarOrigin Harness 的签名版本列表和操作仍由 `091` 渲染。调整 `091`、`092` 时，需同时保留原生图标查找和开关。
+
+Studio 在 `cordis.patch.yml` 里通过 `ui-cua.config.enabled` 默认开启自动电脑操作。旧配置由 DSH 迁移。原生源码和测试已移到 `packages/computer-use/`。事件收发图已改为按需生成，不再放入 `108`。
 
 ## RC.1 补丁归属
 
@@ -45,7 +51,7 @@ RC.1 的维护提交从 77 个减到 50 个。分两次归并的 26 个补丁在
 
 ```text
 dsh-pin.json                       固定基线：version / commit / ref / patchDirectory / 摘要
-patches/dsh-v0.3.0-rc.1/
+patches/dsh-v0.3.0-rc.2/
 ├─ 009-desktop-product-package.patch   编号 + 名称 + .patch
 ├─ 080-native-owned-turn-recovery-and-dispatch.patch
 ├─ …                                   按编号升序应用
@@ -59,12 +65,12 @@ patches/dsh-v0.3.0-rc.1/
 ├─ 108-generated-host-contracts.patch
 ├─ manifest.json                       评审元数据：类别、风险、依赖、验证矩阵、退出条件
 └─ source.json                         导出物描述符：commit 序列、tree、bundle 摘要
-host-source/dsh-v0.3.0-rc.1/
+host-source/dsh-v0.3.0-rc.2/
 └─ maintenance.bundle                  Git bundle，含基线前置与维护分支
 ```
 
 `PATCH_ROOT` 由 `Makefile` 从 `dsh-pin.json` 的 `patchDirectory` 解析，默认
-`patches/dsh-v0.3.0-rc.1`。`DSH_MAINTENANCE_ROOT` 是你自己的维护检出目录，必须显式指定。
+`patches/dsh-v0.3.0-rc.2`。`DSH_MAINTENANCE_ROOT` 是你自己的维护检出目录，必须显式指定。
 
 ## 四步工作流
 
@@ -148,7 +154,7 @@ make patch-source-verify DSH_ROOT=../deepseek-harness
 
    三方合并只供诊断。只要有补丁不能直接应用，脚本就返回非零，依赖它的补丁仍标记为受阻。补丁全部应用后仍需验证行为。
 2. 在候选基线上新建维护分支，按顺序移植上一版维护提交。验证上游行为等价后再将补丁记入 `retired`，保留依据。更新 `dsh-pin.json`、补丁清单和精确 DSH 依赖，导出并校验新 bundle。macOS、Windows 和签名前的 Host 验收均读取所选 Studio 提交的 pin。Node 运行时要求变化时，同步更新 `.node-version` 和 Ezone 的 musl 归档。
-3. 构建打过补丁的 Host 后，用全新配置检查插件市场、Computer Use 和连接器。将 `AGENTKIT_DSH_ROOT` 指向维护分支的检出目录。脚本启用组件后会重启 Host，逐项复核加载结果。
+3. 构建打过补丁的 Host 后，用全新配置检查全部 10 个默认可选插件。将 `AGENTKIT_DSH_ROOT` 指向维护分支的检出目录。脚本启用组件后会重启 Host，逐项复核加载结果。
 
    ```sh
    AGENTKIT_DSH_ROOT=../deepseek-harness AGENTKIT_DSH_HOME="$(mktemp -d)" \
@@ -178,7 +184,7 @@ make patch-source-verify DSH_ROOT=../deepseek-harness
 
    第二条命令让 DSH 自带的 `electron-updater` 请求本机临时更新源。它分别模拟 macOS 和 Windows 客户端切换三个原生频道，检查跨 RC 升级、同版本、回退和暂停发布的判断，再验证差分下载。结果写入 `.artifacts/desktop-differential.json`。其中的下版版本号仅用于测试。
 
-   升级 DSH 时同步核对 `scripts/windows-official-installer.mjs` 的官方安装包及摘要，并在 `scripts/desktop-cua-helper.mjs` 中更新同版本 `@deepseek-ai/dsh-cua-macos` 的包大小和 npm `dist.integrity`。macOS 打包和更新包解压后都要验证官方辅助程序的摘要、签名和公证。安装后打开「实验性插件 → 自动电脑操作」，分别确认 macOS 后端已运行、辅助功能和屏幕录制已获授权。
+   升级 DSH 时同步核对 `scripts/windows-official-installer.mjs` 的官方安装包及摘要，并在 `scripts/desktop-cua-helper.mjs` 中更新同版本 `@deepseek-ai/dsh-cua-macos` 的包大小和 npm `dist.integrity`。macOS 打包和更新包解压后都要验证官方辅助程序的摘要、签名和公证。安装后打开「插件 → 内置插件配置 → 自动电脑操作」，分别确认 macOS 后端已运行、辅助功能和屏幕录制已获授权。
 
 6. 另用真实模型验证模型选择和流式回复。用手机流量验证本机扫码、断开本机后继续云会话，以及待审批断线 45 秒后用同一会话和待办完成允许一次与拒绝，确认桌面同步和运行回执只出现一次。签名后从已安装版本验证更新，确认客户端能继续读取下一版 feed。
 

@@ -7,9 +7,9 @@ import { pathToFileURL } from 'node:url';
 
 // npm dist.integrity, reviewed alongside the DSH tag. Never resolve a dist-tag at build time.
 const provider = Object.freeze({
-  version: '0.3.0-rc.1',
-  size: 2712782,
-  integrity: 'sha512-BIIECmFrFqlxwPaod5zb0MEhfuFEfqlrFgXVOPIG3OVZDftg3R8LCcTnPrwi1fhuayhqp9No0dDVxQdXj3ND8A==',
+  version: '0.3.0-rc.2',
+  size: 2712491,
+  integrity: 'sha512-3HRm21TmyWvg/N/tt2w+55HlQNRlTgWwYf0hwMLrX9+y/PA+p87UCb8pmX4dcytSG/C4rowZ6j8x+z963Tubew==',
 });
 
 export function macCuaProvider(version) {
@@ -72,10 +72,10 @@ export async function stageMacCuaHelper({ checkout, source, target, dshVersion }
   const { verifyMacOSNotarizedApplication } = await load('apps/desktop/scripts/verify-macos-signature.mjs');
   // Upstream hashes the entire Desktop packaging toolchain. Check that against
   // the original tag, and separately forbid changes to the helper sources.
-  execFileSync('git', ['diff', '--exit-code', 'HEAD', '--', 'packages/experimental/cua-macos/native',
-    'packages/experimental/app-cast/native/macos', 'scripts/cua-helper'], { cwd: checkout, stdio: 'pipe' });
+  execFileSync('git', ['diff', '--exit-code', 'HEAD', '--', 'packages/computer-use/cua-macos/native',
+    'packages/computer-use/app-cast/native/macos', 'scripts/cua-helper'], { cwd: checkout, stdio: 'pipe' });
   const sourceDigest = cuaHelperSourceDigest(source);
-  const destination = join(checkout, 'packages/experimental/cua-macos');
+  const destination = join(checkout, 'packages/computer-use/cua-macos');
   const outputs = [join(destination, 'native/bin'), join(destination, 'cua-helper.json')];
   for (const path of outputs) {
     const present = await lstat(path).catch(error => { if (error.code !== 'ENOENT') throw error; });

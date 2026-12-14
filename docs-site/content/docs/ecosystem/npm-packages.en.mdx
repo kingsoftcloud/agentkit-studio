@@ -40,7 +40,7 @@ status: new
   <Tab value="pnpm">
     Choose a published package whose `engines.dsh` matches your Host. The existing `0.0.25` npm artifact is for `0.2.2-rc.1`.
 
-    For the `0.3.0-rc.1` source candidate, use the [local plugin tarball](../getting-started/install.mdx).
+    For the `0.3.0-rc.2` source candidate, use the [local plugin tarball](../getting-started/install.mdx).
   </Tab>
   <Tab value="Desktop app">
     Just install the packaged app — the plugin is already bundled. macOS ships Apple Silicon only; Windows uses an
@@ -52,7 +52,7 @@ status: new
 
 | Declaration | Value | Location |
 | --- | --- | --- |
-| `engines` | `node ^24.22.3 \|\| >=26.13.1`, `dsh 0.3.0-rc.1` | `package.json:86-89` |
+| `engines` | `node ^24.22.3 \|\| >=26.13.1`, `dsh 0.3.0-rc.2` | `package.json:86-89` |
 | `peerDependencies` | `@deepseek-ai/cordis ^4.2.0` | `package.json:127-129` |
 | `packageManager` / `license` | `pnpm@10.33.2` / `Apache-2.0` | `package.json:6,172` |
 
@@ -83,7 +83,7 @@ The package reaches the Host through two manifests; both are required:
 
 | File | Role | Key fields |
 | --- | --- | --- |
-| `studio.plugin.json` | Declares identity, Host baseline, capabilities, contributions | `id: agentkit-studio`, `requiredHostApi: dsh-native/0.3.0-rc.1`, `requiredDsh: 0.3.0-rc.1`, `requiredHostContract: 1`, four `capabilities`, three `contributes` |
+| `studio.plugin.json` | Declares identity, Host baseline, capabilities, contributions | `id: agentkit-studio`, `requiredHostApi: dsh-native/0.3.0-rc.2`, `requiredDsh: 0.3.0-rc.2`, `requiredHostContract: 1`, four `capabilities`, three `contributes` |
 | `cordis.patch.yml` | Inserts the plugin into the DSH composition graph | Trailing `insert: - id: agentkit-studio, name: '@kingsoftcloud/agentkit-studio'` |
 
 Three more `package.json` blocks tell the DSH frontend how to load it: `dsh.bundle.patch` points at `./cordis.patch.yml`
@@ -133,7 +133,7 @@ make check && make release-check                # 4. full gate
 | Step | What it proves | Source |
 | --- | --- | --- |
 | 1 | The package version matches expectations | `package.json:3` |
-| 2 | Enables the plugin market, Computer Use and connectors, restarts DSH, and checks the source, enabled state and live entries of each bundle | `scripts/verify-dsh-plugin-market.mjs` |
+| 2 | Enables the 10 default optional bundles, restarts DSH, and checks the source, enabled state and live entries of each bundle | `scripts/verify-dsh-plugin-market.mjs` |
 | 3 | All five lifecycle actions take effect against a real Host | `package.json:61` |
 | 4 | DSH pin, Node version, contract types, portability, and the full test suite | `package.json:49` |
 
@@ -170,7 +170,7 @@ Source: `.github/workflows/publish-npm.yml:1-65`.
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `EBADENGINE` or immediate exit | Node is outside `^24.22.3 \|\| >=26.13.1`; Node 22 and 25 are unsupported | Install Node 24.22.3 or 26.13.1 and newer; see [version compatibility](../releases/compatibility.mdx) |
-| `STUDIO_HOST_INCOMPATIBLE` | DSH is not `0.3.0-rc.1` | Align the DSH version exactly |
+| `STUDIO_HOST_INCOMPATIBLE` | DSH is not `0.3.0-rc.2` | Align the DSH version exactly |
 | No UI / plugin fails to load | `dist/client.js` missing, or `cordis.patch.yml` not applied | Confirm `files` includes `dist` and `dsh.bundle.patch` points at the file; reinstall to trigger `prepack` |
 | Digest verification fails | Package replaced or version drifted | Reinstall; never edit `native-package-pins.json` to bypass |
 | `Cannot find module '@deepseek-ai/cordis'` | Peer unmet | Install `^4.1.0` (`^4.0.4` for the expert catalog) |

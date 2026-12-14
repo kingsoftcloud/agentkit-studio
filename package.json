@@ -89,7 +89,7 @@
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
-    "dsh": "0.3.0-rc.1"
+    "dsh": "0.3.0-rc.2"
   },
   "dsh": {
     "client": {
@@ -133,7 +133,7 @@
   },
   "dependencies": {
     "@astral-sh/ruff-wasm-nodejs": "0.16.8",
-    "@deepseek-ai/dsh-agent-team": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-agent-team": "0.3.0-rc.2",
     "@modelcontextprotocol/sdk": "1.32.0",
     "@openai/codex": "0.159.2",
     "ajv": "8.17.1",
@@ -152,8 +152,8 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-api-gateway": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-util-values": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-api-gateway": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-util-values": "0.3.0-rc.2",
     "@electron/asar": "3.4.1",
     "@kingsoftcloud/agentkit-harness-core": "0.0.50",
     "@kingsoftcloud/agentkit-harness-node": "0.0.50",

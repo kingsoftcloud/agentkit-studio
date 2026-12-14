@@ -22,7 +22,7 @@ No. The desktop installer bundles its runtime. Only [the DSH plugin path](../get
 </Accordion>
 <Accordion title="Must the host version match exactly?">
 
-Yes. `engines.dsh` is pinned to `0.3.0-rc.1` (`package.json:85`); on a mismatch the plugin is refused at startup rather than degraded.
+Yes. `engines.dsh` is pinned to `0.3.0-rc.2` (`package.json#engines.dsh`); on a mismatch the plugin is refused at startup rather than degraded.
 
 </Accordion>
 </Accordions>
@@ -167,7 +167,7 @@ Uninstalling the app does not delete these directories; clean them up manually. 
 
 - **AgentKit Studio version** — the desktop app
 - **Studio plugin version** — product features and runtime adaptation layer
-- **DSH host compatibility version** — the pinned host baseline (`0.3.0-rc.1`), **not** the Studio product version
+- **DSH host compatibility version** — the pinned host baseline (`0.3.0-rc.2`), **not** the Studio product version
 
 (`src/client/pages/studio-settings.mjs:78-80`)
 

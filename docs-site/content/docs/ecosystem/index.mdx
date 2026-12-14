@@ -23,7 +23,7 @@ AgentKit Studio 不是封闭应用。它自身就是一个 DSH 插件，同时�
 | 专家目录 | 智能体面板内页 | — | `src/client/pages/expert-catalog.mjs` |
 | 模板广场 | 智能体面板内页 | — | `src/client/pages/template-square.mjs` |
 
-Studio **不提供插件市场**：市场就是 DSH 官方「插件」页的「已安装 / 发现」两个 tab，索引由 Host 的 `pluginMarket` 服务读取。Studio 只做两件事——把随包内置的社区索引添加到默认源，以及默认启用「自定义插件索引」与 Computer Use 两个官方 bundle。
+Studio 复用 DSH「插件」页。Host 的 `pluginMarket` 服务为「发现」读取社区索引。[默认插件](./plugin-market.mdx)包括连接器、语音输入等。自动电脑操作使用「内置插件配置」里的独立开关。
 
 <Callout type="info" title="市场只做元数据">
   安装、启用/停用、更新、卸载全部由官方 DSH 插件管理器执行；索引的抓取、校验、缓存、搜索与分页由官方 `pluginMarket` 服务完成。
@@ -50,8 +50,8 @@ Studio **不提供插件市场**：市场就是 DSH 官方「插件」页的「�
 | 版本 | 值 | 来源 |
 | --- | --- | --- |
 | 插件版本 | `0.0.25` | `package.json#version` |
-| DSH 基线 | `0.3.0-rc.1` | `studio.plugin.json#requiredDsh` |
-| Host API | `dsh-native/0.3.0-rc.1` | `studio.plugin.json#requiredHostApi` |
+| DSH 基线 | `0.3.0-rc.2` | `studio.plugin.json#requiredDsh` |
+| Host API | `dsh-native/0.3.0-rc.2` | `studio.plugin.json#requiredHostApi` |
 | Host 契约号 | `1` | `studio.plugin.json#requiredHostContract` |
 
 桌面应用还有第五个版本（`<dsh version>.<YYYYMMDD>.<ordinal>`），它**不是**插件 semver。完整的四维对照表在

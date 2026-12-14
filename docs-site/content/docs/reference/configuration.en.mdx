@@ -30,7 +30,7 @@ Product identity and packaging input. `copy` is the only optional section and co
 | `copy.<namespace>.<locale>.<key>` | object | Optional product copy, supports the `{productName}` template |
 | `desktop.appId` | `com.kingsoftcloud.agentkit-studio` | Desktop App ID |
 | `desktop.pluginRoots` | `@kingsoftcloud/agentkit-studio, routemind-studio` | Plugin root packages |
-| `desktop.defaultBundles` | `@kingsoftcloud/agentkit-studio` | Enabled by default in a new profile |
+| `desktop.defaultBundles` | Studio and [10 optional bundles](../ecosystem/plugin-market.mdx) | Desktop enables each new default once |
 | `desktop.updates.environment` | `production` | Update environment |
 | `desktop.updates.origin` | [release-origin] | Release HTTPS origin (redacted here) |
 | `desktop.updates.channel` | `nightly` | Update channel |
@@ -43,8 +43,8 @@ Product identity and packaging input. `copy` is the only optional section and co
 | --- | --- | --- |
 | `id` | `agentkit-studio` | Plugin identifier |
 | `version` | `0.0.34` | Follows `package.json#version` |
-| `requiredHostApi` | `dsh-native/0.3.0-rc.1` | Required Host API version |
-| `requiredDsh` | `0.3.0-rc.1` | Required DSH version |
+| `requiredHostApi` | `dsh-native/0.3.0-rc.2` | Required Host API version |
+| `requiredDsh` | `0.3.0-rc.2` | Required DSH version |
 | `requiredHostContract` | `1` | Host contract number |
 | `capabilities` | `studio.agent.catalog` · `studio.runtime.capabilities` · `studio.session.adapter` · `studio.workspace.dock` | Declared capabilities |
 | `contributes` | `route` · `resource` · `command` | Contribution kinds |
@@ -57,16 +57,16 @@ The DSH base pin. Raw commit SHAs and digests are internal, so this page shows p
 | --- | --- | --- |
 | `schemaVersion` | `1` | Pin file schema |
 | `repository` | `[dsh-repository]` | DSH upstream repository (redacted here) |
-| `version` | `0.3.0-rc.1` | Pinned DSH version |
-| `ref` | `dsh-v0.3.0-rc.1` | Pinned tag |
+| `version` | `0.3.0-rc.2` | Pinned DSH version |
+| `ref` | `dsh-v0.3.0-rc.2` | Pinned tag |
 | `commit` | `[commit-sha]` | Pinned commit; raw SHA is not shown here |
 | `baseCommit` | `[commit-sha]` | Base commit |
 | `patchedTree` | `[commit-sha]` | Tree object after patching |
 | `hostContract` | `1` | Host contract number |
 | `nodeRange` | `^24.22.3 \|\| >=26.13.1` | Minimum Node version |
-| `patchDirectory` | `patches/dsh-v0.3.0-rc.1` | Patch directory |
+| `patchDirectory` | `patches/dsh-v0.3.0-rc.2` | Patch directory |
 | `patchedSourceSha256` | `[sha256]` | Digest of the patched source |
-| `maintenanceSource` | `patches/dsh-v0.3.0-rc.1/source.json` | Maintenance manifest |
+| `maintenanceSource` | `patches/dsh-v0.3.0-rc.2/source.json` | Maintenance manifest |
 
 ## `cordis.patch.yml`
 
@@ -95,7 +95,7 @@ The DSH base pin. Raw commit SHAs and digests are internal, so this page shows p
 | Product schema | `1` | A new required key is a breaking change |
 | Plugin version | `0.0.34` | Matches `package.json#version` |
 | Host contract | `1` | Must equal `dsh-pin.json#hostContract` |
-| DSH version | `0.3.0-rc.1` | Pinned, does not follow npm latest |
+| DSH version | `0.3.0-rc.2` | Pinned, does not follow npm latest |
 
 ## Developer entry points
 

@@ -9,7 +9,7 @@ description: Plugin version × DSH baseline × Node runtime range × supported p
 
 | Plugin version | DSH baseline | `requiredHostApi` | Host contract | Node runtime range | macOS | Windows | Browser |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Source candidate** | `0.3.0-rc.1` | `dsh-native/0.3.0-rc.1` | `1` | `^24.22.3 \|\| >=26.13.1` | Target arm64 | Target x64 | Target Web |
+| **Source candidate** | `0.3.0-rc.2` | `dsh-native/0.3.0-rc.2` | `1` | `^24.22.3 \|\| >=26.13.1` | Target arm64 | Target x64 | Target Web |
 | **0.0.34** (current) | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
 | 0.0.16 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
 | 0.0.15 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
@@ -38,10 +38,10 @@ Both must match. `make release-check` enforces it.
 
 | Your DSH | `requiredDsh` | Result |
 | --- | --- | --- |
-| `0.3.0-rc.1` | `0.3.0-rc.1` | ✅ Pass |
-| `0.2.3` | `0.3.0-rc.1` | ❌ `STUDIO_HOST_INCOMPATIBLE` |
-| `0.2.1-rc.2` | `0.3.0-rc.1` | ❌ Same |
-| Unreadable | `0.3.0-rc.1` | ❌ Same (`actual: null`) |
+| `0.3.0-rc.2` | `0.3.0-rc.2` | ✅ Pass |
+| `0.2.3` | `0.3.0-rc.2` | ❌ `STUDIO_HOST_INCOMPATIBLE` |
+| `0.2.1-rc.2` | `0.3.0-rc.2` | ❌ Same |
+| Unreadable | `0.3.0-rc.2` | ❌ Same (`actual: null`) |
 
 Source: `src/host/compatibility.mjs:25`. Details in [host compatibility](../ecosystem/host-compatibility.mdx).
 
@@ -90,7 +90,7 @@ Source: `src/desktop-release-channels.mjs:49`, `src/product.json:34-38`, `script
 | Version | Source candidate value | How often it changes |
 | --- | --- | --- |
 | Plugin semver | Set to a new version for npm publication | Every release |
-| DSH baseline | `0.3.0-rc.1` | Follows DSH upgrades, infrequent |
+| DSH baseline | `0.3.0-rc.2` | Follows DSH upgrades, infrequent |
 | Host contract | `1` | Only when the capability surface changes |
 | Desktop version | `<dsh-version>.<YYYYMMDD>.<ordinal>` | Multiple builds per day |
 

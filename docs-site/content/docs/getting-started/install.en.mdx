@@ -12,7 +12,7 @@ AgentKit Studio ships in three forms. Choose by how you want to work, not by whi
 | You develop, debug patches, or verify real Host behavior | **D. From source** | Yes |
 
 <Callout type="info" title="Two versions, kept separate">
-The Studio product version and the DSH host version are different things. This source checkout targets DSH host `0.3.0-rc.1` (`dsh-pin.json`). Check the Host requirement on the artifact you plan to install.
+The Studio product version and the DSH host version are different things. This source checkout targets DSH host `0.3.0-rc.2` (`dsh-pin.json`). Check the Host requirement on the artifact you plan to install.
 After installing, **Settings → AgentKit Studio → Version and updates** shows all three version numbers independently (`src/client/pages/studio-settings.mjs:78-80`).
 </Callout>
 
@@ -85,10 +85,10 @@ Launch from the Start menu after installation. Windows has no Apple notarization
 
 ## C. As a DSH plugin
 
-Build the plugin from this checkout for the maintained `0.3.0-rc.1` Host. The existing npm `0.0.25` package targets `0.2.2-rc.1`. For any other published version, check its Host requirement with `npm view @kingsoftcloud/agentkit-studio@<version> engines.dsh`.
+Build the plugin from this checkout for the maintained `0.3.0-rc.2` Host. The existing npm `0.0.25` package targets `0.2.2-rc.1`. For any other published version, check its Host requirement with `npm view @kingsoftcloud/agentkit-studio@<version> engines.dsh`.
 
 ```sh
-dsh --version   # expect 0.3.0-rc.1
+dsh --version   # expect 0.3.0-rc.2
 pnpm install --frozen-lockfile
 make pack
 version=$(node -p "require('./package.json').version")
@@ -96,7 +96,7 @@ dsh plugin --profile web add "file:$(pwd)/.artifacts/kingsoftcloud-agentkit-stud
 ```
 
 <Callout type="warn" title="The host version must match">
-Studio declares `engines.dsh` as `0.3.0-rc.1` (`package.json:85`). On a mismatched host the plugin is refused at startup rather than degraded.
+Studio declares `engines.dsh` as `0.3.0-rc.2` (`package.json#engines.dsh`). On a mismatched host the plugin is refused at startup rather than degraded.
 </Callout>
 
 The plugin declares `route`, `resource` and `command` contributions (`studio.plugin.json:14-18`) and requires Host Contract version `1`.

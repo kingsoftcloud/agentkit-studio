@@ -1,6 +1,7 @@
 /** Preflight disposable Desktop resources before starting a native window. */
 import { readFile, realpath, stat } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
@@ -27,34 +28,36 @@ export async function assertDesktopDevResources({ source, primaryRuntime }) {
   if (!source || !primaryRuntime || !isAbsolute(source) || !isAbsolute(primaryRuntime)) {
     throw new Error('Specify absolute DSH source and prepared primary runtime paths; run prepare-studio-desktop-dev.mjs first');
   }
-  const assets = join(dirname(primaryRuntime), 'office-skills');
-  const manifest = JSON.parse(await readFile(join(primaryRuntime, 'runtime.json'), 'utf8'));
-  if (manifest.schemaVersion !== undefined && manifest.schemaVersion !== 2)
-    throw new Error('Unsupported Desktop primary runtime resource format');
-  const nodeOnly = manifest.schemaVersion === 2;
-  if (!nodeOnly || !/^[a-f0-9]{64}$/.test(manifest.officeLibrarySha256 ?? ''))
-    throw new Error('Desktop requires Node-only Office authoring resources; run prepare-studio-desktop-dev.mjs again');
-  if (nodeOnly && (manifest.python !== undefined || manifest.components !== undefined ||
-    Object.keys(manifest.pythonPackages ?? {}).length !== 0 || typeof manifest.node !== 'string'))
-    throw new Error('Node-only Desktop resources must declare Node and contain no Python metadata');
-  // The Host validates full metadata; this preflight checks its Node Office resources.
-  const required = [
-    ...['office', 'office-docx', 'office-pptx', 'office-xlsx', 'office-render', 'office-recalculate', 'office-export-pdf']
-      .map(name => join(assets, name, 'SKILL.md')),
-    join(primaryRuntime, 'runtime.json'),
-    ...['office-docx', 'office-pptx', 'office-xlsx', 'office-recalculate'].map(name => join(assets, name, 'SKILL.node.md')),
-    join(primaryRuntime, 'dependencies/node/node_modules/office.mjs'),
-    join(primaryRuntime, 'dependencies/node/bin', process.platform === 'win32' ? 'node.exe' : 'node'),
-    join(primaryRuntime, 'dependencies/pnpm/bin/pnpm.mjs')];
-  for (const path of required) {
-    if (!(await stat(path)).isFile()) throw new Error(`Desktop development resource is not a file: ${path}`);
+  const load = file => import(pathToFileURL(join(source, file)).href);
+  const json = async file => JSON.parse(await readFile(file, 'utf8'));
+  const { primaryRuntimePayloadDigest } = await load('scripts/primary-runtime/prepare.ts');
+  const { resolveDesktopBuildTarget } = await load('apps/desktop/scripts/desktop-build-paths.mjs');
+  const lock = await json(join(source, 'scripts/primary-runtime/lock.json'));
+  const desktop = join(source, 'apps/desktop');
+  const { version } = await json(join(desktop, 'package.json'));
+  const { version: pnpm } = await json(join(desktop, 'node_modules/pnpm/package.json'));
+  const manifest = await json(join(primaryRuntime, 'runtime.json'));
+  // The digest identifies the locked inputs. DSH's preparePrimaryRuntime runs
+  // the actual interpreter and Office document round trips before this check.
+  if (manifest.desktopVersion !== version || manifest.platform !== process.platform || manifest.arch !== process.arch
+    || manifest.node !== lock.nodeVersion || manifest.pnpm !== pnpm || manifest.python !== lock.pythonVersion
+    || !isDeepStrictEqual(manifest.pythonPackages, lock.pythonPackages)
+    || manifest.payloadDigest !== primaryRuntimePayloadDigest(resolveDesktopBuildTarget(), lock, pnpm)) {
+    throw new Error('Desktop runtime does not match the DSH release and dependency lock. Run prepare-studio-desktop-dev.mjs again');
   }
-  const library = await readFile(join(primaryRuntime, 'dependencies/node/node_modules/office.mjs'));
-  if (createHash('sha256').update(library).digest('hex') !== manifest.officeLibrarySha256)
-    throw new Error('Desktop Office library checksum mismatch; prepare resources again');
-  const require = createRequire(join(source, 'apps/desktop-host/package.json'));
+  const require = createRequire(join(source, 'packages/document/office-kit/package.json'));
   const cli = join(dirname(require.resolve('@deepseek-ai/libreoffice-kit/package.json')), 'lib/cli.js');
-  if (!(await stat(cli)).isFile()) throw new Error(`Desktop Office CLI is missing: ${cli}`);
+  const required = [
+    cli,
+    join(source, 'packages/skill/skill-office/assets/office/SKILL.md'),
+    join(primaryRuntime, 'dependencies/node/bin', process.platform === 'win32' ? 'node.exe' : 'node'),
+    join(primaryRuntime, 'dependencies/python', process.platform === 'win32' ? 'python.exe' : 'bin/python3'),
+    join(primaryRuntime, 'dependencies/pnpm/bin/pnpm.mjs'),
+  ];
+  for (const path of required) {
+    const entry = await stat(path);
+    if (!entry.isFile() || !entry.size) throw new Error(`Missing or empty Desktop resource: ${path}`);
+  }
 }
 
 /** A fatal native modal can block graceful close; only terminate this verifier's child. */

@@ -23,7 +23,7 @@ AgentKit Studio is not a closed app. It runs as a DSH plugin itself, and it expo
 | Expert catalog | Inner page of the Agents panel | — | `src/client/pages/expert-catalog.mjs` |
 | Template square | Inner page of the Agents panel | — | `src/client/pages/template-square.mjs` |
 
-Studio ships **no plugin market of its own**: the market is the official DSH Plugins page with its **Installed** and **Discover** tabs, and the Host's `pluginMarket` service reads the index. Studio does two things only — add the bundled community index as the default source, and enable the "Custom plugin indexes" and Computer Use bundles by default.
+Studio uses the DSH **Plugins** page. The Host's `pluginMarket` service reads the community index for **Discover**. The [default plugin selection](./plugin-market.mdx) includes connectors and voice input. Computer Use has its own switch in **Built-in plugin configuration**.
 
 <Callout type="info" title="The market is metadata only">
   Install, enable/disable, update, and uninstall are all executed by the official DSH plugin manager; fetching, validation, caching, search and paging belong to the official `pluginMarket` service.
@@ -50,8 +50,8 @@ A Studio plugin presents one identity but carries four version numbers at once:
 | Version | Value | Source |
 | --- | --- | --- |
 | Plugin version | `0.0.25` | `package.json#version` |
-| DSH baseline | `0.3.0-rc.1` | `studio.plugin.json#requiredDsh` |
-| Host API | `dsh-native/0.3.0-rc.1` | `studio.plugin.json#requiredHostApi` |
+| DSH baseline | `0.3.0-rc.2` | `studio.plugin.json#requiredDsh` |
+| Host API | `dsh-native/0.3.0-rc.2` | `studio.plugin.json#requiredHostApi` |
 | Host contract | `1` | `studio.plugin.json#requiredHostContract` |
 
 The desktop app carries a fifth version (`<dsh version>.<YYYYMMDD>.<ordinal>`), and it is **not** the plugin semver.

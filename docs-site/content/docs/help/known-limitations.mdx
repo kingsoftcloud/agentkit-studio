@@ -101,7 +101,7 @@ Studio 支持**三种**运行时（`src/client/theme.mjs:26`）：
 
 | 项 | 现状 |
 | --- | --- |
-| 宿主版本必须**精确匹配** | `engines.dsh = 0.3.0-rc.1`（`package.json:85`），不匹配会在启动阶段被拒绝 |
+| 宿主版本必须**精确匹配** | `engines.dsh = 0.3.0-rc.2`（`package.json#engines.dsh`），不匹配会在启动阶段被拒绝 |
 | 产品版本与宿主版本不同步 | 三个版本号在 设置 → AgentKit Studio → 版本与更新 里分开显示 |
 | `engines.node` 与 DSH 基线一致 | 两者均为 `^24.22.3 \|\| >=26.13.1`，不支持 Node 22 和 25；本地统一用 `.node-version` 的 24.22.3 |
 | `dist/` 不入 Git | 本地生成，`make dev` / `make pack` 会自动重建 |

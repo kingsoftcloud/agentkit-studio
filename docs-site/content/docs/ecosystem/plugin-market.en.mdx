@@ -117,9 +117,15 @@ Keep `index.json` in Git and publish the reviewed version to a stable HTTPS URL.
 
 ## When it is not enabled
 
-The official index service is mounted only with the experimental bundle `@deepseek-ai/dsh-experimental-plugin-market-bundle` ("Custom plugin indexes"). Studio enables it automatically the first time a profile starts with a given DSH version (the same default list also enables Computer Use, `@deepseek-ai/dsh-cua-bundle`), so the market works out of the box; when enabling fails or the installation does not carry the bundle, the market answers `PLUGIN_MARKET_UNAVAILABLE` and offers a one-click enable action.
+The Host loads the official index service with `@deepseek-ai/dsh-experimental-plugin-market-bundle`. When unavailable, the market returns `PLUGIN_MARKET_UNAVAILABLE` and offers to enable it.
 
-The defaults apply once per DSH version: a person who switches a default bundle off keeps it off, a retryable failure (network, pnpm) leaves no marker so the next start retries, and `AGENTKIT_STUDIO_DEFAULT_BUNDLES=0` turns the alignment off entirely.
+## Default plugins
+
+Studio Desktop enables voice input, custom plugin indexes, change requests and worktrees, connectors, timeline, persistent terminal, reasoning translation, evolving session titles, read-only Office preview and session auto-resume. Desktop records newly shipped defaults once. A subsequent manual deactivation survives restart. The Office preview renders in Desktop only.
+
+Computer Use defaults to on under **Plugins → Built-in plugin configuration**. A profile setting overrides the default. Read aloud, developer tools, auto review and the DSH badge skill are off by default. Enabling these features leaves OS permissions and the session's access mode unchanged. Cloud speech services require credentials and may incur charges. Session auto-resume uses the DSH defaults. On a normal restart, interrupted work resumes in a new model turn. If the previous process exited shortly after starting or beginning a recovery, DSH asks first. Completed and manually cancelled tasks stay stopped.
+
+Standalone Studio profiles apply optional bundles after initial model setup once per DSH version. Set `AGENTKIT_STUDIO_DEFAULT_BUNDLES=0` to skip that step. A retryable failure leaves the marker unwritten.
 
 ## Security and trust
 
@@ -131,6 +137,6 @@ An index is third-party content: titles, authors, labels and sources are declare
 | --- | --- |
 | Bundled index source (default source, document reads) | `src/plugin-market.mjs` |
 | Bundled index route | `src/host/routes/plugin-market-index.mjs` |
-| Default-enabled bundles | `src/host/default-bundles.mjs` |
+| Default-enabled bundles | `src/product.json`, `src/host/default-bundles.mjs`, `cordis.patch.yml` |
 | Install / enable / update | The official `pluginManager` (Studio adds no wrapper) |
 | Index generator | `scripts/build-plugin-market-index.mjs` |

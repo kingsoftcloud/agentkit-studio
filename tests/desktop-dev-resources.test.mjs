@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -20,51 +19,44 @@ test('desktop source links reject nested profiles, including paths through direc
   await assert.rejects(assertDesktopDevHome({ source, studio, home: join(alias, 'new-home') }), /outside/);
 });
 
-for (const nodeOnly of [false, true]) test(`Desktop checks actual Office assets and declared interpreters (Node-only: ${nodeOnly})`, async t => {
+test('Desktop verifies the release lock, Office skill and bundled interpreters before launch', async t => {
   const source = await mkdtemp(join(tmpdir(), 'studio-desktop-resources-'));
   t.after(() => rm(source, { recursive: true, force: true }));
   const primaryRuntime = join(source, 'runtime/primary-runtime');
-  const assets = join(source, 'runtime/office-skills');
-  const cli = join(source, 'apps/desktop-host/node_modules/@deepseek-ai/libreoffice-kit/lib/cli.js');
-  const node = join(primaryRuntime, 'dependencies/node/bin', process.platform === 'win32' ? 'node.exe' : 'node');
-  const python = join(primaryRuntime, 'dependencies/python', ...(process.platform === 'win32' ? ['python.exe'] : ['bin/python3']));
-  for (const path of [cli, join(dirname(dirname(cli)), 'package.json'),
-    node, ...nodeOnly ? [] : [python], join(primaryRuntime, 'dependencies/pnpm/bin/pnpm.mjs'),
-    ...['office', 'office-docx', 'office-pptx', 'office-xlsx', 'office-recalculate', 'office-export-pdf'].map(name => join(assets, name, 'SKILL.md'))]) {
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, path.endsWith('package.json') ? '{"name":"@deepseek-ai/libreoffice-kit"}' : 'fixture');
+  async function file(path, contents = 'fixture') {
+    const name = join(source, path);
+    await mkdir(dirname(name), { recursive: true });
+    await writeFile(name, typeof contents === 'string' ? contents : JSON.stringify(contents));
+    return name;
   }
-  const manifest = { desktopVersion: '1', platform: process.platform, arch: process.arch, node: '24.21.0', pnpm: '11.28.5',
-    officeLibrarySha256: createHash('sha256').update('fixture').digest('hex'),
-    pythonPackages: {}, ...nodeOnly ? { schemaVersion: 2 } : { python: '3.12.14' } };
-  await writeFile(join(primaryRuntime, 'runtime.json'), JSON.stringify(manifest));
-  if (!nodeOnly) {
-    await assert.rejects(assertDesktopDevResources({ source, primaryRuntime }), /requires Node-only Office/);
-    return;
+  const lock = { nodeVersion: '24.22.3', pythonVersion: '3.12.14', pythonPackages: { 'python-docx': '1.2.0' } };
+  const manifest = { desktopVersion: '1', platform: process.platform, arch: process.arch,
+    node: lock.nodeVersion, python: lock.pythonVersion, pythonPackages: lock.pythonPackages,
+    pnpm: '11.28.5', payloadDigest: 'a'.repeat(64) };
+  await file('scripts/primary-runtime/lock.json', lock);
+  await file('scripts/primary-runtime/prepare.ts', "export const primaryRuntimePayloadDigest = () => 'a'.repeat(64)");
+  await file('apps/desktop/scripts/desktop-build-paths.mjs', "export const resolveDesktopBuildTarget = () => 'fixture'");
+  await file('apps/desktop/package.json', { version: manifest.desktopVersion });
+  await file('apps/desktop/node_modules/pnpm/package.json', { version: manifest.pnpm });
+  await file('packages/document/office-kit/node_modules/@deepseek-ai/libreoffice-kit/package.json', { name: '@deepseek-ai/libreoffice-kit' });
+  await file('packages/document/office-kit/node_modules/@deepseek-ai/libreoffice-kit/lib/cli.js');
+  const resource = path => file('runtime/primary-runtime/dependencies/' + path);
+  await resource(process.platform === 'win32' ? 'node/bin/node.exe' : 'node/bin/node');
+  const python = await resource(process.platform === 'win32' ? 'python/python.exe' : 'python/bin/python3');
+  await resource('pnpm/bin/pnpm.mjs');
+  const check = () => assertDesktopDevResources({ source, primaryRuntime });
+  const save = changes => file('runtime/primary-runtime/runtime.json', { ...manifest, ...changes });
+  await save({});
+  await assert.rejects(check, /SKILL\.md/);
+  await file('packages/skill/skill-office/assets/office/SKILL.md');
+  await check();
+  for (const change of [{ payloadDigest: 'b'.repeat(64) }, { desktopVersion: 'old' }, { pythonPackages: {} }]) {
+    await save(change);
+    await assert.rejects(check, /dependency lock/);
   }
-  for (const path of [join(primaryRuntime, 'dependencies/node/node_modules/office.mjs'),
-    ...['office-docx', 'office-pptx', 'office-xlsx', 'office-recalculate'].map(name => join(assets, name, 'SKILL.node.md'))]) {
-    await mkdir(dirname(path), { recursive: true }); await writeFile(path, 'fixture');
-  }
-  await assert.rejects(assertDesktopDevResources({ source, primaryRuntime }), /office-render/);
-  await mkdir(join(assets, 'office-render'));
-  await writeFile(join(assets, 'office-render/SKILL.md'), '# fixture');
-  await assertDesktopDevResources({ source, primaryRuntime });
-  const library = join(primaryRuntime, 'dependencies/node/node_modules/office.mjs');
-  await writeFile(library, 'corrupt');
-  await assert.rejects(assertDesktopDevResources({ source, primaryRuntime }), /checksum mismatch/);
-  await writeFile(library, 'fixture');
-  if (nodeOnly) {
-    await writeFile(join(primaryRuntime, 'runtime.json'), JSON.stringify({ ...manifest, python: '3.12.14' }));
-    await assert.rejects(assertDesktopDevResources({ source, primaryRuntime }), /no Python metadata/);
-    await writeFile(join(primaryRuntime, 'runtime.json'), JSON.stringify(manifest));
-  } else {
-    await rm(python);
-    await assert.rejects(assertDesktopDevResources({ source, primaryRuntime }), /dependencies\/python/);
-    await writeFile(python, 'fixture');
-  }
-  await rm(node);
-  await assert.rejects(assertDesktopDevResources({ source, primaryRuntime }), /dependencies\/node\/bin\/node/);
+  await save({});
+  await rm(python);
+  await assert.rejects(check, /python/);
 });
 
 test('a stuck Electron close cannot leave the verifier child running', async () => {

@@ -10,15 +10,15 @@ description: Plugin and desktop versions, update channels, release verification 
 | Version | Current value | Used by | What changes when it moves |
 | --- | --- | --- | --- |
 | Plugin version | `0.0.34` | `package.json#version`, the npm package | Which plugin you install |
-| DSH baseline | `0.3.0-rc.1` | `studio.plugin.json#requiredDsh` | Must be **exactly equal** to the running DSH |
-| Host API | `dsh-native/0.3.0-rc.1` | `studio.plugin.json#requiredHostApi` | DSH uses it to admit the plugin |
+| DSH baseline | `0.3.0-rc.2` | `studio.plugin.json#requiredDsh` | Must be **exactly equal** to the running DSH |
+| Host API | `dsh-native/0.3.0-rc.2` | `studio.plugin.json#requiredHostApi` | DSH uses it to admit the plugin |
 | Host contract | `1` | `studio.plugin.json#requiredHostContract` | Increments when the capability surface changes |
 | Desktop version | `<dsh-version>.<YYYYMMDD>.<ordinal>` | Electron installer and update feed | Determines whether an update can land |
 
 Source: `package.json:2-3`, `studio.plugin.json:2-6`, `src/desktop-release-channels.mjs:14-16`.
 
 <Callout type="info" title="Desktop versions are not plugin versions">
-  A desktop version looks like `0.3.0-rc.1.20261212.1` — DSH version, build date, and same-day ordinal.
+  A desktop version looks like `0.3.0-rc.2.20261214.1` — DSH version, build date, and same-day ordinal.
   Multiple builds in one day therefore become `…20261128.1`, `…20261128.2`, and so on. The plugin semver is unaffected.
 </Callout>
 

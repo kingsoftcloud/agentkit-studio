@@ -1,0 +1,360 @@
+diff --git a/packages/llm/llm-pi-ai/README.i18n.yaml b/packages/llm/llm-pi-ai/README.i18n.yaml
+index 153b694593bd0ec391e8865e2dff8479ffc1da20..dbe73c20f08911ce48950da43b3e8c6d6c4e6291 100644
+--- a/packages/llm/llm-pi-ai/README.i18n.yaml
++++ b/packages/llm/llm-pi-ai/README.i18n.yaml
+@@ -33,8 +33,8 @@
+   en: 376f83206858b601
+   zh: 38bb6993609c96a6
+ /deepseek-ai-dsh-llm-pi-ai/use-this-package/run-with-reasoning-and-wire-compatibility:
+-  en: 99b0a951c7d55c47
+-  zh: 9116c2f332b1cb70
++  en: c161f4370064e712
++  zh: 50948f2171292a8b
+ /deepseek-ai-dsh-llm-pi-ai/use-this-package/change-configuration-at-runtime:
+   en: 841bbf7d06489b57
+   zh: 93e6bfa1dcb694a6
+diff --git a/packages/llm/llm-pi-ai/README.md b/packages/llm/llm-pi-ai/README.md
+index 2935a2d4229997636d14b50bb67565c4ea351fc5..ef630706e180eb7cee0ec485cd6c268573a6be7c 100644
+--- a/packages/llm/llm-pi-ai/README.md
++++ b/packages/llm/llm-pi-ai/README.md
+@@ -137,7 +137,7 @@ A profile's `models` list replaces the route's installed catalog rather than ext
+ 
+ `reasoningEfforts` declares a model's selectable thinking levels: each key is a level selectors offer, its value the spelling dispatch sends on the wire, so `max: ultra` renames a level for a gateway with its own vocabulary. Declaring `off` states that the model can turn reasoning off; its value may stay empty, and pi-ai then sends the protocol's own instruction: `reasoning.effort: "none"` on the Responses protocols, `thinking: {type: disabled}` on Anthropic Messages, and nothing on Chat Completions unless `compat.thinkingFormat` selects a vendor form. Without `off`, the Responses protocols and Anthropic Messages send no reasoning parameter; the `deepseek` and `openrouter` forms send nothing either, while the `zai`, `qwen`, and `qwen-chat-template` forms still send their off field, and Gemini sends a zero thinking budget or, for a model that takes levels, the lowest level. Omitting the field keeps the installed catalog entry's capability; `false` declares a non-reasoning model. `compat` switches reshape the request for endpoints pi-ai cannot recognize — which role carries the system prompt, which field caps output, how a thinking level travels — configurable per route and per model. A model neither the entry nor the installed catalog sizes takes the route's `defaultContextWindow` and `defaultMaxTokens` fallbacks.
+ 
+-Exact-model metadata lists `reasoning.efforts` from least to greatest selectable effort. A configuration function can select from that list before `prepareCall()` validates the concrete effort. The adapter receives only the resolved controls. pi-ai runs a request that names no effort at `off`, so a model that supports `off` reports it as `defaultEffort` unless the profile sets `reasoning`, and a model without `off` reports no default; its request then carries what its protocol sends without `off`. Selecting `off` does not guarantee disabled reasoning: a protocol that expresses it by omitting the reasoning field leaves the gateway's default in effect. Reasoning tokens at any selected level count toward the request's output cap.
++Exact-model metadata lists `reasoning.efforts` from least to greatest selectable effort. A supported `defaultReasoningEffort` on a model entry overrides the route's `reasoning` for that model. An explicitly selected effort takes precedence over both. A configuration function can select from that list before `prepareCall()` validates the concrete effort. The adapter receives only the resolved controls. pi-ai runs a request that names no effort at `off`, so a model that supports `off` reports it as `defaultEffort` unless the model or profile sets a default, and a model without `off` reports no default; its request then carries what its protocol sends without `off`. Selecting `off` does not guarantee disabled reasoning: a protocol that expresses it by omitting the reasoning field leaves the gateway's default in effect. Reasoning tokens at any selected level count toward the request's output cap.
+ 
+ For self-hosted Chat Completions endpoints, `thinkingTokenBudgetField` selects the reasoning-budget parameter, and `vllmPriority` sets an integer scheduler priority when the server enables priority scheduling. Template arguments accept `$var: thinking.budget`. `openai-responses` gateways can set `supportsMaxOutputTokens: false` to omit `max_output_tokens`; Azure and Codex transports ignore this shared compatibility field. These controls are opt-in; catalog-owned Anthropic effort and fallback capabilities are not configurable switches.
+ 
+diff --git a/packages/llm/llm-pi-ai/README.zh.md b/packages/llm/llm-pi-ai/README.zh.md
+index ea25e461b78ca191c1c7efc8c0dcca4a0cb757e9..ff29fb5bc7a87645c10e5b1d4c6fb50bd3ccecbb 100644
+--- a/packages/llm/llm-pi-ai/README.zh.md
++++ b/packages/llm/llm-pi-ai/README.zh.md
+@@ -137,7 +137,7 @@ profile 的 `models` 列表会替换而非扩展路由的已安装目录；每
+ 
+ `reasoningEfforts` 声明模型可选择的 thinking 等级：每个键都是选择器提供的等级，其值是分派时在协议中发送的拼写，因此 `max: ultra` 可以为拥有自有词汇的网关重命名等级。声明 `off` 表示该模型支持关闭思考；其值可以留空，此时 pi-ai 发送协议自己的指令：Responses 协议为 `reasoning.effort: "none"`，Anthropic Messages 为 `thinking: {type: disabled}`，Chat Completions 不发送任何内容，除非 `compat.thinkingFormat` 选择了厂商格式。未声明 `off` 时，Responses 协议与 Anthropic Messages 不带任何推理参数；`deepseek` 与 `openrouter` 格式同样不发送，`zai`、`qwen` 与 `qwen-chat-template` 格式仍会发送各自的关闭字段，Gemini 则发送为零的思考预算，对按等级思考的模型发送最低等级。省略该字段时保留已安装目录条目的能力；`false` 声明非推理模型。对于 pi-ai 无法识别的端点，`compat` 开关重塑请求——哪个角色携带系统提示词、哪个字段限制输出、thinking 等级如何传递——可逐路由、逐模型配置。条目与已安装目录都没有尺寸的模型，会采用路由的 `defaultContextWindow` 与 `defaultMaxTokens` 回退值。
+ 
+-确切模型元数据将 `reasoning.efforts` 按可选强度从低到高排列。配置函数可从该列表中选择，再由 `prepareCall()` 校验具体强度。适配器只接收解析后的控制项。pi-ai 把未指定等级的请求按 `off` 执行，因此支持 `off` 的模型在 profile 未设置 `reasoning` 时以它作为 `defaultEffort`，不支持 `off` 的模型没有默认等级，其请求携带的内容即所在协议在未声明 `off` 时发送的内容。选择 `off` 不保证禁用推理：以省略推理字段表达该值的协议会沿用网关默认行为。所选等级下产生的推理 token 都计入该请求的输出上限。
++确切模型元数据将 `reasoning.efforts` 按可选强度从低到高排列。模型条目可用其支持的 `defaultReasoningEffort` 覆盖路由的 `reasoning`。调用方显式选择的等级优先于两者。配置函数可从该列表中选择，再由 `prepareCall()` 校验具体强度。适配器只接收解析后的控制项。pi-ai 把未指定等级的请求按 `off` 执行，因此支持 `off` 的模型在 模型和 profile 都未设置默认值 时以它作为 `defaultEffort`，不支持 `off` 的模型没有默认等级，其请求携带的内容即所在协议在未声明 `off` 时发送的内容。选择 `off` 不保证禁用推理：以省略推理字段表达该值的协议会沿用网关默认行为。所选等级下产生的推理 token 都计入该请求的输出上限。
+ 
+ 对于自托管 Chat Completions 端点，`thinkingTokenBudgetField` 选择推理预算参数，`vllmPriority` 在服务端启用优先级调度时设置整数调度优先级。模板参数接受 `$var: thinking.budget`。`openai-responses` 网关可设置 `supportsMaxOutputTokens: false` 来省略 `max_output_tokens`；Azure 与 Codex 传输会忽略这个共享兼容字段。这些控制均需显式启用；目录拥有的 Anthropic effort 和回退能力不是可配置开关。
+ 
+diff --git a/packages/llm/llm-pi-ai/src/adapter.ts b/packages/llm/llm-pi-ai/src/adapter.ts
+index 7aca96e0998fb0c0199087382724d402f5807f50..344f0c92896f09662b95a0215af6a5a8e137b825 100644
+--- a/packages/llm/llm-pi-ai/src/adapter.ts
++++ b/packages/llm/llm-pi-ai/src/adapter.ts
+@@ -64,10 +64,11 @@ import type {
+ import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+ import { brandString } from '@deepseek-ai/dsh-brand'
+ import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
++import { getSupportedThinkingLevels } from './catalog.ts'
+ import type { ResolvedPiAiProviderProfile } from './config.ts'
+ import { requestImageTarget, toPiContext } from './context.ts'
+ import { resolveImageRequestBudget } from './image-policy.ts'
+-import { conversationUpdates, createModels, getSupportedThinkingLevels } from './models.ts'
++import { conversationUpdates, createModels } from './models.ts'
+ import { toStreamChunks } from './stream.ts'
+ import { bindThinkingToPrefix } from './prefix-binding.ts'
+ import type { PrefixDigests } from './prefix-binding.ts'
+@@ -420,9 +421,10 @@ export class PiAiAdapter extends LlmAdapter {
+     const resolvedModel = this.modelOf(snapshot, provider, model)
+     // A configured level this model cannot take describes as no default, so
+     // the request path still refuses it instead of running at `off`.
+-    const defaultLevel = profile.reasoning === undefined
++    const configured = profile.defaultReasoningEfforts.get(model) ?? profile.reasoning
++    const defaultLevel = configured === undefined
+       ? impliedReasoningLevel(resolvedModel)
+-      : describableReasoningLevel(resolvedModel, profile.reasoning)
++      : describableReasoningLevel(resolvedModel, configured)
+     // Only a cap the deployment configured is a request default; the
+     // catalog's `maxTokens` sizes the model and stops there.
+     const configuredMaxTokens = profile.configuredMaxTokens.get(model)
+@@ -476,7 +478,7 @@ export class PiAiAdapter extends LlmAdapter {
+       : options
+     const reasoning = resolveReasoningLevel(
+       model,
+-      options.reasoningEffort ?? profile.reasoning,
++      options.reasoningEffort ?? profile.defaultReasoningEfforts.get(options.model) ?? profile.reasoning,
+     )
+     const apiKey = await this.config.resolveApiKey(options.provider, profile)
+ 
+diff --git a/packages/llm/llm-pi-ai/src/catalog.ts b/packages/llm/llm-pi-ai/src/catalog.ts
+index 27ea566590531fa880a3d4b94818562ecdd432fe..0ed2313aa217175d640b09ff0797e81cef8fae79 100644
+--- a/packages/llm/llm-pi-ai/src/catalog.ts
++++ b/packages/llm/llm-pi-ai/src/catalog.ts
+@@ -86,6 +86,21 @@ const THINKING_LEVEL_GATE: Record<ModelThinkingLevel, true> = {
+ /** Every pi-ai thinking level a profile may declare, in escalation order. */
+ export const THINKING_LEVELS = Object.keys(THINKING_LEVEL_GATE) as readonly ModelThinkingLevel[]
+ 
++/**
++ * Resolve the selectable efforts in pi-ai's escalation order.
++ * @param model - model with reasoning support and wire mappings.
++ * @returns the efforts the model supports.
++ */
++export function getSupportedThinkingLevels(model: Model<Api>): ModelThinkingLevel[] {
++  if (!model.reasoning) return ['off']
++  return THINKING_LEVELS.filter((level) => {
++    const mapped = model.thinkingLevelMap?.[level]
++    if (mapped === null) return false
++    if (level === 'xhigh' || level === 'max') return mapped !== undefined
++    return true
++  })
++}
++
+ /** One reasoning-dispatch wire format a profile may name. */
+ export type PiAiThinkingFormat = NonNullable<OpenAICompletionsCompat['thinkingFormat']>
+ 
+@@ -752,6 +767,8 @@ export interface PiAiModelProfile {
+    * declares the offered levels and their wire spellings.
+    */
+   reasoningEfforts?: false | PiAiReasoningEfforts
++  /** Supported effort used for this model before the route's reasoning default. */
++  defaultReasoningEffort?: ModelThinkingLevel
+   /** pi-ai wire-compatibility switches for this model, winning over the route's per field; one its protocol does not declare is refused. */
+   compat?: PiAiCompatProfile
+ }
+@@ -944,7 +961,7 @@ function resolveModelCompat(
+   return { compat: { ...inherited, ...configured } as ModelCompat }
+ }
+ 
+-/** One route's materialized catalog, plus the request caps its profile chose. */
++/** One route's materialized catalog and configured request defaults. */
+ export interface RouteCatalog {
+   /** The materialized models in configuration order. */
+   models: readonly Model<Api>[]
+@@ -961,6 +978,8 @@ export interface RouteCatalog {
+    * picked, so only an explicit configuration lands here.
+    */
+   configuredMaxTokens: ReadonlyMap<string, number>
++  /** Explicit reasoning defaults by model id. */
++  defaultReasoningEfforts: ReadonlyMap<string, ModelThinkingLevel>
+ }
+ 
+ /**
+@@ -970,7 +989,7 @@ export interface RouteCatalog {
+  * `providers: { deepseek: { apiKeyEnv: … } }` profile working untouched.
+  * @param request - the route-level catalog facts.
+  * @param validation - strict writes reject every error; deferred reads retain model diagnostics.
+- * @returns the materialized models and the explicitly configured request caps.
++ * @returns the materialized models and explicitly configured request defaults.
+  */
+ export function resolveRouteModels(
+   request: RouteCatalogRequest,
+@@ -1026,6 +1045,7 @@ export function resolveRouteModels(
+   assertOfferedCompatFields(provider, 'route', request.compat)
+   const seen = new Set<string>()
+   const configuredMaxTokens = new Map<string, number>()
++  const defaultReasoningEfforts = new Map<string, ModelThinkingLevel>()
+   const resolveEntry = (entry: PiAiModelProfile): Model<Api> => {
+     assertOfferedCompatFields(provider, `model "${entry.id}"`, entry.compat)
+     if (entry.id.length === 0) invalid(provider, 'has a model with an empty id')
+@@ -1064,7 +1084,7 @@ export function resolveRouteModels(
+     // Only a value the profile named is a deployment choice; the catalog's is
+     // the model's capability and stays out of request defaults.
+     if (entry.maxTokens !== undefined) configuredMaxTokens.set(entry.id, entry.maxTokens)
+-    return {
++    const model: Model<Api> = {
+       // The installed entry lays the floor, and the fields below override it.
+       // Enumerating instead would silently drop every `Model` field this
+       // package does not model — reasoning-level spellings, compatibility
+@@ -1083,6 +1103,13 @@ export function resolveRouteModels(
+       ...resolveModelReasoning(provider, entry, base),
+       ...resolveModelCompat(provider, entry, request.compat, base, api),
+     }
++    if (entry.defaultReasoningEffort !== undefined) {
++      if (!model.reasoning || !getSupportedThinkingLevels(model).includes(entry.defaultReasoningEffort)) {
++        invalid(provider, `model "${entry.id}" does not support defaultReasoningEffort "${entry.defaultReasoningEffort}"`)
++      }
++      defaultReasoningEfforts.set(entry.id, entry.defaultReasoningEffort)
++    }
++    return model
+   }
+   const models: Model<Api>[] = []
+   for (const entry of entries) {
+@@ -1108,5 +1135,5 @@ export function resolveRouteModels(
+     invalid(provider, `sets compat "${field}", but no model on the route speaks a protocol that takes it;`
+       + ` it exists on ${takers.join(', ')}`)
+   }
+-  return { models: serviceableModels, configuredMaxTokens, modelErrors }
++  return { models: serviceableModels, configuredMaxTokens, defaultReasoningEfforts, modelErrors }
+ }
+diff --git a/packages/llm/llm-pi-ai/src/config.ts b/packages/llm/llm-pi-ai/src/config.ts
+index f0ad4799faf14e962c82834447341447974c97f1..95bed17db95e6cd0e88eb71acd861da83461fcb5 100644
+--- a/packages/llm/llm-pi-ai/src/config.ts
++++ b/packages/llm/llm-pi-ai/src/config.ts
+@@ -255,6 +255,8 @@ export interface ResolvedPiAiProviderProfile
+    * own, so a catalog capability must not appear here.
+    */
+   configuredMaxTokens: ReadonlyMap<string, number>
++  /** Default reasoning efforts explicitly set on individual models. */
++  defaultReasoningEfforts: ReadonlyMap<string, ModelThinkingLevel>
+ }
+ 
+ /** Plugin configuration: the provider routes this instance owns. */
+@@ -367,6 +369,7 @@ const modelFields = {
+   // `{}`, and absent must stay distinguishable — it means "inherit the
+   // installed catalog's capability", while `false` disables reasoning.
+   reasoningEfforts: z.union([z.const(false), reasoningEfforts]),
++  defaultReasoningEffort: z.union(THINKING_LEVELS),
+   compat: compatProfile,
+ }
+ 
+@@ -612,6 +615,7 @@ export function resolveProfiles(
+       ...rest.headers === undefined ? {} : { headers: { ...rest.headers } },
+       ...rest.thinkingBudgets === undefined ? {} : { thinkingBudgets: { ...rest.thinkingBudgets } },
+       configuredMaxTokens: catalog?.configuredMaxTokens ?? new Map(),
++      defaultReasoningEfforts: catalog?.defaultReasoningEfforts ?? new Map(),
+       modelErrors: catalog?.modelErrors ?? new Map(),
+       ...piProvider === undefined ? {} : { piProvider },
+       ...catalogError === undefined ? {} : { catalogError },
+diff --git a/packages/llm/llm-pi-ai/src/models.ts b/packages/llm/llm-pi-ai/src/models.ts
+index bde2148f1bdcbc7ecc56881fe140be4479a1fc42..772e407597917857887e456dabf208e4d7618126 100644
+--- a/packages/llm/llm-pi-ai/src/models.ts
++++ b/packages/llm/llm-pi-ai/src/models.ts
+@@ -5,14 +5,12 @@ import type {
+   Api,
+   CreateModelsOptions,
+   Model,
+-  ModelThinkingLevel,
+   MutableModels,
+   Provider,
+   ProviderAuth,
+   ProviderStreams,
+ } from '@earendil-works/pi-ai'
+ import type { LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
+-import { THINKING_LEVELS } from './catalog.ts'
+ 
+ /** Input accepted by the static, single-protocol providers this package builds. */
+ interface StaticProviderOptions {
+@@ -53,21 +51,6 @@ export function createProvider(input: StaticProviderOptions): Provider {
+ }
+ 
+ /**
+- * Resolve selectable reasoning levels from pi-ai's public model metadata.
+- * @param model - model descriptor carrying reasoning support and wire mappings.
+- * @returns supported levels in pi-ai's escalation order.
+- */
+-export function getSupportedThinkingLevels(model: Model<Api>): ModelThinkingLevel[] {
+-  if (!model.reasoning) return ['off']
+-  return THINKING_LEVELS.filter((level) => {
+-    const mapped = model.thinkingLevelMap?.[level]
+-    if (mapped === null) return false
+-    if (level === 'xhigh' || level === 'max') return mapped !== undefined
+-    return true
+-  })
+-}
+-
+-/**
+  * Resolve transcript update modes from the exact model's protocol capabilities.
+  * @param model - Materialized pi-ai model, including catalog compatibility flags.
+  * @returns Update modes consumed by prompt admission and tool-history projection.
+diff --git a/packages/llm/llm-pi-ai/tests/adapter.spec.ts b/packages/llm/llm-pi-ai/tests/adapter.spec.ts
+index 144e039a168e8b29c309654bc2fd55674a9df6e1..b47704139ec48f9c78de6d4f8fc57ea2cccc54d3 100644
+--- a/packages/llm/llm-pi-ai/tests/adapter.spec.ts
++++ b/packages/llm/llm-pi-ai/tests/adapter.spec.ts
+@@ -15,6 +15,7 @@ import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
+ import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
+ import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
+ import { DEFAULT_IMAGE_OFFLOAD_COUNT_QUANTUM, DEFAULT_MAX_REQUEST_IMAGE_BYTES, DEFAULT_MAX_REQUEST_IMAGES, resolveProfiles } from '../src/config.ts'
++import { getSupportedThinkingLevels } from '../src/catalog.ts'
+ import { memoryAuth } from './auth-double.ts'
+ import { assemble } from './assemble.ts'
+ import { anthropicTextEvents, closeMockServers, mockServer, textEvents } from './mock-server.ts'
+@@ -843,6 +844,68 @@ describe('provider profile lifecycle', () => {
+     })
+   })
+ 
++  it('uses each model’s default for selection and dispatch on a shared route', async () => {
++    vi.stubEnv('PI_TEST_KEY', 'test-key')
++    const server = await mockServer(Array.from({ length: 4 }, () => ({ events: textEvents })))
++    const ctx = new Context()
++    await ctx.plugin(LlmRuntime)
++    const provider = 'acme-gateway'
++    const reasoningEfforts = { low: 'low', high: 'high' }
++    await ctx.plugin(LlmPiAi, {
++      providers: {
++        [provider]: {
++          apiKeyEnv: 'PI_TEST_KEY',
++          api: 'openai-completions',
++          baseURL: `${server.url}/v1`,
++          models: [
++            { id: 'fast', reasoningEfforts, defaultReasoningEffort: 'low' },
++            { id: 'careful', reasoningEfforts, defaultReasoningEffort: 'high' },
++            { id: 'plain' },
++          ],
++        },
++      },
++    })
++
++    await expect(ctx.llm.resolveModelInfo(provider, 'fast')).resolves.toMatchObject({ reasoning: { defaultEffort: 'low' } })
++    await expect(ctx.llm.resolveModelInfo(provider, 'careful')).resolves.toMatchObject({ reasoning: { defaultEffort: 'high' } })
++    expect((await ctx.llm.resolveModelInfo(provider, 'plain')).reasoning).toBeUndefined()
++    await assemble(ctx, { provider, model: 'fast', messages: [] })
++    await assemble(ctx, { provider, model: 'careful', messages: [] })
++    await assemble(ctx, { provider, model: 'careful', reasoningEffort: brandString<ReasoningEffortId>('low'), messages: [] })
++    await assemble(ctx, { provider, model: 'plain', messages: [] })
++    expect(server.requests).toMatchObject([
++      { model: 'fast', reasoning_effort: 'low' },
++      { model: 'careful', reasoning_effort: 'high' },
++      { model: 'careful', reasoning_effort: 'low' },
++      { model: 'plain' },
++    ])
++    expect(server.requests[3]).not.toHaveProperty('reasoning_effort')
++  })
++
++  it('uses a bundled models.dev level for a per-model default and explicit selection', async () => {
++    vi.stubEnv('PI_TEST_KEY', 'test-key')
++    const server = await mockServer([{ events: textEvents }, { events: textEvents }])
++    const [catalogModel] = getBuiltinModels('deepseek')
++    if (catalogModel === undefined) throw new Error('the bundled catalog ships no deepseek model')
++    const effort = getSupportedThinkingLevels(catalogModel).at(-1)
++    if (effort === undefined) throw new Error('the bundled model offers no reasoning levels')
++    const ctx = new Context()
++    await ctx.plugin(LlmRuntime)
++    await ctx.plugin(LlmPiAi, {
++      providers: {
++        deepseek: {
++          apiKeyEnv: 'PI_TEST_KEY', baseURL: `${server.url}/v1`,
++          modelOverrides: { [catalogModel.id]: { defaultReasoningEffort: effort } },
++        },
++      },
++    })
++
++    await expect(ctx.llm.resolveModelInfo('deepseek', catalogModel.id)).resolves.toMatchObject({ reasoning: { defaultEffort: effort } })
++    await assemble(ctx, { provider: 'deepseek', model: catalogModel.id, messages: [] })
++    await assemble(ctx, { provider: 'deepseek', model: catalogModel.id, reasoningEffort: brandString<ReasoningEffortId>('low'), messages: [] })
++    expect(server.requests).toMatchObject([{ reasoning_effort: effort }, { reasoning_effort: 'low' }])
++  })
++
+   it('sends the declared wire spelling and refuses undeclared levels before network I/O', async () => {
+     vi.stubEnv('PI_TEST_KEY', 'test-key')
+     const server = await mockServer([{ events: textEvents }])
+diff --git a/packages/llm/llm-pi-ai/tests/catalog.spec.ts b/packages/llm/llm-pi-ai/tests/catalog.spec.ts
+index 1ed239790fb25de3328c207341b11bdd8f211ddf..d87c3e683c16a975807e7087c2852b9a9ac5f29c 100644
+--- a/packages/llm/llm-pi-ai/tests/catalog.spec.ts
++++ b/packages/llm/llm-pi-ai/tests/catalog.spec.ts
+@@ -12,9 +12,9 @@ import { getAllBuiltinModels, getBuiltinModels, getBuiltinProviders } from '@ear
+ import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
+ import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript'
+ import type { Api, Model, OpenAICompletionsCompat, Provider } from '@earendil-works/pi-ai'
+-import { catalogModels, catalogProvider } from '../src/catalog.ts'
++import { catalogModels, catalogProvider, getSupportedThinkingLevels } from '../src/catalog.ts'
+ import { resolveProfiles } from '../src/config.ts'
+-import { createModels, createProvider, getSupportedThinkingLevels } from '../src/models.ts'
++import { createModels, createProvider } from '../src/models.ts'
+ import { buildProvider, supportedProtocols } from '../src/provider.ts'
+ import { assemble } from './assemble.ts'
+ import { memoryAuth } from './auth-double.ts'
+@@ -720,6 +720,12 @@ describe('per-model reasoning efforts', () => {
+     expect(getSupportedThinkingLevels(model)).toEqual(['high'])
+   })
+ 
++  it('rejects a model default that the model does not offer', () => {
++    expect(() => modelOf(declared([{
++      id: 'm', reasoningEfforts: { high: 'high' }, defaultReasoningEffort: 'low',
++    }]))).toThrow(/model "m" does not support defaultReasoningEffort "low"/)
++  })
++
+   it('narrows a catalog model’s levels in place', () => {
+     const [catalogModel] = getBuiltinModels('deepseek')
+     if (catalogModel === undefined) throw new Error('the installed catalog ships no deepseek model')
