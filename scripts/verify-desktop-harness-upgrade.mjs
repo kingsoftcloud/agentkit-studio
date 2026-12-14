@@ -134,8 +134,8 @@ async function configureFixtureModels() {
     // A model switch budgets for the Host's 64K compaction headroom before the next turn.
     contextWindow: 131072, maxTokens: 4096,
   }));
-  await rpc('settings/update', { modelProvider: 'custom', modelBaseUrl: baseUrl, modelName: firstModel,
-    modelProfiles: profiles });
+  // Seed the native provider before exposing legacy profiles to the first-use
+  // importer. Otherwise it can write the same namespace between describe and mutate.
   await nativeRpc('credentials/set', { ref: credentialName, value: 'local-fixture' });
   const { namespaces } = await nativeRpc('settings/describe');
   const directory = namespaces.find(entry => entry.ns === 'llm-pi-ai');
@@ -150,6 +150,8 @@ async function configureFixtureModels() {
   await nativeRpc('settings/mutate', { ns: preferred.ns, expectedRevision: preferred.revision,
     ops: [{ op: 'set', path: ['provider'], value: route }, { op: 'set', path: ['model'], value: firstModel },
       { op: 'unset', path: ['reasoningEffort'] }] });
+  await rpc('settings/update', { modelProvider: 'custom', modelBaseUrl: baseUrl, modelName: firstModel,
+    modelProfiles: profiles });
   await page.reload();
   await expect(page.getByRole('button', { name: /^(智能体|Agents)$/ }).first()).toBeVisible({ timeout });
   const saved = await rpc('settings/get');
