@@ -163,7 +163,11 @@ async function nativeFixture(rootDir, { failActivation = false, failCreate = fal
       return { asOfSeq: 1, values: { agentTeam: team } };
     },
     async page({ address }) {
-      return { records: (sessionEvents.get(address.sessionId) || []).map(event => ({ type: 'event', event })) };
+      const id = address.kind === 'subagent' ? address.childSessionId : address.sessionId;
+      if (address.kind === 'subagent' && !catalogs.get(address.parentSessionId)?.some(row => row.id === id))
+        throw new Error('unknown direct child');
+      if (address.kind === 'session' && !catalogs.has(id)) throw new Error('subagent Sessions require their durable parent address');
+      return { records: (sessionEvents.get(id) || []).map(event => ({ type: 'event', event })) };
     },
   };
   const nativeTeams = {
@@ -322,7 +326,9 @@ test('TeamRun enables mode, maps preassigned creation, and reads cold catalogs w
     const liveRoot = fixture.liveAgents.get(run.id);
     const liveChild = fixture.liveAgents.get(activation.childId);
     fixture.liveAgents.delete(run.id); fixture.liveAgents.delete(activation.childId);
+    fixture.sessionEvents.set(activation.childId, [{ type: 'turn/end', data: { reason: { kind: 'error', error: { code: 'MODEL_UNAVAILABLE' } } } }]);
     const cold = await fixture.api.status({ runId: run.id });
+    assert.equal(cold.members.find(row => row.id === activation.childId).lastError?.code, 'MODEL_UNAVAILABLE');
     assert.deepEqual(cold.members.map(({ id, role, status }) => ({ id, role, status })), [
       { id: run.id, role: 'lead', status: 'inactive' }, { id: activation.childId, role: 'teammate', status: 'inactive' },
     ]);
