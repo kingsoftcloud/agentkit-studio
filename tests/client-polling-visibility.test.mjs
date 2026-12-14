@@ -65,15 +65,16 @@ function mountCloudSessionPicker(managedCloudSessions, agent = { id: 'ar-cloud' 
   };
 }
 
-async function mountMobileConversation(observeCloudNativeDsh) {
+async function mountMobileConversation(observeCloudNativeDsh, onRead) {
   const root = createHookRuntime(), conversation = createHookRuntime();
   const window = Object.assign(new EventTarget(), { document: new EventTarget(), navigator: { onLine: true } });
   const agent = { id: 'ar-cloud', carrier: 'native-mobile', sessionId: 'platform-session' };
   let reads = 0;
   const hostRemote = {
     managedCloudSessions: async () => ({ sessions: [{ sessionId: agent.sessionId, title: '已有会话' }] }),
-    cloudSession: async () => {
+    cloudSession: async (_query, signal) => {
       reads++;
+      if (onRead) return onRead(signal);
       return { status: 'idle', events: [], cursor: { source: 'runtime', historyEpoch: 'epoch', seq: 1 } };
     },
     observeCloudNativeDsh,
@@ -88,8 +89,31 @@ async function mountMobileConversation(observeCloudNativeDsh) {
   hooks = conversation.React;
   const settle = () => conversation.settle(child.type, child.props);
   await settle();
-  return { window, settle, reads: () => reads, connected: () => walk(conversation.tree()).some(node => node.children.includes('DSH 原生连接')) };
+  const text = label => walk(conversation.tree()).some(node => node.children.includes(label));
+  return { window, settle, text, reads: () => reads, connected: () => text('DSH 原生连接') };
 }
+
+test('an offline refresh cannot delay or overwrite the reconnected mobile session', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = [];
+  const view = await mountMobileConversation(async () => ({ available: true, cursor: 1 }),
+    signal => new Promise(resolve => pending.push({ resolve, signal })));
+  assert.equal(pending.length, 1);
+  view.window.navigator.onLine = false;
+  view.window.dispatchEvent(new Event('offline'));
+  assert.ok(pending[0].signal.aborted);
+  view.window.navigator.onLine = true;
+  view.window.dispatchEvent(new Event('online'));
+  await view.settle();
+  assert.equal(pending.length, 2);
+  pending[1].resolve({ status: 'idle', invocationId: null, events: [] });
+  await view.settle();
+  assert.ok(view.text('空闲'));
+  pending[0].resolve({ status: 'waiting', invocationId: 'stale-turn', events: [] });
+  await view.settle();
+  assert.ok(view.text('空闲'));
+  assert.equal(view.text('等待中'), false);
+});
 
 test('unsupported native observation backs off without blocking history and probes again on foreground', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -174,6 +198,46 @@ async function loadMobileRemote() {
   const { createMobileRemote } = await import('data:text/javascript;base64,' + Buffer.from(module.contents).toString('base64'));
   return createMobileRemote;
 }
+
+test('mobile read deadlines bound a stalled session lookup without replaying it or timing out writes', async t => {
+  const createMobileRemote = await loadMobileRemote();
+  const deadline = new AbortController(), caller = new AbortController();
+  const timeout = t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
+  const agentId = 'ar-cloud', sessionId = 'existing-session';
+  const calls = [];
+  const remote = createMobileRemote({ origin: 'https://mobile.example.test', doFetch: async (url, { signal }) => {
+    if (url.pathname.endsWith('/targets')) return Response.json({ targets: [{ id: agentId, kind: 'cloud' }] });
+    const action = url.pathname.split('/').at(-1);
+    calls.push(action);
+    if (action === 'CreateSession') {
+      assert.equal(signal, caller.signal);
+      return Response.json({ Code: 0, Data: { Session: { SessionId: sessionId, AgentId: agentId } } });
+    }
+    assert.equal(action, 'GetSession');
+    assert.notEqual(signal, caller.signal);
+    assert.equal(timeout.mock.calls.at(-1).arguments[0], 10_000);
+    deadline.abort(new DOMException('connection stalled', 'TimeoutError'));
+    signal.throwIfAborted();
+  } });
+  await remote.targets();
+  await assert.rejects(remote.cloudSessionSummary({ agentId, sessionId }, caller.signal), { name: 'TimeoutError' });
+  assert.equal(caller.signal.aborted, false);
+  await remote.createCloudSession({ agentId }, caller.signal);
+  assert.deepEqual(calls, ['GetSession', 'CreateSession']);
+});
+
+test('leaving a mobile session link aborts its in-flight ownership check', async () => {
+  const createMobileRemote = await loadMobileRemote();
+  const agentId = 'ar-cloud', caller = new AbortController();
+  const remote = createMobileRemote({ origin: 'https://mobile.example.test', doFetch: async (url, { signal }) => {
+    if (url.pathname.endsWith('/targets')) return Response.json({ targets: [{ id: agentId, kind: 'cloud' }] });
+    assert.ok(url.pathname.endsWith('/GetSession'));
+    caller.abort();
+    signal.throwIfAborted();
+  } });
+  await remote.targets();
+  await assert.rejects(remote.cloudSessionSummary({ agentId, sessionId: 's1' }, caller.signal), { name: 'AbortError' });
+});
 
 test('mobile sandbox reads recover from temporary bootstrap faults without replaying writes or ignoring cancellation', async () => {
   const createMobileRemote = await loadMobileRemote();

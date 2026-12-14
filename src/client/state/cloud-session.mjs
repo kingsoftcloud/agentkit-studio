@@ -84,7 +84,7 @@ export function createCloudSessionState({ hostRemote, agentId, sessionId, carrie
   const identity = { agentId, sessionId, ...(carrier ? { carrier } : {}) };
   const key = JSON.stringify(carrier ? [agentId, sessionId, carrier] : [agentId, sessionId]);
   const lifetime = new AbortController(), listeners = new Set();
-  let read, cursor = null, historyGeneration = 0;
+  let read, readController, cursor = null, historyGeneration = 0;
   let state = { status: null, invocationId: null, lastRun: null, events: [], hasMore: false,
     earlierCursor: null, loadingEarlier: false, earlierError: '',
     pending: pendingRuns.get(key) ?? null, pendingApproval: null, approvalAttempt: null, loading: false, readError: '',
@@ -138,18 +138,19 @@ export function createCloudSessionState({ hostRemote, agentId, sessionId, carrie
       set({ loadingEarlier: false, earlierError: '更早的消息加载失败，请重试。' });
     }
   }
-  async function load() {
+  async function load(signal) {
+    if (signal.aborted) return;
     const generation = historyGeneration;
     const firstPage = !cursor;
     try {
-      const snapshot = await hostRemote.cloudSession({ ...identity, ...(cursor ? { cursor } : {}) }, lifetime.signal);
-      if (lifetime.signal.aborted || generation !== historyGeneration) return;
+      const snapshot = await hostRemote.cloudSession({ ...identity, ...(cursor ? { cursor } : {}) }, signal);
+      if (signal.aborted || generation !== historyGeneration) return;
       if (!sessionStatuses.has(snapshot?.status) || !Array.isArray(snapshot.events)
         || !(snapshot.invocationId === null || typeof snapshot.invocationId === 'string')) throw new TypeError('Invalid cloud session snapshot');
       const pendingApproval = projectApproval(snapshot);
       if (carrier === 'native-mobile' && pendingApproval?.command) {
         pendingApproval.commandDigest = await approvalCommandDigest(pendingApproval);
-        if (lifetime.signal.aborted || generation !== historyGeneration) return;
+        if (signal.aborted || generation !== historyGeneration) return;
       }
       const incoming = snapshot.events.filter(visibleMessage);
       let events = state.events;
@@ -189,14 +190,21 @@ export function createCloudSessionState({ hostRemote, agentId, sessionId, carrie
         cancelRequested: state.cancelRequested === snapshot.invocationId ? state.cancelRequested : null,
       });
     } catch (error) {
-      if (lifetime.signal.aborted || generation !== historyGeneration || clearIfDenied(error)) return;
+      if (signal.aborted || generation !== historyGeneration || clearIfDenied(error)) return;
       set({ readError: '云端会话状态读取失败。' });
     }
   }
   function refresh() {
     if (lifetime.signal.aborted) return;
     if (!read) {
-      read = Promise.resolve().then(load).finally(() => { read = null; set({ loading: false }); });
+      const controller = new AbortController();
+      readController = controller;
+      const signal = AbortSignal.any([lifetime.signal, controller.signal]);
+      read = Promise.resolve().then(() => load(signal)).finally(() => {
+        if (controller !== readController) return;
+        read = readController = null;
+        set({ loading: false });
+      });
       set({ loading: true });
     }
     return read;
@@ -227,6 +235,13 @@ export function createCloudSessionState({ hostRemote, agentId, sessionId, carrie
     getSnapshot: () => state,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     refresh, loadEarlier,
+    interruptRefresh() {
+      // An offline read may never settle. Release only the snapshot, never an in-flight decision.
+      if (!readController) return;
+      readController.abort();
+      read = readController = null;
+      set({ loading: false });
+    },
     async send(text, { requestToolApproval = false, permissionMode } = {}) {
       if (lifetime.signal.aborted || !text.trim() || !cloudSessionCanSend(state) || pendingRuns.has(key)) return 'blocked';
       const id = newInvocationId();

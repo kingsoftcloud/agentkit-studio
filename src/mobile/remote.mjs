@@ -6,6 +6,12 @@ import { mobileConfirmationPattern, mobilePairingCodePattern } from '../studio-r
 const api = '/agentengine/mobile/v1';
 const identifier = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 const studioId = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const readActions = new Set(['GetSession', 'ListSessions', 'ListSessionEvents', 'ListSessionMessages', 'GetExecutionPolicy']);
+
+function readDeadline(signal) {
+  const timeout = AbortSignal.timeout(10_000);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
 
 function error(status, code) {
   return Object.assign(new Error(code || `请求失败（${status}）`), { code, status });
@@ -66,7 +72,8 @@ export function createMobileRemote({ origin = location.origin, doFetch = globalT
   function cloud(agentId) {
     const path = agentPath(agentId);
     async function action(name, payload, { signal } = {}) {
-      const response = await request(`${path}/actions/${name}`, { ...payload, AgentId: agentId }, signal);
+      const response = await request(`${path}/actions/${name}`, { ...payload, AgentId: agentId },
+        readActions.has(name) ? readDeadline(signal) : signal);
       const result = await value(response);
       if (result.Code !== 0 || !result.Data || typeof result.Data !== 'object') {
         throw error(result.Code || 502, result.ReasonCode);
@@ -100,7 +107,7 @@ export function createMobileRemote({ origin = location.origin, doFetch = globalT
       if (response.status !== 204) throw error(response.status);
     },
     async targets(signal) {
-      const data = await value(await request('/targets', {}, signal));
+      const data = await value(await request('/targets', {}, readDeadline(signal)));
       if (!Array.isArray(data.targets)) throw error(502, 'MOBILE_RESPONSE_INVALID');
       targets.clear();
       studios.clear();
@@ -151,7 +158,7 @@ export function createMobileRemote({ origin = location.origin, doFetch = globalT
     managedCloudSessions: operation('agents/cloud-sessions'),
     async cloudSessionSummary({ agentId, sessionId }, signal) {
       if (typeof sessionId !== 'string' || !identifier.test(sessionId)) throw error(400, 'INVALID_SESSION_ID');
-      const { data } = await cloud(agentId).action('GetSession', { SessionId: sessionId }, signal);
+      const { data } = await cloud(agentId).action('GetSession', { SessionId: sessionId }, { signal });
       if (data.Session?.AgentId !== agentId || data.Session.SessionId !== sessionId) {
         throw error(404, 'CLOUD_SESSION_NOT_FOUND');
       }
@@ -159,10 +166,8 @@ export function createMobileRemote({ origin = location.origin, doFetch = globalT
     },
     async cloudSessionTitlePreview({ agentId, sessionId }, signal) {
       if (typeof sessionId !== 'string' || !identifier.test(sessionId)) throw error(400, 'INVALID_SESSION_ID');
-      const timeout = AbortSignal.timeout(10_000);
-      const readSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
       const { data } = await cloud(agentId).action('ListSessionMessages', { SessionId: sessionId, Limit: 6, AfterSeqId: 0,
-        IncludeReasoning: false, IncludeToolEvents: false, IncludeAttachments: false }, { signal: readSignal });
+        IncludeReasoning: false, IncludeToolEvents: false, IncludeAttachments: false }, { signal });
       if (data.SessionId !== sessionId || !Array.isArray(data.Messages)) throw error(502, 'CLOUD_SESSION_HISTORY_INVALID');
       const firstInput = data.Messages.find(row => row?.SessionId === sessionId && row.Role === 'user'
         && typeof row.Content?.text === 'string' && row.Content.text.trim());
@@ -174,7 +179,7 @@ export function createMobileRemote({ origin = location.origin, doFetch = globalT
     decideCloudSessionApproval: operation('agents/cloud-session-approval'),
     async observeCloudNativeDsh({ agentId, sessionId, after }, signal) {
       const path = agentPath(agentId);
-      const response = await value(await request(`${path}/native/GetNativeDshAddress`, { AgentId: agentId, SessionId: sessionId }, signal));
+      const response = await value(await request(`${path}/native/GetNativeDshAddress`, { AgentId: agentId, SessionId: sessionId }, readDeadline(signal)));
       const address = response.Data?.Address;
       if (response.Code !== 0 || response.Data?.SessionId !== sessionId || address?.kind !== 'session'
         || typeof address.sessionId !== 'string' || !identifier.test(address.sessionId)) {

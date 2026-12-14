@@ -133,6 +133,7 @@ export function createCloudSessionPage({ ui, hostRemote, actions, pendingRuns = 
         if (mobile) {
           generation++;
           clearTimeout(timer);
+          next.interruptRefresh();
         }
         stopNative();
         setNativeConnected(false);
