@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { seed } from '../packages/expert-catalog/src/seed.mjs';
+import { seed } from '../packages/expert-catalog/test/fixture.mjs';
 import { createExpertCatalog } from '../packages/expert-catalog/src/catalog.mjs';
 import { createAgentStore } from '../src/agent-store.mjs';
 import { createTemplateAuthoring } from '../src/template-authoring.mjs';

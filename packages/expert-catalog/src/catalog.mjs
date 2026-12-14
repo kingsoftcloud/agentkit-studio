@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { seed } from './seed.mjs';
 const clone = value => structuredClone(value);
 const fail = (code, message) => { throw Object.assign(new Error(message), { code, status: 400 }); };
 export const TEMPLATE_CONTRACT = 'agentkit.studio.templates/v1';
@@ -24,7 +23,7 @@ export function validateCatalog(source) {
   }
   return source;
 }
-export function createExpertCatalog(source = seed, { assetRoot } = {}) {
+export function createExpertCatalog(source, { assetRoot } = {}) {
   source = clone(validateCatalog(source));
   const items = source.items.map(item => ({ ...clone(item), digest: `sha256:${createHash('sha256').update(JSON.stringify(item)).digest('hex')}` }));
   const byId = new Map(items.map(item => [item.id, item]));
@@ -53,7 +52,7 @@ export function createExpertCatalog(source = seed, { assetRoot } = {}) {
   }
   return {
     contract: TEMPLATE_CONTRACT,
-    list() { return { contract: TEMPLATE_CONTRACT, revision: source.revision, source: 'bundled', categories: clone(source.categories), items: items.map(item => {
+    list() { return { contract: TEMPLATE_CONTRACT, revision: source.revision, source: 'local', categories: clone(source.categories), items: items.filter(item => !item.teamRoleOnly).map(item => {
       const value = clone(item);
       if (value.artwork) value.artwork = { available: true };
       if (value.dependencies) value.dependencies = { skills: [ ...(value.dependencies.skills || []), ...(value.dependencies.additional || []).flatMap(group => group.skills || []) ].map(({ path, files, ...metadata }) => metadata), mcp: value.dependencies.mcp || [] };

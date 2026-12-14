@@ -5,7 +5,7 @@ function createTemplateRoutes({ templateCatalog, templateAuthoring, templateSumm
   return async (endpoint, payload, signal) => {
     if (endpoint.startsWith("team-templates/")) return { ok: true, value: await teamTemplates[endpoint.slice(15)](payload) };
     if (endpoint.startsWith("teams/")) return { ok: true, value: await studioTeams[endpoint.slice(6)](payload) };
-    if (endpoint === "templates/list") return { ok: true, value: await templateSummon.list() };
+    if (endpoint === "templates/list") return { ok: true, value: await templateSummon.list(payload) };
     if (endpoint.startsWith("template-workflows/")) return { ok: true, value: await templateWorkflows[endpoint.split("/")[1]](payload) };
     if (endpoint.startsWith("template-resources/")) return { ok: true, value: await templateResources[endpoint.split("/")[1]](payload) };
     if (endpoint === "templates/avatar") return { ok: true, value: await readCatalogAvatar(templateCatalog, payload) };

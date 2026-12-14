@@ -315,7 +315,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         modelCredentialStatus,
         teams: (action, payload = {}) => studioBridgeOperation(`teams/${action}`, payload),
         teamTemplates: (action, payload = {}) => studioBridgeOperation(`team-templates/${action}`, payload),
-        templates: () => studioBridgeOperation('templates/list', {}),
+        templates: (query = {}) => studioBridgeOperation('templates/list', query),
         prepareTemplate: ref => studioBridgeOperation('templates/prepare', ref),
         planTemplateSummon: payload => studioBridgeOperation('templates/summon-plan', payload),
         summonTemplate: payload => studioBridgeOperation('templates/summon', payload),

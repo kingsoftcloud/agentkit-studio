@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createExpertCatalog, exportTemplateDefinition } from '../packages/expert-catalog/src/catalog.mjs';
-import { seed } from '../packages/expert-catalog/src/seed.mjs';
+import { seed } from '../packages/expert-catalog/test/fixture.mjs';
 import { createTemplateAuthoring } from '../src/template-authoring.mjs';
 import { createAgentStore } from '../src/agent-store.mjs';
 import { createStudioBuild } from '../src/studio-build.mjs';
@@ -22,7 +22,7 @@ function payload(catalog, id, runtimeType = 'dsh-native') {
 test('all three runtimes use ordinary Agent revisions, editing and frozen Builds without losing bindings', async () => {
   const root = await mkdtemp(join(tmpdir(), 'studio-templates-'));
   try {
-    const store = createAgentStore({ storeDir: join(root, 'agents') }), catalog = createExpertCatalog(), build = createStudioBuild({ storeDir: root });
+    const store = createAgentStore({ storeDir: join(root, 'agents') }), catalog = createExpertCatalog(seed), build = createStudioBuild({ storeDir: root });
     const service = createTemplateAuthoring({ catalog, store, resources, platformResources: async kind => platformCatalog(kind) });
     for (const runtimeType of ['dsh-native', 'harness', 'codex']) for (const id of ['fullstack-engineer', 'knowledge-assistant', 'personal-writer']) {
       const input = payload(catalog, id, runtimeType), created = await service.create(input);
@@ -44,7 +44,7 @@ test('all three runtimes use ordinary Agent revisions, editing and frozen Builds
 });
 
 test('missing, stale or unsupported bindings and a changed template version never create an Agent', async () => {
-  const catalog = createExpertCatalog(); let writes = 0;
+  const catalog = createExpertCatalog(seed); let writes = 0;
   const service = createTemplateAuthoring({ catalog, store: { create: () => { writes++; } }, resources, platformResources: async kind => platformCatalog(kind) });
   const cases = [
     ['knowledge-assistant', draft => { draft.spec.bindings.plugins = []; }, 'TEMPLATE_BINDING_REQUIRED'],
@@ -61,7 +61,7 @@ test('missing, stale or unsupported bindings and a changed template version neve
 });
 
 test('Server catalog identity survives ordinary Agent creation and cannot be supplied by the caller', async () => {
-  const seedCatalog = createExpertCatalog(), catalog = { ...seedCatalog, prepare(ref) { const draft = seedCatalog.prepare(ref); draft.templateSource.catalogId = 'server-frozen-version'; return draft; } };
+  const seedCatalog = createExpertCatalog(seed), catalog = { ...seedCatalog, prepare(ref) { const draft = seedCatalog.prepare(ref); draft.templateSource.catalogId = 'server-frozen-version'; return draft; } };
   let written;
   const service = createTemplateAuthoring({ catalog, store: { create: value => { written = value; return value; } }, resources, platformResources: async kind => platformCatalog(kind) });
   const draft = payload(catalog, 'fullstack-engineer'); draft.templateSource.catalogId = 'untrusted-caller-version';
@@ -70,7 +70,7 @@ test('Server catalog identity survives ordinary Agent creation and cannot be sup
 });
 
 test('export then instantiate replaces author resources while preserving instructions and memory policy', async () => {
-  const catalog = createExpertCatalog();
+  const catalog = createExpertCatalog(seed);
   const author = payload(catalog, 'personal-writer');
   author.spec.bindings.plugins[0].config.binding.connectionRef = 'author-connection';
   author.spec.bindings.plugins[0].config.binding.resource.id = 'author-memory';
@@ -94,7 +94,7 @@ test('platform catalog uses paged Server data and exposes selectable metadata on
 });
 
 test('a harness template seed supports local-default Native memory without a cloud binding and preserves write.mode off, recall independence, scopes and rollout', async () => {
-  const catalog = createExpertCatalog();
+  const catalog = createExpertCatalog(seed);
   let created;
   const service = createTemplateAuthoring({ catalog, store: { create: value => { created = value; return value; } }, resources, platformResources: async kind => platformCatalog(kind) });
   const draft = payload(catalog, 'personal-writer', 'harness');
@@ -117,7 +117,7 @@ test('a harness template seed supports local-default Native memory without a clo
 });
 
 test('non-harness runtimes and cloud-bound harness seeds keep the original memory requirements', async () => {
-  const catalog = createExpertCatalog();
+  const catalog = createExpertCatalog(seed);
   const service = createTemplateAuthoring({ catalog, store: { create: () => { throw new Error('should not create'); } }, resources, platformResources: async kind => platformCatalog(kind) });
   // dsh-native + local-default + enabled + no binding: the memory-instance
   // requirement is NOT waived (local stays harness-only), so creation is rejected.
@@ -134,7 +134,7 @@ test('non-harness runtimes and cloud-bound harness seeds keep the original memor
 test('disabled local-default memory with write.mode off is valid for a no-requirement harness seed and survives a real store roundtrip', async () => {
   const root = await mkdtemp(join(tmpdir(), 'studio-templates-disabled-'));
   try {
-    const store = createAgentStore({ storeDir: join(root, 'agents') }), catalog = createExpertCatalog();
+    const store = createAgentStore({ storeDir: join(root, 'agents') }), catalog = createExpertCatalog(seed);
     const service = createTemplateAuthoring({ catalog, store, resources, platformResources: async kind => platformCatalog(kind) });
     // fullstack-engineer has no template requirements, so no memory-instance
     // binding is needed; a harness Agent may keep disabled local-default memory.
@@ -170,7 +170,7 @@ test('disabled local-default memory with write.mode off is valid for a no-requir
 test('disabled local memory does not bypass a required memory-instance binding, even with write.mode off', async () => {
   const root = await mkdtemp(join(tmpdir(), 'studio-templates-binding-'));
   try {
-    const store = createAgentStore({ storeDir: join(root, 'agents') }), catalog = createExpertCatalog();
+    const store = createAgentStore({ storeDir: join(root, 'agents') }), catalog = createExpertCatalog(seed);
     const service = createTemplateAuthoring({ catalog, store, resources, platformResources: async kind => platformCatalog(kind) });
     // personal-writer requires memory-instance; disabled local memory must NOT
     // satisfy that requirement, regardless of write.mode.

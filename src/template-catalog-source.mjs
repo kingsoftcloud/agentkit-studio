@@ -1,93 +1,201 @@
-/** Lazy Server definitions plus an identity-scoped metadata cache and offline seeds. */
+/** Lazy Server definitions plus an identity-scoped cache. Template content is distributed separately. */
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, mkdir, writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createExpertCatalog } from '../packages/expert-catalog/src/catalog.mjs';
+import { isStudioTemplate, resourcePage, selectCollection } from './template-listing.mjs';
 import { loadExpertCatalog } from '../packages/expert-catalog/src/release.mjs';
 import { createTemplateCatalogClient, templateDigest } from './template-catalog-client.mjs';
 import { createTemplatePackageCache } from './template-package-cache.mjs';
 import { createPublicTemplateCatalogClient } from './public-template-catalog.mjs';
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
-export async function createTemplateCatalogSource({ studioStoreDir, env = process.env, configuration, serverClient, fetchImpl=fetch }) {
+export async function createTemplateCatalogSource({ studioStoreDir, env = process.env, configuration, serverClient, fetchImpl = fetch }) {
   let settings;
-  try { settings = JSON.parse(await readFile(join(studioStoreDir,'template-source.json'),'utf8')); } catch(error) { if (error.code !== 'ENOENT') throw error; }
+  try {
+    settings = JSON.parse(await readFile(join(studioStoreDir, 'template-source.json'), 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
   const origin = env.AGENTKIT_TEMPLATE_SERVER_URL || settings?.origin;
-  if (!origin && (env.AGENTKIT_TEMPLATE_CATALOG_FILE || settings?.source==='local')) return loadExpertCatalog(env.AGENTKIT_TEMPLATE_CATALOG_FILE || join(studioStoreDir,'template-catalog','catalog.json'), { optional:!env.AGENTKIT_TEMPLATE_CATALOG_FILE, personalLocal:true });
-  const environment=env.AGENTKIT_TEMPLATE_ENVIRONMENT||settings?.environment||'online';
-  const fallback = createExpertCatalog(), direct = createTemplateCatalogClient({ origin, environment, configuration, serverClient, fetchImpl }), mirror=createPublicTemplateCatalogClient({environment,fetchImpl});
-  let retryServerAt=0;
-  const client={async action(name,payload={},options={}){
-    if(origin)return direct.action(name,payload,options);
-    const {values}=await(await configuration()).resolve();
-    if(values.cloudAccessKey&&values.cloudSecretKey&&Date.now()>=retryServerAt){try{return await direct.action(name,payload,options);}catch(error){if(options.signal?.aborted)throw error;retryServerAt=Date.now()+60000;}}
-    return mirror.action(name,payload,options);
-  }};
+  if (!origin && (env.AGENTKIT_TEMPLATE_CATALOG_FILE || settings?.source === 'local')) {
+    const file = env.AGENTKIT_TEMPLATE_CATALOG_FILE;
+    const local = await loadExpertCatalog(file || join(studioStoreDir, 'template-catalog', 'catalog.json'),
+      { optional: !file, personalLocal: true });
+    return {
+      ...local,
+      list(query = {}) {
+        return selectCollection(local.list(), query.collection);
+      },
+      listResources(query = {}, include) {
+        const items = local.resources().filter(item => item.kind === query.kind);
+        const listing = selectCollection({ source: 'personal-catalog', items }, query.collection);
+        return resourcePage(include ? listing.items.filter(include) : listing.items, query, listing);
+      },
+    };
+  }
+  const environment = env.AGENTKIT_TEMPLATE_ENVIRONMENT || settings?.environment || 'online';
+  const direct = createTemplateCatalogClient({ origin, environment, configuration, serverClient, fetchImpl });
+  const mirror = createPublicTemplateCatalogClient({ environment, fetchImpl });
+  const client = {
+    async action(name, payload = {}, options = {}) {
+      if (origin) return direct.action(name, payload, options);
+      const { values } = await (await configuration()).resolve();
+      if (values.cloudAccessKey && values.cloudSecretKey) {
+        const current = await state(values);
+        if (Date.now() >= current.retryServerAt) {
+          try {
+            return await direct.action(name, payload, options);
+          } catch (error) {
+            if (options.signal?.aborted) throw error;
+            current.retryServerAt = Date.now() + 60_000;
+          }
+        }
+      }
+      return mirror.action(name, payload, options);
+    },
+  };
   let active;
-  async function state() {
-    const { values } = await (await configuration()).resolve();
-    const identity = createHash('sha256').update(JSON.stringify([origin||'public-ks3',environment,values.cloudAccessKey || 'anonymous'])).digest('hex');
+  async function state(values) {
+    values ||= (await (await configuration()).resolve()).values;
+    const identity = createHash('sha256')
+      .update(JSON.stringify([origin || 'public-ks3', environment, values.cloudAccessKey || 'anonymous'])).digest('hex');
     if (active?.identity === identity) return active;
-    const root = join(studioStoreDir,'template-cache',identity), records = new Map(), index = new Map();
-    active = { identity, root, records, index, packages:createTemplatePackageCache({directory:join(root,'downloads'),client,fetchImpl}) };
+    const root = join(studioStoreDir, 'template-cache', identity);
+    active = {
+      identity, root, records: new Map(), index: new Map(), directories: new Map(), retryServerAt: 0,
+      packages: createTemplatePackageCache({ directory: join(root, 'downloads'), client, fetchImpl }),
+    };
     return active;
   }
-  const key = ref => `${ref.id}:${ref.digest || ''}`;
+  const key = ref => JSON.stringify([ref.catalogId, ref.id, ref.digest]);
+  const canReadCache = error => error.code === 'TEMPLATE_SERVER_UNAVAILABLE' && ![401, 403].includes(error.status);
   async function save(path, value) {
-    await mkdir(join(path,'..'),{recursive:true,mode:0o700}); const temporary=path+'.'+randomUUID()+'.next'; await writeFile(temporary,JSON.stringify(value),{mode:0o600}); await rename(temporary,path);
+    await mkdir(join(path, '..'), { recursive: true, mode: 0o700 });
+    const temporary = path + '.' + randomUUID() + '.next';
+    await writeFile(temporary, JSON.stringify(value), { mode: 0o600 });
+    await rename(temporary, path);
   }
-  function remember(current, result) {
-    for(const item of result.items) current.index.set(item.id,{...item,catalogId:result.catalogId});
-    current.listing = result; return result;
+  // Filter the complete snapshot before counting or paging. In-flight reads
+  // are shared by searches in the same account and expire after 30 seconds.
+  function directory(current, kind) {
+    if (!['agent', 'team', 'skill', 'mcp'].includes(kind)) fail('TEMPLATE_KIND_INVALID', '模板类型不可用');
+    const previous = current.directories.get(kind);
+    if (previous && Date.now() < previous.expires) return previous.pending;
+    const entry = { expires: Infinity };
+    entry.pending = loadDirectory(current, kind).then(listing => {
+      if (listing.offline) current.directories.delete(kind);
+      else entry.expires = Date.now() + 30_000;
+      return listing;
+    }, error => {
+      current.directories.delete(kind);
+      throw error;
+    });
+    current.directories.set(kind, entry);
+    return entry.pending;
+  }
+  async function loadDirectory(current, kind) {
+    const path = join(current.root, kind === 'agent' ? 'catalog.json' : kind + '.json');
+    let result;
+    try {
+      result = await fetchDirectory(kind);
+      await save(path, result);
+    } catch (error) {
+      if (!canReadCache(error)) throw error;
+      try {
+        const cached = JSON.parse(await readFile(path, 'utf8'));
+        const items = cached.items.filter(isStudioTemplate);
+        result = { ...cached, items, total: items.length, offline: true,
+          notice: '当前显示上次加载的目录。网络恢复后可重试，未下载的资源需要联网。' };
+      } catch { throw error; }
+    }
+    for (const item of result.items) current.index.set(item.id, { ...item, catalogId: result.catalogId });
+    return result;
+  }
+  async function fetchDirectory(kind) {
+    const first = await client.action('ListStudioTemplates', { Kind: kind, PageSize: 1000 });
+    if (!first.catalogId || !Array.isArray(first.items)) fail('TEMPLATE_CATALOG_INVALID', '模板目录格式无效');
+    const items = [...first.items];
+    let part = first;
+    for (let page = 2; part.hasMore; page++) {
+      part = await client.action('ListStudioTemplates', { Kind: kind, CatalogId: first.catalogId, Page: page, PageSize: 1000 });
+      if (part.catalogId !== first.catalogId || !part.items?.length || !Number.isSafeInteger(first.total) || items.length + part.items.length > first.total) fail('TEMPLATE_DEFINITION_CHANGED', '模板目录已更新，请刷新后重试');
+      items.push(...part.items);
+    }
+    if (first.total != null && items.length !== first.total) fail('TEMPLATE_CATALOG_INVALID', '目录未完整加载，请重试');
+    const visible = items.filter(isStudioTemplate);
+    return { ...first, items: visible, total: visible.length, hasMore: false };
   }
   async function ensure(ref, kind = 'agent', options = {}) {
     const current = await state();
-    try { const local=fallback.get(ref); if (ref.digest === local.digest) return local; } catch {}
-    if(current.records.has(key(ref)))return current.records.get(key(ref)).item;
-    const metadata=current.index.get(ref.id), catalogId=ref.catalogId || metadata?.catalogId || current.listing?.catalogId;
-    const cacheKey=createHash('sha256').update(key(ref)).digest('hex'), path=join(current.root,'definitions',cacheKey+'.json');
+    const catalogId = ref.catalogId || current.index.get(ref.id)?.catalogId;
+    const known = current.records.get(key(ref));
+    if (known && known.item.kind === kind && known.catalogId === catalogId && ref.digest) return known.item;
+    const cacheKey = createHash('sha256').update(key(ref)).digest('hex');
+    const path = join(current.root, 'definitions', cacheKey + '.json');
     let result;
-    try { result=await client.action('GetStudioTemplate',{CatalogId:catalogId,Id:ref.id,Kind:kind,Digest:ref.digest || ''},options); }
-    catch(error) { if(error.code!=='TEMPLATE_SERVER_UNAVAILABLE')throw error; try{result=JSON.parse(await readFile(path,'utf8'));}catch{throw error;} }
-    if(templateDigest(result.item)!==result.digest || (ref.digest && result.digest!==ref.digest))fail('TEMPLATE_DEFINITION_CHANGED','模板定义与锁定摘要不一致');
-    const record={...result,item:{...result.item,digest:result.digest}};current.records.set(key(record.item),record);current.records.set(key(ref),record);
-    await save(path,result); return record.item;
+    try {
+      result = await client.action('GetStudioTemplate', {
+        CatalogId: catalogId, Id: ref.id, Kind: kind, Digest: ref.digest || '',
+      }, options);
+    } catch (error) {
+      if (!canReadCache(error)) throw error;
+      try { result = JSON.parse(await readFile(path, 'utf8')); } catch { throw error; }
+    }
+    if (result.item?.kind !== kind || result.item.id !== ref.id || (catalogId && catalogId !== result.catalogId)
+      || templateDigest(result.item) !== result.digest || (ref.digest && result.digest !== ref.digest)) {
+      fail('TEMPLATE_DEFINITION_CHANGED', '模板定义与锁定版本不一致，请刷新后重试');
+    }
+    const record = { ...result, item: { ...result.item, digest: result.digest, catalogId: result.catalogId } };
+    current.records.set(key(record.item), record);
+    current.records.set(key(ref), record);
+    await save(path, result);
+    return record.item;
+  }
+  function definition(ref) {
+    const record = active?.records.get(key(ref));
+    if (!record) fail('TEMPLATE_DEFINITION_CHANGED', '请重新加载模板详情');
+    return record;
   }
   function get(ref) {
-    const item=active?.records.get(key(ref))?.item;
-    if(item)return structuredClone(item);
-    return fallback.get(ref);
+    return structuredClone(definition(ref).item);
   }
   function assets(ref) {
-    const record=active?.records.get(key(ref)); if(!record)return fallback.assets(ref);
-    const expand=group=>({...group,...(group.package?{package:{...record.packages[group.package.digest],...group.package,archive:{...record.archives[record.packages[group.package.digest].archiveId],catalogId:record.catalogId}}}:{}),additional:(group.additional||[]).map(expand)});
-    return {root:undefined,dependencies:expand(record.item.dependencies||{skills:[],mcp:[]})};
-  }
-  const source={isRemote:true,client,ensure,get,assets,resource:get,
-    async list() {
-      const current=await state();
-      try {
-        const result=await client.action('ListStudioTemplates',{PageSize:1000});
-        for(let page=2;result.hasMore;page++){const next=await client.action('ListStudioTemplates',{CatalogId:result.catalogId,Page:page,PageSize:1000});result.items.push(...next.items);result.hasMore=next.hasMore;}
-        await save(join(current.root,'catalog.json'),result);return remember(current,result);
-      }catch(error){
-        if(error.status===401||error.status===403)throw error;
-        try{const cached=JSON.parse(await readFile(join(current.root,'catalog.json'),'utf8'));return {...remember(current,cached),offline:true,notice:'正在显示本机目录缓存，尚未下载的资源需要连接 Server。'};}catch{return {...fallback.list(),offline:true,notice:'模板 Server 暂不可用，正在显示内置模板。'};}
+    const record = definition(ref);
+    function expand(group) {
+      const result = { ...group, additional: (group.additional || []).map(expand) };
+      if (group.package) {
+        const bundle = record.packages[group.package.digest];
+        result.package = { ...bundle, ...group.package,
+          archive: { ...record.archives[bundle.archiveId], catalogId: record.catalogId } };
       }
+      return result;
+    }
+    return { root: undefined, dependencies: expand(record.item.dependencies || { skills: [], mcp: [] }) };
+  }
+  return {
+    isRemote: true, client, ensure, get, assets, resource: get,
+    async list(query = {}) {
+      return selectCollection(await directory(await state(), 'agent'), query.collection);
     },
-    prepare(ref){const item=get(ref),catalogId=active?.records.get(key(ref))?.catalogId;return{name:item.name,description:item.description,spec:item.spec,requirements:item.requirements,runtimes:item.runtimes,examples:item.examples,templateSource:{catalog:'studio-builtin',...(catalogId?{catalogId}:{}),id:item.id,version:item.version,digest:item.digest}};},
-    async listResources(query={}){
-      const current=await state(),page=Number(query.cursor||1),result=await client.action('ListStudioTemplates',{Kind:query.kind,Query:query.query||'',Page:page,PageSize:Math.min(1000,query.limit||60)});
-      for(const item of result.items)current.index.set(item.id,{...item,catalogId:result.catalogId});
-      return{...result,nextCursor:result.hasMore?String(page+1):null};
+    prepare(ref) {
+      const { name, description, spec, requirements, runtimes, examples, catalogId, id, version, digest } = get(ref);
+      return { name, description, spec, requirements, runtimes, examples,
+        templateSource: { catalog: 'studio-builtin', catalogId, id, version, digest } };
     },
-    async packageCache(){return(await state()).packages;},
-    async avatar(ref){
-      const current=await state(),item=current.index.get(ref.id);if(!item?.artwork?.asset)return null;
-      const file=await current.packages.download({...item.artwork.asset,catalogId:item.catalogId}),bytes=await readFile(file);
-      if(bytes.length>4*1024*1024)fail('TEMPLATE_ARTWORK_INVALID','专家图片超过大小限制');
-      const mime=bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))?'image/png':bytes[0]===255&&bytes[1]===216?'image/jpeg':bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP'?'image/webp':null;
-      return mime?`data:${mime};base64,${bytes.toString('base64')}`:null;
+    async listResources(query = {}, include) {
+      const listing = selectCollection(await directory(await state(), query.kind), query.collection);
+      return resourcePage(include ? listing.items.filter(include) : listing.items, query, listing);
+    },
+    async packageCache() { return (await state()).packages; },
+    async avatar(ref) {
+      const current = await state(), item = current.index.get(ref.id);
+      if (!item?.artwork?.asset || (ref.digest && ref.digest !== item.digest)) return null;
+      const file = await current.packages.download({ ...item.artwork.asset, catalogId: item.catalogId });
+      const bytes = await readFile(file);
+      if (bytes.length > 4 * 1024 * 1024) fail('TEMPLATE_ARTWORK_INVALID', '专家图片超过大小限制');
+      const mime = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? 'image/png'
+        : bytes[0] === 255 && bytes[1] === 216 ? 'image/jpeg'
+        : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' : null;
+      return mime ? `data:${mime};base64,${bytes.toString('base64')}` : null;
     },
   };
-  return source;
 }

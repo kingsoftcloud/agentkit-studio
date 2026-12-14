@@ -51,3 +51,100 @@ test('a public mirror refuses a changed payload or any cross-environment referen
  const other=fixture(),latest=JSON.parse(other.bodies.get(other.base+'latest.json'));latest.manifest.url=latest.manifest.url.replace('/pre-online/','/online/');other.bodies.set(other.base+'latest.json',JSON.stringify(latest));
  await assert.rejects(other.client.action('ListStudioTemplates',{}),{code:'TEMPLATE_PUBLIC_ORIGIN_INVALID'});
 });
+
+test('simultaneous card requests share one index, even when one consumer cancels', async () => {
+  const { client, calls, asset } = fixture();
+  const cancel = new AbortController();
+  const ticket = signal => client.action('GetStudioTemplateDownload', { AssetId: asset.sha256 }, { signal });
+  const first = ticket(cancel.signal);
+  const remaining = [ticket(), ticket()];
+  cancel.abort();
+  await assert.rejects(first, { code: 'TEMPLATE_CANCELLED' });
+  assert.ok((await Promise.all(remaining)).every(item => item.sha256 === asset.sha256));
+  for (const name of ['latest.json', 'manifest.json', 'assets.json']) {
+    assert.equal(calls.filter(url => url.endsWith('/' + name)).length, 1);
+  }
+});
+
+test('a failed shared index read does not poison subsequent downloads', async () => {
+  const { client, bodies, asset, base } = fixture();
+  const path = base + 'catalogs/public-test/assets.json';
+  const original = bodies.get(path);
+  const ticket = () => client.action('GetStudioTemplateDownload', { AssetId: asset.sha256 });
+  bodies.set(path, '{}');
+  await assert.rejects(ticket(), { code: 'TEMPLATE_PUBLIC_INTEGRITY_FAILED' });
+  bodies.set(path, original);
+  assert.equal((await ticket()).sha256, asset.sha256);
+});
+
+test('community search uses one filtered snapshot across pages, and a different account reads its own catalog', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-community-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  let account = 'one';
+  const calls = [];
+  const source = await createTemplateCatalogSource({
+    studioStoreDir: directory, env: {},
+    configuration: async () => ({ resolve: async () => ({ values: { cloudAccessKey: account, cloudSecretKey: 'fixture' } }) }),
+    serverClient: async () => ({ action: async (action, { Page = 1, CatalogId }) => {
+      calls.push([action, account, Page, CatalogId]);
+      const items = Page === 1
+        ? [{ id: 'excluded', kind: 'team', name: '腾讯云技术支持' },
+          { id: 'docs-' + account, kind: 'team', name: '文档核查', artwork: { url: 'https://images.myqcloud.com/docs' } }]
+        : [{ id: 'excluded-mcp', kind: 'team', name: '应用开发', dependencies: { mcp: [{ key: 'cloudbase' }] } },
+          { id: 'review', kind: 'team', name: '需求核查' }];
+      return { data: { catalogId: account, total: 4, hasMore: Page === 1, items } };
+    } }),
+  });
+  const search = { kind: 'team', query: '核查', limit: 1 };
+  const [first, empty] = await Promise.all([source.listResources(search), source.listResources({ kind: 'team', query: '腾讯云' })]);
+  assert.equal(empty.total, 0);
+  assert.deepEqual([first.total, first.items[0].id, first.nextCursor], [2, 'docs-one', '2']);
+  const next = await source.listResources({ ...search, cursor: first.nextCursor });
+  assert.deepEqual([next.items[0].id, next.hasMore], ['review', false]);
+  assert.deepEqual(calls, [['ListStudioTemplates', 'one', 1, undefined], ['ListStudioTemplates', 'one', 2, 'one']]);
+  account = 'two';
+  assert.equal((await source.listResources(search)).items[0].id, 'docs-two');
+});
+
+test('collections follow the current release, keep role lookups pinned and never synthesize offline content', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'studio-revisions-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  let current = 'first', online = true;
+  const item = { kind: 'agent', id: 'example', name: 'Example' };
+  const summary = { ...item, digest: templateDigest(item) };
+  const create = () => createTemplateCatalogSource({
+    studioStoreDir: root, env: { AGENTKIT_TEMPLATE_SERVER_URL: 'http://127.0.0.1:5100' },
+    configuration: async () => ({ resolve: async () => ({ values: { cloudSecretKey: 'fixture' } }) }),
+    fetchImpl: async (url, { body }) => {
+      if (!online) throw new Error('offline');
+      const { Kind, CatalogId } = JSON.parse(body);
+      if (url.pathname.endsWith('/GetStudioTemplate')) {
+        return Response.json({ Code: 0, Data: { catalogId: CatalogId, item, digest: summary.digest } });
+      }
+      const items = [{ ...summary, kind: Kind }];
+      if (current !== 'first') items.push({ id: 'another', name: 'Another', kind: Kind, collection: 'studio' });
+      return Response.json({ Code: 0, Data: { catalogId: current, items, total: items.length } });
+    },
+  });
+  const host = await create(), selected = { collection: 'studio' };
+  const initial = await host.list(selected);
+  assert.deepEqual([initial.collection, initial.hasCollections, initial.total], ['community', false, 1]);
+  current = 'updated';
+  t.mock.timers.tick(31_000);
+  const updated = await host.list(selected);
+  assert.deepEqual([updated.collection, updated.hasCollections, updated.items[0].id], ['studio', true, 'another']);
+  const locked = { ...summary, catalogId: initial.catalogId };
+  assert.equal((await host.ensure(locked)).catalogId, 'first');
+  await assert.rejects(host.ensure(locked, 'team'), { code: 'TEMPLATE_DEFINITION_CHANGED' });
+  assert.equal((await host.listResources({ ...selected, kind: 'team' })).total, 1);
+  online = false;
+  const restarted = await create();
+  assert.equal((await restarted.list(selected)).offline, true);
+  const cached = await restarted.listResources({ kind: 'team', collection: 'community' });
+  assert.deepEqual([cached.offline, cached.catalogId, cached.items[0].id], [true, 'updated', 'example']);
+  await assert.rejects(restarted.listResources({ kind: 'skill' }), { code: 'TEMPLATE_SERVER_UNAVAILABLE' });
+  online = true;
+  current = 'next';
+  assert.equal((await restarted.list(selected)).catalogId, 'next');
+});

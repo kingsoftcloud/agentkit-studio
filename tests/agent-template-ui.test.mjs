@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAgentForm } from '../src/client/pages/agent-form.mjs';
 import { createPlatformResourcePicker } from '../src/client/pages/platform-resource-picker.mjs';
+import { seed as exampleCatalog } from '../packages/expert-catalog/test/fixture.mjs';
 import { createExpertCatalog } from '../packages/expert-catalog/src/catalog.mjs';
 const walk = node => node && typeof node === 'object' ? [node, ...node.children.flatMap(walk)] : [];
 function formHarness(props = {}, hostRemote = {}, actions = {}) {
@@ -249,7 +250,7 @@ test('switching a template preserves a user-written Prompt', () => {
 });
 
 test('catalog creation seeds the ordinary create form without turning it into an edit', () => {
-  const draft = createExpertCatalog().prepare('knowledge-assistant');
+  const draft = createExpertCatalog(exampleCatalog).prepare('knowledge-assistant');
   draft.spec.instructions.task = 'Reusable task method';
   const form = formHarness({ creationSeed: draft }), nodes = form.render();
   assert.ok(nodes.some(node => node.type === 'heading' && node.props.title === '配置你的专家'));

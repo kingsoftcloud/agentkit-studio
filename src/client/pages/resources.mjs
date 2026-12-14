@@ -206,8 +206,10 @@ export function createResourcePages({
         @media (max-width: 760px) { .resource-library .resource-row { flex-wrap: wrap; gap: 8px; } .resource-library .resource-row-main { flex-basis: calc(100% - 56px); } .resource-library .resource-row-actions { margin-left: auto; } }
       `),
       navigation,
-      ['mcp','skill'].includes(resourceKind) ? h(StudioSubnav, { value: libraryView, onChange: setLibraryView, items: [{ id: 'catalog', label: '资源广场' }, { id: 'installed', label: '已安装 / 已连接' }] }) : null,
-      h('div', { className: 'resource-toolbar', title: `${libraryHelp}${kindHelp}` },
+      ['mcp','skill'].includes(resourceKind) ? h(StudioSubnav, { value: libraryView, onChange: setLibraryView,
+        ariaLabel: '资源视图', items: resourceKind === 'mcp' ? [{ id: 'catalog', label: '连接器模板' }, { id: 'installed', label: '我的 MCP' }]
+          : [{ id: 'catalog', label: '技能模板' }, { id: 'installed', label: '已安装技能' }] }) : null,
+      (libraryView !== 'catalog' || !['mcp','skill'].includes(resourceKind)) && h('div', { className: 'resource-toolbar', title: `${libraryHelp}${kindHelp}` },
         !isPlatform && (libraryView !== 'catalog' || !['mcp','skill'].includes(resourceKind)) && status === 'ready' ? h(Fragment, null,
           h('span', { className: 'resource-count' }, `${total || resources.length} 项`),
           h('input', { type: 'search', value: query, onChange: event => setQuery(event.target.value), placeholder: `搜索${label}`, 'aria-label': '搜索资源', style: { ...inputStyle(), marginTop: 0, marginLeft: 'auto', height: '32px', width: '220px' } }),

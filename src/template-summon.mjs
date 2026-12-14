@@ -28,7 +28,7 @@ export function createTemplateSummon({ catalog, authoring, store, dependencies, 
     const mcp = await dependencies.resolveMcp(item);
     // Public unauthenticated MCPs can be materialized by summon; no silent OAuth or account migration.
     missing.push(...mcp.missing.filter(value => !item.dependencies.mcp.find(row => row.key === value.key)?.autoInstall));
-    return { ref: { id: item.id, version: item.version, digest: item.digest }, name: item.name, runtimeType, runtimes: item.runtimes,
+    return { ref: { id: item.id, version: item.version, digest: item.digest, ...(item.catalogId ? { catalogId: item.catalogId } : {}) }, name: item.name, runtimeType, runtimes: item.runtimes,
       modelId, models: modelCatalog.items.map(row => ({ id: row.resourceId || row.id, name: row.name, disabled: row.disabled || row.status === 'credential-missing' })),
       bindings: selected, catalogs, missing, requirements: item.requirements,
       dependencies: { skills: (item.dependencies?.skills?.length || 0) + (item.dependencies?.additional || []).reduce((sum, group) => sum + (group.skills?.length || 0), 0), mcp: item.dependencies?.mcp?.length || 0 } };
@@ -96,8 +96,8 @@ export function createTemplateSummon({ catalog, authoring, store, dependencies, 
       await save({ fingerprint, state: 'failed' }); throw error;
     }
   }
-  return { plan, prepareDependencies, async list() {
-    const mine = (await store.list()).filter(row => row.metadata.creationKey), directory = await catalog.list();
+  return { plan, prepareDependencies, async list(query = {}) {
+    const mine = (await store.list()).filter(row => row.metadata.creationKey), directory = await catalog.list(query);
     return { ...directory, items: directory.items.map(item => {
       const instance = mine.find(row => row.metadata.templateSource?.id === item.id && row.metadata.templateSource?.digest === item.digest);
       return instance ? { ...item, instantiated: { agentId: instance.metadata.id, name: instance.metadata.name } } : item;
