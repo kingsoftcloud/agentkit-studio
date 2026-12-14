@@ -10,6 +10,7 @@ const statusMessage = {
 export function installMobileRemoteSettings(ctx, { React, hostRemote, window }) {
   const { createElement: h, useEffect, useRef, useState } = React;
   const { PairingCode, MobilePairingRecords } = createMobilePairingControls(React);
+  const desktop = Boolean(window.dshDesktop);
 
   function MobileRemoteSettings() {
     const [status, setStatus] = useState(null);
@@ -29,8 +30,14 @@ export function installMobileRemoteSettings(ctx, { React, hostRemote, window }) 
         if (!pending.current) {
           try {
             const next = await hostRemote.mobileRemoteStatus(controller.signal);
-            if (!controller.signal.aborted && current === revision.current) setStatus(next);
-          } catch { /* The Settings panel stays usable if this Host has no mobile service. */ }
+            if (!controller.signal.aborted && current === revision.current) {
+              setStatus(next);
+              // The Host reads the device registration only at startup.
+              if (next?.configured === false) return;
+            }
+          } catch {
+            if (!controller.signal.aborted && current === revision.current) setStatus({ unavailable: true });
+          }
         }
         if (!controller.signal.aborted) timer = window.setTimeout(refresh, 1500);
       }
@@ -103,11 +110,13 @@ export function installMobileRemoteSettings(ctx, { React, hostRemote, window }) 
       });
     }
 
-    if (!status?.configured) return null;
-    const notice = message || statusMessage[status.error]
-      || (status.enabled && !status.connected ? '正在连接远控服务…' : '');
-    return h('section', { 'aria-label': '手机远控' },
-      h('h3', null, '手机远控'),
+    if (!status?.configured && !desktop) return null;
+    const notice = message || statusMessage[status?.error]
+      || (status?.enabled && !status.connected ? '正在连接远控服务…' : '');
+    const controls = !status?.configured ? h('p', { role: 'status' },
+      !status ? '正在检查本机的远控设置…' : status.unavailable ? '暂时无法读取远控设置，正在重试…'
+        : '这台电脑尚未登记手机远控。请先配置本机的中继服务和设备证书，然后重启 Studio。')
+      : h(React.Fragment, null,
       h('label', null,
         h('input', { type: 'checkbox', checked: status.enabled, disabled: busy || status.error === 'STUDIO_MOBILE_CONFIG_INVALID',
           onChange: event => {
@@ -122,9 +131,16 @@ export function installMobileRemoteSettings(ctx, { React, hostRemote, window }) 
       status.error !== 'STUDIO_MOBILE_CONFIG_INVALID' ? h(MobilePairingRecords, { records, busy, openPairingId: status.connected ? pairing?.pairingId : null,
         onList: () => manage('list'), onRevoke: record => manage('revoke', record), onCancel: record => manage('cancel', record) }) : null,
       notice ? h('p', { role: 'status' }, notice) : null);
+    return h('section', { 'aria-label': '手机远控', className: 'studio-mobile-remote', 'data-studio-settings': true },
+      h('h3', null, '手机远控'),
+      h('div', { className: 'studio-settings-panel studio-panel' }, controls));
   }
 
-  ctx.slots.inject('settings.remoteConnection.extensions', () => ctx.slots.register({
-    name: 'settings.remoteConnection.extensions', id: 'agentkit-studio-mobile-remote', order: 20,
+  // DSH mounts the browser-login section only on Web. Desktop keeps its
+  // own authentication provider and exposes just the Studio pairing card.
+  const slot = desktop ? { name: 'settings.section', order: 196, label: '远程连接' }
+    : { name: 'settings.remoteConnection.extensions', order: 20 };
+  ctx.slots.inject(slot.name, () => ctx.slots.register({
+    ...slot, id: 'agentkit-studio-mobile-remote',
   }, MobileRemoteSettings));
 }

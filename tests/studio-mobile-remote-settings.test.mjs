@@ -6,10 +6,25 @@ import test from 'node:test';
 import { createControlPlaneDispatcher } from '../src/host/routes/dispatcher.mjs';
 import { createStudioRoutes } from '../src/host/routes/index.mjs';
 import { createStudioMobileRemote } from '../src/host/services/mobile-remote.mjs';
+import { installMobileRemoteSettings } from '../src/client/dsh/mobile-remote-settings.mjs';
 import { createHostRouteFixture } from './fixtures/host-route-fixture.mjs';
 
 const hostOrigin = 'https://studio-a.agent.example.test';
 const portalOrigin = 'https://mobile.agent.example.test';
+
+test('mobile pairing has one owner entry in Desktop and extends the official remote section on Web', () => {
+  for (const [window, slot] of [[{}, 'settings.remoteConnection.extensions'], [{ dshDesktop: {} }, 'settings.section']]) {
+    const entries = [];
+    const slots = {
+      inject(name, register) { assert.equal(name, slot); return register(); },
+      register(options, render) { entries.push(options); assert.equal(typeof render, 'function'); },
+    };
+    installMobileRemoteSettings({ slots }, { window, React: {}, hostRemote: {} });
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].name, slot);
+    assert.equal(entries[0].label, window.dshDesktop ? '远程连接' : undefined);
+  }
+});
 const peer = { principal: { kind: 'owner' } };
 const request = { headers: { host: '127.0.0.1:40123' }, socket: { remoteAddress: '127.0.0.1' } };
 const desktop = { host: '127.0.0.1', protocol: 'http:', port: 40123 };
