@@ -49,7 +49,12 @@ export async function listStudioResources({ query = {}, models, localMcpStore, s
     catch (error) {
       if (!profiles.length) throw error;
       catalog = {items:[],defaultModel:profiles.find(item=>item.default)?.id || profiles[0].id};
-      warnings = [{code:error?.code || 'MODEL_CATALOG_UNAVAILABLE',message:'默认模型网关目录不可用，当前显示已配置的模型资源。'}];
+      warnings = [{
+        code: error?.code || 'MODEL_CATALOG_UNAVAILABLE',
+        message: error?.code === 'MODEL_CREDENTIAL_MISSING'
+          ? '配置默认模型的凭证后，即可查看网关提供的其他模型。'
+          : '默认模型网关目录不可用，当前显示已配置的模型资源。',
+      }];
     }
     const connection = profile => {
       if (profile?.provider === 'ksyun') return {

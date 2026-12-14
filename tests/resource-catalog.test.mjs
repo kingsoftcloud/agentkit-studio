@@ -40,6 +40,17 @@ test('the StarFlow model catalogue identifies the owning connection without retu
   assert.doesNotMatch(JSON.stringify(items), /private-fixture|STAR_A_SECRET|OTHER_SECRET/);
 });
 
+test('a fresh profile still shows its model and guides setup when the catalog needs credentials', async () => {
+  const models = {
+    settings: async () => ({ modelProfiles: [{ id: 'first', credentialConfigured: false }] }),
+    catalog: async () => { throw Object.assign(new Error('provider detail'), { code: 'MODEL_CREDENTIAL_MISSING' }); },
+  };
+  const { items, warnings } = await listStudioResources({ models, query: { kind: 'model' } });
+  assert.equal(items[0].status, 'credential-missing');
+  assert.match(warnings[0].message, /配置.*凭证/);
+  assert.doesNotMatch(warnings[0].message, /不可用|provider detail/);
+});
+
 test('merged MCP pages include later cloud pages and local entries without duplicates', async () => {
   const pages = [];
   const cloud = Array.from({ length: 121 }, (_, id) => ({ resourceId: `cloud-${id}` }));

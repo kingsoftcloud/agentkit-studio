@@ -282,6 +282,10 @@ export function createResourcePages({
           h('div', { className: 'resource-row-meta studio-row-meta' }, [sourceLabel(resource), kindDetail(resource), id].filter((part, i, parts) => part && part !== name && parts.indexOf(part) === i).join(' · '))),
         h('span', { className: 'resource-row-status studio-st', 'data-tone': needsFix ? 'warn' : displayStatus.tone === 'accent' ? 'ok' : 'neutral' }, displayStatus.label),
         h('div', { className: 'resource-row-actions studio-row-actions' },
+          resourceKind === 'model' && resource.status === 'credential-missing' ? h('button', {
+            type: 'button', className: 'af-btn', 'data-size': 'sm',
+            onClick: () => window.dispatchEvent(new CustomEvent('agentkit-studio:open-settings', { detail: 'models' })),
+          }, '配置模型凭证') : null,
           needsFix && localMcp ? h('button', { type: 'button', className: 'af-btn', 'data-size': 'sm', onClick: () => openMcpEdit(resource) }, '编辑凭证') : null,
           needsFix && resourceKind === 'mcp' && !localMcp ? h('button', { type: 'button', className: 'af-btn', 'data-size': 'sm', onClick: () => void probeMcp(resource) }, '重新探测') : null,
           lifecycleItems.length ? h('button', { type: 'button', className: 'studio-inline-action studio-hover-action', onClick: () => openDetail(resource) }, '查看') : null,

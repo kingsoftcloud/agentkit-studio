@@ -505,6 +505,7 @@ export function createAgentForm({
       form.runtime === 'ksxc' && editing && selectedModel && !catalog.model.some(item => item.resourceId === selectedModel)
         ? h('option', { value: selectedModel }, `${selectedModel}（当前绑定，目录暂不可用）`) : null,
       options.map(resource => h('option', { key: resource.resourceId, value: resource.resourceId }, resource.displayName || resource.name || resource.resourceId)));
+    const modelSettings = () => window?.dispatchEvent(new window.CustomEvent('agentkit-studio:open-settings', { detail: 'models' }));
     const modelSection = h(Fragment, null,
       cloudEditing ? Note({ role: 'status' }, '保存后更新当前云端 Agent 的基本信息、系统提示词和平台资源绑定。') : null,
       !cloudEditing && form.runtime === 'ksxc' ? Row({ title: '企业模型目录', desc: useKsxcEnvironment ? '由 AgentEngine 使用输入的环境变量查询。' : '使用 Studio 设置中已连接的 WPS 企业账号。' },
@@ -531,11 +532,13 @@ export function createAgentForm({
                 : connections.size === 1 ? '默认连接' : (name ? name + ' · ' : '') + `连接 ${index + 1}`))) : null,
             h('div', { className: 'ak-agent-model-credentials' },
               chosenModel?.status === 'credential-missing' ? h('span', null, '待配置凭证') : null,
-              Button({ variant: 'ghost', size: 'sm', onClick: () => window?.dispatchEvent(new window.CustomEvent('agentkit-studio:open-settings')) }, '模型设置'))),
+              Button({ variant: 'ghost', size: 'sm', onClick: modelSettings }, '模型设置'))),
           Field({ label: '模型', 'data-required': true }, h('div', { className: 'ak-agent-model-picker' },
             modelPicker(visibleModels, '默认模型'),
             /deepseek/i.test(chosenModel?.contract?.model || chosenModel?.name || selectedModel) ? agentIcon(h, 'deepseek') : null)))
-          : Row({ title: '默认模型' }, modelPicker(catalog.model, '默认模型')),
+          : Row({ title: '默认模型' }, modelPicker(catalog.model, '默认模型'),
+            chosenModel?.status === 'credential-missing'
+              ? Button({ variant: 'ghost', size: 'sm', onClick: modelSettings }, '配置模型凭证') : null),
         form.runtime === 'ksxc' ? null : Row({ title: '可用模型', help: '对话中可切换到这些模型；默认模型始终可用。' },
           h('div', { className: 'af-selected-chips' }, catalog.model.filter(resource => selectedModels.includes(resource.resourceId)).map(resource => h('span', { key: resource.resourceId, className: 'af-runtime-tag' }, resource.displayName || resource.name || resource.resourceId))),
           Collapsible({ summary: '添加', className: 'af-binding-picker' }, h('div', { className: 'af-choices' }, catalog.model.map(resource => CheckCard({ key: resource.resourceId, checked: selectedModels.includes(resource.resourceId), title: resource.displayName || resource.name || resource.resourceId,
