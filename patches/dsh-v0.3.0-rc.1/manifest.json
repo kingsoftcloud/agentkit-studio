@@ -1154,7 +1154,7 @@
       "file": "032-windows-studio-product.patch",
       "category": "packaging",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "b8e99985437fefd56b1fc33a2a6592b1d8424893adad4422805d546ca57535ff",
+      "sha256": "7532e1d523155a6ded437b1d9d6688868abe14181de83ef0d1e1771a4ceb04e1",
       "dependsOn": [
         "009",
         "019",
@@ -1167,16 +1167,24 @@
         "apps/desktop/src/paths.ts",
         "apps/desktop/tests/product-branding.spec.ts",
         "apps/desktop/tests/studio-paths.spec.ts",
-        "apps/desktop/tests/windows-asar-unpack.spec.ts"
+        "apps/desktop/tests/windows-asar-unpack.spec.ts",
+        "packages/experimental/app-cast/native/build.mjs",
+        "packages/experimental/cua-windows/native/entry/packages.lock.json",
+        "packages/experimental/cua-windows/native/protocol/CuaProtocol.csproj",
+        "packages/experimental/cua-windows/native/protocol/packages.lock.json",
+        "packages/experimental/cua-windows/native/tests/packages.lock.json"
       ],
       "affectedPackages": [
         "@deepseek-ai/dsh-desktop",
-        "@deepseek-ai/dsh-desktop-host"
+        "@deepseek-ai/dsh-desktop-host",
+        "@deepseek-ai/dsh-app-cast",
+        "@deepseek-ai/dsh-cua-windows"
       ],
       "contracts": [
         "Windows 产品 App ID、用户数据目录、NSIS 品牌与安装完成后启动输入，保留 DSH 默认产品路径",
         "托盘图标独立使用产品输入，Studio 不再复制官方鲸鱼 ICO；保留官方默认值",
-        "The Windows Studio Generic Provider requests one byte range at a time. Other products keep their native defaults."
+        "The Windows Studio Generic Provider requests one byte range at a time. Other products keep their native defaults.",
+        "The Windows app-cast helper builds with standard C++20 coroutines on current MSVC. The Windows CUA protocol uses the serviced System.Text.Json 11.0.1 release with locked dependencies."
       ],
       "risk": "medium",
       "maintainerRole": "Studio Desktop maintainers",
@@ -1184,12 +1192,13 @@
         "state": "unverified",
         "evidence": "Windows ASAR, product branding and Studio paths tests cover native defaults and Studio overrides."
       },
-      "removeWhen": "Windows product packaging supplies isolated paths, tray artwork, installer branding and single-range provider settings.",
+      "removeWhen": "Windows product packaging supplies isolated paths, tray artwork, installer branding and single-range provider settings. The bundled Windows helpers also compile with standard coroutines and carry a serviced JSON runtime.",
       "verification": {
         "hostTests": [
           "apps/desktop/tests/product-branding.spec.ts",
           "apps/desktop/tests/studio-paths.spec.ts",
-          "apps/desktop/tests/windows-asar-unpack.spec.ts"
+          "apps/desktop/tests/windows-asar-unpack.spec.ts",
+          "packages/experimental/app-cast/tests/helper.host.spec.ts"
         ],
         "integrations": [
           "source",
@@ -1707,7 +1716,7 @@
       "file": "077-macos-signing-keychain.patch",
       "category": "signing",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "fb57903de71faac55e3b8e437797542ae75ac099b6f8796855b063acd1d1eaea",
+      "sha256": "622a21bb256fca49a7ea391862ebe955f8b09110174b586650960a662af8ad59",
       "dependsOn": [
         "019",
         "025"
@@ -1724,7 +1733,8 @@
         "@deepseek-ai/dsh-desktop"
       ],
       "contracts": [
-        "An existing macOS signing keychain can be selected with DSH_DESKTOP_MACOS_SIGNING_KEYCHAIN instead of CSC_LINK and CSC_KEY_PASSWORD; the keychain is never unlocked, modified or deleted by the packaging invocation."
+        "An existing macOS signing keychain can be selected with DSH_DESKTOP_MACOS_SIGNING_KEYCHAIN instead of CSC_LINK and CSC_KEY_PASSWORD; the keychain is never unlocked, modified or deleted by the packaging invocation.",
+        "An unsigned local AgentKit Studio DMG uses the Studio app ID without inheriting signing credentials or update settings."
       ],
       "risk": "high",
       "maintainerRole": "Studio Desktop release maintainers",
@@ -1732,7 +1742,7 @@
         "state": "unverified",
         "evidence": "The package environment and keychain tests cover conflicting credentials and failed builds."
       },
-      "removeWhen": "Native macOS signing accepts an existing keychain exclusively and leaves it unchanged.",
+      "removeWhen": "Native macOS signing accepts an existing keychain exclusively and leaves it unchanged. Local unsigned builds also separate product IDs.",
       "verification": {
         "hostTests": [
           "apps/desktop/tests/macos-signing-keychain.spec.ts",
@@ -3141,10 +3151,10 @@
       "sha256": "3080dbcfed0e5250ea56e4d81569bedf5ba7929e882cb78aefe2fd539ff1cb13"
     }
   ],
-  "patchedTree": "db15b7a447e91a9ae0d3434cf96cd96a1087e1be",
-  "patchedSourceSha256": "72e8e8f7f8a4c9a2f2bd284e65d14c33c63e3b5882bbb61c70ef982629cf999a",
+  "patchedTree": "e41b816d64eb9cac931c0deb3653a51aa170d946",
+  "patchedSourceSha256": "14a486606de5692a943a0182118b4a959f062cebcc04452b580cad5758447472",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "8369810b7117f00bfa78ce6c7f359133c51014789a336f13d0d97d34494b51cb"
+    "sha256": "4f45baafc83f472378d5838cda633f77e2f132a7a84e36fcd863efc628a64469"
   }
 }

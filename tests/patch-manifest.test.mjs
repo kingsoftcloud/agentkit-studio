@@ -19,8 +19,9 @@ const invalid = error => error.code === 'PATCH_MANIFEST_INVALID';
 test('all shipped patches have exact content, paths, ordered dependencies and verification ownership', async () => {
   const { report } = await checkPatchManifest(fileURLToPath(directory));
   assert.equal(report.patches, 50);
-  assert.equal(report.paths, 470);
-  assert.equal(report.hostTests.length, 139);
+  assert.equal(report.paths, 475);
+  assert.equal(report.hostTests.length, 140);
+  assert.ok(report.hostTests.includes('packages/experimental/app-cast/tests/helper.host.spec.ts'));
   assert.ok(report.hostTests.includes('packages/boot/app-boot/tests/profile-resolution.spec.ts'));
   assert.ok(report.hostTests.includes('apps/desktop/tests/preload-app.spec.ts'));
   assert.ok(report.hostTests.includes('packages/boot/app-boot/tests/profile.spec.ts'));

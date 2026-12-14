@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "exportFormat": 1,
   "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-  "headCommit": "17f0e3c342c6260d88dee388118154af17af8224",
+  "headCommit": "7edfab29fbffe3140672b789b9cf3fca2cd9bff5",
   "branchRef": "refs/heads/codex/studio-dsh-v0.3.0-rc.1",
-  "tree": "db15b7a447e91a9ae0d3434cf96cd96a1087e1be",
-  "sourceSha256": "72e8e8f7f8a4c9a2f2bd284e65d14c33c63e3b5882bbb61c70ef982629cf999a",
+  "tree": "e41b816d64eb9cac931c0deb3653a51aa170d946",
+  "sourceSha256": "14a486606de5692a943a0182118b4a959f062cebcc04452b580cad5758447472",
   "bundle": {
     "file": "../../host-source/dsh-v0.3.0-rc.1/maintenance.bundle",
-    "sha256": "82d1b88b3829cf048ef4ef4d015712e0b4ce10eef05e7897f466857b9658222c"
+    "sha256": "bfef17796e0fc6bb83c1bc3e5fe92d42832a742a188e984b3fe8eb02f69436c6"
   },
   "commits": [
     {
@@ -92,223 +92,223 @@
     {
       "id": "032",
       "file": "032-windows-studio-product.patch",
-      "commit": "3d78b93976ce102f742160be7314458d279f6387",
-      "sha256": "b8e99985437fefd56b1fc33a2a6592b1d8424893adad4422805d546ca57535ff"
+      "commit": "c3dea82d247ad7f70f3f2569087fba005f79f63b",
+      "sha256": "7532e1d523155a6ded437b1d9d6688868abe14181de83ef0d1e1771a4ceb04e1"
     },
     {
       "id": "033",
       "file": "033-update-byte-evidence.patch",
-      "commit": "bf05d827062f7d1b1cd066d461691e4278212b8f",
+      "commit": "a368298aa25eb557e00d3469d3ee9401daa68d76",
       "sha256": "da2f432a0ded14629e3e7be86c370a7ac12c8ffef835ffaf8044e456e5634af0"
     },
     {
       "id": "035",
       "file": "035-public-product-presentation.patch",
-      "commit": "bdadba4023ab465660dc3edaa96b7a68c05afa46",
+      "commit": "bd28b0a6518a693a01a7f9565c3b3aab28771e91",
       "sha256": "a2c5f6f4847349090b83fdda569a8bdc8438e9dc18ef95c4d560efa94c865973"
     },
     {
       "id": "038",
       "file": "038-prompt-request-fingerprint.patch",
-      "commit": "68bfef1c43f96a4e466cca6afacf79fa48290008",
+      "commit": "d38d4bb73c9e5008746457fb71d963cdebec4ac1",
       "sha256": "c043c98a9c5cdb652eee3a75372234b32b628523eb55c00f91b2135f75ded580"
     },
     {
       "id": "039",
       "file": "039-exclude-package-ci-metadata.patch",
-      "commit": "85bd50d3d8250cf0566f8e47a4ac6174d85bae05",
+      "commit": "a93124296cd77bd79a2da8ec0d72c38f6b4458b7",
       "sha256": "33492554b5680106c49d8142f5ade810a2b12620371b18cce936cab468a12f7c"
     },
     {
       "id": "040",
       "file": "040-desktop-web-port-configuration.patch",
-      "commit": "69203f70b1ebdd3abb2f4d37085e36a18b3f1710",
+      "commit": "075f84364925f38851e0b4b5176b3dc8842eeb5d",
       "sha256": "d00f6bd102669ae827d8cd4feb12810471b0e13a825a7465cc8d2e308a3efa07"
     },
     {
       "id": "054",
       "file": "054-scoped-external-instructions.patch",
-      "commit": "928c79c9fc8f2206f63849e25bf79a84907a9164",
+      "commit": "cc9aff99f7f0de6968985efbc9b7253466847096",
       "sha256": "588f379f95568c7e9c16907580296787ecfa6bd532b5e7cec637d89007753f6d"
     },
     {
       "id": "058",
       "file": "058-chat-table-layout-boundary.patch",
-      "commit": "fcda4e71c4645803258134b7cd4ce31c81bc85ab",
+      "commit": "3087beeefa42bf22804a8d2239757c284cd04c30",
       "sha256": "4a704badc658c1224ef0d2e087ba86ef3ec4be67e90483854137c35063040efc"
     },
     {
       "id": "064",
       "file": "064-macos-studio-identity.patch",
-      "commit": "52d8b26685bfc6efa2ab85621c2df3f663f32bc7",
+      "commit": "69f8735008d0646d0ad1950f1a09d34eac019be7",
       "sha256": "fdeb30c0ffce175d33286c04ec4c31009803f916095cc34cbcf174e634b53c86"
     },
     {
       "id": "067",
       "file": "067-flock-libc-report-network.patch",
-      "commit": "d2657aab91db797e18aaae1ca891bb87f7ca6645",
+      "commit": "57b4a56e9baca9d9437f16ab3b2858d78a8a2aa9",
       "sha256": "5308b85d6836a2feecdd05168e990d6273032d9dcd03c9ca19a17cc0afd70d05"
     },
     {
       "id": "074",
       "file": "074-desktop-product-deactivation.patch",
-      "commit": "c1d3db7f0d9f15b06c8ceee246d599b8c2e16ae5",
+      "commit": "344cdc279fc9de74df1f0792db4690c48da0197d",
       "sha256": "9d9eb7b37d7ee7c5cd7cd4efd520aa453f4cc805d227ec2c3abb7c2a54149bc9"
     },
     {
       "id": "077",
       "file": "077-macos-signing-keychain.patch",
-      "commit": "bcf6b5cbff9427a6f8cc5154102caa97f8ac47c7",
-      "sha256": "fb57903de71faac55e3b8e437797542ae75ac099b6f8796855b063acd1d1eaea"
+      "commit": "8eec4bdf00c67c28e715eeee15d26d205ec9dbf4",
+      "sha256": "622a21bb256fca49a7ea391862ebe955f8b09110174b586650960a662af8ad59"
     },
     {
       "id": "078",
       "file": "078-plugin-alignment-migration-diagnostics.patch",
-      "commit": "af105f8b82a2440b08491cd24d9cfa3851982d7d",
+      "commit": "80bde6dbce057c335cceb963a13798eca0b23ffb",
       "sha256": "7149608b4f8e5da9f1a095709a4efea6dce9ee0aafe980f75c7a08a2f3bbb7ba"
     },
     {
       "id": "079",
       "file": "079-session-controller-approval-decision.patch",
-      "commit": "4ed02c4d10ef9a9e150e66e3b48a96be9a6079f1",
+      "commit": "eef7559d6dfcb662349f5aa2b9db8076d24491e2",
       "sha256": "b5dbf2034ff377c61bfcecc411b5252b41698a94f7bf3b25b0a77630f616b519"
     },
     {
       "id": "080",
       "file": "080-native-owned-turn-recovery-and-dispatch.patch",
-      "commit": "8881d0ba058970f25648ff1a9ea59b63e50023ea",
+      "commit": "e3a78406f1dc56fb592f1349831f07cc4294889b",
       "sha256": "41745b68a7fe3ebad6e4f063b1256eae2fb9ff275790cc59cd4ddc6f2879e842"
     },
     {
       "id": "081",
       "file": "081-credentials-ignore-unaddressable-refs.patch",
-      "commit": "24a90d7e93cdc8f4d9a0509926c7d5fbfcb33e92",
+      "commit": "fc5fe5201aa6f16222be6f429b98233209cf44b1",
       "sha256": "fd225e5b0bd1e51bda6b15001b1993d303b86e0b373f3f144f5cc4cecf34984b"
     },
     {
       "id": "082",
       "file": "082-desktop-profile-pnpm-recovery.patch",
-      "commit": "420033aa4af4345a1cd6dbf35525b8ba791dfbbb",
+      "commit": "fe14ba767dbf5f68f5ec56ffef71c30626642943",
       "sha256": "6ea888b06ea511e63eb89b30d6738f14041e602ee9a6edc0e931680c36d55441"
     },
     {
       "id": "083",
       "file": "083-desktop-host-cookie-isolation.patch",
-      "commit": "15b5dfbcbe3c855d2764caf2ba2b23745af82e93",
+      "commit": "406deccf388395f90dc40192c2eff0e19264430d",
       "sha256": "ad5b9bf51ac8c1c4375cb0a40bf98a352526f81d18a24f2d788944cd94287dc6"
     },
     {
       "id": "084",
       "file": "084-chat-runtime-presentation.patch",
-      "commit": "906956d2ef5d2a73a783006a166ea1aeee994ed9",
+      "commit": "dc8ebaaf3660e0e9d4460a0e2a76d33394eabb8f",
       "sha256": "36323877e19e46ec190698cb88c0cddf1d746b93a817441b47aa0c1036ee37a0"
     },
     {
       "id": "085",
       "file": "085-native-global-panel-right-sidebar.patch",
-      "commit": "1f27118fd057f1263274ef09bb76ae965a6f83b8",
+      "commit": "f3d318780c43e4f1d8ece672edf1262d96d55ec1",
       "sha256": "0debb11e138ad3f0c7b3b0754dc1c3584c25ac069d505618db5497d78aceaf1d"
     },
     {
       "id": "086",
       "file": "086-studio-desktop-telemetry.patch",
-      "commit": "979c3b0d59eba5de94e8bd4d8aa28bc81d0b6678",
+      "commit": "ec64934992d18fc5b77553cbffa2a32fffc0f8fc",
       "sha256": "3e6d5a85989443ce2bb52f5fd3feafeec4bdd75f740c29b61aaf5cba0a641325"
     },
     {
       "id": "087",
       "file": "087-plugin-market-tarball-sources.patch",
-      "commit": "0f9959faaab57a0a4df8e8f4e31aa8187c36b9a9",
+      "commit": "3e276367cdb0b59f5e6a98eaf3890c103a88b5cb",
       "sha256": "6ea926fcafd2e1d5dc85d29fbd4ae244d30dc625cc93c65fe4250f449be7c1e6"
     },
     {
       "id": "088",
       "file": "088-desktop-default-plugin-index.patch",
-      "commit": "36e509731537de5dbbb83444b89666c4fdea0903",
+      "commit": "4f2ff03a85738b474658b2be3a07a94e32e6dee2",
       "sha256": "f55390660716e5bd67e4bc1cfcfc4d53ee476037e6d89cf10e4372fc2c82076a"
     },
     {
       "id": "089",
       "file": "089-model-reasoning-defaults.patch",
-      "commit": "c15233ae4d1242cef3b324e6391d0270869cf7c4",
+      "commit": "b79fd8d21dd6ef6ece443a10a56ab55336d95f8e",
       "sha256": "272209beda9c47cffb7aa40041dc7f744f352fa24f5a7e9b08ef8afd7575960e"
     },
     {
       "id": "090",
       "file": "090-harness-context-occupancy.patch",
-      "commit": "0a5cb9c123779e60fd56f419bf006c767a215aaa",
+      "commit": "5985df24c0c7a004a521a9bdbbb9925383265c3d",
       "sha256": "408a8019b72fe598d71a7edfb4a91a67d639d27cebe93e40227111a3974791e7"
     },
     {
       "id": "091",
       "file": "091-host-managed-plugin-details.patch",
-      "commit": "09f845afb1e0e1a2951e44f41ccbe461d01abf58",
+      "commit": "6b0c7714ea4d0821619a7dd97f8fdf8cc5212020",
       "sha256": "acdb7673c86a0cb71108b6bc699d19ecf18b3e4853a13a0ae29ba12eab75d834"
     },
     {
       "id": "092",
       "file": "092-routemind-desktop-bundle.patch",
-      "commit": "bc592681396d162b500b2dd5e1820a50b34d31bb",
+      "commit": "58dc4bc08d796b736b851902f9dbeba68569e05e",
       "sha256": "055dfb3d4f4704bc49871befecc77beb535fb1b3002f330aa84edfa827c6ab83"
     },
     {
       "id": "094",
       "file": "094-studio-model-catalog-and-search.patch",
-      "commit": "268ae971baf1cd4b6b3a099800c079cdbedb1885",
+      "commit": "d903ec62d6a2da188ae8df3db0cf55c551ba290b",
       "sha256": "b92558e93ff688a177028c0e00394a3479fe0d615ad1f78cedcaa1c2c384721b"
     },
     {
       "id": "096",
       "file": "096-studio-anonymous-web-search.patch",
-      "commit": "3accb3b76729401f7d27c334cb7b4f28a4a48066",
+      "commit": "af561584c66c853842e0bb8bd0a13a2752763bef",
       "sha256": "4642ca07da79594350d1d008d438e7b761e75e01a3f244f533ff346ab06db4eb"
     },
     {
       "id": "100",
       "file": "100-scoped-tools-approval-preflight.patch",
-      "commit": "1801d475e193b37819995d7e0e3f5b38f6abd0be",
+      "commit": "5fd6c6cfe9481c76b3daf5c26bd72bc32273e127",
       "sha256": "b96fc19824b50c4bd592a56e7c3fdbf00bb3ac184752979b5b0157b1296eb533"
     },
     {
       "id": "101",
       "file": "101-unowned-admission-queue-wake.patch",
-      "commit": "dfa800d6ef96477b15bfc5ed17e796dd3fe814ff",
+      "commit": "2ee304249946203b8727d8a0f42958a964ef1384",
       "sha256": "3bc566470ff2daa13ce2cb75e90a0119f0efc7b3dd5950f24421f3e672089507"
     },
     {
       "id": "103",
       "file": "103-studio-desktop-packaged-update-default.patch",
-      "commit": "87b2cd1e16d90a0868979821218fe40366047139",
+      "commit": "a8164e47855d92c22aa4072da3b8d294963798e8",
       "sha256": "6c7f15644870fe8667f1b28c35c08e4bba82981f7a64dd68d6747ea88832427f"
     },
     {
       "id": "104",
       "file": "104-restore-cold-session-preset.patch",
-      "commit": "a361b82313c935d04e0b8a2e277497d5fd2bb807",
+      "commit": "73b0ffe5122c83949361dc139251cd7be961a8e5",
       "sha256": "63226bdf380877383dba636274aa652762082efff216eead13c9750b764463a5"
     },
     {
       "id": "105",
       "file": "105-approval-composer-stop.patch",
-      "commit": "9cef0b5f7d3ca869beffa7c3ac39e76f187496e9",
+      "commit": "00724eea4afedcce4affdd13aadc12789d655279",
       "sha256": "c176f359e1b62056acfc77ff7c98094dfc82cdbc36a2226523ea81f3cf140630"
     },
     {
       "id": "106",
       "file": "106-share-host-scope-in-profiles.patch",
-      "commit": "e4a0de069541af1ce1b9be5f8fbd24d6ae365fe9",
+      "commit": "18efbad9205b69bde564adeec238136b0cf32e94",
       "sha256": "9886b9df0df1bba6aac98e534321573c82dfd4fc956b6a2864164e1111205e12"
     },
     {
       "id": "107",
       "file": "107-studio-model-preset-discovery.patch",
-      "commit": "4dd98f7fa8e0b984ce1c7551348365b3f6a9adda",
+      "commit": "2033e3a35c398cdd927cff5d325a427cb9c98cde",
       "sha256": "25bb02624b3ba8fb3203d89df5a3834cc0e60aa7b3e16d4b14643a770ae2f237"
     },
     {
       "id": "108",
       "file": "108-generated-host-contracts.patch",
-      "commit": "17f0e3c342c6260d88dee388118154af17af8224",
+      "commit": "7edfab29fbffe3140672b789b9cf3fca2cd9bff5",
       "sha256": "3080dbcfed0e5250ea56e4d81569bedf5ba7929e882cb78aefe2fd539ff1cb13"
     }
   ]

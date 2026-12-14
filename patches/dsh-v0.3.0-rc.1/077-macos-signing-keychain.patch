@@ -28,10 +28,10 @@ index 8c48f9e3f0cedaebd21b6fed991e35df9eb3cd07..ff1fa02a4c3057c9d82244458b8ac6c9
  /**
   * Read an explicitly selected dotenv without exposing credential-bearing parser errors.
 diff --git a/apps/desktop/scripts/desktop-package-environment.mjs b/apps/desktop/scripts/desktop-package-environment.mjs
-index fe0828bf702450b74f6863bc02e4309767d3a25d..c29ccaf3cfffce6471b2f4a2f8a97b5a7592169b 100644
+index fe0828bf702450b74f6863bc02e4309767d3a25d..69ad97414665ca2968c8d32f66f8f2c6d02bcc98 100644
 --- a/apps/desktop/scripts/desktop-package-environment.mjs
 +++ b/apps/desktop/scripts/desktop-package-environment.mjs
-@@ -18,7 +18,7 @@ const APP_ROOT = fileURLToPath(new URL('..', import.meta.url))
+@@ -18,18 +18,20 @@ const APP_ROOT = fileURLToPath(new URL('..', import.meta.url))
  const SHARED_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|UPDATE_ORIGIN|UPDATE_CHANNEL|NPM_REGISTRY|MANDATORY_UPDATE_(?:CONFIG|(?:TEST|PROD)_ORIGIN))|DOWNLOAD_TEST_RELEASE_ID|DOWNLOAD_PROD_EO_ZONE_ID|DOWNLOAD_(?:TEST|PROD)_(?:ORIGIN|COS_BUCKET|COS_SECRET_ID|COS_SECRET_KEY))$/u
  const PUBLIC_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|UPDATE_ORIGIN|UPDATE_CHANNEL|NPM_REGISTRY|MANDATORY_UPDATE_(?:CONFIG|(?:TEST|PROD)_ORIGIN))|DOWNLOAD_TEST_(?:ORIGIN|RELEASE_ID))$/u
  const WINDOWS_SETTING = /^DSH_DESKTOP_WINDOWS_(?:SIGNING_MODE|CER_FILE|SIGNTOOL|KEY_CONTAINER|TOKEN_PIN|SIGNATURE_CACHE_DIR|SIGNATURE_CACHE_CONCURRENCY|PACK_CONCURRENCY|COMPRESSION_LEVEL)$/u
@@ -40,7 +40,22 @@ index fe0828bf702450b74f6863bc02e4309767d3a25d..c29ccaf3cfffce6471b2f4a2f8a97b5a
  const AMBIENT_RELEASE_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|MANDATORY_UPDATE_.*|WINDOWS_.*|MACOS_.*)|APPLE_.*|(?:WIN_)?CSC_.*|DOWNLOAD_(?:TEST|PROD)_.*)$/iu
  
  /**
-@@ -163,8 +163,14 @@ export function validateDesktopPackageEnvironment(environment, target, options =
+  * Select local unsigned build defaults without reading dotenv files or inheriting release settings.
+  * @param {NodeJS.ProcessEnv} environment Parent environment, retained for build tools and networking.
+- * @returns {NodeJS.ProcessEnv} Unsigned build environment with the standard application identifier and no update policy.
++ * @returns {NodeJS.ProcessEnv} Unsigned build environment with the product's application identifier and no update policy.
+  */
+ export function localUnsignedPackageEnvironment(environment = process.env) {
+   return {
+     ...Object.fromEntries(Object.entries(environment).filter(([name]) => !AMBIENT_RELEASE_SETTING.test(name))),
+-    DSH_DESKTOP_APP_ID: 'com.deepseek.harness',
++    DSH_DESKTOP_APP_ID: environment.DSH_CLIENT_TITLE?.trim() === 'AgentKit Studio'
++      ? 'com.kingsoftcloud.agentkit-studio'
++      : 'com.deepseek.harness',
+     DSH_DESKTOP_UNSIGNED: '1',
+   }
+ }
+@@ -163,8 +165,14 @@ export function validateDesktopPackageEnvironment(environment, target, options =
        if ('appleApiKey' in credentials) requireReadableFile(environment, 'APPLE_API_KEY')
        if ('keychain' in credentials) requireReadableFile(environment, 'APPLE_KEYCHAIN')
      }
@@ -102,10 +117,29 @@ index 425eb6a96c5b3bf927a86ddfb93430ecc5b218b8..dda04eeb57f9103151ba5e7514fd154d
    const exportPassword = environment.CSC_KEY_PASSWORD
    if (!certificate || exportPassword === undefined) throw new Error('desktop macOS signing: CSC_LINK and CSC_KEY_PASSWORD are required')
 diff --git a/apps/desktop/tests/desktop-package-environment.spec.ts b/apps/desktop/tests/desktop-package-environment.spec.ts
-index eac08c153ae9ef0fd1b37629fceacba412f345e2..4e1cedeba5e4e4b0c3a647e09640f2ca07a644f6 100644
+index eac08c153ae9ef0fd1b37629fceacba412f345e2..99e6235f7d60afc43244c1983d68d5627c2b6810 100644
 --- a/apps/desktop/tests/desktop-package-environment.spec.ts
 +++ b/apps/desktop/tests/desktop-package-environment.spec.ts
-@@ -335,6 +335,19 @@ describe('Desktop local packaging configuration', () => {
+@@ -141,6 +141,18 @@ describe('Desktop local packaging configuration', () => {
+     expect(parent.DSH_DESKTOP_APP_ID).toBe('com.example.release')
+   })
+ 
++  it('keeps an unsigned Studio DMG separate from the official Harness without importing release settings', () => {
++    const local = localUnsignedPackageEnvironment({
++      DSH_CLIENT_TITLE: 'AgentKit Studio',
++      DSH_DESKTOP_APP_ID: 'com.example.release',
++      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
++    })
++    expect(local.DSH_DESKTOP_APP_ID).toBe('com.kingsoftcloud.agentkit-studio')
++    expect(local.DSH_DESKTOP_AUTO_UPDATE_ENV).toBeUndefined()
++    expect(local.DSH_DESKTOP_UNSIGNED).toBe('1')
++    expect(() => { validateDesktopPackageEnvironment(local, MACOS, { unsigned: true }) }).not.toThrow()
++  })
++
+   it('takes cache concurrency from the Windows file and defaults to four without ambient overrides', async () => {
+     await withDirectory(async (directory) => {
+       const parent = { DSH_DESKTOP_WINDOWS_SIGNATURE_CACHE_CONCURRENCY: '8' }
+@@ -335,6 +347,19 @@ describe('Desktop local packaging configuration', () => {
        }).toThrow(/APPLE_KEYCHAIN/u)
      })
    })
