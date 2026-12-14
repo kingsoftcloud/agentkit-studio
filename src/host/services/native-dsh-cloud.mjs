@@ -1,3 +1,4 @@
+import { STUDIO_SOURCE_HEADERS } from '../../cloud-headers.mjs';
 import { closeSync, constants, fstatSync, readSync } from 'node:fs';
 import WebSocket from 'ws';
 import { hostFetch } from '../../http-fetch.mjs';
@@ -95,7 +96,7 @@ export async function createNativeDshCloudCarrier(configPath) {
   const target = Object.freeze({ id: agentId, name: agentName, sessionId });
   const scope = Object.freeze({ AgentId: agentId, SessionId: sessionId });
   const headers = {
-    authorization: 'Bearer ' + token, 'content-type': 'application/json',
+    ...STUDIO_SOURCE_HEADERS, authorization: 'Bearer ' + token, 'content-type': 'application/json',
     'x-auth-agent-id': agentId, 'x-agentkit-dsh-session-id': sessionId,
     'x-agentengine-target-version-id': versionId, 'x-agentengine-manifest-sha256': manifestSha256,
     'x-agentengine-identity-namespace': principal.identityNamespace,

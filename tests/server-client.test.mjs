@@ -91,6 +91,7 @@ test('custom remote origins use only their explicit service token for reads and 
       requests.push(url.pathname);
       assert.equal(init.headers.Authorization, 'Bearer service-token');
       assert.equal(init.headers['X-AgentKit-Session'], undefined);
+      assert.equal(init.headers['X-Ksc-Source'], 'agentkit-studio');
       if (url.pathname.endsWith('/RunAgent')) return new Response('data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
       return Response.json({ Code: 0, Data: { Session: { SessionId: 'session' } } });
     },
@@ -261,6 +262,7 @@ test('Skill GET falls back to the injected KOP once and does not retry its denia
       fetchImpl: async (url, init) => {
         origins.push(new URL(url).origin);
         assert.equal(init.method, 'GET');
+        assert.equal(init.headers['X-Ksc-Source'], 'agentkit-studio');
         assert.match(init.headers.Authorization, /^AWS4-HMAC-SHA256 Credential=AKTEST\//);
         if (origins.length === 1 || rejectInner) return Response.json({ Error: { Message: 'The inner account can only access through intranet' } }, { status: 403 });
         return Response.json({ Code: 0, Data: { Skills: [] } });

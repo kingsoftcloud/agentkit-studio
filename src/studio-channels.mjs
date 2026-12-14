@@ -6,6 +6,7 @@
  * workspace come from user configuration stored locally; KOP credentials
  * are not used for the channel service API.
  */
+import { STUDIO_SOURCE_HEADERS } from './cloud-headers.mjs';
 import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -158,7 +159,7 @@ export function createStudioChannels({ storeDir, getAgent, listAgents, listCloud
       }
     }
     const url = new URL(`/agentengine/api/v1/${encodeURIComponent(action)}`, config.serverUrl.replace(/\/$/, ''));
-    const headers = { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Ksc-Account-Id': config.accountId };
+    const headers = { ...STUDIO_SOURCE_HEADERS, 'Content-Type': 'application/json', Accept: 'application/json', 'X-Ksc-Account-Id': config.accountId };
     if (cloudActor) headers['X-Ksc-User-uuid'] = cloudActor;
     if (config.workspaceId) headers['X-Ksc-Workspace-Id'] = config.workspaceId;
     if (config.apiToken) headers.Authorization = `Bearer ${config.apiToken}`;
