@@ -434,7 +434,7 @@
       "file": "009-desktop-product-package.patch",
       "category": "packaging",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "e64caa3e92f94754b1ee6db8858dd577d944cc53c340e64508564ea5687acbf5",
+      "sha256": "8d30eca9ca010580e8b458c389a9380a74742bb515ff4f04b714735cbcb72418",
       "dependsOn": [],
       "affectedFiles": [
         "apps/desktop-host/src/index.ts",
@@ -452,15 +452,19 @@
         "apps/desktop/tests/product-branding.spec.ts",
         "apps/desktop/tests/product-onboarding.spec.ts",
         "apps/desktop/tests/project-manager.spec.ts",
-        "apps/desktop/tests/welcome-startup.spec.ts"
+        "apps/desktop/tests/welcome-startup.spec.ts",
+        "packages/client/modules/src/index.ts",
+        "packages/client/modules/tests/node-half.client.spec.ts"
       ],
       "affectedPackages": [
         "@deepseek-ai/dsh-desktop",
-        "@deepseek-ai/dsh-desktop-host"
+        "@deepseek-ai/dsh-desktop-host",
+        "@deepseek-ai/dsh-client-modules"
       ],
       "contracts": [
         "显式 `--unsigned` macOS 本地测试包复用官方离线运行时流水线；根 manifest 保留产品 bundle，干净 Profile 使用该 bundle，启动器从根 manifest 解析插件；Studio 跳过仅适用于 DeepSeek 的 welcome。支持产品名称和 macOS 图标覆盖，保留普通 DSH 默认品牌；正式签名、公证与发布门禁保持启用",
-        "让官方 Desktop package-set 接受额外的 Studio tarball，并把 Studio bundle 写入内置 Profile"
+        "让官方 Desktop package-set 接受额外的 Studio tarball，并把 Studio bundle 写入内置 Profile",
+        "Electron 内置客户端以物理 app.asar 的元数据标识版本。同一安装包重启后，远端会话可恢复，界面根组件保持挂载。普通文件继续使用原有的热更新机制。"
       ],
       "risk": "medium",
       "maintainerRole": "Studio Desktop maintainers",
@@ -468,7 +472,7 @@
         "state": "unverified",
         "evidence": "Product package, onboarding and project tests cover clean installations and the upstream defaults."
       },
-      "removeWhen": "Upstream accepts external package roots and profile bundles and supports the unsigned local product build.",
+      "removeWhen": "Upstream supports external product bundles and unsigned local builds and preserves client revisions across packaged Host restarts.",
       "verification": {
         "hostTests": [
           "apps/desktop/tests/macos-signature.spec.ts",
@@ -478,7 +482,8 @@
           "apps/desktop/tests/welcome-startup.spec.ts",
           "apps/desktop/tests/local-macos-package.spec.ts",
           "apps/desktop/tests/product-onboarding.spec.ts",
-          "apps/desktop/tests/product-branding.spec.ts"
+          "apps/desktop/tests/product-branding.spec.ts",
+          "packages/client/modules/tests/node-half.client.spec.ts"
         ],
         "integrations": [
           "source",
@@ -3152,10 +3157,10 @@
       "sha256": "3080dbcfed0e5250ea56e4d81569bedf5ba7929e882cb78aefe2fd539ff1cb13"
     }
   ],
-  "patchedTree": "b747655a2defb556e5fc46e4713f5a7ef6929e00",
-  "patchedSourceSha256": "c847fa5b5353359c837f0b34ee731a6e0e016704594f32e122f9fb7fa7c25382",
+  "patchedTree": "86ab49b152fe0ff5ec3ebad33c1141abe1d6bb16",
+  "patchedSourceSha256": "8e3009a7735d5374768422c321a3cd2515c3deda2cbe4501fcbe547c37fc7071",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "af470c7706e003ef07743ef5e00c28980bf4829dc2025f6064f563bc0b07f1c5"
+    "sha256": "c54ef9df747520b6e15769540159c8c1beb4a0e25c4cffaac5e31b5d2cea00fb"
   }
 }

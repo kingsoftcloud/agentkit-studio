@@ -467,3 +467,78 @@ index 9e365f932b7af59fb3942592197dec2131145cdf..0cc4fe7e82a3e6137cbe3f7a578b73cf
    applyRelease = vi.fn(async () => {})
    canRecoverProfile = vi.fn(() => true)
  } }))
+diff --git a/packages/client/modules/src/index.ts b/packages/client/modules/src/index.ts
+index dce6334ded25201c3f6a7bbcf5f20cff2608ec67..3635847670448014a97d90c745a2e1a4f19abe01 100644
+--- a/packages/client/modules/src/index.ts
++++ b/packages/client/modules/src/index.ts
+@@ -31,7 +31,7 @@ import { createHash } from 'node:crypto'
+ import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
+ import { readFile } from 'node:fs/promises'
+ import { createRequire } from 'node:module'
+-import { dirname, isAbsolute, join } from 'node:path'
++import { dirname, isAbsolute, join, sep } from 'node:path'
+ import { Readable } from 'node:stream'
+ import { fileURLToPath, pathToFileURL } from 'node:url'
+ import { isDeepStrictEqual } from 'node:util'
+@@ -245,6 +245,20 @@ function framedHash(domain: string, parts: readonly string[]): string {
+ 
+ /** Identify an entry's build from filesystem metadata without hashing its contents. */
+ function artifactRevision(baseline: ClientArtifactBaseline): string {
++  // Electron dates every ASAR member at process start. A reconnect would
++  // replace the entire live UI, including its root, after a Host restart.
++  // Keep HMR's file baseline intact and identify sealed code by its archive.
++  const marker = `${sep}app.asar${sep}`
++  const index = baseline.path.lastIndexOf(marker)
++  if (index >= 0) {
++    const physical = process.getBuiltinModule('original-fs') as typeof import('node:fs') | undefined
++    const archive = physical?.statSync(baseline.path.slice(0, index + marker.length - 1))
++    if (archive?.isFile()) {
++      return framedHash('plugin-asar-artifact', [
++        String(archive.mtimeMs), String(archive.ctimeMs), String(archive.size), String(baseline.size),
++      ])
++    }
++  }
+   return framedHash('plugin-artifact', [String(baseline.mtimeMs), String(baseline.ctimeMs), String(baseline.size)])
+ }
+ 
+diff --git a/packages/client/modules/tests/node-half.client.spec.ts b/packages/client/modules/tests/node-half.client.spec.ts
+index 4477329854bb9eaf8cb712aaf00f5965221ee52f..487ea94ac69ee37bec83691f75f8c0f1987546a4 100644
+--- a/packages/client/modules/tests/node-half.client.spec.ts
++++ b/packages/client/modules/tests/node-half.client.spec.ts
+@@ -865,6 +865,36 @@ describe('client bundle activation', () => {
+     expect((await routeRequest(route, third)).status).toBe(200)
+   })
+ 
++  it('keeps packaged revisions across Electron restarts and changes them on archive replacement', () => {
++    const parent = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-packaged-')))
++    const archive = join(parent, 'app.asar')
++    root = join(archive, 'dsh')
++    const name = '@fixture/packaged-layout'
++    const physical = join(parent, 'physical')
++    writeFileSync(physical, 'first archive')
++    const builtin = process.getBuiltinModule.bind(process)
++    const original = vi.spyOn(process, 'getBuiltinModule').mockImplementation(id => id === 'original-fs'
++      ? { statSync: (file: string) => statSync(file === archive ? physical : file) }
++      : builtin(id))
++    try {
++      writeBuiltPackage(name, {})
++      const first = construct([name])
++      const file = first.clientPath(name)!
++      const revision = first.graph().entries[0]!.rev
++      // Electron synthesizes a fresh timestamp for every virtual member on each launch.
++      utimesSync(file, 10, 10)
++      const restarted = construct([name])
++      expect(restarted.graph().entries[0]!.rev).toBe(revision)
++      expect(restarted.rebuilt(name)).toBe(revision)
++      writeFileSync(physical, 'replacement archive')
++      utimesSync(physical, 20, 20)
++      expect(restarted.rebuilt(name)).not.toBe(revision)
++    } finally {
++      original.mockRestore()
++      root = parent
++    }
++  })
++
+   it('preserves artifact revisions across registry restarts and scan order changes', () => {
+     const firstName = '@fixture/startup-revision-first'
+     const secondName = '@fixture/startup-revision-second'
