@@ -160,7 +160,7 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
         || (value.Release?.ReleaseId && value.Release.ReleaseId !== record.ReleaseId)
         || (record.VersionId && [value.VersionId, value.Build?.VersionId, value.Release?.VersionId].some(id => id && id !== record.VersionId))
         || (!legacy.length && !pipeline?.length) || !legacy.every(phase => recordObject(phase) && stepsValid(phase.Steps))
-        || (pipeline != null && (!Array.isArray(pipeline) || !pipeline.every(stage => recordObject(stage) && text(stage.Title) && stepsValid(stage.SubSteps))))) {
+        || (pipeline != null && (!Array.isArray(pipeline) || !pipeline.every(stage => recordObject(stage) && text(stage.Title) && stepsValid(stage.SubSteps) && stepsValid(stage.Steps))))) {
         throw Error('云端返回的发布详情与所选记录不符。');
       }
       return { ...value, versionScoped };
@@ -168,7 +168,13 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
       if (!belongs(record, agentId)) throw Error('发布记录与所选 Agent 不符。');
       return { summaryOnly: true };
     });
-    const previous = data?.FromVersionId || data?.Release?.FromVersionId || record.FromVersionId;
+    // Only a matching activation may override the selected row. Release-scoped
+    // status and actor can change while the user is viewing the history table.
+    const event = data?.ReleaseId === record.ReleaseId ? data : null;
+    const previous = event?.FromVersionId || event?.Release?.FromVersionId || record.FromVersionId;
+    const state = event?.Status || record.ReleaseState;
+    const started = event?.StartedAt || record.StartAt;
+    const ended = event?.Status ? event.FinishedAt : record.EndAt;
     const to = data?.VersionId || data?.Release?.VersionId || record.VersionId;
     const lookup = data && !data.summaryOnly && to && hostRemote.listCloudAgentVersions;
     const version = useRead(lookup ? JSON.stringify([agentId, to]) : null, signal => findVersion(agentId, row => row.VersionId === to, signal));
@@ -177,7 +183,7 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
     const distinct = typeof from === 'string' && typeof to === 'string' && from && to && from !== to;
     const stages = data?.Stages?.length ? data.Stages : [['Build', '构建镜像'], ['Deploy', '部署实例'], ['Release', '发布版本']]
       .map(([key, Title]) => ({ ...data?.[key], Title, Code: key, missing: !data?.[key] }));
-    const failed = record.ReleaseState === 'failed' || (!data?.versionScoped && (data?.Deploy?.Status === 'failed' || stages.some(stage => stage.Status === 'failed')));
+    const failed = state === 'failed' || (!data?.versionScoped && (data?.Deploy?.Status === 'failed' || stages.some(stage => stage.Status === 'failed')));
     const stageFacts = stage => facts([['状态', name(statusLabels, stage.Status || stage.ReleaseState)], ['开始时间', stage.StartedAt && operationalDate(stage.StartedAt)],
       ['结束时间', stage.FinishedAt && operationalDate(stage.FinishedAt)], ['当前步骤', text(stage.CurrentStep)], ['失败步骤', text(stage.FailedStep)],
       ['失败子步骤', redactDiagnosticText(text(stage.FailedSubStep || stage.Detail))], ['错误码', text(stage.ErrorCode) || (stage.Code === 'init_container' && stage.Status === 'failed' ? 'INIT_CONTAINER_FAILED' : '')], ['摘要', redactDiagnosticText(stage.Message || stage.ErrorMessage)],
@@ -187,8 +193,9 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
     return h('div', { className: 'ak-workbench-subview' },
       breadcrumb(h, { parent: '云端发布记录', current: record.ReleaseId, onBack }),
       Section({ title: '发布详情', meta: record.ReleaseId }, facts([['目标版本', record.VersionName || to],
-        ['来源', record.ReleaseSource && name(sources, record.ReleaseSource)], ['发布人', text(record.Publisher)], ['状态', record.ReleaseState && name(states, record.ReleaseState)],
-        ['开始时间', record.StartAt && operationalDate(record.StartAt)], ['结束时间', record.EndAt && operationalDate(record.EndAt)]]), message),
+        ['来源', record.ReleaseSource && name(sources, record.ReleaseSource)], ['发布人', text(event?.Actor || record.Publisher)], ['状态', state && name(statusLabels, state)],
+        ['开始时间', started && operationalDate(started)], ['结束时间', ended && operationalDate(ended)],
+        ['耗时', Number.isFinite(event?.DurationMs) ? event.DurationMs + ' ms' : null]]), message),
       data?.summaryOnly && Note({ role: 'status' }, '云端未开放分阶段详情，仅展示已读取的记录摘要。'),
       data?.summaryOnly && facts(versionFields.slice(1, -1).map(([field, label]) => [label, redactDiagnosticText(text(record[field]))])),
       data?.versionScoped && Note({ role: 'status' }, '部署步骤按目标版本记录。同一版本多次发布时，以下步骤可能来自最近一次部署。'),

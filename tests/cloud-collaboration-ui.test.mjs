@@ -523,6 +523,27 @@ test('release detail keeps the selected operation, phase evidence and historical
   assert.doesNotMatch(JSON.stringify(view.elements()), /hidden-test-value/);
 });
 
+test('release detail reads the activation header for a stages-only response and excludes a different version', async () => {
+  const render = version => mount(deps => {
+    const { ReleaseHistory } = createCloudReleaseViews(deps);
+    return props => { const detail = ReleaseHistory(props); return detail.type(detail.props); };
+  }, {
+    cloudReleaseDetail: async () => ({
+      AgentId: 'ar-a', ReleaseId: 'pub-a', VersionId: version, Actor: 'release-operator',
+      Status: 'failed', DurationMs: 0, StartedAt: '2026-12-12T10:20:00+08:00', FinishedAt: null,
+      Stages: [{ Title: '开通访问', Status: 'pending', SubSteps: [] }],
+    }),
+  }, { agentId: 'ar-a', selected: { ReleaseId: 'pub-a', VersionId: 'rev-a', Publisher: 'before-refresh', ReleaseState: 'publishing' } });
+  for (const version of ['rev-a', 'rev-b']) {
+    const view = render(version);
+    await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle();
+    for (const label of ['release-operator', '开通访问', '0 ms', '服务中断，请重试或人工恢复。']) {
+      assert.equal(view.contains(label), version === 'rev-a', label);
+    }
+    assert.equal(view.contains('before-refresh'), version !== 'rev-a');
+  }
+});
+
 test('release pipeline uses the returned stages and labels a version parent separately from release history', async () => {
   const calls = [];
   const view = mount(deps => {
@@ -530,7 +551,7 @@ test('release pipeline uses the returned stages and labels a version parent sepa
     return props => { const detail = ReleaseHistory(props); return detail.type(detail.props); };
   }, {
     cloudReleaseDetail: async () => ({
-      AgentId: 'ar-a', ReleaseId: 'pub_rev-2', VersionId: 'rev-2',
+      AgentId: 'ar-a', ReleaseId: 'pub_rev-2', VersionId: 'rev-2', Actor: 'other-activation', Status: 'failed',
       Deploy: { Status: 'failed', Steps: [{ Code: 'legacy-step' }] },
       Stages: [{ Title: '启动服务', Status: 'failed', Progress: { Index: 1, Total: 1, Title: '初始化' },
         SubSteps: [{ Code: 'init_container', Title: '初始化', Status: 'failed' }] }],
@@ -545,6 +566,8 @@ test('release pipeline uses the returned stages and labels a version parent sepa
   assert.deepEqual(calls, [['ar-a', 1], ['ar-a', 2]]);
   for (const label of ['启动服务', '1/1 初始化', 'INIT_CONTAINER_FAILED', '2 核']) assert.ok(view.contains(label), label);
   assert.equal(view.contains('legacy-step'), false);
+  assert.equal(view.contains('other-activation'), false);
+  assert.equal(view.contains('服务中断，请重试或人工恢复。'), false);
   view.button('与前序版本对比').props.onClick();
   await view.settle();
   const diff = view.elements().find(node => node.type?.name === 'VersionDiff');
