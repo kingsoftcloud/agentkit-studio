@@ -17,10 +17,13 @@ async function inputs() {
 const invalid = error => error.code === 'PATCH_MANIFEST_INVALID';
 
 test('all shipped patches have exact content, paths, ordered dependencies and verification ownership', async () => {
-  const { report } = await checkPatchManifest(fileURLToPath(directory));
-  assert.equal(report.patches, 50);
-  assert.equal(report.paths, 475);
-  assert.equal(report.hostTests.length, 140);
+  const { manifest, report } = await checkPatchManifest(fileURLToPath(directory));
+  const modified = new Set(manifest.patches.flatMap(patch => patch.affectedFiles));
+  assert.equal(report.patches, manifest.patches.length);
+  assert.equal(report.paths, modified.size);
+  for (const path of modified) {
+    if (/\.spec\.[cm]?[jt]sx?$/.test(path)) assert.ok(report.hostTests.includes(path), path);
+  }
   assert.ok(report.hostTests.includes('packages/experimental/app-cast/tests/helper.host.spec.ts'));
   assert.ok(report.hostTests.includes('packages/boot/app-boot/tests/profile-resolution.spec.ts'));
   assert.ok(report.hostTests.includes('apps/desktop/tests/preload-app.spec.ts'));
