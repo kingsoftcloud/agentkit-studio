@@ -10,6 +10,7 @@ import { ksxcChatFailure, KSXC_ORIGIN_CHANGE_FAILURE } from './ksxc-auth-env.mjs
 import { STUDIO_MANAGED_RUNTIME_TYPES } from './runtime-types.mjs';
 
 const API_VERSION = '2024-06-12';
+const STUDIO_SOURCE = { 'X-Ksc-Source': 'agentkit-studio' };
 const MANAGED_AGENT_READ_ROUTE_TTL_MS = 60_000;
 
 const KSXC_WPS_FAILURES = new Map([
@@ -427,7 +428,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       const body = JSON.stringify(requestPayload);
       const headers = buildCloudHeaders({ 'Content-Type': 'application/json', Accept: 'application/json',
         'X-Ksc-Request-Id': requestId, 'X-Ksc-Region': controlRegion,
-        'X-Ksc-Source': 'agentkit-studio' }, resourceTrafficSource);
+        ...STUDIO_SOURCE }, resourceTrafficSource);
       if (values.cloudAccountId) headers['X-Ksc-Account-Id'] = values.cloudAccountId;
       const url = new URL(kop ? `/?Action=${name}&Version=${apiVersion}` : `/agentengine/api/v1/${name}`, requestBase);
       if (kop) {
@@ -593,7 +594,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         'X-Action': name,
         'X-Version': apiVersion,
         'X-Ksc-Region': controlRegion,
-        'X-Ksc-Source': 'agentkit-studio',
+        ...STUDIO_SOURCE,
       };
       if (values.cloudAccountId) headers['X-Ksc-Account-Id'] = values.cloudAccountId;
       if (values.cloudRegion?.toLowerCase() === 'pre-online') headers['X-KSC-CUSTOM-SOURCE'] = values.cloudCustomSource || 'pre';
@@ -642,7 +643,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     const kop = endpoints.isKop(requestBase);
     const controlRegion = values.cloudRegion?.toLowerCase() === 'pre-online' ? 'cn-beijing-6' : (values.cloudRegion || 'cn-beijing-6');
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId)) throw new AgentEngineError('INVALID_REQUEST_ID', '请求 ID 必须是 UUID');
-    const headers = { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'X-Ksc-Request-Id': requestId, 'X-Ksc-Region': controlRegion, 'X-Ksc-Source': 'agentkit-studio' };
+    const headers = { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'X-Ksc-Request-Id': requestId, 'X-Ksc-Region': controlRegion, ...STUDIO_SOURCE };
     if (values.cloudAccountId) headers['X-Ksc-Account-Id'] = values.cloudAccountId;
     const url = new URL(kop ? `/?Action=${name}&Version=${API_VERSION}` : `/agentengine/api/v1/${name}`, requestBase);
     if (kop) {

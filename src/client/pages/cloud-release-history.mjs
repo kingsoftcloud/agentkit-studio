@@ -1,3 +1,4 @@
+import { createAgentPodLogs } from './agent-pod-logs.mjs';
 import { breadcrumb } from '../components/breadcrumb.mjs';
 import { publicErrorMessage, publicFailureContent, redactDiagnosticText, redactSensitiveText } from '../../diagnostic-text.mjs';
 import { createAgentTableControls } from '../components/agent-table.mjs';
@@ -5,6 +6,7 @@ import { createFormKit } from '../components/form-kit.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
 
 const states = { success: '发布成功', rolled: '已回滚', failed: '失败', publishing: '发布中', rolling: '回滚中' };
+const statusLabels = { ...states, succeeded: '成功', running: '进行中', pending: '等待中', skipped: '已跳过', built: '已构建' };
 const sources = { studio: 'Studio', console: '控制台' };
 const kinds = { text: '文本', json: '结构化配置', value: '配置值' };
 const text = value => typeof value === 'string' || typeof value === 'number' ? String(value) : '';
@@ -106,26 +108,79 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
       data && !data.summaryOnly && pager(data.Total, '差异'));
   }
 
-  function ReleaseDetail({ agentId, record, onBack, onLogs }) {
+  // Versions are creation-ordered. An older one can be current after a rollback.
+  async function findVersion(agentId, match, signal) {
+    for (let page = 1; ; page++) {
+      const result = await hostRemote.listCloudAgentVersions(agentId, page, signal, 100);
+      if (!belongs(result, agentId) || result.Page !== page || !Number.isSafeInteger(result.PageSize) || result.PageSize < 1
+        || !Number.isSafeInteger(result.TotalCount) || result.TotalCount < 0 || !Array.isArray(result.Versions)
+        || !result.Versions.every(row => belongs(row, agentId) && typeof row.VersionId === 'string' && row.VersionId)) {
+        throw Error('无法核对云端版本与所选智能体。');
+      }
+      const version = result.Versions.find(match);
+      if (version || !result.Versions.length || page * result.PageSize >= result.TotalCount || signal.aborted) return version;
+    }
+  }
+  function CurrentVersion({ agentId, refreshKey }) {
+    const { data } = useRead(JSON.stringify([agentId, refreshKey]), signal => findVersion(agentId, row => row.Status === 'current', signal));
+    return data ? h('span', { title: data.VersionId }, '当前版本 ' + (text(data.VersionName) || data.VersionId)) : null;
+  }
+
+  const PodLogs = createAgentPodLogs({ ui, hostRemote });
+  function Instances({ agentId }) {
+    const [instance, setInstance] = useState(null);
+    const { data, message } = useRead(agentId, async signal => {
+      const value = await hostRemote.runtimeInstances(agentId, signal);
+      if (value?.agentId !== agentId || !Array.isArray(value.records) || !value.records.every(row => typeof row?.name === 'string' && row.name)) {
+        throw Error('实例记录与所选智能体不符。');
+      }
+      return value.records;
+    });
+    return Section({ title: '当前实例', meta: '仅显示当前运行环境' }, message,
+      data && (data.length ? table('当前实例', ['实例', '状态', '版本', '规格', '重启次数', '操作'], data.map(row =>
+        h('tr', { key: row.name }, h('td', null, row.name), h('td', null, text(row.Status)), h('td', null, text(row.Version)),
+          h('td', null, text(row.Spec)), h('td', null, text(row.Restarts)),
+          h('td', null, Button({ size: 'sm', variant: 'ghost', onClick: () => setInstance(row.name) }, '查看日志')))))
+        : Note(null, '暂无运行实例')),
+      instance && h(ResourceDialog, { title: '实例日志', manageFocus: true, wide: true, onClose: () => setInstance(null) },
+        h(PodLogs, { agentId, initialInstance: instance })));
+  }
+
+  function ReleaseDetail({ agentId, record, onBack, onLogs, cloud }) {
     const [diff, setDiff] = useState(false);
     const { data, message } = useRead(JSON.stringify([agentId, record.ReleaseId]), async signal => {
       const value = await hostRemote.cloudReleaseDetail(agentId, record.ReleaseId, signal);
-      const stages = [value?.Build, value?.Deploy, value?.Release].filter(phase => phase != null);
-      if (!belongs(value, agentId) || [value.ReleaseId, value.Release?.ReleaseId].some(id => id && id !== record.ReleaseId)
-        || !stages.length || !stages.every(phase => recordObject(phase) && (phase.Steps == null || Array.isArray(phase.Steps) && phase.Steps.every(recordObject)))) {
+      const legacy = [value?.Build, value?.Deploy, value?.Release].filter(phase => phase != null);
+      const stepsValid = steps => steps == null || Array.isArray(steps) && steps.every(recordObject);
+      const pipeline = value?.Stages;
+      // Activation IDs identify operations. Older delivery rows use pub_<version> and are shared across rollbacks.
+      const versionScoped = value?.ReleaseId !== record.ReleaseId && value?.AgentId === agentId && Boolean(record.VersionId)
+        && value.VersionId === record.VersionId && value.ReleaseId === 'pub_' + record.VersionId;
+      if (!belongs(value, agentId) || (value.ReleaseId && value.ReleaseId !== record.ReleaseId && !versionScoped)
+        || (value.Release?.ReleaseId && value.Release.ReleaseId !== record.ReleaseId)
+        || (record.VersionId && [value.VersionId, value.Build?.VersionId, value.Release?.VersionId].some(id => id && id !== record.VersionId))
+        || (!legacy.length && !pipeline?.length) || !legacy.every(phase => recordObject(phase) && stepsValid(phase.Steps))
+        || (pipeline != null && (!Array.isArray(pipeline) || !pipeline.every(stage => recordObject(stage) && text(stage.Title) && stepsValid(stage.SubSteps))))) {
         throw Error('云端返回的发布详情与所选记录不符。');
       }
-      return value;
+      return { ...value, versionScoped };
     }, () => {
       if (!belongs(record, agentId)) throw Error('发布记录与所选 Agent 不符。');
       return { summaryOnly: true };
     });
-    const from = data?.FromVersionId || data?.Release?.FromVersionId || record.FromVersionId;
+    const previous = data?.FromVersionId || data?.Release?.FromVersionId || record.FromVersionId;
     const to = data?.VersionId || data?.Release?.VersionId || record.VersionId;
+    const lookup = data && !data.summaryOnly && to && hostRemote.listCloudAgentVersions;
+    const version = useRead(lookup ? JSON.stringify([agentId, to]) : null, signal => findVersion(agentId, row => row.VersionId === to, signal));
+    // A revision parent is not necessarily the previous live version of a release.
+    const from = previous || version.data?.ParentVersionId;
     const distinct = typeof from === 'string' && typeof to === 'string' && from && to && from !== to;
-    const stageFacts = stage => facts([['状态', text(stage.Status || stage.ReleaseState)], ['开始时间', stage.StartedAt && operationalDate(stage.StartedAt)],
+    const stages = data?.Stages?.length ? data.Stages : [['Build', '构建镜像'], ['Deploy', '部署实例'], ['Release', '发布版本']]
+      .map(([key, Title]) => ({ ...data?.[key], Title, Code: key, missing: !data?.[key] }));
+    const failed = record.ReleaseState === 'failed' || (!data?.versionScoped && (data?.Deploy?.Status === 'failed' || stages.some(stage => stage.Status === 'failed')));
+    const stageFacts = stage => facts([['状态', name(statusLabels, stage.Status || stage.ReleaseState)], ['开始时间', stage.StartedAt && operationalDate(stage.StartedAt)],
       ['结束时间', stage.FinishedAt && operationalDate(stage.FinishedAt)], ['当前步骤', text(stage.CurrentStep)], ['失败步骤', text(stage.FailedStep)],
-      ['失败子步骤', text(stage.FailedSubStep)], ['错误码', text(stage.ErrorCode)], ['摘要', redactDiagnosticText(stage.Message || stage.ErrorMessage)],
+      ['失败子步骤', redactDiagnosticText(text(stage.FailedSubStep || stage.Detail))], ['错误码', text(stage.ErrorCode) || (stage.Code === 'init_container' && stage.Status === 'failed' ? 'INIT_CONTAINER_FAILED' : '')], ['摘要', redactDiagnosticText(stage.Message || stage.ErrorMessage)],
       ['耗时', Number.isFinite(stage.DurationMs) ? stage.DurationMs + ' ms' : null], ['构建版本', text(stage.VersionName)],
       ['部署策略', text(stage.Strategy)], ['发布流量', Number.isFinite(stage.TrafficPercentage) ? stage.TrafficPercentage + '%' : null],
       ['尝试次数', stage.Attempt], ['允许重试', typeof stage.Retryable === 'boolean' ? (stage.Retryable ? '是' : '否') : null]]);
@@ -136,19 +191,32 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
         ['开始时间', record.StartAt && operationalDate(record.StartAt)], ['结束时间', record.EndAt && operationalDate(record.EndAt)]]), message),
       data?.summaryOnly && Note({ role: 'status' }, '云端未开放分阶段详情，仅展示已读取的记录摘要。'),
       data?.summaryOnly && facts(versionFields.slice(1, -1).map(([field, label]) => [label, redactDiagnosticText(text(record[field]))])),
-      data && !data.summaryOnly && [['Build', '构建镜像'], ['Deploy', '部署实例'], ['Release', '发布版本']].map(([key, label]) => {
-        const stage = data[key];
-        return Section({ key, title: label }, stage ? stageFacts(stage) : Note(null, '暂无阶段记录'),
-          Array.isArray(stage?.Steps) && stage.Steps.length ? h('ol', { className: 'ak-release-steps' }, stage.Steps.map((step, i) => h('li',
+      data?.versionScoped && Note({ role: 'status' }, '部署步骤按目标版本记录。同一版本多次发布时，以下步骤可能来自最近一次部署。'),
+      lookup && version.message,
+      data && !data.summaryOnly && facts([['部署位置', text(version.data?.Location)], ['规格', text(version.data?.Spec)],
+        ['对话存储', cloud?.storage?.sizeGiB != null ? cloud.storage.sizeGiB + ' GiB' : null],
+        ['公网访问', typeof cloud?.network?.publicAccess === 'boolean' ? (cloud.network.publicAccess ? '已开启' : '已关闭') : null],
+        ['专有网络', cloud?.network?.vpcName], ['子网', cloud?.network?.subnetName],
+        ['发布流量', data.Stages?.length && Number.isFinite(data.Release?.TrafficPercentage) ? data.Release.TrafficPercentage + '%' : null]]),
+      failed && Note({ role: 'alert', tone: 'warn' }, '服务中断，请重试或人工恢复。'),
+      data && !data.summaryOnly && stages.map((stage, index) => {
+        const progress = stage.Progress;
+        const steps = stage.SubSteps || stage.Steps;
+        const meta = steps?.length && Number.isSafeInteger(progress?.Index) && progress.Index > 0
+          && progress.Index <= progress.Total && progress.Total === steps.length
+          ? `${progress.Index}/${progress.Total} ${text(progress.Title)}` : text(stage.Description);
+        return Section({ key: stage.Code || index, title: text(stage.Title), meta }, stage.missing ? Note(null, '暂无阶段记录') : stageFacts(stage),
+          steps?.length ? h('ol', { className: 'ak-release-steps' }, steps.map((step, i) => h('li',
             { key: i }, h('strong', null, text(step.Title || step.Code) || `步骤 ${i + 1}`), stageFacts(step),
             step.ErrorDetail ? h('details', null, h('summary', null, '查看错误详情'), h('pre', null, displayValue('ErrorDetail', step.ErrorDetail, 8192))) : null))) : null);
       }),
-      data && !data.summaryOnly && distinct ? Button({ variant: 'outline', onClick: () => setDiff(true) }, '查看此次发布的版本差异') : null,
+      data && !data.summaryOnly && distinct ? Button({ variant: 'outline', onClick: () => setDiff(true) }, previous ? '查看此次发布的版本差异' : '与前序版本对比') : null,
+      data && onLogs && hostRemote.runtimeInstances && h(Instances, { agentId }),
       onLogs && Button({ variant: 'ghost', onClick: onLogs }, '查看当前 Pod 日志'),
       diff && distinct && h(VersionDiff, { key: JSON.stringify([agentId, from, to]), agentId, from, to, onClose: () => setDiff(false) }));
   }
 
-  function ReleaseHistory({ agentId, selected, onSelect, onLogs, refreshKey }) {
+  function ReleaseHistory({ agentId, selected, onSelect, onLogs, refreshKey, cloud }) {
     const { page, size, pager } = usePage();
     const [query, setQuery] = useState('');
     const [state, setState] = useState('all');
@@ -168,7 +236,7 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
       }
       return { summaries: value.Versions, Total: value.TotalCount };
     }));
-    if (selected?.ReleaseId) return h(ReleaseDetail, { key: selected.ReleaseId, agentId, record: selected, onBack: () => onSelect(null), onLogs });
+    if (selected?.ReleaseId) return h(ReleaseDetail, { key: selected.ReleaseId, agentId, record: selected, onBack: () => onSelect(null), onLogs, cloud });
     if (data?.summaries) return Section({ title: '版本摘要', className: 'ak-workbench-card ak-workbench-version-card' },
       Note({ role: 'status' }, '云端未开放发布历史，以下来自云端版本列表，不含失败尝试和完整回滚记录。'),
       data.summaries.length ? table('云端版本摘要', ['版本', '发布 ID', '创建时间', '摘要'], data.summaries.map(row =>
@@ -195,5 +263,5 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
         : h(EmptyState, { title: data.Items.length ? '本页没有匹配的发布记录' : data.Total ? '此页暂无发布记录' : '暂无云端发布记录' })),
       data && pager(data.Total, '发布记录'));
   }
-  return { ReleaseHistory, VersionDiff };
+  return { ReleaseHistory, VersionDiff, CurrentVersion };
 }

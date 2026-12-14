@@ -19,7 +19,7 @@ export function createCloudAgentVersions({ ui, hostRemote, VersionDiff }) {
 
   const CloudRollbackDialog = createCloudRollbackDialog({ ui, hostRemote });
 
-  return function CloudAgentVersions({ agentId, observedVersionId, refreshKey, refreshAttempt, deployment, onRollback, onCloudRollback, rollbackPending, onRelease }) {
+  return function CloudAgentVersions({ agentId, cloud, observedVersionId, refreshKey, refreshAttempt, deployment, onRollback, onCloudRollback, rollbackPending, onRelease }) {
     const [page, setPage] = useState(1);
     const [attempt, setAttempt] = useState(0);
     const [review, setReview] = useState(null);
@@ -36,9 +36,9 @@ export function createCloudAgentVersions({ ui, hostRemote, VersionDiff }) {
         try {
           const data = await hostRemote.listCloudAgentVersions(agentId, page, controller.signal);
           if (controller.signal.aborted) return;
-          if (data?.Page !== page || !Number.isSafeInteger(data.TotalCount) || data.TotalCount < 0
+          if (data?.Page !== page || (data.AgentId && data.AgentId !== agentId) || !Number.isSafeInteger(data.TotalCount) || data.TotalCount < 0
             || !Number.isSafeInteger(data.PageSize) || data.PageSize < 1 || !Array.isArray(data.Versions)
-            || !data.Versions.every(version => typeof version?.VersionId === 'string' && version.VersionId)) {
+            || !data.Versions.every(version => typeof version?.VersionId === 'string' && version.VersionId && (!version.AgentId || version.AgentId === agentId))) {
             throw new Error('平台返回的版本列表格式不完整');
           }
           setResult({ ...key, data });
@@ -54,6 +54,8 @@ export function createCloudAgentVersions({ ui, hostRemote, VersionDiff }) {
     const pages = data ? Math.max(1, Math.ceil(data.TotalCount / data.PageSize)) : 1;
     const status = version => version.VersionId === observedVersionId ? '当前运行'
       : version.Status === 'current' ? '平台当前版本' : version.Status === 'historical' ? '历史版本' : '—';
+    const skills = cloud?.spec?.bindings?.plugins?.map(plugin => plugin.config?.binding?.resource)
+      .filter(resource => resource?.kind === 'skill-space').map(resource => resource.name || resource.id);
     const rows = versions.map(version => {
       const label = version.VersionName || version.VersionId;
       const { reason, trackedVersionId } = cloudRollbackAvailability(version, {
@@ -70,7 +72,7 @@ export function createCloudAgentVersions({ ui, hostRemote, VersionDiff }) {
       return h('tr', { key: version.VersionId },
         h('td', null, h('strong', null, label),
           label !== version.VersionId ? h('small', null, version.VersionId) : null),
-        h('td', null, version.Tag || '—'), h('td', null, status(version)), h('td', null, operationalDate(version.CreatedAt)),
+        h('td', null, version.Location || '—'), h('td', null, version.Spec || '—'), h('td', null, status(version)), h('td', null, operationalDate(version.CreatedAt)),
         h('td', null, Button({ size: 'sm', variant: 'ghost', onClick: () => setInspected(version) }, '版本详情'),
           baseline && baseline.VersionId !== version.VersionId ? Button({ size: 'sm', variant: 'ghost', onClick: () => setComparison(version) }, '与基准对比') : null,
           reason ? h('small', null, reason)
@@ -78,7 +80,7 @@ export function createCloudAgentVersions({ ui, hostRemote, VersionDiff }) {
     });
     const table = h('div', { className: 'studio-table-scroll ak-workbench-version-table' },
       h('table', { className: 'studio-tbl', 'aria-label': '云端版本列表' },
-        h('thead', null, h('tr', null, ['版本', '标签', '状态', '时间', '操作'].map(label => h('th', { scope: 'col', key: label }, label)))),
+        h('thead', null, h('tr', null, ['版本', '部署位置', '规格', '状态', '时间', '操作'].map(label => h('th', { scope: 'col', key: label }, label)))),
         h('tbody', null, rows)));
     return Section({ title: '云端版本', className: 'ak-workbench-card ak-workbench-version-card',
       meta: data ? `${data.TotalCount} 个版本` : null,
@@ -88,7 +90,8 @@ export function createCloudAgentVersions({ ui, hostRemote, VersionDiff }) {
     inspected && h(ResourceDialog, { title: '版本详情', manageFocus: true, onClose: () => setInspected(null) },
       h('dl', { className: 'ak-workbench-facts' }, [['版本名', inspected.VersionName], ['版本 ID', inspected.VersionId], ['状态', status(inspected)],
         ['构建状态', inspected.BuildStatus === 'built' ? '已构建' : inspected.BuildStatus], ['部署位置', inspected.Location], ['规格', inspected.Spec],
-        ['摘要', inspected.Summary], ['发布 ID', inspected.ReleaseId], ['父版本', inspected.ParentVersionId], ['创建时间', operationalDate(inspected.CreatedAt)]]
+        ['标签', inspected.Tag], ['摘要', inspected.Summary], ['发布 ID', inspected.ReleaseId || '无'],
+        ['当前模型', cloud?.spec?.model], ['当前技能空间', skills?.join('、')], ['回滚限制', inspected.CanRollback === false && inspected.RollbackDisabledReason], ['父版本', inspected.ParentVersionId], ['创建时间', operationalDate(inspected.CreatedAt)]]
         .filter(([,value]) => typeof value === 'string' && value.length).map(([label, value]) => h('div', { key: label },
           h('dt', null, label), h('dd', null, redactDiagnosticText(value))))),
       h('div', { className: 'ak-workbench-row' },

@@ -523,6 +523,34 @@ test('release detail keeps the selected operation, phase evidence and historical
   assert.doesNotMatch(JSON.stringify(view.elements()), /hidden-test-value/);
 });
 
+test('release pipeline uses the returned stages and labels a version parent separately from release history', async () => {
+  const calls = [];
+  const view = mount(deps => {
+    const { ReleaseHistory } = createCloudReleaseViews(deps);
+    return props => { const detail = ReleaseHistory(props); return detail.type(detail.props); };
+  }, {
+    cloudReleaseDetail: async () => ({
+      AgentId: 'ar-a', ReleaseId: 'pub_rev-2', VersionId: 'rev-2',
+      Deploy: { Status: 'failed', Steps: [{ Code: 'legacy-step' }] },
+      Stages: [{ Title: '启动服务', Status: 'failed', Progress: { Index: 1, Total: 1, Title: '初始化' },
+        SubSteps: [{ Code: 'init_container', Title: '初始化', Status: 'failed' }] }],
+    }),
+    listCloudAgentVersions: async (id, page) => {
+      calls.push([id, page]);
+      return { Page: page, PageSize: 1, TotalCount: 2, Versions: [page === 1 ? { VersionId: 'rev-3' }
+        : { VersionId: 'rev-2', ParentVersionId: 'rev-1', Spec: '2 核' }] };
+    },
+  }, { agentId: 'ar-a', selected: { ReleaseId: 'pub-a', VersionId: 'rev-2' } });
+  for (let i = 0; i < 3; i++) { await view.settle(); await new Promise(resolve => setImmediate(resolve)); }
+  assert.deepEqual(calls, [['ar-a', 1], ['ar-a', 2]]);
+  for (const label of ['启动服务', '1/1 初始化', 'INIT_CONTAINER_FAILED', '2 核']) assert.ok(view.contains(label), label);
+  assert.equal(view.contains('legacy-step'), false);
+  view.button('与前序版本对比').props.onClick();
+  await view.settle();
+  const diff = view.elements().find(node => node.type?.name === 'VersionDiff');
+  assert.deepEqual([diff.props.from, diff.props.to], ['rev-1', 'rev-2']);
+});
+
 test('workbench evaluation polling keeps the page and a late detail read cannot reopen a closed run', async () => {
   let poll, resolveDetail;
   const pending = new Promise(resolve => { resolveDetail = resolve; });
