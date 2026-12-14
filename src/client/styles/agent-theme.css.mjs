@@ -433,6 +433,8 @@ tr:is(:hover,:focus-within) .ak-agent-name-line > button[aria-label] { opacity: 
   .ak-breadcrumb button, .ak-expandable-text > button, .ak-agent-filter-options > label { min-height: 44px; }
 }
 .ak-release-filters > input { width: min(100%, 20rem); }
+.ak-version-steps > summary { cursor: pointer; color: var(--workbench-muted); padding: 10px 0; }
+.ak-version-steps > summary:hover { color: var(--dsw-alias-label-primary); }
 .ak-release-pipeline { margin: 16px 0; border-block-end: 1px solid var(--workbench-divider); }
 .ak-release-pipeline > details, .ak-release-missing { border-block-start: 1px solid var(--workbench-divider); font-size: 13px; }
 .ak-release-pipeline > details[open] { padding-bottom: 16px; }

@@ -183,54 +183,64 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
     const distinct = typeof from === 'string' && typeof to === 'string' && from && to && from !== to;
     const stages = data?.Stages?.length ? data.Stages : [['Build', '构建镜像'], ['Deploy', '部署实例'], ['Release', '发布版本']]
       .map(([key, Title]) => ({ ...data?.[key], Title, Code: key, missing: !data?.[key] }));
-    const failed = state === 'failed' || (!data?.versionScoped && (data?.Deploy?.Status === 'failed' || stages.some(stage => stage.Status === 'failed')));
+    // The activation header can be exact even when the server picks the latest
+    // deployment by VersionId. A retry must not change a past event's outcome.
+    const stepFailed = data?.Deploy?.Status === 'failed' || stages.some(stage => stage.Status === 'failed');
+    const versionSteps = data?.versionScoped || (version.data?.ReleaseId && version.data.ReleaseId !== record.ReleaseId)
+      || (stepFailed && ['success', 'rolled', 'publishing', 'rolling'].includes(state));
+    const failed = state === 'failed' || (stepFailed && !versionSteps);
+    const historical = versionSteps || record.State === 'superseded' || version.data?.Status === 'historical';
     const stageFacts = (stage, summary = false) => facts([['状态', summary ? null : name(statusLabels, stage.Status || stage.ReleaseState)], ['开始时间', stage.StartedAt && operationalDate(stage.StartedAt)],
       ['结束时间', stage.FinishedAt && operationalDate(stage.FinishedAt)], ['当前步骤', text(stage.CurrentStep)], ['失败步骤', text(stage.FailedStep)],
       ['失败子步骤', redactDiagnosticText(text(stage.FailedSubStep || stage.Detail))], ['错误码', text(stage.ErrorCode) || (stage.Code === 'init_container' && stage.Status === 'failed' ? 'INIT_CONTAINER_FAILED' : '')], ['摘要', redactDiagnosticText(stage.Message || stage.ErrorMessage)],
       ['耗时', !summary && Number.isFinite(stage.DurationMs) ? stage.DurationMs + ' ms' : null], ['构建版本', text(stage.VersionName)],
       ['部署策略', text(stage.Strategy)], ['发布流量', Number.isFinite(stage.TrafficPercentage) ? stage.TrafficPercentage + '%' : null],
       ['尝试次数', stage.Attempt], ['允许重试', typeof stage.Retryable === 'boolean' ? (stage.Retryable ? '是' : '否') : null]]);
+    const pipeline = data && !data.summaryOnly && h('section', { 'aria-label': '发布流程', className: 'ak-release-pipeline' },
+      stages.map((stage, index) => {
+        const progress = stage.Progress;
+        const steps = stage.SubSteps || stage.Steps;
+        const status = stage.Status || stage.ReleaseState;
+        const failedStep = status === 'failed' || steps?.some(step => step.Status === 'failed');
+        const meta = steps?.length && Number.isSafeInteger(progress?.Index) && progress.Index > 0
+          && progress.Index <= progress.Total && progress.Total === steps.length
+          ? `${progress.Index}/${progress.Total} ${text(progress.Title)}` : text(stage.Description);
+        const title = text(stage.Title);
+        const key = stage.Code || index;
+        if (stage.missing) return h('div', { className: 'ak-release-missing', key },
+          h('strong', null, title), h('span', null, '暂无阶段记录'));
+        return h('details', { key, open: failedStep || ['running', 'publishing', 'rolling'].includes(status) },
+          h('summary', null, h('strong', null, title),
+            h('span', { 'data-status': status }, name(statusLabels, status)),
+            h('span', null, meta),
+            Number.isFinite(stage.DurationMs) && h('span', null, stage.DurationMs + ' ms')),
+          stageFacts(stage, true),
+          steps?.length ? h('ol', { className: 'ak-release-steps' }, steps.map((step, i) => h('li',
+            { key: i }, h('strong', null, text(step.Title || step.Code) || `步骤 ${i + 1}`), stageFacts(step),
+            step.ErrorDetail ? h('details', null, h('summary', null, '查看错误详情'),
+              h('pre', null, displayValue('ErrorDetail', step.ErrorDetail, 8192))) : null))) : null,
+          failedStep && onLogs && Button({ size: 'sm', variant: 'outline', onClick: onLogs }, '查看当前运行日志'));
+      }));
     return h('div', { className: 'ak-workbench-subview' },
       breadcrumb(h, { parent: '云端发布记录', current: record.ReleaseId, onBack }),
-      Section({ title: '发布详情', meta: record.ReleaseId }, facts([['目标版本', record.VersionName || to],
+      Section({ title: '发布详情', meta: record.ReleaseId }, facts([['目标版本', record.VersionName || to], ['版本 ID', record.VersionName && record.VersionName !== to ? to : null],
         ['来源', record.ReleaseSource && name(sources, record.ReleaseSource)], ['发布人', text(event?.Actor || record.Publisher || event?.Release?.Actor)], ['状态', state && name(statusLabels, state)],
         ['开始时间', started && operationalDate(started)], ['结束时间', ended && operationalDate(ended)],
-        ['耗时', Number.isFinite(event?.DurationMs) ? event.DurationMs + ' ms' : null]]), message),
+        ['耗时', !versionSteps && Number.isFinite(event?.DurationMs) ? event.DurationMs + ' ms' : null]]), message),
       data?.summaryOnly && Note({ role: 'status' }, '云端未开放分阶段详情，仅展示已读取的记录摘要。'),
       data?.summaryOnly && facts(versionFields.slice(1, -1).map(([field, label]) => [label, redactDiagnosticText(text(record[field]))])),
-      data?.versionScoped && Note({ role: 'status' }, '部署步骤按目标版本记录。同一版本多次发布时，以下步骤可能来自最近一次部署。'),
       lookup && version.message,
       data && !data.summaryOnly && facts([['部署位置', text(version.data?.Location)], ['规格', text(version.data?.Spec)],
         ['对话存储', cloud?.storage?.sizeGiB != null ? cloud.storage.sizeGiB + ' GiB' : null],
         ['公网访问', typeof cloud?.network?.publicAccess === 'boolean' ? (cloud.network.publicAccess ? '已开启' : '已关闭') : null],
         ['专有网络', cloud?.network?.vpcName], ['子网', cloud?.network?.subnetName],
         ['发布流量', data.Stages?.length && Number.isFinite(data.Release?.TrafficPercentage) ? data.Release.TrafficPercentage + '%' : null]]),
-      failed && Note({ role: 'alert', tone: 'warn' }, '服务中断，请重试或人工恢复。'),
-      data && !data.summaryOnly && h('section', { 'aria-label': '发布流程', className: 'ak-release-pipeline' },
-        stages.map((stage, index) => {
-          const progress = stage.Progress;
-          const steps = stage.SubSteps || stage.Steps;
-          const status = stage.Status || stage.ReleaseState;
-          const failedStep = status === 'failed' || steps?.some(step => step.Status === 'failed');
-          const meta = steps?.length && Number.isSafeInteger(progress?.Index) && progress.Index > 0
-            && progress.Index <= progress.Total && progress.Total === steps.length
-            ? `${progress.Index}/${progress.Total} ${text(progress.Title)}` : text(stage.Description);
-          const title = text(stage.Title);
-          const key = stage.Code || index;
-          if (stage.missing) return h('div', { className: 'ak-release-missing', key },
-            h('strong', null, title), h('span', null, '暂无阶段记录'));
-          return h('details', { key, open: failedStep || ['running', 'publishing', 'rolling'].includes(status) },
-            h('summary', null, h('strong', null, title),
-              h('span', { 'data-status': status }, name(statusLabels, status)),
-              h('span', null, meta),
-              Number.isFinite(stage.DurationMs) && h('span', null, stage.DurationMs + ' ms')),
-            stageFacts(stage, true),
-            steps?.length ? h('ol', { className: 'ak-release-steps' }, steps.map((step, i) => h('li',
-              { key: i }, h('strong', null, text(step.Title || step.Code) || `步骤 ${i + 1}`), stageFacts(step),
-              step.ErrorDetail ? h('details', null, h('summary', null, '查看错误详情'),
-                h('pre', null, displayValue('ErrorDetail', step.ErrorDetail, 8192))) : null))) : null,
-            failedStep && onLogs && Button({ size: 'sm', variant: 'outline', onClick: onLogs }, '查看当前运行日志'));
-        })),
+      failed && Note({ role: 'alert', tone: 'warn' }, historical
+        ? '本次发布失败。当前服务状态请查看「云端运行」。' : '服务中断，请重试或人工恢复。'),
+      pipeline && versionSteps ? h('details', { className: 'ak-version-steps' },
+        h('summary', null, '查看目标版本的部署步骤'),
+        Note({ role: 'status' }, '平台按版本返回部署步骤，可能来自另一次发布。请以本页上方的发布状态和时间为准。'),
+        pipeline) : pipeline,
       data && !data.summaryOnly && distinct ? Button({ variant: 'outline', onClick: () => setDiff(true) }, previous ? '查看此次发布的版本差异' : '与前序版本对比') : null,
       data && onLogs && hostRemote.runtimeInstances && h(Instances, { agentId }),
       onLogs && Button({ variant: 'ghost', onClick: onLogs }, '查看当前 Pod 日志'),
@@ -277,7 +287,7 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
       data && (rows.length ? table('云端发布记录', ['发布 ID / 版本', '发布状态', '来源', '发布人', '开始 / 结束时间', '操作'], rows.map((row, i) =>
         h('tr', { key: row.ReleaseId || i },
           h('td', null, text(row.ReleaseId) || '—', h('small', null, text(row.VersionName || row.VersionId) || '—')),
-          h('td', null, name(states, row.ReleaseState), h('small', null, text(row.FailedStep || row.CurrentStep || row.DeployStatus))),
+          h('td', null, name(states, row.ReleaseState)),
           h('td', null, name(sources, row.ReleaseSource)), h('td', null, text(row.Publisher) || '—'),
           h('td', null, operationalDate(row.StartAt), h('small', null, operationalDate(row.EndAt))),
           h('td', null, row.ReleaseId ? Button({ size: 'sm', variant: 'ghost', onClick: () => onSelect(row) }, '查看发布详情') : '暂无发布详情'))))

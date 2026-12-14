@@ -566,6 +566,24 @@ test('release detail reads the activation header for a stages-only response and 
   }
 });
 
+test('an earlier successful release does not inherit a later deployment failure for the same version', async () => {
+  const view = mount(deps => {
+    const { ReleaseHistory } = createCloudReleaseViews(deps);
+    return props => { const detail = ReleaseHistory(props); return detail.type(detail.props); };
+  }, {
+    cloudReleaseDetail: async () => ({
+      AgentId: 'ar-a', ReleaseId: 'first', VersionId: 'rev-a', Status: 'success', Actor: 'operator-one', DurationMs: 8753,
+      Stages: [{ Title: '启动服务', Status: 'failed', SubSteps: [{ Code: 'init_container', Status: 'failed' }] }],
+    }),
+    listCloudAgentVersions: async () => ({
+      Page: 1, PageSize: 10, TotalCount: 1, Versions: [{ VersionId: 'rev-a', ReleaseId: 'retry', Spec: '2 核' }],
+    }),
+  }, { agentId: 'ar-a', selected: { ReleaseId: 'first', VersionId: 'rev-a', VersionName: '标签 A', ReleaseState: 'success' } });
+  for (let i = 0; i < 3; i++) { await view.settle(); await new Promise(resolve => setImmediate(resolve)); }
+  for (const label of ['发布成功', 'operator-one', '标签 A', 'rev-a', '2 核', '查看目标版本的部署步骤']) assert.ok(view.contains(label), label);
+  for (const label of ['服务中断，请重试或人工恢复。', '8753 ms']) assert.equal(view.contains(label), false, label);
+});
+
 test('release pipeline uses the returned stages and labels a version parent separately from release history', async () => {
   const calls = [];
   let opened = false;
