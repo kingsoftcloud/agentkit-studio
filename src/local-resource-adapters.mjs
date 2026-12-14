@@ -169,11 +169,16 @@ export function createLocalResourceAdapters({ serverClient, skillDiscovery, cred
     if (!key) throw new LocalResourceError('MCP_ID_MISSING', 'MCP 资源 ID 不能为空');
     const config = binding && typeof binding === 'object' ? binding : {};
     const missing = () => new LocalResourceError('MCP_NOT_FOUND', `MCP ${key} 已不在资源目录，请在 Agent 编辑页取消绑定`, { resourceId: key });
+    let studioCredentialRef;
     let detail = config.endpoint || config.endpointUrl || config.url || config.server?.endpointUrl || config.server?.command
       ? config : await resourceStore?.get(key, { strict: true });
     if (!detail) {
       if (resourceStore && isLocalMcpId(key)) throw missing();
-      try { detail = (await serverClient.action('GetMCP', { Id: key })).data; }
+      try {
+        const result = await serverClient.action('GetMCP', { Id: key });
+        detail = result.data;
+        studioCredentialRef = result.studioCredentialRef;
+      }
       catch (error) {
         if (error?.code === 'MCP_NOT_FOUND' || (error?.code === 'SERVER_ACTION_FAILED' && error?.status === 404)) throw missing();
         throw error;
@@ -187,7 +192,7 @@ export function createLocalResourceAdapters({ serverClient, skillDiscovery, cred
     if (transport !== 'stdio' && (!endpoint || !/^https?:\/\//i.test(endpoint))) throw new LocalResourceError('MCP_ENDPOINT_UNAVAILABLE', 'MCP 没有可用的 HTTP Endpoint', { resourceId: key });
     return { resourceId: key, endpoint, transport, command: server.command, args: server.args || [], env: server.env || {}, headers: { ...(server.headers || detail.headers || config.headers || {}) },
       envRefs: { ...(server.envRefs || server.env_refs || detail.envRefs || detail.env_refs || config.envRefs || config.env_refs || {}) },
-      credentialRef: detail.credentialRef || config.credentialRef, apiKey: detail.api_key || detail.apiKey };
+      credentialRef: detail.credentialRef || config.credentialRef || studioCredentialRef, apiKey: detail.api_key || detail.apiKey };
   }
 
   async function mcp(binding, jsonCodec, cacheId, assertCurrent) {

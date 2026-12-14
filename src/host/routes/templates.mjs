@@ -16,6 +16,11 @@ function createTemplateRoutes({ templateCatalog, templateAuthoring, templateSumm
       const record = await (await agentStorePromise).getRevision(payload?.agentId, payload?.revision);
       return { ok: true, value: exportTemplateDefinition(record) };
     }
+    if (endpoint === "platform/manage") {
+      const client = await serverClientPromise;
+      if (!client.manageCloudResource) throw Object.assign(new Error('当前 Host 不支持管理云端资源'), { code: 'CLOUD_MANAGEMENT_UNAVAILABLE' });
+      return { ok: true, value: await client.manageCloudResource(payload, { signal }) };
+    }
     if (endpoint === "platform/resources") return { ok: true, value: await listPlatformResources(await serverClientPromise, payload?.kind, { signal }) };
   };
 }

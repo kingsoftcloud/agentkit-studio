@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { createServerActionRoutes } from '../src/host/routes/server.mjs';
+import { createResourceRoutes } from '../src/host/routes/resources.mjs';
 import { deleteStudioMcp } from '../src/resource-lifecycle.mjs';
 import { createAgentEngineClient } from '../src/server-client.mjs';
 
@@ -49,4 +51,14 @@ test('invalid identifiers and scopes cannot invoke a destructive operation', asy
     { resourceId: 'mcp-local-1234', scope: 'cloud' }, { resourceId: 'skill-test', scope: 'cloud' },
     { resourceId: 'mcp-test', scope: 'automatic' },
   ]) await assert.rejects(deleteStudioMcp(payload, services));
+});
+
+test('renderer routes keep raw MCP details and unconfirmed cloud deletion out of the generic bridge', async () => {
+  const deps = { serverClientPromise: Promise.resolve({ action: () => assert.fail('called cloud service') }) };
+  for (const action of ['GetMCP', 'DeleteMCP']) {
+    await assert.rejects(createServerActionRoutes(deps)('server/action', { action, payload: { Id: 'mcp-test' } }), { code: 'ACTION_NOT_ALLOWED' });
+  }
+  for (const endpoint of ['mcp/delete', 'resources/delete']) {
+    await assert.rejects(createResourceRoutes(deps)(endpoint, { resourceId: 'mcp-test', scope: 'cloud' }), { code: 'CLOUD_RESOURCE_CHANGED' });
+  }
 });

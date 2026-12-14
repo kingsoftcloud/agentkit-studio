@@ -9,6 +9,7 @@ export const STUDIO_OPERATION_IDS = /* @__PURE__ */ Object.freeze(/** @type {con
   "templates/summon-plan",
   "templates/summon",
   "platform/resources",
+  "platform/manage",
   "template-resources/list",
   "template-resources/prepare",
   "template-resources/install",

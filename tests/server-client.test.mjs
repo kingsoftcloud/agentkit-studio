@@ -881,3 +881,16 @@ test('RunAgent conflict explains known causes without echoing payloads or retryi
     assert.equal(calls, 1);
   }
 });
+
+test('cloud MCP list preserves the resource identity without sending a creation credential to the client', async () => {
+  const client = createAgentEngineClient({
+    configuration: configuration({ cloudServerUrl: 'http://127.0.0.1:8789', cloudServiceToken: 'local-token' }),
+    fetchImpl: async () => Response.json({ Code: 0, Data: { MCPs: [
+      { mcp_id: 'mcp-one', name: 'Read Docs', status: 'running', api_key: 'creation-only' },
+    ], Total: 1 } }),
+  });
+  const result = await client.listResource('mcp');
+  assert.equal(result.items[0].resourceId, 'mcp-one');
+  assert.equal(result.items[0].status, 'running');
+  assert.equal(JSON.stringify(result).includes('creation-only'), false);
+});

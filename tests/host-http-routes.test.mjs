@@ -118,6 +118,9 @@ test('cloud session controls do not lend the Studio owner credential to a non-ow
   assert.equal((await member.request('/agentkit/cloud-conversation', '{}')).status, 403);
   assert.equal(member.calls.length, 0);
   assert.equal(owner.calls.length, 6);
+  assert.equal((await send(member, 'platform/manage', { kind: 'mcp', operation: 'delete' })).error.code, 'CLOUD_RESOURCE_OWNER_REQUIRED');
+  assert.equal(member.calls.length, 0);
+  assert.equal((await send(owner, 'platform/manage', { kind: 'mcp', operation: 'inspect' })).ok, true);
 });
 
 for (const reason of ['disconnect', 'scope-unload']) {

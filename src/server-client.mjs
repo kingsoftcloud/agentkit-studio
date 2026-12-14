@@ -5,6 +5,7 @@ import { hostFetch } from './http-fetch.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import aws4 from 'aws4';
 import { createCloudIdentityResolver } from './cloud-identity.mjs';
+import { cloudMcpCredential, createCloudResourceManager, managementActions } from './cloud-resource-management.mjs';
 import { createCloudEndpointPolicy } from './cloud-endpoints.mjs';
 import { ksxcChatFailure, KSXC_ORIGIN_CHANGE_FAILURE } from './ksxc-auth-env.mjs';
 import { STUDIO_MANAGED_RUNTIME_TYPES } from './runtime-types.mjs';
@@ -29,7 +30,7 @@ const SERVER_ACTIONS = new Set([
   'ListStudioTemplates', 'GetStudioTemplate', 'GetStudioTemplateDownload', 'GetStudioTemplateCatalogCapabilities',
   'ListAgents', 'GetAgent', 'UpdateAgent', 'ListVersions', 'ListAgentActivations', 'GetAgentDelivery', 'GetAgentVersionDiff',
   'CreateSession', 'ListKnowledgeBases', 'ListMemoryInstances', 'ListMCPs',
-  'GetMCP', 'CreateMCP', 'UpdateMCP', 'DeleteMCP', 'RetrieveKnowledge',
+  'GetMCP', 'DeleteMCP', 'RetrieveKnowledge',
   'QueryMemorySdk', 'CreateMemorySdk', 'ListMemories', 'UpdateMemory', 'DeleteMemory',
   'ListSkillWorkspaces', 'ListAgentModels', 'GetAgentUiBootstrap', 'ListSessions', 'GetSession',
   'ListSessionMessages', 'ListSessionEvents', 'ListAgentSchedules', 'GetAgentSchedule',
@@ -185,7 +186,11 @@ export function buildCloudAgentUpdate(agentId, { spec = {}, name = '', descripti
 }
 
 /** The general Studio client intentionally excludes deployment mutations. */
-export function createAgentEngineClient(options) { return createClient(options, SERVER_ACTIONS); }
+export function createAgentEngineClient(options) {
+  const client = createClient(options, SERVER_ACTIONS);
+  const management = createClient(options, managementActions);
+  return { ...client, manageCloudResource: createCloudResourceManager(options, management) };
+}
 
 /** A trusted Host SDK endpoint is distinct from the generic Studio server URL.
  * It grants only the resource SDK actions, never deployment or agent control. */
@@ -514,6 +519,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       }
       if (!envelope) throw new AgentEngineError('SERVER_INVALID_RESPONSE', 'Server 未返回有效 JSON', { status: response.status, action: name, requestId: responseRequestId });
       const nativeResource = ['RetrieveKnowledge', 'QueryMemorySdk', 'CreateMemorySdk', 'ListMemories', 'UpdateMemory', 'DeleteMemory'].includes(name)
+        || (allowedActions === managementActions && apiVersion === '2025-11-14')
         || (preserveEnvelope && name === 'ListSessions');
       const codeValid = envelope?.Code == null ? nativeResource : [0, 200].includes(Number(envelope.Code));
       if (!response.ok || !envelope || !codeValid || envelope.Error || envelope.ResponseMetadata?.Error) {
@@ -545,8 +551,9 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         throw new AgentEngineError(status === 429 ? 'SERVER_RATE_LIMITED' : 'SERVER_ACTION_FAILED',
           `${name} 请求失败（${status}）`, { status, requestId: responseRequestId, action: name });
       }
+      const cloudMcp = kop && name === 'GetMCP' && envelope.Data?.mcp_id === payload.Id && envelope.Data?.enable_auth === true;
       return { data: preserveEnvelope ? envelope : nativeResource ? (envelope.Data ?? envelope) : envelope.Data,
-        requestId: responseRequestId };
+        requestId: responseRequestId, ...(cloudMcp && { studioCredentialRef: cloudMcpCredential(values, serverUrl, payload.Id) }) };
     };
     try {
       // List and detail can reuse the route of a successful signed workbench read.
@@ -573,9 +580,11 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
    * and signing remain explicit. The returned payload is still normalized to
    * the same `{ data, requestId }` envelope used by `action()`.
    */
-  async function skillAction(name, params = {}, { signal, apiVersion = API_VERSION } = {}) {
-    if (!SKILL_SERVICE_ACTIONS.has(name)) throw new AgentEngineError('ACTION_NOT_ALLOWED', `Studio 当前不开放 ${name}`);
-    const { values } = await configuration.resolve();
+  async function skillAction(name, params = {}, { signal, apiVersion = API_VERSION } = {}, fixedConfiguration) {
+    if (!SKILL_SERVICE_ACTIONS.has(name) && !(allowedActions === managementActions && name === 'GetSkillSpace')) {
+      throw new AgentEngineError('ACTION_NOT_ALLOWED', `Studio 当前不开放 ${name}`);
+    }
+    const { values } = fixedConfiguration ?? await configuration.resolve();
     const endpoints = resolveEndpointPolicy();
     const base = resolveBase(values);
     if (!endpoints.isKop(base)) throw new AgentEngineError('SKILL_SERVICE_UNAVAILABLE', 'Skill Service 需要 AICP 云端凭证');
@@ -779,7 +788,9 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     const raw = result.data || {};
     const candidates = raw.Items || raw.items || raw.Records || raw.records || raw[name.replace(/^List/, '')] || [];
     if (!Array.isArray(candidates)) throw new AgentEngineError('SERVER_INVALID_RESPONSE', `${name} 返回格式不兼容`);
-    return { items: candidates.map(item => ({
+    // MCP list and create share a response model. Only creation may expose
+    // a service key. Never forward that field into the renderer's directory.
+    return { items: candidates.map(({ api_key, apiKey, ApiKey, APIKey, ...item }) => ({
       ...item,
       id: item.Id || item.id || item.mcp_id || item.ResourceId || item.resourceId || item.InstanceId || item.instanceId,
       resourceId: item.Id || item.id || item.mcp_id || item.ResourceId || item.resourceId || item.InstanceId || item.instanceId,
@@ -787,7 +798,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       region: item.Region || item.region,
       status: item.Status || item.status,
       disabled: Boolean(item.Disabled ?? item.disabled),
-    })), total: raw.Total ?? raw.total ?? candidates.length, requestId: result.requestId, source: 'agentengine-server' };
+    })), total: raw.Total ?? raw.TotalCount ?? raw.total ?? candidates.length, requestId: result.requestId, source: 'agentengine-server' };
   }
 
   /**

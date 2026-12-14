@@ -105,6 +105,8 @@ export async function registerControlPlaneRoutes(ctx, { models, dispatch, server
             || (endpoint === 'server/action' && CLOUD_SESSION_ACTIONS.has(message?.payload?.action));
           if (cloudSession && admission.peer?.principal?.kind !== 'owner') {
             result = { ok: false, error: { code: 'CLOUD_SESSION_OWNER_REQUIRED', message: '云端会话需要 Studio 宿主所有者权限。', details: { status: 403 } } };
+          } else if (endpoint === 'platform/manage' && admission.peer?.principal?.kind !== 'owner') {
+            result = { ok: false, error: { code: 'CLOUD_RESOURCE_OWNER_REQUIRED', message: '管理云端资源需要 Studio 宿主所有者权限。', details: { status: 403 } } };
           } else if (endpoint.startsWith('star-harness/') && admission.peer?.principal?.kind !== 'owner') {
             result = endpoint === 'star-harness/status'
               ? { ok: true, value: { supported: false, canCreate: false } }

@@ -469,6 +469,9 @@ export function createProductClient(connection, { window = globalThis.window } =
         previewDiscoveredSkill: (inspectionToken, candidateId, path = '') => skillBridgeCall('skills/preview-discovered', { inspectionToken, candidateId, path }),
         commitDiscoveredSkill: (inspectionToken, candidateId, overwrite = false) => skillBridgeCall('skills/commit-discovered', { inspectionToken, candidateId, overwrite }),
         previewInstalledSkill: (resourceId, path = '') => skillBridgeCall('skills/preview-installed', { resourceId, path }),
+        manageCloudResource: (payload, signal) => bridgeAvailable()
+            ? studioBridgeOperation('platform/manage', payload, signal)
+            : Promise.reject(new Error('云端资源管理需要连接 Studio Host')),
         platformResources: (kind, signal) => bridgeAvailable()
             ? studioBridgeOperation('platform/resources', { kind }, signal)
             : request('/api/v1/platform-resources?kind=' + encodeURIComponent(kind), { signal }),

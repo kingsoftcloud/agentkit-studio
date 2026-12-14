@@ -30,7 +30,7 @@ Studio 的配置没有环境变量化的入口，全部落在这四个文件里�
 | `copy.<namespace>.<locale>.<key>` | object | 可选产品文案，支持 `{productName}` 模板 |
 | `desktop.appId` | `com.kingsoftcloud.agentkit-studio` | 桌面 App ID |
 | `desktop.pluginRoots` | `@kingsoftcloud/agentkit-studio, routemind-studio` | 插件根包 |
-| `desktop.defaultBundles` | Studio 与 [10 个可选插件](../ecosystem/plugin-market.mdx) | 每个默认插件首次提供时启用一次 |
+| `desktop.defaultBundles` | `@kingsoftcloud/agentkit-studio, @deepseek-ai/dsh-experimental-plugin-market-bundle, @deepseek-ai/dsh-client-ui-connectors, @deepseek-ai/dsh-experimental-voice-input-bundle, @deepseek-ai/dsh-experimental-forge-bundle, @deepseek-ai/dsh-timeline, @deepseek-ai/dsh-experimental-terminal-bundle, @deepseek-ai/dsh-experimental-cot-translation-bundle, @deepseek-ai/dsh-experimental-session-titles-bundle, @deepseek-ai/dsh-office-frame-forwarding-bundle, @deepseek-ai/dsh-session-auto-resume` | 新 Profile 默认启用 |
 | `desktop.updates.environment` | `production` | 更新环境 |
 | `desktop.updates.origin` | [release-origin] | 发行物 HTTPS 源（此处脱敏） |
 | `desktop.updates.channel` | `nightly` | 更新通道 |
@@ -70,7 +70,7 @@ DSH 基座固定。裸 commit SHA 与摘要值属于内部信息，本页统一�
 
 ## `cordis.patch.yml`
 
-共 13 个具名条目、1 个插入块。`disabled: true` 表示关掉官方模块，`false` 表示保留。
+共 14 个具名条目、1 个插入块。`disabled: true` 表示关掉官方模块，`false` 表示保留。
 
 | 条目 | disabled | 包名 | config | 位置 |
 | --- | --- | --- | --- | --- |
@@ -78,15 +78,16 @@ DSH 基座固定。裸 commit SHA 与摘要值属于内部信息，本页统一�
 | `ui-account-notifications` | `true` | — | — | `cordis.patch.yml:7` |
 | `ui-settings-models` | `false` | — | `credentialOnboarding=false` | `cordis.patch.yml:11` |
 | `llm-pi-ai` | — | `DeepSeek V4.1 Flash 1017` | `displayName=金山云模型服务` · `baseURL=https://kspmas.ksyun.com/v1` · `api=openai-completions` · `apiKeyEnv=AGENTKIT_KSYUN_MODEL_API_KEY` · `supportsDeveloperRole=false` · `contextWindow=1048576` · `maxTokens=393216` · `input=[text, image]` · `reasoningEfforts={ low: low, high: high, max: max }` · `defaultReasoningEffort=high` | `cordis.patch.yml:16` |
-| `ui-settings-general` | — | `@deepseek-ai/dsh-client-ui-settings-general` | `welcomeNoticeVersion=2026-09-28.1` | `cordis.patch.yml:36` |
-| `ui-sidebar-browser` | `false` | — | — | `cordis.patch.yml:43` |
-| `ui-brand-official` | `true` | — | — | `cordis.patch.yml:48` |
-| `time-context` | `false` | — | — | `cordis.patch.yml:51` |
-| `schedule` | `false` | — | — | `cordis.patch.yml:54` |
-| `ui-schedule` | `false` | — | — | `cordis.patch.yml:57` |
-| `ui-agent-preset` | `false` | — | — | `cordis.patch.yml:65` |
-| `agent-preset-registry` | — | — | `default=standard` | `cordis.patch.yml:70` |
-| `ui-model-selection` | `false` | — | — | `cordis.patch.yml:75` |
+| `ui-cua` | — | — | `enabled=true` | `cordis.patch.yml:36` |
+| `ui-settings-general` | — | `@deepseek-ai/dsh-client-ui-settings-general` | `welcomeNoticeVersion=2026-09-28.1` | `cordis.patch.yml:41` |
+| `ui-sidebar-browser` | `false` | — | — | `cordis.patch.yml:48` |
+| `ui-brand-official` | `true` | — | — | `cordis.patch.yml:53` |
+| `time-context` | `false` | — | — | `cordis.patch.yml:56` |
+| `schedule` | `false` | — | — | `cordis.patch.yml:59` |
+| `ui-schedule` | `false` | — | — | `cordis.patch.yml:62` |
+| `ui-agent-preset` | `false` | — | — | `cordis.patch.yml:70` |
+| `agent-preset-registry` | — | — | `default=standard` | `cordis.patch.yml:75` |
+| `ui-model-selection` | `false` | — | — | `cordis.patch.yml:80` |
 
 ## 版本与兼容性
 

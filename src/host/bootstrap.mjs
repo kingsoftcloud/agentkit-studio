@@ -154,6 +154,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   const cloudEndpointOptions = {
     innerKopUrl: runtimeEnv.AGENTENGINE_INNER_KOP_URL || '',
     innerIamUrl: runtimeEnv.AGENTENGINE_INNER_IAM_URL || '',
+    innerMilvusUrl: runtimeEnv.AGENTENGINE_INNER_MILVUS_URL || '',
   };
   const bridge = mountRuntimeBridge(ctx);
   const a2aSessionSink = createStudioA2aSessionSink({ ctx });
