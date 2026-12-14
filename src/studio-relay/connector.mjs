@@ -3,7 +3,7 @@ import { createServer as createTlsServer } from 'node:tls';
 import { WebSocket } from 'ws';
 import { bridgeSocket, controlPath, credential, dataPrefix, hostHeader, hostIdPattern, maxFrameBytes, ticketPattern } from './transport.mjs';
 
-export function connectStudioRelay({ url, token, hostId, localPort, retryDelayMs = 1000, onStatus = () => {} }) {
+export function connectStudioRelay({ url, token, hostId, localPort, retryDelayMs = 1000, heartbeatMs = 15000, onStatus = () => {} }) {
   const origin = new URL(url);
   const loopback = ['127.0.0.1', '[::1]', 'localhost'].includes(origin.hostname);
   if (origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash
@@ -56,10 +56,25 @@ export function connectStudioRelay({ url, token, hostId, localPort, retryDelayMs
   }
 
   function dial() {
-    control = new WebSocket(new URL(controlPath, origin), options);
-    control.on('error', () => {});
-    control.once('open', () => onStatus('connected'));
-    control.on('message', (message, binary) => {
+    const socket = new WebSocket(new URL(controlPath, origin), options);
+    control = socket;
+    let heartbeat;
+    let awaitingPong = false;
+    socket.on('error', () => {});
+    socket.once('open', () => {
+      // A sleeping laptop can lose the route without receiving a TCP close.
+      // Probe from this side too, so a stale socket reuses the normal reconnect path.
+      heartbeat = setInterval(() => {
+        if (socket.readyState !== WebSocket.OPEN) return;
+        if (awaitingPong) return socket.terminate();
+        awaitingPong = true;
+        socket.ping();
+      }, heartbeatMs);
+      heartbeat.unref();
+      onStatus('connected');
+    });
+    socket.on('pong', () => { awaitingPong = false; });
+    socket.on('message', (message, binary) => {
       if (binary || message.length > 160) return;
       let instruction;
       try { instruction = JSON.parse(message.toString()); } catch { return; }
@@ -67,7 +82,8 @@ export function connectStudioRelay({ url, token, hostId, localPort, retryDelayMs
         openStream(instruction.ticket);
       }
     });
-    control.once('close', () => {
+    socket.once('close', () => {
+      clearInterval(heartbeat);
       clearStreams();
       if (stopped) return;
       onStatus('disconnected');

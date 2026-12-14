@@ -144,6 +144,37 @@ test('Studio Relay authenticates one connector and forwards HTTP and a native We
   assert.equal((await fetch(ingress)).status, 401);
 });
 
+test('Studio reconnects when the control socket stops returning pongs without closing', { timeout: 6000 }, async t => {
+  const relay = new WebSocketServer({ host: '127.0.0.1', port: 0, autoPong: false });
+  await once(relay, 'listening');
+  const events = [];
+  const peer = once(relay, 'connection');
+  const connector = connectStudioRelay({
+    url: 'http://127.0.0.1:' + relay.address().port,
+    token: randomBytes(32).toString('base64url'), localPort: 1,
+    heartbeatMs: 250, retryDelayMs: 10, onStatus: status => events.push(status),
+  });
+  t.after(async () => {
+    connector.close();
+    for (const socket of relay.clients) socket.terminate();
+    await new Promise(resolve => relay.close(resolve));
+  });
+  const [stalled] = await peer;
+  const replacement = once(relay, 'connection');
+  const [first] = await once(stalled, 'ping', { signal: AbortSignal.timeout(2000) });
+  // A healthy idle connection must survive multiple probes. Then simulate a
+  // Wi-Fi handoff where neither the close frame nor a TCP reset arrives.
+  stalled.pong(first);
+  await once(stalled, 'ping');
+  assert.deepEqual(events, ['connected']);
+  const [resumed] = await replacement;
+  resumed.on('ping', data => resumed.pong(data));
+  await once(resumed, 'ping');
+  await once(resumed, 'ping');
+  assert.deepEqual(events, ['connected', 'disconnected', 'connected']);
+  assert.equal(stalled.readyState, WebSocket.CLOSED);
+});
+
 test('Studio Relay connector accepts only HTTPS outside loopback and no embedded credentials', () => {
   const token = randomBytes(32).toString('base64url');
   for (const url of ['http://external.example/', 'https://key@external.example/', 'https://external.example/relay/']) {
