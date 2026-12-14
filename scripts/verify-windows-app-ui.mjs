@@ -68,14 +68,11 @@ try {
   await page.screenshot({path:join(evidence,'windows-version-settings.png'),fullPage:true});
   await promisify(execFile)('powershell.exe',['-NoProfile','-File',fileURLToPath(new URL('./verify-windows-tray.ps1',import.meta.url)),'-Evidence',evidence],{timeout:60000});
   await writeFile(join(evidence,'windows-installed-ui.json'),JSON.stringify({version,actualInstalledApp:true,windowTitle:await page.title(),onboardingVisible,...onboardingProof,studioGuideNavigatesToModelSettings:true,singleRangeConfigured:true,trayResourceMatchesNexus:true,nativeTrayDecoded:true,moduleGraph},null,2));
-  const receiptPath=join(evidence,'windows-install.json');
-  const receipt=JSON.parse(await readFile(receiptPath,'utf8'));
-  await writeFile(receiptPath,JSON.stringify({...receipt,version,uiVerified:true,onboardingVisible},null,2));
   console.log('Actually installed Windows App rendered and reported the expected build version.');
 } finally {await app.close();}
 
 await verifyDesktopTemplateId({launch,evidence,version:expectedVersion});
-await verifyDesktopUpgradedPreset({archive, profile:join(root,'dsh','profiles','desktop-agentkit-studio'),launch});
+await verifyDesktopUpgradedPreset({archive, profile:join(root,'dsh','profiles','desktop-agentkit-studio'),launch,evidence});
 await writeFile(join(evidence,'windows-upgraded-preset.json'),JSON.stringify({version:expectedVersion,retainedPackagesVerified:true,workspaceSessionCreated:true,composerEditable:true},null,2));
 
 console.error('[installed-app-ui] verify DSH coexistence');
@@ -87,3 +84,8 @@ await promisify(execFile)('powershell.exe', ['-NoProfile', '-File', fileURLToPat
 console.error('[installed-app-ui] verify official DSH coexistence');
 const visibleInstall=JSON.parse(await readFile(join(evidence,'windows-installer-ui.json'),'utf8'));
 await verifyOfficialDshCoexistence(visibleInstall.installedPath, environment, root, evidence);
+
+// Leave uiVerified false until all installed-app checks have completed.
+const receiptPath=join(evidence,'windows-install.json');
+const receipt=JSON.parse(await readFile(receiptPath,'utf8'));
+await writeFile(receiptPath,JSON.stringify({...receipt,version:expectedVersion,uiVerified:true,onboardingVisible:true},null,2));
