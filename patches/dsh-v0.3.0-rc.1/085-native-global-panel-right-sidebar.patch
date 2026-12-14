@@ -444,3 +444,194 @@ index 4357d9b244ff947709e347de65c31ab423e5e7ea..254fcaba87e9e53522467a0731225ce7
  async function mountSeat(viewportWidth = 1440, canShow = true, entryCount = 0, opener = false, keepMounted = false) {
    const runtime = await SlotTestRuntime.create()
    runtimes.push(runtime)
+diff --git a/packages/experimental/client-ui-forge/src/client/ChangesTab.tsx b/packages/experimental/client-ui-forge/src/client/ChangesTab.tsx
+index ffb8c138e1677a38a566c0c3b8488d03513c72d5..352711d534aef1cbc06378878fb5148f1d5a0131 100644
+--- a/packages/experimental/client-ui-forge/src/client/ChangesTab.tsx
++++ b/packages/experimental/client-ui-forge/src/client/ChangesTab.tsx
+@@ -715,6 +715,7 @@ export function ChangesTab({
+   const openFile = useCallback((path: string) => {
+     tabActions.openResource(fileAddressFor(sessionId, undefined, path))
+   }, [tabActions, sessionId])
++  if (snapshot?.subagent) return <div className={css.centered} role="status">{props.t('stream.subagent')}</div>
+   return <ChangesView {...props} tab={tab} source={target.source} target={target} snapshot={snapshot} annotations={annotations}
+     openFile={openFile} status={status} />
+ }
+diff --git a/packages/experimental/client-ui-forge/src/client/locales.ts b/packages/experimental/client-ui-forge/src/client/locales.ts
+index bcafcf2f421c54db2946bb1651c5ee9a341e9e9c..d31fd19f140aed105aeaaecfbfb0eb2a78c2602c 100644
+--- a/packages/experimental/client-ui-forge/src/client/locales.ts
++++ b/packages/experimental/client-ui-forge/src/client/locales.ts
+@@ -106,6 +106,7 @@ export const zh = {
+   'connection.detail': 'Git 与变更请求信息可能已过时',
+   'retry': '重试',
+   'stream.failed': '无法加载变更请求面板',
++  'stream.subagent': '请回到主会话查看 Git 变更。',
+   'change.number': '#{number}',
+   'change.stateAria': '变更请求状态：{state}',
+   'change.status': '状态',
+@@ -808,6 +809,7 @@ export const en: Record<ForgePanelKey, string> = {
+   'connection.detail': 'Git and change request details may be out of date',
+   'retry': 'Retry',
+   'stream.failed': 'The change request panel could not load',
++  'stream.subagent': 'Open the parent conversation to view Git changes.',
+   'change.number': '#{number}',
+   'change.stateAria': 'Change request state: {state}',
+   'change.status': 'Status',
+@@ -1520,6 +1522,7 @@ export const ja: Record<ForgePanelKey, string> = {
+   'connection.detail': 'Git と変更リクエストの情報が古い可能性があります',
+   'retry': '再試行',
+   'stream.failed': '変更リクエストパネルを読み込めませんでした',
++  'stream.subagent': 'Git の変更は親の会話で確認してください。',
+   'change.number': '#{number}',
+   'change.stateAria': '変更リクエストの状態：{state}',
+   'change.status': 'ステータス',
+@@ -2219,6 +2222,7 @@ export const es: Record<ForgePanelKey, string> = {
+   'connection.detail': 'La información de Git y de las solicitudes de cambio puede estar desactualizada',
+   'retry': 'Reintentar',
+   'stream.failed': 'No se pudo cargar el panel de solicitudes de cambio',
++  'stream.subagent': 'Abre la conversación principal para ver los cambios de Git.',
+   'change.number': '#{number}',
+   'change.stateAria': 'Estado de la solicitud: {state}',
+   'change.status': 'Estado',
+@@ -2918,6 +2922,7 @@ export const fr: Record<ForgePanelKey, string> = {
+   'connection.detail': 'Les informations Git et des demandes de modification peuvent être obsolètes',
+   'retry': 'Réessayer',
+   'stream.failed': 'Impossible de charger le panneau des demandes de modification',
++  'stream.subagent': 'Ouvrez la conversation parente pour voir les modifications Git.',
+   'change.number': '#{number}',
+   'change.stateAria': 'État de la demande : {state}',
+   'change.status': 'État',
+@@ -3617,6 +3622,7 @@ export const de: Record<ForgePanelKey, string> = {
+   'connection.detail': 'Git- und Änderungsanfragedaten sind möglicherweise veraltet',
+   'retry': 'Erneut versuchen',
+   'stream.failed': 'Das Panel für Änderungsanfragen konnte nicht geladen werden',
++  'stream.subagent': 'Öffne die übergeordnete Unterhaltung, um Git-Änderungen zu sehen.',
+   'change.number': '#{number}',
+   'change.stateAria': 'Status der Änderungsanfrage: {state}',
+   'change.status': 'Status',
+@@ -4316,6 +4322,7 @@ export const ru: Record<ForgePanelKey, string> = {
+   'connection.detail': 'Сведения Git и запросов на изменение могут быть устаревшими',
+   'retry': 'Повторить',
+   'stream.failed': 'Не удалось загрузить панель запросов на изменение',
++  'stream.subagent': 'Чтобы увидеть изменения Git, откройте родительскую беседу.',
+   'change.number': '#{number}',
+   'change.stateAria': 'Состояние запроса: {state}',
+   'change.status': 'Статус',
+@@ -5015,6 +5022,7 @@ export const pt: Record<ForgePanelKey, string> = {
+   'connection.detail': 'As informações do Git e das solicitações de alteração podem estar desatualizadas',
+   'retry': 'Tentar novamente',
+   'stream.failed': 'Não foi possível carregar o painel de solicitações de alteração',
++  'stream.subagent': 'Abra a conversa principal para ver as alterações do Git.',
+   'change.number': '#{number}',
+   'change.stateAria': 'Status da solicitação: {state}',
+   'change.status': 'Status',
+diff --git a/packages/experimental/client-ui-forge/src/client/mount.ts b/packages/experimental/client-ui-forge/src/client/mount.ts
+index 7738644c28ab3069362518dfb97d560ae8b3532f..04ca8e83b814924fb4ad4b9605641fe96f73a80c 100644
+--- a/packages/experimental/client-ui-forge/src/client/mount.ts
++++ b/packages/experimental/client-ui-forge/src/client/mount.ts
+@@ -196,7 +196,7 @@ function registerUi(ctx: Context): void {
+       if (scope === undefined) throw new Error(`forge-panel: Session ${sessionId} is not retained`)
+       // A refresh asked for before the Host follows the panel would find no panel there, so it waits for the first state.
+       let deferred = false
+-      const panel = createPanelSource({
++      const panel = createPanelSource(ctx.sessions.subagentAddress(sessionId) === undefined ? {
+         open: signal => followOpened(sessionId, signal, () => {
+           if (!deferred) return
+           deferred = false
+@@ -204,7 +204,7 @@ function registerUi(ctx: Context): void {
+         }),
+         subscribeReset: listener => ctx.on('connection/reset', listener),
+         visibility: pageVisibility,
+-      })
++      } : null)
+       const dispose = scope.effect(() => () => {
+         panel.close()
+         stores.delete(sessionId)
+diff --git a/packages/experimental/client-ui-forge/src/client/source.ts b/packages/experimental/client-ui-forge/src/client/source.ts
+index 7a85c34ebb63753c5844ae5d261f515c6cc814b6..302eb068fc3ad13a54a5d832db8d0f0a19b2fb5a 100644
+--- a/packages/experimental/client-ui-forge/src/client/source.ts
++++ b/packages/experimental/client-ui-forge/src/client/source.ts
+@@ -16,7 +16,10 @@ export interface StreamSnapshot<S> {
+ }
+ 
+ /** What the panel surfaces of one Session read; `state` is null before the first one arrives. */
+-export type PanelSnapshot = StreamSnapshot<ForgePanelState | null>
++export type PanelSnapshot = StreamSnapshot<ForgePanelState | null> & {
++  /** Subagent conversations cannot open an independent checkout stream. */
++  readonly subagent?: boolean
++}
+ 
+ /** One open Host stream. */
+ export interface HostStream<F> extends AsyncIterable<F> {
+@@ -206,10 +209,15 @@ export function createStreamSource<F, S>(deps: StreamSourceDeps<F>, initial: S,
+ 
+ /**
+  * Create the panel source of one Session: the latest state the Host streamed.
+- * @param deps - stream opener, reset subscription, and the page's visibility for a source that pauses.
++ * @param deps - stream dependencies for a root Session, or null for a subagent.
+  * @returns the source.
+  */
+-export function createPanelSource(deps: PanelSourceDeps): PanelSource {
++export function createPanelSource(deps: PanelSourceDeps | null): PanelSource {
++  if (deps === null) {
++    const snapshot: PanelSnapshot = { state: null, disconnected: false, subagent: true }
++    const panel = { getSnapshot: () => snapshot, subscribe: () => () => {} }
++    return { hooks: { panel }, reconnect: () => {}, close: () => {} }
++  }
+   const source = createStreamSource<ForgePanelState, ForgePanelState | null>(deps, null, (_previous, state) => state)
+   return { hooks: { panel: source.observable }, reconnect: source.reconnect, close: source.close }
+ }
+diff --git a/packages/experimental/client-ui-forge/tests/changes-tab.client.spec.tsx b/packages/experimental/client-ui-forge/tests/changes-tab.client.spec.tsx
+index 780e5e179038794a4c49c7667d7cdbdc83e0786c..036180aee552dddaade62d74508158e4e0e93d8d 100644
+--- a/packages/experimental/client-ui-forge/tests/changes-tab.client.spec.tsx
++++ b/packages/experimental/client-ui-forge/tests/changes-tab.client.spec.tsx
+@@ -622,6 +622,14 @@ describe('ChangesTab tooltips', () => {
+ })
+ 
+ describe('ChangesTab local reads', () => {
++  it('directs a restored subagent tab to the parent conversation instead of loading or retrying', () => {
++    const m = mount({ state: null })
++    act(() => { m.panel.set({ state: null, disconnected: false, subagent: true }) })
++    expect(m.view.getByRole('status').textContent).toBe(en['stream.subagent'])
++    expect(reading(m.view)).toBe(false)
++    expect(m.view.queryByRole('button', { name: en.retry })).toBeNull()
++  })
++
+   it('draws the placeholders of a changed file in two columns only while sides are split', async () => {
+     const m = mount({ state: null })
+     const columns = (): number => m.view.container.querySelectorAll('[data-forge-changes-skeleton] > :first-child > :last-child > *').length
+diff --git a/packages/experimental/client-ui-forge/tests/mount.client.spec.ts b/packages/experimental/client-ui-forge/tests/mount.client.spec.ts
+index cda6ff37aa98157ba176be50480660476ef1ebcf..73a22570ad9ccc5ec41a045d1bf703e0b4891030 100644
+--- a/packages/experimental/client-ui-forge/tests/mount.client.spec.ts
++++ b/packages/experimental/client-ui-forge/tests/mount.client.spec.ts
+@@ -337,6 +337,7 @@ async function base() {
+     mounted: { getSnapshot: vi.fn((): SessionId | undefined => S1), subscribe: () => () => {} } }
+   const scopes = new Map<SessionId, ReturnType<Context['plugin']>>()
+   const sessions = {
++    subagentAddress: vi.fn<Context['sessions']['subagentAddress']>(() => undefined),
+     scope: vi.fn<(id: SessionId) => Context | undefined>((id) => {
+       let fiber = scopes.get(id)
+       if (fiber === undefined) { fiber = ctx.plugin(() => {}); scopes.set(id, fiber) }
+@@ -681,6 +682,23 @@ describe('mountForgePanel Session list', () => {
+ })
+ 
+ describe('mountForgePanel Session stores', () => {
++  it('keeps the panel inactive for a subagent across resets and still follows the parent when opened', async () => {
++    const f = await fixture()
++    f.sessions.subagentAddress.mockImplementation(id => id === S2
++      ? { parentSessionId: S1, childSessionId: S2, mode: 'continuable' } : undefined)
++    const child = f.section(S2).hooks.panel
++    const stopChild = child.subscribe(() => {})
++    f.ctx.emit('connection/reset')
++    await settle()
++    expect(f.forgePanel.follow).not.toHaveBeenCalled()
++    expect(child.getSnapshot().disconnected).toBe(false)
++    const stopParent = f.section(S1).hooks.panel.subscribe(() => {})
++    await vi.waitFor(() => { expect(f.forgePanel.follow).toHaveBeenCalledWith(S1, expect.any(AbortSignal)) })
++    stopParent()
++    stopChild()
++    await f.dispose()
++  })
++
+   it('shares one panel stream per Session between the Session panel entries, the worktree option, and the worktree card', async () => {
+     const f = await fixture()
+     const tab = f.section(S1)

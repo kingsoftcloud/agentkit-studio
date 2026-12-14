@@ -72,6 +72,25 @@ index fe0828bf702450b74f6863bc02e4309767d3a25d..69ad97414665ca2968c8d32f66f8f2c6
        throw new Error('desktop package: CSC_KEY_PASSWORD must be set to the p12 export password (use an explicit empty value for an unencrypted p12)')
      }
    }
+diff --git a/apps/desktop/scripts/logged-notarytool.mjs b/apps/desktop/scripts/logged-notarytool.mjs
+index a9ed964b3c883333c12842befcc1410533d8f637..fcd424af245a9e6402c494f555824063f4a4131b 100755
+--- a/apps/desktop/scripts/logged-notarytool.mjs
++++ b/apps/desktop/scripts/logged-notarytool.mjs
+@@ -57,7 +57,13 @@ export async function runLoggedNotarytool(args, directory, invoke = execute) {
+   let rejectedOutput
+   try {
+     return await packagingStep(directory, `notarytool:wait:${artifact}`, async () => {
+-      const output = await invoke(['wait', submission.id, ...authorization, '--output-format', 'json'])
++      const wait = ['wait', submission.id, ...authorization, '--output-format', 'json']
++      const output = await invoke(wait).catch(error => {
++        // A transport timeout leaves the submission at Apple. Resume its wait once without uploading again.
++        if (!/NSURLErrorDomain Code=-1001\b/u.test(error.cause?.stderr ?? '')) throw error
++        if (directory) recordPackagingEvent(directory, { type: 'notary-wait-timeout', artifact, submissionId: submission.id })
++        return invoke(wait)
++      })
+       const result = JSON.parse(output)
+       if (directory) recordPackagingEvent(directory, { type: 'notary-result', artifact, submissionId: submission.id, status: result.status })
+       if (result.id !== submission.id) throw new Error('desktop notarization: wait returned a different submission ID')
 diff --git a/apps/desktop/scripts/macos-signing-keychain.mjs b/apps/desktop/scripts/macos-signing-keychain.mjs
 index 425eb6a96c5b3bf927a86ddfb93430ecc5b218b8..dda04eeb57f9103151ba5e7514fd154dd27dfddb 100644
 --- a/apps/desktop/scripts/macos-signing-keychain.mjs
@@ -159,6 +178,31 @@ index eac08c153ae9ef0fd1b37629fceacba412f345e2..99e6235f7d60afc43244c1983d68d562
  })
  
  it('owns macOS tuning in the local file and validates it before signing credentials', async () => {
+diff --git a/apps/desktop/tests/logged-notarytool.spec.ts b/apps/desktop/tests/logged-notarytool.spec.ts
+index ad5a346b5e48aefaad6f5f15524e0ab8093be91b..24faa33e3723b9f547532e14700a4468e034dfd2 100644
+--- a/apps/desktop/tests/logged-notarytool.spec.ts
++++ b/apps/desktop/tests/logged-notarytool.spec.ts
+@@ -45,6 +45,20 @@ it('records a redacted upload error without starting wait', async () => {
+   })
+ })
+ 
++it('resumes a timed out Apple wait once with the original submission and credentials', async () => {
++  const timeout = new Error('wait failed', { cause: { stderr: 'Error Domain=NSURLErrorDomain Code=-1001 "The request timed out."' } })
++  const accepted = JSON.stringify({ id, status: 'Accepted' })
++  const execute = vi.fn<(_: readonly string[]) => Promise<string>>()
++    .mockResolvedValueOnce(JSON.stringify({ id })).mockRejectedValueOnce(timeout).mockResolvedValueOnce(accepted)
++  expect(await runLoggedNotarytool(args, undefined, execute)).toBe(accepted)
++  expect(execute.mock.calls.map(([command]) => command[0])).toEqual(['submit', 'wait', 'wait'])
++  expect(execute.mock.calls[2]).toEqual(execute.mock.calls[1])
++
++  execute.mockReset().mockResolvedValueOnce(JSON.stringify({ id })).mockRejectedValue(timeout)
++  await expect(runLoggedNotarytool(args, undefined, execute)).rejects.toThrow('wait failed')
++  expect(execute).toHaveBeenCalledTimes(3)
++})
++
+ it.each(['Invalid', 'Rejected'])('preserves %s for electron-notarize rejection handling', async (status) => {
+   const execute = vi.fn(async (command: readonly string[]) => JSON.stringify(command[0] === 'submit' ? { id } : { id, status }))
+   await fixture(async (directory) => {
 diff --git a/apps/desktop/tests/macos-signing-keychain.spec.ts b/apps/desktop/tests/macos-signing-keychain.spec.ts
 index 6b41fe7bcffa5da8dab42fd22d9bf68e7358e39f..6248384c9727fcd7574877b1879d647cab4af886 100644
 --- a/apps/desktop/tests/macos-signing-keychain.spec.ts

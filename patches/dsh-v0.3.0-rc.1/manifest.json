@@ -1722,7 +1722,7 @@
       "file": "077-macos-signing-keychain.patch",
       "category": "signing",
       "baseCommit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
-      "sha256": "622a21bb256fca49a7ea391862ebe955f8b09110174b586650960a662af8ad59",
+      "sha256": "62f61f8bd14077408113cb39f5bb0dcd1ff3c8a9faf239af7eae1f90e1c7cf4e",
       "dependsOn": [
         "019",
         "025"
@@ -1731,8 +1731,10 @@
         "apps/desktop/.env.macos.example",
         "apps/desktop/scripts/desktop-file-settings.mjs",
         "apps/desktop/scripts/desktop-package-environment.mjs",
+        "apps/desktop/scripts/logged-notarytool.mjs",
         "apps/desktop/scripts/macos-signing-keychain.mjs",
         "apps/desktop/tests/desktop-package-environment.spec.ts",
+        "apps/desktop/tests/logged-notarytool.spec.ts",
         "apps/desktop/tests/macos-signing-keychain.spec.ts"
       ],
       "affectedPackages": [
@@ -1740,19 +1742,21 @@
       ],
       "contracts": [
         "An existing macOS signing keychain can be selected with DSH_DESKTOP_MACOS_SIGNING_KEYCHAIN instead of CSC_LINK and CSC_KEY_PASSWORD; the keychain is never unlocked, modified or deleted by the packaging invocation.",
-        "An unsigned local AgentKit Studio DMG uses the Studio app ID without inheriting signing credentials or update settings."
+        "An unsigned local AgentKit Studio DMG uses the Studio app ID without inheriting signing credentials or update settings.",
+        "After an Apple transport timeout, resume the same notarization wait once. Never repeat the upload or skip checking the returned submission and status."
       ],
       "risk": "high",
       "maintainerRole": "Studio Desktop release maintainers",
       "upstreamStatus": {
         "state": "unverified",
-        "evidence": "The package environment and keychain tests cover conflicting credentials and failed builds."
+        "evidence": "The package environment and keychain tests cover conflicting credentials and failed builds. The logged notarytool tests cover a timed-out wait, rejection and mismatched submission IDs."
       },
-      "removeWhen": "Native macOS signing accepts an existing keychain exclusively and leaves it unchanged. Local unsigned builds also separate product IDs.",
+      "removeWhen": "Native macOS signing accepts an existing keychain exclusively and leaves it unchanged. Local unsigned builds also separate product IDs. A timed-out wait can resume with the original submission ID.",
       "verification": {
         "hostTests": [
           "apps/desktop/tests/macos-signing-keychain.spec.ts",
-          "apps/desktop/tests/desktop-package-environment.spec.ts"
+          "apps/desktop/tests/desktop-package-environment.spec.ts",
+          "apps/desktop/tests/logged-notarytool.spec.ts"
         ],
         "integrations": [
           "source",
@@ -2245,29 +2249,39 @@
         "packages/client/ui-sidebar-right/src/client/shell/RightbarRoot.tsx",
         "packages/client/ui-sidebar-right/src/client/shell/SidebarRight.tsx",
         "packages/client/ui-sidebar-right/tests/apply.client.spec.ts",
-        "packages/client/ui-sidebar-right/tests/seat.client.spec.tsx"
+        "packages/client/ui-sidebar-right/tests/seat.client.spec.tsx",
+        "packages/experimental/client-ui-forge/src/client/ChangesTab.tsx",
+        "packages/experimental/client-ui-forge/src/client/locales.ts",
+        "packages/experimental/client-ui-forge/src/client/mount.ts",
+        "packages/experimental/client-ui-forge/src/client/source.ts",
+        "packages/experimental/client-ui-forge/tests/changes-tab.client.spec.tsx",
+        "packages/experimental/client-ui-forge/tests/mount.client.spec.ts"
       ],
       "affectedPackages": [
         "@deepseek-ai/dsh-client-ui-sidebar-right",
-        "@deepseek-ai/dsh-client-ui-sidebar"
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-experimental-client-ui-forge"
       ],
       "contracts": [
         "A global main panel may register native right-sidebar tabs without creating or borrowing a Session. The frame still owns the divider and the retained column width.",
-        "Panel callbacks retain the selected panel and session."
+        "Panel callbacks retain the selected panel and session.",
+        "A subagent sidebar cannot open a Git stream as an independent Session. Restored changes tabs direct the user to the parent conversation."
       ],
       "risk": "medium",
       "maintainerRole": "Studio UI maintainers",
       "upstreamStatus": {
         "state": "not-submitted",
-        "evidence": "Root panel and Session sidebar switching, native tab strip, fullscreen, collapse and provider disposal regression checks."
+        "evidence": "Root panel and Session sidebar switching, native tab strip, fullscreen, collapse and provider disposal regression checks. Forge mount and restored tab tests cover child routing across resets and independent parent access."
       },
-      "removeWhen": "DSH provides a supported native right sidebar for global main panels.",
+      "removeWhen": "DSH provides a supported native right sidebar for global main panels. The Forge sidebar also respects subagent routing.",
       "verification": {
         "hostTests": [
           "packages/client/ui-sidebar-right/tests/apply.client.spec.ts",
           "packages/client/ui-sidebar-right/tests/seat.client.spec.tsx",
           "packages/client/ui-sidebar/tests/panel-list.client.spec.tsx",
-          "packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx"
+          "packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx",
+          "packages/experimental/client-ui-forge/tests/changes-tab.client.spec.tsx",
+          "packages/experimental/client-ui-forge/tests/mount.client.spec.ts"
         ],
         "integrations": [
           "source",
@@ -2278,7 +2292,7 @@
         ]
       },
       "sequence": 33,
-      "sha256": "0debb11e138ad3f0c7b3b0754dc1c3584c25ac069d505618db5497d78aceaf1d"
+      "sha256": "94932a1292bcef0723c42e50af7188022ca02ef639f8f940a66cf22ebfcc90bf"
     },
     {
       "id": "086",
@@ -3157,10 +3171,10 @@
       "sha256": "3080dbcfed0e5250ea56e4d81569bedf5ba7929e882cb78aefe2fd539ff1cb13"
     }
   ],
-  "patchedTree": "86ab49b152fe0ff5ec3ebad33c1141abe1d6bb16",
-  "patchedSourceSha256": "8e3009a7735d5374768422c321a3cd2515c3deda2cbe4501fcbe547c37fc7071",
+  "patchedTree": "5b08876bc70510d47a478965d33df23c92b74c9f",
+  "patchedSourceSha256": "e6d2688fecbd5d55b24c158c62a23d2c7fc95390b617b5c2c1c4837192d789e7",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "c54ef9df747520b6e15769540159c8c1beb4a0e25c4cffaac5e31b5d2cea00fb"
+    "sha256": "87bb0f87d24c34bffeaf5c2139ea9bef0cdaaec3fab3d97ba095a633001b460c"
   }
 }
