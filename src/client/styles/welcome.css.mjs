@@ -1,4 +1,8 @@
 export default String.raw`
+/* RC.2 lists all registered presets in Settings. Studio owns the generated
+   revision and build presets and manages their lifecycle on the Agents page. */
+li[data-agent-preset-id^="agentkit-studio-agent-"] { display: none !important; }
+
 /* The welcome group shares a single column inside the current conversation pane. */
 [data-composer-seat]:has(.ak-welcome-mascot) {
   container: studio-welcome / inline-size;

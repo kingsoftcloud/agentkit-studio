@@ -35,6 +35,7 @@ function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.
 
   function StudioTeamsPage({ savedTeams, onDiscover, onCreateExpert, ...library }) {
     const [loading, setLoading] = useState(!!savedTeams);
+    const [removeError, setRemoveError] = useState('');
     const [data, setData] = useState({ items: [], presets: [], agents: [] }), [query, setQuery] = useState(""), [edit, setEdit] = useState(null), [target, setTarget] = useState(null), [task, setTask] = useState(""), [run, setRun] = useState(null), [history, setHistory] = useState([]), [error, setError] = useState(""), [busy, setBusy] = useState(false);
     const historySeq = useRef(0), dialog = useRef(null), requestKey = useRef(null), active = useRef(true), runRef = useRef(null);
     runRef.current = run;
@@ -47,8 +48,14 @@ function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.
     }
     const reload = () => {
       setError('');
+      setRemoveError('');
       load().catch(e => { if (active.current) setError(e.message); });
     };
+    async function removeTeam({ id, revision }) {
+      const result = await hostRemote.teams('remove', { id, revision });
+      if (!result?.removed) throw Error('删除尚未确认，请刷新后重试。');
+      setData(previous => ({ ...previous, items: previous.items.filter(item => item.id !== id) }));
+    }
     useEffect(() => {
       active.current = true;
       if (savedTeams) reload();
@@ -94,6 +101,17 @@ function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.
       setError("");
     };
     const choices = data.agents.filter(agent => agent.selectable);
+    const available = id => choices.some(agent => agent.metadata.id === id);
+    const missingMember = team => savedTeams && team && [team.lead, ...team.members].some(role =>
+      role?.source?.kind === 'agent' && !available(role.source.agentId));
+    const editTeam = team => {
+      historySeq.current++;
+      setTarget(null);
+      setError('');
+      const draft = structuredClone(team);
+      for (const member of draft.members) member.agentId ??= member.source?.agentId;
+      setEdit(draft);
+    };
     function create() {
       setError('');
       if (!choices.length) { setEdit({ unavailable: true }); return; }
@@ -108,9 +126,9 @@ function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.
       change('members', [...edit.members, { name: 'member-' + n, label: '', agentId: '', instructions: '' }]);
     }
     const leadId = edit?.leadAgentId ?? edit?.lead?.source?.agentId ?? '';
-    const valid = edit?.name?.trim() && (edit.lead?.source?.kind === 'template' || leadId)
+    const valid = edit?.name?.trim() && (edit.lead?.source?.kind === 'template' || available(leadId))
       && edit.members.every(m => m.label.trim() && m.instructions.trim()
-        && (m.source?.kind === 'template' || (m.agentId ?? m.source?.agentId)));
+        && (m.source?.kind === 'template' || available(m.agentId ?? m.source?.agentId)));
     const change = (key, value) => setEdit({ ...edit, [key]: value });
     const changeMember = (index, key, value) => change("members", edit.members.map((x, i) => i === index ? { ...x, [key]: value } : x));
     const options = data.agents.map((agent) => h("option", { key: agent.metadata.id, value: agent.metadata.id, disabled: !agent.selectable }, agent.metadata.name, agent.selectable ? "" : `（${agent.metadata.local === false ? "云端" : agent.spec?.runtime?.type || "未知运行时"}暂不支持）`));
@@ -168,16 +186,21 @@ function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.
           total: loading && !data.items.length ? undefined : visibleTeams.length, loading, error: !edit && !target && !run && error, onRetry: reload,
           recommendations: h(ui.LibraryDiscovery, { ...library, initialKind: 'team', recommendations: true,
             onDiscover, onTeamReady: (team, draft) => { reload(); return openTask(team, draft); } }) },
+          removeError && h('p', { role: 'alert', className: 'sq-error' }, removeError, ' ',
+            h('button', { className: 'sq-btn', onClick: reload }, '刷新')),
           !loading && !error && h('div', { className: 'ak-people-cards' }, visibleTeams.map(item =>
             h('article', { className: 'ak-person-card', key: item.id },
               h('button', { className: 'ak-person-info', 'aria-label': '查看' + item.name + '详情', onClick: () => openTask(item) },
                 teamMark(item, 48),
-                h('span', null, h('strong', null, item.name), h('small', null, item.members.length + 1, ' 位成员'))),
+                h('span', null, h('strong', null, item.name), h('small', null, item.members.length + 1, ' 位成员',
+                  missingMember(item) && ' · 有专家需要替换'))),
               h('p', null, item.description || item.instructions),
               h('div', { className: 'ak-person-actions' },
                 h(Faces, { team: item, agents: data.agents }),
-                h('button', { onClick: () => { setError(''); setEdit(structuredClone(item)); } }, '编辑团队'),
-                h('button', { onClick: () => openTask(item) }, canRunTeam ? '填写任务' : '查看详情')))))),
+                h(ui.PersonalMenu, { team: true, name: item.name, onEdit: () => editTeam(item),
+                  onRemove: () => removeTeam(item), onError: setRemoveError }),
+                missingMember(item) ? h('button', { onClick: () => editTeam(item) }, '更换专家')
+                  : h('button', { onClick: () => openTask(item) }, canRunTeam ? '填写任务' : '查看详情')))))),
       edit || target || run ? h(
         "dialog",
         { ref: dialog, className: "sq-modal", "aria-label": edit ? edit.id ? "编辑专家团" : "新建专家团" : run ? "专家团运行" : canRunTeam ? "召唤专家团" : "专家团详情", onCancel: (e) => {
@@ -200,7 +223,8 @@ function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.
           edit.lead?.source?.kind === 'template'
             ? h('p', { className: 'sq-muted' }, '主理专家 · ' + (edit.lead.label || edit.lead.name) + '（模板角色）')
             : h('label', { className: 'sq-field' }, '主理专家', h('select', { 'aria-label': '主理专家',
-              value: leadId, onChange: e => change('leadAgentId', e.target.value) }, h('option', { value: '' }, '选择已有专家'), options)),
+              value: available(leadId) ? leadId : '', onChange: e => change('leadAgentId', e.target.value) },
+            h('option', { value: '' }, leadId && !available(leadId) ? '原专家不可用，请重新选择' : '选择已有专家'), options)),
           h('label', { className: 'sq-field' }, '协作指令', h('textarea', { value: edit.instructions,
             onChange: e => change('instructions', e.target.value) })),
           h('p', { className: 'sq-muted' }, '同一位专家可以担任不同角色。分工只影响新任务，原专家的配置保持不变。'),
@@ -211,8 +235,8 @@ function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.
                 onChange: e => changeMember(index, 'label', e.target.value) })),
               member.source?.kind === 'template' ? h('p', { className: 'sq-muted' }, '来自团队模板，保留原有能力。')
                 : h('label', { className: 'sq-field' }, '选择已有专家', h('select', { 'aria-label': '选择已有专家',
-                  value: member.agentId ?? member.source?.agentId ?? '', onChange: e => changeMember(index, 'agentId', e.target.value) },
-                  h('option', { value: '' }, '选择专家'), options))),
+                  value: available(member.agentId) ? member.agentId : '', onChange: e => changeMember(index, 'agentId', e.target.value) },
+                  h('option', { value: '' }, member.agentId && !available(member.agentId) ? '原专家不可用，请重新选择' : '选择专家'), options))),
             h('label', { className: 'sq-field' }, '团队中的职责', h('textarea', { value: member.instructions,
               placeholder: '写下这位成员的任务和交付物', onChange: e => changeMember(index, 'instructions', e.target.value) })),
             h('button', { className: 'sq-btn', disabled: edit.members.length === 1,
@@ -222,11 +246,14 @@ function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.
             h('button', { className: 'sq-btn primary', disabled: busy || !valid, onClick: save }, busy ? '保存中…' : '保存专家团'))),
         target ? h(React.Fragment, null,
           h(Roster, { team: target, agents: data.agents }),
-          canRunTeam && h('label', { className: 'sq-field sq-task' }, '这次需要团队完成什么？',
+          missingMember(target) ? h('div', { className: 'sq-task-actions' },
+            h('span', { className: 'sq-muted' }, '有专家不可用，请更换后再开始新任务。已有运行记录不受影响。'),
+            h('button', { className: 'sq-btn primary', onClick: () => editTeam(target) }, '更换专家'))
+            : canRunTeam && h('label', { className: 'sq-field sq-task' }, '这次需要团队完成什么？',
             h('textarea', { value: task, autoFocus: true, disabled: busy,
               onChange: e => { setTask(e.target.value); requestKey.current = null; },
               placeholder: '写下目标、已有材料和期望的交付形式…' })),
-          h('div', { className: 'sq-task-actions' },
+          !missingMember(target) && h('div', { className: 'sq-task-actions' },
             h('span', { className: 'sq-muted' }, canRunTeam ? '开始后，成员会共享任务和消息并调用模型。' : '可以查看分工和运行记录。发起或继续协作请打开 AgentKit Studio 桌面端。'),
             canRunTeam && h('button', { className: 'sq-btn primary', disabled: busy || !task.trim(), onClick: start },
               busy ? '正在准备专家与资源…' : '开始团队协作')),

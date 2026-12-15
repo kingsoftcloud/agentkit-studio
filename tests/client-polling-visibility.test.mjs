@@ -605,6 +605,25 @@ test('deployment polling skips hidden documents but keeps the first load immedia
   assert.equal(reads, 2, 'a visible tab resumes polling');
 });
 
+test('local session header follows the bound preset without probing cloud resources', async () => {
+  const runtime = createHookRuntime();
+  let reads = 0, agentPreset;
+  const probe = async () => { reads++; return { items: [] }; };
+  const Component = createCloudSessionStatus({
+    ui: { React: runtime.React, buttonStyle: () => ({}) }, document: {},
+    hostRemote: { agents: probe, traces: probe, cloudChatReadiness: probe },
+  });
+  const useSessions = selector => selector({ byId: { session: { projectionValues: { agentPreset } } } });
+  const props = { sessionId: 'session', useSessions };
+  for (const preset of ['agentkit-studio-agent-ar-local-0123456789abcdef-r2', 'agentkit-studio-agent-ar-local-0123456789abcdef-r2-build_123', 'default']) {
+    agentPreset = preset;
+    await runtime.settle(Component, props);
+    const label = walk(runtime.tree()).find(node => node.type === 'span' && node.children[0] === '本地');
+    assert.equal(Boolean(label), preset !== 'default');
+  }
+  assert.equal(reads, 0);
+});
+
 test('cloud execution receipt polling skips hidden documents but keeps the first load immediate', async () => {
   const runtime = createHookRuntime();
   const document = { hidden: true };

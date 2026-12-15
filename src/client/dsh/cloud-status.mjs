@@ -1,4 +1,4 @@
-import { agentFromSessionPreset, cloudAgentIdFromSessionPreset } from '../state/conversation-agent.mjs';
+import { agentFromSessionPreset, cloudAgentIdFromSessionPreset, isLocalSessionPreset } from '../state/conversation-agent.mjs';
 import { cloudTaskState, createAnswerDrafts, createCloudTask } from './cloud-task.mjs';
 import { BRAND } from '../theme.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
@@ -152,6 +152,10 @@ export function createCloudSessionStatus({
       const timer = setInterval(() => { if (!document?.hidden) void load(); }, 5000);
       return () => { controller.abort(); clearInterval(timer); };
     }, [showReceipt, agent, sessionId]);
+    if (isLocalSessionPreset(presetId)) {
+      return h('span', { title: '当前会话绑定本地智能体',
+        style: { ...buttonStyle(), fontSize: '11px', padding: '4px 8px', cursor: 'default' } }, '本地');
+    }
     const managedRuntime = agent?.source === 'agentengine-managed-runtime' || agent?.managedRuntime === true;
     // Keep the historical source-omitted shape compatible with older local
     // deployment records, while admitting the explicit ManagedRuntime row.

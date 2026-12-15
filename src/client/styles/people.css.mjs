@@ -94,8 +94,9 @@ export default String.raw`
 .ak-person-card .ak-person-actions button, .ak-people-pager button {
   display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 7px 10px; border-radius: 8px;
 }
-.ak-person-actions button:last-child { background: var(--agent-surface); }
-.ak-person-actions button:last-child:hover { background: var(--agent-heading); color: var(--agent-canvas); }
+.ak-person-actions button[aria-haspopup] .ak-agent-icon { width: 13px; height: 13px; }
+.ak-person-actions > button:last-child:not([aria-haspopup]) { background: var(--agent-surface); }
+.ak-person-actions > button:last-child:not([aria-haspopup]):hover { background: var(--agent-heading); color: var(--agent-canvas); }
 .ak-people-pager { margin-top: 20px; justify-content: center; font-size: 13px; }
 .ak-personal-loading { text-align: center; margin: 12vh auto; }
 .ak-personal .ak-personal-loading button { color: var(--agent-blue-text); }
