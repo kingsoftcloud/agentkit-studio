@@ -17,7 +17,13 @@ li[data-agent-preset-id^="agentkit-studio-agent-"] { display: none !important; }
   justify-content: center;
   gap: 6px;
 }
-.ak-session-location-detail { font-size: 12px; line-height: 20px; align-self: flex-start; }
+.ak-session-location-detail {
+  align-self: flex-start;
+  color: var(--dsw-alias-hovercard-label-secondary, inherit);
+  font-size: 12px;
+  line-height: 20px;
+}
+.ak-session-location-detail .ak-session-location { color: inherit; }
 .ak-session-location-action {
   height: 28px;
   min-width: 28px;
