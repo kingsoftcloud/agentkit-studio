@@ -221,7 +221,7 @@ export function createOverviewPage({ ui, hostRemote, actions, window = globalThi
           state(statusLabel, tone));
       }) : empty(connection.tracesStatus === 'loading' ? '正在读取运行记录…' : connection.tracesStatus === 'error' ? '运行记录暂时无法读取' : '近 24 小时还没有运行记录'));
 
-    const schedules = panel('本地计划', onNavigate && link('定时任务', () => onNavigate('schedules')),
+    const schedules = panel('本地计划', onNavigate && link('管理本地计划', () => onNavigate('schedules')),
       upcoming.length ? upcoming.map(task => h('article', { key: task.taskId, className: 'studio-overview-activity-row' },
         h('span', { className: 'studio-overview-row-icon' }, icon('calendar', 18)),
         h('div', { className: 'studio-overview-row-main' }, h('strong', null, task.displayName || '未命名计划'),
