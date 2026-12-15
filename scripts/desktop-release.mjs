@@ -8,7 +8,7 @@ import YAML from 'yaml'
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs'
 import { publishedDesktopMetadata, studioDesktopPublication, assertPublishedBundleVersion, packagedBundleVersion } from '../src/desktop-release-metadata.mjs'
 import { desktopReleaseUploads } from '../src/desktop-release-uploads.mjs'
-import { assertChannelSupportsVersion, assertReleaseChannel, channelMetadataFilename, COMPATIBILITY_RELEASE_CHANNELS, isNativeReleaseChannel, NATIVE_RELEASE_CHANNELS, parseReleaseChannelList, RELEASE_CHANNELS } from '../src/desktop-release-channels.mjs'
+import { assertChannelSupportsVersion, assertReleaseChannel, assertStudioReleaseChannel, STUDIO_RELEASE_CHANNELS, channelMetadataFilename, COMPATIBILITY_RELEASE_CHANNELS, isNativeReleaseChannel, NATIVE_RELEASE_CHANNELS, parseReleaseChannelList, RELEASE_CHANNELS } from '../src/desktop-release-channels.mjs'
 import { assertFeedLayout, compatMirrorEvidence, compatMirrorIsCurrent, compatMirrorStatus, compatMirrorPlan, compatMirrorUploads, feedObjectKey, FEED_LAYOUTS, parseFeedLayoutList, verifyMirroredFeed } from '../src/desktop-release-feed.mjs'
 
 const STUDIO_ROOT = resolve(new URL('..', import.meta.url).pathname)
@@ -279,6 +279,9 @@ async function mirrorFeed({ feedOrigin, storageOrigin, layout, targetChannel, so
     bytes = (await fetchBytes(source)).bytes
   }
   const feed = verifyMirroredFeed(bytes, { expectedVersion: version, storageOrigin, layout })
+  if (targetChannel !== 'develop' && (sourceChannel === 'develop' || new URL(feed.binaryUrl).pathname.includes('/develop/'))) {
+    throw new Error('develop cannot be mirrored onto other channels')
+  }
   if (target !== 'develop' && new URL(feed.binaryUrl).pathname.includes('/develop/')) {
     throw new Error('develop cannot be mirrored onto other channels')
   }
@@ -308,7 +311,7 @@ async function mirrorFeed({ feedOrigin, storageOrigin, layout, targetChannel, so
 
 function usage() {
   console.error(`usage: desktop-release.mjs verify-feed --origin <https-origin> --channel <${RELEASE_CHANNELS.join('|')}> --version <version> [--output dir] [--allow-loopback]\n`
-    + `       desktop-release.mjs publish --candidate dir --origin <https-origin> --channel <${RELEASE_CHANNELS.join('|')}> [--expected-previous-version version|absent]\n`
+    + `       desktop-release.mjs publish --candidate dir --origin <https-origin> --channel <${STUDIO_RELEASE_CHANNELS.join('|')}> [--expected-previous-version version|absent]\n`
     + `         [--compat-channels ${COMPATIBILITY_RELEASE_CHANNELS.join(',')}] [--compat-layouts ${FEED_LAYOUTS.join(',')}] [--no-compat-mirror]\n`
     + `       desktop-release.mjs mirror-feed --origin <https-origin> --channel <${RELEASE_CHANNELS.join('|')}> --version <version> (--from-channel <channel> | --from-file <path>) [--layout studio]`)
 }
@@ -361,6 +364,7 @@ else {
         expectedVersion, output: values.output ?? join(STUDIO_ROOT, '.artifacts', 'desktop-release') })
       console.log(JSON.stringify(result, null, 2))
     } else {
+      assertStudioReleaseChannel(selectedChannel, '--channel')
       const candidate = await readCandidate(values.candidate, selectedChannel)
       const result = await publish({ candidate, feedOrigin, storageOrigin, layout, mode, compatibilityOrigin, selectedChannel,
         expectedPreviousVersion: values['expected-previous-version'], compatEnabled: values['no-compat-mirror'] !== true, compatChannels, compatLayouts })

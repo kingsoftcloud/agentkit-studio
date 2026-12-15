@@ -12,8 +12,16 @@
  * prerelease restriction.
  */
 
+/** Only these channels can be selected for a new Studio package or publication. */
+export const STUDIO_RELEASE_CHANNELS = Object.freeze(['stable', 'develop']);
+
+export function assertStudioReleaseChannel(value, label = 'channel') {
+  if (!STUDIO_RELEASE_CHANNELS.includes(value)) throw new Error(`${label} must be one of ${STUDIO_RELEASE_CHANNELS.join(', ')}`);
+  return value;
+}
+
 /** Native runtime channels supported by DSH 0.3.0-rc.2. */
-export const NATIVE_RELEASE_CHANNELS = Object.freeze(['nightly', 'stable', 'develop']);
+export const NATIVE_RELEASE_CHANNELS = Object.freeze(['nightly', ...STUDIO_RELEASE_CHANNELS]);
 
 /** Historical feed and candidate channels retained for backward compatibility. */
 export const LEGACY_RELEASE_CHANNELS = Object.freeze(['latest', 'preview']);

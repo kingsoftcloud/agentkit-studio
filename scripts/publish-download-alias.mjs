@@ -59,9 +59,19 @@ async function status(key) {
 }
 
 async function copy(sourceKey, key, expectedBytes) {
+  const [source, alias] = await Promise.all([request('HEAD', sourceKey), request('HEAD', key)]);
+  const bytes = Number(source.headers.get('content-length'));
+  if (!source.ok || !bytes || (expectedBytes !== undefined && bytes !== expectedBytes)) {
+    throw new Error(`cannot verify stable source ${sourceKey} before updating ${key}`);
+  }
+  const etag = source.headers.get('etag');
+  if (alias.ok && etag && !etag.startsWith('W/') && etag === alias.headers.get('etag')
+    && Number(alias.headers.get('content-length')) === bytes) {
+    return { key, bytes };
+  }
   // KS3 answers ObjectAlreayExists instead of overwriting on server-side copy,
   // so a refresh has to remove the previous alias object first.
-  const existing = await status(key);
+  const existing = alias.status;
   if (existing !== 404 && existing !== 200) throw new Error(`cannot inspect ${key} (${existing})`);
   if (existing === 200) {
     const removed = await request('DELETE', key);
@@ -75,8 +85,7 @@ async function copy(sourceKey, key, expectedBytes) {
   if (!response.ok) throw new Error(`copy ${sourceKey} -> ${key} failed (${response.status}): ${body.slice(0, 200)}`);
   const head = await request('HEAD', key);
   await head.body?.cancel();
-  const bytes = Number(head.headers.get('content-length'));
-  if (expectedBytes !== undefined && bytes !== expectedBytes) throw new Error(`copied ${key} is ${bytes} bytes, expected ${expectedBytes}`);
+  if (!head.ok || Number(head.headers.get('content-length')) !== bytes) throw new Error(`copied ${key} does not match the stable source size`);
   return { key, bytes };
 }
 
@@ -135,5 +144,6 @@ await put(`${ALIAS}latest.json`, latest);
 const published = await fetch(`${origin.origin}/${ALIAS}latest.json`, { redirect: 'error' });
 if (!published.ok) throw new Error(`published alias is unreadable (${published.status})`);
 const echoed = await published.json();
-if (echoed.mac?.version !== mac.version || echoed.win?.version !== win.version) throw new Error('published alias does not echo the feed versions');
+if (echoed.channel !== channel || echoed.mac?.version !== mac.version || echoed.win?.version !== win.version
+  || echoed.mac?.sha512 !== mac.sha512 || echoed.win?.sha512 !== win.sha512) throw new Error('published alias does not match the stable feeds');
 console.log(JSON.stringify({ stage: 'alias-updated', channel, mac: latest.mac, win: latest.win }, null, 2));

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { studioWindowsPublication } from '../src/desktop-release-metadata.mjs';
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs';
-import { assertChannelSupportsVersion, assertReleaseChannel, DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
+import { assertChannelSupportsVersion, assertStudioReleaseChannel, DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
 import { compatMirrorEvidence, compatMirrorIsCurrent, compatMirrorStatus, compatMirrorPlan } from '../src/desktop-release-feed.mjs';
 
 async function digest(body, algorithm = 'sha512', encoding = 'base64') {
@@ -28,9 +28,7 @@ async function readCompatFeed(request, objectKey) {
 export async function publishWindowsCandidate({ candidate, proof, origin, source, version, previous, channel = DEFAULT_RELEASE_CHANNEL,
   environment = process.env, fetchImpl = fetch, upload = uploadKs3ReleaseArtifact }) {
   if (!/^[0-9a-f]{40}$/.test(source || '') || !previous) throw Error('Source and previous feed state are required');
-  assertReleaseChannel(channel, 'channel');
-  // Historical latest clients reject prereleases; reject that legacy pairing
-  // before reading or uploading anything. Native stable accepts prereleases.
+  assertStudioReleaseChannel(channel, 'channel');
   assertChannelSupportsVersion(channel, version, 'candidate version');
   const root = resolve(candidate), output = join(root, '.publication');
   const metadata = YAML.parse(await readFile(join(root, `${channel}.yml`), 'utf8'));

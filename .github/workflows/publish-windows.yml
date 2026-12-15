@@ -19,9 +19,10 @@ on:
         type: string
         required: true
       channel:
-        description: Channel sealed into the accepted candidate; empty uses the qualified product lane
-        type: string
-        default: ''
+        description: Channel sealed into the accepted candidate
+        type: choice
+        default: stable
+        options: [stable, develop]
 permissions:
   contents: read
   actions: read
@@ -77,7 +78,7 @@ jobs:
           channel="${CHANNEL:-$(node scripts/product-config.mjs channel)}"
           node scripts/publish-windows-candidate.mjs --candidate "${releases[0]}" --proof "${proofs[0]}" --source "$SOURCE_SHA" --version "$BUILD_VERSION" --previous "$PREVIOUS" --origin https://agentkit.ks3-cn-beijing.ksyuncs.com --channel "$channel"
       - name: Refresh the stable studio/latest download alias
-        if: inputs.channel == 'stable' || inputs.channel == ''
+        if: inputs.channel == 'stable'
         env:
           CHANNEL: ${{ inputs.channel }}
           STUDIO_DOWNLOAD_PROD_KS3_BUCKET: ${{ secrets.STUDIO_DOWNLOAD_PROD_KS3_BUCKET }}

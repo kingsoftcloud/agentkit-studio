@@ -27,9 +27,10 @@ on:
         type: string
         required: true
       candidate_channel:
-        description: Update lane sealed into the signed artifact name; older candidates used preview or stable
-        type: string
+        description: Channel sealed into the signed artifact name
+        type: choice
         default: stable
+        options: [stable, develop]
         required: false
 permissions:
   contents: read

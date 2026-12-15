@@ -26,7 +26,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import YAML from 'yaml';
 import product from '../src/product.json' with { type: 'json' };
-import { isReleaseChannel, RELEASE_CHANNELS } from '../src/desktop-release-channels.mjs';
+import { assertStudioReleaseChannel } from '../src/desktop-release-channels.mjs';
 
 const execute = promisify(execFile);
 const root = resolve(import.meta.dirname, '..');
@@ -48,8 +48,7 @@ const { values, positionals } = parseArgs({
 });
 const [command] = positionals;
 if (!['mac', 'win', 'alias'].includes(command)) throw new Error('usage: publish-locally.mjs <mac|win|alias> [options]');
-if (!isReleaseChannel(values.channel)) throw new Error(`--channel must be one of ${RELEASE_CHANNELS.join(', ')}`);
-const channel = values.channel;
+const channel = assertStudioReleaseChannel(values.channel, '--channel');
 
 // The candidate download and the original Windows build logs are read with the
 // GitHub CLI token; fall back to the logged-in CLI so an operator only needs

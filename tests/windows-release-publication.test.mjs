@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import YAML from 'yaml';
 import { publishWindowsCandidate } from '../scripts/publish-windows-candidate.mjs';
 
-async function fixture(t, channel = 'preview') {
+async function fixture(t, channel = 'stable') {
   const root = await mkdtemp(join(tmpdir(), 'windows-publication-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const version = '0.2.2-rc.1.20261019.5', name = `deepseek-harness-${version}-win-x64.exe`;
@@ -63,7 +63,7 @@ test('tampered installer bytes cannot be promoted', async t => {
 });
 
 test('changed previous feed blocks promotion without altering public objects', async t => {
-  const f = await fixture(t); f.objects.set('studio/feeds/win-x64/preview.yml', Buffer.from('version: unexpected\n'));
+  const f = await fixture(t); f.objects.set('studio/feeds/win-x64/stable.yml', Buffer.from('version: unexpected\n'));
   await assert.rejects(publishWindowsCandidate(f.options), /Previous feed changed/);
   assert.equal(f.uploads.length, 0);
 });
@@ -127,7 +127,9 @@ test('stable is the default Windows publication and seeds development and both p
     }
   }
   assert.ok(!f.uploads.some(key => key.endsWith('/latest.yml')));
-  const g = await fixture(t, 'nightly');
-  await assert.rejects(publishWindowsCandidate({ ...g.options, channel: 'beta' }), /channel must be one of nightly, stable, develop, latest, preview/);
-  assert.equal(g.uploads.length, 0);
+  for (const channel of ['nightly', 'preview', 'latest', 'beta']) {
+    const rejected = await fixture(t, channel);
+    await assert.rejects(publishWindowsCandidate(rejected.options), /channel must be one of stable, develop/);
+    assert.equal(rejected.uploads.length, 0);
+  }
 });

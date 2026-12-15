@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import YAML from 'yaml';
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs';
 import { studioWindowsPublication } from '../src/desktop-release-metadata.mjs';
-import { assertChannelSupportsVersion, assertReleaseChannel, DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
+import { assertChannelSupportsVersion, assertStudioReleaseChannel, DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
 import { compatMirrorEvidence, compatMirrorIsCurrent, compatMirrorStatus, compatMirrorPlan } from '../src/desktop-release-feed.mjs';
 
 async function digest(path, algorithm = 'sha512') {
@@ -27,7 +27,7 @@ async function readOptionalFeed(url) {
 
 export async function publishWindowsRelease({ candidate, evidence, origin, channel = DEFAULT_RELEASE_CHANNEL, sourceCommit, credentials }) {
   if (!/^[0-9a-f]{40}$/.test(sourceCommit || '')) throw new Error('The actual signed Studio source commit is required');
-  assertReleaseChannel(channel, 'channel');
+  assertStudioReleaseChannel(channel, 'channel');
   const root = resolve(candidate), proofRoot = resolve(evidence);
   const metadata = YAML.parse(await readFile(join(root, `${channel}.yml`), 'utf8'));
   // Fail before uploading when this version cannot live on the selected lane.

@@ -68,13 +68,12 @@ async function fixture(t, { fallback = false, allowPrerelease = true, stableBina
     'apps/desktop/src/main.ts': `
       const defaultUpdateChannel = resolveDesktopDefaultUpdateChannel(manifest)
       updates.switchChannel(channel, async () => { await channelSettings.save(channel, unlocked) }, () => unlock && channelState?.unlocked === false)
-      const channelSettings = new DesktopUpdateSettings(app.getPath('userData'), defaultUpdateChannel)
+      const channelSettings = new DesktopUpdateSettings(app.getPath('userData'), defaultUpdateChannel, studioDesktop)
     `,
     'apps/desktop/src/update-channel.ts': `
       export function resolveDesktopDefaultUpdateChannel(manifest: Record<string, unknown>) {
-        if (manifest.dshDesktopUpdateChannel === 'develop') return 'develop'
-        return ${studioDefaultChannel} && manifest.dshDesktopAppId === 'com.kingsoftcloud.agentkit-studio'
-          ? manifest.dshDesktopUpdateChannel : 'stable'
+        if (manifest.dshDesktopUpdateChannel === 'develop' && (${studioDefaultChannel} || manifest.dshDesktopAppId !== 'com.kingsoftcloud.agentkit-studio')) return 'develop'
+        return 'stable'
       }
     `,
     'apps/desktop/src/update-schedule.ts': 'intervalMs setTimeout check()',
@@ -141,9 +140,9 @@ test('desktop update contract accepts 0.3 native channels and a configured Studi
   assert.equal(report.stagedRollout, true);
   assert.equal(report.stableBinaryIsolation, true);
   assert.equal(report.developBinaryIsolation, true);
-  assert.deepEqual(report.channels, ['nightly', 'stable', 'develop', 'latest', 'preview']);
-  assert.ok(report.artifacts.includes('nightly-mac.yml|stable-mac.yml|develop-mac.yml'));
-  assert.ok(report.artifacts.includes('nightly.yml|stable.yml|develop.yml'));
+  assert.deepEqual(report.channels, ['stable', 'develop']);
+  assert.ok(report.artifacts.includes('stable-mac.yml|develop-mac.yml'));
+  assert.ok(report.artifacts.includes('stable.yml|develop.yml'));
   assert.ok(report.legacyFeedObjects.includes('latest-mac.yml|preview-mac.yml'));
   assert.deepEqual(report.compatibilityMirrors, ['nightly-mac.yml', 'nightly.yml', 'preview-mac.yml', 'preview.yml']);
 });
@@ -206,19 +205,18 @@ test('the product definition defaults to stable while native stable accepts the 
   const outputs = resolveWorkflowProductOutputs({});
   assert.equal(outputs.channel, 'stable');
   assert.equal(outputs.build_version, dshPin.version, 'an omitted build version falls back to the pinned DSH version');
-  assert.equal(resolveWorkflowProductOutputs({ channel: 'nightly', buildVersion: '0.2.2-rc.1.20261109.1' }).channel, 'nightly');
   assert.equal(resolveWorkflowProductOutputs({ channel: 'stable', buildVersion: '0.2.2-rc.1.20261109.1' }).channel, 'stable');
   assert.equal(resolveWorkflowProductOutputs({ channel: 'develop' }).channel, 'develop');
 });
 
 test('historical channels never become native packaging settings', () => {
-  for (const channel of ['latest', 'preview']) {
+  for (const channel of ['latest', 'preview', 'nightly']) {
     assert.throws(() => resolveProductInputs({ buildVersion: '1.2.3', updateChannel: channel }), /invalid public/);
     assert.throws(() => resolveWorkflowProductOutputs({ channel, buildVersion: '0.2.2-rc.1.20261109.1' }), /invalid public/);
   }
   assert.equal(resolveWorkflowProductOutputs({ channel: 'preview', reuseCandidate: true, buildVersion: '0.2.2-rc.1.20261109.1' }).channel, 'preview');
   assert.throws(() => resolveWorkflowProductOutputs({ channel: 'latest', reuseCandidate: true, buildVersion: '0.2.2-rc.1.20261109.1' }), /requires a stable three-segment version/);
-  for (const channel of ['nightly', 'stable', 'develop']) {
+  for (const channel of ['stable', 'develop']) {
     assert.equal(resolveProductInputs({ buildVersion: '1.2.3-rc.1', updateChannel: channel }).settings.DSH_DESKTOP_UPDATE_CHANNEL, channel);
     assert.equal(resolveProductInputs({ buildVersion: '1.2.3', updateChannel: channel }).settings.DSH_DESKTOP_UPDATE_CHANNEL, channel);
   }
