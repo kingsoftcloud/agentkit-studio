@@ -9,6 +9,8 @@ description: 插件版本 × DSH 基线 × Node 运行时范围 × 支持平台�
 
 从 0.0.36 起，原版 DSH RC.2 可安装插件并使用原生会话、浏览模板和管理资源。智能体预设、Studio 自动化任务、已构建的智能体和星源任务时间线需要配套的 Studio 宿主。0.0.35 请使用完整 Studio 桌面端。
 
+如果原版 DSH 打开旧会话时提示无法识别 `agentkit/turn-execution`，请保留原始会话文件。0.0.36 会避免在原版 DSH 中继续写入这类事件，升级时不会改写已有记录。
+
 ## 四维对照表
 
 | 插件版本 | DSH 基线 | `requiredHostApi` | Host 契约 | Node 运行时范围 | macOS | Windows | 浏览器 |

@@ -35,23 +35,24 @@ Panels are defined in `src/client/theme.mjs:19-24`; their order is the left navi
 
 ### Overview
 
-It answers "can I start working right now". Existing users see an actionable workspace; new users with zero Agents see only creation entries and a three-step guide, without empty statistics or activity lists.
+An empty workspace offers three ways to create your first agent. Start a conversation, configure an agent manually or select a template. To try a template, choose **From template**, open an expert in the agent gallery and choose **Customize**.
 
-| Block | What you can do | Source |
-| --- | --- | --- |
-| Model and credential banner | Explains whether a credential or a usable model is missing, with a jump to model settings | `src/client/pages/overview.mjs` |
-| Create Agent | Three entries: **Conversational** (build the config with the AI), **Manual** (choose runtime and capabilities), **From template** (reuse an expert template); collapses into a compact action bar once Agents exist | `overview.mjs` |
-| Workspace metrics | Agents, available runtimes, 24-hour runs and completion rate; an empty sample says "No data" instead of claiming 0% | `overview.mjs` |
-| Recent Agents | Up to five recent Agents, each with a working conversation action | `overview.mjs` |
-| Recent runs and automation | Reviews 24-hour activity and upcoming local automation tasks | `overview.mjs` |
-| Workspace status and start checks | Checks Host, model readiness and runtime targets; the expandable checks report `confirmed` / `missing` / `unknown` | `overview.mjs`, `start-checks.mjs` |
+![Overview in Chinese showing the three creation options and workspace status](/assets/studio-overview-setup.png)
 
-Start checks are always the same three: **Host connection**, **model credential**, **runtime target catalog** (`src/client/state/start-checks.mjs:22-26`). Each has an 8-second timeout, and a timeout is reported as `unknown` rather than a failure.
+Under **Workspace status**, choose **Configure model** to set up the model and key used for conversations. Choose **Configure cloud credentials** to open the cloud credentials section in Settings and connect to your cloud agents and deployments. You can skip cloud setup when managing local resources.
 
-<Callout type="warn" title="What the three states mean">
-**Confirmed** = real configuration was read; **Missing** = definitely not configured; **Unknown** = unreadable (timeout, connection failure, catalog not provided).
-"Confirmed" does **not** mean tool execution or model calls were verified — the check panel repeats that sentence at the bottom.
-</Callout>
+| Message | Next step |
+| --- | --- |
+| Cloud credentials failed validation | Choose **Update cloud credentials** and check for an incorrect or expired key. |
+| Cloud access restricted | Choose **Manage cloud credentials** to switch accounts, or request access from your administrator. |
+| Some cloud data is unavailable | Continue working with the loaded data and choose **Reload** later. |
+| Some deployments are unlinked | Choose **View agents** and confirm the deployment in the agent details. |
+
+After you create an agent, the creation options move to the upper right. Select a name in **Recent agents** to view its details. The matching Studio host also lets you start a conversation from that list. When cloud data is incomplete, **Loaded agents** counts only the agents retrieved so far. If there are no runs in the past 24 hours, the completion rate shows no data.
+
+![Overview in Chinese showing a local agent and the cloud setup action](/assets/studio-overview-workspace.png)
+
+Expand **Start checks** to check the host connection, model credentials and runtime target catalog. Each check times out after eight seconds and reports “Unknown” on timeout. “Confirmed” means Studio read the configuration. Run the agent to verify model calls and tool execution.
 
 ### Agents
 

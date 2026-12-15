@@ -9,6 +9,8 @@ description: Plugin version × DSH baseline × Node runtime range × supported p
 
 Starting with 0.0.36, stock DSH RC.2 can load the plugin in a limited mode. It keeps the native transcript. Agent presets, Studio automation, built agents and the StarOrigin timeline require the matching Studio desktop host. On 0.0.35, use the bundled Studio host.
 
+If stock DSH reports an unknown `agentkit/turn-execution` event when opening an older conversation, keep the original session file. Version 0.0.36 prevents new writes of this event on stock DSH and leaves existing session records untouched.
+
 ## Four-dimensional matrix
 
 | Plugin version | DSH baseline | `requiredHostApi` | Host contract | Node runtime range | macOS | Windows | Browser |
