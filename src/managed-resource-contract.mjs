@@ -126,7 +126,7 @@ export function managedResourceBindings(resources) {
     mcpServers: refs.mcp_servers.map(({ id, endpoint, transport, env_refs, ...metadata }) => endpoint
       ? { resourceId: id, endpointUrl: endpoint, transport: transport || 'http', ...(env_refs ? { envRefs: env_refs } : {}),
         ...(metadata.auth_mode === 'oauth' ? {authMode: 'oauth', description: metadata.description, oauth: metadata.oauth} : {}) }
-      : { resourceId: id, ...metadata }),
+      : { resourceId: id, ...metadata, ...(env_refs ? { envRefs: env_refs } : {}) }),
   } : {}) };
 }
 

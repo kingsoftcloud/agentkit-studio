@@ -299,7 +299,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       // of the DSH prompt, persisted user message, model options, or response
       // body. MCP uses the bound context, and managed spans carry the business user ID.
       const invokeWithBusinessIdentity = () => runWithBusinessInvocation(input.businessInvocation,
-        () => oauth ? oauth.run(input, invoke, emit, req.headers, abort.signal) : invoke());
+        () => oauth ? oauth.run(input, invoke, emit, req.headers, abort.signal, withResourceContext) : invoke());
       // The independent engine calls back for MCP tools over its own HTTP
       // request, which does not inherit this async context. Bind the turn's
       // business identity to its Session for exactly the duration of the run.

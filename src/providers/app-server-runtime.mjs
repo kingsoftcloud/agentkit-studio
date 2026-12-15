@@ -506,7 +506,8 @@ export function createAppServerRuntime(options, { id, label, ErrorClass, command
       const developerInstructions = [String(systemPrompt || '').trim()].filter(Boolean).join('\n\n');
       const threadParams = {
         cwd,
-        ephemeral: !currentOAuth(),
+        // KSXC homes are per-turn. Its durable continuation belongs to DSH.
+        ephemeral: id === 'ksxc' || !currentOAuth(),
         experimentalRawEvents: true,
         approvalPolicy: turnApprovalPolicy,
         ...(turnSandbox ? { sandbox: turnSandbox } : {}),
@@ -515,7 +516,7 @@ export function createAppServerRuntime(options, { id, label, ErrorClass, command
         ...(developerInstructions ? { developerInstructions } : {}),
         ...(Array.isArray(dynamicTools) && dynamicTools.length ? { dynamicTools } : {}),
       };
-      const recovery = currentOAuth()?.continuation;
+      const recovery = id === 'ksxc' ? undefined : currentOAuth()?.continuation;
       if(recovery) delete currentOAuth().continuation;
       const thread = recovery ? await request('thread/resume', { ...threadParams, threadId: recovery.native.threadId }) : await request('thread/start', threadParams);
       threadId = idOf(thread, 'thread id');

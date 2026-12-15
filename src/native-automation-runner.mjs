@@ -39,7 +39,7 @@ export function createNativeAutomationRunner({ getService, admit, observe, selec
     const expiry = AbortSignal.timeout(timeoutSeconds ? Math.max(1000, Number(timeoutSeconds) * 1000) : timeoutMs);
     const executionSignal = callerSignal ? AbortSignal.any([callerSignal, expiry]) : expiry;
     const oauth = currentOAuth();
-    const pause = oauth?.service.runtime.identity.runtimeName === 'harness' ? new AbortController() : null;
+    const pause = ['harness', 'ksxc'].includes(oauth?.service.runtime.identity.runtimeName) ? new AbortController() : null;
     const signal = pause ? AbortSignal.any([executionSignal, pause.signal]) : executionSignal;
     signal.throwIfAborted();
     const existing = reuseSession && await controller.projections({ sessionId }, signal);

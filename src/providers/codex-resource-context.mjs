@@ -152,7 +152,12 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
             : `Codex 请求了未绑定的工具：${name}`;
           throw Object.assign(new Error(message), { code: 'BOUND_TOOL_NOT_FOUND' });
         }
-        if (runtime === 'ksxc' && binding.tool._source === 'mcp' && binding.tool.annotations?.readOnlyHint !== true) {
+        // Only the Host's declared OAuth wrapper can promise that "list" is discovery.
+        // Never let a business tool bypass KSXC approval by passing operation=list.
+        const mcpRef = binding.tool._resourceId;
+        const discovery = args?.operation === 'list' &&
+          resourceAdapter.oauth?.bindings.has(typeof mcpRef === 'string' ? mcpRef : mcpRef?.resourceId);
+        if (runtime === 'ksxc' && binding.tool._source === 'mcp' && !discovery && binding.tool.annotations?.readOnlyHint !== true) {
           signal?.throwIfAborted();
           const decision = await authorizeTool?.({ toolName: name, callId,
             reason: '执行已绑定的 KSXC 业务工具', arguments: args || {}, signal });

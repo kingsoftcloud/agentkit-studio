@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ManagedOAuth,MCP_AUTHORIZATION,currentOAuth} from '../../src/oauth-harness/managed.mjs';
 
-for (const profile of ['dsh-native', 'harness']) test(`${profile} recovery returns the saved result for an immediate exact retry without executing it`, async()=>{
+for (const profile of ['dsh-native', 'harness', 'ksxc']) test(`${profile} recovery returns the saved result for an immediate exact retry without executing it`, async()=>{
  const directory=mkdtempSync(join(tmpdir(),'managed-oauth-test-'));
  const runtime={identity:{runtimeName:profile},declaration:{resources:{mcp_servers:[{id:'cloud',auth_mode:'oauth'}]}}};
  const oauth=new ManagedOAuth({runtime,env:{},directory,adapters:{},ctx:{get:()=>({resolveAgent:async()=>({})})}});
@@ -23,7 +23,7 @@ for (const profile of ['dsh-native', 'harness']) test(`${profile} recovery retur
  } finally {oauth.close();rmSync(directory,{recursive:true,force:true});}
 });
 
-for (const profile of ['harness', 'dsh-native']) test(`${profile} recovery retains the completed receipt across rediscovery`, async()=>{
+for (const profile of ['harness', 'dsh-native', 'ksxc']) test(`${profile} recovery retains the completed receipt across rediscovery`, async()=>{
  const directory=mkdtempSync(join(tmpdir(),'harness-oauth-cold-'));
  const runtime={identity:{runtimeName:profile},declaration:{resources:{mcp_servers:[{id:'cloud',auth_mode:'oauth'}]}}};
  const input={runId:'original-run',sessionId:'session',requestId:'request',platformSession:{sessionId:'session'},
@@ -44,7 +44,14 @@ for (const profile of ['harness', 'dsh-native']) test(`${profile} recovery retai
   await oauth.journal.execute('task:original-call',{binding:'cloud',args},options.adapters.callMcpTool);
   oauth.close();oauth=new ManagedOAuth(options);
   oauth.initializeAuthority=async()=>{};
-  oauth.client.call=async(operation)=>{
+  let renewed=0;
+  oauth.client.call=async(operation,payload)=>{
+   if(operation==='RenewKsxcMcpCaller') {
+    assert.equal(profile,'ksxc');
+    assert.deepEqual(payload,{task_id:'task',task_permit:'test',wait_id:'wait'});
+    renewed++;
+    return {resource_permit:'fresh'};
+   }
    if(operation==='AdmitMcpToolCall')return saved.broker;
    if(operation==='RuntimeMcpOAuthIO')return {status:'ready'};
    if(['GetMcpAuthorizationWait','EnsureMcpAuthorization'].includes(operation))return saved.wait;
@@ -59,7 +66,27 @@ for (const profile of ['harness', 'dsh-native']) test(`${profile} recovery retai
    assert.equal(effects,1);
    // The one recovered operation is consumed once, not a permanent args cache.
    await oauth.call('cloud',args,{invocation:{callId:'intentional-new-call'}});
-  },()=>{},{});
+  },()=>{},{},undefined,({headers},invoke)=>{
+    assert.equal(headers['x-agentengine-resource-permit'],'fresh');
+    return invoke();
+  });
+  assert.equal(renewed,profile==='ksxc'?1:0);
   assert.equal(effects,2);assert.equal(listings,1);assert.equal(oauth.listPending().length,0);
+ } finally {oauth.close();rmSync(directory,{recursive:true,force:true});}
+});
+
+test('KSXC cancels a stale waiting journal without renewing the caller or starting a new turn', async () => {
+ const directory=mkdtempSync(join(tmpdir(),'ksxc-oauth-cancel-'));
+ const runtime={identity:{runtimeName:'ksxc'},declaration:{resources:{mcp_servers:[]}}};
+ const oauth=new ManagedOAuth({runtime,env:{},directory,adapters:{},ctx:{}});
+ try {
+  const saved={input:{runId:'original'},phase:'waiting',wait:{wait_id:'w'}};
+  oauth.save(saved);
+  oauth.client.call=async operation=>{
+   assert.equal(operation,'GetMcpAuthorizationWait');
+   return {wait_id:'w',status:'cancelled'};
+  };
+  await oauth.recoverRequest('invalid', saved);
+  assert.equal(oauth.listPending().length,0);
  } finally {oauth.close();rmSync(directory,{recursive:true,force:true});}
 });

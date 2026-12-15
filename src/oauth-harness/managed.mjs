@@ -57,7 +57,14 @@ export class ManagedOAuth {
   isWaiting(runId) {
     return [...sessionContexts.values()].some(context => context.service === this && context.input.runId === runId && context.phase === 'waiting');
   }
-  async run(input, invoke, publish, headers, signal) {
+  async ksxcHeaders(job) {
+    if (this.runtime.identity.runtimeName !== 'ksxc') return {};
+    const { resource_permit } = await this.client.call('RenewKsxcMcpCaller', {
+      task_id: job.admission.claims.task_id, task_permit: job.admission.permit, wait_id: job.wait.wait_id,
+    });
+    return { 'x-agentengine-resource-permit': resource_permit };
+  }
+  async run(input, invoke, publish, headers, signal, withResourceContext) {
     const admission = input[MCP_AUTHORIZATION];
     if (!admission) return invoke();
     const stored=this.journal.db.prepare('SELECT value FROM managed_oauth_runs WHERE id=?').get(input.runId);
@@ -76,7 +83,12 @@ export class ManagedOAuth {
       while(true) {
         signal?.throwIfAborted();
         try {
-          const result=await invoke(); context.phase='completed';
+          const result = context.resumeHeaders
+            ? await withResourceContext({ headers: context.resumeHeaders, signal,
+              subjectDigest: input.permitSubjectDigest ?? input.principalDigest,
+              storageSubjectDigest: input.principalDigest, agentKeyCaller: input.agentKeyCaller }, invoke)
+            : await invoke();
+          context.phase='completed';
           if(context.wait) this.save(context);
           return result;
         } catch(error) {
@@ -94,11 +106,11 @@ export class ManagedOAuth {
     finally { this.running.delete(input.runId); if (sessionContexts.get(input.sessionId)===context) sessionContexts.delete(input.sessionId); }
   }
   async continuePending(context) {
-    const result=await this.executePending(context);
+    const result=await this.executePending(context, true);
     context.continuation={native:context.native,result,callId:context.call.callId};
     // Retain the interrupted operation's receipt across directory discovery.
     // Consume it only when the continuation retries that exact operation.
-    if (['dsh-native', 'harness'].includes(this.runtime.identity.runtimeName))
+    if (['dsh-native', 'harness', 'ksxc'].includes(this.runtime.identity.runtimeName))
       context.recoveredCall = {binding:context.binding,args:context.call.args,result};
     context.phase='continuing'; this.save(context);
   }
@@ -197,7 +209,7 @@ export class ManagedOAuth {
     context.publish?.(name,frame);
   }
   publicWait(context) { return {...context.wait,run_id:context.input.requestId}; }
-  async executePending(context) {
+  async executePending(context, continuing = false) {
     const taskId=context.admission.claims.task_id;
     while(true) {
       context.signal?.throwIfAborted();
@@ -218,6 +230,9 @@ export class ManagedOAuth {
         await this.publish(context,'mcp.authorization.updated');
       }
       if(['credential_ready','resumed'].includes(wait.status)) {
+        if (continuing && this.runtime.identity.runtimeName === 'ksxc') {
+          context.resumeHeaders = await this.ksxcHeaders(context);
+        }
         const credential=await this.client.call('ResolveMcpCredential',{wait_id:wait.wait_id});
         context.signal?.throwIfAborted();
         const binding={resourceId:'oauth:'+taskId+':'+context.binding,endpointUrl:credential.resource,transport:'http',
@@ -234,23 +249,39 @@ export class ManagedOAuth {
       await new Promise(resolve=>setTimeout(resolve,500));
     }
   }
+  async recoverRequest(origin, job) {
+    const {input} = job;
+    if (this.runtime.identity.runtimeName === 'ksxc') {
+      // Cancellation and expiration can happen while there is no Host.
+      const wait = await this.client.call('GetMcpAuthorizationWait', {wait_id: job.wait.wait_id});
+      if (['cancelled', 'failed', 'expired'].includes(wait.status)) {
+        this.save({...job, wait, phase:wait.status});
+        return;
+      }
+    }
+    const extra = await this.ksxcHeaders(job);
+    const response = await fetch(origin+'/agentengine/api/v1/RunAgent', {
+      method:'POST', headers:{...job.headers, ...extra,
+        authorization:'Bearer '+this.env.AGENTKIT_RUNTIME_TOKEN, 'content-type':'application/json',
+        'x-agentengine-target-version-id':this.runtime.identity.versionId,
+        'x-agentengine-manifest-sha256':this.runtime.identity.manifestSha256},
+      body:JSON.stringify({
+        AgentId:this.runtime.identity.agentId, SessionId:input.platformSession.sessionId, InvocationId:input.requestId,
+        ResponsesInput:input.input, Stream:true, ApiFormat:'responses', Model:input.model,
+        ...(input.metadata?{Metadata:Object.fromEntries(Object.entries(input.metadata).filter(([key])=>key!=='agentkit'))}:{}),
+        McpAuthorizationPermit:job.admission.permit,
+      }),
+    });
+    if (!response.ok) throw Object.assign(new Error('MCP_RECOVERY_REQUEST_FAILED'), {status:response.status});
+    for await (const _ of response.body) {}
+  }
   startRecovery(origin) {
     const launch=async () => {
       for(const job of this.listPending()) {
         if(this.running?.has(job.input.runId) || this.recovering?.has(job.input.runId)) continue;
         this.recovering ||= new Set(); this.recovering.add(job.input.runId);
         const input=job.input;
-        void fetch(origin+'/agentengine/api/v1/RunAgent',{method:'POST',headers:{...job.headers,
-          authorization:'Bearer '+this.env.AGENTKIT_RUNTIME_TOKEN,'content-type':'application/json',
-          'x-agentengine-target-version-id':this.runtime.identity.versionId,
-          'x-agentengine-manifest-sha256':this.runtime.identity.manifestSha256},body:JSON.stringify({
-            AgentId:this.runtime.identity.agentId,SessionId:input.platformSession.sessionId,InvocationId:input.requestId,
-            ResponsesInput:input.input,Stream:true,ApiFormat:'responses',Model:input.model,...(input.metadata?{Metadata:Object.fromEntries(Object.entries(input.metadata).filter(([key])=>key!=='agentkit'))}:{}),
-            McpAuthorizationPermit:job.admission.permit,
-          })}).then(async response=>{
-            if (!response.ok) throw Object.assign(new Error('MCP_RECOVERY_REQUEST_FAILED'), {status:response.status});
-            for await (const _ of response.body) {}
-          }).catch(error=>console.warn('[agentkit-studio] OAuth recovery request failed',
+        void this.recoverRequest(origin, job).catch(error=>console.warn('[agentkit-studio] OAuth recovery request failed',
             JSON.stringify({runId:input.runId,status:error.status || null}))).finally(()=>this.recovering.delete(input.runId));
       }
     };
