@@ -503,7 +503,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
             || (currentIntent ? (completedBuild?.intentId === currentIntent.guided.id ? completedBuild.id : undefined) : reviewedBuildId) }),
           h(DeliveryPage, { focus: localDelivery, embedded: true, mode: 'delivery', onBuildCompleted, onBuildRetry, onViewDeployment }));
         body = oneClick ? h('div', { className: 'ak-workbench-subview' },
-          h(PublicationPanel, { key: localId, agentId: localId, revision, startedId: publicationId, onPublish: prepareDelivery, publishDisabled, versionChanged: versionChanged || localState === 'changed',
+          h(PublicationPanel, { key: localId, agentId: localId, startedId: publicationId,
             onComplete: id => {
               if (refreshedPublication.current === id) return;
               refreshedPublication.current = id;

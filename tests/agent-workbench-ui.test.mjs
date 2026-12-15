@@ -128,6 +128,22 @@ test('an available native DSH cloud target opens its own remote session view', a
     deployments: [{ ...targetA, deploymentType: 'ManagedRuntime' }] }), undefined);
 });
 
+test('the local publication tab offers a single publish action that opens draft review', async () => {
+  const ui = harness(local, async () => ({ localAgent: local, deployments: [], cloudStatus: 'not-linked' }),
+    { initialTab: 'delivery' }, { preparePublication() {}, publishAgent() {}, agentPublications: async () => ({ items: [], total: 0 }) });
+  await ui.settle();
+  const nodes = ui.nodes();
+  assert.ok(nodes.some(node => node.props['aria-label'] === '发布阶段'));
+  const publish = nodes.filter(node => node.type === 'button' && node.children.includes('发布至云端'));
+  assert.equal(publish.length, 1);
+  assert.ok(!publish[0].props.disabled);
+  publish[0].props.onClick();
+  await ui.settle();
+  const review = ui.nodes().find(node => node.type?.name === 'PublishConfirm');
+  assert.equal(review.props.agentId, localId);
+  assert.equal(review.props.revision, local.metadata.revision);
+});
+
 test('workbench binds publication of a restored draft to its verified remote ID without a local receipt', async () => {
   const cloudAgent = { ...cloud(targetA), managedRuntime: true };
   const restoreSource = { kind: 'cloud-declaration', cloudAgentId: targetA.cloudAgentId, cloudVersionId: 'v-observed' };
