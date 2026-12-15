@@ -128,8 +128,9 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                 name: payload?.name,
                 description: payload?.spec?.description,
             });
-            await (await deploymentClientPromise).checkDeploymentPermission('update', agentId, { signal });
-            await serverClient.action('UpdateAgent', update, { signal });
+            const configuration = await (await configurationPromise).resolve();
+            await (await deploymentClientPromise).checkDeploymentPermission('update', agentId, { signal, configuration });
+            await serverClient.action('UpdateAgent', update, { signal }, configuration);
             workbench.invalidate();
             try {
                 return { ok: true, value: await serverClient.getAgent(agentId, { signal }) };

@@ -840,8 +840,15 @@ test('QueryMemorySdk accepts the native response shape without a Code field', as
 test('only the exact signed KOP deployment DryRun receipt authorizes the requested action and target', async () => {
   const seen = [];
   let reply = () => Response.json({ Error: { Code: 'DryRunOperation' }, RequestId: 'read-only-check' }, { status: 412 });
+  const data = { RoleName: 'KsyunAgentEngineDefaultRole', HasPermission: true };
+  const role = (Code = 0, fields = {}) => Response.json({ Action: 'CheckIamRole', Code, Data: { ...data, ...fields } });
+  let readRole = () => role();
+  let resolutions = 0;
   const client = createAgentEngineDeploymentClient({
-    ...endpointOptions, configuration: configuration({ cloudAccessKey: 'AKTEST', cloudSecretKey: 'SKTEST', cloudRegion: 'pre-online' }),
+    ...endpointOptions, configuration: { async resolve() {
+      resolutions++;
+      return { values: { cloudAccessKey: 'AKTEST', cloudSecretKey: 'SKTEST', cloudRegion: 'pre-online' } };
+    } },
     fetchImpl: async (url, init) => {
       const action = url.searchParams.get('Action');
       if (url.hostname === 'iam.api.ksyun.com') {
@@ -849,6 +856,14 @@ test('only the exact signed KOP deployment DryRun receipt authorizes the request
         return Response.json(identityAction === 'ListAccessKeys'
           ? { ListAccessKeyResult: { AccessKeyMetadata: { member: [{ AccessKeyId: 'AKTEST', UserName: 'operator', Status: 'Active' }] } } }
           : { GetUserResult: { User: { UserName: 'operator', UserId: 'test-user', Krn: 'krn:ksc:iam::123456789:user/operator' } } });
+      }
+      if (action === 'CheckIamRole') {
+        assert.equal(url.searchParams.has('DryRun'), false);
+        assert.match(init.headers.Authorization, /AWS4-HMAC-SHA256/);
+        assert.equal(init.headers['X-Ksc-Account-Id'], '123456789');
+        assert.equal(JSON.parse(init.body).Region, 'cn-beijing-6');
+        seen.push([action]);
+        return readRole();
       }
       assert.equal(url.searchParams.get('DryRun'), 'true');
       const body = JSON.parse(init.body);
@@ -862,7 +877,24 @@ test('only the exact signed KOP deployment DryRun receipt authorizes the request
   for (const [op, id] of [['create', undefined], ['update', 'ar-test'], ['rollback', 'ar-test']]) {
     assert.equal((await client.checkDeploymentPermission(op, id)).requestId, 'read-only-check');
   }
-  assert.deepEqual(seen, [['CreateAgentProduct', undefined], ['UpdateAgent', 'ar-test'], ['RollbackVersion', 'ar-test']]);
+  assert.equal(resolutions, 3, 'the action and account role use the same resolved configuration');
+  assert.deepEqual(seen, [['CreateAgentProduct', undefined], ['CheckIamRole'],
+    ['UpdateAgent', 'ar-test'], ['CheckIamRole'], ['RollbackVersion', 'ar-test'], ['CheckIamRole']]);
+  for (const [request, expected] of [
+    [() => role(403, { HasPermission: false }), 'DEPLOYMENT_IAM_ROLE_MISSING'],
+    [() => role(403, { HasPermission: false, IamError: { Error: { Code: 'NoSuchEntity.Role', Message: 'private' } } }), 'DEPLOYMENT_IAM_ROLE_MISSING'],
+    [() => Response.json({ Error: { Code: 'AccessDenied' } }, { status: 403 }), 'DEPLOYMENT_IAM_ROLE_CHECK_DENIED'],
+    [() => Response.json({ Error: { Code: 'ExpiredToken' } }, { status: 403 }), 'CLOUD_CREDENTIALS_INVALID'],
+    [() => role(403, { HasPermission: false, IamError: { Error: { Code: 'ServiceUnavailable' } } })],
+    [() => role(500, { HasPermission: false })], [() => role(0, { RoleName: 'AnotherRole' })],
+    [() => role(0, { HasPermission: 'true' })], [() => Response.json({ Action: 'GetAgent', Code: 0, Data: data })],
+    [() => new Response('private')], [() => { throw Error('private'); }],
+  ]) {
+    readRole = request;
+    await assert.rejects(client.checkDeploymentPermission('create'), error =>
+      error.code === (expected || 'DEPLOYMENT_IAM_ROLE_UNVERIFIED') && !error.message.includes('private'));
+  }
+  const beforeDenial = seen.length;
   for (const [status, code, expected] of [
     [403, 'AccessDenied', 'DEPLOYMENT_PERMISSION_DENIED'], [403, 'SignatureDoesNotMatch', 'CLOUD_CREDENTIALS_INVALID'],
     [403, 'InnerAccountCanOnlyAccessThroughIntranet', 'DEPLOYMENT_PERMISSION_UNVERIFIED'],
@@ -873,6 +905,8 @@ test('only the exact signed KOP deployment DryRun receipt authorizes the request
   }
   reply = () => new Response('<ErrorResponse><Error><Code>AccessDenied</Code></Error></ErrorResponse>', { status: 403 });
   await assert.rejects(client.checkDeploymentPermission('rollback', 'ar-test'), { code: 'DEPLOYMENT_PERMISSION_DENIED' });
+  assert.ok(seen.slice(beforeDenial).every(([name]) => name !== 'CheckIamRole'));
+  await assert.rejects(createAgentEngineClient({}).action('CheckIamRole'), { code: 'ACTION_NOT_ALLOWED' });
   assert.throws(() => client.checkDeploymentPermission('delete', 'ar-test'), { code: 'INVALID_DEPLOYMENT_PERMISSION_TARGET' });
   assert.throws(() => client.checkDeploymentPermission('update'), { code: 'INVALID_DEPLOYMENT_PERMISSION_TARGET' });
   const custom = createAgentEngineDeploymentClient({ configuration: configuration({ cloudServerUrl: 'https://example.com' }),

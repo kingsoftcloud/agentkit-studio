@@ -1,4 +1,4 @@
-import { createDeploymentPermissionCheck, deploymentGatewayError, deploymentPermissionMessages } from './deployment-permission.mjs';
+import { createDeploymentPermissionCheck, deploymentGatewayError, deploymentPermissionMessages, deploymentRoleError } from './deployment-permission.mjs';
 import { buildCloudHeaders, resolveTrafficSource, STUDIO_SOURCE_HEADERS } from './cloud-headers.mjs';
 import { hostFetch } from './http-fetch.mjs';
 /** Node client for the existing AgentEngine public Action API. */
@@ -236,7 +236,7 @@ export function createAicpResourceClient({ origin, trafficSource = 'agentkit', .
  */
 export function createAgentEngineDeploymentClient(options) {
   const { action, inspectIdentity, checkDeploymentPermission } = createClient(options, new Set([
-    'CreateAgentProduct', 'UploadCode', 'GetPresignedUrl', 'GetAgent', 'ListVersions', 'UpdateAgent', 'RollbackVersion',
+    'CheckIamRole', 'CreateAgentProduct', 'UploadCode', 'GetPresignedUrl', 'GetAgent', 'ListVersions', 'UpdateAgent', 'RollbackVersion',
     'ListInstances', 'GetAgentLogs', 'DeleteAgent', 'GetClientBootstrapConfig', 'ListAgents',
     'ListAgentSchedules', 'GetAgentSchedule', 'ListAgentScheduleOccurrences',
     'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule',
@@ -462,7 +462,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       const url = new URL(kop ? `/?Action=${name}&Version=${apiVersion}` : `/agentengine/api/v1/${name}`, requestBase);
       if (kop) {
         if (!values.cloudAccessKey || !values.cloudSecretKey) throw new AgentEngineError('CLOUD_CREDENTIALS_MISSING', '请在「云端凭证」中配置 AK/SK');
-        if (supportsDeploymentIdentity && ['CreateAgentProduct', 'UpdateAgent', 'RollbackVersion', 'DeleteAgent', 'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule'].includes(name)) {
+        if (supportsDeploymentIdentity && ['CheckIamRole', 'CreateAgentProduct', 'UpdateAgent', 'RollbackVersion', 'DeleteAgent', 'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule'].includes(name)) {
           const identity = await resolveDeploymentIdentity(values, { signal });
           if ((name === 'CreateAgentProduct' || name.includes('Schedule')) && identity.kind !== 'subaccount') {
             throw new AgentEngineError('CLOUD_SUBACCOUNT_REQUIRED', '云端创建需要已核验的子账号 AK/SK；不会使用主账号创建资源');
@@ -501,7 +501,10 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         response = await fetchImpl(url, { method: 'POST', headers, body, redirect: 'error', signal: deadline.signal });
         responseText = await response.text();
       } catch {
-        if (permissionCheck && !signal?.aborted) throw new AgentEngineError('DEPLOYMENT_PERMISSION_UNVERIFIED', deploymentPermissionMessages.DEPLOYMENT_PERMISSION_UNVERIFIED, { action: name, requestId });
+        if ((permissionCheck || name === 'CheckIamRole') && !signal?.aborted) {
+          const code = permissionCheck ? 'DEPLOYMENT_PERMISSION_UNVERIFIED' : 'DEPLOYMENT_IAM_ROLE_UNVERIFIED';
+          throw new AgentEngineError(code, deploymentPermissionMessages[code], { action: name, requestId });
+        }
         throw new AgentEngineError(signal?.aborted ? 'REQUEST_CANCELLED' : 'SERVER_UNAVAILABLE',
           signal?.aborted ? '请求已取消' : 'Server 请求未完成，请检查连接；写请求不会自动重试', { action: name, requestId });
       } finally {
@@ -532,6 +535,11 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       const responseRequestId = String(envelope?.RequestId || envelope?.ResponseMetadata?.RequestId || response.headers.get('x-request-id') || requestId);
       const gatewayCode = envelope?.Error?.Code || envelope?.ResponseMetadata?.Error?.Code || (!envelope && responseText.match(/<Code>([A-Za-z0-9.]+)<\/Code>/)?.[1]);
       const info = { status: response.status, action: name, requestId: responseRequestId };
+      if (name === 'CheckIamRole') {
+        const failure = deploymentRoleError(response.status, envelope, gatewayCode);
+        if (failure) throw new AgentEngineError(failure, deploymentPermissionMessages[failure], info);
+        return { requestId: responseRequestId };
+      }
       if (kop && ['ListAgents', 'GetAgent', 'ListAgentSchedules'].includes(name)) {
         const failure = deploymentGatewayError(gatewayCode, response.status);
         if (failure === 'DEPLOYMENT_PERMISSION_DENIED') throw new AgentEngineError('CLOUD_ACCESS_DENIED', '当前账号没有查看此云端资源的权限', info);
@@ -893,7 +901,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
   }
   return {
     getObservabilityOverview, listAgentRuntimeStats, action, skillAction, streamAction, bindMemoryWriter,
-    ...(supportsDeploymentIdentity ? { inspectIdentity, checkDeploymentPermission: createDeploymentPermissionCheck(performAction, AgentEngineError) } : {}),
+    ...(supportsDeploymentIdentity ? { inspectIdentity, checkDeploymentPermission: createDeploymentPermissionCheck(performAction, AgentEngineError, configuration) } : {}),
     listAgents, getAgent, listResource, listCatalogResources,
   };
 }

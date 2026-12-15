@@ -1,19 +1,48 @@
 /** The gateway evaluates the signed Action and resource without dispatching a write. */
 const actions = new Map([['create', 'CreateAgentProduct'], ['update', 'UpdateAgent'], ['rollback', 'RollbackVersion']]);
+const defaultRole = 'KsyunAgentEngineDefaultRole';
 export const deploymentPermissionMessages = Object.freeze(Object.assign(Object.create(null), {
   DEPLOYMENT_PERMISSION_DENIED: '当前账号没有执行这项云端部署操作的权限。请联系管理员授权后重新检查。',
   DEPLOYMENT_PERMISSION_UNVERIFIED: '暂时无法核验云端部署权限，请检查云端连接后重试。',
+  DEPLOYMENT_IAM_ROLE_MISSING: `当前账号缺少云端部署所需的 IAM 角色 ${defaultRole}。请联系管理员完成角色授权后重新检查。`,
+  DEPLOYMENT_IAM_ROLE_CHECK_DENIED: '当前账号无权查询部署所需的 IAM 角色。请联系管理员授予 CheckIamRole 权限后重新检查。',
+  DEPLOYMENT_IAM_ROLE_UNVERIFIED: '暂时无法校验云端部署所需的 IAM 角色，已停止部署。请稍后重新检查。',
   CLOUD_CREDENTIALS_INVALID: '云端凭证无效或已过期，请在设置中更新 AK/SK 后重新检查。',
 }));
-export function createDeploymentPermissionCheck(perform, ErrorType) {
+
+// KOP authorizes the operator. Server checks the owning account's service role.
+export function createDeploymentPermissionCheck(perform, ErrorType, source) {
+  async function check(name, agentId, signal, configuration) {
+    const fixed = configuration ?? await source.resolve();
+    const receipt = await perform(name, agentId ? { AgentId: agentId } : {}, { signal }, fixed, true);
+    await perform('CheckIamRole', {}, { signal }, fixed);
+    return receipt;
+  }
   return (operation, agentId, { signal, configuration } = {}) => {
     const name = actions.get(operation);
     if (!name || (operation === 'create' ? agentId != null : typeof agentId !== 'string' || !/^ar-[A-Za-z0-9-]+$/.test(agentId))) {
       throw new ErrorType('INVALID_DEPLOYMENT_PERMISSION_TARGET', '请选择有效的部署操作和云端目标');
     }
-    return perform(name, agentId ? { AgentId: agentId } : {}, { signal }, configuration, true);
+    return check(name, agentId, signal, configuration);
   };
 }
+
+export function deploymentRoleError(status, envelope, gatewayCode) {
+  const failure = deploymentGatewayError(gatewayCode, status);
+  if (failure === 'DEPLOYMENT_PERMISSION_DENIED') return 'DEPLOYMENT_IAM_ROLE_CHECK_DENIED';
+  if (failure) return failure;
+  const data = envelope?.Data;
+  const unknown = 'DEPLOYMENT_IAM_ROLE_UNVERIFIED';
+  if (status !== 200 || gatewayCode || envelope?.Error || envelope?.ResponseMetadata?.Error ||
+      envelope?.Action !== 'CheckIamRole' || data?.RoleName !== defaultRole) return unknown;
+  if (envelope.Code === 0 && data.HasPermission === true && !data.IamError) return null;
+  // Server can also wrap upstream IAM failures in Code=403. Only a definitive
+  // negative lookup should instruct the user to grant a missing role.
+  if (envelope.Code === 403 && data.HasPermission === false &&
+      (!data.IamError || data.IamError.Error?.Code === 'NoSuchEntity.Role')) return 'DEPLOYMENT_IAM_ROLE_MISSING';
+  return unknown;
+}
+
 export function deploymentGatewayError(code, status) {
   if (status === 403 && code === 'AccessDenied') return 'DEPLOYMENT_PERMISSION_DENIED';
   if ([401, 403].includes(status) && ['InvalidClientTokenId', 'ExpiredToken', 'SignatureDoesNotMatch', 'MissingAuthenticationToken'].includes(code)) return 'CLOUD_CREDENTIALS_INVALID';
