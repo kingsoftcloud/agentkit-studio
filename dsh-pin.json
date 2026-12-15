@@ -8,7 +8,7 @@
   "hostContract": 1,
   "nodeRange": "^24.22.3 || >=26.13.1",
   "patchDirectory": "patches/dsh-v0.3.0-rc.2",
-  "patchedTree": "25c4484b6cef05381cfae40a878742f616cc8af3",
-  "patchedSourceSha256": "74e662c630086acdec321327452b1652552cee4fb11a55b4d5c6810989901826",
+  "patchedTree": "d218ffd92698ddc51eb50138382066a62a0e3a4f",
+  "patchedSourceSha256": "b482bbab5ed94a876fc7df85c6cc3f4a3c71288d6ce1f6279defb438d161f7f7",
   "maintenanceSource": "patches/dsh-v0.3.0-rc.2/source.json"
 }

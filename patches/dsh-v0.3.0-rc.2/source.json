@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "exportFormat": 1,
   "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
-  "headCommit": "2368c1af863d66a2a14ea064455f605eb6818156",
+  "headCommit": "d8f497671ccd7b60fe3ec63cdf62597cf2dd45ae",
   "branchRef": "refs/heads/codex/studio-dsh-v0.3.0-rc.2",
-  "tree": "25c4484b6cef05381cfae40a878742f616cc8af3",
-  "sourceSha256": "74e662c630086acdec321327452b1652552cee4fb11a55b4d5c6810989901826",
+  "tree": "d218ffd92698ddc51eb50138382066a62a0e3a4f",
+  "sourceSha256": "b482bbab5ed94a876fc7df85c6cc3f4a3c71288d6ce1f6279defb438d161f7f7",
   "bundle": {
     "file": "../../host-source/dsh-v0.3.0-rc.2/maintenance.bundle",
-    "sha256": "00871f927e5011b083e4e804d288a2714bbbcd5360476c54574b93d51d5375e9"
+    "sha256": "9d233f6e0f3ad1a14a071857061f54246b4761e5ab0f7ebe9f9f96cd1c7456e8"
   },
   "commits": [
     {
@@ -316,6 +316,12 @@
       "file": "110-desktop-update-provider-range-policy.patch",
       "commit": "2368c1af863d66a2a14ea064455f605eb6818156",
       "sha256": "f612ff0171ed29b2e67013efcf15a1bc612321753ee6498d70ea008552992a74"
+    },
+    {
+      "id": "111",
+      "file": "111-composer-modal-focus.patch",
+      "commit": "d8f497671ccd7b60fe3ec63cdf62597cf2dd45ae",
+      "sha256": "55303f2e1fc215cf9be1b7f230a7127adc8c05ae4282b5122898c5119c3a84f9"
     }
   ]
 }

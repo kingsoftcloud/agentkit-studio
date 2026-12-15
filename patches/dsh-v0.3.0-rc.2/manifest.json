@@ -3231,12 +3231,47 @@
       },
       "sequence": 51,
       "sha256": "f612ff0171ed29b2e67013efcf15a1bc612321753ee6498d70ea008552992a74"
+    },
+    {
+      "id": "111",
+      "file": "111-composer-modal-focus.patch",
+      "category": "general-fix",
+      "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
+      "dependsOn": [],
+      "affectedFiles": [
+        "packages/client/ui-conversation/src/client/skeleton/InputBar.tsx",
+        "packages/client/ui-conversation/tests/input-bar.client.spec.tsx"
+      ],
+      "affectedPackages": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ],
+      "contracts": [
+        "A conversation becoming editable or switching sessions keeps keyboard focus in an open dialog. A desktop composer outside a dialog still restores focus normally when no dialog is open."
+      ],
+      "risk": "medium",
+      "maintainerRole": "Studio Desktop maintainers",
+      "upstreamStatus": {
+        "state": "not-submitted",
+        "evidence": "InputBar automatically focuses the desktop draft editor when it becomes editable, including behind an open dialog."
+      },
+      "removeWhen": "The upstream desktop composer respects active dialogs on editor mount, session switch and unlock.",
+      "verification": {
+        "hostTests": [
+          "packages/client/ui-conversation/tests/input-bar.client.spec.tsx"
+        ],
+        "integrations": [
+          "source",
+          "dsh-web"
+        ]
+      },
+      "sequence": 52,
+      "sha256": "55303f2e1fc215cf9be1b7f230a7127adc8c05ae4282b5122898c5119c3a84f9"
     }
   ],
-  "patchedTree": "25c4484b6cef05381cfae40a878742f616cc8af3",
-  "patchedSourceSha256": "74e662c630086acdec321327452b1652552cee4fb11a55b4d5c6810989901826",
+  "patchedTree": "d218ffd92698ddc51eb50138382066a62a0e3a4f",
+  "patchedSourceSha256": "b482bbab5ed94a876fc7df85c6cc3f4a3c71288d6ce1f6279defb438d161f7f7",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "dea7716d8c27f3cd75fb706d74400be5d201b8279cd2c7f7b3be3360f9f2f524"
+    "sha256": "5226c8c2279f686786ed709b87a3c644c5d72689b7b100071d66be2f344945a9"
   }
 }
