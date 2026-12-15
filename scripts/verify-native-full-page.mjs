@@ -10,7 +10,7 @@ import { appendFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { dshModelRoute } from '../src/agent-preset-admission.mjs';
 
@@ -43,8 +43,12 @@ process.env.DSH_HOME = join(root, 'dsh');
 process.env.AGENTKIT_HOME = join(root, 'agentkit');
 process.env.AGENTKIT_STUDIO_WORKSPACE = join(root, 'workspace');
 if (!process.env.AGENTKIT_ENGINE_COMMAND) {
+  // Invoke the installed CLI with this Node binary, including on Windows where
+  // the .bin launcher is a command script. Never import Harness internals.
+  const installedEngine = join(repository, 'node_modules/@kingsoftcloud/agentkit-harness-node');
+  const { bin } = JSON.parse(await readFile(join(installedEngine, 'package.json'), 'utf8'));
   process.env.AGENTKIT_ENGINE_COMMAND = process.execPath;
-  process.env.AGENTKIT_ENGINE_ARGS = JSON.stringify([fileURLToPath(import.meta.resolve('@kingsoftcloud/agentkit-harness-node/native/engine-server'))]);
+  process.env.AGENTKIT_ENGINE_ARGS = JSON.stringify([join(installedEngine, bin['agentkit-engine'])]);
 }
 const requests = [], gates = new Map();
 let stopping = false;
@@ -176,9 +180,9 @@ try {
   assert.equal(await item.locator('img, .ak-agent-avatar').count(), 0);
   await item.click();
   await page.locator('.studio-agent-trigger').filter({ hasText: record.metadata.name }).waitFor({ state: 'visible', timeout: 20000 });
-  await selector.getByText('本地', { exact: true }).waitFor({ state: 'visible' });
+  await selector.getByRole('img', { name: '本地智能体' }).waitFor({ state: 'visible' });
   assert.equal(await selector.locator('img, .ak-agent-avatar').count(), 0);
-  check('picker and selected local Agent use text and location only');
+  check('the picker has no avatar and the selection shows the local icon');
   const sessionId = await page.locator('.studio-agent-trigger').getAttribute('data-studio-session-id');
   assert.ok(sessionId); report.sessionId = sessionId;
   await running.ctx.sessionController.selectModel({ sessionId, provider: route, model: 'pinned', saveDefault: false });
@@ -268,7 +272,14 @@ try {
   check('full page reload restores one settled response without executing again');
   await page.getByTitle('当前会话绑定本地智能体', { exact: true }).waitFor({ state: 'visible' });
   check('the restored session header identifies the bound local Agent');
+  const row = page.locator(`[data-row-key="session:${sessionId}"]`);
+  await row.getByRole('img', { name: '本地智能体' }).waitFor({ state: 'visible', timeout: 7000 });
   await page.screenshot({ path: join(root, 'local-header.png') });
+  await row.hover();
+  await page.getByText('本地智能体', { exact: true }).waitFor({ state: 'visible', timeout: 7000 });
+  await page.screenshot({ path: join(root, 'sidebar-hover.png') });
+  await page.mouse.move(0, 0);
+  check('the sidebar icon and its hover card identify the restored local Agent');
   report.remotePaths = [...new Set(sockets.map(socket => socket.path))]; report.modelRequests = requests.length;
   report.physicalConnections = sockets.length;
   const messages = networkFrames.map(frame => ({ ...frame, body: JSON.parse(frame.body) }));

@@ -3,6 +3,36 @@ export default String.raw`
    revision and build presets and manages their lifecycle on the Agents page. */
 li[data-agent-preset-id^="agentkit-studio-agent-"] { display: none !important; }
 
+.ak-session-location {
+  display: block;
+  flex: none;
+  color: var(--dsw-alias-label-secondary, #707783);
+}
+.ak-session-location[data-studio-location="cloud"] {
+  color: var(--dsw-alias-state-info-primary, light-dark(#3566bd, #91b7ff));
+}
+.ak-session-location-detail, .ak-session-location-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.ak-session-location-detail { font-size: 12px; line-height: 20px; align-self: flex-start; }
+.ak-session-location-action {
+  height: 28px;
+  min-width: 28px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--dsw-alias-label-secondary, #707783);
+  font-size: 12px;
+  background-color: transparent;
+}
+button.ak-session-location-action { cursor: pointer; }
+button.ak-session-location-action:is(:hover, :focus-visible) {
+  background-color: var(--dsw-alias-interactive-bg-hover, #0000000a);
+}
+
 /* The welcome group shares a single column inside the current conversation pane. */
 [data-composer-seat]:has(.ak-welcome-mascot) {
   container: studio-welcome / inline-size;

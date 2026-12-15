@@ -6,6 +6,7 @@ import { createChannelsPage } from '../src/client/pages/channels.mjs';
 import { createCloudSessionPage } from '../src/client/pages/cloud-session.mjs';
 import { createDeliveryPages } from '../src/client/pages/delivery.mjs';
 import { createCloudSessionStatus } from '../src/client/dsh/cloud-status.mjs';
+import { installSessionLocations } from '../src/client/dsh/session-location.mjs';
 import { cloudTaskState, createAnswerDrafts } from '../src/client/dsh/cloud-task.mjs';
 import { createObservabilityPage } from '../src/client/pages/observability.mjs';
 import { createResourceDialog } from '../src/client/components/resource-dialog.mjs';
@@ -605,6 +606,33 @@ test('deployment polling skips hidden documents but keeps the first load immedia
   assert.equal(reads, 2, 'a visible tab resumes polling');
 });
 
+test('sidebar icons and hover text follow each session binding and omit ambiguous rows', () => {
+  const components = {};
+  installSessionLocations({ slots: {
+    inject: (_, mount) => mount(),
+    register: ({ name }, render) => { components[name] = render; },
+  } }, h);
+  const byId = {
+    local: { projectionValues: { agentPreset: 'agentkit-studio-agent-ar-local-0123456789abcdef-r2-build_123' } },
+    team: { projectionValues: { agentPreset: 'agentkit-studio-agent-team-role-0123456789abcdef01234567-r1' } },
+    cloud: { projectionValues: { agentPreset: 'agentkit-studio-agent-ar-20261214113952-5a0fdd4a-r1-deployment_1' } },
+    custom: { projectionValues: { agentPreset: 'default' } },
+    blank: { blank: true, projectionValues: { agentPreset: 'agentkit-studio-agent-ar-123-r2' } },
+  };
+  const render = (seat, sessionId) => components['sidebar.session.row.' + seat]({ sessionId, useSessions: select => select({ byId }) });
+  for (const [id, label] of [['local', '本地智能体'], ['team', '本地智能体'], ['cloud', '云端智能体']]) {
+    assert.equal(render('trailing', id).props['aria-label'], label);
+    assert.ok(render('hover', id).children.includes(label));
+  }
+  byId.local.projectionValues = byId.cloud.projectionValues;
+  assert.equal(render('trailing', 'local').props['aria-label'], '云端智能体');
+  delete byId.local.projectionValues;
+  for (const id of ['local', 'custom', 'blank', 'missing']) {
+    assert.equal(render('trailing', id), null);
+    assert.equal(render('hover', id), null);
+  }
+});
+
 test('local session header follows the bound preset without probing cloud resources', async () => {
   const runtime = createHookRuntime();
   let reads = 0, agentPreset;
@@ -618,7 +646,7 @@ test('local session header follows the bound preset without probing cloud resour
   for (const preset of ['agentkit-studio-agent-ar-local-0123456789abcdef-r2', 'agentkit-studio-agent-ar-local-0123456789abcdef-r2-build_123', 'default']) {
     agentPreset = preset;
     await runtime.settle(Component, props);
-    const label = walk(runtime.tree()).find(node => node.type === 'span' && node.children[0] === '本地');
+    const label = walk(runtime.tree()).find(node => node.type === 'svg' && node.props['aria-label'] === '本地智能体');
     assert.equal(Boolean(label), preset !== 'default');
   }
   assert.equal(reads, 0);
@@ -643,7 +671,8 @@ test('cloud execution receipt polling skips hidden documents but keeps the first
   await runtime.settle(CloudSessionStatus, props);
   const button = walk(runtime.tree()).find(node => node.type === 'button');
   assert.ok(button, 'managed runtime status opens from the session header');
-  assert.equal(button.children[0], '云端 · 托管');
+  assert.match(button.props['aria-label'], /云端智能体 · 托管.*查看执行凭据/);
+  assert.equal(button.children[0].props['data-studio-location'], 'cloud');
   button.props.onClick();
   await runtime.settle(CloudSessionStatus, props);
   assert.equal(reads, 1, 'opening the dialog reads the latest receipt immediately');

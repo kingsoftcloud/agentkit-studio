@@ -1,4 +1,5 @@
-import { agentFromSessionPreset, isLocalSessionPreset } from '../state/conversation-agent.mjs';
+import { agentFromSessionPreset } from '../state/conversation-agent.mjs';
+import { locationIcon, sessionLocation } from './session-location.mjs';
 import { BRAND as DEFAULT_BRAND, RUNTIME_LABELS as DEFAULT_RUNTIME_LABELS } from '../theme.mjs';
 import { selectSessionModel } from './session-entry.mjs';
 import { createRunFailureDetails } from '../components/run-failure-details.mjs';
@@ -181,8 +182,7 @@ export function createAgentSelector({
           title: started ? '会话已开始，Agent 已锁定' : runtime ? name + ' · ' + (RUNTIME_LABELS[runtime] || runtime) : name,
           onClick: () => { setSearch(''); setOpen(current => !current); },
         }, h('span', null, busy ? '正在绑定…' : name),
-        !started && !busy && isLocalSessionPreset(presetId)
-          ? h('span', { style: { flex: 'none', color: BRAND.inkMuted, fontSize: '11px' } }, '本地') : null,
+        !started && !busy ? locationIcon(h, sessionLocation(presetId)) : null,
         h(IconChevronDownOutlineRegular, { size: 12 })),
       },
         h('div', { style: { display: 'grid', padding: '6px 6px 10px' } }, h(Input, { autoFocus: true, type: 'search', value: search, placeholder: '搜索 Agent', 'aria-label': '搜索会话 Agent', onChange: event => setSearch(event.target.value), onKeyDown: event => { if (['Home', 'End'].includes(event.key)) event.stopPropagation(); } })),

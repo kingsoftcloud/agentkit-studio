@@ -1,4 +1,5 @@
 import { createTemplateCacheRow } from './template-cache-row.mjs';
+import { installSessionLocations } from './session-location.mjs';
 import { selectCloudPermissionPresentation } from './cloud-permission.mjs';
 import { codexToolDefinition } from './codex-tool.mjs';
 import { mountA2aObservation } from './a2a-observation.mjs';
@@ -180,6 +181,7 @@ export function mountStudio(ctx, app) {
     ));
   }
   if (studioPresets) {
+    installSessionLocations(ctx, h);
     // Leave the Host's own preset picker intact when Studio cannot bind an agent.
     // The session-scoped hero slot shares its confirmed selection with the heading.
     ctx.slots.inject('conversation.hero.agentPreset', () => ctx.slots.register(

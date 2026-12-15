@@ -1,4 +1,5 @@
-import { agentFromSessionPreset, cloudAgentIdFromSessionPreset, isLocalSessionPreset } from '../state/conversation-agent.mjs';
+import { locationIcon, sessionLocation } from './session-location.mjs';
+import { agentFromSessionPreset, cloudAgentIdFromSessionPreset } from '../state/conversation-agent.mjs';
 import { cloudTaskState, createAnswerDrafts, createCloudTask } from './cloud-task.mjs';
 import { BRAND } from '../theme.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
@@ -98,11 +99,14 @@ export function createCloudSessionStatus({
     const task = check?.task, state = cloudTaskState(task);
     const admitted = !cloudAgentId || !hostRemote.cloudChatReadiness || check?.ready === true;
     const showReceipt = open && admitted && (!task || expanded === key);
+    const cloudButton = (description, text, warning = false) => h('button', {
+      type: 'button', className: 'ak-session-location-action', title: description, 'aria-label': description,
+      'aria-haspopup': 'dialog', onClick: () => setOpen(true), style: warning ? { color: BRAND.signal } : undefined,
+    }, locationIcon(h, 'cloud', 17, true), text);
     const stateChip = check?.error
-      ? h('button', { type: 'button', style: buttonStyle(), title: check.error, onClick: () => setOpen(true) }, '云端不可用')
+      ? cloudButton('云端不可用 · ' + check.error, '云端不可用', true)
       : check?.pending ? h('span', { role: 'status' }, '正在检查云端执行权限')
-        : state ? h('button', { type: 'button', style: { ...buttonStyle('outline', 'sm'), ...(state.block ? { color: BRAND.signal } : {}) },
-          title: state.hint || '查看云端任务', onClick: () => setOpen(true) }, '云端 · ' + state.label) : null;
+        : state ? cloudButton('云端任务 · ' + state.label + (state.hint ? ' · ' + state.hint : ''), state.label, !!state.block) : null;
     const readinessError = check?.error ? h('div', null,
       h('p', { role: 'alert' }, check.error), h(FailureDetails, check.details || {}),
       h('button', { type: 'button', style: buttonStyle(), onClick: refresh }, '重新检查')) : null;
@@ -152,9 +156,8 @@ export function createCloudSessionStatus({
       const timer = setInterval(() => { if (!document?.hidden) void load(); }, 5000);
       return () => { controller.abort(); clearInterval(timer); };
     }, [showReceipt, agent, sessionId]);
-    if (isLocalSessionPreset(presetId)) {
-      return h('span', { title: '当前会话绑定本地智能体',
-        style: { ...buttonStyle(), fontSize: '11px', padding: '4px 8px', cursor: 'default' } }, '本地');
+    if (sessionLocation(presetId) === 'local') {
+      return h('span', { className: 'ak-session-location-action', title: '当前会话绑定本地智能体' }, locationIcon(h, 'local', 17));
     }
     const managedRuntime = agent?.source === 'agentengine-managed-runtime' || agent?.managedRuntime === true;
     // Keep the historical source-omitted shape compatible with older local
@@ -181,7 +184,9 @@ export function createCloudSessionStatus({
     }));
     const title = managedRuntime ? '托管 Runtime 与执行凭据' : '云端 Agent 与执行凭据';
     const detail = managedRuntime ? 'AgentEngine ManagedRuntime 会话绑定' : '云端冻结版本会话绑定';
-    return h(Fragment, null, stateChip || h('button', { type: 'button', onClick: () => setOpen(true), title: agent.metadata.id, style: { ...buttonStyle(), fontSize: '11px', padding: '4px 8px' } }, managedRuntime ? '云端 · 托管' : '云端 · ' + (deployment.environment === 'pre-online' ? '预发' : deployment.environment)),
+    const scope = managedRuntime ? '托管' : deployment.environment === 'pre-online' ? '预发' : deployment.environment;
+    const label = ['云端智能体', scope, agent.metadata.id, '查看执行凭据'].filter(Boolean).join(' · ');
+    return h(Fragment, null, stateChip || cloudButton(label, deployment.environment === 'pre-online' ? '预发' : null),
       open ? showDialog({ title: taskView ? '云端任务' : title,
         detail: taskView ? agent.metadata.name || agent.metadata.id : detail, onClose: () => setOpen(false), wide: !taskView },
         taskView || (check?.ready ? h('p', null, '云端会话已通过身份与可用性检查。') : null),
