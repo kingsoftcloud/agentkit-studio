@@ -103,7 +103,7 @@ export async function startFrozenBuildRuntime({ ctx, build, managedRuntime, mana
       const events = await readNativeRequestEvents(ctx.get('sessionController'), previous.sessionId, previous.occurrenceId, signal);
       if (events.at(-1)?.data?.reason?.kind !== 'completed') throw Object.assign(new Error('previous response did not complete'), { code: 'RESPONSES_PREVIOUS_NOT_COMPLETED', status: 409 });
     } catch (error) {
-      if (['CHANNEL_REQUEST_NOT_FOUND', 'CHANNEL_TURN_INCOMPLETE'].includes(error.code)) throw Object.assign(new Error('previous response unavailable'), { code: 'RESPONSES_PREVIOUS_NOT_FOUND', status: 404 });
+      if (['HISTORY_REQUEST_NOT_FOUND', 'HISTORY_TURN_INCOMPLETE'].includes(error.code)) throw Object.assign(new Error('previous response unavailable'), { code: 'RESPONSES_PREVIOUS_NOT_FOUND', status: 404 });
       throw error;
     }
   };
@@ -140,7 +140,7 @@ export async function startFrozenBuildRuntime({ ctx, build, managedRuntime, mana
 async function loadFrozenRequestReplay({ controller, sessionId, occurrenceId, input, images, model, requestFingerprint, signal }, expectedSelection) {
   let events;
   try { events = await readNativeRequestEvents(controller, sessionId, occurrenceId, signal, { includeRequestHeader: true }); }
-  catch (error) { if (error?.code === 'CHANNEL_REQUEST_NOT_FOUND') return null; throw error; }
+  catch (error) { if (error?.code === 'HISTORY_REQUEST_NOT_FOUND') return null; throw error; }
   const message = events.find(event => event.type === 'user/message' && event.data?.source?.rpcId === occurrenceId)?.data;
   const text = (message?.content || []).filter(part => part.type === 'text').map(part => part.text).join('');
   const fingerprint = message?.source?.requestFingerprint;

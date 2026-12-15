@@ -23,7 +23,6 @@ export function scheduleLabel(task) {
 }
 
 export function scheduleNeedsRefresh(task, latest) {
-  if (['claimed', 'accepted', 'running', 'admitting'].includes(latest?.state)
-    || ['waiting_result', 'pending', 'queued', 'sending', 'retrying'].includes(latest?.deliveryState)) return true;
+  if (['claimed', 'accepted', 'running', 'admitting'].includes(latest?.state)) return true;
   return task.enabled !== false && Boolean(task.nextRunAt) && new Date(task.nextRunAt).getTime() <= Date.now();
 }

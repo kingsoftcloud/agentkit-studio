@@ -40,7 +40,7 @@ Studio Host 使用当前 AK/SK 对实际部署 Action 签名。首次发布检�
 
 ## 云端自动化联调
 
-「云端 Agent → 自动化」复用现有的云端调度接口和 Agent 级授权。「定时任务」由 DSH 侧栏管理。云端调度已启用且声明 `agentkit.responses/v1` 时，可为该 Agent 创建和执行任务。支持渠道投递的环境还需要声明 `ChannelOutbox/v1`。
+「云端 Agent → 自动化」复用现有的云端调度接口和 Agent 级授权。「定时任务」由 DSH 侧栏管理。云端调度已启用且声明 `agentkit.responses/v1` 时，可为该 Agent 创建和执行任务。
 
 用控制台或 API 创建的受支持托管 Agent，在没有本机部署记录的 Studio 中进入「云端 Agent → 自动化」。同一账号下 `GetAgent` 确认身份后读取任务。成功返回空数组时应显示「暂无自动化任务」，撤销读取权限后应显示权限提示，断网时应能重新加载。预发已观察到 `Availability.Enabled=true` 且未返回 `RuntimeContracts` 的情形，任务可读，新建和模板入口等待调度服务声明支持。
 

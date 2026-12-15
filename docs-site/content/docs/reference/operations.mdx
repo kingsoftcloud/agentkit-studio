@@ -1,17 +1,17 @@
 ---
 title: "控制协议"
-description: "182 个 operation id 的完整清单，按 27 个域分组，每条给出 Host 侧处理器位置。"
+description: "177 个 operation id 的完整清单，按 26 个域分组，每条给出 Host 侧处理器位置。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 传输约定
 
-控制通道固定为 `/agentkit`，共 182 个 operation id，分布在 27 个域。
+控制通道固定为 `/agentkit`，共 177 个 operation id，分布在 26 个域。
 
 | 约定 | 值 | 源码 |
 | --- | --- | --- |
-| 控制通道 | `/agentkit` | `src/contracts/operations.mjs:191` |
+| 控制通道 | `/agentkit` | `src/contracts/operations.mjs:186` |
 | 请求信封 | `{ operationId, payload }`，payload 必须是可序列化 JSON | `src/contracts/wire.mjs` |
 | 响应信封 | `{ ok: true, value }` 或 `{ ok: false, error }` | `src/contracts/wire.mjs` |
 | 取消 | 第四个参数 `AbortSignal`；取消后只回一个终态信封，不重试未知副作用 | `src/contracts/definitions.mjs:8` |
@@ -19,7 +19,7 @@ description: "182 个 operation id 的完整清单，按 27 个域分组，每�
 
 ## 域摘要
 
-27 个域，按 operation 数量降序。`sessions` 与 `agents` 承担了大部分交互面。
+26 个域，按 operation 数量降序。`sessions` 与 `agents` 承担了大部分交互面。
 
 | 域 | 条数 | 说明 |
 | --- | --- | --- |
@@ -44,10 +44,9 @@ description: "182 个 operation id 的完整清单，按 27 个域分组，每�
 | `mobile-remote` | 4 |  |
 | `builds` | 5 | 构建创建、列出、下载与可移植导出。 |
 | `operations` | 2 | 长操作的列出与取消。 |
-| `schedules` | 8 | 计划任务的增删改查、手动触发与投递目标。 |
+| `schedules` | 7 | 计划任务的增删改查、手动触发与执行记录。 |
 | `traces` | 7 | 调用链概览、列表、详情与 OTLP 接收。 |
 | `evaluations` | 6 | 评测创建、查询、目标、评测集与导入。 |
-| `channels` | 4 | 渠道连接、更新与动作。 |
 | `server` | 1 | 服务端动作入口。 |
 | `deployments` | 17 | 部署的准备、创建、更新、对账、日志与删除。 |
 
@@ -196,14 +195,13 @@ description: "182 个 operation id 的完整清单，按 27 个域分组，每�
 | `builds` | `builds/export-portable` | 导出可移植包 | `src/host/routes/builds.mjs:30` |
 | `operations` | `operations/list` | 列出 | `src/host/routes/builds.mjs:30` |
 | `operations` | `operations/cancel` | 取消 | `src/host/routes/builds.mjs:30` |
-| `schedules` | `schedules/list` | 列出 | `src/host/routes/schedules.mjs:15` |
-| `schedules` | `schedules/create` | 创建 | `src/host/routes/schedules.mjs:19` |
-| `schedules` | `schedules/get` | 读取 | `src/host/routes/schedules.mjs:21` |
-| `schedules` | `schedules/update` | 更新 | `src/host/routes/schedules.mjs:23` |
-| `schedules` | `schedules/delete` | 删除 | `src/host/routes/schedules.mjs:25` |
-| `schedules` | `schedules/run` | 触发运行 | `src/host/routes/schedules.mjs:27` |
-| `schedules` | `schedules/occurrences` | 读取触发记录 | `src/host/routes/schedules.mjs:29` |
-| `schedules` | `schedules/delivery-targets` | 列出投递目标 | `src/host/routes/schedules.mjs:6` |
+| `schedules` | `schedules/list` | 列出 | `src/host/routes/schedules.mjs:12` |
+| `schedules` | `schedules/create` | 创建 | `src/host/routes/schedules.mjs:16` |
+| `schedules` | `schedules/get` | 读取 | `src/host/routes/schedules.mjs:18` |
+| `schedules` | `schedules/update` | 更新 | `src/host/routes/schedules.mjs:20` |
+| `schedules` | `schedules/delete` | 删除 | `src/host/routes/schedules.mjs:22` |
+| `schedules` | `schedules/run` | 触发运行 | `src/host/routes/schedules.mjs:24` |
+| `schedules` | `schedules/occurrences` | 读取触发记录 | `src/host/routes/schedules.mjs:26` |
 | `traces` | `traces/overview` | 读取概览 | `src/host/routes/traces.mjs:23` |
 | `traces` | `traces/list` | 列出 | `src/host/routes/traces.mjs:36` |
 | `traces` | `traces/get` | 读取 | `src/host/routes/traces.mjs:38` |
@@ -217,10 +215,6 @@ description: "182 个 operation id 的完整清单，按 27 个域分组，每�
 | `evaluations` | `evaluations/targets` | 列出目标 | `src/host/routes/evaluations.mjs:13` |
 | `evaluations` | `evaluations/evalsets` | 读取评测集 | `src/host/routes/evaluations.mjs:15` |
 | `evaluations` | `evaluations/import` | 导入 | `src/host/routes/evaluations.mjs:17` |
-| `channels` | `channels/connection` | 读取连接 | `src/host/routes/channels.mjs:9` |
-| `channels` | `channels/update` | 更新 | `src/host/routes/channels.mjs:11` |
-| `channels` | `channels/agent-update` | 更新 Agent 关联 | `src/host/routes/channels.mjs:13` |
-| `channels` | `channels/action` | 执行动作 | `src/host/routes/channels.mjs:15` |
 | `server` | `server/action` | 执行动作 | `src/host/routes/server.mjs:7` |
 | `deployments` | `deployments/prepare` | 准备 | `src/host/routes/deployments.mjs:4`（前缀分发） |
 | `deployments` | `deployments/preparePublication` | preparePublication | `src/host/routes/deployments.mjs:4`（前缀分发） |
@@ -254,8 +248,8 @@ description: "182 个 operation id 的完整清单，按 27 个域分组，每�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| operation id 数 | `182` | 新增或删除都是破坏性变更 |
-| 域数 | `27` | 新增域需要同步本页与路由 |
+| operation id 数 | `177` | 新增或删除都是破坏性变更 |
+| 域数 | `26` | 新增域需要同步本页与路由 |
 | 通道 | `/agentkit` | 客户端硬编码，不可配置 |
 
 ## 开发者入口

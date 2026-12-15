@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { createChannelsPage } from '../src/client/pages/channels.mjs';
 import { createCloudSessionPage } from '../src/client/pages/cloud-session.mjs';
 import { createDeliveryPages } from '../src/client/pages/delivery.mjs';
 import { createCloudSessionStatus } from '../src/client/dsh/cloud-status.mjs';
@@ -560,29 +559,6 @@ test('scoped local observations offer the actual DSH session even without a Trac
   assert.equal(notify, undefined);
   await runtime.settle(Page, { embedded: true });
   assert.equal(runtime.tree().props.title, 'Agent 观测范围不可用');
-});
-
-test('channels connection polling skips hidden documents but keeps the first load immediate', async () => {
-  const runtime = createHookRuntime();
-  const document = { hidden: true };
-  let reads = 0, interval;
-  const names = ['OperationalPageHeading', 'Pill', 'EmptyState', 'Metric', 'OperationalToolbar', 'ResourceDialog', 'StudioPageTabs', 'OperationalTable', 'OperationalPager'];
-  const Page = createChannelsPage({
-    ui: { React: runtime.React, BRAND: {}, buttonStyle: () => ({}), inputStyle: () => ({}), operationalStatus: value => value, ...Object.fromEntries(names.map(name => [name, name])) },
-    hostRemote: {
-      channelConnection: async () => { reads++; return { configured: true, serverUrl: '', accountId: '', workspaceId: '' }; },
-      channelAction: async () => ({ Code: 0, Data: { Items: [] } }),
-    },
-    actions: { confirm: async () => true }, window: {}, document,
-    setInterval: callback => { interval = callback; return callback; }, clearInterval: () => {},
-  });
-  await runtime.settle(Page, {});
-  assert.equal(reads, 1, 'opening the page reads the connection immediately');
-  await interval(); await runtime.settle(Page, {});
-  assert.equal(reads, 1, 'a hidden tab must not poll the connection');
-  document.hidden = false;
-  await interval(); await runtime.settle(Page, {});
-  assert.equal(reads, 2, 'a visible tab resumes polling');
 });
 
 test('deployment polling skips hidden documents but keeps the first load immediate', async () => {

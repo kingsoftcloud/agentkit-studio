@@ -5,16 +5,13 @@ import { isDeepStrictEqual } from 'node:util';
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const lower = value => Object.fromEntries(Object.entries(value).map(([key, item]) => [key[0].toLowerCase() + key.slice(1), item]));
-const taskView = task => ({ ...lower(task), scope: 'cloud', target: { agentId: task.AgentId }, command: { payload: { content: task.Prompt } }, deliveryTarget: task.DeliveryTarget ? lower(task.DeliveryTarget) : null });
+const taskView = task => ({ ...lower(task), scope: 'cloud', target: { agentId: task.AgentId }, command: { payload: { content: task.Prompt } } });
 const taskDefinition = task => [task.displayName, task.command?.payload?.content, task.schedule,
   task.enabled, task.continuity, task.sessionId, task.deliveryTarget];
 const specFields = { displayName: 'DisplayName', prompt: 'Prompt', schedule: 'Schedule', continuity: 'Continuity', sessionId: 'SessionId', enabled: 'Enabled', expectedRevision: 'ExpectedRevision' };
-const specPayload = spec => {
-  const payload = Object.fromEntries(Object.entries(specFields).filter(([key]) => spec[key] !== undefined).map(([key, target]) => [target, spec[key]]));
-  if (spec.deliveryTarget !== undefined) payload.DeliveryTarget = spec.deliveryTarget === null ? null
-    : { ChannelConfigId: spec.deliveryTarget.channelConfigId, BindingId: spec.deliveryTarget.bindingId };
-  return payload;
-};
+const specPayload = spec => Object.fromEntries(Object.entries(specFields)
+  .filter(([key]) => spec[key] !== undefined)
+  .map(([key, target]) => [target, spec[key]]));
 
 function catalogIssue(reason) {
   if (reason?.code === 'CLOUD_ACCESS_DENIED') return 'permission';
@@ -25,7 +22,7 @@ function catalogIssue(reason) {
   return 'load';
 }
 
-export function createCloudSchedules({ agents, client, resolveConfiguration, deliveryTargets }) {
+export function createCloudSchedules({ agents, client, resolveConfiguration }) {
   const apiFor = async agentId => {
     if (!agentId) throw fail('CLOUD_SCHEDULE_AGENT_REQUIRED', '请选择云端部署的 Agent');
     const configuration = await resolveConfiguration?.();
@@ -49,14 +46,12 @@ export function createCloudSchedules({ agents, client, resolveConfiguration, del
     if (data.Tasks.some(task => task.AgentId !== agentId)) throw fail('CLOUD_SCHEDULE_SCOPE_MISMATCH', '云端定时任务的 Agent 身份不一致');
     const availability = data.Availability || {};
     return { items: data.Tasks.map(taskView), enabled: availability.Enabled === true,
-      deliverySupported: Array.isArray(availability.DeliveryContracts) && availability.DeliveryContracts.includes('ChannelOutbox/v1'),
       supported: Array.isArray(availability.RuntimeContracts) && availability.RuntimeContracts.includes('agentkit.responses/v1') };
   }
-  async function ready(agentId, api, needsDelivery = false) {
+  async function ready(agentId, api) {
     const result = await catalog(agentId, api);
-    if (!result.enabled) throw fail('CLOUD_SCHEDULER_DISABLED', '云端调度服务未启用；请启用 Server Cloud Scheduler');
-    if (needsDelivery && !result.deliverySupported) throw fail('CLOUD_SCHEDULE_DELIVERY_UNAVAILABLE', '云端渠道投递尚未就绪，请升级并配置云端投递服务');
-    if (!result.supported) throw fail('CLOUD_SCHEDULE_RUNTIME_UNSUPPORTED', '云端调度服务尚未支持 Studio 运行时；请升级 Server 的 Responses 调度适配');
+    if (!result.enabled) throw fail('CLOUD_SCHEDULER_DISABLED', '当前 Agent 尚未开放云端调度，请联系管理员确认。');
+    if (!result.supported) throw fail('CLOUD_SCHEDULE_RUNTIME_UNSUPPORTED', '当前 Agent 暂不支持云端自动化，请确认运行时和部署状态。');
   }
   async function ownedTask(agentId, taskId, api) {
     const { data } = await api.get(taskId);
@@ -72,15 +67,14 @@ export function createCloudSchedules({ agents, client, resolveConfiguration, del
         const results = await Promise.allSettled(targets.map(async target => catalog(target.metadata.id, await apiFor(target.metadata.id))));
         const warnings = [...(catalogResult.warnings || [])], items = [];
         let active = targets.length > 0, readable = 0;
-        const readyAgentIds = [], deliveryReadyAgentIds = [], readIssues = new Set();
+        const readyAgentIds = [], readIssues = new Set();
         results.forEach((result, index) => {
           if (result.status === 'fulfilled') {
             readable++;
-            if (result.value.deliverySupported) deliveryReadyAgentIds.push(targets[index].metadata.id);
             if (result.value.enabled && result.value.supported) readyAgentIds.push(targets[index].metadata.id);
             items.push(...result.value.items);
-            if (!result.value.enabled) { active = false; warnings.push('云端调度服务未启用'); }
-            if (!result.value.supported) { active = false; warnings.push('云端调度服务尚未声明支持 Studio 运行时'); }
+            if (!result.value.enabled) { active = false; warnings.push('当前账号或 Agent 尚未开放云端调度。'); }
+            else if (!result.value.supported) { active = false; warnings.push('当前运行时暂不支持创建自动化任务。'); }
           } else {
             active = false;
             readIssues.add(catalogIssue(result.reason));
@@ -89,24 +83,19 @@ export function createCloudSchedules({ agents, client, resolveConfiguration, del
         const catalogReadable = readable > 0 || (targets.length === 0 && warnings.length === 0);
         if (!agentId && readIssues.size) warnings.push(readable ? '部分云端任务暂时无法读取，当前仅显示已读取的任务。' : '云端任务暂时无法读取。');
         return { items: items.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)), nativeItems: [], warnings: [...new Set(warnings)],
-          availability: { scope: 'cloud', alwaysOn: true, lifecycleOwner: 'agentengine-server', triggerActive: active, readyAgentIds, deliveryReadyAgentIds, catalogReadable,
+          availability: { scope: 'cloud', alwaysOn: true, lifecycleOwner: 'agentengine-server', triggerActive: active, readyAgentIds, catalogReadable,
             ...(!catalogReadable && { readIssue: readIssues.size === 1 ? [...readIssues][0] : 'load' }),
             ...(agentId && results[0].status === 'fulfilled' && { schedulerEnabled: results[0].value.enabled }) } };
       }
       const api = await apiFor(agentId);
-      if (operation === 'delivery-targets') {
-        await ready(agentId, api, true);
-        if (!deliveryTargets) throw fail('CLOUD_SCHEDULE_DELIVERY_UNAVAILABLE', '渠道连接尚未配置');
-        return deliveryTargets(agentId);
-      }
       if (operation === 'create') {
-        await ready(agentId, api, Boolean(payload.spec?.deliveryTarget));
+        await ready(agentId, api);
         const { data } = await api.create(specPayload(payload.spec || {}));
         return taskView(data.Task);
       }
       if (operation === 'update') {
         const spec = payload.patch || {};
-        if (spec.enabled !== false || spec.deliveryTarget) await ready(agentId, api, Boolean(spec.deliveryTarget));
+        if (spec.enabled !== false) await ready(agentId, api);
         const task = await ownedTask(agentId, taskId, api);
         const base = spec.baseTask;
         let expectedRevision = spec.expectedRevision ?? task.Revision;

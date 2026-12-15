@@ -55,10 +55,15 @@ test('legacy scheduler and disabled cloud service cannot silently create or run 
   availability.RuntimeContracts = ['AgentKernel/v1'];
   assert.equal((await service.execute('list')).availability.triggerActive, false);
   await assert.rejects(service.execute('create', { agentId: 'ar-cloud', spec: {} }), { code: 'CLOUD_SCHEDULE_RUNTIME_UNSUPPORTED' });
+  delete availability.RuntimeContracts;
+  const scoped = await service.execute('list', { agentId: 'ar-cloud' });
+  assert.equal(scoped.availability.schedulerEnabled, true);
+  assert.deepEqual(scoped.availability.readyAgentIds, []);
+  await assert.rejects(service.execute('create', { agentId: 'ar-cloud', spec: {} }), { code: 'CLOUD_SCHEDULE_RUNTIME_UNSUPPORTED' });
   availability.Enabled = false;
   availability.RuntimeContracts = 'agentkit.responses/v1';
   const blocked = await service.execute('list', { agentId: 'ar-cloud' });
-  assert.deepEqual(blocked.warnings, ['云端调度服务未启用', '云端调度服务尚未声明支持 Studio 运行时']);
+  assert.deepEqual(blocked.warnings, ['当前账号或 Agent 尚未开放云端调度。']);
   assert.equal(blocked.availability.catalogReadable, true);
   assert.deepEqual(blocked.availability.readyAgentIds, []);
   await assert.rejects(service.execute('run', { agentId: 'ar-cloud', taskId: 'task-1' }), { code: 'CLOUD_SCHEDULER_DISABLED' });
@@ -97,22 +102,14 @@ test('a failed catalog is not an empty success and does not hide ready targets',
   assert.equal(unavailable.availability.readIssue, 'load');
 });
 
-test('delivery is gated by Server capability, scoped and serialized as references only', async () => {
-  const { service, writes, availability, task } = setup();
-  const target = { channelConfigId: 'config', bindingId: 'binding', url: 'https://untrusted', token: 'private' };
-  await assert.rejects(service.execute('create', { agentId: 'ar-cloud', spec: { deliveryTarget: target } }), { code: 'CLOUD_SCHEDULE_DELIVERY_UNAVAILABLE' });
-  assert.deepEqual(writes, []);
-  availability.DeliveryContracts = ['ChannelOutbox/v1'];
-  assert.deepEqual((await service.execute('list')).availability.deliveryReadyAgentIds, ['ar-cloud']);
-  await service.execute('create', { agentId: 'ar-cloud', spec: { deliveryTarget: target } });
-  assert.deepEqual(writes[0][1], { DeliveryTarget: { ChannelConfigId: 'config', BindingId: 'binding' } });
+test('editing an existing task only writes user-editable fields and keeps server delivery settings', async () => {
+  const { service, writes, task } = setup();
   task.DeliveryTarget = { ChannelConfigId: 'config', BindingId: 'binding' };
-  assert.deepEqual((await service.execute('get', { agentId: 'ar-cloud', taskId: 'task-1' })).deliveryTarget, { channelConfigId: 'config', bindingId: 'binding' });
-  await service.execute('update', { agentId: 'ar-cloud', taskId: 'task-1', patch: { enabled: false } });
+  await service.execute('update', { agentId: 'ar-cloud', taskId: 'task-1', patch: { enabled: false, deliveryTarget: null } });
+  assert.equal(writes.at(-1)[2].Enabled, false);
   assert.equal('DeliveryTarget' in writes.at(-1)[2], false);
-  await service.execute('update', { agentId: 'ar-cloud', taskId: 'task-1', patch: { deliveryTarget: null } });
-  assert.equal(writes.at(-1)[2].DeliveryTarget, null);
 });
+
 
 test('a receiptless managed Agent uses its current account and one bound Agent for catalog and task reads', async () => {
   const calls = [], configuration = { values: {} };

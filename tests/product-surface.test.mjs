@@ -307,19 +307,6 @@ test('operations pages expose the old Studio operational workflows', () => {
   assert.match(clientSource, /function ObservabilityPage/);
   assert.match(clientSource, /hostRemote\.tracesOverview/);
   assert.match(clientSource, /OTLP 投影/);
-  assert.match(clientSource, /function ChannelsPage/);
-  assert.match(clientSource, /ListPairingRequests/);
-  assert.match(clientSource, /ApprovePairing/);
-  assert.match(clientSource, /ListBindings/);
-  assert.match(clientSource, /新增渠道/);
-  assert.match(clientSource, /解除绑定/);
-  assert.match(clientSource, /UpdateBinding/);
-  assert.match(clientSource, /Takeover/);
-  assert.match(clientSource, /ReleaseTakeover/);
-  assert.match(clientSource, /会话列表/);
-  assert.match(clientSource, /visiblePairings/);
-  assert.match(clientSource, /visibleBindings/);
-  assert.match(clientSource, /visibleConversations/);
   assert.match(clientSource, /evalsetPage/);
   assert.match(clientSource, /targetPage/);
   assert.match(clientSource, /reference_match@v1/);
@@ -327,8 +314,6 @@ test('operations pages expose the old Studio operational workflows', () => {
   assert.match(clientSource, /timeoutSeconds/);
   assert.match(clientSource, /hostRemote\.agents\(\)/);
   assert.match(clientSource, /按 Agent 筛选/);
-  assert.match(clientSource, /GetConnectQr/);
-  assert.match(clientSource, /扫码连接/);
   assert.match(clientSource, /attributes/);
   assert.match(clientSource, /resource/);
   assert.match(clientSource, /function OperationalPager/);
@@ -346,10 +331,6 @@ test('operational pages keep the old Studio hierarchy without stacked duplicate 
   assert.match(clientSource, /function OperationalBars/);
   assert.match(clientSource, /运行趋势/);
   assert.match(clientSource, /DSH 原生会话自动化 \$\{nativeTasks.length\} · 展开查看/);
-  assert.match(clientSource, /连接配置 · 点击设置/);
-  assert.match(clientSource, /配对请求 \$\{pairings.length\}/);
-  assert.match(clientSource, /会话绑定 \$\{bindings.length\}/);
-  assert.match(clientSource, /消息记录 \$\{messages.length\}/);
 });
 
 test('Studio preserves the Codex plugin lifecycle adapter', () => {

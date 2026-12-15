@@ -21,7 +21,7 @@ const localTabs = [
   { id: 'define', label: '定义' }, { id: 'delivery', label: '发布' }, { id: 'local-run', label: '本地运行' },
 ];
 const localRunTabs = [
-  { id: 'observe', label: '观测' }, { id: 'evaluation', label: '测评' }, { id: 'channels', label: 'Channels' },
+  { id: 'observe', label: '观测' }, { id: 'evaluation', label: '测评' },
 ];
 const cloudTabs = [
   { id: 'overview', label: '概览' }, { id: 'versions', label: '版本管理' }, { id: 'cloud-run', label: '云端运行' }, { id: 'automation', label: '自动化' },
@@ -51,7 +51,7 @@ export function confirmAgentDeletion(actions, local) {
 
 export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
   const { React: { createElement: h, useEffect, useMemo, useRef, useState }, EmptyState, Pill, StudioSubnav, StudioPageTabs,
-    RUNTIME_LABELS, DEPLOYMENT_LABELS, Menu, MenuItemButton, DeliveryPage, ObservabilityPage, AutomationPage, EvaluationPage, ChannelsPage, ResourceDialog } = ui;
+    RUNTIME_LABELS, DEPLOYMENT_LABELS, Menu, MenuItemButton, DeliveryPage, ObservabilityPage, AutomationPage, EvaluationPage, ResourceDialog } = ui;
   const { Button, Collapsible, Note, Section, Select, Summary, Switch } = createFormKit(ui);
   const ExpandableText = createExpandableText(ui);
   const AgentBuildComparison = createAgentBuildComparison({ ui, hostRemote });
@@ -511,14 +511,13 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
         const panels = {
           observe: () => h(ObservabilityPage, { focus: localRun, embedded: true }),
           evaluation: () => h(EvaluationPage, { key: localId, agentId: localId }),
-          channels: () => h(ChannelsPage, { key: localId, agentId: localId }),
         };
         body = h('div', { className: 'ak-workbench-local-run' },
           h(StudioSubnav, { items: localRunTabs, value: localRunTab, onChange: setLocalRunTab, ariaLabel: '本地运行功能' }),
           panels[localRunTab]());
       }
     } else if (tab === 'automation') {
-      body = cloudId ? h(AutomationPage, { key: cloudId, agent: cloud, embedded: true }) : cloudEmpty;
+      body = cloudId ? h(AutomationPage, { key: cloudId, agent: cloud, embedded: true, onBack }) : cloudEmpty;
     } else if (tab === 'cloud-run') {
       const items = [...(showCloudSessionTurns ? runTabs : runTabs.slice(1)),
         ...(canReadPodLogs ? [{ id: 'logs', label: 'Pod 日志' }] : [])];

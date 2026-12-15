@@ -14,7 +14,6 @@ import { createSessionRoutes } from './sessions.mjs';
 import { createScheduleRoutes } from './schedules.mjs';
 import { createTraceRoutes } from './traces.mjs';
 import { createEvaluationRoutes } from './evaluations.mjs';
-import { createChannelRoutes } from './channels.mjs';
 import { createServerActionRoutes } from './server.mjs';
 import { createIntegrationServices } from '../services/integrations.mjs';
 import { handleStudioMobileRemote } from '../services/mobile-remote.mjs';
@@ -47,7 +46,6 @@ export function createStudioRoutes(ctx, services) {
     schedules: createScheduleRoutes(deps),
     traces: createTraceRoutes(deps),
     evaluations: createEvaluationRoutes(deps),
-    channels: createChannelRoutes(deps),
     server: createServerActionRoutes(deps),
   });
 }

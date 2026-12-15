@@ -81,12 +81,11 @@ test('wire request validation permits legacy JSON coercions and rejects unserial
   await assert.rejects(callStudioOperation({ rpc: { call: async () => ({ ok: true }) } }, 'unknown/operation', {}), { code: 'agentkit/not-found' });
 });
 
-test('delivery-target query has an independent registered read-only contract', async () => {
-  const fixture = createHostRouteFixture();
-  const dispatch = createControlPlaneDispatcher({ bridge: { signal: new AbortController().signal }, serverClientPromise: fixture.deps.serverClientPromise, routes: createStudioRoutes(fixture.ctx, fixture.deps) });
-  const payload = { agentId: 'cloud-fixture' };
-  assert.deepEqual(await dispatch('schedules/delivery-targets', payload), { ok: true, value: {} });
-  assert.deepEqual(fixture.calls, [['cloudSchedules.execute', ['delivery-targets', payload]]]);
+test('removed messaging operations are rejected before invoking a Host service', async () => {
+  const rpc = { call: () => assert.fail('unregistered operations must not reach the Host') };
+  for (const endpoint of ['channels/connection', 'channels/action', 'schedules/delivery-targets']) {
+    await assert.rejects(callStudioOperation({ rpc }, endpoint, {}), { code: 'agentkit/not-found' });
+  }
 });
 
 test('explicit cloud schedule scope routes every operation through the cloud Host regardless of local lookup', async () => {

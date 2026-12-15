@@ -14,7 +14,7 @@ export async function readNativeRequestEvents(controller, sessionId, requestId, 
       if (start >= 0) {
         const turn = events[start].data.turn;
         const end = events.findIndex((event, index) => index > userIndex && event.type === 'turn/end' && event.data?.turn === turn);
-        if (end < 0) throw Object.assign(new Error('渠道请求尚无完整运行终态'), { code: 'CHANNEL_TURN_INCOMPLETE' });
+        if (end < 0) throw Object.assign(new Error('原生请求尚未运行完成'), { code: 'HISTORY_TURN_INCOMPLETE' });
         const request = events.slice(start, end + 1);
         if (!includeRequestHeader || events[userIndex].data.source.requestFingerprint !== undefined) return request;
         const firstOutput = request.findIndex(event => ['assistant/attempt', 'assistant/message'].includes(event.type));
@@ -27,5 +27,5 @@ export async function readNativeRequestEvents(controller, sessionId, requestId, 
     if (!page?.hasMore || !batch.length || (beforeSeq !== undefined && batch[0].seq >= beforeSeq)) break;
     beforeSeq = batch[0].seq;
   }
-  throw Object.assign(new Error('原生历史中未找到本次渠道请求'), { code: 'CHANNEL_REQUEST_NOT_FOUND' });
+  throw Object.assign(new Error('原生历史中未找到本次请求'), { code: 'HISTORY_REQUEST_NOT_FOUND' });
 }

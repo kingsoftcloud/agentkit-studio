@@ -78,7 +78,7 @@ function harness(initialAgent, agentWorkbench, extraProps, extraRemote, extraUi)
   const Page = createAgentWorkbenchPage({
     ui: { React: { createElement, useEffect, useMemo: factory => factory(), useRef: value => useState({ current: value })[0], useState }, EmptyState: 'empty', Pill: 'pill', StudioSubnav: 'nav', StudioPageTabs: 'tabs',
       DeliveryPage: 'delivery', ObservabilityPage: 'observability', AutomationPage: 'automation', EvaluationPage: 'evaluation',
-      ChannelsPage: 'channels', ResourceDialog: 'dialog', RUNTIME_LABELS: {}, DEPLOYMENT_LABELS: {}, ...extraUi },
+      ResourceDialog: 'dialog', RUNTIME_LABELS: {}, DEPLOYMENT_LABELS: {}, ...extraUi },
     window: {}, hostRemote: { agentWorkbench, ...extraRemote },
     actions: { bindAgent: async args => calls.bound.push(args) },
   });
@@ -313,12 +313,10 @@ test('local workbench routes draft editing, chat, deployment and observation thr
     tab: 'observability', agentId: localId, section: 'observe', source: 'local',
   } });
   const runs = () => ui.nodes().find(node => node.props.ariaLabel === '本地运行功能');
-  assert.deepEqual(runs().props.items.map(item => item.label), ['观测', '测评', 'Channels']);
-  for (const [tab, component] of [['evaluation', 'evaluation'], ['channels', 'channels']]) {
-    runs().props.onChange(tab);
-    await ui.settle();
-    assert.equal(ui.find(component).props.agentId, localId);
-  }
+  assert.deepEqual(runs().props.items.map(item => item.label), ['观测', '测评']);
+  runs().props.onChange('evaluation');
+  await ui.settle();
+  assert.equal(ui.find('evaluation').props.agentId, localId);
   ui.changeView('cloud');
   await ui.settle();
   assert.ok(ui.find('tabs').props.items.some(item => item.id === 'automation' && item.label === '自动化'));
@@ -454,11 +452,12 @@ test('a cached definition renders while actions wait for the live workbench read
 test('switching cloud targets suppresses the previous target and focuses the exact revalidated cloud ID', async () => {
   const reads = [];
   let finishSecond;
+  const onBack = () => {};
   const ui = harness({ ...cloud(targetA), deployment: { id: targetA.id } }, (input, signal) => {
     reads.push({ input, signal });
     if (input.deploymentId === targetB.id) return new Promise(resolve => { finishSecond = resolve; });
     return Promise.resolve({ localAgent: local, deployments: [targetA, targetB], selectedDeploymentId: targetA.id, cloudAgent: cloud(targetA), frozenAgent: frozen, cloudStatus: 'available' });
-  });
+  }, { onBack });
   await ui.settle();
   assert.equal(ui.selector('选择云端部署目标').props.value, targetA.id);
   assert.ok(ui.text('冻结版本文本'));
@@ -466,7 +465,7 @@ test('switching cloud targets suppresses the previous target and focuses the exa
   assert.equal(ui.button('编辑草稿'), undefined);
   ui.changeTab('automation');
   await ui.settle();
-  assert.deepEqual(ui.find('automation').props, { key: targetA.cloudAgentId, agent: cloud(targetA), embedded: true });
+  assert.deepEqual(ui.find('automation').props, { key: targetA.cloudAgentId, agent: cloud(targetA), embedded: true, onBack });
 
   ui.selector('选择云端部署目标').props.onChange({ target: { value: targetB.id } });
   await ui.settle();
@@ -481,7 +480,7 @@ test('switching cloud targets suppresses the previous target and focuses the exa
   finishSecond({ localAgent: local, deployments: [targetA, targetB], selectedDeploymentId: targetB.id, cloudAgent: cloud(targetB), cloudStatus: 'available' });
   await ui.settle();
   assert.deepEqual(ui.find('tabs').props.items.map(item => item.label), ['概览', '版本管理', '云端运行', '自动化']);
-  assert.deepEqual(ui.find('automation').props, { key: targetB.cloudAgentId, agent: cloud(targetB), embedded: true });
+  assert.deepEqual(ui.find('automation').props, { key: targetB.cloudAgentId, agent: cloud(targetB), embedded: true, onBack });
   await ui.button('对话 · 云端 Agent').props.onClick();
   assert.deepEqual(ui.calls.bound, [targetB.cloudAgentId]);
   ui.changeTab('cloud-run');

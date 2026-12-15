@@ -197,8 +197,8 @@ test('operational tables fit the desktop column and toolbar filters share its av
 
 test('operational headings group multiple actions at the right without losing empty or error help', () => {
   const { OperationalPageHeading } = createStudioPrimitives({ React: react([]) });
-  const actions = h('Fragment', null, h('button', null, '新增渠道'), h('span', null, '待配置'));
-  const heading = OperationalPageHeading({ title: 'Channels', detail: '连接错误', action: actions });
+  const actions = h('Fragment', null, h('button', null, '开始评测'), h('span', null, '待配置'));
+  const heading = OperationalPageHeading({ title: '评测', detail: '连接错误', action: actions });
   const group = nodes(heading).find(node => node.props.className === 'studio-page-actions');
   assert.ok(group);
   assert.equal(group.children[0], actions);

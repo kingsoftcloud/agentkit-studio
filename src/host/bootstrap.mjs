@@ -211,7 +211,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     skillDiscoveryPromise, localMcpStorePromise, mcpProbePromise, resourceAdaptersPromise,
     configurationPromise, credentialsService, serverClientPromise, deploymentClientPromise,
     studioSchedulerPromise, studioObservabilityPromise, studioEvaluationPromise,
-    studioChannelsPromise, cloudSchedulesPromise, authoringRemoteFactory, deployments,
+    cloudSchedulesPromise, authoringRemoteFactory, deployments,
   } = services;
 
   const storedModelConfiguration = await configurationPromise;
@@ -925,7 +925,6 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   // Authoring tools need the in-process remote factory (cloud/resource data);
   // they live here because that factory is scoped to this function.
   registerAuthoringTools(ctx, { remoteFactory: authoringRemoteFactory });
-  ctx.effect(async () => { const channels = await studioChannelsPromise; await channels?.ensureReady(); return () => channels?.dispose(); }, 'agentkit-studio: channels lifetime');
   ctx.effect(async () => { const scheduler = await studioSchedulerPromise; await scheduler?.ensureReady(); return () => scheduler?.dispose(); }, 'agentkit-studio: scheduler lifetime');
   ctx.effect(() => () => bridge.close(), 'agentkit-studio: stop owned runtime requests');
   // A registry service may already exist while its asynchronously injected
