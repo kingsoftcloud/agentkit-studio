@@ -172,7 +172,7 @@ async function verifyFeed({ feedOrigin, selectedChannel, expectedVersion, expect
  * repeated publication or mirror leaves an already-current object untouched and
  * records no duplicate upload evidence.
  */
-async function mirrorCompatFeeds({ version, sourceChannel, sourceFeed, feedOrigin, storageOrigin, compatibilityOrigin, channels, layouts, output }) {
+async function mirrorCompatFeeds({ version, sourceChannel, sourceFeed, seedMap, feedOrigin, storageOrigin, compatibilityOrigin, channels, layouts, output }) {
   const plan = compatMirrorPlan({ version, sourceChannel, target: TARGET, channels, layouts })
   if (plan.mirrors.length === 0) return []
   const origins = [...new Set([feedOrigin, storageOrigin, compatibilityOrigin].filter(Boolean))]
@@ -192,6 +192,10 @@ async function mirrorCompatFeeds({ version, sourceChannel, sourceFeed, feedOrigi
     const status = compatMirrorStatus(mirror, current, sourceFeed)
     const uploaded = []
     if (status === 'updated') {
+      if (mirror.targetChannel === 'develop' && current && seedMap) {
+        const prior = YAML.parse(current.toString('utf8'))
+        await seedMap(prior.version, prior.files?.[0])
+      }
       for (const upload of uploads.filter(candidate => candidate.objectKey === mirror.objectKey)) {
         uploaded.push({ origin: upload.origin, ...await uploadKs3ReleaseArtifact({ ...resolveKs3OriginCredentials(process.env, upload.origin), origin: upload.origin,
           objectKey: upload.objectKey, path: localPath, contentType: upload.contentType }) })
@@ -225,11 +229,13 @@ async function publish({ candidate, feedOrigin, selectedChannel, expectedPreviou
   const metadataName = channelMetadataFilename(selectedChannel)
   const publishedFeed = join(output, metadataName)
   const plan = layout === 'studio' ? studioDesktopPublication(candidate.metadata, { origin: storageOrigin, channel: selectedChannel, mode }) : undefined
-  const previousBlockmap = plan && selectedChannel === 'develop' && mode === 'incremental' && previous
-    ? await seedPreviousBlockmap({ origin: storageOrigin, version: previous.version,
-      file: { url: previous.zipUrl, size: previous.zipBytes }, blockmap: plan.assets.blockmap, output,
+  const seedMap = plan && mode === 'incremental'
+    ? (version, file) => seedPreviousBlockmap({ origin: storageOrigin, version, file, blockmap: plan.assets.blockmap, output,
       read: key => readExistingFeed(new URL(key, storageOrigin)),
       send: (objectKey, path, contentType) => uploadKs3ReleaseArtifact({ ...credentialsFor(storageOrigin), origin: storageOrigin, objectKey, path, contentType }) })
+    : undefined
+  const previousBlockmap = selectedChannel === 'develop' && previous
+    ? await seedMap?.(previous.version, { url: previous.zipUrl, size: previous.zipBytes })
     : undefined
   await writeFile(publishedFeed, YAML.stringify(plan?.metadata || publishedDesktopMetadata(candidate.metadata, candidate.metadata.version)), { mode: 0o600 })
   const uploads = desktopReleaseUploads({ expectedBase: candidate.expectedBase, plan, selectedChannel, target: TARGET, storageOrigin, feedOrigin, compatibilityOrigin })
@@ -246,7 +252,7 @@ async function publish({ candidate, feedOrigin, selectedChannel, expectedPreviou
   if (compatEnabled) {
     try {
       compatMirrors = await mirrorCompatFeeds({ version: candidate.metadata.version, sourceChannel: selectedChannel,
-        sourceFeed: await readFile(publishedFeed), feedOrigin, storageOrigin, compatibilityOrigin,
+        sourceFeed: await readFile(publishedFeed), seedMap, feedOrigin, storageOrigin, compatibilityOrigin,
         channels: compatChannels, layouts: compatLayouts, output })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)

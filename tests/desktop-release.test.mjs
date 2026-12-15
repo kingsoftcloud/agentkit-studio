@@ -13,6 +13,24 @@ import { seedPreviousBlockmap } from '../scripts/desktop-previous-blockmap.mjs'
 const run = promisify(execFile)
 const root = new URL('..', import.meta.url).pathname
 
+test('macOS clients following a stable release can use the last development blockmap', async t => {
+  const output = await mkdtemp(join(tmpdir(), 'previous-map-'))
+  t.after(() => rm(output, { recursive: true, force: true }))
+  const origin = 'https://storage.example.org', version = '1.2.3', name = 'AgentKit-Studio-mac-arm64.zip'
+  const key = 'studio/1.2.3/' + name + '.blockmap'
+  const source = 'studio/1.2.3/develop/' + name
+  const map = gzipSync(JSON.stringify({ files: [{ offset: 0, sizes: [21], checksums: ['a'] }] }))
+  const objects = new Map([[source + '.blockmap', map]])
+  const options = { origin, version, output, file: { url: origin + '/' + source, size: 21 },
+    blockmap: 'studio/1.2.4/' + name + '.blockmap',
+    read: async k => objects.get(k), send: async (k, path) => objects.set(k, await readFile(path)) }
+  await seedPreviousBlockmap(options)
+  assert.deepEqual(objects.get(key), map)
+  objects.set(key, Buffer.from('existing stable build'))
+  await seedPreviousBlockmap({ ...options, send: assert.fail })
+  await seedPreviousBlockmap({ ...options, file: { url: origin + '/studio/1.2.3/' + name, size: 21 }, read: assert.fail })
+})
+
 test('macOS preserves a separate development map and never copies incorrect or external blockmaps', async t => {
   const output = await mkdtemp(join(tmpdir(), 'previous-map-'))
   t.after(() => rm(output, { recursive: true, force: true }))

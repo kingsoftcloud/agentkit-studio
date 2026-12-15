@@ -3191,12 +3191,52 @@
       },
       "sequence": 50,
       "sha256": "6665f38e780b534c6bf3cb7826a08478795ca29aeac277d30645495a115570c8"
+    },
+    {
+      "id": "110",
+      "file": "110-desktop-update-provider-range-policy.patch",
+      "category": "updater",
+      "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
+      "dependsOn": [
+        "022",
+        "032"
+      ],
+      "affectedFiles": [
+        "apps/desktop/src/updates/electron-updater/provider.ts",
+        "apps/desktop/tests/update-provider.spec.ts"
+      ],
+      "affectedPackages": [
+        "@deepseek-ai/dsh-desktop"
+      ],
+      "contracts": [
+        "The desktop update provider honors useMultipleRangeRequest: false in the signed package for initial checks and channel changes. An executor that disables multipart requests keeps that restriction."
+      ],
+      "risk": "high",
+      "maintainerRole": "Studio Desktop maintainers",
+      "upstreamStatus": {
+        "state": "not-submitted",
+        "evidence": "The pinned provider passes default runtime options directly to GenericProvider."
+      },
+      "removeWhen": "The pinned provider applies the packaged range restriction and preserves stricter runtime options.",
+      "verification": {
+        "hostTests": [
+          "apps/desktop/tests/update-provider.spec.ts"
+        ],
+        "integrations": [
+          "source",
+          "macos",
+          "windows",
+          "installed-update"
+        ]
+      },
+      "sequence": 51,
+      "sha256": "f612ff0171ed29b2e67013efcf15a1bc612321753ee6498d70ea008552992a74"
     }
   ],
-  "patchedTree": "f92b316115e3182d12196d932844c85802d40a04",
-  "patchedSourceSha256": "38074cda53cb3063add80cc39b554c52b53b4069b765dd45ed6989ba43e4cf75",
+  "patchedTree": "25c4484b6cef05381cfae40a878742f616cc8af3",
+  "patchedSourceSha256": "74e662c630086acdec321327452b1652552cee4fb11a55b4d5c6810989901826",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "007d88a63f2c0b789caa2bff5e1d47ca5852fcc3c7f8072491857118f0d3e977"
+    "sha256": "dea7716d8c27f3cd75fb706d74400be5d201b8279cd2c7f7b3be3360f9f2f524"
   }
 }

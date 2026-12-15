@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "exportFormat": 1,
   "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
-  "headCommit": "903c6436d5832350b806d257f6b41f045e5418c5",
+  "headCommit": "2368c1af863d66a2a14ea064455f605eb6818156",
   "branchRef": "refs/heads/codex/studio-dsh-v0.3.0-rc.2",
-  "tree": "f92b316115e3182d12196d932844c85802d40a04",
-  "sourceSha256": "38074cda53cb3063add80cc39b554c52b53b4069b765dd45ed6989ba43e4cf75",
+  "tree": "25c4484b6cef05381cfae40a878742f616cc8af3",
+  "sourceSha256": "74e662c630086acdec321327452b1652552cee4fb11a55b4d5c6810989901826",
   "bundle": {
     "file": "../../host-source/dsh-v0.3.0-rc.2/maintenance.bundle",
-    "sha256": "d87ea82a6680ac1fdf2544fc1ca176799a0166b1bb41cfb71ef1cb6f025bb4e0"
+    "sha256": "00871f927e5011b083e4e804d288a2714bbbcd5360476c54574b93d51d5375e9"
   },
   "commits": [
     {
@@ -310,6 +310,12 @@
       "file": "108-generated-host-contracts.patch",
       "commit": "903c6436d5832350b806d257f6b41f045e5418c5",
       "sha256": "6665f38e780b534c6bf3cb7826a08478795ca29aeac277d30645495a115570c8"
+    },
+    {
+      "id": "110",
+      "file": "110-desktop-update-provider-range-policy.patch",
+      "commit": "2368c1af863d66a2a14ea064455f605eb6818156",
+      "sha256": "f612ff0171ed29b2e67013efcf15a1bc612321753ee6498d70ea008552992a74"
     }
   ]
 }

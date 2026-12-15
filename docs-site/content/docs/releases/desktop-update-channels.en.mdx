@@ -42,6 +42,8 @@ Use `stable` or `develop` for `CHANNEL`. Feed paths are relative to `studio/feed
 
 Development assets are stored separately and advance only the Development feed. Stable publication refreshes the public `studio/latest/` downloads and compatibility feeds for older clients. It seeds a missing or older Development feed and preserves a newer development build.
 
-When Development has been following Stable, the next Development release checks the previous build’s differential download index (`.blockmap`). If the index is missing from the Development directory, the publisher copies it from the previous package’s directory and verifies the copy. Existing Development indexes are preserved. Clients without a cached package or a usable index fall back to a full download.
+When Development follows a newer Stable release or resumes its own releases, the updater looks for the previous build’s differential download index (`.blockmap`) under the new download path. The publisher validates and copies the previous index if it is missing. Existing files stay in place.
+
+The desktop updater honors the package setting to request one byte range at a time. Some older clients request multiple ranges at once and fall back to a full download if the server rejects the request. A fresh DMG installation or a missing cached package or index can also trigger a full download.
 
 See [version compatibility](./compatibility.mdx) and [release notes](./release-notes.mdx).
