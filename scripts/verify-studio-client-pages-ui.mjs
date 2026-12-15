@@ -98,8 +98,28 @@ export async function verifyStudioClientPages(page) {
     assert.match(local[0].id, /^ar-local-[0-9a-f]{16}$/);
     checks.push({ name: 'create-agent-via-migrated-form', passed: true });
 
-    phase = 'edit-bindings';
+    phase = 'confirm-delete-contrast';
     await row.click();
+    const workbench = page.locator('[data-studio-agent-workbench]');
+    await workbench.getByRole('button', { name: '删除', exact: true }).click();
+    const confirmation = page.getByRole('dialog', { name: /确定要删除该智能体/ });
+    const remove = confirmation.getByRole('button', { name: '删除', exact: true });
+    await remove.hover();
+    await remove.evaluate(async button => {
+      await Promise.all(button.getAnimations().map(animation => animation.finished));
+      const { color, backgroundColor } = getComputedStyle(button);
+      const luminance = value => {
+        const [r, g, b, alpha = 1] = value.match(/[\d.]+/g).map(Number);
+        if (alpha !== 1) throw Error('删除确认按钮需要不透明底色和文字');
+        const channel = n => n <= 10 ? n / 3294.6 : ((n / 255 + 0.055) / 1.055) ** 2.4;
+        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+      };
+      const [dark, light] = [color, backgroundColor].map(luminance).sort((a, b) => a - b);
+      if ((light + 0.05) / (dark + 0.05) < 4.5) throw Error('删除确认按钮悬停时文字对比度不足');
+    });
+    await confirmation.getByRole('button', { name: '取消', exact: true }).click();
+
+    phase = 'edit-bindings';
     await page.getByRole('button', { name: '编辑', exact: true }).click();
     await page.getByPlaceholder('描述 Agent 的身份、边界和回答方式', { exact: true }).fill('Synthetic updated prompt.');
     await chooseModel(modelChoices[1]);

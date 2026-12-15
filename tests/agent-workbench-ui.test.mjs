@@ -162,22 +162,31 @@ test('cloud-only managed runtimes offer draft creation on the cloud detail', asy
   }
 });
 
-test('a deleted local draft opens the available cloud view and still offers recovery', async () => {
+test('a missing local draft keeps its recovery view accessible without offering local writes or cloud deletion', async () => {
   const agent = { ...cloud(targetB), managedRuntime: true, metadata: { ...cloud(targetB).metadata, local: false } };
   const ui = harness(local, async () => ({ localAgent: null, cloudAgent: agent, cloudStatus: 'available',
-    deployments: [targetB], selectedDeploymentId: targetB.id }), { onRestored() {} }, {
+    deployments: [targetB], selectedDeploymentId: targetB.id }), { onRestored() {}, onDeleteLocal() {}, onDeleteManaged() {} }, {
     previewCloudDraftRestore: async () => ({}), restoreCloudDraft: async () => ({}),
   });
   await ui.settle();
   const nav = () => ui.nodes().find(node => node.props.ariaLabel === 'Agent 视角');
-  assert.equal(nav().props.value, 'cloud');
-  assert.equal(nav().props.items[0].disabled, true);
+  assert.equal(nav().props.value, 'local');
+  assert.equal(ui.find('tabs'), undefined);
+  assert.ok(ui.text('抱歉，当前工作区没有本地草稿'));
+  assert.ok(ui.text('恢复版本：v-observed（线上）'));
+  for (const label of ['对话', '删除', '编辑', '发布至云端']) assert.ok(ui.button(label).props.disabled, label);
+  assert.equal(ui.text('删除云端 Agent'), false);
   assert.ok(ui.button('从云端恢复'));
   assert.equal(ui.text('未配置'), false);
   assert.equal(ui.text('未开启'), false);
-  ui.changeView('local');
+  ui.changeView('cloud');
   await ui.settle();
   assert.equal(nav().props.value, 'cloud');
+  assert.ok(ui.find('tabs'));
+  ui.changeView('local');
+  await ui.settle();
+  assert.equal(nav().props.value, 'local');
+  assert.ok(ui.button('从云端恢复'));
 });
 
 test('a READY deployment watches platform updates and stops showing stale build details after rollback', async t => {

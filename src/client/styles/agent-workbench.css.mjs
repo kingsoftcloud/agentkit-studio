@@ -24,7 +24,6 @@ body[data-ds-dark-theme] .ak-empty-illustration { background-image: url('/agentk
   padding-top: 28px;
 }
 [data-platform="darwin"] .ak-workbench { padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px)); }
-.ak-workbench > .ak-workbench-back { margin: 0 0 8px; padding-inline: 0 8px; }
 .studio-page-header.ak-workbench-heading { align-items: flex-start; flex-wrap: wrap; gap: 10px 16px; margin: 0 0 16px; }
 .ak-workbench-title { flex: 1 1 280px; min-width: 0; overflow-wrap: anywhere; }
 .ak-workbench-row, .ak-workbench-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
