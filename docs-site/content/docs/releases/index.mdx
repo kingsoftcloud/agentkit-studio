@@ -10,15 +10,15 @@ description: 插件与桌面版本、更新通道、发布验证和升级步骤�
 | 版本 | 当前值 | 谁在用 | 变了会怎样 |
 | --- | --- | --- | --- |
 | 插件版本 | `0.0.34` | `package.json#version`、npm 包 | 决定你装到哪个插件 |
-| DSH 基线 | `0.3.0-rc.1` | `studio.plugin.json#requiredDsh` | 与运行中的 DSH **精确相等**才放行 |
-| Host API | `dsh-native/0.3.0-rc.1` | `studio.plugin.json#requiredHostApi` | DSH 用它判断插件兼容 |
+| DSH 基线 | `0.3.0-rc.2` | `studio.plugin.json#requiredDsh` | 与运行中的 DSH **精确相等**才放行 |
+| Host API | `dsh-native/0.3.0-rc.2` | `studio.plugin.json#requiredHostApi` | DSH 用它判断插件兼容 |
 | Host 契约号 | `1` | `studio.plugin.json#requiredHostContract` | 能力面变更时递增 |
 | 桌面版本 | `<dsh-version>.<YYYYMMDD>.<ordinal>` | Electron 安装包与更新 feed | 决定更新能否落地 |
 
 源码：`package.json:2-3`、`studio.plugin.json:2-6`、`src/desktop-release-channels.mjs:14-16`。
 
 <Callout type="info" title="桌面版本不是插件版本">
-  桌面版本形如 `0.3.0-rc.1.20261212.1`。它由 DSH 版本 + 构建日期 + 当天序号拼成，
+  桌面版本形如 `0.3.0-rc.2.20261214.1`。它由 DSH 版本 + 构建日期 + 当天序号拼成，
   所以同一天多次构建会得到 `…20261128.1`、`…20261128.2`。插件 semver 不受它影响。
 </Callout>
 

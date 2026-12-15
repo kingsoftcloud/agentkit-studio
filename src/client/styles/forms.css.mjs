@@ -140,21 +140,6 @@ button.studio-overview-metric:hover { background: var(--dsw-alias-interactive-bg
 .studio-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .resource-library .resource-toolbar > [data-studio-pager] { order: -1; }
 .resource-library .resource-toolbar > input[type=search] { margin-left: auto; }
-.studio-template-surface .sq-tab, .studio-template-surface .ec-category { border-radius: 8px; font-size: 13px; }
-.studio-template-surface :is(.ec-card,.rl-card,.sq-team-card) { box-shadow: none; border: .5px solid var(--dsw-alias-border-l2); border-radius: 16px; }
-.studio-template-surface .ec-card-main { padding: 16px; }
-.studio-template-surface :is(.ec-card-heading,.rl-card-heading) { align-items: flex-start; gap: 12px; }
-.studio-template-surface :is(.ec-card-copy p,.rl-card p,.sq-team-card p) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; min-height: 40px; font-size: 13px; line-height: 20px; }
-.studio-template-surface .ec-card h3 { font-size: 14px; font-weight: 500; }
-.studio-template-surface .ec-card:hover { box-shadow: none; transform: none; }
-.studio-template-surface .ec-card-heading svg, .studio-template-surface .ec-card-heading img { max-width: 40px; max-height: 40px; }
-.studio-template-surface .ec-tag { border: 0; border-radius: 6px; padding: 1px 6px; font-size: 11px; font-weight: 400; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-secondary); }
-.studio-template-surface .ec-sort { border: 0; background: transparent; gap: 8px; }
-.ec-sort-picker { position: relative; font-size: 13px; }
-.ec-sort-picker > summary { padding: 5px 10px; border-radius: 8px; cursor: pointer; list-style: none; }
-.ec-sort-picker > summary::-webkit-details-marker { display: none; }
-.ec-sort-picker > .studio-menu { position: absolute; top: 100%; right: 0; min-width: 100px; z-index: 2; }
-.ec-sort-picker > .studio-menu > button { display: block; width: 100%; text-align: left; }
 .sq-modal .studio-srow { display: grid; grid-template-columns: minmax(110px,1fr) minmax(0,2fr); align-items: center; gap: 12px; border-bottom: .5px solid var(--dsw-alias-border-l2); padding: 12px 0; margin: 0; font-size: 14px; font-weight: 500; }
 .sq-modal .studio-srow :is(input,select,textarea) { margin: 0; }
 .studio-plugin-row > :last-child { margin-left: auto; }
@@ -168,6 +153,16 @@ button.studio-overview-metric:hover { background: var(--dsw-alias-interactive-bg
 .studio-host-status { display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-secondary, #676767); font-size: 12px; line-height: 20px; white-space: nowrap; }
 .studio-status-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
 .studio-page-actions { display: flex; align-items: center; gap: 8px; }
+[data-library-view] { --studio-page-max-width: 1540px; --studio-page-inline-padding: clamp(16px, 2.1vw, 32px); }
+[data-library-view] [data-studio-header] { flex-wrap: wrap; }
+.ak-library-switch { display: flex; flex: none; gap: 24px; align-items: center; }
+.ak-library-switch button { appearance: none; position: relative; background: none; border: none; cursor: pointer;
+  font: inherit; font-size: 18px; line-height: 30px; font-weight: 500; color: var(--dsw-alias-label-secondary, #737373); padding: 0; }
+.ak-library-switch button:hover, .ak-library-switch button[aria-pressed="true"] { color: var(--dsw-alias-label-primary, #191919); }
+.ak-library-switch button[aria-pressed="true"] { font-weight: 600; }
+.ak-library-switch button[aria-pressed="true"]::after { position: absolute; content: ''; height: 2px; bottom: -5px;
+  left: 50%; width: 22px; transform: translateX(-50%); background: currentColor; border-radius: 2px; }
+
 .studio-list-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: .5px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .studio-page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
 .studio-page-header h1 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 500; color: var(--dsw-alias-label-primary); }

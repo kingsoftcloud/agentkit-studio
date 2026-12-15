@@ -121,6 +121,10 @@ export function createTeamTemplateSummon({ catalog, summon, teams }) {
           digest: item.digest,
           version: item.version,
           artwork: item.artwork ? { ...item.artwork, available: true } : undefined,
+          ...(item.icon && { icon: item.icon }),
+          ...(item.logo && { logo: item.logo }),
+          portraits: Object.fromEntries(item.roles.filter(role => Number.isInteger(role.portrait))
+            .map(role => [role.name, role.portrait])),
           bindings,
         },
       });

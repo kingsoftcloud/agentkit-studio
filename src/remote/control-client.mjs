@@ -315,7 +315,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         modelCredentialStatus,
         teams: (action, payload = {}) => studioBridgeOperation(`teams/${action}`, payload),
         teamTemplates: (action, payload = {}) => studioBridgeOperation(`team-templates/${action}`, payload),
-        templates: () => studioBridgeOperation('templates/list', {}),
+        templates: (query = {}) => studioBridgeOperation('templates/list', query),
         prepareTemplate: ref => studioBridgeOperation('templates/prepare', ref),
         planTemplateSummon: payload => studioBridgeOperation('templates/summon-plan', payload),
         summonTemplate: payload => studioBridgeOperation('templates/summon', payload),
@@ -370,6 +370,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         repairDeploymentAccess: deploymentId => studioBridgeOperation('deployments/repairAccess', { deploymentId }),
         reconcileDeployment: deploymentId => studioBridgeOperation('deployments/reconcile', { deploymentId }),
         deploymentLogs: (deploymentId, signal) => studioBridgeOperation('deployments/logs', { deploymentId }, signal),
+        runtimeInstances: (agentId, signal) => studioBridgeOperation('deployments/runtimeLogs', { agentId, listOnly: true }, signal),
         runtimeLogs: (agentId, instance, signal) => studioBridgeOperation('deployments/runtimeLogs', { agentId, instance }, signal),
         removeDeployment: deploymentId => studioBridgeOperation('deployments/remove', { deploymentId }),
         createDeployment: (buildId, payload, idempotencyKey) => directServer() ? studioBridgeOperation('deployments/create', { ...payload, buildId, idempotencyKey }) : request('/api/v1/builds/' + encodeURIComponent(buildId) + '/deployments', {
@@ -468,6 +469,9 @@ export function createProductClient(connection, { window = globalThis.window } =
         previewDiscoveredSkill: (inspectionToken, candidateId, path = '') => skillBridgeCall('skills/preview-discovered', { inspectionToken, candidateId, path }),
         commitDiscoveredSkill: (inspectionToken, candidateId, overwrite = false) => skillBridgeCall('skills/commit-discovered', { inspectionToken, candidateId, overwrite }),
         previewInstalledSkill: (resourceId, path = '') => skillBridgeCall('skills/preview-installed', { resourceId, path }),
+        manageCloudResource: (payload, signal) => bridgeAvailable()
+            ? studioBridgeOperation('platform/manage', payload, signal)
+            : Promise.reject(new Error('云端资源管理需要连接 Studio Host')),
         platformResources: (kind, signal) => bridgeAvailable()
             ? studioBridgeOperation('platform/resources', { kind }, signal)
             : request('/api/v1/platform-resources?kind=' + encodeURIComponent(kind), { signal }),

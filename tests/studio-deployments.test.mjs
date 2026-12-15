@@ -1661,6 +1661,9 @@ test('the Pod log route accepts a cloud-only managed Agent and binds stdout to a
   } };
   const service = createStudioDeployments({ ...f.options, client });
   const routes = createDeploymentRoutes({ deployments: async () => service });
+  const listing = await routes('deployments/runtimeLogs', { agentId: id, listOnly: true });
+  assert.equal(listing.value.records[0].name, id + '-0');
+  assert.equal(queries.length, 0);
   assert.deepEqual((await routes('deployments/runtimeLogs', { agentId: id, instance: id + '-0' })).value.lines, ['ready']);
   assert.equal(queries[0].Instance, id + '-0');
   assert.equal((await service.runtimeLogs({ agentId: id, instance: 'instance-uuid' })).unavailable, true);

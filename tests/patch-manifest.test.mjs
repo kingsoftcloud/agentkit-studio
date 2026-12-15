@@ -24,7 +24,7 @@ test('all shipped patches have exact content, paths, ordered dependencies and ve
   for (const path of modified) {
     if (/\.spec\.[cm]?[jt]sx?$/.test(path)) assert.ok(report.hostTests.includes(path), path);
   }
-  assert.ok(report.hostTests.includes('packages/experimental/app-cast/tests/helper.host.spec.ts'));
+  assert.ok(report.hostTests.includes('packages/computer-use/app-cast/tests/helper.host.spec.ts'));
   assert.ok(report.hostTests.includes('packages/boot/app-boot/tests/profile-resolution.spec.ts'));
   assert.ok(report.hostTests.includes('apps/desktop/tests/preload-app.spec.ts'));
   assert.ok(report.hostTests.includes('packages/boot/app-boot/tests/profile.spec.ts'));

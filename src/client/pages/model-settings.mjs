@@ -334,6 +334,7 @@ export function createModelSettingsSection({
           setForm(current => ({ ...current, cloudAccessKey: '', cloudSecretKey: '' }));
           setSavedState(current => ({ ...current, cloud: { ...cloudSnapshot(configuration), cloudAccessKey: '', cloudSecretKey: '' } }));
           await load();
+          window.dispatchEvent(new CustomEvent('agentkit-studio:cloud-credential-changed'));
           setMessage('云端凭证已保存');
           onSaved?.();
           return true;

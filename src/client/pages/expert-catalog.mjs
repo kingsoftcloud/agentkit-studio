@@ -1,54 +1,72 @@
-import { requestAgentDetail } from '../state/agent-detail-intent.mjs';
-import { createExpertCatalogPage } from "../../../packages/expert-catalog/src/client.mjs";
-import { createCatalogArtwork } from "../../../packages/expert-catalog/src/artwork.mjs";
-import { seed } from "../../../packages/expert-catalog/src/seed.mjs";
-function createExpertPages({ ui, hostRemote, actions, window = globalThis.window, CustomEvent = globalThis.CustomEvent }) {
-  const { React, StudioSubnav, AgentCreatePage, AgentWorkspace } = ui;
+import { agentIcon } from '../components/agent-table.mjs';
+import { createTemplateConnector } from '../components/template-connector.mjs';
+import { createPersonalDirectory } from './personal-directory.mjs';
+import peopleStyles from '../styles/people.css.mjs';
+
+const pages = { mine: '我的智能体', square: '智能体广场', experts: '我的专家', teams: '我的专家团' };
+const tabs = ['mine', 'square'].map(id => ({ id, label: pages[id] }));
+
+export function createExpertPages(context) {
+  const { ui, hostRemote, window = globalThis.window } = context;
+  const { React, AgentWorkspace, StudioSubnav, Menu, MenuItemButton } = ui;
   const { createElement: h, useState, useEffect, useRef } = React;
-  const ExpertCatalogPage = createExpertCatalogPage(React, {
-    artwork: createCatalogArtwork(React),
-    remote: hostRemote,
-    initialCatalog: seed,
-    CreatePage: AgentCreatePage,
-    onSummoned: (agent) => actions.bindAgent({ agentId: agent.metadata.id, throwOnError: true }),
-    onResources: (kind, query = "") => window.dispatchEvent(new CustomEvent("agentkit-studio:catalog-kind", { detail: { kind, query } })),
-    onAgents: created => {
-      const metadata = created?.metadata || created;
-      if (metadata?.id) requestAgentDetail({ metadata: { ...metadata, local: true } }, window);
-      window.dispatchEvent(new CustomEvent("agentkit-studio:navigate", { detail: "agents" }));
-      window.dispatchEvent(new CustomEvent("agentkit-studio:agent-view", { detail: "mine" }));
-    }
-  });
-  function StudioAgentHub({ onNavigate }) {
-    const [view, setView] = useState(() => {
-      try {
-        return window.localStorage.getItem("agentkit-studio:agents-view") === "catalog" ? "catalog" : "mine";
-      } catch {
-        return "mine";
-      }
-    });
-    const choose = (next) => {
+  const TemplateConnector = createTemplateConnector({ ui, hostRemote });
+  const { PersonalDirectory, MyExperts } = createPersonalDirectory(context);
+
+  function StudioAgentHub({ onNavigate, dshModel, initialView }) {
+    const [view, setView] = useState(Object.hasOwn(pages, initialView) ? initialView : 'mine');
+    const [menuOpen, setMenuOpen] = useState(false);
+    const [browse, setBrowse] = useState(false);
+    const [seed, setSeed] = useState(null);
+    const root = useRef(null);
+    const choose = next => {
+      setMenuOpen(false);
+      setBrowse(false);
+      setSeed(null);
       setView(next);
-      try {
-        window.localStorage.setItem("agentkit-studio:agents-view", next);
-      } catch {
-      }
     };
     useEffect(() => {
-      const change = (event) => {
-        if (["mine", "catalog"].includes(event.detail)) choose(event.detail);
+      const change = ({ detail }) => {
+        if (Object.hasOwn(pages, detail)) choose(detail);
       };
-      window.addEventListener("agentkit-studio:agent-view", change);
-      return () => window.removeEventListener("agentkit-studio:agent-view", change);
+      window.addEventListener('agentkit-studio:agent-view', change);
+      return () => window.removeEventListener('agentkit-studio:agent-view', change);
     }, []);
-    return h('div', { className: 'studio-template-surface studio-agent-hub' },
-      h('div', { className: 'ak-agent-hub-navigation' },
-        h(StudioSubnav, { variant: 'segmented', ariaLabel: '智能体页面', value: view, onChange: choose,
-          items: [{ id: 'mine', label: '我的智能体' }, { id: 'catalog', label: '智能体广场' }] })),
-      view === 'catalog' ? h(ui.StudioTemplateSquare) : h(AgentWorkspace, { onNavigate, onOpenCatalog: () => choose('catalog') }));
+    useEffect(() => {
+      const frame = root.current?.closest('[data-studio-page-frame]');
+      if (frame) frame.scrollTop = 0;
+    }, [view, browse, seed]);
+
+    const kind = view === 'teams' ? 'team' : 'agent';
+    const personal = { initialKind: kind, dshModel, onNavigate, onCustomize: view === 'mine' ? undefined : setSeed,
+      onDiscover: () => setBrowse(true), onReturn: () => setBrowse(false) };
+    function content() {
+      if (seed) return h(ui.AgentCreatePage, { creationSeed: seed,
+        onBack: () => setSeed(null), onCreated: () => choose('experts') });
+      if (browse) return h(ui.StudioTemplateSquare, { ...personal, scoped: pages[view], key: kind });
+      if (view === 'square') return h(ui.StudioTemplateSquare, { key: 'square', peopleOnly: true, dshModel, onNavigate });
+      if (view === 'teams') return h(ui.StudioTemplateSquare, { key: 'teams', ...personal,
+        savedTeams: true, onCreateExpert: () => choose('experts') });
+      return h(AgentWorkspace, { key: view, directory: view === 'experts' ? MyExperts : undefined,
+        onOpenCatalog: personal.onDiscover, onNavigate, dshModel, onCustomize: setSeed });
+    }
+
+    return h('div', { ref: root, className: 'studio-template-surface studio-agent-hub' },
+      h('style', null, peopleStyles),
+      !seed && h('header', { className: 'ak-agent-hub-navigation', 'data-studio-header': true },
+        h('div', { className: 'ak-agent-hub-title' },
+          h('h1', null, '智能体'),
+          view !== 'mine' && h(Menu, { open: menuOpen, portal: true, align: 'end',
+            listClassName: 'studio-menu', onClose: () => setMenuOpen(false),
+            anchor: h('button', { type: 'button', className: 'ak-personal-menu', 'aria-haspopup': 'menu',
+              'aria-expanded': menuOpen, onClick: () => setMenuOpen(open => !open) },
+            view === 'square' ? '我的' : pages[view], agentIcon(h, 'chevron')) },
+          ['experts', 'teams'].map(id => h(MenuItemButton, { key: id, onSelect: () => choose(id) }, pages[id])))),
+        h('div', { className: 'ak-agent-hub-switch' },
+          h(StudioSubnav, { variant: 'segmented', ariaLabel: '智能体页面', items: tabs,
+            value: view === 'mine' ? 'mine' : 'square', onChange: choose }),
+          h('div', { className: 'studio-page-actions' }))),
+      content());
   }
-  return { ExpertCatalogPage, StudioAgentHub };
+  return { StudioAgentHub, TemplateConnector, PersonalDirectory };
 }
-export {
-  createExpertPages
-};

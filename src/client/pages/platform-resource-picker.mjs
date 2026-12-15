@@ -90,7 +90,7 @@ export function createPlatformResourcePicker({
       });
     return Section({ title: compact ? '云端资源与能力' : '平台资源', className: 'ak-platform-resource-picker',
       action: h('div', { className: 'studio-page-actions' },
-        unconfigured ? Button({ size: 'sm', onClick: () => window.dispatchEvent(new CustomEvent('agentkit-studio:open-settings')) }, '配置云端连接') : null,
+        unconfigured ? Button({ size: 'sm', onClick: () => window.dispatchEvent(new CustomEvent('agentkit-studio:open-settings', { detail: 'agentkit-cloud-credentials' })) }, '配置云端连接') : null,
         Button({ size: 'sm', onClick: refresh, disabled: loading }, compact ? '刷新云端资源' : '刷新资源')) },
     compact ? Note({ className: 'ak-agent-directory-info' }, '云端资源变更随下次构建或发布生效。') : null,
     compact ? h('div', { className: 'af-grid-2' }, entries) : entries);

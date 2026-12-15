@@ -28,7 +28,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
   const CloudSessionPage = createCloudSessionPage({ ui, window, hostRemote, actions });
   const oneClickPublication = Boolean(hostRemote.preparePublication && hostRemote.publishAgent && hostRemote.agentPublications);
 
-  function AgentWorkspace({ onNavigate, onOpenCatalog }) {
+  function AgentWorkspace({ onNavigate, onOpenCatalog, directory: Directory = AgentsPage, dshModel, onCustomize }) {
     const incoming = peekAgentDetail(window);
     const submittedPublications = useRef(new Map()).current;
     const [view, setView] = useState(incoming ? 'detail' : 'list');
@@ -107,7 +107,8 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     };
 
     return h('div', { 'data-agent-workspace-view': view },
-      h('div', { hidden: view !== 'list' }, h(AgentsPage, {
+      h('div', { hidden: view !== 'list' }, h(Directory, {
+        dshModel, onNavigate, onCustomize,
         created, visible: view === 'list', submittedPublications,
         onOpen: open,
         onEdit: agent => { setSelectedAgent(agent); edit(agentIdOf(agent)); },
@@ -123,7 +124,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         Button({ variant: 'ghost', onClick: list }, '← 返回 Agent 列表'),
         h(RuntimeCatalogPage, { onNavigate })) : null,
       view === 'create' ? h(AgentCreatePage, {
-        onBack: list, layout: 'workbench',
+        onBack: list, layout: 'workbench', quickExpert: Directory !== AgentsPage, dshModel, ModelSettingsSection: ui.ModelSettingsSection,
         onCreated: agent => { setCreated(agent); list(); notifyChanged(agent.id); },
         oneClickPublication,
         onSavedForDelivery: oneClickPublication ? agent => {
@@ -149,6 +150,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         onBack: () => { setSessionAgent(null); returnToAgent(); },
       }) : null,
       selectedAgent ? h('div', { hidden: view !== 'detail' }, h(AgentWorkbenchPage, {
+        personal: Directory !== AgentsPage,
         key: agentIdOf(selectedAgent), initialAgent: selectedAgent, visible: view === 'detail', refreshKey: detailRefresh, onBack: list, onEdit: edit, onEditManaged: edit, onNavigate,
         onPublicationStarted: (agentId, operationId) => submittedPublications.set(agentId, operationId),
         publishOnOpen, onPublishOnOpenConsumed: () => setPublishOnOpen(false),
@@ -338,13 +340,15 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     const filtered = Boolean(query.trim() || filter !== 'all' || publication !== 'all');
     const clear = () => { setQuery(''); setFilter('all'); setPublication('all'); setPage(1); };
     const emptyTitle = warnings.length ? '当前没有可显示的 Agent' : filtered ? '没有匹配的 Agent' : '还没有 Agent';
-    const emptyAction = warnings.length ? Button({ onClick: () => void load(true) }, '重试') : filtered ? Button({ onClick: clear }, '清除搜索和筛选') : null;
+    const emptyAction = filtered ? Button({ onClick: clear }, '清除搜索和筛选') : warnings.length ? Button({ onClick: () => void load(true) }, '重试') : null;
 
     return h('div', { className: 'ak-agents-list ak-agent-directory-page' },
       warnings.length ? h('p', { className: 'ak-agent-directory-info', role: 'status' },
         agentIcon(h, 'information'), warnings.map(item => item.message || item).join(' ')) : null,
-      h('div', { className: 'studio-chips ak-agent-filters', role: 'group', 'aria-label': 'Agent 范围' }, filters.map(([value, label]) =>
-        h('button', { key: value, type: 'button', 'aria-pressed': filter === value, onClick: () => { setFilter(value); setPage(1); } }, label))),
+      h('div', { className: 'ak-agent-scope' },
+        h('div', { className: 'studio-chips ak-agent-filters', role: 'group', 'aria-label': 'Agent 范围' }, filters.map(([value, label]) =>
+          h('button', { key: value, type: 'button', 'aria-pressed': filter === value, onClick: () => { setFilter(value); setPage(1); } }, label))),
+        visible ? Button({ variant: 'ghost', className: 'ak-agent-runtime-link', onClick: onOpenRuntime }, '运行目标') : null),
       h('div', { className: 'ak-agents-toolbar' },
         visible ? h(Menu, { open: createMenuOpen, portal: true, align: 'start',
           listClassName: 'studio-menu ak-agent-create-menu', onClose: () => setCreateMenuOpen(false),
@@ -352,11 +356,10 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
             'aria-expanded': createMenuOpen, onClick: () => setCreateMenuOpen(open => !open) }, agentIcon(h, 'add'), '新建') },
         [['智能新建', onSmartCreate], ['手动新建', onManualCreate], ['从专家模板创建', onOpenTemplates]].map(([label, run]) =>
           h(MenuItemButton, { key: label, onSelect: () => { setCreateMenuOpen(false); run?.(); } }, label))) : null,
+        visible && nativeTarget && onOpenNativeDsh ? Button({ variant: 'ghost', onClick: () => onOpenNativeDsh(nativeTarget) }, '打开 DEV 原生 DSH 会话') : null,
         h('div', { className: 'ak-agent-directory-tools' },
           Search({ label: '搜索 Agent', placeholder: '请输入名称或 ID 关键词', value: query,
-            onChange: event => { setQuery(event.target.value); setPage(1); }, refreshLabel: '刷新 Agent', busy: status === 'refreshing', onRefresh: () => void load(true) }),
-          visible && nativeTarget && onOpenNativeDsh ? Button({ variant: 'ghost', onClick: () => onOpenNativeDsh(nativeTarget) }, '打开 DEV 原生 DSH 会话') : null,
-          visible ? Button({ variant: 'ghost', className: 'ak-agent-runtime-link', onClick: onOpenRuntime }, '运行目标') : null)),
+            onChange: event => { setQuery(event.target.value); setPage(1); }, refreshLabel: '刷新 Agent', busy: status === 'refreshing', onRefresh: () => void load(true) }))),
       created ? h('div', { role: 'status', className: 'ak-agents-notice' }, `${created.updated ? '已保存' : '已创建'} ${created.name || created.id}（r${created.revision || 1}）`) : null,
       feedback ? h('p', { className: 'ak-agents-notice', role: feedback.error ? 'alert' : 'status' }, feedback.message) : null,
       status === 'refreshing' ? h('p', { className: 'af-note', role: 'status' }, '正在刷新 Agent 列表…') : null,
@@ -381,8 +384,8 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
                   Button({ variant: 'primary', size: 'sm', onClick: () => { setPublication(filterDraft); setPage(1); setFilterDraft(null); } }, '确定')))) : index === 3 ? Sort({ label: '按最近更新时间排序', ascending: sort === 'updated-asc',
               onClick: () => { setSort(sort === 'updated-asc' ? 'updated-desc' : 'updated-asc'); setPage(1); } }) : null))))),
             h('tbody', { role: 'rowgroup' }, status === 'loading' ? skeletons : ready ? rows.map(listRow) : null))),
-        status === 'error' ? h(EmptyState, { icon: '!', title: 'Agent 列表读取失败', detail: request.error, action: Button({ onClick: () => void load() }, '重试') }) : null,
-        status === 'ready' && !rows.length ? h(EmptyState, { title: emptyTitle, action: emptyAction }) : null,
+        status === 'error' ? h(EmptyState, { illustration: 'load', title: 'Agent 列表读取失败', detail: request.error, action: Button({ onClick: () => void load() }, '重试') }) : null,
+        status === 'ready' && !rows.length ? h(EmptyState, { illustration: filtered ? 'search' : 'content', title: emptyTitle, action: emptyAction }) : null,
         ready && total > 0 ? Pager({ page, pageSize, total, label: 'Agent', onChange: setPage,
           onSizeChange: size => { setPageSize(size); setPage(1); } }) : null));
   }

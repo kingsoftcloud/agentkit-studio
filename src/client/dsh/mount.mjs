@@ -1,3 +1,4 @@
+import { createTemplateCacheRow } from './template-cache-row.mjs';
 import { selectCloudPermissionPresentation } from './cloud-permission.mjs';
 import { codexToolDefinition } from './codex-tool.mjs';
 import { mountA2aObservation } from './a2a-observation.mjs';
@@ -144,6 +145,9 @@ export function mountStudio(ctx, app) {
   ctx.effect(() => installStudioFormStyles(), 'agentkit-studio: native forms');
   ctx.effect(() => installBridgeStartupNotice({ window }), 'agentkit-studio: bridge startup notice');
   ctx.effect(() => installWindowDragRegion(), 'agentkit-studio: window drag region');
+  ctx.slots.inject('settings.general.group.data.item', () => ctx.slots.register(
+    { name: 'settings.general.group.data.item', id: 'agentkit-template-cache', order: 95 }, createTemplateCacheRow(React, hostRemote),
+  ));
   // The public launcher owns only the entry button. DSH retains settings
   // state, shortcuts and the original modal, including Studio's sections.
   ctx.slots.inject('settings.launcher', () => ctx.slots.register(
@@ -203,15 +207,22 @@ export function mountStudio(ctx, app) {
 
   // Studio's primary surfaces use the DSH panel list. The schedule launcher
   // is owned by DSH, and workspace tools can be reached from Overview.
-  const navigateStudio = target => {
-    if (target === 'experts' || target === 'agents') {
-      const view = target === 'experts' ? 'catalog' : 'mine';
-      try { window.localStorage.setItem('agentkit-studio:agents-view', view); } catch {}
-      window.dispatchEvent(new CustomEvent('agentkit-studio:agent-view', { detail: view }));
-      target = 'agents';
+  // A direct jump can choose an initial tab. Subsequent sidebar visits always
+  // use that panel's own default. Keep this transient selection in this view.
+  let pendingEntry;
+  const navigateStudio = (target, kind) => {
+    if (target === 'experts') { target = 'agents'; kind = 'square'; }
+    if (target === 'agents') {
+      kind = ['teams', 'experts', 'square'].includes(kind) ? kind : 'mine';
+      window.dispatchEvent(new CustomEvent('agentkit-studio:agent-view', { detail: kind }));
     }
+    const discover = target === 'discover';
+    if (discover) target = 'resource-hub';
     const next = PANELS.find(item => item.page === target || item.id === target);
-    if (next) ctx.layout.selectPanel(next.id);
+    if (next) {
+      pendingEntry = { page: next.page, kind: discover ? undefined : kind, discover: discover ? kind || 'all' : undefined };
+      ctx.layout.selectPanel(next.id);
+    }
   };
   if (!pairedMobileView) installAgentShortcuts(ctx, { window, CustomEvent, actions, navigateStudio });
   // Agents are bound from the Studio Agents page. Admit the preset,
@@ -219,7 +230,7 @@ export function mountStudio(ctx, app) {
   // Session to DSH's own navigation service. This keeps the native
   // composer visible from the first frame and makes binding an explicit
   // action rather than a side effect of opening a custom chat page.
-  ctx.inject(['uiWorkspace', 'sessions', 'modelDirectories', 'workspaces'], navCtx => {
+  ctx.inject(['uiWorkspace', 'sessions', 'modelDirectories', 'workspaces', 'conversation'], navCtx => {
     const binding = createNativeSessionBinding({ navCtx, remote: ctx.remote, layout: ctx.layout, hostRemote, writeConversationAgent, actions, isActive: () => !app.closed() });
     const release = actions.registerBinding(binding.bindAgent);
     const releaseSession = actions.registerSessionOpener(sessionId => { if (app.closed()) return; navCtx.uiWorkspace.openSession(sessionId); ctx.layout.selectPanel(null); }, navCtx.sessions.list);
@@ -240,12 +251,19 @@ export function mountStudio(ctx, app) {
       return () => window.removeEventListener('agentkit-studio:open-authoring', openAuthoring);
     }, 'agentkit-studio:authoring-entry');
   });
+  const dshModel = createDshModelBridge(ctx);
   if (!pairedMobileView) {
+    function StudioPanel({ panel }) {
+      const [entry] = React.useState(() => pendingEntry);
+      React.useEffect(() => { if (entry === pendingEntry) pendingEntry = undefined; }, [entry]);
+      return h(StudioShell, { page: panel.page, onNavigate: navigateStudio, scheduleRemote, dshModel,
+        initialEntry: entry?.page === panel.page ? entry : undefined });
+    }
     const sidebarPanels = PANELS.filter(panel => !['operations', 'schedules'].includes(panel.page));
     PANELS.forEach(panel => {
       ctx.slots.inject('main', () => ctx.slots.register(
         { name: 'main', key: panel.id },
-        () => h(StudioShell, { page: panel.page, onNavigate: navigateStudio, scheduleRemote }),
+        () => h(StudioPanel, { key: panel.id, panel }),
       ));
     });
     sidebarPanels.forEach((panel, index) => {
@@ -256,7 +274,6 @@ export function mountStudio(ctx, app) {
     });
     registerPanelNavigation(ctx, { window });
   }
-  const dshModel = createDshModelBridge(ctx);
 
   // Import existing Studio models into a new DSH profile once. Subsequent
   // edits, including removing the last provider, belong to native settings.

@@ -1,0 +1,113 @@
+import { createHeaderAction } from '../components/header-action.mjs';
+import { expertPortrait } from '../components/template-symbols.mjs';
+import { glyph } from '../components/library-detail.mjs';
+
+export function createPersonalDirectory({ ui, hostRemote, actions, window }) {
+  const { createElement: h, useState, useEffect, useRef } = ui.React;
+  const HeaderAction = createHeaderAction(ui);
+
+  function PersonalDirectory({ team, query, onSearch, onNew, onConversation, onDiscover,
+    total, loading, error, onRetry, children, recommendations }) {
+    const label = team ? '专家团' : '专家';
+    const empty = !total && !query && !loading && !error;
+    const starters = [
+      ['新建' + label, team ? '选择主理人，邀请已有专家分工协作' : '给专家起名，写下职责和擅长的事', team ? 'team' : 'edit', onNew],
+      ...(team ? [] : [['对话创建', '描述需求，和 AI 一起完善配置', 'chat', onConversation]]),
+      [team ? '从模板组建' : '从模板添加', team ? '沿用现成分工，按需调整团队成员' : '按场景找专家，可直接用或自定义', 'panels', onDiscover],
+    ];
+    return h('section', { className: 'ak-personal', 'aria-label': '我的' + label },
+      !empty && total != null && h(HeaderAction, null, h('div', { className: 'ak-people-tools' },
+        h('label', { className: 'ak-personal-search' }, glyph(h, 'search'),
+          h('input', { type: 'search', 'aria-label': '搜索我的' + label, placeholder: '搜索我的' + label,
+            value: query, onChange: e => onSearch(e.target.value) })),
+        h('button', { type: 'button', onClick: onDiscover }, '从模板添加'),
+        onConversation && h('button', { type: 'button', onClick: onConversation }, '对话创建'),
+        h('button', { type: 'button', onClick: onNew, 'data-variant': 'primary' }, glyph(h, 'add'), '新建' + label))),
+      empty && h('div', { className: 'ak-starters' + (team ? '' : ' ak-expert-starters') }, starters.map(([title, detail, icon, onClick]) =>
+        h('button', { type: 'button', key: title, onClick, 'aria-label': title },
+          h('span', { className: 'ak-starter-icon' }, glyph(h, icon, 22)),
+          h('span', null, h('strong', null, title), h('small', null, detail)), glyph(h, 'next', 16)))),
+      error && h('p', { role: 'alert', className: 'sq-error' }, error, ' ',
+        h('button', { className: 'sq-btn', onClick: onRetry }, '重试')),
+      loading && h('div', { role: 'status', className: 'ak-personal-loading' }, '正在读取' + label + '…'),
+      !loading && !error && !total && query && h('p', { className: 'ak-personal-loading' },
+        '没有匹配的' + label + '。', h('button', { className: 'sq-btn', onClick: () => onSearch('') }, '清空搜索')),
+      children, empty && recommendations);
+  }
+
+  function MyExperts({ visible, created, onOpen, onManualCreate, onSmartCreate, onOpenTemplates, dshModel, onCustomize }) {
+    const [query, setQuery] = useState('');
+    const [page, setPage] = useState(1);
+    const [data, setData] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const [chat, setChat] = useState('');
+    const [chatError, setChatError] = useState('');
+    const [revision, setRevision] = useState(0);
+    const pending = useRef(false);
+    const refresh = () => setRevision(n => n + 1);
+    const search = value => { setPage(1); setQuery(value); };
+    useEffect(() => {
+      if (!visible) return;
+      window.addEventListener('agentkit-studio:local-agent-changed', refresh);
+      return () => window.removeEventListener('agentkit-studio:local-agent-changed', refresh);
+    }, [visible]);
+    useEffect(() => {
+      if (!visible) return;
+      let active = true;
+      setLoading(true);
+      setError('');
+      const read = async () => {
+        try {
+          const result = await hostRemote.agents({ source: 'local', includeAvatars: false, pageSize: 24, page, query });
+          if (!active) return;
+          const items = result.items || [];
+          const total = result.total ?? items.length;
+          if (page > 1 && !items.length) { setPage(Math.max(1, Math.ceil(total / 24))); return; }
+          setData({ items, total });
+        } catch (reason) {
+          if (active) setError(reason.message || '无法读取本地专家');
+        } finally { if (active) setLoading(false); }
+      };
+      const timer = window.setTimeout(read, query ? 160 : 0);
+      return () => { active = false; window.clearTimeout(timer); };
+    }, [visible, page, query, revision]);
+
+    async function openChat(id) {
+      if (pending.current) return;
+      pending.current = true;
+      setChatError(''); setChat(id);
+      try { await actions.bindAgent({ agentId: id, throwOnError: true }); }
+      catch (reason) { setChatError(reason.message || '暂时无法打开对话'); }
+      finally { pending.current = false; setChat(''); }
+    }
+
+    if (!visible) return null;
+    return h(PersonalDirectory, { query, onSearch: search, total: data?.total, loading, error, onRetry: refresh,
+      onNew: () => { search(''); onManualCreate(); }, onConversation: onSmartCreate, onDiscover: onOpenTemplates,
+      recommendations: h(ui.StudioTemplateSquare, { initialKind: 'agent', recommendations: true,
+        onDiscover: onOpenTemplates, dshModel, onCustomize }) },
+      created && !loading && data?.items.some(item => item.metadata.id === created.id) && h('p', { className: 'ak-saved', role: 'status' }, '已保存「' + created.name + '」'),
+      chatError && h('p', { role: 'alert', className: 'sq-error' }, chatError),
+      !loading && !error && data?.total > 0 && h('div', { className: 'ak-people-cards' }, data.items.map(agent => {
+        const { id, name, description, updatedAt } = agent.metadata;
+        const runtime = agent.spec?.runtime?.type;
+        const about = agent.spec?.description || description;
+        const updated = Date.parse(updatedAt);
+        return h('article', { key: id, className: 'ak-person-card' },
+          h('button', { className: 'ak-person-info', 'aria-label': '查看' + name + '详情', onClick: () => onOpen(agent) },
+            expertPortrait(h, agent, 48),
+            h('span', null, h('strong', null, name), h('small', null, ui.RUNTIME_LABELS[runtime] || runtime))),
+          h('p', null, about && about !== '由 AgentKit Studio 本地创建' ? about
+            : Number.isFinite(updated) ? '最近更新于 ' + new Date(updated).toLocaleDateString() : '本地专家'),
+          h('div', { className: 'ak-person-actions' },
+            h('button', { onClick: () => onOpen(agent) }, '管理'),
+            h('button', { onClick: () => openChat(id), disabled: !!chat }, glyph(h, 'chat', 15), chat === id ? '正在打开…' : '开始对话')));
+      })),
+      !loading && !error && data?.total > 24 && h('nav', { className: 'ak-people-pager', 'aria-label': '我的专家分页' },
+        h('button', { disabled: page <= 1, onClick: () => setPage(page - 1) }, '上一页'),
+        page + ' / ' + Math.ceil(data.total / 24),
+        h('button', { disabled: page * 24 >= data.total, onClick: () => setPage(page + 1) }, '下一页')));
+  }
+  return { PersonalDirectory, MyExperts };
+}

@@ -45,7 +45,7 @@ test('the update vocabulary defaults to nightly and reserves preview as the comp
   assert.equal(isCompatibilityReleaseChannel('preview'), true);
   assert.equal(isCompatibilityReleaseChannel('nightly'), false);
   // `preview` is a legacy feed: old installs still read it, but it is not a
-  // native runtime channel in DSH 0.3.0-rc.1.
+  // native runtime channel in DSH 0.3.0-rc.2.
   assert.equal(isNativeReleaseChannel('preview'), false);
   assert.equal(isNativeReleaseChannel('latest'), false);
   assert.equal(isNativeReleaseChannel('nightly'), true);

@@ -1,4 +1,5 @@
 /** Only local deployment receipts establish Studio cloud Agent lineage. */
+import { STUDIO_SOURCE_HEADERS } from './cloud-headers.mjs';
 import { CLOUD_EXECUTION_POLICY_CAPABILITY, EXECUTION_MODES, readExecutionMode, readExecutionPolicy } from './execution-policy.mjs';
 import { ksxcAgentPreference } from './host/services/ksxc.mjs';
 import { currentDeployment, deploymentVersions, deploymentVersionId, inspectDeploymentVersion,
@@ -34,7 +35,7 @@ async function inspectManagedDeployment({ remote, record, endpoint, token, fetch
   } else {
     // The public bootstrap asks Server to verify the managed Host with its own runtime credential.
     const response = await fetchImpl(`${endpoint}/agentengine/api/v1/GetAgentUiBootstrap`, {
-      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      method: 'POST', headers: { ...STUDIO_SOURCE_HEADERS, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ AgentId: cloudAgentId }), redirect: 'error', signal: AbortSignal.timeout(10000),
     });
     if (!response.ok) { await response.body?.cancel(); return null; }

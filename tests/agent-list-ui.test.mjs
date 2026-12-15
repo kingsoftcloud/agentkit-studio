@@ -184,6 +184,17 @@ test('unified listing applies search and scope in the Host before paging; emptin
   assert.deepEqual(ui.requests.at(-1).input, listRequest({ sort: 'updated-asc' }));
 });
 
+test('an unavailable cloud list still lets users clear an empty local search', async () => {
+  const ui = harness(async ({ query }) => ({ ...result(query ? [] : [linked]), warnings: ['云端暂不可读'] }));
+  await ui.settle();
+  ui.label('搜索 Agent').props.onChange({ target: { value: '无结果' } });
+  await ui.settle();
+  assert.ok(ui.nodes().some(node => node.props.role === 'status' && node.children.includes('云端暂不可读')));
+  ui.button('清除搜索和筛选').props.onClick();
+  await ui.settle();
+  assert.equal(ui.requests.at(-1).input.query, '');
+});
+
 test('refresh failure keeps the last rows while marking cloud state unknown', async () => {
   let failed = false;
   const ui = harness(async () => {

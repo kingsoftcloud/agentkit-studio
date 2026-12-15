@@ -93,7 +93,7 @@ test('localized lists and URL placeholders remain convertible without invented e
   assert.ok(connector.requiredConfiguration.includes('demo.url'));
 });
 test('local release requires reviewed source digest and license; a downloaded draft cannot load', async t => {
-  const { seed } = await import('../packages/expert-catalog/src/seed.mjs');
+  const { seed } = await import('../packages/expert-catalog/test/fixture.mjs');
   const { prepareRelease } = await import('../scripts/workbuddy/release.mjs');
   const { loadExpertCatalog } = await import('../packages/expert-catalog/src/release.mjs');
   const root = await fixture(t), item = structuredClone(seed.items[0]);
@@ -108,6 +108,6 @@ test('local release requires reviewed source digest and license; a downloaded dr
   assert.throws(() => prepareRelease(source, downloads), /来源或许可/);
   await writeFile(join(root, 'release.json'), JSON.stringify(release));
   const catalog = await loadExpertCatalog(join(root, 'release.json'));
-  assert.equal(catalog.list().items.length, seed.items.length + 1);
+  assert.deepEqual(catalog.list().items.map(row => row.id), ['imported-demo']);
   assert.equal(catalog.prepare('imported-demo').spec.instructions.system, item.spec.instructions.system);
 });

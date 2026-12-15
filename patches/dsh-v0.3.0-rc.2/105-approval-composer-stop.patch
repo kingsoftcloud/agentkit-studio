@@ -1,0 +1,268 @@
+diff --git a/apps/web/tests/approval-composer.e2e.ts b/apps/web/tests/approval-composer.e2e.ts
+index bdb23ec1239a749ddbb3c6f80b66beb08c0f87ff..76a4c89159d99b006fb41fa35c8a4e5b9e4be060 100644
+--- a/apps/web/tests/approval-composer.e2e.ts
++++ b/apps/web/tests/approval-composer.e2e.ts
+@@ -149,7 +149,7 @@ describe.each(MODE === 'record' ? ['button'] as const : ['button', 'keyboard'] a
+             viewport: window.innerHeight,
+           }
+         })
+-        expect(geometry.buttons).toBe(2)
++        expect(geometry.buttons).toBe(3)
+         expect(geometry.scrolls).toBe(true)
+         // The panel and composer share one cap; allow sub-pixel layout variance.
+         expect(Math.abs(geometry.capped - composerCap)).toBeLessThan(1)
+diff --git a/packages/client/ui-approval/README.i18n.yaml b/packages/client/ui-approval/README.i18n.yaml
+index 017e2bf257c9d2564321e429a9e37fc51dc2afff..c5c8be755082d3aea29d8cc9a1d0cf632ef616ff 100644
+--- a/packages/client/ui-approval/README.i18n.yaml
++++ b/packages/client/ui-approval/README.i18n.yaml
+@@ -12,8 +12,8 @@
+   en: 8d6c7c6e63f849f6
+   zh: d89fa273e30b99d3
+ /deepseek-ai-dsh-client-ui-approval/table-of-contents:
+-  en: 18cd0d4aa2308f24
+-  zh: 02cdbb0f6a4ff797
++  en: e485cc50a6b764a2
++  zh: 9b52b76a566e6309
+ /deepseek-ai-dsh-client-ui-approval/model-experience:
+   en: 8161dce49e9f899c
+   zh: a17401e1e78ba6be
+diff --git a/packages/client/ui-approval/README.md b/packages/client/ui-approval/README.md
+index 3ab514b57b35181aa3309430b1aaad80cc0c9868..4a266b985e33aa92f12cbf642df44e96b6c0a6e0 100644
+--- a/packages/client/ui-approval/README.md
++++ b/packages/client/ui-approval/README.md
+@@ -18,6 +18,8 @@ Browser approval presentation over the Agent-scoped Remote Event waterfall. The
+ 
+ -----
+ 
++When the browser can cancel the current Session, **Stop generating** aborts its turn and dismisses the waiting tool approval.
++
+ Focus the approval detail region to approve with Enter or reject with Escape. The mounted plugin reserves both keys against editable shortcuts. Enter on the focused Reject button retains its native reject action. Input controls and IME candidates keep their own keys. Keyboard and pointer actions share one pending-request lock; a withdrawn or replaced request cannot accept another answer, and an earlier failed answer cannot unlock its replacement.
+ 
+ The allow action is the highlighted primary button, paired with the outlined reject action on the trailing edge. When persistent decisions are supported, a **Remember my choice** checkbox (**Remember my choice for this app** when a subject is shown) sits on the leading edge and starts unchecked for each request. While unchecked, Enter and Allow grant the limited scope and Escape and Reject refuse only this request. Checking the box routes Allow or Enter to the persistent grant and Reject or Escape to the persistent refusal. The shortcut reference uses Allow because the caller supplies that scope.
+diff --git a/packages/client/ui-approval/README.zh.md b/packages/client/ui-approval/README.zh.md
+index 3c2fde75f2259780e2c471411af8bcdacca02224..04f0f8c3a147fc08929ddb9e5934f50ee10dd98c 100644
+--- a/packages/client/ui-approval/README.zh.md
++++ b/packages/client/ui-approval/README.zh.md
+@@ -18,6 +18,8 @@ kind: "package-reference"
+ 
+ -----
+ 
++浏览器有权取消当前会话时，点击**停止生成**会终止这一轮，并撤回待处理的工具审批。
++
+ 聚焦审批详情区域后，Enter 批准，Esc 拒绝。插件挂载期间，这两个按键不能分配给可编辑快捷键。聚焦“拒绝”按钮后，Enter 保留按钮原生拒绝操作。输入控件与输入法候选保留各自的按键。键盘和指针操作共用同一待处理请求锁；已撤销或替换的请求不能再次作答，较早请求的失败也不会解锁替代请求。
+ 
+ 允许操作始终作为高亮主按钮，与描边拒绝按钮一起位于右侧。支持持久化决策时，左侧提供默认未勾选的“记住我的选择”复选框（包含应用对象时显示“记住对此应用的选择”）。未勾选时，Enter 和允许按钮授予有限范围的许可，Escape 和拒绝按钮仅拒绝本次请求；勾选后，允许或 Enter 执行持久允许，拒绝或 Escape 执行持久拒绝。快捷键说明使用“允许”，具体范围由调用方提供。
+diff --git a/packages/client/ui-approval/src/client/ApprovalCard.tsx b/packages/client/ui-approval/src/client/ApprovalCard.tsx
+index fcd0bc4259be04bd4096b81d3faea5353e4fb149..69e7c5ce51ec8e9b2d3276e8829d71c13066de42 100644
+--- a/packages/client/ui-approval/src/client/ApprovalCard.tsx
++++ b/packages/client/ui-approval/src/client/ApprovalCard.tsx
+@@ -16,7 +16,7 @@ export function ApprovalCard(props: FactoryComponentPropsOf<'conversation.approv
+ }
+ 
+ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card'>) {
+-  const { requestKey, title, description, subject, warning, allowLabel, canAnswer, onAllow, onReject, remember, t } = props
++  const { requestKey, title, description, subject, warning, allowLabel, canAnswer, onAllow, onReject, onStop, remember, t } = props
+   const detail = props.callId === undefined ? null : props.renderSlot('conversation.approval.detail', { callId: props.callId })
+   const Portal = props.useDocumentPortal()
+   const [answered, setAnswered] = useState(false)
+@@ -54,6 +54,7 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
+     if (event.repeat || composing.current || compositionEnded.current || event.nativeEvent.isComposing || event.keyCode === 229) return
+     answer(event.key === 'Enter' ? currentAllow : currentReject)
+   }
++  const answerStop = useCallback(() => { if (onStop !== undefined) answer(onStop) }, [answer, onStop])
+   const answerReject = useCallback(() => { answer(currentReject) }, [answer, currentReject])
+   const answerAllow = useCallback(() => { answer(currentAllow) }, [answer, currentAllow])
+   return (
+@@ -93,6 +94,9 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
+             />
+           )}
+           <div className={css.actions}>
++            {onStop !== undefined && <Button variant="outline" disabled={answered} onClick={answerStop}>
++              {t('stop')}
++            </Button>}
+             <Button variant="outline" className={css.reject} disabled={answered} onClick={answerReject}>
+               {t('reject')}
+             </Button>
+diff --git a/packages/client/ui-approval/src/client/ApprovalPanel.tsx b/packages/client/ui-approval/src/client/ApprovalPanel.tsx
+index b77a757bab573c5a0a33588367f6e27a9c00fdf2..a416c1388f4cc28bd2b52cdc54426e91cb3fdda4 100644
+--- a/packages/client/ui-approval/src/client/ApprovalPanel.tsx
++++ b/packages/client/ui-approval/src/client/ApprovalPanel.tsx
+@@ -8,6 +8,8 @@ import type { ApprovalComposerProps } from './contract/slots.ts'
+  */
+ export function ApprovalPanel(props: ApprovalComposerProps) {
+   const approval = props.matched
++  const cancelAllowed = props.useAccess('session/cancel')
++  const canStop = cancelAllowed && props.sessionId === approval.sessionId
+   const reason = approval.displayReason === undefined ? approval.reason : props.resolveReason(approval.displayReason)
+   return props.renderFactorySlot('conversation.approval.card', {
+     requestKey: approval.key,
+@@ -16,5 +18,6 @@ export function ApprovalPanel(props: ApprovalComposerProps) {
+     canAnswer: () => approval.answerable,
+     onAllow: () => approval.answer('allowed-once'),
+     onReject: () => approval.answer('rejected'),
++    ...(canStop ? { onStop: () => props.stopSession(approval.sessionId) } : {}),
+   })
+ }
+diff --git a/packages/client/ui-approval/src/client/contract/slots.ts b/packages/client/ui-approval/src/client/contract/slots.ts
+index 54b49820a6090156faf6c8f17640ed8f788bb342..d276a16b68c522004f1d6422cd878439067468e3 100644
+--- a/packages/client/ui-approval/src/client/contract/slots.ts
++++ b/packages/client/ui-approval/src/client/contract/slots.ts
+@@ -193,6 +193,8 @@ export interface ApprovalInjected {
+    * @returns text for the active UI language.
+    */
+   resolveReason(reason: NonNullable<ApprovalPresentationRequest['displayReason']>): string
++  /** Cancel the Session's in-flight turn through its normal control path. */
++  stopSession(sessionId: SessionId): Promise<void>
+ }
+ 
+ /** Full props of the approval composer takeover. */
+@@ -225,6 +227,8 @@ export interface ApprovalCardInput {
+   onAllow: () => Promise<void>
+   /** Refuse this request. */
+   onReject: () => Promise<void>
++  /** Optional cancellation of the active turn, distinct from rejecting this request. */
++  onStop?: () => Promise<void>
+   /** Persistent choices paired with the remember checkbox; absent when the caller cannot save decisions. */
+   remember?: {
+     /** Grant persistently when the remember checkbox is checked. */
+diff --git a/packages/client/ui-approval/src/client/index.ts b/packages/client/ui-approval/src/client/index.ts
+index 4073a85aa2291fb212aff1b028628cdd72fb7da9..764491a66e2bb9d8f707352095120a4968639755 100644
+--- a/packages/client/ui-approval/src/client/index.ts
++++ b/packages/client/ui-approval/src/client/index.ts
+@@ -102,6 +102,12 @@ export function apply(ctx: ClientContext): void {
+     locale: NS,
+     inject: () => ({
+       resolveReason: (reason: NonNullable<PendingApproval['displayReason']>) => ctx.locale.resolveText(reason),
++      stopSession: async (sessionId: PendingApproval['sessionId']) => {
++        const session = ctx.sessions.binding(sessionId)?.session
++        if (session === undefined) throw new Error('approval session is unavailable')
++        const result = await session.cancel()
++        if (!result.ok) throw new Error(result.error.message)
++      },
+     }),
+   }, ApprovalPanel))
+   ctx.remote.$on('approval/request', function (request, next) {
+diff --git a/packages/client/ui-approval/src/client/locales.ts b/packages/client/ui-approval/src/client/locales.ts
+index d1cfba02ed6cabd4aa92c15f99b5ad3859f37fc6..d9a81853191257971351e7a082116fc31c596b50 100644
+--- a/packages/client/ui-approval/src/client/locales.ts
++++ b/packages/client/ui-approval/src/client/locales.ts
+@@ -6,6 +6,7 @@ export const zh = {
+   'detail.aria': '审批详情',
+   escalation: '工具 {toolName} 请求越权执行',
+   reject: '拒绝',
++  stop: '停止生成',
+   allow: '允许',
+   allowOnce: '允许一次',
+   rememberChoice: '记住我的选择',
+@@ -21,6 +22,7 @@ export const en = {
+   'detail.aria': 'Approval details',
+   escalation: 'Tool {toolName} requests privileged execution',
+   reject: 'Reject',
++  stop: 'Stop generating',
+   allow: 'Allow',
+   allowOnce: 'Allow once',
+   rememberChoice: 'Remember my choice',
+@@ -33,6 +35,7 @@ export const ja = {
+   'detail.aria': '承認の詳細',
+   'escalation': 'ツール {toolName} が特権実行を要求しています',
+   'reject': '拒否',
++  stop: '生成を停止',
+   'allow': '許可',
+   'allowOnce': '1 回だけ許可',
+   'rememberChoice': '選択を記憶する',
+@@ -45,6 +48,7 @@ export const es = {
+   'detail.aria': 'Detalles de aprobación',
+   escalation: 'La herramienta {toolName} solicita ejecución privilegiada',
+   reject: 'Rechazar',
++  stop: 'Detener generación',
+   allow: 'Permitir',
+   allowOnce: 'permitir una vez',
+   rememberChoice: 'Recordar mi elección',
+@@ -57,6 +61,7 @@ export const fr = {
+   'detail.aria': "Détails de l'approbation",
+   escalation: "L'outil {toolName} demande une exécution privilégiée",
+   reject: 'Rejeter',
++  stop: 'Arrêter la génération',
+   allow: 'Autoriser',
+   allowOnce: 'Autoriser une fois',
+   rememberChoice: 'Mémoriser mon choix',
+@@ -69,6 +74,7 @@ export const de = {
+   'detail.aria': 'Einzelheiten zur Genehmigung',
+   escalation: 'Tool {toolName} fordert privilegierte Ausführung an',
+   reject: 'Ablehnen',
++  stop: 'Generierung stoppen',
+   allow: 'Erlauben',
+   allowOnce: 'Einmal zulassen',
+   rememberChoice: 'Meine Auswahl merken',
+@@ -81,6 +87,7 @@ export const ru = {
+   'detail.aria': 'Детали утверждения',
+   escalation: 'Инструмент {toolName} запрашивает привилегированное выполнение',
+   reject: 'Отклонить',
++  stop: 'Остановить генерацию',
+   allow: 'Разрешить',
+   allowOnce: 'Разрешить один раз',
+   rememberChoice: 'Запомнить мой выбор',
+@@ -93,6 +100,7 @@ export const pt = {
+   'detail.aria': 'Detalhes de aprovação',
+   escalation: 'A ferramenta {toolName} solicita execução privilegiada',
+   reject: 'Rejeitar',
++  stop: 'Parar geração',
+   allow: 'Permitir',
+   allowOnce: 'Permitir uma vez',
+   rememberChoice: 'Lembrar minha escolha',
+diff --git a/packages/client/ui-approval/tests/ui-approval.client.spec.tsx b/packages/client/ui-approval/tests/ui-approval.client.spec.tsx
+index e4087355c90ade1c4297938c094e95444f6ab0a5..bb2cee552f3e72eddc84af4b04ee5782d052a328 100644
+--- a/packages/client/ui-approval/tests/ui-approval.client.spec.tsx
++++ b/packages/client/ui-approval/tests/ui-approval.client.spec.tsx
+@@ -338,12 +338,16 @@ function panelProps(
+     escalation: `Tool ${pending.toolName} asks`,
+     reject: 'Reject',
+     allow: 'Allow',
++    stop: 'Stop generating',
+     allowOnce: 'Allow once',
+     rememberChoice: 'Remember my choice',
+     rememberChoiceForApp: 'Remember my choice for this app',
+   }
+   return {
+     matched: pending,
++    sessionId: pending.sessionId,
++    useAccess: () => false,
++    stopSession: vi.fn(async () => undefined),
+     renderFactorySlot: (_name: string, input: ApprovalCardInput) => <ApprovalCard {...{ ...input, renderSlot,
+       t: (key: string) => messages[key] ?? key, useDocumentPortal: () => Portal } as FactoryComponentPropsOf<'conversation.approval.card'>} />,
+     resolveReason: (reason: NonNullable<PendingApproval['displayReason']>) => reason.en,
+@@ -352,6 +356,24 @@ function panelProps(
+ }
+ 
+ describe('ApprovalPanel', () => {
++  it('stops the owning session without granting or refusing its pending tool', async () => {
++    const controller = new AbortController()
++    const pending = new PendingApproval(id('s1'), { toolName: 'bash', signal: controller.signal })
++    const reason = new Error('turn stopped')
++    const stopSession = vi.fn(async () => { controller.abort(reason) })
++    const props = panelProps(pending)
++    const view = render(<ApprovalPanel {...props} stopSession={stopSession} />)
++    expect(screen.queryByRole('button', { name: 'Stop generating' })).toBeNull()
++    view.rerender(<ApprovalPanel {...props} useAccess={() => true} sessionId={id('s2')} stopSession={stopSession} />)
++    expect(screen.queryByRole('button', { name: 'Stop generating' })).toBeNull()
++    view.rerender(<ApprovalPanel {...props} useAccess={action => action === 'session/cancel'} stopSession={stopSession} />)
++    const observed = expect(pending.result).rejects.toBe(reason)
++    fireEvent.click(screen.getByRole('button', { name: 'Stop generating' }))
++    await observed
++    expect(stopSession).toHaveBeenCalledExactlyOnceWith(id('s1'))
++    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Allow once' }).disabled).toBe(true)
++  })
++
+   it('renders fallback copy without detail and returns rejection', async () => {
+     const pending = new PendingApproval(id('s1'), { toolName: 'bash' })
+     const props = panelProps(pending)
+diff --git a/snapshots/web/approval-composer/ui.expected.md b/snapshots/web/approval-composer/ui.expected.md
+index af90559c07bb629a6fe860a7d5da05341d7fbea3..7e4a42dac7bc440058c919ff8a9f61cc0a639555 100644
+--- a/snapshots/web/approval-composer/ui.expected.md
++++ b/snapshots/web/approval-composer/ui.expected.md
+@@ -1,4 +1,5 @@
+ - text: Waiting for approval
+ - group "Approval details": "Allow this operation with workspace-write permissions: Need to write the notes.txt file as requested by the user. echo 'tok63z tokc7y tokibx tokofw tokujv tok10nu tok16rt tok1cvs tok1izr tok1p3q tok1v7p tok21bo tok2a4 tok8e3 tokei2 tokkm1 tokqq0 tokwtz tok12xy tok191x tok1f5w tok1l9v tok1rdu tok1xht tok23ls tok4k8 tokao7 tokgs6 tokmw5 tokt04 tokz43 tok1582 tok1bc1 tok1hg0 tok1njz tok1tny tok1zrx tokqd tok6uc tokcyb tokj2a tokp69 tokva8 tok11e7 tok17i6 tok1dm5 tok1jq4 tok1pu3 tok1vy2 tok2221 tok30h tok94g tokf8f toklce tokrgd tokxkc tok13ob tok19sa tok1fw9 tok1m08 tok1s47 tok1y86 tok24c5 tok5al tokbek tokhij toknmi toktqh tokzug tok15yf tok1c2e tok1i6d tok1oac tok1ueb tok20ia tok1gq tok7kp tokdoo tokjsn tokpwm tokw0l tok124k tok188j tok1eci tok1kgh tok1qkg tok1wof tok22se tok3qu tok9ut tokfys tokm2r toks6q tokyap tok14eo tok1ain tok1gmm tok1mql tok1suk tok1yyj tok252i tok60y tokc4x toki8w tokocv tokugu tok10kt tok16os tok1csr tok1iwq tok1p0p tok1v4o tok218n tok273 tok8b2 tokef1 tokkj0 tokqmz tokwqy tok12ux tok18yw tok1f2v tok1l6u tok1rat tok1xes tok23ir tok4h7 tokal6 tokgp5 tokmt4 toksx3 tokz12 tok1551 tok1b90 tok1hcz tok1ngy tok1tkx tok1zow toknc tok6rb tokcva tokiz9 tokp38 tokv77 tok11b6 tok17f5 tok1dj4 tok1jn3 tok1pr2 tok1vv1 tok21z0 tok2xg tok91f tokf5e tokl9d tokrdc tokxhb tok13la tok19p9 tok1ft8 tok1lx7 tok1s16 tok1y55 tok2494 tok57k tokbbj tokhfi toknjh toktng tokzrf tok15ve tok1bzd tok1i3c tok1o7b tok1uba tok20f9 tok1dp tok7ho tokdln tokjpm tokptl tokvxk tok121j tok185i tok1e9h tok1kdg tok1qhf tok1wle tok22pd tok3nt tok9rs tokfvr toklzq toks3p toky7o tok14bn tok1afm tok1gjl tok1mnk tok1srj tok1yvi tok24zh tok5xx tokc1w toki5v toko9u tokudt tok10hs tok16lr tok1cpq tok1itp tok1oxo tok1v1n tok215m tok242 tok881 tokec0 tokkfz tokqjy tokwnx' > notes.txt"
++- button "Stop generating"
+ - button "Reject"
+ - button "Allow once"

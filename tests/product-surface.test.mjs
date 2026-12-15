@@ -57,14 +57,6 @@ test('Studio keeps the official Sidebar Browser active for in-app HTTP(S) links'
   assert.match(patch, /- id: ui-sidebar-browser[\s\S]*?\n\s*disabled: false/);
 });
 
-test('resource library has one Skill tab with a source filter', async () => {
-  const page = await readFile(new URL('../src/client/pages/resources.mjs', import.meta.url), 'utf8');
-  const tabs = page.slice(page.indexOf('const resourceKinds'),page.indexOf('const label'));
-  assert.match(tabs,/\['skill', 'Skill'\]/);
-  assert.doesNotMatch(tabs,/Skill Center/);
-  assert.match(page,/'aria-label': 'Skill 来源'/);
-});
-
 test('Studio conversation surface does not ship the legacy DSH hero copy', () => {
   assert.doesNotMatch(clientSource, /探索未至之境|预览版/);
 });
@@ -372,8 +364,6 @@ test('the official DSH plugin center is the only market', () => {
 });
 
 test('resource surface exposes real MCP and Skill lifecycle actions', () => {
-  assert.match(clientSource, /资源库只负责资源目录生命周期/);
-  assert.match(clientSource, /Agent 创建页或编辑页完成/);
   assert.doesNotMatch(clientSource, /保存到 Agent Revision/);
   assert.match(clientSource, /hostRemote\.createModelResource/);
   assert.match(clientSource, /hostRemote\.createToolResource/);

@@ -30,8 +30,8 @@ DSH owns loading, dependency resolution, and lifecycle. Studio only makes the pl
 {
   "id": "agentkit-studio",
   "version": "0.0.25",
-  "requiredHostApi": "dsh-native/0.3.0-rc.1",
-  "requiredDsh": "0.3.0-rc.1",
+  "requiredHostApi": "dsh-native/0.3.0-rc.2",
+  "requiredDsh": "0.3.0-rc.2",
   "requiredHostContract": 1,
   "capabilities": [
     "studio.agent.catalog",
@@ -53,7 +53,7 @@ DSH owns loading, dependency resolution, and lifecycle. Studio only makes the pl
 | `capabilities` | string[] | ✅ | Capability names you provide | Downstream probes fail |
 | `contributes` | string[] | ✅ | Extension point kinds you contribute | Extension does not mount |
 
-`requiredDsh` is compared for **exact equality**, not `>=`. Writing `0.2.3` does not authorize `0.3.0-rc.1`.
+`requiredDsh` is compared for **exact equality**, not `>=`. Writing `0.2.3` does not authorize `0.3.0-rc.2`.
 Source: `src/host/compatibility.mjs:25`.
 
 ## The four capabilities and three contributions

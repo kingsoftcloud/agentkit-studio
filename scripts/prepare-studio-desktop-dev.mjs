@@ -3,6 +3,7 @@ import { readFile, writeFile, mkdir, symlink } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { join, resolve, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import product from '../src/product.json' with { type: 'json' };
 import { assertDesktopDevHome, assertDesktopDevResources } from './desktop-dev-resources.mjs';
 const root = resolve(process.env.AGENTKIT_DSH_ROOT || '');
 if (!process.env.AGENTKIT_DSH_ROOT || !process.env.DSH_HOME || !process.env.STUDIO_VERIFY_ELECTRON) throw new Error('Specify isolated DSH root/home and real Electron executable');
@@ -29,7 +30,10 @@ const installed = process.env.STUDIO_VERIFY_PLUGIN_ROOT
 const studio = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
 const manifest = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'));
 manifest.dependencies[studio.name] = studio.version;
-manifest.dsh = { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', studio.name] } };
+manifest.dsh = { profile: {
+  bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', ...product.desktop.defaultBundles],
+  defaultPluginIndexUrl: product.desktop.defaultPluginIndexUrl,
+} };
 await writeFile(join(project, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
 const descriptor = JSON.parse(await readFile(join(project, 'desktop-runtime.json'), 'utf8'));
 descriptor.sharedPackages.push({ name: studio.name, version: studio.version, path: `node_modules/${studio.name}` });

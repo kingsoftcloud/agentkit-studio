@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { seed } from '../packages/expert-catalog/src/seed.mjs';
+import { seed } from '../packages/expert-catalog/test/fixture.mjs';
 import { createExpertCatalog } from '../packages/expert-catalog/src/catalog.mjs';
 import { createAgentStore } from '../src/agent-store.mjs';
 import { createTemplateAuthoring } from '../src/template-authoring.mjs';
@@ -81,6 +81,25 @@ test('unconfigured model never creates an Agent, even when gateway metadata list
   const f = await fixture(t), service = createTemplateSummon({ ...f.options, models: { profile: async () => { throw new Error('no credential'); } } });
   const result = await service.summon({ ref: f.ref, requestId: randomUUID() });
   assert.equal(result.status, 'needs-input'); assert.ok(result.plan.missing.some(row => row.kind === 'model')); assert.equal((await f.store.list()).length, 0);
+});
+test('a missing default can use one verified local model, but never guesses between profiles', async t => {
+  const f = await fixture(t);
+  const items = [
+    { resourceId: 'missing', status: 'credential-missing' },
+    { resourceId: 'gateway', status: 'available' },
+    { resourceId: 'configured-model', status: 'configured' },
+  ];
+  const service = createTemplateSummon({
+    ...f.options, resources: async () => ({ items }),
+    models: { profile: async id => {
+      if (!id) throw new Error('default is missing its key');
+      return { id };
+    } },
+  });
+  assert.equal((await service.plan({ ref: f.ref })).modelId, 'configured-model');
+  items.push({ resourceId: 'second', status: 'configured' });
+  assert.ok((await service.plan({ ref: f.ref })).missing.some(row => row.kind === 'model'));
+  assert.equal((await service.plan({ ref: f.ref, bindings: { modelId: 'second' } })).modelId, 'second');
 });
 test('public MCP dependency is installed, probed and reused; authenticated dependencies require prior connection', async t => {
   const server = { name: 'public', transport: 'http', endpointUrl: 'https://example.invalid/mcp', version: '1.0.0' };

@@ -36,6 +36,8 @@ async function fixture(t) {
 test('streamed bytes support cancel/resume with Range; complete cache and installed Skills avoid new downloads',async t=>{
   const f=await fixture(t),controller=new AbortController(),progress=[];
   await assert.rejects(()=>f.cache.download(f.asset,{signal:controller.signal,onProgress:event=>{progress.push(event);if(event.phase==='downloading'&&event.received>=32768)controller.abort();}}),{code:'TEMPLATE_CANCELLED'});
+  // A user can clean finished packages while a cancelled transfer is resumable.
+  await f.cache.clear();
   const path=await f.cache.download(f.asset,{onProgress:event=>progress.push(event)});
   assert.ok(f.calls.some(row=>row.startsWith('bytes=')));assert.equal(hash(await readFile(path)),f.asset.sha256);
   const calls=f.calls.length;await f.cache.download(f.asset);assert.equal(f.calls.length,calls);

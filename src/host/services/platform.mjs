@@ -10,7 +10,7 @@ export function createPlatformServices(ctx, { env: runtimeEnv, portableRuntime, 
     const serverClientPromise = managedRuntime
         ? import('../../managed-resource-client.mjs').then(({ createManagedResourceClient }) => createManagedResourceClient({ runtime: managedRuntime, env: runtimeEnv, getResourcePermit: () => managedResourceContext?.permit(), getResourceSignal: () => managedResourceContext?.signal() }))
         : configurationPromise.then(configuration => import('../../server-client.mjs').then(({ createAgentEngineClient }) => createAgentEngineClient({
-        configuration,
+        configuration, credentials: credentialsService,
         sessionToken: runtimeEnv.AGENTKIT_STUDIO_HOST_SESSION_TOKEN || '',
         serverUrl: runtimeEnv.AGENTKIT_STUDIO_HOST_URL || '',
         ...cloudEndpointOptions,

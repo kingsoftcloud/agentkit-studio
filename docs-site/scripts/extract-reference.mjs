@@ -1158,8 +1158,6 @@ const ACTION_DOCS = {
   DeleteMemory: { domain: "memory", zh: "删除一条记忆", en: "Delete one memory record" },
   ListMCPs: { domain: "mcp", zh: "列出 MCP Server", en: "List MCP servers" },
   GetMCP: { domain: "mcp", zh: "读取单个 MCP Server", en: "Read one MCP server" },
-  CreateMCP: { domain: "mcp", zh: "创建 MCP Server", en: "Create an MCP server" },
-  UpdateMCP: { domain: "mcp", zh: "更新 MCP Server", en: "Update an MCP server" },
   DeleteMCP: { domain: "mcp", zh: "删除 MCP Server 并清理云端资源", en: "Delete an MCP server and its cloud resources" },
   ListSkillWorkspaces: { domain: "skill", zh: "列出 Skill 工作空间", en: "List skill workspaces" },
   ListSkillSpaces: { domain: "skill", zh: "列出 Skill Space（AICP）", en: "List skill spaces (AICP)" },
@@ -1222,7 +1220,10 @@ function extractAgentEngineApi() {
   // Capability keys are read from the returned manifest object literal.
   const manifestKeys = [...capabilities.matchAll(/^\s{4}([A-Z][A-Za-z0-9_]*):/gm)].map((entry) => entry[1]);
 
-  return { actions, server, skill, manifestKeys, total: actions.length, clientLines: lines.length };
+  const management = [...new Set([...read("src/cloud-resource-management.mjs")
+    .matchAll(/\b(?:list|detail|create|update|delete): '([A-Z]\w+)'/g)].map(match => match[1]))];
+  const milvus = [...read("src/kcmem-client.mjs").matchAll(/send\('[A-Z]+', '([A-Z]\w+)'/g)].map(match => match[1]);
+  return { actions, server, skill, management, milvus, manifestKeys, total: actions.length, clientLines: lines.length };
 }
 
 /** Error codes this page documents; each pointer is the throw site. */
@@ -1518,6 +1519,15 @@ for (;;) {
 <Callout type="info" title="${L('Stream 和 ApiFormat 都不能省', 'Neither Stream nor ApiFormat is optional')}">
 ${L('`Stream: true` 决定响应是 SSE 而不是 JSON；`ApiFormat: \'responses\'` 决定帧是 Responses 形状。少任何一个，客户端都会按错误的解析器读响应。', '`Stream: true` makes the response SSE rather than JSON; `ApiFormat: \'responses\'` makes the frames Responses-shaped. Drop either one and the client parses the response with the wrong reader.')}
 </Callout>
+
+## ${L('资源管理', 'Resource management')}
+
+${L('「资源库 → 我的资源」通过', 'The resource management view uses')} ${C('platform/manage')} ${L('请求 Host。Host 检查当前账号和资源，按服务调用下列接口。页面只接收业务字段和操作回执。', 'to ask the Host to check the account and resource before calling the following APIs. Only display fields and receipts reach the page.')}
+
+- AgentEngine / AICP · ${api.management.map(C).join(', ')}
+- KCMem (Milvus) · ${api.milvus.map(C).join(', ')}
+
+${L('KCMem 的删除操作作用于整个实例。AICP 的同名接口只删除单条记忆。以上专用调用单独列出，下面统计通用客户端的接口。', 'In KCMem, deletion removes an instance. The AICP action with the same name deletes an individual memory. The table below counts actions in the general client separately.')}
 
 ## ${L('Action 总表', 'Action reference')}
 

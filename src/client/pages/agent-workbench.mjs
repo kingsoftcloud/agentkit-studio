@@ -1,3 +1,4 @@
+import { expertPortrait } from '../components/template-symbols.mjs';
 import { breadcrumb } from '../components/breadcrumb.mjs';
 import { agentPublicationStatus, localPublicationStatus, servingVersionChanged } from '../../agent-workbench-status.mjs';
 import { isManagedRuntimeType } from '../../runtime-types.mjs';
@@ -54,7 +55,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
   const { Button, Collapsible, Note, Section, Select, Summary, Switch } = createFormKit(ui);
   const ExpandableText = createExpandableText(ui);
   const AgentBuildComparison = createAgentBuildComparison({ ui, hostRemote });
-  const { ReleaseHistory, VersionDiff } = createCloudReleaseViews({ ui, hostRemote });
+  const { ReleaseHistory, VersionDiff, CurrentVersion } = createCloudReleaseViews({ ui, hostRemote });
   const CloudAgentVersions = createCloudAgentVersions({ ui, hostRemote, VersionDiff });
   const CloudDraftRestore = createCloudDraftRestore({ ui, hostRemote });
   const CloudSessionTurns = createCloudSessionTurns({ ui, hostRemote });
@@ -119,7 +120,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       ])) : null);
   }
 
-  function AgentWorkbenchPage({ initialAgent, refreshKey, onBack, onEdit, onEditManaged, onDeleteLocal, onDeleteManaged, onRestored, onOpenCloudSession,
+  function AgentWorkbenchPage({ initialAgent, personal, refreshKey, onBack, onEdit, onEditManaged, onDeleteLocal, onDeleteManaged, onRestored, onOpenCloudSession,
     deliveryAfterSave, onDeliveryAfterSaveConsumed, onPublicationStarted, publishOnOpen, onPublishOnOpenConsumed, initialTab, visible = true }) {
     const id = agentId(initialAgent);
     const initialCloud = !initialAgent?.metadata?.local;
@@ -531,10 +532,10 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       if (cloudId && versionTab === 'history') {
         content = h(ReleaseHistory, { key: cloudId, agentId: cloudId, refreshKey: JSON.stringify([refreshKey, retry]),
           selected: release?.agentId === cloudId ? release.record : null, onSelect: openRelease,
-          onLogs: canReadPodLogs ? openPodLogs : null });
+          cloud, onLogs: canReadPodLogs ? openPodLogs : null });
       } else if (cloudId && versionTab === 'platform') {
         content = h(CloudAgentVersions, { key: cloudId, agentId: cloudId,
-          observedVersionId, refreshKey, refreshAttempt: retry, rollbackPending,
+          cloud, observedVersionId, refreshKey, refreshAttempt: retry, rollbackPending,
           deployment: target, onRelease: openRelease, onRollback: hostRemote.prepareDeploymentUpdate && hostRemote.applyDeploymentUpdate ? reviewRollback : null,
           onCloudRollback: cloud.managedRuntime && isManagedRuntimeType(cloud.spec?.runtime?.type) && hostRemote.prepareCloudRollback && hostRemote.applyCloudRollback
             ? result => {
@@ -563,8 +564,10 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       && cloud.spec?.runtime?.type === 'dsh-native' && onOpenCloudSession;
     const draftActions = view === 'local' && displayLocal;
     return h('div', { className: 'ak-workbench', 'data-studio-agent-workbench': id, 'data-view': view, 'aria-busy': pending || undefined },
-      breadcrumb(h, { parent: '智能体', current: display?.metadata?.name || displayId, label: '返回智能体列表', onBack, autoFocus: true }),
+      breadcrumb(h, { parent: personal ? '我的专家' : '智能体', current: display?.metadata?.name || displayId,
+        label: personal ? '返回我的专家' : '返回智能体列表', onBack, autoFocus: true }),
       h('header', { className: 'studio-page-header ak-workbench-heading' },
+        expertPortrait(h, display, 40),
         h('div', { className: 'ak-workbench-title' },
           h('div', { className: 'ak-workbench-row ak-workbench-name' },
             h('h1', null, display?.metadata?.name || displayId),
@@ -573,6 +576,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
             h('span', { className: 'ak-workbench-id' }, h('code', null, displayId),
               Button({ size: 'sm', variant: 'ghost', onClick: copyId, 'aria-label': '复制 Agent ID', title: '复制 Agent ID' }, agentIcon(h, 'copy')),
               copyStatus ? h('span', { role: 'status' }, copyStatus) : null),
+            displayCloud?.metadata?.creationSource && h('span', null, { studio: 'Studio 创建', console: '控制台创建' }[displayCloud.metadata.creationSource]),
+            cloudId && hostRemote.listCloudAgentVersions && h(CurrentVersion, { agentId: cloudId, refreshKey: [refreshKey, retry, observedVersionId] }),
             local?.metadata?.restoreSource ? h(Pill, null, local.metadata.restoreSource.kind === 'cloud-declaration' ? '从云端定义导入' : '已从云端恢复') : null)),
         h('div', { className: 'studio-page-actions ak-workbench-actions' },
           Button({ size: 'sm', variant: draftActions ? 'outline' : 'primary', 'aria-label': view === 'local' ? '对话 · 本地 Agent' : undefined,

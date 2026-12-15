@@ -12,13 +12,14 @@ async function serveWorkbenchAsset(request, response) {
   const file = request.url?.slice(iconPath.length);
   const name = file?.match(/^([a-z-]+)\.svg$/)?.[1];
   const png = ['welcome-mascot.png', 'empty-states-light.png', 'empty-states-dark.png'].includes(file);
-  if ((!png && !icons.has(name)) || !['GET', 'HEAD'].includes(request.method)) {
+  const webp = ['library-portraits.webp', 'library-symbols.webp'].includes(file);
+  if ((!png && !webp && !icons.has(name)) || !['GET', 'HEAD'].includes(request.method)) {
     response.writeHead(404).end();
     return;
   }
   const contents = await readFile(new URL(`../../../assets/agent-workbench/${file}`, import.meta.url)).catch(() => null);
   if (!contents) { response.writeHead(404).end(); return; }
-  response.writeHead(200, { 'content-type': png ? 'image/png' : 'image/svg+xml', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' });
+  response.writeHead(200, { 'content-type': webp ? 'image/webp' : png ? 'image/png' : 'image/svg+xml', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' });
   response.end(request.method === 'HEAD' ? undefined : contents);
 }
 
@@ -105,6 +106,8 @@ export async function registerControlPlaneRoutes(ctx, { models, dispatch, server
             || (endpoint === 'server/action' && CLOUD_SESSION_ACTIONS.has(message?.payload?.action));
           if (cloudSession && admission.peer?.principal?.kind !== 'owner') {
             result = { ok: false, error: { code: 'CLOUD_SESSION_OWNER_REQUIRED', message: '云端会话需要 Studio 宿主所有者权限。', details: { status: 403 } } };
+          } else if (endpoint === 'platform/manage' && admission.peer?.principal?.kind !== 'owner') {
+            result = { ok: false, error: { code: 'CLOUD_RESOURCE_OWNER_REQUIRED', message: '管理云端资源需要 Studio 宿主所有者权限。', details: { status: 403 } } };
           } else if (endpoint.startsWith('star-harness/') && admission.peer?.principal?.kind !== 'owner') {
             result = endpoint === 'star-harness/status'
               ? { ok: true, value: { supported: false, canCreate: false } }

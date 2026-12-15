@@ -51,7 +51,7 @@ import { createStudioTeamPages } from './pages/studio-teams.mjs';
 import { createTemplateResourcePages } from './pages/template-resource-library.mjs';
 
 /** Build one presentation graph and one set of owners for each apply(ctx). */
-export function createStudioApp({ React, ReactDOM, primitives, ConversationNodeAssembler, nativeModules, harnessUI, harnessUIDescriptor, harnessUIError }, { window = globalThis.window, document = globalThis.document, CustomEvent = globalThis.CustomEvent, MutationObserver = globalThis.MutationObserver } = {}) {
+export function createStudioApp({ DshConnectorLinks, React, ReactDOM, primitives, ConversationNodeAssembler, nativeModules, harnessUI, harnessUIDescriptor, harnessUIError }, { window = globalThis.window, document = globalThis.document, CustomEvent = globalThis.CustomEvent, MutationObserver = globalThis.MutationObserver } = {}) {
   let closed = false;
 
   /** Show only the value just typed; stored credentials are never read back. */
@@ -111,7 +111,7 @@ export function createStudioApp({ React, ReactDOM, primitives, ConversationNodeA
   Object.assign(ui, createExpertPages({ ui, hostRemote, actions, window, CustomEvent }));
   Object.assign(ui, createTemplateSquare({ ui, hostRemote, window, CustomEvent }));
   Object.assign(ui, createStudioTeamPages({ ui, hostRemote, actions, window, CustomEvent }));
-  Object.assign(ui, createTemplateResourcePages({ ui, hostRemote, window, CustomEvent }));
+  Object.assign(ui, createTemplateResourcePages({ ui, hostRemote, actions, DshConnectorLinks, window, CustomEvent }));
   Object.assign(ui, createStudioShell({ ui, hostRemote, documentEffects }));
   ui.StudioSettingsLauncher = createSettingsLauncher({ ui, window });
   ui.StudioSettingsSection = createStudioSettingsSection({ ui, hostRemote, window, Switch: primitives.Switch, versions: { STUDIO_VERSION, STUDIO_PLUGIN_VERSION, DSH_VERSION } });

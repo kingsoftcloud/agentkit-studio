@@ -1,3 +1,4 @@
+import { createDshConnectorLinks } from './dsh/connector-links.mjs';
 import { createStudioApp } from './app.mjs';
 import { mountStudio } from './dsh/mount.mjs';
 import { loadActiveStarHarnessUI, watchStarHarnessUI } from './dsh/star-harness-ui.mjs';
@@ -27,7 +28,7 @@ window.__ModuleLoader__.load({
           console.warn('[agentkit-studio] StarOrigin Harness UI could not start:', error.message);
           return null;
         });
-        mountStudio(ctx, createStudioApp({ ...runtime, harnessUI: active?.module, harnessUIDescriptor: active?.descriptor, harnessUIError }));
+        mountStudio(ctx, createStudioApp({ ...runtime, DshConnectorLinks: createDshConnectorLinks(ctx, runtime.React), harnessUI: active?.module, harnessUIDescriptor: active?.descriptor, harnessUIError }));
         ctx.effect(() => watchStarHarnessUI(window, active?.descriptor));
       },
     };

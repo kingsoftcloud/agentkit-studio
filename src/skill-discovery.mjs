@@ -345,6 +345,17 @@ export function createSkillDiscovery({ home = homedir(), storeDir } = {}) {
   }
 
   async function removeInstalled(resourceId) {
+    if (/^skill-catalog-[a-f0-9]{24}$/.test(resourceId)) {
+      // The verified package may contain other Skills or be pinned by a running
+      // session. Remove the registration only, under the same lock as install.
+      return updateBundleRecords(records => {
+        if (records[resourceId]?.source !== 'catalog-import') {
+          throw new SkillDiscoveryError('SKILL_NOT_INSTALLED', '未找到已安装的技能', { resourceId });
+        }
+        delete records[resourceId];
+        return { resourceId, deleted: true };
+      });
+    }
     return mutateLocal(async (root, staging) => {
       const installed = (await localInstallations(root)).find(item => item.resourceId === resourceId);
       if (!installed) throw new SkillDiscoveryError('SKILL_NOT_INSTALLED', '本地导入的 Skill 不存在', { resourceId });
@@ -364,6 +375,19 @@ export function createSkillDiscovery({ home = homedir(), storeDir } = {}) {
       if (current !== true) throw new SkillDiscoveryError('SKILL_PUBLICATION_AUTHORITY_LOST', 'Skill publication authority is no longer current');
     };
     const sealed = structuredClone(entries);
+    return updateBundleRecords(async records => {
+      const installed = rejectNameConflict ? (await listInstalled()).items : [];
+      for (const item of sealed) {
+        if (!/^skill-catalog-[a-f0-9]{24}$/.test(item.resourceId) || !item.directory || !item.digest) throw new SkillDiscoveryError('SKILL_BUNDLE_INVALID', '目录 Skill 声明无效');
+        if (records[item.resourceId] && JSON.stringify(records[item.resourceId]) !== JSON.stringify(item)) throw new SkillDiscoveryError('SKILL_BUNDLE_CONFLICT', '目录 Skill 内容发生冲突');
+        if (rejectNameConflict && !overwrite && installed.some(previous => previous.name === item.name && previous.resourceId !== item.resourceId))
+          throw new SkillDiscoveryError('SKILL_ALREADY_EXISTS', '同名 Skill 已安装，请确认覆盖后重试');
+        records[item.resourceId] = item;
+      }
+      return sealed.map(({ directory, ...item }) => item);
+    }, guard);
+  }
+  function updateBundleRecords(change, guard = () => {}) {
     const pending = registration.then(async () => {
       guard(); await mkdir(store, { recursive: true, mode: 0o700 }); guard();
       // Existing explicit Skill stores may be readable by other users. Keep
@@ -380,20 +404,13 @@ export function createSkillDiscovery({ home = homedir(), storeDir } = {}) {
       live(); const unlock = await lockUntil(join(publication, 'lock.sqlite'), performance.now() + 5000);
       try {
         live(); const records = await bundleRecords(); live();
-        const installed = rejectNameConflict ? (await listInstalled()).items : []; live();
-        for (const item of sealed) {
-          if (!/^skill-catalog-[a-f0-9]{24}$/.test(item.resourceId) || !item.directory || !item.digest) throw new SkillDiscoveryError('SKILL_BUNDLE_INVALID', '目录 Skill 声明无效');
-          if (records[item.resourceId] && JSON.stringify(records[item.resourceId]) !== JSON.stringify(item)) throw new SkillDiscoveryError('SKILL_BUNDLE_CONFLICT', '目录 Skill 内容发生冲突');
-          if (rejectNameConflict && !overwrite && installed.some(previous => previous.name === item.name && previous.resourceId !== item.resourceId))
-            throw new SkillDiscoveryError('SKILL_ALREADY_EXISTS', '同名 Skill 已安装，请确认覆盖后重试');
-          records[item.resourceId] = item;
-        }
+        const result = await change(records); live();
         const temporary = join(publication, `${randomUUID()}.json`);
         try {
           live(); atomicPrivate(temporary, JSON.stringify(records)); live();
           renameSync(temporary, join(store, '.catalog-skills.json')); syncDirectory(store); syncDirectory(publication);
         } finally { if (existsSync(temporary)) unlinkSync(temporary); }
-        return sealed.map(({ directory, ...item }) => item);
+        return result;
       } finally { unlock(); }
     });
     registration = pending.catch(() => {}); return pending;

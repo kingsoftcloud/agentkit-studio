@@ -125,7 +125,7 @@ export function createOverviewPage({
         h('span', { className: 'studio-overview-guide-number' }, String(index + 1).padStart(2, '0')),
         h('div', null, h('strong', null, title), h('p', null, detail))))));
     return h('div', { className: 'studio-overview studio-page' },
-      configurationNeeded ? h('section', { role: 'status', className: 'studio-credential-note' }, h('span', null, configurationMessage), h('button', { type: 'button', onClick: () => window.dispatchEvent(new CustomEvent('agentkit-studio:open-settings')), style: buttonStyle('ghost') }, '去配置')) : null,
+      configurationNeeded ? h('section', { role: 'status', className: 'studio-credential-note' }, h('span', null, configurationMessage), h('button', { type: 'button', onClick: () => window.dispatchEvent(new CustomEvent('agentkit-studio:open-settings', { detail: 'models' })), style: buttonStyle('ghost') }, '去配置')) : null,
       onboarding ? h('section', { className: 'studio-overview-onboarding' },
         h('div', { className: 'studio-overview-section-heading' }, h('div', null, h('h2', null, '创建你的第一个 Agent'), h('p', null, '从一个想法开始，或复用已经验证过的专家配置。'))),
         h('div', { className: 'studio-start-cards' }, createActions(false))) : h('section', { className: 'studio-overview-command', 'aria-label': '创建 Agent' },
@@ -167,7 +167,7 @@ export function createOverviewPage({
           h('div', { className: 'studio-overview-health-list' },
             h('div', { className: 'studio-overview-health-row' }, h('span', null, 'Host 连接'), h('span', { className: 'studio-st', 'data-tone': hostReady ? 'ok' : 'err' }, hostReady ? '连接正常' : '未连接')),
             h('div', { className: 'studio-overview-health-row' }, h('span', null, '模型配置'),
-              configurationNeeded ? h('button', { type: 'button', className: 'studio-overview-health-action', onClick: () => window.dispatchEvent(new CustomEvent('agentkit-studio:open-settings')) }, !credential.configured ? '缺凭证 · 去配置' : '无可用模型 · 去配置') : h('span', { className: 'studio-st', 'data-tone': credential.status === 'ready' ? 'ok' : 'neutral' }, credential.status === 'loading' ? '检查中' : credential.status === 'error' ? '暂不可读' : '已配置')),
+              configurationNeeded ? h('button', { type: 'button', className: 'studio-overview-health-action', onClick: () => window.dispatchEvent(new CustomEvent('agentkit-studio:open-settings', { detail: 'models' })) }, !credential.configured ? '缺凭证 · 去配置' : '无可用模型 · 去配置') : h('span', { className: 'studio-st', 'data-tone': credential.status === 'ready' ? 'ok' : 'neutral' }, credential.status === 'loading' ? '检查中' : credential.status === 'error' ? '暂不可读' : '已配置')),
             h('div', { className: 'studio-overview-health-row' }, h('span', null, '运行目标'), h('span', { className: 'studio-st', 'data-tone': runtimes || runtimes === null ? 'ok' : 'neutral' }, runtimeLabel))),
           h('details', { className: 'studio-start-checks' }, h('summary', null, '查看启动检查', h('span', { 'aria-hidden': 'true' }, '›')), h(StartChecks)))) : null,
       hostReady && (!onboarding || localSchedules.length > 0) ? h('div', { className: 'studio-overview-grid studio-overview-grid-secondary' },

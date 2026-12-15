@@ -45,7 +45,7 @@ Studio 的错误码全部来自 `src/**` 里的 `code: '...'` 字面量，可以
 | 症状 | 错误码 | 原因 | 处理 |
 | --- | --- | --- | --- |
 | 全程无响应 | `HOST_CONNECTION_MISSING` | Studio 本地任务需要已连接的 Studio Host（`src/remote/control-client.mjs:144`） | 看右上角状态胶囊；重启 Host 后重试 |
-| 插件加载被拒 | `STUDIO_HOST_INCOMPATIBLE` | 宿主版本不满足 `engines.dsh`（`src/host/compatibility.mjs:40`） | 升级到固定的 DSH 基线 `0.3.0-rc.1` |
+| 插件加载被拒 | `STUDIO_HOST_INCOMPATIBLE` | 宿主版本不满足 `engines.dsh`（`src/host/compatibility.mjs:40`） | 升级到固定的 DSH 基线 `0.3.0-rc.2` |
 | 托管会话起不来 | `NATIVE_ENGINE_UNAVAILABLE` | 托管 Native Harness 需要独立服务绑定（`src/host/bootstrap.mjs:406`） | 配置并启动独立的 Harness 服务 |
 | 报「没有绑定独立 Harness」 | `NATIVE_ENGINE_WORKSPACE_UNAVAILABLE` | 当前工作区没绑定独立 Harness（`agent-preset-admission.mjs:335`） | 换到已配置的工作区 |
 | Harness 配置报错 | `NATIVE_ENGINE_CONFIG_INVALID` | 工作区、服务地址、凭据或预览地址有一项无效（`src/providers/engine-service-workspaces.mjs:57`） | 逐项核对四项配置 |

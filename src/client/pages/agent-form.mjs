@@ -55,7 +55,8 @@ export function createAgentForm({
   const Note = (props, ...children) => FormNote({ title: children.every(child => typeof child === 'string') ? children.join('') : undefined, ...props }, ...children);
   const nativeRoleFields = createNativeRoleFields({ React, kit });
   const KsxcCloudAuthForm = createKsxcCloudAuthForm({ React, hostRemote });
-  function AgentCreatePage({ initialAgent = null, creationSeed = null, layout, onBack, onCreated, onSavedForDelivery, onReload, allowHarnessRuntime = false, oneClickPublication = false }) {
+  function AgentCreatePage({ initialAgent = null, creationSeed = null, layout, onBack, onCreated, onSavedForDelivery, onReload,
+    allowHarnessRuntime = false, oneClickPublication = false, quickExpert = false, dshModel, ModelSettingsSection }) {
     const editing = Boolean(initialAgent);
     const cloudEditing = editing && ['agentengine-server', 'agentengine-managed-runtime'].includes(initialAgent?.source);
     const workbenchForm = layout === 'workbench';
@@ -64,6 +65,7 @@ export function createAgentForm({
     const originalSpec = initialAgent?.spec || creationSeed?.spec || {};
     const requirements = creationSeed?.requirements || [];
     const templateSource = creationSeed?.templateSource || initialAgent?.metadata?.templateSource;
+    const templateName = creationSeed?.name || (templateSource ? '专家模板' : undefined);
     const originalBindings = originalSpec.bindings || {};
     const bindingId = item => typeof item === 'string' ? item : item?.resourceId || item?.id;
     const idsOf = items => [...new Set((items || []).map(bindingId).filter(Boolean))];
@@ -144,6 +146,8 @@ export function createAgentForm({
     };
     const [ksxcModelRequest, setKsxcModelRequest] = useState(() => editing && !cloudEditing && originalSpec.runtime?.authMode === KSXC_ENV_AUTH
       ? { agentId: initialAgent.metadata.id } : null);
+    const [simple, setSimple] = useState(quickExpert);
+    const [addingModel, setAddingModel] = useState(false);
     const canConfigureKsxcEnvironment = window?.__AGENTKIT_STUDIO__?.controlPlane === 'agentengine-server' && Boolean(hostRemote.ksxcEnvironmentModels);
     const selectedKsxcAuth = ksxcAuthMode;
     const useKsxcEnvironment = !cloudEditing && form.runtime === 'ksxc' && selectedKsxcAuth === KSXC_ENV_AUTH && canConfigureKsxcEnvironment;
@@ -356,7 +360,10 @@ export function createAgentForm({
         }
         const savedId = metadata.id || created?.id || initialAgent?.metadata?.id;
         if (!savedId) throw new Error('未收到保存后的 Agent ID，请在智能体列表核对草稿');
-        const saved = { id: savedId, name: metadata.name || form.name.trim(), revision: metadata.revision || 1, ...(initialAgent?.source ? { source: initialAgent.source } : {}) };
+        const saved = { id: savedId, name: metadata.name || form.name.trim(), revision: metadata.revision || 1,
+          ...(metadata.slug && { slug: metadata.slug }),
+          ...(metadata.templateSource && { templateSource: metadata.templateSource }),
+          ...(initialAgent?.source ? { source: initialAgent.source } : {}) };
         if (saveForDelivery) onSavedForDelivery(saved);
         else onCreated(saved);
       } catch (reason) {
@@ -425,7 +432,7 @@ export function createAgentForm({
     };
 
     const basicFields = h(Fragment, null,
-      templateSource ? Note(null, `基于专家模板 ${creationSeed?.name || templateSource.id} · v${templateSource.version}，所有配置均可修改。`) : null,
+      templateSource ? Note(null, `基于${templateName} · v${templateSource.version}，所有配置均可修改。`) : null,
       h('div', { className: 'af-grid-2' },
         workbenchForm && !editing ? null : Field({ label: 'Agent ID' },
           Input({ value: form.id, disabled: editing, maxLength: 128, 'aria-invalid': Boolean(idError),
@@ -484,6 +491,7 @@ export function createAgentForm({
     const modelSource = resource => resource.contract?.provider === 'ksyun' ? STARFLOW_SOURCE
       : resource.source || (form.runtime === 'ksxc' ? 'KSXC 企业模型' : '已配置模型');
     const chosenModel = catalog.model.find(item => item.resourceId === selectedModel);
+    const needsCredential = chosenModel?.status === 'credential-missing';
     const selectedSource = chosenModel ? modelSource(chosenModel) : '';
     const modelSources = [...new Set(catalog.model.map(modelSource))];
     const sourceModels = selectedSource ? catalog.model.filter(item => modelSource(item) === selectedSource) : catalog.model;
@@ -505,6 +513,7 @@ export function createAgentForm({
       form.runtime === 'ksxc' && editing && selectedModel && !catalog.model.some(item => item.resourceId === selectedModel)
         ? h('option', { value: selectedModel }, `${selectedModel}（当前绑定，目录暂不可用）`) : null,
       options.map(resource => h('option', { key: resource.resourceId, value: resource.resourceId }, resource.displayName || resource.name || resource.resourceId)));
+    const modelSettings = () => window?.dispatchEvent(new window.CustomEvent('agentkit-studio:open-settings', { detail: 'models' }));
     const modelSection = h(Fragment, null,
       cloudEditing ? Note({ role: 'status' }, '保存后更新当前云端 Agent 的基本信息、系统提示词和平台资源绑定。') : null,
       !cloudEditing && form.runtime === 'ksxc' ? Row({ title: '企业模型目录', desc: useKsxcEnvironment ? '由 AgentEngine 使用输入的环境变量查询。' : '使用 Studio 设置中已连接的 WPS 企业账号。' },
@@ -530,12 +539,14 @@ export function createAgentForm({
               name && connectionLabels.indexOf(name) === connectionLabels.lastIndexOf(name) ? name
                 : connections.size === 1 ? '默认连接' : (name ? name + ' · ' : '') + `连接 ${index + 1}`))) : null,
             h('div', { className: 'ak-agent-model-credentials' },
-              chosenModel?.status === 'credential-missing' ? h('span', null, '待配置凭证') : null,
-              Button({ variant: 'ghost', size: 'sm', onClick: () => window?.dispatchEvent(new window.CustomEvent('agentkit-studio:open-settings')) }, '模型设置'))),
+              needsCredential ? h('span', null, '待配置凭证') : null,
+              Button({ variant: 'ghost', size: 'sm', onClick: modelSettings }, '模型设置'))),
           Field({ label: '模型', 'data-required': true }, h('div', { className: 'ak-agent-model-picker' },
             modelPicker(visibleModels, '默认模型'),
             /deepseek/i.test(chosenModel?.contract?.model || chosenModel?.name || selectedModel) ? agentIcon(h, 'deepseek') : null)))
-          : Row({ title: '默认模型' }, modelPicker(catalog.model, '默认模型')),
+          : Row({ title: '默认模型' }, modelPicker(catalog.model, '默认模型'),
+            needsCredential
+              ? Button({ variant: 'ghost', size: 'sm', onClick: modelSettings }, '配置模型凭证') : null),
         form.runtime === 'ksxc' ? null : Row({ title: '可用模型', help: '对话中可切换到这些模型；默认模型始终可用。' },
           h('div', { className: 'af-selected-chips' }, catalog.model.filter(resource => selectedModels.includes(resource.resourceId)).map(resource => h('span', { key: resource.resourceId, className: 'af-runtime-tag' }, resource.displayName || resource.name || resource.resourceId))),
           Collapsible({ summary: '添加', className: 'af-binding-picker' }, h('div', { className: 'af-choices' }, catalog.model.map(resource => CheckCard({ key: resource.resourceId, checked: selectedModels.includes(resource.resourceId), title: resource.displayName || resource.name || resource.resourceId,
@@ -577,14 +588,36 @@ export function createAgentForm({
         capabilitySummary(),
         Summary({ rows: [['Agent ID', form.id.trim() || '保存时自动生成'], ['名称', form.name.trim()], ['运行时', runtimeLabel], ['默认模型', (model => model?.displayName || model?.name)(catalog.model.find(item => item.resourceId === selectedModel)) || selectedModel || '未选择'], ['可用模型', `${selectedModels.length || (selectedModel ? 1 : 0)} 个`], ['能力', `${selectedTools.length} Tool · ${selectedMcp.length} MCP · ${selectedSkills.length} Skill`], ['平台资源', `${platformBindings.length} 项`], ['记忆', memoryEnabled ? (effectiveMemorySource === 'local' ? '本地记忆' : '云记忆库') : '未启用'],
           ...(form.runtime === 'harness' && !cloudEditing ? [['子任务角色', nativeRoles.length ? nativeRoles.map(role => role.name).join('、') : '使用内置角色']] : []),
-          ['模板', creationSeed?.name || templateSource?.id || templates.find(item => item[0] === form.template)?.[1]]] }),
+          ['模板', templateName || templates.find(item => item[0] === form.template)?.[1]]] }),
         editing ? Note({ style: { marginTop: '12px' } }, cloudEditing ? '保存后调用 AgentEngine UpdateAgent；云端已有会话继续使用旧快照，新运行使用更新后的组件绑定。' : `保存后创建新的配置版本（当前 r${initialAgent.metadata.revision}）；已有会话和构建不会被自动切换。`) : null);
     const stepContent = step === 0 ? h(Fragment, null, templateCards, basicFields, authFields, promptFields)
       : step === 1 ? h(Fragment, null, modelSection, resourceSection) : h(Fragment, null, policySections, confirmationSection);
 
+    if (simple) return h('div', { 'data-studio-agent-form': true, className: 'ak-quick-expert' },
+      h('header', { className: 'ak-agent-form-back' }, Button({ variant: 'ghost', disabled: saving,
+        onClick: () => addingModel ? setAddingModel(false) : leave() }, agentIcon(h, 'back'), addingModel ? '返回新建专家' : '返回我的专家')),
+      addingModel ? h(ModelSettingsSection, { mode: 'model', simple: true, dshModel, onSaved: () => {
+        setError(''); setAddingModel(false);
+      } }) : h('section', { className: 'ak-quick-fields' },
+        h('h2', null, '新建专家'),
+        Field({ label: '专家名称' }, Input({ autoFocus: true, value: form.name, placeholder: '例如，产品评审顾问',
+          onChange: e => update('name', e.target.value) })),
+        Field({ label: '职责与要求' }, TextArea({ rows: 6, value: form.prompt,
+          placeholder: '这个专家擅长什么？例如，审阅产品方案，找出遗漏的用户场景，按优先级给出修改建议。',
+          onChange: e => update('prompt', e.target.value) })),
+        Field({ label: '使用模型' }, modelPicker(catalog.model, '使用模型')),
+        (catalogStatus === 'error' || needsCredential) && h('div', { className: 'ak-model-hint' },
+          needsCredential && h('span', null, '模型还没有连接。可以先存为本地草稿，连接后再对话。'),
+          ModelSettingsSection && Button({ variant: 'outline', onClick: () => setAddingModel(true) }, '连接模型')),
+        error && Note({ role: 'alert', tone: 'danger' }, error),
+        h('div', { className: 'ak-quick-footer' },
+          Button({ variant: 'ghost', disabled: saving, onClick: () => { setSimple(false); setAdvancedOpen(true); } }, '更多设置'),
+          Button({ variant: 'primary', disabled: saving || !canSaveWorkbench || !bindingReady || !!chosenModel?.disabled,
+            onClick: () => create() }, saving ? '保存中…' : needsCredential ? '保存为草稿' : '创建专家'))));
     if (workbenchForm) return h('div', { 'data-studio-agent-form': true, className: 'ak-agent-form-workbench' },
       h('header', { className: 'ak-agent-form-back' },
-        Button({ variant: 'ghost', 'aria-label': '返回 Agents', disabled: saving, onClick: () => leave() }, agentIcon(h, 'back'), cloudEditing ? '编辑云端配置' : editing ? '编辑 Agent' : '新建 Agent')),
+        Button({ variant: 'ghost', 'aria-label': quickExpert ? '返回我的专家' : '返回 Agents', disabled: saving, onClick: () => leave() },
+          agentIcon(h, 'back'), cloudEditing ? '编辑云端配置' : editing ? '编辑 Agent' : quickExpert ? '新建专家' : '新建 Agent')),
       Section({ title: '基本信息' }, basicFields, authFields),
       Section({ title: '提示词' }, promptFields, templateCards),
       modelSection,
@@ -606,7 +639,7 @@ export function createAgentForm({
         Button({ variant: 'outline', disabled: saving, onClick: () => leave() }, '取消'),
         canSaveForDelivery ? Button({ variant: 'outline', disabled: saving || !canSaveWorkbench, onClick: () => create(true) }, '保存并发布') : null));
     return h('div', { 'data-studio-agent-form': true },
-      Button({ disabled: saving, onClick: () => leave(), variant: 'ghost', size: 'sm', className: 'af-back', 'aria-label': creationSeed ? '返回模板' : '返回 Agents', title: creationSeed ? '返回模板' : '返回 Agents' }, '‹ 智能体'),
+      Button({ disabled: saving, onClick: () => leave(), variant: 'ghost', size: 'sm', className: 'af-back', 'aria-label': creationSeed ? '返回模板' : '返回 Agents', title: creationSeed ? '返回模板' : '返回 Agents' }, creationSeed ? '‹ 返回模板' : '‹ 智能体'),
       h('header', { 'data-studio-heading': 'true', className: 'af-page-heading' },
         h(SectionHeading, { compact: true, title: editing ? '编辑 Agent' : creationSeed ? '配置你的专家' : '手动配置 Agent' })),
       h('section', { className: 'af-layout' },

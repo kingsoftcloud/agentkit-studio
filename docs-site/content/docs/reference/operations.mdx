@@ -1,17 +1,17 @@
 ---
 title: "控制协议"
-description: "181 个 operation id 的完整清单，按 27 个域分组，每条给出 Host 侧处理器位置。"
+description: "182 个 operation id 的完整清单，按 27 个域分组，每条给出 Host 侧处理器位置。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 传输约定
 
-控制通道固定为 `/agentkit`，共 181 个 operation id，分布在 27 个域。
+控制通道固定为 `/agentkit`，共 182 个 operation id，分布在 27 个域。
 
 | 约定 | 值 | 源码 |
 | --- | --- | --- |
-| 控制通道 | `/agentkit` | `src/contracts/operations.mjs:190` |
+| 控制通道 | `/agentkit` | `src/contracts/operations.mjs:191` |
 | 请求信封 | `{ operationId, payload }`，payload 必须是可序列化 JSON | `src/contracts/wire.mjs` |
 | 响应信封 | `{ ok: true, value }` 或 `{ ok: false, error }` | `src/contracts/wire.mjs` |
 | 取消 | 第四个参数 `AbortSignal`；取消后只回一个终态信封，不重试未知副作用 | `src/contracts/definitions.mjs:8` |
@@ -25,7 +25,7 @@ description: "181 个 operation id 的完整清单，按 27 个域分组，每�
 | --- | --- | --- |
 | `host` | 2 | Host 发现与计算机操作入口。 |
 | `templates` | 6 | 专家模板的目录、准备、导出与召唤。 |
-| `platform` | 1 | 跨模板共享的平台资源视图。 |
+| `platform` | 2 | 跨模板共享的平台资源视图。 |
 | `template-resources` | 3 | 模板声明资源的列出、准备与安装。 |
 | `template-workflows` | 6 | 模板工作流的启动、状态、取消与缓存。 |
 | `teams` | 8 | 专家团的保存、启动、状态、历史与停止。 |
@@ -65,7 +65,8 @@ description: "181 个 operation id 的完整清单，按 27 个域分组，每�
 | `templates` | `templates/avatar` | 读取头像 | `src/host/routes/templates.mjs:11` |
 | `templates` | `templates/summon-plan` | 生成召唤计划 | `src/host/routes/templates.mjs:13` |
 | `templates` | `templates/summon` | 召唤 | `src/host/routes/templates.mjs:14` |
-| `platform` | `platform/resources` | 列出资源 | `src/host/routes/templates.mjs:19` |
+| `platform` | `platform/resources` | 列出资源 | `src/host/routes/templates.mjs:24` |
+| `platform` | `platform/manage` | manage | `src/host/routes/http.mjs:109` |
 | `template-resources` | `template-resources/list` | 列出 | `src/host/routes/templates.mjs:10`（前缀分发） |
 | `template-resources` | `template-resources/prepare` | 准备 | `src/host/routes/templates.mjs:10`（前缀分发） |
 | `template-resources` | `template-resources/install` | 安装 | `src/host/routes/templates.mjs:10`（前缀分发） |
@@ -253,7 +254,7 @@ description: "181 个 operation id 的完整清单，按 27 个域分组，每�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| operation id 数 | `181` | 新增或删除都是破坏性变更 |
+| operation id 数 | `182` | 新增或删除都是破坏性变更 |
 | 域数 | `27` | 新增域需要同步本页与路由 |
 | 通道 | `/agentkit` | 客户端硬编码，不可配置 |
 
