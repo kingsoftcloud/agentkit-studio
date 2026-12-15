@@ -9,6 +9,7 @@ import { ksxcAgentPreference } from '../services/ksxc.mjs';
 import { assertKsxcCatalogModel } from '../../providers/ksxc-runtime.mjs';
 import { createAgentWorkbench } from '../services/agent-workbench.mjs';
 import { createAgentAvatars } from '../services/agent-avatars.mjs';
+import { submitCloudAgentUpdate } from './server.mjs';
 import { cloudRouteUnavailable, normalizeFailureStage, traceIdentifier } from '../../cloud-chat-contract.mjs';
 
 export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agentAvatarStore, studioBuildPromise, configurationPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts, cloudChat, getNativeDshCarrier }) {
@@ -128,9 +129,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                 name: payload?.name,
                 description: payload?.spec?.description,
             });
-            const configuration = await (await configurationPromise).resolve();
-            await (await deploymentClientPromise).checkDeploymentPermission('update', agentId, { signal, configuration });
-            await serverClient.action('UpdateAgent', update, { signal }, configuration);
+            await submitCloudAgentUpdate({ configurationPromise, deploymentClientPromise, serverClient }, update, signal);
             workbench.invalidate();
             try {
                 return { ok: true, value: await serverClient.getAgent(agentId, { signal }) };

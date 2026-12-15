@@ -29,8 +29,8 @@ Ordered by how soon a user hits them. Every action is directly executable withou
 
 | Code | Source | Action |
 | --- | --- | --- |
-| `AGENT_NOT_FOUND` | `src/host/routes/agents.mjs:62` | Check whether the Agent was deleted; recreate it in this workspace |
-| `INVALID_AGENT_ID` | `src/host/routes/agents.mjs:124` | Check that `agentId` is non-empty and well formed |
+| `AGENT_NOT_FOUND` | `src/host/routes/agents.mjs:63` | Check whether the Agent was deleted; recreate it in this workspace |
+| `INVALID_AGENT_ID` | `src/host/routes/agents.mjs:125` | Check that `agentId` is non-empty and well formed |
 | `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:99` | Add the API Key for that model profile in settings |
 | `MODEL_NOT_FOUND` | `src/model-service.mjs:86` | Check the model connection in this Studio profile. Use the original profile or rebind the Agent and start a new session. For custom endpoints, check `OPENAI_BASE_URL` and refresh the model catalog |
 | `MODEL_URL_INVALID` | `src/model-service.mjs:41` | The endpoint must be an absolute `http(s)://` URL |
@@ -76,7 +76,7 @@ The remaining 209 codes are grouped by namespace, with meaning and the first tri
 | `MANAGED` | 9 | Managed runtime, resources and input conflicts. | `src/host/bootstrap.mjs:172` |
 | `RUNTIME` | 8 | Runtime routing and transport. | `src/cloud-runtime-fetch.mjs:6` |
 | `MCP` | 7 | MCP server binding and configuration. | `src/host/services/resource-tools.mjs:21` |
-| `AGENT` | 6 | Agent catalog and revision resolution. | `src/host/routes/agents.mjs:19` |
+| `AGENT` | 6 | Agent catalog and revision resolution. | `src/host/routes/agents.mjs:20` |
 | `DEPLOYMENT` | 5 | Deployment interruption and recovery. | `src/deployment-rollouts.mjs:315` |
 | `HOST` | 5 | Host connection and tool calls. | `src/host/services/host-esm-import.mjs:30` |
 | `SESSION` | 5 | Session identity and export. | `src/host/routes/sessions.mjs:19` |
