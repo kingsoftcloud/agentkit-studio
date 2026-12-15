@@ -213,10 +213,10 @@ export function mountStudio(ctx, app) {
   const navigateStudio = (target, kind) => {
     if (target === 'experts') { target = 'discover'; kind = 'agent'; }
     if (target === 'agents') {
-      const view = 'mine';
+      const view = kind === 'teams' || kind === 'experts' ? kind : 'mine';
       try { window.localStorage.setItem('agentkit-studio:agents-view', view); } catch {}
       window.dispatchEvent(new CustomEvent('agentkit-studio:agent-view', { detail: view }));
-      target = 'agents';
+      kind = view;
     }
     const discover = target === 'discover';
     if (discover) target = 'resource-hub';

@@ -10,10 +10,10 @@ const sections = { team: '精选专家团', agent: '推荐专家', mcp: '常用�
 
 function caption(item) {
   if (item.kind === 'team') return [item.roles?.length && item.roles.length + ' 位成员', item.topic].filter(Boolean).join(' · ');
-  if (item.instantiated) return '已在我的智能体中';
+  if (item.instantiated) return '已在我的专家中';
   if (item.installed) return item.installedStatus !== 'ready' ? '待配置' : item.kind === 'mcp' ? '已连接' : '已安装';
   if (item.kind === 'mcp') return item.requiresConfiguration ? '需要配置' : item.authType === 'none' ? '无需凭证' : item.topic || 'MCP';
-  return item.topic || (typeof item.tags?.[0] === 'string' && item.tags[0]) || item.publisher || labels[item.kind];
+  return item.topic || (typeof item.tags?.[0] === 'string' && item.tags[0]) || labels[item.kind];
 }
 
 export function createTemplateResourcePages(context) {
@@ -46,7 +46,7 @@ export function createTemplateResourcePages(context) {
     return hostRemote.templateResources({ ...params, configurableOnly: true });
   }
 
-  function Shelf({ kind, action, overview, query, choose, changes }) {
+  function Shelf({ kind, action, overview, query, choose, changes, openMine }) {
     const [page, setPage] = useState(null);
     const [topic, setTopic] = useState('');
     const [error, setError] = useState('');
@@ -98,7 +98,9 @@ export function createTemplateResourcePages(context) {
       title, glyph(h, 'next', 15)) : labels[kind];
     return h('section', { className: 'ak-shelf', 'aria-label': labels[kind] + '模板' },
       h('h2', null, heading,
-        page?.total != null && (!overview || query) && h('span', { className: 'ak-size' }, page.total)),
+        page?.total != null && (!overview || query) && h('span', { className: 'ak-size' }, page.total),
+        openMine && (kind === 'agent' || kind === 'team') && h('button', { type: 'button',
+          className: 'ak-to-mine', onClick: () => openMine(kind) }, '我的' + labels[kind], glyph(h, 'next', 14))),
       !overview && page?.topics?.length > 0 && h('div', { className: 'ak-topics', 'aria-label': '按场景筛选' },
         ['', ...page.topics].map(value => h('button', { key: value, 'aria-pressed': value === topic,
           onClick: () => setTopic(value) }, value || '全部'))),
@@ -117,7 +119,8 @@ export function createTemplateResourcePages(context) {
       }, loading ? '加载中…' : '加载更多'));
   }
 
-  function LibraryDiscovery({ initialKind = 'all', onManage, onTeamReady, dshModel, onNavigate }) {
+  function LibraryDiscovery({ initialKind = 'all', onManage, onTeamReady, dshModel, onNavigate,
+    scoped, recommendations, onDiscover, onReturn, onCustomize }) {
     const [kind, setKind] = useState(initialKind);
     const [input, setInput] = useState('');
     const [query, setQuery] = useState('');
@@ -125,10 +128,11 @@ export function createTemplateResourcePages(context) {
     const root = useRef(null);
     const [seed, setSeed] = useState(null);
     const [created, setCreated] = useState(null);
-    const action = useLibraryAction({ onTeamReady, onManage, onCustomize: setSeed,
+    const action = useLibraryAction({ onTeamReady, onManage, onCustomize: onCustomize || setSeed,
       mark(item, fields) { setChanges(old => ({ ...old, [item.digest]: { ...old[item.digest], ...fields } })); },
     });
-    const overview = kind === 'all';
+    const overview = kind === 'all' || recommendations;
+    const openMine = scoped || recommendations ? undefined : type => onNavigate('agents', type === 'team' ? 'teams' : 'experts');
     function choose(next) {
       setKind(next);
       const frame = root.current?.closest('[data-studio-page-frame]');
@@ -143,12 +147,14 @@ export function createTemplateResourcePages(context) {
     });
     return h('div', { className: 'ak-library', ref: root },
       h('style', null, libraryStyles),
-      h(HeaderAction, null, h('div', { className: 'ak-library-tools' },
+      !recommendations && h(HeaderAction, null, h('div', { className: 'ak-library-tools' },
+        scoped && h('button', { className: 'ak-return', onClick: onReturn }, glyph(h, 'back'), '返回' + scoped),
         h('label', { className: 'ak-search' }, glyph(h, 'search', 17),
-          h('input', { type: 'search', placeholder: '搜索全部资源', 'aria-label': '搜索所有资源', value: input,
-            onChange: event => { setInput(event.target.value); choose('all'); },
+          h('input', { type: 'search', placeholder: scoped ? '搜索' + labels[kind] + '模板' : '搜索全部资源',
+            'aria-label': scoped ? '搜索' + labels[kind] + '模板' : '搜索所有资源', value: input,
+            onChange: event => { setInput(event.target.value); choose(scoped ? kind : 'all'); },
             onKeyDown: event => { if (event.key === 'Escape') setInput(''); } })),
-        h('nav', { 'aria-label': '发现资源' },
+        !scoped && h('nav', { 'aria-label': '发现资源' },
           ['all', ...kinds].map(key => h('button', { key, type: 'button', 'aria-pressed': kind === key,
             'data-variant': kind === key ? 'primary' : undefined,
             onClick: () => choose(key) }, key === 'all' ? query ? '全部' : '推荐' : labels[key]))))),
@@ -156,11 +162,12 @@ export function createTemplateResourcePages(context) {
         h('span', null, `已创建「${created.name}」`),
         h('button', { className: 'ak-quiet', onClick: () => {
           requestAgentDetail({ metadata: { ...created, local: true } }, context.window);
-          onNavigate('agents');
+          onNavigate('agents', scoped ? 'mine' : 'experts');
         } }, '查看已创建的智能体'),
         h('button', { className: 'ak-round', 'aria-label': '关闭提示', onClick: () => setCreated(null) }, '×')),
       h('div', { className: 'ak-shelves', key: kind + ':' + query },
-        (overview ? kinds : [kind]).map(type => h(Shelf, { key: type, kind: type, action, overview, query, choose, changes })),
+        (kind === 'all' ? kinds : [kind]).map(type => h(Shelf, { key: type, kind: type, action, overview, query,
+          choose: recommendations ? onDiscover : choose, changes, openMine })),
         overview && h('div', { className: 'ak-no-results' }, query ? '没有找到匹配的资源' : '暂无可用资源',
           query && h('button', { onClick: () => setInput('') }, '清空搜索'))),
       action.detail && h(LibraryDetail, { key: action.detail.id, item: action.detail, action, onManage, dshModel }),

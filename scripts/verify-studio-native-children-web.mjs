@@ -138,7 +138,7 @@ try {
   phase = 'create-agent-and-role';
   await writeFile(join(root, 'workspace/proof.txt'), 'Original child workspace evidence');
   await page.getByText('智能体', { exact: true }).first().click();
-  await page.getByRole('button', { name: '我的智能体', exact: true }).click();
+  await page.getByRole('button', { name: '智能体管理', exact: true }).click();
   await page.getByRole('button', { name: '手动配置', exact: true }).click();
   await page.getByLabel('Agent ID', { exact: true }).fill('children-web-proof');
   await page.getByLabel('名称', { exact: true }).fill('Children Web proof');

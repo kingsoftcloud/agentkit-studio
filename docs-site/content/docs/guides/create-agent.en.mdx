@@ -1,17 +1,11 @@
 ---
 title: Create and edit an agent
-description: Build your first agent with the three-step form, and see why saving creates a revision.
+description: Start with a short form, a conversation or an expert template, then configure resources and save revisions.
 status: new
 ---
 
-This page gets a runnable agent created. Creating and editing share one form; only the save semantics differ — creating produces revision `r1`, editing produces `r{n+1}`.
-
-<Callout type="info" title="Prerequisites">
-  Three things must be true before you start. Missing any one of them blocks the **Bind capabilities** step:
-
-  1. At least one model credential is configured and shows **Configured**. See [Configure models and credentials](./models-and-credentials.mdx).
-  2. The Host is connected — the Agents panel lists existing agents instead of showing "Host not connected".
-  3. You know what the agent is for. The system prompt falls back to the purpose description when it is empty (`src/client/pages/agent-form.mjs:160`).
+<Callout type="info" title="Before you start">
+  Connect to the Host and decide what the expert should do. You can save a local draft while a selected model still needs credentials. [Connect the model](./models-and-credentials.mdx) before chatting.
 </Callout>
 
 ## Steps
@@ -19,16 +13,16 @@ This page gets a runnable agent created. Creating and editing share one form; on
 <Steps>
 
 <Step>
-### Open the manual configuration form
+### Choose how to create
 
-In the **Agents** panel there are two entry points:
+Go to **Agents → My experts**.
 
-- Click **Chat to create** in the top-right corner to refine prompts and resource bindings over several turns, then confirm the draft.
-- Click **More ways to create** (the chevron on the right) → **Manual configuration** to go straight to the three-step form.
+- **New expert** asks for a name, responsibilities and a model. Select **More settings** for the full configuration. Your entries carry over.
+- **Create in chat** starts with a draft that you can edit. Send it when ready, then confirm the configuration in the conversation.
+- **Add from template** opens the gallery in place. Open an expert and select **Customize** to review the three sections below.
 
-This page covers manual configuration. Both entries render the same form component with identical fields.
+You can also use **Agents → Agent management → New → Create manually** to open the full form.
 
-<Callout type="info" title="Where to look">The **Chat to create** button and the **More ways to create → Manual configuration** menu in the Agents panel.</Callout>
 </Step>
 
 <Step>
@@ -132,8 +126,7 @@ Unlisted read-only tools follow the Host; every other tool is denied. Rules are 
 <Step>
 ### Save
 
-- On create the button reads **Create agent**, showing **Saving…** while in flight.
-- On edit it reads **Save agent**; saving creates a new configuration revision, and the notice names the current one (for example "currently r3").
+Select **Create expert** in the short form, **Create agent** in the template wizard or **Confirm** in the full form. Saving a local draft leaves cloud deployment for a separate action.
 
 Three values are fixed in the saved spec, and knowing them saves a detour:
 
@@ -148,20 +141,9 @@ Three values are fixed in the saved spec, and knowing them saves a detour:
 
 </Steps>
 
-## What success looks like
+## Check your expert
 
-A notice appears at the top of the Agents list:
-
-```text
-已创建 我的第一个 Agent（r1），可在运行中心构建。
-```
-
-On edit the notice starts with **saved** and includes the new revision number. Four conditions must hold:
-
-- The agent appears in the list and its status is not failed.
-- The runtime badge matches what you picked in step 1.
-- Reopening the editor shows the default model selected in **Bind capabilities** and the same available-model count.
-- Sending a message returns a complete answer rather than an error summary.
+In **Agents → My experts**, find the saved card. Select **Manage** to check its runtime, model and resources. Once the model is connected, select **Start chat** to test a request. Find the same agent in **Agent management** for publication and cloud status.
 
 ## Common errors
 

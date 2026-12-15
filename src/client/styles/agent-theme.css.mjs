@@ -54,18 +54,17 @@ export default String.raw`
 }
 [data-studio-page="agents"] [data-studio-header] .studio-host-status { display: none; }
 [data-studio-shell-main]:has(.ak-agent-form-workbench) > [data-studio-header] { display: none !important; }
-.ak-agent-hub-navigation { margin-bottom: 16px; }
-.ak-agent-hub-navigation .studio-tabs, .ak-workbench-viewline .studio-tabs {
+.ak-workbench-viewline .studio-tabs {
   margin: 0;
   border-radius: 6px;
   background: var(--agent-surface);
 }
-.ak-agent-hub-navigation .studio-tabs > button, .ak-workbench-viewline .studio-tabs > button {
+.ak-workbench-viewline .studio-tabs > button {
   height: 28px;
   border-radius: 5px;
   font-size: 12px;
 }
-.ak-agent-hub-navigation .studio-tabs > button[aria-current="page"], .ak-workbench-viewline .studio-tabs > button[aria-current="page"] {
+.ak-workbench-viewline .studio-tabs > button[aria-current="page"] {
   color: var(--agent-blue-text);
   background: var(--agent-panel);
 }

@@ -34,7 +34,7 @@ function seed(item) {
 
 function sheet(h, name, rows, index, size) {
   return h('span', { 'aria-hidden': true, className: 'ak-illustration ak-' + name, style: {
-    width: size, height: size, flex: 'none', display: 'inline-block',
+    width: size, height: size, flex: 'none', display: 'inline-block', borderRadius: '25%',
     backgroundImage: 'url("/agentkit/assets/agent-workbench/library-' + name + '.webp")',
     backgroundSize: '1600% ' + (rows * 100) + '%',
     backgroundPosition: (100 * (index % 16) / 15) + '% ' + (100 * Math.floor(index / 16) / (rows - 1)) + '%',
@@ -58,8 +58,9 @@ const fallbacks = [
 ];
 
 export function expertPortrait(h, agent, size) {
-  const index = agent?.metadata?.templateSource?.portrait;
-  return Number.isInteger(index) && index >= 0 && index < 256 ? sheet(h, 'portraits', 16, index, size) : null;
+  if (!agent || agent.metadata?.local === false || agent.deployment) return null;
+  const source = agent.metadata?.templateSource;
+  return templateSymbol(h, { id: source?.id || agent.metadata?.id || agent.id, portrait: source?.portrait }, 'agent', size);
 }
 
 export function templateSymbol(h, item, kind = item.kind, size = 48) {

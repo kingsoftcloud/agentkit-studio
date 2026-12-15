@@ -156,7 +156,7 @@ try {
   const rowFor = target => target.getByRole('row').filter({ hasText: 'Management Web proof' });
   async function agents(target) {
     await target.getByText('智能体', { exact: true }).first().click();
-    await target.getByRole('button', { name: '我的智能体', exact: true }).click();
+    await target.getByRole('button', { name: '智能体管理', exact: true }).click();
     await rowFor(target).waitFor({ state: 'visible' });
   }
   async function review(target) { for (let i = 0; i < 2; i++) await target.getByRole('button', { name: '下一步', exact: true }).click(); }
@@ -170,7 +170,7 @@ try {
   assert.equal(await page.getByRole('alert').filter({ hasText: '无法创建默认工作区' }).count(), 0);
   phase = 'default-native-create';
   await page.getByText('智能体', { exact: true }).first().click();
-  await page.getByRole('button', { name: '我的智能体', exact: true }).click();
+  await page.getByRole('button', { name: '智能体管理', exact: true }).click();
   await page.getByRole('button', { name: '手动配置', exact: true }).click();
   assert.equal(await page.getByLabel('运行时').inputValue(), 'harness');
   assert.deepEqual((await page.getByLabel('运行时').locator('option').evaluateAll(items => items.map(item => item.value))).sort(), ['codex', 'dsh-native', 'harness']);
@@ -354,7 +354,7 @@ try {
   const approvalAgentId = approvalAgent.metadata.id;
   await page.reload();
   await page.getByText('智能体', { exact: true }).first().click();
-  await page.getByRole('button', { name: '我的智能体', exact: true }).click();
+  await page.getByRole('button', { name: '智能体管理', exact: true }).click();
   await page.getByLabel('搜索 Agent', { exact: true }).fill('Approval Web proof');
   const approvalRow = page.getByRole('row').filter({ hasText: 'Approval Web proof' });
   await approvalRow.waitFor({ state: 'visible' });
@@ -386,7 +386,7 @@ try {
       bindings: { modelProfileIds: ['fixture-hidden'] } }, bindings: { modelProfileIds: ['fixture-hidden'] } });
   const hiddenAgentId = hiddenAgent.metadata.id;
   await page.getByText('智能体', { exact: true }).first().click();
-  await page.getByRole('button', { name: '我的智能体', exact: true }).click();
+  await page.getByRole('button', { name: '智能体管理', exact: true }).click();
   await page.getByLabel('搜索 Agent', { exact: true }).fill('Hidden Reasoning Web proof');
   const hiddenRow = page.getByRole('row').filter({ hasText: 'Hidden Reasoning Web proof' });
   await hiddenRow.waitFor({ state: 'visible' });

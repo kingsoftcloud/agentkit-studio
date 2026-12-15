@@ -29,7 +29,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
   const CloudSessionPage = createCloudSessionPage({ ui, window, hostRemote, actions });
   const oneClickPublication = Boolean(hostRemote.preparePublication && hostRemote.publishAgent && hostRemote.agentPublications);
 
-  function AgentWorkspace({ onNavigate, onOpenCatalog }) {
+  function AgentWorkspace({ onNavigate, onOpenCatalog, directory: Directory = AgentsPage, dshModel, onCustomize }) {
     const incoming = peekAgentDetail(window);
     const submittedPublications = useRef(new Map()).current;
     const [view, setView] = useState(incoming ? 'detail' : 'list');
@@ -108,7 +108,8 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     };
 
     return h('div', { 'data-agent-workspace-view': view },
-      h('div', { hidden: view !== 'list' }, h(AgentsPage, {
+      h('div', { hidden: view !== 'list' }, h(Directory, {
+        dshModel, onNavigate, onCustomize,
         created, visible: view === 'list', submittedPublications,
         onOpen: open,
         onEdit: agent => { setSelectedAgent(agent); edit(agentIdOf(agent)); },
@@ -124,7 +125,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         Button({ variant: 'ghost', onClick: list }, '← 返回 Agent 列表'),
         h(RuntimeCatalogPage, { onNavigate })) : null,
       view === 'create' ? h(AgentCreatePage, {
-        onBack: list, layout: 'workbench',
+        onBack: list, layout: 'workbench', quickExpert: Directory !== AgentsPage, dshModel, ModelSettingsSection: ui.ModelSettingsSection,
         onCreated: agent => { setCreated(agent); list(); notifyChanged(agent.id); },
         oneClickPublication,
         onSavedForDelivery: oneClickPublication ? agent => {
@@ -150,6 +151,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         onBack: () => { setSessionAgent(null); returnToAgent(); },
       }) : null,
       selectedAgent ? h('div', { hidden: view !== 'detail' }, h(AgentWorkbenchPage, {
+        personal: Directory !== AgentsPage,
         key: agentIdOf(selectedAgent), initialAgent: selectedAgent, visible: view === 'detail', refreshKey: detailRefresh, onBack: list, onEdit: edit, onEditManaged: edit, onNavigate,
         onPublicationStarted: (agentId, operationId) => submittedPublications.set(agentId, operationId),
         publishOnOpen, onPublishOnOpenConsumed: () => setPublishOnOpen(false),

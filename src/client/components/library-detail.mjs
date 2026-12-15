@@ -6,6 +6,10 @@ const paths = {
   next: 'm9 5 7 7-7 7', arrow: 'M5 12h14m-6-6 6 6-6 6',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6',
   chat: 'M21 11.5c0 4.6-4 8.2-9 8.2a11 11 0 0 1-4-.8L3 21l1.4-4.8A7.8 7.8 0 0 1 3 11.5c0-4.7 4-8.5 9-8.5s9 3.8 9 8.5Z',
+  back: 'M19 12H5m6 6-6-6 6-6',
+  edit: 'M15 5l4 4m-2-6 4 4L8 20l-5 1 1-5Z',
+  team: 'M15 21v-2a5 5 0 0 0-5-5H8a5 5 0 0 0-5 5v2m10-14a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm4-3a4 4 0 0 1 0 7m1 4a5 5 0 0 1 3 5',
+  panels: 'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z',
 };
 
 export const glyph = (h, name, size = 16) => h('svg', {
@@ -48,7 +52,9 @@ export function createLibraryDetail({ ui, hostRemote }) {
     const prompts = (item.examples || []).filter(x => typeof x === 'string' && x.trim());
     const members = item.roles || [];
     const ready = item.installed && item.installedStatus === 'ready';
+    const people = kind === 'agent' || kind === 'team';
     const doc = item.docs || item.origin?.url;
+    const tags = (item.tags || []).filter(tag => tag !== item.topic).slice(0, 2);
     useEffect(() => {
       const node = dialog.current;
       if (node && !node.open) node.showModal();
@@ -89,7 +95,7 @@ export function createLibraryDetail({ ui, hostRemote }) {
           h('div', { className: 'ak-intro' },
             templateSymbol(h, item, kind, 68),
             h('div', null, h('h2', null, name),
-              h('div', { className: 'ak-caption' }, [source(item), 'v' + item.version, ...(item.tags || []).slice(0, 2)].join(' · ')))),
+              h('div', { className: 'ak-caption' }, [!people && source(item), ...tags, 'v' + item.version].filter(Boolean).join(' · ')))),
           h('p', { className: 'ak-about' }, item.description),
           action.setup && h(Setup, { action, configureModel: () => setAddingModel(true) }),
           item.deliverable && h('section', null, h('h3', null, '你会得到'), h('p', null, item.deliverable)),
@@ -119,7 +125,7 @@ export function createLibraryDetail({ ui, hostRemote }) {
             onToggle: e => { if (e.currentTarget.open && !definition) void readInstructions(); } },
             h('summary', null, kind === 'team' ? '协作说明' : '专家指令'),
             h('p', { className: 'ak-instructions' }, reason || definition || '正在读取…')),
-          h('div', { className: 'ak-attribution' },
+          !people && h('div', { className: 'ak-attribution' },
             https(doc) && h('a', { href: doc, rel: 'noopener noreferrer', target: '_blank' }, kind === 'mcp' ? '服务文档 ↗' : '查看来源 ↗'),
             item.license && h('span', null, item.license))),
         h('div', { className: 'ak-detail-bottom' },

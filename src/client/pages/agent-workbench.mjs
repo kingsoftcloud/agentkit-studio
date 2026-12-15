@@ -120,7 +120,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       ])) : null);
   }
 
-  function AgentWorkbenchPage({ initialAgent, refreshKey, onBack, onEdit, onEditManaged, onDeleteLocal, onDeleteManaged, onRestored, onOpenCloudSession,
+  function AgentWorkbenchPage({ initialAgent, personal, refreshKey, onBack, onEdit, onEditManaged, onDeleteLocal, onDeleteManaged, onRestored, onOpenCloudSession,
     deliveryAfterSave, onDeliveryAfterSaveConsumed, onPublicationStarted, publishOnOpen, onPublishOnOpenConsumed, initialTab, visible = true }) {
     const id = agentId(initialAgent);
     const initialCloud = !initialAgent?.metadata?.local;
@@ -564,7 +564,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       && cloud.spec?.runtime?.type === 'dsh-native' && onOpenCloudSession;
     const draftActions = view === 'local' && displayLocal;
     return h('div', { className: 'ak-workbench', 'data-studio-agent-workbench': id, 'data-view': view, 'aria-busy': pending || undefined },
-      breadcrumb(h, { parent: '智能体', current: display?.metadata?.name || displayId, label: '返回智能体列表', onBack, autoFocus: true }),
+      breadcrumb(h, { parent: personal ? '我的专家' : '智能体', current: display?.metadata?.name || displayId,
+        label: personal ? '返回我的专家' : '返回智能体列表', onBack, autoFocus: true }),
       h('header', { className: 'studio-page-header ak-workbench-heading' },
         expertPortrait(h, displayLocal, 40),
         h('div', { className: 'ak-workbench-title' },

@@ -35,6 +35,10 @@ export async function verifyStudioCatalogUi(page) {
     const dialog = page.getByRole('dialog', { name: label.slice(2), exact: true });
     await dialog.waitFor();
     if (name === '专家') await button('自定义创建', dialog).waitFor();
+    if (name === '专家' || name === '专家团') {
+      assert.doesNotMatch(await dialog.innerText(), /workb[ou]d{1,2}y/i);
+      await button('我的' + name, list).waitFor();
+    }
     await close(dialog);
     if (name === '专家') {
       await search.clear();
@@ -43,19 +47,31 @@ export async function verifyStudioCatalogUi(page) {
     checks.push(name + '-detail-opens-and-closes');
   }
 
-  await button('智能体').click();
+  await button('专家', types).click();
+  await button('我的专家', page.getByLabel('专家模板', { exact: true })).click();
+  await button('新建专家').click();
+  await page.getByLabel('使用模型', { exact: true }).waitFor();
+  await button('返回我的专家').click();
+  await button('从模板添加').click();
+  await page.getByLabel('搜索专家模板', { exact: true }).waitFor();
+  await button('返回我的专家').click();
+  await button('新建专家').waitFor();
+  checks.push('personal-experts-create-and-browse-in-place');
+
   await button('我的专家团', agentNav).click();
   await button('新建专家团').click();
-  const editor = page.getByRole('dialog', { name: '编辑专家团', exact: true });
+  const editor = page.getByRole('dialog', { name: '新建专家团', exact: true });
   await editor.waitFor();
   await close(editor);
   checks.push('native-team-editor-opens-and-closes');
 
-  await button('我的智能体', agentNav).click();
+  await button('智能体管理', agentNav).click();
   await button('新建').click();
   await page.getByRole('menuitem', { name: '从专家模板创建', exact: true }).click();
   await page.getByLabel('专家模板', { exact: true }).waitFor();
-  assert.equal(await button('专家', types).getAttribute('aria-pressed'), 'true');
+  await page.getByLabel('搜索专家模板', { exact: true }).waitFor();
+  await button('返回智能体管理').click();
+  await button('新建').waitFor();
   checks.push('agent-editor-links-to-expert-library');
   return { passed: true, checks };
 }

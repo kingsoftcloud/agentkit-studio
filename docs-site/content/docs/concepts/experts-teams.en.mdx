@@ -4,15 +4,16 @@ description: Reusable agent blueprints and multi-role teams, and why their runti
 status: new
 ---
 
-**An expert template is a reusable agent blueprint; a team is a unit of collaboration between several roles. Both reuse the same revision, build, and session semantics, but the runtimes and member sources they allow are deliberately narrowed.**
+**An expert is a local agent. A team coordinates a lead and several roles through DSH Agent Teams.** Studio stores each local expert once. Open **Agents → Agent management** to manage local revisions, cloud deployments and publications.
 
-This page covers each contract, its hard constraints, and why restrictions such as "a team role may not reference an ordinary agent" are design decisions rather than gaps.
+## Create and use experts
 
-## Choose an expert or a team
+- Go to **Agents → My experts**. Choose **New expert** and enter a name, responsibilities and a model. **More settings** keeps these fields and opens the full form. **Create in chat** opens an editable draft for a guided conversation.
+- Choose **Add from template** to filter expert templates. Select **Customize** to change the configuration or **Use expert** to open a conversation. You can edit an example before sending.
+- In **Agents → My teams**, choose **New team**. Choose a local DSH Native or Harness expert as lead, add one to eight roles, and describe their assignments. Save the team, then enter the task when you are ready. One expert can fill multiple roles.
+- Without a local expert, choose **Build from template**. Review the members and any missing resources. **Use team** opens a task draft. Only **Start collaboration** starts the run.
 
-Open **Resources → Discover** and search for a task under **Experts** or **Teams**. Open a card to see examples, dependencies and team roles. Choose an example and click **Use expert** or **Use team**. Studio puts the example in an editable conversation draft. Choose **Customize** to rename an expert or change its configuration before creating it.
-
-Teams use DSH Agent Teams. Find their roles and conversations under **Agents → My teams**. If a resource is missing, follow the setup prompts to select a model or connector, then click **Continue**.
+**Resources → Discover** searches across teams, experts, connectors and skills. Use the **My experts** and **My teams** links in the section headers to return to your own lists.
 
 ## Why templates and teams exist
 
@@ -72,8 +73,9 @@ The team template contract is `agentkit.studio.team-template/v1`, and it validat
 | Role blueprint | Must carry system instructions and valid resource bindings | `TEAM_TEMPLATE_ROLE_SPEC_INVALID` |
 | Placeholder model | Names such as `one-team-model` are not real models | `TEAM_TEMPLATE_MODEL_INVALID` |
 
-<Callout type="warn" title="Roles may not reference an ordinary agent">
-  A role containing `agentId` or `source.kind === 'agent'` is rejected outright (`TEAM_TEMPLATE_ROLE_INVALID`). The reason is not laziness: an ordinary agent is editable, while a team role must lock onto an immutable template reference, or team runs cannot be reproduced.
+<Callout type="warn" title="References in published team templates">
+  A published template containing a role with `agentId` or `source.kind === 'agent'` fails with `TEAM_TEMPLATE_ROLE_INVALID`. Each role needs a pinned template reference. A team you build locally can use your existing experts. Studio captures their configuration for each run.
+
 </Callout>
 
 The default model is resolved by the current Studio model profile; the template records only a recommendation. That way publishing a template never bakes a specific provider URL into a public artifact.
@@ -128,14 +130,14 @@ Summon is interruptible: cancelling returns `TEMPLATE_CANCELLED`, an interrupted
 | Roles | None | 2–9 template roles / 1–8 run members |
 | Session structure | An independent session | A root session plus child sessions |
 | Allowed runtimes | Whatever the template declares | DSH Native and StarOrigin Harness only |
-| Referencing an ordinary agent | Not applicable | Forbidden |
+| Existing experts | Not applicable | Allowed for local teams. Published templates require pinned role templates. |
 | Edit impact | Produces a new revision | Produces a new team revision |
 | Reproducibility via | `digest` | `digest` plus each role's `id`/`version`/`digest` |
 
 ## Hard rules
 
 1. **A template locks references; it never copies configuration.** A different digest is a different template.
-2. **Team roles must be immutable template references**, never editable ordinary agents.
+2. **Published team templates require pinned role references**. Local teams can reuse existing experts.
 3. **Teams run local runtimes only.** Cloud and Codex members are unimplemented — do not describe them as "for now".
 4. **`kind` and `lead` are structural constraints**, not naming conventions.
 5. **Summon never establishes authorization silently.** An MCP that needs authentication must be connected explicitly by you.

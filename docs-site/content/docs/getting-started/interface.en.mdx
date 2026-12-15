@@ -29,7 +29,7 @@ Panels are defined in `src/client/theme.mjs:19-24`; their order is the left navi
 | Panel | Internal id | One-liner | Glyph |
 | --- | --- | --- | --- |
 | **Overview** | `overview` | Workspace status | ⌂ |
-| **Agents** | `agents` | My agents and my teams | ✦ |
+| **Agents** | `agents` | My experts, My teams and Agent management | ✦ |
 | **Resources** | `resource-hub` | My resources and Discover | ◈ |
 | **Operations** | `operations` | Builds, deployments and observability | ↗ |
 
@@ -55,13 +55,13 @@ Start checks are always the same three: **Host connection**, **model credential*
 
 ### Agents
 
-Only three secondary tabs (`src/client/pages/agents.mjs:170`):
-
-| Tab | Contents |
+| Tab | What you can do |
 | --- | --- |
-| **Local** | Agents in the local workspace |
-| **Cloud** | Agents deployed to the cloud |
-| **Runtime targets** | Execution targets this host can offer |
+| **My experts** | Create an expert manually, start a conversation to define one or pick a template. Open a local expert to chat or edit its settings. |
+| **My teams** | Select a lead and assign roles to local experts, or use a team template. Review assignments and previous runs before starting a task. |
+| **Agent management** | Search local drafts and cloud deployments, manage publications and inspect runtime targets. |
+
+The first visit opens **My experts**. Studio remembers your last tab. The list and the management table share the same local agents.
 
 "Runtime targets" reads the runtime catalog, which has three page states: reading / catalog read / unavailable (`src/client/pages/runtime-catalog.mjs`). Each row also carries its own availability: "Not enabled" means the host registered no matching capability — install and enable the official plugin in the plugin center.
 

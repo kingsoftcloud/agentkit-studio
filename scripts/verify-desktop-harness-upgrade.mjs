@@ -250,7 +250,7 @@ async function createConversation() {
   }
   await expect(picker).toHaveText(title, { timeout: 30000 });
   await page.getByRole('button', { name: /^(智能体|Agents)$/ }).first().click();
-  await page.getByText('我的智能体', { exact: true }).click();
+  await page.getByText(/^(智能体管理|我的智能体)$/).click();
   const create = page.getByRole('button', { name: '新建', exact: true });
   const legacyCreate = page.getByRole('button', { name: '手动创建 Agent', exact: true });
   await expect(create.or(legacyCreate)).toBeVisible({ timeout: 30000 });

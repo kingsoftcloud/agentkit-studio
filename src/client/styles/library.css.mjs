@@ -1,5 +1,5 @@
 export default String.raw`
-[data-library-view="discover"] {
+:is([data-library-view="discover"], .studio-agent-hub) {
   --studio-page-inline-padding: clamp(16px, 2.1vw, 32px);
   --studio-page-max-width: 1540px;
   --studio-page-title-size: 20px;
@@ -51,6 +51,8 @@ export default String.raw`
 }
 .ak-shelf h2 { margin: 0 0 16px; }
 .ak-shelf h2 button:hover { opacity: .7; }
+.ak-shelf h2 .ak-to-mine { font-size: 13px; font-weight: 400; margin-inline-start: auto; gap: 3px; color: var(--sq-caption); }
+.ak-library-tools .ak-return { display: inline-flex; align-items: center; gap: 6px; background: none; border-color: transparent; }
 .ak-size { font-size: 14px; font-weight: 400; color: var(--sq-caption); }
 .ak-topics { flex-wrap: wrap; margin: 0 0 22px; gap: 6px; }
 .ak-topics button { padding: 6px 13px; font-size: 14px; border-radius: 8px; color: var(--sq-caption); }

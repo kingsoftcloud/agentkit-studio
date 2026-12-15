@@ -43,7 +43,7 @@ export function createStudioShell({
     };
     const content = {
       overview: [OverviewPage, { onNavigate }],
-      agents: [StudioAgentHub, { onNavigate }],
+      agents: [StudioAgentHub, { onNavigate, dshModel, initialView: initialEntry?.kind }],
       'resource-hub': discover
         ? [StudioTemplateSquare, { initialKind: discover, dshModel, onManage: showManaged, onNavigate }]
         : [ResourceWorkspace, { initialKind: managed.kind, initialSource: managed.source,
@@ -60,7 +60,7 @@ export function createStudioShell({
       style: { height: '100%', minHeight: 0, minWidth: 0, overflow: 'auto', background: 'var(--dsw-alias-bg-base, #ffffff)', color: BRAND.ink, fontFamily: 'inherit' },
     },
     h('main', { 'data-studio-shell-main': 'true', className: 'studio-page', style: { minWidth: 0, maxWidth: `var(--studio-page-max-width, ${page === 'overview' ? '1180px' : '960px'})`, margin: '0 auto', padding: '0 var(--studio-page-inline-padding, clamp(24px, 4vw, 48px)) 72px' } },
-      h('header', { 'data-studio-header': 'true', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', marginBottom: '24px' } },
+      page !== 'agents' && h('header', { 'data-studio-header': 'true', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', marginBottom: '24px' } },
         library ? h('nav', { 'aria-label': '资源库视图', className: 'ak-library-switch' },
           h('button', { type: 'button', 'aria-pressed': !discover, onClick: () => showManaged() }, '我的资源'),
           h('button', { type: 'button', 'aria-pressed': !!discover, onClick: () => setDiscover('all') }, '发现'))
