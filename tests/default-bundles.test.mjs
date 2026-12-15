@@ -156,7 +156,7 @@ test('the environment opt-out and an unavailable Host skip alignment', async () 
 test('Studio enables the selected optional bundles and uses the built-in Computer Use switch', async () => {
   const expected = [
     MARKET, CONNECTOR,
-    'experimental-voice-input-bundle', 'experimental-forge-bundle', 'timeline',
+    'experimental-voice-input-bundle', 'timeline',
     'experimental-terminal-bundle', 'experimental-cot-translation-bundle', 'experimental-session-titles-bundle',
     'office-frame-forwarding-bundle', 'session-auto-resume',
   ].map(name => name.startsWith('@') ? name : '@deepseek-ai/dsh-' + name);

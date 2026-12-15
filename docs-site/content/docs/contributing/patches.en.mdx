@@ -158,7 +158,7 @@ checkout and is the last gate before you commit.
 
    The three-way result is diagnostic only. Any patch that fails direct application keeps the exit code nonzero and its dependents blocked. Successful application still requires behavioral verification.
 2. Start a new maintenance branch at the candidate commit and replay the previous maintenance commits in order. Verify upstream equivalents before recording them in `retired`, and keep the evidence. Update `dsh-pin.json`, the patch inventory, and the exact DSH dependencies. Export and verify the new bundle. macOS and Windows packaging and the pre-signing Host check read the pin from the selected Studio commit. When the Node requirement changes, update `.node-version` and the Ezone musl archive together.
-3. After building the patched Host, use a fresh profile to verify all 10 default optional bundles across a process restart. Set `AGENTKIT_DSH_ROOT` to the patched checkout.
+3. After building the patched Host, use a fresh profile to verify all default optional bundles across a process restart. Set `AGENTKIT_DSH_ROOT` to the patched checkout.
 
    ```sh
    AGENTKIT_DSH_ROOT=../deepseek-harness AGENTKIT_DSH_HOME="$(mktemp -d)" \

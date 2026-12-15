@@ -133,7 +133,7 @@ make check && make release-check                # 4. 全量门禁
 | 步骤 | 验证什么 | 源码 |
 | --- | --- | --- |
 | 1 | 包版本号与预期一致 | `package.json:3` |
-| 2 | 启用 10 个默认可选插件，重启 DSH 后逐项核对来源、启用状态与实际加载的条目 | `scripts/verify-dsh-plugin-market.mjs` |
+| 2 | 启用产品清单中的默认可选插件，重启 DSH 后逐项核对来源、启用状态与实际加载的条目 | `scripts/verify-dsh-plugin-market.mjs` |
 | 3 | 五个插件生命周期动作在真实 Host 上生效 | `package.json:61` |
 | 4 | DSH pin、Node 版本、契约类型、可移植性与完整测试 | `package.json:49` |
 

@@ -133,7 +133,7 @@ make check && make release-check                # 4. full gate
 | Step | What it proves | Source |
 | --- | --- | --- |
 | 1 | The package version matches expectations | `package.json:3` |
-| 2 | Enables the 10 default optional bundles, restarts DSH, and checks the source, enabled state and live entries of each bundle | `scripts/verify-dsh-plugin-market.mjs` |
+| 2 | Enables the default optional bundles from the product manifest, restarts DSH, and checks the source, enabled state and live entries of each bundle | `scripts/verify-dsh-plugin-market.mjs` |
 | 3 | All five lifecycle actions take effect against a real Host | `package.json:61` |
 | 4 | DSH pin, Node version, contract types, portability, and the full test suite | `package.json:49` |
 
