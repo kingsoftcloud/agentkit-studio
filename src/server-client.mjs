@@ -507,7 +507,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       const responseRequestId = String(envelope?.RequestId || envelope?.ResponseMetadata?.RequestId || response.headers.get('x-request-id') || requestId);
       const gatewayCode = envelope?.Error?.Code || envelope?.ResponseMetadata?.Error?.Code || (!envelope && responseText.match(/<Code>([A-Za-z0-9.]+)<\/Code>/)?.[1]);
       const info = { status: response.status, action: name, requestId: responseRequestId };
-      if (kop && ['GetAgent', 'ListAgentSchedules'].includes(name)) {
+      if (kop && ['ListAgents', 'GetAgent', 'ListAgentSchedules'].includes(name)) {
         const failure = deploymentGatewayError(gatewayCode, response.status);
         if (failure === 'DEPLOYMENT_PERMISSION_DENIED') throw new AgentEngineError('CLOUD_ACCESS_DENIED', '当前账号没有查看此云端资源的权限', info);
         if (failure) throw new AgentEngineError(failure, deploymentPermissionMessages[failure], info);

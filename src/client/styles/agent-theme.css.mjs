@@ -1,6 +1,6 @@
 export default String.raw`
 /* Agent Kit light/dark colors for the Agent workspace within the DSH shell. */
-[data-studio-page="agents"] {
+[data-studio-page="agents"], [data-studio-page="overview"] {
   --agent-canvas: light-dark(#fff, #151517);
   --agent-panel: light-dark(#fff, #19191a);
   --agent-surface: light-dark(#f3f5f6, #232324);

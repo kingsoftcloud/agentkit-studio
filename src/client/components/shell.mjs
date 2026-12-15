@@ -66,7 +66,7 @@ export function createStudioShell({
           h('button', { type: 'button', 'aria-pressed': !!discover, onClick: () => setDiscover('all') }, '发现'))
           : h('div', null,
           h('h1', { style: { color: BRAND.ink, margin: 0, fontSize: 'var(--studio-page-title-size, 20px)', lineHeight: 'var(--studio-page-title-line-height, 28px)', fontWeight: 500 } }, activeNav.label)),
-        h('div', { className: 'studio-page-actions' }, h(HostStatusPill), action || null)),
+        h('div', { className: 'studio-page-actions' }, page !== 'overview' && h(HostStatusPill), action || null)),
       h(...content)));
   }
 

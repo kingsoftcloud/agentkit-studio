@@ -1,5 +1,6 @@
 import responsiveStyles from '../styles/responsive.css.mjs';
 import formsStyles from '../styles/forms.css.mjs';
+import overviewStyles from '../styles/overview.css.mjs';
 import agentFormStyles from '../styles/agent-form.css.mjs';
 import agentWorkbenchStyles from '../styles/agent-workbench.css.mjs';
 import agentThemeStyles from '../styles/agent-theme.css.mjs';
@@ -132,7 +133,7 @@ export function createProductDocumentEffects({ window = globalThis.window, docum
       if (ownerDocument.querySelector('style[data-agentkit-studio-forms]')) return () => {};
       const style = ownerDocument.createElement('style');
       style.setAttribute('data-agentkit-studio-forms', 'true');
-      style.textContent = formsStyles + agentFormStyles + agentWorkbenchStyles
+      style.textContent = formsStyles + overviewStyles + agentFormStyles + agentWorkbenchStyles
         + `.ak-agent-avatar{background-image:url("${agentAvatarSheet}")}` + deliveryStyles + observabilityStyles + agentThemeStyles + welcomeStyles;
       ownerDocument.head.append(style);
       return () => style.remove();

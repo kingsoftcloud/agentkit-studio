@@ -34,10 +34,9 @@ test('overview populated workspace renders real agents, activity and creation ac
   assert.equal(all.filter(node => node.props.className === 'studio-overview-activity-row').length, 2);
   const metrics = all.find(node => node.props.className === 'studio-overview-metrics');
   assert.deepEqual(metrics.children.map(cell => cell.children.map(text)), [
-    ['Agent', '3', '本地与云端 Agent'], ['可用运行时', '2', '当前 Host 可创建的运行目标'],
-    ['24 小时运行', '12', 'Trace 运行记录'], ['运行完成率', '75%', '近 24 小时已完成运行'],
+    ['智能体', '3'], ['可用运行时', '2'], ['近 24 小时运行', '12'], ['运行完成率', '75%'],
   ]);
-  for (const label of ['对话创建', '手动配置', '从模板开始', '去配置']) all.find(node => node.type === 'button' && text(node).includes(label)).props.onClick();
+  for (const label of ['对话创建', '手动配置', '从模板开始', '配置模型']) all.find(node => node.type === 'button' && text(node) === label).props.onClick();
   assert.deepEqual(events, ['agentkit-studio:open-authoring', 'agentkit-studio:create-manual-agent', 'agentkit-studio:open-settings']);
   assert.deepEqual(routes, ['agents', 'experts']);
   all.find(node => node.type === 'button' && node.props['aria-label'] === '查看 代码助手 的详情').props.onClick();
@@ -58,8 +57,9 @@ test('overview explains DSH runtimes and an empty activity sample without placeh
   const Page = createOverviewPage({ ui: ui([connection, { status: 'ready', configured: true }, '']), hostRemote: {}, window: {} });
   const all = nodes(Page({}));
   const metrics = all.find(node => node.props.className === 'studio-overview-metrics');
-  assert.deepEqual(metrics.children[1].children.map(text), ['可用运行时', '1', 'DSH Native Harness']);
-  assert.deepEqual(metrics.children[3].children.map(text), ['运行完成率', '暂无', '还没有运行记录']);
+  assert.deepEqual(metrics.children[1].children.map(text), ['可用运行时', '1']);
+  assert.ok(all.some(node => text(node) === '运行环境DSH 原生'));
+  assert.deepEqual(metrics.children[3].children.map(text), ['运行完成率', '暂无']);
   assert.equal(metrics.children.some(cell => cell.children.some(child => text(child) === '—')), false);
 });
 
@@ -69,24 +69,69 @@ test('overview offers model settings when credentials exist but no model is usab
   const Page = createOverviewPage({ ui: ui([connection, { status: 'ready', configured: true, modelConfigured: false }, '']), hostRemote: {}, window: { dispatchEvent: event => events.push(event.type) }, CustomEvent: class { constructor(type) { this.type = type; } } });
   const all = nodes(Page({}));
   assert.ok(all.some(node => node.props.role === 'status' && text(node).includes('还没有可用的模型')));
-  const action = all.find(node => node.type === 'button' && text(node) === '无可用模型 · 去配置');
+  const action = all.find(node => node.type === 'button' && text(node) === '配置模型');
   action.props.onClick();
   assert.deepEqual(events, ['agentkit-studio:open-settings']);
 });
 
+test('overview routes credential issues to the cloud form without exposing cloud errors or trace IDs', async () => {
+  const { readOverview } = await import('../src/client/state/overview-data.mjs');
+  const traceId = 'dsh_' + 'a'.repeat(64);
+  const connection = {};
+  await readOverview({
+    health: async () => ({ status: 'ok' }), bootstrap: async () => ({}),
+    agentWorkbenchList: async () => ({ items: [], total: 0, warnings: [
+      { code: 'CLOUD_CREDENTIALS_MISSING', message: '托管 Runtime 列表暂不可读取' },
+      { code: 'DEPLOYMENT_SCOPE_UNAVAILABLE', message: '当前云端范围的部署记录暂不可读取' },
+    ] }),
+    traces: async () => ({ items: [{ name: traceId, status: 'SUCCEEDED' }] }),
+    runtimes: async () => ({ source: 'dsh' }), tracesOverview: async () => ({ total: 1 }), schedules: async () => [],
+  }, new AbortController().signal, patch => Object.assign(connection, patch));
+  const events = [];
+  const page = createOverviewPage({
+    ui: ui([connection, { status: 'ready', configured: false, cloudConfigured: false }]), hostRemote: {},
+    window: { dispatchEvent: ({ type, detail }) => events.push([type, detail]) },
+    CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
+  })({});
+  const all = nodes(page);
+  assert.doesNotMatch(text(page), /暂不可读取|dsh_[a-f0-9]{64}/);
+  assert.match(text(page), /本地会话/);
+  assert.equal(all.filter(node => node.props.role === 'status' && text(node).includes('配置云端凭证')).length, 1);
+  for (const label of ['配置云端凭证', '配置模型']) all.find(node => node.type === 'button' && text(node) === label).props.onClick();
+  assert.deepEqual(events, [['agentkit-studio:open-settings', 'agentkit-cloud-credentials'], ['agentkit-studio:open-settings', 'models']]);
+});
+
+test('overview keeps cached agents and distinguishes a retry from a credential change', async () => {
+  const { readOverview } = await import('../src/client/state/overview-data.mjs');
+  const connection = {};
+  await readOverview({
+    health: async () => ({ status: 'ok' }), bootstrap: async () => ({}),
+    agentWorkbenchList: async ({ preferCached }) => {
+      if (!preferCached) throw new Error('failed to reach the service');
+      return { cached: true, total: 1, items: [{ agent: { metadata: { name: '代码助手', id: 'agent-1' } } }] };
+    },
+    traces: async () => [], runtimes: async () => ({}), tracesOverview: async () => ({}), schedules: async () => [],
+  }, new AbortController().signal, patch => Object.assign(connection, patch));
+  const render = state => text(createOverviewPage({
+    ui: ui([state, { status: 'ready', configured: true, cloudConfigured: true }]), hostRemote: {}, window: {},
+  })({}));
+  assert.match(render(connection), /代码助手.*重新加载/);
+  assert.doesNotMatch(render(connection), /配置云端凭证|更新云端凭证/);
+  assert.match(render({ ...connection, issues: ['CLOUD_CREDENTIALS_INVALID'] }), /更新云端凭证/);
+  assert.match(render({ ...connection, issues: ['CLOUD_ACCESS_DENIED'] }), /访问受限.*管理云端凭证/);
+});
+
 test('overview zero-agent onboarding avoids empty workspace widgets and keeps recovery states', () => {
   for (const status of ['loading', 'error', 'ready']) {
-    const Page = createOverviewPage({ ui: ui([{ status, agents: 0, runtimes: null, agentItems: [], traces: [], schedules: [], error: 'Host offline', warning: status === 'ready' ? '' : 'Runtime unavailable' }, { status: 'ready', configured: true }, '']), hostRemote: {}, window: {} });
+    const Page = createOverviewPage({ ui: ui([{ status, agents: 0, agentItems: [], traces: [], schedules: [], error: 'Host offline' }, { status: 'ready', configured: true }, '']), hostRemote: {}, window: {} });
     const all = nodes(Page({}));
     assert.equal(all.some(node => node.props.className === 'studio-overview-metrics'), false);
-    assert.equal(all.some(node => node.props.className === 'studio-overview-grid-secondary'), false);
     assert.equal(all.some(node => node.type === 'EmptyState'), status !== 'ready');
-    assert.equal(all.some(node => text(node) === '去配置'), false);
-    assert.equal(all.some(node => node.props.role === 'status' && text(node) === 'Runtime unavailable'), status !== 'ready');
+    assert.equal(all.some(node => text(node) === '配置模型'), false);
     if (status === 'ready') {
       assert.equal(all.filter(node => node.props.className === 'studio-start-card').length, 3);
       assert.equal(all.filter(node => node.props.className === 'studio-overview-guide-number').length, 3);
-      assert.equal(all.some(node => text(node) === '最近 Agent'), false);
+      assert.equal(all.some(node => text(node) === '最近智能体'), false);
       assert.equal(all.some(node => text(node) === '最近运行'), false);
     } else {
       assert.equal(all.filter(node => node.props.className === 'studio-start-card').length, 0);
