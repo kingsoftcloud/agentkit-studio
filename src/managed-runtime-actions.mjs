@@ -6,6 +6,7 @@ import { managedIdentityHeaders, managedRuntimePrincipal } from './managed-runti
 import { createManagedDshRemote } from './managed-dsh-remote.mjs';
 import { readManagedSessionMessages, readManagedSessionEvents } from './managed-session-history.mjs';
 import { runtimeError } from './runtime-responses-contract.mjs';
+import { isManagedRuntimeType } from './runtime-types.mjs';
 import { managedRuntimeBootstrap } from './managed-runtime-capabilities.mjs';
 import { businessInvocationId, normalizeBusinessInvocation } from './providers/business-invocation-context.mjs';
 
@@ -264,7 +265,7 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
     } finally { await handle.close(); }
   }
   async function listSessionTurnStatuses(request, owner, signal) {
-    if (!['dsh-native', 'codex', 'ksxc'].includes(runtime.identity.runtimeName)) throw runtimeError('RUNTIME_ACTION_UNSUPPORTED', 404);
+    if (!isManagedRuntimeType(runtime.identity.runtimeName)) throw runtimeError('RUNTIME_ACTION_UNSUPPORTED', 404);
     if (ksxc && owner.subjectType !== 'user') throw runtimeError('KSXC_CALLER_REQUIRED', 401);
     if (request.AgentId !== runtime.identity.agentId) throw runtimeError('RUNTIME_AGENT_NOT_FOUND', 404);
     const ids = request.TurnStatusSessionIds;
