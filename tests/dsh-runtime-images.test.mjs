@@ -62,6 +62,30 @@ test('DSH continuation preserves prior images, assistant calls and image tool re
   ]);
 });
 
+test('gatewayHistory preserves assistant reasoning_content for thinking-mode multi-step tool calls', async () => {
+  const history = await gatewayHistory([
+    { role: 'user', content: [{ type: 'text', text: 'check workspace' }] },
+    {
+      role: 'assistant',
+      content: [
+        { type: 'reasoning', text: 'Let me inspect the workspace first.' },
+        { type: 'tool-call', id: 'call-1', name: 'bash', arguments: '{"command":"pwd"}' },
+      ],
+    },
+    { role: 'tool', toolCallId: 'call-1', content: [{ type: 'text', text: '/home/node/workspace' }] },
+  ]);
+  assert.deepEqual(history, [
+    { role: 'user', content: 'check workspace' },
+    {
+      role: 'assistant',
+      content: null,
+      reasoning_content: 'Let me inspect the workspace first.',
+      tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'bash', arguments: '{"command":"pwd"}' } }],
+    },
+    { role: 'tool', tool_call_id: 'call-1', content: '/home/node/workspace' },
+  ]);
+});
+
 test('missing or canceled DSH image reads fail before a model call; offloaded images stay offloaded', async () => {
   await assert.rejects(() => gatewayHistory([{ role: 'user', content: [image] }]), { code: 'STUDIO_IMAGE_ATTACHMENT_UNAVAILABLE' });
   const controller = new AbortController(); controller.abort();
