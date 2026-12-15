@@ -1,142 +1,45 @@
 ---
 title: 桌面更新通道
-description: 选择正式版或开发版，了解升级时如何保留渠道偏好并兼容旧版客户端。
+description: 如何切换正式版和开发版、升级旧客户端，以及核对 macOS 和 Windows 的更新文件。
 ---
 
-在 **设置 → 通用设置 → 更新渠道** 选择正式版或开发版。常规安装包默认使用正式版，开发版安装包默认使用开发版。已保存的选择在重启和升级后优先。
+[下载页](https://kingsoftcloud.github.io/agentkit-studio/#download)始终提供最新正式版。打开 **设置 → 通用设置 → 版本与更新 → 更新渠道** 可以切换版本，重启或升级后会保留选择。
 
-切回正式版时，客户端会等待版本号更高的正式包，保留已安装的版本和历史会话。未解锁的旧 `nightly` 选择按 `stable` 处理。仍在读取 `nightly` 或 `preview` 的旧安装包会通过兼容更新获得正式版。
-
-## 更新与兼容通道
-
-| 通道 | 用途 | 接受预发布版本 |
+| 更新渠道 | 何时选择 | 收到的更新 |
 | --- | --- | --- |
-| `stable` | 默认渠道，提供通过正式验收的版本 | 是 |
-| `develop` | 提前体验新功能，可能不稳定 | 是 |
-| `nightly` | 兼容早期 Studio 安装包，宿主仍需解锁才可手动选择 | 是 |
-| `preview` | 兼容历史安装包 | 是 |
-| `latest` | 历史通道，只接受三段式正式版本 | 否 |
+| 正式版（`stable`） | 默认，适合日常使用 | 通过正式验收的版本 |
+| 开发版（`develop`） | 想提前试用新功能时主动选择 | 新的开发构建，以及版本号更高的正式版 |
 
-### 两个渠道如何更新
+切回正式版后，已安装的开发版会继续运行，直到出现构建号更高的正式版。安装同一版本不会触发自动更新。判断更新时请比较完整的桌面构建号，例如 `0.3.0-rc.2.20261215.3`。插件版本号和 DSH 基线都可能连续多次保持不变。
 
-- 正式发布同时更新 `stable`、`nightly` 和 `preview`。如果 `develop` 尚未发布或版本较低，开发版用户也会收到这次正式更新。
-- 开发发布只更新 `develop`，不改动正式下载入口 `studio/latest/`。两个渠道应使用不同且递增的桌面构建号。
-- 桌面版本号保留 DSH 基线的预发布后缀。正式版和开发版都支持这一格式，历史 `latest` 通道只接受三段式版本。
+## 旧客户端怎样升级
 
-通道规则见 `src/desktop-release-channels.mjs` 和 `src/desktop-release-feed.mjs`。
+1. 仍使用旧更新地址的客户端会从原地址收到下一次正式更新。只发布开发版不会触发这次升级。
+2. 安装包含双渠道设置的版本后，Studio 首次启动时会将旧渠道选择迁移为正式版，并保留主动选择的开发版。
+3. 如果旧版始终无法检查更新，可以从下载页获取正式版安装包。遇到仅接受三段式版本号的早期客户端，也可用此方法升级。
 
-## Feed 目标（2 个）
+## 维护者发布流程
 
-| 目标 | 平台 | 通道元数据文件名 |
-| --- | --- | --- |
-| `mac-arm64` | macOS Apple Silicon | `<channel>-mac.yml` |
-| `win-x64` | Windows x64 | `<channel>.yml` |
+合入 `main` 的站点变更会触发 Pages 构建。桌面更新另行发布，合并代码不会直接把新安装包推给用户。
 
-源码：`src/desktop-release-channels.mjs:49,127-134`。
-
-<Callout type="warn" title="没有第三个目标">
-  `RELEASE_FEED_TARGETS` 只有两项。`product.json` 里能看到第二个 macOS 架构的图标配置，
-  但那只用于打包输入校验，**没有对应 feed**。
-</Callout>
-
-## Feed 布局（2 种）
-
-| 布局 | 对象根 | 允许的二进制前缀 | 用途 |
-| --- | --- | --- | --- |
-| `studio` | `studio/` | `/studio/` | 当前规范布局 |
-| `legacy` | `dsh-desk/` | `/studio/` 或 `/dsh-desk/bin/` | 历史 `dsh-desk/feeds/...` 入口 |
-
-源码：`src/desktop-release-feed.mjs:25-42`。
-
-布局与二进制位置是**分开校验**的：`legacy` 布局的 feed 合法地指向规范 `studio/<version>/` 字节，
-而 Studio 之前写入的 feed 指向 `dsh-desk/bin/...`。两个前缀都接受。
-
-## Feed 对象键
-
-```text
-<对象根>/feeds/<目标>/<通道元数据文件名>
-```
-
-| 目标 | 原生通道（`studio` 布局） | 历史通道（`legacy` 布局） |
-| --- | --- | --- |
-| `mac-arm64` | `studio/feeds/mac-arm64/{nightly,stable,develop}-mac.yml` | `dsh-desk/feeds/mac-arm64/{latest,preview}-mac.yml` |
-| `win-x64` | `studio/feeds/win-x64/{nightly,stable,develop}.yml` | `dsh-desk/feeds/win-x64/{latest,preview}.yml` |
-
-首次发布前分别核对 macOS 和 Windows 的更新文件。确认目标文件不存在时，macOS 和 Windows 的本地发布命令均可使用 `--expected-previous-version absent`。后续发布应传入该渠道当前的版本号。两个平台的正式更新文件都可读取后，才会刷新公开下载入口。
-
-## 发布产物路径
-
-下表为 macOS 正式版路径。开发包的 DMG、ZIP、EXE 和 blockmap 放在 `studio/<version>/develop/` 下。开发版发布记录的文件名带 `develop-` 前缀。
-
-| 资产 | 路径 |
-| --- | --- |
-| DMG | `studio/<version>/AgentKit-Studio-mac-arm64.dmg` |
-| ZIP（增量） | `studio/<version>/AgentKit-Studio-mac-arm64.zip` |
-| ZIP（全量） | `studio/<version>/full/AgentKit-Studio-mac-arm64.zip` |
-| Blockmap | `studio/<version>/AgentKit-Studio-mac-arm64.zip.blockmap` |
-| Feed | `studio/feeds/mac-arm64/<channel>-mac.yml` |
-| 发布记录 | `studio/feeds/mac-arm64/mac-arm64-release.json` |
-
-源码：`src/desktop-release-metadata.mjs:16-32`。
-
-<Callout type="info" title="两种发布模式">
-  `mode` 只有 `incremental` 和 `full` 两个值。全量模式把 ZIP 放到 `full/` 子目录，
-  blockmap 仍然指向版本根目录——这样差分更新与全量更新共用同一份元数据。
-</Callout>
-
-## 兼容镜像
-
-正式发布将已验证的更新文件原样复制到 `nightly` 和 `preview`。镜像使用同一份签名安装包、下载地址和摘要，旧客户端可以直接升级。
-发布报告记录目标文件、版本号、摘要和操作结果。
-
-| 结果 | 含义 |
-| --- | --- |
-| `updated` | 写入并验证目标文件 |
-| `unchanged` | 目标内容已一致，跳过上传 |
-| `retained` | 保留版本相同或更高的独立开发包 |
-
-## 发布流程
+1. 用同一个 Studio 提交、桌面构建号和渠道生成两个平台的签名候选包，检查安装和升级结果。
+2. 在维护者本机使用 `scripts/publish-locally.mjs`。先用 `--dry-run` 核对发布参数，再执行已确认的发布。两个平台分别填写各自当前的渠道版本，首次发布时填写 `absent`。
+3. 核对更新文件里的版本、下载链接和 SHA-512，并分别检查两个渠道。正式发布还要核对[下载清单](https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/latest/latest.json)及安装包校验值。
 
 ```sh
-make desktop-package-preflight            # 1. 拒绝非法通道×版本组合
-make desktop-package-mac-arm64            # 2. 打包，产物落在 .artifacts/
-make desktop-package-win-x64
-node scripts/desktop-release.mjs publish  # 3. 先发不可变资产，再推进 feed
+node scripts/publish-locally.mjs mac --run "$MAC_RUN" --studio-ref "$SHA" \
+  --channel "$CHANNEL" --version "$VERSION" --expected-previous-version "$MAC_PREVIOUS" --dry-run
+node scripts/publish-locally.mjs win --run "$WIN_RUN" --studio-ref "$SHA" \
+  --channel "$CHANNEL" --version "$VERSION" --expected-previous-version "$WIN_PREVIOUS" --dry-run
 ```
 
-| 顺序 | 动作 | 为什么不能反 |
+`CHANNEL` 只接受 `stable` 或 `develop`。更新文件相对于 `studio/feeds/` 的路径如下。
+
+| 平台 | 正式版 | 开发版 |
 | --- | --- | --- |
-| 1 | 预检 | `assertChannelSupportsVersion` 对历史 `latest` 拒绝预发布版本，三个原生通道均接受 |
-| 2 | 打包 | 产物落在 `.artifacts/` |
-| 3 | 上传 DMG / ZIP / blockmap | **URL 不可变**，重复上传无副作用 |
-| 4 | 推进 feed | feed 是唯一可变对象，用绝对 URL 指向不可变二进制并带 `electron-updater` 校验的摘要；反了会让客户端拿到 404 |
-| 5 | 检查更新通道 | 核对正式版及兼容更新文件，开发发布只验证开发版 |
+| macOS Apple Silicon | `mac-arm64/stable-mac.yml` | `mac-arm64/develop-mac.yml` |
+| Windows x64 | `win-x64/stable.yml` | `win-x64/develop.yml` |
 
-## 配置
+开发版单独存放，发布时只推进开发版更新文件。正式版发布会更新下载页使用的 `studio/latest/` 固定地址和旧客户端的兼容地址。如果开发版落后或为空，发布脚本还会让开发版跟上正式版。已有更高版本的开发包会保留。
 
-| 配置项 | 位置 | 当前值 |
-| --- | --- | --- |
-| 默认环境 | `product.json#desktop.updates.environment` | `production` |
-| 默认发布与安装通道 | `product.json#desktop.updates.channel` | `stable` |
-| 更新源 | `product.json#desktop.updates.origin` | 由构建注入（不写进文档） |
-| 允许的环境值 | `scripts/product-config.mjs:47` | `production` / `test` |
-
-## 常见错误
-
-| 错误 | 原因 | 处理 |
-| --- | --- | --- |
-| `channel is required` | 通道为空 | 传 `--channel` 或保留产品默认 |
-| `channel must be one of …` | 发布工具无法识别通道名 | 新打包用 `stable` / `develop`，历史 feed 还可用 `latest` / `preview` |
-| `latest channel requires a stable three-segment version` | 预发布版本发到历史 `latest` 车道 | 改发合适的原生通道 |
-| `feed layout must be one of …` | 布局不是 `studio` / `legacy` | 检查 `--compat-layouts` |
-| `feed target must be one of …` | 目标不是 `mac-arm64` / `win-x64` | 检查 `--target` |
-| `Studio storage must be an HTTPS origin` | 更新源不是纯 HTTPS origin | 去掉 path / query / 凭据 |
-| `release metadata does not identify its signed ZIP` | feed 里的文件名与预期不符 | 重新生成元数据 |
-
-源码：`src/desktop-release-channels.mjs:77-124`、`src/desktop-release-feed.mjs:51-68`、`src/desktop-release-metadata.mjs:4-13`。
-
-## 相关
-
-- 平台支持矩阵：[版本兼容表](./compatibility.mdx)
-- 升级操作：[升级到 v0.0.16](./upgrade-to-0.0.16.mdx)
-- 版本变化：[版本说明](./release-notes.mdx)
+参见[版本兼容表](./compatibility.mdx)和[版本说明](./release-notes.mdx)。

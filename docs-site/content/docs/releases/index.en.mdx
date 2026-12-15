@@ -29,17 +29,14 @@ Source: `package.json:2-3`, `studio.plugin.json:2-6`, `src/desktop-release-chann
 | [Release notes](./release-notes.mdx) | What changed in each version | Anyone deciding "is it worth upgrading" |
 | [Version compatibility](./compatibility.mdx) | Plugin version × DSH baseline × Node runtime range × supported platforms | Anyone making an upgrade decision |
 | [Upgrade to v0.0.16](./upgrade-to-0.0.16.mdx) | Breaking changes and steps | Anyone already running and moving up |
-| [Desktop update channels](./desktop-update-channels.mdx) | Five channels × two feed targets × two layouts | Operators and release engineers |
+| [Desktop update channels](./desktop-update-channels.mdx) | Stable, Development and upgrading older clients | Operators and release engineers |
 
-## Channels at a glance
+## Desktop update channels
 
-| Channel | Kind | Accepts prerelease | Notes |
-| --- | --- | --- | --- |
-| `stable` | Native | ✅ | Default for regular installations |
-| `develop` | Native | ✅ | Opt-in development builds |
-| `nightly` | Native | ✅ | Stable releases for older clients |
-| `preview` | Compatibility mirror | ✅ | Stable releases for older clients |
-| `latest` | Legacy | ❌ | Three-segment releases only |
+| Channel | When to use it |
+| --- | --- |
+| Stable (`stable`) | Default for downloads and new installations |
+| Development (`develop`) | Opt in from Settings for early access to new features |
 
 A saved preference takes priority over the installer default. Development builds ship separately. When the development feed is missing or outdated, it also receives the stable release. Studio prevents automatic downgrades.
 

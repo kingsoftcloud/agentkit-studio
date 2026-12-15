@@ -101,9 +101,7 @@ Source: `src/desktop-release-channels.mjs:49`, `src/product.json:34-38`, `script
 | Host contract | `1` | Only when the capability surface changes |
 | Desktop version | `<dsh-version>.<YYYYMMDD>.<ordinal>` | Multiple builds per day |
 
-**The desktop version inherits the DSH version**, including its prerelease suffix. The native channels
-`nightly`, `develop` and `stable` accept prereleases. `stable` is the default. `nightly` and `preview` follow Stable. Legacy `latest` accepts only three-segment stable
-versions. See [desktop update channels](./desktop-update-channels.mdx).
+The desktop build number retains the DSH version suffix. Both Stable (`stable`) and Development (`develop`) accept builds with an `rc` suffix. New installations use Stable by default. See [desktop update channels](./desktop-update-channels.mdx).
 
 ## Compatibility troubleshooting order
 
