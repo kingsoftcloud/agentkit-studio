@@ -121,13 +121,18 @@ async function publishPlatform(entry, { diskImage = false } = {}) {
   return { version: entry.version, releaseDate: entry.releaseDate, file: copied.key, bytes: copied.bytes, sha512: file.sha512, blockmap, image };
 }
 
-// The first stable publications may finish in either order. Keep the existing
-// alias intact until the other platform has published a stable feed too.
+// Each platform publishes independently. Keep both website downloads on the
+// last matched pair while the second platform is still on its previous build.
 const [macFeed, winFeed] = await Promise.all([
   feed(`studio/feeds/mac-arm64/${channel}-mac.yml`), feed(`studio/feeds/win-x64/${channel}.yml`),
 ]);
 if (!macFeed || !winFeed) {
   console.log(JSON.stringify({ stage: 'alias-waiting-for-stable', channel, missing: [!macFeed && 'mac-arm64', !winFeed && 'win-x64'].filter(Boolean) }));
+  process.exit(0);
+}
+if (!macFeed.version || !winFeed.version) throw new Error('Stable feed is missing its version');
+if (macFeed.version !== winFeed.version) {
+  console.log(JSON.stringify({ stage: 'alias-waiting-for-stable', channel, mac: macFeed.version, win: winFeed.version }));
   process.exit(0);
 }
 const mac = await publishPlatform(macFeed, { diskImage: true });

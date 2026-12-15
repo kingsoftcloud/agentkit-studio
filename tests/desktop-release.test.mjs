@@ -160,6 +160,57 @@ test('the public download alias refuses development builds before requesting cre
   }), /only accepts the stable channel/);
 });
 
+test('the download page stays on the previous pair until both stable feeds agree', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'studio-alias-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  // Let the real CLI read and publish against an isolated in-memory bucket.
+  const fixture = `
+    let latest
+    globalThis.fetch = async (url, {method = 'GET', body} = {}) => {
+      const {origin, pathname} = new URL(url)
+      if (pathname.endsWith('.yml')) {
+        const mac = pathname.endsWith('-mac.yml')
+        const version = mac ? '1.2.4' : process.env.WIN_VERSION
+        const file = mac ? 'mac-arm64.zip' : 'win-x64.exe'
+        return Response.json({version, files:[{url: origin + '/studio/' + version + '/' + file, size: 42}]})
+      }
+      if (process.env.WIN_VERSION !== '1.2.4') throw Error('premature alias access')
+      if (method === 'HEAD') return new Response(null, {headers:{etag:'"same"', 'content-length':'42'}})
+      if (pathname !== '/studio/latest/latest.json') throw Error('unexpected write')
+      if (method === 'PUT') latest = JSON.parse(body.toString())
+      return Response.json(latest)
+    }
+    await import('./scripts/publish-download-alias.mjs')
+  `
+  const publish = async version => {
+    const { stdout } = await run(process.execPath, ['--input-type=module', '-e', fixture], {
+      cwd: root, env: { HOME: home, DSH_HOME: home, WIN_VERSION: version, KSYUN_ACCESS_KEY: 'fixture', KSYUN_SECRET_KEY: 'fixture' },
+    })
+    return JSON.parse(stdout)
+  }
+  assert.equal((await publish('1.2.3')).stage, 'alias-waiting-for-stable')
+  const result = await publish('1.2.4')
+  assert.equal(result.stage, 'alias-updated')
+  assert.equal(result.mac.version, '1.2.4')
+  assert.equal(result.win.version, '1.2.4')
+})
+
+test('the local macOS publisher previews legacy feeds only for opted-in stable releases', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-mac-stable-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const record = JSON.stringify({ version: '1.2.3' })
+  await writeFile(join(directory, 'mac-arm64-release.json'), record)
+  await writeFile(join(directory, 'SHA256SUMS'), createHash('sha256').update(record).digest('hex') + '  mac-arm64-release.json\n')
+  await writeFile(join(directory, 'stable-mac.yml'), record)
+  const preview = async (...args) => {
+    const { stdout } = await run(process.execPath, ['scripts/publish-locally.mjs', 'mac', '--candidate', directory, '--dry-run', ...args],
+      { cwd: root, env: { HOME: directory, GH_TOKEN: 'fixture' } })
+    return JSON.parse(stdout.slice(stdout.indexOf('{')))
+  }
+  assert.equal((await preview('--channel', 'stable')).legacyFeeds, false)
+  assert.equal((await preview('--channel', 'stable', '--legacy-feeds')).legacyFeeds, true)
+  await assert.rejects(preview('--channel', 'develop', '--legacy-feeds'), /only.*macOS stable/)
+})
 test('manual feed imports cannot promote development assets into the stable lane', async t => {
   const origin = 'https://127.0.0.1:9';
   const output = await mkdtemp(join(tmpdir(), 'studio-dev-mirror-'));

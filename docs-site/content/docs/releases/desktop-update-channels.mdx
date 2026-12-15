@@ -33,6 +33,8 @@ node scripts/publish-locally.mjs win --run "$WIN_RUN" --studio-ref "$SHA" \
   --channel "$CHANNEL" --version "$VERSION" --expected-previous-version "$WIN_PREVIOUS" --dry-run
 ```
 
+两端正式版的构建号一致后，官网下载才会切到新版本。要让早期使用 `dsh-desk/feeds/` 地址的 Mac 客户端也能升级，请在发布正式版的 `mac` 命令和试运行命令中加上 `--legacy-feeds`。发布凭据需有该目录的写权限。Windows 发布脚本已包含旧地址。
+
 `CHANNEL` 只接受 `stable` 或 `develop`。更新文件相对于 `studio/feeds/` 的路径如下。
 
 | 平台 | 正式版 | 开发版 |
