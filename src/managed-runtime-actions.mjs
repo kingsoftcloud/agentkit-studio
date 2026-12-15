@@ -264,7 +264,8 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
     } finally { await handle.close(); }
   }
   async function listSessionTurnStatuses(request, owner, signal) {
-    if (runtime.identity.runtimeName !== 'dsh-native') throw runtimeError('RUNTIME_ACTION_UNSUPPORTED', 404);
+    if (!['dsh-native', 'codex', 'ksxc'].includes(runtime.identity.runtimeName)) throw runtimeError('RUNTIME_ACTION_UNSUPPORTED', 404);
+    if (ksxc && owner.subjectType !== 'user') throw runtimeError('KSXC_CALLER_REQUIRED', 401);
     if (request.AgentId !== runtime.identity.agentId) throw runtimeError('RUNTIME_AGENT_NOT_FOUND', 404);
     const ids = request.TurnStatusSessionIds;
     if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_TURN_STATUS_SESSIONS

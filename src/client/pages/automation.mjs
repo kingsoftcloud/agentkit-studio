@@ -1,4 +1,5 @@
 import { cloudAutomationEmpty, cloudAutomationIssue } from '../state/cloud-automation-status.mjs';
+import { cloudScheduleGuidance } from '../../cloud-schedule-guidance.mjs';
 import { createStatusText } from '../components/status-text.mjs';
 import { refreshIcon } from '../components/refresh-icon.mjs';
 import { localDateTimeValue, scheduleLabel, scheduleNeedsRefresh } from '../state/automation-data.mjs';
@@ -7,6 +8,7 @@ import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
 const agentId = item => item?.metadata?.id || item?.id || '';
 const agentName = item => item?.metadata?.name || item?.name || agentId(item);
 const executionStates = {
+  skipped: '已跳过',
   claimed: '已领取', accepted: '已接纳', admitting: '等待接纳', running: '执行中',
   succeeded: '执行成功', completed: '执行成功', failed: '执行失败', error: '执行失败', cancelled: '已取消', rejected: '已拒绝',
 };
@@ -253,6 +255,16 @@ export function createAutomationPage({
     const toggle = async task => {
       const targetAgent = taskAgentId(task);
       if (!scopeIsCurrent() || !targetAgent) return;
+      if (cloudScope && task.enabled === false && ['execution_result_unknown', 'ksxc_connection_required'].includes(task.disabledReason)) {
+        const unknown = task.disabledReason === 'execution_result_unknown';
+        const confirmed = await actions.confirm({
+          title: unknown ? '已核对上次执行结果？' : '使用当前 KSXC 连接重新启用？',
+          detail: unknown ? '上次执行结果尚未确认。请先核对云端会话。启用后任务将继续按计划运行。'
+            : '原连接已不可用或已发生变化。启用后，任务将使用当前 Agent 的企业凭据或你自己的 KSXC 连接。',
+          confirmLabel: '确认启用',
+        });
+        if (!confirmed || !scopeIsCurrent()) return;
+      }
       setBusyTask(task.taskId); setError(''); setMessage('');
       try {
         const enabled = task.enabled === false;
@@ -355,19 +367,25 @@ export function createAutomationPage({
         agentId: createAgents.some(item => agentId(item) === previous.agentId) ? previous.agentId : agentId(createAgents[0]) }));
       setEditorOpen(true); setError(''); setMessage('');
     };
+    const taskNotice = task => {
+      const reason = cloudScope && !task.enabled && cloudScheduleGuidance(task.disabledReason);
+      return reason ? h('div', { className: 'af-note', 'data-tone': 'warn' }, reason.title, '。', reason.detail) : null;
+    };
     const occurrenceTable = items => h('div', { className: 'studio-table-scroll' }, h('table', { className: 'studio-tbl' },
       h('thead', null, h('tr', null, ['执行记录', '状态', '时间'].map(label => h('th', { key: label }, label)))),
       h('tbody', null, items.map(item => {
         const state = String(item.state || '').toLowerCase();
+        const guidance = cloudScope && cloudScheduleGuidance(item.errorCode);
         const trigger = item.trigger === 'schedule' ? '定时触发' : item.trigger === 'manual' ? '手动触发' : '';
         const source = [['触发方式', trigger], ['计划时间', item.scheduledFor ? new Date(item.scheduledFor).toLocaleString() : ''],
-          ['运行版本', item.agentVersionId], ['会话 ID', item.sessionId], ['运行 ID', item.runId]]
+          ['运行版本', item.agentVersionId], ['会话 ID', item.sessionId], ['运行 ID', item.runId], ['调用 ID', item.commandId]]
           .filter(([, value]) => typeof value === 'string' && value);
         return h('tr', { key: item.occurrenceId || `${item.taskId || ''}-${item.scheduledFor}`,
           'data-schedule-occurrence': item.occurrenceId, 'data-schedule-execution-state': state },
         h('td', null, item.taskName ? h('strong', null, item.taskName) : null,
           h('div', null, item.occurrenceId || '—'),
-          item.detail || item.errorCode ? h('div', null, item.detail || item.errorCode) : null,
+          guidance ? h('div', null, guidance.title, '。', guidance.detail)
+            : item.detail || item.errorCode ? h('div', null, item.detail || item.errorCode) : null,
           source.length ? h('details', { className: 'af-note' }, h('summary', null, '执行信息'),
             h('dl', { className: 'ak-workbench-facts' }, source.map(([label, value]) => h('div', { key: label },
               h('dt', null, label), h('dd', { style: { overflowWrap: 'anywhere' } }, value))))) : null,
@@ -384,6 +402,7 @@ export function createAutomationPage({
         h('span', { className: 'studio-tile', 'aria-hidden': 'true' }, '◷'),
         h('div', { className: 'studio-row-main' },
           h('strong', { className: 'studio-row-title' }, task.displayName || task.taskId),
+          taskNotice(task),
           h('div', { className: 'studio-row-meta' }, embedded ? scheduleLabel(task) : `${target ? agentName(target) : task?.target?.agentId || '目标 Agent'} · ${scheduleLabel(task)}`),
           h('div', { className: 'studio-row-meta', title: task?.command?.payload?.content }, task?.command?.payload?.content || '—'),
           h('small', { className: 'studio-row-meta' }, task.enabled && task.nextRunAt ? `下次执行：${new Date(task.nextRunAt).toLocaleString()}` : latest ? `最近执行：${new Date(latest.completedAt || latest.startedAt || latest.scheduledFor || Date.now()).toLocaleString()}` : '未安排下一次执行')),
@@ -404,6 +423,7 @@ export function createAutomationPage({
       h('div', { style: { display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '12px' } },
         h('div', { style: { color: BRAND.accentStrong, fontSize: '10px', fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', marginRight: 'auto' } }, 'Automation detail'),
         h(Pill, { tone: taskStatus(detailTask) === 'attention' ? 'signal' : taskStatus(detailTask) === 'running' || completedOnce(detailTask) ? 'accent' : 'neutral' }, taskStateLabel(detailTask))),
+      taskNotice(detailTask),
       occurrenceErrors[detailTask.taskId] ? h('div', { role: 'alert', style: { color: BRAND.danger, fontSize: '12px', marginTop: '8px' } }, '最近执行状态读取失败，请刷新重试。') : null,
       h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', marginTop: '14px' } },
         [['任务 ID', detailTask.taskId], ['执行计划', scheduleLabel(detailTask)], ['会话方式', detailTask.continuity === 'continue_session' ? '继续已有会话' : '每次新建会话'], ['下次执行', detailTask.enabled && detailTask.nextRunAt ? new Date(detailTask.nextRunAt).toLocaleString() : '—']].map(([label, value]) => h('div', { key: label, style: { padding: '10px 11px', borderRadius: '10px', background: BRAND.canvas } }, h('div', { style: { color: BRAND.inkMuted, fontSize: '10px' } }, label), h('div', { style: { color: BRAND.ink, fontSize: '12px', marginTop: '4px', wordBreak: 'break-word' } }, value || '—')))),
@@ -434,7 +454,8 @@ export function createAutomationPage({
     if (scope === 'cloud' && (status === 'error' || (status === 'ready' && catalogUnavailable))) {
       return h('section', { 'data-cloud-agent-automation': embedded ? embeddedAgentId : undefined }, scopeTabs, h(EmptyState, { ...cloudAutomationIssue(status === 'error' ? 'load' : availability?.readIssue), action: retryButton }));
     }
-    const emptyCloud = cloudAutomationEmpty({ query, history: section === 'history', ready: createAgents.length > 0, schedulerEnabled: availability?.schedulerEnabled, runtime: agent?.spec?.runtime?.type });
+    const emptyCloud = cloudAutomationEmpty({ query, history: section === 'history', ready: createAgents.length > 0,
+      schedulerEnabled: availability?.schedulerEnabled, unavailableReason: availability?.unavailableReason, runtime: agent?.spec?.runtime?.type });
     const clearSearch = query.trim() ? actionButton('清除搜索', () => setQuery('')) : null;
     if (embedded && status === 'ready' && !tasks.length && !createAgents.length && !query.trim()) {
       const action = onBack && section === 'tasks' && availability?.schedulerEnabled
@@ -457,6 +478,8 @@ export function createAutomationPage({
               : h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '绑定 Agent', h('select', { value: form.agentId, disabled: Boolean(editingTask), onChange: event => setForm(previous => ({ ...previous, agentId: event.target.value })), style: inputStyle() }, (editingTask ? agents : createAgents).map(item => h('option', { key: agentId(item), value: agentId(item) }, `${agentName(item)} · ${agentId(item)}`)))),
             h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '任务名称', h('input', { value: form.displayName, onChange: event => setForm(previous => ({ ...previous, displayName: event.target.value })), placeholder: '例如：每日工作摘要', style: inputStyle() }))),
           h('label', { style: { display: 'block', marginTop: '12px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '到期时发送给 Agent 的提示词', h('textarea', { value: form.prompt, onChange: event => setForm(previous => ({ ...previous, prompt: event.target.value })), rows: 3, placeholder: '例如：整理今天工作区中的变更并给出摘要', style: { ...inputStyle(), resize: 'vertical' } })),
+          cloudScope && availability?.readOnlyAgentIds?.includes(form.agentId)
+            ? h('div', { className: 'af-note' }, '云端任务以只读方式执行。遇到审批或提问时，任务会停止并暂停后续触发。') : null,
           h('div', { style: { display: 'grid', gridTemplateColumns: '180px minmax(0, 1fr)', gap: '12px', marginTop: '12px', alignItems: 'end' } },
             h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '触发方式', h('select', { value: form.kind, onChange: event => setForm(previous => ({ ...previous, kind: event.target.value })), style: inputStyle() }, h('option', { value: 'interval' }, '固定间隔'), h('option', { value: 'cron' }, 'Cron'), h('option', { value: 'once' }, '执行一次'))),
             form.kind === 'interval' ? h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '间隔秒数（最少 60）', h('input', { type: 'number', min: 60, value: form.everySeconds, onChange: event => setForm(previous => ({ ...previous, everySeconds: event.target.value })), style: inputStyle() })) : null,

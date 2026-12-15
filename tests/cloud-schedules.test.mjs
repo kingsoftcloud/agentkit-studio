@@ -142,3 +142,17 @@ test('a receiptless managed Agent uses its current account and one bound Agent f
   assert.equal(denied.availability.readIssue, 'permission'); assert.deepEqual(denied.warnings, []);
   assert.deepEqual(calls, []);
 });
+
+test('cloud scheduler displays only declared policy, preserves reads and explains a blocked grant', async () => {
+  const { service, availability, writes } = setup(), input = { agentId: 'ar-cloud' };
+  assert.deepEqual((await service.execute('list', input)).availability.readOnlyAgentIds, []);
+  availability.ExecutionPolicy = { PermissionMode: 'read-only', OnInteraction: 'stop' };
+  assert.deepEqual((await service.execute('list', input)).availability.readOnlyAgentIds, ['ar-cloud']);
+  availability.UnavailableReason = 'ksxc_connection_required';
+  const result = await service.execute('list', input);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.availability.unavailableReason, 'ksxc_connection_required');
+  assert.deepEqual(result.availability.readyAgentIds, []);
+  await assert.rejects(service.execute('create', input), /KSXC/);
+  assert.equal(writes.length, 0);
+});

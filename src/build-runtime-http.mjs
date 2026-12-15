@@ -175,6 +175,11 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
         chunks.push(chunk);
       }
       try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw fail('RUNTIME_INVALID_JSON'); }
+      // An explicit read-only request must survive the trusted gateway hop.
+      // Body metadata can reject a mismatch, never grant an execution mode.
+      if (isManagedRun && input?.Metadata?.agentengine?.permission_mode === 'read-only' && requestedMode !== 'read-only') {
+        throw fail('RUNTIME_PERMISSION_MODE_DENIED', 403);
+      }
       if (isChat) ({ input, includeUsage: includeChatUsage, lastUserText: chatUserText } = parseKsxcChatCompletion(input));
       if (action && !isResponses) {
         if (hosted && !isHostedRun) {

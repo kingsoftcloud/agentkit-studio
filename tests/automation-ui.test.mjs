@@ -279,7 +279,8 @@ test('a cloud Agent without a scheduling contract can be changed and retried wit
   ui.api.schedules = async () => ({ items: [], availability });
   await ui.settle();
   const state = () => ui.nodes().find(node => node.type === 'EmptyState').props;
-  assert.match(state().detail, /Codex Agent.*DSH Native Harness/);
+  assert.match(state().detail, /Codex Agent.*调度服务/);
+  assert.doesNotMatch(state().detail, /DSH Native Harness/);
   assert.equal(ui.buttons('新建自动化').length, 0);
   ui.buttons('选择其他智能体')[0].props.onClick();
   assert.equal(back, true);
@@ -330,4 +331,48 @@ test('cloud workspace keeps navigation when every task read fails and can reload
   ui.api.schedules = async () => ({ items: [task('recovered')], availability: scopedAvailability('ar-test') });
   ui.buttons('重新加载')[0].props.onClick(); await ui.settle();
   assert.ok(ui.nodes().some(node => ui.text(node).includes('Task recovered')));
+});
+
+test('KSXC setup and read-only policy reflect the current cloud deployment', async () => {
+  const id = 'ar-ksxc';
+  const ui = harness({ embedded: true, agent: { ...cloudAgent(id), spec: { runtime: { type: 'ksxc' } } } });
+  let availability = { catalogReadable: true, schedulerEnabled: true, readyAgentIds: [], unavailableReason: 'ksxc_identity_required' };
+  ui.api.schedules = async () => ({ items: [], availability });
+  await ui.settle();
+  const empty = () => ui.nodes().find(node => node.type === 'EmptyState').props;
+  assert.match(empty().detail, /IAM/);
+  availability.unavailableReason = 'ksxc_connection_required';
+  ui.buttons('重新加载')[0].props.onClick(); await ui.settle();
+  assert.match(empty().detail, /KSXC/);
+  assert.equal(ui.buttons('新建自动化').length, 0);
+  availability = { ...scopedAvailability(id), readOnlyAgentIds: [id] };
+  ui.buttons('重新加载')[0].props.onClick(); await ui.settle();
+  ui.buttons('新建自动化')[0].props.onClick(); await ui.settle();
+  assert.match(ui.text(ui.dialog()), /只读.*审批.*暂停/);
+});
+
+test('uncertain runs show recovery IDs and require confirmation before resuming', async () => {
+  const id = 'ar-cloud-codex', confirmations = [], updates = [];
+  const ui = harness({ embedded: true, agent: cloudAgent(id) }, async options => {
+    confirmations.push(options); return confirmations.length > 1;
+  });
+  const row = { ...scopedTask(id, 'one'), enabled: false, disabledReason: 'execution_result_unknown' };
+  ui.api.schedules = async () => ({ items: [row], availability: scopedAvailability(id) });
+  ui.api.updateSchedule = async (...args) => updates.push(args);
+  ui.api.scheduleOccurrences = async () => ({ items: [{ taskId: 'one', occurrenceId: 'occ-one', state: 'failed',
+    sessionId: 'session-one', commandId: 'command-one', errorCode: row.disabledReason, detail: 'internal error text' }] });
+  await ui.settle();
+  assert.equal(ui.buttons('执行一次')[0].props.disabled, true);
+  ui.buttons('执行记录').at(-1).props.onClick(); await ui.settle();
+  const content = ui.nodes().map(ui.text).join(' ');
+  assert.match(content, /先核对云端会话/);
+  assert.match(content, /session-one.*command-one/);
+  assert.doesNotMatch(content, /internal error text/);
+  const resume = () => ui.nodes().find(node => node.props.role === 'switch').props.onClick();
+  resume(); await ui.settle();
+  assert.equal(updates.length, 0);
+  assert.match(confirmations[0].detail, /结果尚未确认/);
+  resume(); await ui.settle();
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0][2].enabled, true);
 });

@@ -42,6 +42,10 @@ Studio Host 使用当前 AK/SK 对实际部署 Action 签名。首次发布检�
 
 「云端 Agent → 自动化」复用现有的云端调度接口和 Agent 级授权。「定时任务」由 DSH 侧栏管理。云端调度已启用且声明 `agentkit.responses/v1` 时，可为该 Agent 创建和执行任务。
 
+联调 DSH Native、Codex 和 KSXC 时分别核对 `ListAgentSchedules`、手动执行和到点执行。服务端返回的 `Availability.ExecutionPolicy` 同时声明 `PermissionMode=read-only` 和 `OnInteraction=stop` 时，表单展示只读和暂停说明。缺少契约的旧环境仍可读历史。权限或连接不满足时读取 `Availability.UnavailableReason`，执行后读取 `DisabledReason` 和 `ErrorCode`。
+
+验证 KSXC 的原 IAM 用户、企业连接和部署模型。撤销连接后不得换用其他凭据。模拟执行断流时，核对会话、调用 ID 和执行版本，仅在确认同一次调用终态后恢复结果。结果不确定时保留记录并暂停，不自动重投。
+
 用控制台或 API 创建的受支持托管 Agent，在没有本机部署记录的 Studio 中进入「云端 Agent → 自动化」。同一账号下 `GetAgent` 确认身份后读取任务。成功返回空数组时应显示「暂无自动化任务」，撤销读取权限后应显示权限提示，断网时应能重新加载。预发已观察到 `Availability.Enabled=true` 且未返回 `RuntimeContracts` 的情形，任务可读，新建和模板入口等待调度服务声明支持。
 
 联调时用已部署的 Agent 创建一条计划，核对暂停、恢复、立即执行、执行记录和删除。切换至另一台部署实例后，计划及回执应随 Agent 一同切换。
