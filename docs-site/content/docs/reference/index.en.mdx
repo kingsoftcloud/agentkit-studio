@@ -11,7 +11,7 @@ This chapter is the **machine-readable contract** of AgentKit Studio: enums, fie
 
 ```sh
 cd docs-site
-node scripts/extract-reference.mjs          # regenerate all 22 pages
+node scripts/extract-reference.mjs          # regenerate the reference pages
 node scripts/extract-reference.mjs --check  # CI: fails when source moved but pages did not
 ```
 
@@ -26,6 +26,7 @@ After changing an enum, error code or operation list under `src/`, rerun the scr
 | [Configuration](./configuration.mdx) | Every key and default in the four configuration files | 4 manifests | `src/product.json` |
 | [Environment variables](./environment.mdx) | Configurable, platform-injected and do-not-set tiers | 172 names | `src/**` |
 | [Template schema](./templates.mdx) | Field constraints and rejected shapes of a team template | 7 codes | `src/team-template-contract.mjs` |
+| [Official DSH client extension points](./dsh-slots.mdx) | Find client slots and component factories by purpose, name or package | 151 slots · 23 factories | `dsh-pin.json` |
 | [Plugin catalog schema](./plugin-catalog.mdx) | DSH index shape, default source and signed StarOrigin Harness releases | format 1 · 80 plugins | `assets/plugin-market/index.json` |
 | [Deployment state machine](./deployment-states.mdx) | States, UI labels, polling and attention | 19 states | `src/client/state/deployment.mjs` |
 | [Error codes](./errors.mdx) | Top 30 actions plus a namespace index | 235 codes | `src/**` |

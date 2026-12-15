@@ -7,7 +7,7 @@
  * hand, so a source change that is not reflected here shows up as a dirty
  * working tree:
  *
- *     node scripts/extract-reference.mjs           # rewrite the 22 pages
+ *     node scripts/extract-reference.mjs           # regenerate the reference pages
  *     node scripts/extract-reference.mjs --check   # fail when they are stale
  *
  * Extraction is deliberately mechanical:
@@ -31,6 +31,7 @@
  * redacted at render time, never at extraction time, so the extractor stays a
  * faithful mirror of the source.
  */
+import { dshSlotPage, factoryCount, slotCount } from "./dsh-slot-page.mjs";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1794,6 +1795,13 @@ function pageIndex(lang) {
       "src/team-template-contract.mjs",
     ],
     [
+      "dsh-slots",
+      T("DSH 官方客户端扩展位", "Official DSH client extension points"),
+      T("按用途、名称和包名查找官方插槽与组件工厂", "Find client slots and component factories by purpose, name or package"),
+      T(`${slotCount} 个插槽 · ${factoryCount} 个组件工厂`, `${slotCount} slots · ${factoryCount} factories`),
+      "dsh-pin.json",
+    ],
+    [
       "plugin-catalog",
       T("插件市场目录 Schema", "Plugin catalog schema"),
       T(
@@ -1941,7 +1949,7 @@ function pageIndex(lang) {
         "```sh",
         "cd docs-site",
         "node scripts/extract-reference.mjs          # " +
-          pick(T("重新生成 22 个页面", "regenerate all 22 pages"), lang),
+          pick(T("重新生成参考页", "regenerate the reference pages"), lang),
         "node scripts/extract-reference.mjs --check  # " +
           pick(
             T(
@@ -4537,6 +4545,7 @@ const PAGES = [
   ["configuration", pageConfiguration],
   ["environment", pageEnvironment],
   ["templates", pageTemplates],
+  ["dsh-slots", (lang) => dshSlotPage(lang, page)],
   ["plugin-catalog", pagePluginCatalog],
   ["deployment-states", pageDeploymentStates],
   ["errors", pageErrors],
