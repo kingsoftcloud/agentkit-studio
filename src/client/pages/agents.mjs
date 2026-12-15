@@ -340,7 +340,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     const filtered = Boolean(query.trim() || filter !== 'all' || publication !== 'all');
     const clear = () => { setQuery(''); setFilter('all'); setPublication('all'); setPage(1); };
     const emptyTitle = warnings.length ? '当前没有可显示的 Agent' : filtered ? '没有匹配的 Agent' : '还没有 Agent';
-    const emptyAction = warnings.length ? Button({ onClick: () => void load(true) }, '重试') : filtered ? Button({ onClick: clear }, '清除搜索和筛选') : null;
+    const emptyAction = filtered ? Button({ onClick: clear }, '清除搜索和筛选') : warnings.length ? Button({ onClick: () => void load(true) }, '重试') : null;
 
     return h('div', { className: 'ak-agents-list ak-agent-directory-page' },
       warnings.length ? h('p', { className: 'ak-agent-directory-info', role: 'status' },
@@ -384,8 +384,8 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
                   Button({ variant: 'primary', size: 'sm', onClick: () => { setPublication(filterDraft); setPage(1); setFilterDraft(null); } }, '确定')))) : index === 3 ? Sort({ label: '按最近更新时间排序', ascending: sort === 'updated-asc',
               onClick: () => { setSort(sort === 'updated-asc' ? 'updated-desc' : 'updated-asc'); setPage(1); } }) : null))))),
             h('tbody', { role: 'rowgroup' }, status === 'loading' ? skeletons : ready ? rows.map(listRow) : null))),
-        status === 'error' ? h(EmptyState, { icon: '!', title: 'Agent 列表读取失败', detail: request.error, action: Button({ onClick: () => void load() }, '重试') }) : null,
-        status === 'ready' && !rows.length ? h(EmptyState, { title: emptyTitle, action: emptyAction }) : null,
+        status === 'error' ? h(EmptyState, { illustration: 'load', title: 'Agent 列表读取失败', detail: request.error, action: Button({ onClick: () => void load() }, '重试') }) : null,
+        status === 'ready' && !rows.length ? h(EmptyState, { illustration: filtered ? 'search' : 'content', title: emptyTitle, action: emptyAction }) : null,
         ready && total > 0 ? Pager({ page, pageSize, total, label: 'Agent', onChange: setPage,
           onSizeChange: size => { setPageSize(size); setPage(1); } }) : null));
   }
