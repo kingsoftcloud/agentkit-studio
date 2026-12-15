@@ -59,6 +59,34 @@ export class ManagedOAuth {
   isWaiting(runId) {
     return [...sessionContexts.values()].some(context => context.service === this && context.input.runId === runId && context.phase === 'waiting');
   }
+  // A cold continuation consumes its own Responses stream. Mirror only the
+  // public approval facts into the original session. The live registry still
+  // owns the decision, caller checks, revision, timeout and idempotency.
+  recoveryApprovals(input) {
+    if (this.runtime.identity.runtimeName !== 'ksxc' || !input[MCP_AUTHORIZATION]
+      || !this.recovering?.has(input.runId)) return;
+    const sessionId = input.platformSession.sessionId;
+    const pending = new Set();
+    const append = (eventType, id, revision, fields) => {
+      const session = this.ctx.get('sessions').get(input.sessionId);
+      session.append('ksxc.oauth.interaction', {
+        schema:'ksadk.session-event/v1', family:'interaction', event_type:eventType,
+        session_id:sessionId, run_id:input.requestId,
+        payload:{kind:'approval', interaction_id:id, run_id:input.runId, revision, ...fields},
+      }, {ignorable:true});
+    };
+    return {
+      requested(item) {
+        if (item.type !== 'mcp_approval_request' || item.session_id !== sessionId || item.run_id !== input.runId) return;
+        pending.add(item.id);
+        append('interaction.requested', item.id, 1, {title:item.name, message:item.reason, call_id:item.call_id});
+      },
+      settled(id, decision, revision) {
+        if (!pending.delete(id)) return;
+        append(decision === 'cancelled' ? 'interaction.cancelled' : 'interaction.resolved', id, revision, {outcome:decision});
+      },
+    };
+  }
   async ksxcHeaders(job) {
     if (this.runtime.identity.runtimeName !== 'ksxc') return {};
     const receipt = job.wait.status === 'resumed' ? this.completedResult(job) : undefined;

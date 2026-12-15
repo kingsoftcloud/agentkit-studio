@@ -9,7 +9,7 @@ import { NATIVE_ENGINE_EVENT } from './providers/native-engine-runtime.mjs';
 const text = parts => (parts || []).filter(part => part.type === 'text').map(part => part.text || '').join('');
 const content = value => Array.isArray(value) ? value : [];
 const integer = (value, min = 0) => Number.isSafeInteger(value) && value >= min;
-const publicEventTypes = new Set(['turn/start', 'turn/end', 'user/message', 'assistant/message', 'tool/call', 'tool/result', 'mcp.authorization.requested', 'mcp.authorization.updated', CODEX_TOOL_EVENT, NATIVE_ENGINE_EVENT]);
+const publicEventTypes = new Set(['turn/start', 'turn/end', 'user/message', 'assistant/message', 'tool/call', 'tool/result', 'mcp.authorization.requested', 'mcp.authorization.updated', 'ksxc.oauth.interaction', CODEX_TOOL_EVENT, NATIVE_ENGINE_EVENT]);
 const groupRequest = group => group.requestId ?? group.events.find(event => event.type === 'user/message' && event.data?.source?.rpcId)?.data.source.rpcId;
 
 function groupEvents(events, kind, after = -1) {
@@ -28,7 +28,7 @@ function groupEvents(events, kind, after = -1) {
       || (event.type === 'user/message' && event.data?.source?.kind === 'mcp-oauth'));
     if (!current.events.some(event => event.type === 'user/message' && event.data?.source?.kind === 'mcp-oauth')) continue;
     const original = groups.find(candidate => candidate !== current && groupRequest(candidate) === groupRequest(current));
-    if (original) { current.start = original.start; original.oauth = true; }
+    if (original) { current.start = original.start; original.oauth = true; original.continued = true; }
   }
   return groups;
 }
@@ -55,6 +55,11 @@ async function projectGroup(group, session, invocationId, options) {
       InvocationId: invocation, Timestamp: new Date(event.time).toISOString(), Author: event.type === 'user/message' ? 'user' : 'assistant',
       Content: { text: value, parts: value ? [{ text: value }] : [] }, Metadata: {} };
     if (event.type.startsWith('mcp.authorization.')) return {...base,EventType:event.type,Content:{session_event:data}};
+    if (event.type === 'ksxc.oauth.interaction') {
+      if (data.session_id !== session.sessionId || data.run_id !== invocation || data.family !== 'interaction'
+        || !['interaction.requested', 'interaction.resolved', 'interaction.cancelled'].includes(data.event_type)) return [];
+      return { ...base, EventType: data.event_type, Content: { session_event: { ...data, seq: base.SeqId } } };
+    }
     if (event.type === NATIVE_ENGINE_EVENT) {
       const view = hostedHarnessView(event);
       return view ? { ...base, EventType: 'harness_view', Content: { harness_view: view } } : [];
@@ -64,7 +69,7 @@ async function projectGroup(group, session, invocationId, options) {
     if (event.type === 'user/message' || event.type === 'assistant/message') return { ...base, EventType: event.type.replace('/', '_') };
     if (event.type === 'turn/start' || event.type === 'turn/end') {
       const reason = data.reason?.kind;
-      return { ...base, EventType: 'run_status', Metadata: { run_id: invocation, status: event.type === 'turn/start' || options._managedOAuthPending?.includes(invocation) ? 'in_progress'
+      return { ...base, EventType: 'run_status', Metadata: { run_id: invocation, status: event.type === 'turn/start' || group.continued || options._managedOAuthPending?.includes(invocation) ? 'in_progress'
         : reason === 'completed' ? 'completed' : reason === 'aborted' ? 'cancelled' : 'failed', ...(data.reason?.error?.code ? { error_code: data.reason.error.code } : {}) } };
     }
     const codex = event.type === CODEX_TOOL_EVENT;

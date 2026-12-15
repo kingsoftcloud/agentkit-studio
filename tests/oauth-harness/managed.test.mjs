@@ -158,3 +158,53 @@ test('KSXC lost resume acknowledgement replays only the matching receipt and nev
   assert.equal(oauth.listPending().length,0);
   assert.equal(effects,1);
 });
+
+test('KSXC cold recovery exposes only the owned approval in session history and settles it once', async t => {
+  const {createManagedApprovalRegistry} = await import('../../src/managed-runtime-approval.mjs');
+  const {readManagedSessionEvents} = await import('../../src/managed-session-history.mjs');
+  const directory = mkdtempSync(join(tmpdir(), 'ksxc-approval-'));
+  const runtime = {identity:{runtimeName:'ksxc'},declaration:{resources:{mcp_servers:[]}}};
+  const events = [];
+  const native = {append(type, data) { events.push({type, data, time:Date.now(), seq:events.length}); }};
+  const sessions = {get: id => id === 'native' ? native : undefined};
+  const oauth = new ManagedOAuth({runtime, env:{}, directory, adapters:{}, ctx:{get:() => sessions}});
+  const approval = createManagedApprovalRegistry();
+  t.after(() => { approval.dispose(); oauth.close(); rmSync(directory, {recursive:true,force:true}); });
+  const input = {runId:'run_original', sessionId:'native', requestId:'invocation',
+    platformSession:{sessionId:'public'}, [MCP_AUTHORIZATION]:{permit:'private-permit'}};
+  assert.equal(oauth.recoveryApprovals(input), undefined);
+  oauth.recovering = new Set([input.runId]);
+  const observer = oauth.recoveryApprovals(input);
+  runtime.identity.runtimeName = 'codex';
+  assert.equal(oauth.recoveryApprovals(input), undefined);
+  runtime.identity.runtimeName = 'ksxc';
+  const scope = {runId:input.runId, sessionId:'public', nativeSessionId:'native'};
+  const seat = approval.begin({...scope,mode:'risk',publish:observer.requested,publishDone:observer.settled});
+  native.append('turn/start', {});
+  native.append('user/message', {source:{kind:'mcp-oauth',rpcId:input.requestId}});
+  const decision = approval.request({...scope, toolName:'cloud', callId:'call_1', reason:'GetApiDefinition',
+    arguments:{token:'private-argument'}});
+  const read = () => readManagedSessionEvents({handle:{read:async (offset,n)=>({events:events.slice(offset,offset+n)})},
+    session:{sessionId:'public', nativeSessionId:'native',epoch:'e'},latestSeq:events.length,request:{Limit:50},
+    invocationId:async (_,id)=>id,signal:new AbortController().signal});
+  const first = (await read()).Events.at(-1);
+  assert.equal(first.InvocationId,input.requestId);
+  assert.equal(first.EventType,'interaction.requested');
+  const ask = first.Content.session_event.payload;
+  assert.equal(ask.run_id,input.runId);
+  assert.equal(ask.interaction_id,approval.pendingForRun(scope)[0].id);
+  assert.equal(ask.call_id,'call_1');
+  assert.equal(ask.revision,1);
+  assert.doesNotMatch(JSON.stringify(events),/private-argument|private-permit/);
+  const submit = {...scope, interactionId:ask.interaction_id,expectedRevision:ask.revision,action:'approve',idempotencyKey:'same'};
+  assert.throws(()=>approval.resolve({...submit,sessionId:'other'}));
+  const receipt = approval.resolve(submit);
+  assert.equal(receipt.status, "accepted");
+  assert.deepEqual(approval.resolve(submit),{...receipt,status:"duplicate",duplicate:true});
+  assert.equal(await decision,'allowed-once');
+  seat.close();
+  const items = (await read()).Events.filter(row=>row.EventType.startsWith('interaction.'));
+  assert.deepEqual(items.map(x=>x.EventType),['interaction.requested','interaction.resolved']);
+  assert.equal(items[1].Content.session_event.payload.outcome,'approved');
+  assert.equal(items[1].Content.session_event.payload.revision,2);
+});

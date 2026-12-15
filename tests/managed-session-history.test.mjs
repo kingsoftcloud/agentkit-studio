@@ -87,6 +87,8 @@ test('OAuth continuation keeps original message anchor and hides internal inputs
   const page=await readManagedSessionEvents(options);
   assert.deepEqual(page.Events.filter(x=>x.EventType==='user_message').map(x=>x.Content.text),['original']);
   assert.equal(page.Events.at(-1).Metadata.status,'completed');
+  assert.deepEqual(page.Events.filter(x=>x.EventType==='run_status').map(x=>x.Metadata.status),
+    ['in_progress','in_progress','in_progress','completed']);
   const {readManagedSessionMessages}=await import('../src/managed-session-history.mjs');
   const messages=(await readManagedSessionMessages(options)).Messages;
   assert.equal(messages.length,2);

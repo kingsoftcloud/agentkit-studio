@@ -317,16 +317,22 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       // Questions are a separate channel: an interactive stream needs a
       // presentation seat even when the run waives tool approvals.
       const interactiveSeat = input.stream === true;
+      const recovered = ksxc ? oauth?.recoveryApprovals?.(input) : undefined;
       approvalRun = (approvalMode === undefined && !interactiveSeat) ? null : approval?.begin({ runId,
         sessionId: input.platformSession?.sessionId || sessionId, nativeSessionId: input.sessionId,
         mode: approvalMode ?? 'question-only', signal: abort.signal,
         // Two independent presentation channels: tool approvals and agent
         // questions. The item type decides which projection renders it.
-        publish: item => (item?.type === 'mcp_user_question'
-          ? projection?.question(item) : projection?.approval(item)),
-        publishDone: (interactionId, decision, revision, meta) => (meta?.kind === 'question'
-          ? projection?.questionSettled(interactionId, meta.answers, revision)
-          : projection?.approvalSettled(interactionId, decision, revision)) });
+        publish: item => {
+          if (item?.type === 'mcp_user_question') return projection?.question(item);
+          recovered?.requested(item);
+          projection?.approval(item);
+        },
+        publishDone: (interactionId, decision, revision, meta) => {
+          if (meta?.kind === 'question') return projection?.questionSettled(interactionId, meta.answers, revision);
+          recovered?.settled(interactionId, decision, revision);
+          projection?.approvalSettled(interactionId, decision, revision);
+        } });
       if (approvalMode !== undefined && !approvalRun) throw fail('RUNTIME_APPROVAL_UNAVAILABLE', 503);
       if (input.stream) {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
