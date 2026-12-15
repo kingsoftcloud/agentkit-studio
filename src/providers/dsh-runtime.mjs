@@ -9,6 +9,7 @@ import { nativeCodexUsage } from './codex-usage.mjs';
  * the AgentEngine/local-runtime stream and back into DSH text chunks.
  */
 import { prepareLocalResourceContext, writeBoundMemory } from '../local-runtime.mjs';
+import { createLocalOutputCapture, localInputPayload } from '../local-trace-text.mjs';
 import { studioCodexReasoningWire } from '../model-reasoning.mjs';
 import { changedCloudItem, cloudCancelledError, cloudDoneParts, cloudTextItems, readCloudEvents } from './cloud-response-stream.mjs';
 import { streamDshLocalResponse } from './dsh-local-response.mjs';
@@ -110,9 +111,13 @@ export function streamDshRuntime(options, { agentId, runtime, local, buildId, ag
 }
 async function* observeTurn(start, turn, local) {
   // Usage frames are snapshots of this model request.
-  let usage;
+  let usage, finishRequest = local && turn.beginModelRequest?.();
   try {
     for await (const chunk of start()) {
+      if (finishRequest && chunk?.type === 'finish') {
+        finishRequest(chunk.reason?.kind === 'error' ? 'ERROR' : chunk.reason?.kind === 'abort' ? '中断' : 'OK');
+        finishRequest = undefined;
+      }
       if (turn.reportsLocalRun && chunk?.type === 'usage') usage = dshUsageTotals(chunk.usage) ?? usage;
       if (chunk?.type === 'finish' && chunk.reason?.kind === 'error') turn.failure(chunk.reason.failure);
       if (local && (chunk?.type === 'block-start' || chunk?.type === 'text-delta'
@@ -120,9 +125,12 @@ async function* observeTurn(start, turn, local) {
       yield chunk;
     }
   } catch (error) {
+    if (finishRequest) finishRequest(error?.name === 'AbortError' ? '中断' : 'ERROR');
+    finishRequest = undefined;
     turn.failure(error);
     throw error;
   } finally {
+    if (finishRequest) finishRequest('UNSET');
     if (usage) turn.addLocalUsage(usage);
   }
 }
@@ -578,10 +586,14 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           const traceId = String(options.runId || options.turnId || `run_${runtime}_${Date.now().toString(36)}`);
           const reportCodexRun = runtime === 'codex' ? startDesktopRun('codex', traceId) : undefined;
           const traceEvents = [{ event_type: 'run.started', at: startedAt, run_id: traceId, session_id: String(options.sessionId || '') }];
+          if (isDshUserInput(user) && input) {
+            traceEvents.push({ event_type: 'turn.input', at: startedAt, run_id: traceId, payload: localInputPayload(input) });
+          }
           const toolRecorder = createCodexToolRecorder(toolAgent?.session, { recordModelContext: true,
             ...(runtime === 'ksxc' ? { label: 'KSXC', code: 'KSXC' } : {}),
           });
           let responseText = '', codexUsage;
+          const output = createLocalOutputCapture();
           const recordChunk = (chunk, totalUsage) => {
             const type = String(chunk?.type || '');
             const at = new Date().toISOString();
@@ -591,9 +603,11 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
             }
             else if (type === 'request-metrics') traceEvents.push({ event_type: 'model.request', at, run_id: traceId, payload: chunk.metrics });
             else if (type === 'tool') traceEvents.push({ event_type: `tool.${String(chunk.phase || 'update')}`, at, run_id: traceId, payload: { name: String(chunk.name || 'bound tool') } });
-            else if (type === 'reasoning' || type === 'text') {
-              if (type === 'text') responseText += String(chunk.text || '');
-              traceEvents.push({ event_type: `turn.${type}`, at, run_id: traceId, payload: { chars: String(chunk.text || '').length } });
+            else if (type === 'reasoning') traceEvents.push({ event_type: 'turn.reasoning', at, run_id: traceId, payload: { chars: String(chunk.text || '').length } });
+            else if (type === 'text') {
+              const text = String(chunk.text || '');
+              responseText += text;
+              traceEvents.push({ event_type: 'turn.text', at, run_id: traceId, payload: output.append(text) });
             }
           };
           // Codex App Server can only ask for command/permission approvals
@@ -697,6 +711,9 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
               }
               catch { /* presentation evidence only */ }
             });
+            if (responseText) {
+              traceEvents.push({ event_type: 'turn.text', at: new Date().toISOString(), run_id: traceId, payload: output.settle(responseText) });
+            }
             if (typeof resources.writeMemory === 'function') {
               try {
                 const result = await resources.writeMemory(responseText);
@@ -748,7 +765,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
           nativeTools,
           tools: Array.isArray(options.tools) ? options.tools : [],
-        }, { signal: options.signal, toolAdapter, agent: toolAgent, runtimeRecord: routed?.runtimeRecord, studioTurn: options.studioTurn }); }
+        }, { signal: options.signal, toolAdapter, agent: toolAgent, runtimeRecord: routed?.runtimeRecord, studioTurn: options.studioTurn, captureUserInput: isDshUserInput(user) }); }
         catch (error) {
           // In a waterfall, throwing is a plugin failure. A public failure
           // finish lets DSH retry this model step and retain durable history.

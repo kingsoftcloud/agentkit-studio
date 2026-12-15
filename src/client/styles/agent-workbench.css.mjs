@@ -14,7 +14,7 @@ body[data-ds-dark-theme] .ak-empty-illustration { background-image: url('/agentk
 .ak-publication-comparison th:first-child { width: 23%; }
 .ak-publication-comparison tr[data-changed="true"] td:last-child { font-weight: 600; }
 .ak-publication-comparison p { font-size: 12px; color: var(--dsw-alias-label-secondary, #525867); }
-[data-studio-shell-main]:has([data-agent-workspace-view="detail"]) > [data-studio-header] { display: none !important; }
+[data-studio-shell-main]:has([data-agent-workspace-view="detail"], [data-agent-workspace-view="cloud-trace"]) > [data-studio-header] { display: none !important; }
 .ak-workbench {
   --workbench-muted: var(--dsw-alias-label-tertiary);
   --workbench-divider: var(--dsw-alias-border-l2);

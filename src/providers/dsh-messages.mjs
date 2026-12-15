@@ -12,6 +12,11 @@ export function isDshUserInput(message) {
   return message?.role === 'user' && (!message.source || ['user', 'schedule'].includes(message.source.kind));
 }
 
+export function isDshUserMessageEvent(data) {
+  if (!data?.message) return isDshUserInput(data);
+  return isDshUserInput(data.message) && isDshUserInput({ role: data.message.role, source: data.source });
+}
+
 /** Current DSH peer delivery and runtime completion notices remain recorded context. */
 export function isDshAgentNotice(message) {
   return message?.role === 'user' && ((message.source?.kind === 'agent-message' && message.source.form === 'relay')

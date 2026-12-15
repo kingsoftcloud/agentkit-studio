@@ -671,7 +671,7 @@ test('release pipeline uses the returned stages and labels a version parent sepa
   assert.deepEqual([diff.props.from, diff.props.to], ['rev-1', 'rev-2']);
 });
 
-test('workbench evaluation polling keeps the page and a late detail read cannot reopen a closed run', async () => {
+test('global evaluation polling keeps the page and a late detail read cannot reopen a closed run', async () => {
   let poll, resolveDetail;
   const pending = new Promise(resolve => { resolveDetail = resolve; });
   const runs = Array.from({ length: 15 }, (_, index) => ({ id: 'evaluation-' + index, agentId: 'local', status: index ? 'partial' : 'running' }));
@@ -679,7 +679,7 @@ test('workbench evaluation polling keeps the page and a late detail read cannot 
     OperationalTable: 'table', inputStyle: () => ({}), buttonStyle: () => ({}), operationalStatus: String } }), {
     evaluationTargets: async () => [], evaluationSets: async () => [], evaluationRuns: async () => runs,
     evaluationRun: () => pending,
-  }, { agentId: 'local' }, { window: { setInterval(callback) { poll = callback; return 1; }, clearInterval() {} }, document: { hidden: false } });
+  }, {}, { window: { setInterval(callback) { poll = callback; return 1; }, clearInterval() {} }, document: { hidden: false } });
   const find = type => view.elements().find(node => node.type === type);
   await view.settle();
   find('pager').props.onChange(1); await view.settle();

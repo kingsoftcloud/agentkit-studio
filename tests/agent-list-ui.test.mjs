@@ -81,6 +81,36 @@ test('workspace returns to the same Agent and delivers only the confirmed edit i
   assert.equal(workbench().refreshKey, 2);
 });
 
+test('a cloud trace opens as a separate workspace page and returns to the same mounted workbench', async () => {
+  const ui = harness(async () => result([cloudOnly]), {}, 'AgentWorkspace');
+  const workbench = () => ui.nodes().find(node => Object.hasOwn(node.props, 'deliveryAfterSave'));
+  const parentOf = node => ui.nodes().find(parent => parent.children.includes(node));
+  await ui.settle();
+  ui.nodes().find(node => typeof node.props.onOpen === 'function').props.onOpen(cloud);
+  await ui.settle();
+  const initialWorkbench = workbench();
+  const selected = { agentId: cloud.metadata.id, agentName: cloud.metadata.name, trace: { TraceId: 'trace-2', SessionId: 'session-2' } };
+  workbench().props.onOpenTrace(selected);
+  await ui.settle();
+  const workspace = ui.nodes()[0];
+  assert.equal(workspace.props['data-agent-workspace-view'], 'cloud-trace');
+  assert.equal(parentOf(workbench()).props.hidden, true);
+  assert.equal(workbench().props.visible, false);
+  assert.equal(workbench().props.key, initialWorkbench.props.key);
+  const detail = ui.nodes().find(node => node.props.trace === selected.trace);
+  assert.equal(detail.props.agentId, selected.agentId);
+  assert.equal(detail.props.agentName, selected.agentName);
+  assert.ok(!walk(parentOf(workbench())).includes(detail));
+  detail.props.onBack();
+  await ui.settle();
+  assert.equal(ui.nodes()[0].props['data-agent-workspace-view'], 'detail');
+  assert.equal(parentOf(workbench()).props.hidden, false);
+  assert.equal(workbench().props.visible, true);
+  assert.equal(workbench().props.initialAgent, cloud);
+  assert.equal(workbench().props.key, initialWorkbench.props.key);
+  assert.equal(ui.nodes().some(node => node.props.trace === selected.trace), false);
+});
+
 test('the Agent workspace returns to the same workbench after opening its cloud session', async () => {
   const ui = harness(async () => result([cloudOnly]), {}, 'AgentWorkspace');
   await ui.settle();

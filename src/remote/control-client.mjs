@@ -139,6 +139,7 @@ export function createProductClient(connection, { window = globalThis.window } =
                 error.code = result?.error?.code || 'STUDIO_OPERATION_FAILED';
                 error.status = result?.error?.details?.status || result?.error?.status;
                 error.details = result?.error?.details;
+                if (error.details?.reasonCode) error.reasonCode = error.details.reasonCode;
                 throw error;
             }
             return result.value;
@@ -543,7 +544,9 @@ export function createProductClient(connection, { window = globalThis.window } =
         evaluationTargets: (query = '') => directServer() ? studioBridgeOperation('evaluations/targets', {}) : request('/api/v1/evaluation-targets' + (query ? '?' + query : '')),
         evaluation: id => directServer() ? studioBridgeOperation('evaluations/get', { runId: id }) : request('/api/v1/evaluations/' + encodeURIComponent(id)),
         evaluationRun: id => directServer() ? studioBridgeOperation('evaluations/get', { runId: id }) : request('/api/v1/evaluation-runs/' + encodeURIComponent(id)),
-        evaluationRuns: (query = '') => directServer() ? studioBridgeOperation('evaluations/list', {}) : request('/api/v1/evaluation-runs' + (query ? '?' + query : '')),
+        evaluationCaseTrace: (payload, signal) => studioBridgeOperation('evaluations/case-trace', payload, signal),
+        evaluationCaseOutput: (payload, signal) => studioBridgeOperation('evaluations/case-output', payload, signal),
+        evaluationRuns: (query = '', signal) => directServer() ? studioBridgeOperation('evaluations/list', Object.fromEntries(new URLSearchParams(query)), signal) : request('/api/v1/evaluation-runs' + (query ? '?' + query : ''), { signal }),
         createEvaluation: (payload, idempotencyKey) => directServer() ? studioBridgeOperation('evaluations/create', payload) : request('/api/v1/evaluations', { method: 'POST', headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined, body: JSON.stringify(payload) }),
         importEvaluationFile: async (body) => {
             if (!directServer())
@@ -557,8 +560,12 @@ export function createProductClient(connection, { window = globalThis.window } =
         tracesOverview: (query = '', signal) => directServer() ? studioBridgeOperation('traces/overview', Object.fromEntries(new URLSearchParams(query)), signal) : request('/api/v1/traces/overview' + (query ? '?' + query : ''), { signal }),
         traces: (query = '', signal) => directServer() ? studioBridgeOperation('traces/list', Object.fromEntries(new URLSearchParams(query)), signal) : request('/api/v1/traces' + (query ? '?' + query : ''), { signal }),
         trace: id => directServer() ? studioBridgeOperation('traces/get', { traceId: id }) : request('/api/v1/traces/' + encodeURIComponent(id)),
+        traceConversation: (traceId, agentId, signal) => studioBridgeOperation('traces/conversation', { traceId, agentId }, signal),
         traceOtlp: id => directServer() ? studioBridgeOperation('traces/otlp', { traceId: id }) : request('/api/v1/traces/' + encodeURIComponent(id) + '/otlp'),
         cloudSessions: (agentId, page, pageSize, signal) => studioBridgeOperation('traces/cloud-sessions', { agentId, page, pageSize }, signal),
+        cloudAgentSessions: (payload, signal) => studioBridgeOperation('traces/cloud-agent-sessions', payload, signal),
+        cloudAgentTraces: (payload, signal) => studioBridgeOperation('traces/cloud-agent-traces', payload, signal),
+        cloudAgentTrace: (payload, signal) => studioBridgeOperation('traces/cloud-agent-trace', payload, signal),
         cloudTurns: (agentId, sessionId, signal) => studioBridgeOperation('traces/cloud-turns', { agentId, sessionId }, signal),
         cloudTurnDiagnosis: ({ agentId, sessionId, runId } = {}, signal) =>
             studioBridgeOperation('traces/cloud-turn-diagnosis', { agentId, sessionId, runId }, signal),

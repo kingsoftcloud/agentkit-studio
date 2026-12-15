@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { dshTurnTraceId } from './dsh-turn-observation.mjs';
 
 function optionalService(promise, name) {
   return promise.catch(error => {
@@ -41,7 +42,7 @@ export function createAutomationServices(ctx, {
   const studioEvaluationPromise = optionalService(Promise.all([
     import('../../studio-evaluation.mjs'), runnerModule,
   ]).then(([{ createStudioEvaluation }, { createNativeAutomationRunner }]) => createStudioEvaluation({
-    storeDir: join(storeDir, 'evaluations'),
+    storeDir: join(storeDir, 'evaluations'), listBuilds: listLocalBuildTargets,
     resolveTarget: async locator => {
       const target = (await listLocalBuildTargets()).find(build => build.id === locator);
       if (!target) throw Object.assign(new Error('评测 Build 不存在，请选择已完成的本地构建'), { code: 'EVALUATION_TARGET_NOT_FOUND' });
@@ -49,7 +50,7 @@ export function createAutomationServices(ctx, {
       return target;
     },
     runner: async request => createNativeAutomationRunner({
-      getService, assertHostCompatible,
+      getService, assertHostCompatible, traceIdForTurn: dshTurnTraceId,
       admit: async (agentId, buildId) => {
         const local = await (await agentStorePromise).get(agentId);
         const frozen = await (await studioBuildPromise).build.resolve(agentId, buildId);

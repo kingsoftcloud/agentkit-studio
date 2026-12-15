@@ -1,20 +1,24 @@
 import { redactDiagnosticText } from './diagnostic-text.mjs'
 
-const MAX_BYTES = 4096
+export const TRACE_TEXT_MAX_BYTES = 4096
 const SCAN_LIMIT = 32768
 
 // Only the configured Agent prompt, this request's user text and settled
 // assistant text cross this boundary. Never serialize arbitrary session events.
 export function traceText(value) {
-  if (typeof value !== 'string' || !value) return ''
+  return traceTextPreview(value).text
+}
+
+export function traceTextPreview(value) {
+  if (typeof value !== 'string' || !value) return { text: '' }
   const prefix = value.slice(0, SCAN_LIMIT)
     .replace(/data:[^\s,]{0,256};base64,[a-z0-9+/=_-]+/gi, '[attachment]')
   const clean = redactDiagnosticText(prefix, 8192).toWellFormed()
   const bytes = Buffer.from(clean)
-  if (bytes.length <= MAX_BYTES && value.length <= SCAN_LIMIT) return clean
-  let end = Math.min(MAX_BYTES - Buffer.byteLength('…'), bytes.length)
+  if (bytes.length <= TRACE_TEXT_MAX_BYTES && value.length <= SCAN_LIMIT) return { text: clean }
+  let end = Math.min(TRACE_TEXT_MAX_BYTES - Buffer.byteLength('…'), bytes.length)
   while ((bytes[end] & 0xc0) === 0x80) end--
-  return bytes.toString('utf8', 0, end) + '…'
+  return { text: bytes.toString('utf8', 0, end) + '…', truncated: true }
 }
 
 export function assistantTraceText(message) {

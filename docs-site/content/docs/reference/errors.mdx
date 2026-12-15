@@ -1,13 +1,13 @@
 ---
 title: "错误码"
-description: "231 个错误码：Top 30 给「错误码 → 用户动作」，其余按 44 个命名空间给含义与排查入口。"
+description: "235 个错误码：Top 30 给「错误码 → 用户动作」，其余按 44 个命名空间给含义与排查入口。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 错误码口径
 
-共 231 个错误码：226 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
+共 235 个错误码：230 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
 
 错误码是**稳定契约**：它出现在客户端分支、日志与排障文档里，改名就是破坏性变更。
 
@@ -34,7 +34,7 @@ description: "231 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:97` | 到设置里补该模型 profile 的 API Key |
 | `MODEL_NOT_FOUND` | `src/model-service.mjs:84` | 检查当前 Studio 的模型连接。跨端打开时使用原配置，或给智能体重新绑定可用模型后新建会话。自建端点请检查 `OPENAI_BASE_URL` 并刷新模型目录 |
 | `MODEL_URL_INVALID` | `src/model-service.mjs:41` | 端点必须是 `http(s)://` 绝对地址 |
-| `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:479` | 先配置云端凭证与控制面地址 |
+| `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:480` | 先配置云端凭证与控制面地址 |
 | `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:214` | 该执行模式被策略拒绝，改申请更低档 |
 | `MCP_NOT_FOUND` | `src/mcp-probes.mjs:21` | 确认 MCP Server 仍在资源列表里 |
 | `MCP_CONFIGURATION_REQUIRED` | `src/template-resource-library.mjs:44` | 补齐 MCP 连接配置（命令或 URL） |
@@ -51,23 +51,23 @@ description: "231 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `SESSION_ID_INVALID` | `src/prompt-prediction/host.mjs:197` | `sessionId` 不能为空 |
 | `BUILD_NOT_READY` | `src/host-remote.mjs:166` | 等构建进入可用状态再下载 |
 | `RUNTIME_UNSUPPORTED` | `src/runtime-contract.mjs:74` | `runtime.type` 不是 `STUDIO_RUNTIME_TYPES` 里的值时 |
-| `RUN_IDENTITY_INVALID` | `src/providers/dsh-runtime.mjs:43` | 补全 `agentId` / `sessionId` / `runId` / `buildId` |
+| `RUN_IDENTITY_INVALID` | `src/providers/dsh-runtime.mjs:44` | 补全 `agentId` / `sessionId` / `runId` / `buildId` |
 | `REQUEST_TOO_LARGE` | `src/model-proxy-handler.mjs:77` | 缩小请求体，或改用分片上传 |
 | `INVALID_QUERY` | `src/agent-catalog.mjs:16` | 检查查询串的类型与枚举值 |
 | `CREDENTIAL_VALUE_MISSING` | `src/host/routes/credentials.mjs:7` | 填写该凭证引用的值 |
-| `EVALUATION_TARGET_NOT_FOUND` | `src/host/services/automation.mjs:47` | 先登记评测目标 |
+| `EVALUATION_TARGET_NOT_FOUND` | `src/host/services/automation.mjs:48` | 先登记评测目标 |
 | `STUDIO_HOST_INCOMPATIBLE` | `src/host/compatibility.mjs:42` | 升级 DSH 基座到 `studio.plugin.json` 要求的版本 |
 | `PLUGIN_MARKET_UNAVAILABLE` | `src/plugin-market.mjs:25` | 在插件页启用 DSH 的自定义插件索引服务；内置索引缺失时重新安装 Studio |
 
 ## 命名空间索引
 
-其余 205 个码按命名空间分组，每组的含义与首个排查入口如下。
+其余 209 个码按命名空间分组，每组的含义与首个排查入口如下。
 
 | 命名空间 | 条数 | 含义 | 排查入口 |
 | --- | --- | --- | --- |
-| `CLOUD` | 24 | 云端执行模式与流式响应。 | `src/cloud-chat-contract.mjs:17` |
+| `CLOUD` | 25 | 云端执行模式与流式响应。 | `src/cloud-chat-contract.mjs:17` |
 | `STUDIO` | 23 | Studio 宿主与路由。 | `src/agent-preset-admission.mjs:162` |
-| `OTHER` | 19 | 未归入命名空间的独立错误码。 | `src/cloud-headers.mjs:30` |
+| `OTHER` | 21 | 未归入命名空间的独立错误码。 | `src/client/components/cloud-trace-detail.mjs:45` |
 | `MODEL` | 13 | 模型目录、端点与凭证。 | `src/model-endpoint.mjs:26` |
 | `CODEX` | 11 | Codex App Server 与插件市场。 | `src/client/dsh/codex-tool.mjs:37` |
 | `NATIVE` | 11 | 原生引擎、A2A 与 Web 授权。 | `src/agent-preset-admission.mjs:385` |
@@ -89,20 +89,20 @@ description: "231 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `TEAM` | 4 | 专家团角色与模板。 | `src/providers/codex-resource-context.mjs:19` |
 | `AGENTKIT` | 3 | 未归入命名空间的独立错误码。 | `src/contracts/definitions.mjs:17` |
 | `BUILTIN` | 3 | 内置 Skill 清单。 | `src/builtin-skills.mjs:44` |
+| `EVALUATION` | 3 | 评测目标与执行。 | `src/host/routes/evaluations.mjs:10` |
 | `MEMORY` | 3 | 记忆库写入结果。 | `src/memory-identity.mjs:53` |
 | `UPSTREAM` | 3 | 上游流式传输。 | `src/model-proxy-handler.mjs:237` |
 | `BUILD` | 2 | 构建与冻结运行时。 | `src/agent-preset-admission.mjs:375` |
 | `CREDENTIAL` | 2 | 凭证引用与取值。 | `src/host/routes/credentials.mjs:6` |
-| `EVALUATION` | 2 | 评测目标与执行。 | `src/host/routes/evaluations.mjs:8` |
 | `HISTORY` | 2 | 原生会话的请求历史。 | `src/native-request-history.mjs:17` |
 | `REQUEST` | 2 | 请求体与取消。 | `src/model-proxy-handler.mjs:77` |
-| `RUN` | 2 | 运行标识。 | `src/providers/dsh-runtime.mjs:43` |
+| `RUN` | 2 | 运行标识。 | `src/providers/dsh-runtime.mjs:44` |
 | `A2A` | 1 | Agent-to-Agent 控制面。 | `src/providers/native-a2a-tool-activity.mjs:175` |
 | `BOUND` | 1 | 资源绑定解析。 | `src/providers/codex-resource-context.mjs:153` |
 | `GATEWAY` | 1 | 未归入命名空间的独立错误码。 | `src/host/routes/dispatcher.mjs:28` |
 | `LOCAL` | 1 | 本地 Harness 生命周期。 | `src/host/routes/http.mjs:67` |
-| `OBSERVABILITY` | 1 | 可观测性导出。 | `src/host/routes/traces.mjs:22` |
-| `SCHEDULE` | 1 | 计划任务。 | `src/host/services/automation.mjs:29` |
+| `OBSERVABILITY` | 1 | 可观测性导出。 | `src/host/routes/traces.mjs:31` |
+| `SCHEDULE` | 1 | 计划任务。 | `src/host/services/automation.mjs:30` |
 | `SCHEDULER` | 1 | Host 调度器。 | `src/host/routes/schedules.mjs:11` |
 | `SERVER` | 1 | 服务端连接。 | `src/remote/compatibility-methods.mjs:57` |
 | `STATELESS` | 1 | 无状态调用入参。 | `src/model-proxy-handler.mjs:91` |
@@ -114,11 +114,11 @@ description: "231 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 按命名空间列出全部错误码。复制某个码到仓库里搜索，就能定位抛错点。
 
-**CLOUD** (24) — `CLOUD_AGENT_DELETED` · `CLOUD_AGENT_ID_INVALID` · `CLOUD_AGENT_ID_MISMATCH` · `CLOUD_CATALOG_INCOMPLETE` · `CLOUD_CHAT_ROUTE_UNAVAILABLE` · `CLOUD_CONFIGURATION_REQUIRED` · `CLOUD_DELETE_UNAVAILABLE` · `CLOUD_EXECUTION_MODE_DENIED` · `CLOUD_EXECUTION_MODE_INVALID` · `CLOUD_EXECUTION_MODE_UNAVAILABLE` · `CLOUD_EXECUTION_MODE_UNSUPPORTED` · `CLOUD_IMAGE_INPUT_UNAVAILABLE` · `CLOUD_MANAGEMENT_UNAVAILABLE` · `CLOUD_RESOURCE_CHANGED` · `CLOUD_RESOURCE_OWNER_REQUIRED` · `CLOUD_RUN_CANCELLED` · `CLOUD_RUN_FAILED` · `CLOUD_SESSION_OWNER_REQUIRED` · `CLOUD_STREAM_INCOMPLETE` · `CLOUD_STREAM_INVALID` · `CLOUD_STREAM_ITEM_CHANGED` · `CLOUD_TURN_DIAGNOSIS_INVALID` · `CLOUD_TURN_DIAGNOSIS_UNAVAILABLE` · `CLOUD_VERSION_CHANGED`
+**CLOUD** (25) — `CLOUD_AGENT_DELETED` · `CLOUD_AGENT_ID_INVALID` · `CLOUD_AGENT_ID_MISMATCH` · `CLOUD_CATALOG_INCOMPLETE` · `CLOUD_CHAT_ROUTE_UNAVAILABLE` · `CLOUD_CONFIGURATION_REQUIRED` · `CLOUD_DELETE_UNAVAILABLE` · `CLOUD_EXECUTION_MODE_DENIED` · `CLOUD_EXECUTION_MODE_INVALID` · `CLOUD_EXECUTION_MODE_UNAVAILABLE` · `CLOUD_EXECUTION_MODE_UNSUPPORTED` · `CLOUD_IMAGE_INPUT_UNAVAILABLE` · `CLOUD_MANAGEMENT_UNAVAILABLE` · `CLOUD_OBSERVATION_UNAVAILABLE` · `CLOUD_RESOURCE_CHANGED` · `CLOUD_RESOURCE_OWNER_REQUIRED` · `CLOUD_RUN_CANCELLED` · `CLOUD_RUN_FAILED` · `CLOUD_SESSION_OWNER_REQUIRED` · `CLOUD_STREAM_INCOMPLETE` · `CLOUD_STREAM_INVALID` · `CLOUD_STREAM_ITEM_CHANGED` · `CLOUD_TURN_DIAGNOSIS_INVALID` · `CLOUD_TURN_DIAGNOSIS_UNAVAILABLE` · `CLOUD_VERSION_CHANGED`
 
 **STUDIO** (23) — `STUDIO_AGENT_REQUIRED` · `STUDIO_BUILD_ENGINE_UNSUPPORTED` · `STUDIO_DEPLOYMENT_REQUIRED` · `STUDIO_DSH_A2A_UNAVAILABLE` · `STUDIO_HOST_INCOMPATIBLE` · `STUDIO_IMAGE_ATTACHMENT_UNAVAILABLE` · `STUDIO_INPUT_REQUIRED` · `STUDIO_LEGACY_HARNESS_RETIRED` · `STUDIO_MOBILE_LOCAL_OWNER_REQUIRED` · `STUDIO_NATIVE_AGENT_POLICY_INVALID` · `STUDIO_NATIVE_AGENT_POLICY_UNAVAILABLE` · `STUDIO_NATIVE_APPROVAL_DECISION_INVALID` · `STUDIO_NATIVE_MCP_SCHEMA_ENGINE_REQUIRED` · `STUDIO_NATIVE_TURN_REQUIRED` · `STUDIO_PRESET_AGENT_ID_MISSING` · `STUDIO_PRESET_REGISTRY_RETIRED` · `STUDIO_PRESET_RESOURCES_UNAVAILABLE` · `STUDIO_PRESET_RUNTIME_UNSUPPORTED` · `STUDIO_PRESET_SCOPE_CLOSED` · `STUDIO_REQUEST_INVALID` · `STUDIO_RESPONSE_INVALID` · `STUDIO_ROUTE_MISSING` · `STUDIO_SCOPE_DISPOSED`
 
-**OTHER** (19) — `ACTION_NOT_ALLOWED` · `FROZEN_BUILD_UNAVAILABLE` · `KSXC` · `KSXC_AGENT_MODEL_REQUIRED` · `KSXC_AUTH_CLEAR_CONFLICT` · `KSXC_AUTH_TOKEN_REQUIRED_FOR_ORIGIN_CHANGE` · `KSXC_AUTH_UPDATE_EMPTY` · `KSXC_AUTH_VERSION_CHANGED` · `KSXC_CALLER_IDENTITY_REQUIRED` · `KSXC_CALLER_PERMIT_REQUIRED` · `KSXC_CONNECTION_REQUIRED` · `KSXC_EXPLICIT_AUTH_REJECTED` · `KSXC_EXPLICIT_AUTH_REQUIRED` · `KSXC_HOST_UNAVAILABLE` · `KSXC_MODEL_FORBIDDEN` · `KSXC_TOOL_NOT_APPROVED` · `ROUTEMIND_DISABLED` · `ROUTEMIND_GATEWAY_UNAVAILABLE` · `TRAFFIC_SOURCE_INVALID`
+**OTHER** (21) — `ACTION_NOT_ALLOWED` · `FROZEN_BUILD_UNAVAILABLE` · `KSXC` · `KSXC_AGENT_MODEL_REQUIRED` · `KSXC_AUTH_CLEAR_CONFLICT` · `KSXC_AUTH_TOKEN_REQUIRED_FOR_ORIGIN_CHANGE` · `KSXC_AUTH_UPDATE_EMPTY` · `KSXC_AUTH_VERSION_CHANGED` · `KSXC_CALLER_IDENTITY_REQUIRED` · `KSXC_CALLER_PERMIT_REQUIRED` · `KSXC_CONNECTION_REQUIRED` · `KSXC_EXPLICIT_AUTH_REJECTED` · `KSXC_EXPLICIT_AUTH_REQUIRED` · `KSXC_HOST_UNAVAILABLE` · `KSXC_MODEL_FORBIDDEN` · `KSXC_TOOL_NOT_APPROVED` · `ROUTEMIND_DISABLED` · `ROUTEMIND_GATEWAY_UNAVAILABLE` · `TRACE_CONVERSATION_UNAVAILABLE` · `TRACE_SCOPE_MISMATCH` · `TRAFFIC_SOURCE_INVALID`
 
 **MODEL** (13) — `MODEL_CATALOG_FAILED` · `MODEL_CONNECTION_NOT_FOUND` · `MODEL_CONNECTION_PROTOCOL_CONFLICT` · `MODEL_CREDENTIAL_MISSING` · `MODEL_ENDPOINT_INVALID` · `MODEL_NOT_FOUND` · `MODEL_PROBE_INPUT_INVALID` · `MODEL_PROFILE_EXISTS` · `MODEL_PROFILE_INVALID` · `MODEL_REASONING_OUTPUT_LIMIT` · `MODEL_REPETITIVE_OUTPUT` · `MODEL_UPSTREAM_ERROR` · `MODEL_URL_INVALID`
 
@@ -162,6 +162,8 @@ description: "231 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 **BUILTIN** (3) — `BUILTIN_META_TOOL_FORBIDDEN` · `BUILTIN_SKILL_MANIFEST_EMPTY` · `BUILTIN_SKILL_MANIFEST_MISSING`
 
+**EVALUATION** (3) — `EVALUATION_CASE_TRACE_UNAVAILABLE` · `EVALUATION_TARGET_NOT_FOUND` · `EVALUATION_UNAVAILABLE`
+
 **MEMORY** (3) — `MEMORY_BINDING_INVALID` · `MEMORY_PARTITION_VERSION_UNSUPPORTED` · `MEMORY_SUBJECT_REQUIRED`
 
 **UPSTREAM** (3) — `UPSTREAM_EVENT_TOO_LARGE` · `UPSTREAM_STREAM_ERROR` · `UPSTREAM_STREAM_TRUNCATED`
@@ -169,8 +171,6 @@ description: "231 个错误码：Top 30 给「错误码 → 用户动作」，�
 **BUILD** (2) — `BUILD_NOT_READY` · `BUILD_RUNTIME_UNSUPPORTED`
 
 **CREDENTIAL** (2) — `CREDENTIAL_NAME_INVALID` · `CREDENTIAL_VALUE_MISSING`
-
-**EVALUATION** (2) — `EVALUATION_TARGET_NOT_FOUND` · `EVALUATION_UNAVAILABLE`
 
 **HISTORY** (2) — `HISTORY_REQUEST_NOT_FOUND` · `HISTORY_TURN_INCOMPLETE`
 
@@ -206,7 +206,7 @@ description: "231 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 错误码总数 | `231` | 新增只增不改；改名要留别名 |
+| 错误码总数 | `235` | 新增只增不改；改名要留别名 |
 | wire 码 | `5` | `src/contracts/definitions.mjs` |
 | 命名空间 | `44` | 首段下划线前缀 |
 | 非错误码排除 | `ENOTFOUND · UNKNOWN · CLOUD` | Node errno / A2A 信封 / 工具标签，不是 Studio 错误码 |

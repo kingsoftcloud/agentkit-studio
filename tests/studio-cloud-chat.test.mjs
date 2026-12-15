@@ -156,6 +156,77 @@ test('cloud deployment image support follows KSXC receipts without loading bundl
   assert.deepEqual(await inputs('kscc'), ['text']);
 });
 
+test('bound local turns without transport events capture only their own input and settled visible reply', async () => {
+  const traces = [];
+  const observer = createDshTurnObservation({ observability: { syncTrace: trace => traces.push(trace) } });
+  const session = { id: 'thread', append() {} };
+  let seq = 0;
+  const emit = (type, data, surfaceOp) => observer.onSessionEvent(session, { type, data, seq: seq++, time: Date.now(), surfaceOp });
+  const message = (role, text) => ({ role, content: [{ type: 'reasoning', text: 'hidden' }, { type: 'text', text }] });
+  for (const [index, mode] of ['completed', 'error', 'unbound', 'cloud', 'tool', 'retried', 'rebound', 'supplement'].entries()) {
+    const turn = index + 1;
+    emit('turn/start', { turn });
+    emit('user/message', { ...message('user', 'runtime context'), source: { kind: 'runtime-context' } });
+    emit('user/message', { source: { kind: 'runtime-context' }, message: message('user', 'wrapped context') });
+    emit('user/message', { turn: turn - 1, message: message('user', 'wrong turn') });
+    emit('user/message', message('user', 'my question'));
+    emit('user/message', message('user', 'replayed'), 'replace');
+    const route = mode === 'unbound' ? undefined : { local: mode !== 'cloud', agentId: 'agent-a' };
+    const handle = observer.forRequest(session.id, route);
+    if (mode === 'cloud') handle.cloud({}); else handle.local();
+    if (mode === 'rebound') observer.forRequest(session.id, { local: true, agentId: 'agent-b' });
+    emit('assistant/message', { turn, message: message('assistant', 'intermediate') });
+    emit('step/start', { turn });
+    emit('assistant/message', { turn, message: message('assistant', 'my answer') });
+    if (mode === 'tool') emit('tool/call', { turn, callId: 'id', name: 'tool' });
+    if (mode === 'retried') emit('assistant/attempt', { turn });
+    if (mode === 'supplement') {
+      emit('user/message', { source: { kind: 'user' }, message: message('user', 'one more question') });
+      const at = new Date().toISOString();
+      const partial = { event_type: 'turn.text', at, payload: { operation: 'append', chars: 1 } };
+      await handle.syncTrace({ events: [
+        { event_type: 'turn.input', at, payload: { operation: 'input', text: 'transport input', chars: 15 } },
+        ...Array.from({ length: 300 }, () => ({ ...partial })),
+        { event_type: 'turn.text', at, payload: { operation: 'snapshot', text: 'transport answer', chars: 16 } },
+        { event_type: 'model.usage', at, payload: { usage: { input_tokens: 1 } } },
+      ] });
+    }
+    emit('turn/end', { turn, reason: { kind: mode === 'error' ? 'error' : 'completed' } });
+  }
+  await observer.flush();
+  const textEvents = trace => trace.events.filter(event => ['turn.input', 'turn.text'].includes(event.event_type));
+  const bodies = trace => textEvents(trace).filter(event => typeof event.payload.text === 'string').map(event => event.payload.text);
+  assert.deepEqual(bodies(traces[0]), ['my question', 'my answer']);
+  assert.deepEqual(textEvents(traces[0]).map(event => event.payload.operation), ['input', 'snapshot']);
+  assert.deepEqual(traces.slice(1, 7).map(bodies), [['my question'], [], [], ['my question'], ['my question'], []]);
+  assert.deepEqual(bodies(traces[7]), ['my question', 'one more question', 'transport answer']);
+  assert.ok(traces[7].events.length <= 259);
+  assert.ok(traces[7].events.some(event => event.event_type === 'model.usage'));
+});
+
+test('unconfirmed or mixed local routes discard captured transport bodies before writing a turn trace', async () => {
+  const traces = [];
+  const observer = createDshTurnObservation({ observability: { syncTrace: trace => traces.push(trace) } });
+  const session = { id: 'thread', append() {} };
+  for (const [index, mode] of ['same-agent', 'unbound', 'rebound', 'cloud', 'no-execution', 'mixed'].entries()) {
+    const turn = index + 1;
+    observer.onSessionEvent(session, { type: 'turn/start', seq: turn * 10, data: { turn } });
+    const handle = observer.forRequest(session.id, mode === 'unbound' ? undefined : { local: mode !== 'cloud', agentId: 'agent-a' });
+    if (mode === 'rebound') observer.forRequest(session.id, { local: true, agentId: 'agent-b' });
+    if (mode === 'mixed') handle.cloud({});
+    if (mode !== 'no-execution') handle.local();
+    await handle.syncTrace({ events: [{ event_type: 'turn.input', payload: { operation: 'input', chars: 7, text: 'private' } }] });
+    observer.onSessionEvent(session, { type: 'turn/end', seq: turn * 10 + 1, data: { turn, reason: { kind: 'completed' } } });
+  }
+  await observer.flush();
+  for (const [index, trace] of traces.entries()) {
+    const { payload } = trace.events.find(event => event.event_type === 'turn.input');
+    assert.equal(payload.chars, 7);
+    assert.equal(payload.text, index ? undefined : 'private');
+    if (index === 2 || index === 5) assert.equal(trace.provenance.localConversationUnavailable, true);
+  }
+});
+
 test('a stock DSH turn keeps its local trace without appending an unreadable Studio event', async () => {
   const traces = [], writes = [];
   const session = { id: 'native-session', append: type => writes.push(type) };

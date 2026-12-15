@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createNativeAutomationRunner } from '../src/native-automation-runner.mjs';
-function harness(reason = { kind: 'completed' }, extraEvents = []) {
+function harness(reason = { kind: 'completed' }, extraEvents = [], traceIdForTurn) {
   const calls = []; let done = false, durable = false;
   const session = { id: 'session-a' };
   const services = {
@@ -15,11 +15,24 @@ function harness(reason = { kind: 'completed' }, extraEvents = []) {
       resolveAgent: async () => ({ agent: { session, whenIdle: async () => { done = true; }, cancel() {} } }),
       prompt: async value => calls.push(['prompt', value]),
       projections: async () => ({ asOfSeq: 9 }),
-      page: async request => { assert.equal(done, true); assert.equal(durable, true); assert.equal(request.throughSeq, 9); return { records: [...extraEvents.map(event => ({ type: 'event', event })), { type: 'event', event: { type: 'turn/end', seq: 9, data: { reason } } }] }; },
+      page: async request => { assert.equal(done, true); assert.equal(durable, true); assert.equal(request.throughSeq, 9); return { records: [...extraEvents.map(event => ({ type: 'event', event })), { type: 'event', event: { type: 'turn/end', seq: 9, data: { turn: 1, reason } } }] }; },
     },
   };
-  return { calls, services, run: createNativeAutomationRunner({ getService: name => services[name], admit: async () => ({ presetId: 'frozen-preset', modelSelection: { provider: 'bound', model: 'model-a' } }) }) };
+  return { calls, services, run: createNativeAutomationRunner({ getService: name => services[name], traceIdForTurn, admit: async () => ({ presetId: 'frozen-preset', modelSelection: { provider: 'bound', model: 'model-a' } }) }) };
 }
+test('evaluation records a verified start and terminal identity on success or failure', async () => {
+  const sessionId = 'session-a', start = { type: 'turn/start', seq: 2, data: { turn: 1 } };
+  const traceIdForTurn = (sessionId, seq) => sessionId + '-' + seq;
+  const run = async (reason, events) => harness(reason, events, traceIdForTurn).run({ sessionId, agentId: 'agent-a', occurrenceId: 'occ-a', input: 'probe' });
+  const result = await run(undefined, [start]);
+  assert.equal(result.traceId, 'session-a-2');
+  assert.equal(result.turnStartSeq, 2);
+  assert.equal((await run(undefined, [{ ...start, data: { turn: 2 } }])).traceId, undefined);
+  await assert.rejects(run({ kind: 'error', error: { code: 'NO_MODEL' } }, [start]), error => {
+    assert.deepEqual(error.evaluationTrace, { sessionId, runId: 'dsh:session-a:9', traceId: 'session-a-2', turnStartSeq: 2 });
+    return error.code === 'NO_MODEL';
+  });
+});
 test('automation preserves its Agent preset, model and native Session without a workspace', async () => {
   const { run, calls } = harness();
   const result = await run({ agentId: 'agent-a', sessionId: 'session-a', occurrenceId: 'occ-a', input: 'probe' });

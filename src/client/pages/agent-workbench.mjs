@@ -1,8 +1,9 @@
+import { createObservationSessions } from './observation-sessions.mjs';
 import { expertPortrait } from '../components/template-symbols.mjs';
 import { agentPublicationStatus, localPublicationStatus, servingVersionChanged } from '../../agent-workbench-status.mjs';
 import { isManagedRuntimeType } from '../../runtime-types.mjs';
 import { createExpandableText } from '../components/expandable-text.mjs';
-import { agentIcon } from '../components/agent-table.mjs';
+import { agentStatus, agentIcon } from '../components/agent-table.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { refreshIcon } from '../components/refresh-icon.mjs';
 import { deploymentEnvironmentLabel, deploymentLocationLabel, deploymentWatchKey, followDeployments } from '../state/deployment.mjs';
@@ -15,18 +16,18 @@ import { createCloudReleaseViews } from './cloud-release-history.mjs';
 import { createCloudAgentVersions } from './cloud-agent-versions.mjs';
 import { createCloudDraftRestore } from './cloud-draft-restore.mjs';
 import { createCloudSessionTurns } from './cloud-session-turns.mjs';
+import { createCloudTraceList } from './cloud-trace-list.mjs';
 
 const localTabs = [
   { id: 'define', label: '定义' }, { id: 'delivery', label: '发布' }, { id: 'local-run', label: '本地运行' },
 ];
 const localRunTabs = [
-  { id: 'observe', label: '观测' }, { id: 'evaluation', label: '测评' },
+  { id: 'observe', label: '观测' }, { id: 'evaluation', label: '评测' },
 ];
 const cloudTabs = [
   { id: 'overview', label: '概览' }, { id: 'versions', label: '版本管理' }, { id: 'cloud-run', label: '云端运行' }, { id: 'automation', label: '自动化' },
 ];
 const versionTabs = [{ id: 'platform', label: '云端版本' }, { id: 'history', label: '云端发布记录' }, { id: 'deployments', label: '部署记录' }, { id: 'definition', label: '版本信息' }];
-const runTabs = [{ id: 'sessions', label: '云端会话' }, { id: 'receipts', label: '本机留存凭据' }];
 const cloudLabels = { available: '已关联', linked: '已关联', 'not-linked': '未关联', 'selection-required': '待选部署目标', unknown: '状态未知' };
 export const agentCloudLabel = status => cloudLabels[status] || cloudLabels.unknown;
 const cloudBadges = {
@@ -57,7 +58,16 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
   const { ReleaseHistory, VersionDiff, CurrentVersion } = createCloudReleaseViews({ ui, hostRemote });
   const CloudAgentVersions = createCloudAgentVersions({ ui, hostRemote, VersionDiff });
   const CloudDraftRestore = createCloudDraftRestore({ ui, hostRemote });
+  const Sessions = createObservationSessions({ ui, hostRemote });
+  const hasSessionList = hostRemote.cloudAgentSessions && hostRemote.cloudAgentTraces && hostRemote.cloudAgentTrace;
+  const hasTurns = hostRemote.cloudSessions && hostRemote.cloudTurns;
   const CloudSessionTurns = createCloudSessionTurns({ ui, hostRemote });
+  const CloudTraceList = createCloudTraceList({ ui, hostRemote });
+  const runTabs = [
+    ...(hostRemote.cloudAgentTraces && hostRemote.cloudAgentTrace ? [{ id: 'traces', label: '观测' }] : []),
+    ...(hasSessionList || hasTurns ? [{ id: 'sessions', label: '云端会话' }] : []),
+    { id: 'receipts', label: '本机留存凭据' },
+  ];
   const AgentPodLogs = createAgentPodLogs({ ui, hostRemote });
   const { PublishConfirm, PublicationPanel } = createAgentPublication({ ui, hostRemote });
   const oneClick = Boolean(hostRemote.preparePublication && hostRemote.publishAgent && hostRemote.agentPublications);
@@ -67,8 +77,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     .map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value))));
   const fields = rows => h('dl', { className: 'ak-workbench-fields' }, rows.filter(([, value]) => value !== undefined && value !== null && value !== '')
     .map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value))));
-  const badge = ([label, tone], title) => h('span', { className: 'ak-workbench-status', 'data-tone': tone, title },
-    tone === 'loading' ? agentIcon(h, 'loading') : h('i', { className: 'ak-agent-status-dot', 'aria-hidden': true }), label);
+  const badge = (status, title) => agentStatus(h, status, title);
 
   function Definition({ agent, target, modelResources, runningVersion }) {
     const { metadata = {}, spec = {} } = agent;
@@ -120,7 +129,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
   }
 
   function AgentWorkbenchPage({ initialAgent, personal, refreshKey, onBack, onEdit, onEditManaged, onDeleteLocal, onDeleteManaged, onRestored, onOpenCloudSession,
-    deliveryAfterSave, onDeliveryAfterSaveConsumed, onPublicationStarted, publishOnOpen, onPublishOnOpenConsumed, initialTab, visible = true }) {
+    deliveryAfterSave, onDeliveryAfterSaveConsumed, onPublicationStarted, publishOnOpen, onPublishOnOpenConsumed, initialTab, onOpenTrace, onOpenObservedSession, visible = true }) {
     const id = agentId(initialAgent);
     const initialCloud = !initialAgent?.metadata?.local;
     const [view, setView] = useState(initialCloud ? 'cloud' : 'local');
@@ -129,7 +138,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const [versionTab, setVersionTab] = useState('platform');
     const [release, setRelease] = useState(null);
     const [rollbackRequest, setRollbackRequest] = useState(null);
-    const [runTab, setRunTab] = useState('sessions');
+    const [turnsAgent, setTurnsAgent] = useState(null);
+    const [runTab, setRunTab] = useState(runTabs[0].id);
     const [localRunTab, setLocalRunTab] = useState('observe');
     const [selection, setSelection] = useState({ agentId: id, deploymentId: initialAgent?.deployment?.id || '' });
     const [request, setRequest] = useState(null);
@@ -476,7 +486,6 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const restore = !local && cloudId && (linkedDraftRestore || declarationDraftRestore) && onRestored
       && hostRemote.previewCloudDraftRestore && hostRemote.restoreCloudDraft
       ? h(CloudDraftRestore, { key: `${cloudId}:${targetId || 'declaration'}`, cloudAgentId: cloudId, deploymentId: targetId || null, onRestored, recoveryView: missingDraft }) : null;
-    const showCloudSessionTurns = hostRemote.cloudSessions && hostRemote.cloudTurns;
 
     let body;
     if (view === 'local') {
@@ -516,7 +525,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       else if (tab === 'local-run') {
         const panels = {
           observe: () => h(ObservabilityPage, { focus: localRun, embedded: true }),
-          evaluation: () => h(EvaluationPage, { key: localId, agentId: localId }),
+          evaluation: () => localId ? h(EvaluationPage, { key: localId, agentId: localId }) : h(EmptyState, { title: '无法确定本地评测的 Agent' }),
         };
         body = h('div', { className: 'ak-workbench-local-run' },
           h(StudioSubnav, { items: localRunTabs, value: localRunTab, onChange: setLocalRunTab, ariaLabel: '本地运行功能' }),
@@ -525,12 +534,22 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     } else if (tab === 'automation') {
       body = cloudId ? h(AutomationPage, { key: cloudId, agent: cloud, embedded: true, onBack }) : cloudEmpty;
     } else if (tab === 'cloud-run') {
-      const items = [...(showCloudSessionTurns ? runTabs : runTabs.slice(1)),
+      const items = [...runTabs,
         ...(canReadPodLogs ? [{ id: 'logs', label: 'Pod 日志' }] : [])];
       const activeRunTab = items.some(item => item.id === runTab) ? runTab : items[0].id;
-      body = !cloudId ? cloudEmpty : h('div', { className: 'ak-workbench-subview' },
-        items.length > 1 ? h(StudioSubnav, { variant: 'segmented', items, value: activeRunTab, onChange: setRunTab, ariaLabel: '云端运行记录来源' }) : null,
-        activeRunTab === 'sessions' ? h(CloudSessionTurns, { key: cloudId, agentId: cloudId })
+      const showDirectory = hasSessionList && onOpenObservedSession;
+      const directoryActive = activeRunTab === 'sessions' && showDirectory && turnsAgent !== cloudId;
+      const navigation = items.length > 1 && h(StudioSubnav, { items, value: activeRunTab, onChange: setRunTab, ariaLabel: '云端运行记录来源' });
+      body = !cloudId ? cloudEmpty : h('div', { className: 'ak-workbench-subview ak-workbench-cloud-run' },
+        !directoryActive && navigation,
+        activeRunTab === 'traces' ? h(CloudTraceList, { key: cloudId, agentId: cloudId, agentName: cloud.metadata?.name || cloud.name, onOpenTrace, visible })
+          : activeRunTab === 'sessions' ? showDirectory ? h('div', null,
+            h('div', { hidden: turnsAgent === cloudId }, h(Sessions, { key: cloudId, agentId: cloudId, navigation: directoryActive && navigation,
+              onOpen: session => onOpenObservedSession({ agentId: cloudId, agentName: cloud.metadata?.name || cloud.name, session }),
+              onTurns: hasTurns ? () => setTurnsAgent(cloudId) : null })),
+            turnsAgent === cloudId && h('div', null,
+              Button({ variant: 'ghost', size: 'sm', onClick: () => setTurnsAgent(null) }, '← 返回会话列表'),
+              h(CloudSessionTurns, { agentId: cloudId }))) : h(CloudSessionTurns, { key: cloudId, agentId: cloudId })
           : activeRunTab === 'logs' ? visible && h(AgentPodLogs, { key: cloudId, agentId: cloudId }) : h(ObservabilityPage, { focus: cloudRun, embedded: true }));
     } else if (tab === 'versions') {
       let content = cloudEmpty;

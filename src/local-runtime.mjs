@@ -1,6 +1,7 @@
 /** Studio DSH single-model bridge and Host-owned resource materialization.
  * DSH owns dsh-native loops; Harness execution belongs to the npm Native kernel. */
 import { readSse } from './sse.mjs';
+import { createLocalOutputCapture, localInputPayload } from './local-trace-text.mjs';
 import { randomUUID } from 'node:crypto';
 import { runErrorCode, startDesktopRun } from './telemetry/host-run.mjs';
 import { modelFailureDetails } from './model-failure.mjs';
@@ -405,7 +406,7 @@ function envelope(runId, sessionId, item) {
 
 export function createLocalConversationHandler({ agentStore, buildStore, modelService, resourceAdapter, observability, fetchImpl = fetch, modelIdleTimeoutMs = 180000, onReasoningFallback = logReasoningFallback } = {}) {
 
-  return async function handle(request, response, { signal, toolAdapter, agent, runtimeRecord, studioTurn } = {}) {
+  return async function handle(request, response, { signal, toolAdapter, agent, runtimeRecord, studioTurn, captureUserInput = true } = {}) {
     const traceStore = studioTurn || observability;
     let body = '';
     for await (const chunk of request) body += chunk;
@@ -484,13 +485,16 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
     const runId = `run_local_${randomUUID()}`;
     const reportRun = studioTurn?.reportsLocalRun ? undefined : startDesktopRun('studio-local', runId);
     const traceEvents = [];
+    const outputCapture = createLocalOutputCapture();
     let seq = 0;
     const noteTrace = (eventType, payload = {}) => traceEvents.push({ event_type: eventType, at: new Date().toISOString(), run_id: runId, payload });
     const send = item => {
       seq += 1;
       response.write(envelope(runId, agentId, { itemId: `${runId}-${seq}`, kind: item.kind, lifecycle: item.lifecycle, payload: item.payload, seq }));
       const text = String(item.payload?.text || '');
-      if ((item.kind === 'assistant_text' || item.kind === 'assistant_reasoning') && text) noteTrace(`turn.${item.kind === 'assistant_text' ? 'text' : 'reasoning'}`, { chars: text.length });
+      if (item.kind === 'assistant_text' && text) {
+        noteTrace('turn.text', item.lifecycle === 'completed' ? outputCapture.settle(text) : outputCapture.append(text));
+      } else if (item.kind === 'assistant_reasoning' && text) noteTrace('turn.reasoning', { chars: text.length });
       else if (item.kind === 'tool_call') noteTrace('tool.started', { name: String(item.payload?.name || 'bound tool') });
       else if (item.kind === 'tool_result') noteTrace('tool.completed', { name: String(item.payload?.name || 'bound tool') });
     };
@@ -543,7 +547,7 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
       Connection: 'keep-alive',
     });
     send({ kind: 'user_message', lifecycle: 'completed', payload: { text: input } });
-    noteTrace('turn.input', { chars: input.length });
+    if (captureUserInput) noteTrace('turn.input', localInputPayload(input));
     send({ kind: 'assistant_text', lifecycle: 'running', payload: { text: '' } });
 
     let usage;
@@ -563,6 +567,12 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
       }
       if (calls.length) {
         if (!nativeTools) throw new LocalRuntimeError('LOCAL_HARNESS_RETIRED', 'Use a Native Harness session for tool execution.');
+        // This step hands control back to DSH. Retain its visible output under
+        // the enclosing turn without writing a separate completed run.
+        if (studioTurn?.syncTrace) {
+          if (text) noteTrace('turn.text', outputCapture.settle(text));
+          await studioTurn.syncTrace({ events: traceEvents }).catch(error => console.warn('[local-runtime] trace sync failed:', error?.message || error));
+        }
         for (const call of calls) send({ kind: 'tool_call', lifecycle: 'completed', payload: {
           callId: call.id, name: call.name, arguments: call.arguments, protocol: 'dsh',
         } });

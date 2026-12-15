@@ -338,7 +338,7 @@ test('local workbench routes draft editing, chat, deployment and observation thr
     tab: 'observability', agentId: localId, section: 'observe', source: 'local',
   } });
   const runs = () => ui.nodes().find(node => node.props.ariaLabel === '本地运行功能');
-  assert.deepEqual(runs().props.items.map(item => item.label), ['观测', '测评']);
+  assert.deepEqual(runs().props.items.map(item => item.label), ['观测', '评测']);
   runs().props.onChange('evaluation');
   await ui.settle();
   assert.equal(ui.find('evaluation').props.agentId, localId);
