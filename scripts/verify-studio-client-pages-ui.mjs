@@ -21,7 +21,7 @@ export async function verifyStudioClientPages(page) {
     const name = `UI_REFACTOR_AGENT_${suffix}`;
     await page.getByText('智能体', { exact: true }).first().click();
     const agentTabs = page.getByRole('navigation', { name: '智能体页面', exact: true });
-    await agentTabs.getByRole('button', { name: '智能体管理', exact: true }).click();
+    await agentTabs.getByRole('button', { name: '我的智能体', exact: true }).click();
     phase = 'short-agent-directory-scroll';
     const search = page.getByRole('searchbox', { name: '搜索 Agent', exact: true });
     await search.fill(`NO_AGENT_${suffix}`);

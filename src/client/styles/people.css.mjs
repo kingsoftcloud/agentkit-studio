@@ -1,20 +1,35 @@
 export default String.raw`
 [data-studio-page="agents"]:has(.ak-personal, .ak-library, [data-agent-workspace-view="list"]) {
-  --studio-page-max-width: 1540px;
+  --studio-page-max-width: clamp(800px, 69cqi, 1160px);
   --studio-page-inline-padding: clamp(16px, 2.1vw, 32px);
 }
 .studio-agent-hub { container: ak-people / inline-size; }
 .studio-agent-hub:has([data-studio-agent-form]) > .ak-agent-hub-navigation { display: none; }
-.studio-agent-hub:not([data-people-view="mine"]) {
-  --dsw-alias-label-secondary: color-mix(in srgb, currentColor 64%, transparent);
-  --dsw-alias-button-primary-fill: var(--agent-heading);
-  --dsw-alias-label-primary-foreground: var(--agent-canvas);
+[data-studio-page="agents"] .studio-agent-hub > .ak-agent-hub-navigation {
+  --header-space: clamp(28px, 14vh - 56px, 84px);
+  padding-top: calc(var(--header-space) + var(--dsh-frame-top-clearance, 0px));
+  padding-bottom: 16px;
 }
-.ak-agent-hub-navigation {
-  position: sticky; top: 0; z-index: 4; display: flex; align-items: center; justify-content: space-between;
-  flex-wrap: wrap; gap: 18px; margin-bottom: 10px; padding-bottom: 16px; background: var(--agent-canvas);
+@container ak-people (width >= 660px) {
+  .studio-agent-hub:has(.ak-library) > .ak-agent-hub-navigation {
+    position: sticky; top: calc(12px - var(--header-space)); z-index: 4; background: var(--agent-canvas);
+  }
+  .ak-agent-hub-switch .ak-search { width: clamp(198px, 18vw, 284px); }
 }
+.ak-agent-hub-title, .ak-agent-hub-switch {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.ak-agent-hub-title { margin-bottom: 24px; }
+.ak-agent-hub-title h1 { margin: 0; font: inherit; font-size: 24px; line-height: 36px; font-weight: 600; color: var(--agent-heading); }
+.ak-agent-hub-switch .studio-tabs { flex: none; }
+.ak-agent-hub-switch .studio-tabs > button { min-width: 92px; }
 .ak-agent-hub-navigation .studio-page-actions { min-width: 0; flex-wrap: wrap; }
+.ak-personal-menu {
+  display: inline-flex; align-items: center; gap: 4px; cursor: pointer; padding: 6px 8px; border-radius: 6px;
+  background: transparent; border: 0; color: var(--agent-caption); font: inherit; font-size: 13px;
+}
+.ak-personal-menu .ak-agent-icon { filter: grayscale(1); }
+.ak-personal-menu:is(:hover,[aria-expanded="true"]) { color: var(--agent-heading); background: var(--agent-surface); }
 .ak-personal, .ak-people-tools { color: var(--agent-heading); font-size: 14px; }
 .ak-personal :is(.ak-starters,.ak-person-card,.ak-people-pager,.ak-personal-loading) button, .ak-people-tools button {
   appearance: none; font: inherit; cursor: pointer; border: 0; padding: 0; background: none; color: inherit;
@@ -96,14 +111,24 @@ export default String.raw`
 .ak-quick-footer { justify-content: space-between; }
 @container ak-people (width < 930px) {
   .ak-people-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container ak-people (width < 760px) {
   .ak-expert-starters { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .ak-personal .ak-expert-starters button { padding: 12px 16px; min-height: 74px; }
 }
 @container ak-people (width < 660px) {
   .ak-starters, .ak-people-cards { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .ak-personal .ak-starters button { min-height: 86px; padding: 16px; }
-  .ak-agent-hub-navigation { position: static; }
-  .ak-agent-hub-navigation .ak-library-switch { gap: 15px; flex-wrap: wrap; }
-  .ak-agent-hub-navigation .ak-library-switch button { font-size: 16px; }
+  .ak-agent-hub-title { margin-bottom: 16px; }
+  [data-studio-page="agents"] .studio-agent-hub > .ak-agent-hub-navigation {
+    --header-space: 20px; margin-bottom: 0 !important;
+  }
+  .ak-agent-hub-switch .studio-page-actions:not(:empty),
+  .ak-agent-hub-switch :is(.ak-library-tools,.ak-people-tools) { width: 100%; }
+  .ak-people-tools .ak-personal-search { flex: 1 1 156px; }
+}
+@container ak-people (width < 475px) {
+  .ak-people-tools .ak-personal-search { flex-basis: 100%; }
+  .ak-people-tools > button { flex: 1; justify-content: center; }
 }
 `;

@@ -17,7 +17,7 @@ export async function verifyDesktopTemplateId({ launch, evidence, version }) {
       const page = await app.firstWindow({ timeout: 120000 });
       const directory = page.getByRole('button', { name: '智能体', exact: true });
       await directory.click({ timeout: 120000 });
-      const mine = page.getByRole('navigation', { name: '智能体页面' }).getByRole('button', { name: /^(智能体管理|我的智能体)$/ });
+      const mine = page.getByRole('navigation', { name: '智能体页面' }).getByRole('button', { name: '我的智能体' });
       await mine.click();
       if (phase === 'created') {
         await page.getByRole('button', { name: '新建', exact: true }).click();

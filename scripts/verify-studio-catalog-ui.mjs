@@ -37,7 +37,6 @@ export async function verifyStudioCatalogUi(page) {
     if (name === '专家') await button('自定义创建', dialog).waitFor();
     if (name === '专家' || name === '专家团') {
       assert.doesNotMatch(await dialog.innerText(), /workb[ou]d{1,2}y/i);
-      await button('我的' + name, list).waitFor();
     }
     await close(dialog);
     if (name === '专家') {
@@ -47,8 +46,13 @@ export async function verifyStudioCatalogUi(page) {
     checks.push(name + '-detail-opens-and-closes');
   }
 
-  await button('专家', types).click();
-  await button('我的专家', page.getByLabel('专家模板', { exact: true })).click();
+  await button('智能体').click();
+  assert.equal(await button('我的智能体', agentNav).getAttribute('aria-current'), 'page');
+  assert.equal(await agentNav.getByRole('button', { name: /^我的专家/ }).count(), 0);
+  await button('智能体广场', agentNav).click();
+  await page.getByLabel('搜索专家和专家团', { exact: true }).waitFor();
+  await button('我的').click();
+  await page.getByRole('menuitem', { name: '我的专家', exact: true }).click();
   await button('新建专家').click();
   await page.getByLabel('使用模型', { exact: true }).waitFor();
   await button('返回我的专家').click();
@@ -58,19 +62,24 @@ export async function verifyStudioCatalogUi(page) {
   await button('新建专家').waitFor();
   checks.push('personal-experts-create-and-browse-in-place');
 
-  await button('我的专家团', agentNav).click();
+  await button('我的专家').click();
+  await page.getByRole('menuitem', { name: '我的专家团', exact: true }).click();
   await button('新建专家团').click();
   const editor = page.getByRole('dialog', { name: '新建专家团', exact: true });
   await editor.waitFor();
   await close(editor);
   checks.push('native-team-editor-opens-and-closes');
 
-  await button('智能体管理', agentNav).click();
+  await button('资源库').click();
+  await button('智能体').click();
+  await button('我的智能体', agentNav).waitFor();
+  assert.equal(await button('我的智能体', agentNav).getAttribute('aria-current'), 'page');
+  checks.push('agent-management-remains-default');
   await button('新建').click();
   await page.getByRole('menuitem', { name: '从专家模板创建', exact: true }).click();
   await page.getByLabel('专家模板', { exact: true }).waitFor();
   await page.getByLabel('搜索专家模板', { exact: true }).waitFor();
-  await button('返回智能体管理').click();
+  await button('返回我的智能体').click();
   await button('新建').waitFor();
   checks.push('agent-editor-links-to-expert-library');
   return { passed: true, checks };

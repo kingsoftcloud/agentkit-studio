@@ -46,7 +46,7 @@ export function createTemplateResourcePages(context) {
     return hostRemote.templateResources({ ...params, configurableOnly: true });
   }
 
-  function Shelf({ kind, action, overview, query, choose, changes, openMine }) {
+  function Shelf({ kind, action, overview, query, choose, changes }) {
     const [page, setPage] = useState(null);
     const [topic, setTopic] = useState('');
     const [error, setError] = useState('');
@@ -98,9 +98,7 @@ export function createTemplateResourcePages(context) {
       title, glyph(h, 'next', 15)) : labels[kind];
     return h('section', { className: 'ak-shelf', 'aria-label': labels[kind] + '模板' },
       h('h2', null, heading,
-        page?.total != null && (!overview || query) && h('span', { className: 'ak-size' }, page.total),
-        openMine && (kind === 'agent' || kind === 'team') && h('button', { type: 'button',
-          className: 'ak-to-mine', onClick: () => openMine(kind) }, '我的' + labels[kind], glyph(h, 'next', 14))),
+        page?.total != null && (!overview || query) && h('span', { className: 'ak-size' }, page.total)),
       !overview && page?.topics?.length > 0 && h('div', { className: 'ak-topics', 'aria-label': '按场景筛选' },
         ['', ...page.topics].map(value => h('button', { key: value, 'aria-pressed': value === topic,
           onClick: () => setTopic(value) }, value || '全部'))),
@@ -120,7 +118,7 @@ export function createTemplateResourcePages(context) {
   }
 
   function LibraryDiscovery({ initialKind = 'all', onManage, onTeamReady, dshModel, onNavigate,
-    scoped, recommendations, onDiscover, onReturn, onCustomize }) {
+    scoped, recommendations, onDiscover, onReturn, onCustomize, peopleOnly }) {
     const [kind, setKind] = useState(initialKind);
     const [input, setInput] = useState('');
     const [query, setQuery] = useState('');
@@ -132,7 +130,8 @@ export function createTemplateResourcePages(context) {
       mark(item, fields) { setChanges(old => ({ ...old, [item.digest]: { ...old[item.digest], ...fields } })); },
     });
     const overview = kind === 'all' || recommendations;
-    const openMine = scoped || recommendations ? undefined : type => onNavigate('agents', type === 'team' ? 'teams' : 'experts');
+    const categories = peopleOnly ? ['agent', 'team'] : kinds;
+    const searchLabel = scoped ? '搜索' + labels[kind] + '模板' : peopleOnly ? '搜索专家和专家团' : '搜索所有资源';
     function choose(next) {
       setKind(next);
       const frame = root.current?.closest('[data-studio-page-frame]');
@@ -150,24 +149,23 @@ export function createTemplateResourcePages(context) {
       !recommendations && h(HeaderAction, null, h('div', { className: 'ak-library-tools' },
         scoped && h('button', { className: 'ak-return', onClick: onReturn }, glyph(h, 'back'), '返回' + scoped),
         h('label', { className: 'ak-search' }, glyph(h, 'search', 17),
-          h('input', { type: 'search', placeholder: scoped ? '搜索' + labels[kind] + '模板' : '搜索全部资源',
-            'aria-label': scoped ? '搜索' + labels[kind] + '模板' : '搜索所有资源', value: input,
+          h('input', { type: 'search', placeholder: searchLabel, 'aria-label': searchLabel, value: input,
             onChange: event => { setInput(event.target.value); choose(scoped ? kind : 'all'); },
             onKeyDown: event => { if (event.key === 'Escape') setInput(''); } })),
-        !scoped && h('nav', { 'aria-label': '发现资源' },
-          ['all', ...kinds].map(key => h('button', { key, type: 'button', 'aria-pressed': kind === key,
+        !scoped && h('nav', { 'aria-label': peopleOnly ? '广场分类' : '发现资源' },
+          ['all', ...categories].map(key => h('button', { key, type: 'button', 'aria-pressed': kind === key,
             'data-variant': kind === key ? 'primary' : undefined,
             onClick: () => choose(key) }, key === 'all' ? query ? '全部' : '推荐' : labels[key]))))),
       created && h('div', { className: 'ak-created', role: 'status' },
         h('span', null, `已创建「${created.name}」`),
         h('button', { className: 'ak-quiet', onClick: () => {
           requestAgentDetail({ metadata: { ...created, local: true } }, context.window);
-          onNavigate('agents', scoped ? 'mine' : 'experts');
+          onNavigate('agents', 'mine');
         } }, '查看已创建的智能体'),
         h('button', { className: 'ak-round', 'aria-label': '关闭提示', onClick: () => setCreated(null) }, '×')),
       h('div', { className: 'ak-shelves', key: kind + ':' + query },
-        (kind === 'all' ? kinds : [kind]).map(type => h(Shelf, { key: type, kind: type, action, overview, query,
-          choose: recommendations ? onDiscover : choose, changes, openMine })),
+        (kind === 'all' ? categories : [kind]).map(type => h(Shelf, { key: type, kind: type, action, overview, query,
+          choose: recommendations ? onDiscover : choose, changes })),
         overview && h('div', { className: 'ak-no-results' }, query ? '没有找到匹配的资源' : '暂无可用资源',
           query && h('button', { onClick: () => setInput('') }, '清空搜索'))),
       action.detail && h(LibraryDetail, { key: action.detail.id, item: action.detail, action, onManage, dshModel }),

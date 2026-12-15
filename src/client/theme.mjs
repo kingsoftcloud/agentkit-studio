@@ -23,7 +23,7 @@ export const BRAND = {
 
 export const PANELS = [
   { id: 'studio-overview', page: 'overview', label: '总览', note: '工作区状态', glyph: '⌂' },
-  { id: 'studio-agents', page: 'agents', label: '智能体', note: '我的专家、专家团与智能体管理', glyph: '✦' },
+  { id: 'studio-agents', page: 'agents', label: '智能体', note: '我的智能体与智能体广场', glyph: '✦' },
   { id: 'studio-resources', page: 'resource-hub', label: '资源库', note: '管理本地和云端资源，发现可用模板', glyph: '◈' },
   { id: 'studio-schedules', page: 'schedules', label: '本地 Agent 计划', note: '已有本地计划', glyph: '◷' },
   { id: 'studio-operations', page: 'operations', label: '运行工具', note: '构建、部署与观测', glyph: '↗' },
