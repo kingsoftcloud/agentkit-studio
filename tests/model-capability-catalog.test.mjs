@@ -80,7 +80,7 @@ test('same-family minor versions match the family entry, distinct models do not'
   assert.equal(hit.providerId, 'deepseek');
   assert.equal(hit.context, 1048576);
   assert.deepEqual(hit.efforts, ['low', 'high', 'max']);
-  assert.equal(lookupModelCapabilities({ ...gateway, modelName: 'deepseek-v4.1-flash-1017' }).providerId, 'deepseek');
+  assert.equal(lookupModelCapabilities({ ...gateway, modelName: 'deepseek-v4.1-flash-1214' }).providerId, 'deepseek');
   // glm-4.5 and glm-4.6 are distinct models, each resolved exactly (not merged).
   assert.equal(lookupModelCapabilities({ ...gateway, modelName: 'glm-4.5' }).context, 131072);
   assert.equal(lookupModelCapabilities({ ...gateway, modelName: 'glm-4.6' }).context, 204800);

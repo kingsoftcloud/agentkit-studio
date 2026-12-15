@@ -5,7 +5,7 @@ import { auditTeamTemplateCatalog } from '../src/team-template-audit.mjs';
 const team = {
   kind: 'team', id: 'research-team', version: '1.0.0', name: '研究团',
   instructions: '由主理人拆解任务，成员协作后汇总结果。',
-  defaultModel: 'deepseek-v4.1-flash-1017',
+  defaultModel: 'deepseek-v4.1-flash-1214',
   roles: [
     { name: 'lead', label: '主理人', agentPreset: 'preset:lead', template: { id: 'lead', digest: 'sha256:lead' } },
     { name: 'reviewer', label: '审查员', template: { id: 'reviewer', digest: 'sha256:reviewer' } },

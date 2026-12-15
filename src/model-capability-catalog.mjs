@@ -27,7 +27,7 @@ const normalizeEndpoint = value => {
 };
 const normalizeId = id => String(id || '').trim().toLowerCase()
   .replace(/-latest$/, '')
-  // deepseek-v4.1-flash-1017 / gpt-4o-20240806 are build/dated variants of a
+  // deepseek-v4.1-flash-1214 / gpt-4o-20240806 are build/dated variants of a
   // catalogued model; drop a trailing 4–8 digit build or date suffix.
   .replace(/-\d{4,8}$/, '');
 
