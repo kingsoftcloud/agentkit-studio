@@ -27,6 +27,19 @@ export function createDeploymentPermissionCheck(perform, ErrorType, source) {
   };
 }
 
+function missingRole(iamError) {
+  if (iamError == null) return true;
+  const error = iamError.Error;
+  let code = error?.Code;
+  // The IAM SDK wraps non-200 responses as ServerNetworkError, preserving
+  // the upstream JSON body in Message. Never classify free-form error text.
+  if (code === 'ServerNetworkError' && typeof error.Message === 'string') {
+    try { code = JSON.parse(error.Message)?.Error?.Code; }
+    catch { return false; }
+  }
+  return code === 'RoleNoSuchEntity' || code === 'NoSuchEntity.Role';
+}
+
 export function deploymentRoleError(status, envelope, gatewayCode) {
   const failure = deploymentGatewayError(gatewayCode, status);
   if (failure === 'DEPLOYMENT_PERMISSION_DENIED') return 'DEPLOYMENT_IAM_ROLE_CHECK_DENIED';
@@ -38,8 +51,7 @@ export function deploymentRoleError(status, envelope, gatewayCode) {
   if (envelope.Code === 0 && data.HasPermission === true && !data.IamError) return null;
   // Server can also wrap upstream IAM failures in Code=403. Only a definitive
   // negative lookup should instruct the user to grant a missing role.
-  if (envelope.Code === 403 && data.HasPermission === false &&
-      (!data.IamError || data.IamError.Error?.Code === 'NoSuchEntity.Role')) return 'DEPLOYMENT_IAM_ROLE_MISSING';
+  if (envelope.Code === 403 && data.HasPermission === false && missingRole(data.IamError)) return 'DEPLOYMENT_IAM_ROLE_MISSING';
   return unknown;
 }
 

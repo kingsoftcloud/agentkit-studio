@@ -842,6 +842,7 @@ test('only the exact signed KOP deployment DryRun receipt authorizes the request
   let reply = () => Response.json({ Error: { Code: 'DryRunOperation' }, RequestId: 'read-only-check' }, { status: 412 });
   const data = { RoleName: 'KsyunAgentEngineDefaultRole', HasPermission: true };
   const role = (Code = 0, fields = {}) => Response.json({ Action: 'CheckIamRole', Code, Data: { ...data, ...fields } });
+  const wrapped = Message => role(403, { HasPermission: false, IamError: { Error: { Code: 'ServerNetworkError', Message } } });
   let readRole = () => role();
   let resolutions = 0;
   const client = createAgentEngineDeploymentClient({
@@ -883,6 +884,11 @@ test('only the exact signed KOP deployment DryRun receipt authorizes the request
   for (const [request, expected] of [
     [() => role(403, { HasPermission: false }), 'DEPLOYMENT_IAM_ROLE_MISSING'],
     [() => role(403, { HasPermission: false, IamError: { Error: { Code: 'NoSuchEntity.Role', Message: 'private' } } }), 'DEPLOYMENT_IAM_ROLE_MISSING'],
+    [() => role(403, { HasPermission: false, IamError: { Error: { Code: 'RoleNoSuchEntity' } } }), 'DEPLOYMENT_IAM_ROLE_MISSING'],
+    [() => wrapped(JSON.stringify({ RequestId: 'fixture', Error: { Code: 'RoleNoSuchEntity', Message: 'private' } })), 'DEPLOYMENT_IAM_ROLE_MISSING'],
+    [() => wrapped(JSON.stringify({ Error: { Code: 'ServiceUnavailable', Message: 'private RoleNoSuchEntity' } }))],
+    [() => wrapped('private RoleNoSuchEntity')],
+    [() => wrapped('{"Error":{"Code":"RoleNoSuchEntity"')],
     [() => Response.json({ Error: { Code: 'AccessDenied' } }, { status: 403 }), 'DEPLOYMENT_IAM_ROLE_CHECK_DENIED'],
     [() => Response.json({ Error: { Code: 'ExpiredToken' } }, { status: 403 }), 'CLOUD_CREDENTIALS_INVALID'],
     [() => role(403, { HasPermission: false, IamError: { Error: { Code: 'ServiceUnavailable' } } })],
