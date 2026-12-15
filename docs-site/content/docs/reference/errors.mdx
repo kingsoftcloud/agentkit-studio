@@ -29,13 +29,13 @@ description: "235 个错误码：Top 30 给「错误码 → 用户动作」，�
 
 | 错误码 | 源码 | 用户动作 |
 | --- | --- | --- |
-| `AGENT_NOT_FOUND` | `src/host/routes/agents.mjs:61` | 确认 Agent 是否已被删除，或在当前工作区重新创建 |
-| `INVALID_AGENT_ID` | `src/host/routes/agents.mjs:121` | 检查 `agentId` 是否为空或含非法字符 |
+| `AGENT_NOT_FOUND` | `src/host/routes/agents.mjs:62` | 确认 Agent 是否已被删除，或在当前工作区重新创建 |
+| `INVALID_AGENT_ID` | `src/host/routes/agents.mjs:124` | 检查 `agentId` 是否为空或含非法字符 |
 | `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:97` | 到设置里补该模型 profile 的 API Key |
 | `MODEL_NOT_FOUND` | `src/model-service.mjs:84` | 检查当前 Studio 的模型连接。跨端打开时使用原配置，或给智能体重新绑定可用模型后新建会话。自建端点请检查 `OPENAI_BASE_URL` 并刷新模型目录 |
 | `MODEL_URL_INVALID` | `src/model-service.mjs:41` | 端点必须是 `http(s)://` 绝对地址 |
 | `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:479` | 先配置云端凭证与控制面地址 |
-| `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:210` | 该执行模式被策略拒绝，改申请更低档 |
+| `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:214` | 该执行模式被策略拒绝，改申请更低档 |
 | `MCP_NOT_FOUND` | `src/mcp-probes.mjs:21` | 确认 MCP Server 仍在资源列表里 |
 | `MCP_CONFIGURATION_REQUIRED` | `src/template-resource-library.mjs:44` | 补齐 MCP 连接配置（命令或 URL） |
 | `SKILL_MANIFEST_MISSING` | `src/skill-files.mjs:35` | 检查 Skill 包是否含 `SKILL.md` |
@@ -71,20 +71,20 @@ description: "235 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `OTHER` | 19 | 未归入命名空间的独立错误码。 | `src/cloud-headers.mjs:30` |
 | `MODEL` | 13 | 模型目录、端点与凭证。 | `src/model-endpoint.mjs:26` |
 | `CODEX` | 11 | Codex App Server 与插件市场。 | `src/client/dsh/codex-tool.mjs:37` |
-| `NATIVE` | 11 | 原生引擎、A2A 与 Web 授权。 | `src/agent-preset-admission.mjs:337` |
+| `NATIVE` | 11 | 原生引擎、A2A 与 Web 授权。 | `src/agent-preset-admission.mjs:385` |
 | `SKILL` | 11 | Skill 下载、授权与运行。 | `src/host/routes/resources.mjs:37` |
 | `INVALID` | 9 | 入参校验。 | `src/agent-catalog.mjs:16` |
 | `MANAGED` | 9 | 托管运行时、资源与输入冲突。 | `src/host/bootstrap.mjs:172` |
 | `RUNTIME` | 8 | 运行时路由与传输。 | `src/cloud-runtime-fetch.mjs:6` |
 | `MCP` | 7 | MCP Server 绑定与配置。 | `src/host/services/resource-tools.mjs:21` |
-| `AGENT` | 6 | Agent 目录与修订版本解析。 | `src/host/routes/agents.mjs:18` |
+| `AGENT` | 6 | Agent 目录与修订版本解析。 | `src/host/routes/agents.mjs:19` |
 | `DEPLOYMENT` | 5 | 部署中断与恢复。 | `src/deployment-rollouts.mjs:315` |
 | `HOST` | 5 | Host 连接与工具调用。 | `src/host/services/host-esm-import.mjs:30` |
 | `SESSION` | 5 | 会话标识与导出。 | `src/host/routes/sessions.mjs:19` |
 | `TEMPLATE` | 5 | 专家模板服务。 | `src/public-template-catalog.mjs:22` |
 | `AUTOMATION` | 4 | 自动化运行与投递。 | `src/native-automation-runner.mjs:21` |
 | `CHANNEL` | 4 | 渠道连接与轮次。 | `src/channel-connector.mjs:8` |
-| `DSH` | 4 | DSH 基座与插件索引。 | `src/agent-preset-admission.mjs:345` |
+| `DSH` | 4 | DSH 基座与插件索引。 | `src/agent-preset-admission.mjs:393` |
 | `RESOURCE` | 4 | 资源目录与适配器。 | `src/host/services/optional-resource.mjs:10` |
 | `RESPONSES` | 4 | Responses 协议投影。 | `src/frozen-build-runtime.mjs:104` |
 | `STAR` | 4 | 本机 StarOrigin Harness 的安装、版本与工作区绑定。 | `src/host/routes/http.mjs:114` |
@@ -93,7 +93,7 @@ description: "235 个错误码：Top 30 给「错误码 → 用户动作」，�
 | `BUILTIN` | 3 | 内置 Skill 清单。 | `src/builtin-skills.mjs:44` |
 | `MEMORY` | 3 | 记忆库写入结果。 | `src/memory-identity.mjs:53` |
 | `UPSTREAM` | 3 | 上游流式传输。 | `src/model-proxy-handler.mjs:237` |
-| `BUILD` | 2 | 构建与冻结运行时。 | `src/agent-preset-admission.mjs:327` |
+| `BUILD` | 2 | 构建与冻结运行时。 | `src/agent-preset-admission.mjs:375` |
 | `CREDENTIAL` | 2 | 凭证引用与取值。 | `src/host/routes/credentials.mjs:6` |
 | `EVALUATION` | 2 | 评测目标与执行。 | `src/host/routes/evaluations.mjs:8` |
 | `REQUEST` | 2 | 请求体与取消。 | `src/model-proxy-handler.mjs:77` |

@@ -35,18 +35,13 @@ Source: `package.json:2-3`, `studio.plugin.json:2-6`, `src/desktop-release-chann
 
 | Channel | Kind | Accepts prerelease | Notes |
 | --- | --- | --- | --- |
-| `nightly` | Native | ✅ | **Product default** |
-| `develop` | Native | ✅ | Selectable directly, requires its own publication |
-| `stable` | Native | ✅ | Accepts prereleases |
-| `latest` | Legacy | ❌ | Historical stable-only feed; three-segment releases only |
-| `preview` | Compatibility mirror | ✅ | Historical nightly lane, mirrored on every publication |
+| `stable` | Native | ✅ | Default for regular installations |
+| `develop` | Native | ✅ | Opt-in development builds |
+| `nightly` | Native | ✅ | Stable releases for older clients |
+| `preview` | Compatibility mirror | ✅ | Stable releases for older clients |
+| `latest` | Legacy | ❌ | Three-segment releases only |
 
-Source: `src/desktop-release-channels.mjs:15-52`.
-
-**Why is `nightly` the default?** Studio desktop builds inherit the prerelease suffix of the pinned DSH version. Routine builds publish to `nightly` by default, so new installations check that channel for updates.
-The native `nightly`, `develop` and `stable` channels all accept prereleases. A valid saved selection takes priority over the packaged channel.
-Legacy `latest` accepts only three-segment stable versions, while `preview` mirrors every publication for historical nightly clients.
-Source: `src/desktop-release-channels.mjs:46-52,101-115`.
+A saved preference takes priority over the installer default. Development builds ship separately. When the development feed is missing or outdated, it also receives the stable release. Studio prevents automatic downgrades.
 
 ## What a release must clear
 

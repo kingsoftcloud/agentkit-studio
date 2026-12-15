@@ -102,7 +102,7 @@ node -p "require('./studio.plugin.json').version"
 | 桌面版本 | `<dsh-version>.<YYYYMMDD>.<ordinal>` | 每天可分多次构建 |
 
 **桌面版本继承 DSH 版本**，当前基线的预发布后缀会保留在桌面版本号中。原生 `nightly`、`develop` 和 `stable` 均接受预发布版本。
-`nightly` 仍是默认通道。历史 `latest` 只接受三段式正式版本，`preview` 继续作为兼容镜像。
+`stable` 是默认通道。开发版使用 `develop`，旧版 `nightly` 和 `preview` 安装继续接收正式更新。历史 `latest` 只接受三段式正式版本。
 见[桌面更新通道](./desktop-update-channels.mdx)。
 
 ## 兼容性排查顺序

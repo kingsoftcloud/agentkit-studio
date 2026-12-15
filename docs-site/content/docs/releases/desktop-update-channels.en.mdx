@@ -1,41 +1,29 @@
 ---
 title: Desktop update channels
-description: How the three native update channels and two historical feeds work, and how Studio retains the installed channel preference.
+description: Choose Stable or Development and see how Studio handles saved preferences and older installations.
 ---
 
-Studio installers carry the update origin and default channel. A fresh or upgraded 0.3.0-rc.2 install uses its installer channel until the user makes a choice in Desktop settings. Regular releases use `nightly`. An explicit choice survives restart and upgrade. Historical clients follow the feed rules of their installed version.
+Choose **Stable** or **Development** in **Settings → General → Update channel**. Regular installers default to Stable and development installers default to Development. A saved preference takes priority after a restart or an upgrade.
 
-In **Settings → General → Update channel**, you can select Stable (`stable`) or Development (`develop`) directly. To select Nightly (`nightly`) for the first time, click **Current version** five times and confirm the warning. This confirmation saves your selection even when the installer already defaults to `nightly`. Switching to another channel preserves the unlock.
+When you return to Stable, Studio waits for a higher stable build number. It keeps the current installation and session history. A locked `nightly` preference resolves to `stable`. Older installations that still request `nightly` or `preview` receive stable releases through the compatibility feeds.
 
-A saved `nightly` preference without a valid unlock resolves to `stable`. Migration of unversioned settings also resets a saved `nightly` selection to `stable`. If the file contains no channel selection, Studio follows the installer default.
+## Update and compatibility channels
 
-## Channels (5)
+| Channel | Purpose | Accepts prerelease versions |
+| --- | --- | --- |
+| `stable` | Default channel for qualified releases | Yes |
+| `develop` | Early access to new features that may be unstable | Yes |
+| `nightly` | Supports early Studio installers. The host requires an unlock for manual selection. | Yes |
+| `preview` | Supports older installers | Yes |
+| `latest` | Legacy feed for three-segment release versions | No |
 
-| Channel | Kind | Accepts prerelease | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `nightly` | Native | ✅ | **Yes** | Product default lane |
-| `stable` | Native | ✅ | — | Public stable channel |
-| `develop` | Native | ✅ | — | Public development channel with its own release feed |
-| `latest` | Legacy | ❌ | — | Historical stable-only feed; three-segment releases only |
-| `preview` | Compatibility mirror | ✅ | — | Historical nightly lane, mirrored on every publication |
+### How the two channels work
 
-Source: `src/desktop-release-channels.mjs:15-52`.
+- A stable release updates `stable`, `nightly`, and `preview`. Development users receive the same release when their feed is missing or older.
+- A development release updates only `develop`. Public downloads under `studio/latest/` stay on Stable. Use distinct, increasing desktop build numbers across both channels.
+- Desktop versions inherit the prerelease suffix of the DSH baseline. Stable and Development both accept it. The legacy `latest` feed requires three-segment release versions.
 
-### Why nightly is the default
-
-| Fact | Consequence |
-| --- | --- |
-| The pinned DSH version is a prerelease | The desktop version `<dsh-version>.<YYYYMMDD>.<ordinal>` inherits it |
-| Every current Studio build is therefore a prerelease | All three native channels accept it and legacy `latest` rejects it |
-| Regular publications and installations default to `nightly` | Historical `preview` clients can use the mirror and new installs keep receiving `nightly` updates |
-
-Source: `src/desktop-release-channels.mjs:46-52,101-115`.
-
-<Callout type="error" title="A prerelease feed on latest breaks updates for every client">
-  The DSH update coordinator throws on a prerelease version in the `latest` lane, and the client cannot even
-  run an update check. Packaging therefore refuses up front: `assertChannelSupportsVersion` fails while the plan is built.
-  Source: `src/desktop-release-channels.mjs:108-124`.
-</Callout>
+The policies are in `src/desktop-release-channels.mjs` and `src/desktop-release-feed.mjs`.
 
 ## Feed targets (2)
 
@@ -74,11 +62,11 @@ Layout and binary location are validated **separately**: a `legacy` feed legitim
 | `mac-arm64` | `studio/feeds/mac-arm64/{nightly,stable,develop}-mac.yml` | `dsh-desk/feeds/mac-arm64/{latest,preview}-mac.yml` |
 | `win-x64` | `studio/feeds/win-x64/{nightly,stable,develop}.yml` | `dsh-desk/feeds/win-x64/{latest,preview}.yml` |
 
-A native release updates only the selected feed and the historical `preview` mirror. Publishing to `nightly` leaves the `develop` feed unchanged. Check that a feed has been published for the target platform before switching. All native channels prevent automatic downgrades.
-
-Source: `src/desktop-release-feed.mjs:71-76`.
+Check the macOS and Windows feeds before publishing. For a confirmed missing feed, pass `--expected-previous-version absent` to the local publisher. For later releases, pass the current version on the selected channel. The public download alias refreshes once both stable feeds are available.
 
 ## Artifact paths
+
+The table shows stable macOS paths. Development DMGs, ZIPs, EXEs and blockmaps live under `studio/<version>/develop/`. Development release records use the `develop-` filename prefix.
 
 macOS publication layout:
 
@@ -100,20 +88,13 @@ Source: `src/desktop-release-metadata.mjs:16-32`.
 
 ## Compatibility mirroring
 
-After every successful publication, the same feed **bytes** are copied onto the compatibility lane:
+Stable publication copies the verified feed bytes to `nightly` and `preview`. These mirrors share the signed installer, download URL and digest so older clients can update directly. The report includes the target object, version, digest and result.
 
-| Property | Value |
+| Result | Meaning |
 | --- | --- |
-| Compatibility lane | `preview` (`COMPATIBILITY_RELEASE_CHANNELS`) |
-| Copy method | Byte-for-byte; no re-signing, no binary re-upload |
-| Idempotency | Records `unchanged` when already identical; no duplicate upload |
-| Purpose | Historical installs jump **straight** to the newest release instead of first hopping to whatever version the lane froze at |
-
-Source: `src/desktop-release-feed.mjs:82-220`, `src/desktop-release-channels.mjs:35-46`.
-
-Mirror evidence is recorded in the publication report with fixed fields: `version`, `sourceChannel`,
-`targetChannel`, `targetLayout`, `objectKey`, `feedUrl`, `feedBytes`, `feedSha512`, `status`.
-`status` is either `updated` or `unchanged`. Source: `src/desktop-release-feed.mjs:82-101`.
+| `updated` | Published and verified the target |
+| `unchanged` | Identical bytes, upload skipped |
+| `retained` | Kept a distinct development build with an equal or higher version |
 
 ## Release flow
 
@@ -130,14 +111,14 @@ node scripts/desktop-release.mjs publish  # 3. immutable assets first, then adva
 | 2 | Package | Artifacts land in `.artifacts/` |
 | 3 | Upload DMG / ZIP / blockmap | **URLs are immutable**, so re-uploading is harmless |
 | 4 | Advance the feed | The feed is the only mutable object — an absolute URL to an immutable binary plus the digest `electron-updater` checks; reversing hands clients a 404 |
-| 5 | Mirror the compatibility lane | The publisher writes the same feed bytes onto `preview` automatically |
+| 5 | Check the feeds | Verify stable and compatibility feeds for stable releases, or the development feed alone for development releases |
 
 ## Configuration
 
 | Setting | Location | Current value |
 | --- | --- | --- |
 | Default environment | `product.json#desktop.updates.environment` | `production` |
-| Default publication and installer channel | `product.json#desktop.updates.channel` | `nightly` |
+| Default publication and installer channel | `product.json#desktop.updates.channel` | `stable` |
 | Update origin | `product.json#desktop.updates.origin` | Injected by the build (never documented) |
 | Allowed environments | `scripts/product-config.mjs:47` | `production` / `test` |
 
@@ -146,7 +127,7 @@ node scripts/desktop-release.mjs publish  # 3. immutable assets first, then adva
 | Error | Cause | Fix |
 | --- | --- | --- |
 | `channel is required` | Empty channel | Pass `--channel` or keep the product default |
-| `channel must be one of …` | Unknown release channel | Use `nightly`, `stable` or `develop` for new packages. Historical feeds also support `latest` and `preview` |
+| `channel must be one of …` | Unknown release channel | Use `stable` or `develop` for new packages. Historical feeds also support `latest` and `preview` |
 | `latest channel requires a stable three-segment version` | Prerelease on the legacy `latest` lane | Choose an appropriate native channel |
 | `feed layout must be one of …` | Layout is neither `studio` nor `legacy` | Check `--compat-layouts` |
 | `feed target must be one of …` | Target is neither `mac-arm64` nor `win-x64` | Check `--target` |
