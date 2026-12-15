@@ -107,7 +107,9 @@ export function createAgentPublication({ ui, hostRemote }) {
         onStarted(operation.id);
       } catch (reason) {
         setError(reason?.message || '发布提交结果待核对，请查看发布记录');
-        if (['DEPLOYMENT_PERMISSION_DENIED', 'DEPLOYMENT_PERMISSION_UNVERIFIED', 'CLOUD_CREDENTIALS_INVALID', 'CLOUD_CREDENTIALS_MISSING', 'CLOUD_SUBACCOUNT_REQUIRED', 'CLOUD_IDENTITY_UNVERIFIED'].includes(reason?.code)) {
+        if (['DEPLOYMENT_PERMISSION_DENIED', 'DEPLOYMENT_PERMISSION_UNVERIFIED',
+          'DEPLOYMENT_IAM_ROLE_MISSING', 'DEPLOYMENT_IAM_ROLE_CHECK_DENIED', 'DEPLOYMENT_IAM_ROLE_UNVERIFIED',
+          'CLOUD_CREDENTIALS_INVALID', 'CLOUD_CREDENTIALS_MISSING', 'CLOUD_SUBACCOUNT_REQUIRED', 'CLOUD_IDENTITY_UNVERIFIED'].includes(reason?.code)) {
           setResult({ target, revision, retry, error: reason.message });
           setAcknowledged(false);
           requestId.current = null;

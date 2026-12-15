@@ -44,11 +44,11 @@ test('first-use Kingsoft setup discovers with the typed key, respects an existin
   assert.equal(value.models[0].reasoningEfforts, false);
   assert.equal(value.models[0].defaultReasoningEffort, undefined);
   assert.deepEqual([...stored.keys()], [base.providers[KSYUN_DEFAULT_ROUTE].apiKeyEnv]);
-  models = [{ id: 'deepseek-v4.1-flash', name: 'Flash' }, { id: DEFAULT_KSYUN_MODEL, name: 'Flash 1017' }];
+  models = [{ id: 'deepseek-v4.1-flash-1017', name: 'Flash 1017' }, { id: 'deepseek-v4.1-flash-1214', name: 'Flash 1214' }];
   docs[1].user = {};
   await bridge.connectKingsoftPreset('test-catalog-key');
   const [selected] = writes.at(-2)[1][0].value.models;
-  assert.equal(selected.id, DEFAULT_KSYUN_MODEL);
+  assert.equal(selected.id, 'deepseek-v4.1-flash-1214');
   const catalog = lookupModelCapabilities({ baseUrl: base.providers[KSYUN_DEFAULT_ROUTE].baseURL, modelName: selected.id });
   assert.deepEqual(Object.keys(selected.reasoningEfforts), catalog.efforts);
   assert.equal(selected.defaultReasoningEffort, 'high');
@@ -131,8 +131,9 @@ test('the Kingsoft preset can be connected with just its own key and preserves e
   const [single] = storedModelProfiles({});
   assert.equal(dshModelRoute(single), KSYUN_DEFAULT_ROUTE);
   const preset = base.providers[KSYUN_DEFAULT_ROUTE];
-  assert.equal(DEFAULT_KSYUN_MODEL, 'deepseek-v4.1-flash-1017');
+  assert.equal(DEFAULT_KSYUN_MODEL, 'deepseek-v4.1-flash-1214');
   assert.equal(preset.models[0].id, DEFAULT_KSYUN_MODEL);
+  assert.equal(preset.models[0].name, 'DeepSeek V4.1 Flash 1214');
   assert.equal(preset.displayName, '金山云模型服务');
   assert.equal(preset.baseURL, 'https://kspmas.ksyun.com/v1');
   assert.equal(preset.apiKeyEnv, 'AGENTKIT_KSYUN_MODEL_API_KEY');
@@ -174,6 +175,23 @@ test('the Kingsoft preset can be connected with just its own key and preserves e
   assert.equal((await service.profile(profile.id)).modelName, DEFAULT_KSYUN_MODEL);
   vault.clear();
   assert.equal((await configuration.describe()).modelConfigured, false);
+});
+
+test('an upgraded Agent bound to default keeps the saved Kingsoft model on its original route', async () => {
+  const saved = 'deepseek-v4.1-flash-1017';
+  const docs = namespaces({ [KSYUN_DEFAULT_ROUTE]: { ...original, baseURL: 'https://kspmas.ksyun.com/v1',
+    models: [{ id: saved }] } });
+  docs[1].value = { provider: KSYUN_DEFAULT_ROUTE, model: saved };
+  const configuration = useNativeModelConfiguration({ resolve: async () => ({ values: {} }) },
+    { settings: () => ({ describe: () => docs }), credentials: { describe: async () => ({ configured: true }) } });
+  const service = createModelService({ configuration, credentials: { resolve: async () => ({ value: 'local-test-key' }) },
+    fetchImpl: async () => { throw new Error('a saved default should resolve offline'); } });
+  assert.equal((await service.profile('default')).modelName, saved);
+  docs[0].user.providers[KSYUN_DEFAULT_ROUTE].models.unshift({ id: DEFAULT_KSYUN_MODEL });
+  assert.equal((await service.profile('default')).modelName, saved);
+  docs[1].value.model = DEFAULT_KSYUN_MODEL;
+  assert.equal((await service.profile('default')).modelName, DEFAULT_KSYUN_MODEL);
+  assert.equal((await service.profile(saved)).modelName, saved);
 });
 
 test('an explicitly configured built-in provider can use its native catalog', async () => {

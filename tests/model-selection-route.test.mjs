@@ -24,7 +24,7 @@ test('team runtime identities select a model without archiving a synthetic local
 
 test('unbound Team roles use the configured default model route', async () => {
   const settings = { modelProfiles: [
-    { id: 'default', modelName: 'deepseek-v4.1-flash-1017', connectionId: 'default', default: true },
+    { id: 'default', modelName: 'deepseek-v4.1-flash-1214', connectionId: 'default', default: true },
     { id: 'other', modelName: 'other-model', connectionId: 'other' },
   ] };
   const models = { settings: async () => settings };
@@ -32,7 +32,7 @@ test('unbound Team roles use the configured default model route', async () => {
   assert.deepEqual(await select({
     metadata: { id: 'team-role-0123456789abcdef01234567', local: true },
     spec: { runtime: { type: 'dsh-native' }, bindings: {} },
-  }), { provider: 'agentkit-studio-default', model: 'deepseek-v4.1-flash-1017' });
+  }), { provider: 'agentkit-studio-default', model: 'deepseek-v4.1-flash-1214' });
 });
 
 test('API-created ManagedRuntime without a model does not emit an invalid Session selection', async () => {

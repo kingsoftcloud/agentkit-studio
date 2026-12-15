@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateTeamRoleSpec, validateTeamTemplate } from '../src/team-template-contract.mjs';
+import { TEAM_DEFAULT_MODEL, validateTeamRoleSpec, validateTeamTemplate } from '../src/team-template-contract.mjs';
 
 const valid = {
   kind: 'team', id: 'research-team', version: '1.0.0', name: '研究团',
@@ -31,13 +31,13 @@ test('Team template role names use the DSH 32-character limit with an explicit l
 test('Team templates preserve role preset and default model metadata', () => {
   const result = validateTeamTemplate({
     ...valid,
-    defaultModel: 'deepseek-v4.1-flash-1017',
+    defaultModel: TEAM_DEFAULT_MODEL,
     roles: [
       { ...valid.roles[0], agentPreset: 'preset:lead' },
       { ...valid.roles[1], agentPresetId: 'preset:reviewer', model: 'deepseek-v4.1-flash-1017' },
     ],
   });
-  assert.equal(result.defaultModel, 'deepseek-v4.1-flash-1017');
+  assert.equal(result.defaultModel, 'deepseek-v4.1-flash-1214');
   assert.equal(result.roles[0].agentPreset, 'preset:lead');
   assert.equal(result.roles[1].agentPreset, 'preset:reviewer');
   assert.equal(result.roles[1].model, 'deepseek-v4.1-flash-1017');

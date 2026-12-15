@@ -61,7 +61,7 @@ export function createHostRouteFixture(mode = 'success') {
     templateAuthoring: { create: payload => { const {templateSource, ...ordinary} = payload; return agentStore.create(ordinary); } },
     agentStorePromise: Promise.resolve(agentStore), agentCatalogPromise: Promise.resolve({ list: method('agentCatalog.list', { items: [agent], total: 1 }) }),
     deploymentClientPromise: Promise.resolve({ checkDeploymentPermission: async () => ({}) }),
-    serverClientPromise: Promise.resolve(serverClient), configurationPromise: Promise.resolve({}), credentialsService,
+    serverClientPromise: Promise.resolve(serverClient), configurationPromise: Promise.resolve({ resolve: async () => ({ values: {} }) }), credentialsService,
     models, syncModelCredential: models.sync, describeGlobalModelCredential: method('credentials.status', { configured: true }),
     listCodexAgentModels: method('models.codex', { items: [] }), codexModels: {},
     skillDiscoveryPromise: Promise.resolve(skillDiscovery), localMcpStorePromise: Promise.resolve(localMcpStore),

@@ -15,17 +15,15 @@
  * A caller therefore cannot rely on the platform default: it has to name the
  * model it wants in both places. Everything here is derived from the single
  * value returned by `managedRuntimeModelConfig`, so the two copies cannot
- * drift apart. `deepseek-v4.1-flash` and `deepseek-v4.1-flash-1017` are two
- * different models and stay distinct — this module never maps one onto the
- * other.
+ * drift apart. Explicit model IDs, including earlier dated versions, stay
+ * unchanged.
  */
+import { DEFAULT_KSYUN_MODEL } from './model-route.mjs';
 
 const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}$/u;
 
-/** Studio's default cloud model for a managed runtime. The desktop model route
- * keeps its own default (`client/dsh/model-bridge.mjs`): that one is a per-user
- * local setting, this one is what the account's cloud Agent runs on. */
-export const DEFAULT_CLOUD_MODEL = 'deepseek-v4.1-flash-1017';
+/** A new cloud Agent uses the product default independently of the user's local selection. */
+export const DEFAULT_CLOUD_MODEL = DEFAULT_KSYUN_MODEL;
 
 /**
  * The `ModelConfig` fragment that has to accompany a managed-runtime create.

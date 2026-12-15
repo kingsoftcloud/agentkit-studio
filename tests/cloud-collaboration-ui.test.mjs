@@ -50,6 +50,38 @@ function mount(create, hostRemote, props, options = {}) {
   };
 }
 
+test('IAM revocation after preview blocks publication until another check and acknowledgement', async () => {
+  let read = 0, writes = 0;
+  const denial = '当前账号缺少云端部署所需的 IAM 角色 KsyunAgentEngineDefaultRole。';
+  const view = mount(options => createAgentPublication(options).PublishConfirm, {
+    async preparePublication(request) {
+      if (++read === 2) throw Error(denial);
+      return { ...request, previewId: String(read), resources: {} };
+    },
+    async publishAgent() {
+      writes++;
+      throw Object.assign(Error(denial), { code: 'DEPLOYMENT_IAM_ROLE_MISSING' });
+    },
+  }, { agentId: 'ar-local-0123456789abcdef', agentName: '助手', revision: 1, targets: [], initialTarget: null });
+  await view.settle();
+  view.elements().find(node => node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
+  await view.settle();
+  await view.button('确认发布').props.onClick();
+  await view.settle();
+  assert.ok(view.contains(denial));
+  assert.equal(view.button('确认发布').props.disabled, true);
+  view.button('重新检查').props.onClick();
+  await view.settle();
+  await view.settle();
+  assert.ok(view.contains(denial));
+  assert.equal(view.button('确认发布').props.disabled, true);
+  view.button('重新检查').props.onClick();
+  await view.settle();
+  assert.equal(view.elements().find(node => node.props.type === 'checkbox').props.checked, false);
+  assert.equal(view.button('确认发布').props.disabled, true);
+  assert.equal(writes, 1);
+});
+
 test('an imported draft displays the original target and requires a fresh matching preview before update', async () => {
   const sourceCloudAgentId = 'ar-remote-1', agentId = 'ar-local-0123456789abcdef';
   const input = { agentId, revision: 2, deploymentId: null, sourceCloudAgentId };

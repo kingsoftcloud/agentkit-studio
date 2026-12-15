@@ -75,11 +75,13 @@ export function createModelService({ configuration, storedConfiguration = config
     // Native ids identify a route and model together. A Web-only binding
     // must not turn into a model name on the Desktop's default connection.
     const nativeId = isNativeModelProfileId(effectiveId);
-    const selected = profiles.find(item => item.id === effectiveId && item.enabled !== false)
-      || (!nativeId && profiles.find(item => item.modelName === effectiveId && item.enabled !== false))
-      || (effectiveId === 'default' && !profiles.some(item => item.id === 'default')
-        ? profiles.find(item => item.enabled !== false && item.dshProvider === KSYUN_DEFAULT_ROUTE && item.modelName === DEFAULT_KSYUN_MODEL)
-        : undefined);
+    let selected = profiles.find(item => item.id === effectiveId && item.enabled !== false)
+      || (!nativeId && profiles.find(item => item.modelName === effectiveId && item.enabled !== false));
+    if (!selected && effectiveId === 'default' && !profiles.some(item => item.id === 'default')) {
+      // Native setup stores a generated id. Keep its saved selection when the bundled preset changes.
+      const kingsoft = profiles.filter(item => item.enabled !== false && item.dshProvider === KSYUN_DEFAULT_ROUTE);
+      selected = kingsoft.find(item => item.default) || kingsoft.find(item => item.modelName === DEFAULT_KSYUN_MODEL);
+    }
     if (!selected) {
       if (nativeId) throw Object.assign(new Error('当前 Studio 找不到绑定的模型连接。请使用原配置打开会话，或在智能体设置中重新绑定可用模型后新建会话。'), { code: 'MODEL_NOT_FOUND', status: 404 });
       const missing = () => Object.assign(new Error('模型配置不存在、已停用或不在网关目录中'), { code: 'MODEL_NOT_FOUND', status: 404 });
