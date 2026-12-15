@@ -111,8 +111,9 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         dshModel, onNavigate, onCustomize,
         created, visible: view === 'list', submittedPublications,
         onOpen: open,
-        onEdit: agent => { setSelectedAgent(agent); edit(agentIdOf(agent)); },
+        onEdit: agent => { setSelectedAgent(Directory === AgentsPage ? agent : null); edit(agentIdOf(agent)); },
         onDelete: deleteFromList, onRename: renameDraft,
+        onDeleteExpert: id => deleteAgent(hostRemote.deleteLocalAgent, id),
         onPublish: agent => open(agent, true),
         onSmartCreate: () => dispatch('agentkit-studio:open-authoring'),
         onManualCreate: () => { setCreated(null); setView('create'); },
@@ -137,6 +138,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       }) : null,
       view === 'edit' ? h(AgentEditPage, {
         key: editingAgent, agentId: editingAgent, layout: 'workbench',
+        personalExpert: Directory !== AgentsPage && !selectedAgent,
         onBack: returnToAgent,
         onSaved: savedDraft,
         oneClickPublication,

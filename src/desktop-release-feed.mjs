@@ -11,6 +11,7 @@
  * public verification.
  */
 import YAML from 'yaml';
+import { compare } from 'semver';
 import { createHash } from 'node:crypto';
 import {
   assertChannelSupportsVersion,
@@ -87,9 +88,9 @@ export function compatMirrorEvidence({ mirror, feedUrl, bytes, status = 'unchang
   const url = requireString(feedUrl, 'compatibility mirror feed URL');
   const payload = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes ?? []);
   if (!payload.length) throw new Error('compatibility mirror evidence needs the mirrored feed bytes');
-  if (!['updated', 'unchanged'].includes(status)) throw new Error('compatibility mirror status must be updated or unchanged');
+  if (!['updated', 'unchanged', 'retained'].includes(status)) throw new Error('invalid compatibility mirror status');
   return {
-    version: mirror.version,
+    version: status === 'retained' ? YAML.parse(payload.toString()).version : mirror.version,
     sourceChannel: mirror.sourceChannel,
     targetChannel: mirror.targetChannel,
     targetLayout: mirror.targetLayout,
@@ -158,14 +159,18 @@ function channelList(channels, label) {
  *
  * @returns {{ version: string, sourceChannel: string, target: string, mirrors: Array<{ version: string, sourceChannel: string, targetChannel: string, targetLayout: string, objectKey: string, contentType: string }> }}
  */
-export function compatMirrorPlan({ version, sourceChannel, target = 'mac-arm64',
-  channels = COMPATIBILITY_RELEASE_CHANNELS, layouts = FEED_LAYOUTS } = {}) {
+export function compatMirrorPlan({ version, sourceChannel, target = 'mac-arm64', channels, layouts = FEED_LAYOUTS } = {}) {
   const selectedVersion = requireString(version, 'feed version');
   const source = assertReleaseChannel(sourceChannel, 'source channel');
   assertChannelSupportsVersion(source, selectedVersion, 'source feed version');
   const selectedTarget = assertFeedTarget(target);
-  const selectedChannels = channelList(channels, 'compatibility channels')
+  // Stable also fills an empty/older development feed. A development release
+  // must never reach people who have not opted in, including older clients.
+  const defaults = source === 'stable' ? ['develop', ...COMPATIBILITY_RELEASE_CHANNELS]
+    : source === 'develop' ? [] : ['preview'];
+  const selectedChannels = (channels === undefined ? defaults : channelList(channels, 'compatibility channels'))
     .filter(channel => channel !== source);
+  if (source === 'develop' && selectedChannels.length) throw new Error('develop cannot be mirrored onto other channels');
   const selectedLayouts = Array.isArray(layouts) && layouts.length > 0
     ? [...new Set(layouts.map(layout => assertFeedLayout(layout)))]
     : (() => { throw new Error('compatibility layouts must be a non-empty feed layout list'); })();
@@ -220,4 +225,15 @@ export function compatMirrorUploads(plan, { origins = [] } = {}) {
 export function compatMirrorIsCurrent(current, desired) {
   if (current === undefined || current === null || desired === undefined || desired === null) return false;
   return Buffer.from(current).equals(Buffer.from(desired));
+}
+
+/** Keep the newer development release, including a distinct build with the
+ * same version. Never replace its feed based on a lexical version comparison. */
+export function compatMirrorStatus(mirror, current, desired) {
+  if (compatMirrorIsCurrent(current, desired)) return 'unchanged';
+  if (current != null && mirror.targetChannel === 'develop') {
+    const existing = YAML.parse(Buffer.from(current).toString('utf8'));
+    if (compare(existing?.version, mirror.version) >= 0) return 'retained';
+  }
+  return 'updated';
 }

@@ -107,8 +107,35 @@ for (const suffix of ['exe', 'exe.blockmap']) test(`versioned Windows ${suffix} 
     objectKey: key, path, contentType: 'application/octet-stream', fetchImpl: async () => new Response('different signed artifact') }), /immutable release binary/);
 });
 
+test('both desktop platforms can upload immutable development builds and independent release metadata', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-ks3-develop-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const path = join(directory, 'build'); await writeFile(path, 'signed artifact');
+  for (const objectKey of [
+    'studio/1.2.3/develop/AgentKit-Studio-win-x64.exe',
+    'studio/1.2.3/develop/AgentKit-Studio-win-x64.exe.blockmap',
+    'studio/1.2.3/develop/AgentKit-Studio-mac-arm64.dmg',
+    'studio/1.2.3/develop/AgentKit-Studio-mac-arm64.zip',
+    'studio/1.2.3/develop/AgentKit-Studio-mac-arm64.zip.blockmap',
+    'studio/1.2.3/develop/full/AgentKit-Studio-mac-arm64.zip',
+    'studio/feeds/win-x64/develop-win-x64-release.json',
+    'studio/feeds/mac-arm64/develop-mac-arm64-release.json',
+  ]) {
+    const methods = [];
+    await uploadKs3ReleaseArtifact({ origin: 'https://agentkit.ks3-cn-beijing.ksyuncs.com', bucket: 'agentkit', accessKey: 'ak', secretKey: 'sk',
+      objectKey, path, contentType: 'application/octet-stream', fetchImpl: async (url, init) => {
+        assert.equal(url.pathname, '/' + objectKey);
+        methods.push(init.method);
+        if (init.method === 'GET') return new Response('', { status: 404 });
+        for await (const _ of init.body) {}
+        return new Response('');
+      } });
+    assert.deepEqual(methods, objectKey.endsWith('.json') ? ['PUT'] : ['GET', 'PUT']);
+  }
+});
+
 test('Windows artifact support does not admit arbitrary version files or feeds', async () => {
-  for (const objectKey of ['studio/1.0.0/windows-proof.json', 'studio/1.0.0/.env.windows', 'studio/1.0.0/other.exe', 'studio/1.0.0/AgentKit-Studio-win-x64.exe/../../secret', 'studio/feeds/win-x64/arbitrary.yml']) {
+  for (const objectKey of ['studio/1.0.0/develop/other.exe', 'studio/1.0.0/beta/AgentKit-Studio-win-x64.exe', 'studio/1.0.0/windows-proof.json', 'studio/1.0.0/.env.windows', 'studio/1.0.0/other.exe', 'studio/1.0.0/AgentKit-Studio-win-x64.exe/../../secret', 'studio/feeds/win-x64/arbitrary.yml']) {
     await assert.rejects(uploadKs3ReleaseArtifact({ origin: 'https://agentkit.ks3-cn-beijing.ksyuncs.com', bucket: 'agentkit', accessKey: 'ak', secretKey: 'sk',
       objectKey, path: '/unused', contentType: 'application/octet-stream', fetchImpl: async () => { throw Error('Must not request denied paths'); } }), /invalid KS3 release object key/);
   }

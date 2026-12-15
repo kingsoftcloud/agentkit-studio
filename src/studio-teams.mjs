@@ -576,7 +576,7 @@ export function createStudioTeams({ ctx, directory, agents, getAdmission, runtim
       const id = payload.id || `team-${randomUUID().replaceAll('-', '').slice(0, 24)}`;
       return serial(id, async () => {
         const previous = await read('definitions', id);
-        if (previous && payload.revision !== previous.revision) throw fail('TEAM_REVISION_CONFLICT', '团队已被修改，请重新打开编辑');
+        if (payload.revision !== previous?.revision) throw fail('TEAM_REVISION_CONFLICT', '专家团已修改或删除，请刷新后重试');
         const value = validateTeam(payload);
         for (const role of [value.lead, ...value.members]) {
           if (role.source.kind === 'agent') {

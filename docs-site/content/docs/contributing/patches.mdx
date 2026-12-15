@@ -154,6 +154,16 @@ make patch-source-verify DSH_ROOT=../deepseek-harness
 
    三方合并只供诊断。只要有补丁不能直接应用，脚本就返回非零，依赖它的补丁仍标记为受阻。补丁全部应用后仍需验证行为。
 2. 在候选基线上新建维护分支，按顺序移植上一版维护提交。验证上游行为等价后再将补丁记入 `retired`，保留依据。更新 `dsh-pin.json`、补丁清单和精确 DSH 依赖，导出并校验新 bundle。macOS、Windows 和签名前的 Host 验收均读取所选 Studio 提交的 pin。Node 运行时要求变化时，同步更新 `.node-version` 和 Ezone 的 musl 归档。
+
+   更新 pin 后，从包含目标提交的 DSH 仓库重新生成[官方客户端扩展位](../reference/dsh-slots.mdx)。脚本直接读取 pin 指向的 Git 对象。即使工作区已应用补丁，生成的清单也只包含官方声明。
+
+   ```sh
+   pnpm docs:slots --source ../deepseek-harness
+   pnpm docs:check
+   ```
+
+   如果插槽或组件工厂有增删，同步维护 `docs-site/lib/dsh-slot-labels.json` 中的中英文用途，再运行上面的命令。把生成结果与 pin 放在同一份变更中。CI 会从官方源码复核清单。
+
 3. 构建打过补丁的 Host 后，用全新配置检查所有默认启用的可选插件。将 `AGENTKIT_DSH_ROOT` 指向维护分支的检出目录。脚本启用组件后会重启 Host，逐项复核加载结果。
 
    ```sh

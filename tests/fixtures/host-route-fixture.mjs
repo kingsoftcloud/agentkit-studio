@@ -47,7 +47,6 @@ export function createHostRouteFixture(mode = 'success') {
   scheduler.availability = () => ({ triggerActive: true, runnerAvailable: true });
   const observability = service('traces', { overview: { total: 1 }, list: { items: [] }, get: {}, getOtlp: {} });
   const evaluation = service('evaluations', { listRuns: { items: [] }, getRun: {}, listTargets: { items: [] }, listEvalsets: { items: [] }, importEvalset: {}, createEvaluation: {} });
-  const channels = service('channels', { getConnection: {}, updateConnection: {}, updateAgentConnection: {}, proxyAction: {} });
   const deployment = service('deployments', Object.fromEntries(['prepare', 'create', 'prepareUpdate', 'applyUpdate', 'list', 'get', 'refresh', 'repairAccess', 'reconcile', 'logs', 'remove'].map(name => [name, { result: name }])));
   const codexPlugins = service('codexPlugins', { listCodex: { items: [] }, inspectCodex: {}, installCodex: {}, uninstallCodex: {} });
   const exporter = {
@@ -69,7 +68,7 @@ export function createHostRouteFixture(mode = 'success') {
     mcpProbePromise: Promise.resolve({ probe: method('mcp.probe', { toolCount: 1 }) }),
     studioBuildPromise: Promise.resolve(studio), portableBundles: { prepare: method('portable.prepare', { id: 'portable-fixture' }) },
     studioSchedulerPromise: Promise.resolve(scheduler), studioObservabilityPromise: Promise.resolve(observability),
-    studioEvaluationPromise: Promise.resolve(evaluation), studioChannelsPromise: Promise.resolve(channels),
+    studioEvaluationPromise: Promise.resolve(evaluation),
     cloudSchedulesPromise: Promise.resolve({ execute: method('cloudSchedules.execute', {}) }),
     deployments: async () => deployment, getAdmission: () => admission,
     listLocalBuildTargets: method('build.targets', [build]),

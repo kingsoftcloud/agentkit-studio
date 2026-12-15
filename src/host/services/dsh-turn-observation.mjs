@@ -10,7 +10,7 @@ const MAX_EVENTS = 256;
 const scopeDigest = (traceId, scope) => createHash('sha256').update(JSON.stringify([traceId, scope])).digest('hex');
 
 /** Project the DSH turn boundary once, including every step of a tool turn. */
-export function createDshTurnObservation({ observability, cloudAgentIdForSession, warn = console.warn }) {
+export function createDshTurnObservation({ observability, cloudAgentIdForSession, canAppendReceipt = () => true, warn = console.warn }) {
   const active = new Map();
   const writes = new Map(), reads = new Set();
 
@@ -103,7 +103,7 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
 
     const write = Promise.resolve().then(async () => {
       await turn.checkpoint?.catch(() => {});
-      try { turn.session.append(TURN_EXECUTION_EVENT, receipt, { ignorable: true }); }
+      try { if (canAppendReceipt()) turn.session.append(TURN_EXECUTION_EVENT, receipt, { ignorable: true }); }
       catch (error) { warn('[agentkit-studio] turn receipt failed:', error?.code || 'SESSION_UNAVAILABLE'); }
       await observability?.syncTrace({ traceId: turn.traceId, sessionId: turn.session.id,
         agentId: turn.agentId, agentName: turn.supplement?.agentName || turn.agentId, status,

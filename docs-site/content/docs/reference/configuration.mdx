@@ -33,7 +33,7 @@ Studio 的配置没有环境变量化的入口，全部落在这四个文件里�
 | `desktop.defaultBundles` | `@kingsoftcloud/agentkit-studio, @deepseek-ai/dsh-experimental-plugin-market-bundle, @deepseek-ai/dsh-client-ui-connectors, @deepseek-ai/dsh-experimental-voice-input-bundle, @deepseek-ai/dsh-timeline, @deepseek-ai/dsh-experimental-terminal-bundle, @deepseek-ai/dsh-experimental-cot-translation-bundle, @deepseek-ai/dsh-experimental-session-titles-bundle, @deepseek-ai/dsh-office-frame-forwarding-bundle, @deepseek-ai/dsh-session-auto-resume` | 新 Profile 默认启用 |
 | `desktop.updates.environment` | `production` | 更新环境 |
 | `desktop.updates.origin` | [release-origin] | 发行物 HTTPS 源（此处脱敏） |
-| `desktop.updates.channel` | `nightly` | 更新通道 |
+| `desktop.updates.channel` | `stable` | 更新通道 |
 | `desktop.platforms.<platform>.icon` | path | 平台图标，相对 `src/` 解析 |
 | `desktop.platforms.<platform>.trayIcon` | path | 托盘图标 |
 
@@ -42,7 +42,7 @@ Studio 的配置没有环境变量化的入口，全部落在这四个文件里�
 | 键 | 值 | 说明 |
 | --- | --- | --- |
 | `id` | `agentkit-studio` | 插件标识 |
-| `version` | `0.0.35` | 跟随 `package.json#version` |
+| `version` | `0.0.36` | 跟随 `package.json#version` |
 | `requiredHostApi` | `dsh-native/0.3.0-rc.2` | 所需 Host API 版本 |
 | `requiredDsh` | `0.3.0-rc.2` | 所需 DSH 版本 |
 | `requiredHostContract` | `1` | Host 契约号 |
@@ -94,7 +94,7 @@ DSH 基座固定。裸 commit SHA 与摘要值属于内部信息，本页统一�
 | 项 | 值 | 说明 |
 | --- | --- | --- |
 | 产品 schema | `1` | 新增必填键是破坏性变更 |
-| 插件版本 | `0.0.35` | 与 `package.json#version` 一致 |
+| 插件版本 | `0.0.36` | 与 `package.json#version` 一致 |
 | Host 契约 | `1` | 与 `dsh-pin.json#hostContract` 必须相同 |
 | DSH 版本 | `0.3.0-rc.2` | 固定，不跟随 npm 最新 |
 

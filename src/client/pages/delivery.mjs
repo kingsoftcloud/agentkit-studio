@@ -31,7 +31,7 @@ export const DEPLOYMENT_SPEC_GROUPS = [
 ];
 
 export function createDeliveryPages({
-  ui: { React: { createElement: h, useEffect, useRef, useState, Fragment }, Menu, MenuItemButton, Pill, StudioPageTabs, SectionHeading, EmptyState, ResourceDialog, BRAND = DEFAULT_BRAND, RUNTIME_LABELS = DEFAULT_RUNTIME_LABELS },
+  ui: { React: { createElement: h, useEffect, useRef, useState, Fragment }, Menu, MenuItemButton, Pill, StudioPageTabs, SectionHeading, EmptyState, ResourceDialog, agentPresetsUnavailable, BRAND = DEFAULT_BRAND, RUNTIME_LABELS = DEFAULT_RUNTIME_LABELS },
   hostRemote, actions, window = globalThis.window, document = globalThis.document, setInterval = globalThis.setInterval, clearInterval = globalThis.clearInterval
 }) {
   const React = { createElement: h, useEffect, useState, Fragment };
@@ -323,7 +323,7 @@ export function createDeliveryPages({
               h('td', null, h('div', { className: 'ad-record-actions' },
                 record.state !== 'DELETED' ? h(Fragment, null,
                   Button({ size: 'sm', variant: 'ghost', disabled: busy, onClick: () => action(record, record.cloudAgentId ? 'refresh' : 'reconcile') }, record.cloudAgentId ? '刷新状态' : '核对创建结果'),
-                  ['READY', 'AVAILABLE_UPDATING'].includes(record.state) ? Button({ size: 'sm', variant: 'ghost', disabled: busy, onClick: () => actions.bindAgent?.(record.cloudAgentId) }, '开始对话') : null) : null,
+                  !agentPresetsUnavailable && ['READY', 'AVAILABLE_UPDATING'].includes(record.state) ? Button({ size: 'sm', variant: 'ghost', disabled: busy, onClick: () => actions.bindAgent?.(record.cloudAgentId) }, '开始对话') : null) : null,
                 DeploymentVerification && record.state === 'READY' && record.agentId === agentId && record.deploymentType === 'ManagedRuntime'
                   && record.runtime === 'dsh-native' && record.versionId && record.buildId && (!guidedId || record.buildId === selectedBuild)
                   ? h(DeploymentVerification, { key: JSON.stringify([record.id, record.versionId, record.buildId]), record, disabled: busy }) : null,
@@ -647,7 +647,7 @@ export function createDeliveryPages({
           h('td', { title: item.id }, `${deliveryDate(item.createdAt)} · ${item.id.slice(-8)}`),
           h('td', null, h('span', { className: 'studio-st', 'data-tone': succeeded ? 'ok' : String(item.status).toUpperCase() === 'FAILED' ? 'err' : 'neutral' }, succeeded ? '构建成功' : item.status || 'UNKNOWN')),
           h('td', null, h('div', { className: 'ad-table-cell-actions' },
-            !guided && canRunBuild && succeeded ? Button({ size: 'sm', variant: 'ghost', onClick: () => actions.bindAgent?.({ agentId: selectedAgent, buildId: item.id }) }, '在新会话运行') : null,
+            !agentPresetsUnavailable && !guided && canRunBuild && succeeded ? Button({ size: 'sm', variant: 'ghost', onClick: () => actions.bindAgent?.({ agentId: selectedAgent, buildId: item.id }) }, '在新会话运行') : null,
             directServerMode && succeeded ? MoreMenu({ id: item.id, open: buildMenu === item.id, onToggle: () => setBuildMenu(buildMenu === item.id ? '' : item.id), onClose: () => setBuildMenu('') },
               MenuAction({ onClick: () => downloadBuild(item.id) }, '下载定义 ZIP'),
               canRunBuild ? MenuAction({ disabled: saving, onClick: () => exportPortableBuild(item.id) }, '导出运行包') : null) : null)));
@@ -686,7 +686,7 @@ export function createDeliveryPages({
             h('span', { className: 'ad-progress-index', 'aria-hidden': 'true' }, '3'), '核对运行状态') : null) : null,
         deploymentsOnly ? null : Section({ id: 'sec-build', 'data-delivery-section': 'build', number: 1, done: guided ? Boolean(selectedBuild) : hasCurrentBuild, current: guided ? !selectedBuild : !hasCurrentBuild, title: '构建', meta: builds.length ? `${builds.length} 个构建` : '尚未构建', help: '构建保存当前提示词、模型和资源绑定；部署使用这个冻结版本。' },
           guided ? Row({ title: `已确认配置 r${guided.revision}`, desc: selectedBuild ? `冻结构建 ${selectedBuild}` : attempt?.operationId ? `构建操作 ${attempt.operationId}` : '等待冻结构建' },
-            selectedBuild ? Button({ variant: 'outline', disabled: deliveryBusy, onClick: () => actions.bindAgent?.({ agentId: selectedAgent, buildId: selectedBuild }) }, '在本地运行此版本')
+            selectedBuild ? !agentPresetsUnavailable && Button({ variant: 'outline', disabled: deliveryBusy, onClick: () => actions.bindAgent?.({ agentId: selectedAgent, buildId: selectedBuild }) }, '在本地运行此版本')
               : guidedRetriable ? Button({ variant: 'outline', onClick: retryGuidedBuild,
                 disabled: deliveryBusy || (attempt.phase === 'failed' && revision !== guided.revision) }, attempt.phase === 'failed' ? '重新构建已确认版本' : '继续查询构建')
                 : null)

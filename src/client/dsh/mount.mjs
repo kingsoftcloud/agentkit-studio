@@ -1,4 +1,5 @@
 import { createTemplateCacheRow } from './template-cache-row.mjs';
+import { installSessionLocations } from './session-location.mjs';
 import { selectCloudPermissionPresentation } from './cloud-permission.mjs';
 import { codexToolDefinition } from './codex-tool.mjs';
 import { mountA2aObservation } from './a2a-observation.mjs';
@@ -25,6 +26,7 @@ export function mountStudio(ctx, app) {
   const { createElement: h } = React;
   const mobileRemoteHostOrigin = window.__AGENTKIT_STUDIO__?.mobileRemoteHostOrigin;
   const pairedMobileView = Boolean(mobileRemoteHostOrigin && window.location?.origin === mobileRemoteHostOrigin);
+  const studioPresets = !pairedMobileView && !ui.agentPresetsUnavailable;
   installNativeToolViews(ctx, React);
   installTaskTimeline(ctx, { ui, hostRemote }, ui.installHarnessTimeline);
   installPromptPrediction(ctx, { React, h, window });
@@ -126,7 +128,7 @@ export function mountStudio(ctx, app) {
       console.warn('[agentkit-studio] Native Agent session defaults unavailable:', error?.message || error);
     }
   };
-  if (!pairedMobileView) {
+  if (studioPresets) {
     ctx.effect(() => {
       const unsubscribe = ctx.remote.$on?.('agent-preset/selected', (sessionId, selectedPreset) => { void applyNativeAgentDefaults(sessionId, selectedPreset); });
       return () => unsubscribe?.();
@@ -177,7 +179,10 @@ export function mountStudio(ctx, app) {
       () => h('img', { className: 'ak-welcome-mascot', src: '/agentkit/assets/agent-workbench/welcome-mascot.png',
         width: 80, height: 80, alt: '', draggable: false }),
     ));
-    // The welcome picker uses the native registry from inside the composer.
+  }
+  if (studioPresets) {
+    installSessionLocations(ctx, h);
+    // Leave the Host's own preset picker intact when Studio cannot bind an agent.
     // The session-scoped hero slot shares its confirmed selection with the heading.
     ctx.slots.inject('conversation.hero.agentPreset', () => ctx.slots.register(
       { name: 'conversation.hero.agentPreset', locale: 'conversation', priority: -20 },

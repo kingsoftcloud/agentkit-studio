@@ -12,8 +12,16 @@
  * prerelease restriction.
  */
 
+/** Only these channels can be selected for a new Studio package or publication. */
+export const STUDIO_RELEASE_CHANNELS = Object.freeze(['stable', 'develop']);
+
+export function assertStudioReleaseChannel(value, label = 'channel') {
+  if (!STUDIO_RELEASE_CHANNELS.includes(value)) throw new Error(`${label} must be one of ${STUDIO_RELEASE_CHANNELS.join(', ')}`);
+  return value;
+}
+
 /** Native runtime channels supported by DSH 0.3.0-rc.2. */
-export const NATIVE_RELEASE_CHANNELS = Object.freeze(['nightly', 'stable', 'develop']);
+export const NATIVE_RELEASE_CHANNELS = Object.freeze(['nightly', ...STUDIO_RELEASE_CHANNELS]);
 
 /** Historical feed and candidate channels retained for backward compatibility. */
 export const LEGACY_RELEASE_CHANNELS = Object.freeze(['latest', 'preview']);
@@ -29,27 +37,14 @@ export const RELEASE_CHANNELS = Object.freeze([...NATIVE_RELEASE_CHANNELS, ...LE
  */
 export const STABLE_ONLY_RELEASE_CHANNELS = Object.freeze(['latest']);
 
-/**
- * Compatibility lanes every successful publication keeps current.
- *
- * Historical clients keep requesting the feed sealed into their own
- * `app-update.yml`. Mirroring the
- * freshly published feed bytes onto these lanes lets every historical install
- * jump straight to the newest release in one update instead of first hopping to
- * whatever version the lane happened to freeze at.
- */
-export const COMPATIBILITY_RELEASE_CHANNELS = Object.freeze(['preview']);
+/** Old Studio packages continue to read these feeds on the stable cadence. */
+export const COMPATIBILITY_RELEASE_CHANNELS = Object.freeze(['nightly', 'preview']);
 
 /** Feed targets (electron-builder platform directories) the tools publish. */
 export const RELEASE_FEED_TARGETS = Object.freeze(['mac-arm64', 'win-x64']);
 
-/**
- * Default feed channel for new Studio publications.
- *
- * Native stable also accepts prereleases in DSH 0.3.0-rc.2. Keep nightly as
- * the conservative default while `preview` mirrors it for historical clients.
- */
-export const DEFAULT_RELEASE_CHANNEL = 'nightly';
+/** New installations follow stable until the user opts into development builds. */
+export const DEFAULT_RELEASE_CHANNEL = 'stable';
 
 /** True for DSH's native runtime channels. */
 export function isNativeReleaseChannel(value) {
@@ -61,7 +56,7 @@ export function isReleaseChannel(value) {
   return typeof value === 'string' && RELEASE_CHANNELS.includes(value);
 }
 
-/** True for the compatibility lanes that must follow every publication. */
+/** True for the compatibility lanes that follow stable. */
 export function isCompatibilityReleaseChannel(value) {
   return typeof value === 'string' && COMPATIBILITY_RELEASE_CHANNELS.includes(value.trim());
 }

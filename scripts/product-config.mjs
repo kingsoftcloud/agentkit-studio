@@ -3,7 +3,7 @@ import product from '../src/product.json' with { type: 'json' };
 import legacyWorkflowProduct from '../src/legacy-workflow-product.json' with { type: 'json' };
 import { resolveProductCopy } from '../src/product-copy.mjs';
 import { AGENTKIT_STUDIO_MARK_SVG } from '../src/brand.js';
-import { isReleaseChannel, isNativeReleaseChannel, assertChannelSupportsVersion } from '../src/desktop-release-channels.mjs';
+import { isReleaseChannel, STUDIO_RELEASE_CHANNELS, assertChannelSupportsVersion } from '../src/desktop-release-channels.mjs';
 import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -52,7 +52,7 @@ export function resolveProductInputs({ target, dshVersion, buildVersion, pluginV
   const defaultPluginIndexUrl = publicPluginIndexUrl(desktop.defaultPluginIndexUrl);
   const channel = updateChannel ?? desktop.updates?.channel;
   const environment = updateEnvironment ?? desktop.updates?.environment;
-  if (!isNativeReleaseChannel(channel) || !['production', 'test'].includes(environment)) invalid();
+  if (!STUDIO_RELEASE_CHANNELS.includes(channel) || !['production', 'test'].includes(environment)) invalid();
   if (desktopVersion !== undefined) assertVersionChannelPair(channel, desktopVersion);
   const platforms = {};
   for (const platform of ['mac-arm64', 'mac-x64', 'win-x64']) {
@@ -85,7 +85,7 @@ export function resolveProductInputs({ target, dshVersion, buildVersion, pluginV
 /** Normalize workflow inputs before signing or publication credentials are loaded. */
 export function resolveWorkflowProductOutputs(values = {}, { directory = root, configuration = product } = {}) {
   const dshVersion = JSON.parse(readFileSync(resolve(directory, 'studio.plugin.json'), 'utf8')).requiredDsh;
-  const historicalChannel = values.reuseCandidate && isReleaseChannel(values.channel) && !isNativeReleaseChannel(values.channel)
+  const historicalChannel = values.reuseCandidate && isReleaseChannel(values.channel) && !STUDIO_RELEASE_CHANNELS.includes(values.channel)
     ? values.channel : undefined;
   const inputs = resolveProductInputs({ dshVersion, buildVersion: values.buildVersion || undefined,
     updateOrigin: values.updateOrigin || undefined, updateChannel: historicalChannel ? undefined : values.channel || undefined, directory, configuration });

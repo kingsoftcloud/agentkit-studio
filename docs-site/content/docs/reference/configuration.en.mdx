@@ -33,7 +33,7 @@ Product identity and packaging input. `copy` is the only optional section and co
 | `desktop.defaultBundles` | `@kingsoftcloud/agentkit-studio, @deepseek-ai/dsh-experimental-plugin-market-bundle, @deepseek-ai/dsh-client-ui-connectors, @deepseek-ai/dsh-experimental-voice-input-bundle, @deepseek-ai/dsh-timeline, @deepseek-ai/dsh-experimental-terminal-bundle, @deepseek-ai/dsh-experimental-cot-translation-bundle, @deepseek-ai/dsh-experimental-session-titles-bundle, @deepseek-ai/dsh-office-frame-forwarding-bundle, @deepseek-ai/dsh-session-auto-resume` | Enabled by default in a new profile |
 | `desktop.updates.environment` | `production` | Update environment |
 | `desktop.updates.origin` | [release-origin] | Release HTTPS origin (redacted here) |
-| `desktop.updates.channel` | `nightly` | Update channel |
+| `desktop.updates.channel` | `stable` | Update channel |
 | `desktop.platforms.<platform>.icon` | path | Platform icon, resolved relative to `src/` |
 | `desktop.platforms.<platform>.trayIcon` | path | Tray icon |
 
@@ -42,7 +42,7 @@ Product identity and packaging input. `copy` is the only optional section and co
 | Key | Value | Notes |
 | --- | --- | --- |
 | `id` | `agentkit-studio` | Plugin identifier |
-| `version` | `0.0.35` | Follows `package.json#version` |
+| `version` | `0.0.36` | Follows `package.json#version` |
 | `requiredHostApi` | `dsh-native/0.3.0-rc.2` | Required Host API version |
 | `requiredDsh` | `0.3.0-rc.2` | Required DSH version |
 | `requiredHostContract` | `1` | Host contract number |
@@ -94,7 +94,7 @@ The DSH base pin. Raw commit SHAs and digests are internal, so this page shows p
 | Item | Value | Notes |
 | --- | --- | --- |
 | Product schema | `1` | A new required key is a breaking change |
-| Plugin version | `0.0.35` | Matches `package.json#version` |
+| Plugin version | `0.0.36` | Matches `package.json#version` |
 | Host contract | `1` | Must equal `dsh-pin.json#hostContract` |
 | DSH version | `0.3.0-rc.2` | Pinned, does not follow npm latest |
 

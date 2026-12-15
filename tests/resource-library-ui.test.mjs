@@ -6,31 +6,35 @@ import { createFormStyles } from '../src/client/components/form-styles.mjs';
 const h = (type, props, ...children) => ({ type, props, children });
 const nodes = tree => tree && typeof tree === 'object' ? [tree, ...tree.children.flat(Infinity).flatMap(nodes)] : [];
 const text = tree => tree && typeof tree === 'object' ? tree.children.flat(Infinity).map(text).join('') : String(tree ?? '');
-function render({ resources = [], platformCatalog = null, kind = 'model', status = 'ready', error = '' } = {}) {
+function render({ resources = [], platformCatalog = null, kind, status = 'ready', error = '', hostRemote = {} } = {}) {
   let cursor = 0;
   const changes = [];
   const effects = [];
-  const values = { 0: kind, 2: resources, 3: platformCatalog, 8: resources.length, 11: status, 13: error };
+  const values = { 2: resources, 3: platformCatalog, 8: resources.length, 11: status, 13: error };
   const React = { createElement: h, Fragment: 'fragment', useEffect: callback => effects.push(callback), useRef: () => ({ current: 0 }), useState: initial => {
     const index = cursor++;
     return [Object.hasOwn(values, index) ? values[index] : typeof initial === 'function' ? initial() : initial, value => changes.push([index, value])];
   } };
   const ui = { React, ...createFormStyles() };
-  for (const name of ['Menu', 'MenuItemButton', 'ContentIntro', 'EmptyState', 'StudioPageTabs', 'StudioSubnav', 'Pill', 'ModelResourceDialog', 'ResourceDialog']) ui[name] = name;
-  const { ResourcesPage } = createResourcePages({ ui, hostRemote: {}, window: { localStorage: { getItem() {}, removeItem() {} } } });
-  const tree = ResourcesPage();
+  for (const name of ['Menu', 'MenuItemButton', 'EmptyState', 'StudioPageTabs', 'ModelResourceDialog', 'ResourceDialog']) ui[name] = name;
+  const { ResourcesPage } = createResourcePages({ ui, hostRemote, window: {} });
+  const tree = ResourcesPage({ initialKind: kind });
   return { tree, all: nodes(tree), changes, effects };
 }
 
-test('resource kinds share one tab row and runtime resources retain their separate reader', () => {
-  const { all, changes, effects } = render({ kind: 'runtime-resources' });
+test('My resources opens only the model catalog and offers five management tabs', () => {
+  const reads = [];
+  const { all, changes, effects } = render({ hostRemote: {
+    resources: async ({ kind }) => { reads.push(kind); return { items: [] }; },
+  } });
   const tabs = all.find(node => node.type === 'StudioPageTabs');
-  assert.deepEqual(tabs.props.items.map(item => item.label), ['模型', 'MCP', 'Skill', '知识库', '记忆库', '运行资源']);
-  assert.ok(all.some(node => node.type?.name === 'RuntimeResourcesPage'));
-  effects[1]();
-  assert.deepEqual(changes, []);
+  assert.deepEqual(tabs.props.items.map(item => item.label), ['模型', 'MCP', 'Skill', '知识库', '记忆库']);
+  assert.equal(tabs.props.value, 'model');
+  const cleanups = effects.map(effect => effect());
+  assert.deepEqual(reads, ['model']);
   tabs.props.onChange('mcp');
   assert.equal(changes.at(-1)[1], 'mcp');
+  for (const cleanup of cleanups) cleanup?.();
 });
 
 test('MCP and Skill each expose the local and cloud directories in one resource tab', () => {

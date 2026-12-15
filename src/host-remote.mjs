@@ -205,13 +205,5 @@ export function createStudioHostRemote(options = {}) {
     promoteNativeChild: (payload, signal) => nativeChildOperation('sessions/native-child-promote', payload, signal),
     sendNativeChildInput: (payload, signal) => nativeChildOperation('sessions/native-child-send', payload, signal),
     cancelNativeChild: (payload, signal) => nativeChildOperation('sessions/native-child-cancel', payload, signal),
-    channelConnection: () => request('/api/v1/channels/connection'),
-    updateChannelConnection: payload => request('/api/v1/channels/connection', { method: 'PUT', body: JSON.stringify(payload) }),
-    updateAgentChannelConnection: (id, payload) => request(`/api/v1/channels/agents/${encodeURIComponent(id)}/connection`, { method: 'PUT', body: JSON.stringify(payload) }),
-    // The legacy Studio channel surface is an external channel control-plane
-    // contract. Keep it as a narrow Host call instead of recreating a channel
-    // database in the DSH plugin. Hosts that do not install the connector
-    // return a typed unavailable error and the page stays honest.
-    channelAction: (action, payload = {}) => request(`/agentengine/api/v1/${encodeURIComponent(action)}`, { method: 'POST', body: JSON.stringify(payload) }),
   };
 }

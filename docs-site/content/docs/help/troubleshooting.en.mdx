@@ -92,7 +92,6 @@ The five `star-harness/*` operations manage the **local** StarOrigin Harness (th
 | A cloud Skill fails to load | `SKILL_MANIFEST_MISSING` | The cloud Skill has no `SKILL.md` (`src/skill-files.mjs:35`) | Repackage and upload |
 | A Skill call expires mid-run | `SKILL_AUTHORIZATION_EXPIRED` | The Skill Service request authorization expired (`native-skill-service.mjs:152`) | Re-send that turn |
 | The tool catalog returns nothing | `RESOURCE_CATALOG_TOO_LARGE` | The catalog is too large and asked to narrow the range (`src/native-tool-catalog.mjs:56`) | Add a search keyword |
-| The resource overview shows only part | `RESOURCE_OVERVIEW_TRUNCATED` | The overview shows only the first 200 entries per kind (`src/resource-catalog.mjs:87`) | Search the full catalog under Models & tools |
 | A managed resource request is refused | `MANAGED_RESOURCE_PERMIT_REQUIRED` | The managed memory request lacks trusted business authorization (`src/managed-resource-context.mjs:4`) | Re-send from an authorized entry point |
 | A managed runtime cannot be deleted | `MANAGED_RUNTIME_REQUIRED` | Only ManagedRuntimes created through the AgentEngine API can be deleted (`agents.mjs:81`) | Delete externally created instances in the console |
 | Deleted, but it is still in the cloud | `MANAGED_RUNTIME_DELETE_UNCONFIRMED` | The cloud did not confirm deletion (`agents.mjs:86`) | Refresh the cloud list and retry if needed |
