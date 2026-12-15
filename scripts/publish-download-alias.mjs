@@ -10,7 +10,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import YAML from 'yaml';
 import { createGlobalConfiguration } from '../src/global-config.mjs';
-import { isReleaseChannel, DEFAULT_RELEASE_CHANNEL, RELEASE_CHANNELS } from '../src/desktop-release-channels.mjs';
+import { DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
 
 const { values } = parseArgs({ options: {
   origin: { type: 'string' },
@@ -23,11 +23,10 @@ if (origin.protocol !== 'https:' || origin.pathname !== '/' || origin.search || 
 const fromEnvironment = (...names) => names.map(name => process.env[name]).find(Boolean) ?? '';
 const bucket = values.bucket || fromEnvironment('STUDIO_DOWNLOAD_PROD_KS3_BUCKET') || 'agentkit';
 const region = values.region ?? 'cn-beijing';
-// The alias follows the product lane; a missing lane feed must not make an
-// operator guess a channel that was never published (`latest` is 404 today).
+// Only qualified stable builds can change the public download links.
 const channel = values.channel ?? DEFAULT_RELEASE_CHANNEL;
 if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket) || !/^cn-(?:beijing|shanghai|guangzhou|ningbo|qinghai|qingyang)$/.test(region)) throw new Error('invalid bucket or region');
-if (!isReleaseChannel(channel)) throw new Error(`--channel must be one of ${RELEASE_CHANNELS.join(', ')}`);
+if (channel !== 'stable') throw new Error('The public download alias only accepts the stable channel');
 
 const ALIAS = 'studio/latest/';
 // The Host configuration wins locally; the release workflows pass the bucket
@@ -91,6 +90,7 @@ async function put(key, value) {
 
 async function feed(path) {
   const response = await fetch(`${origin.origin}/${path}`, { redirect: 'error', signal: AbortSignal.timeout(30000) });
+  if (response.status === 404) { await response.body?.cancel(); return null; }
   if (!response.ok) { await response.body?.cancel(); throw new Error(`feed ${path} is unavailable (${response.status})`); }
   return YAML.parse(await response.text());
 }
@@ -98,7 +98,7 @@ async function feed(path) {
 async function publishPlatform(entry, { diskImage = false } = {}) {
   const file = entry.files?.[0];
   const url = new URL(file?.url ?? '');
-  if (url.origin !== origin.origin || !url.pathname.startsWith('/studio/')) throw new Error(`feed URL escapes the Studio origin: ${String(file?.url)}`);
+  if (url.origin !== origin.origin || !url.pathname.startsWith('/studio/') || url.pathname.includes('/develop/')) throw new Error(`feed URL escapes the Studio origin: ${String(file?.url)}`);
   const sourceKey = url.pathname.slice(1);
   const name = sourceKey.split('/').pop();
   const copied = await copy(sourceKey, `${ALIAS}${name}`, file.size);
@@ -112,8 +112,17 @@ async function publishPlatform(entry, { diskImage = false } = {}) {
   return { version: entry.version, releaseDate: entry.releaseDate, file: copied.key, bytes: copied.bytes, sha512: file.sha512, blockmap, image };
 }
 
-const mac = await publishPlatform(await feed(`studio/feeds/mac-arm64/${channel}-mac.yml`), { diskImage: true });
-const win = await publishPlatform(await feed(`studio/feeds/win-x64/${channel}.yml`));
+// The first stable publications may finish in either order. Keep the existing
+// alias intact until the other platform has published a stable feed too.
+const [macFeed, winFeed] = await Promise.all([
+  feed(`studio/feeds/mac-arm64/${channel}-mac.yml`), feed(`studio/feeds/win-x64/${channel}.yml`),
+]);
+if (!macFeed || !winFeed) {
+  console.log(JSON.stringify({ stage: 'alias-waiting-for-stable', channel, missing: [!macFeed && 'mac-arm64', !winFeed && 'win-x64'].filter(Boolean) }));
+  process.exit(0);
+}
+const mac = await publishPlatform(macFeed, { diskImage: true });
+const win = await publishPlatform(winFeed);
 const latest = {
   schemaVersion: 1,
   channel,

@@ -9,8 +9,28 @@ import { fileURLToPath } from 'node:url';
 import product from '../src/product.json' with { type: 'json' };
 import { resolveProductInputs, resolveWorkflowProductOutputs } from '../scripts/product-config.mjs';
 import { dshPin } from '../scripts/dsh-pin.mjs';
+import { selectQualificationChannel } from '../scripts/installed-update-successor.mjs';
 
 const run = promisify(execFile);
+
+test('installed update qualification switches both ways and stops if the updater failed to switch', async () => {
+  let channel = 'nightly';
+  const requests = [];
+  const updates = { channels: {
+    get: async () => ({ channel }),
+    set: async value => {
+      requests.push(value);
+      channel = value;
+      return { kind: 'applied', state: { channel } };
+    },
+  } };
+  for (const target of ['stable', 'stable', 'develop', 'stable']) await selectQualificationChannel(target, updates);
+  assert.deepEqual(requests, ['stable', 'develop', 'stable']);
+  updates.channels.set = async () => ({ kind: 'failed', reason: 'apply', state: { channel } });
+  await assert.rejects(selectQualificationChannel('develop', updates), /could not select develop/);
+  await assert.rejects(selectQualificationChannel('develop', {}), /cannot switch/);
+  await selectQualificationChannel('stable', {});
+});
 const root = fileURLToPath(new URL('..', import.meta.url));
 
 async function fixture(t, { fallback = false, allowPrerelease = true, stableBinaryIsolation = true, developBinaryIsolation = true, stagedRollout = true, studioDefaultChannel = true } = {}) {
@@ -125,7 +145,7 @@ test('desktop update contract accepts 0.3 native channels and a configured Studi
   assert.ok(report.artifacts.includes('nightly-mac.yml|stable-mac.yml|develop-mac.yml'));
   assert.ok(report.artifacts.includes('nightly.yml|stable.yml|develop.yml'));
   assert.ok(report.legacyFeedObjects.includes('latest-mac.yml|preview-mac.yml'));
-  assert.deepEqual(report.compatibilityMirrors, ['preview-mac.yml', 'preview.yml']);
+  assert.deepEqual(report.compatibilityMirrors, ['nightly-mac.yml', 'nightly.yml', 'preview-mac.yml', 'preview.yml']);
 });
 
 test('desktop update contract rejects the DSH production download fallback', async t => {
@@ -181,10 +201,10 @@ test('desktop update contract rejects a Studio startup channel without its succe
   }), /new Studio installation does not follow its packaged update channel/);
 });
 
-test('the product definition defaults to nightly while native stable accepts the pinned prerelease', () => {
-  assert.equal(product.desktop.updates.channel, 'nightly');
+test('the product definition defaults to stable while native stable accepts the pinned prerelease', () => {
+  assert.equal(product.desktop.updates.channel, 'stable');
   const outputs = resolveWorkflowProductOutputs({});
-  assert.equal(outputs.channel, 'nightly');
+  assert.equal(outputs.channel, 'stable');
   assert.equal(outputs.build_version, dshPin.version, 'an omitted build version falls back to the pinned DSH version');
   assert.equal(resolveWorkflowProductOutputs({ channel: 'nightly', buildVersion: '0.2.2-rc.1.20261109.1' }).channel, 'nightly');
   assert.equal(resolveWorkflowProductOutputs({ channel: 'stable', buildVersion: '0.2.2-rc.1.20261109.1' }).channel, 'stable');

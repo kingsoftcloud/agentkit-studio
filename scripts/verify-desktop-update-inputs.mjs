@@ -103,7 +103,7 @@ async function verifyStudioUpdateContinuity(source, nativeChannel) {
   const { selectUpdateChannel } = await loadPolicy(nativeChannel);
   check(typeof resolveDesktopDefaultUpdateChannel === 'function', 'DSH updater does not resolve a packaged Studio default');
   const defaults = resolveWorkflowProductOutputs();
-  check(defaults.channel === 'nightly', 'Studio packaging must keep the existing nightly feed as the default');
+  check(defaults.channel === 'stable', 'New Studio installations must follow the stable feed by default');
   const incoming = `${dshPin.version}.20261212.1`;
   const successor = `${dshPin.version}.20261212.2`;
   const { gt } = require('semver');
@@ -133,8 +133,10 @@ async function verifyStudioUpdateContinuity(source, nativeChannel) {
         check(release.feedKey === feedObjectKey({ layout: 'studio', channel: reader, target }),
           `Studio ${target} ${version} is missing the ${reader} feed requested by its update client`);
         const { mirrors } = compatMirrorPlan({ version, sourceChannel: channel, target });
-        check(mirrors.length === 2 && mirrors.every(mirror => mirror.targetChannel === 'preview'),
-          `Studio ${target} ${version} must mirror only the historical preview feeds`);
+        const expected = channel === 'stable' ? ['develop', 'nightly', 'preview'] : channel === 'nightly' ? ['preview'] : [];
+        check(mirrors.length === 2 * expected.length && expected.every(lane =>
+          ['studio', 'legacy'].every(layout => mirrors.some(row => row.targetChannel === lane && row.targetLayout === layout))),
+          `Studio ${target} ${version} violates the ${channel} update policy`);
       }
     }
   }
@@ -216,7 +218,7 @@ async function verify(checkout) {
     artifacts: ['DMG', 'ZIP', 'ZIP.blockmap', NATIVE_RELEASE_CHANNELS.map(channelMetadataFilename).join('|'),
       NATIVE_RELEASE_CHANNELS.map(windowsChannelMetadataFilename).join('|')],
     legacyFeedObjects: ['latest-mac.yml|preview-mac.yml', 'latest.yml|preview.yml (explicit historical feeds only)'],
-    compatibilityMirrors: ['preview-mac.yml', 'preview.yml'],
+    compatibilityMirrors: ['nightly-mac.yml', 'nightly.yml', 'preview-mac.yml', 'preview.yml'],
     productIdentity: 'com.kingsoftcloud.agentkit-studio (release input; local unsigned default is isolated)',
     channels: [...RELEASE_CHANNELS],
     studioPluginInput: 'verified npm tarball',

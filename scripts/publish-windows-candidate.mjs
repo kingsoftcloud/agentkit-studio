@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { studioWindowsPublication } from '../src/desktop-release-metadata.mjs';
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs';
-import { assertChannelSupportsVersion, assertReleaseChannel, COMPATIBILITY_RELEASE_CHANNELS, DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
-import { compatMirrorEvidence, compatMirrorIsCurrent, compatMirrorPlan } from '../src/desktop-release-feed.mjs';
+import { assertChannelSupportsVersion, assertReleaseChannel, DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
+import { compatMirrorEvidence, compatMirrorIsCurrent, compatMirrorStatus, compatMirrorPlan } from '../src/desktop-release-feed.mjs';
 
 async function digest(body, algorithm = 'sha512', encoding = 'base64') {
   const hash = createHash(algorithm); let size = 0;
@@ -89,17 +89,17 @@ export async function publishWindowsCandidate({ candidate, proof, origin, source
   // lanes and both feed layouts so one update reaches the newest build.
   const compatMirrors = [];
   const feedBytes = await readFile(feedPath);
-  for (const mirror of compatMirrorPlan({ version, sourceChannel: channel, target: 'win-x64', channels: COMPATIBILITY_RELEASE_CHANNELS }).mirrors) {
+  for (const mirror of compatMirrorPlan({ version, sourceChannel: channel, target: 'win-x64' }).mirrors) {
     const feedUrl = new URL(mirror.objectKey, origin).href;
-    let status = 'unchanged';
+    const current = await readCompatFeed(request, mirror.objectKey);
+    const status = compatMirrorStatus(mirror, current, feedBytes);
     const uploaded = [];
-    if (!compatMirrorIsCurrent(await readCompatFeed(request, mirror.objectKey), feedBytes)) {
+    if (status === 'updated') {
       uploaded.push(await send(mirror.objectKey, feedPath, mirror.contentType));
       const published = await readCompatFeed(request, mirror.objectKey);
       if (!compatMirrorIsCurrent(published, feedBytes)) throw Error(`Published compatibility feed differs: ${mirror.objectKey}`);
-      status = 'updated';
     }
-    compatMirrors.push(compatMirrorEvidence({ mirror, feedUrl, bytes: feedBytes, status, uploaded }));
+    compatMirrors.push(compatMirrorEvidence({ mirror, feedUrl, bytes: status === 'retained' ? current : feedBytes, status, uploaded }));
   }
   const result = { ...release, feedUrl: new URL(plan.feedKey, origin).href, rangeVerified: true, bridgeVerified: true, compatMirrors };
   await writeFile(join(output, 'publication.json'), JSON.stringify(result, null, 2));

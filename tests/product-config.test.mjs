@@ -71,7 +71,7 @@ test('the optional product index uses a public HTTPS URL on every desktop target
 });
 
 test('the product default lane and native release lanes reach the packaging feed input', () => {
-  assert.equal(product.desktop.updates.channel, 'nightly');
+  assert.equal(product.desktop.updates.channel, 'stable');
   for (const updateChannel of ['nightly', 'stable', 'develop']) {
     const inputs = resolveProductInputs({ target: 'mac-arm64', updateChannel });
     assert.equal(inputs.settings.DSH_DESKTOP_UPDATE_CHANNEL, updateChannel);
@@ -79,7 +79,7 @@ test('the product default lane and native release lanes reach the packaging feed
   for (const updateChannel of ['latest', 'preview']) {
     assert.throws(() => resolveProductInputs({ target: 'mac-arm64', updateChannel }), /invalid public/);
   }
-  assert.equal(resolveProductInputs({ target: 'mac-arm64' }).settings.DSH_DESKTOP_UPDATE_CHANNEL, 'nightly');
+  assert.equal(resolveProductInputs({ target: 'mac-arm64' }).settings.DSH_DESKTOP_UPDATE_CHANNEL, 'stable');
 });
 
 test('native packaging accepts prereleases and refuses historical channels', () => {

@@ -29,7 +29,7 @@ on:
       candidate_channel:
         description: Update lane sealed into the signed artifact name; older candidates used preview or stable
         type: string
-        default: latest
+        default: stable
         required: false
 permissions:
   contents: read

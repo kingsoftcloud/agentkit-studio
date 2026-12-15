@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -82,13 +82,15 @@ test('a native lane verifies its own feed file and refuses unknown lanes before 
   const bytes = Buffer.from('native stable lane ZIP');
   const sha512 = createHash('sha512').update(bytes).digest('base64');
   const requests = []; let origin;
+  let subdirectory = '';
   const server = createServer((request, response) => {
     requests.push({ url: request.url, method: request.method });
-    if (request.url === '/studio/feeds/mac-arm64/stable-mac.yml') {
-      const body = `version: ${version}\nfiles:\n  - url: ${origin}/studio/${version}/AgentKit-Studio-mac-arm64.zip\n    size: ${bytes.length}\n    sha512: ${sha512}\n`;
+    const zip = `/studio/${version}/${subdirectory}AgentKit-Studio-mac-arm64.zip`;
+    if (['/studio/feeds/mac-arm64/stable-mac.yml', '/studio/feeds/mac-arm64/develop-mac.yml'].includes(request.url)) {
+      const body = `version: ${version}\nfiles:\n  - url: ${origin}${zip}\n    size: ${bytes.length}\n    sha512: ${sha512}\n`;
       response.writeHead(200, { 'content-length': Buffer.byteLength(body) }); response.end(body); return;
     }
-    if (request.url !== `/studio/${version}/AgentKit-Studio-mac-arm64.zip`) { response.writeHead(404); response.end(); return; }
+    if (request.url !== zip) { response.writeHead(404); response.end(); return; }
     if (request.headers.range) { response.writeHead(206, { 'accept-ranges': 'bytes', 'content-range': `bytes 0-0/${bytes.length}` }); response.end(bytes.subarray(0, 1)); return; }
     response.writeHead(200, { 'content-length': bytes.length }); response.end(request.method === 'HEAD' ? undefined : bytes);
   });
@@ -101,8 +103,31 @@ test('a native lane verifies its own feed file and refuses unknown lanes before 
   assert.equal(report.channel, 'stable');
   assert.equal(report.feedUrl, `${origin}/studio/feeds/mac-arm64/stable-mac.yml`);
   assert.ok(!requests.some(request => request.url.endsWith('/preview-mac.yml')));
+  const verify = channel => run(process.execPath, ['scripts/desktop-release.mjs', 'verify-feed', '--origin', origin, '--allow-loopback', '--channel', channel, '--version', version, '--output', output], { cwd: root });
+  await verify('develop'); // A new development feed can initially point at the stable build.
+  subdirectory = 'develop/';
+  await verify('develop');
+  assert.ok(requests.some(request => request.url === `/studio/${version}/develop/AgentKit-Studio-mac-arm64.zip`));
+  await assert.rejects(verify('stable'), /ZIP URL escapes/);
   await assert.rejects(run(process.execPath, ['scripts/desktop-release.mjs', 'verify-feed', '--origin', origin, '--allow-loopback', '--channel', 'beta', '--version', version], { cwd: root }),
     /channel must be one of nightly, stable, develop, latest, preview/);
+});
+
+test('the public download alias refuses development builds before requesting credentials', async () => {
+  await assert.rejects(run(process.execPath, ['scripts/publish-download-alias.mjs', '--channel', 'develop'], {
+    cwd: root, env: { PATH: process.env.PATH, HOME: tmpdir() },
+  }), /only accepts the stable channel/);
+});
+
+test('manual feed imports cannot promote development assets into the stable lane', async t => {
+  const origin = 'https://127.0.0.1:9';
+  const output = await mkdtemp(join(tmpdir(), 'studio-dev-mirror-'));
+  t.after(() => rm(output, { recursive: true, force: true }));
+  const input = join(output, 'develop-mac.yml');
+  await writeFile(input, JSON.stringify({ version: '1.2.3', files: [{ url: origin + '/studio/1.2.3/develop/AgentKit-Studio-mac-arm64.zip', size: 4, sha512: 'digest' }] }));
+  await assert.rejects(run(process.execPath, ['scripts/desktop-release.mjs', 'mirror-feed', '--origin', origin, '--channel', 'stable',
+    '--allow-loopback', '--layout', 'studio', '--version', '1.2.3', '--from-file', input, '--output', output], { cwd: root, env: { PATH: process.env.PATH, HOME: output } }),
+  /develop cannot be mirrored/);
 });
 
 test('feed mirroring requires exactly one source before touching the network', async () => {

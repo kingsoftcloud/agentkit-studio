@@ -30,6 +30,11 @@ on:
         description: Public feed target to install
         type: string
         required: true
+      channel:
+        description: Studio update channel to verify
+        type: choice
+        options: [stable, develop]
+        default: stable
       require_differential:
         description: Require completed native download bytes smaller than the full installer
         type: boolean
@@ -94,11 +99,12 @@ jobs:
         env:
           AGENTKIT_TELEMETRY_DISABLED: '1'
           TARGET_VERSION: ${{ inputs.target_version }}
+          TARGET_CHANNEL: ${{ inputs.channel }}
           REQUIRE_DIFFERENTIAL: ${{ inputs.require_differential }}
         run: |
           $options=@()
           if ($env:REQUIRE_DIFFERENTIAL -eq 'false') { $options+= '--allow-full-fallback' }
-          node scripts/verify-windows-online-update.mjs --baseline $env:STUDIO_UPDATE_BASELINE --version $env:TARGET_VERSION --output .artifacts/windows-online-update @options
+          node scripts/verify-windows-online-update.mjs --baseline $env:STUDIO_UPDATE_BASELINE --version $env:TARGET_VERSION --channel $env:TARGET_CHANNEL --output .artifacts/windows-online-update @options
           if ($LASTEXITCODE) { throw 'Real online Windows update qualification failed' }
       - name: Retain credential-free native update evidence
         if: always()

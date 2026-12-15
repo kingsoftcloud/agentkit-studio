@@ -77,26 +77,56 @@ test('public binary corruption cannot advance the canonical or compatibility fee
   assert.equal(f.uploads.some(key => key.endsWith('.yml')), false);
 });
 
-test('stable and develop accept prereleases and keep only preview as a compatibility mirror', async t => {
-  for (const channel of ['stable', 'develop']) {
-    const f = await fixture(t, channel);
-    await publishWindowsCandidate(f.options);
-    assert.ok(f.uploads.includes(`studio/feeds/win-x64/${channel}.yml`));
-    assert.ok(f.uploads.includes(`dsh-desk/feeds/win-x64/${channel}.yml`));
-    assert.deepEqual(f.uploads.slice(-2), ['studio/feeds/win-x64/preview.yml', 'dsh-desk/feeds/win-x64/preview.yml']);
-    assert.equal(f.uploads.some(key => key.endsWith('/latest.yml') || key.endsWith('/nightly.yml')), false);
+test('development publication isolates the installer, receipt and feeds from stable and legacy users', async t => {
+  const f = await fixture(t, 'develop');
+  const result = await publishWindowsCandidate(f.options);
+  assert.deepEqual(result.compatMirrors, []);
+  assert.deepEqual(f.uploads.filter(key => key.endsWith('.yml')), ['studio/feeds/win-x64/develop.yml', 'dsh-desk/feeds/win-x64/develop.yml']);
+  assert.ok(f.uploads.includes(`studio/${f.options.version}/develop/AgentKit-Studio-win-x64.exe`));
+  assert.ok(f.uploads.includes('studio/feeds/win-x64/develop-win-x64-release.json'));
+});
+
+test('stable publication advances an older development feed without replacing an equal development build', async t => {
+  const f = await fixture(t, 'stable');
+  const dev = 'studio/feeds/win-x64/develop.yml', old = 'dsh-desk/feeds/win-x64/develop.yml';
+  const deployed = Buffer.from(YAML.stringify({ version: f.options.version, files: [{ url: 'https://example.org/develop/app.exe' }] }));
+  f.objects.set(dev, deployed);
+  f.objects.set(old, Buffer.from(YAML.stringify({ version: f.options.version.replace(/\.5$/, '.3') })));
+  await publishWindowsCandidate(f.options);
+  assert.deepEqual(f.objects.get(dev), deployed);
+  assert.deepEqual(f.objects.get(old), f.objects.get('studio/feeds/win-x64/stable.yml'));
+});
+
+test('stable publication leaves a newer development release untouched in each layout', async t => {
+  const f = await fixture(t, 'stable');
+  const next = f.options.version.replace(/\.5$/, '.10');
+  const existing = Buffer.from(YAML.stringify({ version: next, files: [{ url: 'https://example.org/dev.exe' }] }));
+  for (const root of ['studio', 'dsh-desk']) f.objects.set(root + '/feeds/win-x64/develop.yml', existing);
+  const { compatMirrors } = await publishWindowsCandidate(f.options);
+  assert.equal(f.uploads.some(key => key.endsWith('/develop.yml')), false);
+  const retained = compatMirrors.filter(row => row.targetChannel === 'develop');
+  assert.equal(retained.length, 2);
+  for (const row of retained) {
+    assert.equal(row.status, 'retained');
+    assert.equal(row.version, next);
+    assert.deepEqual(row.uploaded, []);
+    assert.equal(row.feedSha512, createHash('sha512').update(existing).digest('base64'));
   }
 });
 
-test('the default Windows publication lane is nightly and rejects unknown lanes early', async t => {
-  const f = await fixture(t, 'nightly');
+test('stable is the default Windows publication and seeds development and both prior Studio feeds', async t => {
+  const f = await fixture(t, 'stable');
   const { channel, ...defaults } = f.options;
-  await publishWindowsCandidate(defaults);
-  // Canonical and bridge feed advance first; every historical lane follows them
-  // in both layouts so an old install still reaches this build in one update.
-  assert.ok(f.uploads.includes('studio/feeds/win-x64/nightly.yml'));
-  assert.ok(f.uploads.includes('dsh-desk/feeds/win-x64/nightly.yml'));
-  assert.deepEqual(f.uploads.slice(-2), ['studio/feeds/win-x64/preview.yml', 'dsh-desk/feeds/win-x64/preview.yml']);
+  const result = await publishWindowsCandidate(defaults);
+  assert.equal(result.compatMirrors.length, 6);
+  const stable = f.objects.get('studio/feeds/win-x64/stable.yml');
+  assert.ok(stable);
+  for (const root of ['studio', 'dsh-desk']) {
+    for (const target of ['stable', 'develop', 'nightly', 'preview']) {
+      assert.deepEqual(f.objects.get(root + '/feeds/win-x64/' + target + '.yml'), stable);
+    }
+  }
+  assert.ok(!f.uploads.some(key => key.endsWith('/latest.yml')));
   const g = await fixture(t, 'nightly');
   await assert.rejects(publishWindowsCandidate({ ...g.options, channel: 'beta' }), /channel must be one of nightly, stable, develop, latest, preview/);
   assert.equal(g.uploads.length, 0);

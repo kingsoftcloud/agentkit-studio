@@ -38,12 +38,12 @@ function feedBytes(version = VERSION) {
   }));
 }
 
-test('the update vocabulary defaults to nightly and reserves preview as the compatibility lane', () => {
-  assert.equal(DEFAULT_RELEASE_CHANNEL, 'nightly');
-  assert.deepEqual([...COMPATIBILITY_RELEASE_CHANNELS], ['preview']);
+test('the update vocabulary defaults to stable and keeps both previous Studio feeds compatible', () => {
+  assert.equal(DEFAULT_RELEASE_CHANNEL, 'stable');
+  assert.deepEqual([...COMPATIBILITY_RELEASE_CHANNELS], ['nightly', 'preview']);
   assert.deepEqual([...STABLE_ONLY_RELEASE_CHANNELS], ['latest']);
   assert.equal(isCompatibilityReleaseChannel('preview'), true);
-  assert.equal(isCompatibilityReleaseChannel('nightly'), false);
+  assert.equal(isCompatibilityReleaseChannel('nightly'), true);
   // `preview` is a legacy feed: old installs still read it, but it is not a
   // native runtime channel in DSH 0.3.0-rc.2.
   assert.equal(isNativeReleaseChannel('preview'), false);
@@ -112,7 +112,9 @@ test('a preview publication does not mirror onto itself, and lanes can be select
 });
 
 test('the source lane itself must be able to serve the feed version', () => {
-  assert.deepEqual(compatMirrorPlan({ version: VERSION, sourceChannel: 'stable' }).mirrors.map(({ targetChannel }) => targetChannel), ['preview', 'preview']);
+  assert.deepEqual(compatMirrorPlan({ version: VERSION, sourceChannel: 'stable' }).mirrors.map(({ targetChannel }) => targetChannel), ['develop', 'develop', 'nightly', 'nightly', 'preview', 'preview']);
+  assert.deepEqual(compatMirrorPlan({ version: VERSION, sourceChannel: 'develop' }).mirrors, []);
+  assert.throws(() => compatMirrorPlan({ version: VERSION, sourceChannel: 'develop', channels: ['stable'] }), /cannot be mirrored/);
   assert.throws(() => compatMirrorPlan({ version: VERSION, sourceChannel: 'latest' }), /latest channel requires a stable three-segment version/);
   assert.deepEqual(compatMirrorPlan({ version: '1.2.3', sourceChannel: 'latest' }).mirrors.map(({ targetChannel }) => targetChannel), ['preview', 'preview']);
 });
@@ -175,7 +177,7 @@ test('mirror evidence records the fields a publication report needs', () => {
   assert.equal(evidence.uploaded.length, 1);
   assert.throws(() => compatMirrorEvidence({ bytes }), /one planned mirror/);
   assert.throws(() => compatMirrorEvidence({ mirror: studioMirror, bytes }), /feed URL is required/);
-  assert.throws(() => compatMirrorEvidence({ mirror: studioMirror, feedUrl: `${STORAGE}/x.yml`, bytes, status: 'skipped' }), /status must be updated or unchanged/);
+  assert.throws(() => compatMirrorEvidence({ mirror: studioMirror, feedUrl: `${STORAGE}/x.yml`, bytes, status: 'skipped' }), /invalid compatibility mirror status/);
 });
 
 test('a legacy feed layout accepts the canonical studio binary it already serves', () => {
