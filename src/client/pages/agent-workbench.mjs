@@ -567,7 +567,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       breadcrumb(h, { parent: personal ? '我的专家' : '智能体', current: display?.metadata?.name || displayId,
         label: personal ? '返回我的专家' : '返回智能体列表', onBack, autoFocus: true }),
       h('header', { className: 'studio-page-header ak-workbench-heading' },
-        expertPortrait(h, displayLocal, 40),
+        expertPortrait(h, display, 40),
         h('div', { className: 'ak-workbench-title' },
           h('div', { className: 'ak-workbench-row ak-workbench-name' },
             h('h1', null, display?.metadata?.name || displayId),

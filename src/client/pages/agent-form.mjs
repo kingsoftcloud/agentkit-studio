@@ -360,7 +360,10 @@ export function createAgentForm({
         }
         const savedId = metadata.id || created?.id || initialAgent?.metadata?.id;
         if (!savedId) throw new Error('未收到保存后的 Agent ID，请在智能体列表核对草稿');
-        const saved = { id: savedId, name: metadata.name || form.name.trim(), revision: metadata.revision || 1, ...(initialAgent?.source ? { source: initialAgent.source } : {}) };
+        const saved = { id: savedId, name: metadata.name || form.name.trim(), revision: metadata.revision || 1,
+          ...(metadata.slug && { slug: metadata.slug }),
+          ...(metadata.templateSource && { templateSource: metadata.templateSource }),
+          ...(initialAgent?.source ? { source: initialAgent.source } : {}) };
         if (saveForDelivery) onSavedForDelivery(saved);
         else onCreated(saved);
       } catch (reason) {
