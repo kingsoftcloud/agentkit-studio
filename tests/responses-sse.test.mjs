@@ -124,3 +124,47 @@ test('native DSH projects existing and edited Starliu Responses routes for the l
   } finally { await dispose(); }
   assert.equal(provider.effective, raw);
 });
+
+test('legacy Studio routes scope their shared effort to capable models without rewriting saved settings', async () => {
+  const hooks = new Map();
+  const models = [
+    { id: 'flash', reasoningEfforts: { low: 'low', high: 'high' } },
+    { id: 'chat' },
+    { id: 'disabled', reasoningEfforts: false },
+    { id: 'low-only', reasoningEfforts: { low: 'low' } },
+    { id: 'explicit', reasoningEfforts: { low: 'low', high: 'high' }, defaultReasoningEffort: 'low' },
+  ];
+  const legacy = { api: 'openai-completions', baseURL: 'https://kspmas.ksyun.com/v1', reasoning: 'high', models };
+  const route = 'agentkit-studio-profile-upgraded';
+  const raw = { providers: { [route]: legacy, manual: legacy,
+    'agentkit-studio-other': { ...legacy, baseURL: 'https://example.com/v1' },
+    'agentkit-studio-all': { ...legacy, models: [models[0], models[4]] },
+    'agentkit-studio-invalid': { ...legacy, reasoning: 'max' } } };
+  const saved = structuredClone(raw);
+  let dispose;
+  const fiber = { runtime: { name: 'llm-pi-ai' }, config: raw, uid: 1,
+    update(config, noSave) {
+      assert.equal(config, raw);
+      assert.equal(noSave, true);
+      this.effective = hooks.get('internal/config')(this, () => config);
+    } };
+  const ctx = { on(event, cb) { hooks.set(event, cb); }, effect(setup) { dispose = setup(); },
+    get(key) { if (key === 'loader') return { entries: () => [{ fiber }] }; } };
+  await mountDshResponsesProxy(ctx);
+  try {
+    const projected = fiber.effective.providers;
+    assert.equal(Object.hasOwn(projected[route], 'reasoning'), false);
+    assert.deepEqual(projected[route].models.map(model => model.defaultReasoningEffort),
+      ['high', undefined, undefined, undefined, 'low']);
+    for (const name of Object.keys(raw.providers).filter(key => key !== route)) {
+      assert.equal(projected[name], raw.providers[name]);
+    }
+    const edited = { providers: { [route]: { ...legacy, api: 'openai-responses' } } };
+    const live = hooks.get('internal/config')(fiber, () => edited).providers[route];
+    assert.match(live.baseURL, /^http:\/\/127\.0\.0\.1:\d+\//);
+    assert.equal(live.reasoning, undefined);
+    assert.deepEqual(live.models, projected[route].models);
+  } finally { await dispose(); }
+  assert.equal(fiber.effective, raw);
+  assert.deepEqual(raw, saved);
+});

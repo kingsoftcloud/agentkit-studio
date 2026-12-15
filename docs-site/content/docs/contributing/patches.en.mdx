@@ -17,36 +17,62 @@ approach: **keep changes on a maintenance branch and treat the patches as that b
 
 | Fact | Value | Source |
 | --- | --- | --- |
-| Pinned baseline version | `0.2.2-rc.1` | `version` in `dsh-pin.json` |
-| Baseline commit | `66491b05…` (full SHA) | `commit` / `baseCommit` in `dsh-pin.json` |
-| Upstream ref | `dsh-v0.2.2-rc.1` | `ref` in `dsh-pin.json` |
-| Current patch series | 66 patches | `patches/dsh-v0.2.2-rc.1/manifest.json` |
-| Retired patches | 7 | `retired` in the same file |
-| Patch directory | `patches/dsh-v0.2.2-rc.1/` | `patchDirectory` in `dsh-pin.json` |
+| Pinned baseline version | `0.3.0-rc.2` | `version` in `dsh-pin.json` |
+| Baseline commit | `3c8592f5…` (full SHA) | `commit` / `baseCommit` in `dsh-pin.json` |
+| Upstream ref | `dsh-v0.3.0-rc.2` | `ref` in `dsh-pin.json` |
+| Current patch series | Entries in `patches` | `patches/dsh-v0.3.0-rc.2/manifest.json` |
+| Retired patches | 35, including 26 consolidated entries | `retired` in the same file |
+| Patch directory | `patches/dsh-v0.3.0-rc.2/` | `patchDirectory` in `dsh-pin.json` |
 
 <Callout type="warn" title="Do not write version numbers from memory">
-  The repository carries three directories — `patches/dsh-v0.2.0-rc.2/`,
-  `patches/dsh-v0.2.1-rc.2/`, and `patches/dsh-v0.2.2-rc.1/`. The two historical ones hold
-  34 and 64 patches; the table above owns the current series count. Only the one `dsh-pin.json`
-  points at is current; use it as the source of truth in docs.
+  Historical directories retain the source and checksums for each baseline. Use the `patchDirectory` field in `dsh-pin.json` to select the active series.
 </Callout>
+
+## RC.2 integration
+
+The RC.2 series retains 50 maintenance commits. The upstream `plugins.item.control` slot puts the same switch on a card and in its detail header. Patch `091` still renders the signed StarOrigin Harness versions and their actions. Keep the native icon lookup and control when changing `091` or `092`.
+
+Computer Use now uses `ui-cua.config.enabled` in Studio's `cordis.patch.yml`. DSH migrates the previous selection. Native sources and owner tests live under `packages/computer-use/`. The event producer and consumer graph is generated on demand and is no longer part of `108`.
+
+## RC.1 patch ownership
+
+The RC.1 series now has 50 maintenance commits. The 26 entries consolidated in two passes point to their active owners in `retired[].equivalence.replacements`. Before removing `004`, replaying 77, 63 or 51 patches on `bb6cdc38` produced the same Git tree, `a27db51da58a9618224865ac0639ce4520d7bb59`.
+
+Patch `004` intercepted clicks during capture, preventing native plugin and schedule rows from receiving them. The RC binds selection to each keyed `PanelRow`. Restoring upstream `SidebarRoot.tsx` passed all 132 tests in nine sidebar files, including late registration, disposal, repeated selection and menu events. Run `pnpm exec vitest run packages/client/ui-sidebar/tests` in the patched Host to reproduce. The verification list for `085` keeps the panel list and sidebar root tests. Global panels still need a right sidebar without an active Session. The Session action slot requires a Session.
+
+- Maintain product packages in `009`, desktop identity in `014` and release feeds in `019`. Windows packaging and single-range settings belong to `032`. Measured transfer bytes belong to `033`. Patch `077` handles existing macOS signing keychains.
+- If the Apple notarization wait times out, `077` retries the wait once with the original submission ID. Verify one upload and two waits. A second timeout, a rejection or a mismatched ID must block publication.
+- Patch `085` skips independent Git subscriptions for subagent conversations. Open a team member from the parent conversation, reload the page and return to the parent. The member should show no connection warning and the parent should still show local changes.
+- Patch `009` also keeps packaged client revisions stable across restarts. Electron assigns new timestamps to archive members on every launch. Leave the mobile conversation open, quit the desktop app for at least 45 seconds and reopen the same build. Verify that the transcript and composer recover automatically. Replacing the archive must still change the revision.
+- Keep the Chat presentation and task summary in `084`. RouteMind details belong to `092` and supplier metadata, capabilities and selection belong to `094`. Patch `096` provides anonymous search only when neither a model route nor an explicitly configured provider handles the request.
+- Keep profile recovery and its virtual store tests in `082`. Desktop activation and deactivation tests belong to `074`. The log in `078` records version differences without replacing installed packages.
+- Edit draft transfer in `017`, approval cancellation in `105` and external file observations in `054`. Keep workflow guest regeneration with the raw number changes in `080`.
+- Regenerate the shared Cordis catalogs and persistence projections once in `108`, after the features that produce them. Keep persistence change records in their feature commits. Review the generated diff whenever upstream changes slots or event types.
 
 ## Directory layout
 
 ```text
 dsh-pin.json                       Pinned baseline: version / commit / ref / patchDirectory / digests
-patches/dsh-v0.2.2-rc.1/
-├─ 004-sidebar-panel-lifecycle.patch   Sequence number + name + .patch
+patches/dsh-v0.3.0-rc.2/
+├─ 009-desktop-product-package.patch   Sequence number + name + .patch
 ├─ 080-native-owned-turn-recovery-and-dispatch.patch
-├─ …                                   66 files, applied in ascending order
+├─ …                                   Applied in ascending order
+├─ 100-scoped-tools-approval-preflight.patch
+├─ 101-unowned-admission-queue-wake.patch
+├─ 103-studio-desktop-packaged-update-default.patch
+├─ 104-restore-cold-session-preset.patch
+├─ 105-approval-composer-stop.patch
+├─ 106-share-host-scope-in-profiles.patch
+├─ 107-studio-model-preset-discovery.patch
+├─ 108-generated-host-contracts.patch
 ├─ manifest.json                       Review metadata: category, risk, dependencies, verification, exit condition
 └─ source.json                         Export descriptor: commit sequence, tree, bundle digest
-host-source/dsh-v0.2.2-rc.1/
+host-source/dsh-v0.3.0-rc.2/
 └─ maintenance.bundle                  Git bundle with the baseline prerequisite and the maintenance branch
 ```
 
 `PATCH_ROOT` is derived by the `Makefile` from `patchDirectory` in `dsh-pin.json`, defaulting to
-`patches/dsh-v0.2.2-rc.1`. `DSH_MAINTENANCE_ROOT` is your own maintenance checkout and must be set
+`patches/dsh-v0.3.0-rc.2`. `DSH_MAINTENANCE_ROOT` is your own maintenance checkout and must be set
 explicitly.
 
 ## The four-step workflow
@@ -68,9 +94,9 @@ Make your change in the maintenance checkout, then **one patch per commit**:
 
 ```sh
 cd ../dsh-maintenance
-git commit -m "004: fix sidebar panel lifecycle
+git commit -m "009: update desktop product setup
 
-Studio-Patch: 004"
+Studio-Patch: 009"
 ```
 
 Two hard rules:
@@ -102,6 +128,70 @@ make patch-source-verify DSH_ROOT=../deepseek-harness
 `patch-source-check` needs no DSH checkout and fits a fast loop; `patch-source-verify` needs a real
 checkout and is the last gate before you commit.
 
+## Following a new DSH release
+
+1. Check out the verified official tag in a separate directory with the Git objects for the current pin. Run the candidate check from the current Studio branch.
+
+   ```sh
+   candidate=../dsh-candidate
+   tag="$(git -C "$candidate" describe --tags --exact-match --match 'dsh-v*')"
+   mkdir -p .artifacts
+   node scripts/check-dsh-candidate.mjs "$candidate" "$tag" > .artifacts/dsh-candidate.json
+   ```
+
+   The script compares the root and CLI Node ranges, tries the patches in a private index and checks npm for the CLI, Team, API Gateway, Util Values and Cordis versions. It reads candidate metadata without installing dependencies or running candidate code.
+
+   Start with `publicationPassed` and `sourceCheckPassed`. The first requires all five packages to be published and the npm CLI to declare the same Node range as the tag. If `nodeRangeChanged` is `true`, compare the new requirement with Studio’s `.node-version`, desktop builds and runtime image.
+
+   `applicationPassed` only covers direct patch application. The script then computes `candidateSource` from the temporary index and checks for every declared Host and native test in the patched tree. Check that `missingTests` is empty and run the tests after porting. On the same baseline, `matchesReviewedSource` must be `true` for the Git tree and source digest to match the manifest. Across baselines this field is `null`. Compare the exported maintenance tree and digest with `candidateSource` and review any differences.
+
+   Inspect `reviewPatches` even after a successful check. Each patch lists upstream edits to target files in `upstreamFiles` and to related tests in `upstreamTests`. A failed publication or source check returns a nonzero status. With a missing prior baseline, `reviewPatches` is `null` and the command also exits nonzero. Fetch the history and retry. For offline rehearsal, use `scripts/rehearse-dsh-patches.mjs`.
+
+   The report lists patches that need rework, blocked dependencies and relevant Host tests. For each `needs-rework` entry the script tries a three-way merge on a copy of its temporary index. Use `threeWay` to choose the next step.
+
+   | Result | Next step |
+   | --- | --- |
+   | `clean` | Replay the source commit on the new baseline, review the diff and export the patch again. |
+   | `conflict` | Resolve each conflict, preserving upstream changes and required Studio behavior. |
+   | `unchanged` | Check whether upstream already provides the behavior before retiring the patch. |
+   | `unavailable` | Check that the patch records original object IDs and Git has the corresponding objects locally. A shallow clone may lack them. |
+
+   The three-way result is diagnostic only. Any patch that fails direct application keeps the exit code nonzero and its dependents blocked. Successful application still requires behavioral verification.
+2. Start a new maintenance branch at the candidate commit and replay the previous maintenance commits in order. Verify upstream equivalents before recording them in `retired`, and keep the evidence. Update `dsh-pin.json`, the patch inventory, and the exact DSH dependencies. Export and verify the new bundle. macOS and Windows packaging and the pre-signing Host check read the pin from the selected Studio commit. When the Node requirement changes, update `.node-version` and the Ezone musl archive together.
+3. After building the patched Host, use a fresh profile to verify all default optional bundles across a process restart. Set `AGENTKIT_DSH_ROOT` to the patched checkout.
+
+   ```sh
+   AGENTKIT_DSH_ROOT=../deepseek-harness AGENTKIT_DSH_HOME="$(mktemp -d)" \
+     pnpm verify-dsh-plugin-market --execute --all
+   ```
+
+4. Verify Session and Team recovery across versions. Build the candidate Host and install the current Studio plugin in a temporary profile. This example assumes the runtime from a trusted previous desktop package is unpacked under `../previous-runtime`. You can also supply the previous compiled `apps/cli` and its matching Studio plugin directory.
+
+   ```sh
+   export AGENTKIT_DSH_ROOT=../deepseek-harness
+   export DSH_HOME="$(mktemp -d)"
+   export STUDIO_VERIFY_PROFILE=studio-upgrade-check
+   make profile-install DSH_ROOT="$AGENTKIT_DSH_ROOT" DSH_PROFILE="$STUDIO_VERIFY_PROFILE"
+   old=../previous-runtime/dsh/node_modules
+   node scripts/verify-studio-dsh-upgrade.mjs \
+     "$old/@deepseek-ai/dsh" "$old/@kingsoftcloud/agentkit-studio"
+   ```
+
+   The script uses a loopback model and three independent Host processes. The previous build creates a Session and completes a Team task. The candidate continues the Session and runs another Team task. A cold restart then reads both histories. Check that `passed` is `true`, `restoredRuns` goes from 0 to 1 to 2, the second boot reports `model.priorContext: true`, and the last boot reports `model.requests: 0`. The script removes the test Sessions. The caller manages the temporary installation profile.
+
+5. Check update settings against a clean checkout of the official tag. Then use the patched checkout with desktop dependencies installed to exercise the updater. Neither command publishes an update.
+
+   ```sh
+   make verify-desktop-update DSH_ROOT=../dsh-candidate
+   make verify-desktop-differential DSH_ROOT="$AGENTKIT_DSH_ROOT"
+   ```
+
+   The second command runs the desktop checkout’s `electron-updater` against temporary loopback feeds. It simulates macOS and Windows clients switching between the three native channels, checks upgrades across RCs, equal versions, downgrades and paused rollouts, then verifies differential downloads. See `.artifacts/desktop-differential.json` for results. The next release number is a test fixture.
+
+   When upgrading DSH, review the official installer and digest in `scripts/windows-official-installer.mjs`. Update the size and npm `dist.integrity` of the matching `@deepseek-ai/dsh-cua-macos` release in `scripts/desktop-cua-helper.mjs`. Check the helper digest, signature and notarization in both the built macOS app and the extracted update. After installation, open Plugins → Built-in plugin configuration → Computer Use. Verify that the macOS backend is running and check Accessibility and Screen Recording permissions separately.
+
+6. Verify model selection and streaming replies with a live model. On cellular data, pair with local Studio, continue a cloud Session after disconnecting Studio, and restore pending approvals after a 45-second drop. Exercise both allow once and deny on the original pending items, then confirm desktop sync and a single receipt per run. After signing, qualify an update from an installed build and confirm the app can read the next version's feed.
+
 ## Why you cannot edit a .patch directly
 
 Because a patch is bound in five places, and every one of them fails on a hand edit:
@@ -123,7 +213,7 @@ Every entry in `manifest.json` requires these fields; omitting one fails the gat
 
 | Field | Allowed values | Purpose |
 | --- | --- | --- |
-| `id` | Three digits, e.g. `004` | Stable identifier matching the filename prefix |
+| `id` | Three digits, e.g. `009` | Stable identifier matching the filename prefix |
 | `category` | `product` / `packaging` / `lifecycle` / `session-contract` / `general-fix` / `generated-docs` / `updater` / `signing` | Classifies the blast radius |
 | `risk` | `low` / `medium` / `high` | Sets the review bar |
 | `dependsOn` | Array of other `id`s | Must point at earlier patches in the series |

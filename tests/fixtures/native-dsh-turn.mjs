@@ -9,7 +9,7 @@ import { nativeDeliveryProjection } from '@kingsoftcloud/agentkit-harness-node/n
 import { createNativeDshTurnExecutor } from '@kingsoftcloud/agentkit-harness-node/native/dsh-turn-runtime';
 
 export const name = 'studio-native-turn-verification';
-export const inject = ['llm', 'sessions', 'sessionProjections'];
+export const inject = ['llm', 'sessions', 'sessionData'];
 const digest = value => createHash('sha256').update(canonical(value)).digest('hex');
 
 /** Actual Native model/tool loop inside the shipped SDK profile. */
@@ -21,7 +21,7 @@ export async function apply(ctx, options) {
   const store = new SqliteRunStore(join(options.directory, 'native.sqlite'));
   let delegate = false;
   ctx.effect(() => () => store.close(), 'Native verification ledger');
-  ctx.effect(() => ctx.sessionProjections.register(nativeDeliveryProjection()), 'Native delivery fold');
+  const projections = await ctx.sessionData.register(nativeDeliveryProjection());
   // Model lookup is needed for SDK agent admission. Any default-loop request
   // would fail here, independently of the Native protocol server assertions.
   ctx.llm.registerAdapter(['native-fixture'], {
@@ -40,10 +40,10 @@ export async function apply(ctx, options) {
       } };
     },
   });
-  const executeTurn = createNativeDshTurnExecutor({ store, projections: ctx.sessionProjections,
+  const executeTurn = createNativeDshTurnExecutor({ store, projections,
     flush: async session => {
       const persisted = await ctx.sessions.flush(session);
-      if (persisted === true) for (const seq of Object.values(ctx.sessionProjections.stateOf(session, 'agentkitNativeDelivery').seqs)) durableSequences.add(seq);
+      if (persisted === true) for (const seq of Object.values(projections.stateOf(session).seqs)) durableSequences.add(seq);
       return persisted;
     }, owner: `sdk-${process.pid}`,
     ...(emitAgentEvent ? { publishStreamFrame: ({ agent }, frame) => {

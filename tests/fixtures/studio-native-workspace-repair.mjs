@@ -1,4 +1,5 @@
 /** Fault injection only: production Host, Kernel, tool dispatcher and Session remain intact. */
+import { sdkHostCookie } from './studio-sdk-auth.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync, openSync, fsyncSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,9 +9,7 @@ import { sessionKeyFor } from '@kingsoftcloud/agentkit-harness-node/native/works
 
 export async function installWorkspaceRepairFault(ctx, options, agentRecord) {
   const origin = ctx.webServer.getOrigin();
-  const login = await fetch(ctx.connection.authenticatedUrl(origin + '/connect'), { redirect: 'manual', signal: AbortSignal.timeout(5000) });
-  if (login.status !== 302) throw Error('Workspace repair proof authentication failed');
-  const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+  const cookie = await sdkHostCookie(ctx, origin);
   writeFileSync(join(options.directory, 'mounted-host-connection.json'), JSON.stringify({ origin, cookie }), { mode: 0o600 });
   const marker = join(options.directory, 'workspace-repair-crash.json');
   if (existsSync(marker)) return;

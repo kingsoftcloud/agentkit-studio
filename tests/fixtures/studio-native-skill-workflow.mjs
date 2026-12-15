@@ -1,12 +1,13 @@
 /** Instrumentation only: production packed mount, authenticated preset
  * admission, actual SDK Session/ToolRegistry and Native whole-turn ownership. */
+import { sdkHostCookie } from './studio-sdk-auth.mjs';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createAgentStore } from '../../src/agent-store.mjs';
 import { dshPresetId } from '../../src/agent-preset-admission.mjs';
 
 export const name = 'studio-native-skill-workflow-proof';
-export const inject = ['llm', 'sessions', 'sessionProjections', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer'];
+export const inject = ['loader', 'llm', 'sessions', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer'];
 export async function apply(ctx, options) {
   try { await mountProof(ctx, options); }
   catch (error) {
@@ -57,9 +58,7 @@ async function mountProof(ctx, options) {
     const unauthorized = await fetch(origin + '/agentkit', { method: 'POST', headers: { origin, 'content-type': 'application/json' },
       body: JSON.stringify({ method: 'host/compatibility', payload: {} }), signal: AbortSignal.timeout(5000) });
     if (unauthorized.status !== 401) throw Error('Unauthenticated Host control accepted'); await unauthorized.text();
-    const login = await fetch(ctx.connection.authenticatedUrl(origin + '/connect'), { redirect: 'manual', signal: AbortSignal.timeout(5000) });
-    if (login.status !== 302) throw Error('Host authentication failed');
-    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    const cookie = await sdkHostCookie(ctx, origin);
     const rpc = async (method, payload = {}) => {
       const response = await fetch(origin + '/agentkit', { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
         body: JSON.stringify({ method, payload }), signal: AbortSignal.timeout(10000) });
@@ -79,7 +78,7 @@ async function mountProof(ctx, options) {
     if (!rows.some(row => row.name === '@kingsoftcloud/agentkit-studio/dsh-runtime-plugin'
       && row.config?.nativeEngineContract === 'agentkit.native-dsh-turn/v1')) throw Error('Production Native preset missing');
     if (source === 'resume') {
-      if (ctx.sessionProjections.stateOf(agent.session, 'agentPreset') !== presetId) throw Error('Preset identity lost');
+      if (ctx.agentPresets.presetForSession(agent.session) !== presetId) throw Error('Preset identity lost');
       await ctx.agentPresets.recompose(agent.ctx, presetId);
     } else await ctx.agentPresets.select(agent, presetId);
     const history = agent.session.snapshotEvents();

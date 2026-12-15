@@ -1,44 +1,39 @@
-/** Update channels shared by the Studio release tools and the packaged DSH updater.
+/** Update channels shared by the Studio release tools and the DSH updater.
  *
- * The DSH Desktop runtime reads `dshDesktopUpdateChannel` from the installed
- * manifest and rejects every value other than `nightly` or `latest` at startup
- * (`apps/desktop/src/update-channel.ts` in DSH 0.2.2-rc.1). New builds must
- * therefore be sealed with a native channel. `preview` and `stable` stay
- * parseable for feeds, candidates and release records written before the rc1
- * upgrade, including the one-time preview feed freeze during migration.
+ * DSH 0.3.0-rc.2 native runtime channels are `nightly`, `stable` and `develop`.
+ * The packaging channel selects the publication feed and the initial channel
+ * for Studio installations without a saved choice. All native channels accept
+ * prereleases and explicitly disable downgrade.
  *
- * Two properties of the DSH coordinator shape the channel rules below:
- * - `allowPrerelease = channel === 'nightly'`, so `latest` (and the legacy
- *   `stable` lane) rejects a prerelease feed version with
- *   `desktop update: latest feed contains a prerelease`.
- * - Studio desktop versions are `<dsh version>.<YYYYMMDD>.<ordinal>`; while the
- *   pinned DSH version carries an `-rc.N` suffix every Studio build is a
- *   prerelease, so `nightly` is the only lane a current build can use.
+ * `latest` and `preview` remain parseable for historical feeds, candidates and
+ * release records. Existing `latest` clients use a legacy stable-only feed and
+ * still reject prereleases. `preview` remains the compatibility mirror for
+ * historical nightly clients; native `stable` must not inherit `latest`'s old
+ * prerelease restriction.
  */
 
-/** Channels the packaged DSH updater accepts from an installed manifest. */
-export const NATIVE_RELEASE_CHANNELS = Object.freeze(['nightly', 'latest']);
+/** Native runtime channels supported by DSH 0.3.0-rc.2. */
+export const NATIVE_RELEASE_CHANNELS = Object.freeze(['nightly', 'stable', 'develop']);
 
-/** Channels kept for feeds and candidates published before the DSH rc1 upgrade. */
-export const LEGACY_RELEASE_CHANNELS = Object.freeze(['preview', 'stable']);
+/** Historical feed and candidate channels retained for backward compatibility. */
+export const LEGACY_RELEASE_CHANNELS = Object.freeze(['latest', 'preview']);
 
 /** Every channel the release tools can parse, verify or publish. */
 export const RELEASE_CHANNELS = Object.freeze([...NATIVE_RELEASE_CHANNELS, ...LEGACY_RELEASE_CHANNELS]);
 
 /**
- * Channels whose updater refuses prerelease versions.
+ * Historical channels whose installed clients refuse prerelease versions.
  *
- * `latest` is the GA lane; the legacy `stable` lane used the same comparison.
- * `nightly` (and the legacy `preview` lane that mirrors it) intentionally
- * accept prerelease builds.
+ * Only legacy `latest` is stable-only. All native channels and the legacy
+ * `preview` compatibility mirror accept prerelease builds.
  */
-export const STABLE_ONLY_RELEASE_CHANNELS = Object.freeze(['latest', 'stable']);
+export const STABLE_ONLY_RELEASE_CHANNELS = Object.freeze(['latest']);
 
 /**
  * Compatibility lanes every successful publication keeps current.
  *
- * Installed clients keep requesting the channel and feed object sealed into
- * their own `app-update.yml`; they cannot be renamed remotely. Mirroring the
+ * Historical clients keep requesting the feed sealed into their own
+ * `app-update.yml`. Mirroring the
  * freshly published feed bytes onto these lanes lets every historical install
  * jump straight to the newest release in one update instead of first hopping to
  * whatever version the lane happened to freeze at.
@@ -49,16 +44,14 @@ export const COMPATIBILITY_RELEASE_CHANNELS = Object.freeze(['preview']);
 export const RELEASE_FEED_TARGETS = Object.freeze(['mac-arm64', 'win-x64']);
 
 /**
- * Channel a new production build seals unless the operator selects another one.
+ * Default feed channel for new Studio publications.
  *
- * DSH's updater rejects a prerelease version on `latest`, while every Studio
- * build carries an `-rc.N.<stamp>` suffix. `nightly` is the only native lane
- * that accepts those versions, so it is the default until Studio ships a
- * stable-semver GA build, which may then select `latest`.
+ * Native stable also accepts prereleases in DSH 0.3.0-rc.2. Keep nightly as
+ * the conservative default while `preview` mirrors it for historical clients.
  */
 export const DEFAULT_RELEASE_CHANNEL = 'nightly';
 
-/** True for the channels a packaged manifest may carry. */
+/** True for DSH's native runtime channels. */
 export function isNativeReleaseChannel(value) {
   return NATIVE_RELEASE_CHANNELS.includes(value);
 }
@@ -96,7 +89,7 @@ export function parseReleaseChannelList(value, label = 'channels') {
 /**
  * True when the version is a plain `x.y.z` release.
  *
- * A stable lane must not carry a prerelease suffix, and electron-updater only
+ * The historical latest lane rejects a prerelease suffix, and electron-updater only
  * compares three-segment semantic versions. Studio's `<dsh version>.<date>.<n>`
  * naming yields `x.y.z` only when the build is deliberately versioned as a GA
  * release without the date suffix.
@@ -108,10 +101,9 @@ export function isStableDesktopVersion(value) {
 /**
  * Fail fast when a channel cannot serve a version.
  *
- * `latest`/`stable` only accept a plain three-segment version; putting an
- * `-rc` feed on those lanes makes the packaged DSH coordinator throw and leaves
- * the client unable to check for updates at all. `nightly`/`preview` accept
- * prerelease builds.
+ * Legacy `latest` only accepts a plain three-segment version because its
+ * installed clients reject prerelease feeds. All native channels and the
+ * historical `preview` mirror accept prerelease builds.
  */
 export function assertChannelSupportsVersion(channel, version, label = 'version') {
   const lane = assertReleaseChannel(channel);

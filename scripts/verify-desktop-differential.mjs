@@ -1,4 +1,4 @@
-/** Qualify the pinned updater's ZIP/blockmap reconstruction over loopback HTTP Range. */
+/** Qualify the pinned updater's channel decisions and differential ZIP reconstruction over loopback HTTP. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { request, createServer } from 'node:http';
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { verifyDesktopFeeds } from './verification/desktop-updater.mjs';
 
 const execute = promisify(execFile);
 const studioRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,7 +27,11 @@ assert.equal(requireUpdater('../package.json').version, '6.8.9', 'Qualify the pi
 
 // Node transport only; production keeps DSH's ElectronHttpExecutor and native installer.
 class LoopbackHttpExecutor extends HttpExecutor {
-  createRequest(options, callback) { return request(options, callback); }
+  createRequest(options, callback) {
+    assert.equal(options.hostname, '127.0.0.1');
+    assert.equal(Number(options.port), server.address().port);
+    return request(options, callback);
+  }
 }
 
 const root = await mkdtemp(join(tmpdir(), 'studio-desktop-differential-'));
@@ -75,6 +80,7 @@ try {
   });
   const origin = `http://127.0.0.1:${server.address().port}`;
   const executor = new LoopbackHttpExecutor();
+  const feeds = await verifyDesktopFeeds({ dshRoot, requireUpdater, root, executor, files, origin, requests });
   const token = new CancellationToken();
   const loadMap = async file => JSON.parse(gunzipSync(await executor.downloadToBuffer(new URL(`${origin}/${file}.blockmap`), {
     cancellationToken: token,
@@ -102,7 +108,8 @@ try {
     transport: 'Node HTTP loopback single Range', targetBytes: info.size, downloadedBytes,
     reusedBytes: info.size - downloadedBytes, rangeRequests: transfers.length,
     sha512Matches: true, reconstructedZipValid: true, corruptTransferRejected: true,
-    installedUpgrade: false, signatureQualification: false, cdnQualification: false, requests,
+    installedUpgrade: false, signatureQualification: false, cdnQualification: false, feeds,
+    requests: requests.filter(item => !item.path.endsWith('.yml')),
   };
   await mkdir(dirname(reportPath), { recursive: true });
   await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');

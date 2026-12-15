@@ -2,8 +2,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { submitAgentBuild } from './build-operation.mjs';
 import { rolloutIdForRequest } from './deployment-rollouts.mjs';
+import { importedDeclaration, inspectImportedTarget } from './deployment-adoption.mjs';
 import { deploymentIdForRequest } from './deployment-store.mjs';
-import { currentDeployment, deploymentVersionId, observedManagedDeployment, pendingRollout } from './deployment-versions.mjs';
+import { currentDeployment, deploymentVersionId, observedManagedDeployment, observedReceiptVersion, pendingRollout } from './deployment-versions.mjs';
 import { admitDeploymentStorage } from './deployment-storage.mjs';
 import { portableError, sha256 } from './portable-resources.mjs';
 
@@ -15,30 +16,38 @@ const unknownReceiptStates = new Set(['CREATE_UNKNOWN', 'UPLOAD_UNKNOWN', 'UPDAT
 const failedReceiptStates = new Set(['FAILED', 'DELETED', 'ACTION_REQUIRED']);
 const changed = () => portableError('PUBLICATION_PREVIEW_CHANGED', '草稿、云端目标或发布配置已变化，请重新确认发布');
 
-export function createDeploymentPublications({ localStore, store, operations, build, images, client, scopeFor, defaultResources, sign,
-  owned, detail, prepare, create, rollouts, refresh, exclusive, describeCandidate, describeRunning }) {
+export function createDeploymentPublications({ localStore, store, operations, build, images, client, scopeFor, scopesFor = async () => [await scopeFor()], defaultResources, managedBundleRequired, sign,
+  owned, detail, prepare, create, rollouts, refresh, exclusive, describeCandidate, describeRunning, publicationBindings }) {
   const jobs = resourceId => operations.list({ kind, resourceId });
   const successfulBuild = async (agentId, revision) => (await build.list(agentId))
     .find(item => item.revision === revision && item.status === 'SUCCEEDED');
 
-  async function inspect({ agentId, revision, deploymentId = null }, signal) {
+  async function inspect({ agentId, revision, deploymentId = null, sourceCloudAgentId = null }, signal) {
     if (!/^ar-local-[a-f0-9]{16}$/.test(agentId || '') || !Number.isSafeInteger(revision) || revision < 1) throw changed();
     const local = await localStore?.get(agentId);
     if (local?.metadata?.id !== agentId || local.metadata.local !== true || local.metadata.revision !== revision) throw changed();
-    const scope = await scopeFor();
-    const identity = await client.inspectIdentity({ signal });
+    const scopes = await scopesFor(), [scope] = scopes;
+    const identity = await client.inspectIdentity({ signal, ...(sourceCloudAgentId ? { forceRefresh: true } : {}) });
     if (identity.kind !== 'subaccount') throw portableError('CLOUD_SUBACCOUNT_REQUIRED', '发布需要已核验的云端子账号');
     const runtime = local.spec.runtime.type;
     let resource, pinnedReleaseId, cloudAgentId = null, currentVersionId = null, platformVersionId = null, createKey;
-    let running = null;
-    if (deploymentId !== null) {
+    let running = null, adoption;
+    if (sourceCloudAgentId !== null) {
+      if (deploymentId !== null || !sourceCloudAgentId || sourceCloudAgentId !== local.metadata.restoreSource?.cloudAgentId) throw changed();
+      adoption = await inspectImportedTarget({ local, scopes, identity, store, client, images, defaultResources, signal });
+      const { record } = adoption;
+      cloudAgentId = record.cloudAgentId;
+      currentVersionId = deploymentVersionId(record);
+      platformVersionId = record.platformVersionId;
+      resource = record.plan.resources;
+      running = { versionId: platformVersionId, resources: resource, model: adoption.model, bindings: publicationBindings(adoption) };
+    } else if (deploymentId !== null) {
       const record = await owned(deploymentId), current = currentDeployment(record);
       if (current.plan.agentId !== agentId || current.plan.runtime !== runtime || record.state !== 'READY' || pendingRollout(record)) {
         throw portableError('PUBLICATION_TARGET_NOT_READY', '所选云端实例尚不可更新，请先核对当前部署');
       }
-      if (current.plan.revision === revision) throw portableError('PUBLICATION_VERSION_UNCHANGED', '当前草稿版本已在所选实例运行');
       await client.checkDeploymentPermission('update', record.cloudAgentId, { signal });
-      const remote = await detail(record);
+      const remote = await detail(record, { allowHistory: true, includeApiKey: false });
       if (remote.Basic.Status !== 'RUNNING' || (current.plan.deploymentType !== 'ManagedRuntime' && !(remote.Basic.ReadyReplicas > 0))) {
         throw portableError('PUBLICATION_TARGET_NOT_READY', '所选云端实例尚未就绪');
       }
@@ -48,15 +57,21 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       if (current.plan.deploymentType === 'ManagedRuntime' && !platformVersionId) {
         throw portableError('PUBLICATION_TARGET_NOT_READY', '平台尚未返回可核对的运行版本');
       }
+      const serving = observedReceiptVersion(record, remote);
+      const live = serving ? { ...record, plan: serving.plan } : current;
+      if (live.plan.revision === revision) throw portableError('PUBLICATION_VERSION_UNCHANGED', '当前草稿版本已在所选实例运行');
       pinnedReleaseId = current.plan.image.id;
       resource = current.plan.resources;
-      running = {
-        revision: current.plan.revision, buildId: current.plan.buildId, versionId: platformVersionId || currentVersionId,
-        ...(await describeRunning(current, remote, signal)),
-      };
+      if (live.plan.adopted) {
+        const declaration = importedDeclaration(remote);
+        running = { versionId: platformVersionId, resources: live.plan.resources, model: declaration.model, bindings: publicationBindings(declaration) };
+      } else {
+        running = { revision: live.plan.revision, buildId: live.plan.buildId, versionId: platformVersionId || currentVersionId,
+          ...(await describeRunning(live, remote, signal)) };
+      }
     } else {
       const previous = (await store.list()).filter(row => row.plan.agentId === agentId);
-      const related = previous.filter(row => row.plan.credentialScope === scope);
+      const related = previous.filter(row => scopes.includes(row.plan.credentialScope));
       if (previous.some(retained) || local.metadata.restoreSource?.cloudAgentId) {
         throw portableError('PUBLICATION_TARGET_REQUIRED', '此草稿已有部署或云端来源，请在原账号和区域核对更新目标。');
       }
@@ -67,19 +82,25 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       const preference = local.spec.studioDeployment;
       resource = defaultResources(preference && { cpu: preference.cpu, memoryGiB: preference.memoryGiB });
     }
-    const { catalog, image } = await images.resolve(runtime, pinnedReleaseId, { managed: true, signal });
+    const { catalog, image } = adoption ?? await images.resolve(runtime, pinnedReleaseId, { managed: true, signal });
     if (!deploymentId) admitDeploymentStorage(resource, catalog, runtime);
     const existingBuild = await successfulBuild(agentId, revision);
     const definition = existingBuild ? await build.resolve(agentId, existingBuild.id) : local;
+    if (adoption && managedBundleRequired(definition)) {
+      throw portableError('DEPLOYMENT_UPDATE_BUNDLED_UNSUPPORTED', '原地更新仅支持声明式配置，请先移除需要运行包的本地资源。');
+    }
     const candidate = await describeCandidate(definition, resource);
+    if (adoption && !candidate.model) {
+      throw portableError('MANAGED_RUNTIME_MODEL_INVALID', '请先编辑草稿并绑定可用模型，再更新原实例。');
+    }
     if (await scopeFor() !== scope) throw changed();
     signal?.throwIfAborted();
     const summary = { agentId, revision, agentName: local.metadata.name, runtime, deploymentId, cloudAgentId,
       currentVersionId, platformVersionId, environment: catalog.environment, region: catalog.region,
       resources: resource, releaseId: image.id, image: image.image, operator: identity.userName || '',
       comparison: { running, candidate: { revision, ...candidate } } };
-    const previewId = sign([scope, identity.accountId, identity.userUuid, summary, createKey]);
-    return { scope, createKey, summary: { ...summary, previewId } };
+    const previewId = sign([scope, identity.accountId, identity.userUuid, summary, createKey, adoption?.record]);
+    return { scope, createKey, adoption, summary: { ...summary, previewId } };
   }
 
   async function preparePublication(input, signal) {
@@ -104,24 +125,26 @@ export function createDeploymentPublications({ localStore, store, operations, bu
   }
 
   async function publish(input, signal) {
-    const { agentId, revision, deploymentId = null, previewId, requestId } = input || {};
+    const { agentId, revision, deploymentId = null, sourceCloudAgentId = null, previewId, requestId } = input || {};
     if (!/^ar-local-[a-f0-9]{16}$/.test(agentId || '') || !/^[a-f0-9]{64}$/.test(previewId || '')
       || !/^[a-f0-9-]{36}$/.test(requestId || '')) throw changed();
     return exclusive(`publication:${agentId}`, async () => {
-      const scope = await scopeFor(), existing = (await jobs(agentId)).filter(item => item.metadata.scope === scope);
+      const scopes = await scopesFor(), [scope] = scopes;
+      const existing = (await jobs(agentId)).filter(item => scopes.includes(item.metadata.scope));
       const previous = existing.find(item => item.metadata.requestId === requestId);
       if (previous) {
         if (previous.metadata.previewId !== previewId) throw changed();
         return { id: previous.id };
       }
       if (existing.some(item => isActive(item.status))) throw portableError('PUBLICATION_IN_PROGRESS', '该 Agent 已有发布流程在运行');
-      const selected = { agentId, revision, deploymentId };
+      const selected = { agentId, revision, deploymentId, sourceCloudAgentId };
       const confirmed = await inspect(selected, signal);
       if (confirmed.scope !== scope || confirmed.summary.previewId !== previewId) throw changed();
       const { summary, createKey } = confirmed;
       const key = `publication-${requestId}`;
-      const targetId = deploymentId || deploymentIdForRequest(createKey);
-      const rolloutId = deploymentId ? rolloutIdForRequest(key) : null;
+      const updateId = deploymentId || confirmed.adoption?.record.id;
+      const targetId = updateId || deploymentIdForRequest(createKey);
+      const rolloutId = updateId ? rolloutIdForRequest(key) : null;
       const operation = await operations.submit({ kind, resourceId: agentId, idempotencyKey: key, requestFingerprint: previewId,
         metadata: { scope, previewId, requestId, targetId, rolloutId, revision, agentName: summary.agentName, cloudAgentId: summary.cloudAgentId,
           environment: summary.environment, region: summary.region, image: summary.image, previousPlatformVersionId: summary.platformVersionId,
@@ -129,23 +152,25 @@ export function createDeploymentPublications({ localStore, store, operations, bu
         runner: async (_id, report) => {
           await report({ stage: 'build' });
           const { buildId, buildReused } = await frozenBuild(agentId, revision, key);
-          if ((await inspect(selected)).summary.previewId !== previewId) throw changed();
+          const checked = await inspect(selected);
+          if (checked.summary.previewId !== previewId) throw changed();
+          const { adoption } = checked;
           const frozen = await build.resolve(agentId, buildId);
           const compared = await describeCandidate(frozen, summary.resources);
           if (!isDeepStrictEqual({ revision: frozen.metadata.revision, ...compared }, summary.comparison.candidate)) throw changed();
           await report({ stage: 'deploy', buildId, buildReused });
           const buildInput = { agentId, buildId, deploymentType: 'ManagedRuntime', releaseId: summary.releaseId, resources: summary.resources };
-          const preview = deploymentId ? await rollouts.prepare({ deploymentId, buildId, releaseId: summary.releaseId })
+          const preview = updateId ? await rollouts.prepare({ deploymentId: updateId, buildId, releaseId: summary.releaseId }, adoption)
             : await prepare(buildInput);
           if (preview.agentId !== agentId || preview.revision !== revision || preview.buildId !== buildId
             || preview.environment !== summary.environment || preview.region !== summary.region
             || !isDeepStrictEqual(preview.resources, summary.resources) || preview.image.image !== summary.image
-            || (deploymentId && (preview.fromVersionId !== summary.currentVersionId
+            || (updateId && (preview.fromVersionId !== summary.currentVersionId
               || (preview.expectedPlatformVersionId ?? null) !== summary.platformVersionId))) throw changed();
           // Validate the same account once more before handing off to the
           // existing preview and deployment claim checks.
           if (await scopeFor() !== scope) throw changed();
-          const record = deploymentId ? await rollouts.apply({ ...preview, idempotencyKey: key })
+          const record = updateId ? await rollouts.apply({ ...preview, idempotencyKey: key }, adoption)
             : await create({ ...buildInput, bundleId: preview.bundleId, bundleUploadId: preview.bundleUploadId,
               previewId: preview.previewId, idempotencyKey: createKey });
           return { deploymentId: record.id, buildId };
@@ -155,8 +180,8 @@ export function createDeploymentPublications({ localStore, store, operations, bu
     });
   }
 
-  function matchesPublication(record, { agentId, scope, rolloutId, buildId }) {
-    if (record?.plan.credentialScope !== scope || record.plan.agentId !== agentId) return false;
+  function matchesPublication(record, { agentId, scopes, rolloutId, buildId }) {
+    if (!scopes.includes(record?.plan.credentialScope) || record.plan.agentId !== agentId) return false;
     if (!rolloutId) return record.plan.buildId === buildId;
     return (findRollout(record, rolloutId)?.plan?.buildId === buildId)
       || record.versions?.some(version => version.id === rolloutId && version.plan.buildId === buildId);
@@ -164,8 +189,8 @@ export function createDeploymentPublications({ localStore, store, operations, bu
 
   async function publications(agentId, signal, limit = 15) {
     if (!/^ar-local-[a-f0-9]{16}$/.test(agentId || '')) return { items: [] };
-    const scope = await scopeFor();
-    const history = (await jobs(agentId)).filter(row => row.metadata.scope === scope);
+    const scopes = await scopesFor();
+    const history = (await jobs(agentId)).filter(row => scopes.includes(row.metadata.scope));
     const rows = history.slice(0, Number.isSafeInteger(limit) ? Math.min(100, Math.max(1, limit)) : 15);
     const items = await Promise.all(rows.map(async (row, index) => {
       const { targetId, rolloutId, revision, agentName, previousPlatformVersionId, operator } = row.metadata;
@@ -174,7 +199,7 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       let record = buildId ? await store.get(targetId) : null;
       // Never infer the result of this publication from an unrelated update
       // to the same instance, or from a cached status for a different build.
-      const intent = { agentId, scope, rolloutId, buildId };
+      const intent = { agentId, scopes, rolloutId, buildId };
       if (!matchesPublication(record, intent)) record = null;
       // First-publish retries share the creation key for the same target.
       // Without a recorded handoff, only recover a receipt created while this

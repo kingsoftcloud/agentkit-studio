@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
   "repository": "https://github.com/deepseek-ai/deepseek-harness.git",
-  "version": "0.2.2-rc.1",
-  "commit": "66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db",
-  "ref": "dsh-v0.2.2-rc.1",
-  "baseCommit": "66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db",
+  "version": "0.3.0-rc.2",
+  "commit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
+  "ref": "dsh-v0.3.0-rc.2",
+  "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
   "hostContract": 1,
-  "nodeRange": ">=24.9.0",
-  "patchDirectory": "patches/dsh-v0.2.2-rc.1",
-  "patchedTree": "de7d95ea43daae7adcd5b415ffe11c1722958dea",
-  "patchedSourceSha256": "800837bf04ff6f8581067a5698ae0161daafd6d0916abb1b9b5be688a225cf34",
-  "maintenanceSource": "patches/dsh-v0.2.2-rc.1/source.json"
+  "nodeRange": "^24.22.3 || >=26.13.1",
+  "patchDirectory": "patches/dsh-v0.3.0-rc.2",
+  "patchedTree": "8a57a6ef88ef3579662495917cb32f498132ae1d",
+  "patchedSourceSha256": "a6bc4411fc5b19cdb7902dba6b0608a0c54d37689a0a7af32b7d5e729f89ad38",
+  "maintenanceSource": "patches/dsh-v0.3.0-rc.2/source.json"
 }

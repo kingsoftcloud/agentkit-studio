@@ -8,13 +8,37 @@ function bindingFixture(admit) {
   const navCtx = { sessions: { create: async payload => { calls.push(['create', payload]); return 'blank'; } }, uiWorkspace: { openSession: id => calls.push(['open', id]) } };
   const ctx = { remote: { agentPresets: { select: async () => ({ ok: true }) }, session: { selectModel: async payload => { calls.push(['model', payload]); return { ok: true }; } } }, layout: { selectPanel() {} } };
   const binding = createNativeSessionBinding({ navCtx, remote: ctx.remote, layout: ctx.layout, hostRemote: { ensureDshPreset: admit }, writeConversationAgent() {}, actions: { confirm: message => calls.push(['notice', message.detail]) }, console: { warn() {}, error() {} } });
-  return { bind: binding.bindAgent, dispose: binding.dispose, calls };
+  return { bind: binding.bindAgent, dispose: binding.dispose, calls, navCtx };
 }
 
 test('resource admission failure leaves no orphan Session or navigation', async () => {
   const f = bindingFixture(async () => { throw new Error('MCP certificate refused'); });
   await f.bind('agent-with-unreachable-mcp');
   assert.deepEqual(f.calls, [['notice', 'MCP certificate refused']]);
+});
+
+test('an expert example is staged in the new session before opening and releases the draft even if blocked', async () => {
+  const f = bindingFixture(async () => ({ presetId: 'role' }));
+  const target = {};
+  let result = 'applied', retained = 0;
+  f.navCtx.sessions.retain = id => {
+    assert.equal(id, 'blank');
+    retained++;
+    return { binding: target, release: () => { retained--; } };
+  };
+  f.navCtx.conversation = { input: { requestDraftInitialization(binding, options) {
+    assert.equal(binding, target);
+    f.calls.push(['draft', options.prompt, options.whenDraftExists]);
+    return result;
+  } } };
+  const entry = { agentId: 'expert', prompt: 'Editable example', throwOnError: true };
+  await f.bind(entry);
+  assert.deepEqual(f.calls.slice(-2), [['draft', entry.prompt, 'keep'], ['open', 'blank']]);
+  assert.equal(retained, 0);
+  result = 'blocked';
+  await assert.rejects(f.bind(entry), /示例任务/);
+  assert.equal(retained, 0);
+  assert.equal(f.calls.filter(([event]) => event === 'open').length, 1);
 });
 
 test('workspace-free native entry needs no Agent and retains the session model without changing the default', async () => {

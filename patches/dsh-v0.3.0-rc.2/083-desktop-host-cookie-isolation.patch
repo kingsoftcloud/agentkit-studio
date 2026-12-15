@@ -1,0 +1,102 @@
+diff --git a/apps/desktop/README.i18n.yaml b/apps/desktop/README.i18n.yaml
+index aa1b8588416bca6c2a0d4502afcdb562158bacb1..13d1240dda17ae00a12246ef3ef64a49b43bf845 100644
+--- a/apps/desktop/README.i18n.yaml
++++ b/apps/desktop/README.i18n.yaml
+@@ -15,8 +15,8 @@
+   en: 127ea90553cb6af7
+   zh: 7b1c5aec8558c684
+ /deepseek-harness-desktop/application-overview:
+-  en: 74773b0bb2257cb1
+-  zh: c96a0024bf6e17c1
++  en: f4659d9d4c91b6a9
++  zh: 076a1a9d6c2e3f3a
+ /deepseek-harness-desktop/terminal-command:
+   en: 988bf8bb84cf7c9a
+   zh: 28cefc949c7f52ce
+diff --git a/apps/desktop/README.md b/apps/desktop/README.md
+index 261af2b73f422e486e03958b9ba03e2b69d34bd0..77d7a0aa951fb319c3b2a9e9812d1a5c90dfbf8e 100644
+--- a/apps/desktop/README.md
++++ b/apps/desktop/README.md
+@@ -43,6 +43,8 @@ Electron generates a fresh random credential for each owned Host process. After
+ 
+ Desktop binds `127.0.0.1`, the address Electron dials for the ready URL and the WebSocket credential filter. WebSocket streams use `ws:` or `wss:` according to the Host listener; credentials require matching authority and scheme.
+ 
++Desktop keeps only the current Host-issued credential in the Electron main process. Native onboarding, account requests, and Web forwarding attach it explicitly without consulting Chromium’s cookie store, so cookies left by older builds on previous loopback ports do not prevent startup.
++
+ The first application-menu command, **About DeepSeek Harness**, opens Electron's native About panel with the application icon, product name, and installed release version. The menu follows the Desktop shell locale. On macOS, Hide, Hide Others, Show All, and Quit use localized labels; Hide and Quit include the DeepSeek Harness product name. These commands retain their native actions and shortcuts. macOS reads the icon from its application bundle, so an unpackaged development launch displays Electron's icon; Windows receives the packaged PNG.
+ 
+ Desktop’s local native directory flow opens an Electron folder dialog attached to the application window, restoring, showing, and focusing that window first. Concurrent requests share one dialog; cancellation returns no path and failures remain retryable. Ordinary Web uses the Host chooser. Browse mode lists Host directories. On Linux without zenity or kdialog, automatic selection uses browse instead of the Electron dialog.
+diff --git a/apps/desktop/README.zh.md b/apps/desktop/README.zh.md
+index 96510e3276819464ff4dea64975686897ccb6d2b..6d8a07cdf4ed35e70d5f5089504319f0afb59fba 100644
+--- a/apps/desktop/README.zh.md
++++ b/apps/desktop/README.zh.md
+@@ -43,6 +43,8 @@ Electron 为每个自行启动的 Host 进程生成新的随机凭据。收到
+ 
+ Desktop 绑定 `127.0.0.1`，即 Electron 为就绪 URL 与 WebSocket 凭据过滤器拨号的地址。WebSocket 流按 Host 监听器使用 `ws:` 或 `wss:`；附加凭据要求 authority 与 scheme 均匹配。
+ 
++桌面主进程只保留当前 Host 签发的凭据。原生欢迎页、账号请求和 Web 转发显式携带该凭据，不查询 Chromium 的 Cookie 存储，因此旧版本在其他 loopback 端口留下的 Cookie 不会阻塞启动。
++
+ 应用菜单第一项“**关于 DeepSeek Harness**”打开 Electron 原生关于面板，展示应用图标、产品名称和当前安装的发布版本。菜单文案跟随桌面壳的语言。macOS 的隐藏、隐藏其他、显示全部和退出条目使用本地化文案，隐藏和退出条目包含 DeepSeek Harness 产品名称。这些条目保留原生动作和快捷键。macOS 从应用包读取图标，因此未打包的开发启动会显示 Electron 图标；Windows 使用随包分发的 PNG。
+ 
+ Desktop 的本地原生目录流程打开绑定应用窗口的 Electron 文件夹对话框，并先恢复、显示和聚焦该窗口。并发请求共用一个对话框；取消不返回路径，失败后可以重试。普通 Web 使用 Host 选择器。浏览模式列出 Host 目录。Linux 缺少 zenity 或 kdialog 时，自动选择使用浏览模式，不使用 Electron 对话框。
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index b02e04ee4b230187b9e49d91c96cf43919d26b84..28540770886b9ec59d65a51050ca325780d0da14 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -583,8 +583,8 @@ async function main(): Promise<void> {
+         void removeLegacyHostCookies(session.defaultSession.cookies, ready.url)
+           .catch((error: unknown) => { console.error('desktop: legacy Host cookie cleanup failed', error) })
+         if (ready.injections === undefined) throw new Error('Desktop Host did not provide boot injections')
+-        injections = ready.injections
+         welcomeBackend = connectDesktopWelcome(ready.url, cookie)
++        injections = ready.injections
+         analyticsEnabled = await welcomeBackend.analyticsEnabled().catch(() => false)
+         if (!reportedLaunch) { reportedLaunch = true; void track('desktop_app_launch', {}) }
+         stopAccount?.()
+diff --git a/apps/desktop/src/welcome-backend.ts b/apps/desktop/src/welcome-backend.ts
+index 1c8fd919d05f5372e0b4f8089a81024dfdbd54cf..e034c5b60c964adea6c4e1bc50218a4f2171ffb3 100644
+--- a/apps/desktop/src/welcome-backend.ts
++++ b/apps/desktop/src/welcome-backend.ts
+@@ -60,7 +60,10 @@ export function connectDesktopWelcome(
+       headers: { 'content-type': 'application/json', cookie },
+       body: JSON.stringify({ type: 'client-request', rpcId, method, payload: { args: request.args } }),
+     })
+-    if (!response.ok) throw new Error('desktop welcome: Web request failed')
++    if (!response.ok) {
++      await response.body?.cancel()
++      throw new Error(`desktop welcome: Web request failed (${method}, HTTP ${response.status})`)
++    }
+     const envelope: unknown = await response.json()
+     if (!record(envelope) || envelope.type !== 'server-response' || envelope.rpcId !== rpcId
+       || !record(envelope.result) || envelope.result.ok !== true) {
+@@ -129,7 +132,7 @@ export function connectDesktopWelcome(
+       themePreference: themePreference(namespaces),
+     }
+   }
+-  return {
++  const backend: DesktopWelcomeBackend = {
+     account,
+     read,
+     async analyticsEnabled() {
+@@ -156,4 +159,5 @@ export function connectDesktopWelcome(
+       }
+     },
+   }
++  return backend
+ }
+diff --git a/apps/desktop/tests/welcome-host.spec.ts b/apps/desktop/tests/welcome-host.spec.ts
+index 5f96a75bd82f29fd9eb5a961d857b918f628a791..19c8e28a7c08486a895fcc58c030ef11723baaf0 100644
+--- a/apps/desktop/tests/welcome-host.spec.ts
++++ b/apps/desktop/tests/welcome-host.spec.ts
+@@ -124,4 +124,11 @@ describe('desktop welcome Web operations', () => {
+     expect(init?.signal).toBeInstanceOf(AbortSignal)
+     expect(JSON.parse(init!.body as string)).toMatchObject({ payload: { args: { event } } })
+   })
++
++  it('reports the failing RPC and status without including the response body', async () => {
++    const host = transport()
++    const backend = connectDesktopWelcome(url, cookie, host.send)
++    host.send.mockResolvedValueOnce(new Response('private server diagnostic', { status: 431 }))
++    await expect(backend.readLocalePreference()).rejects.toThrow(/^desktop welcome: Web request failed \(settings\/describe, HTTP 431\)$/u)
++  })
+ })

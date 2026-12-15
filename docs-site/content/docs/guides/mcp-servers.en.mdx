@@ -4,7 +4,7 @@ description: "Add an MCP server, store credentials as env:// references, probe t
 status: new
 ---
 
-An MCP server is the only path for an agent to call external systems. This page goes from "add a server" to "the agent can select its tools", touching exactly two places: **Resource library → MCP** and the **Bind capabilities** step of the agent form.
+Choose a service under **Resources → Discover → Connectors** or add one manually under **My resources**. This guide covers connecting a service, inspecting its tools and binding them to an agent.
 
 <Callout type="info" title="Prerequisites">
   - A reachable MCP service: an `http(s)` URL for HTTP / SSE, or an executable launch command for stdio.
@@ -17,13 +17,17 @@ An MCP server is the only path for an agent to call external systems. This page 
 <Steps>
 
 <Step>
-### Open the add-server dialog
+### Choose or add an MCP service
 
-Go to **Resource library** → pick **MCP** in the resource-type tabs → click **Add MCP server** in the top-right corner.
+In **Resources → My resources → MCP**, select **All** or **Local** and click **Add MCP**. If you already have a URL or launch command, enter it as described below.
 
-The resource library owns only the catalog lifecycle: discovery, import, probing, viewing, deletion, refresh. **Agent bindings are maintained on the agent creation or edit page**, not here.
+You can also click **Discover connectors** to see service URLs, credentials and examples. Click **Connect** or **Configure connection**. Studio reads the tool list after connecting. Complete any required third-party authorization first.
 
-<Callout type="info" title="Where to look">The **Marketplace / Installed / Connected** sub-navigation and the **Add MCP server** button on the MCP tab.</Callout>
+<Callout type="info" title="Deploy a cloud MCP service">
+Choose **AgentKit Cloud → New cloud MCP**, enter a service name and provide a KS3 code package accessible in the selected region, such as `ks3://bucket/path/service.zip`. Confirm possible charges before creating the service. Studio saves the returned API key in the local credential service. If saving the key fails, check the existing service before retrying.
+
+Click the cloud service name to view details, edit its description or delete the service. Deleting it affects every agent that calls it. To change one agent's binding, edit the agent.
+</Callout>
 </Step>
 
 <Step>

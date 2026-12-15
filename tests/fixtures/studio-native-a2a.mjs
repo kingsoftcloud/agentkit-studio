@@ -22,6 +22,7 @@
  * loop; this fixture only sets up the mounted Host, admits the preset, and
  * registers tool admission logging. It does NOT call host.executeTurn directly.
  */
+import { sdkHostCookie } from './studio-sdk-auth.mjs';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -29,7 +30,7 @@ import { createAgentStore } from '../../src/agent-store.mjs';
 import { dshPresetId } from '../../src/agent-preset-admission.mjs';
 
 export const name = 'studio-native-a2a-verification';
-export const inject = ['llm', 'sessions', 'sessionProjections', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer'];
+export const inject = ['loader', 'llm', 'sessions', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer'];
 
 export async function apply(ctx, options) {
   try {
@@ -256,9 +257,7 @@ async function applyProof(ctx, options) {
       body: JSON.stringify({ method: 'host/compatibility', payload: {} }), signal: AbortSignal.timeout(5000) });
     if (unauthorized.status !== 401) throw Error('Mounted Host accepted unauthenticated control RPC');
     await unauthorized.text();
-    const login = await fetch(ctx.connection.authenticatedUrl(origin + '/connect'), { redirect: 'manual', signal: AbortSignal.timeout(5000) });
-    if (login.status !== 302) throw Error('Mounted Host connection authentication failed');
-    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    const cookie = await sdkHostCookie(ctx, origin);
     const rpc = async (method, payload = {}) => {
       const response = await fetch(origin + '/agentkit', { method: 'POST',
         headers: { cookie, origin, 'content-type': 'application/json' },
@@ -289,7 +288,7 @@ async function applyProof(ctx, options) {
       && row.config?.nativeEngineContract === 'agentkit.native-dsh-turn/v1'))
       throw Error('Production Native preset was not admitted');
     if (source === 'resume') {
-      if (ctx.sessionProjections.stateOf(agent.session, 'agentPreset') !== presetId)
+      if (ctx.agentPresets.presetForSession(agent.session) !== presetId)
         throw Error('Native preset identity was not persisted');
       await ctx.agentPresets.recompose(agent.ctx, presetId);
     } else await ctx.agentPresets.select(agent, presetId);
@@ -331,7 +330,7 @@ async function applyProof(ctx, options) {
         }
       }
       const managedStatus = () => managedExecution ? managedExecution.status(managedAgent)
-        : ctx.get('sessionProjections').stateOf(managedAgent.session, 'agentkitManagedNativeOwner');
+        : managedAgent.session.readonlyView().getState('agentkitManagedNativeOwner')?.value;
       if (inboundProof?.formalBinding && source === 'resume')
         await writeFile(join(options.directory, 'managed-session-history-cold.json'), JSON.stringify(managedAgent.session.snapshotEvents()));
       await appendFile(join(options.directory, 'managed-session-owner.jsonl'), JSON.stringify({ phase: 'loaded', pid: process.pid,

@@ -50,6 +50,62 @@ export default String.raw`
 [data-agentkit-studio="product-application"] [data-studio-tabs] > button { flex: 0 0 auto; white-space: nowrap; }
 [data-agentkit-studio="product-application"] [data-studio-heading],
 [data-agentkit-studio="product-application"] [data-studio-content-intro] { flex-wrap: wrap; align-items: flex-start; }
+@media (max-width: 600px) {
+  [data-agentkit-mobile-remote] [data-sidebar-opener] { min-inline-size: 44px; min-block-size: 44px; }
+  [data-agentkit-mobile-remote] [data-composer-card] { border-radius: 18px; }
+  [data-agentkit-mobile-remote] [data-message-bubble] { border-radius: 16px 5px 16px 16px; }
+  [data-agentkit-mobile-remote] [data-conversation-scroll] { overscroll-behavior-y: contain; }
+  /* The DSH control row follows the input. Leave attachments, overlays and the desktop composer alone. */
+  [data-agentkit-mobile-remote] [data-composer-card] > [data-input-scroll] + :last-child {
+    padding: 4px 10px 10px;
+    gap: 8px;
+  }
+  [data-agentkit-mobile-remote] [data-composer-card] > [data-input-scroll] + :last-child button:not([role]) {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    touch-action: manipulation;
+  }
+  [data-agentkit-mobile-remote] [data-composer-card] > [data-input-scroll] + :last-child button:has([data-model-id]) {
+    max-inline-size: clamp(110px, calc(100vw - 235px), 190px);
+    background: var(--dsw-specific-selector);
+    border-radius: 14px;
+    padding-inline: 9px;
+    color: var(--dsw-alias-label-primary);
+  }
+  [data-agentkit-mobile-remote] [data-composer-card] [data-slot="conversation.input.permission"] button {
+    background: var(--dsw-specific-selector);
+    border-radius: 14px;
+  }
+  [data-agentkit-mobile-remote] [data-composer-card] > [data-input-scroll] + :last-child > div > button > svg {
+    width: 20px;
+    height: 20px;
+  }
+  [data-agentkit-mobile-remote] [data-conversation-scroll] [data-clock] button {
+    min-block-size: 36px;
+    min-inline-size: 36px;
+    touch-action: manipulation;
+  }
+  [data-agentkit-mobile-remote] [data-conversation-scroll] [data-clock] {
+    min-block-size: 36px;
+    gap: 5px;
+  }
+  [data-agentkit-mobile-remote] [data-model-menu] {
+    width: min(380px, calc(100vw - 24px));
+    max-height: min(480px, calc(100dvh - 112px));
+    right: 12px;
+    border-radius: 16px;
+    padding: 6px;
+  }
+  [data-agentkit-mobile-remote] [data-model-menu] button:is([role="menuitem"], [role="menuitemradio"]) {
+    min-block-size: 44px;
+    padding-inline: 10px;
+    font-size: 14px;
+  }
+  [data-agentkit-mobile-remote] header[data-window-drag] :is([data-session-panel-toggle], button[data-context-menu-trigger], [data-sidebar-right-expand]) {
+    min-inline-size: 38px;
+    min-block-size: 38px;
+  }
+}
 @supports (height: 100dvh) {
   .studio-dialog-backdrop { --studio-dialog-viewport: 100dvh; }
 }

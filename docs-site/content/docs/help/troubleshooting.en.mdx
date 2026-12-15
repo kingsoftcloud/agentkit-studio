@@ -45,7 +45,7 @@ The text on screen is sometimes prose, and the code lives inside a collapsed det
 | Symptom | Error code | Cause | Fix |
 | --- | --- | --- | --- |
 | Nothing responds at all | `HOST_CONNECTION_MISSING` | Studio local tasks need a connected Studio host (`src/remote/control-client.mjs:144`) | Check the status pill; restart the host and retry |
-| The plugin is refused at load | `STUDIO_HOST_INCOMPATIBLE` | The host version misses `engines.dsh` (`src/host/compatibility.mjs:40`) | Upgrade to the pinned DSH baseline `0.2.2-rc.1` |
+| The plugin is refused at load | `STUDIO_HOST_INCOMPATIBLE` | The host version misses `engines.dsh` (`src/host/compatibility.mjs:40`) | Upgrade to the pinned DSH baseline `0.3.0-rc.2` |
 | Managed sessions will not start | `NATIVE_ENGINE_UNAVAILABLE` | Managed native Harness needs an independent service binding (`src/host/bootstrap.mjs:406`) | Configure and start the separate Harness service |
 | "No independent Harness bound" | `NATIVE_ENGINE_WORKSPACE_UNAVAILABLE` | This workspace has no independent Harness binding (`agent-preset-admission.mjs:335`) | Switch to a configured workspace |
 | Harness configuration error | `NATIVE_ENGINE_CONFIG_INVALID` | One of workspace, service address, credentials or preview address is invalid (`src/providers/engine-service-workspaces.mjs:57`) | Verify all four |

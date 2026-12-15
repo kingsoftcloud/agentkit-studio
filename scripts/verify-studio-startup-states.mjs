@@ -70,14 +70,16 @@ try {
         modelProfiles: [{ id: 'startup-fixture', modelName: 'fixture', provider: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1', credentialName: 'STUDIO_STARTUP_FIXTURE_KEY', enabled: true, default: true }],
         modelProfileKeys: { STUDIO_STARTUP_FIXTURE_KEY: 'synthetic-startup-fixture' },
       } : {}),
-      ...(cloud ? { cloudAccessKey: 'synthetic-startup-access', cloudSecretKey: 'synthetic-startup-secret' } : {}),
+      ...(cloud ? { cloudAccessKey: 'synthetic-startup-access', cloudSecretKey: 'synthetic-startup-secret', cloudServerUrl: 'http://127.0.0.1:1' } : {}),
     };
     await writeFile(join(home, 'config.yaml'), JSON.stringify(config), { mode: 0o600 });
     const env = { AGENTKIT_HOME: home, CODEX_HOME: join(home, 'codex') };
-    fiber = await running.ctx.plugin({ name: `studio-startup-state-${name}`, inject: ['connection', 'webServer', 'credentials'],
-      apply: ctx => mountStudioHost(ctx, { env, configurationHome: home,
-        ...(!resources ? { resourceAdapterFactory: async () => { throw Object.assign(new Error('controlled unavailable resource'), { code: 'FIXTURE_RESOURCE_DOWN' }); } } : {}),
-      }),
+    fiber = await running.ctx.plugin({ name: `studio-startup-state-${name}`, inject: ['connection', 'webServer', 'credentials', 'loader'],
+      async apply(ctx) {
+        await mountStudioHost(ctx, { env, configurationHome: home,
+          ...(!resources ? { resourceAdapterFactory: async () => { throw Object.assign(new Error('controlled unavailable resource'), { code: 'FIXTURE_RESOURCE_DOWN' }); } } : {}),
+        });
+      },
     });
     assert.equal(fiber.state, 2, 'Host must activate in this configuration');
     stage = `${name}:settings`;
@@ -85,9 +87,12 @@ try {
     assert.equal(settings.modelConfigured, model);
     assert.equal(settings.cloudAccountConfigured, cloud);
     stage = `${name}:local-agent`;
-    const agent = await request('agents/create-local', { name: `startup-${name}`, runtimeType: 'dsh-native' });
+    const agent = await request('agents/create-local', { name: `startup-${name}`, runtimeType: 'dsh-native',
+      ...(!resources ? { spec: { bindings: { mcpServers: [{ resourceId: 'fixture' }] } } } : {}) });
     assert.equal((await request('agents/local-get', { agentId: agent.metadata.id })).metadata.id, agent.metadata.id);
-    if (!resources) await assert.rejects(resolveRuntimeBridge(running.ctx).executeResourceTool({ resourceId: 'fixture', name: 'fixture' }), { code: 'RESOURCE_SERVICE_UNAVAILABLE' });
+    if (!resources) await assert.rejects(resolveRuntimeBridge(running.ctx).executeResourceTool({
+      agentId: agent.metadata.id, resourceId: 'fixture', name: 'fixture',
+    }), { code: 'RESOURCE_SERVICE_UNAVAILABLE' });
     stage = `${name}:native-turn`;
     const provider = 'studio-startup-native-fixture';
     const unregister = running.ctx.llm.registerAdapter([provider], new NativeFixtureAdapter());

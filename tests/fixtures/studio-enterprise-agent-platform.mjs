@@ -6,12 +6,12 @@
   Agent, Build and preset admission is performed over the real authenticated
   /agentkit HTTP control plane (routes/http.mjs connection.admit) — the same
   routes the Studio UI uses — from inside the mounted Host process, because
-  /connect authentication is owned by the Host connection service
-  (ctx.connection.authenticatedUrl). The fixture additionally mounts the SAME
+  /connect authentication is owned by the DSH token provider. The fixture additionally mounts the SAME
   trusted production Host, registers the sentinel DSH model adapter whose
   prepareCall is the entry point of the legacy DSH loop (reaching it proves that
   loop ran, which the Native Harness must prevent), wires the real local MCP
   resource adapter, and selects the preset each Session should run. */
+import { sdkHostCookie } from './studio-sdk-auth.mjs';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -20,7 +20,7 @@ import { dshPresetId } from '../../src/agent-preset-admission.mjs';
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy';
 
 export const name = 'studio-enterprise-agent-platform-proof';
-export const inject = ['llm', 'sessions', 'sessionProjections', 'agents', 'agentPresets', 'connection', 'webServer'];
+export const inject = ['loader', 'llm', 'sessions', 'agents', 'agentPresets', 'connection', 'webServer'];
 
 const BUSINESS_SESSION = 'enterprise-business';
 const FROZEN_SESSION = 'enterprise-frozen-business';
@@ -91,10 +91,7 @@ export async function apply(ctx, options) {
   const admit = () => admission ??= admitThroughHttp();
   async function admitThroughHttp() {
     const origin = ctx.webServer.getOrigin();
-    const login = await fetch(ctx.connection.authenticatedUrl(origin + '/connect'), { redirect: 'manual', signal: AbortSignal.timeout(5000) });
-    if (login.status !== 302) throw Error(`Enterprise Host /connect authentication failed: ${login.status}`);
-    // Credential held in memory only; never written or printed.
-    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    const cookie = await sdkHostCookie(ctx, origin);
     const rpc = async (method, payload = {}) => {
       const response = await fetch(origin + '/agentkit', { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
         body: JSON.stringify({ method, payload, rpcId: method }), signal: AbortSignal.timeout(20000) });
@@ -216,7 +213,7 @@ export async function apply(ctx, options) {
         && row.config?.nativeEngineContract === 'agentkit.native-dsh-turn/v1'))
       throw Error(`Production Native preset was not admitted for ${entry.role}`);
     if (source === 'resume') {
-      if (ctx.sessionProjections.stateOf(agent.session, 'agentPreset') !== entry.presetId)
+      if (ctx.agentPresets.presetForSession(agent.session) !== entry.presetId)
         throw Error('Resumed session lost its persisted Native preset identity');
       await ctx.agentPresets.recompose(agent.ctx, entry.presetId);
     } else {

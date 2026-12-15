@@ -9,17 +9,17 @@ description: 插件与桌面版本、更新通道、发布验证和升级步骤�
 
 | 版本 | 当前值 | 谁在用 | 变了会怎样 |
 | --- | --- | --- | --- |
-| 插件版本 | `0.0.33` | `package.json#version`、npm 包 | 决定你装到哪个插件 |
-| DSH 基线 | `0.2.2-rc.1` | `studio.plugin.json#requiredDsh` | 与运行中的 DSH **精确相等**才放行 |
-| Host API | `dsh-native/0.2.2-rc.1` | `studio.plugin.json#requiredHostApi` | DSH 用它判断插件兼容 |
+| 插件版本 | `0.0.35` | `package.json#version`、npm 包 | 决定你装到哪个插件 |
+| DSH 基线 | `0.3.0-rc.2` | `studio.plugin.json#requiredDsh` | 与运行中的 DSH **精确相等**才放行 |
+| Host API | `dsh-native/0.3.0-rc.2` | `studio.plugin.json#requiredHostApi` | DSH 用它判断插件兼容 |
 | Host 契约号 | `1` | `studio.plugin.json#requiredHostContract` | 能力面变更时递增 |
-| 桌面版本 | `<DSH 版本>.<YYYYMMDD>.<序号>` | Electron 安装包与更新 feed | 决定更新能否落地 |
+| 桌面版本 | `<dsh-version>.<YYYYMMDD>.<ordinal>` | Electron 安装包与更新 feed | 决定更新能否落地 |
 
 源码：`package.json:2-3`、`studio.plugin.json:2-6`、`src/desktop-release-channels.mjs:14-16`。
 
 <Callout type="info" title="桌面版本不是插件版本">
-  桌面版本形如 `0.2.2-rc.1.20261116.1`。它由 DSH 版本 + 构建日期 + 当天序号拼成，
-  所以同一天多次构建会得到 `…20261116.1`、`…20261116.2`。插件 semver 不受它影响。
+  桌面版本形如 `0.3.0-rc.2.20261214.1`。它由 DSH 版本 + 构建日期 + 当天序号拼成，
+  所以同一天多次构建会得到 `…20261128.1`、`…20261128.2`。插件 semver 不受它影响。
 </Callout>
 
 ## 本章覆盖什么
@@ -27,25 +27,26 @@ description: 插件与桌面版本、更新通道、发布验证和升级步骤�
 | 页面 | 回答什么问题 | 适合谁 |
 | --- | --- | --- |
 | [版本说明](./release-notes.mdx) | 每个版本改了什么 | 想快速知道「值不值得升」的人 |
-| [版本兼容表](./compatibility.mdx) | 插件版本 × DSH 基线 × 最低 Node × 支持平台 | 升级前做决策的人 |
+| [版本兼容表](./compatibility.mdx) | 插件版本 × DSH 基线 × Node 运行时范围 × 支持平台 | 升级前做决策的人 |
 | [升级到 v0.0.16](./upgrade-to-0.0.16.mdx) | 破坏性变更与操作步骤 | 已经在用、要升上来的人 |
-| [桌面更新通道](./desktop-update-channels.mdx) | 4 个通道 × 2 个 feed 目标 × 2 种布局 | 运维与发布工程师 |
+| [桌面更新通道](./desktop-update-channels.mdx) | 5 个通道 × 2 个 feed 目标 × 2 种布局 | 运维与发布工程师 |
 
 ## 渠道一眼看懂
 
 | 通道 | 类型 | 接受预发布版本 | 说明 |
 | --- | --- | --- | --- |
 | `nightly` | 原生 | ✅ | **产品默认通道** |
-| `latest` | 原生 | ❌ | GA 通道，只接三段式正式版本 |
-| `preview` | 兼容 | ✅ | 历史车道，每次发布自动镜像一份 |
-| `stable` | 兼容 | ❌ | 历史车道，与 `latest` 同比较规则 |
+| `develop` | 原生 | ✅ | 需单独发布，用户可直接选择 |
+| `stable` | 原生 | ✅ | 原生稳定通道，也接受预发布版本 |
+| `latest` | 历史 | ❌ | 历史稳定通道，只接三段式正式版本 |
+| `preview` | 兼容镜像 | ✅ | 历史 nightly 客户端的兼容车道，每次发布自动镜像一份 |
 
-源码：`src/desktop-release-channels.mjs:20-35,59`。
+源码：`src/desktop-release-channels.mjs:15-52`。
 
-**为什么默认是 `nightly`？** 固定的 DSH 版本带 `-rc.N` 后缀，而 Studio 桌面版本继承了它——
-所以每个 Studio 构建都是预发布版本，只有 `nightly` 这条原生车道接受它们。
-等 DSH 发布正式版、Studio 打出三段式版本，才可能在 `latest` 上发布。
-源码：`src/desktop-release-channels.mjs:51-58`。
+**为什么默认是 `nightly`？** Studio 桌面版本继承 DSH 基线的预发布后缀。日常构建默认发布到 `nightly`，新安装也默认从这个通道获取更新。
+原生 `nightly`、`develop` 和 `stable` 均接受预发布版本。用户保存的有效选择优先于安装包的默认通道。
+历史 `latest` 只接受三段式正式版本，`preview` 则为历史 nightly 客户端镜像每次发布。
+源码：`src/desktop-release-channels.mjs:46-52,101-115`。
 
 ## 一次发布要过什么
 

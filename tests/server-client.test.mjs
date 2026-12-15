@@ -82,6 +82,25 @@ test('custom remote origins never receive cloud AK/SK signing', async () => {
   await assert.rejects(() => client.listAgents(), error => error instanceof AgentEngineError && error.code === 'SERVER_CREDENTIALS_MISSING');
 });
 
+test('custom remote origins use only their explicit service token for reads and RunAgent', async () => {
+  const requests = [];
+  const client = createAgentEngineClient({
+    configuration: configuration({ cloudServerUrl: 'https://example.invalid', cloudAccessKey: 'AK', cloudSecretKey: 'SK', cloudServiceToken: 'service-token' }),
+    sessionToken: 'loopback-token',
+    fetchImpl: async (url, init) => {
+      requests.push(url.pathname);
+      assert.equal(init.headers.Authorization, 'Bearer service-token');
+      assert.equal(init.headers['X-AgentKit-Session'], undefined);
+      assert.equal(init.headers['X-Ksc-Source'], 'agentkit-studio');
+      if (url.pathname.endsWith('/RunAgent')) return new Response('data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+      return Response.json({ Code: 0, Data: { Session: { SessionId: 'session' } } });
+    },
+  });
+  assert.equal((await client.action('GetSession', { SessionId: 'session' })).data.Session.SessionId, 'session');
+  assert.equal((await client.streamAction('RunAgent', { SessionId: 'session', Stream: true })).status, 200);
+  assert.deepEqual(requests, ['/agentengine/api/v1/GetSession', '/agentengine/api/v1/RunAgent']);
+});
+
 test('KOP calls fail closed when cloud credentials are missing', async () => {
   const client = createAgentEngineClient({ configuration: configuration({ cloudServerUrl: 'https://aicp.api.ksyun.com' }), fetchImpl: async () => { throw new Error('must not call'); } });
   await assert.rejects(() => client.listAgents(), error => error instanceof AgentEngineError && error.code === 'CLOUD_CREDENTIALS_MISSING');
@@ -97,6 +116,40 @@ test('KOP calls copy the AWS4 Authorization header into fetch', async () => {
     },
   });
   await client.listAgents();
+});
+
+test('KOP signs SubmitInteraction with the strict Server body and preserves ordinary Action bodies', async () => {
+  const requests = [];
+  const decision = {
+    AgentId: 'agent-1', SessionId: 'session-1', RunId: 'run_fixture', InteractionId: 'appr_fixture',
+    ExpectedRevision: 1, InteractionAction: 'approve', Response: {}, IdempotencyKey: 'approval-fixture',
+  };
+  const client = createAgentEngineClient({
+    configuration: configuration({ cloudServerUrl: 'https://aicp.api.ksyun.com', cloudAccessKey: 'AKTEST',
+      cloudSecretKey: 'SKTEST', cloudSessionToken: 'session-token', cloudRegion: 'pre-online' }),
+    fetchImpl: async (url, init) => {
+      requests.push({ url, init });
+      return Response.json({ Code: 0, Data: {} });
+    },
+  });
+
+  await client.action('SubmitInteraction', decision);
+  await client.action('ListAgents', { Page: 1, PageSize: 20 });
+
+  const [approval, ordinary] = requests;
+  assert.deepEqual(JSON.parse(approval.init.body), { ...decision, Action: 'SubmitInteraction' });
+  assert.deepEqual(Object.fromEntries(approval.url.searchParams), { Action: 'SubmitInteraction', Version: '2024-06-12' });
+  assert.equal(approval.init.method, 'POST');
+  assert.equal(approval.init.headers['X-Action'], 'SubmitInteraction');
+  assert.equal(approval.init.headers['X-Version'], '2024-06-12');
+  assert.equal(approval.init.headers['X-Ksc-Region'], 'cn-beijing-6');
+  assert.equal(approval.init.headers['X-KSC-CUSTOM-SOURCE'], 'pre');
+  assert.equal(approval.init.headers['X-Amz-Security-Token'], 'session-token');
+  assert.match(approval.init.headers.Authorization, /^AWS4-HMAC-SHA256 Credential=AKTEST\/\d{8}\/cn-beijing-6\/aicp\/aws4_request,/);
+  assert.deepEqual(JSON.parse(ordinary.init.body), {
+    Page: 1, PageSize: 20, Service: 'aicp', Action: 'ListAgents', Version: '2024-06-12',
+    SdkVersion: 'agentkit-studio', Region: 'cn-beijing-6', Accesskey: 'AKTEST',
+  });
 });
 
 test('KOP falls back to the intranet endpoint for inner-only accounts', async () => {
@@ -209,6 +262,7 @@ test('Skill GET falls back to the injected KOP once and does not retry its denia
       fetchImpl: async (url, init) => {
         origins.push(new URL(url).origin);
         assert.equal(init.method, 'GET');
+        assert.equal(init.headers['X-Ksc-Source'], 'agentkit-studio');
         assert.match(init.headers.Authorization, /^AWS4-HMAC-SHA256 Credential=AKTEST\//);
         if (origins.length === 1 || rejectInner) return Response.json({ Error: { Message: 'The inner account can only access through intranet' } }, { status: 403 });
         return Response.json({ Code: 0, Data: { Skills: [] } });
@@ -439,6 +493,49 @@ test('streamAction keeps RunAgent SSE on the Node credential boundary', async ()
   assert.match(request.url, /\/agentengine\/api\/v1\/RunAgent$/);
 });
 
+test('completed JSON reads release their deadline before it fires', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let requestSignal;
+  const client = createAgentEngineClient({
+    timeoutMs: 100,
+    configuration: configuration({ cloudServerUrl: 'http://127.0.0.1:8789' }),
+    fetchImpl: async (_url, { signal }) => {
+      requestSignal = signal;
+      return Response.json({ Code: 0, Data: { Agents: [], Total: 0 } });
+    },
+  });
+  await client.listAgents({ remoteOnly: true });
+  t.mock.timers.tick(200);
+  assert.equal(requestSignal.aborted, false);
+});
+
+test('managed reads enforce one deadline through fallback and pending response body', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const reading = Promise.withResolvers();
+  const client = createAgentEngineClient({
+    ...endpointOptions,
+    timeoutMs: 100,
+    configuration: configuration({ cloudAccessKey: 'AKTEST', cloudSecretKey: 'SKTEST' }),
+    fetchImpl: async (url, { signal }) => {
+      if (url.origin !== endpointOptions.innerKopUrl) {
+        t.mock.timers.tick(60);
+        return Response.json({ Error: { Message: 'The inner account can only access through intranet' } }, { status: 403 });
+      }
+      return { text() {
+        reading.resolve(signal);
+        return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+      } };
+    },
+  });
+  const pending = client.listAgents({ remoteOnly: true, managedRuntimeOnly: true });
+  const signal = await reading.promise;
+  t.mock.timers.tick(39);
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(signal.reason?.name, 'TimeoutError');
+  await assert.rejects(pending, { code: 'SERVER_UNAVAILABLE' });
+});
+
 test('streamAction uses its longer runtime timeout instead of the JSON action timeout', async () => {
   const client = createAgentEngineClient({
     configuration: configuration({ cloudServerUrl: 'http://127.0.0.1:8789', cloudServiceToken: 'local-token' }),
@@ -524,11 +621,16 @@ test('GetAgent projects the server-owned SystemPrompt into the Studio edit spec'
       Basic: { AgentId: 'ar-managed', Name: '托管 Agent', Framework: 'dsh-native' },
       Deployment: { DeploymentType: 'ManagedRuntime', Framework: 'dsh-native' },
       SystemPrompt: '只回答已确认的信息。',
+      ModelConfig: { Model: 'cloud-model', ApiKey: 'sensitive-model-value' },
+      MemoryConfig: { Enabled: false, Token: 'sensitive-memory-value' },
     } }), { status: 200 }),
   });
   const agent = await client.getAgent('ar-managed');
   assert.equal(agent.source, 'agentengine-managed-runtime');
   assert.equal(agent.spec.instructions.system, '只回答已确认的信息。');
+  assert.equal(agent.spec.model, 'cloud-model');
+  assert.deepEqual(agent.spec.memory, { enabled: false });
+  assert.doesNotMatch(JSON.stringify(agent.spec), /sensitive-/);
 });
 
 test('ListAgents marks flat ManagedRuntime rows for the Studio cloud catalog', async () => {
@@ -761,4 +863,34 @@ test('only the exact signed KOP deployment DryRun receipt authorizes the request
   const custom = createAgentEngineDeploymentClient({ configuration: configuration({ cloudServerUrl: 'https://example.com' }),
     fetchImpl: () => assert.fail('never probe writes on custom endpoints') });
   await assert.rejects(custom.checkDeploymentPermission('create'), { code: 'DEPLOYMENT_PERMISSION_UNVERIFIED' });
+});
+
+test('RunAgent conflict explains known causes without echoing payloads or retrying a possible write', async () => {
+  for (const [http, envelope, hint] of [
+    [200, { Code: 409, Message: 'Target DSH Agent version is not ready' }, /版本尚未就绪/],
+    [409, { Error: { Code: 'INVOCATION_SESSION_MISMATCH' } }, /会话不匹配/],
+    [200, { Code: 409, Message: 'private model text' }, /核对执行结果/],
+  ]) {
+    let calls = 0;
+    const client = createAgentEngineClient({
+      configuration: configuration({ cloudServerUrl: 'http://127.0.0.1:8789', cloudServiceToken: 'local-token' }),
+      fetchImpl: async () => { calls++; return Response.json({ ...envelope, RequestId: 'req-conflict' }, { status: http }); },
+    });
+    await assert.rejects(client.streamAction('RunAgent', { AgentId: 'ar-a', SessionId: 's1', Stream: true }), error =>
+      error.status === 409 && error.requestId === 'req-conflict' && hint.test(error.message) && !error.message.includes('private model text'));
+    assert.equal(calls, 1);
+  }
+});
+
+test('cloud MCP list preserves the resource identity without sending a creation credential to the client', async () => {
+  const client = createAgentEngineClient({
+    configuration: configuration({ cloudServerUrl: 'http://127.0.0.1:8789', cloudServiceToken: 'local-token' }),
+    fetchImpl: async () => Response.json({ Code: 0, Data: { MCPs: [
+      { mcp_id: 'mcp-one', name: 'Read Docs', status: 'running', api_key: 'creation-only' },
+    ], Total: 1 } }),
+  });
+  const result = await client.listResource('mcp');
+  assert.equal(result.items[0].resourceId, 'mcp-one');
+  assert.equal(result.items[0].status, 'running');
+  assert.equal(JSON.stringify(result).includes('creation-only'), false);
 });

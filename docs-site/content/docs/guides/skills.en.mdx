@@ -55,9 +55,11 @@ user-invocable: true
 <Step>
 ### Open the scan dialog
 
-Go to **Resource library** → pick **Skill** → click **Scan local skills** in the top-right corner.
+Open **Resources → My resources → Skill**, choose **All** or **Local** and click **Scan local skills**. You can also select **Discover skills**, open a skill and click **Install skill**.
 
-<Callout type="info" title="Where to look">The **Scan local skills** button and the source filter dropdown on the Skill tab.</Callout>
+<Callout type="info" title="Manage cloud skill spaces">
+Select **AgentKit Cloud** under **Skill**. Click **New skill space** to create one, or open a space to see details, edit its name and description or delete it. Type the full name to confirm deletion. Removing a space affects agents bound to it. Locally installed skills remain available.
+</Callout>
 </Step>
 
 <Step>
@@ -149,7 +151,7 @@ Key conventions:
 
 ## What success looks like
 
-- The skill appears under **Installed / Connected** in the resource library with source **Local import**.
+- Find the skill and its source under **My resources → Skill → Local**.
 - Clicking **View files** shows the directory tree and lets you read each file.
 - The skill is checked in the agent's **Bind capabilities** step.
 - A message matching the skill description produces a reply that cites concrete rules from `SKILL.md`.

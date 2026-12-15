@@ -3,6 +3,7 @@
  * additionally checkpoints the original remote task before consuming later
  * stream events. An unfinished send is never sent a second time.
  */
+import { STUDIO_SOURCE_HEADERS } from '../cloud-headers.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -140,9 +141,9 @@ function prepareA2AHost({ env = {}, bindings = [], fetchImpl = hostFetch, worklo
     const body = JSON.stringify({ A2ASpaceId: text(selectedSpace, 'A2A_SPACE_REQUIRED'), Status: 'available', PageSize: 100 });
     const url = new URL(isKop ? `/?Action=${name}&Version=${version}` : `/agentengine/api/v1/${name}`, base);
     const headers = { 'Content-Type': 'application/json', Accept: 'application/json',
-      ...(accountId ? { 'X-Ksc-Account-Id': accountId } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+      ...STUDIO_SOURCE_HEADERS, ...(accountId ? { 'X-Ksc-Account-Id': accountId } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
     if (isKop) {
-      Object.assign(headers, { 'X-Ksc-Request-Id': randomUUID(), 'X-Ksc-Region': region, 'X-Ksc-Source': 'agentkit-studio',
+      Object.assign(headers, { 'X-Ksc-Request-Id': randomUUID(), 'X-Ksc-Region': region,
         'X-Action': name, 'X-Version': version, ...(source ? { 'X-KSC-CUSTOM-SOURCE': source } : {}) });
       if (!token) {
         invariant(ak && sk, 'A2A_SERVICE_CREDENTIAL_REQUIRED');

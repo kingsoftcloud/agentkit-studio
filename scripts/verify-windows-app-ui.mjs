@@ -11,7 +11,7 @@ import YAML from 'yaml';
 import { verifyDesktopModuleGraph } from './desktop-module-graph.mjs';
 import { verifyWindowsCoexistence } from './verify-windows-coexistence.mjs';
 import { verifyOfficialDshCoexistence } from './verify-windows-official-dsh.mjs';
-import { verifyStudioOnboarding } from './verify-studio-onboarding-ui.mjs';
+import { verifyDesktopRemoteSettings, verifyStudioOnboarding } from './verify-studio-onboarding-ui.mjs';
 import { verifyDesktopTemplateId } from './verify-desktop-template-id.mjs';
 import { verifyDesktopUpgradedPreset } from './verify-desktop-upgraded-preset.mjs';
 
@@ -45,25 +45,34 @@ try {
   if (version!==expectedVersion) throw new Error('Installed Electron version differs from release input');
   const trayImage=await app.evaluate(({nativeImage})=>nativeImage.createFromPath(process.resourcesPath+'/tray.ico').getSize());
   if(trayImage.width<16 || trayImage.height<16) throw new Error('Native Windows tray image could not be decoded');
+  // Keyboard traversal needs the installed BrowserWindow to own native focus after the installer exits.
+  const window=await app.browserWindow(page);
+  const foreground=await window.evaluate(win=>{
+    if(win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    win.webContents.focus();
+    return { window:win.isFocused(), contents:win.webContents.isFocused() };
+  });
+  await window.dispose();
+  console.log('Installed first-use window focus',foreground);
   const onboardingProof=await verifyStudioOnboarding(page,join(evidence,'windows-onboarding-model.png'));
   const onboardingVisible=true;
   await page.screenshot({path:join(evidence,'windows-installed-ui.png'),fullPage:true});
   // Windows exposes both the brand row and the separate new-session button.
   await expect(page.getByRole('button',{name:/^(新会话|新建会话|New session|New chat)$/}).first()).toBeVisible({timeout:120000});
   await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
+  Object.assign(onboardingProof, await verifyDesktopRemoteSettings(page, join(evidence, 'windows-remote.png')));
   await page.getByRole('button',{name:'AgentKit Studio',exact:true}).click();
   await expect(page.getByText(expectedVersion,{exact:true}).first()).toBeVisible({timeout:30000});
   await page.screenshot({path:join(evidence,'windows-version-settings.png'),fullPage:true});
   await promisify(execFile)('powershell.exe',['-NoProfile','-File',fileURLToPath(new URL('./verify-windows-tray.ps1',import.meta.url)),'-Evidence',evidence],{timeout:60000});
   await writeFile(join(evidence,'windows-installed-ui.json'),JSON.stringify({version,actualInstalledApp:true,windowTitle:await page.title(),onboardingVisible,...onboardingProof,studioGuideNavigatesToModelSettings:true,singleRangeConfigured:true,trayResourceMatchesNexus:true,nativeTrayDecoded:true,moduleGraph},null,2));
-  const receiptPath=join(evidence,'windows-install.json');
-  const receipt=JSON.parse(await readFile(receiptPath,'utf8'));
-  await writeFile(receiptPath,JSON.stringify({...receipt,version,uiVerified:true,onboardingVisible},null,2));
   console.log('Actually installed Windows App rendered and reported the expected build version.');
 } finally {await app.close();}
 
 await verifyDesktopTemplateId({launch,evidence,version:expectedVersion});
-await verifyDesktopUpgradedPreset({archive, profile:join(root,'dsh','profiles','desktop-agentkit-studio'),launch});
+await verifyDesktopUpgradedPreset({archive, profile:join(root,'dsh','profiles','desktop-agentkit-studio'),launch,evidence});
 await writeFile(join(evidence,'windows-upgraded-preset.json'),JSON.stringify({version:expectedVersion,retainedPackagesVerified:true,workspaceSessionCreated:true,composerEditable:true},null,2));
 
 console.error('[installed-app-ui] verify DSH coexistence');
@@ -75,3 +84,8 @@ await promisify(execFile)('powershell.exe', ['-NoProfile', '-File', fileURLToPat
 console.error('[installed-app-ui] verify official DSH coexistence');
 const visibleInstall=JSON.parse(await readFile(join(evidence,'windows-installer-ui.json'),'utf8'));
 await verifyOfficialDshCoexistence(visibleInstall.installedPath, environment, root, evidence);
+
+// Leave uiVerified false until all installed-app checks have completed.
+const receiptPath=join(evidence,'windows-install.json');
+const receipt=JSON.parse(await readFile(receiptPath,'utf8'));
+await writeFile(receiptPath,JSON.stringify({...receipt,version:expectedVersion,uiVerified:true,onboardingVisible:true},null,2));

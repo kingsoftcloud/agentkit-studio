@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MockAgent, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
@@ -88,6 +88,29 @@ test('Host keeps an explicitly configured local development bridge', async t => 
   await (await services.serverClientPromise).action('ListAgents', { Page: 1, PageSize: 20 });
   assert.equal(requests[0].url.origin, 'http://127.0.0.1:31999');
   assert.equal(requests[0].headers.get('X-AgentKit-Session'), 'fixture-session');
+});
+
+test('isolated Studio Host can opt out of legacy home configuration', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'studio-no-legacy-config-'));
+  const agentkitHome = join(home, 'isolated-agentkit');
+  const ctx = context();
+  t.after(async () => { await ctx.close(); await rm(home, { recursive: true, force: true }); });
+  await mkdir(join(home, '.agentengine'));
+  await writeFile(join(home, '.agentengine', 'settings.json'), JSON.stringify({
+    modelApiKey: 'legacy-model-key', cloudAccessKey: 'legacy-cloud-key',
+  }));
+  await mkdir(agentkitHome);
+  await writeFile(join(agentkitHome, 'config.yaml'), 'cloudRegion: pre-online\n');
+  async function configuration(env) {
+    const services = createPlatformServices(ctx, { env: { AGENTKIT_HOME: agentkitHome, ...env }, configurationHome: home, cloudEndpointOptions: {} });
+    return (await services.configurationPromise).resolve();
+  }
+  const standard = await configuration({});
+  assert.equal(standard.sources.modelApiKey, 'legacy-global');
+  assert.equal(standard.sources.cloudAccessKey, 'legacy-global');
+  const isolated = await configuration({ AGENTKIT_STUDIO_INHERIT_LEGACY_CONFIG: '0' });
+  assert.deepEqual(isolated.values, { cloudRegion: 'pre-online' });
+  assert.deepEqual(isolated.sources, { cloudRegion: 'global' });
 });
 
 test('composed Host domains keep configuration, agents and resource stores isolated', async () => {

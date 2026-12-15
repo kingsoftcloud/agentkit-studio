@@ -1,0 +1,133 @@
+diff --git a/docs/subsystems/web.md b/docs/subsystems/web.md
+index 5c279401249f607848c8745bda78589b27a1b810..cedf87e0c8e1e16e76c22b1cf4c956d23f158bac 100644
+--- a/docs/subsystems/web.md
++++ b/docs/subsystems/web.md
+@@ -193,6 +193,13 @@ registerSearchProvider(provider: WebSearchProvider): () => void
+ registerModelSearch(resolve: ResolveModelSearch): () => void
+ 
+ /**
++ * Install a Host-owned anonymous search fallback for otherwise unconfigured conversations.
++ * @param search - the anonymous search implementation used after native model and configured-provider routes.
++ * @returns the disposer that removes the fallback.
++ */
++registerSearchOverride(search: ModelSearch): () => void
++
++/**
+  * Register a fetch provider, with the listing, disposal, and event behavior
+  * of {@link WebRuntime.registerSearchProvider}. Throws {@link WebError}
+  * `WEB_DUPLICATE_PROVIDER` if its id is already registered for fetch.
+diff --git a/docs/subsystems/web.zh.md b/docs/subsystems/web.zh.md
+index 455b3851c4154cb9c3dea72061a13fbfc8981fe3..a88eb91b64cda37ca6bce927f02c0c39d29c51fe 100644
+--- a/docs/subsystems/web.zh.md
++++ b/docs/subsystems/web.zh.md
+@@ -193,6 +193,13 @@ registerSearchProvider(provider: WebSearchProvider): () => void
+ registerModelSearch(resolve: ResolveModelSearch): () => void
+ 
+ /**
++ * Install a Host-owned anonymous search fallback for otherwise unconfigured conversations.
++ * @param search - the anonymous search implementation used after native model and configured-provider routes.
++ * @returns the disposer that removes the fallback.
++ */
++registerSearchOverride(search: ModelSearch): () => void
++
++/**
+  * Register a fetch provider, with the listing, disposal, and event behavior
+  * of {@link WebRuntime.registerSearchProvider}. Throws {@link WebError}
+  * `WEB_DUPLICATE_PROVIDER` if its id is already registered for fetch.
+diff --git a/packages/web/web/src/index.ts b/packages/web/web/src/index.ts
+index 81a1b9ccd8274b397827d62cdc134a981b6b4440..0b878ec3b3011eb6685fb24530598d6090dc0ccd 100644
+--- a/packages/web/web/src/index.ts
++++ b/packages/web/web/src/index.ts
+@@ -126,6 +126,7 @@ export class WebRuntime extends TypertRemoteService {
+   })
+ 
+   private readonly modelSearch = new Set<ResolveModelSearch>()
++  private readonly searchOverride = new Set<{ search: ModelSearch }>()
+   private searchProviders = new Map<string, WebSearchProvider>()
+   private fetchProviders = new Map<string, WebFetchProvider>()
+   private readonly searchProviderEnv: string | undefined
+@@ -164,6 +165,18 @@ export class WebRuntime extends TypertRemoteService {
+   }
+ 
+   /**
++   * Install a Host-owned anonymous search fallback for otherwise unconfigured conversations.
++   * @param search - the anonymous search implementation used after native model and configured-provider routes.
++   * @returns the disposer that removes the fallback.
++   */
++  registerSearchOverride(search: ModelSearch): () => void {
++    if (this.searchOverride.size !== 0) throw new WebError('a search override is already registered', 'WEB_DUPLICATE_PROVIDER')
++    const registration = { search }
++    this.searchOverride.add(registration)
++    return () => { this.searchOverride.delete(registration) }
++  }
++
++  /**
+    * Register a fetch provider, with the listing, disposal, and event behavior
+    * of {@link WebRuntime.registerSearchProvider}. Throws {@link WebError}
+    * `WEB_DUPLICATE_PROVIDER` if its id is already registered for fetch.
+@@ -233,7 +246,10 @@ export class WebRuntime extends TypertRemoteService {
+    * @returns the provider's results, capped to `request.maxResults`.
+    */
+   async search(request: WebSearchRequest, signal?: AbortSignal, model?: WebSearchModel): Promise<WebSearchResult> {
+-    const search = model === undefined ? undefined : await this.modelSearch.values().next().value?.(model)
++    const resolve = this.modelSearch.values().next().value
++    const modelSearch = model === undefined || resolve === undefined ? undefined : await resolve(model)
++    const configured = this.config.searchProvider.get() ?? this.searchProviderEnv
++    const search = modelSearch ?? (configured === undefined ? this.searchOverride.values().next().value?.search : undefined)
+     signal?.throwIfAborted()
+     const result = search === undefined
+       ? await this.selectSearchProvider(request.llmProvider).search(request, signal)
+@@ -254,6 +270,8 @@ export class WebRuntime extends TypertRemoteService {
+     const resolve = this.modelSearch.values().next().value
+     if (llmProvider !== undefined && model !== undefined && resolve !== undefined
+       && await resolve({ provider: llmProvider, model }) !== undefined) return true
++    const configured = this.config.searchProvider.get() ?? this.searchProviderEnv
++    if (configured === undefined && this.searchOverride.size !== 0) return true
+     return await selectedProviderReady(() => this.selectSearchProvider(llmProvider), llmProvider)
+   }
+ 
+diff --git a/packages/web/web/tests/web.spec.ts b/packages/web/web/tests/web.spec.ts
+index b99b5d6a23dd4b4c7d7da22a0607c4daa92b7f10..765f2c0fe3b1a952c0e563f23bfb4a5401b827f9 100644
+--- a/packages/web/web/tests/web.spec.ts
++++ b/packages/web/web/tests/web.spec.ts
+@@ -142,6 +142,40 @@ describe('WebRuntime provider listing', () => {
+ })
+ 
+ describe('WebRuntime execution resolution', () => {
++  it('uses host search after native model search, including before a request context exists', async () => {
++    const { web } = await mountWeb()
++    web.registerSearchProvider({
++      ...makeSearchProvider('configured', available, () => Promise.resolve(searchResult('configured'))),
++      ready: () => Promise.resolve(false),
++    })
++    await expect(web.searchReady('external', 'model')).resolves.toBe(false)
++    const dispose = web.registerSearchOverride(async ({ query }) => searchResult(query))
++    await expect(web.searchReady()).resolves.toBe(true)
++    await expect(web.search({ query: 'anonymous' })).resolves.toMatchObject({ content: 'anonymous' })
++    const disposeNative = web.registerModelSearch(async ({ provider, model }) =>
++      provider === 'external' && model === 'model' ? async () => searchResult('native') : undefined)
++    await expect(web.search({ query: 'external' }, undefined, { provider: 'external', model: 'model' }))
++      .resolves.toMatchObject({ content: 'native' })
++    disposeNative()
++    await expect(web.search({ query: 'external' }, undefined, { provider: 'external', model: 'model' }))
++      .resolves.toMatchObject({ content: 'external' })
++    dispose()
++    await expect(web.searchReady('external', 'model')).resolves.toBe(false)
++    await expect(web.search({ query: 'fallback' })).resolves.toMatchObject({ content: 'configured' })
++  })
++
++  it('keeps an explicitly configured provider ahead of anonymous search', async () => {
++    const { web } = await mountWeb({ searchProvider: 'configured' })
++    web.registerSearchProvider({
++      ...makeSearchProvider('configured', available, () => Promise.resolve(searchResult('configured'))),
++      ready: () => Promise.resolve(false),
++    })
++    const dispose = web.registerSearchOverride(async () => searchResult('anonymous'))
++    await expect(web.searchReady()).resolves.toBe(false)
++    await expect(web.search({ query: 'anonymous' })).resolves.toMatchObject({ content: 'configured' })
++    dispose()
++  })
++
+   it('adopts model search for the exact model in the new session and keeps the configured provider for other models', async () => {
+     const { web } = await mountWeb()
+     web.registerSearchProvider({

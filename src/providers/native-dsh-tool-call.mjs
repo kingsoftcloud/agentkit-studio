@@ -1,3 +1,18 @@
+/** Project only model-facing fields from the selected Agent's tool registry. */
+export function nativeDshToolSchemas(tools, agent) {
+  const definitions = typeof tools.getAll === 'function' ? tools.getAll(agent) : tools.schemas?.(agent) ?? [];
+  return definitions.map(({ name, description, parameters, deferLoading }) => ({
+    name, description, parameters, ...(deferLoading === true ? { deferLoading } : {}),
+  }));
+}
+
+/** Check the registry selected for this call, with support for older Hosts. */
+export function supportsNativeDshToolCallerOptions(tools, agent) {
+  const contract = typeof tools.callerOptionsContractFor === 'function'
+    ? tools.callerOptionsContractFor(agent) : tools.callerOptionsContract;
+  return contract === 'dsh.tool-batch-caller-options/v1';
+}
+
 /** Adapt an owned single invocation to the maintained Host's batch executor. */
 export async function executeNativeDshToolCall(tools, input) {
   const { callId, name, arguments: args, signal, agent,
@@ -10,7 +25,7 @@ export async function executeNativeDshToolCall(tools, input) {
     ...(preflightDefer !== undefined ? { preflightDefer } : {}),
   };
   const hasOptions = Object.keys(callerOptions).length > 0;
-  if (hasOptions && tools.callerOptionsContract !== 'dsh.tool-batch-caller-options/v1')
+  if (hasOptions && !supportsNativeDshToolCallerOptions(tools, agent))
     throw Object.assign(new Error('The Host batch executor has not negotiated Native caller options.'),
       { code: 'studio_native_batch_caller_options_unavailable' });
   signal.throwIfAborted();

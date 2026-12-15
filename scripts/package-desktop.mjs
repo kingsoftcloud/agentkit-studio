@@ -1,5 +1,5 @@
 /** Run the official DSH package entry from a pinned, isolated source snapshot. */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -7,6 +7,7 @@ import { parseArgs, parseEnv } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { withDesktopCheckout } from './desktop-checkout.mjs';
+import { stageMacCuaHelper } from './desktop-cua-helper.mjs';
 import { snapshotDesktopPluginInputs } from './desktop-plugin-inputs.mjs';
 import { exportLocalDmg } from './export-local-dmg.mjs';
 import { checkPatchManifest } from './check-patch-manifest.mjs';
@@ -85,6 +86,8 @@ export async function packageDesktop(options) {
   const { pluginVersion: studioVersion, desktopVersion: buildVersion } = product;
   const environment=packageManagerEnvironment({
     ...product.environment, ...process.env,
+    // DSH's release gate must distinguish Studio builds on the same Host pin.
+    DSH_CLIENT_COMMIT_HASH: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' }).trim(),
     DSH_DESKTOP_DEFAULT_PLUGIN_INDEX_URL: product.defaultPluginIndexUrl ?? '',
   });
   const manager = packageManagerInvocation(process.platform, environment, options.pnpmScript);
@@ -95,7 +98,7 @@ export async function packageDesktop(options) {
     if(manifest.version!==dshVersion) throw new Error('desktop packaging: DSH version does not match source snapshot');
     const settingsName=target==='win-x64'?'.env.windows':'.env.macos';
     const settingsPath=join(checkout,'apps/desktop',settingsName);
-    let copiedSettings=false, updateSettings, telemetryInputs;
+    let copiedSettings=false, updateSettings, telemetryInputs, cuaHelper;
     const inputs=await snapshotDesktopPluginInputs(environment.DSH_DESKTOP_PLUGIN_INPUTS,dirname(checkout));
     environment.DSH_DESKTOP_PLUGIN_INPUTS=inputs.value;
     const image=join(checkout,`apps/desktop/.desktop-build/targets/${target}/unsigned-artifacts/deepseek-harness-${buildVersion ?? dshVersion}-${target}-unsigned.dmg`);
@@ -120,21 +123,23 @@ export async function packageDesktop(options) {
         copiedSettings=true;
       }
       await invoke(['install','--frozen-lockfile'],checkout);
+      if (target !== 'win-x64') cuaHelper = await stageMacCuaHelper({ checkout, source, target, dshVersion });
       // The official entrypoint owns the child environment and overwrites its
       // build-version variable. Its CLI argument is the authoritative input.
       const args=['--dir','apps/desktop','run','package',target,...unsigned?['--unsigned']:[],...directory?['--dir']:[],
         ...skipNotarization?['--skip-notarization']:[], ...buildVersion===undefined?[]:['--build-version',buildVersion]];
       if(unsigned && target!=='win-x64') await rm(image,{force:true});
       await invoke(args,checkout);
+      const artifacts=join(checkout,`apps/desktop/.desktop-build/targets/${target}/${unsigned?'unsigned-artifacts':skipNotarization?'unnotarized-artifacts':'artifacts'}`);
+      const resources = target === 'win-x64' ? join(artifacts, 'win-unpacked/resources')
+        : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', `${product.name}.app/Contents/Resources`);
+      cuaHelper?.verify(resources);
       if(unsigned && target!=='win-x64') {
         const result=await exportLocalDmg({source:image,output,studioVersion,dshVersion});
         console.log(`Studio unsigned DMG: ${result.path}\nSHA256: ${result.sha256}\nBytes: ${result.bytes}`);
         return result;
       }
-      const artifacts=join(checkout,`apps/desktop/.desktop-build/targets/${target}/${unsigned?'unsigned-artifacts':skipNotarization?'unnotarized-artifacts':'artifacts'}`);
       if (!unsigned) {
-        const resources = target === 'win-x64' ? join(artifacts, 'win-unpacked/resources')
-          : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', `${product.name}.app/Contents/Resources`);
         await verifyPackagedUpdateSource(resources, { target, origin: updateSettings.DSH_DESKTOP_AUTO_UPDATE_ENV === 'test' ? updateSettings.DOWNLOAD_TEST_ORIGIN : updateSettings.DSH_DESKTOP_UPDATE_ORIGIN,
           channel: updateSettings.DSH_DESKTOP_UPDATE_CHANNEL, environment: updateSettings.DSH_DESKTOP_AUTO_UPDATE_ENV, releaseId: updateSettings.DOWNLOAD_TEST_RELEASE_ID });
       }
@@ -143,8 +148,11 @@ export async function packageDesktop(options) {
     } finally {
       try { if(copiedSettings) await rm(settingsPath,{force:true}); }
       finally {
-        try { await telemetryInputs?.dispose(); }
-        finally { await inputs.dispose(); }
+        try { await cuaHelper?.dispose(); }
+        finally {
+          try { await telemetryInputs?.dispose(); }
+          finally { await inputs.dispose(); }
+        }
       }
     }
   });

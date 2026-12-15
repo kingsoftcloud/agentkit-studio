@@ -25,6 +25,16 @@ test('Studio disables the independent DSH account welcome and recharge flow', as
   assert.equal(entries.find(entry => entry.id === 'ui-settings-account')?.disabled, true);
 });
 
+test('Studio leaves the connector mount to its optional bundle and disables account-only notifications', async () => {
+  const entries = parse(await readFile(resolve(import.meta.dirname, '../cordis.patch.yml'), 'utf8'));
+  assert.equal(entries.find(entry => entry.id === 'ui-account-notifications')?.disabled, true);
+  const connector = '@deepseek-ai/dsh-client-ui-connectors';
+  assert.ok(entries.flatMap(entry => entry.insert ?? [entry])
+    .every(entry => entry.id !== 'client-ui-connectors' && entry.name !== connector));
+  const packageJson = JSON.parse(await readFile(resolve(import.meta.dirname, '../package.json'), 'utf8'));
+  assert.ok(!packageJson.dsh.client.inject.includes(connector));
+});
+
 test('Studio configures the existing DSH Agent preset registry', async () => {
   const entries = parse(await readFile(resolve(import.meta.dirname, '../cordis.patch.yml'), 'utf8'));
   const inserted = entries.flatMap(entry => entry.insert ?? []);
@@ -45,14 +55,6 @@ test('Studio mounts the official plugin navigation provider required by optional
 test('Studio keeps the official Sidebar Browser active for in-app HTTP(S) links', async () => {
   const patch = await readFile(resolve(import.meta.dirname, '../cordis.patch.yml'), 'utf8');
   assert.match(patch, /- id: ui-sidebar-browser[\s\S]*?\n\s*disabled: false/);
-});
-
-test('resource library has one Skill tab with a source filter', async () => {
-  const page = await readFile(new URL('../src/client/pages/resources.mjs', import.meta.url), 'utf8');
-  const tabs = page.slice(page.indexOf('const resourceKinds'),page.indexOf('const label'));
-  assert.match(tabs,/\['skill', 'Skill'\]/);
-  assert.doesNotMatch(tabs,/Skill Center/);
-  assert.match(page,/'aria-label': 'Skill 来源'/);
 });
 
 test('Studio conversation surface does not ship the legacy DSH hero copy', () => {
@@ -84,14 +86,16 @@ test('Agent authoring reuses the native composer and starts a fresh session from
 });
 
 test('parent Studio mounting preserves local composer services and never installs an assistant attachment entry', () => {
-  const registered = [], injected = [];
+  const registered = [], injected = [], effects = [];
   const composer = Object.freeze({ name: 'parent-native-composer' });
   const commandUi = Object.freeze({ name: 'parent-native-commands' });
   const sessions = Object.freeze({ name: 'parent-native-sessions' });
   const noop = () => {};
   const ctx = {
     conversation: composer, commandUi, sessions, remote: {}, connection: {}, layout: {},
-    effect: noop, on: noop, inject(_dependencies, apply) { return apply(ctx); },
+    effect(_apply, label) { effects.push(label); },
+    on: noop,
+    inject(_dependencies, apply) { return apply(ctx); },
     uiConversation: { events: { register: noop } },
     slots: {
       snapshot: name => [{ type: 'slot', name, kind: 'single' }],
@@ -100,14 +104,17 @@ test('parent Studio mounting preserves local composer services and never install
     },
     provide() { assert.fail('parent composer services must not be replaced'); },
   };
-  mountStudio(ctx, {
+  const hostOrigin = 'https://studio.agent.example.com';
+  const window = { location: { origin: 'http://127.0.0.1:19462' }, __AGENTKIT_STUDIO__: { mobileRemoteHostOrigin: hostOrigin } };
+  const app = {
     ui: { React, ReactDOM, BRAND: {}, PANELS: [{ id: 'studio-overview', page: 'overview' }, { id: 'studio-schedules', page: 'schedules', label: '本地 Agent 计划' }, { id: 'studio-operations', page: 'operations' }] },
     authoring: { openAgentAuthoring: noop }, connectionOwner: {}, hostRemote: {},
     actions: { registerBinding: () => noop, registerSessionOpener: () => noop }, documentEffects: {},
     createDshModelBridge: () => ({}), writeConversationAgent: noop,
-    window: {}, CustomEvent: class {}, closed: () => true,
-  });
-  assert.ok(registered.some(entry => entry.name === 'conversation.hero.agentPreset'), 'the welcome toolbar owns the only preset picker');
+    window, CustomEvent: class {}, closed: () => true,
+  };
+  mountStudio(ctx, app);
+  assert.ok(registered.some(entry => entry.name === 'conversation.hero.agentPreset'), 'native authoring entry remains installed');
   assert.ok(registered.some(entry => entry.name === 'main' && entry.key === 'studio-overview'), 'declared panel remains installed');
   assert.ok(registered.some(entry => entry.name === 'main' && entry.key === 'studio-operations'), 'workspace tools remain routable');
   assert.ok(!registered.some(entry => entry.name === 'sidebar.panellist' && entry.id === 'studio-operations'), 'workspace tools are a secondary surface');
@@ -124,6 +131,24 @@ test('parent Studio mounting preserves local composer services and never install
   assert.equal(ctx.commandUi, commandUi);
   assert.equal(ctx.sessions, sessions);
   assert.equal(registered.some(entry => entry.id === 'agentkit.native-engine-view'), false);
+  assert.ok(registered.some(entry => entry.name === 'settings.section' && entry.id === 'agentkit-cloud-credentials'));
+  assert.ok(effects.includes('agentkit-studio: KSXC gateway visibility'));
+
+  registered.length = effects.length = 0;
+  window.location.origin = hostOrigin;
+  app.hostRemote.modelCards = () => assert.fail('paired devices must not read the desktop model card catalog');
+  mountStudio(ctx, app);
+
+  assert.ok(registered.some(entry => entry.name === 'conversation.input.model.label'));
+  assert.ok(!effects.includes('agentkit-studio:model-cards'));
+  assert.ok(!registered.some(entry => entry.name === 'conversation.hero.agentPreset'), 'paired phone keeps the DSH native preset picker');
+  assert.ok(!registered.some(entry => entry.id === 'agentkit-cloud-credentials'));
+  assert.ok(!registered.some(entry => entry.id === 'agentkit-studio-welcome-agent'));
+  for (const id of ['agentkit-studio-cloud-status', 'agentkit-studio-native-children']) {
+    assert.ok(!registered.some(entry => entry.id === id), `${id} must not request the owner's Agent list on a paired phone`);
+  }
+  assert.ok(registered.some(entry => entry.id === 'agentkit-cloud-permission'));
+  assert.ok(!effects.includes('agentkit-studio: KSXC gateway visibility'));
 });
 
 test('model settings keep multiple providers and profiles independently configurable', () => {
@@ -339,8 +364,6 @@ test('the official DSH plugin center is the only market', () => {
 });
 
 test('resource surface exposes real MCP and Skill lifecycle actions', () => {
-  assert.match(clientSource, /资源库只负责资源目录生命周期/);
-  assert.match(clientSource, /Agent 创建页或编辑页完成/);
   assert.doesNotMatch(clientSource, /保存到 Agent Revision/);
   assert.match(clientSource, /hostRemote\.createModelResource/);
   assert.match(clientSource, /hostRemote\.createToolResource/);

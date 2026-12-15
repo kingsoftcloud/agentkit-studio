@@ -285,6 +285,17 @@ test('explicit Studio Web bindings replace the same-scope base plugin for both l
   }
 });
 
+test('native binding ids never select a same-named model on another Studio route', () => {
+  const id = 'dsh-' + 'b'.repeat(24);
+  const bound = agent({ spec: { bindings: { modelProfileId: id } } });
+  const other = { id: 'other', dshProvider: 'other-route', modelName: id };
+  const settings = { values: { modelProfiles: [other] } };
+  assert.equal(dshModelSelection(bound, settings), undefined);
+  assert.equal(dshModelSelection(bound, settings, { resolvedProfile: other }), undefined);
+  settings.values.modelProfiles.push({ id, dshProvider: 'bound-route', modelName: 'real-model' });
+  assert.deepEqual(dshModelSelection(bound, settings), { provider: 'bound-route', model: 'real-model' });
+});
+
 test('a single Agent model resolves to the Studio-published DSH session route', () => {
   const revision = agent({ spec: { runtime: { type: 'harness' }, bindings: { modelProfileIds: ['deepseek-v4-flash'] } } });
   assert.deepEqual(dshModelSelection(revision, { values: { modelProfiles: [{ id: 'ksyun:deepseek-v4-flash', provider: 'ksyun', modelName: 'deepseek-v4-flash', connectionId: 'ksyun-deepseek-v4-flash', enabled: true }] } }), {

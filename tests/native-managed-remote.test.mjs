@@ -105,6 +105,15 @@ test('Studio routes signed commands and resumable event delivery to the independ
       }
     } finally { await reader.cancel(); }
   }
+  for (const path of ['commands', 'status', 'events']) {
+    const url = new URL(origin + '/' + path);
+    assert.equal(route.auth({ method: 'POST', url }), 'anonymous');
+    assert.equal(route.auth({ method: 'GET', url }), 'deny');
+    const missing = await fetch(url, { method: 'POST', body: '{}' });
+    assert.equal(missing.status, 403);
+    assert.equal((await missing.json()).error.code, 'NATIVE_KERNEL_AUTHORIZATION_FAILED');
+  }
+  assert.equal(route.auth({ method: 'POST', url: new URL(origin + '/unknown') }), 'deny');
   const rejected = await send(input, { ...issuer.issue(input), signature: 'invalid' });
   assert.equal(rejected.status, 403);
   assert.equal((await rejected.json()).error.code, 'NATIVE_KERNEL_AUTHORIZATION_FAILED');

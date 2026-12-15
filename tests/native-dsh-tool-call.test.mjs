@@ -37,6 +37,25 @@ test('negotiated caller options are forwarded without hiding any requested optio
   assert.equal(calls,1);
 });
 
+test('caller options follow the owning Agent scope', async () => {
+  const input = { ...request(), preflightDefer: 'dsh.tool-preflight-defer/v2' };
+  const protocol = 'dsh.tool-batch-caller-options/v1';
+  const calls = [];
+  const tools = {
+    callerOptionsContractFor(agent) {
+      assert.equal(agent, input.agent);
+      return protocol;
+    },
+    execute: async batch => { calls.push(batch); return success(); },
+  };
+  await executeNativeDshToolCall(tools, input);
+  assert.deepEqual(calls.map(batch => batch.callerOptions), [{ preflightDefer: input.preflightDefer }]);
+  tools.callerOptionsContract = protocol;
+  tools.callerOptionsContractFor = () => undefined;
+  await assert.rejects(executeNativeDshToolCall(tools, input), { code: 'studio_native_batch_caller_options_unavailable' });
+  assert.equal(calls.length, 1);
+});
+
 test('Host denial remains an error and conclusion remains explicit', async () => {
   const batch = success();
   batch.results[0].result = { isError: true, content: [{ type: 'text', text: 'denied' }], error: { message: 'denied' } };

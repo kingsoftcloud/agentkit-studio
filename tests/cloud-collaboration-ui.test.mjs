@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createEvaluationPage } from '../src/client/pages/evaluation.mjs';
+import { createAgentPublication } from '../src/client/pages/agent-publication.mjs';
 import { createCloudDraftRestore } from '../src/client/pages/cloud-draft-restore.mjs';
+import { createCloudAgentVersions } from '../src/client/pages/cloud-agent-versions.mjs';
 import { createCloudReleaseViews } from '../src/client/pages/cloud-release-history.mjs';
 import { createCloudSessionTurns } from '../src/client/pages/cloud-session-turns.mjs';
 import { createDeploymentVerificationPanel } from '../src/client/pages/deployment-verification.mjs';
@@ -11,7 +13,9 @@ function mount(create, hostRemote, props, options = {}) {
   let cursor, dirty = true, tree;
   const slots = [], effects = [];
   const React = {
-    createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter(child => child != null && child !== false) }),
+    createElement: (type, props, ...children) => options.renderChild && type?.name === options.renderChild
+      ? type(props)
+      : { type, props: props || {}, children: children.flat(Infinity).filter(child => child != null && child !== false) },
     useState(initial) {
       const index = cursor++;
       if (!(index in slots)) slots[index] = initial;
@@ -45,6 +49,40 @@ function mount(create, hostRemote, props, options = {}) {
     contains: value => visit(tree).some(node => node.children.includes(value)),
   };
 }
+
+test('an imported draft displays the original target and requires a fresh matching preview before update', async () => {
+  const sourceCloudAgentId = 'ar-remote-1', agentId = 'ar-local-0123456789abcdef';
+  const input = { agentId, revision: 2, deploymentId: null, sourceCloudAgentId };
+  const props = { agentId, agentName: '智能助手', revision: 2, targets: [], initialTarget: null, sourceCloudAgentId, onStarted() {} };
+  const writes = [], reads = [];
+  let target = 'ar-other';
+  const view = mount(options => createAgentPublication(options).PublishConfirm, {
+    async preparePublication(request) {
+      reads.push(request);
+      return { ...request, previewId: 'checked', cloudAgentId: target, resources: {}, platformVersionId: 'v1' };
+    },
+    async publishAgent(request) { writes.push(request); return { id: 'op-1' }; },
+  }, props);
+  await view.settle();
+  await view.settle();
+  assert.equal(view.button('确认发布').props.disabled, true);
+  assert.equal(view.contains('创建云端实例'), false);
+  target = sourceCloudAgentId;
+  view.button('重新检查').props.onClick();
+  await view.settle();
+  assert.deepEqual(reads, [input, input]);
+  assert.ok(view.contains('原地全量更新'));
+  assert.ok(view.contains(sourceCloudAgentId));
+  assert.equal(view.button('确认发布').props.disabled, true);
+  view.elements().find(node => node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
+  await view.settle();
+  assert.equal(writes.length, 0);
+  await view.button('确认发布').props.onClick();
+  assert.equal(writes.length, 1);
+  const { requestId, ...published } = writes[0];
+  assert.ok(requestId);
+  assert.deepEqual(published, { ...input, previewId: 'checked' });
+});
 
 test('business verification submits the selected deployment version once and retains an unconfirmed run', async () => {
   const record = { id: 'dep-selected', cloudAgentId: 'ar-selected', buildId: 'build-selected', versionId: 'local-v2', environment: 'production' };
@@ -100,8 +138,8 @@ test('cloud runs list each page’s latest Turn first and search only loaded Ses
   const copyControls = () => view.elements().filter(node => node.props['aria-label']?.startsWith('复制 Turn ID'));
 
   assert.equal(abnormalToggle().props.checked, true);
-  assert.deepEqual(tableCells(), ['Turn ID', 'Session ID', '状态', 'Turn 更新时间', '操作']);
-  assert.ok(view.contains('每页最多读取 20 个会话，展示云端目录返回的最近 Turn。搜索和筛选仅作用于本页。'));
+  assert.deepEqual(tableCells(), ['Turn ID', 'Session ID', '状态', '异常信息', '时间', '耗时', '操作']);
+  assert.ok(view.contains('搜索和筛选覆盖本页各会话的最近一轮及已读取的历史。更早的异常需按会话读取。'));
   assert.ok(view.contains('本页有 1 个会话的最近运行状态待核对。'));
 
   assert.ok(view.contains('run-failed'));
@@ -123,6 +161,120 @@ test('cloud runs list each page’s latest Turn first and search only loaded Ses
   view.button('下一页').props.onClick(); await view.settle();
   assert.deepEqual(scopes, [[agentId, 1, 20], [agentId, 2, 20]]);
   assert.ok(view.contains('run-later'));
+});
+
+test('a past failure remains searchable behind a newer success only after explicit, per-session history consent', async () => {
+  const agentId = 'ar-cloud-123', sessionId = 'sess-one', calls = [];
+  const latest = { status: 'completed', runId: 'turn-success' };
+  let permitted = true;
+  const view = mount(createCloudSessionTurns, {
+    cloudSessions: async () => ({ agentId, items: [{ sessionId, latest }, { sessionId: 'sess-two', latest: { ...latest, runId: 'other' } }] }),
+    cloudTurns: async (agent, session) => {
+      calls.push([agent, session]);
+      if (!permitted) throw new Error('scope changed');
+      return { agentId, sessionId, partial: true, source: 'runtime', items: [
+        { ...latest, timeline: [] },
+        { runId: 'turn-older', status: 'failed', durationMs: 400,
+          timeline: [{ kind: 'run_status', status: 'failed', failureStage: 'model', errorCode: 'AUTH' }] },
+      ] };
+    },
+    cloudTurnDiagnosis: () => assert.fail('Diagnosis requires user action'),
+  }, { agentId });
+  const field = label => view.elements().find(node => node.props['aria-label'] === label);
+  const search = text => field('搜索本页 Turn ID 或 Session ID').props.onChange({ target: { value: text } });
+  const close = () => view.elements().find(node => node.type === 'dialog').props.onClose();
+  await view.settle();
+  search('OLDER'); await view.settle();
+  assert.equal(view.contains('turn-older'), false);
+  field('查看指定会话的历史 Turn').props.onChange({ target: { value: sessionId } });
+  await view.settle();
+  assert.deepEqual(calls, []);
+  view.button('读取并查看').props.onClick(); await view.settle();
+  assert.deepEqual(calls, [[agentId, sessionId]]);
+  assert.equal(field('选择云端 Turn').props.value, 'turn-older');
+  assert.equal(view.elements().find(node => node.type?.name === 'TurnDiagnosis').props.partial, true);
+  close(); await view.settle();
+  assert.ok(view.contains('turn-older'));
+  assert.ok(view.contains('模型请求 · AUTH'));
+  assert.ok(view.contains('400 ms'));
+  assert.ok(!view.contains('turn-success'));
+  search(''); await view.settle();
+  view.elements().find(node => node.props.type === 'checkbox').props.onChange({ target: { checked: false } });
+  await view.settle();
+  assert.equal(view.elements().filter(node => node.type === 'code' && node.children.includes('turn-success')).length, 1);
+  permitted = false;
+  view.button('查看异常 Turn').props.onClick(); await view.settle();
+  assert.equal(calls.length, 2, 'reopening rechecks ownership');
+  assert.ok(view.contains('scope changed'));
+  close(); await view.settle();
+  assert.ok(!view.contains('turn-older'));
+  field('查看指定会话的历史 Turn').props.onChange({ target: { value: sessionId } });
+  await view.settle();
+  assert.ok(view.button('读取并查看'));
+  assert.equal(calls.length, 2);
+});
+
+test('the local Span view rechecks Turn identity and renders only bounded, safe metadata on demand', async () => {
+  const agentId = 'ar-cloud-123', sessionId = 'session', runId = 'run', traceId = 'local-trace';
+  const calls = [];
+  let invocation = 'other';
+  const view = mount(createCloudSessionTurns, {
+    cloudSessions: async () => ({ agentId, items: [{ sessionId, latest: { status: 'failed', runId } }] }),
+    cloudTurns: async () => ({ agentId, sessionId, items: [
+      { runId, status: 'failed', timeline: [], localTrace: { traceId, spanCount: 101, totalTokens: 17 } },
+    ] }),
+    trace: async id => {
+      calls.push(id);
+      return { agentId, sessionId: 'native', runId: 'resp_123', executionLocation: 'cloud', traceId,
+        provenance: { cloudSessionId: sessionId, cloudInvocationId: invocation },
+        spans: Array.from({ length: 101 }, (_, i) => ({ spanId: 'span-' + i, parentSpanId: 'root', durationMs: 10,
+          name: i ? 'tool.started' : 'sensitive-name', attributes: { token: 'sensitive-token' } })) };
+    },
+  }, { agentId }, { renderChild: 'LocalTrace' });
+  await view.settle();
+  view.button('查看异常 Turn').props.onClick(); await view.settle();
+  view.button('读取并查看').props.onClick(); await view.settle();
+  assert.deepEqual(calls, []);
+  assert.ok(view.contains(traceId));
+  assert.ok(view.contains('17 Token'));
+  await view.button('查看本机 Span').props.onClick(); await view.settle();
+  assert.ok(!view.contains('span-0'));
+  invocation = runId;
+  await view.button('重试读取').props.onClick(); await view.settle();
+  assert.deepEqual(calls, [traceId, traceId]);
+  assert.ok(view.contains('span-0'));
+  assert.ok(view.contains('span-99'));
+  assert.ok(!view.contains('span-100'));
+  assert.doesNotMatch(JSON.stringify(view.elements()), /sensitive-name|sensitive-token/);
+});
+
+test('an explicit diagnosis can be cancelled and never reuses a stale report after a failed refresh', async () => {
+  const agentId = 'ar-cloud-123', sessionId = 'session', runId = 'run';
+  const pending = [];
+  const view = mount(createCloudSessionTurns, {
+    cloudSessions: async () => ({ agentId, items: [{ sessionId, latest: { status: 'failed', runId } }] }),
+    cloudTurns: async () => ({ agentId, sessionId, items: [{ runId, status: 'failed', timeline: [] }] }),
+    cloudTurnDiagnosis: (request, signal) => new Promise((resolve, reject) => pending.push({ request, signal, resolve, reject })),
+  }, { agentId }, { renderChild: 'TurnDiagnosis' });
+  await view.settle();
+  view.button('查看异常 Turn').props.onClick(); await view.settle();
+  view.button('读取并查看').props.onClick(); await view.settle();
+  assert.equal(pending.length, 0);
+  const first = view.button('AI 辅助诊断').props.onClick(); await view.settle();
+  assert.deepEqual(pending[0].request, { agentId, sessionId, runId });
+  view.button('取消诊断').props.onClick(); await view.settle();
+  assert.ok(pending[0].signal.aborted);
+  const result = { rootCause: '不可确定根因', evidence: ['一次失败'], nextSteps: ['请核对日志'], partial: true };
+  pending[0].resolve(result); await first; await view.settle();
+  assert.ok(!view.contains(result.rootCause));
+  const second = view.button('AI 辅助诊断').props.onClick();
+  pending[1].resolve(result); await second; await view.settle();
+  assert.ok(view.contains(result.rootCause));
+  assert.ok(view.contains('当前事件不完整，诊断可能缺少关键依据。'));
+  const third = view.button('重新分析').props.onClick();
+  pending[2].reject(new Error('scope changed')); await third; await view.settle();
+  assert.ok(!view.contains(result.rootCause));
+  assert.ok(view.button('重试诊断'));
 });
 
 test('a verified latest cloud failure is visible by default and opens diagnosis for that exact Turn', async () => {
@@ -296,6 +448,19 @@ test('rechecking a failed cloud draft drops the old preview and requires a new s
   assert.equal(landed[0].localAgentId, localAgentId);
 });
 
+test('an original cloud declaration restored after rollback still requires local model and resource binding', async () => {
+  const props = { cloudAgentId: 'ar-sample', deploymentId: 'dep-adopted' };
+  const view = mount(createCloudDraftRestore, {
+    previewCloudDraftRestore: async () => ({ ...props, kind: 'cloud-declaration', cloudVersionId: 'v1', proof: 'proof' }),
+  }, props);
+  await view.settle();
+  await view.button('从云端恢复').props.onClick();
+  await view.settle();
+  assert.equal(view.contains('冻结构建'), false);
+  assert.ok(view.contains('草稿包含名称、描述和系统提示词。运行前请在本地绑定模型与所需资源。'));
+  assert.ok(view.button('生成到当前工作区'));
+});
+
 test('release history filters the returned page and opens its exact release', async () => {
   const selected = [], calls = [];
   const args = { agentId: 'ar-a', onSelect: row => selected.push(row.ReleaseId) };
@@ -316,6 +481,27 @@ test('release history filters the returned page and opens its exact release', as
   view.button('查看发布详情').props.onClick();
   assert.deepEqual(selected, ['pub-b']);
   assert.deepEqual(calls, [['ar-a', 1, 10]]);
+});
+
+test('the version drawer reuses the row rollback review and cannot submit a rollback by opening it', async () => {
+  const requests = [];
+  const view = mount(createCloudAgentVersions, {
+    listCloudAgentVersions: async () => ({ Page: 1, PageSize: 10, TotalCount: 1,
+      Versions: [{ VersionId: 'older', VersionName: 'v1', CanRollback: true }] }),
+  }, { agentId: 'ar-a', observedVersionId: 'running', onRollback: request => requests.push(request),
+    deployment: { id: 'deploy-a', cloudAgentId: 'ar-a', state: 'READY', versionId: 'receipt-2',
+      versions: [{ id: 'receipt-1', platformVersionId: 'older' }] } });
+  await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle();
+  view.button('版本详情').props.onClick();
+  await view.settle();
+  assert.equal(requests.length, 0);
+  const dialog = view.elements().find(node => node.type === 'dialog');
+  const action = dialog.children.flatMap(node => node.children).find(node => node.type === 'button' && node.children.includes('回滚至该版本'));
+  action.props.onClick();
+  await view.settle();
+  assert.equal(view.elements().some(node => node.type === 'dialog'), false);
+  assert.deepEqual(requests, [{ deploymentId: 'deploy-a', cloudAgentId: 'ar-a', versionId: 'receipt-1',
+    platformVersionId: 'older', expectedPlatformVersionId: 'running', label: 'v1' }]);
 });
 
 test('version diffs retain direction, highlight Unicode text, and hide credentials including a bare field value', async () => {
@@ -359,6 +545,78 @@ test('release detail keeps the selected operation, phase evidence and historical
   assert.doesNotMatch(JSON.stringify(view.elements()), /hidden-test-value/);
 });
 
+test('release detail reads the activation header for a stages-only response and excludes a different version', async () => {
+  const render = version => mount(deps => {
+    const { ReleaseHistory } = createCloudReleaseViews(deps);
+    return props => { const detail = ReleaseHistory(props); return detail.type(detail.props); };
+  }, {
+    cloudReleaseDetail: async () => ({
+      AgentId: 'ar-a', ReleaseId: 'pub-a', VersionId: version, Actor: 'release-operator',
+      Status: 'failed', DurationMs: 0, StartedAt: '2026-12-12T10:20:00+08:00', FinishedAt: null,
+      Stages: [{ Title: '开通访问', Status: 'pending', SubSteps: [] }],
+    }),
+  }, { agentId: 'ar-a', selected: { ReleaseId: 'pub-a', VersionId: 'rev-a', Publisher: 'before-refresh', ReleaseState: 'publishing' } });
+  for (const version of ['rev-a', 'rev-b']) {
+    const view = render(version);
+    await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle();
+    for (const label of ['release-operator', '开通访问', '0 ms', '服务中断，请重试或人工恢复。']) {
+      assert.equal(view.contains(label), version === 'rev-a', label);
+    }
+    assert.equal(view.contains('before-refresh'), version !== 'rev-a');
+  }
+});
+
+test('an earlier successful release does not inherit a later deployment failure for the same version', async () => {
+  const view = mount(deps => {
+    const { ReleaseHistory } = createCloudReleaseViews(deps);
+    return props => { const detail = ReleaseHistory(props); return detail.type(detail.props); };
+  }, {
+    cloudReleaseDetail: async () => ({
+      AgentId: 'ar-a', ReleaseId: 'first', VersionId: 'rev-a', Status: 'success', Actor: 'operator-one', DurationMs: 8753,
+      Stages: [{ Title: '启动服务', Status: 'failed', SubSteps: [{ Code: 'init_container', Status: 'failed' }] }],
+    }),
+    listCloudAgentVersions: async () => ({
+      Page: 1, PageSize: 10, TotalCount: 1, Versions: [{ VersionId: 'rev-a', ReleaseId: 'retry', Spec: '2 核' }],
+    }),
+  }, { agentId: 'ar-a', selected: { ReleaseId: 'first', VersionId: 'rev-a', VersionName: '标签 A', ReleaseState: 'success' } });
+  for (let i = 0; i < 3; i++) { await view.settle(); await new Promise(resolve => setImmediate(resolve)); }
+  for (const label of ['发布成功', 'operator-one', '标签 A', 'rev-a', '2 核', '查看目标版本的部署步骤']) assert.ok(view.contains(label), label);
+  for (const label of ['服务中断，请重试或人工恢复。', '8753 ms']) assert.equal(view.contains(label), false, label);
+});
+
+test('release pipeline uses the returned stages and labels a version parent separately from release history', async () => {
+  const calls = [];
+  let opened = false;
+  const view = mount(deps => {
+    const { ReleaseHistory } = createCloudReleaseViews(deps);
+    return props => { const detail = ReleaseHistory(props); return detail.type(detail.props); };
+  }, {
+    cloudReleaseDetail: async () => ({
+      AgentId: 'ar-a', ReleaseId: 'pub_rev-2', VersionId: 'rev-2', Actor: 'other-activation', Status: 'failed',
+      Deploy: { Status: 'failed', Steps: [{ Code: 'legacy-step' }] },
+      Stages: [{ Title: '启动服务', Status: 'failed', Progress: { Index: 1, Total: 1, Title: '初始化' },
+        SubSteps: [{ Code: 'init_container', Title: '初始化', Status: 'failed' }] }],
+    }),
+    listCloudAgentVersions: async (id, page) => {
+      calls.push([id, page]);
+      return { Page: page, PageSize: 1, TotalCount: 2, Versions: [page === 1 ? { VersionId: 'rev-3' }
+        : { VersionId: 'rev-2', ParentVersionId: 'rev-1', Spec: '2 核' }] };
+    },
+  }, { agentId: 'ar-a', selected: { ReleaseId: 'pub-a', VersionId: 'rev-2' }, onLogs: () => { opened = true; } });
+  for (let i = 0; i < 3; i++) { await view.settle(); await new Promise(resolve => setImmediate(resolve)); }
+  assert.deepEqual(calls, [['ar-a', 1], ['ar-a', 2]]);
+  for (const label of ['启动服务', '1/1 初始化', 'INIT_CONTAINER_FAILED', '2 核']) assert.ok(view.contains(label), label);
+  assert.equal(view.contains('legacy-step'), false);
+  view.button('查看当前运行日志').props.onClick();
+  assert.equal(opened, true);
+  assert.equal(view.contains('other-activation'), false);
+  assert.equal(view.contains('服务中断，请重试或人工恢复。'), false);
+  view.button('与前序版本对比').props.onClick();
+  await view.settle();
+  const diff = view.elements().find(node => node.type?.name === 'VersionDiff');
+  assert.deepEqual([diff.props.from, diff.props.to], ['rev-1', 'rev-2']);
+});
+
 test('workbench evaluation polling keeps the page and a late detail read cannot reopen a closed run', async () => {
   let poll, resolveDetail;
   const pending = new Promise(resolve => { resolveDetail = resolve; });
@@ -382,4 +640,41 @@ test('workbench evaluation polling keeps the page and a late detail read cannot 
   status.props.onChange({ target: { value: 'attention' } }); await view.settle();
   assert.equal(find('table').props.rows.length, 12);
   assert.equal(find('pager').props.total, 14);
+});
+
+test('missing delivery APIs show only version summaries and never downgrade access failures', async () => {
+  const summaries = [{ VersionId: 'v1', Summary: 'old', ReleaseId: 'release-1' },
+    { VersionId: 'v2', Summary: 'new', ReleaseId: 'release-2' }];
+  let reads = 0, code = 'CLOUD_ACCESS_DENIED';
+  const unavailable = async () => { throw Object.assign(Error('hidden'), { code }); };
+  const host = {
+    cloudReleaseHistory: unavailable, cloudVersionDiff: unavailable, cloudReleaseDetail: unavailable,
+    listCloudAgentVersions: async (id, page, signal, size) => {
+      assert.equal(id, 'ar-a'); assert.equal(size, 10); assert.equal(signal.aborted, false);
+      reads++;
+      return { Page: page, PageSize: size, TotalCount: 2, Versions: summaries };
+    },
+  };
+  const settle = async view => { await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle(); };
+  const history = mount(deps => createCloudReleaseViews(deps).ReleaseHistory, host, { agentId: 'ar-a' });
+  await settle(history);
+  assert.ok(history.button('重试')); assert.equal(reads, 0);
+  code = 'SERVER_ACTION_NOT_REGISTERED';
+  history.button('重试').props.onClick();
+  await settle(history);
+  assert.equal(reads, 1);
+  assert.ok(history.contains('release-2'));
+  assert.ok(!history.contains('发布成功'));
+  const diff = mount(deps => createCloudReleaseViews(deps).VersionDiff, host,
+    { agentId: 'ar-a', from: 'v1', to: 'v2', versions: summaries });
+  await settle(diff);
+  assert.ok(diff.contains('old') && diff.contains('new'));
+  assert.ok(!diff.contains('所选版本没有配置差异'));
+  const detail = mount(deps => {
+    const { ReleaseHistory } = createCloudReleaseViews(deps);
+    return props => { const page = ReleaseHistory(props); return page.type(page.props); };
+  }, host, { agentId: 'ar-a', selected: summaries[1] });
+  await settle(detail);
+  assert.ok(detail.contains('new'));
+  assert.ok(!detail.contains('暂无阶段记录'));
 });

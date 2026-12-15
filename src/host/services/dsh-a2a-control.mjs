@@ -40,12 +40,12 @@ export function createStudioDshA2aControls({ ctx, agentEvents, resolveManagedBin
       if (found.error) throw found.error;
       const agent = found.agent, session = agent?.session;
       invariant(session?.id === original.sessionId, 'STUDIO_DSH_A2A_IDENTITY_CONFLICT');
-      const presetId = ctx.get('sessionProjections')?.stateOf?.(session, 'agentPreset');
+      const presetId = ctx.get('agentPresets')?.presetForSession?.(session);
       invariant(id(presetId), 'STUDIO_DSH_A2A_PRESET_UNAVAILABLE');
       const assertCurrent = () => {
         signal.throwIfAborted();
         invariant(canonical(request) === bytes && agent.session === session && session.id === original.sessionId
-          && ctx.get('sessionProjections')?.stateOf?.(session, 'agentPreset') === presetId, 'STUDIO_DSH_A2A_IDENTITY_CONFLICT');
+          && ctx.get('agentPresets')?.presetForSession?.(session) === presetId, 'STUDIO_DSH_A2A_IDENTITY_CONFLICT');
         return true;
       };
       const resolveBinding = async () => await resolveManagedBinding?.(original.sessionId, signal)

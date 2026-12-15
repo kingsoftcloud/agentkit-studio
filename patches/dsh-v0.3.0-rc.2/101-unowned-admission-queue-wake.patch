@@ -1,0 +1,110 @@
+diff --git a/packages/core/agent-loop/README.i18n.yaml b/packages/core/agent-loop/README.i18n.yaml
+index 3dbba4e7926eac129f4d28f9d904c12027b8dba6..d4c23d590ea03d7afb2adb0541539039fdf3336a 100644
+--- a/packages/core/agent-loop/README.i18n.yaml
++++ b/packages/core/agent-loop/README.i18n.yaml
+@@ -42,8 +42,8 @@
+   en: 59ed0edd200f8f31
+   zh: 5f3862d475011700
+ /deepseek-ai-dsh-agent-loop/understand-the-implementation/turn-and-step-flow:
+-  en: f128e011dd492a07
+-  zh: c2bc64285d4b1078
++  en: 066921d8051dc530
++  zh: 63471cd1bd3d4717
+ /deepseek-ai-dsh-agent-loop/understand-the-implementation/failure-and-cancellation:
+   en: 4f0c03f8e8919e6f
+   zh: a12b74184d3e443a
+diff --git a/packages/core/agent-loop/README.md b/packages/core/agent-loop/README.md
+index 2f960d58cf7b59862fbe6814447c78314deceff3..83404bdd2bafdd6d74eabc50f2f698f2ff383a83 100644
+--- a/packages/core/agent-loop/README.md
++++ b/packages/core/agent-loop/README.md
+@@ -99,7 +99,7 @@ Normal resume constructs the Session and flushes its resume marker before checki
+ <a id="turn-and-step-flow"></a>
+ ### Turn and step flow
+ 
+-Before the first standard step, `agent/execute-turn` lets an external engine own all model and tool steps while this driver retains turn boundaries, cancellation, and status. `externalTurns.claim()` appends a required `turn/owner` admission; the engine must flush it before effects. `externalTurns.start()` reserves true idle admission synchronously, then batches `turn/start` and `turn/owner` before flushing execution. Cold resume preserves an owned open tail instead of appending an interrupted closer; `externalTurns.resume()` admits only the recorded owner and settles the original turn once. Execution failure retains ownership and parks queued prompts rather than downgrading them to the standard loop. See the [Session compatibility migration](../../../docs/upgrade-guide/v0.2.3-alpha.3/external-turn-ownership/guide.md) before opening these logs with an older build.
++Before the first standard step, `agent/execute-turn` lets an external engine own all model and tool steps while this driver retains turn boundaries, cancellation, and status. `externalTurns.claim()` appends a required `turn/owner` admission; the engine must flush it before effects. `externalTurns.start()` reserves true idle admission synchronously, then batches `turn/start` and `turn/owner` before flushing execution. If admission fails before ownership is recorded, queued prompts run after the failed turn closes durably. Cold resume preserves an owned open tail instead of appending an interrupted closer; `externalTurns.resume()` admits only the recorded owner and settles the original turn once. Execution failure retains ownership and parks queued prompts rather than downgrading them to the standard loop. See the [Session compatibility migration](../../../docs/upgrade-guide/v0.2.3-alpha.3/external-turn-ownership/guide.md) before opening these logs with an older build.
+ 
+ The driver owns one agent for its lifetime and runs inside `ctx.agents.withInitiator(agent, ...)`. `AgentLoop` registers the standard `inbox` projection for its service lifetime, so cold reads work before any Agent exists and after all Agents unload. It also owns `modelSelection` and constructs an `AgentModel` for each Agent, with the public [Model API](../agent/README.md#model-selection). Its package-internal `ReactLoopInbox` uses that shared projection for structural commands and loop-only claims. At a turn boundary it opens the durable turn, then atomically claims pending next-step input plus one queued prompt; between steps it claims only next-step input. The driver captures the selected root's entries as the step's `ToolStep`, assembles the prompt with that step, and runs `agent/pre-step`; the fallback projects runtime context after listeners run. A rejected decision or empty first batch opens no step. On the first attempt after acceptance, `step/start` precedes the `agent/request` waterfall and `prepareCall()`; neither async phase sees the pending system prompt or accepted users committed to history, and cancellation during either commits neither. Every attempt refreshes registered runtime facts and retains the step’s `ToolStep` and model selection. The first attempt appends the writes returned by the assembly’s `systemUpdates()` and commits the accepted `user/message` batch, with its owned context candidate replaced in place. The loop restores removed runtime context, logs the header and context as needed, and derives and freezes the request before streaming through that bound prepared call. Retries reuse committed history without capturing tools again or repeating assembly, `agent/pre-step`, or user admission. After a logged compaction summary, the next attempt, including a retry, appends the rebuild that `systemUpdates()` returns from the same captured sections. Source changes after assembly wait for the next assembly. The request is `header.config`, `deriveMessages()`, and `header.tools`; it carries no `system` field. Each model attempt emits one process-local `start`, emits every `chunk` only after the matching durable assistant-frame settlement, and emits exactly one terminal `end`; final assembly or message-append failure settles it as `aborted`, while `committed` follows the durable `assistant/message`. Each successful model call appends one message anchor, and a cancelled stream appends an `interrupted: true` anchor with the delivered prefix so the next request contains what the user saw. Within a step, exclusive calls form barriers and parallel-safe calls use the bounded rolling pool; policy, durable results, and result context remain model-ordered.
+ 
+diff --git a/packages/core/agent-loop/README.zh.md b/packages/core/agent-loop/README.zh.md
+index 5ce190c6ec84e70f6c57ac7f09361ee22bb177e7..b3f73294a5c57aac2bbe2782cd7cea0f33a165b4 100644
+--- a/packages/core/agent-loop/README.zh.md
++++ b/packages/core/agent-loop/README.zh.md
+@@ -99,7 +99,7 @@ loop 在发布工厂前等待必需的注册完成。它对模型选择和 inbox
+ <a id="turn-and-step-flow"></a>
+ ### 轮次与步骤流程
+ 
+-在第一个标准步骤之前，`agent/execute-turn` 允许外部引擎拥有全部模型和工具步骤，当前驱动器继续负责轮次边界、取消和状态。`externalTurns.claim()` 追加必需的 `turn/owner` 准入记录，引擎必须在执行副作用前刷新持久化。`externalTurns.start()` 同步预留真正的空闲准入，先批量写入 `turn/start` 与 `turn/owner`，再刷新并执行。冷恢复保留所有者的开放尾部，不追加中断结束事件；`externalTurns.resume()` 仅允许记录的所有者恢复，并且只结算一次原轮次。执行失败时保留所有权并停放排队提示词，不降级到标准循环。使用较早构建打开这些日志前，参阅[会话兼容性迁移](../../../docs/upgrade-guide/v0.2.3-alpha.3/external-turn-ownership/guide.zh.md)。
++在第一个标准步骤之前，`agent/execute-turn` 允许外部引擎拥有全部模型和工具步骤，当前驱动器继续负责轮次边界、取消和状态。`externalTurns.claim()` 追加必需的 `turn/owner` 准入记录，引擎必须在执行副作用前刷新持久化。`externalTurns.start()` 同步预留真正的空闲准入，先批量写入 `turn/start` 与 `turn/owner`，再刷新并执行。若准入在记录所有权前失败，失败轮次的结束事件持久化后会继续处理排队提示词。冷恢复保留所有者的开放尾部，不追加中断结束事件；`externalTurns.resume()` 仅允许记录的所有者恢复，并且只结算一次原轮次。执行失败时保留所有权并停放排队提示词，不降级到标准循环。使用较早构建打开这些日志前，参阅[会话兼容性迁移](../../../docs/upgrade-guide/v0.2.3-alpha.3/external-turn-ownership/guide.zh.md)。
+ 
+ 驱动器在其整个生命周期内拥有一个 agent，并在 `ctx.agents.withInitiator(agent, ...)` 内运行。`AgentLoop` 在服务生命周期内注册标准 `inbox` 投影，因此冷读取在没有 Agent 和所有 Agent 卸载后都可用。它还拥有 `modelSelection`，并为每个 Agent 构建 `AgentModel`，实现公开的 [Model API](../agent/README.zh.md#model-selection)。其包内部 `ReactLoopInbox` 使用该共享投影执行结构化命令与仅供 loop 使用的领取操作。在轮次边界，它先打开持久轮次，再原子领取待处理的 next-step 输入与一条排队提示词；在步骤之间则只领取 next-step 输入。驱动器把所选根注册表的条目捕获为该步骤的 `ToolStep`，以该 `ToolStep` 组装提示词，并运行 `agent/pre-step`；fallback 在监听器执行后投影运行时上下文。被拒绝的决定或空的首批输入不打开步骤。接纳后的首次尝试先记录 `step/start`，再运行 `agent/request` waterfall 与 `prepareCall()`；这两个异步阶段都看不到待提交的系统提示词与已接纳用户消息进入历史，在任一阶段取消都不会提交这两者。每次尝试都会刷新已注册运行时事实，并保留该步骤的 `ToolStep` 与模型选择。首次尝试追加组装的 `systemUpdates()` 返回的写入，并提交已接纳的 `user/message` 批次，并原位替换循环自有上下文候选。循环恢复被移除的运行时上下文、按需记录 header 与 context，再派生并冻结请求，通过该绑定的已准备调用发起流式请求。重试复用已提交历史，不再次捕获工具，也不重复组装、`agent/pre-step` 或用户消息准入。已记录压缩摘要之后的下一次尝试（包括重试）追加 `systemUpdates()` 根据同一批已捕获段返回的重建写入。组装之后的来源变化留到下一次组装处理。请求由 `header.config`、`deriveMessages()` 与 `header.tools` 构成，不携带 `system` 字段。每次模型尝试会发出一个进程本地 `start`，仅在匹配的持久 assistant-frame 结算之后发出各个 `chunk`，并恰好发出一个终态 `end`；最终组装或消息追加失败时以 `aborted` 结算，`committed` 则出现在持久 `assistant/message` 之后。每次成功的模型调用都恰好追加一个 message 锚点，被取消的流则追加带 `interrupted: true` 的锚点并携带已交付前缀，使下一次请求包含用户看到的内容。在步骤内，独占调用形成屏障，并行安全调用使用有界滚动池；策略、持久结果与结果上下文保持模型顺序。
+ 
+diff --git a/packages/core/agent-loop/src/agent.ts b/packages/core/agent-loop/src/agent.ts
+index 504d41bbb1461143b39fbe8fdde574d52119e9ea..20a366d60fa1fa68105614d540984dc4b444c670 100644
+--- a/packages/core/agent-loop/src/agent.ts
++++ b/packages/core/agent-loop/src/agent.ts
+@@ -342,15 +342,17 @@ export class ReactLoopAgent implements Agent {
+       // An owned open turn remains available for explicit recovery. It never
+       // falls through to the ordinary driver or wakes queued follow-ups.
+       if (ownerRecorded) return this.throwError(error)
+-      // If the turn opened without an owner, preserve its failed unowned ending
+-      // for diagnosis, but still park all queued work rather than downgrading it.
++      // An unowned failure releases queued work only after its ending is durable.
+       if (opened) {
+         const cause = abortedCancelCause(phase.abort.signal)
+         const reason: TurnEndReason = cause
+           ? { kind: 'aborted', reason: cause }
+           : { kind: 'error', error: error instanceof LlmError ? error.failure : { message: errorChain(error), code: 'UNKNOWN' } }
+-        try { this.session.append('turn/end', { turn, reason }) }
+-        catch (closeError) {
++        try {
++          this.session.append('turn/end', { turn, reason })
++          await this.loopCtx.sessions.flush(this.session)
++          settled = true
++        } catch (closeError) {
+           return this.throwError(new AggregateError([error, closeError], 'External turn could not record its failure'))
+         }
+       }
+diff --git a/packages/core/agent-loop/tests/external-turn-idle-start.spec.ts b/packages/core/agent-loop/tests/external-turn-idle-start.spec.ts
+index b77545b362c78af86c0b51cac49def43d8dfbe86..cf12db955d5027be4fbcc50f9a8ed7ff524a9206 100644
+--- a/packages/core/agent-loop/tests/external-turn-idle-start.spec.ts
++++ b/packages/core/agent-loop/tests/external-turn-idle-start.spec.ts
+@@ -272,6 +272,38 @@ it('queued human input stays parked after a failed owner and runs only after rec
+   expect(agent.session.snapshotEvents().filter(e => e.type === 'turn/end').map(e => e.data.turn)).toEqual([1, 2])
+ })
+ 
++it('wakes a queued follow-up after failed unowned admission closes durably', async () => {
++  const { ctx } = await harness()
++  const { agent } = await ctx.agents.create({ sessionId: SessionId('idle-queued-unowned'), agentOptions: { provider: 'mock', model: 'mock' } })
++  const admission = Promise.withResolvers<ExternalTurnOwnership>()
++  const closing = Promise.withResolvers<undefined>()
++  const durablyClosed = Promise.withResolvers<undefined>()
++  const flush = ctx.sessions.flush.bind(ctx.sessions)
++  vi.spyOn(ctx.sessions, 'flush').mockImplementationOnce(async (session) => {
++    closing.resolve(undefined)
++    await durablyClosed.promise
++    return flush(session)
++  })
++  const execute = vi.fn(runExecute(agent))
++  const ending = agent.externalTurns!.start!(() => admission.promise, execute)
++  const rejected = expect(ending).rejects.toThrow('admission refused')
++  send(agent, 'queued during admission')
++  admission.reject(Error('admission refused'))
++  try {
++    await closing.promise
++    expect(agent.status).toBe('running')
++    expect(agent.inbox.nextTurn).toHaveLength(1)
++    expect(agent.session.snapshotEvents().filter(e => e.type === 'turn/start').map(e => e.data.turn)).toEqual([1])
++  } finally { durablyClosed.resolve(undefined) }
++  await rejected
++  await agent.whenIdle()
++  expect(execute).not.toHaveBeenCalled()
++  expect(agent.externalTurns!.pending()).toBeNull()
++  expect(agent.inbox.nextTurn).toHaveLength(0)
++  expect(agent.session.snapshotEvents().filter(e => e.type === 'turn/end').map(e => [e.data.turn, e.data.reason.kind]))
++    .toEqual([[1, 'error'], [2, 'completed']])
++})
++
+ it('a retained prepareInput rejects after the turn settles', async () => {
+   const { ctx } = await harness()
+   const { agent } = await ctx.agents.create({ sessionId: SessionId('idle-retained-prepare'), agentOptions: { provider: 'mock', model: 'mock' } })

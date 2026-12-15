@@ -47,16 +47,16 @@ export function createCloudDraftRestore({ ui, hostRemote }) {
       request.current?.abort(); setDialog(null);
     };
     const source = dialog?.preview;
-    const fromDeclaration = deploymentId == null;
-    return h('div', { className: 'ak-cloud-draft-restore' }, Button({ variant: 'primary', size: 'sm', onClick: preview }, fromDeclaration ? '生成本地草稿' : '从云端恢复'),
+    const fromDeclaration = deploymentId == null || source?.kind === 'cloud-declaration';
+    return h('div', { className: 'ak-cloud-draft-restore' }, Button({ variant: 'primary', size: 'sm', onClick: preview }, deploymentId == null ? '生成本地草稿' : '从云端恢复'),
       dialog ? h(ResourceDialog, { title: fromDeclaration ? '从云端生成本地草稿' : '从云端恢复本地草稿', placement: 'right', onClose: close },
         h('div', { className: 'ak-cloud-turn-drawer' },
-          dialog.status === 'checking' ? Note({ role: 'status' }, fromDeclaration ? '正在核对云端运行版本…' : '正在核对云端部署与冻结构建…') : null,
+          dialog.status === 'checking' ? Note({ role: 'status' }, '正在核对云端运行版本…') : null,
           dialog.error ? Note({ role: 'alert', tone: 'danger' }, dialog.error) : null,
           source ? h('section', { className: 'ak-observe-drawer-section' },
             h('h3', null, '当前已验证部署'),
             Summary({ rows: [['Agent', source.agentName || cloudAgentId], ['云端 Agent ID', cloudAgentId],
-              ['平台部署版本', source.cloudVersionId], ['冻结构建', source.buildId], ['目标', '当前 Studio 工作区']] }),
+              ['平台部署版本', source.cloudVersionId], ...(!fromDeclaration ? [['冻结构建', source.buildId]] : []), ['目标', '当前 Studio 工作区']] }),
             Note(null, fromDeclaration ? '草稿包含名称、描述和系统提示词。运行前请在本地绑定模型与所需资源。'
               : '恢复后沿用原 Agent 关联，并打开可编辑的本地草稿。')) : null,
           h('div', { className: 'ak-cloud-turn-toolbar' },

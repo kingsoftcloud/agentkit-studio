@@ -17,7 +17,7 @@ import { createDshPresentationTools } from './dsh-presentation-tools.mjs';
 import { sandboxRegistryName } from './sandbox-code-name.mjs';
 import { DSH_NODE_A2A_NAMES, assertConcreteBuiltin, unavailableNodeBuiltin } from './dsh-node-builtin-catalog.mjs';
 import { STUDIO_TEAM_HOST_TOOLS } from '../studio-team-tools.mjs';
-import { executeNativeDshToolCall } from './native-dsh-tool-call.mjs';
+import { executeNativeDshToolCall, nativeDshToolSchemas, supportsNativeDshToolCallerOptions } from './native-dsh-tool-call.mjs';
 
 function builtinError(code, message, details = {}) {
   return Object.assign(new Error(message), { code, details });
@@ -160,7 +160,7 @@ function toolNames(values) {
 async function executeIndependentHostTool(ctx, definition, args, { agent, callId, signal }, decode) {
   if (!definition || !agent?.session?.id)
     return { status: 'error', content: { code: 'BOUND_TOOL_NOT_FOUND', executed: false } };
-  const preflightDefer = ctx.tools.callerOptionsContract === 'dsh.tool-batch-caller-options/v1'
+  const preflightDefer = supportsNativeDshToolCallerOptions(ctx.tools, agent)
     ? 'dsh.tool-preflight-defer/v2' : undefined;
   try {
     const result = await executeNativeDshToolCall(ctx.tools, { name: definition.name, arguments: args, agent, callId, signal, preflightDefer });
@@ -176,7 +176,7 @@ async function executeIndependentHostTool(ctx, definition, args, { agent, callId
 function createToolAdapter(ctx, bindings) {
   const allowed = new Set(toolNames(bindings).map(sandboxRegistryName));
   if (!allowed.size) return undefined;
-  const schemas = agent => (ctx.tools.schemas?.(agent) || []).filter(schema => allowed.has(String(schema.name)));
+  const schemas = agent => nativeDshToolSchemas(ctx.tools, agent).filter(schema => allowed.has(String(schema.name)));
   const resolve = (name, agent) => {
     const candidate = sandboxRegistryName(String(name || ''));
     const schema = schemas(agent).find(item => item.name === candidate);
@@ -269,7 +269,7 @@ function installPresetHandlers(ctx, config, { agentId, bridge, routeScope, route
   const browserHostTool = service && toolNames(config.toolBindings).includes('browser_inspect_workspace')
     ? builtinToolBindings?.definitions.find(tool => tool.name === 'browser_inspect_workspace') : undefined;
   const teamRole = service && config.teamRole === true;
-  const teamHostTools = agent => (ctx.tools.schemas?.(agent) ?? []).filter(tool => Object.hasOwn(STUDIO_TEAM_HOST_TOOLS, tool.name))
+  const teamHostTools = agent => nativeDshToolSchemas(ctx.tools, agent).filter(tool => Object.hasOwn(STUDIO_TEAM_HOST_TOOLS, tool.name))
     .map(tool => ({ ...tool, readOnly: STUDIO_TEAM_HOST_TOOLS[tool.name] }));
   const appServer = isAppServerRuntimeType(config.runtime);
   const toolAdapter = appServer

@@ -6,6 +6,7 @@ import { assertKsxcCatalogModel, createKsxcRuntime, createManagedKsxcCommand } f
 import { createKsxcModelAccess } from './ksxc-model-access.mjs';
 import { createKsxcAccounts } from './ksxc-accounts.mjs';
 import { createKsxcGatewayStatus } from './ksxc-gateway.mjs';
+import { createTerminalAccount, createTerminalRelease, terminalHome } from './ksxc-terminal.mjs';
 import { createKsxcReleases } from './ksxc-releases.mjs';
 import { createManagedKsxcConnectionClient } from './ksxc-connection-client.mjs';
 import { KSXC_ENV_AUTH, ksxcUsesCloudAuth } from '../../ksxc-auth-env.mjs';
@@ -45,10 +46,14 @@ export async function createKsxcHost({ storeDir, ksxcStoreDir = storeDir, env, c
     if (managed) throw unavailable();
     return null;
   }
+  const home = desktop && terminalHome(env);
+  const terminal = home && !env.AGENTKIT_KSXC_RELEASES_PATH
+    ? createTerminalRelease({ home, target: `${process.platform}-${process.arch}`, store: join(ksxcStoreDir, 'ksxc') }) : undefined;
   const releases = desktop ? createKsxcReleases({
-    root: join(ksxcStoreDir, 'ksxc'), lock: env.AGENTKIT_KSXC_RELEASES_PATH, companyConfigPath,
+    root: join(ksxcStoreDir, 'ksxc'), lock: env.AGENTKIT_KSXC_RELEASES_PATH, companyConfigPath, terminal,
   }) : undefined;
-  const accounts = desktop ? createKsxcAccounts({ credentials, companyConfig, gateway }) : undefined;
+  const accounts = desktop ? createKsxcAccounts({ credentials, companyConfig, gateway,
+    terminal: createTerminalAccount({ home, companyConfig, gateway, fetchImpl: gatewayFetchImpl }), desktopUser: KSXC_DESKTOP_USER }) : undefined;
   const modelAccess = accounts && createKsxcModelAccess({ companyConfig,
     connection: () => accounts.connection({ userId: KSXC_DESKTOP_USER }) });
   const gatewayStatus = desktop ? createKsxcGatewayStatus({ companyConfig, fetchImpl: gatewayFetchImpl }) : undefined;

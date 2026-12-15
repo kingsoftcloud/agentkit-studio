@@ -24,7 +24,9 @@ export function registerStudioNativeA2aInbound(ctx, { storeDir, configuration } 
     taskDirectory: join(storeDir, 'native-harness', 'a2a-inbound', 'tasks'), assertCurrent: guard });
   ctx.inject(['webServer'], webCtx => {
     for (const path of ['/.well-known/agent-card.json', '/a2a/jsonrpc', '/a2a/v1']) {
-      const release = webCtx.webServer.register({ kind: path === '/a2a/v1' ? 'prefix' : 'exact', path,
+      // The Gateway signs each request, including card probes. Its identity
+      // is verified by server.handle, independently of the DSH browser Peer.
+      const release = webCtx.webServer.register({ kind: path === '/a2a/v1' ? 'prefix' : 'exact', path, auth: 'anonymous',
         handler: (request, response) => server.handle(request, response, { signal: lifetime.signal }) });
       webCtx.effect(() => release, `agentkit-studio: trusted A2A inbound ${path}`);
     }

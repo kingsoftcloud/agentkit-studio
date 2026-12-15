@@ -41,27 +41,30 @@ function feedBytes(version = VERSION) {
 test('the update vocabulary defaults to nightly and reserves preview as the compatibility lane', () => {
   assert.equal(DEFAULT_RELEASE_CHANNEL, 'nightly');
   assert.deepEqual([...COMPATIBILITY_RELEASE_CHANNELS], ['preview']);
-  assert.deepEqual([...STABLE_ONLY_RELEASE_CHANNELS], ['latest', 'stable']);
+  assert.deepEqual([...STABLE_ONLY_RELEASE_CHANNELS], ['latest']);
   assert.equal(isCompatibilityReleaseChannel('preview'), true);
   assert.equal(isCompatibilityReleaseChannel('nightly'), false);
-  // `preview` is a legacy lane: feeds and old installs still read it, but a new
-  // manifest must be sealed with a native lane.
+  // `preview` is a legacy feed: old installs still read it, but it is not a
+  // native runtime channel in DSH 0.3.0-rc.2.
   assert.equal(isNativeReleaseChannel('preview'), false);
+  assert.equal(isNativeReleaseChannel('latest'), false);
   assert.equal(isNativeReleaseChannel('nightly'), true);
+  assert.equal(isNativeReleaseChannel('stable'), true);
+  assert.equal(isNativeReleaseChannel('develop'), true);
 });
 
-test('a prerelease version is accepted on nightly/preview and rejected on latest/stable', () => {
-  assert.equal(assertChannelSupportsVersion('nightly', VERSION), VERSION);
-  assert.equal(assertChannelSupportsVersion('preview', VERSION), VERSION);
-  for (const lane of ['latest', 'stable']) {
-    assert.throws(() => assertChannelSupportsVersion(lane, VERSION), /requires a stable three-segment version without a prerelease/);
-    assert.throws(() => assertChannelSupportsVersion(lane, `${VERSION}.20261109`), /prerelease/);
+test('all native channels and legacy preview accept prereleases; historical latest rejects them', () => {
+  for (const lane of ['nightly', 'stable', 'develop', 'preview']) {
+    assert.equal(assertChannelSupportsVersion(lane, VERSION), VERSION);
+  }
+  for (const version of [VERSION, `${VERSION}.20261109`]) {
+    assert.throws(() => assertChannelSupportsVersion('latest', version), /requires a stable three-segment version without a prerelease/);
   }
   assert.equal(assertChannelSupportsVersion('latest', '1.2.3'), '1.2.3');
   assert.equal(isStableDesktopVersion('0.2.2'), true);
   assert.equal(isStableDesktopVersion('0.2.2-rc.1'), false);
   assert.equal(isStableDesktopVersion('0.2.2.20261109.1'), false, 'the dated Studio suffix is not a GA version');
-  assert.throws(() => assertChannelSupportsVersion('beta', VERSION), /channel must be one of nightly, latest, preview, stable/);
+  assert.throws(() => assertChannelSupportsVersion('beta', VERSION), /channel must be one of nightly, stable, develop, latest, preview/);
   assert.throws(() => assertChannelSupportsVersion('nightly', ''), /version is required/);
 });
 
@@ -101,7 +104,7 @@ test('a preview publication does not mirror onto itself, and lanes can be select
   assert.deepEqual(compatMirrorPlan({ version: VERSION, sourceChannel: 'preview' }).mirrors, []);
   const selected = compatMirrorPlan({ version: VERSION, sourceChannel: 'nightly', channels: ['preview', 'preview'] });
   assert.equal(selected.mirrors.length, 2, 'duplicate channels collapse to one lane');
-  const stable = compatMirrorPlan({ version: '1.2.3', sourceChannel: 'nightly', channels: ['preview', 'stable'] });
+  const stable = compatMirrorPlan({ version: VERSION, sourceChannel: 'nightly', channels: ['preview', 'stable'] });
   assert.deepEqual(stable.mirrors.map(({ targetChannel }) => targetChannel), ['preview', 'preview', 'stable', 'stable']);
   assert.throws(() => compatMirrorPlan({ version: VERSION, sourceChannel: 'nightly', channels: ['latest'] }), /requires a stable three-segment version/);
   assert.throws(() => compatMirrorPlan({ version: VERSION, sourceChannel: 'nightly', channels: [] }), /non-empty channel list/);
@@ -109,6 +112,7 @@ test('a preview publication does not mirror onto itself, and lanes can be select
 });
 
 test('the source lane itself must be able to serve the feed version', () => {
+  assert.deepEqual(compatMirrorPlan({ version: VERSION, sourceChannel: 'stable' }).mirrors.map(({ targetChannel }) => targetChannel), ['preview', 'preview']);
   assert.throws(() => compatMirrorPlan({ version: VERSION, sourceChannel: 'latest' }), /latest channel requires a stable three-segment version/);
   assert.deepEqual(compatMirrorPlan({ version: '1.2.3', sourceChannel: 'latest' }).mirrors.map(({ targetChannel }) => targetChannel), ['preview', 'preview']);
 });
@@ -284,6 +288,6 @@ test('a Windows publication refuses a prerelease on the latest lane before uploa
   const fixture = await windowsFixture(t);
   await assert.rejects(publishWindowsCandidate({ ...fixture.options, channel: 'latest' }), /requires a stable three-segment version/);
   assert.equal(fixture.uploads.length, 0);
-  await assert.rejects(publishWindowsCandidate({ ...fixture.options, channel: 'beta' }), /channel must be one of nightly, latest, preview, stable/);
+  await assert.rejects(publishWindowsCandidate({ ...fixture.options, channel: 'beta' }), /channel must be one of nightly, stable, develop, latest, preview/);
   assert.equal(fixture.uploads.length, 0);
 });

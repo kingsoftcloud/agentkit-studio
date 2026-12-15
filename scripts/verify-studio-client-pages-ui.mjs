@@ -145,10 +145,9 @@ export async function verifyStudioClientPages(page) {
     await page.getByRole('tablist', { name: '资源类型', exact: true }).getByRole('tab', { name: 'MCP', exact: true }).click();
     await page.getByRole('button', { name: '添加 MCP', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
     await page.getByRole('tablist', { name: '资源类型', exact: true }).getByRole('tab', { name: 'Skill', exact: true }).click();
-    await page.getByRole('button', { name: '已安装 / 已连接', exact: true }).click();
-    await page.getByLabel('Skill 来源', { exact: true }).selectOption('local');
+    await page.getByRole('group', { name: 'Skill 来源' }).getByRole('button', { name: '本地', exact: true }).click();
     await page.getByLabel('搜索资源', { exact: true }).fill(`NO_RESOURCE_${suffix}`);
-    await page.getByText('暂无Skill', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
+    await page.getByText('没有匹配的资源', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
     checks.push({ name: 'resource-tabs-source-search-and-empty-state', passed: true });
 
     phase = 'build-and-deployment-view';
@@ -172,11 +171,11 @@ export async function verifyStudioClientPages(page) {
     const schedulerEntry = navigation.getByRole('button', { name: '定时任务', exact: true });
     assert.equal(await schedulerEntry.count(), 1);
     assert.equal(await navigation.getByRole('button', { name: '自动化任务', exact: true }).count(), 0);
-    assert.equal(await schedulerEntry.getAttribute('data-panel-id'), 'schedules');
     await schedulerEntry.click();
     const scheduler = page.getByTestId('task-manager-page');
     const heading = scheduler.getByRole('heading', { name: '定时任务', exact: true });
     await heading.waitFor({ state: 'visible' });
+    assert.equal(await schedulerEntry.getAttribute('aria-current'), 'page');
     const regions = await heading.evaluate(title => {
       const header = title.parentElement;
       return {

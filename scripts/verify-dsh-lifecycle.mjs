@@ -17,6 +17,7 @@ const require = createRequire(join(root, 'packages/llm/llm-retry/package.json'))
 const load = name => import(pathToFileURL(require.resolve(`@deepseek-ai/${name}`)).href);
 const { Context } = await load('cordis');
 const { LlmAdapter, createUserMessage } = await load('dsh-llm');
+const { mountAgentLoopTestDependencies } = await load('dsh-agent-loop-testkit');
 const { SessionId } = await load('dsh-session');
 const profile = { id: 'lifecycle-proof', modelName: 'fixture', baseUrl: 'http://synthetic.invalid/v1', apiKey: 'test-only' };
 const provider = dshModelRoute(profile);
@@ -27,9 +28,9 @@ const deferred = () => { let resolve; const promise = new Promise(value => { res
 
 async function host() {
   const ctx = new Context();
-  for (const name of ['llm', 'session', 'session-projection', 'system-prompt', 'tools', 'agent']) await ctx.plugin((await load(`dsh-${name}`)).default);
+  await mountAgentLoopTestDependencies(ctx);
   await ctx.plugin((await import(pathToFileURL(join(root, 'packages/skill/skill/lib/index.js')).href)).default);
-  await ctx.plugin((await load('dsh-agent-loop')).default, { agents: [] });
+  await ctx.plugin((await load('dsh-agent-loop')).default);
   return ctx;
 }
 
@@ -50,7 +51,7 @@ async function mount(ctx, label, fetchImpl) {
 
 async function agent(ctx, id) {
   const handle = await ctx.agents.create({ sessionId: SessionId(id), agentOptions: { provider, model: profile.modelName } });
-  const preset = await handle.agent.ctx.plugin(RuntimePreset, { agentId: 'same-agent', runtime: 'harness', local: true });
+  const preset = await handle.agent.ctx.plugin(RuntimePreset, { agentId: 'same-agent', runtime: 'dsh-native', local: true });
   assert.equal(preset.state, 2, 'real Agent child scope must load the injected bridge service');
   return { ...handle, preset };
 }
@@ -69,7 +70,7 @@ try {
     assert.equal(await turn(handle.agent, 'first'), `cycle-${i}`);
     assert.equal(await turn(handle.agent, 'second'), `cycle-${i}`);
     const old = handle.preset;
-    const fresh = await handle.agent.ctx.plugin(RuntimePreset, { agentId: 'same-agent', runtime: 'harness', local: true });
+    const fresh = await handle.agent.ctx.plugin(RuntimePreset, { agentId: 'same-agent', runtime: 'dsh-native', local: true });
     assert.equal(await turn(handle.agent, 'replacement'), `cycle-${i}`);
     const route = mounted.bridge.getRoute(handle.agent.id);
     await old.dispose();

@@ -118,8 +118,13 @@ test('release feed object keys accept every lane and reject unknown lanes', asyn
   const directory = await mkdtemp(join(tmpdir(), 'studio-ks3-lane-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const path = join(directory, 'feed.yml'); await writeFile(path, 'version: 1.0.0\n');
-  for (const objectKey of ['studio/feeds/mac-arm64/latest-mac.yml', 'studio/feeds/mac-arm64/nightly-mac.yml',
-    'studio/feeds/mac-arm64/preview-mac.yml', 'studio/feeds/win-x64/latest.yml', 'studio/feeds/win-x64/nightly.yml']) {
+  for (const objectKey of [
+    'studio/feeds/mac-arm64/nightly-mac.yml', 'studio/feeds/mac-arm64/stable-mac.yml',
+    'studio/feeds/mac-arm64/develop-mac.yml', 'studio/feeds/win-x64/develop.yml',
+    'studio/feeds/mac-arm64/latest-mac.yml', 'studio/feeds/mac-arm64/preview-mac.yml',
+    'studio/feeds/win-x64/nightly.yml', 'studio/feeds/win-x64/stable.yml',
+    'studio/feeds/win-x64/latest.yml', 'studio/feeds/win-x64/preview.yml',
+  ]) {
     let request;
     const result = await uploadKs3ReleaseArtifact({ origin: 'https://agentkit.ks3-cn-beijing.ksyuncs.com', bucket: 'agentkit', accessKey: 'ak', secretKey: 'sk',
       objectKey, path, contentType: 'application/yaml',

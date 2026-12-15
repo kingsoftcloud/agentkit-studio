@@ -3,7 +3,7 @@ import product from '../src/product.json' with { type: 'json' };
 import legacyWorkflowProduct from '../src/legacy-workflow-product.json' with { type: 'json' };
 import { resolveProductCopy } from '../src/product-copy.mjs';
 import { AGENTKIT_STUDIO_MARK_SVG } from '../src/brand.js';
-import { isReleaseChannel, assertChannelSupportsVersion } from '../src/desktop-release-channels.mjs';
+import { isReleaseChannel, isNativeReleaseChannel, assertChannelSupportsVersion } from '../src/desktop-release-channels.mjs';
 import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -31,7 +31,7 @@ function assetPath(value, directory) {
   if (!child || child === '..' || child.startsWith(`..${sep}`) || isAbsolute(child)) invalid();
   return path;
 }
-/** Fail before packaging: a prerelease build sealed onto `latest` can never update. */
+/** Fail before packaging: historical latest clients cannot serve a prerelease build. */
 function assertVersionChannelPair(channel, version) {
   try { assertChannelSupportsVersion(channel, version, 'desktop version'); }
   catch (error) { throw new Error(`product configuration: ${error instanceof Error ? error.message : String(error)}`); }
@@ -52,7 +52,7 @@ export function resolveProductInputs({ target, dshVersion, buildVersion, pluginV
   const defaultPluginIndexUrl = publicPluginIndexUrl(desktop.defaultPluginIndexUrl);
   const channel = updateChannel ?? desktop.updates?.channel;
   const environment = updateEnvironment ?? desktop.updates?.environment;
-  if (!isReleaseChannel(channel) || !['production', 'test'].includes(environment)) invalid();
+  if (!isNativeReleaseChannel(channel) || !['production', 'test'].includes(environment)) invalid();
   if (desktopVersion !== undefined) assertVersionChannelPair(channel, desktopVersion);
   const platforms = {};
   for (const platform of ['mac-arm64', 'mac-x64', 'win-x64']) {
@@ -85,11 +85,14 @@ export function resolveProductInputs({ target, dshVersion, buildVersion, pluginV
 /** Normalize workflow inputs before signing or publication credentials are loaded. */
 export function resolveWorkflowProductOutputs(values = {}, { directory = root, configuration = product } = {}) {
   const dshVersion = JSON.parse(readFileSync(resolve(directory, 'studio.plugin.json'), 'utf8')).requiredDsh;
+  const historicalChannel = values.reuseCandidate && isReleaseChannel(values.channel) && !isNativeReleaseChannel(values.channel)
+    ? values.channel : undefined;
   const inputs = resolveProductInputs({ dshVersion, buildVersion: values.buildVersion || undefined,
-    updateOrigin: values.updateOrigin || undefined, updateChannel: values.channel || undefined, directory, configuration });
+    updateOrigin: values.updateOrigin || undefined, updateChannel: historicalChannel ? undefined : values.channel || undefined, directory, configuration });
+  if (historicalChannel) assertVersionChannelPair(historicalChannel, inputs.desktopVersion);
   return {
     name: inputs.name, app_id: inputs.appId, plugin_version: inputs.pluginVersion, build_version: inputs.desktopVersion,
-    channel: inputs.settings.DSH_DESKTOP_UPDATE_CHANNEL, update_origin: inputs.settings.DSH_DESKTOP_UPDATE_ORIGIN,
+    channel: historicalChannel ?? inputs.settings.DSH_DESKTOP_UPDATE_CHANNEL, update_origin: inputs.settings.DSH_DESKTOP_UPDATE_ORIGIN,
     storage_origin: publicOrigin(values.storageOrigin || inputs.settings.DSH_DESKTOP_UPDATE_ORIGIN),
     update_environment: inputs.settings.DSH_DESKTOP_AUTO_UPDATE_ENV,
     plugin_roots: inputs.environment.DSH_DESKTOP_PLUGIN_ROOTS, plugin_bundles: inputs.environment.DSH_DESKTOP_PLUGIN_BUNDLES,
@@ -125,11 +128,44 @@ export function resolveWorkflowSourceOutputs(directory, values = {}) {
   };
 }
 
+/** Read the DSH packaging inputs from the exact qualified Studio source. */
+export function resolveWorkflowDshOutputs(directory, { expectedRef, expectedCommit, reuseCandidate = false } = {}) {
+  let pin;
+  try {
+    pin = JSON.parse(readFileSync(resolve(directory, 'dsh-pin.json'), 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT' || !reuseCandidate) throw error;
+    // Historical signed candidates can predate dsh-pin.json. Reuse can
+    // describe their original source without defining a new packaging pin.
+    if (!expectedRef && !expectedCommit) return {};
+    if (typeof expectedRef !== 'string' || !/^[a-z0-9][a-z0-9._/-]*$/iu.test(expectedRef)
+      || typeof expectedCommit !== 'string' || !/^[a-f0-9]{40}$/u.test(expectedCommit)) {
+      throw new Error('Historical candidate DSH ref and commit must be supplied together');
+    }
+    return { dsh_ref: expectedRef, dsh_commit: expectedCommit };
+  }
+  const requiredDsh = JSON.parse(readFileSync(resolve(directory, 'studio.plugin.json'), 'utf8')).requiredDsh;
+  if (pin?.schemaVersion !== 1 || !semver.test(pin.version ?? '') || pin.version !== requiredDsh
+    || !/^[a-f0-9]{40}$/u.test(pin.commit ?? '') || pin.baseCommit !== pin.commit
+    || pin.ref !== `dsh-v${pin.version}` || pin.patchDirectory !== `patches/${pin.ref}`) {
+    throw new Error('Qualified Studio source has an invalid DSH pin');
+  }
+  if ((expectedRef && ![pin.ref, `refs/tags/${pin.ref}`, pin.commit].includes(expectedRef))
+    || (expectedCommit && expectedCommit !== pin.commit)) {
+    throw new Error('Requested DSH ref or commit disagrees with the qualified Studio source pin');
+  }
+  return { dsh_ref: pin.ref, dsh_commit: pin.commit, dsh_version: pin.version, dsh_patches: pin.patchDirectory };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  if (process.argv[2] === 'github-outputs') {
-    const outputs = resolveWorkflowSourceOutputs(process.argv[3] || root, { buildVersion: process.env.STUDIO_PRODUCT_BUILD_VERSION,
-      updateOrigin: process.env.STUDIO_PRODUCT_UPDATE_ORIGIN, storageOrigin: process.env.STUDIO_PRODUCT_STORAGE_ORIGIN,
-      channel: process.env.STUDIO_PRODUCT_CHANNEL });
+  if (['github-outputs', 'github-dsh-outputs'].includes(process.argv[2])) {
+    const directory = process.argv[3] || root;
+    const reuseCandidate = process.env.STUDIO_REUSE_CANDIDATE === 'true';
+    const outputs = process.argv[2] === 'github-dsh-outputs'
+      ? resolveWorkflowDshOutputs(directory, { expectedRef: process.env.STUDIO_EXPECTED_DSH_REF, expectedCommit: process.env.STUDIO_EXPECTED_DSH_COMMIT, reuseCandidate })
+      : resolveWorkflowSourceOutputs(directory, { buildVersion: process.env.STUDIO_PRODUCT_BUILD_VERSION,
+        updateOrigin: process.env.STUDIO_PRODUCT_UPDATE_ORIGIN, storageOrigin: process.env.STUDIO_PRODUCT_STORAGE_ORIGIN,
+        channel: process.env.STUDIO_PRODUCT_CHANNEL, reuseCandidate });
     if (Object.values(outputs).some(value => typeof value !== 'string' || /[\0\r\n]/.test(value))) invalid();
     console.log(Object.entries(outputs).map(([name, value]) => `${name}=${value}`).join('\n'));
   } else {

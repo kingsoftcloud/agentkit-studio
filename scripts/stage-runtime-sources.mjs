@@ -43,7 +43,9 @@ export async function stageRuntimeSources({ studio, source, output, commit, dshV
       dshTree = await git(checkout, ['write-tree']);
       // Archiving a tree defaults to the current clock. Use the pinned commit's
       // time and explicit file modes so another machine can reproduce the lock.
-      const timestamp = await git(checkout, ['show', '-s', '--format=%cI', commit]);
+      // A release tag can point at a merge with parents outside the shallow
+      // source. Read just the pinned commit, without computing a merge diff.
+      const timestamp = await git(checkout, ['log', '-1', '--no-walk', '--no-patch', '--format=%cI', commit]);
       await archivePatchedTree(checkout, dshTree, commit, timestamp, join(output, 'dsh-source.tar'));
     });
     const manifest = { format: 'agentkit.runtime-sources/v1', studio: { commit: studioCommit, version: studioPackage.version },

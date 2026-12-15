@@ -1,0 +1,125 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentkit-studio-relay-dev
+  namespace: agentkit-dev
+  labels:
+    app.kubernetes.io/name: agentkit-studio-relay-dev
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agentkit-studio-relay-dev
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agentkit-studio-relay-dev
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 15
+      imagePullSecrets:
+        - name: kce-registry-secret
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: relay
+          image: studio-relay-dev-image
+          ports:
+            - name: relay-control
+              containerPort: 8787
+            - name: studio-web
+              containerPort: 8788
+          env:
+            - name: STUDIO_RELAY_TOKEN_FILE
+              value: /var/run/studio-relay/token
+          volumeMounts:
+            - name: relay-token
+              mountPath: /var/run/studio-relay
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /_studio-relay/healthz
+              port: relay-control
+          livenessProbe:
+            httpGet:
+              path: /_studio-relay/healthz
+              port: relay-control
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+      volumes:
+        - name: relay-token
+          secret:
+            secretName: agentkit-studio-relay-dev-token
+            defaultMode: 0440
+            items:
+              - key: token
+                path: token
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentkit-studio-relay-dev
+  namespace: agentkit-dev
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: agentkit-studio-relay-dev
+  ports:
+    - name: relay-control
+      port: 8787
+      targetPort: relay-control
+    - name: studio-web
+      port: 8788
+      targetPort: studio-web
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agentkit-studio-relay-dev
+  namespace: agentkit-dev
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+spec:
+  ingressClassName: serverless-public-ingress
+  tls:
+    - hosts:
+        - studio-relay-dev.example.com
+      secretName: agent-wildcard-tls
+  rules:
+    - host: studio-relay-dev.example.com
+      http:
+        paths:
+          - path: /_studio-relay
+            pathType: Prefix
+            backend:
+              service:
+                name: agentkit-studio-relay-dev
+                port:
+                  name: relay-control
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: agentkit-studio-relay-dev
+                port:
+                  name: studio-web

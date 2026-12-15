@@ -140,12 +140,17 @@ export function createDeploymentImages({ client, configuration, clientVersion })
   async function list(runtime, options = {}) {
     return readStudioCatalog(await readScope(runtime), options);
   }
-  async function resolve(runtime, releaseId, { managed = false, ...options } = {}) {
+  async function resolve(runtime, releaseId, { managed = false, servingImage, ...options } = {}) {
     const scope = await readScope(runtime);
     const [catalog, authority] = await Promise.all([
       readStudioCatalog(scope, options),
       managed && client.getManagedRuntimeCatalog ? client.getManagedRuntimeCatalog(scope, options).then(response => response.data) : null,
     ]);
+    if (servingImage) {
+      const matches = catalog.releases.filter(row => row.version === servingImage.version && row.image === servingImage.image);
+      if (matches.length !== 1) fail('DEPLOYMENT_IMAGE_UNAVAILABLE', '无法在当前目录中唯一确认原实例的运行时镜像，已停止更新。');
+      releaseId = matches[0].id;
+    }
     const image = selectStudioImage(catalog, releaseId);
     const runtimeCatalog = authority?.Configs?.['runtime.catalog'];
     // Older environments only advertise the Studio projection.

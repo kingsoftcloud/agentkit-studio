@@ -1,15 +1,16 @@
 ---
 title: 版本兼容表
-description: 插件版本 × DSH 基线 × 最低 Node × 支持平台四维对照，以及 macOS 只发布 Apple Silicon 的原因。
+description: 插件版本 × DSH 基线 × Node 运行时范围 × 支持平台四维对照，以及 macOS 只发布 Apple Silicon 的原因。
 ---
 
-**先确认三件事再升级：插件版本对得上、DSH 基线精确相等、Node 满足安全补丁。** 三者任一不满足都会在启动时被拒绝。
+**先确认三件事再升级：插件版本对得上、DSH 基线精确相等、Node 落在支持范围内。** 三者任一不满足都会在启动时被拒绝。
 
 ## 四维对照表
 
-| 插件版本 | DSH 基线 | `requiredHostApi` | Host 契约 | 最低 Node（运行时） | macOS | Windows | 浏览器 |
+| 插件版本 | DSH 基线 | `requiredHostApi` | Host 契约 | Node 运行时范围 | macOS | Windows | 浏览器 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **0.0.34**（当前） | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
+| **0.0.35**（当前） | `0.3.0-rc.2` | `dsh-native/0.3.0-rc.2` | `1` | `^24.22.3 \|\| >=26.13.1` | arm64 | x64 | Web |
+| 0.0.34 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
 | 0.0.16 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
 | 0.0.15 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
 | 0.0.14 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
@@ -37,28 +38,25 @@ node -p "require('./studio.plugin.json').version"
 
 | 你的 DSH | `requiredDsh` | 结果 |
 | --- | --- | --- |
-| `0.2.2-rc.1` | `0.2.2-rc.1` | ✅ 通过 |
-| `0.2.2` | `0.2.2-rc.1` | ❌ `STUDIO_HOST_INCOMPATIBLE` |
-| `0.2.1-rc.2` | `0.2.2-rc.1` | ❌ 同上 |
-| 读不到 | `0.2.2-rc.1` | ❌ 同上（`actual: null`） |
+| `0.3.0-rc.2` | `0.3.0-rc.2` | ✅ 通过 |
+| `0.2.3` | `0.3.0-rc.2` | ❌ `STUDIO_HOST_INCOMPATIBLE` |
+| `0.2.1-rc.2` | `0.3.0-rc.2` | ❌ 同上 |
+| 读不到 | `0.3.0-rc.2` | ❌ 同上（`actual: null`） |
 
 源码：`src/host/compatibility.mjs:25`。判定细节见 [Host 兼容性](../ecosystem/host-compatibility.mdx)。
 
 ### 3. Node 版本
 
-这里有**两套不同的门槛**，容易混：
+这里有一个运行时范围和一个仓库默认版本：
 
 | 门槛 | 值 | 谁在用 | 不满足时 |
 | --- | --- | --- | --- |
-| 运行时最低版本 | `>=24.9.0` | `package.json#engines`、`dsh-pin.json#nodeRange` | 安装/启动失败 |
-| 安全补丁基线 | 22.23.4+ / 24.22.1+ / 26.12.1+ | `scripts/node-version.mjs`、`make check:node` | 门禁失败 |
-| 仓库默认版本 | `24.22.1` | `.node-version` | nvm/fnm 会切到它 |
+| DSH 运行时范围 | `^24.22.3 \|\| >=26.13.1` | `package.json#engines`、`dsh-pin.json#nodeRange`、`scripts/node-version.mjs` | 安装、启动或门禁失败 |
+| 仓库默认版本 | `24.22.3` | `.node-version` | nvm/fnm 会切到它 |
 
-<Callout type="warn" title="两套门槛都满足才算通过">
-  `engines` 说 `>=24.9.0`，但安全基线要求 24.x 至少到 `24.22.1`。
-  从源码开发时两个都会检查：`>=24.9.0` 过不了 `make check:node`。
-  安全基线来自 2026 年 10 月的 Node.js 安全版本（Brotli 解码 RCE 与 TLS 主机名校验修复）。
-  源码：`scripts/node-version.mjs:1-14`。
+<Callout type="warn" title="Node 版本必须落在 DSH 支持范围内">
+  24.x 至少是 `24.22.3`，26.x 至少是 `26.13.1`；22.x 和 25.x 不受支持。
+  该范围同时包含 2026 年 10 月的 Node.js 安全修复。源码：`scripts/node-version.mjs:1-14`。
 </Callout>
 
 ## 支持平台
@@ -89,14 +87,15 @@ node -p "require('./studio.plugin.json').version"
 
 ## 版本号之间的关系
 
-| 版本 | 0.0.16 时的值 | 变化频率 |
+| 版本 | 源码候选的值 | 变化频率 |
 | --- | --- | --- |
-| 插件 semver | `0.0.16` | 每次发布 |
-| DSH 基线 | `0.2.2-rc.1` | 跟随 DSH 升级，低频 |
+| 插件 semver | npm 发布时分配新版本 | 每次发布 |
+| DSH 基线 | `0.3.0-rc.2` | 跟随 DSH 升级，低频 |
 | Host 契约号 | `1` | 只在能力面变更时递增 |
-| 桌面版本 | `0.2.2-rc.1.<YYYYMMDD>.<序号>` | 每天可分多次构建 |
+| 桌面版本 | `<dsh-version>.<YYYYMMDD>.<ordinal>` | 每天可分多次构建 |
 
-**桌面版本继承 DSH 版本**，所以它天然带 `-rc` 后缀——这就是默认通道必须是 `nightly` 的原因，
+**桌面版本继承 DSH 版本**，当前基线的预发布后缀会保留在桌面版本号中。原生 `nightly`、`develop` 和 `stable` 均接受预发布版本。
+`nightly` 仍是默认通道。历史 `latest` 只接受三段式正式版本，`preview` 继续作为兼容镜像。
 见[桌面更新通道](./desktop-update-channels.mdx)。
 
 ## 兼容性排查顺序

@@ -1,4 +1,5 @@
 /** Packed production Host/DSH registry acceptance for legacy-runtime Node tools. */
+import { sdkHostAuthentication } from '../tests/fixtures/studio-sdk-auth.mjs';
 import assert from 'node:assert/strict';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
@@ -69,6 +70,7 @@ try {
     '- insert:',
     '    - id: builtin-proof-webserver', "      name: '@deepseek-ai/dsh-host-webserver'", '      config:', "        host: '127.0.0.1'", '        port: 0',
     '    - id: builtin-proof-connection', "      name: '@deepseek-ai/dsh-client-connection'",
+    ...await sdkHostAuthentication({ source, installation, installed }),
     '    - id: builtin-proof-model-selection', "      name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'",
     '    - id: builtin-proof-workspace', "      name: '@deepseek-ai/dsh-workspace'",
     '    - id: builtin-proof-file-upload', "      name: '@deepseek-ai/dsh-client-file-upload'",

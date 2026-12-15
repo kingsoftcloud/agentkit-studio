@@ -105,7 +105,7 @@ export function createTemplatePackageCache({ directory, client, fetchImpl = fetc
     return { files: files.length, bytes: (await Promise.all(files.map(name=>stat(join(directory,name))))).reduce((sum,row)=>sum+row.size,0), activeDownloads: pending.size+unpacking.size };
   }, async clear() {
     if (pending.size||unpacking.size) fail('TEMPLATE_CACHE_BUSY','下载或安装进行中，请稍后清理缓存');
-    for (const name of await readdir(directory).catch(()=>[])) if (/^[a-f0-9]{64}\.blob(?:\.part(?:\.json)?)?$/.test(name)) await rm(join(directory,name),{force:true});
+    for (const name of await readdir(directory).catch(()=>[])) if (/^[a-f0-9]{64}\.blob$/.test(name)) await rm(join(directory,name),{force:true});
     return { cleared:true, installedSkillsPreserved:true };
   } };
 }

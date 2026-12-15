@@ -1,30 +1,35 @@
 ---
 title: Desktop update channels
-description: Four channels × two feed targets × two layouts — how updates ship, why nightly is the default, and what the compatibility lane does.
+description: How the three native update channels and two historical feeds work, and how Studio retains the installed channel preference.
 ---
 
-**A release is not one file; it is a matrix of eight feed keys.** A client only trusts the channel sealed into its own `app-update.yml`, and that cannot be changed remotely — so every publication must maintain several lanes at once.
+Studio installers carry the update origin and default channel. A fresh or upgraded 0.3.0-rc.2 install uses its installer channel until the user makes a choice in Desktop settings. Regular releases use `nightly`. An explicit choice survives restart and upgrade. Historical clients follow the feed rules of their installed version.
 
-## Channels (4)
+In **Settings → General → Update channel**, you can select Stable (`stable`) or Development (`develop`) directly. To select Nightly (`nightly`) for the first time, click **Current version** five times and confirm the warning. This confirmation saves your selection even when the installer already defaults to `nightly`. Switching to another channel preserves the unlock.
+
+A saved `nightly` preference without a valid unlock resolves to `stable`. Migration of unversioned settings also resets a saved `nightly` selection to `stable`. If the file contains no channel selection, Studio follows the installer default.
+
+## Channels (5)
 
 | Channel | Kind | Accepts prerelease | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `nightly` | Native | ✅ | **Yes** | Product default lane, `allowPrerelease = true` |
-| `latest` | Native | ❌ | — | GA lane; three-segment releases only |
-| `preview` | Compatibility | ✅ | — | Historical lane, mirrored on every publication |
-| `stable` | Compatibility | ❌ | — | Historical lane, same comparison rule as `latest` |
+| `nightly` | Native | ✅ | **Yes** | Product default lane |
+| `stable` | Native | ✅ | — | Public stable channel |
+| `develop` | Native | ✅ | — | Public development channel with its own release feed |
+| `latest` | Legacy | ❌ | — | Historical stable-only feed; three-segment releases only |
+| `preview` | Compatibility mirror | ✅ | — | Historical nightly lane, mirrored on every publication |
 
-Source: `src/desktop-release-channels.mjs:20-26,59`.
+Source: `src/desktop-release-channels.mjs:15-52`.
 
 ### Why nightly is the default
 
 | Fact | Consequence |
 | --- | --- |
-| The pinned DSH version carries an `-rc.N` suffix | The desktop version `<DSH version>.<date>.<ordinal>` inherits it |
-| Every Studio build is therefore a prerelease | `latest` / `stable` reject it |
-| The DSH update coordinator sets `allowPrerelease = channel === 'nightly'` | Only `nightly` accepts prereleases |
+| The pinned DSH version is a prerelease | The desktop version `<dsh-version>.<YYYYMMDD>.<ordinal>` inherits it |
+| Every current Studio build is therefore a prerelease | All three native channels accept it and legacy `latest` rejects it |
+| Regular publications and installations default to `nightly` | Historical `preview` clients can use the mirror and new installs keep receiving `nightly` updates |
 
-Source: `src/desktop-release-channels.mjs:10-16,51-58`.
+Source: `src/desktop-release-channels.mjs:46-52,101-115`.
 
 <Callout type="error" title="A prerelease feed on latest breaks updates for every client">
   The DSH update coordinator throws on a prerelease version in the `latest` lane, and the client cannot even
@@ -58,16 +63,18 @@ Source: `src/desktop-release-feed.mjs:25-42`.
 Layout and binary location are validated **separately**: a `legacy` feed legitimately points at the canonical
 `studio/<version>/` bytes, while feeds written by pre-Studio builds point at `dsh-desk/bin/...`. Both prefixes are accepted.
 
-## The eight feed keys
+## Feed object keys
 
 ```text
 <object root>/feeds/<target>/<channel metadata filename>
 ```
 
-| Target | Native lanes (`studio` layout) | Compatibility lanes (`legacy` layout) |
+| Target | Native lanes (`studio` layout) | Legacy lanes (`legacy` layout) |
 | --- | --- | --- |
-| `mac-arm64` | `studio/feeds/mac-arm64/{nightly,latest}-mac.yml` | `dsh-desk/feeds/mac-arm64/{preview,stable}-mac.yml` |
-| `win-x64` | `studio/feeds/win-x64/{nightly,latest}.yml` | `dsh-desk/feeds/win-x64/{preview,stable}.yml` |
+| `mac-arm64` | `studio/feeds/mac-arm64/{nightly,stable,develop}-mac.yml` | `dsh-desk/feeds/mac-arm64/{latest,preview}-mac.yml` |
+| `win-x64` | `studio/feeds/win-x64/{nightly,stable,develop}.yml` | `dsh-desk/feeds/win-x64/{latest,preview}.yml` |
+
+A native release updates only the selected feed and the historical `preview` mirror. Publishing to `nightly` leaves the `develop` feed unchanged. Check that a feed has been published for the target platform before switching. All native channels prevent automatic downgrades.
 
 Source: `src/desktop-release-feed.mjs:71-76`.
 
@@ -119,7 +126,7 @@ node scripts/desktop-release.mjs publish  # 3. immutable assets first, then adva
 
 | Order | Action | Why it cannot be reversed |
 | --- | --- | --- |
-| 1 | Preflight | Calls `assertChannelSupportsVersion`: `latest` / `stable` with a prerelease version fails immediately |
+| 1 | Preflight | `assertChannelSupportsVersion` rejects prereleases for legacy `latest` and accepts them for all three native channels |
 | 2 | Package | Artifacts land in `.artifacts/` |
 | 3 | Upload DMG / ZIP / blockmap | **URLs are immutable**, so re-uploading is harmless |
 | 4 | Advance the feed | The feed is the only mutable object — an absolute URL to an immutable binary plus the digest `electron-updater` checks; reversing hands clients a 404 |
@@ -130,7 +137,7 @@ node scripts/desktop-release.mjs publish  # 3. immutable assets first, then adva
 | Setting | Location | Current value |
 | --- | --- | --- |
 | Default environment | `product.json#desktop.updates.environment` | `production` |
-| Default channel | `product.json#desktop.updates.channel` | `nightly` |
+| Default publication and installer channel | `product.json#desktop.updates.channel` | `nightly` |
 | Update origin | `product.json#desktop.updates.origin` | Injected by the build (never documented) |
 | Allowed environments | `scripts/product-config.mjs:47` | `production` / `test` |
 
@@ -139,8 +146,8 @@ node scripts/desktop-release.mjs publish  # 3. immutable assets first, then adva
 | Error | Cause | Fix |
 | --- | --- | --- |
 | `channel is required` | Empty channel | Pass `--channel` or keep the product default |
-| `channel must be one of …` | Channel is not one of the four | Use `nightly` / `latest` / `preview` / `stable` |
-| `latest channel requires a stable three-segment version` | Prerelease on a stable lane | Ship on `nightly` |
+| `channel must be one of …` | Unknown release channel | Use `nightly`, `stable` or `develop` for new packages. Historical feeds also support `latest` and `preview` |
+| `latest channel requires a stable three-segment version` | Prerelease on the legacy `latest` lane | Choose an appropriate native channel |
 | `feed layout must be one of …` | Layout is neither `studio` nor `legacy` | Check `--compat-layouts` |
 | `feed target must be one of …` | Target is neither `mac-arm64` nor `win-x64` | Check `--target` |
 | `Studio storage must be an HTTPS origin` | Update origin is not a bare HTTPS origin | Remove path / query / credentials |

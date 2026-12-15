@@ -10,6 +10,7 @@
  */
 const PUBLIC_KOP = new URL('https://aicp.api.ksyun.com');
 const PUBLIC_IAM = new URL('https://iam.api.ksyun.com');
+const PUBLIC_MILVUS = new URL('https://milvus.api.ksyun.com');
 const DEFAULT_INNER_KOP = new URL('http://aicp.inner.api.ksyun.com');
 const DEFAULT_INNER_IAM = new URL('http://iam.inner.api.ksyun.com');
 
@@ -32,15 +33,17 @@ function isCleanOrigin(url) {
   return Boolean(url && !url.username && !url.password && !url.port && url.pathname === '/' && !url.search && !url.hash);
 }
 
-export function createCloudEndpointPolicy({ innerKopUrl = '', innerIamUrl = '' } = {}) {
+export function createCloudEndpointPolicy({ innerKopUrl = '', innerIamUrl = '', innerMilvusUrl = '' } = {}) {
   // Empty values are treated the same as an omitted runtime override. This
   // keeps the normal installation zero-configuration while still allowing a
   // trusted deployment to select another exact origin.
   const innerKop = cleanOrigin(innerKopUrl || DEFAULT_INNER_KOP, 'AGENTENGINE_INNER_KOP_URL');
   const innerIam = cleanOrigin(innerIamUrl || DEFAULT_INNER_IAM, 'AGENTENGINE_INNER_IAM_URL');
+  // Only an explicit trusted Host setting can opt in to a Milvus intranet route.
+  const innerMilvus = cleanOrigin(innerMilvusUrl, 'AGENTENGINE_INNER_MILVUS_URL');
   // A fallback must select another origin; accepting the public origin here
   // would turn an inner-account denial into an unbounded retry loop.
-  if (sameOrigin(innerKop, PUBLIC_KOP) || sameOrigin(innerIam, PUBLIC_IAM)) {
+  if (sameOrigin(innerKop, PUBLIC_KOP) || sameOrigin(innerIam, PUBLIC_IAM) || sameOrigin(innerMilvus, PUBLIC_MILVUS)) {
     throw new Error('inner endpoints must differ from their public origins');
   }
   const isPublicKop = url => isCleanOrigin(url) && sameOrigin(url, PUBLIC_KOP);
@@ -50,6 +53,8 @@ export function createCloudEndpointPolicy({ innerKopUrl = '', innerIamUrl = '' }
   return Object.freeze({
     publicKop: PUBLIC_KOP,
     publicIam: PUBLIC_IAM,
+    publicMilvus: PUBLIC_MILVUS,
+    innerMilvus,
     innerKop,
     innerIam,
     isPublicKop,

@@ -1,9 +1,10 @@
+import { sdkHostAuthentication } from '../tests/fixtures/studio-sdk-auth.mjs';
 import { createRequire } from 'node:module';
 /** Real SDK + production preset admission + packed Studio parent/child execution. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -265,13 +266,6 @@ try {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const graph = join(root, 'host'), installed = join(graph, 'package'), dependencies = join(graph, 'node_modules');
   await mkdir(graph); execFileSync('tar', ['-xzf', resolve(values.archive), '-C', graph]);
-  if (values['approval-restart']) {
-    // Keep the test adapter out of the published package while loading its
-    // imports from the actual installed Studio archive.
-    const fixture = 'tests/fixtures/studio-native-children.mjs';
-    await mkdir(join(installed, 'tests/fixtures'), { recursive: true });
-    await copyFile(join(repository, fixture), join(installed, fixture));
-  }
   await mkdir(join(dependencies, '@deepseek-ai'), { recursive: true });
   for (const name of await readdir(join(repository, 'node_modules'))) {
     if (name.startsWith('.') || name === '@deepseek-ai') continue;
@@ -287,6 +281,7 @@ try {
     '- id: session-persistence-jsonl', '  config:', `    root: ${JSON.stringify(join(root, 'sessions'))}`, '    compression: none',
     '- insert:', '    - id: child-proof-webserver', "      name: '@deepseek-ai/dsh-host-webserver'", '      config:', "        host: '127.0.0.1'", '        port: 0',
     '    - id: child-proof-connection', "      name: '@deepseek-ai/dsh-client-connection'",
+    ...await sdkHostAuthentication({ source, installed, fixture: 'studio-native-children.mjs' }),
     '    - id: child-proof-model-selection', "      name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'",
     ...(values['conversation-rewind'] || values['approval-restart'] ? ['    - id: child-proof-workspace', "      name: '@deepseek-ai/dsh-workspace'",
       '    - id: child-proof-file-upload', "      name: '@deepseek-ai/dsh-client-file-upload'",

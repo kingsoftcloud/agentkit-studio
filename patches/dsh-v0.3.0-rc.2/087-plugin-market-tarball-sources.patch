@@ -1,0 +1,453 @@
+diff --git a/packages/boot/plugin-market/README.i18n.yaml b/packages/boot/plugin-market/README.i18n.yaml
+index 77284caffd6f71a81833267521d4bed74f567623..29ec3b0222771b15348cb01bea9747e4c646c718 100644
+--- a/packages/boot/plugin-market/README.i18n.yaml
++++ b/packages/boot/plugin-market/README.i18n.yaml
+@@ -15,14 +15,14 @@
+   en: 76368b6b1da79c80
+   zh: 52384aee991ac542
+ /deepseek-ai-dsh-plugin-market/use-this-package:
+-  en: 1b4074faca2694e2
+-  zh: f2d0007652139f26
++  en: e0b503293c668421
++  zh: fc4c93da8d23b0c4
+ /deepseek-ai-dsh-plugin-market/use-this-package/plugin-detail-documents:
+   en: 8a49fc923d4ebd95
+   zh: 44b9f020e8471458
+ /deepseek-ai-dsh-plugin-market/understand-the-implementation:
+-  en: ab593b584e8861d3
+-  zh: 2a29ce56d895fcde
++  en: 260aa6a7bee6cfb0
++  zh: 4fc4914b5b604638
+ /deepseek-ai-dsh-plugin-market/model-experience:
+   en: 215e7ba838619b7b
+   zh: a311da3843709f90
+diff --git a/packages/boot/plugin-market/README.md b/packages/boot/plugin-market/README.md
+index 5449cef3bef1362a5a857707f12ca438487857f0..32f56739bc367b6c12e15dcf1bb1261b40ee0312 100644
+--- a/packages/boot/plugin-market/README.md
++++ b/packages/boot/plugin-market/README.md
+@@ -52,7 +52,7 @@ The Remote methods are:
+ - `listIndexes()` returns each configured URL with the title and description of its last successful read and, when the last read failed, its error. It never fetches.
+ - `setIndexes(urls)` normalizes and validates each URL not already configured, keeps configured ones as written, refuses a repeated URL, and writes it through `settings.update` to this service's profile entry. It fails with `plugin-market/settings-unavailable` without Settings or a profile entry. The committed list is announced by `plugin-market/changed`.
+ - `search(url, query)` accepts only a configured URL, so the service never fetches an arbitrary address. It returns one page of the plugins that match `query`, with the index title, description, and declarations, the document's `fetchedAt`, the `total` number of matches, and the `nextOffset`; each plugin carries its `defaultVersion` and `installation`, and each version its `install` and `compatibility`.
+-- `readEntryDetail(url, name, version, language, { refresh?, npmFileSources? })` reads the long description of one listed version of a configured index's entry from that version's source: the npm file CDNs for a version without `registry` or with the npm or npmmirror registry, or its pinned Git commit and `path`. An npm version from another registry has no readable package files.
++- `readEntryDetail(url, name, version, language, { refresh?, npmFileSources? })` reads the long description of one listed version of a configured index's entry from that version's source: the npm file CDNs for a version without `registry` or with the npm or npmmirror registry, or its pinned Git commit and `path`. A tarball or an npm version from another registry uses the declared repository for long descriptions.
+ 
+ The service method `entry(url, name)`, which is not a Remote method, returns one plugin of a configured index in the same form, or `undefined` when the index does not list it.
+ 
+@@ -103,7 +103,7 @@ Compatibility is computed per version with `evaluatePluginCompatibility`, the ve
+ 
+ Entry detail reads share one reader that the service owns; document selection and the npm file CDNs come from [`dsh-plugin-detail`](../../util/plugin-detail/README.md). Each partial clone is a bare repository under `detailCacheDir`, named by a hash of its URL, initialized in a staging directory and renamed into place, and fetched with `--depth 1 --filter=blob:none` so only commits and trees arrive; Git downloads a file's contents when it is read. Commands run without inherited `GIT_*` variables other than the ssh program, with hooks, the file-system monitor, submodule recursion, and every transport but https, http, and ssh disabled, and no working tree is created. The directory size is checked every 200 ms while Git downloads; growth past `detailRepositoryMaxBytes` within one command stops Git, and output keeps a file's final newline byte. A file read stops once its contents pass the read's limit, and an image read completes even when the browser abandons the request, so leaving a page never interrupts a clone. A ref under `refs/dsh/` records each fetched commit, so a commit is never fetched lazily without the size check. Operations on one repository run one at a time, also across processes that share `detailCacheDir`, such as Web and Desktop on one profile, through a lock file beside the repository; eviction deletes a repository only after them, enforces `detailCacheMaxBytes` after every fetch and every file read, and deletes the repository in use last, after its operation, when it alone exceeds the total; a read that fails or is cancelled while holding the lock deletes the repository unless the file exceeds its read limit, so the next read starts from a fresh clone. Eviction also removes staging directories older than `detailGitTimeoutMs`. Disposal stops Git and waits for it.
+ 
+-`marketInstallTarget` builds install arguments: `name@version` with the version's registry for npm, and `git+<url>.git#<commit>` with `&path:/<path>` for a package directory in Git.
++`marketInstallTarget` builds install arguments: `name@version` with the version's registry for npm, `git+<url>.git#<commit>` with `&path:/<path>` for a Git package directory, or the HTTPS download URL for a tarball.
+ 
+ -----
+ 
+diff --git a/packages/boot/plugin-market/README.zh.md b/packages/boot/plugin-market/README.zh.md
+index 20fb20662d0594d17dd8637e2971fac407460f57..6a0d6440e0321f88ccec7fb6b9d9a39c44a055dc 100644
+--- a/packages/boot/plugin-market/README.zh.md
++++ b/packages/boot/plugin-market/README.zh.md
+@@ -52,7 +52,7 @@ Remote 方法如下：
+ - `listIndexes()` 返回每个已配置 URL，以及其最近一次成功读取得到的标题和描述；最近一次读取失败时，还返回其错误。它从不发起获取。
+ - `setIndexes(urls)` 规范化并校验每个尚未配置的 URL，已配置的 URL 保持原样，拒绝重复的 URL，并通过 `settings.update` 把列表写入本服务的 profile 条目。没有 Settings 或 profile 条目时，以 `plugin-market/settings-unavailable` 失败。提交后的列表通过 `plugin-market/changed` 通告。
+ - `search(url, query)` 只接受已配置的 URL，因此服务从不获取任意地址。它返回匹配 `query` 的一页插件，并附带索引的标题、描述和声明、该文档的 `fetchedAt`、匹配总数 `total` 和 `nextOffset`；每个插件携带 `defaultVersion` 和 `installation`，每个版本携带 `install` 和 `compatibility`。
+-- `readEntryDetail(url, name, version, language, { refresh?, npmFileSources? })` 从已配置索引中某个条目的一个已列出版本的来源读取该版本的详细介绍：没有 `registry` 或使用 npm 或 npmmirror 注册表的版本从 npm 文件 CDN 读取，Git 版本从其固定的 Git 提交和 `path` 读取。来自其他注册表的 npm 版本没有可读取的包文件。
++- `readEntryDetail(url, name, version, language, { refresh?, npmFileSources? })` 从已配置索引中某个条目的一个已列出版本的来源读取该版本的详细介绍：没有 `registry` 或使用 npm 或 npmmirror 注册表的版本从 npm 文件 CDN 读取，Git 版本从其固定的 Git 提交和 `path` 读取。tarball 和来自其他注册表的 npm 版本从条目声明的仓库读取详细介绍。
+ 
+ 服务方法 `entry(url, name)` 不是 Remote 方法，它以相同形式返回已配置索引中的一个插件；索引未列出该插件时返回 `undefined`。
+ 
+@@ -104,7 +104,7 @@ Host 使用进程的 `fetch` 读取直接返回 JSON 的地址，因此配置的
+ 
+ 条目详细介绍的读取共用服务拥有的一个读取器；文档选择和 npm 文件 CDN 来自 [`dsh-plugin-detail`](../../util/plugin-detail/README.zh.md)。每个部分克隆是 `detailCacheDir` 下的一个裸仓库，以其 URL 的哈希命名，先在暂存目录中初始化，再重命名到目标位置，并使用 `--depth 1 --filter=blob:none` 获取，因此只下载提交和树对象；读取文件时 Git 才下载其内容。命令运行时不继承除 ssh 程序之外的 `GIT_*` 变量，禁用 hook、文件系统监视器、子模块递归，以及 https、http 和 ssh 之外的所有传输协议，且不创建工作树。Git 下载期间每 200 毫秒检查一次目录大小；单条命令执行期间增长超过 `detailRepositoryMaxBytes` 时停止 Git，且输出保留文件末尾的换行字节。文件内容超过本次读取的限制时，读取即停止；浏览器放弃请求时，图片读取仍会完成，因此离开页面不会中断克隆。`refs/dsh/` 下的 ref 记录每个已获取的提交，因此不会在没有大小检查的情况下延迟获取提交。对同一仓库的操作逐个执行，共享 `detailCacheDir` 的多个进程（例如同一 profile 上的 Web 和 Desktop）之间也是如此，由仓库旁的一个锁文件实现；淘汰只在这些操作结束后删除该仓库，并在每次获取和每次文件读取后执行 `detailCacheMaxBytes` 总量限制；正在使用的仓库单独超过该总量时，淘汰最后删除它，并等到其操作结束后再删除；持锁读取失败或被取消时删除该仓库，文件超过本次读取限制时除外，使下一次读取从新的克隆开始。淘汰时还会删除存在时间超过 `detailGitTimeoutMs` 的暂存目录。销毁时停止 Git 并等待其退出。
+ 
+-`marketInstallTarget` 构建安装参数：npm 为 `name@version` 加该版本的 registry，Git 为 `git+<url>.git#<commit>`，包位于子目录时追加 `&path:/<path>`。
++`marketInstallTarget` 构建安装参数：npm 为 `name@version` 加该版本的 registry，Git 为 `git+<url>.git#<commit>`，包位于子目录时追加 `&path:/<path>`。tarball 使用 HTTPS 下载地址。
+ 
+ -----
+ 
+diff --git a/packages/boot/plugin-market/src/index.ts b/packages/boot/plugin-market/src/index.ts
+index 1ddb382e795b40b39bed6a2f52edde7b5e4a0583..5d4c3819fef8203eb6a7fa3c153f128d01387544 100644
+--- a/packages/boot/plugin-market/src/index.ts
++++ b/packages/boot/plugin-market/src/index.ts
+@@ -307,7 +307,7 @@ export default class PluginMarket extends TypertRemoteService {
+       // A repository that names the source directory itself adds nothing to the source.
+       if (repository?.url === ref.url && repository.directory === dir) repository = undefined
+       location = { files: repositoryFiles(ref, source.commit, this.detailRepositoryOptions()), dir, repository }
+-    } else if (source.registry === undefined || PUBLIC_REGISTRIES.has(new URL(source.registry).host)) {
++    } else if (source.type === 'npm' && (source.registry === undefined || PUBLIC_REGISTRIES.has(new URL(source.registry).host))) {
+       location = this.npmLocation(name, version, repository ?? 'manifest', options?.npmFileSources ?? [])
+     } else {
+       location = { dir: '', repository }
+diff --git a/packages/boot/plugin-market/tests/detail-remote.spec.ts b/packages/boot/plugin-market/tests/detail-remote.spec.ts
+index 86bbcadf94cc512968b4387bea20f0063163145c..1d51adaaced00a36706765c506a4236f0cddb03f 100644
+--- a/packages/boot/plugin-market/tests/detail-remote.spec.ts
++++ b/packages/boot/plugin-market/tests/detail-remote.spec.ts
+@@ -140,6 +140,23 @@ it('reads market entries from their version source and the entry repository', as
+   expect(await mirrored.readEntryDetail(INDEX, 'from-npm', '2.0.0', 'en', { npmFileSources: ['npmmirror'] })).toMatchObject({ markdown: '# Mirror' })
+ })
+ 
++it('reads a tarball listing without downloading its archive for details', async () => {
++  const url = 'https://downloads.example/dsh-archive-1.0.0.tgz'
++  const requests = serve({
++    [INDEX]: {
++      format: 1, title: 'Market', plugins: [{
++        name: 'dsh-archive', versions: [{ version: '1.0.0', publishTimestamp: 1, source: { type: 'tarball', url } }],
++      }],
++    },
++  })
++  const { market } = await mount()
++  const listing = await market.search(INDEX, { sort: { kind: 'index' }, offset: 0, limit: 1 })
++  expect(listing.entries[0]?.versions[0]?.install).toEqual({ spec: url })
++  expect(await market.readEntryDetail(INDEX, 'dsh-archive', '1.0.0', 'en')).toEqual({ status: 'none' })
++  expect(requests).toHaveBeenCalledOnce()
++  expect(requests.mock.calls[0]?.[0]).toBe(INDEX)
++})
++
+ it('reports unreadable sources as detail-unavailable and keeps other failures', async () => {
+   serve({ [INDEX]: index, 'https://cdn.jsdelivr.net/npm/from-npm@2.0.0/locale/en.json': new Error('offline') })
+   const { market } = await mount()
+diff --git a/packages/client/ui-plugin-market/README.i18n.yaml b/packages/client/ui-plugin-market/README.i18n.yaml
+index 1f3929d080887a9616f4b647a13cd17b448720a0..8e5a98b4851eb67aed9af7bb82c0179a13812c30 100644
+--- a/packages/client/ui-plugin-market/README.i18n.yaml
++++ b/packages/client/ui-plugin-market/README.i18n.yaml
+@@ -15,8 +15,8 @@
+   en: 76368b6b1da79c80
+   zh: 52384aee991ac542
+ /deepseek-ai-dsh-client-ui-plugin-market/use-this-package:
+-  en: 93d2e945c62b429f
+-  zh: e6be9e6255922304
++  en: d8698b54e206c38d
++  zh: 24f54d186dfe95f9
+ /deepseek-ai-dsh-client-ui-plugin-market/understand-the-implementation:
+   en: 66cef49ded72a290
+   zh: c89a13fa5e5fb965
+diff --git a/packages/client/ui-plugin-market/README.md b/packages/client/ui-plugin-market/README.md
+index 665893e3d159b312826b680cc3d2ac78eddc52ee..45db01190eb32dbf0e9192944c5e0d9cf4a8cae9 100644
+--- a/packages/client/ui-plugin-market/README.md
++++ b/packages/client/ui-plugin-market/README.md
+@@ -30,7 +30,7 @@ Paste a JSON address or a Git repository address such as `https://github.com/acm
+ 
+ The toolbar holds the index menu, which switches indexes and ends with **Manage index sources…**; the search field; a **Labels** menu with multi-select checkmarks when the index declares labels; the **Sort** menu; and a refresh button. The index button and its menu entries show `github:owner/repo` for GitHub repository and Raw sources. A Raw index's title, if present, appears before the repository name. When GitHub labels repeat, the button and menu also show the Git ref and index file path or the part of the Raw path after the repository name. Controls wrap onto additional rows when space is limited, keeping search, filtering, sorting, and refresh available on mobile. Category pills, with **All** first, follow when the index declares categories.
+ 
+-Each card shows the icon, localized title, label tags, a one-line description, and the default version, author, and publish date, with one action: **Update** for a bundle installed from a Git commit when the default version, else the newest stable version, is a newer commit of the repository directory it came from; **Install** for an installable entry; a disabled **Install** whose tooltip says no version is compatible with the running DSH when the plugin has no default version and its highest version is neither compatible nor exempted; or **Installed**, **Update available**, or **Provided by DSH**, which switches to the Installed tab and opens that bundle's page when that tab lists it. Selecting a card opens the entry's page with its full description, compatibility notice, and, under the source heading, the default version's facts: author; homepage and source code repository, as links that open in a new tab, with the package directory beside the repository; the npm package and registry, or the Git repository, full commit, and directory; publish date; category; labels; and index title. The page shows the long description first, without a heading of its own, then **Versions**, then the source facts. The **Versions** list is in descending SemVer order; each row tags the recommended, prerelease, installed, incompatible, and exempted versions. A row offers **Update** for each version the Host marks as an update of a bundle installed from a Git commit, and **Install** while the entry is not installed, each only for a version installation accepts; installation never goes over an installed or provided bundle. The page's back link returns to the list with its search, filters, and sort intact.
++Each card shows the icon, localized title, label tags, a one-line description, and the default version, author, and publish date, with one action: **Update** for a bundle installed from a Git commit when the default version, else the newest stable version, is a newer commit of the repository directory it came from; **Install** for an installable entry; a disabled **Install** whose tooltip says no version is compatible with the running DSH when the plugin has no default version and its highest version is neither compatible nor exempted; or **Installed**, **Update available**, or **Provided by DSH**, which switches to the Installed tab and opens that bundle's page when that tab lists it. Selecting a card opens the entry's page with its full description, compatibility notice, and, under the source heading, the default version's facts: author; homepage and source code repository, as links that open in a new tab, with the package directory beside the repository; the npm package and registry, the Git repository with its full commit and directory, or the tarball download URL; publish date; category; labels; and index title. The page shows the long description first, without a heading of its own, then **Versions**, then the source facts. The **Versions** list is in descending SemVer order; each row tags the recommended, prerelease, installed, incompatible, and exempted versions. A row offers **Update** for each version the Host marks as an update of a bundle installed from a Git commit, and **Install** while the entry is not installed, each only for a version installation accepts; installation never goes over an installed or provided bundle. The page's back link returns to the list with its search, filters, and sort intact.
+ 
+ **Install** chooses the default version and opens a confirmation dialog with the entry's icon, title, that version, the author, its source facts, an exemption notice when one applies, and a trust notice. Confirming opens the Plugins install dialog at its check screen with the entry's exact spec and registry; there is no spec form, and a refusal offers **Retry**. The registry an entry names applies to that install only. **Update** opens the Plugins page's update confirmation without a dialog of its own; it names the installed and target versions and the repository, and the update removes the installed copy, installs the version's pinned Git spec, and installs the removed copy again when that fails.
+ 
+diff --git a/packages/client/ui-plugin-market/README.zh.md b/packages/client/ui-plugin-market/README.zh.md
+index 23a0df5fdf9b41363c1fe659514e3df5345556fe..6cc97f95621d6356c7c83e4fbf52a5b5e6e93a88 100644
+--- a/packages/client/ui-plugin-market/README.zh.md
++++ b/packages/client/ui-plugin-market/README.zh.md
+@@ -30,7 +30,7 @@ kind: "package-reference"
+ 
+ 工具栏包含：插件索引菜单，用于切换插件索引，最后一项为**管理索引源…**；搜索框；插件索引声明了标签时显示的**标签**菜单，以勾选标记支持多选；**排序**菜单；以及刷新按钮。GitHub 仓库和 Raw 源在索引按钮及其菜单项中显示为 `github:owner/repo`。Raw 索引有标题时，标题显示在仓库名前。GitHub 标签重复时，索引按钮和菜单项还会显示 Git 引用和索引文件路径，或 Raw 地址中仓库名之后的路径。空间不足时，控件自动换行，确保手机端仍可使用搜索、筛选、排序和刷新。插件索引声明了分类时，其后显示分类按钮，**全部**排在第一位。
+ 
+-每张卡片显示图标、本地化标题、标签、一行描述，以及默认版本、作者和发布日期，并只有一个操作：从 Git 提交安装的组合包在默认版本（没有默认版本时为最新的稳定版本）是其来源仓库目录中较新的提交时显示**更新**；可安装的条目显示**安装**；没有默认版本、且最高版本既不兼容也未豁免的条目显示禁用的**安装**，其提示框说明没有与当前运行的 DSH 兼容的版本；其余条目显示**已安装**、**有新版本**或**随 DSH 提供**，点击后切换到「已安装」标签页，并在该标签页列出该组合包时打开其页面。选择卡片会打开条目页面，显示其完整描述、兼容性提示，并在来源标题下显示默认版本的信息：作者；主页和源代码仓库（在新标签页中打开的链接，仓库旁显示包所在目录）；npm 包和注册表，或 Git 仓库、完整提交和目录；发布日期；分类；标签；以及插件索引标题。页面先显示详细介绍，不带单独的标题，然后是**版本**，然后是来源信息。**版本**列表按 SemVer 降序排列；每行标出推荐、预发布、已安装、不兼容和已豁免的版本。Host 标为某个从 Git 提交安装的组合包之更新的每个版本，其行提供**更新**；条目未安装时，行提供**安装**；两者都只针对安装检查接受的版本。安装从不覆盖已安装或 DSH 随附的组合包。页面的返回链接回到列表，搜索、筛选和排序保持不变。
++每张卡片显示图标、本地化标题、标签、一行描述，以及默认版本、作者和发布日期，并只有一个操作：从 Git 提交安装的组合包在默认版本（没有默认版本时为最新的稳定版本）是其来源仓库目录中较新的提交时显示**更新**；可安装的条目显示**安装**；没有默认版本、且最高版本既不兼容也未豁免的条目显示禁用的**安装**，其提示框说明没有与当前运行的 DSH 兼容的版本；其余条目显示**已安装**、**有新版本**或**随 DSH 提供**，点击后切换到「已安装」标签页，并在该标签页列出该组合包时打开其页面。选择卡片会打开条目页面，显示其完整描述、兼容性提示，并在来源标题下显示默认版本的信息：作者；主页和源代码仓库（在新标签页中打开的链接，仓库旁显示包所在目录）；npm 包和注册表、Git 仓库及完整提交和目录，或 tarball 下载地址；发布日期；分类；标签；以及插件索引标题。页面先显示详细介绍，不带单独的标题，然后是**版本**，然后是来源信息。**版本**列表按 SemVer 降序排列；每行标出推荐、预发布、已安装、不兼容和已豁免的版本。Host 标为某个从 Git 提交安装的组合包之更新的每个版本，其行提供**更新**；条目未安装时，行提供**安装**；两者都只针对安装检查接受的版本。安装从不覆盖已安装或 DSH 随附的组合包。页面的返回链接回到列表，搜索、筛选和排序保持不变。
+ 
+ **安装**选择默认版本并打开确认对话框，显示条目的图标、标题、该版本、作者、来源信息、适用时的豁免提示，以及信任提示。确认后，插件页的安装对话框以该条目的精确 spec 和注册表在检查界面打开；不显示 spec 表单，被拒绝时提供**重试**。条目指定的注册表只用于这一次安装。**更新**不打开自己的对话框，直接打开插件页的更新确认框；该确认框显示已安装版本、目标版本和仓库；更新会移除已安装副本，安装该版本固定的 Git spec，安装失败时重新安装被移除的副本。
+ 
+diff --git a/packages/client/ui-plugin-market/src/client/DiscoverSection.tsx b/packages/client/ui-plugin-market/src/client/DiscoverSection.tsx
+index c8d942a384e17e9c3588970b54d57c19562912a9..b73fa6d93e3a96c91fcb04068fcc6ab70eef6437 100644
+--- a/packages/client/ui-plugin-market/src/client/DiscoverSection.tsx
++++ b/packages/client/ui-plugin-market/src/client/DiscoverSection.tsx
+@@ -43,6 +43,7 @@ const FACT_KEYS = {
+   repository: 'factRepository',
+   commit: 'factCommit',
+   directory: 'factDirectory',
++  tarball: 'factTarball',
+ } as const satisfies Record<SourceFact['kind'], string>
+ 
+ function MarketIcon({ src, size }: { readonly src: string | undefined; readonly size: number }): ReactNode {
+diff --git a/packages/client/ui-plugin-market/src/client/locales.ts b/packages/client/ui-plugin-market/src/client/locales.ts
+index f21690d1f16a918e320a91a23abad8d5ebb9e22e..9c4628215e981f16d3030a20cd335eb358ff8f3a 100644
+--- a/packages/client/ui-plugin-market/src/client/locales.ts
++++ b/packages/client/ui-plugin-market/src/client/locales.ts
+@@ -72,6 +72,7 @@ export const zh = {
+   factRepository: '仓库',
+   factCommit: '提交',
+   factDirectory: '目录',
++  factTarball: '下载地址',
+   factPublished: '发布时间',
+   factAuthor: '作者',
+   factHomepage: '主页',
+@@ -174,6 +175,7 @@ export const en = {
+   factRepository: 'Repository',
+   factCommit: 'Commit',
+   factDirectory: 'Directory',
++  factTarball: 'Download URL',
+   factPublished: 'Published',
+   factAuthor: 'Author',
+   factHomepage: 'Homepage',
+@@ -273,6 +275,7 @@ export const ja = {
+   'factRepository': 'リポジトリ',
+   'factCommit': 'コミット',
+   'factDirectory': 'ディレクトリ',
++  'factTarball': 'ダウンロード URL',
+   'factPublished': '公開日',
+   'factAuthor': '作者',
+   'factHomepage': 'ホームページ',
+@@ -372,6 +375,7 @@ export const es = {
+   factRepository: 'Repositorio',
+   factCommit: 'comprometerse',
+   factDirectory: 'Directorio',
++  factTarball: 'URL de descarga',
+   factPublished: 'Publicado',
+   factAuthor: 'Autor',
+   factHomepage: 'Página de inicio',
+@@ -471,6 +475,7 @@ export const fr = {
+   factRepository: 'Référentiel',
+   factCommit: "S'engager",
+   factDirectory: 'Annuaire',
++  factTarball: 'URL de téléchargement',
+   factPublished: 'Publié',
+   factAuthor: 'Auteur',
+   factHomepage: "Page d'accueil",
+@@ -570,6 +575,7 @@ export const de = {
+   factRepository: 'Repository',
+   factCommit: 'Begehen',
+   factDirectory: 'Verzeichnis',
++  factTarball: 'Download-URL',
+   factPublished: 'Veröffentlicht',
+   factAuthor: 'Autor',
+   factHomepage: 'Homepage',
+@@ -669,6 +675,7 @@ export const ru = {
+   factRepository: 'Репозиторий',
+   factCommit: 'Зафиксировать',
+   factDirectory: 'Каталог',
++  factTarball: 'URL загрузки',
+   factPublished: 'Опубликовано',
+   factAuthor: 'Автор',
+   factHomepage: 'Домашняя страница',
+@@ -768,6 +775,7 @@ export const pt = {
+   factRepository: 'Repositório',
+   factCommit: 'Confirmar',
+   factDirectory: 'Diretório',
++  factTarball: 'URL de download',
+   factPublished: 'Publicado',
+   factAuthor: 'Autor',
+   factHomepage: 'Página inicial',
+diff --git a/packages/client/ui-plugin-market/src/client/presentation.ts b/packages/client/ui-plugin-market/src/client/presentation.ts
+index a11a60d96b47ace82f3e295b11c029811b9d71ee..5f3f84d7f7e85f274995723d2b4d45b7d89b13d6 100644
+--- a/packages/client/ui-plugin-market/src/client/presentation.ts
++++ b/packages/client/ui-plugin-market/src/client/presentation.ts
+@@ -79,7 +79,7 @@ export function presentedVersion(entry: MarketListingEntry): MarketListingVersio
+ 
+ /** One fact about where an entry installs from, keyed for its localized label. */
+ export interface SourceFact {
+-  readonly kind: 'package' | 'registry' | 'repository' | 'commit' | 'directory'
++  readonly kind: 'package' | 'registry' | 'repository' | 'commit' | 'directory' | 'tarball'
+   readonly value: string
+ }
+ 
+@@ -87,21 +87,22 @@ export interface SourceFact {
+  * List where a version installs from, so users can check its origin before installing.
+  * @param name - the entry's package name.
+  * @param version - the version to install.
+- * @returns the npm package and registry, or the repository, full commit, and package directory.
++ * @returns npm package and registry, Git repository and commit details, or the tarball URL.
+  */
+ export function sourceFacts(name: string, version: MarketListingVersion): SourceFact[] {
+   const { source } = version
+-  if (source.type === 'npm') {
+-    return [
++  switch (source.type) {
++    case 'npm': return [
+       { kind: 'package', value: `${name}@${version.version}` },
+       ...source.registry === undefined ? [] : [{ kind: 'registry' as const, value: source.registry }],
+     ]
++    case 'git': return [
++      { kind: 'repository', value: source.url },
++      { kind: 'commit', value: source.commit },
++      ...source.path === undefined ? [] : [{ kind: 'directory' as const, value: source.path }],
++    ]
++    case 'tarball': return [{ kind: 'tarball', value: source.url }]
+   }
+-  return [
+-    { kind: 'repository', value: source.url },
+-    { kind: 'commit', value: source.commit },
+-    ...source.path === undefined ? [] : [{ kind: 'directory' as const, value: source.path }],
+-  ]
+ }
+ 
+ /**
+diff --git a/packages/client/ui-plugin-market/tests/discover.client.spec.tsx b/packages/client/ui-plugin-market/tests/discover.client.spec.tsx
+index 9e019b5093debb90131349fa7382b6b550b26d1d..8329d48d838ebd57c51f3c1a722ed0e8977d6802 100644
+--- a/packages/client/ui-plugin-market/tests/discover.client.spec.tsx
++++ b/packages/client/ui-plugin-market/tests/discover.client.spec.tsx
+@@ -166,6 +166,22 @@ describe('DiscoverSection', () => {
+     expect(screen.queryByRole('dialog')).toBeNull()
+   })
+ 
++  it('shows the tarball URL before passing it to the confirmed installer', () => {
++    const url = 'https://downloads.example/dsh-archive-1.0.0.tgz'
++    const { answer, install } = renderTab()
++    const archive = entry('dsh-archive', { title: 'Archive plugin' }, {}, {
++      source: { type: 'tarball', url }, install: { spec: url },
++    })
++    answer(INITIAL_QUERY, { entries: [archive], total: 1 })
++    fireEvent.click(card('dsh-archive').getByRole('button', { name: 'Install Archive plugin' }))
++    const dialog = within(screen.getByRole('dialog', { name: 'Install "Archive plugin"?' }))
++    expect(dialog.getByText(en.factTarball)).toBeTruthy()
++    expect(dialog.getByText(url)).toBeTruthy()
++    expect(install).not.toHaveBeenCalled()
++    fireEvent.click(dialog.getByRole('button', { name: en.install }))
++    expect(install).toHaveBeenCalledExactlyOnceWith({ spec: url, title: 'Archive plugin', version: '1.0.0' })
++  })
++
+   it('falls back to the default artwork when an icon fails to load', () => {
+     renderTab()
+     const image = document.querySelector('[data-market-entry="dsh-a"] img') as HTMLImageElement
+diff --git a/packages/util/plugin-market-index/README.i18n.yaml b/packages/util/plugin-market-index/README.i18n.yaml
+index 1167e018b852ef66f3797d82a5064496950216b4..dfe631bc38ff703b0a278fb95a4904c3e99c22f3 100644
+--- a/packages/util/plugin-market-index/README.i18n.yaml
++++ b/packages/util/plugin-market-index/README.i18n.yaml
+@@ -15,8 +15,8 @@
+   en: cd2a60a905c978d6
+   zh: cc71d387d0cbd442
+ /dsh-plugin-market-index/use-this-package:
+-  en: 805309629581926d
+-  zh: 4c76d8e94585e8f0
++  en: c0ccdc95dbe603cd
++  zh: a74809d3a1689149
+ /dsh-plugin-market-index/api:
+   en: 2ad54d6b55c9dacf
+   zh: 818ce06e52f97e67
+diff --git a/packages/util/plugin-market-index/README.md b/packages/util/plugin-market-index/README.md
+index bea06f8bde2d9817245230a715f8588c32be8eb3..cb60862c4ff4e3e05840e0e3539b2edf7287a0bc 100644
+--- a/packages/util/plugin-market-index/README.md
++++ b/packages/util/plugin-market-index/README.md
+@@ -32,7 +32,7 @@ For HTTP or HTTPS indexes, the parser resolves relative `icon` references agains
+ 
+ Within plugin metadata, `null` means unavailable: the metadata object and its fields normalize like absent input, and null sort values are omitted. Numeric zero is retained. Generators omit unavailable metadata and values. Unknown object fields are ignored, while declared map entries, known fields, and source discriminators remain validated.
+ 
+-Install one version with `marketInstallTarget(name, version)`: it returns the exact pnpm spec, `name@version` for npm and a commit-pinned `git+https` URL with an optional `path:` parameter for Git, and the registry to ask first when the version names one.
++Install one version with `marketInstallTarget(name, version)`: it returns the pnpm spec. npm uses `name@version` and the registry if specified. Git uses a commit-pinned `git+https` URL with an optional `path:` parameter. A tarball uses its HTTPS download URL.
+ 
+ -----
+ 
+diff --git a/packages/util/plugin-market-index/README.zh.md b/packages/util/plugin-market-index/README.zh.md
+index f6fd76b8b29e274191bf2c58692b23cf8f3b1516..38e7926e9e18bd235ad73e5c45a672c6509fab1d 100644
+--- a/packages/util/plugin-market-index/README.zh.md
++++ b/packages/util/plugin-market-index/README.zh.md
+@@ -32,7 +32,7 @@ kind: "package-library"
+ 
+ 在插件元数据中，`null` 表示不可用：元数据对象及其字段按缺省输入归一化，值为 null 的排序值会被省略。数值零会被保留。生成器省略不可用的元数据和值。未知的对象字段会被忽略，但已声明的映射条目、已知字段和来源判别字段仍会校验。
+ 
+-使用 `marketInstallTarget(name, version)` 安装一个版本：它返回精确的 pnpm spec（npm 为 `name@version`，Git 为固定到提交、可带 `path:` 参数的 `git+https` URL），该版本指定了 registry 时还返回首先询问的 registry。
++使用 `marketInstallTarget(name, version)` 安装一个版本：它返回 pnpm spec。npm 使用 `name@version` 并返回版本指定的注册表。Git 使用固定提交的 `git+https` URL，可带 `path:` 参数。tarball 使用 HTTPS 下载地址。
+ 
+ -----
+ 
+diff --git a/packages/util/plugin-market-index/src/index.ts b/packages/util/plugin-market-index/src/index.ts
+index 782d6e524f7721494c5ab5e99a0d96510d256406..d259f74f77c9bdaba8ace9ab40baf2b0a7bfc511 100644
+--- a/packages/util/plugin-market-index/src/index.ts
++++ b/packages/util/plugin-market-index/src/index.ts
+@@ -204,7 +204,13 @@ function source(value: unknown, path: string): MarketSource {
+       const packageDir = optional(object, 'path', path, packagePath)
+       return { type: 'git', url: gitUrl(object.url, `${path}.url`), commit, ...packageDir === undefined ? {} : { path: packageDir } }
+     }
+-    default: return fail(`${path}.type`, 'must be "npm" or "git"')
++    case 'tarball': {
++      const at = `${path}.url`
++      const url = httpUrl(object.url, at, ['https:'])
++      if (!/\.(?:tgz|tar\.gz)$/iu.test(url.pathname)) fail(at, 'must end in .tgz or .tar.gz')
++      return { type: 'tarball', url: url.href }
++    }
++    default: return fail(`${path}.type`, 'must be "npm", "git", or "tarball"')
+   }
+ }
+ 
+@@ -321,15 +327,20 @@ export function parseMarketIndex(value: unknown, indexUrl: string): MarketIndex
+ }
+ 
+ /**
+- * Build the arguments that install one exact version: `name@version` for npm, and a `git+https` URL pinned to the
+- * commit, with pnpm's `path:` parameter for a package directory, for Git.
++ * Build the install arguments for a listed version: `name@version` for npm, a commit-pinned `git+https` URL
++ * with an optional package directory for Git, or the URL of a tarball.
+  * @param name - the plugin's package name.
+  * @param version - a validated version of that plugin.
+  * @returns the install spec and the registry to ask first, when the version names one.
+  */
+ export function marketInstallTarget(name: string, version: Pick<MarketVersion, 'version' | 'source'>): MarketInstallTarget {
+   const { source: from } = version
+-  if (from.type === 'npm') return { spec: `${name}@${version.version}`, ...from.registry === undefined ? {} : { registry: from.registry } }
+-  const repository = from.url.endsWith('.git') ? from.url : `${from.url}.git`
+-  return { spec: `git+${repository}#${from.commit}${from.path === undefined ? '' : `&path:/${from.path}`}` }
++  switch (from.type) {
++    case 'npm': return { spec: `${name}@${version.version}`, ...from.registry === undefined ? {} : { registry: from.registry } }
++    case 'git': {
++      const repository = from.url.endsWith('.git') ? from.url : `${from.url}.git`
++      return { spec: `git+${repository}#${from.commit}${from.path === undefined ? '' : `&path:/${from.path}`}` }
++    }
++    case 'tarball': return { spec: from.url }
++  }
+ }
+diff --git a/packages/util/plugin-market-index/src/types.ts b/packages/util/plugin-market-index/src/types.ts
+index b25f5c704351f99af35de30f60653d79868ebecf..a50442f388922a22efb975352f676e4caad64422 100644
+--- a/packages/util/plugin-market-index/src/types.ts
++++ b/packages/util/plugin-market-index/src/types.ts
+@@ -57,6 +57,11 @@ export type MarketSource =
+     /** Relative POSIX package directory; absent means the repository root. */
+     readonly path?: string
+   }
++  | {
++    readonly type: 'tarball'
++    /** Absolute HTTPS URL of a versioned .tgz or .tar.gz archive, without credentials, query, or fragment. */
++    readonly url: string
++  }
+ 
+ /** Runtime requirements of one version. */
+ export interface MarketEngines {
+diff --git a/packages/util/plugin-market-index/tests/plugin-market-index.spec.ts b/packages/util/plugin-market-index/tests/plugin-market-index.spec.ts
+index f1302bf67ef246157234f9dbb745c01c40ae340f..528c97b011181e868b88643d85cce494c3138551 100644
+--- a/packages/util/plugin-market-index/tests/plugin-market-index.spec.ts
++++ b/packages/util/plugin-market-index/tests/plugin-market-index.spec.ts
+@@ -236,7 +236,7 @@ describe('parseMarketIndex', () => {
+   it('rejects malformed sources', () => {
+     const at = '$.plugins[0].versions[0].source'
+     const npm = (fields: Record<string, unknown>): string => versionRejection({ source: { type: 'npm', ...fields } })
+-    expect(versionRejection({ source: { type: 'tarball' } })).toBe(`${at}.type must be "npm" or "git"`)
++    expect(versionRejection({ source: { type: 'unknown' } })).toBe(`${at}.type must be "npm", "git", or "tarball"`)
+     expect(npm({ registry: 'not a url' })).toBe(`${at}.registry must be an absolute URL`)
+     expect(npm({ registry: 'ftp://registry.example/' })).toBe(`${at}.registry must use https: or http:`)
+     expect(npm({ registry: 'https://user:pw@registry.example/' })).toBe(`${at}.registry must not contain credentials`)
+@@ -296,6 +296,37 @@ describe('parseMarketIndex', () => {
+   })
+ })
+ 
++describe('tarball sources', () => {
++  it.each(['dsh-foo-1.2.3.tgz', 'dsh-foo-1.2.3.tar.gz'])('uses the archive URL for %s without a registry override', (file) => {
++    const url = `https://downloads.example/${file}`
++    const plugin = entry({ versions: [npmVersion({ source: { type: 'tarball', url } })] })
++    const [listed] = parseMarketIndex(document({ plugins: [plugin] }), INDEX_URL).plugins
++    const version = listed?.versions[0]
++    if (listed === undefined || version === undefined) throw new Error('archive version was not listed')
++    expect(version.source).toEqual({ type: 'tarball', url })
++    expect(marketInstallTarget(listed.name, version)).toEqual({ spec: url })
++  })
++
++  it('refuses a download URL with credentials', () => {
++    const url = new URL('https://downloads.example/dsh-foo.tgz')
++    url.username = 'user'
++    url.password = 'pw'
++    expect(versionRejection({ source: { type: 'tarball', url: url.href } }))
++      .toBe('$.plugins[0].versions[0].source.url must not contain credentials')
++  })
++
++  it.each([
++    ['./dsh-foo.tgz', 'must be an absolute URL'],
++    ['file:///tmp/dsh-foo.tgz', 'must use https:'],
++    ['http://downloads.example/dsh-foo.tgz', 'must use https:'],
++    ['https://downloads.example/dsh-foo.tgz?signature=example', 'must not contain a query or fragment'],
++    ['https://downloads.example/dsh-foo.tgz#v1', 'must not contain a query or fragment'],
++    ['https://downloads.example/dsh-foo.zip', 'must end in .tgz or .tar.gz'],
++  ])('rejects %s', (url, reason) => {
++    expect(versionRejection({ source: { type: 'tarball', url } })).toBe(`$.plugins[0].versions[0].source.url ${reason}`)
++  })
++})
++
+ describe('marketInstallTarget', () => {
+   it('pins npm versions to their exact version and registry', () => {
+     expect(marketInstallTarget('dsh-foo', { version: '1.2.3', source: { type: 'npm' } })).toEqual({ spec: 'dsh-foo@1.2.3' })

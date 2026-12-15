@@ -254,6 +254,13 @@ export function createProductClient(connection, { window = globalThis.window } =
         restoreCloudDraft: (cloudAgentId, deploymentId, proof, signal) => studioBridgeOperation('agents/restore-local', { cloudAgentId, deploymentId, proof }, signal),
         setAgentAvatar: (agentId, avatarUrl, signal) => studioBridgeOperation('agents/avatar-set', { agentId, avatarUrl }, signal),
         setAgentExecutionMode: (agentId, permissionMode) => studioBridgeOperation('agents/execution-policy-set', { agentId, permissionMode }),
+        managedCloudSessions: (payload, signal) => studioBridgeOperation('agents/cloud-sessions', payload, signal),
+        cloudSession: (payload, signal) => studioBridgeOperation('agents/cloud-session', payload, signal),
+        sendCloudSession: (payload, signal) => studioBridgeOperation('agents/cloud-session-send', payload, signal),
+        cancelCloudSession: (payload, signal) => studioBridgeOperation('agents/cloud-session-cancel', payload, signal),
+        decideCloudSessionApproval: (payload, signal) => studioBridgeOperation('agents/cloud-session-approval', payload, signal),
+        nativeDshTarget: signal => studioBridgeOperation('agents/cloud-session-native-target', {}, signal),
+        observeCloudNativeDsh: (payload, signal) => studioBridgeOperation('agents/cloud-session-native-observe', payload, signal),
         agents: async ({ page = 1, pageSize = 50, query = '', source = 'all', includeAvatars = false } = {}) => {
             // DSH Web renders plugin UI in an opaque srcdoc frame.  Use the
             // authenticated Connection carrier for the local control plane;
@@ -302,12 +309,13 @@ export function createProductClient(connection, { window = globalThis.window } =
             })()
             : request('/api/v1/agents/' + encodeURIComponent(id)),
         ensureDshPreset,
-        cloudChatReadiness: (sessionId, signal) => studioBridgeOperation('agents/cloud-chat-readiness', { sessionId }, signal),
+        cloudChatReadiness: (sessionId, signal) => studioBridgeOperation('agents/cloud-chat-readiness', { sessionId, recover: true }, signal),
+        cloudChatInteraction: (payload, signal) => studioBridgeOperation('agents/cloud-chat-interaction', payload, signal),
         syncModelCredential,
         modelCredentialStatus,
         teams: (action, payload = {}) => studioBridgeOperation(`teams/${action}`, payload),
         teamTemplates: (action, payload = {}) => studioBridgeOperation(`team-templates/${action}`, payload),
-        templates: () => studioBridgeOperation('templates/list', {}),
+        templates: (query = {}) => studioBridgeOperation('templates/list', query),
         prepareTemplate: ref => studioBridgeOperation('templates/prepare', ref),
         planTemplateSummon: payload => studioBridgeOperation('templates/summon-plan', payload),
         summonTemplate: payload => studioBridgeOperation('templates/summon', payload),
@@ -362,6 +370,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         repairDeploymentAccess: deploymentId => studioBridgeOperation('deployments/repairAccess', { deploymentId }),
         reconcileDeployment: deploymentId => studioBridgeOperation('deployments/reconcile', { deploymentId }),
         deploymentLogs: (deploymentId, signal) => studioBridgeOperation('deployments/logs', { deploymentId }, signal),
+        runtimeInstances: (agentId, signal) => studioBridgeOperation('deployments/runtimeLogs', { agentId, listOnly: true }, signal),
         runtimeLogs: (agentId, instance, signal) => studioBridgeOperation('deployments/runtimeLogs', { agentId, instance }, signal),
         removeDeployment: deploymentId => studioBridgeOperation('deployments/remove', { deploymentId }),
         createDeployment: (buildId, payload, idempotencyKey) => directServer() ? studioBridgeOperation('deployments/create', { ...payload, buildId, idempotencyKey }) : request('/api/v1/builds/' + encodeURIComponent(buildId) + '/deployments', {
@@ -460,6 +469,9 @@ export function createProductClient(connection, { window = globalThis.window } =
         previewDiscoveredSkill: (inspectionToken, candidateId, path = '') => skillBridgeCall('skills/preview-discovered', { inspectionToken, candidateId, path }),
         commitDiscoveredSkill: (inspectionToken, candidateId, overwrite = false) => skillBridgeCall('skills/commit-discovered', { inspectionToken, candidateId, overwrite }),
         previewInstalledSkill: (resourceId, path = '') => skillBridgeCall('skills/preview-installed', { resourceId, path }),
+        manageCloudResource: (payload, signal) => bridgeAvailable()
+            ? studioBridgeOperation('platform/manage', payload, signal)
+            : Promise.reject(new Error('云端资源管理需要连接 Studio Host')),
         platformResources: (kind, signal) => bridgeAvailable()
             ? studioBridgeOperation('platform/resources', { kind }, signal)
             : request('/api/v1/platform-resources?kind=' + encodeURIComponent(kind), { signal }),
@@ -486,6 +498,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         ksxcActivate: version => studioBridgeOperation('ksxc/activate', { version }),
         ksxcEnable: enabled => studioBridgeOperation('ksxc/enable', { enabled }),
         ksxcRollback: () => studioBridgeOperation('ksxc/rollback', {}),
+        ksxcUseTerminal: () => studioBridgeOperation('ksxc/login', { source: 'terminal' }),
         ksxcLogin: () => studioBridgeOperation('ksxc/login', {}),
         ksxcLoginResult: (id, signal) => studioBridgeOperation('ksxc/login-result', { id }, signal),
         ksxcLoginCancel: id => studioBridgeOperation('ksxc/login-cancel', { id }),
@@ -494,7 +507,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         ksxcEnvironmentModels: (payload, signal) => studioBridgeOperation('ksxc/environment-models', payload, signal),
         ksxcCloudWpsModels: signal => studioBridgeOperation('ksxc/cloud-wps-models', {}, signal),
         ksxcCloudAuth: (payload, signal) => studioBridgeOperation('ksxc/cloud-auth', payload, signal),
-        listCloudAgentVersions: (agentId, page, signal) => serverAction('ListVersions', { AgentId: agentId, Page: page, PageSize: 10 }, signal),
+        listCloudAgentVersions: (agentId, page, signal, pageSize = 10) => serverAction('ListVersions', { AgentId: agentId, Page: page, PageSize: pageSize }, signal),
         cloudReleaseHistory: (agentId, page, pageSize, signal) => serverAction('ListAgentActivations', { AgentId: agentId, Page: page, PageSize: pageSize }, signal),
         cloudReleaseDetail: (agentId, releaseId, signal) => serverAction('GetAgentDelivery', { AgentId: agentId, ReleaseId: releaseId }, signal),
         cloudVersionDiff: (agentId, from, to, page, pageSize, signal) => serverAction('GetAgentVersionDiff', { AgentId: agentId, FromVersionId: from, ToVersionId: to, Page: page, PageSize: pageSize }, signal),
@@ -514,6 +527,10 @@ export function createProductClient(connection, { window = globalThis.window } =
         enableStarHarness: enabled => studioBridgeOperation('star-harness/enable', { enabled }),
         bindStarHarness: (workspace, profileId) => studioBridgeOperation('star-harness/bind', { workspace, profileId }),
         unbindStarHarness: workspace => studioBridgeOperation('star-harness/unbind', { workspace }),
+        mobileRemoteStatus: signal => studioBridgeOperation('mobile-remote/status', {}, signal),
+        setMobileRemoteEnabled: (enabled, signal) => studioBridgeOperation('mobile-remote/set-enabled', { enabled }, signal),
+        createMobileRemotePairing: signal => studioBridgeOperation('mobile-remote/pair', {}, signal),
+        manageMobileRemote: (action, id, signal) => studioBridgeOperation('mobile-remote/manage', { action, id }, signal),
         codexPlugins: () => bridgeAvailable() ? studioBridgeOperation('plugins/codex-list', {}) : request('/api/v1/plugin-ecosystems/codex/plugins'),
         inspectCodexPlugin: pluginId => studioBridgeOperation('plugins/codex-inspect', { pluginId }),
         installCodexPlugin: (pluginId, marketplaceName) => bridgeAvailable() ? studioBridgeOperation('plugins/codex-install', { pluginId, marketplaceName }) : request('/api/v1/plugin-ecosystems/codex/plugins/' + encodeURIComponent(pluginId) + ':install', {

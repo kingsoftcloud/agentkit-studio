@@ -129,6 +129,43 @@ test('StarOrigin Harness status accepts a null payload and verifies stored confi
   await assert.rejects(invalid('star-harness/status', null), { code: 'STAR_HARNESS_CONFIG_INVALID' });
 });
 
+test('signed release discovery separates transient trust metadata fetches from invalid signatures', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-star-trust-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const version = '1.2.10';
+  const proof = starHarnessProofFixture(version, Object.fromEntries(
+    [STAR_HARNESS_PACKAGE, STAR_HARNESS_CORE, STAR_HARNESS_UI].map(name => [name, {
+      'package.json': JSON.stringify({ name, version }),
+      ...(name === STAR_HARNESS_UI ? { [STAR_HARNESS_CLIENT_FILE]: 'export {};' } : {}),
+    }])));
+  const network = Object.assign(new Error('refresh failed'), {
+    code: 'TUF_REFRESH_METADATA_ERROR',
+    cause: new TypeError('fetch failed', { cause: Object.assign(Error('connection reset'), { code: 'ECONNRESET' }) }),
+  });
+  let calls = 0;
+  function setup(failures, onCheck = () => {}) {
+    calls = 0;
+    return createStarHarnessReleases({ directory, async verifySignature(_bundle, options) {
+      assert.equal(options.tufForceCache, false);
+      calls++;
+      onCheck();
+      if (failures.length) throw failures.shift();
+    }, async fetchImpl(url) {
+      if (url.startsWith('https://registry.npmjs.org/')) return Response.json({ name: STAR_HARNESS_PACKAGE, version });
+      return url.endsWith('.bundle.json') ? Response.json(proof.bundle) : new Response(Buffer.from(proof.manifest, 'base64'));
+    } });
+  }
+  assert.equal(await setup([network]).latest(), version);
+  assert.equal(calls, 2);
+  await assert.rejects(setup([network, network]).latest(), { code: 'STAR_HARNESS_RELEASE_UNAVAILABLE' });
+  assert.equal(calls, 2);
+  assert.equal(await setup([Error('invalid signature')]).latest(), null);
+  assert.equal(calls, 1);
+  const stop = new AbortController();
+  await assert.rejects(setup([network], () => stop.abort()).latest(stop.signal), { name: 'AbortError' });
+  assert.equal(calls, 1);
+});
+
 test('the release catalog filters published versions by signature and Studio compatibility', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'studio-star-catalog-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -256,6 +293,7 @@ test('StarOrigin Harness changes automatic model bindings without replacing a le
   const adapter = createHarnessServiceModelAdapter(class {}, catalog, undefined, () => Boolean(catalog().length));
   assert.equal((await adapter.resolveModel('managed', 'Model A')).id, 'Model A');
   assert.deepEqual((await adapter.listModels('managed')).map(model => model.id), ['Model B']);
+  assert.equal((await adapter.listModels('managed'))[0].presentationProvider?.name, '托管 Harness');
   const continued = await restarted.acquire(workspace);
   continued.release();
   assert.deepEqual(events.at(-1), ['start', 'Model B']);

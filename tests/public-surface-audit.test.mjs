@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { dshPin } from '../scripts/dsh-pin.mjs';
 import { auditFiles, auditPath, auditText } from '../scripts/public-surface-audit.mjs';
 
 const buffer = value => Buffer.from(value, 'utf8');
@@ -130,15 +131,13 @@ test('public network constants do not conceal private URLs or unknown hosts', ()
     .some(hit => hit.kind === 'internal-service-host'));
 });
 
-test('only the unchanged upstream URL credential fixture is allowed in the tarball market patch', () => {
-  const file = 'patches/dsh-v0.2.2-rc.1/087-plugin-market-tarball-sources.patch';
+test('synthetic URL credentials are allowed only as reviewed examples', () => {
+  const file = dshPin.patchDirectory + '/087-plugin-market-tarball-sources.patch';
   const url = new URL('https://registry.example/');
   url.username = 'user';
   url.password = 'pw';
   const context = "     expect(npm({ registry: '" + url.href + "' })).toBe(`${at}.registry must not contain credentials`)";
   assert.deepEqual(auditText(file, buffer(context)), []);
-  for (const changed of ['+' + context.slice(1), context.replace('pw@', 'different@')]) {
-    assert.ok(auditText(file, buffer(context + '\n' + changed)).some(hit => hit.kind === 'embedded-url-credential'));
-  }
-  assert.ok(auditText('patches/other.patch', buffer(context)).some(hit => hit.kind === 'embedded-url-credential'));
+  assert.ok(auditText(file, buffer(context.replace('pw@', 'different@'))).some(hit => hit.kind === 'embedded-url-credential'));
+  assert.ok(auditText('patches/other.patch', buffer(context.replace('pw@', 'different@'))).some(hit => hit.kind === 'embedded-url-credential'));
 });

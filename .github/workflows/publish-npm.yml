@@ -30,7 +30,8 @@ jobs:
           version: 10.33.2
       - uses: actions/setup-node@v4
         with:
-          node-version-file: ".node-version"
+          node-version-file: .node-version
+      - run: node scripts/check-node-version.mjs
       - run: pnpm install --frozen-lockfile
       - name: Install test Chromium
         run: |
@@ -46,8 +47,17 @@ jobs:
       - name: Publish to npm
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          if pnpm view "@kingsoftcloud/agentkit-studio@${VERSION}" version >/dev/null 2>&1; then
-            echo "Version ${VERSION} already published, skipping."
+          if published_engines=$(pnpm view "@kingsoftcloud/agentkit-studio@${VERSION}" engines --json --registry=https://registry.npmjs.org 2>/dev/null) &&
+             [[ -n "$published_engines" ]]; then
+            if ! node -e '
+              const published = JSON.parse(process.argv[1]);
+              const expected = require("./package.json").engines;
+              process.exitCode = published?.dsh === expected.dsh && published?.node === expected.node ? 0 : 1;
+            ' "$published_engines"; then
+              echo "::error::Version ${VERSION} already exists with different Host requirements. Set a new Studio package version before publishing."
+              exit 1
+            fi
+            echo "Version ${VERSION} with matching Host requirements is already published."
             exit 0
           fi
           echo "node $(node --version) pnpm $(pnpm --version) event ${GITHUB_EVENT_NAME}"

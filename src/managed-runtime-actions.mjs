@@ -4,6 +4,7 @@ import { assertKsxcCatalogModel } from './providers/ksxc-runtime.mjs';
 import { randomUUID } from 'node:crypto';
 import { createManagedSessionRegistry, managedSessionKey } from './managed-session-registry.mjs';
 import { managedIdentityHeaders, managedRuntimePrincipal } from './managed-runtime-identity.mjs';
+import { createManagedDshRemote } from './managed-dsh-remote.mjs';
 import { readManagedSessionMessages, readManagedSessionEvents } from './managed-session-history.mjs';
 import { runtimeError } from './runtime-responses-contract.mjs';
 import { managedRuntimeBootstrap } from './managed-runtime-capabilities.mjs';
@@ -37,13 +38,15 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
   const registry = await createManagedSessionRegistry(directory);
   const controller = ctx.get('sessionController'), sessions = ctx.get('sessions'), persistence = ctx.get('sessionPersistence');
   if (!controller || !sessions || !persistence) throw runtimeError('RUNTIME_SESSION_PERSISTENCE_REQUIRED', 503);
+  const nativeDsh = runtime.identity.runtimeName === 'dsh-native' && env.AGENTKIT_MANAGED_DSH_REMOTE === '1'
+    ? createManagedDshRemote(ctx) : null;
   const retiring = new Set();
   const declaredMcp = runtime.declaration?.resources?.mcp_servers;
   // A deployment can require business user attribution for its MCP bindings.
   // BusinessSessionId is optional and never participates in session routing.
   const requiresBusinessIdentity = Array.isArray(declaredMcp) && declaredMcp.length > 0
     && /^(?:1|true|yes|on|require|required)$/i.test(String(env?.AGENTKIT_MCP_BUSINESS_IDENTITY ?? '').trim());
-  let cancelSession = () => {}, cancelRun = () => false;
+  let cancelSession = () => {}, cancelRun = () => false, readActiveRun = () => undefined;
   function principal(headers, input = {}) {
     if ((input.AgentId && input.AgentId !== runtime.identity.agentId) || (headers['x-auth-agent-id'] && headers['x-auth-agent-id'] !== runtime.identity.agentId)) throw runtimeError('RUNTIME_AGENT_NOT_FOUND', 404);
     return managedRuntimePrincipal(headers);
@@ -93,6 +96,15 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
     if (record.phase === 'deleted') throw runtimeError('RUNTIME_SESSION_NOT_FOUND', 404);
     if (!deleting && (retiring.has(record.nativeSessionId) || record.phase !== 'ready')) throw runtimeError('RUNTIME_SESSION_UNAVAILABLE', 409);
     return record;
+  }
+  async function requireNativeDshSession(request, headers, fields = []) {
+    if (!nativeDsh) throw runtimeError('RUNTIME_ACTION_UNSUPPORTED', 404);
+    if (!request || typeof request !== 'object' || Array.isArray(request)
+      || Object.keys(request).some(key => !['AgentId', 'SessionId', ...fields].includes(key))
+      || request.AgentId !== runtime.identity.agentId || !managedSessionKey(request.SessionId)) {
+      throw runtimeError('RUNTIME_ACTION_INPUT_UNSUPPORTED');
+    }
+    return requireSession(request.SessionId, principal(headers, request));
   }
   async function ownedNativeSessionId(nativeId, owner) {
     return (await registry.list()).find(item => item.nativeSessionId === nativeId && item.owner === owner.digest)?.sessionId;
@@ -168,7 +180,30 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
       return record;
     });
   }
-  async function sessionPayload(record, signal) {
+  async function liveState(record, signal) {
+    // Reserve the session while admission, replay or settlement is underway,
+    // but publish an InvocationId only for an admitted, executing run.
+    const active = () => readActiveRun(record.nativeSessionId, record.owner);
+    let run = active();
+    let state;
+    if (!run) {
+      try {
+        state = await controller.state?.({ sessionId: record.nativeSessionId }, signal);
+      } catch {
+        signal.throwIfAborted();
+      }
+      run = active();
+    }
+    if (run?.invocationId) {
+      const pending = approval?.pendingForRun?.({ sessionId: record.sessionId, nativeSessionId: record.nativeSessionId, runId: run.runId }) ?? [];
+      return { ActiveRunStatus: pending.length ? 'waiting' : 'running', ActiveInvocationId: run.invocationId,
+        PendingInteractions: pending };
+    }
+    const idle = !run && state?.running === false && Array.isArray(state.pendingInput) && state.pendingInput.length === 0
+      && (state.active === false || state.active === true && Array.isArray(state.queue) && state.queue.length === 0);
+    return { ActiveRunStatus: idle ? 'idle' : 'unknown' };
+  }
+  async function sessionPayload(record, signal, includeLiveState = false) {
     const projection = await controller.projections({ sessionId: record.nativeSessionId }, signal);
     if (!projection || projection.kind === 'migration-required') throw runtimeError('RUNTIME_SESSION_HISTORY_UNAVAILABLE', 503);
     const title = projection.values?.title;
@@ -176,7 +211,8 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
     return { SessionId: record.sessionId, AgentId: runtime.identity.agentId, UserId: record.userId,
       VersionId: runtime.identity.versionId, Version: 1, CreatedAt: record.createdAt, UpdatedAt: new Date(updatedAt).toISOString(),
       Title: typeof title === 'string' ? title : '', TitleSource: title ? 'runtime' : '', RuntimeSync: 'synced',
-      State: {}, Continuity: { Level: 'runtime', Path: 'native-session', Runtime: runtime.identity.runtimeName } };
+      State: {}, Continuity: { Level: 'runtime', Path: 'native-session', Runtime: runtime.identity.runtimeName },
+      ...(includeLiveState ? await liveState(record, signal) : {}) };
   }
   async function history(record, request, signal, events = false) {
     await flush(record.nativeSessionId);
@@ -250,7 +286,20 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
     return { Contract: TURN_STATUS_CONTRACT, AgentId: runtime.identity.agentId, Sessions: results };
   }
   return {
-    setRunControl: value => { cancelSession = value.cancelSession; cancelRun = value.cancelRun; },
+    async openNativeDshMux(headers, signal) {
+      const scope = { AgentId: headers['x-auth-agent-id'], SessionId: headers['x-agentkit-dsh-session-id'] };
+      const { nativeSessionId } = await requireNativeDshSession(scope, headers);
+      return nativeDsh.mux(nativeSessionId, signal);
+    },
+    async observeNativeDsh(input, headers, signal) {
+      const { nativeSessionId } = await requireNativeDshSession(input, headers);
+      return nativeDsh.observe(nativeSessionId, signal);
+    },
+    setRunControl: value => {
+      cancelSession = value.cancelSession;
+      cancelRun = value.cancelRun;
+      readActiveRun = value.readActiveRun;
+    },
     async parseResponses(payload, headers, responses, signal, { runAgent = false, directResponses = false } = {}) {
       const caller = principal(headers);
       const agentKeyCaller = isKsxcAgentKeyCaller(caller, { direct: directResponses, action: runAgent });
@@ -356,6 +405,23 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
         ...(request.BusinessSessionId === undefined ? {} : { [BUSINESS_SESSION_INPUT]: request.BusinessSessionId }) };
     },
     async dispatch(action, request, headers, responses, signal) {
+      if (action === 'GetNativeDshAddress') {
+        const record = await requireNativeDshSession(request, headers);
+        return { SessionId: record.sessionId, Address: { kind: 'session', sessionId: record.nativeSessionId } };
+      }
+      if (action === 'GetNativeDshState') {
+        const record = await requireNativeDshSession(request, headers);
+        return { SessionId: record.sessionId, ...await nativeDsh.state(record.nativeSessionId, signal) };
+      }
+      if (action === 'ListNativeDshMessages') {
+        const record = await requireNativeDshSession(request, headers, ['ThroughSeq', 'BeforeSeq', 'MaxMessages']);
+        const { ThroughSeq, BeforeSeq, MaxMessages = 20 } = request;
+        if ((ThroughSeq !== undefined && !(Number.isSafeInteger(ThroughSeq) && ThroughSeq >= -1))
+          || (BeforeSeq !== undefined && !(Number.isSafeInteger(BeforeSeq) && BeforeSeq >= 0 && ThroughSeq !== undefined))
+          || !Number.isSafeInteger(MaxMessages) || MaxMessages < 1 || MaxMessages > 50) throw runtimeError('RUNTIME_DSH_REMOTE_CURSOR_INVALID');
+        return { SessionId: record.sessionId, ...await nativeDsh.history(record.nativeSessionId,
+          { throughSeq: ThroughSeq, beforeSeq: BeforeSeq, maxMessages: MaxMessages }, signal) };
+      }
       const caller = principal(headers, request);
       // Internal bulk summary over the existing Runtime Gateway action. It
       // cannot be combined with normal ListSessionEvents history parameters.
@@ -386,6 +452,9 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
           entries = [];
           connectionStatus = 'required';
         }
+        // All managed KSXC turns use the CLI's image description endpoint.
+        // Older images omit this capability and remain usable for text.
+        entries = entries.map(entry => ({ ...entry, inputModalities: ['text', 'image'] }));
         const current = entries.find(item => item.id === model) || null;
         if (action === 'ListAgentModels') return { Models: entries, Current: current?.id ?? null, Source: 'ksxc' };
         return { ...managedRuntimeBootstrap(runtime, model, { executionPolicy, allowedPermissionModes, oauth: Boolean(oauth) }),
@@ -414,6 +483,7 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
         if (!record || record.owner !== owner.digest) throw runtimeError('RUNTIME_SESSION_NOT_FOUND', 404);
         if (record.phase === 'deleted') return { Deleted: true, RuntimeSync: 'synced', RetainedNativeHistory: true };
         retiring.add(record.nativeSessionId);
+        await nativeDsh?.revokeMux(record.nativeSessionId);
         await registry.write({ ...record, phase: 'deleting' });
         cancelSession(record.nativeSessionId);
         controller.cancel({ sessionId: record.nativeSessionId });
@@ -447,13 +517,14 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
         if (!cancelRun(parsed.runId, record.nativeSessionId, owner.digest)) throw runtimeError('RUNTIME_RUN_NOT_ACTIVE', 404);
         return { SessionId: record.sessionId, InvocationId: request.InvocationId, Cancelled: true, CancellationRequested: true };
       }
-      if (action === 'GetSession') return { Session: await sessionPayload(record, signal) };
+      if (action === 'GetSession') return { Session: await sessionPayload(record, signal, true) };
       if (action === 'ListSessionMessages') return history(record, request, signal);
       if (action === 'ListSessionEvents') {
         if ((request.EventOrder === 'session_seq' && request.Offset !== undefined && request.Offset !== 0) || (request.EventOrder && request.EventOrder !== 'session_seq')
           || (request.CheckpointIds !== undefined && (!Array.isArray(request.CheckpointIds) || request.CheckpointIds.length))
           || (request.EventTypes !== undefined && (!Array.isArray(request.EventTypes) || request.EventTypes.some(type => typeof type !== 'string')))) throw runtimeError('RUNTIME_HISTORY_INPUT_UNSUPPORTED');
-        return history(record, request, signal, true);
+        const page = await history(record, request, signal, true);
+        return { ...page, ...await liveState(record, signal) };
       }
       throw runtimeError('RUNTIME_ACTION_UNSUPPORTED', 404);
     },

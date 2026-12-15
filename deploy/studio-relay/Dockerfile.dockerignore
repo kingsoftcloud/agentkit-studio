@@ -1,0 +1,12 @@
+**
+!deploy/
+deploy/**
+!deploy/studio-relay/
+deploy/studio-relay/**
+!deploy/studio-relay/Dockerfile
+!deploy/studio-relay/package.json
+!deploy/studio-relay/package-lock.json
+!src/
+src/**
+!src/studio-relay/
+!src/studio-relay/**

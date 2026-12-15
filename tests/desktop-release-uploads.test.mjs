@@ -43,7 +43,7 @@ test('the Studio layout writes the canonical feed only to the requested origin',
 })
 
 test('a native lane uploads its own metadata filename and feed key', () => {
-  for (const channel of ['latest', 'nightly']) {
+  for (const channel of ['nightly', 'stable', 'develop']) {
     const nativePlan = { ...plan, feedKey: `studio/feeds/mac-arm64/${channel}-mac.yml` }
     const uploads = desktopReleaseUploads({ ...base, selectedChannel: channel, plan: nativePlan })
     const feeds = uploads.filter(upload => upload[0] === `${channel}-mac.yml`)
@@ -53,7 +53,7 @@ test('a native lane uploads its own metadata filename and feed key', () => {
     assert.equal(legacy.at(-1)[0], `${channel}-mac.yml`)
     assert.equal(legacy.at(-1)[1], `dsh-desk/feeds/mac-arm64/${channel}-mac.yml`)
   }
-  assert.throws(() => desktopReleaseUploads({ ...base, selectedChannel: 'beta' }), /channel must be one of nightly, latest, preview, stable/)
+  assert.throws(() => desktopReleaseUploads({ ...base, selectedChannel: 'beta' }), /channel must be one of nightly, stable, develop, latest, preview/)
 })
 
 test('the explicit compatibility origin keeps the legacy feed for old installed builds', () => {

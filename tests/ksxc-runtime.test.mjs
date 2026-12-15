@@ -363,6 +363,7 @@ test('DSH model adapters preserve the base contract and scope managed selection 
   const { runtime } = await fixture(t);
   class DshAdapter {
     providerRetryPolicy() { return 'dsh-retry-policy'; }
+    resolveModel(provider, id) { return { provider, id, inputModalities: ['text'] }; }
   }
   const adapter = createKsxcModelAdapter({ adapter: new DshAdapter(), runtime });
   assert.equal(adapter.providerRetryPolicy(), 'dsh-retry-policy');
@@ -370,6 +371,9 @@ test('DSH model adapters preserve the base contract and scope managed selection 
   const catalogs = await Promise.all(['a', 'b'].map(model =>
     runtime.withVerifiedModel(model, async () => {
       await new Promise(resolve => setImmediate(resolve));
+      const verified = await adapter.resolveModel('ksxc', model);
+      assert.deepEqual(verified.inputModalities, ['text', 'image']);
+      assert.deepEqual((await adapter.resolveModel('ksxc', 'other')).inputModalities, ['text']);
       return adapter.listModels();
     })));
   assert.deepEqual(catalogs.map(list => list.map(model => model.id)), [['a'], ['b']]);

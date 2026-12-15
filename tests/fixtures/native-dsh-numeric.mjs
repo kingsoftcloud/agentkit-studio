@@ -14,7 +14,7 @@ import { mountRuntimeBridge } from '../../src/host/runtime-bridge.mjs';
 import * as studioRuntime from '../../src/providers/dsh-runtime-plugin.mjs';
 
 export const name = 'studio-native-numeric-verification';
-export const inject = ['tools', 'llm', 'sessions', 'sessionProjections'];
+export const inject = ['tools', 'llm', 'sessions', 'sessionData'];
 const hash = value => createHash('sha256').update(canonical(value)).digest('hex');
 
 /** Real SDK profile fixture; production Native model, ledger, delivery, and DSH tool bindings. */
@@ -22,7 +22,7 @@ export async function apply(ctx, options) {
   const { renderPrompt } = await import(pathToFileURL(options.promptModule).href);
   const store = new SqliteRunStore(join(options.directory, 'native.sqlite'));
   ctx.effect(() => () => store.close(), 'Native numeric verification ledger');
-  ctx.effect(() => ctx.sessionProjections.register(nativeDeliveryProjection()), 'Native delivery fold');
+  const projections = await ctx.sessionData.register(nativeDeliveryProjection());
   const toolName = options.studioMcpUrl ? 'echo' : 'mcp__exact__echo';
   let contract = { name: toolName, executor: 'mcp' };
   const resources = options.studioMcpUrl ? createLocalResourceAdapters({
@@ -61,7 +61,7 @@ export async function apply(ctx, options) {
     resolveModel: (provider, model) => ({ provider, id: model, name: model }),
     prepareCall: () => { throw Error('The default DSH model loop must not run during this Native turn'); },
   });
-  const executeTurn = createNativeDshTurnExecutor({ store, projections: ctx.sessionProjections,
+  const executeTurn = createNativeDshTurnExecutor({ store, projections,
     flush: session => ctx.sessions.flush(session), owner: `numeric-sdk-${process.pid}`,
     onCheckpoint: async (_payload, snapshot) => {
       if (['completed', 'failed', 'canceled', 'interrupted'].includes(snapshot.phase)) {

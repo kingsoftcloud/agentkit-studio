@@ -45,6 +45,7 @@ export function publicDeployment(record) {
     revision: plan.revision, runtime: plan.runtime, deploymentType: plan.deploymentType || 'Container', region: plan.region, environment: plan.environment,
     imageVersion: plan.image.version, imageDigest: plan.image.digest, resources: plan.resources,
     notices: plan.image.notices, identity: plan.identity, name: plan.name, status: record.state,
+    ...(plan.adopted ? { adopted: true } : {}),
     versionId: deploymentVersionId(record), versions: deploymentVersions(record).map(version),
     ...(rollout ? { rollout: { id: rollout.id, kind: rollout.kind, status: rollout.status,
       buildId: rollout.plan.buildId, revision: rollout.plan.revision, startedAt: rollout.startedAt } } : {}) };
@@ -72,6 +73,12 @@ export function managedRuntimeReceipt(detail, plan) {
   if (runtime.Name !== plan.runtime || runtime.Version !== plan.runtimeVersion
     || (runtime.ImageDigest || deployment.ArtifactPath) !== plan.image.image) return null;
   const receipt = { manifestSha256: runtime.ManifestSha256, runtimeVersion: runtime.Version };
+  // An adopted declaration has no local manifest. Require the exact bytes the
+  // platform returned at adoption and verify their digest again on every read.
+  if (plan.adopted === true) {
+    return typeof manifest === 'string' && !!manifest && runtime.ManifestSha256 === plan.managedManifestSha256
+      && sha256(manifest) === runtime.ManifestSha256 ? receipt : null;
+  }
   if (typeof manifest !== 'string') {
     // Platform builds that do not echo the declaration can only be matched by the
     // digest they froze; without one there is nothing left to compare.
@@ -98,6 +105,15 @@ export function observedManagedDeployment(detail) {
     || state.ObservedVersionId !== state.DesiredVersionId || runtime.ManifestFormat !== DSH_MANIFEST_FORMAT
     || typeof manifest !== 'string' || sha256(manifest) !== runtime.ManifestSha256) return null;
   return { platformVersionId: state.ObservedVersionId, manifestSha256: runtime.ManifestSha256 };
+}
+
+// A rollback through the cloud console can select an earlier verified version
+// without changing this workspace's append-only publication receipts.
+export function observedReceiptVersion(record, detail) {
+  if (record.plan.deploymentType !== 'ManagedRuntime') return null;
+  const live = observedManagedDeployment(detail);
+  return live && deploymentVersions(record).find(item => item.platformVersionId === live.platformVersionId
+    && item.manifestSha256 === live.manifestSha256);
 }
 
 export function readyManagedDeployment(detail, plan) {

@@ -2,14 +2,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 
 const source = name => readFile(fileURLToPath(new URL(`../src/${name}`, import.meta.url)), 'utf8');
 
 test('every run abort site records its source', async () => {
   const text = await source('build-runtime-http.mjs');
-  const aborts = [...text.matchAll(/\.abort\(([^)]*)\)/g)].map(match => match[1]);
+  const sites = [...text.matchAll(/(\w+)\.abort\(([^)]*)\)/g)];
+  // A disconnect from ObserveNativeDshState ends the subscription while the
+  // run continues. Its local observer controller is separate from run aborts.
+  assert.deepEqual(sites.filter(([, receiver]) => receiver === 'disconnected').map(([, , reason]) => reason), ['']);
+  const aborts = sites.filter(([, receiver]) => receiver !== 'disconnected').map(([, , reason]) => reason);
   assert.ok(aborts.length >= 6, 'the run boundary must keep every abort site');
   for (const argument of aborts) {
     assert.match(argument, /logAbort\(/, `abort(${argument}) must record its source`);

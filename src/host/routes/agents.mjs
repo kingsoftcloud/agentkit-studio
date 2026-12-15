@@ -1,6 +1,7 @@
 /** agents operations; authentication and lifetime belong to the dispatcher. */
 import { STUDIO_DEFAULT_AUTHORING_RUNTIME } from '../../authoring-defaults.mjs';
 import { clampExecutionMode, readExecutionMode } from '../../execution-policy.mjs';
+import { createCloudSessionRoutes } from '../../cloud-session-operations.mjs';
 import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from '../../ksxc-auth-env.mjs';
 import { ksxcCloudWpsModels, ksxcEnvironmentModels } from '../services/ksxc-auth-env.mjs';
 import { ksxcAgentPreference } from '../services/ksxc.mjs';
@@ -9,7 +10,8 @@ import { createAgentWorkbench } from '../services/agent-workbench.mjs';
 import { createAgentAvatars } from '../services/agent-avatars.mjs';
 import { cloudRouteUnavailable, normalizeFailureStage, traceIdentifier } from '../../cloud-chat-contract.mjs';
 
-export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agentAvatarStore, studioBuildPromise, configurationPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts, cloudChat }) {
+export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agentAvatarStore, studioBuildPromise, configurationPromise, deployments, deploymentClientPromise, getAdmission, serverClientPromise, templateAuthoring, cloudExecutionModes, ksxcAuthDrafts, cloudChat, getNativeDshCarrier }) {
+    const cloudSessions = createCloudSessionRoutes({ serverClientPromise, getNativeDshCarrier });
     const workbench = createAgentWorkbench({ agentStorePromise, agentCatalogPromise, studioBuildPromise, configurationPromise, deployments, serverClientPromise });
     const avatars = agentAvatarStore && createAgentAvatars({ store: agentAvatarStore, agentStorePromise, deployments, workbench });
     async function restoreDraft(payload, signal, commit) {
@@ -37,6 +39,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
         }
     }
     return async (endpoint, payload, signal) => {
+        if (endpoint.startsWith('agents/cloud-session')) return cloudSessions(endpoint, payload, signal);
         const serverClient = await serverClientPromise;
         if (endpoint === 'agents/restore-preview') return restoreDraft(payload, signal, false);
         if (endpoint === 'agents/restore-local') return restoreDraft(payload, signal, true);
@@ -185,7 +188,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
         if (endpoint === 'agents/execution-policy') {
             const agentId = String(payload?.agentId || '').trim();
             if (!agentId) return { ok: false, error: { code: 'INVALID_AGENT_ID', message: 'AgentId 不能为空', details: {} } };
-            const connection = await (await deployments()).agents.connect(agentId);
+            const connection = await (await deployments()).agents.connect(agentId, { conversation: true, signal });
             return { ok: true, value: { agentId, buildId: connection.agent.deployment.buildId,
                 executionPolicy: connection.executionPolicy || null,
                 allowedPermissionModes: connection.allowedPermissionModes || [],
@@ -200,7 +203,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
             if (!mode) return { ok: false, error: { code: 'CLOUD_EXECUTION_MODE_INVALID', message: '云端执行权限无效', details: {} } };
             if (!cloudExecutionModes) return { ok: false, error: { code: 'CLOUD_EXECUTION_MODE_UNAVAILABLE', message: '云端执行权限尚未启用', details: {} } };
             // Verify ownership and the frozen image declaration before persisting.
-            const connection = await (await deployments()).agents.connect(agentId);
+            const connection = await (await deployments()).agents.connect(agentId, { conversation: true, signal });
             if (connection.executionModeSwitching !== true) return { ok: false, error: { code: 'CLOUD_EXECUTION_MODE_UNSUPPORTED', message: '当前云端镜像尚不支持切换执行权限，请更新实例镜像版本', details: {} } };
             const allowed = connection.allowedPermissionModes || [];
             const clamped = clampExecutionMode(mode, allowed.at(-1));
@@ -209,12 +212,13 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
             return { ok: true, value: { agentId, selectedPermissionMode,
                 allowedPermissionModes: allowed, executionPolicy: connection.executionPolicy || null } };
         }
-        if (endpoint === 'agents/cloud-chat-readiness') {
+        if (endpoint === 'agents/cloud-chat-readiness' || endpoint === 'agents/cloud-chat-interaction') {
             try {
                 if (!cloudChat) throw cloudRouteUnavailable();
                 const sessionId = traceIdentifier(payload?.sessionId);
                 if (!sessionId) throw cloudRouteUnavailable();
-                return { ok: true, value: await cloudChat.forSession(sessionId, signal) };
+                return { ok: true, value: await cloudChat.forSession(sessionId, signal, endpoint === 'agents/cloud-chat-interaction'
+                    ? { interaction: payload } : { recover: payload.recover === true }) };
             } catch (error) {
                 signal?.throwIfAborted();
                 return { ok: false, error: { code: error?.code || 'CLOUD_CHAT_CHECK_FAILED',

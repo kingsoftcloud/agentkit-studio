@@ -2,10 +2,13 @@ export default String.raw`
 .ak-cloud-turns, .ak-cloud-turn-drawer { display: grid; gap: 12px; min-width: 0; }
 .ak-cloud-turn-toolbar, .ak-cloud-turn-pager, .ak-cloud-turn-facts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
 .ak-cloud-turn-toolbar h3 { margin: 0 auto 0 0; font-size: 14px; font-weight: 500; }
-.ak-cloud-turn-toolbar .af-input { width: min(250px, 100%); }
+.ak-cloud-turn-toolbar .af-input, .ak-cloud-turn-toolbar .af-select { width: min(250px, 100%); }
 .ak-cloud-turn-pager { justify-content: flex-end; font-size: 12px; }
 .ak-cloud-turn-table { min-width: 0; overflow: auto; border: 1px solid var(--workbench-divider); border-radius: 6px; }
-.ak-cloud-turn-table table { min-width: 560px; }
+.ak-cloud-turn-table table { min-width: 720px; }
+.ak-cloud-turn-table td { overflow-wrap: anywhere; }
+.ak-cloud-turn-table td:nth-last-child(1), .ak-cloud-turn-table td:nth-last-child(2) { white-space: nowrap; }
+.ak-cloud-turn-facts code { overflow-wrap: anywhere; }
 .ak-cloud-turn-table thead { background: var(--workbench-wash); }
 .ak-cloud-turn-table code { color: var(--workbench-muted); font-size: 11px; overflow-wrap: anywhere; }
 .ak-cloud-turn-table tr:last-child td { border-bottom: 0; }
@@ -17,7 +20,6 @@ export default String.raw`
 .ak-cloud-turn-events { padding: 0; margin: 12px 0 0; list-style: none; }
 .ak-cloud-turn-events > li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; padding: 8px 0; border-top: 1px solid var(--observe-line); }
 .ak-cloud-turn-events > li > time { margin-inline-start: auto; color: var(--observe-muted); font-size: 11px; }
-.ak-cloud-turn-diagnosis button[aria-disabled="true"] { opacity: .65; cursor: progress; }
 .ak-cloud-turn-diagnosis-result { margin-top: 12px; }
 .ak-cloud-turn-diagnosis-result h4 { margin: 12px 0 4px; font-size: 13px; font-weight: 600; }
 .ak-cloud-turn-diagnosis-result p, .ak-cloud-turn-diagnosis-result ul { margin: 0 0 8px; line-height: 1.6; }

@@ -6,6 +6,11 @@ export const HARNESS_SERVICE_MODEL_PROVIDER = 'agentkit-studio-harness-service';
 export const ROUTEMIND_PROVIDER = 'routemind-auto';
 export const ROUTEMIND_MODEL = 'auto';
 
+// nativeModelProfiles hashes [route, model] into this reserved identifier.
+export function isNativeModelProfileId(value) {
+  return /^dsh-[a-f0-9]{24}$/.test(value);
+}
+
 /**
  * The DSH route a model belongs to.
  *

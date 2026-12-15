@@ -1,3 +1,4 @@
+import { expertPortrait } from '../components/template-symbols.mjs';
 import { agentFromSessionPreset } from '../state/conversation-agent.mjs';
 import { BRAND as DEFAULT_BRAND, RUNTIME_LABELS as DEFAULT_RUNTIME_LABELS } from '../theme.mjs';
 import { selectSessionModel } from './session-entry.mjs';
@@ -65,10 +66,10 @@ export function createAgentSelector({
       setOpen(false);
       setLoading(true);
       (async () => {
-        const first = await hostRemote.agents({ source: 'all', pageSize: 100 });
+        const first = await hostRemote.agents({ source: 'all', includeAvatars: false, pageSize: 100 });
         const items = [...(first?.items || [])];
         for (let page = 2; alive && items.length < Number(first?.total || 0); page += 1) {
-          const next = await hostRemote.agents({ source: 'all', pageSize: 100, page });
+          const next = await hostRemote.agents({ source: 'all', includeAvatars: false, pageSize: 100, page });
           if (!next?.items?.length) break;
           items.push(...next.items);
         }
@@ -180,7 +181,7 @@ export function createAgentSelector({
           'aria-haspopup': 'menu', 'aria-expanded': open, disabled: busy || started,
           title: started ? '会话已开始，Agent 已锁定' : runtime ? name + ' · ' + (RUNTIME_LABELS[runtime] || runtime) : name,
           onClick: () => { setSearch(''); setOpen(current => !current); },
-        }, h('span', null, busy ? '正在绑定…' : name), h(IconChevronDownOutlineRegular, { size: 12 })),
+        }, expertPortrait(h, selectedAgent, 18), h('span', null, busy ? '正在绑定…' : name), h(IconChevronDownOutlineRegular, { size: 12 })),
       },
         h('div', { style: { display: 'grid', padding: '6px 6px 10px' } }, h(Input, { autoFocus: true, type: 'search', value: search, placeholder: '搜索 Agent', 'aria-label': '搜索会话 Agent', onChange: event => setSearch(event.target.value), onKeyDown: event => { if (['Home', 'End'].includes(event.key)) event.stopPropagation(); } })),
         h(MenuItemButton, { onSelect: () => select(null) }, '不使用 Agent'),
@@ -188,7 +189,7 @@ export function createAgentSelector({
         h('div', { role: 'separator', style: { margin: '6px 0', borderTop: '1px solid ' + BRAND.border } }),
         loading ? h('div', { role: 'status', style: { padding: '12px', color: BRAND.inkMuted } }, '正在加载…') : filtered.length ? filtered.map(agent => {
           const id = agent.metadata?.id || agent.id;
-          return h(MenuItemButton, { key: id, disabled: agent.deployment?.available === false, onSelect: () => select(id) }, h('span', { style: { display: 'flex', alignItems: 'center', gap: '12px' } }, h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, agent.metadata?.name || agent.name || id), h('span', { style: { fontSize: '11px', color: BRAND.inkMuted } }, agent.deployment ? '云端' : '本地'), selected === id ? h('span', { 'aria-label': '已选择' }, '✓') : null));
+          return h(MenuItemButton, { key: id, disabled: agent.deployment?.available === false, onSelect: () => select(id) }, h('span', { style: { display: 'flex', alignItems: 'center', gap: '12px' } }, expertPortrait(h, agent, 26), h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, agent.metadata?.name || agent.name || id), h('span', { style: { fontSize: '11px', color: BRAND.inkMuted } }, agent.deployment ? '云端' : '本地'), selected === id ? h('span', { 'aria-label': '已选择' }, '✓') : null));
         }) : h('div', { role: 'status', style: { padding: '12px', color: BRAND.inkMuted } }, search ? '没有匹配的 Agent' : '还没有本地 Agent')),
       notice && !notice.startsWith('已') ? h('div', { className: 'ak-welcome-agent-notice', role: 'status' },
         notice, bindingFailure ? h(FailureDetails, bindingFailure) : null) : null);

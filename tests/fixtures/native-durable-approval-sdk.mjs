@@ -14,7 +14,7 @@ import { createNativeHostInteraction } from './retired-native/providers/native-h
 import { createStudioNativeCommandProgress } from './retired-native/host/services/native-command-progress.mjs';
 
 export const name = 'native-durable-approval-sdk-verification';
-export const inject = ['tools', 'approval', 'sandboxPolicy', 'llm', 'sessions', 'sessionProjections'];
+export const inject = ['tools', 'approval', 'sandboxPolicy', 'llm', 'sessions', 'sessionData'];
 const hash = value => createHash('sha256').update(canonical(value)).digest('hex');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -27,7 +27,7 @@ export async function apply(ctx, options) {
   workspaceRoot: options.directory, stateDir: options.directory + '-tools' });
   ctx.effect(() => () => store.close(), 'approval fixture ledger');
   ctx.effect(() => () => gateway.close(), 'approval fixture gateway');
-  ctx.effect(() => ctx.sessionProjections.register(nativeDeliveryProjection()), 'approval fixture delivery');
+  const projections = await ctx.sessionData.register(nativeDeliveryProjection());
   ctx.effect(() => installNativeBoundPolicy(ctx, policy,
     (agent, name) => gateway.policyDefinition(agent, name), gateway.durableApproval), 'approval fixture policy');
   let mode, waiting, guards = 0, dispatches = 0, asks = 0, previewTimer, previews = [];
@@ -84,7 +84,7 @@ export async function apply(ctx, options) {
   });
   const interaction = createNativeHostInteraction({ ctx, store });
   const execute = createNativeDshTurnExecutor({ store, owner: `approval-sdk-${process.pid}`, durableOwnership: true,
-    projections: ctx.sessionProjections, flush: session => ctx.sessions.flush(session),
+    projections, flush: session => ctx.sessions.flush(session),
     onIdle: async (payload, snapshot, controls) => {
       waiting = { snapshot, started: Date.now() };
       try { return await interaction(payload, snapshot, controls); } finally { waiting = null; }

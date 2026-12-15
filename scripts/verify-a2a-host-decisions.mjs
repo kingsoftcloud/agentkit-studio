@@ -3,9 +3,8 @@
  * peers; this is not a full mounted Studio/browser or live-human proof. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { createA2aVerificationSession } from '../tests/fixtures/a2a-verified-session.mjs';
 import { parseArgs } from 'node:util';
 import { openSync, closeSync, fsyncSync, readFileSync, writeFileSync } from 'node:fs';
 import { canonical } from '@kingsoftcloud/agentkit-harness-core';
@@ -17,15 +16,8 @@ import { createStudioA2aSessionSink, A2A_SESSION_EVENT } from '../src/host/servi
 import { internalPeer, scope, spec } from '../tests/fixtures/native-a2a-internal-peer.mjs';
 const { values } = parseArgs({ options: { source: { type: 'string' }, evidence: { type: 'string' } } });
 assert.ok(values.source, '--source <built maintained DSH checkout> required');
-const source = resolve(values.source), require = createRequire(join(source, 'packages/core/session/package.json'));
+const source = resolve(values.source);
 const evidence = { node: process.version, source, cases: [], limitation: 'Actual maintained Session/Projection/Approval services and transport/journal/delivery; controlled answerers/HTTP peers, an explicit fsynced test persistence carrier and a minimal agent containing the real Session. Not a mounted Studio Agent/controller, live human, browser, online service, fresh installation or Electron proof.' };
-const { Context } = await import(pathToFileURL(require.resolve('@deepseek-ai/cordis')).href);
-const imported = async path => import(pathToFileURL(join(source, path, 'lib/index.js')).href);
-const { default: SessionStore } = await imported('packages/core/session');
-const { default: Projections } = await imported('packages/session/session-projection');
-const { default: ApprovalService } = await imported('packages/interaction/user-approval');
-const { turnBoundaryProjectionDefinition } = await imported('packages/core/agent-loop');
-const { agentPresetProjectionDefinition } = await imported('packages/preset/agent-preset-registry');
 const signal = () => new AbortController().signal;
 const remoteTask = () => ({ id: 'original-remote', contextId: 'original-context', status: { state: 'TASK_STATE_INPUT_REQUIRED',
   message: { messageId: 'question', role: 'ROLE_AGENT', parts: [{ text: 'Approve remote write' }],
@@ -34,14 +26,10 @@ const remoteTask = () => ({ id: 'original-remote', contextId: 'original-context'
 async function harness(t, { dsh = false, outcome = 'allowed-once', failFlush = false, spoof = false, input = false } = {}) {
   const initialTask = remoteTask();
   if (input) initialTask.status.message.metadata = { input_schema: { type: 'string' } };
+  const presetId = dshPresetId('agent', 1);
+  const { ctx, session, log } = await createA2aVerificationSession(source, { preset: presetId, approval: true });
   const f = await internalPeer({ initialTask, expectedContinuationParts: [{ data: input ? 'Shanghai' : 'approve' }] });
-  const ctx = new Context(); await ctx.plugin(SessionStore); await ctx.plugin(Projections); await ctx.plugin(ApprovalService);
-  ctx.sessionProjections.register(turnBoundaryProjectionDefinition); ctx.sessionProjections.register(agentPresetProjectionDefinition);
-  ctx.sessionProjections.register({ key: 'decisionVerificationLog', stateVersion: 1, init: () => [],
-    stateSchema: { parse: value => value }, apply: (state, event) => [...state, event] });
-  const presetId = dshPresetId('agent', 1), session = ctx.sessions.create('session', { meta: { agentPreset: presetId } });
   session.append('turn/start', { turn: 1 });
-  const log = () => ctx.sessionProjections.stateOf(session, 'decisionVerificationLog');
   const historyFile = join(f.root, 'decision-history.json'); let failure = failFlush;
   ctx.on('session/flush', selected => {
     assert.equal(selected, session); if (failure) throw Error('intentional audit durability failure');
@@ -51,7 +39,7 @@ async function harness(t, { dsh = false, outcome = 'allowed-once', failFlush = f
   const sink = createStudioA2aSessionSink({ ctx }), writer = sink.forPreset({ agentId: 'agent' });
   const agent = { session }; // Service contract consumes only this actual Session.
   const assertCurrent = () => {
-    assert.equal(agent.session, session); assert.equal(ctx.sessionProjections.stateOf(session, 'agentPreset'), presetId); return true;
+    assert.equal(agent.session, session); assert.equal(ctx.agentPresets.presetForSession(session), presetId); return true;
   };
   const authorizeControl = async ({ command, readOnly }) => {
     if (readOnly) return 'allow';

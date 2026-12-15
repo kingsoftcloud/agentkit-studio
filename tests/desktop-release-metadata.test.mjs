@@ -59,30 +59,32 @@ test('every accepted lane publishes its own macOS and Windows feed object', () =
   const macMetadata = { version: prereleaseVersion, files: [{ url: `deepseek-harness-${prereleaseVersion}-mac-arm64.zip`, sha512: 'signed', size: 123 }] };
   const sha512 = Buffer.alloc(64, 42).toString('base64');
   const windowsMetadata = { version: prereleaseVersion, sha512, files: [{ url: `deepseek-harness-${prereleaseVersion}-win-x64.exe`, size: 4000, sha512 }] };
-  for (const channel of ['latest', 'nightly', 'preview', 'stable']) {
-    // `latest`/`stable` only accept a stable version, so their plans use a GA version.
-    const version = ['latest', 'stable'].includes(channel) ? '1.2.3' : prereleaseVersion;
+  for (const channel of ['nightly', 'stable', 'develop', 'latest', 'preview']) {
+    // Only the historical latest feed rejects prereleases.
+    const version = channel === 'latest' ? '1.2.3' : prereleaseVersion;
     const mac = { ...macMetadata, version, files: [{ ...macMetadata.files[0], url: `deepseek-harness-${version}-mac-arm64.zip` }] };
     const win = { ...windowsMetadata, version, files: [{ ...windowsMetadata.files[0], url: `deepseek-harness-${version}-win-x64.exe` }] };
     assert.equal(studioDesktopPublication(mac, { origin: ORIGIN, channel }).feedKey, `studio/feeds/mac-arm64/${channel}-mac.yml`);
     assert.equal(studioWindowsPublication(win, { origin: ORIGIN, channel }).feedKey, `studio/feeds/win-x64/${channel}.yml`);
     assert.equal(studioWindowsPublication(win, { origin: ORIGIN, channel }).bridgeFeedKey, `dsh-desk/feeds/win-x64/${channel}.yml`);
+    const padded = { origin: ORIGIN, channel: ` ${channel} ` };
+    assert.equal(studioDesktopPublication(mac, padded).feedKey, `studio/feeds/mac-arm64/${channel}-mac.yml`);
+    assert.equal(studioWindowsPublication(win, padded).feedKey, `studio/feeds/win-x64/${channel}.yml`);
   }
-  assert.throws(() => studioDesktopPublication(macMetadata, { origin: ORIGIN, channel: 'beta' }), /channel must be one of nightly, latest, preview, stable/);
-  assert.throws(() => studioWindowsPublication(windowsMetadata, { origin: ORIGIN, channel: 'beta' }), /channel must be one of nightly, latest, preview, stable/);
+  assert.throws(() => studioDesktopPublication(macMetadata, { origin: ORIGIN, channel: 'beta' }), /channel must be one of nightly, stable, develop, latest, preview/);
+  assert.throws(() => studioWindowsPublication(windowsMetadata, { origin: ORIGIN, channel: 'beta' }), /channel must be one of nightly, stable, develop, latest, preview/);
 });
 
-test('a prerelease build cannot be planned onto the latest or stable lane', () => {
+test('a prerelease build cannot be planned onto historical latest, but native stable accepts it', () => {
   const macMetadata = { version: prereleaseVersion, files: [{ url: `deepseek-harness-${prereleaseVersion}-mac-arm64.zip`, sha512: 'signed', size: 123 }] };
   const sha512 = Buffer.alloc(64, 42).toString('base64');
   const windowsMetadata = { version: prereleaseVersion, sha512, files: [{ url: `deepseek-harness-${prereleaseVersion}-win-x64.exe`, size: 4000, sha512 }] };
-  for (const channel of ['latest', 'stable']) {
-    assert.throws(() => studioDesktopPublication(macMetadata, { origin: ORIGIN, channel }), /requires a stable three-segment version/);
-    assert.throws(() => studioWindowsPublication(windowsMetadata, { origin: ORIGIN, channel }), /requires a stable three-segment version/);
+  assert.throws(() => studioDesktopPublication(macMetadata, { origin: ORIGIN, channel: 'latest' }), /requires a stable three-segment version/);
+  assert.throws(() => studioWindowsPublication(windowsMetadata, { origin: ORIGIN, channel: 'latest' }), /requires a stable three-segment version/);
+  for (const channel of ['nightly', 'stable', 'develop', 'preview']) {
+    assert.equal(studioDesktopPublication(macMetadata, { origin: ORIGIN, channel }).feedKey, `studio/feeds/mac-arm64/${channel}-mac.yml`);
+    assert.equal(studioWindowsPublication(windowsMetadata, { origin: ORIGIN, channel }).feedKey, `studio/feeds/win-x64/${channel}.yml`);
   }
-  // The same builds are valid on the prerelease lanes.
-  assert.equal(studioDesktopPublication(macMetadata, { origin: ORIGIN, channel: 'nightly' }).feedKey, 'studio/feeds/mac-arm64/nightly-mac.yml');
-  assert.equal(studioWindowsPublication(windowsMetadata, { origin: ORIGIN, channel: 'preview' }).feedKey, 'studio/feeds/win-x64/preview.yml');
 });
 
 test('publication refuses a feed version the packaged bundle does not report', () => {
@@ -113,4 +115,3 @@ test('the bundle version is read from the app Info.plist inside the ZIP', async 
   await execFileAsync("zip", ["-qr", zip, "AgentKit Studio.app"], { cwd: root });
   assert.equal(await packagedBundleVersion(zip), '0.2.2-rc.1.20261129.1');
 });
-

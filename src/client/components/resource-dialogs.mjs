@@ -6,7 +6,9 @@ export function createResourceDialogs({
   ui: { React: { createElement: h, useState }, ResourceDialog, SecretInput, buttonStyle, inputStyle, Pill, BRAND = DEFAULT_BRAND },
   hostRemote, window = globalThis.window, CustomEvent = globalThis.CustomEvent
 }) {
-  function McpResourceDialog({ resource, onClose, onCreated }) {
+  function McpResourceDialog({ resource, onClose, onCreated, onProbed, initialError }) {
+    const preset = Boolean((resource?.catalogRef || onProbed) && resource?.server?.endpointUrl && !resource.resourceId);
+    const [showAdvanced, setShowAdvanced] = useState(!preset);
     const [savedResourceId, setSavedResourceId] = useState(resource?.resourceId || '');
     const editing = Boolean(savedResourceId);
     const server = resource?.server || {};
@@ -21,14 +23,14 @@ export function createResourceDialogs({
       description: String(resource?.description || ''), version: String(resource?.version || server.version || '1.0.0'),
       transport: String(server.transport || 'http'), endpointUrl: String(server.endpointUrl || ''), command: String(server.command || ''),
       args: Array.isArray(server.args) ? JSON.stringify(server.args) : '', apiKeyName: initialCredentialName, apiKeyValue: '',
-      envRefs: Object.entries(existingEnvRefs).map(([key, value]) => `${key}=${normalizeRef(value)}`).join(', '),
+      envRefs: Object.entries(existingEnvRefs).filter(([key]) => !preset || key !== 'Authorization').map(([key, value]) => `${key}=${normalizeRef(value)}`).join(', '),
     }));
     const [jsonDraft, setJsonDraft] = useState('');
     const [jsonError, setJsonError] = useState('');
     const [recognition, setRecognition] = useState(null);
     const [credentialValues, setCredentialValues] = useState({});
     const [saving, setSaving] = useState(false);
-    const [error, setError] = useState('');
+    const [error, setError] = useState(initialError || '');
     const [draftHeader, setDraftHeader] = useState('');
     const [draftCredential, setDraftCredential] = useState('');
     const [credentialError, setCredentialError] = useState('');
@@ -36,8 +38,13 @@ export function createResourceDialogs({
     // recognized or saved custom credential row exists. `null` means "follow
     // the row count"; a boolean is the user's explicit choice.
     const [credentialOpen, setCredentialOpen] = useState(null);
-    const setField = (key, value) => setForm(current => ({ ...current, [key]: value }));
-    const requiredCredentialNames = new Set((resource?.requiredCredentials || []).map(row => row.name));
+    const setField = (key, value) => setForm(current => ({ ...current, [key]: value, ...(key === 'apiKeyName' && { apiKeyValue: '' }) }));
+    const sameServer = form.endpointUrl.trim() === server.endpointUrl && form.transport === server.transport;
+    const required = resource?.requiredCredentials || [];
+    const requiredCredentialNames = new Set(required.map(row => row.name));
+    const visibleCredentials = required.filter(row => (!preset || sameServer)
+      && (row.header !== 'Authorization' || (row.name === form.apiKeyName.trim() && !recognition)));
+    const namedAuthorization = visibleCredentials.some(row => row.header === 'Authorization');
     // Every envRefs row is a Host credential reference. Keep a per-header secret
     // input so non-Authorization headers (for example X-Service-Token) can also be
     // configured and rotated instead of silently probing without credentials.
@@ -79,7 +86,7 @@ export function createResourceDialogs({
       // Literal JSON secrets only enter this transient form state; saving writes
       // them to the Host credential service, never to the resource declaration.
       // Switching entries must also drop the previous entry's imported secrets.
-      const keptNames = new Set([...requiredCredentialNames, ...entry.credentialHeaders.map(row => row.reference)]);
+      const keptNames = new Set(entry.credentialHeaders.filter(row => row !== authorization).map(row => row.reference));
       setCredentialValues(current => {
         const next = Object.fromEntries(Object.entries(current).filter(([credentialName]) => keptNames.has(credentialName)));
         for (const row of entry.credentialHeaders) if (row !== authorization && row.value !== undefined && row.value !== '') next[row.reference] = row.value;
@@ -121,6 +128,19 @@ export function createResourceDialogs({
       });
       if (invalidRefs.length) { setError(`环境变量引用需要使用 env://凭证名称 格式：${invalidRefs.join('、')}`); return; }
       const credentialName = form.apiKeyName.trim();
+      if (credentialName) envRefs[form.transport === 'stdio' ? credentialName : 'Authorization'] = `env://${credentialName}`;
+      // Validate the mapping that will be saved. Expanding advanced settings
+      // must not skip a required secret or write an obsolete reference.
+      const used = new Set(Object.values(envRefs).map(ref => ref.slice('env://'.length)));
+      if (preset && !sameServer && required.some(row => used.has(row.name))) {
+        setError('服务地址已更改，请移除原连接器的凭证引用，或为新地址指定其他凭证。');
+        return;
+      }
+      if (preset && sameServer && required.some(row => !envRefs[row.header]
+        || (used.has(row.name) && !row.configured && !credentialValues[row.name]?.trim() && !(row.name === credentialName && form.apiKeyValue.trim())))) {
+        setError('请先填写服务所需的凭证。');
+        return;
+      }
       let args;
       try { args = form.args.trim().startsWith('[') ? JSON.parse(form.args) : form.args.split(/\s+/).filter(Boolean); if (!Array.isArray(args) || args.some(value => typeof value !== 'string')) throw new Error(); }
       catch { setError('命令参数请填写字符串 JSON 数组，例如 ["-y", "@acme/server"]'); return; }
@@ -130,12 +150,11 @@ export function createResourceDialogs({
       const environment = { ...(server.env && typeof server.env === 'object' ? server.env : {}), ...(selectedEntry?.publicEnv || {}) };
       setSaving(true);
       try {
-        for (const [credential, value] of Object.entries(credentialValues)) if (String(value).trim()) await hostRemote.putCredential(credential, String(value).trim());
+        for (const [credential, value] of Object.entries(credentialValues)) if (used.has(credential) && String(value).trim()) await hostRemote.putCredential(credential, String(value).trim());
         if (credentialName && form.apiKeyValue.trim()) await hostRemote.putCredential(credentialName, form.apiKeyValue.trim());
-        if (credentialName) envRefs[form.transport === 'stdio' ? credentialName : 'Authorization'] = `env://${credentialName}`;
         const payload = {
           displayName: form.displayName.trim(), description: form.description.trim(),
-          ...(resource?.catalogRef ? { catalogRef: resource.catalogRef } : {}),
+          ...(sameServer && resource?.catalogRef && { catalogRef: resource.catalogRef, logo: resource.logo }),
           server: { name, version: form.version.trim() || '1.0.0', transport: form.transport, endpointUrl: form.endpointUrl.trim() || undefined, command: form.command.trim() || undefined, args, envRefs,
             ...(Object.keys(headers).length ? { headers } : {}), ...(Object.keys(environment).length ? { env: environment } : {}) },
         };
@@ -149,52 +168,60 @@ export function createResourceDialogs({
         try { await hostRemote.probeMcpResource(id); }
         catch (reason) { setError(`配置已保存，探测失败：${reason?.message || 'MCP 连接不可用'}。修改后重试会更新同一资源。`); return; }
         onCreated?.(saved);
+        onProbed?.();
         onClose();
       } catch (reason) { setError(reason?.message || (editing ? 'MCP 更新失败' : 'MCP 创建失败')); }
       finally { setSaving(false); }
     };
     const field = (label, key, placeholder, type = 'text') => h('label', { style: { display: 'grid', gap: '5px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 700 } }, label, h('input', { type, value: form[key], placeholder, onChange: event => setField(key, event.target.value), style: inputStyle() }));
-    return h(ResourceDialog, { title: editing ? '编辑 MCP Server' : '添加 MCP Server', detail: '凭证只保存到 Host 凭证服务；修改后会重新探测工具契约。绑定关系请在 Agent 创建或编辑页维护。', onClose },
+    return h(ResourceDialog, { title: preset ? '连接 ' + resource.displayName : editing ? '编辑 MCP Server' : '添加 MCP Server',
+      detail: preset ? '保存到本机后会连接该服务读取工具列表。' : '凭证保存在本机凭证服务中。绑定关系可在智能体编辑页管理。', onClose, manageFocus: true },
       h('form', { onSubmit: save, style: { display: 'grid', gap: '12px' } },
+        preset && h('div', { style: { display: 'grid', gap: 8, fontSize: 13 } },
+          h('span', null, resource.description),
+          h('code', { style: { overflowWrap: 'anywhere', color: BRAND.inkMuted } }, form.endpointUrl)),
         resource?.setupReasons?.length || resource?.authorizationRequired ? h('p', { style: { color: BRAND.inkMuted, fontSize: '12px', lineHeight: 1.7 } }, [...(resource.setupReasons || []), ...(resource.authorizationRequired ? ['需要你在此服务重新授权；源应用的登录状态不会迁移。请使用服务提供的访问凭证。'] : [])].join('；')) : null,
-        ...(resource?.requiredCredentials || []).map(row => h('label', { key: row.name, style: { display: 'grid', gap: '5px', fontSize: '12px' } }, `${row.header} · ${row.name}${row.configured ? '（已有凭证，可留空）' : ''}`, h(SecretInput, { label: row.name, value: credentialValues[row.name] || '', onChange: event => setCredentialValues({ ...credentialValues, [row.name]: event.target.value }), placeholder: '仅保存到本机凭证服务', style: inputStyle() }))),
-        h('section', { style: { display: 'grid', gap: '8px', padding: '12px', border: '1px solid ' + BRAND.border, borderRadius: '10px', background: BRAND.canvas } },
-          h('div', { style: { color: BRAND.ink, fontWeight: 750, fontSize: '12px' } }, '从 JSON 识别 MCP'),
-          h('p', { style: { margin: 0, color: BRAND.inkMuted, fontSize: '11px', lineHeight: 1.5 } }, '支持 Claude/Cursor 的 mcpServers、VS Code 的 servers，或直接粘贴单个或多个服务配置；自定义认证 Header 会转成本机凭证引用，密钥不会写入资源目录。'),
-          h('textarea', { 'aria-label': 'MCP JSON', value: jsonDraft, onChange: event => setJsonDraft(event.target.value), placeholder: '{ "custom-header-mcp": { "type": "http", "url": "https://mcp.example.com/mcp", "headers": { "X-Service-Token": "${MCP_TOKEN}" } } }', rows: jsonRows, style: { ...inputStyle(), minHeight: '140px', maxHeight: '360px', overflow: 'auto', resize: 'vertical', fieldSizing: 'content', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: '11px' } }),
-          jsonError ? h('div', { role: 'alert', style: { color: BRAND.danger, fontSize: '11px' } }, jsonError) : null,
-          h('div', { style: { display: 'flex', justifyContent: 'flex-end' } }, h('button', { type: 'button', onClick: importJson, disabled: !jsonDraft.trim(), style: buttonStyle() }, '识别并填充')),
-          recognition ? h('div', { 'data-studio-mcp-recognition': 'true', style: { display: 'grid', gap: '5px', padding: '10px', border: '1px solid ' + BRAND.border, borderRadius: '8px', background: BRAND.surface } },
-            h('div', { style: { color: BRAND.ink, fontSize: '11px', fontWeight: 750 } }, `已识别 ${recognition.entries.length} 个 MCP：${recognition.entries.map(entry => entry.key).join('、')}`),
-            recognition.entries.length > 1 ? h('label', { style: { display: 'grid', gap: '5px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 700 } }, '选择要导入的 MCP', h('select', { 'aria-label': '识别到的 MCP', value: String(recognition.index), onChange: event => { const index = Number(event.target.value); applyEntry(recognition.entries, index); setJsonError(recognition.entries[index]?.errors?.join('；') || ''); }, style: inputStyle() }, recognition.entries.map((entry, index) => h('option', { key: `${entry.key}:${index}`, value: String(index) }, `${entry.key} · ${entry.transport.toUpperCase()}${entry.errors.length ? ' · 需修正' : ''}`)))) : null,
-            selectedEntry ? h('div', { style: { color: BRAND.inkMuted, fontSize: '11px', lineHeight: 1.6 } },
-              h('div', null, `${selectedEntry.transport.toUpperCase()} · ${selectedEntry.transport === 'stdio' ? selectedEntry.command : selectedEntry.endpointUrl}`),
-              selectedEntry.credentialHeaders.length ? h('div', null, `认证：${selectedEntry.credentialHeaders.map(row => row.key).join('、')}（凭证只保存到本机凭证服务）`) : null,
-              Object.keys(selectedEntry.publicHeaders).length ? h('div', null, `固定 Header：${Object.keys(selectedEntry.publicHeaders).join('、')}`) : null,
-              Object.keys(selectedEntry.publicEnv).length ? h('div', null, `固定环境变量：${Object.keys(selectedEntry.publicEnv).join('、')}`) : null,
-              selectedEntry.warnings.length ? h('div', { style: { color: 'var(--dsw-alias-state-warn-primary, #8a5b13)' } }, selectedEntry.warnings.join('；')) : null,
-              selectedEntry.errors.length ? h('div', { role: 'alert', style: { color: BRAND.danger } }, selectedEntry.errors.join('；')) : null) : null) : null),
-        h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' } }, field('显示名称', 'displayName', '例如：企业搜索'), field('资源名称', 'name', '例如：enterprise-search')),
-        h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' } }, field('版本', 'version', '1.0.0'), h('label', { style: { display: 'grid', gap: '5px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 700 } }, '传输方式', h('select', { value: form.transport, onChange: event => setField('transport', event.target.value), style: inputStyle() }, h('option', { value: 'http' }, 'HTTP'), h('option', { value: 'sse' }, 'SSE'), h('option', { value: 'stdio' }, 'stdio')))),
-        field('说明', 'description', '这个 MCP 提供什么能力？'),
-        (form.transport === 'stdio' ? field('启动命令', 'command', '例如：npx') : field('服务地址', 'endpointUrl', '例如：https://mcp.example.com')),
-        form.transport === 'stdio' ? field('命令参数', 'args', '例如：-y @acme/search-mcp') : null,
-        h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' } }, field('Authorization 凭证名称（可选）', 'apiKeyName', '例如：SEARCH_API_KEY'), field('Authorization 凭证值（仅本次保存）', 'apiKeyValue', '不会写入资源目录', 'password')),
-        field('环境变量引用（可选）', 'envRefs', '例如：API_KEY=env://SEARCH_API_KEY'),
-        h('details', { 'data-studio-mcp-credentials': 'true', open: credentialExpanded, onToggle: event => setCredentialOpen(event.currentTarget.open),
-          style: { padding: '12px', border: '1px solid ' + BRAND.border, borderRadius: '10px', background: BRAND.canvas } },
-          h('summary', { style: { color: BRAND.ink, fontWeight: 750, fontSize: '12px', cursor: 'pointer' } }, '认证 Header / 环境变量凭证（进阶）'),
-          h('p', { style: { margin: '6px 0 0', color: BRAND.inkMuted, fontSize: '11px', lineHeight: 1.5 } }, '自定义认证 Header 不常见，默认收起；从 JSON 识别到时会自动展开，也可以在下面手动添加。每行是一个 Header（stdio 为环境变量）到 Host 凭证的引用；留空表示沿用已保存的凭证，填写的值只会保存到本机凭证服务。Authorization 请使用上方两个输入框。'),
-          envRefRows.length ? envRefRows.map(row => h('label', { key: `credential:${row.key}:${row.name}`, style: { display: 'grid', gap: '5px', marginTop: '4px', fontSize: '12px' } }, `${row.key} · ${row.name}（留空沿用已保存凭证）`,
-            h(SecretInput, { label: row.name, value: credentialValues[row.name] || '', onChange: event => setCredentialValues(current => ({ ...current, [row.name]: event.target.value })), placeholder: '仅保存到本机凭证服务', style: inputStyle() })))
-            : h('div', { 'data-studio-mcp-credential-empty': 'true', style: { color: BRAND.inkMuted, fontSize: '11px' } }, '还没有认证 Header 凭证。'),
-          h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) auto', gap: '8px', alignItems: 'end', marginTop: '4px' } },
-            h('label', { style: { display: 'grid', gap: '4px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 700 } }, 'Header 名称',
-              h('input', { 'aria-label': '新增 Header 名称', value: draftHeader, placeholder: '例如：X-KIP-Token', onChange: event => setDraftHeader(event.target.value), style: inputStyle() })),
-            h('label', { style: { display: 'grid', gap: '4px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 700 } }, '凭证名称',
-              h('input', { 'aria-label': '新增 Header 凭证名称', value: draftCredential, placeholder: '例如：KIP_TOKEN', onChange: event => setDraftCredential(event.target.value), style: inputStyle() })),
-            h('button', { type: 'button', onClick: addCredentialRow, disabled: !draftHeader.trim() || !draftCredential.trim(), style: buttonStyle() }, '添加')),
-          credentialError ? h('div', { role: 'alert', style: { color: BRAND.danger, fontSize: '11px' } }, credentialError) : null),
+        ...visibleCredentials.map(row => h('label', { key: row.name, style: { display: 'grid', gap: '5px', fontSize: '12px' } }, `${row.header} · ${row.name}${row.configured ? '（已有凭证，可留空）' : ''}`, h(SecretInput, { label: row.name, value: credentialValues[row.name] || '', onChange: event => setCredentialValues({ ...credentialValues, [row.name]: event.target.value }), placeholder: '仅保存到本机凭证服务', style: inputStyle() }))),
+        preset && h('button', { type: 'button', 'aria-expanded': showAdvanced, onClick: () => setShowAdvanced(!showAdvanced),
+          style: { ...buttonStyle(), justifySelf: 'start' } }, showAdvanced ? '收起详细配置' : '详细配置'),
+        ...(showAdvanced ? [
+          h('section', { style: { display: 'grid', gap: '8px', padding: '12px', border: '1px solid ' + BRAND.border, borderRadius: '10px', background: BRAND.canvas } },
+            h('div', { style: { color: BRAND.ink, fontWeight: 750, fontSize: '12px' } }, '从 JSON 识别 MCP'),
+            h('p', { style: { margin: 0, color: BRAND.inkMuted, fontSize: '11px', lineHeight: 1.5 } }, '支持 Claude/Cursor 的 mcpServers、VS Code 的 servers，或直接粘贴单个或多个服务配置；自定义认证 Header 会转成本机凭证引用，密钥不会写入资源目录。'),
+            h('textarea', { 'aria-label': 'MCP JSON', value: jsonDraft, onChange: event => setJsonDraft(event.target.value), placeholder: '{ "custom-header-mcp": { "type": "http", "url": "https://mcp.example.com/mcp", "headers": { "X-Service-Token": "${MCP_TOKEN}" } } }', rows: jsonRows, style: { ...inputStyle(), minHeight: '140px', maxHeight: '360px', overflow: 'auto', resize: 'vertical', fieldSizing: 'content', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: '11px' } }),
+            jsonError ? h('div', { role: 'alert', style: { color: BRAND.danger, fontSize: '11px' } }, jsonError) : null,
+            h('div', { style: { display: 'flex', justifyContent: 'flex-end' } }, h('button', { type: 'button', onClick: importJson, disabled: !jsonDraft.trim(), style: buttonStyle() }, '识别并填充')),
+            recognition ? h('div', { 'data-studio-mcp-recognition': 'true', style: { display: 'grid', gap: '5px', padding: '10px', border: '1px solid ' + BRAND.border, borderRadius: '8px', background: BRAND.surface } },
+              h('div', { style: { color: BRAND.ink, fontSize: '11px', fontWeight: 750 } }, `已识别 ${recognition.entries.length} 个 MCP：${recognition.entries.map(entry => entry.key).join('、')}`),
+              recognition.entries.length > 1 ? h('label', { style: { display: 'grid', gap: '5px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 700 } }, '选择要导入的 MCP', h('select', { 'aria-label': '识别到的 MCP', value: String(recognition.index), onChange: event => { const index = Number(event.target.value); applyEntry(recognition.entries, index); setJsonError(recognition.entries[index]?.errors?.join('；') || ''); }, style: inputStyle() }, recognition.entries.map((entry, index) => h('option', { key: `${entry.key}:${index}`, value: String(index) }, `${entry.key} · ${entry.transport.toUpperCase()}${entry.errors.length ? ' · 需修正' : ''}`)))) : null,
+              selectedEntry ? h('div', { style: { color: BRAND.inkMuted, fontSize: '11px', lineHeight: 1.6 } },
+                h('div', null, `${selectedEntry.transport.toUpperCase()} · ${selectedEntry.transport === 'stdio' ? selectedEntry.command : selectedEntry.endpointUrl}`),
+                selectedEntry.credentialHeaders.length ? h('div', null, `认证：${selectedEntry.credentialHeaders.map(row => row.key).join('、')}（凭证只保存到本机凭证服务）`) : null,
+                Object.keys(selectedEntry.publicHeaders).length ? h('div', null, `固定 Header：${Object.keys(selectedEntry.publicHeaders).join('、')}`) : null,
+                Object.keys(selectedEntry.publicEnv).length ? h('div', null, `固定环境变量：${Object.keys(selectedEntry.publicEnv).join('、')}`) : null,
+                selectedEntry.warnings.length ? h('div', { style: { color: 'var(--dsw-alias-state-warn-primary, #8a5b13)' } }, selectedEntry.warnings.join('；')) : null,
+                selectedEntry.errors.length ? h('div', { role: 'alert', style: { color: BRAND.danger } }, selectedEntry.errors.join('；')) : null) : null) : null),
+          h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' } }, field('显示名称', 'displayName', '例如：企业搜索'), field('资源名称', 'name', '例如：enterprise-search')),
+          h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' } }, field('版本', 'version', '1.0.0'), h('label', { style: { display: 'grid', gap: '5px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 700 } }, '传输方式', h('select', { value: form.transport, onChange: event => setField('transport', event.target.value), style: inputStyle() }, h('option', { value: 'http' }, 'HTTP'), h('option', { value: 'sse' }, 'SSE'), h('option', { value: 'stdio' }, 'stdio')))),
+          field('说明', 'description', '这个 MCP 提供什么能力？'),
+          (form.transport === 'stdio' ? field('启动命令', 'command', '例如：npx') : field('服务地址', 'endpointUrl', '例如：https://mcp.example.com')),
+          form.transport === 'stdio' ? field('命令参数', 'args', '例如：-y @acme/search-mcp') : null,
+          h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' } }, field('Authorization 凭证名称（可选）', 'apiKeyName', '例如：SEARCH_API_KEY'), !namedAuthorization && field('Authorization 凭证值（仅本次保存）', 'apiKeyValue', '不会写入资源目录', 'password')),
+          field('环境变量引用（可选）', 'envRefs', '例如：API_KEY=env://SEARCH_API_KEY'),
+          h('details', { 'data-studio-mcp-credentials': 'true', open: credentialExpanded, onToggle: event => setCredentialOpen(event.currentTarget.open),
+            style: { padding: '12px', border: '1px solid ' + BRAND.border, borderRadius: '10px', background: BRAND.canvas } },
+            h('summary', { style: { color: BRAND.ink, fontWeight: 750, fontSize: '12px', cursor: 'pointer' } }, '认证 Header / 环境变量凭证（进阶）'),
+            h('p', { style: { margin: '6px 0 0', color: BRAND.inkMuted, fontSize: '11px', lineHeight: 1.5 } }, '自定义认证 Header 不常见，默认收起；从 JSON 识别到时会自动展开，也可以在下面手动添加。每行是一个 Header（stdio 为环境变量）到 Host 凭证的引用；留空表示沿用已保存的凭证，填写的值只会保存到本机凭证服务。Authorization 请使用上方两个输入框。'),
+            envRefRows.length ? envRefRows.map(row => h('label', { key: `credential:${row.key}:${row.name}`, style: { display: 'grid', gap: '5px', marginTop: '4px', fontSize: '12px' } }, `${row.key} · ${row.name}（留空沿用已保存凭证）`,
+              h(SecretInput, { label: row.name, value: credentialValues[row.name] || '', onChange: event => setCredentialValues(current => ({ ...current, [row.name]: event.target.value })), placeholder: '仅保存到本机凭证服务', style: inputStyle() })))
+              : h('div', { 'data-studio-mcp-credential-empty': 'true', style: { color: BRAND.inkMuted, fontSize: '11px' } }, '还没有认证 Header 凭证。'),
+            h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) auto', gap: '8px', alignItems: 'end', marginTop: '4px' } },
+              h('label', { style: { display: 'grid', gap: '4px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 700 } }, 'Header 名称',
+                h('input', { 'aria-label': '新增 Header 名称', value: draftHeader, placeholder: '例如：X-KIP-Token', onChange: event => setDraftHeader(event.target.value), style: inputStyle() })),
+              h('label', { style: { display: 'grid', gap: '4px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 700 } }, '凭证名称',
+                h('input', { 'aria-label': '新增 Header 凭证名称', value: draftCredential, placeholder: '例如：KIP_TOKEN', onChange: event => setDraftCredential(event.target.value), style: inputStyle() })),
+              h('button', { type: 'button', onClick: addCredentialRow, disabled: !draftHeader.trim() || !draftCredential.trim(), style: buttonStyle() }, '添加')),
+            credentialError ? h('div', { role: 'alert', style: { color: BRAND.danger, fontSize: '11px' } }, credentialError) : null)] : []),
         error ? h('div', { role: 'alert', style: { color: BRAND.danger, fontSize: '12px' } }, error) : null,
         h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' } }, h('button', { type: 'button', onClick: onClose, style: buttonStyle() }, '取消'), h('button', { type: 'submit', disabled: saving, style: { ...buttonStyle(), color: saving ? BRAND.inkMuted : BRAND.primaryText, background: saving ? BRAND.accentSoft : BRAND.primaryFill, borderColor: saving ? BRAND.border : 'transparent' } }, saving ? '正在探测…' : editing ? '保存修改并探测' : '保存并探测'))));
   }

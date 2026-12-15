@@ -2,10 +2,10 @@
   "name": "@kingsoftcloud/agentkit-expert-catalog",
   "version": "0.0.1",
   "type": "module",
-  "description": "Self-owned expert templates for the existing Studio Agent workbench.",
+  "description": "Expert catalog service and view for the Studio Agent workbench.",
   "license": "Apache-2.0",
   "engines": { "node": "^22.23.4 || >=24.22.1" },
-  "exports": { ".": "./src/index.mjs", "./catalog": "./src/catalog.mjs", "./client": "./src/client.mjs", "./seed": "./src/seed.mjs" },
+  "exports": { ".": "./src/index.mjs", "./catalog": "./src/catalog.mjs", "./client": "./src/client.mjs" },
   "files": ["src", "README.md"],
   "scripts": { "test": "node --test test/*.test.mjs" },
   "peerDependencies": { "@deepseek-ai/cordis": "^4.0.4" }

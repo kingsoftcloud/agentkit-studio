@@ -4,6 +4,10 @@
   # Studio uses its own model credentials and settings.onboarding step;
   # disabling the product UI leaves DSH Agent, Session and runtime services intact.
   disabled: true
+- id: ui-account-notifications
+  # Account notifications depend on the disabled DeepSeek account settings UI.
+  # Studio owns its own credential/onboarding notifications instead.
+  disabled: true
 - id: ui-settings-models
   # DSH owns the provider and model editors. Studio supplies the first-run guide.
   disabled: false
@@ -29,6 +33,11 @@
             # Reasoning defaults from the bundled model catalog.
             reasoningEfforts: { low: low, high: high, max: max }
             defaultReasoningEffort: high
+- id: ui-cua
+  # DSH owns platform checks and system permissions. The user's profile
+  # patch is applied after this default, including an explicit opt-out.
+  config:
+    enabled: true
 - id: ui-settings-general
   # The DSH onboarding acknowledgement is not part of AgentKit Studio. Seed
   # the current official copy as acknowledged so a fresh profile never shows

@@ -1,5 +1,6 @@
 /** Packed production Host, original DSH/Codex registry calls + authenticated
  * human controls and real ApprovalService. No model/CLI/Electron claim. */
+import { sdkHostAuthentication } from '../tests/fixtures/studio-sdk-auth.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -76,6 +77,7 @@ try {
   await writeFile(patch, ['- id: session-persistence-jsonl', '  config:', `    root: ${JSON.stringify(join(root, 'sessions'))}`, '    compression: none', '- insert:',
     ...plugins.flatMap((name, i) => [`    - id: controls-${i}`, `      name: ${JSON.stringify(name)}`,
       ...(i === 0 ? ['      config:', "        host: '127.0.0.1'", '        port: 0'] : i === 6 ? ['      config:', '        default: standard'] : [])]),
+    ...await sdkHostAuthentication({ source, installed, fixture: 'studio-dsh-a2a-controls.mjs' }),
     '    - id: controls-fixture', `      name: ${JSON.stringify(pathToFileURL(join(installed, 'tests/fixtures/studio-dsh-a2a-controls.mjs')).href)}`,
     '      config:', `        directory: ${JSON.stringify(root)}`, `        peer: ${JSON.stringify(origin)}`,
     `        crashApproval: ${Boolean(values['crash-approval'])}`, '',

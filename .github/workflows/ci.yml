@@ -145,7 +145,7 @@ jobs:
           package_json_file: .ci-dsh/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24.22.1'
+          node-version: '24.22.3'
       - run: node scripts/check-node-version.mjs
       - name: Apply the pinned DSH patch series
         shell: bash
@@ -219,7 +219,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '24.22.1'
+          node-version: '24.22.3'
       - run: node scripts/check-node-version.mjs
       - uses: pnpm/action-setup@v4
         with:
@@ -233,17 +233,10 @@ jobs:
           key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', '.ci-dsh/pnpm-lock.yaml') }}
           restore-keys: |
             pnpm-store-${{ runner.os }}-
-      - name: Install native libc test toolchain
+      - name: Prepare Linux libc and workflow sandbox tests
         if: runner.os == 'Linux'
         timeout-minutes: 8
-        run: |
-          set -euo pipefail
-          # musl-tools is supplied by Ubuntu. Other runner repositories cannot
-          # provide this dependency and need not be reachable for this job.
-          ubuntu_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
-          sudo apt-get "${ubuntu_sources[@]}" update -o Acquire::Retries=5 \
-            -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20
-          sudo apt-get "${ubuntu_sources[@]}" install -y --no-install-recommends musl-tools
+        run: bash ci/prepare-linux-host.sh
       - name: Build and test the patched DSH host
         timeout-minutes: 15
         run: pnpm exec node scripts/verify-patched-dsh-host.mjs --source .ci-dsh --patches "${{ steps.dsh-pin.outputs.patches }}" --output .artifacts/patched-host --report .artifacts/patched-host-acceptance.json

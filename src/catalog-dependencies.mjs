@@ -73,7 +73,9 @@ export function createCatalogDependencies({ catalog, packageStore, skillDiscover
     else { if (!pending.has(bundle.digest)) pending.set(bundle.digest, task().finally(() => pending.delete(bundle.digest))); await pending.get(bundle.digest); }
     options.signal?.throwIfAborted();
     return skillDiscovery.registerBundleSkills((assets.dependencies.skills || []).map(skill => ({
-      resourceId: catalogSkillId(bundle, skill), name: skill.name, displayName: skill.name, description: skill.description || '',
+      resourceId: catalogSkillId(bundle, skill), name: skill.name,
+      displayName: typeof skill.displayName === 'string' && skill.displayName || skill.name,
+      ...(typeof skill.icon === 'string' && { icon: skill.icon }), description: skill.description || '',
       version: skill.version || '1.0.0', kind: 'skill', source: 'catalog-import', status: 'ready',
       digest: skill.digest, fileCount: skill.fileCount, directory: skill.path === '.' ? destination : safePath(destination, skill.path),
     })));

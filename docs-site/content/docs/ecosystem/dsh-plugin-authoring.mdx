@@ -12,7 +12,7 @@ DSH 侧负责加载、依赖解析与生命周期；Studio 侧只负责让它在
 | 你要提供 | 说明 | Studio 自己的例子 |
 | --- | --- | --- |
 | 包名 | 必须能通过 `PACKAGE_SPEC` 校验，支持 scope | `@kingsoftcloud/agentkit-studio` |
-| 版本 | semver | `0.0.16` |
+| 版本 | semver | `0.0.25` |
 | `exports` 入口 | 至少一个，指向 ESM 模块 | 14 个入口，见 `package.json#exports` |
 | 清单文件 | DSH 用来判断能否加载 | `studio.plugin.json` |
 | `keywords` | 市场靠它检索 | `dsh-plugin` |
@@ -28,9 +28,9 @@ DSH 侧负责加载、依赖解析与生命周期；Studio 侧只负责让它在
 ```json
 {
   "id": "agentkit-studio",
-  "version": "0.0.16",
-  "requiredHostApi": "dsh-native/0.2.2-rc.1",
-  "requiredDsh": "0.2.2-rc.1",
+  "version": "0.0.25",
+  "requiredHostApi": "dsh-native/0.3.0-rc.2",
+  "requiredDsh": "0.3.0-rc.2",
   "requiredHostContract": 1,
   "capabilities": [
     "studio.agent.catalog",
@@ -52,7 +52,7 @@ DSH 侧负责加载、依赖解析与生命周期；Studio 侧只负责让它在
 | `capabilities` | string[] | ✅ | 你对外提供的能力名 | 下游探针失败 |
 | `contributes` | string[] | ✅ | 你向宿主贡献的扩展点类型 | 扩展点不挂载 |
 
-`requiredDsh` 是**精确相等**比较，不是 `>=`。写 `0.2.2` 拿不到 `0.2.2-rc.1` 的授权。
+`requiredDsh` 是**精确相等**比较，不是 `>=`。写 `0.2.3` 拿不到 `0.3.0-rc.2` 的授权。
 源码：`src/host/compatibility.mjs:25`。
 
 ## 四个 capability 与三个 contribute

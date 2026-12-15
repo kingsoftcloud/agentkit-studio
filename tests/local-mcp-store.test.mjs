@@ -32,15 +32,19 @@ test('local MCP store validates transport-specific connection declarations', asy
 test('local MCP store updates the declaration and invalidates an old probe contract', async () => {
   const store = createLocalMcpStore({ storeDir: await mkdtemp(join(tmpdir(), 'agentkit-mcp-')) });
   const created = await store.create({
-    displayName: '旧搜索', server: { name: 'search', transport: 'http', endpointUrl: 'https://old.test/mcp', envRefs: { Authorization: 'env://OLD_KEY' } },
+    displayName: '旧搜索', logo: 'data:image/webp;base64,UklGRg==', catalogRef: { id: 'old-search' },
+    server: { name: 'search', transport: 'http', endpointUrl: 'https://old.test/mcp', envRefs: { Authorization: 'env://OLD_KEY' } },
   });
-  await store.markProbe(created.resourceId, { tools: [{ name: 'old_tool' }] });
+  const probed = await store.markProbe(created.resourceId, { tools: [{ name: 'old_tool' }] });
+  assert.equal(probed.logo, 'data:image/webp;base64,UklGRg==');
   const updated = await store.update(created.resourceId, {
     displayName: '新搜索', description: '更新后的服务',
     server: { name: 'search', version: '2.0.0', transport: 'http', endpointUrl: 'https://new.test/mcp', envRefs: { Authorization: 'env://NEW_KEY' } },
   });
   assert.equal(updated.displayName, '新搜索');
   assert.equal(updated.server.endpointUrl, 'https://new.test/mcp');
+  assert.equal(updated.logo, undefined);
+  assert.equal(updated.catalogRef, undefined);
   assert.equal(updated.server.envRefs.Authorization, 'env://NEW_KEY');
   assert.equal(updated.status, 'pending');
   assert.deepEqual(updated.contract.discoveredTools, []);

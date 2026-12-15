@@ -10,15 +10,15 @@ export function bindPresetRegistry(ctx, { createAdmission, publishAdmission, rec
   const scope = ctx.inject(['agentPresets'], async registryCtx => {
     try {
       const admission = createAdmission(registryCtx.agentPresets);
-      let retired = false;
+      const lifetime = new AbortController();
       registryCtx.effect(() => () => {
-        retired = true;
+        lifetime.abort();
         rejectReady(Object.assign(new Error('Preset registry retired during startup'), { code: 'STUDIO_PRESET_REGISTRY_RETIRED' }));
         return admission.dispose();
       }, 'agentkit-studio: dynamic preset cleanup');
       publishAdmission(admission);
-      await reconcile(admission);
-      if (!retired) resolveReady(admission);
+      await reconcile(admission, lifetime.signal);
+      if (!lifetime.signal.aborted) resolveReady(admission);
     } catch (error) { rejectReady(error); throw error; }
   });
   return { scope, ready };
