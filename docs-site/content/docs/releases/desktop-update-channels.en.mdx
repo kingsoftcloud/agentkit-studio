@@ -42,4 +42,6 @@ Use `stable` or `develop` for `CHANNEL`. Feed paths are relative to `studio/feed
 
 Development assets are stored separately and advance only the Development feed. Stable publication refreshes the public `studio/latest/` downloads and compatibility feeds for older clients. It seeds a missing or older Development feed and preserves a newer development build.
 
+When Development has been following Stable, the next Development release checks the previous build’s differential download index (`.blockmap`). If the index is missing from the Development directory, the publisher copies it from the previous package’s directory and verifies the copy. Existing Development indexes are preserved. Clients without a cached package or a usable index fall back to a full download.
+
 See [version compatibility](./compatibility.mdx) and [release notes](./release-notes.mdx).

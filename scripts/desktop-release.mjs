@@ -8,6 +8,7 @@ import YAML from 'yaml'
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs'
 import { publishedDesktopMetadata, studioDesktopPublication, assertPublishedBundleVersion, packagedBundleVersion } from '../src/desktop-release-metadata.mjs'
 import { desktopReleaseUploads } from '../src/desktop-release-uploads.mjs'
+import { seedPreviousBlockmap } from './desktop-previous-blockmap.mjs'
 import { assertChannelSupportsVersion, assertReleaseChannel, assertStudioReleaseChannel, STUDIO_RELEASE_CHANNELS, channelMetadataFilename, COMPATIBILITY_RELEASE_CHANNELS, isNativeReleaseChannel, NATIVE_RELEASE_CHANNELS, parseReleaseChannelList, RELEASE_CHANNELS } from '../src/desktop-release-channels.mjs'
 import { assertFeedLayout, compatMirrorEvidence, compatMirrorIsCurrent, compatMirrorStatus, compatMirrorPlan, compatMirrorUploads, feedObjectKey, FEED_LAYOUTS, parseFeedLayoutList, verifyMirroredFeed } from '../src/desktop-release-feed.mjs'
 
@@ -224,6 +225,12 @@ async function publish({ candidate, feedOrigin, selectedChannel, expectedPreviou
   const metadataName = channelMetadataFilename(selectedChannel)
   const publishedFeed = join(output, metadataName)
   const plan = layout === 'studio' ? studioDesktopPublication(candidate.metadata, { origin: storageOrigin, channel: selectedChannel, mode }) : undefined
+  const previousBlockmap = plan && selectedChannel === 'develop' && mode === 'incremental' && previous
+    ? await seedPreviousBlockmap({ origin: storageOrigin, version: previous.version,
+      file: { url: previous.zipUrl, size: previous.zipBytes }, blockmap: plan.assets.blockmap, output,
+      read: key => readExistingFeed(new URL(key, storageOrigin)),
+      send: (objectKey, path, contentType) => uploadKs3ReleaseArtifact({ ...credentialsFor(storageOrigin), origin: storageOrigin, objectKey, path, contentType }) })
+    : undefined
   await writeFile(publishedFeed, YAML.stringify(plan?.metadata || publishedDesktopMetadata(candidate.metadata, candidate.metadata.version)), { mode: 0o600 })
   const uploads = desktopReleaseUploads({ expectedBase: candidate.expectedBase, plan, selectedChannel, target: TARGET, storageOrigin, feedOrigin, compatibilityOrigin })
   const uploaded = []
@@ -250,7 +257,7 @@ async function publish({ candidate, feedOrigin, selectedChannel, expectedPreviou
         + `Re-run the mirror for the affected target layout with 'desktop-release.mjs mirror-feed' (see usage) or repeat publish with --no-compat-mirror.${permissionHint}`)
     }
   }
-  const report = { ...evidence, previous: previous?.version, release: candidate.release, storage: 'ks3', uploaded, compatMirrors }
+  const report = { ...evidence, previous: previous?.version, previousBlockmap, release: candidate.release, storage: 'ks3', uploaded, compatMirrors }
   await writeFile(join(output, 'publication.json'), JSON.stringify(report, null, 2) + '\n', { mode: 0o600 })
   return report
 }

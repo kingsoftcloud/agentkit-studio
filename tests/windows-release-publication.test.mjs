@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import YAML from 'yaml';
 import { publishWindowsCandidate } from '../scripts/publish-windows-candidate.mjs';
 
@@ -84,6 +85,21 @@ test('development publication isolates the installer, receipt and feeds from sta
   assert.deepEqual(f.uploads.filter(key => key.endsWith('.yml')), ['studio/feeds/win-x64/develop.yml', 'dsh-desk/feeds/win-x64/develop.yml']);
   assert.ok(f.uploads.includes(`studio/${f.options.version}/develop/AgentKit-Studio-win-x64.exe`));
   assert.ok(f.uploads.includes('studio/feeds/win-x64/develop-win-x64-release.json'));
+});
+
+test('the first Windows development update after a stable mirror can find its previous blockmap', async t => {
+  const f = await fixture(t, 'develop'), previous = '0.2.2-rc.1.20261019.4';
+  const feed = 'studio/feeds/win-x64/develop.yml', name = 'AgentKit-Studio-win-x64.exe';
+  const url = `${f.options.origin}/studio/${previous}/${name}`;
+  const map = gzipSync(JSON.stringify({ version: '2', files: [{ offset: 0, sizes: [42], checksums: ['abc'] }] }));
+  f.objects.set(feed, Buffer.from(YAML.stringify({ version: previous, files: [{ url, size: 42 }] })));
+  f.objects.set(`studio/${previous}/${name}.blockmap`, map);
+  await publishWindowsCandidate({ ...f.options, previous });
+  const next = YAML.parse(f.objects.get(feed).toString());
+  const oldKey = new URL(next.files[0].url.replace(next.version, previous)).pathname.slice(1) + '.blockmap';
+  assert.deepEqual(f.objects.get(oldKey), map);
+  assert.ok(f.uploads.indexOf(oldKey) < f.uploads.indexOf(feed));
+  assert.deepEqual(f.uploads.filter(key => key.includes(previous)), [oldKey]);
 });
 
 test('stable publication advances an older development feed without replacing an equal development build', async t => {

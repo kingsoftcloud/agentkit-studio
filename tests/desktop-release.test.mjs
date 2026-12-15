@@ -7,9 +7,32 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
+import { gzipSync } from 'node:zlib'
+import { seedPreviousBlockmap } from '../scripts/desktop-previous-blockmap.mjs'
 
 const run = promisify(execFile)
 const root = new URL('..', import.meta.url).pathname
+
+test('macOS preserves a separate development map and never copies incorrect or external blockmaps', async t => {
+  const output = await mkdtemp(join(tmpdir(), 'previous-map-'))
+  t.after(() => rm(output, { recursive: true, force: true }))
+  const origin = 'https://storage.example.org', version = '1.2.3', name = 'AgentKit-Studio-mac-arm64.zip'
+  const url = `${origin}/studio/${version}/${name}`
+  const key = `studio/${version}/develop/${name}.blockmap`
+  const source = `studio/${version}/${name}.blockmap`
+  const bytes = gzipSync(JSON.stringify({ version: '2', files: [{ offset: 0, sizes: [20, 10], checksums: ['a', 'b'] }] }))
+  const objects = new Map([[source, bytes]])
+  const options = { origin, version, output, file: { url, size: 30 }, blockmap: `studio/1.2.4/develop/${name}.blockmap`,
+    read: async k => objects.get(k), send: async (k, path) => objects.set(k, await readFile(path)) }
+  await seedPreviousBlockmap({ ...options, file: { url: 'https://other.example.org/' + name, size: 30 }, read: assert.fail })
+  await seedPreviousBlockmap({ ...options, file: { url, size: 31 }, send: assert.fail })
+  await seedPreviousBlockmap(options)
+  assert.deepEqual(objects.get(key), bytes)
+  objects.set(key, Buffer.from('standalone development build'))
+  await seedPreviousBlockmap({ ...options, send: assert.fail })
+  objects.delete(key)
+  await assert.rejects(seedPreviousBlockmap({ ...options, send: async k => objects.set(k, Buffer.from('truncated')) }), /verification failed/)
+})
 
 test('desktop feed verifier checks public bytes and HTTP ranges', async t => {
   const version = '0.2.0-rc.2.20261012.1'

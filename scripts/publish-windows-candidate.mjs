@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { studioWindowsPublication } from '../src/desktop-release-metadata.mjs';
+import { seedPreviousBlockmap } from './desktop-previous-blockmap.mjs';
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs';
 import { assertChannelSupportsVersion, assertStudioReleaseChannel, DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
 import { compatMirrorEvidence, compatMirrorIsCurrent, compatMirrorStatus, compatMirrorPlan } from '../src/desktop-release-feed.mjs';
@@ -46,6 +47,7 @@ export async function publishWindowsCandidate({ candidate, proof, origin, source
   if (!mapDigest.size) throw Error('Blockmap is empty');
   const request = (key, init = {}) => fetchImpl(new URL(key, origin), { redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(900000), ...init });
   const before = await request(plan.feedKey);
+  let previousFile;
   if (before.status === 404) {
     await before.body?.cancel();
     if (previous !== 'absent') throw Error('Previous feed is missing');
@@ -54,6 +56,7 @@ export async function publishWindowsCandidate({ candidate, proof, origin, source
     const current = YAML.parse(await before.text());
     const identical = current.version === version && current.files?.[0]?.sha512 === actual.hash && current.files?.[0]?.url === plan.metadata.files[0].url;
     if (!identical && (previous === 'absent' || current.version !== previous)) throw Error('Previous feed changed');
+    if (!identical && channel === 'develop') previousFile = current.files?.[0];
   }
   const credentials = resolveKs3OriginCredentials(environment, origin);
   const send = (objectKey, path, contentType) => upload({ ...credentials, origin, objectKey, path, contentType });
@@ -72,6 +75,8 @@ export async function publishWindowsCandidate({ candidate, proof, origin, source
   const release = { version, sourceCommit: source, installerSha256: sha256, installerSha512: actual.hash,
     installerBytes: actual.size, signed: true, timestamped: true, installedUiVerified: true };
   const releasePath = join(output, 'win-x64-release.json'), feedPath = join(output, `${channel}.yml`);
+  const previousBlockmap = previousFile ? await seedPreviousBlockmap({ origin, version: previous, file: previousFile,
+    blockmap: plan.assets.blockmap, output, read: key => readCompatFeed(request, key), send }) : undefined;
   await writeFile(releasePath, JSON.stringify(release, null, 2));
   await writeFile(feedPath, YAML.stringify(plan.metadata));
   await send(plan.releaseKey, releasePath, 'application/json');
@@ -99,7 +104,7 @@ export async function publishWindowsCandidate({ candidate, proof, origin, source
     }
     compatMirrors.push(compatMirrorEvidence({ mirror, feedUrl, bytes: status === 'retained' ? current : feedBytes, status, uploaded }));
   }
-  const result = { ...release, feedUrl: new URL(plan.feedKey, origin).href, rangeVerified: true, bridgeVerified: true, compatMirrors };
+  const result = { ...release, feedUrl: new URL(plan.feedKey, origin).href, rangeVerified: true, bridgeVerified: true, compatMirrors, previousBlockmap };
   await writeFile(join(output, 'publication.json'), JSON.stringify(result, null, 2));
   return result;
 }
