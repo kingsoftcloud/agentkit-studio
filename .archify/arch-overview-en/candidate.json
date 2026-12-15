@@ -27,7 +27,7 @@
       "id": "p-agents",
       "type": "frontend",
       "label": "Agents",
-      "sublabel": "my agents and templates",
+      "sublabel": "My agents / Gallery",
       "pos": [
         352,
         40
@@ -41,7 +41,7 @@
       "id": "p-resources",
       "type": "frontend",
       "label": "Resources",
-      "sublabel": "models, tools, runtimes",
+      "sublabel": "My resources / Discover",
       "pos": [
         664,
         40
@@ -69,7 +69,7 @@
       "id": "control",
       "type": "backend",
       "label": "Studio control plane",
-      "sublabel": "134 operations by domain",
+      "sublabel": "Route operations by domain",
       "pos": [
         40,
         200

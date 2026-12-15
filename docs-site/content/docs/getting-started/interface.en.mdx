@@ -1,37 +1,19 @@
 ---
 title: Interface tour
-description: What the four panels, seven secondary tabs, two settings sections and the plugin page each do — plus why Studio has no URL you can bookmark.
+description: Find your agents, templates, resources and local schedules in Studio.
 ---
 
-Studio has exactly two navigation layers: **left-hand panels** and **secondary tabs inside a panel**. There is no third layer, and no routing to learn.
+Studio adds **Overview**, **Agents** and **Resources** to the DSH sidebar. Start in **Resources → My resources** to manage existing items, or switch to **Discover** for templates.
 
-<Callout type="info" title="Remember one thing">
-Studio is a product plugin inside the DSH host, and all interface state lives in memory. **There is no URL like `/agents/123`** — refreshing the browser returns you to the default panel.
-See [why there is no URL](#why-there-is-no-url).
-</Callout>
+## Sidebar panels
 
-## Global chrome
+| Panel | What you can do |
+| --- | --- |
+| **Overview** | Create an agent, check model and cloud credentials, or open Operations. |
+| **Agents** | Manage local and cloud agents or browse the agent gallery. |
+| **Resources** | Manage the five resource types or discover templates. |
 
-Every panel shares the same chrome at the top (`src/client/components/shell.mjs:46-49`):
-
-| Element | Position | Notes |
-| --- | --- | --- |
-| Panel title | Top left | The active panel's `label` from `PANELS` |
-| Host status pill | Top right | Three states: **Host connected** / **Reading Host** / **Host pending** |
-| Page actions | Top right | The panel's own primary action |
-
-The status pill calls `health()` first and falls back to `bootstrap()`. It only shows "connected" when `health` succeeds **and** `workspaceReady !== false` (`shell.mjs:11-29`).
-
-## The four panels
-
-Panels are defined in `src/client/theme.mjs:19-24`; their order is the left navigation order:
-
-| Panel | Internal id | One-liner | Glyph |
-| --- | --- | --- | --- |
-| **Overview** | `overview` | Workspace status | ⌂ |
-| **Agents** | `agents` | My agents and Agent gallery | ✦ |
-| **Resources** | `resource-hub` | My resources and Discover | ◈ |
-| **Operations** | `operations` | Builds, deployments and observability | ↗ |
+The **Host connected** indicator in Resources refers to the local service. Use **Cloud credentials** to connect your AgentKit Cloud account.
 
 ### Overview
 
@@ -90,19 +72,22 @@ Choose the resources an agent can use when creating or editing the agent.
 
 ### Operations
 
-Five secondary tabs (`src/client/pages/operations.mjs:23`):
+Open **Overview → Workspace status → Operations**. The four tabs cover builds, deployments, evaluation, observability and channels.
 
 | Tab | What you see | Secondary view |
 | --- | --- | --- |
 | **Builds & deployments** | Build artifacts, deployment records, environments, logs | Filter: current Agent / all |
-| **Automation** | Scheduled and triggered runs | State: pending / running / needs attention / paused; scope: local / cloud deployment |
 | **Evaluation** | Evaluation runs and pass rates | Detail: cases / assertions |
 | **Observability** | Trace list and span detail | Detail: attributes / events / resource / trajectory / raw OTLP |
 | **Channels** | Remote channel bindings and approvals | Approvals: requester / channel / conversation / status |
 
+### Schedules
+
+Use **Scheduled tasks** in the DSH sidebar to set up a new schedule. To edit an existing Studio plan, open **Overview → Local schedules → Manage local schedules** in the matching Studio host.
+
 ## Settings
 
-| Settings page | Purpose |
+| Section | What you can do |
 | --- | --- |
 | **Models** | Edit the Kingsoft Cloud model service and save your model API key. Studio reads the available chat models and capabilities from the gateway. Use **Custom settings → Fetch available models** to choose, remove, or reorder models. Other providers can be added here. |
 | **Cloud credentials** | Save the cloud account keys and select the deployment region and control-plane address. |
@@ -119,7 +104,7 @@ The **DSH plugin page** is the in-product plugin market (`src/client/pages/dsh-p
 
 ## Why there is no URL
 
-`page` is React state. Switching panels calls `onNavigate('studio-operations')` with a string (`src/client/pages/overview.mjs` and `src/client/operations-focus.mjs:14`), not `history.pushState`.
+DSH switches panels inside the current window. A link to the window cannot reopen a specific panel or deployment.
 
 | What you want | Reality |
 | --- | --- |

@@ -12,11 +12,11 @@ This chapter takes each one in turn and states the hard constraints between them
 
 <Diagram src="/assets/agentkit-studio-overview.en.png" alt="AgentKit Studio five-layer architecture: browser UI, Studio control plane, Host service domains, runtime adapters and external kernels, with the /agentkit RPC and HTTP prefix channels" />
 
-*How to read this: the browser only sends operation ids and holds no state; the Host service domains are the only persistence boundary; everything below the runtime adapters is an external kernel. Of the two physical channels, only `/agentkit` RPC goes through the 134-operation dispatcher — model proxying and conversation streaming use HTTP prefix routes instead.*
+Studio routes control operations through `/agentkit` RPC. Model proxy requests and conversation streams use HTTP routes. See the [operation reference](../reference/operations.mdx) for the current list.
 
 ## Why a concepts chapter exists
 
-The four panels each expose one slice of the product model, yet the same vocabulary appears together on the same screen:
+The same screen can show several stages of an agent’s lifecycle. Use this table to tell them apart.
 
 | What the UI shows | The concept behind it | Most often mistaken for |
 | --- | --- | --- |
@@ -28,13 +28,13 @@ The four panels each expose one slice of the product model, yet the same vocabul
 
 Treating a revision as an overwritable draft, or a build as a pipeline artifact, leads to the same wrong conclusion: that editing configuration changes a session already in flight. It does not. Not because the product lacks hot reload, but because these four entities freeze at different layers — see [Agent · Revision · Build · Run](./agent-revision-build.mdx).
 
-The four panels and their secondary tabs are organised like this:
+Start with the three Studio entries in the sidebar.
 
-<Diagram src="/assets/agentkit-workbench-map.en.png" alt="Workbench map: the browser UI splits into Overview, Agents, Resources and Operations, with each panel's second-level tabs and their responsibility" />
+<Diagram src="/assets/agentkit-workbench-map.en.png" alt="Studio sidebar map showing Overview, Agents, and Resources with five management tabs and Discover" />
 
-*How to read it: the four panels are peers, not a hierarchy. What decides where a run executes is the agent's runtime type, not the panel.*
-
-The five tabs under Operations are not five sections of one page — they are five independent surfaces: builds and deployments own artifacts, automation owns schedules, evaluation owns pass rates, observability owns traces, and Channels owns remote channels. They share no selection state, so switching tabs never changes which Agent you are looking at.
+- Open **Resources → My resources** to manage models, MCP, skills, knowledge bases and memory. Use **Discover** to find templates.
+- Open **Agents → Agent gallery → Mine** for personal experts and teams.
+- Open **Overview → Workspace status → Operations** to build, deploy, evaluate, inspect traces or manage channels. The agent’s runtime type determines where it runs.
 
 ## What each of the six entities owns
 
@@ -122,7 +122,7 @@ Bindings live on the revision, so **changing resources means changing the revisi
 | What you need | Which page |
 | --- | --- |
 | The full enumeration of the five identifiers and the capability matrix | [Runtime and entity contract](../reference/runtime-contract.mdx) |
-| The 134 control-protocol operations | [Operations](../reference/operations.mdx) |
+| Control-protocol operations | [Operations](../reference/operations.mdx) |
 | Error codes against user actions | [Errors](../reference/errors.mdx) |
 | The 16 session events | [Session events](../reference/session-events.mdx) |
 | The 19 deployment states | [Deployment states](../reference/deployment-states.mdx) |
