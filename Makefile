@@ -109,6 +109,7 @@ public-gate:
 	$(MAKE) patch-format-check
 	$(MAKE) pack
 	node scripts/check-package.mjs "$(PLUGIN_TARBALL)"
+	node scripts/verify-native-mcp-package.mjs "$(PLUGIN_TARBALL)"
 	git diff --check
 
 ref-parity:
