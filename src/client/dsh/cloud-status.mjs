@@ -1,5 +1,5 @@
-import { locationIcon, sessionLocation } from './session-location.mjs';
-import { agentFromSessionPreset, cloudAgentIdFromSessionPreset } from '../state/conversation-agent.mjs';
+import { locationIcon } from './session-location.mjs';
+import { agentFromSessionPreset, cloudAgentIdFromSessionPreset, isLocalSessionPreset } from '../state/conversation-agent.mjs';
 import { cloudTaskState, createAnswerDrafts, createCloudTask } from './cloud-task.mjs';
 import { BRAND } from '../theme.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
@@ -20,6 +20,7 @@ export function createCloudSessionStatus({
   function CloudSessionStatus({ sessionId, useSessions, composerBlocks }) {
     const session = useSessions(state => state?.byId?.[sessionId]);
     const presetId = session?.projectionValues?.agentPreset;
+    const local = isLocalSessionPreset(presetId);
     const cloudAgentId = cloudAgentIdFromSessionPreset(presetId);
     const [connection, setConnection] = useState(0);
     const key = JSON.stringify([sessionId, presetId, connection]);
@@ -114,7 +115,7 @@ export function createCloudSessionStatus({
       acknowledged: acknowledged === task.traceId, acknowledge: () => { setAcknowledged(task.traceId); setOpen(false); } }) : null;
     useEffect(() => {
       let active = true; setAgent(null); setReceipt(null); setError(''); setOpen(false);
-      if (!presetId?.startsWith('agentkit-studio-agent-') || presetId.startsWith('agentkit-studio-agent-ar-local-')) return;
+      if (local || !presetId?.startsWith('agentkit-studio-agent-') || presetId.startsWith('agentkit-studio-agent-ar-local-')) return;
       (async () => {
         const first = await hostRemote.agents({ source: 'cloud', pageSize: 100 });
         const items = [...(first.items || [])];
@@ -156,14 +157,15 @@ export function createCloudSessionStatus({
       const timer = setInterval(() => { if (!document?.hidden) void load(); }, 5000);
       return () => { controller.abort(); clearInterval(timer); };
     }, [showReceipt, agent, sessionId]);
-    if (sessionLocation(presetId) === 'local') {
+    if (local) {
       return h('span', { className: 'ak-session-location-action', title: '当前会话绑定本地智能体' }, locationIcon(h, 'local', 17));
     }
     const managedRuntime = agent?.source === 'agentengine-managed-runtime' || agent?.managedRuntime === true;
     // Keep the historical source-omitted shape compatible with older local
     // deployment records, while admitting the explicit ManagedRuntime row.
     if (!admitted || !agent || (!managedRuntime && agent.source && agent.source !== 'studio-deployment') || !agent.deployment) {
-      return h(Fragment, null, stateChip, open && (readinessError || taskView || check?.pending)
+      const bound = cloudAgentId ? h('span', { className: 'ak-session-location-action', title: '当前会话绑定云端智能体' }, locationIcon(h, 'cloud', 17)) : null;
+      return h(Fragment, null, stateChip || bound, open && (readinessError || taskView || check?.pending)
         ? showDialog({ title: readinessError ? '云端对话不可用' : '云端任务', onClose: () => setOpen(false) },
           readinessError || taskView || '正在核对任务…')
         : null);

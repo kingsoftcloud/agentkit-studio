@@ -2,7 +2,7 @@ const STORAGE_KEY = 'agentkit-studio:conversation-agent';
 export { cloudAgentIdFromSessionPreset } from '../../cloud-chat-contract.mjs';
 
 export function isLocalSessionPreset(presetId) {
-  return /^agentkit-studio-agent-ar-local-[a-f0-9]{16}-r[1-9]\d*(?:-|_|$)/.test(presetId);
+  return /^agentkit-studio-agent-(?:ar-local-[a-f0-9]{16}|team-role-[a-f0-9]{24})-r[1-9]\d*(?:-|_|$)/.test(presetId);
 }
 
 /** Match durable preset identity; display storage never overrides execution. */

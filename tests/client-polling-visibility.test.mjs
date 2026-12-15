@@ -643,13 +643,25 @@ test('local session header follows the bound preset without probing cloud resour
   });
   const useSessions = selector => selector({ byId: { session: { projectionValues: { agentPreset } } } });
   const props = { sessionId: 'session', useSessions };
-  for (const preset of ['agentkit-studio-agent-ar-local-0123456789abcdef-r2', 'agentkit-studio-agent-ar-local-0123456789abcdef-r2-build_123', 'default']) {
+  for (const preset of ['agentkit-studio-agent-ar-local-0123456789abcdef-r2', 'agentkit-studio-agent-ar-local-0123456789abcdef-r2-build_123', 'agentkit-studio-agent-team-role-0123456789abcdef01234567-r1', 'default']) {
     agentPreset = preset;
     await runtime.settle(Component, props);
     const label = walk(runtime.tree()).find(node => node.type === 'svg' && node.props['aria-label'] === '本地智能体');
     assert.equal(Boolean(label), preset !== 'default');
   }
   assert.equal(reads, 0);
+});
+
+test('a missing cloud catalog row preserves the binding icon without offering an empty receipt dialog', async () => {
+  const runtime = createHookRuntime();
+  const Component = createCloudSessionStatus({
+    ui: { React: runtime.React, buttonStyle: () => ({}) }, document: {},
+    hostRemote: { agents: async () => ({ items: [] }) },
+  });
+  const useSessions = select => select({ byId: { cloud: { projectionValues: { agentPreset: 'agentkit-studio-agent-ar-123-r1' } } } });
+  await runtime.settle(Component, { sessionId: 'cloud', useSessions });
+  assert.ok(walk(runtime.tree()).some(node => node.props['aria-label'] === '云端智能体'));
+  assert.equal(walk(runtime.tree()).some(node => node.type === 'button'), false);
 });
 
 test('cloud execution receipt polling skips hidden documents but keeps the first load immediate', async () => {

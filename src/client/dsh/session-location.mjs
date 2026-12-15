@@ -3,7 +3,7 @@ import { cloudAgentIdFromSessionPreset, isLocalSessionPreset } from '../state/co
 // A cloud model or a remembered picker choice does not determine where the
 // Agent runs. Read the binding stored with this specific session.
 export function sessionLocation(presetId) {
-  if (isLocalSessionPreset(presetId) || /^agentkit-studio-agent-team-role-[a-f0-9]{24}-r[1-9]\d*(?:-|$)/.test(presetId)) return 'local';
+  if (isLocalSessionPreset(presetId)) return 'local';
   return cloudAgentIdFromSessionPreset(presetId) ? 'cloud' : null;
 }
 
