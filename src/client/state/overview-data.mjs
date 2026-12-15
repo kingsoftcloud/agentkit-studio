@@ -12,7 +12,7 @@ export async function readOverview(remote, signal, update) {
     const list = preferCached => remote.agentWorkbenchList({ ...recentQuery, preferCached }, signal);
     const show = (result, items) => commit({
       agentItems: items, agents: result?.total ?? items.length, catalogStatus: 'ready',
-      warning: (result?.warnings || []).map(item => item.message).filter(Boolean).join(' '),
+      issues: (result?.warnings || []).map(item => item.code || 'CATALOG_UNAVAILABLE'),
     });
     try {
       if (!remote.agentWorkbenchList) {
@@ -27,7 +27,7 @@ export async function readOverview(remote, signal, update) {
         show(result, result.items.map(row => row.agent));
       }
     } catch (error) {
-      commit({ catalogStatus: 'error', warning: error?.message || 'Agent 列表暂不可读取' });
+      commit({ catalogStatus: 'error', issues: [error?.code || 'CATALOG_UNAVAILABLE'] });
     }
   }
   await Promise.all([

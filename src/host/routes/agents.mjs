@@ -1,5 +1,6 @@
 /** agents operations; authentication and lifetime belong to the dispatcher. */
 import { STUDIO_DEFAULT_AUTHORING_RUNTIME } from '../../authoring-defaults.mjs';
+import { releaseAgentPresets } from '../../agent-preset-admission.mjs';
 import { clampExecutionMode, readExecutionMode } from '../../execution-policy.mjs';
 import { createCloudSessionRoutes } from '../../cloud-session-operations.mjs';
 import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from '../../ksxc-auth-env.mjs';
@@ -59,9 +60,11 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                 const record = await store.get(String(payload?.agentId || ''));
                 if (!record)
                     return { ok: false, error: { code: 'AGENT_NOT_FOUND', message: '本地 Agent 不存在', details: {} } };
-                await store.remove(String(payload.agentId));
+                const removed = await store.remove(String(payload.agentId));
                 workbench.invalidate();
                 ksxcAuthDrafts?.delete(record.metadata.id);
+                await releaseAgentPresets(getAdmission, record.metadata.id,
+                    { local: true, revision: removed?.revision ?? record.metadata.revision });
                 return { ok: true, value: { agentId: String(payload.agentId), deleted: true } };
             }
             catch (error) {
@@ -162,6 +165,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                     return { ok: false, error: { code: 'MANAGED_RUNTIME_DELETE_UNCONFIRMED', message: '云端未确认删除托管 Runtime，请刷新云端列表核对', details: { agentId } } };
                 }
                 workbench.invalidate();
+                await releaseAgentPresets(getAdmission, agentId, { local: false });
                 return { ok: true, value: { agentId, deleted: true, result: payload } };
             }
             catch (error) {

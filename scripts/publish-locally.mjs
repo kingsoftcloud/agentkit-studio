@@ -8,7 +8,7 @@
  *     --expected-previous-version 0.2.2-rc.1
  *   node scripts/publish-locally.mjs win --run <run-id> --studio-ref <sha> \
  *     --version 0.2.2-rc.1.20261021.2 --expected-previous-version 0.2.2-rc.1
- *   node scripts/publish-locally.mjs alias --channel nightly
+ *   node scripts/publish-locally.mjs alias --channel stable
  *
  * The command only reuses artifacts that already carry CI signing evidence: it
  * downloads the signed candidate, verifies SHA-256 sums, publishes the feed and
@@ -26,7 +26,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import YAML from 'yaml';
 import product from '../src/product.json' with { type: 'json' };
-import { isReleaseChannel, RELEASE_CHANNELS } from '../src/desktop-release-channels.mjs';
+import { assertStudioReleaseChannel } from '../src/desktop-release-channels.mjs';
 
 const execute = promisify(execFile);
 const root = resolve(import.meta.dirname, '..');
@@ -48,8 +48,7 @@ const { values, positionals } = parseArgs({
 });
 const [command] = positionals;
 if (!['mac', 'win', 'alias'].includes(command)) throw new Error('usage: publish-locally.mjs <mac|win|alias> [options]');
-if (!isReleaseChannel(values.channel)) throw new Error(`--channel must be one of ${RELEASE_CHANNELS.join(', ')}`);
-const channel = values.channel;
+const channel = assertStudioReleaseChannel(values.channel, '--channel');
 
 // The candidate download and the original Windows build logs are read with the
 // GitHub CLI token; fall back to the logged-in CLI so an operator only needs
@@ -121,7 +120,7 @@ async function publishMac() {
   if (values['expected-previous-version']) args.push('--expected-previous-version', values['expected-previous-version']);
   console.log(`publishing mac feed ${record.version}`);
   console.log(await runNode(args));
-  console.log(await runNode(['scripts/publish-download-alias.mjs', '--origin', updateOrigin, '--channel', channel]));
+  if (channel === 'stable') await publishAlias();
 }
 
 async function publishWin() {
@@ -143,13 +142,14 @@ async function publishWin() {
     console.log(await runNode(['scripts/publish-windows-candidate.mjs', '--candidate', releases[0], '--proof', proofs[0],
       '--source', values['studio-ref'], '--version', values.version, '--previous', values['expected-previous-version'],
       '--origin', updateOrigin, '--channel', channel]));
-    console.log(await runNode(['scripts/publish-download-alias.mjs', '--origin', updateOrigin, '--channel', channel]));
+    if (channel === 'stable') await publishAlias();
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
 }
 
 async function publishAlias() {
+  if (channel !== 'stable') throw new Error('The public download alias only accepts the stable channel');
   if (values['dry-run']) { console.log(JSON.stringify({ stage: 'dry-run', platform: 'alias', channel, updateOrigin }, null, 2)); return; }
   console.log(await runNode(['scripts/publish-download-alias.mjs', '--origin', updateOrigin, '--channel', channel]));
 }

@@ -18,7 +18,7 @@ const templates = [
 ];
 
 export function createAutomationPage({
-  ui: { React: { useEffect, useState, createElement: h, useRef, Fragment }, EmptyState, OperationalPageHeading, OperationalPager, ResourceDialog, ScheduleDeliveryPicker, ScheduleDeliveryResult, StudioPageTabs, buttonStyle, inputStyle, BRAND = DEFAULT_BRAND },
+  ui: { React: { useEffect, useState, createElement: h, useRef, Fragment }, EmptyState, OperationalPageHeading, OperationalPager, ResourceDialog, StudioPageTabs, buttonStyle, inputStyle, BRAND = DEFAULT_BRAND },
   hostRemote, actions, window = globalThis.window, document = globalThis.document
 }) {
   const Pill = createStatusText(h);
@@ -39,7 +39,7 @@ export function createAutomationPage({
     return result.key === key ? result : { key, status: key ? 'loading' : 'idle', items: [], error: '' };
   }
 
-  function AutomationPage({ scheduleRemote, embedded = false, agent, legacyLocalOnly = false }) {
+  function AutomationPage({ scheduleRemote, embedded = false, agent, onBack, legacyLocalOnly = false }) {
     const [selectedScope, setScope] = useState('local');
     const scope = embedded ? 'cloud' : legacyLocalOnly ? 'local' : selectedScope;
     const cloudScope = scope === 'cloud' ? scope : undefined;
@@ -77,7 +77,7 @@ export function createAutomationPage({
     const [historyStatus, setHistoryStatus] = useState('idle');
     const [historyFailures, setHistoryFailures] = useState(0);
     const [taskPage, setTaskPage] = useState(0);
-    const [form, setForm] = useState({ deliveryMode: 'record', deliveryTarget: null, agentId: '', displayName: '', prompt: '', kind: 'interval', everySeconds: '3600', expression: '0 9 * * 1-5', at: '' });
+    const [form, setForm] = useState({ agentId: '', displayName: '', prompt: '', kind: 'interval', everySeconds: '3600', expression: '0 9 * * 1-5', at: '' });
     const taskPageSize = 12;
     const historyView = useAutomationOccurrences(read.scope === requestScope && tasks.find(task => task.taskId === historyTask), tasks, cloudScope);
     const detailView = useAutomationOccurrences(read.scope === requestScope && detailTask, tasks, cloudScope);
@@ -161,7 +161,7 @@ export function createAutomationPage({
       setTasks([]); setNativeTasks([]); setAgents([]); setEditorOpen(false); setEditingTask(null); setDetailTask(null); setHistoryTask('');
       setHistoryRows([]); setHistoryStatus('idle'); setHistoryFailures(0); setOccurrenceErrors({}); setLatestOccurrences({}); setAgentFilter('');
       setAvailability(null); setMessage(''); setSaving(false); setBusyTask('');
-      setForm(previous => ({ ...previous, agentId: '', ...(embedded ? { displayName: '', prompt: '', deliveryMode: 'record', deliveryTarget: null } : {}) }));
+      setForm(previous => ({ ...previous, agentId: '', ...(embedded ? { displayName: '', prompt: '' } : {}) }));
       void load();
       return () => { requestScope.active = false; loadVersion.current++; };
     }, [requestScope]);
@@ -205,24 +205,18 @@ export function createAutomationPage({
         if (!form.at || !Number.isFinite(at.getTime()) || at.getTime() <= Date.now()) { setError('请选择未来的执行时间。'); return; }
         schedule.at = at.toISOString();
       }
-      if (scope === 'cloud' && form.deliveryMode === 'channel' && !form.deliveryTarget) { setError('请选择收件会话。'); return; }
       setSaving(true); setError(''); setMessage('');
       try {
         const payload = { displayName: form.displayName.trim(), prompt: form.prompt.trim(), schedule, enabled: editingTask ? editingTask.enabled !== false : true, continuity: editingTask?.continuity || 'new_session', ...(editingTask ? { expectedRevision: editingTask.revision } : {}) };
-        if (scope === 'cloud') {
-          const selected = form.deliveryMode === 'channel' ? form.deliveryTarget : null;
-          const before = editingTask?.deliveryTarget;
-          if (!editingTask || selected?.channelConfigId !== before?.channelConfigId || selected?.bindingId !== before?.bindingId) payload.deliveryTarget = selected;
-          if (editingTask) {
-            payload.baseTask = editingTask;
-            delete payload.enabled;
-            // Editing the prompt should keep the current calendar and its anchor.
-            const timing = editingTask.schedule;
-            if (timing?.kind === schedule.kind
-              && (schedule.kind === 'interval' ? (timing.everySeconds ?? timing.every_seconds) === schedule.everySeconds
-                : schedule.kind === 'cron' ? timing.expression === schedule.expression
-                  : new Date(timing.at).getTime() === new Date(schedule.at).getTime())) delete payload.schedule;
-          }
+        if (scope === 'cloud' && editingTask) {
+          payload.baseTask = editingTask;
+          delete payload.enabled;
+          // Editing the prompt should keep the current calendar and its anchor.
+          const timing = editingTask.schedule;
+          if (timing?.kind === schedule.kind
+            && (schedule.kind === 'interval' ? (timing.everySeconds ?? timing.every_seconds) === schedule.everySeconds
+              : schedule.kind === 'cron' ? timing.expression === schedule.expression
+                : new Date(timing.at).getTime() === new Date(schedule.at).getTime())) delete payload.schedule;
         }
         if (editingTask) {
           await hostRemote.updateSchedule(form.agentId, editingTask.taskId, payload, cloudScope);
@@ -246,8 +240,6 @@ export function createAutomationPage({
       const kind = schedule.kind === 'cron' || schedule.kind === 'once' ? schedule.kind : 'interval';
       setEditingTask(task);
       setForm({
-        deliveryMode: task.deliveryTarget ? 'channel' : 'record',
-        deliveryTarget: task.deliveryTarget || null,
         agentId: task?.target?.agentId || '',
         displayName: task?.displayName || '',
         prompt: task?.command?.payload?.content || '',
@@ -326,7 +318,7 @@ export function createAutomationPage({
       const latest = latestOccurrence(task);
       const state = String(latest?.state || latest?.status || '').toLowerCase();
       if (['claimed', 'accepted', 'running', 'admitting'].includes(state)) return 'running';
-      if (['failed', 'unknown'].includes(latest?.deliveryState) || ['failed', 'error', 'cancelled', 'rejected'].includes(state)) return 'attention';
+      if (['failed', 'error', 'cancelled', 'rejected'].includes(state)) return 'attention';
       if (task.enabled === false || completedOnce(task, latest)) return 'paused';
       return 'scheduled';
     };
@@ -358,7 +350,7 @@ export function createAutomationPage({
     const openTemplate = kind => {
       if (legacyLocalOnly || !scopeIsCurrent() || !createAgents.length) return;
       setEditingTask(null);
-      setForm(previous => ({ ...previous, deliveryMode: 'record', deliveryTarget: null,
+      setForm(previous => ({ ...previous,
         ...templates.find(item => item.id === kind)?.fields,
         agentId: createAgents.some(item => agentId(item) === previous.agentId) ? previous.agentId : agentId(createAgents[0]) }));
       setEditorOpen(true); setError(''); setMessage('');
@@ -379,7 +371,8 @@ export function createAutomationPage({
           source.length ? h('details', { className: 'af-note' }, h('summary', null, '执行信息'),
             h('dl', { className: 'ak-workbench-facts' }, source.map(([label, value]) => h('div', { key: label },
               h('dt', null, label), h('dd', { style: { overflowWrap: 'anywhere' } }, value))))) : null,
-          h(ScheduleDeliveryResult, { item })),
+          item.resultText ? h('details', { className: 'af-note' }, h('summary', null, '查看执行结果'),
+            h('div', { style: { color: BRAND.ink, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '260px', overflow: 'auto', padding: '8px 0', lineHeight: 1.6 } }, item.resultText)) : null),
         h('td', null, h(Pill, { tone: succeeded(state) ? 'accent' : ['failed', 'error', 'cancelled', 'rejected'].includes(state) ? 'signal' : 'neutral' }, executionStates[state] || '状态未知')),
         h('td', null, item.completedAt ? new Date(item.completedAt).toLocaleString() : item.startedAt ? new Date(item.startedAt).toLocaleString() : item.scheduledFor ? new Date(item.scheduledFor).toLocaleString() : '—'));
       }))));
@@ -424,7 +417,7 @@ export function createAutomationPage({
     const openEditor = () => {
       if (legacyLocalOnly || status !== 'ready' || !scopeIsCurrent() || !createAgents.length) return;
       setEditingTask(null);
-      setForm(previous => ({ ...previous, deliveryMode: 'record', deliveryTarget: null,
+      setForm(previous => ({ ...previous,
         agentId: createAgents.some(item => agentId(item) === previous.agentId) ? previous.agentId : agentId(createAgents[0]) }));
       setEditorOpen(true); setError(''); setMessage('');
     };
@@ -441,10 +434,14 @@ export function createAutomationPage({
     if (scope === 'cloud' && (status === 'error' || (status === 'ready' && catalogUnavailable))) {
       return h('section', { 'data-cloud-agent-automation': embedded ? embeddedAgentId : undefined }, scopeTabs, h(EmptyState, { ...cloudAutomationIssue(status === 'error' ? 'load' : availability?.readIssue), action: retryButton }));
     }
-    const emptyCloud = cloudAutomationEmpty({ query, history: section === 'history', ready: createAgents.length > 0, schedulerEnabled: availability?.schedulerEnabled });
+    const emptyCloud = cloudAutomationEmpty({ query, history: section === 'history', ready: createAgents.length > 0, schedulerEnabled: availability?.schedulerEnabled, runtime: agent?.spec?.runtime?.type });
     const clearSearch = query.trim() ? actionButton('清除搜索', () => setQuery('')) : null;
     if (embedded && status === 'ready' && !tasks.length && !createAgents.length && !query.trim()) {
-      return h('section', { 'data-cloud-agent-automation': embeddedAgentId }, h(EmptyState, { ...emptyCloud, action: retryButton }));
+      const action = onBack && section === 'tasks' && availability?.schedulerEnabled
+        ? h('div', { className: 'ak-workbench-row', style: { justifyContent: 'center', gap: '8px' } },
+          actionButton('选择其他智能体', onBack), retryButton)
+        : retryButton;
+      return h('section', { 'data-cloud-agent-automation': embeddedAgentId }, h(EmptyState, { ...emptyCloud, action }));
     }
     return h('div', { className: 'studio-operational-surface studio-automation-surface', 'data-cloud-agent-automation': embedded ? embeddedAgentId : undefined },
       embedded ? h('div', { className: 'ak-workbench-row', style: { justifyContent: 'space-between', flexWrap: 'wrap' } },
@@ -457,7 +454,7 @@ export function createAutomationPage({
         editorOpen ? h(ResourceDialog, { title: editingTask ? '编辑自动化' : '新建自动化', detail: embedded ? '为当前云端 Agent 设置触发规则。' : scope === 'cloud' ? '选择已部署的 Agent 和触发规则，由云端调度执行。' : legacyLocalOnly ? '修改当前本地 Agent 任务的触发规则。' : '选择本地 Agent 和触发规则。', manageFocus: embedded, onClose: () => { if (!saving) setEditorOpen(false); } }, h('form', { onSubmit: event => { event.preventDefault(); void save(); }, style: { display: 'grid', gap: '14px' } },
           h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '12px' } },
             embedded ? h('div', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '绑定 Agent', h('p', { style: { color: BRAND.ink, fontSize: '13px' } }, agentName(agent)))
-              : h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '绑定 Agent', h('select', { value: form.agentId, disabled: Boolean(editingTask), onChange: event => setForm(previous => ({ ...previous, agentId: event.target.value, deliveryMode: 'record', deliveryTarget: null })), style: inputStyle() }, (editingTask ? agents : createAgents).map(item => h('option', { key: agentId(item), value: agentId(item) }, `${agentName(item)} · ${agentId(item)}`)))),
+              : h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '绑定 Agent', h('select', { value: form.agentId, disabled: Boolean(editingTask), onChange: event => setForm(previous => ({ ...previous, agentId: event.target.value })), style: inputStyle() }, (editingTask ? agents : createAgents).map(item => h('option', { key: agentId(item), value: agentId(item) }, `${agentName(item)} · ${agentId(item)}`)))),
             h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '任务名称', h('input', { value: form.displayName, onChange: event => setForm(previous => ({ ...previous, displayName: event.target.value })), placeholder: '例如：每日工作摘要', style: inputStyle() }))),
           h('label', { style: { display: 'block', marginTop: '12px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '到期时发送给 Agent 的提示词', h('textarea', { value: form.prompt, onChange: event => setForm(previous => ({ ...previous, prompt: event.target.value })), rows: 3, placeholder: '例如：整理今天工作区中的变更并给出摘要', style: { ...inputStyle(), resize: 'vertical' } })),
           h('div', { style: { display: 'grid', gridTemplateColumns: '180px minmax(0, 1fr)', gap: '12px', marginTop: '12px', alignItems: 'end' } },
@@ -465,7 +462,6 @@ export function createAutomationPage({
             form.kind === 'interval' ? h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '间隔秒数（最少 60）', h('input', { type: 'number', min: 60, value: form.everySeconds, onChange: event => setForm(previous => ({ ...previous, everySeconds: event.target.value })), style: inputStyle() })) : null,
             form.kind === 'cron' ? h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '五段 Cron（Asia/Shanghai）', h('input', { value: form.expression, onChange: event => setForm(previous => ({ ...previous, expression: event.target.value })), style: inputStyle() })) : null,
             form.kind === 'once' ? h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '执行时间', h('input', { type: 'datetime-local', value: form.at, onChange: event => setForm(previous => ({ ...previous, at: event.target.value })), style: inputStyle() })) : null),
-          scope === 'cloud' ? h(ScheduleDeliveryPicker, { agentId: form.agentId, mode: form.deliveryMode, target: form.deliveryTarget, supported: availability?.deliveryReadyAgentIds?.includes(form.agentId), onChange: (deliveryMode, deliveryTarget) => setForm(previous => ({ ...previous, deliveryMode, deliveryTarget })) }) : null,
           error ? h('div', { role: 'alert', style: { color: BRAND.danger, fontSize: '12px' } }, error) : null,
           h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '2px' } }, h('button', { type: 'button', onClick: () => setEditorOpen(false), disabled: saving, style: { ...buttonStyle(), background: BRAND.surface } }, '取消'), h('button', { type: 'submit', disabled: saving || !agents.length, style: { ...buttonStyle(), color: saving || !agents.length ? BRAND.inkMuted : BRAND.primaryText, background: saving || !agents.length ? BRAND.accentSoft : BRAND.primaryFill, borderColor: saving || !agents.length ? BRAND.border : 'transparent' } }, saving ? '保存中…' : editingTask ? '保存修改' : '创建'))),
         ) : null,

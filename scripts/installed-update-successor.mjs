@@ -6,6 +6,22 @@ import { join } from 'node:path';
 
 const run = promisify(execFile);
 
+// Only used on disposable qualification runners. Older installations follow
+// their sealed compatibility feed, which receives the stable releases.
+export async function selectQualificationChannel(channel, updates = window.dshDesktop.updates) {
+  if (channel !== 'stable' && channel !== 'develop') return;
+  if (!updates.channels) {
+    if (channel === 'develop') throw new Error('This baseline cannot switch to the development channel');
+    return;
+  }
+  const before = await updates.channels.get();
+  if (before.channel === channel && !before.error && !before.changing) return;
+  const result = await updates.channels.set(channel);
+  if (result.kind === 'failed' || result.state.channel !== channel || result.state.error || result.state.changing) {
+    throw new Error(`The installed updater could not select ${channel}`);
+  }
+}
+
 /** Verify the actual workspace and, when needed, the separate Studio status view. */
 export function connectedSuccessorUI(observation, retainedSessionTitles = []) {
   const text = observation.axText;

@@ -49,7 +49,7 @@ const cloud = target => ({ metadata: { id: target.cloudAgentId, name: '云端工
   spec: { runtime: { type: 'codex' } }, deployment: { observedVersionId: 'v-observed' } });
 const frozen = { metadata: { id: localId, revision: 2 }, spec: { instructions: { system: '冻结版本文本' } } };
 
-function harness(initialAgent, agentWorkbench, extraProps, extraRemote) {
+function harness(initialAgent, agentWorkbench, extraProps, extraRemote, extraUi) {
   const state = [];
   const effects = [];
   const pendingEffects = [];
@@ -78,7 +78,7 @@ function harness(initialAgent, agentWorkbench, extraProps, extraRemote) {
   const Page = createAgentWorkbenchPage({
     ui: { React: { createElement, useEffect, useMemo: factory => factory(), useRef: value => useState({ current: value })[0], useState }, EmptyState: 'empty', Pill: 'pill', StudioSubnav: 'nav', StudioPageTabs: 'tabs',
       DeliveryPage: 'delivery', ObservabilityPage: 'observability', AutomationPage: 'automation', EvaluationPage: 'evaluation',
-      ChannelsPage: 'channels', ResourceDialog: 'dialog', RUNTIME_LABELS: {}, DEPLOYMENT_LABELS: {} },
+      ResourceDialog: 'dialog', RUNTIME_LABELS: {}, DEPLOYMENT_LABELS: {}, ...extraUi },
     window: {}, hostRemote: { agentWorkbench, ...extraRemote },
     actions: { bindAgent: async args => calls.bound.push(args) },
   });
@@ -128,6 +128,22 @@ test('an available native DSH cloud target opens its own remote session view', a
     deployments: [{ ...targetA, deploymentType: 'ManagedRuntime' }] }), undefined);
 });
 
+test('the local publication tab offers a single publish action that opens draft review', async () => {
+  const ui = harness(local, async () => ({ localAgent: local, deployments: [], cloudStatus: 'not-linked' }),
+    { initialTab: 'delivery' }, { preparePublication() {}, publishAgent() {}, agentPublications: async () => ({ items: [], total: 0 }) });
+  await ui.settle();
+  const nodes = ui.nodes();
+  assert.ok(nodes.some(node => node.props['aria-label'] === '发布阶段'));
+  const publish = nodes.filter(node => node.type === 'button' && node.children.includes('发布至云端'));
+  assert.equal(publish.length, 1);
+  assert.ok(!publish[0].props.disabled);
+  publish[0].props.onClick();
+  await ui.settle();
+  const review = ui.nodes().find(node => node.type?.name === 'PublishConfirm');
+  assert.equal(review.props.agentId, localId);
+  assert.equal(review.props.revision, local.metadata.revision);
+});
+
 test('workbench binds publication of a restored draft to its verified remote ID without a local receipt', async () => {
   const cloudAgent = { ...cloud(targetA), managedRuntime: true };
   const restoreSource = { kind: 'cloud-declaration', cloudAgentId: targetA.cloudAgentId, cloudVersionId: 'v-observed' };
@@ -162,22 +178,31 @@ test('cloud-only managed runtimes offer draft creation on the cloud detail', asy
   }
 });
 
-test('a deleted local draft opens the available cloud view and still offers recovery', async () => {
+test('a missing local draft keeps its recovery view accessible without offering local writes or cloud deletion', async () => {
   const agent = { ...cloud(targetB), managedRuntime: true, metadata: { ...cloud(targetB).metadata, local: false } };
   const ui = harness(local, async () => ({ localAgent: null, cloudAgent: agent, cloudStatus: 'available',
-    deployments: [targetB], selectedDeploymentId: targetB.id }), { onRestored() {} }, {
+    deployments: [targetB], selectedDeploymentId: targetB.id }), { onRestored() {}, onDeleteLocal() {}, onDeleteManaged() {} }, {
     previewCloudDraftRestore: async () => ({}), restoreCloudDraft: async () => ({}),
   });
   await ui.settle();
   const nav = () => ui.nodes().find(node => node.props.ariaLabel === 'Agent 视角');
-  assert.equal(nav().props.value, 'cloud');
-  assert.equal(nav().props.items[0].disabled, true);
+  assert.equal(nav().props.value, 'local');
+  assert.equal(ui.find('tabs'), undefined);
+  assert.ok(ui.text('抱歉，当前工作区没有本地草稿'));
+  assert.ok(ui.text('恢复版本：v-observed（线上）'));
+  for (const label of ['对话', '删除', '编辑', '发布至云端']) assert.ok(ui.button(label).props.disabled, label);
+  assert.equal(ui.text('删除云端 Agent'), false);
   assert.ok(ui.button('从云端恢复'));
   assert.equal(ui.text('未配置'), false);
   assert.equal(ui.text('未开启'), false);
-  ui.changeView('local');
+  ui.changeView('cloud');
   await ui.settle();
   assert.equal(nav().props.value, 'cloud');
+  assert.ok(ui.find('tabs'));
+  ui.changeView('local');
+  await ui.settle();
+  assert.equal(nav().props.value, 'local');
+  assert.ok(ui.button('从云端恢复'));
 });
 
 test('a READY deployment watches platform updates and stops showing stale build details after rollback', async t => {
@@ -269,6 +294,24 @@ test('the workbench follows the first deployment to readiness without manually r
   assert.ok(ui.text('云端已发布'));
 });
 
+test('stock DSH keeps draft editing and direct cloud sessions without offering preset-bound conversations', async () => {
+  const host = { agentPresetsUnavailable: true };
+  const draft = harness(local, async () => ({ localAgent: local, deployments: [], cloudStatus: 'not-linked' }), {}, {}, host);
+  await draft.settle();
+  assert.equal(draft.button('对话'), undefined);
+  draft.button('编辑').props.onClick();
+  assert.deepEqual(draft.calls.edited, [localId]);
+  const managed = { ...cloud(targetA), source: 'agentengine-managed-runtime', managedRuntime: true,
+    spec: { runtime: { type: 'dsh-native' } } };
+  const opened = [];
+  const remote = harness(managed, async () => ({ cloudAgent: managed, cloudStatus: 'available', deployments: [] }),
+    { onOpenCloudSession: agent => opened.push(agent.id) }, {}, host);
+  await remote.settle();
+  assert.equal(remote.button('对话 · 云端 Agent'), undefined);
+  remote.button('云端会话').props.onClick();
+  assert.deepEqual(opened, [targetA.cloudAgentId]);
+});
+
 test('local workbench routes draft editing, chat, deployment and observation through the same Agent', async () => {
   const ui = harness(local, async () => ({ localAgent: local, deployments: [], cloudStatus: 'not-linked' }));
   await ui.settle();
@@ -295,12 +338,10 @@ test('local workbench routes draft editing, chat, deployment and observation thr
     tab: 'observability', agentId: localId, section: 'observe', source: 'local',
   } });
   const runs = () => ui.nodes().find(node => node.props.ariaLabel === '本地运行功能');
-  assert.deepEqual(runs().props.items.map(item => item.label), ['观测', '评测', 'Channels']);
-  for (const [tab, component] of [['evaluation', 'evaluation'], ['channels', 'channels']]) {
-    runs().props.onChange(tab);
-    await ui.settle();
-    assert.equal(ui.find(component).props.agentId, localId);
-  }
+  assert.deepEqual(runs().props.items.map(item => item.label), ['观测', '评测']);
+  runs().props.onChange('evaluation');
+  await ui.settle();
+  assert.equal(ui.find('evaluation').props.agentId, localId);
   ui.changeView('cloud');
   await ui.settle();
   assert.ok(ui.find('tabs').props.items.some(item => item.id === 'automation' && item.label === '自动化'));
@@ -436,11 +477,12 @@ test('a cached definition renders while actions wait for the live workbench read
 test('switching cloud targets suppresses the previous target and focuses the exact revalidated cloud ID', async () => {
   const reads = [];
   let finishSecond;
+  const onBack = () => {};
   const ui = harness({ ...cloud(targetA), deployment: { id: targetA.id } }, (input, signal) => {
     reads.push({ input, signal });
     if (input.deploymentId === targetB.id) return new Promise(resolve => { finishSecond = resolve; });
     return Promise.resolve({ localAgent: local, deployments: [targetA, targetB], selectedDeploymentId: targetA.id, cloudAgent: cloud(targetA), frozenAgent: frozen, cloudStatus: 'available' });
-  });
+  }, { onBack });
   await ui.settle();
   assert.equal(ui.selector('选择云端部署目标').props.value, targetA.id);
   assert.ok(ui.text('冻结版本文本'));
@@ -448,7 +490,7 @@ test('switching cloud targets suppresses the previous target and focuses the exa
   assert.equal(ui.button('编辑草稿'), undefined);
   ui.changeTab('automation');
   await ui.settle();
-  assert.deepEqual(ui.find('automation').props, { key: targetA.cloudAgentId, agent: cloud(targetA), embedded: true });
+  assert.deepEqual(ui.find('automation').props, { key: targetA.cloudAgentId, agent: cloud(targetA), embedded: true, onBack });
 
   ui.selector('选择云端部署目标').props.onChange({ target: { value: targetB.id } });
   await ui.settle();
@@ -463,7 +505,7 @@ test('switching cloud targets suppresses the previous target and focuses the exa
   finishSecond({ localAgent: local, deployments: [targetA, targetB], selectedDeploymentId: targetB.id, cloudAgent: cloud(targetB), cloudStatus: 'available' });
   await ui.settle();
   assert.deepEqual(ui.find('tabs').props.items.map(item => item.label), ['概览', '版本管理', '云端运行', '自动化']);
-  assert.deepEqual(ui.find('automation').props, { key: targetB.cloudAgentId, agent: cloud(targetB), embedded: true });
+  assert.deepEqual(ui.find('automation').props, { key: targetB.cloudAgentId, agent: cloud(targetB), embedded: true, onBack });
   await ui.button('对话 · 云端 Agent').props.onClick();
   assert.deepEqual(ui.calls.bound, [targetB.cloudAgentId]);
   ui.changeTab('cloud-run');

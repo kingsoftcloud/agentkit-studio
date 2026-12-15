@@ -88,6 +88,7 @@ export async function packageDesktop(options) {
     ...product.environment, ...process.env,
     // DSH's release gate must distinguish Studio builds on the same Host pin.
     DSH_CLIENT_COMMIT_HASH: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: new URL('..', import.meta.url), encoding: 'utf8' }).trim(),
+    DSH_DESKTOP_STUDIO_VERSION: studioVersion,
     DSH_DESKTOP_DEFAULT_PLUGIN_INDEX_URL: product.defaultPluginIndexUrl ?? '',
   });
   const manager = packageManagerInvocation(process.platform, environment, options.pnpmScript);

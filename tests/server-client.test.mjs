@@ -168,6 +168,21 @@ test('KOP falls back to the intranet endpoint for inner-only accounts', async ()
   assert.match(urls[1], /^http:\/\/kop\.test\//);
 });
 
+test('ListAgents distinguishes KOP credential failures from missing permissions and service errors', async () => {
+  for (const [status, code, expected] of [
+    [403, 'AccessDenied', 'CLOUD_ACCESS_DENIED'],
+    [401, 'ExpiredToken', 'CLOUD_CREDENTIALS_INVALID'],
+    [500, 'InternalError', 'SERVER_ACTION_FAILED'],
+  ]) {
+    const client = createAgentEngineClient({
+      ...endpointOptions,
+      configuration: configuration({ cloudServerUrl: 'https://aicp.api.ksyun.com', cloudAccessKey: 'AKTEST', cloudSecretKey: 'SKTEST' }),
+      fetchImpl: async () => new Response(JSON.stringify({ Error: { Code: code, Message: 'private gateway detail' } }), { status }),
+    });
+    await assert.rejects(client.listAgents(), { code: expected });
+  }
+});
+
 test('inner-account denial uses the official default KOP fallback without runtime configuration', async () => {
   const urls = [];
   const defaults = createCloudEndpointPolicy();

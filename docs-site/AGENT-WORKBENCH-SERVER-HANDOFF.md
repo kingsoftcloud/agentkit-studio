@@ -2,7 +2,7 @@
 
 ## 云端发布历史
 
-Studio 按《端云协同-平台改造接口设计》接入托管 Agent 的发布记录、版本差异和发布详情。2026 年 12 月 12 日，北京六预发在同一身份下成功读取 `GetAgent` 和 `ListVersions`。下列三个 Action 经网关请求均返回 HTTP 400，Studio 识别为 `SERVER_ACTION_NOT_REGISTERED`。请核对预发网关的 Action、版本、后端路由和授权，按本节步骤验证成功、失败和跨账号场景。
+2026 年 12 月 15 日，Studio 用预发的一条成功发布记录复验了 `ListAgentActivations`、`GetAgentDelivery` 和 `GetAgentLogs`。发布详情返回四个阶段、八个小步骤。按发布时间范围查询和按步骤关键词查询均成功。失败流程使用模拟回包验证。版本差异、回滚和跨账号场景需单独验收。
 
 只有明确提示接口未开放时，Studio 才改为展示已获授权的版本摘要，并标明缺失的历史记录、配置差异或交付阶段。摘要只对比选中版本的可见字段。权限错误和网络异常保留原有报错及重试入口。
 
@@ -10,13 +10,13 @@ Studio 按《端云协同-平台改造接口设计》接入托管 Agent 的发�
 | --- | --- | --- |
 | 云端发布记录 | 「查看云端发布记录」进入所选实例的历史。按 `ListAgentActivations(AgentId, Page, PageSize)` 分页，展示发布 ID、版本、来源、发布人、状态、步骤和时间。搜索及状态、来源筛选作用于本页。 | 验证控制台、Studio、回滚及异步失败事件。跨页搜索和排序需要服务端查询参数。 |
 | 云端版本与差异 | `ListVersions` 展示版本详情、历史规格、构建状态、摘要及发布 ID。选择基准和目标后调用 `GetAgentVersionDiff`，核对返回的版本对，按 `Changes[].Field/Label/Kind/Before/After` 分页展示，敏感值遮盖。 | 明确发布或回滚前真实的 `FromVersionId`，以及首次发布的返回约定。收到当次操作的基准才显示「查看此次发布的版本差异」。`ParentVersionId` 表示版本血缘。 |
-| 云端发布详情 | 从历史事件或带 `ReleaseId` 的版本打开 `GetAgentDelivery(AgentId, ReleaseId)`。展示 `Build`、`Deploy`、`Release` 三阶段、`StartedAt/FinishedAt/DurationMs`、`Steps[]` 的标题、失败步骤、错误码和脱敏摘要。老版本缺少发布 ID 时保留版本详情。 | 请提供真实的失败和回滚样本，明确 `Retryable` 对应的操作和授权，以及历史发布到实例和日志的关联方式。 |
+| 云端发布详情 | 从历史事件或带 `ReleaseId` 的版本打开 `GetAgentDelivery(AgentId, ReleaseId)`。展示顶层发布人、状态、时间和耗时。按返回顺序显示 `Stages[]` 的标题、描述和 `Progress`，展开阶段查看 `SubSteps[]` 的耗时、错误码和脱敏详情。兼容旧 `Build`、`Deploy`、`Release` 回包。老版本缺少发布 ID 时保留版本详情。 | 请提供真实的失败和回滚样本，明确 `Retryable` 对应的操作和授权，以及历史发布到实例和日志的关联方式。 |
 
 本机的 `op_…` 任务由 `deployments/publications` 返回，反映 Studio 提交进度。若要与跨端的发布事件合并，需要提交回执和云端事件都提供同一个持久化标识。已有 `GetAgentUpdateOperation` 可以按 Agent 和操作 ID 查询单次更新。
 
 列表／详情使用 `Source=console|studio` 表示 Agent 创建来源，单次发布使用 `ReleaseSource`。Studio 从 `GetAgent.Deployment.Storage` 和顶层 `Network` 展示当前配置；历史版本的规格、构建状态及摘要取自所选版本。当前运行版本由 `GetAgent.DeploymentState` 回读。有关联历史部署回执时，回滚沿用该回执。对仅在云端留有历史版本的托管 Agent，Studio 按当前账号和区域重读目标版本的 `CanRollback` 与运行版本，核验 `RollbackVersion` 权限，并携带 `ExpectedVersionId` 和同一请求的 `ClientToken` 提交。运行版本与目标一致后显示回滚已生效。
 
-`ListInstances` 按 Agent 返回 `InstanceId`、`InstanceName`、`Version`、`CreatedAt`。`GetAgentLogs` 支持按实例名及毫秒时间窗查询。已关联的智能体详情头部和「云端 Agent → 云端运行 → Pod 日志」都可以进入当前实例日志。展示历史发布日志还需要发布与旧 Pod 的关联、实际启动时间及日志保留期。
+`ListInstances` 按 Agent 返回 `InstanceId`、`InstanceName`、`Version`、`CreatedAt`。`GetAgentLogs` 支持按实例名、毫秒时间窗和 `Keyword` 查询。发布流水线上的「查看日志」按所选 Agent 和发布时间窗查询。失败步骤的「查看日志」还会用 `SubSteps[].Code` 作为 `Keyword`。这属于时间和内容筛选，同一时间的其他发布可能也有匹配行，空结果不能证明步骤没有执行。精确关联旧 Pod 仍需平台提供发布到实例的映射和日志保留期。查看当前实例可打开「云端 Agent → 云端运行 → Pod 日志」。
 
 ### 联调验收
 
@@ -40,7 +40,7 @@ Studio Host 使用当前 AK/SK 对实际部署 Action 签名。首次发布检�
 
 ## 云端自动化联调
 
-「云端 Agent → 自动化」复用现有的云端调度接口和 Agent 级授权。「定时任务」由 DSH 侧栏管理。云端调度已启用且声明 `agentkit.responses/v1` 时，可为该 Agent 创建和执行任务。支持渠道投递的环境还需要声明 `ChannelOutbox/v1`。
+「云端 Agent → 自动化」复用现有的云端调度接口和 Agent 级授权。「定时任务」由 DSH 侧栏管理。云端调度已启用且声明 `agentkit.responses/v1` 时，可为该 Agent 创建和执行任务。
 
 用控制台或 API 创建的受支持托管 Agent，在没有本机部署记录的 Studio 中进入「云端 Agent → 自动化」。同一账号下 `GetAgent` 确认身份后读取任务。成功返回空数组时应显示「暂无自动化任务」，撤销读取权限后应显示权限提示，断网时应能重新加载。预发已观察到 `Availability.Enabled=true` 且未返回 `RuntimeContracts` 的情形，任务可读，新建和模板入口等待调度服务声明支持。
 

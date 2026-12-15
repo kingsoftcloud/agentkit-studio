@@ -6,7 +6,7 @@ const deferred = () => { let resolve; const promise = new Promise(yes => { resol
 const preview = request => ({ ...request, agentName: 'Selected Agent', revision: 1, environment: 'pre-online', region: 'test-region',
   runtime: 'harness', image: { version: 'test' }, resourceCounts: { models: 1, mcps: 0, skills: 0, remote: 0 }, identity: { kind: 'subaccount', userName: 'operator' }, warnings: [] });
 
-function harness(name = 'CloudDeploymentPanel', initialProps = { agentId: 'a', selectedBuild: 'build-a' }, window = { __AGENTKIT_STUDIO__: { controlPlane: 'agentengine-server' } }) {
+function harness(name = 'CloudDeploymentPanel', initialProps = { agentId: 'a', selectedBuild: 'build-a' }, window = { __AGENTKIT_STUDIO__: { controlPlane: 'agentengine-server' } }, extraUi) {
   const slots = [], effects = [];
   let cursor = 0, dirty = true, tree, props = initialProps;
   const useState = initial => {
@@ -29,7 +29,7 @@ function harness(name = 'CloudDeploymentPanel', initialProps = { agentId: 'a', s
     agents: async () => ({ items: [] }), operations: async () => ({ items: [] }), agent: async () => ({ builds: [] }) };
   const names = ['Menu', 'MenuItemButton', 'Pill', 'StudioPageTabs', 'SectionHeading', 'EmptyState'];
   const Component = createDeliveryPages({
-    ui: { React: { createElement: h, useState, useEffect, useRef, Fragment: 'fragment' }, BRAND: {}, RUNTIME_LABELS: {}, buttonStyle: () => ({}), inputStyle: () => ({}), ...Object.fromEntries(names.map(name => [name, name])) },
+    ui: { React: { createElement: h, useState, useEffect, useRef, Fragment: 'fragment' }, BRAND: {}, RUNTIME_LABELS: {}, buttonStyle: () => ({}), inputStyle: () => ({}), ...Object.fromEntries(names.map(name => [name, name])), ...extraUi },
     hostRemote: api, actions: { confirm: async () => true, bindAgent: value => calls.push(['bind', value]) }, window, setInterval: () => 1, clearInterval: () => {},
   })[name];
   const render = () => { cursor = 0; dirty = false; tree = Component(props); for (const effect of effects.splice(0)) effect(); };
@@ -587,6 +587,16 @@ test('fast Agent changes retain the latest target builds even when the earlier r
   b.resolve({ builds: [{ id: 'b-build', revision: 2, status: 'SUCCEEDED' }] }); await ui.settle();
   assert.equal(ui.field('目标 Agent').props.value, 'c');
   assert.equal(ui.field('构建版本').props.value, 'c-build');
+});
+
+test('stock DSH retains build management without offering a preset-bound conversation', async () => {
+  const ui = harness('DeliveryPage', {}, undefined, { agentPresetsUnavailable: true });
+  ui.api.agents = async () => ({ items: [{ metadata: { id: 'a', name: 'Research', revision: 2, local: true } }] });
+  ui.api.agent = async () => ({ builds: [{ id: 'build-a', revision: 2, status: 'SUCCEEDED' }] });
+  await ui.settle();
+  assert.equal(ui.button('在新会话运行'), undefined);
+  assert.equal(ui.button('重新构建').props.disabled, false);
+  assert.ok(ui.menuItem('导出运行包'));
 });
 
 test('subject and current-revision build show compact identity, completed step and outline rebuild', async () => {

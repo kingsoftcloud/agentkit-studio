@@ -226,6 +226,8 @@ jobs:
           version: 11.28.5
           package_json_file: .ci-dsh/package.json
       - run: pnpm install --frozen-lockfile
+      - name: Verify the official client slots against the pinned DSH source
+        run: node docs-site/scripts/dsh-slots.mjs --source .ci-dsh --check
       - name: Restore pnpm store cache
         uses: actions/cache@v4
         with:

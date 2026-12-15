@@ -1,4 +1,44 @@
 export default String.raw`
+/* RC.2 lists all registered presets in Settings. Studio owns the generated
+   revision and build presets and manages their lifecycle on the Agents page. */
+li[data-agent-preset-id^="agentkit-studio-agent-"] { display: none !important; }
+
+.ak-session-location {
+  display: block;
+  flex: none;
+  color: var(--dsw-alias-label-secondary, #707783);
+}
+.ak-session-location[data-studio-location="cloud"] {
+  color: var(--dsw-alias-state-info-primary, light-dark(#3566bd, #91b7ff));
+}
+.ak-session-location-detail, .ak-session-location-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.ak-session-location-detail {
+  align-self: flex-start;
+  color: var(--dsw-alias-hovercard-label-secondary, inherit);
+  font-size: 12px;
+  line-height: 20px;
+}
+.ak-session-location-detail .ak-session-location { color: inherit; }
+.ak-session-location-action {
+  height: 28px;
+  min-width: 28px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--dsw-alias-label-secondary, #707783);
+  font-size: 12px;
+  background-color: transparent;
+}
+button.ak-session-location-action { cursor: pointer; }
+button.ak-session-location-action:is(:hover, :focus-visible) {
+  background-color: var(--dsw-alias-interactive-bg-hover, #0000000a);
+}
+
 /* The welcome group shares a single column inside the current conversation pane. */
 [data-composer-seat]:has(.ak-welcome-mascot) {
   container: studio-welcome / inline-size;
@@ -110,9 +150,25 @@ export default String.raw`
 .studio-agent-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio-agent-trigger svg { flex: none; }
 .studio-agent-trigger:is(:hover, [aria-expanded="true"]) { background: var(--dsw-alias-interactive-bg-hover); }
-.studio-agent-picker { width: 320px; max-width: calc(100vw - 24px); }
-.studio-agent-picker > [role="presentation"] { max-height: min(320px, 48dvh); overflow-y: auto; }
-.studio-agent-picker [role="menuitem"] { min-width: 0; }
+.ak-agent-clear {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.ak-agent-clear:is(:hover, :focus-visible) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.studio-agent-picker[data-menu-popup] { width: min(264px, calc(100vw - 24px)); }
+.ak-agent-choice { display: flex; align-items: center; gap: 8px; }
+.ak-agent-choice > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ak-welcome-agent-notice { max-width: 28ch; color: var(--dsw-alias-state-error-primary); font-size: 12px; overflow-wrap: anywhere; }
 @media (pointer: coarse) {
   [data-composer-seat]:has(.ak-welcome-mascot) {

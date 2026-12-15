@@ -8,7 +8,7 @@ import { tmpdir, homedir } from 'node:os'
 import asar from '@electron/asar'
 import { createHash } from 'node:crypto'
 import { parseArgs } from 'node:util'
-import { observeInstalledSuccessor } from './installed-update-successor.mjs'
+import { observeInstalledSuccessor, selectQualificationChannel } from './installed-update-successor.mjs'
 import { installedStudioFingerprint } from './installed-studio-fingerprint.mjs'
 
 const run = promisify(execFile)
@@ -71,8 +71,9 @@ async function waitForVersion(app, version, timeoutMs) {
 
 // This qualification runs an isolated signed installation. Drive the same
 // updater preload contract exercised by Windows qualification.
-async function driveUpdate(app, page, targetVersion, evidence) {
-  await page.waitForFunction(() => Boolean(window.dshDesktop?.updates), {timeout:90000})
+async function driveUpdate(app, page, targetVersion, evidence, channel) {
+  await page.waitForFunction(() => Boolean(window.dshDesktop?.updates), undefined, {timeout:90000})
+  await page.evaluate(selectQualificationChannel, channel)
   await page.evaluate(() => {
     window.__qualifyUpdateDialogSettled = false
     void window.dshDesktop.updates.open().finally(() => { window.__qualifyUpdateDialogSettled = true })
@@ -188,7 +189,7 @@ async function main() {
       for (const stream of [child.stdout, child.stderr]) {
         stream?.on('data', bytes => { void log.write(bytes).catch(() => {}) })
       }
-      await driveUpdate(app, await app.firstWindow({timeout:120000}), targetVersion, evidenceRoot)
+      await driveUpdate(app, await app.firstWindow({timeout:120000}), targetVersion, evidenceRoot, selectedChannel)
     } else {
       child = spawn(executable, args, { env, stdio: ['ignore', log.fd, log.fd], detached: true })
       console.log(`Real app launched at ${install}; use its visible update controls to download and restart. Evidence: ${evidenceRoot}`)

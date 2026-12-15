@@ -56,7 +56,7 @@ export function createAgentForm({
   const nativeRoleFields = createNativeRoleFields({ React, kit });
   const KsxcCloudAuthForm = createKsxcCloudAuthForm({ React, hostRemote });
   function AgentCreatePage({ initialAgent = null, creationSeed = null, layout, onBack, onCreated, onSavedForDelivery, onReload,
-    allowHarnessRuntime = false, oneClickPublication = false, quickExpert = false, dshModel, ModelSettingsSection }) {
+    allowHarnessRuntime = false, oneClickPublication = false, quickExpert = false, personalExpert = false, dshModel, ModelSettingsSection }) {
     const editing = Boolean(initialAgent);
     const cloudEditing = editing && ['agentengine-server', 'agentengine-managed-runtime'].includes(initialAgent?.source);
     const workbenchForm = layout === 'workbench';
@@ -616,8 +616,8 @@ export function createAgentForm({
             onClick: () => create() }, saving ? '保存中…' : needsCredential ? '保存为草稿' : '创建专家'))));
     if (workbenchForm) return h('div', { 'data-studio-agent-form': true, className: 'ak-agent-form-workbench' },
       h('header', { className: 'ak-agent-form-back' },
-        Button({ variant: 'ghost', 'aria-label': quickExpert ? '返回我的专家' : '返回 Agents', disabled: saving, onClick: () => leave() },
-          agentIcon(h, 'back'), cloudEditing ? '编辑云端配置' : editing ? '编辑 Agent' : quickExpert ? '新建专家' : '新建 Agent')),
+        Button({ variant: 'ghost', 'aria-label': quickExpert || personalExpert ? '返回我的专家' : '返回 Agents', disabled: saving, onClick: () => leave() },
+          agentIcon(h, 'back'), cloudEditing ? '编辑云端配置' : personalExpert ? '编辑专家' : editing ? '编辑 Agent' : quickExpert ? '新建专家' : '新建 Agent')),
       Section({ title: '基本信息' }, basicFields, authFields),
       Section({ title: '提示词' }, promptFields, templateCards),
       modelSection,

@@ -4,7 +4,7 @@ export function createCloudDraftRestore({ ui, hostRemote }) {
   const { React: { createElement: h, useEffect, useRef, useState }, ResourceDialog } = ui;
   const { Button, Note, Summary } = createFormKit(ui);
 
-  return function CloudDraftRestore({ cloudAgentId, deploymentId, onRestored }) {
+  return function CloudDraftRestore({ cloudAgentId, deploymentId, onRestored, recoveryView }) {
     const [dialog, setDialog] = useState(null);
     const request = useRef(null);
     useEffect(() => () => request.current?.abort(), []);
@@ -48,7 +48,7 @@ export function createCloudDraftRestore({ ui, hostRemote }) {
     };
     const source = dialog?.preview;
     const fromDeclaration = deploymentId == null || source?.kind === 'cloud-declaration';
-    return h('div', { className: 'ak-cloud-draft-restore' }, Button({ variant: 'primary', size: 'sm', onClick: preview }, deploymentId == null ? '生成本地草稿' : '从云端恢复'),
+    return h('div', { className: 'ak-cloud-draft-restore' }, Button({ variant: 'primary', size: 'sm', onClick: preview }, !recoveryView && deploymentId == null ? '生成本地草稿' : '从云端恢复'),
       dialog ? h(ResourceDialog, { title: fromDeclaration ? '从云端生成本地草稿' : '从云端恢复本地草稿', placement: 'right', onClose: close },
         h('div', { className: 'ak-cloud-turn-drawer' },
           dialog.status === 'checking' ? Note({ role: 'status' }, '正在核对云端运行版本…') : null,

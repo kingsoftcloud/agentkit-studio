@@ -7,17 +7,21 @@ import { readClientSource } from './helpers/client-source.mjs';
 import { mountStudio } from '../src/client/dsh/mount.mjs';
 import React from 'react';
 import * as ReactDOM from 'react-dom';
-import { installTaskTimeline, requireNativeConversationPresentation } from '../src/client/dsh/task-timeline.mjs';
+import { compatibleHarnessUI, installTaskTimeline } from '../src/client/dsh/task-timeline.mjs';
 
 test('without an active Harness UI, Studio keeps the Host conversation renderer', () => {
   const ctx = { get slots() { assert.fail('The Host presentation slot must be left alone'); } };
   assert.doesNotThrow(() => installTaskTimeline(ctx, {}));
 });
 
-test('Native UI refuses a Host without the whole-conversation presentation seam', () => {
-  for (const slots of [{}, { snapshot: () => [] }, { snapshot: () => [{ type: 'slot', name: 'conversation.chat', kind: 'single' }] }])
-    assert.throws(() => requireNativeConversationPresentation(slots), { code: 'STUDIO_NATIVE_PRESENTATION_UNAVAILABLE' });
-  assert.doesNotThrow(() => requireNativeConversationPresentation({ snapshot: name => [{ type: 'slot', name, kind: 'single' }] }));
+test('only a Host with whole-conversation presentation receives the signed Harness UI', () => {
+  const module = { installTaskTimeline() {}, createNativeChildPanel() {} };
+  for (const slots of [{}, { snapshot: () => [] }, { snapshot: () => [{ type: 'slot', name: 'conversation.chat', kind: 'single' }] },
+    { snapshot: name => [{ type: 'slot', name, kind: 'chain' }] }])
+    assert.equal(compatibleHarnessUI(slots, module), undefined);
+  const supported = { snapshot: name => [{ type: 'slot', name, kind: 'single' }] };
+  assert.equal(compatibleHarnessUI(supported, module), module);
+  assert.equal(compatibleHarnessUI(supported, null), undefined);
 });
 
 test('Studio disables the independent DSH account welcome and recharge flow', async () => {
@@ -63,7 +67,6 @@ test('Studio conversation surface does not ship the legacy DSH hero copy', () =>
 
 test('Agent context selector uses the DSH Connection catalog and official session admission seam', () => {
   assert.match(clientSource, /callStudioOperation\(connection, 'agents\/list'/);
-  assert.match(clientSource, /不使用 Agent/);
   assert.match(clientSource, /callStudioOperation\(connection, 'agents\/ensure-preset'/);
   assert.match(clientSource, /agentPresets\.select\(sessionId, admission\.presetId\)/);
   assert.match(clientSource, /typeof selectedPreset === 'object' && selectedPreset\.ok === false/);
@@ -77,7 +80,6 @@ test('Agent context selector uses the DSH Connection catalog and official sessio
 });
 
 test('Agent authoring reuses the native composer and starts a fresh session from Agents', async () => {
-  assert.match(clientSource, /function NativeAuthoringButton/);
   assert.match(clientSource, /openAgentAuthoring/);
   assert.match(clientSource, /持续更新草稿/);
   assert.match(clientSource, /我明确确认草稿后再创建/);
@@ -133,6 +135,14 @@ test('parent Studio mounting preserves local composer services and never install
   assert.equal(registered.some(entry => entry.id === 'agentkit.native-engine-view'), false);
   assert.ok(registered.some(entry => entry.name === 'settings.section' && entry.id === 'agentkit-cloud-credentials'));
   assert.ok(effects.includes('agentkit-studio: KSXC gateway visibility'));
+
+  registered.length = effects.length = 0;
+  mountStudio(ctx, { ...app, ui: { ...app.ui, agentPresetsUnavailable: true } });
+  assert.ok(!registered.some(entry => entry.name === 'conversation.hero.agentPreset'));
+  assert.ok(!registered.some(entry => entry.id === 'agentkit-studio-welcome-agent'));
+  assert.ok(!effects.includes('agentkit-studio:native-agent-session-defaults'));
+  assert.ok(registered.some(entry => entry.name === 'settings.section' && entry.id === 'agentkit-cloud-credentials'));
+  assert.ok(registered.some(entry => entry.name === 'main' && entry.key === 'studio-overview'));
 
   registered.length = effects.length = 0;
   window.location.origin = hostOrigin;
@@ -295,19 +305,6 @@ test('operations pages expose the old Studio operational workflows', () => {
   assert.match(clientSource, /function ObservabilityPage/);
   assert.match(clientSource, /hostRemote\.tracesOverview/);
   assert.match(clientSource, /OTLP 投影/);
-  assert.match(clientSource, /function ChannelsPage/);
-  assert.match(clientSource, /ListPairingRequests/);
-  assert.match(clientSource, /ApprovePairing/);
-  assert.match(clientSource, /ListBindings/);
-  assert.match(clientSource, /新增渠道/);
-  assert.match(clientSource, /解除绑定/);
-  assert.match(clientSource, /UpdateBinding/);
-  assert.match(clientSource, /Takeover/);
-  assert.match(clientSource, /ReleaseTakeover/);
-  assert.match(clientSource, /会话列表/);
-  assert.match(clientSource, /visiblePairings/);
-  assert.match(clientSource, /visibleBindings/);
-  assert.match(clientSource, /visibleConversations/);
   assert.match(clientSource, /evalsetPage/);
   assert.match(clientSource, /targetPage/);
   assert.match(clientSource, /reference_match@v1/);
@@ -315,8 +312,6 @@ test('operations pages expose the old Studio operational workflows', () => {
   assert.match(clientSource, /timeoutSeconds/);
   assert.match(clientSource, /hostRemote\.agents\(\)/);
   assert.match(clientSource, /按 Agent 筛选/);
-  assert.match(clientSource, /GetConnectQr/);
-  assert.match(clientSource, /扫码连接/);
   assert.match(clientSource, /attributes/);
   assert.match(clientSource, /resource/);
   assert.match(clientSource, /function OperationalPager/);
@@ -334,10 +329,6 @@ test('operational pages keep the old Studio hierarchy without stacked duplicate 
   assert.match(clientSource, /function OperationalBars/);
   assert.match(clientSource, /运行趋势/);
   assert.match(clientSource, /DSH 原生会话自动化 \$\{nativeTasks.length\} · 展开查看/);
-  assert.match(clientSource, /连接配置 · 点击设置/);
-  assert.match(clientSource, /配对请求 \$\{pairings.length\}/);
-  assert.match(clientSource, /会话绑定 \$\{bindings.length\}/);
-  assert.match(clientSource, /消息记录 \$\{messages.length\}/);
 });
 
 test('Studio preserves the Codex plugin lifecycle adapter', () => {

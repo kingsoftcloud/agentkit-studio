@@ -60,6 +60,12 @@ export function getPageMarkdownUrl(page: Page) {
 }
 
 export async function getLLMText(page: Page): Promise<string> {
-  const processed = await page.data.getText('processed');
+  let processed = await page.data.getText('processed');
+  if (page.slugs.join('/') === 'reference/dsh-slots') {
+    const { catalogMarkdown } = await import('./dsh-slot-reference');
+    processed = processed.replace(/<DshSlotFinder\b[^>]*\/>/, () =>
+      catalogMarkdown(page.locale === 'en' ? 'en' : 'zh'),
+    );
+  }
   return `# ${page.data.title}\n\n${page.data.description ? `${page.data.description}\n\n` : ''}${processed}`;
 }

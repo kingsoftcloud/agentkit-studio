@@ -8,8 +8,8 @@ import { pathToFileURL } from 'node:url';
 import YAML from 'yaml';
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs';
 import { studioWindowsPublication } from '../src/desktop-release-metadata.mjs';
-import { assertChannelSupportsVersion, assertReleaseChannel, COMPATIBILITY_RELEASE_CHANNELS, DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
-import { compatMirrorEvidence, compatMirrorIsCurrent, compatMirrorPlan } from '../src/desktop-release-feed.mjs';
+import { assertChannelSupportsVersion, assertStudioReleaseChannel, DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
+import { compatMirrorEvidence, compatMirrorIsCurrent, compatMirrorStatus, compatMirrorPlan } from '../src/desktop-release-feed.mjs';
 
 async function digest(path, algorithm = 'sha512') {
   const hash = createHash(algorithm); let size = 0;
@@ -27,7 +27,7 @@ async function readOptionalFeed(url) {
 
 export async function publishWindowsRelease({ candidate, evidence, origin, channel = DEFAULT_RELEASE_CHANNEL, sourceCommit, credentials }) {
   if (!/^[0-9a-f]{40}$/.test(sourceCommit || '')) throw new Error('The actual signed Studio source commit is required');
-  assertReleaseChannel(channel, 'channel');
+  assertStudioReleaseChannel(channel, 'channel');
   const root = resolve(candidate), proofRoot = resolve(evidence);
   const metadata = YAML.parse(await readFile(join(root, `${channel}.yml`), 'utf8'));
   // Fail before uploading when this version cannot live on the selected lane.
@@ -79,17 +79,17 @@ export async function publishWindowsRelease({ candidate, evidence, origin, chann
   // so mirror the verified feed bytes onto the compatibility lanes (both layouts).
   const compatMirrors = [];
   const feedBytes = await readFile(feed);
-  for (const mirror of compatMirrorPlan({ version: metadata.version, sourceChannel: channel, target: 'win-x64', channels: COMPATIBILITY_RELEASE_CHANNELS }).mirrors) {
+  for (const mirror of compatMirrorPlan({ version: metadata.version, sourceChannel: channel, target: 'win-x64' }).mirrors) {
     const feedUrl = new URL(mirror.objectKey, origin).href;
-    let status = 'unchanged';
+    const current = await readOptionalFeed(feedUrl);
+    const status = compatMirrorStatus(mirror, current, feedBytes);
     const mirrorUploads = [];
-    if (!compatMirrorIsCurrent(await readOptionalFeed(feedUrl), feedBytes)) {
+    if (status === 'updated') {
       mirrorUploads.push(await uploadKs3ReleaseArtifact({ ...credentials, origin, objectKey: mirror.objectKey, path: feed, contentType: mirror.contentType }));
       uploaded.push(...mirrorUploads);
       if (!compatMirrorIsCurrent(await readOptionalFeed(feedUrl), feedBytes)) throw new Error(`Published compatibility feed differs: ${mirror.objectKey}`);
-      status = 'updated';
     }
-    compatMirrors.push(compatMirrorEvidence({ mirror, feedUrl, bytes: feedBytes, status, uploaded: mirrorUploads }));
+    compatMirrors.push(compatMirrorEvidence({ mirror, feedUrl, bytes: status === 'retained' ? current : feedBytes, status, uploaded: mirrorUploads }));
   }
   report.compatMirrors = compatMirrors;
   await writeFile(join(output, 'publication.json'), JSON.stringify({ ...report, uploaded }, null, 2));

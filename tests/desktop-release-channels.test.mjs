@@ -7,7 +7,7 @@ test('the DSH-native lanes lead the channels the release tools understand', () =
   assert.deepEqual([...NATIVE_RELEASE_CHANNELS], ['nightly', 'stable', 'develop'])
   assert.deepEqual([...LEGACY_RELEASE_CHANNELS], ['latest', 'preview'])
   assert.deepEqual([...RELEASE_CHANNELS], ['nightly', 'stable', 'develop', 'latest', 'preview'])
-  assert.equal(DEFAULT_RELEASE_CHANNEL, 'nightly')
+  assert.equal(DEFAULT_RELEASE_CHANNEL, 'stable')
 })
 
 test('channel metadata filenames preserve native and historical feed objects', () => {

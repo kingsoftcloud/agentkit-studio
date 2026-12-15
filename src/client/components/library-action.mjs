@@ -5,6 +5,13 @@ export const reference = item => ({
   id: item.id, digest: item.digest, version: item.version, ...(item.catalogId && { catalogId: item.catalogId }),
 });
 
+// Installation and configuration work on stock DSH. Starting a conversation
+// from an installed resource also needs its companion agent's preset.
+export function requiresAgentPreset(item) {
+  return item.kind === 'agent' || item.kind === 'team' ||
+    Boolean(item.starter && item.installed && item.installedStatus === 'ready');
+}
+
 export function actionLabel(item) {
   if (item.kind === 'agent') return item.instantiated ? '打开对话' : '使用专家';
   if (item.kind === 'team') return '使用专家团';

@@ -12,7 +12,7 @@ export default String.raw`
    Primary buttons are excluded here so their white label never lands on it.
    Switches are excluded too: their white knob would vanish on the same
    neutral surface, so they keep their own state colors and hover separately. */
-:where([data-agentkit-studio="product-application"], [data-studio-model-settings], [data-studio-controls], .agentkit-credential-onboarding-content) button:not(:disabled):not([role="switch"]):not([style*="--dsw-alias-label-primary-foreground"]):not([style*="--dsw-alias-button-primary-fill"]):not([data-variant="primary"]):not(.sq-btn.primary):hover {
+:where([data-agentkit-studio="product-application"], [data-studio-model-settings], [data-studio-controls], .agentkit-credential-onboarding-content) button:not(:disabled):not([data-confirmation-variant]):not([role="switch"]):not([style*="--dsw-alias-label-primary-foreground"]):not([style*="--dsw-alias-button-primary-fill"]):not([data-variant="primary"]):not(.sq-btn.primary):hover {
   background: var(--dsw-alias-interactive-bg-hover, #f0f0f0) !important;
 }
 /* Primary buttons (white label on a dark fill) keep a dark hover fill and the
@@ -33,9 +33,9 @@ export default String.raw`
   background: var(--dsw-alias-button-primary-hover, #303030) !important;
   color: var(--dsw-alias-label-primary-foreground, #ffffff) !important;
 }
-:where([data-studio-controls]) button[data-confirmation-variant="danger"]:not(:disabled):hover {
-  background: var(--dsw-alias-state-danger-hover, var(--dsw-alias-state-danger-primary, #c2402a)) !important;
-  color: var(--dsw-static-neutral-00, #ffffff) !important;
+[data-studio-controls] button[data-confirmation-variant="danger"]:enabled:is(:hover,:active,:focus-visible) {
+  background: #aa3522 !important;
+  color: #fff !important;
 }
 :where([data-agentkit-studio="product-application"], [data-studio-model-settings], [data-studio-controls], .agentkit-credential-onboarding-content) button[data-variant="primary"]:disabled {
   opacity: .4 !important;

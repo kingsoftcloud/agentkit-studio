@@ -9,7 +9,7 @@ function optionalService(promise, name) {
   });
 }
 
-/** Local schedules, evaluations and channels use the current admission from
+/** Local schedules and evaluations use the current admission from
  * their owning Host. Registrations and shutdown remain in bootstrap.
  */
 export function createAutomationServices(ctx, {
@@ -64,37 +64,13 @@ export function createAutomationServices(ctx, {
     }),
   })), 'evaluation');
 
-  const studioChannelsPromise = optionalService(Promise.all([
-    import('../../studio-channels.mjs'), runnerModule,
-  ]).then(([{ createStudioChannels }, { createNativeAutomationRunner }]) => createStudioChannels({
-    storeDir,
-    getAgent: async id => (await agentStorePromise).get(id),
-    listAgents: async () => (await agentStorePromise).list(),
-    listCloudAgents: async () => (await (await deployments()).agents.list()).items,
-    resolveCloudAgent: async id => {
-      const agent = await (await deployments()).agents.get(id);
-      const identity = await (await deploymentClientPromise).inspectIdentity();
-      if (identity.kind !== 'subaccount') throw Object.assign(new Error('云端渠道绑定需要已核验的子账号 AK/SK'), { code: 'CLOUD_SUBACCOUNT_REQUIRED' });
-      return { agent, accountId: identity.accountId, userUuid: identity.userUuid };
-    },
-    runner: createNativeAutomationRunner({
-      getService, assertHostCompatible, reuseSession: true,
-      admit: async agentId => {
-        const local = await (await agentStorePromise).get(agentId);
-        if (!local) throw Object.assign(new Error('渠道绑定的本地 Agent 不存在'), { code: 'CHANNEL_AGENT_UNAVAILABLE' });
-        return getAdmission().ensure(agentId, { agent: local });
-      },
-    }),
-  })), 'channels');
-
   const cloudSchedulesPromise = import('../../cloud-schedules.mjs').then(({ createCloudSchedules }) => createCloudSchedules({
     agents: async () => (await deployments()).agents,
     client: () => deploymentClientPromise,
     resolveConfiguration: async () => (await configurationPromise).resolve(),
-    deliveryTargets: async agentId => (await studioChannelsPromise).deliveryTargets(agentId),
   }));
   return {
     studioSchedulerPromise, studioObservabilityPromise, studioEvaluationPromise,
-    studioChannelsPromise, cloudSchedulesPromise,
+    cloudSchedulesPromise,
   };
 }

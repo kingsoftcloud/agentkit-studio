@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { withDesktopCheckout } from './desktop-checkout.mjs';
 import { dshPin, dshPatchRoot } from './dsh-pin.mjs';
-import { channelMetadataFilename, NATIVE_RELEASE_CHANNELS, RELEASE_CHANNELS, windowsChannelMetadataFilename } from '../src/desktop-release-channels.mjs';
+import { channelMetadataFilename, NATIVE_RELEASE_CHANNELS, STUDIO_RELEASE_CHANNELS, windowsChannelMetadataFilename } from '../src/desktop-release-channels.mjs';
 import { compatMirrorPlan, feedObjectKey } from '../src/desktop-release-feed.mjs';
 import { studioDesktopPublication, studioWindowsPublication } from '../src/desktop-release-metadata.mjs';
 import { resolveWorkflowProductOutputs } from './product-config.mjs';
@@ -103,7 +103,9 @@ async function verifyStudioUpdateContinuity(source, nativeChannel) {
   const { selectUpdateChannel } = await loadPolicy(nativeChannel);
   check(typeof resolveDesktopDefaultUpdateChannel === 'function', 'DSH updater does not resolve a packaged Studio default');
   const defaults = resolveWorkflowProductOutputs();
-  check(defaults.channel === 'nightly', 'Studio packaging must keep the existing nightly feed as the default');
+  check(defaults.channel === 'stable', 'New Studio installations must follow the stable feed by default');
+  check(resolveDesktopDefaultUpdateChannel({ dshDesktopAppId: defaults.app_id, dshDesktopUpdateChannel: 'nightly' }) === 'stable',
+    'old Studio defaults must migrate to stable');
   const incoming = `${dshPin.version}.20261212.1`;
   const successor = `${dshPin.version}.20261212.2`;
   const { gt } = require('semver');
@@ -111,7 +113,7 @@ async function verifyStudioUpdateContinuity(source, nativeChannel) {
     check(gt(incoming, previous) && gt(successor, incoming), `Studio updates must advance from ${previous} through ${incoming}`);
   }
   const sha512 = Buffer.alloc(64, 42).toString('base64');
-  for (const channel of NATIVE_RELEASE_CHANNELS) {
+  for (const channel of STUDIO_RELEASE_CHANNELS) {
     // Match the side effect of AppUpdater.channel even without a desktop dependency install.
     const updater = {
       set channel(value) { this.selected = value; this.allowDowngrade = true; },
@@ -133,8 +135,10 @@ async function verifyStudioUpdateContinuity(source, nativeChannel) {
         check(release.feedKey === feedObjectKey({ layout: 'studio', channel: reader, target }),
           `Studio ${target} ${version} is missing the ${reader} feed requested by its update client`);
         const { mirrors } = compatMirrorPlan({ version, sourceChannel: channel, target });
-        check(mirrors.length === 2 && mirrors.every(mirror => mirror.targetChannel === 'preview'),
-          `Studio ${target} ${version} must mirror only the historical preview feeds`);
+        const expected = channel === 'stable' ? ['develop', 'nightly', 'preview'] : [];
+        check(mirrors.length === 2 * expected.length && expected.every(lane =>
+          ['studio', 'legacy'].every(layout => mirrors.some(row => row.targetChannel === lane && row.targetLayout === layout))),
+          `Studio ${target} ${version} violates the ${channel} update policy`);
       }
     }
   }
@@ -185,7 +189,7 @@ async function verify(checkout) {
   ]);
   requireFragments('packaged Studio updater startup', desktopMain, [
     'unlock && channelState?.unlocked === false', 'await channelSettings.save(channel, unlocked)',
-    'resolveDesktopDefaultUpdateChannel(manifest)', "new DesktopUpdateSettings(app.getPath('userData'), defaultUpdateChannel)",
+    'resolveDesktopDefaultUpdateChannel(manifest)', "new DesktopUpdateSettings(app.getPath('userData'), defaultUpdateChannel, studioDesktop)",
   ]);
   await verifyStudioUpdateContinuity(updateChannel, nativeChannel);
   requireFragments('native macOS updater configuration', macUpdateConfig, [
@@ -213,12 +217,12 @@ async function verify(checkout) {
     stagedRollout: true,
     stableBinaryIsolation: true,
     developBinaryIsolation: true,
-    artifacts: ['DMG', 'ZIP', 'ZIP.blockmap', NATIVE_RELEASE_CHANNELS.map(channelMetadataFilename).join('|'),
-      NATIVE_RELEASE_CHANNELS.map(windowsChannelMetadataFilename).join('|')],
+    artifacts: ['DMG', 'ZIP', 'ZIP.blockmap', STUDIO_RELEASE_CHANNELS.map(channelMetadataFilename).join('|'),
+      STUDIO_RELEASE_CHANNELS.map(windowsChannelMetadataFilename).join('|')],
     legacyFeedObjects: ['latest-mac.yml|preview-mac.yml', 'latest.yml|preview.yml (explicit historical feeds only)'],
-    compatibilityMirrors: ['preview-mac.yml', 'preview.yml'],
+    compatibilityMirrors: ['nightly-mac.yml', 'nightly.yml', 'preview-mac.yml', 'preview.yml'],
     productIdentity: 'com.kingsoftcloud.agentkit-studio (release input; local unsigned default is isolated)',
-    channels: [...RELEASE_CHANNELS],
+    channels: [...STUDIO_RELEASE_CHANNELS],
     studioPluginInput: 'verified npm tarball',
     status: 'source-inputs-passed',
   }, null, 2));

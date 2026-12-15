@@ -92,7 +92,6 @@ Studio 的错误码全部来自 `src/**` 里的 `code: '...'` 字面量，可以
 | 云端 Skill 加载失败 | `SKILL_MANIFEST_MISSING` | 云端 Skill 缺 `SKILL.md`（`src/skill-files.mjs:35`） | 重新打包并上传 |
 | Skill 调用中途失效 | `SKILL_AUTHORIZATION_EXPIRED` | Skill Service 请求授权过期（`native-skill-service.mjs:152`） | 重新发起该轮请求 |
 | 工具目录搜不出结果 | `RESOURCE_CATALOG_TOO_LARGE` | 目录过大，被要求缩小范围（`src/native-tool-catalog.mjs:56`） | 加关键词缩小搜索 |
-| 资源总览只显示一部分 | `RESOURCE_OVERVIEW_TRUNCATED` | 总览只展示该类前 200 项（`src/resource-catalog.mjs:87`） | 去「模型与工具」页搜索完整目录 |
 | 托管资源请求被拒 | `MANAGED_RESOURCE_PERMIT_REQUIRED` | 托管记忆请求缺少可信业务授权（`src/managed-resource-context.mjs:4`） | 从带授权的入口重发 |
 | 删不掉托管 Runtime | `MANAGED_RUNTIME_REQUIRED` | 只支持删除经 AgentEngine API 创建的 ManagedRuntime（`agents.mjs:81`） | 到控制台删除外部创建的实例 |
 | 删除后云端还在 | `MANAGED_RUNTIME_DELETE_UNCONFIRMED` | 云端未确认删除（`agents.mjs:86`） | 刷新云端列表核对，必要时重试 |

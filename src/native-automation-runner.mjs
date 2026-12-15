@@ -105,7 +105,7 @@ export function createNativeAutomationRunner({ getService, admit, observe, selec
           // A turn that fails before DSH persists its user message (admission or
           // model routing) leaves no request to page back to. Prefer the failure
           // the turn already recorded over the opaque missing-request code.
-          if (error?.code !== 'CHANNEL_REQUEST_NOT_FOUND') throw error;
+          if (error?.code !== 'HISTORY_REQUEST_NOT_FOUND') throw error;
           const tail = await readNativeTailEvents(controller, sessionId, signal);
           const reason = tail.findLast(item => item.type === 'turn/end')?.data?.reason;
           if (!reason?.kind || reason.kind === 'completed') throw error;

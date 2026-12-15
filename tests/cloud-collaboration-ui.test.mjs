@@ -559,7 +559,7 @@ test('release detail reads the activation header for a stages-only response and 
   for (const version of ['rev-a', 'rev-b']) {
     const view = render(version);
     await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle();
-    for (const label of ['release-operator', '开通访问', '0 ms', '服务中断，请重试或人工恢复。']) {
+    for (const label of ['release-operator', '开通访问', '0 ms', '本次发布失败。当前服务状态请查看「云端运行」。']) {
       assert.equal(view.contains(label), version === 'rev-a', label);
     }
     assert.equal(view.contains('before-refresh'), version !== 'rev-a');
@@ -581,7 +581,60 @@ test('an earlier successful release does not inherit a later deployment failure 
   }, { agentId: 'ar-a', selected: { ReleaseId: 'first', VersionId: 'rev-a', VersionName: '标签 A', ReleaseState: 'success' } });
   for (let i = 0; i < 3; i++) { await view.settle(); await new Promise(resolve => setImmediate(resolve)); }
   for (const label of ['发布成功', 'operator-one', '标签 A', 'rev-a', '2 核', '查看目标版本的部署步骤']) assert.ok(view.contains(label), label);
-  for (const label of ['服务中断，请重试或人工恢复。', '8753 ms']) assert.equal(view.contains(label), false, label);
+  for (const label of ['本次发布失败。当前服务状态请查看「云端运行」。', '8753 ms']) assert.equal(view.contains(label), false, label);
+});
+
+test('release detail follows server progress, keeps failure evidence and opens the selected step log window', async () => {
+  const started = '2026-12-08T10:00:00+08:00', ended = '2026-12-08T10:00:45+08:00';
+  const delivery = {
+    AgentId: 'ar-a', ReleaseId: 'pub-b', VersionId: 'rev-a', Status: 'failed', Actor: 'operator',
+    StartedAt: started, FinishedAt: ended, DurationMs: 45000,
+    Stages: [
+      { Code: 'build', Title: '构建对象', Description: '打包代码为运行镜像', Status: 'succeeded',
+        Progress: { Index: 1, Total: 1, Title: '构建' }, SubSteps: [{ Code: 'build', Title: '构建', Status: 'succeeded' }] },
+      { Code: 'provision', Title: '准备资源', Description: '分配云端部署资源', Status: 'succeeded' },
+      { Code: 'startup', Title: '启动服务', Status: 'failed', Progress: { Index: 1, Total: 3, Title: '初始化容器' },
+        SubSteps: [{ Code: 'init_container', Title: '初始化容器', StartedAt: ended, FinishedAt: ended,
+          Status: 'failed', Message: '代码包校验失败', ErrorCode: 'CODE_CHECKSUM_MISMATCH', Detail: 'code_checksum' },
+        { Code: 'network_prepare', Title: '网络准备', Status: 'skipped' }, { Code: 'workload_start', Title: '工作负载启动', Status: 'skipped' }] },
+      { Code: 'access', Title: '开通访问', Status: 'failed', SubSteps: [
+        { Code: 'release', Title: '发布失败', Status: 'failed', Detail: { token: 'hidden-log-token' } }] },
+    ],
+  };
+  const mountRelease = () => mount(deps => {
+    const { ReleaseHistory } = createCloudReleaseViews(deps);
+    return props => { const detail = ReleaseHistory(props); return detail.type(detail.props); };
+  }, { cloudReleaseDetail: async () => delivery, runtimeLogs: () => assert.fail('must not read logs until requested') },
+  { visible: false, agentId: 'ar-a', selected: { ReleaseId: 'pub-b', VersionId: 'rev-a' }, onLogs: () => assert.fail('should not open the current Pod') });
+  const view = mountRelease();
+  await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle();
+  for (const label of ['发布流水线 · 本次已耗时：45s', '构建对象', '打包代码为运行镜像', '准备资源', '启动服务', '开通访问',
+    '1/3 · 初始化容器', '代码包校验失败', 'CODE_CHECKSUM_MISMATCH', 'code_checksum', '已跳过']) assert.ok(view.contains(label), label);
+  assert.equal(view.contains('1/1 · 构建'), false);
+  const click = label => view.elements().find(row => row.props['aria-label'] === label).props.onClick();
+  click('查看日志 · 初始化容器');
+  await view.settle();
+  const logs = view.elements().find(node => node.type?.name === 'AgentPodLogs');
+  assert.equal(logs.props.agentId, 'ar-a');
+  assert.deepEqual(logs.props.release, { stepCode: 'init_container', startTime: Date.parse(started), endTime: Date.parse(ended) });
+  view.elements().find(node => node.type === 'dialog').props.onClose();
+  click('开通访问 · 失败');
+  await view.settle();
+  assert.ok(view.contains('发布失败'));
+  assert.doesNotMatch(JSON.stringify(view.elements()), /hidden-log-token/);
+  view.button('查看日志').props.onClick();
+  await view.settle();
+  assert.deepEqual(view.elements().find(node => node.type?.name === 'AgentPodLogs').props.release,
+    { stepCode: undefined, startTime: Date.parse(started), endTime: Date.parse(ended) });
+
+  delivery.Status = 'publishing';
+  delivery.Stages[2] = { Code: 'startup', Title: '启动服务', Status: 'running', Progress: { Index: 2, Total: 4, Title: '注入配置与环境变量' } };
+  delivery.Stages[3] = { Code: 'access', Title: '开通访问', Status: 'pending' };
+  const running = mountRelease();
+  await running.settle(); await new Promise(resolve => setImmediate(resolve)); await running.settle();
+  assert.ok(running.contains('2/4 · 注入配置与环境变量'));
+  assert.equal(running.contains('代码包校验失败'), false);
+  assert.equal(running.contains('查看目标版本的部署步骤'), false);
 });
 
 test('release pipeline uses the returned stages and labels a version parent separately from release history', async () => {
@@ -605,7 +658,8 @@ test('release pipeline uses the returned stages and labels a version parent sepa
   }, { agentId: 'ar-a', selected: { ReleaseId: 'pub-a', VersionId: 'rev-2' }, onLogs: () => { opened = true; } });
   for (let i = 0; i < 3; i++) { await view.settle(); await new Promise(resolve => setImmediate(resolve)); }
   assert.deepEqual(calls, [['ar-a', 1], ['ar-a', 2]]);
-  for (const label of ['启动服务', '1/1 初始化', 'INIT_CONTAINER_FAILED', '2 核']) assert.ok(view.contains(label), label);
+  for (const label of ['启动服务', '1/1 · 初始化', '2 核']) assert.ok(view.contains(label), label);
+  assert.equal(view.contains('INIT_CONTAINER_FAILED'), false);
   assert.equal(view.contains('legacy-step'), false);
   view.button('查看当前运行日志').props.onClick();
   assert.equal(opened, true);

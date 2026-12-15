@@ -46,9 +46,10 @@ on:
         required: false
         default: ''
       channel:
-        description: Publication lane, nightly, stable or develop for new packages. Empty uses the source product default.
-        type: string
-        default: ''
+        description: Studio update channel
+        type: choice
+        default: stable
+        options: [stable, develop]
       update_origin:
         description: HTTPS origin; empty uses the qualified product definition
         type: string

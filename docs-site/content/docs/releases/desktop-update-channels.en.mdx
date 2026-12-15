@@ -1,162 +1,47 @@
 ---
 title: Desktop update channels
-description: How the three native update channels and two historical feeds work, and how Studio retains the installed channel preference.
+description: Switch between Stable and Development, upgrade an older client and verify updates for macOS and Windows.
 ---
 
-Studio installers carry the update origin and default channel. A fresh or upgraded 0.3.0-rc.2 install uses its installer channel until the user makes a choice in Desktop settings. Regular releases use `nightly`. An explicit choice survives restart and upgrade. Historical clients follow the feed rules of their installed version.
+The [download page](https://kingsoftcloud.github.io/agentkit-studio/#download) always offers the latest stable release. Use **Settings → General → Version and updates → Update channel** to switch. Studio remembers your selection across restarts and upgrades.
 
-In **Settings → General → Update channel**, you can select Stable (`stable`) or Development (`develop`) directly. To select Nightly (`nightly`) for the first time, click **Current version** five times and confirm the warning. This confirmation saves your selection even when the installer already defaults to `nightly`. Switching to another channel preserves the unlock.
-
-A saved `nightly` preference without a valid unlock resolves to `stable`. Migration of unversioned settings also resets a saved `nightly` selection to `stable`. If the file contains no channel selection, Studio follows the installer default.
-
-## Channels (5)
-
-| Channel | Kind | Accepts prerelease | Default | Notes |
-| --- | --- | --- | --- | --- |
-| `nightly` | Native | ✅ | **Yes** | Product default lane |
-| `stable` | Native | ✅ | — | Public stable channel |
-| `develop` | Native | ✅ | — | Public development channel with its own release feed |
-| `latest` | Legacy | ❌ | — | Historical stable-only feed; three-segment releases only |
-| `preview` | Compatibility mirror | ✅ | — | Historical nightly lane, mirrored on every publication |
-
-Source: `src/desktop-release-channels.mjs:15-52`.
-
-### Why nightly is the default
-
-| Fact | Consequence |
-| --- | --- |
-| The pinned DSH version is a prerelease | The desktop version `<dsh-version>.<YYYYMMDD>.<ordinal>` inherits it |
-| Every current Studio build is therefore a prerelease | All three native channels accept it and legacy `latest` rejects it |
-| Regular publications and installations default to `nightly` | Historical `preview` clients can use the mirror and new installs keep receiving `nightly` updates |
-
-Source: `src/desktop-release-channels.mjs:46-52,101-115`.
-
-<Callout type="error" title="A prerelease feed on latest breaks updates for every client">
-  The DSH update coordinator throws on a prerelease version in the `latest` lane, and the client cannot even
-  run an update check. Packaging therefore refuses up front: `assertChannelSupportsVersion` fails while the plan is built.
-  Source: `src/desktop-release-channels.mjs:108-124`.
-</Callout>
-
-## Feed targets (2)
-
-| Target | Platform | Channel metadata filename |
+| Channel | When to use it | Updates |
 | --- | --- | --- |
-| `mac-arm64` | macOS Apple Silicon | `<channel>-mac.yml` |
-| `win-x64` | Windows x64 | `<channel>.yml` |
+| Stable (`stable`) | Default for everyday work | Qualified stable builds |
+| Development (`develop`) | Opt in for early access | New development builds and higher stable releases |
 
-Source: `src/desktop-release-channels.mjs:49,127-134`.
+Switching back to Stable keeps the installed development build until a newer stable build becomes available. Reusing the same version will not trigger an update. Compare the full desktop build number, such as `0.3.0-rc.2.20261215.3`. The plugin version and the DSH baseline can stay the same across several builds.
 
-<Callout type="warn" title="There is no third target">
-  `RELEASE_FEED_TARGETS` has exactly two entries. `product.json` lists a second macOS architecture's icon
-  configuration, but that only feeds packaging input validation — there is **no** corresponding feed.
-</Callout>
+## Upgrading older clients
 
-## Feed layouts (2)
+1. Clients using a previous feed receive the next stable release at the same address. Publishing a development build alone does not upgrade those clients.
+2. On the first launch of a build with the two-channel settings, Studio migrates retired preferences to Stable and keeps an explicit Development selection.
+3. If checks keep failing, download the stable installer. This also works for early clients that only accept three-part release numbers.
 
-| Layout | Object root | Allowed binary prefixes | Purpose |
-| --- | --- | --- | --- |
-| `studio` | `studio/` | `/studio/` | Current canonical layout |
-| `legacy` | `dsh-desk/` | `/studio/` or `/dsh-desk/bin/` | Historical `dsh-desk/feeds/...` entry |
+## Publishing from a maintainer machine
 
-Source: `src/desktop-release-feed.mjs:25-42`.
+Site changes merged into `main` trigger the Pages workflow. Desktop publication is a separate step.
 
-Layout and binary location are validated **separately**: a `legacy` feed legitimately points at the canonical
-`studio/<version>/` bytes, while feeds written by pre-Studio builds point at `dsh-desk/bin/...`. Both prefixes are accepted.
-
-## Feed object keys
-
-```text
-<object root>/feeds/<target>/<channel metadata filename>
-```
-
-| Target | Native lanes (`studio` layout) | Legacy lanes (`legacy` layout) |
-| --- | --- | --- |
-| `mac-arm64` | `studio/feeds/mac-arm64/{nightly,stable,develop}-mac.yml` | `dsh-desk/feeds/mac-arm64/{latest,preview}-mac.yml` |
-| `win-x64` | `studio/feeds/win-x64/{nightly,stable,develop}.yml` | `dsh-desk/feeds/win-x64/{latest,preview}.yml` |
-
-A native release updates only the selected feed and the historical `preview` mirror. Publishing to `nightly` leaves the `develop` feed unchanged. Check that a feed has been published for the target platform before switching. All native channels prevent automatic downgrades.
-
-Source: `src/desktop-release-feed.mjs:71-76`.
-
-## Artifact paths
-
-macOS publication layout:
-
-| Asset | Path |
-| --- | --- |
-| DMG | `studio/<version>/AgentKit-Studio-mac-arm64.dmg` |
-| ZIP (incremental) | `studio/<version>/AgentKit-Studio-mac-arm64.zip` |
-| ZIP (full) | `studio/<version>/full/AgentKit-Studio-mac-arm64.zip` |
-| Blockmap | `studio/<version>/AgentKit-Studio-mac-arm64.zip.blockmap` |
-| Feed | `studio/feeds/mac-arm64/<channel>-mac.yml` |
-| Release record | `studio/feeds/mac-arm64/mac-arm64-release.json` |
-
-Source: `src/desktop-release-metadata.mjs:16-32`.
-
-<Callout type="info" title="Two publication modes">
-  `mode` is either `incremental` or `full`. Full mode places the ZIP under `full/` while the blockmap
-  still points at the version root — differential and full updates share one metadata document.
-</Callout>
-
-## Compatibility mirroring
-
-After every successful publication, the same feed **bytes** are copied onto the compatibility lane:
-
-| Property | Value |
-| --- | --- |
-| Compatibility lane | `preview` (`COMPATIBILITY_RELEASE_CHANNELS`) |
-| Copy method | Byte-for-byte; no re-signing, no binary re-upload |
-| Idempotency | Records `unchanged` when already identical; no duplicate upload |
-| Purpose | Historical installs jump **straight** to the newest release instead of first hopping to whatever version the lane froze at |
-
-Source: `src/desktop-release-feed.mjs:82-220`, `src/desktop-release-channels.mjs:35-46`.
-
-Mirror evidence is recorded in the publication report with fixed fields: `version`, `sourceChannel`,
-`targetChannel`, `targetLayout`, `objectKey`, `feedUrl`, `feedBytes`, `feedSha512`, `status`.
-`status` is either `updated` or `unchanged`. Source: `src/desktop-release-feed.mjs:82-101`.
-
-## Release flow
+1. Build signed candidates for both platforms with the same Studio commit, desktop build number and channel. Check installation and upgrade results.
+2. Use `scripts/publish-locally.mjs` on the maintainer machine. Review the inputs with `--dry-run` before publishing. Specify the previous feed version separately for each platform. Use `absent` for a new feed.
+3. Verify the version, asset URL and SHA-512 in each feed. After a stable release, check the [download manifest](https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/latest/latest.json) and installer digests.
 
 ```sh
-make desktop-package-preflight            # 1. refuse invalid channel × version
-make desktop-package-mac-arm64            # 2. package; artifacts land in .artifacts/
-make desktop-package-win-x64
-node scripts/desktop-release.mjs publish  # 3. immutable assets first, then advance the feed
+node scripts/publish-locally.mjs mac --run "$MAC_RUN" --studio-ref "$SHA" \
+  --channel "$CHANNEL" --version "$VERSION" --expected-previous-version "$MAC_PREVIOUS" --dry-run
+node scripts/publish-locally.mjs win --run "$WIN_RUN" --studio-ref "$SHA" \
+  --channel "$CHANNEL" --version "$VERSION" --expected-previous-version "$WIN_PREVIOUS" --dry-run
 ```
 
-| Order | Action | Why it cannot be reversed |
+Use `stable` or `develop` for `CHANNEL`. Feed paths are relative to `studio/feeds/`.
+
+| Platform | Stable | Development |
 | --- | --- | --- |
-| 1 | Preflight | `assertChannelSupportsVersion` rejects prereleases for legacy `latest` and accepts them for all three native channels |
-| 2 | Package | Artifacts land in `.artifacts/` |
-| 3 | Upload DMG / ZIP / blockmap | **URLs are immutable**, so re-uploading is harmless |
-| 4 | Advance the feed | The feed is the only mutable object — an absolute URL to an immutable binary plus the digest `electron-updater` checks; reversing hands clients a 404 |
-| 5 | Mirror the compatibility lane | The publisher writes the same feed bytes onto `preview` automatically |
+| macOS Apple Silicon | `mac-arm64/stable-mac.yml` | `mac-arm64/develop-mac.yml` |
+| Windows x64 | `win-x64/stable.yml` | `win-x64/develop.yml` |
 
-## Configuration
+Development assets are stored separately and advance only the Development feed. Stable publication refreshes the public `studio/latest/` downloads and compatibility feeds for older clients. It seeds a missing or older Development feed and preserves a newer development build.
 
-| Setting | Location | Current value |
-| --- | --- | --- |
-| Default environment | `product.json#desktop.updates.environment` | `production` |
-| Default publication and installer channel | `product.json#desktop.updates.channel` | `nightly` |
-| Update origin | `product.json#desktop.updates.origin` | Injected by the build (never documented) |
-| Allowed environments | `scripts/product-config.mjs:47` | `production` / `test` |
+When Development has been following Stable, the next Development release checks the previous build’s differential download index (`.blockmap`). If the index is missing from the Development directory, the publisher copies it from the previous package’s directory and verifies the copy. Existing Development indexes are preserved. Clients without a cached package or a usable index fall back to a full download.
 
-## Common errors
-
-| Error | Cause | Fix |
-| --- | --- | --- |
-| `channel is required` | Empty channel | Pass `--channel` or keep the product default |
-| `channel must be one of …` | Unknown release channel | Use `nightly`, `stable` or `develop` for new packages. Historical feeds also support `latest` and `preview` |
-| `latest channel requires a stable three-segment version` | Prerelease on the legacy `latest` lane | Choose an appropriate native channel |
-| `feed layout must be one of …` | Layout is neither `studio` nor `legacy` | Check `--compat-layouts` |
-| `feed target must be one of …` | Target is neither `mac-arm64` nor `win-x64` | Check `--target` |
-| `Studio storage must be an HTTPS origin` | Update origin is not a bare HTTPS origin | Remove path / query / credentials |
-| `release metadata does not identify its signed ZIP` | Filename in the feed does not match | Regenerate metadata |
-
-Source: `src/desktop-release-channels.mjs:77-124`, `src/desktop-release-feed.mjs:51-68`, `src/desktop-release-metadata.mjs:4-13`.
-
-## Related
-
-- Platform support matrix: [version compatibility](./compatibility.mdx)
-- Upgrade steps: [upgrade to v0.0.16](./upgrade-to-0.0.16.mdx)
-- What changed: [release notes](./release-notes.mdx)
+See [version compatibility](./compatibility.mdx) and [release notes](./release-notes.mdx).

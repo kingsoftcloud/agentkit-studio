@@ -3,9 +3,21 @@ import { portableError } from './portable-resources.mjs';
 const pageSize = 200;
 const invalid = () => portableError('DEPLOYMENT_LOGS_INVALID', '实例日志的来源或分页信息无法核对');
 
-export async function readDeploymentLogs(client, remote, instance, signal) {
+export async function readDeploymentLogs(client, remote, instance, signal, release) {
   const agentId = remote.Basic.AgentId;
   const query = { LogType: 'Stdout', PageSize: pageSize, EndTime: Date.now(), ...(instance ? { Instance: instance } : {}) };
+  if (release != null) {
+    const { stepCode, startTime, endTime } = release;
+    const validTime = value => Number.isSafeInteger(value) && value > 0;
+    if (instance || (stepCode != null && (typeof stepCode !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(stepCode)))
+      || (startTime != null && !validTime(startTime)) || (endTime != null && !validTime(endTime))
+      || (startTime != null && endTime != null && startTime >= endTime) || (!stepCode && !startTime)) {
+      throw portableError('INVALID_QUERY', '发布日志筛选条件无效');
+    }
+    if (stepCode) query.Keyword = stepCode;
+    if (startTime) query.StartTime = startTime;
+    if (endTime) query.EndTime = endTime;
+  }
   async function page(number) {
     const { data } = await client.logs({ ...query, Page: number }, { signal });
     if (!Array.isArray(data?.Logs) || (data.AgentId && data.AgentId !== agentId) || (instance && data.Instance !== instance)
@@ -27,5 +39,7 @@ export async function readDeploymentLogs(client, remote, instance, signal) {
     return text.replace(/Bearer\s+[^\s"']+/gi, 'Bearer [已隐藏凭证]')
       .replace(/([?&](?:token|access_token|api_key|apiKey|key)=)[^&\s"'<>]+/gi, '$1[已隐藏凭证]').slice(0, 16000);
   });
-  return { lines, total: first.Total };
+  return { lines, total: first.Total, ...(release ? { release: {
+    stepCode: query.Keyword, startTime: query.StartTime, endTime: query.EndTime,
+  } } : {}) };
 }

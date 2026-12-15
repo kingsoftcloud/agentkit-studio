@@ -54,10 +54,10 @@ export function studioDesktopPublication(metadata, { origin, channel = DEFAULT_R
   // Only the historical latest feed requires a three-segment stable version.
   assertChannelSupportsVersion(channel, version, 'Studio publication version');
   publishedDesktopMetadata(metadata, version, target);
-  const root = `studio/${version}`, name = `AgentKit-Studio-${target}`;
+  const root = `studio/${version}${channel === 'develop' ? '/develop' : ''}`, name = `AgentKit-Studio-${target}`;
   const assets = { dmg: `${root}/${name}.dmg`, zip: `${root}/${mode === 'full' ? 'full/' : ''}${name}.zip`, blockmap: `${root}/${name}.zip.blockmap` };
   const url = new URL(assets.zip, base).href;
-  return { assets, feedKey: `studio/feeds/${target}/${feedName}`, releaseKey: `studio/feeds/${target}/mac-arm64-release.json`,
+  return { assets, feedKey: `studio/feeds/${target}/${feedName}`, releaseKey: `studio/feeds/${target}/${channel === 'develop' ? 'develop-' : ''}mac-arm64-release.json`,
     metadata: { ...metadata, path: url, files: [{ ...metadata.files[0], url }], agentkitUpdateMode: mode } };
 }
 
@@ -72,9 +72,9 @@ export function studioWindowsPublication(metadata, { origin, channel = DEFAULT_R
     || metadata.sha512 !== metadata.files[0].sha512 || !/^[A-Za-z0-9+/]{86}==$/.test(metadata.sha512)
     || !Number.isSafeInteger(metadata.files[0].size) || metadata.files[0].size <= 0) throw new Error('Windows metadata does not identify its signed installer');
   assertChannelSupportsVersion(channel, version, 'Windows publication version');
-  const exe = `studio/${version}/AgentKit-Studio-win-x64.exe`;
+  const exe = `studio/${version}/${channel === 'develop' ? 'develop/' : ''}AgentKit-Studio-win-x64.exe`;
   const url = new URL(exe, base).href;
   return { assets: { exe, blockmap: `${exe}.blockmap` }, feedKey: `studio/feeds/win-x64/${feedName}`,
-    bridgeFeedKey: `dsh-desk/feeds/win-x64/${feedName}`, releaseKey: 'studio/feeds/win-x64/win-x64-release.json',
+    bridgeFeedKey: `dsh-desk/feeds/win-x64/${feedName}`, releaseKey: `studio/feeds/win-x64/${channel === 'develop' ? 'develop-' : ''}win-x64-release.json`,
     metadata: { ...metadata, path: url, files: [{ ...metadata.files[0], url }] } };
 }

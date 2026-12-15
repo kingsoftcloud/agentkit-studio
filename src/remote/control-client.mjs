@@ -372,7 +372,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         reconcileDeployment: deploymentId => studioBridgeOperation('deployments/reconcile', { deploymentId }),
         deploymentLogs: (deploymentId, signal) => studioBridgeOperation('deployments/logs', { deploymentId }, signal),
         runtimeInstances: (agentId, signal) => studioBridgeOperation('deployments/runtimeLogs', { agentId, listOnly: true }, signal),
-        runtimeLogs: (agentId, instance, signal) => studioBridgeOperation('deployments/runtimeLogs', { agentId, instance }, signal),
+        runtimeLogs: (agentId, instance, signal, release) => studioBridgeOperation('deployments/runtimeLogs', { agentId, instance, release }, signal),
         removeDeployment: deploymentId => studioBridgeOperation('deployments/remove', { deploymentId }),
         createDeployment: (buildId, payload, idempotencyKey) => directServer() ? studioBridgeOperation('deployments/create', { ...payload, buildId, idempotencyKey }) : request('/api/v1/builds/' + encodeURIComponent(buildId) + '/deployments', {
             method: 'POST',
@@ -391,7 +391,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         resources: options => {
             const value = typeof options === 'string' ? { kind: options, limit: 200 } : (options || {});
             if (!value.kind && bridgeAvailable())
-                return studioBridgeOperation('resources/list', value);
+                return Promise.reject(Object.assign(new Error('请选择资源类型'), { code: 'INVALID_RESOURCE_KIND' }));
             if (directServer()) {
                 // Resource catalogs with a public Server Action read from the
                 // authenticated control plane. The model catalog comes from the
@@ -480,7 +480,6 @@ export function createProductClient(connection, { window = globalThis.window } =
             ? Promise.reject(Object.assign(new Error('请在设置中配置云端凭证后刷新资源目录'), { code: 'CLOUD_CONFIGURATION_REQUIRED' }))
             : request('/api/v1/resource-connections:bootstrap', { method: 'POST' }),
         schedules: (agentId, scope = 'local', signal) => useScheduleBridge(scope) ? studioBridgeOperation('schedules/list', { agentId, scope }, signal) : request(agentId ? '/api/v1/agents/' + encodeURIComponent(agentId) + '/schedules' : '/api/v1/schedules', { signal }),
-        scheduleDeliveryTargets: agentId => studioBridgeOperation('schedules/delivery-targets', { agentId, scope: 'cloud' }),
         scheduleOccurrences: (taskId, agentId, scope) => useScheduleBridge(scope) ? studioBridgeOperation('schedules/occurrences', { taskId, agentId, ...cloudScheduleScope(scope) }) : request(agentId
             ? '/api/v1/agents/' + encodeURIComponent(agentId) + '/schedules/' + encodeURIComponent(taskId) + '/occurrences'
             : '/api/v1/schedules/' + encodeURIComponent(taskId) + '/occurrences'),
@@ -593,10 +592,6 @@ export function createProductClient(connection, { window = globalThis.window } =
         promoteNativeChild: (payload, signal) => studioBridgeOperation('sessions/native-child-promote', payload, signal),
         sendNativeChildInput: (payload, signal) => studioBridgeOperation('sessions/native-child-send', payload, signal),
         cancelNativeChild: (payload, signal) => studioBridgeOperation('sessions/native-child-cancel', payload, signal),
-        channelConnection: () => directServer() ? studioBridgeOperation('channels/connection', {}) : request('/api/v1/channels/connection'),
-        updateChannelConnection: payload => directServer() ? studioBridgeOperation('channels/update', payload) : request('/api/v1/channels/connection', { method: 'PUT', body: JSON.stringify(payload) }),
-        updateAgentChannelConnection: (id, payload) => directServer() ? studioBridgeOperation('channels/agent-update', { ...payload, agentId: id }) : request('/api/v1/channels/agents/' + encodeURIComponent(id) + '/connection', { method: 'PUT', body: JSON.stringify(payload) }),
-        channelAction: (action, payload = {}) => directServer() ? studioBridgeOperation('channels/action', { action, payload }) : request('/agentengine/api/v1/' + encodeURIComponent(action), { method: 'POST', body: JSON.stringify(payload) }),
         ...(extend ? extend({ connection, window, directServer, bridgeAvailable, studioBridgeOperation, serverAction, request, streamBaseUrl, sessionToken, ensureSession, getCsrfToken: () => csrfToken }) : {}),
     };
 }

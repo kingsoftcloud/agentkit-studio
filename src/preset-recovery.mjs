@@ -1,12 +1,22 @@
 /** Recover persisted Studio definitions through DSH's public preset registry. */
 import { isManagedRuntimeType } from './runtime-contract.mjs';
 import { cloudAgentIdFromSessionPreset } from './cloud-chat-contract.mjs';
+import { dshPresetEligibility } from './agent-preset-admission.mjs';
 
 /** Admit the exact cloud preset persisted on a cold session, even if unlisted. */
-export async function restoreCloudSessionPreset(presetId, admission) {
+export async function restoreCloudSessionPreset(presetId, admission, deployments) {
   const agentId = cloudAgentIdFromSessionPreset(presetId);
   if (!agentId || !admission?.registry) return;
-  await admission.ensure(agentId, { requestedPresetId: presetId, allowUnavailableResources: true });
+  const options = { requestedPresetId: presetId, allowUnavailableResources: true };
+  // Only a stored session may need the display definition of a deleted
+  // deployment. Match the exact version. connect() still rejects new turns.
+  if (deployments) {
+    const catalog = await (await deployments()).agents.recover({ agentId });
+    const agent = catalog.items.find(row => row.deployment?.state === 'DELETED'
+      && dshPresetEligibility(row).presetId === presetId);
+    if (agent) return admission.ensure(agentId, { ...options, agent });
+  }
+  await admission.ensure(agentId, options);
 }
 
 export async function restoreLocalPresets({store,build,admission,warn=console.warn}) {
@@ -48,7 +58,7 @@ export function createStartupReconciler({ store, build, deployments, managedAgen
         if (signal?.aborted) return;
         void deployments().then(async service => {
           if (signal?.aborted) return;
-          const catalog = await service.agents.recover();
+          const catalog = await service.agents.recover({ includeDeleted: false });
           for (const agent of catalog.items || []) {
             if (signal?.aborted) return;
             try { await admission.ensure(agent.metadata.id, { agent }); }
