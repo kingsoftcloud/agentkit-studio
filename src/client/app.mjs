@@ -11,7 +11,6 @@ import { createCloudSessionStatus } from "./dsh/cloud-status.mjs";
 import { createNativeChildPanel } from "./dsh/native-children.mjs";
 import { createNavigation } from "./components/navigation.mjs";
 import { createRuntimeCatalogPage } from "./pages/runtime-catalog.mjs";
-import { createNativeAuthoringButton } from "./dsh/native-authoring.mjs";
 import { createAgentPages } from "./pages/agents.mjs";
 import { createPlatformResourcePicker } from "./pages/platform-resource-picker.mjs";
 import { createAgentEdit } from "./pages/agent-edit.mjs";
@@ -56,8 +55,8 @@ export function createStudioApp({ DshConnectorLinks, React, ReactDOM, primitives
   const { SecretInput, StudioMark, StudioWordmark, Pill, SectionHeading, OperationalPageHeading, OperationalPanel, ContentIntro, Metric, EmptyState, DisabledAction } = createStudioPrimitives({ React, ReactDOM });
   const { inputStyle, buttonStyle, pagerButtonStyle } = createFormStyles(BRAND);
   const ResourceDialog = createResourceDialog({ React, buttonStyle });
-  const { IconSettingsOutlineMedium, IconChevronDownOutlineRegular, IconInfoOutlineRegular, Menu, MenuItemButton, Input, Tooltip, Modal, MarkdownText, MarkdownDelegateProvider, DisclosureRow, StateDot, ImageLightbox, FileTypeIcon, Button, Tag } = primitives;
-  const ui = { React, ReactDOM, BRAND, PANELS, ALLOWED_RUNTIME_TYPES, RUNTIME_LABELS, DEPLOYMENT_LABELS, SecretInput, StudioMark, StudioWordmark, Pill, SectionHeading, OperationalPageHeading, OperationalPanel, ContentIntro, Metric, EmptyState, DisabledAction, inputStyle, buttonStyle, pagerButtonStyle, ResourceDialog, IconSettingsOutlineMedium, IconChevronDownOutlineRegular, InfoIcon: IconInfoOutlineRegular, Menu, MenuItemButton, Input, Tooltip, Modal, MarkdownText, MarkdownDelegateProvider, DisclosureRow, StateDot, ImageLightbox, FileTypeIcon, Button, Tag };
+  const { IconSettingsOutlineMedium, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconCloseOutlineRegular, IconInfoOutlineRegular, Menu, MenuItemButton, Input, Tooltip, Modal, MarkdownText, MarkdownDelegateProvider, DisclosureRow, StateDot, ImageLightbox, FileTypeIcon, Button, Tag } = primitives;
+  const ui = { React, ReactDOM, BRAND, PANELS, ALLOWED_RUNTIME_TYPES, RUNTIME_LABELS, DEPLOYMENT_LABELS, SecretInput, StudioMark, StudioWordmark, Pill, SectionHeading, OperationalPageHeading, OperationalPanel, ContentIntro, Metric, EmptyState, DisabledAction, inputStyle, buttonStyle, pagerButtonStyle, ResourceDialog, IconSettingsOutlineMedium, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconCloseOutlineRegular, InfoIcon: IconInfoOutlineRegular, Menu, MenuItemButton, Input, Tooltip, Modal, MarkdownText, MarkdownDelegateProvider, DisclosureRow, StateDot, ImageLightbox, FileTypeIcon, Button, Tag };
   const { STUDIO_VERSION, STUDIO_PLUGIN_VERSION, DSH_VERSION } = readProductVersions(window.__AGENTKIT_STUDIO__);
   const connectionOwner = createConnectionOwner();
   const hostRemote = createProductClient(connectionOwner.connection, { window });
@@ -66,8 +65,6 @@ export function createStudioApp({ DshConnectorLinks, React, ReactDOM, primitives
   const confirmation = createConfirmation({ document });
   const actions = createStudioActions({ confirm: confirmation.confirm });
   const authoring = createNativeAuthoring({ writeConversationAgent, events: window, createEvent: type => new CustomEvent(type) });
-  const NativeAuthoringButton = createNativeAuthoringButton({ React, authoring, MenuItemButton });
-  ui.NativeAuthoringButton = NativeAuthoringButton;
   const PlatformResourcePicker = createPlatformResourcePicker({ ui, hostRemote, window });
   ui.PlatformResourcePicker = PlatformResourcePicker;
   const AgentCreatePage = createAgentForm({ ui, hostRemote, actions, window });
@@ -80,7 +77,7 @@ export function createStudioApp({ DshConnectorLinks, React, ReactDOM, primitives
   ui.agentPresetsUnavailable = window.__AGENTKIT_STUDIO__?.hostCompatibility?.features?.['agent-presets']?.available === false;
   ui.OverviewPage = createOverviewPage({ ui, hostRemote, actions, window, CustomEvent });
   ui.WelcomeHeading = createWelcomeHeading({ React, window, readConversationAgentName });
-  ui.AgentContextSelector = createAgentSelector({ ui, hostRemote, readConversationAgent, writeConversationAgent });
+  ui.AgentContextSelector = createAgentSelector({ ui, hostRemote, authoring, readConversationAgent, writeConversationAgent });
   ui.CloudPermissionPresentation = createCloudPermissionPresentation({ ui, hostRemote, window });
   ui.CloudSessionStatus = createCloudSessionStatus({ ui, hostRemote, document, window });
   ui.NativeChildPanel = createNativeChildPanel({ ui, hostRemote }, harnessUI?.createNativeChildPanel);

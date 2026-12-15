@@ -15,7 +15,11 @@ export async function verifyStudioClientState(page) {
   assert.ok(mascot.y + mascot.height <= title.y + 1 && title.y + title.height <= workspaceBounds.y + 1,
     'the mascot, title and native workspace picker stack vertically');
   await card.getByRole('button', { name: '选择当前会话智能体', exact: true }).click();
-  await page.getByRole('menuitem', { name: '创建 Agent', exact: true }).click();
+  const picker = page.locator('.studio-agent-picker');
+  await picker.getByRole('searchbox', { name: '搜索 Agent', exact: true }).fill('NO_MATCH_AGENT_7B422');
+  await picker.getByText('没有匹配的 Agent', { exact: true }).waitFor();
+  assert.equal(await picker.getByRole('menuitem').count(), 1);
+  await picker.getByRole('menuitem', { name: '创建 Agent', exact: true }).click();
   const composer = page.locator('[role="textbox"][contenteditable="true"]');
   await composer.filter({ hasText: '我想通过对话创建一个 Agent' }).waitFor({ state: 'visible', timeout: 20000 });
   const draft = await composer.innerText();

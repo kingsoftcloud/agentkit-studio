@@ -121,7 +121,9 @@ export async function verifyStudioNativeSidebar(page, seed) {
     }
   }
   phase = 'native-session';
-  await choose('不使用 Agent');
+  const clearAgent = page.getByRole('button', { name: '取消绑定智能体', exact: true });
+  await clearAgent.click();
+  await clearAgent.waitFor({ state: 'hidden' });
   await page.locator('[data-composer-card] .studio-agent-trigger').filter({ hasText: /^星源$/u }).waitFor({ state: 'visible', timeout: 30000 });
   await page.locator('.ak-welcome-heading:visible').getByText('星源AgentKit', { exact: true }).waitFor({ state: 'visible' });
   await visible('native-session');

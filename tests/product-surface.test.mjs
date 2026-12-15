@@ -67,7 +67,6 @@ test('Studio conversation surface does not ship the legacy DSH hero copy', () =>
 
 test('Agent context selector uses the DSH Connection catalog and official session admission seam', () => {
   assert.match(clientSource, /callStudioOperation\(connection, 'agents\/list'/);
-  assert.match(clientSource, /不使用 Agent/);
   assert.match(clientSource, /callStudioOperation\(connection, 'agents\/ensure-preset'/);
   assert.match(clientSource, /agentPresets\.select\(sessionId, admission\.presetId\)/);
   assert.match(clientSource, /typeof selectedPreset === 'object' && selectedPreset\.ok === false/);
@@ -81,7 +80,6 @@ test('Agent context selector uses the DSH Connection catalog and official sessio
 });
 
 test('Agent authoring reuses the native composer and starts a fresh session from Agents', async () => {
-  assert.match(clientSource, /function NativeAuthoringButton/);
   assert.match(clientSource, /openAgentAuthoring/);
   assert.match(clientSource, /持续更新草稿/);
   assert.match(clientSource, /我明确确认草稿后再创建/);

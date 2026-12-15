@@ -23,7 +23,6 @@ export const CLIENT_PRIVATE_PROPERTIES = Object.freeze([
   "Metric",
   "ModelResourceDialog",
   "ModelSettingsSection",
-  "NativeAuthoringButton",
   "ObservabilityPage",
   "OperationalBars",
   "OperationalPageHeading",

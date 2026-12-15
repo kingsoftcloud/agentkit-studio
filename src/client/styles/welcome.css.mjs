@@ -150,9 +150,25 @@ button.ak-session-location-action:is(:hover, :focus-visible) {
 .studio-agent-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio-agent-trigger svg { flex: none; }
 .studio-agent-trigger:is(:hover, [aria-expanded="true"]) { background: var(--dsw-alias-interactive-bg-hover); }
-.studio-agent-picker { width: 320px; max-width: calc(100vw - 24px); }
-.studio-agent-picker > [role="presentation"] { max-height: min(320px, 48dvh); overflow-y: auto; }
-.studio-agent-picker [role="menuitem"] { min-width: 0; }
+.ak-agent-clear {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.ak-agent-clear:is(:hover, :focus-visible) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.studio-agent-picker[data-menu-popup] { width: min(264px, calc(100vw - 24px)); }
+.ak-agent-choice { display: flex; align-items: center; gap: 8px; }
+.ak-agent-choice > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ak-welcome-agent-notice { max-width: 28ch; color: var(--dsw-alias-state-error-primary); font-size: 12px; overflow-wrap: anywhere; }
 @media (pointer: coarse) {
   [data-composer-seat]:has(.ak-welcome-mascot) {
