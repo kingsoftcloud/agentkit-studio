@@ -70,6 +70,12 @@ export class RecoveryJournal {
     // Receipt means durably queued, not that the engine has already resumed.
     return { accepted: true, duplicate: result.changes === 0 };
   }
+  completed(id, call) {
+    const row = this.db.prepare('SELECT * FROM calls WHERE id=?').get(id);
+    if (!row || row.status !== 'completed' || row.fingerprint !== digest(call))
+      throw Object.assign(Error('TOOL_OUTCOME_UNKNOWN'), {code:'TOOL_OUTCOME_UNKNOWN'});
+    return JSON.parse(row.result);
+  }
   async execute(id, call, invoke) {
     const fingerprint = digest(call);
     const inserted = this.db.prepare('INSERT OR IGNORE INTO calls VALUES (?,?,?,NULL)')

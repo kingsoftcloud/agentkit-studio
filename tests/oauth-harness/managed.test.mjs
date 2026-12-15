@@ -90,3 +90,71 @@ test('KSXC cancels a stale waiting journal without renewing the caller or starti
   assert.equal(oauth.listPending().length,0);
  } finally {oauth.close();rmSync(directory,{recursive:true,force:true});}
 });
+
+test('KSXC rebinds an unconfirmed checkpoint before renewal, then exposes the original wait', async t => {
+  const directory = mkdtempSync(join(tmpdir(),'ksxc-rebind-'));
+  const runtime = {identity:{runtimeName:'ksxc'},declaration:{resources:{mcp_servers:[]}}};
+  const oauth = new ManagedOAuth({runtime,env:{},directory,adapters:{},ctx:{}});
+  t.after(() => { oauth.close(); rmSync(directory,{recursive:true,force:true}); });
+  const job = {input:{runId:'run',requestId:'inv'},admission:{claims:{task_id:'task'},permit:'permit'},
+    native:{threadId:'thread'},call:{callId:'call'},phase:'waiting',wait:{wait_id:'w',requires_resume:false}};
+  oauth.save(job);
+  const operations = [];
+  const ready = {wait_id:'w',requires_resume:true,status:'awaiting_authorization'};
+  oauth.client.call = async (op,payload) => {
+    operations.push(op);
+    if (op === 'GetMcpAuthorizationWait') return {...job.wait,status:'preparing'};
+    if (op === 'ConfirmMcpAuthorizationWait') {
+      assert.deepEqual(payload,{wait_id:'w',task_id:'task',runtime_ref:{
+        checkpoint_id:'run',thread_id:'thread',interrupt_id:'call',managed_run_id:'inv'}});
+      return ready;
+    }
+    throw Object.assign(Error('temporary'),{status:503});
+  };
+  await assert.rejects(oauth.recoverRequest('unused',job),{status:503});
+  assert.deepEqual(operations,['GetMcpAuthorizationWait','ConfirmMcpAuthorizationWait','RenewKsxcMcpCaller']);
+  assert.equal(oauth.listPending().length,1);
+  oauth.publish = async (context,name) => {
+    assert.equal(name,'mcp.authorization.requested');
+    assert.equal(context.wait,ready);
+    throw Error('card published');
+  };
+  await assert.rejects(oauth.executePending(job,true),/card published/);
+});
+
+test('KSXC lost resume acknowledgement replays only the matching receipt and never resolves another token', async t => {
+  const directory = mkdtempSync(join(tmpdir(),'ksxc-resumed-'));
+  const runtime = {identity:{runtimeName:'ksxc'},declaration:{resources:{mcp_servers:[]}}};
+  const oauth = new ManagedOAuth({runtime,env:{},directory,adapters:{},ctx:{}});
+  t.after(() => { oauth.close(); rmSync(directory,{recursive:true,force:true}); });
+  const job = {input:{runId:'run'},admission:{claims:{task_id:'task'},permit:'permit'},broker:{config_id:'cloud'},
+    binding:'cloud',call:{callId:'c',args:{operation:'call',tool:'get_vpc'}},
+    phase:'waiting',wait:{wait_id:'w',requires_resume:true,status:'credential_ready'}};
+  const result = {ok:true};
+  let effects=0, receipt;
+  oauth.adapters.callMcpTool = async () => { effects++;return result; };
+  oauth.io = async () => {};
+  oauth.publish = async () => {};
+  oauth.client.call = async (op,payload) => {
+    if (op==='GetMcpAuthorizationWait') return {...job.wait,status:receipt?'resumed':'credential_ready'};
+    if (op==='ResolveMcpCredential' && !receipt) return {resource:'https://example.test'};
+    if (op==='ConfirmMcpAuthorizationWait' && !receipt) {
+      receipt=payload.receipt_digest;
+      assert.match(receipt,/^[a-f0-9]{64}$/);
+      throw Error('lost response');
+    }
+    if (op==='RenewKsxcMcpCaller') {
+      assert.equal(payload.receipt_digest,receipt);
+      return {resource_permit:'renewed'};
+    }
+    assert.fail('unnecessary operation '+op);
+  };
+  await assert.rejects(oauth.executePending(job),/lost response/);
+  assert.deepEqual(await oauth.executePending(job,true),result);
+  assert.equal(effects,1);
+  job.call.args.tool='another_tool';
+  oauth.save(job);
+  await assert.rejects(oauth.recoverRequest('unused',job),{code:'TOOL_OUTCOME_UNKNOWN'});
+  assert.equal(oauth.listPending().length,0);
+  assert.equal(effects,1);
+});

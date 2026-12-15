@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { managedIdentityHeaders } from '../managed-runtime-identity.mjs';
-import { createPublicKey } from 'node:crypto';
+import { createHash, createPublicKey } from 'node:crypto';
 import { RecoveryJournal, canonical } from './recovery.mjs';
 import { ManagedOAuthClient } from './managed-client.mjs';
 import { executeProviderIO } from './provider-io.mjs';
@@ -15,6 +15,8 @@ const sessionContexts = new Map();
 export const currentOAuth = sessionId => active.getStore() || sessionContexts.get(sessionId);
 export const withNativeOAuthCall = (call, invoke) => nativeCalls.run(call, invoke);
 const fail = code => { throw Object.assign(new Error(code), {code}); };
+const receiptDigest = (job, result) => createHash('sha256')
+  .update(canonical([job.wait.wait_id, job.binding, job.call, result])).digest('hex');
 export const OAUTH_CAPABILITY = {schema:'mcp.authorization/v1',digest:'b9bc3b0c286a3b21b8a5dfee00ad83eaa28aa72e418140502c58fc2e0eced938'};
 
 export function readManagedAdmission(permit, runtime, input) {
@@ -59,10 +61,22 @@ export class ManagedOAuth {
   }
   async ksxcHeaders(job) {
     if (this.runtime.identity.runtimeName !== 'ksxc') return {};
+    const receipt = job.wait.status === 'resumed' ? this.completedResult(job) : undefined;
     const { resource_permit } = await this.client.call('RenewKsxcMcpCaller', {
       task_id: job.admission.claims.task_id, task_permit: job.admission.permit, wait_id: job.wait.wait_id,
+      ...(receipt !== undefined ? {receipt_digest: receiptDigest(job, receipt)} : {}),
     });
     return { 'x-agentengine-resource-permit': resource_permit };
+  }
+  completedResult(job) {
+    return this.journal.completed(job.admission.claims.task_id + ':' + job.call.callId,
+      {binding:job.binding,args:job.call.args});
+  }
+  confirmBinding(job) {
+    return this.client.call('ConfirmMcpAuthorizationWait', {wait_id:job.wait.wait_id,
+      ...(this.runtime.identity.runtimeName === 'ksxc' ? {task_id:job.admission.claims.task_id} : {}), runtime_ref:{
+      checkpoint_id:job.input.runId,thread_id:job.native.threadId,interrupt_id:job.call.callId,
+      managed_run_id:job.input.requestId}});
   }
   async run(input, invoke, publish, headers, signal, withResourceContext) {
     const admission = input[MCP_AUTHORIZATION];
@@ -175,20 +189,31 @@ export class ManagedOAuth {
       await new Promise(resolve=>setTimeout(resolve,100));
     }
     assertActive();
-    let wait=await this.client.call('EnsureMcpAuthorization',{task_id:taskId,config_id:broker.config_id,request_key:callId});
+    const ksxc = this.runtime.identity.runtimeName === 'ksxc';
+    let wait=await this.client.call('EnsureMcpAuthorization',{task_id:taskId,config_id:broker.config_id,request_key:callId,
+      ...(ksxc ? {task_permit:context.admission.permit} : {})});
     assertActive();
     Object.assign(context,{broker,wait,native,binding:id,call:{callId,args},phase:'waiting'});
-    this.save(context);
+    if (!ksxc) this.save(context);
     const session=this.ctx.get('sessions')?.get(context.input.sessionId);
     if(!session || await this.ctx.get('sessions').flush(session)!==true) fail('WAIT_NOT_DURABLE');
     assertActive();
     this.journal.bind(wait.wait_id,{run_id:taskId,session_id:broker.session_id,host_run_id:context.input.runId});
-    wait=await this.client.call('ConfirmMcpAuthorizationWait',{wait_id:wait.wait_id,runtime_ref:{
-      checkpoint_id:context.input.runId,thread_id:native.threadId,interrupt_id:callId, managed_run_id:context.input.requestId}});
+    // Recovery may re-confirm only after the session and its binding are durable.
+    if (ksxc) this.save(context);
+    try {
+      wait=await this.confirmBinding(context);
+    } catch (error) {
+      // A lost confirmation is not a tool failure. Keep the same call ID.
+      if (ksxc && (!error.status || error.status >= 500)) context.suspendForAuthorization?.();
+      throw error;
+    }
     assertActive();
-    context.wait=wait; this.save(context);
+    context.wait=wait;
+    if (!ksxc || wait.status === 'credential_ready') this.save(context);
     if(wait.status!=='credential_ready') {
       await this.publish(context,'mcp.authorization.requested');
+      if (ksxc) this.save(context);
       assertActive();
       context.suspendForAuthorization?.();
     }
@@ -211,9 +236,17 @@ export class ManagedOAuth {
   publicWait(context) { return {...context.wait,run_id:context.input.requestId}; }
   async executePending(context, continuing = false) {
     const taskId=context.admission.claims.task_id;
+    const ksxc = this.runtime.identity.runtimeName === 'ksxc';
+    if (ksxc && continuing && context.wait.requires_resume === false) {
+      context.wait = await this.confirmBinding(context);
+      if (context.wait.status === 'awaiting_authorization')
+        await this.publish(context,'mcp.authorization.requested');
+      this.save(context);
+    }
     while(true) {
       context.signal?.throwIfAborted();
-      await this.io(taskId,context.broker.config_id,context.wait.wait_id);
+      if (!ksxc || context.wait.status !== 'resumed')
+        await this.io(taskId,context.broker.config_id,context.wait.wait_id);
       const wait=await this.client.call('GetMcpAuthorizationWait',{wait_id:context.wait.wait_id});
       const previousWait = context.wait;
       context.wait=wait;
@@ -230,8 +263,13 @@ export class ManagedOAuth {
         await this.publish(context,'mcp.authorization.updated');
       }
       if(['credential_ready','resumed'].includes(wait.status)) {
-        if (continuing && this.runtime.identity.runtimeName === 'ksxc') {
+        if (continuing && ksxc) {
           context.resumeHeaders = await this.ksxcHeaders(context);
+        }
+        if (ksxc && wait.status === 'resumed') {
+          const result = this.completedResult(context);
+          await this.publish(context,'mcp.authorization.updated');
+          return result;
         }
         const credential=await this.client.call('ResolveMcpCredential',{wait_id:wait.wait_id});
         context.signal?.throwIfAborted();
@@ -241,7 +279,8 @@ export class ManagedOAuth {
         const result=await this.journal.execute(taskId+':'+callId,{binding:context.binding,args},()=>args.operation==='list'
           ? this.adapters.listMcpTools(binding)
           : this.adapters.callMcpTool(binding,args.tool,args.arguments || {}));
-        await this.client.call('ConfirmMcpAuthorizationWait',{wait_id:wait.wait_id,phase:'resumed'});
+        await this.client.call('ConfirmMcpAuthorizationWait',{wait_id:wait.wait_id,phase:'resumed',
+          ...(ksxc ? {receipt_digest:receiptDigest(context,result)} : {})});
         context.wait={...wait,status:'resumed'};
         await this.publish(context,'mcp.authorization.updated');
         return result;
@@ -251,15 +290,25 @@ export class ManagedOAuth {
   }
   async recoverRequest(origin, job) {
     const {input} = job;
+    let extra = {};
     if (this.runtime.identity.runtimeName === 'ksxc') {
-      // Cancellation and expiration can happen while there is no Host.
-      const wait = await this.client.call('GetMcpAuthorizationWait', {wait_id: job.wait.wait_id});
-      if (['cancelled', 'failed', 'expired'].includes(wait.status)) {
-        this.save({...job, wait, phase:wait.status});
-        return;
+      try {
+        // Cancellation and expiration can happen while there is no Host.
+        let wait = await this.client.call('GetMcpAuthorizationWait', {wait_id: job.wait.wait_id});
+        if (!wait.requires_resume && ['preparing', 'credential_ready'].includes(wait.status)) {
+          wait = await this.confirmBinding(job);
+        }
+        if (['cancelled', 'failed', 'expired'].includes(wait.status)) {
+          this.save({...job, wait, phase:wait.status});
+          return;
+        }
+        extra = await this.ksxcHeaders({...job,wait});
+      } catch (error) {
+        if (error.status === 403 || error.code === 'TOOL_OUTCOME_UNKNOWN')
+          this.save({...job,phase:'failed'});
+        throw error;
       }
     }
-    const extra = await this.ksxcHeaders(job);
     const response = await fetch(origin+'/agentengine/api/v1/RunAgent', {
       method:'POST', headers:{...job.headers, ...extra,
         authorization:'Bearer '+this.env.AGENTKIT_RUNTIME_TOKEN, 'content-type':'application/json',

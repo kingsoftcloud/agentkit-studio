@@ -155,12 +155,15 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
         // Only the Host's declared OAuth wrapper can promise that "list" is discovery.
         // Never let a business tool bypass KSXC approval by passing operation=list.
         const mcpRef = binding.tool._resourceId;
-        const discovery = args?.operation === 'list' &&
-          resourceAdapter.oauth?.bindings.has(typeof mcpRef === 'string' ? mcpRef : mcpRef?.resourceId);
-        if (runtime === 'ksxc' && binding.tool._source === 'mcp' && !discovery && binding.tool.annotations?.readOnlyHint !== true) {
+        const resourceId = typeof mcpRef === 'string' ? mcpRef : mcpRef?.resourceId;
+        const oauth = runtime === 'ksxc' && resourceAdapter.oauth?.bindings.has(resourceId);
+        if (runtime === 'ksxc' && binding.tool._source === 'mcp' && !(oauth && args?.operation === 'list') && binding.tool.annotations?.readOnlyHint !== true) {
           signal?.throwIfAborted();
+          const tool = oauth && args?.operation === 'call' && typeof args.tool === 'string'
+            && /^[\w.-]{1,128}$/.test(args.tool) ? args.tool : name;
           const decision = await authorizeTool?.({ toolName: name, callId,
-            reason: '执行已绑定的 KSXC 业务工具', arguments: args || {}, signal });
+            reason: oauth ? `调用 MCP ${resourceId} 的工具 ${tool}` : '执行已绑定的 KSXC 业务工具',
+            arguments: args || {}, signal });
           signal?.throwIfAborted();
           if (decision !== 'allowed-once') throw Object.assign(new Error('KSXC 业务工具调用未获批准。'), { code: 'KSXC_TOOL_NOT_APPROVED' });
         }
