@@ -160,7 +160,9 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
   return { list: async () => projectRows(await records()), get, connect,
     // Restore display-only presets even after deletion or a credential switch.
     // Every new turn still passes connect() with the current credential scope.
-    recover: async () => projectRows((await store.list()).filter(row => row.cloudAgentId && isStudioRuntimeType(row.plan.runtime))
+    recover: async ({ agentId, includeDeleted = true } = {}) => projectRows((await store.list()).filter(row =>
+      row.cloudAgentId && (!agentId || row.cloudAgentId === agentId) && (includeDeleted || row.state !== 'DELETED')
+      && isStudioRuntimeType(row.plan.runtime))
       .flatMap(row => deploymentVersions(row).map(version => ({ ...row, activeVersion: version })))) };
 }
 

@@ -628,11 +628,15 @@ test('three runtimes create from a frozen Build, synchronize the platform token,
       assert.equal(serialized.includes(secret), false); assert.equal(disk.includes(secret), false);
     }
     assert.equal((await stat(join(f.root, 'deployments', `${first.id}.json`))).mode & 0o077, 0);
-    assert.equal((await f.service.remove(first.id)).state, 'DELETED');
+    const retired = [];
+    const deleting = createStudioDeployments({ ...f.options, onDeleted: id => retired.push(id) });
+    assert.equal((await deleting.remove(first.id)).state, 'DELETED');
     assert.equal((await f.service.agents.list()).items.length, 0);
     assert.equal((await f.service.agents.recover()).items[0].deployment.state, 'DELETED', 'deleted deployment history still restores its native preset');
+    assert.deepEqual((await f.service.agents.recover({ includeDeleted: false })).items, []);
     await assert.rejects(() => f.service.agents.connect(ready.cloudAgentId), { code: 'DEPLOYMENT_DELETED' });
-    await f.service.remove(first.id); assert.equal(f.calls.filter(([action]) => action === 'delete').length, 1);
+    await deleting.remove(first.id); assert.equal(f.calls.filter(([action]) => action === 'delete').length, 1);
+    assert.deepEqual(retired, [ready.cloudAgentId]);
   }
 });
 

@@ -30,6 +30,21 @@ function admissionFor(t, options = {}) {
 
 const runtimeConfig = preset => preset.plugins.find(row => row.name.endsWith('/dsh-runtime-plugin')).config;
 
+test('deleting a degraded Agent cancels retries and does not republish its placeholder', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let probes = 0;
+  const { admission, registered, unregistered } = admissionFor(t, {
+    getSkillDefinitions: async () => { probes++; throw Error('offline'); },
+  });
+  const { presetId } = await admission.ensure(RECORD.metadata.id, { allowUnavailableResources: true });
+  await admission.releaseAgent(RECORD.metadata.id, RECORD.metadata);
+  t.mock.timers.tick(600_000);
+  await settle();
+  assert.equal(probes, 1);
+  assert.equal(registered.length, 1);
+  assert.deepEqual(unregistered, [presetId]);
+});
+
 test('a degraded preset is reprobed after 30s and the placeholder is replaced on success', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const info = t.mock.method(console, 'info');

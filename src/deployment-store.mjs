@@ -37,7 +37,7 @@ const storageFailure = (error, action, storeDir) => error?.syscall
   ? portableError('DEPLOYMENT_STORE_IO_FAILED', `本机部署记录${action}失败（${error.syscall} ${error.code}）：${error.path || storeDir}。请确认记录目录位于本机可写磁盘，网络主目录或同步盘会拒绝文件同步，安全软件也可能拦截；可通过 AGENTKIT_HOME 指向本机目录后重试`)
   : error;
 
-export function createDeploymentStore({ storeDir, clock = Date.now, fs = nodeFs }) {
+export function createDeploymentStore({ storeDir, clock = Date.now, fs = nodeFs, onDeleted }) {
   const ready = fs.mkdir(storeDir, { recursive: true, mode: 0o700 })
     .catch(error => { throw storageFailure(error, '初始化', storeDir); });
   const locks = new Map();
@@ -123,6 +123,10 @@ export function createDeploymentStore({ storeDir, clock = Date.now, fs = nodeFs 
       try { await durableWrite(temp, next); await fs.rename(temp, path(id)); await syncDirectory(); }
       catch (error) { throw storageFailure(error, '更新', storeDir); }
       finally { await fs.rm(temp, { force: true }); }
+      // A remove and a later status refresh can both confirm the deletion.
+      if (next.state === 'DELETED' && record.state !== 'DELETED' && next.cloudAgentId) {
+        await onDeleted?.(next.cloudAgentId);
+      }
       return next;
     });
   }

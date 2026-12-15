@@ -204,9 +204,9 @@ async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runti
 }
 
 export function createStudioDeployments({ storeDir, localStore, build, portableBundles, models, adapters, credentials, configuration,
-  client, operations, fetchImpl = fetch, env = process.env, storageFactory = createKs3BundleStore, ksxcAuthDrafts, serverClientPromise }) {
+  client, operations, fetchImpl = fetch, env = process.env, storageFactory = createKs3BundleStore, ksxcAuthDrafts, serverClientPromise, onDeleted }) {
   const previewKey = randomBytes(32);
-  const store = createDeploymentStore({ storeDir }), images = createDeploymentImages({ client, configuration });
+  const store = createDeploymentStore({ storeDir, onDeleted }), images = createDeploymentImages({ client, configuration });
   const active = new Map(), locks = new Map();
   function exclusive(id, work) {
     const next = (locks.get(id) || Promise.resolve()).then(work, work), settled = next.catch(() => {});

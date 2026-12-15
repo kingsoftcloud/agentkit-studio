@@ -506,7 +506,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     observability: await studioObservabilityPromise, cloudAgentIdForSession: sessionId => cloudChat?.cloudAgentIdForSession(sessionId),
   }) : undefined;
   let presetAdmission;
-  const restorePreset = presetId => restoreCloudSessionPreset(presetId, presetAdmission);
+  const restorePreset = presetId => restoreCloudSessionPreset(presetId, presetAdmission, deployments);
   const cloudChat = desktopConversation ? createCloudChatReadiness({
     registry: () => ctx.get('agentPresets'), sessions: () => ctx.get('sessions'),
     sessionQuery: () => ctx.get('sessionQuery'), agents: () => ctx.get('agents'),
@@ -685,8 +685,8 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   }
   // DSH restores a Session's selected preset before the browser can issue a
   // fresh agents/ensure-preset RPC, and honors session.create calls carrying
-  // an inherited agentPreset. Startup reconciliation therefore re-registers
-  // every dynamic agentkit-studio-agent-* preset; apply() waits for it below.
+  // an inherited agentPreset. Deleted deployments are restored only when a
+  // stored Session requests that exact preset, never by a catalog refresh.
   const reconciler = createStartupReconciler({
     store: agentStorePromise, build: studioBuildPromise, deployments,
     managedAgents: async signal => (await serverClientPromise).listAgents({ page: 1, pageSize: 100, remoteOnly: true }, { signal }),
@@ -695,6 +695,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   const configuredModelSelection = createAgentModelSelection({ models, agentStorePromise, codexModels, selectCodexAgentModel, CLOUD_PROVIDER, dshModelSelection });
   const createPresetAdmission = registry => new DshPresetAdmission({
     registry,
+    getSettings: () => ctx.get('settings'),
     resolveHarnessWorkspace,
     requiresHarnessWorkspace: () => nativeEngineRuntime.requiresServiceWorkspace,
     strictResources,
