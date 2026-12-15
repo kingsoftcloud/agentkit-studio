@@ -156,6 +156,20 @@ test('cloud deployment image support follows KSXC receipts without loading bundl
   assert.deepEqual(await inputs('kscc'), ['text']);
 });
 
+test('a stock DSH turn keeps its local trace without appending an unreadable Studio event', async () => {
+  const traces = [], writes = [];
+  const session = { id: 'native-session', append: type => writes.push(type) };
+  const observer = createDshTurnObservation({
+    canAppendReceipt: () => false, cloudAgentIdForSession: () => null,
+    observability: { syncTrace: trace => traces.push(trace) },
+  });
+  observer.onSessionEvent(session, { type: 'turn/start', seq: 1, data: { turn: 1 } });
+  observer.onSessionEvent(session, { type: 'turn/end', seq: 2, data: { turn: 1, reason: { kind: 'completed' } } });
+  await observer.flush();
+  assert.deepEqual(writes, []);
+  assert.deepEqual(traces.map(trace => trace.sessionId), [session.id]);
+});
+
 test('plain text, successful tool turns, and failed authorization share one trace per DSH turn', async t => {
   const storeDir = await mkdtemp(join(tmpdir(), 'studio-turn-observation-'));
   const bridge = createRuntimeBridge();

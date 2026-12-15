@@ -7,17 +7,21 @@ import { readClientSource } from './helpers/client-source.mjs';
 import { mountStudio } from '../src/client/dsh/mount.mjs';
 import React from 'react';
 import * as ReactDOM from 'react-dom';
-import { installTaskTimeline, requireNativeConversationPresentation } from '../src/client/dsh/task-timeline.mjs';
+import { compatibleHarnessUI, installTaskTimeline } from '../src/client/dsh/task-timeline.mjs';
 
 test('without an active Harness UI, Studio keeps the Host conversation renderer', () => {
   const ctx = { get slots() { assert.fail('The Host presentation slot must be left alone'); } };
   assert.doesNotThrow(() => installTaskTimeline(ctx, {}));
 });
 
-test('Native UI refuses a Host without the whole-conversation presentation seam', () => {
-  for (const slots of [{}, { snapshot: () => [] }, { snapshot: () => [{ type: 'slot', name: 'conversation.chat', kind: 'single' }] }])
-    assert.throws(() => requireNativeConversationPresentation(slots), { code: 'STUDIO_NATIVE_PRESENTATION_UNAVAILABLE' });
-  assert.doesNotThrow(() => requireNativeConversationPresentation({ snapshot: name => [{ type: 'slot', name, kind: 'single' }] }));
+test('only a Host with whole-conversation presentation receives the signed Harness UI', () => {
+  const module = { installTaskTimeline() {}, createNativeChildPanel() {} };
+  for (const slots of [{}, { snapshot: () => [] }, { snapshot: () => [{ type: 'slot', name: 'conversation.chat', kind: 'single' }] },
+    { snapshot: name => [{ type: 'slot', name, kind: 'chain' }] }])
+    assert.equal(compatibleHarnessUI(slots, module), undefined);
+  const supported = { snapshot: name => [{ type: 'slot', name, kind: 'single' }] };
+  assert.equal(compatibleHarnessUI(supported, module), module);
+  assert.equal(compatibleHarnessUI(supported, null), undefined);
 });
 
 test('Studio disables the independent DSH account welcome and recharge flow', async () => {

@@ -37,8 +37,8 @@ export function createHostCompatibility({ getService, dshVersion, requiredDsh, r
     const report = inspect(), state = report.features[feature];
     if (!state) throw new TypeError(`Unknown Studio Host feature: ${feature}`);
     if (state.available) return;
-    const reason = !report.baseline.compatible ? 'DSH baseline' : !report.contract.compatible ? 'compatibility contract' : state.missingCapabilities.join(', ');
-    throw Object.assign(new Error(`Studio ${feature} is unavailable: ${reason}. Install the compatible Studio Host.`), {
+    const action = { 'agent-presets': '使用智能体预设', automation: '运行 Studio 自动化任务', 'frozen-runtime': '运行已构建的智能体' }[feature];
+    throw Object.assign(new Error(`当前 DSH 不支持${action}。请在配套的 AgentKit Studio 桌面端继续。`), {
       code: 'STUDIO_HOST_INCOMPATIBLE', status: 503,
       details: { status: 503, feature, baseline: report.baseline, contract: report.contract, missingCapabilities: state.missingCapabilities },
     });

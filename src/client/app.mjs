@@ -79,6 +79,7 @@ export function createStudioApp({ DshConnectorLinks, React, ReactDOM, primitives
   Object.assign(ui, createNavigation({ ui }));
   Object.assign(ui, createOperationalComponents({ ui }));
   ui.StartChecks = createStartChecks({ ui, hostRemote, window, CustomEvent });
+  ui.agentPresetsUnavailable = window.__AGENTKIT_STUDIO__?.hostCompatibility?.features?.['agent-presets']?.available === false;
   ui.OverviewPage = createOverviewPage({ ui, hostRemote, actions, window, CustomEvent });
   ui.WelcomeHeading = createWelcomeHeading({ React, window, readConversationAgentName });
   ui.AgentContextSelector = createAgentSelector({ ui, hostRemote, readConversationAgent, writeConversationAgent });
@@ -87,6 +88,7 @@ export function createStudioApp({ DshConnectorLinks, React, ReactDOM, primitives
   ui.NativeChildPanel = createNativeChildPanel({ ui, hostRemote }, harnessUI?.createNativeChildPanel);
   ui.installHarnessTimeline = harnessUI?.installTaskTimeline;
   ui.harnessUIDescriptor = harnessUIDescriptor;
+  ui.harnessPresentationUnavailable = Boolean(harnessUIDescriptor && !harnessUI && !harnessUIError);
   ui.harnessUIError = harnessUIError;
   ui.RuntimeCatalogPage = createRuntimeCatalogPage({ ui, hostRemote, window, CustomEvent });
   ui.DomainPage = createDomainPage({ ui });
