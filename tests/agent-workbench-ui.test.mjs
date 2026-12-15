@@ -49,7 +49,7 @@ const cloud = target => ({ metadata: { id: target.cloudAgentId, name: '云端工
   spec: { runtime: { type: 'codex' } }, deployment: { observedVersionId: 'v-observed' } });
 const frozen = { metadata: { id: localId, revision: 2 }, spec: { instructions: { system: '冻结版本文本' } } };
 
-function harness(initialAgent, agentWorkbench, extraProps, extraRemote) {
+function harness(initialAgent, agentWorkbench, extraProps, extraRemote, extraUi) {
   const state = [];
   const effects = [];
   const pendingEffects = [];
@@ -78,7 +78,7 @@ function harness(initialAgent, agentWorkbench, extraProps, extraRemote) {
   const Page = createAgentWorkbenchPage({
     ui: { React: { createElement, useEffect, useMemo: factory => factory(), useRef: value => useState({ current: value })[0], useState }, EmptyState: 'empty', Pill: 'pill', StudioSubnav: 'nav', StudioPageTabs: 'tabs',
       DeliveryPage: 'delivery', ObservabilityPage: 'observability', AutomationPage: 'automation', EvaluationPage: 'evaluation',
-      ChannelsPage: 'channels', ResourceDialog: 'dialog', RUNTIME_LABELS: {}, DEPLOYMENT_LABELS: {} },
+      ChannelsPage: 'channels', ResourceDialog: 'dialog', RUNTIME_LABELS: {}, DEPLOYMENT_LABELS: {}, ...extraUi },
     window: {}, hostRemote: { agentWorkbench, ...extraRemote },
     actions: { bindAgent: async args => calls.bound.push(args) },
   });
@@ -267,6 +267,24 @@ test('the workbench follows the first deployment to readiness without manually r
   await ui.settle();
   assert.deepEqual(refreshed, [target.id]);
   assert.ok(ui.text('云端已发布'));
+});
+
+test('stock DSH keeps draft editing and direct cloud sessions without offering preset-bound conversations', async () => {
+  const host = { agentPresetsUnavailable: true };
+  const draft = harness(local, async () => ({ localAgent: local, deployments: [], cloudStatus: 'not-linked' }), {}, {}, host);
+  await draft.settle();
+  assert.equal(draft.button('对话'), undefined);
+  draft.button('编辑').props.onClick();
+  assert.deepEqual(draft.calls.edited, [localId]);
+  const managed = { ...cloud(targetA), source: 'agentengine-managed-runtime', managedRuntime: true,
+    spec: { runtime: { type: 'dsh-native' } } };
+  const opened = [];
+  const remote = harness(managed, async () => ({ cloudAgent: managed, cloudStatus: 'available', deployments: [] }),
+    { onOpenCloudSession: agent => opened.push(agent.id) }, {}, host);
+  await remote.settle();
+  assert.equal(remote.button('对话 · 云端 Agent'), undefined);
+  remote.button('云端会话').props.onClick();
+  assert.deepEqual(opened, [targetA.cloudAgentId]);
 });
 
 test('local workbench routes draft editing, chat, deployment and observation through the same Agent', async () => {

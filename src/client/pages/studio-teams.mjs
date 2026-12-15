@@ -2,6 +2,7 @@ import { expertPortrait } from '../components/template-symbols.mjs';
 
 function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.document }) {
   const { React } = ui;
+  const canRunTeam = !ui.agentPresetsUnavailable;
   const { createElement: h, useState, useEffect, useRef } = React;
   function teamMark(team, size) {
     return h(ui.TemplateArtwork, { kind: 'team', size,
@@ -176,10 +177,10 @@ function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.
               h('div', { className: 'ak-person-actions' },
                 h(Faces, { team: item, agents: data.agents }),
                 h('button', { onClick: () => { setError(''); setEdit(structuredClone(item)); } }, '编辑团队'),
-                h('button', { onClick: () => openTask(item) }, '填写任务')))))),
+                h('button', { onClick: () => openTask(item) }, canRunTeam ? '填写任务' : '查看详情')))))),
       edit || target || run ? h(
         "dialog",
-        { ref: dialog, className: "sq-modal", "aria-label": edit ? edit.id ? "编辑专家团" : "新建专家团" : run ? "专家团运行" : "召唤专家团", onCancel: (e) => {
+        { ref: dialog, className: "sq-modal", "aria-label": edit ? edit.id ? "编辑专家团" : "新建专家团" : run ? "专家团运行" : canRunTeam ? "召唤专家团" : "专家团详情", onCancel: (e) => {
           e.preventDefault();
           close();
         } },
@@ -187,10 +188,10 @@ function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.
         error ? h("p", { role: "alert", className: "sq-error" }, error) : null,
         edit?.unavailable ? h('div', { className: 'ak-team-empty' },
           h('p', null, '还没有可组队的本地专家'),
-          h('p', { className: 'sq-muted' }, '可以先创建使用 DSH Native 或 Harness 的专家，也可以从模板直接组建一支团队。'),
+          h('p', { className: 'sq-muted' }, canRunTeam ? '可以先创建使用 DSH Native 或 Harness 的专家，也可以从模板直接组建一支团队。' : '先创建本地专家，再选择团队成员。'),
           h('div', { className: 'sq-sticky' },
             h('button', { className: 'sq-btn', onClick: () => { close(); onCreateExpert(); } }, '前往我的专家'),
-            h('button', { className: 'sq-btn primary', onClick: () => { close(); onDiscover(); } }, '从模板组建')))
+            h('button', { className: 'sq-btn primary', onClick: () => { close(); onDiscover(); } }, canRunTeam ? '从模板组建' : '浏览模板')))
           : edit && h(React.Fragment, null,
           h('label', { className: 'sq-field' }, '团队名称', h('input', { value: edit.name, autoFocus: true,
             placeholder: '例如，产品评审小组', onChange: e => change('name', e.target.value) })),
@@ -221,26 +222,30 @@ function createStudioTeamPages({ ui, hostRemote, actions, document = globalThis.
             h('button', { className: 'sq-btn primary', disabled: busy || !valid, onClick: save }, busy ? '保存中…' : '保存专家团'))),
         target ? h(React.Fragment, null,
           h(Roster, { team: target, agents: data.agents }),
-          h('label', { className: 'sq-field sq-task' }, '这次需要团队完成什么？',
+          canRunTeam && h('label', { className: 'sq-field sq-task' }, '这次需要团队完成什么？',
             h('textarea', { value: task, autoFocus: true, disabled: busy,
               onChange: e => { setTask(e.target.value); requestKey.current = null; },
               placeholder: '写下目标、已有材料和期望的交付形式…' })),
           h('div', { className: 'sq-task-actions' },
-            h('span', { className: 'sq-muted' }, '开始后，成员会共享任务和消息并调用模型。'),
-            h('button', { className: 'sq-btn primary', disabled: busy || !task.trim(), onClick: start },
+            h('span', { className: 'sq-muted' }, canRunTeam ? '开始后，成员会共享任务和消息并调用模型。' : '可以查看分工和运行记录。发起或继续协作请打开 AgentKit Studio 桌面端。'),
+            canRunTeam && h('button', { className: 'sq-btn primary', disabled: busy || !task.trim(), onClick: start },
               busy ? '正在准备专家与资源…' : '开始团队协作')),
-          history.length ? h("div", null, h("h3", null, "最近运行"), history.slice(0, 8).map((item) => h("button", { key: item.id, className: "sq-btn", style: { display: "block", width: "100%", textAlign: "left", marginBottom: 8 }, onClick: async () => {
-          setBusy(true);
-          try {
-            const value = await hostRemote.teams("resume", { runId: item.id });
-            setTarget(null);
-            setRun(value);
-          } catch (e) {
-            setError(e.message);
-          } finally {
-            setBusy(false);
-          }
-        } }, `${new Date(item.createdAt).toLocaleString()} · v${item.teamRevision} · ${item.task.slice(0, 60)}`))) : null) : null,
+          history.length ? h('div', null, h('h3', null, '最近运行'), history.slice(0, 8).map(item => {
+            const label = `${new Date(item.createdAt).toLocaleString()} · v${item.teamRevision} · ${item.task.slice(0, 60)}`;
+            if (!canRunTeam) return h('p', { key: item.id, className: 'sq-muted' }, label);
+            return h('button', { key: item.id, className: 'sq-btn', style: { display: 'block', width: '100%', textAlign: 'left', marginBottom: 8 }, onClick: async () => {
+              setBusy(true);
+              try {
+                const value = await hostRemote.teams('resume', { runId: item.id });
+                setTarget(null);
+                setRun(value);
+              } catch (e) {
+                setError(e.message);
+              } finally {
+                setBusy(false);
+              }
+            } }, label);
+          })) : null) : null,
         run ? h(React.Fragment, null, h("p", { className: "sq-muted" }, `团队 v${run.teamRevision} · ${status(run.status)} · 运行在本机`), h("p", null, run.task), run.error ? h("p", { className: "sq-error", role: "alert" }, run.error.message) : null, run.members.map((member) => h("div", { className: "sq-run-member", key: member.id }, h("button", { className: "sq-btn", onClick: () => actions.openSession(member.id) }, run.roles.find((x) => x.name === member.name)?.label || member.name), h("span", { className: "sq-muted" }, member.lastError ? `执行失败 · ${member.lastError.code}` : { running: "执行中", inactive: "空闲", provisioning: "准备中", failed: "启动失败" }[member.status] || member.status))), h("h3", { style: { fontSize: 15 } }, "共享任务"), !run.tasks.length ? h("p", { className: "sq-muted" }, "暂无共享任务") : null, run.tasks.map((item) => h("div", { className: "sq-run-task", key: item.id }, item.subject, " · ", { pending: "待处理", in_progress: "进行中", completed: "已完成", deleted: "已删除" }[item.status], item.ownerName ? ` · ${item.ownerName}` : "")), run.output ? h("section", null, h("h3", { style: { fontSize: 15 } }, "主理人的最新回复"), h("div", { className: "sq-result" }, run.output)) : null, h("div", { className: "sq-sticky" }, h("button", { className: "sq-btn", onClick: async () => {
           try {
             setRun(await hostRemote.teams("stop", { runId: run.id }));

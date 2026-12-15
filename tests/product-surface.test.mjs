@@ -139,6 +139,14 @@ test('parent Studio mounting preserves local composer services and never install
   assert.ok(effects.includes('agentkit-studio: KSXC gateway visibility'));
 
   registered.length = effects.length = 0;
+  mountStudio(ctx, { ...app, ui: { ...app.ui, agentPresetsUnavailable: true } });
+  assert.ok(!registered.some(entry => entry.name === 'conversation.hero.agentPreset'));
+  assert.ok(!registered.some(entry => entry.id === 'agentkit-studio-welcome-agent'));
+  assert.ok(!effects.includes('agentkit-studio:native-agent-session-defaults'));
+  assert.ok(registered.some(entry => entry.name === 'settings.section' && entry.id === 'agentkit-cloud-credentials'));
+  assert.ok(registered.some(entry => entry.name === 'main' && entry.key === 'studio-overview'));
+
+  registered.length = effects.length = 0;
   window.location.origin = hostOrigin;
   app.hostRemote.modelCards = () => assert.fail('paired devices must not read the desktop model card catalog');
   mountStudio(ctx, app);

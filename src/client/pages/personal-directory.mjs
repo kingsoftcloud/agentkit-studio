@@ -13,14 +13,16 @@ export function createPersonalDirectory({ ui, hostRemote, actions, window }) {
     const starters = [
       ['新建' + label, team ? '选择主理人，邀请已有专家分工协作' : '给专家起名，写下职责和擅长的事', team ? 'team' : 'edit', onNew],
       ...(team ? [] : [['对话创建', '描述需求，和 AI 一起完善配置', 'chat', onConversation]]),
-      [team ? '从模板组建' : '从模板添加', team ? '沿用现成分工，按需调整团队成员' : '按场景找专家，可直接用或自定义', 'panels', onDiscover],
+      team && ui.agentPresetsUnavailable
+        ? ['浏览专家团模板', '查看团队分工和任务示例', 'panels', onDiscover]
+        : [team ? '从模板组建' : '从模板添加', team ? '沿用现成分工，按需调整团队成员' : '按场景找专家，自定义职责和能力', 'panels', onDiscover],
     ];
     return h('section', { className: 'ak-personal', 'aria-label': '我的' + label },
       !empty && total != null && h(HeaderAction, null, h('div', { className: 'ak-people-tools' },
         h('label', { className: 'ak-personal-search' }, glyph(h, 'search'),
           h('input', { type: 'search', 'aria-label': '搜索我的' + label, placeholder: '搜索我的' + label,
             value: query, onChange: e => onSearch(e.target.value) })),
-        h('button', { type: 'button', onClick: onDiscover }, '从模板添加'),
+        h('button', { type: 'button', onClick: onDiscover }, team && ui.agentPresetsUnavailable ? '浏览模板' : '从模板添加'),
         onConversation && h('button', { type: 'button', onClick: onConversation }, '对话创建'),
         h('button', { type: 'button', onClick: onNew, 'data-variant': 'primary' }, glyph(h, 'add'), '新建' + label))),
       empty && h('div', { className: 'ak-starters' + (team ? '' : ' ak-expert-starters') }, starters.map(([title, detail, icon, onClick]) =>
@@ -102,7 +104,7 @@ export function createPersonalDirectory({ ui, hostRemote, actions, window }) {
             : Number.isFinite(updated) ? '最近更新于 ' + new Date(updated).toLocaleDateString() : '本地专家'),
           h('div', { className: 'ak-person-actions' },
             h('button', { onClick: () => onOpen(agent) }, '管理'),
-            h('button', { onClick: () => openChat(id), disabled: !!chat }, glyph(h, 'chat', 15), chat === id ? '正在打开…' : '开始对话')));
+            !ui.agentPresetsUnavailable && h('button', { onClick: () => openChat(id), disabled: !!chat }, glyph(h, 'chat', 15), chat === id ? '正在打开…' : '开始对话')));
       })),
       !loading && !error && data?.total > 24 && h('nav', { className: 'ak-people-pager', 'aria-label': '我的专家分页' },
         h('button', { disabled: page <= 1, onClick: () => setPage(page - 1) }, '上一页'),
