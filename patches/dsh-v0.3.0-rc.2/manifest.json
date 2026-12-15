@@ -3191,12 +3191,87 @@
       },
       "sequence": 50,
       "sha256": "6665f38e780b534c6bf3cb7826a08478795ca29aeac277d30645495a115570c8"
+    },
+    {
+      "id": "110",
+      "file": "110-desktop-update-provider-range-policy.patch",
+      "category": "updater",
+      "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
+      "dependsOn": [
+        "022",
+        "032"
+      ],
+      "affectedFiles": [
+        "apps/desktop/src/updates/electron-updater/provider.ts",
+        "apps/desktop/tests/update-provider.spec.ts"
+      ],
+      "affectedPackages": [
+        "@deepseek-ai/dsh-desktop"
+      ],
+      "contracts": [
+        "The desktop update provider honors useMultipleRangeRequest: false in the signed package for initial checks and channel changes. An executor that disables multipart requests keeps that restriction."
+      ],
+      "risk": "high",
+      "maintainerRole": "Studio Desktop maintainers",
+      "upstreamStatus": {
+        "state": "not-submitted",
+        "evidence": "The pinned provider passes default runtime options directly to GenericProvider."
+      },
+      "removeWhen": "The pinned provider applies the packaged range restriction and preserves stricter runtime options.",
+      "verification": {
+        "hostTests": [
+          "apps/desktop/tests/update-provider.spec.ts"
+        ],
+        "integrations": [
+          "source",
+          "macos",
+          "windows",
+          "installed-update"
+        ]
+      },
+      "sequence": 51,
+      "sha256": "f612ff0171ed29b2e67013efcf15a1bc612321753ee6498d70ea008552992a74"
+    },
+    {
+      "id": "111",
+      "file": "111-composer-modal-focus.patch",
+      "category": "general-fix",
+      "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
+      "dependsOn": [],
+      "affectedFiles": [
+        "packages/client/ui-conversation/src/client/skeleton/InputBar.tsx",
+        "packages/client/ui-conversation/tests/input-bar.client.spec.tsx"
+      ],
+      "affectedPackages": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ],
+      "contracts": [
+        "A conversation becoming editable or switching sessions keeps keyboard focus in an open dialog. A desktop composer outside a dialog still restores focus normally when no dialog is open."
+      ],
+      "risk": "medium",
+      "maintainerRole": "Studio Desktop maintainers",
+      "upstreamStatus": {
+        "state": "not-submitted",
+        "evidence": "InputBar automatically focuses the desktop draft editor when it becomes editable, including behind an open dialog."
+      },
+      "removeWhen": "The upstream desktop composer respects active dialogs on editor mount, session switch and unlock.",
+      "verification": {
+        "hostTests": [
+          "packages/client/ui-conversation/tests/input-bar.client.spec.tsx"
+        ],
+        "integrations": [
+          "source",
+          "dsh-web"
+        ]
+      },
+      "sequence": 52,
+      "sha256": "55303f2e1fc215cf9be1b7f230a7127adc8c05ae4282b5122898c5119c3a84f9"
     }
   ],
-  "patchedTree": "f92b316115e3182d12196d932844c85802d40a04",
-  "patchedSourceSha256": "38074cda53cb3063add80cc39b554c52b53b4069b765dd45ed6989ba43e4cf75",
+  "patchedTree": "d218ffd92698ddc51eb50138382066a62a0e3a4f",
+  "patchedSourceSha256": "b482bbab5ed94a876fc7df85c6cc3f4a3c71288d6ce1f6279defb438d161f7f7",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "007d88a63f2c0b789caa2bff5e1d47ca5852fcc3c7f8072491857118f0d3e977"
+    "sha256": "5226c8c2279f686786ed709b87a3c644c5d72689b7b100071d66be2f344945a9"
   }
 }

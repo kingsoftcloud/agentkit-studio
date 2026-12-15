@@ -102,6 +102,21 @@ test('the first Windows development update after a stable mirror can find its pr
   assert.deepEqual(f.uploads.filter(key => key.includes(previous)), [oldKey]);
 });
 
+test('Windows preserves differential downloads before moving development clients to a newer stable release', async t => {
+  const f = await fixture(t), previous = '0.2.2-rc.1.20261019.4';
+  const feed = 'studio/feeds/win-x64/develop.yml', name = 'AgentKit-Studio-win-x64.exe';
+  const source = 'studio/' + previous + '/develop/' + name;
+  const map = gzipSync(JSON.stringify({ files: [{ offset: 0, sizes: [42], checksums: ['abc'] }] }));
+  f.objects.set(feed, Buffer.from(YAML.stringify({ version: previous, files: [{ url: f.options.origin + '/' + source, size: 42 }] })));
+  f.objects.set(source + '.blockmap', map);
+  await publishWindowsCandidate(f.options);
+  const next = YAML.parse(f.objects.get(feed).toString());
+  const oldKey = new URL(next.files[0].url.replace(next.version, previous)).pathname.slice(1) + '.blockmap';
+  assert.deepEqual(f.objects.get(oldKey), map);
+  assert.ok(f.uploads.indexOf(oldKey) < f.uploads.indexOf(feed));
+  assert.deepEqual(f.uploads.filter(key => key.includes(previous)), [oldKey]);
+});
+
 test('stable publication advances an older development feed without replacing an equal development build', async t => {
   const f = await fixture(t, 'stable');
   const dev = 'studio/feeds/win-x64/develop.yml', old = 'dsh-desk/feeds/win-x64/develop.yml';

@@ -89,7 +89,7 @@ try {
   const logger = Object.fromEntries(['debug', 'info', 'warn', 'error'].map(key => [key, () => {}]));
   const reconstruct = path => new GenericDifferentialDownloader(info, executor, {
     newUrl: new URL(`${origin}/studio-1.0.1.zip`), oldFile, newFile: path,
-    cancellationToken: token, isUseMultipleRangeRequest: false, requestHeaders: {}, logger,
+    cancellationToken: token, isUseMultipleRangeRequest: feeds.isUseMultipleRangeRequest, requestHeaders: {}, logger,
   }).download(oldMap, newMap);
   const output = join(root, 'reconstructed.zip');
   await reconstruct(output);
