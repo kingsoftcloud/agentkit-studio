@@ -35,7 +35,9 @@ export function createResourceDialog({ React, buttonStyle }) {
       h('div', { style: { minWidth: 0, overflowWrap: 'anywhere' } },
         h('h2', { style: right ? undefined : { margin: 0, color: BRAND.ink, fontSize: '18px' } }, title),
         detail ? h('p', { style: right ? undefined : { margin: '6px 0 0', color: BRAND.inkMuted, fontSize: '12px', lineHeight: 1.5 } }, detail) : null),
-      h('button', { type: 'button', 'aria-label': '关闭', onClick: onClose, autoFocus: trapsKeys || undefined, style: right ? undefined : { ...buttonStyle(), padding: '5px 9px', fontSize: '14px' } }, '×')),
+      // The drawer's close button overlaps the macOS window drag strip.
+      h('button', { type: 'button', 'aria-label': '关闭', 'data-studio-no-drag': right || undefined,
+        onClick: onClose, autoFocus: trapsKeys || undefined, style: right ? undefined : { ...buttonStyle(), padding: '5px 9px', fontSize: '14px' } }, '×')),
       right ? h('div', { className: 'ak-observe-drawer-body' }, children) : children));
   }
   return ResourceDialog;

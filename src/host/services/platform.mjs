@@ -17,6 +17,8 @@ export function createPlatformServices(ctx, { env: runtimeEnv, portableRuntime, 
     })));
     const deploymentClientPromise = Promise.all([import('../../server-client.mjs'), configurationPromise])
         .then(([{ createAgentEngineDeploymentClient }, configuration]) => createAgentEngineDeploymentClient({ configuration, ...cloudEndpointOptions }));
+    const cloudObservationClientPromise = managedRuntime ? null : Promise.all([import('../../server-client.mjs'), configurationPromise])
+        .then(([{ createCloudObservationClient }, configuration]) => createCloudObservationClient({ configuration, ...cloudEndpointOptions }));
     const nativeDshConfig = !managedRuntime && !portableRuntime && runtimeEnv.AGENTKIT_STUDIO_NATIVE_DSH_CONFIG_FILE;
     let nativeDshCarrier;
     const getNativeDshCarrier = nativeDshConfig ? () => {
@@ -32,5 +34,5 @@ export function createPlatformServices(ctx, { env: runtimeEnv, portableRuntime, 
     }
     const runtimeFetch = createCloudRuntimeFetch({ configuration: configurationPromise });
     ctx.effect(() => () => runtimeFetch.close(), 'agentkit-studio: cloud runtime transport lifetime');
-    return { configurationPromise, credentialsService, serverClientPromise, deploymentClientPromise, runtimeFetch, getNativeDshCarrier };
+    return { configurationPromise, credentialsService, serverClientPromise, deploymentClientPromise, cloudObservationClientPromise, runtimeFetch, getNativeDshCarrier };
 }

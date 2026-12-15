@@ -839,7 +839,8 @@ test('the Codex bridge records a completed local trace', async () => {
         yield { type: 'reasoning', text: '分析' };
         yield { type: 'tool', phase: 'started', name: 'search' };
         yield { type: 'tool', phase: 'completed', name: 'search' };
-        yield { type: 'text', text: '完成' };
+        yield { type: 'text', text: '完' };
+        yield { type: 'text', text: '成' };
       },
     },
   });
@@ -849,6 +850,35 @@ test('the Codex bridge records a completed local trace', async () => {
   assert.equal(traces[0].sessionId, 'session-codex');
   assert.equal(traces[0].events.at(-1).event_type, 'run.completed');
   assert.deepEqual(traces[0].events.filter(event => event.event_type === 'tool.started').map(event => event.payload.name), ['search']);
+  const payloads = type => traces[0].events.filter(event => event.event_type === type).map(event => event.payload);
+  assert.deepEqual(payloads('turn.input'), [{ chars: 2, operation: 'input', text: '搜索' }]);
+  assert.deepEqual(payloads('turn.text'), [
+    { chars: 1, operation: 'append', text: '完' },
+    { chars: 1, operation: 'append', text: '成' },
+    { chars: 2, operation: 'snapshot', text: '完成' },
+  ]);
+  assert.deepEqual(payloads('turn.reasoning'), [{ chars: 2 }]);
+});
+
+test('peer continuations are sent to the local runtime without becoming observed user input', async () => {
+  const notice = { role: 'user', source: { kind: 'agent-message', form: 'relay' }, content: 'private peer report' };
+  const options = { model: 'local:peer-agent', messages: [notice], studioNativeTools: true };
+  const traces = [];
+  const adapter = createDshRuntimeAdapter({
+    observability: { syncTrace: async trace => traces.push(trace) },
+    codexRuntime: { async *stream({ input }) {
+      assert.equal(input, notice.content);
+      yield { type: 'text', text: '收到' };
+    } },
+    localHandler: async () => async (_req, res, context) => {
+      assert.equal(context.captureUserInput, false);
+      res.end();
+    },
+  });
+  await Array.fromAsync(adapter.stream({ ...options, studioRuntime: 'codex' }));
+  assert.ok(traces[0].events.every(event => event.event_type !== 'turn.input'));
+  assert.ok(!JSON.stringify(traces[0]).includes(notice.content));
+  await Array.fromAsync(adapter.stream({ ...options, studioRuntime: 'dsh-native' }));
 });
 
 test('the Codex bridge records a canceled local trace before rethrowing', async () => {

@@ -225,7 +225,7 @@ button.studio-overview-metric:hover { background: var(--dsw-alias-interactive-bg
 .studio-operational-surface { min-width: 0; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 22px; }
 .studio-operational-surface form label { font-size: 14px !important; font-weight: 500 !important; }
 .studio-operational-surface form :is(input:not([type=checkbox]):not([type=radio]),select,textarea) { border-radius: 10px !important; border-width: .5px !important; margin-top: 8px !important; }
-.studio-operational-surface button, .studio-operational-table button { border-radius: 12px !important; font-weight: 400; }
+.studio-operational-surface button, .studio-operational-table button { border-radius: var(--studio-button-radius, 12px) !important; font-weight: 400; }
 .studio-operational-table tbody tr:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .studio-task-row:hover, .studio-plugin-row:hover { background: var(--dsw-alias-interactive-bg-hover) !important; }
 .studio-task-row button { background: transparent !important; height: 28px !important; padding: 0 8px !important; }

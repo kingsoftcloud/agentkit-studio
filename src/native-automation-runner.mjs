@@ -22,7 +22,7 @@ async function persistCompletedSession(persistence, session, signal) {
   } finally { signal.removeEventListener('abort', abort); }
 }
 
-export function createNativeAutomationRunner({ getService, admit, observe, selectModel, loadReplay, assertHostCompatible, executionPolicy, timeoutMs = 300000, reuseSession = false } = {}) {
+export function createNativeAutomationRunner({ getService, admit, observe, selectModel, loadReplay, assertHostCompatible, executionPolicy, traceIdForTurn, timeoutMs = 300000, reuseSession = false } = {}) {
   // A frozen cloud runtime declares its own default; unattended local automation
   // keeps the stricter headless default.
   const declaredMode = readExecutionMode(executionPolicy?.permissionMode) || UNATTENDED_EXECUTION_POLICY.permissionMode;
@@ -44,7 +44,7 @@ export function createNativeAutomationRunner({ getService, admit, observe, selec
       signal.throwIfAborted();
       if (replay) {
         if (!requireReplay && onFrame) replayNativeRequestFrames(replay, onFrame);
-        return nativeRunResult(replay, sessionId, startedAt);
+        return nativeRunResult(replay, sessionId, startedAt, traceIdForTurn);
       }
     }
     // A committed delivery projection restricts execution; it never grants
@@ -109,7 +109,7 @@ export function createNativeAutomationRunner({ getService, admit, observe, selec
           const tail = await readNativeTailEvents(controller, sessionId, signal);
           const reason = tail.findLast(item => item.type === 'turn/end')?.data?.reason;
           if (!reason?.kind || reason.kind === 'completed') throw error;
-          return nativeRunResult(tail, sessionId, startedAt);
+          return nativeRunResult(tail, sessionId, startedAt, traceIdForTurn);
         }
       }
       else {
@@ -117,7 +117,7 @@ export function createNativeAutomationRunner({ getService, admit, observe, selec
         const page = await controller.page({ address: { kind: 'session', sessionId }, throughSeq: projection?.asOfSeq ?? -1, maxMessages: 200 }, signal);
         events = (page?.records || []).filter(item => item.type === 'event').map(item => item.event);
       }
-      return nativeRunResult(events, sessionId, startedAt);
+      return nativeRunResult(events, sessionId, startedAt, traceIdForTurn);
     } finally { unobserve?.(); }
   });
   const runner = request => {
@@ -154,11 +154,20 @@ async function readNativeTailEvents(controller, sessionId, signal) {
   return (page?.records || []).filter(item => item.type === 'event').map(item => item.event);
 }
 
-function nativeRunResult(events, sessionId, startedAt) {
-  const end = events.findLast(item => item.type === 'turn/end');
+function nativeRunResult(events, sessionId, startedAt, traceIdForTurn) {
+  const endIndex = events.findLastIndex(item => item.type === 'turn/end');
+  const end = events[endIndex];
+  const runId = end && `dsh:${sessionId}:${end.seq}`;
+  const start = traceIdForTurn && end && events.slice(0, endIndex).findLast(item => item.type === 'turn/start' || item.type === 'turn/end');
+  const identity = start?.type === 'turn/start' && Number.isSafeInteger(start.seq) && start.seq >= 0
+    && Number.isSafeInteger(start.data?.turn) && start.data.turn === end.data?.turn
+    && Number.isSafeInteger(end.seq) && start.seq < end.seq ? { traceId: traceIdForTurn(sessionId, start.seq), turnStartSeq: start.seq } : undefined;
   if (end?.data?.reason?.kind !== 'completed') {
     const reason = end?.data?.reason;
-    throw Object.assign(new Error(reason?.error?.message || `自动化运行未完成：${reason?.kind || '没有回合结束记录'}`), { code: reason?.error?.code || 'AUTOMATION_RUN_FAILED' });
+    throw Object.assign(new Error(reason?.error?.message || `自动化运行未完成：${reason?.kind || '没有回合结束记录'}`), {
+      code: reason?.error?.code || 'AUTOMATION_RUN_FAILED',
+      ...(traceIdForTurn && Number.isSafeInteger(end?.seq) && end.seq > 0 && { evaluationTrace: { sessionId, runId, ...identity } }),
+    });
   }
   const messages = events.filter(event => event.type === 'assistant/message');
   const output = (messages.at(-1)?.data?.message?.content || []).filter(part => part.type === 'text').map(part => part.text || '').join('');
@@ -170,5 +179,5 @@ function nativeRunResult(events, sessionId, startedAt) {
   } : undefined;
   const toolCalls = [...new Map(events.filter(event => event.type === 'tool/call' || event.type === CODEX_TOOL_EVENT).map(event => [event.data.callId, { name: event.data.name, callId: event.data.callId }])).values()];
   const resourceChecks = events.filter(event => event.type === RESOURCE_CHECK_EVENT).map(event => sanitizeResourceCheck(event.data)).filter(Boolean);
-  return { sessionId, runId: `dsh:${sessionId}:${end.seq}`, output, tokenUsage, latencyMs: Date.now() - startedAt, toolCalls, resourceChecks };
+  return { sessionId, runId, ...identity, output, tokenUsage, latencyMs: Date.now() - startedAt, toolCalls, resourceChecks };
 }

@@ -20,8 +20,8 @@ export default String.raw`
 [data-studio-delivery] .af-row-desc { font-size: 12px; line-height: 18px; }
 [data-studio-delivery] .af-row-control { min-width: 0; max-width: min(55%,360px); }
 [data-studio-delivery] .af-row-control :is(.af-select,.af-input) { height: 32px; max-width: 360px; min-width: 0; width: 100%; text-overflow: ellipsis; }
-[data-studio-delivery] .af-btn { height: 32px; padding: 0 12px; border-radius: 12px; font-size: 13px; }
-[data-studio-delivery] .af-btn[data-size="sm"] { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; }
+[data-studio-delivery] .af-btn { height: 32px; padding: 0 12px; border-radius: var(--studio-button-radius, 12px); font-size: 13px; }
+[data-studio-delivery] .af-btn[data-size="sm"] { height: 28px; padding: 0 10px; border-radius: var(--studio-button-radius, 8px); font-size: 12px; }
 [data-studio-delivery] .af-btn.ad-build-primary[data-variant="primary"]:disabled { background: var(--dsw-alias-button-primary-fill,#0b0b0d) !important; color: var(--dsw-alias-label-primary-foreground,#fff) !important; }
 [data-studio-delivery] .af-btn[data-variant="ghost"] { border-color: transparent; background: transparent; }
 [data-studio-delivery] .studio-cfoot { justify-content: flex-end; margin: 0 -16px; padding: 12px 16px; }

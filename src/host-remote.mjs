@@ -175,7 +175,7 @@ export function createStudioHostRemote(options = {}) {
     evaluations: (query = '') => request(`/api/v1/evaluations${query ? `?${query}` : ''}`),
     evaluation: id => request(`/api/v1/evaluations/${encodeURIComponent(id)}`),
     evaluationRun: id => request(`/api/v1/evaluation-runs/${encodeURIComponent(id)}`),
-    evaluationRuns: (query = '') => request(`/api/v1/evaluation-runs${query ? `?${query}` : ''}`),
+    evaluationRuns: (query = '', signal) => request(`/api/v1/evaluation-runs${query ? `?${query}` : ''}`, { signal }),
     createEvaluation: (payload, idempotencyKey) => request('/api/v1/evaluations', { method: 'POST', headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined, body: JSON.stringify(payload) }),
     importEvaluationFile: body => request('/api/v1/evaluation-files', { method: 'POST', body }),
     tracesOverview: (query = '') => request(`/api/v1/traces/overview${query ? `?${query}` : ''}`),

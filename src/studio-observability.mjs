@@ -8,6 +8,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, unlink, open, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NATIVE_SKILL_EVENTS, selectNativeSkillEvents } from './contracts/engine-skill-events.mjs';
+import { hasLocalTurnBody, withoutLocalTurnBody } from './local-trace-text.mjs';
 import { cloudTraceRunId } from './cloud-chat-contract.mjs';
 
 export class StudioObservabilityError extends Error {
@@ -35,17 +36,27 @@ const matchesTraceScope = (record, agentId, executionLocation) =>
   (!agentId || record.agentId === agentId)
   && (!executionLocation || (record.executionLocation || 'local') === executionLocation);
 
-function projectSpans(events) {
+function projectSpans(events, calls) {
   const spans = [];
   const skillIds = new Set();
   const rootSpanId = randomUUID().replace(/-/g, '').slice(0, 16);
   const rootStart = events.length ? new Date(events[0].at).getTime() : Date.now();
   const rootEnd = events.length ? new Date(events[events.length - 1].at).getTime() : rootStart;
   spans.push({ spanId: rootSpanId, parentSpanId: null, name: 'run', kind: 'INTERNAL', startedAt: new Date(rootStart).toISOString(), endedAt: new Date(rootEnd).toISOString(), attributes: { 'run.id': events[0]?.run_id || '', 'session.id': events[0]?.session_id || '' } });
-  for (const event of events) {
+  if (calls?.length) {
+    for (const call of calls) spans.push({ ...call, parentSpanId: call.parentSpanId || rootSpanId });
+  }
+  for (const [index, event] of events.entries()) {
     const type = String(event.event_type || event.type || '');
-    if (type.startsWith('tool.') || type.startsWith('turn.') || type.startsWith('model.') || type === 'resource.checked') {
-      spans.push({ spanId: randomUUID().replace(/-/g, '').slice(0, 16), parentSpanId: rootSpanId, name: type, kind: 'INTERNAL', startedAt: event.at, endedAt: event.at, attributes: { seq: event.seq || 0, ...event.payload } });
+    if ((!calls?.length && /^(tool|turn|model)\./.test(type)) || type === 'resource.checked') {
+      const attributes = { seq: event.seq || 0, ...event.payload };
+      const span = { spanId: randomUUID().replace(/-/g, '').slice(0, 16), parentSpanId: rootSpanId, name: type, kind: 'INTERNAL', startedAt: event.at, endedAt: event.at, attributes };
+      if (hasLocalTurnBody(event)) {
+        // Keep the preview once, on its local event. The OTLP projection uses only attributes.
+        delete attributes.text;
+        span.eventIndex = index;
+      }
+      spans.push(span);
     }
     if (type === 'tool.completed' && event.payload?.name === 'execute_skills') {
       let result = event.payload.content;
@@ -101,7 +112,15 @@ async function saveTrace(path, record) {
 function normalizeTrace(record) {
   const duration = Date.parse(record.completedAt) - Date.parse(record.startedAt);
   const tokenUsage = measuredUsage(record.measuredTokenUsage, record.events || []);
-  const spans = (record.spans || []).map(span => ({ ...span, durationMs: Math.max(0, Date.parse(span.endedAt) - Date.parse(span.startedAt)) || 0 }));
+  const spans = (record.spans || []).map(span => {
+    const interval = Date.parse(span.endedAt) - Date.parse(span.startedAt);
+    const durationMs = Number.isFinite(interval) && interval >= 0 ? interval : span.durationMs;
+    const source = record.events?.[span.eventIndex];
+    const hasBody = (record.executionLocation || 'local') === 'local' && Number.isInteger(span.eventIndex)
+      && hasLocalTurnBody(source) && span.name === (source.event_type || source.type);
+    return { ...span, ...(hasBody && { attributes: { ...span.attributes, text: source.payload.text } }),
+      durationMs: Number.isFinite(durationMs) && durationMs >= 0 ? durationMs : null };
+  });
   const otlp = structuredClone(record.otlp);
   const otlpTraceId = createHash('sha256').update(String(record.traceId)).digest('hex').slice(0, 32);
   for (const resource of otlp?.resourceSpans || []) for (const scope of resource.scopeSpans || []) for (const span of scope.spans || []) { span.traceId = otlpTraceId; if (span.kind === 'INTERNAL') span.kind = 1; if (!span.parentSpanId) delete span.parentSpanId; }
@@ -124,11 +143,12 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
     });
   }
 
-  async function syncTrace({ traceId, sessionId, agentId, agentName, status, startedAt, completedAt, executionLocation = 'local', provenance, events = [], measuredTokenUsage }) {
+  async function syncTrace({ traceId, sessionId, agentId, agentName, status, startedAt, completedAt, executionLocation = 'local', provenance, events = [], localCalls, measuredTokenUsage }) {
     await ensureDir();
     if (!Array.isArray(events) || events.length > MAX_TRACE_EVENTS || events.some(event => Buffer.byteLength(JSON.stringify(event), 'utf8') > MAX_TRACE_EVENT_BYTES)) throw new StudioObservabilityError('TRACE_TOO_LARGE', 'Trace 事件超过大小或数量上限');
     traceId = traceStorageId(traceId || `trace_${randomUUID().replace(/-/g, '')}`);
-    const spans = projectSpans(events);
+    if (executionLocation !== 'local' || provenance?.actualLocation === 'cloud') events = events.map(withoutLocalTurnBody);
+    const spans = projectSpans(events, executionLocation === 'local' && ['none', 'local'].includes(provenance?.actualLocation) ? localCalls : undefined);
     const tokenUsage = measuredUsage(measuredTokenUsage, events);
     const record = {
       traceId,
@@ -137,7 +157,7 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
       status: String(status || 'completed'), startedAt: String(startedAt || (events[0]?.at || new Date().toISOString())),
       completedAt: String(completedAt || (events[events.length - 1]?.at || new Date().toISOString())),
       tokenUsage, ...(measuredTokenUsage ? { measuredTokenUsage: tokenUsage } : {}), spanCount: spans.length, spans, events,
-      otlp: { resourceSpans: [{ resource: { attributes: [{ key: 'agent.id', value: { stringValue: String(agentId || '') } }, { key: 'agent.name', value: { stringValue: String(agentName || '') } }] }, scopeSpans: [{ spans: spans.map(span => ({ traceId: traceId, spanId: span.spanId, parentSpanId: span.parentSpanId, name: span.name, kind: span.kind, startTimeUnixNano: String(new Date(span.startedAt).getTime() * 1e6), endTimeUnixNano: String(new Date(span.endedAt).getTime() * 1e6), attributes: Object.entries(span.attributes).map(([key, value]) => ({ key, value: { stringValue: String(value) } })) })) }] }] },
+      otlp: { resourceSpans: [{ resource: { attributes: [{ key: 'agent.id', value: { stringValue: String(agentId || '') } }, { key: 'agent.name', value: { stringValue: String(agentName || '') } }] }, scopeSpans: [{ spans: spans.map(span => ({ traceId: traceId, spanId: span.spanId, parentSpanId: span.parentSpanId, name: span.name, kind: ['STEP', 'LLM', 'TOOL'].includes(span.kind) ? 'INTERNAL' : span.kind, startTimeUnixNano: String(new Date(span.startedAt).getTime() * 1e6), ...(span.endedAt && { endTimeUnixNano: String(new Date(span.endedAt).getTime() * 1e6) }), attributes: Object.entries(span.attributes).map(([key, value]) => ({ key, value: { stringValue: String(value) } })) })) }] }] },
     };
     await saveTrace(join(storeDir, `${record.traceId}.json`), record);
     await cleanup();
@@ -203,7 +223,7 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
     };
   }
 
-  async function list({ range = '24h', agentId, sessionId, cloudSessionId, executionLocation, query, limit = 200 } = {}) {
+  async function list({ range = '24h', agentId, sessionId, cloudSessionId, executionLocation, query, limit = 200, retained } = {}) {
     const ms = parseRange(range);
     const cutoff = Date.now() - ms;
     const records = (await loadAll()).filter(record => new Date(record.startedAt).getTime() >= cutoff
@@ -212,7 +232,8 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
       && (!cloudSessionId || cloudTraceRunId(record, agentId, cloudSessionId))
       && (!query || `${record.agentName} ${record.agentId} ${record.traceId} ${record.runId} ${record.sessionId} ${record.status}`.toLowerCase().includes(String(query).toLowerCase())));
     records.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-    return { items: records.slice(0, Number(limit)).map(record => ({ executionLocation: record.executionLocation || 'local', provenance: record.provenance, runId: record.runId, durationMs: record.durationMs, totalTokens: record.totalTokens, traceId: record.traceId, agentId: record.agentId, agentName: record.agentName, sessionId: record.sessionId, status: record.status, startedAt: record.startedAt, completedAt: record.completedAt, tokenUsage: record.tokenUsage, spanCount: record.spanCount })) };
+    const scoped = agentId && executionLocation === 'local' && String(retained) === 'true' ? records : records.slice(0, Number(limit));
+    return { items: scoped.map(record => ({ executionLocation: record.executionLocation || 'local', provenance: record.provenance, runId: record.runId, durationMs: record.durationMs, totalTokens: record.totalTokens, traceId: record.traceId, agentId: record.agentId, agentName: record.agentName, sessionId: record.sessionId, status: record.status, startedAt: record.startedAt, completedAt: record.completedAt, tokenUsage: record.tokenUsage, spanCount: record.spanCount })) };
   }
 
   async function get(traceId) {

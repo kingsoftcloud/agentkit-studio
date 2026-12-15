@@ -11,6 +11,21 @@ import { ksxcChatFailure, KSXC_ORIGIN_CHANGE_FAILURE } from './ksxc-auth-env.mjs
 import { STUDIO_MANAGED_RUNTIME_TYPES } from './runtime-types.mjs';
 
 const API_VERSION = '2024-06-12';
+const OBSERVATION_ACTIONS = new Set(['ListAgentSessions', 'ListAgentTraces', 'GetAgentTrace']);
+const OBSERVATION_ERRORS = new Map([
+  ['TRACE_RANGE_TOO_LARGE', '筛选或排序范围超过 5,000 条，请缩小时间范围或选择会话。'],
+  ['INVALID_ARGUMENT', '云端链路查询参数无效'],
+  ['UNAUTHENTICATED', '云端身份验证失败'],
+  ['ACTION_FORBIDDEN', '当前账号无权读取该 Agent 的链路'],
+  ['SESSION_SCOPE_REQUIRED', '当前账号只能查询指定会话的链路，请输入会话 ID'],
+  ['CONTENT_FORBIDDEN', '当前账号无权读取链路正文'],
+  ['RESOURCE_NOT_FOUND', '未找到可访问的云端链路'],
+  ['OBSERVABILITY_BINDING_UNAVAILABLE', '该 Agent 的云端观测项目尚未就绪'],
+  ['RATE_LIMITED', '云端观测请求过于频繁，请稍后重试'],
+  ['UPSTREAM_ERROR', '云端观测服务返回异常'],
+  ['UPSTREAM_UNAVAILABLE', '云端观测数据暂不可用'],
+  ['UPSTREAM_TIMEOUT', '读取云端观测数据超时'],
+]);
 const MANAGED_AGENT_READ_ROUTE_TTL_MS = 60_000;
 
 const KSXC_WPS_FAILURES = new Map([
@@ -190,6 +205,12 @@ export function createAgentEngineClient(options) {
   const client = createClient(options, SERVER_ACTIONS);
   const management = createClient(options, managementActions);
   return { ...client, manageCloudResource: createCloudResourceManager(options, management) };
+}
+
+/** Host-only KOP reader. The generic server/action bridge cannot call these actions. */
+export function createCloudObservationClient(options) {
+  const { action } = createClient(options, OBSERVATION_ACTIONS);
+  return { action };
 }
 
 /** A trusted Host SDK endpoint is distinct from the generic Studio server URL.
@@ -389,6 +410,10 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     const endpoints = resolveEndpointPolicy();
     const base = resolveBase(values);
     const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname);
+    const observation = OBSERVATION_ACTIONS.has(name);
+    if (observation && !endpoints.isKop(base)) {
+      throw new AgentEngineError('CLOUD_OBSERVATION_GATEWAY_UNAVAILABLE', '云端链路查询需要 AICP 网关');
+    }
     // The official inner AICP endpoint is HTTP, also used by the explicit
     // inner-account fallback below. An explicitly configured inner endpoint
     // must have the same contract. A separate Host resource SDK client may
@@ -517,18 +542,24 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         const failure = deploymentGatewayError(gatewayCode, response.status) || (permissionCheck && 'DEPLOYMENT_PERMISSION_UNVERIFIED');
         if (failure) throw new AgentEngineError(failure, deploymentPermissionMessages[failure], info);
       }
+      if (kop && ['InvalidActionOrVesion', 'InvalidActionOrVersion'].includes(observation ? gatewayCode : envelope?.Error?.Code)) {
+        throw new AgentEngineError('SERVER_ACTION_NOT_REGISTERED',
+          `云端网关尚未开放 ${name}（API ${apiVersion}）；请发布对应 Action 后重试`,
+          info);
+      }
       if (!envelope) throw new AgentEngineError('SERVER_INVALID_RESPONSE', 'Server 未返回有效 JSON', { status: response.status, action: name, requestId: responseRequestId });
       const nativeResource = ['RetrieveKnowledge', 'QueryMemorySdk', 'CreateMemorySdk', 'ListMemories', 'UpdateMemory', 'DeleteMemory'].includes(name)
         || (allowedActions === managementActions && apiVersion === '2025-11-14')
         || (preserveEnvelope && name === 'ListSessions');
       const codeValid = envelope?.Code == null ? nativeResource : [0, 200].includes(Number(envelope.Code));
       if (!response.ok || !envelope || !codeValid || envelope.Error || envelope.ResponseMetadata?.Error) {
-        if (kop && ['InvalidActionOrVesion', 'InvalidActionOrVersion'].includes(envelope?.Error?.Code)) {
-          throw new AgentEngineError('SERVER_ACTION_NOT_REGISTERED',
-            `云端网关尚未开放 ${name}（API ${apiVersion}）；请发布对应 Action 后重试`,
-            { status: response.status, requestId: responseRequestId, action: name });
-        }
         const status = !response.ok ? response.status : Number(envelope?.Code) || 502;
+        if (observation && envelope.Action === name && OBSERVATION_ERRORS.has(envelope.ReasonCode)) {
+          const error = new AgentEngineError(envelope.ReasonCode, OBSERVATION_ERRORS.get(envelope.ReasonCode),
+            { status, requestId: responseRequestId, action: name });
+          error.reasonCode = envelope.ReasonCode;
+          throw error;
+        }
         if ((name === 'RollbackVersion' || (name === 'UpdateAgent' && payload.DeploymentType === 'ManagedRuntime'))
           && payload.ExpectedVersionId && status === 409
           && [envelope.Data?.Error?.Code, envelope.Error?.Code, envelope.ResponseMetadata?.Error?.Code].includes('VERSION_CONFLICT')) {
@@ -550,6 +581,9 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         // Upstream messages can echo input or credentials. Keep the renderer error bounded and metadata-only.
         throw new AgentEngineError(status === 429 ? 'SERVER_RATE_LIMITED' : 'SERVER_ACTION_FAILED',
           `${name} 请求失败（${status}）`, { status, requestId: responseRequestId, action: name });
+      }
+      if (observation && (envelope.Action !== name || envelope.Code !== 200)) {
+        throw new AgentEngineError('SERVER_INVALID_RESPONSE', '云端观测响应与请求不匹配', { status: 502, requestId: responseRequestId, action: name });
       }
       const cloudMcp = kop && name === 'GetMCP' && envelope.Data?.mcp_id === payload.Id && envelope.Data?.enable_auth === true;
       return { data: preserveEnvelope ? envelope : nativeResource ? (envelope.Data ?? envelope) : envelope.Data,

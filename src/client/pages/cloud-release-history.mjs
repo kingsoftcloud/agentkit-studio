@@ -1,3 +1,4 @@
+import { cloudVersionPages } from '../state/cloud-version-pages.mjs';
 import { createAgentPodLogs } from './agent-pod-logs.mjs';
 import { breadcrumb } from '../components/breadcrumb.mjs';
 import { publicErrorMessage, publicFailureContent, redactDiagnosticText, redactSensitiveText } from '../../diagnostic-text.mjs';
@@ -108,17 +109,10 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
       data && !data.summaryOnly && pager(data.Total, '差异'));
   }
 
-  // Versions are creation-ordered. An older one can be current after a rollback.
   async function findVersion(agentId, match, signal) {
-    for (let page = 1; ; page++) {
-      const result = await hostRemote.listCloudAgentVersions(agentId, page, signal, 100);
-      if (!belongs(result, agentId) || result.Page !== page || !Number.isSafeInteger(result.PageSize) || result.PageSize < 1
-        || !Number.isSafeInteger(result.TotalCount) || result.TotalCount < 0 || !Array.isArray(result.Versions)
-        || !result.Versions.every(row => belongs(row, agentId) && typeof row.VersionId === 'string' && row.VersionId)) {
-        throw Error('无法核对云端版本与所选智能体。');
-      }
-      const version = result.Versions.find(match);
-      if (version || !result.Versions.length || page * result.PageSize >= result.TotalCount || signal.aborted) return version;
+    for await (const versions of cloudVersionPages(hostRemote, agentId, signal)) {
+      const version = versions.find(match);
+      if (version) return version;
     }
   }
   function CurrentVersion({ agentId, refreshKey }) {

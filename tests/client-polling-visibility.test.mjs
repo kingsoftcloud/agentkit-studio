@@ -6,8 +6,14 @@ import { createChannelsPage } from '../src/client/pages/channels.mjs';
 import { createCloudSessionPage } from '../src/client/pages/cloud-session.mjs';
 import { createDeliveryPages } from '../src/client/pages/delivery.mjs';
 import { createCloudSessionStatus } from '../src/client/dsh/cloud-status.mjs';
+import { createCloudTraceList } from '../src/client/pages/cloud-trace-list.mjs';
+import { createLocalEvaluationView } from '../src/client/pages/local-evaluation-view.mjs';
+import { createEvaluationPage } from '../src/client/pages/evaluation.mjs';
+import { createLocalEvaluationRunQuery } from '../src/client/pages/local-evaluation-run-query.mjs';
+import { pageEvaluationRuns } from '../src/evaluation-run-list.mjs';
 import { cloudTaskState, createAnswerDrafts } from '../src/client/dsh/cloud-task.mjs';
 import { createObservabilityPage } from '../src/client/pages/observability.mjs';
+import { createLocalTraceConversation } from '../src/client/components/local-trace-conversation.mjs';
 import { createResourceDialog } from '../src/client/components/resource-dialog.mjs';
 
 const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter(item => item !== null && item !== undefined && item !== false) });
@@ -47,6 +53,89 @@ function createHookRuntime() {
   };
   return { React, settle, tree: () => tree };
 }
+
+test('cloud traces pin the service window across pages, retain the selected page on return and discard superseded requests', async () => {
+  const runtime = createHookRuntime(), requests = [];
+  const Page = createCloudTraceList({ ui: { React: runtime.React }, hostRemote: {
+    cloudAgentSessions: async () => ({}),
+    cloudAgentTraces: (payload, signal) => new Promise(resolve => requests.push({ payload, signal, resolve })),
+  } });
+  const opened = [];
+  const agentId = 'cloud-a', props = { agentId, agentName: '工单助手', onOpenTrace: selection => opened.push(selection) };
+  const window = { StartTime: '2026-12-03T01:02:03.987654321Z', EndTime: '2026-12-10T01:02:03.987654321Z' };
+  const respond = (req, id) => req.resolve({ AgentId: agentId, ...window,
+    Page: req.payload.Page, PageSize: req.payload.PageSize, Total: 24, Traces: [{ TraceId: id, SessionId: 's-1' }] });
+  const find = pred => walk(runtime.tree()).find(pred);
+  const pager = () => find(node => node.props.label === '云端链路');
+  await runtime.settle(Page, props);
+  assert.deepEqual(requests[0].payload, { AgentId: agentId, Page: 1, PageSize: 20, IncludeUsage: true, SortBy: 'StartedAt', SortOrder: 'DESC', OnlyAbnormal: false, TimeRange: 'LAST_7_DAYS' });
+  const searchField = () => find(node => node.props['aria-label'] === 'Trace ID');
+  find(node => node.type === 'button' && node.props.onClick && !node.props['aria-label']).props.onClick();
+  await runtime.settle(Page, props);
+  find(node => node.props.onSelect && node.props.onBack).props.onSelect('s-1');
+  await runtime.settle(Page, props);
+  assert.equal(requests[0].signal.aborted, true);
+  assert.equal(requests[1].payload.SessionId, 's-1');
+  respond(requests[1], 'trace-first');
+  await runtime.settle(Page, props);
+  pager().props.onChange(2);
+  await runtime.settle(Page, props);
+  assert.deepEqual(requests[2].payload, { AgentId: agentId, Page: 2, PageSize: 20, IncludeUsage: true, SortBy: 'StartedAt', SortOrder: 'DESC', OnlyAbnormal: false, SessionId: 's-1', ...window });
+  respond(requests[2], 'trace-older');
+  await runtime.settle(Page, props);
+  const traceButton = id => find(node => node.type === 'button' && node.props['aria-label'] === id);
+  const button = traceButton('trace-older');
+  let focused = 0;
+  const element = { focus() { focused++; } };
+  button.props.onClick({ currentTarget: element });
+  assert.deepEqual(opened, [{ agentId, agentName: props.agentName, trace: { TraceId: 'trace-older', SessionId: 's-1' } }]);
+  await runtime.settle(Page, { ...props, visible: false });
+  assert.equal(focused, 0);
+  await runtime.settle(Page, props);
+  assert.equal(pager().props.page, 2);
+  assert.equal(searchField().props.value, '');
+  assert.equal(focused, 1);
+  assert.equal(requests.length, 3);
+  pager().props.onSizeChange(10);
+  await runtime.settle(Page, props);
+  assert.deepEqual(requests[3].payload, { AgentId: agentId, Page: 1, PageSize: 10, IncludeUsage: true, SortBy: 'StartedAt', SortOrder: 'DESC', OnlyAbnormal: false, SessionId: 's-1', ...window });
+  find(node => node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
+  await runtime.settle(Page, props);
+  assert.equal(requests[3].signal.aborted, true);
+  assert.deepEqual(requests[4].payload, { AgentId: agentId, Page: 1, PageSize: 10, IncludeUsage: true, SortBy: 'StartedAt', SortOrder: 'DESC', OnlyAbnormal: true, SessionId: 's-1', TimeRange: 'LAST_7_DAYS' });
+  respond(requests[4], 'trace-abnormal');
+  respond(requests[3], 'stale');
+  await runtime.settle(Page, props);
+  assert.ok(traceButton('trace-abnormal'));
+  assert.equal(traceButton('stale'), undefined);
+});
+
+test('local conversation reads discard late responses and reject a different trace or agent', async () => {
+  const runtime = createHookRuntime(), requests = [];
+  const { useTraceConversation } = createLocalTraceConversation(runtime.React, {
+    traceConversation: (traceId, agentId, signal) => new Promise(resolve => requests.push({ traceId, agentId, signal, resolve })),
+  });
+  const first = { traceId: 'a', agentId: 'local' }, second = { ...first, traceId: 'b' };
+  const messages = [{ role: 'user', text: 'turn b' }];
+  const useTurn = ({ traceId, agentId, enabled }) => useTraceConversation(traceId, agentId, enabled);
+  await runtime.settle(useTurn, { ...first, enabled: false });
+  assert.equal(requests.length, 0);
+  await runtime.settle(useTurn, first);
+  await runtime.settle(useTurn, first);
+  assert.equal(requests.length, 1);
+  await runtime.settle(useTurn, second);
+  assert.equal(requests[0].signal.aborted, true);
+  requests[1].resolve({ ...second, messages });
+  requests[0].resolve({ ...first, messages: [] });
+  await runtime.settle(useTurn, second);
+  assert.deepEqual(runtime.tree().conversation, { ...second, messages });
+  const third = { ...first, traceId: 'c' };
+  await runtime.settle(useTurn, third);
+  requests[2].resolve({ ...third, agentId: 'other-agent', messages });
+  await runtime.settle(useTurn, third);
+  assert.equal(runtime.tree().conversation, null);
+  assert.equal(runtime.tree().failed, true);
+});
 
 function mountCloudSessionPicker(managedCloudSessions, agent = { id: 'ar-cloud' }, cloudSessionTitlePreview, cloudExecutionPolicy, cloudSessionSummary) {
   const runtime = createHookRuntime(), window = new EventTarget();
@@ -491,6 +580,20 @@ test('Agent detail opens observations for exactly the selected source and can cl
   }));
   assert.deepEqual(facts, { 状态: '已完成', 执行位置: '云端 · 本机留存凭据', 'Agent ID': 'agent-a', 'Session ID': 'cloud-session', '云端响应 ID': 'response-from-cloud',
     耗时: '125 ms', '输入 Tokens': 0, '输出 Tokens': 42, '总 Tokens': 42 });
+
+  const localWorkbench = { focus: { ...localProps.focus }, embedded: true };
+  await runtime.settle(Page, localWorkbench);
+  await walk(runtime.tree()).find(node => node.type === 'button' && node.props['aria-label'] === local.traceId).props.onClick();
+  await runtime.settle(Page, localWorkbench);
+  const tabs = () => find('StudioPageTabs').props;
+  assert.equal(tabs().value, 'summary');
+  assert.deepEqual(tabs().items.map(item => item.label), ['摘要', '事件', '轨迹']);
+  for (const id of ['events', 'trajectory']) {
+    tabs().onChange(id);
+    await runtime.settle(Page, localWorkbench);
+    assert.equal(tabs().value, id);
+    assert.ok(walk(find('ResourceDialog')).some(node => node.props.trace === local));
+  }
 });
 
 test('only the right dialog variant gets drawer alignment and keyboard focus behavior', () => {
@@ -506,9 +609,13 @@ test('only the right dialog variant gets drawer alignment and keyboard focus beh
   assert.equal(panel.props.role, 'dialog');
   assert.equal(panel.props['aria-label'], 'Trace');
   assert.equal(panel.children[1].props.className, 'ak-observe-drawer-body');
-  assert.equal(walk(drawer).find(node => node.props['aria-label'] === '关闭').props.autoFocus, true);
-  panel.props.onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  const close = walk(drawer).find(node => node.props['aria-label'] === '关闭');
+  assert.equal(close.props.autoFocus, true);
+  assert.equal(close.props['data-studio-no-drag'], true);
+  close.props.onClick();
   assert.equal(closed, 1);
+  panel.props.onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  assert.equal(closed, 2);
   const first = { tabIndex: 0, focus() { focused = true; } }, last = { tabIndex: 0 };
   const currentTarget = { querySelectorAll: () => [first, last, { tabIndex: -1 }] };
   panel.props.onKeyDown({ key: 'Tab', target: last, currentTarget, preventDefault() {} });
@@ -546,7 +653,7 @@ test('scoped local observations offer the actual DSH session even without a Trac
     ['Trace ID', '状态', '耗时（s）', 'Tokens']);
   walk(localPanel).find(node => node.type === 'button' && node.children.includes('近 30 天')).props.onClick();
   await runtime.settle(Page, props);
-  assert.deepEqual(readRanges, ['7d', '30d']);
+  assert.deepEqual(readRanges, ['24h', '30d']);
   snapshot = { phase: 'ready', ids: [id], byId: { [id]: row } };
   notify();
   await runtime.settle(Page, props);
@@ -559,6 +666,227 @@ test('scoped local observations offer the actual DSH session even without a Trac
   assert.equal(notify, undefined);
   await runtime.settle(Page, { embedded: true });
   assert.equal(runtime.tree().props.title, 'Agent 观测范围不可用');
+});
+
+test('local trace links shorten long IDs while searching and opening the full trace', async () => {
+  const runtime = createHookRuntime();
+  const traceId = 'dsh_' + '1234567890abcdef'.repeat(4);
+  const rows = [traceId, 'short-trace'].map(id => ({ traceId: id, agentId: 'agent', executionLocation: 'local' }));
+  const requested = [];
+  const Page = createObservabilityPage({
+    ui: { React: runtime.React, Tooltip: 'Tooltip', buttonStyle: () => ({}), operationalStatus: value => value },
+    hostRemote: { traces: async () => ({ items: rows }), tracesOverview: async () => ({}),
+      trace: async id => { requested.push(id); return rows.find(row => row.traceId === id); } },
+    document: {},
+  });
+  const props = { embedded: true, focus: { section: 'observe', agentId: 'agent', source: 'local' } };
+  await runtime.settle(Page, props);
+  const link = id => walk(runtime.tree()).find(node => node.type === 'button' && node.props['aria-label'] === id);
+  assert.deepEqual(link('short-trace').children, ['short-trace']);
+  assert.deepEqual(link(traceId).children, ['dsh_12345678…90abcdef']);
+  assert.equal(walk(runtime.tree()).find(node => node.type === 'Tooltip').props.label, traceId);
+  walk(runtime.tree()).find(node => node.props['aria-label'] === '搜索 Trace 或 Run').props.onChange({ target: { value: traceId } });
+  await runtime.settle(Page, props);
+  assert.equal(link('short-trace'), undefined);
+  await link(traceId).props.onClick();
+  assert.deepEqual(requested, [traceId]);
+});
+
+test('local evaluation controls query the Host page and keep counts, scores and filters in their proper scope', async () => {
+  const runtime = createHookRuntime();
+  const View = createLocalEvaluationView({ React: runtime.React, StudioSubnav: 'nav', EmptyState: 'empty' });
+  const base = { agentId: 'agent', summary: { totalCases: 2, passedCases: 0, failedCases: 2 } };
+  const runs = [{ ...base, id: 'old', createdAt: '2026-01-01', status: 'failed' },
+    { ...base, id: 'new', createdAt: '2026-01-02', status: 'running', progress: { current: 1 } },
+    ...Array.from({ length: 21 }, (_, i) => ({ ...base, id: `archive-${i}`, status: 'completed', createdAt: `2025-11-${String(i + 1).padStart(2, '0')}` }))];
+  const requests = [], document = { hidden: true };
+  let poll;
+  const useRuns = createLocalEvaluationRunQuery({ React: runtime.React, document,
+    window: { setInterval(callback) { poll = callback; return callback; }, clearInterval() {} },
+    hostRemote: { async evaluationRuns(raw) {
+      const query = Object.fromEntries(new URLSearchParams(raw));
+      requests.push(query);
+      return pageEvaluationRuns(runs.filter(row => row.agentId === query.agentId), query);
+    } } });
+  const props = { evalsets: [{ id: 'suite', name: '回归集', caseCount: 2 }], targets: [], unavailable: [] };
+  const Page = () => View({ ...props, runList: useRuns('agent', props.targets) });
+  const settle = () => runtime.settle(Page);
+  const find = (type, label) => walk(runtime.tree()).find(node => node.type === type && node.props['aria-label'] === label);
+  const cells = () => walk(runtime.tree()).find(node => node.type === 'tbody').children.map(row => row.children.map(td => td.children[0]));
+  await settle();
+  assert.deepEqual(requests, [{ agentId: 'agent', view: 'summary', page: '1', pageSize: '20', order: 'desc' }]);
+  assert.equal(cells().length, 20);
+  assert.deepEqual(cells().slice(0, 2).map(row => [row[0].children[0], row[4], row[5]]), [['new', '—', '1/2'], ['old', '0.0', '2/2']]);
+  find('button', '运行记录 下一页').props.onClick();
+  await settle();
+  assert.equal(requests.at(-1).page, '2');
+  assert.deepEqual(cells().map(row => row[0].children[0]), ['archive-2', 'archive-1', 'archive-0']);
+  assert.equal(find('button', '第 2 页').props['aria-current'], 'page');
+  const reads = requests.length;
+  poll(); await settle();
+  assert.equal(requests.length, reads);
+  document.hidden = false;
+  poll(); await settle();
+  assert.equal(requests.length, reads + 1);
+  assert.equal(requests.at(-1).page, '2', 'a run outside the visible page keeps the current page polling');
+  find('select', '每页显示数量').props.onChange({ target: { value: '10' } });
+  await settle();
+  assert.equal(requests.at(-1).pageSize, '10');
+  assert.equal(requests.at(-1).page, '1');
+  assert.equal(cells().length, 10);
+  find('button', '按开始时间排序').props.onClick();
+  await settle();
+  assert.equal(requests.at(-1).order, 'asc');
+  assert.equal(cells()[0][0].children[0], 'archive-0');
+  find('select', '评测状态').props.onChange({ target: { value: 'failed' } });
+  await settle();
+  assert.equal(cells().length, 1);
+  assert.equal(cells()[0][0].children[0], 'old');
+  assert.equal(requests.at(-1).status, 'failed');
+  const metrics = walk(find('div', '评测指标')).filter(node => node.type === 'strong');
+  assert.deepEqual(metrics.map(node => node.children[0]), ['23', '1', '0', '1']);
+  find('input', '搜索运行记录').props.onChange({ target: { value: 'new' } });
+  await settle();
+  assert.equal(requests.at(-1).q, 'new');
+  assert.equal(cells()[0][0], '没有符合条件的记录。');
+  walk(runtime.tree()).find(node => node.type === 'nav').props.onChange('sets');
+  await settle();
+  assert.equal(cells()[0][0], '回归集');
+});
+
+test('changing pages discards late evaluation responses and keeps the new page visible', async () => {
+  const runtime = createHookRuntime(), requests = [];
+  const useRuns = createLocalEvaluationRunQuery({ React: runtime.React, window: {}, document: {}, hostRemote: {
+    evaluationRuns: (query, signal) => new Promise(resolve => requests.push({ query: new URLSearchParams(query), signal, resolve })),
+  } });
+  const Page = () => useRuns('agent', []);
+  const pageResult = page => ({ page, pageSize: 20, total: 60, items: [{ id: 'result-' + page, agentId: 'agent' }], stats: { total: 60, active: 0 } });
+  const settle = () => runtime.settle(Page);
+  await settle();
+  requests[0].resolve(pageResult(1)); await settle();
+  runtime.tree().change({ page: 2 }); await settle();
+  assert.deepEqual(runtime.tree().rows, []);
+  runtime.tree().change({ page: 3 }); await settle();
+  assert.deepEqual(requests.map(call => call.query.get('page')), ['1', '2', '3']);
+  assert.equal(requests[1].signal.aborted, true);
+  requests[2].resolve(pageResult(3)); await settle();
+  requests[1].resolve(pageResult(2)); await settle();
+  assert.equal(runtime.tree().page, 3);
+  assert.deepEqual(runtime.tree().rows, [{ id: 'result-3', agentId: 'agent' }]);
+});
+
+test('local evaluation polling keeps page two and late details cannot reopen the drawer', async () => {
+  const runtime = createHookRuntime(), timers = new Set(), pending = Promise.withResolvers();
+  const runs = Array.from({ length: 23 }, (_, index) => ({ id: 'run-' + index, agentId: 'local', status: index ? 'partial' : 'running' }));
+  const pages = [];
+  const Page = createEvaluationPage({ ui: { React: runtime.React, ResourceDialog: 'dialog' }, document: { hidden: false },
+    window: { setInterval(fn) { timers.add(fn); return fn; }, clearInterval: fn => timers.delete(fn) },
+    hostRemote: {
+      evaluationTargets: async () => [], evaluationSets: async () => [],
+      evaluationRuns: async query => {
+        const result = pageEvaluationRuns(runs, Object.fromEntries(new URLSearchParams(query)));
+        pages.push(result.page);
+        return result;
+      },
+      evaluationRun: () => pending.promise,
+    } });
+  const settle = () => runtime.settle(Page, { agentId: 'local' });
+  const view = () => runtime.tree().props;
+  const dialog = () => walk(view().dialogs).find(node => node.type === 'dialog');
+  await settle();
+  view().runList.change({ page: 2 }); await settle();
+  for (const poll of [...timers]) poll();
+  await settle();
+  assert.deepEqual(pages, [1, 2, 2]);
+  assert.equal(view().runList.page, 2);
+  const row = view().runList.rows[0];
+  view().onOpen(row); await settle();
+  dialog().props.onClose(); await settle();
+  pending.resolve(row); await settle();
+  assert.equal(dialog(), undefined);
+  view().runList.change({ status: 'partial' }); await settle();
+  assert.equal(view().runList.page, 1);
+  assert.equal(view().runList.total, 22);
+});
+
+test('a scoped legacy run opens before targets load and continues updating after leaving the visible page', async () => {
+  const runtime = createHookRuntime(), timers = new Set(), document = { hidden: false };
+  const listed = { id: 'legacy', agentId: 'agent', targetId: 'build', status: 'running' };
+  let items = [listed], detail = { id: 'legacy', targetId: 'build', status: 'running', cases: [] }, detailReads = 0;
+  const catalog = Promise.withResolvers();
+  const Page = createEvaluationPage({ ui: { React: runtime.React, ResourceDialog: 'dialog' }, document,
+    window: { setInterval(fn) { timers.add(fn); return fn; }, clearInterval: fn => timers.delete(fn) },
+    hostRemote: {
+      evaluationTargets: () => catalog.promise, evaluationSets: async () => ({ items: [] }),
+      evaluationRuns: async () => ({ items, page: 1, pageSize: 20, total: 21, stats: { total: 21, active: detail.status === 'running' ? 1 : 0 } }),
+      evaluationRun: async id => { assert.equal(id, 'legacy'); detailReads++; return detail; },
+    } });
+  const settle = () => runtime.settle(Page, { agentId: 'agent' });
+  const tick = async () => { for (const poll of [...timers]) poll(); await settle(); };
+  const view = () => runtime.tree().props;
+  const drawer = () => walk(view().dialogs);
+  const shown = () => drawer().find(node => node.props.run)?.props.run;
+  await settle();
+  view().onOpen(view().runList.rows[0]); await settle();
+  assert.deepEqual(view().targets, []);
+  assert.equal(shown()?.id, 'legacy');
+
+  items = [{ ...listed, id: 'more-recent' }];
+  view().runList.refresh(); await settle();
+  assert.deepEqual(view().runList.rows.map(row => row.id), ['more-recent']);
+  const reads = detailReads;
+  document.hidden = true; await tick();
+  assert.equal(detailReads, reads);
+  document.hidden = false;
+  detail = { ...detail, status: 'succeeded', cases: [{ id: 'completed-case' }] };
+  await tick();
+  assert.equal(shown()?.status, 'succeeded');
+  assert.deepEqual(shown().cases, [{ id: 'completed-case' }]);
+  const completedReads = detailReads;
+  await tick();
+  assert.equal(detailReads, completedReads, 'completed details stop polling');
+
+  drawer().find(node => node.type === 'dialog').props.onClose(); await settle();
+  items = [listed]; view().runList.refresh(); await settle();
+  detail = { ...detail, targetId: 'unrelated-build' };
+  view().onOpen(view().runList.rows[0]); await settle();
+  assert.equal(shown(), undefined, 'list scope must not authorize a different Build');
+  assert.ok(drawer().find(node => node.props.role === 'alert'));
+  catalog.resolve({ items: [] }); await settle();
+});
+
+test('an older Host collection is scoped by Agent and Build before local filtering or pagination', async () => {
+  const runtime = createHookRuntime(), requests = [];
+  const records = [
+    { id: 'current', agentId: 'agent', status: 'succeeded', createdAt: '2026-04-02' },
+    { id: 'legacy', targetId: 'owned-build', status: 'failed', createdAt: '2026-04-01' },
+    { id: 'other-agent', agentId: 'other', targetId: 'owned-build', status: 'failed' },
+    { id: 'other-build', targetId: 'other-build', status: 'failed' },
+  ];
+  const useRuns = createLocalEvaluationRunQuery({ React: runtime.React, window: {}, document: {}, hostRemote: {
+    async evaluationRuns(raw) {
+      const query = new URLSearchParams(raw);
+      requests.push(query);
+      return { items: records.filter(row => !query.has('status') || row.status === query.get('status')) };
+    },
+  } });
+  const Page = () => useRuns('agent', [{ id: 'owned-build' }]);
+  const settle = () => runtime.settle(Page);
+  await settle();
+  assert.deepEqual(runtime.tree().rows.map(row => row.id), ['current', 'legacy']);
+  const reads = requests.length;
+  runtime.tree().change({ page: 2, pageSize: 1 }); await settle();
+  assert.equal(runtime.tree().page, 2);
+  assert.deepEqual(runtime.tree().rows.map(row => row.id), ['legacy']);
+  runtime.tree().change({ status: 'failed' }); await settle();
+  assert.equal(requests.length, reads, 'query controls reuse the old Host snapshot');
+  assert.deepEqual(runtime.tree().rows.map(row => row.id), ['legacy']);
+  assert.equal(runtime.tree().total, 1);
+  assert.equal(runtime.tree().stats.total, 2);
+  assert.deepEqual(runtime.tree().statuses, ['failed', 'succeeded']);
+  runtime.tree().refresh(); await settle();
+  assert.equal(requests.length, reads + 1);
+  assert.equal(requests.at(-1).has('status'), false, 'refresh reads all statuses before filtering');
 });
 
 test('channels connection polling skips hidden documents but keeps the first load immediate', async () => {
