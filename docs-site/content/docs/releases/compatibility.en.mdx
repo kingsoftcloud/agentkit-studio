@@ -5,11 +5,16 @@ description: Plugin version × DSH baseline × Node runtime range × supported p
 
 **Confirm three things before upgrading: the plugin version matches, the DSH baseline is exactly equal, and Node is inside the supported range.** Any one failing means startup is refused.
 
+**Stock DSH and Studio**
+
+Starting with 0.0.36, stock DSH RC.2 can load the plugin in a limited mode. It keeps the native transcript. Agent presets, Studio automation, built agents and the StarOrigin timeline require the matching Studio desktop host. On 0.0.35, use the bundled Studio host.
+
 ## Four-dimensional matrix
 
 | Plugin version | DSH baseline | `requiredHostApi` | Host contract | Node runtime range | macOS | Windows | Browser |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **0.0.35** (current) | `0.3.0-rc.2` | `dsh-native/0.3.0-rc.2` | `1` | `^24.22.3 \|\| >=26.13.1` | arm64 | x64 | Web |
+| **0.0.36** (current) | `0.3.0-rc.2` | `dsh-native/0.3.0-rc.2` | `1` | `^24.22.3 \|\| >=26.13.1` | arm64 | x64 | Web |
+| 0.0.35 | `0.3.0-rc.2` | `dsh-native/0.3.0-rc.2` | `1` | `^24.22.3 \|\| >=26.13.1` | arm64 | x64 | Web |
 | 0.0.34 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
 | 0.0.16 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
 | 0.0.15 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |

@@ -9,6 +9,7 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 | Version | Date | In one line | Breaking |
 | --- | --- | --- | --- |
+| [0.0.36](#v0036) | 2026-12-15 | Stock DSH compatibility, conversation recovery and guided cloud setup | No |
 | [0.0.35](#v0035) | 2026-12-15 | Manage agents first, browse experts and teams, and use DSH 0.3.0-rc.2 | Yes, DSH and Node requirements |
 | [0.0.34](#v0034) | 2026-12-11 | Reuse terminal KSXC and enterprise sign-in, send images to local kscc, and roll back cloud-only agents | None |
 | [0.0.33](#v0033) | 2026-12-09 | Create, publish and roll back managed agents, resume cloud chats, and reopen details faster | None |
@@ -27,6 +28,12 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 | [0.0.13](#v0013-and-earlier) | — | Personal assistant runtime removed; Studio returns to being a generic DSH plugin | ⚠️ Yes |
 | [0.0.12](#v0013-and-earlier) | — | DSH baseline moves to `0.2.2-rc.1`; prompt prediction | Yes |
 | 0.0.11 and earlier | — | Desktop plugin alignment and cloud-instance tolerance | — |
+
+## v0.0.36
+
+- Studio keeps the native transcript when stock DSH RC.2 lacks the StarOrigin presentation slot. You can browse Overview, the agent gallery and the resource library. Agent presets, Studio automation and running a built agent require the matching Studio host.
+- Fixed an issue that could prevent ordinary conversations from reopening after a restart on stock DSH. Studio keeps run traces separately and skips unsupported session records in this mode.
+- Overview separates cloud credentials, model setup and local runtime status. Missing or expired credentials link directly to settings. Permission and service errors offer different recovery steps.
 
 ## v0.0.35
 
