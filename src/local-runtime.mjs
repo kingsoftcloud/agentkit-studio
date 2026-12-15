@@ -316,7 +316,7 @@ function createGatewayModel({ profile, reasoningEffort, fetchImpl = fetch, signa
       const requestSignal = deadline.signal;
       try {
       const upstreamWire = providerWireApi(profile);
-      const requestModel = async wire => {
+      const requestModel = async (wire, requestMessages = messages) => {
         try {
           const configuredHeaders = requestHeaders(profile.headers);
           const anthropic = upstreamWire === 'anthropic-messages';
@@ -324,8 +324,8 @@ function createGatewayModel({ profile, reasoningEffort, fetchImpl = fetch, signa
           if (!anthropic && profile.apiKey && !Object.keys(configuredHeaders).some(name => name.toLowerCase() === 'authorization')) headers.Authorization = `Bearer ${profile.apiKey}`;
           const parameters = profile.parameters && typeof profile.parameters === 'object' && !Array.isArray(profile.parameters) ? profile.parameters : {};
           const body = anthropic
-            ? chatToAnthropicRequest({ model: profile.modelName || profile.id, messages, tools, ...(tools.length ? { tool_choice: 'auto' } : {}), stream: true, ...parameters }, { parameters, reasoningWire: wire, maxOutputTokens: profile.maxOutputTokens })
-            : { model: profile.modelName || profile.id, messages, stream: true, stream_options: { include_usage: true }, ...(tools.length ? { tools, tool_choice: 'auto' } : {}), ...parameters, ...(profile.maxOutputTokens ? { max_tokens: profile.maxOutputTokens } : {}), ...(wire ? { reasoning_effort: wire } : {}) };
+            ? chatToAnthropicRequest({ model: profile.modelName || profile.id, messages: requestMessages, tools, ...(tools.length ? { tool_choice: 'auto' } : {}), stream: true, ...parameters }, { parameters, reasoningWire: wire, maxOutputTokens: profile.maxOutputTokens })
+            : { model: profile.modelName || profile.id, messages: requestMessages, stream: true, stream_options: { include_usage: true }, ...(tools.length ? { tools, tool_choice: 'auto' } : {}), ...parameters, ...(profile.maxOutputTokens ? { max_tokens: profile.maxOutputTokens } : {}), ...(wire ? { reasoning_effort: wire } : {}) };
           const endpoint = anthropic ? harnessModelEndpoint(profile.baseUrl, 'anthropic-messages') : profile.baseUrl;
           return await fetchImpl(`${endpoint}/${anthropic ? 'messages' : 'chat/completions'}`, {
             method: 'POST',
@@ -355,6 +355,26 @@ function createGatewayModel({ profile, reasoningEffort, fetchImpl = fetch, signa
         } else {
           // Preserve the original error detail for modelFailureDetails below.
           response = new Response(detail, { status: response.status, headers: response.headers });
+        }
+      }
+      // Thinking-mode gateways (e.g. DeepSeek) require `reasoning_content` on
+      // assistant tool-call turns even when step 1 produced empty reasoning.
+      if (response.status === 400 && upstreamWire !== 'anthropic-messages') {
+        const missingReasoning = messages.some(
+          item => item?.role === 'assistant' && Array.isArray(item.tool_calls) && item.tool_calls.length > 0 && typeof item.reasoning_content !== 'string',
+        );
+        if (missingReasoning) {
+          const detail = (await response.text().catch(() => '')).slice(0, 4096);
+          if (/reasoning_content/i.test(detail)) {
+            const backfilled = messages.map(item => (
+              item?.role === 'assistant' && Array.isArray(item.tool_calls) && item.tool_calls.length > 0 && typeof item.reasoning_content !== 'string'
+                ? { ...item, reasoning_content: '' }
+                : item
+            ));
+            response = await requestModel(reasoningWire, backfilled);
+          } else {
+            response = new Response(detail, { status: response.status, headers: response.headers });
+          }
         }
       }
       if (!response.ok) {
@@ -542,6 +562,7 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
       .map(item => ({
         role: item.role,
         content: typeof item.content === 'string' ? (nativeTools ? item.content : item.content.slice(0, 16000)) : Array.isArray(item.content) ? item.content : null,
+        ...(item.role === 'assistant' && typeof item.reasoning_content === 'string' ? { reasoning_content: item.reasoning_content } : {}),
         ...(Array.isArray(item.tool_calls) ? { tool_calls: item.tool_calls } : {}),
         ...(item.tool_call_id ? { tool_call_id: String(item.tool_call_id) } : {}),
       })) : [];
