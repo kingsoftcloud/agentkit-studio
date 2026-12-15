@@ -142,9 +142,11 @@ export async function verifyStudioClientPages(page) {
     phase = 'resources';
     await page.getByText('资源库', { exact: true }).click();
     await page.getByLabel('搜索资源', { exact: true }).waitFor({ state: 'visible', timeout: 20000 });
-    await page.getByRole('tablist', { name: '资源类型', exact: true }).getByRole('tab', { name: 'MCP', exact: true }).click();
+    const resourceTabs = page.getByRole('tablist', { name: '资源类型', exact: true });
+    assert.deepEqual(await resourceTabs.getByRole('tab').allTextContents(), ['模型', 'MCP', 'Skill', '知识库', '记忆库']);
+    await resourceTabs.getByRole('tab', { name: 'MCP', exact: true }).click();
     await page.getByRole('button', { name: '添加 MCP', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
-    await page.getByRole('tablist', { name: '资源类型', exact: true }).getByRole('tab', { name: 'Skill', exact: true }).click();
+    await resourceTabs.getByRole('tab', { name: 'Skill', exact: true }).click();
     await page.getByRole('group', { name: 'Skill 来源' }).getByRole('button', { name: '本地', exact: true }).click();
     await page.getByLabel('搜索资源', { exact: true }).fill(`NO_RESOURCE_${suffix}`);
     await page.getByText('没有匹配的资源', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });

@@ -5,9 +5,9 @@ import { createStudioShell } from '../src/client/components/shell.mjs';
 const source = await readFile(new URL('../src/client/pages/channels.mjs', import.meta.url), 'utf8');
 const h = (type, props, ...children) => ({ type, props, children });
 // This structural probe only renders the shell's initial state.
-const { StudioShell } = createStudioShell({ ui: { React: { createElement: h, Fragment: 'Fragment', useEffect: () => {}, useRef: current => ({ current }), useState: initial => [initial, () => {}] }, BRAND: {}, StudioAgentHub: 'StudioAgentHub', ResourceWorkspace: 'ResourceWorkspace', AutomationPage: 'AutomationPage', OperationsWorkspace: 'OperationsWorkspace' } });
+const { StudioShell } = createStudioShell({ ui: { React: { createElement: h, Fragment: 'Fragment', useEffect: () => {}, useRef: current => ({ current }), useState: initial => [initial, () => {}] }, BRAND: {}, StudioAgentHub: 'StudioAgentHub', ResourcesPage: 'ResourcesPage', AutomationPage: 'AutomationPage', OperationsWorkspace: 'OperationsWorkspace' } });
 test('page heading and content share the padded scroll container', () => {
-  for (const [page, content] of [['resource-hub', 'ResourceWorkspace'], ['agents', 'StudioAgentHub']]) {
+  for (const [page, content] of [['resource-hub', 'ResourcesPage'], ['agents', 'StudioAgentHub']]) {
     const tree = StudioShell({ page });
     const main = tree.children.find(child => child.type === 'main');
     assert.ok(main.children.some(child => child.type === content), `${page} escaped main padding and scrolling`);

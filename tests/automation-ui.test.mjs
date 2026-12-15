@@ -62,7 +62,7 @@ function harness(initialProps = {}, confirm = async () => true) {
     scheduleOccurrences: async id => { calls.push(id); return { items: [] }; },
   };
   const window = { setInterval: callback => { intervals.add(callback); return callback; }, clearInterval: callback => intervals.delete(callback) };
-  const names = ['StudioSubnav', 'ResourcesPage', 'CodexPluginMarketItem', 'RuntimeResourcesPage', 'OperationalPageHeading', 'Pill', 'EmptyState', 'ResourceDialog', 'StudioPageTabs', 'OperationalPager', 'ScheduleDeliveryPicker', 'ScheduleDeliveryResult'];
+  const names = ['StudioSubnav', 'ResourcesPage', 'CodexPluginMarketItem', 'OperationalPageHeading', 'Pill', 'EmptyState', 'ResourceDialog', 'StudioPageTabs', 'OperationalPager', 'ScheduleDeliveryPicker', 'ScheduleDeliveryResult'];
   const { AutomationPage: Page } = createAutomationPage({
     ui: { React: { createElement: h, useState, useEffect, useRef, Fragment: 'fragment' }, BRAND: {}, buttonStyle: () => ({}), inputStyle: () => ({}), ...Object.fromEntries(names.map(name => [name, name])) }, hostRemote: api, actions: { confirm }, window, document: { hidden: false },
   });

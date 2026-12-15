@@ -1,7 +1,7 @@
 import { BRAND as DEFAULT_BRAND, PANELS as DEFAULT_PANELS } from '../theme.mjs';
 
 export function createStudioShell({
-  ui: { React: { createElement: h, useEffect, useState, useRef }, Pill, StudioAgentHub, DomainPage, OperationsWorkspace, AutomationPage, OverviewPage, ResourceWorkspace, StudioTemplateSquare, BRAND = DEFAULT_BRAND, PANELS = DEFAULT_PANELS },
+  ui: { React: { createElement: h, useEffect, useState, useRef }, Pill, StudioAgentHub, DomainPage, OperationsWorkspace, AutomationPage, OverviewPage, ResourcesPage, StudioTemplateSquare, BRAND = DEFAULT_BRAND, PANELS = DEFAULT_PANELS },
   hostRemote, documentEffects
 }) {
   function HostStatusPill() {
@@ -46,7 +46,7 @@ export function createStudioShell({
       agents: [StudioAgentHub, { onNavigate, dshModel, initialView: initialEntry?.kind }],
       'resource-hub': discover
         ? [StudioTemplateSquare, { initialKind: discover, dshModel, onManage: showManaged, onNavigate }]
-        : [ResourceWorkspace, { initialKind: managed.kind, initialSource: managed.source,
+        : [ResourcesPage, { initialKind: managed.kind, initialSource: managed.source,
           onSelection: setManaged, onDiscover: setDiscover }],
       schedules: [AutomationPage, { scheduleRemote, legacyLocalOnly: true }],
       operations: [OperationsWorkspace],

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHostRemote } from '../src/client/remote/host-client.mjs';
+import { createResourceRoutes } from '../src/host/routes/resources.mjs';
 
 test('native conversation catalogs use the Host RPC before product bootstrap is injected', async () => {
   const calls = [];
@@ -26,12 +27,14 @@ test('resource browser forwards model paging and search to the Host catalog', as
   assert.ok(result.nextCursor);
 });
 
-test('untyped runtime resource overview reaches Node Host rather than the absent legacy REST contract', async () => {
+test('a missing resource type cannot trigger an aggregate catalog read', async () => {
   const calls = [];
   const window = { location: { origin: 'http://localhost', hash: '' }, __AGENTKIT_STUDIO__: { controlPlane: 'agentengine-server' } };
   const remote = createHostRemote({ rpc: { call: async (channel, endpoint, payload) => { calls.push({ channel, endpoint, payload }); return { ok: true, value: { items: [] } }; } } }, { window });
-  await remote.resources({ limit: 200 });
-  assert.deepEqual(calls, [{ channel: '/agentkit', endpoint: 'resources/list', payload: { limit: 200 } }]);
+  await assert.rejects(remote.resources({ limit: 200 }), { code: 'INVALID_RESOURCE_KIND' });
+  assert.deepEqual(calls, []);
+  const routes = createResourceRoutes({});
+  await assert.rejects(routes('resources/list', { kind: '  ' }), { code: 'INVALID_RESOURCE_KIND' });
 });
 
 test('Agent tool picker forwards its selected engine to Native catalog discovery', async () => {

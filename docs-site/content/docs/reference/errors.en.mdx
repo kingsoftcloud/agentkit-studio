@@ -73,19 +73,19 @@ The remaining 208 codes are grouped by namespace, with meaning and the first tri
 | `CODEX` | 11 | Codex App Server and plugin market. | `src/client/dsh/codex-tool.mjs:37` |
 | `NATIVE` | 11 | Native engine, A2A and web authorization. | `src/agent-preset-admission.mjs:337` |
 | `SKILL` | 11 | Skill download, authorization and runtime. | `src/host/routes/resources.mjs:37` |
+| `INVALID` | 9 | Input validation. | `src/agent-catalog.mjs:16` |
 | `MANAGED` | 9 | Managed runtime, resources and input conflicts. | `src/host/bootstrap.mjs:172` |
-| `INVALID` | 8 | Input validation. | `src/agent-catalog.mjs:16` |
 | `RUNTIME` | 8 | Runtime routing and transport. | `src/cloud-runtime-fetch.mjs:6` |
 | `MCP` | 7 | MCP server binding and configuration. | `src/host/services/resource-tools.mjs:21` |
 | `AGENT` | 6 | Agent catalog and revision resolution. | `src/host/routes/agents.mjs:18` |
 | `DEPLOYMENT` | 5 | Deployment interruption and recovery. | `src/deployment-rollouts.mjs:315` |
 | `HOST` | 5 | Host connection and tool calls. | `src/host/services/host-esm-import.mjs:30` |
-| `RESOURCE` | 5 | Resource catalog and adapters. | `src/host/services/optional-resource.mjs:10` |
 | `SESSION` | 5 | Session identity and export. | `src/host/routes/sessions.mjs:19` |
 | `TEMPLATE` | 5 | Expert template service. | `src/public-template-catalog.mjs:22` |
 | `AUTOMATION` | 4 | Automation runs and delivery. | `src/native-automation-runner.mjs:21` |
 | `CHANNEL` | 4 | Channel connection and turns. | `src/channel-connector.mjs:8` |
 | `DSH` | 4 | DSH base and plugin index. | `src/agent-preset-admission.mjs:345` |
+| `RESOURCE` | 4 | Resource catalog and adapters. | `src/host/services/optional-resource.mjs:10` |
 | `RESPONSES` | 4 | Responses protocol projection. | `src/frozen-build-runtime.mjs:104` |
 | `STAR` | 4 | Local StarOrigin Harness install, version and workspace binding. | `src/host/routes/http.mjs:114` |
 | `TEAM` | 4 | Team roles and templates. | `src/providers/codex-resource-context.mjs:19` |
@@ -130,9 +130,9 @@ Every code by namespace. Search the repo for a code to find where it is thrown.
 
 **SKILL** (11) — `SKILL_AUTHORIZATION_EXPIRED` · `SKILL_BINDING_INVALID` · `SKILL_DOWNLOAD_INVALID` · `SKILL_DOWNLOAD_URL_INVALID` · `SKILL_DOWNLOAD_URL_MISSING` · `SKILL_LOAD_AUTHORITY_CHANGED` · `SKILL_MANIFEST_MISSING` · `SKILL_PAGE_BUDGET_INVALID` · `SKILL_RUNTIME_DEADLINE` · `SKILL_SCOPE_INVALID` · `SKILL_SERVICE_INVALID_RESPONSE`
 
-**MANAGED** (9) — `MANAGED_HARNESS_RUN_INCOMPLETE` · `MANAGED_HOST_INPUT_CONFLICT` · `MANAGED_HOST_MODEL_CREDENTIAL_MASKED` · `MANAGED_RESOURCE_IDENTITY_UNAVAILABLE` · `MANAGED_RESOURCE_INVALID` · `MANAGED_RESOURCE_PERMIT_REQUIRED` · `MANAGED_RUNTIME_DELETE_UNCONFIRMED` · `MANAGED_RUNTIME_MODEL_INVALID` · `MANAGED_RUNTIME_REQUIRED`
+**INVALID** (9) — `INVALID_AGENT_ID` · `INVALID_CONVERSATION_INPUT` · `INVALID_FEEDBACK` · `INVALID_JSON` · `INVALID_QUERY` · `INVALID_RESOURCE_CURSOR` · `INVALID_RESOURCE_KIND` · `INVALID_RESOURCE_SOURCE` · `INVALID_SESSION_ID`
 
-**INVALID** (8) — `INVALID_AGENT_ID` · `INVALID_CONVERSATION_INPUT` · `INVALID_FEEDBACK` · `INVALID_JSON` · `INVALID_QUERY` · `INVALID_RESOURCE_CURSOR` · `INVALID_RESOURCE_SOURCE` · `INVALID_SESSION_ID`
+**MANAGED** (9) — `MANAGED_HARNESS_RUN_INCOMPLETE` · `MANAGED_HOST_INPUT_CONFLICT` · `MANAGED_HOST_MODEL_CREDENTIAL_MASKED` · `MANAGED_RESOURCE_IDENTITY_UNAVAILABLE` · `MANAGED_RESOURCE_INVALID` · `MANAGED_RESOURCE_PERMIT_REQUIRED` · `MANAGED_RUNTIME_DELETE_UNCONFIRMED` · `MANAGED_RUNTIME_MODEL_INVALID` · `MANAGED_RUNTIME_REQUIRED`
 
 **RUNTIME** (8) — `RUNTIME_HOST_CAPABILITY_UNAVAILABLE` · `RUNTIME_MODEL_UNAVAILABLE` · `RUNTIME_PROTOCOL_UNSUPPORTED` · `RUNTIME_REQUEST_CONFLICT` · `RUNTIME_REQUEST_HISTORY_UNAVAILABLE` · `RUNTIME_REQUEST_METADATA_UNAVAILABLE` · `RUNTIME_TRANSPORT_CLOSED` · `RUNTIME_UNSUPPORTED`
 
@@ -144,8 +144,6 @@ Every code by namespace. Search the repo for a code to find where it is thrown.
 
 **HOST** (5) — `HOST_CONNECTION_MISSING` · `HOST_ESM_NOT_EXPORTED` · `HOST_TOOL_OUTCOME_UNAVAILABLE` · `HOST_TOOL_REJECTED` · `HOST_TOOL_RUN_MISMATCH`
 
-**RESOURCE** (5) — `RESOURCE_ADAPTER_MISSING` · `RESOURCE_CATALOG_INVALID_RESPONSE` · `RESOURCE_CATALOG_TOO_LARGE` · `RESOURCE_OVERVIEW_TRUNCATED` · `RESOURCE_SERVICE_UNAVAILABLE`
-
 **SESSION** (5) — `SESSION_EXPORT_TOO_LARGE` · `SESSION_EXPORT_UNAVAILABLE` · `SESSION_ID_INVALID` · `SESSION_ID_MISSING` · `SESSION_NOT_FOUND`
 
 **TEMPLATE** (5) — `TEMPLATE_CANCELLED` · `TEMPLATE_INTERRUPTED` · `TEMPLATE_SERVER_CREDENTIAL_MISSING` · `TEMPLATE_SERVER_REJECTED` · `TEMPLATE_SERVICE_CLOSED`
@@ -155,6 +153,8 @@ Every code by namespace. Search the repo for a code to find where it is thrown.
 **CHANNEL** (4) — `CHANNEL_AGENT_UNAVAILABLE` · `CHANNEL_REQUEST_NOT_FOUND` · `CHANNEL_TURN_INCOMPLETE` · `CHANNEL_URL_INVALID`
 
 **DSH** (4) — `DSH_PRESET_COMPOSITION_UNAVAILABLE` · `DSH_PRESET_REGISTRY_UNAVAILABLE` · `DSH_PRESET_ROUTE_UNAVAILABLE` · `DSH_TURN_FAILED`
+
+**RESOURCE** (4) — `RESOURCE_ADAPTER_MISSING` · `RESOURCE_CATALOG_INVALID_RESPONSE` · `RESOURCE_CATALOG_TOO_LARGE` · `RESOURCE_SERVICE_UNAVAILABLE`
 
 **RESPONSES** (4) — `RESPONSES_FROZEN_MODEL_MISMATCH` · `RESPONSES_PREVIOUS_NOT_COMPLETED` · `RESPONSES_PREVIOUS_NOT_FOUND` · `RESPONSES_PROJECTION_NOT_JSON`
 

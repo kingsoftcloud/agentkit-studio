@@ -70,10 +70,7 @@ Studio 支持**三种**运行时（`src/client/theme.mjs:26`）：
 | 镜像不支持图片输入 | `CLOUD_IMAGE_INPUT_UNAVAILABLE` | 云端 Agent 收不到图片，改用本地 Agent |
 | 只能删自己创建的托管 Runtime | `MANAGED_RUNTIME_REQUIRED` | 只支持删除经 AgentEngine API 创建的实例 |
 
-资源目录也有边界：
-
-- 资源总览**每类只展示前 200 项**（`RESOURCE_OVERVIEW_TRUNCATED`，`src/resource-catalog.mjs:87`）；完整目录要去「模型与工具」页搜索。
-- 「运行目标」可能显示「**该能力暂未开放**」——意味着 Host 没注册对应 capability，需要去插件中心启用官方插件。
+如果运行目标显示「该能力暂未开放」，请前往插件页检查对应的官方插件是否已安装并启用。
 
 ## 界面与导航
 

@@ -71,7 +71,9 @@ With plugin 0.0.36 installed on stock DSH RC.2, you can customize experts, edit 
 
 The sidebar has one **Resources** entry. It opens **My resources**. Switch to **Discover** in the header to search for teams, experts, connectors and skills. Click a card for details or **+** to use it. Studio prompts for any missing model or credentials.
 
-Switching back from **Discover** restores the selected resource kind.
+**My resources** opens on **Model** by default. Switching back from **Discover** restores the selected tab. To find installed skills, select **Skill → Local**.
+
+![My resources in Chinese showing five tabs and a locally installed skill](/assets/studio-my-resources.png)
 
 | Resource kind | Secondary tabs | Notes |
 | --- | --- | --- |
@@ -80,7 +82,6 @@ Switching back from **Discover** restores the selected resource kind.
 | Skill | All / Local / AgentKit Cloud | Import a local skill or manage a cloud skill space |
 | Knowledge base | KCBase | View, create, rename and delete knowledge bases |
 | Memory | KCMem / KSMem | Manage the two services separately. Create KCMem instances in the console |
-| Runtime resources | — | Resources exposed by the runtime targets |
 
 <Callout type="info" title="Binding resources">
 Click a cloud resource name to view its details. Its row menu also offers edit and delete actions.
@@ -127,14 +128,7 @@ The **DSH plugin page** is the in-product plugin market (`src/client/pages/dsh-p
 | Browser Back returns to the previous panel | ❌ Back leaves Studio |
 | Refresh returns to the same panel | ❌ You land on the default panel |
 
-Only a few interface preferences persist to `localStorage`:
-
-```text
-agentkit-studio:resource-tab         # one-time navigation to runtime resources
-agentkit-studio.prompt-prediction.enabled # prompt prediction toggle
-```
-
-These are **preferences**, not navigation state — they only change the default selection next time you open the panel.
+Studio saves your prompt prediction preference in `localStorage` under `agentkit-studio.prompt-prediction.enabled`. It does not restore the last open panel after a refresh.
 
 ## Next steps
 

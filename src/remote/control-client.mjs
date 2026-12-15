@@ -390,7 +390,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         resources: options => {
             const value = typeof options === 'string' ? { kind: options, limit: 200 } : (options || {});
             if (!value.kind && bridgeAvailable())
-                return studioBridgeOperation('resources/list', value);
+                return Promise.reject(Object.assign(new Error('请选择资源类型'), { code: 'INVALID_RESOURCE_KIND' }));
             if (directServer()) {
                 // Resource catalogs with a public Server Action read from the
                 // authenticated control plane. The model catalog comes from the

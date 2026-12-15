@@ -38,7 +38,7 @@ export const CLIENT_PRIVATE_PROPERTIES = Object.freeze([
   "Pill",
   "PlatformResourcePicker",
   "RUNTIME_LABELS",
-  "ResourceWorkspace",
+  "ResourcesPage",
   "RuntimeCatalogPage",
   "ScheduleDeliveryPicker",
   "ScheduleDeliveryResult",
