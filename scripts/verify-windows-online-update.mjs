@@ -9,6 +9,7 @@ import { parseArgs, promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import asar from '@electron/asar';
 import { selectQualificationChannel } from './installed-update-successor.mjs';
+import { openOnboardingConnection } from './verify-studio-onboarding-ui.mjs';
 import { DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
 import { feedObjectKey, verifyMirroredFeed } from '../src/desktop-release-feed.mjs';
 import { windowsDownloadEvidence } from '../src/windows-update-evidence.mjs';
@@ -91,17 +92,13 @@ try {
   // The new profile can save its first default model in one transaction.
   // Adding a provider and immediately changing its default contends with
   // the baseline Host's profile reconciliation on Windows.
-  // Recent baselines start on the KSYUN key form. Earlier ones already
-  // show the provider card, so only switch when the shortcut is present.
-  const otherProviders=quickstart.getByRole('button',{name:'使用其他提供商',exact:true});
-  if (await otherProviders.isVisible()) await otherProviders.click();
-  await quickstart.locator('summary',{hasText:'连接'}).first().click();
-  const save=quickstart.getByRole('button',{name:'保存并继续',exact:true});
-  await expect(save).toBeEnabled({timeout:90000});
+  await openOnboardingConnection(quickstart);
   await quickstart.getByRole('combobox',{name:'提供商',exact:true}).selectOption('custom');
   await quickstart.getByLabel('API 地址',{exact:true}).fill(baseUrl);
   await quickstart.getByLabel('API Key',{exact:true}).fill('qualification-local-only');
   await quickstart.getByLabel('模型名称',{exact:true}).fill('upgrade-proof');
+  const save=quickstart.getByRole('button',{name:'保存并继续',exact:true});
+  await expect(save).toBeEnabled({timeout:90000});
   await save.click();
   await expect(guide).toBeHidden({timeout:90000});
  } else {
