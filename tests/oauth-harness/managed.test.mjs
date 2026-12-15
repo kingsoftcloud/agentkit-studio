@@ -208,3 +208,43 @@ test('KSXC cold recovery exposes only the owned approval in session history and 
   assert.equal(items[1].Content.session_event.payload.outcome,'approved');
   assert.equal(items[1].Content.session_event.payload.revision,2);
 });
+
+test('a KSXC OAuth directory pause is pending until its exact tool receipt arrives', async t => {
+  const {readManagedSessionEvents, readManagedSessionMessages} = await import('../../src/managed-session-history.mjs');
+  const directory = mkdtempSync(join(tmpdir(), 'ksxc-directory-'));
+  const events = [];
+  const native = {append(type, data) { events.push({type, data, time:Date.now(), seq:events.length}); }};
+  const sessions = {get: () => native, flush:async () => true};
+  const runtime = {identity:{runtimeName:'ksxc'},declaration:{resources:{mcp_servers:[]}}};
+  const oauth = new ManagedOAuth({runtime, env:{}, directory, adapters:{},ctx:{get:() => sessions}});
+  t.after(() => { oauth.close(); rmSync(directory,{recursive:true,force:true}); });
+  const input = {sessionId:'native',requestId:'invocation',platformSession:{sessionId:'public'}};
+  const options = () => ({handle:{read:async (offset,n)=>({events:events.slice(offset,offset+n)})},
+    session:{sessionId:'public',nativeSessionId:'native',epoch:'e'},latestSeq:events.length,request:{Limit:100,IncludeToolEvents:true},
+    invocationId:async (_,id)=>id,signal:new AbortController().signal});
+  const tool = {callId:'recorder:call_1',name:'cloud',arguments:'{"operation":"list"}'};
+  const job = {input,call:{callId:'call_1',args:{operation:'list'}},wait:{wait_id:'w',status:'awaiting_authorization'}};
+  native.append('turn/start',{});
+  native.append('user/message',{source:{rpcId:input.requestId}});
+  native.append('agentkit/codex-tool',{...tool,phase:'started'});
+  await oauth.publish(job,'mcp.authorization.requested');
+  native.append('assistant/message',{message:{content:[]}});
+  native.append('turn/end',{reason:{kind:'aborted'}});
+  const interrupted = {...tool,phase:'failed',error:{code:'KSXC_TOOL_OUTCOME_UNKNOWN'}};
+  native.append('agentkit/codex-tool',interrupted);
+  native.append('agentkit/codex-tool',{...interrupted,callId:'recorder:call_2'});
+  const read = async () => (await readManagedSessionEvents(options())).Events.filter(x=>x.EventType==='tool_result');
+  const tools = async () => (await readManagedSessionMessages(options())).Messages.at(-1).ToolEvents;
+  assert.deepEqual((await read()).map(e=>e.Metadata.call_id),['recorder:call_2']);
+  assert.deepEqual((await tools()).map(e=>e.Status),['running','failed']);
+  const cursor=events.length;
+  job.wait={...job.wait,status:'resumed'};
+  await oauth.publish(job,'mcp.authorization.updated');
+  const forward=await readManagedSessionEvents({...options(),request:{AfterSeqId:cursor,EventOrder:'session_seq',HistoryEpoch:'e',SnapshotSeqId:events.length}});
+  assert.deepEqual(forward.Events.map(e=>e.EventType),['mcp.authorization.updated','tool_result']);
+  assert.deepEqual((await tools()).map(e=>e.Status),['completed','failed']);
+  const done=await read();
+  assert.deepEqual(done.map(e=>e.Metadata.is_error),[true,false]);
+  assert.equal(done[1].Metadata.call_id,tool.callId);
+  assert.equal(interrupted.phase,'failed');
+});

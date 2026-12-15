@@ -257,6 +257,13 @@ export class ManagedOAuth {
     const session=this.ctx.get('sessions').get(context.input.sessionId);
     if(session) {
       session.append(name,frame,{ignorable:true});
+      // Keep the native call ID out of the public OAuth contract. Only a
+      // suspended directory lookup needs to reconcile the CLI's abort marker.
+      if (this.runtime.identity.runtimeName === 'ksxc' && context.call?.args.operation === 'list'
+          && (name === 'mcp.authorization.requested' || ['resumed','cancelled','expired','failed'].includes(context.wait.status))) {
+        session.append('ksxc.oauth.discovery', {callId:context.call.callId, waitId:context.wait.wait_id,
+          status:context.wait.status}, {ignorable:true});
+      }
       if(await this.ctx.get('sessions').flush(session)!==true) fail('WAIT_NOT_DURABLE');
     }
     context.publish?.(name,frame);

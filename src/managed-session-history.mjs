@@ -12,7 +12,38 @@ const integer = (value, min = 0) => Number.isSafeInteger(value) && value >= min;
 const publicEventTypes = new Set(['turn/start', 'turn/end', 'user/message', 'assistant/message', 'tool/call', 'tool/result', 'mcp.authorization.requested', 'mcp.authorization.updated', 'ksxc.oauth.interaction', CODEX_TOOL_EVENT, NATIVE_ENGINE_EVENT]);
 const groupRequest = group => group.requestId ?? group.events.find(event => event.type === 'user/message' && event.data?.source?.rpcId)?.data.source.rpcId;
 
+// A KSXC OAuth pause closes the native turn before tools/list returns. Only
+// reconcile that exact interrupt, preserving real failures and original cursors.
+function projectDiscovery(events) {
+  const pending = new Map();
+  return events.flatMap(event => {
+    const data = event.data;
+    if (event.type === 'turn/start') pending.clear();
+    if (event.type === 'ksxc.oauth.discovery') {
+      if (data.status === 'awaiting_authorization') {
+        if (pending.get(data.callId)?.waitId !== data.waitId) pending.set(data.callId, { waitId:data.waitId });
+        return [];
+      }
+      const entry = pending.get(data.callId);
+      if (!entry || entry.waitId !== data.waitId) return [];
+      pending.delete(data.callId);
+      if (!entry.closed) return [];
+      const result = data.status === 'resumed'
+        ? {callId:entry.closed.callId, name:entry.closed.name, phase:'completed', content:[{type:'text',text:'已获取 MCP 工具目录'}]}
+        : entry.closed;
+      return [{...event, type:CODEX_TOOL_EVENT, data:result}];
+    }
+    if (event.type === CODEX_TOOL_EVENT && data?.phase === 'failed' && typeof data.callId === 'string'
+        && data.error?.code === 'KSXC_TOOL_OUTCOME_UNKNOWN') {
+      const entry = pending.get(data.callId.slice(data.callId.indexOf(':') + 1));
+      if (entry) { entry.closed = data; return []; }
+    }
+    return [event];
+  });
+}
+
 function groupEvents(events, kind, after = -1) {
+  if (events.some(event => event.type === 'ksxc.oauth.discovery')) events = projectDiscovery(events);
   const groups = []; let group;
   for (const event of events) {
     if (event.type === 'turn/start') { group = { start: event.seq + 1, events: [], messages: 0, closed: false }; groups.push(group); }
