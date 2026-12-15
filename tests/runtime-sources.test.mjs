@@ -46,3 +46,26 @@ test('Linux source inputs exclude working copies, profiles and ignored files whi
   await writeFile(join(studio, 'package.json'), '{"version":"uncommitted"}');
   await assert.rejects(stageRuntimeSources({ studio, source, output: join(root, 'rejected'), commit, dshVersion: '0.2.0' }), /commit tracked Studio changes/);
 });
+
+test('Linux source staging can timestamp a shallow DSH merge without its parent objects', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'runtime-shallow-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const original = join(root, 'original'), source = join(root, 'dsh'), studio = join(root, 'studio'), output = join(root, 'result');
+  const left = await repo(original, { 'package.json': '{"version":"0.3.0-alpha.1"}', 'code.txt': 'original\n' });
+  const right = git(original, 'commit-tree', 'HEAD^{tree}', '-m', 'other parent');
+  const commit = git(original, 'commit-tree', 'HEAD^{tree}', '-p', left, '-p', right, '-m', 'release merge');
+  git(original, 'update-ref', 'HEAD', commit);
+  git(root, 'clone', '--depth=1', '--no-local', original, source);
+  assert.equal(git(source, 'rev-parse', '--is-shallow-repository'), 'true');
+  // A shared clone of a linked worktree can borrow the objects without the
+  // main repository's shallow boundary. Reproduce that layout in the fixture.
+  await rm(join(source, '.git', 'shallow'));
+  assert.throws(() => git(source, 'cat-file', '-e', left));
+  await writeFile(join(source, 'code.txt'), 'patched\n');
+  await repo(studio, { 'package.json': '{"version":"0.0.1"}', 'studio.plugin.json': '{"requiredDsh":"0.3.0-alpha.1"}',
+    'patches/dsh-v0.3.0-alpha.1/001-proof.patch': git(source, 'diff') + '\n' });
+  const result = await stageRuntimeSources({ studio, source, output, commit, dshVersion: '0.3.0-alpha.1' });
+  assert.equal(result.dsh.commit, commit);
+  const archive = await readFile(join(output, 'dsh-source.tar'));
+  assert.equal(Number.parseInt(archive.subarray(136, 148).toString(), 8), Number(git(original, 'show', '-s', '--format=%ct', commit)));
+});

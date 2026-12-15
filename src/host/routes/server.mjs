@@ -7,6 +7,10 @@ export function createServerActionRoutes({ serverClientPromise, models, syncMode
         if (endpoint === 'server/action') {
             const action = String(payload?.action || '');
             const body = payload?.payload && typeof payload.payload === 'object' ? payload.payload : {};
+            // Raw MCP details may carry service credentials. Cloud mutations
+            // also require the account-bound confirmation from platform/manage.
+            if (action === 'GetMCP' || action === 'DeleteMCP')
+                throw Object.assign(new Error('请在「我的资源」里查看或管理云端 MCP'), { code: 'ACTION_NOT_ALLOWED' });
             if (action === 'settings/get')
                 return { ok: true, value: await models.settings() };
             if (action === 'settings/update')

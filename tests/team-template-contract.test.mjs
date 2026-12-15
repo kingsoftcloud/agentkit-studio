@@ -20,6 +20,14 @@ test('Team template contract requires immutable role sources and stable role nam
   assert.throws(() => validateTeamTemplate({ ...valid, roles: [valid.roles[0], { ...valid.roles[1], name: 'lead' }] }), { code: 'TEAM_TEMPLATE_ROLE_INVALID' });
 });
 
+test('Team template role names use the DSH 32-character limit with an explicit legacy error', () => {
+  const name = 'a'.repeat(33);
+  assert.throws(() => validateTeamTemplate({
+    ...valid,
+    roles: [valid.roles[0], { ...valid.roles[1], name }],
+  }), error => error.code === 'TEAM_TEMPLATE_ROLE_INVALID' && /32 字.*旧模板/.test(error.message));
+});
+
 test('Team templates preserve role preset and default model metadata', () => {
   const result = validateTeamTemplate({
     ...valid,

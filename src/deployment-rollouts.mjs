@@ -1,3 +1,4 @@
+import { credentialScopes } from './deployment-store.mjs';
 import { deploymentPermissionMessages } from './deployment-permission.mjs';
 /** Single-attempt in-place updates; acceptance requires the serving bundle's identity. */
 import { randomUUID } from 'node:crypto';
@@ -7,7 +8,7 @@ import { planKs3BundleUpload } from './ks3-bundle-store.mjs';
 import { createContainerDeploymentEnvironment } from './container-deployment-env.mjs';
 import { resolveDeploymentCredentials, PLATFORM_CREDENTIAL_NAMES } from './deployment-credentials.mjs';
 import { currentDeployment, deploymentVersions, deploymentVersionId, managedDeclaration, pendingRollout, publicDeployment,
-  verifyDeploymentRemote, observedManagedDeployment, readyManagedDeployment, probeDeploymentVersion, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
+  verifyDeploymentRemote, observedManagedDeployment, observedReceiptVersion, readyManagedDeployment, probeDeploymentVersion, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
 import { parseManagedRuntimeManifest } from './managed-runtime-manifest.mjs';
 
 const managed = ['AGENTKIT_BUNDLE_SHA256', 'AGENTKIT_BUNDLE_SOURCE', 'AGENTKIT_RUNTIME_TOKEN', 'AGENTKIT_DEPLOYMENT_VERSION', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_MODEL_NAME'];
@@ -26,7 +27,7 @@ function managedEnvironmentPatch(current, upsert) {
 }
 
 export function createDeploymentRollouts({ store, owned, detail, images, assemble, portableBundles, models, adapters,
-  credentials, configuration, env, client, operations, fetchImpl, storageFactory, credentialScope, exclusive, failure, endpointFor }) {
+  credentials, configuration, env, client, operations, fetchImpl, storageFactory, exclusive, failure, endpointFor }) {
   async function archive(plan) {
     const zip = Buffer.from((await portableBundles.download(plan.agentId, plan.buildId, plan.bundleId)).base64, 'base64');
     if (sha256(zip) !== plan.bundleSha256) throw portableError('DEPLOYMENT_BUNDLE_MISMATCH', '历史冻结包已变化，请核对后重试');
@@ -40,7 +41,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
     if (actor.kind !== 'subaccount' || actor.userUuid !== record.plan.identity.userUuid || actor.accountId !== record.plan.identity.accountId) {
       throw portableError('CLOUD_SUBACCOUNT_REQUIRED', '更新需要原部署的已核验子账号');
     }
-    if (credentialScope(values) !== record.plan.credentialScope) throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '云端配置已变化，请重新检查部署');
+    if (!credentialScopes(values).includes(record.plan.credentialScope)) throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '云端配置已变化，请重新检查部署');
     return values;
   }
   async function assertManagedLifecycle(plan) {
@@ -55,8 +56,8 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       throw portableError('DEPLOYMENT_UPDATE_LIFECYCLE_UNAVAILABLE', '当前环境尚未确认托管实例升级能力，已停止原地更新');
     }
   }
-  async function prepareTarget(input, exporting) {
-    const record = await owned(String(input.deploymentId || '')), current = currentDeployment(record);
+  async function prepareTarget(input, exporting, adoption) {
+    const record = adoption?.record ?? await owned(String(input.deploymentId || '')), current = currentDeployment(record);
     const declarative = current.plan.deploymentType === 'ManagedRuntime';
     if (declarative && bundled(current.plan)) throw unsupportedBundle();
     // A failed application cannot become READY until its frozen package is repaired.
@@ -70,8 +71,9 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
     // pristine. Retire the receipt and keep the product copy readable: an
     // upgrade is impossible, which is different from a transient platform fault.
     let remote;
-    try { remote = await detail(record, { repair: true }); }
+    try { remote = await detail(record, { repair: true, allowHistory: true, ...(adoption && { includeApiKey: false }) }); }
     catch (error) {
+      if (adoption) throw error;
       if (cloudAgentGone(error)) {
         await store.update(record.id, { state: 'DELETED', failure: null, lastCheckedAt: new Date().toISOString() });
         throw portableError('DEPLOYMENT_CLOUD_DELETED', CLOUD_AGENT_GONE_FAILURE.message);
@@ -88,8 +90,11 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
     if (remote.Basic.Status !== 'RUNNING' || (!declarative && !(remote.Basic.ReadyReplicas > 0))) throw portableError('DEPLOYMENT_UPDATE_UNAVAILABLE', '云端实例当前不允许更新');
     if (declarative && managedDeclaration(remote).runtime.StudioBundleArtifact) throw unsupportedBundle();
     const base = declarative ? observedManagedDeployment(remote) : null;
+    if (adoption && (base?.platformVersionId !== record.platformVersionId || base?.manifestSha256 !== record.manifestSha256)) {
+      throw portableError('DEPLOYMENT_PREVIEW_STALE', '导入后云端实例已变化，请重新检查。');
+    }
     if (declarative && !base) throw portableError('DEPLOYMENT_UPDATE_UNAVAILABLE', '云端当前运行版本尚未核对，暂不能升级或回滚');
-    await identity(record);
+    const verifiedScopes = credentialScopes(await identity(record));
     if (declarative) await assertManagedLifecycle(current.plan);
     let prepared, rollbackPlatformVersionId;
     if (version) {
@@ -130,7 +135,9 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
     // fields is silent until the frozen receipt is compared with a fresh resolution.
     const scope = [['agentId', 'Agent'], ['runtime', '运行时'], ['credentialScope', '账号'], ['region', '区域'],
       ['environment', '环境'], ['bucket', '存储桶'], ['storageEndpoint', '存储地址']];
-    const drift = scope.filter(([field]) => (prepared.plan[field] ?? null) !== (current.plan[field] ?? null));
+    const drift = scope.filter(([field]) => field === 'credentialScope'
+      ? !verifiedScopes.includes(prepared.plan[field]) || !verifiedScopes.includes(current.plan[field])
+      : (prepared.plan[field] ?? null) !== (current.plan[field] ?? null));
     if (drift.length) {
       const show = (field, value) => value === null || value === undefined ? '未设置'
         : field === 'credentialScope' ? `${String(value).slice(0, 8)}…` : String(value);
@@ -146,8 +153,9 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
         && (prepared.plan.bundleSha256 ?? null) === (current.plan.bundleSha256 ?? null)
       : prepared.plan.bundleSha256 === current.plan.bundleSha256;
     // A repair targets the verified serving declaration, which has drifted from the local receipt.
+    const serving = observedReceiptVersion(record, remote);
     const sameVersion = rollbackPlatformVersionId ? rollbackPlatformVersionId === base.platformVersionId
-      : declarative && record.state === 'ACTION_REQUIRED'
+      : declarative && (record.state === 'ACTION_REQUIRED' || (serving && serving.id !== deploymentVersionId(record)))
       ? Boolean(readyManagedDeployment(remote, prepared.plan))
       : sameContent && prepared.plan.image.image === current.plan.image.image;
     if (sameVersion) {
@@ -157,9 +165,9 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       ...(declarative ? [base, rollbackPlatformVersionId || prepared.fingerprint] : [])]));
     return { ...prepared, record, previewId, base, rollbackPlatformVersionId };
   }
-  async function prepare(input) {
+  async function prepare(input, adoption) {
     await store.preflight();
-    const { plan, record, previewId, base, rollbackPlatformVersionId } = await prepareTarget(input, true);
+    const { plan, record, previewId, base, rollbackPlatformVersionId } = await prepareTarget(input, true, adoption);
     const { credentialScope: scope, bucket, storageEndpoint, ...preview } = plan;
     return { ...preview, deploymentId: record.id, previewId, releaseId: plan.image.id,
       rollbackVersionId: input.rollbackVersionId || null, fromVersionId: deploymentVersionId(record),
@@ -176,7 +184,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
         const values = await identity(record);
         await client.checkDeploymentPermission(rollout.rollbackPlatformVersionId ? 'rollback' : 'update', record.cloudAgentId, { configuration: { values } });
         let remote;
-        try { remote = await detail(record, { repair: rollout.repair === true }); }
+        try { remote = await detail(record, { repair: rollout.repair === true, allowHistory: true }); }
         catch (error) {
           if (!cloudAgentGone(error)) throw error;
           await store.update(id, { state: 'DELETED', failure: null, lastCheckedAt: new Date().toISOString() });
@@ -270,26 +278,28 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       return { deploymentId: id, summary: '更新已提交，等待入口版本验证' };
     });
   }
-  async function apply(input) {
+  async function apply(input, adoption) {
     const key = String(input.idempotencyKey || '');
     if (!/^[A-Za-z0-9._:-]{8,200}$/.test(key)) throw portableError('DEPLOYMENT_REQUEST_ID_REQUIRED', '更新需要独立的请求标识');
     const attemptId = rolloutIdForRequest(key);
     const requestFingerprint = sha256(JSON.stringify([input.previewId, input.buildId, input.bundleId, input.releaseId, input.rollbackVersionId || null]));
     return exclusive(input.deploymentId, async () => {
-      let record = await owned(input.deploymentId);
+      let record = adoption?.record ?? await owned(input.deploymentId);
       const previous = [record.rollout, ...(record.rolloutHistory || [])].find(item => item?.id === attemptId);
       if (previous) {
         if (previous.requestFingerprint !== requestFingerprint) throw portableError('DEPLOYMENT_IDEMPOTENCY_CONFLICT', '同一请求已用于其他更新');
         return publicDeployment(record); // Never replay an uncertain write after restart.
       }
-      const prepared = await prepareTarget(input, false);
+      const prepared = await prepareTarget(input, false, adoption);
       if (prepared.previewId !== input.previewId) throw portableError('DEPLOYMENT_PREVIEW_STALE', '部署版本、目录或配置已变化，请重新检查');
       const rollout = { id: attemptId, requestFingerprint, requestId: randomUUID(), kind: input.rollbackVersionId ? 'rollback' : 'upgrade',
         status: 'PREPARED', previousState: record.state, fromVersionId: deploymentVersionId(record), plan: prepared.plan, startedAt: new Date().toISOString(),
         ...(prepared.rollbackPlatformVersionId ? { rollbackPlatformVersionId: prepared.rollbackPlatformVersionId } : {}),
         ...(prepared.base ? { base: prepared.base, ...(record.state === 'ACTION_REQUIRED' ? { repair: true } : {}) } : {}) };
-      record = await store.update(record.id, { rollout, state: 'UPDATING', failure: null,
-        rolloutHistory: [...(record.rolloutHistory || []), ...(record.rollout ? [record.rollout] : [])] });
+      record = adoption
+        ? (await store.create(record.plan, adoption.key, { ...record, rollout })).record
+        : await store.update(record.id, { rollout, state: 'UPDATING', failure: null,
+          rolloutHistory: [...(record.rolloutHistory || []), ...(record.rollout ? [record.rollout] : [])] });
       await operations.submit({ kind: 'deployment', resourceId: record.plan.agentId, idempotencyKey: `${record.id}-${attemptId}`,
         requestFingerprint, metadata: { deploymentId: record.id, rolloutId: attemptId, revision: rollout.plan.revision }, runner: () => run(record.id, attemptId, prepared) });
       return publicDeployment(record);

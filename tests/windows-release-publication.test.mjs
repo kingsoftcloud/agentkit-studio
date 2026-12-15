@@ -77,6 +77,17 @@ test('public binary corruption cannot advance the canonical or compatibility fee
   assert.equal(f.uploads.some(key => key.endsWith('.yml')), false);
 });
 
+test('stable and develop accept prereleases and keep only preview as a compatibility mirror', async t => {
+  for (const channel of ['stable', 'develop']) {
+    const f = await fixture(t, channel);
+    await publishWindowsCandidate(f.options);
+    assert.ok(f.uploads.includes(`studio/feeds/win-x64/${channel}.yml`));
+    assert.ok(f.uploads.includes(`dsh-desk/feeds/win-x64/${channel}.yml`));
+    assert.deepEqual(f.uploads.slice(-2), ['studio/feeds/win-x64/preview.yml', 'dsh-desk/feeds/win-x64/preview.yml']);
+    assert.equal(f.uploads.some(key => key.endsWith('/latest.yml') || key.endsWith('/nightly.yml')), false);
+  }
+});
+
 test('the default Windows publication lane is nightly and rejects unknown lanes early', async t => {
   const f = await fixture(t, 'nightly');
   const { channel, ...defaults } = f.options;
@@ -87,6 +98,6 @@ test('the default Windows publication lane is nightly and rejects unknown lanes 
   assert.ok(f.uploads.includes('dsh-desk/feeds/win-x64/nightly.yml'));
   assert.deepEqual(f.uploads.slice(-2), ['studio/feeds/win-x64/preview.yml', 'dsh-desk/feeds/win-x64/preview.yml']);
   const g = await fixture(t, 'nightly');
-  await assert.rejects(publishWindowsCandidate({ ...g.options, channel: 'beta' }), /channel must be one of nightly, latest, preview, stable/);
+  await assert.rejects(publishWindowsCandidate({ ...g.options, channel: 'beta' }), /channel must be one of nightly, stable, develop, latest, preview/);
   assert.equal(g.uploads.length, 0);
 });

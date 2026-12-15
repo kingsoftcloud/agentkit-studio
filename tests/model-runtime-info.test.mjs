@@ -53,6 +53,7 @@ test('the KSXC adapter describes selector levels and the advertised context wind
   const resolved = await adapter.resolveModel('ksxc', 'kimi-k3.1-pro');
   assert.equal(resolved.provider, 'ksxc');
   assert.equal(resolved.name, 'Kimi');
+  assert.deepEqual(resolved.inputModalities, ['text']);
   assert.deepEqual(resolved.context, { contextWindow: 1048576 });
   assert.deepEqual(resolved.reasoning.efforts.map(effort => effort.id), ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.equal(resolved.reasoning.defaultEffort, 'high');
@@ -99,16 +100,24 @@ test('ESM resolution follows nested node_modules and wildcard exports, and rejec
 
 test('the KSXC stream descriptor dispatches the levels the selector offers', async () => {
   const { root, anchor } = await hostFixture();
-  const models = [{ id: 'kimi-k3.1-pro', name: 'Kimi', provider: 'ksxc', contextWindow: 1048576 }];
-  const adapter = createKsxcDesktopModelAdapter({ LlmAdapter: class {}, hostAnchor: anchor, modelAccess: {
+  const input = ['text', 'image'];
+  const models = [{ id: 'kimi-k3.1-pro', name: 'Kimi', provider: 'ksxc', contextWindow: 1048576, input }];
+  const resolveAttachments = () => ({}), resolveImageAccess = () => undefined;
+  const adapter = createKsxcDesktopModelAdapter({ LlmAdapter: class {}, hostAnchor: anchor, resolveAttachments, resolveImageAccess, modelAccess: {
     list: async () => models, model: async id => models[0],
-    profile: async () => ({ label: 'Kimi', protocol: 'openai-responses', baseUrl: 'https://ksxc.example/v1', apiKey: 'token' }),
+    profile: async () => ({ label: 'Kimi', protocol: 'openai-responses', baseUrl: 'https://ksxc.example/v1', apiKey: 'token', input }),
   } });
+  assert.deepEqual((await adapter.listModels())[0].inputModalities, input);
+  assert.deepEqual((await adapter.resolveModel('ksxc', models[0].id)).inputModalities, input);
   for await (const _ of adapter.stream({ provider: 'ksxc', model: 'kimi-k3.1-pro' })) { /* no chunks from the fixture */ }
   const { captures } = await import(pathToFileURL(join(root, 'node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js')).href);
   assert.equal(captures.length, 1);
   const profile = captures[0].profiles().get('ksxc');
   const [descriptor] = profile.piProvider.getModels();
+  assert.deepEqual(descriptor.input, input);
+  assert.equal(captures[0].resolveAttachments, resolveAttachments);
+  assert.equal(captures[0].resolveImageAccess, resolveImageAccess);
+  assert.ok(profile.requestImagePixelBudget > 0 && profile.requestImageMaxBytes > 0);
   assert.equal(descriptor.reasoning, true);
   assert.equal(descriptor.contextWindow, 1048576);
   assert.deepEqual(descriptor.thinkingLevelMap, { off: null, minimal: null,

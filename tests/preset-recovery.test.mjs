@@ -8,6 +8,29 @@ import {createAgentStore} from '../src/agent-store.mjs';
 import {createStudioBuild} from '../src/studio-build.mjs';
 import {restoreLocalPresets,createStartupReconciler,restoreCloudSessionPreset} from '../src/preset-recovery.mjs';
 
+test('registry retirement ignores late catalog rows and suppresses cancellation warnings', async () => {
+  const received = [], warnings = [], admitted = [];
+  const catalog = Promise.withResolvers();
+  const control = new AbortController();
+  const recovery = createStartupReconciler({
+    store: { list: async () => [] }, build: {},
+    deployments: async () => ({ agents: { recover: () => catalog.promise } }),
+    managedAgents: signal => {
+      received.push(signal);
+      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    },
+    warn: message => warnings.push(message),
+  });
+  const admission = { registry: {}, ensure: async id => admitted.push(id) };
+  await recovery.run(admission, control.signal);
+  assert.equal(received[0], control.signal);
+  control.abort();
+  catalog.resolve({ items: [{ metadata: { id: 'late' } }] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(admitted, []);
+  assert.deepEqual(warnings, []);
+});
+
 test('cold session recovery admits an unlisted cloud Agent only under its saved preset', async () => {
   const agentId = 'ar-20261204192044-12345678';
   const current = {

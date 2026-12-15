@@ -6,7 +6,6 @@ import { promisify } from 'node:util';
 import { createGlobalConfiguration } from '../../src/global-config.mjs';
 import { createTemplateCatalogClient, templateDigest } from '../../src/template-catalog-client.mjs';
 import { createTemplateKs3Publisher } from '../../src/template-ks3-publisher.mjs';
-import { seed } from '../../packages/expert-catalog/src/seed.mjs';
 const args = process.argv.slice(2), arg = name => args[args.indexOf(name)+1];
 for (const flag of ['--catalog','--server','--bucket','--output','--revision']) if (!args.includes(flag)) throw new Error(`Missing ${flag}`);
 const run = promisify(execFile), input = resolve(arg('--catalog')), output = resolve(arg('--output')); await mkdir(output, { recursive: true, mode: 0o700 });
@@ -22,7 +21,9 @@ if(args.includes('--resume')) {
   console.log(JSON.stringify({...published,private:true,reconciled:true}));process.exit(0);
 }
 const source = JSON.parse(await readFile(input,'utf8'));
-source.categories = [...seed.categories, ...source.categories]; source.items = [...seed.items, ...source.items]; source.revision = arg('--revision'); source.archives = {};
+// Publish exactly the reviewed catalog. Implicitly appending examples changes
+// the release digest and can collide with independently maintained categories.
+source.revision = arg('--revision'); source.archives = {}; source.packages ??= {};
 const storage = createTemplateKs3Publisher({ accessKey: values.cloudAccessKey, secretKey: values.cloudSecretKey, sessionToken: values.cloudSessionToken, bucket: arg('--bucket'), prefix: capabilities.StoragePrefix });
 for (const item of source.items) if (item.dependencies?.package) source.packages[item.dependencies.package.digest] ||= item.dependencies.package;
 const packages = Object.values(source.packages), images = new Map(); let next = 0, completed = 0;

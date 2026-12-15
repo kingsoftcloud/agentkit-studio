@@ -51,7 +51,7 @@ export function createCloudRollbackDialog({ ui, hostRemote }) {
         Summary({ rows: [['云端 Agent', request.agentId], ['当前运行版本', versionText(preview?.currentLabel, request.expectedVersionId)],
           ['回滚目标', versionText(preview?.label || request.label, request.targetVersionId)]] }),
         error ? Note({ role: 'alert', tone: 'warn' }, error)
-          : Note({ role: 'status' }, preview ? '确认后，此云端 Agent 将切换到所选版本。' : '正在核对云端权限和运行版本…'),
+          : Note({ role: 'status' }, preview ? '将切换到所选版本，部署期间服务可能中断。若部署失败，需要手动恢复服务。' : '正在核对云端权限和运行版本…'),
         h('div', { className: 'ak-workbench-row' },
           Button({ variant: 'outline', disabled: busy, onClick: onClose }, error ? '关闭' : '取消'),
           Button({ variant: 'primary', disabled: !preview || !!error || busy, onClick: submit }, busy ? '正在提交…' : '确认回滚'))));

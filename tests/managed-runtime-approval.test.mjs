@@ -484,6 +484,13 @@ test('managed HTTP presents an approval item and SubmitInteraction approve lets 
   assert.equal(payload.item.session_id, 'approval-session');
   assert.match(payload.run_id, /^run_[a-f0-9]{32}$/);
   assert.equal(payload.item.run_id, payload.run_id);
+  const liveResponse = await api.action('ListSessionEvents', { SessionId: 'approval-session' });
+  assert.equal(liveResponse.status, 200);
+  const { Data: live } = await liveResponse.json();
+  assert.equal(live.ActiveRunStatus, 'waiting');
+  assert.equal(live.ActiveInvocationId, 'approval-run-1');
+  assert.deepEqual(live.PendingInteractions, [{ ...payload.item, revision: 1 }]);
+  assert.equal((await api.action('ListSessionEvents', { SessionId: 'approval-session' }, 'bob')).status, 404);
   const submitted = await (await api.action('SubmitInteraction', { SessionId: 'approval-session',
     RunId: payload.run_id, InteractionId: payload.item.id, ExpectedRevision: 1, Action: 'approve',
     Response: { decision: 'approve' }, IdempotencyKey: 'approval-key-1' })).json();
@@ -499,6 +506,9 @@ test('managed HTTP presents an approval item and SubmitInteraction approve lets 
   assert.match(rest, /"type":"mcp_approval_request"/);
   assert.match(rest, /event: response\.completed/);
   assert.match(rest, /"output_text":"outcome:allowed-once"/);
+  const { Data: settled } = await (await api.action('ListSessionEvents', { SessionId: 'approval-session' })).json();
+  assert.notEqual(settled.ActiveRunStatus, 'waiting');
+  assert.equal(Object.hasOwn(settled, 'PendingInteractions'), false);
 });
 
 test('managed HTTP reject denies the tool and keeps the stream terminally complete', async t => {

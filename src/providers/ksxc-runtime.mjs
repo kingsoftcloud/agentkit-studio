@@ -150,7 +150,7 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
   };
   return {
     async authorizeConnection(input) { await requireConnection(input); },
-    withVerifiedModel: (id, run) => verifiedModel.run({ provider: 'ksxc', id, name: id }, run),
+    withVerifiedModel: (id, run) => verifiedModel.run({ provider: 'ksxc', id, name: id, inputModalities: ['text', 'image'] }, run),
     verifiedModel: () => verifiedModel.getStore(),
     async listModels({ userId, agentId, signal } = {}) {
       for await (const models of withConnection({ userId, agentId, signal }, async function* (runtime) {
@@ -183,6 +183,11 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
 export function createKsxcModelAdapter({ adapter, runtime }) {
   return Object.assign(Object.create(Object.getPrototypeOf(adapter)), adapter, {
     providerInfo: () => ({ id: 'ksxc', name: 'KSXC' }),
+    async resolveModel(provider, id, signal) {
+      const current = runtime.verifiedModel();
+      if (current?.id === id && current.provider === provider) return current;
+      return adapter.resolveModel(provider, id, signal);
+    },
     async listModels() {
       const model = runtime.verifiedModel();
       return model ? [model] : [];

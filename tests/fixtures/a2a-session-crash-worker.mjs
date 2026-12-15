@@ -1,8 +1,7 @@
 // Actual independent process and maintained Session implementation. The only
 // persistence double is an explicitly fsynced file carrier with fault gates.
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { createA2aVerificationSession } from './a2a-verified-session.mjs';
 import { existsSync, readFileSync, writeFileSync, openSync, closeSync, fsyncSync, renameSync } from 'node:fs';
 import { createStudioA2aSessionSink, A2A_SESSION_CONTRACT } from '../../src/host/services/a2a-session-events.mjs';
 import { prepareNativeA2AHost, prepareDshA2AHost } from '../../src/providers/native-a2a-host.mjs';
@@ -12,19 +11,12 @@ import { spec, scope } from './native-a2a-internal-peer.mjs';
 process.once('message', async input => {
   let ctx, sink, factory;
   try {
-    const require = createRequire(join(input.source, 'packages/core/session/package.json'));
-    const { Context } = await import(pathToFileURL(require.resolve('@deepseek-ai/cordis')).href);
-    const { default: Store } = await import(pathToFileURL(join(input.source, 'packages/core/session/lib/index.js')).href);
-    const { default: Projections } = await import(pathToFileURL(join(input.source, 'packages/session/session-projection/lib/index.js')).href);
-    const { agentPresetProjectionDefinition } = await import(pathToFileURL(join(input.source, 'packages/preset/agent-preset-registry/lib/index.js')).href);
-    ctx = new Context(); await ctx.plugin(Store); await ctx.plugin(Projections);
-    ctx.sessionProjections.register(agentPresetProjectionDefinition);
-    ctx.sessionProjections.register({ key: 'verificationLog', stateVersion: 1, init: () => [],
-      apply: (state, event) => [...state, event], stateSchema: { parse: value => value } });
     const path = join(input.root, 'session-durable.json'), previous = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
-    const session = ctx.sessions.create('session', previous ? { seed: previous.events, eventState: 'detached',
-      meta: previous.header, inheritedEventCount: 0 } : { meta: { agentPreset: dshPresetId('agent', 1) } });
-    const log = () => ctx.sessionProjections.stateOf(session, 'verificationLog');
+    const fixture = await createA2aVerificationSession(input.source, {
+      preset: previous ? previous.header.agentPreset : dshPresetId('agent', 1), seed: previous?.events,
+    });
+    ctx = fixture.ctx;
+    const { session, log } = fixture;
     const hold = () => { process.send({ type: 'boundary', boundary: input.boundary, pid: process.pid }); return new Promise(() => {}); };
     ctx.on('session/flush', () => {
       if (input.action === 'dispatch' && input.boundary === 'before-flush') return hold();

@@ -58,6 +58,8 @@ export function createMountedInboundProof(root) {
       };
       if (phase === 'before') {
         assert.equal((await fetch(mount.origin + '/.well-known/agent-card.json')).status, 401);
+        assert.equal((await fetch(mount.origin + '/a2a/jsonrpc', { method: 'POST', body: body('SendMessage') })).status, 401);
+        assert.equal((await fetch(mount.origin + '/a2a/v1/tasks/example')).status, 401);
         const card = await send('get_task', '', { path: '/.well-known/agent-card.json', httpMethod: 'GET' });
         assert.equal(card.status, 200); assert.equal((await card.json()).supportedInterfaces[0].protocolVersion, '1.0');
         const response = await send('send_message', body('SendStreamingMessage')), text = await response.text();

@@ -12,7 +12,7 @@ DSH owns loading, dependency resolution, and lifecycle. Studio only makes the pl
 | You provide | Notes | Studio's own example |
 | --- | --- | --- |
 | Package name | Must pass `PACKAGE_SPEC`; scopes allowed | `@kingsoftcloud/agentkit-studio` |
-| Version | semver | `0.0.16` |
+| Version | semver | `0.0.25` |
 | `exports` entries | At least one, pointing at an ESM module | 14 entries, see `package.json#exports` |
 | Manifest file | What DSH uses to admit the plugin | `studio.plugin.json` |
 | `keywords` | What the market searches | `dsh-plugin` |
@@ -29,9 +29,9 @@ DSH owns loading, dependency resolution, and lifecycle. Studio only makes the pl
 ```json
 {
   "id": "agentkit-studio",
-  "version": "0.0.16",
-  "requiredHostApi": "dsh-native/0.2.2-rc.1",
-  "requiredDsh": "0.2.2-rc.1",
+  "version": "0.0.25",
+  "requiredHostApi": "dsh-native/0.3.0-rc.2",
+  "requiredDsh": "0.3.0-rc.2",
   "requiredHostContract": 1,
   "capabilities": [
     "studio.agent.catalog",
@@ -53,7 +53,7 @@ DSH owns loading, dependency resolution, and lifecycle. Studio only makes the pl
 | `capabilities` | string[] | ✅ | Capability names you provide | Downstream probes fail |
 | `contributes` | string[] | ✅ | Extension point kinds you contribute | Extension does not mount |
 
-`requiredDsh` is compared for **exact equality**, not `>=`. Writing `0.2.2` does not authorize `0.2.2-rc.1`.
+`requiredDsh` is compared for **exact equality**, not `>=`. Writing `0.2.3` does not authorize `0.3.0-rc.2`.
 Source: `src/host/compatibility.mjs:25`.
 
 ## The four capabilities and three contributions

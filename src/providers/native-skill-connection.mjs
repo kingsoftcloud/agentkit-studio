@@ -1,5 +1,6 @@
 /** Explicit Skill Service transport. Endpoint and credentials are Host input;
  * tools cannot change either. KOP and legacy REST have separate paging rules. */
+import { STUDIO_SOURCE_HEADERS } from '../cloud-headers.mjs';
 import { createHash } from 'node:crypto';
 import aws4 from 'aws4';
 import { canonical, copy, invariant } from '../contracts/native-values.mjs';
@@ -72,11 +73,11 @@ export function createExplicitNativeSkillClient(settings, fetchImpl) {
       invariant(!['Action', 'Version'].includes(key), 'NATIVE_SKILL_RESERVED_PARAMETER');
       if (value !== null && value !== undefined && value !== '') url.searchParams.set(key, String(value));
     }
-    const headers = { Accept: 'application/json', 'Content-Type': 'application/json' };
+    const headers = { ...STUDIO_SOURCE_HEADERS, Accept: 'application/json', 'Content-Type': 'application/json' };
     if (settings.accountId) headers['X-Ksc-Account-Id'] = settings.accountId;
     if (kop) {
       invariant(settings.accessKey && settings.secretKey, 'CLOUD_CREDENTIALS_MISSING');
-      Object.assign(headers, { 'X-Action': action, 'X-Version': settings.apiVersion, 'X-Ksc-Region': settings.region, 'X-Ksc-Source': 'agentkit-studio' });
+      Object.assign(headers, { 'X-Action': action, 'X-Version': settings.apiVersion, 'X-Ksc-Region': settings.region });
       if (settings.customSource) headers['X-KSC-CUSTOM-SOURCE'] = settings.customSource;
       Object.assign(headers, aws4.sign({ host: url.host, path: url.pathname + url.search, method: 'GET', headers,
         service: settings.signService, region: settings.region }, { accessKeyId: settings.accessKey, secretAccessKey: settings.secretKey,

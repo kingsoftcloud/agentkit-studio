@@ -157,9 +157,12 @@ test('frozen cloud model directory is independent of local gateway and Codex cat
 });
 
 test('cloud model directory includes every frozen bound model', async () => {
+  const origin = { id: 'configured', name: 'Configured provider' };
   const adapter = createDeploymentModelAdapter({ agents: async () => ({ list: async () => ({ items: [{ ...agent,
-    deployment: { ...agent.deployment, models: ['frozen-model', 'alternate-model'] } }] }) }), runtime: {} });
-  assert.deepEqual((await adapter.listModels(CLOUD_PROVIDER)).map(item => item.id), ['frozen-model', 'alternate-model']);
+    deployment: { ...agent.deployment, models: ['frozen-model', 'alternate-model'], modelOrigins: { 'alternate-model': origin } } }] }) }), runtime: {} });
+  const listed = await adapter.listModels(CLOUD_PROVIDER);
+  assert.deepEqual(listed.map(item => item.id), ['frozen-model', 'alternate-model']);
+  assert.deepEqual(listed.map(item => item.presentationProvider), [{ id: CLOUD_PROVIDER, name: '云端部署' }, origin]);
 });
 
 test('a verified cloud conversation records its remote execution receipt separately from local execution', async () => {
@@ -172,6 +175,31 @@ test('a verified cloud conversation records its remote execution receipt separat
   assert.equal(traces[0].agentId, 'ar-cloud-test');
   assert.equal(traces[0].provenance.buildId, 'build-test');
   assert.match(traces[0].provenance.responseId, /^resp_/);
+  assert.equal(traces[0].provenance.cloudSessionId, undefined);
+  assert.equal(traces[0].provenance.cloudInvocationId, undefined);
+});
+
+test('a signed deployment keeps the exact RunAgent session and invocation alongside the local receipt', async () => {
+  const traces = [], requests = [];
+  const signedClient = { async streamAction(action, payload) {
+    assert.equal(action, 'RunAgent');
+    requests.push(payload);
+    return response({ input: payload.ResponsesInput, model: payload.Model, stream: true,
+      session_id: payload.SessionId, request_id: payload.InvocationId }, event => event.response
+      ? { ...event, response: { ...event.response, session_id: payload.SessionId } } : event);
+  } };
+  const stream = createDeploymentConversation({
+    agents: async () => ({ connect: async () => ({ agent, signedClient }) }),
+    observability: { syncTrace: async trace => traces.push(trace) },
+  });
+  await collect(stream(options));
+  assert.equal(requests.length, 1);
+  assert.equal(traces.length, 1);
+  assert.equal(traces[0].sessionId, options.sessionId);
+  assert.equal(traces[0].provenance.cloudSessionId, requests[0].SessionId);
+  assert.equal(traces[0].provenance.cloudInvocationId, requests[0].InvocationId);
+  assert.notEqual(traces[0].provenance.cloudSessionId, options.sessionId);
+  assert.notEqual(traces[0].provenance.cloudInvocationId, traces[0].provenance.responseId);
 });
 
 test('cloud model switching verifies the requested model and records sanitized resource evidence', async () => {

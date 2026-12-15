@@ -10,7 +10,7 @@ function render({ resources = [], platformCatalog = null, kind = 'model', status
   let cursor = 0;
   const changes = [];
   const effects = [];
-  const values = { 0: kind, 1: 'installed', 4: resources, 5: platformCatalog, 10: resources.length, 13: status, 15: error };
+  const values = { 0: kind, 2: resources, 3: platformCatalog, 8: resources.length, 11: status, 13: error };
   const React = { createElement: h, Fragment: 'fragment', useEffect: callback => effects.push(callback), useRef: () => ({ current: 0 }), useState: initial => {
     const index = cursor++;
     return [Object.hasOwn(values, index) ? values[index] : typeof initial === 'function' ? initial() : initial, value => changes.push([index, value])];
@@ -30,7 +30,17 @@ test('resource kinds share one tab row and runtime resources retain their separa
   effects[1]();
   assert.deepEqual(changes, []);
   tabs.props.onChange('mcp');
-  assert.deepEqual(changes, [[0, 'mcp'], [1, 'catalog']]);
+  assert.equal(changes.at(-1)[1], 'mcp');
+});
+
+test('MCP and Skill each expose the local and cloud directories in one resource tab', () => {
+  for (const [kind, label] of [['mcp', 'MCP'], ['skill', 'Skill']]) {
+    const { all } = render({ kind });
+    const filter = all.find(element => element.props?.role === 'group' && element.props['aria-label'] === label + ' 来源');
+    const choices = nodes(filter).filter(element => element.type === 'button');
+    assert.deepEqual(choices.map(text), ['全部', '本地', 'AgentKit 云端']);
+    assert.equal(choices.find(element => element.props['aria-pressed']).children[0], '全部');
+  }
 });
 
 test('resource rows consolidate metadata, keep status detail and dispatch viewing', () => {
@@ -45,7 +55,7 @@ test('resource rows consolidate metadata, keep status detail and dispatch viewin
   assert.equal(text(tree).includes('Host 已连接'), false);
   assert.deepEqual(nodes(row).filter(node => node.type === 'MenuItemButton').map(text), ['查看详情', '刷新目录']);
   nodes(row).find(node => node.type === 'MenuItemButton' && text(node) === '查看详情').props.onSelect();
-  assert.deepEqual(changes.at(-1), [23, resource]);
+  assert.deepEqual(changes.at(-1)[1], resource);
   const search = all.find(node => node.props?.['aria-label'] === '搜索资源');
   assert.equal(search.props.style.height, '32px');
   assert.equal(search.props.style.width, '220px');
@@ -58,7 +68,7 @@ test('resource rows consolidate metadata, keep status detail and dispatch viewin
   assert.equal(pageSize.props.className, 'af-select studio-pick-quiet');
   assert.equal(pageSize.props.style?.background, undefined);
   pageSize.props.onChange({ target: { value: '50' } });
-  assert.deepEqual(changes.at(-1), [7, 50]);
+  assert.deepEqual(changes.at(-1)[1], 50);
   assert.ok(nodes(toolbar).some(node => node.props?.['aria-label'] === '刷新' && nodes(node).some(child => child.type === 'svg')));
   const add = all.find(node => node.type === 'button' && text(node) === '添加模型');
   assert.equal(add.props.style.background, 'var(--dsw-alias-button-primary-fill, #0b0b0d)');
@@ -77,29 +87,34 @@ test('MCP rows retain every local action and a visible error status', () => {
   assert.equal(nodes(row).find(node => node.type === 'Menu').props.align, 'end');
 });
 
-test('platform catalog rows keep viewing without an empty more menu', () => {
+test('cloud catalog rows open scoped detail, editing and deletion while keeping the provider explicit', () => {
   const items = [
     { resourceId: 'kb-one', displayName: '知识库一', kind: 'knowledge-base', status: 'available' },
     { resourceId: 'memory-one', displayName: '记忆库一', kind: 'memory-instance', status: 'available' },
     { resourceId: 'space-one', displayName: 'Skill Space 一', kind: 'skill-space', status: 'available' },
   ];
-  for (const kind of ['knowledge-base', 'memory-instance', 'skill-space']) {
-    const { all, changes } = render({ kind, platformCatalog: { connectionRef: 'cloud-one', items } });
+  for (const item of items) {
+    const { all, changes } = render({ kind: item.kind, platformCatalog: { connectionRef: 'cloud-one', items: [item] } });
     const row = all.find(node => node.props?.['data-studio-resource-card']);
-    assert.ok(row, `${kind} renders a row`);
-    assert.deepEqual(nodes(row).filter(node => node.type === 'button').map(text), []);
-    assert.deepEqual(nodes(row).filter(node => node.type === 'MenuItemButton').map(text), ['查看详情', '刷新目录']);
-    const detail = nodes(row).find(node => node.type === 'MenuItemButton' && text(node) === '查看详情');
-    detail.props.onSelect();
-    assert.deepEqual(changes.at(-1), [23, items[0]]);
+    const menu = nodes(row).filter(node => node.type === 'MenuItemButton');
+    assert.deepEqual(menu.map(text).slice(0, 2), ['查看详情', '编辑']);
+    assert.ok(menu[2].props.danger);
+    menu[0].props.onSelect();
+    assert.equal(changes.at(-1)[1].resource, item);
+    if (item.kind === 'memory-instance') {
+      assert.equal(changes.at(-1)[1].kind, 'kcmem');
+      assert.ok(all.some(node => node.type === 'button' && text(node) === 'KSMem'));
+    }
   }
 });
 
-test('cloud Skill Space rows drop the empty more menu while local imports keep theirs', () => {
+test('cloud Skill Space management stays distinct from installed Skill actions', () => {
   const cloud = render({ kind: 'skill', resources: [{ resourceId: 'space-one', displayName: '云端 Skill', source: 'agentengine-server', status: 'available' }] });
   const cloudRow = cloud.all.find(node => node.props?.['data-studio-resource-card']);
-  assert.deepEqual(nodes(cloudRow).filter(node => node.type === 'button').map(text), []);
-  assert.deepEqual(nodes(cloudRow).filter(node => node.type === 'MenuItemButton').map(text), ['查看详情', '刷新目录']);
+  const actions = nodes(cloudRow).filter(node => node.type === 'MenuItemButton');
+  assert.deepEqual(actions.map(text), ['查看详情', '编辑', '删除技能空间']);
+  actions.at(-1).props.onSelect();
+  assert.equal(cloud.changes.at(-1)[1].kind, 'skill-space');
 
   const local = render({ kind: 'skill', resources: [{ resourceId: 'local-one', displayName: '本地 Skill', source: 'local-import', status: 'ready' }] });
   const localRow = local.all.find(node => node.props?.['data-studio-resource-card']);

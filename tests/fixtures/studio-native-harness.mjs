@@ -1,3 +1,4 @@
+import { sdkHostCookie } from './studio-sdk-auth.mjs';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { appendFileSync, existsSync, writeFileSync, openSync, fsyncSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,7 +14,7 @@ import { installWorkspaceRepairFault } from './studio-native-workspace-repair.mj
 import { installConversationForkControls } from './studio-native-conversation-fork.mjs';
 
 export const name = 'studio-native-host-verification';
-export const inject = ['llm', 'sessions', 'sessionProjections', 'agents', 'agentPresets'];
+export const inject = ['loader', 'llm', 'sessions', 'agents', 'agentPresets'];
 
 function proofNativeHookRegistrations(options, record) {
   return [{ sourceRef: 'plugin://studio-proof-governance@1', sourceDigest: 'sha256:' + 'f'.repeat(64),
@@ -182,9 +183,7 @@ async function applyProof(ctx, options) {
           body: JSON.stringify({ method: 'host/compatibility', payload: {} }), signal: AbortSignal.timeout(5000) });
         if (unauthorized.status !== 401) throw Error('Mounted Host accepted unauthenticated control RPC');
         await unauthorized.text();
-        const login = await fetch(ctx.connection.authenticatedUrl(origin + '/connect'), { redirect: 'manual', signal: AbortSignal.timeout(5000) });
-        if (login.status !== 302) throw Error('Mounted Host connection authentication failed');
-        const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+        const cookie = await sdkHostCookie(ctx, origin);
         if (options.sessionWorkspace || options.automation || options.recovery || options.trace || options.workspaceRepair || options.conversationRewind) await writeFile(join(options.directory, 'mounted-host-connection.json'), JSON.stringify({ origin, cookie }), { mode: 0o600 });
         const rpc = async (method, payload = {}) => {
           const response = await fetch(origin + '/agentkit', { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
@@ -223,7 +222,7 @@ async function applyProof(ctx, options) {
         }
       }
       if (source === 'resume' || options.conversationFork && agent.session.header.isSeeded) {
-        if (ctx.sessionProjections.stateOf(agent.session, 'agentPreset') !== presetId) throw Error('Native preset identity was not persisted');
+        if (ctx.agentPresets.presetForSession(agent.session) !== presetId) throw Error('Native preset identity was not persisted');
         await ctx.agentPresets.recompose(agent.ctx, presetId);
       } else await ctx.agentPresets.select(agent, presetId);
       if (options.planMode && source === 'resume') ctx.get('planMode').set(agent, true);
@@ -233,8 +232,8 @@ async function applyProof(ctx, options) {
     if (payload.agent.session.id === 'default-session') delegate = true;
     const result = await next();
     if (options.todos || options.planMode) await appendFile(join(options.directory, 'todos-projections.jsonl'), JSON.stringify({
-      todos: ctx.sessionProjections.stateOf(payload.agent.session, 'todos'),
-      plan: ctx.sessionProjections.stateOf(payload.agent.session, 'plan'), hostPid: process.pid }) + '\n');
+      todos: payload.agent.session.readonlyView().getState('todos')?.value,
+      plan: payload.agent.session.readonlyView().getState('plan')?.value, hostPid: process.pid }) + '\n');
     return result;
   });
   ctx.on('tools/pre-execute', async (exec, next) => {
@@ -298,9 +297,7 @@ async function applyProof(ctx, options) {
   if (options.conversationFork) installConversationForkControls(ctx, options);
   if (options.recovery) {
     const origin = ctx.webServer.getOrigin();
-    const login = await fetch(ctx.connection.authenticatedUrl(origin + '/connect'), { redirect: 'manual', signal: AbortSignal.timeout(5000) });
-    if (login.status !== 302) throw Error('Recovery proof authentication failed');
-    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+    const cookie = await sdkHostCookie(ctx, origin);
     await writeFile(join(options.directory, 'mounted-host-connection.json'), JSON.stringify({ origin, cookie }), { mode: 0o600 });
     const marker = join(options.directory, 'recovery-crash.json');
     const originalFlush = ctx.sessions.flush.bind(ctx.sessions);

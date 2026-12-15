@@ -58,7 +58,9 @@ export function validateTeamTemplate(input) {
   if (roles.length < 2 || roles.length > 9 || roles[0]?.name !== 'lead') throw fail('TEAM_TEMPLATE_ROLE_INVALID', '专家团模板必须包含 lead 和至少一位成员');
   const names = new Set();
   const normalizedRoles = roles.map((role, index) => {
-    const name = requiredText(role?.name, '团队角色标识', 64);
+    const rawName = String(role?.name ?? '').trim();
+    if (rawName.length > 32) throw fail('TEAM_TEMPLATE_ROLE_INVALID', `团队角色标识不能超过 32 字，请缩短旧模板中的标识：${rawName}`);
+    const name = requiredText(rawName, '团队角色标识', 32);
     if ((index > 0 && (name === 'lead' || !roleName.test(name))) || names.has(name)) throw fail('TEAM_TEMPLATE_ROLE_INVALID', `团队角色标识无效或重复：${name}`);
     if (role?.agentId || role?.source?.kind === 'agent') throw fail('TEAM_TEMPLATE_ROLE_INVALID', `角色「${name}」不能引用普通 Agent，请改用不可变的 template 引用`);
     names.add(name);

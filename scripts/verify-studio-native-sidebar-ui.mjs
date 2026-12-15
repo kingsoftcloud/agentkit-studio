@@ -27,10 +27,12 @@ export async function verifyStudioNativeSidebar(page, seed) {
   // home view without retaining a Session. The clear-Workspace assertion below
   // needs a real Workspace blank, so use its native, explicitly scoped action.
   await mode('按工作区');
-  const workspace = page.getByRole('treeitem').filter({ has: page.getByText('默认工作区', { exact: true }) });
+  const workspaceTitle = seed.workspaceTitle || '默认工作区';
+  const workspace = page.getByRole('treeitem').filter({ has: page.getByText(workspaceTitle, { exact: true }) });
+  const createInWorkspace = workspace.getByRole('button', { name: `在“${workspaceTitle}”中新建会话`, exact: true });
   await workspace.waitFor({ state: 'visible', timeout: 30000 });
   await workspace.hover();
-  await workspace.getByRole('button', { name: '在“默认工作区”中新建会话', exact: true }).click();
+  await createInWorkspace.click();
   await page.waitForFunction(() => Boolean(document.querySelector('.studio-agent-trigger')?.getAttribute('data-studio-session-id')), null, { timeout: 30000 });
   await page.getByRole('button', { name: '取消工作区', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
   await mode('单列表');
@@ -58,7 +60,7 @@ export async function verifyStudioNativeSidebar(page, seed) {
   // Return to a genuine Workspace blank for the selection and clearing cases.
   await mode('按工作区');
   await workspace.hover();
-  await workspace.getByRole('button', { name: '在“默认工作区”中新建会话', exact: true }).click();
+  await createInWorkspace.click();
   await page.waitForFunction(id => {
     const current = document.querySelector('.studio-agent-trigger')?.getAttribute('data-studio-session-id');
     return Boolean(current && current !== id);

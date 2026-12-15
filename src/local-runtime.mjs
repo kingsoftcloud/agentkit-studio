@@ -468,14 +468,23 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
         const selection = parsed.modelSelection;
         if (typeof selection?.provider !== 'string' || typeof selection?.model !== 'string') throw new LocalRuntimeError('BOUND_MODEL_SELECTION_INVALID', '模型选择格式无效');
         const ids = [...new Set([modelId, ...bindingIds(record.spec?.bindings, 'modelProfileIds')].filter(Boolean))];
-        const profiles = await Promise.all((ids.length ? ids : ['']).map(id => (modelService.profileForAgent || modelService.profile)(id)));
-        const matches = profiles.filter(item => dshModelRoute(item) === selection.provider && item.modelName === selection.model);
+        const draft = nativeTools && !parsed.buildId && !runtimeRecord;
+        const profiles = await Promise.all((ids.length ? ids : ['']).map(async id => {
+          try { return await (modelService.profileForAgent || modelService.profile)(id); }
+          catch (error) {
+            // Keep the original index for catalog lookups. Only the explicit
+            // draft picker can use another binding when one route is gone.
+            if (draft && ids.length > 1 && error?.code === 'MODEL_NOT_FOUND') return undefined;
+            throw error;
+          }
+        }));
+        const matches = profiles.filter(item => item && dshModelRoute(item) === selection.provider && item.modelName === selection.model);
         // Draft presets use DSH's native picker, which exposes the bound
         // gateway catalog. Honor its model choice on that same credential
         // route; immutable Builds still admit only their frozen model names.
-        if (!matches.length && nativeTools && !parsed.buildId && typeof modelService.catalog === 'function') {
+        if (!matches.length && draft && typeof modelService.catalog === 'function') {
           for (const [index, candidate] of profiles.entries()) {
-            if (dshModelRoute(candidate) !== selection.provider) continue;
+            if (!candidate || dshModelRoute(candidate) !== selection.provider) continue;
             const catalog = await modelService.catalog(ids[index] || '');
             if (catalog.items?.some(item => item.id === selection.model)) matches.push({ ...candidate, modelName: selection.model });
           }

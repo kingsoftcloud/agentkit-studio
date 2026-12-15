@@ -1,128 +1,178 @@
-function createTemplateResourcePages({ ui, hostRemote, window = globalThis.window, CustomEvent = globalThis.CustomEvent }) {
-  const { React, BRAND, inputStyle, buttonStyle, pagerButtonStyle, Pill, StudioSubnav, AgentCreatePage, AgentWorkspace, McpResourceDialog, EmptyState } = ui;
-  const { createElement: h, useState, useEffect, useRef } = React;
-  function TemplateResourceLibrary({ kind, onConfigureMcp, refreshKey, initialQuery = "" }) {
-    const [query, setQuery] = useState(() => {
-      try {
-        const value = localStorage.getItem("agentkit-studio:resource-query") || "";
-        localStorage.removeItem("agentkit-studio:resource-query");
-        return initialQuery || value;
-      } catch {
-        return initialQuery;
-      }
-    });
-    const [result, setResult] = useState({ items: [], total: 0 }), [cursor, setCursor] = useState(null), [history, setHistory] = useState([]);
-    const [loading, setLoading] = useState(true), [busy, setBusy] = useState(""), [error, setError] = useState(""), [message, setMessage] = useState(""), [revision, setRevision] = useState(0);
-    const [transfer, setTransfer] = useState(null), [cache, setCache] = useState(null);
-    const [detail, setDetail] = useState(null), detailRef = useRef(null);
-    useEffect(() => {
-      if (detail && detailRef.current && !detailRef.current.open) detailRef.current.showModal();
-    }, [detail]);
-    useEffect(() => {
-      hostRemote.templateCache().then(setCache).catch(() => {
-      });
-    }, [revision, refreshKey]);
-    useEffect(() => {
-      let current = true;
+import { requestAgentDetail } from '../state/agent-detail-intent.mjs';
+import { createHeaderAction } from '../components/header-action.mjs';
+import { templateSymbol } from '../components/template-symbols.mjs';
+import { createLibraryAction, actionLabel, labels } from '../components/library-action.mjs';
+import { createLibraryDetail, glyph } from '../components/library-detail.mjs';
+import libraryStyles from '../styles/library.css.mjs';
+
+const kinds = Object.keys(labels);
+const sections = { team: '精选专家团', agent: '推荐专家', mcp: '常用连接器', skill: '实用技能' };
+
+function caption(item) {
+  if (item.kind === 'team') return [item.roles?.length && item.roles.length + ' 位成员', item.topic].filter(Boolean).join(' · ');
+  if (item.instantiated) return '已在我的专家中';
+  if (item.installed) return item.installedStatus !== 'ready' ? '待配置' : item.kind === 'mcp' ? '已连接' : '已安装';
+  if (item.kind === 'mcp') return item.requiresConfiguration ? '需要配置' : item.authType === 'none' ? '无需凭证' : item.topic || 'MCP';
+  return item.topic || (typeof item.tags?.[0] === 'string' && item.tags[0]) || labels[item.kind];
+}
+
+export function createTemplateResourcePages(context) {
+  const { ui, hostRemote, DshConnectorLinks } = context;
+  const { createElement: h, useEffect, useRef, useState } = ui.React;
+  const HeaderAction = createHeaderAction(ui);
+  const LibraryDetail = createLibraryDetail(context);
+  const useLibraryAction = createLibraryAction(context);
+
+  function Card({ item, action }) {
+    const busy = action.progress?.id === item.id;
+    const available = item.instantiated || (item.installed && item.installedStatus === 'ready');
+    const label = actionLabel(item) + ' · ' + item.name;
+    return h('article', { className: 'ak-tile', 'data-template-kind': item.kind },
+      h('button', { className: 'ak-tile-open', type: 'button', 'aria-label': '查看' + item.name + '详情',
+        onClick: () => action.open(item) },
+        templateSymbol(h, item),
+        h('span', { className: 'ak-tile-body' },
+          h('strong', { title: item.name }, item.name),
+          h('span', null, item.description),
+          h('span', { className: 'ak-tile-meta' }, caption(item)))),
+      h('button', { type: 'button', className: 'ak-tile-add', 'aria-label': label, title: label,
+        disabled: !!action.progress, 'aria-busy': busy, onClick: () => action.use(item) },
+        busy ? h('span', { className: 'ak-spin' }) : glyph(h, available ? item.starter || item.instantiated ? 'chat' : 'check' : 'add', 17)));
+  }
+
+  function fetchPage(params) {
+    if (params.kind === 'team') return hostRemote.teamTemplates('list', params);
+    if (params.kind === 'agent') return hostRemote.templates(params);
+    return hostRemote.templateResources({ ...params, configurableOnly: true });
+  }
+
+  function Shelf({ kind, action, overview, query, choose, changes }) {
+    const [page, setPage] = useState(null);
+    const [topic, setTopic] = useState('');
+    const [error, setError] = useState('');
+    const [loading, setLoading] = useState(true);
+    const more = useRef(null);
+    const request = useRef(0);
+    const loadingRef = useRef(false);
+
+    async function load(cursor) {
+      if (cursor && loadingRef.current) return;
+      const current = ++request.current;
+      loadingRef.current = true;
       setLoading(true);
-      setError("");
-      const timer = setTimeout(() => hostRemote.templateResources({ kind, query, cursor, limit: 60 }).then((value) => {
-        if (current) setResult(value);
-      }).catch((reason) => {
-        if (current) setError(reason.message);
-      }).finally(() => {
-        if (current) setLoading(false);
-      }), 200);
-      return () => {
-        current = false;
-        clearTimeout(timer);
-      };
-    }, [kind, query, cursor, revision, refreshKey]);
-    async function install(item) {
-      if (busy) return;
-      setBusy(item.id);
-      setError("");
-      setMessage("");
+      setError('');
       try {
-        const ref = { id: item.id, digest: item.digest };
-        if (kind === "mcp") onConfigureMcp(await hostRemote.prepareTemplateResource(ref));
-        else {
-          const value = await hostRemote.runTemplateWorkflow({ kind: "install-skill", ref, requestId: crypto.randomUUID() }, setTransfer);
-          setMessage(`\u5DF2\u5B89\u88C5\u300C${item.name}\u300D\u7684\u5B8C\u6574 ${value.fileCount || item.fileCount || 0} \u4E2A\u6587\u4EF6\uFF0C\u53EF\u5728\u539F Agent \u7F16\u8F91\u5668\u4E2D\u7ED1\u5B9A\u3002`);
-          setRevision((value2) => value2 + 1);
-        }
+        const next = await fetchPage({ kind, browse: true, query, topic, cursor, limit: overview ? 6 : 36 });
+        if (current !== request.current) return;
+        // Never append page N from a different signed release. Restart at its first page.
+        if (cursor && page?.catalogId !== next.catalogId) return load();
+        const items = next.items.map(item => ({ ...item, kind, catalogId: next.catalogId || item.catalogId }));
+        setPage(previous => {
+          if (!cursor) return { ...next, items };
+          const seen = new Set(previous.items.map(item => item.id));
+          return { ...next, items: [...previous.items, ...items.filter(item => !seen.has(item.id))] };
+        });
       } catch (reason) {
-        setError(reason.message);
+        if (current === request.current) setError(reason.message || '暂时无法获取资源');
       } finally {
-        setBusy("");
-        setTransfer(null);
+        if (current === request.current) { loadingRef.current = false; setLoading(false); }
       }
     }
-    const label = kind === "mcp" ? "\u8FDE\u63A5\u5668" : "\u6280\u80FD";
-    return h(
-      "section",
-      { className: "rl-page", "aria-label": `${label}\u6A21\u677F\u76EE\u5F55` },
-      h("style", null, ".rl-detail{width:min(720px,calc(100vw - 36px));max-height:calc(100dvh - 60px);overflow:auto;border:1px solid var(--dsw-alias-border-l3,#eee);border-radius:23px;padding:28px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#222)}.rl-detail::backdrop{background:#20243038;backdrop-filter:blur(5px)}.rl-detail button{border:1px solid #ddd;border-radius:8px;padding:9px 14px;background:transparent;color:inherit;cursor:pointer}.rl-detail .sq-toolbar{display:flex;align-items:center;justify-content:space-between}.rl-detail .sq-muted{font-size:12px;color:var(--dsw-alias-label-secondary,#777);line-height:1.8}.rl-tools{display:flex;justify-content:space-between;align-items:center;gap:14px;margin:18px 0}.rl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}.rl-card{cursor:pointer;position:relative;transition:box-shadow .18s;}.rl-card:hover{box-shadow:0 7px 22px #2533480b}.rl-card:focus-within{outline:2px solid #8aa1bc}.rl-footer button{opacity:0}.rl-card:hover .rl-footer button,.rl-card:focus-within .rl-footer button{opacity:1}@media(hover:none){.rl-footer button{opacity:1}}.rl-card{border:1px solid var(--dsw-alias-border-l3,#e8e9ed);border-radius:16px;background:var(--dsw-alias-bg-layer-1,#fff);padding:19px;min-width:0;display:flex;flex-direction:column;gap:13px}.rl-heading{display:flex;gap:12px;align-items:center;min-width:0}.rl-symbol{width:43px;height:43px;border-radius:12px;display:grid;place-items:center;flex:none;font-size:22px;font-weight:650}.rl-heading strong{font-size:14px;line-height:1.5;overflow-wrap:anywhere}.rl-description{font-size:12px;line-height:1.7;color:var(--dsw-alias-label-secondary,#74787e);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin:0}.rl-footer{margin-top:auto;display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:11px;color:var(--dsw-alias-label-secondary,#74787e)}"),
-      h("div", { className: "rl-tools" }, h("input", { type: "search", value: query, "aria-label": `\u641C\u7D22\u53EF\u7528${label}`, placeholder: `\u641C\u7D22${label}`, onChange: (event) => {
-        setQuery(event.target.value);
-        setCursor(null);
-        setHistory([]);
-      }, style: { ...inputStyle(), maxWidth: 370, marginTop: 0 } }), h("span", { style: { color: BRAND.inkMuted, fontSize: 12 } }, `${result.total} \u9879 \xB7 \u6309\u9700\u5B89\u88C5`)),
-      h("p", { style: { fontSize: 12, color: BRAND.inkMuted, lineHeight: 1.7 } }, kind === "mcp" ? "\u8FDE\u63A5\u5668\u914D\u7F6E\u6309\u539F\u58F0\u660E\u8FC1\u79FB\u3002\u9700\u8981\u767B\u5F55\u7684\u670D\u52A1\u4F7F\u7528\u4F60\u7684\u65B0\u6388\u6743\uFF1B\u672C\u5730\u5E94\u7528\u9700\u8981\u5148\u542F\u52A8\u3002\u63A2\u6D4B\u901A\u8FC7\u540E\uFF0C\u624D\u4F1A\u8FDB\u5165 Agent \u53EF\u7ED1\u5B9A\u8D44\u6E90\u5217\u8868\u3002" : "\u5B89\u88C5\u4F1A\u4FDD\u7559\u5B8C\u6574\u811A\u672C\u3001\u8D44\u6599\u53CA\u76F8\u5BF9\u8DEF\u5F84\uFF0C\u4E0D\u4F1A\u8986\u76D6\u5DF2\u6709\u540C\u540D\u6280\u80FD\u3002\u6587\u4EF6\u5B89\u88C5\u5B8C\u6210\u540E\uFF0C\u53EF\u7EE7\u7EED\u5728\u539F Agent \u521B\u5EFA\u548C\u7F16\u8F91\u6D41\u7A0B\u4E2D\u7ED1\u5B9A\u3002"),
-      error ? h("p", { role: "alert", style: { color: BRAND.danger } }, error) : null,
-      message ? h("p", { role: "status", style: { color: BRAND.accentStrong } }, message) : null,
-      cache ? h("div", { style: { display: "flex", gap: 12, alignItems: "center", fontSize: 12, color: BRAND.inkMuted } }, h("span", null, `\u4E0B\u8F7D\u7F13\u5B58 ${(cache.bytes / 1024 / 1024).toFixed(1)} MB`), h("button", { style: buttonStyle(), disabled: !!busy || !cache.bytes, onClick: async () => {
-        try {
-          await hostRemote.clearTemplateCache();
-          setCache(await hostRemote.templateCache());
-          setMessage("\u4E0B\u8F7D\u7F13\u5B58\u5DF2\u6E05\u7406\uFF0C\u5DF2\u5B89\u88C5\u7684 Skill \u6587\u4EF6\u4FDD\u7559\u3002");
-        } catch (reason) {
-          setError(reason.message);
-        }
-      } }, "\u6E05\u7406\u4E0B\u8F7D\u7F13\u5B58")) : null,
-      transfer ? h("div", { role: "status", style: { display: "flex", alignItems: "center", gap: 12, fontSize: 12 } }, h("span", null, transfer.label || { "downloading": "\u6B63\u5728\u4E0B\u8F7D\u5B8C\u6574\u6280\u80FD\u8D44\u6E90", "cache-hit": "\u4F7F\u7528\u672C\u673A\u7F13\u5B58", "verifying": "\u6B63\u5728\u6821\u9A8C\u8D44\u6E90", "installing": "\u6B63\u5728\u5B89\u88C5\u6280\u80FD\u6587\u4EF6" }[transfer.phase] || "\u6B63\u5728\u51C6\u5907\u6280\u80FD"), transfer.phase === "downloading" && transfer.total ? h("progress", { "aria-label": "\u6280\u80FD\u4E0B\u8F7D\u8FDB\u5EA6", max: transfer.total, value: transfer.received }) : null, transfer.phase === "downloading" && transfer.total ? h("span", null, `${(transfer.received / 1024 / 1024).toFixed(1)} / ${(transfer.total / 1024 / 1024).toFixed(1)} MB`) : null, transfer.cancellable ? h("button", { style: buttonStyle(), onClick: () => hostRemote.cancelTemplateWorkflow(transfer.requestId) }, "\u53D6\u6D88\u5B89\u88C5") : null) : null,
-      loading ? h("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u76EE\u5F55\u2026") : null,
-      h("div", { className: "rl-grid" }, result.items.map((item) => {
-        const palette = [["#e7f0ff", "#3265b5"], ["#e6f4ed", "#2c7a5a"], ["#fff0df", "#b06825"], ["#f1eafa", "#7b529a"]][[...item.id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 4];
-        const unsupported = kind === "mcp" && item.installable === false;
-        return h(
-          "article",
-          { className: "rl-card", key: item.id, tabIndex: 0, role: "button", "aria-label": `\u67E5\u770B${item.name}`, onClick: () => setDetail(item), onKeyDown: (event) => {
-            if (event.target === event.currentTarget && ["Enter", " "].includes(event.key)) {
-              event.preventDefault();
-              setDetail(item);
-            }
-          } },
-          h("div", { className: "rl-heading" }, h(ui.TemplateArtwork, { item, kind, size: 52 }), h("strong", null, item.name)),
-          h("p", { className: "rl-description" }, item.description),
-          item.setupReasons?.length ? h("p", { className: "rl-description" }, item.setupReasons.join("\uFF1B")) : null,
-          h(
-            "div",
-            { className: "rl-footer" },
-            h("span", null, item.installed ? kind === "skill" ? "\u6587\u4EF6\u5DF2\u5B89\u88C5" : item.installedStatus === "ready" ? "\u5DF2\u8FDE\u63A5" : "\u5F85\u63A2\u6D4B" : unsupported ? "\u9700\u8981\u9002\u914D" : item.requiresConfiguration ? "\u9700\u8981\u914D\u7F6E / \u6388\u6743" : kind === "skill" ? `${item.fileCount || 0} \u4E2A\u6587\u4EF6` : "\u5C1A\u672A\u8FDE\u63A5"),
-            h("button", { type: "button", disabled: Boolean(busy) || unsupported || kind === "skill" && item.installed, onClick: (event) => {
-              event.stopPropagation();
-              void install(item);
-            }, style: { ...buttonStyle(), fontSize: 12, padding: "7px 11px" } }, busy === item.id ? "\u51C6\u5907\u4E2D\u2026" : kind === "mcp" ? item.installed ? "\u7BA1\u7406\u8FDE\u63A5" : "\u914D\u7F6E\u8FDE\u63A5" : item.installed ? "\u5DF2\u5B89\u88C5" : "\u5B89\u88C5")
-          )
-        );
-      })),
-      detail ? h("dialog", { ref: detailRef, className: "sq-modal rl-detail", "aria-label": `${label}\u8BE6\u60C5`, onCancel: () => setDetail(null) }, h("div", { className: "sq-toolbar" }, h("div", { style: { display: "flex", gap: 16, alignItems: "center" } }, h(ui.TemplateArtwork, { item: detail, kind, size: 68 }), h("h2", null, detail.name)), h("button", { className: "sq-btn", onClick: () => setDetail(null), "aria-label": `\u5173\u95ED${label}\u8BE6\u60C5` }, "\u2715")), h("p", { style: { fontSize: 14, lineHeight: 1.9 } }, detail.description), h("p", { className: "sq-muted" }, kind === "skill" ? `v${detail.version || "1.0.0"} \xB7 ${detail.fileCount || 0} \u4E2A\u5B8C\u6574\u6587\u4EF6` : `\u8FDE\u63A5\u65B9\u5F0F \xB7 ${detail.endpointUrl || "\u672C\u673A\u547D\u4EE4"}`), detail.setupReasons?.length ? h("p", { className: "sq-muted" }, detail.setupReasons.join("\uFF1B")) : null, h("p", { className: "sq-muted" }, kind === "skill" ? "\u5B89\u88C5\u540E\u4FDD\u7559\u5B8C\u6574\u811A\u672C\u548C\u8D44\u6599\uFF0C\u53EF\u5728\u539F Agent \u7F16\u8F91\u5668\u4E2D\u7ED1\u5B9A\u3002" : "\u4F7F\u7528\u4F60\u81EA\u5DF1\u7684\u6388\u6743\u5B8C\u6210\u8FDE\u63A5\uFF0C\u4FDD\u5B58\u540E\u63A2\u6D4B\u5DE5\u5177\u5217\u8868\u3002"), h("button", { className: "sq-btn primary", disabled: !!busy || kind === "skill" && detail.installed || kind === "mcp" && detail.installable === false, onClick: () => {
-        const item = detail;
-        setDetail(null);
-        void install(item);
-      } }, kind === "skill" ? detail.installed ? "\u5DF2\u5B89\u88C5" : "\u5B89\u88C5\u5B8C\u6574\u6280\u80FD" : "\u914D\u7F6E\u8FDE\u63A5\u5668")) : null,
-      h("div", { className: "rl-tools" }, h("button", { disabled: !history.length || loading, style: buttonStyle(), onClick: () => {
-        setCursor(history.at(-1));
-        setHistory(history.slice(0, -1));
-      } }, "\u4E0A\u4E00\u9875"), h("button", { disabled: !result.nextCursor || loading, style: buttonStyle(), onClick: () => {
-        setHistory([...history, cursor]);
-        setCursor(result.nextCursor);
-      } }, "\u4E0B\u4E00\u9875"))
-    );
+    useEffect(() => {
+      setPage(old => old && { topics: old.topics, items: [] });
+      void load();
+      return () => { request.current++; };
+    }, [topic]);
+    useEffect(() => {
+      if (overview || loading || error || !page?.nextCursor || !more.current || !globalThis.IntersectionObserver) return;
+      const observer = new IntersectionObserver(entries => {
+        if (entries.some(row => row.isIntersecting)) void load(page.nextCursor);
+      }, { rootMargin: '640px' });
+      observer.observe(more.current);
+      return () => observer.disconnect();
+    }, [overview, page, loading, error]);
+
+    if (overview && !page?.total && !error && !loading) return null;
+    const title = query ? labels[kind] : sections[kind];
+    const heading = overview ? h('button', { onClick: () => choose(kind), 'aria-label': '查看全部' + labels[kind] },
+      title, glyph(h, 'next', 15)) : labels[kind];
+    return h('section', { className: 'ak-shelf', 'aria-label': labels[kind] + '模板' },
+      h('h2', null, heading,
+        page?.total != null && (!overview || query) && h('span', { className: 'ak-size' }, page.total)),
+      !overview && page?.topics?.length > 0 && h('div', { className: 'ak-topics', 'aria-label': '按场景筛选' },
+        ['', ...page.topics].map(value => h('button', { key: value, 'aria-pressed': value === topic,
+          onClick: () => setTopic(value) }, value || '全部'))),
+      !overview && kind === 'mcp' && DshConnectorLinks && h(DshConnectorLinks),
+      page?.offline && h('span', { className: 'ak-caption' }, page.notice),
+      !page?.items.length && loading ? h('div', { className: 'ak-grid', 'aria-label': '正在读取' + labels[kind] },
+        Array.from({ length: overview ? 6 : 9 }, (_, key) => h('div', { key, className: 'ak-placeholder' })))
+        : h('div', { className: 'ak-grid', 'aria-busy': loading },
+          page?.items.map(row => h(Card, { key: row.id, item: { ...row, ...changes[row.digest] }, action }))),
+      !overview && !loading && !error && !page?.total &&
+        h('p', { className: 'ak-caption' }, '没有找到匹配的' + labels[kind] + '，可以换个关键词。'),
+      error && h('div', { className: 'ak-error', role: 'alert' }, error,
+        h('button', { onClick: () => load(page?.nextCursor) }, '重试')),
+      !overview && page?.nextCursor && !error && h('button', {
+        ref: more, className: 'ak-more', disabled: loading, onClick: () => load(page.nextCursor),
+      }, loading ? '加载中…' : '加载更多'));
   }
-  return { TemplateResourceLibrary };
+
+  function LibraryDiscovery({ initialKind = 'all', onManage, onTeamReady, dshModel, onNavigate,
+    scoped, recommendations, onDiscover, onReturn, onCustomize, peopleOnly }) {
+    const [kind, setKind] = useState(initialKind);
+    const [input, setInput] = useState('');
+    const [query, setQuery] = useState('');
+    const [changes, setChanges] = useState({});
+    const root = useRef(null);
+    const [seed, setSeed] = useState(null);
+    const [created, setCreated] = useState(null);
+    const action = useLibraryAction({ onTeamReady, onManage, onCustomize: onCustomize || setSeed,
+      mark(item, fields) { setChanges(old => ({ ...old, [item.digest]: { ...old[item.digest], ...fields } })); },
+    });
+    const overview = kind === 'all' || recommendations;
+    const categories = peopleOnly ? ['agent', 'team'] : kinds;
+    const searchLabel = scoped ? '搜索' + labels[kind] + '模板' : peopleOnly ? '搜索专家和专家团' : '搜索所有资源';
+    function choose(next) {
+      setKind(next);
+      const frame = root.current?.closest('[data-studio-page-frame]');
+      if (frame) frame.scrollTop = 0;
+    }
+    useEffect(() => {
+      const timer = setTimeout(() => setQuery(input.trim()), input ? 150 : 0);
+      return () => clearTimeout(timer);
+    }, [input]);
+    if (seed) return h(ui.AgentCreatePage, {
+      creationSeed: seed, onBack: () => setSeed(null), onCreated(agent) { setSeed(null); setCreated(agent); },
+    });
+    return h('div', { className: 'ak-library', ref: root },
+      h('style', null, libraryStyles),
+      !recommendations && h(HeaderAction, null, h('div', { className: 'ak-library-tools' },
+        scoped && h('button', { className: 'ak-return', onClick: onReturn }, glyph(h, 'back'), '返回' + scoped),
+        h('label', { className: 'ak-search' }, glyph(h, 'search', 17),
+          h('input', { type: 'search', placeholder: searchLabel, 'aria-label': searchLabel, value: input,
+            onChange: event => { setInput(event.target.value); choose(scoped ? kind : 'all'); },
+            onKeyDown: event => { if (event.key === 'Escape') setInput(''); } })),
+        !scoped && h('nav', { 'aria-label': peopleOnly ? '广场分类' : '发现资源' },
+          ['all', ...categories].map(key => h('button', { key, type: 'button', 'aria-pressed': kind === key,
+            'data-variant': kind === key ? 'primary' : undefined,
+            onClick: () => choose(key) }, key === 'all' ? query ? '全部' : '推荐' : labels[key]))))),
+      created && h('div', { className: 'ak-created', role: 'status' },
+        h('span', null, `已创建「${created.name}」`),
+        h('button', { className: 'ak-quiet', onClick: () => {
+          requestAgentDetail({ metadata: { ...created, local: true } }, context.window);
+          onNavigate('agents', 'mine');
+        } }, '查看已创建的智能体'),
+        h('button', { className: 'ak-round', 'aria-label': '关闭提示', onClick: () => setCreated(null) }, '×')),
+      h('div', { className: 'ak-shelves', key: kind + ':' + query },
+        (kind === 'all' ? categories : [kind]).map(type => h(Shelf, { key: type, kind: type, action, overview, query,
+          choose: recommendations ? onDiscover : choose, changes })),
+        overview && h('div', { className: 'ak-no-results' }, query ? '没有找到匹配的资源' : '暂无可用资源',
+          query && h('button', { onClick: () => setInput('') }, '清空搜索'))),
+      action.detail && h(LibraryDetail, { key: action.detail.id, item: action.detail, action, onManage, dshModel }),
+      action.editor,
+      !action.detail && !action.editor && (action.progress || action.notice) &&
+        h('div', { className: 'ak-toast', role: 'status' }, action.progress?.label || action.notice,
+          action.progress?.cancellable && h('button', { onClick: action.cancel }, '取消')));
+  }
+  return { LibraryDiscovery };
 }
-export {
-  createTemplateResourcePages
-};

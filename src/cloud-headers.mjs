@@ -1,7 +1,7 @@
 /**
  * Source attribution for every outbound cloud request Studio makes.
  *
- * One header, one resolver, one default. The value is a *traffic source* tag the
+ * The configurable X-Traffic-Source value is a *traffic source* tag the
  * platform uses to tell Studio-originated calls apart from agent-runtime ones;
  * it is not a credential and never carries tenant data.
  *
@@ -14,6 +14,10 @@
  * - Only printable ASCII is accepted: CR/LF would otherwise split the header,
  *   and a header record is not a place to discover that at the transport.
  */
+
+// AgentEngine uses this client label for the stored source. It is independent
+// of the configurable KSADK traffic tag and never conveys authorization.
+export const STUDIO_SOURCE_HEADERS = Object.freeze({ 'X-Ksc-Source': 'agentkit-studio' });
 
 export const DEFAULT_TRAFFIC_SOURCE = 'agentkit';
 export const TRAFFIC_SOURCE_HEADER = 'X-Traffic-Source';

@@ -61,8 +61,10 @@ export function createAgentPublication({ ui, hostRemote }) {
       h('p', null, '待发布的执行权限按镜像默认策略显示，实际部署权限以运行时回读为准。'));
   }
 
-  function PublishConfirm({ agentId, agentName, revision, targets, initialTarget, onClose, onStarted }) {
+  function PublishConfirm({ agentId, agentName, revision, targets, initialTarget, sourceCloudAgentId, onClose, onStarted }) {
     const [target, setTarget] = useState(initialTarget);
+    const imported = sourceCloudAgentId ? { sourceCloudAgentId } : {};
+    const updating = Boolean(target || sourceCloudAgentId);
     const [result, setResult] = useState(null);
     const [acknowledged, setAcknowledged] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -75,9 +77,9 @@ export function createAgentPublication({ ui, hostRemote }) {
     useEffect(() => {
       if (target === '') return;
       const controller = new AbortController(), key = { target, revision, retry };
-      hostRemote.preparePublication({ agentId, revision, deploymentId: target }, controller.signal)
+      hostRemote.preparePublication({ agentId, revision, deploymentId: target, ...imported }, controller.signal)
         .then(preview => {
-          if (preview?.agentId !== agentId || preview.revision !== revision || preview.deploymentId !== target || !preview.previewId) {
+          if (preview?.agentId !== agentId || preview.revision !== revision || preview.deploymentId !== target || (sourceCloudAgentId && preview.cloudAgentId !== sourceCloudAgentId) || !preview.previewId) {
             throw new Error('发布检查结果与当前草稿或目标不一致');
           }
           if (!controller.signal.aborted) setResult({ ...key, preview });
@@ -86,7 +88,7 @@ export function createAgentPublication({ ui, hostRemote }) {
           if (!controller.signal.aborted) setResult({ ...key, error: reason?.message || '发布检查失败' });
         });
       return () => controller.abort();
-    }, [agentId, target, revision, retry]);
+    }, [agentId, target, revision, retry, sourceCloudAgentId]);
 
     function select(next) {
       requestId.current = null;
@@ -99,7 +101,7 @@ export function createAgentPublication({ ui, hostRemote }) {
       requestId.current ||= globalThis.crypto.randomUUID();
       try {
         const operation = await hostRemote.publishAgent({
-          agentId, revision, deploymentId: target, previewId: current.preview.previewId, requestId: requestId.current,
+          agentId, revision, deploymentId: target, ...imported, previewId: current.preview.previewId, requestId: requestId.current,
         });
         if (!operation?.id) throw new Error('发布提交结果待核对，请查看发布记录');
         onStarted(operation.id);
@@ -119,7 +121,7 @@ export function createAgentPublication({ ui, hostRemote }) {
       }
     }
     const preview = current?.preview;
-    const impact = target ? '我已知晓本次发布将原地更新所选云端实例' : '我已知晓本次发布将创建云端实例';
+    const impact = updating ? '我已知晓本次发布将原地更新所选云端实例' : '我已知晓本次发布将创建云端实例';
     return h(ResourceDialog, { title: '确认发布至云端', manageFocus: true, onClose: () => { if (!submitting.current) onClose(); } },
       h('div', { className: 'ak-workbench-delivery-review' },
         targets.length ? h('label', null, '目标实例', Select({ 'aria-label': '发布目标', value: target, disabled: busy,
@@ -128,7 +130,8 @@ export function createAgentPublication({ ui, hostRemote }) {
         Summary({ rows: [['Agent', agentName], ...(!preview?.comparison ? [['草稿版本', `r${revision}`]] : []),
           ...(preview ? [
             ['部署位置', deploymentLocationLabel(preview)],
-            ['发布方式', target ? '原地全量更新' : '创建云端实例'],
+            ...(sourceCloudAgentId ? [['原云端实例', sourceCloudAgentId]] : []),
+            ['发布方式', updating ? '原地全量更新' : '创建云端实例'],
             ...(preview.releaseId ? [['运行时版本', preview.releaseId]] : []),
             ...(!preview.comparison ? [
               ['实例规格', resourceText(preview.resources)],
@@ -137,7 +140,8 @@ export function createAgentPublication({ ui, hostRemote }) {
           ] : [])] }),
         preview?.comparison ? h(PublicationComparison, { comparison: preview.comparison }) : null,
         target !== '' && !current ? Note({ role: 'status' }, '正在核对发布目标…') : null,
-        preview ? Note({ tone: target ? 'warn' : undefined }, target ? '更新可能短暂影响正在运行的会话。此操作会保留所选实例。'
+        preview && sourceCloudAgentId ? Note({ tone: 'warn' }, '将按本地草稿全量更新原实例。云端定义未导入模型和资源绑定，请核对本地绑定，避免覆盖云端配置。')
+          : preview ? Note({ tone: updating ? 'warn' : undefined }, updating ? '更新可能短暂影响正在运行的会话。此操作会保留所选实例。'
           : '发布会创建云端实例，资源费用以平台计费为准。') : null,
         current?.error || error ? Note({ role: 'alert', tone: 'danger' }, error || current.error) : null,
         preview ? h('label', { className: 'ak-publication-consent' },
@@ -148,7 +152,7 @@ export function createAgentPublication({ ui, hostRemote }) {
           Button({ variant: 'primary', disabled: busy || !acknowledged || !preview, onClick: submit }, busy ? '正在提交…' : '确认发布'))));
   }
 
-  function PublicationPanel({ agentId, revision, startedId, onComplete, onView, onViewCloud, runningVersion, onPublish }) {
+  function PublicationPanel({ agentId, revision, startedId, onComplete, onView, onViewCloud, runningVersion, onPublish, publishDisabled, versionChanged }) {
     const [result, setResult] = useState(null);
     const [logId, setLogId] = useState('');
     const [error, setError] = useState('');
@@ -197,7 +201,7 @@ export function createAgentPublication({ ui, hostRemote }) {
     const cursor = Math.max(0, stages.findIndex(([id]) => id === latest?.stage));
     const title = latest ? statusText(latest) : startedId ? '正在读取发布进度…' : '将当前草稿发布至云端';
     const successful = latest?.state === 'succeeded';
-    const canPublish = (!latest && !startedId) || latest?.state === 'failed' || (successful && latest.revision !== revision);
+    const canPublish = (!latest && !startedId) || latest?.state === 'failed' || (successful && (versionChanged || latest.revision !== revision));
     const versions = [...new Set(rows.map(versionLabel))];
     const filtered = rows.filter(item => item.id.toLowerCase().includes(query.trim().toLowerCase())
       && (statusFilter === 'all' || item.state === statusFilter)
@@ -242,7 +246,7 @@ export function createAgentPublication({ ui, hostRemote }) {
               onClick: () => onView({ ...latest, id: latest.deploymentId }) }, '查看云端部署') : null,
             latest?.state === 'unknown' && latest.deploymentId ? Button({ variant: 'outline', size: 'sm', onClick: reconcile, disabled: reconciling }, '核对部署结果') : null,
             canPublish
-              ? Button({ variant: successful ? 'outline' : 'primary', size: 'sm', onClick: onPublish }, latest?.state === 'failed' ? '重新检查发布' : '发布至云端') : null),
+              ? Button({ variant: successful ? 'outline' : 'primary', size: 'sm', disabled: publishDisabled, onClick: onPublish }, latest?.state === 'failed' ? '重新检查发布' : '发布至云端') : null),
           h('ol', { className: 'ak-publication-steps', 'aria-label': '发布阶段' }, stages.map(([id, name, detail], index) => {
             const step = latest || startedId ? publicationStepState(latest, index) : 'waiting';
             return h('li', { key: id, 'data-stage': id, 'data-progress': step, 'aria-current': (latest || startedId) && index === cursor && !successful ? 'step' : undefined },

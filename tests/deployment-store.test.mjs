@@ -4,7 +4,21 @@ import * as nodeFs from 'node:fs/promises';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDeploymentStore, unsyncableDirectory } from '../src/deployment-store.mjs';
+import { createDeploymentStore, credentialScope, credentialScopes, unsyncableDirectory } from '../src/deployment-store.mjs';
+
+test('only pre-online accepts both historical source spellings within the same account and endpoint', () => {
+  const pre = { cloudRegion: 'pre-online', cloudAccessKey: 'account-a' };
+  const aliases = credentialScopes(pre);
+  assert.equal(new Set(aliases).size, 2);
+  assert.deepEqual(credentialScopes({ ...pre, cloudCustomSource: 'pre' }), aliases);
+  assert.equal(credentialScope({ ...pre, cloudCustomSource: 'pre' }), aliases[0]);
+  for (const change of [{ cloudRegion: 'cn-beijing-6' }, { cloudAccessKey: 'account-b' },
+    { cloudCustomSource: 'beta' }, { cloudServerUrl: 'https://other.example' }]) {
+    assert.ok(credentialScopes({ ...pre, ...change }).every(scope => !aliases.includes(scope)));
+  }
+  const online = { cloudRegion: 'cn-beijing-6', cloudAccessKey: 'account-a' };
+  assert.notEqual(credentialScope(online), credentialScope({ ...online, cloudCustomSource: 'pre' }));
+});
 
 const plan = { agentId: 'ar-local-0123456789abcdef', buildId: 'build-20261105', bundleId: 'bundle-1', runtime: 'dsh-native',
   environment: 'online', region: 'cn-beijing-6', image: { id: 'release-1' }, resources: { cpu: 2, memoryGiB: 4 } };

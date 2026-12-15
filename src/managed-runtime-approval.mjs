@@ -154,27 +154,22 @@ export function createManagedApprovalRegistry({ ctx, timeoutMs = DEFAULT_TIMEOUT
     entry.timer.unref?.();
     pending.set(interactionId, entry);
     run.pending.add(interactionId);
-    try {
-      run.publish(isQuestion ? {
-        // Question asks use their own item type and payload so the UI can render
-        // a chooser card; tool approvals keep mcp_approval_request untouched.
-        id: interactionId,
-        type: QUESTION_ITEM_TYPE,
-        status: 'in_progress',
-        questions: Array.isArray(questions) ? questions : [],
-        ...(typeof reason === 'string' && reason ? { reason } : {}),
-        run_id: run.runId,
-        session_id: run.sessionId,
-      } : {
-        id: interactionId,
-        type: APPROVAL_ITEM_TYPE,
-        status: 'in_progress',
+    // Question asks use their own item type and payload so the UI can render
+    // a chooser card; tool approvals keep mcp_approval_request untouched.
+    entry.item = {
+      id: interactionId,
+      type: isQuestion ? QUESTION_ITEM_TYPE : APPROVAL_ITEM_TYPE,
+      status: 'in_progress',
+      ...(isQuestion ? { questions: Array.isArray(questions) ? questions : [] } : {
         name: typeof toolName === 'string' && toolName ? toolName : 'approval',
         ...(callId ? { call_id: String(callId) } : {}),
-        ...(typeof reason === 'string' && reason ? { reason } : {}),
-        run_id: run.runId,
-        session_id: run.sessionId,
-      });
+      }),
+      ...(typeof reason === 'string' && reason ? { reason } : {}),
+      run_id: run.runId,
+      session_id: run.sessionId,
+    };
+    try {
+      run.publish(entry.item);
     } catch { /* Presentation failure fails the ask closed through the normal answerer chain. */ }
     signal?.addEventListener?.('abort', () => settle(entry, 'cancelled'), { once: true });
     return outcome;
@@ -255,6 +250,16 @@ export function createManagedApprovalRegistry({ ctx, timeoutMs = DEFAULT_TIMEOUT
       sessions.set(nativeSessionId, run);
       signal?.addEventListener?.('abort', () => closeRun(runId), { once: true });
       return { policy: questionOnly ? null : 'ask', runId, close: () => closeRun(runId) };
+    },
+
+    /** Read only presented asks belonging to this exact live run. */
+    pendingForRun({ sessionId, nativeSessionId, runId }) {
+      const run = runs.get(runId);
+      if (!run || run.closed || run.sessionId !== sessionId || run.nativeSessionId !== nativeSessionId) return [];
+      return [...run.pending].map(id => {
+        const entry = pending.get(id);
+        return { ...entry.item, revision: entry.revision };
+      });
     },
 
     /**

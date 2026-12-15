@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAgentForm } from '../src/client/pages/agent-form.mjs';
+import { seed as exampleCatalog } from '../packages/expert-catalog/test/fixture.mjs';
 import { createExpertCatalog } from '../packages/expert-catalog/src/catalog.mjs';
 import { createTemplateAuthoring } from '../src/template-authoring.mjs';
 import {
@@ -528,7 +529,7 @@ test('form edit save: an explicit scopes:[] survives a local memory edit', async
 // Real form -> template authoring service -> store roundtrip for a harness
 // memory template seed using local-default memory without a cloud binding.
 test('form seed roundtrip: a harness memory template seed supports local-default without a cloud binding through the real authoring service', async () => {
-  const catalog = createExpertCatalog();
+  const catalog = createExpertCatalog(exampleCatalog);
   const seed = catalog.prepare('personal-writer');   // memory template, requires memory-instance
   seed.spec.runtime.type = 'harness';
   seed.spec.bindings.modelProfileId = 'model-1';

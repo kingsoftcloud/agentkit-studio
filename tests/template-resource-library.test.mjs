@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { seed } from '../packages/expert-catalog/src/seed.mjs';
+import { seed } from '../packages/expert-catalog/test/fixture.mjs';
 import { createExpertCatalog } from '../packages/expert-catalog/src/catalog.mjs';
 import { createCatalogDependencies } from '../src/catalog-dependencies.mjs';
 import { createTemplateResourceLibrary } from '../src/template-resource-library.mjs';

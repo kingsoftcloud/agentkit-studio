@@ -1,0 +1,151 @@
+diff --git a/apps/desktop/src/mac-full-update-cache.ts b/apps/desktop/src/mac-full-update-cache.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b3f3a4fc7789762e9ef9b8ea4bc128c9d5209b41
+--- /dev/null
++++ b/apps/desktop/src/mac-full-update-cache.ts
+@@ -0,0 +1,28 @@
++/** Keep the official updater cache consistent after an explicitly full Studio release. */
++import { rmSync } from 'node:fs'
++import { basename, dirname, isAbsolute, join } from 'node:path'
++
++/**
++ * Remove only stale indexes after the real native full-download event. The
++ * next native differential download fetches its versioned published blockmap.
++ * ZIPs, signatures, validation and installation remain native-owned.
++ * @param event Native downloaded event, including feed metadata.
++ * @param options Platform override for filesystem tests.
++ * @returns Whether the full-release cache cleanup was requested.
++ */
++export function discardFullUpdateBlockmaps(event: unknown, { platform = process.platform }: { platform?: string } = {}): boolean {
++  if (platform !== 'darwin' || !event || typeof event !== 'object' || Array.isArray(event)) return false
++  const info = event as Record<string, unknown>
++  if (info.agentkitUpdateMode !== 'full') return false
++  const file = info.downloadedFile
++  if (typeof file !== 'string' || !isAbsolute(file) || !file.endsWith('.zip')
++    || basename(dirname(file)) !== 'pending'
++    || !basename(dirname(dirname(file))).endsWith('-updater')) {
++    throw new Error('Full-update cache cleanup requires a native updater download path')
++  }
++  const pending = dirname(file), cache = dirname(pending)
++  // AppUpdater copies the pending map after dispatch; clear both before its check.
++  rmSync(join(cache, 'current.blockmap'), { force: true })
++  rmSync(join(pending, 'current.blockmap'), { force: true })
++  return true
++}
+diff --git a/apps/desktop/src/update-coordinator.ts b/apps/desktop/src/update-coordinator.ts
+index c29e4783bb1778cf71cb1d58f8597eedcb58bde6..7ec11062a8555c655556e1b0c9c2f640ec4d5929 100644
+--- a/apps/desktop/src/update-coordinator.ts
++++ b/apps/desktop/src/update-coordinator.ts
+@@ -13,6 +13,7 @@ import type { DesktopUpdateChannel } from './update-channel.ts'
+ import type { DesktopUpdateConfigVersion } from './update-settings.ts'
+ import { selectUpdateChannel } from './updates/electron-updater/channel.ts'
+ import { discardDesktopUpdate } from './updates/electron-updater/discard.ts'
++import { discardFullUpdateBlockmaps } from './mac-full-update-cache.ts'
+ 
+ const { autoUpdater } = electronUpdater
+ 
+@@ -39,6 +40,7 @@ export class DesktopUpdateCoordinator {
+ 
+   private readonly onDownloaded = (info: UpdateInfo): void => {
+     if (this.downloadGeneration !== this.generation || this.downloadOperation === undefined || info.version !== this.candidate) return
++    discardFullUpdateBlockmaps(info)
+     this.release = { kind: 'downloaded', version: info.version }
+   }
+ 
+diff --git a/apps/desktop/tests/mac-full-update-cache.spec.ts b/apps/desktop/tests/mac-full-update-cache.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2ba939bd8a5840f34225845bee1a2a32f75dcf6f
+--- /dev/null
++++ b/apps/desktop/tests/mac-full-update-cache.spec.ts
+@@ -0,0 +1,42 @@
++import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
++import { existsSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { afterEach, expect, it } from 'vitest'
++import { discardFullUpdateBlockmaps } from '../src/mac-full-update-cache.ts'
++
++const roots: string[] = []
++afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
++
++async function fixture() {
++  const root = await mkdtemp(join(tmpdir(), 'full-update-cache-'))
++  roots.push(root)
++  const pending = join(root, 'studio-updater', 'pending')
++  await mkdir(pending, { recursive: true })
++  const downloadedFile = join(pending, 'release.zip')
++  const cacheBlockmap = join(root, 'studio-updater', 'current.blockmap')
++  const pendingBlockmap = join(pending, 'current.blockmap')
++  await Promise.all([downloadedFile, cacheBlockmap, pendingBlockmap].map(path => writeFile(path, 'fixture')))
++  return { downloadedFile, cacheBlockmap, pendingBlockmap }
++}
++
++it('removes cache and pending blockmaps only for a native full Studio download', async () => {
++  const f = await fixture()
++  expect(discardFullUpdateBlockmaps({ agentkitUpdateMode: 'full', downloadedFile: f.downloadedFile }, { platform: 'darwin' })).toBe(true)
++  expect(existsSync(f.cacheBlockmap)).toBe(false)
++  expect(existsSync(f.pendingBlockmap)).toBe(false)
++  expect(existsSync(f.downloadedFile)).toBe(true)
++})
++
++it('leaves differential and non-macOS cache files untouched', async () => {
++  const f = await fixture()
++  expect(discardFullUpdateBlockmaps({ agentkitUpdateMode: 'differential', downloadedFile: f.downloadedFile }, { platform: 'darwin' })).toBe(false)
++  expect(discardFullUpdateBlockmaps({ agentkitUpdateMode: 'full', downloadedFile: f.downloadedFile }, { platform: 'win32' })).toBe(false)
++  expect(existsSync(f.cacheBlockmap)).toBe(true)
++  expect(existsSync(f.pendingBlockmap)).toBe(true)
++})
++
++it('rejects a full-download event without the native updater path', () => {
++  expect(() => discardFullUpdateBlockmaps({ agentkitUpdateMode: 'full', downloadedFile: '/tmp/release.zip' }, { platform: 'darwin' }))
++    .toThrow(/native updater download path/u)
++})
+diff --git a/apps/desktop/tests/update-coordinator.spec.ts b/apps/desktop/tests/update-coordinator.spec.ts
+index 965269efc5d54aa2a7a7a51141f8b84205400374..8062465e0bdd2d08a519092b6a9f7d8930030178 100644
+--- a/apps/desktop/tests/update-coordinator.spec.ts
++++ b/apps/desktop/tests/update-coordinator.spec.ts
+@@ -11,7 +11,9 @@ vi.mock('electron', () => ({ app: { isPackaged: false } }))
+ vi.mock('electron-updater', () => ({
+   default: { autoUpdater: { autoDownload: true, autoInstallOnAppQuit: true } },
+ }))
++vi.mock('../src/mac-full-update-cache.ts', () => ({ discardFullUpdateBlockmaps: vi.fn() }))
+ 
++const { discardFullUpdateBlockmaps } = await import('../src/mac-full-update-cache.ts')
+ const { DesktopUpdateCoordinator } = await import('../src/update-coordinator.ts')
+ 
+ describe('desktop release metadata', () => {
+@@ -45,7 +47,10 @@ describe('desktop release metadata', () => {
+ })
+ 
+ const coordinators: InstanceType<typeof DesktopUpdateCoordinator>[] = []
+-afterEach(() => { for (const item of coordinators.splice(0)) item.dispose() })
++afterEach(() => {
++  for (const item of coordinators.splice(0)) item.dispose()
++  vi.mocked(discardFullUpdateBlockmaps).mockClear()
++})
+ 
+ function fixture(channel: 'nightly' | 'stable' | 'develop' = 'nightly', version = '1.1.0-alpha.1', discard?: (updater: AppUpdater) => Promise<void>) {
+   const events = new EventEmitter()
+@@ -150,6 +155,22 @@ describe('desktop update coordinator', () => {
+     })
+   })
+ 
++  it('discards full-update blockmaps only after the current candidate passes its guards', async () => {
++    const f = fixture()
++    f.downloadUpdate.mockImplementationOnce(async () => {
++      f.events.emit('update-downloaded', { version: '1.0.0-other' })
++      expect(discardFullUpdateBlockmaps).not.toHaveBeenCalled()
++      f.events.emit('update-downloaded', { version: '1.1.0-rc.2' })
++      expect(discardFullUpdateBlockmaps).toHaveBeenCalledExactlyOnceWith({ version: '1.1.0-rc.2' })
++      expect(f.coordinator.state.phase).toBe('downloading')
++      return ['verified-package']
++    })
++    await f.coordinator.check()
++    await f.coordinator.download('1.1.0-rc.2')
++    expect(discardFullUpdateBlockmaps).toHaveBeenCalledOnce()
++    expect(f.coordinator.state).toEqual({ phase: 'ready', version: '1.1.0-rc.2' })
++  })
++
+   it('joins checks and downloads without retargeting a prepared release', async () => {
+     const f = fixture()
+     const checked = Promise.withResolvers<{ isUpdateAvailable: boolean; updateInfo: { version: string } }>()

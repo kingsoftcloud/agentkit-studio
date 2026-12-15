@@ -38,16 +38,19 @@ export async function restoreLocalPresets({store,build,admission,warn=console.wa
 export function createStartupReconciler({ store, build, deployments, managedAgents, getAdmission, warn = console.warn }) {
   const pending = new WeakMap();
   return {
-    run(admission = getAdmission()) {
-      if (!admission?.registry) return Promise.resolve();
+    run(admission = getAdmission(), signal) {
+      if (!admission?.registry || signal?.aborted) return Promise.resolve();
       if (pending.has(admission)) return pending.get(admission);
       const recovery = (async () => {
         try {
           await restoreLocalPresets({ store: await store, build: (await build).build, admission, warn });
         } catch (error) { warn('[agentkit-studio] local revision recovery failed:', error?.code || 'RECOVERY_FAILED'); }
+        if (signal?.aborted) return;
         void deployments().then(async service => {
+          if (signal?.aborted) return;
           const catalog = await service.agents.recover();
           for (const agent of catalog.items || []) {
+            if (signal?.aborted) return;
             try { await admission.ensure(agent.metadata.id, { agent }); }
             catch (error) { warn('[agentkit-studio] cloud preset restore skipped:', error?.code || 'RECOVERY_FAILED'); }
           }
@@ -56,14 +59,17 @@ export function createStartupReconciler({ store, build, deployments, managedAgen
         // but their persisted DSH Session still references a dynamic preset.
         // Re-admit only the exact normalized rows supported by the catalog;
         // failures remain warnings and never block local startup.
-        if (typeof managedAgents === 'function') void managedAgents().then(async result => {
+        if (typeof managedAgents === 'function') void managedAgents(signal).then(async result => {
           for (const agent of result?.items || []) {
+            if (signal?.aborted) return;
             if (agent?.source !== 'agentengine-managed-runtime' || agent.managedRuntime !== true
               || !isManagedRuntimeType(String(agent.spec?.runtime?.type || '').toLowerCase())) continue;
             try { await admission.ensure(agent.metadata.id, { agent }); }
             catch (error) { warn('[agentkit-studio] ManagedRuntime preset restore skipped:', error?.code || 'RECOVERY_FAILED'); }
           }
-        }).catch(error => warn('[agentkit-studio] ManagedRuntime preset recovery unavailable:', error?.code || 'RECOVERY_FAILED'));
+        }).catch(error => {
+          if (!signal?.aborted) warn('[agentkit-studio] ManagedRuntime preset recovery unavailable:', error?.code || 'RECOVERY_FAILED');
+        });
       })().finally(() => { pending.delete(admission); });
       pending.set(admission, recovery);
       return recovery;

@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createExpertCatalog, exportTemplateDefinition } from '../src/catalog.mjs';
-import { seed } from '../src/seed.mjs';
+import { seed } from './fixture.mjs';
 import { apply } from '../src/index.mjs';
 
-test('bundled catalog is complete, immutable to consumers, and version-addressed', () => {
+test('explicit catalog is complete, immutable to consumers, and version-addressed', () => {
   const source = structuredClone(seed), catalog = createExpertCatalog(source);
-  assert.equal(catalog.list().items.length, 18);
-  assert.equal(catalog.list().categories.length, 6);
+  assert.equal(catalog.list().items.length, seed.items.length);
+  assert.equal(catalog.list().categories.length, seed.categories.length);
   const draft = catalog.prepare('knowledge-assistant');
   assert.deepEqual(draft.requirements.map(row => row.kind), ['knowledge-base']);
   assert.match(draft.templateSource.digest, /^sha256:[a-f0-9]{64}$/);
@@ -46,8 +46,11 @@ test('Revision export keeps authoring fields and converts private bindings to re
   assert.throws(() => exportTemplateDefinition(agent), { code: 'TEMPLATE_RESOURCE_UNSUPPORTED' });
 });
 
-test('independent DSH plugin registers its catalog service', async () => {
+test('independent DSH plugin needs an explicit catalog for content', async () => {
   const services = new Map();
-  await apply({ provide: (name, value) => services.set(name, value) });
-  assert.equal(services.get('studioTemplates').list().items.length, 18);
+  const ctx = { provide: (name, value) => services.set(name, value) };
+  await apply(ctx);
+  assert.deepEqual(services.get('studioTemplates').list().items, []);
+  await apply(ctx, { catalog: createExpertCatalog(seed) });
+  assert.equal(services.get('studioTemplates').list().items.length, seed.items.length);
 });

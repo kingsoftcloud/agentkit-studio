@@ -12,7 +12,7 @@ AgentKit Studio 有三种安装形态，按你「想怎么用」而不是「装�
 | 参与开发、调试补丁 | **D. 从源码运行** | 需要 |
 
 <Callout type="info" title="先说清版本号">
-Studio 产品版本与 DSH 宿主版本是两件事。当前 Studio `0.0.16` 固定 DSH 宿主 `0.2.2-rc.1`（`package.json:2-3,85`）。
+Studio 产品版本与 DSH 宿主版本是两件事。本源码检出固定 DSH 宿主 `0.3.0-rc.2`（`dsh-pin.json`）。安装时请核对所选制品的宿主要求。
 安装后可在 **设置 → AgentKit Studio → 版本与更新** 里看到三个独立版本号（`src/client/pages/studio-settings.mjs:78-80`）。
 </Callout>
 
@@ -85,20 +85,18 @@ Studio 产品版本与 DSH 宿主版本是两件事。当前 Studio `0.0.16` 固
 
 ## C. 作为 DSH 插件
 
-这条路径把 Studio 挂到你已有的 DeepSeek Harness 上，用浏览器访问。
+在已构建的 `0.3.0-rc.2` 维护版宿主上，请从本检出构建插件。已发布的 npm `0.0.25` 要求 `0.2.2-rc.1`。其他发布版本可用 `npm view @kingsoftcloud/agentkit-studio@<version> engines.dsh` 查询宿主要求。
 
 ```sh
-# 1. 确认宿主版本（必须是固定的 DSH 基线）
-dsh --version   # 期望 0.2.2-rc.1
-
-# 2. 安装插件
-npm install @kingsoftcloud/agentkit-studio
-
-# 3. 在 DSH 的插件目录里启用 agentkit-studio
+dsh --version   # 期望 0.3.0-rc.2
+pnpm install --frozen-lockfile
+make pack
+version=$(node -p "require('./package.json').version")
+dsh plugin --profile web add "file:$(pwd)/.artifacts/kingsoftcloud-agentkit-studio-$version.tgz"
 ```
 
 <Callout type="warn" title="宿主版本必须匹配">
-Studio 的 `engines.dsh` 声明为 `0.2.2-rc.1`（`package.json:85`）。宿主版本不匹配时，插件会在启动阶段被拒绝加载，而不是降级运行。
+Studio 的 `engines.dsh` 声明为 `0.3.0-rc.2`（`package.json#engines.dsh`）。宿主版本不匹配时，插件会在启动阶段被拒绝加载，而不是降级运行。
 </Callout>
 
 插件向宿主声明的贡献点是 `route`、`resource`、`command`（`studio.plugin.json:14-18`），所需 Host Contract 版本为 `1`。
@@ -114,12 +112,12 @@ make dev   DSH_ROOT=../deepseek-harness
 
 | 依赖 | 版本 | 依据 |
 | --- | --- | --- |
-| Node.js | `24.22.1` | `.node-version` |
+| Node.js | `24.22.3` | `.node-version` |
 | pnpm | `10.33.2` | `package.json:6` |
 | DSH 源码树 | 固定在 `dsh-pin.json` 的提交 | 必须放在本仓库之外 |
 
 <Callout type="info" title="Node 版本为什么以 .node-version 为准">
-`engines.node` 写的是 `>=24.9.0`，而 `scripts/node-version.mjs` 维护的是按安全基线划分的矩阵（22.23.4+ / 24.22.1+ / 26.12.1+）。两者口径不同，**本地开发统一用 `.node-version` 的 24.22.1**。
+`engines.node` 与 `scripts/node-version.mjs` 都跟随 DSH 0.2.3 的运行时范围：24.x 至少为 24.22.3，或使用 26.13.1 及更新版本；Node 22 和 25 不受支持。本地开发统一用 `.node-version` 的 24.22.3。
 </Callout>
 
 `dist/` 是本地生成产物，不入 Git。`make dev`、`make web-dev` 会先重建并安装插件再启动。

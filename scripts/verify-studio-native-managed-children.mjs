@@ -1,3 +1,4 @@
+import { sdkHostAuthentication } from '../tests/fixtures/studio-sdk-auth.mjs';
 import { createRequire } from 'node:module';
 /** Packed Studio + actual maintained SDK/SessionController, signed Server
  * admission, authenticated existing child routes, real child/model/tool ports.
@@ -152,6 +153,7 @@ try {
     '- id: session-persistence-jsonl', '  config:', `    root: ${JSON.stringify(join(root, 'sessions'))}`, '    compression: none',
     '- insert:', '    - id: child-proof-webserver', "      name: '@deepseek-ai/dsh-host-webserver'", '      config:', "        host: '127.0.0.1'", '        port: 0',
     '    - id: child-proof-connection', "      name: '@deepseek-ai/dsh-client-connection'",
+    ...await sdkHostAuthentication({ source, installed, fixture: 'studio-native-children.mjs' }),
     '    - id: child-proof-model-selection', "      name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'",
     '    - id: child-proof-workspace', "      name: '@deepseek-ai/dsh-workspace'",
     '    - id: child-proof-file-upload', "      name: '@deepseek-ai/dsh-client-file-upload'",

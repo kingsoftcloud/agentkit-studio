@@ -10,7 +10,7 @@ DSH_ROOT ?= $(abspath ../../deepseek-harness)
 DSH_PROFILE ?= agentkit-studio
 DSH_HOST ?= 127.0.0.1
 DSH_WEB_PORT ?= 3098
-# Keep the caller's package manager on PATH for existing Profile dependencies.
+# Only the install step may need the Host's pnpm for an existing Profile.
 DSH_SOURCE_CLI := node --import tsx/esm apps/cli/src/bin.ts
 PACK_DIR ?= .artifacts
 DSH_PIN_VERSION := $(shell node -p "require('./dsh-pin.json').version")
@@ -182,13 +182,14 @@ profile-install: pack
 		(cd "$(DSH_ROOT)" && $(DSH_SOURCE_CLI) --profile "$(DSH_PROFILE)" --from-default-profile web --dump-config >/dev/null); \
 	fi
 	# Keep file: references near the target Profile; long cross-directory refs overflow pnpm cache filenames.
-	@digest="$$(shasum -a 256 "$(PLUGIN_TARBALL)" | cut -d ' ' -f 1)"; \
+	@set -eo pipefail; digest="$$(shasum -a 256 "$(PLUGIN_TARBALL)" | cut -d ' ' -f 1)"; \
 		profile_dir="$${DSH_HOME:-$$HOME/.dsh}/profiles/$(DSH_PROFILE)"; \
 		profile_dir="$$(cd "$$profile_dir" && pwd -P)"; \
 		input_dir="$$profile_dir/.studio-input/$$digest"; \
 		mkdir -p "$$input_dir"; \
 		cp "$(PLUGIN_TARBALL)" "$$input_dir/plugin.tgz"; \
-		(cd "$(DSH_ROOT)" && $(DSH_SOURCE_CLI) plugin --profile "$(DSH_PROFILE)" add "file:$$input_dir/plugin.tgz")
+		install_path="$$(node scripts/check-profile.mjs --install-path "$$profile_dir" "$(DSH_ROOT)")"; \
+		(cd "$(DSH_ROOT)" && PATH="$$install_path" $(DSH_SOURCE_CLI) plugin --profile "$(DSH_PROFILE)" add "file:$$input_dir/plugin.tgz")
 	@profile_dir="$${DSH_HOME:-$$HOME/.dsh}/profiles/$(DSH_PROFILE)"; \
 		node scripts/check-profile.mjs "$$profile_dir" "$(PLUGIN_VERSION)" "$(PLUGIN_TARBALL)"
 

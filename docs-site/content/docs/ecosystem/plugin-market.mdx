@@ -117,9 +117,17 @@ Host 将 npm 版本解析为 `name@version`（可带 `registry`），Git 版本�
 
 ## 未启用时
 
-官方索引服务只随实验性 bundle `@deepseek-ai/dsh-experimental-plugin-market-bundle`（「自定义插件索引」）挂载。Studio 会在每个 profile 第一次以某个 DSH 版本启动时自动启用它（同一份默认清单还会启用 Computer Use 的 `@deepseek-ai/dsh-cua-bundle`），所以市场默认可用；启用失败或安装不含该 bundle 时，市场返回 `PLUGIN_MARKET_UNAVAILABLE` 并给出一键启用入口。
+官方索引服务随「自定义插件索引」`@deepseek-ai/dsh-experimental-plugin-market-bundle` 加载。服务不可用时，市场返回 `PLUGIN_MARKET_UNAVAILABLE` 并提供启用入口。
 
-默认值每个 DSH 版本只应用一次：用户关掉某个默认 bundle 后不会被重新打开，可重试的失败（网络、pnpm）不写标记、下次启动重试；`AGENTKIT_STUDIO_DEFAULT_BUNDLES=0` 可整体关闭这个对齐。
+## 默认插件
+
+Studio 桌面版默认启用语音输入、自定义插件索引、连接器、时间线、持久终端、思考过程机器翻译、随对话更新的标题、Office 只读预览、会话续跑。桌面端只在首次提供每个默认插件时添加一次，之后手动关闭的插件在重启后仍保持关闭。Office 预览只在桌面端渲染。
+
+新配置默认关闭「变更请求与工作树」。要在侧栏显示「代码评审」或使用 Git 工作树，请在「插件」页开启「变更请求与工作树」。升级时会保留已开启的插件。
+
+「插件 → 内置插件配置」里的自动电脑操作默认开启，用户配置优先。语音朗读、开发者工具、自动授权审查和 DSH 徽章技能默认关闭。开启这些插件后，操作系统权限和当前会话的访问模式保持不变。云端语音服务需要账号或密钥，使用时可能计费。会话续跑沿用 DSH 默认策略。正常重启会自动继续被中断的任务并发起新的模型调用。若上一次进程启动或开始恢复后很快退出，下次启动会先询问。已完成或手动取消的任务不会续跑。
+
+单独安装 Studio 插件的本地配置在模型设置完成后，每个 DSH 版本对齐一次可选插件。设置 `AGENTKIT_STUDIO_DEFAULT_BUNDLES=0` 可以跳过这一步。遇到可重试的错误时不写完成标记。
 
 ## 安全与信任
 
@@ -131,6 +139,6 @@ Host 将 npm 版本解析为 `name@version`（可带 `registry`），Git 版本�
 | --- | --- |
 | 内置索引源（默认源、文档读取） | `src/plugin-market.mjs` |
 | 内置索引路由 | `src/host/routes/plugin-market-index.mjs` |
-| 默认启用的 bundle | `src/host/default-bundles.mjs` |
+| 默认启用的 bundle | `src/product.json`, `src/host/default-bundles.mjs`, `cordis.patch.yml` |
 | 安装 / 启停 / 更新 | 官方 `pluginManager`（Studio 不再包一层） |
 | 索引生成器 | `scripts/build-plugin-market-index.mjs` |

@@ -6,7 +6,7 @@ import {mkdir,mkdtemp,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {verifyStudioCatalogUi} from './verify-studio-catalog-ui.mjs';
-import {verifyStudioOnboarding} from './verify-studio-onboarding-ui.mjs';
+import {verifyDesktopRemoteSettings,verifyStudioOnboarding} from './verify-studio-onboarding-ui.mjs';
 import {verifyDesktopTemplateId} from './verify-desktop-template-id.mjs';
 if(process.platform!=='darwin') throw new Error('Native macOS onboarding verification requires macOS');
 const {values}=parseArgs({options:Object.fromEntries(['app','version','output'].map(key=>[key,{type:'string'}]))});
@@ -24,6 +24,7 @@ try {
   const proof=await verifyStudioOnboarding(page,join(evidence,'macos-onboarding-model.png'));
   await expect(page.getByRole('button',{name:'智能体',exact:true})).toBeVisible();
   await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
+  Object.assign(proof, await verifyDesktopRemoteSettings(page, join(evidence, 'macos-remote.png')));
   await page.getByRole('button',{name:'AgentKit Studio',exact:true}).click();
   await page.getByRole('button',{name:'重新打开凭证引导',exact:true}).click();
   await expect(page.locator('.agentkit-credential-onboarding-content')).toContainText('可以开始对话了');

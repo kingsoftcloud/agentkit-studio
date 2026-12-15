@@ -38,6 +38,9 @@ export function createResourceRoutes({
       return { ok: true, value: await (await skillDiscoveryPromise).removeInstalled(payload.resourceId) };
     }
     if (endpoint === 'mcp/delete' || endpoint === 'resources/delete') {
+      if (payload?.scope === 'cloud') {
+        throw Object.assign(new Error('请在「我的资源」里重新确认要删除的云端 MCP'), { code: 'CLOUD_RESOURCE_CHANGED' });
+      }
       const { deleteStudioMcp } = await import('../../resource-lifecycle.mjs');
       return { ok: true, value: await deleteStudioMcp(payload, { localStore: await localMcpStorePromise, serverClient: await serverClientPromise }) };
     }

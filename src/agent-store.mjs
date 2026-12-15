@@ -14,7 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { syncDirectory } from './host/private-state.mjs';
 import { defaultNativeToolBindings } from './native-tool-catalog.mjs';
-import { STUDIO_DEFAULT_AUTHORING_RUNTIME } from './authoring-defaults.mjs';
+import { draftIdError, STUDIO_DEFAULT_AUTHORING_RUNTIME } from './authoring-defaults.mjs';
 import { NATIVE_AGENT_POLICY_CONTRACT, nativeAgentPolicyFromSpec } from './native-agent-policy.mjs';
 
 export class AgentStoreError extends Error {
@@ -29,13 +29,9 @@ export class AgentStoreError extends Error {
 function resourceId(value) { return String(value?.resourceId || value?.id || value || '').trim(); }
 
 function normalizeDraftSlug(value) {
-  if (value == null || value === '') return undefined;
-  const slug = typeof value === 'string' ? value.trim() : '';
-  if (!slug || slug.length > 128 || /\p{Cc}/u.test(slug))
-    throw new AgentStoreError('INVALID_DRAFT_ID', 'Agent ID 需要 1 至 128 个可显示字符');
-  if (/^ar-(?:local-[\da-f]{16}|\d{14}-[\da-f]{8})$/i.test(slug))
-    throw new AgentStoreError('INVALID_DRAFT_ID', '该 ID 格式用于系统生成的 Agent，请换一个 ID');
-  return slug;
+  const issue = draftIdError(value);
+  if (issue) throw new AgentStoreError('INVALID_DRAFT_ID', issue);
+  return value?.trim() || undefined;
 }
 
 function looksLikeCloudSkillSpace(value) {

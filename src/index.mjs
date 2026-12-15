@@ -14,7 +14,7 @@
 import { AGENTKIT_STUDIO_MARK_SVG } from './brand.js';
 
 export const name = 'agentkit-studio';
-export const inject = ['connection', 'webServer', 'credentials'];
+export const inject = ['connection', 'webServer', 'credentials', 'loader'];
 const runtimeEnv = typeof process === 'object' && process?.env ? process.env : {};
 
 export async function apply(ctx) {
@@ -26,7 +26,7 @@ export async function apply(ctx) {
   const observability = installManagedObservability(ctx);
   if (observability) ctx.provide('studioManagedObservability', observability);
   const { mountStudioHost } = await import('./host/bootstrap.mjs');
-  await mountStudioHost(ctx, { env: runtimeEnv });
+  const { mobileRemoteHostOrigin } = await mountStudioHost(ctx, { env: runtimeEnv });
   const versions = await import('./studio-version.mjs').then(({ studioVersions }) => studioVersions(runtimeEnv));
   ctx.on('webserver/index-inject', table => table.push({
     kind: 'global',
@@ -38,6 +38,7 @@ export async function apply(ctx) {
       hostCompatibility: ctx.get('studioHostCompatibility').inspect(),
       hostUrl: runtimeEnv.AGENTKIT_STUDIO_HOST_URL || 'http://127.0.0.1:8789',
       controlPlane: 'agentengine-server',
+      mobileRemoteHostOrigin,
       // The Studio Host owns this short-lived local session token. It is not
       // a model or cloud credential; the browser exchanges it once for CSRF.
       sessionToken: runtimeEnv.AGENTKIT_STUDIO_HOST_SESSION_TOKEN || null,

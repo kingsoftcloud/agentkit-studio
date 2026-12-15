@@ -10,6 +10,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
+import { sdkHostAuthentication } from '../tests/fixtures/studio-sdk-auth.mjs';
 import { readNodeHostInstallation } from './node-host-packages.mjs';
 import { createMountedInboundProof } from './verify-studio-native-a2a-inbound.mjs';
 import { createStarHarnessReleases } from '../src/host/services/star-harness-release.mjs';
@@ -160,6 +161,7 @@ try {
       '- insert:',
       '    - id: studio-proof-webserver', "      name: '@deepseek-ai/dsh-host-webserver'", '      config:', "        host: '127.0.0.1'", '        port: 0',
       '    - id: studio-proof-connection', "      name: '@deepseek-ai/dsh-client-connection'",
+      ...await sdkHostAuthentication({ source: dsh, installation: fresh?.directory, directory: graph }),
       '    - id: studio-proof-model-selection-settings', "      name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'",
       '    - id: studio-proof-workspace', "      name: '@deepseek-ai/dsh-workspace'",
       '    - id: studio-proof-file-upload', "      name: '@deepseek-ai/dsh-client-file-upload'",

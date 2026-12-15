@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { seed } from './seed.mjs';
 import { createExpertCatalog, validateCatalog } from './catalog.mjs';
 
 /** An explicit, reviewed local release. Never scans another application's account or data. */
@@ -16,13 +15,11 @@ export function validateReviewedCatalog(source, { personalLocal = false } = {}) 
   return source;
 }
 export async function loadExpertCatalog(file, { optional = false, personalLocal = false } = {}) {
-  if (!file) return createExpertCatalog();
+  const empty = () => createExpertCatalog({ schemaVersion: 1, revision: 'empty', categories: [], items: [] });
+  if (!file) return empty();
   let text;
-  try { text = await readFile(file, 'utf8'); } catch (error) { if (optional && error.code === 'ENOENT') return createExpertCatalog(); throw error; }
+  try { text = await readFile(file, 'utf8'); } catch (error) { if (optional && error.code === 'ENOENT') return empty(); throw error; }
   const source = validateReviewedCatalog(JSON.parse(text), { personalLocal });
   if (source.distribution === 'personal-local' && !personalLocal) throw new Error('个人导入目录不能作为公共目录发布');
-  const categoryIds = new Set(seed.categories.map(category => category.id));
-  if (source.categories.some(category => categoryIds.has(category.id))) throw new Error('导入目录分类 ID 与内置目录冲突，请在整理时重新命名');
-  return createExpertCatalog({ schemaVersion: 1, revision: `${seed.revision}+${source.revision}`,
-    categories: [...seed.categories, ...source.categories], items: [...seed.items, ...source.items], resources: source.resources || [], packages: source.packages || {} }, { assetRoot: dirname(file) });
+  return createExpertCatalog(source, { assetRoot: dirname(file) });
 }

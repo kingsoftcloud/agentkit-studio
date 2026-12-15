@@ -48,7 +48,10 @@ export function registerPluginMarketIndexRoute(ctx) {
       });
       response.end(request.method === 'HEAD' ? undefined : body);
     };
-    const registration = webCtx.webServer.register({ kind: 'exact', path: PLUGIN_MARKET_INDEX_PATH, handler });
+    const registration = webCtx.webServer.register({
+      kind: 'exact', path: PLUGIN_MARKET_INDEX_PATH, handler,
+      auth: ({ method }) => method === 'GET' || method === 'HEAD' ? 'anonymous' : 'deny',
+    });
     webCtx.effect(() => registration, 'agentkit-studio: plugin market index route');
   });
 }

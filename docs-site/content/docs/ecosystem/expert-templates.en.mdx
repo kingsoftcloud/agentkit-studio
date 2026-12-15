@@ -4,7 +4,13 @@ description: Define expert teams with agentkit.studio.team-template/v1 — field
 status: new
 ---
 
-**An expert template is JSON, not code.** A team template describes who composes the team, what instructions each role carries, and which resources it may bind. Studio validates it, then hands it to DSH Agent Teams to run.
+Studio reads expert, team, connector, and skill templates from an independently updated catalog. Team definitions describe roles, assignments, and resource requirements in JSON. Studio validates each team before handing it to DSH Agent Teams.
+
+Choose an example task in the expert details. If prompted, select a model and connect any required services. When you start the expert, you can edit the draft in the new conversation before sending it. The example stays out of the saved expert configuration.
+
+The catalog marks featured entries with `collection: "studio"`. Other entries appear in the community collection. Studio shows a collection picker only when both collections are available. Roles marked `teamRoleOnly: true` are available only to teams. Existing teams keep the role definitions they were created with.
+
+Studio downloads resources on demand and caches the latest successful listing for offline browsing. Clearing template downloads in Settings → General → Data management preserves installed skills and partial downloads.
 
 | Concept | What it is | Contract |
 | --- | --- | --- |

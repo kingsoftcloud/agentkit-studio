@@ -8,6 +8,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, unlink, open, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NATIVE_SKILL_EVENTS, selectNativeSkillEvents } from './contracts/engine-skill-events.mjs';
+import { cloudTraceRunId } from './cloud-chat-contract.mjs';
 
 export class StudioObservabilityError extends Error {
   constructor(code, message, details = {}) {
@@ -112,6 +113,17 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
   const traceLimit = Number.isInteger(maxTraces) && maxTraces > 0 ? maxTraces : 500;
   async function ensureDir() { await mkdir(storeDir, { recursive: true, mode: 0o700 }); }
 
+  // Write the identity before crossing the network boundary. syncTrace
+  // atomically replaces this same file at turn/end and handles retention.
+  async function checkpointCloudTurn({ traceId, sessionId, agentId, startedAt, provenance }) {
+    await ensureDir();
+    await saveTrace(join(storeDir, `${traceStorageId(traceId)}.json`), {
+      traceId, sessionId, agentId, agentName: agentId, runId: provenance.cloudInvocationId,
+      status: 'unconfirmed', executionLocation: 'cloud', startedAt, completedAt: null,
+      spanCount: 0, spans: [], events: [], provenance,
+    });
+  }
+
   async function syncTrace({ traceId, sessionId, agentId, agentName, status, startedAt, completedAt, executionLocation = 'local', provenance, events = [], measuredTokenUsage }) {
     await ensureDir();
     if (!Array.isArray(events) || events.length > MAX_TRACE_EVENTS || events.some(event => Buffer.byteLength(JSON.stringify(event), 'utf8') > MAX_TRACE_EVENT_BYTES)) throw new StudioObservabilityError('TRACE_TOO_LARGE', 'Trace 事件超过大小或数量上限');
@@ -191,12 +203,13 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
     };
   }
 
-  async function list({ range = '24h', agentId, sessionId, executionLocation, query, limit = 200 } = {}) {
+  async function list({ range = '24h', agentId, sessionId, cloudSessionId, executionLocation, query, limit = 200 } = {}) {
     const ms = parseRange(range);
     const cutoff = Date.now() - ms;
     const records = (await loadAll()).filter(record => new Date(record.startedAt).getTime() >= cutoff
       && matchesTraceScope(record, agentId, executionLocation)
       && (!sessionId || record.sessionId === sessionId)
+      && (!cloudSessionId || cloudTraceRunId(record, agentId, cloudSessionId))
       && (!query || `${record.agentName} ${record.agentId} ${record.traceId} ${record.runId} ${record.sessionId} ${record.status}`.toLowerCase().includes(String(query).toLowerCase())));
     records.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
     return { items: records.slice(0, Number(limit)).map(record => ({ executionLocation: record.executionLocation || 'local', provenance: record.provenance, runId: record.runId, durationMs: record.durationMs, totalTokens: record.totalTokens, traceId: record.traceId, agentId: record.agentId, agentName: record.agentName, sessionId: record.sessionId, status: record.status, startedAt: record.startedAt, completedAt: record.completedAt, tokenUsage: record.tokenUsage, spanCount: record.spanCount })) };
@@ -211,5 +224,5 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
     return trace?.otlp || null;
   }
 
-  return { syncTrace, overview, list, get, getOtlp };
+  return { checkpointCloudTurn, syncTrace, overview, list, get, getOtlp };
 }

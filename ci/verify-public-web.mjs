@@ -10,6 +10,8 @@ import { join } from 'node:path';
 
 const root = process.cwd();
 assert.ok(process.env.AGENTKIT_DSH_ROOT && process.env.DSH_HOME && process.env.AGENTKIT_HOME);
+// Keep the isolated Web profile from reading legacy cloud credentials during preset recovery.
+process.env.AGENTKIT_STUDIO_INHERIT_LEGACY_CONFIG = '0';
 const output = join(root, '.artifacts/public-web');
 await mkdir(output, { recursive: true });
 await mkdir(process.env.AGENTKIT_HOME, { recursive: true });

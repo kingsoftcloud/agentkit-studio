@@ -22,7 +22,7 @@ import { dshPresetId } from '../../src/agent-preset-admission.mjs';
 import { readZipFiles } from '../../src/zip.mjs';
 
 export const name = 'studio-native-portable-runtime-proof';
-export const inject = ['llm', 'sessions', 'sessionProjections', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer', 'sessionController'];
+export const inject = ['loader', 'llm', 'sessions', 'sessionProjections', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer', 'sessionController'];
 
 const TEN_TOOLS = ['workspace_status', 'list_workspace_files', 'read_workspace_file', 'write_workspace_file',
   'write_workspace_files', 'edit_workspace_file', 'multi_edit_workspace_file', 'lint_workspace_file',

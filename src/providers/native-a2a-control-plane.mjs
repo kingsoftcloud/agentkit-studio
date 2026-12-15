@@ -1,6 +1,7 @@
 /** Workload-authenticated internal A2A Actions. No retries, credential cache,
  * public-service fallback or remote message dispatch. The Host persists each
  * potential-effect intent before calling this transport. */
+import { STUDIO_SOURCE_HEADERS } from '../cloud-headers.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { canonical, copy, invariant } from '../contracts/native-values.mjs';
 import { parseNativeJson } from '../contracts/native-json.mjs';
@@ -102,7 +103,7 @@ export function createInternalA2AControlPlane({ baseUrl, tokenProvider, fetchImp
     try {
       response = await ctx.step(() => fetchImpl(base.href.replace(/\/$/u, '') + prefix + action, { method: 'POST', redirect: 'error',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}`,
-          'X-Ksc-Request-Id': randomUUID(), 'X-Ksc-Source': 'agentkit-studio' }, body, signal: ctx.signal }), discard);
+          'X-Ksc-Request-Id': randomUUID(), ...STUDIO_SOURCE_HEADERS }, body, signal: ctx.signal }), discard);
       invariant(response?.body?.getReader, 'A2A_CONTROL_PLANE_INVALID_RESPONSE');
       const reader = response.body.getReader(), chunks = []; let bytes = 0;
       try {

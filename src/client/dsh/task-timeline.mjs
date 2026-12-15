@@ -43,8 +43,8 @@ export function installTaskTimeline(ctx, options, installRenderer) {
     resolveAgentFromPreset: (presetId, agents) => {
       const id = agentFromSessionPreset(presetId, agents);
       if (id) return id;
-      // Cloud history uses the DSH presentation after a local catalog miss.
-      if (cloudAgentIdFromSessionPreset(presetId)) return null;
+      // Cloud history and per-run team roles have no local Agent catalog entry.
+      if (cloudAgentIdFromSessionPreset(presetId) || /^agentkit-studio-agent-team-role-[a-f0-9]{24}-r\d+(?:-|$)/.test(presetId)) return null;
       if (typeof presetId === 'string' && presetId.startsWith('agentkit-studio-agent-'))
         throw Error('当前会话的智能体配置暂不可用，请重试读取');
       return null;

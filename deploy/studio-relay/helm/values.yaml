@@ -1,0 +1,20 @@
+images:
+  site: ""
+  relay: ""
+imagePullSecret: kce-registry-secret
+
+domain: agent.kspmas.ksyun.com
+portalHost: agentkit-remote.agent.kspmas.ksyun.com
+studioHosts: []
+gateway:
+  service: agentengine-gateway-router
+  port: 8082
+  cloudPairing: false
+  cloudTlsSecret: agent-ingress-tls
+relayRoutingSecret: ""
+
+ingress:
+  enabled: true
+  className: serverless-public-ingress
+  tlsSecret: agent-ingress-tls
+  timeoutSeconds: 3600

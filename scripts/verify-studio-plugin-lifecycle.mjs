@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHook } from 'node:async_hooks';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 
 if (!process.env.AGENTKIT_DSH_ROOT || !process.env.DSH_HOME || !process.env.AGENTKIT_HOME) throw new Error('Specify isolated DSH source and homes');
 // Default-bundle alignment is a profile-level side effect, not plugin-owned
@@ -16,6 +18,21 @@ if (!process.env.AGENTKIT_DSH_ROOT || !process.env.DSH_HOME || !process.env.AGEN
 // (`AGENTKIT_STUDIO_DEFAULT_BUNDLES=0`). The alignment itself is covered by
 // `tests/default-bundles.test.mjs` and by real Host startup.
 process.env.AGENTKIT_STUDIO_DEFAULT_BUNDLES = '0';
+// A temporary AGENTKIT_HOME alone still inherits ~/.agentengine/settings.json.
+// Hold one real catalog read open per activation so teardown must cancel it.
+process.env.AGENTKIT_STUDIO_INHERIT_LEGACY_CONFIG = '0';
+let catalogRead;
+const activeReads = new Set();
+const catalog = createServer((request, response) => {
+  request.resume();
+  if (request.method !== 'POST' || request.url !== '/agentengine/api/v1/ListAgents') {
+    response.writeHead(404).end();
+    return;
+  }
+  activeReads.add(response);
+  response.once('close', () => activeReads.delete(response));
+  catalogRead?.resolve();
+});
 const root = resolve(process.env.AGENTKIT_DSH_ROOT);
 const profile = process.env.STUDIO_VERIFY_PROFILE || 'studio-refactor';
 const installed = join(resolve(process.env.DSH_HOME), 'profiles', profile, 'node_modules/@kingsoftcloud/agentkit-studio');
@@ -51,6 +68,9 @@ const counts = ctx => ({
 });
 const settle = async () => { await new Promise(resolve => setTimeout(resolve, 50)); };
 try {
+  catalog.listen(0, '127.0.0.1');
+  await once(catalog, 'listening');
+  process.env.AGENTENGINE_SERVER_URL = `http://127.0.0.1:${catalog.address().port}`;
   running = await runProfile({ profile, environment: loadLayeredEnv('dsh', root), patchFiles: [overlay], args: ['--no-open', '--port', '0', '--host', '127.0.0.1'] });
   const ctx = running.ctx;
   await settle();
@@ -63,6 +83,7 @@ try {
   const pagePeer = ctx.connection.browserPeer;
   asyncHook.enable();
   for (let index = 0; index < 20; index++) {
+    catalogRead = Promise.withResolvers();
     const fiber = await ctx.plugin(Studio);
     assert.equal(fiber.state, 2, `full Studio cycle ${index} must activate`);
     const bridge = bridgeApi.resolveRuntimeBridge(ctx);
@@ -74,13 +95,17 @@ try {
     assert.equal(boot.length, 1, 'desktop index collection must receive one Studio bootstrap value');
     assert.equal(boot[0].value.hostCompatibility.baseline.compatible, true);
     assert.equal(boot[0].value.hostCompatibility.contract.compatible, true);
+    const timeout = setTimeout(() => catalogRead.reject(new Error('Studio did not start catalog recovery')), 5000);
+    try { await catalogRead.promise; } finally { clearTimeout(timeout); }
+    assert.equal(activeReads.size, 1, 'one live catalog request must belong to this registry');
     await fiber.dispose(); await fiber.dispose();
     await settle();
     assert.deepEqual(bridge.diagnostics(), { closed: true, adapters: 0, executors: 0, routes: 0, requests: 0 });
     const actual = counts(ctx);
     assert.deepEqual(actual, baseline, `full Studio cycle ${index} leaked owned listeners, routes or timers`);
+    assert.equal(activeReads.size, 0, 'unloaded Studio must cancel its outstanding catalog request');
     assert.equal(ctx.webServer.collectIndexInjections(pagePeer).some(item => item.name === '__AGENTKIT_STUDIO__'), false, 'unloaded Studio must not inject stale bootstrap state');
-    report.cycles.push({ cycle: index + 1, passed: true, resourcesReturnedToBaseline: true, desktopBootstrapCollectedAndRemoved: true });
+    report.cycles.push({ cycle: index + 1, passed: true, resourcesReturnedToBaseline: true, catalogReadCancelled: true, desktopBootstrapCollectedAndRemoved: true });
   }
   report.passed = true;
   report.observedOwnedAsyncResources = observedResources;
@@ -92,6 +117,8 @@ try {
   process.exitCode = 1;
 } finally {
   asyncHook.disable();
+  catalog.close();
+  catalog.closeAllConnections();
   await running?.shutdown.shutdown(process.exitCode || 0);
   process.stdout.write = stdout;
 }

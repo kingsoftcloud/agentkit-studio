@@ -2,6 +2,19 @@ const ready = new Set(['READY', 'RUNNING', 'AVAILABLE', 'AVAILABLE_UPDATING']);
 const publishing = new Set(['PREPARED', 'UPLOADING', 'UPLOADED', 'CREATING', 'PROVISIONING', 'CONFIGURING', 'TOKEN_PENDING', 'STARTING', 'UPDATING']);
 const uncertain = new Set(['CREATE_UNKNOWN', 'UPLOAD_UNKNOWN', 'UPDATE_UNKNOWN', 'DELETE_UNKNOWN', 'ACTION_REQUIRED']);
 
+// A public receipt's root platformVersionId describes the initial deployment.
+// Subsequent versions carry their own platform identity.
+export function receiptPlatformVersionId(record) {
+  return record?.versions?.find(item => item.id === record.versionId)?.platformVersionId
+    || ((!record?.versionId || record.versionId === 'initial') ? record?.platformVersionId : null);
+}
+
+export function servingVersionChanged(record, cloudAgent) {
+  const serving = cloudAgent?.deployment?.observedVersionId;
+  const expected = receiptPlatformVersionId(record);
+  return Boolean(serving && expected && serving !== expected);
+}
+
 export function agentPublicationStatus({ cloudAgent, deployments = [], cloudStatus }) {
   const active = deployments.filter(record => record.state !== 'DELETED');
   const states = [...active.map(record => record.state),
@@ -13,6 +26,7 @@ export function agentPublicationStatus({ cloudAgent, deployments = [], cloudStat
     if (status === 'RUNNING') return 'published';
     if (status === 'FAILED') return 'failed';
     if (publishing.has(status)) return 'publishing';
+    if (status && !ready.has(status)) return 'unknown';
   }
   if (cloudStatus === 'unknown' || states.some(state => uncertain.has(state))) return 'unknown';
   if (states.some(state => publishing.has(state))) return 'publishing';
@@ -22,7 +36,7 @@ export function agentPublicationStatus({ cloudAgent, deployments = [], cloudStat
   return 'unpublished';
 }
 
-export function localPublicationStatus(localAgent, deployments = [], cloudStatus) {
+export function localPublicationStatus(localAgent, deployments = [], cloudStatus, cloudAgent) {
   const revision = localAgent?.metadata?.revision;
   if (!Number.isSafeInteger(revision)) return 'none';
   const active = deployments.filter(record => record.state !== 'DELETED');
@@ -30,7 +44,8 @@ export function localPublicationStatus(localAgent, deployments = [], cloudStatus
   // when that publication is still starting or switching versions.
   if (active.some(record => Number.isSafeInteger(record.revision) && revision > record.revision
     && revision > (record.rollout?.revision ?? 0))) return 'changed';
-  if (!active.length && localAgent.metadata.restoreSource?.kind === 'cloud-declaration') {
+  const original = active.length === 1 && active[0].adopted && ready.has(active[0].state);
+  if ((!active.length || original) && localAgent.metadata.restoreSource?.kind === 'cloud-declaration') {
     if (revision > (localAgent.metadata.restoreSource.localRevision ?? 1)) return 'changed';
     if (cloudStatus === 'available' || cloudStatus === 'linked') return 'imported';
   }
@@ -40,6 +55,9 @@ export function localPublicationStatus(localAgent, deployments = [], cloudStatus
   const deployed = active.filter(record => ready.has(record.state) && Number.isSafeInteger(record.revision));
   if (deployed.some(record => record.revision !== revision)) return 'changed';
   if (active.length !== deployed.length) return 'unknown';
+  if (deployed.length === 1 && servingVersionChanged(deployed[0], cloudAgent)) return 'changed';
+  if (deployed.length && (deployed.some(receiptPlatformVersionId) && !cloudAgent?.deployment?.observedVersionId
+    || agentPublicationStatus({ deployments: deployed, cloudStatus, cloudAgent }) !== 'published')) return 'unknown';
   return deployed.length ? 'current' : 'changed';
 }
 

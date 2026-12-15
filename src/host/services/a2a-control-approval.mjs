@@ -8,7 +8,7 @@ import { A2A_HOST_DECISION, a2aDecisionDigest } from '../../providers/native-a2a
 const engine = 'agentkit.a2a-human-control/v1';
 export async function requestStudioA2aApproval({ ctx, agent, presetId, request, assertCurrent, requireReceipt = false }) {
   const session = agent.session, signal = request.signal;
-  const projection = () => ctx.get('sessionProjections')?.stateOf?.(session, 'turnBoundary');
+  const projection = () => ctx.get('agents')?.turnBoundaryOf?.(session);
   const boundary = projection();
   invariant(boundary && Number.isSafeInteger(boundary.lastTurn) && boundary.lastTurn >= 0
     && (boundary.openTurnStartSeq === null || Number.isSafeInteger(boundary.openTurnStartSeq) && boundary.openTurnStartSeq >= 0),

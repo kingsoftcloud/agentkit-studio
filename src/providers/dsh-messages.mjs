@@ -18,6 +18,17 @@ export function isDshAgentNotice(message) {
     || (message.source?.kind === 'subagent-settled' && message.source.form === 'notice'));
 }
 
+/** Read the requested image through the pinned Host's byte-budget contract. */
+export function readDshImageRequest(store, ref, signal) {
+  const maxImageBytes = 2 * 1024 * 1024;
+  return store.readImageRequest(ref, {
+    width: ref.width,
+    height: ref.height,
+    maxImageBytes,
+    imageTargetBytes: maxImageBytes,
+  }, signal);
+}
+
 /** Resolve DSH's durable image receipts only at the model transport boundary. */
 export async function gatewayHistory(messages, { attachments, signal, includeNotices = false } = {}) {
   const images = new Map();
@@ -40,7 +51,7 @@ export async function gatewayHistory(messages, { attachments, signal, includeNot
         if (!images.has(ref.attachmentId)) {
           // Admission, integrity verification, encoding and caching belong to
           // DSH. Never treat an attachment identifier as a filesystem path.
-          const version = await store.readImageRequest(ref, { width: ref.width, height: ref.height, maxBytes: 2 * 1024 * 1024 }, signal);
+          const version = await readDshImageRequest(store, ref, signal);
           images.set(ref.attachmentId, { type: 'image_url', image_url: {
             url: `data:${version.mediaType};base64,${Buffer.from(version.data).toString('base64')}`,
           } });

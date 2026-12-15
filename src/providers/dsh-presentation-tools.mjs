@@ -1,6 +1,8 @@
+import { executeNativeDshToolCall, nativeDshToolSchemas } from './native-dsh-tool-call.mjs';
+
 /** Codex compatibility only: DSH still validates files and owns delivery events/UI. */
 export function createDshPresentationTools(ctx) {
-  const available = agent => (ctx.tools.schemas?.(agent) || []).find(tool => tool.name === 'present');
+  const available = agent => nativeDshToolSchemas(ctx.tools, agent).find(tool => tool.name === 'present');
   return {
     listPresentationTools(agent) { const tool = available(agent); return tool ? [tool] : []; },
     async callPresentationTool(name, args, { agent, callId, signal } = {}) {
@@ -8,11 +10,13 @@ export function createDshPresentationTools(ctx) {
       // PTC owns root dispatch. Its official SDK calls present as a nested
       // operation, preserving both policy checks and the tools/result hook.
       const ptc = ctx.tools.modeFor?.(agent) === 'ptc';
-      const result = await ctx.tools.execute({
+      const input = {
         name: ptc ? 'run_code' : 'present',
         arguments: ptc ? { code: `return await tools.present(${JSON.stringify(args)});`, description: 'Present final deliverables' } : args,
         agent, callId, signal: signal || new AbortController().signal,
-      });
+      };
+      const result = typeof ctx.tools.getAll === 'function'
+        ? await executeNativeDshToolCall(ctx.tools, input) : await ctx.tools.execute(input);
       if (result?.isError) throw Object.assign(new Error('DSH 交付文件校验或执行失败'), { code: result.error?.code || 'DSH_PRESENT_FAILED' });
       return result;
     },

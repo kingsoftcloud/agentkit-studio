@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { hostFetch } from '../../http-fetch.mjs';
+import { isKingsoftModelEndpoint } from '../../model-endpoint.mjs';
 import { normalizeResponsesSse } from '../../responses-sse.mjs';
 import { listenModelProxy } from '../../providers/codex-model-proxy.mjs';
 
@@ -56,7 +57,21 @@ function gatewayFor(route, profile) {
   for (const [scheme, gateway] of gateways) if (base === gateway) return scheme;
 }
 
-/** Project the live pi-ai config only. Durable profiles retain their upstream URL and credential reference. */
+// Older Studio profiles expanded one configured model to the entire
+// gateway catalog, but left the selected model's effort on the shared route.
+// DSH validates that effort even for siblings with no reasoning capability.
+function scopedReasoning(route, profile) {
+  const level = profile?.reasoning;
+  if (!level || !route.startsWith('agentkit-studio-') || !isKingsoftModelEndpoint(profile.baseURL)
+      || !Array.isArray(profile.models) || profile.models.length < 2) return profile;
+  const supports = model => Object.hasOwn(model?.reasoningEfforts || {}, level);
+  if (!profile.models.some(supports) || profile.models.every(supports)) return profile;
+  const { reasoning, ...rest } = profile;
+  return { ...rest, models: profile.models.map(model => supports(model) && model.defaultReasoningEffort === undefined
+    ? { ...model, defaultReasoningEffort: reasoning } : model) };
+}
+
+/** Project the live pi-ai config only. Durable profiles retain the original URL, model settings and credentials. */
 export async function mountDshResponsesProxy(ctx) {
   const proxy = await createDshResponsesProxy();
   const local = new Set([...gateways.keys()].map(scheme => proxy.modelUrl(scheme)));
@@ -68,9 +83,10 @@ export async function mountDshResponsesProxy(ctx) {
     let providers;
     for (const [route, profile] of Object.entries(raw.providers)) {
       const scheme = gatewayFor(route, profile);
-      if (!scheme) continue;
+      const scoped = scopedReasoning(route, profile);
+      if (!scheme && scoped === profile) continue;
       providers ??= { ...raw.providers };
-      providers[route] = { ...profile, baseURL: proxy.modelUrl(scheme) };
+      providers[route] = scheme ? { ...scoped, baseURL: proxy.modelUrl(scheme) } : scoped;
     }
     return providers ? { ...raw, providers } : raw;
   }, { global: true });
@@ -81,7 +97,8 @@ export async function mountDshResponsesProxy(ctx) {
   const refresh = async () => {
     for (const entry of ctx.get('loader')?.entries() ?? []) {
       const fiber = entry.fiber;
-      if (isPi(fiber) && fiber.uid != null && Object.entries(fiber.config?.providers || {}).some(([route, profile]) => gatewayFor(route, profile))) {
+      if (isPi(fiber) && fiber.uid != null && Object.entries(fiber.config?.providers || {})
+        .some(([route, profile]) => gatewayFor(route, profile) || scopedReasoning(route, profile) !== profile)) {
         await fiber.update(fiber.config, true);
       }
     }

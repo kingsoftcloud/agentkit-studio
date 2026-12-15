@@ -18,7 +18,7 @@ import { dshComponentBindings } from './providers/dsh-component-bindings.mjs';
 import { knowledgeBindings } from './knowledge-tools.mjs';
 import { legacyMemoryBindings } from './legacy-memory-tools.mjs';
 import { isRoutableRuntimeType, isNativeTurnRuntimeType } from './runtime-contract.mjs';
-import { dshModelRoute } from './model-route.mjs';
+import { dshModelRoute, isNativeModelProfileId } from './model-route.mjs';
 
 export { dshModelRoute } from './model-route.mjs';
 
@@ -71,7 +71,11 @@ export function dshModelSelection(agent = {}, settings = {}, { resolvedProfile }
   if (!ids.length) return undefined;
   const profiles = Array.isArray(settings?.values?.modelProfiles) ? settings.values.modelProfiles : [];
   const bound = String(ids[0]).trim();
-  const index = profiles.findIndex(profile => profile?.enabled !== false && (String(profile?.id || '').trim() === bound || String(profile?.modelName || '').trim() === bound || (resolvedProfile?.id && profile.id === resolvedProfile.id)));
+  const nativeId = isNativeModelProfileId(bound);
+  const index = profiles.findIndex(profile => profile?.enabled !== false && (
+    String(profile?.id || '').trim() === bound ||
+    (!nativeId && (String(profile?.modelName || '').trim() === bound || (resolvedProfile?.id && profile.id === resolvedProfile.id)))
+  ));
   const profile = index >= 0 ? profiles[index] : undefined;
   if (!profile?.modelName || profile.enabled === false) return undefined;
   return { provider: dshModelRoute(profile, index), model: String(resolvedProfile?.modelName || profile.modelName).trim() };

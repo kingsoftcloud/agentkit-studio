@@ -18,6 +18,7 @@ const output = { schema: { type: 'object', additionalProperties: true }, render:
 const fail = (code, message) => { throw Object.assign(new Error(`${code}: ${message}`), { code }); };
 const objectSchema = properties => ({ type: 'object', properties, additionalProperties: false });
 const revisionSchema = { type: 'integer', minimum: 0, description: 'Exact revision returned by studio_agent_draft; do not guess.' };
+const hasDraftEdit = patch => patch != null && (typeof patch !== 'object' || Array.isArray(patch) || Object.keys(patch).length > 0);
 const idsSchema = { type: 'array', items: { type: 'string' }, maxItems: 100 };
 
 async function hostRemote(signal) {
@@ -96,14 +97,14 @@ export function createAuthoringTools({ directory = join(process.env.AGENTKIT_HOM
     },
     {
       name: 'studio_agent_draft',
-      description: 'Create or refine an Agent in this native conversation across multiple turns. Call without patch to read the current draft. To edit, supply expectedRevision and only the fields being changed; omitted fields persist. Show the draft summary and ask for missing requirements. Default runtime is harness (Studio Native); DSH/Codex remain explicit alternatives. Draft edits never create an Agent. reset=true starts a NEW draft only when the user explicitly asks for another Agent.',
+      description: `First call studio_agent_draft with {} to read the draft. Copy its revision into expectedRevision for each edit and use the revision returned by the last edit. On conflict read again before proposing changes. Supply only changed fields in patch. Default runtime is ${STUDIO_DEFAULT_AUTHORING_RUNTIME}. Show the draft summary and ask about missing requirements. Edits never create an Agent. Set reset=true only when the user explicitly asks for another Agent.`,
       parameters: objectSchema({ expectedRevision: revisionSchema, reset: { type: 'boolean' }, patch: objectSchema({
         name: { type: 'string' }, description: { type: 'string' }, runtimeType: { type: 'string', enum: RUNTIMES },
         systemPrompt: { type: 'string' }, taskPrompt: { type: 'string' }, modelProfileIds: idsSchema, mcpResourceIds: idsSchema, skillResourceIds: idsSchema,
       }) }),
       output,
       async execute(args, exec) {
-        if (!args.patch && !args.reset) return read(pathFor(exec));
+        if (!args.reset && !hasDraftEdit(args.patch)) return read(pathFor(exec));
         return locked(exec, async (state, persist) => {
           checkRevision(state, args.expectedRevision);
           if (state.status === 'creating' || state.status === 'unknown') fail('CREATE_OUTCOME_UNKNOWN', 'Check the Agents page for the previous creation result before making another draft.');
@@ -116,7 +117,10 @@ export function createAuthoringTools({ directory = join(process.env.AGENTKIT_HOM
           return next;
         });
       },
-      presentCall: args => ({ card: 'generic', title: args.patch ? '更新 Agent 草稿' : '读取 Agent 草稿', kind: args.patch ? 'other' : 'read' }),
+      presentCall: args => {
+        const edit = args.reset || hasDraftEdit(args.patch);
+        return { card: 'generic', title: edit ? '更新 Agent 草稿' : '读取 Agent 草稿', kind: edit ? 'other' : 'read' };
+      },
     },
     {
       name: 'studio_agent_create',

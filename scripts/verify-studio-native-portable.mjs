@@ -1,3 +1,4 @@
+import { sdkHostAuthentication } from '../tests/fixtures/studio-sdk-auth.mjs';
 import { createRequire } from 'node:module';
 /** Packed production Host acceptance for a portable-imported Native Frozen Build.
  *
@@ -139,6 +140,7 @@ try {
     '- insert:',
     '    - id: portable-proof-webserver', "      name: '@deepseek-ai/dsh-host-webserver'", '      config:', "        host: '127.0.0.1'", '        port: 0',
     '    - id: portable-proof-connection', "      name: '@deepseek-ai/dsh-client-connection'",
+    ...await sdkHostAuthentication({ source, installed }),
     '    - id: portable-proof-model-selection', "      name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'",
     '    - id: portable-proof-workspace', "      name: '@deepseek-ai/dsh-workspace'",
     '    - id: portable-proof-file-upload', "      name: '@deepseek-ai/dsh-client-file-upload'",

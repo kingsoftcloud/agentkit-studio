@@ -1,7 +1,7 @@
 /** Resolve generated desktop metadata against the separately published binary directory. */
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { assertChannelSupportsVersion, assertReleaseChannel, DEFAULT_RELEASE_CHANNEL } from './desktop-release-channels.mjs';
+import { assertChannelSupportsVersion, channelMetadataFilename, DEFAULT_RELEASE_CHANNEL, windowsChannelMetadataFilename } from './desktop-release-channels.mjs';
 
 const execute = promisify(execFile);
 
@@ -47,18 +47,17 @@ export function publishedDesktopMetadata(metadata, version, target = 'mac-arm64'
 export function studioDesktopPublication(metadata, { origin, channel = DEFAULT_RELEASE_CHANNEL, target = 'mac-arm64', mode = 'incremental' } = {}) {
   const base = new URL(origin);
   if (base.protocol !== 'https:' || base.pathname !== '/' || base.username || base.password || base.search || base.hash) throw new Error('Studio storage must be an HTTPS origin');
-  assertReleaseChannel(channel);
+  const feedName = channelMetadataFilename(channel);
   if (target !== 'mac-arm64' || !['incremental', 'full'].includes(mode)) throw new Error('Invalid Studio publication mode');
   const version = metadata.version;
   if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9A-Za-z.-]+)?$/.test(version)) throw new Error('Invalid Studio publication version');
-  // A prerelease feed on the latest lane makes the packaged DSH coordinator
-  // throw and stops every update check, so refuse to build such a plan.
+  // Only the historical latest feed requires a three-segment stable version.
   assertChannelSupportsVersion(channel, version, 'Studio publication version');
   publishedDesktopMetadata(metadata, version, target);
   const root = `studio/${version}`, name = `AgentKit-Studio-${target}`;
   const assets = { dmg: `${root}/${name}.dmg`, zip: `${root}/${mode === 'full' ? 'full/' : ''}${name}.zip`, blockmap: `${root}/${name}.zip.blockmap` };
   const url = new URL(assets.zip, base).href;
-  return { assets, feedKey: `studio/feeds/${target}/${channel}-mac.yml`, releaseKey: `studio/feeds/${target}/mac-arm64-release.json`,
+  return { assets, feedKey: `studio/feeds/${target}/${feedName}`, releaseKey: `studio/feeds/${target}/mac-arm64-release.json`,
     metadata: { ...metadata, path: url, files: [{ ...metadata.files[0], url }], agentkitUpdateMode: mode } };
 }
 
@@ -66,7 +65,7 @@ export function studioDesktopPublication(metadata, { origin, channel = DEFAULT_R
 export function studioWindowsPublication(metadata, { origin, channel = DEFAULT_RELEASE_CHANNEL } = {}) {
   const base = new URL(origin);
   if (base.protocol !== 'https:' || base.pathname !== '/' || base.username || base.password || base.search || base.hash) throw new Error('Invalid Windows Studio publication');
-  assertReleaseChannel(channel);
+  const feedName = windowsChannelMetadataFilename(channel);
   const version = metadata.version;
   if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9A-Za-z.-]+)?$/.test(version)
     || metadata.files?.length !== 1 || metadata.files[0].url !== `deepseek-harness-${version}-win-x64.exe`
@@ -75,7 +74,7 @@ export function studioWindowsPublication(metadata, { origin, channel = DEFAULT_R
   assertChannelSupportsVersion(channel, version, 'Windows publication version');
   const exe = `studio/${version}/AgentKit-Studio-win-x64.exe`;
   const url = new URL(exe, base).href;
-  return { assets: { exe, blockmap: `${exe}.blockmap` }, feedKey: `studio/feeds/win-x64/${channel}.yml`,
-    bridgeFeedKey: `dsh-desk/feeds/win-x64/${channel}.yml`, releaseKey: 'studio/feeds/win-x64/win-x64-release.json',
+  return { assets: { exe, blockmap: `${exe}.blockmap` }, feedKey: `studio/feeds/win-x64/${feedName}`,
+    bridgeFeedKey: `dsh-desk/feeds/win-x64/${feedName}`, releaseKey: 'studio/feeds/win-x64/win-x64-release.json',
     metadata: { ...metadata, path: url, files: [{ ...metadata.files[0], url }] } };
 }

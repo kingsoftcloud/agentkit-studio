@@ -2,19 +2,49 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAgentForm } from '../src/client/pages/agent-form.mjs';
 import { createPlatformResourcePicker } from '../src/client/pages/platform-resource-picker.mjs';
+import { seed as exampleCatalog } from '../packages/expert-catalog/test/fixture.mjs';
 import { createExpertCatalog } from '../packages/expert-catalog/src/catalog.mjs';
+import { createExpertCatalogPage } from '../packages/expert-catalog/src/client.mjs';
 const walk = node => node && typeof node === 'object' ? [node, ...node.children.flatMap(walk)] : [];
-function formHarness(props = {}, hostRemote = {}) {
+function mountTemplatePage(create, props, runEffects = false) {
   const states = [], effects = []; let cursor = 0, mounted = false;
   const useState = initial => { const index = cursor++; if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial; return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }]; };
   const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter(item => item !== null && item !== undefined && item !== false) });
-  const useEffect = effect => { if (!mounted && hostRemote.resources) effects.push(effect); };
-  const Form = createAgentForm({ ui: { React: { createElement: h, useState, useEffect, Fragment: 'fragment' }, BRAND: {}, ALLOWED_RUNTIME_TYPES: ['dsh-native', 'harness', 'codex'], RUNTIME_LABELS: {}, buttonStyle: () => ({}), inputStyle: () => ({}), SectionHeading: 'heading', PlatformResourcePicker: 'platform', Pill: 'pill' }, hostRemote });
-  const render = () => { cursor = 0; const tree = walk(Form(props)); mounted = true; effects.splice(0).forEach(effect => effect()); return tree; };
+  const useEffect = effect => { if (!mounted && runEffects) effects.push(effect); };
+  const Form = create({ createElement: h, useState, useEffect, useRef: initial => useState({ current: initial })[0], Fragment: 'fragment' });
+  return () => { cursor = 0; const tree = walk(Form(props)); mounted = true; effects.splice(0).forEach(effect => effect()); return tree; };
+}
+function formHarness(props = {}, hostRemote = {}, actions = {}) {
+  const render = mountTemplatePage(React => createAgentForm({ ui: { React, BRAND: {}, ALLOWED_RUNTIME_TYPES: ['dsh-native', 'harness', 'codex'], RUNTIME_LABELS: {}, buttonStyle: () => ({}), inputStyle: () => ({}), SectionHeading: 'heading', PlatformResourcePicker: 'platform', Pill: 'pill' }, hostRemote, actions }), props, hostRemote.resources);
   const chooseResearch = () => render().find(node => node.type === 'button' && JSON.stringify(node.children).includes('研究助手')).props.onClick();
   const prompt = () => render().find(node => node.type === 'textarea' && node.props.placeholder === '描述 Agent 的身份、边界和回答方式');
   return { chooseResearch, prompt, render };
 }
+
+test('choosing an expert example preserves model setup and stages only the final example for this chat', async () => {
+  const catalog = createExpertCatalog(exampleCatalog).list(), [item] = catalog.items;
+  const [first, second] = item.examples, requests = [], opened = [];
+  const agent = { metadata: { id: 'saved' } };
+  const render = mountTemplatePage(React => createExpertCatalogPage(React, {
+    initialCatalog: catalog, artwork: {}, onSummoned: (expert, prompt) => opened.push([expert, prompt]),
+    remote: { async summonTemplate(request) {
+      requests.push(request);
+      return request.bindings.modelId ? { status: 'created', agent } : { status: 'needs-input',
+        plan: { models: [{ id: 'selected', name: 'Test' }], catalogs: {}, missing: [{ kind: 'model' }] } };
+    } },
+  }), { inline: true });
+  const button = name => render().find(node => node.type === 'button' && walk(node).some(child => child.children.includes(name))).props;
+  render().find(node => node.props['aria-label'] === '查看' + item.name).props.onClick();
+  await button(first).onClick();
+  assert.equal(button('确认召唤').disabled, true);
+  render().find(node => node.type === 'select').props.onChange({ target: { value: 'selected' } });
+  await button(second).onClick();
+  assert.equal(button('确认召唤').disabled, false);
+  await button('确认召唤').onClick();
+  assert.equal(requests.length, 2);
+  assert.ok(requests.every(request => !request.task));
+  assert.deepEqual(opened, [[agent, second]]);
+});
 
 test('manual configuration treats templates as an optional collapsed section', () => {
   const nodes = formHarness().render();
@@ -133,6 +163,83 @@ test('manual form places the back link above the heading without changing naviga
   assert.equal(returned, true);
 });
 
+test('both Agent editors confirm discard, preserve refused edits and skip untouched or reverted changes', async () => {
+  for (const layout of ['workbench', undefined]) {
+    let exits = 0, allow = false;
+    const prompts = [];
+    const form = formHarness({ layout, onBack: () => exits++ }, {
+      resources: async kind => ({ items: kind === 'model' ? [{ resourceId: 'default' }] : [] }),
+    }, { confirm: async request => { prompts.push(request); return allow; } });
+    const back = () => form.render().find(node => node.props['aria-label'] === '返回 Agents').props.onClick();
+    const cancel = () => form.render().find(node => node.children.includes('取消')).props.onClick();
+    form.render();
+    await new Promise(resolve => setImmediate(resolve));
+    await back();
+    assert.equal(exits, 1);
+    form.prompt().props.onChange({ target: { value: 'private draft' } });
+    await cancel();
+    assert.equal(exits, 1);
+    assert.equal(form.prompt().props.value, 'private draft');
+    assert.equal(prompts.length, 1);
+    assert.doesNotMatch(JSON.stringify(prompts), /private draft/);
+    form.prompt().props.onChange({ target: { value: '' } });
+    await cancel();
+    assert.equal(exits, 2);
+    assert.equal(prompts.length, 1);
+    form.chooseResearch();
+    allow = true;
+    await back();
+    assert.equal(exits, 3);
+    assert.equal(prompts.length, 2);
+  }
+});
+
+test('agent editor protects a changed binding when reloading a conflicting revision', async () => {
+  const initialAgent = { source: 'local-studio', metadata: { id: 'ar-local-agent', name: 'Agent', revision: 1 },
+    spec: { runtime: { type: 'dsh-native' }, bindings: { modelProfileId: 'one' } } };
+  let allow = false, reloads = 0, saves = 0;
+  const form = formHarness({ layout: 'workbench', initialAgent, onReload() { reloads++; } }, {
+    resources: async kind => ({ items: kind === 'model' ? ['one', 'two', 'three'].map(id => ({
+      resourceId: id, name: '同名模型', contract: { connectionName: id === 'one' ? '连接 A' : '连接 B' },
+    })) : [] }),
+    updateAgent: async (_id, spec) => {
+      saves++;
+      assert.equal(spec.bindings.modelProfileId, 'two');
+      throw Object.assign(new Error('conflict'), { code: 'AGENT_EXPECTED_REVISION_CONFLICT' });
+    },
+  }, { confirm: async () => allow });
+  const picker = () => form.render().find(node => node.props['aria-label'] === '默认模型');
+  const button = label => form.render().find(node => node.children.includes(label));
+  form.render();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(walk(picker()).filter(item => item.type === 'option' && item.props.value).map(item => item.children[0]),
+    ['同名模型 · 连接 A', '同名模型 · 连接 B · two', '同名模型 · 连接 B · three']);
+  picker().props.onChange({ target: { value: 'two' } });
+  await button('确定').props.onClick();
+  assert.equal(saves, 1);
+  await button('读取最新版本').props.onClick();
+  assert.equal(reloads, 0);
+  assert.equal(picker().props.value, 'two');
+  allow = true;
+  await button('读取最新版本').props.onClick();
+  assert.equal(reloads, 1);
+});
+
+test('template form rejects reserved local and cloud IDs before advancing and permits a blank ID', () => {
+  const form = formHarness({ creationSeed: { name: '我的模板' } });
+  const id = () => form.render().find(node => node.props.placeholder === '留空自动生成');
+  const canContinue = () => !form.render().find(node => node.children.includes('下一步')).props.disabled;
+  for (const value of [' ar-local-0123456789ABCDEF ', 'ar-20250101000000-1234abcd', 'bad\u0001id']) {
+    id().props.onChange({ target: { value } });
+    assert.equal(id().props['aria-invalid'], true);
+    assert.equal(canContinue(), false);
+  }
+  for (const value of ['my-first-agent', '']) {
+    id().props.onChange({ target: { value } });
+    assert.equal(canContinue(), true);
+  }
+});
+
 test('research template fills an actual research Prompt', () => {
   const form = formHarness(); form.chooseResearch();
   assert.match(form.prompt().props.value, /研究助手/);
@@ -172,7 +279,7 @@ test('switching a template preserves a user-written Prompt', () => {
 });
 
 test('catalog creation seeds the ordinary create form without turning it into an edit', () => {
-  const draft = createExpertCatalog().prepare('knowledge-assistant');
+  const draft = createExpertCatalog(exampleCatalog).prepare('knowledge-assistant');
   draft.spec.instructions.task = 'Reusable task method';
   const form = formHarness({ creationSeed: draft }), nodes = form.render();
   assert.ok(nodes.some(node => node.type === 'heading' && node.props.title === '配置你的专家'));

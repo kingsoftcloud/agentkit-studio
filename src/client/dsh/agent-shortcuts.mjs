@@ -97,8 +97,7 @@ export function installAgentShortcuts(ctx, { window, CustomEvent, actions, navig
           } finally { cloning = false; }
         }, canClone),
         action('mcp', 'MCP', '打开 MCP 资源管理', () => {
-          try { window.localStorage.setItem('agentkit-studio:resource-kind', 'mcp'); } catch {}
-          navigateStudio('studio-resources');
+          navigateStudio('studio-resources', 'mcp');
         }),
         command('thinking', '推理', '调整当前模型的思考等级', {
           kind: 'popupSelect',

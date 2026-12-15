@@ -3,8 +3,8 @@ import { createFormKit } from '../components/form-kit.mjs';
 export function createAgentPodLogs({ ui, hostRemote }) {
   const { createElement: h, useEffect, useState } = ui.React;
   const { Button, Note, Select } = createFormKit(ui);
-  return function AgentPodLogs({ agentId }) {
-    const [instance, setInstance] = useState('');
+  return function AgentPodLogs({ agentId, initialInstance = '' }) {
+    const [instance, setInstance] = useState(initialInstance);
     const [following, setFollowing] = useState(true);
     const [refresh, setRefresh] = useState(0);
     const [result, setResult] = useState(null);

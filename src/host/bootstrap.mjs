@@ -154,6 +154,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   const cloudEndpointOptions = {
     innerKopUrl: runtimeEnv.AGENTENGINE_INNER_KOP_URL || '',
     innerIamUrl: runtimeEnv.AGENTENGINE_INNER_IAM_URL || '',
+    innerMilvusUrl: runtimeEnv.AGENTENGINE_INNER_MILVUS_URL || '',
   };
   const bridge = mountRuntimeBridge(ctx);
   const a2aSessionSink = createStudioA2aSessionSink({ ctx });
@@ -218,11 +219,10 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   const modelConfiguration = managedRuntime || portableRuntime || frozenRuntime ? storedModelConfiguration
     : (await import('./services/native-model-settings.mjs')).useNativeModelConfiguration(storedModelConfiguration, { settings: () => ctx.get('settings'), credentials: credentialsService });
 
-  // Default bundles: a desktop profile keeps the official plugin index and
-  // Computer Use switched on. Managed and portable runtimes pin their own
-  // profile bundles, so they are left untouched; everything runs after a short
-  // delay because a first-run install must never delay Host readiness.
-  if (!managedRuntime && !portableRuntime) {
+  // Desktop records product defaults during profile creation. Reapplying
+  // them here would undo a manual deactivation after a runtime upgrade.
+  const desktopProfile = ctx.get('profileContext')?.startedBundles?.includes('@deepseek-ai/dsh-desktop-host');
+  if (!desktopProfile && !managedRuntime && !portableRuntime) {
     const indexSource = createPluginMarketIndexSource({ getService: name => ctx.get(name) });
     ctx.inject(['pluginManager', 'settings'], pluginCtx => {
       // Model settings and bundle installation share the profile writer lock.
@@ -281,7 +281,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   // The provider is selected by the preset-scoped listener and delegates the
   // assembled turn to the local Harness or AgentEngine cloud stream.
   const { createDshRuntimeAdapter, routeDshRuntime: routeRuntime } = await import('../providers/dsh-runtime.mjs');
-  const { LlmAdapter } = await importHostModule('@deepseek-ai/dsh-llm', hostAnchor);
+  const { LlmAdapter, resolveImageAttachmentAccess } = await importHostModule('@deepseek-ai/dsh-llm', hostAnchor);
   // Codex is a native App Server runtime, not another gateway model. Keep its
   // optional child-process boundary lazy so Studio can still load on hosts
   // without a Codex binary and report CODEX_PROVIDER_UNAVAILABLE only when a
@@ -508,7 +508,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     registry: () => ctx.get('agentPresets'), sessions: () => ctx.get('sessions'),
     sessionQuery: () => ctx.get('sessionQuery'), agents: () => ctx.get('agents'),
     deploymentAgents, serverClient: () => serverClientPromise, compatible: () => hostCompatibility.require('agent-presets'),
-    restorePreset, onFailure: turnObservation.failure,
+    restorePreset, turnObservation, onFailure: turnObservation.failure,
   }) : undefined;
   if (cloudChat) ctx.on('agent/pre-step', cloudChat.beforeStep, { global: true, prepend: true });
   if (turnObservation) {
@@ -530,7 +530,10 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     const route = bridge.getRoute(request.sessionId);
     if (route) return route.local && route.runtime === 'dsh-native' && route.nativeTools;
     const session = ctx.get('sessions')?.get(request.sessionId);
-    return Boolean(session && (session.header.agentPreset ?? 'standard') === 'standard');
+    if (!session) return false;
+    // A resumed session may have recorded a preset selection after its initial header.
+    const preset = ctx.get('agentPresets')?.presetForSession?.(session) ?? session.header.agentPreset;
+    return (preset ?? 'standard') === 'standard';
   } });
   const { createBoundResourceToolExecutor } = await import('./services/resource-tools.mjs');
   ctx.effect(() => bridge.setResourceToolExecutor(createBoundResourceToolExecutor({
@@ -548,7 +551,10 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     );
     llmCtx.effect(() => llmCtx.llm.registerAdapter([CODEX_PROVIDER], createCodexModelAdapter({ catalog: codexModels, runtime: dshRuntimeAdapter })), 'agentkit-studio: Codex model directory');
     if (ksxc) llmCtx.effect(() => llmCtx.llm.registerAdapter(['ksxc'], ksxc.modelAccess
-      ? createKsxcDesktopModelAdapter({ LlmAdapter, modelAccess: ksxc.modelAccess, hostAnchor })
+      ? createKsxcDesktopModelAdapter({ LlmAdapter, modelAccess: ksxc.modelAccess, hostAnchor,
+        resolveAttachments: () => ctx.get('attachments'),
+        resolveImageAccess: (attachments, ref) => resolveImageAttachmentAccess(attachments,
+          hostPath => ctx.get('fs')?.processPathFromHostPath(hostPath), ref) })
       : createKsxcModelAdapter({ adapter: dshRuntimeAdapter, runtime: ksxc.runtime })), 'agentkit-studio: KSXC model route');
     llmCtx.effect(() => llmCtx.llm.registerAdapter([CLOUD_PROVIDER], createDeploymentModelAdapter({
       agents: async () => (await deployments()).agents, runtime: dshRuntimeAdapter, managedDefault: desktopConversation,
@@ -680,7 +686,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   // every dynamic agentkit-studio-agent-* preset; apply() waits for it below.
   const reconciler = createStartupReconciler({
     store: agentStorePromise, build: studioBuildPromise, deployments,
-    managedAgents: async () => (await serverClientPromise).listAgents({ page: 1, pageSize: 100, remoteOnly: true }),
+    managedAgents: async signal => (await serverClientPromise).listAgents({ page: 1, pageSize: 100, remoteOnly: true }, { signal }),
     getAdmission: () => presetAdmission,
   });
   const configuredModelSelection = createAgentModelSelection({ models, agentStorePromise, codexModels, selectCodexAgentModel, CLOUD_PROVIDER, dshModelSelection });
@@ -695,7 +701,15 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
       if (typeof registry?.pluginsFor !== 'function') throw Object.assign(new Error('DSH preset composition snapshot is unavailable; apply the pinned Studio patch series'), { code: 'DSH_PRESET_COMPOSITION_UNAVAILABLE' });
       const plugins = await registry.pluginsFor('standard');
       logPresetComposition(ctx, plugins);
-      return agent.metadata?.teamRole ? (await import('../studio-team-composition.mjs')).teamBasePlugins(plugins) : plugins;
+      if (!agent.metadata?.teamRole) return plugins;
+      const [{ teamBasePlugins }, { usesOfficialTeamTools }] = await Promise.all([
+        import('../studio-team-composition.mjs'), import('../studio-team-runtime.mjs'),
+      ]);
+      const lead = agent.metadata.teamRole.name === 'lead';
+      return teamBasePlugins(plugins, {
+        lead,
+        officialLead: lead && await usesOfficialTeamTools(ctx, { composingPreset: true }),
+      });
     },
     getAgent: async agentId => {
       if (managedRuntime && agentId === managedRuntime.agent.metadata.id) return structuredClone(managedRuntime.agent);
@@ -843,7 +857,10 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   // after an asynchronous reload. Catalog-only profiles retain typed failures.
   const presetRegistryStartup = bindPresetRegistry(ctx, { createAdmission: createPresetAdmission,
     publishAdmission: admission => { presetAdmission = admission; },
-    reconcile: async admission => { await reconciler.run(admission); await studioTeams.restore(admission); },
+    reconcile: async (admission, signal) => {
+      await reconciler.run(admission, signal);
+      if (!signal.aborted) await studioTeams.restore(admission);
+    },
   });
   ctx.on('api-session/restore-agent-preset', restorePreset);
   const { startFrozenBuildRuntime } = await import('../frozen-build-runtime.mjs');
@@ -861,7 +878,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     // deadlocks that reconciliation; use the same public startup boundary as DSH Settings.
     let stopped = false;
     ctx.effect(() => () => { stopped = true; }, 'agentkit-studio: portable runtime startup');
-    void ctx.root.loader.await().then(async () => {
+    void ctx.loader.await().then(async () => {
       if (stopped) return;
       if (!managedRuntime?.harnessModelSelection) {
         const { syncPortableModelProfiles } = await import('../portable-model-bridge.mjs');
@@ -878,15 +895,20 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   // `ctx.effect` runs the callback now and treats its return value as the
   // disposer, so returning `stop()` would clear the interval immediately.
   ctx.effect(() => { capabilityCatalog.start(); return () => capabilityCatalog.stop(); }, 'agentkit-studio: model capability refresh');
+  const mobileRemote = !managedRuntime && !portableRuntime
+    ? await import('./services/mobile-remote.mjs').then(({ createStudioMobileRemote }) => createStudioMobileRemote({
+      provisionFile: runtimeEnv.AGENTKIT_STUDIO_MOBILE_REMOTE_CONFIG_FILE || join(studioStoreDir, 'mobile-remote.json'),
+      storeDir: studioStoreDir, webServer: ctx.webServer,
+    })) : null;
   const routes = createStudioRoutes(ctx, {
     capabilityCatalog,
     ...services, ...templateServices, studioTeams, teamTemplates, models, syncModelCredential, hostCompatibility, cloudExecutionModes,
     describeGlobalModelCredential: options => describeGlobalModelCredential({ ...options, configuration: modelConfiguration, env: runtimeEnv }),
     listCodexAgentModels, codexModels, portableBundles, getAdmission: () => presetAdmission,
-    getDshA2aControls: dshA2aControls, starHarness, ksxc, ksxcAuthDrafts, cloudChat,
+    getDshA2aControls: dshA2aControls, starHarness, ksxc, ksxcAuthDrafts, cloudChat, mobileRemote,
   });
   const dispatch = createControlPlaneDispatcher({ bridge, serverClientPromise, routes });
-  await registerControlPlaneRoutes(ctx, { ...services, models, dispatch });
+  await registerControlPlaneRoutes(ctx, { ...services, models, dispatch, mobileRemote });
   // The official plugin market reads `format: 1` indexes over http(s); serve
   // the bundled community index from this Host so the market is usable with
   // no configuration and no third-party origin.
@@ -908,4 +930,5 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   // Host mount before its persisted Session presets are registered. Keep the
   // optional-registry catalog profile independent from this native startup.
   if (ctx.get('agentPresets')) await presetRegistryStartup.ready;
+  return { mobileRemoteHostOrigin: mobileRemote?.hostOrigin || null };
 }

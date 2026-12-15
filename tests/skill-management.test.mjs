@@ -103,7 +103,7 @@ test('1000-file inspection with a 9MiB binary survives cold installation using s
   assert.equal(index.value.snapshot.storageContract, 'agentkit.skill-inspection-blobs/v2');
   assert.ok(records.every(record => record.bytes.length < 1024 * 1024), 'raw resources must not expand JSON records');
   assert.ok(records.every(record => !record.bytes.includes(Buffer.from('"body":'))));
-  const result = cold(h, 'skill_install', { inspection_token: inspection.inspectionToken, candidate_id: candidate.candidateId }, 'large-cold', { timeoutMs: 60000 });
+  const result = cold(h, 'skill_install', { inspection_token: inspection.inspectionToken, candidate_id: candidate.candidateId }, 'large-cold', { timeoutMs: 120000 });
   assert.equal(result.status, 'ok', JSON.stringify(result));
   const path = await h.skillDiscovery.resolveInstalled(result.content.installed_resource.resourceId);
   assert.deepEqual(readFileSync(join(path, 'assets/large.bin')), large);

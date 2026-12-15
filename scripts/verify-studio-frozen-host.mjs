@@ -6,9 +6,8 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, realpath, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dshPin } from './dsh-pin.mjs';
@@ -18,7 +17,10 @@ if (!source || !process.env.DSH_HOME || !process.env.AGENTKIT_HOME) throw new Er
 const target = resolve(process.argv[2] || '.artifacts/refactor/stage-4/frozen-real-host.json');
 await mkdir(dirname(target), { recursive: true });
 const profile = process.env.STUDIO_VERIFY_PROFILE || 'studio-refactor';
-const installed = await realpath(join(process.env.DSH_HOME, 'profiles', profile, 'node_modules/@kingsoftcloud/agentkit-studio'));
+const profileDir = join(process.env.DSH_HOME, 'profiles', profile);
+const readBundles = async () => JSON.parse(await readFile(join(profileDir, 'package.json'), 'utf8')).dsh?.profile?.bundles;
+const initialBundles = await readBundles();
+const installed = await realpath(join(profileDir, 'node_modules/@kingsoftcloud/agentkit-studio'));
 const loadStudio = path => import(pathToFileURL(join(installed, 'src', path)));
 const { mountStudioHost } = await loadStudio('host/bootstrap.mjs');
 const { resolveRuntimeBridge } = await loadStudio('host/runtime-bridge.mjs');
@@ -29,7 +31,10 @@ const { dshModelRoute } = await loadStudio('agent-preset-admission.mjs');
 const require = createRequire(join(source, 'apps/cli/package.json'));
 const { loadLayeredEnv } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-app-boot')));
 const { runProfile } = await import(pathToFileURL(join(source, 'apps/cli/lib/profile-boot.js')));
-const scratch = await mkdtemp(join(tmpdir(), 'studio-frozen-host-'));
+// Keep restart state with the verifier's explicit home. A system temp
+// sweep between mounts must not erase the build or its replay ledger.
+await mkdir(process.env.AGENTKIT_HOME, { recursive: true });
+const scratch = await mkdtemp(join(process.env.AGENTKIT_HOME, 'studio-frozen-host-'));
 const home = join(scratch, 'agentkit');
 await mkdir(home);
 const overlay = join(scratch, 'disable-studio.yml');
@@ -127,15 +132,20 @@ const modelServer = createServer(async (request, response) => {
 modelServer.listen(0, '127.0.0.1'); await once(modelServer, 'listening');
 const baseUrl = `http://127.0.0.1:${modelServer.address().port}/v1`;
 const fixtureId = randomUUID().slice(0, 8);
+// The headless Host validates catalog availability against its launch credentials.
+process.env.STUDIO_FROZEN_FIXTURE_KEY = 'synthetic-frozen-fixture';
 // Both models sit on one gateway, so they share a connection and therefore one DSH route.
 const profiles = ['a', 'b'].map(letter => ({ id: `frozen-${letter}-${fixtureId}`, connectionId: `frozen-${fixtureId}`, modelName: `model-${letter}`, provider: 'openai-compatible', baseUrl, credentialName: 'STUDIO_FROZEN_FIXTURE_KEY', enabled: true, default: letter === 'a' }));
 await writeFile(join(home, 'config.yaml'), JSON.stringify({
   modelProfiles: profiles,
-  modelProfileKeys: { STUDIO_FROZEN_FIXTURE_KEY: 'synthetic-frozen-fixture' },
+  modelProfileKeys: { STUDIO_FROZEN_FIXTURE_KEY: process.env.STUDIO_FROZEN_FIXTURE_KEY },
 }), { mode: 0o600 });
 // The verifier supplies its locked development fixture as an external process.
 const engineServer = fileURLToPath(import.meta.resolve('@kingsoftcloud/agentkit-harness-node/native/engine-server'));
-const env = { AGENTKIT_HOME: home, CODEX_HOME: join(home, 'codex'),
+// Repeated Host mounts must use the same installed profile. A previous Web
+// run can leave a default model, enabling background bundle reloads that
+// hold the profile lock beyond DSH's bounded shutdown during a restart.
+const env = { AGENTKIT_HOME: home, CODEX_HOME: join(home, 'codex'), AGENTKIT_STUDIO_DEFAULT_BUNDLES: '0',
   AGENTKIT_ENGINE_COMMAND: process.execPath, AGENTKIT_ENGINE_ARGS: JSON.stringify([engineServer]) };
 const resourceAdapterFactory = async () => ({
   listMcpTools: async () => [{ name: 'refactor_probe', description: 'Controlled frozen Host probe', inputSchema: { type: 'object', properties: {} } }],
@@ -176,11 +186,11 @@ async function boot({ alwaysRetry = false } = {}) {
     })), revision),
   } : settings;
   await syncPortableModelProfiles({ settings: modelSettings, profiles });
-  await running.ctx.root.loader.await();
+  await running.ctx.loader.await();
 }
 async function mount(runtime = {}) {
-  fiber = await running.ctx.plugin({ name: 'studio-frozen-host-proof', inject: ['connection', 'webServer', 'credentials'],
-    apply: ctx => mountStudioHost(ctx, { env: { ...env, ...runtime }, configurationHome: home, resourceAdapterFactory }),
+  fiber = await running.ctx.plugin({ name: 'studio-frozen-host-proof', inject: ['connection', 'webServer', 'credentials', 'loader'],
+    async apply(ctx) { await mountStudioHost(ctx, { env: { ...env, ...runtime }, configurationHome: home, resourceAdapterFactory }); },
   });
   assert.equal(fiber.state, 2);
 }
@@ -539,6 +549,9 @@ try {
   await mount({ AGENTKIT_LOOP_GUARD_MODE: 'enforce', AGENTKIT_REASONING_CHAR_LIMIT: '16384' });
   await verifyReasoningGuard();
   assert.equal(report.modelFailure, undefined);
+  stage = 'profile-bundles';
+  assert.deepEqual(await readBundles(), initialBundles);
+  check('installed-profile-bundles-unchanged-across-restarts');
   checksComplete = true;
 } catch (error) {
   report.failure = { stage, name: error.name, code: error.code || 'VERIFY_FAILED', location: error.stack?.split('\n').find(line => line.includes('verify-studio-frozen-host.mjs'))?.trim() };
@@ -553,11 +566,12 @@ try {
     const namespace = settings.describe({ redactSecrets: true }).find(item => item.ns === 'llm-pi-ai');
     const owned = profiles.map(profile => dshModelRoute(profile)).filter(route => Object.hasOwn(namespace?.value?.providers || {}, route));
     if (owned.length) await settings.mutate('llm-pi-ai', owned.map(route => ({ op: 'unset', path: ['providers', route] })), namespace.revision);
-    await running.ctx.root.loader.await();
+    await running.ctx.loader.await();
   }
   await running?.shutdown.shutdown(process.exitCode || 0);
   modelServer.closeAllConnections(); await new Promise(resolve => modelServer.close(resolve));
   process.stdout.write = stdout;
+  await rm(scratch, { recursive: true, force: true, maxRetries: 3 });
 }
 report.passed = checksComplete && !report.failure;
 await writeFile(target, JSON.stringify(report, null, 2) + '\n');

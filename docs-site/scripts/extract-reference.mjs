@@ -185,6 +185,8 @@ const OPERATION_VERBS = {
   "execution-policy": ["读取执行策略", "Read execution policy"],
   "execution-policy-set": ["设置执行策略", "Set execution policy"],
   "conversation-surface": ["读取对话视图", "Read conversation surface"],
+  "cloud-chat-readiness": ["检查云端会话权限与任务状态", "Check cloud session access and task status"],
+  "cloud-chat-interaction": ["提交云端会话的审批决定或回答", "Submit an approval decision or answer for a cloud session"],
   "managed-delete": ["删除托管资源", "Delete managed resource"],
   "rollback-preview": ["检查云端回滚权限和目标版本", "Check cloud rollback permission and target version"],
   "rollback-version": ["确认回滚到所选云端版本", "Confirm rollback to the selected cloud version"],
@@ -1156,8 +1158,6 @@ const ACTION_DOCS = {
   DeleteMemory: { domain: "memory", zh: "删除一条记忆", en: "Delete one memory record" },
   ListMCPs: { domain: "mcp", zh: "列出 MCP Server", en: "List MCP servers" },
   GetMCP: { domain: "mcp", zh: "读取单个 MCP Server", en: "Read one MCP server" },
-  CreateMCP: { domain: "mcp", zh: "创建 MCP Server", en: "Create an MCP server" },
-  UpdateMCP: { domain: "mcp", zh: "更新 MCP Server", en: "Update an MCP server" },
   DeleteMCP: { domain: "mcp", zh: "删除 MCP Server 并清理云端资源", en: "Delete an MCP server and its cloud resources" },
   ListSkillWorkspaces: { domain: "skill", zh: "列出 Skill 工作空间", en: "List skill workspaces" },
   ListSkillSpaces: { domain: "skill", zh: "列出 Skill Space（AICP）", en: "List skill spaces (AICP)" },
@@ -1220,7 +1220,10 @@ function extractAgentEngineApi() {
   // Capability keys are read from the returned manifest object literal.
   const manifestKeys = [...capabilities.matchAll(/^\s{4}([A-Z][A-Za-z0-9_]*):/gm)].map((entry) => entry[1]);
 
-  return { actions, server, skill, manifestKeys, total: actions.length, clientLines: lines.length };
+  const management = [...new Set([...read("src/cloud-resource-management.mjs")
+    .matchAll(/\b(?:list|detail|create|update|delete): '([A-Z]\w+)'/g)].map(match => match[1]))];
+  const milvus = [...read("src/kcmem-client.mjs").matchAll(/send\('[A-Z]+', '([A-Z]\w+)'/g)].map(match => match[1]);
+  return { actions, server, skill, management, milvus, manifestKeys, total: actions.length, clientLines: lines.length };
 }
 
 /** Error codes this page documents; each pointer is the throw site. */
@@ -1516,6 +1519,15 @@ for (;;) {
 <Callout type="info" title="${L('Stream 和 ApiFormat 都不能省', 'Neither Stream nor ApiFormat is optional')}">
 ${L('`Stream: true` 决定响应是 SSE 而不是 JSON；`ApiFormat: \'responses\'` 决定帧是 Responses 形状。少任何一个，客户端都会按错误的解析器读响应。', '`Stream: true` makes the response SSE rather than JSON; `ApiFormat: \'responses\'` makes the frames Responses-shaped. Drop either one and the client parses the response with the wrong reader.')}
 </Callout>
+
+## ${L('资源管理', 'Resource management')}
+
+${L('「资源库 → 我的资源」通过', 'The resource management view uses')} ${C('platform/manage')} ${L('请求 Host。Host 检查当前账号和资源，按服务调用下列接口。页面只接收业务字段和操作回执。', 'to ask the Host to check the account and resource before calling the following APIs. Only display fields and receipts reach the page.')}
+
+- AgentEngine / AICP · ${api.management.map(C).join(', ')}
+- KCMem (Milvus) · ${api.milvus.map(C).join(', ')}
+
+${L('KCMem 的删除操作作用于整个实例。AICP 的同名接口只删除单条记忆。以上专用调用单独列出，下面统计通用客户端的接口。', 'In KCMem, deletion removes an instance. The AICP action with the same name deletes an individual memory. The table below counts actions in the general client separately.')}
 
 ## ${L('Action 总表', 'Action reference')}
 
@@ -3539,8 +3551,8 @@ const TOP_ERRORS = [
   ],
   [
     "MODEL_NOT_FOUND",
-    "刷新模型目录；自建端点检查 `OPENAI_BASE_URL`",
-    "Refresh the model catalog; for a custom endpoint check `OPENAI_BASE_URL`",
+    "检查当前 Studio 的模型连接。跨端打开时使用原配置，或给智能体重新绑定可用模型后新建会话。自建端点请检查 `OPENAI_BASE_URL` 并刷新模型目录",
+    "Check the model connection in this Studio profile. Use the original profile or rebind the Agent and start a new session. For custom endpoints, check `OPENAI_BASE_URL` and refresh the model catalog",
   ],
   [
     "MODEL_URL_INVALID",
@@ -3924,8 +3936,8 @@ const MAKE_TARGET_DOC = {
   ],
   "verify-desktop-update": ["验证桌面更新", "Verify desktop update"],
   "verify-desktop-differential": [
-    "差分验证桌面产物",
-    "Differentially verify desktop artifacts",
+    "用本地更新源验证版本选择和差分下载",
+    "Check version selection and differential downloads using local feeds",
   ],
   "verify-desktop-artifact": ["验证桌面安装包", "Verify the desktop installer"],
   "verify-dsh-sdk": ["验证 DSH SDK 契约", "Verify the DSH SDK contract"],
@@ -4003,6 +4015,7 @@ const VERIFY_GROUP_DOC = {
   ],
   bundle: ["可移植运行包", "Portable runtime bundle"],
   client: ["客户端构建与模块图", "Client build and module graph"],
+  cloud: ["云端会话恢复与流式回复", "Cloud session recovery and streamed replies"],
   container: ["容器部署环境", "Container deployment environment"],
   deployed: ["已部署运行时", "Deployed runtime"],
   host: ["Host 路由与分发", "Host routing and dispatch"],

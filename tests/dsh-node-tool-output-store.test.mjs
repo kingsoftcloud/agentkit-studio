@@ -131,8 +131,10 @@ const [jobFile] = process.argv.slice(2), job = JSON.parse(fs.readFileSync(jobFil
 if (job.boundary) {
   const rename = fs.renameSync;
   const hook = (stage, entry) => {
-    fs.writeFileSync(job.checkpoint, JSON.stringify({ pid: process.pid, stage, entry }), { mode: 0o600 });
-    const fd = fs.openSync(job.checkpoint, 'r'); fs.fsyncSync(fd); fs.closeSync(fd);
+    const pending = job.checkpoint + '.pending';
+    fs.writeFileSync(pending, JSON.stringify({ pid: process.pid, stage, entry }), { mode: 0o600 });
+    const fd = fs.openSync(pending, 'r'); fs.fsyncSync(fd); fs.closeSync(fd);
+    rename(pending, job.checkpoint);
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
   };
   const mutable = (await import('node:module')).default;

@@ -8,9 +8,10 @@ const source = () => readFile(fileURLToPath(new URL('../src/build-runtime-http.m
 
 test('the run catch block records the raw error before normalizing it', async () => {
   const text = await source();
-  const catchIndex = text.indexOf('} catch (error) {');
-  assert.ok(catchIndex > 0, 'the run handler must keep its catch block');
-  const block = text.slice(catchIndex, catchIndex + 1400);
+  const catchIndex = text.indexOf('\n    } catch (error) {');
+  const finallyIndex = text.indexOf('\n    } finally {', catchIndex);
+  assert.ok(catchIndex > 0 && finallyIndex > catchIndex, 'the run handler must keep its outer catch block');
+  const block = text.slice(catchIndex, finallyIndex);
   // safeDiagnosticCode keeps only string codes, so a DOMException TimeoutError
   // (code 23) must be logged raw or its cause is lost.
   assert.match(block, /\[agentkit-studio\] run error/);

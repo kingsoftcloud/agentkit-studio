@@ -5,7 +5,7 @@ export function createNavigation({
 }) {
   function StudioSubnav({ items, value, onChange, variant, ariaLabel }) {
     if (variant === 'segmented') return h('nav', { 'aria-label': ariaLabel || 'Studio 二级导航', className: 'ak-segmented studio-tabs' },
-      items.map(item => h('button', { key: item.id, type: 'button', onClick: () => onChange(item.id), 'aria-current': value === item.id ? 'page' : undefined }, item.label)));
+      items.map(item => h('button', { key: item.id, type: 'button', disabled: item.disabled, onClick: () => onChange(item.id), 'aria-current': value === item.id ? 'page' : undefined }, item.label)));
     return h('nav', {
       'aria-label': ariaLabel || 'Studio 二级导航',
       'data-studio-tabs': 'true',

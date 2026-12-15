@@ -48,7 +48,7 @@ test('Ezone public wrapper rejects an unverified checkout before tool bootstrap 
     executable('git', 'case " $* " in *" cat-file -e "*) exit 0;; esac\nexec "$EZONE_GUARD_GIT" "$@"');
     executable('node', `
       printf 'node\\n' >> "$EZONE_GUARD_PROBE"
-      if [ "$1" = --version ]; then printf 'v26.12.1\\n'; exit 0; fi
+      if [ "$1" = --version ]; then printf 'v24.22.3\\n'; exit 0; fi
       if [ "$1" = ci/run-with-deadline.mjs ]; then
         printf '%s\\n' "$*" >> "$EZONE_GUARD_PROBE.deadline"
         if [ ! -f "$EZONE_GUARD_PROBE.timeout" ]; then
@@ -60,9 +60,9 @@ test('Ezone public wrapper rejects an unverified checkout before tool bootstrap 
     `);
     executable('pnpm', 'printf "pnpm\\n" >> "$EZONE_GUARD_PROBE"\nif [ "$1" = --version ]; then printf "10.33.2\\n"; else [ "$PWD" = "$EZONE_GUARD_CHECKOUT" ] || exit 74; "$EZONE_GUARD_NODE" "$EZONE_GUARD_CHECKOUT/preinstall.cjs"; exit 73; fi');
     executable('timeout', 'echo "The worker timeout must not own package-manager descendants" >&2; exit 75');
-    // Make the pre-fix wrapper reach installation without network or real tools.
-    for (const archive of ['gitleaks-v8.30.1/gitleaks.tar.gz', 'node-v22.23.4/node.tar.xz',
-      'node-v22.23.4/node-libs.tar.gz', 'pnpm-v10.33.2/pnpm.tgz']) {
+    // A compatible worker-provided Node must not require archive download.
+    executable('curl', 'touch "$EZONE_GUARD_PROBE.download"; exit 99');
+    for (const archive of ['gitleaks-v8.30.1/gitleaks.tar.gz', 'pnpm-v10.33.2/pnpm.tgz']) {
       const path = join(root, '.ci-tools', archive); mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, 'unused');
     }
     const env = { PATH: bin + ':/usr/bin:/bin', GITLEAKS_BIN: '/unused-scanner', EZONE_GUARD_GIT: git,
@@ -84,6 +84,7 @@ test('Ezone public wrapper rejects an unverified checkout before tool bootstrap 
     assert.ifError(accepted.error); assert.equal(accepted.status, 73, accepted.stderr);
     assert.match(accepted.stderr, /dependency install timed out; retrying with the same frozen lockfile and store/);
     assert.equal(existsSync(probe), true); assert.equal(existsSync(marker), true);
+    assert.equal(existsSync(probe + '.download'), false);
     const attempts = readFileSync(probe + '.deadline', 'utf8').trim().split('\n');
     assert.equal(attempts.length, 2);
     assert.match(attempts[0], /--registry=https:\/\/registry.npmjs.org/);

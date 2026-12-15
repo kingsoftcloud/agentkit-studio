@@ -9,6 +9,28 @@ import { createModelRoutes } from '../src/host/routes/models.mjs';
 import { createModelCatalogPicker, referenceCard } from '../src/client/pages/model-settings-catalog-picker.mjs';
 import { renderModelCardDetails, renderModelPreview, renderRadar } from '../src/client/pages/model-card-view.mjs';
 
+test('paired Studio uses native model names and defaults without the owner card service', async () => {
+  const { installModelLabel } = await import('../src/client/dsh/model-label.mjs');
+  let label;
+  const ctx = {
+    slots: {
+      inject: (name, fn) => { assert.equal(name, 'conversation.input.model.label'); fn(); },
+      register: (_, component) => { label = component; },
+    },
+    effect: () => assert.fail('no desktop price refresh or credential listener on a paired device'),
+  };
+  installModelLabel(ctx, {
+    React: { createElement }, pairedMobileView: true,
+    hostRemote: { get modelCards() { assert.fail('owner model cards are not available'); } },
+  });
+  const model = { id: 'native-id', name: 'My native model',
+    reasoning: { defaultEffort: 'high', efforts: [{ id: 'high', name: 'High' }] } };
+  const render = placement => renderToStaticMarkup(createElement(label, { model, placement }));
+  assert.match(render('trigger'), /My native model/);
+  assert.match(render('option'), /My native model.*High/);
+  assert.doesNotMatch(render('trigger'), /High/);
+});
+
 test('Auto gets a RouteMind-only hover preview and identifies the offline reference', async () => {
   const { createModelCardIndex } = await import('../src/client/dsh/model-label.mjs');
   let routeMindAutoScores = { dimensions: [['toolUse', '工具执行'], ['toolAssistedReasoning', '带工具推理'],

@@ -1,3 +1,4 @@
+import { createTemplateCacheRow } from './template-cache-row.mjs';
 import { selectCloudPermissionPresentation } from './cloud-permission.mjs';
 import { codexToolDefinition } from './codex-tool.mjs';
 import { mountA2aObservation } from './a2a-observation.mjs';
@@ -13,6 +14,7 @@ import { installPromptPrediction } from './prompt-prediction.mjs';
 import { installModelLabel } from './model-label.mjs';
 import { routeMindOverview } from '../pages/routemind-detail.mjs';
 import { installKsxcVisibility } from './ksxc-visibility.mjs';
+import { installMobileRemoteSettings } from './mobile-remote-settings.mjs';
 import { installAgentShortcuts } from './agent-shortcuts.mjs';
 import { mountTurnExecutionView } from './turn-execution-view.mjs';
 import { AGENTKIT_STUDIO_BRAND as PRODUCT_BRAND } from '../../brand.js';
@@ -21,10 +23,12 @@ export function mountStudio(ctx, app) {
   const { ui, authoring, connectionOwner, hostRemote, actions, documentEffects, createDshModelBridge, writeConversationAgent, window, CustomEvent } = app;
   const { React, BRAND, PANELS, StudioMark, StudioWordmark, AgentContextSelector, CloudPermissionPresentation, CloudSessionStatus, CodexPluginMarketItem, StarHarnessItem, KsxcSettings, CredentialOnboarding, ModelSettingsSection, StudioShell, StudioPanelIcon, StudioSettingsLauncher, StudioSettingsSection } = ui;
   const { createElement: h } = React;
+  const mobileRemoteHostOrigin = window.__AGENTKIT_STUDIO__?.mobileRemoteHostOrigin;
+  const pairedMobileView = Boolean(mobileRemoteHostOrigin && window.location?.origin === mobileRemoteHostOrigin);
   installNativeToolViews(ctx, React);
   installTaskTimeline(ctx, { ui, hostRemote }, ui.installHarnessTimeline);
   installPromptPrediction(ctx, { React, h, window });
-  installModelLabel(ctx, { React, ReactDOM: ui.ReactDOM, Tag: ui.Tag, hostRemote, window });
+  installModelLabel(ctx, { React, ReactDOM: ui.ReactDOM, Tag: ui.Tag, hostRemote, window, pairedMobileView });
   const { adoptProductDocumentTitle, adoptProductDocumentBrand, installResponsiveStyles, installStudioFormStyles, installWindowDragRegion } = documentEffects;
   const { openAgentAuthoring } = authoring;
   ctx.effect(() => () => app.dispose(), 'agentkit-studio:application-owner');
@@ -42,9 +46,11 @@ export function mountStudio(ctx, app) {
   // Settings owns first-run coordination. Registering here makes the
   // guide visible in the real DSH onboarding path and gives the shell a
   // stable entry it can reopen after the user chose “later”.
-  ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
-    name: 'settings.onboarding', id: 'agentkit-studio-credential', order: 20,
-  }, props => h(CredentialOnboarding, { ...props, dshModel: createDshModelBridge(ctx) })));
+  if (!pairedMobileView) {
+    ctx.slots.inject('settings.onboarding', () => ctx.slots.register({
+      name: 'settings.onboarding', id: 'agentkit-studio-credential', order: 20,
+    }, props => h(CredentialOnboarding, { ...props, dshModel: createDshModelBridge(ctx) })));
+  }
   ctx.effect(() => {
     const release = connectionOwner.bind(ctx.connection);
     // The Host can connect after the guide mounted: notify it to re-check so a
@@ -52,6 +58,7 @@ export function mountStudio(ctx, app) {
     window.dispatchEvent(new CustomEvent('agentkit-studio:credential-recheck'));
     return release;
   }, 'agentkit-studio:remote-connection');
+  if (!pairedMobileView && typeof hostRemote.mobileRemoteStatus === 'function') installMobileRemoteSettings(ctx, { React, hostRemote, window });
   ctx.on('connection/reset', () => { window.dispatchEvent(new CustomEvent('agentkit-studio:credential-recheck')); window.dispatchEvent(new CustomEvent('agentkit-studio:connection-reset')); });
   // DSH owns the single global plugin center: its own 已安装 / 发现 tabs are the
   // market, so Studio contributes no market row of its own. Codex stays an
@@ -119,16 +126,28 @@ export function mountStudio(ctx, app) {
       console.warn('[agentkit-studio] Native Agent session defaults unavailable:', error?.message || error);
     }
   };
-  ctx.effect(() => {
-    const unsubscribe = ctx.remote.$on?.('agent-preset/selected', (sessionId, selectedPreset) => { void applyNativeAgentDefaults(sessionId, selectedPreset); });
-    return () => unsubscribe?.();
-  }, 'agentkit-studio:native-agent-session-defaults');
+  if (!pairedMobileView) {
+    ctx.effect(() => {
+      const unsubscribe = ctx.remote.$on?.('agent-preset/selected', (sessionId, selectedPreset) => { void applyNativeAgentDefaults(sessionId, selectedPreset); });
+      return () => unsubscribe?.();
+    }, 'agentkit-studio:native-agent-session-defaults');
+  }
   ctx.effect(() => adoptProductDocumentTitle(), 'agentkit-studio: document title');
   ctx.effect(() => adoptProductDocumentBrand(), 'agentkit-studio: document favicon');
+  if (pairedMobileView) {
+    ctx.effect(() => {
+      const root = window.document.documentElement;
+      root.setAttribute('data-agentkit-mobile-remote', '');
+      return () => root.removeAttribute('data-agentkit-mobile-remote');
+    }, 'agentkit-studio: paired mobile layout');
+  }
   ctx.effect(() => installResponsiveStyles(), 'agentkit-studio: responsive layout');
   ctx.effect(() => installStudioFormStyles(), 'agentkit-studio: native forms');
   ctx.effect(() => installBridgeStartupNotice({ window }), 'agentkit-studio: bridge startup notice');
   ctx.effect(() => installWindowDragRegion(), 'agentkit-studio: window drag region');
+  ctx.slots.inject('settings.general.group.data.item', () => ctx.slots.register(
+    { name: 'settings.general.group.data.item', id: 'agentkit-template-cache', order: 95 }, createTemplateCacheRow(React, hostRemote),
+  ));
   // The public launcher owns only the entry button. DSH retains settings
   // state, shortcuts and the original modal, including Studio's sections.
   ctx.slots.inject('settings.launcher', () => ctx.slots.register(
@@ -151,54 +170,67 @@ export function mountStudio(ctx, app) {
     { name: 'sidebar.brand.name' },
     () => h('span', { style: { color: BRAND.ink, fontSize: '13px', fontWeight: 600, letterSpacing: '-0.02em' } }, h(StudioWordmark)),
   ));
-  ctx.slots.inject('conversation.hero.brand.mark', () => ctx.slots.register(
-    { name: 'conversation.hero.brand.mark' },
-    () => h('img', { className: 'ak-welcome-mascot', src: '/agentkit/assets/agent-workbench/welcome-mascot.png',
-      width: 80, height: 80, alt: '', draggable: false }),
-  ));
-  // The welcome picker uses the native registry from inside the composer.
-  // The session-scoped hero slot shares its confirmed selection with the heading.
-  ctx.slots.inject('conversation.hero.agentPreset', () => ctx.slots.register(
-    { name: 'conversation.hero.agentPreset', locale: 'conversation', priority: -20 },
-    props => h(ui.WelcomeHeading, { ...props, key: props.sessionId }),
-  ));
-  ctx.slots.inject('conversation.input.left', () => ctx.slots.register(
-    { name: 'conversation.input.left', id: 'agentkit-studio-welcome-agent', order: -10 },
-    props => h(AgentContextSelector, { ...props, studioRemote: ctx.remote }),
-  ));
+  // Paired browsers use DSH's own picker and never query the desktop control plane.
+  if (!pairedMobileView) {
+    ctx.slots.inject('conversation.hero.brand.mark', () => ctx.slots.register(
+      { name: 'conversation.hero.brand.mark' },
+      () => h('img', { className: 'ak-welcome-mascot', src: '/agentkit/assets/agent-workbench/welcome-mascot.png',
+        width: 80, height: 80, alt: '', draggable: false }),
+    ));
+    // The welcome picker uses the native registry from inside the composer.
+    // The session-scoped hero slot shares its confirmed selection with the heading.
+    ctx.slots.inject('conversation.hero.agentPreset', () => ctx.slots.register(
+      { name: 'conversation.hero.agentPreset', locale: 'conversation', priority: -20 },
+      props => h(ui.WelcomeHeading, { ...props, key: props.sessionId }),
+    ));
+    ctx.slots.inject('conversation.input.left', () => ctx.slots.register(
+      { name: 'conversation.input.left', id: 'agentkit-studio-welcome-agent', order: -10 },
+      props => h(AgentContextSelector, { ...props, studioRemote: ctx.remote }),
+    ));
+  }
   ctx.slots.inject('conversation.input.permission.presentation', () => ctx.slots.register({
     name: 'conversation.input.permission.presentation', id: 'agentkit-cloud-permission',
     select: selectCloudPermissionPresentation,
   }, CloudPermissionPresentation));
-  ctx.inject(['conversation'], scope => scope.slots.inject('conversation.session.header.actions', () => scope.slots.register(
-    { name: 'conversation.session.header.actions', id: 'agentkit-studio-cloud-status', order: -10 },
-    props => h(CloudSessionStatus, { ...props, composerBlocks: scope.conversation.blocks }),
-  )));
-  const requestNativeSessionStop = sessionId => ctx.remote.session.cancel({ sessionId });
-  ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register(
-    { name: 'conversation.session.header.actions', id: 'agentkit-studio-native-children', order: -9 },
-    props => h(ui.NativeChildPanel, { ...props, requestSessionStop: requestNativeSessionStop }),
-  ));
+  // Both session actions load the desktop owner's Agent catalog on mount.
+  if (!pairedMobileView) {
+    ctx.inject(['conversation'], scope => scope.slots.inject('conversation.session.header.actions', () => scope.slots.register(
+      { name: 'conversation.session.header.actions', id: 'agentkit-studio-cloud-status', order: -10 },
+      props => h(CloudSessionStatus, { ...props, composerBlocks: scope.conversation.blocks }),
+    )));
+    const requestNativeSessionStop = sessionId => ctx.remote.session.cancel({ sessionId });
+    ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register(
+      { name: 'conversation.session.header.actions', id: 'agentkit-studio-native-children', order: -9 },
+      props => h(ui.NativeChildPanel, { ...props, requestSessionStop: requestNativeSessionStop }),
+    ));
+  }
 
   // Studio's primary surfaces use the DSH panel list. The schedule launcher
   // is owned by DSH, and workspace tools can be reached from Overview.
-  const navigateStudio = target => {
-    if (target === 'experts' || target === 'agents') {
-      const view = target === 'experts' ? 'catalog' : 'mine';
-      try { window.localStorage.setItem('agentkit-studio:agents-view', view); } catch {}
-      window.dispatchEvent(new CustomEvent('agentkit-studio:agent-view', { detail: view }));
-      target = 'agents';
+  // A direct jump can choose an initial tab. Subsequent sidebar visits always
+  // use that panel's own default. Keep this transient selection in this view.
+  let pendingEntry;
+  const navigateStudio = (target, kind) => {
+    if (target === 'experts') { target = 'agents'; kind = 'square'; }
+    if (target === 'agents') {
+      kind = ['teams', 'experts', 'square'].includes(kind) ? kind : 'mine';
+      window.dispatchEvent(new CustomEvent('agentkit-studio:agent-view', { detail: kind }));
     }
+    const discover = target === 'discover';
+    if (discover) target = 'resource-hub';
     const next = PANELS.find(item => item.page === target || item.id === target);
-    if (next) ctx.layout.selectPanel(next.id);
+    if (next) {
+      pendingEntry = { page: next.page, kind: discover ? undefined : kind, discover: discover ? kind || 'all' : undefined };
+      ctx.layout.selectPanel(next.id);
+    }
   };
-  installAgentShortcuts(ctx, { window, CustomEvent, actions, navigateStudio });
+  if (!pairedMobileView) installAgentShortcuts(ctx, { window, CustomEvent, actions, navigateStudio });
   // Agents are bound from the Studio Agents page. Admit the preset,
   // create its Session, select it before the first turn, then hand the
   // Session to DSH's own navigation service. This keeps the native
   // composer visible from the first frame and makes binding an explicit
   // action rather than a side effect of opening a custom chat page.
-  ctx.inject(['uiWorkspace', 'sessions', 'modelDirectories', 'workspaces'], navCtx => {
+  ctx.inject(['uiWorkspace', 'sessions', 'modelDirectories', 'workspaces', 'conversation'], navCtx => {
     const binding = createNativeSessionBinding({ navCtx, remote: ctx.remote, layout: ctx.layout, hostRemote, writeConversationAgent, actions, isActive: () => !app.closed() });
     const release = actions.registerBinding(binding.bindAgent);
     const releaseSession = actions.registerSessionOpener(sessionId => { if (app.closed()) return; navCtx.uiWorkspace.openSession(sessionId); ctx.layout.selectPanel(null); }, navCtx.sessions.list);
@@ -219,25 +251,29 @@ export function mountStudio(ctx, app) {
       return () => window.removeEventListener('agentkit-studio:open-authoring', openAuthoring);
     }, 'agentkit-studio:authoring-entry');
   });
-  const sidebarPanels = PANELS.filter(panel => !['operations', 'schedules'].includes(panel.page));
-  PANELS.forEach(panel => {
-    ctx.slots.inject('main', () => ctx.slots.register(
-      { name: 'main', key: panel.id },
-      () => h(StudioShell, { page: panel.page, onNavigate: navigateStudio, scheduleRemote }),
-    ));
-  });
-  sidebarPanels.forEach((panel, index) => {
-    ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
-      { name: 'sidebar.panellist', id: panel.id, order: 1 + index, label: panel.label },
-      props => h(StudioPanelIcon, { ...props, glyph: panel.glyph, panelId: panel.id }),
-    ));
-  });
-  // A reload lands back on the native conversation panel by default.
-  // Persist every panel selection (sidebar clicks included — they go
-  // through layout.selectPanel, not navigateStudio) via the panelInfo
-  // observable, and restore the last one after the panels register.
-  registerPanelNavigation(ctx, { window });
   const dshModel = createDshModelBridge(ctx);
+  if (!pairedMobileView) {
+    function StudioPanel({ panel }) {
+      const [entry] = React.useState(() => pendingEntry);
+      React.useEffect(() => { if (entry === pendingEntry) pendingEntry = undefined; }, [entry]);
+      return h(StudioShell, { page: panel.page, onNavigate: navigateStudio, scheduleRemote, dshModel,
+        initialEntry: entry?.page === panel.page ? entry : undefined });
+    }
+    const sidebarPanels = PANELS.filter(panel => !['operations', 'schedules'].includes(panel.page));
+    PANELS.forEach(panel => {
+      ctx.slots.inject('main', () => ctx.slots.register(
+        { name: 'main', key: panel.id },
+        () => h(StudioPanel, { key: panel.id, panel }),
+      ));
+    });
+    sidebarPanels.forEach((panel, index) => {
+      ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
+        { name: 'sidebar.panellist', id: panel.id, order: 1 + index, label: panel.label },
+        props => h(StudioPanelIcon, { ...props, glyph: panel.glyph, panelId: panel.id }),
+      ));
+    });
+    registerPanelNavigation(ctx, { window });
+  }
 
   // Import existing Studio models into a new DSH profile once. Subsequent
   // edits, including removing the last provider, belong to native settings.
@@ -281,14 +317,16 @@ export function mountStudio(ctx, app) {
     })();
     return modelSyncInFlight;
   };
-  void syncModelFromStudioHost();
-  ctx.on('connection/reset', () => { void syncModelFromStudioHost(); });
-  ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section', id: 'agentkit-cloud-credentials', order: 190, label: '云端凭证',
-  }, () => h(ModelSettingsSection, { mode: 'cloud' })));
-  ctx.effect(() => installKsxcVisibility({
-    ctx, hostRemote, window, CustomEvent, render: () => h(KsxcSettings),
-  }), 'agentkit-studio: KSXC gateway visibility');
+  if (!pairedMobileView) {
+    void syncModelFromStudioHost();
+    ctx.on('connection/reset', () => { void syncModelFromStudioHost(); });
+    ctx.slots.inject('settings.section', () => ctx.slots.register({
+      name: 'settings.section', id: 'agentkit-cloud-credentials', order: 190, label: '云端凭证',
+    }, () => h(ModelSettingsSection, { mode: 'cloud' })));
+    ctx.effect(() => installKsxcVisibility({
+      ctx, hostRemote, window, CustomEvent, render: () => h(KsxcSettings),
+    }), 'agentkit-studio: KSXC gateway visibility');
+  }
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section', id: 'agentkit-studio', order: 200, label: PRODUCT_BRAND.name,
   }, StudioSettingsSection));

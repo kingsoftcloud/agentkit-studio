@@ -81,6 +81,38 @@ test('workspace returns to the same Agent and delivers only the confirmed edit i
   assert.equal(workbench().refreshKey, 2);
 });
 
+test('the Agent workspace returns to the same workbench after opening its cloud session', async () => {
+  const ui = harness(async () => result([cloudOnly]), {}, 'AgentWorkspace');
+  await ui.settle();
+  ui.nodes().find(node => typeof node.props.onOpen === 'function').props.onOpen(cloud);
+  await ui.settle();
+
+  const target = { id: cloud.metadata.id, name: cloud.metadata.name };
+  ui.nodes().find(node => node.props.onOpenCloudSession).props.onOpenCloudSession(target);
+  await ui.settle();
+  const session = ui.nodes().find(node => node.props.agent === target);
+  assert.equal(ui.nodes()[0].props['data-agent-workspace-view'], 'cloud-session');
+  session.props.onBack();
+  await ui.settle();
+  assert.equal(ui.nodes()[0].props['data-agent-workspace-view'], 'detail');
+  assert.equal(ui.nodes().find(node => node.props.onOpenCloudSession).props.initialAgent, cloud);
+});
+
+test('the directory opens only the configured native DEV session from the toolbar', async () => {
+  const target = { id: cloud.metadata.id, sessionId: 'session-dev' };
+  const opened = [];
+  const show = async value => {
+    const ui = harness(async () => result([]), { onOpenNativeDsh: item => opened.push(item) }, 'AgentsPage',
+      { remote: { nativeDshTarget: async () => ({ target: value }) } });
+    await ui.settle();
+    return ui.button('打开 DEV 原生 DSH 会话');
+  };
+  assert.equal(await show(null), undefined);
+  assert.equal(await show({ id: target.id }), undefined);
+  (await show(target)).props.onClick();
+  assert.deepEqual(opened, [target]);
+});
+
 test('the Agent directory opens the representative row and keeps its identity text-only', async () => {
   const opened = [];
   const ui = harness(async () => result([linked, cloudOnly]), { onOpen: item => opened.push(item) });
@@ -152,6 +184,17 @@ test('unified listing applies search and scope in the Host before paging; emptin
   assert.deepEqual(ui.requests.at(-1).input, listRequest({ sort: 'updated-asc' }));
 });
 
+test('an unavailable cloud list still lets users clear an empty local search', async () => {
+  const ui = harness(async ({ query }) => ({ ...result(query ? [] : [linked]), warnings: ['云端暂不可读'] }));
+  await ui.settle();
+  ui.label('搜索 Agent').props.onChange({ target: { value: '无结果' } });
+  await ui.settle();
+  assert.ok(ui.nodes().some(node => node.props.role === 'status' && node.children.includes('云端暂不可读')));
+  ui.button('清除搜索和筛选').props.onClick();
+  await ui.settle();
+  assert.equal(ui.requests.at(-1).input.query, '');
+});
+
 test('refresh failure keeps the last rows while marking cloud state unknown', async () => {
   let failed = false;
   const ui = harness(async () => {
@@ -200,6 +243,26 @@ test('first load retains column headings and differentiates request failure from
   await ui.settle();
   assert.ok(ui.nodes().some(node => node.props.title === 'Agent 列表读取失败'));
   assert.equal(ui.nodes().some(node => node.props.title === '还没有 Agent'), false);
+});
+
+test('a READY receipt does not stop following a cloud update or allow publishing an unchanged draft', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let status = 'UPDATING';
+  const receipt = { ...linked.deployments[0], deploymentType: 'ManagedRuntime', platformVersionId: 'v2' };
+  const ui = harness(async () => result([{ ...linked, cloudStatus: 'linked', deployments: [receipt], cloudAgent: {
+    ...cloud, managedRuntime: true, metadata: { ...cloud.metadata, status }, deployment: { observedVersionId: 'v2' },
+  } }]), { onPublish() {} }, 'AgentsPage', { remote: { refreshDeployment: () => assert.fail('no pending receipt') } });
+  await ui.settle();
+  assert.equal(ui.button('发布云端').props.disabled, true);
+  status = 'RUNNING';
+  t.mock.timers.tick(5000);
+  await ui.settle();
+  assert.equal(ui.requests.length, 2);
+  assert.ok(ui.nodes().some(node => node.children.includes('已发布')));
+  assert.equal(ui.button('发布云端').props.disabled, true);
+  t.mock.timers.tick(10000);
+  await ui.settle();
+  assert.equal(ui.requests.length, 2);
 });
 
 test('row actions operate on the selected draft and never invoke a mutation on an unrelated cloud row', async () => {

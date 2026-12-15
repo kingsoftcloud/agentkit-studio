@@ -96,3 +96,27 @@ test('WPS authorization offers one browser action, polls, and can be cancelled',
   assert.ok(!link());
   assert.ok(button('用 WPS 登录'));
 });
+
+test('terminal program and account are independent and a newer release can be installed in Studio', async () => {
+  let upgraded, connected = false;
+  const host = {
+    ksxcStatus: async () => ({ supported: true, release: { active: upgraded || '1.8.0', enabled: true, ready: true,
+      terminalVersion: '1.8.0', versions: ['1.10.1', '1.8.0'] },
+    connection: connected ? { connected: true, account: 'CLI user', source: 'terminal' } : { connected: false, terminalAvailable: true } }),
+    ksxcUseTerminal: async () => { connected = true; },
+    ksxcInstallStart: async selected => { upgraded = selected; return { requestId: 'upgrade' }; },
+    ksxcInstallStatus: async () => ({ status: 'succeeded' }),
+  };
+  const view = ksxcHarness({ host });
+  const button = label => view.nodes().find(node => node.type === 'button' && node.children.includes(label));
+  await view.settle();
+  assert.match(view.text(), /当前 1.8.0 · 来自终端/);
+  await button('使用终端账号').props.onClick();
+  await view.settle();
+  assert.match(view.text(), /CLI user · 来自终端/);
+  await button('升级').props.onClick();
+  await view.settle();
+  assert.equal(upgraded, '1.10.1');
+  assert.match(view.text(), /当前 1.10.1 · 已启用/);
+  assert.match(view.text(), /CLI user · 来自终端/);
+});

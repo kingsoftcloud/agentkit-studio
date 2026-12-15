@@ -1,10 +1,11 @@
 import { createDeploymentPermissionCheck, deploymentGatewayError, deploymentPermissionMessages } from './deployment-permission.mjs';
-import { buildCloudHeaders, resolveTrafficSource } from './cloud-headers.mjs';
+import { buildCloudHeaders, resolveTrafficSource, STUDIO_SOURCE_HEADERS } from './cloud-headers.mjs';
 import { hostFetch } from './http-fetch.mjs';
 /** Node client for the existing AgentEngine public Action API. */
 import { randomUUID, createHash } from 'node:crypto';
 import aws4 from 'aws4';
 import { createCloudIdentityResolver } from './cloud-identity.mjs';
+import { cloudMcpCredential, createCloudResourceManager, managementActions } from './cloud-resource-management.mjs';
 import { createCloudEndpointPolicy } from './cloud-endpoints.mjs';
 import { ksxcChatFailure, KSXC_ORIGIN_CHANGE_FAILURE } from './ksxc-auth-env.mjs';
 import { STUDIO_MANAGED_RUNTIME_TYPES } from './runtime-types.mjs';
@@ -29,7 +30,7 @@ const SERVER_ACTIONS = new Set([
   'ListStudioTemplates', 'GetStudioTemplate', 'GetStudioTemplateDownload', 'GetStudioTemplateCatalogCapabilities',
   'ListAgents', 'GetAgent', 'UpdateAgent', 'ListVersions', 'ListAgentActivations', 'GetAgentDelivery', 'GetAgentVersionDiff',
   'CreateSession', 'ListKnowledgeBases', 'ListMemoryInstances', 'ListMCPs',
-  'GetMCP', 'CreateMCP', 'UpdateMCP', 'DeleteMCP', 'RetrieveKnowledge',
+  'GetMCP', 'DeleteMCP', 'RetrieveKnowledge',
   'QueryMemorySdk', 'CreateMemorySdk', 'ListMemories', 'UpdateMemory', 'DeleteMemory',
   'ListSkillWorkspaces', 'ListAgentModels', 'GetAgentUiBootstrap', 'ListSessions', 'GetSession',
   'ListSessionMessages', 'ListSessionEvents', 'ListAgentSchedules', 'GetAgentSchedule',
@@ -117,6 +118,10 @@ function normalizeAgent(item = {}) {
     && typeof state.ObservedVersionId === 'string' ? state.ObservedVersionId : null;
   const systemPrompt = item.SystemPrompt ?? item.systemPrompt ?? deployment.SystemPrompt ?? deployment.systemPrompt;
   const spec = { runtime: { type: runtimeType }, bindings: { plugins } };
+  const model = item.ModelConfig?.Model ?? deployment.ModelConfig?.Model;
+  if (typeof model === 'string' && model.trim() && model.length <= 256) spec.model = model.trim();
+  const memoryEnabled = item.MemoryConfig?.Enabled ?? deployment.MemoryConfig?.Enabled;
+  if (typeof memoryEnabled === 'boolean') spec.memory = { enabled: memoryEnabled };
   if (typeof systemPrompt === 'string') spec.instructions = { system: systemPrompt };
   spec.description = metadata.description;
   return {
@@ -181,7 +186,11 @@ export function buildCloudAgentUpdate(agentId, { spec = {}, name = '', descripti
 }
 
 /** The general Studio client intentionally excludes deployment mutations. */
-export function createAgentEngineClient(options) { return createClient(options, SERVER_ACTIONS); }
+export function createAgentEngineClient(options) {
+  const client = createClient(options, SERVER_ACTIONS);
+  const management = createClient(options, managementActions);
+  return { ...client, manageCloudResource: createCloudResourceManager(options, management) };
+}
 
 /** A trusted Host SDK endpoint is distinct from the generic Studio server URL.
  * It grants only the resource SDK actions, never deployment or agent control. */
@@ -253,6 +262,22 @@ export function createAgentEngineDeploymentClient(options) {
       };
     },
   };
+}
+
+// JSON actions need the deadline through body consumption, but must release
+// the timer when a response or a cancelled Host scope ends the request early.
+function actionDeadline(timeoutMs, signal) {
+  const controller = new AbortController();
+  const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  const timer = setTimeout(() => controller.abort(new DOMException('The operation timed out', 'TimeoutError')), timeoutMs);
+  timer.unref?.();
+  const dispose = () => {
+    clearTimeout(timer);
+    combined.removeEventListener('abort', dispose);
+  };
+  if (combined.aborted) dispose();
+  else combined.addEventListener('abort', dispose, { once: true });
+  return { signal: combined, dispose };
 }
 
 /** AK/SK stay in Node; redirects and implicit mutation retries are disabled. */
@@ -380,7 +405,8 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         values.cloudAccessKey, values.cloudSecretKey, values.cloudSessionToken, values.cloudAccountId,
         values.cloudRegion, values.cloudCustomSource])).digest('hex')
       : null;
-    const readDeadline = routeKey ? AbortSignal.timeout(timeoutMs) : null;
+    // Managed workbench reads share one deadline across public/inner fallback.
+    const readDeadline = routeKey ? actionDeadline(timeoutMs, signal) : null;
     const requestAgainst = async (requestBase, allowInnerFallback = true) => {
       const kop = endpoints.isKop(requestBase) || Boolean(resourceOrigin && requestBase.origin === resourceOrigin.origin);
       // `pre-online` is a logical environment, not a signing region: KOP and
@@ -393,14 +419,20 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       // JSON body when IsPostJson is enabled. Keep these fields on the signed
       // request as well; resource Actions such as QueryMemorySdk otherwise
       // respond with a misleading 404 even though the Action route exists.
-      const requestPayload = kop ? {
-        ...payload, Service: 'aicp', Action: name, Version: apiVersion,
-        SdkVersion: 'agentkit-studio', Region: controlRegion, Accesskey: values.cloudAccessKey,
-      } : payload;
+      // SubmitInteraction's strict Server schema accepts the outer Action
+      // with InteractionAction, while the other KOP fields stay in the signed
+      // request metadata.
+      let requestPayload = payload;
+      if (kop) {
+        requestPayload = name === 'SubmitInteraction' ? { ...payload, Action: name } : {
+          ...payload, Service: 'aicp', Action: name, Version: apiVersion,
+          SdkVersion: 'agentkit-studio', Region: controlRegion, Accesskey: values.cloudAccessKey,
+        };
+      }
       const body = JSON.stringify(requestPayload);
       const headers = buildCloudHeaders({ 'Content-Type': 'application/json', Accept: 'application/json',
         'X-Ksc-Request-Id': requestId, 'X-Ksc-Region': controlRegion,
-        'X-Ksc-Source': 'agentkit-studio' }, resourceTrafficSource);
+        ...STUDIO_SOURCE_HEADERS }, resourceTrafficSource);
       if (values.cloudAccountId) headers['X-Ksc-Account-Id'] = values.cloudAccountId;
       const url = new URL(kop ? `/?Action=${name}&Version=${apiVersion}` : `/agentengine/api/v1/${name}`, requestBase);
       if (kop) {
@@ -435,24 +467,23 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         // loopback origins; remote custom origins still require their own
         // explicit service token.
         if (loopback && sessionToken) headers['X-AgentKit-Session'] = sessionToken;
-        else if (!loopback) throw new AgentEngineError('SERVER_CREDENTIALS_MISSING', '自定义 Server 需要专属服务凭证');
+        else if (!loopback && !values.cloudServiceToken) throw new AgentEngineError('SERVER_CREDENTIALS_MISSING', '自定义 Server 需要专属服务凭证');
       }
-      let response;
+      const deadline = readDeadline ?? actionDeadline(timeoutMs, signal);
+      let response, envelope;
+      let responseText = '';
       try {
-        const deadline = readDeadline ?? AbortSignal.timeout(timeoutMs);
-        response = await fetchImpl(url, { method: 'POST', headers, body, redirect: 'error',
-          signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
+        response = await fetchImpl(url, { method: 'POST', headers, body, redirect: 'error', signal: deadline.signal });
+        responseText = await response.text();
       } catch {
         if (permissionCheck && !signal?.aborted) throw new AgentEngineError('DEPLOYMENT_PERMISSION_UNVERIFIED', deploymentPermissionMessages.DEPLOYMENT_PERMISSION_UNVERIFIED, { action: name, requestId });
         throw new AgentEngineError(signal?.aborted ? 'REQUEST_CANCELLED' : 'SERVER_UNAVAILABLE',
           signal?.aborted ? '请求已取消' : 'Server 请求未完成，请检查连接；写请求不会自动重试', { action: name, requestId });
+      } finally {
+        if (!readDeadline) deadline.dispose();
       }
-      let envelope;
-      let responseText = '';
-      try {
-        responseText = await response.text();
-        envelope = responseText ? JSON.parse(responseText) : null;
-      } catch { envelope = null; }
+      try { envelope = responseText ? JSON.parse(responseText) : null; }
+      catch { envelope = null; }
       // KOP emits XML for the same inner-account transport denial on both
       // regular Actions and streaming Actions. Keep the fallback symmetric so
       // a fresh cloud Session can be admitted before its first RunAgent.
@@ -488,6 +519,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       }
       if (!envelope) throw new AgentEngineError('SERVER_INVALID_RESPONSE', 'Server 未返回有效 JSON', { status: response.status, action: name, requestId: responseRequestId });
       const nativeResource = ['RetrieveKnowledge', 'QueryMemorySdk', 'CreateMemorySdk', 'ListMemories', 'UpdateMemory', 'DeleteMemory'].includes(name)
+        || (allowedActions === managementActions && apiVersion === '2025-11-14')
         || (preserveEnvelope && name === 'ListSessions');
       const codeValid = envelope?.Code == null ? nativeResource : [0, 200].includes(Number(envelope.Code));
       if (!response.ok || !envelope || !codeValid || envelope.Error || envelope.ResponseMetadata?.Error) {
@@ -519,22 +551,27 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         throw new AgentEngineError(status === 429 ? 'SERVER_RATE_LIMITED' : 'SERVER_ACTION_FAILED',
           `${name} 请求失败（${status}）`, { status, requestId: responseRequestId, action: name });
       }
+      const cloudMcp = kop && name === 'GetMCP' && envelope.Data?.mcp_id === payload.Id && envelope.Data?.enable_auth === true;
       return { data: preserveEnvelope ? envelope : nativeResource ? (envelope.Data ?? envelope) : envelope.Data,
-        requestId: responseRequestId };
+        requestId: responseRequestId, ...(cloudMcp && { studioCredentialRef: cloudMcpCredential(values, serverUrl, payload.Id) }) };
     };
-    // List and detail can reuse the route of a successful signed workbench read.
-    const learnedRoute = managedReadRoute;
-    if (routeKey && learnedRoute?.key === routeKey && learnedRoute.expiresAt > Date.now()) {
-      try {
-        return await requestAgainst(endpoints.innerKop, false);
-      } catch (error) {
-        if (signal?.aborted || (error?.code !== 'SERVER_UNAVAILABLE' && error?.status !== 403)) throw error;
-        if (managedReadRoute === learnedRoute) managedReadRoute = undefined;
-        if (readDeadline?.aborted) throw error;
-        return requestAgainst(base, false);
+    try {
+      // List and detail can reuse the route of a successful signed workbench read.
+      const learnedRoute = managedReadRoute;
+      if (routeKey && learnedRoute?.key === routeKey && learnedRoute.expiresAt > Date.now()) {
+        try {
+          return await requestAgainst(endpoints.innerKop, false);
+        } catch (error) {
+          if (signal?.aborted || (error?.code !== 'SERVER_UNAVAILABLE' && error?.status !== 403)) throw error;
+          if (managedReadRoute === learnedRoute) managedReadRoute = undefined;
+          if (readDeadline?.signal.aborted) throw error;
+          return await requestAgainst(base, false);
+        }
       }
+      return await requestAgainst(base, !resourceOrigin);
+    } finally {
+      readDeadline?.dispose();
     }
-    return requestAgainst(base, !resourceOrigin);
   }
 
   /**
@@ -543,9 +580,11 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
    * and signing remain explicit. The returned payload is still normalized to
    * the same `{ data, requestId }` envelope used by `action()`.
    */
-  async function skillAction(name, params = {}, { signal, apiVersion = API_VERSION } = {}) {
-    if (!SKILL_SERVICE_ACTIONS.has(name)) throw new AgentEngineError('ACTION_NOT_ALLOWED', `Studio 当前不开放 ${name}`);
-    const { values } = await configuration.resolve();
+  async function skillAction(name, params = {}, { signal, apiVersion = API_VERSION } = {}, fixedConfiguration) {
+    if (!SKILL_SERVICE_ACTIONS.has(name) && !(allowedActions === managementActions && name === 'GetSkillSpace')) {
+      throw new AgentEngineError('ACTION_NOT_ALLOWED', `Studio 当前不开放 ${name}`);
+    }
+    const { values } = fixedConfiguration ?? await configuration.resolve();
     const endpoints = resolveEndpointPolicy();
     const base = resolveBase(values);
     if (!endpoints.isKop(base)) throw new AgentEngineError('SKILL_SERVICE_UNAVAILABLE', 'Skill Service 需要 AICP 云端凭证');
@@ -563,7 +602,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         'X-Action': name,
         'X-Version': apiVersion,
         'X-Ksc-Region': controlRegion,
-        'X-Ksc-Source': 'agentkit-studio',
+        ...STUDIO_SOURCE_HEADERS,
       };
       if (values.cloudAccountId) headers['X-Ksc-Account-Id'] = values.cloudAccountId;
       if (values.cloudRegion?.toLowerCase() === 'pre-online') headers['X-KSC-CUSTOM-SOURCE'] = values.cloudCustomSource || 'pre';
@@ -612,7 +651,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     const kop = endpoints.isKop(requestBase);
     const controlRegion = values.cloudRegion?.toLowerCase() === 'pre-online' ? 'cn-beijing-6' : (values.cloudRegion || 'cn-beijing-6');
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId)) throw new AgentEngineError('INVALID_REQUEST_ID', '请求 ID 必须是 UUID');
-    const headers = { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'X-Ksc-Request-Id': requestId, 'X-Ksc-Region': controlRegion, 'X-Ksc-Source': 'agentkit-studio' };
+    const headers = { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'X-Ksc-Request-Id': requestId, 'X-Ksc-Region': controlRegion, ...STUDIO_SOURCE_HEADERS };
     if (values.cloudAccountId) headers['X-Ksc-Account-Id'] = values.cloudAccountId;
     const url = new URL(kop ? `/?Action=${name}&Version=${API_VERSION}` : `/agentengine/api/v1/${name}`, requestBase);
     if (kop) {
@@ -625,7 +664,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     } else {
       if (values.cloudServiceToken) headers.Authorization = `Bearer ${values.cloudServiceToken}`;
       if (loopback && sessionToken) headers['X-AgentKit-Session'] = sessionToken;
-      else if (!loopback) throw new AgentEngineError('SERVER_CREDENTIALS_MISSING', '自定义 Server 需要专属服务凭证');
+      else if (!loopback && !values.cloudServiceToken) throw new AgentEngineError('SERVER_CREDENTIALS_MISSING', '自定义 Server 需要专属服务凭证');
     }
     let response;
     try {
@@ -659,6 +698,17 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         const failure = ksxcChatFailure(envelope?.ReasonCode, envelope?.Error?.Code, envelope?.ResponseMetadata?.Error?.Code,
           envelope?.Message, envelope?.detail);
         if (failure) throw new AgentEngineError(failure.code, failure.message, { status: failure.status, requestId, action: name });
+      }
+      if (name === 'RunAgent' && (response.status === 409 || (response.ok && Number(envelope?.Code) === 409))) {
+        // A conflict can mean the previous turn was admitted. Never replay it
+        // automatically or expose the untrusted response body in the chat.
+        const reason = String(envelope?.ReasonCode || envelope?.Error?.Code || '');
+        const message = envelope?.Data?.Status === 'FREEZE' ? '云端 Agent 已冻结，请先在云端恢复运行。'
+          : upstreamMessage.includes('target dsh agent version is not ready') ? '云端版本尚未就绪，请等待版本生效后重试。'
+          : reason === 'INVOCATION_SESSION_MISMATCH' ? '当前轮次与云端会话不匹配，请重新打开会话并核对记录。'
+          : upstreamMessage.includes('approval interaction is no longer pending') ? '审批已结束，请刷新会话查看最新结果。'
+          : '云端暂未接受本轮请求，请先刷新会话核对执行结果，避免重复提交。';
+        throw new AgentEngineError('SERVER_ACTION_FAILED', message, { status: 409, requestId, action: name });
       }
       if (response.ok && response.body && !contentType.includes('text/event-stream')) {
         const code = Number(envelope?.Code);
@@ -738,7 +788,9 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
     const raw = result.data || {};
     const candidates = raw.Items || raw.items || raw.Records || raw.records || raw[name.replace(/^List/, '')] || [];
     if (!Array.isArray(candidates)) throw new AgentEngineError('SERVER_INVALID_RESPONSE', `${name} 返回格式不兼容`);
-    return { items: candidates.map(item => ({
+    // MCP list and create share a response model. Only creation may expose
+    // a service key. Never forward that field into the renderer's directory.
+    return { items: candidates.map(({ api_key, apiKey, ApiKey, APIKey, ...item }) => ({
       ...item,
       id: item.Id || item.id || item.mcp_id || item.ResourceId || item.resourceId || item.InstanceId || item.instanceId,
       resourceId: item.Id || item.id || item.mcp_id || item.ResourceId || item.resourceId || item.InstanceId || item.instanceId,
@@ -746,7 +798,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       region: item.Region || item.region,
       status: item.Status || item.status,
       disabled: Boolean(item.Disabled ?? item.disabled),
-    })), total: raw.Total ?? raw.total ?? candidates.length, requestId: result.requestId, source: 'agentengine-server' };
+    })), total: raw.Total ?? raw.TotalCount ?? raw.total ?? candidates.length, requestId: result.requestId, source: 'agentengine-server' };
   }
 
   /**

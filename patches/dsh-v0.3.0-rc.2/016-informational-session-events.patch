@@ -1,0 +1,133 @@
+diff --git a/packages/core/session-store/src/index.ts b/packages/core/session-store/src/index.ts
+index 09f442a00e2184d821d7065404509ec850a30bab..8846f39a0a0c2a553b797502d81cab3c4b25af6f 100644
+--- a/packages/core/session-store/src/index.ts
++++ b/packages/core/session-store/src/index.ts
+@@ -13,6 +13,7 @@ import type { Scoped } from '@deepseek-ai/dsh-scope'
+ import { HarnessError } from '@deepseek-ai/dsh-error'
+ import type { Message, ToolHistory } from '@deepseek-ai/dsh-llm'
+ import {
++  isSurfaceEligibleType,
+   needsInheritedSeedMarker,
+   SessionLogOffset,
+   SessionSeq,
+@@ -179,14 +180,19 @@ export function pluginRecordOf(event: SessionEvent): PluginRecord | undefined {
+ function snapshotAppend(
+   type: SessionEventType,
+   data: SessionEventMap[SessionEventType] | undefined,
+-  opts: SurfaceIntent | undefined,
++  opts: (Partial<SurfaceIntent> & { ignorable?: true }) | undefined,
+   subject: string,
+ ) {
+   const surfaceOp = opts?.surfaceOp
+   const sourceEventSeqs = opts?.sourceEventSeqs
++  const ignorable: unknown = opts?.ignorable
++  if (ignorable !== undefined && (ignorable !== true || isSurfaceEligibleType(type))) {
++    throw new Error('ignorable must be true and is allowed only for non-surface informational events')
++  }
+   const dataSnapshot = snapshotJsonValue(data)
+   if (dataSnapshot === undefined) throw new Error(`${subject} carries non-JSON-serializable data`)
+   const surface = snapshotJsonValue({
++    ...ignorable === undefined ? {} : { ignorable },
+     ...sourceEventSeqs === undefined ? {} : { sourceEventSeqs },
+     ...surfaceOp === undefined ? {} : { surfaceOp },
+   })
+@@ -362,12 +368,12 @@ export class Session implements SessionInterface {
+   append<T extends SessionEventType>(
+     type: T,
+     data: SessionEventMap[T],
+-    ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : []
++    ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : [opts?: { ignorable: true }]
+   ): SessionEvent<T>
+   append(
+     type: SessionEventType | readonly SessionEventInput[],
+     data?: SessionEventMap[SessionEventType],
+-    ...opts: [opts?: SurfaceIntent]
++    ...opts: [opts?: Partial<SurfaceIntent> & { ignorable?: true }]
+   ): SessionEvent | readonly SessionEvent[] {
+     if (typeof type !== 'string') return this.#appendEvents(type)
+     this.publicationEntry()
+diff --git a/packages/core/session-store/tests/session.spec.ts b/packages/core/session-store/tests/session.spec.ts
+index 98af642850c6bcfa8b28b3905d5526cd58aa2e23..f945e0ff355fb821c5fc6eec546ee5183d7c256f 100644
+--- a/packages/core/session-store/tests/session.spec.ts
++++ b/packages/core/session-store/tests/session.spec.ts
+@@ -31,6 +31,18 @@ declare module '@deepseek-ai/dsh-llm' {
+ }
+ 
+ describe('Session', () => {
++  it('persists explicit informational markers without changing model history', async () => {
++    const ctx = await memoryContext()
++    const session = await fixtureSession(ctx, brandString<SessionId>('informational'))
++    const required = session.append('turn/start', { turn: 1 })
++    expect(required.ignorable).toBeUndefined()
++    const event = session.append('assistant/attempt', { turn: 1, step: 1, stream: [] }, { ignorable: true })
++    expect(event.ignorable).toBe(true)
++    expect((await fixtureSession(ctx, brandString<SessionId>('restored-info'), [required, event])).deriveMessages()).toEqual([])
++    expect(() => session.append('turn/start', { turn: 1 }, { ignorable: false } as never)).toThrow(/ignorable must be true/)
++    expect(() => session.append('user/message', createUserMessage({ content: [], source: { kind: 'user' } }), { surfaceOp: 'append', ignorable: true } as never)).toThrow(/non-surface/)
++  })
++
+   it('exposes one stable readonly surface view', async () => {
+     const ctx = await memoryContext()
+     const session = (await fixtureSession(ctx, brandString<SessionId>('surface-view')))
+diff --git a/packages/core/session/README.i18n.yaml b/packages/core/session/README.i18n.yaml
+index f72434e02d41a9c3e4e956854f0f0a7fc8563c77..390caf862005ea4342409a596fc0392fcf35f781 100644
+--- a/packages/core/session/README.i18n.yaml
++++ b/packages/core/session/README.i18n.yaml
+@@ -24,8 +24,8 @@
+   en: 087df82cff770204
+   zh: 1a0ddf030c65c5f3
+ /deepseek-ai-dsh-session/use-this-package/event-types-and-the-log-format:
+-  en: e1ea4382b9deed9f
+-  zh: 01d488a4041b7278
++  en: ecc461bbbaf1ad2e
++  zh: 091485033f078c21
+ /deepseek-ai-dsh-session/use-this-package/identify-sessions-and-log-positions:
+   en: 8449b507296cbb1a
+   zh: f72735c2158f50a7
+diff --git a/packages/core/session/README.md b/packages/core/session/README.md
+index c8dc08fa41f04aa5b6c2b1550c4d5e5c48bf7f91..8abfaa9e1654198a4c635bfb5d92fc1b07fce92e 100644
+--- a/packages/core/session/README.md
++++ b/packages/core/session/README.md
+@@ -79,6 +79,8 @@ export function transcriptEvents(events: readonly SessionEvent[]): SessionEvent[
+ 
+ Surface events (`system/message`, `developer/message`, `user/message`, `assistant/message`, `tool/result`) require `surfaceOp` in both typed events and append input. A replacement uses exactly `{ op: 'replace', startSeq, endSeq }`, with inclusive `SessionSeq` endpoints in current surface order. An Assistant message embeds its exact compact provider stream and forbids `sourceEventSeqs`. Known log-only events forbid both metadata fields and never produce a message.
+ 
++Informational non-surface events may pass `{ ignorable: true }` to `session.append`. Use it only when omission cannot change model history or execution recovery. The marker survives persistence, allowing a reader without the producing plugin to retain the event without interpreting it; it is rejected for message-producing events.
++
+ `developer/message` stores tool-addition names and a `headerSeq` reference to an earlier `request/header`. The reference is required exactly when additions are present, and each name must identify exactly one complete schema in that header. Removals name the tool without a header reference. Historical headers remain available across restart, fork, and surface replacement; the current registry and latest header do not select an earlier addition's definition. `sourceEventSeqs` continues to describe derivation and replaced nodes.
+ 
+ `system/message` stores model-visible system text, including source-attributed admissions and the instructions rebuilt on the next model attempt after compaction. Optional source metadata identifies canonical section text separately from source-associated notices; adapters format the recorded blocks for provider requests. The [system-prompt package](../system-prompt/README.md) owns per-Session comparison and prompt assembly. Empty-content system nodes project to no message. The surface fold protects a `system/message` at node 0 from replacements except a system event replacing exactly that node; later system nodes may be shadowed by compaction.
+diff --git a/packages/core/session/README.zh.md b/packages/core/session/README.zh.md
+index a63a92c9d31eeaaf10532094faf866f700c01f35..119f8c7b1352d09200e016b75258ca78f7a629bb 100644
+--- a/packages/core/session/README.zh.md
++++ b/packages/core/session/README.zh.md
+@@ -79,6 +79,8 @@ export function transcriptEvents(events: readonly SessionEvent[]): SessionEvent[
+ 
+ surface 事件（`system/message`、`developer/message`、`user/message`、`assistant/message`、`tool/result`）在类型化事件与追加输入中都必须带有 `surfaceOp`。替换操作仅接受 `{ op: 'replace', startSeq, endSeq }`，端点为包含边界的 `SessionSeq`，按当前 surface 顺序解释。assistant 消息会嵌入精确、紧凑的提供方流，并禁止 `sourceEventSeqs`。已知仅日志事件禁止这两个元数据字段，且从不产生消息。
+ 
++仅作信息展示的非 surface 事件可向 `session.append` 传入 `{ ignorable: true }`。只有省略该事件不影响模型历史或执行恢复时才能使用。标记随事件持久化，允许未安装生产插件的读取方保留事件而不解释它；产生消息的事件不能使用该标记。
++
+ `developer/message` 存储工具添加名称，以及指向更早 `request/header` 的 `headerSeq` 引用。仅在存在添加块时必须携带该引用，每个名称必须在所引用的请求头中恰好对应一个完整模式。移除块仅记录工具名称，不携带请求头引用。重启、fork 和 surface 替换保留历史请求头；较早添加的定义不由当前注册表或最新请求头决定。`sourceEventSeqs` 继续描述派生来源及被替换节点。
+ 
+ `system/message` 存储模型可见系统文本，包括带来源归属的准入，以及压缩后下一次模型尝试时重建的指令。可选来源元数据将规范段文本与来源关联通知区分开来；适配器将记录的内容块格式化为提供方请求。[system-prompt 包](../system-prompt/README.zh.md) 负责每个 Session 的比较与提示词组装。空内容系统节点不投影为消息。surface 折叠保护第 0 号节点的 `system/message` 不被替换，除非系统事件恰好替换该节点；后续系统节点可被压缩遮蔽。
+diff --git a/packages/core/session/src/session.ts b/packages/core/session/src/session.ts
+index 074a5eb68bec3b9861a4e9f5478b88ba0c370ad7..66c74a2325d77cab7f03cbfcfcf5610eb408aefa 100644
+--- a/packages/core/session/src/session.ts
++++ b/packages/core/session/src/session.ts
+@@ -152,6 +152,7 @@ export interface Session {
+    *   rejected by the compiler for non-surface types like `turn/start` or
+    *   `assistant/attempt`. Assistant messages embed their exact provider
+    *   stream and cannot cite top-level source events.
++   *   Only log-only events whose omission does not affect history or recovery may set ignorable: true.
+    * @returns the logged event — its assigned `seq`/`time` plus the SNAPSHOT of
+    *   `data` that entered the log, so reading `event.data` back sees the logged
+    *   value, never the caller's still-mutable input.
+@@ -175,7 +176,7 @@ export interface Session {
+   append<T extends SessionEventType>(
+     type: T,
+     data: SessionEventMap[T],
+-    ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : []
++    ...opts: T extends SurfaceEventType ? [opts: SurfaceIntent<T>] : [opts?: { ignorable: true }]
+   ): SessionEvent<T>
+ 
+   /**

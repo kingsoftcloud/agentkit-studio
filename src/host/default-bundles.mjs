@@ -1,28 +1,15 @@
-/** Bundles Studio switches on for every profile.
- *
- * DSH ships two kinds of optional bundle: `OPTIONAL_BUNDLES` (installed with
- * the product, switched off until a person enables them) and `ON_DEMAND_BUNDLES`
- * (installed through the ordinary bundle installer). Studio wants both of the
- * bundles below on by default, so the first Host start of a DSH version enables
- * the shipped one and installs the on-demand one.
- *
- * Applying once per DSH version is what keeps this from fighting the user: a
- * person who switches a default bundle off keeps it off until the next product
- * upgrade, and the marker file records what was applied. A failure that could
- * succeed later (network, pnpm) leaves no marker, so the next start retries; a
- * bundle the installation does not carry is recorded and not retried.
+/** Desktop seeds these bundles before boot. Standalone Studio profiles
+ * apply the same optional bundles through their Host's plugin manager.
+ * A failed change can be retried until the profile records this DSH version.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import product from '../product.json' with { type: 'json' };
 import { dshModelRoute } from '../model-route.mjs';
 
-/** Bundles Studio enables on the first run of a given DSH version. */
-export const DEFAULT_ENABLED_BUNDLES = Object.freeze([
-  // The official plugin index: the market and the Discover tab both come from it.
-  '@deepseek-ai/dsh-experimental-plugin-market-bundle',
-  // Computer Use (CUA): background clicks, typing and scrolling. macOS today.
-  '@deepseek-ai/dsh-cua-bundle',
-]);
+export const DEFAULT_ENABLED_BUNDLES = Object.freeze(
+  product.desktop.defaultBundles.filter(name => name.startsWith('@deepseek-ai/')),
+);
 
 const MARKER_FILE = 'default-bundles.json';
 export const DSH_DEFAULT_MODEL_NAMESPACE = 'agent-default-model';
@@ -106,10 +93,11 @@ export async function applyDefaultBundles({ manager, storeDir, version, env = pr
     if (bundle.enabled !== false) continue;
     try {
       const spec = String(bundle.installTarget?.spec || '');
-      if (bundle.availability === 'missing' && spec) {
-        await manager.installBundle(spec, { enabled: true, saveExact: true });
-      } else {
-        await manager.setBundleEnabled(name, true);
+      const result = bundle.availability === 'missing' && spec
+        ? await manager.installBundle(spec, { enabled: true, saveExact: true })
+        : await manager.setBundleEnabled(name, true);
+      if (result?.application !== 'applied' && result?.application !== 'restart-required') {
+        throw new Error(`plugin manager returned ${result?.application || 'no result'}`);
       }
       enabled.push(name);
       log(`[studio] enabled default bundle ${name}`);

@@ -18,15 +18,25 @@ export function parseKsxcChatCompletion(body) {
     throw runtimeError('RESPONSES_CHAT_COMPLETION_STREAM_OPTIONS_INVALID');
   }
   if (!Array.isArray(body.messages) || body.messages.at(-1)?.role !== 'user') throw runtimeError('RESPONSES_CHAT_COMPLETION_USER_MESSAGE_REQUIRED');
-  const messages = body.messages.map(message => {
+  const images = [];
+  const messages = body.messages.map((message, index) => {
     if (!object(message) || !roles.includes(message.role)
       || Object.keys(message).some(key => !['role', 'content', 'name'].includes(key))
       || (message.name !== undefined && (typeof message.name !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(message.name)))) {
       throw runtimeError('RESPONSES_CHAT_COMPLETION_MESSAGE_UNSUPPORTED');
     }
-    const text = typeof message.content === 'string' ? message.content
-      : textParts(message.content) ? message.content.map(part => part.text).join('') : '';
-    if (!text.trim()) throw runtimeError('RESPONSES_TEXT_INPUT_REQUIRED');
+    const content = index === body.messages.length - 1 && Array.isArray(message.content)
+      ? message.content.filter(part => {
+        if (part?.type !== 'image_url') return true;
+        if (!object(part.image_url) || Object.keys(part).some(key => !['type', 'image_url'].includes(key))
+          || Object.keys(part.image_url).some(key => !['url', 'detail'].includes(key))) throw runtimeError('RESPONSES_IMAGE_INPUT_INVALID');
+        images.push({ type: 'input_image', image_url: part.image_url.url, detail: part.image_url.detail });
+        return false;
+      }) : message.content;
+    const text = typeof content === 'string' ? content
+      : textParts(content) ? content.map(part => part.text).join('')
+        : Array.isArray(content) && !content.length && images.length ? '' : null;
+    if (text === null || (!text.trim() && !images.length)) throw runtimeError('RESPONSES_TEXT_INPUT_REQUIRED');
     return { role: message.role, content: text, ...(message.name ? { name: message.name } : {}) };
   });
   // Chat roles describe client-supplied context inside a frozen Agent turn.
@@ -34,7 +44,9 @@ export function parseKsxcChatCompletion(body) {
   const input = messages.length === 1 && !messages[0].name ? messages[0].content
     : `Continue this client-provided chat transcript by answering the final user message.\n${JSON.stringify(messages)}`;
   return {
-    input: { input, model: body.model, stream: body.stream, user: body.user },
+    input: { input: images.length ? [{ role: 'user', content: [
+      ...(input ? [{ type: 'input_text', text: input }] : []), ...images,
+    ] }] : input, model: body.model, stream: body.stream, user: body.user },
     includeUsage: options?.include_usage === true,
     lastUserText: messages.at(-1).content,
   };

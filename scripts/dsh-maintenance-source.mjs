@@ -1,7 +1,7 @@
 /** Maintain DSH changes as commits; patches are deterministic build exports. */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -85,17 +85,9 @@ async function withBundleRepository(source, input, action) {
   const temporary = await mkdtemp(join(tmpdir(), 'studio-dsh-maintenance-'));
   try {
     await git(temporary, ['init', '--bare', '--quiet']);
-    // Borrow only the baseline's object database, never its worktree, refs or index.
-    const objects = resolve(source, await gitText(source, ['rev-parse', '--git-path', 'objects']));
-    if (/[\r\n]/.test(objects)) fail('unsupported baseline object path');
-    await writeFile(join(temporary, 'objects/info/alternates'), objects + '\n');
-    // Actions normally fetches one commit. The object pool alone does not
-    // describe its missing parents; preserve the read-only shallow boundary.
-    if (await gitText(source, ['rev-parse', '--is-shallow-repository']) === 'true') {
-      const shallow = resolve(source, await gitText(source, ['rev-parse', '--git-path', 'shallow']));
-      await copyFile(shallow, join(temporary, 'shallow'));
-    }
-    await git(temporary, ['cat-file', '-e', `${input.manifest.baseCommit}^{commit}`]);
+    // Match Actions' depth-one checkout. Borrowing the maintainer's entire
+    // object store can silently supply delta bases missing from the bundle.
+    await git(temporary, ['fetch', '--quiet', '--no-tags', '--depth=1', source, input.manifest.baseCommit]);
     await git(temporary, ['bundle', 'verify', input.bundle]);
     await git(temporary, ['fetch', '--quiet', '--no-tags', input.bundle, `${input.descriptor.branchRef}:${input.descriptor.branchRef}`]);
     return await action(temporary);
@@ -141,16 +133,23 @@ export async function exportMaintenanceSource({ patches = defaultPatches, source
     patches: manifest.patches.map((entry, index) => ({ ...entry, sha256: exported.entries[index].sha256 })) };
   // Ownership, paths and dependencies are reviewed metadata, never inferred away by export.
   validatePatchManifest(next, exported.files);
+  // Preserve the exact pack bytes only if this archive still imports from
+  // the pinned snapshot and reproduces all of the reviewed patches.
+  try {
+    const { descriptor } = await inputs(patches);
+    if (descriptor.headCommit === headCommit && descriptor.branchRef === branchRef) {
+      return await checkMaintenanceSource({ patches, source });
+    }
+  } catch { /* Missing, stale or incomplete export. Regenerate from the verified chain. */ }
   const temporary = await mkdtemp(join(tmpdir(), 'studio-dsh-export-'));
   try {
     const candidate = join(temporary, 'maintenance.bundle');
-    await git(source, ['bundle', 'create', '--version=2', candidate, branchRef, `^${manifest.baseCommit}`]);
-    let bytes = await readFile(candidate);
-    // Repeated exports preserve the exact archived pack bytes, independent of Git pack heuristics.
-    try {
-      const previous = await inputs(patches);
-      if (previous.descriptor.headCommit === headCommit && previous.descriptor.branchRef === branchRef) bytes = await readFile(previous.bundle);
-    } catch { /* A changed source or a first export creates a fresh bundle. */ }
+    // exportCommits proved the history is linear. Stop at its baseline so
+    // Git cannot pick older, undeclared objects as thin-pack delta bases.
+    await git(temporary, ['init', '--bare', '--quiet']);
+    await git(temporary, ['fetch', '--quiet', '--no-tags', `--depth=${exported.entries.length + 1}`, source, `${headCommit}:${branchRef}`]);
+    await git(temporary, ['bundle', 'create', '--version=2', candidate, branchRef, `^${manifest.baseCommit}`]);
+    const bytes = await readFile(candidate);
     const descriptor = { schemaVersion: 1, exportFormat: 1, baseCommit: manifest.baseCommit, headCommit, branchRef,
       tree: exported.tree, sourceSha256: exported.sourceSha256,
       bundle: { file: bundlePath(patches), sha256: hash(bytes) }, commits: exported.entries };

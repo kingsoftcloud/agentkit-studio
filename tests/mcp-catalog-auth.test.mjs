@@ -9,7 +9,10 @@ function fixture({ authType, current, remote = false } = {}) {
     preset: { key: 'example-mcp', authType, server: { transport: 'http', endpointUrl: endpoint }, setupReasons: [], requiredCredentials: [] } };
   const library = createTemplateResourceLibrary({
     catalog: { isRemote: remote, resources: () => [item], resource: () => item,
-      listResources: async () => ({ items: [item], total: 1 }), ensure: async () => {} },
+      listResources: remote ? async (query, include) => {
+        const items = [item].filter(include);
+        return { items, total: items.length };
+      } : undefined, ensure: async () => {} },
     skills: { listInstalled: async () => ({ items: [] }) },
     mcps: { list: async () => current ? [current] : [] },
     credentials: { describe: async () => { throw new Error('must not resolve credentials'); } },
@@ -25,6 +28,7 @@ for (const remote of [false, true]) test(`explicit catalog OAuth refuses unauthe
   assert.equal(row.installable, false);
   assert.match(row.setupReasons.join(' '), /OAuth/);
   await assert.rejects(library.prepare({ id: item.id }), { code: 'MCP_OAUTH_UNSUPPORTED' });
+  assert.equal((await library.list({ kind: 'mcp', configurableOnly: true })).total, 0);
   assert.equal(item.preset.authorizationRequired, undefined);
   assert.deepEqual(item.preset.setupReasons, []);
 });
@@ -33,7 +37,7 @@ test('existing local OAuth catalog connection remains manageable with its saved 
   const current = { resourceId: 'local-existing', name: 'example-mcp', status: 'ready',
     server: { transport: 'http', endpointUrl: endpoint, envRefs: { Authorization: 'env://EXISTING_REF' } } };
   const { library, item } = fixture({ authType: 'oauth', current });
-  assert.equal((await library.list({ kind: 'mcp' })).items[0].installable, true);
+  assert.equal((await library.list({ kind: 'mcp', configurableOnly: true })).items[0].installable, true);
   const prepared = await library.prepare({ id: item.id });
   assert.equal(prepared.resourceId, current.resourceId);
   assert.deepEqual(prepared.server, current.server);

@@ -2,6 +2,17 @@
 import {createServer} from 'node:http';
 import {expect} from '@playwright/test';
 
+/** The release qualification profile has no device registration or relay credentials. */
+export async function verifyDesktopRemoteSettings(page, screenshotPath) {
+  await page.getByRole('button', { name: '远程连接', exact: true }).click();
+  const panel = page.getByRole('region', { name: '手机远控', exact: true });
+  await expect(panel).toContainText('尚未登记', { timeout: 15000 });
+  await expect(panel.getByRole('checkbox')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: '生成手机配对二维码' })).toHaveCount(0);
+  await panel.screenshot({ path: screenshotPath });
+  return { desktopRemoteSettingsVisible: true, unregisteredPairingDisabled: true };
+}
+
 /**
  * First use walks the shipped five-step model form:
  * provider → API address → 1. API Key → 2. choose a model (catalog select or
@@ -39,11 +50,33 @@ export async function verifyStudioOnboarding(page, screenshotPath) {
     await expect(switchProvider).toHaveCSS('appearance','none');
     await expect(keyLink).toHaveAttribute('href','https://ksp.console.ksyun.com/#/apiKey');
     await expect(keyLink).toHaveAttribute('target','_blank');
-    await switchProvider.focus();
-    await page.keyboard.press('Tab');
-    await expect(model.getByLabel('API Key',{exact:true})).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(keyLink).toBeFocused();
+    const keyInput=model.getByLabel('API Key',{exact:true});
+    await expect(switchProvider).toBeEnabled({timeout:30000});
+    await expect(keyInput).toBeEnabled();
+    await page.bringToFront();
+    try {
+      await switchProvider.focus();
+      await expect(switchProvider).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(keyInput).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(keyLink).toBeFocused();
+    } catch (error) {
+      const focus=await page.evaluate(()=>({
+        windowFocused:document.hasFocus(),
+        element:document.activeElement?.tagName,
+        label:document.activeElement?.getAttribute('aria-label'),
+        text:document.activeElement?.innerText?.trim().slice(0,60),
+        type:document.activeElement?.getAttribute('type'),
+      }));
+      const controls=await model.locator('button, input, a[href]').evaluateAll(nodes=>nodes.map(node=>({
+        element:node.tagName, label:node.getAttribute('aria-label') || node.textContent?.trim().slice(0,40),
+        tabIndex:node.tabIndex, disabled:node.matches(':disabled'), visible:node.checkVisibility(),
+        inert:Boolean(node.closest('[inert]')), width:Math.round(node.getBoundingClientRect().width),
+      })));
+      console.error('First-use keyboard focus',JSON.stringify({...focus,controls}));
+      throw error;
+    }
     await expect(keyLink).toHaveCSS('outline-style','solid');
     await switchProvider.click();
     // 每张模型卡片把「连接」折叠成 details；提供商、API 地址、API Key 和
