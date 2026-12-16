@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
-import { candidateKey } from './stable-candidate-feed.mjs'
+import { candidateKey, checkMirrorSource, origin as productionOrigin, requireStableRepair } from './stable-candidate-feed.mjs'
 import YAML from 'yaml'
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs'
 import { publishedDesktopMetadata, studioDesktopPublication, assertPublishedBundleVersion, packagedBundleVersion } from '../src/desktop-release-metadata.mjs'
@@ -300,8 +300,8 @@ async function mirrorFeed({ feedOrigin, storageOrigin, layout, targetChannel, so
   if (targetChannel !== 'develop' && (sourceChannel === 'develop' || new URL(feed.binaryUrl).pathname.includes('/develop/'))) {
     throw new Error('develop cannot be mirrored onto other channels')
   }
-  if (target !== 'develop' && new URL(feed.binaryUrl).pathname.includes('/develop/')) {
-    throw new Error('develop cannot be mirrored onto other channels')
+  if (target !== 'develop' && [feedOrigin, storageOrigin].includes(productionOrigin)) {
+    await checkMirrorSource(feed)
   }
   const objectKey = feedObjectKey({ layout, channel: target, target: TARGET })
   const targetName = basename(objectKey)
@@ -385,7 +385,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       } else {
         assertStudioReleaseChannel(selectedChannel, '--channel')
         const candidate = await readCandidate(values.candidate, selectedChannel)
-        const result = await publish({ candidate, feedOrigin, storageOrigin, layout, mode, compatibilityOrigin, selectedChannel,
+        const repair = selectedChannel === 'stable' && [feedOrigin, storageOrigin, compatibilityOrigin].includes(productionOrigin)
+        if (repair) {
+          if (layout !== 'studio' || feedOrigin !== productionOrigin || storageOrigin !== productionOrigin ||
+              values['expected-previous-version'] !== candidate.metadata.version) {
+            throw new Error('Use pnpm publish-desktop-stable to advance production feeds')
+          }
+          const plan = studioDesktopPublication(candidate.metadata, { origin: storageOrigin, channel: selectedChannel, mode })
+          await requireStableRepair(TARGET, plan.metadata)
+        }
+        const result = await publish({ reuseAssets: repair, candidate, feedOrigin, storageOrigin, layout, mode, compatibilityOrigin, selectedChannel,
           expectedPreviousVersion: values['expected-previous-version'], compatEnabled: values['no-compat-mirror'] !== true, compatChannels, compatLayouts })
         console.log(JSON.stringify(result, null, 2))
       }

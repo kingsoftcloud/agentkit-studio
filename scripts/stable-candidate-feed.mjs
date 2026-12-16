@@ -17,6 +17,30 @@ export async function readPublicFeed(target, request = fetch) {
   return { key, bytes: Buffer.from(await response.arrayBuffer()) };
 }
 
+// The original single-platform CLIs can repair a published pair, never
+// introduce a new production version or finish a half-promoted pair.
+export async function requireStableRepair(target, metadata, request = fetch) {
+  for (const platform of targets) {
+    const { bytes } = await readPublicFeed(platform, request);
+    if (YAML.parse(bytes.toString()).version !== metadata.version ||
+        (platform === target && !bytes.equals(Buffer.from(YAML.stringify(metadata))))) {
+      throw Error('Use pnpm publish-desktop-stable for a new or partially promoted stable release');
+    }
+    identifyFeed(bytes, platform, metadata.version);
+  }
+}
+
+// Manual mirroring can recover an older release or repair compatibility URLs.
+// A staged YAML file must not become the first publication of a new version.
+export async function checkMirrorSource(feed, request = fetch) {
+  const { bytes } = await readPublicFeed('mac-arm64', request);
+  const current = YAML.parse(bytes.toString());
+  if (!gt(current.version, feed.version) &&
+      (current.version !== feed.version || current.files?.[0]?.sha512 !== feed.sha512)) {
+    throw Error('A manual mirror cannot advance stable. Use pnpm publish-desktop-stable');
+  }
+}
+
 export function candidateKey(target, version) {
   if (!targets.includes(target) || !version || valid(version) !== version) throw Error('Invalid stable candidate identity');
   const name = feedObjectKey({ layout: 'studio', target, channel: 'stable' }).split('/').at(-1);

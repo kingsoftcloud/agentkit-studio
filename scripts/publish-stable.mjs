@@ -116,14 +116,19 @@ export async function publishFeeds(input, current, output, refreshAlias = async 
   await writeFile(join(output, 'alias.json'), JSON.stringify(alias, null, 2));
 }
 
-// Keep the write boundary here. Failure on either OS leaves every live feed untouched.
-export async function promote(input, evidence, { request = fetch, verify = verifyMain, publishBoth = publishFeeds } = {}) {
+async function checkPromotion(input, evidence, request = fetch, verify = verifyMain) {
   checkEvidence(input, evidence);
   await verifyStagedFiles(input.files, request);
   const current = await checkLiveFeeds(input, evidence, request);
   // Only finish an existing promotion if main has advanced. Both live
   // feeds have already matched either the exact candidate or the tested baseline.
   await verify(input.source, Object.values(current).includes(input.version));
+  return current;
+}
+
+// The resume preview and the actual promotion apply the same read-only checks.
+export async function promote(input, evidence, { request, verify, publishBoth = publishFeeds } = {}) {
+  const current = await checkPromotion(input, evidence, request, verify);
   await publishBoth(input, current, input.output);
 }
 
@@ -168,17 +173,11 @@ async function main() {
     console.log(JSON.stringify(plan, null, 2));
     if (!resume) await checkLiveFeeds(input);
     if (values['dry-run']) {
-      if (resume) {
-        const evidence = await nativeEvidence(resume, source, output);
-        checkEvidence(input, evidence);
-        await verifyStagedFiles(input.files);
-        const current = await checkLiveFeeds(input, evidence);
-        await verifyMain(source, Object.values(current).includes(input.version));
-      }
+      if (resume) await checkPromotion(input, await nativeEvidence(resume, source, output));
       return;
     }
+    const credentials = resolveKs3OriginCredentials(process.env, origin);
     if (!resume) {
-      const credentials = resolveKs3OriginCredentials(process.env, origin);
       await stage(input, object => uploadKs3ReleaseArtifact({ ...credentials, ...object }));
       if (values['stage-only']) {
         await verifyStagedFiles(input.files);

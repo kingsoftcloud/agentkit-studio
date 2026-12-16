@@ -19,7 +19,7 @@ on:
         type: string
         required: true
       channel:
-        description: Channel sealed into the accepted candidate
+        description: Development or repair of the currently published stable pair only
         type: choice
         default: stable
         options: [stable, develop]
@@ -35,6 +35,11 @@ jobs:
     environment: studio-signing
     timeout-minutes: 40
     steps:
+      - name: Keep new stable releases behind the two-platform qualification
+        if: inputs.channel == 'stable' && inputs.build_version != inputs.expected_previous_version
+        run: |
+          echo 'Use pnpm publish-desktop-stable to advance both platforms.'
+          exit 1
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.workflow_sha }}

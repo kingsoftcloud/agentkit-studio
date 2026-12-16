@@ -10,7 +10,7 @@ import YAML from 'yaml';
 import { uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs';
 import { feedObjectKey } from '../src/desktop-release-feed.mjs';
 import { dshPin } from '../scripts/dsh-pin.mjs';
-import { candidateKey, origin, targets, assertUpgrade } from '../scripts/stable-candidate-feed.mjs';
+import { candidateKey, checkMirrorSource, origin, targets, assertUpgrade, requireStableRepair } from '../scripts/stable-candidate-feed.mjs';
 import { prepareBaseline } from '../scripts/prepare-stable-baseline.mjs';
 import { signedInputs, stage } from '../scripts/stable-desktop-qualification.mjs';
 import { checkRun, promote, publishFeeds, qualificationArtifact, verifyMain } from '../scripts/publish-stable.mjs';
@@ -90,6 +90,28 @@ async function fixture(t) {
   };
   return { input, evidence, upload, objects, writes, request };
 }
+
+test('single-platform repair requires both stable feeds and the exact published metadata', async t => {
+  const { input, request, objects, upload, evidence } = await fixture(t);
+  await stage(input, upload);
+  const staged = input.feeds['mac-arm64'];
+  await assert.rejects(checkMirrorSource(staged, request), /publish-desktop-stable/);
+  for (const target of targets) {
+    const bytes = objects.get(candidateKey(target, version));
+    const plan = YAML.parse(bytes.toString());
+    await assert.rejects(requireStableRepair(target, plan, request), /publish-desktop-stable/);
+    objects.set(live(target), bytes);
+    if (target === targets[0]) await assert.rejects(requireStableRepair(target, plan, request), /publish-desktop-stable/);
+  }
+  await checkMirrorSource(staged, request);
+  await checkMirrorSource(evidence.baselines['mac-arm64'], request);
+  await assert.rejects(checkMirrorSource({ ...staged, sha512: sha('replacement') }, request), /publish-desktop-stable/);
+  for (const target of targets) {
+    const plan = YAML.parse(objects.get(live(target)).toString());
+    await requireStableRepair(target, plan, request);
+    await assert.rejects(requireStableRepair(target, { ...plan, sha512: sha('replacement') }, request), /publish-desktop-stable/);
+  }
+});
 
 test('one stable build per OS, immutable staging then metadata-only promotion after both receipts', async t => {
   const { input, evidence, objects, writes, request, upload } = await fixture(t);
