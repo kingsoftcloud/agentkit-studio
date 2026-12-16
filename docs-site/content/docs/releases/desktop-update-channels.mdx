@@ -24,7 +24,11 @@ description: 如何切换正式版和开发版、升级旧客户端，以及核�
 
 ### 正式版只构建一个版本
 
-先确认两个平台的正式通道都指向同一个旧版本，且 `main` 检查已通过。给 macOS 和 Windows 的签名工作流传入同一个 `main` 提交、一个更高的桌面版本号和 `stable` 渠道。各签一次，记录两个工作流运行 ID。无需提前发开发版。
+确认两个平台的正式通道指向同一个旧版本，且 `main` 检查已通过。在 GitHub Actions 里从 `main` 运行一次 **Release AgentKit Studio Desktop**，开启 `queue_windows`。工作流会用同一个提交和版本号同时安排 macOS 和 Windows 签名，无需提前发开发版或再手动启动 Windows 构建。
+
+- `studio_ref` 填 `main` 的完整提交 SHA，`build_version` 填一个更高的桌面版本号，`channel` 选 `stable`。
+- `harness_upgrade_from` 和 `harness_upgrade_to` 填两个已发布的不同 Harness 版本，供 Windows 验证组件升级。两者都可复用。
+- 保持 `publish_feed`、`publish_from_runner` 和 `create_github_release` 关闭，避免提前发布。两端签名成功后分别记下运行 ID，作为下方的 `MAC_RUN` 和 `WIN_RUN`。
 
 在维护者本机的同一提交下运行下方命令。需要 GitHub Actions 的运行权限，以及 `studio/` 和 `dsh-desk/feeds/` 的发布权限。加上 `--dry-run` 可以只核对候选包和当前版本。
 
