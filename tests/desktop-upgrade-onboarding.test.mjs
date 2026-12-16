@@ -4,9 +4,40 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { resolveNativeBrowserExecutable } from '@kingsoftcloud/agentkit-harness-node/native/browser-availability';
-import { openOnboardingConnection } from '../scripts/verify-studio-onboarding-ui.mjs';
+import { openOnboardingConnection, verifyDesktopGeneralSettings } from '../scripts/verify-studio-onboarding-ui.mjs';
 
 const executablePath = resolveNativeBrowserExecutable();
+
+test('desktop qualification follows localized Host settings and reads the build alongside the plugin version',
+  { skip: executablePath ? false : 'No installed browser executable', timeout: 30000 }, async t => {
+    const browser = await chromium.launch({ executablePath, headless: true });
+    t.after(() => browser.close());
+    const version = '0.3.0-rc.2.20260101.1';
+    for (const en of [true, false]) {
+      const page = await browser.newPage();
+      page.setDefaultTimeout(3000);
+      await page.setContent(`
+        <button>Models</button>
+        <div role="dialog" aria-label="${en ? 'Settings' : '设置'}">
+          <nav>
+            <button onclick="general.hidden=false; models.hidden=true">${en ? 'General' : '通用设置'}</button>
+            <button onclick="models.hidden=false; general.hidden=true">${en ? 'Models' : '模型'}</button>
+          </nav>
+          <div id="models" hidden><button>${en ? 'Edit' : '编辑'} 金山云模型服务</button></div>
+          <div id="general" hidden>
+            <span>隐私与数据</span>
+            <button role="switch" aria-checked="true">下一句提示</button>
+            <button role="switch" aria-checked="false">${en ? 'Upload session log when using the official model API' : '在使用官方模型 API 时上传 Session Log'}</button>
+            <button role="switch" aria-checked="true">${en ? 'Enable new file preview' : '启用新版文件预览'}</button>
+            <div>${en ? 'Current version: ' : '当前版本：'}AgentKit Studio 0.0.36 (${version})</div>
+            <details class="studio-version-details"><summary>组件与连接信息</summary><span>已连接</span></details>
+          </div>
+        </div>`);
+      await verifyDesktopGeneralSettings(page, version);
+      assert.equal(await page.locator('details').evaluate(el => el.open), true);
+      await page.close();
+    }
+  });
 
 test('upgrade setup waits for saved settings before choosing the provider form',
   { skip: executablePath ? false : 'No installed browser executable', timeout: 30000 }, async t => {
