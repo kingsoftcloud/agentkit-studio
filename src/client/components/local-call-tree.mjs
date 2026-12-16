@@ -35,16 +35,17 @@ export function localCallTree(trace, conversation) {
     events: events.filter(e => e.event_type?.startsWith('run.')) }];
   for (const span of calls) {
     const body = byId.get(span.spanId);
-    const same = body && body.sourceSeq === span.sourceSeq && body.attributes.callId === span.attributes.callId;
+    const same = body && body.sourceSeq === span.sourceSeq && body.attributes.callId === span.attributes.callId
+      && body.kind === span.kind && body.attributes.step === span.attributes.step;
     const attached = events.filter(e => {
       if (e.spanId || e.span_id) return (e.spanId ?? e.span_id) === span.spanId;
       if (span.kind === 'TOOL') return e.event_type?.startsWith('tool.') && e.payload?.callId === span.attributes.callId;
       return span.kind === 'LLM' && Number.isSafeInteger(span.sourceSeq)
-        && e.event_type === 'model.usage' && e.payload?.sourceSeq === span.sourceSeq;
+        && ['model.usage', 'turn.reasoning'].includes(e.event_type) && e.payload?.sourceSeq === span.sourceSeq;
     });
     if (same && body.events) attached.push(...body.events);
     result.push({ ...span, parentSpanId: span.parentSpanId || root.spanId, events: attached,
-      ...(same && { inputs: body.inputs, outputs: body.outputs }) });
+      ...(same && { inputs: body.inputs, outputs: body.outputs, reasoning: body.reasoning }) });
   }
   const steps = new Map(result.filter(s => s.kind === 'STEP').map(s => [s.spanId, s]));
   // 子调用的事件会汇总到步骤上，先标记没有独立事件的单步分组。

@@ -494,7 +494,7 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
       const text = String(item.payload?.text || '');
       if (item.kind === 'assistant_text' && text) {
         noteTrace('turn.text', item.lifecycle === 'completed' ? outputCapture.settle(text) : outputCapture.append(text));
-      } else if (item.kind === 'assistant_reasoning' && text) noteTrace('turn.reasoning', { chars: text.length });
+      } else if (item.kind === 'assistant_reasoning' && text) noteTrace('turn.reasoning', { chars: text.length, operation: item.lifecycle === 'completed' ? 'snapshot' : 'append' });
       else if (item.kind === 'tool_call') noteTrace('tool.started', { name: String(item.payload?.name || 'bound tool') });
       else if (item.kind === 'tool_result') noteTrace('tool.completed', { name: String(item.payload?.name || 'bound tool') });
     };

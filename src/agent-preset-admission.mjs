@@ -238,6 +238,11 @@ export class DshPresetAdmission {
     if (registry) this.disposed = false;
   }
 
+  nativeAgentId(presetId) {
+    const entry = this.registrations.get(presetId);
+    return entry?.local && entry.mode === 'dsh-native' ? entry.agentId : undefined;
+  }
+
   async releaseAgent(agentId, { local, revision }) {
     // A restored local draft advances beyond its last deleted revision. Late
     // catalog replies, resource probes and frozen builds still carry the old one.
@@ -566,7 +571,7 @@ export class DshPresetAdmission {
       return;
     }
     const { presetId, agentId, revision, local } = eligibility;
-    this.registrations.set(presetId, { presetId, agentId, revision, local, unregister, resourcesUnavailable });
+    this.registrations.set(presetId, { presetId, agentId, revision, local, mode: eligibility.mode, unregister, resourcesUnavailable });
     if (resourcesUnavailable) this.armResourceReprobe(agent, eligibility, buildId);
     else this.clearResourceReprobe(eligibility.presetId);
   }

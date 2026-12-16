@@ -857,7 +857,7 @@ test('the Codex bridge records a completed local trace', async () => {
     { chars: 1, operation: 'append', text: '成' },
     { chars: 2, operation: 'snapshot', text: '完成' },
   ]);
-  assert.deepEqual(payloads('turn.reasoning'), [{ chars: 2 }]);
+  assert.deepEqual(payloads('turn.reasoning'), [{ chars: 2, operation: 'append' }]);
 });
 
 test('peer continuations are sent to the local runtime without becoming observed user input', async () => {

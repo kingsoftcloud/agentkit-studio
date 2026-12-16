@@ -156,3 +156,44 @@ test('Span details only display events attached to that Span or explicitly linke
   const direct = render(SpanDetails, { trace: {}, node: { ...node, span: { events: [{ name: 'own-event' }] } } });
   assert.match(direct, /own-event/);
 });
+
+test('missing reasoning is explicit, raw provider payloads are never used as summaries', () => {
+  const trace = { agentId: 'agent', traceId: 'dsh_trace' };
+  const html = eventText('turn.reasoning', [{ chars: 8, text: 'provider-private' }], { trace });
+  assert.match(html, /推理摘要未留存/);
+  assert.doesNotMatch(html, /provider-private|chars/);
+  const { SpanTurnText } = createLocalTraceConversation(React, {});
+  const node = { kind: 'LLM', id: 'model', span: { attributes: { step: 1 },
+    inputs: [{ label: '用户输入', text: 'input' }], outputs: [{ label: '模型输出', text: 'answer' }],
+    reasoning: { text: 'public <example>' } } };
+  const rendered = render(SpanTurnText, { node, localObservation: true });
+  assert.match(rendered, /用户输入.*<details[^>]*><summary>推理摘要.*public &lt;example&gt;.*模型输出/);
+  assert.doesNotMatch(rendered, /<details[^>]* open/);
+  assert.doesNotMatch(render(SpanTurnText, { node }), /推理摘要|public/);
+});
+
+test('local tool events and model requests use the same previews even for parallel calls returning in reverse', () => {
+  const { SpanTurnText } = createLocalTraceConversation(React, {});
+  const trace = { traceId: 'dsh_test', agentId: 'local', sessionId: 'session', executionLocation: 'local' };
+  const tool = (callId, text) => ({ kind: 'TOOL', name: 'bash', attributes: { step: 1, callId },
+    inputs: [{ text: 'arg-' + text }], outputs: [{ text: 'result-' + text }] });
+  const conversation = { ...trace, turn: 1, calls: [tool('b', 'two'), tool('a', 'one')] };
+  const node = { kind: 'LLM', id: 'model', span: { attributes: { step: 1 },
+    outputs: ['a', 'b'].map(toolCallId => ({ label: '请求工具', text: 'bash', toolCallId })) } };
+  const html = render(SpanTurnText, { node, conversation, localObservation: true });
+  assert.match(html, /<details .*请求工具 · bash.*arg-one.*result-one.*<details .*arg-two.*result-two/);
+  assert.doesNotMatch(render(SpanTurnText, { node, conversation }), /arg-|result-/);
+  function event(type, payload, raw = {}) {
+    const group = { type, events: [{ type, raw, payload }] };
+    return render(EventTurnText, { trace, group, conversation });
+  }
+  for (const type of ['tool.started', 'tool.completed']) {
+    const detail = event(type, { callId: 'b', name: 'bash' });
+    assert.match(detail, /arg-two.*result-two/);
+    assert.doesNotMatch(detail, /arg-one|result-one/);
+  }
+  for (const raw of [{ turn: 2 }, { sessionId: 'other' }, { step: 2 }, { callId: 'b' }])
+    assert.doesNotMatch(event('tool.completed', { callId: 'a' }, raw), /arg-|result-/);
+  conversation.calls.push(tool('a', 'duplicate'));
+  assert.doesNotMatch(event('tool.completed', { callId: 'a' }), /arg-|result-/);
+});

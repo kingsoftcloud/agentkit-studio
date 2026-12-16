@@ -19,11 +19,11 @@ function messagePreview(event, role) {
 
 // The producer's hash binds a Trace to one turn/start in exactly one Session.
 // Read recorded messages only within that turn. No time windows or "latest" fallback.
-export function projectTraceConversation(trace, snapshot, expandStream) {
+export function projectTraceConversation(trace, snapshot, expandStream, includeReasoning = false) {
   const { traceId, agentId, sessionId } = trace;
   const result = empty(traceId, agentId);
   if (snapshot?.session?.id !== sessionId || !Array.isArray(snapshot.events)) return result;
-  const calls = createLocalCallSpans(traceId, { previews: true });
+  const calls = createLocalCallSpans(traceId, { previews: true, includeReasoning });
   let preset = snapshot.session.agentPreset, finalAssistant, assistantCount = 0, singleAttempt = true;
   for (const event of snapshot.events) {
     if (event.type === 'agent-preset/selected') preset = event.data?.agentPreset;
@@ -107,7 +107,7 @@ export async function readTraceConversation(observability, getSessionQuery, payl
       expandStream = llm?.expandAssistantStream;
     }
     signal?.throwIfAborted();
-    return projectTraceConversation(trace, snapshot, expandStream);
+    return projectTraceConversation(trace, snapshot, expandStream, payload.includeReasoning === true);
   } catch (error) {
     signal?.throwIfAborted();
     if (error?.code === 'SESSION_QUERY_SESSION_NOT_FOUND') return result;

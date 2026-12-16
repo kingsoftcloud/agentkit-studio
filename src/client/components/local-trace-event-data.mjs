@@ -97,10 +97,60 @@ function readEvent(raw, key, span, scope, index) {
     ? JSON.stringify([type, scope, spanId, raw?.run_id ?? raw?.runId ?? payload.runId ?? payload.run_id,
       raw?.session_id ?? raw?.sessionId ?? payload.sessionId ?? payload.session_id,
       raw?.turn_id ?? raw?.turnId ?? raw?.turn ?? payload.turnId ?? payload.turn_id ?? payload.turn, raw?.source ?? payload.source,
-      raw?.requestId ?? raw?.request_id ?? payload.requestId ?? payload.request_id, raw?.messageId ?? raw?.message_id ?? payload.messageId ?? payload.message_id])
+      raw?.requestId ?? raw?.request_id ?? payload.requestId ?? payload.request_id, raw?.messageId ?? raw?.message_id ?? payload.messageId ?? payload.message_id,
+      raw?.sourceSeq ?? payload.sourceSeq, raw?.step ?? payload.step, raw?.callId ?? payload.callId])
     : null;
   return { key, type, label, family, failed, time: timestamp(raw), source, spanId, payload,
     summary: summary(type, payload, failed), raw, stream, index };
+}
+
+function matchesEventCall(event, call, trace, turn) {
+  if (!matchesEventTurn(event, trace, turn) || event.spanId && event.spanId !== call.spanId) return false;
+  for (const origin of [event.raw, event.payload]) {
+    const matches = (value, expected) => value == null || value === expected;
+    if (!matches(origin.sourceSeq, call.sourceSeq) || !matches(origin.step, call.attributes.step)
+      || !matches(origin.turn ?? origin.turnId ?? origin.turn_id, turn)
+      || !matches(origin.callId ?? origin.call_id, call.attributes.callId)
+      || !matches(origin.model, call.name) || !matches(origin.requestId ?? origin.request_id, call.attributes.requestId)
+      || !matches(origin.messageId ?? origin.message_id, call.attributes.messageId)) return false;
+  }
+  return true;
+}
+
+function describeReasoning(group, trace, conversation, calls, singleGroup) {
+  const events = group.events, first = events[0], last = events.at(-1);
+  const lengths = events.map(e => count(e.payload.chars));
+  const snapshot = events.findLast(e => e.payload.operation === 'snapshot');
+  const deltas = events.every(e => e.payload.operation === 'append');
+  const total = lengths.includes(null) ? null : lengths.reduce((a, b) => a + b, 0);
+  // Legacy lengths can include the settled text. Never sum unmarked records.
+  const chars = snapshot ? count(snapshot.payload.chars) : events.length === 1 ? lengths[0]
+    : deltas ? total : null;
+  const duration = first.time !== null && last.time !== null && events.length > 1 ? last.time - first.time : null;
+  const seq = first.payload.sourceSeq ?? first.raw.sourceSeq;
+  const scoped = seq != null || first.spanId || first.payload.step != null;
+  const candidates = scoped || singleGroup ? calls.filter(call =>
+    events.every(event => matchesEventCall(event, call, trace, conversation.turn))) : [];
+  const call = candidates.length === 1 ? candidates[0] : null;
+  // A legacy group may be deltas only or deltas followed by a full snapshot.
+  const matchesLength = seq != null || call?.reasoning && (call.reasoning.chars === (chars ?? total)
+    || total === 2 * call.reasoning.chars && lengths.at(-1) === call.reasoning.chars);
+  if (matchesLength && call?.reasoning) group.reasoning = call.reasoning;
+  const size = group.reasoning?.chars ?? chars;
+  group.summary = [size != null ? number.format(size) + ' 字符' : lengths.every(n => n !== null)
+    && '各条长度 ' + lengths.slice(0, 3).join('、') + (lengths.length > 3 ? '…' : '') + ' 字符',
+    duration !== null && number.format(duration) + ' ms'].filter(Boolean).join(' · ');
+}
+
+// Resolve only within the verified turn. A tool name alone is ambiguous.
+export function findToolCall(conversation, { callId, name, step, event, trace }) {
+  if (!callId || !Number.isSafeInteger(conversation?.turn)) return;
+  if (trace && (conversation.traceId !== trace.traceId || conversation.agentId !== trace.agentId)) return;
+  const matches = list(conversation?.calls).filter(call => call.kind === 'TOOL'
+    && call.attributes?.callId === callId && (!name || call.name === name)
+    && (step == null || call.attributes.step === step)
+    && (!event || matchesEventCall(event, call, trace, conversation.turn)));
+  if (matches.length === 1) return matches[0];
 }
 
 export function buildLocalTraceEvents(trace, conversation) {
@@ -117,6 +167,14 @@ export function buildLocalTraceEvents(trace, conversation) {
   }
   append(list(trace?.events).length ? trace.events : trace?.event, 'trace');
   list(trace?.spans).forEach((span, index) => append(span?.events, 'span:' + index, span));
+  const calls = trace.executionLocation === 'local' && trace.traceId?.startsWith('dsh_')
+    && conversation?.traceId === trace.traceId && conversation.agentId === trace.agentId && Number.isSafeInteger(conversation.turn)
+    ? list(conversation.calls).filter(s => s.kind === 'LLM' && Number.isSafeInteger(s.sourceSeq)) : [];
+  // Direct native turns used to have no reasoning event at all.
+  if (!records.some(e => e.type === 'turn.reasoning')) {
+    append(calls.filter(s => s.reasoning).map(s => ({ event_type: 'turn.reasoning', at: s.endedAt,
+      payload: { sourceSeq: s.sourceSeq, chars: s.reasoning.chars, operation: 'snapshot' } })), 'session');
+  }
   records.sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || 0);
   const groups = [];
   let previous;
@@ -129,7 +187,12 @@ export function buildLocalTraceEvents(trace, conversation) {
     }
     previous = event;
   }
+  const singleGroup = groups.filter(g => g.type === 'turn.reasoning').length === 1;
   for (const group of groups) {
+    if (group.type === 'turn.reasoning') {
+      describeReasoning(group, trace, conversation, calls, singleGroup);
+      continue;
+    }
     if (group.events.length === 1) continue;
     if (group.events.every(event => event.sessionBody)) {
       const chunks = group.events.filter(event => event.sessionBody.operation === 'append').length;

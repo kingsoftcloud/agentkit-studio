@@ -63,7 +63,7 @@ export function createLocalTraceFacts({ React }, hostRemote) {
 
   const dateTime = ms => Number.isFinite(ms) ? day.format(ms) + ' ' + clock.format(ms) : '—';
 
-  function SpanDetails({ node, trace, turnText }) {
+  function SpanDetails({ node, trace, turnText, localObservation }) {
     const span = node.span;
     const status = span.status?.code ?? span.statusCode ?? span.status;
     const statusCode = typeof status === 'number' ? (['UNSET', 'OK', 'ERROR'][status] ?? String(status))
@@ -75,7 +75,9 @@ export function createLocalTraceFacts({ React }, hostRemote) {
       ['状态', localCall && Object.hasOwn(STATUS_LABELS, statusCode) ? STATUS_LABELS[statusCode] : statusCode], ...(node.service ? [['服务名', node.service]] : []),
     ];
     const labels = { step: '步骤', attempt: '请求序号', inputTokens: '输入 Tokens', outputTokens: '输出 Tokens', callId: '调用 ID' };
-    const spanFields = Object.entries(attributes(span.attributes)).filter(([key]) => !localCall || key !== 'timing')
+    const attrs = attributes(span.attributes);
+    const tokens = localObservation && node.kind === 'LLM' ? ['inputTokens', 'outputTokens'].filter(key => Number.isFinite(attrs[key])) : [];
+    const spanFields = Object.entries(attrs).filter(([key]) => !localCall || key !== 'timing' && !tokens.includes(key))
       .map(([key, value]) => [localCall && Object.hasOwn(labels, key) ? labels[key] : key, value]);
     const attached = list(span.events);
     const traceEvents = list(trace.events).length ? trace.events : list(trace.event);
@@ -84,6 +86,7 @@ export function createLocalTraceFacts({ React }, hostRemote) {
       h('header', null, h('h4', null, node.name), node.id ? h('code', null, node.id) : null),
       localCall && span.attributes?.timing === 'step' && note('未记录请求起点。耗时从步骤开始或上次尝试结束算起，包含准备时间。'),
       turnText,
+      tokens.length > 0 && section('Token 用量', fields(tokens.map(key => [labels[key], number.format(attrs[key])]))),
       section('基本信息', fields(basic)),
       spanFields.length ? h('details', { className: 'ak-trace-inspector-section' },
         h('summary', null, '属性 · ' + spanFields.length), fields(spanFields)) : null,
@@ -91,10 +94,10 @@ export function createLocalTraceFacts({ React }, hostRemote) {
         h('summary', null, '事件 · ' + events.length), h(SpanEvents, { events, start: node.start })) : null);
   }
 
-  function TraceTrajectory({ trace, turn }) {
+  function TraceTrajectory({ trace, turn, localObservation = false }) {
     const tree = React.useMemo(() => localCallTree(trace, turn?.conversation), [trace, turn?.conversation]);
     return h(TrajectoryTree, { trace: tree, renderDetails: node =>
-      h(SpanDetails, { trace, node, turnText: h(SpanTurnText, { node, ...turn }) }) });
+      h(SpanDetails, { trace, node, localObservation, turnText: h(SpanTurnText, { node, localObservation, ...turn }) }) });
   }
 
   return { TraceEvents, SpanDetails, TraceTrajectory };

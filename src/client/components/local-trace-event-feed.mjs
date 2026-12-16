@@ -8,7 +8,7 @@ const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-dig
 
 export function createLocalTraceEventFeed({ React }, fields, hostRemote) {
   const { createElement: h, useMemo, useState } = React;
-  const { EventTurnText, useTraceConversation, recordedEventBody } = createLocalTraceConversation(React, hostRemote);
+  const { EventTurnText, useTraceConversation, recordedEventBody } = createLocalTraceConversation(React, hostRemote, { includeReasoning: true });
 
   function fieldEntries(event) {
     const entries = Object.entries(event.payload);
@@ -61,7 +61,10 @@ export function createLocalTraceEventFeed({ React }, fields, hostRemote) {
     const [open, setOpen] = useState(false);
     const { events, label, type, family, failed } = group;
     const event = events[0], count = events.length;
-    const dialogue = isTurnTextEvent(type);
+    const reasoning = type === 'turn.reasoning';
+    const tool = type.startsWith('tool.') && trace.executionLocation === 'local' && trace.traceId?.startsWith('dsh_')
+      && (event.payload.callId || event.raw.callId);
+    const dialogue = reasoning || isTurnTextEvent(type) || Boolean(tool);
     const canExpand = dialogue || count > 1 || Object.keys(event.payload).length > 0;
     const toggle = () => {
       if (!open && dialogue && events.some(item => !canShowEventBody(item)) && events.every(item => matchesEventTurn(item, trace))) requestTurn(true);
@@ -86,12 +89,14 @@ export function createLocalTraceEventFeed({ React }, fields, hostRemote) {
         eventTime(event.time)),
       open && h('div', { className: 'ak-event-expanded' },
         dialogue && h(EventTurnText, { group, trace, ...turn }),
-        count > 1 ? h(Fragments, { events }) : entries.length > 0 && fields(entries)));
+        !reasoning && (count > 1 ? h(Fragments, { events }) : entries.length > 0 && fields(entries))));
   }
 
   function TraceEvents({ trace }) {
     const [requested, requestTurn] = useState(false);
-    const turn = useTraceConversation(trace.traceId, trace.agentId, requested);
+    const legacy = trace.traceId?.startsWith('dsh_') && trace.executionLocation === 'local'
+      && !trace.events?.some(e => e.event_type === 'turn.reasoning');
+    const turn = useTraceConversation(trace.traceId, trace.agentId, requested || legacy);
     const groups = useMemo(() => buildLocalTraceEvents(trace, turn.conversation), [trace, turn.conversation]);
     const [filter, setFilter] = useState('all');
     const [limit, setLimit] = useState(PAGE);

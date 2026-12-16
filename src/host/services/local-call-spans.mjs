@@ -7,11 +7,29 @@ import { dshUsageTotals } from '../../telemetry/host-run.mjs';
 const iso = time => new Date(time).toISOString();
 const LIMIT = 256;
 
+// Match DSH Chat's finalized reasoning blocks and signature suppression.
+// Never inspect provider metadata, attempt streams or encrypted content.
+export function visibleReasoning(event) {
+  const { message, interrupted } = event.data ?? {};
+  const isHidden = ({ hidden, internal, visible, redacted, encrypted, encryptedContent, encrypted_content, visibility }) =>
+    hidden || internal || visible === false || redacted || encrypted || encryptedContent || encrypted_content
+    || (visibility && visibility !== 'public');
+  if (event.type !== 'assistant/message' || interrupted || message?.role !== 'assistant'
+    || isHidden(message)
+    || message.source?.kind !== 'model' || !Array.isArray(message.content)
+    || (event.surfaceOp && event.surfaceOp !== 'append')) return '';
+  return message.content.flatMap(block => {
+    if (block?.type !== 'reasoning' || typeof block.text !== 'string' || isHidden(block)) return [];
+    const text = block.text.replace(/^<signature>[\s\S]*?<\/signature>[\r\n]*/, '');
+    return !text.trim() || '<signature>'.startsWith(text) || text.includes('<signature>') ? [] : [text];
+  }).join('\n');
+}
+
 // Fold a single, already validated DSH turn. Only the session reader requests
 // bodies. Tool parameters and results must never enter the Trace file or OTLP.
-export function createLocalCallSpans(traceId, { previews = false } = {}) {
+export function createLocalCallSpans(traceId, { previews = false, includeReasoning = false } = {}) {
   const spans = [], tools = new Map();
-  let step, attempt, inputs = [], budget = 64000;
+  let step, attempt, inputs = [], budget = 64000, summaryBudget = 64000;
   function add(kind, name, time, key, attributes) {
     const span = {
       spanId: createHash('sha256').update(traceId + ':' + key).digest('hex').slice(0, 16),
@@ -82,8 +100,21 @@ export function createLocalCallSpans(traceId, { previews = false } = {}) {
       Object.assign(span.attributes, dshUsageTotals(data.usage));
       if (previews && message?.role === 'assistant' && !data.interrupted) {
         const blocks = Array.isArray(message.content) ? message.content : [];
-        const calls = blocks.filter(b => b?.type === 'tool-call').map(b => traceIdentifier(b.name)).filter(Boolean);
-        span.outputs = [...preview('模型输出', textOf(message)), ...preview('请求工具', calls.join('、'))];
+        span.outputs = preview('模型输出', textOf(message));
+        for (const block of blocks) {
+          if (block?.type !== 'tool-call') continue;
+          const [request] = preview('请求工具', traceIdentifier(block.name));
+          if (!request) continue;
+          if (type === 'assistant/message') request.toolCallId = traceIdentifier(block.id ?? block.callId);
+          span.outputs.push(request);
+        }
+        if (includeReasoning && summaryBudget > 0 && data.step === step.number && Number.isSafeInteger(data.turn)) {
+          const summary = visibleReasoning(event);
+          if (summary) {
+            span.reasoning = { ...traceTextPreview(summary), chars: summary.length };
+            summaryBudget -= span.reasoning.text.length;
+          }
+        }
       }
       if (type === 'assistant/message') inputs = [];
       attempt = undefined;
