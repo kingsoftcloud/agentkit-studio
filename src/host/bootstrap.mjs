@@ -934,7 +934,11 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   // Prompt prediction is a Studio-owned auxiliary text request. It observes
   // native Session events but never enters the Session loop or mutates history.
   ctx.inject(['connection'], predictionCtx => {
-    const dispose = createPromptPredictionHost(predictionCtx, { models, env: runtimeEnv, sessionAllowed: session => bridge.getRoute(session.id)?.runtime !== 'ksxc' && managedRuntime?.identity.runtimeName !== 'ksxc' });
+    const dispose = createPromptPredictionHost(predictionCtx, { models, env: runtimeEnv, sessionAllowed(session) {
+      const route = bridge.getRoute(session.id);
+      return route?.local !== false && !['codex', 'ksxc'].includes(route?.runtime)
+        && managedRuntime?.identity.runtimeName !== 'ksxc' && !cloudChat?.cloudAgentIdForSession?.(session.id);
+    } });
     predictionCtx.effect(() => dispose, 'agentkit-studio: prompt prediction');
   });
   // Authoring tools need the in-process remote factory (cloud/resource data);

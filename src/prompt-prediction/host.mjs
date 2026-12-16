@@ -1,14 +1,18 @@
 /** Host-owned prompt prediction for the native DSH composer. */
 import { hostFetch } from '../http-fetch.mjs'
+import { upstreamRequestHeaders } from '../model-proxy-handler.mjs'
+import { HARNESS_SERVICE_MODEL_PROVIDER } from '../model-route.mjs'
 import {
   compactHistory,
   isDerivedSession,
+  isHumanUserMessage,
   lastAssistantText,
+  leastReasoningEffort,
   messageText,
-  normalizeConfig,
+  PROMPT_VERSION,
   parseSuggestion,
   predictionInstruction,
-  styleExemplars,
+  requestsHumanConfirmation,
 } from './prediction.mjs'
 
 export const PROMPT_PREDICTION_STATE_PATH = '/api/agentkit/prompt-prediction/state'
@@ -24,35 +28,33 @@ function envBoolean(value, fallback) {
 }
 
 function studioConfig(env = process.env, raw = {}) {
-  return normalizeConfig({
-    ...raw,
+  return {
     enabled: envBoolean(env.AGENTKIT_PROMPT_PREDICTION_ENABLED, raw.enabled !== false),
-    auditLog: envBoolean(env.AGENTKIT_PROMPT_PREDICTION_AUDIT, raw.auditLog === true),
+    promptVersion: PROMPT_VERSION,
     // A reasoning model spends this budget on `reasoning_content` before it writes a
     // single character of the JSON answer, so a 256-token cap came back as HTTP 200
     // with empty content and the suggestion silently never appeared.
     maxOutputTokens: 2048,
-    maxSuggestionChars: 600,
     timeoutMs: 20000,
     compactTurns: 8,
-    maxHistoryChars: 120000,
-  })
-}
-
-function predictionRouteAllowed(session) {
-  let provider = ''
-  try { provider = String(session?.requestHeader?.()?.config?.provider ?? '').toLowerCase() } catch { /* legacy sessions have no request header */ }
-  return provider === '' || !/(?:codex|cloud|a2a|openclaw|managed|native-harness)/u.test(provider)
+    maxHistoryChars: 16000,
+  }
 }
 
 function sessionEligible(session) {
   if (!session || typeof session.deriveMessages !== 'function') return { ok: false, reason: 'unknown-session' }
   if (isDerivedSession(session.header)) return { ok: false, reason: 'derived-session' }
-  if (!predictionRouteAllowed(session)) return { ok: false, reason: 'unsupported-route' }
+  let route
+  try { route = session.requestHeader?.()?.config } catch { return { ok: false, reason: 'route-unavailable' } }
+  if (route?.provider === HARNESS_SERVICE_MODEL_PROVIDER || /(?:codex|cloud|a2a|openclaw|managed|native-harness|ksxc)/iu.test(route?.provider || '')) {
+    return { ok: false, reason: 'unsupported-route' }
+  }
   let messages
   try { messages = session.deriveMessages() } catch { return { ok: false, reason: 'history-unavailable' } }
-  if (lastAssistantText(messages).length === 0) return { ok: false, reason: 'no-assistant-reply' }
-  return { ok: true, messages }
+  const assistant = lastAssistantText(messages)
+  if (!assistant) return { ok: false, reason: 'no-assistant-reply' }
+  if (requestsHumanConfirmation(assistant)) return { ok: false, reason: 'human-confirmation' }
+  return { ok: true, messages, route, assistant }
 }
 
 function json(value, status = 200) {
@@ -114,39 +116,48 @@ export function createPromptPredictionHost(ctx, {
     state.rev += 1
   }
 
-  const abort = (state) => {
-    state.inflight?.abort()
+  const finish = (state, job) => {
+    if (state.inflight !== job) return
+    clearTimeout(job.timer)
     state.inflight = null
+    running -= 1
+    job.resolve()
+  }
+
+  const abort = (state) => {
+    const job = state.inflight
+    if (!job) return
+    finish(state, job)
+    job.controller.abort()
   }
 
   const schedule = (session, state, turnSeq) => {
-    if (disposed || !config.enabled || !sessionAllowed(session) || state.turnOpen || running >= MAX_CONCURRENT) return
+    if (disposed || state.turnOpen || running >= MAX_CONCURRENT) return
     if (state.inflight !== null || state.candidateTurnSeq !== turnSeq) return
+    if (!config.enabled || !sessionAllowed(session)) {
+      publish(state, { status: 'ineligible', reason: config.enabled ? 'unsupported-route' : 'disabled', text: null, turnSeq, candidateTurnSeq: null })
+      return
+    }
     const eligibility = sessionEligible(session)
     if (!eligibility.ok) {
       publish(state, { status: 'ineligible', reason: eligibility.reason, text: null, turnSeq, candidateTurnSeq: null })
       return
     }
-    const controller = new AbortController()
-    state.inflight = controller
-    state.turnSeq = turnSeq
-    state.text = null
-    state.reason = null
-    state.status = 'pending'
-    state.trigger = 'live'
-    state.rev += 1
+    const job = { ...Promise.withResolvers(), controller: new AbortController() }
+    state.inflight = job
+    publish(state, { turnSeq, text: null, reason: null, status: 'pending', trigger: 'live' })
     running += 1
     const startedAt = Date.now()
     // A gateway that never answers must not pin `running`: with MAX_CONCURRENT === 2 two
     // stuck sessions would silently starve every other session's prediction forever.
-    const timer = setTimeout(() => {
-      if (state.inflight !== controller) return
+    job.timer = setTimeout(() => {
+      if (state.inflight !== job) return
       publish(state, { status: 'failed', text: null, reason: 'timeout', latencyMs: Date.now() - startedAt, candidateTurnSeq: null })
-      controller.abort()
+      abort(state)
     }, config.timeoutMs)
-    void predict(session, eligibility.messages, controller.signal, config, models, fetchImpl)
+    void predict(session, eligibility, job.controller.signal, config, ctx, models, fetchImpl)
       .then((result) => {
-        if (controller.signal.aborted || state.inflight !== controller || state.turnOpen || state.candidateTurnSeq !== turnSeq) return
+        if (state.inflight !== job || state.turnOpen || state.candidateTurnSeq !== turnSeq) return
         publish(state, {
           status: result.ok ? 'ready' : result.status,
           text: result.ok ? result.text : null,
@@ -156,14 +167,10 @@ export function createPromptPredictionHost(ctx, {
         })
       })
       .catch((error) => {
-        if (controller.signal.aborted || state.inflight !== controller) return
+        if (state.inflight !== job) return
         publish(state, { status: 'failed', text: null, reason: error?.code || 'exception', latencyMs: Date.now() - startedAt, candidateTurnSeq: null })
       })
-      .finally(() => {
-        clearTimeout(timer)
-        running -= 1
-        if (state.inflight === controller) state.inflight = null
-      })
+      .finally(() => finish(state, job))
   }
 
   const onSessionEvent = (session, event) => {
@@ -201,8 +208,11 @@ export function createPromptPredictionHost(ctx, {
     // revision comparison: an unchanged client revision must still be able to kick the
     // model call, otherwise the client and host wait for each other forever.
     if (state.candidateTurnSeq !== null && !state.turnOpen) schedule(state.session, state, state.candidateTurnSeq)
+    // Remounts can await the same bounded job. Older clients still get
+    // an immediate snapshot while a prediction is in flight.
+    if (state.inflight && url.searchParams.get('wait') === '1') await state.inflight.promise
     const revision = Number(url.searchParams.get('rev'))
-    if (Number.isSafeInteger(revision) && revision >= state.rev) return json({ rev: state.rev, unchanged: true })
+    if (Number.isSafeInteger(revision) && revision === state.rev) return json({ rev: state.rev, unchanged: true })
     return json(stateSnapshot(state))
   }
 
@@ -244,18 +254,58 @@ export function createPromptPredictionHost(ctx, {
   }
 }
 
-async function predict(session, messages, signal, config, models, fetchImpl) {
-  if (!models?.profile) return { ok: false, status: 'ineligible', reason: 'model-service-unavailable' }
-  const assistant = lastAssistantText(messages)
-  const lastUser = [...messages].reverse().find(message => message?.role === 'user')
-  const history = compactHistory(messages, config.compactTurns)
-  if (history.length === 0 || assistant.length === 0) return { ok: false, status: 'ineligible', reason: 'no-history' }
-  if (config.maxHistoryChars > 0 && history.reduce((sum, item) => sum + messageText(item).length, 0) > config.maxHistoryChars) {
-    return { ok: false, status: 'ineligible', reason: 'history-too-large' }
+async function predict(session, { messages, route, assistant }, signal, config, ctx, models, fetchImpl) {
+  const lastUser = messages.findLast(isHumanUserMessage)
+  const history = compactHistory(messages, config.compactTurns, config.maxHistoryChars)
+  if (history.length === 0) return { ok: false, status: 'ineligible', reason: 'no-history' }
+  const instruction = predictionInstruction(assistant)
+  const llm = ctx.get?.('llm')
+  let raw
+  if (llm?.prepareCall) {
+    if (!route?.provider || !route.model) return { ok: false, status: 'ineligible', reason: 'route-unavailable' }
+    // Stay on this conversation's authorized adapter. Never replay tools, run the
+    // Agent loop, or retry a failed call against a different provider.
+    const call = await llm.prepareCall({
+      provider: route.provider, model: route.model,
+      maxTokens: Math.min(route.maxTokens || config.maxOutputTokens, config.maxOutputTokens),
+    }, signal, leastReasoningEffort)
+    signal.throwIfAborted()
+    const stream = call.stream({
+      ...call.config, sessionId: session.id, purpose: 'prompt-prediction', signal,
+      messages: [...history, { role: 'user', content: [{ type: 'text', text: instruction }] }],
+    })
+    raw = ''
+    let completed = false
+    for await (const chunk of stream) {
+      signal.throwIfAborted()
+      if (chunk.type === 'text-delta') raw += chunk.text
+      if (chunk.type === 'tool-call-delta' || chunk.block?.type === 'tool-call' || raw.length > MAX_BODY_BYTES) {
+        return { ok: false, status: 'none', reason: 'unexpected-output' }
+      }
+      if (chunk.type === 'finish') {
+        completed = chunk.reason?.kind === 'stop'
+        break
+      }
+    }
+    if (!completed) return { ok: false, status: 'failed', reason: 'incomplete-output' }
+  } else {
+    if (!models?.profile) return { ok: false, status: 'ineligible', reason: 'model-service-unavailable' }
+    const result = await predictWithProfile(models, history, instruction, signal, config, fetchImpl)
+    if (!result.ok) return result
+    raw = result.text
   }
+  const parsed = parseSuggestion(raw, {
+    previousAssistantText: assistant, lastUserText: messageText(lastUser), context: history.map(messageText).join('\n'),
+    userTexts: history.filter(isHumanUserMessage).map(messageText),
+  })
+  return parsed.ok ? parsed : { ok: false, status: 'none', reason: parsed.reason }
+}
+
+// Legacy sessions have no prepared DSH route. Use the same credentials and
+// header precedence as other requests to the Studio default profile.
+async function predictWithProfile(models, history, instruction, signal, config, fetchImpl) {
   const profile = await models.profile('')
   signal.throwIfAborted()
-  const instruction = predictionInstruction({ exemplars: styleExemplars(messages), maxSuggestionChars: config.maxSuggestionChars, maxLines: 3 })
   const requestMessages = history.map(item => ({ role: item.role, content: messageText(item) }))
   const payload = JSON.stringify({
     model: profile.modelName,
@@ -266,7 +316,7 @@ async function predict(session, messages, signal, config, models, fetchImpl) {
   })
   const send = () => fetchImpl(`${profile.baseUrl}/chat/completions`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${profile.apiKey}`, 'content-type': 'application/json' },
+    headers: upstreamRequestHeaders(profile),
     body: payload,
     signal,
     redirect: 'error',
@@ -287,10 +337,11 @@ async function predict(session, messages, signal, config, models, fetchImpl) {
     await sleep(200)
   }
   if (!response.ok) return { ok: false, status: 'failed', reason: `model-${response.status}` }
-  const body = await response.json()
-  const raw = body?.choices?.[0]?.message?.content
-  const parsed = parseSuggestion(typeof raw === 'string' ? raw : '', { maxSuggestionChars: config.maxSuggestionChars, previousAssistantText: assistant, lastUserText: messageText(lastUser) })
-  return parsed.ok ? parsed : { ok: false, status: 'none', reason: parsed.reason }
+  const choice = (await response.json())?.choices?.[0]
+  if ((choice?.finish_reason && choice.finish_reason !== 'stop') || choice?.message?.tool_calls?.length) {
+    return { ok: false, status: 'failed', reason: 'incomplete-output' }
+  }
+  return { ok: true, text: choice?.message?.content }
 }
 
 function sleep(ms) {

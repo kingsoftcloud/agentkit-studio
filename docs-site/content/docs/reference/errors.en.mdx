@@ -48,7 +48,7 @@ Ordered by how soon a user hits them. Every action is directly executable withou
 | `DEPLOYMENT_CREATE_INTERRUPTED` | `src/studio-deployments.mjs:458` | Reconcile the cloud side before retrying |
 | `DEPLOYMENT_UPDATE_INTERRUPTED` | `src/deployment-rollouts.mjs:315` | Same; do not retry the update repeatedly |
 | `SESSION_NOT_FOUND` | `src/host/routes/sessions.mjs:27` | Confirm `sessionId` belongs to this Host |
-| `SESSION_ID_INVALID` | `src/prompt-prediction/host.mjs:197` | `sessionId` must not be empty |
+| `SESSION_ID_INVALID` | `src/prompt-prediction/host.mjs:204` | `sessionId` must not be empty |
 | `BUILD_NOT_READY` | `src/host-remote.mjs:166` | Wait for the build to become available before downloading |
 | `RUNTIME_UNSUPPORTED` | `src/runtime-contract.mjs:74` | `runtime.type` is not one of `STUDIO_RUNTIME_TYPES` |
 | `RUN_IDENTITY_INVALID` | `src/providers/dsh-runtime.mjs:44` | Fill in `agentId` / `sessionId` / `runId` / `buildId` |
