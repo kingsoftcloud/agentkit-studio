@@ -71,9 +71,13 @@ test('prepareLocalResourceContext and codexResourceContext route colliding MCP t
   assert.equal(prepared.tools.length, 2);
   assert.equal(prepared.tools[0].name, 'get_supported_locations');
   assert.equal(prepared.tools[0].boundName, 'get_supported_locations');
+  assert.match(prepared.tools[0].description, /\[MCP: mcp_aab3ab8cc6fd498fc045b929\]/);
   assert.equal(prepared.tools[1].name, 'get_supported_locations__a1eca8f5');
   assert.equal(prepared.tools[1].boundName, 'get_supported_locations');
-  assert.match(prepared.tools[1].description, /mcp_a1eca8f577c30a922814c288/);
+  assert.match(prepared.tools[1].description, /\[MCP: mcp_a1eca8f577c30a922814c288\]/);
+  assert.match(prepared.resourceContext, /Bound MCP servers \(2 total/);
+  assert.match(prepared.resourceContext, /mcp_aab3ab8cc6fd498fc045b929/);
+  assert.match(prepared.resourceContext, /mcp_a1eca8f577c30a922814c288/);
 
   const bindings = codexToolBindings(prepared.tools);
   assert.deepEqual(bindings.map(b => b.name), [
@@ -89,8 +93,20 @@ test('prepareLocalResourceContext and codexResourceContext route colliding MCP t
   await ctx.toolHandler({ name: 'get_supported_locations', arguments: { q: 1 }, callId: 'c1' });
   await ctx.toolHandler({ name: 'get_supported_locations__a1eca8f5', arguments: { q: 2 }, callId: 'c2' });
 
+  // KSXC wraps MCP tools with studio_mcp_ prefix; it must still send the original boundName upstream.
+  const ksxcCtx = await makeContext({
+    agentId: record.id,
+    sessionId: 'sess-2',
+    userId: 'u-1',
+    input: 'test',
+    runtime: 'ksxc',
+    authorizeTool: async () => 'allowed-once',
+  });
+  await ksxcCtx.toolHandler({ name: 'studio_mcp_get_supported_locations__a1eca8f5', arguments: { q: 3 }, callId: 'c3' });
+
   assert.deepEqual(calls, [
     { id: 'mcp_aab3ab8cc6fd498fc045b929', toolName: 'get_supported_locations', args: { q: 1 } },
     { id: 'mcp_a1eca8f577c30a922814c288', toolName: 'get_supported_locations', args: { q: 2 } },
+    { id: 'mcp_a1eca8f577c30a922814c288', toolName: 'get_supported_locations', args: { q: 3 } },
   ]);
 });

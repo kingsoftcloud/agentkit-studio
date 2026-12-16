@@ -80,7 +80,7 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
       ...nativeTools,
       ...prepared.tools.filter(tool => (!presentation.length || tool.name !== 'present')
         && !(tool._source === 'dsh' && nativeByName.has(tool.name)))
-        .map(tool => runtime === 'ksxc' ? { ...tool, name: `studio_${tool._source}_${tool.name}`, boundName: tool.name } : tool),
+        .map(tool => runtime === 'ksxc' ? { ...tool, name: `studio_${tool._source}_${tool.name}`, boundName: tool.boundName || tool.name } : tool),
       ...presentation,
     ]);
     const systemPrompt = [

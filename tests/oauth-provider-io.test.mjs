@@ -111,3 +111,28 @@ test('metadata refresh reuses the saved client without registering again', async
   assert.equal(fixture.registrations.length, 0);
   assert.equal(result.metadata.authorization_endpoint, data.authorization_endpoint);
 });
+
+test('prepare uses shared IAM callback for bare IAM authority and ksc_app_* hosted catalog client', async () => {
+  const sharedCallback = 'https://gateway.example.test/agentengine/oauth/mcp/callback/'
+    + createHash('sha256').update(iam).digest('hex');
+
+  const bareData = {...metadata(), issuer: iam};
+  const bareFixture = provider(bareData, iam);
+  await executeProviderIO({schema:'mcp.runtime-io/v1', kind:'prepare', payload:{config}}, bareFixture);
+  assert.deepEqual(bareFixture.registrations[0].redirect_uris, [sharedCallback]);
+
+  const hostedCfg = {...config, resource: 'https://cloud-auth.aipro.ksyun.com/mcp', client_id: 'ksc_app_demo'};
+  const hostedCalls = [];
+  const hostedRegs = [];
+  const resMeta = 'https://cloud-auth.aipro.ksyun.com/.well-known/oauth-protected-resource/id/fixture-mcp';
+  const hostedFetch = async (url, options) => {
+    hostedCalls.push(url);
+    if (url === hostedCfg.resource) return new Response('', {status: 401, headers: {'www-authenticate': `Bearer resource_metadata="${resMeta}"`}});
+    if (url === resMeta) return Response.json({resource: hostedCfg.resource, authorization_servers: [authority]});
+    if (url.includes('/.well-known/oauth-authorization-server')) return Response.json(metadata());
+    hostedRegs.push(JSON.parse(options.body));
+    return Response.json({client_id: 'ksc_app_demo', redirect_uris: hostedRegs.at(-1).redirect_uris}, {status: 201});
+  };
+  await executeProviderIO({schema:'mcp.runtime-io/v1', kind:'prepare', payload:{config: hostedCfg}}, {fetchImpl: hostedFetch});
+  assert.deepEqual(hostedRegs[0].redirect_uris, [sharedCallback]);
+});

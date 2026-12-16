@@ -91,8 +91,13 @@ async function collectTools(resourceAdapter, bindings) {
   const tools = [];
   const seenNames = new Set();
   const warnings = [];
+  const mcpSummary = [];
   for (const binding of mcpBindings) {
     const id = typeof binding === 'string' ? binding : binding?.resourceId || binding?.id || '';
+    const authMode = typeof binding === 'object' && binding?.authMode === 'oauth' ? 'oauth' : 'api_key';
+    const displayLabel = typeof binding === 'object'
+      ? String(binding?.description || binding?.name || id).trim()
+      : String(id).trim();
     let listed;
     try {
       listed = await resourceAdapter.listMcpTools(binding);
@@ -102,16 +107,21 @@ async function collectTools(resourceAdapter, bindings) {
       // unreachable (for example, a private endpoint or invalid TLS chain),
       // while still telling the model why the bound resource was skipped.
       warnings.push(`MCP ${id} 当前不可用：${String(error?.message || error).slice(0, 240)}`);
+      mcpSummary.push({ id, label: displayLabel || id, authMode, toolNames: [], unavailable: true });
       continue;
     }
+    const exposedNames = [];
     for (const tool of listed || []) {
       const rawName = String(tool?.name || '').trim();
       if (!rawName) continue;
       const exposedName = disambiguateMcpToolName(rawName, id, seenNames);
       seenNames.add(exposedName);
+      exposedNames.push(exposedName);
       const baseDescription = String(tool.description || '');
-      const description = exposedName !== rawName
-        ? (baseDescription ? `${baseDescription} [MCP: ${id}]` : `MCP tool ${rawName} [MCP: ${id}]`)
+      const hasMcpTag = baseDescription.includes('[MCP:');
+      const tag = id ? `[MCP: ${displayLabel && displayLabel !== id ? `${displayLabel} / ${id}` : id}]` : '';
+      const description = tag && !hasMcpTag
+        ? (baseDescription ? `${baseDescription} ${tag}` : `MCP tool ${rawName} ${tag}`)
         : baseDescription;
       tools.push({
         ...tool,
@@ -122,8 +132,9 @@ async function collectTools(resourceAdapter, bindings) {
         _resourceId: binding,
       });
     }
+    mcpSummary.push({ id, label: displayLabel || id, authMode, toolNames: exposedNames, unavailable: false });
   }
-  return { tools, warnings };
+  return { tools, warnings, mcpSummary };
 }
 
 function boundToolIds(bindings) {
@@ -216,7 +227,7 @@ async function collectDshTools(toolAdapter, bindings, agent) {
 }
 
 async function collectBoundTools(resourceAdapter, toolAdapter, bindings, agent) {
-  const mcp = resourceAdapter ? await collectTools(resourceAdapter, bindings) : { tools: [], warnings: [] };
+  const mcp = resourceAdapter ? await collectTools(resourceAdapter, bindings) : { tools: [], warnings: [], mcpSummary: [] };
   const dsh = await collectDshTools(toolAdapter, bindings, agent);
   const tools = [...mcp.tools, ...dsh];
   const seen = new Set();
@@ -224,7 +235,7 @@ async function collectBoundTools(resourceAdapter, toolAdapter, bindings, agent) 
     if (seen.has(tool.name)) throw new LocalRuntimeError('BOUND_TOOL_NAME_COLLISION', '多个绑定资源暴露了同名工具', { name: tool.name });
     seen.add(tool.name);
   }
-  return { tools, warnings: mcp.warnings };
+  return { tools, warnings: mcp.warnings, mcpSummary: mcp.mcpSummary || [] };
 }
 
 /**
@@ -293,8 +304,21 @@ export async function prepareLocalResourceContext({ record, input, resourceAdapt
     memoryHitCount = Array.isArray(hits) ? hits.length : 0;
   }
   const collected = contextOnly || toolsOnly || promptOnly
-    ? { tools: [], warnings: [] }
+    ? { tools: [], warnings: [], mcpSummary: [] }
     : await collectBoundTools(resourceAdapter, toolAdapter, bindings, agent);
+  if (!toolsOnly && collected.mcpSummary?.length) {
+    const lines = collected.mcpSummary.map(item => {
+      const authLabel = item.authMode === 'oauth' ? 'OAuth' : 'API Key';
+      const title = item.label && item.label !== item.id ? `${item.label} (${item.id})` : item.id;
+      const toolText = item.unavailable
+        ? '当前不可用（见下方告警）'
+        : item.toolNames.length
+          ? `已暴露工具: ${item.toolNames.join(', ')}`
+          : '已连接，当前未暴露工具';
+      return `- ${title} [${authLabel}]: ${toolText}`;
+    });
+    resourceContext += `\n\nBound MCP servers (${collected.mcpSummary.length} total; all tools below come from these MCP bindings, including API Key MCP tools without an mcp_ prefix):\n${lines.join('\n')}`;
+  }
   if (!toolsOnly && collected.warnings.length) resourceContext += `\n\nBound resource warnings:\n${collected.warnings.join('\n')}`;
   return { bindings, resourceContext, tools: collected.tools, warnings: collected.warnings, memory, memoryHitCount,
     memoryWrite: !toolsOnly && memoryWriteEnabled(record, memory, input) };
