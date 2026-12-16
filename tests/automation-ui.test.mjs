@@ -63,7 +63,7 @@ function harness(initialProps = {}, confirm = async () => true, factory = create
     scheduleOccurrences: async id => { calls.push(id); return { items: [] }; },
   };
   const window = { setInterval: callback => { intervals.add(callback); return callback; }, clearInterval: callback => intervals.delete(callback) };
-  const names = ['StudioSubnav', 'ResourcesPage', 'CodexPluginMarketItem', 'OperationalPageHeading', 'Pill', 'EmptyState', 'ResourceDialog', 'StudioPageTabs', 'OperationalPager'];
+  const names = ['Menu', 'MenuItemButton', 'StudioSubnav', 'ResourcesPage', 'CodexPluginMarketItem', 'OperationalPageHeading', 'Pill', 'EmptyState', 'ResourceDialog', 'StudioPageTabs', 'OperationalPager'];
   const { AutomationPage: Page } = factory({
     ui: { React: { createElement: h, useState, useEffect, useRef, Fragment: 'fragment' }, BRAND: {}, buttonStyle: () => ({}), inputStyle: () => ({}), ...Object.fromEntries(names.map(name => [name, name])) }, hostRemote: api, actions: { confirm }, window, document: { hidden: false },
   });
@@ -275,6 +275,8 @@ test('embedded automation reads and manages only the current cloud Agent', async
   assert.match(ui.text(ui.dialog()), new RegExp(`Cloud ${cloudId}`));
   assert.equal(ui.nodes().filter(node => node.type === 'select').length, 1, 'only the schedule type is selectable');
   ui.buttons('取消')[0].props.onClick(); await ui.settle();
+  assert.equal(ui.nodes().some(node => node.props['aria-label'] === '使用模板 每日简报'), false);
+  ui.buttons('新建自动化')[0].props.onClick(); await ui.settle();
   ui.nodes().find(node => node.props['aria-label'] === '使用模板 每日简报').props.onClick(); await ui.settle();
   assert.equal(ui.nodes().find(node => node.props.placeholder === '例如：每日工作摘要').props.value, '每日工作摘要');
   ui.nodes().find(node => node.props.placeholder === '例如：每日工作摘要').props.onChange({ target: { value: 'New cloud task' } });
@@ -282,7 +284,7 @@ test('embedded automation reads and manages only the current cloud Agent', async
   ui.nodes().find(node => node.type === 'form').props.onSubmit({ preventDefault() {} }); await ui.settle();
   ui.nodes().find(node => node.props.role === 'switch').props.onClick(); await ui.settle();
   ui.buttons('执行一次')[0].props.onClick(); await ui.settle();
-  ui.buttons('删除')[0].props.onClick(); await ui.settle();
+  ui.nodes().find(n => n.type === 'MenuItemButton' && ui.text(n) === '删除').props.onSelect(); await ui.settle();
   assert.deepEqual(writes.map(entry => [entry[0], entry[1], entry.at(-1)]), [
     ['create', cloudId, 'cloud'], ['update', cloudId, 'cloud'], ['run', cloudId, 'cloud'], ['delete', cloudId, 'cloud'],
   ]);
@@ -301,7 +303,7 @@ test('switching the cloud Agent ignores late requests and cancels the old delete
   };
   ui.api.deleteSchedule = async (...args) => { deletes.push(args); };
   await ui.settle();
-  ui.buttons('删除')[0].props.onClick();
+  ui.nodes().find(n => n.type === 'MenuItemButton' && ui.text(n) === '删除').props.onSelect();
   await ui.tick();
   await ui.changeProps({ embedded: true, agent: cloudAgent(b) });
   delayedRead.resolve({ items: [scopedTask(a, 'obsolete')], availability: scopedAvailability(a) });

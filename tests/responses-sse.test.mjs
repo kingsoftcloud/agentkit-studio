@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeResponsesSse } from '../src/responses-sse.mjs';
-import { createDshResponsesProxy, mountDshResponsesProxy } from '../src/host/services/dsh-responses-proxy.mjs';
+import { createDshResponsesProxy, mountDshModelRoutes } from '../src/host/services/dsh-responses-proxy.mjs';
 import { createCodexModelProxy } from '../src/providers/codex-model-proxy.mjs';
+import { KSYUN_DEFAULT_ROUTE } from '../src/model-route.mjs';
 
 async function collect(source) {
   return Buffer.concat(await Array.fromAsync(normalizeResponsesSse(source))).toString();
@@ -95,6 +96,30 @@ test('DSH Responses relay keeps request bytes, credentials, status and errors an
   } finally { await proxy.close(); }
 });
 
+test('an older provider map keeps its custom routes and inherits the missing Studio preset only while mounted', async () => {
+  const hooks = new Map();
+  const preset = { displayName: '金山云模型服务', api: 'openai-completions', apiKeyEnv: 'STUDIO_KEY' };
+  const custom = { api: 'openai-completions', apiKeyEnv: 'CUSTOM_KEY' };
+  const raw = { providers: { custom } };
+  const fiber = { runtime: { name: 'llm-pi-ai' }, uid: 1, config: raw,
+    update(config, noSave) {
+      assert.equal(noSave, true);
+      this.effective = hooks.get('internal/config')(this, () => config);
+    } };
+  const settings = { describe: () => [{ ns: 'llm-pi-ai', base: { providers: { [KSYUN_DEFAULT_ROUTE]: preset } } }] };
+  let dispose;
+  const ctx = { on(event, fn) { hooks.set(event, fn); }, effect(setup) { dispose = setup(); },
+    get(name) { return { settings, loader: { entries: () => [{ fiber }] } }[name]; } };
+  await mountDshModelRoutes(ctx);
+  try {
+    assert.deepEqual(fiber.effective.providers, { [KSYUN_DEFAULT_ROUTE]: preset, custom });
+    assert.deepEqual(raw.providers, { custom });
+    const edited = { providers: { [KSYUN_DEFAULT_ROUTE]: { ...preset, apiKeyEnv: 'MY_KEY' }, custom } };
+    assert.equal(hooks.get('internal/config')(fiber, () => edited), edited);
+  } finally { await dispose(); }
+  assert.equal(fiber.effective, raw);
+});
+
 test('native DSH projects existing and edited Starliu Responses routes for the lifetime of this Host', async () => {
   const hooks = new Map();
   const gateway = { api: 'openai-responses', baseURL: 'http://kspmas.ksyun.com/v1', apiKeyEnv: 'UPSTREAM_KEY' };
@@ -108,7 +133,7 @@ test('native DSH projects existing and edited Starliu Responses routes for the l
   let dispose;
   const ctx = { on(event, listener) { hooks.set(event, listener); }, effect(setup) { dispose = setup(); },
     get(name) { if (name === 'loader') return { entries: () => [{ fiber: provider }] }; } };
-  await mountDshResponsesProxy(ctx);
+  await mountDshModelRoutes(ctx);
   try {
     const projected = provider.effective.providers;
     assert.match(projected['agentkit-studio-shared'].baseURL, /^http:\/\/127\.0\.0\.1:\d+\/agentkit\/models\/http\/v1$/);
@@ -150,7 +175,7 @@ test('legacy Studio routes scope their shared effort to capable models without r
     } };
   const ctx = { on(event, cb) { hooks.set(event, cb); }, effect(setup) { dispose = setup(); },
     get(key) { if (key === 'loader') return { entries: () => [{ fiber }] }; } };
-  await mountDshResponsesProxy(ctx);
+  await mountDshModelRoutes(ctx);
   try {
     const projected = fiber.effective.providers;
     assert.equal(Object.hasOwn(projected[route], 'reasoning'), false);

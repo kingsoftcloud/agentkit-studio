@@ -1,6 +1,7 @@
 import { cloudAutomationEmpty, cloudAutomationIssue } from '../state/cloud-automation-status.mjs';
 import { cloudScheduleGuidance } from '../../cloud-schedule-guidance.mjs';
 import { createStatusText } from '../components/status-text.mjs';
+import { scheduleCard, scheduleIcon, scheduleTime, scheduleToolbar } from '../components/cloud-automation.mjs';
 import { createScheduleSession } from '../components/schedule-session.mjs';
 import { refreshIcon } from '../components/refresh-icon.mjs';
 import { localDateTimeValue, scheduleLabel, scheduleNeedsRefresh } from '../state/automation-data.mjs';
@@ -21,7 +22,7 @@ const templates = [
 ];
 
 export function createAutomationPage({
-  ui: { React: { useEffect, useState, createElement: h, useRef, Fragment }, EmptyState, OperationalPageHeading, OperationalPager, ResourceDialog, StudioPageTabs, buttonStyle, inputStyle, BRAND = DEFAULT_BRAND },
+  ui: { React: { useEffect, useState, createElement: h, useRef, Fragment }, Menu, MenuItemButton, EmptyState, OperationalPageHeading, OperationalPager, ResourceDialog, StudioPageTabs, buttonStyle, inputStyle, BRAND = DEFAULT_BRAND },
   hostRemote, actions, window = globalThis.window, document = globalThis.document
 }) {
   const Pill = createStatusText(h);
@@ -67,6 +68,7 @@ export function createAutomationPage({
     const [editorOpen, setEditorOpen] = useState(false);
     const [saving, setSaving] = useState(false);
     const [busyTask, setBusyTask] = useState('');
+    const [openMenu, setOpenMenu] = useState('');
     const [historyTask, setHistoryTask] = useState('');
     const [editingTask, setEditingTask] = useState(null);
     const [detailTask, setDetailTask] = useState(null);
@@ -162,7 +164,7 @@ export function createAutomationPage({
     };
     useEffect(() => {
       requestScope.active = true;
-      setTasks([]); setNativeTasks([]); setAgents([]); setEditorOpen(false); setEditingTask(null); setDetailTask(null); setHistoryTask('');
+      setTasks([]); setNativeTasks([]); setAgents([]); setEditorOpen(false); setEditingTask(null); setDetailTask(null); setHistoryTask(''); setOpenMenu('');
       setHistoryRows([]); setHistoryStatus('idle'); setHistoryFailures(0); setOccurrenceErrors({}); setLatestOccurrences({}); setAgentFilter('');
       setAvailability(null); setMessage(''); setSaving(false); setBusyTask('');
       setForm(previous => ({ ...previous, agentId: '', ...(embedded ? { displayName: '', prompt: '' } : {}) }));
@@ -374,42 +376,67 @@ export function createAutomationPage({
       const reason = cloudScope && !task.enabled && cloudScheduleGuidance(task.disabledReason);
       return reason ? h('div', { className: 'af-note', 'data-tone': 'warn' }, reason.title, '。', reason.detail) : null;
     };
-    const occurrenceTable = items => h('div', { className: 'studio-table-scroll' }, h('table', { className: 'studio-tbl' },
-      h('thead', null, h('tr', null, ['执行记录', '状态', '时间'].map(label => h('th', { key: label }, label)))),
-      h('tbody', null, items.map(item => {
+    const occurrenceTable = items => {
+      const rows = items.map(item => {
         const state = String(item.state || '').toLowerCase();
         const guidance = cloudScope && cloudScheduleGuidance(item.errorCode);
         const task = cloudScope && tasks.find(row => row.taskId === item.taskId && (!item.agentId || item.agentId === row.target?.agentId));
         const targetId = task && taskAgentId(task);
         const trigger = item.trigger === 'schedule' ? '定时触发' : item.trigger === 'manual' ? '手动触发' : '';
-        const source = [['触发方式', trigger], ['计划时间', item.scheduledFor ? new Date(item.scheduledFor).toLocaleString() : ''],
+        const source = [['执行 ID', item.occurrenceId], ['触发方式', trigger], ['计划时间', item.scheduledFor ? new Date(item.scheduledFor).toLocaleString() : ''],
           ['运行版本', item.agentVersionId], ['会话 ID', item.sessionId], ['运行 ID', item.runId], ['调用 ID', item.commandId]]
           .filter(([, value]) => typeof value === 'string' && value);
-        return h('tr', { key: item.occurrenceId || `${item.taskId || ''}-${item.scheduledFor}`,
-          'data-schedule-occurrence': item.occurrenceId, 'data-schedule-execution-state': state },
-        h('td', null, item.taskName ? h('strong', null, item.taskName) : null,
-          h('div', null, item.occurrenceId || '—'),
-          guidance ? h('div', null, guidance.title, '。', guidance.detail)
-            : item.detail || item.errorCode ? h('div', null, item.detail || item.errorCode) : null,
-          targetId && h(ScheduleSession, {
-            key: JSON.stringify([targetId, item.taskId, item.occurrenceId, item.sessionId, item.commandId]),
-            item, agentId: targetId, taskPrompt: task.command?.payload?.content,
-            showResult: succeeded(state) && !item.resultText,
-            onNewChat: targetId === embeddedAgentId ? onNewChat : undefined, busy: chatBusy,
-            onEdit: () => { setDetailTask(null); startEdit(task); },
-          }),
-          source.length ? h('details', { className: 'af-note' }, h('summary', null, '执行信息'),
-            h('dl', { className: 'ak-workbench-facts' }, source.map(([label, value]) => h('div', { key: label },
-              h('dt', null, label), h('dd', { style: { overflowWrap: 'anywhere' } }, value))))) : null,
-          item.resultText ? h('details', { className: 'af-note' }, h('summary', null, '查看执行结果'),
-            h('div', { style: { color: BRAND.ink, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '260px', overflow: 'auto', padding: '8px 0', lineHeight: 1.6 } }, item.resultText)) : null),
-        h('td', null, h(Pill, { tone: succeeded(state) ? 'accent' : ['failed', 'error', 'cancelled', 'rejected'].includes(state) ? 'signal' : 'neutral' }, executionStates[state] || '状态未知')),
-        h('td', null, item.completedAt ? new Date(item.completedAt).toLocaleString() : item.startedAt ? new Date(item.startedAt).toLocaleString() : item.scheduledFor ? new Date(item.scheduledFor).toLocaleString() : '—'));
-      }))));
+        const timestamp = item.completedAt || item.startedAt || item.scheduledFor;
+        const statusLabel = executionStates[state] || '状态未知';
+        const props = { key: item.occurrenceId || `${item.taskId || ''}-${item.scheduledFor}`,
+          'data-schedule-occurrence': item.occurrenceId, 'data-schedule-execution-state': state };
+        const notice = guidance ? h('div', { className: 'ak-schedule-guidance' }, guidance.title, '。', guidance.detail)
+          : item.detail || item.errorCode ? h('div', { className: 'ak-schedule-guidance' }, item.detail || item.errorCode) : null;
+        const session = targetId && h(ScheduleSession, {
+          key: JSON.stringify([targetId, item.taskId, item.occurrenceId, item.sessionId, item.commandId]),
+          item, agentId: targetId, taskPrompt: task.command?.payload?.content,
+          showResult: succeeded(state) && !item.resultText,
+          onNewChat: targetId === embeddedAgentId ? onNewChat : undefined, busy: chatBusy,
+          onEdit: () => { setDetailTask(null); startEdit(task); },
+        });
+        const info = source.length ? h('details', { className: embedded ? 'af-note ak-execution-info' : 'af-note' },
+          h('summary', null, '执行信息', embedded && scheduleIcon(h, 'down', 14)),
+          h('dl', { className: 'ak-workbench-facts' }, source.map(([label, value]) => h('div', { key: label },
+            h('dt', null, label), h('dd', { style: { overflowWrap: 'anywhere' } }, value))))) : null;
+        const text = item.resultText ? h('details', { className: 'af-note' }, h('summary', null, '查看执行结果'),
+          h('div', { style: { color: BRAND.ink, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '260px', overflow: 'auto', padding: '8px 0', lineHeight: 1.6 } }, item.resultText)) : null;
+        if (embedded) {
+          const tone = succeeded(state) ? 'succeeded' : ['failed', 'error', 'rejected'].includes(state) ? 'failed' : 'clock';
+          return h('li', { ...props, className: 'ak-execution' },
+            item.taskName && h('strong', { className: 'ak-execution-task' }, item.taskName),
+            h('div', { className: 'ak-execution-meta' },
+              h('span', { className: 'ak-execution-state', 'data-state': tone },
+                scheduleIcon(h, tone, 14), statusLabel),
+              timestamp && h('time', { dateTime: timestamp, title: new Date(timestamp).toLocaleString() }, scheduleTime(timestamp)),
+              trigger && h('span', null, trigger)),
+            notice, session, text, info);
+        }
+        return h('tr', props,
+          h('td', null, item.taskName && h('strong', null, item.taskName), h('div', null, item.occurrenceId || '—'), notice, session, info, text),
+          h('td', null, h(Pill, { tone: succeeded(state) ? 'accent' : ['failed', 'error', 'cancelled', 'rejected'].includes(state) ? 'signal' : 'neutral' }, statusLabel)),
+          h('td', null, timestamp ? new Date(timestamp).toLocaleString() : '—'));
+      });
+      return embedded ? h('ul', { className: 'ak-executions', 'aria-label': '执行记录' }, rows)
+        : h('div', { className: 'studio-table-scroll' }, h('table', { className: 'studio-tbl' },
+          h('thead', null, h('tr', null, ['执行记录', '状态', '时间'].map(label => h('th', { key: label }, label)))), h('tbody', null, rows)));
+    };
     const taskCard = task => {
       const target = agents.find(item => agentId(item) === task?.target?.agentId);
       const active = historyTask === task.taskId;
       const latest = latestOccurrence(task);
+      if (embedded) return scheduleCard({
+        h, Menu, MenuItemButton, task, latest, active, notice: taskNotice(task), frequency: scheduleLabel(task),
+        status: taskStatus(task), label: taskStateLabel(task), busy: busyTask === task.taskId,
+        menuOpen: openMenu === task.taskId, setMenuOpen: open => setOpenMenu(open ? task.taskId : ''),
+        onDetail: () => openDetail(task), onHistory: () => showHistory(task), onRun: () => void runNow(task),
+        onEdit: () => startEdit(task), onDelete: () => void remove(task), toggle: () => void toggle(task),
+        history: active && (history.length ? occurrenceTable(history.slice(0, 8)) : occurrencePlaceholder(historyView)),
+      });
       return h('section', { key: task.taskId, className: 'studio-task-row studio-row' },
         h('span', { className: 'studio-tile', 'aria-hidden': 'true' }, '◷'),
         h('div', { className: 'studio-row-main' },
@@ -453,11 +480,17 @@ export function createAutomationPage({
         agentId: createAgents.some(item => agentId(item) === previous.agentId) ? previous.agentId : agentId(createAgents[0]) }));
       setEditorOpen(true); setError(''); setMessage('');
     };
-    const controls = h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
-      status === 'ready' && (!embedded || createAgents.length > 0) ? h(Pill, { tone: availability?.triggerActive ? 'accent' : 'neutral' }, availability?.triggerActive ? '调度运行中' : '调度待就绪') : null,
-      !legacyLocalOnly && (!embedded || createAgents.length > 0) ? h('button', { type: 'button', onClick: openEditor, disabled: status !== 'ready' || !createAgents.length,
+    const controls = embedded ? h('div', { className: 'ak-schedule-top' },
+      h('div', { className: 'ak-schedule-status' },
+        status === 'ready' && createAgents.length > 0 && h(Pill, { tone: availability?.triggerActive ? 'accent' : 'neutral' }, availability?.triggerActive ? '调度运行中' : '调度待就绪'),
+        h('span', null, description)),
+      h('button', { type: 'button', className: 'ak-schedule-refresh', title: '刷新自动化', 'aria-label': '刷新自动化', onClick: () => void load() }, refreshIcon(h)),
+      createAgents.length > 0 && h('button', { type: 'button', className: 'ak-schedule-create', onClick: openEditor,
+        disabled: status !== 'ready' }, scheduleIcon(h, 'add'), '新建自动化')) : h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
+      status === 'ready' ? h(Pill, { tone: availability?.triggerActive ? 'accent' : 'neutral' }, availability?.triggerActive ? '调度运行中' : '调度待就绪') : null,
+      !legacyLocalOnly ? h('button', { type: 'button', onClick: openEditor, disabled: status !== 'ready' || !createAgents.length,
         style: { ...buttonStyle(), background: BRAND.primaryFill, color: BRAND.primaryText, borderColor: 'transparent' } }, '新建自动化') : null,
-      h('button', { type: 'button', onClick: () => void load(), 'aria-label': embedded ? '刷新自动化' : '刷新', title: '刷新',
+      h('button', { type: 'button', onClick: () => void load(), 'aria-label': '刷新', title: '刷新',
         style: { ...buttonStyle(), width: '32px', padding: 0, border: 0, background: 'transparent' } }, refreshIcon(h)));
 
     const actionButton = (label, click) => h('button', { type: 'button', className: 'af-btn', onClick: click }, label);
@@ -477,14 +510,17 @@ export function createAutomationPage({
       return h('section', { 'data-cloud-agent-automation': embeddedAgentId }, h(EmptyState, { ...emptyCloud, action }));
     }
     return h('div', { className: 'studio-operational-surface studio-automation-surface', 'data-cloud-agent-automation': embedded ? embeddedAgentId : undefined },
-      embedded ? h('div', { className: 'ak-workbench-row', style: { justifyContent: 'space-between', flexWrap: 'wrap' } },
-        h('p', { className: 'af-note' }, description), controls) : h(OperationalPageHeading, { title: '自动化', detail: description, action: controls }),
+      embedded ? controls : h(OperationalPageHeading, { title: '自动化', detail: description, action: controls }),
       scopeTabs,
       status === 'ready' && readError ? h('div', { role: 'alert', className: 'af-note', 'data-tone': 'warn' }, readError) : null,
       status === 'loading' ? h(EmptyState, { icon: '·', title: '正在读取自动化', detail: '读取计划、可用 Agent 和调度器状态。' }) : null,
       status === 'error' ? h(EmptyState, { icon: '!', title: '自动化不可用', detail: readError, action: h('button', { type: 'button', onClick: () => void load(), style: buttonStyle() }, '重新读取') }) : null,
       status === 'ready' ? h(Fragment, null,
         editorOpen ? h(ResourceDialog, { title: editingTask ? '编辑自动化' : '新建自动化', detail: embedded ? '为当前云端 Agent 设置触发规则。' : scope === 'cloud' ? '选择已部署的 Agent 和触发规则，由云端调度执行。' : legacyLocalOnly ? '修改当前本地 Agent 任务的触发规则。' : '选择本地 Agent 和触发规则。', manageFocus: embedded, onClose: () => { if (!saving) setEditorOpen(false); } }, h('form', { onSubmit: event => { event.preventDefault(); void save(); }, style: { display: 'grid', gap: '14px' } },
+          embedded && !editingTask && h('div', { className: 'ak-schedule-templates' },
+            h('span', null, '常用模板'), templates.map(template => h('button', { key: template.id, type: 'button',
+              title: template.description + ' · ' + template.time, 'aria-label': '使用模板 ' + template.label,
+              onClick: () => openTemplate(template.id) }, template.label))),
           h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '12px' } },
             embedded ? h('div', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '绑定 Agent', h('p', { style: { color: BRAND.ink, fontSize: '13px' } }, agentName(agent)))
               : h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '绑定 Agent', h('select', { value: form.agentId, disabled: Boolean(editingTask), onChange: event => setForm(previous => ({ ...previous, agentId: event.target.value })), style: inputStyle() }, (editingTask ? agents : createAgents).map(item => h('option', { key: agentId(item), value: agentId(item) }, `${agentName(item)} · ${agentId(item)}`)))),
@@ -500,19 +536,15 @@ export function createAutomationPage({
           error ? h('div', { role: 'alert', style: { color: BRAND.danger, fontSize: '12px' } }, error) : null,
           h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '2px' } }, h('button', { type: 'button', onClick: () => setEditorOpen(false), disabled: saving, style: { ...buttonStyle(), background: BRAND.surface } }, '取消'), h('button', { type: 'submit', disabled: saving || !agents.length, style: { ...buttonStyle(), color: saving || !agents.length ? BRAND.inkMuted : BRAND.primaryText, background: saving || !agents.length ? BRAND.accentSoft : BRAND.primaryFill, borderColor: saving || !agents.length ? BRAND.border : 'transparent' } }, saving ? '保存中…' : editingTask ? '保存修改' : '创建'))),
         ) : null,
-        h('section', { style: { display: 'grid', gap: '12px', marginBottom: '14px', border: '.5px solid ' + BRAND.border, borderRadius: '14px', padding: '14px 16px', background: BRAND.surface } },
+        embedded ? scheduleToolbar(h, { section, setSection, count: tasks.length, query, setQuery, viewMode, setViewMode })
+          : h('section', { style: { display: 'grid', gap: '12px', marginBottom: '14px', border: '.5px solid ' + BRAND.border, borderRadius: '14px', padding: '14px 16px', background: BRAND.surface } },
           h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' } },
             h('div', { style: { display: 'flex', gap: '6px' } }, h('button', { type: 'button', onClick: () => setSection('tasks'), style: { ...buttonStyle(), background: section === 'tasks' ? BRAND.accentSoft : BRAND.surface } }, `全部任务 ${tasks.length}`), h('button', { type: 'button', onClick: () => setSection('history'), style: { ...buttonStyle(), background: section === 'history' ? BRAND.accentSoft : BRAND.surface } }, '执行记录')),
             h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
               h('input', { value: query, onChange: event => setQuery(event.target.value), placeholder: '搜索任务或提示词', 'aria-label': '搜索自动化', style: { ...inputStyle(), width: '180px' } }),
               !embedded ? h('select', { value: agentFilter, onChange: event => setAgentFilter(event.target.value), 'aria-label': '按 Agent 筛选', style: { ...inputStyle(), width: '170px' } }, h('option', { value: '' }, '全部 Agent'), agents.map(item => h('option', { key: agentId(item), value: agentId(item) }, agentName(item)))) : null,
               section === 'tasks' ? h('button', { type: 'button', onClick: () => setViewMode(viewMode === 'board' ? 'list' : 'board'), style: { ...buttonStyle(), background: BRAND.surface } }, viewMode === 'board' ? '列表视图' : '看板视图') : null)),
-          section === 'tasks' && !legacyLocalOnly && (!embedded || createAgents.length > 0) ? embedded ? h('section', { className: 'ak-workbench-automation-templates' },
-            h('strong', null, '常用模板'), h('div', null, templates.map(template => h('article', { key: template.id },
-              h('div', null, h('strong', null, template.label), h('span', null, template.time), h('small', null, template.description)),
-              h('button', { type: 'button', className: 'af-btn', 'data-size': 'sm', disabled: !createAgents.length,
-                'aria-label': `使用模板 ${template.label}`, onClick: () => openTemplate(template.id) }, '使用模板')))))
-            : h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', color: BRAND.inkMuted, fontSize: '11px' } },
+          section === 'tasks' && !legacyLocalOnly ? h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', color: BRAND.inkMuted, fontSize: '11px' } },
               h('span', null, '从常用任务开始：'), templates.map(template => h('button', { key: template.id, type: 'button',
                 onClick: () => openTemplate(template.id), disabled: !createAgents.length, style: { ...buttonStyle(), background: BRAND.surface } }, `${template.label} · ${template.time}`))) : null),
 
@@ -534,7 +566,7 @@ export function createAutomationPage({
           const pageItems = pagedTasks.filter(task => taskStatus(task) === group.id);
           return h('section', { key: group.id, style: { display: 'grid', alignContent: 'start', gap: '10px', minWidth: 0 } }, h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 2px', color: BRAND.inkMuted, fontSize: '12px', fontWeight: 500 } }, h('span', null, group.label), h('span', null, String(items.length))), pageItems.length ? pageItems.map(taskCard) : h('div', { style: { border: '.5px solid ' + BRAND.border, borderRadius: '12px', padding: '18px', color: BRAND.inkMuted, fontSize: '12px', textAlign: 'center' } }, group.id === 'scheduled' && !legacyLocalOnly ? '新建任务，安排下一次执行' : '暂无任务'));
         }))),
-        section === 'tasks' && visibleTasks.length ? h(OperationalPager, { page: taskPage, pageSize: taskPageSize, total: visibleTasks.length, onChange: setTaskPage }) : null,
+        section === 'tasks' && visibleTasks.length > (embedded ? taskPageSize : 0) ? h(OperationalPager, { page: taskPage, pageSize: taskPageSize, total: visibleTasks.length, onChange: setTaskPage }) : null,
         message ? h('div', { role: 'status', style: { marginTop: '12px', color: BRAND.accentStrong, fontSize: '12px' } }, message) : null,
         error ? h('div', { role: 'alert', style: { marginTop: '12px', color: BRAND.danger, fontSize: '12px' } }, error) : null,
       ) : null);

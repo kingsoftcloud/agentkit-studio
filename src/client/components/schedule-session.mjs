@@ -1,3 +1,5 @@
+import { scheduleIcon } from './cloud-automation.mjs';
+
 // This is a read-only receipt. An interactive retry must start a new
 // conversation and leave the text as a draft for the user to review.
 export function createScheduleSession({ createElement: h, useState, useEffect }, hostRemote) {
@@ -27,15 +29,16 @@ export function createScheduleSession({ createElement: h, useState, useEffect },
     const reply = result?.messages?.findLast(row => row.role === 'assistant')?.text;
     const button = (label, onClick, props) => h('button', {
       type: 'button', className: 'af-btn', 'data-size': 'sm', onClick, ...props,
-    }, label);
+    }, props?.['data-action'] === 'chat' && scheduleIcon(h, 'chat', 14), label,
+    props?.['data-action'] === 'draft' && scheduleIcon(h, 'next', 14));
     const toggle = (id, label) => button((panel === id ? '收起' : '查看') + label,
-      () => setPanel(panel === id ? '' : id), { 'aria-expanded': panel === id });
+      () => setPanel(panel === id ? '' : id), { 'aria-expanded': panel === id, 'data-action': id });
     return h('div', { className: 'studio-schedule-session' },
       h('div', { className: 'studio-schedule-actions' },
         canRead && showResult && toggle('result', '执行结果'),
         canRead && toggle('chat', '会话'),
         interaction && onNewChat && button('在新对话中处理', () => onNewChat(original || taskPrompt), {
-          disabled: busy, title: '将任务填入此云端 Agent 的新对话，补充信息后再发送。',
+          'data-action': 'draft', disabled: busy, title: '将任务填入此云端 Agent 的新对话，补充信息后再发送。',
         }),
         interaction && onEdit && button('编辑任务', onEdit, { 'data-variant': 'ghost' })),
       open && canRead && h('section', {

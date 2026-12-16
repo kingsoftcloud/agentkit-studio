@@ -349,13 +349,6 @@ tr:is(:hover,:focus-within) .ak-agent-name-line > button[aria-label] { opacity: 
 .ak-local-eval-form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); align-items: end; gap: 12px; }
 .ak-local-eval-form-row :is(input, select) { min-width: 0; max-width: 100%; }
 
-.ak-workbench-automation-templates { display: grid; gap: 12px; padding: 14px; border-radius: 8px; background: var(--agent-surface); }
-.ak-workbench-automation-templates > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 12px; }
-.ak-workbench-automation-templates article { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 12px; border: 1px solid var(--agent-divider); border-radius: 8px; background: var(--agent-panel); }
-.ak-workbench-automation-templates strong { font-size: 13px; font-weight: 500; }
-.ak-workbench-automation-templates article :is(span,small) { display: block; line-height: 18px; font-size: 12px; }
-.ak-workbench-automation-templates article span { color: var(--agent-blue-text); }
-.ak-workbench-automation-templates article small { color: var(--agent-caption); }
 
 [data-studio-agent-form].ak-agent-form-workbench { padding-block-start: var(--dsh-frame-top-clearance, 12px); }
 .ak-agent-form-back { margin-bottom: 24px; }

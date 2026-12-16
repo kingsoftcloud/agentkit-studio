@@ -15,13 +15,20 @@ export async function openOnboardingConnection(model) {
 
 export async function verifyDesktopGeneralSettings(page, version) {
   const dialog = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: '通用设置', exact: true }) });
+  await dialog.getByRole('button', { name: '模型', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: /^编辑 金山云模型服务/ })).toBeVisible({ timeout: 30000 });
+  await expect(dialog.getByRole('button', { name: /^删除 金山云模型服务/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: '通用设置', exact: true }).click();
+  await expect(dialog.getByText('隐私与数据', { exact: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'AgentKit Studio', exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('switch', { name: '下一句提示', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('switch', { name: /上传 Session Log/ })).toHaveAttribute('aria-checked', 'false');
+  await expect(dialog.getByRole('switch', { name: '启用新版文件预览', exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect(dialog.getByText(`当前版本：${version}`, { exact: true })).toBeVisible({ timeout: 30000 });
   await dialog.getByText('组件与连接信息', { exact: true }).click();
   await expect(dialog.locator('.studio-version-details').getByText('已连接', { exact: true })).toBeVisible();
-  return { desktopGeneralSettingsVisible: true, hostConnected: true };
+  return { desktopGeneralSettingsVisible: true, hostConnected: true, builtInKsyunVisible: true,
+    desktopPrivacyVisible: true, officialSessionLogUploadDefault: false, newFilePreviewDefault: true };
 }
 
 /** The release qualification profile has no device registration or relay credentials. */
