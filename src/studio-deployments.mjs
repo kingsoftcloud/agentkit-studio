@@ -609,8 +609,10 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     const record = await owned(id), remote = await remoteOrRetire(record);
     return { deploymentId: id, ...await readDeploymentLogs(client.forAgent(record.cloudAgentId), remote, null, signal) };
   }
-  async function runtimeLogs({ agentId, instance = '', listOnly = false, release } = {}, signal) {
-    if (!cloudId(agentId) || typeof instance !== 'string' || instance.length > 253 || (release != null && (listOnly || instance))) {
+  async function runtimeLogs({ agentId, instance = '', listOnly = false, release, range } = {}, signal) {
+    if (!cloudId(agentId) || typeof instance !== 'string' || instance.length > 253 || (release != null && (listOnly || instance || range != null))
+      || (range != null && (listOnly || !Number.isSafeInteger(range.startTime) || !Number.isSafeInteger(range.endTime)
+        || range.startTime <= 0 || range.startTime >= range.endTime))) {
       throw portableError('INVALID_QUERY', '实例日志查询无效');
     }
     const resolved = await configuration.resolve(), scope = await workbenchScope(resolved);
@@ -641,7 +643,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       }
     }
     const unavailable = Boolean(instance && !instances.includes(instance));
-    const tail = listOnly || unavailable ? { lines: [], total: 0 } : await readDeploymentLogs(agent, remote, instance, signal, release);
+    const tail = listOnly || unavailable ? { lines: [], total: 0 } : await readDeploymentLogs(agent, remote, instance, signal, release, range);
     if (await workbenchScope() !== scope) throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '云端范围已切换，请重新读取实例日志');
     return listOnly ? { agentId, records } : { agentId, instance, instances, unavailable, ...tail };
   }

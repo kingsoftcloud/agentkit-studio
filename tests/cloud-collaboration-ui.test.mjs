@@ -5,6 +5,7 @@ import { createAgentPublication } from '../src/client/pages/agent-publication.mj
 import { createCloudDraftRestore } from '../src/client/pages/cloud-draft-restore.mjs';
 import { createCloudAgentVersions } from '../src/client/pages/cloud-agent-versions.mjs';
 import { createCloudReleaseViews } from '../src/client/pages/cloud-release-history.mjs';
+import { createAgentPodLogs } from '../src/client/pages/agent-pod-logs.mjs';
 import { createCloudSessionTurns } from '../src/client/pages/cloud-session-turns.mjs';
 import { createDeploymentVerificationPanel } from '../src/client/pages/deployment-verification.mjs';
 import { createCloudObservability } from '../src/host/services/cloud-observability.mjs';
@@ -614,6 +615,33 @@ test('an earlier successful release does not inherit a later deployment failure 
   for (let i = 0; i < 3; i++) { await view.settle(); await new Promise(resolve => setImmediate(resolve)); }
   for (const label of ['发布成功', 'operator-one', '标签 A', 'rev-a', '2 核', '查看目标版本的部署步骤']) assert.ok(view.contains(label), label);
   for (const label of ['本次发布失败。当前服务状态请查看「云端运行」。', '8753 ms']) assert.equal(view.contains(label), false, label);
+});
+
+test('Pod log search keeps line numbers and refuses results for another time range', async () => {
+  const ranges = [];
+  const view = mount(createAgentPodLogs, {
+    async runtimeLogs(agentId, instance, signal, release, range) {
+      assert.equal(release, undefined);
+      ranges.push(range.endTime - range.startTime);
+      return { agentId, instance, instances: [instance], lines: ['ready', 'Job complete', 'waiting'],
+        range: ranges.at(-1) === 7 * 86400000 ? { ...range, endTime: range.endTime - 1 } : range };
+    },
+  }, { agentId: 'ar-a', initialInstance: 'pod-a' }, { renderChild: 'LogOutput' });
+  await view.settle();
+  view.button('暂停跟随').props.onClick();
+  await view.settle();
+  assert.equal(ranges[0], 86400000);
+  const reads = ranges.length;
+  view.elements().find(node => node.props.type === 'search').props.onChange({ target: { value: 'job' } });
+  await view.settle();
+  assert.deepEqual(view.elements().filter(node => node.type === 'li').map(node => [node.props['data-line'], ...node.children]),
+    [[2, 'Job complete']]);
+  assert.equal(ranges.length, reads);
+  view.button('近7天').props.onClick();
+  await view.settle();
+  assert.equal(ranges.at(-1), 7 * 86400000);
+  assert.ok(view.elements().some(node => node.props.role === 'alert'));
+  assert.equal(view.contains('Job complete'), false);
 });
 
 test('release detail follows server progress, keeps failure evidence and opens the selected step log window', async () => {
