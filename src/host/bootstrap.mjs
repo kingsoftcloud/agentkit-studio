@@ -839,18 +839,28 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
           if (!strictResources && !portableRuntime && !managedRuntime && error?.code === 'MCP_NOT_FOUND') continue;
           throw error;
         }
+        const authMode = typeof binding === 'object' && binding?.authMode === 'oauth' ? 'oauth' : 'api_key';
+        const displayLabel = typeof binding === 'object'
+          ? String(binding?.description || binding?.name || resourceId).trim()
+          : resourceId;
         for (const tool of listed || []) {
           const rawName = String(tool?.name || '').trim();
           if (!rawName) continue;
           const name = disambiguateMcpToolName(rawName, resourceId, seenNames);
           seenNames.add(name);
           const baseDescription = String(tool.description || '');
-          const description = name !== rawName
-            ? (baseDescription ? `${baseDescription} [MCP: ${resourceId}]` : `MCP Tool ${rawName} [MCP: ${resourceId}]`)
+          const hasMcpTag = baseDescription.includes('[MCP:');
+          const tag = resourceId
+            ? `[MCP: ${displayLabel && displayLabel !== resourceId ? `${displayLabel} / ${resourceId}` : resourceId}]`
+            : '';
+          const description = tag && !hasMcpTag
+            ? (baseDescription ? `${baseDescription} ${tag}` : `MCP Tool ${rawName} ${tag}`)
             : baseDescription;
           mcpContracts.push({
             resourceId,
             mcpResourceId: resourceId,
+            mcpAuthMode: authMode,
+            mcpDisplayName: displayLabel || resourceId,
             name,
             mcpToolName: rawName,
             description,

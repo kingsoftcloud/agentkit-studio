@@ -501,6 +501,42 @@ export class DshPresetAdmission {
       const skillDefinitions = eligibility.local && typeof this.getSkillDefinitions === 'function'
         ? await recoverResources(() => this.getSkillDefinitions(resourceAgent), 'skill')
         : [];
+      const mcpBindings = Array.isArray(resourceAgent?.spec?.bindings?.mcpServers)
+        ? resourceAgent.spec.bindings.mcpServers
+        : [];
+      if (eligibility.local && eligibility.runtime === 'dsh-native' && mcpBindings.length) {
+        const byResource = new Map();
+        for (const contract of toolContracts) {
+          if (contract?.executor !== 'mcp' || contract.enabled === false) continue;
+          const rid = String(contract.mcpResourceId || contract.resourceId || '').trim();
+          if (!rid) continue;
+          if (!byResource.has(rid)) byResource.set(rid, []);
+          const toolName = String(contract.name || '').trim();
+          if (toolName) byResource.get(rid).push(toolName);
+        }
+        const summaryLines = mcpBindings.map(binding => {
+          const rid = String(typeof binding === 'string' ? binding : binding?.resourceId || binding?.id || '').trim();
+          if (!rid) return '';
+          const authLabel = typeof binding === 'object' && binding?.authMode === 'oauth' ? 'OAuth' : 'API Key';
+          const label = typeof binding === 'object'
+            ? String(binding?.description || binding?.name || rid).trim()
+            : rid;
+          const display = label && label !== rid ? `${label} (${rid})` : rid;
+          const names = byResource.get(rid) || [];
+          const toolsText = names.length ? `tools: ${names.join(', ')}` : 'no tools exposed';
+          return `- ${display} [${authLabel}]: ${toolsText}`;
+        }).filter(Boolean);
+        if (summaryLines.length) {
+          const mcpNotice = [
+            `Bound MCP servers (${summaryLines.length} total):`,
+            ...summaryLines,
+            'All tools listed above belong to their respective MCP servers (API Key MCP tools are exposed directly as top-level tools with a [MCP: ...] tag; OAuth MCP servers are exposed via mcp_<id> proxy tools).',
+          ].join('\n');
+          const persona = plugins.find(row => row.name === '@deepseek-ai/dsh-persona' || row.id === 'persona');
+          if (persona) persona.config = { ...persona.config, prefix: [persona.config?.prefix, mcpNotice].filter(Boolean).join('\n\n') };
+          else plugins.push({ id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: mcpNotice, includeRuntimeContext: false } });
+        }
+      }
       if (unavailableResources.length) {
         // The unavailable bindings are absent from the tool set; without this
         // note the model still believes it can call them and hallucinates.

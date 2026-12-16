@@ -1098,3 +1098,54 @@ test('a new Harness Team role selects the service preset and recovery keeps its 
   assert.equal((await admission.ensure(record.metadata.id, { requestedPresetId: fresh.presetId })).runtime, 'native-engine');
   assert.equal((await admission.ensure(record.metadata.id, { requestedPresetId: old.presetId })).runtime, 'native-engine');
 });
+
+test('dsh-native preset admission injects Bound MCP servers inventory into persona with auth modes and tool names', async () => {
+  const registered = new Map();
+  const dshRecord = agent({
+    metadata: { id: 'demo/dsh-mcp', name: 'DSH MCP Agent', revision: 1, local: true },
+    spec: {
+      runtime: { type: 'dsh-native' },
+      instructions: { system: 'Base system instructions' },
+      bindings: {
+        mcpServers: [
+          { resourceId: 'mcp_api_1', endpointUrl: 'https://example.invalid/mcp1' },
+          { resourceId: 'mcp_oauth_1', endpointUrl: 'https://example.invalid/mcp2', authMode: 'oauth', description: 'OpenAPI OAuth' },
+        ],
+      },
+    },
+  });
+  const codexRecord = agent({
+    metadata: { id: 'demo/codex-mcp', name: 'Codex MCP Agent', revision: 1, local: true },
+    spec: {
+      runtime: { type: 'codex' },
+      instructions: { system: 'Codex system instructions' },
+      bindings: {
+        mcpServers: [
+          { resourceId: 'mcp_api_1', endpointUrl: 'https://example.invalid/mcp1' },
+        ],
+      },
+    },
+  });
+  const agents = new Map([[dshRecord.metadata.id, dshRecord], [codexRecord.metadata.id, codexRecord]]);
+  const admission = new DshPresetAdmission({
+    getAgent: async id => agents.get(id),
+    getToolContracts: async () => [
+      { resourceId: 'mcp_api_1', mcpResourceId: 'mcp_api_1', name: 'get_weather', description: 'Weather [MCP: mcp_api_1]', executor: 'mcp', enabled: true },
+      { resourceId: 'mcp_oauth_1', mcpResourceId: 'mcp_oauth_1', name: 'mcp_mcp_oauth_1', description: 'OpenAPI [MCP: OpenAPI OAuth / mcp_oauth_1]', executor: 'mcp', enabled: true },
+    ],
+    registry: { register: async value => { registered.set(value.id, value); return () => {}; } },
+  });
+
+  const dshAdmitted = await admission.ensure(dshRecord.metadata.id);
+  const dshPersona = registered.get(dshAdmitted.presetId).plugins.find(p => p.name === '@deepseek-ai/dsh-persona');
+  assert.ok(dshPersona?.config?.prefix);
+  assert.match(dshPersona.config.prefix, /Base system instructions/);
+  assert.match(dshPersona.config.prefix, /Bound MCP servers \(2 total\):/);
+  assert.match(dshPersona.config.prefix, /- mcp_api_1 \[API Key\]: tools: get_weather/);
+  assert.match(dshPersona.config.prefix, /- OpenAPI OAuth \(mcp_oauth_1\) \[OAuth\]: tools: mcp_mcp_oauth_1/);
+
+  const codexAdmitted = await admission.ensure(codexRecord.metadata.id);
+  const codexPersona = registered.get(codexAdmitted.presetId).plugins.find(p => p.name === '@deepseek-ai/dsh-persona');
+  assert.doesNotMatch(String(codexPersona?.config?.prefix || ''), /Bound MCP servers/);
+  await admission.dispose();
+});
