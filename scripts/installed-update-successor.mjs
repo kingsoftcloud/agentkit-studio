@@ -29,7 +29,8 @@ export function connectedSuccessorUI(observation, retainedSessionTitles = []) {
   const host = observation.hostAxText;
   const connected = /(Host 已连接|Host connected)/.test(text)
     || typeof host === 'string' && host.includes('dsh-app://app/')
-      && /Studio Host[\s\S]*已成功读取 Host 配置[\s\S]*已连接/.test(host);
+      && (/Studio Host[\s\S]*已成功读取 Host 配置[\s\S]*已连接/.test(host)
+        || /组件与连接信息[\s\S]*Studio Host\s+(?:文本\s+)?已连接(?:\s|$)/.test(host));
   return connected && retainedSessionTitles.every(title => text.includes(title));
 }
 

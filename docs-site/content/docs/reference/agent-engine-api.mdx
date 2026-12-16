@@ -232,14 +232,14 @@ KCMem 的删除操作作用于整个实例。AICP 的同名接口只删除单条
 | Agent | `ListAgentModels` | AgentEngine Action（POST） | 列出该 Agent 可用的模型 | — | `src/server-client.mjs` |
 | Agent | `GetAgentUiBootstrap` | AgentEngine Action（POST） | 核验当前身份能否使用该 Agent 的对话界面 | `AgentId` | `src/server-client.mjs` |
 | 会话 | `ListSessions` | AgentEngine Action（POST） | 列出会话 | — | `src/server-client.mjs` |
-| 会话 | `GetSession` | AgentEngine Action（POST） | 读取会话详情 | — | `src/server-client.mjs` |
-| 会话 | `ListSessionMessages` | AgentEngine Action（POST） | 分页读会话消息 | — | `src/server-client.mjs` |
+| 会话 | `GetSession` | AgentEngine Action（POST） | 读取会话详情 | `AgentId` | `src/server-client.mjs:276` |
+| 会话 | `ListSessionMessages` | AgentEngine Action（POST） | 分页读会话消息 | `AgentId` | `src/server-client.mjs:277` |
 | 会话 | `ListSessionEvents` | AgentEngine Action（POST） | 读会话事件流 | — | `src/server-client.mjs` |
 | 调度 | `ListAgentSchedules` | AgentEngine Action（POST） | 列出该 Agent 的定时任务 | `AgentId` | `src/server-client.mjs:273` |
 | 调度 | `GetAgentSchedule` | AgentEngine Action（POST） | 读取单个定时任务 | `AgentId` | `src/server-client.mjs:274` |
 | 调度 | `ListAgentScheduleOccurrences` | AgentEngine Action（POST） | 列出定时任务的执行实例 | `AgentId` | `src/server-client.mjs:275` |
-| 观测 | `GetObservabilityOverview` | AgentEngine Action（POST） | 区间观测总览 | `StartTime, EndTime` | `src/server-client.mjs:770` |
-| 观测 | `ListAgentRuntimeStats` | AgentEngine Action（POST） | 按 Agent 列运行统计 | `StartTime, EndTime` | `src/server-client.mjs:776` |
+| 观测 | `GetObservabilityOverview` | AgentEngine Action（POST） | 区间观测总览 | `StartTime, EndTime` | `src/server-client.mjs:774` |
+| 观测 | `ListAgentRuntimeStats` | AgentEngine Action（POST） | 按 Agent 列运行统计 | `StartTime, EndTime` | `src/server-client.mjs:780` |
 | 运行控制 | `RunAgent` | AgentEngine Action（POST） | 发一轮对话，可流式 | `AgentId, SessionId, Messages, Stream, ApiFormat, InvocationId` | `src/server-client.mjs` |
 | 运行控制 | `CancelRun` | AgentEngine Action（POST） | 取消当前 Run | — | `src/server-client.mjs` |
 | 运行控制 | `ResumeRun` | AgentEngine Action（POST） | 续跑（当前声明为不可用） | — | `src/server-client.mjs` |

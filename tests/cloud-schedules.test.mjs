@@ -18,8 +18,71 @@ function setup() {
     list: async () => ({ items: [...ids].map(id => ({ metadata: { id } })) }),
     get: async id => { if (!ids.has(id)) throw new Error('not owned'); return {}; },
   }) });
-  return { service, writes, availability, task };
+  return { service, writes, availability, task, api };
 }
+
+test('a scheduled session is read on demand and projected only for the recorded invocation', async () => {
+  const { service, api, writes } = setup();
+  const owner = { agentId: 'ar-cloud', taskId: 'task-1' };
+  const occurrence = { AgentId: owner.agentId, TaskId: owner.taskId, OccurrenceId: 'occ-one', SessionId: 'sched-test',
+    CommandId: 'command-one', State: 'failed', ErrorCode: 'interaction_required' };
+  const message = { SessionId: occurrence.SessionId, InvocationId: occurrence.CommandId, Role: 'user', Content: { text: 'Inspect service' } };
+  const ask = { Type: 'tool_call', Name: 'ask_user', Status: 'failed',
+    Args: JSON.stringify({ question: 'Which service?', options: ['API', 'Web'], private: 'hidden' }), Result: 'hidden' };
+  const reads = [];
+  api.occurrences = async () => ({ data: { Occurrences: [occurrence] } });
+  api.session = async id => { reads.push(id); return { data: { Session: { SessionId: id, AgentId: owner.agentId } } }; };
+  api.messages = async id => {
+    reads.push(id);
+    return { data: { SessionId: id, Messages: [
+      { ...message, InvocationId: 'other', Content: { text: 'other request' } }, message,
+      { ...message, Role: 'assistant', Content: { text: 'Report', reasoning: 'hidden' }, ToolEvents: [
+        { Name: 'shell', Args: 'hidden' }, ask,
+      ] },
+    ] } };
+  };
+  assert.equal((await service.execute('occurrences', owner)).session, undefined);
+  assert.deepEqual(reads, []);
+  const request = { ...owner, sessionFor: 'occ-one', sessionId: 'forged' };
+  const { session } = await service.execute('occurrences', request);
+  assert.deepEqual(reads, ['sched-test', 'sched-test']);
+  assert.deepEqual(session, { sessionId: 'sched-test', occurrenceId: 'occ-one',
+    messages: [{ role: 'user', text: 'Inspect service' }, { role: 'assistant', text: 'Report' }],
+    question: { text: 'Which service?', options: ['API', 'Web'] } });
+  assert.deepEqual(writes, []);
+  ask.Args = 'invalid';
+  assert.equal((await service.execute('occurrences', request)).session.question, undefined);
+  await assert.rejects(service.execute('occurrences', { ...owner, sessionFor: 'other' }), { code: 'CLOUD_SCHEDULE_SESSION_UNAVAILABLE' });
+  api.messages = async id => ({ data: { SessionId: id, Messages: [{ ...message, SessionId: 'other' }] } });
+  await assert.rejects(service.execute('occurrences', request), { code: 'CLOUD_SCHEDULE_SCOPE_MISMATCH' });
+  api.session = async id => ({ data: { Session: { SessionId: id, AgentId: 'ar-other' } } });
+  api.messages = () => assert.fail('session from another Agent must be refused before listing messages');
+  await assert.rejects(service.execute('occurrences', request), { code: 'CLOUD_SCHEDULE_SCOPE_MISMATCH' });
+});
+
+test('a reused session reads an older result on the same snapshot and rejects changed history', async () => {
+  const { service, api } = setup();
+  const owner = { agentId: 'ar-cloud', taskId: 'task-1', sessionFor: 'occ-1' };
+  const SessionId = 'continued';
+  const snapshot = { CursorSource: 'runtime', SnapshotSeqId: 303, HistoryEpoch: 'a', SessionId };
+  const previous = { SessionId, InvocationId: 'old', Role: 'assistant', Content: 'Report' };
+  api.occurrences = async () => ({ data: { Occurrences: [{ AgentId: owner.agentId, TaskId: owner.taskId,
+    OccurrenceId: 'occ-1', SessionId, CommandId: 'old', State: 'succeeded' }] } });
+  api.session = async () => ({ data: { Session: { SessionId, AgentId: owner.agentId } } });
+  let epoch = 'a';
+  api.messages = async (id, query) => {
+    assert.equal(id, SessionId);
+    assert.equal(query.IncludeToolEvents, false);
+    if (!query.BeforeSeqId) return { data: { ...snapshot, HasMore: true, NextCursor: 103,
+      Messages: [{ ...previous, InvocationId: 'new', Content: 'Unrelated' }] } };
+    assert.deepEqual({ SessionId, ...query }, { ...snapshot, IncludeToolEvents: false, BeforeSeqId: 103 });
+    return { data: { ...snapshot, HistoryEpoch: epoch, Messages: [previous] } };
+  };
+  const { session } = await service.execute('occurrences', owner);
+  assert.deepEqual(session.messages, [{ role: 'assistant', text: 'Report' }]);
+  epoch = 'b';
+  await assert.rejects(service.execute('occurrences', owner), { code: 'CLOUD_SCHEDULE_SESSION_UNAVAILABLE' });
+});
 
 test('cloud lifecycle projects Server tasks, scope and revision without using a local timer', async () => {
   const { service, writes } = setup();

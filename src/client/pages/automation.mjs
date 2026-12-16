@@ -1,6 +1,7 @@
 import { cloudAutomationEmpty, cloudAutomationIssue } from '../state/cloud-automation-status.mjs';
 import { cloudScheduleGuidance } from '../../cloud-schedule-guidance.mjs';
 import { createStatusText } from '../components/status-text.mjs';
+import { createScheduleSession } from '../components/schedule-session.mjs';
 import { refreshIcon } from '../components/refresh-icon.mjs';
 import { localDateTimeValue, scheduleLabel, scheduleNeedsRefresh } from '../state/automation-data.mjs';
 import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
@@ -24,6 +25,7 @@ export function createAutomationPage({
   hostRemote, actions, window = globalThis.window, document = globalThis.document
 }) {
   const Pill = createStatusText(h);
+  const ScheduleSession = createScheduleSession({ createElement: h, useState, useEffect }, hostRemote);
   function useAutomationOccurrences(task, refreshKey, scope) {
     const key = task ? `${scope || ''}/${task.target?.agentId}/${task.taskId}` : '';
     const [result, setResult] = useState({ key: '', status: 'idle', items: [], error: '' });
@@ -41,7 +43,7 @@ export function createAutomationPage({
     return result.key === key ? result : { key, status: key ? 'loading' : 'idle', items: [], error: '' };
   }
 
-  function AutomationPage({ scheduleRemote, embedded = false, agent, onBack, legacyLocalOnly = false }) {
+  function AutomationPage({ scheduleRemote, embedded = false, agent, onBack, onNewChat, chatBusy, legacyLocalOnly = false }) {
     const [selectedScope, setScope] = useState('local');
     const scope = embedded ? 'cloud' : legacyLocalOnly ? 'local' : selectedScope;
     const cloudScope = scope === 'cloud' ? scope : undefined;
@@ -364,6 +366,7 @@ export function createAutomationPage({
       setEditingTask(null);
       setForm(previous => ({ ...previous,
         ...templates.find(item => item.id === kind)?.fields,
+        ...(cloudScope && kind === 'interval' && { prompt: '只读检查当前环境中可见的服务状态，汇总异常、原因和处理建议。若无法确定检查范围或需要审批，请列出缺失的信息并结束，不向用户提问。' }),
         agentId: createAgents.some(item => agentId(item) === previous.agentId) ? previous.agentId : agentId(createAgents[0]) }));
       setEditorOpen(true); setError(''); setMessage('');
     };
@@ -376,6 +379,8 @@ export function createAutomationPage({
       h('tbody', null, items.map(item => {
         const state = String(item.state || '').toLowerCase();
         const guidance = cloudScope && cloudScheduleGuidance(item.errorCode);
+        const task = cloudScope && tasks.find(row => row.taskId === item.taskId && (!item.agentId || item.agentId === row.target?.agentId));
+        const targetId = task && taskAgentId(task);
         const trigger = item.trigger === 'schedule' ? '定时触发' : item.trigger === 'manual' ? '手动触发' : '';
         const source = [['触发方式', trigger], ['计划时间', item.scheduledFor ? new Date(item.scheduledFor).toLocaleString() : ''],
           ['运行版本', item.agentVersionId], ['会话 ID', item.sessionId], ['运行 ID', item.runId], ['调用 ID', item.commandId]]
@@ -386,6 +391,13 @@ export function createAutomationPage({
           h('div', null, item.occurrenceId || '—'),
           guidance ? h('div', null, guidance.title, '。', guidance.detail)
             : item.detail || item.errorCode ? h('div', null, item.detail || item.errorCode) : null,
+          targetId && h(ScheduleSession, {
+            key: JSON.stringify([targetId, item.taskId, item.occurrenceId, item.sessionId, item.commandId]),
+            item, agentId: targetId, taskPrompt: task.command?.payload?.content,
+            showResult: succeeded(state) && !item.resultText,
+            onNewChat: targetId === embeddedAgentId ? onNewChat : undefined, busy: chatBusy,
+            onEdit: () => { setDetailTask(null); startEdit(task); },
+          }),
           source.length ? h('details', { className: 'af-note' }, h('summary', null, '执行信息'),
             h('dl', { className: 'ak-workbench-facts' }, source.map(([label, value]) => h('div', { key: label },
               h('dt', null, label), h('dd', { style: { overflowWrap: 'anywhere' } }, value))))) : null,
@@ -479,7 +491,7 @@ export function createAutomationPage({
             h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '任务名称', h('input', { value: form.displayName, onChange: event => setForm(previous => ({ ...previous, displayName: event.target.value })), placeholder: '例如：每日工作摘要', style: inputStyle() }))),
           h('label', { style: { display: 'block', marginTop: '12px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '到期时发送给 Agent 的提示词', h('textarea', { value: form.prompt, onChange: event => setForm(previous => ({ ...previous, prompt: event.target.value })), rows: 3, placeholder: '例如：整理今天工作区中的变更并给出摘要', style: { ...inputStyle(), resize: 'vertical' } })),
           cloudScope && availability?.readOnlyAgentIds?.includes(form.agentId)
-            ? h('div', { className: 'af-note' }, '云端任务以只读方式执行。遇到审批或提问时，任务会停止并暂停后续触发。') : null,
+            ? h('div', { className: 'af-note' }, '云端任务以只读方式执行。遇到审批或提问时，本次执行会结束。请写明检查范围和信息不足时的处理方式，按需暂停后续触发。') : null,
           h('div', { style: { display: 'grid', gridTemplateColumns: '180px minmax(0, 1fr)', gap: '12px', marginTop: '12px', alignItems: 'end' } },
             h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '触发方式', h('select', { value: form.kind, onChange: event => setForm(previous => ({ ...previous, kind: event.target.value })), style: inputStyle() }, h('option', { value: 'interval' }, '固定间隔'), h('option', { value: 'cron' }, 'Cron'), h('option', { value: 'once' }, '执行一次'))),
             form.kind === 'interval' ? h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '间隔秒数（最少 60）', h('input', { type: 'number', min: 60, value: form.everySeconds, onChange: event => setForm(previous => ({ ...previous, everySeconds: event.target.value })), style: inputStyle() })) : null,

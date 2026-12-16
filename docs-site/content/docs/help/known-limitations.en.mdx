@@ -96,7 +96,7 @@ See [Interface tour · Why there is no URL](../getting-started/interface.mdx#why
 | Item | Status |
 | --- | --- |
 | Host version must **match exactly** | `engines.dsh = 0.3.0-rc.2` (`package.json#engines.dsh`); a mismatch is refused at startup |
-| Product version and host version differ | All three numbers appear separately under Settings → AgentKit Studio → Version and updates |
+| Product version and host version differ | Check the desktop version under **Settings → General → Version and updates**. Expand **Component and connection details** for plugin and host versions. |
 | `engines.node` matches the DSH baseline | Both require `^24.22.3 \|\| >=26.13.1`; Node 22 and 25 are unsupported. Local development uses 24.22.3 from `.node-version` |
 | `dist/` is not committed | Generated locally; `make dev` and `make pack` rebuild it |
 

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createAutomationPage } from '../src/client/pages/automation.mjs';
+import { createScheduleSession } from '../src/client/components/schedule-session.mjs';
 test('editing a scheduled instant preserves its local wall clock time', () => {
   const moduleUrl = new URL('../src/client/state/automation-data.mjs', import.meta.url).href;
   const value = execFileSync(process.execPath, ['--input-type=module', '-e', `import { localDateTimeValue } from ${JSON.stringify(moduleUrl)}; process.stdout.write(localDateTimeValue('2026-10-07T05:00:00.000Z'));`], {env:{...process.env,TZ:'Asia/Shanghai'},encoding:'utf8'});
@@ -38,7 +39,7 @@ const task = id => ({ taskId: id, displayName: `Task ${id}`, enabled: true, revi
   target: { agentId: 'ar-test' }, schedule: { kind: 'interval', everySeconds: 60 },
   nextRunAt: new Date(Date.now() - 1000).toISOString(), command: { payload: { content: 'A saved prompt' } } });
 
-function harness(initialProps = {}, confirm = async () => true) {
+function harness(initialProps = {}, confirm = async () => true, factory = createAutomationPage) {
   const slots = [], effects = [], intervals = new Set();
   let cursor = 0, dirty = true, tree, pageProps = initialProps;
   const useState = initial => {
@@ -63,7 +64,7 @@ function harness(initialProps = {}, confirm = async () => true) {
   };
   const window = { setInterval: callback => { intervals.add(callback); return callback; }, clearInterval: callback => intervals.delete(callback) };
   const names = ['StudioSubnav', 'ResourcesPage', 'CodexPluginMarketItem', 'OperationalPageHeading', 'Pill', 'EmptyState', 'ResourceDialog', 'StudioPageTabs', 'OperationalPager'];
-  const { AutomationPage: Page } = createAutomationPage({
+  const { AutomationPage: Page } = factory({
     ui: { React: { createElement: h, useState, useEffect, useRef, Fragment: 'fragment' }, BRAND: {}, buttonStyle: () => ({}), inputStyle: () => ({}), ...Object.fromEntries(names.map(name => [name, name])) }, hostRemote: api, actions: { confirm }, window, document: { hidden: false },
   });
   const render = () => { cursor = 0; dirty = false; tree = Page(pageProps); for (const effect of effects.splice(0)) effect(); return tree; };
@@ -79,6 +80,64 @@ function harness(initialProps = {}, confirm = async () => true) {
     dialog: () => nodes().find(node => node.type === 'ResourceDialog'),
   };
 }
+
+const sessionHarness = props => harness(props, undefined, ({ ui, hostRemote }) => ({
+  AutomationPage: createScheduleSession(ui.React, hostRemote),
+}));
+const receipt = { sessionId: 'session', occurrenceId: 'run', messages: [
+  { role: 'user', text: 'Original request' }, { role: 'assistant', text: 'Progress' }, { role: 'assistant', text: 'Final' },
+] };
+const item = { sessionId: 'session', occurrenceId: 'run', taskId: 't', commandId: 'cmd' };
+
+test('successful execution opens a precise result or its conversation with one on-demand read', async () => {
+  const ui = sessionHarness({ item, agentId: 'a', showResult: true });
+  let reads = 0;
+  ui.api.scheduleOccurrenceSession = async (...args) => {
+    assert.deepEqual(args.slice(0, 3), ['t', 'a', 'run']); reads++;
+    return receipt;
+  };
+  const panel = () => ui.nodes().find(n => n.type === 'section');
+  assert.equal(panel(), undefined);
+  assert.equal(reads, 0);
+  ui.buttons('查看执行结果')[0].props.onClick(); await ui.settle();
+  assert.equal(ui.text(panel()), 'Final');
+  ui.buttons('查看会话')[0].props.onClick(); await ui.settle();
+  assert.match(ui.text(panel()), /Original request.*Progress.*Final/);
+  assert.equal(reads, 1);
+  ui.buttons('收起会话')[0].props.onClick(); await ui.settle();
+  assert.equal(panel(), undefined);
+});
+
+test('interactive failures offer a draft, never an approval, and refuse a mismatched transcript', async () => {
+  const drafts = [];
+  const ui = sessionHarness({ item: { ...item, errorCode: 'interaction_required' }, agentId: 'a',
+    taskPrompt: 'Revised', onNewChat: text => drafts.push(text) });
+  ui.api.scheduleOccurrenceSession = async () => ({ ...receipt, occurrenceId: 'someone-else' });
+  ui.buttons('在新对话中处理')[0].props.onClick();
+  ui.buttons('查看会话')[0].props.onClick(); await ui.settle();
+  assert.equal(ui.nodes().some(n => ui.text(n).includes('Original request')), false);
+  ui.api.scheduleOccurrenceSession = async () => ({ ...receipt, question: { text: 'Which?', options: ['A', 'B'] } });
+  ui.buttons('重试')[0].props.onClick(); await ui.settle();
+  assert.deepEqual(ui.nodes().filter(n => n.type === 'li').map(ui.text), ['A', 'B']);
+  assert.deepEqual(ui.nodes().filter(n => n.type === 'button').map(ui.text), ['收起会话', '在新对话中处理']);
+  assert.deepEqual(drafts, ['Revised']);
+  ui.buttons('在新对话中处理')[0].props.onClick();
+  assert.deepEqual(drafts, ['Revised', 'Original request']);
+});
+
+test('closing an execution aborts the read and cannot show its delayed result', async () => {
+  const ui = sessionHarness({ item, agentId: 'a', showResult: true });
+  const pending = deferred();
+  let signal;
+  ui.api.scheduleOccurrenceSession = async (...args) => { signal = args.at(-1); return pending.promise; };
+  ui.buttons('查看会话')[0].props.onClick(); await ui.settle();
+  ui.buttons('收起会话')[0].props.onClick(); await ui.settle();
+  assert.equal(signal.aborted, true);
+  ui.api.scheduleOccurrenceSession = async () => ({ ...receipt, messages: [receipt.messages[0]] });
+  ui.buttons('查看执行结果')[0].props.onClick(); await ui.settle();
+  pending.resolve(receipt); await ui.settle();
+  assert.match(ui.text(ui.nodes().find(n => n.type === 'section')), /尚无可显示/);
+});
 
 test('scheduled cloud tasks refresh when due without closing an open editor', async () => {
   const ui = harness(); await ui.ready();

@@ -13,6 +13,17 @@ export async function openOnboardingConnection(model) {
   await model.locator('summary', { hasText: '连接' }).first().click();
 }
 
+export async function verifyDesktopGeneralSettings(page, version) {
+  const dialog = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: '通用设置', exact: true }) });
+  await dialog.getByRole('button', { name: '通用设置', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'AgentKit Studio', exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('switch', { name: '下一句提示', exact: true })).toBeVisible();
+  await expect(dialog.getByText(`当前版本：${version}`, { exact: true })).toBeVisible({ timeout: 30000 });
+  await dialog.getByText('组件与连接信息', { exact: true }).click();
+  await expect(dialog.locator('.studio-version-details').getByText('已连接', { exact: true })).toBeVisible();
+  return { desktopGeneralSettingsVisible: true, hostConnected: true };
+}
+
 /** The release qualification profile has no device registration or relay credentials. */
 export async function verifyDesktopRemoteSettings(page, screenshotPath) {
   await page.getByRole('button', { name: '远程连接', exact: true }).click();

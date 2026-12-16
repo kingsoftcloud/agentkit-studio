@@ -490,7 +490,9 @@ test('switching cloud targets suppresses the previous target and focuses the exa
   assert.equal(ui.button('编辑草稿'), undefined);
   ui.changeTab('automation');
   await ui.settle();
-  assert.deepEqual(ui.find('automation').props, { key: targetA.cloudAgentId, agent: cloud(targetA), embedded: true, onBack });
+  assert.deepEqual(ui.find('automation').props.agent, cloud(targetA));
+  assert.equal(ui.find('automation').props.embedded, true);
+  assert.equal(ui.find('automation').props.onBack, onBack);
 
   ui.selector('选择云端部署目标').props.onChange({ target: { value: targetB.id } });
   await ui.settle();
@@ -505,7 +507,9 @@ test('switching cloud targets suppresses the previous target and focuses the exa
   finishSecond({ localAgent: local, deployments: [targetA, targetB], selectedDeploymentId: targetB.id, cloudAgent: cloud(targetB), cloudStatus: 'available' });
   await ui.settle();
   assert.deepEqual(ui.find('tabs').props.items.map(item => item.label), ['概览', '版本管理', '云端运行', '自动化']);
-  assert.deepEqual(ui.find('automation').props, { key: targetB.cloudAgentId, agent: cloud(targetB), embedded: true, onBack });
+  assert.deepEqual(ui.find('automation').props.agent, cloud(targetB));
+  await ui.find('automation').props.onNewChat('Check the API');
+  assert.deepEqual(ui.calls.bound.pop(), { agentId: targetB.cloudAgentId, prompt: 'Check the API' });
   await ui.button('对话 · 云端 Agent').props.onClick();
   assert.deepEqual(ui.calls.bound, [targetB.cloudAgentId]);
   ui.changeTab('cloud-run');

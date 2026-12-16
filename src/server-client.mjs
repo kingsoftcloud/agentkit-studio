@@ -238,7 +238,7 @@ export function createAgentEngineDeploymentClient(options) {
   const { action, inspectIdentity, checkDeploymentPermission } = createClient(options, new Set([
     'CheckIamRole', 'CreateAgentProduct', 'UploadCode', 'GetPresignedUrl', 'GetAgent', 'ListVersions', 'UpdateAgent', 'RollbackVersion',
     'ListInstances', 'GetAgentLogs', 'DeleteAgent', 'GetClientBootstrapConfig', 'ListAgents',
-    'ListAgentSchedules', 'GetAgentSchedule', 'ListAgentScheduleOccurrences',
+    'ListAgentSchedules', 'GetAgentSchedule', 'ListAgentScheduleOccurrences', 'GetSession', 'ListSessionMessages',
     'CreateAgentSchedule', 'UpdateAgentSchedule', 'DeleteAgentSchedule', 'RunAgentSchedule',
   ]));
   return {
@@ -273,6 +273,10 @@ export function createAgentEngineDeploymentClient(options) {
           list: request => scoped('ListAgentSchedules', {}, request),
           get: (taskId, request) => scoped('GetAgentSchedule', { TaskId: taskId }, request),
           occurrences: (taskId, request) => scoped('ListAgentScheduleOccurrences', { TaskId: taskId, Limit: 100 }, request),
+          session: (sessionId, request) => scoped('GetSession', { SessionId: sessionId }, request),
+          messages: (sessionId, query, request) => scoped('ListSessionMessages', {
+            ...query, SessionId: sessionId, Limit: 100, IncludeAttachments: false, IncludeReasoning: false,
+          }, request),
           create: (payload, request) => scoped('CreateAgentSchedule', payload, request),
           update: (taskId, payload, request) => scoped('UpdateAgentSchedule', { ...payload, TaskId: taskId }, request),
           remove: (taskId, request) => scoped('DeleteAgentSchedule', { TaskId: taskId }, request),
