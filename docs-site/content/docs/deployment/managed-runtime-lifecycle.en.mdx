@@ -28,11 +28,12 @@ status: new
 Open **Agents**, choose a row, and go to **Cloud Agent → Version management**. If the draft has multiple deployments, select the instance first.
 
 - **Cloud versions** lists platform versions. Open a version to see its specification, build status and release ID. Set one version as the comparison baseline, then compare it with a version on the same or another page.
-- **Cloud release history** lists release events from Studio and the console. Filter the current page by release ID, version, publisher, status or source. Open a release to follow the build, resource allocation, service startup, and access stages. The pipeline refreshes while the release is in progress. Select a stage to inspect its steps and timing.
+- **Cloud release history** lists release events from Studio and the console. Filter the current page by release ID, version, publisher, status or source. Open a release to follow the build, resource allocation, service startup, and access stages. The pipeline refreshes while the release is in progress. After it ends, the timeline shows each stage and its timing. Expand stages with substeps for details.
 - When a step fails, inspect its error code and details. **View logs** next to the step searches the release time window for the step code, such as `init_container`. If the search returns no matches, select **View logs** above the pipeline to search the entire window. Results depend on log collection and retention.
-- For live output, open **Cloud runs → Pod logs**, choose a Pod, and pause or resume following it.
+- For live output, open **Cloud runs → Pod logs**, choose a Pod and select the last 24 hours, 7 days or 30 days. The view refreshes every five seconds until you pause it. For a fixed time window, select **Custom**, enter the start and end times in local time and run the query.
+- Search filters the latest 200 lines returned for that window. Clear the search to see all returned lines. Copy keeps only the displayed log text with credentials redacted and omits line numbers.
 
-![Example in Chinese showing a failed checksum check during container initialization and the step log button](/assets/studio-cloud-release-pipeline.png)
+![Example timeline showing an environment configuration failure and the step log button](/assets/studio-cloud-release-pipeline.png)
 
 If **Local Agent** has no draft, select **Restore from cloud** and verify the live version before confirming. This leaves the deployment unchanged. When only a cloud definition is available, Studio imports the name, description, and system prompt. Bind models and resources locally before running the draft.
 

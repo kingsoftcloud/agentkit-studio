@@ -12,7 +12,7 @@ DSH 侧负责加载、依赖解析与生命周期；Studio 侧只负责让它在
 | 你要提供 | 说明 | Studio 自己的例子 |
 | --- | --- | --- |
 | 包名 | 必须能通过 `PACKAGE_SPEC` 校验，支持 scope | `@kingsoftcloud/agentkit-studio` |
-| 版本 | semver | `0.0.36` |
+| 版本 | semver | `0.0.37` |
 | `exports` 入口 | 至少一个，指向 ESM 模块 | 14 个入口，见 `package.json#exports` |
 | 清单文件 | DSH 用来判断能否加载 | `studio.plugin.json` |
 | `keywords` | 市场靠它检索 | `dsh-plugin` |
@@ -28,7 +28,7 @@ DSH 侧负责加载、依赖解析与生命周期；Studio 侧只负责让它在
 ```json
 {
   "id": "agentkit-studio",
-  "version": "0.0.36",
+  "version": "0.0.37",
   "requiredHostApi": "dsh-native/0.3.0-rc.2",
   "requiredDsh": "0.3.0-rc.2",
   "requiredHostContract": 1,

@@ -12,7 +12,7 @@ DSH owns loading, dependency resolution, and lifecycle. Studio only makes the pl
 | You provide | Notes | Studio's own example |
 | --- | --- | --- |
 | Package name | Must pass `PACKAGE_SPEC`; scopes allowed | `@kingsoftcloud/agentkit-studio` |
-| Version | semver | `0.0.36` |
+| Version | semver | `0.0.37` |
 | `exports` entries | At least one, pointing at an ESM module | 14 entries, see `package.json#exports` |
 | Manifest file | What DSH uses to admit the plugin | `studio.plugin.json` |
 | `keywords` | What the market searches | `dsh-plugin` |
@@ -29,7 +29,7 @@ DSH owns loading, dependency resolution, and lifecycle. Studio only makes the pl
 ```json
 {
   "id": "agentkit-studio",
-  "version": "0.0.36",
+  "version": "0.0.37",
   "requiredHostApi": "dsh-native/0.3.0-rc.2",
   "requiredDsh": "0.3.0-rc.2",
   "requiredHostContract": 1,
