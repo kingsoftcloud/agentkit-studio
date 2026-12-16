@@ -172,7 +172,8 @@ async function privacySettings(page) {
   await later.or(launcher).first().waitFor({ state: 'visible', timeout: 90_000 });
   if (await later.isVisible()) await later.click();
   await launcher.click();
-  await page.getByRole('button', { name: 'AgentKit Studio', exact: true }).click();
+  await page.getByRole('button', { name: /^(通用设置|General|General settings)$/i }).click();
+  assert.equal(await page.getByRole('button', { name: 'AgentKit Studio', exact: true }).count(), 0);
   const panel = page.locator('[data-studio-privacy]');
   await panel.locator(':scope > summary').click();
   await panel.getByText('数据与隐私说明', { exact: true }).waitFor({ state: 'visible' });

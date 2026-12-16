@@ -62,7 +62,7 @@ export async function verifyStudioAgentShortcuts(page, seed) {
     await open(seed.sessions[0]);
     phase = 'settings';
     await slash('settings', '设置');
-    const settings = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'AgentKit Studio', exact: true }) });
+    const settings = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: '通用设置', exact: true }) });
     await settings.waitFor({ state: 'visible', timeout: 10000 });
     await page.keyboard.press('Escape');
     await settings.waitFor({ state: 'hidden', timeout: 10000 });

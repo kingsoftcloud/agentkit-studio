@@ -18,11 +18,10 @@ import { installKsxcVisibility } from './ksxc-visibility.mjs';
 import { installMobileRemoteSettings } from './mobile-remote-settings.mjs';
 import { installAgentShortcuts } from './agent-shortcuts.mjs';
 import { mountTurnExecutionView } from './turn-execution-view.mjs';
-import { AGENTKIT_STUDIO_BRAND as PRODUCT_BRAND } from '../../brand.js';
 
 export function mountStudio(ctx, app) {
   const { ui, authoring, connectionOwner, hostRemote, actions, documentEffects, createDshModelBridge, writeConversationAgent, window, CustomEvent } = app;
-  const { React, BRAND, PANELS, StudioMark, StudioWordmark, AgentContextSelector, CloudPermissionPresentation, CloudSessionStatus, CodexPluginMarketItem, StarHarnessItem, KsxcSettings, CredentialOnboarding, ModelSettingsSection, StudioShell, StudioPanelIcon, StudioSettingsLauncher, StudioSettingsSection } = ui;
+  const { React, BRAND, PANELS, StudioMark, StudioWordmark, AgentContextSelector, CloudPermissionPresentation, CloudSessionStatus, CodexPluginMarketItem, StarHarnessItem, KsxcSettings, CredentialOnboarding, ModelSettingsSection, StudioShell, StudioPanelIcon, StudioSettingsLauncher } = ui;
   const { createElement: h } = React;
   const mobileRemoteHostOrigin = window.__AGENTKIT_STUDIO__?.mobileRemoteHostOrigin;
   const pairedMobileView = Boolean(mobileRemoteHostOrigin && window.location?.origin === mobileRemoteHostOrigin);
@@ -331,8 +330,19 @@ export function mountStudio(ctx, app) {
     ctx.effect(() => installKsxcVisibility({
       ctx, hostRemote, window, CustomEvent, render: () => h(KsxcSettings),
     }), 'agentkit-studio: KSXC gateway visibility');
+    ctx.slots.inject('settings.general.group.interaction.item', () => ctx.slots.register(
+      { name: 'settings.general.group.interaction.item', id: 'agentkit-prompt-prediction', order: 95 }, ui.StudioPromptPrediction,
+    ));
+    if (window.dshDesktop?.telemetry) ctx.slots.inject('settings.general.group.data.item', () => ctx.slots.register(
+      { name: 'settings.general.group.data.item', id: 'agentkit-privacy', order: 96 }, ui.StudioPrivacySettings,
+    ));
+    ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register(
+      { name: 'settings.general.group.updates.item', id: 'agentkit-version-details', order: 102 }, ui.StudioVersionDetails,
+    ));
+    ctx.slots.inject('settings.models.footer', () => ctx.slots.register(
+      { name: 'settings.models.footer', id: 'agentkit-credential-guide', order: 100 },
+      () => h('button', { type: 'button', style: ui.buttonStyle(),
+        onClick: () => window.dispatchEvent(new CustomEvent('agentkit-studio:credential-onboarding')) }, '重新打开凭证引导'),
+    ));
   }
-  ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section', id: 'agentkit-studio', order: 200, label: PRODUCT_BRAND.name,
-  }, StudioSettingsSection));
 }

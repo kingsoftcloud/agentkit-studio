@@ -34,7 +34,7 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 ### First use and sessions
 
 - Set up a model in the first-run guide. The API key field keeps focus while a session loads in the background.
-- The first Ksyun connection prefers DeepSeek V4.1 Flash 1214 when the account has access. New managed agents and teams also default to it when you leave the model unset. Upgrades preserve existing model and routing choices.
+- The first Ksyun connection prefers DeepSeek V4.1 Flash 1214 when the account has access. New managed agents and teams also default to it when you leave the model unset. Older profiles with custom providers now show the built-in Ksyun model service again. Your selected model and route stay the same.
 - Ordinary desktop and web sessions now identify the product as AgentKit Studio. The model name still comes from the active configuration. Custom or disabled identity sections and existing messages stay unchanged.
 - Search agents in the session menu. **Create agent** stays at the bottom. The menu omits avatars and the “No agent” row. You can clear a selection before sending the first message. Computer and cloud icons in the composer, header and sidebar indicate where the agent runs.
 
@@ -52,6 +52,7 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 - Studio checks the current account’s `KsyunAgentEngineDefaultRole` before initial deployment, in-place updates, cloud edits and rollbacks. If the role is absent, access is denied or the check fails, Studio stops and explains why. Run the check again and confirm the action after resolving the issue.
 - A release shows build, resource provisioning, service startup and access, with elapsed time and progress for individual steps. The page refreshes during publication and opens the first failed stage. Logs are filtered by time and step code. The filter can return no rows if the log text omits the code.
 - Use **Cloud agent → Automation** to schedule read-only tasks on eligible DSH Native, Codex and KSXC agents. Availability depends on the scheduling service, deployment and account permissions. Codex and KSXC start a new session for each run. Studio indicates when to renew authorization or check a previous result.
+- Cloud automation templates are now under **New automation**. Expand **Execution records** on a task card and choose **View result** for the final reply or **View conversation** to read the prompt, reply and any recorded question for that run. A question or approval request ends the run. **Open in new chat** prepares a draft for the same cloud agent. Add the missing details and send it when ready.
 
 ### Observability and evaluation
 
@@ -62,6 +63,7 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 ### Installation and compatibility
 
 - The website downloads the stable desktop build by default. Use **Settings → General → Version and updates** to opt into development builds and check both desktop and plugin versions. Explicit development choices persist. Legacy channels migrate to stable. Switching channels never downgrades the app.
+- **General** now contains next-message suggestions, desktop privacy controls, manual updates and component details. The new file preview is on by default. Session Log uploads to the official model API default to off. Explicit preferences carry over. Reopen the credential guide at the bottom of **Models**.
 - Fixed HTTP 416 errors during some Windows differential downloads and missing blockmaps across channels. An older client or an installation without cached files may download the full package.
 - Fixed sessions that failed to reopen after restarting stock DSH 0.3.0-rc.2. Native sessions, Overview, the gallery and resources remain available without the Studio session UI. Studio presets, automation and built agents require the matching Studio host.
 - The [DSH client extension points](../reference/dsh-slots.mdx) reference follows the current DSH baseline. Search, filter, copy or export entries as CSV.

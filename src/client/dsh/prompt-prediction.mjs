@@ -4,8 +4,13 @@ const PROMPT_PREDICTION_STATE_PATH = '/api/agentkit/prompt-prediction/state'
 const PROMPT_PREDICTION_FEEDBACK_PATH = '/api/agentkit/prompt-prediction/feedback'
 const PROMPT_PREDICTION_SETTING_EVENT = 'agentkit-studio:prompt-prediction-setting'
 
-function readEnabled(window) {
+export function readPromptPredictionEnabled(window) {
   try { return window.localStorage.getItem('agentkit-studio.prompt-prediction.enabled') !== '0' } catch { return true }
+}
+
+export function setPromptPredictionEnabled(window, enabled) {
+  try { window.localStorage.setItem('agentkit-studio.prompt-prediction.enabled', enabled ? '1' : '0') } catch { /* private mode */ }
+  window.dispatchEvent(new CustomEvent(PROMPT_PREDICTION_SETTING_EVENT, { detail: { enabled } }))
 }
 
 /** Install the native composer ghost-text overlay. */
@@ -26,7 +31,7 @@ function PromptPredictionOverlay(props) {
     : false
   const [snapshot, setSnapshot] = React.useState(null)
   const [dismissed, setDismissed] = React.useState(null)
-  const [enabled, setEnabled] = React.useState(() => readEnabled(window))
+  const [enabled, setEnabled] = React.useState(() => readPromptPredictionEnabled(window))
   const cardRef = React.useRef(null)
 
   React.useEffect(() => {

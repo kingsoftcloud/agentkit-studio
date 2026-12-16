@@ -134,10 +134,16 @@ test('parent Studio mounting preserves local composer services and never install
   assert.equal(ctx.sessions, sessions);
   assert.equal(registered.some(entry => entry.id === 'agentkit.native-engine-view'), false);
   assert.ok(registered.some(entry => entry.name === 'settings.section' && entry.id === 'agentkit-cloud-credentials'));
+  assert.ok(!registered.some(entry => entry.name === 'settings.section' && entry.id === 'agentkit-studio'));
+  assert.ok(registered.some(entry => entry.name === 'settings.general.group.interaction.item' && entry.id === 'agentkit-prompt-prediction'));
+  assert.ok(registered.some(entry => entry.name === 'settings.general.group.updates.item' && entry.id === 'agentkit-version-details'));
+  assert.ok(!registered.some(entry => entry.id === 'agentkit-privacy'), 'Web does not show a desktop-only telemetry row');
+  assert.ok(registered.some(entry => entry.name === 'settings.models.footer' && entry.id === 'agentkit-credential-guide'));
   assert.ok(effects.includes('agentkit-studio: KSXC gateway visibility'));
 
   registered.length = effects.length = 0;
-  mountStudio(ctx, { ...app, ui: { ...app.ui, agentPresetsUnavailable: true } });
+  mountStudio(ctx, { ...app, ui: { ...app.ui, agentPresetsUnavailable: true }, window: { ...window, dshDesktop: { telemetry: {} } } });
+  assert.ok(registered.some(entry => entry.name === 'settings.general.group.data.item' && entry.id === 'agentkit-privacy'));
   assert.ok(!registered.some(entry => entry.name === 'conversation.hero.agentPreset'));
   assert.ok(!registered.some(entry => entry.id === 'agentkit-studio-welcome-agent'));
   assert.ok(!effects.includes('agentkit-studio:native-agent-session-defaults'));

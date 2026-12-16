@@ -266,9 +266,10 @@ export async function verifyStudioClientPages(page) {
     for (let cycle = 0; cycle < 2; cycle++) {
       await page.getByRole('button', { name: '设置', exact: true }).click();
       const dialog = page.getByRole('dialog');
-      await dialog.getByRole('button', { name: 'AgentKit Studio', exact: true }).click();
-      await dialog.locator('[data-studio-settings]').waitFor({ state: 'visible', timeout: 10000 });
-      await dialog.getByText('已连接', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
+      await dialog.getByRole('button', { name: '通用设置', exact: true }).click();
+      assert.equal(await dialog.getByRole('button', { name: 'AgentKit Studio', exact: true }).count(), 0);
+      await dialog.getByText('组件与连接信息', { exact: true }).click();
+      await dialog.locator('.studio-version-details').getByText('已连接', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden', timeout: 10000 });
     }
@@ -277,7 +278,7 @@ export async function verifyStudioClientPages(page) {
     phase = 'credential-guide';
     await page.getByRole('button', { name: '设置', exact: true }).click();
     const settings = page.getByRole('dialog');
-    await settings.getByRole('button', { name: 'AgentKit Studio', exact: true }).click();
+    await settings.getByRole('button', { name: '模型', exact: true }).click();
     await settings.getByRole('button', { name: '重新打开凭证引导', exact: true }).click();
     const guide = page.getByRole('dialog').filter({ has: page.locator('[data-studio-onboarding-stage]') });
     await guide.getByText('可以开始对话了', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });

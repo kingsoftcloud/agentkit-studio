@@ -795,7 +795,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       // API caller; this field identifies the business subject for MCP.
       const businessUserId = String(options.businessUserId || options.metadata?.businessUserId || '').trim();
       // Legacy cloud runtimes need Studio to materialize bound resources.
-      // Managed DSH resolves its own bindings and accepts only the user turn.
+      // Managed runtimes resolve their own bindings and accept only the current user turn.
       let cloudMessages = [{ role: 'user', content: input }];
       if (hasImage) {
         // The cloud Session already owns prior turns. Resolve only the current
@@ -811,14 +811,14 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       // The preset-scoped DSH Agent object is intentionally lightweight. Read
       // the authoritative cloud Agent detail when it does not carry the
       // normalized ComponentConfig projection needed by the resource adapter.
-      if ((!Array.isArray(cloudRecord.spec?.bindings?.plugins)) && typeof cloudClient.getAgent === 'function') {
+      const managedRoute = routed?.source === 'agentengine-managed-runtime';
+      if (!managedRoute && !Array.isArray(cloudRecord.spec?.bindings?.plugins) && typeof cloudClient.getAgent === 'function') {
         cloudRecord = await cloudClient.getAgent(agentId, { signal: options.signal });
       }
       const cloudBindings = cloudRecord.spec?.bindings;
       const cloudRuntimeType = runtime || cloudRecord.spec?.runtime?.type;
-      const managedDsh = cloudRuntimeType === 'dsh-native'
-        && (routed?.source === 'agentengine-managed-runtime' || cloudRecord.managedRuntime === true);
-      const hasPlatformBindings = cloudRuntimeType !== 'ksxc' && !managedDsh && Array.isArray(cloudBindings?.plugins)
+      const managed = managedRoute || cloudRecord.managedRuntime === true;
+      const hasPlatformBindings = cloudRuntimeType !== 'ksxc' && !managed && Array.isArray(cloudBindings?.plugins)
         && cloudBindings.plugins.some(item => {
           const kind = item?.config?.binding?.resource?.kind;
           return kind === 'knowledge-base' || kind === 'memory-instance' || kind === 'skill-space';
@@ -852,7 +852,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           ];
         }
       }
-      const toolRecorder = runtime === 'ksxc' || routed?.source === 'agentengine-managed-runtime'
+      const toolRecorder = runtime === 'ksxc' || managedRoute
         ? createResponsesToolRecorder(toolAgent?.session, studioTurn?.event) : null;
       let dispatched = false, streamOpened = false, terminal = false, cancellation, exchange, lost = false;
       const cancelCloudRun = () => {

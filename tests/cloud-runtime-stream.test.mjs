@@ -272,29 +272,48 @@ test('cloud bridge sends the human prompt rather than a trailing DSH runtime con
   assert.deepEqual(sent.Messages, [{ role: 'user', content: '金山云 AgentEngine' }]);
 });
 
-test('managed DSH sends one user message and leaves cloud resource bindings to the remote runtime', async () => {
-  const sessionId = 'managed-dsh-resource-session';
-  const agentId = 'ar-managed-dsh-resources';
-  const release = bindDshAgentRoute(sessionId, { agentId, source: 'agentengine-managed-runtime', runtime: 'dsh-native' });
-  try {
-    const adapter = createDshRuntimeAdapter({
-      cloudClient: {
-        async getAgent(id) {
-          assert.equal(id, agentId);
-          return { spec: { bindings: { plugins: ['knowledge-base', 'memory-instance', 'skill-space'].map(kind => ({
-            config: { binding: { resource: { kind, id: kind } } },
-          })) } } };
+test('managed cloud resources stay remote for the current user turn, even with history', async () => {
+  for (const runtime of ['dsh-native', 'codex', 'ksxc']) {
+    const sessionId = `managed-${runtime}-resource-session`;
+    const agentId = `ar-managed-${runtime}-resources`;
+    const plugins = ['knowledge-base', 'memory-instance', 'skill-space'].map(kind => ({
+      config: { binding: { resource: { kind, id: kind } } },
+    }));
+    const agent = { spec: { bindings: { plugins } } };
+    const release = bindDshAgentRoute(sessionId, { agentId, agent, source: 'agentengine-managed-runtime', runtime });
+    try {
+      const adapter = createDshRuntimeAdapter({
+        cloudClient: {
+          async streamAction(action, payload) {
+            assert.equal(action, 'RunAgent');
+            assert.deepEqual(payload.Messages, [{ role: 'user', content: '仅回复验收标记。' }]);
+            return { body: new Response('data: {"type":"response.completed"}\n\n').body };
+          },
         },
-        async streamAction(action, payload) {
-          assert.equal(action, 'RunAgent');
-          assert.deepEqual(payload.Messages, [{ role: 'user', content: '仅回复验收标记。' }]);
-          return { body: new Response('data: {"type":"response.completed"}\n\n').body };
-        },
-      },
-    });
-    const chunks = await Array.fromAsync(adapter.stream({ sessionId, messages: [{ role: 'user', content: '仅回复验收标记。' }] }));
-    assert.equal(chunks.at(-1).reason.kind, 'stop');
-  } finally { release(); }
+      });
+      const chunks = await Array.fromAsync(adapter.stream({ sessionId, messages: [
+        { role: 'user', content: '上一轮' }, { role: 'assistant', content: '已处理' },
+        { role: 'user', content: '仅回复验收标记。' },
+      ] }));
+      assert.equal(chunks.at(-1).reason.kind, 'stop');
+    } finally { release(); }
+  }
+});
+
+test('lightweight cloud presets respect a managed Codex Skill Space discovered by GetAgent', async () => {
+  const sent = [];
+  const adapter = createDshRuntimeAdapter({ cloudClient: {
+    async getAgent() {
+      return { managedRuntime: true, spec: { runtime: { type: 'codex' },
+        bindings: { plugins: [{ config: { binding: { resource: { kind: 'skill-space', id: 'space' } } } }] } } };
+    },
+    async streamAction(action, payload) {
+      sent.push(payload.Messages);
+      return { body: new Response('data: {"type":"response.completed"}\n\n').body };
+    },
+  }, resourceAdapter: { loadSkill: async () => ({ name: 'skill', content: 'local instruction' }) } });
+  await Array.fromAsync(adapter.stream({ model: 'cloud:managed-codex', messages: [{ role: 'user', content: '你好' }] }));
+  assert.deepEqual(sent, [[{ role: 'user', content: '你好' }]]);
 });
 
 test('cloud platform memory writes after a completed RunAgent turn', async () => {

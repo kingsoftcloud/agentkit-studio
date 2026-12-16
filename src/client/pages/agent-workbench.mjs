@@ -306,11 +306,11 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       setRollbackRequest(request);
       setVersionTab('deployments');
     };
-    const chat = async () => {
+    const chat = async prompt => {
       const chatId = view === 'local' ? localId : cloudId;
       if (!canChat || binding || deleting) return;
       setBinding(true);
-      try { await actions.bindAgent(chatId); }
+      try { await actions.bindAgent(prompt ? { agentId: chatId, prompt } : chatId); }
       finally { setBinding(false); }
     };
     const canReadPodLogs = Boolean(cloudId && hostRemote.runtimeLogs && (cloud.managedRuntime || target?.deploymentType === 'ManagedRuntime'));
@@ -532,7 +532,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
           panels[localRunTab]());
       }
     } else if (tab === 'automation') {
-      body = cloudId ? h(AutomationPage, { key: cloudId, agent: cloud, embedded: true, onBack }) : cloudEmpty;
+      body = cloudId ? h(AutomationPage, { key: cloudId, agent: cloud, embedded: true, onBack,
+        onNewChat: !ui.agentPresetsUnavailable && canChat ? chat : undefined, chatBusy: binding || deleting }) : cloudEmpty;
     } else if (tab === 'cloud-run') {
       const items = [...runTabs,
         ...(canReadPodLogs ? [{ id: 'logs', label: 'Pod 日志' }] : [])];
@@ -617,7 +618,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
         h('div', { className: 'studio-page-actions ak-workbench-actions' },
           ui.agentPresetsUnavailable && canChat && !canOpenCloudSession && h(Pill, null, '智能体对话需使用 Studio 桌面端'),
           !ui.agentPresetsUnavailable && Button({ size: 'sm', variant: draftActions ? 'outline' : 'primary', 'aria-label': view === 'local' ? '对话 · 本地 Agent' : undefined,
-            disabled: !canChat || binding || deleting, onClick: chat },
+            disabled: !canChat || binding || deleting, onClick: () => chat() },
             agentIcon(h, 'chat'), binding ? '正在打开对话…' : view === 'local' ? '对话' : '对话 · 云端 Agent'),
           canOpenCloudSession ? Button({ size: 'sm', variant: 'outline', disabled: binding || deleting,
             onClick: () => onOpenCloudSession({ id: cloudId, name: cloud.metadata?.name || cloudId }) }, '云端会话') : null,

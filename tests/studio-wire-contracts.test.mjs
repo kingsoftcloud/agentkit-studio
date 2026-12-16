@@ -96,17 +96,19 @@ test('explicit cloud schedule scope routes every operation through the cloud Hos
   const agentId = 'agent-fixture', taskId = 'task-fixture', scope = 'cloud', spec = { displayName: 'Fixture' };
   await client.schedules(agentId, scope);
   await client.scheduleOccurrences(taskId, agentId, scope);
+  await client.scheduleOccurrenceSession(taskId, agentId, 'occ-fixture');
   await client.createSchedule(agentId, spec, scope);
   await client.updateSchedule(agentId, taskId, spec, scope);
   await client.runSchedule(agentId, taskId, scope);
   await client.deleteSchedule(agentId, taskId, scope);
   assert.deepEqual(fixture.calls, [
-    ['cloudSchedules.execute', ['list', { agentId, scope }]],
-    ['cloudSchedules.execute', ['occurrences', { agentId, taskId, scope }]],
-    ['cloudSchedules.execute', ['create', { agentId, spec, scope }]],
-    ['cloudSchedules.execute', ['update', { agentId, taskId, patch: spec, scope }]],
-    ['cloudSchedules.execute', ['run', { agentId, taskId, scope }]],
-    ['cloudSchedules.execute', ['delete', { agentId, taskId, scope }]],
+    ['cloudSchedules.execute', ['list', { agentId, scope }, { aborted: false }]],
+    ['cloudSchedules.execute', ['occurrences', { agentId, taskId, scope }, { aborted: false }]],
+    ['cloudSchedules.execute', ['occurrences', { agentId, taskId, scope, sessionFor: 'occ-fixture' }, { aborted: false }]],
+    ['cloudSchedules.execute', ['create', { agentId, spec, scope }, { aborted: false }]],
+    ['cloudSchedules.execute', ['update', { agentId, taskId, patch: spec, scope }, { aborted: false }]],
+    ['cloudSchedules.execute', ['run', { agentId, taskId, scope }, { aborted: false }]],
+    ['cloudSchedules.execute', ['delete', { agentId, taskId, scope }, { aborted: false }]],
   ]);
 });
 

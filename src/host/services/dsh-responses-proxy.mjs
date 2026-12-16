@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { hostFetch } from '../../http-fetch.mjs';
 import { isKingsoftModelEndpoint } from '../../model-endpoint.mjs';
+import { KSYUN_DEFAULT_ROUTE } from '../../model-route.mjs';
 import { normalizeResponsesSse } from '../../responses-sse.mjs';
 import { listenModelProxy } from '../../providers/codex-model-proxy.mjs';
 
@@ -72,7 +73,12 @@ function scopedReasoning(route, profile) {
 }
 
 /** Project the live pi-ai config only. Durable profiles retain the original URL, model settings and credentials. */
-export async function mountDshResponsesProxy(ctx) {
+export async function mountDshModelRoutes(ctx, { includePreset = true } = {}) {
+  // Older profiles replace the entire providers map. Restore just the bundled
+  // route in memory, without turning it into a user provider or changing the default.
+  const preset = includePreset && ctx.get('settings')?.describe?.({ redactSecrets: true })
+    .find(row => row.ns === 'llm-pi-ai')?.base?.providers?.[KSYUN_DEFAULT_ROUTE];
+  const needsPreset = providers => preset && providers && !Object.hasOwn(providers, KSYUN_DEFAULT_ROUTE);
   const proxy = await createDshResponsesProxy();
   const local = new Set([...gateways.keys()].map(scheme => proxy.modelUrl(scheme)));
   const isPi = fiber => fiber?.runtime?.name === 'llm-pi-ai';
@@ -80,7 +86,7 @@ export async function mountDshResponsesProxy(ctx) {
   ctx.on('internal/config', (fiber, next) => {
     const raw = next();
     if (!active || !isPi(fiber) || !raw?.providers) return raw;
-    let providers;
+    let providers = needsPreset(raw.providers) ? { [KSYUN_DEFAULT_ROUTE]: preset, ...raw.providers } : undefined;
     for (const [route, profile] of Object.entries(raw.providers)) {
       const scheme = gatewayFor(route, profile);
       const scoped = scopedReasoning(route, profile);
@@ -97,7 +103,9 @@ export async function mountDshResponsesProxy(ctx) {
   const refresh = async () => {
     for (const entry of ctx.get('loader')?.entries() ?? []) {
       const fiber = entry.fiber;
-      if (isPi(fiber) && fiber.uid != null && Object.entries(fiber.config?.providers || {})
+      if (!isPi(fiber) || fiber.uid == null) continue;
+      const profiles = fiber.config?.providers;
+      if (needsPreset(profiles) || Object.entries(profiles || {})
         .some(([route, profile]) => gatewayFor(route, profile) || scopedReasoning(route, profile) !== profile)) {
         await fiber.update(fiber.config, true);
       }
