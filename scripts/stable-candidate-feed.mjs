@@ -30,15 +30,11 @@ export async function requireStableRepair(target, metadata, request = fetch) {
   }
 }
 
-// Manual mirroring can recover an older release or repair compatibility URLs.
-// A staged YAML file must not become the first publication of a new version.
-export async function checkMirrorSource(feed, request = fetch) {
+// An older staged candidate might have failed qualification. A smaller
+// version number alone is not evidence that the file was ever published.
+export async function checkMirrorSource(source, request = fetch) {
   const { bytes } = await readPublicFeed('mac-arm64', request);
-  const current = YAML.parse(bytes.toString());
-  if (!gt(current.version, feed.version) &&
-      (current.version !== feed.version || current.files?.[0]?.sha512 !== feed.sha512)) {
-    throw Error('A manual mirror cannot advance stable. Use pnpm publish-desktop-stable');
-  }
+  if (!bytes.equals(source)) throw Error('Mirror the current stable bytes or use pnpm publish-desktop-stable');
 }
 
 export function candidateKey(target, version) {

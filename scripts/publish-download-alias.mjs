@@ -18,7 +18,7 @@ const { values } = parseArgs({ options: {
   bucket: { type: 'string' },
   region: { type: 'string' },
   channel: { type: 'string' },
-  'require-assets': { type: 'boolean' },
+  'stable-promotion': { type: 'boolean' },
 } });
 const origin = new URL(values.origin ?? 'https://agentkit.ks3-cn-beijing.ksyuncs.com');
 if (origin.protocol !== 'https:' || origin.pathname !== '/' || origin.search || origin.username || origin.password) throw new Error('--origin must be a bare HTTPS origin');
@@ -26,7 +26,7 @@ const fromEnvironment = (...names) => names.map(name => process.env[name]).find(
 const channel = values.channel ?? DEFAULT_RELEASE_CHANNEL;
 if (channel !== 'stable') throw new Error('The public download alias only accepts the stable channel');
 // Promotion must use the same bucket and environment credentials as both feed writers.
-const release = values['require-assets'] ? resolveKs3OriginCredentials(process.env, origin.origin) : undefined;
+const release = values['stable-promotion'] ? resolveKs3OriginCredentials(process.env, origin.origin) : undefined;
 const bucket = release?.bucket || values.bucket || fromEnvironment('STUDIO_DOWNLOAD_PROD_KS3_BUCKET') || 'agentkit';
 const region = values.region ?? 'cn-beijing';
 if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket) || !/^cn-(?:beijing|shanghai|guangzhou|ningbo|qinghai|qingyang)$/.test(region)) throw new Error('invalid bucket or region');
@@ -116,13 +116,13 @@ async function publishPlatform(entry, { diskImage = false } = {}) {
   const name = sourceKey.split('/').pop();
   const copied = await copy(sourceKey, `${ALIAS}${name}`, file.size);
   let blockmap;
-  if (values['require-assets'] || await status(`${sourceKey}.blockmap`) === 200) {
+  if (values['stable-promotion'] || await status(`${sourceKey}.blockmap`) === 200) {
     blockmap = (await copy(`${sourceKey}.blockmap`, `${ALIAS}${name}.blockmap`)).key;
   }
   let image;
   if (diskImage) {
     const dmgKey = sourceKey.replace(/\.zip$/u, '.dmg');
-    if (values['require-assets'] || await status(dmgKey) === 200) {
+    if (values['stable-promotion'] || await status(dmgKey) === 200) {
       image = (await copy(dmgKey, `${ALIAS}${dmgKey.split('/').pop()}`)).key;
     }
   }

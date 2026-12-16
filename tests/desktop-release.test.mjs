@@ -166,7 +166,7 @@ test('the download page stays on the previous pair until both stable feeds agree
   // Let the real CLI read and publish against an isolated in-memory bucket.
   const fixture = `
     let latest
-    if (process.env.STRICT_ALIAS) process.argv.push('--require-assets')
+    if (process.env.STRICT_ALIAS) process.argv.push('--stable-promotion')
     globalThis.fetch = async (url, {method = 'GET', body, headers} = {}) => {
       if (process.env.STRICT_ALIAS && headers?.authorization && !headers.authorization.startsWith('KSS selected:')) {
         throw Error('used an unrelated credential to update the download page')

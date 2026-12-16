@@ -45,7 +45,7 @@ Use `--stage-only` to upload and verify candidate files without changing the liv
 
 After both checks pass, resume an interrupted publication from the signed checkout using the original arguments plus `--qualification-run "$QA_RUN"`. GitHub Actions retains signed packages and qualification reports for 30 days each. Resume while both remain available. Before either feed changes, the signed commit must still be the tip of `main`. Once a feed has advanced, `main` may move forward if the original commit remains in its history and each live feed still matches the tested baseline or candidate exactly. Recovery also checks the website DMG, ZIP, EXE and both blockmaps.
 
-Single-platform commands can only repair an identical Stable feed after both platforms have published that version. Use the two-platform command above for a new Stable release or an interrupted promotion. Website downloads and update feeds use the same release credentials.
+Single-platform commands can only repair an identical Stable feed after both platforms have published that version. Manual production mirrors require a byte-for-byte copy of the current Stable feed, since older candidates may have failed qualification. To restore previous behavior, ship a higher version. Installed clients do not downgrade automatically. Use the two-platform command above for a new Stable release or an interrupted promotion. Website downloads and update feeds use the same release credentials.
 
 ### Publish Development separately
 

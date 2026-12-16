@@ -12,6 +12,7 @@ import { feedObjectKey } from '../src/desktop-release-feed.mjs';
 import { dshPin } from '../scripts/dsh-pin.mjs';
 import { candidateKey, checkMirrorSource, origin, targets, assertUpgrade, requireStableRepair } from '../scripts/stable-candidate-feed.mjs';
 import { prepareBaseline } from '../scripts/prepare-stable-baseline.mjs';
+import { publishWindowsRelease } from '../scripts/publish-windows-release.mjs';
 import { signedInputs, stage } from '../scripts/stable-desktop-qualification.mjs';
 import { checkRun, promote, publishFeeds, qualificationArtifact, verifyMain } from '../scripts/publish-stable.mjs';
 
@@ -92,9 +93,13 @@ async function fixture(t) {
 }
 
 test('single-platform repair requires both stable feeds and the exact published metadata', async t => {
-  const { input, request, objects, upload, evidence } = await fixture(t);
+  const { input, request, objects, upload } = await fixture(t);
   await stage(input, upload);
-  const staged = input.feeds['mac-arm64'];
+  const staged = objects.get(candidateKey('mac-arm64', version));
+  const old = objects.get(live('mac-arm64'));
+  t.mock.method(globalThis, 'fetch', request);
+  await assert.rejects(publishWindowsRelease({ candidate: input.win.candidate, origin,
+    evidence: input.win.candidate, sourceCommit: source }), /publish-desktop-stable/);
   await assert.rejects(checkMirrorSource(staged, request), /publish-desktop-stable/);
   for (const target of targets) {
     const bytes = objects.get(candidateKey(target, version));
@@ -104,8 +109,8 @@ test('single-platform repair requires both stable feeds and the exact published 
     if (target === targets[0]) await assert.rejects(requireStableRepair(target, plan, request), /publish-desktop-stable/);
   }
   await checkMirrorSource(staged, request);
-  await checkMirrorSource(evidence.baselines['mac-arm64'], request);
-  await assert.rejects(checkMirrorSource({ ...staged, sha512: sha('replacement') }, request), /publish-desktop-stable/);
+  await assert.rejects(checkMirrorSource(old, request), /publish-desktop-stable/);
+  await assert.rejects(checkMirrorSource(Buffer.concat([staged, Buffer.from('\n')]), request), /publish-desktop-stable/);
   for (const target of targets) {
     const plan = YAML.parse(objects.get(live(target)).toString());
     await requireStableRepair(target, plan, request);

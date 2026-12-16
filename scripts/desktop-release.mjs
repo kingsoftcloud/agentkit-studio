@@ -277,9 +277,8 @@ export async function publish({ reuseAssets = false, candidate, feedOrigin, sele
  *
  * A feed points at one immutable binary through an absolute URL, so mirroring
  * the metadata is how installed clients move to a new channel without
- * rebuilding or re-uploading the signed ZIP. The same command restores a saved
- * feed during a rollback and repairs a compatibility lane whose automatic
- * mirror did not finish.
+ * rebuilding or re-uploading the signed ZIP. In production, only repair
+ * compatibility lanes with the exact published stable bytes.
  */
 async function mirrorFeed({ feedOrigin, storageOrigin, layout, targetChannel, sourceChannel, sourceFile, expectedVersion, output }) {
   const target = assertReleaseChannel(targetChannel, 'target channel')
@@ -301,7 +300,7 @@ async function mirrorFeed({ feedOrigin, storageOrigin, layout, targetChannel, so
     throw new Error('develop cannot be mirrored onto other channels')
   }
   if (target !== 'develop' && [feedOrigin, storageOrigin].includes(productionOrigin)) {
-    await checkMirrorSource(feed)
+    await checkMirrorSource(bytes)
   }
   const objectKey = feedObjectKey({ layout, channel: target, target: TARGET })
   const targetName = basename(objectKey)

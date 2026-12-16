@@ -97,7 +97,7 @@ async function nativeEvidence(id, source, output) {
 }
 
 export async function publishFeeds(input, current, output, refreshAlias = async () =>
-  JSON.parse(await run(process.execPath, ['scripts/publish-download-alias.mjs', '--origin', origin, '--channel', 'stable', '--require-assets']))) {
+  JSON.parse(await run(process.execPath, ['scripts/publish-download-alias.mjs', '--origin', origin, '--channel', 'stable', '--stable-promotion']))) {
   const mac = await publish({ candidate: input.mac, feedOrigin: origin, selectedChannel: 'stable', reuseAssets: true,
     expectedPreviousVersion: current['mac-arm64'], layout: 'studio', storageOrigin: origin, mode: 'incremental',
     compatibilityOrigin: origin, compatEnabled: true, compatLayouts: ['studio', 'legacy'] });
