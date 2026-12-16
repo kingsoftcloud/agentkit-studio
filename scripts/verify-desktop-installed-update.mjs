@@ -11,6 +11,7 @@ import { parseArgs } from 'node:util'
 import { observeInstalledSuccessor, selectQualificationChannel } from './installed-update-successor.mjs'
 import { installedStudioFingerprint } from './installed-studio-fingerprint.mjs'
 import { verifyFeed } from './desktop-release.mjs'
+import { nativeDownloadEvidence } from '../src/desktop-update-evidence.mjs'
 import { assertCandidateRequested, directUpdaterToCandidate, identifyFeed, origin } from './stable-candidate-feed.mjs'
 
 const run = promisify(execFile)
@@ -95,11 +96,11 @@ async function driveUpdate(app, page, targetVersion, evidence, channel, staged) 
         continue
       }
       if (view.message.includes(targetVersion) && /ready to install|准备就绪/i.test(view.message)) {
-        if (staged) await assertCandidateRequested(app, 'mac-arm64', targetVersion)
+        const ranges = staged ? await assertCandidateRequested(app, 'mac-arm64', targetVersion) : undefined
         await dialog.screenshot({path:join(evidence,'mac-update-ready.png'),timeout:10000}).catch(() => {})
         await dialog.evaluate(() => window.dshUpdateDialog.status().then(state => window.dshUpdateDialog.respond(state.revision,0))).catch(() => {})
         console.log('Native updater confirmed installation and restart')
-        return
+        return ranges
       }
       if (/could not|失败|cannot find channel|404/i.test(view.message)) throw new Error('Native updater displayed a failure')
     }
@@ -189,7 +190,7 @@ async function main() {
   // profile was supplied for consecutive update and rollback qualification.
   const args = nativeProfile ? [] : [`--user-data-dir=${userData}`]
   const env = { ...process.env, DSH_HOME: harnessHome, DSH_DESKTOP_UPDATE_JOURNAL_DIR: journals }
-  let child
+  let child, ranges
   try {
     if (automated) {
       // ShipIt relaunches via LaunchServices. Share the journal with that process
@@ -202,7 +203,7 @@ async function main() {
         stream?.on('data', bytes => { void log.write(bytes).catch(() => {}) })
       }
       if (values.staged) await directUpdaterToCandidate(app, 'mac-arm64', targetVersion, evidenceRoot)
-      await driveUpdate(app, await app.firstWindow({timeout:120000}), targetVersion, evidenceRoot, selectedChannel, values.staged)
+      ranges = await driveUpdate(app, await app.firstWindow({timeout:120000}), targetVersion, evidenceRoot, selectedChannel, values.staged)
     } else {
       child = spawn(executable, args, { env, stdio: ['ignore', log.fd, log.fd], detached: true })
       console.log(`Real app launched at ${install}; use its visible update controls to download and restart. Evidence: ${evidenceRoot}`)
@@ -255,21 +256,25 @@ async function main() {
     }
     const journalFiles = (await readdir(journalEvidence)).filter(name => name.endsWith('.jsonl'))
     const journalEvents = new Set()
+    const downloadStates = []
     let detectedTarget = false
     for (const name of journalFiles) {
       for (const line of (await readFile(join(journalEvidence, name), 'utf8')).split('\n').filter(Boolean)) {
-        const event = JSON.parse(line).event
+        const receipt = JSON.parse(line)
+        const { event } = receipt
         if (typeof event === 'string') journalEvents.add(event)
-        if (automated) {
-          const receipt = JSON.parse(line)
-          if (event === 'state' && receipt.phase === 'available' && receipt.targetVersion === targetVersion) detectedTarget = true
+        if (automated && event === 'state' && receipt.pid === child.pid && receipt.targetVersion === targetVersion) {
+          if (receipt.phase === 'available') detectedTarget = true
+          downloadStates.push(receipt)
         }
       }
     }
     for (const event of ['started', 'check-requested', 'download-requested', 'install-confirmed']) {
       if (!(event === 'check-requested' && detectedTarget) && !journalEvents.has(event)) throw new Error(`update journal is missing ${event}`)
     }
-    const report = { schemaVersion: 1, accepted: true, realElectron: true, appId, appName, before, after, stagedFeed,
+    const downloadEvidence = stagedFeed && nativeDownloadEvidence({ log: logText, states: downloadStates, fullBytes: stagedFeed.size, ranges })
+    if (values.staged && downloadEvidence.kind !== 'native-differential') throw new Error('Missing completed native differential progress')
+    const report = { schemaVersion: 1, accepted: true, realElectron: true, appId, appName, before, after, stagedFeed, downloadEvidence,
       restarted: true, successorReadiness, signatureVerifiedAfter: true, differential, fullDownload, verifiedCache, transfers, logPath,
       retainedFiles, retainedSessionTitles,
       targetVersion, origin: feedOrigin, channel: selectedChannel, dataRetained: true, journalEvents: [...journalEvents].sort(), journals: journalEvidence, installedApp: install,

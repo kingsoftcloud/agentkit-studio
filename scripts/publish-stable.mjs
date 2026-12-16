@@ -33,9 +33,12 @@ export function checkRun(record, source, file) {
   }
 }
 
-async function verifyMain(source) {
-  if ((await api('git/ref/heads/main')).object.sha !== source) throw Error('The selected commit is no longer main');
-  const result = await api(`actions/runs?branch=main&event=push&head_sha=${source}&per_page=100`);
+export async function verifyMain(source, allowDescendant = false, read = api) {
+  const head = (await read('git/ref/heads/main')).object.sha;
+  if (head !== source && (!allowDescendant || (await read(`compare/${source}...${head}`)).status !== 'ahead')) {
+    throw Error('The selected commit is no longer main');
+  }
+  const result = await read(`actions/runs?branch=main&event=push&head_sha=${source}&per_page=100`);
   const runs = result.workflow_runs;
   if (!runs.some(item => item.path === '.github/workflows/ci.yml') || !runs.some(item => item.path === '.github/workflows/secret-patterns.yml')
       || runs.some(item => item.head_sha !== source || item.conclusion !== 'success')) throw Error('Main checks have not passed');
@@ -86,6 +89,7 @@ async function nativeEvidence(id, source, output) {
   return {
     baselines: { 'mac-arm64': await json(join(mac, 'baseline.json')), 'win-x64': await json(join(win, 'baseline.json')) },
     mac: await json(join(mac, 'installed-update.json')),
+    client: await json(join(mac, 'client-source-proof.json')),
     windows: await json(join(win, 'windows-online-update.json')),
     successor: await json(join(win, 'windows-updated-app.json')),
     cleanup: await json(join(win, 'windows-update-cleanup.json')),
@@ -93,7 +97,7 @@ async function nativeEvidence(id, source, output) {
 }
 
 export async function publishFeeds(input, current, output, refreshAlias = async () =>
-  JSON.parse(await run(process.execPath, ['scripts/publish-download-alias.mjs', '--origin', origin, '--channel', 'stable']))) {
+  JSON.parse(await run(process.execPath, ['scripts/publish-download-alias.mjs', '--origin', origin, '--channel', 'stable', '--require-assets']))) {
   const mac = await publish({ candidate: input.mac, feedOrigin: origin, selectedChannel: 'stable', reuseAssets: true,
     expectedPreviousVersion: current['mac-arm64'], layout: 'studio', storageOrigin: origin, mode: 'incremental',
     compatibilityOrigin: origin, compatEnabled: true, compatLayouts: ['studio', 'legacy'] });
@@ -101,7 +105,11 @@ export async function publishFeeds(input, current, output, refreshAlias = async 
   const win = await publishWindowsCandidate({ ...input.win, reuseAssets: true });
   await writeFile(join(output, 'win-publication.json'), JSON.stringify(win, null, 2));
   const alias = await refreshAlias();
+  const macUrl = origin + '/studio/latest/AgentKit-Studio-mac-arm64.zip';
+  const winUrl = origin + '/studio/latest/AgentKit-Studio-win-x64.exe';
   if (alias.stage !== 'alias-updated' || alias.mac?.version !== input.version || alias.win?.version !== input.version ||
+      alias.mac.dmg !== macUrl.replace(/\.zip$/, '.dmg') || alias.mac.url !== macUrl || alias.win.url !== winUrl ||
+      alias.mac.blockmap !== macUrl + '.blockmap' || alias.win.blockmap !== winUrl + '.blockmap' ||
       alias.mac.sha512 !== input.feeds['mac-arm64'].sha512 || alias.win.sha512 !== input.feeds['win-x64'].sha512) {
     throw Error('Download links do not point to the two verified stable files');
   }
@@ -112,8 +120,10 @@ export async function publishFeeds(input, current, output, refreshAlias = async 
 export async function promote(input, evidence, { request = fetch, verify = verifyMain, publishBoth = publishFeeds } = {}) {
   checkEvidence(input, evidence);
   await verifyStagedFiles(input.files, request);
-  await verify(input.source);
   const current = await checkLiveFeeds(input, evidence, request);
+  // Only finish an existing promotion if main has advanced. Both live
+  // feeds have already matched either the exact candidate or the tested baseline.
+  await verify(input.source, Object.values(current).includes(input.version));
   await publishBoth(input, current, input.output);
 }
 
@@ -141,7 +151,7 @@ async function main() {
   }
   const macRun = runId(values['mac-run']), winRun = runId(values['win-run']);
   await run('git', ['diff', '--exit-code', '--quiet', source, '--', 'scripts', 'src', 'dsh-pin.json', '.github/workflows']);
-  await verifyMain(source);
+  await verifyMain(source, Boolean(resume));
   if (!process.env.GH_TOKEN) process.env.GH_TOKEN = await run('gh', ['auth', 'token']);
   const output = resolve(values.output || join(root, '.artifacts', 'stable-release', version));
   const directory = await mkdtemp(join(tmpdir(), 'studio-stable-'));
@@ -162,7 +172,8 @@ async function main() {
         const evidence = await nativeEvidence(resume, source, output);
         checkEvidence(input, evidence);
         await verifyStagedFiles(input.files);
-        await checkLiveFeeds(input, evidence);
+        const current = await checkLiveFeeds(input, evidence);
+        await verifyMain(source, Object.values(current).includes(input.version));
       }
       return;
     }

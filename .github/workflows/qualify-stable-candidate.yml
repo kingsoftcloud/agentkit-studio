@@ -72,6 +72,8 @@ jobs:
             --layout studio --channel stable --version "$TARGET_VERSION" --staged \
             --expected-commit "$(node -p "require('./dsh-pin.json').commit")" \
             --require-differential --updater-cache "$cache" --evidence "$root"
+          node scripts/verify-desktop-client-source.mjs --source "$STUDIO_REF" \
+            --archive "$dir/AgentKit Studio.app/Contents/Resources/app.asar" --report "$root/client-source-proof.json"
       - name: Verify native Windows differential upgrade, restart and retained conversation
         if: runner.os == 'Windows'
         shell: pwsh

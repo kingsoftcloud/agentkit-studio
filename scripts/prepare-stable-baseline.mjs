@@ -5,14 +5,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { feedObjectKey } from '../src/desktop-release-feed.mjs';
-import { assertUpgrade, identifyFeed, origin } from './stable-candidate-feed.mjs';
+import { assertUpgrade, identifyFeed, readPublicFeed } from './stable-candidate-feed.mjs';
 
 export async function readStableFeed(target, version, request = fetch) {
-  const key = feedObjectKey({ layout: 'studio', target, channel: 'stable' });
-  const response = await request(new URL(key, origin), { redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(60000) });
-  if (!response.ok) throw Error(`Cannot read public ${target} baseline: ${response.status}`);
-  const feed = identifyFeed(Buffer.from(await response.arrayBuffer()), target, version);
+  const { key, bytes } = await readPublicFeed(target, request);
+  const feed = identifyFeed(bytes, target, version);
   return { ...feed, key };
 }
 

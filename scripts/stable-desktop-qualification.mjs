@@ -11,14 +11,16 @@ import { feedObjectKey } from '../src/desktop-release-feed.mjs';
 import { dshPin } from './dsh-pin.mjs';
 import { readCandidate } from './desktop-release.mjs';
 import { readWindowsCandidate } from './publish-windows-candidate.mjs';
-import { assertUpgrade, identifyFeed, origin, targets } from './stable-candidate-feed.mjs';
+import { assertUpgrade, identifyFeed, origin, readPublicFeed, targets } from './stable-candidate-feed.mjs';
 
 export async function signedInputs({ directory, macDirectory, winDirectory, winProof, version, previous, source }) {
   assertUpgrade(previous, version);
   const channel = 'stable';
   const mac = await readCandidate(macDirectory, channel);
   if (mac.release.version !== version || mac.release.channel !== channel || mac.release.commit !== dshPin.commit ||
-      mac.release.environment !== 'production') throw Error('macOS release was not signed for this stable target');
+      mac.release.environment !== 'production' || mac.release.publicUrl !== `${origin}/studio/feeds/mac-arm64/`) {
+    throw Error('macOS release was not signed for this stable target');
+  }
   const macPlan = studioDesktopPublication(mac.metadata, { origin, channel });
   const win = { candidate: winDirectory, proof: winProof, origin, version, previous, source, channel };
   const { plan: winPlan, installer, blockmap } = await readWindowsCandidate(win);
@@ -69,7 +71,7 @@ function requireChecks(report, checks, platform) {
   for (const check of checks) if (report?.[check] !== true) throw Error(`${platform} missing ${check}`);
 }
 
-export function checkEvidence({ version, previous, feeds }, { baselines, mac, windows, successor, cleanup }) {
+export function checkEvidence({ source, version, previous, feeds }, { baselines, client, mac, windows, successor, cleanup }) {
   for (const target of targets) {
     const baseline = baselines[target];
     assert.equal(baseline.version, previous, 'Qualification used another baseline');
@@ -78,7 +80,17 @@ export function checkEvidence({ version, previous, feeds }, { baselines, mac, wi
     assert.equal(report.channel, 'stable');
     assert.equal(report.targetVersion, version);
     assert.deepEqual(report.stagedFeed, feeds[target], 'The native check used a different feed');
+    const download = report.downloadEvidence;
+    assert.equal(download.kind, 'native-differential');
+    assert.equal(download.actualCompletedProgress, true);
+    assert.equal(download.fullBytes, feeds[target].size);
+    assert(Number.isSafeInteger(download.transferredBytes) && download.transferredBytes > 0 &&
+      download.transferredBytes < download.fullBytes, `${target} differential transfer missing`);
   }
+  assert.equal(client.sourceCommit, source);
+  assert.equal(client.passed, true);
+  assert.match(client.installedSha256, /^[0-9a-f]{64}$/);
+  assert.equal(client.installedSha256, client.expectedSha256);
   requireChecks(mac, ['accepted', 'realElectron', 'restarted', 'signatureVerifiedAfter', 'differential', 'dataRetained'], 'macOS');
   assert.equal(mac.fullDownload, false);
   assert.equal(mac.before.version, previous);
@@ -95,21 +107,13 @@ export function checkEvidence({ version, previous, feeds }, { baselines, mac, wi
   assert(cleanup.tracked > 0, 'Windows process tree was not inspected');
   assert.deepEqual(cleanup.remaining, [], 'Windows update processes remain');
   assert.equal(windows.baselineVersion, previous);
-  const download = windows.downloadEvidence;
-  assert.equal(download.kind, 'native-differential');
-  assert.equal(download.actualCompletedProgress, true);
-  assert.equal(download.fullBytes, feeds['win-x64'].size);
-  assert(download.transferredBytes > 0 && download.transferredBytes < download.fullBytes, 'Windows differential transfer missing');
 }
 
 // A retry after a partial promotion can only finish the very same release.
 export async function checkLiveFeeds({ previous, feeds }, { baselines } = {}, request = fetch) {
   const current = {};
   for (const target of targets) {
-    const key = feedObjectKey({ target, channel: 'stable', layout: 'studio' });
-    const response = await request(new URL(key, origin), { redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(60000) });
-    if (!response.ok) throw Error(`Cannot read ${target} stable feed: ${response.status}`);
-    const bytes = Buffer.from(await response.arrayBuffer());
+    const { bytes } = await readPublicFeed(target, request);
     if (baselines && createHash('sha256').update(bytes).digest('hex') === feeds[target].sha256) {
       current[target] = feeds[target].version;
     } else {

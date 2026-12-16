@@ -13,7 +13,7 @@ import { dshPin } from '../scripts/dsh-pin.mjs';
 import { candidateKey, origin, targets, assertUpgrade } from '../scripts/stable-candidate-feed.mjs';
 import { prepareBaseline } from '../scripts/prepare-stable-baseline.mjs';
 import { signedInputs, stage } from '../scripts/stable-desktop-qualification.mjs';
-import { checkRun, promote, publishFeeds, qualificationArtifact } from '../scripts/publish-stable.mjs';
+import { checkRun, promote, publishFeeds, qualificationArtifact, verifyMain } from '../scripts/publish-stable.mjs';
 
 const previous = '0.3.0-rc.2.20261215.3', version = '0.3.0-rc.2.20261216.9', source = 'a'.repeat(40);
 const sha = bytes => createHash('sha512').update(bytes).digest('base64');
@@ -36,7 +36,7 @@ async function fixture(t) {
   await writeFile(join(directory, mac + '.zip.blockmap'), 'mac blockmap');
   await writeFile(join(directory, mac + '.dmg'), 'mac dmg');
   await writeFile(join(directory, 'mac-arm64-release.json'), JSON.stringify({ version, target: 'mac-arm64', environment: 'production',
-    channel: 'stable', commit: dshPin.commit }));
+    channel: 'stable', publicUrl: origin + '/studio/feeds/mac-arm64/', commit: dshPin.commit }));
   await writeFile(join(directory, win), exe);
   await writeFile(join(directory, win + '.blockmap'), 'windows blockmap');
   await writeFile(join(directory, 'stable.yml'), metadata(version, win, exe));
@@ -75,7 +75,9 @@ async function fixture(t) {
   }
   const shared = { targetVersion: version, channel: 'stable' };
   const evidence = { baselines,
+    client: { sourceCommit: source, passed: true, installedSha256: 'c'.repeat(64), expectedSha256: 'c'.repeat(64) },
     mac: { ...shared, accepted: true, realElectron: true, restarted: true, signatureVerifiedAfter: true, dataRetained: true,
+      downloadEvidence: { kind: 'native-differential', transferredBytes: 10, fullBytes: zip.length, actualCompletedProgress: true },
       stagedFeed: input.feeds['mac-arm64'], before: { version: previous }, after: { version, commit: dshPin.commit },
       differential: true, fullDownload: false, transfers: [{ fullKB: 50, downloadedKB: 2 }],
       verifiedCache: { targetVerified: true, before: { sha512: baselines['mac-arm64'].sha512 }, after: { sha512: sha(zip) } } },
@@ -113,9 +115,13 @@ test('one stable build per OS, immutable staging then metadata-only promotion af
       assert.deepEqual(objects.get(live(target).replace('studio/', 'dsh-desk/')), bytes);
     }
     aliases++;
-    return { stage: 'alias-updated', mac: input.feeds['mac-arm64'], win: input.feeds['win-x64'] };
+    const latest = origin + '/studio/latest/AgentKit-Studio-';
+    const mac = latest + 'mac-arm64.zip', win = latest + 'win-x64.exe';
+    return { stage: 'alias-updated',
+      mac: { ...input.feeds['mac-arm64'], url: mac, blockmap: mac + '.blockmap', dmg: latest + 'mac-arm64.dmg' },
+      win: { ...input.feeds['win-x64'], url: win, blockmap: win + '.blockmap' } };
   };
-  const options = { request, verify: sha => assert.equal(sha, source),
+  const options = { request, verify: (sha, partial) => { assert.equal(sha, source); assert.equal(partial, aliases > 0); },
     publishBoth: (...args) => publishFeeds(...args, refresh) };
   await promote(input, evidence, options);
   // Resume a partial metadata write without making or replacing any assets.
@@ -123,6 +129,43 @@ test('one stable build per OS, immutable staging then metadata-only promotion af
   await promote(input, evidence, options);
   assert.equal(aliases, 2);
   assert(writes.every(key => key.includes('/feeds/')), 'no re-upload or re-signing on promotion');
+  await assert.rejects(promote(input, evidence, { ...options, publishBoth: (...args) =>
+    publishFeeds(...args, async () => {
+      const missing = await refresh();
+      delete missing.mac.dmg;
+      return missing;
+    }) }), /Download links/);
+});
+
+test('stable rejects a signed Mac candidate from a custom update origin', async t => {
+  const { input } = await fixture(t);
+  const directory = input.output;
+  await writeFile(join(directory, 'mac-arm64-release.json'), JSON.stringify({
+    ...input.mac.release, publicUrl: 'https://example.com/studio/feeds/mac-arm64/',
+  }));
+  await assert.rejects(signedInputs({ directory, macDirectory: directory, winDirectory: directory,
+    winProof: input.win.proof, source, previous, version }), /stable target/);
+});
+
+test('only a partial promotion can use a later main descended from the verified commit', async () => {
+  const head = 'f'.repeat(40);
+  const runs = ['ci', 'secret-patterns'].map(name => ({
+    path: `.github/workflows/${name}.yml`, head_sha: source, conclusion: 'success',
+  }));
+  let status = 'ahead';
+  const read = async path => {
+    if (path === 'git/ref/heads/main') return { object: { sha: head } };
+    if (path === `compare/${source}...${head}`) return { status };
+    assert(path.includes('head_sha=' + source));
+    return { workflow_runs: runs };
+  };
+  await assert.rejects(verifyMain(source, false, read), /no longer main/);
+  await verifyMain(source, true, read);
+  status = 'diverged';
+  await assert.rejects(verifyMain(source, true, read), /no longer main/);
+  status = 'ahead';
+  runs[0].conclusion = 'failure';
+  await assert.rejects(verifyMain(source, true, read), /checks have not passed/);
 });
 
 test('wrong version, failed upgrades, stale feeds and replaced bytes cannot promote either OS', async t => {
@@ -132,6 +175,10 @@ test('wrong version, failed upgrades, stale feeds and replaced bytes cannot prom
   for (const mutate of [
     e => { e.mac.verifiedCache.after.sha512 = 'another ZIP'; },
     e => { e.mac.fullDownload = true; },
+    e => { e.mac.downloadEvidence.actualCompletedProgress = false; },
+    e => { e.mac.downloadEvidence.transferredBytes = e.mac.downloadEvidence.fullBytes; },
+    e => { e.client.sourceCommit = 'b'.repeat(40); },
+    e => { e.client.installedSha256 = 'a'.repeat(64); },
     e => { e.mac.restarted = false; },
     e => { e.windows.downloadEvidence.kind = 'full-fallback'; },
     e => { e.windows.downloadEvidence.actualCompletedProgress = false; },

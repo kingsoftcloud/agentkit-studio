@@ -17,6 +17,7 @@ const { values } = parseArgs({ options: {
   bucket: { type: 'string' },
   region: { type: 'string' },
   channel: { type: 'string' },
+  'require-assets': { type: 'boolean' },
 } });
 const origin = new URL(values.origin ?? 'https://agentkit.ks3-cn-beijing.ksyuncs.com');
 if (origin.protocol !== 'https:' || origin.pathname !== '/' || origin.search || origin.username || origin.password) throw new Error('--origin must be a bare HTTPS origin');
@@ -112,11 +113,15 @@ async function publishPlatform(entry, { diskImage = false } = {}) {
   const name = sourceKey.split('/').pop();
   const copied = await copy(sourceKey, `${ALIAS}${name}`, file.size);
   let blockmap;
-  if (await status(`${sourceKey}.blockmap`) === 200) blockmap = (await copy(`${sourceKey}.blockmap`, `${ALIAS}${name}.blockmap`)).key;
+  if (values['require-assets'] || await status(`${sourceKey}.blockmap`) === 200) {
+    blockmap = (await copy(`${sourceKey}.blockmap`, `${ALIAS}${name}.blockmap`)).key;
+  }
   let image;
   if (diskImage) {
     const dmgKey = sourceKey.replace(/\.zip$/u, '.dmg');
-    if (await status(dmgKey) === 200) image = (await copy(dmgKey, `${ALIAS}${dmgKey.split('/').pop()}`)).key;
+    if (values['require-assets'] || await status(dmgKey) === 200) {
+      image = (await copy(dmgKey, `${ALIAS}${dmgKey.split('/').pop()}`)).key;
+    }
   }
   return { version: entry.version, releaseDate: entry.releaseDate, file: copied.key, bytes: copied.bytes, sha512: file.sha512, blockmap, image };
 }
@@ -150,5 +155,9 @@ const published = await fetch(`${origin.origin}/${ALIAS}latest.json`, { redirect
 if (!published.ok) throw new Error(`published alias is unreadable (${published.status})`);
 const echoed = await published.json();
 if (echoed.channel !== channel || echoed.mac?.version !== mac.version || echoed.win?.version !== win.version
-  || echoed.mac?.sha512 !== mac.sha512 || echoed.win?.sha512 !== win.sha512) throw new Error('published alias does not match the stable feeds');
+  || echoed.mac?.sha512 !== mac.sha512 || echoed.win?.sha512 !== win.sha512 || echoed.mac.dmg !== latest.mac.dmg
+  || echoed.mac.url !== latest.mac.url || echoed.win.url !== latest.win.url
+  || echoed.mac.blockmap !== latest.mac.blockmap || echoed.win.blockmap !== latest.win.blockmap) {
+  throw new Error('published alias does not match the stable feeds');
+}
 console.log(JSON.stringify({ stage: 'alias-updated', channel, mac: latest.mac, win: latest.win }, null, 2));

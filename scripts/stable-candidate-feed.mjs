@@ -10,6 +10,13 @@ import { feedObjectKey, verifyMirroredFeed } from '../src/desktop-release-feed.m
 export const origin = product.desktop.updates.origin;
 export const targets = ['mac-arm64', 'win-x64'];
 
+export async function readPublicFeed(target, request = fetch) {
+  const key = feedObjectKey({ layout: 'studio', target, channel: 'stable' });
+  const response = await request(new URL(key, origin), { redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(60000) });
+  if (!response.ok) throw Error(`Cannot read ${target} stable feed: ${response.status}`);
+  return { key, bytes: Buffer.from(await response.arrayBuffer()) };
+}
+
 export function candidateKey(target, version) {
   if (!targets.includes(target) || !version || valid(version) !== version) throw Error('Invalid stable candidate identity');
   const name = feedObjectKey({ layout: 'studio', target, channel: 'stable' }).split('/').at(-1);
@@ -22,13 +29,17 @@ export function assertUpgrade(previous, version) {
   }
 }
 
+function installerUrl(target, version) {
+  const file = target === 'mac-arm64' ? 'AgentKit-Studio-mac-arm64.zip' : 'AgentKit-Studio-win-x64.exe';
+  return `${origin}/studio/${version}/${file}`;
+}
+
 export function identifyFeed(bytes, target, version) {
   const key = candidateKey(target, version);
   const feed = verifyMirroredFeed(bytes, { expectedVersion: version, storageOrigin: origin });
-  const file = target === 'mac-arm64' ? 'AgentKit-Studio-mac-arm64.zip' : 'AgentKit-Studio-win-x64.exe';
   const data = YAML.parse(bytes.toString());
   if (data.files.length !== 1 || data.sha512 !== feed.sha512 || data.path !== feed.binaryUrl ||
-      feed.binaryUrl !== `${origin}/studio/${version}/${file}` || data.agentkitUpdateMode === 'full') {
+      feed.binaryUrl !== installerUrl(target, version) || data.agentkitUpdateMode === 'full') {
     throw Error('Expected a single incremental stable update at its immutable URL');
   }
   return { ...feed, key, sha256: createHash('sha256').update(bytes).digest('hex') };
@@ -48,23 +59,31 @@ export async function directUpdaterToCandidate(electron, target, version, direct
   const path = join(directory, 'candidate-update.yml');
   const url = new URL('.', new URL(key, origin)).href;
   await writeFile(path, YAML.stringify({ ...config, url }), { mode: 0o600, flag: 'wx' });
-  await electron.evaluate(({ app, session }, { path, expected }) => {
+  await electron.evaluate(({ app, session }, { path, expected, binary }) => {
     const load = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
     const { autoUpdater } = load('electron-updater');
     autoUpdater.updateConfigPath = path;
     const requests = session.fromPartition('electron-updater', { cache: false }).webRequest;
-    requests.onCompleted({ urls: [expected + '*'] }, details => {
+    globalThis.__studioCompletedRanges = [];
+    requests.onCompleted({ urls: [expected + '*', binary + '*'] }, details => {
       const url = new URL(details.url);
-      if (details.method === 'GET' && details.statusCode === 200 && url.origin + url.pathname === expected) {
+      if (details.method !== 'GET') return;
+      if (details.statusCode === 200 && url.origin + url.pathname === expected) {
         globalThis.__studioQualifiedFeed = expected;
       }
+      if (url.origin + url.pathname === binary) {
+        const range = Object.entries(details.responseHeaders || {}).find(([key]) => key.toLowerCase() === 'content-range');
+        globalThis.__studioCompletedRanges.push(details.statusCode === 206 ? range?.[1]?.[0] : null);
+      }
     });
-  }, { path, expected: new URL(key, origin).href });
+  }, { path, expected: new URL(key, origin).href, binary: installerUrl(target, version) });
 }
 
 export async function assertCandidateRequested(electron, target, version) {
   const expected = new URL(candidateKey(target, version), origin).href;
-  if (await electron.evaluate(() => globalThis.__studioQualifiedFeed) !== expected) {
-    throw Error('Native updater did not fetch the staged stable feed');
-  }
+  const { feed, ranges } = await electron.evaluate(() => ({
+    feed: globalThis.__studioQualifiedFeed, ranges: globalThis.__studioCompletedRanges,
+  }));
+  if (feed !== expected) throw Error('Native updater did not fetch the staged stable feed');
+  return ranges;
 }

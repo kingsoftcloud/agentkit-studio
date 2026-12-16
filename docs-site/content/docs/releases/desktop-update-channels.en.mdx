@@ -41,7 +41,9 @@ pnpm publish-desktop-stable --mac-run "$MAC_RUN" --win-run "$WIN_RUN" \
 2. `qualify-stable-candidate.yml` downloads the previous release from Stable. Only the test updater processes read the staged feeds. Both platforms must complete a native differential download, install, restart automatically, pass signature checks and retain data. A full download fails the differential check.
 3. The script rechecks both reports, the staged bytes and the live feeds. It publishes the Stable and compatibility feeds, then refreshes the [website download manifest](https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/latest/latest.json). The signed files stay in place. Reports default to `.artifacts/stable-release/<version>/`.
 
-Use `--stage-only` to upload and verify the candidate files without advancing any feed. Investigate failed checks before rerunning qualification against the same files. After a successful check, add `--qualification-run "$QA_RUN"` to the original command to resume an interrupted publication. The two platform feeds update sequentially. You can use the same evidence if one feed has already advanced. Check the release state if a digest, the selected commit or the baseline changes.
+Use `--stage-only` to upload and verify candidate files without changing the live feeds. Investigate failures before retrying with the same files. macOS checks completed range transfers and compares the installed client byte for byte with a rebuild from the signed commit and lockfile.
+
+After both checks pass, resume an interrupted publication from the signed checkout using the original arguments plus `--qualification-run "$QA_RUN"`. GitHub Actions retains signed packages and qualification reports for 30 days each. Resume while both remain available. Before either feed changes, the signed commit must still be the tip of `main`. Once a feed has advanced, `main` may move forward if the original commit remains in its history and each live feed still matches the tested baseline or candidate exactly. Recovery also checks the website DMG, ZIP, EXE and both blockmaps.
 
 ### Publish Development separately
 

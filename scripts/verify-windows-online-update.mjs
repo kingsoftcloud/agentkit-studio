@@ -12,7 +12,7 @@ import { selectQualificationChannel } from './installed-update-successor.mjs';
 import { openOnboardingConnection } from './verify-studio-onboarding-ui.mjs';
 import { DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
 import { feedObjectKey, verifyMirroredFeed } from '../src/desktop-release-feed.mjs';
-import { windowsDownloadEvidence } from '../src/windows-update-evidence.mjs';
+import { nativeDownloadEvidence } from '../src/desktop-update-evidence.mjs';
 import { assertCandidateRequested, candidateKey, directUpdaterToCandidate, identifyFeed } from './stable-candidate-feed.mjs';
 
 if (process.platform !== 'win32') throw new Error('Native Windows updater qualification requires Windows');
@@ -194,7 +194,7 @@ try {
  if(installed.version!==targetVersion) throw new Error('Installed bytes are not the feed target');
  if(await readFile(join(home,'upgrade-retention-marker.txt'),'utf8')!=='retained across native Windows update\n') throw new Error('Shared DSH data was not retained');
  const states=(await Promise.all((await readdir(journals)).filter(name=>name.endsWith('.jsonl')).map(async name=>(await readFile(join(journals,name),'utf8')).trim().split('\n').filter(Boolean).map(line=>JSON.parse(line))))).flat().filter(state=>state.pid===baselinePid);
- const downloadEvidence=windowsDownloadEvidence({log:updaterLog,states,fullBytes});
+ const downloadEvidence=nativeDownloadEvidence({log:updaterLog,states,fullBytes});
  await writeFile(join(evidence,'windows-online-update.json'),JSON.stringify({downloadEvidence,channel,baselineVersion:before,targetVersion,baselinePid,launcherPid,realPublicFeed:!values.staged,stagedFeed:values.staged?feed:undefined,nativeDownload:true,nativeInstallConfirmed:true,automaticRestart:true,sharedDataRetained:true,conversationVisibleAfterRestart:true,updatedIdentity:installed.name},null,2));
  if(!values['allow-full-fallback'] && downloadEvidence.kind!=='native-differential') throw new Error('Real differential qualification failed: '+downloadEvidence.kind);
 } catch(error) {
