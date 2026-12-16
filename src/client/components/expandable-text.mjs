@@ -17,7 +17,7 @@ export function createExpandableText({ React: { createElement: h, useEffect, use
       return () => observer.disconnect();
     }, [text]);
     return h('div', { className: 'ak-expandable-text' },
-      h('div', { ref, className: 'ak-expandable-body', 'data-expanded': open && overflows }, text),
+      h('div', { ref, className: 'ak-expandable-body', 'data-expanded': open && overflows ? 'true' : undefined }, text),
       overflows ? h('button', { type: 'button', className: 'studio-inline-action', 'aria-expanded': open, 'aria-label': (open ? '收起' : '展开') + label,
         onClick: () => setOpen(value => !value) }, open ? '收起' : '展开') : null);
   };

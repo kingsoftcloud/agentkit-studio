@@ -33,7 +33,7 @@ export function createResourceDialog({ React, buttonStyle }) {
         padding: 'var(--studio-dialog-padding, 20px)', background: BRAND.surface, boxShadow: '0 22px 70px rgba(7, 14, 24, 0.28)' },
     }, h('div', { className: right ? 'ak-observe-drawer-header' : undefined, style: right ? undefined : { display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'flex-start', marginBottom: '16px' } },
       h('div', { style: { minWidth: 0, overflowWrap: 'anywhere' } },
-        h('h2', { style: right ? undefined : { margin: 0, color: BRAND.ink, fontSize: '18px' } }, title),
+        h('h2', { style: right ? undefined : { margin: 0, color: BRAND.ink, fontSize: 'var(--studio-dialog-title-size, 18px)' } }, title),
         detail ? h('p', { style: right ? undefined : { margin: '6px 0 0', color: BRAND.inkMuted, fontSize: '12px', lineHeight: 1.5 } }, detail) : null),
       // The drawer's close button overlaps the macOS window drag strip.
       h('button', { type: 'button', 'aria-label': '关闭', 'data-studio-no-drag': right || undefined,

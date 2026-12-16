@@ -1684,6 +1684,17 @@ test('the Pod log route accepts a cloud-only managed Agent and binds stdout to a
     await assert.rejects(service.runtimeLogs({ agentId: id, release: invalid }), { code: 'INVALID_QUERY' });
   }
   assert.equal(queries.length, 2);
+  reportedId = id;
+  const range = { startTime: 1765188000000, endTime: 1765274400000 };
+  const pod = await routes('deployments/runtimeLogs', { agentId: id, instance: id + '-0', range });
+  assert.deepEqual(pod.value.range, range);
+  assert.deepEqual(queries[2], { Page: 1, PageSize: 200, LogType: 'Stdout', Instance: id + '-0',
+    StartTime: range.startTime, EndTime: range.endTime });
+  for (const input of [{ range, release }, { range, listOnly: true }, { range: {} },
+    { range: { ...range, endTime: range.startTime } }, { range: { ...range, startTime: -1 } }]) {
+    await assert.rejects(service.runtimeLogs({ agentId: id, ...input }), { code: 'INVALID_QUERY' });
+  }
+  assert.equal(queries.length, 3);
 });
 
 test('denied deployment keeps the local draft and blocks previews, confirmed publication and direct creation before writes', async t => {
