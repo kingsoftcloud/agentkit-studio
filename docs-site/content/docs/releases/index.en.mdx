@@ -1,111 +1,34 @@
 ---
-title: Releases and migration
-description: Plugin and desktop versions, update channels, release verification and upgrade steps.
+title: Releases and upgrades
+description: Choose an upgrade path for the desktop app, a standalone plugin or a source checkout and check compatibility.
 ---
 
-**Studio carries five version numbers at once, and they are intentionally not in lockstep.** Start here, or every upgrade decision will go wrong.
+## Start with your installation
 
-## The five version numbers
-
-| Version | Current value | Used by | What changes when it moves |
-| --- | --- | --- | --- |
-| Plugin version | `0.0.36` | `package.json#version`, the npm package | Which plugin you install |
-| DSH baseline | `0.3.0-rc.2` | `studio.plugin.json#requiredDsh` | Must be **exactly equal** to the running DSH |
-| Host API | `dsh-native/0.3.0-rc.2` | `studio.plugin.json#requiredHostApi` | DSH uses it to admit the plugin |
-| Host contract | `1` | `studio.plugin.json#requiredHostContract` | Increments when the capability surface changes |
-| Desktop version | `<dsh-version>.<YYYYMMDD>.<ordinal>` | Electron installer and update feed | Determines whether an update can land |
-
-Source: `package.json:2-3`, `studio.plugin.json:2-6`, `src/desktop-release-channels.mjs:14-16`.
-
-<Callout type="info" title="Desktop versions are not plugin versions">
-  A desktop version looks like `0.3.0-rc.2.20261214.1` — DSH version, build date, and same-day ordinal.
-  Multiple builds in one day therefore become `…20261128.1`, `…20261128.2`, and so on. The plugin semver is unaffected.
-</Callout>
-
-## What this chapter covers
-
-| Page | Question it answers | For |
-| --- | --- | --- |
-| [Release notes](./release-notes.mdx) | What changed in each version | Anyone deciding "is it worth upgrading" |
-| [Version compatibility](./compatibility.mdx) | Plugin version × DSH baseline × Node runtime range × supported platforms | Anyone making an upgrade decision |
-| [Upgrade to v0.0.16](./upgrade-to-0.0.16.mdx) | Breaking changes and steps | Anyone already running and moving up |
-| [Desktop update channels](./desktop-update-channels.mdx) | Stable, Development and upgrading older clients | Operators and release engineers |
-
-## Desktop update channels
-
-| Channel | When to use it |
+| Installation | Next step |
 | --- | --- |
-| Stable (`stable`) | Default for downloads and new installations |
-| Development (`develop`) | Opt in from Settings for early access to new features |
+| macOS or Windows | [Update the desktop app](./upgrade.mdx) or get the stable installer from the [website](https://kingsoftcloud.github.io/agentkit-studio/#download) |
+| An existing DeepSeek Harness (DSH) host | Check [compatibility](./compatibility.mdx), then follow the [plugin installation steps](../getting-started/install.mdx) |
+| Development checkout | Check the pinned dependencies and host, then follow the [development guide](../contributing/dev-environment.mdx) |
 
-A saved preference takes priority over the installer default. Development builds ship separately. When the development feed is missing or outdated, it also receives the stable release. Studio prevents automatic downgrades.
+## What changed
 
-## What a release must clear
+The [release notes](./release-notes.mdx) cover changes to agent management, cloud publishing, observability, evaluation and desktop updates.
 
-<Steps>
+Documentation follows the repository and may precede installers. The website offers the stable release available on both platforms. Check the build number in the app. For a standalone plugin, check which package is available on npm.
 
-<Step>
-### Source gate
+## Reading version numbers
 
-```sh
-make public-gate
-```
-
-Source audit, secret scan, patch format, package contents, DSH pin, and the full test suite.
-</Step>
-
-<Step>
-### Release gate
-
-```sh
-make release-check
-```
-
-Builds on `public-gate` with package content validation, patch manifest, and archive integrity.
-</Step>
-
-<Step>
-### Desktop artifacts
-
-```sh
-make desktop-package-preflight
-make desktop-package-mac-arm64
-make desktop-package-win-x64
-```
-
-Run the preflight first so a version/channel mismatch is caught before signing.
-</Step>
-
-<Step>
-### Signing and notarization
-
-macOS signs with a Keychain identity; Windows signs with the Certum certificate.
-Signing failures are not bypassable — the update path only accepts signed artifacts.
-</Step>
-
-<Step>
-### Publish the feed
-
-```sh
-node scripts/desktop-release.mjs publish
-```
-
-Immutable assets first, feed second. Reversing the order hands clients a 404 update.
-</Step>
-
-</Steps>
-
-## Before you upgrade
-
-| Your current version | Recommendation |
+| Field | What it tells you |
 | --- | --- |
-| `0.0.16` through `0.0.32` | See the [release notes](./release-notes.mdx) for changes since your version |
-| `0.0.15` | Read [upgrade to v0.0.16](./upgrade-to-0.0.16.mdx) — there is one real breaking change |
-| Older | Go to `0.0.15` first, then `0.0.16`; do not skip multiple versions |
-| Unsure | Use the [version compatibility table](./compatibility.mdx) to confirm DSH and Node baselines |
+| Desktop build | Compare app updates under **Settings → General → Version and updates**. The suffix contains the build date and its sequence number. |
+| Studio plugin version | Identifies the relevant [release notes](./release-notes.mdx). Multiple desktop builds can ship the same plugin version. |
+| DSH baseline and host contract | Determine whether a standalone plugin can load. Desktop packages include a matching host. |
 
-## Related
+## Stable and development builds
 
-- DSH plugin manifest fields: [DSH plugin authoring](../ecosystem/dsh-plugin-authoring.mdx)
-- Host admission rules: [host compatibility](../ecosystem/host-compatibility.mdx)
-- All error codes: [error reference](../reference/errors.mdx)
+A fresh stable installation follows the stable channel. Opt into development builds in Settings to try new features. If you switch back while running a newer build, the app waits for a higher stable version.
+
+- [Update channels and publishing](./desktop-update-channels.mdx)
+- [GitHub releases](https://github.com/kingsoftcloud/agentkit-studio/releases)
+- [Troubleshooting after an upgrade](../help/troubleshooting.mdx)

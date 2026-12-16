@@ -21,17 +21,14 @@ Intel Mac 请改用[作为 DSH 插件](../getting-started/install.mdx#c-作为-d
 
 ## 运行时
 
-Studio 支持**三种**运行时（`src/client/theme.mjs:26`）：
+创建前请核对[运行时对照](../deployment/runtimes-compare.mdx)。
 
-| 运行时 | 值 | 能否在 Agent 表单里选 |
+| 运行时 | 类型 | 本地使用条件 |
 | --- | --- | --- |
-| DSH 原生 | `dsh-native` | ✅ 默认 |
-| StarOrigin Harness | `harness` | ✅ |
-| Codex | `codex` | ✅ |
-
-<Callout type="info" title="StarOrigin Harness 必须先安装">
-`harness` 是三者里唯一可插拔的：它由 ksadk-harness 的 npm 包提供，没安装、没启用、或没有可用工作区时，Agent 创建表单不会放开这个选项（`src/client/pages/agent-form.mjs:61-79`、`src/host/services/star-harness.mjs:162`）。安装与绑定流程见[安装、升级与绑定 StarOrigin Harness](../guides/star-harness.mdx)。
-</Callout>
+| DSH 原生 | `dsh-native` | 新建默认，使用前连接模型 |
+| StarOrigin Harness | `harness` | [安装、启用并绑定工作区](../guides/star-harness.mdx) |
+| Codex | `codex` | 检查插件与 Provider |
+| KSXC | `ksxc` | 核对 **设置 → KSXC**、模型权限与网关 |
 
 另外，**进程内 Harness 已经退役**：
 
@@ -78,7 +75,7 @@ Studio 支持**三种**运行时（`src/client/theme.mjs:26`）：
 | --- | --- |
 | **没有 URL 路由** | 不能收藏、不能分享、后退会离开 Studio、刷新回默认面板 |
 | **没有文件 diff 视图** | 只能看工具卡片的参数/结果，或用「对话回退」预览文件回滚 |
-| **单轮不显示 token 明细** | 统计要去 运行中心 → 观测 |
+| **单轮用量不完整** | 统计要去 总览 → 工作区状态 → 运行工具 → 观测 |
 | **旧面板 id 会落到占位空态** | 少数历史入口显示「正在准备 / 等待 Host 能力」（`src/client/pages/domain.mjs:7-15`） |
 | **`localStorage` 只存偏好** | 存的是上次的标签页选择，不是导航状态 |
 

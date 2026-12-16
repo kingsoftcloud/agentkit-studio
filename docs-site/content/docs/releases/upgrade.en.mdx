@@ -1,0 +1,56 @@
+---
+title: Upgrade guide
+description: Update the desktop app or a standalone DSH plugin, check your channel and sessions, and troubleshoot downloads.
+---
+
+## Update the desktop app
+
+<Steps>
+<Step>
+### Record the installed build
+
+Open **Settings → General → Version and updates**. Note the full desktop build number and channel. Open an existing session and note the workspace, last message and selected model.
+</Step>
+<Step>
+### Select a channel and update
+
+Choose **Stable** for everyday use or **Development** for early access. Check for updates, download the offered build and restart. If the development build is newer, switching to Stable keeps that build until a higher stable version is available.
+
+Older clients receive stable releases at their existing update addresses. After upgrading, legacy channel choices migrate to Stable. Explicit Development choices persist. A development-only release leaves legacy addresses unchanged.
+</Step>
+<Step>
+### Check the result
+
+Reopen Settings and confirm the build and channel. Return to the same workspace and check the conversation and model. If you work with local agents, open **Agents** and check the draft.
+</Step>
+</Steps>
+
+## If the check fails or no update appears
+
+| Symptom | What to do |
+| --- | --- |
+| The app says it is up to date after a switch | Compare the full build numbers. Both channels can offer the same build. |
+| The download is close to the full installer size | An older client, an empty cache or unavailable delta can trigger a full download. Verify the version when it finishes. |
+| An old client keeps asking to retry or reports HTTP 416 | Quit the app and install the [stable download](https://kingsoftcloud.github.io/agentkit-studio/#download) over the existing copy. Use the Apple Silicon DMG on macOS or the x64 EXE on Windows. |
+| Existing sessions are missing | Check the OS account, workspace and profile directory. Keep the original data and consult [troubleshooting](../help/troubleshooting.mdx). |
+
+## Update a standalone DSH plugin
+
+Desktop packages include a host and plugin. Follow these steps if you maintain your own DSH installation.
+
+1. Inspect the host, Node.js and the latest published package.
+
+```sh
+dsh --version
+node --version
+npm view @kingsoftcloud/agentkit-studio@latest version engines --json
+```
+
+2. Check the target [compatibility requirements](./compatibility.mdx). If you use 0.0.34, align DSH and Node.js first. Versions 0.0.35 and 0.0.36 use the same baseline. If you previously depended on an in-process Harness, review the [historical changes](./release-notes.mdx#v0016) and [current execution model](../guides/star-harness.mdx).
+3. Use the [installation guide](../getting-started/install.mdx) to load the matching plugin in the same DSH profile. Restart the host, open a normal session and verify the features you need. Source versions may precede npm releases.
+
+## Custom integrations
+
+Pass `kind` to `resources/list` and query each resource category separately. If you previously used built-in Channels, keep your existing configuration. **Local run** now shows observability and evaluation.
+
+See [release notes](./release-notes.mdx) and [desktop update channels](./desktop-update-channels.mdx).

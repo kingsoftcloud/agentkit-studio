@@ -30,11 +30,11 @@ Studio depends on three Harness npm packages, pinned exactly:
 
 | Package | Version | Purpose |
 | --- | --- | --- |
-| `@kingsoftcloud/agentkit-harness-core` | `0.0.25` | Canonical values, invariants, kernel primitives |
-| `@kingsoftcloud/agentkit-harness-node` | `0.0.25` | Whole-turn contract, Run ownership, package integrity |
-| `@kingsoftcloud/agentkit-harness-ui` | `0.0.25` | Engine view adapter |
+| `@kingsoftcloud/agentkit-harness-core` | `0.0.50` | Canonical values, invariants, kernel primitives |
+| `@kingsoftcloud/agentkit-harness-node` | `0.0.50` | Whole-turn contract, Run ownership, package integrity |
+| `@kingsoftcloud/agentkit-harness-ui` | `0.0.50` | Engine view adapter |
 
-Source: `package.json:133-135` (all three pinned, with no `^` or `~`).
+Source: `package.json#devDependencies` (all three pinned, with no `^` or `~`).
 
 **Harness does not depend on Studio.** None of the three packages lists a `@kingsoftcloud/agentkit-studio*` entry in its `dependencies` — the dependency is one-way, so upgrading Harness does not require a Studio release.
 
@@ -81,7 +81,7 @@ One workspace maps to one model profile and its own isolated runtime state:
 
 ## When to choose it
 
-- You need **cross-process resume** (`resume`): of the three runtimes, only StarOrigin Harness has it.
+- You need **cross-process resume** (`resume`): of the four runtimes, only StarOrigin Harness has it.
 - You need **child tasks** (`child-tasks`) and durable receipts (`durable-receipts`): multi-role task decomposition depends on both.
 - You need tool approval as a first-class runtime capability (`tool-approval`).
 - You already run DeepSeek Harness and want the whole turn handed to the Harness kernel instead of the DSH native loop.
@@ -97,7 +97,7 @@ When none of these apply, DSH Native is simpler — see [runtime comparison](./r
 | No bound workspace | Enabling without a usable workspace → `NATIVE_ENGINE_WORKSPACE_UNAVAILABLE` | `:15` |
 | No changes while busy | A running task or in-flight change → `STAR_HARNESS_BUSY` | `:11` |
 | One writer per ledger | The new worker takes over only after the old one stops; a failed cutover restores the previous version | `:95-125` |
-| Versions are pinned exactly | All three packages are `0.0.25`, with no floating range | `package.json:133-135` |
+| Versions are pinned exactly | All three packages are `0.0.50`, with no floating range | `package.json#devDependencies` |
 | No standalone `persistence` entry | Durability is offered as `durable-receipts`, a different implementation from DSH's `persistence` | `src/runtime-contract.mjs:27` |
 
 <Callout type="warn" title="StarOrigin Harness and DSH Native own different Run ledgers">
@@ -133,4 +133,4 @@ Degradation and retry when a resource is unavailable is in [degradation and retr
 | Control endpoints | `src/host/routes/star-harness.mjs:7-11` |
 | Client interaction | `src/client/pages/star-harness.mjs:64-112` |
 | Creatability gate | `src/client/pages/agent-form.mjs:61-79` |
-| Three packages pinned | `package.json:133-135` |
+| Three packages pinned | `package.json#devDependencies` |

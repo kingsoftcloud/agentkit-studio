@@ -56,8 +56,8 @@ These defaults come from code, not from UI copy. Before changing configuration, 
 | Item | Default | Evidence |
 | --- | --- | --- |
 | Runtime for a new agent | `dsh-native` (shown as DSH Native Harness) | `src/authoring-defaults.mjs:4` |
-| Selectable runtimes | `dsh-native` / `harness` / `codex` | `src/client/theme.mjs:26` |
-| Runtime display names | DSH Native Harness / StarOrigin Harness / Codex Agent | `src/client/theme.mjs:28-33` |
+| Selectable runtimes | `dsh-native` / `harness` / `codex` / `ksxc` | `src/client/theme.mjs:26` |
+| Runtime display names | DSH Native Harness / StarOrigin Harness / Codex Agent / KSXC | `src/client/theme.mjs:28-33` |
 | Agent tool policy | `strict` | `src/client/pages/agent-form.mjs:54` |
 | Execution policy | `workspace-write` | `src/execution-policy.mjs:10` |
 | Memory write mode | `explicit_only` on create, `candidate` on edit | `src/client/state/agent-memory-config.mjs:76` |
@@ -65,8 +65,7 @@ These defaults come from code, not from UI copy. Before changing configuration, 
 | Default model credential name | `AGENTKIT_MODEL_API_KEY` | `src/client/dsh/model-bridge.mjs:17` |
 
 <Callout type="warn" title="StarOrigin Harness must be installed and bound first">
-  StarOrigin Harness is the only pluggable one of the three runtimes: install it on the plugin page, enable it, and bind a workspace,
-  and only then does the Agent form offer it (`creatableRuntime`, `src/client/pages/agent-form.mjs:78`).
+  Install and enable StarOrigin Harness on the plugin page, then bind a workspace to use it in a new Agent.
   See [Install, upgrade, and bind StarOrigin Harness](./star-harness.mdx).
 </Callout>
 
@@ -124,8 +123,8 @@ Working locally does not mean cloud resources are available. Deployment, managed
 | What you want to know | Where to go |
 | --- | --- |
 | What a revision, build, and run freeze | [Agent · Revision · Build · Run](../concepts/agent-revision-build.mdx) |
-| How the three runtimes differ | [The three runtimes](../concepts/runtimes.mdx) |
+| How the four runtimes differ | [The four runtimes](../concepts/runtimes.mdx) |
 | The shape of a resource binding | [Resources and bindings](../concepts/resources.mdx) |
-| All 134 control-protocol operations | [Control protocol](../reference/operations.mdx) |
+| All control protocol operations | [Control protocol](../reference/operations.mdx) |
 | Environment variables and configuration keys | [Configuration reference](../reference/configuration.mdx) |
 | Troubleshoot by error code | [Troubleshooting](../help/troubleshooting.mdx) |

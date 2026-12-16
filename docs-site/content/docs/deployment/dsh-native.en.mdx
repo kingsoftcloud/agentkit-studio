@@ -90,7 +90,7 @@ Set `AGENTKIT_LOOP_GUARD_MODE=off` to turn off the guard. Restart the Host after
 
 | Code | Trigger | What you can do |
 | --- | --- | --- |
-| `RUNTIME_UNSUPPORTED` | `runtime.type` is not one of the three runtimes | Check `spec.runtime.type` in the Agent definition |
+| `RUNTIME_UNSUPPORTED` | `runtime.type` is not one of the four runtimes | Check `spec.runtime.type` in the Agent definition |
 | `RUN_IDENTITY_INVALID` | `agentId` / `sessionId` / `runId` / `buildId` missing, or `revision` is not a positive integer | Re-select the Agent or reopen the app |
 | `RUN_IDENTITY_MISMATCH` | The identity disagrees with the Agent / Session bound to the route | Close and reopen that session; never reuse it across sessions |
 | `STUDIO_HOST_INCOMPATIBLE` | The Host lacks a required execution contract | Upgrade to the matching DSH baseline; management routes stay available |

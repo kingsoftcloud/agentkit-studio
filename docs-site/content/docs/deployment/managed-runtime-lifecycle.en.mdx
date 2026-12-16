@@ -94,7 +94,7 @@ Source: `src/studio-deployments.mjs:268-430`, `src/client/state/deployment.mjs:1
 | --- | --- | --- | --- | :--: |
 | `PREPARED` | Pending submit | Record exists, bundle not uploaded | Submit as-is, or delete the record | No |
 | `UPLOADING` | Uploading bundle | Portable bundle in flight | Wait; an interruption becomes `UPLOAD_UNKNOWN` | No |
-| `UPLOAD_UNKNOWN` | Upload result unverified | Local flow interrupted, result unknown | Verify in the operations centre; do not re-upload | No |
+| `UPLOAD_UNKNOWN` | Upload result unverified | Local flow interrupted, result unknown | Check deployment records before uploading again | No |
 | `UPLOADED` | Uploaded | Bundle stored, waiting to create the cloud Agent | Wait for creation | No |
 | `CREATING` | Creating | Call to CreateAgent in flight | Wait; an interruption becomes `CREATE_UNKNOWN` | No |
 | `CREATE_UNKNOWN` | Create result unverified | Creation interrupted, an instance may exist | **Verify in the cloud first**; Studio will not create a duplicate | No |
@@ -112,7 +112,7 @@ Source: `src/studio-deployments.mjs:268-430`, `src/client/state/deployment.mjs:1
 | `DELETE_UNKNOWN` | Delete result unverified | Deletion interrupted | Verify in the cloud, then retry deletion | Yes |
 | `DELETED` | Deleted | Logically deleted; native bytes are retained | Re-bind when ready | No |
 
-Polling set: `DEPLOYMENT_POLL_STATES` (9 entries). Requires attention: `DEPLOYMENT_ATTENTION_STATES` (7 entries, including `TOKEN_PENDING` and the four `*_UNKNOWN` states). Source: `src/client/state/deployment.mjs:3`, `:5`.
+The [deployment state reference](../reference/deployment-states.mdx) lists the current `DEPLOYMENT_POLL_STATES` and `DEPLOYMENT_ATTENTION_STATES`. These sets overlap. Refreshing the screen does not resolve an uncertain write.
 
 <Callout type="warn" title="The four *_UNKNOWN states are not errors">
   `UPLOAD_UNKNOWN`, `CREATE_UNKNOWN`, `UPDATE_UNKNOWN` and `DELETE_UNKNOWN` all mean **the local flow was interrupted and the cloud result is unknown**. Studio deliberately does not retry automatically, because creating a duplicate instance costs far more than asking you to verify once (`src/studio-deployments.mjs:323`, `:362-363`).

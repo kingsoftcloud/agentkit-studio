@@ -90,7 +90,7 @@ Studio Host 观察标准助手和使用 DSH 原生工具的本地智能体的单
 
 | 错误码 | 触发条件 | 你能做什么 |
 | --- | --- | --- |
-| `RUNTIME_UNSUPPORTED` | `runtime.type` 不是三种运行时之一 | 检查 Agent 定义里的 `spec.runtime.type` |
+| `RUNTIME_UNSUPPORTED` | `runtime.type` 不是四种运行时之一 | 检查 Agent 定义里的 `spec.runtime.type` |
 | `RUN_IDENTITY_INVALID` | `agentId` / `sessionId` / `runId` / `buildId` 缺失，或 `revision` 不是正整数 | 重新选择 Agent 或重开应用 |
 | `RUN_IDENTITY_MISMATCH` | 身份与路由绑定的 Agent / Session 不一致 | 关闭该会话重开，避免跨会话复用 |
 | `STUDIO_HOST_INCOMPATIBLE` | Host 缺少必需的执行契约 | 升级到匹配的 DSH 基线；管理路由仍可用 |
@@ -102,7 +102,7 @@ Studio Host 观察标准助手和使用 DSH 原生工具的本地智能体的单
 ## 相关页面
 
 <Cards>
-  <Card title="三运行时对照" href="/docs/deployment/runtimes-compare">横向比较五个维度</Card>
+  <Card title="运行时对照" href="/docs/deployment/runtimes-compare">比较执行方式、事件来源与部署条件</Card>
   <Card title="降级与重试" href="/docs/deployment/degradation-retry">资源不可用时发生什么</Card>
   <Card title="托管运行时生命周期" href="/docs/deployment/managed-runtime-lifecycle">把同一套语义搬到云端</Card>
 </Cards>

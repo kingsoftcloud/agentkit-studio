@@ -49,7 +49,7 @@ A Studio plugin presents one identity but carries four version numbers at once:
 
 | Version | Value | Source |
 | --- | --- | --- |
-| Plugin version | `0.0.25` | `package.json#version` |
+| Plugin version | `0.0.36` | `package.json#version` |
 | DSH baseline | `0.3.0-rc.2` | `studio.plugin.json#requiredDsh` |
 | Host API | `dsh-native/0.3.0-rc.2` | `studio.plugin.json#requiredHostApi` |
 | Host contract | `1` | `studio.plugin.json#requiredHostContract` |
@@ -91,7 +91,7 @@ A few terms recur throughout this chapter; here is the single agreed spelling:
 
 | Misconception | Reality |
 | --- | --- |
-| "Installing the plugin gives me everything the market lists" | The market lists **installable** packages; availability depends on whether the Host loaded them — see [readiness checks](./plugin-market.mdx#readiness-checks) |
+| "Installing the plugin gives me everything the market lists" | The market lists **installable** packages; availability depends on whether the Host loaded them — see [readiness checks](./plugin-market.mdx#when-it-is-not-enabled) |
 | "An index can declare anything" | An index declares presentation and installation facts only; Host capability probes stay in the curated list — see [Security and trust](./plugin-market.mdx#security-and-trust) |
 | "Codex plugins and DSH plugins are the same pipeline" | DSH plugins live on the official Plugins page; Codex is a separate `plugins/codex-*` path with different install targets |
 | "A team is just a list of agents" | A team is a `kind: "team"` template whose roles may only reference immutable templates, never plain agents |
