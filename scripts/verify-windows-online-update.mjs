@@ -12,19 +12,23 @@ import { selectQualificationChannel } from './installed-update-successor.mjs';
 import { openOnboardingConnection } from './verify-studio-onboarding-ui.mjs';
 import { DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
 import { feedObjectKey, verifyMirroredFeed } from '../src/desktop-release-feed.mjs';
-import { windowsDownloadEvidence } from '../src/windows-update-evidence.mjs';
+import { nativeDownloadEvidence } from '../src/desktop-update-evidence.mjs';
+import { assertCandidateRequested, candidateKey, directUpdaterToCandidate, identifyFeed } from './stable-candidate-feed.mjs';
 
 if (process.platform !== 'win32') throw new Error('Native Windows updater qualification requires Windows');
 if (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_OS !== 'Windows') throw new Error('Native default-profile update qualification requires a disposable Windows Actions Runner');
-const { values } = parseArgs({ options: { ...Object.fromEntries(['baseline', 'version', 'channel', 'output'].map(key=>[key,{type:'string'}])), 'allow-full-fallback':{type:'boolean',default:false} } });
+const { values } = parseArgs({ options: { ...Object.fromEntries(['baseline', 'version', 'channel', 'output'].map(key=>[key,{type:'string'}])), 'allow-full-fallback':{type:'boolean',default:false}, staged:{type:'boolean'} } });
 const executablePath = resolve(values.baseline), targetVersion=values.version;
 const channel = values.channel ?? DEFAULT_RELEASE_CHANNEL;
 if (!['stable', 'develop'].includes(channel)) throw new Error('Expected a stable or develop channel');
 const origin = 'https://agentkit.ks3-cn-beijing.ksyuncs.com';
-const key = feedObjectKey({ layout: 'studio', channel, target: 'win-x64' });
-const response = await fetch(new URL(key, origin), { signal: AbortSignal.timeout(60000) });
+if (values.staged && (channel !== 'stable' || values['allow-full-fallback'])) throw new Error('Staged updates require a stable differential check');
+const key = values.staged ? candidateKey('win-x64', targetVersion) : feedObjectKey({ layout: 'studio', channel, target: 'win-x64' });
+const response = await fetch(new URL(key, origin), { redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(60000) });
 if (!response.ok) throw new Error(`Public ${channel} feed is unavailable: ${response.status}`);
-const feed = verifyMirroredFeed(await response.text(), { expectedVersion: targetVersion, storageOrigin: origin });
+const feedBytes = await response.text();
+const feed = values.staged ? identifyFeed(feedBytes, 'win-x64', targetVersion)
+  : verifyMirroredFeed(feedBytes, { expectedVersion: targetVersion, storageOrigin: origin });
 const prefix = `${origin}/studio/${encodeURIComponent(targetVersion)}/`;
 const paths = channel === 'develop' ? ['', 'develop/'] : [''];
 if (!paths.some(path => feed.binaryUrl === prefix + path + 'AgentKit-Studio-win-x64.exe')) throw new Error('Unexpected public installer path');
@@ -77,6 +81,7 @@ let updaterLog='';
 for(const stream of [app.process().stdout,app.process().stderr]) stream?.on('data',bytes=>{updaterLog=(updaterLog+bytes.toString()).slice(-1024*1024);});
 let confirming=false, successor=false, page;
 try {
+ if (values.staged) await directUpdaterToCandidate(app, 'win-x64', targetVersion, evidence);
  page=await app.firstWindow({timeout:120000});
  page.on('pageerror',error=>console.log('Isolated baseline renderer error: '+error.message));
  await expect(page.locator('body')).toContainText('AgentKit Studio',{timeout:120000});
@@ -164,6 +169,7 @@ try {
    const download=view.buttons.findIndex(name=>/Download update|下载更新/.test(name));
    if(download>=0) {await dialog.screenshot({path:join(evidence,'windows-update-available.png')});await dialog.evaluate(index=>window.dshUpdateDialog.status().then(view=>window.dshUpdateDialog.respond(view.revision,index)),download);continue;}
    if(view.message.includes(targetVersion) && /ready to install|准备就绪/.test(view.message)) {
+    if(values.staged) await assertCandidateRequested(app,'win-x64',targetVersion);
     confirming=true; await dialog.screenshot({path:join(evidence,'windows-update-ready.png')});
     await dialog.evaluate(()=>window.dshUpdateDialog.status().then(view=>window.dshUpdateDialog.respond(view.revision,0))).catch(()=>{});
     break;
@@ -188,8 +194,8 @@ try {
  if(installed.version!==targetVersion) throw new Error('Installed bytes are not the feed target');
  if(await readFile(join(home,'upgrade-retention-marker.txt'),'utf8')!=='retained across native Windows update\n') throw new Error('Shared DSH data was not retained');
  const states=(await Promise.all((await readdir(journals)).filter(name=>name.endsWith('.jsonl')).map(async name=>(await readFile(join(journals,name),'utf8')).trim().split('\n').filter(Boolean).map(line=>JSON.parse(line))))).flat().filter(state=>state.pid===baselinePid);
- const downloadEvidence=windowsDownloadEvidence({log:updaterLog,states,fullBytes});
- await writeFile(join(evidence,'windows-online-update.json'),JSON.stringify({downloadEvidence,channel,baselineVersion:before,targetVersion,baselinePid,launcherPid,realPublicFeed:true,nativeDownload:true,nativeInstallConfirmed:true,automaticRestart:true,sharedDataRetained:true,conversationVisibleAfterRestart:true,updatedIdentity:installed.name},null,2));
+ const downloadEvidence=nativeDownloadEvidence({log:updaterLog,states,fullBytes});
+ await writeFile(join(evidence,'windows-online-update.json'),JSON.stringify({downloadEvidence,channel,baselineVersion:before,targetVersion,baselinePid,launcherPid,realPublicFeed:!values.staged,stagedFeed:values.staged?feed:undefined,nativeDownload:true,nativeInstallConfirmed:true,automaticRestart:true,sharedDataRetained:true,conversationVisibleAfterRestart:true,updatedIdentity:installed.name},null,2));
  if(!values['allow-full-fallback'] && downloadEvidence.kind!=='native-differential') throw new Error('Real differential qualification failed: '+downloadEvidence.kind);
 } catch(error) {
  await page?.screenshot({path:join(evidence,'windows-update-failure.png'),fullPage:true}).catch(()=>{});

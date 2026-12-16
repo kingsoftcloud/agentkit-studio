@@ -22,20 +22,45 @@ description: 如何切换正式版和开发版、升级旧客户端，以及核�
 
 合入 `main` 的站点变更会触发 Pages 构建。桌面更新另行发布，合并代码不会直接把新安装包推给用户。
 
-1. 用同一个 Studio 提交、桌面构建号和渠道生成两个平台的签名候选包，检查安装和升级结果。
-2. 在维护者本机使用 `scripts/publish-locally.mjs`。先用 `--dry-run` 核对发布参数，再执行已确认的发布。两个平台分别填写各自当前的渠道版本，首次发布时填写 `absent`。
-3. 核对更新文件里的版本、下载链接和 SHA-512，并分别检查两个渠道。正式发布还要核对[下载清单](https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/latest/latest.json)及安装包校验值。
+### 正式版只构建一个版本
+
+确认两个平台的正式通道指向同一个旧版本，且 `main` 检查已通过。在 GitHub Actions 里从 `main` 运行一次 **Release AgentKit Studio Desktop**，开启 `queue_windows`。工作流会用同一个提交和版本号同时安排 macOS 和 Windows 签名，无需提前发开发版或再手动启动 Windows 构建。
+
+- `studio_ref` 填 `main` 的完整提交 SHA，`build_version` 填一个更高的桌面版本号，`channel` 选 `stable`。
+- `harness_upgrade_from` 和 `harness_upgrade_to` 填两个已发布的不同 Harness 版本，供 Windows 验证组件升级。两者都可复用。
+- 保持 `publish_feed`、`publish_from_runner` 和 `create_github_release` 关闭，避免提前发布。两端签名成功后分别记下运行 ID，作为下方的 `MAC_RUN` 和 `WIN_RUN`。
+
+在维护者本机的同一提交下运行下方命令。需要 GitHub Actions 的运行权限，以及 `studio/` 和 `dsh-desk/feeds/` 的发布权限。加上 `--dry-run` 可以只核对候选包和当前版本。
+
+```sh
+pnpm publish-desktop-stable --mac-run "$MAC_RUN" --win-run "$WIN_RUN" \
+  --studio-ref "$SHA" --version "$VERSION" --expected-previous-version "$PREVIOUS"
+```
+
+1. 脚本检查原始签名任务、安装验收和文件摘要。上传的安装包、差分索引和 `studio/<版本>/qualification/` 下的清单可通过具体地址下载，现有客户端和下载页仍使用旧版。
+2. `qualify-stable-candidate.yml` 从当前正式通道下载旧版。只有验收机上的更新进程临时读取候选清单。两端都必须通过原生差分、安装、自动重启、签名和数据保留检查。整包回退不算差分通过。
+3. 脚本核对验收记录、远端文件和正式通道，随后更新正式及兼容清单，最后刷新[官网下载清单](https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/latest/latest.json)。使用的仍是已验收的文件。验收报告默认保存在 `.artifacts/stable-release/<版本>/`。
+
+使用 `--stage-only` 可以只上传和核对候选文件。验收失败时，先排查原因，再用同一份包重试。macOS 验收会根据实际完成的分段请求核对下载量，并从签名提交和锁文件重新构建客户端，与升级后的应用逐字节比对。
+
+两端验收成功后如发布中断，在原签名提交上使用原参数并加 `--qualification-run "$QA_RUN"`。签名包和验收记录在 GitHub Actions 各保留 30 天，请在两者都有效时恢复。若两个平台都还没切换，签名提交必须仍为 `main` 最新提交。若已有一端切换，脚本允许 `main` 向前推进，但原提交必须仍在主线上，每份正式清单也必须与验收时的旧版或候选清单逐字节一致。恢复时仍会核对官网 DMG、ZIP、EXE 和两份差分索引。
+
+原有单端发布命令只能修复两端都已上线的同一份正式清单。生产环境的手动镜像只接受与现有正式清单逐字节相同的文件，避免误用曾经验收失败的旧候选。需要恢复旧功能时，用更高版本号发布修复包，已升级的客户端不会自动降级。发布新版本和恢复中断的发布都使用上面的双端命令。官网和更新清单共用同一套发布凭据。
+
+### 单独发布开发版
+
+只有需要提前试用时，才使用 `develop` 签名构建。以下为试运行，确认参数后移除 `--dry-run`。首次发布该通道时将对应的旧版本设为 `absent`。
 
 ```sh
 node scripts/publish-locally.mjs mac --run "$MAC_RUN" --studio-ref "$SHA" \
-  --channel "$CHANNEL" --version "$VERSION" --expected-previous-version "$MAC_PREVIOUS" --dry-run
+  --channel develop --version "$VERSION" --expected-previous-version "$MAC_PREVIOUS" --dry-run
 node scripts/publish-locally.mjs win --run "$WIN_RUN" --studio-ref "$SHA" \
-  --channel "$CHANNEL" --version "$VERSION" --expected-previous-version "$WIN_PREVIOUS" --dry-run
+  --channel develop --version "$VERSION" --expected-previous-version "$WIN_PREVIOUS" --dry-run
 ```
 
-两端正式版的构建号一致后，官网下载才会切到新版本。要让早期使用 `dsh-desk/feeds/` 地址的 Mac 客户端也能升级，请在发布正式版的 `mac` 命令和试运行命令中加上 `--legacy-feeds`。发布凭据需有该目录的写权限。Windows 发布脚本已包含旧地址。
+### 更新地址
 
-`CHANNEL` 只接受 `stable` 或 `develop`。更新文件相对于 `studio/feeds/` 的路径如下。
+更新文件相对于 `studio/feeds/` 的路径如下。
 
 | 平台 | 正式版 | 开发版 |
 | --- | --- | --- |

@@ -110,5 +110,32 @@ $centerCondition=[System.Windows.Automation.AndCondition]::new(
 if($element.FindAll([System.Windows.Automation.TreeScope]::Descendants,$centerCondition).Count -ne 0) {throw 'Duplicate Skill Center tab remains in the updated client'}
 [UpdatedStudioWindow]::Capture($app.MainWindowHandle,(Join-Path $Evidence 'windows-updated-resources.png'))
 [ordered]@{actualAutoRestartedApp=$true;pid=$app.Id;path=$app.Path;studioNavigationVerified=$true;retainedTextVerified=([bool]$RetainedText);originalUserMessageRetained=([bool]$userRetained);originalAssistantReplyRetained=([bool]$replyRetained);signatureValid=$true;timestamped=$true;updatedSkillSourceFilterVerified=$true;duplicateSkillCenterTabAbsent=$true} | ConvertTo-Json | Set-Content (Join-Path $Evidence 'windows-updated-app.json')
+# Remember descendants before their parent exits. Electron helpers may exit
+# during taskkill /T, so verify the resulting tree even when taskkill succeeds.
+function Get-RemainingStudioProcesses([System.Collections.Generic.HashSet[int]]$TrackedIds) {
+ $snapshot=@(Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId -ErrorAction Stop)
+ if (-not $snapshot.Count) {throw 'Cannot verify updated App process-tree cleanup'}
+ do {
+  $count=$TrackedIds.Count
+  foreach ($row in $snapshot) {
+   if ($TrackedIds.Contains([int]$row.ParentProcessId)) {[void]$TrackedIds.Add([int]$row.ProcessId)}
+  }
+ } while ($TrackedIds.Count -ne $count)
+ foreach ($row in $snapshot) {
+  if ($TrackedIds.Contains([int]$row.ProcessId)) {[int]$row.ProcessId}
+ }
+}
+$trackedIds=[System.Collections.Generic.HashSet[int]]::new()
+[void]$trackedIds.Add($app.Id)
+$before=@(Get-RemainingStudioProcesses $trackedIds)
+if ($app.HasExited -or $before -notcontains $app.Id) {throw 'Updated App exited before cleanup'}
 & taskkill.exe /PID $app.Id /T /F | Out-Null
-if ($LASTEXITCODE) {throw 'Updated App process-tree cleanup failed'}
+$killCode=$LASTEXITCODE
+$cleanupDeadline=(Get-Date).AddSeconds(5)
+do {
+ Start-Sleep -Milliseconds 200
+ $remaining=@(Get-RemainingStudioProcesses $trackedIds)
+} while ($remaining.Count -and (Get-Date) -lt $cleanupDeadline)
+[ordered]@{tracked=$trackedIds.Count;taskkillExitCode=$killCode;remaining=$remaining} | ConvertTo-Json | Set-Content (Join-Path $Evidence 'windows-update-cleanup.json')
+if ($remaining.Count) {throw "Updated App process-tree cleanup failed (taskkill $killCode), remaining PIDs: $($remaining -join ', ')"}
+if ($killCode) {Write-Warning "taskkill returned $killCode but the updated App process tree has exited"}

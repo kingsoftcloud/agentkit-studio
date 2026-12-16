@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { studioWindowsPublication } from '../src/desktop-release-metadata.mjs';
+import { isProductionOrigin, requireStableRepair } from './stable-candidate-feed.mjs';
 import { seedPreviousBlockmap } from './desktop-previous-blockmap.mjs';
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs';
 import { assertChannelSupportsVersion, assertStudioReleaseChannel, DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
@@ -26,11 +27,7 @@ async function readCompatFeed(request, objectKey) {
   return Buffer.from(await response.arrayBuffer());
 }
 
-export async function publishWindowsCandidate({ candidate, proof, origin, source, version, previous, channel = DEFAULT_RELEASE_CHANNEL,
-  environment = process.env, fetchImpl = fetch, upload = uploadKs3ReleaseArtifact }) {
-  if (!/^[0-9a-f]{40}$/.test(source || '') || !previous) throw Error('Source and previous feed state are required');
-  assertStudioReleaseChannel(channel, 'channel');
-  assertChannelSupportsVersion(channel, version, 'candidate version');
+export async function readWindowsCandidate({ candidate, proof, origin, version, channel }) {
   const root = resolve(candidate), output = join(root, '.publication');
   const metadata = YAML.parse(await readFile(join(root, `${channel}.yml`), 'utf8'));
   if (metadata.version !== version) throw Error('Candidate version differs');
@@ -45,6 +42,16 @@ export async function publishWindowsCandidate({ candidate, proof, origin, source
     sha256 !== String(receipt.installerSha256).toLowerCase()) throw Error('Signed installer digest differs');
   const mapDigest = await digest(createReadStream(blockmap));
   if (!mapDigest.size) throw Error('Blockmap is empty');
+  return { plan, output, installer, blockmap, actual, mapDigest, sha256 };
+}
+
+export async function publishWindowsCandidate({ candidate, proof, origin, source, version, previous, channel = DEFAULT_RELEASE_CHANNEL,
+  reuseAssets = false, environment = process.env, fetchImpl = fetch, upload = uploadKs3ReleaseArtifact }) {
+  if (!/^[0-9a-f]{40}$/.test(source || '') || !previous) throw Error('Source and previous feed state are required');
+  assertStudioReleaseChannel(channel, 'channel');
+  assertChannelSupportsVersion(channel, version, 'candidate version');
+  const { plan, output, installer, blockmap, actual, mapDigest, sha256 } =
+    await readWindowsCandidate({ candidate, proof, origin, version, channel });
   const request = (key, init = {}) => fetchImpl(new URL(key, origin), { redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(900000), ...init });
   const before = await request(plan.feedKey);
   let previousFile;
@@ -60,8 +67,10 @@ export async function publishWindowsCandidate({ candidate, proof, origin, source
   }
   const credentials = resolveKs3OriginCredentials(environment, origin);
   const send = (objectKey, path, contentType) => upload({ ...credentials, origin, objectKey, path, contentType });
-  await send(plan.assets.exe, installer, 'application/vnd.microsoft.portable-executable');
-  await send(plan.assets.blockmap, blockmap, 'application/octet-stream');
+  if (!reuseAssets) {
+    await send(plan.assets.exe, installer, 'application/vnd.microsoft.portable-executable');
+    await send(plan.assets.blockmap, blockmap, 'application/octet-stream');
+  }
   const head = await request(plan.assets.exe, { method: 'HEAD' });
   if (!head.ok || Number(head.headers.get('content-length')) !== actual.size) throw Error('Public installer size differs');
   const range = await request(plan.assets.exe, { headers: { Range: 'bytes=0-0' } });
@@ -116,5 +125,12 @@ export async function publishWindowsCandidate({ candidate, proof, origin, source
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({ options: Object.fromEntries(['candidate', 'proof', 'origin', 'source', 'version', 'previous', 'channel'].map(key => [key, { type: 'string' }])) });
+  const channel = values.channel ?? DEFAULT_RELEASE_CHANNEL;
+  if (channel === 'stable' && isProductionOrigin(values.origin)) {
+    if (values.previous !== values.version) throw Error('Use pnpm publish-desktop-stable to advance production feeds');
+    const metadata = YAML.parse(await readFile(join(values.candidate, 'stable.yml'), 'utf8'));
+    await requireStableRepair('win-x64', studioWindowsPublication(metadata, { origin: values.origin, channel }).metadata);
+    values.reuseAssets = true;
+  }
   console.log(JSON.stringify(await publishWindowsCandidate(values), null, 2));
 }

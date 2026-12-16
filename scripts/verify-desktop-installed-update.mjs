@@ -10,6 +10,9 @@ import { createHash } from 'node:crypto'
 import { parseArgs } from 'node:util'
 import { observeInstalledSuccessor, selectQualificationChannel } from './installed-update-successor.mjs'
 import { installedStudioFingerprint } from './installed-studio-fingerprint.mjs'
+import { verifyFeed } from './desktop-release.mjs'
+import { nativeDownloadEvidence } from '../src/desktop-update-evidence.mjs'
+import { assertCandidateRequested, directUpdaterToCandidate, identifyFeed, origin } from './stable-candidate-feed.mjs'
 
 const run = promisify(execFile)
 const STUDIO_ROOT = resolve(new URL('..', import.meta.url).pathname)
@@ -71,7 +74,7 @@ async function waitForVersion(app, version, timeoutMs) {
 
 // This qualification runs an isolated signed installation. Drive the same
 // updater preload contract exercised by Windows qualification.
-async function driveUpdate(app, page, targetVersion, evidence, channel) {
+async function driveUpdate(app, page, targetVersion, evidence, channel, staged) {
   await page.waitForFunction(() => Boolean(window.dshDesktop?.updates), undefined, {timeout:90000})
   await page.evaluate(selectQualificationChannel, channel)
   await page.evaluate(() => {
@@ -93,10 +96,11 @@ async function driveUpdate(app, page, targetVersion, evidence, channel) {
         continue
       }
       if (view.message.includes(targetVersion) && /ready to install|准备就绪/i.test(view.message)) {
+        const ranges = staged ? await assertCandidateRequested(app, 'mac-arm64', targetVersion) : undefined
         await dialog.screenshot({path:join(evidence,'mac-update-ready.png'),timeout:10000}).catch(() => {})
         await dialog.evaluate(() => window.dshUpdateDialog.status().then(state => window.dshUpdateDialog.respond(state.revision,0))).catch(() => {})
         console.log('Native updater confirmed installation and restart')
-        return
+        return ranges
       }
       if (/could not|失败|cannot find channel|404/i.test(view.message)) throw new Error('Native updater displayed a failure')
     }
@@ -113,7 +117,7 @@ async function driveUpdate(app, page, targetVersion, evidence, channel) {
 async function main() {
   if (process.platform !== 'darwin') throw new Error('real macOS installed-update qualification requires macOS')
   const { values } = parseArgs({ options: {
-    app: { type: 'string' }, 'data-home': { type: 'string' }, 'require-differential': { type: 'boolean' },
+    app: { type: 'string' }, 'data-home': { type: 'string' }, 'require-differential': { type: 'boolean' }, staged: { type: 'boolean' },
     dmg: { type: 'string' }, origin: { type: 'string' }, channel: { type: 'string' }, version: { type: 'string' },
     'expected-commit': { type: 'string' }, evidence: { type: 'string' }, timeout: { type: 'string' },
     'expected-studio-sha256': { type: 'string' }, 'retain-file': { type: 'string', multiple: true },
@@ -135,7 +139,11 @@ async function main() {
   const install = values.app ? resolve(values.app) : join(root, 'AgentKit Studio.app')
   // Squirrel/LaunchServices restarts without command-line flags or inherited env.
   // Qualification of a real distribution must use the same native directories on both sides.
-  const automated = process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_OS === 'macOS' && !values.app
+  const automated = process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_OS === 'macOS' && (!values.app || values.staged)
+  if (values.staged && (!automated || selectedChannel !== 'stable' || feedOrigin !== origin || values.layout !== 'studio' ||
+      !values['updater-cache'] || !values['require-differential'] || values['require-full'] || values['storage-origin'])) {
+    throw new Error('Staged updates require the stable differential check on a disposable macOS runner')
+  }
   const nativeProfile = automated || values['native-profile']
   if (nativeProfile && (values['user-data-dir'] || values['data-home'])) throw new Error('--native-profile cannot be combined with custom data directories')
   const userData = nativeProfile ? join(homedir(), 'Library/Application Support/@deepseek-ai/dsh-desktop')
@@ -151,7 +159,12 @@ async function main() {
     '--channel', selectedChannel, '--version', targetVersion, '--output', evidenceRoot]
   if (values.layout) feedArgs.push('--layout', values.layout)
   if (values['storage-origin']) feedArgs.push('--storage-origin', values['storage-origin'])
-  await run(process.execPath, feedArgs)
+  let stagedFeed
+  if (values.staged) {
+    const captureFeedPath = join(evidenceRoot, 'staged-mac.yml')
+    await verifyFeed({ staged: true, feedOrigin, selectedChannel, expectedVersion: targetVersion, output: evidenceRoot, layout: 'studio', captureFeedPath })
+    stagedFeed = identifyFeed(await readFile(captureFeedPath), 'mac-arm64', targetVersion)
+  } else await run(process.execPath, feedArgs)
   const cacheBefore = values['updater-cache'] ? await cacheDigest(values['updater-cache']) : undefined
   const mounted = values.app ? install : await mountDmg(dmg, mount)
   const appName = await plist(join(mounted, 'Contents/Info.plist'), 'CFBundleName')
@@ -177,7 +190,7 @@ async function main() {
   // profile was supplied for consecutive update and rollback qualification.
   const args = nativeProfile ? [] : [`--user-data-dir=${userData}`]
   const env = { ...process.env, DSH_HOME: harnessHome, DSH_DESKTOP_UPDATE_JOURNAL_DIR: journals }
-  let child
+  let child, ranges
   try {
     if (automated) {
       // ShipIt relaunches via LaunchServices. Share the journal with that process
@@ -189,7 +202,8 @@ async function main() {
       for (const stream of [child.stdout, child.stderr]) {
         stream?.on('data', bytes => { void log.write(bytes).catch(() => {}) })
       }
-      await driveUpdate(app, await app.firstWindow({timeout:120000}), targetVersion, evidenceRoot, selectedChannel)
+      if (values.staged) await directUpdaterToCandidate(app, 'mac-arm64', targetVersion, evidenceRoot)
+      ranges = await driveUpdate(app, await app.firstWindow({timeout:120000}), targetVersion, evidenceRoot, selectedChannel, values.staged)
     } else {
       child = spawn(executable, args, { env, stdio: ['ignore', log.fd, log.fd], detached: true })
       console.log(`Real app launched at ${install}; use its visible update controls to download and restart. Evidence: ${evidenceRoot}`)
@@ -242,21 +256,25 @@ async function main() {
     }
     const journalFiles = (await readdir(journalEvidence)).filter(name => name.endsWith('.jsonl'))
     const journalEvents = new Set()
+    const downloadStates = []
     let detectedTarget = false
     for (const name of journalFiles) {
       for (const line of (await readFile(join(journalEvidence, name), 'utf8')).split('\n').filter(Boolean)) {
-        const event = JSON.parse(line).event
+        const receipt = JSON.parse(line)
+        const { event } = receipt
         if (typeof event === 'string') journalEvents.add(event)
-        if (automated) {
-          const receipt = JSON.parse(line)
-          if (event === 'state' && receipt.phase === 'available' && receipt.targetVersion === targetVersion) detectedTarget = true
+        if (automated && event === 'state' && receipt.pid === child.pid && receipt.targetVersion === targetVersion) {
+          if (receipt.phase === 'available') detectedTarget = true
+          downloadStates.push(receipt)
         }
       }
     }
     for (const event of ['started', 'check-requested', 'download-requested', 'install-confirmed']) {
       if (!(event === 'check-requested' && detectedTarget) && !journalEvents.has(event)) throw new Error(`update journal is missing ${event}`)
     }
-    const report = { schemaVersion: 1, accepted: true, realElectron: true, appId, appName, before, after,
+    const downloadEvidence = stagedFeed && nativeDownloadEvidence({ log: logText, states: downloadStates, fullBytes: stagedFeed.size, ranges })
+    if (values.staged && downloadEvidence.kind !== 'native-differential') throw new Error('Missing completed native differential progress')
+    const report = { schemaVersion: 1, accepted: true, realElectron: true, appId, appName, before, after, stagedFeed, downloadEvidence,
       restarted: true, successorReadiness, signatureVerifiedAfter: true, differential, fullDownload, verifiedCache, transfers, logPath,
       retainedFiles, retainedSessionTitles,
       targetVersion, origin: feedOrigin, channel: selectedChannel, dataRetained: true, journalEvents: [...journalEvents].sort(), journals: journalEvidence, installedApp: install,

@@ -435,7 +435,7 @@ jobs:
             .artifacts/windows-proof/
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ inputs.channel == 'stable' && 30 || 14 }}
       - name: Remove local signing settings
         if: always()
         shell: pwsh

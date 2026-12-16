@@ -67,7 +67,7 @@ on:
         default: false
         type: boolean
       publish_from_runner:
-        description: "Emergency only: attempt the KS3 publication from this GitHub-hosted runner; publish with scripts/publish-locally.mjs instead"
+        description: "Development or repair of an existing pair only. Use pnpm publish-desktop-stable for new stable releases."
         required: false
         default: false
         type: boolean
@@ -152,6 +152,11 @@ jobs:
       dsh_version: ${{ steps.product.outputs.dsh_version }}
       dsh_patches: ${{ steps.product.outputs.dsh_patches }}
     steps:
+      - name: Keep new stable releases behind the two-platform qualification
+        if: inputs.channel == 'stable' && (inputs.publish_feed || inputs.publish_from_runner) && (inputs.build_version == '' || inputs.expected_previous_version != inputs.build_version)
+        run: |
+          echo 'Use queue_windows for signing, then pnpm publish-desktop-stable for both platforms.'
+          exit 1
       - name: Require signed Harness qualification versions for the Windows candidate
         if: ${{ inputs.candidate_run_id == '' && (inputs.publish_feed || inputs.queue_windows) }}
         shell: bash
@@ -590,7 +595,7 @@ jobs:
           path: release-candidate/*
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
+          retention-days: ${{ needs.source-gate.outputs.channel == 'stable' && 30 || 14 }}
 
       - name: Remove temporary signing material
         if: ${{ always() }}
@@ -836,9 +841,16 @@ jobs:
           BUILD_VERSION: ${{ needs.source-gate.outputs.build_version }}
           STUDIO_SHA: ${{ inputs.studio_ref }}
           UPDATE_ORIGIN: ${{ needs.source-gate.outputs.update_origin }}
+          RELEASE_CHANNEL: ${{ needs.source-gate.outputs.channel }}
           EXPECTED_DSH_COMMIT: ${{ needs.source-gate.outputs.dsh_commit }}
         run: |
           set -euo pipefail
+          if [[ "$RELEASE_CHANNEL" == stable ]]; then
+            zip_sha="$(openssl dgst -sha512 -binary candidate/*.zip | openssl base64 -A)"
+            curl -fsS --max-time 60 https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/latest/latest.json |
+              jq -e --arg v "$BUILD_VERSION" --arg sha "$zip_sha" \
+                '.channel == "stable" and .mac.version == $v and .win.version == $v and .mac.sha512 == $sha' >/dev/null
+          fi
           if [[ -n "$EXPECTED_DSH_COMMIT" ]]; then
             test "$(jq -er .commit candidate/mac-arm64-release.json)" = "$EXPECTED_DSH_COMMIT"
           fi

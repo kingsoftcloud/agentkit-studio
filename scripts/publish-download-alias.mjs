@@ -11,31 +11,35 @@ import { parseArgs } from 'node:util';
 import YAML from 'yaml';
 import { createGlobalConfiguration } from '../src/global-config.mjs';
 import { DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
+import { resolveKs3OriginCredentials } from '../src/ks3-release-store.mjs';
 
 const { values } = parseArgs({ options: {
   origin: { type: 'string' },
   bucket: { type: 'string' },
   region: { type: 'string' },
   channel: { type: 'string' },
+  'stable-promotion': { type: 'boolean' },
 } });
 const origin = new URL(values.origin ?? 'https://agentkit.ks3-cn-beijing.ksyuncs.com');
 if (origin.protocol !== 'https:' || origin.pathname !== '/' || origin.search || origin.username || origin.password) throw new Error('--origin must be a bare HTTPS origin');
 const fromEnvironment = (...names) => names.map(name => process.env[name]).find(Boolean) ?? '';
-const bucket = values.bucket || fromEnvironment('STUDIO_DOWNLOAD_PROD_KS3_BUCKET') || 'agentkit';
-const region = values.region ?? 'cn-beijing';
-// Only qualified stable builds can change the public download links.
 const channel = values.channel ?? DEFAULT_RELEASE_CHANNEL;
-if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket) || !/^cn-(?:beijing|shanghai|guangzhou|ningbo|qinghai|qingyang)$/.test(region)) throw new Error('invalid bucket or region');
 if (channel !== 'stable') throw new Error('The public download alias only accepts the stable channel');
+// Promotion must use the same bucket and environment credentials as both feed writers.
+const release = values['stable-promotion'] ? resolveKs3OriginCredentials(process.env, origin.origin) : undefined;
+const bucket = release?.bucket || values.bucket || fromEnvironment('STUDIO_DOWNLOAD_PROD_KS3_BUCKET') || 'agentkit';
+const region = values.region ?? 'cn-beijing';
+if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket) || !/^cn-(?:beijing|shanghai|guangzhou|ningbo|qinghai|qingyang)$/.test(region)) throw new Error('invalid bucket or region');
 
 const ALIAS = 'studio/latest/';
-// The Host configuration wins locally; the release workflows pass the bucket
-// credentials as STUDIO_DOWNLOAD_PROD_KS3_* secrets instead.
+// Keep Host configuration support for standalone alias maintenance.
 let configuration = {};
-try { ({ values: configuration } = await createGlobalConfiguration().resolve()); } catch {}
+if (!release) {
+  try { ({ values: configuration } = await createGlobalConfiguration().resolve()); } catch {}
+}
 const credentials = {
-  cloudAccessKey: configuration.cloudAccessKey || fromEnvironment('KSYUN_ACCESS_KEY', 'STUDIO_DOWNLOAD_PROD_KS3_ACCESS_KEY'),
-  cloudSecretKey: configuration.cloudSecretKey || fromEnvironment('KSYUN_SECRET_KEY', 'STUDIO_DOWNLOAD_PROD_KS3_SECRET_KEY'),
+  cloudAccessKey: release?.accessKey || configuration.cloudAccessKey || fromEnvironment('KSYUN_ACCESS_KEY', 'STUDIO_DOWNLOAD_PROD_KS3_ACCESS_KEY'),
+  cloudSecretKey: release?.secretKey || configuration.cloudSecretKey || fromEnvironment('KSYUN_SECRET_KEY', 'STUDIO_DOWNLOAD_PROD_KS3_SECRET_KEY'),
 };
 if (!credentials.cloudAccessKey || !credentials.cloudSecretKey) throw new Error('KS3 credentials are missing from the Host configuration and the environment');
 
@@ -112,11 +116,15 @@ async function publishPlatform(entry, { diskImage = false } = {}) {
   const name = sourceKey.split('/').pop();
   const copied = await copy(sourceKey, `${ALIAS}${name}`, file.size);
   let blockmap;
-  if (await status(`${sourceKey}.blockmap`) === 200) blockmap = (await copy(`${sourceKey}.blockmap`, `${ALIAS}${name}.blockmap`)).key;
+  if (values['stable-promotion'] || await status(`${sourceKey}.blockmap`) === 200) {
+    blockmap = (await copy(`${sourceKey}.blockmap`, `${ALIAS}${name}.blockmap`)).key;
+  }
   let image;
   if (diskImage) {
     const dmgKey = sourceKey.replace(/\.zip$/u, '.dmg');
-    if (await status(dmgKey) === 200) image = (await copy(dmgKey, `${ALIAS}${dmgKey.split('/').pop()}`)).key;
+    if (values['stable-promotion'] || await status(dmgKey) === 200) {
+      image = (await copy(dmgKey, `${ALIAS}${dmgKey.split('/').pop()}`)).key;
+    }
   }
   return { version: entry.version, releaseDate: entry.releaseDate, file: copied.key, bytes: copied.bytes, sha512: file.sha512, blockmap, image };
 }
@@ -150,5 +158,9 @@ const published = await fetch(`${origin.origin}/${ALIAS}latest.json`, { redirect
 if (!published.ok) throw new Error(`published alias is unreadable (${published.status})`);
 const echoed = await published.json();
 if (echoed.channel !== channel || echoed.mac?.version !== mac.version || echoed.win?.version !== win.version
-  || echoed.mac?.sha512 !== mac.sha512 || echoed.win?.sha512 !== win.sha512) throw new Error('published alias does not match the stable feeds');
+  || echoed.mac?.sha512 !== mac.sha512 || echoed.win?.sha512 !== win.sha512 || echoed.mac.dmg !== latest.mac.dmg
+  || echoed.mac.url !== latest.mac.url || echoed.win.url !== latest.win.url
+  || echoed.mac.blockmap !== latest.mac.blockmap || echoed.win.blockmap !== latest.win.blockmap) {
+  throw new Error('published alias does not match the stable feeds');
+}
 console.log(JSON.stringify({ stage: 'alias-updated', channel, mac: latest.mac, win: latest.win }, null, 2));
