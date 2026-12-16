@@ -58,7 +58,7 @@ never fail in CI.
 
 - At least once before committing any change.
 - For docs-only changes `make public-surface-audit` is enough locally, but CI still runs the full `public-gate`.
-- Contract changes (the 134 operations in `src/contracts/operations.mjs`) must update their tests;
+- Contract changes (the operations in `src/contracts/operations.mjs`) must update their tests;
   otherwise the type check in step 3 fails first.
 
 ## Layer 2: make release-check

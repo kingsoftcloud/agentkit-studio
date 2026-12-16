@@ -483,6 +483,10 @@ export function createProductClient(connection, { window = globalThis.window } =
         scheduleOccurrences: (taskId, agentId, scope) => useScheduleBridge(scope) ? studioBridgeOperation('schedules/occurrences', { taskId, agentId, ...cloudScheduleScope(scope) }) : request(agentId
             ? '/api/v1/agents/' + encodeURIComponent(agentId) + '/schedules/' + encodeURIComponent(taskId) + '/occurrences'
             : '/api/v1/schedules/' + encodeURIComponent(taskId) + '/occurrences'),
+        scheduleOccurrenceSession: async (taskId, agentId, occurrenceId, signal) => {
+            const result = await studioBridgeOperation('schedules/occurrences', { scope: 'cloud', taskId, agentId, sessionFor: occurrenceId }, signal);
+            return result.session;
+        },
         createSchedule: (agentId, payload, scope) => useScheduleBridge(scope) ? studioBridgeOperation('schedules/create', { agentId, spec: payload, ...cloudScheduleScope(scope) }) : request('/api/v1/agents/' + encodeURIComponent(agentId) + '/schedules', { method: 'POST', body: JSON.stringify(payload) }),
         updateSchedule: (agentId, taskId, payload, scope) => useScheduleBridge(scope) ? studioBridgeOperation('schedules/update', { agentId, taskId, patch: payload, ...cloudScheduleScope(scope) }) : request('/api/v1/agents/' + encodeURIComponent(agentId) + '/schedules/' + encodeURIComponent(taskId), { method: 'PUT', body: JSON.stringify(payload) }),
         deleteSchedule: (agentId, taskId, scope) => useScheduleBridge(scope) ? studioBridgeOperation('schedules/delete', { taskId, agentId, ...cloudScheduleScope(scope) }) : request('/api/v1/agents/' + encodeURIComponent(agentId) + '/schedules/' + encodeURIComponent(taskId), { method: 'DELETE' }),

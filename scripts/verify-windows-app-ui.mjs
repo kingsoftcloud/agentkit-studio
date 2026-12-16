@@ -11,7 +11,7 @@ import YAML from 'yaml';
 import { verifyDesktopModuleGraph } from './desktop-module-graph.mjs';
 import { verifyWindowsCoexistence } from './verify-windows-coexistence.mjs';
 import { verifyOfficialDshCoexistence } from './verify-windows-official-dsh.mjs';
-import { verifyDesktopRemoteSettings, verifyStudioOnboarding } from './verify-studio-onboarding-ui.mjs';
+import { verifyDesktopGeneralSettings, verifyDesktopRemoteSettings, verifyStudioOnboarding } from './verify-studio-onboarding-ui.mjs';
 import { verifyDesktopTemplateId } from './verify-desktop-template-id.mjs';
 import { verifyDesktopUpgradedPreset } from './verify-desktop-upgraded-preset.mjs';
 
@@ -63,8 +63,7 @@ try {
   await expect(page.getByRole('button',{name:/^(新会话|新建会话|New session|New chat)$/}).first()).toBeVisible({timeout:120000});
   await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
   Object.assign(onboardingProof, await verifyDesktopRemoteSettings(page, join(evidence, 'windows-remote.png')));
-  await page.getByRole('button',{name:'AgentKit Studio',exact:true}).click();
-  await expect(page.getByText(expectedVersion,{exact:true}).first()).toBeVisible({timeout:30000});
+  Object.assign(onboardingProof, await verifyDesktopGeneralSettings(page, expectedVersion));
   await page.screenshot({path:join(evidence,'windows-version-settings.png'),fullPage:true});
   await promisify(execFile)('powershell.exe',['-NoProfile','-File',fileURLToPath(new URL('./verify-windows-tray.ps1',import.meta.url)),'-Evidence',evidence],{timeout:60000});
   await writeFile(join(evidence,'windows-installed-ui.json'),JSON.stringify({version,actualInstalledApp:true,windowTitle:await page.title(),onboardingVisible,...onboardingProof,studioGuideNavigatesToModelSettings:true,singleRangeConfigured:true,trayResourceMatchesNexus:true,nativeTrayDecoded:true,moduleGraph},null,2));

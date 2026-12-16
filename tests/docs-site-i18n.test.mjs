@@ -202,6 +202,10 @@ test('internal documentation links resolve to a real page', () => {
           continue;
         }
 
+        if (path.endsWith('.en.mdx')) {
+          broken.push(`${toPosix(relative(CONTENT_ROOT, file))} -> ${target} (use .mdx for localized routes)`);
+          continue;
+        }
         if (!path.endsWith('.mdx')) {
           broken.push(
             `${toPosix(relative(CONTENT_ROOT, file))} -> ${target} (relative links must end with .mdx)`,
@@ -351,4 +355,33 @@ test('content directory contains no stray artifacts', () => {
 test('relative link helper keeps posix paths stable', () => {
   // Guards the helper used above: a Windows checkout must not produce `\\` links.
   assert.equal(posix.join('a', 'b'), 'a/b');
+});
+
+
+test('both release guides match the changelog, pinned host and source package versions', () => {
+  const manifest = file => JSON.parse(readFileSync(join(REPO_ROOT, file), 'utf8'));
+  const pkg = manifest('package.json');
+  const plugin = manifest('studio.plugin.json');
+  const catalog = manifest('packages/expert-catalog/package.json');
+  const changelog = readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf8');
+  const release = changelog.match(/^## (\d+\.\d+\.\d+) - (\d{4}-\d{2}-\d{2})$/mu);
+  assert.equal(release?.[1], pkg.version, 'Update the latest changelog entry for this package');
+  const versions = [
+    [pkg.name, pkg.version], [catalog.name, catalog.version],
+    ...Object.entries(pkg.devDependencies).filter(([name]) => name.startsWith('@kingsoftcloud/agentkit-harness-')),
+  ];
+  for (const extension of ['.mdx', '.en.mdx']) {
+    const read = page => readFileSync(join(CONTENT_ROOT, page + extension), 'utf8');
+    const notes = read('releases/release-notes');
+    assert.equal(notes.match(/^## v(.+)$/mu)?.[1], pkg.version, extension);
+    assert.ok(notes.split('\n').some(line => line.includes('[' + pkg.version + ']') && line.includes(release[2])),
+      'Missing release date in release-notes' + extension);
+    const rows = page => read(page).split('\n').filter(line => line.startsWith('|'))
+      .map(line => line.split('|').slice(1, -1).map(cell => cell.replaceAll('`', '').trim()));
+    const current = rows('releases/compatibility').find(([version]) => version === pkg.version);
+    assert.deepEqual(current?.slice(1, 4), [plugin.requiredDsh, plugin.requiredHostApi, String(plugin.requiredHostContract)],
+      'Host compatibility drift in ' + extension);
+    const packages = new Map(rows('ecosystem/npm-packages'));
+    for (const [name, version] of versions) assert.equal(packages.get(name), version, name + ' in ' + extension);
+  }
 });

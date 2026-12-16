@@ -153,7 +153,7 @@ test('the environment opt-out and an unavailable Host skip alignment', async () 
   });
 });
 
-test('Studio enables the selected optional bundles and uses the built-in Computer Use switch', async () => {
+test('Studio enables the selected optional bundles, Computer Use and file preview with Session Log uploads off', async () => {
   const expected = [
     MARKET, CONNECTOR,
     'experimental-voice-input-bundle', 'timeline',
@@ -163,6 +163,8 @@ test('Studio enables the selected optional bundles and uses the built-in Compute
   assert.deepEqual([...DEFAULT_ENABLED_BUNDLES].sort(), expected.sort());
   const rows = parse(await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8'));
   assert.equal(rows.find(row => row.id === 'ui-cua')?.config.enabled, true);
+  assert.equal(rows.find(row => row.id === 'ui-sidebar-documentpreview')?.config.newFilePreview, true);
+  assert.equal(rows.find(row => row.id === 'session-log-deepseek')?.config.enabled, false);
 });
 
 test('a profile that is still onboarding is left untouched and retried next start', async () => {

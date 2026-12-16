@@ -48,7 +48,7 @@ description: 遇到问题时从哪一页开始查；以及提 issue 前需要准
 <Step>
 ### 核对版本
 
-**设置 → AgentKit Studio → 版本与更新**，确认三个版本号（`src/client/pages/studio-settings.mjs:78-80`）：
+在 **设置 → 通用设置 → 版本与更新** 核对当前桌面版本。展开 **组件与连接信息**，查看另外两个版本号和 Studio Host 连接状态。
 
 - **AgentKit Studio 版本** —— 桌面应用版本
 - **Studio 插件版本** —— 产品功能与运行适配层版本
@@ -70,11 +70,11 @@ description: 遇到问题时从哪一页开始查；以及提 issue 前需要准
 
 | 需要的信息 | 从哪拿 |
 | --- | --- |
-| 三个版本号 | 设置 → AgentKit Studio → 版本与更新 |
+| 三个版本号 | 通用设置 → 版本与更新，展开「组件与连接信息」 |
 | 平台与架构 | macOS（Apple Silicon）/ Windows（x64） |
 | 完整错误码 | 卡片上的错误文案，或 observability 里的 trace |
 | 复现步骤 | 从哪个面板、点了什么、输入了什么 |
-| 运行中心记录 | 运行中心 → 观测 → 对应 Trace 的 Span 与事件 |
+| 运行记录 | 总览 → 工作区状态 → 运行工具 → 观测 → 对应 Trace 的 Span 与事件 |
 | 是否云端 | 本地 Host 还是云端托管运行时 |
 
 <Callout type="warn" title="不要贴凭证">

@@ -4,7 +4,7 @@ export function createScheduleRoutes({ ctx, agentStorePromise, cloudSchedulesPro
         try {
             if (endpoint.startsWith('schedules/')) {
                 if (payload?.scope === 'cloud' || (payload?.agentId && !await (await agentStorePromise).get(payload.agentId))) {
-                    return { ok: true, value: await (await cloudSchedulesPromise).execute(endpoint.slice('schedules/'.length), payload) };
+                    return { ok: true, value: await (await cloudSchedulesPromise).execute(endpoint.slice('schedules/'.length), payload, signal) };
                 }
                 const scheduler = await studioSchedulerPromise;
                 if (!scheduler)

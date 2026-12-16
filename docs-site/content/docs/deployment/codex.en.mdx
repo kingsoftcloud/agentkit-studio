@@ -90,7 +90,7 @@ In `chat-completions` mode `web_search` is explicitly disabled — hosted Respon
 | `CODEX_INPUT_INVALID` | Neither text nor image input was provided | Type something before sending |
 | `CODEX_MODEL_PROVIDER_UNAVAILABLE` | The current model provider has no Codex interface | Add the gateway address in model settings |
 | `CODEX_PROVIDER_UNAVAILABLE` | The Codex App Server provider is not registered | Install and enable the official Codex provider |
-| `CODEX_RUNTIME_FAILED` | Internal app-server failure | Check the operations log; one retry is reasonable |
+| `CODEX_RUNTIME_FAILED` | Internal app-server failure | Check session logs and tool results before retrying |
 
 Codex cancellation is cooperative: a local cancellation acknowledgement does not mean a remote tool stopped (the matrix in `src/runtime-contract.mjs:30-34` declares `cancel` but no hard kill). Resource degradation rules are in [degradation and retry](./degradation-retry.mdx).
 

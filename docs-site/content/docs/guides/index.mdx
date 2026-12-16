@@ -56,8 +56,8 @@ status: new
 | 项 | 默认值 | 证据 |
 | --- | --- | --- |
 | 新建 Agent 的运行时 | `dsh-native`（界面显示 DSH Native Harness） | `src/authoring-defaults.mjs:4` |
-| 可选运行时集合 | `dsh-native` / `harness` / `codex` | `src/client/theme.mjs:26` |
-| 运行时显示名 | DSH Native Harness / StarOrigin Harness / Codex Agent | `src/client/theme.mjs:28-33` |
+| 可选运行时集合 | `dsh-native` / `harness` / `codex` / `ksxc` | `src/client/theme.mjs:26` |
+| 运行时显示名 | DSH Native Harness / StarOrigin Harness / Codex Agent / KSXC | `src/client/theme.mjs:28-33` |
 | Agent 工具约束 | `strict` | `src/client/pages/agent-form.mjs:54` |
 | 执行策略 | `workspace-write` | `src/execution-policy.mjs:10` |
 | 记忆写入方式 | 新建 `explicit_only`，编辑 `candidate` | `src/client/state/agent-memory-config.mjs:76` |
@@ -65,8 +65,7 @@ status: new
 | 默认模型凭证名 | `AGENTKIT_MODEL_API_KEY` | `src/client/dsh/model-bridge.mjs:17` |
 
 <Callout type="warn" title="StarOrigin Harness 要先安装并绑定工作区">
-  三种运行时里只有 StarOrigin Harness 是可插拔的：插件页装好、启用、并绑定一个工作区之后，
-  创建 Agent 时才会提供它（`creatableRuntime`，`src/client/pages/agent-form.mjs:78`）。
+  在插件页安装、启用 StarOrigin Harness 并绑定工作区后，即可用它创建智能体。
   见[安装、升级与绑定 StarOrigin Harness](./star-harness.mdx)。
 </Callout>
 
@@ -125,8 +124,8 @@ status: new
 | 你想知道 | 去哪里 |
 | --- | --- |
 | 修订版本、构建、运行分别冻结了什么 | [Agent · Revision · Build · Run](../concepts/agent-revision-build.mdx) |
-| 三种运行时的能力差异 | [三种运行时](../concepts/runtimes.mdx) |
+| 四种运行时的能力差异 | [四种运行时](../concepts/runtimes.mdx) |
 | 资源绑定的数据形状 | [资源与绑定](../concepts/resources.mdx) |
-| 134 个控制协议 operation | [控制协议](../reference/operations.mdx) |
+| 全部控制协议操作 | [控制协议](../reference/operations.mdx) |
 | 环境变量与配置项 | [配置参考](../reference/configuration.mdx) |
 | 按错误码排障 | [排障](../help/troubleshooting.mdx) |

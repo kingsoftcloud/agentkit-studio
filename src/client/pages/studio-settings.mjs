@@ -1,11 +1,25 @@
-export function createStudioSettingsSection({
-  ui: { React: { createElement: h, useEffect, useState, useRef }, BRAND, SettingsRow, buttonStyle },
-  hostRemote, versions, Switch, window = globalThis.window
+import { readPromptPredictionEnabled, setPromptPredictionEnabled } from '../dsh/prompt-prediction.mjs';
+
+export function createStudioSettingsRows({
+  ui: { React: { createElement: h, useEffect, useState, useRef }, SettingsRow, buttonStyle },
+  hostRemote, versions, Switch, window = globalThis.window,
 }) {
   const { STUDIO_VERSION, STUDIO_PLUGIN_VERSION, DSH_VERSION } = versions;
-  const SettingsGroup = (title, ...rows) => h('section', { 'data-studio-settings-group': true },
-    h('h3', null, title), h('div', { className: 'studio-settings-panel studio-panel' }, ...rows));
-  function PrivacySettings({ bridge }) {
+  const desktopUpdates = window?.dshDesktop?.updates;
+
+  function StudioPromptPrediction() {
+    const [enabled, setEnabled] = useState(() => readPromptPredictionEnabled(window));
+    return h('div', { 'data-studio-settings': true, 'data-studio-settings-row': true, className: 'studio-general-item' },
+      h('div', null, h('div', { className: 'agentkit-check-label' }, '下一句提示'),
+        h('div', { className: 'agentkit-form-note' }, '上一轮结束且输入框为空时建议下一句话。建议不会写入会话历史。')),
+      h(Switch, { label: '下一句提示', checked: enabled, onChange: value => {
+        setEnabled(value);
+        setPromptPredictionEnabled(window, value);
+      } }));
+  }
+
+  function StudioPrivacySettings() {
+    const bridge = window.dshDesktop.telemetry;
     const [state, setState] = useState(undefined);
     const [busy, setBusy] = useState(false);
     const [preview, setPreview] = useState(null);
@@ -50,7 +64,7 @@ export function createStudioSettingsSection({
     };
     const diagnostics = state?.diagnostics;
     const needsDesktopUpdate = state?.noticePending && typeof bridge.notice === 'function';
-    return h('details', { 'data-studio-privacy': true, className: 'studio-settings-panel studio-privacy' },
+    return h('details', { 'data-studio-settings': true, 'data-studio-privacy': true, className: 'studio-privacy' },
       h('summary', { className: 'studio-privacy-summary' }, h('span', null, '隐私与数据'),
         h('span', { className: 'studio-privacy-state' }, statusText())),
       h('div', { className: 'studio-privacy-body' },
@@ -88,21 +102,20 @@ export function createStudioSettingsSection({
           h('p', { role: 'status', className: 'agentkit-form-note' }, '无法读取或保存遥测设置。'),
           action('重试读取', refresh)) : null));
   }
-  function StudioSettingsSection() {
-    const [host, setHost] = useState({ status: 'loading', error: '' });
-    const [promptPrediction, setPromptPrediction] = useState(() => {
-      try { return window.localStorage.getItem('agentkit-studio.prompt-prediction.enabled') !== '0'; } catch { return true; }
-    });
+
+  function StudioVersionDetails() {
+    const [expanded, setExpanded] = useState(false);
+    const [host, setHost] = useState(null);
+    useEffect(() => {
+      if (!expanded) return;
+      let active = true;
+      setHost(null);
+      hostRemote.settings().then(() => { if (active) setHost({ value: '已连接' }); })
+        .catch(error => { if (active) setHost({ value: '连接失败', detail: error?.message || 'Studio Host 不可达' }); });
+      return () => { active = false; };
+    }, [expanded]);
     const [desktopUpdate, setDesktopUpdate] = useState({ phase: 'idle' });
     const updateLifetime = useRef({ active: false, revision: 0, opening: false });
-    const desktopUpdates = typeof window === 'undefined' ? undefined : window.dshDesktop?.updates;
-    const desktopTelemetry = window?.dshDesktop?.telemetry;
-    useEffect(() => {
-      let active = true;
-      hostRemote.settings().then(() => { if (active) setHost({ status: 'ready', error: '' }); })
-        .catch(error => { if (active) setHost({ status: 'error', error: error?.message || 'Studio Host 不可达' }); });
-      return () => { active = false; };
-    }, []);
     useEffect(() => {
       const bridge = desktopUpdates;
       if (!bridge) return undefined;
@@ -138,39 +151,19 @@ export function createStudioSettingsSection({
       : desktopUpdate.phase === 'available' ? `发现 ${desktopUpdate.version || '新版本'}`
         : desktopUpdate.phase === 'ready' ? `安装 ${desktopUpdate.version || '新版本'}`
           : desktopUpdate.phase === 'error' ? '重试检查更新' : '检查更新';
-    const togglePromptPrediction = () => {
-      const enabled = !promptPrediction;
-      setPromptPrediction(enabled);
-      try { window.localStorage.setItem('agentkit-studio.prompt-prediction.enabled', enabled ? '1' : '0'); } catch { /* private mode */ }
-      window.dispatchEvent(new CustomEvent('agentkit-studio:prompt-prediction-setting', { detail: { enabled } }));
-    };
-    return h('div', {
-      'data-studio-settings': true, style: { color: BRAND.ink, fontFamily: 'inherit' },
-    },
-    h('div', { className: 'agentkit-form-heading' }, h('div', null, h('h3', null, 'AgentKit Studio'), h('i', { className: 'studio-help', role: 'img', 'aria-label': '管理本机运行和桌面更新。', title: '管理本机运行和桌面更新。' }, 'i'))),
-    SettingsGroup('本机运行',
-      h(SettingsRow, { label: '会话绑定策略', value: '可选 Agent', detail: '不选择 Agent 时直接使用 DSH 原生会话；选择后在新会话创建时固定主 Agent', tone: 'accent' }),
-      h(SettingsRow, { label: '默认执行目标', value: 'Local Host', detail: '创建 Agent 和运行会话时使用的默认目标', tone: 'signal' }),
-      h(SettingsRow, { label: 'Studio Host', value: host.status === 'ready' ? '已连接' : host.status === 'loading' ? '检查中' : '连接失败', detail: host.status === 'ready' ? '已成功读取 Host 配置' : host.error || '正在读取 Host 配置', tone: 'signal' }),
-      h('div', { 'data-studio-settings-row': true, className: 'studio-srow' },
-        h('div', null,
-          h('div', { className: 'agentkit-check-label' }, '下一句提示'),
-          h('div', { role: 'note', className: 'agentkit-form-note' }, '仅在输入框为空且上一轮完成后请求短文本预测；预测不会写入会话历史。')),
-        h('button', { type: 'button', onClick: togglePromptPrediction, style: buttonStyle() }, promptPrediction ? '已开启' : '已关闭')),
-    ),
-    SettingsGroup('版本与更新',
-      h(SettingsRow, { label: 'AgentKit Studio 版本', value: STUDIO_VERSION, detail: '当前安装的桌面应用版本' }),
-      h(SettingsRow, { label: 'Studio 插件版本', value: STUDIO_PLUGIN_VERSION, detail: '产品功能与运行适配层版本' }),
-      h(SettingsRow, { label: 'DSH 宿主兼容版本', value: DSH_VERSION, detail: '固定的宿主基线，不代表 Studio 产品版本' }),
-      h('div', { 'data-studio-settings-row': true, className: 'studio-srow' },
-        h('div', null,
-          h('div', { className: 'agentkit-check-label' }, '桌面更新'),
-          h('div', { role: 'status', className: 'agentkit-form-note' }, !desktopUpdates ? '请在 AgentKit Studio 桌面应用中检查更新。' : desktopUpdate.phase === 'error' ? '更新检查失败，可重试。' : desktopUpdate.version ? `目标版本：${desktopUpdate.version}` : '使用 Studio 的更新源检查新版本。')),
-        h('button', { type: 'button', onClick: checkDesktopUpdate, disabled: !desktopUpdates || ['checking', 'downloading', 'verifying', 'installing'].includes(desktopUpdate.phase), style: buttonStyle() }, updateButtonLabel))),
-    desktopTelemetry && h(PrivacySettings, { bridge: desktopTelemetry }),
-    h('div', { className: 'agentkit-guide-entry' },
-      h('p', { className: 'agentkit-form-note' }, '可在「模型」中管理供应商和模型。首次使用可打开配置引导。'),
-      h('button', { type: 'button', onClick: () => window.dispatchEvent(new CustomEvent('agentkit-studio:credential-onboarding')), style: { ...buttonStyle(), marginTop: '12px' } }, '重新打开凭证引导')));
+    return h('div', { 'data-studio-settings': true, className: 'studio-version-details' },
+      h('details', { onToggle: event => {
+        if (event.target === event.currentTarget) setExpanded(event.currentTarget.open);
+      } },
+        h('summary', { className: 'studio-privacy-summary' }, '组件与连接信息'),
+        !desktopUpdates?.channels && h(SettingsRow, { label: 'AgentKit Studio', value: STUDIO_VERSION }),
+        h(SettingsRow, { label: 'Studio 插件版本', value: STUDIO_PLUGIN_VERSION }),
+        h(SettingsRow, { label: 'DSH 宿主兼容版本', value: DSH_VERSION }),
+        h(SettingsRow, { label: 'Studio Host', value: host?.value || '检查中…', detail: host?.detail })),
+      desktopUpdates && h('button', { type: 'button', onClick: checkDesktopUpdate,
+        disabled: ['checking', 'downloading', 'verifying', 'installing'].includes(desktopUpdate.phase),
+        style: buttonStyle() }, updateButtonLabel),
+      desktopUpdate.phase === 'error' && h('div', { role: 'status', className: 'agentkit-form-note' }, '更新检查失败，可重试。'));
   }
-  return StudioSettingsSection;
+  return { StudioPromptPrediction, StudioPrivacySettings, StudioVersionDetails };
 }

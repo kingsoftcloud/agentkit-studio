@@ -7,6 +7,18 @@ status: new
 Observability turns one run into searchable traces: every turn, every model step, and every tool call is a span.
 Export uses standard **OTLP/HTTP JSON** against the platform-injected endpoint, and the Studio **Observability** page reads the same trace store.
 
+## Locate a run from Agent details
+
+Open the target under **Agents → My Agents** and check where it ran. For conversations with the same title, record the session ID, timestamp and target instance.
+
+| Location | Action |
+| --- | --- |
+| Local Agent → Local run → Observability | Inspect workspace sessions and run details. Select **Evaluation** alongside it for evaluation results. |
+| Cloud Agent → Cloud run → Observability | Select the instance, then inspect available traces and sessions. Cloud data depends on service support and account permissions. |
+| Cloud Agent → Version management → Cloud release history | For deployment failures, open the [release pipeline](./deploy-to-cloud.mdx) and check the failed step’s logs. |
+
+Local records and cloud traces have different scopes. The following sections cover telemetry export from managed environments.
+
 <Callout type="info" title="Prerequisites">
   - The session runs on a **managed runtime**. An interactive desktop session never exports — it carries neither a platform identity nor the injected observability environment.
   - The platform injected the observability variables. Without an endpoint the plugin registers nothing and the Host behaves exactly as before.
@@ -101,7 +113,7 @@ For a private CA, mount the PEM file as described above instead of disabling ver
 <Step>
 ### Open the Observability page
 
-Go to **Operations → Observability**. When the top badge moves from "Reading" to **Trace store connected**, the backend is reachable.
+Go to **Overview → Workspace status → Operations → Observability**. When the top badge moves from "Reading" to **Trace store connected**, the backend is reachable.
 
 The summary row has four cards:
 

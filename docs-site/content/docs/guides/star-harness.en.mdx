@@ -4,8 +4,8 @@ description: Install and upgrade StarOrigin Harness on the plugin page, bind a w
 status: new
 ---
 
-**StarOrigin Harness is the only one of the three runtimes you install separately.** It is delivered as npm packages from ksadk-harness and does not ship with the installer;
-install it, enable it, and bind a workspace before the Agent form offers `harness`.
+**Install StarOrigin Harness from the plugin page.** It uses npm packages from ksadk-harness.
+Enable it and bind a workspace before selecting `harness` in the Agent form.
 
 <Callout type="info" title="Prerequisites">
   - A **local Host**. Cloud managed runtimes and portable bundles do not offer local management, so the page only reports "This Studio deployment is administrator-managed".
@@ -16,12 +16,13 @@ install it, enable it, and bind a workspace before the Agent form offers `harnes
 
 ## Why StarOrigin Harness needs its own install
 
-The three runtimes become ready in three different ways:
+Check the prerequisites for the runtime you plan to use.
 
 | Runtime | How it becomes ready | What you do |
 | --- | --- | --- |
 | DSH Native (`dsh-native`) | Ready with Studio | Nothing; it is the default for new agents |
 | Codex (`codex`) | Needs the official Codex plugin | Install and enable the official plugin on the plugin page |
+| KSXC (`ksxc`) | Requires access to an enterprise model | Check the desktop version, account and gateway under **Settings → KSXC** |
 | StarOrigin Harness (`harness`) | Needs **the npm package installed plus a workspace binding** | Install, enable, and bind a workspace (this page) |
 
 The extra "workspace" step is not optional: each bound directory gets its own isolated runtime state, and an unbound directory is refused outright rather than falling back to another project.
@@ -170,8 +171,8 @@ All four criteria hold at once:
 ## Related
 
 <Cards>
-  <Card title="The three runtimes" href="/en/docs/concepts/runtimes">
-    Ownership, the capability matrix, and execution policy for all three runtimes.
+  <Card title="The four runtimes" href="/en/docs/concepts/runtimes">
+    Ownership, the capability matrix, and execution policy for all four runtimes.
   </Card>
   <Card title="Create and edit an Agent" href="/en/docs/guides/create-agent">
     Pick a runtime in the creation form and confirm how capabilities differ.

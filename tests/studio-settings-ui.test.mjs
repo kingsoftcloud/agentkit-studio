@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createStudioSettingsSection } from '../src/client/pages/studio-settings.mjs';
+import { createStudioSettingsRows } from '../src/client/pages/studio-settings.mjs';
 import { readProductVersions } from '../src/client/state/product-versions.mjs';
 function settingsHarness(remote, updates, versions = {}, telemetry) {
   const states = [], effects = [], cleanups = [];
@@ -8,29 +8,29 @@ function settingsHarness(remote, updates, versions = {}, telemetry) {
   const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat() });
   const useState = initial => {
     const index = cursor++;
-    if (!(index in states)) states[index] = initial;
+    if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
     return [states[index], next => { states[index] = typeof next === 'function' ? next(states[index]) : next; dirty = true; }];
   };
   const useRef = initial => useState({ current: initial })[0];
-  const useEffect = callback => {
+  const useEffect = (callback, deps) => {
     const index = cursor++;
-    if (!(index in states)) { states[index] = true; effects.push(callback); }
+    if (!(index in states) || deps.some((value, i) => value !== states[index][i])) { states[index] = deps; effects.push(callback); }
   };
-  const window = { dshDesktop: updates || telemetry ? { protocolVersion: 1, updates, telemetry } : undefined };
-  const Component = createStudioSettingsSection({ ui: { React: { createElement: h, useState, useEffect, useRef }, BRAND: {}, SettingsRow: 'row', buttonStyle: () => ({}) },
+  const events = [], storage = new Map();
+  const window = { dshDesktop: updates || telemetry ? { protocolVersion: 1, updates, telemetry } : undefined,
+    localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+    dispatchEvent: event => events.push(event) };
+  const rows = createStudioSettingsRows({ ui: { React: { createElement: h, useState, useEffect, useRef }, SettingsRow: 'row', buttonStyle: () => ({}) },
     window, hostRemote: remote, versions: readProductVersions(versions), Switch: 'switch' });
   const render = () => {
     cursor = 0;
     dirty = false;
-    tree = Component();
-    if (telemetry) {
-      tree.children = tree.children.map(node => node?.props?.bridge === telemetry ? node.type(node.props) : node);
-    }
+    tree = h('main', {}, rows.StudioPromptPrediction(), rows.StudioVersionDetails(), telemetry && rows.StudioPrivacySettings());
     for (const callback of effects.splice(0)) cleanups.push(callback());
   };
   const settle = async () => { render(); for (let i = 0; i < 12; i++) { await Promise.resolve(); if (dirty) render(); } return tree; };
   const walk = node => node && typeof node === 'object' ? [node, ...(node.children || []).flatMap(walk)] : [];
-  return { settle, text: () => JSON.stringify(tree), find: predicate => walk(tree).find(predicate),
+  return { settle, events, storage, text: () => JSON.stringify(tree), find: predicate => walk(tree).find(predicate),
     updateButton: () => walk(tree).find(node => node.type === 'button' && node.props.onClick?.name === 'checkDesktopUpdate'), dispose: () => cleanups.forEach(cleanup => cleanup?.()) };
 }
 test('settings show installed desktop identity separately from the plugin and available update', async () => {
@@ -53,8 +53,27 @@ test('web settings without desktop identity do not guess a desktop build number'
 async function renderSettings(remote) {
   const ui = settingsHarness(remote);
   await ui.settle();
+  const details = { open: true };
+  ui.find(node => node.type === 'details').props.onToggle({ target: details, currentTarget: details });
+  await ui.settle();
   return ui.text();
 }
+test('general settings preserve prediction preference and do not repeat native version or inactive defaults', async () => {
+  let reads = 0;
+  const ui = settingsHarness({ settings: async () => { reads++; } },
+    { status: async () => ({}), subscribe: () => {}, channels: {} }, { version: 'example-desktop-version' });
+  await ui.settle();
+  assert.equal(reads, 0);
+  assert.doesNotMatch(ui.text(), /example-desktop-version|会话绑定策略|默认执行目标/);
+  const prediction = () => ui.find(node => node.type === 'switch' && node.props.label === '下一句提示');
+  assert.equal(prediction().props.checked, true);
+  prediction().props.onChange(false);
+  await ui.settle();
+  assert.equal(prediction().props.checked, false);
+  assert.equal(ui.storage.get('agentkit-studio.prompt-prediction.enabled'), '0');
+  assert.equal(ui.events[0].type, 'agentkit-studio:prompt-prediction-setting');
+  assert.deepEqual(ui.events[0].detail, { enabled: false });
+});
 test('Studio settings report a successful Host RPC as connected', async () => {
   const output = await renderSettings({ settings: async () => ({ defaultProfileId: 'profile-a' }) });
   assert.match(output,/已连接/); assert.doesNotMatch(output,/尚未连接|尚未接入|保持只读|开启结构化/);
@@ -109,8 +128,7 @@ test('live updater state wins over a late initial status response', async () => 
 test('unavailable desktop and failed update remain actionable without exposing native diagnostics', async () => {
   const web = settingsHarness({ settings: async () => ({}) });
   await web.settle();
-  assert.equal(web.updateButton().props.disabled, true);
-  assert.match(web.text(), /桌面应用中检查更新/);
+  assert.equal(web.updateButton(), undefined);
   const ui = settingsHarness({ settings: async () => ({}) }, {
     status: async () => ({ phase: 'idle' }), subscribe: () => () => {},
     open: async () => { throw Error('private native diagnostic'); },

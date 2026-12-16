@@ -91,7 +91,7 @@ export function createStudioShell({
     },
     h('div', null,
       h('div', { className: 'agentkit-check-label' }, label),
-      h('div', { className: 'agentkit-form-note' }, detail)),
+      detail && h('div', { className: 'agentkit-form-note' }, detail)),
     h('span', { 'data-tone': tone }, value));
   }
   return { HostStatusPill, StudioShell, StudioPanelIcon, SettingsRow };

@@ -33,6 +33,13 @@
             # Reasoning defaults from the bundled model catalog.
             reasoningEfforts: { low: low, high: high, max: max }
             defaultReasoningEffort: high
+- id: ui-sidebar-documentpreview
+  config:
+    newFilePreview: true
+- id: session-log-deepseek
+  # Keep the native setting available. An explicit profile preference wins.
+  config:
+    enabled: false
 - id: ui-cua
   # DSH owns platform checks and system permissions. The user's profile
   # patch is applied after this default, including an explicit opt-out.

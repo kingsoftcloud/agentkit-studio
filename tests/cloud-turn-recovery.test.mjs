@@ -16,6 +16,7 @@ import { createDeploymentConversation } from '../src/deployment-conversation.mjs
 import { CLOUD_PROVIDER } from '../src/deployment-agents.mjs';
 import { sha256 } from '../src/portable-resources.mjs';
 import { createStudioObservability } from '../src/studio-observability.mjs';
+import { createAgentEngineClient } from '../src/server-client.mjs';
 
 const agentId = 'ar-recovery', presetId = dshPresetId(agentId, 1), sessionId = 'session-a';
 const runId = 'run_' + '2'.repeat(32);
@@ -25,7 +26,7 @@ const input = { sessionId, model: 'configured', provider: 'desktop',
 
 // Wire the Studio turn boundary, stream adapter and control routes to the same
 // Responses producer and interaction registry used by the managed Host.
-async function fixture(t, { signed = false, dispatchStatus, policy = { Modes: ['ask', 'risk'], DefaultMode: 'risk', RuntimeOverride: true } } = {}) {
+async function fixture(t, { signed = false, dispatchStatus, rejection, policy = { Modes: ['ask', 'risk'], DefaultMode: 'risk', RuntimeOverride: true } } = {}) {
   const bridge = createRuntimeBridge(), registry = createManagedApprovalRegistry();
   const session = { id: sessionId, header: { agentPreset: presetId }, append() {} };
   const agent = { session, ctx: {} }, controller = new AbortController();
@@ -64,6 +65,10 @@ async function fixture(t, { signed = false, dispatchStatus, policy = { Modes: ['
       assert.equal(args.SessionId, wireSessionId);
       server.request = args;
       invocationId = args.InvocationId;
+      if (rejection) return createAgentEngineClient({
+        configuration: { resolve: async () => ({ values: { cloudServerUrl: 'http://127.0.0.1:8789' } }) },
+        fetchImpl: async () => rejection,
+      }).streamAction(name, args);
       if (dispatchStatus) throw Object.assign(Error('dispatch failed'), { code: 'SERVER_ACTION_FAILED', status: dispatchStatus });
       return new Response(new ReadableStream({ start(value) { stream = value; } }), { headers: { 'content-type': 'text/event-stream' } });
     },
@@ -104,11 +109,12 @@ async function fixture(t, { signed = false, dispatchStatus, policy = { Modes: ['
   await tick();
   assert.equal(actions.filter(name => name === 'RunAgent').length, 1);
   if (dispatchStatus) {
-    assert.equal((await result).status, dispatchStatus);
+    const error = await result;
+    assert.equal(error.status, dispatchStatus);
     event('turn/end', { turn: 1, reason: { kind: 'error' } }, 4);
     await turnObservation.flush();
     t.after(async () => { registry.dispose(); await bridge.close(); });
-    return { read, actions };
+    return { read, actions, error };
   }
   const emit = frame => stream.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(frame) + '\n\n'));
   const writer = createRuntimeResponsesStream({ publicSessionId: wireSessionId, runId, responseId, metadata: { agentkit: identity } },
@@ -132,8 +138,22 @@ async function fixture(t, { signed = false, dispatchStatus, policy = { Modes: ['
   return { read, submit, info, server, ask, actions, writes, finish, traceRows, send, emit, invocationId, wireSessionId, session, event };
 }
 
-test('an explicit permission denial did not dispatch, while conflicts and lost gateways stay unconfirmed', async t => {
-  for (const signed of [false, true]) for (const status of [401, 403, 409, 502]) {
+test('RunAgent input rejections release the send guard without replay or exposing upstream messages', async t => {
+  for (const [http, Code] of [[200, 400], [400, 400], [200, 422]]) {
+    const rejection = Response.json({ Action: 'RunAgent', Code, RequestId: 'input-req', Message: 'private content', Data: null }, { status: http });
+    const f = await fixture(t, { rejection, dispatchStatus: Code });
+    assert.equal(f.error.requestId, 'input-req');
+    assert.match(f.error.message, /未通过.*校验/);
+    assert.doesNotMatch(f.error.message, /private content/);
+    const recovery = (await f.read()).value.recovery;
+    assert.equal(recovery.status, 'failed');
+    assert.notEqual(recovery.failureStage, 'authorization');
+    assert.deepEqual(f.actions.filter(name => name !== 'GetAgentUiBootstrap'), ['RunAgent']);
+  }
+});
+
+test('an explicit permission denial did not dispatch, while ambiguous failures stay unconfirmed', async t => {
+  for (const signed of [false, true]) for (const status of [400, 401, 403, 409, 502]) {
     const f = await fixture(t, { signed, dispatchStatus: status });
     const recovery = (await f.read()).value.recovery;
     if ([401, 403].includes(status)) {

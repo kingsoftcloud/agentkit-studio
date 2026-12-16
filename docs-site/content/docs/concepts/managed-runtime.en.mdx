@@ -110,11 +110,11 @@ A managed runtime's execution policy comes from the deployment declaration and h
 | --- | --- | --- |
 | Permission mode | `workspace-write` | `danger-full-access` |
 
-The exposed "allowed permission modes" is the **subset up to and including the ceiling**. A requested mode above the ceiling is clamped rather than rejected — see [The three runtimes](./runtimes.mdx).
+The exposed "allowed permission modes" is the **subset up to and including the ceiling**. A requested mode above the ceiling is clamped rather than rejected — see [The four runtimes](./runtimes.mdx).
 
 ## The deployment state machine
 
-A deployment has 19 states, in three groups: polling states (9, continuously refreshed by the UI), attention states (7, requiring a person), and the remaining terminal or steady states.
+See the [deployment state reference](../reference/deployment-states.mdx) for the full list. The client polls some states automatically. A state can require attention while polling continues.
 
 | State | Label | State | Label | State | Label |
 | --- | --- | --- | --- | --- | --- |
@@ -126,7 +126,7 @@ A deployment has 19 states, in three groups: polling states (9, continuously ref
 | `FAILED` | Failed | `DELETING` | Deleting | `DELETE_UNKNOWN` | Delete result unverified |
 | `DELETED` | Deleted | | | | |
 
-The three `*_UNKNOWN` states (upload, create, update, delete) mean **outcome unknown**, not failure. They mean "the request was sent but no definite receipt arrived", and the response is verification rather than retry. `TOKEN_PENDING` is both a polling state and an attention state — it is waiting for platform configuration to take effect.
+Upload, create, update and delete operations can each enter a `*_UNKNOWN` state. Reconcile the previous request before retrying. `TOKEN_PENDING` waits for credentials to take effect and can require attention while polling continues.
 
 ## Hard rules
 

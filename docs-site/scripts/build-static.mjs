@@ -71,6 +71,30 @@ for (const localeDir of ['docs', join('en', 'docs')]) {
   }
 }
 
+// Keep old bookmarks working on GitHub Pages without indexing the retired guide.
+for (const [localeDir, lang, label] of [
+  ['docs', 'zh-CN', '打开当前升级指南'],
+  [join('en', 'docs'), 'en', 'Open the current upgrade guide'],
+]) {
+  const releases = join(outDir, localeDir, 'releases');
+  if (!existsSync(join(releases, 'upgrade', 'index.html'))) {
+    throw new Error(`Missing upgrade guide for ${lang}`);
+  }
+  const legacy = join(releases, 'upgrade-to-0.0.16');
+  mkdirSync(legacy, { recursive: true });
+  writeFileSync(join(legacy, 'index.html'), `<!doctype html>
+<html lang="${lang}">
+<head>
+<meta charset="utf-8">
+<title>${label}</title>
+<meta name="robots" content="noindex">
+<meta http-equiv="refresh" content="0; url=../upgrade/">
+</head>
+<body><a href="../upgrade/">${label}</a></body>
+</html>
+`);
+}
+
 // GitHub Pages serves `404.html` for unknown paths; send readers to the docs
 // index instead of a dead end.
 writeFileSync(

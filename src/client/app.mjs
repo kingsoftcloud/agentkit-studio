@@ -34,7 +34,7 @@ import { createStudioShell } from "./components/shell.mjs";
 import { createProductDocumentEffects } from "./dsh/product-document.mjs";
 import { createModelBridge } from "./dsh/model-bridge.mjs";
 import { createModelSettingsSection } from "./pages/model-settings.mjs";
-import { createStudioSettingsSection } from "./pages/studio-settings.mjs";
+import { createStudioSettingsRows } from "./pages/studio-settings.mjs";
 import { createSettingsLauncher } from "./components/settings-launcher.mjs";
 import { createConnectionOwner } from "./state/connection.mjs";
 import { createConversationAgentState } from "./state/conversation-agent.mjs";
@@ -57,7 +57,6 @@ export function createStudioApp({ DshConnectorLinks, React, ReactDOM, primitives
   const ResourceDialog = createResourceDialog({ React, buttonStyle });
   const { IconSettingsOutlineMedium, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconCloseOutlineRegular, IconInfoOutlineRegular, Menu, MenuItemButton, Input, Tooltip, Modal, MarkdownText, MarkdownDelegateProvider, DisclosureRow, StateDot, ImageLightbox, FileTypeIcon, Button, Tag } = primitives;
   const ui = { React, ReactDOM, BRAND, PANELS, ALLOWED_RUNTIME_TYPES, RUNTIME_LABELS, DEPLOYMENT_LABELS, SecretInput, StudioMark, StudioWordmark, Pill, SectionHeading, OperationalPageHeading, OperationalPanel, ContentIntro, Metric, EmptyState, DisabledAction, inputStyle, buttonStyle, pagerButtonStyle, ResourceDialog, IconSettingsOutlineMedium, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconCloseOutlineRegular, InfoIcon: IconInfoOutlineRegular, Menu, MenuItemButton, Input, Tooltip, Modal, MarkdownText, MarkdownDelegateProvider, DisclosureRow, StateDot, ImageLightbox, FileTypeIcon, Button, Tag };
-  const { STUDIO_VERSION, STUDIO_PLUGIN_VERSION, DSH_VERSION } = readProductVersions(window.__AGENTKIT_STUDIO__);
   const connectionOwner = createConnectionOwner();
   const hostRemote = createProductClient(connectionOwner.connection, { window });
   const { readConversationAgent, readConversationAgentName, writeConversationAgent } = createConversationAgentState({ events: window, storage: () => window.localStorage, createEvent: (type, detail) => new CustomEvent(type, { detail }) });
@@ -109,7 +108,7 @@ export function createStudioApp({ DshConnectorLinks, React, ReactDOM, primitives
   Object.assign(ui, createTemplateResourcePages({ ui, hostRemote, actions, DshConnectorLinks, window, CustomEvent }));
   Object.assign(ui, createStudioShell({ ui, hostRemote, documentEffects }));
   ui.StudioSettingsLauncher = createSettingsLauncher({ ui, window });
-  ui.StudioSettingsSection = createStudioSettingsSection({ ui, hostRemote, window, Switch: primitives.Switch, versions: { STUDIO_VERSION, STUDIO_PLUGIN_VERSION, DSH_VERSION } });
+  Object.assign(ui, createStudioSettingsRows({ ui, hostRemote, window, Switch: primitives.Switch, versions: readProductVersions(window.__AGENTKIT_STUDIO__) }));
 
 
   return {

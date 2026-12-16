@@ -4,8 +4,8 @@ description: 在插件页安装并升级 StarOrigin Harness、绑定工作区与
 status: new
 ---
 
-**StarOrigin Harness 是三种运行时里唯一需要单独安装的那个。** 它由 ksadk-harness 的 npm 包提供，不随安装包一起就位；
-先安装、启用并绑定一个工作区，创建 Agent 时才能选到 `harness`。
+**在插件页安装 StarOrigin Harness。** 它由 ksadk-harness 的 npm 包提供。
+启用后绑定一个工作区，创建智能体时即可选择 `harness`。
 
 <Callout type="info" title="前置条件">
   - **本地 Host**。云端托管运行时与可移植运行包不提供本机管理，页面只显示「此 Studio 部署由管理员管理」。
@@ -16,12 +16,13 @@ status: new
 
 ## 为什么 StarOrigin Harness 要单独装
 
-三种运行时的就绪方式不同：
+按所选运行时准备环境。
 
 | 运行时 | 怎么就绪 | 你要做什么 |
 | --- | --- | --- |
 | DSH 原生（`dsh-native`） | 随 Studio 就绪 | 什么都不用做，新建默认就是它 |
 | Codex（`codex`） | 需要官方 Codex 插件 | 在插件页安装并启用官方插件 |
+| KSXC（`ksxc`） | 需要企业模型访问权限 | 在 **设置 → KSXC** 核对版本、账号与网关 |
 | StarOrigin Harness（`harness`） | 需要**安装 npm 包 + 工作区绑定** | 安装、启用、绑定工作区（本页） |
 
 StarOrigin Harness 多出来的「工作区」不是可选项：每个绑定的目录对应一份独立的运行状态，未绑定的目录会被明确拒绝，不会回落到别的项目。
@@ -170,8 +171,8 @@ Studio 在切换前校验发布签名、软件包及依赖的完整性，并启�
 ## 相关参考
 
 <Cards>
-  <Card title="三种运行时" href="/docs/concepts/runtimes">
-    三种运行时的归属、能力矩阵与执行策略。
+  <Card title="四种运行时" href="/docs/concepts/runtimes">
+    四种运行时的归属、能力矩阵与执行策略。
   </Card>
   <Card title="创建与编辑 Agent" href="/docs/guides/create-agent">
     在创建表单里选运行时，并确认选中后的能力差异。

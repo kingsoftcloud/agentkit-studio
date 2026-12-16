@@ -30,11 +30,11 @@ Studio 单向依赖 Harness 的 npm 包，版本精确锁定：
 
 | 包 | 版本 | 用途 |
 | --- | --- | --- |
-| `@kingsoftcloud/agentkit-harness-core` | `0.0.25` | 规范值、不变量、内核原语 |
-| `@kingsoftcloud/agentkit-harness-node` | `0.0.25` | 整轮 turn 契约、Run 归属、包完整性校验 |
-| `@kingsoftcloud/agentkit-harness-ui` | `0.0.25` | 引擎视图适配器 |
+| `@kingsoftcloud/agentkit-harness-core` | `0.0.50` | 规范值、不变量、内核原语 |
+| `@kingsoftcloud/agentkit-harness-node` | `0.0.50` | 整轮 turn 契约、Run 归属、包完整性校验 |
+| `@kingsoftcloud/agentkit-harness-ui` | `0.0.50` | 引擎视图适配器 |
 
-依据：`package.json:133-135`（三个包都精确锁定，不用 `^` 或 `~`）。
+依据：`package.json#devDependencies`（三个包都精确锁定，不用 `^` 或 `~`）。
 
 **Harness 不依赖 Studio。** 三个包的 `dependencies` 里没有任何 `@kingsoftcloud/agentkit-studio*` 条目——依赖是单向的，所以升级 Harness 不需要 Studio 一起发版。
 
@@ -86,7 +86,7 @@ StarOrigin Harness 由**插件页里的「StarOrigin Harness 管理」**驱动�
 - 需要工具审批作为运行时一等能力（`tool-approval`）。
 - 你已经在用 DeepSeek Harness，希望整轮交给 Harness 内核而不是 DSH 原生循环。
 
-不需要这些时选 DSH Native 更省事（见[三运行时对照](./runtimes-compare.mdx)）。
+不需要这些时选 DSH Native 更省事（见[运行时对照](./runtimes-compare.mdx)）。
 
 ## 限制
 
@@ -97,7 +97,7 @@ StarOrigin Harness 由**插件页里的「StarOrigin Harness 管理」**驱动�
 | 未绑定工作区 | 启用时若无可用工作区 → `NATIVE_ENGINE_WORKSPACE_UNAVAILABLE` | `:15` |
 | 忙时不可变更 | 有任务运行或正在变更 → `STAR_HARNESS_BUSY` | `:11` |
 | 一次只允许一个写入者 | 新 worker 必须在旧 worker 停止后接管；切换失败回滚原版本 | `:95-125` |
-| 版本精确锁定 | 三个包均为 `0.0.25`，不接受浮动范围 | `package.json:133-135` |
+| 版本精确锁定 | 三个包均为 `0.0.50`，不接受浮动范围 | `package.json#devDependencies` |
 | 无独立 `persistence` 项 | 持久化以 `durable-receipts` 形态提供，与 DSH 的 `persistence` 不是同一实现 | `src/runtime-contract.mjs:27` |
 
 <Callout type="warn" title="StarOrigin Harness 与 DSH Native 的 Run 账本不同">
@@ -133,4 +133,4 @@ StarOrigin Harness 由**插件页里的「StarOrigin Harness 管理」**驱动�
 | 控制端点 | `src/host/routes/star-harness.mjs:7-11` |
 | 客户端交互 | `src/client/pages/star-harness.mjs:64-112` |
 | 可创建门控 | `src/client/pages/agent-form.mjs:61-79` |
-| 三个包精确锁定 | `package.json:133-135` |
+| 三个包精确锁定 | `package.json#devDependencies` |

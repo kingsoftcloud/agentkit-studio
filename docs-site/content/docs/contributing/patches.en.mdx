@@ -21,7 +21,7 @@ approach: **keep changes on a maintenance branch and treat the patches as that b
 | Baseline commit | `3c8592f5…` (full SHA) | `commit` / `baseCommit` in `dsh-pin.json` |
 | Upstream ref | `dsh-v0.3.0-rc.2` | `ref` in `dsh-pin.json` |
 | Current patch series | Entries in `patches` | `patches/dsh-v0.3.0-rc.2/manifest.json` |
-| Retired patches | 35, including 26 consolidated entries | `retired` in the same file |
+| Retired patches | See the retired entries in the current manifest | `retired` in the same file |
 | Patch directory | `patches/dsh-v0.3.0-rc.2/` | `patchDirectory` in `dsh-pin.json` |
 
 <Callout type="warn" title="Do not write version numbers from memory">
@@ -30,24 +30,15 @@ approach: **keep changes on a maintenance branch and treat the patches as that b
 
 ## RC.2 integration
 
-The RC.2 series contains 52 maintenance commits. Patch `111` keeps keyboard focus in an open dialog while a conversation loads or the user switches sessions. Patch `110` makes the desktop updater honor the package’s single-range download setting across channel changes. The upstream `plugins.item.control` slot puts the same switch on a card and in its detail header. Patch `091` still renders the signed StarOrigin Harness versions and their actions. Keep the native icon lookup and control when changing `091` or `092`.
+Patch `111` keeps keyboard focus in an open dialog while a conversation loads or the user switches sessions. Patch `110` makes the desktop updater honor the package’s single-range download setting across channel changes. The upstream `plugins.item.control` slot puts the same switch on a card and in its detail header. Patch `091` still renders the signed StarOrigin Harness versions and their actions. Keep the native icon lookup and control when changing `091` or `092`.
 
 Computer Use now uses `ui-cua.config.enabled` in Studio's `cordis.patch.yml`. DSH migrates the previous selection. Native sources and owner tests live under `packages/computer-use/`. The event producer and consumer graph is generated on demand and is no longer part of `108`.
 
-## RC.1 patch ownership
+## Tracking patch ownership
 
-The RC.1 series now has 50 maintenance commits. The 26 entries consolidated in two passes point to their active owners in `retired[].equivalence.replacements`. Before removing `004`, replaying 77, 63 or 51 patches on `bb6cdc38` produced the same Git tree, `a27db51da58a9618224865ac0639ce4520d7bb59`.
+Use `patchDirectory` in `dsh-pin.json` to find the active manifest. Apply the entries under `patches` in order. Use `retired` and any `equivalence.replacements` entries to trace a retired patch to its replacement. Check the reconstructed tree against `patchedTree` after replay.
 
-Patch `004` intercepted clicks during capture, preventing native plugin and schedule rows from receiving them. The RC binds selection to each keyed `PanelRow`. Restoring upstream `SidebarRoot.tsx` passed all 132 tests in nine sidebar files, including late registration, disposal, repeated selection and menu events. Run `pnpm exec vitest run packages/client/ui-sidebar/tests` in the patched Host to reproduce. The verification list for `085` keeps the panel list and sidebar root tests. Global panels still need a right sidebar without an active Session. The Session action slot requires a Session.
-
-- Maintain product packages in `009`, desktop identity in `014` and release feeds in `019`. Windows packaging and single-range settings belong to `032`. Measured transfer bytes belong to `033`. Patch `077` handles existing macOS signing keychains.
-- If the Apple notarization wait times out, `077` retries the wait once with the original submission ID. Verify one upload and two waits. A second timeout, a rejection or a mismatched ID must block publication.
-- Patch `085` skips independent Git subscriptions for subagent conversations. Open a team member from the parent conversation, reload the page and return to the parent. The member should show no connection warning and the parent should still show local changes.
-- Patch `009` also keeps packaged client revisions stable across restarts. Electron assigns new timestamps to archive members on every launch. Leave the mobile conversation open, quit the desktop app for at least 45 seconds and reopen the same build. Verify that the transcript and composer recover automatically. Replacing the archive must still change the revision.
-- Keep the Chat presentation and task summary in `084`. RouteMind details belong to `092` and supplier metadata, capabilities and selection belong to `094`. Patch `096` provides anonymous search only when neither a model route nor an explicitly configured provider handles the request.
-- Keep profile recovery and its virtual store tests in `082`. Desktop activation and deactivation tests belong to `074`. The log in `078` records version differences without replacing installed packages.
-- Edit draft transfer in `017`, approval cancellation in `105` and external file observations in `054`. Keep workflow guest regeneration with the raw number changes in `080`.
-- Regenerate the shared Cordis catalogs and persistence projections once in `108`, after the features that produce them. Keep persistence change records in their feature commits. Review the generated diff whenever upstream changes slots or event types.
+For client integration, look up the [official DSH extension points](../reference/dsh-slots.mdx) first. The catalog tracks the current pinned source. Prefer an existing extension point when it covers the feature.
 
 ## Directory layout
 

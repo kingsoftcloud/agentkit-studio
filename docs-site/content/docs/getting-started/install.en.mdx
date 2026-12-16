@@ -1,177 +1,72 @@
 ---
 title: Installation
-description: Pick a desktop installer, run Studio as a DSH plugin, or build from source — with system requirements, data directories and full uninstall steps.
+description: Choose a desktop installer, a standalone DSH plugin or a source build. Check prerequisites and keep your existing data.
 ---
-
-AgentKit Studio ships in three forms. Choose by how you want to work, not by which file looks smaller:
-
-| Your situation | Path | Needs Node.js |
-| --- | --- | --- |
-| You just want the product | **A. macOS desktop** or **B. Windows desktop** | No |
-| You already run DeepSeek Harness and want Studio on top | **C. As a DSH plugin** | Yes |
-| You develop, debug patches, or verify real Host behavior | **D. From source** | Yes |
-
-<Callout type="info" title="Two versions, kept separate">
-The Studio product version and the DSH host version are different things. This source checkout targets DSH host `0.3.0-rc.2` (`dsh-pin.json`). Check the Host requirement on the artifact you plan to install.
-After installing, **Settings → AgentKit Studio → Version and updates** shows all three version numbers independently (`src/client/pages/studio-settings.mjs:78-80`).
-</Callout>
 
 ## System requirements
 
-| Platform | Architecture | Installer | Notes |
-| --- | --- | --- | --- |
-| macOS 13 or later | **Apple Silicon (arm64)** | `.dmg` | Signed and notarized |
-| Windows 11 | **x64** | `.exe` (NSIS) | Signed with a code-signing certificate |
-| Browser | — | npm package | Loaded as a DSH plugin |
+The [download page](https://kingsoftcloud.github.io/agentkit-studio/#download) serves the latest stable desktop release. Both installers include the host and plugin. Node.js is only needed for a separate plugin or source setup. Already installed? See the [upgrade guide](../releases/upgrade.mdx).
 
-<Callout type="warn" title="macOS is Apple Silicon only">
-There is no Intel (x64) installer. Intel Macs cannot run the desktop app — use [as a DSH plugin](#c-as-a-dsh-plugin) instead.
-</Callout>
+| Platform | Supported device | Download |
+| --- | --- | --- |
+| macOS 13 or later | Apple Silicon (arm64) | `AgentKit-Studio-mac-arm64.dmg` |
+| Windows 11 | x64 | `AgentKit-Studio-win-x64.exe` |
+
+There is no Intel Mac desktop installer. For other platforms, check DSH compatibility before trying the plugin or source options.
 
 ## A. macOS (Apple Silicon)
 
-<Steps>
-<Step>
-### Download
-
-Get `AgentKit-Studio-mac-arm64.dmg` from the [download page](https://kingsoftcloud.github.io/agentkit-studio/). The page always offers the latest stable release.
-The `.zip` in the same folder is an auto-update artifact; use the `.dmg` for manual installs.
-</Step>
-
-<Step>
-### Install
-
-Open the `.dmg` and drag AgentKit Studio into Applications. Do not run it from inside the `.dmg` — auto-update cannot write back into a read-only image.
-</Step>
-
-<Step>
-### First launch
-
-Open it from Applications or Launchpad. The installer is code-signed and notarized, so the "cannot verify developer" prompt should not appear.
-
-If it is still blocked: **System Settings → Privacy & Security**, then click "Open Anyway" at the bottom.
-</Step>
-
-<Step>
-### Confirm the version
-
-Open **Settings → AgentKit Studio** and check the three version numbers under "Version and updates".
-
-**Three version numbers**: AgentKit Studio version = the desktop app; Studio plugin version = product features and runtime adaptation layer; DSH host compatibility version = the pinned host baseline, which is not the Studio product version.
-</Step>
-</Steps>
+Open the DMG, drag AgentKit Studio to Applications, eject the disk image and launch from Applications. Running from the read-only disk image can prevent updates. The updater handles the ZIP automatically.
 
 ## B. Windows (x64)
 
-<Steps>
-<Step>
-### Download
+Run the EXE, finish setup and launch from the Start menu. If the system cannot verify the publisher or reports a damaged file, stop and check the source and checksum against the matching [GitHub desktop release](https://github.com/kingsoftcloud/agentkit-studio/releases). Follow your organization’s installation policy on managed devices.
 
-Download `AgentKit-Studio-win-x64.exe` (NSIS installer).
-</Step>
-
-<Step>
-### Run the installer
-
-Double-click it. When SmartScreen appears, choose **More info → Run anyway**.
-</Step>
-
-<Step>
-### Finish and launch
-
-Launch from the Start menu after installation. Windows has no Apple notarization step, but the certificate chain must still validate — inside corporate networks with a TLS-intercepting proxy, the first launch may fail. See [Known limitations](../help/known-limitations.mdx).
-</Step>
-</Steps>
+On both platforms, open **Settings → General → Version and updates** for the build number and update channel. Expand **Component and connection details** in that group to see the plugin version, host compatibility and connection status.
 
 ## C. As a DSH plugin
 
-Build the plugin from this checkout for the maintained `0.3.0-rc.2` Host. The existing npm `0.0.25` package targets `0.2.2-rc.1`. For any other published version, check its Host requirement with `npm view @kingsoftcloud/agentkit-studio@<version> engines.dsh`.
+If you maintain a DSH installation, check the [compatibility table](../releases/compatibility.mdx) first. The Studio plugin, DSH host and desktop build have independent versions. The published npm package may differ from the source tree.
 
 ```sh
-dsh --version   # expect 0.3.0-rc.2
+dsh --version
+node --version
+npm view @kingsoftcloud/agentkit-studio@latest version engines --json
+```
+
+To install a local build, prepare the compatible patched DSH host, back up your profile and run these commands from the Studio repository root. The last command modifies the `web` profile. Substitute your profile name if needed, then restart the corresponding host and verify the installation.
+
+```sh
 pnpm install --frozen-lockfile
 make pack
 version=$(node -p "require('./package.json').version")
 dsh plugin --profile web add "file:$(pwd)/.artifacts/kingsoftcloud-agentkit-studio-$version.tgz"
 ```
 
-<Callout type="warn" title="The host version must match">
-Studio declares `engines.dsh` as `0.3.0-rc.2` (`package.json#engines.dsh`). On a mismatched host the plugin is refused at startup rather than degraded.
-</Callout>
-
-The plugin declares `route`, `resource` and `command` contributions (`studio.plugin.json:14-18`) and requires Host Contract version `1`.
-
 ## D. From source
+
+Use the Node.js and pnpm versions specified by `.node-version` and `package.json`. Give DSH its own source directory. The setup command prepares the patches pinned in `dsh-pin.json`, builds the host and installs the development plugin. Choose a directory without uncommitted work.
 
 ```sh
 corepack enable
-pnpm install --frozen-lockfile
 make setup DSH_ROOT=../deepseek-harness
-make dev   DSH_ROOT=../deepseek-harness
+make dev DSH_ROOT=../deepseek-harness
 ```
 
-| Dependency | Version | Source |
-| --- | --- | --- |
-| Node.js | `24.22.3` | `.node-version` |
-| pnpm | `10.33.2` | `package.json:6` |
-| DSH source tree | the commit pinned in `dsh-pin.json` | must live outside this repository |
-
-<Callout type="info" title="Why .node-version wins">
-`engines.node` and `scripts/node-version.mjs` both follow the DSH 0.2.3 runtime range: Node 24 must be at least 24.22.3, or use 26.13.1 and newer; Node 22 and 25 are unsupported. Local development uses 24.22.3 from `.node-version`.
-</Callout>
-
-`dist/` is a local build artifact and is not tracked. `make dev` and `make web-dev` rebuild and install the plugin before launching.
+Open the Web URL printed by the terminal. Run `make dev` for subsequent builds and launches. To check the environment, run `make doctor DSH_ROOT=../deepseek-harness`.
 
 ## Data directories
 
-Studio stores no user data in the repository. Everything lives under your home directory and can be redirected with environment variables:
-
-| Directory | Environment variable | Default | What is in it |
-| --- | --- | --- | --- |
-| Studio data root | `AGENTKIT_HOME` | `~/.agentkit` | Global configuration, Skills, authorization drafts |
-| DSH host data | `DSH_HOME` | `~/.dsh` | Sessions, transcripts, workspace bindings |
-| Codex data | `CODEX_HOME` | `~/.codex` | Codex runtime state |
-| Plugin discovery cache | — | `~/.cache/agentkit-studio/` | Plugin-market index cache; safe to delete |
-| Managed session registry | `AGENTKIT_MANAGED_SESSIONS` | `$AGENTKIT_HOME/managed-sessions` | Ownership records for cloud managed sessions |
-
-Configuration is layered: global configuration under `AGENTKIT_HOME` → the workspace's `.agentkit/config.yaml` → environment variables (`src/global-config.mjs:135-144`).
-
-<Callout type="warn" title="Keep these off synced drives">
-A failed deployment-record write reports that network home directories and synced folders reject file synchronization. Point `AGENTKIT_HOME` at local disk — not iCloud, OneDrive or an NFS home directory.
-</Callout>
+| Default location | Contents | Override |
+| --- | --- | --- |
+| `~/.agentkit` | Studio configuration and local data | `AGENTKIT_HOME` |
+| `~/.dsh` | Host profiles, sessions and workspace associations | `DSH_HOME` |
+| `~/.codex` | Codex runtime state | `CODEX_HOME` |
 
 ## Uninstall and clean up
 
-<Steps>
-<Step>
-### Remove the app
-
-- **macOS**: drag AgentKit Studio from Applications to the Trash.
-- **Windows**: Settings → Apps → AgentKit Studio → Uninstall.
-- **Plugin form**: `npm uninstall @kingsoftcloud/agentkit-studio` and remove the entry from the DSH plugin directory.
-</Step>
-
-<Step>
-### Clean up data (optional)
-
-Uninstalling the app does **not** delete data directories. Only run this after you are sure the session history is no longer needed:
-
-```sh
-rm -rf ~/.agentkit ~/.cache/agentkit-studio
-```
-
-<Callout type="error" title="~/.dsh and ~/.codex are shared">
-These two directories belong to the DSH host and Codex and may be used by other products. Delete them only when the whole DSH environment is going away.
-</Callout>
-</Step>
-
-<Step>
-### Confirm the cleanup
-
-After reinstalling, the first launch should show credential onboarding again rather than an existing session. If old sessions still appear, `DSH_HOME` points somewhere else.
-</Step>
-</Steps>
+Quit the app. Remove the app from Applications on macOS or use Installed apps on Windows. Keep the data directories when reinstalling. Before permanently removing data, export your work and check the actual paths and dependencies. Other tools may share the DSH and Codex directories.
 
 ## Next steps
 
-Once installed, run your first conversation with the [5-minute quickstart](./quickstart.mdx), or read the [interface tour](./interface.mdx) to understand the layout first.
+[Send your first message](./quickstart.mdx) or [connect a model](../guides/models-and-credentials.mdx).
