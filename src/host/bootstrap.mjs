@@ -5,6 +5,7 @@ import { hostFetch } from '../http-fetch.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { realpathSync } from 'node:fs';
+import { AGENTKIT_STUDIO_BRAND } from '../brand.js';
 import { nativeHarnessHostContract } from '../build-engine.mjs';
 import { loadConfiguredNativeSkills } from '../providers/native-skill-source.mjs';
 import { nativeLocalToolContract } from '../native-tool-catalog.mjs';
@@ -126,6 +127,16 @@ function traceLongAbortDeadlines(thresholdMs = 100_000) {
   AbortSignal.timeout = traced;
 }
 
+// A preset can replace the deployment persona, including its {{model}} template.
+// Only brand the identity that DSH actually supplied for this turn.
+export function applyStudioIdentity({ sections }, _context, next) {
+  const identity = sections.find(section => section.name === 'harness:identity');
+  if (identity?.text === 'You are an AI agent powered by DeepSeek Harness.') {
+    identity.text = `You are an AI agent powered by ${AGENTKIT_STUDIO_BRAND.name}.`;
+  }
+  return next();
+}
+
 export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, configurationHome, resourceAdapterFactory,
   githubSkillSourceFetch = hostFetch,
   nativeA2aInbound, nativeManagedKernel } = {}) {
@@ -216,6 +227,9 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
 
   const storedModelConfiguration = await configurationPromise;
   const frozenRuntime = runtimeEnv.AGENTKIT_RUNTIME_AGENT_ID || runtimeEnv.AGENTKIT_RUNTIME_BUILD_ID;
+  if (!managedRuntime && !portableRuntime && !frozenRuntime) {
+    ctx.on('system-prompt/assemble', applyStudioIdentity);
+  }
   const modelConfiguration = managedRuntime || portableRuntime || frozenRuntime ? storedModelConfiguration
     : (await import('./services/native-model-settings.mjs')).useNativeModelConfiguration(storedModelConfiguration, { settings: () => ctx.get('settings'), credentials: credentialsService });
 
