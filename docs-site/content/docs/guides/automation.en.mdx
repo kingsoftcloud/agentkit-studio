@@ -68,11 +68,20 @@ The board view groups into four columns: **Scheduled**, **Running**, **Needs att
 
 </Steps>
 
+## Cloud task permissions
+
+DSH Native, Codex and KSXC deployments that support scheduling show the create action in **Cloud Agent → Automation**. Check the permission notice in the editor. Read-only tasks can gather information. An approval, question or authorization request stops the run and pauses future triggers. Codex and KSXC start each run in a new session.
+
+Use your own IAM user identity for KSXC. The task uses the enterprise connection or agent credential bound at creation. Each run checks access to the deployed model. After changing connections, check the current account before resuming.
+
+If the result is uncertain, expand **Execution records → Execution details**. Check the cloud session ID and invocation ID before resuming. The scheduler does not automatically retry that run.
+
 ## When New automation is missing
 
 | What you see | What to do |
 | --- | --- |
-| The agent does not support cloud automation | Choose another agent with a running DSH Native Harness deployment. Codex and KSXC require server support before they can create tasks. |
+| Personal identity required | Switch to your own IAM user credentials. |
+| Check your KSXC connection | Verify the agent's enterprise credentials or reconnect your own account in **Settings → KSXC**. |
 | New tasks are temporarily unavailable | Check the deployment in **Cloud runs**, then reload. |
 | Scheduling is unavailable for this agent | Ask an administrator to verify the scheduler service and the account and agent scope. |
 | Cloud credentials need attention | Check the account and region in **Settings → Cloud credentials**, save and reload. |

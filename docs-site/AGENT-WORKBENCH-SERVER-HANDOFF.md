@@ -36,11 +36,17 @@
 
 Studio Host 使用当前 AK/SK 对实际部署 Action 签名。首次发布检查 `CreateAgentProduct`，原地更新检查带目标 `AgentId` 的 `UpdateAgent`，平台版本回滚检查带目标的 `RollbackVersion`。KOP 签名查询参数使用 `DryRun=true`。只有 HTTP 412 且错误码为 `DryRunOperation` 才通过。授权拒绝、凭证无效和连接失败会在构建或上传前阻止提交。确认发布时重新检查，实际写入仍由服务端鉴权。
 
-联调请使用相同的预发 Agent，分别用可部署账号和仅有读取权限的子账号打开发布确认。只读账号应可保存本地草稿，确认发布不可用，网关应返回 `403 AccessDenied`，且没有 KS3 上传、正式创建或更新请求。使用只允许更新某个 Agent 的账号验证资源范围。预览后撤权再确认，也应终止。请平台方确认产品未开通的租户在 KOP 预检及实际写入各返回什么状态码和业务码；如开通状态独立于 IAM，请提供可在构建前查询的只读接口。
+操作权限通过后，Host 用同一份云端配置调用只读接口 `CheckIamRole`。Server 返回 `Code=0`、`Data.RoleName=KsyunAgentEngineDefaultRole` 和 `Data.HasPermission=true` 时，角色检查才通过。角色缺失、无权查询、服务暂不可用分别提示，均停止提交。角色详情只在 Host 内处理。本地编辑、只读查询和删除无需这项角色检查。
+
+联调时使用同一个预发 Agent，分别用可部署账号和只读子账号打开发布确认。只读账号仍可保存本地草稿，网关拒绝操作后不再查询角色。再使用操作有权限但默认角色缺失的账号，确认界面提示联系管理员授权，且没有 KS3 上传、正式创建或更新请求。预览后撤权再确认也应终止，重新检查并再次确认后才能提交。
 
 ## 云端自动化联调
 
 「云端 Agent → 自动化」复用现有的云端调度接口和 Agent 级授权。「定时任务」由 DSH 侧栏管理。云端调度已启用且声明 `agentkit.responses/v1` 时，可为该 Agent 创建和执行任务。
+
+联调 DSH Native、Codex 和 KSXC 时分别核对 `ListAgentSchedules`、手动执行和到点执行。服务端返回的 `Availability.ExecutionPolicy` 同时声明 `PermissionMode=read-only` 和 `OnInteraction=stop` 时，表单展示只读和暂停说明。缺少契约的旧环境仍可读历史。权限或连接不满足时读取 `Availability.UnavailableReason`，执行后读取 `DisabledReason` 和 `ErrorCode`。
+
+验证 KSXC 的原 IAM 用户、企业连接和部署模型。撤销连接后不得换用其他凭据。模拟执行断流时，核对会话、调用 ID 和执行版本，仅在确认同一次调用终态后恢复结果。结果不确定时保留记录并暂停，不自动重投。
 
 用控制台或 API 创建的受支持托管 Agent，在没有本机部署记录的 Studio 中进入「云端 Agent → 自动化」。同一账号下 `GetAgent` 确认身份后读取任务。成功返回空数组时应显示「暂无自动化任务」，撤销读取权限后应显示权限提示，断网时应能重新加载。预发已观察到 `Availability.Enabled=true` 且未返回 `RuntimeContracts` 的情形，任务可读，新建和模板入口等待调度服务声明支持。
 

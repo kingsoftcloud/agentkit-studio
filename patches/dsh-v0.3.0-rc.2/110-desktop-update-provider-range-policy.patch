@@ -1,0 +1,73 @@
+diff --git a/apps/desktop/src/updates/electron-updater/provider.ts b/apps/desktop/src/updates/electron-updater/provider.ts
+index e607ef48291c6f362978608f9b097758ce1ea295..fb930a74118f6a2c133f625f357382024e2a4943 100644
+--- a/apps/desktop/src/updates/electron-updater/provider.ts
++++ b/apps/desktop/src/updates/electron-updater/provider.ts
+@@ -85,7 +85,7 @@ export function buildDesktopFeedHeaders(
+ /** Sends source-identification headers on `.yml` requests while leaving binary downloads header-clean. */
+ export class DesktopUpdateProvider extends GenericProvider {
+   /**
+-   * @param configuration - Generic feed URL and optional default channel from app-update.yml.
++   * @param configuration - Generic feed URL, channel and range policy from app-update.yml.
+    * @param updater - Owning Electron AppUpdater instance.
+    * @param runtimeOptions - Executor and range-request options from AppUpdater.
+    * @param readMetadata - Samples current channel, unlock source, and config generation per check.
+@@ -98,7 +98,10 @@ export class DesktopUpdateProvider extends GenericProvider {
+     private readonly readMetadata: () => DesktopFeedMetadata,
+     private readonly readDeviceId: () => Promise<string>,
+   ) {
+-    super(configuration, updater, runtimeOptions)
++    super(configuration, updater, {
++      ...runtimeOptions,
++      isUseMultipleRangeRequest: runtimeOptions.isUseMultipleRangeRequest && configuration.useMultipleRangeRequest !== false,
++    })
+   }
+ 
+   protected override async httpRequest(
+diff --git a/apps/desktop/tests/update-provider.spec.ts b/apps/desktop/tests/update-provider.spec.ts
+index 553618f55ae0828d51668db7681c8d7753bc1e6c..363f302d36488d79ded98a0954aa37ba8971ae16 100644
+--- a/apps/desktop/tests/update-provider.spec.ts
++++ b/apps/desktop/tests/update-provider.spec.ts
+@@ -58,7 +58,11 @@ describe('desktop feed metadata headers', () => {
+     expect(() => resolveDesktopFeedArch('ia32')).toThrow(/unsupported feed architecture ia32/u)
+   })
+ 
+-  it('attaches live feed headers on metadata requests without reading disk config eagerly', async () => {
++  it.each([
++    { config: { useMultipleRangeRequest: false }, runtime: true, expected: false },
++    { config: {}, runtime: true, expected: true },
++    { config: { useMultipleRangeRequest: true }, runtime: false, expected: false },
++  ])('keeps live feed headers and uses the configured range policy for $config with runtime=$runtime', async ({ config, runtime, expected }) => {
+     const captured: RequestOptions[] = []
+     const executor = {
+       request: vi.fn(async (options: RequestOptions) => {
+@@ -83,10 +87,10 @@ describe('desktop feed metadata headers', () => {
+       clientPromise: null as Promise<DesktopUpdateProvider> | null,
+       get configOnDisk() {
+         configReads++
+-        return { value: Promise.resolve({ provider: 'generic' as const, url: 'https://updates.example.com/feeds/mac-arm64/' }) }
++        return { value: Promise.resolve({ provider: 'generic' as const, url: 'https://updates.example.com/feeds/mac-arm64/', ...config }) }
+       },
+       stagingUserIdPromise: { value: Promise.resolve('device-uuid-1') },
+-      createProviderRuntimeOptions: () => ({ isUseMultipleRangeRequest: true, platform: 'darwin' as const, executor }),
++      createProviderRuntimeOptions: () => ({ isUseMultipleRangeRequest: runtime, platform: 'darwin' as const, executor }),
+       async getUpdateInfoAndProvider() {
+         const provider = await this.clientPromise
+         if (provider === null) throw new Error('missing provider')
+@@ -99,6 +103,7 @@ describe('desktop feed metadata headers', () => {
+ 
+     const first = await updater.getUpdateInfoAndProvider()
+     expect(configReads).toBe(1)
++    expect(first.provider.isUseMultipleRangeRequest).toBe(expected)
+     expect(first.info.version).toBe('0.2.3-rc.2')
+     expect(captured[0]?.path).toMatch(/^\/feeds\/mac-arm64\/stable-mac\.yml\?/u)
+     expect(captured[0]?.headers).toEqual({
+@@ -115,7 +120,8 @@ describe('desktop feed metadata headers', () => {
+ 
+     updater.channel = 'develop'
+     metadata = { ...metadata, channel: 'develop' }
+-    await updater.getUpdateInfoAndProvider()
++    const development = await updater.getUpdateInfoAndProvider()
++    expect(development.provider.isUseMultipleRangeRequest).toBe(expected)
+     expect(captured[1]?.path).toMatch(/^\/feeds\/mac-arm64\/develop-mac\.yml\?/u)
+     expect(captured[1]?.headers).toMatchObject({
+       'x-dsh-config-version': '1',

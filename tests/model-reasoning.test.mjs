@@ -145,14 +145,14 @@ function bridgeContext(catalog, { modelDefaults = false } = {}) {
 }
 
 const reasoner = {
-  id: 'reasoner', provider: 'ksyun', modelName: 'deepseek-v4.1-flash-1017',
+  id: 'reasoner', provider: 'ksyun', modelName: 'deepseek-v4.1-flash-1214',
   baseUrl: 'http://kspmas.ksyun.com/v1', credentialName: 'AGENTKIT_MODEL_API_KEY',
   connectionId: 'reasoner', reasoningEfforts: true, defaultReasoningEffort: 'high',
 };
 
 test('a route serving a single model keeps its own reasoning default', async () => {
   const { bridge, providers, writes } = bridgeContext([
-    { id: 'deepseek-v4.1-flash-1017', name: 'DeepSeek', input: ['text'] },
+    { id: 'deepseek-v4.1-flash-1214', name: 'DeepSeek', input: ['text'] },
     { id: 'seedream-5.0', name: 'Seedream', input: ['text', 'image'] },
   ]);
   await bridge.applyProfiles({ profiles: [reasoner] });
@@ -161,7 +161,7 @@ test('a route serving a single model keeps its own reasoning default', async () 
   // A route serves exactly its own model — no catalog siblings to inherit a
   // route default that they never declared.
   assert.equal(provider.models.length, 1);
-  assert.equal(provider.models[0].id, 'deepseek-v4.1-flash-1017');
+  assert.equal(provider.models[0].id, 'deepseek-v4.1-flash-1214');
   // Kspmas answers `400 Invalid request: role 'developer' is not allowed`.
   assert.deepEqual(provider.compat, { supportsDeveloperRole: false });
   assert.deepEqual(provider.models[0].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' });
@@ -184,13 +184,13 @@ test('models on one connection share a single route', async () => {
   const routes = Object.keys(providers);
   assert.equal(routes.length, 1, JSON.stringify(routes));
   const route = providers[routes[0]];
-  assert.deepEqual(route.models.map(model => model.id).sort(), ['deepseek-v4.1-flash-1017', 'other-model', 'plain-model']);
+  assert.deepEqual(route.models.map(model => model.id).sort(), ['deepseek-v4.1-flash-1214', 'other-model', 'plain-model']);
   // A route default would apply to every model, including `plain-model`,
   // which never declared that level — switching back to it would fail with
   // `UNSUPPORTED_REASONING_EFFORT`. Keep the default on each model instead.
   assert.equal(route.reasoning, undefined);
   assert.deepEqual(route.models.map(model => [model.id, model.defaultReasoningEffort]).sort(),
-    [['deepseek-v4.1-flash-1017', 'high'], ['other-model', 'low'], ['plain-model', undefined]]);
+    [['deepseek-v4.1-flash-1214', 'high'], ['other-model', 'low'], ['plain-model', undefined]]);
 });
 
 test('a stock host gets no route default on a shared route', async () => {
@@ -204,7 +204,7 @@ test('a stock host gets no route default on a shared route', async () => {
   // default instead of imposing one model's level on its siblings.
   assert.equal(route.reasoning, undefined);
   assert.deepEqual(route.models.map(model => [model.id, Object.hasOwn(model, 'defaultReasoningEffort')]).sort(),
-    [['deepseek-v4.1-flash-1017', false], ['other-model', false], ['plain-model', false]]);
+    [['deepseek-v4.1-flash-1214', false], ['other-model', false], ['plain-model', false]]);
 });
 
 test('a single-model route carries its default at both levels on a host with model defaults', async () => {
@@ -224,7 +224,7 @@ test('a shared route keeps the route default when every model declares the level
   // The route default is valid for every model, and each model's own default wins over it.
   assert.equal(Object.values(bundled.providers)[0].reasoning, 'high');
   assert.deepEqual(Object.values(bundled.providers)[0].models.map(model => [model.id, model.defaultReasoningEffort]).sort(),
-    [['deepseek-v4.1-flash-1017', 'high'], ['other-model', 'low']]);
+    [['deepseek-v4.1-flash-1214', 'high'], ['other-model', 'low']]);
 
   // A stock Host has only the route default, which must survive here.
   const stock = bridgeContext([{ id: reasoner.modelName }, { id: other.modelName }]);
@@ -234,7 +234,7 @@ test('a shared route keeps the route default when every model declares the level
 });
 
 test('a Responses route never sets the chat-only store compat', async () => {
-  const { bridge, providers } = bridgeContext([{ id: 'deepseek-v4.1-flash-1017', name: 'DeepSeek', input: ['text'] }]);
+  const { bridge, providers } = bridgeContext([{ id: 'deepseek-v4.1-flash-1214', name: 'DeepSeek', input: ['text'] }]);
   await bridge.applyProfiles({ profiles: [{ ...reasoner, protocol: 'openai-responses' }] });
   const provider = providers['agentkit-studio-reasoner'];
   assert.equal(provider.api, 'openai-responses');
@@ -248,7 +248,7 @@ test('a Responses route never sets the chat-only store compat', async () => {
 });
 
 test('a custom Chat proxy keeps the store compatibility override', async () => {
-  const { bridge, providers } = bridgeContext([{ id: 'deepseek-v4.1-flash-1017', name: 'DeepSeek', input: ['text'] }]);
+  const { bridge, providers } = bridgeContext([{ id: 'deepseek-v4.1-flash-1214', name: 'DeepSeek', input: ['text'] }]);
   await bridge.applyProfiles({ profiles: [{ ...reasoner, baseUrl: 'https://gateway.example/v1', protocol: 'openai-completions' }] });
   const provider = providers['agentkit-studio-reasoner'];
   assert.equal(provider.api, 'openai-completions');
@@ -283,7 +283,7 @@ test('upgrading an existing Kingsoft route removes only its legacy Chat flag at 
 });
 
 test('a route serving this profile model alone keeps the concrete route default', async () => {
-  const { bridge, providers } = bridgeContext([{ id: 'deepseek-v4.1-flash-1017', name: 'DeepSeek', input: ['text'] }]);
+  const { bridge, providers } = bridgeContext([{ id: 'deepseek-v4.1-flash-1214', name: 'DeepSeek', input: ['text'] }]);
   await bridge.applyProfiles({ profiles: [reasoner] });
   const provider = providers['agentkit-studio-reasoner'];
   assert.equal(provider.reasoning, 'high');
@@ -350,7 +350,7 @@ test('the DSH route speaks the wire the profile declares', async () => {
     [{ protocol: 'anthropic-messages' }, 'anthropic-messages'],
     [{ protocol: 'openai-chat', codexApi: 'responses' }, 'openai-completions'],
   ]) {
-    const { bridge, providers } = bridgeContext([{ id: 'deepseek-v4.1-flash-1017', name: 'DeepSeek', input: ['text'] }]);
+    const { bridge, providers } = bridgeContext([{ id: 'deepseek-v4.1-flash-1214', name: 'DeepSeek', input: ['text'] }]);
     await bridge.applyProfiles({ profiles: [{ ...reasoner, ...patch }] });
     assert.equal(providers['agentkit-studio-reasoner'].api, expected, JSON.stringify(patch));
   }

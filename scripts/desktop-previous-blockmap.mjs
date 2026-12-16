@@ -3,16 +3,19 @@ import { basename, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
 /**
- * When Development was following Stable, electron-updater substitutes the old
- * version in the new /develop/ URL. Only the previous blockmap is needed there.
- * Never follow an arbitrary feed URL or replace a separate development build's map.
+ * Electron substitutes the installed version in the new binary URL. When a feed
+ * switches between stable and development paths, copy only the prior blockmap
+ * to that path. Keep a separately published map for the same version intact.
  */
 export async function seedPreviousBlockmap({ origin, version, file, blockmap, output, read, send }) {
   if (!file || typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:[-.][0-9A-Za-z.-]+)?$/.test(version)) return;
   const name = basename(blockmap);
-  const source = `studio/${version}/${name}`;
+  const root = `studio/${version}/${name}`;
+  const development = `studio/${version}/develop/${name}`;
+  const toDevelopment = blockmap.endsWith('/develop/' + name);
+  const source = toDevelopment ? root : development;
+  const key = toDevelopment ? development : root;
   if (typeof file.url !== 'string' || file.url + '.blockmap' !== new URL(source, origin).href) return;
-  const key = `studio/${version}/develop/${name}`;
   if (key === blockmap) return;
   if (await read(key)) return { key, status: 'retained' };
   const bytes = await read(source);
@@ -33,6 +36,6 @@ export async function seedPreviousBlockmap({ origin, version, file, blockmap, ou
   await writeFile(path, bytes, { mode: 0o600 });
   await send(key, path, 'application/octet-stream');
   const uploaded = await read(key);
-  if (!uploaded?.equals(bytes)) throw Error('Previous development blockmap verification failed');
+  if (!uploaded?.equals(bytes)) throw Error('Previous blockmap verification failed');
   return { key, status: 'seeded' };
 }

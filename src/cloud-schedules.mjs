@@ -1,6 +1,7 @@
 /** Durable schedules belong to Server, never to the desktop's local timer. */
 import { managedDeclaration } from './deployment-versions.mjs';
 import { isManagedRuntimeType } from './runtime-types.mjs';
+import { cloudScheduleGuidance } from './cloud-schedule-guidance.mjs';
 import { isDeepStrictEqual } from 'node:util';
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
@@ -45,13 +46,16 @@ export function createCloudSchedules({ agents, client, resolveConfiguration }) {
     if (!Array.isArray(data?.Tasks)) throw fail('CLOUD_SCHEDULE_RESPONSE_INVALID', '云端定时任务返回格式不兼容');
     if (data.Tasks.some(task => task.AgentId !== agentId)) throw fail('CLOUD_SCHEDULE_SCOPE_MISMATCH', '云端定时任务的 Agent 身份不一致');
     const availability = data.Availability || {};
+    const policy = availability.ExecutionPolicy;
     return { items: data.Tasks.map(taskView), enabled: availability.Enabled === true,
-      supported: Array.isArray(availability.RuntimeContracts) && availability.RuntimeContracts.includes('agentkit.responses/v1') };
+      reason: cloudScheduleGuidance(availability.UnavailableReason) ? availability.UnavailableReason : undefined,
+      readOnly: policy?.PermissionMode === 'read-only' && policy.OnInteraction === 'stop',
+      supported: !availability.UnavailableReason && Array.isArray(availability.RuntimeContracts) && availability.RuntimeContracts.includes('agentkit.responses/v1') };
   }
   async function ready(agentId, api) {
     const result = await catalog(agentId, api);
     if (!result.enabled) throw fail('CLOUD_SCHEDULER_DISABLED', '当前 Agent 尚未开放云端调度，请联系管理员确认。');
-    if (!result.supported) throw fail('CLOUD_SCHEDULE_RUNTIME_UNSUPPORTED', '当前 Agent 暂不支持云端自动化，请确认运行时和部署状态。');
+    if (!result.supported) throw fail('CLOUD_SCHEDULE_RUNTIME_UNSUPPORTED', cloudScheduleGuidance(result.reason)?.detail || '当前 Agent 暂不支持云端自动化，请确认运行时和部署状态。');
   }
   async function ownedTask(agentId, taskId, api) {
     const { data } = await api.get(taskId);
@@ -67,14 +71,17 @@ export function createCloudSchedules({ agents, client, resolveConfiguration }) {
         const results = await Promise.allSettled(targets.map(async target => catalog(target.metadata.id, await apiFor(target.metadata.id))));
         const warnings = [...(catalogResult.warnings || [])], items = [];
         let active = targets.length > 0, readable = 0;
-        const readyAgentIds = [], readIssues = new Set();
+        const readyAgentIds = [], readOnlyAgentIds = [], readIssues = new Set();
         results.forEach((result, index) => {
           if (result.status === 'fulfilled') {
             readable++;
-            if (result.value.enabled && result.value.supported) readyAgentIds.push(targets[index].metadata.id);
+            if (result.value.enabled && result.value.supported) {
+              readyAgentIds.push(targets[index].metadata.id);
+              if (result.value.readOnly) readOnlyAgentIds.push(targets[index].metadata.id);
+            }
             items.push(...result.value.items);
             if (!result.value.enabled) { active = false; warnings.push('当前账号或 Agent 尚未开放云端调度。'); }
-            else if (!result.value.supported) { active = false; warnings.push('当前运行时暂不支持创建自动化任务。'); }
+            else if (!result.value.supported) { active = false; warnings.push(cloudScheduleGuidance(result.value.reason)?.detail || '当前运行时暂不支持创建自动化任务。'); }
           } else {
             active = false;
             readIssues.add(catalogIssue(result.reason));
@@ -85,7 +92,8 @@ export function createCloudSchedules({ agents, client, resolveConfiguration }) {
         return { items: items.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)), nativeItems: [], warnings: [...new Set(warnings)],
           availability: { scope: 'cloud', alwaysOn: true, lifecycleOwner: 'agentengine-server', triggerActive: active, readyAgentIds, catalogReadable,
             ...(!catalogReadable && { readIssue: readIssues.size === 1 ? [...readIssues][0] : 'load' }),
-            ...(agentId && results[0].status === 'fulfilled' && { schedulerEnabled: results[0].value.enabled }) } };
+            readOnlyAgentIds,
+            ...(agentId && results[0].status === 'fulfilled' && { schedulerEnabled: results[0].value.enabled, unavailableReason: results[0].value.reason }) } };
       }
       const api = await apiFor(agentId);
       if (operation === 'create') {

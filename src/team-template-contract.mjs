@@ -1,5 +1,6 @@
 /** Shared contract for catalog Team templates before they become a TeamDefinition. */
 import { STUDIO_TEAM_RUNTIME_TYPES, isTeamRuntimeType } from './runtime-contract.mjs';
+import { DEFAULT_KSYUN_MODEL } from './model-route.mjs';
 
 const fail = (code, message) => Object.assign(new Error(message), { code, status: 400 });
 const roleName = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -12,7 +13,7 @@ export const TEAM_TEMPLATE_RUNTIMES = STUDIO_TEAM_RUNTIME_TYPES;
  * the identifier here gives authoring and catalog audit tools one documented
  * recommendation without baking a provider URL into a public template.
  */
-export const TEAM_DEFAULT_MODEL = 'deepseek-v4.1-flash-1017';
+export const TEAM_DEFAULT_MODEL = DEFAULT_KSYUN_MODEL;
 export const TEAM_PLACEHOLDER_MODELS = Object.freeze(['one-team-model']);
 const placeholderModels = new Set(TEAM_PLACEHOLDER_MODELS);
 

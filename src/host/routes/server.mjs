@@ -1,7 +1,15 @@
 /** server operations; authentication and lifetime belong to the dispatcher. */
 const releaseReads = new Set(['ListVersions', 'ListAgentActivations', 'GetAgentVersionDiff', 'GetAgentDelivery']);
 
-export function createServerActionRoutes({ serverClientPromise, models, syncModelCredential, describeGlobalModelCredential, configurationPromise, credentialsService }) {
+// The editor and the generic Action route must check the exact target and use
+// the same cloud configuration through submission, even if settings change.
+export async function submitCloudAgentUpdate({ configurationPromise, deploymentClientPromise, serverClient }, body, signal) {
+    const configuration = await (await configurationPromise).resolve();
+    await (await deploymentClientPromise).checkDeploymentPermission('update', body.AgentId, { signal, configuration });
+    return serverClient.action('UpdateAgent', body, { signal }, configuration);
+}
+
+export function createServerActionRoutes({ serverClientPromise, deploymentClientPromise, models, syncModelCredential, describeGlobalModelCredential, configurationPromise, credentialsService }) {
     return async (endpoint, payload, signal) => {
         const serverClient = await serverClientPromise;
         if (endpoint === 'server/action') {
@@ -35,6 +43,10 @@ export function createServerActionRoutes({ serverClientPromise, models, syncMode
             if (resourceKinds[action]) {
                 const value = await serverClient.listResource(resourceKinds[action], body);
                 return { ok: true, value };
+            }
+            if (action === 'UpdateAgent') {
+                const value = await submitCloudAgentUpdate({ configurationPromise, deploymentClientPromise, serverClient }, body, signal);
+                return { ok: true, value: value.data, requestId: value.requestId };
             }
             const value = releaseReads.has(action) ? await serverClient.action(action, body, { signal }) : await serverClient.action(action, body);
             return { ok: true, value: value.data, requestId: value.requestId };

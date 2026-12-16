@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { DEFAULT_KSYUN_MODEL } from '../../src/model-route.mjs';
 import { waitForTeamIdle } from './team-idle.mjs';
 
 assert(process.send, 'Run verify-studio-dsh-upgrade.mjs');
@@ -26,7 +27,7 @@ const seed = phase === 'seed';
 const receipt = join(HOME, 'expected.json');
 const data = seed ? { agents: [], runs: [] } : JSON.parse(await readFile(receipt, 'utf8'));
 const overlay = join(HOME, 'workspace.yml');
-const model = { id: 'default', provider: 'openai-compatible', modelName: 'deepseek-v4.1-flash-1017',
+const model = { id: 'default', provider: 'openai-compatible', modelName: DEFAULT_KSYUN_MODEL,
   baseUrl: endpoint, credentialName: 'UPGRADE_MODEL_KEY', enabled: true, default: true };
 if (seed) {
   await writeFile(join(AGENTKIT_HOME, 'config.yaml'), JSON.stringify({

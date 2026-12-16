@@ -43,12 +43,17 @@ const { values, positionals } = parseArgs({
     'expected-previous-version': { type: 'string' },
     candidate: { type: 'string' },
     output: { type: 'string', default: '.artifacts/local-publish' },
+    'legacy-feeds': { type: 'boolean', default: false },
     'dry-run': { type: 'boolean', default: false },
   },
 });
 const [command] = positionals;
 if (!['mac', 'win', 'alias'].includes(command)) throw new Error('usage: publish-locally.mjs <mac|win|alias> [options]');
 const channel = assertStudioReleaseChannel(values.channel, '--channel');
+const legacyFeeds = values['legacy-feeds'];
+if (legacyFeeds && (command !== 'mac' || channel !== 'stable')) {
+  throw new Error('--legacy-feeds is only available for macOS stable releases');
+}
 
 // The candidate download and the original Windows build logs are read with the
 // GitHub CLI token; fall back to the logged-in CLI so an operator only needs
@@ -105,7 +110,7 @@ async function publishMac() {
     const artifacts = await ghJson(`actions/runs/${values.run}/artifacts`);
     const matches = (artifacts.artifacts ?? []).filter(artifact => new RegExp(`-${channel}-mac-arm64$`, 'u').test(artifact.name));
     if (matches.length !== 1) throw new Error(`expected one artifact matching -${channel}-mac-arm64, found ${matches.length}`);
-    console.log(JSON.stringify({ stage: 'dry-run', platform: 'mac-arm64', run: values.run, artifact: matches[0].name, bytes: matches[0].size_in_bytes, channel, updateOrigin }, null, 2));
+    console.log(JSON.stringify({ stage: 'dry-run', platform: 'mac-arm64', run: values.run, artifact: matches[0].name, bytes: matches[0].size_in_bytes, channel, updateOrigin, legacyFeeds }, null, 2));
     return;
   }
   if (!values.candidate) await downloadArtifact(values.run, new RegExp(`-${channel}-mac-arm64$`, 'u'), directory);
@@ -114,9 +119,11 @@ async function publishMac() {
   if (record.version !== values.version && values.version) throw new Error(`candidate version ${record.version} differs from --version ${values.version}`);
   const feed = YAML.parse(await readFile(join(directory, `${channel}-mac.yml`), 'utf8'));
   if (feed.version !== record.version) throw new Error('candidate feed and release record disagree');
-  if (values['dry-run']) { console.log(JSON.stringify({ stage: 'dry-run', platform: 'mac-arm64', directory, version: record.version, channel, updateOrigin }, null, 2)); return; }
+  if (values['dry-run']) { console.log(JSON.stringify({ stage: 'dry-run', platform: 'mac-arm64', directory, version: record.version, channel, updateOrigin, legacyFeeds }, null, 2)); return; }
   const args = ['scripts/desktop-release.mjs', 'publish', '--candidate', directory, '--origin', updateOrigin,
     '--storage-origin', updateOrigin, '--layout', 'studio', '--update-mode', 'incremental', '--channel', channel];
+  // A studio-only credential cannot write the older dsh-desk/feeds prefix.
+  if (legacyFeeds) args.push('--compatibility-origin', updateOrigin, '--compat-layouts', 'studio,legacy');
   if (values['expected-previous-version']) args.push('--expected-previous-version', values['expected-previous-version']);
   console.log(`publishing mac feed ${record.version}`);
   console.log(await runNode(args));

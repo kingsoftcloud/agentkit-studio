@@ -75,8 +75,9 @@ export async function publishWindowsCandidate({ candidate, proof, origin, source
   const release = { version, sourceCommit: source, installerSha256: sha256, installerSha512: actual.hash,
     installerBytes: actual.size, signed: true, timestamped: true, installedUiVerified: true };
   const releasePath = join(output, 'win-x64-release.json'), feedPath = join(output, `${channel}.yml`);
-  const previousBlockmap = previousFile ? await seedPreviousBlockmap({ origin, version: previous, file: previousFile,
-    blockmap: plan.assets.blockmap, output, read: key => readCompatFeed(request, key), send }) : undefined;
+  const seedMap = (installedVersion, file) => seedPreviousBlockmap({ origin, version: installedVersion, file,
+    blockmap: plan.assets.blockmap, output, read: key => readCompatFeed(request, key), send });
+  const previousBlockmap = previousFile ? await seedMap(previous, previousFile) : undefined;
   await writeFile(releasePath, JSON.stringify(release, null, 2));
   await writeFile(feedPath, YAML.stringify(plan.metadata));
   await send(plan.releaseKey, releasePath, 'application/json');
@@ -98,6 +99,10 @@ export async function publishWindowsCandidate({ candidate, proof, origin, source
     const status = compatMirrorStatus(mirror, current, feedBytes);
     const uploaded = [];
     if (status === 'updated') {
+      if (mirror.targetChannel === 'develop' && current) {
+        const prior = YAML.parse(current.toString('utf8'));
+        await seedMap(prior.version, prior.files?.[0]);
+      }
       uploaded.push(await send(mirror.objectKey, feedPath, mirror.contentType));
       const published = await readCompatFeed(request, mirror.objectKey);
       if (!compatMirrorIsCurrent(published, feedBytes)) throw Error(`Published compatibility feed differs: ${mirror.objectKey}`);
