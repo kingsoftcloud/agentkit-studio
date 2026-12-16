@@ -5,10 +5,16 @@ import { join } from 'node:path';
 import { gt, valid } from 'semver';
 import YAML from 'yaml';
 import product from '../src/product.json' with { type: 'json' };
+import { ks3Variants } from '../src/ks3-endpoints.mjs';
 import { feedObjectKey, verifyMirroredFeed } from '../src/desktop-release-feed.mjs';
 
 export const origin = product.desktop.updates.origin;
 export const targets = ['mac-arm64', 'win-x64'];
+
+// Both KS3 endpoints address the same bucket and therefore the same feeds.
+export function isProductionOrigin(value) {
+  return value === origin || ks3Variants(value)?.publicUrl.hostname === new URL(origin).hostname;
+}
 
 export async function readPublicFeed(target, request = fetch) {
   const key = feedObjectKey({ layout: 'studio', target, channel: 'stable' });

@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
-import { candidateKey, checkMirrorSource, origin as productionOrigin, requireStableRepair } from './stable-candidate-feed.mjs'
+import { candidateKey, checkMirrorSource, isProductionOrigin, origin as productionOrigin, requireStableRepair } from './stable-candidate-feed.mjs'
 import YAML from 'yaml'
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs'
 import { publishedDesktopMetadata, studioDesktopPublication, assertPublishedBundleVersion, packagedBundleVersion } from '../src/desktop-release-metadata.mjs'
@@ -299,7 +299,7 @@ async function mirrorFeed({ feedOrigin, storageOrigin, layout, targetChannel, so
   if (targetChannel !== 'develop' && (sourceChannel === 'develop' || new URL(feed.binaryUrl).pathname.includes('/develop/'))) {
     throw new Error('develop cannot be mirrored onto other channels')
   }
-  if (target !== 'develop' && [feedOrigin, storageOrigin].includes(productionOrigin)) {
+  if (target !== 'develop' && [feedOrigin, storageOrigin].some(isProductionOrigin)) {
     await checkMirrorSource(bytes)
   }
   const objectKey = feedObjectKey({ layout, channel: target, target: TARGET })
@@ -384,7 +384,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       } else {
         assertStudioReleaseChannel(selectedChannel, '--channel')
         const candidate = await readCandidate(values.candidate, selectedChannel)
-        const repair = selectedChannel === 'stable' && [feedOrigin, storageOrigin, compatibilityOrigin].includes(productionOrigin)
+        const repair = selectedChannel === 'stable' && [feedOrigin, storageOrigin, compatibilityOrigin].some(isProductionOrigin)
         if (repair) {
           if (layout !== 'studio' || feedOrigin !== productionOrigin || storageOrigin !== productionOrigin ||
               values['expected-previous-version'] !== candidate.metadata.version) {

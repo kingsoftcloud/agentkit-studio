@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { studioWindowsPublication } from '../src/desktop-release-metadata.mjs';
-import { origin as productionOrigin, requireStableRepair } from './stable-candidate-feed.mjs';
+import { isProductionOrigin, requireStableRepair } from './stable-candidate-feed.mjs';
 import { seedPreviousBlockmap } from './desktop-previous-blockmap.mjs';
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs';
 import { assertChannelSupportsVersion, assertStudioReleaseChannel, DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
@@ -126,10 +126,10 @@ export async function publishWindowsCandidate({ candidate, proof, origin, source
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({ options: Object.fromEntries(['candidate', 'proof', 'origin', 'source', 'version', 'previous', 'channel'].map(key => [key, { type: 'string' }])) });
   const channel = values.channel ?? DEFAULT_RELEASE_CHANNEL;
-  if (channel === 'stable' && new URL(values.origin).origin === productionOrigin) {
+  if (channel === 'stable' && isProductionOrigin(values.origin)) {
     if (values.previous !== values.version) throw Error('Use pnpm publish-desktop-stable to advance production feeds');
     const metadata = YAML.parse(await readFile(join(values.candidate, 'stable.yml'), 'utf8'));
-    await requireStableRepair('win-x64', studioWindowsPublication(metadata, { origin: productionOrigin, channel }).metadata);
+    await requireStableRepair('win-x64', studioWindowsPublication(metadata, { origin: values.origin, channel }).metadata);
     values.reuseAssets = true;
   }
   console.log(JSON.stringify(await publishWindowsCandidate(values), null, 2));

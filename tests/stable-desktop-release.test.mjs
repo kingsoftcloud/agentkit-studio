@@ -98,8 +98,10 @@ test('single-platform repair requires both stable feeds and the exact published 
   const staged = objects.get(candidateKey('mac-arm64', version));
   const old = objects.get(live('mac-arm64'));
   t.mock.method(globalThis, 'fetch', request);
-  await assert.rejects(publishWindowsRelease({ candidate: input.win.candidate, origin,
-    evidence: input.win.candidate, sourceCommit: source }), /publish-desktop-stable/);
+  for (const endpoint of [origin, origin.replace('.ksyuncs.com', '-internal.ksyuncs.com')]) {
+    await assert.rejects(publishWindowsRelease({ candidate: input.win.candidate, origin: endpoint,
+      evidence: input.win.candidate, sourceCommit: source }), /publish-desktop-stable/);
+  }
   await assert.rejects(checkMirrorSource(staged, request), /publish-desktop-stable/);
   for (const target of targets) {
     const bytes = objects.get(candidateKey(target, version));
