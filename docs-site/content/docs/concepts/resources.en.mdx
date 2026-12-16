@@ -118,7 +118,6 @@ The resource catalog has hard limits because it merges local and cloud sources:
 | Source filter | `all` / `local` / `cloud`; anything else raises `INVALID_RESOURCE_SOURCE` |
 | Cursor | Bound to the filter values; a changed filter invalidates the old cursor (`INVALID_RESOURCE_CURSOR`) |
 | Deduplication | By `resourceId`, local wins |
-| Overview | At most 200 entries per kind, then `RESOURCE_OVERVIEW_TRUNCATED` |
 | Oversized cloud catalog | More than 1000 pages raises `RESOURCE_CATALOG_TOO_LARGE` |
 
 ## Related tasks

@@ -839,7 +839,8 @@ test('the Codex bridge records a completed local trace', async () => {
         yield { type: 'reasoning', text: '分析' };
         yield { type: 'tool', phase: 'started', name: 'search' };
         yield { type: 'tool', phase: 'completed', name: 'search' };
-        yield { type: 'text', text: '完成' };
+        yield { type: 'text', text: '完' };
+        yield { type: 'text', text: '成' };
       },
     },
   });
@@ -849,6 +850,35 @@ test('the Codex bridge records a completed local trace', async () => {
   assert.equal(traces[0].sessionId, 'session-codex');
   assert.equal(traces[0].events.at(-1).event_type, 'run.completed');
   assert.deepEqual(traces[0].events.filter(event => event.event_type === 'tool.started').map(event => event.payload.name), ['search']);
+  const payloads = type => traces[0].events.filter(event => event.event_type === type).map(event => event.payload);
+  assert.deepEqual(payloads('turn.input'), [{ chars: 2, operation: 'input', text: '搜索' }]);
+  assert.deepEqual(payloads('turn.text'), [
+    { chars: 1, operation: 'append', text: '完' },
+    { chars: 1, operation: 'append', text: '成' },
+    { chars: 2, operation: 'snapshot', text: '完成' },
+  ]);
+  assert.deepEqual(payloads('turn.reasoning'), [{ chars: 2, operation: 'append' }]);
+});
+
+test('peer continuations are sent to the local runtime without becoming observed user input', async () => {
+  const notice = { role: 'user', source: { kind: 'agent-message', form: 'relay' }, content: 'private peer report' };
+  const options = { model: 'local:peer-agent', messages: [notice], studioNativeTools: true };
+  const traces = [];
+  const adapter = createDshRuntimeAdapter({
+    observability: { syncTrace: async trace => traces.push(trace) },
+    codexRuntime: { async *stream({ input }) {
+      assert.equal(input, notice.content);
+      yield { type: 'text', text: '收到' };
+    } },
+    localHandler: async () => async (_req, res, context) => {
+      assert.equal(context.captureUserInput, false);
+      res.end();
+    },
+  });
+  await Array.fromAsync(adapter.stream({ ...options, studioRuntime: 'codex' }));
+  assert.ok(traces[0].events.every(event => event.event_type !== 'turn.input'));
+  assert.ok(!JSON.stringify(traces[0]).includes(notice.content));
+  await Array.fromAsync(adapter.stream({ ...options, studioRuntime: 'dsh-native' }));
 });
 
 test('the Codex bridge records a canceled local trace before rethrowing', async () => {
@@ -1067,4 +1097,55 @@ test('a new Harness Team role selects the service preset and recovery keeps its 
   assert.equal(config.runtimeRecord.metadata.id, record.metadata.id);
   assert.equal((await admission.ensure(record.metadata.id, { requestedPresetId: fresh.presetId })).runtime, 'native-engine');
   assert.equal((await admission.ensure(record.metadata.id, { requestedPresetId: old.presetId })).runtime, 'native-engine');
+});
+
+test('dsh-native preset admission injects Bound MCP servers inventory into persona with auth modes and tool names', async () => {
+  const registered = new Map();
+  const dshRecord = agent({
+    metadata: { id: 'demo/dsh-mcp', name: 'DSH MCP Agent', revision: 1, local: true },
+    spec: {
+      runtime: { type: 'dsh-native' },
+      instructions: { system: 'Base system instructions' },
+      bindings: {
+        mcpServers: [
+          { resourceId: 'mcp_api_1', endpointUrl: 'https://example.invalid/mcp1' },
+          { resourceId: 'mcp_oauth_1', endpointUrl: 'https://example.invalid/mcp2', authMode: 'oauth', description: 'OpenAPI OAuth' },
+        ],
+      },
+    },
+  });
+  const codexRecord = agent({
+    metadata: { id: 'demo/codex-mcp', name: 'Codex MCP Agent', revision: 1, local: true },
+    spec: {
+      runtime: { type: 'codex' },
+      instructions: { system: 'Codex system instructions' },
+      bindings: {
+        mcpServers: [
+          { resourceId: 'mcp_api_1', endpointUrl: 'https://example.invalid/mcp1' },
+        ],
+      },
+    },
+  });
+  const agents = new Map([[dshRecord.metadata.id, dshRecord], [codexRecord.metadata.id, codexRecord]]);
+  const admission = new DshPresetAdmission({
+    getAgent: async id => agents.get(id),
+    getToolContracts: async () => [
+      { resourceId: 'mcp_api_1', mcpResourceId: 'mcp_api_1', name: 'get_weather', description: 'Weather [MCP: mcp_api_1]', executor: 'mcp', enabled: true },
+      { resourceId: 'mcp_oauth_1', mcpResourceId: 'mcp_oauth_1', name: 'mcp_mcp_oauth_1', description: 'OpenAPI [MCP: OpenAPI OAuth / mcp_oauth_1]', executor: 'mcp', enabled: true },
+    ],
+    registry: { register: async value => { registered.set(value.id, value); return () => {}; } },
+  });
+
+  const dshAdmitted = await admission.ensure(dshRecord.metadata.id);
+  const dshPersona = registered.get(dshAdmitted.presetId).plugins.find(p => p.name === '@deepseek-ai/dsh-persona');
+  assert.ok(dshPersona?.config?.prefix);
+  assert.match(dshPersona.config.prefix, /Base system instructions/);
+  assert.match(dshPersona.config.prefix, /Bound MCP servers \(2 total\):/);
+  assert.match(dshPersona.config.prefix, /- mcp_api_1 \[API Key\]: tools: get_weather/);
+  assert.match(dshPersona.config.prefix, /- OpenAPI OAuth \(mcp_oauth_1\) \[OAuth\]: tools: mcp_mcp_oauth_1/);
+
+  const codexAdmitted = await admission.ensure(codexRecord.metadata.id);
+  const codexPersona = registered.get(codexAdmitted.presetId).plugins.find(p => p.name === '@deepseek-ai/dsh-persona');
+  assert.doesNotMatch(String(codexPersona?.config?.prefix || ''), /Bound MCP servers/);
+  await admission.dispose();
 });

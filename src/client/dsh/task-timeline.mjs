@@ -34,10 +34,17 @@ async function resolveWebDelivery(ctx, sessionId, delivery, signal) {
   return { href, browserUrl, ...(openInSidebar ? { openInSidebar } : {}) };
 }
 
+/** Select the signed UI as a unit before creating the timeline and child panel. */
+export function compatibleHarnessUI(slots, module) {
+  if (!module) return;
+  const name = 'conversation.chat.presentation';
+  const topology = slots?.snapshot?.(name) ?? [];
+  if (topology.some(node => node.type === 'slot' && node.name === name && node.kind === 'single')) return module;
+}
+
 /** The active plugin owns its timeline; the Host's transcript is available without it. */
 export function installTaskTimeline(ctx, options, installRenderer) {
   if (!installRenderer) return;
-  requireNativeConversationPresentation(ctx.slots);
   return installRenderer(ctx, { ...options, loadDeliveryEvidence, resolveWebDelivery: (...args) => resolveWebDelivery(ctx, ...args),
     isIndependentPreset: presetId => typeof presetId === 'string' && presetId.endsWith(HARNESS_SERVICE_PRESET_SUFFIX),
     resolveAgentFromPreset: (presetId, agents) => {
@@ -49,14 +56,4 @@ export function installTaskTimeline(ctx, options, installRenderer) {
         throw Error('当前会话的智能体配置暂不可用，请重试读取');
       return null;
     } });
-}
-
-/** The chat dependency is loaded before Studio. Never silently run the DSH
- * transcript when an old compiled Host lacks the Native presentation seam. */
-export function requireNativeConversationPresentation(slots) {
-  const topology = typeof slots.snapshot === 'function' ? slots.snapshot('conversation.chat.presentation') : [];
-  if (!topology.some(node => node.type === 'slot' && node.name === 'conversation.chat.presentation' && node.kind === 'single'))
-    throw Object.assign(new Error('当前宿主缺少 Native 会话展示接口，请更新 Studio 宿主。'), {
-      code: 'STUDIO_NATIVE_PRESENTATION_UNAVAILABLE',
-    });
 }

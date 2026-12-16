@@ -12,29 +12,29 @@ status: new
 
 <Diagram src="/assets/agentkit-studio-overview.png" alt="AgentKit Studio 五层架构：浏览器 UI、Studio 控制面、Host 服务域、运行时适配层与外部内核，以及 /agentkit RPC 与 HTTP 前缀两条物理通道" />
 
-*读图要点：浏览器只发 operation id，不持有任何状态；Host 服务域是唯一持久化边界；运行时适配层之下全部是外部内核。两条物理通道里，只有 `/agentkit` RPC 会经过 134 个 operation 的分发器，模型代理与对话流走的是 HTTP 前缀路由。*
+Studio 通过 `/agentkit` RPC 分发控制请求。模型代理和会话流使用 HTTP 路由。当前支持的操作见[控制协议清单](../reference/operations.mdx)。
 
 ## 为什么需要概念层
 
-四个面板各自只暴露产品模型的一部分，同一批术语却在同一个屏幕上交叉出现：
+同一个页面里可能同时出现智能体、构建和运行记录。下表列出了它们各自代表的含义。
 
 | 你在界面上看到的 | 它背后的概念 | 最容易被误解成 |
 | --- | --- | --- |
 | 保存后提示生成了新的修订版本 | 修订版本 | 可以被覆盖的草稿 |
-| 运行中心里的构建记录 | Agent 构建 | CI 构建或镜像构建 |
+| 运行工具里的构建记录 | Agent 构建 | CI 构建或镜像构建 |
 | 智能体列表里的一行 | 智能体 | 一个正在运行的进程 |
 | 会话列表里的一条历史 | 会话 | 一次请求的日志 |
 | 底部显示的用量与耗时 | 一次运行 | 整个会话的累计量 |
 
 把修订版本当成可覆盖的草稿，或者把构建当成流水线产物，都会导向同一个误判：以为改完配置，正在跑的会话会跟着变。事实是**都不会变**。原因不是产品「没做热更新」，而是这四个实体各自冻结在不同层次上，见[Agent · Revision · Build · Run](./agent-revision-build.mdx)。
 
-四个面板与它们的二级标签是这样组织的：
+从侧栏的三个 Studio 入口可以找到常用功能。
 
-<Diagram src="/assets/agentkit-workbench-map.png" alt="工作台地图：浏览器 UI 下分总览、智能体、资源库、运行中心四个面板，每个面板下的二级 tab 及其职责" />
+<Diagram src="/assets/agentkit-workbench-map.png" alt="Studio 侧栏导览，展示总览、智能体和资源库的入口，以及我的资源下的五个管理标签和旁边的发现入口" />
 
-*读图要点：四个面板是并列的，没有从属关系；真正决定「这次运行在哪跑」的是 Agent 的运行时类型，不是面板。*
-
-「运行中心」的五个标签不是一个页面的五个分区，而是五个独立的工作面：构建与部署管产物，自动化管定时，评测管通过率，观测管 Trace，Channels 管远端渠道。它们之间没有共享的选中状态——切换标签不改变你正在看的是哪个 Agent。
+- 在 **资源库 → 我的资源** 中管理模型、MCP、Skill、知识库和记忆库。要查找模板，切到 **发现**。
+- 在 **智能体 → 智能体广场 → 我的** 中管理个人专家和专家团。
+- 从 **总览 → 工作区状态 → 运行工具** 进入构建与部署、评测和观测。智能体的运行时类型决定它在哪里执行。
 
 ## 六个核心实体的分工
 
@@ -122,7 +122,7 @@ StarOrigin Harness 由 ksadk-harness 的 npm 包提供，安装并绑定工作�
 | 你要查的东西 | 去哪一页 |
 | --- | --- |
 | 五个实体标识与能力矩阵的完整枚举 | [运行时与实体契约](../reference/runtime-contract.mdx) |
-| 134 个控制协议 operation | [控制协议](../reference/operations.mdx) |
+| 控制协议操作清单 | [控制协议](../reference/operations.mdx) |
 | 错误码与用户动作对照 | [错误码](../reference/errors.mdx) |
 | 16 个会话事件 | [会话事件](../reference/session-events.mdx) |
 | 19 个部署状态 | [部署状态机](../reference/deployment-states.mdx) |

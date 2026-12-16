@@ -303,8 +303,13 @@ async function submit(turn) {
   await composer.press('Enter');
 }
 
+function conversationAnswer(turn) {
+  // Title generation uses the same fixture and can return the ACK before the Harness turn starts.
+  return page.locator('[data-conversation-session]').first().getByText(turn.answer, { exact: true }).last();
+}
+
 async function checkAnswer(turn, modelName) {
-  await expect(page.getByText(turn.answer, { exact: true }).last()).toBeVisible({ timeout: 90000 });
+  await expect(conversationAnswer(turn)).toBeVisible({ timeout: 90000 });
   assert.ok(proof.modelRequests.some(entry => entry.input === turn.input && entry.model === modelName
     && entry.throughHarness && entry.hasFirstTurn), 'The selected Harness model did not receive the expected conversation');
 }
@@ -345,7 +350,7 @@ async function reopenFirstConversation() {
   await original.click({ timeout: 30000 });
   await expect(page.locator('[data-conversation-session]').first()).toHaveAttribute('data-conversation-session',
     proof.sessionRowKey.slice('session:'.length), { timeout: 30000 });
-  await expect(page.getByText(turns[0].answer, { exact: true }).last()).toBeVisible({ timeout: 30000 });
+  await expect(conversationAnswer(turns[0])).toBeVisible({ timeout: 30000 });
 }
 
 try {

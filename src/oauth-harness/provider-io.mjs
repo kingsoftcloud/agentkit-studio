@@ -2,7 +2,17 @@ import { createHash } from 'node:crypto';
 import { hostFetch } from '../http-fetch.mjs';
 
 const fail = code => { throw Object.assign(new Error(code), {code}); };
-const ksyun = value => /^https:\/\/iam\.api\.ksyun\.com\/id\/[A-Za-z0-9_-]+$/.test(value);
+const ksyun = value => /^https:\/\/iam\.api\.ksyun\.com(?:\/id\/[A-Za-z0-9_-]+)?\/?$/.test(value);
+function isKsyunHostedCatalogClientId(clientId, resourceUrl) {
+  const cid = String(clientId || '').trim();
+  if (!cid || (cid !== 'ksc_official_mcp_server' && !cid.startsWith('ksc_app_'))) return false;
+  try {
+    const parsed = new URL(String(resourceUrl || ''));
+    return parsed.protocol === 'https:' && parsed.hostname.endsWith('.aipro.ksyun.com');
+  } catch {
+    return false;
+  }
+}
 function endpoint(value, sameOrigin) {
   let url;
   try { url = new URL(value); } catch { fail('OAUTH_UNTRUSTED_ENDPOINT'); }
@@ -48,10 +58,12 @@ export async function executeProviderIO(operation, {fetchImpl = hostFetch} = {})
       if (typeof metadata[key] !== 'string' || !metadata[key]) fail('OAUTH_CLIENT_INCOMPATIBLE');
     let redirectUri = config.redirect_uri;
     const redirect = new URL(redirectUri);
-    if (!config.client_id && ksyun(authority.href) && redirect.protocol === 'https:'
+    const hostedKsyunClient = config.client_id === 'ksc_official_mcp_server'
+      || isKsyunHostedCatalogClientId(config.client_id, config.resource);
+    if ((hostedKsyunClient || (!config.client_id && ksyun(authority.href))) && redirect.protocol === 'https:'
       && redirect.pathname === '/agentengine/oauth/mcp/callback/' + config.id && !redirect.search)
       redirectUri = redirect.origin + '/agentengine/oauth/mcp/callback/' + createHash('sha256').update('https://iam.api.ksyun.com').digest('hex');
-    const client = config.client_id ? { client_id:config.client_id, client_secret:config.client_secret,
+    const client = (config.client_id && !hostedKsyunClient) ? { client_id:config.client_id, client_secret:config.client_secret,
       token_endpoint_auth_method:config.token_endpoint_auth_method } : await request(metadata.registration_endpoint, {
         method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({client_name:'AgentEngine MCP',
           redirect_uris:[redirectUri],grant_types:['authorization_code','refresh_token'],response_types:['code'],

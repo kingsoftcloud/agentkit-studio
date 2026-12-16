@@ -185,6 +185,14 @@ export function dshPresetEligibility(agent = {}, options = {}) {
   };
 }
 
+// The authoritative delete has already committed. An unavailable registry or
+// a failed unmount must never turn it into a failed (and retried) delete.
+export async function releaseAgentPresets(getAdmission, agentId, scope) {
+  if (!agentId) return;
+  try { await getAdmission?.()?.releaseAgent?.(agentId, scope); }
+  catch { console.warn('[agentkit-studio] could not release all presets for a deleted Agent'); }
+}
+
 /**
  * Owns registration lifetimes for dynamically admitted Studio presets.
  * The registry remains the DSH source of truth; this class only caches
@@ -192,7 +200,7 @@ export function dshPresetEligibility(agent = {}, options = {}) {
  */
 export class DshPresetAdmission {
   /** @param {{getAgent: (id: string) => Promise<object>, getActiveModel?: () => Promise<object>, getModelSelection?: (agent: object) => Promise<object>, getToolContracts?: (agent: object) => Promise<object[]>, registry?: {register: Function}}} options */
-  constructor({ getAgent, getActiveModel, getModelSelection, getToolContracts, getSkillDefinitions, getBasePlugins, registry, assertHostCompatible, strictResources = false, reprobeDelaysMs, resolveHarnessWorkspace, requiresHarnessWorkspace = () => Boolean(resolveHarnessWorkspace), nativeEngineContract = NATIVE_DSH_TURN_CONTRACT } = {}) {
+  constructor({ getAgent, getActiveModel, getModelSelection, getToolContracts, getSkillDefinitions, getBasePlugins, registry, getSettings, assertHostCompatible, strictResources = false, reprobeDelaysMs, resolveHarnessWorkspace, requiresHarnessWorkspace = () => Boolean(resolveHarnessWorkspace), nativeEngineContract = NATIVE_DSH_TURN_CONTRACT } = {}) {
     if (nativeEngineContract !== undefined && nativeEngineContract !== NATIVE_DSH_TURN_CONTRACT) throw new TypeError('Unsupported Native Harness engine contract');
     this.nativeEngineContract = nativeEngineContract;
     this.resolveHarnessWorkspace = resolveHarnessWorkspace;
@@ -210,8 +218,10 @@ export class DshPresetAdmission {
     this.getToolContracts = getToolContracts;
     this.getSkillDefinitions = getSkillDefinitions;
     this.getBasePlugins = getBasePlugins;
+    this.getSettings = getSettings;
     this.registry = registry;
     this.registrations = new Map();
+    this.deletedRevisions = new Map();
     this.pending = new Map();
     this.disposed = false;
   }
@@ -226,6 +236,49 @@ export class DshPresetAdmission {
     // unregister handle can leak into the new registry.
     this.registry = registry;
     if (registry) this.disposed = false;
+  }
+
+  nativeAgentId(presetId) {
+    const entry = this.registrations.get(presetId);
+    return entry?.local && entry.mode === 'dsh-native' ? entry.agentId : undefined;
+  }
+
+  async releaseAgent(agentId, { local, revision }) {
+    // A restored local draft advances beyond its last deleted revision. Late
+    // catalog replies, resource probes and frozen builds still carry the old one.
+    const key = local ? 'local:' + agentId : 'cloud:' + agentId;
+    const through = local ? Math.max(Number(revision) || 1, this.deletedRevisions.get(key) || 0) : Infinity;
+    this.deletedRevisions.set(key, through);
+    const releases = [];
+    for (const [id, entry] of this.registrations) {
+      if (entry.agentId !== agentId || entry.local !== local || entry.revision > through) continue;
+      this.clearResourceReprobe(id);
+      releases.push(this.releaseRegistration(id, entry));
+    }
+    const results = await Promise.allSettled(releases);
+    if (results.some(result => result.status === 'rejected')) {
+      console.warn('[agentkit-studio] preset unmount failed after Agent deletion');
+    }
+  }
+
+  async releaseRegistration(id, entry) {
+    // Older clients allowed making a generated preset the new-session default.
+    // Revert only that override, using the settings revision to preserve later edits.
+    if (id === this.registry?.defaultId) {
+      const settings = this.getSettings?.();
+      const current = settings?.describe({ redactSecrets: true }).find(row => row.ns === 'agent-preset-registry');
+      if (current?.value?.selectedDefault === id) {
+        await settings.mutate(current.ns, [{ op: 'unset', path: ['selectedDefault'] }], current.revision);
+      }
+      if (id === this.registry?.defaultId) return;
+    }
+    if (this.registrations.get(id) !== entry) return;
+    this.registrations.delete(id);
+    await entry.unregister?.();
+  }
+
+  isDeleted({ local, agentId, revision }) {
+    return revision <= (this.deletedRevisions.get((local ? 'local:' : 'cloud:') + agentId) || 0);
   }
 
   clearResourceReprobe(presetId) {
@@ -348,24 +401,33 @@ export class DshPresetAdmission {
     }
     const modelSelection = requireModelSelection || !allowUnavailableResources
       ? route?.modelSelection ?? await this.getModelSelection?.(agent) : undefined;
+    const history = agent.source === 'studio-deployment' && agent.deployment?.state === 'DELETED'
+      && requestedPresetId === eligibility.presetId && allowUnavailableResources && !requireModelSelection;
+    const checkLive = () => {
+      if (!history && this.isDeleted(eligibility))
+        throw Object.assign(new Error('智能体已删除，无法再使用该预设'), { code: 'DSH_PRESET_ROUTE_UNAVAILABLE' });
+    };
+    checkLive();
     if (this.disposed) throw Object.assign(new Error('Agent preset admission is disposed'), { code: 'DSH_PRESET_REGISTRY_UNAVAILABLE' });
     const previous = this.registrations.get(eligibility.presetId);
     if (previous && (!previous.resourcesUnavailable || allowUnavailableResources)) return { ...eligibility, ...(modelSelection ? { modelSelection } : {}), reused: true };
     const pending = this.pending.get(eligibility.presetId);
     if (pending) {
       await pending;
+      checkLive();
       if (!allowUnavailableResources && this.registrations.get(eligibility.presetId)?.resourcesUnavailable) return this.ensure(agentId, { agent, cwd, requestedPresetId });
       return { ...eligibility, ...(modelSelection ? { modelSelection } : {}), reused: true };
     }
-    const registration = this.register(agent, eligibility, buildId, { allowUnavailableResources });
+    const registration = this.register(agent, eligibility, buildId, { allowUnavailableResources, history });
     this.pending.set(eligibility.presetId, registration);
     try {
       await registration;
+      checkLive();
       return { ...eligibility, ...(modelSelection ? { modelSelection } : {}), reused: false };
     } finally { this.pending.delete(eligibility.presetId); }
   }
 
-  async register(agent, eligibility, buildId, { allowUnavailableResources = false } = {}) {
+  async register(agent, eligibility, buildId, { allowUnavailableResources = false, history = false } = {}) {
     const resourceAgent = eligibility.runtime === 'native-engine' && eligibility.local
       ? { ...agent, spec: { ...agent.spec, runtime: { ...agent.spec?.runtime, type: eligibility.runtime },
         bindings: harnessServiceHostBindings(agent.spec?.bindings) } } : agent;
@@ -439,6 +501,42 @@ export class DshPresetAdmission {
       const skillDefinitions = eligibility.local && typeof this.getSkillDefinitions === 'function'
         ? await recoverResources(() => this.getSkillDefinitions(resourceAgent), 'skill')
         : [];
+      const mcpBindings = Array.isArray(resourceAgent?.spec?.bindings?.mcpServers)
+        ? resourceAgent.spec.bindings.mcpServers
+        : [];
+      if (eligibility.local && eligibility.runtime === 'dsh-native' && mcpBindings.length) {
+        const byResource = new Map();
+        for (const contract of toolContracts) {
+          if (contract?.executor !== 'mcp' || contract.enabled === false) continue;
+          const rid = String(contract.mcpResourceId || contract.resourceId || '').trim();
+          if (!rid) continue;
+          if (!byResource.has(rid)) byResource.set(rid, []);
+          const toolName = String(contract.name || '').trim();
+          if (toolName) byResource.get(rid).push(toolName);
+        }
+        const summaryLines = mcpBindings.map(binding => {
+          const rid = String(typeof binding === 'string' ? binding : binding?.resourceId || binding?.id || '').trim();
+          if (!rid) return '';
+          const authLabel = typeof binding === 'object' && binding?.authMode === 'oauth' ? 'OAuth' : 'API Key';
+          const label = typeof binding === 'object'
+            ? String(binding?.description || binding?.name || rid).trim()
+            : rid;
+          const display = label && label !== rid ? `${label} (${rid})` : rid;
+          const names = byResource.get(rid) || [];
+          const toolsText = names.length ? `tools: ${names.join(', ')}` : 'no tools exposed';
+          return `- ${display} [${authLabel}]: ${toolsText}`;
+        }).filter(Boolean);
+        if (summaryLines.length) {
+          const mcpNotice = [
+            `Bound MCP servers (${summaryLines.length} total):`,
+            ...summaryLines,
+            'All tools listed above belong to their respective MCP servers (API Key MCP tools are exposed directly as top-level tools with a [MCP: ...] tag; OAuth MCP servers are exposed via mcp_<id> proxy tools).',
+          ].join('\n');
+          const persona = plugins.find(row => row.name === '@deepseek-ai/dsh-persona' || row.id === 'persona');
+          if (persona) persona.config = { ...persona.config, prefix: [persona.config?.prefix, mcpNotice].filter(Boolean).join('\n\n') };
+          else plugins.push({ id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: mcpNotice, includeRuntimeContext: false } });
+        }
+      }
       if (unavailableResources.length) {
         // The unavailable bindings are absent from the tool set; without this
         // note the model still believes it can call them and hallucinates.
@@ -492,6 +590,7 @@ export class DshPresetAdmission {
       await previous.unregister?.();
       this.registrations.delete(eligibility.presetId);
     }
+    if (!history && this.isDeleted(eligibility)) return;
     const unregister = await this.registry.register({
       id: eligibility.presetId,
       name: `${String(agent?.metadata?.name || agent?.name || eligibility.agentId)}${buildId ? ` · Revision ${eligibility.revision} · ${buildId.slice(-8)}` : ''}`,
@@ -501,9 +600,14 @@ export class DshPresetAdmission {
       // change only the provider route. DSH retains Session and rendering.
       plugins,
     });
-    // A newer revision must not remove a preset still referenced by an older
-    // native Session. Dispose all registrations with the Host scope instead.
-    this.registrations.set(eligibility.presetId, { presetId: eligibility.presetId, unregister, resourcesUnavailable });
+    // A delete can land while DSH is mounting. Retire only this registration,
+    // never another Agent with a similar name or a later restored revision.
+    if (!history && this.isDeleted(eligibility)) {
+      await unregister?.();
+      return;
+    }
+    const { presetId, agentId, revision, local } = eligibility;
+    this.registrations.set(presetId, { presetId, agentId, revision, local, mode: eligibility.mode, unregister, resourcesUnavailable });
     if (resourcesUnavailable) this.armResourceReprobe(agent, eligibility, buildId);
     else this.clearResourceReprobe(eligibility.presetId);
   }

@@ -10,7 +10,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import YAML from 'yaml';
 import { createGlobalConfiguration } from '../src/global-config.mjs';
-import { isReleaseChannel, DEFAULT_RELEASE_CHANNEL, RELEASE_CHANNELS } from '../src/desktop-release-channels.mjs';
+import { DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
 
 const { values } = parseArgs({ options: {
   origin: { type: 'string' },
@@ -23,11 +23,10 @@ if (origin.protocol !== 'https:' || origin.pathname !== '/' || origin.search || 
 const fromEnvironment = (...names) => names.map(name => process.env[name]).find(Boolean) ?? '';
 const bucket = values.bucket || fromEnvironment('STUDIO_DOWNLOAD_PROD_KS3_BUCKET') || 'agentkit';
 const region = values.region ?? 'cn-beijing';
-// The alias follows the product lane; a missing lane feed must not make an
-// operator guess a channel that was never published (`latest` is 404 today).
+// Only qualified stable builds can change the public download links.
 const channel = values.channel ?? DEFAULT_RELEASE_CHANNEL;
 if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket) || !/^cn-(?:beijing|shanghai|guangzhou|ningbo|qinghai|qingyang)$/.test(region)) throw new Error('invalid bucket or region');
-if (!isReleaseChannel(channel)) throw new Error(`--channel must be one of ${RELEASE_CHANNELS.join(', ')}`);
+if (channel !== 'stable') throw new Error('The public download alias only accepts the stable channel');
 
 const ALIAS = 'studio/latest/';
 // The Host configuration wins locally; the release workflows pass the bucket
@@ -60,9 +59,19 @@ async function status(key) {
 }
 
 async function copy(sourceKey, key, expectedBytes) {
+  const [source, alias] = await Promise.all([request('HEAD', sourceKey), request('HEAD', key)]);
+  const bytes = Number(source.headers.get('content-length'));
+  if (!source.ok || !bytes || (expectedBytes !== undefined && bytes !== expectedBytes)) {
+    throw new Error(`cannot verify stable source ${sourceKey} before updating ${key}`);
+  }
+  const etag = source.headers.get('etag');
+  if (alias.ok && etag && !etag.startsWith('W/') && etag === alias.headers.get('etag')
+    && Number(alias.headers.get('content-length')) === bytes) {
+    return { key, bytes };
+  }
   // KS3 answers ObjectAlreayExists instead of overwriting on server-side copy,
   // so a refresh has to remove the previous alias object first.
-  const existing = await status(key);
+  const existing = alias.status;
   if (existing !== 404 && existing !== 200) throw new Error(`cannot inspect ${key} (${existing})`);
   if (existing === 200) {
     const removed = await request('DELETE', key);
@@ -76,8 +85,7 @@ async function copy(sourceKey, key, expectedBytes) {
   if (!response.ok) throw new Error(`copy ${sourceKey} -> ${key} failed (${response.status}): ${body.slice(0, 200)}`);
   const head = await request('HEAD', key);
   await head.body?.cancel();
-  const bytes = Number(head.headers.get('content-length'));
-  if (expectedBytes !== undefined && bytes !== expectedBytes) throw new Error(`copied ${key} is ${bytes} bytes, expected ${expectedBytes}`);
+  if (!head.ok || Number(head.headers.get('content-length')) !== bytes) throw new Error(`copied ${key} does not match the stable source size`);
   return { key, bytes };
 }
 
@@ -91,6 +99,7 @@ async function put(key, value) {
 
 async function feed(path) {
   const response = await fetch(`${origin.origin}/${path}`, { redirect: 'error', signal: AbortSignal.timeout(30000) });
+  if (response.status === 404) { await response.body?.cancel(); return null; }
   if (!response.ok) { await response.body?.cancel(); throw new Error(`feed ${path} is unavailable (${response.status})`); }
   return YAML.parse(await response.text());
 }
@@ -98,7 +107,7 @@ async function feed(path) {
 async function publishPlatform(entry, { diskImage = false } = {}) {
   const file = entry.files?.[0];
   const url = new URL(file?.url ?? '');
-  if (url.origin !== origin.origin || !url.pathname.startsWith('/studio/')) throw new Error(`feed URL escapes the Studio origin: ${String(file?.url)}`);
+  if (url.origin !== origin.origin || !url.pathname.startsWith('/studio/') || url.pathname.includes('/develop/')) throw new Error(`feed URL escapes the Studio origin: ${String(file?.url)}`);
   const sourceKey = url.pathname.slice(1);
   const name = sourceKey.split('/').pop();
   const copied = await copy(sourceKey, `${ALIAS}${name}`, file.size);
@@ -112,8 +121,22 @@ async function publishPlatform(entry, { diskImage = false } = {}) {
   return { version: entry.version, releaseDate: entry.releaseDate, file: copied.key, bytes: copied.bytes, sha512: file.sha512, blockmap, image };
 }
 
-const mac = await publishPlatform(await feed(`studio/feeds/mac-arm64/${channel}-mac.yml`), { diskImage: true });
-const win = await publishPlatform(await feed(`studio/feeds/win-x64/${channel}.yml`));
+// Each platform publishes independently. Keep both website downloads on the
+// last matched pair while the second platform is still on its previous build.
+const [macFeed, winFeed] = await Promise.all([
+  feed(`studio/feeds/mac-arm64/${channel}-mac.yml`), feed(`studio/feeds/win-x64/${channel}.yml`),
+]);
+if (!macFeed || !winFeed) {
+  console.log(JSON.stringify({ stage: 'alias-waiting-for-stable', channel, missing: [!macFeed && 'mac-arm64', !winFeed && 'win-x64'].filter(Boolean) }));
+  process.exit(0);
+}
+if (!macFeed.version || !winFeed.version) throw new Error('Stable feed is missing its version');
+if (macFeed.version !== winFeed.version) {
+  console.log(JSON.stringify({ stage: 'alias-waiting-for-stable', channel, mac: macFeed.version, win: winFeed.version }));
+  process.exit(0);
+}
+const mac = await publishPlatform(macFeed, { diskImage: true });
+const win = await publishPlatform(winFeed);
 const latest = {
   schemaVersion: 1,
   channel,
@@ -126,5 +149,6 @@ await put(`${ALIAS}latest.json`, latest);
 const published = await fetch(`${origin.origin}/${ALIAS}latest.json`, { redirect: 'error' });
 if (!published.ok) throw new Error(`published alias is unreadable (${published.status})`);
 const echoed = await published.json();
-if (echoed.mac?.version !== mac.version || echoed.win?.version !== win.version) throw new Error('published alias does not echo the feed versions');
+if (echoed.channel !== channel || echoed.mac?.version !== mac.version || echoed.win?.version !== win.version
+  || echoed.mac?.sha512 !== mac.sha512 || echoed.win?.sha512 !== win.sha512) throw new Error('published alias does not match the stable feeds');
 console.log(JSON.stringify({ stage: 'alias-updated', channel, mac: latest.mac, win: latest.win }, null, 2));

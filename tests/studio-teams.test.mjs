@@ -279,6 +279,21 @@ async function startTemplateRun(fixture, id = requestId) {
   return { team, run };
 }
 
+test('removing a saved team checks its revision and preserves the independent run and its history', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'studio-team-remove-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const fixture = await nativeFixture(root);
+  const { team, run } = await startTemplateRun(fixture);
+  const current = await fixture.api.save({ ...team, name: '修改过的专家团' });
+  await assert.rejects(fixture.api.remove(team), { code: 'TEAM_REVISION_CONFLICT' });
+  assert.equal((await fixture.api.list()).items.length, 1);
+  assert.deepEqual(await fixture.api.remove(current), { removed: true });
+  await assert.rejects(fixture.api.save(current), { code: 'TEAM_REVISION_CONFLICT' });
+  assert.deepEqual((await fixture.api.list()).items, []);
+  assert.equal((await fixture.api.history({ id: team.id })).items[0].id, run.id);
+  assert.equal((await fixture.api.resume({ runId: run.id })).id, run.id);
+});
+
 test('TeamRun enables mode, maps preassigned creation, and reads cold catalogs without agentTeam.members', async () => {
   const rootDir = await mkdtemp(join(tmpdir(), 'studio-alpha3-team-'));
   try {

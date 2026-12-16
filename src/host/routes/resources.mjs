@@ -7,17 +7,17 @@ export function createResourceRoutes({
     const serverClient = await serverClientPromise;
     if (endpoint === 'resources/list') {
       const kind = String(payload?.kind || '').trim();
-      if (!kind || ['model', 'skill', 'mcp', 'knowledge-base', 'memory-instance'].includes(kind)) {
-        const { listStudioResources, listStudioRuntimeResources } = await import('../../resource-catalog.mjs');
-        return { ok: true, value: await (kind ? listStudioResources : listStudioRuntimeResources)({ query: payload, models, serverClient, signal,
+      if (!kind) throw Object.assign(new Error('请选择资源类型'), { code: 'INVALID_RESOURCE_KIND' });
+      if (['model', 'skill', 'mcp', 'knowledge-base', 'memory-instance'].includes(kind)) {
+        const { listStudioResources } = await import('../../resource-catalog.mjs');
+        return { ok: true, value: await listStudioResources({ query: { ...payload, kind }, models, serverClient, signal,
           localMcpStore: await localMcpStorePromise, skillDiscovery: await skillDiscoveryPromise, mcpProbes: await mcpProbePromise }) };
       }
       if (kind === 'tool') {
         const value = await listStudioTools({ query: payload, serverClient, signal, catalog: starHarness?.toolCatalog ?? undefined });
         return { ok: true, value };
       }
-      const resourceKind = kind;
-      const value = await serverClient.listResource(resourceKind, { Page: 1, PageSize: Math.min(Number(payload?.limit || 100), 100) }, { signal });
+      const value = await serverClient.listResource(kind, { Page: 1, PageSize: Math.min(Number(payload?.limit || 100), 100) }, { signal });
       return { ok: true, value };
     }
     if (endpoint === 'mcp/create') {

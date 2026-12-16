@@ -2,6 +2,17 @@
 import {createServer} from 'node:http';
 import {expect} from '@playwright/test';
 
+/** Wait for the Host to choose the first-use form before opening its provider details. */
+export async function openOnboardingConnection(model) {
+  // The placeholder can already contain a connection summary while settings
+  // are loading. The first enabled action belongs to the resolved form.
+  const ready = model.getByRole('button', { name: /^(使用其他提供商|保存并继续)$/, disabled: false });
+  await expect(ready.first()).toBeVisible({ timeout: 90000 });
+  const switchProvider = model.getByRole('button', { name: '使用其他提供商', exact: true });
+  if (await switchProvider.isVisible()) await switchProvider.click();
+  await model.locator('summary', { hasText: '连接' }).first().click();
+}
+
 /** The release qualification profile has no device registration or relay credentials. */
 export async function verifyDesktopRemoteSettings(page, screenshotPath) {
   await page.getByRole('button', { name: '远程连接', exact: true }).click();
@@ -78,10 +89,7 @@ export async function verifyStudioOnboarding(page, screenshotPath) {
       throw error;
     }
     await expect(keyLink).toHaveCSS('outline-style','solid');
-    await switchProvider.click();
-    // 每张模型卡片把「连接」折叠成 details；提供商、API 地址、API Key 和
-    // 「读取模型」都在里面，不展开就找不到。
-    await model.locator('summary',{hasText:'连接'}).first().click();
+    await openOnboardingConnection(model);
     const save=model.getByRole('button',{name:'保存并继续',exact:true});
     await expect(save).toBeEnabled({timeout:90000});
 

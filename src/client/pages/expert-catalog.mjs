@@ -11,7 +11,7 @@ export function createExpertPages(context) {
   const { React, AgentWorkspace, StudioSubnav, Menu, MenuItemButton } = ui;
   const { createElement: h, useState, useEffect, useRef } = React;
   const TemplateConnector = createTemplateConnector({ ui, hostRemote });
-  const { PersonalDirectory, MyExperts } = createPersonalDirectory(context);
+  const { PersonalDirectory, PersonalMenu, MyExperts } = createPersonalDirectory(context);
 
   function StudioAgentHub({ onNavigate, dshModel, initialView }) {
     const [view, setView] = useState(Object.hasOwn(pages, initialView) ? initialView : 'mine');
@@ -68,5 +68,5 @@ export function createExpertPages(context) {
           h('div', { className: 'studio-page-actions' }))),
       content());
   }
-  return { StudioAgentHub, TemplateConnector, PersonalDirectory };
+  return { StudioAgentHub, TemplateConnector, PersonalDirectory, PersonalMenu };
 }

@@ -1,57 +1,40 @@
 ---
 title: Interface tour
-description: What the four panels, seven secondary tabs, two settings sections and the plugin page each do — plus why Studio has no URL you can bookmark.
+description: Find your agents, templates, resources and local schedules in Studio.
 ---
 
-Studio has exactly two navigation layers: **left-hand panels** and **secondary tabs inside a panel**. There is no third layer, and no routing to learn.
+Studio adds **Overview**, **Agents** and **Resources** to the DSH sidebar. Start in **Resources → My resources** to manage existing items, or switch to **Discover** for templates.
 
-<Callout type="info" title="Remember one thing">
-Studio is a product plugin inside the DSH host, and all interface state lives in memory. **There is no URL like `/agents/123`** — refreshing the browser returns you to the default panel.
-See [why there is no URL](#why-there-is-no-url).
-</Callout>
+## Sidebar panels
 
-## Global chrome
+| Panel | What you can do |
+| --- | --- |
+| **Overview** | Create an agent, check model and cloud credentials, or open Operations. |
+| **Agents** | Manage local and cloud agents or browse the agent gallery. |
+| **Resources** | Manage the five resource types or discover templates. |
 
-Every panel shares the same chrome at the top (`src/client/components/shell.mjs:46-49`):
-
-| Element | Position | Notes |
-| --- | --- | --- |
-| Panel title | Top left | The active panel's `label` from `PANELS` |
-| Host status pill | Top right | Three states: **Host connected** / **Reading Host** / **Host pending** |
-| Page actions | Top right | The panel's own primary action |
-
-The status pill calls `health()` first and falls back to `bootstrap()`. It only shows "connected" when `health` succeeds **and** `workspaceReady !== false` (`shell.mjs:11-29`).
-
-## The four panels
-
-Panels are defined in `src/client/theme.mjs:19-24`; their order is the left navigation order:
-
-| Panel | Internal id | One-liner | Glyph |
-| --- | --- | --- | --- |
-| **Overview** | `overview` | Workspace status | ⌂ |
-| **Agents** | `agents` | My agents and Agent gallery | ✦ |
-| **Resources** | `resource-hub` | My resources and Discover | ◈ |
-| **Operations** | `operations` | Builds, deployments and observability | ↗ |
+The **Host connected** indicator in Resources refers to the local service. Use **Cloud credentials** to connect your AgentKit Cloud account.
 
 ### Overview
 
-It answers "can I start working right now". Existing users see an actionable workspace; new users with zero Agents see only creation entries and a three-step guide, without empty statistics or activity lists.
+An empty workspace offers three ways to create your first agent. Start a conversation, configure an agent manually or select a template. To try a template, choose **From template**, open an expert in the agent gallery and choose **Customize**.
 
-| Block | What you can do | Source |
-| --- | --- | --- |
-| Model and credential banner | Explains whether a credential or a usable model is missing, with a jump to model settings | `src/client/pages/overview.mjs` |
-| Create Agent | Three entries: **Conversational** (build the config with the AI), **Manual** (choose runtime and capabilities), **From template** (reuse an expert template); collapses into a compact action bar once Agents exist | `overview.mjs` |
-| Workspace metrics | Agents, available runtimes, 24-hour runs and completion rate; an empty sample says "No data" instead of claiming 0% | `overview.mjs` |
-| Recent Agents | Up to five recent Agents, each with a working conversation action | `overview.mjs` |
-| Recent runs and automation | Reviews 24-hour activity and upcoming local automation tasks | `overview.mjs` |
-| Workspace status and start checks | Checks Host, model readiness and runtime targets; the expandable checks report `confirmed` / `missing` / `unknown` | `overview.mjs`, `start-checks.mjs` |
+![Overview in Chinese showing the three creation options and workspace status](/assets/studio-overview-setup.png)
 
-Start checks are always the same three: **Host connection**, **model credential**, **runtime target catalog** (`src/client/state/start-checks.mjs:22-26`). Each has an 8-second timeout, and a timeout is reported as `unknown` rather than a failure.
+Under **Workspace status**, choose **Configure model** to set up the model and key used for conversations. Choose **Configure cloud credentials** to open the cloud credentials section in Settings and connect to your cloud agents and deployments. You can skip cloud setup when managing local resources.
 
-<Callout type="warn" title="What the three states mean">
-**Confirmed** = real configuration was read; **Missing** = definitely not configured; **Unknown** = unreadable (timeout, connection failure, catalog not provided).
-"Confirmed" does **not** mean tool execution or model calls were verified — the check panel repeats that sentence at the bottom.
-</Callout>
+| Message | Next step |
+| --- | --- |
+| Cloud credentials failed validation | Choose **Update cloud credentials** and check for an incorrect or expired key. |
+| Cloud access restricted | Choose **Manage cloud credentials** to switch accounts, or request access from your administrator. |
+| Some cloud data is unavailable | Continue working with the loaded data and choose **Reload** later. |
+| Some deployments are unlinked | Choose **View agents** and confirm the deployment in the agent details. |
+
+After you create an agent, the creation options move to the upper right. Select a name in **Recent agents** to view its details. The matching Studio host also lets you start a conversation from that list. When cloud data is incomplete, **Loaded agents** counts only the agents retrieved so far. If there are no runs in the past 24 hours, the completion rate shows no data.
+
+![Overview in Chinese showing a local agent and the cloud setup action](/assets/studio-overview-workspace.png)
+
+Expand **Start checks** to check the host connection, model credentials and runtime target catalog. Each check times out after eight seconds and reports “Unknown” on timeout. “Confirmed” means Studio read the configuration. Run the agent to verify model calls and tool execution.
 
 ### Agents
 
@@ -62,13 +45,17 @@ Start checks are always the same three: **Host connection**, **model credential*
 
 Open **My** at the top right of **Agent gallery**. Choose **My experts** to create or manage local experts, or **My teams** to assign roles, start tasks and review previous runs. Each expert shares its configuration with the corresponding row in **My agents**. Returning from the sidebar opens **My agents**.
 
+With plugin 0.0.36 installed on stock DSH RC.2, you can customize experts, edit teams, review roles and read summaries of past runs. Use DSH’s native chat for everyday conversations. To chat as a specific Studio agent, run a build or start a team task, use the matching Studio desktop app.
+
 "Runtime targets" reads the runtime catalog, which has three page states: reading / catalog read / unavailable (`src/client/pages/runtime-catalog.mjs`). Each row also carries its own availability: "Not enabled" means the host registered no matching capability — install and enable the official plugin in the plugin center.
 
 ### Resources
 
 The sidebar has one **Resources** entry. It opens **My resources**. Switch to **Discover** in the header to search for teams, experts, connectors and skills. Click a card for details or **+** to use it. Studio prompts for any missing model or credentials.
 
-Switching back from **Discover** restores the selected resource kind.
+**My resources** opens on **Model** by default. Switching back from **Discover** restores the selected tab. To find installed skills, select **Skill → Local**.
+
+![My resources in Chinese showing five tabs and a locally installed skill](/assets/studio-my-resources.png)
 
 | Resource kind | Secondary tabs | Notes |
 | --- | --- | --- |
@@ -77,7 +64,6 @@ Switching back from **Discover** restores the selected resource kind.
 | Skill | All / Local / AgentKit Cloud | Import a local skill or manage a cloud skill space |
 | Knowledge base | KCBase | View, create, rename and delete knowledge bases |
 | Memory | KCMem / KSMem | Manage the two services separately. Create KCMem instances in the console |
-| Runtime resources | — | Resources exposed by the runtime targets |
 
 <Callout type="info" title="Binding resources">
 Click a cloud resource name to view its details. Its row menu also offers edit and delete actions.
@@ -86,19 +72,21 @@ Choose the resources an agent can use when creating or editing the agent.
 
 ### Operations
 
-Five secondary tabs (`src/client/pages/operations.mjs:23`):
+Open **Overview → Workspace status → Operations**. The three tabs cover builds and deployments, evaluation, and observability.
 
 | Tab | What you see | Secondary view |
 | --- | --- | --- |
 | **Builds & deployments** | Build artifacts, deployment records, environments, logs | Filter: current Agent / all |
-| **Automation** | Scheduled and triggered runs | State: pending / running / needs attention / paused; scope: local / cloud deployment |
 | **Evaluation** | Evaluation runs and pass rates | Detail: cases / assertions |
 | **Observability** | Trace list and span detail | Detail: attributes / events / resource / trajectory / raw OTLP |
-| **Channels** | Remote channel bindings and approvals | Approvals: requester / channel / conversation / status |
+
+### Schedules
+
+For [cloud automation](../guides/automation.mdx), open **Agents → select an agent → Cloud Agent → Automation**. Use **Scheduled tasks** in the DSH sidebar to set up a new local task. To edit an existing Studio plan, open **Overview → Local schedules → Manage local schedules** in the matching Studio host.
 
 ## Settings
 
-| Settings page | Purpose |
+| Section | What you can do |
 | --- | --- |
 | **Models** | Edit the Kingsoft Cloud model service and save your model API key. Studio reads the available chat models and capabilities from the gateway. Use **Custom settings → Fetch available models** to choose, remove, or reorder models. Other providers can be added here. |
 | **Cloud credentials** | Save the cloud account keys and select the deployment region and control-plane address. |
@@ -115,7 +103,7 @@ The **DSH plugin page** is the in-product plugin market (`src/client/pages/dsh-p
 
 ## Why there is no URL
 
-`page` is React state. Switching panels calls `onNavigate('studio-operations')` with a string (`src/client/pages/overview.mjs` and `src/client/operations-focus.mjs:14`), not `history.pushState`.
+DSH switches panels inside the current window. A link to the window cannot reopen a specific panel or deployment.
 
 | What you want | Reality |
 | --- | --- |
@@ -124,14 +112,7 @@ The **DSH plugin page** is the in-product plugin market (`src/client/pages/dsh-p
 | Browser Back returns to the previous panel | ❌ Back leaves Studio |
 | Refresh returns to the same panel | ❌ You land on the default panel |
 
-Only a few interface preferences persist to `localStorage`:
-
-```text
-agentkit-studio:resource-tab         # one-time navigation to runtime resources
-agentkit-studio.prompt-prediction.enabled # prompt prediction toggle
-```
-
-These are **preferences**, not navigation state — they only change the default selection next time you open the panel.
+Studio saves your prompt prediction preference in `localStorage` under `agentkit-studio.prompt-prediction.enabled`. It does not restore the last open panel after a refresh.
 
 ## Next steps
 

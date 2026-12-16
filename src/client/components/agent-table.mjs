@@ -13,6 +13,11 @@ export function agentIcon(h, name) {
     (layers[name] || [name]).map(layer => h('img', { key: layer, src: assetPath + layer + '.svg', alt: '', draggable: false })));
 }
 
+export function agentStatus(h, [label, tone], title) {
+  return h('span', { className: 'ak-workbench-status', 'data-tone': tone, title },
+    tone === 'loading' || tone === 'run' ? agentIcon(h, 'loading') : h('i', { className: 'ak-agent-status-dot', 'aria-hidden': true }), label);
+}
+
 export function createAgentTableControls(ui) {
   const { React: { createElement: h } } = ui;
   const { Button } = createFormKit(ui);
@@ -22,8 +27,23 @@ export function createAgentTableControls(ui) {
       h('label', { className: 'ak-agent-search-box' },
         h('input', { type: 'search', className: 'af-input ak-agent-search', value, onChange, placeholder, 'aria-label': label }),
         agentIcon(h, 'search')),
-      Button({ className: 'ak-agent-refresh', variant: 'ghost', 'aria-label': refreshLabel, title: refreshLabel, disabled: busy, onClick: onRefresh },
-        agentIcon(h, 'refresh')));
+      Refresh({ label: refreshLabel, disabled: busy, onClick: onRefresh }));
+  }
+
+  function Refresh({ label, disabled, onClick }) {
+    return Button({ className: 'ak-agent-refresh', variant: 'ghost', 'aria-label': label, title: label, disabled, onClick },
+      agentIcon(h, 'refresh'));
+  }
+
+  function Table({ label, regionLabel = label + '表格滚动区域', columns, rows, rowKey, empty, busy, className = 'studio-tbl' }) {
+    return h('div', { className: 'studio-table-scroll ak-workbench-table-scroll', role: 'region', tabIndex: 0, 'aria-label': regionLabel },
+      h('table', { className, 'aria-label': label },
+        h('thead', null, h('tr', null, columns.map(([name, , { hint, control, ascending } = {}]) =>
+          h('th', { key: name, scope: 'col', title: hint, 'aria-sort': ascending == null ? undefined : ascending ? 'ascending' : 'descending' },
+            h('div', { className: 'ak-agent-column-heading' }, name, control))))),
+        h('tbody', { 'aria-busy': busy }, rows.length ? rows.map(row => h('tr', { key: rowKey(row) },
+          columns.map(([name, cell]) => h('td', { key: name }, cell(row)))))
+          : h('tr', null, h('td', { className: 'ak-agent-table-empty', colSpan: columns.length }, empty)))));
   }
 
   function Filter({ label, value, options, onChange }) {
@@ -64,5 +84,5 @@ export function createAgentTableControls(ui) {
           className: 'af-input', min: 1, max: last, defaultValue: page, required: true }))) : null));
   }
 
-  return { Search, Filter, Sort, Pager };
+  return { Table, Refresh, Search, Filter, Sort, Pager };
 }

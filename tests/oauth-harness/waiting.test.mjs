@@ -137,3 +137,28 @@ test('retryable authorization failure keeps the original wait until authorizatio
   assert.equal(f.counts().prompts, 1);
   assert.equal(f.oauth.listPending().length, 0);
 });
+
+test('409 INSUFFICIENT_SCOPE from RuntimeMcpOAuthIO during wait keeps original wait alive for retry', { timeout: 5000 }, async t => {
+  const f = fixture(t, { grantDelay: 100000 });
+  const origCall = f.oauth.client.call.bind(f.oauth.client);
+  let failIoOnce = true;
+  f.oauth.client.call = async (operation, body) => {
+    if (operation === 'RuntimeMcpOAuthIO' && body?.wait_id && failIoOnce) {
+      failIoOnce = false;
+      f.setBrokerStatus('authorization_failed');
+      throw Object.assign(new Error('INSUFFICIENT_SCOPE'), { code: 'INSUFFICIENT_SCOPE', status: 409 });
+    }
+    return origCall(operation, body);
+  };
+  let settled = false;
+  const pending = f.run().finally(() => { settled = true; });
+  void pending.catch(() => {});
+  while (!f.counts().grants) await delay(5);
+  await delay(800);
+  assert.equal(settled, false);
+  assert.equal(f.oauth.listPending().length, 1);
+  f.authorize();
+  assert.equal((await pending).output, 'done');
+  assert.equal(f.counts().effects, 1);
+  assert.equal(f.oauth.listPending().length, 0);
+});

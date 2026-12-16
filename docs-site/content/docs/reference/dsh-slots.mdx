@@ -1,0 +1,64 @@
+---
+title: "DSH 官方客户端扩展位"
+description: "按用途、插槽名或包名查找 DSH 0.3.0-rc.2 的 151 个官方插槽和 23 个组件工厂。每项都可跳到对应的源码声明。"
+---
+
+{/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
+
+import { DshSlotFinder } from '@/components/mdx/dsh-slots';
+
+## 查找扩展位
+
+给现有界面加按钮或图标，先筛选「可追加」。要在自己的页面复用目录选择器等控件，切到「组件工厂」。
+
+<DshSlotFinder lang="zh" />
+
+## 常见接入位置
+
+| 想做的事 | 插槽 | 接入要点 |
+| --- | --- | --- |
+| 标记会话位置 | [`sidebar.session.row.trailing`](https://github.com/deepseek-ai/deepseek-harness/blob/3c8592f5417a5cb74e52832ac656260f3a3b58ee/packages/client/ui-workspace/src/client/contract/slots.ts#L176) | 放在时间之后，只显示非交互图标 |
+| 补充悬停说明 | [`sidebar.session.row.hover`](https://github.com/deepseek-ai/deepseek-harness/blob/3c8592f5417a5cb74e52832ac656260f3a3b58ee/packages/client/ui-workspace/src/client/contract/slots.ts#L181) | 在会话悬浮卡中加一行说明 |
+| 增加标题栏操作 | [`conversation.session.header.actions`](https://github.com/deepseek-ai/deepseek-harness/blob/3c8592f5417a5cb74e52832ac656260f3a3b58ee/packages/client/ui-conversation/src/client/contract/slots.ts#L254) | 当前会话标题旁的按钮 |
+| 增加输入工具 | [`conversation.input.right`](https://github.com/deepseek-ai/deepseek-harness/blob/3c8592f5417a5cb74e52832ac656260f3a3b58ee/packages/client/ui-conversation/src/client/contract/slots.ts#L329) | 显示在发送按钮前 |
+| 增加设置页 | [`settings.section`](https://github.com/deepseek-ai/deepseek-harness/blob/3c8592f5417a5cb74e52832ac656260f3a3b58ee/packages/client/ui-settings/src/client/contract/slots.ts#L80) | 使用自己的分区 id，可配合 `settings.section.icon` |
+| 增加主导航页 | [`sidebar.panellist`](https://github.com/deepseek-ai/deepseek-harness/blob/3c8592f5417a5cb74e52832ac656260f3a3b58ee/packages/client/ui-sidebar/src/client/contract/slots.ts#L53) | 配合 `main`，让导航 id 与内容 key 一致 |
+
+## 注册一个会话标记
+
+在客户端插件中声明 `inject: ['slots']`。下面的 `apply` 用星号标记会话。`isStarred` 由插件提供，读取本地状态。图标和悬浮说明都可以使用行属性 `sessionId`，无需逐条打开会话。
+
+```js
+function apply(ctx) {
+  const name = 'sidebar.session.row.trailing'
+  ctx.slots.inject(name, () => ctx.slots.register(
+    { name, id: 'my-plugin-star', order: 100 },
+    ({ sessionId }) => isStarred(sessionId)
+      ? React.createElement('span', { role: 'img', 'aria-label': '已收藏' }, '★')
+      : null,
+  ))
+}
+```
+
+先等声明插槽的组件挂载，再注册内容。验证时打开已有消息的会话，查看侧栏时间旁的星号。若要支持点击，请改用 `sidebar.workspaces.session.row.action`。
+
+## 注册方式与作用域
+
+| 类型 | 注册时的选择 |
+| --- | --- |
+| `list` | 使用独立的 `id` 追加，以 `order` 排序。先检查调用方是否限定可见的 id。同名 id 会与原条目竞争。 |
+| `keyed` | 按调用方传入的键匹配。同键注册可能覆盖已有内容。 |
+| `single` | 只渲染优先级胜出的一个实现。 |
+| `chain` | 按优先级调用 `select`，首个非空匹配生效。没有匹配时展示默认内容。 |
+| `hoc` | 包裹已有内容，需要保留原界面时渲染一次 `children`。 |
+
+`root` 使用全局状态。`session` 要求绑定会话。`session-maybe` 在没有会话时也能渲染，读取会话前先判空。
+
+用 `renderFactorySlot()` 在页面里渲染组件工厂。`SlotFactoryMap` 定义工厂，`SlotMap` 定义插槽。
+
+## 版本与源码
+
+本页跟随 Studio 的 `dsh-pin.json`，只收录官方客户端声明。Studio 补丁添加的入口不计入清单。实际可用性取决于当前宿主已启用的插件和已挂载的界面。
+
+- [官方插槽契约](https://github.com/deepseek-ai/deepseek-harness/blob/3c8592f5417a5cb74e52832ac656260f3a3b58ee/docs/subsystems/slots.zh.md) · [组件工厂](https://github.com/deepseek-ai/deepseek-harness/blob/3c8592f5417a5cb74e52832ac656260f3a3b58ee/packages/client/ui-slots/README.zh.md) · [插件开发指南](../ecosystem/dsh-plugin-authoring.mdx)
+- [CLIENT_SLOT_API](https://github.com/deepseek-ai/deepseek-harness/blob/3c8592f5417a5cb74e52832ac656260f3a3b58ee/packages/extensions/cordis-client-runner/src/client/slot-catalog.ts) · [src/client/dsh/session-location.mjs](https://github.com/kingsoftcloud/agentkit-studio/blob/main/src/client/dsh/session-location.mjs)

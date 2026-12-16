@@ -21,10 +21,10 @@ on:
         required: false
         type: string
       channel:
-        description: "Publication lane: nightly, stable or develop for new packages. Empty uses the source product default."
-        required: false
-        default: ""
-        type: string
+        description: Studio update channel
+        type: choice
+        default: stable
+        options: [stable, develop]
       update_origin:
         description: "HTTPS origin that will serve the Studio feed"
         required: false
@@ -631,7 +631,8 @@ jobs:
     environment: studio-signing
     timeout-minutes: 60
     concurrency:
-      group: studio-feed-mac-arm64-${{ needs.source-gate.outputs.channel }}
+      # Stable may seed the development feed, so serialize the final uploads on this platform.
+      group: studio-feed-mac-arm64
       cancel-in-progress: false
     steps:
       - name: Checkout workflow repository
@@ -710,6 +711,7 @@ jobs:
           if [[ -n "$COMPATIBILITY_ORIGIN" ]]; then args+=(--compatibility-origin "$COMPATIBILITY_ORIGIN"); fi
           node scripts/desktop-release.mjs "${args[@]}"
       - name: Refresh the stable studio/latest download alias
+        if: needs.source-gate.outputs.channel == 'stable'
         shell: bash
         working-directory: studio
         env:

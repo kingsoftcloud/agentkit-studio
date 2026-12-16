@@ -27,7 +27,7 @@ test('advertised catalog window replaces the default without inflating the outpu
  const providers={}, writes=[];
  const settings={describe:()=>[{ns:'llm-pi-ai',revision:3,value:{providers}}],mutate:async(ns,ops,revision)=>{
    assert.equal(ns,'llm-pi-ai');assert.equal(revision,3);writes.push(ops);for(const op of ops)providers[op.path[1]]=op.value;}};
- const profiles=[{id:'default',modelName:'deepseek-v4.1-flash-1017',provider:'openai-compatible',baseUrl:'http://gateway.example/v1',credentialName:'AGENTKIT_MODEL_API_KEY'}];
+ const profiles=[{id:'default',modelName:'deepseek-v4.1-flash-1214',provider:'openai-compatible',baseUrl:'http://gateway.example/v1',credentialName:'AGENTKIT_MODEL_API_KEY'}];
  // The gateway advertises "1024k" context and "384k" completion budget.
  await syncPortableModelProfiles({settings,profiles,capabilities:profile=>admitModelCapabilities(profile,{context_length:'1024k',max_completion_tokens:'384k'})});
  const models=providers['agentkit-studio-openai-compatible-http-gateway-example-v1'].models;

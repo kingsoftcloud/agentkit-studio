@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStudioEvaluation } from '../src/studio-evaluation.mjs';
@@ -81,6 +81,136 @@ test('the Studio create contract resolves a frozen target before running and res
   } finally { await rm(store, { recursive: true, force: true }); }
 });
 
+test('case snapshots survive a replacement import and preserve the authored turns and measured values', async t => {
+  const storeDir = await makeStore();
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  const release = Promise.withResolvers(), inputs = [];
+  const output = 'x'.repeat(3000);
+  const evaluation = createStudioEvaluation({ storeDir, runner: async ({ input }) => {
+    inputs.push(input);
+    await release.promise;
+    return { output, latencyMs: 0, tokenUsage: { outputTokens: 12 }, toolCalls: [{ name: 'search' }] };
+  } });
+  const original = { id: 'case', turns: [{ input: 'first', expectedOutput: 'first reference' },
+    { input: 'second', expectedOutput: 'last reference' }], metadata: { task: 'demo' },
+    assertions: [{ type: 'runtime.maxLatencyMs', value: 2 }, { type: 'runtime.maxOutputTokens', value: 20 },
+      { type: 'tool.sequence', value: ['search'] }, 'x'] };
+  const source = sample => JSON.stringify({ apiVersion: 'v0', metadata: { name: 'suite' }, cases: [sample] });
+  await evaluation.importEvalset({ content: source(original) });
+  const run = await evaluation.createEvaluation({ evalsetId: 'suite', target: 'build' });
+  try {
+    await evaluation.importEvalset({ content: source({ id: 'case', input: 'replacement', assertions: ['new'] }) });
+  } finally { release.resolve(); }
+  const record = await waitForPublishedRun(evaluation, run.id);
+  const [item] = record.cases;
+  assert.deepEqual(inputs, ['first\nsecond']);
+  assert.equal(item.sample.source, 'run');
+  assert.equal(item.sample.input, inputs[0]);
+  assert.equal(item.sample.expectedOutput, 'last reference');
+  assert.deepEqual(item.sample.raw, original);
+  assert.deepEqual(item.assertions.map(a => a.measured), [0, 12, ['search'], undefined]);
+  assert.equal(item.output, output);
+  assert.equal(item.outputChars, 3000);
+  assert.equal(item.outputTruncated, false);
+  assert.equal((await evaluation.listRuns({ view: 'summary' })).items[0].cases, undefined);
+});
+
+test('legacy details label an unchanged current sample and reject replaced or ambiguous samples', async t => {
+  const storeDir = await makeStore();
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  const evaluation = createStudioEvaluation({ storeDir });
+  const item = { id: 'case', input: 'old', assertions: ['ok'] };
+  const set = await evaluation.importEvalset({ fileName: 'old.json', content: JSON.stringify([item]) });
+  const path = join(storeDir, 'runs', 'legacy.json');
+  const run = { id: 'legacy', evalsetId: set.id, createdAt: set.updatedAt, caseResults: [{ caseId: 'case', output: 'x'.repeat(2048),
+    assertions: [{ type: 'response.contains', value: 'ok', required: true, passed: false }] }] };
+  await writeFile(path, JSON.stringify(run));
+  const detail = await evaluation.getRun('legacy');
+  assert.equal(detail.cases[0].sample.source, 'current-evalset');
+  assert.equal(detail.cases[0].sample.input, 'old');
+  assert.equal(detail.cases[0].outputMayBeTruncated, true);
+  const setPath = join(storeDir, 'evalsets', set.id + '.json');
+  await writeFile(setPath, JSON.stringify({ ...set, updatedAt: new Date(Date.parse(run.createdAt) + 1).toISOString() }));
+  assert.equal((await evaluation.getRun('legacy')).cases[0].sample, undefined);
+  await writeFile(setPath, JSON.stringify({ ...set, cases: [...set.cases, ...set.cases] }));
+  assert.equal((await evaluation.getRun('legacy')).cases[0].sample, undefined);
+  await writeFile(setPath, JSON.stringify({ ...set, cases: [{ ...set.cases[0], assertions: [] }] }));
+  assert.equal((await evaluation.getRun('legacy')).cases[0].sample, undefined);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), run);
+});
+
+test('failed and skipped cases retain samples and available execution evidence', async t => {
+  const storeDir = await makeStore();
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  const ids = { sessionId: 'session', runId: 'turn', traceId: 'trace', turnStartSeq: 0 };
+  const output = 'x'.repeat(32767) + '😀';
+  const evaluation = createStudioEvaluation({ storeDir, runner: async ({ input }) => {
+    if (input === 'error') throw Object.assign(new Error('runtime failed'), { evaluationTrace: { ...ids, internal: true } });
+    return { ...ids, output };
+  } });
+  const runCases = async (samples, config) => {
+    const set = await evaluation.importEvalset({ fileName: 'sample.json', content: JSON.stringify(samples) });
+    const run = await evaluation.createEvaluation({ evalsetId: set.id, target: 'build', config });
+    return (await waitForPublishedRun(evaluation, run.id)).cases;
+  };
+  const [scoring, skipped] = await runCases([{ input: 'scoring' }, { input: 'skipped' }], { failFast: true });
+  assert.equal(scoring.status, 'failed');
+  assert.equal(scoring.traceId, ids.traceId);
+  assert.equal(scoring.turnStartSeq, 0);
+  assert.equal(scoring.output, 'x'.repeat(32767));
+  assert.equal(scoring.outputChars, 32769);
+  assert.equal(scoring.outputTruncated, true);
+  assert.equal(skipped.status, 'skipped');
+  assert.equal(skipped.sample.input, 'skipped');
+  const [failed] = await runCases([{ input: 'error' }], {});
+  assert.equal(failed.runId, ids.runId);
+  assert.equal(failed.traceId, ids.traceId);
+  assert.equal(failed.internal, undefined);
+  assert.equal(failed.output, undefined);
+});
+
+test('full case outputs round-trip by run, Agent and case index without inflating the run record', async t => {
+  const storeDir = await makeStore();
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  const outputs = ['a'.repeat(32767) + '😀\nFIRST_SUFFIX', 'b'.repeat(32768) + '\nSECOND_SUFFIX'];
+  const evaluation = createStudioEvaluation({ storeDir, runner: async ({ input }) => ({ output: outputs[Number(input)] }) });
+  const set = await evaluation.importEvalset({ fileName: 'large.json',
+    content: JSON.stringify(['0', '1'].map(input => ({ id: 'repeated', input, assertions: ['SUFFIX'] }))) });
+  const run = await evaluation.createEvaluation({ evalsetId: set.id, target: 'build', agentId: 'owner' });
+  const done = await waitForPublishedRun(evaluation, run.id);
+  assert.equal(done.status, 'succeeded');
+  assert.ok(done.cases.every(item => item.outputTruncated && item.fullOutputAvailable));
+  assert.equal(done.cases[0].output.length, 32767);
+  assert.ok(!(await readFile(join(storeDir, 'runs', run.id + '.json'), 'utf8')).includes('SECOND_SUFFIX'));
+  assert.ok(!JSON.stringify(await evaluation.listRuns({ view: 'summary' })).includes('FIRST_SUFFIX'));
+  const reader = createStudioEvaluation({ storeDir });
+  for (const [index, output] of outputs.entries()) {
+    assert.deepEqual(await reader.getCaseOutput(run.id, index, 'owner'), { output });
+    assert.deepEqual(await reader.getCaseOutput(run.id, index, 'owner'), { output });
+  }
+  for (const index of [-1, 0.5, '0', 2]) assert.equal(await reader.getCaseOutput(run.id, index, 'owner'), null);
+  assert.equal(await reader.getCaseOutput(run.id, 0, 'elsewhere'), null);
+  assert.equal(await reader.getCaseOutput('../other', 0, 'owner'), null);
+  await writeFile(join(storeDir, 'runs', 'legacy.json'), JSON.stringify({ id: 'legacy', agentId: 'owner', caseResults: [{ output: 'x'.repeat(2048) }] }));
+  assert.equal(await reader.getCaseOutput('legacy', 0, 'owner'), null);
+  await writeFile(join(storeDir, 'outputs', run.id, '1.json'), JSON.stringify('incomplete'));
+  assert.equal(await reader.getCaseOutput(run.id, 1, 'owner'), null);
+});
+
+test('a full-output write failure preserves the score and preview without advertising a readable file', async t => {
+  const storeDir = await makeStore();
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  await writeFile(join(storeDir, 'outputs'), 'prevent directory creation');
+  const evaluation = createStudioEvaluation({ storeDir, runner: async () => ({ output: 'x'.repeat(40000) }) });
+  const set = await evaluation.importEvalset({ fileName: 'io.json', content: JSON.stringify([{ input: 'input', assertions: ['x'] }]) });
+  const run = await evaluation.createEvaluation({ evalsetId: set.id, target: 'build', agentId: 'owner' });
+  const done = await waitForPublishedRun(evaluation, run.id);
+  assert.equal(done.status, 'succeeded');
+  assert.equal(done.cases[0].output.length, 32768);
+  assert.equal(done.cases[0].fullOutputAvailable, false);
+  assert.equal(await evaluation.getCaseOutput(run.id, 0, 'owner'), null);
+});
+
 test('polling a running evaluation never observes a partially written record', async () => {
   const store = await makeStore();
   const releaseRunner = Promise.withResolvers();
@@ -104,4 +234,96 @@ test('polling a running evaluation never observes a partially written record', a
     }));
     assert.equal(missing, 0, 'a published run must remain readable while its status is updated');
   } finally { releaseRunner.resolve(); await rm(store, { recursive: true, force: true }); }
+});
+
+test('a scoped evaluation publishes case progress and a lightweight result for its Build owner', async t => {
+  const store = await makeStore();
+  const release = Promise.withResolvers();
+  const builds = [{ id: 'build-a', agentId: 'agent-a' }, { id: 'build-b', agentId: 'agent-b' }];
+  const evaluation = createStudioEvaluation({ storeDir: store,
+    resolveTarget: async id => builds.find(build => build.id === id), listBuilds: async () => builds,
+    runner: async ({ input }) => {
+      if (input === 'second') await release.promise;
+      return { output: input };
+    },
+  });
+  t.after(async () => { release.resolve(); await rm(store, { recursive: true, force: true }); });
+  const set = await evaluation.importEvalset({ fileName: 'progress.json',
+    content: JSON.stringify(['first', 'second'].map(input => ({ input, assertions: ['first'] }))) });
+  const args = { agentId: 'agent-a', evalsetId: set.id, target: { kind: 'studio_build', locator: 'build-a' } };
+  await assert.rejects(evaluation.createEvaluation({ ...args, agentId: 'agent-b' }), { code: 'EVALUATION_TARGET_MISMATCH' });
+  const run = await evaluation.createEvaluation(args);
+  try {
+    await waitForPublishedRun(evaluation, run.id, { until: record => record?.progress?.current === 1 });
+    const query = { agentId: 'agent-a', view: 'summary' };
+    const [active] = (await evaluation.listRuns(query)).items;
+    assert.deepEqual(active.progress, { current: 1, total: 2 });
+    assert.equal(active.status, 'running');
+    assert.equal(active.cases, undefined);
+    assert.deepEqual((await evaluation.listRuns({ ...query, agentId: 'agent-b' })).items, []);
+  } finally { release.resolve(); }
+  const done = await waitForPublishedRun(evaluation, run.id);
+  assert.equal(done.status, 'partial');
+  assert.equal(done.cases.length, 2);
+  assert.equal(done.summary.passedCases, 1);
+  // Before runs stored their own Agent ID, the local Build was the ownership record.
+  const { agentId, ...legacy } = done;
+  await writeFile(join(store, 'runs', run.id + '.json'), JSON.stringify(legacy));
+  const listLegacy = agentId => evaluation.listRuns({ agentId, view: 'summary' });
+  assert.equal((await listLegacy('agent-a')).items[0].id, run.id);
+  assert.deepEqual((await listLegacy('agent-b')).items, []);
+});
+
+test('run pages scope totals before filtering and return stable lightweight rows from the full Agent history', async t => {
+  const store = await makeStore();
+  t.after(() => rm(store, { recursive: true, force: true }));
+  const builds = [{ id: 'legacy-build', agentId: 'a' }];
+  const evaluation = createStudioEvaluation({ storeDir: store, listBuilds: async () => builds });
+  await evaluation.listRuns(); // Initialize the existing run store.
+  const today = new Date().toISOString();
+  const put = row => writeFile(join(store, 'runs', row.id + '.json'), JSON.stringify({
+    createdAt: today, agentId: 'a', status: 'succeeded', evalsetId: 'set', target: { name: '火烈鸟' },
+    caseResults: [{ output: 'SAMPLE_BODY' }], ...row,
+  }));
+  await Promise.all([
+    put({ id: 'run-a', startedAt: '2010-01-01T00:00:00Z', createdAt: '2009-01-01T00:00:00Z' }),
+    put({ id: 'run-b' }), put({ id: 'run-c' }), put({ id: 'run-d', status: 'RUNNING' }),
+    put({ id: 'old', agentId: null, targetId: 'legacy-build', status: 'failed', evalsetId: 'archived' }),
+    put({ id: 'other', agentId: 'b', status: 'pending' }), put({ id: 'unowned', agentId: null, targetId: 'missing' }),
+  ]);
+  const list = query => evaluation.listRuns({ agentId: 'a', page: '1', pageSize: '2', ...query });
+  const first = await list({});
+  assert.deepEqual(first.items.map(row => row.id), ['run-d', 'run-c']);
+  assert.deepEqual(first.stats, { total: 5, thisWeek: 4, active: 1, failed: 1 });
+  assert.deepEqual(first.statuses, ['failed', 'running', 'succeeded']);
+  assert.equal(first.total, 5);
+  assert.ok(!JSON.stringify(first).includes('SAMPLE_BODY'));
+  const second = await list({ page: 2 });
+  assert.deepEqual(second.items.map(row => row.id), ['run-b', 'old']);
+  assert.equal(second.items[1].agentId, 'a');
+  const last = await list({ page: 300 });
+  assert.deepEqual(last.items.map(row => row.id), ['run-a']);
+  assert.equal(last.page, 3);
+  assert.equal(last.pageSize, 2);
+  const oldest = await list({ order: 'asc', status: 'all', q: '火烈鸟' });
+  assert.deepEqual(oldest.items.map(row => row.id), ['run-a', 'old']);
+  const filtered = await list({ page: 42, q: '已完成', status: 'SuCcEeDeD' });
+  assert.deepEqual(filtered.items.map(row => row.id), ['run-a']);
+  assert.equal(filtered.total, 3);
+  assert.deepEqual(filtered.stats, first.stats);
+  const none = await list({ q: 'not-in-any-result' });
+  assert.deepEqual([none.page, none.total, none.items], [1, 0, []]);
+  assert.deepEqual(none.statuses, first.statuses);
+  assert.deepEqual((await list({ evalsetId: 'archived' })).stats, first.stats);
+  assert.deepEqual((await list({ q: 'rUn-D' })).items.map(row => row.id), ['run-d']);
+  assert.deepEqual(Object.keys(await evaluation.listRuns({ agentId: 'a', view: 'summary' })), ['items']);
+
+  // A new write or changed Build owner must invalidate previous page contents.
+  await put({ id: 'run-d', status: 'failed' });
+  await rm(join(store, 'runs', 'run-b.json'));
+  builds[0].agentId = 'b';
+  const updated = await list({ status: 'failed' });
+  assert.deepEqual(updated.items.map(row => row.id), ['run-d']);
+  assert.deepEqual(updated.stats, { total: 3, thisWeek: 2, active: 0, failed: 1 });
+  await assert.rejects(evaluation.listRuns({ page: '1' }, AbortSignal.abort()), { name: 'AbortError' });
 });

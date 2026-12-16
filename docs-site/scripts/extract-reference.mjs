@@ -7,7 +7,7 @@
  * hand, so a source change that is not reflected here shows up as a dirty
  * working tree:
  *
- *     node scripts/extract-reference.mjs           # rewrite the 22 pages
+ *     node scripts/extract-reference.mjs           # regenerate the reference pages
  *     node scripts/extract-reference.mjs --check   # fail when they are stale
  *
  * Extraction is deliberately mechanical:
@@ -31,6 +31,7 @@
  * redacted at render time, never at extraction time, so the extractor stays a
  * faithful mirror of the source.
  */
+import { dshSlotPage, factoryCount, slotCount } from "./dsh-slot-page.mjs";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -167,14 +168,11 @@ const OPERATION_VERBS = {
   download: ["下载", "Download"],
   run: ["触发运行", "Run"],
   occurrences: ["读取触发记录", "Read occurrences"],
-  "delivery-targets": ["列出投递目标", "List delivery targets"],
   overview: ["读取概览", "Read overview"],
   otlp: ["接收 OTLP", "Ingest OTLP"],
   evalsets: ["读取评测集", "Read eval sets"],
   import: ["导入", "Import"],
   targets: ["列出目标", "List targets"],
-  connection: ["读取连接", "Read connection"],
-  "agent-update": ["更新 Agent 关联", "Update agent link"],
   action: ["执行动作", "Run action"],
   refresh: ["刷新", "Refresh"],
   repairAccess: ["修复访问", "Repair access"],
@@ -289,8 +287,8 @@ const OPERATION_DOMAIN_SUMMARY = {
   ],
   operations: ["长操作的列出与取消。", "Long operation list and cancel."],
   schedules: [
-    "计划任务的增删改查、手动触发与投递目标。",
-    "Schedule CRUD, manual run and delivery targets.",
+    "计划任务的增删改查、手动触发与执行记录。",
+    "Schedule CRUD, manual runs and execution records.",
   ],
   traces: [
     "调用链概览、列表、详情与 OTLP 接收。",
@@ -299,10 +297,6 @@ const OPERATION_DOMAIN_SUMMARY = {
   evaluations: [
     "评测创建、查询、目标、评测集与导入。",
     "Evaluation create, read, targets, eval sets and import.",
-  ],
-  channels: [
-    "渠道连接、更新与动作。",
-    "Channel connection, update and action.",
   ],
   server: ["服务端动作入口。", "Server action entry point."],
   deployments: [
@@ -607,12 +601,10 @@ const ERROR_NAMESPACE_MEANING = {
     "Agent 目录与修订版本解析。",
     "Agent catalog and revision resolution.",
   ],
-  AUTOMATION: ["自动化运行与投递。", "Automation runs and delivery."],
+  AUTOMATION: ["自动化任务执行。", "Automation runs."],
   BOUND: ["资源绑定解析。", "Resource binding resolution."],
   BUILTIN: ["内置 Skill 清单。", "Built-in Skill manifests."],
   BUILD: ["构建与冻结运行时。", "Builds and frozen runtime."],
-  CHANNELS: ["渠道子系统可用性。", "Channel subsystem availability."],
-  CHANNEL: ["渠道连接与轮次。", "Channel connection and turns."],
   CLOUD: [
     "云端执行模式与流式响应。",
     "Cloud execution modes and streaming responses.",
@@ -639,6 +631,7 @@ const ERROR_NAMESPACE_MEANING = {
     "模型目录、端点与凭证。",
     "Model catalog, endpoints and credentials.",
   ],
+  HISTORY: ["原生会话的请求历史。", "Native session request history."],
   NATIVE: [
     "原生引擎、A2A 与 Web 授权。",
     "Native engine, A2A and web authorization.",
@@ -1794,6 +1787,13 @@ function pageIndex(lang) {
       "src/team-template-contract.mjs",
     ],
     [
+      "dsh-slots",
+      T("DSH 官方客户端扩展位", "Official DSH client extension points"),
+      T("按用途、名称和包名查找官方插槽与组件工厂", "Find client slots and component factories by purpose, name or package"),
+      T(`${slotCount} 个插槽 · ${factoryCount} 个组件工厂`, `${slotCount} slots · ${factoryCount} factories`),
+      "dsh-pin.json",
+    ],
+    [
       "plugin-catalog",
       T("插件市场目录 Schema", "Plugin catalog schema"),
       T(
@@ -1941,7 +1941,7 @@ function pageIndex(lang) {
         "```sh",
         "cd docs-site",
         "node scripts/extract-reference.mjs          # " +
-          pick(T("重新生成 22 个页面", "regenerate all 22 pages"), lang),
+          pick(T("重新生成参考页", "regenerate the reference pages"), lang),
         "node scripts/extract-reference.mjs --check  # " +
           pick(
             T(
@@ -3670,11 +3670,6 @@ const TOP_ERRORS = [
     "Register the evaluation target first",
   ],
   [
-    "CHANNEL_URL_INVALID",
-    "渠道地址必须是 HTTPS 绝对地址",
-    "A channel URL must be an absolute HTTPS URL",
-  ],
-  [
     "STUDIO_HOST_INCOMPATIBLE",
     "升级 DSH 基座到 `studio.plugin.json` 要求的版本",
     "Upgrade the DSH base to the version `studio.plugin.json` requires",
@@ -4537,6 +4532,7 @@ const PAGES = [
   ["configuration", pageConfiguration],
   ["environment", pageEnvironment],
   ["templates", pageTemplates],
+  ["dsh-slots", (lang) => dshSlotPage(lang, page)],
   ["plugin-catalog", pagePluginCatalog],
   ["deployment-states", pageDeploymentStates],
   ["errors", pageErrors],

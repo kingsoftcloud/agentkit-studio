@@ -1,5 +1,7 @@
+import { createObservedSessionPage } from './cloud-trace-list.mjs';
 import { agentPublicationStatus, localPublicationStatus, workbenchUpdatedAt } from '../../agent-workbench-status.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
+import { createCloudTraceDetail } from '../components/cloud-trace-detail.mjs';
 import { agentIcon, createAgentTableControls } from '../components/agent-table.mjs';
 import { AGENT_DETAIL_EVENT, consumeAgentDetail, peekAgentDetail } from '../state/agent-detail-intent.mjs';
 import { deploymentLocationLabel, deploymentWatchKey, followDeployments } from '../state/deployment.mjs';
@@ -25,13 +27,16 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
   const { Button } = createFormKit(ui);
   const { Search, Sort, Pager } = createAgentTableControls(ui);
   const AgentWorkbenchPage = createAgentWorkbenchPage({ ui, window, hostRemote, actions });
+  const ObservedSessionPage = createObservedSessionPage({ ui, hostRemote });
+  const CloudTraceDetail = createCloudTraceDetail(ui, hostRemote);
   const CloudSessionPage = createCloudSessionPage({ ui, window, hostRemote, actions });
   const oneClickPublication = Boolean(hostRemote.preparePublication && hostRemote.publishAgent && hostRemote.agentPublications);
 
   function AgentWorkspace({ onNavigate, onOpenCatalog, directory: Directory = AgentsPage, dshModel, onCustomize }) {
     const incoming = peekAgentDetail(window);
     const submittedPublications = useRef(new Map()).current;
-    const [view, setView] = useState(incoming ? 'detail' : 'list');
+    const [{ view, tracePage, observedSession }, setPage] = useState({ view: incoming ? 'detail' : 'list' });
+    const setView = view => setPage({ view });
     const [created, setCreated] = useState(null);
     const [editingAgent, setEditingAgent] = useState(null);
     const [selectedAgent, setSelectedAgent] = useState(incoming || null);
@@ -111,8 +116,9 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         dshModel, onNavigate, onCustomize,
         created, visible: view === 'list', submittedPublications,
         onOpen: open,
-        onEdit: agent => { setSelectedAgent(agent); edit(agentIdOf(agent)); },
+        onEdit: agent => { setSelectedAgent(Directory === AgentsPage ? agent : null); edit(agentIdOf(agent)); },
         onDelete: deleteFromList, onRename: renameDraft,
+        onDeleteExpert: id => deleteAgent(hostRemote.deleteLocalAgent, id),
         onPublish: agent => open(agent, true),
         onSmartCreate: () => dispatch('agentkit-studio:open-authoring'),
         onManualCreate: () => { setCreated(null); setView('create'); },
@@ -137,6 +143,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       }) : null,
       view === 'edit' ? h(AgentEditPage, {
         key: editingAgent, agentId: editingAgent, layout: 'workbench',
+        personalExpert: Directory !== AgentsPage && !selectedAgent,
         onBack: returnToAgent,
         onSaved: savedDraft,
         oneClickPublication,
@@ -153,6 +160,8 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         personal: Directory !== AgentsPage,
         key: agentIdOf(selectedAgent), initialAgent: selectedAgent, visible: view === 'detail', refreshKey: detailRefresh, onBack: list, onEdit: edit, onEditManaged: edit, onNavigate,
         onPublicationStarted: (agentId, operationId) => submittedPublications.set(agentId, operationId),
+        onOpenObservedSession: target => setPage({ view: 'observed-session', observedSession: target }),
+        onOpenTrace: target => setPage({ view: 'cloud-trace', tracePage: target }),
         publishOnOpen, onPublishOnOpenConsumed: () => setPublishOnOpen(false),
         deliveryAfterSave,
         onDeliveryAfterSaveConsumed: consumed => setDeliveryAfterSave(pending => pending === consumed ? null : pending),
@@ -163,7 +172,13 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
           setSelectedAgent(previous => ({ ...previous, deployment: undefined, metadata: { ...previous.metadata, id: localAgentId, local: true } }));
           notifyChanged(localAgentId);
         },
-      })) : null);
+      })) : null,
+      observedSession && h('div', { hidden: view !== 'observed-session' }, h(ObservedSessionPage, {
+        ...observedSession, visible: view === 'observed-session', onBack: () => setView('detail'),
+        onOpenTrace: target => setPage({ view: 'cloud-trace', tracePage: target, observedSession }),
+      })),
+      view === 'cloud-trace' ? h(CloudTraceDetail, { ...tracePage,
+        onBack: () => observedSession ? setPage({ view: 'observed-session', observedSession }) : setView('detail') }) : null);
   }
 
   function AgentsPage({ created, visible = true, submittedPublications, onOpen, onEdit, onDelete, onRename, onPublish, onSmartCreate, onManualCreate, onOpenTemplates, onOpenRuntime, onOpenNativeDsh }) {

@@ -107,7 +107,9 @@ export function createAgentPublication({ ui, hostRemote }) {
         onStarted(operation.id);
       } catch (reason) {
         setError(reason?.message || '发布提交结果待核对，请查看发布记录');
-        if (['DEPLOYMENT_PERMISSION_DENIED', 'DEPLOYMENT_PERMISSION_UNVERIFIED', 'CLOUD_CREDENTIALS_INVALID', 'CLOUD_CREDENTIALS_MISSING', 'CLOUD_SUBACCOUNT_REQUIRED', 'CLOUD_IDENTITY_UNVERIFIED'].includes(reason?.code)) {
+        if (['DEPLOYMENT_PERMISSION_DENIED', 'DEPLOYMENT_PERMISSION_UNVERIFIED',
+          'DEPLOYMENT_IAM_ROLE_MISSING', 'DEPLOYMENT_IAM_ROLE_CHECK_DENIED', 'DEPLOYMENT_IAM_ROLE_UNVERIFIED',
+          'CLOUD_CREDENTIALS_INVALID', 'CLOUD_CREDENTIALS_MISSING', 'CLOUD_SUBACCOUNT_REQUIRED', 'CLOUD_IDENTITY_UNVERIFIED'].includes(reason?.code)) {
           setResult({ target, revision, retry, error: reason.message });
           setAcknowledged(false);
           requestId.current = null;
@@ -152,7 +154,7 @@ export function createAgentPublication({ ui, hostRemote }) {
           Button({ variant: 'primary', disabled: busy || !acknowledged || !preview, onClick: submit }, busy ? '正在提交…' : '确认发布'))));
   }
 
-  function PublicationPanel({ agentId, revision, startedId, onComplete, onView, onViewCloud, runningVersion, onPublish, publishDisabled, versionChanged }) {
+  function PublicationPanel({ agentId, startedId, onComplete, onView, onViewCloud, runningVersion }) {
     const [result, setResult] = useState(null);
     const [logId, setLogId] = useState('');
     const [error, setError] = useState('');
@@ -199,9 +201,7 @@ export function createAgentPublication({ ui, hostRemote }) {
 
     const log = rows.find(item => item.id === logId);
     const cursor = Math.max(0, stages.findIndex(([id]) => id === latest?.stage));
-    const title = latest ? statusText(latest) : startedId ? '正在读取发布进度…' : '将当前草稿发布至云端';
     const successful = latest?.state === 'succeeded';
-    const canPublish = (!latest && !startedId) || latest?.state === 'failed' || (successful && (versionChanged || latest.revision !== revision));
     const versions = [...new Set(rows.map(versionLabel))];
     const filtered = rows.filter(item => item.id.toLowerCase().includes(query.trim().toLowerCase())
       && (statusFilter === 'all' || item.state === statusFilter)
@@ -240,13 +240,11 @@ export function createAgentPublication({ ui, hostRemote }) {
         action: h('div', { className: 'ak-workbench-row' }, cloudRecords,
           latest ? Button({ variant: 'outline', size: 'sm', onClick: () => setLogId(latest.id) }, '查看日志') : null) },
         h('div', { className: 'ak-publication-flow' },
-          h('div', { className: 'ak-publication-header' },
-            h('strong', { role: 'status' }, title),
+          latest || startedId ? h('div', { className: 'ak-publication-header' },
+            h('strong', { role: 'status' }, latest ? statusText(latest) : '正在读取发布进度…'),
             successful && latest.cloudAgentId ? Button({ variant: 'outline', size: 'sm',
               onClick: () => onView({ ...latest, id: latest.deploymentId }) }, '查看云端部署') : null,
-            latest?.state === 'unknown' && latest.deploymentId ? Button({ variant: 'outline', size: 'sm', onClick: reconcile, disabled: reconciling }, '核对部署结果') : null,
-            canPublish
-              ? Button({ variant: successful ? 'outline' : 'primary', size: 'sm', disabled: publishDisabled, onClick: onPublish }, latest?.state === 'failed' ? '重新检查发布' : '发布至云端') : null),
+            latest?.state === 'unknown' && latest.deploymentId ? Button({ variant: 'outline', size: 'sm', onClick: reconcile, disabled: reconciling }, '核对部署结果') : null) : null,
           h('ol', { className: 'ak-publication-steps', 'aria-label': '发布阶段' }, stages.map(([id, name, detail], index) => {
             const step = latest || startedId ? publicationStepState(latest, index) : 'waiting';
             return h('li', { key: id, 'data-stage': id, 'data-progress': step, 'aria-current': (latest || startedId) && index === cursor && !successful ? 'step' : undefined },

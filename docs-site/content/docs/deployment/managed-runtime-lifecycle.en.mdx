@@ -28,8 +28,13 @@ status: new
 Open **Agents**, choose a row, and go to **Cloud Agent → Version management**. If the draft has multiple deployments, select the instance first.
 
 - **Cloud versions** lists platform versions. Open a version to see its specification, build status and release ID. Set one version as the comparison baseline, then compare it with a version on the same or another page.
-- **Cloud release history** lists release events from Studio and the console. Filter the current page by release ID, version, publisher, status or source. Open a release to inspect its build, deployment and release stages.
-- To follow a running instance, open **Cloud runs → Pod logs**, select a Pod, and use the follow control to pause or resume. Historical logs depend on the platform retaining the association between a release and its Pods.
+- **Cloud release history** lists release events from Studio and the console. Filter the current page by release ID, version, publisher, status or source. Open a release to follow the build, resource allocation, service startup, and access stages. The pipeline refreshes while the release is in progress. Select a stage to inspect its steps and timing.
+- When a step fails, inspect its error code and details. **View logs** next to the step searches the release time window for the step code, such as `init_container`. If the search returns no matches, select **View logs** above the pipeline to search the entire window. Results depend on log collection and retention.
+- For live output, open **Cloud runs → Pod logs**, choose a Pod, and pause or resume following it.
+
+![Example in Chinese showing a failed checksum check during container initialization and the step log button](/assets/studio-cloud-release-pipeline.png)
+
+If **Local Agent** has no draft, select **Restore from cloud** and verify the live version before confirming. This leaves the deployment unchanged. When only a cloud definition is available, Studio imports the name, description, and system prompt. Bind models and resources locally before running the draft.
 
 If the environment has not enabled a release-history API, the workbench explains this and offers a retry. Available platform versions remain readable.
 

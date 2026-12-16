@@ -175,7 +175,7 @@ export function createStudioHostRemote(options = {}) {
     evaluations: (query = '') => request(`/api/v1/evaluations${query ? `?${query}` : ''}`),
     evaluation: id => request(`/api/v1/evaluations/${encodeURIComponent(id)}`),
     evaluationRun: id => request(`/api/v1/evaluation-runs/${encodeURIComponent(id)}`),
-    evaluationRuns: (query = '') => request(`/api/v1/evaluation-runs${query ? `?${query}` : ''}`),
+    evaluationRuns: (query = '', signal) => request(`/api/v1/evaluation-runs${query ? `?${query}` : ''}`, { signal }),
     createEvaluation: (payload, idempotencyKey) => request('/api/v1/evaluations', { method: 'POST', headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined, body: JSON.stringify(payload) }),
     importEvaluationFile: body => request('/api/v1/evaluation-files', { method: 'POST', body }),
     tracesOverview: (query = '') => request(`/api/v1/traces/overview${query ? `?${query}` : ''}`),
@@ -205,13 +205,5 @@ export function createStudioHostRemote(options = {}) {
     promoteNativeChild: (payload, signal) => nativeChildOperation('sessions/native-child-promote', payload, signal),
     sendNativeChildInput: (payload, signal) => nativeChildOperation('sessions/native-child-send', payload, signal),
     cancelNativeChild: (payload, signal) => nativeChildOperation('sessions/native-child-cancel', payload, signal),
-    channelConnection: () => request('/api/v1/channels/connection'),
-    updateChannelConnection: payload => request('/api/v1/channels/connection', { method: 'PUT', body: JSON.stringify(payload) }),
-    updateAgentChannelConnection: (id, payload) => request(`/api/v1/channels/agents/${encodeURIComponent(id)}/connection`, { method: 'PUT', body: JSON.stringify(payload) }),
-    // The legacy Studio channel surface is an external channel control-plane
-    // contract. Keep it as a narrow Host call instead of recreating a channel
-    // database in the DSH plugin. Hosts that do not install the connector
-    // return a typed unavailable error and the page stays honest.
-    channelAction: (action, payload = {}) => request(`/agentengine/api/v1/${encodeURIComponent(action)}`, { method: 'POST', body: JSON.stringify(payload) }),
   };
 }

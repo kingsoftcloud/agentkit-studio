@@ -27,7 +27,7 @@
       "id": "p-agents",
       "type": "frontend",
       "label": "智能体",
-      "sublabel": "我的智能体与模板广场",
+      "sublabel": "我的智能体与智能体广场",
       "pos": [
         408,
         40
@@ -41,7 +41,7 @@
       "id": "p-resources",
       "type": "frontend",
       "label": "资源库",
-      "sublabel": "模型、工具与运行资源",
+      "sublabel": "我的资源与发现",
       "pos": [
         776,
         40
@@ -54,7 +54,7 @@
     {
       "id": "p-operations",
       "type": "frontend",
-      "label": "运行中心",
+      "label": "运行工具",
       "sublabel": "构建、部署与观测",
       "pos": [
         960,
@@ -69,7 +69,7 @@
       "id": "control",
       "type": "backend",
       "label": "Studio 控制面",
-      "sublabel": "134 个 operation，按 domain 分派",
+      "sublabel": "按功能分发请求",
       "pos": [
         40,
         200

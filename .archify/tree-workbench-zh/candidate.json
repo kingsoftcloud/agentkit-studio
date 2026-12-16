@@ -3,118 +3,226 @@
   "diagram_type": "tree",
   "meta": {
     "title": "工作台地图",
-    "subtitle": "每个面板下的二级 tab 属于该面板；连线表示归属，不表示调用",
+    "subtitle": "从侧栏的三个 Studio 入口找到常用功能",
     "output": ".archify/tree-workbench-zh/workbench.html",
     "locale": "zh-CN",
-    "quality_profile": "showcase"
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/kingsoftcloud/agentkit-studio",
+      "revision": "72af3c1e13fb675f297b1f08f205c97c2923d00b",
+      "provider": "github"
+    }
   },
   "nodes": [
     {
       "id": "ui",
-      "label": "浏览器 UI",
-      "sublabel": "一个外壳，四个面板"
+      "label": "Studio 侧栏",
+      "sublabel": "三个主要入口",
+      "sources": [
+        {"path": "src/client/theme.mjs", "line": 24, "end_line": 30},
+        {"path": "src/client/dsh/mount.mjs", "line": 265, "end_line": 278}
+      ]
     },
     {
       "id": "overview",
       "parent": "ui",
       "label": "总览",
-      "sublabel": "工作区状态"
+      "sublabel": "工作区与最近活动",
+      "sources": [
+        {"path": "src/client/theme.mjs", "line": 24, "end_line": 30},
+        {"path": "src/client/pages/overview.mjs", "line": 168, "end_line": 180},
+        {"path": "src/client/pages/overview.mjs", "line": 190, "end_line": 210}
+      ]
     },
     {
       "id": "agents",
       "parent": "ui",
       "label": "智能体",
-      "sublabel": "我的智能体与模板广场"
+      "sublabel": "管理与浏览",
+      "sources": [
+        {"path": "src/client/theme.mjs", "line": 24, "end_line": 30},
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 6, "end_line": 7},
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 59, "end_line": 67}
+      ]
     },
     {
       "id": "resources",
       "parent": "ui",
       "label": "资源库",
-      "sublabel": "模型、工具与运行资源"
+      "sublabel": "管理与发现",
+      "sources": [
+        {"path": "src/client/components/shell.mjs", "line": 64, "end_line": 66},
+        {"path": "src/client/components/shell.mjs", "line": 44, "end_line": 52}
+      ]
     },
     {
       "id": "operations",
-      "parent": "ui",
-      "label": "运行中心",
-      "sublabel": "构建、部署与观测"
-    },
-    {
-      "id": "o-status",
       "parent": "overview",
-      "label": "工作区状态",
-      "sublabel": "启动检查"
+      "label": "运行工具",
+      "sublabel": "在工作区状态中",
+      "sources": [
+        {"path": "src/client/pages/overview.mjs", "line": 168, "end_line": 180},
+        {"path": "src/client/pages/operations.mjs", "line": 25, "end_line": 27}
+      ]
     },
     {
-      "id": "o-recent",
+      "id": "o-schedules",
       "parent": "overview",
-      "label": "最近会话",
-      "sublabel": "继续上次的工作"
+      "label": "管理本地计划",
+      "sublabel": "已有计划",
+      "sources": [
+        {"path": "src/client/theme.mjs", "line": 24, "end_line": 30},
+        {"path": "src/client/pages/overview.mjs", "line": 224, "end_line": 235},
+        {"path": "src/client/components/shell.mjs", "line": 44, "end_line": 52}
+      ]
     },
     {
-      "id": "a-local",
+      "id": "a-mine",
       "parent": "agents",
-      "label": "本地",
-      "sublabel": "本机 Agent"
+      "label": "我的智能体",
+      "sublabel": "本地与云端",
+      "sources": [
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 6, "end_line": 7},
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 43, "end_line": 52},
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 59, "end_line": 67}
+      ]
     },
     {
-      "id": "a-cloud",
+      "id": "a-square",
       "parent": "agents",
-      "label": "云端",
-      "sublabel": "已部署 Agent"
+      "label": "智能体广场",
+      "sublabel": "浏览专家与团队",
+      "sources": [
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 6, "end_line": 7},
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 39, "end_line": 52},
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 59, "end_line": 67}
+      ]
     },
     {
-      "id": "a-target",
-      "parent": "agents",
-      "label": "运行目标",
-      "sublabel": "部署到哪里"
+      "id": "a-personal",
+      "parent": "a-square",
+      "label": "我的",
+      "sublabel": "我的专家和专家团",
+      "sources": [
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 6, "end_line": 7},
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 59, "end_line": 67}
+      ]
+    },
+    {
+      "id": "r-mine",
+      "parent": "resources",
+      "label": "我的资源",
+      "sublabel": "五类资源",
+      "sources": [
+        {"path": "src/client/components/shell.mjs", "line": 64, "end_line": 66},
+        {"path": "src/client/pages/resources.mjs", "line": 7, "end_line": 13}
+      ]
+    },
+    {
+      "id": "r-discover",
+      "parent": "resources",
+      "label": "发现",
+      "sublabel": "浏览模板",
+      "sources": [
+        {"path": "src/client/components/shell.mjs", "line": 64, "end_line": 66},
+        {"path": "src/client/pages/template-resource-library.mjs", "line": 7, "end_line": 9},
+        {"path": "src/client/pages/template-resource-library.mjs", "line": 155, "end_line": 158}
+      ]
     },
     {
       "id": "r-model",
-      "parent": "resources",
-      "label": "模型 / MCP / Skill",
-      "sublabel": "资源广场"
+      "parent": "r-mine",
+      "label": "模型",
+      "sublabel": "配置与凭证",
+      "sources": [
+        {"path": "src/client/pages/resources.mjs", "line": 7, "end_line": 13},
+        {"path": "src/client/pages/resources.mjs", "line": 316, "end_line": 324}
+      ]
+    },
+    {
+      "id": "r-mcp",
+      "parent": "r-mine",
+      "label": "MCP",
+      "sublabel": "本地与云端连接",
+      "sources": [
+        {"path": "src/client/pages/resources.mjs", "line": 7, "end_line": 13},
+        {"path": "src/client/pages/resources.mjs", "line": 358, "end_line": 366}
+      ]
+    },
+    {
+      "id": "r-skill",
+      "parent": "r-mine",
+      "label": "Skill",
+      "sublabel": "本地与技能空间",
+      "sources": [
+        {"path": "src/client/pages/resources.mjs", "line": 7, "end_line": 13},
+        {"path": "src/client/pages/resources.mjs", "line": 358, "end_line": 366}
+      ]
     },
     {
       "id": "r-knowledge",
-      "parent": "resources",
-      "label": "知识库 / 记忆库",
-      "sublabel": "平台资源"
+      "parent": "r-mine",
+      "label": "知识库",
+      "sublabel": "KCBase",
+      "sources": [
+        {"path": "src/client/pages/resources.mjs", "line": 7, "end_line": 13},
+        {"path": "src/client/components/cloud-resource-dialog.mjs", "line": 4, "end_line": 12},
+        {"path": "src/client/pages/resources.mjs", "line": 358, "end_line": 366}
+      ]
     },
     {
-      "id": "r-runtime",
-      "parent": "resources",
-      "label": "运行资源",
-      "sublabel": "沙箱与工作区"
+      "id": "r-memory",
+      "parent": "r-mine",
+      "label": "记忆库",
+      "sublabel": "KCMem / KSMem",
+      "sources": [
+        {"path": "src/client/pages/resources.mjs", "line": 7, "end_line": 13},
+        {"path": "src/client/components/cloud-resource-dialog.mjs", "line": 4, "end_line": 12},
+        {"path": "src/client/pages/resources.mjs", "line": 358, "end_line": 366}
+      ]
     },
     {
       "id": "p-build",
       "parent": "operations",
       "label": "构建与部署",
-      "sublabel": "19 状态机"
-    },
-    {
-      "id": "p-auto",
-      "parent": "operations",
-      "label": "自动化",
-      "sublabel": "定时与事件触发"
+      "sublabel": "产物与部署记录",
+      "sources": [
+        {"path": "src/client/pages/operations.mjs", "line": 25, "end_line": 27}
+      ]
     },
     {
       "id": "p-eval",
       "parent": "operations",
       "label": "评测",
-      "sublabel": "EvalSet 与回归"
+      "sublabel": "任务与结果",
+      "sources": [
+        {"path": "src/client/pages/operations.mjs", "line": 25, "end_line": 27}
+      ]
     },
     {
       "id": "p-observe",
       "parent": "operations",
       "label": "观测",
-      "sublabel": "OTLP 链路"
+      "sublabel": "运行链路",
+      "sources": [
+        {"path": "src/client/pages/operations.mjs", "line": 25, "end_line": 27}
+      ]
     },
     {
       "id": "p-channel",
       "parent": "operations",
-      "label": "渠道",
-      "sublabel": "外部消息入口"
+      "label": "Channels",
+      "sublabel": "消息渠道",
+      "sources": [
+        {"path": "src/client/pages/operations.mjs", "line": 25, "end_line": 27}
+      ]
     }
-  ]
+  ],
+  "layout": {
+    "direction": "down",
+    "nodeW": 112,
+    "nodeMaxW": 136,
+    "gapX": 16,
+    "gapY": 36
+  }
 }

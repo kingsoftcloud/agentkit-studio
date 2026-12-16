@@ -66,7 +66,7 @@ test('Operations receives initial focus and switches back from another tab for l
   const render = () => { cursor = 0; return OperationsWorkspace({}); };
   let tree = render();
   assert.equal(tree.children[1].props.focus.agentId, 'a');
-  assert.deepEqual(tree.children[0].props.items.map(item => item.id), ['delivery', 'evaluation', 'observability', 'channels']);
+  assert.deepEqual(tree.children[0].props.items.map(item => item.id), ['delivery', 'evaluation', 'observability']);
   tree.children[0].props.onChange('evaluation');
   assert.equal(OperationalPage(render().children[1].props).type, 'evaluation');
   listeners.get(OPERATIONS_FOCUS_KEY)({ detail: { tab: 'delivery', agentId: 'b', section: 'deploy' } });

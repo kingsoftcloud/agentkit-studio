@@ -54,7 +54,7 @@ const hostEntry = await readFile(new URL('../src/host/bootstrap.mjs', import.met
 test('first Studio overview checks the redacted Host credential status and offers one guided action', () => {
   assert.match(overview, /modelCredentialStatus\(signal\)/);
   assert.match(overview, /!credential\.configured/);
-  assert.match(overview, /先配置一个模型凭证/);
+  assert.match(overview, /配置模型/);
   assert.match(overview, /agentkit-studio:open-settings/);
   assert.doesNotMatch(overview, /localStorage\.setItem\([^\n]*apiKey/i);
 });

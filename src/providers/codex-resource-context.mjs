@@ -48,6 +48,7 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
       userId: userId || 'studio-anonymous',
       agentId,
       agent,
+      formatMcpToolName: runtime === 'ksxc' ? name => `studio_mcp_${name}` : undefined,
     });
     // A managed Agent declares its platform resources in the runtime manifest,
     // so a declared memory library must always produce either a recall check or
@@ -80,7 +81,7 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
       ...nativeTools,
       ...prepared.tools.filter(tool => (!presentation.length || tool.name !== 'present')
         && !(tool._source === 'dsh' && nativeByName.has(tool.name)))
-        .map(tool => runtime === 'ksxc' ? { ...tool, name: `studio_${tool._source}_${tool.name}`, boundName: tool.name } : tool),
+        .map(tool => runtime === 'ksxc' ? { ...tool, name: `studio_${tool._source}_${tool.name}`, boundName: tool.boundName || tool.name } : tool),
       ...presentation,
     ]);
     const systemPrompt = [

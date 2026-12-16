@@ -53,6 +53,33 @@ test('invalid identifiers and scopes cannot invoke a destructive operation', asy
   ]) await assert.rejects(deleteStudioMcp(payload, services));
 });
 
+test('generic Agent updates honor the same deployment check and pin the approved cloud account', async () => {
+  let allowed = false, writes = 0;
+  const config = { values: { cloudRegion: 'pre-online' } };
+  const payload = { action: 'UpdateAgent', payload: { AgentId: 'ar-test', Name: 'test' } };
+  const route = createServerActionRoutes({
+    configurationPromise: Promise.resolve({ resolve: async () => config }),
+    deploymentClientPromise: Promise.resolve({ async checkDeploymentPermission(op, id, { configuration }) {
+      assert.equal(op, 'update');
+      assert.equal(id, 'ar-test');
+      assert.equal(configuration, config);
+      if (!allowed) throw Object.assign(Error('role required'), { code: 'DEPLOYMENT_IAM_ROLE_MISSING' });
+    } }),
+    serverClientPromise: Promise.resolve({ async action(action, body, request, fixed) {
+      writes++;
+      assert.equal(fixed, config);
+      assert.equal(action, payload.action);
+      assert.equal(body, payload.payload);
+      return { data: { AgentId: body.AgentId }, requestId: 'updated' };
+    } }),
+  });
+  await assert.rejects(route('server/action', payload), { code: 'DEPLOYMENT_IAM_ROLE_MISSING' });
+  assert.equal(writes, 0);
+  allowed = true;
+  assert.equal((await route('server/action', payload)).requestId, 'updated');
+  assert.equal(writes, 1);
+});
+
 test('renderer routes keep raw MCP details and unconfirmed cloud deletion out of the generic bridge', async () => {
   const deps = { serverClientPromise: Promise.resolve({ action: () => assert.fail('called cloud service') }) };
   for (const action of ['GetMCP', 'DeleteMCP']) {

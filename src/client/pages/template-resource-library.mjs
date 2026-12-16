@@ -1,7 +1,7 @@
 import { requestAgentDetail } from '../state/agent-detail-intent.mjs';
 import { createHeaderAction } from '../components/header-action.mjs';
 import { templateSymbol } from '../components/template-symbols.mjs';
-import { createLibraryAction, actionLabel, labels } from '../components/library-action.mjs';
+import { createLibraryAction, actionLabel, labels, requiresAgentPreset } from '../components/library-action.mjs';
 import { createLibraryDetail, glyph } from '../components/library-detail.mjs';
 import libraryStyles from '../styles/library.css.mjs';
 
@@ -35,7 +35,7 @@ export function createTemplateResourcePages(context) {
           h('strong', { title: item.name }, item.name),
           h('span', null, item.description),
           h('span', { className: 'ak-tile-meta' }, caption(item)))),
-      h('button', { type: 'button', className: 'ak-tile-add', 'aria-label': label, title: label,
+      !(ui.agentPresetsUnavailable && requiresAgentPreset(item)) && h('button', { type: 'button', className: 'ak-tile-add', 'aria-label': label, title: label,
         disabled: !!action.progress, 'aria-busy': busy, onClick: () => action.use(item) },
         busy ? h('span', { className: 'ak-spin' }) : glyph(h, available ? item.starter || item.instantiated ? 'chat' : 'check' : 'add', 17)));
   }

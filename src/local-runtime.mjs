@@ -1,6 +1,7 @@
 /** Studio DSH single-model bridge and Host-owned resource materialization.
  * DSH owns dsh-native loops; Harness execution belongs to the npm Native kernel. */
 import { readSse } from './sse.mjs';
+import { createLocalOutputCapture, localInputPayload } from './local-trace-text.mjs';
 import { randomUUID } from 'node:crypto';
 import { runErrorCode, startDesktopRun } from './telemetry/host-run.mjs';
 import { modelFailureDetails } from './model-failure.mjs';
@@ -91,8 +92,13 @@ async function collectTools(resourceAdapter, bindings) {
   const tools = [];
   const seenNames = new Set();
   const warnings = [];
+  const mcpSummary = [];
   for (const binding of mcpBindings) {
     const id = typeof binding === 'string' ? binding : binding?.resourceId || binding?.id || '';
+    const authMode = typeof binding === 'object' && binding?.authMode === 'oauth' ? 'oauth' : 'api_key';
+    const displayLabel = typeof binding === 'object'
+      ? String(binding?.description || binding?.name || id).trim()
+      : String(id).trim();
     let listed;
     try {
       listed = await resourceAdapter.listMcpTools(binding);
@@ -102,16 +108,21 @@ async function collectTools(resourceAdapter, bindings) {
       // unreachable (for example, a private endpoint or invalid TLS chain),
       // while still telling the model why the bound resource was skipped.
       warnings.push(`MCP ${id} 当前不可用：${String(error?.message || error).slice(0, 240)}`);
+      mcpSummary.push({ id, label: displayLabel || id, authMode, toolNames: [], unavailable: true });
       continue;
     }
+    const exposedNames = [];
     for (const tool of listed || []) {
       const rawName = String(tool?.name || '').trim();
       if (!rawName) continue;
       const exposedName = disambiguateMcpToolName(rawName, id, seenNames);
       seenNames.add(exposedName);
+      exposedNames.push(exposedName);
       const baseDescription = String(tool.description || '');
-      const description = exposedName !== rawName
-        ? (baseDescription ? `${baseDescription} [MCP: ${id}]` : `MCP tool ${rawName} [MCP: ${id}]`)
+      const hasMcpTag = baseDescription.includes('[MCP:');
+      const tag = id ? `[MCP: ${displayLabel && displayLabel !== id ? `${displayLabel} / ${id}` : id}]` : '';
+      const description = tag && !hasMcpTag
+        ? (baseDescription ? `${baseDescription} ${tag}` : `MCP tool ${rawName} ${tag}`)
         : baseDescription;
       tools.push({
         ...tool,
@@ -122,8 +133,9 @@ async function collectTools(resourceAdapter, bindings) {
         _resourceId: binding,
       });
     }
+    mcpSummary.push({ id, label: displayLabel || id, authMode, toolNames: exposedNames, unavailable: false });
   }
-  return { tools, warnings };
+  return { tools, warnings, mcpSummary };
 }
 
 function boundToolIds(bindings) {
@@ -216,7 +228,7 @@ async function collectDshTools(toolAdapter, bindings, agent) {
 }
 
 async function collectBoundTools(resourceAdapter, toolAdapter, bindings, agent) {
-  const mcp = resourceAdapter ? await collectTools(resourceAdapter, bindings) : { tools: [], warnings: [] };
+  const mcp = resourceAdapter ? await collectTools(resourceAdapter, bindings) : { tools: [], warnings: [], mcpSummary: [] };
   const dsh = await collectDshTools(toolAdapter, bindings, agent);
   const tools = [...mcp.tools, ...dsh];
   const seen = new Set();
@@ -224,7 +236,7 @@ async function collectBoundTools(resourceAdapter, toolAdapter, bindings, agent) 
     if (seen.has(tool.name)) throw new LocalRuntimeError('BOUND_TOOL_NAME_COLLISION', '多个绑定资源暴露了同名工具', { name: tool.name });
     seen.add(tool.name);
   }
-  return { tools, warnings: mcp.warnings };
+  return { tools, warnings: mcp.warnings, mcpSummary: mcp.mcpSummary || [] };
 }
 
 /**
@@ -233,7 +245,7 @@ async function collectBoundTools(resourceAdapter, toolAdapter, bindings, agent) 
  * MCP/Skill/knowledge/memory resource has identical semantics in both local
  * runtimes.
  */
-export async function prepareLocalResourceContext({ record, input, resourceAdapter, toolAdapter, userId, agent, onResource, agentId = '', resourceMode = 'full' } = {}) {
+export async function prepareLocalResourceContext({ record, input, resourceAdapter, toolAdapter, userId, agent, onResource, agentId = '', resourceMode = 'full', formatMcpToolName } = {}) {
   const promptOnly = resourceMode === 'prompt-only';
   const contextOnly = resourceMode === 'context-only';
   const toolsOnly = resourceMode === 'tools-only';
@@ -293,8 +305,22 @@ export async function prepareLocalResourceContext({ record, input, resourceAdapt
     memoryHitCount = Array.isArray(hits) ? hits.length : 0;
   }
   const collected = contextOnly || toolsOnly || promptOnly
-    ? { tools: [], warnings: [] }
+    ? { tools: [], warnings: [], mcpSummary: [] }
     : await collectBoundTools(resourceAdapter, toolAdapter, bindings, agent);
+  if (!toolsOnly && collected.mcpSummary?.length) {
+    const formatTool = typeof formatMcpToolName === 'function' ? formatMcpToolName : name => name;
+    const lines = collected.mcpSummary.map(item => {
+      const authLabel = item.authMode === 'oauth' ? 'OAuth' : 'API Key';
+      const title = item.label && item.label !== item.id ? `${item.label} (${item.id})` : item.id;
+      const toolText = item.unavailable
+        ? '当前不可用（见下方告警）'
+        : item.toolNames.length
+          ? `已暴露工具: ${item.toolNames.map(formatTool).join(', ')}`
+          : '已连接，当前未暴露工具';
+      return `- ${title} [${authLabel}]: ${toolText}`;
+    });
+    resourceContext += `\n\nBound MCP servers (${collected.mcpSummary.length} total; all tools below come from these MCP bindings, including API Key MCP tools without an mcp_ prefix):\n${lines.join('\n')}`;
+  }
   if (!toolsOnly && collected.warnings.length) resourceContext += `\n\nBound resource warnings:\n${collected.warnings.join('\n')}`;
   return { bindings, resourceContext, tools: collected.tools, warnings: collected.warnings, memory, memoryHitCount,
     memoryWrite: !toolsOnly && memoryWriteEnabled(record, memory, input) };
@@ -316,7 +342,7 @@ function createGatewayModel({ profile, reasoningEffort, fetchImpl = fetch, signa
       const requestSignal = deadline.signal;
       try {
       const upstreamWire = providerWireApi(profile);
-      const requestModel = async wire => {
+      const requestModel = async (wire, requestMessages = messages) => {
         try {
           const configuredHeaders = requestHeaders(profile.headers);
           const anthropic = upstreamWire === 'anthropic-messages';
@@ -324,8 +350,8 @@ function createGatewayModel({ profile, reasoningEffort, fetchImpl = fetch, signa
           if (!anthropic && profile.apiKey && !Object.keys(configuredHeaders).some(name => name.toLowerCase() === 'authorization')) headers.Authorization = `Bearer ${profile.apiKey}`;
           const parameters = profile.parameters && typeof profile.parameters === 'object' && !Array.isArray(profile.parameters) ? profile.parameters : {};
           const body = anthropic
-            ? chatToAnthropicRequest({ model: profile.modelName || profile.id, messages, tools, ...(tools.length ? { tool_choice: 'auto' } : {}), stream: true, ...parameters }, { parameters, reasoningWire: wire, maxOutputTokens: profile.maxOutputTokens })
-            : { model: profile.modelName || profile.id, messages, stream: true, stream_options: { include_usage: true }, ...(tools.length ? { tools, tool_choice: 'auto' } : {}), ...parameters, ...(profile.maxOutputTokens ? { max_tokens: profile.maxOutputTokens } : {}), ...(wire ? { reasoning_effort: wire } : {}) };
+            ? chatToAnthropicRequest({ model: profile.modelName || profile.id, messages: requestMessages, tools, ...(tools.length ? { tool_choice: 'auto' } : {}), stream: true, ...parameters }, { parameters, reasoningWire: wire, maxOutputTokens: profile.maxOutputTokens })
+            : { model: profile.modelName || profile.id, messages: requestMessages, stream: true, stream_options: { include_usage: true }, ...(tools.length ? { tools, tool_choice: 'auto' } : {}), ...parameters, ...(profile.maxOutputTokens ? { max_tokens: profile.maxOutputTokens } : {}), ...(wire ? { reasoning_effort: wire } : {}) };
           const endpoint = anthropic ? harnessModelEndpoint(profile.baseUrl, 'anthropic-messages') : profile.baseUrl;
           return await fetchImpl(`${endpoint}/${anthropic ? 'messages' : 'chat/completions'}`, {
             method: 'POST',
@@ -355,6 +381,26 @@ function createGatewayModel({ profile, reasoningEffort, fetchImpl = fetch, signa
         } else {
           // Preserve the original error detail for modelFailureDetails below.
           response = new Response(detail, { status: response.status, headers: response.headers });
+        }
+      }
+      // Thinking-mode gateways (e.g. DeepSeek) require `reasoning_content` on
+      // assistant tool-call turns even when step 1 produced empty reasoning.
+      if (response.status === 400 && upstreamWire !== 'anthropic-messages') {
+        const missingReasoning = messages.some(
+          item => item?.role === 'assistant' && Array.isArray(item.tool_calls) && item.tool_calls.length > 0 && typeof item.reasoning_content !== 'string',
+        );
+        if (missingReasoning) {
+          const detail = (await response.text().catch(() => '')).slice(0, 4096);
+          if (/reasoning_content/i.test(detail)) {
+            const backfilled = messages.map(item => (
+              item?.role === 'assistant' && Array.isArray(item.tool_calls) && item.tool_calls.length > 0 && typeof item.reasoning_content !== 'string'
+                ? { ...item, reasoning_content: '' }
+                : item
+            ));
+            response = await requestModel(reasoningWire, backfilled);
+          } else {
+            response = new Response(detail, { status: response.status, headers: response.headers });
+          }
         }
       }
       if (!response.ok) {
@@ -421,7 +467,7 @@ function envelope(runId, sessionId, item) {
 
 export function createLocalConversationHandler({ agentStore, buildStore, modelService, resourceAdapter, observability, fetchImpl = fetch, modelIdleTimeoutMs = 180000, onReasoningFallback = logReasoningFallback } = {}) {
 
-  return async function handle(request, response, { signal, toolAdapter, agent, runtimeRecord, studioTurn } = {}) {
+  return async function handle(request, response, { signal, toolAdapter, agent, runtimeRecord, studioTurn, captureUserInput = true } = {}) {
     const traceStore = studioTurn || observability;
     let body = '';
     for await (const chunk of request) body += chunk;
@@ -500,13 +546,16 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
     const runId = `run_local_${randomUUID()}`;
     const reportRun = studioTurn?.reportsLocalRun ? undefined : startDesktopRun('studio-local', runId);
     const traceEvents = [];
+    const outputCapture = createLocalOutputCapture();
     let seq = 0;
     const noteTrace = (eventType, payload = {}) => traceEvents.push({ event_type: eventType, at: new Date().toISOString(), run_id: runId, payload });
     const send = item => {
       seq += 1;
       response.write(envelope(runId, agentId, { itemId: `${runId}-${seq}`, kind: item.kind, lifecycle: item.lifecycle, payload: item.payload, seq }));
       const text = String(item.payload?.text || '');
-      if ((item.kind === 'assistant_text' || item.kind === 'assistant_reasoning') && text) noteTrace(`turn.${item.kind === 'assistant_text' ? 'text' : 'reasoning'}`, { chars: text.length });
+      if (item.kind === 'assistant_text' && text) {
+        noteTrace('turn.text', item.lifecycle === 'completed' ? outputCapture.settle(text) : outputCapture.append(text));
+      } else if (item.kind === 'assistant_reasoning' && text) noteTrace('turn.reasoning', { chars: text.length, operation: item.lifecycle === 'completed' ? 'snapshot' : 'append' });
       else if (item.kind === 'tool_call') noteTrace('tool.started', { name: String(item.payload?.name || 'bound tool') });
       else if (item.kind === 'tool_result') noteTrace('tool.completed', { name: String(item.payload?.name || 'bound tool') });
     };
@@ -542,6 +591,7 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
       .map(item => ({
         role: item.role,
         content: typeof item.content === 'string' ? (nativeTools ? item.content : item.content.slice(0, 16000)) : Array.isArray(item.content) ? item.content : null,
+        ...(item.role === 'assistant' && typeof item.reasoning_content === 'string' ? { reasoning_content: item.reasoning_content } : {}),
         ...(Array.isArray(item.tool_calls) ? { tool_calls: item.tool_calls } : {}),
         ...(item.tool_call_id ? { tool_call_id: String(item.tool_call_id) } : {}),
       })) : [];
@@ -559,7 +609,7 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
       Connection: 'keep-alive',
     });
     send({ kind: 'user_message', lifecycle: 'completed', payload: { text: input } });
-    noteTrace('turn.input', { chars: input.length });
+    if (captureUserInput) noteTrace('turn.input', localInputPayload(input));
     send({ kind: 'assistant_text', lifecycle: 'running', payload: { text: '' } });
 
     let usage;
@@ -579,6 +629,12 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
       }
       if (calls.length) {
         if (!nativeTools) throw new LocalRuntimeError('LOCAL_HARNESS_RETIRED', 'Use a Native Harness session for tool execution.');
+        // This step hands control back to DSH. Retain its visible output under
+        // the enclosing turn without writing a separate completed run.
+        if (studioTurn?.syncTrace) {
+          if (text) noteTrace('turn.text', outputCapture.settle(text));
+          await studioTurn.syncTrace({ events: traceEvents }).catch(error => console.warn('[local-runtime] trace sync failed:', error?.message || error));
+        }
         for (const call of calls) send({ kind: 'tool_call', lifecycle: 'completed', payload: {
           callId: call.id, name: call.name, arguments: call.arguments, protocol: 'dsh',
         } });

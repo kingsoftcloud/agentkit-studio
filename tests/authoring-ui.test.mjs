@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createNativeAuthoring } from '../src/client/state/native-authoring.mjs';
-import { createNativeAuthoringButton } from '../src/client/dsh/native-authoring.mjs';
 import { createAgentSelector } from '../src/client/dsh/agent-selector.mjs';
 
 function harness() {
@@ -64,15 +63,29 @@ test('a busy native composer rejects opening before changing the Agent binding',
   assert.deepEqual(ui.bindings, []);
 });
 
-test('the native hero authoring entry also requests a fresh session', () => {
-  const events = [];
-  const h = (type, props) => ({ type, props });
-  const authoring = createNativeAuthoring({ events: { dispatchEvent: event => events.push(event.type) }, createEvent: type => ({ type }), writeConversationAgent() {} });
-  const Button = createNativeAuthoringButton({ React: { createElement: h }, authoring, MenuItemButton: 'menuitem' });
-  const button = Button({ inputActions: {}, onClose: () => events.push('close') });
-  assert.equal(button.type, 'menuitem');
-  button.props.onSelect();
-  assert.deepEqual(events, ['close', 'agentkit-studio:open-authoring']);
+test('the Agent picker keeps creation separate from search results and only offers clearing a binding when bound', () => {
+  const { request, events } = harness();
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useEffect() {},
+  };
+  const render = selected => {
+    const Picker = createAgentSelector({ ui: { React, Menu: 'menu' }, authoring: { request }, readConversationAgent: () => selected });
+    const picker = Picker({ sessionId: 'new', inputActions: {}, useSessions: select => select({ byId: { new: { blank: true } } }) });
+    const elements = picker.type(picker.props).children.filter(Boolean);
+    return {
+      menu: elements.find(element => element.type === 'menu'),
+      clear: elements.find(element => element.props['aria-label'] === '取消绑定智能体'),
+    };
+  };
+  const { menu, clear } = render(null);
+  assert.equal(clear, undefined);
+  assert.deepEqual(menu.props.items, []);
+  assert.deepEqual(menu.props.footer.map(item => item.label), ['创建 Agent']);
+  menu.props.onSelect(menu.props.footer[0].id);
+  assert.deepEqual(events, ['agentkit-studio:open-authoring']);
+  assert.ok(render('ar-local-0123456789abcdef').clear);
 });
 
 test('only a blank session mounts the welcome picker and its authoring entry', () => {

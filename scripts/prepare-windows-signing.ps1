@@ -1,7 +1,7 @@
 param(
   [Parameter(Mandatory=$true)][string]$DshRoot,
   [Parameter(Mandatory=$true)][string]$UpdateOrigin,
-  [ValidateSet('latest','nightly','preview','stable','develop')][string]$Channel = 'nightly',
+  [ValidateSet('stable','develop')][string]$Channel = 'stable',
   [string]$AppId = '',
   [string]$UpdateEnvironment = ''
 )

@@ -358,7 +358,7 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
       }
       await rm(pathFor(agentId), { force: true });
       await rm(dirname(revisionPath(agentId,1)),{recursive:true,force:true});
-      return { agentId, deleted: true };
+      return { agentId, deleted: true, revision: record?.metadata.revision };
     });
   }
 

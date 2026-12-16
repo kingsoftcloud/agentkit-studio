@@ -17,10 +17,10 @@ test('paged request lookup returns the exact older turn, never the latest answer
   };
   const result = await readNativeRequestEvents(controller, 'session', 'request-1', new AbortController().signal);
   assert.equal(result[2].data.message.content[0].text, 'first');
-  await assert.rejects(readNativeRequestEvents(controller, 'session', 'absent', new AbortController().signal), { code: 'CHANNEL_REQUEST_NOT_FOUND' });
+  await assert.rejects(readNativeRequestEvents(controller, 'session', 'absent', new AbortController().signal), { code: 'HISTORY_REQUEST_NOT_FOUND' });
 });
 
-test('native channel continuation keeps the existing preset/model and deduplicates through DSH requestId', async () => {
+test('native continuation keeps the existing preset/model and deduplicates through DSH requestId', async () => {
   let exists = false, admits = 0, creates = 0, modelChanges = 0, prompts = 0, flushes = 0;
   const session = { id: 'session' };
   const events = [];
@@ -96,7 +96,7 @@ test('an absent request keeps the missing-request code when the session ended cl
   const services = { sessionController: controller, sessions: { flush: async () => true }, agents: { withoutInitiator: work => work() }, permissionPresets: { set() {} }, approval: { setPolicy() {} } };
   const run = createNativeAutomationRunner({ reuseSession: true, getService: name => services[name], admit: async () => ({ presetId: 'frozen-r1' }) });
   await assert.rejects(run({ agentId: 'agent', sessionId: 'session', occurrenceId: 'missing', input: 'hello' }),
-    { code: 'CHANNEL_REQUEST_NOT_FOUND' });
+    { code: 'HISTORY_REQUEST_NOT_FOUND' });
 });
 
 for (const pageSize of [3, 200]) test(`OAuth replay keeps original request identity across ${pageSize}-event history pages`, async () => {

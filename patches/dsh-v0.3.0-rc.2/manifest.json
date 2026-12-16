@@ -2879,7 +2879,7 @@
       "file": "103-studio-desktop-packaged-update-default.patch",
       "category": "updater",
       "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
-      "sha256": "6c985f5a2842143888711e339ba9a915ce29803f20051013be75045f3e016de4",
+      "sha256": "b76bdf2ebbaf79cecd1c09826036a1e06d26d97351ae1e827237a99feb453bef",
       "dependsOn": [
         "014",
         "033",
@@ -2890,14 +2890,21 @@
         "apps/desktop/README.i18n.yaml",
         "apps/desktop/README.md",
         "apps/desktop/README.zh.md",
+        "apps/desktop/scripts/electron-builder-config.mjs",
         "apps/desktop/src/main.ts",
+        "apps/desktop/src/settings-file.ts",
+        "apps/desktop/src/settings.ts",
         "apps/desktop/src/update-channel.ts",
         "apps/desktop/src/update-coordinator.ts",
         "apps/desktop/src/update-settings.ts",
+        "apps/desktop/tests/installer-packaging.spec.ts",
         "apps/desktop/tests/main-startup.spec.ts",
         "apps/desktop/tests/update-coordinator.spec.ts",
         "apps/desktop/tests/update-settings.spec.ts",
+        "packages/client/ui-settings-general/src/client/CurrentVersionRow.tsx",
         "packages/client/ui-settings-general/src/client/desktop-channel-source.ts",
+        "packages/client/ui-settings-general/src/types.ts",
+        "packages/client/ui-settings-general/tests/components.client.spec.tsx",
         "packages/client/ui-settings-general/tests/desktop-channel.client.spec.ts"
       ],
       "affectedPackages": [
@@ -2905,10 +2912,10 @@
         "@deepseek-ai/dsh-client-ui-settings-general"
       ],
       "contracts": [
-        "未显式选过更新通道的 Studio 使用打包通道，已明确保存的通道优先。",
-        "默认通道与发布通道一致，普通 DSH 首次安装继续使用原生 stable。",
-        "已在默认通道的用户也可保存显式选择，从而保留后续版本的更新偏好。",
-        "Stable and develop remain public choices. A packaged Studio nightly default does not unlock manual nightly selection."
+        "Studio 默认使用正式版，开发版安装包和已保存的开发版选择使用开发版。",
+        "Studio 在写锁内迁移已保存的旧渠道并保留其他配置，禁用隐藏解锁入口和 IPC 解锁。",
+        "通用设置显示随包发布的 Studio 插件版本和桌面构建号，更新器仍按桌面构建号比较版本。",
+        "DeepSeek Harness keeps its original channel settings and unlock policy."
       ],
       "risk": "medium",
       "maintainerRole": "Studio Desktop release maintainers",
@@ -2916,13 +2923,15 @@
         "state": "not-submitted",
         "evidence": "维护版 DSH 启动、通道设置及更新协调器测试通过。"
       },
-      "removeWhen": "上游可在保留用户通道的同时使用发行方指定的默认更新通道。",
+      "removeWhen": "上游提供按发行产品配置公开更新渠道、已保存偏好迁移与版本展示的能力。",
       "verification": {
         "hostTests": [
+          "apps/desktop/tests/installer-packaging.spec.ts",
           "apps/desktop/tests/main-startup.spec.ts",
           "apps/desktop/tests/update-coordinator.spec.ts",
           "apps/desktop/tests/update-settings.spec.ts",
           "packages/client/ui-settings-general/tests/apply.client.spec.ts",
+          "packages/client/ui-settings-general/tests/components.client.spec.tsx",
           "packages/client/ui-settings-general/tests/desktop-channel.client.spec.ts"
         ],
         "integrations": [
@@ -3182,12 +3191,87 @@
       },
       "sequence": 50,
       "sha256": "6665f38e780b534c6bf3cb7826a08478795ca29aeac277d30645495a115570c8"
+    },
+    {
+      "id": "110",
+      "file": "110-desktop-update-provider-range-policy.patch",
+      "category": "updater",
+      "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
+      "dependsOn": [
+        "022",
+        "032"
+      ],
+      "affectedFiles": [
+        "apps/desktop/src/updates/electron-updater/provider.ts",
+        "apps/desktop/tests/update-provider.spec.ts"
+      ],
+      "affectedPackages": [
+        "@deepseek-ai/dsh-desktop"
+      ],
+      "contracts": [
+        "The desktop update provider honors useMultipleRangeRequest: false in the signed package for initial checks and channel changes. An executor that disables multipart requests keeps that restriction."
+      ],
+      "risk": "high",
+      "maintainerRole": "Studio Desktop maintainers",
+      "upstreamStatus": {
+        "state": "not-submitted",
+        "evidence": "The pinned provider passes default runtime options directly to GenericProvider."
+      },
+      "removeWhen": "The pinned provider applies the packaged range restriction and preserves stricter runtime options.",
+      "verification": {
+        "hostTests": [
+          "apps/desktop/tests/update-provider.spec.ts"
+        ],
+        "integrations": [
+          "source",
+          "macos",
+          "windows",
+          "installed-update"
+        ]
+      },
+      "sequence": 51,
+      "sha256": "f612ff0171ed29b2e67013efcf15a1bc612321753ee6498d70ea008552992a74"
+    },
+    {
+      "id": "111",
+      "file": "111-composer-modal-focus.patch",
+      "category": "general-fix",
+      "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
+      "dependsOn": [],
+      "affectedFiles": [
+        "packages/client/ui-conversation/src/client/skeleton/InputBar.tsx",
+        "packages/client/ui-conversation/tests/input-bar.client.spec.tsx"
+      ],
+      "affectedPackages": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ],
+      "contracts": [
+        "A conversation becoming editable or switching sessions keeps keyboard focus in an open dialog. A desktop composer outside a dialog still restores focus normally when no dialog is open."
+      ],
+      "risk": "medium",
+      "maintainerRole": "Studio Desktop maintainers",
+      "upstreamStatus": {
+        "state": "not-submitted",
+        "evidence": "InputBar automatically focuses the desktop draft editor when it becomes editable, including behind an open dialog."
+      },
+      "removeWhen": "The upstream desktop composer respects active dialogs on editor mount, session switch and unlock.",
+      "verification": {
+        "hostTests": [
+          "packages/client/ui-conversation/tests/input-bar.client.spec.tsx"
+        ],
+        "integrations": [
+          "source",
+          "dsh-web"
+        ]
+      },
+      "sequence": 52,
+      "sha256": "55303f2e1fc215cf9be1b7f230a7127adc8c05ae4282b5122898c5119c3a84f9"
     }
   ],
-  "patchedTree": "8a57a6ef88ef3579662495917cb32f498132ae1d",
-  "patchedSourceSha256": "a6bc4411fc5b19cdb7902dba6b0608a0c54d37689a0a7af32b7d5e729f89ad38",
+  "patchedTree": "d218ffd92698ddc51eb50138382066a62a0e3a4f",
+  "patchedSourceSha256": "b482bbab5ed94a876fc7df85c6cc3f4a3c71288d6ce1f6279defb438d161f7f7",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "52f61c9c7308f7b58662169af86b149dfc279eed04f524b31a560eb47c6183f5"
+    "sha256": "5226c8c2279f686786ed709b87a3c644c5d72689b7b100071d66be2f344945a9"
   }
 }

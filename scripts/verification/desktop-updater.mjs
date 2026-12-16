@@ -1,5 +1,7 @@
 /** Exercise the desktop build's AppUpdater against Studio metadata, without launching Electron. */
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { stringify } from 'yaml';
@@ -31,22 +33,31 @@ function trials(semver) {
 export async function verifyDesktopFeeds({ dshRoot, requireUpdater, root, executor, files, origin, requests }) {
   const { AppUpdater } = requireUpdater('./AppUpdater.js');
   const { selectUpdateChannel } = await import(pathToFileURL(join(dshRoot, 'apps/desktop/src/updates/electron-updater/channel.ts')));
+  const { tsImport } = createRequire(join(dshRoot, 'package.json'))('tsx/esm/api');
+  const { installDesktopUpdateProvider } = await tsImport(join(dshRoot, 'apps/desktop/src/updates/electron-updater/provider.ts'), import.meta.url);
   const cases = trials(requireUpdater('semver'));
   const sha512 = Buffer.alloc(64, 42).toString('base64');
   const feedPaths = new Set();
   let checks = 0;
   let offered = 0;
+  let isUseMultipleRangeRequest;
   for (const [platform, target, extension, publish] of [
     ['darwin', 'mac-arm64', 'zip', studioDesktopPublication],
     ['win32', 'win-x64', 'exe', studioWindowsPublication],
   ]) {
+    const config = join(root, target + '-app-update.yml');
+    await writeFile(config, stringify({ provider: 'generic', url: `${origin}/studio/feeds/${target}/`, useMultipleRangeRequest: false }));
     for (const [name, installed, version, available, stagingPercentage] of cases) {
       const updater = new AppUpdater(null, { version: installed, userDataPath: root, isPackaged: true, async whenReady() {} });
       updater.logger = null;
       updater.autoDownload = false;
       updater.httpExecutor = executor;
       updater._testOnlyOptions = { platform };
-      updater.setFeedURL(`${origin}/studio/feeds/${target}/`);
+      updater.updateConfigPath = config;
+      installDesktopUpdateProvider(updater, () => ({
+        configVersion: '1', channel: updater.channel, channelSource: 'explicit',
+        clientVersion: installed, bundledDshVersion: dshPin.version, platform, arch: target.split('-')[1],
+      }));
       // Reuse one instance so stale channel or downgrade state cannot pass.
       for (const channel of NATIVE_RELEASE_CHANNELS) {
         const url = `deepseek-harness-${version}-${target}.${extension}`;
@@ -61,6 +72,8 @@ export async function verifyDesktopFeeds({ dshRoot, requireUpdater, root, execut
         const check = await updater.checkForUpdates();
         files.delete(path);
         const label = `${target} ${channel} ${name}`;
+        isUseMultipleRangeRequest = (await updater.clientPromise).isUseMultipleRangeRequest;
+        assert.equal(isUseMultipleRangeRequest, false, label + ' must retain single-range downloads');
         assert.deepEqual(requests.slice(start).map(item => item.path), [path], label);
         assert.equal(check?.updateInfo.version, version, label);
         assert.equal(check.updateInfo.files[0].url, release.metadata.path, label);
@@ -73,7 +86,7 @@ export async function verifyDesktopFeeds({ dshRoot, requireUpdater, root, execut
     }
   }
   return {
-    engine: 'AppUpdater.checkForUpdates', syntheticFeeds: true, checks, offered, withheld: checks - offered,
+    engine: 'AppUpdater.checkForUpdates', syntheticFeeds: true, isUseMultipleRangeRequest, checks, offered, withheld: checks - offered,
     paths: [...feedPaths],
     cases: cases.map(([name, installed, version, available, stagingPercentage]) =>
       ({ name, installed, version, available, stagingPercentage })),
