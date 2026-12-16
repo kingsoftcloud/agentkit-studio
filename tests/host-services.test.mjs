@@ -144,7 +144,6 @@ test('composed Host domains keep configuration, agents and resource stores isola
   } finally {
     for (const graph of graphs) {
       await (await graph.studioSchedulerPromise)?.dispose();
-      await (await graph.studioChannelsPromise)?.dispose();
     }
     await Promise.all(contexts.map(ctx => ctx.close()));
     await rm(scratch, { recursive: true, force: true });

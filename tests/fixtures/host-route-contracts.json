@@ -174,6 +174,9 @@
               "signal": {
                 "aborted": false
               }
+            },
+            {
+              "values": {}
             }
           ]
         ],
@@ -333,7 +336,9 @@
           "credentials.status",
           [
             {
-              "configuration": {},
+              "configuration": {
+                "resolve": "[function]"
+              },
               "credentials": {
                 "set": "[function]",
                 "describe": "[function]",
@@ -1439,76 +1444,6 @@
       ]
     },
     {
-      "endpoint": "channels/connection",
-      "mode": "success",
-      "result": {
-        "ok": true,
-        "value": {}
-      },
-      "calls": [
-        [
-          "channels.getConnection",
-          []
-        ]
-      ]
-    },
-    {
-      "endpoint": "channels/update",
-      "mode": "success",
-      "result": {
-        "ok": true,
-        "value": {}
-      },
-      "calls": [
-        [
-          "channels.updateConnection",
-          [
-            {
-              "$fixture": "payload"
-            }
-          ]
-        ]
-      ]
-    },
-    {
-      "endpoint": "channels/agent-update",
-      "mode": "success",
-      "result": {
-        "ok": true,
-        "value": {}
-      },
-      "calls": [
-        [
-          "channels.updateAgentConnection",
-          [
-            "agent-fixture",
-            {
-              "$fixture": "payload"
-            }
-          ]
-        ]
-      ]
-    },
-    {
-      "endpoint": "channels/action",
-      "mode": "success",
-      "result": {
-        "ok": true,
-        "value": {}
-      },
-      "calls": [
-        [
-          "channels.proxyAction",
-          [
-            "FixtureAction",
-            {
-              "fixture": true
-            }
-          ]
-        ]
-      ]
-    },
-    {
       "endpoint": "server/action",
       "mode": "success",
       "result": {
@@ -1866,6 +1801,9 @@
               "signal": {
                 "aborted": false
               }
+            },
+            {
+              "values": {}
             }
           ]
         ]
@@ -1958,7 +1896,9 @@
           "credentials.status",
           [
             {
-              "configuration": {},
+              "configuration": {
+                "resolve": "[function]"
+              },
               "credentials": {
                 "set": "[function]",
                 "describe": "[function]",
@@ -3070,100 +3010,6 @@
             {
               "content": "cases: []",
               "fileName": "fixture.yaml"
-            }
-          ]
-        ]
-      ]
-    },
-    {
-      "endpoint": "channels/connection",
-      "mode": "backend-error",
-      "result": {
-        "ok": false,
-        "error": {
-          "code": "FIXTURE_BACKEND_FAILED",
-          "message": "fixture backend failure",
-          "details": {
-            "reason": "fixture"
-          }
-        }
-      },
-      "calls": [
-        [
-          "channels.getConnection",
-          []
-        ]
-      ]
-    },
-    {
-      "endpoint": "channels/update",
-      "mode": "backend-error",
-      "result": {
-        "ok": false,
-        "error": {
-          "code": "FIXTURE_BACKEND_FAILED",
-          "message": "fixture backend failure",
-          "details": {
-            "reason": "fixture"
-          }
-        }
-      },
-      "calls": [
-        [
-          "channels.updateConnection",
-          [
-            {
-              "$fixture": "payload"
-            }
-          ]
-        ]
-      ]
-    },
-    {
-      "endpoint": "channels/agent-update",
-      "mode": "backend-error",
-      "result": {
-        "ok": false,
-        "error": {
-          "code": "FIXTURE_BACKEND_FAILED",
-          "message": "fixture backend failure",
-          "details": {
-            "reason": "fixture"
-          }
-        }
-      },
-      "calls": [
-        [
-          "channels.updateAgentConnection",
-          [
-            "agent-fixture",
-            {
-              "$fixture": "payload"
-            }
-          ]
-        ]
-      ]
-    },
-    {
-      "endpoint": "channels/action",
-      "mode": "backend-error",
-      "result": {
-        "ok": false,
-        "error": {
-          "code": "FIXTURE_BACKEND_FAILED",
-          "message": "fixture backend failure",
-          "details": {
-            "reason": "fixture"
-          }
-        }
-      },
-      "calls": [
-        [
-          "channels.proxyAction",
-          [
-            "FixtureAction",
-            {
-              "fixture": true
             }
           ]
         ]

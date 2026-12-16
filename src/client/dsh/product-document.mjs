@@ -1,5 +1,6 @@
 import responsiveStyles from '../styles/responsive.css.mjs';
 import formsStyles from '../styles/forms.css.mjs';
+import overviewStyles from '../styles/overview.css.mjs';
 import agentFormStyles from '../styles/agent-form.css.mjs';
 import agentWorkbenchStyles from '../styles/agent-workbench.css.mjs';
 import agentThemeStyles from '../styles/agent-theme.css.mjs';
@@ -7,6 +8,11 @@ import welcomeStyles from '../styles/welcome.css.mjs';
 import agentAvatarSheet from '../assets/agent-avatar-sheet.mjs';
 import deliveryStyles from '../styles/delivery.css.mjs';
 import observabilityStyles from '../styles/observability.css.mjs';
+import localTraceFactsStyles from '../styles/local-trace-facts.css.mjs';
+import localTraceSpansStyles from '../styles/local-trace-spans.css.mjs';
+import cloudTraceListStyles from '../styles/cloud-trace-list.css.mjs';
+import cloudTraceDetailStyles from '../styles/cloud-trace-detail.css.mjs';
+import localEvaluationCasesStyles from '../styles/local-evaluation-cases.css.mjs';
 import dragRegionStyles from '../styles/drag-region.css.mjs';
 import { leaseDocumentResource } from './document-resource.mjs';
 import { AGENTKIT_STUDIO_BRAND as PRODUCT_BRAND, AGENTKIT_STUDIO_MARK_SVG as STUDIO_MARK_SVG } from '../../brand.js';
@@ -132,8 +138,9 @@ export function createProductDocumentEffects({ window = globalThis.window, docum
       if (ownerDocument.querySelector('style[data-agentkit-studio-forms]')) return () => {};
       const style = ownerDocument.createElement('style');
       style.setAttribute('data-agentkit-studio-forms', 'true');
-      style.textContent = formsStyles + agentFormStyles + agentWorkbenchStyles
-        + `.ak-agent-avatar{background-image:url("${agentAvatarSheet}")}` + deliveryStyles + observabilityStyles + agentThemeStyles + welcomeStyles;
+      style.textContent = formsStyles + overviewStyles + agentFormStyles + agentWorkbenchStyles
+        + `.ak-agent-avatar{background-image:url("${agentAvatarSheet}")}` + deliveryStyles + observabilityStyles + agentThemeStyles
+        + localTraceFactsStyles + localTraceSpansStyles + localEvaluationCasesStyles + cloudTraceListStyles + cloudTraceDetailStyles + welcomeStyles;
       ownerDocument.head.append(style);
       return () => style.remove();
     });

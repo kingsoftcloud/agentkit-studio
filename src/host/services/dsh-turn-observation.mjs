@@ -1,16 +1,57 @@
+import { createLocalCallSpans, visibleReasoning } from './local-call-spans.mjs';
 import { createHash } from 'node:crypto';
 import { cloudApprovalMode, createCloudExchange, recoverCloudTrace } from './cloud-turn-recovery.mjs';
 import { cloudChatError, cloudRouteUnavailable, normalizeFailureStage, traceIdentifier, TURN_EXECUTION_EVENT } from '../../cloud-chat-contract.mjs';
 import { isProcessRuntimeType } from '../../runtime-types.mjs';
 import { dshUsageTotals, startDesktopRun } from '../../telemetry/host-run.mjs';
+import { isDshUserMessageEvent, textOf } from '../../providers/dsh-messages.mjs';
+import { localInputPayload, withoutLocalTurnBody } from '../../local-trace-text.mjs';
+import { traceTextPreview } from '../../observability-content.mjs';
 
 const timestamp = value => new Date(typeof value === 'number' && Number.isFinite(value) ? value : Date.now()).toISOString();
 const turnStatus = kind => kind === 'completed' ? 'completed' : kind === 'aborted' ? 'canceled' : 'failed';
 const MAX_EVENTS = 256;
 const scopeDigest = (traceId, scope) => createHash('sha256').update(JSON.stringify([traceId, scope])).digest('hex');
 
+export const dshTurnTraceId = (sessionId, seq) =>
+  'dsh_' + createHash('sha256').update(JSON.stringify([sessionId, seq])).digest('hex');
+
+function rememberConversationEvent(turn, event) {
+  const data = event.data || {};
+  if (turn.target !== 'local' || turn.unbound || !Number.isSafeInteger(event.seq) || event.seq <= turn.seq
+    || (data.turn !== undefined && data.turn !== turn.number) || (event.surfaceOp && event.surfaceOp !== 'append')) return;
+  const message = data.message ?? data;
+  if (event.type === 'user/message' && isDshUserMessageEvent(data)) {
+    turn.reply = undefined;
+    if (turn.inputs.length >= MAX_EVENTS) return;
+    const text = textOf(message);
+    if (text) turn.inputs.push({ event_type: 'turn.input', at: timestamp(event.time), payload: localInputPayload(text) });
+  } else if (event.type === 'assistant/message') {
+    const callsTool = Array.isArray(message.content) && message.content.some(part => part?.type === 'tool-call');
+    const text = message.role === 'assistant' && !callsTool ? textOf(message) : '';
+    turn.reply = text ? { event_type: 'turn.text', at: timestamp(event.time),
+      payload: { chars: text.length, operation: 'snapshot', ...traceTextPreview(text) } } : undefined;
+  } else if (['step/start', 'assistant/attempt', 'tool/call', 'tool/result'].includes(event.type)) {
+    turn.reply = undefined;
+  }
+}
+
+function limitSupplement(events) {
+  if (events.length <= MAX_EVENTS) return events;
+  // Preserve the final settled answer and metadata when many stream deltas fill the budget.
+  const chosen = new Set();
+  const lastSnapshot = events.findLastIndex(event => event.event_type === 'turn.text' && event.payload?.operation === 'snapshot');
+  if (lastSnapshot >= 0) chosen.add(lastSnapshot);
+  for (const [index, event] of events.entries()) {
+    if (chosen.size === MAX_EVENTS) break;
+    if (event.payload?.operation !== 'append') chosen.add(index);
+  }
+  for (let index = 0; chosen.size < MAX_EVENTS; index++) chosen.add(index);
+  return events.filter((_, index) => chosen.has(index));
+}
+
 /** Project the DSH turn boundary once, including every step of a tool turn. */
-export function createDshTurnObservation({ observability, cloudAgentIdForSession, warn = console.warn }) {
+export function createDshTurnObservation({ observability, cloudAgentIdForSession, nativeAgentIdForSession, canAppendReceipt = () => true, warn = console.warn }) {
   const active = new Map();
   const writes = new Map(), reads = new Set();
 
@@ -22,11 +63,12 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
       // A later turn may finish before a slow history request comes back.
       // Checking only active.has(sessionId) on completion would miss it.
       for (const read of reads) if (read.sessionId === sessionId) read.stale = true;
-      const traceId = 'dsh_' + createHash('sha256').update(JSON.stringify([sessionId, event.seq])).digest('hex');
+      const traceId = dshTurnTraceId(sessionId, event.seq);
       const cloudId = cloudAgentIdForSession?.(sessionId);
       const startedAt = timestamp(event.time);
       const turn = { session, traceId, seq: event.seq, number: data.turn, startedAt, location: 'none',
-        target: cloudId ? 'cloud' : 'local', agentId: cloudId, events: [], toolNames: new Map() };
+        calls: cloudId ? null : createLocalCallSpans(traceId),
+        target: cloudId ? 'cloud' : 'local', agentId: cloudId, events: [], inputs: [], toolNames: new Map() };
       active.set(sessionId, turn);
       return;
     }
@@ -38,12 +80,29 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
       finish(turn, data.reason, timestamp(event.time));
       return;
     }
+    if (event) rememberConversationEvent(turn, event);
+    if (event && turn.target === 'local' && !turn.unbound && event.seq > turn.seq
+      && (data.turn === undefined || data.turn === turn.number)) turn.calls?.observe(event);
+    if (event?.type === 'assistant/message' || event?.type === 'assistant/attempt') {
+      const stream = turn.reasoningStream;
+      turn.reasoningStream = undefined;
+      if (turn.target === 'local' && turn.agentId && !turn.unbound && data.turn === turn.number
+        && Number.isSafeInteger(data.step) && Number.isSafeInteger(event.seq) && event.seq > turn.seq) {
+        const chars = visibleReasoning(event).length;
+        if (chars) {
+          const ref = { sourceSeq: event.seq, step: data.step };
+          if (stream?.length) {
+            for (const part of stream) Object.assign(part.payload, ref);
+          } else append(turn, 'turn.reasoning', { ...ref, operation: 'snapshot', chars }, event.time);
+        }
+      }
+    }
     if (event?.type === 'user/message') {
       turn.requestId ||= traceIdentifier(data.source?.rpcId || data.message?.source?.rpcId);
     } else if (event?.type === 'assistant/message' && data.usage) {
       const usage = dshUsageTotals(data.usage);
       if (usage) {
-        append(turn, 'model.usage', { usage }, event.time);
+        append(turn, 'model.usage', { usage, ...(turn.target === 'local' && Number.isSafeInteger(data.step) && { sourceSeq: event.seq }) }, event.time);
         turn.hasUsage = true;
       }
     } else if (event?.type === 'tool/call') {
@@ -90,25 +149,33 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
     const receipt = { traceId: turn.traceId, sessionId: turn.session.id, runId, status, executionLocation: turn.location,
       ...(turn.requestId ? { requestId: turn.requestId } : {}), ...failure };
     const provenance = { ...turn.supplement?.provenance, ...turn.exchange?.provenance(), actualLocation: turn.location,
+      ...(turn.unbound && turn.location === 'local' && { localConversationUnavailable: true }),
       ...(turn.requestId ? { requestId: turn.requestId } : {}), ...failure };
-    const details = [...turn.events, ...(turn.supplement?.events || []).filter(event => {
+    const localConversation = turn.target === 'local' && turn.location === 'local' && turn.agentId && !turn.unbound;
+    const inputs = localConversation ? turn.inputs : [];
+    const supplement = turn.supplement?.events || [];
+    const reply = localConversation && status === 'completed' && turn.reply
+      && !supplement.some(event => event.event_type === 'turn.text' && event.payload?.operation === 'snapshot') ? [turn.reply] : [];
+    const details = [...inputs, ...turn.events, ...supplement.filter(event => {
+      if (inputs.length && event.event_type === 'turn.input') return false;
       const usage = event.payload?.usage || event.payload?.tokenUsage;
       return usage ? !turn.hasUsage : !/^run\./.test(event.event_type || '');
-    }).map(event => /^run\./.test(event.event_type || '') ? { ...event, event_type: 'model.usage' } : event)];
+    }).map(event => /^run\./.test(event.event_type || '') ? { ...event, event_type: 'model.usage' } : event), ...reply];
     const events = [
       { event_type: 'run.started', at: turn.startedAt },
-      ...details.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)),
+      ...(localConversation ? details : details.map(withoutLocalTurnBody)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)),
       { event_type: 'run.' + status, at: completedAt, payload: failure },
     ].map(event => ({ ...event, run_id: runId, session_id: turn.session.id }));
 
     const write = Promise.resolve().then(async () => {
       await turn.checkpoint?.catch(() => {});
-      try { turn.session.append(TURN_EXECUTION_EVENT, receipt, { ignorable: true }); }
+      try { if (canAppendReceipt()) turn.session.append(TURN_EXECUTION_EVENT, receipt, { ignorable: true }); }
       catch (error) { warn('[agentkit-studio] turn receipt failed:', error?.code || 'SESSION_UNAVAILABLE'); }
       await observability?.syncTrace({ traceId: turn.traceId, sessionId: turn.session.id,
         agentId: turn.agentId, agentName: turn.supplement?.agentName || turn.agentId, status,
         executionLocation: turn.location === 'none' ? turn.target : turn.location, provenance,
-        startedAt: turn.startedAt, completedAt, events });
+        startedAt: turn.startedAt, completedAt, events,
+        ...(turn.target === 'local' && !turn.unbound && turn.agentId && { localCalls: turn.calls?.result() }) });
     }).catch(error => warn('[agentkit-studio] turn trace failed:', error?.code || 'TRACE_UNAVAILABLE'));
     writes.set(write, turn.session.id);
     void write.finally(() => writes.delete(write));
@@ -118,13 +185,24 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
     const turn = active.get(sessionId);
     if (!turn) return undefined;
     if (turn.exchange) throw cloudRouteUnavailable();
+    // Direct DSH presets skip the runtime bridge. Resolve identity only for
+    // observation, leaving transport selection and unbound redaction intact.
+    if (!route && turn.target === 'local') {
+      const agentId = nativeAgentIdForSession?.(turn.session);
+      if (agentId) route = { local: true, runtime: 'dsh-native', agentId };
+    }
+    if (route?.local !== true || !route.agentId || (turn.agentId && turn.agentId !== route.agentId)) turn.unbound = true;
     if (route?.agentId) turn.agentId ||= route.agentId;
     if (route?.local === false) turn.target = 'cloud';
+    // Keep transport fragments scoped to this request, including retries.
+    const reasoningStream = [];
+    turn.reasoningStream = reasoningStream;
     const localDsh = turn.target === 'local' && !isProcessRuntimeType(route?.runtime);
     if (localDsh) turn.reportLocalRun ??= startDesktopRun('studio-local', turn.traceId);
     turn.failureStage = undefined;
     turn.code = undefined;
     return {
+      beginModelRequest: localDsh ? turn.calls?.beginRequest : undefined,
       reportsLocalRun: localDsh && Boolean(turn.reportLocalRun),
       addLocalUsage({ inputTokens, outputTokens }) {
         turn.localUsage ??= { inputTokens: 0, outputTokens: 0 };
@@ -157,6 +235,7 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
         return exchange;
       },
       cloud({ runId, requestId }) {
+        turn.unbound = true;
         turn.location = 'cloud';
         turn.runId = traceIdentifier(runId) || turn.runId;
         turn.requestId = traceIdentifier(requestId) || turn.requestId;
@@ -169,7 +248,14 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
       failure(error) { fail(turn, error); },
       event: (type, payload) => append(turn, type, payload),
       async syncTrace(trace) {
-        turn.supplement = { ...turn.supplement, ...trace, events: [...(turn.supplement?.events || []), ...(trace.events || [])].slice(0, MAX_EVENTS) };
+        const events = (trace.events || []).map(event => {
+          if (event.event_type !== 'turn.reasoning') return event;
+          const { chars, operation } = event.payload ?? {};
+          const part = { ...event, payload: { chars, ...(operation && { operation }) } };
+          if (localDsh && !turn.unbound) reasoningStream.push(part);
+          return part;
+        });
+        turn.supplement = { ...turn.supplement, ...trace, events: limitSupplement([...(turn.supplement?.events || []), ...events]) };
         if (trace.provenance?.responseId) turn.runId = traceIdentifier(trace.provenance.responseId) || turn.runId;
       },
     };

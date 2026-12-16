@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { dshTurnTraceId } from './dsh-turn-observation.mjs';
 
 function optionalService(promise, name) {
   return promise.catch(error => {
@@ -8,7 +9,7 @@ function optionalService(promise, name) {
   });
 }
 
-/** Local schedules, evaluations and channels use the current admission from
+/** Local schedules and evaluations use the current admission from
  * their owning Host. Registrations and shutdown remain in bootstrap.
  */
 export function createAutomationServices(ctx, {
@@ -41,7 +42,7 @@ export function createAutomationServices(ctx, {
   const studioEvaluationPromise = optionalService(Promise.all([
     import('../../studio-evaluation.mjs'), runnerModule,
   ]).then(([{ createStudioEvaluation }, { createNativeAutomationRunner }]) => createStudioEvaluation({
-    storeDir: join(storeDir, 'evaluations'),
+    storeDir: join(storeDir, 'evaluations'), listBuilds: listLocalBuildTargets,
     resolveTarget: async locator => {
       const target = (await listLocalBuildTargets()).find(build => build.id === locator);
       if (!target) throw Object.assign(new Error('评测 Build 不存在，请选择已完成的本地构建'), { code: 'EVALUATION_TARGET_NOT_FOUND' });
@@ -49,7 +50,7 @@ export function createAutomationServices(ctx, {
       return target;
     },
     runner: async request => createNativeAutomationRunner({
-      getService, assertHostCompatible,
+      getService, assertHostCompatible, traceIdForTurn: dshTurnTraceId,
       admit: async (agentId, buildId) => {
         const local = await (await agentStorePromise).get(agentId);
         const frozen = await (await studioBuildPromise).build.resolve(agentId, buildId);
@@ -63,37 +64,13 @@ export function createAutomationServices(ctx, {
     }),
   })), 'evaluation');
 
-  const studioChannelsPromise = optionalService(Promise.all([
-    import('../../studio-channels.mjs'), runnerModule,
-  ]).then(([{ createStudioChannels }, { createNativeAutomationRunner }]) => createStudioChannels({
-    storeDir,
-    getAgent: async id => (await agentStorePromise).get(id),
-    listAgents: async () => (await agentStorePromise).list(),
-    listCloudAgents: async () => (await (await deployments()).agents.list()).items,
-    resolveCloudAgent: async id => {
-      const agent = await (await deployments()).agents.get(id);
-      const identity = await (await deploymentClientPromise).inspectIdentity();
-      if (identity.kind !== 'subaccount') throw Object.assign(new Error('云端渠道绑定需要已核验的子账号 AK/SK'), { code: 'CLOUD_SUBACCOUNT_REQUIRED' });
-      return { agent, accountId: identity.accountId, userUuid: identity.userUuid };
-    },
-    runner: createNativeAutomationRunner({
-      getService, assertHostCompatible, reuseSession: true,
-      admit: async agentId => {
-        const local = await (await agentStorePromise).get(agentId);
-        if (!local) throw Object.assign(new Error('渠道绑定的本地 Agent 不存在'), { code: 'CHANNEL_AGENT_UNAVAILABLE' });
-        return getAdmission().ensure(agentId, { agent: local });
-      },
-    }),
-  })), 'channels');
-
   const cloudSchedulesPromise = import('../../cloud-schedules.mjs').then(({ createCloudSchedules }) => createCloudSchedules({
     agents: async () => (await deployments()).agents,
     client: () => deploymentClientPromise,
     resolveConfiguration: async () => (await configurationPromise).resolve(),
-    deliveryTargets: async agentId => (await studioChannelsPromise).deliveryTargets(agentId),
   }));
   return {
     studioSchedulerPromise, studioObservabilityPromise, studioEvaluationPromise,
-    studioChannelsPromise, cloudSchedulesPromise,
+    cloudSchedulesPromise,
   };
 }

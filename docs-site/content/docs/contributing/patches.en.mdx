@@ -30,7 +30,7 @@ approach: **keep changes on a maintenance branch and treat the patches as that b
 
 ## RC.2 integration
 
-The RC.2 series retains 50 maintenance commits. The upstream `plugins.item.control` slot puts the same switch on a card and in its detail header. Patch `091` still renders the signed StarOrigin Harness versions and their actions. Keep the native icon lookup and control when changing `091` or `092`.
+The RC.2 series contains 52 maintenance commits. Patch `111` keeps keyboard focus in an open dialog while a conversation loads or the user switches sessions. Patch `110` makes the desktop updater honor the package’s single-range download setting across channel changes. The upstream `plugins.item.control` slot puts the same switch on a card and in its detail header. Patch `091` still renders the signed StarOrigin Harness versions and their actions. Keep the native icon lookup and control when changing `091` or `092`.
 
 Computer Use now uses `ui-cua.config.enabled` in Studio's `cordis.patch.yml`. DSH migrates the previous selection. Native sources and owner tests live under `packages/computer-use/`. The event producer and consumer graph is generated on demand and is no longer part of `108`.
 
@@ -158,6 +158,16 @@ checkout and is the last gate before you commit.
 
    The three-way result is diagnostic only. Any patch that fails direct application keeps the exit code nonzero and its dependents blocked. Successful application still requires behavioral verification.
 2. Start a new maintenance branch at the candidate commit and replay the previous maintenance commits in order. Verify upstream equivalents before recording them in `retired`, and keep the evidence. Update `dsh-pin.json`, the patch inventory, and the exact DSH dependencies. Export and verify the new bundle. macOS and Windows packaging and the pre-signing Host check read the pin from the selected Studio commit. When the Node requirement changes, update `.node-version` and the Ezone musl archive together.
+
+   After changing the pin, refresh the [official client extension points](../reference/dsh-slots.mdx) from a DSH checkout containing the target commit. The script reads Git objects at the pin, so local patches do not enter the catalog.
+
+   ```sh
+   pnpm docs:slots --source ../deepseek-harness
+   pnpm docs:check
+   ```
+
+   When slots or factories are added or removed, update the bilingual descriptions in `docs-site/lib/dsh-slot-labels.json` and rerun both commands. Commit the generated files with the pin. CI checks the inventory against upstream source.
+
 3. After building the patched Host, use a fresh profile to verify all default optional bundles across a process restart. Set `AGENTKIT_DSH_ROOT` to the patched checkout.
 
    ```sh

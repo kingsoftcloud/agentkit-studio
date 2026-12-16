@@ -137,11 +137,14 @@ export function createStarHarnessPage({ ui, hostRemote, window, Switch, Button, 
     }
 
     const disabled = Boolean(busy || status?.busy);
+    const nativeChat = ui.harnessPresentationUnavailable && status?.enabled;
+    const presentationNote = nativeChat ? h('p', { role: 'status', style: muted },
+      '当前使用 DSH 原生会话。要查看星源任务时间线，请使用 AgentKit Studio 桌面端。') : null;
     if (view !== 'page') {
       return h('span', { className: 'studio-star-harness-summary', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } },
         h('span', { role: error ? 'alert' : undefined, title: error || undefined,
           style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-        error || (status?.version ? '已安装 ' + status.version : '管理 StarOrigin Harness 版本')),
+        error || (status?.version ? '已安装 ' + status.version + (nativeChat ? ' · DSH 原生会话' : '') : '管理 StarOrigin Harness 版本')),
         status?.version ? h(Switch, {
           checked: status.enabled === true, disabled, label: '启用 StarOrigin Harness', className: 'studio-star-harness-toggle',
           onChange: next => perform(next ? '正在启用…' : '正在停用…', () => hostRemote.enableStarHarness(next), ''),
@@ -187,7 +190,7 @@ export function createStarHarnessPage({ ui, hostRemote, window, Switch, Button, 
     const runtimeRunning = status?.workspaces?.some(workspace => !workspace.external && workspace.running);
     const componentState = !status?.version ? ['未安装', '未安装', '未安装'] : [
       '随版本安装', runtimeRunning ? '运行中' : status.enabled ? '就绪' : '已停用',
-      repair ? '需要修复' : status.enabled && status.clientUI ? '已加载' : '未加载',
+      repair ? '需要修复' : nativeChat ? '使用 DSH 原生会话' : status.enabled && status.clientUI ? '已加载' : '未加载',
     ];
     const list = { listStyle: 'none', padding: 0, margin: 0 };
     const supported = status && status.supported !== false;
@@ -217,7 +220,7 @@ export function createStarHarnessPage({ ui, hostRemote, window, Switch, Button, 
       }));
       const states = !installed ? ['off', 'off', 'off'] : [
         'idle', runtimeRunning ? 'active' : status.enabled ? 'idle' : 'off',
-        repair ? 'failed' : status.enabled && status.clientUI ? 'active' : 'off',
+        repair ? 'failed' : nativeChat ? 'off' : status.enabled && status.clientUI ? 'active' : 'off',
       ];
       const feature = bannerUrl ? `![${bannerAlt}](star-harness-introduction.jpg)` : '';
       const updating = Boolean(checking || busy);
@@ -230,6 +233,7 @@ export function createStarHarnessPage({ ui, hostRemote, window, Switch, Button, 
             'primary', RefreshIcon ? h(RefreshIcon, { size: 13 }) : undefined) : null,
           repair && installed ? action('修复当前版本', () => install(installed)) : null, toggle),
         notice: h('div', { style: { display: 'contents' } },
+          presentationNote,
           !status && !busy && !error ? h('p', { role: 'status', style: muted }, '正在读取 StarOrigin Harness 状态…') : null,
           busy || message ? h('p', { role: 'status', style: muted }, busy || message) : null,
           !busy && status?.busy ? h('p', { role: 'status', style: muted }, '任务运行中，结束后可以更改版本。') : null,
@@ -257,6 +261,7 @@ export function createStarHarnessPage({ ui, hostRemote, window, Switch, Button, 
     }
 
     return h('section', { 'aria-label': 'StarOrigin Harness 管理', style: { ...stack, gap: '22px', color: BRAND.ink } },
+      presentationNote,
       !status && !busy && !error ? h('p', { role: 'status', style: muted }, '正在读取 StarOrigin Harness 状态…') : null,
       busy || message ? h('p', { role: 'status', style: muted }, busy || message) : null,
       !busy && status?.busy ? h('p', { role: 'status', style: muted }, '任务运行中，结束后可以更改版本。') : null,

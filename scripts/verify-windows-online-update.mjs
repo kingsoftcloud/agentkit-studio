@@ -8,15 +8,29 @@ import { homedir } from 'node:os';
 import { parseArgs, promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import asar from '@electron/asar';
+import { selectQualificationChannel } from './installed-update-successor.mjs';
+import { openOnboardingConnection } from './verify-studio-onboarding-ui.mjs';
+import { DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
+import { feedObjectKey, verifyMirroredFeed } from '../src/desktop-release-feed.mjs';
 import { windowsDownloadEvidence } from '../src/windows-update-evidence.mjs';
 
 if (process.platform !== 'win32') throw new Error('Native Windows updater qualification requires Windows');
 if (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_OS !== 'Windows') throw new Error('Native default-profile update qualification requires a disposable Windows Actions Runner');
-const { values } = parseArgs({ options: { ...Object.fromEntries(['baseline', 'version', 'output'].map(key=>[key,{type:'string'}])), 'allow-full-fallback':{type:'boolean',default:false} } });
+const { values } = parseArgs({ options: { ...Object.fromEntries(['baseline', 'version', 'channel', 'output'].map(key=>[key,{type:'string'}])), 'allow-full-fallback':{type:'boolean',default:false} } });
 const executablePath = resolve(values.baseline), targetVersion=values.version;
-const publicInstaller=await fetch(`https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/${encodeURIComponent(targetVersion)}/AgentKit-Studio-win-x64.exe`,{method:'HEAD',signal:AbortSignal.timeout(60000)});
+const channel = values.channel ?? DEFAULT_RELEASE_CHANNEL;
+if (!['stable', 'develop'].includes(channel)) throw new Error('Expected a stable or develop channel');
+const origin = 'https://agentkit.ks3-cn-beijing.ksyuncs.com';
+const key = feedObjectKey({ layout: 'studio', channel, target: 'win-x64' });
+const response = await fetch(new URL(key, origin), { signal: AbortSignal.timeout(60000) });
+if (!response.ok) throw new Error(`Public ${channel} feed is unavailable: ${response.status}`);
+const feed = verifyMirroredFeed(await response.text(), { expectedVersion: targetVersion, storageOrigin: origin });
+const prefix = `${origin}/studio/${encodeURIComponent(targetVersion)}/`;
+const paths = channel === 'develop' ? ['', 'develop/'] : [''];
+if (!paths.some(path => feed.binaryUrl === prefix + path + 'AgentKit-Studio-win-x64.exe')) throw new Error('Unexpected public installer path');
+const publicInstaller = await fetch(feed.binaryUrl, { method: 'HEAD', signal: AbortSignal.timeout(60000) });
 const fullBytes=Number(publicInstaller.headers.get('content-length'));
-if (!publicInstaller.ok || !Number.isSafeInteger(fullBytes) || fullBytes<=0) throw new Error('Public target installer size is unavailable');
+if (!publicInstaller.ok || fullBytes !== feed.size) throw new Error('Public target installer size is unavailable');
 // NSIS can relaunch through Explorer, which does not inherit test overrides.
 // Exercise the real user directories in this disposable Runner.
 const evidence = resolve(values.output), home=join(homedir(),'.dsh'), journals=join(evidence,'journals');
@@ -78,13 +92,13 @@ try {
   // The new profile can save its first default model in one transaction.
   // Adding a provider and immediately changing its default contends with
   // the baseline Host's profile reconciliation on Windows.
-  await quickstart.locator('summary',{hasText:'连接'}).first().click();
-  const save=quickstart.getByRole('button',{name:'保存并继续',exact:true});
-  await expect(save).toBeEnabled({timeout:90000});
+  await openOnboardingConnection(quickstart);
   await quickstart.getByRole('combobox',{name:'提供商',exact:true}).selectOption('custom');
   await quickstart.getByLabel('API 地址',{exact:true}).fill(baseUrl);
   await quickstart.getByLabel('API Key',{exact:true}).fill('qualification-local-only');
   await quickstart.getByLabel('模型名称',{exact:true}).fill('upgrade-proof');
+  const save=quickstart.getByRole('button',{name:'保存并继续',exact:true});
+  await expect(save).toBeEnabled({timeout:90000});
   await save.click();
   await expect(guide).toBeHidden({timeout:90000});
  } else {
@@ -138,6 +152,7 @@ try {
  await composer.press('Enter');
  await expect(page.locator('body')).toContainText('Windows upgrade marker saved.',{timeout:120000});
  await page.screenshot({path:join(evidence,'windows-before-update.png'),fullPage:true});
+ await page.evaluate(selectQualificationChannel, channel);
  await page.evaluate(()=>{window.__studioUpdatePromptSettled=false;void window.dshDesktop.updates.open().finally(()=>{window.__studioUpdatePromptSettled=true;});});
  let readyOpened=false;
  const deadline=Date.now()+900000;
@@ -174,7 +189,7 @@ try {
  if(await readFile(join(home,'upgrade-retention-marker.txt'),'utf8')!=='retained across native Windows update\n') throw new Error('Shared DSH data was not retained');
  const states=(await Promise.all((await readdir(journals)).filter(name=>name.endsWith('.jsonl')).map(async name=>(await readFile(join(journals,name),'utf8')).trim().split('\n').filter(Boolean).map(line=>JSON.parse(line))))).flat().filter(state=>state.pid===baselinePid);
  const downloadEvidence=windowsDownloadEvidence({log:updaterLog,states,fullBytes});
- await writeFile(join(evidence,'windows-online-update.json'),JSON.stringify({downloadEvidence,baselineVersion:before,targetVersion,baselinePid,launcherPid,realPublicFeed:true,nativeDownload:true,nativeInstallConfirmed:true,automaticRestart:true,sharedDataRetained:true,conversationVisibleAfterRestart:true,updatedIdentity:installed.name},null,2));
+ await writeFile(join(evidence,'windows-online-update.json'),JSON.stringify({downloadEvidence,channel,baselineVersion:before,targetVersion,baselinePid,launcherPid,realPublicFeed:true,nativeDownload:true,nativeInstallConfirmed:true,automaticRestart:true,sharedDataRetained:true,conversationVisibleAfterRestart:true,updatedIdentity:installed.name},null,2));
  if(!values['allow-full-fallback'] && downloadEvidence.kind!=='native-differential') throw new Error('Real differential qualification failed: '+downloadEvidence.kind);
 } catch(error) {
  await page?.screenshot({path:join(evidence,'windows-update-failure.png'),fullPage:true}).catch(()=>{});

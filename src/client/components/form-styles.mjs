@@ -6,7 +6,7 @@ export function createFormStyles(BRAND = DEFAULT_BRAND) {
   }
 
   function buttonStyle(variant = 'outline', size) {
-    return { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', minHeight: size === 'sm' ? '28px' : '32px', boxSizing: 'border-box', border: '0.5px solid ' + (variant === 'outline' ? BRAND.controlBorder : 'transparent'), borderRadius: size === 'sm' ? '8px' : '12px', padding: size === 'sm' ? '0 10px' : '0 12px', color: variant === 'primary' ? BRAND.primaryText : variant === 'ghost' ? BRAND.inkMuted : BRAND.ink, background: variant === 'primary' ? BRAND.primaryFill : 'transparent', fontFamily: 'inherit', fontSize: size === 'sm' ? '12px' : '13px', lineHeight: '20px', fontWeight: 400, cursor: 'pointer' };
+    return { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', minHeight: size === 'sm' ? '28px' : '32px', boxSizing: 'border-box', border: '0.5px solid ' + (variant === 'outline' ? BRAND.controlBorder : 'transparent'), borderRadius: size === 'sm' ? 'var(--studio-button-radius, 8px)' : 'var(--studio-button-radius, 12px)', padding: size === 'sm' ? '0 10px' : '0 12px', color: variant === 'primary' ? BRAND.primaryText : variant === 'ghost' ? BRAND.inkMuted : BRAND.ink, background: variant === 'primary' ? BRAND.primaryFill : 'transparent', fontFamily: 'inherit', fontSize: size === 'sm' ? '12px' : '13px', lineHeight: '20px', fontWeight: 400, cursor: 'pointer' };
   }
 
   function pagerButtonStyle(disabled = false) {

@@ -3,118 +3,226 @@
   "diagram_type": "tree",
   "meta": {
     "title": "Workbench map",
-    "subtitle": "Every second-level tab belongs to one panel; links show containment, not calls",
+    "subtitle": "Where to find common tasks in the three Studio sidebar panels",
     "output": ".archify/tree-workbench-en/workbench.html",
     "locale": "en",
-    "quality_profile": "showcase"
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/kingsoftcloud/agentkit-studio",
+      "revision": "72af3c1e13fb675f297b1f08f205c97c2923d00b",
+      "provider": "github"
+    }
   },
   "nodes": [
     {
       "id": "ui",
-      "label": "Browser UI",
-      "sublabel": "one shell, four panels"
+      "label": "Studio sidebar",
+      "sublabel": "Three main panels",
+      "sources": [
+        {"path": "src/client/theme.mjs", "line": 24, "end_line": 30},
+        {"path": "src/client/dsh/mount.mjs", "line": 265, "end_line": 278}
+      ]
     },
     {
       "id": "overview",
       "parent": "ui",
       "label": "Overview",
-      "sublabel": "workspace status"
+      "sublabel": "Status and activity",
+      "sources": [
+        {"path": "src/client/theme.mjs", "line": 24, "end_line": 30},
+        {"path": "src/client/pages/overview.mjs", "line": 168, "end_line": 180},
+        {"path": "src/client/pages/overview.mjs", "line": 190, "end_line": 210}
+      ]
     },
     {
       "id": "agents",
       "parent": "ui",
       "label": "Agents",
-      "sublabel": "my agents and template gallery"
+      "sublabel": "Manage and explore",
+      "sources": [
+        {"path": "src/client/theme.mjs", "line": 24, "end_line": 30},
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 6, "end_line": 7},
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 59, "end_line": 67}
+      ]
     },
     {
       "id": "resources",
       "parent": "ui",
       "label": "Resources",
-      "sublabel": "models, tools and runtime"
+      "sublabel": "Manage and discover",
+      "sources": [
+        {"path": "src/client/components/shell.mjs", "line": 64, "end_line": 66},
+        {"path": "src/client/components/shell.mjs", "line": 44, "end_line": 52}
+      ]
     },
     {
       "id": "operations",
-      "parent": "ui",
+      "parent": "overview",
       "label": "Operations",
-      "sublabel": "builds, deployments and traces"
+      "sublabel": "Workspace status",
+      "sources": [
+        {"path": "src/client/pages/overview.mjs", "line": 168, "end_line": 180},
+        {"path": "src/client/pages/operations.mjs", "line": 25, "end_line": 27}
+      ]
     },
     {
-      "id": "o-status",
+      "id": "o-schedules",
       "parent": "overview",
-      "label": "Workspace status",
-      "sublabel": "start checks"
+      "label": "Local schedules",
+      "sublabel": "Existing plans",
+      "sources": [
+        {"path": "src/client/theme.mjs", "line": 24, "end_line": 30},
+        {"path": "src/client/pages/overview.mjs", "line": 224, "end_line": 235},
+        {"path": "src/client/components/shell.mjs", "line": 44, "end_line": 52}
+      ]
     },
     {
-      "id": "o-recent",
-      "parent": "overview",
-      "label": "Recent sessions",
-      "sublabel": "resume the last task"
-    },
-    {
-      "id": "a-local",
+      "id": "a-mine",
       "parent": "agents",
-      "label": "Local",
-      "sublabel": "agents on this machine"
+      "label": "My agents",
+      "sublabel": "Local and cloud",
+      "sources": [
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 6, "end_line": 7},
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 43, "end_line": 52},
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 59, "end_line": 67}
+      ]
     },
     {
-      "id": "a-cloud",
+      "id": "a-square",
       "parent": "agents",
-      "label": "Cloud",
-      "sublabel": "deployed agents"
+      "label": "Agent gallery",
+      "sublabel": "Experts and teams",
+      "sources": [
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 6, "end_line": 7},
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 39, "end_line": 52},
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 59, "end_line": 67}
+      ]
     },
     {
-      "id": "a-target",
-      "parent": "agents",
-      "label": "Run targets",
-      "sublabel": "where it deploys"
+      "id": "a-personal",
+      "parent": "a-square",
+      "label": "Mine",
+      "sublabel": "Personal library",
+      "sources": [
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 6, "end_line": 7},
+        {"path": "src/client/pages/expert-catalog.mjs", "line": 59, "end_line": 67}
+      ]
+    },
+    {
+      "id": "r-mine",
+      "parent": "resources",
+      "label": "My resources",
+      "sublabel": "Five categories",
+      "sources": [
+        {"path": "src/client/components/shell.mjs", "line": 64, "end_line": 66},
+        {"path": "src/client/pages/resources.mjs", "line": 7, "end_line": 13}
+      ]
+    },
+    {
+      "id": "r-discover",
+      "parent": "resources",
+      "label": "Discover",
+      "sublabel": "Browse templates",
+      "sources": [
+        {"path": "src/client/components/shell.mjs", "line": 64, "end_line": 66},
+        {"path": "src/client/pages/template-resource-library.mjs", "line": 7, "end_line": 9},
+        {"path": "src/client/pages/template-resource-library.mjs", "line": 155, "end_line": 158}
+      ]
     },
     {
       "id": "r-model",
-      "parent": "resources",
-      "label": "Models / MCP / Skills",
-      "sublabel": "resource marketplace"
+      "parent": "r-mine",
+      "label": "Models",
+      "sublabel": "Setup and keys",
+      "sources": [
+        {"path": "src/client/pages/resources.mjs", "line": 7, "end_line": 13},
+        {"path": "src/client/pages/resources.mjs", "line": 316, "end_line": 324}
+      ]
+    },
+    {
+      "id": "r-mcp",
+      "parent": "r-mine",
+      "label": "MCP",
+      "sublabel": "Local and cloud",
+      "sources": [
+        {"path": "src/client/pages/resources.mjs", "line": 7, "end_line": 13},
+        {"path": "src/client/pages/resources.mjs", "line": 358, "end_line": 366}
+      ]
+    },
+    {
+      "id": "r-skill",
+      "parent": "r-mine",
+      "label": "Skill",
+      "sublabel": "Local and cloud",
+      "sources": [
+        {"path": "src/client/pages/resources.mjs", "line": 7, "end_line": 13},
+        {"path": "src/client/pages/resources.mjs", "line": 358, "end_line": 366}
+      ]
     },
     {
       "id": "r-knowledge",
-      "parent": "resources",
-      "label": "Knowledge / Memory",
-      "sublabel": "platform resources"
+      "parent": "r-mine",
+      "label": "Knowledge base",
+      "sublabel": "KCBase",
+      "sources": [
+        {"path": "src/client/pages/resources.mjs", "line": 7, "end_line": 13},
+        {"path": "src/client/components/cloud-resource-dialog.mjs", "line": 4, "end_line": 12},
+        {"path": "src/client/pages/resources.mjs", "line": 358, "end_line": 366}
+      ]
     },
     {
-      "id": "r-runtime",
-      "parent": "resources",
-      "label": "Runtime resources",
-      "sublabel": "sandbox and workspace"
+      "id": "r-memory",
+      "parent": "r-mine",
+      "label": "Memory",
+      "sublabel": "KCMem / KSMem",
+      "sources": [
+        {"path": "src/client/pages/resources.mjs", "line": 7, "end_line": 13},
+        {"path": "src/client/components/cloud-resource-dialog.mjs", "line": 4, "end_line": 12},
+        {"path": "src/client/pages/resources.mjs", "line": 358, "end_line": 366}
+      ]
     },
     {
       "id": "p-build",
       "parent": "operations",
-      "label": "Builds and deployments",
-      "sublabel": "19-state machine"
-    },
-    {
-      "id": "p-auto",
-      "parent": "operations",
-      "label": "Automation",
-      "sublabel": "time and event triggers"
+      "label": "Build and deploy",
+      "sublabel": "Builds and records",
+      "sources": [
+        {"path": "src/client/pages/operations.mjs", "line": 25, "end_line": 27}
+      ]
     },
     {
       "id": "p-eval",
       "parent": "operations",
       "label": "Evaluation",
-      "sublabel": "EvalSet and regressions"
+      "sublabel": "Tasks and results",
+      "sources": [
+        {"path": "src/client/pages/operations.mjs", "line": 25, "end_line": 27}
+      ]
     },
     {
       "id": "p-observe",
       "parent": "operations",
       "label": "Observability",
-      "sublabel": "OTLP traces"
+      "sublabel": "Run traces",
+      "sources": [
+        {"path": "src/client/pages/operations.mjs", "line": 25, "end_line": 27}
+      ]
     },
     {
       "id": "p-channel",
       "parent": "operations",
       "label": "Channels",
-      "sublabel": "external message ingress"
+      "sublabel": "Messaging",
+      "sources": [
+        {"path": "src/client/pages/operations.mjs", "line": 25, "end_line": 27}
+      ]
     }
-  ]
+  ],
+  "layout": {
+    "direction": "down",
+    "nodeW": 112,
+    "nodeMaxW": 136,
+    "gapX": 16,
+    "gapY": 36
+  }
 }

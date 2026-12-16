@@ -1,4 +1,4 @@
-import { actionLabel, labels, reference } from './library-action.mjs';
+import { actionLabel, labels, reference, requiresAgentPreset } from './library-action.mjs';
 import { templateSymbol } from './template-symbols.mjs';
 
 const paths = {
@@ -53,6 +53,7 @@ export function createLibraryDetail({ ui, hostRemote }) {
     const members = item.roles || [];
     const ready = item.installed && item.installedStatus === 'ready';
     const people = kind === 'agent' || kind === 'team';
+    const requiresStudio = ui.agentPresetsUnavailable && requiresAgentPreset(item);
     const doc = item.docs || item.origin?.url;
     const tags = (item.tags || []).filter(tag => tag !== item.topic).slice(0, 2);
     useEffect(() => {
@@ -116,7 +117,7 @@ export function createLibraryDetail({ ui, hostRemote }) {
             h('ol', null, item.steps.map((step, i) => h('li', { key: i }, step)))),
           prompts.length > 0 && h('section', null, h('h3', null, '试试这样问'),
             h('div', { className: 'ak-prompts' }, prompts.map((prompt, i) =>
-              kind === 'agent' || kind === 'team' || item.starter
+              !ui.agentPresetsUnavailable && (people || item.starter)
                 ? h('button', { key: i, disabled: busy || action.pending,
                   onClick: () => action.use(item, prompt, action.bindings) }, prompt, glyph(h, 'arrow', 17))
                 : h('p', { key: i }, prompt)))),
@@ -132,14 +133,15 @@ export function createLibraryDetail({ ui, hostRemote }) {
           action.error && h('div', { className: 'ak-error', role: 'alert' }, action.error),
           action.notice && h('div', { role: 'status' }, action.notice),
           h('div', { className: 'ak-detail-actions' },
-            h('span', { className: 'ak-caption' }, busy ? action.progress.label : action.setup?.draft ? '保留所选示例，发送前可编辑'
+            h('span', { className: 'ak-caption' }, busy ? action.progress.label : requiresStudio ? '使用此模板发起任务，请打开 AgentKit Studio 桌面端'
+              : action.setup?.draft ? '保留所选示例，发送前可编辑'
               : kind === 'team' ? '填写任务后再开始协作'
                 : kind === 'agent' || ready && item.starter ? '打开新对话，发送前可编辑'
                   : kind === 'skill' ? '安装到本机，可绑定到智能体' : ready ? '可在资源库中管理' : '连接后会检查可用工具'),
             busy && action.progress.cancellable && h('button', { className: 'ak-quiet', onClick: action.cancel }, '取消'),
             !busy && !action.setup && kind === 'agent' && h('button', { className: 'ak-quiet', onClick: () => action.use(item, '', {}, 'customize') }, '自定义创建'),
-            !busy && !action.setup && kind === 'agent' && h('button', { className: 'ak-quiet', onClick: () => action.use(item, '', {}, 'configure') }, '使用设置'),
+            !busy && !action.setup && !requiresStudio && kind === 'agent' && h('button', { className: 'ak-quiet', onClick: () => action.use(item, '', {}, 'configure') }, '使用设置'),
             !busy && ready && item.starter && h('button', { className: 'ak-quiet', onClick: () => onManage(kind) }, '管理'),
-            h('button', { className: 'ak-accent', 'data-variant': 'primary', onClick: submit, disabled: busy || action.pending }, busy ? '准备中…' : label)))));
+            !requiresStudio && h('button', { className: 'ak-accent', 'data-variant': 'primary', onClick: submit, disabled: busy || action.pending }, busy ? '准备中…' : label)))));
   };
 }

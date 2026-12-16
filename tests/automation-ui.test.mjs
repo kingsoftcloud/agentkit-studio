@@ -62,7 +62,7 @@ function harness(initialProps = {}, confirm = async () => true) {
     scheduleOccurrences: async id => { calls.push(id); return { items: [] }; },
   };
   const window = { setInterval: callback => { intervals.add(callback); return callback; }, clearInterval: callback => intervals.delete(callback) };
-  const names = ['StudioSubnav', 'ResourcesPage', 'CodexPluginMarketItem', 'RuntimeResourcesPage', 'OperationalPageHeading', 'Pill', 'EmptyState', 'ResourceDialog', 'StudioPageTabs', 'OperationalPager', 'ScheduleDeliveryPicker', 'ScheduleDeliveryResult'];
+  const names = ['StudioSubnav', 'ResourcesPage', 'CodexPluginMarketItem', 'OperationalPageHeading', 'Pill', 'EmptyState', 'ResourceDialog', 'StudioPageTabs', 'OperationalPager'];
   const { AutomationPage: Page } = createAutomationPage({
     ui: { React: { createElement: h, useState, useEffect, useRef, Fragment: 'fragment' }, BRAND: {}, buttonStyle: () => ({}), inputStyle: () => ({}), ...Object.fromEntries(names.map(name => [name, name])) }, hostRemote: api, actions: { confirm }, window, document: { hidden: false },
   });
@@ -144,20 +144,19 @@ test('background reads do not overlap or query future tasks on every timer tick'
   pending.resolve({ items: ui.rows }); await ui.settle();
 });
 
-test('the open detail updates to the terminal result and delivery status on a refresh', async () => {
+test('the open detail updates to the terminal result on a refresh', async () => {
   const ui = harness(); await ui.ready();
   ui.api.scheduleOccurrences = async id => ({ items: [{ occurrenceId: `${id}-run`, state: 'running' }] });
   ui.buttons('详情')[0].props.onClick(); await ui.settle();
   assert.match(ui.text(ui.dialog()), /执行中/);
   ui.api.scheduleOccurrences = async id => ({ items: [{ occurrenceId: `${id}-run`, state: 'succeeded', trigger: 'schedule',
-    agentVersionId: 'deployed-v4', sessionId: 'scheduled-session', runId: 'scheduled-response', deliveryState: 'delivered', resultText: 'Saved output' }] });
+    agentVersionId: 'deployed-v4', sessionId: 'scheduled-session', runId: 'scheduled-response', resultText: 'Saved output' }] });
   await ui.tick();
   assert.doesNotMatch(ui.text(ui.dialog()), /执行中/);
   assert.match(ui.text(ui.dialog()), /执行成功/);
   assert.match(ui.text(ui.dialog()), /定时触发.*deployed-v4.*scheduled-session.*scheduled-response/);
   assert.equal(ui.nodes().find(node => node.props['data-schedule-occurrence'] === 'a-run').props['data-schedule-execution-state'], 'succeeded');
-  const result = ui.nodes().find(node => node.type === 'ScheduleDeliveryResult');
-  assert.equal(result.props.item.deliveryState, 'delivered');
+  assert.match(ui.text(ui.dialog()), /查看执行结果.*Saved output/);
 });
 
 test('closing a detail or changing execution scope ignores late failures and records', async () => {
@@ -272,6 +271,28 @@ test('legacy local automation keeps existing task controls without cloud or crea
   assert.deepEqual(writes, [['ar-test', 'a', undefined]]);
 });
 
+test('a cloud Agent without a scheduling contract can be changed and retried without blocking a later supported response', async () => {
+  const id = 'ar-cloud-codex';
+  let back = false;
+  const ui = harness({ embedded: true, agent: { ...cloudAgent(id), spec: { runtime: { type: 'codex' } } }, onBack: () => { back = true; } });
+  let availability = { catalogReadable: true, schedulerEnabled: true, readyAgentIds: [] };
+  ui.api.schedules = async () => ({ items: [], availability });
+  await ui.settle();
+  const state = () => ui.nodes().find(node => node.type === 'EmptyState').props;
+  assert.match(state().detail, /Codex Agent.*调度服务/);
+  assert.doesNotMatch(state().detail, /DSH Native Harness/);
+  assert.equal(ui.buttons('新建自动化').length, 0);
+  ui.buttons('选择其他智能体')[0].props.onClick();
+  assert.equal(back, true);
+  availability.schedulerEnabled = false;
+  ui.buttons('重新加载')[0].props.onClick(); await ui.settle();
+  assert.match(state().title, /尚未开放云端调度/);
+  availability = scopedAvailability(id);
+  ui.buttons('重新加载')[0].props.onClick(); await ui.settle();
+  ui.buttons('新建自动化')[0].props.onClick(); await ui.settle();
+  assert.match(ui.text(ui.dialog()), /Cloud ar-cloud-codex/);
+});
+
 test('embedded catalog distinguishes confirmed empty, denied, failed and filtered results with working recovery actions', async () => {
   const id = 'ar-console', ui = harness({ embedded: true, agent: cloudAgent(id) });
   const state = () => ui.nodes().find(node => node.type === 'EmptyState').props;
@@ -288,8 +309,8 @@ test('embedded catalog distinguishes confirmed empty, denied, failed and filtere
   assert.equal(state().illustration, 'load');
   result = { items: [], availability: { catalogReadable: true, schedulerEnabled: true, readyAgentIds: [] } };
   ui.buttons('重新加载')[0].props.onClick(); await ui.settle();
-  assert.equal(state().title, '暂无自动化任务');
-  assert.match(state().detail, /尚未确认此运行时/);
+  assert.match(state().title, /无法新建自动化/);
+  assert.match(state().detail, /云端运行/);
   result = { items: [scopedTask(id, 'weekly')], availability: scopedAvailability(id) };
   ui.buttons('重新加载')[0].props.onClick(); await ui.settle();
   ui.nodes().find(node => node.props['aria-label'] === '搜索自动化').props.onChange({ target: { value: 'no match' } });
@@ -310,4 +331,48 @@ test('cloud workspace keeps navigation when every task read fails and can reload
   ui.api.schedules = async () => ({ items: [task('recovered')], availability: scopedAvailability('ar-test') });
   ui.buttons('重新加载')[0].props.onClick(); await ui.settle();
   assert.ok(ui.nodes().some(node => ui.text(node).includes('Task recovered')));
+});
+
+test('KSXC setup and read-only policy reflect the current cloud deployment', async () => {
+  const id = 'ar-ksxc';
+  const ui = harness({ embedded: true, agent: { ...cloudAgent(id), spec: { runtime: { type: 'ksxc' } } } });
+  let availability = { catalogReadable: true, schedulerEnabled: true, readyAgentIds: [], unavailableReason: 'ksxc_identity_required' };
+  ui.api.schedules = async () => ({ items: [], availability });
+  await ui.settle();
+  const empty = () => ui.nodes().find(node => node.type === 'EmptyState').props;
+  assert.match(empty().detail, /IAM/);
+  availability.unavailableReason = 'ksxc_connection_required';
+  ui.buttons('重新加载')[0].props.onClick(); await ui.settle();
+  assert.match(empty().detail, /KSXC/);
+  assert.equal(ui.buttons('新建自动化').length, 0);
+  availability = { ...scopedAvailability(id), readOnlyAgentIds: [id] };
+  ui.buttons('重新加载')[0].props.onClick(); await ui.settle();
+  ui.buttons('新建自动化')[0].props.onClick(); await ui.settle();
+  assert.match(ui.text(ui.dialog()), /只读.*审批.*暂停/);
+});
+
+test('uncertain runs show recovery IDs and require confirmation before resuming', async () => {
+  const id = 'ar-cloud-codex', confirmations = [], updates = [];
+  const ui = harness({ embedded: true, agent: cloudAgent(id) }, async options => {
+    confirmations.push(options); return confirmations.length > 1;
+  });
+  const row = { ...scopedTask(id, 'one'), enabled: false, disabledReason: 'execution_result_unknown' };
+  ui.api.schedules = async () => ({ items: [row], availability: scopedAvailability(id) });
+  ui.api.updateSchedule = async (...args) => updates.push(args);
+  ui.api.scheduleOccurrences = async () => ({ items: [{ taskId: 'one', occurrenceId: 'occ-one', state: 'failed',
+    sessionId: 'session-one', commandId: 'command-one', errorCode: row.disabledReason, detail: 'internal error text' }] });
+  await ui.settle();
+  assert.equal(ui.buttons('执行一次')[0].props.disabled, true);
+  ui.buttons('执行记录').at(-1).props.onClick(); await ui.settle();
+  const content = ui.nodes().map(ui.text).join(' ');
+  assert.match(content, /先核对云端会话/);
+  assert.match(content, /session-one.*command-one/);
+  assert.doesNotMatch(content, /internal error text/);
+  const resume = () => ui.nodes().find(node => node.props.role === 'switch').props.onClick();
+  resume(); await ui.settle();
+  assert.equal(updates.length, 0);
+  assert.match(confirmations[0].detail, /结果尚未确认/);
+  resume(); await ui.settle();
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0][2].enabled, true);
 });

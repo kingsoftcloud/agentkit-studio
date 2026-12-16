@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/README.i18n.yaml b/apps/desktop/README.i18n.yaml
-index c11742818d32d36dbb1999d20939026d6a5a1e87..fc8d775af7c1ca50551e7df0a8aa06bcb4159333 100644
+index c11742818d32d36dbb1999d20939026d6a5a1e87..f9dbc9ea28cc41d31d2b6832487ee2c09159d41b 100644
 --- a/apps/desktop/README.i18n.yaml
 +++ b/apps/desktop/README.i18n.yaml
 @@ -60,8 +60,8 @@
@@ -8,13 +8,13 @@ index c11742818d32d36dbb1999d20939026d6a5a1e87..fc8d775af7c1ca50551e7df0a8aa06bc
  /deepseek-harness-desktop/updates/local-desktop-settings:
 -  en: 4309fec655fed1a7
 -  zh: 776a10e90a9ce5da
-+  en: 42cd4f4f66690fcb
-+  zh: eb7541104ae48fea
++  en: 4d153ea33c7a052c
++  zh: 2e3c23b80ef56dba
  /deepseek-harness-desktop/updates/mandatory-update-policy:
    en: 27992faa0c2fc30b
    zh: d0fcf60a3c776553
 diff --git a/apps/desktop/README.md b/apps/desktop/README.md
-index edf07aafd0a62e77d665fce87f9ef648d1efa592..0841614a13e706734db878f91934bef38ced1429 100644
+index edf07aafd0a62e77d665fce87f9ef648d1efa592..91cf9d0b6ca9f356cb78294a9bf50bcbc2cc3880 100644
 --- a/apps/desktop/README.md
 +++ b/apps/desktop/README.md
 @@ -320,7 +320,7 @@ On first launch, including after an upgrade, Desktop creates this document if it
@@ -22,12 +22,12 @@ index edf07aafd0a62e77d665fce87f9ef648d1efa592..0841614a13e706734db878f91934bef3
  Startup initialization migrates a valid unversioned document to `"version": "1"`, removing any unversioned `updates.channelUnlocked` field and resetting an unversioned `updates.channel` of `"nightly"` to `"stable"`, while never overwriting versioned documents, malformed JSON, invalid structure, unsupported `version` values, or invalid fields; an omitted `updates` object or `allowTestAuthPopupWindow` field resolves to `false`. Set the field to `true` to permit test authentication dialogs, then fully quit and restart the application. Set it back to `false` and restart to suppress them again. Creation, read, or validation failures use the default `false` without blocking startup. Desktop attempts to warn through the Electron console with the file path; unavailable logging does not block startup. Correct the file and restart to apply an explicit setting. Unknown fields are preserved. Installation updates retain this user-data file; Windows uninstallation removes it under the [uninstall rules](#windows-uninstall-rules).
  
 -**Update channel** in **Settings → General** offers **Stable** (`stable`) and **Development** (`develop`) without unlocking. With no saved channel, a package marked `dshDesktopUpdateChannel: develop` uses `develop`. Other packages default to `stable`. Saved public channels take precedence. Legacy or locked `nightly` selections resolve to `stable`. **Nightly** (`nightly`) requires `"version": "1"` and `updates.channelUnlocked: true`. Clicking **Current version** five times opens a warning about crashes, broken features and session or local-data incompatibility; confirming writes the version, `updates.channel: "nightly"` and unlock eligibility through a dedicated IPC action. Public channel changes preserve existing valid eligibility without granting it. Requests retain `x-client-channel-source: default` until unlocked and `explicit` afterward, including when an unlocked user selects another channel. Publishers choose versions independently of version suffixes and packaged channel metadata; Stable can also deliver alpha or RC versions. External edits and deletion are read only on the next launch; no file watcher runs, the authentication-popup setting remains startup-only, and UI writes require no concurrent external edits.
-+**Update channel** in **Settings → General** offers **Stable** (`stable`) and **Development** (`develop`) without unlocking. With no saved channel, a package marked `dshDesktopUpdateChannel: develop` uses `develop`. An AgentKit Studio package marked `nightly` uses that channel without unlocking manual selection. Other packages default to `stable`. Saved public channels take precedence. Legacy or locked `nightly` selections resolve to `stable`. **Nightly** (`nightly`) requires `"version": "1"` and `updates.channelUnlocked: true`. Clicking **Current version** five times opens a warning about crashes, broken features and session or local-data incompatibility; confirming writes the version, `updates.channel: "nightly"` and unlock eligibility through a dedicated IPC action. Public channel changes preserve existing valid eligibility without granting it. Requests retain `x-client-channel-source: default` until unlocked and `explicit` afterward, including when an unlocked user selects another channel. Publishers choose versions independently of version suffixes and packaged channel metadata; Stable can also deliver alpha or RC versions. External edits and deletion are read only on the next launch; no file watcher runs, the authentication-popup setting remains startup-only, and UI writes require no concurrent external edits.
++**Update channel** in **Settings → General** offers **Stable** (`stable`) and **Development** (`develop`) without unlocking. With no saved channel, a package marked `dshDesktopUpdateChannel: develop` uses `develop`. Other packages default to `stable`. Saved public channels take precedence. AgentKit Studio shows its bundled plugin version and desktop build. It migrates saved `nightly` selections to `stable`, clears prior unlocks, and offers only the two public channels. In DeepSeek Harness, legacy or locked `nightly` selections resolve to `stable`. **Nightly** (`nightly`) requires `"version": "1"` and `updates.channelUnlocked: true`. Clicking **Current version** five times opens a warning about crashes, broken features and session or local-data incompatibility; confirming writes the version, `updates.channel: "nightly"` and unlock eligibility through a dedicated IPC action. Public channel changes preserve existing valid eligibility without granting it. Requests retain `x-client-channel-source: default` until unlocked and `explicit` afterward, including when an unlocked user selects another channel. Publishers choose versions independently of version suffixes and packaged channel metadata; Stable can also deliver alpha or RC versions. External edits and deletion are read only on the next launch; no file watcher runs, the authentication-popup setting remains startup-only, and UI writes require no concurrent external edits.
  
  During a UI switch, the selector shows the pending choice with a loading indicator. Failure restores the actual runtime selection and shows a short toast; ordinary save failures keep the current channel and update target accessible. Invalid startup settings or failure to retire the previous update suspends update operations; without a mandatory policy block, the application remains usable. Startup settings errors show a non-blocking ten-second toast with a details action. The update indicator retains the suspension reason independently of download progress; open it for recovery guidance and a button to reveal the settings file. Fix the file, then choose **Reload settings** in the error details or restart; this explicit reload applies only update settings and never rewrites the file. The reload button shows a busy indicator for at least half a second and rejects repeated clicks. Invalid files keep updates paused. Selecting a valid channel in Settings can also recover an invalid channel; malformed JSON must be repaired first. A known mandatory-update block remains enforced; its configuration-error action opens the same file-location and reload dialog. Successful channel changes trigger a fresh mandatory-policy check, waiting for an older channel’s in-flight check if necessary. Successful switching retires pending checks, downloads and installation eligibility before checking the new feed, including when both feeds advertise the same version. Switching never downgrades or installs automatically. Installation preparation rejects UI switches; once `quitAndInstall()` hands off, file edits cannot cancel that installation.
  
 diff --git a/apps/desktop/README.zh.md b/apps/desktop/README.zh.md
-index a770e763e740534e6e6b82e4937274da24ee6f79..b896ba9f31f1f84e29b34357dd202b16a8b7d756 100644
+index a770e763e740534e6e6b82e4937274da24ee6f79..f7e347d298dab6c8bc46888a83cad0e7d8af6786 100644
 --- a/apps/desktop/README.zh.md
 +++ b/apps/desktop/README.zh.md
 @@ -320,7 +320,7 @@ Electron 主进程在启动时读取一次 `app.getPath('userData')/desktop/sett
@@ -35,12 +35,28 @@ index a770e763e740534e6e6b82e4937274da24ee6f79..b896ba9f31f1f84e29b34357dd202b16
  启动初始化会将有效的无版本文件原地迁移至 `"version": "1"`，移除无版本的 `updates.channelUnlocked` 字段并将无版本的 `"nightly"` 渠道重置为 `"stable"`，但绝不覆盖已带版本的文件、损坏的 JSON、无效文档结构、不支持的 `version` 值或无效字段；缺少 `updates` 对象或 `allowTestAuthPopupWindow` 字段时按 `false` 处理。将字段设为 `true` 后完全退出并重启应用，即可允许测试鉴权弹窗。改回 `false` 并重启即可再次禁止。创建、读取或校验失败时使用默认值 `false`，不阻止启动。Desktop 尝试在 Electron 控制台记录包含文件路径的警告；日志不可用也不阻止启动。修正文件并重启后才会应用显式设置。未知字段会保留。安装更新保留此用户数据文件；Windows 卸载按[卸载规则](#windows-uninstall-rules)删除它。
  
 -**设置 → 通用设置**中的**更新渠道**无需解锁即可选择**正式版**（`stable`）和**开发版**（`develop`）。未保存渠道时，带有 `dshDesktopUpdateChannel: develop` 标记的包默认使用 `develop`，其他包默认使用 `stable`。已保存的公开渠道优先。旧版或未解锁的 `nightly` 设置使用 `stable`。**每日构建**（`nightly`）要求 `"version": "1"` 且 `updates.channelUnlocked: true`。连续点击五次**当前版本**会打开风险弹窗，提示崩溃、功能异常、会话或本地数据不兼容；确认后通过独立 IPC 动作写入版本、`updates.channel: "nightly"` 和解锁资格。公开渠道切换保留既有有效资格，不授予新资格。请求在解锁前保持 `x-client-channel-source: default`，解锁后使用 `explicit`，已解锁用户选择其他渠道时也如此。发布者独立于版本后缀和包内渠道标记选择版本；正式版也可提供 alpha 或 RC 版本。外部编辑和删除仅在下次启动读取，不运行文件监听器；鉴权弹窗设置仍须重启生效；外部编辑器不得与 UI 保存并发写入。
-+**设置 → 通用设置**中的**更新渠道**无需解锁即可选择**正式版**（`stable`）和**开发版**（`develop`）。未保存渠道时，带有 `dshDesktopUpdateChannel: develop` 标记的包默认使用 `develop`，标记为 `nightly` 的 AgentKit Studio 安装包默认跟随每日构建，用户手动选择每日构建仍需解锁。其他包默认使用 `stable`。已保存的公开渠道优先。旧版或未解锁的 `nightly` 设置使用 `stable`。**每日构建**（`nightly`）要求 `"version": "1"` 且 `updates.channelUnlocked: true`。连续点击五次**当前版本**会打开风险弹窗，提示崩溃、功能异常、会话或本地数据不兼容；确认后通过独立 IPC 动作写入版本、`updates.channel: "nightly"` 和解锁资格。公开渠道切换保留既有有效资格，不授予新资格。请求在解锁前保持 `x-client-channel-source: default`，解锁后使用 `explicit`，已解锁用户选择其他渠道时也如此。发布者独立于版本后缀和包内渠道标记选择版本；正式版也可提供 alpha 或 RC 版本。外部编辑和删除仅在下次启动读取，不运行文件监听器；鉴权弹窗设置仍须重启生效；外部编辑器不得与 UI 保存并发写入。
++**设置 → 通用设置**中的**更新渠道**无需解锁即可选择**正式版**（`stable`）和**开发版**（`develop`）。未保存渠道时，带有 `dshDesktopUpdateChannel: develop` 标记的包默认使用 `develop`。其他包默认使用 `stable`，已保存的公开渠道优先。AgentKit Studio 显示内置插件版本和桌面构建号，自动将已保存的 `nightly` 迁移到 `stable` 并清除解锁记录，只提供两个公开渠道。在 DeepSeek Harness 中，旧版或未解锁的 `nightly` 设置使用 `stable`。**每日构建**（`nightly`）要求 `"version": "1"` 且 `updates.channelUnlocked: true`。连续点击五次**当前版本**会打开风险弹窗，提示崩溃、功能异常、会话或本地数据不兼容；确认后通过独立 IPC 动作写入版本、`updates.channel: "nightly"` 和解锁资格。公开渠道切换保留既有有效资格，不授予新资格。请求在解锁前保持 `x-client-channel-source: default`，解锁后使用 `explicit`，已解锁用户选择其他渠道时也如此。发布者独立于版本后缀和包内渠道标记选择版本；正式版也可提供 alpha 或 RC 版本。外部编辑和删除仅在下次启动读取，不运行文件监听器；鉴权弹窗设置仍须重启生效；外部编辑器不得与 UI 保存并发写入。
  
  UI 切换期间，选择器显示待应用选项和加载指示；失败时恢复实际运行渠道，并显示简短 toast。普通保存失败不会阻止使用当前渠道及旧更新目标。启动配置无效或无法撤销旧更新安装资格会暂停更新操作；没有强更策略阻塞时，主应用仍可使用。启动配置错误会显示持续十秒、可查看详情的非阻塞提示。更新入口独立于下载进度保留暂停原因；打开后可查看恢复指引、配置路径并在系统文件管理器中定位文件。修正文件后，可在错误详情中选择**重新读取配置**或重启；显式重读只应用更新配置，不改写文件。重读按钮至少显示半秒加载指示，期间不接受重复点击；文件仍无效时继续暂停更新。在设置中选择有效渠道也可恢复无效渠道；JSON 损坏须先修复文件。已知强更阻塞继续生效；强更页面的配置异常入口可打开同一文件定位和重读对话框。渠道切换成功后立即重新检查强更策略；如旧渠道的检查仍在进行，则等待其完成后检查新渠道。切换成功时先收尾检查、下载并撤销安装资格，再检查新渠道；两个渠道版本号相同也遵循该规则。切换不降级，也不自动安装。安装准备期间拒绝 UI 切换；调用 `quitAndInstall()` 交接后，编辑文件不能取消本次安装。
  
+diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
+index 859e3825e13cbabe4a4993b5a51298f2b17e7939..6932960fad3e8b31143083c74f3f8c35073b59c9 100644
+--- a/apps/desktop/scripts/electron-builder-config.mjs
++++ b/apps/desktop/scripts/electron-builder-config.mjs
+@@ -126,7 +126,10 @@ export function createElectronBuilderConfig(
+     appId,
+     protocols: [{ name: 'DeepSeek Harness', schemes: ['dsh'] }],
+     extraMetadata: {
+-      ...(productName === 'AgentKit Studio' ? { name: 'agentkit-studio-desktop' } : {}),
++      ...(productName === 'AgentKit Studio' ? {
++        name: 'agentkit-studio-desktop',
++        studioPluginVersion: env.DSH_DESKTOP_STUDIO_VERSION,
++      } : {}),
+       dshDesktopAppId: appId,
+       dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
+       ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 81d35172f8ad52c7bb7e79d9c45f7871473df7a2..d0f8fdd691be4bee67fa88b72474bad2e7348c1f 100644
+index 81d35172f8ad52c7bb7e79d9c45f7871473df7a2..de7fd686ee363dbe1e988c0cfc764a67424636dd 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -4,6 +4,7 @@ import { installFileActions } from './file-actions.ts'
@@ -51,7 +67,16 @@ index 81d35172f8ad52c7bb7e79d9c45f7871473df7a2..d0f8fdd691be4bee67fa88b72474bad2
  import { isDesktopUpdateChannel } from './settings-file.ts'
  import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
  import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
-@@ -760,9 +761,8 @@ async function main(): Promise<void> {
+@@ -403,7 +404,7 @@ async function main(): Promise<void> {
+     studioTelemetry = await openStudioTelemetry()
+     studioTelemetry?.beginLaunch()
+   }
+-  const desktopSettings = await readDesktopSettings(app.getPath('userData'))
++  const desktopSettings = await readDesktopSettings(app.getPath('userData'), studioDesktop)
+   void pruneCrashReports(app.getPath('logs'))
+   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
+   const updateJournal = journalDirectory === undefined ? undefined : new DesktopUpdateJournal(journalDirectory, app.getVersion())
+@@ -760,18 +761,22 @@ async function main(): Promise<void> {
    }
  
    const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
@@ -59,11 +84,17 @@ index 81d35172f8ad52c7bb7e79d9c45f7871473df7a2..d0f8fdd691be4bee67fa88b72474bad2
 -    && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'develop' ? 'develop' : 'stable'
 -  const channelSettings = new DesktopUpdateSettings(app.getPath('userData'), defaultChannel)
 +  const defaultUpdateChannel = resolveDesktopDefaultUpdateChannel(manifest)
-+  const channelSettings = new DesktopUpdateSettings(app.getPath('userData'), defaultUpdateChannel)
++  const channelSettings = new DesktopUpdateSettings(app.getPath('userData'), defaultUpdateChannel, studioDesktop)
++  const pluginVersion = typeof manifest === 'object' && manifest !== null && 'studioPluginVersion' in manifest
++    && typeof manifest.studioPluginVersion === 'string' ? manifest.studioPluginVersion : undefined
++  const studioRelease = studioDesktop ? { studioVersion: pluginVersion
++    ? `AgentKit Studio ${pluginVersion} (${app.getVersion()})` : `AgentKit Studio ${app.getVersion()}` } : {}
    const initialChannel = await channelSettings.load()
    let configVersion: DesktopUpdateConfigVersion = initialChannel.kind === 'ready' ? initialChannel.configVersion : '0'
    channelState = {
-@@ -771,7 +771,7 @@ async function main(): Promise<void> {
++    ...studioRelease,
+     channel: initialChannel.kind === 'ready' ? initialChannel.channel : null,
+     unlocked: initialChannel.kind === 'ready' ? initialChannel.unlocked : false,
      changing: false,
      ...(initialChannel.kind === 'error' ? { error: configurationFailure(initialChannel.error) } : {}),
    }
@@ -72,7 +103,25 @@ index 81d35172f8ad52c7bb7e79d9c45f7871473df7a2..d0f8fdd691be4bee67fa88b72474bad2
    let cachedBundledDshVersion: string | undefined
    const readBundledDshVersion = (): string =>
      cachedBundledDshVersion ??= app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : app.getVersion()
-@@ -1015,7 +1015,7 @@ async function main(): Promise<void> {
+@@ -840,7 +845,8 @@ async function main(): Promise<void> {
+   )
+ 
+   if (initialChannel.kind === 'error') updates.suspendConfiguration(initialChannel.error.path)
+-  const publishChannel = (state: DesktopChannelState): DesktopChannelState => {
++  const publishChannel = (next: DesktopChannelState): DesktopChannelState => {
++    const state = { ...next, ...studioRelease }
+     channelState = state
+     for (const window of BrowserWindow.getAllWindows()) {
+       window.webContents.send(DESKTOP_IPC.updatesChannelChanged, state)
+@@ -990,6 +996,7 @@ async function main(): Promise<void> {
+   const changeChannel = async (channel: unknown, unlock: boolean): Promise<DesktopChannelChangeResult> => {
+     if (!isDesktopUpdateChannel(channel)) throw new Error('desktop update: unsupported channel')
+     if (channelState === undefined) throw new Error('desktop update: settings are not initialized')
++    if (studioDesktop && channel === 'nightly') throw new Error('desktop update: Studio supports stable and develop only')
+     if (channel === 'nightly' && !channelState.unlocked && !unlock) {
+       throw new Error('desktop update: nightly requires explicit confirmation')
+     }
+@@ -1015,7 +1022,7 @@ async function main(): Promise<void> {
            }
            throw error
          }
@@ -81,11 +130,71 @@ index 81d35172f8ad52c7bb7e79d9c45f7871473df7a2..d0f8fdd691be4bee67fa88b72474bad2
        if (kind === 'applied') void mandatoryPolicy?.check('channel-change', true).catch((error: unknown) => { console.error(error) })
        return {
          kind,
+diff --git a/apps/desktop/src/settings-file.ts b/apps/desktop/src/settings-file.ts
+index 4b98bf8cded36fd8c53c34d21004cd142d87d675..252cf23c6517bf184decd8e043fc7bd6f9b6bd7f 100644
+--- a/apps/desktop/src/settings-file.ts
++++ b/apps/desktop/src/settings-file.ts
+@@ -100,8 +100,17 @@ function desktopSettingsPath(userData: string): string {
+ export class DesktopSettingsFile {
+   readonly path: string
+ 
+-  /** @param userData - Electron userData, independent of Host and DSH_HOME. */
+-  constructor(userData: string) { this.path = desktopSettingsPath(userData) }
++  /**
++   * @param userData - Electron userData, independent of Host and DSH_HOME.
++   * @param retireNightly - Migrate the Studio-only retired channel under the settings writer lock.
++   */
++  constructor(userData: string, private readonly retireNightly = false) { this.path = desktopSettingsPath(userData) }
++
++  private needsMigration({ document, fields }: Extract<DesktopSettingsRead, { kind: 'ready' }>): boolean {
++    if (hasInvalidField(fields)) return false
++    return document.version !== DESKTOP_SETTINGS_VERSION
++      || (this.retireNightly && (document.updates?.channel === 'nightly' || document.updates?.channelUnlocked === true))
++  }
+ 
+   /** @returns Fresh file and field states; performs no creation or repair. */
+   async read(): Promise<DesktopSettingsRead> {
+@@ -140,7 +149,7 @@ export class DesktopSettingsFile {
+   async initialize(): Promise<DesktopSettingsRead> {
+     const current = await this.read()
+     if (current.kind === 'error') return current
+-    if (current.kind === 'ready' && (current.document.version === DESKTOP_SETTINGS_VERSION || hasInvalidField(current.fields))) {
++    if (current.kind === 'ready' && !this.needsMigration(current)) {
+       return current
+     }
+     try { return await this.mutate({ kind: 'initialize' }) } catch (error) {
+@@ -172,7 +181,7 @@ export class DesktopSettingsFile {
+         if (current.kind === 'error') throw current.error
+         if (request.kind === 'initialize') {
+           if (current.kind === 'ready') {
+-            if (current.document.version === DESKTOP_SETTINGS_VERSION || hasInvalidField(current.fields)) return current
++            if (!this.needsMigration(current)) return current
+             const next = migrateLegacyDocument(current.document)
+             const raw = `${JSON.stringify(next, null, 2)}\n`
+             effect = 'unknown'
+diff --git a/apps/desktop/src/settings.ts b/apps/desktop/src/settings.ts
+index 55521bbc416b7a08afa3712dcb24150525101322..fba6f0ce4ebcd96bc77b280bdd7814f8d72e9139 100644
+--- a/apps/desktop/src/settings.ts
++++ b/apps/desktop/src/settings.ts
+@@ -9,10 +9,11 @@ export interface DesktopSettings {
+ /**
+  * Initialize the shared document explicitly at startup, then resolve the popup preference.
+  * @param userData - Electron userData, independent of DSH_HOME.
++ * @param retireNightly - Clear the retired Studio update option during settings initialization.
+  * @returns Validated popup preference, or false with a diagnostic on failure; changes require restart.
+  */
+-export async function readDesktopSettings(userData: string): Promise<DesktopSettings> {
+-  const file = new DesktopSettingsFile(userData)
++export async function readDesktopSettings(userData: string, retireNightly = false): Promise<DesktopSettings> {
++  const file = new DesktopSettingsFile(userData, retireNightly)
+   const result = await file.initialize()
+   const preference = result.kind === 'ready' ? result.fields.allowTestAuthPopupWindow : undefined
+   if (preference?.kind === 'valid') return { updates: { allowTestAuthPopupWindow: preference.value } }
 diff --git a/apps/desktop/src/update-channel.ts b/apps/desktop/src/update-channel.ts
-index 0ac9f752a76323fe457d87f1cbc3d6423b1c6596..f40d6ba1cd0a88771badef503bef2a6e11d4d78f 100644
+index 0ac9f752a76323fe457d87f1cbc3d6423b1c6596..65fde2650bb142dfb5d896ee9d797650d27c585f 100644
 --- a/apps/desktop/src/update-channel.ts
 +++ b/apps/desktop/src/update-channel.ts
-@@ -3,3 +3,16 @@ import type { DesktopUpdatePreferences } from './settings-file.ts'
+@@ -3,3 +3,14 @@ import type { DesktopUpdatePreferences } from './settings-file.ts'
  
  /** Update channel identifier (`stable`, `develop` or `nightly`). */
  export type DesktopUpdateChannel = DesktopUpdatePreferences['channel']
@@ -98,8 +207,6 @@ index 0ac9f752a76323fe457d87f1cbc3d6423b1c6596..f40d6ba1cd0a88771badef503bef2a6e
 +export function resolveDesktopDefaultUpdateChannel(manifest: unknown): DesktopUpdateChannel {
 +  if (typeof manifest !== 'object' || manifest === null || !('dshDesktopUpdateChannel' in manifest)) return 'stable'
 +  if (manifest.dshDesktopUpdateChannel === 'develop') return 'develop'
-+  if (manifest.dshDesktopUpdateChannel === 'nightly' && 'dshDesktopAppId' in manifest
-+    && manifest.dshDesktopAppId === 'com.kingsoftcloud.agentkit-studio') return 'nightly'
 +  return 'stable'
 +}
 diff --git a/apps/desktop/src/update-coordinator.ts b/apps/desktop/src/update-coordinator.ts
@@ -135,36 +242,59 @@ index 1692d76f92f112dd36b8875b034a844544f7ad1e..77ff19a2262cf37e5f1b2c4af2d23576
        this.generation++
        this.cancellation?.cancel()
 diff --git a/apps/desktop/src/update-settings.ts b/apps/desktop/src/update-settings.ts
-index 720490068ba21cf3e36fcd43c4981baa23845287..e546ab8401ce3ee296a235bb30160e4b38056afd 100644
+index 720490068ba21cf3e36fcd43c4981baa23845287..fcbab4a65c822bd43037f1da08be523bcfa23c0a 100644
 --- a/apps/desktop/src/update-settings.ts
 +++ b/apps/desktop/src/update-settings.ts
-@@ -23,9 +23,9 @@ export class DesktopUpdateSettings {
+@@ -23,9 +23,10 @@ export class DesktopUpdateSettings {
  
    /**
     * @param userData - Electron userData, independent of Host and DSH_HOME.
 -   * @param defaultChannel - Public channel used when the settings contain no selection.
 +   * @param defaultChannel - Packaged channel used only when the settings contain no selection.
++   * @param studio - Ignore obsolete nightly eligibility even after an external settings edit.
     */
 -  constructor(userData: string, private readonly defaultChannel: 'stable' | 'develop' = 'stable') {
-+  constructor(userData: string, private readonly defaultChannel: DesktopUpdateChannel = 'stable') {
++  constructor(userData: string, private readonly defaultChannel: DesktopUpdateChannel = 'stable', private readonly studio = false) {
      this.file = new DesktopSettingsFile(userData)
      this.path = this.file.path
    }
-@@ -42,8 +42,10 @@ export class DesktopUpdateSettings {
-     const unlocked = configVersion === DESKTOP_SETTINGS_VERSION
+@@ -39,11 +40,11 @@ export class DesktopUpdateSettings {
+     if (result.fields.channelUnlocked.kind === 'invalid') return { kind: 'error', error: result.fields.channelUnlocked.error }
+     const configVersion: DesktopUpdateConfigVersion = result.document.version === DESKTOP_SETTINGS_VERSION
+       ? DESKTOP_SETTINGS_VERSION : '0'
+-    const unlocked = configVersion === DESKTOP_SETTINGS_VERSION
++    const unlocked = !this.studio && configVersion === DESKTOP_SETTINGS_VERSION
        && result.fields.channelUnlocked.kind === 'valid'
        && result.fields.channelUnlocked.value
 -    const selected = result.fields.channel.kind === 'valid' ? result.fields.channel.value : this.defaultChannel
 -    const channel: DesktopUpdateChannel = selected === 'nightly' && !unlocked ? 'stable' : selected
-+    // A Studio nightly installer follows its feed before an explicit selection. This never unlocks
-+    // nightly for a later switch, nor does it override a saved stable or develop preference.
 +    const selected = result.fields.channel.kind === 'valid' ? result.fields.channel.value : undefined
 +    const channel = selected === 'nightly' && !unlocked ? 'stable' : selected ?? this.defaultChannel
      return { kind: 'ready', channel, unlocked, configVersion }
    }
  
+diff --git a/apps/desktop/tests/installer-packaging.spec.ts b/apps/desktop/tests/installer-packaging.spec.ts
+index bc4fc877e28e6b41ecd93c50b013ec75270d850e..7c6b448edf6ca7124be3493d789d3926f465024e 100644
+--- a/apps/desktop/tests/installer-packaging.spec.ts
++++ b/apps/desktop/tests/installer-packaging.spec.ts
+@@ -20,6 +20,15 @@ vi.mock('node:fs/promises', async importOriginal => ({
+ }))
+ 
+ describe('installer preparation preserves application dependencies', () => {
++  it('binds the Studio plugin version to the desktop release without changing the updater version', async () => {
++    const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
++    const config = createElectronBuilderConfig({
++      DSH_DESKTOP_APP_ID: 'com.kingsoftcloud.agentkit-studio', DSH_DESKTOP_UNSIGNED: '1',
++      DSH_CLIENT_TITLE: 'AgentKit Studio', DSH_DESKTOP_STUDIO_VERSION: '0.0.36', DSH_DESKTOP_BUILD_VERSION: '0.3.0-rc.2.20261215.4',
++    }, 'darwin', 'arm64')
++    expect(config.extraMetadata).toMatchObject({ studioPluginVersion: '0.0.36', version: '0.3.0-rc.2.20261215.4' })
++  })
++
+   it('stages a local Linux AppImage with a named executable and no publish provider', async () => {
+     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
+     const config = createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.deepseek.harness', DSH_DESKTOP_UNSIGNED: '1' }, 'linux', 'x64')
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 70138c31a566925aa0f94a0a4ea1f9aa540497f1..ef8c3e0f7b7c8fe98ce7a09e8710b1274ab47c3c 100644
+index 70138c31a566925aa0f94a0a4ea1f9aa540497f1..1de174d1febca8ef92cc17960b689f66faeba1b5 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -276,6 +276,7 @@ const harness = await vi.hoisted(async () => {
@@ -183,15 +313,17 @@ index 70138c31a566925aa0f94a0a4ea1f9aa540497f1..ef8c3e0f7b7c8fe98ce7a09e8710b127
        harness.packageChannel = undefined
        embeddedPolicy = undefined
        fileDrag.install.mockReset()
-@@ -364,7 +366,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
+@@ -364,8 +366,8 @@ vi.mock('node:fs/promises', async (importOriginal) => {
    const original = await importOriginal<typeof import('node:fs/promises')>()
    return { ...original, readFile: vi.fn((path: Parameters<typeof original.readFile>[0], encoding?: 'utf8') => {
      if (path === join('desktop-test-app', 'package.json')) {
 -      return Promise.resolve(JSON.stringify({ dshDesktopAppId: 'com.deepseek.dsh', dshMandatoryUpdatePolicy: harness.embeddedPolicy,
+-        dshDesktopUpdateChannel: harness.packageChannel }))
 +      return Promise.resolve(JSON.stringify({ dshDesktopAppId: harness.packageAppId, dshMandatoryUpdatePolicy: harness.embeddedPolicy,
-         dshDesktopUpdateChannel: harness.packageChannel }))
++        dshDesktopUpdateChannel: harness.packageChannel, studioPluginVersion: '0.0.36' }))
      }
      return encoding === undefined ? original.readFile(path) : original.readFile(path, encoding)
+   }) }
 @@ -419,8 +421,9 @@ vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class
      harness.prepareUpdate = beforeRestart
      harness.publishUpdate = publish
@@ -207,20 +339,20 @@ index 70138c31a566925aa0f94a0a4ea1f9aa540497f1..ef8c3e0f7b7c8fe98ce7a09e8710b127
      },
    )
  
-+  it('follows the Studio nightly package without granting an unlock until the user confirms', async () => {
++  it('retires the Studio nightly package and keeps the installed version visible across public channel changes', async () => {
++    vi.stubEnv('DSH_DESKTOP_PRODUCT_NAME', 'AgentKit Studio')
 +    harness.packageAppId = 'com.kingsoftcloud.agentkit-studio'
 +    harness.packageChannel = 'nightly'
 +    await readyForUpdate()
-+    expect(await invoke(DESKTOP_IPC.updatesChannelGet, 'app')).toMatchObject({ channel: 'nightly', unlocked: false })
-+    await expect(invoke(DESKTOP_IPC.updatesChannelSet, 'app', 'nightly')).rejects.toThrow('requires explicit confirmation')
-+    expect(await invoke(DESKTOP_IPC.updatesChannelUnlock, 'app')).toMatchObject({
-+      kind: 'applied', state: { channel: 'nightly', unlocked: true },
-+    })
-+    const path = join(harness.app.getPath('userData'), 'desktop', 'settings.json')
-+    expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({
-+      version: '1', updates: { channel: 'nightly', channelUnlocked: true },
-+    })
-+    expect(await invoke(DESKTOP_IPC.updatesChannelUnlock, 'app')).toMatchObject({ kind: 'unchanged' })
++    const studioVersion = 'AgentKit Studio 0.0.36 (1.0.0)'
++    expect(await invoke(DESKTOP_IPC.updatesChannelGet, 'app')).toMatchObject({ channel: 'stable', unlocked: false, studioVersion })
++    await expect(invoke(DESKTOP_IPC.updatesChannelSet, 'app', 'nightly')).rejects.toThrow('stable and develop only')
++    await expect(invoke(DESKTOP_IPC.updatesChannelUnlock, 'app')).rejects.toThrow('stable and develop only')
++    for (const channel of ['develop', 'stable']) {
++      expect(await invoke(DESKTOP_IPC.updatesChannelSet, 'app', channel)).toMatchObject({
++        kind: 'applied', state: { channel, unlocked: false, studioVersion },
++      })
++    }
 +  })
 +
    it('locks un-unlocked startup to stable, migrates legacy nightly, and persists unlocked UI switches', async () => {
@@ -251,7 +383,7 @@ index d1ead49d39213da851938a83a90a822ce44454db..e532703585daed864c94821d1007a3a9
    ['ENOSPC', 'space'], ['EACCES', 'permission'], ['EPERM', 'permission'], ['EROFS', 'permission'], ['EBUSY', 'busy'],
  ] as const)('reports the current %s download failure without attributing it to cleanup', async (code, kind) => {
 diff --git a/apps/desktop/tests/update-settings.spec.ts b/apps/desktop/tests/update-settings.spec.ts
-index 7d2b5577040e4df5bf3d4d071ebebc7a0ac4532a..5dc75121bac6ae11f2d10775d92ad20b5318ad8b 100644
+index 7d2b5577040e4df5bf3d4d071ebebc7a0ac4532a..1f5f8ba53675fc3b07a335f3b74f26549f5ab68c 100644
 --- a/apps/desktop/tests/update-settings.spec.ts
 +++ b/apps/desktop/tests/update-settings.spec.ts
 @@ -4,9 +4,10 @@ import { join } from 'node:path'
@@ -266,29 +398,64 @@ index 7d2b5577040e4df5bf3d4d071ebebc7a0ac4532a..5dc75121bac6ae11f2d10775d92ad20b
    const root = await mkdtemp(join(tmpdir(), 'desktop-channel-'))
    onTestFinished(() => rm(root, { recursive: true, force: true }))
    await mkdir(join(root, 'desktop'))
-@@ -19,6 +20,22 @@ it('forces stable with config version 0 for missing settings without recreating
+@@ -19,6 +20,39 @@ it('forces stable with config version 0 for missing settings without recreating
    await expect(readFile(settings.path)).rejects.toMatchObject({ code: 'ENOENT' })
  })
  
-+it.each(['nightly', 'stable', 'develop'] as const)('respects explicit choices over the Studio %s package', async (dshDesktopUpdateChannel) => {
++it.each(['nightly', 'stable', 'develop'] as const)('respects public choices over the Studio %s package', async (dshDesktopUpdateChannel) => {
++  const initial = dshDesktopUpdateChannel === 'develop' ? 'develop' : 'stable'
 +  const manifest = { dshDesktopAppId: 'com.kingsoftcloud.agentkit-studio', dshDesktopUpdateChannel }
 +  const settings = await fixture(resolveDesktopDefaultUpdateChannel(manifest))
-+  expect(await settings.load()).toEqual({ kind: 'ready', channel: dshDesktopUpdateChannel, unlocked: false, configVersion: '0' })
++  expect(await settings.load()).toEqual({ kind: 'ready', channel: initial, unlocked: false, configVersion: '0' })
 +  await writeFile(settings.path, JSON.stringify({ version: '1', updates: { allowTestAuthPopupWindow: true } }))
-+  expect(await settings.load()).toMatchObject({ channel: dshDesktopUpdateChannel, unlocked: false })
++  expect(await settings.load()).toMatchObject({ channel: initial, unlocked: false })
 +  for (const channel of ['stable', 'develop'] as const) {
 +    await settings.save(channel, false)
 +    expect(await settings.load()).toMatchObject({ channel, unlocked: false })
 +  }
-+  await settings.save('nightly', false)
-+  expect(await settings.load()).toMatchObject({ channel: 'stable', unlocked: false })
-+  await settings.save('nightly', true)
-+  expect(await settings.load()).toMatchObject({ channel: 'nightly', unlocked: true })
++})
++
++it.each(['nightly', 'stable', 'develop'] as const)('migrates Studio %s without losing other preferences', async channel => {
++  const root = await mkdtemp(join(tmpdir(), 'studio-channel-'))
++  onTestFinished(() => rm(root, { recursive: true, force: true }))
++  const settings = new DesktopUpdateSettings(root, 'develop', true)
++  await mkdir(join(root, 'desktop'))
++  const document = { version: '1', updates: { channel, channelUnlocked: true, allowTestAuthPopupWindow: true, other: 1 }, theme: 'light' }
++  const expected = channel === 'nightly' ? 'stable' : channel
++  await writeFile(settings.path, JSON.stringify(document))
++  await readDesktopSettings(root, true)
++  const saved = await readFile(settings.path, 'utf8')
++  expect(JSON.parse(saved)).toEqual({
++    version: '1', updates: { channel: expected, allowTestAuthPopupWindow: true, other: 1 }, theme: 'light',
++  })
++  expect(await settings.load()).toMatchObject({ channel: expected, unlocked: false })
++  await readDesktopSettings(root, true)
++  expect(await readFile(settings.path, 'utf8')).toBe(saved)
++  await writeFile(settings.path, JSON.stringify(document))
++  expect(await settings.load()).toMatchObject({ channel: expected, unlocked: false })
 +})
 +
  it('uses the develop package default only while no channel is selected', async () => {
    const settings = await fixture('develop')
    expect(await settings.load()).toMatchObject({ channel: 'develop', unlocked: false, configVersion: '0' })
+diff --git a/packages/client/ui-settings-general/src/client/CurrentVersionRow.tsx b/packages/client/ui-settings-general/src/client/CurrentVersionRow.tsx
+index c7db2745a689f4b614b7777ced046b06f7a27d70..6f3d5155dd9712aebdf3c4a2f904ede0c0edbd4b 100644
+--- a/packages/client/ui-settings-general/src/client/CurrentVersionRow.tsx
++++ b/packages/client/ui-settings-general/src/client/CurrentVersionRow.tsx
+@@ -35,10 +35,11 @@ export function CurrentVersionRow({ t, useChannel, unlock }: CurrentVersionRowPr
+     if (unlock === undefined) return
+     void unlock()
+   }, [unlock])
+-  const version = process.env.DSH_CLIENT_VERSION
+-  if (version === undefined) return null
+   const state = snapshot.state
++  const version = state?.studioVersion ?? process.env.DSH_CLIENT_VERSION
++  if (version === undefined) return null
+   const canUnlock = unlock !== undefined
++    && state?.studioVersion === undefined
+     && state !== undefined
+     && !state.unlocked
+     && !state.changing
 diff --git a/packages/client/ui-settings-general/src/client/desktop-channel-source.ts b/packages/client/ui-settings-general/src/client/desktop-channel-source.ts
 index 74127ae8c175ddbdb20023c83dc2f99ffe0c4a8c..391bf942ace5823dc80e00e09cb02ee339f6b87c 100644
 --- a/packages/client/ui-settings-general/src/client/desktop-channel-source.ts
@@ -302,6 +469,51 @@ index 74127ae8c175ddbdb20023c83dc2f99ffe0c4a8c..391bf942ace5823dc80e00e09cb02ee3
      const revision = this.revision
      const { notice: _notice, ...previous } = this.store.getSnapshot()
      this.store.set({ ...previous, pending: channel })
+diff --git a/packages/client/ui-settings-general/src/types.ts b/packages/client/ui-settings-general/src/types.ts
+index 6f35f28a3820927d759148caa872ad4f517a1602..3f02f15a44c4ed65160ec76eec23d900c9aa9caf 100644
+--- a/packages/client/ui-settings-general/src/types.ts
++++ b/packages/client/ui-settings-general/src/types.ts
+@@ -46,6 +46,8 @@ export type DesktopUpdateChannel = 'nightly' | 'stable' | 'develop'
+ 
+ /** Current runtime selection and application status; failure never implies a successful switch. */
+ export interface DesktopChannelState {
++  /** Studio's bundled plugin and desktop build. This distribution offers only stable and develop. */
++  readonly studioVersion?: string
+   readonly channel: DesktopUpdateChannel | null
+   readonly unlocked: boolean
+   readonly changing: boolean
+diff --git a/packages/client/ui-settings-general/tests/components.client.spec.tsx b/packages/client/ui-settings-general/tests/components.client.spec.tsx
+index 7bab45e503c152a258d74d57ced6d64257099699..495adcf02f97051ffb06f952a3e25680672aa8c9 100644
+--- a/packages/client/ui-settings-general/tests/components.client.spec.tsx
++++ b/packages/client/ui-settings-general/tests/components.client.spec.tsx
+@@ -332,6 +332,27 @@ describe('current version', () => {
+     expect(view.container.textContent).toBe('')
+   })
+ 
++  it('shows the Studio release and offers only the two public channels, including after repeated version clicks', () => {
++    vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3-rc.4')
++    const studioVersion = 'AgentKit Studio 0.0.36 (1.0.0)'
++    const store = createSnapshotStore<import('../src/client/desktop-channel-source.ts').DesktopChannelSnapshot>({
++      failed: false,
++      state: { channel: 'stable', unlocked: false, changing: false, studioVersion },
++    })
++    const unlock = vi.fn(async () => {})
++    const useChannel = bindSnapshotSelector(store)
++    render(<>
++      <DesktopChannelRow {...kit} t={t} useChannel={useChannel} select={vi.fn(async () => {})} />
++      <CurrentVersionRow {...kit} t={(key, params) => String(params?.version ?? key)} useChannel={useChannel} unlock={unlock} />
++    </>)
++    const versionRow = screen.getByText(studioVersion)
++    for (let i = 0; i < 5; i++) fireEvent.click(versionRow)
++    expect(screen.queryByRole('dialog')).toBeNull()
++    expect(unlock).not.toHaveBeenCalled()
++    fireEvent.click(screen.getByRole('button', { name: 'Update channel' }))
++    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Stable', 'Development'])
++  })
++
+   it('unlocks the nightly channel after 5 clicks and confirmation while keeping Cancel focused first', async () => {
+     vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3-rc.4')
+     const store = createSnapshotStore<import('../src/client/desktop-channel-source.ts').DesktopChannelSnapshot>({
 diff --git a/packages/client/ui-settings-general/tests/desktop-channel.client.spec.ts b/packages/client/ui-settings-general/tests/desktop-channel.client.spec.ts
 index 0e150b9994d3823327ae0926c60e91d3c5e18c04..cf3e564447d0590a649dee70aa4564ea82e417d3 100644
 --- a/packages/client/ui-settings-general/tests/desktop-channel.client.spec.ts

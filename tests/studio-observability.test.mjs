@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStudioObservability } from '../src/studio-observability.mjs';
@@ -9,6 +9,37 @@ import { createNativeSkillEventJournal, nativeSkillEventEvidence } from '../src/
 import { createNativeSkillEventJournal as createExistingJournal } from '@kingsoftcloud/agentkit-harness-node/native/skill-events';
 
 async function makeStore() { return mkdtemp(join(tmpdir(), 'agentkit-traces-')); }
+
+test('turn bodies live once in local events and hydrate their own Spans without entering OTLP or cloud traces', async t => {
+  const storeDir = await makeStore();
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  const obs = createStudioObservability({ storeDir });
+  const at = new Date().toISOString();
+  const events = [
+    { event_type: 'turn.input', at, payload: { chars: 10, operation: 'input', text: 'input-only' } },
+    { event_type: 'turn.text', at, payload: { chars: 10, operation: 'append', text: 'delta-only' } },
+    { event_type: 'turn.text', at, payload: { chars: 51, operation: 'snapshot', text: 'final-only', truncated: true } },
+    { event_type: 'turn.text', at, payload: { chars: 20 } },
+    { event_type: 'tool.completed', at, payload: { text: 'custom tool attribute' } },
+  ];
+  await obs.syncTrace({ traceId: 'local-turn', events });
+  const raw = await readFile(join(storeDir, 'local-turn.json'), 'utf8');
+  const local = await createStudioObservability({ storeDir }).get('local-turn');
+  const otlpSpans = (await obs.getOtlp('local-turn')).resourceSpans[0].scopeSpans[0].spans;
+  assert.deepEqual(local.events, events);
+  for (const [index, event] of events.slice(0, 3).entries()) {
+    assert.equal(raw.split(event.payload.text).length - 1, 1);
+    assert.deepEqual(local.spans[index + 1].attributes, { seq: 0, ...event.payload });
+    assert.equal(otlpSpans[index + 1].attributes.some(attribute => attribute.key === 'text'), false);
+  }
+  assert.deepEqual(local.spans[4].attributes, { seq: 0, chars: 20 });
+  assert.equal(otlpSpans[5].attributes.find(attribute => attribute.key === 'text').value.stringValue, 'custom tool attribute');
+  await obs.syncTrace({ traceId: 'cloud-turn', executionLocation: 'cloud', events });
+  const cloud = await readFile(join(storeDir, 'cloud-turn.json'), 'utf8');
+  for (const event of events.slice(0, 3)) assert.equal(cloud.includes(event.payload.text), false);
+  assert.equal(local.events[2].payload.truncated, true);
+  assert.equal((await obs.get('cloud-turn')).events[2].payload.chars, 51);
+});
 
 test('durable Skill tool facts project into Studio trace detail and OTLP without duplicate spans', async () => {
   const store = await makeStore(), obs = createStudioObservability({ storeDir: store }), events = [];
@@ -68,6 +99,18 @@ test('syncTrace projects events into OTLP and persists', async () => {
     assert.match(otlp.resourceSpans[0].scopeSpans[0].spans[0].traceId, /^[0-9a-f]{32}$/);
     assert.equal(otlp.resourceSpans[0].scopeSpans[0].spans[0].kind, 1);
   } finally { await rm(store, { recursive: true, force: true }).catch(() => {}); }
+});
+
+test('stored local spans distinguish instant events, measured durations and missing timing', async t => {
+  const storeDir = await makeStore();
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  const at = '2026-12-10T03:15:58.280Z';
+  const record = { traceId: 'local-timing', executionLocation: 'local', spans: [
+    { startedAt: at, endedAt: at }, { startedAt: at, durationMs: 500 }, { startedAt: at },
+  ] };
+  await writeFile(join(storeDir, record.traceId + '.json'), JSON.stringify(record));
+  const trace = await createStudioObservability({ storeDir }).get(record.traceId);
+  assert.deepEqual(trace.spans.map(span => span.durationMs), [0, 500, null]);
 });
 
 test('overview and list filter by range and agentId', async () => {
@@ -155,4 +198,19 @@ test('retains only recent traces within the configured count', async () => {
     assert.equal((await obs.get('old')), null);
     assert.ok(await obs.get('newest'));
   } finally { await rm(store, { recursive: true, force: true }); }
+});
+
+test('the local workbench can search and page all retained traces for one Agent', async t => {
+  const store = await makeStore();
+  t.after(() => rm(store, { recursive: true, force: true }));
+  const obs = createStudioObservability({ storeDir: store });
+  const recent = new Date().toISOString();
+  const records = Array.from({ length: 201 }, (_, i) => ({ traceId: 'local-' + i, agentId: 'agent-a' }));
+  records.push({ traceId: 'cloud', agentId: 'agent-a', executionLocation: 'cloud' }, { traceId: 'other-agent', agentId: 'agent-b' });
+  await Promise.all(records.map(record => writeFile(join(store, record.traceId + '.json'), JSON.stringify({ ...record, startedAt: recent }))));
+  const query = { range: '7d', agentId: 'agent-a', executionLocation: 'local' };
+  assert.equal((await obs.list(query)).items.length, 200);
+  const rows = (await obs.list({ ...query, retained: 'true' })).items;
+  assert.equal(rows.length, 201);
+  assert.ok(rows.every(row => row.traceId.startsWith('local-')));
 });

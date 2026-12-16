@@ -17,7 +17,7 @@ test('the two real models stay distinct and neither becomes an alias', () => {
 });
 
 test('an omitted model falls back to the documented cloud default', () => {
-  assert.equal(DEFAULT_CLOUD_MODEL, 'deepseek-v4.1-flash-1017');
+  assert.equal(DEFAULT_CLOUD_MODEL, 'deepseek-v4.1-flash-1214');
   assert.equal(managedRuntimeModelConfig().Model, DEFAULT_CLOUD_MODEL);
 });
 

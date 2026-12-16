@@ -109,6 +109,7 @@ public-gate:
 	$(MAKE) patch-format-check
 	$(MAKE) pack
 	node scripts/check-package.mjs "$(PLUGIN_TARBALL)"
+	node scripts/verify-native-mcp-package.mjs "$(PLUGIN_TARBALL)"
 	git diff --check
 
 ref-parity:
@@ -334,7 +335,7 @@ docs-site-dev:
 	cd docs-site && pnpm install --ignore-workspace && pnpm dev
 
 docs-site-check:
-	node --test tests/docs-site-i18n.test.mjs tests/docs-runtime-count.test.mjs tests/docs-agent-engine-api.test.mjs
+	pnpm docs:check
 
 docs-site-preview: docs-site-build
 	cd docs-site && node scripts/preview.mjs 4321

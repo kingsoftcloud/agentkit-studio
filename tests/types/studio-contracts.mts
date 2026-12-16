@@ -2,7 +2,7 @@ import { STUDIO_OPERATIONS } from '../../src/contracts/definitions.mjs';
 import { createOperationClient } from '../../src/contracts/wire.mjs';
 import type { StudioOperationId } from '../../src/contracts/operations.mjs';
 const client = createOperationClient({ rpc: { call: async () => ({ ok: true }) } });
-const operation: StudioOperationId = 'schedules/delivery-targets';
+const operation: StudioOperationId = 'schedules/list';
 void client.call(operation, { agentId: 'fixture' }, new AbortController().signal);
 void client.methods['agents/list']({ limit: 10 });
 STUDIO_OPERATIONS[operation].input(operation, { agentId: 'fixture' });

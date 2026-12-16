@@ -148,18 +148,18 @@ test('a managed run publishes the platform session identity', async t => {
   assert.equal(calls.find(call => call.method === 'clearRunIdentity').value, 'native-session');
 });
 
-test('a channel failure keeps its own code in the run log', async t => {
+test('a native history failure keeps its own code in the run log', async t => {
   const logs = [];
   const { post } = await setup(t, async () => {
-    throw Object.assign(new Error('accepted request absent from native history'), { code: 'CHANNEL_REQUEST_NOT_FOUND' });
+    throw Object.assign(new Error('accepted request absent from native history'), { code: 'HISTORY_REQUEST_NOT_FOUND' });
   }, { runLog: entry => logs.push(entry) });
-  const response = await post({ input: 'hello', requestId: 'channel-log', stream: true });
+  const response = await post({ input: 'hello', requestId: 'history-log', stream: true });
   const events = readSse(response.body)[Symbol.asyncIterator]();
   const responded = [];
   for (let next = await events.next(); !next.done; next = await events.next()) responded.push(next.value);
-  assert.equal(responded.find(event => event.event === 'run.failed').error.code, 'CHANNEL_REQUEST_NOT_FOUND');
+  assert.equal(responded.find(event => event.event === 'run.failed').error.code, 'HISTORY_REQUEST_NOT_FOUND');
   assert.deepEqual(logs.map(entry => entry.event), ['runtime.run.started', 'runtime.run.failed']);
-  assert.equal(logs[1].code, 'CHANNEL_REQUEST_NOT_FOUND');
+  assert.equal(logs[1].code, 'HISTORY_REQUEST_NOT_FOUND');
 });
 
 test('a managed failure message reaches the client redacted but never the run log', async t => {
@@ -338,7 +338,7 @@ test('a failed settlement cannot hide the original run failure', async t => {
   const originalFailure = Object.assign(new Error('model gateway unavailable'),
     { code: 'MODEL_UPSTREAM_UNAVAILABLE', status: 502 });
   const settlementFailure = Object.assign(new Error('request absent from native history'),
-    { code: 'CHANNEL_REQUEST_NOT_FOUND' });
+    { code: 'HISTORY_REQUEST_NOT_FOUND' });
   const platformActions = {
     setRunControl() {},
     async checkRun() {},
@@ -362,13 +362,13 @@ test('a failed settlement cannot hide the original run failure', async t => {
   assert.equal(failed.response.error.code, 'MODEL_UPSTREAM_UNAVAILABLE');
   assert.deepEqual(logs.map(entry => entry.event), ['runtime.run.started', 'runtime.run.failed']);
   assert.equal(logs[1].code, 'MODEL_UPSTREAM_UNAVAILABLE');
-  assert.equal(logs[1].settlementCode, 'CHANNEL_REQUEST_NOT_FOUND');
+  assert.equal(logs[1].settlementCode, 'HISTORY_REQUEST_NOT_FOUND');
 });
 
 test('settlement diagnostics are inert uppercase tokens', async t => {
   const logs = [];
   const settlementFailure = Object.assign(new Error('private settlement detail'),
-    { code: 'CHANNEL_REQUEST_NOT_FOUND\nprivate-injected-field' });
+    { code: 'HISTORY_REQUEST_NOT_FOUND\nprivate-injected-field' });
   const platformActions = {
     setRunControl() {},
     async checkRun() {},

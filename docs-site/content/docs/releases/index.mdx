@@ -9,7 +9,7 @@ description: 插件与桌面版本、更新通道、发布验证和升级步骤�
 
 | 版本 | 当前值 | 谁在用 | 变了会怎样 |
 | --- | --- | --- | --- |
-| 插件版本 | `0.0.35` | `package.json#version`、npm 包 | 决定你装到哪个插件 |
+| 插件版本 | `0.0.36` | `package.json#version`、npm 包 | 决定你装到哪个插件 |
 | DSH 基线 | `0.3.0-rc.2` | `studio.plugin.json#requiredDsh` | 与运行中的 DSH **精确相等**才放行 |
 | Host API | `dsh-native/0.3.0-rc.2` | `studio.plugin.json#requiredHostApi` | DSH 用它判断插件兼容 |
 | Host 契约号 | `1` | `studio.plugin.json#requiredHostContract` | 能力面变更时递增 |
@@ -29,24 +29,16 @@ description: 插件与桌面版本、更新通道、发布验证和升级步骤�
 | [版本说明](./release-notes.mdx) | 每个版本改了什么 | 想快速知道「值不值得升」的人 |
 | [版本兼容表](./compatibility.mdx) | 插件版本 × DSH 基线 × Node 运行时范围 × 支持平台 | 升级前做决策的人 |
 | [升级到 v0.0.16](./upgrade-to-0.0.16.mdx) | 破坏性变更与操作步骤 | 已经在用、要升上来的人 |
-| [桌面更新通道](./desktop-update-channels.mdx) | 5 个通道 × 2 个 feed 目标 × 2 种布局 | 运维与发布工程师 |
+| [桌面更新通道](./desktop-update-channels.mdx) | 正式版、开发版与旧客户端升级 | 运维与发布工程师 |
 
-## 渠道一眼看懂
+## 桌面更新渠道
 
-| 通道 | 类型 | 接受预发布版本 | 说明 |
-| --- | --- | --- | --- |
-| `nightly` | 原生 | ✅ | **产品默认通道** |
-| `develop` | 原生 | ✅ | 需单独发布，用户可直接选择 |
-| `stable` | 原生 | ✅ | 原生稳定通道，也接受预发布版本 |
-| `latest` | 历史 | ❌ | 历史稳定通道，只接三段式正式版本 |
-| `preview` | 兼容镜像 | ✅ | 历史 nightly 客户端的兼容车道，每次发布自动镜像一份 |
+| 渠道 | 适用场景 |
+| --- | --- |
+| 正式版（`stable`） | 官网默认下载，新安装默认使用 |
+| 开发版（`develop`） | 在设置中主动切换，提前试用新功能 |
 
-源码：`src/desktop-release-channels.mjs:15-52`。
-
-**为什么默认是 `nightly`？** Studio 桌面版本继承 DSH 基线的预发布后缀。日常构建默认发布到 `nightly`，新安装也默认从这个通道获取更新。
-原生 `nightly`、`develop` 和 `stable` 均接受预发布版本。用户保存的有效选择优先于安装包的默认通道。
-历史 `latest` 只接受三段式正式版本，`preview` 则为历史 nightly 客户端镜像每次发布。
-源码：`src/desktop-release-channels.mjs:46-52,101-115`。
+用户保存的渠道选择优先于安装包的默认值。开发版可单独发布。正式发布时，如果开发版更新文件缺失或版本较低，开发版也能收到本次正式更新。客户端不会自动降级。
 
 ## 一次发布要过什么
 

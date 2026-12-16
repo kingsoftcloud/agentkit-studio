@@ -1,5 +1,6 @@
 /** Current DSH Host acceptance for Studio teams; uses a controlled local model. */
 import assert from 'node:assert/strict';
+import { DEFAULT_KSYUN_MODEL } from '../src/model-route.mjs';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {createRequire} from 'node:module';
@@ -43,7 +44,7 @@ server.listen(0,'127.0.0.1');await once(server,'listening');
 // Keep the local Team proof on the same default model name as the product
 // configuration.  The endpoint is still a loopback fixture, so this exercises
 // model selection and routing without depending on a live model credential.
-const profiles=[{id:'default',modelName:'deepseek-v4.1-flash-1017',provider:'openai-compatible',baseUrl:`http://127.0.0.1:${server.address().port}/v1`,credentialName:'TEAM_FIXTURE_KEY',enabled:true,default:true}];
+const profiles=[{id:'default',modelName:DEFAULT_KSYUN_MODEL,provider:'openai-compatible',baseUrl:`http://127.0.0.1:${server.address().port}/v1`,credentialName:'TEAM_FIXTURE_KEY',enabled:true,default:true}];
 // DSH consults its credential service when listing available models. Supply the
 // same loopback fixture key to its launch environment and Studio's local store.
 process.env.TEAM_FIXTURE_KEY='synthetic-fixture';

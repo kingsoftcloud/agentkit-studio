@@ -69,7 +69,6 @@ docs-site/content/docs/
 │   ├─ deploy-to-cloud.mdx          部署到云端
 │   ├─ update-rollback.mdx          托管运行时更新与回滚
 │   ├─ automation.mdx               自动化与调度
-│   ├─ channels.mdx                 渠道（Channels）
 │   └─ observability.mdx            可观测性（OTel）
 ├─ reference/                       参考（由代码生成，见 §7）
 │   ├─ index.mdx                    参考总览

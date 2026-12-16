@@ -8,6 +8,8 @@ import { once } from 'node:events';
 import WebSocket, { WebSocketServer } from 'ws';
 import { managedRuntimePrincipal } from '../src/managed-runtime-identity.mjs';
 import { createManagedRuntimeActions } from '../src/managed-runtime-actions.mjs';
+import { createManagedApprovalRegistry } from '../src/managed-runtime-approval.mjs';
+import { managedConversationPolicy } from '../src/execution-policy.mjs';
 import { startBuildRuntimeHttp } from '../src/build-runtime-http.mjs';
 import { readSse } from '../src/sse.mjs';
 import { createManagedResourceIdentityResolver } from '../src/managed-resource-identity.mjs';
@@ -23,8 +25,8 @@ const ownerHeaders = subject => ({ 'x-agentengine-identity-namespace': 'business
 const runtime = { identity: { agentId: 'ar-managed', versionId: 'version-1', manifestSha256: 'a'.repeat(64), runtimeName: 'dsh-native', runtimeVersion: 'studio-1' },
   declaration: { name: 'fixture' }, agent: {} };
 
-async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false, runLog, observability, harnessFrames = [], harnessView, ksxcRuntime, nativeDshServices, managedResourceContext, useProjection } = {}) {
-  const deployed = ksxcRuntime ? { ...runtime, identity: { ...runtime.identity, runtimeName: 'ksxc' } } : runtime;
+async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false, runLog, observability, harnessFrames = [], harnessView, ksxcRuntime, nativeDshServices, managedResourceContext, useProjection, runtimeName = ksxcRuntime ? 'ksxc' : 'dsh-native' } = {}) {
+  const deployed = runtimeName === runtime.identity.runtimeName ? runtime : { ...runtime, identity: { ...runtime.identity, runtimeName } };
   const root = await mkdtemp(join(tmpdir(), 'managed-actions-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const stored = new Map(), live = new Map();
@@ -97,11 +99,16 @@ async function setup(t, { onRun, withResourceContext, repairColdOpenTurn = false
     return { output: `answer:${request.input}`, tokenUsage: { inputTokens: 10, outputTokens: 5 } };
   };
   let server;
+  const { policy: executionPolicy, allowedModes: allowedPermissionModes, maximum: executionPolicyMax } = managedConversationPolicy(runtimeName);
+  const approval = createManagedApprovalRegistry({ ctx });
+  t.after(() => approval.dispose());
   const start = async () => {
     const actions = await createManagedRuntimeActions({ ctx, runtime: deployed, ksxcRuntime, managedResourceContext, model: 'model', models: ['model'], directory: root,
+      approval, executionPolicy, allowedPermissionModes,
       env: nativeDshServices ? { AGENTKIT_MANAGED_DSH_REMOTE: '1' } : {},
       admit: async () => ({ presetId: 'managed-preset' }) });
     server = await startBuildRuntimeHttp({ agentId: runtime.identity.agentId, managedIdentity: deployed.identity, platformActions: actions, token, runner, withResourceContext, runLog, observability, harnessView,
+      approval, executionPolicy, executionPolicyMax,
       ...(useProjection ? { responseProjection: createFrozenResponseProjection({ getService: ctx.get }) } : {}),
       model: 'model', port: 0, validatePrevious: async previous => {
         if (!stored.get(previous.sessionId)?.events.some(event => event.data?.source?.rpcId === previous.occurrenceId)) throw Object.assign(Error('absent'), { status: 404 });
@@ -248,6 +255,30 @@ test('managed native Mux uses a one-use loopback grant and revokes the session P
     await assert.rejects(stream.next(), { code: 'STUDIO_NATIVE_DSH_CARRIER_CLOSED' });
     assert.deepEqual(policy.bindings(lastPeer.principal), []);
   } finally { await stream.return(); }
+});
+
+for (const runtimeName of ['dsh-native', 'codex', 'ksxc']) test(runtimeName + ' scheduled invocation is read-only and recoverable only by its owner', async t => {
+  const modes = [];
+  const api = await setup(t, { runtimeName, onRun: req => modes.push([req.permissionMode, req.approvalPolicy]),
+    ksxcRuntime: runtimeName === 'ksxc' ? { listModels: async () => [{ id: 'model' }] } : undefined });
+  const capabilities = (await (await api.action('GetAgentUiBootstrap', {})).json()).Data;
+  assert.ok(capabilities.allowedPermissionModes.includes('read-only'));
+  const request = { SessionId: 'scheduled', InvocationId: 'invocation', ResponsesInput: 'private-prompt',
+    ApiFormat: 'responses', Model: 'model', Stream: true,
+    Metadata: { agentengine: { permission_mode: 'read-only', tool_approval_mode: 'risk' } } };
+  assert.equal((await api.action('RunAgent', request)).status, 403);
+  assert.equal(api.counts().creates, 0);
+  const run = await api.action('RunAgent', request, 'alice', { 'x-agentkit-permission-mode': 'read-only' });
+  assert.equal(run.status, 200);
+  await run.text();
+  await api.restart();
+  const status = async user => (await (await api.action('ListSessionEvents',
+    { TurnStatusSessionIds: ['scheduled'] }, user)).json()).Data.Sessions;
+  assert.deepEqual(await status('bob'), []);
+  const [{ LatestTurn }] = await status('alice');
+  assert.equal(LatestTurn.InvocationId, 'invocation');
+  assert.equal(LatestTurn.Status, 'completed');
+  assert.deepEqual(modes, [['read-only', 'ask']]);
 });
 
 test('the Runtime reports only owner-scoped persisted Turn status after restart', async t => {

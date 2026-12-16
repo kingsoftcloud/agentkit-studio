@@ -216,9 +216,9 @@ async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runti
 }
 
 export function createStudioDeployments({ storeDir, localStore, build, portableBundles, models, adapters, credentials, configuration,
-  client, operations, fetchImpl = fetch, env = process.env, storageFactory = createKs3BundleStore, ksxcAuthDrafts, serverClientPromise }) {
+  client, operations, fetchImpl = fetch, env = process.env, storageFactory = createKs3BundleStore, ksxcAuthDrafts, serverClientPromise, onDeleted }) {
   const previewKey = randomBytes(32);
-  const store = createDeploymentStore({ storeDir }), images = createDeploymentImages({ client, configuration });
+  const store = createDeploymentStore({ storeDir, onDeleted }), images = createDeploymentImages({ client, configuration });
   const active = new Map(), locks = new Map();
   function exclusive(id, work) {
     const next = (locks.get(id) || Promise.resolve()).then(work, work), settled = next.catch(() => {});
@@ -621,34 +621,39 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     const record = await owned(id), remote = await remoteOrRetire(record);
     return { deploymentId: id, ...await readDeploymentLogs(client.forAgent(record.cloudAgentId), remote, null, signal) };
   }
-  async function runtimeLogs({ agentId, instance = '', listOnly = false } = {}, signal) {
-    if (!cloudId(agentId) || typeof instance !== 'string' || instance.length > 253) throw portableError('INVALID_QUERY', '实例日志查询无效');
+  async function runtimeLogs({ agentId, instance = '', listOnly = false, release } = {}, signal) {
+    if (!cloudId(agentId) || typeof instance !== 'string' || instance.length > 253 || (release != null && (listOnly || instance))) {
+      throw portableError('INVALID_QUERY', '实例日志查询无效');
+    }
     const resolved = await configuration.resolve(), scope = await workbenchScope(resolved);
     const agent = client.forAgent(agentId, resolved);
     const { data: remote } = await agent.get(listOnly ? {} : { IncludeApiKey: true }, { signal });
     if (remote?.Basic?.AgentId !== agentId || remote.Deployment?.DeploymentType !== 'ManagedRuntime'
       || !isManagedRuntimeType(managedDeclaration(remote).runtime.Name)) throw portableError('DEPLOYMENT_LOGS_UNAVAILABLE', '当前范围内找不到所选托管实例');
     const instances = [], records = [];
-    for (let page = 1; ; page++) {
-      const { data } = await agent.instances({ Page: page, PageSize: 100 }, { signal });
-      if (!Array.isArray(data?.Instances) || !Number.isSafeInteger(data.Total) || data.Total < 0
-        || (data.AgentId && data.AgentId !== agentId) || (data.Page != null && data.Page !== page)
-        || data.Instances.some(item => !item || (item.AgentId && item.AgentId !== agentId))) {
-        throw portableError('DEPLOYMENT_LOGS_UNAVAILABLE', '无法核对当前 Agent 的实例列表');
-      }
-      for (const item of data.Instances) {
-        const name = item.InstanceName || item.InstanceId;
-        if (typeof name !== 'string' || !name) continue;
-        instances.push(name);
-        if (listOnly) {
-          const { Status, Version, Spec, Restarts, CreatedAt } = item;
-          records.push({ name, Status, Version, Spec, Restarts, CreatedAt });
+    // A failed rollout may never have produced a live Pod. Query its history directly.
+    if (release == null) {
+      for (let page = 1; ; page++) {
+        const { data } = await agent.instances({ Page: page, PageSize: 100 }, { signal });
+        if (!Array.isArray(data?.Instances) || !Number.isSafeInteger(data.Total) || data.Total < 0
+          || (data.AgentId && data.AgentId !== agentId) || (data.Page != null && data.Page !== page)
+          || data.Instances.some(item => !item || (item.AgentId && item.AgentId !== agentId))) {
+          throw portableError('DEPLOYMENT_LOGS_UNAVAILABLE', '无法核对当前 Agent 的实例列表');
         }
+        for (const item of data.Instances) {
+          const name = item.InstanceName || item.InstanceId;
+          if (typeof name !== 'string' || !name) continue;
+          instances.push(name);
+          if (listOnly) {
+            const { Status, Version, Spec, Restarts, CreatedAt } = item;
+            records.push({ name, Status, Version, Spec, Restarts, CreatedAt });
+          }
+        }
+        if (data.Instances.length < 100 || page * 100 >= data.Total) break;
       }
-      if (data.Instances.length < 100 || page * 100 >= data.Total) break;
     }
     const unavailable = Boolean(instance && !instances.includes(instance));
-    const tail = listOnly || unavailable ? { lines: [], total: 0 } : await readDeploymentLogs(agent, remote, instance, signal);
+    const tail = listOnly || unavailable ? { lines: [], total: 0 } : await readDeploymentLogs(agent, remote, instance, signal, release);
     if (await workbenchScope() !== scope) throw portableError('DEPLOYMENT_ACCOUNT_CHANGED', '云端范围已切换，请重新读取实例日志');
     return listOnly ? { agentId, records } : { agentId, instance, instances, unavailable, ...tail };
   }

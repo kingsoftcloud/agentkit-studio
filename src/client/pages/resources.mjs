@@ -1,22 +1,29 @@
-import { createStatusText } from '../components/status-text.mjs';
 import { resourceStatusPresentation } from '../state/resource-status.mjs';
 import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
 import { templateSymbol } from '../components/template-symbols.mjs';
 import { createCloudResourceDialog, cloudKinds, kcmemConsole } from '../components/cloud-resource-dialog.mjs';
 import { createHeaderAction } from '../components/header-action.mjs';
 
+const resourceKinds = [
+  { id: 'model', label: '模型' },
+  { id: 'mcp', label: 'MCP' },
+  { id: 'skill', label: 'Skill' },
+  { id: 'knowledge-base', label: '知识库' },
+  { id: 'memory-instance', label: '记忆库' },
+];
+
 export function createResourcePages({
   ui,
   hostRemote, actions, window = globalThis.window
 }) {
-  const { React: { createElement: h, useEffect, useRef, useState, Fragment }, Menu, MenuItemButton, ContentIntro, EmptyState, McpResourceDialog, McpToolsDialog, ModelResourceDialog, ResourceDialog, SkillDiscoveryDialog, SkillPreviewDialog, StudioPageTabs, buttonStyle, inputStyle, pagerButtonStyle, BRAND = DEFAULT_BRAND } = ui;
-  const Pill = createStatusText(h);
+  const { React: { createElement: h, useEffect, useRef, useState, Fragment }, Menu, MenuItemButton, EmptyState, McpResourceDialog, McpToolsDialog, ModelResourceDialog, ResourceDialog, SkillDiscoveryDialog, SkillPreviewDialog, StudioPageTabs, buttonStyle, inputStyle, pagerButtonStyle, BRAND = DEFAULT_BRAND } = ui;
   const HeaderAction = createHeaderAction(ui);
   const CloudResourceDialog = createCloudResourceDialog({ ui, hostRemote });
   const ghostButtonStyle = () => ({ ...buttonStyle(), border: 0, minHeight: '28px', padding: '0 8px', fontSize: '12px' });
   const primaryButtonStyle = () => ({ ...buttonStyle(), background: BRAND.primaryFill, color: BRAND.primaryText, borderColor: 'transparent' });
   function ResourcesPage({ initialKind = 'model', initialSource = 'all', onSelection, onDiscover } = {}) {
     const [resourceKind, setResourceKind] = useState(initialKind);
+    const label = resourceKinds.find(item => item.id === resourceKind)?.label || '资源';
     const [sourceFilter, setSourceFilter] = useState(initialKind === 'memory-instance' && initialSource !== 'ksmem' ? 'kcmem' : initialSource);
     const [resources, setResources] = useState([]);
     const [platformCatalog, setPlatformCatalog] = useState(null);
@@ -54,12 +61,6 @@ export function createResourcePages({
     const merged = useRef(null);
     const [warning, setWarning] = useState('');
     const keepMessage = useRef(false);
-    const resourceKinds = [
-      ['model', '模型'], ['mcp', 'MCP'], ['skill', 'Skill'],
-      ['knowledge-base', '知识库'], ['memory-instance', '记忆库'],
-      ['runtime-resources', '运行资源'],
-    ];
-    const label = resourceKinds.find(item => item[0] === resourceKind)?.[1] || '资源';
     const cloudSpaces = resourceKind === 'skill' && sourceFilter === 'cloud';
     const resourceLabel = cloudOnly ? cloudKinds[cloudKind]?.label || label : label;
     const isManaged = row => isPlatform || (mixed && row.source === 'agentengine-server');
@@ -128,7 +129,6 @@ export function createResourcePages({
       return () => clearTimeout(timer);
     }, [query, isPlatform]);
     useEffect(() => {
-      if (resourceKind === 'runtime-resources') return;
       const refresh = () => void reloadCatalog();
       void load(resourceKind, null, true, keepMessage.current);
       keepMessage.current = false;
@@ -301,7 +301,7 @@ export function createResourcePages({
       onChange(next) {
         if (next === resourceKind) return;
         merged.current = null;
-        if (next !== 'runtime-resources') setStatus('loading');
+        setStatus('loading');
         if (resourceMenu) setResourceMenu('');
         if (query) setQuery('');
         if (submittedQuery) setSubmittedQuery('');
@@ -309,11 +309,10 @@ export function createResourcePages({
         setSourceFilter(source);
         setResourceKind(next);
         onSelection?.({ kind: next, source });
-      }, items: resourceKinds.map(([id, value]) => ({ id, label: value })) });
+      }, items: resourceKinds });
     const discover = h('button', { type: 'button', style: buttonStyle(),
       onClick: () => onDiscover(resourceKind) }, resourceKind === 'mcp' ? '发现连接器' : '发现技能');
     const credentials = h('button', { type: 'button', style: buttonStyle(), onClick: cloudSettings }, '云端凭证');
-    if (resourceKind === 'runtime-resources') return h('div', null, h(HeaderAction, null, credentials), navigation, h(RuntimeResourcesPage));
     return h('div', { className: 'resource-library' },
       h(HeaderAction, null, credentials, mixed && !cloudOnly && discover,
         cloudOnly && (cloudKind === 'kcmem' ? kcmemConsole(h)
@@ -395,61 +394,5 @@ export function createResourcePages({
       resourcePreview ? detailDialog(resourcePreview) : null);
   }
 
-  function RuntimeResourcesPage() {
-    const [status, setStatus] = useState('loading');
-    const [resources, setResources] = useState([]);
-    const [warnings, setWarnings] = useState([]);
-    const [query, setQuery] = useState('');
-    const [error, setError] = useState('');
-    const groups = [['model', '模型'], ['mcp', 'MCP'], ['skill', 'Skill'], ['knowledge-base', '知识库'], ['memory-instance', '记忆库']];
-    const load = async () => {
-      setStatus('loading'); setError('');
-      try {
-        const catalog = await hostRemote.resources({ limit: 200 });
-        setResources(catalog?.items || []);
-        setWarnings(catalog?.warnings || []);
-        setStatus('ready');
-      } catch (reason) { setStatus('error'); setError(reason?.message || '运行资源读取失败'); }
-    };
-    useEffect(() => { void load(); }, []);
-    const normalized = query.trim().toLowerCase();
-    const visible = resources.filter(item => !normalized || `${item.displayName || ''} ${item.name || ''} ${item.resourceId || ''}`.toLowerCase().includes(normalized));
-    return h('div', null,
-      h('div', { className: 'studio-page-header', title: '汇总当前 Host 可发现的模型、MCP、Skill、知识库和记忆库，用于检查资源来源与连接状态。Agent 实际使用哪些资源，以其绑定和会话工具记录为准。此处展示资源清单，不表示云端已部署或 Agent 已执行验证。DSH 会话动态加载的工具请在原生会话轨迹中查看。' },
-        h('span', null, '运行资源'), h('div', { className: 'studio-page-actions' }, h(Pill, { tone: status === 'ready' && !warnings.length ? 'accent' : 'signal' }, status === 'ready' ? warnings.length ? '部分目录需处理' : '目录已读取' : '读取中'), h('button', { type: 'button', 'aria-label': '刷新', title: '刷新', onClick: () => void load(), style: ghostButtonStyle() }, '刷新'))),
-      status === 'loading' ? h(EmptyState, { icon: '·', title: '正在读取运行资源', detail: '读取本地配置和各类云端资源目录。' }) : null,
-      status === 'error' ? h(EmptyState, { icon: '!', title: '运行资源不可用', detail: error, action: h('button', { type: 'button', onClick: () => void load(), style: buttonStyle() }, '重新读取') }) : null,
-      status === 'ready' ? h(Fragment, null,
-        warnings.length ? h('div', { role: 'status', style: { color: BRAND.inkMuted, fontSize: '12px', lineHeight: 1.6, marginBottom: '14px' } }, warnings.map((warning, index) => h('div', { key: index }, `${groups.find(([kind]) => kind === warning.kind)?.[1] || warning.kind}：${warning.message}`))) : null,
-        h('input', { type: 'search', value: query, onChange: event => setQuery(event.target.value), placeholder: '搜索运行资源', 'aria-label': '搜索运行资源', style: { ...inputStyle(), margin: '0 0 14px', maxWidth: '460px' } }),
-        h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '12px' } }, groups.map(([kind, label]) => {
-          const matches = visible.filter(item => item.kind === kind);
-          return h('section', { key: kind, style: { border: '1px solid ' + BRAND.border, borderRadius: '12px', background: BRAND.surface, overflow: 'hidden' } },
-            h('div', { style: { display: 'flex', justifyContent: 'space-between', padding: '13px 14px', borderBottom: '1px solid ' + BRAND.border } }, h('strong', { style: { color: BRAND.ink, fontSize: '13px' } }, label), h('span', { style: { color: BRAND.inkMuted, fontSize: '11px' } }, `${matches.length} 项${matches.length > 8 ? ' · 显示前 8 项' : ''}`)),
-            matches.length ? h('div', { style: { display: 'grid' } }, matches.slice(0, 8).map(item => {
-              const state = resourceStatusPresentation(item, kind);
-              return h('div', { key: item.resourceId || item.id, title: state.detail, style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '9px', padding: '10px 14px', borderBottom: '1px solid ' + BRAND.border } }, h('div', { style: { minWidth: 0 } }, h('strong', { style: { display: 'block', color: BRAND.ink, fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, item.displayName || item.name || item.resourceId), h('span', { style: { display: 'block', color: BRAND.inkMuted, fontSize: '10px', marginTop: '3px' } }, item.version || item.source || item.resourceId)), h(Pill, { tone: state.tone }, state.label));
-            })) : h('div', { style: { padding: '20px 14px', color: BRAND.inkMuted, fontSize: '12px' } }, warnings.some(warning => warning.kind === kind) ? '目录未完整读取，请查看上方提示。' : normalized ? '没有匹配资源。' : '暂无资源。'));
-        }))
-      ) : null);
-  }
-
-  function UnsupportedStudioPage({ title, detail }) {
-    return h('div', null,
-      h(ContentIntro, { detail, action: h(Pill, { tone: 'signal' }, 'Host API 未接入') }),
-      h(EmptyState, { icon: '·', title: title + '暂未接入', detail: '这个入口保留在产品信息架构中，但当前版本不会用假数据模拟。接入对应 Host 合同后再开放操作。' }));
-  }
-
-  function ResourceWorkspace({ initialKind, ...options } = {}) {
-    const [tab] = useState(() => {
-      try {
-        const value = window.localStorage.getItem('agentkit-studio:resource-tab');
-        if (value) window.localStorage.removeItem('agentkit-studio:resource-tab');
-        return value === 'runtime-resources' ? value : 'models';
-      } catch { return 'models'; }
-    });
-    return h('div', null,
-      h(ResourcesPage, { ...options, initialKind: initialKind || (tab === 'runtime-resources' ? tab : 'model') }));
-  }
-  return { ResourcesPage, RuntimeResourcesPage, ResourceWorkspace };
+  return { ResourcesPage };
 }

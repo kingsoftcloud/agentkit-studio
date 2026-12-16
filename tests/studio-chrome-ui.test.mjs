@@ -62,8 +62,8 @@ test('host status keeps loading, ready and error copy without pill chrome', () =
 test('shared controls and surfaces use lightweight DSH dimensions', () => {
   const { buttonStyle, pagerButtonStyle } = createFormStyles();
   assert.equal(buttonStyle().minHeight, '32px');
-  assert.equal(buttonStyle().borderRadius, '12px');
-  assert.equal(buttonStyle('ghost', 'sm').borderRadius, '8px');
+  assert.equal(buttonStyle().borderRadius, 'var(--studio-button-radius, 12px)');
+  assert.equal(buttonStyle('ghost', 'sm').borderRadius, 'var(--studio-button-radius, 8px)');
   assert.equal(buttonStyle('ghost', 'sm').minHeight, '28px');
   assert.equal(buttonStyle('primary').border, '0.5px solid transparent');
   assert.equal(pagerButtonStyle(true).background, 'transparent');

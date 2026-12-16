@@ -70,10 +70,7 @@ Cloud features depend on the AgentEngine control plane and credentials. **A loca
 | Image cannot accept images | `CLOUD_IMAGE_INPUT_UNAVAILABLE` | Cloud Agents receive no images; use a local Agent |
 | Only self-created managed runtimes are deletable | `MANAGED_RUNTIME_REQUIRED` | Only instances created through the AgentEngine API |
 
-The resource catalog has boundaries too:
-
-- The resource overview shows **only the first 200 entries per kind** (`RESOURCE_OVERVIEW_TRUNCATED`, `src/resource-catalog.mjs:87`); search the full catalog under "Models & tools".
-- "Runtime targets" may report "**not yet enabled**" — the host registered no matching capability; enable the official plugin in the plugin center.
+If a runtime target is unavailable, open Plugins and check that the corresponding plugin is installed and enabled.
 
 ## Interface and navigation
 

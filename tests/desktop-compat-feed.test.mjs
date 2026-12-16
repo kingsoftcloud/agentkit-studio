@@ -38,12 +38,12 @@ function feedBytes(version = VERSION) {
   }));
 }
 
-test('the update vocabulary defaults to nightly and reserves preview as the compatibility lane', () => {
-  assert.equal(DEFAULT_RELEASE_CHANNEL, 'nightly');
-  assert.deepEqual([...COMPATIBILITY_RELEASE_CHANNELS], ['preview']);
+test('the update vocabulary defaults to stable and keeps both previous Studio feeds compatible', () => {
+  assert.equal(DEFAULT_RELEASE_CHANNEL, 'stable');
+  assert.deepEqual([...COMPATIBILITY_RELEASE_CHANNELS], ['nightly', 'preview']);
   assert.deepEqual([...STABLE_ONLY_RELEASE_CHANNELS], ['latest']);
   assert.equal(isCompatibilityReleaseChannel('preview'), true);
-  assert.equal(isCompatibilityReleaseChannel('nightly'), false);
+  assert.equal(isCompatibilityReleaseChannel('nightly'), true);
   // `preview` is a legacy feed: old installs still read it, but it is not a
   // native runtime channel in DSH 0.3.0-rc.2.
   assert.equal(isNativeReleaseChannel('preview'), false);
@@ -112,7 +112,9 @@ test('a preview publication does not mirror onto itself, and lanes can be select
 });
 
 test('the source lane itself must be able to serve the feed version', () => {
-  assert.deepEqual(compatMirrorPlan({ version: VERSION, sourceChannel: 'stable' }).mirrors.map(({ targetChannel }) => targetChannel), ['preview', 'preview']);
+  assert.deepEqual(compatMirrorPlan({ version: VERSION, sourceChannel: 'stable' }).mirrors.map(({ targetChannel }) => targetChannel), ['develop', 'develop', 'nightly', 'nightly', 'preview', 'preview']);
+  assert.deepEqual(compatMirrorPlan({ version: VERSION, sourceChannel: 'develop' }).mirrors, []);
+  assert.throws(() => compatMirrorPlan({ version: VERSION, sourceChannel: 'develop', channels: ['stable'] }), /cannot be mirrored/);
   assert.throws(() => compatMirrorPlan({ version: VERSION, sourceChannel: 'latest' }), /latest channel requires a stable three-segment version/);
   assert.deepEqual(compatMirrorPlan({ version: '1.2.3', sourceChannel: 'latest' }).mirrors.map(({ targetChannel }) => targetChannel), ['preview', 'preview']);
 });
@@ -175,7 +177,7 @@ test('mirror evidence records the fields a publication report needs', () => {
   assert.equal(evidence.uploaded.length, 1);
   assert.throws(() => compatMirrorEvidence({ bytes }), /one planned mirror/);
   assert.throws(() => compatMirrorEvidence({ mirror: studioMirror, bytes }), /feed URL is required/);
-  assert.throws(() => compatMirrorEvidence({ mirror: studioMirror, feedUrl: `${STORAGE}/x.yml`, bytes, status: 'skipped' }), /status must be updated or unchanged/);
+  assert.throws(() => compatMirrorEvidence({ mirror: studioMirror, feedUrl: `${STORAGE}/x.yml`, bytes, status: 'skipped' }), /invalid compatibility mirror status/);
 });
 
 test('a legacy feed layout accepts the canonical studio binary it already serves', () => {
@@ -237,7 +239,7 @@ test('compatibility object keys are accepted by the KS3 release store without ne
 async function windowsFixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'studio-compat-win-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const version = VERSION, channel = 'nightly', name = `deepseek-harness-${version}-win-x64.exe`;
+  const version = VERSION, channel = 'stable', name = `deepseek-harness-${version}-win-x64.exe`;
   const bytes = Buffer.from('signed installer bytes'), sha512 = createHash('sha512').update(bytes).digest('base64');
   const metadata = { version, path: name, sha512, files: [{ url: name, size: bytes.length, sha512 }] };
   await writeFile(join(root, name), bytes);
@@ -261,15 +263,15 @@ async function windowsFixture(t) {
   return { objects, uploads, options };
 }
 
-test('a nightly Windows publication mirrors the same bytes onto both preview feed layouts', async t => {
+test('stable Windows publication refreshes legacy addresses idempotently', async t => {
   const fixture = await windowsFixture(t);
   const result = await publishWindowsCandidate(fixture.options);
-  assert.deepEqual(result.compatMirrors.map(({ targetChannel, targetLayout, objectKey, status, feedUrl }) =>
+  assert.deepEqual(result.compatMirrors.filter(row => row.targetChannel === 'preview').map(({ targetChannel, targetLayout, objectKey, status, feedUrl }) =>
     [targetChannel, targetLayout, objectKey, status, feedUrl]), [
     ['preview', 'studio', 'studio/feeds/win-x64/preview.yml', 'updated', `${STORAGE}/studio/feeds/win-x64/preview.yml`],
     ['preview', 'legacy', 'dsh-desk/feeds/win-x64/preview.yml', 'updated', `${STORAGE}/dsh-desk/feeds/win-x64/preview.yml`],
   ]);
-  const canonical = fixture.objects.get('studio/feeds/win-x64/nightly.yml');
+  const canonical = fixture.objects.get('studio/feeds/win-x64/stable.yml');
   for (const key of ['studio/feeds/win-x64/preview.yml', 'dsh-desk/feeds/win-x64/preview.yml']) {
     assert.deepEqual(fixture.objects.get(key), canonical, `${key} carries the exact published feed bytes`);
   }
@@ -280,14 +282,16 @@ test('a nightly Windows publication mirrors the same bytes onto both preview fee
   // Re-publishing the same version must not fail nor duplicate mirror evidence.
   fixture.uploads.length = 0;
   const repeated = await publishWindowsCandidate(fixture.options);
-  assert.deepEqual(repeated.compatMirrors.map(({ status, uploaded }) => [status, uploaded.length]), [['unchanged', 0], ['unchanged', 0]]);
+  assert.equal(repeated.compatMirrors.length, 6);
+  assert.ok(repeated.compatMirrors.every(({ status, uploaded }) => status === 'unchanged' && uploaded.length === 0));
   assert.deepEqual(fixture.uploads.filter(key => key.includes('preview.yml')), []);
 });
 
-test('a Windows publication refuses a prerelease on the latest lane before uploading', async t => {
+test('Windows rejects non-public channels before touching the candidate or storage', async t => {
   const fixture = await windowsFixture(t);
-  await assert.rejects(publishWindowsCandidate({ ...fixture.options, channel: 'latest' }), /requires a stable three-segment version/);
+  for (const channel of ['latest', 'preview', 'nightly', 'beta']) {
+    await assert.rejects(publishWindowsCandidate({ ...fixture.options, channel }), /channel must be one of stable, develop/);
+  }
   assert.equal(fixture.uploads.length, 0);
-  await assert.rejects(publishWindowsCandidate({ ...fixture.options, channel: 'beta' }), /channel must be one of nightly, stable, develop, latest, preview/);
-  assert.equal(fixture.uploads.length, 0);
+
 });

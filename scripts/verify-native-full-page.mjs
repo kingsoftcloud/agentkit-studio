@@ -42,6 +42,14 @@ await mkdir(join(root, 'workspace'), { recursive: true });
 process.env.DSH_HOME = join(root, 'dsh');
 process.env.AGENTKIT_HOME = join(root, 'agentkit');
 process.env.AGENTKIT_STUDIO_WORKSPACE = join(root, 'workspace');
+if (!process.env.AGENTKIT_ENGINE_COMMAND) {
+  // Invoke the installed CLI with this Node binary, including on Windows where
+  // the .bin launcher is a command script. Never import Harness internals.
+  const installedEngine = join(repository, 'node_modules/@kingsoftcloud/agentkit-harness-node');
+  const { bin } = JSON.parse(await readFile(join(installedEngine, 'package.json'), 'utf8'));
+  process.env.AGENTKIT_ENGINE_COMMAND = process.execPath;
+  process.env.AGENTKIT_ENGINE_ARGS = JSON.stringify([join(installedEngine, bin['agentkit-engine'])]);
+}
 const requests = [], gates = new Map();
 let stopping = false;
 const gate = name => stopping ? Promise.resolve() : new Promise((resolve, reject) => {
@@ -53,11 +61,20 @@ const provider = createServer(async (req, res) => {
   try {
     if (req.method !== 'POST') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ data: [{ id: 'pinned' }] })); return; }
     let raw = ''; for await (const chunk of req) raw += chunk;
-    const body = JSON.parse(raw); requests.push(body);
+    const body = JSON.parse(raw);
+    const titleRequest = !body.tools?.length && /^Create a concise title for /.test(body.messages?.[0]?.content);
+    const prediction = !body.tools?.length && /^\[Composer prediction - not a task\]/.test(body.messages?.at(-1)?.content);
+    if (!titleRequest && !prediction) requests.push(body);
     const count = requests.length;
     res.writeHead(200, { 'content-type': 'text/event-stream', connection: 'close' });
     const send = (delta, finish_reason = null) => res.write(`data: ${JSON.stringify({ id: `full-page-${count}`, choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
-    if (count === 1) {
+    if (prediction) {
+      report.predictionRequests = (report.predictionRequests || 0) + 1;
+      send({ content: '' }, 'stop');
+    } else if (titleRequest) {
+      report.titleRequests = (report.titleRequests || 0) + 1;
+      send({ content: 'Write the workspace marker' }, 'stop');
+    } else if (count === 1) {
       send({ reasoning_content: 'FULL_PAGE_THINK_BEFORE_NETWORK_LOSS' });
       send({ content: 'FULL_PAGE_PREFIX' });
       await gate('offline');
@@ -75,8 +92,9 @@ const provider = createServer(async (req, res) => {
   } catch (error) { report.providerError = error.message; res.destroy(error); }
 });
 await new Promise(resolve => provider.listen(0, '127.0.0.1', resolve));
-await writeFile(join(root, 'agentkit/config.yaml'), JSON.stringify({ modelProfiles: [{ id: 'fixture', provider: 'openai-compatible',
-  modelName: 'pinned', baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, default: true, credentialName: 'LOCAL_FIXTURE' }],
+const fixtureProfile = { id: 'fixture', provider: 'openai-compatible',
+  modelName: 'pinned', baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, default: true, credentialName: 'LOCAL_FIXTURE' };
+await writeFile(join(root, 'agentkit/config.yaml'), JSON.stringify({ modelProfiles: [fixtureProfile],
   modelProfileKeys: { LOCAL_FIXTURE: 'local-fixture-only' } }), { mode: 0o600 });
 const require = createRequire(join(source, 'apps/cli/package.json'));
 const { loadLayeredEnv } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-app-boot')).href);
@@ -134,8 +152,19 @@ try {
   assert.ok(admission.presetId);
   await page.reload();
   await page.locator('.studio-agent-trigger').waitFor({ state: 'visible', timeout: 30000 });
+  stage = 'preset-visibility';
+  const button = name => page.getByRole('button', { name, exact: true });
+  await button('设置').click();
+  await button('Agent 预设').click();
+  await page.locator('li[data-agent-preset-id="standard"]').waitFor({ state: 'visible' });
+  const generated = page.locator(`li[data-agent-preset-id="${admission.presetId}"]`);
+  await generated.waitFor({ state: 'attached' });
+  assert.equal(await generated.isVisible(), false);
+  await button('关闭').click();
+  check('generated presets stay available to sessions and hidden in Settings');
+  stage = 'model-sync';
   const modelDeadline = Date.now() + 15000;
-  const route = dshModelRoute({ id: 'fixture' });
+  const route = dshModelRoute(fixtureProfile);
   while (!await running.ctx.llm.resolveModelInfo(route, 'pinned').catch(() => null)) {
     assert.ok(Date.now() < modelDeadline, 'browser model directory synchronized');
     await new Promise(resolve => setTimeout(resolve, 50));
@@ -148,11 +177,16 @@ try {
     if (await selector.getAttribute('aria-expanded') !== 'true') await selector.click();
     await item.waitFor({ state: 'visible', timeout: 2000 }).catch(() => {});
   }
+  assert.equal(await item.locator('img, .ak-agent-avatar').count(), 0);
   await item.click();
   await page.locator('.studio-agent-trigger').filter({ hasText: record.metadata.name }).waitFor({ state: 'visible', timeout: 20000 });
+  await selector.getByRole('img', { name: '本地智能体' }).waitFor({ state: 'visible' });
+  assert.equal(await selector.locator('img, .ak-agent-avatar').count(), 0);
+  check('the picker has no avatar and the selection shows the local icon');
   const sessionId = await page.locator('.studio-agent-trigger').getAttribute('data-studio-session-id');
   assert.ok(sessionId); report.sessionId = sessionId;
   await running.ctx.sessionController.selectModel({ sessionId, provider: route, model: 'pinned', saveDefault: false });
+  await page.screenshot({ path: join(root, 'local-selected.png') });
   stage = 'send';
   const composer = page.locator('[role="textbox"][contenteditable="true"]');
   await composer.fill('/permission workspace-write'); await composer.press('Enter');
@@ -161,8 +195,9 @@ try {
   const reasoning = page.locator('[data-disclosure-row][role="button"]').filter({ hasText: '思考' }).first();
   await reasoning.waitFor({ state: 'visible', timeout: 20000 });
   if (await reasoning.getAttribute('aria-expanded') !== 'true') await reasoning.click();
-  const thought = page.getByText('FULL_PAGE_THINK_BEFORE_NETWORK_LOSS', { exact: false });
-  await thought.first().waitFor({ state: 'visible', timeout: 20000 });
+  // The sidebar also renders a hidden preview of the active thought.
+  const thoughtText = text => page.getByText(text, { exact: false }).filter({ visible: true }).first();
+  await thoughtText('FULL_PAGE_THINK_BEFORE_NETWORK_LOSS').waitFor({ state: 'visible', timeout: 20000 });
   check('provider reasoning visible before model completion');
   stage = 'offline';
   const connectionsBeforeLoss = sockets.length;
@@ -182,7 +217,7 @@ try {
   assert.ok(gates.has('online'));
   offline = false; await context.setOffline(false);
   stage = 'reconnect';
-  await page.getByText('FULL_PAGE_THINK_WHILE_OFFLINE', { exact: false }).first().waitFor({ state: 'visible', timeout: 20000 });
+  await thoughtText('FULL_PAGE_THINK_WHILE_OFFLINE').waitFor({ state: 'visible', timeout: 20000 });
   assert.ok(sockets.length > connectionsBeforeLoss, 'new physical Gateway socket after transport cut');
   check('real transport reconnected with reasoning emitted while offline');
   gates.get('online')();
@@ -195,26 +230,36 @@ try {
   assert.equal(await readFile(join(root, 'workspace/full-page-marker.txt'), 'utf8'), 'once');
   assert.equal(requests.length, 2);
   const durable = resolved.agent.session.snapshotEvents();
-  assert.equal(durable.filter(event => event.type === 'tool/call').length, 1);
-  assert.equal(durable.filter(event => event.type === 'tool/result').length, 1);
+  const engine = durable.filter(entry => entry.type === 'agentkit/native-engine-event').map(entry => entry.data.event);
   assert.equal(durable.findLast(event => event.type === 'turn/end').data.reason.kind, 'completed');
+  if (engine.length) {
+    // The independent Harness persists calls and results on its own event stream.
+    const calls = engine.filter(event => event.kind === 'model.completed').flatMap(event => event.calls || []);
+    const results = engine.filter(event => event.kind === 'tool.completed');
+    assert.deepEqual(calls, [{ callId: 'full-page-write', name: 'write_workspace_file', arguments: { path: 'full-page-marker.txt', content: 'once' } }]);
+    assert.equal(results.length, 1);
+    const [receipt] = results;
+    assert.equal(receipt.callId, calls[0].callId);
+    assert.equal(receipt.title, calls[0].name);
+    assert.equal(receipt.status, 'ok');
+    assert.equal(receipt.result.path, calls[0].arguments.path);
+    assert.equal(receipt.result.ok, true);
+    assert.equal(receipt.result.size, 4);
+    const summary = page.locator('[data-variant="think"]').filter({ hasText: 'write_workspace_file' });
+    await summary.locator('[data-disclosure-row][role="button"]').click();
+    await summary.getByText('工具 write_workspace_file 已完成。', { exact: false }).filter({ visible: true }).first().waitFor();
+    check('Harness persisted one matching call and successful receipt and displayed its tool summary');
+  } else {
+    await verifyDshDisclosure(page, durable);
+  }
   check('one durable tool call/result and completed turn retire the browser stop control');
-  await page.getByText('已调用工具', { exact: true }).click();
-  const tool = page.locator('[data-disclosure-row][role="button"]').filter({ hasText: 'write_workspace_file' });
-  await tool.waitFor({ state: 'visible', timeout: 10000 });
-  if (await tool.getAttribute('aria-expanded') !== 'true') await tool.click();
-  await page.getByText('full-page-marker.txt', { exact: false }).first().waitFor({ state: 'visible', timeout: 10000 });
-  const receipt = durable.find(event => event.type === 'tool/result').data.message;
-  assert.equal(receipt.isError, false);
-  await page.getByText(receipt.content[0].text, { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
-  check('real tool disclosure exposes parameters and the authoritative result');
   await page.screenshot({ path: join(root, 'settled.png'), fullPage: true });
   stage = 'reload';
   await page.reload();
   await page.getByText('FULL_PAGE_COMPLETED', { exact: true }).waitFor({ state: 'visible', timeout: 30000 });
   assert.equal(await page.getByText('FULL_PAGE_COMPLETED', { exact: true }).count(), 1);
   const thoughtRows = page.locator('[data-variant="think"]');
-  assert.equal(await thoughtRows.count(), 2, 'one reasoning block per model request after history replay');
+  assert.equal(await thoughtRows.count(), engine.length ? 3 : 2, 'one thought per model request plus the Harness tool summary');
   const restoredThought = thoughtRows.first();
   if (!await restoredThought.locator('[data-disclosure-row][role="button"]').isVisible()) {
     await page.locator('button[data-turn-process]').click();
@@ -222,9 +267,19 @@ try {
   }
   assert.notEqual(await restoredThought.getAttribute('data-expanded'), 'true', 'history reasoning initially collapsed');
   await restoredThought.locator('[data-disclosure-row][role="button"]').click();
-  await page.getByText('FULL_PAGE_THINK_WHILE_OFFLINE', { exact: false }).first().waitFor({ state: 'visible' });
+  await thoughtText('FULL_PAGE_THINK_WHILE_OFFLINE').waitFor({ state: 'visible' });
   assert.equal(requests.length, 2, 'history restoration does not invoke the model');
   check('full page reload restores one settled response without executing again');
+  await page.getByTitle('当前会话绑定本地智能体', { exact: true }).waitFor({ state: 'visible' });
+  check('the restored session header identifies the bound local Agent');
+  const row = page.locator(`[data-row-key="session:${sessionId}"]`);
+  await row.getByRole('img', { name: '本地智能体' }).waitFor({ state: 'visible', timeout: 7000 });
+  await page.screenshot({ path: join(root, 'local-header.png') });
+  await row.hover();
+  await page.getByText('本地智能体', { exact: true }).waitFor({ state: 'visible', timeout: 7000 });
+  await page.screenshot({ path: join(root, 'sidebar-hover.png') });
+  await page.mouse.move(0, 0);
+  check('the sidebar icon and its hover card identify the restored local Agent');
   report.remotePaths = [...new Set(sockets.map(socket => socket.path))]; report.modelRequests = requests.length;
   report.physicalConnections = sockets.length;
   const messages = networkFrames.map(frame => ({ ...frame, body: JSON.parse(frame.body) }));
@@ -245,6 +300,29 @@ try {
     nextIndex: restored.body.value.assistantStream.activeAttempt.nextIndex,
     finalRevision: final.assistantStream.revision, followOpens: follows.length };
   check('captured real Gateway baseline restores active attempt and reload retires it');
+  stage = 'delete-local';
+  // Earlier versions allowed making a generated preset the global default.
+  // Emulate that preference in the isolated profile before deleting its owner.
+  const settings = running.ctx.get('settings');
+  const registry = running.ctx.get('agentPresets');
+  const formerDefault = registry.defaultId;
+  const ns = settings.describe({ redactSecrets: true }).find(row => row.ns === 'agent-preset-registry');
+  await settings.mutate(ns.ns, [{ op: 'set', path: ['selectedDefault'], value: admission.presetId }], ns.revision);
+  assert.equal(registry.defaultId, admission.presetId);
+  const removed = await rpc('agents/local-delete', { agentId: record.metadata.id });
+  assert.equal(removed.deleted, true);
+  assert.equal(registry.defaultId, formerDefault);
+  check('deleting the selected Agent restores the built-in new-session default');
+  await button('设置').click();
+  await button('Agent 预设').click();
+  await page.locator('li[data-agent-preset-id="standard"]').waitFor({ state: 'visible' });
+  await generated.waitFor({ state: 'detached', timeout: 5000 });
+  await button('关闭').click();
+  check('the deleted Agent is unregistered in the active Settings page');
+  await page.reload();
+  await page.getByText('FULL_PAGE_COMPLETED', { exact: true }).waitFor({ state: 'visible', timeout: 13000 });
+  assert.equal(requests.length, 2);
+  check('existing messages are readable after Agent deletion without replaying the turn');
   assert.equal(report.providerError, undefined);
   assert.deepEqual(report.pageErrors ?? [], []);
   report.passed = true;
@@ -261,4 +339,18 @@ try {
   await browser?.close(); await running?.shutdown.shutdown(process.exitCode || 0);
   provider.closeAllConnections(); await new Promise(resolve => provider.close(resolve));
   process.stdout.write = stdout;
+}
+
+async function verifyDshDisclosure(page, durable) {
+  assert.equal(durable.filter(event => event.type === 'tool/call').length, 1);
+  assert.equal(durable.filter(event => event.type === 'tool/result').length, 1);
+  await page.getByText('已调用工具', { exact: true }).click();
+  const tool = page.locator('[data-disclosure-row][role="button"]').filter({ hasText: 'write_workspace_file' });
+  await tool.waitFor({ state: 'visible', timeout: 10000 });
+  if (await tool.getAttribute('aria-expanded') !== 'true') await tool.click();
+  await page.getByText('full-page-marker.txt', { exact: false }).first().waitFor({ state: 'visible', timeout: 10000 });
+  const receipt = durable.find(event => event.type === 'tool/result').data.message;
+  assert.equal(receipt.isError, false);
+  await page.getByText(receipt.content[0].text, { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
+  check('real tool disclosure exposes parameters and the authoritative result');
 }

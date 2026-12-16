@@ -5,6 +5,7 @@ import { hostFetch } from '../http-fetch.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { realpathSync } from 'node:fs';
+import { AGENTKIT_STUDIO_BRAND } from '../brand.js';
 import { nativeHarnessHostContract } from '../build-engine.mjs';
 import { loadConfiguredNativeSkills } from '../providers/native-skill-source.mjs';
 import { nativeLocalToolContract } from '../native-tool-catalog.mjs';
@@ -126,6 +127,16 @@ function traceLongAbortDeadlines(thresholdMs = 100_000) {
   AbortSignal.timeout = traced;
 }
 
+// A preset can replace the deployment persona, including its {{model}} template.
+// Only brand the identity that DSH actually supplied for this turn.
+export function applyStudioIdentity({ sections }, _context, next) {
+  const identity = sections.find(section => section.name === 'harness:identity');
+  if (identity?.text === 'You are an AI agent powered by DeepSeek Harness.') {
+    identity.text = `You are an AI agent powered by ${AGENTKIT_STUDIO_BRAND.name}.`;
+  }
+  return next();
+}
+
 export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, configurationHome, resourceAdapterFactory,
   githubSkillSourceFetch = hostFetch,
   nativeA2aInbound, nativeManagedKernel } = {}) {
@@ -211,11 +222,14 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     skillDiscoveryPromise, localMcpStorePromise, mcpProbePromise, resourceAdaptersPromise,
     configurationPromise, credentialsService, serverClientPromise, deploymentClientPromise,
     studioSchedulerPromise, studioObservabilityPromise, studioEvaluationPromise,
-    studioChannelsPromise, cloudSchedulesPromise, authoringRemoteFactory, deployments,
+    cloudSchedulesPromise, authoringRemoteFactory, deployments,
   } = services;
 
   const storedModelConfiguration = await configurationPromise;
   const frozenRuntime = runtimeEnv.AGENTKIT_RUNTIME_AGENT_ID || runtimeEnv.AGENTKIT_RUNTIME_BUILD_ID;
+  if (!managedRuntime && !portableRuntime && !frozenRuntime) {
+    ctx.on('system-prompt/assemble', applyStudioIdentity);
+  }
   const modelConfiguration = managedRuntime || portableRuntime || frozenRuntime ? storedModelConfiguration
     : (await import('./services/native-model-settings.mjs')).useNativeModelConfiguration(storedModelConfiguration, { settings: () => ctx.get('settings'), credentials: credentialsService });
 
@@ -500,10 +514,14 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   const { createDshTurnObservation } = await import('./services/dsh-turn-observation.mjs');
   const desktopConversation = !managedRuntime && !portableRuntime;
   const turnObservation = desktopConversation ? createDshTurnObservation({
+    // Only the Studio host supports optional session events (DSH patch 016).
+    // Stock RC.2 silently drops the flag, making the next open fail.
+    canAppendReceipt: () => hostCompatibility.inspect().features['agent-presets'].available,
+    nativeAgentIdForSession: session => presetAdmission?.nativeAgentId(ctx.get('agentPresets')?.presetForSession?.(session)),
     observability: await studioObservabilityPromise, cloudAgentIdForSession: sessionId => cloudChat?.cloudAgentIdForSession(sessionId),
   }) : undefined;
   let presetAdmission;
-  const restorePreset = presetId => restoreCloudSessionPreset(presetId, presetAdmission);
+  const restorePreset = presetId => restoreCloudSessionPreset(presetId, presetAdmission, deployments);
   const cloudChat = desktopConversation ? createCloudChatReadiness({
     registry: () => ctx.get('agentPresets'), sessions: () => ctx.get('sessions'),
     sessionQuery: () => ctx.get('sessionQuery'), agents: () => ctx.get('agents'),
@@ -682,8 +700,8 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   }
   // DSH restores a Session's selected preset before the browser can issue a
   // fresh agents/ensure-preset RPC, and honors session.create calls carrying
-  // an inherited agentPreset. Startup reconciliation therefore re-registers
-  // every dynamic agentkit-studio-agent-* preset; apply() waits for it below.
+  // an inherited agentPreset. Deleted deployments are restored only when a
+  // stored Session requests that exact preset, never by a catalog refresh.
   const reconciler = createStartupReconciler({
     store: agentStorePromise, build: studioBuildPromise, deployments,
     managedAgents: async signal => (await serverClientPromise).listAgents({ page: 1, pageSize: 100, remoteOnly: true }, { signal }),
@@ -692,6 +710,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   const configuredModelSelection = createAgentModelSelection({ models, agentStorePromise, codexModels, selectCodexAgentModel, CLOUD_PROVIDER, dshModelSelection });
   const createPresetAdmission = registry => new DshPresetAdmission({
     registry,
+    getSettings: () => ctx.get('settings'),
     resolveHarnessWorkspace,
     requiresHarnessWorkspace: () => nativeEngineRuntime.requiresServiceWorkspace,
     strictResources,
@@ -922,7 +941,6 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   // Authoring tools need the in-process remote factory (cloud/resource data);
   // they live here because that factory is scoped to this function.
   registerAuthoringTools(ctx, { remoteFactory: authoringRemoteFactory });
-  ctx.effect(async () => { const channels = await studioChannelsPromise; await channels?.ensureReady(); return () => channels?.dispose(); }, 'agentkit-studio: channels lifetime');
   ctx.effect(async () => { const scheduler = await studioSchedulerPromise; await scheduler?.ensureReady(); return () => scheduler?.dispose(); }, 'agentkit-studio: scheduler lifetime');
   ctx.effect(() => () => bridge.close(), 'agentkit-studio: stop owned runtime requests');
   // A registry service may already exist while its asynchronously injected

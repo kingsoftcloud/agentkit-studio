@@ -1,15 +1,28 @@
+import { readEvaluationCaseTrace } from '../services/evaluation-case-trace.mjs';
+
 /** evaluations operations; authentication and lifetime belong to the dispatcher. */
-export function createEvaluationRoutes({ studioEvaluationPromise, listLocalBuildTargets }) {
+export function createEvaluationRoutes({ studioEvaluationPromise, studioObservabilityPromise, listLocalBuildTargets, ctx }) {
     return async (endpoint, payload, signal) => {
         try {
             if (endpoint.startsWith('evaluations/')) {
                 const evaluation = await studioEvaluationPromise;
                 if (!evaluation)
                     return { ok: false, error: { code: 'EVALUATION_UNAVAILABLE', message: '评测模块未初始化', details: {} } };
-                if (endpoint === 'evaluations/list')
-                    return { ok: true, value: await evaluation.listRuns(payload || {}) };
+                if (endpoint === 'evaluations/list') {
+                    const value = payload?.page == null ? await evaluation.listRuns(payload || {}) : await evaluation.listRuns(payload, signal);
+                    return { ok: true, value };
+                }
                 if (endpoint === 'evaluations/get')
                     return { ok: true, value: await evaluation.getRun(payload?.runId) };
+                if (endpoint === 'evaluations/case-trace')
+                    return { ok: true, value: await readEvaluationCaseTrace({ evaluation, observability: await studioObservabilityPromise,
+                        listLocalBuildTargets, sessionQuery: () => ctx.get('sessionQuery') }, payload, signal) };
+                if (endpoint === 'evaluations/case-output') {
+                    signal?.throwIfAborted();
+                    const result = await evaluation.getCaseOutput(payload?.runId, payload?.caseIndex, payload?.agentId);
+                    signal?.throwIfAborted();
+                    return { ok: true, value: result };
+                }
                 if (endpoint === 'evaluations/targets')
                     return { ok: true, value: await evaluation.listTargets({ builds: await listLocalBuildTargets() }) };
                 if (endpoint === 'evaluations/evalsets')

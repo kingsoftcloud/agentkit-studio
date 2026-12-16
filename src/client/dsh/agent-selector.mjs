@@ -1,6 +1,6 @@
-import { expertPortrait } from '../components/template-symbols.mjs';
 import { agentFromSessionPreset } from '../state/conversation-agent.mjs';
-import { BRAND as DEFAULT_BRAND, RUNTIME_LABELS as DEFAULT_RUNTIME_LABELS } from '../theme.mjs';
+import { locationIcon, sessionLocation } from './session-location.mjs';
+import { RUNTIME_LABELS as DEFAULT_RUNTIME_LABELS } from '../theme.mjs';
 import { selectSessionModel } from './session-entry.mjs';
 import { createRunFailureDetails } from '../components/run-failure-details.mjs';
 
@@ -26,8 +26,8 @@ export function createWelcomeHeading({ React, window, readConversationAgentName 
 const agentName = agent => agent?.metadata?.name || agent?.name;
 
 export function createAgentSelector({
-  ui: { React: { createElement: h, useEffect, useState }, IconChevronDownOutlineRegular, Input, Menu, MenuItemButton, NativeAuthoringButton, BRAND = DEFAULT_BRAND, RUNTIME_LABELS = DEFAULT_RUNTIME_LABELS },
-  hostRemote, readConversationAgent, writeConversationAgent
+  ui: { React: { createElement: h, useEffect, useState }, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconCloseOutlineRegular, Menu, RUNTIME_LABELS = DEFAULT_RUNTIME_LABELS },
+  hostRemote, authoring, readConversationAgent, writeConversationAgent
 }) {
   const FailureDetails = createRunFailureDetails({ React: { createElement: h, useState } });
   function AgentContextSelector({ sessionId, session, studioRemote, inputActions } = {}) {
@@ -168,29 +168,47 @@ export function createAgentSelector({
       }
     };
     const selectedAgent = agents.find(agent => (agent?.metadata?.id || agent?.id) === selected);
-    const filtered = agents.filter(agent => [agent.metadata?.name, agent.metadata?.id, agent.name, agent.id].filter(Boolean).join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+    const query = search.trim().toLowerCase();
+    const items = agents.filter(agent => [agent.metadata?.name, agent.metadata?.id, agent.name, agent.id]
+      .some(value => typeof value === 'string' && value.toLowerCase().includes(query))).map(agent => {
+      const id = agent.metadata?.id || agent.id;
+      const label = agentName(agent) || id;
+      const cloud = agent.metadata?.local === false || agent.deployment;
+      return {
+        id, disabled: agent.deployment?.available === false,
+        label: h('span', { className: 'ak-agent-choice', title: label + (cloud ? ' · 云端' : ' · 本地') },
+          locationIcon(h, cloud ? 'cloud' : 'local'), h('span', null, label)),
+      };
+    });
     const name = agentName(selectedAgent) || (selected ? '已绑定 Agent' : '星源');
     const runtime = selectedAgent?.spec?.runtime?.type;
     return h('div', { className: 'ak-welcome-agent' },
       h(Menu, {
         open: open && !busy && !started,
-        portal: true, compact: true, listClassName: 'studio-agent-picker',
+        portal: true, listClassName: 'studio-agent-picker', maxVisibleRows: 7,
+        search: { label: '搜索 Agent', clearLabel: search ? '清空搜索' : undefined, value: search, onChange: setSearch, skipAutoFocusOnTouch: true,
+          emptyMessage: loading ? '正在加载…' : query ? '没有匹配的 Agent' : '暂无可选 Agent' },
+        items, selectedId: selected || undefined,
+        footer: [{ id: 'create', icon: h(IconPlusOutlineRegular, { size: 14 }), label: '创建 Agent', disabled: !inputActions }],
+        onSelect: id => {
+          if (id !== 'create') return select(id);
+          setOpen(false);
+          authoring.request();
+        },
         onClose: () => setOpen(false),
         anchor: h('button', {
           type: 'button', className: 'studio-agent-trigger', 'data-studio-session-id': sessionId, 'aria-label': '选择当前会话智能体',
           'aria-haspopup': 'menu', 'aria-expanded': open, disabled: busy || started,
           title: started ? '会话已开始，Agent 已锁定' : runtime ? name + ' · ' + (RUNTIME_LABELS[runtime] || runtime) : name,
           onClick: () => { setSearch(''); setOpen(current => !current); },
-        }, expertPortrait(h, selectedAgent, 18), h('span', null, busy ? '正在绑定…' : name), h(IconChevronDownOutlineRegular, { size: 12 })),
-      },
-        h('div', { style: { display: 'grid', padding: '6px 6px 10px' } }, h(Input, { autoFocus: true, type: 'search', value: search, placeholder: '搜索 Agent', 'aria-label': '搜索会话 Agent', onChange: event => setSearch(event.target.value), onKeyDown: event => { if (['Home', 'End'].includes(event.key)) event.stopPropagation(); } })),
-        h(MenuItemButton, { onSelect: () => select(null) }, '不使用 Agent'),
-        h(NativeAuthoringButton, { inputActions, onClose: () => setOpen(false) }),
-        h('div', { role: 'separator', style: { margin: '6px 0', borderTop: '1px solid ' + BRAND.border } }),
-        loading ? h('div', { role: 'status', style: { padding: '12px', color: BRAND.inkMuted } }, '正在加载…') : filtered.length ? filtered.map(agent => {
-          const id = agent.metadata?.id || agent.id;
-          return h(MenuItemButton, { key: id, disabled: agent.deployment?.available === false, onSelect: () => select(id) }, h('span', { style: { display: 'flex', alignItems: 'center', gap: '12px' } }, expertPortrait(h, agent, 26), h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, agent.metadata?.name || agent.name || id), h('span', { style: { fontSize: '11px', color: BRAND.inkMuted } }, agent.deployment ? '云端' : '本地'), selected === id ? h('span', { 'aria-label': '已选择' }, '✓') : null));
-        }) : h('div', { role: 'status', style: { padding: '12px', color: BRAND.inkMuted } }, search ? '没有匹配的 Agent' : '还没有本地 Agent')),
+        }, h('span', null, busy ? '正在绑定…' : name),
+        !started && !busy ? locationIcon(h, sessionLocation(presetId)) : null,
+        h(IconChevronDownOutlineRegular, { size: 12 })),
+      }),
+      selected && !started ? h('button', {
+        type: 'button', className: 'ak-agent-clear', 'aria-label': '取消绑定智能体', title: '取消绑定，切回星源',
+        disabled: busy, onClick: () => select(null),
+      }, h(IconCloseOutlineRegular, { size: 12 })) : null,
       notice && !notice.startsWith('已') ? h('div', { className: 'ak-welcome-agent-notice', role: 'status' },
         notice, bindingFailure ? h(FailureDetails, bindingFailure) : null) : null);
   }

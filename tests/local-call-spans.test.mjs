@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import test from 'node:test';
+import { createStudioObservability } from '../src/studio-observability.mjs';
+import { DshPresetAdmission } from '../src/agent-preset-admission.mjs';
+import { createRuntimeBridge } from '../src/host/runtime-bridge.mjs';
+import { routeDshRuntime } from '../src/providers/dsh-runtime.mjs';
+import { createDshTurnObservation, dshTurnTraceId } from '../src/host/services/dsh-turn-observation.mjs';
+import { projectTraceConversation } from '../src/host/services/local-trace-conversation.mjs';
+import { localCallTree } from '../src/client/components/local-call-tree.mjs';
+
+const agentId = 'ar-local-1234567890123456';
+const session = { id: 'local-session', agentPreset: 'agentkit-studio-agent-' + agentId + '-r1', append() {} };
+const traceId = dshTurnTraceId(session.id, 0);
+const trace = { traceId, agentId, sessionId: session.id, executionLocation: 'local',
+  spans: [{ name: 'run', spanId: 'root' }, { name: 'turn.input', parentSpanId: 'root' }] };
+const text = text => ({ type: 'text', text });
+const reply = (content, step) => ({ step, message: { role: 'assistant', source: { model: 'test-model' }, content },
+  usage: { inputTokens: 11, outputTokens: 4 } });
+const result = (callId, value, isError) => ({ step: 1, message: { source: { callId }, content: [text(value)], isError } });
+const events = [
+  ['turn/start'], ['step/start', { step: 1 }],
+  ['user/message', { role: 'user', content: [text('question')] }],
+  ['assistant/attempt', { step: 1 }],
+  ['assistant/message', reply([{ type: 'reasoning', text: 'hidden' }, { type: 'tool-call', name: 'search', id: 'a' }], 1)],
+  ['tool/call', { step: 1, name: 'search', callId: 'a', arguments: '{"token":"secret"}' }],
+  ['tool/call', { step: 1, name: 'search', callId: 'b', arguments: 'query' }],
+  ['tool/result', result('b', 'second', true)], ['tool/result', result('a', 'first', false)],
+  ['step/end', { step: 1 }], ['step/start', { step: 2 }],
+  ['assistant/message', reply([text('answer')], 2)], ['step/end', { step: 2 }],
+  ['turn/end', { reason: { kind: 'completed' } }],
+].map(([type, data], seq) => ({ type, seq, data: { ...data, turn: 1 }, time: 1000 + seq * 10 }));
+
+test('old DSH turns recover steps, retries, visible messages and parallel tools by id without changing the log', () => {
+  const conversation = projectTraceConversation(trace, { session, events });
+  const tree = localCallTree(trace, conversation);
+  assert.deepEqual(tree.spans.map(s => s.kind), ['AGENT', 'STEP', 'LLM', 'LLM', 'TOOL', 'TOOL', 'STEP', 'LLM']);
+  const [, step, retry, llm, a, b, , final] = tree.spans;
+  assert.equal(retry.status, '未提交');
+  assert.equal(llm.attributes.timing, 'step');
+  assert.equal(llm.inputs[0].text, 'question');
+  assert.equal(llm.outputs[0].text, 'search');
+  assert.equal(llm.outputs[0].toolCallId, 'a');
+  assert.equal(a.parentSpanId, step.spanId);
+  assert.equal(a.outputs[0].text, 'first');
+  assert.equal(b.outputs[0].text, 'second');
+  assert.equal(b.status, 'ERROR');
+  assert.equal(Date.parse(a.endedAt) - Date.parse(a.startedAt), 30);
+  assert.deepEqual(final.inputs.map(m => m.text), ['second', 'first']);
+  assert.equal(final.outputs[0].text, 'answer');
+  assert.doesNotMatch(JSON.stringify(tree), /hidden|secret/);
+  assert.equal(trace.spans.length, 2);
+  assert.equal(localCallTree(trace, { ...conversation, agentId: 'wrong' }), trace);
+  assert.equal(localCallTree(trace, null), trace);
+  const cloud = { ...trace, executionLocation: 'cloud' };
+  assert.equal(localCallTree(cloud, conversation), cloud);
+});
+
+test('local provider lifetime persists independently of step timing and chat-only bodies', async t => {
+  const storeDir = await mkdtemp(join(tmpdir(), 'studio-call-'));
+  const bridge = createRuntimeBridge();
+  t.after(async () => { await bridge.close(); await rm(storeDir, { recursive: true, force: true }); });
+  const observability = createStudioObservability({ storeDir });
+  const turnObservation = createDshTurnObservation({ observability });
+  bridge.bindRoute(session.id, { agentId, runtime: 'dsh-native', local: true });
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
+  for (const event of events) {
+    now = event.time;
+    if (event.type.startsWith('assistant/')) {
+      now -= 8;
+      const frames = routeDshRuntime({ sessionId: session.id, provider: 'ksxc' }, async function* () {
+        now += 6;
+        yield { type: 'finish', reason: { kind: event.type === 'assistant/attempt' ? 'error' : 'stop' } };
+      }, bridge, () => true, { turnObservation });
+      for await (const frame of frames) assert.equal(frame.type, 'finish');
+    }
+    turnObservation.onSessionEvent(session, event);
+  }
+  await turnObservation.flush();
+  const saved = await observability.get(traceId);
+  assert.equal(saved.spans.length, 8);
+  assert.equal(saved.spans[2].status, 'ERROR');
+  assert.equal(saved.spans[3].durationMs, 6);
+  assert.equal(saved.spans[3].attributes.timing, 'request');
+  assert.equal(saved.totalTokens, 30);
+  assert.doesNotMatch(JSON.stringify(saved), /secret|hidden|second|query/);
+  const restored = localCallTree(saved, projectTraceConversation(saved, { session, events }));
+  assert.equal(restored.spans[3].inputs[0].text, 'question');
+  assert.equal(restored.spans[3].durationMs, 6);
+  assert.equal(restored.spans[3].events[0].event_type, 'model.usage');
+  assert.equal(restored.spans[5].events.length, 2);
+  assert.equal(restored.spans[5].outputs[0].text, 'second');
+});
+
+test('a snapshot-only local Trace keeps its exchange without inventing a model or mixing turns', () => {
+  const archived = { ...trace, events: [
+    { event_type: 'turn.input', payload: { operation: 'input', text: 'question' } },
+    { event_type: 'turn.text', payload: { operation: 'snapshot', text: 'reply' } },
+    { event_type: 'turn.input', session_id: 'other', payload: { operation: 'input', text: 'other question' } },
+  ] };
+  const { spans } = localCallTree(archived, null);
+  assert.equal(spans.length, 1);
+  assert.equal(spans[0].exchange.replies[0].text, 'reply');
+  assert.deepEqual(spans[0].exchange.inputs.map(i => i.text), ['question']);
+});
+
+test('unanswered tools have no fabricated duration and other turns cannot supply a reply', () => {
+  const subset = events.filter(e => e.seq !== 8);
+  const other = { ...events[8], data: { ...events[8].data, turn: 2 } };
+  const conversation = projectTraceConversation(trace, { session, events: [...subset.slice(0, 8), other, ...subset.slice(8)] });
+  const tool = conversation.calls.find(s => s.attributes.callId === 'a');
+  assert.equal(tool.endedAt, undefined);
+  assert.equal(tool.outputs, undefined);
+  assert.equal(tool.status, 'UNSET');
+});
+
+test('direct native presets attribute only registered local turns without changing transport', async t => {
+  const storeDir = await mkdtemp(join(tmpdir(), 'studio-native-turn-'));
+  const bridge = createRuntimeBridge();
+  const admission = new DshPresetAdmission({
+    registry: { register() {} },
+    getActiveModel: () => ({ values: { modelName: 'test-model' } }),
+    getAgent: () => ({ metadata: { id: agentId, local: true, revision: 1 },
+      spec: { runtime: { type: 'dsh-native' }, bindings: { modelProfileId: 'test-model' } } }),
+  });
+  t.after(async () => { await admission.dispose(); await bridge.close(); await rm(storeDir, { recursive: true, force: true }); });
+  const preset = await admission.ensure(agentId);
+  assert.equal(preset.mode, 'dsh-native');
+  const observability = createStudioObservability({ storeDir });
+  const turnObservation = createDshTurnObservation({ observability,
+    nativeAgentIdForSession: current => admission.nativeAgentId(current.agentPreset) });
+  async function run(id) {
+    const current = { ...session, id, agentPreset: preset.presetId };
+    for (const event of events) {
+      if (event.type === 'assistant/message') {
+        const frames = routeDshRuntime({ sessionId: id }, async function* () {
+          yield { type: 'finish', reason: { kind: 'stop' } };
+        }, bridge, () => true, { turnObservation });
+        for await (const frame of frames) assert.equal(frame.type, 'finish');
+      }
+      turnObservation.onSessionEvent(current, { ...event, time: Date.now() });
+    }
+    await turnObservation.flush();
+    return observability.get(dshTurnTraceId(id, 0));
+  }
+  const saved = await run('bound-session');
+  assert.equal(saved.agentId, agentId);
+  assert.deepEqual(saved.events.filter(e => e.event_type.startsWith('turn.')).map(e => e.payload.text), ['question', 'answer']);
+  assert.ok(saved.spans.some(span => span.kind === 'LLM'));
+  await admission.releaseAgent(agentId, { local: true, revision: 1 });
+  const unbound = await run('retired-session');
+  assert.equal(unbound.provenance.localConversationUnavailable, true);
+  assert.doesNotMatch(JSON.stringify(unbound), /question|answer/);
+});
+
+test('only opted-in local history returns public summaries scoped to the committed model call', () => {
+  const history = structuredClone(events);
+  const reasoning = text => ({ type: 'reasoning', text });
+  for (const event of history.filter(e => e.type === 'assistant/message')) {
+    event.data.message.source.kind = 'model';
+    event.data.message.content = event.data.message.content.filter(b => b.type !== 'reasoning');
+    event.data.message.content.unshift(reasoning(event.data.step === 1
+      ? '<signature>private-signature</signature>\nlookup' : 'finished Bearer secret-credential'),
+      { ...reasoning('private-block'), hidden: true }, { ...reasoning('internal-block'), internal: true },
+      { type: 'redacted_reasoning', text: 'redacted-block' });
+  }
+  history[3].data.message = { role: 'assistant', source: { kind: 'model' }, content: [reasoning('retry-body')] };
+  history.push({ type: 'turn/start', seq: 20, data: { turn: 2 } },
+    { ...history[11], seq: 21, data: { ...history[11].data, turn: 2 } });
+  const snapshot = { session, events: history };
+  const excluded = /lookup|finished|secret-credential|private-signature|private-block|internal-block|redacted-block|retry-body/;
+  assert.doesNotMatch(JSON.stringify(projectTraceConversation(trace, snapshot)), excluded);
+  const conversation = projectTraceConversation(trace, snapshot, undefined, true);
+  const tree = localCallTree(trace, conversation);
+  const [retry, first, final] = tree.spans.filter(s => s.kind === 'LLM');
+  assert.equal(retry.reasoning, undefined);
+  assert.equal(first.reasoning.text, 'lookup');
+  assert.match(final.reasoning.text, /^finished /);
+  assert.doesNotMatch(JSON.stringify(tree), /secret-credential|private-signature|private-block|internal-block|redacted-block|retry-body/);
+  assert.ok(tree.spans.filter(s => s.kind !== 'LLM').every(s => !s.reasoning));
+  assert.ok(!projectTraceConversation(trace, { ...snapshot, session: { ...session, id: 'other' } }, undefined, true).calls);
+  history[11].data.interrupted = true;
+  assert.equal(projectTraceConversation(trace, snapshot, undefined, true).calls.at(-1).reasoning, undefined);
+});
+
+test('native and streamed calls persist references, never reasoning text or duplicate snapshots', async () => {
+  let trace;
+  const observer = createDshTurnObservation({ observability: { syncTrace(value) { trace = value; } } });
+  let seq = 0;
+  const emit = (type, data = {}) => observer.onSessionEvent(session,
+    { type, seq: seq++, time: 1000 + seq, data: { turn: 1, ...data } });
+  emit('turn/start');
+  for (const step of [1, 2]) {
+    emit('step/start', { step });
+    const handle = observer.forRequest(session.id, { local: true, agentId });
+    handle.local();
+    if (step === 1) await handle.syncTrace({ events: ['append', 'snapshot'].map(operation => ({
+      event_type: 'turn.reasoning', at: new Date(1002).toISOString(), payload: { chars: 6, operation, text: 'unsafe' },
+    })) });
+    emit('assistant/message', { step, message: { role: 'assistant', source: { kind: 'model' },
+      content: [{ type: 'reasoning', text: 'public' }, text('answer')] } });
+    emit('step/end', { step });
+  }
+  emit('turn/end', { reason: { kind: 'completed' } });
+  await observer.flush();
+  const parts = trace.events.filter(event => event.event_type === 'turn.reasoning');
+  assert.deepEqual(parts.map(({ payload }) => [payload.sourceSeq, payload.step, payload.operation]),
+    [[2, 1, 'append'], [2, 1, 'snapshot'], [5, 2, 'snapshot']]);
+  assert.doesNotMatch(JSON.stringify(trace), /unsafe|public/);
+});
