@@ -8,7 +8,7 @@ import { ManagedOAuth, MCP_AUTHORIZATION } from '../../src/oauth-harness/managed
 import { createNativeAutomationRunner } from '../../src/native-automation-runner.mjs';
 
 // Real coordinator/journal/runner, deterministic Session and Broker boundaries.
-function fixture(t, { ready = false, timeoutMs = 500, grantDelay = 750, beforeAdmit } = {}) {
+function fixture(t, { ready = false, timeoutMs = 500, grantDelay = 750, runtimeName = 'harness', beforeAdmit } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'oauth-wait-'));
   let oauth, execution = Promise.resolve(), authorized = ready, state = 'idle', brokerStatus;
   let prompts = 0, continuations = 0, cancellations = 0, effects = 0, grants = 0;
@@ -48,7 +48,7 @@ function fixture(t, { ready = false, timeoutMs = 500, grantDelay = 750, beforeAd
       page: async () => ({ records: events.map(event => ({ type: 'event', event })) }),
     },
   };
-  oauth = new ManagedOAuth({ runtime: { identity: { runtimeName: 'harness' },
+  oauth = new ManagedOAuth({ runtime: { identity: { runtimeName },
     declaration: { resources: { mcp_servers: [{ id: 'cloud', auth_mode: 'oauth' }] } } },
     env: {}, directory, ctx: { get: name => services[name] },
     adapters: { callMcpTool: async () => { effects++; return { Action: 'DescribeVpcs' }; } } });
@@ -64,10 +64,10 @@ function fixture(t, { ready = false, timeoutMs = 500, grantDelay = 750, beforeAd
   const input = { runId: 'run', requestId: 'request', sessionId: 'session', platformSession: { sessionId: 'session' },
     [MCP_AUTHORIZATION]: { permit: 'fixture', claims: { task_id: 'task' } } };
   const timers = [];
-  const run = signal => oauth.run(input, () => runner({ sessionId: 'session', occurrenceId: 'run', input: 'query', signal }),
+  const run = (signal, cancelRun) => oauth.run(input, () => runner({ sessionId: 'session', occurrenceId: 'run', input: 'query', signal }),
     name => { if (name === 'mcp.authorization.requested') {
       grants++; timers.push(setTimeout(() => { authorized = true; }, grantDelay));
-    } }, {}, signal);
+    } }, {}, signal, undefined, cancelRun);
   t.after(async () => { timers.forEach(clearTimeout); authorized = true; await execution; oauth.close(); rmSync(directory, { recursive: true, force: true }); });
   return { run, oauth, setBrokerStatus(value) { brokerStatus = value; }, authorize() { authorized = true; brokerStatus = undefined; }, counts: () => ({ prompts, continuations, cancellations, effects, grants }) };
 }
@@ -160,5 +160,17 @@ test('409 INSUFFICIENT_SCOPE from RuntimeMcpOAuthIO during wait keeps original w
   f.authorize();
   assert.equal((await pending).output, 'done');
   assert.equal(f.counts().effects, 1);
+  assert.equal(f.oauth.listPending().length, 0);
+});
+
+for (const runtimeName of ['codex', 'dsh-native']) test(runtimeName + ' cancels the live native turn when the user cancels OAuth', { timeout: 5000 }, async t => {
+  const f = fixture(t, { runtimeName, timeoutMs: 2500, grantDelay: 100000 });
+  const abort = new AbortController();
+  const pending = f.run(abort.signal, () => abort.abort(Object.assign(new Error('cancelled'), { code: 'RUNTIME_CANCELLED' })));
+  while (!f.counts().grants) await delay(5);
+  f.setBrokerStatus('cancelled');
+  await assert.rejects(pending, { code: 'RUNTIME_CANCELLED' });
+  assert.equal(f.counts().cancellations, 1);
+  assert.equal(f.counts().effects, 0);
   assert.equal(f.oauth.listPending().length, 0);
 });

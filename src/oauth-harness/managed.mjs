@@ -106,13 +106,13 @@ export class ManagedOAuth {
       checkpoint_id:job.input.runId,thread_id:job.native.threadId,interrupt_id:job.call.callId,
       managed_run_id:job.input.requestId}});
   }
-  async run(input, invoke, publish, headers, signal, withResourceContext) {
+  async run(input, invoke, publish, headers, signal, withResourceContext, cancelRun) {
     const admission = input[MCP_AUTHORIZATION];
     if (!admission) return invoke();
     const stored=this.journal.db.prepare('SELECT value FROM managed_oauth_runs WHERE id=?').get(input.runId);
     const previous=stored && JSON.parse(stored.value);
     if(previous?.phase==='continuing') fail('NATIVE_CONTINUATION_OUTCOME_UNKNOWN');
-    const context = {...previous,service:this,input,admission,publish,signal,phase:previous?.phase || 'running',
+    const context = {...previous,service:this,input,admission,publish,signal,cancelRun,phase:previous?.phase || 'running',
       headers:Object.fromEntries(Object.values(managedIdentityHeaders).map(key=>[key,headers[key]]))};
     this.running ||= new Set(); this.running.add(input.runId);
     sessionContexts.set(input.sessionId,context);
@@ -300,7 +300,13 @@ export class ManagedOAuth {
       context.wait=wait;
       if(['cancelled','expired','failed'].includes(wait.status)) {
         context.phase=wait.status; this.save(context);
-        await this.publish(context,'mcp.authorization.updated');
+        try {
+          await this.publish(context,'mcp.authorization.updated');
+        } finally {
+          // A live native tool error can prompt the model to call it again.
+          // End this invocation before returning cancellation to the adapter.
+          if (wait.status === 'cancelled' && !continuing) context.cancelRun?.();
+        }
         fail(wait.error || 'MCP_AUTHORIZATION_FAILED');
       }
       if(wait.status==='authorization_failed' &&
