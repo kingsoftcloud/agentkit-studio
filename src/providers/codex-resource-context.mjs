@@ -48,6 +48,7 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
       userId: userId || 'studio-anonymous',
       agentId,
       agent,
+      formatMcpToolName: runtime === 'ksxc' ? name => `studio_mcp_${name}` : undefined,
     });
     // A managed Agent declares its platform resources in the runtime manifest,
     // so a declared memory library must always produce either a recall check or

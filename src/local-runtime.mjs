@@ -245,7 +245,7 @@ async function collectBoundTools(resourceAdapter, toolAdapter, bindings, agent) 
  * MCP/Skill/knowledge/memory resource has identical semantics in both local
  * runtimes.
  */
-export async function prepareLocalResourceContext({ record, input, resourceAdapter, toolAdapter, userId, agent, onResource, agentId = '', resourceMode = 'full' } = {}) {
+export async function prepareLocalResourceContext({ record, input, resourceAdapter, toolAdapter, userId, agent, onResource, agentId = '', resourceMode = 'full', formatMcpToolName } = {}) {
   const promptOnly = resourceMode === 'prompt-only';
   const contextOnly = resourceMode === 'context-only';
   const toolsOnly = resourceMode === 'tools-only';
@@ -308,13 +308,14 @@ export async function prepareLocalResourceContext({ record, input, resourceAdapt
     ? { tools: [], warnings: [], mcpSummary: [] }
     : await collectBoundTools(resourceAdapter, toolAdapter, bindings, agent);
   if (!toolsOnly && collected.mcpSummary?.length) {
+    const formatTool = typeof formatMcpToolName === 'function' ? formatMcpToolName : name => name;
     const lines = collected.mcpSummary.map(item => {
       const authLabel = item.authMode === 'oauth' ? 'OAuth' : 'API Key';
       const title = item.label && item.label !== item.id ? `${item.label} (${item.id})` : item.id;
       const toolText = item.unavailable
         ? '当前不可用（见下方告警）'
         : item.toolNames.length
-          ? `已暴露工具: ${item.toolNames.join(', ')}`
+          ? `已暴露工具: ${item.toolNames.map(formatTool).join(', ')}`
           : '已连接，当前未暴露工具';
       return `- ${title} [${authLabel}]: ${toolText}`;
     });

@@ -93,7 +93,8 @@ test('prepareLocalResourceContext and codexResourceContext route colliding MCP t
   await ctx.toolHandler({ name: 'get_supported_locations', arguments: { q: 1 }, callId: 'c1' });
   await ctx.toolHandler({ name: 'get_supported_locations__a1eca8f5', arguments: { q: 2 }, callId: 'c2' });
 
-  // KSXC wraps MCP tools with studio_mcp_ prefix; it must still send the original boundName upstream.
+  // KSXC wraps MCP tools with studio_mcp_ prefix; it must still send the original boundName upstream
+  // and list the final studio_mcp_* callable names in the system prompt summary.
   const ksxcCtx = await makeContext({
     agentId: record.id,
     sessionId: 'sess-2',
@@ -102,6 +103,8 @@ test('prepareLocalResourceContext and codexResourceContext route colliding MCP t
     runtime: 'ksxc',
     authorizeTool: async () => 'allowed-once',
   });
+  assert.match(ksxcCtx.systemPrompt, /studio_mcp_get_supported_locations__a1eca8f5/);
+  assert.match(ksxcCtx.systemPrompt, /已暴露工具: studio_mcp_get_supported_locations\b/);
   await ksxcCtx.toolHandler({ name: 'studio_mcp_get_supported_locations__a1eca8f5', arguments: { q: 3 }, callId: 'c3' });
 
   assert.deepEqual(calls, [
