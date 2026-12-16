@@ -128,7 +128,7 @@ export class ManagedOAuth {
       context.recoveredCall = {binding:context.binding,args:context.call.args,result};
     context.phase='continuing'; this.save(context);
   }
-  async io(taskId, configId, waitId) {
+  async io(taskId, configId, waitId, { allowFailure = false } = {}) {
     const body = {task_id:taskId,io_action:'claim',...(waitId?{wait_id:waitId}:{config_id:configId})};
     const operation = await this.client.call('RuntimeMcpOAuthIO',body);
     if (operation.status!=='execute') return operation.status;
@@ -137,7 +137,14 @@ export class ManagedOAuth {
     const completion={task_id:taskId,io_action:'complete',operation_id:operation.operation_id,claim:operation.claim,...(error?{error}:{result})};
     // Retry only the result acknowledgement, never the token exchange.
     for(let n=0;n<3;n++) {
-      try { await this.client.call('RuntimeMcpOAuthIO',completion); if(error) fail(error); return 'completed'; }
+      try {
+        const ack = await this.client.call('RuntimeMcpOAuthIO',completion);
+        if(error) {
+          if (allowFailure) return 'failed';
+          fail(error);
+        }
+        return ack?.status || 'completed';
+      }
       catch(e) { if(error || n===2 || (e.status && e.status<500)) throw e; }
     }
   }
@@ -245,8 +252,14 @@ export class ManagedOAuth {
     }
     while(true) {
       context.signal?.throwIfAborted();
-      if (!ksxc || context.wait.status !== 'resumed')
-        await this.io(taskId,context.broker.config_id,context.wait.wait_id);
+      let ioError = null;
+      if (!ksxc || context.wait.status !== 'resumed') {
+        try {
+          await this.io(taskId,context.broker.config_id,context.wait.wait_id,{allowFailure:true});
+        } catch (error) {
+          ioError = error;
+        }
+      }
       const wait=await this.client.call('GetMcpAuthorizationWait',{wait_id:context.wait.wait_id});
       const previousWait = context.wait;
       context.wait=wait;
@@ -261,6 +274,14 @@ export class ManagedOAuth {
         // alive instead of failing and launching it again during cold recovery.
         this.save(context);
         await this.publish(context,'mcp.authorization.updated');
+      } else if(wait.status==='awaiting_authorization' &&
+          previousWait?.status==='authorization_failed' &&
+          previousWait?.revision!==wait.revision) {
+        this.save(context);
+        await this.publish(context,'mcp.authorization.updated');
+      }
+      if (ioError && wait.status !== 'authorization_failed') {
+        throw ioError;
       }
       if(['credential_ready','resumed'].includes(wait.status)) {
         if (continuing && ksxc) {
