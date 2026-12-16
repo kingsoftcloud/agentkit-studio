@@ -503,6 +503,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     // Only the Studio host supports optional session events (DSH patch 016).
     // Stock RC.2 silently drops the flag, making the next open fail.
     canAppendReceipt: () => hostCompatibility.inspect().features['agent-presets'].available,
+    nativeAgentIdForSession: session => presetAdmission?.nativeAgentId(ctx.get('agentPresets')?.presetForSession?.(session)),
     observability: await studioObservabilityPromise, cloudAgentIdForSession: sessionId => cloudChat?.cloudAgentIdForSession(sessionId),
   }) : undefined;
   let presetAdmission;

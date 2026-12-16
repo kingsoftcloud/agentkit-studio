@@ -69,7 +69,9 @@ test('local gateway records visible input, deltas and snapshot while reasoning s
     { chars: 1, operation: 'append', text: '分' }, { chars: 1, operation: 'append', text: '片' },
     { chars: 2, operation: 'snapshot', text: '分片' },
   ]);
-  assert.ok(turns.some(e => e.event_type === 'turn.reasoning'));
+  assert.deepEqual(turns.filter(e => e.event_type === 'turn.reasoning').map(e => e.payload), [
+    { chars: 4, operation: 'append' }, { chars: 4, operation: 'snapshot' },
+  ]);
   assert.doesNotMatch(JSON.stringify(turns), /内部思考/);
 });
 

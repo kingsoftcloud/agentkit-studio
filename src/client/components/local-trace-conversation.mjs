@@ -1,6 +1,6 @@
-import { attributes, canShowEventBody, hasEventBody, isTurnTextEvent, matchesEventTurn } from './local-trace-event-data.mjs';
+import { attributes, canShowEventBody, findToolCall, hasEventBody, isTurnTextEvent, matchesEventTurn } from './local-trace-event-data.mjs';
 
-export function createLocalTraceConversation(React, hostRemote) {
+export function createLocalTraceConversation(React, hostRemote, { includeReasoning = false } = {}) {
   const { createElement: h, useEffect, useState } = React;
 
   // One lookup per view serves its expanded events or selected Span.
@@ -14,7 +14,7 @@ export function createLocalTraceConversation(React, hostRemote) {
       setFailed(false);
       async function load() {
         try {
-          const result = await hostRemote.traceConversation(traceId, agentId, controller.signal);
+          const result = await hostRemote.traceConversation(traceId, agentId, controller.signal, includeReasoning);
           if (result?.traceId !== traceId || result.agentId !== agentId || !Array.isArray(result.messages)) throw new Error();
           if (!controller.signal.aborted) setConversation(result);
         } catch {
@@ -34,6 +34,15 @@ export function createLocalTraceConversation(React, hostRemote) {
       messages.map((message, i) => h('div', { key: message.seq ?? i },
         h('p', { className: 'ak-span-message-text' }, message.text),
         message.truncated && h('small', null, '正文已截断。'))));
+  }
+
+  function reasoningText(summary, turn) {
+    if (summary) return h(React.Fragment, null,
+      h('p', { className: 'ak-span-message-text' }, summary.text),
+      summary.truncated && h('small', null, '正文已截断。'));
+    return h('p', { className: 'ak-span-message-note' }, turn.failed ? '读取推理摘要失败。'
+      : turn.conversation ? '推理摘要未留存' : '正在读取推理摘要…',
+      turn.failed && h('button', { type: 'button', className: 'ak-trace-fact-action', onClick: turn.retry }, '重试'));
   }
 
   function recordedBody(source, input, data) {
@@ -56,7 +65,18 @@ export function createLocalTraceConversation(React, hostRemote) {
       conversation.truncated && input && h('small', null, '当前仅展示部分输入记录。'));
   }
 
-  function SpanTurnText({ node, ...turn }) {
+  function toolBody(call, turn) {
+    if (!turn.conversation) return h('p', { className: 'ak-span-message-note', role: 'status' },
+      turn.failed ? '读取工具调用失败。' : '正在读取工具调用…',
+      turn.failed && h('button', { type: 'button', className: 'ak-trace-fact-action', onClick: turn.retry }, '重试'));
+    if (!call) return h('p', { className: 'ak-span-message-note' }, '本机没有可匹配的工具调用。');
+    return h(React.Fragment, null,
+      textField('工具参数', call.inputs ?? []) || h('small', null, '工具参数未留存'),
+      textField(call.status === 'ERROR' ? '工具结果（失败）' : '工具结果', call.outputs ?? [])
+        || h('small', null, call.endedAt ? '工具结果未留存' : '暂无工具结果'));
+  }
+
+  function SpanTurnText({ node, localObservation, ...turn }) {
     if (node.kind === 'AGENT' && node.span.exchange) {
       return h(React.Fragment, null,
         textField('本轮用户输入', node.span.exchange.inputs),
@@ -64,10 +84,20 @@ export function createLocalTraceConversation(React, hostRemote) {
         node.span.summaryOnly && h('p', { className: 'ak-span-message-note' }, '仅有本轮记录，缺少分步调用信息。'));
     }
     if (['LLM', 'TOOL'].includes(node.kind) && node.span.attributes?.step) {
-      const bodies = [...(node.span.inputs || []), ...(node.span.outputs || [])];
-      return h(React.Fragment, null, bodies.map((body, i) =>
-        h(React.Fragment, { key: i }, textField(body.label, [body]))),
-        !bodies.length && h('p', { className: 'ak-span-message-note' },
+      const { inputs = [], outputs = [], reasoning } = node.span;
+      const message = (body, i) => h(React.Fragment, { key: i }, textField(body.label, [body]));
+      return h(React.Fragment, null, inputs.map(message),
+        localObservation && node.kind === 'LLM' && (reasoning || node.span.events?.some(e => e.event_type === 'turn.reasoning'))
+          && h('details', { className: 'ak-trace-inspector-section', key: node.id },
+            h('summary', null, '推理摘要'), reasoningText(reasoning, turn)),
+        outputs.map((body, i) => {
+          if (!localObservation || node.kind !== 'LLM' || !body.toolCallId)
+            return message(body, i);
+          const tool = findToolCall(turn.conversation, { callId: body.toolCallId, name: body.text, step: node.span.attributes.step });
+          return h('details', { key: node.id + ':' + i, className: 'ak-trace-inspector-section' },
+            h('summary', { title: body.toolCallId }, '请求工具 · ' + body.text), toolBody(tool, turn));
+        }),
+        !inputs.length && !outputs.length && h('p', { className: 'ak-span-message-note' },
           turn.failed ? '读取本轮正文失败。' : turn.conversation ? '本机没有可关联的调用正文。' : '正在读取调用正文…',
           turn.failed && h('button', { type: 'button', className: 'ak-trace-fact-action', onClick: turn.retry }, '重试')));
     }
@@ -93,6 +123,17 @@ export function createLocalTraceConversation(React, hostRemote) {
   }
 
   function EventTurnText({ group, trace, ...turn }) {
+    if (group.type.startsWith('tool.') && trace) {
+      const event = group.events[0], { conversation } = turn;
+      const { callId, name, toolName } = event.payload;
+      const tool = findToolCall(conversation, { callId: callId ?? event.raw.callId, name: name ?? toolName, event, trace });
+      return toolBody(tool, turn);
+    }
+    if (group.type === 'turn.reasoning' && trace) {
+      if (!trace.agentId || !trace.traceId || !group.events.every(e => matchesEventTurn(e, trace, turn.conversation?.turn)))
+        return h('p', { className: 'ak-span-message-note' }, '推理摘要未留存');
+      return reasoningText(group.reasoning, turn);
+    }
     if (!isTurnTextEvent(group.type)) return null;
     const missing = group.events.filter(event => !canShowEventBody(event)).length;
     if (!missing) return group.events.length === 1 ? recordedEventBody(group.events[0]) : null;

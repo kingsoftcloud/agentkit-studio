@@ -603,7 +603,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
             }
             else if (type === 'request-metrics') traceEvents.push({ event_type: 'model.request', at, run_id: traceId, payload: chunk.metrics });
             else if (type === 'tool') traceEvents.push({ event_type: `tool.${String(chunk.phase || 'update')}`, at, run_id: traceId, payload: { name: String(chunk.name || 'bound tool') } });
-            else if (type === 'reasoning') traceEvents.push({ event_type: 'turn.reasoning', at, run_id: traceId, payload: { chars: String(chunk.text || '').length } });
+            else if (type === 'reasoning') traceEvents.push({ event_type: 'turn.reasoning', at, run_id: traceId, payload: { chars: String(chunk.text || '').length, operation: 'append' } });
             else if (type === 'text') {
               const text = String(chunk.text || '');
               responseText += text;

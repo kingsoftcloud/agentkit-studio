@@ -83,3 +83,28 @@ test('uses measured request fields, keeps unknown event payloads, and distinguis
   assert.deepEqual(groups.map(g => g.failed), [false, false, false, true, false]);
   assert.deepEqual(groups[4].events[0].payload, { x: false });
 });
+
+test('reasoning aggregates by model sequence, counts the snapshot once and rejects mismatched origins', () => {
+  const summary = (sourceSeq, text) => ({ kind: 'LLM', sourceSeq, attributes: { step: 1 }, reasoning: { text, chars: text.length } });
+  const calls = [summary(7, 'first'), summary(8, 'other')];
+  const trace = { traceId: 'dsh_test', agentId: 'local', sessionId: 'session', executionLocation: 'local' };
+  const conversation = { ...trace, turn: 1, calls };
+  const groups = (payloads, session = conversation) => buildLocalTraceEvents({ ...trace, events: payloads.map((payload, at) =>
+    ({ at, event_type: 'turn.reasoning', payload })) }, session);
+  const stream = [{ operation: 'append', chars: 2 }, { operation: 'append', chars: 3 }, { operation: 'snapshot', chars: 5 }];
+  const items = groups([...stream.map(p => ({ ...p, sourceSeq: 7 })), { chars: 5, sourceSeq: 8 }]);
+  assert.deepEqual(items.map(g => g.reasoning.text), ['first', 'other']);
+  assert.equal(items[0].summary, '5 字符 · 2 ms');
+  assert.equal(groups(stream.slice(0, 2))[0].summary, '5 字符 · 1 ms');
+  assert.equal(groups(stream)[0].reasoning, undefined);
+  for (const mismatch of [{ sourceSeq: 9 }, { turn: 2 }, { step: 2 }, { sessionId: 'else' }, { runId: 'else' }, { model: 'unknown' }]) {
+    assert.equal(groups([{ chars: 5, sourceSeq: 7, ...mismatch }])[0].reasoning, undefined);
+  }
+  const single = { ...conversation, calls: calls.slice(0, 1) };
+  const legacy = [{ chars: 2 }, { chars: 3 }, { chars: 5 }];
+  assert.equal(groups(legacy, single)[0].reasoning.text, 'first');
+  assert.equal(groups([{ chars: 3 }], single)[0].reasoning, undefined);
+  assert.equal(groups(legacy, { ...single, turn: null })[0].reasoning, undefined);
+  assert.deepEqual(groups([]).map(g => g.reasoning.text), ['first', 'other']);
+  assert.equal(groups([{ chars: 5, sourceSeq: 7 }], { ...single, traceId: 'other' })[0].reasoning, undefined);
+});

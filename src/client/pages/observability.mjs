@@ -44,10 +44,10 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
   const { Button } = createFormKit(ui);
   const { Table, Search, Filter, Sort, Pager } = createAgentTableControls(ui);
   const { TraceEvents, TraceTrajectory } = createLocalTraceFacts(ui, hostRemote);
-  const { useTraceConversation } = createLocalTraceConversation(ui.React, hostRemote);
+  const { useTraceConversation } = createLocalTraceConversation(ui.React, hostRemote, { includeReasoning: true });
   function LocalTrajectory({ trace, agentId }) {
     const turn = useTraceConversation(operationalId(trace), agentId);
-    return h(TraceTrajectory, { trace, turn });
+    return h(TraceTrajectory, { trace, turn, localObservation: true });
   }
   const FailureDetails = createRunFailureDetails({ React: { createElement: h, useState } });
   const locationLabel = row => row?.provenance?.actualLocation === 'none' ? '待确认'

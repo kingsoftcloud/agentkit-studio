@@ -1,4 +1,4 @@
-import { createLocalCallSpans } from './local-call-spans.mjs';
+import { createLocalCallSpans, visibleReasoning } from './local-call-spans.mjs';
 import { createHash } from 'node:crypto';
 import { cloudApprovalMode, createCloudExchange, recoverCloudTrace } from './cloud-turn-recovery.mjs';
 import { cloudChatError, cloudRouteUnavailable, normalizeFailureStage, traceIdentifier, TURN_EXECUTION_EVENT } from '../../cloud-chat-contract.mjs';
@@ -44,14 +44,14 @@ function limitSupplement(events) {
   if (lastSnapshot >= 0) chosen.add(lastSnapshot);
   for (const [index, event] of events.entries()) {
     if (chosen.size === MAX_EVENTS) break;
-    if (event.event_type !== 'turn.text' || event.payload?.operation !== 'append') chosen.add(index);
+    if (event.payload?.operation !== 'append') chosen.add(index);
   }
   for (let index = 0; chosen.size < MAX_EVENTS; index++) chosen.add(index);
   return events.filter((_, index) => chosen.has(index));
 }
 
 /** Project the DSH turn boundary once, including every step of a tool turn. */
-export function createDshTurnObservation({ observability, cloudAgentIdForSession, canAppendReceipt = () => true, warn = console.warn }) {
+export function createDshTurnObservation({ observability, cloudAgentIdForSession, nativeAgentIdForSession, canAppendReceipt = () => true, warn = console.warn }) {
   const active = new Map();
   const writes = new Map(), reads = new Set();
 
@@ -83,6 +83,20 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
     if (event) rememberConversationEvent(turn, event);
     if (event && turn.target === 'local' && !turn.unbound && event.seq > turn.seq
       && (data.turn === undefined || data.turn === turn.number)) turn.calls?.observe(event);
+    if (event?.type === 'assistant/message' || event?.type === 'assistant/attempt') {
+      const stream = turn.reasoningStream;
+      turn.reasoningStream = undefined;
+      if (turn.target === 'local' && turn.agentId && !turn.unbound && data.turn === turn.number
+        && Number.isSafeInteger(data.step) && Number.isSafeInteger(event.seq) && event.seq > turn.seq) {
+        const chars = visibleReasoning(event).length;
+        if (chars) {
+          const ref = { sourceSeq: event.seq, step: data.step };
+          if (stream?.length) {
+            for (const part of stream) Object.assign(part.payload, ref);
+          } else append(turn, 'turn.reasoning', { ...ref, operation: 'snapshot', chars }, event.time);
+        }
+      }
+    }
     if (event?.type === 'user/message') {
       turn.requestId ||= traceIdentifier(data.source?.rpcId || data.message?.source?.rpcId);
     } else if (event?.type === 'assistant/message' && data.usage) {
@@ -171,9 +185,18 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
     const turn = active.get(sessionId);
     if (!turn) return undefined;
     if (turn.exchange) throw cloudRouteUnavailable();
+    // Direct DSH presets skip the runtime bridge. Resolve identity only for
+    // observation, leaving transport selection and unbound redaction intact.
+    if (!route && turn.target === 'local') {
+      const agentId = nativeAgentIdForSession?.(turn.session);
+      if (agentId) route = { local: true, runtime: 'dsh-native', agentId };
+    }
     if (route?.local !== true || !route.agentId || (turn.agentId && turn.agentId !== route.agentId)) turn.unbound = true;
     if (route?.agentId) turn.agentId ||= route.agentId;
     if (route?.local === false) turn.target = 'cloud';
+    // Keep transport fragments scoped to this request, including retries.
+    const reasoningStream = [];
+    turn.reasoningStream = reasoningStream;
     const localDsh = turn.target === 'local' && !isProcessRuntimeType(route?.runtime);
     if (localDsh) turn.reportLocalRun ??= startDesktopRun('studio-local', turn.traceId);
     turn.failureStage = undefined;
@@ -225,7 +248,14 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
       failure(error) { fail(turn, error); },
       event: (type, payload) => append(turn, type, payload),
       async syncTrace(trace) {
-        turn.supplement = { ...turn.supplement, ...trace, events: limitSupplement([...(turn.supplement?.events || []), ...(trace.events || [])]) };
+        const events = (trace.events || []).map(event => {
+          if (event.event_type !== 'turn.reasoning') return event;
+          const { chars, operation } = event.payload ?? {};
+          const part = { ...event, payload: { chars, ...(operation && { operation }) } };
+          if (localDsh && !turn.unbound) reasoningStream.push(part);
+          return part;
+        });
+        turn.supplement = { ...turn.supplement, ...trace, events: limitSupplement([...(turn.supplement?.events || []), ...events]) };
         if (trace.provenance?.responseId) turn.runId = traceIdentifier(trace.provenance.responseId) || turn.runId;
       },
     };
