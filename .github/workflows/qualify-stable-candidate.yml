@@ -89,7 +89,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: stable-check-${{ matrix.target }}
+          name: stable-check-${{ matrix.target }}-${{ github.run_attempt }}
           path: |
             .artifacts/stable-check/*.json
             .artifacts/stable-check/*.png

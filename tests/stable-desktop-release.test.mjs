@@ -13,7 +13,7 @@ import { dshPin } from '../scripts/dsh-pin.mjs';
 import { candidateKey, origin, targets, assertUpgrade } from '../scripts/stable-candidate-feed.mjs';
 import { prepareBaseline } from '../scripts/prepare-stable-baseline.mjs';
 import { signedInputs, stage } from '../scripts/stable-desktop-qualification.mjs';
-import { checkRun, promote, publishFeeds } from '../scripts/publish-stable.mjs';
+import { checkRun, promote, publishFeeds, qualificationArtifact } from '../scripts/publish-stable.mjs';
 
 const previous = '0.3.0-rc.2.20261215.3', version = '0.3.0-rc.2.20261216.9', source = 'a'.repeat(40);
 const sha = bytes => createHash('sha512').update(bytes).digest('base64');
@@ -84,6 +84,7 @@ async function fixture(t) {
       downloadEvidence: { kind: 'native-differential', transferredBytes: 3, fullBytes: exe.length, actualCompletedProgress: true } },
     successor: { actualAutoRestartedApp: true, originalUserMessageRetained: true, originalAssistantReplyRetained: true,
       signatureValid: true, timestamped: true, studioNavigationVerified: true },
+    cleanup: { tracked: 3, taskkillExitCode: 128, remaining: [] },
   };
   return { input, evidence, upload, objects, writes, request };
 }
@@ -138,6 +139,8 @@ test('wrong version, failed upgrades, stale feeds and replaced bytes cannot prom
     e => { e.windows.stagedFeed.sha256 = 'another feed'; },
     e => { e.successor.originalAssistantReplyRetained = false; },
     e => { e.successor.signatureValid = false; },
+    e => { e.cleanup = { tracked: 3, taskkillExitCode: 0, remaining: [1234] }; },
+    e => { delete e.cleanup; },
     e => { delete e.windows; },
   ]) {
     const modified = structuredClone(evidence);
@@ -152,6 +155,14 @@ test('wrong version, failed upgrades, stale feeds and replaced bytes cannot prom
     objects.set(key, before);
   }
   assert.equal(writes.length, 7);
+});
+
+test('one-platform retry uses the latest evidence per OS without mixing previous failed attempts', () => {
+  const reports = ['mac-arm64-1', 'win-x64-9', 'win-x64-10'].map(name => ({ name: 'stable-check-' + name }));
+  assert.equal(qualificationArtifact(reports, 'mac-arm64'), 'stable-check-mac-arm64-1');
+  assert.equal(qualificationArtifact(reports, 'win-x64'), 'stable-check-win-x64-10');
+  reports[2].expired = true;
+  assert.throws(() => qualificationArtifact(reports, 'win-x64'), /unavailable/);
 });
 
 test('qualification is restricted to a newer version and a successful manual run on the pinned main commit', () => {

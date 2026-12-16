@@ -63,20 +63,32 @@ async function dispatch({ source, version, previous }) {
   return id;
 }
 
+// Re-running just one OS keeps the other OS's earlier successful receipt.
+// Distinct names prevent gh from unpacking failed and passing attempts together.
+export function qualificationArtifact(artifacts, target) {
+  const prefix = 'stable-check-' + target + '-';
+  const [latest] = artifacts.filter(a => a.name.startsWith(prefix) && /^[1-9]\d*$/.test(a.name.slice(prefix.length)))
+    .sort((a, b) => Number(b.name.slice(prefix.length)) - Number(a.name.slice(prefix.length)));
+  if (!latest || latest.expired) throw Error('Latest qualification evidence unavailable for ' + target);
+  return latest.name;
+}
+
 async function nativeEvidence(id, source, output) {
   const record = await api(`actions/runs/${runId(id)}`);
   checkRun(record, source, workflow);
   const dest = await mkdtemp(join(output, `qualification-${id}-`));
   await writeFile(join(dest, 'run.json'), JSON.stringify(record, null, 2));
   const mac = join(dest, 'mac-arm64'), win = join(dest, 'win-x64');
+  const { artifacts } = await api(`actions/runs/${id}/artifacts?per_page=100`);
   for (const target of targets) {
-    await run('gh', ['run', 'download', id, '--repo', repo, '--name', 'stable-check-' + target, '-D', join(dest, target)]);
+    await run('gh', ['run', 'download', id, '--repo', repo, '--name', qualificationArtifact(artifacts, target), '-D', join(dest, target)]);
   }
   return {
     baselines: { 'mac-arm64': await json(join(mac, 'baseline.json')), 'win-x64': await json(join(win, 'baseline.json')) },
     mac: await json(join(mac, 'installed-update.json')),
     windows: await json(join(win, 'windows-online-update.json')),
     successor: await json(join(win, 'windows-updated-app.json')),
+    cleanup: await json(join(win, 'windows-update-cleanup.json')),
   };
 }
 

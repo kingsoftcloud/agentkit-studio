@@ -69,7 +69,7 @@ function requireChecks(report, checks, platform) {
   for (const check of checks) if (report?.[check] !== true) throw Error(`${platform} missing ${check}`);
 }
 
-export function checkEvidence({ version, previous, feeds }, { baselines, mac, windows, successor }) {
+export function checkEvidence({ version, previous, feeds }, { baselines, mac, windows, successor, cleanup }) {
   for (const target of targets) {
     const baseline = baselines[target];
     assert.equal(baseline.version, previous, 'Qualification used another baseline');
@@ -92,6 +92,8 @@ export function checkEvidence({ version, previous, feeds }, { baselines, mac, wi
     'sharedDataRetained', 'conversationVisibleAfterRestart'], 'Windows');
   requireChecks(successor, ['actualAutoRestartedApp', 'originalUserMessageRetained', 'originalAssistantReplyRetained',
     'signatureValid', 'timestamped', 'studioNavigationVerified'], 'Windows successor');
+  assert(cleanup.tracked > 0, 'Windows process tree was not inspected');
+  assert.deepEqual(cleanup.remaining, [], 'Windows update processes remain');
   assert.equal(windows.baselineVersion, previous);
   const download = windows.downloadEvidence;
   assert.equal(download.kind, 'native-differential');
