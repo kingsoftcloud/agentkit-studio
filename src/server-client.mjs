@@ -740,6 +740,13 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
         return streamAction(name, payload, { signal, requestId }, endpoints.innerKop);
       }
       requestId = String(envelope?.RequestId || envelope?.ResponseMetadata?.RequestId || response.headers.get('x-request-id') || requestId);
+      // Only a matching Action rejection is conclusive. A bare gateway 400
+      // cannot tell us whether the upstream invocation was accepted.
+      if (name === 'RunAgent' && envelope?.Action === name && [400, 422].includes(Number(envelope.Code))
+        && (response.ok || response.status === Number(envelope.Code)) && envelope.Data == null) {
+        throw new AgentEngineError('CLOUD_INPUT_REJECTED', '本轮消息未通过云端校验，未执行。请检查消息内容后重新发送。',
+          { status: Number(envelope.Code), requestId, action: name });
+      }
       if (name === 'RunAgent' && (response.status === 403 || response.ok && Number(envelope?.Code) === 403)) {
         const failure = ksxcChatFailure(envelope?.ReasonCode, envelope?.Error?.Code, envelope?.ResponseMetadata?.Error?.Code,
           envelope?.Message, envelope?.detail);
