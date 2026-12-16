@@ -22,20 +22,37 @@ description: 如何切换正式版和开发版、升级旧客户端，以及核�
 
 合入 `main` 的站点变更会触发 Pages 构建。桌面更新另行发布，合并代码不会直接把新安装包推给用户。
 
-1. 用同一个 Studio 提交、桌面构建号和渠道生成两个平台的签名候选包，检查安装和升级结果。
-2. 在维护者本机使用 `scripts/publish-locally.mjs`。先用 `--dry-run` 核对发布参数，再执行已确认的发布。两个平台分别填写各自当前的渠道版本，首次发布时填写 `absent`。
-3. 核对更新文件里的版本、下载链接和 SHA-512，并分别检查两个渠道。正式发布还要核对[下载清单](https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/latest/latest.json)及安装包校验值。
+### 正式版只构建一个版本
+
+先确认两个平台的正式通道都指向同一个旧版本，且 `main` 检查已通过。给 macOS 和 Windows 的签名工作流传入同一个 `main` 提交、一个更高的桌面版本号和 `stable` 渠道。各签一次，记录两个工作流运行 ID。无需提前发开发版。
+
+在维护者本机的同一提交下运行下方命令。需要 GitHub Actions 的运行权限，以及 `studio/` 和 `dsh-desk/feeds/` 的发布权限。加上 `--dry-run` 可以只核对候选包和当前版本。
+
+```sh
+pnpm publish-desktop-stable --mac-run "$MAC_RUN" --win-run "$WIN_RUN" \
+  --studio-ref "$SHA" --version "$VERSION" --expected-previous-version "$PREVIOUS"
+```
+
+1. 脚本检查原始签名任务、安装验收和文件摘要。上传的安装包、差分索引和 `studio/<版本>/qualification/` 下的清单可通过具体地址下载，现有客户端和下载页仍使用旧版。
+2. `qualify-stable-candidate.yml` 从当前正式通道下载旧版。只有验收机上的更新进程临时读取候选清单。两端都必须通过原生差分、安装、自动重启、签名和数据保留检查。整包回退不算差分通过。
+3. 脚本核对验收记录、远端文件和正式通道，随后更新正式及兼容清单，最后刷新[官网下载清单](https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/latest/latest.json)。使用的仍是已验收的文件。验收报告默认保存在 `.artifacts/stable-release/<版本>/`。
+
+`--stage-only` 只上传并核对候选文件。验收失败时先排查原因，可对同一份包重新验收。若验收已成功而本机中断，保留原参数并加 `--qualification-run "$QA_RUN"` 继续发布。两个平台的清单依次写入，部分写入后可用同一验收记录重试。发现文件摘要、已验收的提交或旧版清单变化时，先核对发布状态。
+
+### 单独发布开发版
+
+只有需要提前试用时，才使用 `develop` 签名构建。以下为试运行，确认参数后移除 `--dry-run`。首次发布该通道时将对应的旧版本设为 `absent`。
 
 ```sh
 node scripts/publish-locally.mjs mac --run "$MAC_RUN" --studio-ref "$SHA" \
-  --channel "$CHANNEL" --version "$VERSION" --expected-previous-version "$MAC_PREVIOUS" --dry-run
+  --channel develop --version "$VERSION" --expected-previous-version "$MAC_PREVIOUS" --dry-run
 node scripts/publish-locally.mjs win --run "$WIN_RUN" --studio-ref "$SHA" \
-  --channel "$CHANNEL" --version "$VERSION" --expected-previous-version "$WIN_PREVIOUS" --dry-run
+  --channel develop --version "$VERSION" --expected-previous-version "$WIN_PREVIOUS" --dry-run
 ```
 
-两端正式版的构建号一致后，官网下载才会切到新版本。要让早期使用 `dsh-desk/feeds/` 地址的 Mac 客户端也能升级，请在发布正式版的 `mac` 命令和试运行命令中加上 `--legacy-feeds`。发布凭据需有该目录的写权限。Windows 发布脚本已包含旧地址。
+### 更新地址
 
-`CHANNEL` 只接受 `stable` 或 `develop`。更新文件相对于 `studio/feeds/` 的路径如下。
+更新文件相对于 `studio/feeds/` 的路径如下。
 
 | 平台 | 正式版 | 开发版 |
 | --- | --- | --- |

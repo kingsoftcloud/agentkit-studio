@@ -26,11 +26,7 @@ async function readCompatFeed(request, objectKey) {
   return Buffer.from(await response.arrayBuffer());
 }
 
-export async function publishWindowsCandidate({ candidate, proof, origin, source, version, previous, channel = DEFAULT_RELEASE_CHANNEL,
-  environment = process.env, fetchImpl = fetch, upload = uploadKs3ReleaseArtifact }) {
-  if (!/^[0-9a-f]{40}$/.test(source || '') || !previous) throw Error('Source and previous feed state are required');
-  assertStudioReleaseChannel(channel, 'channel');
-  assertChannelSupportsVersion(channel, version, 'candidate version');
+export async function readWindowsCandidate({ candidate, proof, origin, version, channel }) {
   const root = resolve(candidate), output = join(root, '.publication');
   const metadata = YAML.parse(await readFile(join(root, `${channel}.yml`), 'utf8'));
   if (metadata.version !== version) throw Error('Candidate version differs');
@@ -45,6 +41,16 @@ export async function publishWindowsCandidate({ candidate, proof, origin, source
     sha256 !== String(receipt.installerSha256).toLowerCase()) throw Error('Signed installer digest differs');
   const mapDigest = await digest(createReadStream(blockmap));
   if (!mapDigest.size) throw Error('Blockmap is empty');
+  return { plan, output, installer, blockmap, actual, mapDigest, sha256 };
+}
+
+export async function publishWindowsCandidate({ candidate, proof, origin, source, version, previous, channel = DEFAULT_RELEASE_CHANNEL,
+  reuseAssets = false, environment = process.env, fetchImpl = fetch, upload = uploadKs3ReleaseArtifact }) {
+  if (!/^[0-9a-f]{40}$/.test(source || '') || !previous) throw Error('Source and previous feed state are required');
+  assertStudioReleaseChannel(channel, 'channel');
+  assertChannelSupportsVersion(channel, version, 'candidate version');
+  const { plan, output, installer, blockmap, actual, mapDigest, sha256 } =
+    await readWindowsCandidate({ candidate, proof, origin, version, channel });
   const request = (key, init = {}) => fetchImpl(new URL(key, origin), { redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(900000), ...init });
   const before = await request(plan.feedKey);
   let previousFile;
@@ -60,8 +66,10 @@ export async function publishWindowsCandidate({ candidate, proof, origin, source
   }
   const credentials = resolveKs3OriginCredentials(environment, origin);
   const send = (objectKey, path, contentType) => upload({ ...credentials, origin, objectKey, path, contentType });
-  await send(plan.assets.exe, installer, 'application/vnd.microsoft.portable-executable');
-  await send(plan.assets.blockmap, blockmap, 'application/octet-stream');
+  if (!reuseAssets) {
+    await send(plan.assets.exe, installer, 'application/vnd.microsoft.portable-executable');
+    await send(plan.assets.blockmap, blockmap, 'application/octet-stream');
+  }
   const head = await request(plan.assets.exe, { method: 'HEAD' });
   if (!head.ok || Number(head.headers.get('content-length')) !== actual.size) throw Error('Public installer size differs');
   const range = await request(plan.assets.exe, { headers: { Range: 'bytes=0-0' } });

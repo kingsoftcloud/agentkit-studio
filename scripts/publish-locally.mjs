@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-/** Publish a signed desktop candidate from an operator machine.
+/** Publish a single platform from an operator machine (development and recovery).
+ * For normal stable releases use pnpm publish-desktop-stable, which gates
+ * both public feeds on native qualification of the same two signed packages.
  *
  * GitHub-hosted runners cannot reliably reach the KS3 origin, so a maintainer
  * runs this after the candidate build finishes:

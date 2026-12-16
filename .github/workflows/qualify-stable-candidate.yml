@@ -1,0 +1,98 @@
+name: Qualify signed Studio stable candidate
+run-name: Verify stable ${{ inputs.baseline_version }} to ${{ inputs.target_version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      studio_ref:
+        description: Exact signed Studio commit on main
+        required: true
+        type: string
+      baseline_version:
+        description: Currently published stable version
+        required: true
+        type: string
+      target_version:
+        description: Staged signed version
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  native-upgrade:
+    if: github.ref == 'refs/heads/main' && github.sha == inputs.studio_ref
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: mac-arm64
+            os: macos-latest
+          - target: win-x64
+            os: windows-2025
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      STUDIO_REF: ${{ inputs.studio_ref }}
+      BASELINE_VERSION: ${{ inputs.baseline_version }}
+      TARGET_VERSION: ${{ inputs.target_version }}
+      AGENTKIT_TELEMETRY_DISABLED: '1'
+      DSH_TELEMETRY_DISABLED: '1'
+    steps:
+      - if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - run: pnpm install --frozen-lockfile
+      - name: Verify the previous public installer and its feed
+        run: node scripts/prepare-stable-baseline.mjs ${{ matrix.target }}
+      - name: Verify native macOS differential upgrade, restart and retention
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD/.artifacts/stable-check"
+          dir="$RUNNER_TEMP/studio-baseline"
+          mkdir -p "$dir"
+          ditto -x -k "$root/update.zip" "$dir"
+          cache="$HOME/Library/Caches/agentkit-studio-desktop-updater/update.zip"
+          mkdir -p "$(dirname "$cache")"
+          test ! -e "$cache"
+          cp "$root/update.zip" "$cache"
+          node scripts/verify-desktop-installed-update.mjs --app "$dir/AgentKit Studio.app" \
+            --origin "$(node -p "require('./src/product.json').desktop.updates.origin")" \
+            --layout studio --channel stable --version "$TARGET_VERSION" --staged \
+            --expected-commit "$(node -p "require('./dsh-pin.json').commit")" \
+            --require-differential --updater-cache "$cache" --evidence "$root"
+      - name: Verify native Windows differential upgrade, restart and retained conversation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $root = Resolve-Path .artifacts/stable-check
+          $exe = Join-Path $root 'baseline.exe'
+          $signature = Get-AuthenticodeSignature $exe
+          if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) { throw 'Invalid baseline signature' }
+          $dir = Join-Path $env:RUNNER_TEMP 'studio-baseline'
+          $process = Start-Process $exe -ArgumentList @('/S',"/D=$dir") -Wait -PassThru
+          if ($process.ExitCode) { throw 'Baseline installation failed' }
+          node scripts/verify-windows-online-update.mjs --baseline "$dir/AgentKit Studio.exe" --version $env:TARGET_VERSION --channel stable --staged --output $root
+          if ($LASTEXITCODE) { throw 'Native Windows upgrade failed' }
+      - name: Retain native evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stable-check-${{ matrix.target }}
+          path: |
+            .artifacts/stable-check/*.json
+            .artifacts/stable-check/*.png
+            .artifacts/stable-check/journals/
+          if-no-files-found: error
+          retention-days: 30

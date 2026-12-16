@@ -13,6 +13,7 @@ const FEED_CHANNELS = RELEASE_CHANNELS.join('|');
 const STUDIO_OBJECT_KEY = new RegExp('^studio/(?:'
   + `feeds/mac-arm64/(?:(?:${FEED_CHANNELS})-mac\\.yml|(?:develop-)?mac-arm64-release\\.json)`
   + `|feeds/win-x64/(?:(?:${FEED_CHANNELS})\\.yml|(?:develop-)?win-x64-release\\.json)`
+  + '|[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?/qualification/stable(?:-mac)?\\.yml'
   + '|[0-9]+\\.[0-9]+\\.[0-9]+(?:[-.][0-9A-Za-z.-]+)?/(?:develop/)?(?:(?:full/)?AgentKit-Studio-mac-arm64\\.(?:dmg|zip|zip\\.blockmap)|AgentKit-Studio-win-x64\\.exe(?:\\.blockmap)?)'
   + ')$', 'u');
 

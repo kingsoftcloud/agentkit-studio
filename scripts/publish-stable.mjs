@@ -1,0 +1,176 @@
+#!/usr/bin/env node
+/** One signed version for both platforms, with a read-only native upgrade gate. */
+import { execFile } from 'node:child_process';
+import { join, resolve } from 'node:path';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { parseArgs, promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs';
+import { publish } from './desktop-release.mjs';
+import { publishWindowsCandidate } from './publish-windows-candidate.mjs';
+import { assertUpgrade, origin, targets } from './stable-candidate-feed.mjs';
+import { checkEvidence, checkLiveFeeds, signedInputs, stage, verifyStagedFiles } from './stable-desktop-qualification.mjs';
+
+const repo = 'kingsoftcloud/agentkit-studio';
+const workflow = 'qualify-stable-candidate.yml';
+const root = resolve(import.meta.dirname, '..');
+const execute = promisify(execFile);
+const run = async (command, args, options) => (await execute(command, args,
+  { cwd: root, maxBuffer: 32 * 1024 * 1024, ...options })).stdout.trim();
+const api = async path => JSON.parse(await run('gh', ['api', `repos/${repo}/${path}`]));
+const json = async file => JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
+
+function runId(value) {
+  if (!/^[1-9][0-9]*$/.test(value || '')) throw Error('Expected a numeric GitHub Actions run ID');
+  return value;
+}
+
+export function checkRun(record, source, file) {
+  if (record.path !== '.github/workflows/' + file || record.head_sha !== source || record.head_branch !== 'main' ||
+      record.event !== 'workflow_dispatch' || record.status !== 'completed' || record.conclusion !== 'success') {
+    throw Error(`Expected a successful ${file} run on the selected main commit`);
+  }
+}
+
+async function verifyMain(source) {
+  if ((await api('git/ref/heads/main')).object.sha !== source) throw Error('The selected commit is no longer main');
+  const result = await api(`actions/runs?branch=main&event=push&head_sha=${source}&per_page=100`);
+  const runs = result.workflow_runs;
+  if (!runs.some(item => item.path === '.github/workflows/ci.yml') || !runs.some(item => item.path === '.github/workflows/secret-patterns.yml')
+      || runs.some(item => item.head_sha !== source || item.conclusion !== 'success')) throw Error('Main checks have not passed');
+}
+
+async function download(platform, id, { source, version, directory }) {
+  const mac = platform === 'macos';
+  checkRun(await api(`actions/runs/${id}`), source, mac ? 'release-desktop.yml' : 'release-windows.yml');
+  const dest = join(directory, platform);
+  await run(process.execPath, [`scripts/prepare-${platform}-candidate.mjs`, '--run', id, '--repository', repo, '--source', source,
+    '--version', version, '--output', dest, ...(mac ? ['--channel', 'stable'] : ['--require-ui'])]);
+  const unpacked = join(dest, 'unpacked');
+  await run('unzip', ['-q', join(dest, 'candidate.zip'), '-d', unpacked]);
+  if (mac) await run('shasum', ['-a', '256', '-c', 'SHA256SUMS'], { cwd: unpacked });
+  return unpacked;
+}
+
+async function dispatch({ source, version, previous }) {
+  const url = await run('gh', ['workflow', 'run', workflow, '-R', repo, '-r', 'main',
+    '-f', 'studio_ref=' + source, '-f', 'baseline_version=' + previous, '-f', 'target_version=' + version]);
+  console.log(url);
+  const id = url.match(/\/actions\/runs\/(\d+)\/?$/)?.[1];
+  if (!id) throw Error('Could not identify the qualification run. Resume with --qualification-run once it succeeds');
+  await run('gh', ['run', 'watch', id, '--repo', repo, '--exit-status', '--interval', '20', '--compact']);
+  return id;
+}
+
+async function nativeEvidence(id, source, output) {
+  const record = await api(`actions/runs/${runId(id)}`);
+  checkRun(record, source, workflow);
+  const dest = await mkdtemp(join(output, `qualification-${id}-`));
+  await writeFile(join(dest, 'run.json'), JSON.stringify(record, null, 2));
+  const mac = join(dest, 'mac-arm64'), win = join(dest, 'win-x64');
+  for (const target of targets) {
+    await run('gh', ['run', 'download', id, '--repo', repo, '--name', 'stable-check-' + target, '-D', join(dest, target)]);
+  }
+  return {
+    baselines: { 'mac-arm64': await json(join(mac, 'baseline.json')), 'win-x64': await json(join(win, 'baseline.json')) },
+    mac: await json(join(mac, 'installed-update.json')),
+    windows: await json(join(win, 'windows-online-update.json')),
+    successor: await json(join(win, 'windows-updated-app.json')),
+  };
+}
+
+export async function publishFeeds(input, current, output, refreshAlias = async () =>
+  JSON.parse(await run(process.execPath, ['scripts/publish-download-alias.mjs', '--origin', origin, '--channel', 'stable']))) {
+  const mac = await publish({ candidate: input.mac, feedOrigin: origin, selectedChannel: 'stable', reuseAssets: true,
+    expectedPreviousVersion: current['mac-arm64'], layout: 'studio', storageOrigin: origin, mode: 'incremental',
+    compatibilityOrigin: origin, compatEnabled: true, compatLayouts: ['studio', 'legacy'] });
+  await writeFile(join(output, 'mac-publication.json'), JSON.stringify(mac, null, 2));
+  const win = await publishWindowsCandidate({ ...input.win, reuseAssets: true });
+  await writeFile(join(output, 'win-publication.json'), JSON.stringify(win, null, 2));
+  const alias = await refreshAlias();
+  if (alias.stage !== 'alias-updated' || alias.mac?.version !== input.version || alias.win?.version !== input.version ||
+      alias.mac.sha512 !== input.feeds['mac-arm64'].sha512 || alias.win.sha512 !== input.feeds['win-x64'].sha512) {
+    throw Error('Download links do not point to the two verified stable files');
+  }
+  await writeFile(join(output, 'alias.json'), JSON.stringify(alias, null, 2));
+}
+
+// Keep the write boundary here. Failure on either OS leaves every live feed untouched.
+export async function promote(input, evidence, { request = fetch, verify = verifyMain, publishBoth = publishFeeds } = {}) {
+  checkEvidence(input, evidence);
+  await verifyStagedFiles(input.files, request);
+  await verify(input.source);
+  const current = await checkLiveFeeds(input, evidence, request);
+  await publishBoth(input, current, input.output);
+}
+
+async function main() {
+  const { values } = parseArgs({ options: {
+    ...Object.fromEntries(['mac-run', 'win-run', 'studio-ref', 'version', 'expected-previous-version', 'output', 'qualification-run']
+      .map(key => [key, { type: 'string' }])), 'stage-only': { type: 'boolean' }, 'dry-run': { type: 'boolean' },
+    help: { type: 'boolean', short: 'h' },
+  } });
+  if (values.help) {
+    console.log(`pnpm publish-desktop-stable --mac-run ID --win-run ID --studio-ref SHA --version NEW --expected-previous-version OLD
+  Default   Stage signed files, wait for macOS and Windows differential checks, then update the public feeds and downloads.
+  --dry-run                Verify inputs without dispatching or publishing.
+  --stage-only             Upload and verify versioned files without changing public feeds.
+  --qualification-run ID   Resume using a completed native check of these exact files.
+  --output DIR             Keep release evidence here.`);
+    return;
+  }
+  const { 'studio-ref': source, version, 'expected-previous-version': previous, 'qualification-run': resume } = values;
+  assertUpgrade(previous, version);
+  if (!/^[a-f0-9]{40}$/.test(source || '')) throw Error('--studio-ref must be the full main commit SHA');
+  if (resume !== undefined) {
+    runId(resume);
+    if (values['stage-only']) throw Error('Cannot stage and resume at the same time');
+  }
+  const macRun = runId(values['mac-run']), winRun = runId(values['win-run']);
+  await run('git', ['diff', '--exit-code', '--quiet', source, '--', 'scripts', 'src', 'dsh-pin.json', '.github/workflows']);
+  await verifyMain(source);
+  if (!process.env.GH_TOKEN) process.env.GH_TOKEN = await run('gh', ['auth', 'token']);
+  const output = resolve(values.output || join(root, '.artifacts', 'stable-release', version));
+  const directory = await mkdtemp(join(tmpdir(), 'studio-stable-'));
+  try {
+    const options = { source, version, previous, directory };
+    const macDirectory = await download('macos', macRun, options);
+    const windows = await download('windows', winRun, options);
+    const input = await signedInputs({ ...options, macDirectory, winDirectory: join(windows, 'windows-release'),
+      winProof: join(windows, 'windows-proof', 'windows-install.json') });
+    input.output = output;
+    await mkdir(output, { recursive: true });
+    const plan = { source, version, previous, macRun, winRun, feeds: input.feeds, keys: input.files.map(file => file.key) };
+    await writeFile(join(output, 'plan.json'), JSON.stringify(plan, null, 2));
+    console.log(JSON.stringify(plan, null, 2));
+    if (!resume) await checkLiveFeeds(input);
+    if (values['dry-run']) {
+      if (resume) {
+        const evidence = await nativeEvidence(resume, source, output);
+        checkEvidence(input, evidence);
+        await verifyStagedFiles(input.files);
+        await checkLiveFeeds(input, evidence);
+      }
+      return;
+    }
+    if (!resume) {
+      const credentials = resolveKs3OriginCredentials(process.env, origin);
+      await stage(input, object => uploadKs3ReleaseArtifact({ ...credentials, ...object }));
+      if (values['stage-only']) {
+        await verifyStagedFiles(input.files);
+        await checkLiveFeeds(input);
+        console.log('Staged and verified versioned objects. Public feeds unchanged.');
+        return;
+      }
+    }
+    const id = resume || await dispatch(input);
+    const evidence = await nativeEvidence(id, source, output);
+    await promote(input, evidence);
+    console.log(`Published verified stable ${version} from qualification ${id}. Evidence: ${output}`);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main();

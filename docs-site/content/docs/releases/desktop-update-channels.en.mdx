@@ -22,20 +22,37 @@ Switching back to Stable keeps the installed development build until a newer sta
 
 Site changes merged into `main` trigger the Pages workflow. Desktop publication is a separate step.
 
-1. Build signed candidates for both platforms with the same Studio commit, desktop build number and channel. Check installation and upgrade results.
-2. Use `scripts/publish-locally.mjs` on the maintainer machine. Review the inputs with `--dry-run` before publishing. Specify the previous feed version separately for each platform. Use `absent` for a new feed.
-3. Verify the version, asset URL and SHA-512 in each feed. After a stable release, check the [download manifest](https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/latest/latest.json) and installer digests.
+### Build one version for Stable
+
+Check that both Stable feeds have the same previous version and that the checks on `main` passed. Run the macOS and Windows signing workflows once each with the same commit on `main`, a higher desktop version, and the `stable` channel. Record both run IDs. A separate Development release is optional.
+
+Run the following command from that commit on the maintainer machine. It needs permission to dispatch Actions and publish to `studio/` and `dsh-desk/feeds/`. Add `--dry-run` to check the candidates and baseline without publishing.
+
+```sh
+pnpm publish-desktop-stable --mac-run "$MAC_RUN" --win-run "$WIN_RUN" \
+  --studio-ref "$SHA" --version "$VERSION" --expected-previous-version "$PREVIOUS"
+```
+
+1. The script checks signing jobs, installation results and file digests. Packages, blockmaps and feeds under `studio/<version>/qualification/` are accessible by direct URL. Installed clients and the download page still point to the previous version.
+2. `qualify-stable-candidate.yml` downloads the previous release from Stable. Only the test updater processes read the staged feeds. Both platforms must complete a native differential download, install, restart automatically, pass signature checks and retain data. A full download fails the differential check.
+3. The script rechecks both reports, the staged bytes and the live feeds. It publishes the Stable and compatibility feeds, then refreshes the [website download manifest](https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/latest/latest.json). The signed files stay in place. Reports default to `.artifacts/stable-release/<version>/`.
+
+Use `--stage-only` to upload and verify the candidate files without advancing any feed. Investigate failed checks before rerunning qualification against the same files. After a successful check, add `--qualification-run "$QA_RUN"` to the original command to resume an interrupted publication. The two platform feeds update sequentially. You can use the same evidence if one feed has already advanced. Check the release state if a digest, the selected commit or the baseline changes.
+
+### Publish Development separately
+
+Build for `develop` when users need early access. Remove `--dry-run` after reviewing the inputs. Use `absent` for a first publication to that channel.
 
 ```sh
 node scripts/publish-locally.mjs mac --run "$MAC_RUN" --studio-ref "$SHA" \
-  --channel "$CHANNEL" --version "$VERSION" --expected-previous-version "$MAC_PREVIOUS" --dry-run
+  --channel develop --version "$VERSION" --expected-previous-version "$MAC_PREVIOUS" --dry-run
 node scripts/publish-locally.mjs win --run "$WIN_RUN" --studio-ref "$SHA" \
-  --channel "$CHANNEL" --version "$VERSION" --expected-previous-version "$WIN_PREVIOUS" --dry-run
+  --channel develop --version "$VERSION" --expected-previous-version "$WIN_PREVIOUS" --dry-run
 ```
 
-Website downloads switch to the new release once both stable feeds have the same build number. To update older Mac clients that still use `dsh-desk/feeds/`, add `--legacy-feeds` to both the dry run and the stable `mac` command. The release credentials must allow writes to that prefix. Windows publications already include the older address.
+### Feed paths
 
-Use `stable` or `develop` for `CHANNEL`. Feed paths are relative to `studio/feeds/`.
+Paths are relative to `studio/feeds/`.
 
 | Platform | Stable | Development |
 | --- | --- | --- |
