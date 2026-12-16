@@ -56,7 +56,7 @@ gzip 体积不超过批准的增长预算。**预算文件是受版本控制的�
 
 - 任何改动提交前，至少跑一次。
 - 只改文档时可以只跑 `make public-surface-audit`，但 CI 仍会跑完整 `public-gate`。
-- 契约改动（`src/contracts/operations.mjs` 的 134 个 operation）必须同步测试，
+- 契约改动（`src/contracts/operations.mjs` 的操作定义）必须同步测试，
   否则第 3 步的类型检查会先失败。
 
 ## 第二层：make release-check

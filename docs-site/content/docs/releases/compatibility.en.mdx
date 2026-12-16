@@ -1,144 +1,47 @@
 ---
 title: Version compatibility
-description: Plugin version × DSH baseline × Node runtime range × supported platforms, plus why macOS ships Apple Silicon only.
+description: Match the Studio plugin to DSH, Node.js and the operating system, and diagnose missing host capabilities.
 ---
 
-**Confirm three things before upgrading: the plugin version matches, the DSH baseline is exactly equal, and Node is inside the supported range.** Any one failing means startup is refused.
+## Desktop packages
 
-**Stock DSH and Studio**
-
-Starting with 0.0.36, stock DSH RC.2 can load the plugin in a limited mode. It keeps the native transcript. Agent presets, Studio automation, built agents and the StarOrigin timeline require the matching Studio desktop host. On 0.0.35, use the bundled Studio host.
-
-If stock DSH reports an unknown `agentkit/turn-execution` event when opening an older conversation, keep the original session file. Version 0.0.36 prevents new writes of this event on stock DSH and leaves existing session records untouched.
-
-## Four-dimensional matrix
-
-| Plugin version | DSH baseline | `requiredHostApi` | Host contract | Node runtime range | macOS | Windows | Browser |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| **0.0.36** (current) | `0.3.0-rc.2` | `dsh-native/0.3.0-rc.2` | `1` | `^24.22.3 \|\| >=26.13.1` | arm64 | x64 | Web |
-| 0.0.35 | `0.3.0-rc.2` | `dsh-native/0.3.0-rc.2` | `1` | `^24.22.3 \|\| >=26.13.1` | arm64 | x64 | Web |
-| 0.0.34 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
-| 0.0.16 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
-| 0.0.15 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
-| 0.0.14 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
-| 0.0.13 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
-| 0.0.2 | `0.2.0-rc.2` | `dsh-native/0.2.0-rc.2` | Not declared | `>=22.19.0` | ✅ arm64 | ✅ x64 | ✅ |
-
-Source: `studio.plugin.json:4-6`, `package.json#engines`, `dsh-pin.json:9`.
-
-See the [historical release notes](./release-notes.mdx) for changes in versions 0.0.3 through 0.0.12.
-
-## Three mandatory checks
-
-### 1. Plugin version
-
-```sh
-node -p "require('./package.json').version"
-node -p "require('./studio.plugin.json').version"
-```
-
-Both must match. `make release-check` enforces it.
-
-### 2. DSH baseline (exact equality)
-
-`requiredDsh` is a **string equality** comparison, not a version range:
-
-| Your DSH | `requiredDsh` | Result |
+| System | Download | Update |
 | --- | --- | --- |
-| `0.3.0-rc.2` | `0.3.0-rc.2` | ✅ Pass |
-| `0.2.3` | `0.3.0-rc.2` | ❌ `STUDIO_HOST_INCOMPATIBLE` |
-| `0.2.1-rc.2` | `0.3.0-rc.2` | ❌ Same |
-| Unreadable | `0.3.0-rc.2` | ❌ Same (`actual: null`) |
+| macOS on Apple Silicon (arm64) | [DMG](https://kingsoftcloud.github.io/agentkit-studio/#download) | Start the app from Applications and check for updates |
+| Windows x64 | [EXE](https://kingsoftcloud.github.io/agentkit-studio/#download) | Open Settings after installation and check for updates |
 
-Source: `src/host/compatibility.mjs:25`. Details in [host compatibility](../ecosystem/host-compatibility.mdx).
+Desktop packages include DSH and the plugin. No separate Node.js installation is needed. A stable desktop build can contain the DSH `rc` suffix. Check the selected update channel in Settings.
 
-### 3. Node version
+## Standalone plugin
 
-The DSH runtime range and repository default are:
-
-| Threshold | Value | Used by | On violation |
-| --- | --- | --- | --- |
-| DSH runtime range | `^24.22.3 \|\| >=26.13.1` | `package.json#engines`, `dsh-pin.json#nodeRange`, `scripts/node-version.mjs` | Install, startup, or gate fails |
-| Repository default | `24.22.3` | `.node-version` | nvm/fnm switches to it |
-
-<Callout type="warn" title="Node must be inside the DSH support range">
-  Node 24 must be at least `24.22.3`, and Node 26 at least `26.13.1`; Node 22 and 25 are unsupported.
-  This range also includes the October 2026 Node.js security fixes. Source: `scripts/node-version.mjs:1-14`.
-</Callout>
-
-## Supported platforms
-
-| Platform | Architecture | Installer | Status | Update feed target |
+| Studio | DSH | Host API | Contract | Node.js |
 | --- | --- | --- | --- | --- |
-| macOS | **Apple Silicon (arm64)** | `.dmg` | ✅ Supported | `mac-arm64` |
-| macOS | Intel (x64) | — | ❌ **Not supported** | — |
-| Windows | x64 | `.exe` (NSIS) | ✅ Supported | `win-x64` |
-| Browser | — | npm package | ✅ Supported | — |
+| `0.0.36` | `0.3.0-rc.2` | `dsh-native/0.3.0-rc.2` | `1` | 24.x from 24.22.3, or 26.13.1 and later |
+| `0.0.35` | `0.3.0-rc.2` | `dsh-native/0.3.0-rc.2` | `1` | 24.x from 24.22.3, or 26.13.1 and later |
+| `0.0.34` | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | 24.9.0 and later |
 
-> Documentation must **never** mention an Intel Mac installer filename. It appeared in historical docs and was wrong.
+The DSH version must match `engines.dsh` exactly. The current source requires `^24.22.3 || >=26.13.1`, which excludes Node.js 25. Check [npm](https://www.npmjs.com/package/@kingsoftcloud/agentkit-studio) for published packages.
 
-### Why macOS is arm64 only
+## Check host capabilities
 
-| Reason | Detail |
+When stock DSH lacks Studio-specific interfaces, you can still use ordinary sessions, Overview, the agent gallery and resources. Studio presets, automation and built agents require the corresponding services in a matching host.
+
+For `STUDIO_HOST_INCOMPATIBLE`, expand the details and identify the affected feature. Check these fields in order.
+
+| Field | Action |
 | --- | --- |
-| Only two feed targets | `RELEASE_FEED_TARGETS = ['mac-arm64', 'win-x64']` — no third target |
-| Three icon entries remain | `product.json` keeps a second macOS architecture's icon paths, but those only feed packaging input validation |
-| Signing and notarization cost | Each architecture needs independent signing and notarization; only arm64 is currently qualified |
+| `baseline` | Compare the running DSH version with the installed plugin requirement |
+| `contract` | Compare the host contract version with the required version |
+| `missingCapabilities` | Check which services the feature needs and confirm the loaded profile and components |
 
-Source: `src/desktop-release-channels.mjs:49`, `src/product.json:34-38`, `scripts/product-config.mjs:50-54`.
+## Verify a checkout
 
-<Callout type="info" title="An icon is not an installer">
-  `product.json` lists a second macOS architecture's icon configuration, but there is **no** corresponding update feed.
-  If you cannot find that architecture's `.dmg` among release artifacts, that is expected.
-</Callout>
-
-## How the version numbers relate
-
-| Version | Source candidate value | How often it changes |
-| --- | --- | --- |
-| Plugin semver | Set to a new version for npm publication | Every release |
-| DSH baseline | `0.3.0-rc.2` | Follows DSH upgrades, infrequent |
-| Host contract | `1` | Only when the capability surface changes |
-| Desktop version | `<dsh-version>.<YYYYMMDD>.<ordinal>` | Multiple builds per day |
-
-The desktop build number retains the DSH version suffix. Both Stable (`stable`) and Development (`develop`) accept builds with an `rc` suffix. New installations use Stable by default. See [desktop update channels](./desktop-update-channels.mdx).
-
-## Compatibility troubleshooting order
-
-<Steps>
-
-<Step>
-### Read the error code first
-
-`STUDIO_HOST_INCOMPATIBLE` carries `baseline`, `contract`, and `missingCapabilities` in `details`.
-</Step>
-
-<Step>
-### Then the baseline
+Run these commands in the repository root to inspect the current checkout.
 
 ```sh
-node -e "import('@deepseek-ai/dsh-app-boot').then(m => console.log(m.getDshRuntimeVersion?.()))"
+node -p "require('./package.json').engines"
+node -p "require('./studio.plugin.json').requiredHostApi"
+node -p "require('./studio.plugin.json').requiredHostContract"
 ```
 
-The output must equal `requiredDsh`. `undefined` means the DSH boot package is absent from the environment.
-</Step>
-
-<Step>
-### Then the contract number
-
-`details.contract.required` and `details.contract.actual` must be equal.
-</Step>
-
-<Step>
-### Finally the capabilities
-
-A non-empty `details.missingCapabilities` means the host version is right but services are not mounted — check that every official plugin loaded.
-</Step>
-
-</Steps>
-
-## Related
-
-- Probe details: [host compatibility](../ecosystem/host-compatibility.mdx)
-- Upgrade steps: [upgrade to v0.0.16](./upgrade-to-0.0.16.mdx)
-- Channel rules: [desktop update channels](./desktop-update-channels.mdx)
+See the [upgrade guide](./upgrade.mdx), [host compatibility](../ecosystem/host-compatibility.mdx) and [release notes](./release-notes.mdx).

@@ -1,181 +1,59 @@
 ---
-title: npm packages
-description: The five packages we publish to npm — install commands, engine requirements, integrity checks, and how to verify an install.
-status: new
+title: npm packages and plugin versions
+description: Distinguish the desktop app, Studio plugin and Harness dependencies. Check the source version, published npm package and host requirements.
 ---
 
-**Studio's primary distribution is the desktop installer; the npm packages are the path into an existing DSH environment.** The five split into three kinds: the product plugin itself, three standalone Harness packages, and one expert catalog.
+## Choose an installation path
 
-## The five packages
-
-| Package | Version | Purpose | Source |
-| --- | --- | --- | --- |
-| `@kingsoftcloud/agentkit-studio` | `0.0.25` | The product plugin (DSH plugin) | `package.json:2-3` |
-| `@kingsoftcloud/agentkit-harness-core` | `0.0.25` | Standalone Harness execution core | `package.json:133` |
-| `@kingsoftcloud/agentkit-harness-node` | `0.0.25` | Node adapter layer | `package.json:134` |
-| `@kingsoftcloud/agentkit-harness-ui` | `0.0.25` | Harness task UI | `package.json:135` |
-| `@kingsoftcloud/agentkit-expert-catalog` | `0.0.1` | Expert template catalog | `packages/expert-catalog/package.json:2-3` |
-
-<Callout type="info" title="The three Harness packages are dependencies, not separate installs">
-  `agentkit-harness-*` are declared in `agentkit-studio`'s `dependencies` (`package.json:133-135`), so installing
-  Studio pulls them in. Install them individually only when you need to pin a version or develop Harness in its own repo.
-</Callout>
-
-## Install
-
-<Tabs items={['DSH plugin manager (recommended)', 'pnpm', 'Desktop app']}>
-  <Tab value="DSH plugin manager (recommended)">
-    Install the entry under **Agents panel → Plugins → Plugin market**. Studio maintainers can verify the default bundles in an isolated DSH profile.
-
-    ```sh
-    AGENTKIT_DSH_ROOT=../deepseek-harness AGENTKIT_DSH_HOME="$(mktemp -d)" \
-      pnpm verify-dsh-plugin-market --execute --all
-    ```
-
-    Set `AGENTKIT_DSH_ROOT` to a built DSH checkout. `--execute` writes to the profile and requires
-    an isolated `AGENTKIT_DSH_HOME` or `DSH_HOME`. The probe enables bundled packages and uses the
-    Host's install target for on-demand packages. To check a single default bundle, replace `--all`
-    with `--plugin @deepseek-ai/dsh-client-ui-connectors`.
-  </Tab>
-  <Tab value="pnpm">
-    Choose a published package whose `engines.dsh` matches your Host. The existing `0.0.25` npm artifact is for `0.2.2-rc.1`.
-
-    For the `0.3.0-rc.2` source candidate, use the [local plugin tarball](../getting-started/install.mdx).
-  </Tab>
-  <Tab value="Desktop app">
-    Just install the packaged app — the plugin is already bundled. macOS ships Apple Silicon only; Windows uses an
-    NSIS installer. See [version compatibility](../releases/compatibility.mdx).
-  </Tab>
-</Tabs>
-
-## Engine and peer requirements
-
-| Declaration | Value | Location |
-| --- | --- | --- |
-| `engines` | `node ^24.22.3 \|\| >=26.13.1`, `dsh 0.3.0-rc.2` | `package.json:86-89` |
-| `peerDependencies` | `@deepseek-ai/cordis ^4.2.0` | `package.json:127-129` |
-| `packageManager` / `license` | `pnpm@10.33.2` / `Apache-2.0` | `package.json:6,172` |
-
-<Callout type="warn" title="The expert catalog's engines differ from the main package">
-  `@kingsoftcloud/agentkit-expert-catalog` declares `node: "^22.23.4 || >=24.22.1"`
-  (`packages/expert-catalog/package.json:7`). The main package uses `^24.22.3 || >=26.13.1` and does not support Node 22 or 25; do not apply the catalog's range to Studio.
-  Its peer `@deepseek-ai/cordis ^4.0.4` is also one minor version behind.
-</Callout>
-
-## Package contents allowlist
-
-`files` decides what lands in the npm package (`package.json:25-45`). Understanding it explains "installed but something is missing":
-
-| Category | Contents |
-| --- | --- |
-| Source | `src`, `packages/expert-catalog/src` |
-| Build output | `dist` (including `dist/client.js`, produced by `prepack`) |
-| Manifests and contracts | `studio.plugin.json`, `dsh-pin.json`, `cordis.patch.yml` |
-| Assets and docs | `assets`, `third-party/ZCode-LICENSE`, `THIRD_PARTY_NOTICES.md`, `README.md`, `CHANGELOG.md` |
-| Ops scripts | Six under `scripts/`: `start-agent-bundle`, `verify-agent-manifest`, `start-agent-manifest`, `native-package-pins.json`, `native-package-integrity`, `verify-native-dependencies` |
-
-`dist/` is gitignored but **must** be in `files` — otherwise the installed package has no browser bundle.
-`prepack` runs `verify-native-dependencies.mjs && build-client.mjs && build-mcp-client.mjs` first (`package.json:56`).
-
-## How the Host mounts it
-
-The package reaches the Host through two manifests; both are required:
-
-| File | Role | Key fields |
-| --- | --- | --- |
-| `studio.plugin.json` | Declares identity, Host baseline, capabilities, contributions | `id: agentkit-studio`, `requiredHostApi: dsh-native/0.3.0-rc.2`, `requiredDsh: 0.3.0-rc.2`, `requiredHostContract: 1`, four `capabilities`, three `contributes` |
-| `cordis.patch.yml` | Inserts the plugin into the DSH composition graph | Trailing `insert: - id: agentkit-studio, name: '@kingsoftcloud/agentkit-studio'` |
-
-Three more `package.json` blocks tell the DSH frontend how to load it: `dsh.bundle.patch` points at `./cordis.patch.yml`
-(`:123-125`), `dsh.client.inject` declares 13 `@deepseek-ai/dsh-*` packages (`:92-105`), and `dsh.client.external`
-externalizes 14 dependencies (`:107-121`).
-
-Source: `studio.plugin.json:1-18`, `cordis.patch.yml:58-60`.
-
-## Integrity verification
-
-The three Harness packages carry **per-file SHA-256 digests**, not just a top-level integrity:
-
-```json
-{
-  "schemaVersion": "agentkit.native-registry-pins/v2",
-  "packages": {
-    "@kingsoftcloud/agentkit-harness-core": {
-      "version": "0.0.25",
-      "integrity": "sha512-HGoNIYgN4gRo8M3RUXzEFRGf+Atpg/rYFdI4+WFfcwZhAbQCEc0D2MYtmeeE2nOJsFs5yLZKtWWz+edQYThxQw==",
-      "files": { "dist/capability-profile.mjs": "d9c394b03a34d0032d829e3f13f58d87f5132db5a3a02bdbc2281c4af9a2f5fc" }
-    }
-  }
-}
-```
-
-Shape: `schemaVersion` + `packages` (three packages) + `dependencyPackages` (transitive dependencies).
-Each package has `version`, `integrity` (sha512) and `files` (per-file sha256).
-Source: `scripts/native-package-pins.json:1-3`.
+Desktop users can [download the stable app](https://kingsoftcloud.github.io/agentkit-studio/#download) with its Studio plugin and matching DSH host. If you maintain DSH separately, check what npm actually offers first.
 
 ```sh
-# Verify installed dependencies match the digests
-pnpm build:harness        # = node scripts/verify-native-dependencies.mjs
+npm view @kingsoftcloud/agentkit-studio@latest version engines peerDependencies --json
+dsh --version
+node --version
 ```
 
-A digest mismatch means the package was replaced or the version drifted — **do not bypass it**; reinstall.
+Compare the output with the [compatibility table](../releases/compatibility.mdx), then follow [Installation](../getting-started/install.mdx). Source versions may be ahead of npm. Desktop builds, Studio plugins and DSH use independent versions.
 
-## Verifying an install
+## Packages in the current source tree
+
+| Package | Version | Purpose |
+| --- | --- | --- |
+| `@kingsoftcloud/agentkit-studio` | `0.0.36` | Studio product plugin |
+| `@kingsoftcloud/agentkit-harness-core` | `0.0.50` | StarOrigin Harness execution kernel |
+| `@kingsoftcloud/agentkit-harness-node` | `0.0.50` | Node.js adapter and run interfaces |
+| `@kingsoftcloud/agentkit-harness-ui` | `0.0.50` | Harness task UI |
+| `@kingsoftcloud/agentkit-expert-catalog` | `0.0.1` | Expert template catalog bundled with Studio |
+
+The root `package.json` pins the main package and the three Harness development dependencies. The catalog has its own `packages/expert-catalog/package.json`. After installing development dependencies, [enable StarOrigin Harness and bind a workspace](../guides/star-harness.mdx) before creating an Agent with it.
+
+## Host requirements
+
+- Current sources require DSH `0.3.0-rc.2`, Host API `dsh-native/0.3.0-rc.2` and Host Contract `1`. Check for the required host extension points before startup.
+- The main package requires Node.js `^24.22.3 || >=26.13.1`. Use `.node-version` for development. The `@deepseek-ai/cordis` peer range is `^4.2.0`. The catalog’s Node.js range applies only to its own package.
+
+## Check a local build
+
+Run these commands in a clean source checkout to verify the installed Harness dependencies and inspect the plugin archive.
 
 ```sh
-node -e "console.log(require('@kingsoftcloud/agentkit-studio/package.json').version)"  # 1. manifest resolves
-AGENTKIT_DSH_ROOT=../deepseek-harness AGENTKIT_DSH_HOME="$(mktemp -d)" \
-  pnpm verify-dsh-plugin-market --execute --all  # 2. recheck default bundles after restart
-pnpm verify-studio-plugin-lifecycle             # 3. install/enable/disable/update/uninstall
-make check && make release-check                # 4. full gate
+pnpm install --frozen-lockfile
+pnpm build:harness
+make pack
+tar -tzf .artifacts/kingsoftcloud-agentkit-studio-*.tgz
 ```
 
-| Step | What it proves | Source |
-| --- | --- | --- |
-| 1 | The package version matches expectations | `package.json:3` |
-| 2 | Enables the default optional bundles from the product manifest, restarts DSH, and checks the source, enabled state and live entries of each bundle | `scripts/verify-dsh-plugin-market.mjs` |
-| 3 | All five lifecycle actions take effect against a real Host | `package.json:61` |
-| 4 | DSH pin, Node version, contract types, portability, and the full test suite | `package.json:49` |
+The root `package.json` lists packaged content under `files`. Look for `studio.plugin.json`, `dsh-pin.json`, `cordis.patch.yml`, `dist/client.js` and `dist/native-mcp-client.mjs`. The host checks versions against the manifest and loads the configured plugin. See [Host compatibility](./host-compatibility.mdx) for troubleshooting.
 
-## The personal assistant plugin is published separately
+## Releases and upgrades
 
-`@kingsoftcloud/agentkit-personal-assistant` is **not** a Studio dependency and is not a built-in capability.
+Desktop releases use a `desktop-` tag prefix and distribute installers separately. The plugin’s npm workflow skips desktop releases. Check npm for package availability and follow each separately installed plugin’s own upgrade instructions.
 
-It appears in `scripts/check-dsh-plugin-purity.mjs:13` as a **forbidden dependency** — that rule keeps Studio a
-generic DSH plugin and prevents the personal assistant runtime from creeping back into the main package.
+## Common issues
 
-| Fact | Meaning |
+| Symptom | What to check |
 | --- | --- |
-| Absent from `package.json` `dependencies` | Installing Studio does not bring it along |
-| Present in the purity gate's `forbidden` list | Any PR introducing it fails |
-| Requires a separate install | Install it from its own release channel, and track the DSH baseline yourself |
-
-Source: `scripts/check-dsh-plugin-purity.mjs:9-17`.
-
-## Publishing
-
-The npm package is published by GitHub Actions using **Trusted Publishing (OIDC)**; no token lives in the repo:
-
-| Step | Detail |
-| --- | --- |
-| Trigger / runner | `release: published` or manual `workflow_dispatch`; `ubuntu-24.04`, Node from `.node-version`, pnpm `10.33.2` |
-| Prerequisite / build | `pnpm install --frozen-lockfile` → `pnpm test` → `npm run prepack` |
-| Idempotency | Skips an existing version with matching Host requirements and fails on a version collision |
-| Publish | Exchanges the GitHub OIDC token for a short-lived npm token, then `pnpm publish --access public --no-git-checks --ignore-scripts` |
-
-Source: `.github/workflows/publish-npm.yml:1-65`.
-
-## Common failures
-
-| Symptom | Cause | Fix |
-| --- | --- | --- |
-| `EBADENGINE` or immediate exit | Node is outside `^24.22.3 \|\| >=26.13.1`; Node 22 and 25 are unsupported | Install Node 24.22.3 or 26.13.1 and newer; see [version compatibility](../releases/compatibility.mdx) |
-| `STUDIO_HOST_INCOMPATIBLE` | DSH is not `0.3.0-rc.2` | Align the DSH version exactly |
-| No UI / plugin fails to load | `dist/client.js` missing, or `cordis.patch.yml` not applied | Confirm `files` includes `dist` and `dsh.bundle.patch` points at the file; reinstall to trigger `prepack` |
-| Digest verification fails | Package replaced or version drifted | Reinstall; never edit `native-package-pins.json` to bypass |
-| `Cannot find module '@deepseek-ai/cordis'` | Peer unmet | Install `^4.1.0` (`^4.0.4` for the expert catalog) |
-| Personal assistant features missing | It is a separate package | Install it separately, see the section above |
-
-## Related
-
-The field-by-field manifest reference is in [DSH plugin authoring](./dsh-plugin-authoring.mdx), curated market plugins in [plugin market](./plugin-market.mdx), and Host version negotiation in [host compatibility](./host-compatibility.mdx).
+| `EBADENGINE` | Compare Node.js, DSH and the target plugin’s `engines`. |
+| Plugin missing | Check the running host, profile, Host API and plugin version. Restart the corresponding process. |
+| StarOrigin Harness unavailable | Verify installation, enablement and the current workspace binding. |
+| Desktop download and npm versions differ | Compare the app, plugin and host versions in settings, then check the [release notes](../releases/release-notes.mdx). |

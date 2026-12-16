@@ -1,31 +1,8 @@
-# AgentKit Studio 文档写作规范（Content Spec）
+# AgentKit Studio 文档维护规范
 
-> 所有参与文档重写的人都必须先读完这一页。违反规范的 PR 会被 CI 挡住。
-> 工作目录：`.agents/worktrees/docs-site-rewrite`（分支 `docs-site-rewrite`，基于 `upstream/main @ f011e646`）
-> 内容根：`docs-site/content/docs/`
+## 0. 以当前产品和源码为准
 
----
-
-## 0. 最重要的一条：内容必须重新写
-
-旧文档（`docs/*.md`）**不是素材，是反例**。它们的内容已经整体落后于 `main`：
-
-- 版本基线过期一个大版本（写 DSH `0.2.1-rc.2`，实际 `0.2.2-rc.1`）
-- 补丁数出现 33 / 34 / 41 / 53 / 64 五个互斥值（实际 53）
-- operation 数写 77 / 78（实际 134）
-- 45% 的篇幅是内部重构流水账，不是对外文档
-
-**因此：**
-
-| 允许 | 禁止 |
-| --- | --- |
-| 把旧文档当成「话题清单」，看它提到过哪些主题 | 复制旧文档的段落、句子、表格、结构 |
-| 从源码 `src/**`、`scripts/**`、`Makefile`、`package.json` 推导事实 | 凭记忆或凭旧文档写参数、默认值、枚举 |
-| 用本规范 §8 的页面骨架组织内容 | 「换个说法重写一遍」旧文档 |
-
-**每条事实都要能指到源码位置。** 写完一个页面，问自己：如果 reviewer 让我指出这条结论的代码依据，我能不能立刻给出 `path:line`？给不出就删掉。
-
----
+先从用户要完成的任务出发，核对实际界面、权限与失败提示。涉及版本时，分别核对 `package.json`、`studio.plugin.json`、`dsh-pin.json` 和已发布制品。历史变更留在版本说明中，日常操作只维护当前路径。
 
 ## 1. 硬约束（违反即失败）
 
@@ -37,88 +14,11 @@
 
 ---
 
-## 2. 目录与页面清单
+## 2. 目录与导航
 
-```
-docs-site/content/docs/
-├─ index.mdx                        ✅ 已完成（文档总览）
-├─ getting-started/                 入门
-│   ├─ index.mdx                    ✅ 已完成
-│   ├─ quickstart.mdx               ✅ 已完成
-│   ├─ install.mdx                  安装（macOS arm64 / Windows / 插件 / 源码）
-│   ├─ interface.mdx                界面导览（4 个面板 + 设置）
-│   └─ first-conversation.mdx       第一次对话
-├─ concepts/                        概念
-│   ├─ index.mdx                    概念总览
-│   ├─ agent-revision-build.mdx     Agent · Revision · Build · Run
-│   ├─ runtimes.mdx                 三种运行时
-│   ├─ resources.mdx                资源与绑定
-│   ├─ sessions-workspaces.mdx      会话与工作区
-│   ├─ experts-teams.mdx            专家与本地团队
-│   ├─ managed-runtime.mdx          托管运行时
-│   └─ glossary.mdx                 术语表
-├─ guides/                          任务指南
-│   ├─ index.mdx                    指南总览
-│   ├─ create-agent.mdx             创建与编辑 Agent
-│   ├─ models-and-credentials.mdx   配置模型与凭证
-│   ├─ mcp-servers.mdx              绑定 MCP Server
-│   ├─ skills.mdx                   绑定 Skill
-│   ├─ knowledge-memory.mdx         绑定知识库与 Memory
-│   ├─ conversations.mdx            运行与调试会话
-│   ├─ approvals-permissions.mdx    审批与权限策略
-│   ├─ deploy-to-cloud.mdx          部署到云端
-│   ├─ update-rollback.mdx          托管运行时更新与回滚
-│   ├─ automation.mdx               自动化与调度
-│   └─ observability.mdx            可观测性（OTel）
-├─ reference/                       参考（由代码生成，见 §7）
-│   ├─ index.mdx                    参考总览
-│   ├─ runtime-contract.mdx         运行时与实体契约
-│   ├─ operations.mdx               控制协议（134 个 operation）
-│   ├─ configuration.mdx            配置参考
-│   ├─ environment.mdx              环境变量参考
-│   ├─ templates.mdx                模板 Schema
-│   ├─ plugin-catalog.mdx           插件市场目录 Schema
-│   ├─ deployment-states.mdx        部署状态机
-│   ├─ errors.mdx                   错误码
-│   ├─ commands.mdx                 命令参考
-│   └─ session-events.mdx           会话事件
-├─ deployment/                      运行时与部署
-│   ├─ index.mdx                    总览
-│   ├─ runtimes-compare.mdx         三运行时对照
-│   ├─ dsh-native.mdx               DSH Native
-│   ├─ agentkit-harness.mdx         StarOrigin Harness
-│   ├─ codex.mdx                    Codex
-│   ├─ managed-runtime-lifecycle.mdx 托管运行时生命周期
-│   └─ degradation-retry.mdx        降级与重试
-├─ ecosystem/                       生态与插件
-│   ├─ index.mdx                    总览
-│   ├─ dsh-plugin-authoring.mdx     DSH 插件作者指南
-│   ├─ plugin-market.mdx            插件市场
-│   ├─ expert-templates.mdx         专家模板编写与发布
-│   └─ host-compatibility.mdx       Host 兼容性
-├─ releases/                        发布与迁移
-│   ├─ index.mdx                    总览
-│   ├─ release-notes.mdx            版本说明
-│   ├─ compatibility.mdx            版本兼容表
-│   ├─ upgrade-to-0.0.16.mdx        升级到 v0.0.16
-│   └─ desktop-update-channels.mdx  桌面更新通道
-├─ help/                            帮助
-│   ├─ index.mdx                    总览
-│   ├─ faq.mdx                      常见问题
-│   ├─ troubleshooting.mdx          排障（按错误码）
-│   └─ known-limitations.mdx        已知限制
-└─ contributing/                    贡献
-    ├─ index.mdx                    贡献指南
-    ├─ dev-environment.mdx          开发环境
-    ├─ gates.mdx                    门禁与验证
-    ├─ patches.mdx                  补丁治理
-    ├─ docs-style-guide.mdx         文档写作规范
-    └─ security-boundary.mdx        安全与公开边界
-```
+中英文 MDX 与导航位于 `docs-site/content/docs`。每个中文页面都要提供同目录的 `.en.mdx`，导航顺序以各目录 `meta.json` 和 `meta.en.json` 为准。使用现有章节组织任务指南、概念、排障、扩展与发布说明。
 
-**`meta.json` / `meta.en.json` 由 Lead 统一维护，不要自己改。**
-
----
+升级入口固定在 `releases/upgrade.mdx`。旧书签由静态构建生成相对跳转页，保留语言和站点前缀，不把过期版本重新加入导航。每次发布同步检查首页、安装、兼容表、升级指南、两种语言的版本说明与根目录 `CHANGELOG.md`。区分源码基线、已发布 npm 包和官网可下载的正式版。
 
 ## 3. Frontmatter
 
@@ -199,6 +99,7 @@ status: new               # 可选：new | beta | deprecated，渲染为侧边�
 | 一次运行 | run | `runId` | 一个 turn |
 | 运行时类型 | runtime type | `runtime.type` | 见下 |
 | DSH 原生 | DSH Native | `dsh-native` | 默认运行时 |
+| KSXC | KSXC | `ksxc` | 企业模型运行时 |
 | StarOrigin Harness | StarOrigin Harness | `harness` | 独立 Harness 服务（历史别名 AgentKit Harness / Native Harness，**不要再用**） |
 | Codex | Codex | `codex` | Codex App Server |
 | 资源绑定 | resource binding | `resources` | 挂到 revision 上的资源集合 |
@@ -229,26 +130,11 @@ API 字段名、枚举值、错误码**永远不翻译**。
 
 ---
 
-## 7. 参考页由代码生成
+## 7. 从源码更新参考页
 
-`reference/` 下的枚举、字段、错误码**不要手写**，由 `docs-site/scripts/generate-reference.mjs` 从源码生成：
+运行 `node docs-site/scripts/extract-reference.mjs` 刷新生成的中英文参考内容。检查文件头的生成标记，手写导览和说明继续单独维护。协议操作、命令、错误码等数量跟随生成结果，正文链接到对应参考页即可。
 
-| 页面 | 来源 |
-| --- | --- |
-| `operations.mdx` | `src/contracts/operations.mjs`（134 项） |
-| `environment.mdx` | `src/**` 的 `process.env.*` + Host 白名单 |
-| `errors.mdx` | `src/**` 的 `code: '...'`（188 个） |
-| `commands.mdx` | `Makefile`（54 个目标） + `scripts/verify-*.mjs`（98 个） |
-| `deployment-states.mdx` | `src/client/state/deployment.mjs`（19 态） |
-| `session-events.mdx` | `src/host/dsh-session-contract.mjs`（16 事件） |
-| `runtime-contract.mdx` | `src/runtime-contract.mjs` |
-| `templates.mdx` | `src/team-template-contract.mjs` |
-| `configuration.mdx` | `src/product.json` + `studio.plugin.json` + `dsh-pin.json` + `cordis.patch.yml` |
-| `plugin-catalog.mdx` | `src/plugin-market.mjs` + `src/host/default-bundles.mjs` |
-
-生成器输出 `.generated.mdx` / `.generated.en.mdx`，由薄封装页 import 渲染。**如果你被分配到 reference 章，先和 Lead 确认生成器是否已就绪。**
-
----
+DSH 基线变化时，在有固定提交的检出上运行 `pnpm docs:slots --source ../deepseek-harness`，再加 `--check` 验证。检查 `docs-site/lib/dsh-slots.json` 和两种语言的扩展位页面。只保留当前固定版本的清单。实际检出路径可以替换。
 
 ## 8. 每类页面的骨架
 
@@ -303,5 +189,4 @@ node scripts/public-surface-audit.mjs      # 仓库级红线：内网主机、�
 make docs-site-build                       # 静态导出能编译（MDX 语法与 frontmatter 在这里暴露）
 ```
 
-`tests/docs-site-i18n.test.mjs` 覆盖其中前两项，`docs-site` CI job 三个都跑。
-它挡不住的只有语义错误——例如把「提案」写成「已实现」，那需要人工评审。
+门禁通过后，从静态导出中验证中英文导航、页面锚点和旧书签跳转。涉及安装、升级或发版时，核对用户实际下载的构建。

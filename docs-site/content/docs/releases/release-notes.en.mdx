@@ -9,7 +9,7 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 | Version | Date | In one line | Breaking |
 | --- | --- | --- | --- |
-| [0.0.36](#v0036) | 2026-12-15 | Stock DSH compatibility, conversation recovery and guided cloud setup | No |
+| [0.0.36](#v0036) | 2026-12-16 | Cloud publishing, traces, agent management and desktop upgrades | Direct callers of `resources/list` must provide `kind` |
 | [0.0.35](#v0035) | 2026-12-15 | Manage agents first, browse experts and teams, and use DSH 0.3.0-rc.2 | Yes, DSH and Node requirements |
 | [0.0.34](#v0034) | 2026-12-11 | Reuse terminal KSXC and enterprise sign-in, send images to local kscc, and roll back cloud-only agents | None |
 | [0.0.33](#v0033) | 2026-12-09 | Create, publish and roll back managed agents, resume cloud chats, and reopen details faster | None |
@@ -31,11 +31,40 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 ## v0.0.36
 
-- Studio prefers DeepSeek V4.1 Flash 1214 when you first connect a Ksyun account that has access to it. New managed agents also use this model if you omit the model name. Upgrading preserves existing selections.
-- Studio keeps the native transcript when stock DSH RC.2 lacks the StarOrigin presentation slot. You can browse Overview, the agent gallery and the resource library. Agent presets, Studio automation and running a built agent require the matching Studio host.
-- Fixed an issue that could prevent ordinary conversations from reopening after a restart on stock DSH. Studio keeps run traces separately and skips unsupported session records in this mode.
-- Overview separates cloud credentials, model setup and local runtime status. Missing or expired credentials link directly to settings. Permission and service errors offer different recovery steps.
-- My resources now has five tabs for models, MCP, skills, knowledge bases and memory. Open a tab to search its catalog. Your saved resources and agent bindings are unchanged.
+### First use and sessions
+
+- Set up a model in the first-run guide. The API key field keeps focus while a session loads in the background.
+- The first Ksyun connection prefers DeepSeek V4.1 Flash 1214 when the account has access. New managed agents and teams also default to it when you leave the model unset. Upgrades preserve existing model and routing choices.
+- Ordinary desktop and web sessions now identify the product as AgentKit Studio. The model name still comes from the active configuration. Custom or disabled identity sections and existing messages stay unchanged.
+- Search agents in the session menu. **Create agent** stays at the bottom. The menu omits avatars and the “No agent” row. You can clear a selection before sending the first message. Computer and cloud icons in the composer, header and sidebar indicate where the agent runs.
+
+### Local agents and resources
+
+- In **Agents → Gallery → Mine**, inspect, edit or remove local experts and teams. Deleting a team keeps past runs. Replace an expert if a team still references a deleted member.
+- Agent presets in Settings now hide automatically generated agents and frozen versions. When you delete a local agent, Studio tries to remove its runtime presets and leaves other agents, built-in modes and custom presets intact.
+- If the workspace has no local draft, the detail page explains which restore or import actions are available. Local editing, deletion and publishing stay disabled. Deleting a cloud instance requires separate confirmation.
+- Overview now shows model configuration, local status and cloud credentials separately. Missing or expired credentials link to Settings. Permission problems and temporary failures have distinct recovery steps.
+- Search and manage models, MCP, skills, knowledge bases and memory in five tabs under **My resources**. Existing resources and bindings remain intact. Integrations calling `resources/list` directly must specify `kind`.
+
+### Cloud publishing and automation
+
+- The local Publish tab has one **Publish to cloud** action. The delete confirmation remains legible on hover.
+- Studio checks the current account’s `KsyunAgentEngineDefaultRole` before initial deployment, in-place updates, cloud edits and rollbacks. If the role is absent, access is denied or the check fails, Studio stops and explains why. Run the check again and confirm the action after resolving the issue.
+- A release shows build, resource provisioning, service startup and access, with elapsed time and progress for individual steps. The page refreshes during publication and opens the first failed stage. Logs are filtered by time and step code. The filter can return no rows if the log text omits the code.
+- Use **Cloud agent → Automation** to schedule read-only tasks on eligible DSH Native, Codex and KSXC agents. Availability depends on the scheduling service, deployment and account permissions. Codex and KSXC start a new session for each run. Studio indicates when to renew authorization or check a previous result.
+
+### Observability and evaluation
+
+- Open a local session to inspect its call tree or follow an evaluation case to its run. Traces created directly from a DSH Native preset now link to the correct agent.
+- Expand model calls and events to see visible reasoning summaries, tool inputs and results. Studio omits tool details if a call cannot be uniquely matched. Cloud records support filters, pagination, events and span attributes.
+- **Local run** retains observability and evaluation. The built-in Channels tab and background connection have been removed. Existing connection data and DSH connectors remain intact.
+
+### Installation and compatibility
+
+- The website downloads the stable desktop build by default. Use **Settings → General → Version and updates** to opt into development builds and check both desktop and plugin versions. Explicit development choices persist. Legacy channels migrate to stable. Switching channels never downgrades the app.
+- Fixed HTTP 416 errors during some Windows differential downloads and missing blockmaps across channels. An older client or an installation without cached files may download the full package.
+- Fixed sessions that failed to reopen after restarting stock DSH 0.3.0-rc.2. Native sessions, Overview, the gallery and resources remain available without the Studio session UI. Studio presets, automation and built agents require the matching Studio host.
+- The [DSH client extension points](../reference/dsh-slots.mdx) reference follows the current DSH baseline. Search, filter, copy or export entries as CSV.
 
 ## v0.0.35
 
@@ -67,7 +96,7 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 ## v0.0.33
 
-- **Managed runtime tracing.** The DSH, Codex, and KSXC cloud images send the configured Agent instructions, current user input, and visible reply to the configured Langfuse project by default, including after an image upgrade. Set `DSH_OBSERVABILITY_CAPTURE_CONTENT=false` in the runtime environment to disable content recording. CloudMonitor continues to receive tool, latency, and token metrics. See the [observability guide](../guides/observability.en.mdx).
+- **Managed runtime tracing.** The DSH, Codex, and KSXC cloud images send the configured Agent instructions, current user input, and visible reply to the configured Langfuse project by default, including after an image upgrade. Set `DSH_OBSERVABILITY_CAPTURE_CONTENT=false` in the runtime environment to disable content recording. CloudMonitor continues to receive tool, latency, and token metrics. See the [observability guide](../guides/observability.mdx).
 - **From draft to cloud.** In Agents, choose New to describe an agent, configure one manually or start from an expert template. Review the draft in its detail page and publish it to a managed runtime. You can also create a local draft from an existing cloud agent, review Studio publication records, roll back a release and resume a cloud conversation.
 - **Faster lists and details.** The local-only filter reads local drafts immediately. Public-network accounts query the cloud directly. Internal-network accounts reuse a verified route. Reopening details within the 10-second cache window shows the last result while Studio refreshes it in the background. Publishing, rolling back and sending a message still perform live checks.
 - **Open an agent from Overview.** The five most recently updated agents link to their details. Chat opens a separate conversation. Returning within ten seconds shows the last successful list for the current account while it refreshes. Run metrics, recent activity and local schedules load independently.
@@ -164,7 +193,7 @@ There are no breaking changes. This release also updates the overview, DSH Nativ
 | `publishConfig.executableFiles` removed | Local-process launchers no longer ship in the package | Do not depend on an in-package launcher |
 | Unbound directories are refused | No fallback to another project | Complete the workspace binding |
 
-Full steps in [upgrade to v0.0.16](./upgrade-to-0.0.16.mdx).
+See the [current upgrade guide](./upgrade.mdx).
 
 ## v0.0.15
 
@@ -205,29 +234,6 @@ and the browser bundle size became a gate.
 | 0.0.2 | Cloud personal assistant onboarding, Windows NSIS packaging, and certificate signing |
 | 0.0.1 | Initial release: agent authoring, resource binding, native conversations, deployment, automation, channels |
 
-## Index by concern
+## Upgrading now
 
-| You care about | Version | Key change |
-| --- | --- | --- |
-| Images and multimodal | 0.0.16 | Sent images survive thumbnails, the lightbox, and history refresh |
-| Multi-workspace isolation | 0.0.16 | Each workspace connects to its own Harness; unbound directories are refused |
-| Execution architecture | 0.0.15 / 0.0.16 | 0.0.15 introduced the standalone service; 0.0.16 removed the in-process one |
-| Plugin ecosystem | 0.0.14 | The market turns from a mirror into a discovery surface |
-| Long-session stability | 0.0.14 | The context window reads from the model gateway instead of a fixed 128000 |
-| UI consistency | 0.0.15 | Unified on DSH design tokens; the agent form collapses to three steps |
-| Resource degradation | 0.0.14 | Degraded operation by default; `AGENTKIT_STRICT_RESOURCES=1` restores fail-closed |
-
-## Should you upgrade?
-
-| Your situation | Recommendation |
-| --- | --- |
-| You run a custom in-process Harness | Read [upgrade to v0.0.16](./upgrade-to-0.0.16.mdx) first |
-| You only author agents locally | Upgrade directly; no breaking impact |
-| You rely on the plugin market | 0.0.14 or later, where discovery exists |
-| You need multi-workspace isolation | Requires 0.0.16 |
-
-## Related
-
-- Four-dimensional version matrix: [version compatibility](./compatibility.mdx)
-- Upgrade steps: [upgrade to v0.0.16](./upgrade-to-0.0.16.mdx)
-- Update channel rules: [desktop update channels](./desktop-update-channels.mdx)
+Choose the [upgrade guide](./upgrade.mdx) for your installation. Check the [compatibility table](./compatibility.mdx) before changing DSH. For desktop updates, see [update channels](./desktop-update-channels.mdx).

@@ -19,17 +19,14 @@ This page covers everything after the agent already works: how to see what it di
 <Step>
 ### Choose the agent bound to the session
 
-Pick a target in the agent selector at the top of the conversation area. Every row carries its execution location:
+In a new conversation, open the Agent menu below the composer and search by name. The menu lists local and cloud targets without avatars. Select **Create Agent** at the bottom to create one.
 
-| Label | Meaning |
+| Indicator | Where the task runs |
 | --- | --- |
-| Local | Runs inside your Host process and can read and write the local workspace |
-| Cloud | Runs in a managed cloud instance and keeps running after you close the app |
+| Computer | The local host uses the current workspace, subject to the execution policy. |
+| Cloud | The selected cloud instance uses its own version, resources and permissions. |
 
-<Callout type="warn" title="The agent locks once the session starts">
-  After the first message the selector title becomes "Session started, agent locked".
-  Start a new session to switch agents: the transcript does not migrate, and a cloud session refuses to continue because its frozen version differs.
-</Callout>
+Hover over the icon in the conversation header or sidebar to check the execution location. Before sending the first message, use the clear button next to the bound Agent to return to a regular conversation. After the session starts, open a new conversation to change Agents.
 </Step>
 
 <Step>
@@ -107,7 +104,7 @@ Choose **Confirm rewind conversation and files** when it looks right. A file jud
 <Step>
 ### Export the session log
 
-Open the matching trace under **Operations → Observability** and choose **Export session**. The export needs a `SessionId` on that trace; otherwise it reports "This trace has no Session ID, so the session log cannot be exported".
+Open the matching trace under **Overview → Workspace status → Operations → Observability** and choose **Export session**. The export needs a `SessionId` on that trace; otherwise it reports "This trace has no Session ID, so the session log cannot be exported".
 
 The export is the complete event record of that run — useful in a ticket or when aligning with a colleague.
 
@@ -133,7 +130,7 @@ A healthy session satisfies all of these:
 | `DEPLOYMENT_MODEL_FROZEN` | The selected model is not bound to this frozen version | Pick a model already bound in the "Cloud deployment" group; changing models requires editing the agent, rebuilding, and updating the instance |
 | `DEPLOYMENT_MODEL_SWITCH_UNAVAILABLE` | The current cloud image cannot switch bound models | Update the instance image under Build and deploy |
 | `DEPLOYMENT_SESSION_REQUIRED` | A cloud conversation is missing its native session or message identity | Enter through the "Start conversation" action instead of hand-crafting requests |
-| `DEPLOYMENT_ACCESS_REJECTED` | The cloud returned 401; the access token does not match | Check access configuration and logs in Operations, then use "Repair access configuration" if needed |
+| `DEPLOYMENT_ACCESS_REJECTED` | The cloud returned 401; the access token does not match | Check cloud access settings and logs in Agent details, then use "Repair access configuration" if needed |
 | `RUNTIME_RUN_FAILED` | The runtime failed to execute | Open the turn's error detail; rerun once under a read-only policy to localize it |
 | `native_conversation_rewind_requires_idle` | A rewind was attempted while tasks were still running | Stop the current turn, then preview the rewind again |
 | `native_conversation_rewind_head_conflict` | The rewind target is no longer the head of the branch | Refresh, then pick the input to rewind to again |

@@ -305,7 +305,7 @@ const OPERATION_DOMAIN_SUMMARY = {
   ],
 };
 
-/** Action wording is derived, never curated per id: one verb table, 134 rows. */
+/** Action wording is derived, never curated per id: one verb table for all operations. */
 function describeOperation(id, lang) {
   const [, ...rest] = id.split("/");
   const tail = rest.join("/");
@@ -1590,10 +1590,10 @@ ${L('同一个', 'Resending with the same')} ${C('InvocationId')} ${L('重发，
 ## ${L('相关页面', 'Related pages')}
 
 <Cards>
-  <Card title="${L('控制协议', 'Control protocol')}" href="/docs/reference/operations">${C(String(DATA.operations.total))} ${L('个 Studio RPC operation（浏览器 ↔ 本地 Host）', 'Studio RPC operations (browser ↔ local Host)')}</Card>
-  <Card title="${L('托管运行时生命周期', 'Managed runtime lifecycle')}" href="/docs/deployment/managed-runtime-lifecycle">${L('19 个部署状态与能力矩阵', '19 deployment states and the capability matrix')}</Card>
-  <Card title="${L('错误码', 'Error codes')}" href="/docs/reference/errors">${L('全量错误码索引', 'The full error-code index')}</Card>
-  <Card title="${L('部署到云端', 'Deploy to the cloud')}" href="/docs/guides/deploy-to-cloud">${L('从 Studio 发起一次部署', 'Start a deployment from Studio')}</Card>
+  <Card title="${L('控制协议', 'Control protocol')}" href="${L('/docs/', '/en/docs/')}reference/operations">${C(String(DATA.operations.total))} ${L('个 Studio RPC operation（浏览器 ↔ 本地 Host）', 'Studio RPC operations (browser ↔ local Host)')}</Card>
+  <Card title="${L('托管运行时生命周期', 'Managed runtime lifecycle')}" href="${L('/docs/', '/en/docs/')}deployment/managed-runtime-lifecycle">${L('19 个部署状态与能力矩阵', '19 deployment states and the capability matrix')}</Card>
+  <Card title="${L('错误码', 'Error codes')}" href="${L('/docs/', '/en/docs/')}reference/errors">${L('全量错误码索引', 'The full error-code index')}</Card>
+  <Card title="${L('部署到云端', 'Deploy to the cloud')}" href="${L('/docs/', '/en/docs/')}guides/deploy-to-cloud">${L('从 Studio 发起一次部署', 'Start a deployment from Studio')}</Card>
 </Cards>
 `;
 
@@ -3852,7 +3852,7 @@ function pageErrors(lang) {
     lang,
     ["错误码", "Error codes"],
     [
-      `${errors.total} 个错误码：Top 30 给「错误码 → 用户动作」，其余按 ${errors.groups.length} 个命名空间给含义与排查入口。`,
+      `${errors.total} 个错误码。前 30 项列出处理建议，其余按 ${errors.groups.length} 个命名空间给含义与排查入口。`,
       `All ${errors.total} error codes: the top 30 map code to user action, the rest are grouped into ${errors.groups.length} namespaces with meaning and triage entry.`,
     ],
     sections,

@@ -21,17 +21,14 @@ On Intel Macs use [the DSH plugin path](../getting-started/install.mdx#c-as-a-ds
 
 ## Runtimes
 
-Studio supports **three** runtimes (`src/client/theme.mjs:26`):
+The [runtime comparison](../deployment/runtimes-compare.mdx) lists the requirements for each option.
 
-| Runtime | Value | Selectable in the Agent form |
+| Runtime | Type | Local prerequisites |
 | --- | --- | --- |
-| DSH Native | `dsh-native` | ✅ Default |
-| StarOrigin Harness | `harness` | ✅ |
-| Codex | `codex` | ✅ |
-
-<Callout type="info" title="StarOrigin Harness must be installed first">
-`harness` is the only pluggable one of the three: it is delivered as npm packages from ksadk-harness, and until it is installed, enabled and bound to a usable workspace, the Agent creation form does not offer it (`src/client/pages/agent-form.mjs:61-79`, `src/host/services/star-harness.mjs:162`). See [installing, upgrading and binding StarOrigin Harness](../guides/star-harness.mdx).
-</Callout>
+| DSH Native | `dsh-native` | Default for new Agents. Configure a model before use. |
+| StarOrigin Harness | `harness` | [Install, enable and bind a workspace](../guides/star-harness.mdx). |
+| Codex | `codex` | Check the plugin and provider. |
+| KSXC | `ksxc` | Check **Settings → KSXC**, model access and the gateway. |
 
 In addition, the **in-process Harness is retired**:
 
@@ -78,7 +75,7 @@ If a runtime target is unavailable, open Plugins and check that the correspondin
 | --- | --- |
 | **No URL routing** | Cannot bookmark or share; Back leaves Studio; refresh returns to the default panel |
 | **No file diff view** | Only tool card arguments and results, or the conversation rewind preview |
-| **No per-turn token detail** | Statistics live under Operations → Observability |
+| **Missing per-turn usage** | Statistics live under Overview → Workspace status → Operations → Observability |
 | **Legacy panel ids fall back to a placeholder** | A few historical entries show "preparing / waiting for host capability" (`src/client/pages/domain.mjs:7-15`) |
 | **`localStorage` stores preferences only** | Last tab selection, not navigation state |
 

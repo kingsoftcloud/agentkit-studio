@@ -94,7 +94,7 @@ stateDiagram-v2
 | --- | --- | --- | --- | :--: |
 | `PREPARED` | 待提交 | 记录已建，尚未上传运行包 | 直接提交；或删除记录 | 否 |
 | `UPLOADING` | 上传运行包 | 正在传 portable 包 | 等待；网络中断会转 `UPLOAD_UNKNOWN` | 否 |
-| `UPLOAD_UNKNOWN` | 上传结果待核对 | 本机流程中断，上传结果未知 | 在运行中心核对，不要重复上传 | 否 |
+| `UPLOAD_UNKNOWN` | 上传结果待核对 | 本机流程中断，上传结果未知 | 先核对部署记录，避免重复上传 | 否 |
 | `UPLOADED` | 已上传 | 包已落库，等待创建云端 Agent | 等待创建 | 否 |
 | `CREATING` | 创建中 | 正在调用 CreateAgent | 等待；中断会转 `CREATE_UNKNOWN` | 否 |
 | `CREATE_UNKNOWN` | 创建结果待核对 | 创建流程中断，可能已建实例 | **先去云端核对**，Studio 不会重复创建 | 否 |
@@ -112,7 +112,7 @@ stateDiagram-v2
 | `DELETE_UNKNOWN` | 删除结果待核对 | 删除流程中断 | 核对云端后重试删除 | 是 |
 | `DELETED` | 已删除 | 记录逻辑删除，原生字节仍保留 | 可重新绑定 | 否 |
 
-轮询集合：`DEPLOYMENT_POLL_STATES`（9 个）。需要人工关注：`DEPLOYMENT_ATTENTION_STATES`（7 个，含 `TOKEN_PENDING` 与四个 `*_UNKNOWN`）。依据：`src/client/state/deployment.mjs:3`、`:5`。
+完整的 `DEPLOYMENT_POLL_STATES` 和 `DEPLOYMENT_ATTENTION_STATES` 见[部署状态参考](../reference/deployment-states.mdx)。两个集合有重叠。页面自动刷新期间，仍需核对结果未知的写操作。
 
 <Callout type="warn" title="四个 *_UNKNOWN 状态不是错误">
   `UPLOAD_UNKNOWN`、`CREATE_UNKNOWN`、`UPDATE_UNKNOWN`、`DELETE_UNKNOWN` 都表示**本机流程中断、云端结果未知**。Studio 刻意不自动重试，因为重复创建实例的代价远大于让你去核对一次（`src/studio-deployments.mjs:323`、`:362-363`）。
@@ -194,6 +194,6 @@ stateDiagram-v2
 
 <Cards>
   <Card title="降级与重试" href="/docs/deployment/degradation-retry">资源不可用时的两套策略</Card>
-  <Card title="三运行时对照" href="/docs/deployment/runtimes-compare">声明里 framework 怎么映射到运行时</Card>
+  <Card title="运行时对照" href="/docs/deployment/runtimes-compare">声明里 framework 怎么映射到运行时</Card>
   <Card title="部署到云端" href="/docs/guides/deploy-to-cloud">从 Studio 发起一次部署</Card>
 </Cards>

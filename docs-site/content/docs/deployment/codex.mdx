@@ -29,7 +29,7 @@ status: new
 - 团队已经在用 Codex 官方 Provider，希望复用同一套 CLI 与应用服务器。
 - 需要按原生请求重放（`replay`）且仍然走 DSH 会话。
 
-不需要代码任务时，DSH Native 更轻（见[三运行时对照](./runtimes-compare.mdx)）。
+不需要代码任务时，DSH Native 更轻（见[运行时对照](./runtimes-compare.mdx)）。
 
 ## 配置入口
 
@@ -90,7 +90,7 @@ status: new
 | `CODEX_INPUT_INVALID` | 既没有文字也没有图片输入 | 输入内容后再发送 |
 | `CODEX_MODEL_PROVIDER_UNAVAILABLE` | 当前模型提供商没有配置 Codex 接口 | 到模型设置里补上网关地址 |
 | `CODEX_PROVIDER_UNAVAILABLE` | Codex App Server Provider 未注册 | 安装并启用官方 Codex Provider |
-| `CODEX_RUNTIME_FAILED` | 应用服务器内部失败 | 查看运行中心日志；可重试一次 |
+| `CODEX_RUNTIME_FAILED` | 应用服务器内部失败 | 核对会话日志和工具执行结果后再判断能否重试 |
 
 Codex 的取消是协作式的：本地确认取消不等于远端工具已停止（`src/runtime-contract.mjs:30-34` 只声明 `cancel`，不声明强杀）。资源降级规则见[降级与重试](./degradation-retry.mdx)。
 

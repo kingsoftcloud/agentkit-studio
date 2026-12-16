@@ -1,145 +1,47 @@
 ---
 title: 版本兼容表
-description: 插件版本 × DSH 基线 × Node 运行时范围 × 支持平台四维对照，以及 macOS 只发布 Apple Silicon 的原因。
+description: 核对 Studio 插件、DSH 宿主、Node.js 和操作系统的要求，定位插件可以加载但部分功能不可用的原因。
 ---
 
-**先确认三件事再升级：插件版本对得上、DSH 基线精确相等、Node 落在支持范围内。** 三者任一不满足都会在启动时被拒绝。
+## 桌面安装包
 
-**原版 DSH 与 Studio 桌面端**
-
-从 0.0.36 起，原版 DSH RC.2 可安装插件并使用原生会话、浏览模板和管理资源。智能体预设、Studio 自动化任务、已构建的智能体和星源任务时间线需要配套的 Studio 宿主。0.0.35 请使用完整 Studio 桌面端。
-
-如果原版 DSH 打开旧会话时提示无法识别 `agentkit/turn-execution`，请保留原始会话文件。0.0.36 会避免在原版 DSH 中继续写入这类事件，升级时不会改写已有记录。
-
-## 四维对照表
-
-| 插件版本 | DSH 基线 | `requiredHostApi` | Host 契约 | Node 运行时范围 | macOS | Windows | 浏览器 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| **0.0.36**（当前） | `0.3.0-rc.2` | `dsh-native/0.3.0-rc.2` | `1` | `^24.22.3 \|\| >=26.13.1` | arm64 | x64 | Web |
-| 0.0.35 | `0.3.0-rc.2` | `dsh-native/0.3.0-rc.2` | `1` | `^24.22.3 \|\| >=26.13.1` | arm64 | x64 | Web |
-| 0.0.34 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
-| 0.0.16 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
-| 0.0.15 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
-| 0.0.14 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
-| 0.0.13 | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | `>=24.9.0` | ✅ arm64 | ✅ x64 | ✅ |
-| 0.0.2 | `0.2.0-rc.2` | `dsh-native/0.2.0-rc.2` | 未声明 | `>=22.19.0` | ✅ arm64 | ✅ x64 | ✅ |
-
-源码：`studio.plugin.json:4-6`、`package.json#engines`、`dsh-pin.json:9`。
-
-0.0.3 至 0.0.12 的功能变化见[历史版本说明](./release-notes.mdx)。
-
-## 三个必查项
-
-### 1. 插件版本
-
-```sh
-node -p "require('./package.json').version"
-node -p "require('./studio.plugin.json').version"
-```
-
-两者必须相同。`make release-check` 会校验。
-
-### 2. DSH 基线（精确相等）
-
-`requiredDsh` 是**字符串相等**比较，不是版本范围：
-
-| 你的 DSH | `requiredDsh` | 结果 |
+| 系统 | 下载 | 更新方式 |
 | --- | --- | --- |
-| `0.3.0-rc.2` | `0.3.0-rc.2` | ✅ 通过 |
-| `0.2.3` | `0.3.0-rc.2` | ❌ `STUDIO_HOST_INCOMPATIBLE` |
-| `0.2.1-rc.2` | `0.3.0-rc.2` | ❌ 同上 |
-| 读不到 | `0.3.0-rc.2` | ❌ 同上（`actual: null`） |
+| macOS，Apple Silicon（arm64） | [DMG](https://kingsoftcloud.github.io/agentkit-studio/#download) | 从「应用程序」启动后检查更新 |
+| Windows，x64 | [EXE](https://kingsoftcloud.github.io/agentkit-studio/#download) | 安装完成后在设置中检查更新 |
 
-源码：`src/host/compatibility.mjs:25`。判定细节见 [Host 兼容性](../ecosystem/host-compatibility.mdx)。
+桌面版自带 DSH 与插件，无需单独安装 Node.js。桌面构建号带有 DSH 的 `rc` 后缀时，也可能来自正式版渠道。请以设置中显示的更新渠道为准。
 
-### 3. Node 版本
+## 独立插件
 
-这里有一个运行时范围和一个仓库默认版本：
-
-| 门槛 | 值 | 谁在用 | 不满足时 |
-| --- | --- | --- | --- |
-| DSH 运行时范围 | `^24.22.3 \|\| >=26.13.1` | `package.json#engines`、`dsh-pin.json#nodeRange`、`scripts/node-version.mjs` | 安装、启动或门禁失败 |
-| 仓库默认版本 | `24.22.3` | `.node-version` | nvm/fnm 会切到它 |
-
-<Callout type="warn" title="Node 版本必须落在 DSH 支持范围内">
-  24.x 至少是 `24.22.3`，26.x 至少是 `26.13.1`；22.x 和 25.x 不受支持。
-  该范围同时包含 2026 年 10 月的 Node.js 安全修复。源码：`scripts/node-version.mjs:1-14`。
-</Callout>
-
-## 支持平台
-
-| 平台 | 架构 | 安装包 | 状态 | 更新 feed 目标 |
+| Studio | DSH | Host API | 契约号 | Node.js |
 | --- | --- | --- | --- | --- |
-| macOS | **Apple Silicon（arm64）** | `.dmg` | ✅ 支持 | `mac-arm64` |
-| macOS | Intel（x64） | — | ❌ **不支持** | — |
-| Windows | x64 | `.exe`（NSIS） | ✅ 支持 | `win-x64` |
-| 浏览器 | — | npm 包 | ✅ 支持 | — |
+| `0.0.36` | `0.3.0-rc.2` | `dsh-native/0.3.0-rc.2` | `1` | 24.x 从 24.22.3 起，或 26.13.1 及以上 |
+| `0.0.35` | `0.3.0-rc.2` | `dsh-native/0.3.0-rc.2` | `1` | 24.x 从 24.22.3 起，或 26.13.1 及以上 |
+| `0.0.34` | `0.2.2-rc.1` | `dsh-native/0.2.2-rc.1` | `1` | 24.9.0 及以上 |
 
-> 文档里**不要出现** Intel Mac 的安装包文件名。它曾经出现在历史文档里，是错误信息。
+DSH 版本必须与插件声明的 `engines.dsh` 精确匹配。当前源码使用 `^24.22.3 || >=26.13.1`，其中不含 Node.js 25。发布情况以 [npm](https://www.npmjs.com/package/@kingsoftcloud/agentkit-studio) 为准。
 
-### 为什么 macOS 只发 arm64
+## 宿主版本匹配后还要检查什么
 
-| 原因 | 说明 |
+原版 DSH 缺少 Studio 专属接口时，普通会话仍可使用，也可浏览总览、智能体广场和资源库。使用 Studio 预设、自动化或已构建的智能体时，请换用包含相应能力的配套宿主。
+
+遇到 `STUDIO_HOST_INCOMPATIBLE`，展开详情查看出错的功能，再按以下顺序核对。
+
+| 详情字段 | 操作 |
 | --- | --- |
-| Feed 目标只有两个 | `RELEASE_FEED_TARGETS = ['mac-arm64', 'win-x64']`，没有第三个目标 |
-| 图标配置仍有三项 | `product.json` 的 `platforms` 还保留了第二个 macOS 架构的图标路径，但那只用于打包输入校验 |
-| 签名与公证成本 | 每个架构都要独立签名与公证，当前只对 arm64 做验收 |
+| `baseline` | 比较实际运行的 DSH 与所装插件声明的基线 |
+| `contract` | 对照宿主契约号与插件要求 |
+| `missingCapabilities` | 查询该功能需要的宿主服务，检查是否加载了正确的配置和组件 |
 
-源码：`src/desktop-release-channels.mjs:49`、`src/product.json:34-38`、`scripts/product-config.mjs:50-54`。
+## 从源码核对版本
 
-<Callout type="info" title="有图标 ≠ 有安装包">
-  `product.json` 里能看到第二个 macOS 架构的图标配置，但**没有**对应的更新 feed。
-  如果你在发布产物里找不到该架构的 `.dmg`，那是预期行为。
-</Callout>
-
-## 版本号之间的关系
-
-| 版本 | 源码候选的值 | 变化频率 |
-| --- | --- | --- |
-| 插件 semver | npm 发布时分配新版本 | 每次发布 |
-| DSH 基线 | `0.3.0-rc.2` | 跟随 DSH 升级，低频 |
-| Host 契约号 | `1` | 只在能力面变更时递增 |
-| 桌面版本 | `<dsh-version>.<YYYYMMDD>.<ordinal>` | 每天可分多次构建 |
-
-桌面构建号保留 DSH 基线的版本后缀。正式版（`stable`）和开发版（`develop`）都支持带 `rc` 后缀的构建。新安装默认使用正式版，设置中可切换到开发版。
-见[桌面更新通道](./desktop-update-channels.mdx)。
-
-## 兼容性排查顺序
-
-<Steps>
-
-<Step>
-### 先看错误码
-
-`STUDIO_HOST_INCOMPATIBLE` 的 `details` 里直接给出 `baseline`、`contract`、`missingCapabilities` 三组值。
-</Step>
-
-<Step>
-### 再看基线
+在仓库根目录执行以下命令，可核对当前检出中的插件和宿主要求。
 
 ```sh
-node -e "import('@deepseek-ai/dsh-app-boot').then(m => console.log(m.getDshRuntimeVersion?.()))"
+node -p "require('./package.json').engines"
+node -p "require('./studio.plugin.json').requiredHostApi"
+node -p "require('./studio.plugin.json').requiredHostContract"
 ```
 
-输出必须等于 `requiredDsh`。`undefined` 表示 DSH 启动包不在环境里。
-</Step>
-
-<Step>
-### 然后看契约号
-
-`details.contract.required` 与 `details.contract.actual` 必须相等。
-</Step>
-
-<Step>
-### 最后看能力
-
-`details.missingCapabilities` 非空说明宿主版本对但服务没挂载——检查所有官方插件是否加载。
-</Step>
-
-</Steps>
-
-## 相关
-
-- 能力探针细节：[Host 兼容性](../ecosystem/host-compatibility.mdx)
-- 升级步骤：[升级到 v0.0.16](./upgrade-to-0.0.16.mdx)
-- 通道规则：[桌面更新通道](./desktop-update-channels.mdx)
+参阅[升级指南](./upgrade.mdx)、[宿主兼容性](../ecosystem/host-compatibility.mdx)和[版本说明](./release-notes.mdx)。

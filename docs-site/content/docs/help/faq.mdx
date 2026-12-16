@@ -56,15 +56,16 @@ Intel Mac 请改用[作为 DSH 插件](../getting-started/install.mdx#c-作为-d
 ## Agent 与运行时
 
 <Accordions>
-<Accordion title="三种运行时怎么选？">
+<Accordion title="四种运行时怎么选？">
 
 | 运行时 | 适合 |
 | --- | --- |
 | **DSH Native**（`dsh-native`） | 默认选择，由 DSH 宿主直接执行 |
 | **StarOrigin Harness**（`harness`） | 需要独立 Harness 服务的场景 |
 | **Codex**（`codex`） | 走 Codex App Server |
+| **KSXC**（`ksxc`） | 使用企业模型，需要核对账号与网关 |
 
-**只有这三种。** 其中 `harness` 是唯一可插拔的：它由 ksadk-harness 的 npm 包提供，装好、启用并绑定工作区之后才会出现在 Agent 表单里，见[安装、升级与绑定 StarOrigin Harness](../guides/star-harness.mdx)。
+创建前先看[运行时对照](../deployment/runtimes-compare.mdx)。StarOrigin Harness 需要先[安装并绑定工作区](../guides/star-harness.mdx)。
 
 </Accordion>
 <Accordion title="改了 Agent 配置，为什么正在跑的会话没变？">

@@ -49,7 +49,7 @@ Studio 复用 DSH「插件」页。Host 的 `pluginMarket` 服务为「发现」
 
 | 版本 | 值 | 来源 |
 | --- | --- | --- |
-| 插件版本 | `0.0.25` | `package.json#version` |
+| 插件版本 | `0.0.36` | `package.json#version` |
 | DSH 基线 | `0.3.0-rc.2` | `studio.plugin.json#requiredDsh` |
 | Host API | `dsh-native/0.3.0-rc.2` | `studio.plugin.json#requiredHostApi` |
 | Host 契约号 | `1` | `studio.plugin.json#requiredHostContract` |
@@ -91,7 +91,7 @@ Studio 复用 DSH「插件」页。Host 的 `pluginMarket` 服务为「发现」
 
 | 误解 | 事实 |
 | --- | --- |
-| 「装好插件就有市场里的全部能力」 | 市场列出的是**可安装**的包；是否可用取决于 Host 是否加载成功，见[就绪校验](./plugin-market.mdx#就绪校验) |
+| 「装好插件就有市场里的全部能力」 | 市场列出的是**可安装**的包；是否可用取决于 Host 是否加载成功，见[检查插件是否启用](./plugin-market.mdx#未启用时) |
 | 「索引能声明一切」 | 索引只声明展示与安装信息；Host 能力探针留在精选清单里，见[安全与信任](./plugin-market.mdx#安全与信任) |
 | 「Codex 插件和 DSH 插件是同一套」 | DSH 插件走官方插件页；Codex 是独立的 `plugins/codex-*` 链路，安装目标也不同 |
 | 「专家团就是几个 Agent 的列表」 | 专家团是 `kind: "team"` 的独立模板，角色只能引用不可变模板，不能引用普通 Agent |

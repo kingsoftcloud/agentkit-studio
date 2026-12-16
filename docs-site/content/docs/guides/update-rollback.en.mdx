@@ -1,125 +1,31 @@
 ---
-title: Managed Runtime Update and Rollback
-description: Move a ready cloud instance to a new build or back to a verified historical version, and read every rollout stage.
-status: new
+title: Update and rollback
+description: Update an existing cloud instance, verify the active version or roll back to an eligible release. Learn how restoring a local draft differs from rollback.
 ---
 
-Upgrade and rollback are two directions along the same path: both replace a cloud instance's frozen version **in place**.
-The instance id, spec, disk, and region stay the same, so conversation history is kept, but **you cannot start a conversation while the switch is in progress**.
+## Choose what to change
 
-<Callout type="info" title="Prerequisites">
-  - The cloud instance is `READY`, `STARTING`, or `ACTION_REQUIRED`.
-  - No unconfirmed rollout is in flight (`PREPARED` / `UPLOADING` / `APPLYING` / `UNKNOWN` all count as unconfirmed).
-  - The instance really is running: cloud `Basic.Status` is `RUNNING` with a non-zero ready replica count.
-  - You are still the deployment's **verified subaccount** and the cloud configuration scope is unchanged.
-</Callout>
+| Goal | Entry point | Effect |
+| --- | --- | --- |
+| Run a new configuration on an existing instance | Local Agent → Publish | Updates the selected cloud instance |
+| Return cloud traffic to a working version | Cloud Agent → Version management → Cloud versions | Changes the active cloud version |
+| Continue editing in this workspace | Local Agent → Restore or import from cloud | Creates a local draft |
 
-## Steps
+## Update an existing instance
 
-<Steps>
+1. Record the cloud Agent ID, current version and last successful release ID. Check the local draft’s model, tools and resources. A draft imported from a cloud definition may need its model and resource bindings restored before publishing.
+2. Under **Local Agent → Publish**, select **Publish to cloud**. Choose the existing instance and check for **Full in-place update**. If the dialog says **Create cloud instance**, check the account and association before proceeding to avoid creating additional resources.
+3. Review the changes and potential session interruption. Confirm, then track progress in [cloud release history](./deploy-to-cloud.mdx). For advanced deployment, make sure the target build succeeded before checking the instance and target version.
 
-<Step>
-### Prepare the target version
+## Roll back a cloud version
 
-An update needs a `SUCCEEDED` build. After editing the agent, rebuild under **Operations → Build and deploy → Build**;
-otherwise you can only update to the previous version, which `DEPLOYMENT_VERSION_UNCHANGED` rejects ("The selected frozen bundle and image are already running").
-</Step>
+Under **Cloud Agent → Version management → Cloud versions**, select **Roll back to this version** on an eligible row. Wait for permission and version checks, compare the current and target versions, then select **Confirm rollback**. If the platform blocks rollback, follow the explanation shown on the page.
 
-<Step>
-### Open the cloud instance record
+Service may be interrupted during deployment. If the submission result is unknown, refresh the versions and release history before retrying. A failed deployment may require manual recovery based on the actual running state.
 
-Find the target row under **Operations → Build and deploy → Cloud instances**. The row's **⋯** menu offers:
+## Verify the result
 
-| Item | Appears when |
-| --- | --- |
-| Details | Always |
-| Upgrade to the selected version | The current version is `READY` and a different build is selected |
-| Repair with the selected version | The instance is `STARTING` or `ACTION_REQUIRED` |
-| Select historical version / Check rollback | The instance is `READY` and other versions exist |
-| Logs | The instance already has a cloud agent |
-| Repair access configuration | `TOKEN_PENDING` with `tokenBound` false |
-| Delete | After expanding **Details** |
-</Step>
-
-<Step>
-### Run the version check
-
-Choose **Check update** (or **Upgrade to the selected version** in the menu). The step is read-only and returns a confirmation preview:
-
-| Row | Why it matters |
-| --- | --- |
-| Target runtime image | Image version and **digest** — the deployment identity before the switch; stop if it disagrees with the record |
-| Runtime | Runtime type · current image version |
-| Instance spec | An update never changes the spec; confirm it did not move |
-| Bound resources | Model / MCP / Skill counts of the new version |
-| Operator | Subaccount user name |
-
-The check also confirms the new version really differs from the current one (both the frozen bundle hash and the image address must change).
-The warning lines say two things: **no conversation during the switch**, and **start a new session afterwards** (history is kept).
-
-<Callout type="warn" title="An upgrade changes the version, never the scope">
-  Seven fields must match the current deployment exactly: agent, runtime, credential scope, region, environment, bucket, and storage endpoint.
-  A change in any of them yields `DEPLOYMENT_UPDATE_SCOPE_CHANGED` — create a separate deployment instead of editing in place.
-</Callout>
-</Step>
-
-<Step>
-### Confirm the upgrade
-
-Choose **Confirm upgrading the current instance**. The instance state becomes `UPDATING` ("Switching version · awaiting the target version") and the rollout runs through:
-
-| Rollout status | Meaning |
-| --- | --- |
-| `PREPARED` | The rollout is registered and awaiting execution |
-| `UPLOADING` | Uploading the new frozen runtime bundle |
-| `APPLYING` | Submitting the cloud container configuration (image plus environment patch) |
-| `UNKNOWN` | The submit was interrupted; the outcome needs reconciling |
-| `SUCCEEDED` | The endpoint version is confirmed and the instance returns to `READY` |
-| `FAILED` | The submit did not go through; the instance moves to `ACTION_REQUIRED` |
-
-Expanding the row shows a one-line summary such as "Upgrade to Revision 7 · Waiting for the target version to take effect".
-Nothing needs your input; the page refreshes every 5 seconds.
-</Step>
-
-<Step>
-### Roll back to a historical version
-
-Open **Agents → Cloud Agent → Version management → Cloud versions** and choose **Roll back to this version** on the target row. For a managed Agent with cloud-only history, Studio checks the current account’s rollback permission, the serving version, and the target version. Review both versions and confirm. The target row shows **Currently running** once the platform reports it ready.
-
-To roll back through a deployment recorded in this workspace, follow these steps.
-
-1. In the **⋯** menu, pick a version from the **Select historical version** dropdown (it lists only versions other than the current one, as `Revision 3 · <image version> · <completed time>`).
-2. Choose **Check rollback**. It runs the same validation as an upgrade plus one more: the historical version's image catalog must still match, or you get `DEPLOYMENT_PREVIEW_STALE`.
-3. Choose **Confirm rolling back the current instance**.
-
-After the rollback completes, the running cloud version ID matches the historical version you selected. A rollback started from a local deployment record also adds an entry to that deployment’s local history.
-
-<Callout type="error" title="Never reissue when the submit outcome is unconfirmed">
-  If the page reports "The rollback request is not confirmed yet" or "Update submit outcome unconfirmed", retry with the same idempotency key rather than issuing a new update.
-  Reusing one request identity with different content yields `DEPLOYMENT_IDEMPOTENCY_CONFLICT`.
-</Callout>
-</Step>
-
-<Step>
-### Wrap up
-
-Once the switch completes:
-
-- Use **Start conversation** to open a **new session**. The old session remains readable, but refuses to continue because its frozen version differs (`DEPLOYMENT_SESSION_VERSION_CHANGED`).
-- If the instance sits at `TOKEN_PENDING` with no bound access token, use **Repair access configuration** to rewrite it.
-- If the instance is stuck at `UPDATE_UNKNOWN`, choose **Refresh status** to check the platform version. The record moves to `READY` once the target version takes effect.
-
-</Step>
-
-</Steps>
-
-## What success looks like
-
-- The instance state is `READY` with a green tone.
-- **Details** shows a runtime image equal to the version you checked, digest included.
-- The row's rollout summary reads "Endpoint version confirmed".
-- The version list contains the update or rollback you just finished, with a `completedAt` of a moment ago.
-- A newly started session converses normally; an old one reports that its version changed.
+Check the active version marker and final release status. Send a test message through the same cloud instance. Cloud rollback leaves your local draft intact. If the workspace has no draft, check the source offered for recovery and inspect its bindings before editing.
 
 ## Common errors
 

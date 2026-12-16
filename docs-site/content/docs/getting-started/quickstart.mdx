@@ -1,100 +1,39 @@
 ---
-title: 5 分钟快速开始
-description: 安装桌面端、配置模型凭证、创建第一个 Agent，并跑通一次真实对话。
-status: new
+title: 快速开始
+description: 安装桌面端，连接模型，发出第一条消息并找回会话。需要复用配置时再创建本地智能体。
 ---
 
-这一页只有一条路径：从零到一次成功的模型调用。全程不需要终端。
+## 第一次对话
 
 <Steps>
-
 <Step>
-### 安装桌面端
+### 安装并打开 Studio
 
-打开[下载页](https://kingsoftcloud.github.io/agentkit-studio/)，选择与你的平台匹配的安装包：
-
-| 平台 | 文件 | 说明 |
-| --- | --- | --- |
-| macOS（Apple Silicon） | `AgentKit-Studio-mac-arm64.dmg` | 签名并公证 |
-| Windows 11（x64） | `AgentKit-Studio-win-x64.exe` | NSIS 安装器 |
-
-<Callout type="warn" title="macOS 仅支持 Apple Silicon">
-  不提供 Intel（x64）安装包。Intel Mac 用户请改用**作为 DSH 插件**安装，或使用云托管运行时。
-</Callout>
-
-首次启动时，如果 macOS 提示「无法验证开发者」，到**系统设置 → 隐私与安全性**点「仍要打开」。
-Windows 的 SmartScreen 提示选择「更多信息 → 仍要运行」。
+从[官网下载正式版](https://kingsoftcloud.github.io/agentkit-studio/#download)。Apple Silicon Mac 使用 DMG，将应用拖到「应用程序」后打开。Windows x64 使用 EXE，完成安装后从开始菜单启动。其他使用方式见[安装](./install.mdx)。
 </Step>
-
 <Step>
-### 配置模型与凭证
+### 连接模型
 
-首次安装且本机还没有模型凭证时，引导会打开。使用金山云时，在 **API Key** 中粘贴模型服务密钥，点 **保存并继续**。Studio 读取这个 Key 可以使用的对话模型，优先选择 DeepSeek V4.1 Flash 1214，并读取网关返回的上下文长度、最大输出和输入类型。
+首次启动且缺少可用的模型凭证时，按引导填写模型提供商的 API Key，点击 **保存并继续**。如需换用其他服务，选择 **使用其他提供商**。已有配置时，打开 **设置 → 模型** 核对可用模型。
 
-使用其他服务时选 **使用其他提供商**。也可以选 **稍后设置**，以后从 **设置 → 模型** 配置。在金山云提供商的 **自定义设置 → 获取可用模型** 中可以调整模型列表与顺序。
-
-在普通会话输入框右下角点当前模型名，选择想用的模型。Studio 会记住这次选择，后续新会话会默认使用它。
-
-使用原配置目录升级时，已配置的模型、凭证引用、默认选择和旧会话会继续使用。新预置只在首次配置时选择模型。
-
-<Callout type="info" title="凭证存在哪里">
-  API Key 只写入 Host 侧的凭证存储，不会进入 Agent 配置、浏览器表单回填或日志。
-  见[安全与公开边界](../contributing/security-boundary.mdx)。
-</Callout>
+普通会话只需要能访问所选模型。部署到云端时才需另配[云端凭证](../guides/models-and-credentials.mdx)。
 </Step>
-
 <Step>
-### 创建第一个 Agent
+### 发一条消息
 
-1. 打开 **智能体** 面板。
-2. 点 **更多创建方式** → **手动配置**。
-3. 按三步表单填写：
-
-| 步骤 | 你要决定什么 |
-| --- | --- |
-| 基本信息 | 名称、描述、系统提示词 |
-| 绑定能力 | 运行时类型（默认 **DSH Native Harness**）、模型、可选的 MCP / Skill / 知识库 / Memory |
-| 策略与确认 | 执行策略（默认 `workspace-write`）、审批规则、云记忆开关 |
-
-4. 点 **创建**。这会生成第一个**修订版本**（Revision）。
+点击 **新会话**，确认工作区和输入框下方的模型。直接输入「请只回复：连接成功」并发送。先用这条消息核对模型能否正常回复，之后再尝试文件操作或工具。
 </Step>
-
 <Step>
-### 发第一条消息
+### 找回刚才的对话
 
-在智能体列表里选中它，直接输入一句话，例如「列出当前工作区里的文件并说明它们在做什么」。
-
-你会看到：
-
-- **工具调用**按顺序展开，可以逐条查看参数与结果。
-- 底部显示本轮**用量与耗时**。
-- 如果 Agent 修改了文件，右侧会出现**文件变更卡片**，可以逐份对比。
+再开一个新会话，然后在侧栏点回刚才的标题，检查上一条消息和回复。如果没有回复，展开错误详情。凭证或模型不可用时，先在 **设置 → 模型** 核对提供商、模型和访问权限。
 </Step>
-
-<Step>
-### 验证成功
-
-一次成功的运行需要同时满足三条：
-
-- 出现完整的最终回答（不是错误摘要）。
-- 工具调用有 `completed` 结果，没有 `RUNTIME_RUN_FAILED`。
-- 会话历史在刷新后仍然存在。
-
-任何一条不满足，去[排障](../help/troubleshooting.mdx)按错误码定位。
-</Step>
-
 </Steps>
 
-## 完成之后
+## 复用一套配置
 
-<Cards>
-  <Card title="理解核心概念" href="/docs/concepts">
-    为什么改配置不影响正在跑的会话？Revision 与 Build 到底冻结了什么？
-  </Card>
-  <Card title="绑定企业资源" href="/docs/guides/mcp-servers">
-    把 MCP Server、Skill、知识库挂到 Agent 上。
-  </Card>
-  <Card title="部署到云端" href="/docs/guides/deploy-to-cloud">
-    让 Agent 7×24 常驻在线。
-  </Card>
-</Cards>
+进入 **智能体 → 我的智能体 → 新建 → 手动新建**，按[创建与编辑 Agent](../guides/create-agent.mdx)填写职责、运行时和模型。保存后点 **对话**，或在新会话的输入框下方搜索智能体名称。选择前查看本地或云端标识，同名智能体可能有不同的运行位置和可用资源。
+
+- [第一轮对话里能看到什么](./first-conversation.mdx)
+- [发布到云端](../guides/deploy-to-cloud.mdx)
+- [创建定时任务](../guides/automation.mdx)

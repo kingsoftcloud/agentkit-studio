@@ -38,17 +38,18 @@ For a short form, open **My → My experts → New expert** at the top right of 
 | Role and system prompt | Identity, boundaries, answer style | Falls back to purpose, then template |
 | Task description (optional) | Fixed task background | Hidden for cloud agents |
 
-How the three runtimes differ (`src/client/theme.mjs:28-33`):
+Choose a runtime for the task.
 
 | Runtime | UI label | Best for |
 | --- | --- | --- |
 | `dsh-native` | DSH Native Harness | A local native loop that uses tools and resources on demand |
 | `harness` | StarOrigin Harness | Multi-role collaboration with a configurable tool loop |
 | `codex` | Codex Agent | Code and engineering tasks |
+| `ksxc` | KSXC | Tasks using authorized enterprise models |
 
 <Callout type="warn" title="The runtime choice is irreversible">
   The runtime radio group is disabled in edit mode, so switching runtimes means creating a new agent.
-  StarOrigin Harness is visible for new agents but carries an "unavailable" badge and cannot be selected; it becomes selectable only when editing an existing StarOrigin Harness agent (`src/client/pages/agent-form.mjs:61`, `:265-267`).
+  For StarOrigin Harness, install and enable it and bind a workspace. For KSXC, check **Settings → KSXC**, gateway reachability and the selected authentication method.
 </Callout>
 
 **When Next becomes clickable**: both Agent ID and name are non-empty. No other field blocks it (`src/client/pages/agent-form.mjs:137-138`).
@@ -165,7 +166,7 @@ For the full by-code workflow, see [Troubleshooting](../help/troubleshooting.mdx
 | What you want to know | Where to go |
 | --- | --- |
 | What a revision and a build freeze | [Agent · Revision · Build · Run](../concepts/agent-revision-build.mdx) |
-| The full capability comparison of the three runtimes | [The three runtimes](../concepts/runtimes.mdx) |
+| The full capability comparison of the four runtimes | [The four runtimes](../concepts/runtimes.mdx) |
 | The shape of a resource binding and its exclusivity rules | [Resources and bindings](../concepts/resources.mdx) |
 | The native agent policy contract | `src/native-agent-policy.mjs` (`agentkit.native-agent-policy/v1`) |
 | Creation form source | `src/client/pages/agent-form.mjs`, `src/client/pages/agent-edit.mjs` |

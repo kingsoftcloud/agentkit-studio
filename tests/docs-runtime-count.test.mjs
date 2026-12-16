@@ -134,3 +134,19 @@ test('every runtime in the contract has a UI label', async () => {
     `RUNTIME_LABELS is missing an entry for: ${missing.join(', ')}. Adding a runtime means adding its label in src/client/theme.mjs.`,
   );
 });
+
+test('the download page and both runtime comparisons include each supported runtime', async () => {
+  const { runtimes } = await contract();
+  const pages = [
+    join(REPO_ROOT, 'docs-site', 'landing', 'index.html'),
+    join(CONTENT_ROOT, 'deployment', 'runtimes-compare.mdx'),
+    join(CONTENT_ROOT, 'deployment', 'runtimes-compare.en.mdx'),
+  ];
+  for (const page of pages) {
+    const source = readFileSync(page, 'utf8');
+    for (const type of runtimes) {
+      const label = page.endsWith('.html') ? '>' + type + '<' : '| `' + type + '` |';
+      assert.ok(source.includes(label), type + ' missing in ' + relative(REPO_ROOT, page));
+    }
+  }
+});
