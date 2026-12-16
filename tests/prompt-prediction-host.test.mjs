@@ -84,6 +84,7 @@ test('a pending human approval or secret input never starts a model request', as
   t.after(h.dispose)
   const replies = [
     '草稿已准备好。需要我直接群发给所有人吗？',
+    '已核对三处改动。要我把它们整理成一个提交吗？',
     '检查已完成，确认现在开始迁移吗？',
     '请提供短信验证码。',
     'Everything is ready. Should I publish the release?',

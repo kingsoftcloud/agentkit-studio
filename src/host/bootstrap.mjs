@@ -32,6 +32,7 @@ import { bindFrozenRuntime, FROZEN_RUNTIME_READY } from './frozen-runtime-lifecy
 import { createStudioA2aSessionSink } from './services/a2a-session-events.mjs';
 import { boundSkillResources, loadBoundSkillDefinitions } from '../skill-bindings.mjs';
 import { createPromptPredictionHost } from '../prompt-prediction/host.mjs';
+import { isProcessRuntimeType } from '../runtime-types.mjs';
 import { createWorkspaceRoutedBuiltins } from '../providers/workspace-routed-builtins.mjs';
 import { requestNativeHostApproval } from '../providers/native-host-approval.mjs';
 import { mountDshStreamLoopGuard } from '../providers/dsh-stream-loop-guard.mjs';
@@ -936,8 +937,8 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   ctx.inject(['connection'], predictionCtx => {
     const dispose = createPromptPredictionHost(predictionCtx, { models, env: runtimeEnv, sessionAllowed(session) {
       const route = bridge.getRoute(session.id);
-      return route?.local !== false && !['codex', 'ksxc'].includes(route?.runtime)
-        && managedRuntime?.identity.runtimeName !== 'ksxc' && !cloudChat?.cloudAgentIdForSession?.(session.id);
+      return !managedRuntime && route?.local !== false && !isProcessRuntimeType(route?.runtime)
+        && !cloudChat?.cloudAgentIdForSession?.(session.id);
     } });
     predictionCtx.effect(() => dispose, 'agentkit-studio: prompt prediction');
   });

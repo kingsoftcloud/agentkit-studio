@@ -253,7 +253,7 @@ export function requestsHumanConfirmation(previous) {
   const last = previous.trim().split(/[。！？!?\n]+|\.\s+/u).filter(Boolean).at(-1)?.trim() || ''
   return /(?:请|需要你|麻烦|please|enter|provide).{0,45}(?:密码|验证码|动态口令|密钥|password|\botp\b|verification code|api[ -]?key)/iu.test(last)
     || /(?:^|[，,]\s*)(?:请(?:你)?|需要你)?(?:确认(?:要|是否|现在|执行|授权)|是否(?:同意|批准|授权)|(?:shall|should|may|can) I (?:go ahead|proceed|delete|deploy|publish|send|push)\b)/iu.test(last)
-    || /(?:开通|扣款|群发|删除|上线|切到生产|打开公网|授权).{0,20}[吗么]$/u.test(last)
+    || /(?:开通|扣款|群发|删除|上线|切到生产|打开公网|授权|提交|合并|部署|发布|发送).{0,20}[吗么]$/u.test(last)
 }
 
 /**
