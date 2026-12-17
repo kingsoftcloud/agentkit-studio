@@ -22,6 +22,7 @@ export function connectStudioRelay({ url, token, hostId, localPort, retryDelayMs
   const streams = new Map();
   let control;
   let retry;
+  let backoff = retryDelayMs;
   let stopped = false;
 
   function openStream(ticket) {
@@ -62,6 +63,7 @@ export function connectStudioRelay({ url, token, hostId, localPort, retryDelayMs
     let awaitingPong = false;
     socket.on('error', () => {});
     socket.once('open', () => {
+      backoff = retryDelayMs;
       // A sleeping laptop can lose the route without receiving a TCP close.
       // Probe from this side too, so a stale socket reuses the normal reconnect path.
       heartbeat = setInterval(() => {
@@ -87,7 +89,8 @@ export function connectStudioRelay({ url, token, hostId, localPort, retryDelayMs
       clearStreams();
       if (stopped) return;
       onStatus('disconnected');
-      retry = setTimeout(dial, retryDelayMs);
+      retry = setTimeout(dial, backoff);
+      backoff = Math.min(backoff * 2, 30000);
     });
   }
 

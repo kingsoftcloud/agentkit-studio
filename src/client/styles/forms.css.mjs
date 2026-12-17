@@ -299,8 +299,10 @@ details[open] > .studio-privacy-summary::after { transform: rotate(45deg); }
 .studio-mobile-remote > h3 { font-size: 14px; margin: 0 0 10px; }
 .studio-mobile-remote > .studio-settings-panel { padding-block: 14px; font-size: 14px; line-height: 1.6; }
 .studio-mobile-remote > .studio-settings-panel > p { margin: 0; color: var(--dsw-alias-label-secondary, var(--muted)); }
-.studio-mobile-remote label { display: flex; gap: 8px; align-items: center; }
-.studio-mobile-remote label + div { margin-top: 12px; }
+.studio-mobile-toggle { display: flex; gap: 20px; align-items: center; justify-content: space-between; }
+.studio-mobile-toggle p { margin: 4px 0 0; color: var(--dsw-alias-label-secondary, var(--muted)); font-size: 13px; }
+.studio-mobile-toggle + div { margin-top: 16px; }
+.studio-mobile-remote .remote-pairing-records { padding-top: 16px; border-top: 1px solid var(--dsw-alias-border-l2, var(--line)); }
 .remote-pairing-records { margin-block-start: 16px; }
 .remote-pairing-records h3 { margin-block: 0 8px; font-size: 14px; }
 .remote-pairing-records ul { display: grid; gap: 6px; padding: 0; list-style: none; }

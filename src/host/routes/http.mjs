@@ -38,7 +38,7 @@ export async function registerControlPlaneRoutes(ctx, { models, dispatch, server
         nativeCtx.effect(() => {
           mobileNative = {
             advertisedRoot: () => {
-              try { return nativeCtx.webApp.getAdvertisedUrl(); }
+              try { return mobileRemote.pairingRoot ?? nativeCtx.webApp.getAdvertisedUrl(); }
               catch { return undefined; }
             },
             createInvitation: (peer, signal) => nativeCtx.typertGateway.invoke({

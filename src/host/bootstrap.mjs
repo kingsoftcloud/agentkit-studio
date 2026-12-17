@@ -917,6 +917,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   const mobileRemote = !managedRuntime && !portableRuntime
     ? await import('./services/mobile-remote.mjs').then(({ createStudioMobileRemote }) => createStudioMobileRemote({
       provisionFile: runtimeEnv.AGENTKIT_STUDIO_MOBILE_REMOTE_CONFIG_FILE || join(studioStoreDir, 'mobile-remote.json'),
+      desktop: desktopProfile && !frozenRuntime ? ctx.get('studioMobileOrigin')?.desktop : null,
       storeDir: studioStoreDir, webServer: ctx.webServer,
     })) : null;
   const routes = createStudioRoutes(ctx, {
