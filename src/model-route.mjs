@@ -6,6 +6,18 @@ export const HARNESS_SERVICE_MODEL_PROVIDER = 'agentkit-studio-harness-service';
 export const ROUTEMIND_PROVIDER = 'routemind-auto';
 export const ROUTEMIND_MODEL = 'auto';
 
+// Legacy Agent bindings use "default" before native settings assign a stable ID.
+// A real profile with this ID (including a disabled one) always owns that binding.
+export function legacyKingsoftDefault(profiles) {
+  if (profiles.some(item => item.id === 'default')) return;
+  const kingsoft = profiles.filter(item => item.enabled !== false && item.dshProvider === KSYUN_DEFAULT_ROUTE);
+  return kingsoft.find(item => item.default) || kingsoft.find(item => item.modelName === DEFAULT_KSYUN_MODEL);
+}
+
+export function providerCredentialRef(route) {
+  return route.toUpperCase().replace(/[^A-Z0-9]+/g, '_') + '_API_KEY';
+}
+
 // nativeModelProfiles hashes [route, model] into this reserved identifier.
 export function isNativeModelProfileId(value) {
   return /^dsh-[a-f0-9]{24}$/.test(value);

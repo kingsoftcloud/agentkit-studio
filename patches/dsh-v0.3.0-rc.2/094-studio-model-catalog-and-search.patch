@@ -349,7 +349,7 @@ index 3cb84c2e132e9cd54cdf2b2451d24d1ca20c0bbe..e27aba2e6f8fc609665fc0cfc966d073
                                  : selected ? <IconCheckOutlineRegular /> : null}
                              </span>
 diff --git a/packages/client/ui-model-selection/src/client/directory.ts b/packages/client/ui-model-selection/src/client/directory.ts
-index 859ba6b4a0ef6878db7812dec2163052934c8373..04c7385053283a0462c5d5297fa4b547fb8ed395 100644
+index 859ba6b4a0ef6878db7812dec2163052934c8373..adca25b37d5625b66a1a3599bbb4192ddce6a236 100644
 --- a/packages/client/ui-model-selection/src/client/directory.ts
 +++ b/packages/client/ui-model-selection/src/client/directory.ts
 @@ -12,7 +12,7 @@ import type {
@@ -361,7 +361,7 @@ index 859ba6b4a0ef6878db7812dec2163052934c8373..04c7385053283a0462c5d5297fa4b547
  import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
  import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
  import type { ModelCatalogDirectory } from './catalog.ts'
-@@ -46,6 +46,12 @@ export function modelSelectable(address: SubagentAddress | undefined): boolean {
+@@ -46,6 +46,14 @@ export function modelSelectable(address: SubagentAddress | undefined): boolean {
    return address === undefined || address.mode === 'continuable'
  }
  
@@ -369,12 +369,14 @@ index 859ba6b4a0ef6878db7812dec2163052934c8373..04c7385053283a0462c5d5297fa4b547
 +interface ModelScope {
 +  accepts: (provider: string, model?: string) => boolean
 +  saveDefault?: false
++  error?: string
++  retry?: () => Promise<void>
 +}
 +
  /** One session's shared directory controller; disposed with the session scope. */
  export class ModelDirectory {
    /** The shared snapshot both entries render from (uSES-safe store). */
-@@ -56,6 +62,7 @@ export class ModelDirectory {
+@@ -56,6 +64,7 @@ export class ModelDirectory {
    /** Latest selection operation wins; an older response never overwrites a newer one. */
    private generation = 0
    private disposed = false
@@ -382,7 +384,7 @@ index 859ba6b4a0ef6878db7812dec2163052934c8373..04c7385053283a0462c5d5297fa4b547
    private readonly unsubscribeCatalog: () => void
    private readonly unsubscribeSelection: () => void
  
-@@ -70,7 +77,7 @@ export class ModelDirectory {
+@@ -70,7 +79,7 @@ export class ModelDirectory {
     */
    constructor(
      private readonly selectModel: (
@@ -391,7 +393,7 @@ index 859ba6b4a0ef6878db7812dec2163052934c8373..04c7385053283a0462c5d5297fa4b547
      ) => Promise<RemoteResult<SessionSelectModelValue>>,
      private readonly sessionId: SessionId,
      private readonly address: () => SubagentAddress | undefined,
-@@ -85,6 +92,21 @@ export class ModelDirectory {
+@@ -85,12 +94,27 @@ export class ModelDirectory {
    }
  
    /**
@@ -413,7 +415,14 @@ index 859ba6b4a0ef6878db7812dec2163052934c8373..04c7385053283a0462c5d5297fa4b547
     * Ensure the Host generation's shared available catalog is loaded.
     * @returns the fresh directory value.
     */
-@@ -104,12 +126,18 @@ export class ModelDirectory {
+   async load(): Promise<ModelDirectoryState> {
+     this.assertAvailable()
+-    await this.catalog.load()
++    await Promise.all([this.catalog.load(), this.scope?.retry?.()])
+     this.syncInputs()
+     return this.store.getSnapshot()
+   }
+@@ -104,12 +128,18 @@ export class ModelDirectory {
     */
    async select(selection: ModelSelection): Promise<RemoteResult<void>> {
      this.assertAvailable()
@@ -433,7 +442,7 @@ index 859ba6b4a0ef6878db7812dec2163052934c8373..04c7385053283a0462c5d5297fa4b547
      if (this.disposed || generation !== this.generation) {
        return result.ok ? { ok: true, value: undefined } : result
      }
-@@ -164,6 +192,16 @@ export class ModelDirectory {
+@@ -164,6 +194,16 @@ export class ModelDirectory {
    private syncInputs(): void {
      if (this.disposed) return
      const catalog = this.catalog.store.getSnapshot()
@@ -450,17 +459,26 @@ index 859ba6b4a0ef6878db7812dec2163052934c8373..04c7385053283a0462c5d5297fa4b547
      const projected = modelSelectionProjection(this.projected.getSnapshot())
      const defaultSelection = this.address() === undefined
        ? catalog.value?.default
-@@ -178,8 +216,7 @@ export class ModelDirectory {
+@@ -173,28 +213,27 @@ export class ModelDirectory {
+     const effort = intended?.reasoningEffort ?? reasoning?.defaultEffort
+     const retainedEffort = effort === undefined ? undefined
+       : reasoning?.efforts.find(level => level.id === effort)?.name ?? effort
+-    if (catalog.status !== 'ready' || catalog.value === null || projected === undefined) {
++    const scopeError = this.scope?.error
++    if (scopeError || catalog.status !== 'ready' || catalog.value === null || projected === undefined) {
+       this.store.set({
          current: catalog.value === null ? null : this.store.getSnapshot().current,
          ...retainedEffort === undefined ? {} : { retainedEffort },
          routable: null,
 -        groups: catalog.value?.groups ?? [],
 -        failures: catalog.value?.failures ?? [],
+-        status: catalog.status === 'error' ? 'error' : 'loading',
 +        groups, failures,
-         status: catalog.status === 'error' ? 'error' : 'loading',
++        status: scopeError || catalog.status === 'error' ? 'error' : 'loading',
          pending: this.store.getSnapshot().pending,
-         error: catalog.error,
-@@ -187,14 +224,13 @@ export class ModelDirectory {
+-        error: catalog.error,
++        error: scopeError ?? catalog.error,
+       })
        return
      }
      const selection = projected.next ?? defaultSelection
@@ -511,7 +529,7 @@ index 3918baa7f4d7f41158f16f3f05f8ea1f8db58940..ec429edeccbf8732337cdc33ab521bcc
            ? { active: true } : {}),
        })
 diff --git a/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts b/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts
-index c3e015d905d8eea4a883faf80bb81b76d7c26bf3..c21bd622b98a4736a02a1d8b7c56250e419b486c 100644
+index c3e015d905d8eea4a883faf80bb81b76d7c26bf3..6fea08df460a7609531182c1f28e234d1eb0841a 100644
 --- a/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts
 +++ b/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts
 @@ -300,6 +300,38 @@ describe('ui-model-selection dual entry', () => {
@@ -553,7 +571,7 @@ index c3e015d905d8eea4a883faf80bb81b76d7c26bf3..c21bd622b98a4736a02a1d8b7c56250e
    it('a seat selection is the current the popup marks active next — one shared state', async () => {
      const b = await bench()
      b.mint('s1')
-@@ -373,6 +405,41 @@ describe('ui-model-selection dual entry', () => {
+@@ -373,6 +405,46 @@ describe('ui-model-selection dual entry', () => {
      }
    })
  
@@ -565,6 +583,11 @@ index c3e015d905d8eea4a883faf80bb81b76d7c26bf3..c21bd622b98a4736a02a1d8b7c56250e
 +      const directory = b.ctx.modelDirectories.directoryFor(sid('bound'))
 +      const provider = 'deepseek-official'
 +      const model = 'deepseek-v4-flash'
++      const retry = vi.fn(async () => { directory.setModelScope({ accepts: id => id === provider }) })
++      directory.setModelScope({ accepts: () => false, error: 'offline', retry, saveDefault: false })
++      expect(directory.store.getSnapshot()).toMatchObject({ groups: [], status: 'error', error: 'offline' })
++      expect((await directory.load()).groups).toEqual([GROUPS[0]])
++      expect(retry).toHaveBeenCalledOnce()
 +      const clearFirst = directory.setModelScope({
 +        accepts: (id, choice) => id === provider && (choice === undefined || choice === model), saveDefault: false,
 +      })

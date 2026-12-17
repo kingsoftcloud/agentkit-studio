@@ -182,7 +182,7 @@ index 926d9de659737981f2ecb868860d35e52a1eec1a..112ee8f86a37df622dbc4d38ce5d2e2f
                    operations,
                    t,
 diff --git a/packages/client/ui-settings-models/src/client/ProviderEditor.tsx b/packages/client/ui-settings-models/src/client/ProviderEditor.tsx
-index f1f76f16803a994912b9dbb46bbfbac77f1ac999..300bc9352fb3b5d2b3754bcc81c144fcbdf8133c 100644
+index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8fc1fa6e0d 100644
 --- a/packages/client/ui-settings-models/src/client/ProviderEditor.tsx
 +++ b/packages/client/ui-settings-models/src/client/ProviderEditor.tsx
 @@ -38,10 +38,10 @@ import type { DeepSeekModelsValidationFailure } from './DeepSeekModelsEditor.tsx
@@ -269,18 +269,26 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..300bc9352fb3b5d2b3754bcc81c144fc
    const reasoning = protocolReasoningLevels(probeApi, schemaReasoningLevels)
    const editsReasoning = reasoning.levels.length > 0
    const validateModels = (value: unknown): DeepSeekModelsValidationFailure | ReasoningEffortsFailure | undefined =>
-@@ -321,12 +347,19 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
-   const shownKeyFailure = credentialRequiredFailure ?? keyFailure
-   const keyRequirementQuiet = protocolKeyMissing && !refused.keyMissing
-   // An edited-but-unsaved endpoint, and a key typed but not yet stored.
--  const probeBaseURL = stringAt(draft, 'baseURL') ?? stringAt(fallback, 'baseURL')
+@@ -311,8 +337,12 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+   // provider already has a stored key is edited without re-entering it.
+   const keyValue = keyText.trim()
+   // A route whose protocol cannot authenticate without a key needs a key reference or a typed key.
+-  const protocolNeedsKeyHere = layout === 'pi-ai' && protocolNeedsKey(probeApi)
+-    && stringAt(draft, 'apiKeyEnv') === undefined && stringAt(fallback, 'apiKeyEnv') === undefined
 +  const probeBaseURL = stringAt(draft, 'baseURL') ?? stringAt(preset, 'baseURL') ?? stringAt(fallback, 'baseURL')
 +  const savedURL = stringAt(committedOriginal, 'baseURL') ?? stringAt(preset, 'baseURL')
 +  const changedEndpoint = preset !== undefined && probeBaseURL !== savedURL
 +  const usePreset = preset !== undefined && probeBaseURL === preset.baseURL
-+  const keyRef = usePreset
-+    ? stringAt(draft, 'apiKeyEnv') ?? stringAt(preset, 'apiKeyEnv') ?? deriveKeyRef(props.provider)
-+    : changedEndpoint ? deriveKeyRef(props.provider) : refFor(schema, namespace, settingsPath, props.provider)
++  const protocolNeedsKeyHere = changedEndpoint || (layout === 'pi-ai' && protocolNeedsKey(probeApi)
++    && stringAt(draft, 'apiKeyEnv') === undefined && stringAt(fallback, 'apiKeyEnv') === undefined)
+   const protocolKeyMissing = protocolNeedsKeyHere && keyValue.length === 0
+   const credentialRequiredFailure = (props.credentialRequired === true
+     && keyText.length > 0 && keyValue.length === 0) || protocolKeyMissing
+@@ -321,12 +351,12 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+   const shownKeyFailure = credentialRequiredFailure ?? keyFailure
+   const keyRequirementQuiet = protocolKeyMissing && !refused.keyMissing
+   // An edited-but-unsaved endpoint, and a key typed but not yet stored.
+-  const probeBaseURL = stringAt(draft, 'baseURL') ?? stringAt(fallback, 'baseURL')
    const probe = {
      settingsNs: adapterNs,
      // Naming the route lets an adapter that already describes it answer from
@@ -291,7 +299,19 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..300bc9352fb3b5d2b3754bcc81c144fc
      ...probeBaseURL === undefined ? {} : { baseURL: probeBaseURL },
      ...probeApi === undefined ? {} : { api: probeApi },
      ...keyValue.length === 0 ? {} : { apiKey: keyValue },
-@@ -344,10 +377,39 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -339,15 +369,52 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+    */
+   const applyOnce = async (): Promise<SaveFailure | undefined> => {
+     const ns = namespace.ns
++    // A new endpoint must never resolve the previous gateway's credential, even
++    // if saving is interrupted or two settings editors are open concurrently.
++    const keyRef = changedEndpoint
++      ? deriveKeyRef('STUDIO_KSYUN_' + globalThis.crypto.getRandomValues(new Uint32Array(4)).join('_'))
++      : usePreset
++        ? stringAt(draft, 'apiKeyEnv') ?? stringAt(preset, 'apiKeyEnv') ?? deriveKeyRef(props.provider)
++        : refFor(schema, namespace, settingsPath, props.provider)
+     // Removing a catalog route's conventional reference restores native auth.
+     // Other aliases and custom routes keep their named environment fallback.
      const profileDraft = clearsDerivedRef ? schema.deletePath(draft, ['apiKeyEnv']) : draft
      // A pi-ai profile names the conventional reference only when this page is
      // about to store a key. Otherwise the provider keeps its native auth path.
@@ -326,16 +346,36 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..300bc9352fb3b5d2b3754bcc81c144fc
 +      for (const field of ['displayName', 'api', 'baseURL', 'models']) {
 +        if (preset[field] !== undefined) next[field] ??= preset[field]
 +      }
++      if (changedEndpoint) Reflect.deleteProperty(next, 'headers')
 +      if (usePreset) next.compat ??= preset.compat
 +      if (usePreset || keyValue) next.apiKeyEnv = keyRef
 +    }
      if (props.credentialOnly !== true) {
        // The same checker refuses the save in the submit handler, so a card cannot reach this
        // with a bad row; it stays because the schema check below would refuse
-@@ -390,6 +452,15 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -380,7 +447,12 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+       setKeyDraft({ ...keyRemoval, removed: true })
+     }
+     if (ops.length > 0) {
++      if (changedEndpoint) {
++        const stored = await operations.storeCredential(keyRef, keyValue)
++        if (stored !== undefined) return { message: stored }
++      }
+       const written = await operations.writeSettings(ns, ops, expectedRevision)
++      if (changedEndpoint && written.kind !== 'written') await operations.removeCredential(keyRef)
+       if (written.kind === 'conflict') return { message: t('conflict') }
+       if (written.kind !== 'written') return { message: written.message, refused: true }
+       setCommittedOriginal(schema.getPath(written.view.user, settingsPath))
+@@ -388,8 +460,19 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+       setDraft(next)
+     }
      if (keyValue.length > 0) {
-       const stored = await operations.storeCredential(keyRef, keyValue)
-       if (stored !== undefined) return { message: stored }
+-      const stored = await operations.storeCredential(keyRef, keyValue)
+-      if (stored !== undefined) return { message: stored }
++      if (!changedEndpoint) {
++        const stored = await operations.storeCredential(keyRef, keyValue)
++        if (stored !== undefined) return { message: stored }
++      }
 +      const initial = props.initialDefault
 +      const first = modelDrafts(schema.getPath(next, ['models']))[0]?.id
 +      if (studioPreset && initial && typeof first === 'string') {
@@ -348,7 +388,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..300bc9352fb3b5d2b3754bcc81c144fc
      }
      setKeyDraft('')
      return undefined
-@@ -424,7 +495,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -424,7 +507,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
    const authRefs = namedRef === undefined
      ? (nativeAuth?.env ?? []).filter(ref => !endpointEnv.includes(ref)) : [namedRef]
    const visibleRefs = authRefs.filter(ref => !ref.toLowerCase().includes('oauth'))
@@ -357,7 +397,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..300bc9352fb3b5d2b3754bcc81c144fc
    const checkedRefs = authRefs.map(ref => [
      ref, props.credentialChecks?.[ref] ?? (ref === namedRef ? props.credential : undefined),
    ] as const)
-@@ -432,7 +503,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -432,7 +515,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
    const detectedRef = detected?.[0]
    const detectedVisibleRef = detectedRef === undefined || !visibleRefs.includes(detectedRef) ? undefined : detectedRef
    const missingRefs = checkedRefs.length > 0 && checkedRefs.every(([, info]) => info?.configured === false)
@@ -366,7 +406,16 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..300bc9352fb3b5d2b3754bcc81c144fc
    // No hint accompanies a saved key, a typed draft, or a staged removal: `credentials.describe` reports
    // only the source in effect, so the environment status behind the saved key is unknown until Apply.
    // The hint reports the environment fallback, or a removal that completed before its settings write failed.
-@@ -518,7 +589,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -443,7 +526,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+         : t(detectedRef === undefined ? missingRefs ? 'keyFallbackMissing' : 'keyFallbackUnchecked'
+           : detectedVisibleRef === undefined ? 'keyFallbackDetectedHidden' : 'keyFallbackDetected')
+           .replace('{hint}', () => detectedVisibleRef ?? keyHint)
+-  const keyHelp = visibleRefs.length === 0
++  const keyHelp = changedEndpoint || visibleRefs.length === 0
+     ? undefined
+     : t('keyHelp').replace('{env}', () => visibleRefs.join(' / '))
+   const authHelp = keyHelp === undefined ? null : (
+@@ -518,7 +601,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
      const defaultContextWindow = schema.getPath(fallback, ['defaultContextWindow'])
      const defaultMaxTokens = schema.getPath(fallback, ['maxTokens'])
      const defaultInput = schema.getPath(fallback, ['defaultInput'])
@@ -375,7 +424,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..300bc9352fb3b5d2b3754bcc81c144fc
      const endpointHint = family === 'deepseek' ? t('deepSeekEndpointHint')
        : baseURL === undefined && endpointEnv.length > 0 ? t('baseUrlEnvironment').replace('{env}', () => endpointEnv.join(', ')) : undefined
      /** What both family editors take: the rows, whose layer owns them, and the two writes. */
-@@ -529,7 +600,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -529,7 +612,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
        disabled,
        attempt: refused.attempt,
        onChange: (next: Record<string, unknown>[]) => {
@@ -386,7 +435,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..300bc9352fb3b5d2b3754bcc81c144fc
        },
        onReset: () => { setDraft(current => schema.deletePath(current, ['models'])) },
      }
-@@ -544,10 +617,10 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -544,10 +629,10 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
              <ApiKeyInput
                t={t}
                value={keyText}
@@ -399,7 +448,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..300bc9352fb3b5d2b3754bcc81c144fc
                      ? { clear: () => { setKeyDraft({ ref: detected[0] }); setFailure(undefined) } } : {},
                  },
                } : {}}
-@@ -584,7 +657,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -584,7 +669,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                  : (
                    <ModelListEditor
                      {...catalogProps}
@@ -408,7 +457,18 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..300bc9352fb3b5d2b3754bcc81c144fc
                      reasoningLevels={reasoning.levels}
                      reasoningLevelsOnly={reasoning.levelsOnly}
                      defaultInput={Array.isArray(defaultInput) ? defaultInput : undefined}
-@@ -697,7 +770,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -636,6 +721,10 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+                     aria-label={t('baseUrl')}
+                     disabled={disabled}
+                     onChange={(event) => {
++                      if (preset) {
++                        setKeyDraft(undefined)
++                        setFailure(undefined)
++                      }
+                       setField('baseURL', event.target.value === '' ? undefined : event.target.value)
+                     }}
+                   />
+@@ -697,7 +786,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
          : (
            <div className={styles['editorHeader']}>
              <span className={styles['editorTitle']}>{props.displayName}</span>
@@ -417,11 +477,11 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..300bc9352fb3b5d2b3754bcc81c144fc
                ? <span className={styles['editorRoute']}>{props.provider}</span>
                : null}
            </div>
-@@ -710,6 +783,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -710,6 +799,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
          busy={busy}
          sticky={props.credentialOnly !== true}
          submitDisabled={disabled || layout === 'unknown'
-+          || (studioPreset && !keyValue && !keyRemoval && (changedEndpoint || props.credential?.configured === false))
++          || (studioPreset && !keyValue && (changedEndpoint || (!keyRemoval && props.credential?.configured === false)))
            || (props.credentialRequired === true && keyValue.length === 0)}
          submitLabelKey={props.submitLabelKey ?? 'apply'}
          submitBusyLabelKey={props.submitBusyLabelKey ?? 'applying'}
@@ -439,7 +499,7 @@ index eb776c4d1ca2597f22a6c70344c7cde462d91bb0..33c2a079734ac84fd9759173225477f4
  /**
   * Path of a route's profile in the pi-ai adapter's own form. Any route key
 diff --git a/packages/client/ui-settings-models/tests/components.client.spec.tsx b/packages/client/ui-settings-models/tests/components.client.spec.tsx
-index 09cfb4204f86a3aa286cc1653b5a459b7278fcdd..c421598c9efa11932d417d554620b55af79a69d5 100644
+index 09cfb4204f86a3aa286cc1653b5a459b7278fcdd..dbf35f7b8bc352efce012bd1b31e1c8f01edd810 100644
 --- a/packages/client/ui-settings-models/tests/components.client.spec.tsx
 +++ b/packages/client/ui-settings-models/tests/components.client.spec.tsx
 @@ -22,7 +22,7 @@ import {
@@ -461,7 +521,7 @@ index 09cfb4204f86a3aa286cc1653b5a459b7278fcdd..c421598c9efa11932d417d554620b55a
    headers: Schema.dict(Schema.string()),
  })
  
-@@ -319,6 +322,125 @@ function renderPiAiEditor(
+@@ -319,6 +322,167 @@ function renderPiAiEditor(
      operations={operationsWith(scriptedFace().face)} t={t} readOnly={false} onClose={vi.fn()} {...facts} />)
  }
  
@@ -537,6 +597,48 @@ index 09cfb4204f86a3aa286cc1653b5a459b7278fcdd..c421598c9efa11932d417d554620b55a
 +    expect(discoverModels).toHaveBeenCalledWith('llm-pi-ai', expect.objectContaining({ baseURL, apiKey: 'replacement' }))
 +    expect(discoverModels).not.toHaveBeenCalledWith('llm-pi-ai', expect.objectContaining({ provider: route }))
 +    expect(set).not.toHaveBeenCalledWith(preset.apiKeyEnv, expect.anything())
++  })
++  it('does not carry a pending removal, draft credential or headers across gateways', async () => {
++    const previous = { ...preset, baseURL: 'https://first.example.test/v1', apiKeyEnv: deriveKeyRef(route),
++      headers: { 'X-API-Key': 'old' } }
++    const { discoverModels, onClose, set, unset, mutate } = editPreset(previous)
++    fireEvent.click(screen.getByRole('button', { name: en.keyClear }))
++    fireEvent.click(screen.getByRole('button', { name: en.customized }))
++    const address = screen.getByLabelText(en.baseUrl)
++    const save = screen.getByRole<HTMLButtonElement>('button', { name: en.apply })
++    fireEvent.change(address, { target: { value: 'https://second.example.test/v1' } })
++    expect(save.disabled).toBe(true)
++    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'for-second' } })
++    fireEvent.change(address, { target: { value: preset.baseURL } })
++    expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).value).toBe('')
++    expect(save.disabled).toBe(true)
++    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'for-third' } })
++    set.mockResolvedValueOnce(remoteFail('credential store unavailable'))
++    fireEvent.click(save)
++    await screen.findByText('credential store unavailable')
++    expect(mutate).not.toHaveBeenCalled()
++    fireEvent.click(save)
++    await waitFor(() => { expect(onClose).toHaveBeenCalled() })
++    expect(unset).not.toHaveBeenCalled()
++    expect(discoverModels).toHaveBeenCalledWith('llm-pi-ai', expect.objectContaining({ apiKey: 'for-third' }))
++    const ops = mutate.mock.calls[0]![1] as ReturnType<typeof pathOps>
++    const reference = ops.find(op => op.path.at(-1) === 'apiKeyEnv')
++    expect(reference?.op).toBe('set')
++    if (reference?.op !== 'set') throw new Error('missing credential')
++    expect([previous.apiKeyEnv, preset.apiKeyEnv]).not.toContain(reference.value)
++    expect(set).toHaveBeenLastCalledWith(reference.value, 'for-third')
++    expect(ops).toContainEqual({ op: 'unset', path: ['providers', route, 'headers'] })
++  })
++  it('removes only the staged credential when a gateway change conflicts', async () => {
++    const { set, unset, mutate } = editPreset(preset)
++    mutate.mockResolvedValueOnce(remoteFail('conflict', 'settings/conflict'))
++    fireEvent.click(screen.getByRole('button', { name: en.customized }))
++    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://other.example.test/v1' } })
++    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'replacement' } })
++    fireEvent.click(screen.getByRole('button', { name: en.apply }))
++    await waitFor(() => { expect(unset).toHaveBeenCalledOnce() })
++    expect(unset).toHaveBeenCalledWith(set.mock.calls[0]![0])
++    expect(unset).not.toHaveBeenCalledWith(preset.apiKeyEnv)
 +  })
 +  it('does not save a disconnected preset just because its defaults are filled in', () => {
 +    const namespace = { ...piAiNamespaceWith(route, preset), base: { providers: { [route]: preset } }, user: { providers: {} } }

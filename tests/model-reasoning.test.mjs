@@ -574,6 +574,16 @@ test('repairing an incomplete built-in Kingsoft save restores its saved credenti
   await bridge.migrateKingsoftCompat(namespace);
   assert.deepEqual(writes, []);
 
+  // Loss of the effort map could occur independently of the credential reference.
+  profile.models = [old, { id: 'custom' }];
+  await bridge.migrateKingsoftCompat(namespace);
+  assert.deepEqual(writes, ['models']);
+  assert.equal(profile.models[0].reasoningEfforts.max, 'max');
+  assert.equal(profile.apiKeyEnv, key);
+  writes.length = 0;
+  profile.models = [{ id: 'flash' }, { id: 'custom' }];
+  await bridge.migrateKingsoftCompat(namespace);
+  assert.deepEqual(writes, [], 'leave reasoning off with an intact credential');
   orphaned = false;
   delete profile.apiKeyEnv;
   profile.displayName = 'My gateway';

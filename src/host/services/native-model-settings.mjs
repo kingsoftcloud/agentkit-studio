@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { storedModelProfiles } from '../../global-config.mjs';
 import { DEFAULT_KSYUN_BASE_URL, harnessModelEndpoint, normalizeModelEndpoint } from '../../model-endpoint.mjs';
 import { modelProtocol, providerWireApi } from '../../model-profile-contract.mjs';
-import { dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER, KSYUN_DEFAULT_ROUTE, ROUTEMIND_PROVIDER } from '../../model-route.mjs';
+import { dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER, KSYUN_DEFAULT_ROUTE, providerCredentialRef, ROUTEMIND_PROVIDER } from '../../model-route.mjs';
 import { syncPortableModelProfiles } from '../../portable-model-bridge.mjs';
 
 const directoryOf = namespaces => namespaces.find(entry => entry.ns === 'llm-pi-ai');
@@ -39,7 +39,7 @@ export function nativeModelProfiles(namespaces, legacy = []) {
     if (!protocol || !URL.canParse(provider.baseURL) || !Array.isArray(provider.models)) continue;
     let baseUrl;
     try { baseUrl = normalizeModelEndpoint(provider.baseURL); } catch { continue; }
-    const credentialName = provider.apiKeyEnv || `${route.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`;
+    const credentialName = provider.apiKeyEnv || providerCredentialRef(route);
     for (const model of provider.models) {
       if (!model?.id) continue;
       const previous = legacy.find(item => item.modelName === model.id && savedRoute(item) === route);

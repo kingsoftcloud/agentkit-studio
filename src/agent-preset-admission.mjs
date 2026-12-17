@@ -20,7 +20,7 @@ import { legacyMemoryBindings } from './legacy-memory-tools.mjs';
 import { isRoutableRuntimeType, isNativeTurnRuntimeType } from './runtime-contract.mjs';
 import { cloudAgentModels, CLOUD_PROVIDER } from './cloud-chat-contract.mjs';
 import { CODEX_PROVIDER } from './providers/codex-models.mjs';
-import { dshModelRoute, isNativeModelProfileId } from './model-route.mjs';
+import { dshModelRoute, isNativeModelProfileId, legacyKingsoftDefault } from './model-route.mjs';
 
 export { dshModelRoute } from './model-route.mjs';
 
@@ -77,6 +77,10 @@ export function dshModelSelection(agent = {}, settings = {}, { resolvedProfile }
   if (index < 0 && !nativeId) {
     index = profiles.findIndex(profile => profile?.enabled !== false && (
       String(profile?.modelName || '').trim() === bound || (resolvedProfile?.id && profile.id === resolvedProfile.id)));
+  }
+  if (index < 0 && bound === 'default') {
+    const legacy = legacyKingsoftDefault(profiles);
+    if (legacy) index = profiles.indexOf(legacy);
   }
   const profile = index >= 0 ? profiles[index] : undefined;
   if (!profile?.modelName || profile.enabled === false) return undefined;

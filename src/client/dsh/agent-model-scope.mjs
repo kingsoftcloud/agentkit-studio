@@ -11,16 +11,25 @@ export function scopeSessionModels(directory, host, preset, cwd) {
     return directory.setModelScope({ accepts: provider => provider !== CLOUD_PROVIDER });
   }
   const request = new AbortController();
-  let clear = directory.setModelScope({ accepts: () => false, saveDefault: false });
-  host.presetModels(preset, cwd, request.signal).then(({ models }) => {
+  const blocked = { accepts: () => false, saveDefault: false };
+  let clear;
+  async function load() {
     if (request.signal.aborted) return;
-    clear = directory.setModelScope({
-      accepts: (provider, model) => models.some(row => row.provider === provider && (model === undefined || row.model === model)),
-      saveDefault: false,
-    });
-  }).catch(error => {
-    if (!request.signal.aborted) console.warn('[agentkit-studio] 读取 Agent 绑定模型失败', error?.message);
-  });
+    clear = directory.setModelScope(blocked);
+    try {
+      const { models } = await host.presetModels(preset, cwd, request.signal);
+      if (request.signal.aborted) return;
+      clear = directory.setModelScope({
+        accepts: (provider, model) => models.some(row => row.provider === provider && (model === undefined || row.model === model)),
+        saveDefault: false,
+      });
+    } catch {
+      if (request.signal.aborted) return;
+      // Keep unrelated models hidden. Both the retry button and reopening the picker call load.
+      clear = directory.setModelScope({ ...blocked, error: '读取 Agent 绑定模型失败', retry: load });
+    }
+  }
+  void load();
   return () => { request.abort(); clear(); };
 }
 

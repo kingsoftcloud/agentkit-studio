@@ -2745,7 +2745,7 @@
         ]
       },
       "sequence": 41,
-      "sha256": "7f92f373d78f4e09de0ea67a39618a7acc14005418a6171adfeb48cd05c47694"
+      "sha256": "ca42a39a0d16e9a36611a41cbc390b270833d294477944946c0bcaca4f6ad270"
     },
     {
       "id": "096",
@@ -3127,7 +3127,7 @@
         "packages/llm/llm-pi-ai/tests/discovery.spec.ts"
       ],
       "sequence": 49,
-      "sha256": "45e8e75a23df2ab54d8b17143f8f641d069eb132ee436d8855b16d92b6b470d9"
+      "sha256": "5e181db562ab72f1259d829865d9f2995f40e1dbdfb79b5d3771d54a6fe2cae6"
     },
     {
       "id": "108",
@@ -3283,10 +3283,10 @@
       "sha256": "55303f2e1fc215cf9be1b7f230a7127adc8c05ae4282b5122898c5119c3a84f9"
     }
   ],
-  "patchedTree": "952fe569d012ae12889b5453b3f857133c578975",
-  "patchedSourceSha256": "b3ed87cf24182bb2b91694e9e38b3b39faee198a528932d6f97de6441cc7b1bc",
+  "patchedTree": "856faca81ee38560da9dac24d4278c00a965e1d3",
+  "patchedSourceSha256": "213f8cb2a6a283ad0e8af7d0986fa55e04c82336681ea8b468c501ffc7b34795",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "4a352f167826c20a01e385142b502f15b7783764c274379438d2f12249b1f2a8"
+    "sha256": "b95a557eae837c1d0bebce110fe7ce11d45d8eafabd9e6e4122cf2403836837d"
   }
 }

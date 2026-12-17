@@ -4,7 +4,7 @@ import { admitModelCapabilities } from '../../model-capabilities.mjs';
 import { catalogReasoningMetadata, importedModelReasoning } from '../../model-catalog-reasoning.mjs';
 import { hostSupportsModelDefaults, modelPresentationProvider, providerDisplayName, routeReasoningDefault, studioReasoning } from '../../model-reasoning.mjs';
 import { dshConnectionHeaders, dshConnectionProtocol } from '../../model-profile-contract.mjs';
-import { dshModelRoute, KSYUN_DEFAULT_ROUTE } from '../../model-route.mjs';
+import { dshModelRoute, KSYUN_DEFAULT_ROUTE, providerCredentialRef } from '../../model-route.mjs';
 export const MODEL_CREDENTIAL_NAMES = ['AGENTKIT_MODEL_API_KEY', 'OPENAI_API_KEY'];
 
 export { DEFAULT_KSYUN_BASE_URL } from '../../model-endpoint.mjs';
@@ -45,19 +45,22 @@ async function repairKingsoftPreset(namespace, credentials) {
   for (const field of ['displayName', 'baseURL', 'api']) {
     if (!saved[field] && preset[field]) set(field, preset[field]);
   }
-  if (saved.apiKeyEnv) return ops;
-  // A key entered after the reference was lost was stored under the route-derived name.
-  const derived = route.toUpperCase().replace(/[^A-Z0-9]+/g, '_') + '_API_KEY';
-  const status = await credentials.describe([derived]);
-  if (!status.ok) throw new Error(status.error?.message || '无法核对金山云模型凭证');
-  const key = status.value[derived];
-  set('apiKeyEnv', key?.configured && key.source === 'file' ? derived : preset.apiKeyEnv);
+  if (!saved.apiKeyEnv) {
+    // A key entered after the reference was lost was stored under the route-derived name.
+    const derived = providerCredentialRef(route);
+    const status = await credentials.describe([derived]);
+    if (!status.ok) throw new Error(status.error?.message || '无法核对金山云模型凭证');
+    const key = status.value[derived];
+    set('apiKeyEnv', key?.configured && key.source === 'file' ? derived : preset.apiKeyEnv);
+  }
   const models = saved.models?.map(model => {
     const seed = preset.models?.find(item => item.id === model.id);
     const levels = model.reasoningEfforts;
     // The generic switch used this exact trio when re-enabled. Keep custom mappings and explicit opt-outs.
     const generic = levels && Object.keys(levels).length === 3 && ['low', 'medium', 'high'].every(level => levels[level] === level);
-    if (!seed?.reasoningEfforts?.max || model.defaultReasoningEffort !== undefined || (levels !== undefined && !generic)) return model;
+    // With an intact credential an absent field can mean the user turned reasoning off.
+    const incomplete = levels === undefined && !saved.apiKeyEnv;
+    if (!seed?.reasoningEfforts?.max || model.defaultReasoningEffort !== undefined || (!incomplete && !generic)) return model;
     return { ...model, reasoningEfforts: { ...seed.reasoningEfforts, ...levels }, defaultReasoningEffort: seed.defaultReasoningEffort };
   });
   if (models?.some((model, index) => model !== saved.models[index])) set('models', models);
