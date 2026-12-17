@@ -236,7 +236,7 @@ function formHarness(props = {}, options = {}) {
     SectionHeading: 'heading', PlatformResourcePicker: 'platform', Pill: 'pill' };
   const captured = options.captured || {};
   const hostRemote = options.hostRemote || {
-    resources: kind => Promise.resolve(kind === 'model' ? { items: [{ resourceId: 'model-1', displayName: 'Model 1' }], defaultModel: 'model-1' } : { items: [] }),
+    resources: query => Promise.resolve((query.kind ?? query) === 'model' ? { items: [{ resourceId: 'model-1', displayName: 'Model 1' }], defaultModel: 'model-1' } : { items: [] }),
     starHarnessStatus: options.starHarnessStatus,
     codexModels: () => Promise.resolve({ items: [{ resourceId: 'model-1', displayName: 'Model 1' }], defaultModel: 'model-1' }),
     quickAuthorAgent: async payload => { captured.create = payload; return { metadata: { id: payload.slug, name: payload.name, revision: 1 } }; },
@@ -542,7 +542,7 @@ test('form seed roundtrip: a harness memory template seed supports local-default
     resources: async () => ({ items: [{ resourceId: 'model-1' }] }),
     platformResources: async kind => ({ connectionRef: 'conn', pluginRef: 'p', componentId: kind, pluginSnapshotDigest: 's', items: [] }) });
   const hostRemote = {
-    resources: kind => Promise.resolve(kind === 'model' ? { items: [{ resourceId: 'model-1', displayName: 'Model 1' }], defaultModel: 'model-1' } : { items: [] }),
+    resources: query => Promise.resolve((query.kind ?? query) === 'model' ? { items: [{ resourceId: 'model-1', displayName: 'Model 1' }], defaultModel: 'model-1' } : { items: [] }),
     codexModels: () => Promise.resolve({ items: [{ resourceId: 'model-1' }], defaultModel: 'model-1' }),
     quickAuthorAgent: async payload => service.create({ templateSource: payload.templateSource, name: payload.name, runtimeType: payload.runtimeType, description: payload.description, spec: payload.spec, bindings: payload.spec?.bindings || {} }),
     updateAgent: async (id, spec, revision, name) => ({ metadata: { id, name, revision: (revision || 1) + 1 } }),

@@ -530,7 +530,7 @@ export function createAgentForm({
     };
     const modelPicker = (options, label) => Select({ 'aria-label': label, value: selectedModel, onChange: event => setDefaultModel(event.target.value) },
       h('option', { value: '' }, catalogStatus === 'loading' ? '正在读取模型…' : '请选择模型'),
-      ['ksxc', 'harness'].includes(form.runtime) && editing && selectedModel && !catalog.model.some(item => item.resourceId === selectedModel)
+      editing && selectedModel && !chosenModel
         ? h('option', { value: selectedModel }, `${selectedModel}（当前绑定，目录暂不可用）`) : null,
       options.map(resource => h('option', { key: resource.resourceId, value: resource.resourceId }, resource.displayName || resource.name || resource.resourceId)));
     const modelSettings = () => window?.dispatchEvent(new window.CustomEvent('agentkit-studio:open-settings', { detail: 'models' }));
