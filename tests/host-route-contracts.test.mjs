@@ -15,7 +15,7 @@ const legacyIds = [...new Set(recording.cases.map(item => item.endpoint))].sort(
 // Native and DSH task controls are new operations with separate product-route
 // tests and mounted Host verification; absent from this fixed legacy recording.
 // The workbench and deployment verification have their own route tests.
-const workbenchIds = new Set(['agents/workbench', 'agents/workbench-list', 'agents/restore-preview', 'agents/restore-local', 'agents/avatar-set', 'agents/cloud-chat-readiness', 'agents/cloud-chat-interaction', 'builds/definition',
+const workbenchIds = new Set(['agents/preset-models', 'agents/workbench', 'agents/workbench-list', 'agents/restore-preview', 'agents/restore-local', 'agents/avatar-set', 'agents/cloud-chat-readiness', 'agents/cloud-chat-interaction', 'builds/definition',
   'agents/rollback-preview', 'agents/rollback-version', 'deployments/runtimeLogs', 'deployments/preparePublication', 'deployments/publish', 'deployments/publications', 'deployments/verify', 'deployments/verifications',
   'traces/cloud-sessions', 'traces/cloud-turns', 'traces/cloud-turn-diagnosis', 'traces/conversation',
   'traces/cloud-agent-sessions', 'traces/cloud-agent-traces', 'traces/cloud-agent-trace',

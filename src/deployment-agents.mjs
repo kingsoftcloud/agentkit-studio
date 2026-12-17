@@ -15,7 +15,7 @@ import { DSH_MANIFEST_FORMAT } from './managed-runtime-manifest.mjs';
 import { MANAGED_CLOUD_MODEL, MANAGED_KSXC_MODEL, verifyCloudChatBootstrap } from './cloud-chat-contract.mjs';
 
 const available = new Set(['READY', 'AVAILABLE_UPDATING']);
-export const CLOUD_PROVIDER = 'agentkit-studio-cloud';
+export { CLOUD_PROVIDER } from './cloud-chat-contract.mjs';
 export const deploymentSessionId = id => `studio-${sha256(String(id)).slice(0, 40)}`;
 
 async function inspectManagedDeployment({ remote, record, endpoint, token, fetchImpl, signedClient, signal, onVerified }) {

@@ -2,10 +2,19 @@ import { createHash } from 'node:crypto';
 import { storedModelProfiles } from '../../global-config.mjs';
 import { DEFAULT_KSYUN_BASE_URL, harnessModelEndpoint, normalizeModelEndpoint } from '../../model-endpoint.mjs';
 import { modelProtocol, providerWireApi } from '../../model-profile-contract.mjs';
-import { dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER, KSYUN_DEFAULT_ROUTE, ROUTEMIND_PROVIDER } from '../../model-route.mjs';
+import { dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER, KSYUN_DEFAULT_ROUTE, providerCredentialRef, ROUTEMIND_PROVIDER } from '../../model-route.mjs';
 import { syncPortableModelProfiles } from '../../portable-model-bridge.mjs';
 
 const directoryOf = namespaces => namespaces.find(entry => entry.ns === 'llm-pi-ai');
+
+// A custom endpoint under the preset's route must use its own explicit credential.
+function effectiveProvider(directory, route, saved) {
+  const base = directory.base?.providers?.[route];
+  if (route === KSYUN_DEFAULT_ROUTE && base && saved?.baseURL && saved.baseURL !== base.baseURL) {
+    return saved.apiKeyEnv ? saved : undefined;
+  }
+  return { ...base, ...saved };
+}
 
 /** Only configured, portable endpoints can back a Studio Agent binding.
  * Read saved settings because a live adapter may point at a temporary local proxy. */
@@ -24,12 +33,13 @@ export function nativeModelProfiles(namespaces, legacy = []) {
   const profiles = [];
   for (const [route, saved] of Object.entries(directory.user.providers)) {
     if (!saved || [ROUTEMIND_PROVIDER, HARNESS_SERVICE_MODEL_PROVIDER].includes(route)) continue;
-    const provider = { ...directory.base?.providers?.[route], ...saved };
+    const provider = effectiveProvider(directory, route, saved);
+    if (!provider) continue;
     const protocol = modelProtocol(provider.api);
     if (!protocol || !URL.canParse(provider.baseURL) || !Array.isArray(provider.models)) continue;
     let baseUrl;
     try { baseUrl = normalizeModelEndpoint(provider.baseURL); } catch { continue; }
-    const credentialName = provider.apiKeyEnv || `${route.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`;
+    const credentialName = provider.apiKeyEnv || providerCredentialRef(route);
     for (const model of provider.models) {
       if (!model?.id) continue;
       const previous = legacy.find(item => item.modelName === model.id && savedRoute(item) === route);
@@ -76,7 +86,7 @@ export function useNativeModelConfiguration(configuration, { settings, credentia
   const providerReferences = documents => {
     const directory = directoryOf(documents);
     const refs = Object.fromEntries(Object.entries(directory?.user?.providers || {}).flatMap(([route, provider]) => {
-      const name = provider?.apiKeyEnv || directory.base?.providers?.[route]?.apiKeyEnv;
+      const name = effectiveProvider(directory, route, provider)?.apiKeyEnv;
       return provider && name ? [[route, name]] : [];
     }));
     const official = documents.find(entry => entry.ns === 'llm-deepseek-api-key')?.user?.apiKeyEnv;

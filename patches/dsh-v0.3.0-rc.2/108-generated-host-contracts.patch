@@ -2056,7 +2056,7 @@ index dedd420cd83e239c79716c974f245c907632cd97..b12e96dfaeee8e29adb5a0146e3f9634
  
  #### `agent-preset/selected` — emit
 diff --git a/docs/subsystems/llm-streaming.md b/docs/subsystems/llm-streaming.md
-index 5746c4d93b8dc68001a2b53a835d41dcd6c4e542..20bf784b685943bc41846e0cf649a687daef9aa7 100644
+index 5746c4d93b8dc68001a2b53a835d41dcd6c4e542..76e89aec4008f12fde7380ace8509e33a71fad09 100644
 --- a/docs/subsystems/llm-streaming.md
 +++ b/docs/subsystems/llm-streaming.md
 @@ -566,6 +566,8 @@ interface LlmModelInfo {
@@ -2068,8 +2068,35 @@ index 5746c4d93b8dc68001a2b53a835d41dcd6c4e542..20bf784b685943bc41846e0cf649a687
    /** Accepted request modalities; absent means unknown, while an explicit omission is negative capability. */
    inputModalities?: readonly ModelModality[]
    /**
+@@ -1323,6 +1325,26 @@ Source: [`packages/llm/llm/src/index.ts`](../../packages/llm/llm/src/index.ts)
+ 
+ ### `llm-pi-ai/*` events
+ 
++<a id="llm-pi-aidiscovery-endpoint--waterfall"></a>
++
++#### `llm-pi-ai/discovery-endpoint` — waterfall
++
++Resolve the saved endpoint behind a Host-owned inference proxy. Listeners may translate only proxy URLs they own. Never use a draft URL.
++
++```ts cordis-catalog
++/**
++ * Resolve the saved endpoint behind a Host-owned inference proxy.
++ * Listeners may translate only proxy URLs they own. Never use a draft URL.
++ * @mode waterfall
++ * @param baseURL - active inference URL from the resolved profile.
++ * @param next - continue resolving the endpoint.
++ * @returns the endpoint allowed to receive the stored discovery credentials.
++ */
++'llm-pi-ai/discovery-endpoint'(baseURL: string, next: () => string): string
++```
++
++Source: [`packages/llm/llm-pi-ai/src/index.ts`](../../packages/llm/llm-pi-ai/src/index.ts)
++
+ <a id="llm-pi-airequest-headers--waterfall"></a>
+ 
+ #### `llm-pi-ai/request-headers` — waterfall
 diff --git a/docs/subsystems/llm-streaming.zh.md b/docs/subsystems/llm-streaming.zh.md
-index 1a1ba1ae461b15fa6d8e4790c89925e9d58a5106..67720792e6e751cf2f1730eaaeafa33c246a5af5 100644
+index 1a1ba1ae461b15fa6d8e4790c89925e9d58a5106..3c95f3b120f4e92db7da7c07a86cb92670d73bf0 100644
 --- a/docs/subsystems/llm-streaming.zh.md
 +++ b/docs/subsystems/llm-streaming.zh.md
 @@ -566,6 +566,8 @@ interface LlmModelInfo {
@@ -2081,6 +2108,33 @@ index 1a1ba1ae461b15fa6d8e4790c89925e9d58a5106..67720792e6e751cf2f1730eaaeafa33c
    /** Accepted request modalities; absent means unknown, while an explicit omission is negative capability. */
    inputModalities?: readonly ModelModality[]
    /**
+@@ -1323,6 +1325,26 @@ Source: [`packages/llm/llm/src/index.ts`](../../packages/llm/llm/src/index.ts)
+ 
+ ### `llm-pi-ai/*` events
+ 
++<a id="llm-pi-aidiscovery-endpoint--waterfall"></a>
++
++#### `llm-pi-ai/discovery-endpoint` — waterfall
++
++Resolve the saved endpoint behind a Host-owned inference proxy. Listeners may translate only proxy URLs they own. Never use a draft URL.
++
++```ts cordis-catalog
++/**
++ * Resolve the saved endpoint behind a Host-owned inference proxy.
++ * Listeners may translate only proxy URLs they own. Never use a draft URL.
++ * @mode waterfall
++ * @param baseURL - active inference URL from the resolved profile.
++ * @param next - continue resolving the endpoint.
++ * @returns the endpoint allowed to receive the stored discovery credentials.
++ */
++'llm-pi-ai/discovery-endpoint'(baseURL: string, next: () => string): string
++```
++
++Source: [`packages/llm/llm-pi-ai/src/index.ts`](../../packages/llm/llm-pi-ai/src/index.ts)
++
+ <a id="llm-pi-airequest-headers--waterfall"></a>
+ 
+ #### `llm-pi-ai/request-headers` — waterfall
 diff --git a/docs/subsystems/session.md b/docs/subsystems/session.md
 index 9df2db83ca1cae58b9f0427b019dc3b63b8a9353..8eea78a0113a29a0f4c9764726d4978fcf15ecb2 100644
 --- a/docs/subsystems/session.md
@@ -2819,7 +2873,7 @@ index a3e799bd4e431a875b9bb40fc5a0071805cbe706..18242570c7743a523f7c471769c25633
    {
      key: 'sidebar.session.action',
 diff --git a/packages/extensions/cordis-host-runner/src/api-catalog.ts b/packages/extensions/cordis-host-runner/src/api-catalog.ts
-index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4fd552ca9 100644
+index 2228e9818ce948fb42fd4ad4966406887a731952..98da38061c49cde4bbe0781c8fc1bd8052bfa349 100644
 --- a/packages/extensions/cordis-host-runner/src/api-catalog.ts
 +++ b/packages/extensions/cordis-host-runner/src/api-catalog.ts
 @@ -199,6 +199,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
@@ -3013,7 +3067,22 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
      name: 'approval/request',
      mode: 'waterfall',
      signature: '\'approval/request\'( this: Scoped<Agent>, req: ApprovalRequestEvent, next: () => Promise<ApprovalOutcome>, ): Promise<ApprovalOutcome>',
-@@ -7277,8 +7371,8 @@ export const EVENT_API: readonly EventApiEntry[] = [
+@@ -7010,6 +7104,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
+     parameters: [{ name: 'message', description: 'the stored record with its per-chat sequence number.' }],
+   },
+   {
++    name: 'llm-pi-ai/discovery-endpoint',
++    mode: 'waterfall',
++    signature: '\'llm-pi-ai/discovery-endpoint\'(baseURL: string, next: () => string): string',
++    summary: 'Resolve the saved endpoint behind a Host-owned inference proxy.',
++    description: 'Resolve the saved endpoint behind a Host-owned inference proxy. Listeners may translate only proxy URLs they own. Never use a draft URL.',
++    parameters: [{ name: 'baseURL', description: 'active inference URL from the resolved profile.' }, { name: 'next', description: 'continue resolving the endpoint.' }],
++  },
++  {
+     name: 'llm-pi-ai/request-headers',
+     mode: 'waterfall',
+     signature: '\'llm-pi-ai/request-headers\'(request: PiAiRequestHeaderContext, headers: Headers, next: () => Headers): Headers',
+@@ -7277,8 +7379,8 @@ export const EVENT_API: readonly EventApiEntry[] = [
      name: 'tools/pre-execute',
      mode: 'waterfall',
      signature: '\'tools/pre-execute\'(this: Scoped<ToolsService>, exec: ToolExecution, next: () => Promise<PreToolDecision>): Promise<PreToolDecision>',
@@ -3024,7 +3093,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
      parameters: [{ name: 'exec', description: 'the pending call (name, parsed arguments, caller agent).' }],
    },
    {
-@@ -7674,6 +7768,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -7674,6 +7776,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
      declaration: 'export type ApiSessionAgentResult = {\n    readonly agent: Agent;\n} | {\n    readonly error: ApiSessionAgentError;\n};',
    },
    {
@@ -3039,7 +3108,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
      name: 'ApprovalOutcome',
      declaration: 'export type ApprovalOutcome = \'allowed-once\' | \'rejected\' | \'cancelled\' | \'unavailable\';',
    },
-@@ -7687,7 +7789,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -7687,7 +7797,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'ApprovalRequestEvent',
@@ -3048,7 +3117,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'ArchiveSessionOptions',
-@@ -9026,6 +9128,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -9026,6 +9136,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
      declaration: 'export interface ExecutionEnvironmentSnapshot {\n    readonly shellImpl?: ShellImplementation;\n    readonly shellVersion?: string;\n    readonly sandboxMode?: SandboxMode;\n    readonly sandboxRunner?: SandboxRunner;\n    readonly sandboxEnforcement?: SandboxEnforcement;\n}',
    },
    {
@@ -3059,7 +3128,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
      name: 'FeedbackCategory',
      declaration: 'export type FeedbackCategory = \'task-result\' | \'instruction-following\' | \'product-interaction\' | \'service-stability\' | \'resource-cost\' | \'security-privacy-permission\' | \'other\';',
    },
-@@ -10311,7 +10417,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -10311,7 +10425,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'LlmModelInfo',
@@ -3068,7 +3137,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'LlmModelReasoningInfo',
-@@ -10483,7 +10589,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -10483,7 +10597,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'MarketSource',
@@ -3077,7 +3146,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'MarketVersion',
-@@ -10695,7 +10801,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -10695,7 +10809,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'ModelCatalogModel',
@@ -3086,7 +3155,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'ModelCatalogSelection',
-@@ -10726,6 +10832,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -10726,6 +10840,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
      declaration: 'export interface ModelReasoningEffort {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n}',
    },
    {
@@ -3097,7 +3166,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
      name: 'ModEvents',
      declaration: 'export interface ModEvents {\n    \'session.start\': {\n        input: SessionStartInput;\n        result: SessionStartResult;\n    };\n    \'session.end\': {\n        input: SessionEndInput;\n        result: SessionEndResult;\n    };\n    \'prompt.submit\': {\n        input: PromptSubmitInput;\n        result: PromptSubmitResult;\n    };\n    \'turn.start\': {\n        input: TurnStartInput;\n        result: TurnStartResult;\n    };\n    \'turn.complete\': {\n        input: TurnCompleteInput;\n        result: TurnCompleteResult;\n    };\n    \'tool.call\': {\n        input: ToolCallInput;\n        result: ToolCallResult;\n    };\n    \'command.run\': {\n        input: CommandRunInput;\n        result: CommandRunResult;\n    };\n    \'ui.render\': {\n        input: UiRenderInput;\n        result: UiRenderResult;\n    };\n}',
    },
-@@ -10999,7 +11109,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -10999,7 +11117,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'PiAiModelProfile',
@@ -3106,7 +3175,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'PiAiPromptCacheKeyMode',
-@@ -11179,7 +11289,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -11179,7 +11297,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'PreToolDecision',
@@ -3115,7 +3184,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'Principal',
-@@ -11203,7 +11313,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -11203,7 +11321,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'ProfilePnpmInvocation',
@@ -3124,7 +3193,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'ProfileReconciliation',
-@@ -11606,6 +11716,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -11606,6 +11724,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
      declaration: 'export interface ResolvedSubagentStartRequest extends SubagentStartRequest {\n    readonly cwd: string;\n}',
    },
    {
@@ -3135,7 +3204,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
      name: 'RestartReason',
      declaration: 'export type RestartReason = \'no-hmr\' | \'package-moved\' | \'host-module\' | \'unmanaged-plugin\' | \'module-comparison\';',
    },
-@@ -11855,7 +11969,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -11855,7 +11977,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'Session',
@@ -3144,7 +3213,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'SessionAccess',
-@@ -11886,6 +12000,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -11886,6 +12008,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
      declaration: 'export type SessionAddress = {\n    readonly kind: \'session\';\n    readonly sessionId: SessionId;\n} | {\n    readonly kind: \'subagent\';\n    readonly parentSessionId: SessionId;\n    readonly childSessionId: SessionId;\n    readonly mode: \'one-shot\' | \'continuable\' | \'unknown\';\n};',
    },
    {
@@ -3159,7 +3228,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
      name: 'SessionAssistantStreamAttempt',
      declaration: 'export interface SessionAssistantStreamAttempt {\n    readonly attemptId: LlmAttemptId;\n    readonly startedAfterSeq: SessionSeqCursor;\n    readonly turn: number;\n    readonly step: number;\n    readonly nextIndex: number;\n    readonly stream: readonly JsonValue[];\n}',
    },
-@@ -12019,7 +12141,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -12019,7 +12149,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'SessionEventMap',
@@ -3168,7 +3237,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'SessionEventMetadataFilter',
-@@ -12347,7 +12469,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -12347,7 +12477,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'SessionPromptRequest',
@@ -3177,7 +3246,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'SessionPromptValue',
-@@ -12394,6 +12516,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -12394,6 +12524,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
      declaration: 'export interface SessionRenameValue {\n    readonly title: string;\n    readonly seq: number;\n}',
    },
    {
@@ -3188,7 +3257,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
      name: 'SessionRequestId',
      declaration: 'export type SessionRequestId = Branded<\'session-request-id\'>;',
    },
-@@ -12435,7 +12561,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -12435,7 +12569,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'SessionSelectModelRequest',
@@ -3197,7 +3266,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'SessionSelectModelValue',
-@@ -13475,7 +13601,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -13475,7 +13609,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'ToolBatchInput',
@@ -3206,7 +3275,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'ToolBatchResult',
-@@ -13486,6 +13612,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -13486,6 +13620,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
      declaration: 'export interface ToolCallBlock {\n    type: \'tool-call\';\n    id: ToolCallId;\n    name: string;\n    arguments: string;\n}',
    },
    {
@@ -3217,7 +3286,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
      name: 'ToolCallId',
      declaration: 'export type ToolCallId = Branded<\'ToolCallId\'>;',
    },
-@@ -13531,11 +13661,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -13531,11 +13669,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'ToolExecutionFailure',
@@ -3231,7 +3300,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'ToolExecutionResult',
-@@ -13543,7 +13673,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -13543,7 +13681,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'ToolExecutionSuccess',
@@ -3240,7 +3309,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'ToolExecutionToken',
-@@ -13599,7 +13729,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -13599,7 +13737,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'ToolRegistry',
@@ -3249,7 +3318,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'ToolRemovalBlock',
-@@ -13635,7 +13765,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -13635,7 +13773,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'ToolsService',
@@ -3258,7 +3327,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'ToolStep',
-@@ -13675,7 +13805,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -13675,7 +13813,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
    },
    {
      name: 'TurnBoundaryProjection',
@@ -3267,7 +3336,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
    },
    {
      name: 'TurnCompleteInput',
-@@ -13698,6 +13828,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -13698,6 +13836,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
      declaration: 'export interface TurnEndReasonMap {\n    completed: {\n        kind: \'completed\';\n    };\n    aborted: {\n        kind: \'aborted\';\n        reason: TurnEndCancelCause;\n    };\n    blocked: {\n        kind: \'blocked\';\n    };\n    error: {\n        kind: \'error\';\n        error: LlmFailure;\n    };\n    \'max-tokens\': {\n        kind: \'max-tokens\';\n    };\n    interrupted: {\n        kind: \'interrupted\';\n    };\n    forked: {\n        kind: \'forked\';\n    };\n}',
    },
    {
@@ -3282,7 +3351,7 @@ index 2228e9818ce948fb42fd4ad4966406887a731952..7a44d2c991adc8598d02bb5d603212a4
      name: 'TurnStartInput',
      declaration: 'export interface TurnStartInput {\n    text: string;\n    turnId: string;\n    agentId?: string;\n}',
    },
-@@ -14038,6 +14176,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
+@@ -14038,6 +14184,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
      declaration: 'export type WebRouteKind = \'exact\' | \'prefix\';',
    },
    {

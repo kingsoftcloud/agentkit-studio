@@ -230,6 +230,10 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                     details: { requestId: traceIdentifier(error?.requestId), failureStage: normalizeFailureStage(error?.failureStage) } } };
             }
         }
+        if (endpoint === 'agents/preset-models') {
+            const models = await getAdmission().modelChoices(payload?.presetId, payload?.cwd);
+            return { ok: true, value: { models } };
+        }
         if (endpoint === 'agents/ensure-preset') {
             let agentId = String(payload?.agentId || '').trim();
             if (!agentId)

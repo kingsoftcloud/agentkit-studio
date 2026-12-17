@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "exportFormat": 1,
   "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
-  "headCommit": "d8f497671ccd7b60fe3ec63cdf62597cf2dd45ae",
+  "headCommit": "ebd0de900d8b6c57200d093d93a558f112867930",
   "branchRef": "refs/heads/codex/studio-dsh-v0.3.0-rc.2",
-  "tree": "d218ffd92698ddc51eb50138382066a62a0e3a4f",
-  "sourceSha256": "b482bbab5ed94a876fc7df85c6cc3f4a3c71288d6ce1f6279defb438d161f7f7",
+  "tree": "3f369c5a9b05152bfe6a8dbd2a7fec8d33951f40",
+  "sourceSha256": "8a99091860143fc7c08b6bc11db7f6d1258099bce5c46d76cfd07f14794d10ba",
   "bundle": {
     "file": "../../host-source/dsh-v0.3.0-rc.2/maintenance.bundle",
-    "sha256": "9d233f6e0f3ad1a14a071857061f54246b4761e5ab0f7ebe9f9f96cd1c7456e8"
+    "sha256": "32454a0b8f2cddb99dfcfc5e9bc4b9ed6ee78e5697258586455846121ea8881e"
   },
   "commits": [
     {
@@ -254,73 +254,73 @@
     {
       "id": "094",
       "file": "094-studio-model-catalog-and-search.patch",
-      "commit": "bac1857f0957169290443b2ba408bdebf68d0d84",
-      "sha256": "45cd27a36c94234070b6bd336c2d7ed267e9d2ca1f6b5211ce76766981e97568"
+      "commit": "adc23266bd4224ef7402be05e8fe43dffa433888",
+      "sha256": "ca42a39a0d16e9a36611a41cbc390b270833d294477944946c0bcaca4f6ad270"
     },
     {
       "id": "096",
       "file": "096-studio-anonymous-web-search.patch",
-      "commit": "fc163292c3d673ede9d44bd452f8638fec20f54b",
+      "commit": "70c63875cd2fa6869eb5d46ff61406105aa7656d",
       "sha256": "ece0d729e8c0ac6a8d1cbf4b579c2823e76fe5b5e4b032ead2bf2224e0bdf082"
     },
     {
       "id": "100",
       "file": "100-scoped-tools-approval-preflight.patch",
-      "commit": "56d68d41eb85d59cffa7a81c67990c065588177a",
+      "commit": "dfd35106e75d84791501209a1fe2bde01942ecd8",
       "sha256": "2bf4d62323a8ce4764401fa59aacebcf57d96ec439984f04249425b388ffc35f"
     },
     {
       "id": "101",
       "file": "101-unowned-admission-queue-wake.patch",
-      "commit": "0f025a0b20d899ee9dba6cb7f2c3edd2a2657bd6",
+      "commit": "408b02561f5958e2f2a8c2f4b3221a75b7c275f5",
       "sha256": "29018d5fbc4eca31c8b2a6fcf52ab05cba72aa93b538f2f0d4a5b8c412a6a808"
     },
     {
       "id": "103",
       "file": "103-studio-desktop-packaged-update-default.patch",
-      "commit": "a45783397d94b2ac7cee3b96d3fe9be9d47fb306",
+      "commit": "86f115eaa13f24c1b31e497fab26dc43cb4e4efb",
       "sha256": "b76bdf2ebbaf79cecd1c09826036a1e06d26d97351ae1e827237a99feb453bef"
     },
     {
       "id": "104",
       "file": "104-restore-cold-session-preset.patch",
-      "commit": "ea2417034f4634b8523761f0f4d8da00d214ff41",
+      "commit": "0dc8fc19533ca53cc0b8d342f6205b34b457278c",
       "sha256": "cc839c3a93795f288394a01e795d9984271789fbf0d2fc1aa6d2280d908b8ac3"
     },
     {
       "id": "105",
       "file": "105-approval-composer-stop.patch",
-      "commit": "dcd556840c335ee3577ec4473f9a94321378c56e",
+      "commit": "8f84c7d9f71c61a4174f6170989bcd104d71b9b1",
       "sha256": "c176f359e1b62056acfc77ff7c98094dfc82cdbc36a2226523ea81f3cf140630"
     },
     {
       "id": "106",
       "file": "106-share-host-scope-in-profiles.patch",
-      "commit": "1ee0d4e41c50151a5c2c322ba6d75f78d03c04ff",
+      "commit": "56f7cfc55c7b6338e8e81f782b36763ecc60ca4c",
       "sha256": "9886b9df0df1bba6aac98e534321573c82dfd4fc956b6a2864164e1111205e12"
     },
     {
       "id": "107",
       "file": "107-studio-model-preset-discovery.patch",
-      "commit": "cffaf8f252032338f061e1920876a1897461e6b8",
-      "sha256": "25bb02624b3ba8fb3203d89df5a3834cc0e60aa7b3e16d4b14643a770ae2f237"
+      "commit": "d7cd99c6ef0efc8be7de5000bee983204c229555",
+      "sha256": "bce7b65ee2edc9a8702e2b03790e2bc32ad612ca265fb4075c4d00d2f18dca4f"
     },
     {
       "id": "108",
       "file": "108-generated-host-contracts.patch",
-      "commit": "903c6436d5832350b806d257f6b41f045e5418c5",
-      "sha256": "6665f38e780b534c6bf3cb7826a08478795ca29aeac277d30645495a115570c8"
+      "commit": "a47e2a10a1f2dee8b1414a3d1bf5f21470386fcc",
+      "sha256": "9b8586538f49289bbe3a7dbe9b26f06fddcac6f752f44c75bf5f39082a488099"
     },
     {
       "id": "110",
       "file": "110-desktop-update-provider-range-policy.patch",
-      "commit": "2368c1af863d66a2a14ea064455f605eb6818156",
+      "commit": "271b3a28f6bd2ee0a5236887fc1a596455cca84b",
       "sha256": "f612ff0171ed29b2e67013efcf15a1bc612321753ee6498d70ea008552992a74"
     },
     {
       "id": "111",
       "file": "111-composer-modal-focus.patch",
-      "commit": "d8f497671ccd7b60fe3ec63cdf62597cf2dd45ae",
+      "commit": "ebd0de900d8b6c57200d093d93a558f112867930",
       "sha256": "55303f2e1fc215cf9be1b7f230a7127adc8c05ae4282b5122898c5119c3a84f9"
     }
   ]

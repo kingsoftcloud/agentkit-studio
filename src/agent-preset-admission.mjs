@@ -18,7 +18,9 @@ import { dshComponentBindings } from './providers/dsh-component-bindings.mjs';
 import { knowledgeBindings } from './knowledge-tools.mjs';
 import { legacyMemoryBindings } from './legacy-memory-tools.mjs';
 import { isRoutableRuntimeType, isNativeTurnRuntimeType } from './runtime-contract.mjs';
-import { dshModelRoute, isNativeModelProfileId } from './model-route.mjs';
+import { cloudAgentModels, CLOUD_PROVIDER } from './cloud-chat-contract.mjs';
+import { CODEX_PROVIDER } from './providers/codex-models.mjs';
+import { dshModelRoute, isNativeModelProfileId, legacyKingsoftDefault } from './model-route.mjs';
 
 export { dshModelRoute } from './model-route.mjs';
 
@@ -54,10 +56,9 @@ function bindingValueCount(value) {
 function modelProfileIds(agent = {}) {
   const bindings = agent?.spec?.bindings && typeof agent.spec.bindings === 'object'
     ? agent.spec.bindings : {};
-  const values = Array.isArray(bindings.modelProfileIds)
-    ? bindings.modelProfileIds
-    : bindings.modelProfileId ? [bindings.modelProfileId] : [];
-  return [...new Set([bindings.modelProfileId, ...values.map(value => typeof value === 'string' ? value : value?.resourceId)].filter(Boolean).map(String))];
+  const values = Array.isArray(bindings.modelProfileIds) ? bindings.modelProfileIds : [];
+  return [...new Set([bindings.modelProfileId, ...values].map(value =>
+    typeof value === 'string' ? value : value?.resourceId || value?.id).filter(Boolean).map(String))];
 }
 
 /**
@@ -72,10 +73,15 @@ export function dshModelSelection(agent = {}, settings = {}, { resolvedProfile }
   const profiles = Array.isArray(settings?.values?.modelProfiles) ? settings.values.modelProfiles : [];
   const bound = String(ids[0]).trim();
   const nativeId = isNativeModelProfileId(bound);
-  const index = profiles.findIndex(profile => profile?.enabled !== false && (
-    String(profile?.id || '').trim() === bound ||
-    (!nativeId && (String(profile?.modelName || '').trim() === bound || (resolvedProfile?.id && profile.id === resolvedProfile.id)))
-  ));
+  let index = profiles.findIndex(profile => String(profile?.id || '').trim() === bound);
+  if (index < 0 && !nativeId) {
+    index = profiles.findIndex(profile => profile?.enabled !== false && (
+      String(profile?.modelName || '').trim() === bound || (resolvedProfile?.id && profile.id === resolvedProfile.id)));
+  }
+  if (index < 0 && bound === 'default') {
+    const legacy = legacyKingsoftDefault(profiles);
+    if (legacy) index = profiles.indexOf(legacy);
+  }
   const profile = index >= 0 ? profiles[index] : undefined;
   if (!profile?.modelName || profile.enabled === false) return undefined;
   return { provider: dshModelRoute(profile, index), model: String(resolvedProfile?.modelName || profile.modelName).trim() };
@@ -241,6 +247,23 @@ export class DshPresetAdmission {
   nativeAgentId(presetId) {
     const entry = this.registrations.get(presetId);
     return entry?.local && entry.mode === 'dsh-native' ? entry.agentId : undefined;
+  }
+
+  // Pin the binding IDs at registration, but resolve settings and workspace
+  // routes when opening a Session. Never re-admit the latest Agent revision.
+  async modelChoices(presetId, cwd) {
+    const entry = this.registrations.get(presetId);
+    if (!entry) return [];
+    const { local, runtime, models } = entry;
+    if (!local) return models.map(model => ({ provider: CLOUD_PROVIDER, model }));
+    if (runtime === 'native-engine') {
+      const selection = this.resolveHarnessWorkspace?.(cwd)?.modelSelection;
+      if (selection) return [{ provider: selection.provider, model: selection.model }];
+    }
+    if (runtime === 'ksxc') return models.map(model => ({ provider: 'ksxc', model }));
+    const settings = await this.getActiveModel?.();
+    return models.map(model => dshModelSelection({ spec: { bindings: { modelProfileId: model } } }, settings)
+      ?? (runtime === 'codex' ? { provider: CODEX_PROVIDER, model } : undefined)).filter(Boolean);
   }
 
   async releaseAgent(agentId, { local, revision }) {
@@ -571,7 +594,8 @@ export class DshPresetAdmission {
       return;
     }
     const { presetId, agentId, revision, local } = eligibility;
-    this.registrations.set(presetId, { presetId, agentId, revision, local, mode: eligibility.mode, unregister, resourcesUnavailable });
+    this.registrations.set(presetId, { presetId, agentId, revision, local, mode: eligibility.mode, unregister, resourcesUnavailable,
+      runtime: eligibility.runtime, models: local ? modelProfileIds(agent) : cloudAgentModels(agent) });
     if (resourcesUnavailable) this.armResourceReprobe(agent, eligibility, buildId);
     else this.clearResourceReprobe(eligibility.presetId);
   }

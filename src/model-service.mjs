@@ -5,7 +5,7 @@ import { syncGlobalModelCredential } from './model-credential-sync.mjs';
 import { STUDIO_REASONING_LEVELS, studioReasoning } from './model-reasoning.mjs';
 import { catalogReasoningMetadata } from './model-catalog-reasoning.mjs';
 import { modelCard } from './model-cards.mjs';
-import { DEFAULT_KSYUN_MODEL, dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER, isNativeModelProfileId, KSYUN_DEFAULT_ROUTE } from './model-route.mjs';
+import { dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER, isNativeModelProfileId, legacyKingsoftDefault } from './model-route.mjs';
 import { autoScoresFromBenchmarkCatalog, autoScoresFromModelDirectory, scoresFromBenchmarkCatalog } from './routemind-preview.mjs';
 import { createHash } from 'node:crypto';
 import { modelCatalogLimits, admitModelCapabilities } from './model-capabilities.mjs';
@@ -77,11 +77,7 @@ export function createModelService({ configuration, storedConfiguration = config
     const nativeId = isNativeModelProfileId(effectiveId);
     let selected = profiles.find(item => item.id === effectiveId && item.enabled !== false)
       || (!nativeId && profiles.find(item => item.modelName === effectiveId && item.enabled !== false));
-    if (!selected && effectiveId === 'default' && !profiles.some(item => item.id === 'default')) {
-      // Native setup stores a generated id. Keep its saved selection when the bundled preset changes.
-      const kingsoft = profiles.filter(item => item.enabled !== false && item.dshProvider === KSYUN_DEFAULT_ROUTE);
-      selected = kingsoft.find(item => item.default) || kingsoft.find(item => item.modelName === DEFAULT_KSYUN_MODEL);
-    }
+    if (!selected && effectiveId === 'default') selected = legacyKingsoftDefault(profiles);
     if (!selected) {
       if (nativeId) throw Object.assign(new Error('当前 Studio 找不到绑定的模型连接。请使用原配置打开会话，或在智能体设置中重新绑定可用模型后新建会话。'), { code: 'MODEL_NOT_FOUND', status: 404 });
       const missing = () => Object.assign(new Error('模型配置不存在、已停用或不在网关目录中'), { code: 'MODEL_NOT_FOUND', status: 404 });
