@@ -1,16 +1,47 @@
-import { mobileConfirmationPattern } from '../../studio-relay/pairing-contract.mjs';
+import { desktopHostPattern, mobileConfirmationPattern } from '../../studio-relay/pairing-contract.mjs';
 import { createMobilePairingControls } from '../components/mobile-pairing.mjs';
 
 const statusMessage = {
   STUDIO_MOBILE_CONFIG_INVALID: '手机远控配置无效。',
-  STUDIO_MOBILE_HOST_ORIGIN_REQUIRED: '请先为 Studio 配置已登记的 HTTPS 地址。',
-  STUDIO_MOBILE_RELAY_UNAVAILABLE: '暂时无法连接远控服务。',
+  STUDIO_MOBILE_HOST_ORIGIN_REQUIRED: '本机 Studio 的远控地址不可用。',
+  STUDIO_MOBILE_RELAY_UNAVAILABLE: '暂时无法连接远控服务，请检查网络和中继服务是否已开放。',
 };
 
-export function installMobileRemoteSettings(ctx, { React, hostRemote, window }) {
+// DSH advertises its browser picker to every client when a remote authority
+// exists. Only the local Electron renderer owns the OS dialog bridge.
+function keepDesktopDirectoryPicker(ctx, React, window) {
+  const picker = window.__DSH_DIRECTORY_PICKER__;
+  const origin = window.__AGENTKIT_STUDIO__?.mobileRemoteHostOrigin;
+  if (!picker?.pick || !origin || !desktopHostPattern.test(new URL(origin).hostname.split('.')[0])) return;
+
+  function DesktopDirectoryPicker(props) {
+    const current = React.useRef(props);
+    current.current = props;
+    React.useEffect(() => {
+      if (!props.open) return undefined;
+      let active = true;
+      void picker.pick().then(path => {
+        if (!active) return;
+        if (path === null) current.current.onCancel();
+        else current.current.onPicked(path);
+      }, error => {
+        if (active) current.current.onError(error.message || '无法打开目录选择器。');
+      });
+      return () => { active = false; };
+    }, [props.open]);
+    return null;
+  }
+
+  for (const name of ['sidebar.workspaces.directoryFlow', 'conversation.hero.workspace.directoryFlow', 'workspace.picker.directoryFlow']) {
+    ctx.slots.inject(name, () => ctx.slots.register({ name, priority: -20 }, DesktopDirectoryPicker));
+  }
+}
+
+export function installMobileRemoteSettings(ctx, { React, Switch, hostRemote, window }) {
   const { createElement: h, useEffect, useRef, useState } = React;
   const { PairingCode, MobilePairingRecords } = createMobilePairingControls(React);
   const desktop = Boolean(window.dshDesktop);
+  if (desktop) keepDesktopDirectoryPicker(ctx, React, window);
 
   function MobileRemoteSettings() {
     const [status, setStatus] = useState(null);
@@ -32,7 +63,7 @@ export function installMobileRemoteSettings(ctx, { React, hostRemote, window }) 
             const next = await hostRemote.mobileRemoteStatus(controller.signal);
             if (!controller.signal.aborted && current === revision.current) {
               setStatus(next);
-              // The Host reads the device registration only at startup.
+              if (!next?.enabled) setPairing(null);
               if (next?.configured === false) return;
             }
           } catch {
@@ -50,11 +81,32 @@ export function installMobileRemoteSettings(ctx, { React, hostRemote, window }) 
     }, []);
     useEffect(() => {
       if (!pairing) return undefined;
+      const controller = new AbortController();
+      let poll;
+      async function checkPairing() {
+        const current = revision.current;
+        try {
+          const result = await hostRemote.manageMobileRemote('list', undefined, controller.signal);
+          if (!controller.signal.aborted && !pending.current && current === revision.current
+            && result.pending?.id !== pairing.pairingId) {
+            setRecords(result);
+            setPairing(null);
+            setMessage(result.devices.length ? '请核对已配对设备，发现陌生设备请立即撤销授权。' : '配对未完成，请重新生成二维码。');
+            return;
+          }
+        } catch { /* The original expiration deadline still applies while offline. */ }
+        if (!controller.signal.aborted) poll = window.setTimeout(checkPairing, 2500);
+      }
+      if (pairing.pairingId) poll = window.setTimeout(checkPairing, 2500);
       const timer = window.setTimeout(() => {
         setPairing(null);
         setMessage('二维码已到期，请重新生成。');
       }, pairing.expiresIn * 1000);
-      return () => window.clearTimeout(timer);
+      return () => {
+        controller.abort();
+        window.clearTimeout(poll);
+        window.clearTimeout(timer);
+      };
     }, [pairing]);
 
     async function run(action, onSuccess) {
@@ -115,18 +167,20 @@ export function installMobileRemoteSettings(ctx, { React, hostRemote, window }) 
       || (status?.enabled && !status.connected ? '正在连接远控服务…' : '');
     const controls = !status?.configured ? h('p', { role: 'status' },
       !status ? '正在检查本机的远控设置…' : status.unavailable ? '暂时无法读取远控设置，正在重试…'
-        : '这台电脑尚未登记手机远控。请先配置本机的中继服务和设备证书，然后重启 Studio。')
+        : '当前启动环境不支持手机远控，请检查本机的远控设置。')
       : h(React.Fragment, null,
-      h('label', null,
-        h('input', { type: 'checkbox', checked: status.enabled, disabled: busy || status.error === 'STUDIO_MOBILE_CONFIG_INVALID',
-          onChange: event => {
-            const enabled = event.currentTarget.checked;
-            void run(signal => hostRemote.setMobileRemoteEnabled(enabled, signal), setStatus);
-          } }),
-        '开启手机远控'),
+      h('div', { className: 'studio-mobile-toggle' },
+        h('div', null, h('span', null, '开启手机远控'),
+          h('p', null, '配对后，手机可通过互联网使用本机 Studio。请保持电脑在线。')),
+        h(Switch, { label: '开启手机远控', checked: status.enabled,
+          disabled: busy || status.error === 'STUDIO_MOBILE_CONFIG_INVALID',
+          onChange: enabled => void run(signal => hostRemote.setMobileRemoteEnabled(enabled, signal), next => {
+            setStatus(next);
+            if (!next.enabled) setPairing(null);
+          }) })),
       status.enabled ? h('div', null,
-        h('button', { className: 'af-btn', 'data-variant': 'outline', type: 'button', disabled: busy || !status.connected,
-          onClick: pair }, '生成手机配对二维码'),
+        h('button', { className: 'af-btn', 'data-variant': 'primary', type: 'button', disabled: busy || !status.connected,
+          onClick: pair }, pairing ? '重新生成二维码' : '生成手机配对二维码'),
         pairing && status.connected ? h(PairingCode, { pairing, busy, onCancel: record => manage('cancel', record) }) : null) : null,
       status.error !== 'STUDIO_MOBILE_CONFIG_INVALID' ? h(MobilePairingRecords, { records, busy, openPairingId: status.connected ? pairing?.pairingId : null,
         onList: () => manage('list'), onRevoke: record => manage('revoke', record), onCancel: record => manage('cancel', record) }) : null,

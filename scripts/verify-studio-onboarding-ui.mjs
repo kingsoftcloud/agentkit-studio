@@ -45,11 +45,13 @@ export async function verifyDesktopGeneralSettings(page, version) {
 export async function verifyDesktopRemoteSettings(page, screenshotPath) {
   await page.getByRole('button', { name: '远程连接', exact: true }).click();
   const panel = page.getByRole('region', { name: '手机远控', exact: true });
-  await expect(panel).toContainText('尚未登记', { timeout: 15000 });
-  await expect(panel.getByRole('checkbox')).toHaveCount(0);
+  const toggle = panel.getByRole('switch', { name: '开启手机远控' });
+  await expect(toggle).toBeVisible({ timeout: 15000 });
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await expect(panel.getByRole('button', { name: '生成手机配对二维码' })).toHaveCount(0);
   await panel.screenshot({ path: screenshotPath });
-  return { desktopRemoteSettingsVisible: true, unregisteredPairingDisabled: true };
+  return { desktopRemoteSettingsVisible: true, mobilePairingOptIn: true };
 }
 
 /**

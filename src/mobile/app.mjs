@@ -130,7 +130,7 @@ function PairDevice({ code, onBack, onPaired }) {
     h('div', { className: 'remote-symbol', 'data-icon': 'lock' }, h(Icon, { name: state.expired ? 'qr' : 'shield', size: 30 })),
     h('h1', { id: 'remote-pair-title' }, state.expired ? '需要重新扫码' : '确认配对'),
     h('p', { className: 'remote-subtitle' }, state.expired ? state.message || '请在电脑上重新生成二维码。'
-      : '请输入电脑配对卡上的 6 位确认码。'),
+      : '请确认二维码来自自己的电脑，再输入配对卡上的 6 位确认码。'),
     state.expired ? null : h('form', { className: 'remote-pair-form', onSubmit: submit },
       h('label', { htmlFor: 'remote-confirmation' }, '电脑确认码'),
       h('div', { className: 'remote-pin' },

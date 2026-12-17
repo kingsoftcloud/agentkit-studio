@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket, WebSocketServer } from 'ws';
 import { connectStudioRelay } from '../src/studio-relay/connector.mjs';
 import { startStudioRelay } from '../src/studio-relay/server.mjs';
-import { controlPath, dataPrefix, healthPath, hostHeader } from '../src/studio-relay/transport.mjs';
+import { controlPath, dataPrefix, desktopHostId, healthPath, hostHeader } from '../src/studio-relay/transport.mjs';
 
 async function waitForConnector(url, connected) {
   const deadline = Date.now() + 2000;
@@ -79,6 +79,35 @@ function postFixture(ingress, body) {
     upstream.end(body);
   });
 }
+
+test('desktop routes require opt-in, possession of the matching secret and an active connector', { timeout: 8000 }, async t => {
+  const token = randomBytes(32).toString('base64url');
+  const hostId = desktopHostId(token);
+  const gatewayToken = randomBytes(32).toString('base64url');
+  const registered = randomBytes(32).toString('base64url');
+  const common = { gatewayToken, host: '127.0.0.1', controlPort: 0, edgePort: 0 };
+  const classic = await startStudioRelay({ ...common, hosts: { registered } });
+  t.after(() => classic.close());
+  assert.equal(await rejectedUpgrade('ws://127.0.0.1:' + classic.controlPort + controlPath, 'Bearer ' + token, hostId), 401);
+  await assert.rejects(startStudioRelay({ ...common, hosts: { [hostId]: registered }, allowDesktopPairing: true }));
+  const relay = await startStudioRelay({ ...common, hosts: { registered }, allowDesktopPairing: true });
+  t.after(() => relay.close());
+  const control = 'ws://127.0.0.1:' + relay.controlPort + controlPath;
+  for (const [secret, id] of [[token, 'registered'], [token, desktopHostId('other')],
+    [registered, desktopHostId(registered)], [gatewayToken, desktopHostId(gatewayToken)]]) {
+    assert.equal(await rejectedUpgrade(control, 'Bearer ' + secret, id), 401);
+  }
+  const client = new WebSocket(control, { headers: { authorization: 'Bearer ' + token, [hostHeader]: hostId } });
+  t.after(() => client.terminate());
+  await once(client, 'open');
+  assert.equal(await rejectedUpgrade(control, 'Bearer ' + token, hostId), 409);
+  assert.equal((await openGatewayTunnel(relay, hostId + ':443', token)).status, 401);
+  const closed = once(client, 'close');
+  client.close();
+  await closed;
+  await waitForConnector('http://127.0.0.1:' + relay.controlPort, false);
+  assert.equal((await openGatewayTunnel(relay, hostId + ':443', gatewayToken)).status, 404);
+});
 
 test('Studio Relay authenticates one connector and forwards HTTP and a native WebSocket to fixed loopback', async t => {
   const token = randomBytes(32).toString('base64url');

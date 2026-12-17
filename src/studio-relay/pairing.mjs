@@ -10,16 +10,17 @@ function studioPairingEndpoint(url, hostId, operation) {
   return new URL(`/agentengine/mobile/v1/studios/${hostId}/${operation}`, portal);
 }
 
-function requestStudioPairingEndpoint({ endpoint, token, body, signal, send }) {
+function requestStudioPairingEndpoint({ endpoint, token, certificate, body, signal, send }) {
   const deadline = AbortSignal.timeout(15000);
   return send(endpoint, {
     method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-    headers: { authorization: `Bearer ${credential(token)}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${credential(token)}`, 'content-type': 'application/json',
+      ...(certificate ? { 'x-studio-certificate': certificate } : {}) },
     body: JSON.stringify(body),
   });
 }
 
-export async function requestMobileStudioPairing({ url, hostId, token, invitation, signal, fetch: send = globalThis.fetch }) {
+export async function requestMobileStudioPairing({ url, hostId, token, certificate, invitation, signal, fetch: send = globalThis.fetch }) {
   const endpoint = studioPairingEndpoint(url, hostId, 'pair');
   const native = new URL(invitation);
   const code = native.hash.slice(1);
@@ -27,18 +28,18 @@ export async function requestMobileStudioPairing({ url, hostId, token, invitatio
     || native.username || native.password || !mobilePairingCodePattern.test(code)) {
     throw new Error('A native Studio QR invitation is required');
   }
-  const reply = await requestStudioPairingEndpoint({ endpoint, token, body: { code }, signal, send });
+  const reply = await requestStudioPairingEndpoint({ endpoint, token, certificate, body: { code }, signal, send });
   if (!reply.ok) throw new Error('Studio mobile pairing request failed', { cause: reply.status });
   return readMobilePairingReply(await reply.json(), endpoint.origin);
 }
 
-export async function requestMobileStudioManagement({ url, hostId, token, action, id, signal, fetch: send = globalThis.fetch }) {
+export async function requestMobileStudioManagement({ url, hostId, token, certificate, action, id, signal, fetch: send = globalThis.fetch }) {
   if (action !== 'list' && (!['revoke', 'cancel'].includes(action) || typeof id !== 'string' || !mobileRecordIdPattern.test(id))) {
     throw new Error('Invalid mobile pairing management request');
   }
   const endpoint = studioPairingEndpoint(url, hostId, 'devices');
   const body = action === 'list' ? { action } : { action, id };
-  const reply = await requestStudioPairingEndpoint({ endpoint, token, body, signal, send });
+  const reply = await requestStudioPairingEndpoint({ endpoint, token, certificate, body, signal, send });
   if (action === 'list' && reply.ok) return readMobilePairingRecords(await reply.json());
   if (action !== 'list' && reply.status === 204) return { ok: true };
   throw new Error('Studio mobile pairing management failed', { cause: reply.status });

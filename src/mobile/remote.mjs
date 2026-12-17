@@ -1,7 +1,7 @@
 import { RemoteStreamMuxClient } from '@deepseek-ai/dsh-api-gateway/src/client/stream-client.ts';
 import { cloudSessionListItem, cloudSessionPromptPreview, createCloudSessionRoutes } from '../cloud-session-operations.mjs';
 import { EXECUTION_MODES } from '../execution-policy.mjs';
-import { mobileConfirmationPattern, mobilePairingCodePattern } from '../studio-relay/pairing-contract.mjs';
+import { desktopHostOrigin, desktopHostPattern, mobileConfirmationPattern, mobilePairingCodePattern } from '../studio-relay/pairing-contract.mjs';
 
 const api = '/agentengine/mobile/v1';
 const identifier = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
@@ -120,6 +120,7 @@ export function createMobileRemote({ origin = location.origin, doFetch = globalT
         if (target.kind !== 'studio' || !studioId.test(target.id) || typeof target.origin !== 'string') return false;
         const entry = parseUrl(target.origin);
         if (!entry || entry.protocol !== 'https:' || entry.origin !== target.origin || entry.origin === origin) return false;
+        if (desktopHostPattern.test(target.id) && entry.origin !== desktopHostOrigin(target.id, origin)) return false;
         studios.set(target.id, entry.origin);
         return true;
       });

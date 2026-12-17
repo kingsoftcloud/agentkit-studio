@@ -6,6 +6,10 @@ imagePullSecret: kce-registry-secret
 domain: agent.kspmas.ksyun.com
 portalHost: agentkit-remote.agent.kspmas.ksyun.com
 studioHosts: []
+desktopPairing:
+  enabled: false
+  # Certificate for *.studio.<domain>, distinct from the Agent wildcard.
+  tlsSecret: ""
 gateway:
   service: agentengine-gateway-router
   port: 8082

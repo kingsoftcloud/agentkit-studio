@@ -60,7 +60,9 @@ export function mountStudio(ctx, app) {
     window.dispatchEvent(new CustomEvent('agentkit-studio:credential-recheck'));
     return release;
   }, 'agentkit-studio:remote-connection');
-  if (!pairedMobileView && typeof hostRemote.mobileRemoteStatus === 'function') installMobileRemoteSettings(ctx, { React, hostRemote, window });
+  if (!pairedMobileView && typeof hostRemote.mobileRemoteStatus === 'function') {
+    installMobileRemoteSettings(ctx, { React, Switch: ui.Switch, hostRemote, window });
+  }
   ctx.on('connection/reset', () => { window.dispatchEvent(new CustomEvent('agentkit-studio:credential-recheck')); window.dispatchEvent(new CustomEvent('agentkit-studio:connection-reset')); });
   // DSH owns the single global plugin center: its own 已安装 / 发现 tabs are the
   // market, so Studio contributes no market row of its own. Codex stays an

@@ -87,6 +87,17 @@
 - id: ui-model-selection
   # The native settings editor and composer share the DSH model directory.
   disabled: false
+# Only Connection and QR login receive the additional authority. The shell,
+# web runtime, printed entry URL and Electron keep their local listener.
+- id: connection
+  isolate: { webStartup: studio-mobile }
+- id: remote-connection
+  isolate: { webApp: studio-mobile }
 - insert:
+    - id: agentkit-mobile-origin
+      name: '@kingsoftcloud/agentkit-studio/mobile-origin'
+    - id: agentkit-mobile-connection
+      name: '@kingsoftcloud/agentkit-studio/mobile-connection'
+      isolate: { webStartup: studio-mobile, webApp: studio-mobile }
     - id: agentkit-studio
       name: '@kingsoftcloud/agentkit-studio'

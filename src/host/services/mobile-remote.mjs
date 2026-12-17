@@ -25,16 +25,20 @@ function rootOrigin(value, localRelay = false) {
   return url.origin;
 }
 
-export async function createStudioMobileRemote({ provisionFile, storeDir, webServer,
+export async function createStudioMobileRemote({ provisionFile, storeDir, webServer, desktop,
   connect = connectStudioRelayTls, issue = requestMobileStudioPairing, manage = requestMobileStudioManagement }) {
   const invalidConfig = () => ({ status: () => ({
     ...mobileRemoteUnavailable, configured: true, error: 'STUDIO_MOBILE_CONFIG_INVALID',
   }) });
   let source;
   try { source = await readPrivateRelayFile(provisionFile); }
-  catch (failure) { return failure?.code === 'ENOENT' ? null : invalidConfig(); }
+  catch (failure) {
+    if (failure?.code !== 'ENOENT') return invalidConfig();
+    if (!desktop) return null;
+  }
   let config;
-  try {
+  if (source === undefined) config = desktop;
+  else try {
     const value = JSON.parse(source);
     if (!hostIdPattern.test(value.hostId ?? '')
       || !['tokenFile', 'tlsKeyFile', 'tlsCertFile'].every(field => typeof value[field] === 'string' && value[field].length > 0)) {
@@ -51,6 +55,8 @@ export async function createStudioMobileRemote({ provisionFile, storeDir, webSer
     return invalidConfig();
   }
   const registration = { hostId: config.hostId, hostOrigin: config.hostOrigin, portalOrigin: config.portalOrigin };
+  const automatic = config === desktop;
+  const identity = () => automatic ? desktop.current() : config;
   const stateFile = join(storeDir, 'mobile-remote.state.json');
   const saved = await readPrivateRelayFile(stateFile).then(JSON.parse, () => null).catch(() => null);
   let enabled = saved?.enabled === true && Object.keys(registration).every(key => saved[key] === registration[key]);
@@ -86,12 +92,17 @@ export async function createStudioMobileRemote({ provisionFile, storeDir, webSer
     lifetime.signal.throwIfAborted();
     if (advertisedRoot !== config.hostOrigin + '/' || webServer.host !== '127.0.0.1' || webServer.protocol !== 'http:'
       || !Number.isInteger(webServer.port) || webServer.port < 1) {
-      throw studioError('STUDIO_MOBILE_HOST_ORIGIN_REQUIRED', '请先为 Studio 配置已登记的 HTTPS 地址。');
+      throw studioError('STUDIO_MOBILE_HOST_ORIGIN_REQUIRED', '本机 Studio 的远控地址不可用。');
     }
+    const { key, cert, token } = automatic ? await desktop.activate() : config;
+    lifetime.signal.throwIfAborted();
     connector = await connect({
-      key: config.key, cert: config.cert, localPort: webServer.port, hostId: config.hostId,
-      url: config.relayOrigin, token: config.token,
-      onStatus: value => { connected = value === 'connected'; },
+      key, cert, localPort: webServer.port, hostId: config.hostId,
+      url: config.relayOrigin, token,
+      onStatus: value => {
+        connected = value === 'connected';
+        error = connected ? undefined : 'STUDIO_MOBILE_RELAY_UNAVAILABLE';
+      },
     });
     error = undefined;
   }
@@ -105,6 +116,7 @@ export async function createStudioMobileRemote({ provisionFile, storeDir, webSer
 
   return {
     hostOrigin: config.hostOrigin,
+    pairingRoot: automatic ? config.hostOrigin + '/' : undefined,
     status,
     restore(advertisedRoot) {
       if (enabled) return serialize(async () => {
@@ -149,7 +161,8 @@ export async function createStudioMobileRemote({ provisionFile, storeDir, webSer
           throw studioError('STUDIO_MOBILE_NATIVE_INVITATION_FAILED', '无法生成原生远控邀请，请检查 Studio 的远程连接设置。');
         }
         const { url, expiresIn, confirmationCode, pairingId } = await issue({
-          url: config.portalOrigin, hostId: config.hostId, token: config.token, invitation: invitation.url,
+          url: config.portalOrigin, hostId: config.hostId, token: identity().token,
+          certificate: identity().certificate, invitation: invitation.url,
           fetch: hostFetch, signal: bounded,
         }).catch(() => { throw studioError('STUDIO_MOBILE_PAIRING_SERVICE_UNAVAILABLE', '手机配对服务暂不可用，请重试。'); });
         const code = qrcode(0, 'M');
@@ -161,8 +174,13 @@ export async function createStudioMobileRemote({ provisionFile, storeDir, webSer
     async manage(action, id, signal) {
       const bounded = signal ? AbortSignal.any([lifetime.signal, signal]) : lifetime.signal;
       bounded.throwIfAborted();
+      if (!identity()) {
+        if (action === 'list') return { devices: [], pending: null };
+        throw studioError('STUDIO_MOBILE_RECORD_UNAVAILABLE', '此配对记录已失效，请刷新列表。');
+      }
       try {
-        return await manage({ url: config.portalOrigin, hostId: config.hostId, token: config.token,
+        return await manage({ url: config.portalOrigin, hostId: config.hostId, token: identity().token,
+          certificate: identity().certificate,
           action, id, fetch: hostFetch, signal: bounded });
       } catch (failure) {
         bounded.throwIfAborted();

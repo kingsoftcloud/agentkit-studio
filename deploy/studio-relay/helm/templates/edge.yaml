@@ -9,7 +9,15 @@
 {{- $routingSecret := required "relayRoutingSecret must contain routing.json for this Relay" .Values.relayRoutingSecret -}}
 {{- $portal := required "portalHost must be the mobile portal hostname" .Values.portalHost -}}
 {{- $domain := required "domain must be the parent domain for the mobile portal and Studio hosts" .Values.domain -}}
-{{- $studioHosts := required "studioHosts must list the registered Studio hostnames" .Values.studioHosts -}}
+{{- $studioHosts := .Values.studioHosts | default list -}}
+{{- $desktopHost := printf "*.studio.%s" $domain -}}
+{{- if .Values.desktopPairing.enabled -}}
+  {{- if ne (rest (splitList "." $portal) | join ".") $domain -}}
+    {{- fail "portalHost must be directly under domain when desktop pairing is enabled" -}}
+  {{- end -}}
+{{- else if not $studioHosts -}}
+  {{- fail "studioHosts must list the registered Studio hostnames" -}}
+{{- end -}}
 {{- $hosts := prepend $studioHosts $portal -}}
 {{- range $host := $hosts -}}
   {{- if not (and (hasSuffix (printf ".%s" $domain) $host) (regexMatch "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$" $host)) -}}
@@ -20,6 +28,11 @@
   {{- fail "Portal and Studio hostnames must be distinct" -}}
 {{- end -}}
 {{- $agentHost := printf "*.%s" $domain -}}
+{{- $rules := $hosts -}}
+{{- if .Values.desktopPairing.enabled -}}
+  {{- $studioHosts = append $studioHosts $desktopHost -}}
+  {{- $rules = append $rules $desktopHost -}}
+{{- end -}}
 {{- $studioOrigins := list -}}
 {{- range $host := $studioHosts -}}
   {{- $studioOrigins = append $studioOrigins (printf "https://%s" $host) -}}
@@ -145,12 +158,16 @@ spec:
   tls:
     - hosts: {{ $hosts | toJson }}
       secretName: {{ required "ingress.tlsSecret must contain a publicly trusted certificate for the registered origins" .Values.ingress.tlsSecret | quote }}
+    {{- if .Values.desktopPairing.enabled }}
+    - hosts: [{{ $desktopHost | quote }}]
+      secretName: {{ required "desktopPairing.tlsSecret is required for the desktop wildcard" .Values.desktopPairing.tlsSecret | quote }}
+    {{- end }}
     {{- if .Values.gateway.cloudPairing }}
     - hosts: [{{ $agentHost | quote }}]
       secretName: {{ required "gateway.cloudTlsSecret is required for the Agent pairing route" .Values.gateway.cloudTlsSecret | quote }}
     {{- end }}
   rules:
-    {{- range $host := $hosts }}
+    {{- range $host := $rules }}
     - host: {{ $host | quote }}
       http:
         paths:

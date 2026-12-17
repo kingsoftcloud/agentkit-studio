@@ -145,6 +145,16 @@ The projection does three things:
 | Redaction | Private keys, `Bearer`/`Basic` tokens, `sk-*`, `AKIA*`, cookies and any `*_key`/`token`/`password` field are replaced with `[redacted credential]` (`src/dsh-history-display.mjs:10-21`) |
 | Attachments | Only ID, size, file name and dimensions are shown; attachment contents are **never** fetched automatically |
 
+## Continue a desktop session on your phone
+
+This requires a desktop version and a service environment that support QR pairing. Your phone can use mobile data. Keep the computer online and Studio open.
+
+1. On the computer, go to **Settings → Remote connection** and enable mobile remote access. It is off by default. Once connected, generate a pairing QR code.
+2. Scan it with your phone. Enter the six digits shown on the computer in the phone browser. Keep the pairing card private. If the code expires, generate a new one.
+3. Select the paired Studio, open the sidebar and choose an existing session. Use the same browser when you return to the mobile site.
+
+Switching remote access off disconnects the phone. To revoke a phone's access, open the paired device list on the computer and revoke the device. If the QR button stays unavailable, check the computer's connection and ask the administrator whether the remote service is enabled.
+
 ## Conversation rewind
 
 If a run goes sideways you can rewind. The "**Conversation rewind**" section in a session (`src/client/dsh/native-conversation.mjs`):
