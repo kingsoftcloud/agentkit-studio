@@ -32,6 +32,7 @@ import { bindFrozenRuntime, FROZEN_RUNTIME_READY } from './frozen-runtime-lifecy
 import { createStudioA2aSessionSink } from './services/a2a-session-events.mjs';
 import { boundSkillResources, loadBoundSkillDefinitions } from '../skill-bindings.mjs';
 import { createPromptPredictionHost } from '../prompt-prediction/host.mjs';
+import { isProcessRuntimeType } from '../runtime-types.mjs';
 import { createWorkspaceRoutedBuiltins } from '../providers/workspace-routed-builtins.mjs';
 import { requestNativeHostApproval } from '../providers/native-host-approval.mjs';
 import { mountDshStreamLoopGuard } from '../providers/dsh-stream-loop-guard.mjs';
@@ -945,7 +946,11 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   // Prompt prediction is a Studio-owned auxiliary text request. It observes
   // native Session events but never enters the Session loop or mutates history.
   ctx.inject(['connection'], predictionCtx => {
-    const dispose = createPromptPredictionHost(predictionCtx, { models, env: runtimeEnv, sessionAllowed: session => bridge.getRoute(session.id)?.runtime !== 'ksxc' && managedRuntime?.identity.runtimeName !== 'ksxc' });
+    const dispose = createPromptPredictionHost(predictionCtx, { models, env: runtimeEnv, sessionAllowed(session) {
+      const route = bridge.getRoute(session.id);
+      return !managedRuntime && route?.local !== false && !isProcessRuntimeType(route?.runtime)
+        && !cloudChat?.cloudAgentIdForSession?.(session.id);
+    } });
     predictionCtx.effect(() => dispose, 'agentkit-studio: prompt prediction');
   });
   // Authoring tools need the in-process remote factory (cloud/resource data);

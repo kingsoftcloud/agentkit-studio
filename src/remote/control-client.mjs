@@ -372,7 +372,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         reconcileDeployment: deploymentId => studioBridgeOperation('deployments/reconcile', { deploymentId }),
         deploymentLogs: (deploymentId, signal) => studioBridgeOperation('deployments/logs', { deploymentId }, signal),
         runtimeInstances: (agentId, signal) => studioBridgeOperation('deployments/runtimeLogs', { agentId, listOnly: true }, signal),
-        runtimeLogs: (agentId, instance, signal, release) => studioBridgeOperation('deployments/runtimeLogs', { agentId, instance, release }, signal),
+        runtimeLogs: (agentId, instance, signal, release, range) => studioBridgeOperation('deployments/runtimeLogs', { agentId, instance, release, range }, signal),
         removeDeployment: deploymentId => studioBridgeOperation('deployments/remove', { deploymentId }),
         createDeployment: (buildId, payload, idempotencyKey) => directServer() ? studioBridgeOperation('deployments/create', { ...payload, buildId, idempotencyKey }) : request('/api/v1/builds/' + encodeURIComponent(buildId) + '/deployments', {
             method: 'POST',

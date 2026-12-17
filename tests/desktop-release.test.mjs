@@ -166,7 +166,11 @@ test('the download page stays on the previous pair until both stable feeds agree
   // Let the real CLI read and publish against an isolated in-memory bucket.
   const fixture = `
     let latest
-    globalThis.fetch = async (url, {method = 'GET', body} = {}) => {
+    if (process.env.STRICT_ALIAS) process.argv.push('--stable-promotion')
+    globalThis.fetch = async (url, {method = 'GET', body, headers} = {}) => {
+      if (process.env.STRICT_ALIAS && headers?.authorization && !headers.authorization.startsWith('KSS selected:')) {
+        throw Error('used an unrelated credential to update the download page')
+      }
       const {origin, pathname} = new URL(url)
       if (pathname.endsWith('.yml')) {
         const mac = pathname.endsWith('-mac.yml')
@@ -182,9 +186,9 @@ test('the download page stays on the previous pair until both stable feeds agree
     }
     await import('./scripts/publish-download-alias.mjs')
   `
-  const publish = async version => {
+  const publish = async (version, extra = {}) => {
     const { stdout } = await run(process.execPath, ['--input-type=module', '-e', fixture], {
-      cwd: root, env: { HOME: home, DSH_HOME: home, WIN_VERSION: version, KSYUN_ACCESS_KEY: 'fixture', KSYUN_SECRET_KEY: 'fixture' },
+      cwd: root, env: { HOME: home, DSH_HOME: home, WIN_VERSION: version, KSYUN_ACCESS_KEY: 'fixture', KSYUN_SECRET_KEY: 'fixture', ...extra },
     })
     return JSON.parse(stdout)
   }
@@ -193,6 +197,17 @@ test('the download page stays on the previous pair until both stable feeds agree
   assert.equal(result.stage, 'alias-updated')
   assert.equal(result.mac.version, '1.2.4')
   assert.equal(result.win.version, '1.2.4')
+  for (const prefix of ['KS3', 'DOWNLOAD_PROD_KS3', 'STUDIO_DOWNLOAD_PROD_KS3']) {
+    const strict = await publish('1.2.4', { STRICT_ALIAS: '1', [prefix + '_ACCESS_KEY']: 'selected', [prefix + '_SECRET_KEY']: 'fixture' })
+    assert.equal(strict.stage, 'alias-updated')
+  }
+})
+
+test('single-platform commands cannot advance production even when stable is implicit', async () => {
+  for (const platform of ['mac', 'win']) {
+    await assert.rejects(run(process.execPath, ['scripts/publish-locally.mjs', platform, '--version', '1.2.4',
+      '--expected-previous-version', '1.2.3'], { cwd: root, env: { HOME: tmpdir() } }), /publish-desktop-stable/)
+  }
 })
 
 test('the local macOS publisher previews legacy feeds only for opted-in stable releases', async t => {

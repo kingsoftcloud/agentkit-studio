@@ -64,14 +64,14 @@ function overlayRuntime(responses) {
   } }
   installPromptPrediction(ctx, { React, h: (tag, props, ...children) => ({ tag, props, children }), window })
   const settle = async () => { for (let i = 0; i < 8; i += 1) await new Promise(resolve => setImmediate(resolve)) }
-  const render = async () => {
+  const render = async (session = {}) => {
     cursor = 0
     effects.length = 0
     const input = { draft: '', phase: 'plain', queue: [], attachmentIds: [], occurrences: [] }
     const element = registrations[0].component({
       useInput: select => select(input),
       inputActions: { captureInsertion() {}, insertText() { return true } },
-      useSession: select => select({ running: false, removed: false, openState: 'open' }),
+      useSession: select => select({ running: false, removed: false, openState: 'open', ...session }),
       useProjection: () => false,
       sessionId: 'session-1',
     })
@@ -90,8 +90,30 @@ function overlayRuntime(responses) {
     await settle()
   }
   const revision = index => Number(new URL(urls[index], 'http://localhost').searchParams.get('rev'))
-  return { render, tick, urls, revision }
+  return { render, tick, urls, revision, registrations }
 }
+
+test('empty, submitting and historical sessions do not poll for a prediction', async () => {
+  const runtime = overlayRuntime([{ rev: 0, status: 'unknown-session' }])
+  for (const state of [{ blank: true }, { awaitingFirstTurn: true }, { pendingSubmissions: [{}] }, { subagent: {} }]) {
+    await runtime.render(state)
+  }
+  assert.equal(runtime.urls.length, 0)
+  await runtime.render()
+  await runtime.tick()
+  assert.equal(runtime.urls.length, 1)
+})
+
+test('ready suggestions belong only to the matching native placeholder and stop polling', async () => {
+  const runtime = overlayRuntime([{ rev: 9, status: 'ready', turnSeq: 8, text: '继续排查原因' }])
+  await runtime.render()
+  await runtime.tick()
+  assert.equal(runtime.urls.length, 1)
+  await runtime.render()
+  const hint = runtime.registrations.find(item => item.descriptor.name === 'conversation.input.placeholder')
+  assert.equal(hint.descriptor.select({ sessionId: 'session-1' }), '继续排查原因')
+  assert.equal(hint.descriptor.select({ sessionId: 'another' }), null)
+})
 
 test('the poll loop asks for a full snapshot again when the host reports unchanged', async () => {
   const runtime = overlayRuntime([

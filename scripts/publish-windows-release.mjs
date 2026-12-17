@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import YAML from 'yaml';
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs';
 import { studioWindowsPublication } from '../src/desktop-release-metadata.mjs';
+import { isProductionOrigin, requireStableRepair } from './stable-candidate-feed.mjs';
 import { assertChannelSupportsVersion, assertStudioReleaseChannel, DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
 import { compatMirrorEvidence, compatMirrorIsCurrent, compatMirrorStatus, compatMirrorPlan } from '../src/desktop-release-feed.mjs';
 
@@ -33,6 +34,9 @@ export async function publishWindowsRelease({ candidate, evidence, origin, chann
   // Fail before uploading when this version cannot live on the selected lane.
   assertChannelSupportsVersion(channel, metadata.version, 'candidate version');
   const plan = studioWindowsPublication(metadata, { origin, channel });
+  if (channel === 'stable' && isProductionOrigin(origin)) {
+    await requireStableRepair('win-x64', plan.metadata);
+  }
   const install = JSON.parse(await readFile(join(proofRoot, 'windows-install.json'), 'utf8'));
   const ui = JSON.parse(await readFile(join(proofRoot, 'windows-installed-ui.json'), 'utf8'));
   const coexistence = JSON.parse(await readFile(join(proofRoot, 'windows-dsh-coexistence.json'), 'utf8'));

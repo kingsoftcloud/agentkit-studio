@@ -1,13 +1,15 @@
 #!/usr/bin/env node
-/** Publish a signed desktop candidate from an operator machine.
+/** Publish a single platform from an operator machine (development and recovery).
+ * For normal stable releases use pnpm publish-desktop-stable, which gates
+ * both public feeds on native qualification of the same two signed packages.
  *
  * GitHub-hosted runners cannot reliably reach the KS3 origin, so a maintainer
  * runs this after the candidate build finishes:
  *
  *   node scripts/publish-locally.mjs mac --run <run-id> --studio-ref <sha> \
- *     --expected-previous-version 0.2.2-rc.1
+ *     --channel develop --expected-previous-version 0.2.2-rc.1
  *   node scripts/publish-locally.mjs win --run <run-id> --studio-ref <sha> \
- *     --version 0.2.2-rc.1.20261021.2 --expected-previous-version 0.2.2-rc.1
+ *     --channel develop --version 0.2.2-rc.1.20261021.2 --expected-previous-version 0.2.2-rc.1
  *   node scripts/publish-locally.mjs alias --channel stable
  *
  * The command only reuses artifacts that already carry CI signing evidence: it
@@ -50,6 +52,10 @@ const { values, positionals } = parseArgs({
 const [command] = positionals;
 if (!['mac', 'win', 'alias'].includes(command)) throw new Error('usage: publish-locally.mjs <mac|win|alias> [options]');
 const channel = assertStudioReleaseChannel(values.channel, '--channel');
+if (command !== 'alias' && channel === 'stable' && !values['dry-run'] &&
+    (!values.version || values.version !== values['expected-previous-version'])) {
+  throw new Error('Use pnpm publish-desktop-stable to advance stable. Single-platform recovery needs the same published version.');
+}
 const legacyFeeds = values['legacy-feeds'];
 if (legacyFeeds && (command !== 'mac' || channel !== 'stable')) {
   throw new Error('--legacy-feeds is only available for macOS stable releases');

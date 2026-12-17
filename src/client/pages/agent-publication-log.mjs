@@ -1,4 +1,5 @@
 import { createFormKit } from '../components/form-kit.mjs';
+import { createLogOutput } from '../components/log-output.mjs';
 import { DEPLOYMENT_LABELS, deploymentLocationLabel } from '../state/deployment.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
 
@@ -66,6 +67,7 @@ function stageDetails(log, stage) {
 }
 
 export function createAgentPublicationLog({ ui, hostRemote }) {
+  const LogOutput = createLogOutput(ui);
   const { React: { createElement: h, useEffect, useRef, useState }, ResourceDialog } = ui;
   const { Button, Note, Summary } = createFormKit(ui);
   const summary = rows => {
@@ -85,7 +87,9 @@ export function createAgentPublicationLog({ ui, hostRemote }) {
       setResult({ loading: true });
       try {
         const data = await hostRemote.deploymentLogs(deploymentId, controller.signal);
-        if (data?.deploymentId !== deploymentId || !Array.isArray(data.lines)) throw new Error('实例日志与所选部署不一致');
+        if (data?.deploymentId !== deploymentId || !Array.isArray(data.lines) || !data.lines.every(line => typeof line === 'string')) {
+          throw new Error('实例日志与所选部署不一致');
+        }
         if (!controller.signal.aborted) setResult({ lines: data.lines });
       } catch (error) {
         if (!controller.signal.aborted) setResult({ error: error?.message || '实例日志暂不可读取' });
@@ -101,7 +105,7 @@ export function createAgentPublicationLog({ ui, hostRemote }) {
           result?.loading ? '读取中…' : result?.error ? '重试读取' : result?.lines ? '刷新日志' : '读取实例日志')),
       Note(null, '显示当前实例的运行输出。'),
       result?.error ? Note({ role: 'alert', tone: 'warn' }, result.error) : null,
-      result?.lines?.length ? h('pre', { tabIndex: 0, 'aria-label': '实例运行输出' }, result.lines.join('\n'))
+      result?.lines?.length ? h(LogOutput, { lines: result.lines })
         : result?.lines ? Note({ role: 'status' }, '当前实例没有可读取的日志') : null);
   }
 

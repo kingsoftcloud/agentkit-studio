@@ -4,6 +4,8 @@ import { createReadStream } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { fileURLToPath } from 'node:url'
+import { candidateKey, checkMirrorSource, isProductionOrigin, origin as productionOrigin, requireStableRepair } from './stable-candidate-feed.mjs'
 import YAML from 'yaml'
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs'
 import { publishedDesktopMetadata, studioDesktopPublication, assertPublishedBundleVersion, packagedBundleVersion } from '../src/desktop-release-metadata.mjs'
@@ -47,7 +49,7 @@ async function sha512File(path) {
   return { size, sha512: hash.digest('base64') }
 }
 
-async function readCandidate(directory, selectedChannel) {
+export async function readCandidate(directory, selectedChannel) {
   const root = resolve(required(directory, '--candidate'))
   const entries = await (await import('node:fs/promises')).readdir(root)
   const metadataName = channelMetadataFilename(selectedChannel)
@@ -117,9 +119,10 @@ async function digestResponse(response) {
   return { size, sha512: hash.digest('base64') }
 }
 
-async function verifyFeed({ feedOrigin, selectedChannel, expectedVersion, expectedPreviousVersion, output, allowLoopback, layout = 'legacy', storageOrigin = feedOrigin, captureFeedPath }) {
+export async function verifyFeed({ staged = false, feedOrigin, selectedChannel, expectedVersion, expectedPreviousVersion, output, allowLoopback, layout = 'legacy', storageOrigin = feedOrigin, captureFeedPath }) {
   const feedRoot = targetPrefix(feedOrigin, layout)
-  const feedUrl = `${feedRoot}${channelMetadataFilename(selectedChannel)}`
+  const feedUrl = staged ? new URL(candidateKey(TARGET, expectedVersion), feedOrigin).href
+    : `${feedRoot}${channelMetadataFilename(selectedChannel)}`
   const { response, bytes } = await fetchBytes(feedUrl)
   // Rollback keeps the exact bytes that were live before a publication.
   if (captureFeedPath) await writeFile(captureFeedPath, bytes, { mode: 0o600, flag: 'w' })
@@ -209,7 +212,7 @@ async function mirrorCompatFeeds({ version, sourceChannel, sourceFeed, seedMap, 
   return mirrors
 }
 
-async function publish({ candidate, feedOrigin, selectedChannel, expectedPreviousVersion, layout, storageOrigin, mode, compatibilityOrigin, compatEnabled, compatChannels, compatLayouts }) {
+export async function publish({ reuseAssets = false, candidate, feedOrigin, selectedChannel, expectedPreviousVersion, layout, storageOrigin, mode, compatibilityOrigin, compatEnabled, compatChannels, compatLayouts }) {
   // Fail before uploading anything: historical latest clients reject
   // prereleases; all native channels and the preview mirror accept them.
   assertChannelSupportsVersion(selectedChannel, candidate.metadata.version, 'candidate version')
@@ -241,13 +244,15 @@ async function publish({ candidate, feedOrigin, selectedChannel, expectedPreviou
   const uploads = desktopReleaseUploads({ expectedBase: candidate.expectedBase, plan, selectedChannel, target: TARGET, storageOrigin, feedOrigin, compatibilityOrigin })
   const uploaded = []
   for (const [filename, objectKey, contentType, uploadOrigin] of uploads) {
+    if (reuseAssets && Object.values(plan.assets).includes(objectKey)) continue
     console.log(`uploading ${objectKey}`)
     uploaded.push({ origin: uploadOrigin, ...await uploadKs3ReleaseArtifact({ ...credentialsFor(uploadOrigin), origin: uploadOrigin, objectKey,
       path: filename === metadataName ? publishedFeed : join(candidate.root, filename), contentType,
       onProgress: progress => console.log(`uploaded ${progress.objectKey}: ${progress.completedParts}/${progress.totalParts} parts (${progress.completedBytes}/${progress.size} bytes)`) }) })
   }
   const evidence = await verifyFeed({ feedOrigin, storageOrigin, layout, selectedChannel, expectedVersion: candidate.metadata.version,
-    expectedPreviousVersion, output: join(candidate.root, '.desktop-release'), allowLoopback: false })
+    expectedPreviousVersion: reuseAssets && previous?.version === candidate.metadata.version ? undefined : expectedPreviousVersion,
+    output: join(candidate.root, '.desktop-release'), allowLoopback: false })
   let compatMirrors = []
   if (compatEnabled) {
     try {
@@ -272,9 +277,8 @@ async function publish({ candidate, feedOrigin, selectedChannel, expectedPreviou
  *
  * A feed points at one immutable binary through an absolute URL, so mirroring
  * the metadata is how installed clients move to a new channel without
- * rebuilding or re-uploading the signed ZIP. The same command restores a saved
- * feed during a rollback and repairs a compatibility lane whose automatic
- * mirror did not finish.
+ * rebuilding or re-uploading the signed ZIP. In production, only repair
+ * compatibility lanes with the exact published stable bytes.
  */
 async function mirrorFeed({ feedOrigin, storageOrigin, layout, targetChannel, sourceChannel, sourceFile, expectedVersion, output }) {
   const target = assertReleaseChannel(targetChannel, 'target channel')
@@ -295,8 +299,8 @@ async function mirrorFeed({ feedOrigin, storageOrigin, layout, targetChannel, so
   if (targetChannel !== 'develop' && (sourceChannel === 'develop' || new URL(feed.binaryUrl).pathname.includes('/develop/'))) {
     throw new Error('develop cannot be mirrored onto other channels')
   }
-  if (target !== 'develop' && new URL(feed.binaryUrl).pathname.includes('/develop/')) {
-    throw new Error('develop cannot be mirrored onto other channels')
+  if (target !== 'develop' && [feedOrigin, storageOrigin].some(isProductionOrigin)) {
+    await checkMirrorSource(bytes)
   }
   const objectKey = feedObjectKey({ layout, channel: target, target: TARGET })
   const targetName = basename(objectKey)
@@ -329,62 +333,73 @@ function usage() {
     + `       desktop-release.mjs mirror-feed --origin <https-origin> --channel <${RELEASE_CHANNELS.join('|')}> --version <version> (--from-channel <channel> | --from-file <path>) [--layout studio]`)
 }
 
-const { positionals, values } = parseArgs({ allowPositionals: true, options: {
-  origin: { type: 'string' }, channel: { type: 'string' }, version: { type: 'string' }, candidate: { type: 'string' }, output: { type: 'string' },
-  'allow-loopback': { type: 'boolean' }, 'expected-previous-version': { type: 'string' }, 'dsh-root': { type: 'string' }, patches: { type: 'string' },
-  'dsh-commit': { type: 'string' }, 'dsh-version': { type: 'string' },
-  'storage-origin': { type: 'string' }, layout: { type: 'string' }, 'update-mode': { type: 'string' },
-  'compatibility-origin': { type: 'string' }, 'from-channel': { type: 'string' }, 'from-file': { type: 'string' },
-  'compat-channels': { type: 'string' }, 'compat-layouts': { type: 'string' }, 'no-compat-mirror': { type: 'boolean' },
-} })
-const command = positionals[0]
-if (!['verify-feed', 'publish', 'mirror-feed'].includes(command)) { usage(); process.exitCode = 2 }
-else {
-  try {
-    const feedOrigin = origin(values.origin, values['allow-loopback'] === true)
-    const selectedChannel = channel(values.channel)
-    if (!isNativeReleaseChannel(selectedChannel)) {
-      console.warn(`desktop release: ${selectedChannel} is a legacy feed channel; native runtime channels are ${NATIVE_RELEASE_CHANNELS.join(', ')}`)
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { positionals, values } = parseArgs({ allowPositionals: true, options: {
+    origin: { type: 'string' }, channel: { type: 'string' }, version: { type: 'string' }, candidate: { type: 'string' }, output: { type: 'string' },
+    'allow-loopback': { type: 'boolean' }, 'expected-previous-version': { type: 'string' }, 'dsh-root': { type: 'string' }, patches: { type: 'string' },
+    'dsh-commit': { type: 'string' }, 'dsh-version': { type: 'string' },
+    'storage-origin': { type: 'string' }, layout: { type: 'string' }, 'update-mode': { type: 'string' },
+    'compatibility-origin': { type: 'string' }, 'from-channel': { type: 'string' }, 'from-file': { type: 'string' },
+    'compat-channels': { type: 'string' }, 'compat-layouts': { type: 'string' }, 'no-compat-mirror': { type: 'boolean' },
+  } })
+  const command = positionals[0]
+  if (!['verify-feed', 'publish', 'mirror-feed'].includes(command)) { usage(); process.exitCode = 2 }
+  else {
+    try {
+      const feedOrigin = origin(values.origin, values['allow-loopback'] === true)
+      const selectedChannel = channel(values.channel)
+      if (!isNativeReleaseChannel(selectedChannel)) {
+        console.warn(`desktop release: ${selectedChannel} is a legacy feed channel; native runtime channels are ${NATIVE_RELEASE_CHANNELS.join(', ')}`)
+      }
+      const layout = values.layout || 'studio', mode = values['update-mode'] || 'incremental'
+      if (!['legacy', 'studio'].includes(layout) || !['incremental', 'full'].includes(mode) || layout === 'legacy' && mode !== 'incremental') throw new Error('unsupported publication layout or update mode')
+      const storageOrigin = values['storage-origin'] ? origin(values['storage-origin'], values['allow-loopback'] === true) : feedOrigin
+      if (layout === 'legacy' && storageOrigin !== feedOrigin) throw new Error('separate storage origin requires the Studio layout')
+      const compatibilityOrigin = values['compatibility-origin'] ? origin(values['compatibility-origin']) : undefined
+      const compatChannels = values['compat-channels'] === undefined
+        ? undefined
+        : parseReleaseChannelList(values['compat-channels'], '--compat-channels')
+      // Default to the publication layout: the Studio release credential is scoped
+      // to studio/*, so an automatic dsh-desk write would 403 and block the whole
+      // publication. Operators whose credential covers dsh-desk/feeds opt in with
+      // --compat-layouts studio,legacy (or run mirror-feed --layout legacy).
+      const compatLayouts = values['compat-layouts'] === undefined
+        ? [layout]
+        : parseFeedLayoutList(values['compat-layouts'], '--compat-layouts')
+      if (layout === 'legacy' && compatLayouts.includes('studio')) {
+        throw new Error('--compat-layouts studio requires the Studio publication layout')
+      }
+      if (command === 'verify-feed') {
+        // Verification and rollback must be able to describe a feed that is already
+        // published; only publishing and copying enforce the lane/version pairing.
+        const expectedVersion = required(values.version, '--version')
+        await verifyFeed({ feedOrigin, storageOrigin, layout, selectedChannel, expectedVersion, output: values.output ?? join(STUDIO_ROOT, '.artifacts', 'desktop-release'), allowLoopback: values['allow-loopback'] === true })
+      } else if (command === 'mirror-feed') {
+        const expectedVersion = required(values.version, '--version')
+        if ((values['from-channel'] === undefined) === (values['from-file'] === undefined)) throw new Error('mirror-feed requires exactly one of --from-channel or --from-file')
+        const sourceChannel = values['from-channel'] === undefined ? undefined : channel(values['from-channel'], '--from-channel')
+        const result = await mirrorFeed({ feedOrigin, storageOrigin, layout, targetChannel: selectedChannel, sourceChannel, sourceFile: values['from-file'],
+          expectedVersion, output: values.output ?? join(STUDIO_ROOT, '.artifacts', 'desktop-release') })
+        console.log(JSON.stringify(result, null, 2))
+      } else {
+        assertStudioReleaseChannel(selectedChannel, '--channel')
+        const candidate = await readCandidate(values.candidate, selectedChannel)
+        const repair = selectedChannel === 'stable' && [feedOrigin, storageOrigin, compatibilityOrigin].some(isProductionOrigin)
+        if (repair) {
+          if (layout !== 'studio' || feedOrigin !== productionOrigin || storageOrigin !== productionOrigin ||
+              values['expected-previous-version'] !== candidate.metadata.version) {
+            throw new Error('Use pnpm publish-desktop-stable to advance production feeds')
+          }
+          const plan = studioDesktopPublication(candidate.metadata, { origin: storageOrigin, channel: selectedChannel, mode })
+          await requireStableRepair(TARGET, plan.metadata)
+        }
+        const result = await publish({ reuseAssets: repair, candidate, feedOrigin, storageOrigin, layout, mode, compatibilityOrigin, selectedChannel,
+          expectedPreviousVersion: values['expected-previous-version'], compatEnabled: values['no-compat-mirror'] !== true, compatChannels, compatLayouts })
+        console.log(JSON.stringify(result, null, 2))
+      }
+    } catch (error) {
+      console.error(`desktop release failed: ${error instanceof Error ? error.message : String(error)}`)
+      process.exitCode = 1
     }
-    const layout = values.layout || 'studio', mode = values['update-mode'] || 'incremental'
-    if (!['legacy', 'studio'].includes(layout) || !['incremental', 'full'].includes(mode) || layout === 'legacy' && mode !== 'incremental') throw new Error('unsupported publication layout or update mode')
-    const storageOrigin = values['storage-origin'] ? origin(values['storage-origin'], values['allow-loopback'] === true) : feedOrigin
-    if (layout === 'legacy' && storageOrigin !== feedOrigin) throw new Error('separate storage origin requires the Studio layout')
-    const compatibilityOrigin = values['compatibility-origin'] ? origin(values['compatibility-origin']) : undefined
-    const compatChannels = values['compat-channels'] === undefined
-      ? undefined
-      : parseReleaseChannelList(values['compat-channels'], '--compat-channels')
-    // Default to the publication layout: the Studio release credential is scoped
-    // to studio/*, so an automatic dsh-desk write would 403 and block the whole
-    // publication. Operators whose credential covers dsh-desk/feeds opt in with
-    // --compat-layouts studio,legacy (or run mirror-feed --layout legacy).
-    const compatLayouts = values['compat-layouts'] === undefined
-      ? [layout]
-      : parseFeedLayoutList(values['compat-layouts'], '--compat-layouts')
-    if (layout === 'legacy' && compatLayouts.includes('studio')) {
-      throw new Error('--compat-layouts studio requires the Studio publication layout')
-    }
-    if (command === 'verify-feed') {
-      // Verification and rollback must be able to describe a feed that is already
-      // published; only publishing and copying enforce the lane/version pairing.
-      const expectedVersion = required(values.version, '--version')
-      await verifyFeed({ feedOrigin, storageOrigin, layout, selectedChannel, expectedVersion, output: values.output ?? join(STUDIO_ROOT, '.artifacts', 'desktop-release'), allowLoopback: values['allow-loopback'] === true })
-    } else if (command === 'mirror-feed') {
-      const expectedVersion = required(values.version, '--version')
-      if ((values['from-channel'] === undefined) === (values['from-file'] === undefined)) throw new Error('mirror-feed requires exactly one of --from-channel or --from-file')
-      const sourceChannel = values['from-channel'] === undefined ? undefined : channel(values['from-channel'], '--from-channel')
-      const result = await mirrorFeed({ feedOrigin, storageOrigin, layout, targetChannel: selectedChannel, sourceChannel, sourceFile: values['from-file'],
-        expectedVersion, output: values.output ?? join(STUDIO_ROOT, '.artifacts', 'desktop-release') })
-      console.log(JSON.stringify(result, null, 2))
-    } else {
-      assertStudioReleaseChannel(selectedChannel, '--channel')
-      const candidate = await readCandidate(values.candidate, selectedChannel)
-      const result = await publish({ candidate, feedOrigin, storageOrigin, layout, mode, compatibilityOrigin, selectedChannel,
-        expectedPreviousVersion: values['expected-previous-version'], compatEnabled: values['no-compat-mirror'] !== true, compatChannels, compatLayouts })
-      console.log(JSON.stringify(result, null, 2))
-    }
-  } catch (error) {
-    console.error(`desktop release failed: ${error instanceof Error ? error.message : String(error)}`)
-    process.exitCode = 1
   }
 }

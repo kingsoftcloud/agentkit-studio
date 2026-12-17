@@ -100,7 +100,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
         ['描述', spec.description || metadata.description ? h(ExpandableText, { key: agentId(agent), text: spec.description || metadata.description, label: '描述' }) : '—'],
       ])),
       prompts.map(([label, value]) => Section({ key: label, title: label, className: 'ak-workbench-prompt' },
-        h(ExpandableText, { text: value, label }))),
+        h(ExpandableText, { key: agentId(agent), text: value, label }))),
       Section({ title: '模型配置' }, fields([
         ['模型来源', modelResource?.source || (runtime === 'ksxc' ? 'KSXC 企业模型' : undefined)],
         ['配置引用', modelId && modelResource?.name !== modelId ? modelId : undefined],

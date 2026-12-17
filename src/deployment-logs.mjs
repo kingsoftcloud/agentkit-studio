@@ -3,9 +3,13 @@ import { portableError } from './portable-resources.mjs';
 const pageSize = 200;
 const invalid = () => portableError('DEPLOYMENT_LOGS_INVALID', '实例日志的来源或分页信息无法核对');
 
-export async function readDeploymentLogs(client, remote, instance, signal, release) {
+export async function readDeploymentLogs(client, remote, instance, signal, release, range) {
   const agentId = remote.Basic.AgentId;
   const query = { LogType: 'Stdout', PageSize: pageSize, EndTime: Date.now(), ...(instance ? { Instance: instance } : {}) };
+  if (range) {
+    query.StartTime = range.startTime;
+    query.EndTime = range.endTime;
+  }
   if (release != null) {
     const { stepCode, startTime, endTime } = release;
     const validTime = value => Number.isSafeInteger(value) && value > 0;
@@ -39,7 +43,7 @@ export async function readDeploymentLogs(client, remote, instance, signal, relea
     return text.replace(/Bearer\s+[^\s"']+/gi, 'Bearer [已隐藏凭证]')
       .replace(/([?&](?:token|access_token|api_key|apiKey|key)=)[^&\s"'<>]+/gi, '$1[已隐藏凭证]').slice(0, 16000);
   });
-  return { lines, total: first.Total, ...(release ? { release: {
+  return { lines, total: first.Total, ...(range ? { range: { startTime: query.StartTime, endTime: query.EndTime } } : {}), ...(release ? { release: {
     stepCode: query.Keyword, startTime: query.StartTime, endTime: query.EndTime,
   } } : {}) };
 }

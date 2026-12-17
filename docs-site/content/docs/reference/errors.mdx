@@ -48,7 +48,7 @@ description: "235 个错误码。前 30 项列出处理建议，其余按 44 个
 | `DEPLOYMENT_CREATE_INTERRUPTED` | `src/studio-deployments.mjs:458` | 先对账云端状态，再决定重试 |
 | `DEPLOYMENT_UPDATE_INTERRUPTED` | `src/deployment-rollouts.mjs:315` | 同上；不要连续重试更新 |
 | `SESSION_NOT_FOUND` | `src/host/routes/sessions.mjs:27` | 确认 `sessionId` 属于当前 Host |
-| `SESSION_ID_INVALID` | `src/prompt-prediction/host.mjs:197` | `sessionId` 不能为空 |
+| `SESSION_ID_INVALID` | `src/prompt-prediction/host.mjs:204` | `sessionId` 不能为空 |
 | `BUILD_NOT_READY` | `src/host-remote.mjs:166` | 等构建进入可用状态再下载 |
 | `RUNTIME_UNSUPPORTED` | `src/runtime-contract.mjs:74` | `runtime.type` 不是 `STUDIO_RUNTIME_TYPES` 里的值时 |
 | `RUN_IDENTITY_INVALID` | `src/providers/dsh-runtime.mjs:44` | 补全 `agentId` / `sessionId` / `runId` / `buildId` |
@@ -73,7 +73,7 @@ description: "235 个错误码。前 30 项列出处理建议，其余按 44 个
 | `NATIVE` | 11 | 原生引擎、A2A 与 Web 授权。 | `src/agent-preset-admission.mjs:390` |
 | `SKILL` | 11 | Skill 下载、授权与运行。 | `src/host/routes/resources.mjs:37` |
 | `INVALID` | 9 | 入参校验。 | `src/agent-catalog.mjs:16` |
-| `MANAGED` | 9 | 托管运行时、资源与输入冲突。 | `src/host/bootstrap.mjs:183` |
+| `MANAGED` | 9 | 托管运行时、资源与输入冲突。 | `src/host/bootstrap.mjs:184` |
 | `RUNTIME` | 8 | 运行时路由与传输。 | `src/cloud-runtime-fetch.mjs:6` |
 | `MCP` | 7 | MCP Server 绑定与配置。 | `src/host/services/resource-tools.mjs:21` |
 | `AGENT` | 6 | Agent 目录与修订版本解析。 | `src/host/routes/agents.mjs:20` |

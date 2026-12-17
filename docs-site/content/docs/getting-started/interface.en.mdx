@@ -92,6 +92,14 @@ For [cloud automation](../guides/automation.mdx), open **Agents → select an ag
 | **Cloud credentials** | Save the cloud account keys and select the deployment region and control-plane address. |
 | **General** | The new file preview is on by default. Toggle next-message suggestions under **Interaction and shortcuts**. Under **Data management**, Session Log uploads to the official model API default to off. Upgrades preserve explicit choices. On desktop, expand **Privacy and data** in **Data management**. Use **Version and updates** to check for updates, change channels or expand **Component and connection details**. |
 
+### Next-message suggestions
+
+In a local native session, Studio can suggest a short follow-up when a turn finishes and the composer is empty. Press **Tab** or **→** to insert the suggestion. Edit it before sending, press **Esc** to dismiss it or just start typing. A late suggestion cannot overwrite a draft.
+
+If you asked to check two platforms and the assistant reported only the macOS result, you might see “What about Windows?” When the assistant asks a question, Studio checks that the supporting quote for a suggested answer appears in your recent messages. Without a match, the composer stays empty. Suggestions can still be wrong. Review them before sending.
+
+When enabled, this feature sends a separate request with recent user and assistant text to the session model. It excludes tool outputs, attachments and reasoning blocks. Your provider may charge for that request. Disable predictions in **General settings → Interaction and shortcuts**.
+
 ## Plugin page
 
 The **DSH plugin page** is the in-product plugin market (`src/client/pages/dsh-plugins.mjs`):
