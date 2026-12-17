@@ -1,8 +1,8 @@
 import { readPromptPredictionEnabled, setPromptPredictionEnabled } from '../dsh/prompt-prediction.mjs';
 
 export function createStudioSettingsRows({
-  ui: { React: { createElement: h, useEffect, useState, useRef }, SettingsRow, buttonStyle },
-  hostRemote, versions, Switch, window = globalThis.window,
+  ui: { React: { createElement: h, useEffect, useState, useRef, useSyncExternalStore }, SettingsRow, StudioMark, buttonStyle },
+  hostRemote, versions, Switch, icons, presetVisibility, window = globalThis.window,
 }) {
   const { STUDIO_VERSION, STUDIO_PLUGIN_VERSION, DSH_VERSION } = versions;
   const desktopUpdates = window?.dshDesktop?.updates;
@@ -103,17 +103,7 @@ export function createStudioSettingsRows({
           action('重试读取', refresh)) : null));
   }
 
-  function StudioVersionDetails() {
-    const [expanded, setExpanded] = useState(false);
-    const [host, setHost] = useState(null);
-    useEffect(() => {
-      if (!expanded) return;
-      let active = true;
-      setHost(null);
-      hostRemote.settings().then(() => { if (active) setHost({ value: '已连接' }); })
-        .catch(error => { if (active) setHost({ value: '连接失败', detail: error?.message || 'Studio Host 不可达' }); });
-      return () => { active = false; };
-    }, [expanded]);
+  function StudioUpdate() {
     const [desktopUpdate, setDesktopUpdate] = useState({ phase: 'idle' });
     const updateLifetime = useRef({ active: false, revision: 0, opening: false });
     useEffect(() => {
@@ -151,19 +141,49 @@ export function createStudioSettingsRows({
       : desktopUpdate.phase === 'available' ? `发现 ${desktopUpdate.version || '新版本'}`
         : desktopUpdate.phase === 'ready' ? `安装 ${desktopUpdate.version || '新版本'}`
           : desktopUpdate.phase === 'error' ? '重试检查更新' : '检查更新';
-    return h('div', { 'data-studio-settings': true, className: 'studio-version-details' },
-      h('details', { onToggle: event => {
-        if (event.target === event.currentTarget) setExpanded(event.currentTarget.open);
-      } },
-        h('summary', { className: 'studio-privacy-summary' }, '组件与连接信息'),
-        !desktopUpdates?.channels && h(SettingsRow, { label: 'AgentKit Studio', value: STUDIO_VERSION }),
-        h(SettingsRow, { label: 'Studio 插件版本', value: STUDIO_PLUGIN_VERSION }),
-        h(SettingsRow, { label: 'DSH 宿主兼容版本', value: DSH_VERSION }),
-        h(SettingsRow, { label: 'Studio Host', value: host?.value || '检查中…', detail: host?.detail })),
+    return h('div', { className: 'studio-update' },
       desktopUpdates && h('button', { type: 'button', onClick: checkDesktopUpdate,
         disabled: ['checking', 'downloading', 'verifying', 'installing'].includes(desktopUpdate.phase),
         style: buttonStyle() }, updateButtonLabel),
       desktopUpdate.phase === 'error' && h('div', { role: 'status', className: 'agentkit-form-note' }, '更新检查失败，可重试。'));
   }
-  return { StudioPromptPrediction, StudioPrivacySettings, StudioVersionDetails };
+
+  // Keep the Host's preset registration, editor, and session defaults intact.
+  function usePresetsVisible() {
+    return useSyncExternalStore(presetVisibility.subscribe, presetVisibility.getSnapshot) === true;
+  }
+  function StudioPresetIcon({ size, active }) {
+    return usePresetsVisible() || active ? h(icons.IconAgentPresetOutlineMedium, { size })
+      : h('span', { 'data-studio-hidden-preset': true });
+  }
+  function PresetPreference() {
+    return h('div', { 'data-studio-settings-row': true },
+      h('div', null, h('div', { className: 'agentkit-check-label' }, '显示 Agent 预设'),
+        h('p', { className: 'agentkit-form-note' }, '在设置侧栏管理预设。隐藏入口不会更改现有会话或默认模式。')),
+      h(Switch, { label: '显示 Agent 预设', checked: usePresetsVisible(), onChange: presetVisibility.set }));
+  }
+
+  function StudioAbout({ studioPresets }) {
+    const [host, setHost] = useState(null);
+    useEffect(() => {
+      let active = true;
+      hostRemote.settings().then(() => { if (active) setHost({ value: '已连接' }); })
+        .catch(error => { if (active) setHost({ value: '连接失败', detail: error?.message || 'Studio Host 不可达' }); });
+      return () => { active = false; };
+    }, []);
+    return h('section', { 'data-studio-settings': true, className: 'studio-about', 'aria-label': '关于 AgentKit Studio' },
+      h('header', null, h(StudioMark, { size: 44, title: '' }),
+        h('div', null, h('h2', null, 'AgentKit Studio'), h('span', null, STUDIO_VERSION)),
+        desktopUpdates && h(StudioUpdate)),
+      h('section', { className: 'studio-version-details' },
+        h('h3', null, '组件与连接信息'),
+        h('div', { className: 'studio-settings-panel' },
+          h(SettingsRow, { label: 'Studio 插件版本', value: STUDIO_PLUGIN_VERSION }),
+          h(SettingsRow, { label: 'DSH 宿主兼容版本', value: DSH_VERSION }),
+          h(SettingsRow, { label: 'Studio Host', value: host?.value || '检查中…', detail: host?.detail,
+            tone: host?.value === '已连接' ? 'success' : 'neutral' }))),
+      studioPresets && h('details', { className: 'studio-settings-panel studio-advanced' },
+        h('summary', { className: 'studio-privacy-summary' }, '高级设置'), h(PresetPreference)));
+  }
+  return { StudioPromptPrediction, StudioPrivacySettings, StudioAbout, StudioPresetIcon, StudioUpdate };
 }

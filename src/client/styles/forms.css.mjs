@@ -170,11 +170,21 @@ export default String.raw`
 .studio-settings-panel { padding: 0 16px; border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl,16px); }
 .studio-general-item[data-studio-settings-row] { border-bottom: 0; }
 .studio-privacy > .studio-privacy-summary { min-height: 56px; }
-.studio-version-details { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; padding: 10px 0; }
-.studio-version-details > details { min-width: 0; flex: 1 1 160px; }
-.studio-version-details .studio-privacy-summary { justify-content: flex-start; min-height: 36px; }
-.studio-version-details [data-studio-settings-row] { padding: 6px 0; border-bottom: none; gap: 8px; }
-.studio-version-details .agentkit-form-note { flex-basis: 100%; margin-top: 0; }
+/* DSH owns the preset section. Hide only the nav button carrying our icon slot. */
+nav button:has([data-studio-hidden-preset]) { display: none; }
+.studio-about { display: grid; gap: 24px; padding: 8px 0; grid-template-columns: minmax(0, 1fr); }
+.studio-about header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.studio-about header > div:first-of-type { flex: 1 1 160px; min-width: 0; }
+.studio-about header span { color: var(--dsw-alias-label-secondary); font-size: 13px; overflow-wrap: anywhere; }
+.studio-about h2 { margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; }
+.studio-about h3 { margin: 0 0 10px; font-size: 13px; line-height: 22px; font-weight: 500; }
+.studio-about .studio-settings-panel { background: var(--dsw-alias-settings-card-fill); border-color: var(--dsw-alias-settings-card-stroke); }
+.studio-about [data-studio-settings-row]:last-child { border-bottom: none; }
+.studio-version-details [data-tone="success"]::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--dsw-alias-state-success-primary, #21ba69); }
+.studio-update { display: flex; align-items: center; gap: 8px; padding: 10px 0; flex-wrap: wrap; }
+.studio-about .studio-update { padding: 0; }
+.studio-advanced > summary.studio-privacy-summary { min-height: 52px; justify-content: space-between; }
+.studio-advanced[open] > summary { border-bottom: .5px solid var(--dsw-alias-border-l2); }
 .studio-privacy-summary {
   display: flex; align-items: center; gap: 8px; min-height: 44px;
   list-style: none; cursor: pointer;

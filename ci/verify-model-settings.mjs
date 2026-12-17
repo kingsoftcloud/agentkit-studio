@@ -1,4 +1,5 @@
 /** Exercise the installed plugin and native model editor across a real Web Host restart. */
+import { openStudioSettings } from '../scripts/verify-studio-settings-menu.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
@@ -56,8 +57,37 @@ fixture.intercept({ method: 'POST', path: '/v1/chat/completions', headers }).rep
 setGlobalDispatcher(mock);
 
 async function editor(page, first) {
-  await page.getByRole('button', { name: /^(设置|Settings)$/ }).first().click();
-  await desktopModelsButton(page).click();
+  if (first) {
+    const settings = page.getByRole('button', { name: /^(设置|Settings)$/ }).first();
+    await settings.press('Enter');
+    await expect(page.getByRole('menuitem', { name: /^(模型|Models)$/ })).toBeFocused();
+    await expect(page.getByRole('menuitem', { name: /^(Agent 预设|Agent presets)$/i })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(settings).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await openStudioSettings(page, /^(关于|About)/);
+    const nav = page.getByRole('dialog').getByRole('navigation');
+    const presets = nav.getByRole('button', { name: /^(Agent 预设|Agent presets)$/i });
+    await expect(presets).toHaveCount(0);
+    await page.getByText('高级设置', { exact: true }).click();
+    const toggle = page.getByRole('switch', { name: '显示 Agent 预设', exact: true });
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await toggle.click();
+    await expect(presets).toBeVisible();
+    await presets.click();
+    await expect(page.locator('li[data-agent-preset-id="standard"]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await openStudioSettings(page);
+    await expect(presets).toBeVisible();
+    await nav.getByRole('button', { name: /^(关于|About)$/ }).click();
+    await page.getByText('高级设置', { exact: true }).click();
+    await toggle.click();
+    await expect(presets).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+  await openStudioSettings(page, /^(模型|Models)$/);
+  await expect(desktopModelsButton(page)).toHaveAttribute('aria-current', 'true');
   const dialog = page.getByRole('dialog').last();
   const button = pattern => dialog.getByRole('button', { name: pattern });
   const edit = button(/^(编辑|Edit) 金山云模型服务/);
