@@ -34,7 +34,7 @@ description: "236 个错误码。前 30 项列出处理建议，其余按 44 个
 | `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:95` | 到设置里补该模型 profile 的 API Key |
 | `MODEL_NOT_FOUND` | `src/model-service.mjs:82` | 检查当前 Studio 的模型连接。跨端打开时使用原配置，或给智能体重新绑定可用模型后新建会话。自建端点请检查 `OPENAI_BASE_URL` 并刷新模型目录 |
 | `MODEL_URL_INVALID` | `src/model-service.mjs:41` | 端点必须是 `http(s)://` 绝对地址 |
-| `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:481` | 先配置云端凭证与控制面地址 |
+| `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:483` | 先配置云端凭证与控制面地址 |
 | `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:214` | 该执行模式被策略拒绝，改申请更低档 |
 | `MCP_NOT_FOUND` | `src/mcp-probes.mjs:21` | 确认 MCP Server 仍在资源列表里 |
 | `MCP_CONFIGURATION_REQUIRED` | `src/template-resource-library.mjs:44` | 补齐 MCP 连接配置（命令或 URL） |
