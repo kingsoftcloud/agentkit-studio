@@ -194,6 +194,9 @@ export default String.raw`
   .af-grid-2, .af-grid-3 { grid-template-columns: minmax(0,1fr); }
   .af-row { flex-wrap: wrap; gap: 6px; padding: 10px 0; }
   .af-row-control { width: 100%; max-width: 100%; justify-content: flex-start; }
+  .af-row-control:has(> .af-binding-picker) { position: relative; }
+  .af-row-control > .af-binding-picker { position: static; margin-inline-start: auto; }
+  .af-binding-picker > .af-details-body { box-sizing: border-box; max-width: 100%; }
   .af-row-control .af-select, .af-row-control .af-input { width: 100%; min-width: 0; }
   .af-section-head { flex-wrap: wrap; }
   .af-footer { flex-wrap: wrap; }
