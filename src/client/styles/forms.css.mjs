@@ -101,11 +101,12 @@ export default String.raw`
 .resource-library .resource-toolbar { position: relative; }
 .studio-operational-surface > [data-studio-heading] { margin-bottom: 0 !important; }
 .studio-operational-surface > [data-studio-heading] > div:first-child { display: none; }
-.af-binding-picker { position: relative; margin: 0; }
+.af-binding-picker { position: relative; flex: none; margin: 0; }
 .af-binding-picker.af-details > summary { padding: 4px 10px; border: .5px solid var(--dsw-alias-border-l3); border-radius: 8px; white-space: nowrap; }
 .af-binding-picker.af-details > summary::before { content: '+'; border: 0; width: auto; height: auto; transform: none; }
 .af-binding-picker > .af-details-body { position: absolute; top: 100%; right: 0; z-index: 5; width: 280px; max-width: 70vw; max-height: 280px; overflow: auto; padding: 12px; border: .5px solid var(--dsw-alias-border-l3); border-radius: 12px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 6px 20px color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent); }
-.af-selected-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.af-binding-picker .af-choices { grid-template-columns: minmax(0,1fr); overflow-wrap: anywhere; }
+.af-selected-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .af-config-panel .af-row-desc { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .af-config-panel .studio-srow + .studio-srow { border-top: .5px solid var(--dsw-alias-border-l2); }
 .ad-record-header-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
