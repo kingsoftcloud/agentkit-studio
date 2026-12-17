@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DshPresetAdmission } from '../src/agent-preset-admission.mjs';
+import { DshPresetAdmission, dshModelSelection } from '../src/agent-preset-admission.mjs';
+import { createNativeEngineRuntime } from '../src/providers/native-engine-runtime.mjs';
+import { createAgentModelSelection } from '../src/host/services/model-selection.mjs';
 import { createAgentRoutes } from '../src/host/routes/agents.mjs';
-import { DEFAULT_KSYUN_MODEL, KSYUN_DEFAULT_ROUTE } from '../src/model-route.mjs';
+import { DEFAULT_KSYUN_MODEL, HARNESS_SERVICE_MODEL_PROVIDER, KSYUN_DEFAULT_ROUTE } from '../src/model-route.mjs';
 
 function admissionFor(options = {}) {
   const admission = new DshPresetAdmission({ getAgent: () => assert.fail(), registry: { register: async () => () => {} }, ...options });
@@ -69,10 +71,56 @@ test('cloud deployments and managed defaults never borrow choices from another d
   }
 });
 
-test('the same Harness preset uses only the model belonging to the session workspace', async () => {
-  const { register, read } = admissionFor({ resolveHarnessWorkspace: cwd => cwd && ({
-    workspaceRoot: cwd, modelSelection: { provider: 'engine', model: cwd.slice(1), extra: 'private' },
-  }) });
+test('Studio-managed Harness selects the Agent primary and keeps bound alternatives after reopening', async () => {
+  const cwd = process.cwd();
+  const workspace = { workspaceRoot: cwd, managed: true,
+    modelSelection: { provider: HARNESS_SERVICE_MODEL_PROVIDER, model: 'workspace-default' } };
+  const runtime = createNativeEngineRuntime({ stateRoot: cwd, env: {},
+    starHarness: { enabled: true, routes: [workspace], route: () => workspace } });
+  const settings = { values: { modelProfiles: [
+    { id: 'other', dshProvider: 'other-route', modelName: 'second' },
+    { id: 'primary', dshProvider: 'fixture', modelName: 'first' },
+    { id: 'alternate', dshProvider: 'fixture', modelName: 'second' },
+  ] } };
+  const agent = { metadata: { id: 'test-harness', revision: 1, local: true },
+    spec: { runtime: { type: 'harness' }, bindings: { modelProfileId: 'primary', modelProfileIds: ['primary', 'alternate', 'gateway-only'] } } };
+  const admission = new DshPresetAdmission({ getAgent: async () => agent, registry: { register: async () => () => {} },
+    getActiveModel: async () => settings,
+    getModelSelection: createAgentModelSelection({ dshModelSelection, agentStorePromise: { captureRevision() {} },
+      models: { settings: () => settings.values, profile: modelName => ({ id: 'primary', modelName }) } }),
+    resolveHarnessWorkspace: dir => runtime.serviceWorkspace(dir) });
+  const first = await admission.ensure(agent.metadata.id, { cwd });
+  const choices = [{ provider: 'fixture', model: 'first' }, { provider: 'fixture', model: 'second' }];
+  assert.deepEqual(first.modelSelection, choices[0]);
+  assert.deepEqual(await admission.modelChoices(first.presetId, cwd), choices);
+  const reopened = await admission.ensure(agent.metadata.id, { cwd, requestedPresetId: first.presetId });
+  assert.equal(reopened.reused, true);
+  assert.deepEqual(await admission.modelChoices(reopened.presetId, cwd), choices);
+  const admit = (revision, spec, options) => admission.ensure(agent.metadata.id, { cwd, ...options,
+    agent: { ...agent, metadata: { ...agent.metadata, revision }, spec: { ...agent.spec, ...spec } } });
+  const missing = { bindings: { modelProfileId: 'gateway-only' } };
+  const history = await admit(2, missing, { allowUnavailableResources: true });
+  assert.deepEqual(await admission.modelChoices(history.presetId, cwd), []);
+  await assert.rejects(admit(2, missing), { code: 'NATIVE_ENGINE_MODEL_UNAVAILABLE' });
+  const pinned = { sub_agents: [{ name: 'reader', instructions: 'Read', model_profile_id: 'primary' }] };
+  const withChild = await admit(3, pinned);
+  pinned.sub_agents[0].model_profile_id = 'alternate';
+  assert.deepEqual(await admission.modelChoices(withChild.presetId, cwd), [choices[0]]);
+  await assert.rejects(admit(4, pinned), { code: 'NATIVE_ENGINE_CHILD_MODEL_UNAVAILABLE' });
+  const alias = await admit(5, { bindings: { modelProfileId: 'first' } });
+  assert.deepEqual(alias.modelSelection, choices[0]);
+  const legacy = await admit(6, { bindings: {} });
+  assert.deepEqual(legacy.modelSelection, workspace.modelSelection);
+  assert.deepEqual(await admission.modelChoices(legacy.presetId, cwd), [workspace.modelSelection]);
+});
+
+test('an external Harness keeps its own workspace model even when the Agent binds local profiles', async () => {
+  const { register, read } = admissionFor({
+    getActiveModel: () => ({ values: { modelProfiles: [{ id: 'unused', dshProvider: 'local', modelName: 'local' }] } }),
+    resolveHarnessWorkspace: cwd => cwd && ({
+      workspaceRoot: cwd, modelSelection: { provider: 'engine', model: cwd.slice(1), extra: 'private' },
+    }),
+  });
   const id = await register('harness', { modelProfileId: 'unused' });
   assert.deepEqual(await read(id, '/a'), [{ provider: 'engine', model: 'a' }]);
   assert.deepEqual(await read(id, '/b'), [{ provider: 'engine', model: 'b' }]);

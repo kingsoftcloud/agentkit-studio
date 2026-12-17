@@ -257,7 +257,8 @@ export function createNativeEngineRuntime({ stateRoot, env = process.env, spawnE
     },
     serviceWorkspace(cwd) {
       const route = cwd === undefined ? onlyRoute() : routeFor(cwd);
-      return route && { workspaceRoot: route.workspaceRoot, modelSelection: { ...route.modelSelection } };
+      return route && { workspaceRoot: route.workspaceRoot, modelSelection: { ...route.modelSelection },
+        acceptsModelProfiles: route.managed === true };
     },
     applicationPreview: cwd => routeFor(cwd)?.preview,
     async readDeliveryEvidence({ sessionId, runId, cwd, signal }) {

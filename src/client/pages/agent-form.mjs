@@ -23,6 +23,19 @@ const FLUSH_HELP = '压缩前刷新在上下文压缩前提取记忆候选；轮
 const EXTRACTION_HELP = '按累计的新对话提炼长期事实与偏好，会产生额外模型用量，每个任务最多调用 5 次。需选择候选写入、轮次后刷新和评估或实际写入；运行与子任务面板可查看状态和额外用量。';
 const ROLLOUT_DESC = { shadow: '仅评估候选策略，不写入记忆库。', enabled: '实际写入本地记忆库，请确认后再开启。', off: '不写入记忆库，已写入事实仍可召回。' };
 
+async function harnessModels(hostRemote, signal) {
+  const query = { kind: 'model', runtimeType: 'harness', limit: 200 };
+  const first = await hostRemote.resources(query);
+  const items = [...first.items];
+  let cursor = first.nextCursor;
+  while (cursor && !signal.aborted) {
+    const page = await hostRemote.resources({ ...query, cursor });
+    items.push(...page.items);
+    cursor = page.nextCursor;
+  }
+  return { items, defaultModel: first.defaultModel };
+}
+
 // Labels are presentation only. Never identify or bind a model by its name.
 function distinguishModels(models) {
   const counts = values => {
@@ -222,7 +235,9 @@ export function createAgentForm({
       Promise.allSettled(['model', 'tool', 'mcp', 'skill'].map(kind => kind === 'model' && form.runtime === 'ksxc'
         ? useKsxcEnvironment ? ksxcModelRequest && hostRemote.ksxcEnvironmentModels(ksxcModelRequest, request.signal)
           : hostRemote.ksxcModels(request.signal)
-        : kind === 'model' && form.runtime === 'codex' && !cloudEditing ? hostRemote.codexModels() : hostRemote.resources(kind === 'tool' ? { kind, runtimeType: form.runtime } : kind)))
+        : kind === 'model' && form.runtime === 'codex' ? hostRemote.codexModels()
+        : kind === 'model' && form.runtime === 'harness' ? harnessModels(hostRemote, request.signal)
+        : hostRemote.resources(kind === 'tool' ? { kind, runtimeType: form.runtime } : kind)))
         .then(results => {
           if (!alive) return;
           const next = {};
@@ -230,8 +245,8 @@ export function createAgentForm({
             next[kind] = results[index]?.status === 'fulfilled' && Array.isArray(results[index].value?.items)
               ? results[index].value.items : [];
           });
-        next.model = distinguishModels(next.model);
-        setCatalog(next);
+          next.model = distinguishModels(next.model);
+          setCatalog(next);
           if (!editing && form.runtime === 'harness' && !Object.hasOwn(originalBindings, 'tools'))
             setSelectedTools(nativeDefaultToolsFromCatalog(next.tool));
           const defaultId = results[0]?.value?.defaultModel || next.model?.[0]?.resourceId || '';
@@ -248,6 +263,10 @@ export function createAgentForm({
           if (next.model.length) setCatalogStatus('ready');
           else {
             setCatalogStatus('error');
+            if (form.runtime === 'harness' && results[0]?.status === 'fulfilled') {
+              setError('请先在「设置 → 模型」中添加或启用模型，再刷新列表。');
+              return;
+            }
             const failed = results.find(result => result.status === 'rejected');
             setError(useKsxcEnvironment && !ksxcModelRequest || form.runtime === 'ksxc' && editing && !useKsxcEnvironment && !ksxcGateway.reachable ? ''
               : failed?.reason?.message || (form.runtime === 'ksxc' ? '这个 KSXC 账号还没有可用模型。' : '模型资源目录读取失败'));
@@ -289,7 +308,8 @@ export function createAgentForm({
       const memoryValidation = validateAgentMemoryConfig({ ...memoryConfig, source: effectiveMemorySource });
       if (!memoryValidation.ok) { setError(memoryValidation.errors.map(item => item.message).join('；')); showAdvanced(2); return; }
       if (form.runtime === 'harness' && !cloudEditing) {
-        const roleError = validateNativeRoleDrafts(nativeRoles, { modelIds: selectedModels.length ? selectedModels : [selectedModel],
+        const roleError = validateNativeRoleDrafts(nativeRoles, { defaultModelId: selectedModel,
+          modelIds: selectedModels.length ? selectedModels : [selectedModel],
           toolIds: selectedTools, hasMcp: selectedMcp.length > 0, toolResources: catalog.tool });
         if (roleError) { setError(roleError); showAdvanced(2); return; }
       }
@@ -510,7 +530,7 @@ export function createAgentForm({
     };
     const modelPicker = (options, label) => Select({ 'aria-label': label, value: selectedModel, onChange: event => setDefaultModel(event.target.value) },
       h('option', { value: '' }, catalogStatus === 'loading' ? '正在读取模型…' : '请选择模型'),
-      form.runtime === 'ksxc' && editing && selectedModel && !catalog.model.some(item => item.resourceId === selectedModel)
+      editing && selectedModel && !chosenModel
         ? h('option', { value: selectedModel }, `${selectedModel}（当前绑定，目录暂不可用）`) : null,
       options.map(resource => h('option', { key: resource.resourceId, value: resource.resourceId }, resource.displayName || resource.name || resource.resourceId)));
     const modelSettings = () => window?.dispatchEvent(new window.CustomEvent('agentkit-studio:open-settings', { detail: 'models' }));
@@ -519,6 +539,7 @@ export function createAgentForm({
       !cloudEditing && form.runtime === 'ksxc' ? Row({ title: '企业模型目录', desc: useKsxcEnvironment ? '由 AgentEngine 使用输入的环境变量查询。' : '使用 Studio 设置中已连接的 WPS 企业账号。' },
         Button({ size: 'sm', onClick: useKsxcEnvironment ? loadKsxcEnvironment : () => refreshKsxc(value => value + 1) }, '刷新目录')) : null,
       !cloudEditing && form.runtime === 'codex' ? Note({ role: 'status' }, '可选 Codex 账户模型或已配置的网关模型；网关模型使用对应提供商的凭证和 API 设置。导出运行包时只支持网关模型。') : null,
+      !cloudEditing && form.runtime === 'harness' ? Note({ role: 'status' }, '这里只列出本机已启用的模型。如需其他模型，请在「设置 → 模型」中添加后刷新。') : null,
       !cloudEditing ? Section({ title: workbenchForm ? '模型配置' : '模型' },
         workbenchForm ? h('div', { className: 'af-grid-2' },
           Field({ label: '模型来源', 'data-required': true }, Select({ 'aria-label': '模型来源', value: selectedSource, disabled: !modelSources.length,
@@ -581,7 +602,7 @@ export function createAgentForm({
       Section({ title: '记忆' },
         Row({ title: '跨会话记忆' }, Switch({ 'aria-label': '启用跨会话记忆', checked: memoryEnabled, disabled: cloudEditing, onChange: event => updateMemory({ enabled: event.target.checked }) })), memoryConfigPanel()),
       form.runtime === 'harness' && !cloudEditing ? nativeRoleFields({ roles: nativeRoles, onChange: setNativeRoles,
-        models: catalog.model, selectedModels: selectedModels.length ? selectedModels : [selectedModel],
+        models: catalog.model, defaultModelId: selectedModel,
         tools: catalog.tool, selectedTools, hasMcp: selectedMcp.length > 0 }) : null);
     const confirmationSection =
       Section({ title: '确认配置' },

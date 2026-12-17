@@ -17,6 +17,22 @@ test('gateway model catalog supports all pages and case insensitive search', asy
   assert.deepEqual((await listStudioResources({ models, query: { kind: 'model', query: 'gLm' } })).items.map(item => item.resourceId), ['model-63']);
 });
 
+test('Harness authoring only offers enabled local profiles, while the gateway catalog remains available elsewhere', async () => {
+  const models = {
+    settings: () => ({ modelProfiles: [
+      { id: 'disabled', modelName: 'hidden', enabled: false },
+      { id: 'other', modelName: 'alternate' },
+      { id: 'main', modelName: 'primary', default: true },
+    ] }),
+    catalog: () => ({ items: [{ id: 'gateway-only' }], defaultModel: 'gateway-only' }),
+  };
+  const result = await listStudioResources({ models, query: { kind: 'model', runtimeType: 'harness' } });
+  assert.deepEqual(result.items.map(item => item.resourceId), ['other', 'main']);
+  assert.equal(result.defaultModel, 'main');
+  const all = await listStudioResources({ models, query: { kind: 'model' } });
+  assert.deepEqual(all.items.map(item => item.resourceId), ['other', 'main', 'gateway-only']);
+});
+
 test('the StarFlow model catalogue identifies the owning connection without returning credentials', async () => {
   const models = {
     settings: async () => ({ modelProfiles: [
