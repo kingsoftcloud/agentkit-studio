@@ -65,6 +65,26 @@ async function editor(page, first) {
     await page.keyboard.press('Escape');
     await expect(settings).toBeFocused();
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    await openStudioSettings(page, /^(关于|About)/);
+    const nav = page.getByRole('dialog').getByRole('navigation');
+    const presets = nav.getByRole('button', { name: /^(Agent 预设|Agent presets)$/i });
+    await expect(presets).toHaveCount(0);
+    await page.getByText('高级设置', { exact: true }).click();
+    const toggle = page.getByRole('switch', { name: '显示 Agent 预设', exact: true });
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await toggle.click();
+    await expect(presets).toBeVisible();
+    await presets.click();
+    await expect(page.locator('li[data-agent-preset-id="standard"]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await openStudioSettings(page);
+    await expect(presets).toBeVisible();
+    await nav.getByRole('button', { name: /^(关于|About)$/ }).click();
+    await page.getByText('高级设置', { exact: true }).click();
+    await toggle.click();
+    await expect(presets).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
   }
   await openStudioSettings(page, /^(模型|Models)$/);
   await expect(desktopModelsButton(page)).toHaveAttribute('aria-current', 'true');

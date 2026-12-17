@@ -1,5 +1,5 @@
 export function createSettingsLauncher({
-  ui: { React: { createElement: h, useEffect, useState }, IconSettingsOutlineMedium, Tooltip, Menu },
+  ui: { React: { createElement: h, useEffect, useState }, IconSettingsOutlineMedium, InfoIcon, Tooltip, Menu },
   icons: { IconDatabaseOutlineRegular, IconShieldOutlineRegular, IconRemoteConnectionOutlineRegular, IconChevronUpOutlineRegular },
   window = globalThis.window
 }) {
@@ -44,6 +44,10 @@ export function createSettingsLauncher({
         if (title) items.push({ id, label: title, icon: h(Icon, { size: 15 }) });
       }
       if (items.length) items.push({ type: 'separator', id: 'divider' });
+      if (sections.some(section => section.id === 'agentkit-about')) items.push({
+        id: 'agentkit-about', label: label === 'Settings' ? 'About AgentKit Studio' : '关于 AgentKit Studio',
+        icon: h(InfoIcon, { size: 15 }),
+      });
       items.push({
         id: 'all', label: ({ 设置: '全部设置', Settings: 'All settings' })[label] ?? label,
         icon: h(IconSettingsOutlineMedium, { size: 15 }), shortcut: settingsShortcut,

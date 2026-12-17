@@ -136,7 +136,8 @@ test('parent Studio mounting preserves local composer services and never install
   assert.ok(registered.some(entry => entry.name === 'settings.section' && entry.id === 'agentkit-cloud-credentials'));
   assert.ok(!registered.some(entry => entry.name === 'settings.section' && entry.id === 'agentkit-studio'));
   assert.ok(registered.some(entry => entry.name === 'settings.general.group.interaction.item' && entry.id === 'agentkit-prompt-prediction'));
-  assert.ok(registered.some(entry => entry.name === 'settings.general.group.updates.item' && entry.id === 'agentkit-version-details'));
+  assert.ok(registered.some(entry => entry.name === 'settings.section' && entry.id === 'agentkit-about'));
+  assert.ok(registered.some(entry => entry.name === 'settings.section.icon' && entry.id === 'agent-presets'));
   assert.ok(!registered.some(entry => entry.id === 'agentkit-privacy'), 'Web does not show a desktop-only telemetry row');
   assert.ok(registered.some(entry => entry.name === 'settings.models.footer' && entry.id === 'agentkit-credential-guide'));
   assert.ok(effects.includes('agentkit-studio: KSXC gateway visibility'));
@@ -159,6 +160,7 @@ test('parent Studio mounting preserves local composer services and never install
   assert.ok(!effects.includes('agentkit-studio:model-cards'));
   assert.ok(!registered.some(entry => entry.name === 'conversation.hero.agentPreset'), 'paired phone keeps the DSH native preset picker');
   assert.ok(!registered.some(entry => entry.id === 'agentkit-cloud-credentials'));
+  assert.ok(!registered.some(entry => entry.id === 'agentkit-about'), 'paired phone cannot inspect local setup');
   assert.ok(!registered.some(entry => entry.id === 'agentkit-studio-welcome-agent'));
   for (const id of ['agentkit-studio-cloud-status', 'agentkit-studio-native-children']) {
     assert.ok(!registered.some(entry => entry.id === id), `${id} must not request the owner's Agent list on a paired phone`);

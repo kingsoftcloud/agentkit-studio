@@ -155,7 +155,10 @@ try {
   await page.locator('.studio-agent-trigger').waitFor({ state: 'visible', timeout: 30000 });
   stage = 'preset-visibility';
   const button = name => page.getByRole('button', { name, exact: true });
-  await openStudioSettings(page);
+  await openStudioSettings(page, /^关于/);
+  assert.equal(await button('Agent 预设').count(), 0);
+  await page.getByText('高级设置', { exact: true }).click();
+  await page.getByRole('switch', { name: '显示 Agent 预设', exact: true }).click();
   await button('Agent 预设').click();
   await page.locator('li[data-agent-preset-id="standard"]').waitFor({ state: 'visible' });
   const generated = page.locator(`li[data-agent-preset-id="${admission.presetId}"]`);

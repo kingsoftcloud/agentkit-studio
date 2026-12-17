@@ -269,7 +269,8 @@ export async function verifyStudioClientPages(page) {
       const dialog = page.getByRole('dialog');
       await dialog.getByRole('button', { name: '通用设置', exact: true }).click();
       assert.equal(await dialog.getByRole('button', { name: 'AgentKit Studio', exact: true }).count(), 0);
-      await dialog.getByText('组件与连接信息', { exact: true }).click();
+      assert.equal(await dialog.getByRole('button', { name: 'Agent 预设', exact: true }).count(), 0);
+      await dialog.getByRole('navigation').getByRole('button', { name: '关于', exact: true }).click();
       await dialog.locator('.studio-version-details').getByText('已连接', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden', timeout: 10000 });

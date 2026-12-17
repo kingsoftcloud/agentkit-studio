@@ -346,8 +346,17 @@ export function mountStudio(ctx, app) {
     if (window.dshDesktop?.telemetry) ctx.slots.inject('settings.general.group.data.item', () => ctx.slots.register(
       { name: 'settings.general.group.data.item', id: 'agentkit-privacy', order: 96 }, ui.StudioPrivacySettings,
     ));
-    ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register(
-      { name: 'settings.general.group.updates.item', id: 'agentkit-version-details', order: 102 }, ui.StudioVersionDetails,
+    ctx.slots.inject('settings.section', () => ctx.slots.register({
+      name: 'settings.section', id: 'agentkit-about', order: 1000, label: '关于',
+    }, () => h(ui.StudioAbout, { studioPresets })));
+    ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+      name: 'settings.section.icon', id: 'agentkit-about',
+    }, ({ size }) => h(ui.InfoIcon, { size })));
+    if (studioPresets) ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+      name: 'settings.section.icon', id: 'agent-presets', priority: -20,
+    }, ui.StudioPresetIcon));
+    if (window.dshDesktop?.updates) ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register(
+      { name: 'settings.general.group.updates.item', id: 'agentkit-update', order: 102 }, ui.StudioUpdate,
     ));
     ctx.slots.inject('settings.models.footer', () => ctx.slots.register(
       { name: 'settings.models.footer', id: 'agentkit-credential-guide', order: 100 },
