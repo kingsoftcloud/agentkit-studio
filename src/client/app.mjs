@@ -107,7 +107,7 @@ export function createStudioApp({ DshConnectorLinks, React, ReactDOM, primitives
   Object.assign(ui, createStudioTeamPages({ ui, hostRemote, actions, window, CustomEvent }));
   Object.assign(ui, createTemplateResourcePages({ ui, hostRemote, actions, DshConnectorLinks, window, CustomEvent }));
   Object.assign(ui, createStudioShell({ ui, hostRemote, documentEffects }));
-  ui.StudioSettingsLauncher = createSettingsLauncher({ ui, window });
+  ui.StudioSettingsLauncher = createSettingsLauncher({ ui, icons: primitives, window });
   Object.assign(ui, createStudioSettingsRows({ ui, hostRemote, window, Switch: primitives.Switch, versions: readProductVersions(window.__AGENTKIT_STUDIO__) }));
 
 

@@ -157,10 +157,12 @@ export function mountStudio(ctx, app) {
   ctx.slots.inject('settings.general.group.data.item', () => ctx.slots.register(
     { name: 'settings.general.group.data.item', id: 'agentkit-template-cache', order: 95 }, createTemplateCacheRow(React, hostRemote),
   ));
-  // The public launcher owns only the entry button. DSH retains settings
-  // state, shortcuts and the original modal, including Studio's sections.
+  // Only the launcher changes. DSH owns the dialog, keyboard shortcut and section registry.
   ctx.slots.inject('settings.launcher', () => ctx.slots.register(
-    { name: 'settings.launcher', locale: 'settings', priority: -20 }, StudioSettingsLauncher,
+    {
+      name: 'settings.launcher', locale: 'settings', priority: -20,
+      inject: () => ({ getSections: () => ctx.slots.entries('settings.section').map(entry => entry.options) }),
+    }, StudioSettingsLauncher,
   ));
   // DSH owns the official composer and its native session.prompt path.
   // Studio does not inject a sink or bridge into InputHub. The authoring

@@ -1,4 +1,5 @@
 /** Verify the native model editor on an isolated Studio Web. The test creates and removes its own provider. */
+import { openStudioSettings } from './verify-studio-settings-menu.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -37,9 +38,8 @@ try {
   await page.addInitScript(() => localStorage.setItem('agentkit-studio:onboarding-done', '1'));
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await page.locator('.studio-agent-trigger').waitFor();
-  await page.getByRole('button', { name: '设置', exact: true }).first().click();
+  await openStudioSettings(page, /^模型$/);
   const settings = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: '通用设置', exact: true }) });
-  await settings.getByRole('button', { name: '模型', exact: true }).click();
   await settings.getByRole('button', { name: /^编辑 金山云模型服务/ }).waitFor();
   pass('preinstalled Kingsoft Cloud model service in the native editor');
   await settings.getByRole('button', { name: '添加模型提供商' }).click();
@@ -79,8 +79,7 @@ try {
   pass('independent cloud credential tab');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('.studio-agent-trigger').waitFor();
-  await page.getByRole('button', { name: '设置', exact: true }).first().click();
-  await settings.getByRole('button', { name: '模型', exact: true }).click();
+  await openStudioSettings(page, /^模型$/);
   await openTestModel();
   assert.equal(await modelName.inputValue(), 'Studio verification');
   pass('edited native model survives reload');

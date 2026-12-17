@@ -1,3 +1,4 @@
+import { openStudioSettings } from './verify-studio-settings-menu.mjs';
 import assert from 'node:assert/strict';
 
 /** Synthetic Agent only, exercised through the actual installed product UI. */
@@ -264,7 +265,7 @@ export async function verifyStudioClientPages(page) {
 
     phase = 'settings';
     for (let cycle = 0; cycle < 2; cycle++) {
-      await page.getByRole('button', { name: '设置', exact: true }).click();
+      await openStudioSettings(page);
       const dialog = page.getByRole('dialog');
       await dialog.getByRole('button', { name: '通用设置', exact: true }).click();
       assert.equal(await dialog.getByRole('button', { name: 'AgentKit Studio', exact: true }).count(), 0);
@@ -276,9 +277,8 @@ export async function verifyStudioClientPages(page) {
     checks.push({ name: 'migrated-settings-reopen-host-ready', passed: true, cycles: 2 });
 
     phase = 'credential-guide';
-    await page.getByRole('button', { name: '设置', exact: true }).click();
+    await openStudioSettings(page, /^模型$/);
     const settings = page.getByRole('dialog');
-    await settings.getByRole('button', { name: '模型', exact: true }).click();
     await settings.getByRole('button', { name: '重新打开凭证引导', exact: true }).click();
     const guide = page.getByRole('dialog').filter({ has: page.locator('[data-studio-onboarding-stage]') });
     await guide.getByText('可以开始对话了', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });

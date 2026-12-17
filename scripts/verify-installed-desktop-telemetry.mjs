@@ -1,4 +1,5 @@
 /** Run an installed Studio package against a loopback HTTPS collector with synthetic data. */
+import { openStudioSettings } from './verify-studio-settings-menu.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
@@ -171,7 +172,7 @@ async function privacySettings(page) {
   const launcher = page.locator('.agentkit-settings-launcher');
   await later.or(launcher).first().waitFor({ state: 'visible', timeout: 90_000 });
   if (await later.isVisible()) await later.click();
-  await launcher.click();
+  await openStudioSettings(page);
   await page.getByRole('button', { name: /^(通用设置|General|General settings)$/i }).click();
   assert.equal(await page.getByRole('button', { name: 'AgentKit Studio', exact: true }).count(), 0);
   const panel = page.locator('[data-studio-privacy]');
