@@ -2680,7 +2680,8 @@
         "Expose the RouteMind Auto model in the Studio catalog.",
         "Dispatch model-backed search for the exact active provider and model.",
         "Group catalog aliases by their upstream connection without changing the actual provider on a selection.",
-        "Preserve adapter-provided model supplier metadata through catalog discovery."
+        "Preserve adapter-provided model supplier metadata through catalog discovery.",
+        "Filter the model directory by the active Session binding, preserve configured provider names, and keep Agent selections out of the global default."
       ],
       "affectedPackages": [
         "packages/client/ui-model-selection",
@@ -2696,11 +2697,16 @@
         "packages/api/settings-controller/src/models.ts",
         "packages/api/settings-controller/src/types.ts",
         "packages/api/settings-controller/tests/models.host.spec.ts",
+        "packages/client/ui-model-selection/README.i18n.yaml",
+        "packages/client/ui-model-selection/README.md",
+        "packages/client/ui-model-selection/README.zh.md",
         "packages/client/ui-model-selection/src/client/ModelSelect.tsx",
+        "packages/client/ui-model-selection/src/client/directory.ts",
         "packages/client/ui-model-selection/src/client/index.ts",
         "packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts",
         "packages/client/ui-model-selection/tests/model-select.client.spec.tsx",
         "packages/llm/llm-pi-ai/src/adapter.ts",
+        "packages/llm/llm-pi-ai/tests/adapter.spec.ts",
         "packages/llm/llm/src/index.ts",
         "packages/llm/llm/src/types.ts",
         "packages/llm/llm/tests/service.spec.ts",
@@ -2730,7 +2736,8 @@
           "packages/web/web/tests/web.spec.ts",
           "packages/api/settings-controller/tests/models.host.spec.ts",
           "packages/web/tool-web/tests/tool-web.spec.ts",
-          "packages/llm/llm/tests/service.spec.ts"
+          "packages/llm/llm/tests/service.spec.ts",
+          "packages/llm/llm-pi-ai/tests/adapter.spec.ts"
         ],
         "integrations": [
           "source",
@@ -2738,7 +2745,7 @@
         ]
       },
       "sequence": 41,
-      "sha256": "45cd27a36c94234070b6bd336c2d7ed267e9d2ca1f6b5211ce76766981e97568"
+      "sha256": "7f92f373d78f4e09de0ea67a39618a7acc14005418a6171adfeb48cd05c47694"
     },
     {
       "id": "096",
@@ -3085,7 +3092,8 @@
         "@deepseek-ai/dsh-llm-pi-ai"
       ],
       "contracts": [
-        "The native Kingsoft Cloud provider uses its existing route and validates a typed key against the gateway before saving. Model discovery reads chat capabilities and preserves explicit user model lists, limits and defaults."
+        "The native Kingsoft Cloud provider uses its existing route and validates a typed key against the gateway before saving. Model discovery reads chat capabilities and preserves explicit user model lists, limits and defaults.",
+        "Keep the preset endpoint, protocol, display name, credential reference and supported reasoning levels across edits and restarts. Require a separate credential for an alternate endpoint."
       ],
       "maintainerRole": "Studio Desktop maintainers",
       "upstreamStatus": {
@@ -3103,7 +3111,14 @@
         ]
       },
       "affectedFiles": [
+        "docs/user/guide/providers.i18n.yaml",
+        "docs/user/guide/providers.md",
+        "docs/user/guide/providers.zh.md",
+        "packages/client/ui-settings-models/README.i18n.yaml",
+        "packages/client/ui-settings-models/README.md",
+        "packages/client/ui-settings-models/README.zh.md",
         "packages/client/ui-settings-models/src/client/ModelListEditor.tsx",
+        "packages/client/ui-settings-models/src/client/ModelReasoningEfforts.tsx",
         "packages/client/ui-settings-models/src/client/ModelsSection.tsx",
         "packages/client/ui-settings-models/src/client/ProviderEditor.tsx",
         "packages/client/ui-settings-models/src/client/store.ts",
@@ -3112,7 +3127,7 @@
         "packages/llm/llm-pi-ai/tests/discovery.spec.ts"
       ],
       "sequence": 49,
-      "sha256": "25bb02624b3ba8fb3203d89df5a3834cc0e60aa7b3e16d4b14643a770ae2f237"
+      "sha256": "45e8e75a23df2ab54d8b17143f8f641d069eb132ee436d8855b16d92b6b470d9"
     },
     {
       "id": "108",
@@ -3268,10 +3283,10 @@
       "sha256": "55303f2e1fc215cf9be1b7f230a7127adc8c05ae4282b5122898c5119c3a84f9"
     }
   ],
-  "patchedTree": "d218ffd92698ddc51eb50138382066a62a0e3a4f",
-  "patchedSourceSha256": "b482bbab5ed94a876fc7df85c6cc3f4a3c71288d6ce1f6279defb438d161f7f7",
+  "patchedTree": "952fe569d012ae12889b5453b3f857133c578975",
+  "patchedSourceSha256": "b3ed87cf24182bb2b91694e9e38b3b39faee198a528932d6f97de6441cc7b1bc",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "5226c8c2279f686786ed709b87a3c644c5d72689b7b100071d66be2f344945a9"
+    "sha256": "4a352f167826c20a01e385142b502f15b7783764c274379438d2f12249b1f2a8"
   }
 }

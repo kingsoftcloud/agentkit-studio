@@ -188,6 +188,47 @@ index e0c423aeb53f5bc2ccd0825626846f1020be3e62..64cd1651ee596c33173c21e174c931be
    it('preserves optional catalog metadata and string provider failures', async () => {
      const { ctx, models } = await boot()
      ctx.llm.registerAdapter(['plain'], new CatalogAdapter('Plain', [
+diff --git a/packages/client/ui-model-selection/README.i18n.yaml b/packages/client/ui-model-selection/README.i18n.yaml
+index e3fbe41070c1110c75add5bf4d6983d2106559db..a0000d3dfb20c72de271bfe77f4aac76edaa1e8a 100644
+--- a/packages/client/ui-model-selection/README.i18n.yaml
++++ b/packages/client/ui-model-selection/README.i18n.yaml
+@@ -9,8 +9,8 @@
+   en: 4cb6feb12e46f3a0
+   zh: eea39dd76fe1fa8b
+ /deepseek-ai-dsh-client-ui-model-selection/summary:
+-  en: 440872a618e59b3c
+-  zh: b5b15458f7258291
++  en: 9c59e27012ce6e8a
++  zh: 0f9a142bf7e8bfbb
+ /deepseek-ai-dsh-client-ui-model-selection/table-of-contents:
+   en: d152484eb41ac6b4
+   zh: 09388d293f9be9cb
+diff --git a/packages/client/ui-model-selection/README.md b/packages/client/ui-model-selection/README.md
+index f209f94f8299a7cc889d562a749cec48910348d5..aae4d8be4acc6f19b216cb43493831a6da6a2cf6 100644
+--- a/packages/client/ui-model-selection/README.md
++++ b/packages/client/ui-model-selection/README.md
+@@ -11,6 +11,8 @@ Desktop product events use the optional [product analytics service](../product-a
+ 
+ ## Summary
+ 
++AgentKit Studio scopes both menus to bound provider and model IDs. Changes stay in the Agent session.
++
+ The Web GUI lets users switch the model and reasoning effort for an existing session through either the `/model` popup or the composer's model control. Both surfaces present the same provider-grouped choices, and the selected model determines the available effort names and default. Local continuable subagents offer both controls without changing the parent or user default. A complete selection applies to the next request; a running step keeps the model and effort it started with.
+ 
+ ## Table of Contents
+diff --git a/packages/client/ui-model-selection/README.zh.md b/packages/client/ui-model-selection/README.zh.md
+index a97dd5d95d42e5a7974733ca518c422dd1c8eb34..f3a1b1aaa65a8ec2508e752bf7ae0be12c33b8f3 100644
+--- a/packages/client/ui-model-selection/README.zh.md
++++ b/packages/client/ui-model-selection/README.zh.md
+@@ -11,6 +11,8 @@ kind: "package-reference"
+ 
+ ## 概述
+ 
++AgentKit Studio 按绑定的提供商和模型 ID 筛选两个菜单。切换模型或推理等级只影响当前 Agent 会话。
++
+ Web GUI 允许用户通过 `/model` 弹窗或 composer 模型控件切换既有会话使用的模型与推理（reasoning）强度。两个界面呈现同一组按提供方分组的选择；所选模型决定可用的推理强度名称与默认值。本地可继续子代理也提供两个控件，不改变父代理或用户默认值。完整选择从下一次请求开始生效；运行中的步骤保留其启动时的模型与推理强度。
+ 
+ ## 目录
 diff --git a/packages/client/ui-model-selection/src/client/ModelSelect.tsx b/packages/client/ui-model-selection/src/client/ModelSelect.tsx
 index 3cb84c2e132e9cd54cdf2b2451d24d1ca20c0bbe..e27aba2e6f8fc609665fc0cfc966d073b1eba60a 100644
 --- a/packages/client/ui-model-selection/src/client/ModelSelect.tsx
@@ -307,6 +348,135 @@ index 3cb84c2e132e9cd54cdf2b2451d24d1ca20c0bbe..e27aba2e6f8fc609665fc0cfc966d073
                                  ? <StateDot state="ongoing" />
                                  : selected ? <IconCheckOutlineRegular /> : null}
                              </span>
+diff --git a/packages/client/ui-model-selection/src/client/directory.ts b/packages/client/ui-model-selection/src/client/directory.ts
+index 859ba6b4a0ef6878db7812dec2163052934c8373..04c7385053283a0462c5d5297fa4b547fb8ed395 100644
+--- a/packages/client/ui-model-selection/src/client/directory.ts
++++ b/packages/client/ui-model-selection/src/client/directory.ts
+@@ -12,7 +12,7 @@ import type {
+ import type { ModelCatalogFailure, ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
+ import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
+ import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
+-import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
++import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+ import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
+ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+ import type { ModelCatalogDirectory } from './catalog.ts'
+@@ -46,6 +46,12 @@ export function modelSelectable(address: SubagentAddress | undefined): boolean {
+   return address === undefined || address.mode === 'continuable'
+ }
+ 
++/** Optional Session policy. A missing model asks about a provider-level failure. */
++interface ModelScope {
++  accepts: (provider: string, model?: string) => boolean
++  saveDefault?: false
++}
++
+ /** One session's shared directory controller; disposed with the session scope. */
+ export class ModelDirectory {
+   /** The shared snapshot both entries render from (uSES-safe store). */
+@@ -56,6 +62,7 @@ export class ModelDirectory {
+   /** Latest selection operation wins; an older response never overwrites a newer one. */
+   private generation = 0
+   private disposed = false
++  private scope: ModelScope | undefined
+   private readonly unsubscribeCatalog: () => void
+   private readonly unsubscribeSelection: () => void
+ 
+@@ -70,7 +77,7 @@ export class ModelDirectory {
+    */
+   constructor(
+     private readonly selectModel: (
+-      selection: ModelSelection,
++      selection: ModelSelection & { saveDefault?: false },
+     ) => Promise<RemoteResult<SessionSelectModelValue>>,
+     private readonly sessionId: SessionId,
+     private readonly address: () => SubagentAddress | undefined,
+@@ -85,6 +92,21 @@ export class ModelDirectory {
+   }
+ 
+   /**
++   * Limit both pickers to the owning Session's choices, even during catalog refresh.
++   * @param scope - route predicate and optional Session-only persistence.
++   * @returns an idempotent cleanup that cannot clear a newer scope.
++   */
++  setModelScope(scope: ModelScope): () => void {
++    this.scope = scope
++    this.syncInputs()
++    return () => {
++      if (this.scope !== scope) return
++      this.scope = undefined
++      this.syncInputs()
++    }
++  }
++
++  /**
+    * Ensure the Host generation's shared available catalog is loaded.
+    * @returns the fresh directory value.
+    */
+@@ -104,12 +126,18 @@ export class ModelDirectory {
+    */
+   async select(selection: ModelSelection): Promise<RemoteResult<void>> {
+     this.assertAvailable()
++    const { provider, model } = selection
++    if (this.scope && !this.scope.accepts(provider, model)) {
++      return { ok: false, error: new RemoteError('session/model-unavailable',
++        'This model is unavailable in the current Session', { provider, model }) }
++    }
+     const previous = this.store.getSnapshot().current
+     const previousEffort = previous?.reasoningEffort ?? (previous === null ? undefined : this.catalog.reasoningFor(previous)?.defaultEffort)
+     const nextEffort = selection.reasoningEffort ?? this.catalog.reasoningFor(selection)?.defaultEffort
+     const generation = ++this.generation
+     this.store.update((s) => { s.status = 'selecting'; s.pending = selection; s.error = null })
+-    const result = await this.selectModel(selection)
++    const sessionOnly = this.scope?.saveDefault === false && this.address() === undefined
++    const result = await this.selectModel(sessionOnly ? { ...selection, saveDefault: false } : selection)
+     if (this.disposed || generation !== this.generation) {
+       return result.ok ? { ok: true, value: undefined } : result
+     }
+@@ -164,6 +192,16 @@ export class ModelDirectory {
+   private syncInputs(): void {
+     if (this.disposed) return
+     const catalog = this.catalog.store.getSnapshot()
++    const accepts = this.scope?.accepts
++    let groups = catalog.value?.groups ?? []
++    let failures = catalog.value?.failures ?? []
++    if (accepts) {
++      groups = groups.flatMap((group) => {
++        const models = group.models.filter(model => accepts(group.id, model.id))
++        return models.length ? [{ ...group, models }] : []
++      })
++      failures = failures.filter(failure => accepts(failure.id))
++    }
+     const projected = modelSelectionProjection(this.projected.getSnapshot())
+     const defaultSelection = this.address() === undefined
+       ? catalog.value?.default
+@@ -178,8 +216,7 @@ export class ModelDirectory {
+         current: catalog.value === null ? null : this.store.getSnapshot().current,
+         ...retainedEffort === undefined ? {} : { retainedEffort },
+         routable: null,
+-        groups: catalog.value?.groups ?? [],
+-        failures: catalog.value?.failures ?? [],
++        groups, failures,
+         status: catalog.status === 'error' ? 'error' : 'loading',
+         pending: this.store.getSnapshot().pending,
+         error: catalog.error,
+@@ -187,14 +224,13 @@ export class ModelDirectory {
+       return
+     }
+     const selection = projected.next ?? defaultSelection
+-    const routable = selection !== undefined && catalog.value.groups.some(group => group.id === selection.provider
++    const routable = selection !== undefined && groups.some(group => group.id === selection.provider
+       && group.models.some(model => model.id === selection.model))
+     this.store.set({
+       current: selection ?? null,
+       ...retainedEffort === undefined ? {} : { retainedEffort },
+       routable,
+-      groups: catalog.value.groups,
+-      failures: catalog.value.failures,
++      groups, failures,
+       status: this.store.getSnapshot().status === 'selecting'
+         ? 'selecting'
+         : 'ready',
 diff --git a/packages/client/ui-model-selection/src/client/index.ts b/packages/client/ui-model-selection/src/client/index.ts
 index 3918baa7f4d7f41158f16f3f05f8ea1f8db58940..ec429edeccbf8732337cdc33ab521bccd529e71a 100644
 --- a/packages/client/ui-model-selection/src/client/index.ts
@@ -341,7 +511,7 @@ index 3918baa7f4d7f41158f16f3f05f8ea1f8db58940..ec429edeccbf8732337cdc33ab521bcc
            ? { active: true } : {}),
        })
 diff --git a/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts b/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts
-index c3e015d905d8eea4a883faf80bb81b76d7c26bf3..e2194ce95be97e269bc8e96a726ee96b36a18172 100644
+index c3e015d905d8eea4a883faf80bb81b76d7c26bf3..c21bd622b98a4736a02a1d8b7c56250e419b486c 100644
 --- a/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts
 +++ b/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts
 @@ -300,6 +300,38 @@ describe('ui-model-selection dual entry', () => {
@@ -383,6 +553,48 @@ index c3e015d905d8eea4a883faf80bb81b76d7c26bf3..e2194ce95be97e269bc8e96a726ee96b
    it('a seat selection is the current the popup marks active next — one shared state', async () => {
      const b = await bench()
      b.mint('s1')
+@@ -373,6 +405,41 @@ describe('ui-model-selection dual entry', () => {
+     }
+   })
+ 
++  it('scopes both model entries by provider and model without changing the shared catalog or default', async () => {
++    const b = await bench()
++    try {
++      b.mint('bound')
++      b.mint('ordinary')
++      const directory = b.ctx.modelDirectories.directoryFor(sid('bound'))
++      const provider = 'deepseek-official'
++      const model = 'deepseek-v4-flash'
++      const clearFirst = directory.setModelScope({
++        accepts: (id, choice) => id === provider && (choice === undefined || choice === model), saveDefault: false,
++      })
++      const options = () => b.popup().options(projection('bound'), new AbortController().signal)
++      const first = await options()
++      expect(first).toHaveLength(1)
++      expect(b.seat().inject!(sid('bound')).directory.getSnapshot().groups).toEqual([
++        { ...GROUPS[0], models: [GROUPS[0]!.models[0]] },
++      ])
++      expect((await b.ctx.modelDirectories.directoryFor(sid('ordinary')).load()).groups).toEqual(GROUPS)
++      await directory.select({ provider, model })
++      expect(b.lastSelection()).toMatchObject({ provider, model, saveDefault: false })
++      const clearNext = directory.setModelScope({ accepts: id => id === 'external', saveDefault: false })
++      clearFirst()
++      expect(await options()).toHaveLength(1)
++      expect(directory.store.getSnapshot().groups).toEqual([GROUPS[1]])
++      expect(await directory.select({ provider, model })).toMatchObject({ ok: false, error: { code: 'session/model-unavailable' } })
++      expect(b.calls.select).toBe(1)
++      clearNext()
++      expect(directory.store.getSnapshot().groups).toEqual(GROUPS)
++      await directory.select({ provider, model })
++      expect(b.lastSelection()).not.toHaveProperty('saveDefault')
++    } finally {
++      await b.ctx.fiber.dispose()
++    }
++  })
++
+   it('both entries share one directory instance per session, isolated across sessions', async () => {
+     const b = await bench()
+     b.mint('a')
 diff --git a/packages/client/ui-model-selection/tests/model-select.client.spec.tsx b/packages/client/ui-model-selection/tests/model-select.client.spec.tsx
 index 88a23d4347166f00793b2279ac82cd55358790d7..c96daab802f400958de25faaf72c70f1ccc2a588 100644
 --- a/packages/client/ui-model-selection/tests/model-select.client.spec.tsx
@@ -432,7 +644,7 @@ index 88a23d4347166f00793b2279ac82cd55358790d7..c96daab802f400958de25faaf72c70f1
 +    .toBe('agentkit-studio-harness-service')
 +})
 diff --git a/packages/llm/llm-pi-ai/src/adapter.ts b/packages/llm/llm-pi-ai/src/adapter.ts
-index 344f0c92896f09662b95a0215af6a5a8e137b825..9f422e6b88913a76beeb11618d147b004264af97 100644
+index 344f0c92896f09662b95a0215af6a5a8e137b825..0f78eb5e0d83a181bb7eaa86bc84a06238cb3b63 100644
 --- a/packages/llm/llm-pi-ai/src/adapter.ts
 +++ b/packages/llm/llm-pi-ai/src/adapter.ts
 @@ -396,12 +396,18 @@ export class PiAiAdapter extends LlmAdapter {
@@ -447,8 +659,8 @@ index 344f0c92896f09662b95a0215af6a5a8e137b825..9f422e6b88913a76beeb11618d147b00
 -      }))
 +      return snapshot.models.getModels(provider).map((model) => {
 +        const hostname = URL.canParse(model.baseUrl) ? new URL(model.baseUrl).hostname : ''
-+        const upstream = hostname === 'kspmas.ksyun.com' ? { id: 'starflow', name: '星流' }
-+          : hostname === 'api.deepseek.com' ? { id: 'deepseek-official', name: 'DeepSeek 官方' } : undefined
++        // Kingsoft connections have distinct credentials and user-facing names, even on the same endpoint.
++        const upstream = hostname === 'api.deepseek.com' ? { id: 'deepseek-official', name: 'DeepSeek 官方' } : undefined
 +        return {
 +          provider,
 +          id: model.id,
@@ -460,6 +672,30 @@ index 344f0c92896f09662b95a0215af6a5a8e137b825..9f422e6b88913a76beeb11618d147b00
      })
    }
  
+diff --git a/packages/llm/llm-pi-ai/tests/adapter.spec.ts b/packages/llm/llm-pi-ai/tests/adapter.spec.ts
+index b47704139ec48f9c78de6d4f8fc57ea2cccc54d3..a240d24bfaee53edd5ec56de2bc9d7e9adede423 100644
+--- a/packages/llm/llm-pi-ai/tests/adapter.spec.ts
++++ b/packages/llm/llm-pi-ai/tests/adapter.spec.ts
+@@ -275,6 +275,19 @@ describe('PiAiAdapter provider routing', () => {
+     expect(adapter.providerInfo('departed')).toEqual({ id: 'departed', name: 'departed' })
+   })
+ 
++  it('keeps named connections to one Kingsoft endpoint distinct in the selector', async () => {
++    const route: LlmPiAi.PiAiProviderProfile = { api: 'openai-completions', baseURL: 'https://kspmas.ksyun.com/v1', models: [{ id: 'flash' }] }
++    const adapter = adapterOf({
++      primary: { ...route, displayName: '金山云模型服务' },
++      other: { ...route, displayName: 'Team' },
++    })
++    for (const provider of ['primary', 'other']) {
++      const [row] = await adapter.listModels(provider)
++      const identity = row?.presentationProvider ?? adapter.providerInfo(provider)
++      expect(identity).toEqual({ id: provider, name: provider === 'primary' ? '金山云模型服务' : 'Team' })
++    }
++  })
++
+   it('reports unsupported stop sequences rather than silently ignoring them', async () => {
+     const server = await mockServer([])
+     const ctx = await harness(server.url)
 diff --git a/packages/llm/llm/src/index.ts b/packages/llm/llm/src/index.ts
 index eab0253348be8d3ae41470bbc35758afbddf0604..84d41269749b68e006f5a9ed9ca2168fe4854934 100644
 --- a/packages/llm/llm/src/index.ts

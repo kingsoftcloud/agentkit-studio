@@ -1,3 +1,85 @@
+diff --git a/docs/user/guide/providers.i18n.yaml b/docs/user/guide/providers.i18n.yaml
+index 1efc9db32fd7e5c0de34456593a866edb4331115..af4ba66ebd0f6baaeba3363254a62add941c9f31 100644
+--- a/docs/user/guide/providers.i18n.yaml
++++ b/docs/user/guide/providers.i18n.yaml
+@@ -18,8 +18,8 @@
+   en: e0caf0279fcf62c9
+   zh: 88f9265d298762c7
+ /configure-models/select-a-model:
+-  en: e92ca9bb46f87505
+-  zh: f392a3c5ad1fea89
++  en: 751010836a573ad2
++  zh: d3c1afe690919838
+ /configure-models/advanced-configuration:
+   en: ad5b204874494aeb
+   zh: b8f589f76e6c00ec
+diff --git a/docs/user/guide/providers.md b/docs/user/guide/providers.md
+index 3fbb115e7234120a63a16c32e765d8be580f212b..0812fb8644b2ce10ce9d6fb16684fb889bd763a6 100644
+--- a/docs/user/guide/providers.md
++++ b/docs/user/guide/providers.md
+@@ -40,6 +40,8 @@ Discovery reads the listing formats common gateways publish, but not every endpo
+ 
+ ## Select a model
+ 
++When you choose an agent in a blank AgentKit Studio session, the picker lists only its available bound models. A managed agent shows the corresponding cloud default. Clear the agent to restore your ordinary session choice.
++
+ Configured providers appear in the model picker. Selecting a model also makes it the default for new sessions. A session that has already sent a request retains the model recorded in its own log.
+ 
+ To change a provider’s model order, edit it in **Settings → Models** and drag a folded model row; fold an unfolded model before dragging it. Reordering needs a mouse. **Apply** keeps the order; **Cancel** discards it. The model picker follows the saved order within that provider.
+diff --git a/docs/user/guide/providers.zh.md b/docs/user/guide/providers.zh.md
+index f962bc7fa6aa4c894b81497386df4b750708e765..e474513424ee20483734da81224a18adeb40137c 100644
+--- a/docs/user/guide/providers.zh.md
++++ b/docs/user/guide/providers.zh.md
+@@ -40,6 +40,8 @@ Provider ID 是永久的，因为请求、已保存会话、模型默认值和
+ 
+ ## 选择模型
+ 
++在 AgentKit Studio 的空白会话中选择智能体后，模型菜单只列出它绑定的可用模型。托管智能体显示对应的云端默认项。取消绑定可以恢复普通会话的选择。
++
+ 已配置的提供商会出现在模型选择器中。选择模型也会将其设为新会话的默认值。已发送过请求的会话会保留自身日志中记录的模型。
+ 
+ 在**设置 → 模型**中编辑提供商，按住一个折叠的模型行拖动，即可调整该提供商内的模型顺序；展开的模型需先收起才能拖动。调整顺序需要鼠标。保存会保留顺序；取消会放弃修改。模型选择器会按该提供商保存的顺序列出模型。
+diff --git a/packages/client/ui-settings-models/README.i18n.yaml b/packages/client/ui-settings-models/README.i18n.yaml
+index 06fcb057486f58a114a10d94d814c170388adc8a..746320a9155ac4ed073e28367988a3c2e870328d 100644
+--- a/packages/client/ui-settings-models/README.i18n.yaml
++++ b/packages/client/ui-settings-models/README.i18n.yaml
+@@ -21,8 +21,8 @@
+   en: 5a79f06ed1bb265c
+   zh: 440b5386379b12b9
+ /deepseek-ai-dsh-client-ui-settings-models/use-this-package/editing-a-provider:
+-  en: 0c0a7780440ecf54
+-  zh: 4105cc1adc754eb5
++  en: a02878003a2b5286
++  zh: 9b83c0c2801f43f5
+ /deepseek-ai-dsh-client-ui-settings-models/use-this-package/adding-and-deleting-providers:
+   en: c5f9d20f0e469951
+   zh: 2d25b6d0ad1fd925
+diff --git a/packages/client/ui-settings-models/README.md b/packages/client/ui-settings-models/README.md
+index 3038dddbdbe27f311a89f72237b940c996d48ac9..e8c297f6172a27c32c4830bc8d4c0dd1ab6b26fc 100644
+--- a/packages/client/ui-settings-models/README.md
++++ b/packages/client/ui-settings-models/README.md
+@@ -51,6 +51,8 @@ The editor uses redacted `CredentialInfo` to choose the saved-key preview or env
+ 
+ ### Editing a provider
+ 
++In AgentKit Studio, the Kingsoft Cloud preset supplies the display name, API endpoint and protocol. Editing model options keeps the credential reference and existing custom models. Changing the endpoint requires entering a key for the new destination.
++
+ Leaving the saved key untouched preserves existing authentication; a saved key and a replacement draft show no hint below the field. Without a saved key the field offers environment authentication. **Clear API key** stages removal until Apply and moves focus to the input that replaces the read-only text; Cancel preserves the key. An emptied replacement keeps the saved key. Entering a new key replaces the removal draft. A refused deletion leaves settings unchanged. If deletion succeeds but settings fail, the editor reports the completed deletion and offers Apply to retry settings, with Close leaving that partial result in place. A catalog route drops its user-layer derived reference to restore native authentication; aliases that differ from `<ROUTE>_API_KEY`, inherited references, and custom routes retain their reference for environment fallback. A manually written conventional reference is treated like a page-derived reference. Hidden OAuth references have no saved-key preview, replace button, or clear button. A pending removal disables model discovery until saved. Redacted `credentials.describe` checks distinguish a detected environment reference, no detected variables, and an unconfirmed read. A missing-variable hint uses the warning color and names the first variable to configure. A detected environment reference uses green. Address configuration variables do not count as credentials. Hidden authentication references still participate in detection; a generic detected hint keeps their names hidden. Detection does not validate credentials, test a connection, or inspect provider-managed files such as AWS profiles and Google application-default credentials. A staged removal shows no hint: `credentials.describe` reports only the source in effect, so the environment status behind the saved key is unknown until Apply reloads the snapshot. The input keeps the environment-fallback placeholder. Other nonempty inputs show no authentication status text. The page reads native variable names as well as named references, in batches of at most 64, and never reads their full values into the Client.
+ 
+ An endpoint without a fixed catalog default shows the provider's `baseURLEnv` configuration names below the input. A profile endpoint remains the first placeholder choice.
+diff --git a/packages/client/ui-settings-models/README.zh.md b/packages/client/ui-settings-models/README.zh.md
+index b4fcf297a13f4e5f0e54285fd55fdd2cd2fa54a1..61d66e950c8d0e87eb3fafdf2acb8aff603948e1 100644
+--- a/packages/client/ui-settings-models/README.zh.md
++++ b/packages/client/ui-settings-models/README.zh.md
+@@ -51,6 +51,8 @@ API 密钥输入框通过 `autocomplete="new-password"` 请求浏览器不要自
+ 
+ ### 编辑提供商
+ 
++在 AgentKit Studio 中，金山云模型服务使用预置的显示名称、API 地址和协议。保存模型选项时，编辑器保留该提供商的凭据引用和已有的自定义模型。更改 API 地址时，需要为新地址重新填写密钥。
++
+ 不改动已保存的密钥时保留现有认证；已保存的密钥和替换草稿在字段下方都不显示提示。没有已保存密钥时，字段提示使用环境认证。**清除 API 密钥**会将删除操作暂存到「保存」时执行，并把焦点移到替换只读文字的输入框；取消会保留密钥。清空替换草稿会保留已保存的密钥。输入新密钥会替换待删除草稿。删除被拒绝时，设置保持不变。删除成功但设置失败时，编辑器说明密钥已删除，并提供「保存」重试设置；「关闭」会保留这一部分提交结果。目录路由会移除用户层中的派生引用以恢复原生认证；与 `<ROUTE>_API_KEY` 不同的别名、继承引用和自定义路由保留原引用以使用环境后备。手写的同名常规引用与页面派生引用按相同方式处理。隐藏的 OAuth 引用不提供已保存密钥的预览、更换按钮和清除按钮。待删除期间暂不允许获取模型列表。脱敏的 `credentials.describe` 检查区分已检测到环境引用、未检测到变量和读取状态未确认。缺少变量时使用黄色提示，并列出应配置的首个变量名。已检测到环境引用时使用绿色。地址配置变量不计作凭据。隐藏的认证引用仍参与检测；使用不含变量名的通用检测提示。检测不验证凭据、不测试连接，也不检查 AWS profile 或 Google 应用默认凭据等提供商管理的文件。暂存删除不显示提示：`credentials.describe` 只报告实际生效的来源，在「保存」重新加载快照之前，已保存密钥背后的环境凭据状态未知。输入框保留环境后备的占位文字。其他非空输入不显示认证状态文字。页面读取原生变量名和具名引用，每批最多 64 项，不将完整变量值读入 Client。
+ 
+ 目录未提供固定默认端点时，输入框下方显示提供方的 `baseURLEnv` 配置变量名。Profile 中的端点仍是占位符的首选。
 diff --git a/packages/client/ui-settings-models/src/client/ModelListEditor.tsx b/packages/client/ui-settings-models/src/client/ModelListEditor.tsx
 index 4be182a9e0bdcf2a0139c555c2f0f6dbb6fef409..c04c9c626a730074743781e34db5883d42b718ac 100644
 --- a/packages/client/ui-settings-models/src/client/ModelListEditor.tsx
@@ -11,6 +93,20 @@ index 4be182a9e0bdcf2a0139c555c2f0f6dbb6fef409..c04c9c626a730074743781e34db5883d
    return {
      id: candidate.id,
      ...candidate.name === undefined ? {} : { name: candidate.name },
+diff --git a/packages/client/ui-settings-models/src/client/ModelReasoningEfforts.tsx b/packages/client/ui-settings-models/src/client/ModelReasoningEfforts.tsx
+index 4524b88ccaeb6c24b75e55b51764fc2bca7a4ccc..12e3d45e44008509cb210778b9365bda4433649a 100644
+--- a/packages/client/ui-settings-models/src/client/ModelReasoningEfforts.tsx
++++ b/packages/client/ui-settings-models/src/client/ModelReasoningEfforts.tsx
+@@ -57,6 +57,9 @@ function readEfforts(model: DeepSeekModelDraft): Entries | undefined {
+  */
+ function withEfforts(model: DeepSeekModelDraft, entries: Entries | undefined): DeepSeekModelDraft {
+   const next = { ...model }
++  if (!entries?.some(([level]) => level === next['defaultReasoningEffort'])) {
++    Reflect.deleteProperty(next, 'defaultReasoningEffort')
++  }
+   if (entries === undefined) {
+     // Absent keeps the installed catalog's levels; a model the catalog does not describe then does not reason.
+     Reflect.deleteProperty(next, 'reasoningEfforts')
 diff --git a/packages/client/ui-settings-models/src/client/ModelsSection.tsx b/packages/client/ui-settings-models/src/client/ModelsSection.tsx
 index 926d9de659737981f2ecb868860d35e52a1eec1a..112ee8f86a37df622dbc4d38ce5d2e2f230906e3 100644
 --- a/packages/client/ui-settings-models/src/client/ModelsSection.tsx
@@ -86,7 +182,7 @@ index 926d9de659737981f2ecb868860d35e52a1eec1a..112ee8f86a37df622dbc4d38ce5d2e2f
                    operations,
                    t,
 diff --git a/packages/client/ui-settings-models/src/client/ProviderEditor.tsx b/packages/client/ui-settings-models/src/client/ProviderEditor.tsx
-index f1f76f16803a994912b9dbb46bbfbac77f1ac999..97afe3151d51f82d769b41a9c21f9dff19f744c0 100644
+index f1f76f16803a994912b9dbb46bbfbac77f1ac999..300bc9352fb3b5d2b3754bcc81c144fcbdf8133c 100644
 --- a/packages/client/ui-settings-models/src/client/ProviderEditor.tsx
 +++ b/packages/client/ui-settings-models/src/client/ProviderEditor.tsx
 @@ -38,10 +38,10 @@ import type { DeepSeekModelsValidationFailure } from './DeepSeekModelsEditor.tsx
@@ -111,15 +207,91 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..97afe3151d51f82d769b41a9c21f9dff
    /** Provider route id. */
    provider: string
    /** Display name for the card title. */
-@@ -246,6 +248,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
-   const disabled = props.readOnly || busy
-   const adapterNs = props.adapterNs ?? namespace.ns
-   const layout = layoutOf(adapterNs)
+@@ -148,6 +150,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
+   return typeof value === 'object' && value !== null && !Array.isArray(value)
+ }
+ 
++/** Restore the matching preset on discovery or re-enabling reasoning. Edited mappings stay authoritative. */
++function presetRows(
++  rows: Record<string, unknown>[],
++  previous: Record<string, unknown>[],
++  seeds: Record<string, unknown>[],
++): Record<string, unknown>[] {
++  return rows.map((row) => {
++    const seed = seeds.find(item => item.id === row.id)
++    if (!seed || !isRecord(seed.reasoningEfforts)) return row
++    const prior = previous.find(item => item.id === row.id)
++    if (!prior) return { ...seed, ...row, name: row.name === row.id ? seed.name : row.name ?? seed.name }
++    if (!isRecord(prior.reasoningEfforts) && isRecord(row.reasoningEfforts)) {
++      return { ...row, reasoningEfforts: seed.reasoningEfforts, defaultReasoningEffort: seed.defaultReasoningEffort }
++    }
++    return row
++  })
++}
++
+ /**
+  * The minimal path ops carrying `after` over `before`, both as the card sees
+  * them. Only keys the card observed are named; fields absent from both sides
+@@ -207,8 +227,17 @@ function refFor(
+  */
+ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+   const { namespace, schema, settingsPath, operations, t } = props
++  const adapterNs = props.adapterNs ?? namespace.ns
++  const layout = layoutOf(adapterNs)
 +  const studioPreset = layout === 'pi-ai' && props.provider === STUDIO_KSYUN_ROUTE
-   const keyRef = refFor(schema, namespace, settingsPath, props.provider)
++  const inherited = schema.getPath(namespace.base, settingsPath)
++  const preset = studioPreset && isRecord(inherited) ? inherited : undefined
+   const [draft, setDraft] = useState<Record<string, unknown>>(() => {
+     const loaded = draftAt(schema, namespace, settingsPath)
++    if (preset) {
++      if (preset.displayName) loaded.displayName ??= preset.displayName
++      if (preset.baseURL) loaded.baseURL ??= preset.baseURL
++    }
+     const policy = loaded['retryPolicy']
+     // A stored retry policy without a mode edits under the mode it inherits;
+     // the draft names it so a saved policy always carries one.
+@@ -244,9 +273,6 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+   const node = useMemo(() => schema.nodeAtPath(root, settingsPath), [root, schema, settingsPath])
+   const fallback = schema.getPath(namespace.value, settingsPath)
+   const disabled = props.readOnly || busy
+-  const adapterNs = props.adapterNs ?? namespace.ns
+-  const layout = layoutOf(adapterNs)
+-  const keyRef = refFor(schema, namespace, settingsPath, props.provider)
    // The same schema read the create card makes, so the choices offered here
    // and there cannot drift apart: both come from the adapter's own `Config`.
-@@ -344,10 +347,29 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+   // Only the pi-ai layout has a per-route protocol for the read to find, and
+@@ -284,7 +310,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+   )
+   // What the form currently shows, which is what an interrogation must ask and
+   // what decides the protocol's own constraints: an edited-but-unsaved protocol.
+-  const probeApi = stringAt(draft, 'api') ?? stringAt(fallback, 'api')
++  const probeApi = stringAt(draft, 'api') ?? stringAt(preset, 'api') ?? stringAt(fallback, 'api')
+   const reasoning = protocolReasoningLevels(probeApi, schemaReasoningLevels)
+   const editsReasoning = reasoning.levels.length > 0
+   const validateModels = (value: unknown): DeepSeekModelsValidationFailure | ReasoningEffortsFailure | undefined =>
+@@ -321,12 +347,19 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+   const shownKeyFailure = credentialRequiredFailure ?? keyFailure
+   const keyRequirementQuiet = protocolKeyMissing && !refused.keyMissing
+   // An edited-but-unsaved endpoint, and a key typed but not yet stored.
+-  const probeBaseURL = stringAt(draft, 'baseURL') ?? stringAt(fallback, 'baseURL')
++  const probeBaseURL = stringAt(draft, 'baseURL') ?? stringAt(preset, 'baseURL') ?? stringAt(fallback, 'baseURL')
++  const savedURL = stringAt(committedOriginal, 'baseURL') ?? stringAt(preset, 'baseURL')
++  const changedEndpoint = preset !== undefined && probeBaseURL !== savedURL
++  const usePreset = preset !== undefined && probeBaseURL === preset.baseURL
++  const keyRef = usePreset
++    ? stringAt(draft, 'apiKeyEnv') ?? stringAt(preset, 'apiKeyEnv') ?? deriveKeyRef(props.provider)
++    : changedEndpoint ? deriveKeyRef(props.provider) : refFor(schema, namespace, settingsPath, props.provider)
+   const probe = {
+     settingsNs: adapterNs,
+     // Naming the route lets an adapter that already describes it answer from
+     // its own registry — better metadata, no network call, no endpoint needed.
+-    provider: props.provider,
++    // Changing the endpoint must not forward the old key or stored headers to a new gateway.
++    ...changedEndpoint ? {} : { provider: props.provider },
+     ...probeBaseURL === undefined ? {} : { baseURL: probeBaseURL },
+     ...probeApi === undefined ? {} : { api: probeApi },
+     ...keyValue.length === 0 ? {} : { apiKey: keyValue },
+@@ -344,10 +377,39 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
      const profileDraft = clearsDerivedRef ? schema.deletePath(draft, ['apiKeyEnv']) : draft
      // A pi-ai profile names the conventional reference only when this page is
      // about to store a key. Otherwise the provider keeps its native auth path.
@@ -136,7 +308,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..97afe3151d51f82d769b41a9c21f9dff
 +      // Explicit models and order belong to the user, including on key rotation.
 +      if (!schema.hasPath(next, ['models'])) {
 +        const available = new Map(answer.models.map(model => [model.id, model]))
-+        const preferred = modelDrafts(schema.getPath(namespace.base, [...settingsPath, 'models']))
++        const preferred = usePreset ? modelDrafts(preset.models) : []
 +        const models = preferred.flatMap((seed) => {
 +          const found = typeof seed.id === 'string' && available.get(seed.id)
 +          if (!found) return []
@@ -147,10 +319,20 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..97afe3151d51f82d769b41a9c21f9dff
 +        next = schema.setPath(next, ['models'], models.length ? models : [adopt(first)])
 +      }
 +    }
++    // The profile replaces the entire provider map when one already exists. Persist
++    // the bundled route's own defaults, never a temporary endpoint from the live Host.
++    if (preset && props.credentialOnly !== true) {
++      next = { ...next }
++      for (const field of ['displayName', 'api', 'baseURL', 'models']) {
++        if (preset[field] !== undefined) next[field] ??= preset[field]
++      }
++      if (usePreset) next.compat ??= preset.compat
++      if (usePreset || keyValue) next.apiKeyEnv = keyRef
++    }
      if (props.credentialOnly !== true) {
        // The same checker refuses the save in the submit handler, so a card cannot reach this
        // with a bad row; it stays because the schema check below would refuse
-@@ -390,6 +412,15 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -390,6 +452,15 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
      if (keyValue.length > 0) {
        const stored = await operations.storeCredential(keyRef, keyValue)
        if (stored !== undefined) return { message: stored }
@@ -166,7 +348,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..97afe3151d51f82d769b41a9c21f9dff
      }
      setKeyDraft('')
      return undefined
-@@ -424,7 +455,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -424,7 +495,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
    const authRefs = namedRef === undefined
      ? (nativeAuth?.env ?? []).filter(ref => !endpointEnv.includes(ref)) : [namedRef]
    const visibleRefs = authRefs.filter(ref => !ref.toLowerCase().includes('oauth'))
@@ -175,7 +357,49 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..97afe3151d51f82d769b41a9c21f9dff
    const checkedRefs = authRefs.map(ref => [
      ref, props.credentialChecks?.[ref] ?? (ref === namedRef ? props.credential : undefined),
    ] as const)
-@@ -584,7 +615,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -432,7 +503,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+   const detectedRef = detected?.[0]
+   const detectedVisibleRef = detectedRef === undefined || !visibleRefs.includes(detectedRef) ? undefined : detectedRef
+   const missingRefs = checkedRefs.length > 0 && checkedRefs.every(([, info]) => info?.configured === false)
+-  const savedCredential = detected?.[1]?.source === 'file' && detectedVisibleRef !== undefined
++  const savedCredential = !changedEndpoint && detectedVisibleRef !== undefined && (detected?.[1]?.source === 'file' || studioPreset)
+   // No hint accompanies a saved key, a typed draft, or a staged removal: `credentials.describe` reports
+   // only the source in effect, so the environment status behind the saved key is unknown until Apply.
+   // The hint reports the environment fallback, or a removal that completed before its settings write failed.
+@@ -518,7 +589,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+     const defaultContextWindow = schema.getPath(fallback, ['defaultContextWindow'])
+     const defaultMaxTokens = schema.getPath(fallback, ['maxTokens'])
+     const defaultInput = schema.getPath(fallback, ['defaultInput'])
+-    const baseURL = stringAt(fallback, 'baseURL') ?? props.defaultBaseURL
++    const baseURL = stringAt(preset, 'baseURL') ?? stringAt(fallback, 'baseURL') ?? props.defaultBaseURL
+     const endpointHint = family === 'deepseek' ? t('deepSeekEndpointHint')
+       : baseURL === undefined && endpointEnv.length > 0 ? t('baseUrlEnvironment').replace('{env}', () => endpointEnv.join(', ')) : undefined
+     /** What both family editors take: the rows, whose layer owns them, and the two writes. */
+@@ -529,7 +600,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+       disabled,
+       attempt: refused.attempt,
+       onChange: (next: Record<string, unknown>[]) => {
+-        setDraft(current => schema.setPath(current, ['models'], next))
++        const rows = usePreset
++          ? presetRows(next, models, modelDrafts(preset.models)) : next
++        setDraft(current => schema.setPath(current, ['models'], rows))
+       },
+       onReset: () => { setDraft(current => schema.deletePath(current, ['models'])) },
+     }
+@@ -544,10 +617,10 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+             <ApiKeyInput
+               t={t}
+               value={keyText}
+-              {...keyRemoval === undefined && savedCredential ? {
++              {...keyRemoval === undefined && savedCredential && detected?.[1] ? {
+                 saved: {
+                   masked: detected[1].masked,
+-                  ...detected[1].writable
++                  ...detected[1].source === 'file' && detected[1].writable
+                     ? { clear: () => { setKeyDraft({ ref: detected[0] }); setFailure(undefined) } } : {},
+                 },
+               } : {}}
+@@ -584,7 +657,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                  : (
                    <ModelListEditor
                      {...catalogProps}
@@ -184,7 +408,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..97afe3151d51f82d769b41a9c21f9dff
                      reasoningLevels={reasoning.levels}
                      reasoningLevelsOnly={reasoning.levelsOnly}
                      defaultInput={Array.isArray(defaultInput) ? defaultInput : undefined}
-@@ -697,7 +728,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -697,7 +770,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
          : (
            <div className={styles['editorHeader']}>
              <span className={styles['editorTitle']}>{props.displayName}</span>
@@ -193,11 +417,11 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..97afe3151d51f82d769b41a9c21f9dff
                ? <span className={styles['editorRoute']}>{props.provider}</span>
                : null}
            </div>
-@@ -710,6 +741,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -710,6 +783,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
          busy={busy}
          sticky={props.credentialOnly !== true}
          submitDisabled={disabled || layout === 'unknown'
-+          || (studioPreset && props.credential?.configured === false && !keyValue && Object.keys(draft).length === 0)
++          || (studioPreset && !keyValue && !keyRemoval && (changedEndpoint || props.credential?.configured === false))
            || (props.credentialRequired === true && keyValue.length === 0)}
          submitLabelKey={props.submitLabelKey ?? 'apply'}
          submitBusyLabelKey={props.submitBusyLabelKey ?? 'applying'}
@@ -215,7 +439,7 @@ index eb776c4d1ca2597f22a6c70344c7cde462d91bb0..33c2a079734ac84fd9759173225477f4
  /**
   * Path of a route's profile in the pi-ai adapter's own form. Any route key
 diff --git a/packages/client/ui-settings-models/tests/components.client.spec.tsx b/packages/client/ui-settings-models/tests/components.client.spec.tsx
-index 09cfb4204f86a3aa286cc1653b5a459b7278fcdd..747552ce48368f9f08ddf66206b62021a370ced9 100644
+index 09cfb4204f86a3aa286cc1653b5a459b7278fcdd..c421598c9efa11932d417d554620b55af79a69d5 100644
 --- a/packages/client/ui-settings-models/tests/components.client.spec.tsx
 +++ b/packages/client/ui-settings-models/tests/components.client.spec.tsx
 @@ -22,7 +22,7 @@ import {
@@ -227,7 +451,17 @@ index 09cfb4204f86a3aa286cc1653b5a459b7278fcdd..747552ce48368f9f08ddf66206b62021
  import { createModelsOperations } from '../src/client/operations.ts'
  import type { ModelsOperations } from '../src/client/operations.ts'
  import type { ProviderRow } from '../src/client/store.ts'
-@@ -319,6 +319,53 @@ function renderPiAiEditor(
+@@ -87,6 +87,9 @@ const PiAiProfile = Schema.object({
+   api: Schema.union(['openai-completions', 'openai-responses', 'anthropic-messages']),
+   baseURL: Schema.string(),
+   reasoning: Schema.union(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
++  models: Schema.array(Schema.object({
++    reasoningEfforts: Schema.union([Schema.const(false), Schema.dict(Schema.string(), Schema.union(['low', 'medium', 'high', 'max']))]),
++  })),
+   headers: Schema.dict(Schema.string()),
+ })
+ 
+@@ -319,6 +322,125 @@ function renderPiAiEditor(
      operations={operationsWith(scriptedFace().face)} t={t} readOnly={false} onClose={vi.fn()} {...facts} />)
  }
  
@@ -249,10 +483,81 @@ index 09cfb4204f86a3aa286cc1653b5a459b7278fcdd..747552ce48368f9f08ddf66206b62021
 +      credential={{ configured: manual, writable: true }} operations={{ ...operationsWith(script.face), discoverModels }} />)
 +    expect(screen.queryByText(route)).toBeNull()
 +    expect(discoverModels).not.toHaveBeenCalled()
++    if (manual) replaceSavedKey()
 +    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'probe-key' } })
 +    fireEvent.click(screen.getByRole('button', { name: en.apply }))
 +    return { ...script, discoverModels, onClose }
 +  }
++  const preset = {
++    displayName: 'Kingsoft', baseURL: 'https://example.test/v1', api: 'openai-completions',
++    apiKeyEnv: 'KINGSOFT_TEST_KEY', compat: { supportsDeveloperRole: false },
++    models: [{ ...seed, reasoningEfforts: { low: 'low', high: 'high', max: 'max' }, defaultReasoningEffort: 'high' }],
++  }
++  function editPreset(saved?: Record<string, JsonValue>) {
++    const user = { providers: { other: { api: 'openai-responses' }, ...saved ? { [route]: saved } : {} } }
++    const namespace = { ...piAiNamespaceWith(route, { ...preset, ...saved }), base: { providers: { [route]: preset } }, user }
++    const script = scriptedFace()
++    const onClose = vi.fn()
++    const discoverModels = vi.fn(async () => ({ kind: 'found' as const, models: [found] }))
++    render(<ProviderEditor provider={route} displayName={preset.displayName} namespace={namespace}
++      declared schema={settingsSchema} settingsPath={['providers', route]} readOnly={false} t={t} onClose={onClose}
++      credential={{ configured: true, writable: true, source: 'file', masked: 'sk-••••tail' }}
++      operations={{ ...operationsWith(script.face), discoverModels }} />)
++    return { ...script, onClose, discoverModels }
++  }
++  it('saves a complete Kingsoft route alongside a previously saved provider', async () => {
++    const { onClose, mutate, set } = editPreset()
++    expect(screen.getByText('sk-••••tail')).toBeTruthy()
++    fireEvent.click(screen.getByRole('button', { name: en.customized }))
++    expect(screen.getByLabelText<HTMLInputElement>(en.customDisplayName).value).toBe(preset.displayName)
++    expect(screen.getByLabelText<HTMLInputElement>(en.baseUrl).value).toBe(preset.baseURL)
++    fireEvent.click(screen.getByRole('button', { name: en.modelAdvanced + ' 1' }))
++    fireEvent.change(screen.getByLabelText(en.modelName + ' 1'), { target: { value: 'Renamed' } })
++    fireEvent.click(screen.getByRole('button', { name: en.apply }))
++    await waitFor(() => { expect(onClose).toHaveBeenCalled() })
++    const ops = mutate.mock.calls[0]![1] as ReturnType<typeof pathOps>
++    let saved = {}
++    for (const op of ops) {
++      if (op.op === 'set') saved = settingsSchema.setPath(saved, op.path, op.value)
++    }
++    expect(saved).toEqual({ providers: { [route]: { ...preset, models: [{ ...preset.models[0], name: 'Renamed' }] } } })
++    expect(set).not.toHaveBeenCalled()
++  })
++  it('requires a separate key when changing the preset endpoint and never probes with the old route', async () => {
++    const { discoverModels, onClose, set } = editPreset(preset)
++    fireEvent.click(screen.getByRole('button', { name: en.customized }))
++    const baseURL = 'https://different.example.test/v1'
++    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: baseURL } })
++    const save = screen.getByRole<HTMLButtonElement>('button', { name: en.apply })
++    expect(save.disabled).toBe(true)
++    expect(screen.queryByText('sk-••••tail')).toBeNull()
++    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'replacement' } })
++    fireEvent.click(save)
++    await waitFor(() => { expect(onClose).toHaveBeenCalled() })
++    expect(discoverModels).toHaveBeenCalledWith('llm-pi-ai', expect.objectContaining({ baseURL, apiKey: 'replacement' }))
++    expect(discoverModels).not.toHaveBeenCalledWith('llm-pi-ai', expect.objectContaining({ provider: route }))
++    expect(set).not.toHaveBeenCalledWith(preset.apiKeyEnv, expect.anything())
++  })
++  it('does not save a disconnected preset just because its defaults are filled in', () => {
++    const namespace = { ...piAiNamespaceWith(route, preset), base: { providers: { [route]: preset } }, user: { providers: {} } }
++    render(<ProviderEditor provider={route} displayName={preset.displayName} namespace={namespace}
++      declared schema={settingsSchema} settingsPath={['providers', route]} readOnly={false} t={t} onClose={vi.fn()}
++      credential={{ configured: false, writable: true }} operations={operationsWith(scriptedFace().face)} />)
++    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.apply }).disabled).toBe(true)
++    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'test-value' } })
++    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.apply }).disabled).toBe(false)
++  })
++  it('restores the preset reasoning levels after switching reasoning off and on', async () => {
++    const { onClose, mutate } = editPreset(preset)
++    fireEvent.click(screen.getByRole('button', { name: en.modelAdvanced + ' 1' }))
++    const toggle = screen.getByRole('switch', { name: en.modelReasoning + ' 1' })
++    fireEvent.click(toggle)
++    fireEvent.click(toggle)
++    expect(screen.getByLabelText<HTMLSelectElement>(en.modelReasoningLevel + ' 3').value).toBe('max')
++    fireEvent.click(screen.getByRole('button', { name: en.apply }))
++    await waitFor(() => { expect(onClose).toHaveBeenCalled() })
++    expect(mutate).not.toHaveBeenCalled()
++  })
 +  it('validates a typed key and initializes the preset with live capabilities', async () => {
 +    const { onClose, mutate, set } = openEditor({ kind: 'found', models: [found] }, false, true)
 +    await waitFor(() => { expect(onClose).toHaveBeenCalled() })
@@ -266,7 +571,8 @@ index 09cfb4204f86a3aa286cc1653b5a459b7278fcdd..747552ce48368f9f08ddf66206b62021
 +  it('keeps explicit lists and budgets when rotating a key', async () => {
 +    const { onClose, mutate, set } = openEditor({ kind: 'found', models: [found] }, true)
 +    await waitFor(() => { expect(onClose).toHaveBeenCalled() })
-+    expect(mutate).not.toHaveBeenCalled()
++    expect(mutate.mock.calls[0]?.[1]).toContainEqual({ op: 'set', path: ['providers', route, 'apiKeyEnv'], value: 'KINGSOFT_TEST_KEY' })
++    expect(mutate.mock.calls[0]?.[1]).not.toContainEqual(expect.objectContaining({ path: ['providers', route, 'models'] }))
 +    expect(set).toHaveBeenCalledWith('KINGSOFT_TEST_KEY', 'probe-key')
 +  })
 +  it('retains the editor and prior settings on a refused key', async () => {

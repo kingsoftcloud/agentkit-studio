@@ -33,6 +33,37 @@ export function modelCredentialName(profile, index = 0) {
 }
 
 
+// Earlier native saves could replace the bundled route with just the edited fields.
+// Repair only this preset at its bundled endpoint, never a user-supplied gateway.
+async function repairKingsoftPreset(namespace, credentials) {
+  const route = KSYUN_DEFAULT_ROUTE;
+  const preset = namespace?.base?.providers?.[route];
+  const saved = namespace?.user?.providers?.[route];
+  if (!saved || !preset?.apiKeyEnv || !preset.baseURL || (saved.baseURL && saved.baseURL !== preset.baseURL)) return [];
+  const ops = [];
+  const set = (field, value) => ops.push({ op: 'set', path: ['providers', route, field], value });
+  for (const field of ['displayName', 'baseURL', 'api']) {
+    if (!saved[field] && preset[field]) set(field, preset[field]);
+  }
+  if (saved.apiKeyEnv) return ops;
+  // A key entered after the reference was lost was stored under the route-derived name.
+  const derived = route.toUpperCase().replace(/[^A-Z0-9]+/g, '_') + '_API_KEY';
+  const status = await credentials.describe([derived]);
+  if (!status.ok) throw new Error(status.error?.message || '无法核对金山云模型凭证');
+  const key = status.value[derived];
+  set('apiKeyEnv', key?.configured && key.source === 'file' ? derived : preset.apiKeyEnv);
+  const models = saved.models?.map(model => {
+    const seed = preset.models?.find(item => item.id === model.id);
+    const levels = model.reasoningEfforts;
+    // The generic switch used this exact trio when re-enabled. Keep custom mappings and explicit opt-outs.
+    const generic = levels && Object.keys(levels).length === 3 && ['low', 'medium', 'high'].every(level => levels[level] === level);
+    if (!seed?.reasoningEfforts?.max || model.defaultReasoningEffort !== undefined || (levels !== undefined && !generic)) return model;
+    return { ...model, reasoningEfforts: { ...seed.reasoningEfforts, ...levels }, defaultReasoningEffort: seed.defaultReasoningEffort };
+  });
+  if (models?.some((model, index) => model !== saved.models[index])) set('models', models);
+  return ops;
+}
+
 export function createModelBridge({ hostRemote }) {
   function createDshModelBridge(ctx, { isActive = () => true } = {}) {
     const checkActive = () => {
@@ -181,13 +212,13 @@ export function createModelBridge({ hostRemote }) {
       describe,
       applyProfiles,
       async migrateKingsoftCompat(namespace) {
-        // The old preset also wrote this Chat-only flag into the user's overlay.
-        // Unset that one field at the observed revision, preserving native edits and the credential.
+        // Refetch and recompute on conflict so a concurrent native edit always wins.
         for (let attempt = 0; attempt < 2; attempt++) {
           const operations = Object.entries(namespace?.user?.providers || {})
             .filter(([route, profile]) => route.startsWith('agentkit-studio-') && profile?.compat?.supportsStore === false
               && isKingsoftModelEndpoint(profile.baseURL ?? namespace.base?.providers?.[route]?.baseURL))
             .map(([route]) => ({ op: 'unset', path: ['providers', route, 'compat', 'supportsStore'] }));
+          operations.push(...await repairKingsoftPreset(namespace, ctx.remote.credentials));
           if (!operations.length) return;
           checkActive();
           const response = await ctx.remote.settings.mutate(DSH_MODEL_SETTINGS_NS, operations, namespace.revision);

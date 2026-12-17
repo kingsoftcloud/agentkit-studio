@@ -1,6 +1,19 @@
 export const TURN_EXECUTION_EVENT = 'agentkit/turn-execution';
+export const CLOUD_PROVIDER = 'agentkit-studio-cloud';
 export const MANAGED_KSXC_MODEL = 'agentengine-ksxc-default';
 export const MANAGED_CLOUD_MODEL = 'agentengine-runtime-default';
+// Only the frozen deployment owns model choices. API-managed Agents route
+// through the matching runtime default even if another deployment lists more.
+export function cloudAgentModels(agent) {
+  if (agent.managedRuntime === true && agent.source !== 'studio-deployment') {
+    return [agent.spec?.runtime?.type === 'ksxc' ? MANAGED_KSXC_MODEL : MANAGED_CLOUD_MODEL];
+  }
+  const deployment = agent.deployment || {};
+  const primary = deployment.model || deployment.Model || deployment.modelName;
+  const models = Array.isArray(deployment.models) ? deployment.models : [];
+  return [...new Set([primary, ...models].filter(id => typeof id === 'string').map(id => id.trim()).filter(Boolean))];
+}
+
 const active = new Set(['starting', 'started', 'running', 'in_progress', 'resuming', 'pending', 'queued', 'waiting',
   'paused', 'awaiting_input', 'waiting_for_approval', 'waiting_for_input']);
 export const isActiveCloudTurn = status => active.has(status);

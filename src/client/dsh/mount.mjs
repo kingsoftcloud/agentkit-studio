@@ -1,3 +1,4 @@
+import { isStudioPreset } from './agent-model-scope.mjs';
 import { createTemplateCacheRow } from './template-cache-row.mjs';
 import { installSessionLocations } from './session-location.mjs';
 import { selectCloudPermissionPresentation } from './cloud-permission.mjs';
@@ -101,11 +102,16 @@ export function mountStudio(ctx, app) {
   // applies an Agent's model and permission defaults. Observe the same
   // public selection event and project the Agent binding onto the blank
   // Session after DSH has accepted the preset.
+  const applying = new Map();
   const applyNativeAgentDefaults = async (sessionId, selectedPreset) => {
-    if (app.closed()) return;
+    applying.delete(sessionId);
+    if (app.closed() || !isStudioPreset(selectedPreset)) return;
+    const token = {};
+    applying.set(sessionId, token);
+    const superseded = () => app.closed() || applying.get(sessionId) !== token;
     try {
       const roster = await hostRemote.agents();
-      if (app.closed()) return;
+      if (superseded()) return;
       const session = ctx.sessions?.list?.getSnapshot?.().byId?.[sessionId];
       const presetId = String(selectedPreset || session?.projectionValues?.agentPreset || '');
       const agent = (roster?.items || []).find(item => {
@@ -115,16 +121,18 @@ export function mountStudio(ctx, app) {
       if (!agent) return;
       const agentId = String(agent?.metadata?.id || agent?.id || '').trim();
       const admission = await hostRemote.ensureDshPreset(agentId, '', presetId, session?.cwd ?? null);
-      if (app.closed()) return;
+      if (superseded()) return;
       if (admission.modelSelection) {
         const selected = await selectSessionModel(ctx.remote, { sessionId, ...admission.modelSelection, saveDefault: false });
-        if (app.closed()) return;
+        if (superseded()) return;
         if (!selected?.ok) console.warn('[agentkit-studio] Agent model selection failed:', selected.error?.message || selected.error);
       }
       const permission = await ctx.remote?.commands?.execute?.(sessionId, '/permission workspace-write', []);
       if (permission && permission.ok === false) console.warn('[agentkit-studio] Agent permission default was not applied:', permission.error?.message || permission.error);
     } catch (error) {
       console.warn('[agentkit-studio] Native Agent session defaults unavailable:', error?.message || error);
+    } finally {
+      if (applying.get(sessionId) === token) applying.delete(sessionId);
     }
   };
   if (studioPresets) {
@@ -189,7 +197,7 @@ export function mountStudio(ctx, app) {
     ));
     ctx.slots.inject('conversation.input.left', () => ctx.slots.register(
       { name: 'conversation.input.left', id: 'agentkit-studio-welcome-agent', order: -10 },
-      props => h(AgentContextSelector, { ...props, studioRemote: ctx.remote }),
+      props => h(AgentContextSelector, { ...props, studioRemote: ctx.remote, modelDirectories: ctx.get('modelDirectories') }),
     ));
   }
   ctx.slots.inject('conversation.input.permission.presentation', () => ctx.slots.register({

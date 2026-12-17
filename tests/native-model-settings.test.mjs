@@ -66,6 +66,17 @@ const original = { baseURL: legacy.baseUrl, api: 'openai-completions', apiKeyEnv
 const namespaces = providers => [{ ns: 'llm-pi-ai', user: { providers }, value: { providers: { [route]: { baseURL: 'http://localhost:1' } } } },
   { ns: 'agent-default-model', value: { provider: route, model: 'chat' } }];
 
+test('a replacement endpoint cannot inherit either the built-in key or a derived key from the old route', () => {
+  const replacement = { baseURL: 'https://gateway.example/v1', api: 'openai-completions', models: [{ id: 'custom' }] };
+  const docs = namespaces({ [KSYUN_DEFAULT_ROUTE]: replacement });
+  docs[0].base = { providers: { [KSYUN_DEFAULT_ROUTE]: { baseURL: 'https://kspmas.ksyun.com/v1', apiKeyEnv: 'KSYUN_KEY' } } };
+  assert.deepEqual(nativeModelProfiles(docs), []);
+  replacement.apiKeyEnv = 'NEW_GATEWAY_KEY';
+  const [custom] = nativeModelProfiles(docs);
+  assert.equal(custom.credentialName, 'NEW_GATEWAY_KEY');
+  assert.equal(custom.baseUrl, replacement.baseURL);
+});
+
 test('native provider edits retain Agent resource IDs while endpoints and keys follow current settings', async () => {
   let provider = original;
   const stored = { resolve: async () => ({ values: { modelProfiles: [legacy], modelProfileKeys: { ORIGINAL_KEY: 'old' }, modelApiKey: 'old' } }),
