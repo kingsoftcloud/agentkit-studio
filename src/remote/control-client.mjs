@@ -440,6 +440,8 @@ export function createProductClient(connection, { window = globalThis.window } =
                 params.set('source', value.source);
             if (value.sort)
                 params.set('sort', value.sort);
+            if (value.kind === 'model' && value.runtimeType)
+                params.set('runtimeType', value.runtimeType);
             return request('/api/v1/catalog/resources?' + params.toString());
         },
         // Resource lifecycle routes intentionally stay Host-owned.  The

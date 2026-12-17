@@ -27,7 +27,7 @@ async function createTemplateServices(ctx, { storeDir: studioStoreDir, env: runt
       let cursor;
       do {
         const result = await listStudioResources({
-          query: { kind, limit: 200, cursor },
+          query: { kind, runtimeType, limit: 200, cursor },
           models,
           serverClient,
           localMcpStore: await localMcpStorePromise,

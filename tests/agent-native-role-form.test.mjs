@@ -4,7 +4,7 @@ import { createAgentForm } from '../src/client/pages/agent-form.mjs';
 import { nativeChildRoles } from './fixtures/retired-native/providers/native-subagents.mjs';
 
 const walk = node => node && typeof node === 'object' ? [node, ...(node.children ?? []).flatMap(walk)] : [];
-function form(initialAgent, { toolResources, allowHarnessRuntime = false } = {}) {
+function form(initialAgent, { toolResources, modelPage, allowHarnessRuntime = false } = {}) {
   const state = [], effects = []; let cursor = 0, effectCursor = 0, updated;
   const React = {
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity).filter(value => value != null && value !== false) }),
@@ -17,7 +17,7 @@ function form(initialAgent, { toolResources, allowHarnessRuntime = false } = {})
   const Form = createAgentForm({ ui: { React, BRAND: {}, ALLOWED_RUNTIME_TYPES: ['harness', 'codex', 'dsh-native'],
     RUNTIME_LABELS: {}, buttonStyle: () => ({}), inputStyle: () => ({}), SectionHeading: 'heading', PlatformResourcePicker: 'platform', Pill: 'pill' },
     hostRemote: { resources: async value => (typeof value === 'string' ? value : value.kind) === 'model'
-      ? { items: [{ resourceId: 'fixture', displayName: 'Fixture' }], defaultModel: 'fixture' }
+      ? modelPage?.(value) ?? { items: [{ resourceId: 'fixture', displayName: 'Fixture' }], defaultModel: 'fixture' }
       : { items: toolResources ?? [{ resourceId: 'read_workspace_file', displayName: 'read_workspace_file', contract: { sideEffect: 'none' } },
         { resourceId: 'write_workspace_file', displayName: 'write_workspace_file', contract: { sideEffect: 'workspace' } }] },
     quickAuthorAgent: async payload => { updated = payload; return { metadata: { id: payload.slug, revision: 1 } }; },
@@ -85,6 +85,28 @@ test('editing a Native role preserves advanced legacy options and publishes with
   assert.equal(roles[0].maxTurns, 5); assert.equal(roles[0].maxToolCalls, 2); assert.equal(roles[0].timeoutSeconds, 90);
   assert.equal(roles[0].inheritSkills, false); assert.deepEqual(roles[0].outputSchema, original.spec.sub_agents[0].output_schema);
   assert.deepEqual(spec.security, original.spec.security); assert.deepEqual(original.spec.sub_agents[0].instructions, 'Read evidence');
+});
+
+test('editing a Harness Agent retains a default model from a later catalog page', async () => {
+  const editor = form(existing([]), { modelPage: ({ cursor, runtimeType }) => {
+    assert.equal(runtimeType, 'harness');
+    return cursor ? { items: [{ resourceId: 'fixture', displayName: 'On the next page' }] }
+      : { items: [{ resourceId: 'other' }], nextCursor: 'more', defaultModel: 'fixture' };
+  } });
+  await editor.flush(); editor.next();
+  assert.ok(walk(editor.aria('默认模型')).some(row => row.props.value === 'fixture' && row.children.includes('On the next page')));
+});
+
+test('a pinned Harness child must match the default model or follow its parent', async () => {
+  const original = existing([{ name: 'reader', instructions: 'Read evidence', tools: [], model_profile_id: 'alternate' }]);
+  original.spec.bindings.modelProfileIds.push('alternate');
+  const editor = form(original); await editor.flush(); editor.next(); editor.next();
+  await editor.button('保存 Agent').props.onClick(); editor.render();
+  assert.equal(editor.result(), undefined);
+  assert.ok(editor.nodes().some(node => node.props.role === 'alert' && node.children.some(value => String(value).includes('沿用父任务模型'))));
+  editor.aria('角色 1 模型').props.onChange({ target: { value: '' } }); editor.render();
+  await editor.button('保存 Agent').props.onClick();
+  assert.equal(nativeChildRoles(editor.result().spec)[0].modelProfileId, null);
 });
 
 test('removing a parent tool blocks saving its dependent child rather than silently broadening or dropping the role', async () => {

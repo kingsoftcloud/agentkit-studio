@@ -67,11 +67,14 @@ function modelProfileIds(agent = {}) {
  * Session still needs one deterministic initial route; the first binding is
  * the persisted primary (`modelProfileId`) and users can switch afterward.
  */
-export function dshModelSelection(agent = {}, settings = {}, { resolvedProfile } = {}) {
-  const ids = modelProfileIds(agent);
-  if (!ids.length) return undefined;
+export function dshModelSelection(agent = {}, settings = {}, options) {
+  return boundModel(modelProfileIds(agent)[0], settings, options);
+}
+
+function boundModel(id, settings, { resolvedProfile, childModels = [] } = {}) {
+  if (!id) return undefined;
   const profiles = Array.isArray(settings?.values?.modelProfiles) ? settings.values.modelProfiles : [];
-  const bound = String(ids[0]).trim();
+  const bound = String(id).trim();
   const nativeId = isNativeModelProfileId(bound);
   let index = profiles.findIndex(profile => String(profile?.id || '').trim() === bound);
   if (index < 0 && !nativeId) {
@@ -83,8 +86,30 @@ export function dshModelSelection(agent = {}, settings = {}, { resolvedProfile }
     if (legacy) index = profiles.indexOf(legacy);
   }
   const profile = index >= 0 ? profiles[index] : undefined;
-  if (!profile?.modelName || profile.enabled === false) return undefined;
+  if (!profile?.modelName || profile.enabled === false || childModels.some(value => value !== profile.id)) return undefined;
   return { provider: dshModelRoute(profile, index), model: String(resolvedProfile?.modelName || profile.modelName).trim() };
+}
+
+// Child roles share the parent turn's profile in Studio-managed Harness.
+function childModelIds(agent) {
+  const roles = agent.spec?.subAgents ?? agent.spec?.sub_agents ?? [];
+  return roles.map(role => role.modelProfileId ?? role.model_profile_id).filter(Boolean);
+}
+
+function harnessModel(route, agent, settings) {
+  const [primary] = modelProfileIds(agent);
+  if (!route.acceptsModelProfiles || !primary) return route.modelSelection;
+  // Gateway discovery can advertise models without a local profile. The
+  // managed service can only start a turn with an installed model route.
+  const selection = boundModel(primary, settings);
+  if (!selection) throw Object.assign(new Error('请先在「设置 → 模型」中添加或启用 Agent 绑定的默认模型。'),
+    { code: 'NATIVE_ENGINE_MODEL_UNAVAILABLE' });
+  const childModels = childModelIds(agent);
+  if (childModels.length && !boundModel(primary, settings, { childModels })) {
+    throw Object.assign(new Error('子任务角色与默认模型不一致，请将角色的使用模型改为「沿用父任务模型」。'),
+      { code: 'NATIVE_ENGINE_CHILD_MODEL_UNAVAILABLE' });
+  }
+  return selection;
 }
 
 function toolBindingRefs(agent = {}) {
@@ -257,12 +282,16 @@ export class DshPresetAdmission {
     const { local, runtime, models } = entry;
     if (!local) return models.map(model => ({ provider: CLOUD_PROVIDER, model }));
     if (runtime === 'native-engine') {
-      const selection = this.resolveHarnessWorkspace?.(cwd)?.modelSelection;
-      if (selection) return [{ provider: selection.provider, model: selection.model }];
+      const route = this.resolveHarnessWorkspace?.(cwd);
+      if (!route && this.requiresHarnessWorkspace()) return [];
+      if (route && (!route.acceptsModelProfiles || !models.length)) {
+        const selection = route.modelSelection;
+        return selection ? [{ provider: selection.provider, model: selection.model }] : [];
+      }
     }
     if (runtime === 'ksxc') return models.map(model => ({ provider: 'ksxc', model }));
     const settings = await this.getActiveModel?.();
-    return models.map(model => dshModelSelection({ spec: { bindings: { modelProfileId: model } } }, settings)
+    return models.map(model => boundModel(model, settings, { childModels: entry.childModels })
       ?? (runtime === 'codex' ? { provider: CODEX_PROVIDER, model } : undefined)).filter(Boolean);
   }
 
@@ -423,7 +452,8 @@ export class DshPresetAdmission {
       throw Object.assign(new Error('会话原有的 Agent 运行预设不可用'), { code: 'DSH_PRESET_ROUTE_UNAVAILABLE' });
     }
     const modelSelection = requireModelSelection || !allowUnavailableResources
-      ? route?.modelSelection ?? await this.getModelSelection?.(agent) : undefined;
+      ? route ? harnessModel(route, agent, activeModel) : await this.getModelSelection?.(agent)
+      : undefined;
     const history = agent.source === 'studio-deployment' && agent.deployment?.state === 'DELETED'
       && requestedPresetId === eligibility.presetId && allowUnavailableResources && !requireModelSelection;
     const checkLive = () => {
@@ -595,7 +625,8 @@ export class DshPresetAdmission {
     }
     const { presetId, agentId, revision, local } = eligibility;
     this.registrations.set(presetId, { presetId, agentId, revision, local, mode: eligibility.mode, unregister, resourcesUnavailable,
-      runtime: eligibility.runtime, models: local ? modelProfileIds(agent) : cloudAgentModels(agent) });
+      runtime: eligibility.runtime, models: local ? modelProfileIds(agent) : cloudAgentModels(agent),
+      ...(eligibility.runtime === 'native-engine' ? { childModels: childModelIds(agent) } : {}) });
     if (resourcesUnavailable) this.armResourceReprobe(agent, eligibility, buildId);
     else this.clearResourceReprobe(eligibility.presetId);
   }
