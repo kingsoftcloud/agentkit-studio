@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "exportFormat": 1,
   "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
-  "headCommit": "e49159949c88f13ebc317897f916dec3282ea9bf",
+  "headCommit": "ebd0de900d8b6c57200d093d93a558f112867930",
   "branchRef": "refs/heads/codex/studio-dsh-v0.3.0-rc.2",
-  "tree": "856faca81ee38560da9dac24d4278c00a965e1d3",
-  "sourceSha256": "213f8cb2a6a283ad0e8af7d0986fa55e04c82336681ea8b468c501ffc7b34795",
+  "tree": "3f369c5a9b05152bfe6a8dbd2a7fec8d33951f40",
+  "sourceSha256": "8a99091860143fc7c08b6bc11db7f6d1258099bce5c46d76cfd07f14794d10ba",
   "bundle": {
     "file": "../../host-source/dsh-v0.3.0-rc.2/maintenance.bundle",
-    "sha256": "6f9dd0a1641ffdd601c1cf672f9f0849a151d13670a077c1316321749ccd2007"
+    "sha256": "32454a0b8f2cddb99dfcfc5e9bc4b9ed6ee78e5697258586455846121ea8881e"
   },
   "commits": [
     {
@@ -302,25 +302,25 @@
     {
       "id": "107",
       "file": "107-studio-model-preset-discovery.patch",
-      "commit": "ef75aeb25680c7826742f293d5469aebdcf9dd24",
-      "sha256": "5e181db562ab72f1259d829865d9f2995f40e1dbdfb79b5d3771d54a6fe2cae6"
+      "commit": "d7cd99c6ef0efc8be7de5000bee983204c229555",
+      "sha256": "bce7b65ee2edc9a8702e2b03790e2bc32ad612ca265fb4075c4d00d2f18dca4f"
     },
     {
       "id": "108",
       "file": "108-generated-host-contracts.patch",
-      "commit": "72a5b5f380c44474f58134a960d4c19117595c35",
-      "sha256": "6665f38e780b534c6bf3cb7826a08478795ca29aeac277d30645495a115570c8"
+      "commit": "a47e2a10a1f2dee8b1414a3d1bf5f21470386fcc",
+      "sha256": "9b8586538f49289bbe3a7dbe9b26f06fddcac6f752f44c75bf5f39082a488099"
     },
     {
       "id": "110",
       "file": "110-desktop-update-provider-range-policy.patch",
-      "commit": "77d0cb6de04d806b4c3c0b3e819902255794a57e",
+      "commit": "271b3a28f6bd2ee0a5236887fc1a596455cca84b",
       "sha256": "f612ff0171ed29b2e67013efcf15a1bc612321753ee6498d70ea008552992a74"
     },
     {
       "id": "111",
       "file": "111-composer-modal-focus.patch",
-      "commit": "e49159949c88f13ebc317897f916dec3282ea9bf",
+      "commit": "ebd0de900d8b6c57200d093d93a558f112867930",
       "sha256": "55303f2e1fc215cf9be1b7f230a7127adc8c05ae4282b5122898c5119c3a84f9"
     }
   ]

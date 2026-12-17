@@ -3093,7 +3093,7 @@
       ],
       "contracts": [
         "The native Kingsoft Cloud provider uses its existing route and validates a typed key against the gateway before saving. Model discovery reads chat capabilities and preserves explicit user model lists, limits and defaults.",
-        "Keep the preset endpoint, protocol, display name, credential reference and supported reasoning levels across edits and restarts. Require a separate credential for an alternate endpoint."
+        "Keep the preset endpoint, protocol, display name, credential reference and supported reasoning levels across edits and restarts. Require a separate credential for an alternate endpoint. Verify discovery against the saved gateway behind the active Host proxy and reject stale credential actions."
       ],
       "maintainerRole": "Studio Desktop maintainers",
       "upstreamStatus": {
@@ -3124,10 +3124,11 @@
         "packages/client/ui-settings-models/src/client/store.ts",
         "packages/client/ui-settings-models/tests/components.client.spec.tsx",
         "packages/llm/llm-pi-ai/src/discovery.ts",
+        "packages/llm/llm-pi-ai/src/index.ts",
         "packages/llm/llm-pi-ai/tests/discovery.spec.ts"
       ],
       "sequence": 49,
-      "sha256": "5e181db562ab72f1259d829865d9f2995f40e1dbdfb79b5d3771d54a6fe2cae6"
+      "sha256": "bce7b65ee2edc9a8702e2b03790e2bc32ad612ca265fb4075c4d00d2f18dca4f"
     },
     {
       "id": "108",
@@ -3151,7 +3152,8 @@
         "096",
         "100",
         "104",
-        "105"
+        "105",
+        "107"
       ],
       "affectedFiles": [
         "docs/persistence-catalog.i18n.yaml",
@@ -3205,7 +3207,7 @@
         ]
       },
       "sequence": 50,
-      "sha256": "6665f38e780b534c6bf3cb7826a08478795ca29aeac277d30645495a115570c8"
+      "sha256": "9b8586538f49289bbe3a7dbe9b26f06fddcac6f752f44c75bf5f39082a488099"
     },
     {
       "id": "110",
@@ -3283,10 +3285,10 @@
       "sha256": "55303f2e1fc215cf9be1b7f230a7127adc8c05ae4282b5122898c5119c3a84f9"
     }
   ],
-  "patchedTree": "856faca81ee38560da9dac24d4278c00a965e1d3",
-  "patchedSourceSha256": "213f8cb2a6a283ad0e8af7d0986fa55e04c82336681ea8b468c501ffc7b34795",
+  "patchedTree": "3f369c5a9b05152bfe6a8dbd2a7fec8d33951f40",
+  "patchedSourceSha256": "8a99091860143fc7c08b6bc11db7f6d1258099bce5c46d76cfd07f14794d10ba",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "b95a557eae837c1d0bebce110fe7ce11d45d8eafabd9e6e4122cf2403836837d"
+    "sha256": "d645f1a89af5dcee1c410a3dcbfd3b1b201dd8e9e7145439fe5887ec5c62da06"
   }
 }

@@ -80,7 +80,7 @@ export async function mountDshModelRoutes(ctx, { includePreset = true } = {}) {
     .find(row => row.ns === 'llm-pi-ai')?.base?.providers?.[KSYUN_DEFAULT_ROUTE];
   const needsPreset = providers => preset && providers && !Object.hasOwn(providers, KSYUN_DEFAULT_ROUTE);
   const proxy = await createDshResponsesProxy();
-  const local = new Set([...gateways.keys()].map(scheme => proxy.modelUrl(scheme)));
+  const local = new Map([...gateways].map(([scheme, gateway]) => [proxy.modelUrl(scheme), gateway]));
   const isPi = fiber => fiber?.runtime?.name === 'llm-pi-ai';
   let active = true;
   ctx.on('internal/config', (fiber, next) => {
@@ -96,6 +96,8 @@ export async function mountDshModelRoutes(ctx, { includePreset = true } = {}) {
     }
     return providers ? { ...raw, providers } : raw;
   }, { global: true });
+  // Only this Host's live proxy URLs identify a durable upstream for discovery.
+  ctx.on('llm-pi-ai/discovery-endpoint', (baseURL, next) => local.get(baseURL) ?? next(), { global: true });
   ctx.on('llm-pi-ai/request-headers', (request, headers, next) => {
     if (local.has(request.baseURL)) headers.set(admissionHeader, 'Bearer ' + proxy.apiKey);
     return next();

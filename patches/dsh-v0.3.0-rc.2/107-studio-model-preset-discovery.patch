@@ -182,7 +182,7 @@ index 926d9de659737981f2ecb868860d35e52a1eec1a..112ee8f86a37df622dbc4d38ce5d2e2f
                    operations,
                    t,
 diff --git a/packages/client/ui-settings-models/src/client/ProviderEditor.tsx b/packages/client/ui-settings-models/src/client/ProviderEditor.tsx
-index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8fc1fa6e0d 100644
+index f1f76f16803a994912b9dbb46bbfbac77f1ac999..ad05b7713b6db9e3ad56f0ebb068406ebde21427 100644
 --- a/packages/client/ui-settings-models/src/client/ProviderEditor.tsx
 +++ b/packages/client/ui-settings-models/src/client/ProviderEditor.tsx
 @@ -38,10 +38,10 @@ import type { DeepSeekModelsValidationFailure } from './DeepSeekModelsEditor.tsx
@@ -260,7 +260,20 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8f
    // The same schema read the create card makes, so the choices offered here
    // and there cannot drift apart: both come from the adapter's own `Config`.
    // Only the pi-ai layout has a per-route protocol for the read to find, and
-@@ -284,7 +310,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -260,6 +286,12 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+     const value = schema.getPath(source, [key])
+     return typeof value === 'string' && value.trim().length > 0 ? value : undefined
+   }
++  // Credential operations are separate from the revision-checked settings write.
++  // Don't let an old card act on a replacement gateway's key after a refresh.
++  const currentProfile = schema.getPath(namespace.user, settingsPath)
++  const stale = studioPreset && namespace.revision !== expectedRevision && ['baseURL', 'apiKeyEnv'].some(field =>
++    (stringAt(currentProfile, field) ?? stringAt(preset, field))
++    !== (stringAt(committedOriginal, field) ?? stringAt(preset, field)))
+   const setField = (key: string, next: string | undefined): void => {
+     // A value of nothing but whitespace is cleared, not stored: `stringAt`
+     // already reports it as absent, so the field would otherwise render empty
+@@ -284,7 +316,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
    )
    // What the form currently shows, which is what an interrogation must ask and
    // what decides the protocol's own constraints: an edited-but-unsaved protocol.
@@ -269,7 +282,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8f
    const reasoning = protocolReasoningLevels(probeApi, schemaReasoningLevels)
    const editsReasoning = reasoning.levels.length > 0
    const validateModels = (value: unknown): DeepSeekModelsValidationFailure | ReasoningEffortsFailure | undefined =>
-@@ -311,8 +337,12 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -311,8 +343,12 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
    // provider already has a stored key is edited without re-entering it.
    const keyValue = keyText.trim()
    // A route whose protocol cannot authenticate without a key needs a key reference or a typed key.
@@ -284,7 +297,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8f
    const protocolKeyMissing = protocolNeedsKeyHere && keyValue.length === 0
    const credentialRequiredFailure = (props.credentialRequired === true
      && keyText.length > 0 && keyValue.length === 0) || protocolKeyMissing
-@@ -321,12 +351,12 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -321,12 +357,12 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
    const shownKeyFailure = credentialRequiredFailure ?? keyFailure
    const keyRequirementQuiet = protocolKeyMissing && !refused.keyMissing
    // An edited-but-unsaved endpoint, and a key typed but not yet stored.
@@ -299,7 +312,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8f
      ...probeBaseURL === undefined ? {} : { baseURL: probeBaseURL },
      ...probeApi === undefined ? {} : { api: probeApi },
      ...keyValue.length === 0 ? {} : { apiKey: keyValue },
-@@ -339,15 +369,52 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -339,15 +375,52 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     */
    const applyOnce = async (): Promise<SaveFailure | undefined> => {
      const ns = namespace.ns
@@ -353,7 +366,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8f
      if (props.credentialOnly !== true) {
        // The same checker refuses the save in the submit handler, so a card cannot reach this
        // with a bad row; it stays because the schema check below would refuse
-@@ -380,7 +447,12 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -380,7 +453,12 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
        setKeyDraft({ ...keyRemoval, removed: true })
      }
      if (ops.length > 0) {
@@ -366,7 +379,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8f
        if (written.kind === 'conflict') return { message: t('conflict') }
        if (written.kind !== 'written') return { message: written.message, refused: true }
        setCommittedOriginal(schema.getPath(written.view.user, settingsPath))
-@@ -388,8 +460,19 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -388,8 +466,19 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
        setDraft(next)
      }
      if (keyValue.length > 0) {
@@ -388,7 +401,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8f
      }
      setKeyDraft('')
      return undefined
-@@ -424,7 +507,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -424,7 +513,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
    const authRefs = namedRef === undefined
      ? (nativeAuth?.env ?? []).filter(ref => !endpointEnv.includes(ref)) : [namedRef]
    const visibleRefs = authRefs.filter(ref => !ref.toLowerCase().includes('oauth'))
@@ -397,7 +410,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8f
    const checkedRefs = authRefs.map(ref => [
      ref, props.credentialChecks?.[ref] ?? (ref === namedRef ? props.credential : undefined),
    ] as const)
-@@ -432,7 +515,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -432,7 +521,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
    const detectedRef = detected?.[0]
    const detectedVisibleRef = detectedRef === undefined || !visibleRefs.includes(detectedRef) ? undefined : detectedRef
    const missingRefs = checkedRefs.length > 0 && checkedRefs.every(([, info]) => info?.configured === false)
@@ -406,7 +419,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8f
    // No hint accompanies a saved key, a typed draft, or a staged removal: `credentials.describe` reports
    // only the source in effect, so the environment status behind the saved key is unknown until Apply.
    // The hint reports the environment fallback, or a removal that completed before its settings write failed.
-@@ -443,7 +526,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -443,7 +532,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
          : t(detectedRef === undefined ? missingRefs ? 'keyFallbackMissing' : 'keyFallbackUnchecked'
            : detectedVisibleRef === undefined ? 'keyFallbackDetectedHidden' : 'keyFallbackDetected')
            .replace('{hint}', () => detectedVisibleRef ?? keyHint)
@@ -415,7 +428,24 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8f
      ? undefined
      : t('keyHelp').replace('{env}', () => visibleRefs.join(' / '))
    const authHelp = keyHelp === undefined ? null : (
-@@ -518,7 +601,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -470,6 +559,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+   }, [schema])
+ 
+   const submit = useCallback((): void => {
++    if (stale) return
+     if ((props.credentialOnly !== true && modelFailure !== undefined)
+       || retryFailure !== undefined || shownKeyFailure !== undefined) {
+       // The retry fields sit in a fold that may be closed; the model list unfolds its own rows.
+@@ -481,7 +571,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+     void apply()
+   }, [
+     apply, modelFailure, protocolKeyMissing, props.credentialOnly, props.onSubmitCredential, refused.attempt,
+-    retryFailure, shownKeyFailure,
++    retryFailure, shownKeyFailure, stale,
+   ])
+ 
+   if (node === undefined) {
+@@ -518,7 +608,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
      const defaultContextWindow = schema.getPath(fallback, ['defaultContextWindow'])
      const defaultMaxTokens = schema.getPath(fallback, ['maxTokens'])
      const defaultInput = schema.getPath(fallback, ['defaultInput'])
@@ -424,7 +454,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8f
      const endpointHint = family === 'deepseek' ? t('deepSeekEndpointHint')
        : baseURL === undefined && endpointEnv.length > 0 ? t('baseUrlEnvironment').replace('{env}', () => endpointEnv.join(', ')) : undefined
      /** What both family editors take: the rows, whose layer owns them, and the two writes. */
-@@ -529,7 +612,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -529,7 +619,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
        disabled,
        attempt: refused.attempt,
        onChange: (next: Record<string, unknown>[]) => {
@@ -435,7 +465,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8f
        },
        onReset: () => { setDraft(current => schema.deletePath(current, ['models'])) },
      }
-@@ -544,10 +629,10 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -544,10 +636,10 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
              <ApiKeyInput
                t={t}
                value={keyText}
@@ -448,7 +478,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8f
                      ? { clear: () => { setKeyDraft({ ref: detected[0] }); setFailure(undefined) } } : {},
                  },
                } : {}}
-@@ -584,7 +669,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -584,7 +676,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                  : (
                    <ModelListEditor
                      {...catalogProps}
@@ -457,7 +487,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8f
                      reasoningLevels={reasoning.levels}
                      reasoningLevelsOnly={reasoning.levelsOnly}
                      defaultInput={Array.isArray(defaultInput) ? defaultInput : undefined}
-@@ -636,6 +721,10 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -636,6 +728,10 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                      aria-label={t('baseUrl')}
                      disabled={disabled}
                      onChange={(event) => {
@@ -468,7 +498,7 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8f
                        setField('baseURL', event.target.value === '' ? undefined : event.target.value)
                      }}
                    />
-@@ -697,7 +786,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+@@ -697,19 +793,22 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
          : (
            <div className={styles['editorHeader']}>
              <span className={styles['editorTitle']}>{props.displayName}</span>
@@ -477,10 +507,21 @@ index f1f76f16803a994912b9dbb46bbfbac77f1ac999..58c435d7b28844a09b05559723c36e8f
                ? <span className={styles['editorRoute']}>{props.provider}</span>
                : null}
            </div>
-@@ -710,6 +799,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
+         )}
+-      {layout === 'unknown'
+-        ? <p className={styles['advancedHint']}>{`${t('advancedHint')} (${namespace.ns})`}</p>
+-        : curatedFields(layout)}
++      {stale
++        ? <p role="alert" className={styles['error']}>{t('conflict')}</p>
++        : layout === 'unknown'
++          ? <p className={styles['advancedHint']}>{`${t('advancedHint')} (${namespace.ns})`}</p>
++          : curatedFields(layout)}
+       <EditorFooter
+         t={t}
          busy={busy}
          sticky={props.credentialOnly !== true}
-         submitDisabled={disabled || layout === 'unknown'
+-        submitDisabled={disabled || layout === 'unknown'
++        submitDisabled={disabled || stale || layout === 'unknown'
 +          || (studioPreset && !keyValue && (changedEndpoint || (!keyRemoval && props.credential?.configured === false)))
            || (props.credentialRequired === true && keyValue.length === 0)}
          submitLabelKey={props.submitLabelKey ?? 'apply'}
@@ -499,7 +540,7 @@ index eb776c4d1ca2597f22a6c70344c7cde462d91bb0..33c2a079734ac84fd9759173225477f4
  /**
   * Path of a route's profile in the pi-ai adapter's own form. Any route key
 diff --git a/packages/client/ui-settings-models/tests/components.client.spec.tsx b/packages/client/ui-settings-models/tests/components.client.spec.tsx
-index 09cfb4204f86a3aa286cc1653b5a459b7278fcdd..dbf35f7b8bc352efce012bd1b31e1c8f01edd810 100644
+index 09cfb4204f86a3aa286cc1653b5a459b7278fcdd..c313b9f2064daf0810e72c03f8cf261e0365a186 100644
 --- a/packages/client/ui-settings-models/tests/components.client.spec.tsx
 +++ b/packages/client/ui-settings-models/tests/components.client.spec.tsx
 @@ -22,7 +22,7 @@ import {
@@ -521,7 +562,7 @@ index 09cfb4204f86a3aa286cc1653b5a459b7278fcdd..dbf35f7b8bc352efce012bd1b31e1c8f
    headers: Schema.dict(Schema.string()),
  })
  
-@@ -319,6 +322,167 @@ function renderPiAiEditor(
+@@ -319,6 +322,185 @@ function renderPiAiEditor(
      operations={operationsWith(scriptedFace().face)} t={t} readOnly={false} onClose={vi.fn()} {...facts} />)
  }
  
@@ -559,12 +600,30 @@ index 09cfb4204f86a3aa286cc1653b5a459b7278fcdd..dbf35f7b8bc352efce012bd1b31e1c8f
 +    const script = scriptedFace()
 +    const onClose = vi.fn()
 +    const discoverModels = vi.fn(async () => ({ kind: 'found' as const, models: [found] }))
-+    render(<ProviderEditor provider={route} displayName={preset.displayName} namespace={namespace}
++    const editor = (view: SettingsNamespaceView) => <ProviderEditor provider={route}
++      displayName={preset.displayName} namespace={view}
 +      declared schema={settingsSchema} settingsPath={['providers', route]} readOnly={false} t={t} onClose={onClose}
 +      credential={{ configured: true, writable: true, source: 'file', masked: 'sk-••••tail' }}
-+      operations={{ ...operationsWith(script.face), discoverModels }} />)
-+    return { ...script, onClose, discoverModels }
++      operations={{ ...operationsWith(script.face), discoverModels }} />
++    const { rerender } = render(editor(namespace))
++    const refresh = (profile: Record<string, JsonValue>) => rerender(editor({
++      ...piAiNamespaceWith(route, profile), base: namespace.base, revision: namespace.revision + 1,
++    }))
++    return { ...script, onClose, discoverModels, refresh }
 +  }
++  it('closes off credential actions when another card has changed the gateway', () => {
++    const { refresh, onClose, discoverModels, mutate, set } = editPreset(preset)
++    refresh({ ...preset, baseURL: 'https://new.example.test/v1', apiKeyEnv: 'OTHER_GATEWAY_KEY' })
++    expect(screen.getByRole('alert').textContent).toBe(en.conflict)
++    expect(screen.queryByText('sk-••••tail')).toBeNull()
++    expect(screen.queryByRole('button', { name: en.fetchModels })).toBeNull()
++    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.apply }).disabled).toBe(true)
++    fireEvent.click(screen.getByRole('button', { name: en.cancel }))
++    expect(onClose).toHaveBeenCalledWith(false)
++    expect(mutate).not.toHaveBeenCalled()
++    expect(set).not.toHaveBeenCalled()
++    expect(discoverModels).not.toHaveBeenCalled()
++  })
 +  it('saves a complete Kingsoft route alongside a previously saved provider', async () => {
 +    const { onClose, mutate, set } = editPreset()
 +    expect(screen.getByText('sk-••••tail')).toBeTruthy()
@@ -690,7 +749,7 @@ index 09cfb4204f86a3aa286cc1653b5a459b7278fcdd..dbf35f7b8bc352efce012bd1b31e1c8f
  function authHelpText(): string | null {
    const button = screen.queryByRole('button', { name: en.authHelp })
 diff --git a/packages/llm/llm-pi-ai/src/discovery.ts b/packages/llm/llm-pi-ai/src/discovery.ts
-index 428b0b78023d68ce7efcceb8e2c8e5e34b00b087..1f86e0edb4aa9a547196e0cdbc602dae4c702a41 100644
+index 428b0b78023d68ce7efcceb8e2c8e5e34b00b087..de06dcda44ca8e97381b397693a31cd600fa3f4b 100644
 --- a/packages/llm/llm-pi-ai/src/discovery.ts
 +++ b/packages/llm/llm-pi-ai/src/discovery.ts
 @@ -91,15 +91,27 @@ interface ListingEntry {
@@ -778,7 +837,16 @@ index 428b0b78023d68ce7efcceb8e2c8e5e34b00b087..1f86e0edb4aa9a547196e0cdbc602dae
      models.push({
        id,
        name: label(entry?.displayName) ?? id,
-@@ -359,6 +381,7 @@ export async function discoverModels(
+@@ -304,6 +326,8 @@ function usableProbeKey(raw: string): string {
+ 
+ /** Host-owned profile inputs that a configuration draft deliberately omits. */
+ export interface StoredModelDiscoveryProfile {
++  /** Endpoint that owns these headers and credentials. */
++  readonly baseURL: string | undefined
+   /** Deployment headers configured on the named route. */
+   readonly headers: Readonly<Record<string, string>> | undefined
+   /** Resolve the named route's credential only when the draft carries none. */
+@@ -359,12 +383,18 @@ export async function discoverModels(
      )
    }
    const url = listingUrl(request.baseURL, api)
@@ -786,7 +854,18 @@ index 428b0b78023d68ce7efcceb8e2c8e5e34b00b087..1f86e0edb4aa9a547196e0cdbc602dae
    // A key typed into the form wins: it may replace the stored key that is
    // failing. The stored profile is asked past the catalog and protocol checks,
    // and its credential resolver remains lazy so a typed key cannot fail over a
-@@ -383,7 +406,9 @@ export async function discoverModels(
+   // stored credential it supersedes. A route may still authenticate through a
+   // deployment-owned Authorization header when neither key exists.
+   const stored = storedProfile?.()
++  // A second editor may have switched gateways since this draft was opened.
++  // Even a typed key must not cause the new route's headers to go to the old URL.
++  if (studioPreset && stored !== undefined && stored.baseURL?.replace(/\/+$/, '') !== request.baseURL.replace(/\/+$/, '')) {
++    throw new LlmError('The provider endpoint changed. Reopen settings before fetching models.', 'DISCOVERY_FAILED')
++  }
+   const supplied = request.apiKey ?? await stored?.resolveApiKey()
+   const apiKey = supplied === undefined ? undefined : usableProbeKey(supplied)
+   let response: Response
+@@ -383,7 +413,9 @@ export async function discoverModels(
      response = await fetch(url, {
        method: 'GET',
        headers,
@@ -797,15 +876,45 @@ index 428b0b78023d68ce7efcceb8e2c8e5e34b00b087..1f86e0edb4aa9a547196e0cdbc602dae
      })
    } catch (error: unknown) {
      if (request.signal?.aborted) {
-@@ -415,5 +440,5 @@ export async function discoverModels(
+@@ -415,5 +447,5 @@ export async function discoverModels(
    } catch (error: unknown) {
      throw new LlmError(`${url} did not answer with JSON`, 'DISCOVERY_FAILED', { cause: error })
    }
 -  return api === 'google-generative-ai' ? readGeminiListing(body) : readListing(body)
 +  return api === 'google-generative-ai' ? readGeminiListing(body) : readListing(body, studioPreset)
  }
+diff --git a/packages/llm/llm-pi-ai/src/index.ts b/packages/llm/llm-pi-ai/src/index.ts
+index 5561ee30bdb506425ac03bc911dc2fb13f113c0b..36b7e659584947fa621da860a1c3528d4929118e 100644
+--- a/packages/llm/llm-pi-ai/src/index.ts
++++ b/packages/llm/llm-pi-ai/src/index.ts
+@@ -125,6 +125,15 @@ export const inject = ['llm']
+ declare module '@deepseek-ai/cordis' {
+   interface Events {
+     /**
++     * Resolve the saved endpoint behind a Host-owned inference proxy.
++     * Listeners may translate only proxy URLs they own. Never use a draft URL.
++     * @mode waterfall
++     * @param baseURL - active inference URL from the resolved profile.
++     * @param next - continue resolving the endpoint.
++     * @returns the endpoint allowed to receive the stored discovery credentials.
++     */
++    'llm-pi-ai/discovery-endpoint'(baseURL: string, next: () => string): string
++    /**
+      * Prepare headers for one pi-ai inference call, excluding model discovery.
+      * Listeners run synchronously and must call next(); they may edit only the
+      * request-owned headers and must not retain them. Throws fail the call with
+@@ -349,7 +358,9 @@ export function apply(ctx: Context, config: Config): void {
+     if (provider === undefined) return undefined
+     const profile = profiles().get(provider)
+     if (profile === undefined) return undefined
++    const baseURL = profile.baseURL
+     return {
++      baseURL: baseURL === undefined ? undefined : ctx.waterfall('llm-pi-ai/discovery-endpoint', baseURL, () => baseURL),
+       headers: profile.headers,
+       resolveApiKey: () => resolveApiKey(provider, profile),
+     }
 diff --git a/packages/llm/llm-pi-ai/tests/discovery.spec.ts b/packages/llm/llm-pi-ai/tests/discovery.spec.ts
-index 188f07f44823f1b3352a1c2e9d61304ac5120cff..c092c882ccbe3957dcc4d759d5f4fb367e92319b 100644
+index 188f07f44823f1b3352a1c2e9d61304ac5120cff..e53d56640dfd5e5db9a9229049eed8f3389c808c 100644
 --- a/packages/llm/llm-pi-ai/tests/discovery.spec.ts
 +++ b/packages/llm/llm-pi-ai/tests/discovery.spec.ts
 @@ -115,6 +115,21 @@ describe('catalog-route model discovery', () => {
@@ -830,3 +939,64 @@ index 188f07f44823f1b3352a1c2e9d61304ac5120cff..c092c882ccbe3957dcc4d759d5f4fb36
    it('reads an OpenAI-compatible listing and keeps the capacities it discloses', async () => {
      const server = await listingServer({
        body: JSON.stringify({
+@@ -297,6 +312,60 @@ describe('draft-provider model discovery', () => {
+     expect(server.headers[0]?.authorization).toBeUndefined()
+   })
+ 
++  it('checks the original Responses gateway when inference uses a Host proxy', async () => {
++    const server = await listingServer({ body: JSON.stringify({ data: [{ id: 'chat' }] }) })
++    const provider = 'agentkit-studio-ksyun-http-kspmas-ksyun-com-v1'
++    const proxy = 'http://127.0.0.1:43210/agentkit/models/https/v1'
++    const ctx = new Context()
++    await ctx.plugin(LlmRuntime)
++    ctx.on('llm-pi-ai/discovery-endpoint', (url, next) => url === proxy ? server.url : next())
++    process.env['STUDIO_TEST_PROXY_KEY'] = 'original-key'
++    touchedEnv.push('STUDIO_TEST_PROXY_KEY')
++    await ctx.plugin(LlmPiAi, {
++      providers: {
++        [provider]: {
++          apiKeyEnv: 'STUDIO_TEST_PROXY_KEY', api: 'openai-responses', baseURL: proxy, models: [{ id: 'chat' }],
++        },
++      },
++    })
++    const draft = { provider, baseURL: server.url + '/', api: 'openai-responses' }
++    await ctx.llm.discoverModels('llm-pi-ai', draft)
++    await ctx.llm.discoverModels('llm-pi-ai', { ...draft, apiKey: 'replacement-key' })
++    await expect(ctx.llm.discoverModels('llm-pi-ai', { ...draft, baseURL: proxy }))
++      .rejects.toMatchObject({ code: 'DISCOVERY_FAILED' })
++    expect(server.headers.map(h => h.authorization)).toEqual(['Bearer original-key', 'Bearer replacement-key'])
++  })
++
++  it('never forwards Kingsoft credentials or headers to a stale editor endpoint', async () => {
++    const listing = { body: JSON.stringify({ data: [{ id: 'chat' }] }) }
++    const stale = await listingServer(listing)
++    const current = await listingServer(listing)
++    const provider = 'agentkit-studio-ksyun-http-kspmas-ksyun-com-v1'
++    const ctx = new Context()
++    await ctx.plugin(LlmRuntime)
++    process.env['STUDIO_TEST_GATEWAY_KEY'] = 'current-key'
++    touchedEnv.push('STUDIO_TEST_GATEWAY_KEY')
++    await ctx.plugin(LlmPiAi, {
++      providers: {
++        [provider]: {
++          apiKeyEnv: 'STUDIO_TEST_GATEWAY_KEY',
++          api: 'openai-completions',
++          baseURL: current.url,
++          headers: { 'X-Company-Code': 'current-tenant' },
++          models: [{ id: 'chat' }],
++        },
++      },
++    })
++    const draft = { provider, baseURL: stale.url }
++    await expect(ctx.llm.discoverModels('llm-pi-ai', draft)).rejects.toMatchObject({ code: 'DISCOVERY_FAILED' })
++    await expect(ctx.llm.discoverModels('llm-pi-ai', { ...draft, apiKey: 'typed' }))
++      .rejects.toMatchObject({ code: 'DISCOVERY_FAILED' })
++    expect(stale.paths).toEqual([])
++    await ctx.llm.discoverModels('llm-pi-ai', { provider, baseURL: current.url })
++    expect(current.headers[0]?.authorization).toBe('Bearer current-key')
++    expect(current.headers[0]?.['x-company-code']).toBe('current-tenant')
++  })
++
+   it('authenticates configured routes the draft cannot supply a key for', async () => {
+     // What the Models page actually sends after a key is saved: the form holds
+     // the redacted descriptor, so the draft names the route and the endpoint

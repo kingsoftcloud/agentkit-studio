@@ -34,6 +34,13 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 This version is bundled with the desktop app. For a standalone DSH installation, use [0.0.36](#v0036) from npm.
 
+**December 17 desktop update**
+
+- Editing Ksyun models in Settings keeps the saved key and reasoning levels across restarts. A green dot and a masked key indicate a configured credential. Enter a new key when switching API endpoints.
+- After you select an Agent, the composer and `/model` list only its bound models. Cloud Agents use their deployment settings. Deselect the Agent to restore your previous list. Provider names now follow your configuration.
+
+**December 16 desktop update**
+
 - In local native sessions, next-message suggestions use the current session model and prioritize unfinished steps. Long replies leave room for your latest request. Suggestions align with typed text. Press Tab or → to insert an editable draft, or Esc to dismiss it. Neither action sends a message.
 - Local and cloud agent definitions now use consistent typography for headings, fields and prompts. Long prompts show two lines by default. Expand a prompt to read the full text with its original line breaks and indentation.
 - In **Cloud Agent → Version management → Cloud release history**, filter by status, source or keyword. Follow an ongoing release, then review stage durations, failures and instance status on a timeline. **View logs** next to a failed step keeps that step and the release time window selected.
