@@ -117,6 +117,22 @@ test('KSXC platform MCP bindings allow an ID-only resource with explicit API-key
   assert.deepEqual(parsed.resources, resources);
 });
 
+test('managed resource contract allows up to 64 MCP servers and rejects 65', () => {
+  const twenty = { mcp_servers: Array.from({ length: 20 }, (_, i) => ({ id: `mcp-${i}` })) };
+  const parsed = parseManagedRuntimeManifest(stringify(declaration('codex', twenty)), {
+    runtimeName: 'codex', runtimeVersion: 'fixture-1',
+  });
+  assert.equal(parsed.resources.mcp_servers.length, 20);
+
+  const sixtyFive = { mcp_servers: Array.from({ length: 65 }, (_, i) => ({ id: `mcp-${i}` })) };
+  assert.throws(
+    () => parseManagedRuntimeManifest(stringify(declaration('codex', sixtyFive)), {
+      runtimeName: 'codex', runtimeVersion: 'fixture-1',
+    }),
+    error => error.code === 'MANAGED_RESOURCE_INVALID',
+  );
+});
+
 test('service turns keep resource ownership without re-registering the Harness workspace or command tools', async () => {
   const { createCodexResourceContext } = await import('../src/providers/codex-resource-context.mjs');
   const record = { spec: { runtime: { type: 'harness' }, bindings: {

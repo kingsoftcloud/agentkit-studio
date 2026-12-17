@@ -83,7 +83,8 @@ export function validateManagedResources(value) {
       continue;
     }
     if (!['mcp_servers', 'skill_spaces', 'knowledge_base'].includes(key)) { reference(item, { memory: key === 'memory' }); continue; }
-    if (!Array.isArray(item) || item.length > 16) fail();
+    const maxItems = key === 'mcp_servers' ? 64 : 16;
+    if (!Array.isArray(item) || item.length > maxItems) fail();
     const ids = new Set();
     for (const binding of item) {
       if (key === 'mcp_servers' && mapping(binding) && Object.hasOwn(binding, 'endpoint')) {
