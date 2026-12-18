@@ -134,11 +134,9 @@
       "patch": "./cordis.patch.yml"
     }
   },
-  "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.2.0"
-  },
   "dependencies": {
     "@astral-sh/ruff-wasm-nodejs": "0.16.8",
+    "@deepseek-ai/cordis": "4.2.0",
     "@deepseek-ai/dsh-agent-team": "0.3.0-rc.2",
     "@deepseek-ai/schemastery": "3.20.0",
     "@modelcontextprotocol/sdk": "1.32.0",
