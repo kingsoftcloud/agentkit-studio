@@ -27,6 +27,7 @@ export function localRunMetrics(h, label, metrics) {
 
 export function localTraceSummary(h, trace, status, location) {
   const usage = trace.tokenUsage || trace.usage;
+  const { toolCalls, toolResults, omittedEvents, spansTruncated } = trace.provenance || {};
   const input = usage?.inputTokens, output = usage?.outputTokens;
   const hasCount = count => Number.isSafeInteger(count) && count >= 0;
   const combined = hasCount(input) && hasCount(output) ? input + output : null;
@@ -58,6 +59,8 @@ export function localTraceSummary(h, trace, status, location) {
             h('span', null, label), h('b', null, hasCount(count) ? exact(count) : '—'),
             hasDistribution && h('small', null, localRunShare(count, total)))))))),
     h('div', { className: 'ak-summary-details' },
-      fields('运行信息', [['执行位置', location], ['开始时间', time(trace.startedAt)], ['结束时间', time(trace.completedAt)]]),
+      fields('运行信息', [['执行位置', location], ['开始时间', time(trace.startedAt)], ['结束时间', time(trace.completedAt)],
+        ['工具调用', hasCount(toolCalls) && hasCount(toolResults) ? exact(toolCalls) + ' 次，收到 ' + exact(toolResults) + ' 个结果' : null],
+        ['明细上限', omittedEvents > 0 || spansTruncated ? '仅保留部分明细，汇总包含整轮统计。' : null]]),
       fields('关联标识', ids.map(([label, id]) => [label, id && h('code', null, id)]))));
 }

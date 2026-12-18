@@ -5,7 +5,21 @@ import { textOf, isDshUserMessageEvent } from '../../providers/dsh-messages.mjs'
 import { dshUsageTotals } from '../../telemetry/host-run.mjs';
 
 const iso = time => new Date(time).toISOString();
-const LIMIT = 256;
+// Bound metadata independently of message previews and streaming samples.
+export const MAX_CALL_DETAILS = 1024;
+
+// pi-ai can join the provider call and item IDs with "|". Keep the full
+// identity for matching, without admitting compound IDs as run or file IDs.
+export function traceToolCallId(value) {
+  if (typeof value !== 'string' || !value.includes('|')) return traceIdentifier(value);
+  const parts = value.split('|', 3);
+  if (parts.length === 2 && parts.every(traceIdentifier))
+    return 'call_' + createHash('sha256').update(value).digest('hex');
+}
+
+export function resultCallId(data) {
+  return traceToolCallId(data.message?.source?.callId ?? data.message?.toolCallId ?? data.callId);
+}
 
 // Match DSH Chat's finalized reasoning blocks and signature suppression.
 // Never inspect provider metadata, attempt streams or encrypted content.
@@ -30,6 +44,11 @@ export function visibleReasoning(event) {
 export function createLocalCallSpans(traceId, { previews = false, includeReasoning = false } = {}) {
   const spans = [], tools = new Map();
   let step, attempt, inputs = [], budget = 64000, summaryBudget = 64000;
+  let truncated = false;
+  function full() {
+    if (spans.length >= MAX_CALL_DETAILS) truncated = true;
+    return truncated;
+  }
   function add(kind, name, time, key, attributes) {
     const span = {
       spanId: createHash('sha256').update(traceId + ':' + key).digest('hex').slice(0, 16),
@@ -49,7 +68,7 @@ export function createLocalCallSpans(traceId, { previews = false, includeReasoni
     span.status = status;
   }
   function beginRequest() {
-    if (!step || spans.length >= LIMIT) return;
+    if (!step || full()) return;
     const span = model(Date.now(), 'request');
     return status => finish(span, Date.now(), status);
   }
@@ -65,7 +84,7 @@ export function createLocalCallSpans(traceId, { previews = false, includeReasoni
     if (!Number.isFinite(time) || Math.abs(time) > 8.64e15 || !Number.isSafeInteger(seq) || (event.surfaceOp && event.surfaceOp !== 'append')) return;
     if (type === 'step/start') {
       step = undefined;
-      if (!Number.isSafeInteger(data.step) || spans.length >= LIMIT) return;
+      if (!Number.isSafeInteger(data.step) || full()) return;
       const node = add('STEP', '第 ' + data.step + ' 步', time, 'step:' + seq, { step: data.step });
       step = { number: data.step, time, count: 0, node };
       attempt = undefined;
@@ -84,7 +103,7 @@ export function createLocalCallSpans(traceId, { previews = false, includeReasoni
       finish(step.node, time, status);
       step = undefined;
     } else if (type === 'assistant/message' || type === 'assistant/attempt') {
-      if (!attempt && spans.length >= LIMIT) return;
+      if (!attempt && full()) return;
       const span = attempt ?? model(step.time, 'step');
       const message = data.message;
       const status = data.interrupted ? '中断' : type === 'assistant/attempt' ? '未提交' : 'OK';
@@ -105,7 +124,7 @@ export function createLocalCallSpans(traceId, { previews = false, includeReasoni
           if (block?.type !== 'tool-call') continue;
           const [request] = preview('请求工具', traceIdentifier(block.name));
           if (!request) continue;
-          if (type === 'assistant/message') request.toolCallId = traceIdentifier(block.id ?? block.callId);
+          if (type === 'assistant/message') request.toolCallId = traceToolCallId(block.id ?? block.callId);
           span.outputs.push(request);
         }
         if (includeReasoning && summaryBudget > 0 && data.step === step.number && Number.isSafeInteger(data.turn)) {
@@ -119,8 +138,8 @@ export function createLocalCallSpans(traceId, { previews = false, includeReasoni
       if (type === 'assistant/message') inputs = [];
       attempt = undefined;
       step.time = time;
-    } else if (type === 'tool/call' && spans.length < LIMIT) {
-      const callId = traceIdentifier(data.callId);
+    } else if (type === 'tool/call' && !full()) {
+      const callId = traceToolCallId(data.callId);
       if (!callId || tools.has(callId)) return;
       const span = add('TOOL', traceIdentifier(data.name) || '工具调用', time, 'tool:' + seq, { step: step.number, callId });
       span.parentSpanId = step.node.spanId;
@@ -128,7 +147,7 @@ export function createLocalCallSpans(traceId, { previews = false, includeReasoni
       tools.set(callId, span);
     } else if (type === 'tool/result') {
       const message = data.message;
-      const span = tools.get(message?.source?.callId ?? data.callId);
+      const span = tools.get(resultCallId(data));
       if (!span || span.endedAt || span.parentSpanId !== step.node.spanId) return;
       finish(span, time, message?.isError || data.error ? 'ERROR' : 'OK');
       if (previews) {
@@ -143,5 +162,5 @@ export function createLocalCallSpans(traceId, { previews = false, includeReasoni
     if (!spans.some(s => s.kind !== 'STEP')) return [];
     return spans;
   }
-  return { observe, beginRequest, result };
+  return { observe, beginRequest, result, get truncated() { return truncated; } };
 }
