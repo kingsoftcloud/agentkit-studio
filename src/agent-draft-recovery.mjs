@@ -3,7 +3,7 @@ import { DSH_MANIFEST_FORMAT, readManagedDraftFields } from './managed-runtime-m
 import { portableError, rejectInlineSecrets, sha256 } from './portable-resources.mjs';
 import { isManagedRuntimeType } from './runtime-types.mjs';
 
-const definitionFields = new Set(['description', 'runtime', 'instructions', 'security', 'bindings', 'memory', 'context', 'subAgents', 'sub_agents']);
+const definitionFields = new Set(['description', 'runtime', 'instructions', 'security', 'bindings', 'memory', 'context', 'subAgents', 'sub_agents', 'studioDeployment']);
 const privateField = /^(?:private.?key|client.?secret|passphrase|(?:access|refresh|runtime|session).?token|secret|credentials?|env|environment(?:.?variables)?|acl|audit.?log)$/i;
 const referenceField = /^(?:credential|secret|api.?key)(?:.?name|.?ref)$/i;
 const referenceName = /^[A-Za-z0-9_./:-]{1,160}$/;
@@ -95,14 +95,17 @@ export function importedCloudAgentId(metadata, scope) {
 
 export function readCloudDeclarationDraft({ cloudAgentId, remote, scope }) {
   const { deployment, runtime, manifest } = managedDeclaration(remote);
+  const state = remote?.DeploymentState;
+  const midUpdate = Boolean(state) && (state.Ready !== true || state.ObservedVersionId !== state.DesiredVersionId);
+  const unavailable = () => restoreSourceUnavailable(midUpdate ? '云端正在发布或更新，请等待完成后重试' : undefined);
   if (remote?.Basic?.AgentId !== cloudAgentId || remote.Basic.Status !== 'RUNNING'
-    || deployment.DeploymentType !== 'ManagedRuntime') throw restoreSourceUnavailable();
+    || deployment.DeploymentType !== 'ManagedRuntime') throw unavailable();
   if (typeof manifest !== 'string' || !manifest.trim()) {
     throw restoreSourceUnavailable('云端未返回可用于生成草稿的运行定义，请检查当前部署版本后重新核对');
   }
   if (!isManagedRuntimeType(runtime.Name)) throw restoreSourceUnavailable();
   const observed = observedManagedDeployment(remote);
-  if (!observed || !/^[A-Za-z0-9_.:-]{1,128}$/.test(observed.platformVersionId)) throw restoreSourceUnavailable();
+  if (!observed || !/^[A-Za-z0-9_.:-]{1,128}$/.test(observed.platformVersionId)) throw unavailable();
   let declaration;
   try { declaration = readManagedDraftFields(manifest, { runtimeName: runtime.Name, runtimeVersion: runtime.Version }); }
   catch { throw portableError('AGENT_RESTORE_DEFINITION_UNSUPPORTED', '云端运行定义暂无法解析，未生成本地草稿'); }
