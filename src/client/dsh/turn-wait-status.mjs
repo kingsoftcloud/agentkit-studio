@@ -11,7 +11,8 @@ function waitingStep({ timeline, legacy }) {
 
 export function createTurnWaitStatus({ createElement: h, useEffect, useState }) {
   const notice = text => h('div', { role: 'status', style: {
-    fontSize: '12px', lineHeight: 1.5, padding: '4px 12px', opacity: 0.8,
+    boxSizing: 'border-box', width: 'calc(100% - 32px)', maxWidth: 'var(--dsh-composer-card-max-width)',
+    margin: '0 auto', padding: '4px 16px', fontSize: '12px', lineHeight: 1.5, opacity: 0.8,
   } }, text);
 
   function SlowStep() {
