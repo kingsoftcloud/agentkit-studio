@@ -41,8 +41,8 @@ test('desktop qualification follows localized Host settings and reads the build 
             <div>${en ? 'Current version: ' : '当前版本：'}AgentKit Studio 0.0.36 (${version})</div>
           </div>
           <div class="studio-about" id="about" hidden>
-            <span>${version}</span>
-            <section class="studio-version-details"><h3>组件与连接信息</h3><span>已连接</span></section>
+            <header><span>${version}</span></header>
+            <section class="studio-version-details"><h3>组件与连接信息</h3><span>${version}</span><span>已连接</span></section>
           </div>
         </div>`);
       await verifyDesktopGeneralSettings(page, version);

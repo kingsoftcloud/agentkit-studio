@@ -47,7 +47,7 @@ export async function verifyDesktopGeneralSettings(page, version) {
   const nav = dialog.getByRole('navigation');
   await expect(nav.getByRole('button', { name: /^(Agent 预设|Agent presets)$/i })).toHaveCount(0);
   await nav.getByRole('button', { name: '关于', exact: true }).click();
-  await expect(dialog.locator('.studio-about').getByText(version, { exact: true })).toBeVisible();
+  await expect(dialog.locator('.studio-about header').getByText(version, { exact: true })).toBeVisible();
   await expect(dialog.locator('.studio-version-details').getByText('已连接', { exact: true })).toBeVisible();
   return { desktopGeneralSettingsVisible: true, hostConnected: true, builtInKsyunVisible: true,
     desktopPrivacyVisible: true, officialSessionLogUploadDefault: false, newFilePreviewDefault: true };
