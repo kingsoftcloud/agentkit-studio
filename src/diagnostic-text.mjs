@@ -1,12 +1,21 @@
+const credential = '(?:authorization|proxy-authorization|api[_-]?key(?:masked)?|ak[_-]?(?:id|secret)|access[_-]?key(?:[_-]?(?:id|secret))?|secret(?:[_-]?key)?|password|passwd|token|access[_-]?token|refresh[_-]?token|session[_-]?(?:id|token)|client[_-]?secret|cookie|set-cookie|signature|KSSAccessKeyId|KSSSecurityToken)';
+const valuePattern = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s&,;<>]+)`;
+const assignment = new RegExp(String.raw`(["']?${credential}["']?\s*[=:]\s*)${valuePattern}(?:[ \t]*(?:->|=>|→)[ \t]*${valuePattern})?`, 'gi');
+const environmentValue = new RegExp(String.raw`(["'](?:name|key)["']\s*:\s*["'][\w.-]*${credential}["']\s*,\s*["']value["']\s*:\s*)${valuePattern}`, 'gi');
+
+export function redactCredentialValues(text, mask = '[redacted]') {
+    return text
+        .replace(/\b(?:Bearer|Basic)\s+[^\s,;"'<>]+/gi, mask)
+        .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/<>"']*@/gi, '$1' + mask + '@')
+        .replace(environmentValue, '$1' + mask)
+        .replace(assignment, '$1' + mask);
+}
+
 /** Remove credential patterns from text before presenting it in Studio. */
 export function redactSensitiveText(input) {
     const text = typeof input === 'string' ? input : '';
-    const credential = '(?:authorization|proxy-authorization|api[_-]?key|access[_-]?key(?:[_-]?(?:id|secret))?|secret(?:[_-]?key)?|password|passwd|token|access[_-]?token|refresh[_-]?token|session[_-]?(?:id|token)|client[_-]?secret|cookie|set-cookie|signature|KSSAccessKeyId|KSSSecurityToken)';
-    return text
-        .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g, '[redacted private key]')
-        .replace(/\b(?:Bearer|Basic)\s+[^\s,;"'<>]+/gi, '[redacted]')
-        .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/<>"']*@/gi, '$1[redacted]@')
-        .replace(new RegExp(`(["']?${credential}["']?\\s*[=:]\\s*)(?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|[^\\s&,;<>]+)`, 'gi'), '$1[redacted]')
+    const safe = text.replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g, '[redacted private key]');
+    return redactCredentialValues(safe)
         .replace(/\b(?:sk|ak|tok)-[A-Za-z0-9_-]{8,}/g, '[redacted]')
         .replace(/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, '[redacted]')
         .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[redacted]')
@@ -36,7 +45,7 @@ export function publicFailureContent(content) {
     // Field names supply the context absent from an otherwise innocuous bare
     // value. Locator identifiers (sessionId, operationKey, etc.) are not secrets.
     const credentialFields = new Set(['password', 'passwd', 'dbpassword', 'databasepassword', 'secret', 'secrets', 'secretkey',
-        'secretaccesskey', 'apikey', 'apitoken', 'accesskey', 'accesskeyid', 'accesskeysecret', 'authorization', 'proxyauthorization',
+        'secretaccesskey', 'apikey', 'apikeymasked', 'akid', 'aksecret', 'apitoken', 'accesskey', 'accesskeyid', 'accesskeysecret', 'authorization', 'proxyauthorization',
         'cookie', 'setcookie', 'token', 'accesstoken', 'refreshtoken', 'sessiontoken', 'idtoken', 'bearertoken', 'authtoken', 'clientsecret',
         'kssaccesskeyid', 'ksssecuritytoken', 'awsaccesskeyid', 'awssecretaccesskey', 'awssessiontoken', 'xapikey', 'xauthtoken',
         'xamzsecuritytoken', 'csrftoken', 'xcsrftoken', 'credentials', 'privatekey', 'sshprivatekey', 'connectionstring']);

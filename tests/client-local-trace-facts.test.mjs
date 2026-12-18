@@ -17,6 +17,12 @@ test('local Trace summary separates measured metrics from precise dates and comp
   for (const value of ['运行概况', '已完成', '1.237 s', 'width:90%', 'Token 总量', '90%', '10%', trace.startedAt,
     trace.completedAt, '.280', '.517', '关联标识', trace.runId]) assert.ok(html.includes(value), value);
   const partial = renderToStaticMarkup(localTraceSummary(React.createElement, { durationMs: 0, usage: { outputTokens: 0 } }, '运行中', '本地'));
+  const bounded = renderToStaticMarkup(localTraceSummary(React.createElement, {
+    ...trace, provenance: { toolCalls: 501, toolResults: 500, spansTruncated: true },
+  }, '已完成', '本地'));
+  assert.match(bounded, /501 次，收到 500 个结果/);
+  assert.match(bounded, /仅保留部分明细/);
+  assert.doesNotMatch(html, /明细上限/);
   assert.match(partial, /0 ms/);
   assert.match(partial, /输入<\/span><b>—<\/b>/);
   assert.match(partial, /输出<\/span><b>0<\/b>/);

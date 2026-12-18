@@ -24,10 +24,11 @@ const events = [
   ['turn/start'], ['step/start', { step: 1 }],
   ['user/message', { role: 'user', content: [text('question')] }],
   ['assistant/attempt', { step: 1 }],
-  ['assistant/message', reply([{ type: 'reasoning', text: 'hidden' }, { type: 'tool-call', name: 'search', id: 'a' }], 1)],
+  ['assistant/message', reply([{ type: 'reasoning', text: 'hidden' }, { type: 'tool-call', name: 'search', id: 'a' },
+    { type: 'tool-call', name: 'search', id: 'call_b|fc_item' }], 1)],
   ['tool/call', { step: 1, name: 'search', callId: 'a', arguments: '{"token":"secret"}' }],
-  ['tool/call', { step: 1, name: 'search', callId: 'b', arguments: 'query' }],
-  ['tool/result', result('b', 'second', true)], ['tool/result', result('a', 'first', false)],
+  ['tool/call', { step: 1, name: 'search', callId: 'call_b|fc_item', arguments: 'query' }],
+  ['tool/result', result('call_b|fc_item', 'second', true)], ['tool/result', result('a', 'first', false)],
   ['step/end', { step: 1 }], ['step/start', { step: 2 }],
   ['assistant/message', reply([text('answer')], 2)], ['step/end', { step: 2 }],
   ['turn/end', { reason: { kind: 'completed' } }],
@@ -43,6 +44,7 @@ test('old DSH turns recover steps, retries, visible messages and parallel tools 
   assert.equal(llm.inputs[0].text, 'question');
   assert.equal(llm.outputs[0].text, 'search');
   assert.equal(llm.outputs[0].toolCallId, 'a');
+  assert.equal(llm.outputs[1].toolCallId, b.attributes.callId);
   assert.equal(a.parentSpanId, step.spanId);
   assert.equal(a.outputs[0].text, 'first');
   assert.equal(b.outputs[0].text, 'second');
@@ -93,6 +95,44 @@ test('local provider lifetime persists independently of step timing and chat-onl
   assert.equal(restored.spans[3].events[0].event_type, 'model.usage');
   assert.equal(restored.spans[5].events.length, 2);
   assert.equal(restored.spans[5].outputs[0].text, 'second');
+});
+
+test('a long DSH turn keeps paired tools and measures usage beyond the retained detail', async t => {
+  const storeDir = await mkdtemp(join(tmpdir(), 'studio-long-turn-'));
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  const observability = createStudioObservability({ storeDir });
+  const observer = createDshTurnObservation({ observability });
+  let seq = 0;
+  const emit = (type, data = {}) => observer.onSessionEvent(session,
+    { type, data: { turn: 1, ...data }, seq: seq++, time: Date.now() });
+  emit('turn/start');
+  const handle = observer.forRequest(session.id);
+  handle.local();
+  const usage = { inputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 1, outputTokens: 4 };
+  for (let step = 1; step <= 300; step++) {
+    const callId = 'call_shared|fc_' + step;
+    emit('step/start', { step });
+    emit('assistant/message', { step, usage });
+    emit('tool/call', { step, callId, name: 'read', arguments: 'private-argument' });
+    emit('tool/result', { ...result(callId, 'private-output', step === 299), step });
+    emit('step/end', { step });
+  }
+  for (let step = 301; step <= 1500; step++) emit('assistant/message', { step, usage });
+  await handle.syncTrace({ events: [{ event_type: 'model.usage', payload: { usage } }] });
+  emit('turn/end', { reason: { kind: 'completed' } });
+  await observer.flush();
+  const saved = await observability.get(traceId);
+  const starts = saved.events.filter(e => e.event_type === 'tool.started').map(e => e.payload.callId);
+  const results = saved.events.filter(e => e.event_type === 'tool.completed');
+  assert.equal(new Set(starts).size, 300);
+  assert.deepEqual(results.map(e => e.payload.callId), starts);
+  assert.equal(results[298].payload.status, 'failed');
+  assert.ok(saved.provenance.omittedEvents > 0);
+  assert.equal(saved.provenance.toolCalls, 300);
+  assert.equal(saved.provenance.toolResults, 300);
+  assert.deepEqual(saved.tokenUsage, { inputTokens: 9000, outputTokens: 6000, totalTokens: 15000 });
+  assert.equal((await observability.overview()).totalTokens, 15000);
+  assert.doesNotMatch(JSON.stringify(saved), /private-argument|private-output/);
 });
 
 test('a snapshot-only local Trace keeps its exchange without inventing a model or mixing turns', () => {
