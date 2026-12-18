@@ -13,6 +13,7 @@ import { installProductCopy } from '../../product-copy.mjs';
 import { installNativeToolViews } from './native-tool-view.mjs';
 import { installTaskTimeline } from './task-timeline.mjs';
 import { installPromptPrediction } from './prompt-prediction.mjs';
+import { createTurnWaitStatus } from './turn-wait-status.mjs';
 import { installModelLabel } from './model-label.mjs';
 import { routeMindOverview } from '../pages/routemind-detail.mjs';
 import { installKsxcVisibility } from './ksxc-visibility.mjs';
@@ -30,6 +31,9 @@ export function mountStudio(ctx, app) {
   installNativeToolViews(ctx, React);
   installTaskTimeline(ctx, { ui, hostRemote }, ui.installHarnessTimeline);
   installPromptPrediction(ctx, { React, h, window });
+  ctx.slots.inject('conversation.input.dock', () => ctx.slots.register(
+    { name: 'conversation.input.dock', id: 'agentkit-studio-turn-wait', order: 90 }, createTurnWaitStatus(React),
+  ));
   installModelLabel(ctx, { React, ReactDOM: ui.ReactDOM, Tag: ui.Tag, hostRemote, window, pairedMobileView });
   const { adoptProductDocumentTitle, adoptProductDocumentBrand, installResponsiveStyles, installStudioFormStyles, installWindowDragRegion } = documentEffects;
   const { openAgentAuthoring } = authoring;
