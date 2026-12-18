@@ -1,4 +1,10 @@
-/** Actual pinned CLI against a loopback model; no cloud credentials or model cost. */
+/**
+ * Actual pinned CLI against a loopback model; no cloud credentials or model cost.
+ * On macOS, run it under a sandbox-exec profile that denies nested sandbox-exec
+ * to reproduce the command sandbox denial:
+ *   sandbox-exec -p '(version 1)(allow default)(deny process-exec (literal "/usr/bin/sandbox-exec"))' \
+ *     node scripts/verify-codex-command-events.mjs
+ */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
