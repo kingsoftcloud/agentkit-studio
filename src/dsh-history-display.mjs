@@ -1,3 +1,5 @@
+import { redactCredentialValues } from './diagnostic-text.mjs';
+
 /** Safe, read-only presentation of DSH-owned history. Never a second session store. */
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
 const list = value => Array.isArray(value) ? value : [];
@@ -8,14 +10,12 @@ export const runtimeFailure = () => ({ code: 'DSH_TURN_FAILED', message: '运行
 /** Remove common credential representations; diagnostic payloads are omitted altogether. */
 export function displayText(value) {
   if (typeof value !== 'string') return '';
-  return value
-    .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g, '[已隐藏凭据]')
-    .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9_+./=:-]+/gi, '[已隐藏凭据]')
+  const safe = value.replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g, '[已隐藏凭据]');
+  return redactCredentialValues(safe, '[已隐藏凭据]')
     .replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]{8,}|AKIA[A-Z0-9]{16})\b/g, '[已隐藏凭据]')
     .replace(/(^|[\r\n])([ \t]*(?:set-cookie|cookie)\s*:\s*)[^\r\n]*/gi, '$1$2[已隐藏凭据]')
     .replace(/(["']?[A-Za-z0-9_.-]*(?:api[_-]?key|access[_-]?key(?:[_-]?id)?|private[_-]?key|secret[_-]?key|client[_-]?secret|password|passwd|authorization|auth[_-]?token|session[_-]?(?:credential|token|key)|credentials?|secret|token|cookie)["']?\s*[:=]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s,;}]+)/gi, '$1[已隐藏凭据]')
     .replace(/(--(?:api[_-]?key|token|auth[_-]?token|access[_-]?token|private[_-]?key|password|secret|credential)\s+)(?:"[^"\n]*"|'[^'\n]*'|[^\s]+)/gi, '$1[已隐藏凭据]')
-    .replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[已隐藏凭据]@')
     .replace(/([?&](?:token|key|signature|sig|credential|x-amz-signature|x-amz-credential|x-amz-security-token)=)[^&#\s)\]>]+/gi, '$1[已隐藏凭据]');
 }
 const basename = value => displayText(typeof value === 'string' ? value.split(/[\\/]/).at(-1) : '').slice(0, 255);
