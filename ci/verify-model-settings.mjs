@@ -1,4 +1,4 @@
-/** Exercise the installed plugin and native model editor across a real Web Host restart. */
+/** Exercise the installed Studio editor and native model picker across a real Web Host restart. */
 import { openStudioSettings } from '../scripts/verify-studio-settings-menu.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -28,6 +28,7 @@ const key = 'synthetic-studio-provider-test';
 const prompt = 'Reply with the test acknowledgment only.';
 let verifiedMax = false;
 let probes = 0;
+let validations = 0;
 // Use the same in-process upstream for both DSH (fetch) and Studio (undici).
 // Only the local Host and browser can open sockets through this dispatcher.
 const dispatcher = getGlobalDispatcher();
@@ -43,6 +44,11 @@ fixture.intercept({ method: 'GET', path: '/v1/models', headers }).reply(() => {
 fixture.intercept({ method: 'POST', path: '/v1/chat/completions', headers }).reply(request => {
   const body = JSON.parse(request.body);
   assert.equal(body.model, model);
+  if (!body.stream) {
+    validations++;
+    return { statusCode: 200, data: { choices: [{ message: { role: 'assistant', content: 'ok' } }] },
+      responseOptions: { headers: { 'content-type': 'application/json' } } };
+  }
   // Title generation also calls the model, using the least demanding effort.
   // Give the chat turn a distinct reply so a sidebar title cannot satisfy this proof.
   const isTurn = body.messages.some(message => message.role === 'user' && (message.content === prompt ||
@@ -89,35 +95,45 @@ async function editor(page, first) {
   await openStudioSettings(page, /^(模型|Models)$/);
   await expect(desktopModelsButton(page)).toHaveAttribute('aria-current', 'true');
   const dialog = page.getByRole('dialog').last();
-  const button = pattern => dialog.getByRole('button', { name: pattern });
-  const edit = button(/^(编辑|Edit) 金山云模型服务/);
-  await edit.click();
-  const url = dialog.getByLabel(/^(API 地址|Base URL)$/);
-  if (!await url.isVisible()) await button(/^(高级设置|Advanced settings|Advanced)$/i).click();
-  await expect(url).toHaveValue(endpoint);
-  await expect(dialog.getByLabel(/^(显示名称|Display name)$/)).toHaveValue(name);
-  await expect(dialog.getByLabel(/^(API 协议|API protocol)$/)).toHaveValue('openai-completions');
+  const button = name => dialog.getByRole('button', { name, exact: true });
+  await button('提供商').click();
+  await button(name).click();
+  await expect(dialog.getByLabel('服务地址')).toHaveValue(endpoint);
+  await expect(dialog.getByLabel('提供商名称')).toHaveValue(name);
+  await expect(dialog.getByLabel('API 协议')).toHaveValue('OpenAI Chat Completions');
+  const secret = dialog.getByLabel('API Key', { exact: true });
   if (first) {
-    await dialog.getByPlaceholder(/^(输入 API 密钥|Enter API key)$/i).fill(key);
+    await secret.fill(key);
+    await button('获取模型').click();
+    await dialog.getByRole('checkbox', { name: model }).check();
+    await button('高级配置').click();
+    await dialog.getByLabel('显示名称', { exact: true }).fill('Renamed Flash');
+    const toggle = dialog.getByRole('switch', { name: '深度思考' });
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await toggle.click();
+    await toggle.click();
+    await button('验证并保存').click();
+    await expect(button(name)).toBeVisible({ timeout: 30000 });
+    assert.ok(probes > 0 && validations > 0, 'a new preset must be discovered and validated');
   } else {
-    await expect(button(/^更换 API 密钥|Replace API key/)).toBeVisible();
-    await expect(button(/^清除 API 密钥|Clear API key/)).toBeVisible();
+    await expect(secret).toBeEditable();
+    await expect(secret).toHaveValue('');
     assert.ok(!(await dialog.innerText()).includes(key), 'key rendered in plaintext');
-    await expect(dialog.getByText('Renamed Flash', { exact: true })).toBeVisible();
+    await button('取消').click();
   }
+  await button('管理 ' + name).click();
+  await expect(page.getByRole('menuitem', { name: '清除密钥' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await dialog.getByRole('group').getByRole('button', { name: '模型', exact: true }).click();
+  await expect(button('Renamed Flash')).toBeVisible();
+  // The profile already has a second provider. Adding a key must not
+  // silently replace its model selection, so choose the default explicitly.
   if (first) {
-    const option = button(/^(模型选项|Model options) 1$/);
-    if (!await option.isVisible()) await button(/^(模型|Models)$/).last().click();
-    await option.click();
-    await dialog.getByLabel(/^(显示名称|Display name) 1$/).fill('Renamed Flash');
-    const toggle = dialog.getByRole('switch', { name: /推理等级 1|Reasoning.* 1/ });
-    await toggle.click();
-    await toggle.click();
-    await button(/^(保存|Apply|Save)$/).click();
-    await edit.waitFor();
-    assert.ok(probes > 0, 'saving the key must first verify it');
-  } else await button(/^(取消|Cancel)$/).click();
-  await expect(dialog.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) }).getByRole('img', { name: /^API 密钥已配置|API key configured/i })).toBeVisible();
+    await button('管理 Renamed Flash').click();
+    await page.getByRole('menuitem', { name: '设为默认', exact: true }).click();
+  }
+  await expect(dialog.getByRole('switch', { name: '启用 Renamed Flash' })).toBeDisabled();
+  await expect(dialog.getByText('默认', { exact: true })).toBeVisible();
   await button(/^(关闭|Close)$/).first().click();
   await dialog.waitFor({ state: 'hidden' });
   const providers = parse(await readFile(patch, 'utf8')).find(entry => entry.id === 'llm-pi-ai').config.providers;
@@ -261,7 +277,7 @@ try {
   ]));
   await exercise(true);
   await exercise(false);
-  const report = { evidence: 'installed-web-host-with-synthetic-credential', provider, model, probes,
+  const report = { evidence: 'installed-web-host-with-synthetic-credential', provider, model, probes, validations,
     savedAndReopened: true, scopedByAgent: true, verifiedMax, turn: 'completed' };
   await mkdir('.artifacts/public-web', { recursive: true });
   await writeFile('.artifacts/public-web/model-settings.json', JSON.stringify(report, null, 2) + '\n');
