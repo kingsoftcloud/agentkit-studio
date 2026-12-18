@@ -111,6 +111,39 @@ const emitOn = (exporter, sessionId, type, data, time) => exporter.onSessionEven
 const allSpans = sent => sent.flatMap(item => item.payload.resourceSpans[0].scopeSpans[0].spans)
 const attributesOf = span => Object.fromEntries(span.attributes.map(item => [item.key, item.value]))
 
+test('flush waits for both routes and a burst of finished steps keeps every span once', async () => {
+  const config = resolveObservabilityConfig(baseEnv)
+  const sent = []
+  const slow = Promise.withResolvers()
+  const exporter = createOtelExporter(config, { send: async (url, _, payload) => {
+    if (url === config.secondary.url) await slow.promise
+    sent.push({ url, payload })
+    return { ok: true }
+  } })
+  emit(exporter, 'turn/start', { turn: 1 }, 1)
+  for (let step = 1; step <= 600; step++) {
+    emit(exporter, 'step/start', { turn: 1, step }, step * 2)
+    emit(exporter, 'step/end', { turn: 1, step }, step * 2 + 1)
+  }
+  emit(exporter, 'turn/end', { turn: 1, reason: 'success' }, 1202)
+  await new Promise(setImmediate)
+  let drained = false
+  const done = exporter.flush().then(() => { drained = true })
+  await new Promise(setImmediate)
+  const early = drained
+  slow.resolve()
+  await done
+  exporter.stop()
+  assert.equal(early, false, 'a slow secondary must finish before shutdown')
+  const primary = sent.filter(item => item.url === config.primary.url)
+  const secondary = sent.filter(item => item.url === config.secondary.url)
+  assert.ok(primary.length < 600, 'synchronous steps share requests')
+  const ids = batches => allSpans(batches).map(span => span.spanId)
+  assert.equal(ids(primary).length, 601)
+  assert.equal(new Set(ids(primary)).size, 601)
+  assert.deepEqual(ids(secondary), ids(primary))
+})
+
 test('managed runtime content is scoped to its invocation and primary OTLP route', async () => {
   const sent = []
   const config = resolveObservabilityConfig({ ...baseEnv, AGENTENGINE_MANAGED_RUNTIME_NAME: 'codex' })

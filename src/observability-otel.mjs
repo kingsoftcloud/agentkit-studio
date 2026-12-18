@@ -43,7 +43,7 @@ const SCOPE_NAME = 'agentengine.dsh-observability'
 const SCOPE_VERSION = '1'
 const FLUSH_INTERVAL_MILLIS = 3000
 const REQUEST_TIMEOUT_MILLIS = 5000
-const MAX_BUFFERED_SPANS = 512
+const MAX_BATCH_SPANS = 64
 const FAILURE_LOG_INTERVAL_MILLIS = 60000
 const MAX_RUN_IDENTITIES = 256
 // A platform InvocationId is `hh-<32 hex>` in production; that hex doubles as
@@ -301,7 +301,9 @@ function normalizeRunIdentity(value) {
  */
 export function createOtelExporter(config, { now = () => Date.now(), send = postJson, logger = console } = {}) {
   const pending = []
+  const inFlight = new Set()
   let timer = null
+  let scheduled = false
   let lastFailureAt = 0
   const sessions = new Map()
   const runIdentities = new Map()
@@ -314,11 +316,11 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
     try { (logger.warn || logger.error || console.warn).call(logger, `[observability-otel] ${message}`, error || '') } catch { /* logging must never fail the Host */ }
   }
 
-  const flush = async () => {
+  const dispatch = () => {
     if (timer) { clearTimeout(timer); timer = null }
     if (pending.length === 0) return
     const spans = pending.splice(0, pending.length)
-    await Promise.all(targets.map(async target => {
+    const delivery = Promise.all(targets.map(async target => {
       try {
         const payload = buildOtlpPayload(spans, config, target === config.primary && config.captureContent === true)
         const result = await send(target.url, target.headers, payload, config.caPem)
@@ -327,18 +329,25 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
         warn(`trace export failed for ${target.url}`, error)
       }
     }))
+    inFlight.add(delivery)
+    void delivery.then(() => inFlight.delete(delivery))
   }
 
-  const schedule = () => {
-    if (timer || pending.length === 0) return
-    timer = setTimeout(() => { timer = null; void flush() }, FLUSH_INTERVAL_MILLIS)
-    if (typeof timer.unref === 'function') timer.unref()
+  // Coalesce a synchronous burst of step/turn completions without delaying
+  // the next model request or opening one connection per step and route.
+  const flushSoon = () => {
+    if (scheduled || !pending.length) return
+    scheduled = true
+    queueMicrotask(() => { scheduled = false; dispatch() })
   }
 
   const push = span => {
-    if (pending.length >= MAX_BUFFERED_SPANS) pending.shift()
     pending.push(span)
-    schedule()
+    if (pending.length >= MAX_BATCH_SPANS) return dispatch()
+    if (!timer) {
+      timer = setTimeout(dispatch, FLUSH_INTERVAL_MILLIS)
+      timer.unref?.()
+    }
   }
 
   const nanos = milliseconds => milliseconds * 1e6
@@ -532,7 +541,7 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
         }
         if (state.model) attributes['langfuse.observation.model.name'] = state.model
         finishSpan(step.span, eventTime, attributes)
-        void flush()
+        flushSoon()
         return
       }
       case 'turn/end': {
@@ -545,7 +554,7 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
         }
         state.step = null
         state.tools.clear()
-        void flush()
+        flushSoon()
         return
       }
       default:
@@ -557,7 +566,10 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
     onSessionEvent,
     setRunIdentity,
     clearRunIdentity,
-    flush,
+    async flush() {
+      dispatch()
+      await Promise.all(inFlight)
+    },
     stop() { if (timer) { clearTimeout(timer); timer = null } },
     get pendingCount() { return pending.length },
   }
