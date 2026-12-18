@@ -14,6 +14,8 @@
     "./host-bootstrap": "./src/host/bootstrap.mjs",
     "./mobile-origin": "./src/host/services/mobile-origin.mjs",
     "./mobile-connection": "./src/host/services/mobile-connection.mjs",
+    "./model-registry": "./src/host/services/model-registry.mjs",
+    "./model-registration": "./src/host/services/model-registration.mjs",
     "./model-proxy": "./src/model-proxy.mjs",
     "./session-adapter": "./src/session-adapter.mjs",
     "./manifest": "./studio.plugin.json",
@@ -138,6 +140,7 @@
   "dependencies": {
     "@astral-sh/ruff-wasm-nodejs": "0.16.8",
     "@deepseek-ai/dsh-agent-team": "0.3.0-rc.2",
+    "@deepseek-ai/schemastery": "3.20.0",
     "@modelcontextprotocol/sdk": "1.32.0",
     "@openai/codex": "0.179.0",
     "ajv": "8.17.1",

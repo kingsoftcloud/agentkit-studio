@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { storedModelProfiles } from '../../global-config.mjs';
-import { DEFAULT_KSYUN_BASE_URL, harnessModelEndpoint, normalizeModelEndpoint } from '../../model-endpoint.mjs';
-import { modelProtocol, providerWireApi } from '../../model-profile-contract.mjs';
-import { dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER, KSYUN_DEFAULT_ROUTE, providerCredentialRef, ROUTEMIND_PROVIDER } from '../../model-route.mjs';
+import { DEFAULT_KSYUN_BASE_URL, studioApiEndpoint } from '../../model-endpoint.mjs';
+import { hasConfiguredAuthentication, modelProtocol, providerWireApi } from '../../model-profile-contract.mjs';
+import { dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER, KSYUN_DEFAULT_ROUTE, ROUTEMIND_PROVIDER } from '../../model-route.mjs';
 import { syncPortableModelProfiles } from '../../portable-model-bridge.mjs';
 
 const directoryOf = namespaces => namespaces.find(entry => entry.ns === 'llm-pi-ai');
@@ -20,6 +20,7 @@ function effectiveProvider(directory, route, saved) {
  * Read saved settings because a live adapter may point at a temporary local proxy. */
 export function nativeModelProfiles(namespaces, legacy = []) {
   const directory = directoryOf(namespaces);
+  const disabled = namespaces.find(entry => entry.ns === 'agentkit-model-registry')?.user?.disabled;
   if (!directory?.user?.providers) return;
   const preferred = namespaces.find(entry => entry.ns === 'agent-default-model')?.value;
   const oldHttpsRoute = 'agentkit-studio-ksyun-https-kspmas-ksyun-com-v1';
@@ -38,21 +39,24 @@ export function nativeModelProfiles(namespaces, legacy = []) {
     const protocol = modelProtocol(provider.api);
     if (!protocol || !URL.canParse(provider.baseURL) || !Array.isArray(provider.models)) continue;
     let baseUrl;
-    try { baseUrl = normalizeModelEndpoint(provider.baseURL); } catch { continue; }
-    const credentialName = provider.apiKeyEnv || providerCredentialRef(route);
+    try { baseUrl = studioApiEndpoint(provider.baseURL, provider.api); } catch { continue; }
+    const credentialName = provider.apiKeyEnv;
     for (const model of provider.models) {
       if (!model?.id) continue;
+      // Keep the identity so a legacy Agent bound by model name cannot
+      // rediscover a disabled model through the default gateway.
+      const enabled = !disabled?.[route]?.includes(model.id);
       const previous = legacy.find(item => item.modelName === model.id && savedRoute(item) === route);
       const sameConnection = previous && previous.credentialName === credentialName
         && providerWireApi(previous) === provider.api
-        && harnessModelEndpoint(previous.baseUrl, provider.api) === baseUrl;
+        && studioApiEndpoint(previous.baseUrl, provider.api) === baseUrl;
       const identity = createHash('sha256').update(JSON.stringify([route, model.id])).digest('hex').slice(0, 24);
       profiles.push({
         id: previous?.id || `dsh-${identity}`, dshProvider: route,
         provider: previous?.provider || (route === KSYUN_DEFAULT_ROUTE ? 'ksyun' : 'openai-compatible'), connectionId: previous?.connectionId || route,
         connectionName: provider.displayName || route, modelName: model.id, displayName: model.name || model.id,
-        baseUrl, protocol, credentialName, enabled: true, default: preferred?.provider === route && preferred.model === model.id,
-        ...(sameConnection && previous.headers ? { headers: previous.headers } : {}),
+        baseUrl, protocol, credentialName, enabled, default: enabled && preferred?.provider === route && preferred.model === model.id,
+        ...(provider.headers ? { headers: provider.headers } : sameConnection && previous.headers ? { headers: previous.headers } : {}),
         ...(sameConnection && previous.parameters ? { parameters: previous.parameters } : {}),
         ...(sameConnection && previous.requestTimeoutMs ? { requestTimeoutMs: previous.requestTimeoutMs } : {}),
         ...(sameConnection && previous.codexApi ? { codexApi: previous.codexApi } : {}),
@@ -68,9 +72,9 @@ export function nativeModelProfiles(namespaces, legacy = []) {
 }
 
 export function useNativeModelConfiguration(configuration, { settings, credentials }) {
-  const namespaces = () => settings()?.describe?.({ redactSecrets: true }) || [];
-  async function configuredNamespaces(legacy) {
-    const documents = namespaces();
+  const namespaces = (redactSecrets = true) => settings()?.describe?.({ redactSecrets }) || [];
+  async function configuredNamespaces(legacy, redactSecrets = true) {
+    const documents = namespaces(redactSecrets);
     const directory = directoryOf(documents);
     const preset = directory?.base?.providers?.[KSYUN_DEFAULT_ROUTE];
     const saved = directory?.user?.providers;
@@ -89,16 +93,30 @@ export function useNativeModelConfiguration(configuration, { settings, credentia
       const name = effectiveProvider(directory, route, provider)?.apiKeyEnv;
       return provider && name ? [[route, name]] : [];
     }));
-    const official = documents.find(entry => entry.ns === 'llm-deepseek-api-key')?.user?.apiKeyEnv;
-    if (official) refs['deepseek-official'] = official;
+    const official = documents.find(entry => entry.ns === 'llm-deepseek' || entry.ns === 'llm-deepseek-api-key');
+    const officialRef = official?.user?.apiKeyEnv ?? official?.value?.apiKeyEnv;
+    if (officialRef) refs['deepseek-official'] = officialRef;
     return refs;
   };
   return {
     ...configuration,
+    // Bind both discovery and test completions to a durable route. Never
+    // resolve a stored key using a draft address or the live Responses proxy.
+    async probeNativeRoute({ nativeRoute, revision, baseUrl, apiKey }) {
+      const directory = directoryOf(settings().describe({ redactSecrets: false }));
+      const saved = directory?.user?.providers?.[nativeRoute] ?? directory?.base?.providers?.[nativeRoute];
+      const provider = saved && effectiveProvider(directory, nativeRoute, saved);
+      if (!provider?.baseURL || revision !== directory.revision || provider.baseURL !== baseUrl)
+        throw Object.assign(new Error('连接已变更，请重新打开模型设置'), { code: 'MODEL_CONNECTION_CHANGED', status: 409 });
+      if (apiKey?.trim() && hasConfiguredAuthentication(provider.headers))
+        throw new Error('此连接使用自定义认证请求头，请先在配置文件中移除该请求头');
+      const key = apiKey?.trim() || (provider.apiKeyEnv && (await credentials.resolve(provider.apiKeyEnv))?.value);
+      return { baseUrl: studioApiEndpoint(provider.baseURL, provider.api), apiKey: key, headers: provider.headers, protocol: provider.api };
+    },
     async resolve() {
       const resolved = await configuration.resolve();
       const legacy = storedModelProfiles(resolved.values);
-      const documents = await configuredNamespaces(legacy);
+      const documents = await configuredNamespaces(legacy, false);
       const profiles = nativeModelProfiles(documents, legacy);
       const nativeModelCredentialNames = [...new Set(Object.values(providerReferences(documents)))];
       if (!profiles) return nativeModelCredentialNames.length
@@ -113,18 +131,18 @@ export function useNativeModelConfiguration(configuration, { settings, credentia
       const hasStoredModels = !stored.configurationSources || Object.keys(stored.configurationSources).some(key => key.startsWith('model'));
       const legacy = hasStoredModels ? stored.modelProfiles || [] : storedModelProfiles({});
       const documents = await configuredNamespaces(legacy);
-      const profiles = nativeModelProfiles(documents, legacy);
+      const profiles = nativeModelProfiles(documents, legacy)?.filter(item => item.enabled);
       const providers = providerReferences(documents);
       if (!profiles && !Object.keys(providers).length) return stored;
-      const refs = [...new Set([...Object.values(providers), ...(profiles || []).map(profile => profile.credentialName)])];
+      const refs = [...new Set(Object.values(providers))];
       const configured = new Set((await Promise.all(refs.map(async name =>
         (await credentials.describe?.(name))?.configured ? name : null))).filter(Boolean));
       const nativeModelProviders = Object.keys(providers).filter(route => configured.has(providers[route]));
       if (!profiles) return { ...stored, nativeModelProviders, modelConfigured: stored.modelConfigured || !!nativeModelProviders.length };
       const active = profiles.find(item => item.default) || profiles[0];
       return { ...stored, nativeModelProviders, modelProfiles: profiles.map(({ headers, ...profile }) => ({
-        ...profile, credentialConfigured: configured.has(profile.credentialName),
-      })), modelConfigured: configured.size > 0, modelName: active?.modelName || '',
+        ...profile, credentialConfigured: configured.has(profile.credentialName) || hasConfiguredAuthentication(headers),
+      })), modelConfigured: configured.size > 0 || profiles.some(p => hasConfiguredAuthentication(p.headers)), modelName: active?.modelName || '',
         modelBaseUrl: active?.baseUrl || '', modelProvider: active?.provider || '' };
     },
     async publishResource(profile, storedProfiles) {

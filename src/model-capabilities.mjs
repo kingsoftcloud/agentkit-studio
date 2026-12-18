@@ -20,10 +20,10 @@ export function modelTokenLimit(value) {
     return positive(tokens) ? tokens : null;
 }
 export function modelCatalogLimits(value) {
-    const raw = object(value), provider = object(raw.top_provider);
+    const raw = object(value), provider = object(raw.top_provider), limit = object(raw.limit);
     const first = (items) => items.map(modelTokenLimit).find(value => value !== null);
-    const context = first([raw.contextWindow, raw.context_window, raw.context_length, raw.max_context_length, raw.max_input_tokens, provider.context_length]);
-    const output = first([raw.maxOutputTokens, raw.max_output_tokens, raw.max_completion_tokens, raw.max_output_length, provider.max_completion_tokens]);
+    const context = first([raw.contextWindow, raw.context_window, raw.context_length, raw.max_context_length, raw.max_input_tokens, limit.context, provider.context_length]);
+    const output = first([raw.maxOutputTokens, raw.maxTokens, raw.max_output_tokens, raw.max_completion_tokens, raw.max_tokens, raw.max_output_length, limit.output, provider.max_completion_tokens]);
     return { ...(context ? { contextWindow: context } : {}), ...(output ? { maxOutputTokens: output } : {}) };
 }
 /** A configured budget can narrow advertised capacity. Defaults are operating

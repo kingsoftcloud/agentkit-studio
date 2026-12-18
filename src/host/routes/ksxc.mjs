@@ -23,7 +23,7 @@ export function createKsxcRoute(ksxc, modelsChanged, { serverClientPromise, depl
     if (endpoint === 'ksxc/status') {
       if (!releases || !accounts) return { ok: true, value: { supported: false } };
       if (payload?.gatewayOnly) {
-        return { ok: true, value: { supported: true, gateway: await gatewayStatus?.status() } };
+        return { ok: true, value: { supported: true, gateway: await gatewayStatus?.status({ refresh: payload.refresh === true }) } };
       }
       const [release, connection, gateway] = await Promise.all([
         releases.status(payload?.refresh ? { refresh: true } : undefined),

@@ -499,7 +499,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         // compatibility-methods-only keys would be missing at runtime.
         // `refresh` re-reads the release catalog for Settings. `gatewayOnly`
         // keeps background visibility polling off credential and payload I/O.
-        ksxcStatus: (signal, { refresh = false, gatewayOnly = false } = {}) => studioBridgeOperation('ksxc/status', gatewayOnly ? { gatewayOnly: true } : refresh ? { refresh: true } : {}, signal),
+        ksxcStatus: (signal, { refresh = false, gatewayOnly = false } = {}) => studioBridgeOperation('ksxc/status', { ...(gatewayOnly && { gatewayOnly }), ...(refresh && { refresh }) }, signal),
         ksxcInstallStart: version => studioBridgeOperation('ksxc/install-start', { version }),
         ksxcInstallStatus: requestId => studioBridgeOperation('ksxc/install-status', { requestId }),
         ksxcActivate: version => studioBridgeOperation('ksxc/activate', { version }),

@@ -6,6 +6,7 @@ import { createCredentialOnboarding } from '../src/client/pages/credential-onboa
 import onboardingStyles from '../src/client/styles/credential-onboarding.css.mjs';
 
 const overview = await readFile(new URL('../src/client/pages/overview.mjs', import.meta.url), 'utf8');
+const models = await readFile(new URL('../src/client/pages/models.mjs', import.meta.url), 'utf8');
 const onboarding = await readFile(new URL('../src/client/pages/credential-onboarding.mjs', import.meta.url), 'utf8');
 
 function onboardingHarness({ statuses, localStorage = {}, props = {} } = {}) {
@@ -68,7 +69,7 @@ test('credential guide is a DSH settings onboarding step with retry and deferred
   assert.match(settings, /openOnboarding\?\.\('agentkit-studio-credential'\)/);
   assert.match(onboarding, /稍后设置/);
   assert.match(onboarding, /重试/);
-  assert.match(settings, /重新打开凭证引导/);
+  assert.match(models, /agentkit-studio:credential-onboarding/);
   assert.match(settings, /settings\.onboarding/);
   assert.match(onboarding, /localStorage/); // 用户确认后记 localStorage 标记，避免重复弹
   assert.match(onboardingStyles, /agentkitCredentialOnboardingIn/);

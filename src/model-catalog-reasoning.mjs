@@ -3,7 +3,7 @@ import { lookupModelCapabilities } from './model-capability-catalog.mjs';
 
 export function catalogReasoningMetadata(item) {
   const declared = item.reasoning_efforts ?? item.reasoningEfforts;
-  const list = Array.isArray(declared) ? declared : item.effort?.supported_levels
+  const list = Array.isArray(declared) ? declared : item.reasoningLevels ?? item.effort?.supported_levels
     ?? declared?.valid_efforts ?? item.think_efforts?.valid_efforts ?? item.reasoning?.supported_efforts;
   const disabled = declared === false || declared?.support === false
     || item.supports_reasoning_effort === false || item.think_efforts?.support === false;

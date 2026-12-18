@@ -265,7 +265,7 @@ test('an admitted gateway model survives catalog expiry but still refreshes cred
   } finally { Date.now = originalNow; }
 });
 
-test('the wire probe resolves the stored credential and never writes configuration', async () => {
+test('the wire probe resolves a named credential only for its saved endpoint and never writes configuration', async () => {
   const server = createServer((request, response) => {
     request.resume();
     request.on('end', () => {
@@ -278,10 +278,18 @@ test('the wire probe resolves the stored credential and never writes configurati
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   let updated = 0;
   try {
+    const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
+    const reads = [];
     const service = createModelService({
-      configuration: { ...configuration({ modelProfiles: [] }), update: async () => { updated += 1; } },
-      credentials: { resolve: async name => ({ value: name === 'GATEWAY_KEY' ? 'sk-stored' : '', source: 'env' }), set: async () => {} },
+      configuration: { ...configuration({ modelProfiles: [{ baseUrl, credentialName: 'GATEWAY_KEY' }] }), update: async () => { updated += 1; } },
+      credentials: { resolve: async name => { reads.push(name); return { value: 'sk-stored', source: 'env' }; } },
     });
+    await assert.rejects(() => service.probeWire({ baseUrl: baseUrl + '/different', modelName: 'm', credentialName: 'GATEWAY_KEY' }),
+      { code: 'MODEL_CONNECTION_CHANGED' });
+    await assert.rejects(() => service.probeWire({ baseUrl, modelName: 'm', credentialName: 'UNRELATED_KEY' }),
+      { code: 'MODEL_CONNECTION_CHANGED' });
+    assert.deepEqual(reads, []);
+    assert.equal(requests.length, 0);
     const result = await service.probeWire({
       baseUrl: `http://127.0.0.1:${server.address().port}/v1/`,
       modelName: 'kimi-k3.1-pro',
@@ -296,6 +304,9 @@ test('the wire probe resolves the stored credential and never writes configurati
     assert.equal(requests.length, 1);
     assert.equal(requests[0].authorization, 'Bearer sk-stored');
     assert.equal(requests[0].url, '/v1/responses');
+    await service.probeWire({ baseUrl, modelName: 'anonymous' });
+    assert.equal(requests[1].authorization, undefined);
+    assert.deepEqual(reads, ['GATEWAY_KEY']);
     assert.equal(updated, 0, 'a probe must never write configuration');
   } finally {
     await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });

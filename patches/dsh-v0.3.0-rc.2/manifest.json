@@ -220,15 +220,14 @@
     },
     {
       "id": "109",
-      "reason": "Apply strict callback, profile and fixture types in the corresponding owners.",
+      "reason": "Apply strict callback, profile and fixture types in the corresponding owners. The model editor fixtures retired with the Studio model page migration.",
       "equivalence": {
         "replacements": [
           "017",
           "085",
           "086",
           "088",
-          "090",
-          "107"
+          "090"
         ],
         "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
       }
@@ -365,6 +364,10 @@
         "evidence": "docs-site/content/docs/contributing/patches.mdx",
         "patchedTree": "b1eca7858e074406428f0bfe2e0f237502c37880"
       }
+    },
+    {
+      "id": "107",
+      "reason": "Studio owns the model editor and gateway probes. Cordis isolates pi-ai discovery from saved credentials while native adapters continue serving inference."
     }
   ],
   "verificationProfiles": {
@@ -3081,56 +3084,6 @@
       "sha256": "9886b9df0df1bba6aac98e534321573c82dfd4fc956b6a2864164e1111205e12"
     },
     {
-      "id": "107",
-      "file": "107-studio-model-preset-discovery.patch",
-      "category": "product",
-      "risk": "medium",
-      "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
-      "dependsOn": [],
-      "affectedPackages": [
-        "@deepseek-ai/dsh-client-ui-settings-models",
-        "@deepseek-ai/dsh-llm-pi-ai"
-      ],
-      "contracts": [
-        "The native Kingsoft Cloud provider uses its existing route and validates a typed key against the gateway before saving. Model discovery reads chat capabilities and preserves explicit user model lists, limits and defaults.",
-        "Keep the preset endpoint, protocol, display name, credential reference and supported reasoning levels across edits and restarts. Require a separate credential for an alternate endpoint. Verify discovery against the saved gateway behind the active Host proxy and reject stale credential actions."
-      ],
-      "maintainerRole": "Studio Desktop maintainers",
-      "upstreamStatus": {
-        "state": "not-submitted",
-        "evidence": "Native provider editor and discovery regressions cover key validation, live limits, rotation, and a rejected key."
-      },
-      "removeWhen": "The pinned Host supports key-only setup and chat capability discovery for the Studio provider through its native extension API.",
-      "verification": {
-        "hostTests": [
-          "packages/client/ui-settings-models/tests/components.client.spec.tsx",
-          "packages/llm/llm-pi-ai/tests/discovery.spec.ts"
-        ],
-        "integrations": [
-          "source"
-        ]
-      },
-      "affectedFiles": [
-        "docs/user/guide/providers.i18n.yaml",
-        "docs/user/guide/providers.md",
-        "docs/user/guide/providers.zh.md",
-        "packages/client/ui-settings-models/README.i18n.yaml",
-        "packages/client/ui-settings-models/README.md",
-        "packages/client/ui-settings-models/README.zh.md",
-        "packages/client/ui-settings-models/src/client/ModelListEditor.tsx",
-        "packages/client/ui-settings-models/src/client/ModelReasoningEfforts.tsx",
-        "packages/client/ui-settings-models/src/client/ModelsSection.tsx",
-        "packages/client/ui-settings-models/src/client/ProviderEditor.tsx",
-        "packages/client/ui-settings-models/src/client/store.ts",
-        "packages/client/ui-settings-models/tests/components.client.spec.tsx",
-        "packages/llm/llm-pi-ai/src/discovery.ts",
-        "packages/llm/llm-pi-ai/src/index.ts",
-        "packages/llm/llm-pi-ai/tests/discovery.spec.ts"
-      ],
-      "sequence": 49,
-      "sha256": "bce7b65ee2edc9a8702e2b03790e2bc32ad612ca265fb4075c4d00d2f18dca4f"
-    },
-    {
       "id": "108",
       "file": "108-generated-host-contracts.patch",
       "category": "generated-docs",
@@ -3152,8 +3105,7 @@
         "096",
         "100",
         "104",
-        "105",
-        "107"
+        "105"
       ],
       "affectedFiles": [
         "docs/persistence-catalog.i18n.yaml",
@@ -3206,8 +3158,8 @@
           "electron"
         ]
       },
-      "sequence": 50,
-      "sha256": "9b8586538f49289bbe3a7dbe9b26f06fddcac6f752f44c75bf5f39082a488099"
+      "sequence": 49,
+      "sha256": "6665f38e780b534c6bf3cb7826a08478795ca29aeac277d30645495a115570c8"
     },
     {
       "id": "110",
@@ -3246,7 +3198,7 @@
           "installed-update"
         ]
       },
-      "sequence": 51,
+      "sequence": 50,
       "sha256": "f612ff0171ed29b2e67013efcf15a1bc612321753ee6498d70ea008552992a74"
     },
     {
@@ -3281,14 +3233,14 @@
           "dsh-web"
         ]
       },
-      "sequence": 52,
+      "sequence": 51,
       "sha256": "55303f2e1fc215cf9be1b7f230a7127adc8c05ae4282b5122898c5119c3a84f9"
     }
   ],
-  "patchedTree": "3f369c5a9b05152bfe6a8dbd2a7fec8d33951f40",
-  "patchedSourceSha256": "8a99091860143fc7c08b6bc11db7f6d1258099bce5c46d76cfd07f14794d10ba",
+  "patchedTree": "b22da62b0bac72c0823237d07194d920a196ff6e",
+  "patchedSourceSha256": "5dd9c7b1333d97d4117b4edcece012ec4f431165ea2c56f582e816170f4c6fbf",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "d645f1a89af5dcee1c410a3dcbfd3b1b201dd8e9e7145439fe5887ec5c62da06"
+    "sha256": "178610af3bc41cb9297d54a58c35abcbd704796ac55b104d5e3ddc7d583454c9"
   }
 }

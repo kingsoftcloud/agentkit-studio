@@ -139,7 +139,7 @@ test('parent Studio mounting preserves local composer services and never install
   assert.ok(registered.some(entry => entry.name === 'settings.section' && entry.id === 'agentkit-about'));
   assert.ok(registered.some(entry => entry.name === 'settings.section.icon' && entry.id === 'agent-presets'));
   assert.ok(!registered.some(entry => entry.id === 'agentkit-privacy'), 'Web does not show a desktop-only telemetry row');
-  assert.ok(registered.some(entry => entry.name === 'settings.models.footer' && entry.id === 'agentkit-credential-guide'));
+  assert.equal(registered.filter(entry => entry.name === 'settings.section' && entry.id === 'models').length, 1);
   assert.ok(effects.includes('agentkit-studio: KSXC gateway visibility'));
 
   registered.length = effects.length = 0;

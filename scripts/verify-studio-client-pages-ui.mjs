@@ -280,12 +280,12 @@ export async function verifyStudioClientPages(page) {
     phase = 'credential-guide';
     await openStudioSettings(page, /^模型$/);
     const settings = page.getByRole('dialog');
-    await settings.getByRole('button', { name: '重新打开凭证引导', exact: true }).click();
+    await settings.getByRole('button', { name: '重新打开配置向导', exact: true }).click();
     const guide = page.getByRole('dialog').filter({ has: page.locator('[data-studio-onboarding-stage]') });
     await guide.getByText('可以开始对话了', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
     await guide.getByRole('button', { name: '更换模型', exact: true }).click();
     await guide.waitFor({ state: 'hidden', timeout: 10000 });
-    await page.getByRole('button', { name: '添加模型提供商', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
+    await page.getByRole('dialog').getByRole('button', { name: '提供商', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
     await page.keyboard.press('Escape');
     checks.push({ name: 'credential-guide-reopen-configured-native-model-settings', passed: true, credentialsWritten: false });
     return checks;

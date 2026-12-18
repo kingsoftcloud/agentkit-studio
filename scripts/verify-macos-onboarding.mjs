@@ -28,7 +28,7 @@ try {
   Object.assign(proof, await verifyDesktopRemoteSettings(page, join(evidence, 'macos-remote.png')));
   Object.assign(proof, await verifyDesktopGeneralSettings(page, version));
   await desktopModelsButton(page).click();
-  await page.getByRole('button',{name:'重新打开凭证引导',exact:true}).click();
+  await page.getByRole('button',{name:/^重新打开(配置向导|凭证引导)$/}).click();
   await expect(page.locator('.agentkit-credential-onboarding-content')).toContainText('可以开始对话了');
   await page.locator('.agentkit-onboarding-actions').getByRole('button',{name:'开始对话',exact:true}).click();
   const catalog = await verifyStudioCatalogUi(page);

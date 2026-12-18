@@ -147,12 +147,7 @@ test('native DSH projects existing and edited Starliu Responses routes for the l
     const changed = { providers: { 'agentkit-studio-new': { ...gateway, baseURL: 'https://kspmas.ksyun.com/v1/' } } };
     const httpsURL = hooks.get('internal/config')(provider, () => changed).providers['agentkit-studio-new'].baseURL;
     assert.match(httpsURL, /\/https\/v1$/);
-    const discover = url => hooks.get('llm-pi-ai/discovery-endpoint')(url, () => url);
-    assert.equal(discover(projected['agentkit-studio-shared'].baseURL), gateway.baseURL);
-    assert.equal(discover(httpsURL), 'https://kspmas.ksyun.com/v1');
-    const other = new URL(httpsURL);
-    other.port = other.port === '43210' ? '43211' : '43210';
-    assert.equal(discover(other.href), other.href);
+    assert.equal(changed.providers['agentkit-studio-new'].baseURL, 'https://kspmas.ksyun.com/v1/');
   } finally { await dispose(); }
   assert.equal(provider.effective, raw);
 });

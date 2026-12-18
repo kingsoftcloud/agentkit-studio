@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     }) };
     return {
       name: 'agentkit-studio',
-      inject: ['slots', 'layout', 'sidebarRight', 'sidebarRightTabs', 'theme', 'connection', 'remote', 'remote.session', 'remote.settings', 'remote.credentials', 'remote.llm', 'remote.agentPresets', 'remote.commands', 'sessions', 'modelDirectories', 'uiConversation'],
+      inject: ['slots', 'layout', 'sidebarRight', 'sidebarRightTabs', 'theme', 'connection', 'remote', 'remote.session', 'remote.settings', 'remote.credentials', 'remote.llm', 'remote.models', 'remote.agentPresets', 'remote.commands', 'sessions', 'modelDirectories', 'uiConversation'],
       async apply(ctx) {
         let harnessUIError = false;
         const active = await loadActiveStarHarnessUI().catch(error => {

@@ -1,13 +1,13 @@
 ---
 title: "错误码"
-description: "236 个错误码。前 30 项列出处理建议，其余按 44 个命名空间给含义与排查入口。"
+description: "237 个错误码。前 30 项列出处理建议，其余按 44 个命名空间给含义与排查入口。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 错误码口径
 
-共 236 个错误码：231 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
+共 237 个错误码：232 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
 
 错误码是**稳定契约**：它出现在客户端分支、日志与排障文档里，改名就是破坏性变更。
 
@@ -31,9 +31,9 @@ description: "236 个错误码。前 30 项列出处理建议，其余按 44 个
 | --- | --- | --- |
 | `AGENT_NOT_FOUND` | `src/host/routes/agents.mjs:63` | 确认 Agent 是否已被删除，或在当前工作区重新创建 |
 | `INVALID_AGENT_ID` | `src/host/routes/agents.mjs:125` | 检查 `agentId` 是否为空或含非法字符 |
-| `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:95` | 到设置里补该模型 profile 的 API Key |
-| `MODEL_NOT_FOUND` | `src/model-service.mjs:82` | 检查当前 Studio 的模型连接。跨端打开时使用原配置，或给智能体重新绑定可用模型后新建会话。自建端点请检查 `OPENAI_BASE_URL` 并刷新模型目录 |
-| `MODEL_URL_INVALID` | `src/model-service.mjs:41` | 端点必须是 `http(s)://` 绝对地址 |
+| `MODEL_CREDENTIAL_MISSING` | `src/model-service.mjs:100` | 到设置里补该模型 profile 的 API Key |
+| `MODEL_NOT_FOUND` | `src/model-service.mjs:87` | 检查当前 Studio 的模型连接。跨端打开时使用原配置，或给智能体重新绑定可用模型后新建会话。自建端点请检查 `OPENAI_BASE_URL` 并刷新模型目录 |
+| `MODEL_URL_INVALID` | `src/model-service.mjs:46` | 端点必须是 `http(s)://` 绝对地址 |
 | `CLOUD_CONFIGURATION_REQUIRED` | `src/remote/control-client.mjs:483` | 先配置云端凭证与控制面地址 |
 | `CLOUD_EXECUTION_MODE_DENIED` | `src/host/routes/agents.mjs:214` | 该执行模式被策略拒绝，改申请更低档 |
 | `MCP_NOT_FOUND` | `src/mcp-probes.mjs:21` | 确认 MCP Server 仍在资源列表里 |
@@ -61,14 +61,14 @@ description: "236 个错误码。前 30 项列出处理建议，其余按 44 个
 
 ## 命名空间索引
 
-其余 210 个码按命名空间分组，每组的含义与首个排查入口如下。
+其余 211 个码按命名空间分组，每组的含义与首个排查入口如下。
 
 | 命名空间 | 条数 | 含义 | 排查入口 |
 | --- | --- | --- | --- |
 | `CLOUD` | 25 | 云端执行模式与流式响应。 | `src/cloud-chat-contract.mjs:30` |
 | `STUDIO` | 23 | Studio 宿主与路由。 | `src/agent-preset-admission.mjs:193` |
 | `OTHER` | 21 | 未归入命名空间的独立错误码。 | `src/client/components/cloud-trace-detail.mjs:45` |
-| `MODEL` | 13 | 模型目录、端点与凭证。 | `src/model-endpoint.mjs:26` |
+| `MODEL` | 14 | 模型目录、端点与凭证。 | `src/host/services/native-model-settings.mjs:110` |
 | `NATIVE` | 12 | 原生引擎、A2A 与 Web 授权。 | `src/agent-preset-admission.mjs:106` |
 | `CODEX` | 11 | Codex App Server 与插件市场。 | `src/client/dsh/codex-tool.mjs:37` |
 | `SKILL` | 11 | Skill 下载、授权与运行。 | `src/host/routes/resources.mjs:37` |
@@ -120,7 +120,7 @@ description: "236 个错误码。前 30 项列出处理建议，其余按 44 个
 
 **OTHER** (21) — `ACTION_NOT_ALLOWED` · `FROZEN_BUILD_UNAVAILABLE` · `KSXC` · `KSXC_AGENT_MODEL_REQUIRED` · `KSXC_AUTH_CLEAR_CONFLICT` · `KSXC_AUTH_TOKEN_REQUIRED_FOR_ORIGIN_CHANGE` · `KSXC_AUTH_UPDATE_EMPTY` · `KSXC_AUTH_VERSION_CHANGED` · `KSXC_CALLER_IDENTITY_REQUIRED` · `KSXC_CALLER_PERMIT_REQUIRED` · `KSXC_CONNECTION_REQUIRED` · `KSXC_EXPLICIT_AUTH_REJECTED` · `KSXC_EXPLICIT_AUTH_REQUIRED` · `KSXC_HOST_UNAVAILABLE` · `KSXC_MODEL_FORBIDDEN` · `KSXC_TOOL_NOT_APPROVED` · `ROUTEMIND_DISABLED` · `ROUTEMIND_GATEWAY_UNAVAILABLE` · `TRACE_CONVERSATION_UNAVAILABLE` · `TRACE_SCOPE_MISMATCH` · `TRAFFIC_SOURCE_INVALID`
 
-**MODEL** (13) — `MODEL_CATALOG_FAILED` · `MODEL_CONNECTION_NOT_FOUND` · `MODEL_CONNECTION_PROTOCOL_CONFLICT` · `MODEL_CREDENTIAL_MISSING` · `MODEL_ENDPOINT_INVALID` · `MODEL_NOT_FOUND` · `MODEL_PROBE_INPUT_INVALID` · `MODEL_PROFILE_EXISTS` · `MODEL_PROFILE_INVALID` · `MODEL_REASONING_OUTPUT_LIMIT` · `MODEL_REPETITIVE_OUTPUT` · `MODEL_UPSTREAM_ERROR` · `MODEL_URL_INVALID`
+**MODEL** (14) — `MODEL_CATALOG_FAILED` · `MODEL_CONNECTION_CHANGED` · `MODEL_CONNECTION_NOT_FOUND` · `MODEL_CONNECTION_PROTOCOL_CONFLICT` · `MODEL_CREDENTIAL_MISSING` · `MODEL_ENDPOINT_INVALID` · `MODEL_NOT_FOUND` · `MODEL_PROBE_INPUT_INVALID` · `MODEL_PROFILE_EXISTS` · `MODEL_PROFILE_INVALID` · `MODEL_REASONING_OUTPUT_LIMIT` · `MODEL_REPETITIVE_OUTPUT` · `MODEL_UPSTREAM_ERROR` · `MODEL_URL_INVALID`
 
 **NATIVE** (12) — `NATIVE_ENGINE_CHILD_MODEL_UNAVAILABLE` · `NATIVE_ENGINE_CHILD_ROLES_UNAVAILABLE` · `NATIVE_ENGINE_CONFIG_INVALID` · `NATIVE_ENGINE_CONTEXT_UNAVAILABLE` · `NATIVE_ENGINE_HOOKS_UNAVAILABLE` · `NATIVE_ENGINE_MODEL_UNAVAILABLE` · `NATIVE_ENGINE_TOOL_EFFECT_UNAVAILABLE` · `NATIVE_ENGINE_TOOL_POLICY_UNAVAILABLE` · `NATIVE_ENGINE_TOOLS_CLOSED` · `NATIVE_ENGINE_UNAVAILABLE` · `NATIVE_ENGINE_VERIFICATION_UNAVAILABLE` · `NATIVE_ENGINE_WORKSPACE_UNAVAILABLE`
 
@@ -206,7 +206,7 @@ description: "236 个错误码。前 30 项列出处理建议，其余按 44 个
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 错误码总数 | `236` | 新增只增不改；改名要留别名 |
+| 错误码总数 | `237` | 新增只增不改；改名要留别名 |
 | wire 码 | `5` | `src/contracts/definitions.mjs` |
 | 命名空间 | `44` | 首段下划线前缀 |
 | 非错误码排除 | `ENOTFOUND · UNKNOWN · CLOUD` | Node errno / A2A 信封 / 工具标签，不是 Studio 错误码 |

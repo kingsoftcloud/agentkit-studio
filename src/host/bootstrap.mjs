@@ -270,7 +270,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
         timer.unref?.();
       };
       pluginCtx.on('settings/document-updated', namespace => {
-        if ([DSH_DEFAULT_MODEL_NAMESPACE, 'llm-pi-ai', 'llm-deepseek-api-key'].includes(namespace)) schedule();
+        if ([DSH_DEFAULT_MODEL_NAMESPACE, 'llm-pi-ai', 'llm-deepseek', 'llm-deepseek-api-key'].includes(namespace)) schedule();
       });
       schedule();
       pluginCtx.effect(() => () => {
@@ -384,7 +384,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     };
     ctx.effect(() => storedModelConfiguration.onChange(refreshProfiles), 'agentkit-studio: StarOrigin Harness model settings');
     ctx.on('settings/document-updated', namespace => {
-      if (namespace === 'llm-pi-ai' || namespace === DSH_DEFAULT_MODEL_NAMESPACE) return refreshProfiles();
+      if (['llm-pi-ai', 'agentkit-model-registry', DSH_DEFAULT_MODEL_NAMESPACE].includes(namespace)) return refreshProfiles();
     });
     await starHarness.restoreClientAsset().catch(error => {
       console.warn('[agentkit-studio] StarOrigin Harness UI restore failed:', error?.code || 'STAR_HARNESS_UI_RESTORE_FAILED');
