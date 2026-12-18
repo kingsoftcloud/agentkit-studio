@@ -194,11 +194,11 @@ test('projects real session events into a turn, generation and tool span', async
   emit(exporter, 'request/context', { provider: 'ksyun', model: 'deepseek-v4.1-flash' }, 100)
   emit(exporter, 'turn/start', { turn: 1 }, 110)
   emit(exporter, 'step/start', { turn: 1, step: 1 }, 120)
-  emit(exporter, 'tool/call', { turn: 1, step: 1, callId: 'call-1', name: 'read_file', arguments: '{}' }, 130)
-  emit(exporter, 'tool/result', { turn: 1, step: 1, message: { toolCallId: 'call-1', isError: false } }, 140)
+  emit(exporter, 'tool/call', { turn: 1, step: 1, callId: 'call_1|fc_item', name: 'read_file', arguments: '{}' }, 130)
+  emit(exporter, 'tool/result', { turn: 1, step: 1, message: { toolCallId: 'call_1|fc_item', isError: false } }, 140)
   emit(exporter, 'assistant/message', {
     turn: 1, step: 1, message: { role: 'assistant' }, stream: [],
-    usage: { inputTokens: 1234, outputTokens: 56, totalTokens: 1290, cacheReadTokens: 100 },
+    usage: { inputTokens: 1124, outputTokens: 56, totalTokens: 1290, cacheReadTokens: 100, cacheWriteTokens: 10 },
   }, 150)
   emit(exporter, 'step/end', { turn: 1, step: 1 }, 160)
   await exporter.flush()
@@ -214,6 +214,9 @@ test('projects real session events into a turn, generation and tool span', async
   assert.equal(generation.parentSpanId.length, 16)
   const attributes = Object.fromEntries(generation.attributes.map(item => [item.key, item.value]))
   assert.equal(attributes['gen_ai.usage.input_tokens'].intValue, 1234)
+  assert.equal(attributes['gen_ai.usage.cache_read.input_tokens'].intValue, 100)
+  assert.equal(attributes['gen_ai.usage.cache_creation.input_tokens'].intValue, 10)
+  assert.equal(attributes['gen_ai.usage.cache_read_tokens'].intValue, 100)
   assert.equal(attributes['gen_ai.usage.output_tokens'].intValue, 56)
   assert.equal(attributes['gen_ai.usage.total_tokens'].intValue, 1290)
   assert.equal(attributes['gen_ai.request.model'].stringValue, 'deepseek-v4.1-flash')

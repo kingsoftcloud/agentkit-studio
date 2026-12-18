@@ -227,6 +227,27 @@ test('Run summaries require own opt-in, an admitted start, and terminal schema',
   await telemetry.drain();
 });
 
+test('Studio update channels use the v1 telemetry buckets only on the wire', async t => {
+  for (const [channel, bucket] of [['stable', 'latest'], ['develop', 'nightly']]) {
+    const { telemetry, options, fetches } = await fixture(t, {
+      dimensions: { ...dimensions, channel, app_version: '0.3.0-rc.2.1' },
+    });
+    await telemetry.setPreference('basic', true);
+    await telemetry.setPreference('run', true);
+    telemetry.beginLaunch();
+    const run = { engine: 'studio-local', id: 'local-id' };
+    telemetry.localRun({ ...run, kind: 'start' });
+    telemetry.localRun({ ...run, kind: 'finish', props: { engine: run.engine, status: 'completed' } });
+    await telemetry.drain();
+    assert.equal(options.dimensions.channel, channel);
+    assert.equal(fetches.length, 1);
+    const body = fetches[0].request.body;
+    assert.deepEqual(eventNames(body), ['app_launch_started', 'run_summary']);
+    for (const record of logRecords(body))
+      assert.equal(record.attributes.find(a => a.key === 'channel').value.stringValue, bucket);
+  }
+});
+
 test('ordinary time-driven batching does not send an idle heartbeat', async t => {
   const { telemetry, fetches } = await fixture(t, { now: Date.now, batchDelay: 30 });
   await telemetry.setPreference('basic', true);
@@ -302,6 +323,11 @@ test('native DSH reports measured usage once per local turn across provider requ
   await request(session, async function* () { yield finish('stop'); });
   event(session, 'turn/end', { turn: 3, reason: { kind: 'completed' } });
 
+  event(session, 'turn/start', { turn: 4 });
+  await request(session, async function* () { yield finish('stop'); });
+  event(session, 'assistant/message', { turn: 4, step: 1, usage: usage(2, 3, 4).usage });
+  event(session, 'turn/end', { turn: 4, reason: { kind: 'completed' } });
+
   const localHandler = createLocalConversationHandler({
     agentStore: async () => ({ get: async () => ({ spec: {} }) }),
     modelService: { profile: async () => ({ baseUrl: 'http://model.test/v1', apiKey: 'test', modelName: 'fixture' }) },
@@ -328,6 +354,7 @@ test('native DSH reports measured usage once per local turn across provider requ
     { engine: 'studio-local', status: 'completed', input_tokens: 338, output_tokens: 9, total_tokens: 347 },
     { engine: 'studio-local', status: 'failed', input_tokens: 7, output_tokens: 2, total_tokens: 9 },
     { engine: 'studio-local', status: 'completed' },
+    { engine: 'studio-local', status: 'completed', input_tokens: 6, output_tokens: 3, total_tokens: 9 },
     { engine: 'studio-local', status: 'completed', input_tokens: 120, output_tokens: 30, total_tokens: 150 },
   ]);
   await telemetry.drain();

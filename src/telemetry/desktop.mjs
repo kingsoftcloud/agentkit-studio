@@ -103,7 +103,11 @@ class DesktopTelemetry {
     this.directory = options.directory;
     this.path = join(this.directory, 'outbox.jsonl');
     this.config = options.config;
-    this.dimensions = options.dimensions;
+    // The v1 receiver still uses the original stable and development buckets.
+    // Keep updater settings and previously queued envelopes unchanged.
+    const { channel } = options.dimensions;
+    this.dimensions = { ...options.dimensions,
+      channel: channel === 'stable' ? 'latest' : channel === 'develop' ? 'nightly' : channel };
     this.fetch = options.fetchImpl ?? globalThis.fetch;
     this.now = options.now ?? Date.now;
     this.random = options.random ?? Math.random;

@@ -35,6 +35,7 @@ import { CODEX_TOOL_EVENT } from './providers/codex-tool-events.mjs'
 import { assistantTraceText, contentAttributes, traceText } from './observability-content.mjs'
 import { publicErrorCode } from './diagnostic-text.mjs'
 import { isManagedRuntimeType } from './runtime-types.mjs'
+import { dshUsageTotals, tokenCount } from './telemetry/host-run.mjs'
 
 export const name = 'agentkit-studio-observability-otel'
 
@@ -463,7 +464,7 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
         return
       }
       case 'tool/result': {
-        const callId = data.message?.toolCallId || data.callId
+        const callId = data.message?.toolCallId || data.message?.source?.callId || data.callId
         const call = state.tools.get(callId)
         if (!call) return
         state.tools.delete(callId)
@@ -512,10 +513,22 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
           'gen_ai.provider.name': state.provider,
         }
         if (step.usage) {
-          attributes['gen_ai.usage.input_tokens'] = Number(step.usage.inputTokens) || 0
-          attributes['gen_ai.usage.output_tokens'] = Number(step.usage.outputTokens) || 0
-          if (step.usage.totalTokens !== undefined) attributes['gen_ai.usage.total_tokens'] = Number(step.usage.totalTokens) || 0
-          if (step.usage.cacheReadTokens !== undefined) attributes['gen_ai.usage.cache_read_tokens'] = Number(step.usage.cacheReadTokens) || 0
+          const usage = dshUsageTotals(step.usage)
+          if (usage) {
+            attributes['gen_ai.usage.input_tokens'] = usage.inputTokens
+            attributes['gen_ai.usage.output_tokens'] = usage.outputTokens
+            attributes['gen_ai.usage.total_tokens'] = usage.inputTokens + usage.outputTokens
+          }
+          if (tokenCount(step.usage.totalTokens)) {
+            attributes['gen_ai.usage.total_tokens'] = step.usage.totalTokens
+          }
+          if (tokenCount(step.usage.cacheReadTokens)) {
+            // Preserve the original attribute for existing dashboards.
+            attributes['gen_ai.usage.cache_read_tokens'] = step.usage.cacheReadTokens
+            attributes['gen_ai.usage.cache_read.input_tokens'] = step.usage.cacheReadTokens
+          }
+          if (tokenCount(step.usage.cacheWriteTokens))
+            attributes['gen_ai.usage.cache_creation.input_tokens'] = step.usage.cacheWriteTokens
         }
         if (state.model) attributes['langfuse.observation.model.name'] = state.model
         finishSpan(step.span, eventTime, attributes)
