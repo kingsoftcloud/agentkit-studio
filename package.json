@@ -139,7 +139,7 @@
     "@astral-sh/ruff-wasm-nodejs": "0.16.8",
     "@deepseek-ai/dsh-agent-team": "0.3.0-rc.2",
     "@modelcontextprotocol/sdk": "1.32.0",
-    "@openai/codex": "0.159.2",
+    "@openai/codex": "0.179.0",
     "ajv": "8.17.1",
     "ajv-draft-04": "1.0.0",
     "ajv-formats": "3.0.1",

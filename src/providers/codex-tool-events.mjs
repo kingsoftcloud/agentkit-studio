@@ -4,9 +4,12 @@ import { recordCodexObservation } from './codex-observation.mjs';
 export const CODEX_TOOL_EVENT = 'agentkit/codex-tool';
 
 /**
- * Codex 0.159.2 may return an exec startup error without commandExecution items.
- * Reconcile only command calls from its opt-in raw Responses events. Never expose
- * message/reasoning items; native lifecycle items remain authoritative when present.
+ * Codex commandExecution items own the lifecycle, but their `aggregatedOutput`
+ * is sanitized for sandbox denials ("Command denied by sandbox"). The
+ * model-visible `function_call_output` from the opt-in raw Responses events
+ * carries the actual executor output, so command results take their content from
+ * it whenever it is available. Raw events also cover exec startup errors that
+ * never produce a commandExecution item. Never expose message/reasoning items.
  */
 // Codex's unified exec surface: `exec_command` starts a command and
 // `write_stdin` continues one that already yielded its session. Both return the
@@ -27,6 +30,10 @@ export function createCodexCommandFallback(runtime = 'codex') {
     },
     observeNative(chunk) {
       if (chunk?.type === 'tool') native.set(chunk.id, chunk.phase);
+    },
+    rawOutput(id) {
+      const output = calls.get(id)?.output;
+      return typeof output === 'string' ? output : undefined;
     },
     *flush() {
       for (const [id, call] of calls) {
@@ -63,14 +70,16 @@ export function createCodexCommandFallback(runtime = 'codex') {
   };
 }
 
-/** Public App Server ThreadItem facts; Codex remains the executor. */
-export function codexItemToolChunk(item, phase, runtime = 'codex') {
+/** Public App Server ThreadItem facts; Codex remains the executor.
+ * `output` is the model-visible function_call_output for command items, which
+ * replaces the sanitized aggregatedOutput when present. */
+export function codexItemToolChunk(item, phase, runtime = 'codex', output) {
   if (!item?.id || !['mcpToolCall', 'commandExecution', 'fileChange'].includes(item.type)) return null;
   const command = item.type === 'commandExecution', files = item.type === 'fileChange';
   const failed = item.status !== 'completed' || Boolean(item.error || item.result?.isError)
     || (command && typeof item.exitCode === 'number' && item.exitCode !== 0);
   const result = command ? {
-    content: [{ type: 'text', text: String(item.aggregatedOutput || '') }],
+    content: [{ type: 'text', text: String(output ?? item.aggregatedOutput ?? '') }],
     structuredContent: { status: item.status, exitCode: item.exitCode ?? null, durationMs: item.durationMs ?? null },
   } : files ? { structuredContent: { status: item.status, changes: item.changes || [] } } : item.result ?? null;
   return { type: 'tool', phase: phase === 'started' ? 'started' : failed ? 'failed' : 'completed',

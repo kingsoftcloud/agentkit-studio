@@ -236,14 +236,51 @@ test('native commands and file changes retain actual inputs, outputs and failure
   } });
   const tools = [];
   for await (const chunk of runtime.stream({ input: 'Use the bound script' })) if (chunk.type === 'tool') tools.push(chunk);
-  assert.deepEqual(tools.map(chunk => chunk.phase), ['started', 'completed', 'started', 'failed', 'started', 'failed', 'started', 'completed']);
+  // Command completions wait for the model-visible raw output; without one they
+  // are flushed when the turn completes, after the file-change events.
+  assert.deepEqual(tools.map(chunk => chunk.phase), ['started', 'started', 'started', 'started', 'completed', 'completed', 'failed', 'failed']);
   assert.deepEqual(tools[0].arguments, { command: items[0].command, cwd: items[0].cwd });
-  assert.equal(tools[1].result.content[0].text, 'nodes: 7');
-  assert.equal(tools[1].result.structuredContent.exitCode, 0);
-  assert.equal(tools[3].result.structuredContent.exitCode, 2);
-  assert.match(tools[5].error.message, /declined/);
-  assert.equal(tools[7].name, 'codex/file-change');
-  assert.deepEqual(tools[7].result.structuredContent.changes, items[3].changes);
+  assert.equal(tools[4].name, 'codex/file-change');
+  assert.deepEqual(tools[4].result.structuredContent.changes, items[3].changes);
+  assert.equal(tools[5].result.content[0].text, 'nodes: 7');
+  assert.equal(tools[5].result.structuredContent.exitCode, 0);
+  assert.equal(tools[6].result.structuredContent.exitCode, 2);
+  assert.match(tools[7].error.message, /declined/);
+});
+
+test('sandbox-denied command keeps the model-visible executor output', async () => {
+  const rawOutput = 'Chunk ID: probe\nWall time: 0.0000 seconds\nProcess exited with code 71\nOriginal token count: 14\nOutput:\nsandbox-exec: sandbox_apply: Operation not permitted\n';
+  const runtime = createCodexRuntime({ spawnImpl: () => fakeSpawn((emit, common) => {
+    const item = { id: 'cmd-denied', type: 'commandExecution', command: 'python3 -c "print(7)"', cwd: '/tmp', status: 'inProgress', aggregatedOutput: null };
+    emit({ method: 'rawResponseItem/completed', params: { ...common, item: { type: 'function_call', call_id: 'cmd-denied', name: 'exec_command', arguments: '{}' } } });
+    emit({ method: 'item/started', params: { ...common, item } });
+    emit({ method: 'item/completed', params: { ...common, item: { ...item, status: 'failed', exitCode: 71, aggregatedOutput: 'Command denied by sandbox', durationMs: 22 } } });
+    // Codex 0.179.0 delivers the model-visible output after the native completion.
+    emit({ method: 'rawResponseItem/completed', params: { ...common, item: { type: 'function_call_output', call_id: 'cmd-denied', output: rawOutput } } });
+    emit({ method: 'turn/completed', params: { ...common, turn: { id: 'turn-fake', status: 'completed' } } });
+  }) });
+  const tools = [];
+  for await (const chunk of runtime.stream({ input: 'print seven' })) if (chunk.type === 'tool') tools.push(chunk);
+  assert.deepEqual(tools.map(tool => tool.phase), ['started', 'failed']);
+  assert.equal(tools[1].result.content[0].text, rawOutput);
+  assert.equal(tools[1].result.structuredContent.exitCode, 71);
+  assert.match(tools[1].error.message, /exit 71/);
+});
+
+test('command output uses the raw model-visible result when it arrives before the native completion', async () => {
+  const rawOutput = 'Chunk ID: probe\nWall time: 0.0002 seconds\nProcess exited with code 0\nOriginal token count: 1\nOutput:\n7\n';
+  const runtime = createCodexRuntime({ spawnImpl: () => fakeSpawn((emit, common) => {
+    const item = { id: 'cmd-ok', type: 'commandExecution', command: 'python3 -c "print(7)"', cwd: '/tmp', status: 'completed', exitCode: 0, aggregatedOutput: '7\n' };
+    emit({ method: 'rawResponseItem/completed', params: { ...common, item: { type: 'function_call', call_id: 'cmd-ok', name: 'exec_command', arguments: '{}' } } });
+    emit({ method: 'rawResponseItem/completed', params: { ...common, item: { type: 'function_call_output', call_id: 'cmd-ok', output: rawOutput } } });
+    emit({ method: 'item/started', params: { ...common, item: { ...item, status: 'inProgress', aggregatedOutput: null } } });
+    emit({ method: 'item/completed', params: { ...common, item } });
+    emit({ method: 'turn/completed', params: { ...common, turn: { id: 'turn-fake', status: 'completed' } } });
+  }) });
+  const tools = [];
+  for await (const chunk of runtime.stream({ input: 'print seven' })) if (chunk.type === 'tool') tools.push(chunk);
+  assert.deepEqual(tools.map(tool => tool.phase), ['started', 'completed']);
+  assert.equal(tools[1].result.content[0].text, rawOutput);
 });
 
 test('command startup failures without a native command item reach the tool stream', async () => {
