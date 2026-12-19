@@ -287,12 +287,14 @@ test('actual page cannot fetch, open popups or connect WebSockets outside its pr
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
   const origin = `http://127.0.0.1:${server.address().port}`, h = setup(t);
   writeFileSync(join(h.options.workspaceRoot, 'network.html'), `<!doctype html><title>Local only</title><p>Network policy</p><script>
-    fetch('${origin}/private').catch(()=>{}); window.open('${origin}/popup');
+    fetch('${origin}/private').catch(()=>{});
+    document.title = window.open('${origin}/popup') ? 'opened' : 'blocked';
     const socket = new WebSocket('${origin.replace('http:', 'ws:')}/socket');socket.onerror=()=>{};</script>`);
   const result = await h.invoke({ path: 'network.html', wait_ms: 200 });
   assert.equal(result.status, 'ok', canonical(result)); assert.equal(result.content.ok, false);
   assert.ok(result.content.request_failures.some(value => /denied/.test(value)));
   assert.equal(requests, 0); assert.equal(upgrades, 0);
+  assert.equal(result.content.title, 'blocked', 'the browser must prevent popup creation before navigation');
 });
 
 test('identity drift at actual navigation retains original intent and cannot dispatch later input or screenshot', { timeout: 30000 }, async t => {
