@@ -151,11 +151,12 @@ test('a KSXC-only creation seed explains why it cannot be created offline', asyn
   assert.equal(nodes.find(node => node.type === 'button' && node.children.includes('下一步')).props.disabled, true);
 });
 
-async function runtimeRows(status, platform) {
+async function runtimeRows(status, platform, { dshPlugins, onCreate } = {}) {
   const hooks = hookHarness();
   const window = { ...platform, addEventListener() {}, removeEventListener() {} };
   const Page = createRuntimeCatalogPage({ ui: { React: hooks.React, EmptyState: 'empty' }, window,
     hostRemote: {
+      dshPlugins,
       runtimes: async () => platform ? { source: 'dsh', items: [{ runtimeType: 'dsh-native' }] } : { items: [] },
       starHarnessStatus: async () => ({ canCreate: false }),
       ksxcEnvironmentModels: async () => ({}),
@@ -164,8 +165,25 @@ async function runtimeRows(status, platform) {
   hooks.begin(); Page({});
   await flush();
   hooks.begin();
-  return walk(Page({})).filter(node => node.type === 'article');
+  return walk(Page({ onCreate })).filter(node => node.type === 'article');
 }
+
+test('Codex opens the plugin center when missing or disabled and starts creation when enabled', async () => {
+  const plugin = { pluginId: '@deepseek-ai/dsh-subagent-codex', installed: true };
+  for (const items of [[], [{ ...plugin, enabled: false }], [{ ...plugin, enabled: true }]]) {
+    const actions = [];
+    const rows = await runtimeRows(unavailable, { ...desktop, dispatchEvent: event => actions.push(event.type) }, {
+      dshPlugins: async () => ({ items }), onCreate: type => actions.push(type),
+    });
+    const nodes = walk(rows.find(row => row.props['data-runtime'] === 'codex'));
+    const ready = items[0]?.enabled === true;
+    assert.ok(nodes.some(node => node.children.includes(ready ? '可选' : '未启用')));
+    const button = nodes.find(node => node.type === 'button');
+    assert.equal(button.children[0], ready ? '新建智能体' : '打开插件中心');
+    button.props.onClick();
+    assert.deepEqual(actions, [ready ? 'codex' : 'agentkit-studio:open-plugin-center']);
+  }
+});
 
 test('runtime catalog follows the same gateway visibility rule', async () => {
   assert.equal((await runtimeRows(unavailable)).length, 0);

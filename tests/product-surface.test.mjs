@@ -382,12 +382,10 @@ test('resource surface exposes real MCP and Skill lifecycle actions', () => {
   assert.match(clientSource, /McpToolsDialog/);
 });
 
-test('global Agent and runtime lists expose bounded pagination and Codex provider state', () => {
+test('the global Agent list exposes bounded pagination', () => {
   assert.match(clientSource, /hostRemote\.agentWorkbenchList\(\{ source: 'all', filter, publication, sort, page, pageSize, query, includeAvatars: false \}, controller\.signal\)/);
   assert.doesNotMatch(clientSource, /const hydratedAgents = await Promise\.all\(listedAgents\.map/);
   assert.match(clientSource, /ak-agent-directory-scroll/);
-  assert.match(clientSource, /Provider 未注册/);
-  assert.match(clientSource, /@deepseek-ai\/dsh-subagent-codex/);
   assert.match(clientSource, /data-studio-pager/);
   assert.match(clientSource, /installResponsiveStyles/);
 });
