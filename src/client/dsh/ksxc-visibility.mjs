@@ -2,6 +2,18 @@ import { KSXC_CHANGED } from '../pages/ksxc-settings.mjs';
 
 export const KSXC_GATEWAY_POLL_MS = 15_000;
 
+// Desktop also uses the AgentEngine control plane. Its environment API alone
+// cannot establish that a local KSXC runtime is reachable.
+export function ksxcAuthoringAccess(hostRemote, window) {
+  const canConfigureKsxcEnvironment = window?.__AGENTKIT_STUDIO__?.controlPlane === 'agentengine-server'
+    && Boolean(hostRemote.ksxcEnvironmentModels);
+  return { canConfigureKsxcEnvironment, serverEnvironment: canConfigureKsxcEnvironment && !window.dshDesktop };
+}
+
+export function ksxcGatewayReachable(status, window) {
+  return window?.navigator?.onLine !== false && status?.supported === true && status.gateway?.reachable === true;
+}
+
 export function createKsxcVisibility({ hostRemote, window, CustomEvent }) {
   // Start hidden. Only the enterprise gateway can establish availability.
   let visible = false;
@@ -21,7 +33,7 @@ export function createKsxcVisibility({ hostRemote, window, CustomEvent }) {
       pending = controller;
       try {
         const status = await hostRemote.ksxcStatus(controller.signal, { gatewayOnly: true, refresh });
-        if (!controller.signal.aborted) apply(status?.supported === true && status?.gateway?.reachable === true);
+        if (!controller.signal.aborted) apply(ksxcGatewayReachable(status, window));
       } catch {
         if (!controller.signal.aborted) apply(false);
       } finally {

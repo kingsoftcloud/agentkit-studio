@@ -84,7 +84,7 @@ export function createStudioApp({ DshConnectorLinks, React, ReactDOM, primitives
   ui.harnessUIDescriptor = harnessUIDescriptor;
   ui.harnessPresentationUnavailable = Boolean(harnessUIDescriptor && !harnessUI && !harnessUIError);
   ui.harnessUIError = harnessUIError;
-  ui.RuntimeCatalogPage = createRuntimeCatalogPage({ ui, hostRemote, window, CustomEvent });
+  ui.RuntimeCatalogPage = createRuntimeCatalogPage({ ui, icons: primitives, hostRemote, window, CustomEvent });
   ui.DomainPage = createDomainPage({ ui });
   Object.assign(ui, createResourceDialogs({ ui, hostRemote, window, CustomEvent }));
   Object.assign(ui, createResourcePages({ ui, hostRemote, actions, window }));

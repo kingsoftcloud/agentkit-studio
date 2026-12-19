@@ -38,7 +38,7 @@ export async function verifyStudioClientPages(page) {
 
     // A signed-out account can show a deployment warning even for local drafts.
     // Check the same content in the default window and in a window tall enough to fit it.
-    const viewport = page.viewportSize();
+    const viewport = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
     const tallHeight = Math.max(900, viewport.height);
     try {
       for (const windowHeight of new Set([viewport.height, tallHeight])) {
@@ -58,8 +58,29 @@ export async function verifyStudioClientPages(page) {
     } finally {
       await page.setViewportSize(viewport);
     }
-    await search.fill('');
     checks.push({ name: 'short-agent-directory-has-no-vertical-overflow', passed: true });
+
+    phase = 'runtime-catalog-return';
+    const targets = directory.getByRole('button', { name: '运行目标', exact: true });
+    await targets.click();
+    const catalogPage = directory.getByRole('region', { name: '运行目标' });
+    const back = catalogPage.getByRole('button', { name: '返回智能体列表' });
+    await back.waitFor();
+    // A renderer click alone succeeds even when the desktop title bar takes the real click.
+    assert.ok(await back.evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      const strip = document.querySelector('[data-studio-macos-drag-strip], [data-studio-window-drag-strip]');
+      return rect.top >= (strip?.getBoundingClientRect().bottom || 0)
+        && button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    }), 'the return control must be visible below the desktop drag strip');
+    await catalogPage.getByRole('button', { name: '使用 Codex Agent 新建智能体' }).click();
+    assert.equal(await page.getByRole('radio', { name: 'Codex Agent' }).getAttribute('aria-checked'), 'true');
+    await page.getByRole('button', { name: '返回运行目标' }).click();
+    await back.click();
+    await targets.waitFor();
+    assert.equal(await search.inputValue(), `NO_AGENT_${suffix}`);
+    await search.fill('');
+    checks.push({ name: 'runtime-selection-returns-to-filtered-directory', passed: true });
 
     phase = 'open-agent-create-form';
     await page.getByRole('button', { name: '新建', exact: true }).click();

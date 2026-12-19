@@ -1,5 +1,6 @@
 import { externalLink, KSYUN_API_KEY_URL } from '../components/external-link.mjs';
 import { KSXC_CHANGED } from './ksxc-settings.mjs';
+import { ksxcAuthoringAccess, ksxcGatewayReachable } from '../dsh/ksxc-visibility.mjs';
 import { STAR_HARNESS_CHANGED } from './star-harness.mjs';
 import { memorySourceContext, readAgentMemoryConfig, writeAgentMemoryConfig, validateAgentMemoryConfig, memoryRequiresCloudBinding, clampInt, clampFloat, MEMORY_WRITE_MODES, MEMORY_ROLLOUTS, MEMORY_PROVIDER_CLOUD } from '../state/agent-memory-config.mjs';
 import { createNativeRoleFields, readNativeRoleDrafts, validateNativeRoleDrafts } from './native-role-fields.mjs';
@@ -12,8 +13,8 @@ import { agentIcon } from '../components/agent-table.mjs';
 import { DEPLOYMENT_SPEC_GROUPS, DEPLOYMENT_STORAGE } from './delivery.mjs';
 import { createKsxcCloudAuthForm, emptyKsxcCredentials, ksxcCredentialFields } from '../components/ksxc-credentials.mjs';
 import { KSXC_ENV_AUTH } from '../../ksxc-auth-env.mjs';
+import { RUNTIME_DESCRIPTIONS } from '../theme.mjs';
 
-const RUNTIME_DESCRIPTIONS = { 'dsh-native': '本地原生循环，按需使用工具与资源。', codex: '面向代码与工程任务的运行环境。', ksxc: '使用 KSXC 企业模型。', harness: '多角色协作与可配置的工具循环。' };
 const STARFLOW_SOURCE = '通过星流 API-Key 选择';
 const runtimeSetupHint = type => type === 'ksxc' ? '在 Studio 设置中安装并启用 KSXC' : '在插件页安装并启用 StarOrigin Harness';
 const NATIVE_TOOL_HELP = 'Native 自动配备可用的文件、命令和网页工具，Agent 按需调用；写入与命令仍遵循会话审批，企业资源按授权使用。';
@@ -68,7 +69,7 @@ export function createAgentForm({
   const Note = (props, ...children) => FormNote({ title: children.every(child => typeof child === 'string') ? children.join('') : undefined, ...props }, ...children);
   const nativeRoleFields = createNativeRoleFields({ React, kit });
   const KsxcCloudAuthForm = createKsxcCloudAuthForm({ React, hostRemote });
-  function AgentCreatePage({ initialAgent = null, creationSeed = null, layout, onBack, onCreated, onSavedForDelivery, onReload,
+  function AgentCreatePage({ initialAgent = null, creationSeed = null, presetRuntime, layout, onBack, onCreated, onSavedForDelivery, onReload,
     allowHarnessRuntime = false, oneClickPublication = false, quickExpert = false, personalExpert = false, dshModel, ModelSettingsSection }) {
     const editing = Boolean(initialAgent);
     const cloudEditing = editing && ['agentengine-server', 'agentengine-managed-runtime'].includes(initialAgent?.source);
@@ -100,7 +101,7 @@ export function createAgentForm({
     const [selectedMcp, setSelectedMcp] = useState(idsOf(originalBindings.mcpServers));
     const [selectedSkills, setSelectedSkills] = useState(idsOf(originalBindings.skills));
     const [platformBindings, setPlatformBindings] = useState(originalBindings.plugins || []);
-    const initialRuntime = originalSpec.runtime?.type || (editing ? 'dsh-native' : STUDIO_DEFAULT_AUTHORING_RUNTIME);
+    const initialRuntime = originalSpec.runtime?.type || (editing ? 'dsh-native' : presetRuntime || STUDIO_DEFAULT_AUTHORING_RUNTIME);
     const [memoryConfig, setMemoryConfig] = useState(() => readAgentMemoryConfig({ spec: originalSpec, runtime: initialRuntime, cloudEditing, creationSeed, editing }));
     const updateMemory = patch => setMemoryConfig(previous => ({ ...previous, ...patch }));
     const memoryEnabled = memoryConfig.enabled;
@@ -133,7 +134,9 @@ export function createAgentForm({
     const [ksxcReady, setKsxcReady] = useState(false);
     const [ksxcGateway, setKsxcGateway] = useState({ checked: false, reachable: false });
     const [ksxcRevision, refreshKsxc] = useState(0);
-    const [ksxcAuthMode, setKsxcAuthMode] = useState(originalSpec.runtime?.authMode === KSXC_ENV_AUTH ? KSXC_ENV_AUTH : 'wps');
+    const { canConfigureKsxcEnvironment, serverEnvironment } = ksxcAuthoringAccess(hostRemote, window);
+    const [ksxcAuthMode, setKsxcAuthMode] = useState(originalSpec.runtime?.authMode === KSXC_ENV_AUTH
+      || (presetRuntime === 'ksxc' && serverEnvironment) ? KSXC_ENV_AUTH : 'wps');
     const [ksxcCredentials, setKsxcCredentials] = useState(emptyKsxcCredentials);
     // Only persisted fields count. Opening a section or loading catalogue
     // defaults must not turn an untouched form into an unsaved edit.
@@ -161,7 +164,6 @@ export function createAgentForm({
       ? { agentId: initialAgent.metadata.id } : null);
     const [simple, setSimple] = useState(quickExpert);
     const [addingModel, setAddingModel] = useState(false);
-    const canConfigureKsxcEnvironment = window?.__AGENTKIT_STUDIO__?.controlPlane === 'agentengine-server' && Boolean(hostRemote.ksxcEnvironmentModels);
     const selectedKsxcAuth = ksxcAuthMode;
     const useKsxcEnvironment = !cloudEditing && form.runtime === 'ksxc' && selectedKsxcAuth === KSXC_ENV_AUTH && canConfigureKsxcEnvironment;
     const loadKsxcEnvironment = () => setKsxcModelRequest({
@@ -185,7 +187,7 @@ export function createAgentForm({
         hostRemote.ksxcStatus(controller.signal).then(value => {
           if (controller.signal.aborted) return;
           setKsxcReady(value.release?.ready === true);
-          setKsxcGateway({ checked: true, reachable: value.supported === true && value.gateway?.reachable === true });
+          setKsxcGateway({ checked: true, reachable: ksxcGatewayReachable(value, window) });
         }, () => {
           if (!controller.signal.aborted) {
             setKsxcReady(false);
@@ -198,7 +200,7 @@ export function createAgentForm({
     const creatableRuntime = type => type === 'ksxc' ? editing || useKsxcEnvironment || (ksxcReady && ksxcGateway.reachable) : type !== 'harness' || editing || allowHarnessRuntime || starHarnessReady;
     const selectableRuntime = type => creatableRuntime(type) || type === 'ksxc' && canConfigureKsxcEnvironment;
     const runtimeOptions = [
-      ...ALLOWED_RUNTIME_TYPES.filter(type => (type !== 'ksxc' || editing || canConfigureKsxcEnvironment || ksxcGateway.reachable)
+      ...ALLOWED_RUNTIME_TYPES.filter(type => (type !== 'ksxc' || editing || serverEnvironment || ksxcGateway.reachable)
         && (!selectableRuntime(type) || !creationSeed?.runtimes || creationSeed.runtimes.includes(type))).map(runtimeType => ({ runtimeType, displayName: RUNTIME_LABELS[runtimeType] })),
       // A cloud Agent's server-owned framework is not a local authoring
       // runtime option, but it must remain visible while editing.
@@ -637,7 +639,7 @@ export function createAgentForm({
             onClick: () => create() }, saving ? '保存中…' : needsCredential ? '保存为草稿' : '创建专家'))));
     if (workbenchForm) return h('div', { 'data-studio-agent-form': true, className: 'ak-agent-form-workbench' },
       h('header', { className: 'ak-agent-form-back' },
-        Button({ variant: 'ghost', 'aria-label': quickExpert || personalExpert ? '返回我的专家' : '返回 Agents', disabled: saving, onClick: () => leave() },
+        Button({ variant: 'ghost', 'aria-label': presetRuntime ? '返回运行目标' : quickExpert || personalExpert ? '返回我的专家' : '返回 Agents', disabled: saving, onClick: () => leave() },
           agentIcon(h, 'back'), cloudEditing ? '编辑云端配置' : personalExpert ? '编辑专家' : editing ? '编辑 Agent' : quickExpert ? '新建专家' : '新建 Agent')),
       Section({ title: '基本信息' }, basicFields, authFields),
       Section({ title: '提示词' }, promptFields, templateCards),

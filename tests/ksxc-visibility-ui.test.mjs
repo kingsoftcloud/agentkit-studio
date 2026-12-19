@@ -37,16 +37,18 @@ function hookHarness() {
   return { React, begin() { stateCursor = 0; effectCursor = 0; refCursor = 0; } };
 }
 
-function formHarness(status, props = {}) {
+function formHarness(status, props = {}, platform = {}) {
   const hooks = hookHarness();
   const listeners = new Set();
   let currentStatus = status;
   const window = {
+    ...platform,
     addEventListener(type, listener) { if (type === KSXC_CHANGED) listeners.add(listener); },
     removeEventListener(type, listener) { listeners.delete(listener); },
   };
   const hostRemote = {
     ksxcStatus: async () => currentStatus,
+    ksxcEnvironmentModels: async () => ({ items: [] }),
     ksxcModels: async () => {
       if (!currentStatus.gateway.reachable) throw new Error('gateway offline');
       return { items: [{ resourceId: 'model-ksxc', displayName: 'KSXC model' }], defaultModel: 'model-ksxc' };
@@ -64,6 +66,21 @@ function formHarness(status, props = {}) {
 
 const unavailable = { supported: true, release: { ready: true }, gateway: { reachable: false } };
 const available = { supported: true, release: { ready: true }, gateway: { reachable: true } };
+const server = { __AGENTKIT_STUDIO__: { controlPlane: 'agentengine-server' } };
+const desktop = { ...server, dshDesktop: {} };
+
+test('desktop waits for KSXC access while the Web server can create with environment credentials', async () => {
+  const form = formHarness(unavailable, {}, desktop);
+  form.render(); await form.flush();
+  assert.ok(!form.render().some(node => node.props['data-runtime'] === 'ksxc'));
+  form.changeGateway(available); form.render(); await form.flush();
+  assert.ok(form.render().some(node => node.props['data-runtime'] === 'ksxc'));
+  const web = formHarness(unavailable, { presetRuntime: 'ksxc' }, server);
+  web.render(); await web.flush();
+  const nodes = web.render();
+  assert.equal(nodes.find(node => node.props['data-runtime'] === 'ksxc').props['aria-checked'], true);
+  assert.equal(nodes.find(node => node.props['aria-label'] === 'KSXC 认证方式').props.value, 'environment');
+});
 
 test('new Agent creation hides KSXC until the model gateway is reachable', async () => {
   for (const [status, expected] of [[unavailable, false], [available, true]]) {
@@ -134,28 +151,46 @@ test('a KSXC-only creation seed explains why it cannot be created offline', asyn
   assert.equal(nodes.find(node => node.type === 'button' && node.children.includes('下一步')).props.disabled, true);
 });
 
-async function runtimeRows(status) {
+async function runtimeRows(status, platform) {
   const hooks = hookHarness();
-  const window = { addEventListener() {}, removeEventListener() {} };
-  const Page = createRuntimeCatalogPage({ ui: { React: hooks.React, BRAND: {}, buttonStyle: () => ({}),
-    ALLOWED_RUNTIME_TYPES: ['dsh-native', 'ksxc'], RUNTIME_LABELS: {}, SectionHeading: 'heading', EmptyState: 'empty' },
-  hostRemote: { runtimes: async () => ({ items: [] }), dshPlugins: async () => ({ items: [] }), ksxcStatus: async () => status }, window });
+  const window = { ...platform, addEventListener() {}, removeEventListener() {} };
+  const Page = createRuntimeCatalogPage({ ui: { React: hooks.React, EmptyState: 'empty' }, window,
+    hostRemote: {
+      runtimes: async () => platform ? { source: 'dsh', items: [{ runtimeType: 'dsh-native' }] } : { items: [] },
+      starHarnessStatus: async () => ({ canCreate: false }),
+      ksxcEnvironmentModels: async () => ({}),
+      ksxcStatus: async () => status,
+    } });
   hooks.begin(); Page({});
   await flush();
   hooks.begin();
-  return walk(Page({})).filter(node => node.props.className === 'studio-row studio-runtime-row');
+  return walk(Page({})).filter(node => node.type === 'article');
 }
 
 test('runtime catalog follows the same gateway visibility rule', async () => {
   assert.equal((await runtimeRows(unavailable)).length, 0);
   const rows = await runtimeRows(available);
   assert.equal(rows.length, 1);
-  assert.match(JSON.stringify(rows[0]), /ksxc/);
+  assert.equal(rows[0].props['data-runtime'], 'ksxc');
 });
 
-test('runtime catalog ignores an older reachable response after a newer offline refresh', async () => {
+test('DSH desktop offers Studio authoring targets without treating a cloud API as a working KSXC gateway', async () => {
+  const rows = await runtimeRows(unavailable, desktop);
+  assert.deepEqual(rows.map(row => row.props['data-runtime']), ['dsh-native', 'harness', 'codex']);
+  const action = row => walk(row).find(node => node.type === 'button').children[0];
+  assert.equal(action(rows[1]), '打开插件中心');
+  assert.equal(action(rows[2]), '新建智能体');
+  const pending = await runtimeRows({ ...available, connection: { connected: false } }, desktop);
+  assert.equal(action(pending.find(row => row.props['data-runtime'] === 'ksxc')), '模型设置');
+  const connected = await runtimeRows({ ...available, connection: { connected: true } }, desktop);
+  assert.equal(action(connected.find(row => row.props['data-runtime'] === 'ksxc')), '新建智能体');
+  const web = await runtimeRows(unavailable, server);
+  assert.equal(action(web.find(row => row.props['data-runtime'] === 'ksxc')), '新建智能体');
+});
+
+test('a slow gateway does not block native creation or restore KSXC after an offline refresh', async () => {
   const hooks = hookHarness(), listeners = new Set();
-  let current = available, resolveFirst, runtimeCalls = 0;
+  let resolveFirst, statusCalls = 0;
   const window = {
     addEventListener(type, listener) { if (type === KSXC_CHANGED) listeners.add(listener); },
     removeEventListener(type, listener) { listeners.delete(listener); },
@@ -163,17 +198,22 @@ test('runtime catalog ignores an older reachable response after a newer offline 
   const Page = createRuntimeCatalogPage({ ui: { React: hooks.React, BRAND: {}, buttonStyle: () => ({}),
     ALLOWED_RUNTIME_TYPES: ['dsh-native', 'ksxc'], RUNTIME_LABELS: {}, SectionHeading: 'heading', EmptyState: 'empty' },
   hostRemote: {
-    runtimes: () => ++runtimeCalls === 1 ? new Promise(resolve => { resolveFirst = resolve; }) : Promise.resolve({ items: [] }),
-    dshPlugins: async () => ({ items: [] }), ksxcStatus: async () => current,
+    runtimes: async () => ({ items: [{ runtimeType: 'dsh-native' }] }),
+    ksxcStatus: () => ++statusCalls === 1 ? new Promise(resolve => { resolveFirst = resolve; }) : Promise.resolve(unavailable),
   }, window });
   hooks.begin(); Page({});
-  current = unavailable;
+  await flush();
+  hooks.begin();
+  const created = [];
+  const native = walk(Page({ onCreate: type => created.push(type) })).find(node => node.props['data-runtime'] === 'dsh-native');
+  walk(native).find(node => node.type === 'button').props.onClick();
+  assert.deepEqual(created, ['dsh-native']);
   listeners.forEach(listener => listener());
   await flush();
   hooks.begin();
-  assert.equal(walk(Page({})).some(node => node.props['data-runtime'] === 'ksxc' || node.props.className === 'studio-row studio-runtime-row'), false);
-  resolveFirst({ items: [] });
+  assert.equal(walk(Page({})).some(node => node.props['data-runtime'] === 'ksxc'), false);
+  resolveFirst(available);
   await flush();
   hooks.begin();
-  assert.equal(walk(Page({})).some(node => node.props.className === 'studio-row studio-runtime-row'), false, 'the stale response cannot restore KSXC');
+  assert.equal(walk(Page({})).some(node => node.props['data-runtime'] === 'ksxc'), false, 'the stale response cannot restore KSXC');
 });
