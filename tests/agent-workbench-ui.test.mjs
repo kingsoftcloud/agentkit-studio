@@ -558,3 +558,13 @@ test('ambiguous or unknown cloud state does not imply publication or enable clou
   await ui.settle();
   assert.equal(ui.find('observability'), undefined);
 });
+
+test('a cloud publish in progress disables the publish action for an imported draft', async () => {
+  const cloudAgent = { ...cloud(targetA), managedRuntime: true, metadata: { ...cloud(targetA).metadata, status: 'UPDATING' } };
+  const restoreSource = { kind: 'cloud-declaration', cloudAgentId: targetA.cloudAgentId, cloudVersionId: 'v-observed' };
+  const draft = { ...local, metadata: { ...local.metadata, restoreSource } };
+  const ui = harness(draft, async () => ({ localAgent: draft, cloudAgent, deployments: [], cloudStatus: 'available' }), {},
+    { preparePublication() {}, publishAgent() {}, agentPublications: async () => ({ items: [], total: 0 }) });
+  await ui.settle();
+  assert.equal(ui.button('发布至云端').props.disabled, true);
+});
