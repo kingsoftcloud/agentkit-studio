@@ -16,14 +16,16 @@ import { installPromptPrediction } from './prompt-prediction.mjs';
 import { createTurnWaitStatus } from './turn-wait-status.mjs';
 import { installModelLabel } from './model-label.mjs';
 import { routeMindOverview } from '../pages/routemind-detail.mjs';
-import { installKsxcVisibility } from './ksxc-visibility.mjs';
+import { createKsxcVisibility } from './ksxc-visibility.mjs';
 import { installMobileRemoteSettings } from './mobile-remote-settings.mjs';
 import { installAgentShortcuts } from './agent-shortcuts.mjs';
 import { mountTurnExecutionView } from './turn-execution-view.mjs';
+import { createModelEditor } from './model-editor.mjs';
+import { createModelsPage } from '../pages/models.mjs';
 
 export function mountStudio(ctx, app) {
   const { ui, authoring, connectionOwner, hostRemote, actions, documentEffects, createDshModelBridge, writeConversationAgent, window, CustomEvent } = app;
-  const { React, BRAND, PANELS, StudioMark, StudioWordmark, AgentContextSelector, CloudPermissionPresentation, CloudSessionStatus, CodexPluginMarketItem, StarHarnessItem, KsxcSettings, CredentialOnboarding, ModelSettingsSection, StudioShell, StudioPanelIcon, StudioSettingsLauncher } = ui;
+  const { React, BRAND, PANELS, StudioMark, StudioWordmark, AgentContextSelector, CloudPermissionPresentation, CloudSessionStatus, CodexPluginMarketItem, StarHarnessItem, CredentialOnboarding, ModelSettingsSection, StudioShell, StudioPanelIcon, StudioSettingsLauncher } = ui;
   const { createElement: h } = React;
   const mobileRemoteHostOrigin = window.__AGENTKIT_STUDIO__?.mobileRemoteHostOrigin;
   const pairedMobileView = Boolean(mobileRemoteHostOrigin && window.location?.origin === mobileRemoteHostOrigin);
@@ -343,9 +345,8 @@ export function mountStudio(ctx, app) {
     ctx.slots.inject('settings.section', () => ctx.slots.register({
       name: 'settings.section', id: 'agentkit-cloud-credentials', order: 190, label: '云端凭证',
     }, () => h(ModelSettingsSection, { mode: 'cloud' })));
-    ctx.effect(() => installKsxcVisibility({
-      ctx, hostRemote, window, CustomEvent, render: () => h(KsxcSettings),
-    }), 'agentkit-studio: KSXC gateway visibility');
+    const ksxc = createKsxcVisibility({ hostRemote, window, CustomEvent });
+    ctx.effect(ksxc.start, 'agentkit-studio: KSXC gateway visibility');
     ctx.slots.inject('settings.general.group.interaction.item', () => ctx.slots.register(
       { name: 'settings.general.group.interaction.item', id: 'agentkit-prompt-prediction', order: 95 }, ui.StudioPromptPrediction,
     ));
@@ -364,10 +365,17 @@ export function mountStudio(ctx, app) {
     if (window.dshDesktop?.updates) ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register(
       { name: 'settings.general.group.updates.item', id: 'agentkit-update', order: 102 }, ui.StudioUpdate,
     ));
-    ctx.slots.inject('settings.models.footer', () => ctx.slots.register(
-      { name: 'settings.models.footer', id: 'agentkit-credential-guide', order: 100 },
-      () => h('button', { type: 'button', style: ui.buttonStyle(),
-        onClick: () => window.dispatchEvent(new CustomEvent('agentkit-studio:credential-onboarding')) }, '重新打开凭证引导'),
-    ));
+    for (const [id, Icon] of [
+      ['agentkit-cloud-credentials', ui.settingsIcons?.IconShieldOutlineRegular],
+      ['agentkit-studio-mobile-remote', ui.settingsIcons?.IconRemoteConnectionOutlineRegular],
+    ]) {
+      if (Icon) ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+        name: 'settings.section.icon', id,
+      }, ({ size }) => h(Icon, { size })));
+    }
+    const ModelsPage = createModelsPage(ui, createModelEditor({ remote: ctx.remote, hostRemote }), window, ksxc);
+    ctx.slots.inject('settings.section', () => ctx.slots.register({
+      name: 'settings.section', id: 'models', order: 10, label: '模型',
+    }, ModelsPage));
   }
 }

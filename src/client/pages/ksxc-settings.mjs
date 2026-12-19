@@ -26,8 +26,7 @@ export function createKsxcSettings({ React, hostRemote, window }) {
   const cloudStatus = hostRemote.ksxcCloudStatus && (async signal => ({ supported: true, connection: cloudConnection(await hostRemote.ksxcCloudStatus(signal)) }));
   const cloudLogin = () => beginCloudWpsLogin(hostRemote);
   const cloudPoll = (id, signal) => pollCloudWpsLogin(hostRemote, id, signal);
-  // The settings page is the only caller that asks the Host to re-read the company
-  // gateway; the Agent form and the runtime catalog read the cached answer.
+  // Opening the provider refreshes both the release catalog and gateway.
   // Defined once: the status effect depends on its identity.
   const desktopStatus = hostRemote.ksxcStatus
     ? signal => hostRemote.ksxcStatus(signal, { refresh: true })
@@ -167,7 +166,7 @@ export function createKsxcSettings({ React, hostRemote, window }) {
   }
   return function KsxcSettings() {
     const [scope, setScope] = useState('desktop');
-    return Section({ title: 'KSXC' },
+    return Section({ className: 'af-section-plain' },
       cloudStatus ? Row({ title: '连接位置' }, Select({ value: scope, 'aria-label': '连接位置', onChange: event => setScope(event.target.value) },
         h('option', { value: 'desktop' }, '本机 Studio'),
         h('option', { value: 'managed' }, '托管 Agent'))) : null,

@@ -91,6 +91,7 @@ export function createStudioApp({ DshConnectorLinks, React, ReactDOM, primitives
   Object.assign(ui, createCodexPluginPages({ ui, hostRemote }));
   ui.KsxcSettings = createKsxcSettings({ React, hostRemote, window });
   ui.Switch = primitives.Switch;
+  ui.settingsIcons = primitives;
   ui.StarHarnessItem = createStarHarnessPage({ ui, hostRemote, window, Switch: primitives.Switch, Button: primitives.Button, RefreshIcon: primitives.IconRefreshOutlineRegular });
   Object.assign(ui, createDeliveryPages({ ui, hostRemote, actions, window, document }));
   Object.assign(ui, createAutomationPage({ ui, hostRemote, actions, window, document }));

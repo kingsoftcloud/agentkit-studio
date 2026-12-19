@@ -286,7 +286,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
           throw error;
         });
         if (connection?.data?.AgentLinkSupported === true) {
-          if (connection.data.Status !== 'connected') throw portableError('KSXC_WPS_CONNECTION_REQUIRED', '请先在「设置 → KSXC → 托管 Agent」登录 WPS 企业账号。');
+          if (connection.data.Status !== 'connected') throw portableError('KSXC_WPS_CONNECTION_REQUIRED', '请先在「设置 → 模型 → 提供商 → KSXC → 托管 Agent」登录 WPS 企业账号。');
           if (prepareBundle) await validateKsxcCloudWpsModel(server, ksxcAgentPreference(frozen.spec));
           plan.ksxcWpsLink = true;
         }

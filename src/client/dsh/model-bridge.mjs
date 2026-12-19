@@ -1,5 +1,5 @@
 import { isCredentialRefName } from '../../credential-ref.mjs';
-import { dshGatewayCompatibility, harnessModelEndpoint, isKingsoftModelEndpoint, normalizeModelEndpoint } from '../../model-endpoint.mjs';
+import { dshGatewayCompatibility, isKingsoftModelEndpoint, normalizeModelEndpoint, piAiEndpoint } from '../../model-endpoint.mjs';
 import { admitModelCapabilities } from '../../model-capabilities.mjs';
 import { catalogReasoningMetadata, importedModelReasoning } from '../../model-catalog-reasoning.mjs';
 import { hostSupportsModelDefaults, modelPresentationProvider, providerDisplayName, routeReasoningDefault, studioReasoning } from '../../model-reasoning.mjs';
@@ -109,11 +109,6 @@ export function createModelBridge({ hostRemote }) {
         const wire = dshConnectionProtocol(members.map(member => member.profile));
         const baseUrl = normalizeModelEndpoint(profile.baseUrl, provider);
         if (!baseUrl) throw new Error(`模型 ${modelName} 需要填写 API 地址`);
-        // DSH appends `/messages` to an Anthropic route's base URL, so the
-        // route has to carry the same version segment the engine process is
-        // given. Without it a summary request to the official DeepSeek
-        // endpoint 404s while the engine's own turns keep working.
-        const routedBaseUrl = harnessModelEndpoint(baseUrl, wire);
         const credentialName = modelCredentialName(profile, index);
         // A route serves exactly the models configured on its connection —
         // never the whole vendor catalog, which dragged embeddings, video and
@@ -138,7 +133,7 @@ export function createModelBridge({ hostRemote }) {
         return { route, modelName, provider, baseUrl, credentialName, operation: { op: 'set', path: ['providers', route], value: {
           displayName: (route === KSYUN_DEFAULT_ROUTE ? profile.connectionName || namespace?.base?.providers?.[route]?.displayName : modelPresentationProvider(profile)?.name)
             || providerDisplayName(profile), api: wire, apiKeyEnv: credentialName,
-          baseURL: routedBaseUrl,
+          baseURL: piAiEndpoint(baseUrl, wire),
           ...dshConnectionHeaders(members.map(member => member.profile)),
           ...dshGatewayCompatibility(wire, baseUrl),
           ...(reasoning ? { reasoning } : {}),
@@ -236,26 +231,24 @@ export function createModelBridge({ hostRemote }) {
         const preset = directory?.base?.providers?.[KSYUN_DEFAULT_ROUTE];
         if (!preset?.baseURL || !preset.apiKeyEnv || Object.hasOwn(directory.user || {}, 'providers'))
           throw new Error('请在完整模型设置中选择要配置的提供商');
-        const answer = await ctx.remote.llm.discoverModels(DSH_MODEL_SETTINGS_NS, {
-          provider: KSYUN_DEFAULT_ROUTE, api: preset.api, baseURL: preset.baseURL, apiKey,
+        const { items: models } = await hostRemote.probeModelEndpoint({
+          provider: 'ksyun', baseUrl: preset.baseURL, apiKey, chatOnly: true,
         });
         checkActive();
-        if (!answer.ok) throw new Error(answer.error?.message || '读取金山云模型目录失败');
-        const models = answer.value;
         const preferred = preset.models?.find(seed => models.some(model => model.id === seed.id));
         const model = models.find(item => item.id === preferred?.id) || models[0];
         if (!model) throw new Error('这个 Key 暂无可用的对话模型，请检查模型服务权限');
         const connection = { provider: 'ksyun', baseUrl: preset.baseURL };
         const declared = catalogReasoningMetadata(model);
-        const reasoning = preferred?.reasoningEfforts !== undefined && declared.reasoningLevels === undefined
+        const reasoning = preferred?.reasoningEfforts !== undefined && declared.reasoningLevels === undefined && !model.reasoningLevels
           ? { reasoningEfforts: preferred.reasoningEfforts, defaultReasoningEffort: declared.defaultReasoningEffort ?? preferred.defaultReasoningEffort }
           : importedModelReasoning(model, connection);
         // A first install can bind its first conversation without storing another copy of the key in Studio.
         const profile = { id: 'default', dshProvider: KSYUN_DEFAULT_ROUTE, ...connection,
           connectionName: preset.displayName, modelName: model.id,
           displayName: model.name !== model.id ? model.name : preferred?.name || model.name,
-          credentialName: preset.apiKeyEnv, input: model.inputModalities, contextWindow: model.contextWindow,
-          maxOutputTokens: model.maxTokens, default: true,
+          credentialName: preset.apiKeyEnv, input: model.input, contextWindow: model.contextWindow,
+          maxOutputTokens: model.maxOutputTokens, default: true,
           ...reasoning,
         };
         await applyProfiles({ profiles: [profile], keys: { [preset.apiKeyEnv]: apiKey }, initialize: true,

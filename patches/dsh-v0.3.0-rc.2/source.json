@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "exportFormat": 1,
   "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
-  "headCommit": "ebd0de900d8b6c57200d093d93a558f112867930",
+  "headCommit": "cc6faaf54f261ffb50e335eb0a9098128e66a7a5",
   "branchRef": "refs/heads/codex/studio-dsh-v0.3.0-rc.2",
-  "tree": "3f369c5a9b05152bfe6a8dbd2a7fec8d33951f40",
-  "sourceSha256": "8a99091860143fc7c08b6bc11db7f6d1258099bce5c46d76cfd07f14794d10ba",
+  "tree": "b22da62b0bac72c0823237d07194d920a196ff6e",
+  "sourceSha256": "5dd9c7b1333d97d4117b4edcece012ec4f431165ea2c56f582e816170f4c6fbf",
   "bundle": {
     "file": "../../host-source/dsh-v0.3.0-rc.2/maintenance.bundle",
-    "sha256": "32454a0b8f2cddb99dfcfc5e9bc4b9ed6ee78e5697258586455846121ea8881e"
+    "sha256": "fb40225897ab1e5dc4e478a9898ffed27084e20253b8a6cffec774fc2ca2cd7b"
   },
   "commits": [
     {
@@ -300,27 +300,21 @@
       "sha256": "9886b9df0df1bba6aac98e534321573c82dfd4fc956b6a2864164e1111205e12"
     },
     {
-      "id": "107",
-      "file": "107-studio-model-preset-discovery.patch",
-      "commit": "d7cd99c6ef0efc8be7de5000bee983204c229555",
-      "sha256": "bce7b65ee2edc9a8702e2b03790e2bc32ad612ca265fb4075c4d00d2f18dca4f"
-    },
-    {
       "id": "108",
       "file": "108-generated-host-contracts.patch",
-      "commit": "a47e2a10a1f2dee8b1414a3d1bf5f21470386fcc",
-      "sha256": "9b8586538f49289bbe3a7dbe9b26f06fddcac6f752f44c75bf5f39082a488099"
+      "commit": "a6d8ce1e8516ef93cbbc7c2f69f10e9e4160b790",
+      "sha256": "6665f38e780b534c6bf3cb7826a08478795ca29aeac277d30645495a115570c8"
     },
     {
       "id": "110",
       "file": "110-desktop-update-provider-range-policy.patch",
-      "commit": "271b3a28f6bd2ee0a5236887fc1a596455cca84b",
+      "commit": "8917813a6fee2c92eeb5772e65ed75c4d3c090b5",
       "sha256": "f612ff0171ed29b2e67013efcf15a1bc612321753ee6498d70ea008552992a74"
     },
     {
       "id": "111",
       "file": "111-composer-modal-focus.patch",
-      "commit": "ebd0de900d8b6c57200d093d93a558f112867930",
+      "commit": "cc6faaf54f261ffb50e335eb0a9098128e66a7a5",
       "sha256": "55303f2e1fc215cf9be1b7f230a7127adc8c05ae4282b5122898c5119c3a84f9"
     }
   ]
