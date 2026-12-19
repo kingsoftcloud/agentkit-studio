@@ -9,7 +9,7 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 | Version | Date | In one line | Breaking |
 | --- | --- | --- | --- |
-| [0.0.37](#v0037) Desktop bundle | 2026-12-16 | Next-message suggestions, agent definitions, release timelines and Pod log filters | None |
+| [0.0.37](#v0037) | 2026-12-19 | Runtime targets, model providers, phone pairing, long conversations and release logs | None |
 | [0.0.36](#v0036) | 2026-12-16 | Cloud publishing, traces, agent management and desktop upgrades | Direct callers of `resources/list` must provide `kind` |
 | [0.0.35](#v0035) | 2026-12-15 | Manage agents first, browse experts and teams, and use DSH 0.3.0-rc.2 | Yes, DSH and Node requirements |
 | [0.0.34](#v0034) | 2026-12-11 | Reuse terminal KSXC and enterprise sign-in, send images to local kscc, and roll back cloud-only agents | None |
@@ -32,7 +32,14 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 ## v0.0.37
 
-This version is bundled with the desktop app. For a standalone DSH installation, use [0.0.36](#v0036) from npm.
+**Standalone plugin and desktop development channel**
+
+- Open **Agents → My agents → Runtime targets** and select **New agent** next to a runtime to preselect it. Click **My agents** at the top left or press Esc to return to your search and filters. The macOS title bar no longer intercepts clicks on the back button.
+- Use **Settings → Models** to add providers, list models and test connections. On desktop, manage your enterprise account under **Providers → KSXC**. Studio hides the entry when the gateway is unreachable and keeps existing connections.
+- Desktops with self-service enrollment enabled can connect to the relay and pair with a phone using a QR code and a confirmation code. The desktop app includes Codex 0.179.0.
+- Long conversations now match tool calls to their results more reliably. While waiting, you can see which follow-up messages reached the current turn. History and trace previews hide credential changes and environment variable values.
+
+Earlier desktop builds can also show plugin version `0.0.37`. To try the new features, select the [development channel](./desktop-update-channels.mdx) and check the full desktop build number.
 
 **December 17 desktop update**
 
