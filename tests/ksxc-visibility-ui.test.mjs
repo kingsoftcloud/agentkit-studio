@@ -151,14 +151,13 @@ test('a KSXC-only creation seed explains why it cannot be created offline', asyn
   assert.equal(nodes.find(node => node.type === 'button' && node.children.includes('下一步')).props.disabled, true);
 });
 
-async function runtimeRows(status, platform, { dshPlugins, onCreate } = {}) {
+async function runtimeRows(status, platform, { starReady = false, onCreate } = {}) {
   const hooks = hookHarness();
   const window = { ...platform, addEventListener() {}, removeEventListener() {} };
   const Page = createRuntimeCatalogPage({ ui: { React: hooks.React, EmptyState: 'empty' }, window,
     hostRemote: {
-      dshPlugins,
       runtimes: async () => platform ? { source: 'dsh', items: [{ runtimeType: 'dsh-native' }] } : { items: [] },
-      starHarnessStatus: async () => ({ canCreate: false }),
+      starHarnessStatus: async () => ({ canCreate: starReady }),
       ksxcEnvironmentModels: async () => ({}),
       ksxcStatus: async () => status,
     } });
@@ -168,20 +167,21 @@ async function runtimeRows(status, platform, { dshPlugins, onCreate } = {}) {
   return walk(Page({ onCreate })).filter(node => node.type === 'article');
 }
 
-test('Codex opens the plugin center when missing or disabled and starts creation when enabled', async () => {
-  const plugin = { pluginId: '@deepseek-ai/dsh-subagent-codex', installed: true };
-  for (const items of [[], [{ ...plugin, enabled: false }], [{ ...plugin, enabled: true }]]) {
+test('only StarOrigin needs a plugin before creation, DSH and Codex are built in', async () => {
+  for (const starReady of [false, true]) {
     const actions = [];
     const rows = await runtimeRows(unavailable, { ...desktop, dispatchEvent: event => actions.push(event.type) }, {
-      dshPlugins: async () => ({ items }), onCreate: type => actions.push(type),
+      starReady, onCreate: type => actions.push(type),
     });
-    const nodes = walk(rows.find(row => row.props['data-runtime'] === 'codex'));
-    const ready = items[0]?.enabled === true;
-    assert.ok(nodes.some(node => node.children.includes(ready ? '可选' : '未启用')));
-    const button = nodes.find(node => node.type === 'button');
-    assert.equal(button.children[0], ready ? '新建智能体' : '打开插件中心');
-    button.props.onClick();
-    assert.deepEqual(actions, [ready ? 'codex' : 'agentkit-studio:open-plugin-center']);
+    for (const type of ['dsh-native', 'codex', 'harness']) {
+      const nodes = walk(rows.find(row => row.props['data-runtime'] === type));
+      const ready = type !== 'harness' || starReady;
+      assert.ok(nodes.some(node => node.children.includes(ready ? '可选' : '未启用')));
+      const button = nodes.find(node => node.type === 'button');
+      assert.equal(button.children[0], ready ? '新建智能体' : '打开插件中心');
+      button.props.onClick();
+    }
+    assert.deepEqual(actions, ['dsh-native', 'codex', starReady ? 'harness' : 'agentkit-studio:open-plugin-center']);
   }
 });
 
@@ -196,8 +196,6 @@ test('DSH desktop offers Studio authoring targets without treating a cloud API a
   const rows = await runtimeRows(unavailable, desktop);
   assert.deepEqual(rows.map(row => row.props['data-runtime']), ['dsh-native', 'harness', 'codex']);
   const action = row => walk(row).find(node => node.type === 'button').children[0];
-  assert.equal(action(rows[1]), '打开插件中心');
-  assert.equal(action(rows[2]), '新建智能体');
   const pending = await runtimeRows({ ...available, connection: { connected: false } }, desktop);
   assert.equal(action(pending.find(row => row.props['data-runtime'] === 'ksxc')), '模型设置');
   const connected = await runtimeRows({ ...available, connection: { connected: true } }, desktop);

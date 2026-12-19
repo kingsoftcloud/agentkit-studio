@@ -140,21 +140,6 @@ test('overview zero-agent onboarding avoids empty workspace widgets and keeps re
   }
 });
 
-test('unavailable runtimes direct users to plugins and selectable runtimes start the matching form', () => {
-  const events = [];
-  const Page = createRuntimeCatalogPage({
-    ui: ui([{ status: 'ready', types: ['harness', 'codex', 'dsh-native'], starReady: false, codexReady: false }]),
-    hostRemote: {}, window: { dispatchEvent: event => events.push(event.type) },
-  });
-  const rows = nodes(Page({ onCreate: type => events.push(type) })).filter(node => node.type === 'article');
-  for (const row of rows) {
-    const action = nodes(row).find(node => node.type === 'button');
-    assert.equal(text(action), row.props['data-runtime'] === 'dsh-native' ? '新建智能体' : '打开插件中心');
-    action.props.onClick();
-  }
-  assert.deepEqual(events, ['agentkit-studio:open-plugin-center', 'agentkit-studio:open-plugin-center', 'dsh-native']);
-});
-
 test('runtime catalog empty and failed reads keep existing recovery', () => {
   for (const [status, title] of [['ready', '没有可用运行目标'], ['error', '运行目标不可用']]) {
     const Page = createRuntimeCatalogPage({ ui: ui([{ status, types: [], ksxcVisible: false, error: 'Catalog offline' }]), hostRemote: {}, window: {} });

@@ -41,17 +41,13 @@ export function createRuntimeCatalogPage({ ui, icons = {}, hostRemote, window = 
         };
         void checkStar();
         void checkKsxc();
-        const [result, plugins] = await Promise.all([
-          hostRemote.runtimes(signal),
-          hostRemote.dshPlugins?.().catch(() => null),
-        ]);
+        const result = await hostRemote.runtimes(signal);
 
         // In DSH the catalog reports the native session runtime only. Studio owns
         // the other authoring choices, including its built-in Codex adapter.
         const types = (ui.ALLOWED_RUNTIME_TYPES || ALLOWED_RUNTIME_TYPES).filter(type =>
           type !== 'ksxc' && (result?.source === 'dsh' || result?.items?.some(item => item.runtimeType === type)));
-        const codex = plugins?.items?.find(item => String(item.pluginId || item.id || item.name).includes('subagent-codex'));
-        update({ status: 'ready', types, codexReady: !plugins || Boolean(codex?.installed && codex.enabled !== false) });
+        update({ status: 'ready', types });
       } catch (error) {
         update({ status: 'error', error: error?.message || '无法连接工作区' });
       }
@@ -78,17 +74,17 @@ export function createRuntimeCatalogPage({ ui, icons = {}, hostRemote, window = 
       const name = RUNTIME_LABELS[type];
       const Icon = symbols[type];
       const checking = type === 'harness' && catalog.starReady === undefined;
-      const plugins = (type === 'harness' && !catalog.starReady) || (type === 'codex' && !catalog.codexReady);
+      const needsPlugin = type === 'harness' && !catalog.starReady;
       const configure = type === 'ksxc' && !catalog.ksxcReady;
-      const setup = plugins || configure;
+      const setup = needsPlugin || configure;
       const detail = configure ? '在模型设置的「提供商」中安装 KSXC 并连接企业账号。' : RUNTIME_DESCRIPTIONS[type];
-      const action = plugins ? '打开插件中心' : configure ? '模型设置' : '新建智能体';
+      const action = needsPlugin ? '打开插件中心' : configure ? '模型设置' : '新建智能体';
       return h('article', { key: type, className: 'ak-runtime-row', 'data-runtime': type, 'aria-label': name },
         h('span', { className: 'ak-runtime-icon', 'aria-hidden': true }, Icon && h(Icon, { size: 21 })),
         h('div', { className: 'ak-runtime-info' },
           h('h2', null, name), h('p', null, detail)),
         agentStatus(h, checking ? ['检查中', 'loading'] : setup ? [configure ? '待配置' : '未启用', 'warn'] : ['可选', 'ok']),
-        Button({ variant: 'outline', disabled: checking, onClick: plugins ? openPlugins : configure ? openModels : () => onCreate(type),
+        Button({ variant: 'outline', disabled: checking, onClick: needsPlugin ? openPlugins : configure ? openModels : () => onCreate(type),
           'aria-label': setup ? name + ' · ' + action : '使用 ' + name + ' 新建智能体' }, action));
     }
 
