@@ -31,6 +31,13 @@ export const PANELS = [
 
 export const ALLOWED_RUNTIME_TYPES = STUDIO_RUNTIME_TYPES;
 
+export const RUNTIME_DESCRIPTIONS = {
+  'dsh-native': '调用工作区的工具和资源，处理日常问答与文档任务。',
+  harness: '拆分多步任务，分派给多个角色协作完成。',
+  codex: '在项目中阅读代码、修改文件和运行测试。',
+  ksxc: '使用 KSXC 企业模型。',
+};
+
 export const RUNTIME_LABELS = {
   'dsh-native': 'DSH Native Harness',
   harness: 'StarOrigin Harness',

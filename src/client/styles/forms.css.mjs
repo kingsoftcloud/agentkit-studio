@@ -42,8 +42,6 @@ export default String.raw`
 .studio-hover-action { opacity: 1; }
 @media (hover: hover) and (pointer: fine) { .studio-hover-action { opacity: 0; } }
 .studio-row:hover .studio-hover-action, .studio-row:focus-within .studio-hover-action { opacity: 1; }
-.studio-runtime-row[aria-disabled] { opacity: .5; }
-.studio-runtime-tag { padding: 1px 6px; border-radius: 6px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-tertiary); font-size: 11px; }
 .studio-operational-surface .studio-tabs { flex-wrap: wrap; gap: 4px; padding: 0; background: transparent; }
 .studio-operational-surface .studio-tabs > button { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--dsw-alias-label-tertiary); }
 .studio-operational-surface .studio-tabs > button[aria-selected=true] { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-module-platform); box-shadow: none; }
