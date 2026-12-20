@@ -61,7 +61,7 @@ export function createAgentPublication({ ui, hostRemote }) {
       h('p', null, '待发布的执行权限按镜像默认策略显示，实际部署权限以运行时回读为准。'));
   }
 
-  function PublishConfirm({ agentId, agentName, revision, targets, initialTarget, sourceCloudAgentId, onClose, onStarted }) {
+  function PublishConfirm({ agentId, agentName, revision, targets, initialTarget, sourceCloudAgentId, onClose, onStarted, onRegenerateDraft }) {
     const [target, setTarget] = useState(initialTarget);
     const imported = sourceCloudAgentId ? { sourceCloudAgentId } : {};
     const updating = Boolean(target || sourceCloudAgentId);
@@ -85,7 +85,7 @@ export function createAgentPublication({ ui, hostRemote }) {
           if (!controller.signal.aborted) setResult({ ...key, preview });
         })
         .catch(reason => {
-          if (!controller.signal.aborted) setResult({ ...key, error: reason?.message || '发布检查失败' });
+          if (!controller.signal.aborted) setResult({ ...key, error: reason?.message || '发布检查失败', errorCode: reason?.code });
         });
       return () => controller.abort();
     }, [agentId, target, revision, retry, sourceCloudAgentId]);
@@ -151,6 +151,8 @@ export function createAgentPublication({ ui, hostRemote }) {
         h('div', { className: 'ak-workbench-row' },
           Button({ variant: 'outline', disabled: busy, onClick: onClose }, '取消'),
           current?.error ? Button({ variant: 'ghost', disabled: busy, onClick: () => { setError(''); setRetry(value => value + 1); } }, '重新检查') : null,
+          current?.errorCode === 'PUBLICATION_PREVIEW_CHANGED' && sourceCloudAgentId && onRegenerateDraft
+            ? Button({ variant: 'outline', disabled: busy, onClick: () => onRegenerateDraft({ deploymentId: target || null }) }, '重新生成草稿') : null,
           Button({ variant: 'primary', disabled: busy || !acknowledged || !preview, onClick: submit }, busy ? '正在提交…' : '确认发布'))));
   }
 
