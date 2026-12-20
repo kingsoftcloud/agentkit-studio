@@ -1,9 +1,46 @@
 export default String.raw`
-[data-studio-page="agents"]:has(.ak-personal, .ak-library, [data-agent-workspace-view="list"]) {
+[data-studio-page="agents"]:has(.ak-personal, .ak-library, [data-agent-workspace-view="list"], .ak-runtime-catalog) {
   --studio-page-max-width: clamp(800px, 69cqi, 1160px);
   --studio-page-inline-padding: clamp(16px, 2.1vw, 32px);
 }
 .studio-agent-hub { container: ak-people / inline-size; }
+.ak-runtime-nav {
+  position: sticky; top: 0; z-index: 1; background: var(--agent-canvas);
+  padding-block: calc(12px + var(--dsh-frame-top-clearance, 0px)) 16px;
+}
+.ak-runtime-nav .af-btn { margin-inline-start: -8px; padding-inline: 8px; gap: 6px; min-height: 36px; }
+.ak-runtime-catalog .af-btn:focus-visible { outline: 2px solid var(--agent-blue); outline-offset: 2px; }
+.ak-runtime-catalog > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.ak-runtime-catalog .ak-agent-refresh { width: 36px; height: 36px; padding: 0; }
+.ak-runtime-catalog h1, .ak-runtime-catalog h2 { margin: 0; color: var(--agent-heading); font-weight: 600; }
+.ak-runtime-catalog h1 { font-size: 24px; line-height: 36px; }
+.ak-runtime-catalog h2 { font-size: 15px; line-height: 22px; }
+.ak-runtime-catalog p { margin: 5px 0 0; font-size: 13px; line-height: 20px; color: var(--agent-caption); }
+.ak-runtime-list {
+  margin-top: 24px; padding-inline: 22px; border: 1px solid var(--agent-outline);
+  border-radius: 14px; background: var(--agent-panel);
+}
+.ak-runtime-row {
+  display: grid; align-items: center; grid-template-columns: auto 1fr 80px 106px; gap: 16px;
+  padding-block: 24px; overflow-wrap: anywhere;
+}
+.ak-runtime-row + .ak-runtime-row { border-top: 1px solid var(--agent-divider); }
+.ak-runtime-icon {
+  display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px;
+  color: var(--agent-blue-text); background: var(--agent-blue-wash);
+}
+[data-runtime="harness"] > .ak-runtime-icon { color: light-dark(#7445c5, #cab1ff); background: light-dark(#f4efff, #372951); }
+[data-runtime="codex"] > .ak-runtime-icon { color: var(--agent-body); background: var(--agent-surface); }
+[data-runtime="ksxc"] > .ak-runtime-icon { color: light-dark(#087c77, #6cdbcd); background: light-dark(#e5f7f4, #103e3c); }
+.ak-runtime-row .af-btn { min-height: 34px; padding-inline: 8px; font-size: 13px; }
+@container ak-people (width < 660px) {
+  .ak-runtime-list { padding-inline: 16px; }
+  .ak-runtime-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; padding-block: 18px; }
+  .ak-runtime-icon { width: 36px; height: 36px; align-self: start; }
+  .ak-runtime-info { grid-column: 2 / -1; }
+  .ak-runtime-row .ak-workbench-status { grid-column: 2; }
+  .ak-runtime-row .af-btn { min-height: 38px; padding-inline: 12px; }
+}
 .studio-agent-hub:has([data-studio-agent-form]) > .ak-agent-hub-navigation { display: none; }
 [data-studio-page="agents"] .studio-agent-hub > .ak-agent-hub-navigation {
   --header-space: clamp(28px, 14vh - 56px, 84px);

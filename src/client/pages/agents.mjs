@@ -23,7 +23,7 @@ const localStates = {
 };
 
 export function createAgentPages({ ui, window = globalThis.window, hostRemote, actions }) {
-  const { React: { createElement: h, useState, useEffect, useRef, Fragment }, Menu, MenuItemButton, RuntimeCatalogPage, EmptyState, RUNTIME_LABELS, AgentCreatePage, AgentEditPage } = ui;
+  const { React: { createElement: h, useState, useEffect, useRef }, Menu, MenuItemButton, RuntimeCatalogPage, EmptyState, RUNTIME_LABELS, AgentCreatePage, AgentEditPage } = ui;
   const { Button } = createFormKit(ui);
   const { Search, Sort, Pager } = createAgentTableControls(ui);
   const AgentWorkbenchPage = createAgentWorkbenchPage({ ui, window, hostRemote, actions });
@@ -35,7 +35,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
   function AgentWorkspace({ onNavigate, onOpenCatalog, directory: Directory = AgentsPage, dshModel, onCustomize }) {
     const incoming = peekAgentDetail(window);
     const submittedPublications = useRef(new Map()).current;
-    const [{ view, tracePage, observedSession }, setPage] = useState({ view: incoming ? 'detail' : 'list' });
+    const [{ view, tracePage, observedSession, presetRuntime, focusRuntime }, setPage] = useState({ view: incoming ? 'detail' : 'list' });
     const setView = view => setPage({ view });
     const [created, setCreated] = useState(null);
     const [editingAgent, setEditingAgent] = useState(null);
@@ -114,7 +114,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     return h('div', { 'data-agent-workspace-view': view },
       h('div', { hidden: view !== 'list' }, h(Directory, {
         dshModel, onNavigate, onCustomize,
-        created, visible: view === 'list', submittedPublications,
+        created, visible: view === 'list', submittedPublications, focusRuntime,
         onOpen: open,
         onEdit: agent => { setSelectedAgent(Directory === AgentsPage ? agent : null); edit(agentIdOf(agent)); },
         onDelete: deleteFromList, onRename: renameDraft,
@@ -126,11 +126,13 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         onOpenRuntime: () => setView('runtime'),
         onOpenNativeDsh: target => { setSelectedAgent(null); openCloudSession({ ...target, carrier: 'native-dev' }); },
       })),
-      view === 'runtime' ? h(Fragment, null,
-        Button({ variant: 'ghost', onClick: list }, '← 返回 Agent 列表'),
-        h(RuntimeCatalogPage, { onNavigate })) : null,
+      view === 'runtime' ? h(RuntimeCatalogPage, {
+        onBack: () => setPage({ view: 'list', focusRuntime: true }),
+        onCreate: runtime => { setCreated(null); setPage({ view: 'create', presetRuntime: runtime }); },
+      }) : null,
       view === 'create' ? h(AgentCreatePage, {
-        onBack: list, layout: 'workbench', quickExpert: Directory !== AgentsPage, dshModel, ModelSettingsSection: ui.ModelSettingsSection,
+        presetRuntime, onBack: presetRuntime ? () => setView('runtime') : list,
+        layout: 'workbench', quickExpert: Directory !== AgentsPage, dshModel, ModelSettingsSection: ui.ModelSettingsSection,
         onCreated: agent => { setCreated(agent); list(); notifyChanged(agent.id); },
         oneClickPublication,
         onSavedForDelivery: oneClickPublication ? agent => {
@@ -181,7 +183,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         onBack: () => observedSession ? setPage({ view: 'observed-session', observedSession }) : setView('detail') }) : null);
   }
 
-  function AgentsPage({ created, visible = true, submittedPublications, onOpen, onEdit, onDelete, onRename, onPublish, onSmartCreate, onManualCreate, onOpenTemplates, onOpenRuntime, onOpenNativeDsh }) {
+  function AgentsPage({ created, visible = true, submittedPublications, onOpen, onEdit, onDelete, onRename, onPublish, onSmartCreate, onManualCreate, onOpenTemplates, onOpenRuntime, focusRuntime, onOpenNativeDsh }) {
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState('all');
     const [publication, setPublication] = useState('all');
@@ -363,7 +365,8 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       h('div', { className: 'ak-agent-scope' },
         h('div', { className: 'studio-chips ak-agent-filters', role: 'group', 'aria-label': 'Agent 范围' }, filters.map(([value, label]) =>
           h('button', { key: value, type: 'button', 'aria-pressed': filter === value, onClick: () => { setFilter(value); setPage(1); } }, label))),
-        visible ? Button({ variant: 'ghost', className: 'ak-agent-runtime-link', onClick: onOpenRuntime }, '运行目标') : null),
+        visible ? Button({ variant: 'ghost', className: 'ak-agent-runtime-link', onClick: onOpenRuntime, autoFocus: focusRuntime },
+          '运行目标', agentIcon(h, 'pager-chevron')) : null),
       h('div', { className: 'ak-agents-toolbar' },
         visible ? h(Menu, { open: createMenuOpen, portal: true, align: 'start',
           listClassName: 'studio-menu ak-agent-create-menu', onClose: () => setCreateMenuOpen(false),
