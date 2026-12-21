@@ -288,6 +288,24 @@ test('form: new local authoring defaults to DSH Native and enables StarOrigin Ha
   assert.equal(editSelect.props.disabled, true);
 });
 
+test('form: the local skill picker requests only local skills', async () => {
+  const calls = [];
+  const harness = formHarness({}, {
+    hostRemote: {
+      resources: query => {
+        calls.push(query);
+        return Promise.resolve({ items: query?.kind === 'model' ? [{ resourceId: 'model-1', displayName: 'Model 1' }] : [] });
+      },
+      quickAuthorAgent: async () => ({ metadata: { id: 'created', name: 'Created', revision: 1 } }),
+      updateAgent: async () => ({ metadata: { id: 'updated', name: 'Updated', revision: 2 } }),
+    },
+  });
+  harness.render();
+  await harness.flush();
+  assert.ok(calls.some(query => query?.kind === 'skill' && query.source === 'local'));
+  assert.equal(calls.some(query => query === 'skill'), false);
+});
+
 test('form: harness blank create offers the local memory source and needs no binding', async () => {
   const harness = formHarness({ allowHarnessRuntime: true, onBack: () => {}, onCreated: () => {} });
   let tree = harness.render(); await harness.flush(); tree = harness.render();
