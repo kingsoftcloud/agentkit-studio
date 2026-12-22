@@ -141,3 +141,42 @@ test('frozen runtime gives long foreground work a configurable outer deadline', 
   assert.equal(frozenRuntimeTimeoutMs({ AGENTKIT_RUNTIME_TIMEOUT_MS: '0' }), 900_000);
   assert.equal(frozenRuntimeTimeoutMs({ AGENTKIT_RUNTIME_TIMEOUT_MS: '999999999' }), 86_400_000);
 });
+
+test('completed OAuth continuation replays with the original input fingerprint without dispatching tools again', async t => {
+  const events = []; let prompts = 0;
+  const controller = {
+    promptFingerprintVersion: 1,
+    projections: async () => events.length ? { asOfSeq: events.length - 1 } : null,
+    create: async () => {}, selectModel: async () => {},
+    resolveAgent: async () => ({ agent: { session: { id: 'session' }, whenIdle: async () => {}, cancel() {} } }),
+    prompt: async ({ requestId, content, requestFingerprint }) => {
+      prompts++;
+      for (const event of [
+        { type: 'turn/start', data: { turn: 1 } },
+        { type: 'user/message', data: { content, source: { rpcId: requestId, requestFingerprint } } },
+        { type: 'turn/end', data: { turn: 1, reason: { kind: 'cancelled' } } },
+        { type: 'turn/start', data: { turn: 2 } },
+        { type: 'user/message', data: { content: [{ type: 'text', text: 'internal continuation with tool receipt' }], source: { kind: 'mcp-oauth', rpcId: requestId } } },
+        { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'original task result' }] } } },
+        { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
+      ]) events.push({ ...event, seq: events.length });
+    },
+    page: async () => ({ records: events.map(event => ({ type: 'event', event })) }),
+  };
+  const services = { sessionController: controller, sessions: { flush: async () => true },
+    agents: { withoutInitiator: work => work() }, permissionPresets: { set() {} }, approval: { setPolicy() {} } };
+  const runtime = await startFrozenBuildRuntime({ ctx: { get: name => services[name] },
+    build: { resolve: async () => ({ spec: {} }) }, admit: async () => ({ presetId: 'frozen' }),
+    env: { AGENTKIT_RUNTIME_AGENT_ID: 'test-agent', AGENTKIT_RUNTIME_BUILD_ID: buildId, AGENTKIT_RUNTIME_TOKEN: token, AGENTKIT_RUNTIME_PORT: '0' } });
+  t.after(() => runtime.close());
+  const post = body => fetch(`http://127.0.0.1:${runtime.address.port}/runs`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const request = { input: 'original question', sessionId: 'conversation', requestId: 'oauth' };
+  const first = await (await post(request)).json();
+  assert.equal(first.output, 'original task result');
+  for (let i = 0; i < 2; i++) {
+    const replay = await post(request); assert.equal(replay.status, 200);
+    assert.equal((await replay.json()).output, first.output);
+  }
+  assert.equal((await post({ ...request, input: 'different question' })).status, 409);
+  assert.equal(prompts, 1);
+});

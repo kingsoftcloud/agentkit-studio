@@ -22,6 +22,23 @@ const shippedOrigins = new Set(Object.values(JSON.parse(readFileSync(shippedComp
   try { return [new URL(value).origin]; } catch { return []; }
 }));
 
+// Managed KS3 uses s3fs. Both the Pod mount and the backing filesystem must
+// be writable. Never accept additional sandbox roots from Agent env vars.
+export function ksxcWritableMounts(readMounts = () => readFileSync('/proc/self/mountinfo', 'utf8')) {
+  let mountinfo;
+  try { mountinfo = readMounts(); } catch { return []; }
+  const roots = [];
+  for (const line of mountinfo.split('\n')) {
+    const [mount, fs] = line.split(' - ');
+    if (!fs?.startsWith('fuse.s3fs ')) continue;
+    const [, , , , path, flags] = mount.split(' ');
+    if (!path?.startsWith('/') || path === '/' || !flags?.split(',').includes('rw')
+        || !fs.split(' ')[2]?.split(',').includes('rw')) continue;
+    roots.push(path.replace(/\\([0-7]{3})/g, (_, octal) => String.fromCharCode(parseInt(octal, 8))));
+  }
+  return roots;
+}
+
 export async function createKsxcHost({ storeDir, ksxcStoreDir = storeDir, env, credentials, managedRuntime, managedResourceContext, portableRuntime,
   defaultCompanyConfig = shippedCompanyConfig, gatewayFetchImpl = fetch, authModeForAgent }) {
   const managed = managedRuntime?.identity.runtimeName === 'ksxc';
@@ -62,6 +79,7 @@ export async function createKsxcHost({ storeDir, ksxcStoreDir = storeDir, env, c
   const managedConnection = managed ? createManagedKsxcConnectionClient({ identity: managedRuntime.identity, companyConfig, env,
     stateRoot: join(ksxcStoreDir, 'ksxc', 'runtime'), getCallerPermit: managedResourceContext.ksxcPermit }) : undefined;
   const runtime = createKsxcRuntime({
+    writableRoots: managed ? ksxcWritableMounts() : [],
     commandFor: managed ? () => command : releases.command,
     connectionFor: managed ? managedConnection : async input => {
       if (input.agentId && (await authModeForAgent?.(input.agentId)) === KSXC_ENV_AUTH) {

@@ -48,6 +48,7 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
       userId: userId || 'studio-anonymous',
       agentId,
       agent,
+      formatMcpToolName: runtime === 'ksxc' ? name => `studio_mcp_${name}` : undefined,
     });
     // A managed Agent declares its platform resources in the runtime manifest,
     // so a declared memory library must always produce either a recall check or
@@ -80,7 +81,7 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
       ...nativeTools,
       ...prepared.tools.filter(tool => (!presentation.length || tool.name !== 'present')
         && !(tool._source === 'dsh' && nativeByName.has(tool.name)))
-        .map(tool => runtime === 'ksxc' ? { ...tool, name: `studio_${tool._source}_${tool.name}`, boundName: tool.name } : tool),
+        .map(tool => runtime === 'ksxc' ? { ...tool, name: `studio_${tool._source}_${tool.name}`, boundName: tool.boundName || tool.name } : tool),
       ...presentation,
     ]);
     const systemPrompt = [
@@ -152,10 +153,18 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
             : `Codex 请求了未绑定的工具：${name}`;
           throw Object.assign(new Error(message), { code: 'BOUND_TOOL_NOT_FOUND' });
         }
-        if (runtime === 'ksxc' && binding.tool._source === 'mcp' && binding.tool.annotations?.readOnlyHint !== true) {
+        // Only the Host's declared OAuth wrapper can promise that "list" is discovery.
+        // Never let a business tool bypass KSXC approval by passing operation=list.
+        const mcpRef = binding.tool._resourceId;
+        const resourceId = typeof mcpRef === 'string' ? mcpRef : mcpRef?.resourceId;
+        const oauth = runtime === 'ksxc' && resourceAdapter.oauth?.bindings.has(resourceId);
+        if (runtime === 'ksxc' && binding.tool._source === 'mcp' && !(oauth && args?.operation === 'list') && binding.tool.annotations?.readOnlyHint !== true) {
           signal?.throwIfAborted();
+          const tool = oauth && args?.operation === 'call' && typeof args.tool === 'string'
+            && /^[\w.-]{1,128}$/.test(args.tool) ? args.tool : name;
           const decision = await authorizeTool?.({ toolName: name, callId,
-            reason: '执行已绑定的 KSXC 业务工具', arguments: args || {}, signal });
+            reason: oauth ? `调用 MCP ${resourceId} 的工具 ${tool}` : '执行已绑定的 KSXC 业务工具',
+            arguments: args || {}, signal });
           signal?.throwIfAborted();
           if (decision !== 'allowed-once') throw Object.assign(new Error('KSXC 业务工具调用未获批准。'), { code: 'KSXC_TOOL_NOT_APPROVED' });
         }

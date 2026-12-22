@@ -56,7 +56,7 @@ function readRequestedExecutionMode(value) {
   return mode;
 }
 
-export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity, platformActions, withResourceContext, bundleSha256 = '', deploymentVersion = 'initial', token, runner, executionPolicy, executionPolicyMax, validatePrevious, hosted, approval, responseProjection, harnessView, allowImages = false, model = '', models = [model], host = '127.0.0.1', port = 8080, maxActive = 16, observability, agentSystemPrompt, runLog = entry => console.info(JSON.stringify(entry)) } = {}) {
+export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity, platformActions, oauth, withResourceContext, bundleSha256 = '', deploymentVersion = 'initial', token, runner, executionPolicy, executionPolicyMax, validatePrevious, hosted, approval, responseProjection, harnessView, allowImages = false, model = '', models = [model], host = '127.0.0.1', port = 8080, maxActive = 16, observability, agentSystemPrompt, runLog = entry => console.info(JSON.stringify(entry)) } = {}) {
   const managed = !buildId && managedIdentity?.agentId === agentId && identity(managedIdentity?.versionId || '') && /^[a-f0-9]{64}$/.test(managedIdentity?.manifestSha256 || '');
   if (!agentId || (managedIdentity ? !managed : !/^build_[0-9a-f]{20}$/.test(buildId || '')) || String(token || '').length < 24 || typeof runner !== 'function') throw fail('RUNTIME_CONFIG_INVALID');
   const declaredPolicy = readExecutionPolicy(executionPolicy);
@@ -113,6 +113,15 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
     try {
       const url = new URL(req.url, 'http://runtime');
       if (req.method === 'GET' && url.pathname === '/health') { json(res, closing ? 503 : 200, { status: closing ? 'stopping' : 'ready' }); return; }
+      if (oauth && !req.headers.origin && req.method==='POST' && url.pathname==='/agent-kernel/extensions/mcp-authorization/v1/resolve') {
+        let size=0; const chunks=[];
+        for await (const chunk of req) {size+=chunk.length;if(size>32768) throw fail('RUNTIME_INPUT_TOO_LARGE',413);chunks.push(chunk);}
+        let envelope;
+        try { envelope=JSON.parse(Buffer.concat(chunks).toString()); } catch { throw fail('RUNTIME_INVALID_JSON',400); }
+        try { json(res,200,await oauth.accept(envelope)); }
+        catch { throw fail('MCP_COMPLETION_REJECTED',403); }
+        return;
+      }
       authenticate(req.headers);
       if (req.method === 'GET' && url.pathname === '/v1/agentkit/runtime') {
         const owner = managed ? { format: 'agentengine.managed-runtime/v1', ...managedIdentity }
@@ -265,7 +274,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       abort = new AbortController();
       const activeRun = { abort, responseId: input.responseId, sessionId, principalDigest: input.principalDigest };
       active.set(runId, activeRun);
-      res.on('close', () => { if (!res.writableEnded) abort.abort(logAbort('client-disconnect', fail('RUNTIME_CLIENT_DISCONNECTED', 499))); });
+      res.on('close', () => { if (!res.writableEnded && !oauth?.isWaiting(runId)) abort.abort(logAbort('client-disconnect', fail('RUNTIME_CLIENT_DISCONNECTED', 499))); });
       const emit = (event, data) => {
         if (res.destroyed || !input.stream) return;
         const line = isChat ? ksxcChatChunks(event, data, includeChatUsage).map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('')
@@ -311,16 +320,22 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       // Questions are a separate channel: an interactive stream needs a
       // presentation seat even when the run waives tool approvals.
       const interactiveSeat = input.stream === true;
+      const recovered = ksxc ? oauth?.recoveryApprovals?.(input) : undefined;
       approvalRun = (approvalMode === undefined && !interactiveSeat) ? null : approval?.begin({ runId,
         sessionId: input.platformSession?.sessionId || sessionId, nativeSessionId: input.sessionId,
         mode: approvalMode ?? 'question-only', signal: abort.signal,
         // Two independent presentation channels: tool approvals and agent
         // questions. The item type decides which projection renders it.
-        publish: item => (item?.type === 'mcp_user_question'
-          ? projection?.question(item) : projection?.approval(item)),
-        publishDone: (interactionId, decision, revision, meta) => (meta?.kind === 'question'
-          ? projection?.questionSettled(interactionId, meta.answers, revision)
-          : projection?.approvalSettled(interactionId, decision, revision)) });
+        publish: item => {
+          if (item?.type === 'mcp_user_question') return projection?.question(item);
+          recovered?.requested(item);
+          projection?.approval(item);
+        },
+        publishDone: (interactionId, decision, revision, meta) => {
+          if (meta?.kind === 'question') return projection?.questionSettled(interactionId, meta.answers, revision);
+          recovered?.settled(interactionId, decision, revision);
+          projection?.approvalSettled(interactionId, decision, revision);
+        } });
       if (approvalMode !== undefined && !approvalRun) throw fail('RUNTIME_APPROVAL_UNAVAILABLE', 503);
       if (input.stream) {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
@@ -342,7 +357,9 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
       // Business caller identity is a private Runtime context. It is not part
       // of the DSH prompt, persisted user message, model options, or response
       // body. MCP uses the bound context, and managed spans carry the business user ID.
-      const invokeWithBusinessIdentity = () => runWithBusinessInvocation(input.businessInvocation, invoke);
+      const invokeWithBusinessIdentity = () => runWithBusinessInvocation(input.businessInvocation,
+        () => oauth ? oauth.run(input, invoke, emit, req.headers, abort.signal, withResourceContext,
+          () => abort.abort(logAbort('oauth-cancel', fail('RUNTIME_CANCELLED', 409)))) : invoke());
       // The independent engine calls back for MCP tools over its own HTTP
       // request, which does not inherit this async context. Bind the turn's
       // business identity to its Session for exactly the duration of the run.
@@ -437,6 +454,7 @@ export async function startBuildRuntimeHttp({ agentId, buildId, managedIdentity,
     }) : undefined;
   server.requestTimeout = 30000;
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, () => { server.off('error', reject); resolve(); }); });
+  oauth?.startRecovery(`http://127.0.0.1:${server.address().port}`);
   return {
     address: server.address(),
     close: async () => {

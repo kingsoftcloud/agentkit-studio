@@ -8,7 +8,8 @@ export async function readNativeRequestEvents(controller, sessionId, requestId, 
     const page = await controller.page({ address: { kind: 'session', sessionId }, throughSeq, maxMessages: 200, ...(beforeSeq === undefined ? {} : { beforeSeq }) }, signal);
     const batch = (page?.records || []).filter(item => item.type === 'event').map(item => item.event);
     events = [...batch, ...events];
-    const userIndex = events.findIndex(event => event.type === 'user/message' && event.data?.source?.rpcId === requestId);
+    const continuationIndex = events.findLastIndex(event => event.type === 'user/message' && event.data?.source?.kind === 'mcp-oauth' && event.data.source.rpcId === requestId);
+    const userIndex = continuationIndex >= 0 ? continuationIndex : events.findIndex(event => event.type === 'user/message' && event.data?.source?.rpcId === requestId);
     if (userIndex >= 0) {
       const start = events.slice(0, userIndex + 1).findLastIndex(event => event.type === 'turn/start');
       if (start >= 0) {
@@ -16,6 +17,20 @@ export async function readNativeRequestEvents(controller, sessionId, requestId, 
         const end = events.findIndex((event, index) => index > userIndex && event.type === 'turn/end' && event.data?.turn === turn);
         if (end < 0) throw Object.assign(new Error('原生请求尚未运行完成'), { code: 'HISTORY_TURN_INCOMPLETE' });
         const request = events.slice(start, end + 1);
+        if (includeRequestHeader && continuationIndex >= 0) {
+          // The resumed turn contains an internal tool receipt, not the user's
+          // input. Validate replay against the original accepted request while
+          // returning only the continuation's output. Its identity may be on
+          // an earlier page; never treat missing identity as a new request.
+          const original = events.find(event => event.type === 'user/message' &&
+            event.data?.source?.rpcId === requestId && event.data.source.kind !== 'mcp-oauth');
+          if (original?.data.source.requestFingerprint !== undefined) return [original, ...request];
+          if (!page?.hasMore || !batch.length || (beforeSeq !== undefined && batch[0].seq >= beforeSeq)) {
+            throw Object.assign(new Error('Original OAuth request identity unavailable'), { code: 'RUNTIME_REQUEST_HISTORY_UNAVAILABLE', status: 409 });
+          }
+          beforeSeq = batch[0].seq;
+          continue;
+        }
         if (!includeRequestHeader || events[userIndex].data.source.requestFingerprint !== undefined) return request;
         const firstOutput = request.findIndex(event => ['assistant/attempt', 'assistant/message'].includes(event.type));
         if (request.slice(0, firstOutput < 0 ? request.length : firstOutput).some(event => event.type === 'request/header')) return request;

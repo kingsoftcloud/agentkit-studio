@@ -12,7 +12,7 @@ export function createResourceServices(ctx, { storeDir: studioStoreDir, portable
       && Object.keys(declarationResources).every(key => key === 'mcp_servers')
       && Array.isArray(declarationResources.mcp_servers)
       && declarationResources.mcp_servers.length > 0
-      && declarationResources.mcp_servers.every(item => typeof item?.endpoint === 'string' && item.endpoint));
+      && declarationResources.mcp_servers.every(item => typeof item?.endpoint === 'string' && item.endpoint && item.auth_mode !== 'oauth'));
     const skillDiscoveryPromise = directManagedMcpOnly
       ? Promise.resolve(undefined)
       : import('../../skill-discovery.mjs').then(({ createSkillDiscovery }) => createSkillDiscovery({ storeDir: join(studioStoreDir, 'skills') }));
@@ -34,6 +34,7 @@ export function createResourceServices(ctx, { storeDir: studioStoreDir, portable
           .map(item => [String(item.id), {
             resourceId: String(item.id), endpointUrl: item.endpoint, transport: item.transport || 'http',
             ...(item.env_refs ? { envRefs: item.env_refs } : {}),
+            ...(item.auth_mode === 'oauth' ? { authMode: 'oauth', description: item.description, oauth: item.oauth } : {}),
           }]));
         const resourceStore = {
             get: async (id, options) => managedMcpServers.get(String(id)) || await portableRuntime?.resourceStore?.get(id) || await localMcpStore.get(id, options),
@@ -43,6 +44,23 @@ export function createResourceServices(ctx, { storeDir: studioStoreDir, portable
         // AGENTKIT_MCP_INVOCATION_IDENTITY=0 without patching the Host.
         const invocationIdentity = !/^(?:0|false|no|off)$/i.test(String(runtimeEnv?.AGENTKIT_MCP_INVOCATION_IDENTITY ?? '').trim());
         const adapters = await (resourceAdapterFactory || createLocalResourceAdapters)({ serverClient, skillDiscovery, credentials: credentialsService, resourceStore, invocationIdentity });
+        if (managedRuntime?.declaration?.resources?.mcp_servers?.some(item => item.auth_mode === 'oauth')) {
+            const { ManagedOAuth, oauthTool } = await import('../../oauth-harness/managed.mjs');
+            const original = { listMcpTools: adapters.listMcpTools.bind(adapters), callMcpTool: adapters.callMcpTool.bind(adapters) };
+            const oauth = new ManagedOAuth({ runtime: managedRuntime, env: runtimeEnv, ctx,
+                directory: join(runtimeEnv.AGENTKIT_MANAGED_SESSIONS || join(runtimeEnv.AGENTKIT_HOME, 'managed-sessions'), 'oauth'), adapters: original });
+            const binding = ref => managedMcpServers.get(typeof ref === 'string' ? ref : ref?.resourceId);
+            adapters.listMcpTools = (ref, ...rest) => binding(ref)?.authMode === 'oauth'
+                ? Promise.resolve([oauthTool(binding(ref))]) : original.listMcpTools(ref, ...rest);
+            adapters.callMcpTool = (ref, name, args, options) => {
+                const selected = binding(ref);
+                if (selected?.authMode !== 'oauth') return original.callMcpTool(ref, name, args, options);
+                if (name !== oauthTool(selected).name) throw Object.assign(new Error('MCP_TOOL_NOT_FOUND'), {code:'MCP_TOOL_NOT_FOUND'});
+                return oauth.call(selected, args, options);
+            };
+            adapters.oauth = oauth;
+            ctx.effect(() => () => oauth.close(), 'agentkit-studio: managed OAuth lifetime');
+        }
         if (portableRuntime)
             adapters.loadSkill = portableRuntime.loadSkill;
         return adapters;

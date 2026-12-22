@@ -45,6 +45,10 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
   const models = { profile: async () => profile };
   const build = createStudioBuild({ storeDir: root }), bindings = { modelProfileId: 'model', mcpServers: ['search'], ...bindingOverrides };
   let adapters = { describeMcp: async () => mcp }, credentials;
+  if (bindings.mcpServers.some(ref => ref?.authMode === 'oauth')) {
+    adapters = createLocalResourceAdapters({ resourceStore: { get: async id => id === 'search' ? mcp : undefined } });
+    t.after(() => adapters.close());
+  }
   if (customMcp) {
     const resourceStore = createLocalMcpStore({ storeDir: join(root, 'mcps') });
     const record = await resourceStore.create({ server: { name: 'custom-header-mcp', endpointUrl: customMcp.endpoint,
@@ -1886,4 +1890,23 @@ for (const legacy of [false, true]) test(`imported draft confirms the original s
   assert.equal(repeat.comparison.running.versionId, 'v1');
   assert.equal(repeat.comparison.running.model, preview.comparison.running.model);
   assert.deepEqual(repeat.comparison.running.bindings.mcpServers, ['search']);
+});
+
+test('KSXC freezes the OAuth declaration alongside the existing API key binding', async t => {
+  const cloud = { resourceId: 'cloud', endpointUrl: 'https://cloud.example/mcp', description: 'Cloud tools',
+    authMode: 'oauth', oauth: { scopes: ['read'], client_id: 'public' } };
+  const f = await fixture(t, { runtime: 'ksxc', deploymentType: 'ManagedRuntime', health: false,
+    bindings: { modelProfileId: 'ksxc-preference', mcpServers: ['search', cloud] } });
+  await f.service.create(f.request);
+  await f.settled();
+  const creation = f.calls.find(([action]) => action === 'create')[1];
+  const config = creation.ManagedRuntimeConfig;
+  const resources = parseManagedRuntimeManifest(config.Manifest, { runtimeName: 'ksxc', runtimeVersion: config.RuntimeVersion }).resources;
+  const [key, oauth] = resources.mcp_servers;
+  assert.equal(key.endpoint, 'https://search.example/mcp');
+  assert.ok(key.env_refs.Authorization);
+  assert.deepEqual(oauth, { id: 'cloud', endpoint: cloud.endpointUrl, transport: 'http', description: cloud.description,
+    auth_mode: 'oauth', oauth: cloud.oauth });
+  assert.equal(creation.Advanced.EnvironmentVariables.filter(row => row.Key.startsWith('MCP_STUDIO_')).length, 1);
+  assert.ok(!config.Manifest.includes('search-private'));
 });
