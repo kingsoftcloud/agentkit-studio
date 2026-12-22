@@ -555,7 +555,7 @@ test('deployment surfaces retain current and frozen target image identities with
     await ui.settle();
     assert.ok(ui.nodes().some(node => node.props.className === 'ad-record-meta' && ui.text(node).includes(`镜像 ${imageVersion || '—'}`)));
     ui.menuItem('详情').props.onSelect(); await ui.settle();
-    assert.ok(ui.nodes().some(node => node.type === 'dd' && ui.text(node) === (populated ? 'runtime-current · sha256:current' : '—')));
+    assert.ok(ui.nodes().some(node => node.type === 'dd' && ui.text(node) === (populated ? 'runtime-current · sha256:current' : '— —')));
     await ui.button('检查更新').props.onClick(); await ui.settle();
     const result = ui.text(ui.field('部署检查结果'));
     assert.ok(result.includes(`当前镜像 ${imageVersion || '—'}`));

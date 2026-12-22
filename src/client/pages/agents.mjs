@@ -394,7 +394,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
           anchor: Button({ variant: 'primary', className: 'ak-agent-create', 'aria-haspopup': 'menu',
             'aria-expanded': createMenuOpen, 'aria-label': '新建', title: '新建 Agent',
             onMouseEnter: openCreateMenu, onMouseLeave: scheduleCreateMenuClose, onFocus: openCreateMenu,
-            onClick: () => { cancelCreateMenuClose(); setCreateMenuOpen(open => !open); } }, agentIcon(h, 'add'), '新建') },
+            onClick: () => { cancelCreateMenuClose(); setCreateMenuOpen(true); } }, agentIcon(h, 'add'), '新建') },
         [['智能新建', onSmartCreate], ['手动新建', onManualCreate], ['从专家模板创建', onOpenTemplates]].map(([label, run]) =>
           h(MenuItemButton, { key: label, onMouseEnter: cancelCreateMenuClose, onMouseLeave: scheduleCreateMenuClose,
             onSelect: () => { cancelCreateMenuClose(); setCreateMenuOpen(false); run?.(); } }, label))) : null,

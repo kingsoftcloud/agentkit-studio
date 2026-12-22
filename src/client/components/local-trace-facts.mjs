@@ -30,7 +30,7 @@ export function createLocalTraceFacts({ React }, hostRemote) {
     return { ...event, details: entries.length > 0 && (() => fields(entries)) };
   }
 
-  const dateTime = ms => Number.isFinite(ms) ? day.format(ms) + ' ' + clock.format(ms) : '—';
+  const dateTime = ms => Number.isFinite(ms) ? day.format(ms) + ' ' + clock.format(ms) : '— —';
 
   function SpanDetails({ node, trace, turnText, localObservation }) {
     const span = node.span;
@@ -40,7 +40,7 @@ export function createLocalTraceFacts({ React }, hostRemote) {
     const localCall = ['AGENT', 'STEP', 'LLM', 'TOOL'].includes(node.kind);
     const basic = [
       ['Span 类型', node.kind], ['开始时间', dateTime(node.start)], ['结束时间', dateTime(node.end)],
-      ['耗时', Number.isFinite(node.duration) ? number.format(node.duration) + ' ms' : '—'],
+      ['耗时', Number.isFinite(node.duration) ? number.format(node.duration) + ' ms' : '— —'],
       ['状态', localCall && Object.hasOwn(STATUS_LABELS, statusCode) ? STATUS_LABELS[statusCode] : statusCode], ...(node.service ? [['服务名', node.service]] : []),
     ];
     const labels = { step: '步骤', attempt: '请求序号', inputTokens: '输入 Tokens', outputTokens: '输出 Tokens', callId: '调用 ID' };

@@ -30,9 +30,6 @@ const MODEL_DRAFT_EDIT = 'edit';
 const MODEL_DRAFT_NEW = 'new';
 const MODEL_DRAFT_REMOVED = 'removed';
 const modelDrafts = new Map();
-// Secret inputs never display a stored value. Keep the user's explicit key
-// edit separate from the redacted profile draft so clearing a field can be
-// persisted as a deletion while an untouched blank field keeps its secret.
 const modelCredentialEdits = new Map();
 const CLOUD_FIELDS = ['cloudAccessKey', 'cloudSecretKey', 'cloudAccountId', 'cloudRegion', 'cloudServerUrl', 'cloudBucket'];
 let modelProfileSequence = 0;
