@@ -47,39 +47,9 @@ export default String.raw`
   border-radius: 8px;
   background: var(--observe-surface);
 }
-.ak-observe-toolbar :is(input, select) {
-  box-sizing: border-box;
-  height: 32px;
-  padding: 0 9px;
-  border: 1px solid var(--observe-line);
-  border-radius: 6px;
-  background: var(--observe-surface);
-  color: var(--observe-secondary);
-  font: inherit;
-  font-size: 12px;
-}
-.ak-observe-toolbar input { width: min(236px, 100%); }
-.ak-observe-toolbar input::placeholder { color: var(--observe-muted); }
 .ak-observe-source { margin-inline-start: auto; color: var(--observe-muted); font-size: 12px; white-space: nowrap; }
-.ak-observe button.ak-observe-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--observe-line);
-  border-radius: 16px !important;
-  background: var(--observe-surface);
-  color: var(--observe-secondary);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.ak-observe button.ak-observe-switch[aria-checked="true"] { background: var(--observe-selection); color: var(--observe-primary-ink); border-color: var(--observe-selection-border); }
-.ak-observe-switch > span { display: inline-flex; align-items: center; width: 22px; height: 12px; padding: 2px; box-sizing: border-box; border-radius: 8px; background: #a6acb7; }
-.ak-observe-switch > span::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #fff; }
-.ak-observe-switch[aria-checked="true"] > span { justify-content: flex-end; background: var(--observe-primary); }
-.ak-observe-switch[aria-checked="true"] > span::before { background: var(--dsw-alias-label-primary-foreground); }
+.ak-observe-toolbar .af-input { width: min(236px, 100%); }
+.ak-observe-toolbar .af-select { width: auto; }
 .ak-observe :is(button, input, select):focus-visible,
 [data-studio-dialog-placement="right"] button:focus-visible { outline: 2px solid var(--observe-primary); outline-offset: 2px; }
 
@@ -102,13 +72,6 @@ export default String.raw`
 .ak-observe-notice { margin: 0; color: var(--observe-muted); font-size: 12px; }
 .ak-observe div[data-studio-pager] { margin-top: 0 !important; }
 
-.ak-observe-status { padding: 0 6px; border: 1px solid transparent; border-radius: 10px; font-size: 11px; line-height: 19px; }
-.ak-observe-status[data-tone="ok"] { background: light-dark(#e9f9f0, #183528); border-color: light-dark(#bfe8ce, #326044); color: light-dark(#23784a, #9bdab0); }
-.ak-observe-status[data-tone="err"] { background: light-dark(#fef0ef, #451f22); border-color: light-dark(#fbd1ce, #834044); color: light-dark(#b42318, #ffb0ab); }
-.ak-observe-status[data-tone="warn"] { background: light-dark(#fff7e5, #392e17); border-color: light-dark(#f4dead, #685329); color: light-dark(#825804, #fad38a); }
-.ak-observe-status[data-tone="run"] { background: var(--observe-selection); border-color: var(--observe-selection-border); color: var(--observe-primary-ink); }
-.ak-observe-status[data-tone="neutral"] { background: var(--observe-page); border-color: var(--observe-line); color: var(--observe-muted); }
-.ak-observe-status[data-tone]::before { background: currentColor; }
 
 [data-studio-dialog-placement="right"] {
   display: flex;

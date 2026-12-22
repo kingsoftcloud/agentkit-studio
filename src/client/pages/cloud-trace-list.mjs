@@ -12,12 +12,12 @@ const seconds = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 });
 
 export function createCloudTraceList({ ui, hostRemote }) {
   const { React: { createElement: h, useEffect, useRef, useState } } = ui;
-  const { Table, Refresh, Pager, Filter, Sort } = createAgentTableControls(ui);
-  const { Button } = createFormKit(ui);
+  const { Table, Refresh, SearchField, Pager, Filter, Sort } = createAgentTableControls(ui);
+  const { Button, Switch, Select } = createFormKit(ui);
   const SessionPicker = createObservationSessions({ ui, hostRemote });
   function CopyTrace({ id }) {
     const [hint, setHint] = useState('复制 Trace ID');
-    return h('button', { type: 'button', className: 'ak-cloud-copy', title: hint, 'aria-label': hint,
+    return Button({ variant: 'ghost', className: 'ak-cloud-copy', title: hint, 'aria-label': hint,
       onBlur: () => setHint('复制 Trace ID'), onClick: async () => {
         try { await navigator.clipboard.writeText(id); setHint('已复制'); }
         catch { setHint('复制失败'); }
@@ -138,7 +138,7 @@ export function createCloudTraceList({ ui, hostRemote }) {
     const statuses = ['SUCCEEDED', 'FAILED', 'RUNNING', 'QUEUED', 'TIMEOUT', 'CANCELLED', 'UNKNOWN'];
     const columns = [
       ['Trace ID', trace => h('div', { className: 'ak-cloud-id' },
-        h('button', { type: 'button', className: 'ak-cloud-trace-link', title: trace.TraceId, 'aria-label': trace.TraceId,
+        Button({ variant: 'link', className: 'ak-cloud-trace-link', title: trace.TraceId, 'aria-label': trace.TraceId,
           onClick: event => openTrace(trace, event.currentTarget) }, trace.TraceId), h(CopyTrace, { id: trace.TraceId }))],
       [query.status === 'all' ? '状态' : cloudRunStatus(query.status)[0], status, {
         control: Filter({ label: '筛选运行状态', value: query.status,
@@ -154,20 +154,18 @@ export function createCloudTraceList({ ui, hostRemote }) {
         onSelect: session => { setPicking(false); restart({ session }); } })
         : h('section', { className: 'ak-observe-table', 'aria-label': '云端链路' },
         h('div', { className: 'ak-observe-workbench-toolbar' },
-          !session && h('select', { className: 'af-select', 'aria-label': '时间范围', title: '今天和昨天按北京时间计算', value: query.range,
+          !session && Select({ 'aria-label': '时间范围', title: '今天和昨天按北京时间计算', value: query.range,
             onChange: event => restart({ range: event.target.value }) },
           Object.entries(ranges).map(([value, label]) => h('option', { key: value, value }, label))),
-          h('label', { className: 'ak-cloud-trace-abnormal' },
-            h('input', { type: 'checkbox', checked: query.abnormal, onChange: event => restart({ abnormal: event.target.checked }) }), '仅看异常'),
+          Switch({ label: '仅看异常', checked: query.abnormal, onChange: event => restart({ abnormal: event.target.checked }) }),
           h('form', { className: 'ak-cloud-trace-search', onSubmit: event => {
             event.preventDefault();
             restart({ traceId: input.trim() });
-          } }, h('input', { type: 'search', className: 'af-input', 'aria-label': 'Trace ID', placeholder: '输入完整 Trace ID', value: input,
+          } }, SearchField({ label: 'Trace ID', submitLabel: '搜索 Trace ID', placeholder: '输入完整 Trace ID', value: input,
             onChange: event => {
               setInput(event.target.value);
               if (!event.target.value && query.traceId) restart({ traceId: '' });
-            } }),
-          h('button', { type: 'submit', 'aria-label': '搜索 Trace ID', title: '搜索 Trace ID' }, agentIcon(h, 'search'))),
+            } })),
           !session && hostRemote.cloudAgentSessions && Button({ variant: 'outline', size: 'sm', onClick: () => setPicking(true) }, '选择会话'),
           Refresh({ label: '刷新云端链路', onClick: () => { restart(); onRefresh?.(); } })),
         !session && query.session && h('div', { className: 'ak-cloud-scope' },

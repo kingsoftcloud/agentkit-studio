@@ -253,8 +253,8 @@ test('sandbox-denied command keeps the model-visible executor output', async () 
   const runtime = createCodexRuntime({ spawnImpl: () => fakeSpawn((emit, common) => {
     const item = { id: 'cmd-denied', type: 'commandExecution', command: 'python3 -c "print(7)"', cwd: '/tmp', status: 'inProgress', aggregatedOutput: null };
     emit({ method: 'rawResponseItem/completed', params: { ...common, item: { type: 'function_call', call_id: 'cmd-denied', name: 'exec_command', arguments: '{}' } } });
-    emit({ method: 'item/started', params: { ...common, item } });
-    emit({ method: 'item/completed', params: { ...common, item: { ...item, status: 'failed', exitCode: 71, aggregatedOutput: 'Command denied by sandbox', durationMs: 22 } } });
+    emit({ method: 'item/started', params: { ...common, item, startedAtMs: 1000 } });
+    emit({ method: 'item/completed', params: { ...common, completedAtMs: 1022, item: { ...item, status: 'failed', exitCode: 71, aggregatedOutput: 'Command denied by sandbox', durationMs: 22 } } });
     // Codex 0.179.0 delivers the model-visible output after the native completion.
     emit({ method: 'rawResponseItem/completed', params: { ...common, item: { type: 'function_call_output', call_id: 'cmd-denied', output: rawOutput } } });
     emit({ method: 'turn/completed', params: { ...common, turn: { id: 'turn-fake', status: 'completed' } } });
@@ -262,6 +262,7 @@ test('sandbox-denied command keeps the model-visible executor output', async () 
   const tools = [];
   for await (const chunk of runtime.stream({ input: 'print seven' })) if (chunk.type === 'tool') tools.push(chunk);
   assert.deepEqual(tools.map(tool => tool.phase), ['started', 'failed']);
+  assert.deepEqual(tools.map(tool => tool.itemTime), [1000, 1022]);
   assert.equal(tools[1].result.content[0].text, rawOutput);
   assert.equal(tools[1].result.structuredContent.exitCode, 71);
   assert.match(tools[1].error.message, /exit 71/);

@@ -4,6 +4,7 @@ import { createHostRemote } from '../src/client/remote/host-client.mjs';
 import { createStudioHostRemote } from '../src/host-remote.mjs';
 import { createEvaluationRoutes } from '../src/host/routes/evaluations.mjs';
 import { dshTurnTraceId } from '../src/host/services/dsh-turn-observation.mjs';
+import { readEvaluationCaseTrace } from '../src/host/services/evaluation-case-trace.mjs';
 test('a real FormData file reaches the Host as its content and filename', async () => {
   let sent;
   const remote = createHostRemote({ rpc: { call: async (_channel, endpoint, payload) => { sent = { endpoint, payload }; return { ok: true, value: { id: 'evalset-test' } }; } } }, { window: { location: { origin: 'http://localhost', hash: '' } } });
@@ -118,4 +119,28 @@ test('only the selected case of the selected Agent loads its exact local Trace, 
   trace.executionLocation = 'local'; trace.agentId = 'foreign';
   assert.equal(await remote.evaluationCaseTrace(payload), null);
   assert.equal(calls.length, sessionReads);
+});
+
+test('local replay run IDs must match the Trace ID derived from the exact Session and turn', async () => {
+  const agentId = 'ar-local-0123456789abcdef', sessionId = 'session-replay', runId = 'eval_replay';
+  const traceId = dshTurnTraceId(sessionId, 4);
+  const item = { sessionId, runId: traceId, traceId, turnStartSeq: 4 };
+  const trace = { traceId, sessionId, agentId, executionLocation: 'local' };
+  const reads = [];
+  const read = (changes = {}, stored = trace) => readEvaluationCaseTrace({
+    evaluation: { getRun: () => ({ id: runId, agentId, targetId: 'build_one', caseResults: [{ ...item, ...changes }] }) },
+    observability: { get(id) { reads.push(id); return stored; } },
+    sessionQuery: () => assert.fail('a replay must not infer a missing start from another turn'),
+  }, { runId, agentId, caseIndex: 0 });
+
+  assert.deepEqual(await read(), trace);
+  for (const changes of [{ turnStartSeq: undefined }, { turnStartSeq: -1 }, { turnStartSeq: 5 },
+    { sessionId: 'other' }, { traceId: undefined }, { runId: 'other' }, { runId: 'other', traceId: 'other' }]) {
+    assert.equal(await read(changes), null);
+  }
+  assert.deepEqual(reads, [traceId]);
+  for (const changes of [{ agentId: 'another' }, { sessionId: 'other' }, { executionLocation: 'cloud' },
+    { provenance: { buildId: 'build_two' } }, { provenance: { localConversationUnavailable: true } }]) {
+    assert.equal(await read({}, { ...trace, ...changes }), null);
+  }
 });

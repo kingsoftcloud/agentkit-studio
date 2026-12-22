@@ -10,6 +10,9 @@ import { routeDshRuntime } from '../src/providers/dsh-runtime.mjs';
 import { createDshTurnObservation, dshTurnTraceId } from '../src/host/services/dsh-turn-observation.mjs';
 import { projectTraceConversation } from '../src/host/services/local-trace-conversation.mjs';
 import { localCallTree } from '../src/client/components/local-call-tree.mjs';
+import { buildLocalTraceEvents, findToolCall } from '../src/client/components/local-trace-event-data.mjs';
+import { createLocalCallSpans } from '../src/host/services/local-call-spans.mjs';
+import { CODEX_TOOL_EVENT } from '../src/providers/codex-tool-events.mjs';
 
 const agentId = 'ar-local-1234567890123456';
 const session = { id: 'local-session', agentPreset: 'agentkit-studio-agent-' + agentId + '-r1', append() {} };
@@ -250,4 +253,90 @@ test('native and streamed calls persist references, never reasoning text or dupl
   assert.deepEqual(parts.map(({ payload }) => [payload.sourceSeq, payload.step, payload.operation]),
     [[2, 1, 'append'], [2, 1, 'snapshot'], [5, 2, 'snapshot']]);
   assert.doesNotMatch(JSON.stringify(trace), /unsafe|public/);
+});
+
+// Two dependent commands with identical names. Their UI cards are committed
+// in reverse order, after the model has finished generating the final reply.
+function commandHistory(legacy = false) {
+  const history = events.slice(0, 3);
+  function emit(type, time, data) { history.push({ type, time, data, seq: history.length }); }
+  function tool(callId, modelIndex, time, itemTime, result) {
+    emit(CODEX_TOOL_EVENT, time, {
+      callId, name: 'codex/command', phase: result ? 'completed' : 'started',
+      arguments: 'read-' + callId,
+      ...(result && { content: [text(result), text('{"status":"completed","durationMs":5}')] }),
+      ...(!legacy && { modelIndex, itemTime, turnStartedAt: 1030 }),
+    });
+  }
+  tool('one', 1, 1100, 1099);
+  tool('two', 2, 1200, 1199);
+  tool('two', 2, 1301, 1204, 'parcel');
+  tool('one', 1, 1302, 1104, 'order');
+  const usage = (time, inputTokens, outputTokens) => ({ time, chunk: { type: 'usage', usage: { inputTokens, outputTokens } } });
+  const block = (time, index, blockType) => ({ time, chunk: { type: 'block-start', index, blockType } });
+  emit('assistant/message', 1310, { step: 1, turn: 1,
+    message: { role: 'assistant', source: { kind: 'model', model: 'test-model' }, content: [
+      { type: 'reasoning', text: 'public-one' }, { type: 'reasoning', text: 'hidden-two', hidden: true },
+      { type: 'reasoning', text: 'public-three' }, text('done'),
+    ] },
+    stream: [block(1050, 0, 'reasoning'), usage(1110, 10, 2),
+      block(1150, 1, 'reasoning'), usage(1210, 22, 5), block(1250, 2, 'reasoning'),
+      block(1290, 3, 'text'), usage(1300, 35, 9)],
+    usage: { inputTokens: 35, outputTokens: 9 },
+  });
+  emit('step/end', 1320, { step: 1, turn: 1 });
+  emit('turn/end', 1330, { turn: 1, reason: { kind: 'completed' } });
+  return history;
+}
+
+for (const legacy of [true, false]) test('Codex tool turns match model inputs, visible summaries and outputs ' +
+  (legacy ? 'on archived aggregate traces' : 'using item clocks'), () => {
+  const events = commandHistory(legacy);
+  const calls = createLocalCallSpans(traceId);
+  for (const e of events) if (!legacy || e.type !== CODEX_TOOL_EVENT) calls.observe(e);
+  const stored = { ...trace, spans: [trace.spans[0], ...calls.result()],
+    events: events.filter(e => e.type === CODEX_TOOL_EVENT).map(({ data, time }) => ({
+      event_type: 'tool.' + data.phase, at: new Date(time).toISOString(),
+      payload: { name: data.name, ...(!legacy && { callId: data.callId }) },
+    })) };
+  const before = JSON.stringify(stored);
+  assert.doesNotMatch(before, /read-one|parcel|public-one|hidden-two|public-three/);
+  assert.doesNotMatch(JSON.stringify(projectTraceConversation(stored, { session, events })), /public-one|hidden-two|public-three/);
+  const conversation = projectTraceConversation(stored, { session, events }, undefined, true);
+  const tree = localCallTree(stored, conversation);
+  assert.deepEqual(tree.spans.map(s => s.kind), ['AGENT', 'STEP', 'LLM', 'TOOL', 'LLM', 'TOOL', 'LLM']);
+  const models = tree.spans.filter(s => s.kind === 'LLM');
+  const tools = tree.spans.filter(s => s.kind === 'TOOL');
+  assert.deepEqual(models.map(s => s.inputs[0].text), ['question', ...tools.map(s => s.outputs[0].text)]);
+  assert.deepEqual(models.map(s => s.outputs[0].toolCallId ?? s.outputs[0].text), ['one', 'two', 'done']);
+  assert.deepEqual(models.map(s => s.reasoning?.text), ['public-one', undefined, 'public-three']);
+  assert.deepEqual(models.map(s => [s.attributes.inputTokens, s.attributes.outputTokens]), [[10, 2], [12, 3], [13, 4]]);
+  assert.deepEqual(models.map(s => Date.parse(s.endedAt) - Date.parse(s.startedAt)), legacy ? [90, 90, 90] : [69, 89, 90]);
+  const groups = buildLocalTraceEvents(stored, conversation);
+  assert.deepEqual(groups.filter(g => g.reasoning).map(g => g.reasoning.text), ['public-one', 'public-three']);
+  const toolEvents = groups.filter(g => g.type.startsWith('tool.'));
+  assert.equal(toolEvents.length, 4);
+  for (const { events: [event] } of toolEvents) {
+    const tool = findToolCall(conversation, { ...event.payload, event, trace: stored });
+    assert.equal(tool.inputs[0].text, 'read-' + event.payload.callId);
+    assert.ok(tool.outputs[0].text.startsWith(event.payload.callId === 'one' ? 'order' : 'parcel'));
+    assert.equal(Date.parse(tool.endedAt) - Date.parse(tool.startedAt), 5);
+  }
+  assert.equal(JSON.stringify(stored), before);
+});
+
+test('invalid model ownership never splices multiple generations or associates another turn', () => {
+  for (const invalidate of [
+    h => h[4].data.modelIndex = 1,
+    h => h[7].data.stream[2].chunk.index = 0,
+    h => h[7].data.usage.inputTokens++,
+    h => h[6].data.turn = 2,
+    h => h[6].data.callId = 'unknown',
+  ]) {
+    const events = commandHistory();
+    invalidate(events);
+    const { calls } = projectTraceConversation(trace, { session, events }, undefined, true);
+    assert.equal(calls.filter(c => c.kind === 'LLM').length, 1);
+    assert.doesNotMatch(JSON.stringify(calls), /hidden-two/);
+  }
 });

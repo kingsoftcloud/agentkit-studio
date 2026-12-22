@@ -22,7 +22,7 @@ export function createNavigation({
     }, item.label)));
   }
 
-  function StudioPageTabs({ items, value, onChange, ariaLabel }) {
+  function StudioPageTabs({ items, value, onChange, ariaLabel, keyboard = false }) {
     return h('nav', {
       'aria-label': ariaLabel || '页面标签',
       'data-studio-tabs': 'true',
@@ -32,10 +32,19 @@ export function createNavigation({
       'data-window-drag': 'true',
       role: 'tablist',
       className: 'studio-tabs',
-    }, items.map(item => h('button', {
+    }, items.map((item, index) => h('button', {
       key: item.id,
       type: 'button',
       role: 'tab',
+      tabIndex: keyboard ? (value === item.id ? 0 : -1) : undefined,
+      onKeyDown: keyboard ? event => {
+        const count = items.length;
+        const next = { ArrowLeft: (index + count - 1) % count, ArrowRight: (index + 1) % count, Home: 0, End: count - 1 }[event.key];
+        if (!Number.isInteger(next)) return;
+        event.preventDefault();
+        onChange(items[next].id);
+        event.currentTarget.parentElement.children[next].focus();
+      } : undefined,
       'aria-selected': value === item.id,
       onClick: () => onChange(item.id),
     }, item.label)));

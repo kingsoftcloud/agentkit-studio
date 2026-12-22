@@ -1,41 +1,40 @@
-import { createAgentTableControls } from './agent-table.mjs';
+import { createNavigation } from './navigation.mjs';
+import { agentStatus, createAgentTableControls } from './agent-table.mjs';
 import { createFormKit } from './form-kit.mjs';
-import { spanForest } from './local-trace-spans.mjs';
+import { createEventTimeline } from './trace/event-timeline.mjs';
+import { elapsed, spanForest, spanTiming, time } from './trace/span-model.mjs';
+import { createSpanTree } from './trace/span-tree.mjs';
+import { createTraceContent } from './trace/trace-content.mjs';
 import { cloudObservationError, cloudRunStatus } from '../state/cloud-trace.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
 
 const servicePageSize = 100;
-const levelNames = { DEFAULT: '常规', DEBUG: '调试', INFO: '信息', WARNING: '警告', WARN: '警告', ERROR: '错误', FATAL: '致命' };
+const levels = {
+  DEFAULT: ['常规', 'neutral'], DEBUG: ['调试', 'neutral'], INFO: ['信息', 'active'],
+  WARNING: ['警告', 'warn'], WARN: ['警告', 'warn'], ERROR: ['错误', 'danger'], FATAL: ['致命', 'danger'],
+};
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 });
-const shortDuration = ms => Number.isFinite(ms) && ms >= 0 ? (ms < 1000 ? number.format(ms) + ' ms' : number.format(ms / 1000) + ' s') : '—';
-const displayLevel = level => (Object.hasOwn(levelNames, level) ? levelNames[level] : level) || '—';
+const spanLevel = level => Object.hasOwn(levels, level) ? levels[level] : [level || '—', 'neutral'];
 const emptyResult = () => ({ root: null, entries: new Map(), total: 0, next: 1, error: null });
-const emptyValue = value => value == null ? '—' : String(value);
 
-function spanDuration(row) {
-  const start = Date.parse(row.StartedAt), end = Date.parse(row.EndedAt);
-  return Number.isFinite(end - start) && end >= start ? end - start : null;
+function cloudSpan(span, page) {
+  const id = span.ObservationId;
+  return { span, page, id, key: id, parentId: span.ParentObservationId, kind: span.Type,
+    name: span.Name || span.Type || id, ...spanTiming(span.StartedAt, span.EndedAt) };
 }
 
-function forestEntries(entries, collapsed) {
-  const nodes = Array.from(entries.values(), entry => ({ ...entry, id: entry.span.ObservationId, parentId: entry.span.ParentObservationId, children: [] }));
-  nodes.sort((a, b) => Date.parse(a.span.StartedAt) - Date.parse(b.span.StartedAt) || a.id.localeCompare(b.id));
-  const stack = spanForest(nodes).reverse().map(node => ({ node, depth: 0 }));
-  const visible = [];
-  while (stack.length) {
-    const item = stack.pop();
-    visible.push(item);
-    if (collapsed.has(item.node.id)) continue;
-    const children = item.node.children;
-    for (let i = children.length - 1; i >= 0; i--) stack.push({ node: children[i], depth: item.depth + 1 });
-  }
-  return visible;
+function byStart(a, b) {
+  return (a.start ?? Infinity) - (b.start ?? Infinity) || a.id.localeCompare(b.id);
 }
 
 export function createCloudTraceDetail(ui, hostRemote) {
   const { React: { createElement: h, Fragment, useMemo, useEffect, useState, useRef } } = ui;
-  const { Refresh, Pager } = createAgentTableControls(ui);
+  const { Refresh } = createAgentTableControls(ui);
   const { Button } = createFormKit(ui);
+  const { EventTimeline } = createEventTimeline(ui.React);
+  const { fields, valueBlock } = createTraceContent(ui.React);
+  const SpanTree = createSpanTree(ui.React);
+  const { StudioPageTabs } = createNavigation({ ui });
 
   async function readPage(scope, page, includeContent, signal) {
     const data = await hostRemote.cloudAgentTrace({ AgentId: scope.agentId, TraceId: scope.traceId,
@@ -72,18 +71,30 @@ export function createCloudTraceDetail(ui, hostRemote) {
       return () => controller.abort();
     }, [attempt, scope, spanId, servicePage]);
     const load = () => { setResult(null); setAttempt(i => i + 1); };
-    if (!attempt) return h('button', { className: 'ak-cloud-span-link', type: 'button', onClick: load }, '查看脱敏正文');
+    if (!attempt) return Button({ variant: 'link', className: 'ak-cloud-span-link', onClick: load }, '查看脱敏正文');
     if (!result) return h('p', { role: 'status' }, '正在读取正文…');
-    if (result.error) return h('p', { role: 'alert' }, result.error, ' ', h('button', { type: 'button', onClick: load }, '重试'));
-    const fields = [['输入', result.record.Input], ['输出', result.record.Output]];
-    if (result.record.StatusMessage) fields.push(['诊断信息', result.record.StatusMessage]);
-    return h('div', { className: 'ak-cloud-span-content' }, fields.map(([label, value]) => h('section', { key: label, 'aria-label': label },
-      h('h5', null, label), h('pre', null, value == null ? '无可展示内容' : typeof value === 'string' ? value || '（空字符串）' : JSON.stringify(value, null, 2)))));
+    if (result.error) return h('p', { role: 'alert' }, result.error, ' ', Button({ variant: 'outline', size: 'sm', onClick: load }, '重试'));
+    const contents = [['输入', result.record.Input], ['输出', result.record.Output]];
+    if (result.record.StatusMessage) contents.push(['诊断信息', result.record.StatusMessage]);
+    return h('div', { className: 'ak-cloud-span-content' }, contents.map(([label, value]) =>
+      h(Fragment, { key: label }, valueBlock(label, value, { missing: '无可展示内容' }))));
   }
 
-  function Facts({ fields }) {
-    return h('dl', null, fields.map(([label, value]) => h('div', { key: label },
-      h('dt', null, label), h('dd', null, emptyValue(value)))));
+  function spanAttributes(node, traceId) {
+    const attributes = [['Span ID', node.ObservationId], ['Trace ID', traceId]];
+    if (node.ParentObservationId) attributes.push(['父节点 ID', node.ParentObservationId]);
+    if (node.TurnNumber != null) attributes.push(['轮次', node.TurnNumber]);
+    if (node.StepNumber != null) attributes.push(['步骤', node.StepNumber]);
+    const usage = node.TokenUsage;
+    if (usage) attributes.push(['输入 Tokens', number.format(usage.Input)], ['缓存读取 Tokens', number.format(usage.CacheRead)],
+      ['输出 Tokens', number.format(usage.Output)], ['总 Tokens', number.format(usage.Total)]);
+    return fields(attributes);
+  }
+
+  function describeEvent(event, traceId) {
+    const level = spanLevel(event.span.Level);
+    return { key: event.id, time: event.start, label: event.span.Name || event.id,
+      failed: level[1] === 'danger', meta: agentStatus(h, level), details: () => spanAttributes(event.span, traceId) };
   }
 
   function SpanDialog({ entry, scope, result, onClose }) {
@@ -102,72 +113,59 @@ export function createCloudTraceDetail(ui, hostRemote) {
     }, []);
     const node = entry.span;
     const tabs = ['基本信息', '事件', '属性'];
-    const events = useMemo(() => Array.from(result.entries.values(), row => row.span)
-      .filter(child => child.ParentObservationId === node.ObservationId && child.ObservationId !== node.ObservationId && child.Type === 'EVENT')
-      .sort((a, b) => Date.parse(a.StartedAt) - Date.parse(b.StartedAt)), [node, result.entries]);
+    const events = useMemo(() => Array.from(result.entries.values())
+      .filter(child => child.parentId === entry.id && child.id !== entry.id && child.kind === 'EVENT')
+      .sort(byStart), [entry, result.entries]);
     const facts = [
-      ['Span 类型', node.Type], ['级别', displayLevel(node.Level)],
+      ['Span 类型', node.Type], ['级别', spanLevel(node.Level)[0]],
       ['开始时间', operationalDate(node.StartedAt)], ['结束时间', operationalDate(node.EndedAt)],
-      ['耗时', shortDuration(spanDuration(node))],
+      ['耗时', elapsed(entry.duration)],
     ];
     if (node.Model) facts.push(['模型', node.Model]);
-    const attributes = [['Span ID', node.ObservationId], ['Trace ID', scope.traceId]];
-    if (node.ParentObservationId) attributes.push(['父节点 ID', node.ParentObservationId]);
-    if (node.TurnNumber != null) attributes.push(['轮次', node.TurnNumber]);
-    if (node.StepNumber != null) attributes.push(['步骤', node.StepNumber]);
-    const usage = node.TokenUsage;
-    if (usage) attributes.push(['输入 Tokens', number.format(usage.Input)], ['缓存读取 Tokens', number.format(usage.CacheRead)],
-      ['输出 Tokens', number.format(usage.Output)], ['总 Tokens', number.format(usage.Total)]);
-    const title = node.Name || node.Type || node.ObservationId;
+    const title = entry.name;
     return h('dialog', { ref, className: 'ak-span-dialog', 'aria-label': 'Span 详情 · ' + title,
       onCancel: event => { event.preventDefault(); onClose(); },
       onClick: event => { if (event.target === event.currentTarget) onClose(); } },
       h('div', { className: 'ak-span-shell' },
         h('header', null, h('h3', null, title),
-          h('button', { type: 'button', className: 'ak-span-close', 'aria-label': '关闭节点详情', onClick: onClose }, '×')),
-        h('div', { className: 'ak-span-tabs', role: 'tablist', 'aria-label': '节点详情' },
-          tabs.map((name, index) => h('button', { type: 'button', key: name, role: 'tab',
-            'aria-selected': tab === name, tabIndex: tab === name ? 0 : -1, onClick: () => selectTab(name),
-            onKeyDown: event => {
-              const next = { ArrowLeft: (index + 2) % 3, ArrowRight: (index + 1) % 3, Home: 0, End: 2 }[event.key];
-              if (!Number.isInteger(next)) return;
-              event.preventDefault();
-              selectTab(tabs[next]);
-              event.currentTarget.parentElement.children[next].focus();
-            } }, name))),
+          Button({ variant: 'ghost', className: 'ak-span-close', 'aria-label': '关闭节点详情', onClick: onClose }, '×')),
+        h(StudioPageTabs, { items: tabs.map(id => ({ id, label: id })), value: tab,
+          onChange: selectTab, ariaLabel: '节点详情', keyboard: true }),
         h('div', { ref: body, className: 'ak-span-body', tabIndex: 0 },
           h('section', { hidden: tab !== '基本信息', role: 'tabpanel', 'aria-label': '基本信息' },
-            h(Facts, { fields: facts }),
+            fields(facts),
             h(Content, { scope, spanId: node.ObservationId, servicePage: entry.page })),
           tab === '事件' && h('section', { role: 'tabpanel', 'aria-label': '事件' },
             result.next != null && h('p', { role: 'status' }, result.error ? '节点加载不完整，可关闭弹窗后重试。' : '正在读取关联事件…'),
-            events.length ? h('ol', null, events.map(event => h('li', { key: event.ObservationId },
-              h('time', null, operationalDate(event.StartedAt)), h('strong', null, event.Name || event.ObservationId),
-              h('span', { className: 'ak-cloud-span-state', 'data-tone': event.Level }, displayLevel(event.Level)))))
+            events.length ? h(EventTimeline, { items: events, start: entry.start, describe: event => describeEvent(event, scope.traceId) })
               : result.next == null && h('div', { className: 'ak-span-empty' },
                 h('span', { className: 'ak-empty-illustration', 'aria-hidden': true }), '暂无关联事件')),
-          tab === '属性' && h('section', { role: 'tabpanel', 'aria-label': '属性' }, h(Facts, { fields: attributes }))),
+          tab === '属性' && h('section', { role: 'tabpanel', 'aria-label': '属性' }, spanAttributes(node, scope.traceId))),
         h('footer', null, Button({ variant: 'outline', size: 'sm', onClick: onClose }, '关闭'))));
   }
 
   function Inspector({ root, scope, trace, onClose }) {
-    const fields = [
-      ['Trace ID', root.TraceId], ['Session ID', root.SessionId], ['Invocation ID', root.InvocationId],
-      ...(trace?.VersionId || trace?.Version ? [['版本', trace.Version], ['版本 ID', trace.VersionId]] : []),
-      ['开始时间', operationalDate(root.StartedAt)], ['耗时', shortDuration(root.DurationMs)],
+    const summary = [
+      ['开始时间', operationalDate(root.StartedAt)], ['耗时', elapsed(root.DurationMs)],
+      ...(trace?.Version ? [['版本', trace.Version]] : []),
     ];
+    const identifiers = [
+      ['Trace ID', root.TraceId], ['Session ID', root.SessionId], ['Invocation ID', root.InvocationId],
+      ...(trace?.VersionId ? [['版本 ID', trace.VersionId]] : []),
+    ];
+    const title = root.Name === 'run ' + root.InvocationId ? '链路信息' : root.Name || '链路信息';
     return h('section', { className: 'ak-cloud-span-inspector', 'aria-label': '链路信息' },
-      h('header', null, h('h4', null, root.Name || '链路信息'),
-        h('button', { className: 'ak-cloud-span-link', type: 'button', onClick: onClose }, '收起详情')),
-      h(Facts, { fields }), h(Content, { scope, servicePage: 1 }));
+      h('header', null, h('h4', null, title),
+        Button({ variant: 'link', className: 'ak-cloud-span-link', onClick: onClose }, '收起详情')),
+      fields(summary), fields(identifiers),
+      h(Content, { scope, servicePage: 1 }));
   }
 
   function TraceView({ agentId, trace, agentName, sessionId, onBack }) {
     const traceId = trace.TraceId;
     const scope = useMemo(() => ({ agentId, traceId, sessionId }), [agentId, traceId, sessionId]);
     const [request, setRequest] = useState({ start: 1 }), [result, setResult] = useState(emptyResult);
-    const [selection, setSelection] = useState(null), [collapsed, setCollapsed] = useState(() => new Set());
-    const [pageSize, setPageSize] = useState(20), [page, setPage] = useState(1);
+    const [selection, setSelection] = useState(null);
     useEffect(() => {
       const controller = new AbortController();
       async function read() {
@@ -180,7 +178,7 @@ export function createCloudTraceDetail(ui, hostRemote) {
             setResult(previous => {
               const entries = new Map(previous.entries);
               for (const span of data.Observations) {
-                if (!entries.has(span.ObservationId)) entries.set(span.ObservationId, { span, page: current });
+                if (!entries.has(span.ObservationId)) entries.set(span.ObservationId, cloudSpan(span, current));
               }
               return { root: data.Trace, entries, next: data.NextPage, total: data.Total, error: null };
             });
@@ -197,59 +195,41 @@ export function createCloudTraceDetail(ui, hostRemote) {
       return () => controller.abort();
     }, [scope, request]);
 
-    const refresh = () => { setSelection(null); setResult(emptyResult()); setPage(1); setCollapsed(new Set()); setRequest({ start: 1 }); };
+    const refresh = () => { setSelection(null); setResult(emptyResult()); setRequest({ start: 1 }); };
     const retry = () => { setResult(previous => ({ ...previous, error: null })); setRequest({ start: result.next }); };
-    const toggle = id => setCollapsed(previous => {
-      const updated = new Set(previous);
-      if (updated.has(id)) updated.delete(id); else updated.add(id);
-      return updated;
-    });
-    const visible = useMemo(() => forestEntries(result.entries, collapsed), [result.entries, collapsed]);
-    const currentPage = Math.min(page, Math.max(1, Math.ceil(visible.length / pageSize)));
-    const rows = visible.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-    const onPage = new Set(rows.map(({node}) => node.id));
-    const rootMs = result.root?.DurationMs;
+    const roots = useMemo(() => spanForest(Array.from(result.entries.values()).sort(byStart)), [result.entries]);
+    const first = time(result.root?.StartedAt);
+    const duration = result.root?.DurationMs;
+    const range = { first, width: first !== null && Number.isFinite(duration) && duration >= 0 ? duration : null };
+    function describeParent(node, depth, onPage) {
+      if (!node.parentId) return;
+      const parent = result.entries.get(node.parentId);
+      if (!depth) return parent ? '父子关系循环' : result.next != null ? '父节点尚未加载' : '父节点未上报';
+      if (!onPage.has(node.parentId)) return '父节点 · ' + (parent?.span.Name || node.parentId);
+    }
     const closeInspector = () => setSelection(null);
     const isLoading = result.next != null && !result.error;
     return h('section', { className: 'ak-observe ak-cloud-trace-detail', 'aria-label': '云端链路详情' },
       h('header', { className: 'ak-cloud-trace-head' },
-        h('nav', { 'aria-label': '链路导航' }, h('button', { className: 'ak-cloud-span-link', type: 'button', 'aria-label': '返回链路列表', autoFocus: true, onClick: onBack }, '链路列表'),
+        h('nav', { 'aria-label': '链路导航' }, Button({ variant: 'link', className: 'ak-cloud-span-link', 'aria-label': '返回链路列表', autoFocus: true, onClick: onBack }, '链路列表'),
           agentName && h('span', { className: 'ak-cloud-trace-crumb', title: agentName }, agentName),
           h('h1', { className: 'ak-cloud-trace-crumb', title: traceId, 'aria-current': 'page' }, traceId),
-          trace.RunStatus && h('span', { className: 'ak-cloud-span-state', 'data-tone': trace.RunStatus }, cloudRunStatus(trace.RunStatus)[0])),
-        h('div', null, result.root && h('button', { className: 'ak-cloud-span-link', type: 'button', 'aria-pressed': selection?.root || false,
+          trace.RunStatus && agentStatus(h, cloudRunStatus(trace.RunStatus))),
+        h('div', null, result.root && Button({ variant: 'link', className: 'ak-cloud-span-link', 'aria-pressed': selection?.root || false,
           onClick: () => setSelection(selection?.root ? null : { root: true }) }, '链路信息'),
           Refresh({ label: '刷新链路', onClick: refresh }))),
-      result.error && h('p', { role: 'alert' }, result.root ? '链路部分加载。' : '', result.error, ' ', h('button', { type: 'button', onClick: retry }, '重试')),
+      result.error && h('p', { role: 'alert' }, result.root ? '链路部分加载。' : '', result.error, ' ', Button({ variant: 'outline', size: 'sm', onClick: retry }, '重试')),
       isLoading && h('p', { role: 'status' }, result.root ? '正在加载节点（已读取 ' + result.entries.size + ' / ' + result.total + '）…' : '正在读取云端链路…'),
       result.root && h(Fragment, null,
         selection?.spanId && result.entries.has(selection.spanId) && h(SpanDialog, {
           key: selection.spanId, entry: result.entries.get(selection.spanId), result, scope, onClose: closeInspector }),
         selection?.root && h(Inspector, { root: result.root, trace, scope, onClose: closeInspector }),
-        h('div', { className: 'ak-cloud-span-scroll' }, h('table', { className: 'ak-cloud-span-table', 'aria-label': '云端 Span 调用树' },
-          h('thead', null, h('tr', null, ['Span', '级别', '耗时', '开始时间'].map(label => h('th', { key: label, scope: 'col' }, label)))),
-          h('tbody', null, rows.length ? rows.map(({ node, depth }) => {
-            const span = node.span, name = span.Name || span.Type || node.id, ms = spanDuration(span);
-            const selected = node.id === selection?.spanId;
-            let relation = null;
-            if (node.parentId && depth === 0) relation = result.entries.has(node.parentId) ? '父子关系循环' : result.next != null ? '父节点尚未加载' : '父节点未上报';
-            else if (node.parentId && !onPage.has(node.parentId)) relation = '父节点 · ' + (result.entries.get(node.parentId)?.span.Name || node.parentId);
-            return h('tr', { key: node.id, 'data-span-id': node.id, 'data-depth': depth, 'data-selected': selected || undefined },
-              h('td', null, h('div', { className: 'ak-cloud-span-name', style: { '--depth': Math.min(depth, 8) } },
-                node.children.length ? h('button', { type: 'button', className: 'ak-cloud-span-toggle', 'aria-expanded': !collapsed.has(node.id),
-                  'aria-label': (collapsed.has(node.id) ? '展开 ' : '收起 ') + name, onClick: () => toggle(node.id) }, h('i', { 'aria-hidden': true }))
-                  : h('span', { className: 'ak-cloud-span-leaf', 'aria-hidden': true }),
-                h('button', { className: 'ak-cloud-span-link', title: name, type: 'button', 'aria-haspopup': 'dialog',
-                  onClick: () => setSelection(selected ? null : { spanId: node.id }) }, name), h('small', { 'data-type': span.Type }, span.Type)),
-                relation && h('small', { className: 'ak-cloud-span-relation', title: node.parentId }, relation)),
-              h('td', null, h('span', { className: 'ak-cloud-span-state', 'data-tone': span.Level }, displayLevel(span.Level))),
-              h('td', null, h('div', { className: 'ak-cloud-span-time' },
-                rootMs > 0 && ms != null && h('span', { className: 'ak-cloud-span-bar', 'aria-hidden': true }, h('i', { style: { width: Math.min(100, ms / rootMs * 100) + '%' } })),
-                shortDuration(ms))),
-              h('td', null, h('time', { dateTime: span.StartedAt }, operationalDate(span.StartedAt))));
-          }) : h('tr', null, h('td', { colSpan: 4 }, isLoading || result.error ? '暂无已加载节点。' : '这条链路暂无 Span。'))))),
-        visible.length > 0 && Pager({ page: currentPage, pageSize, total: visible.length, label: 'Span', onChange: setPage,
-          onSizeChange: size => { setPage(1); setPageSize(size); } })));
+        h(SpanTree, {
+          label: '云端 Span 调用树', roots, range, pagination: 'visible', complete: result.next === null,
+          popup: true, selectedKey: selection?.spanId, onSelect: spanId => setSelection({ spanId }),
+          renderLevel: node => agentStatus(h, spanLevel(node.span.Level)), formatStart: operationalDate, describeParent,
+          empty: isLoading || result.error ? '暂无已加载节点。' : '这条链路暂无 Span。',
+        })));
   }
 
   return function CloudTraceDetail(props) {

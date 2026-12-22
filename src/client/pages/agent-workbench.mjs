@@ -544,7 +544,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
           observe: () => h(ObservabilityPage, { focus: localRun, embedded: true }),
           evaluation: () => localId ? h(EvaluationPage, { key: localId, agentId: localId }) : h(EmptyState, { title: '无法确定本地评测的 Agent' }),
         };
-        body = h('div', { className: 'ak-workbench-local-run' },
+        body = h('div', { className: 'ak-workbench-run' },
           h(StudioSubnav, { items: localRunTabs, value: localRunTab, onChange: setLocalRunTab, ariaLabel: '本地运行功能' }),
           panels[localRunTab]());
       }
@@ -556,13 +556,11 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
         ...(canReadPodLogs ? [{ id: 'logs', label: 'Pod 日志' }] : [])];
       const activeRunTab = items.some(item => item.id === runTab) ? runTab : items[0].id;
       const showDirectory = hasSessionList && onOpenObservedSession;
-      const directoryActive = activeRunTab === 'sessions' && showDirectory && turnsAgent !== cloudId;
-      const navigation = items.length > 1 && h(StudioSubnav, { items, value: activeRunTab, onChange: setRunTab, ariaLabel: '云端运行记录来源' });
-      body = !cloudId ? cloudEmpty : h('div', { className: 'ak-workbench-subview ak-workbench-cloud-run' },
-        !directoryActive && navigation,
+      body = !cloudId ? cloudEmpty : h('div', { className: 'ak-workbench-run' },
+        items.length > 1 && h(StudioSubnav, { items, value: activeRunTab, onChange: setRunTab, ariaLabel: '云端运行记录来源' }),
         activeRunTab === 'traces' ? h(CloudTraceList, { key: cloudId, agentId: cloudId, agentName: cloud.metadata?.name || cloud.name, onOpenTrace, visible })
           : activeRunTab === 'sessions' ? showDirectory ? h('div', null,
-            h('div', { hidden: turnsAgent === cloudId }, h(Sessions, { key: cloudId, agentId: cloudId, navigation: directoryActive && navigation,
+            h('div', { hidden: turnsAgent === cloudId }, h(Sessions, { key: cloudId, agentId: cloudId,
               onOpen: session => onOpenObservedSession({ agentId: cloudId, agentName: cloud.metadata?.name || cloud.name, session }),
               onTurns: hasTurns ? () => setTurnsAgent(cloudId) : null })),
             turnsAgent === cloudId && h('div', null,
