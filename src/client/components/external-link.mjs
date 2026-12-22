@@ -1,4 +1,4 @@
-export const KSYUN_API_KEY_URL = 'https://ksp.console.ksyun.com/#/apiKey';
+export const KSYUN_API_KEY_URL = 'https://starflow.console.ksyun.com/#/apiKey';
 
 export function externalLink(h, href, label) {
   return h('a', { className: 'studio-external-link', href, target: '_blank', rel: 'noopener noreferrer' },

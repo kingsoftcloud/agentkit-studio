@@ -270,8 +270,12 @@ async function createConversation() {
   if (!workbenchForm) await next.click();
   const model = page.getByLabel('默认模型', { exact: true });
   if (await model.isVisible()) {
-    if (workbenchForm) await page.getByRole('combobox', { name: '模型来源', exact: true })
-      .selectOption({ label: '本地模型配置' }, { timeout: 30000 });
+    if (workbenchForm) {
+      const source = page.getByRole('combobox', { name: '模型来源', exact: true });
+      await source.locator('option').filter({ hasText: /^(Qualification fixture|本地模型配置)$/ }).first().waitFor({ state: 'attached' });
+      const named = await source.locator('option').filter({ hasText: /^Qualification fixture$/ }).count();
+      await source.selectOption({ label: named ? 'Qualification fixture' : '本地模型配置' }, { timeout: 30000 });
+    }
     await model.selectOption('default', { timeout: 30000 });
     const choices = page.locator('.af-binding-picker').filter({ hasText: alternateLabel });
     await choices.locator('summary').click();

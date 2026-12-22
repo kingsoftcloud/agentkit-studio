@@ -107,7 +107,7 @@ test('editing and saving an Agent can remove an MCP absent from its catalog', as
     spec: { runtime: { type: 'dsh-native' }, bindings: { modelProfileId: 'model', mcpServers: [binding, { resourceId: deleted }] } } };
   const saved = [];
   const form = formHarness({ initialAgent, onCreated() {} }, {
-    resources: async kind => ({ items: kind === 'model' ? [{ resourceId: 'model' }] : kind === 'mcp' ? [{ resourceId: active }] : [] }),
+    resources: async query => ({ items: (query.kind ?? query) === 'model' ? [{ resourceId: 'model' }] : query.kind === 'mcp' ? [{ resourceId: active }] : [] }),
     updateAgent: async (id, spec, revision) => { saved.push({ id, spec, revision }); return { metadata: { id, revision: revision + 1 } }; },
   });
   const step = label => form.render().find(node => node.props.className === 'af-step' && node.children.includes(label));
@@ -132,7 +132,7 @@ test('the final local edit step can request delivery of the exact saved revision
   let response = { metadata: { id: initialAgent.metadata.id } };
   const form = formHarness({ initialAgent, onCreated: () => assert.fail('Expected delivery callback'), onReload() {},
     onSavedForDelivery: agent => delivered.push(agent) }, {
-    resources: async kind => ({ items: kind === 'model' ? [{ resourceId: 'model' }] : [] }),
+    resources: async query => ({ items: (query.kind ?? query) === 'model' ? [{ resourceId: 'model' }] : [] }),
     updateAgent: async (id, spec, revision) => { updated.push({ id, revision }); return response; },
   });
   const button = label => form.render().find(node => node.type === 'button' && node.children.includes(label));
@@ -168,7 +168,7 @@ test('both Agent editors confirm discard, preserve refused edits and skip untouc
     let exits = 0, allow = false;
     const prompts = [];
     const form = formHarness({ layout, onBack: () => exits++ }, {
-      resources: async kind => ({ items: kind === 'model' ? [{ resourceId: 'default' }] : [] }),
+      resources: async query => ({ items: (query.kind ?? query) === 'model' ? [{ resourceId: 'default' }] : [] }),
     }, { confirm: async request => { prompts.push(request); return allow; } });
     const back = () => form.render().find(node => node.props['aria-label'] === '返回 Agents').props.onClick();
     const cancel = () => form.render().find(node => node.children.includes('取消')).props.onClick();
@@ -199,7 +199,7 @@ test('agent editor protects a changed binding when reloading a conflicting revis
     spec: { runtime: { type: 'dsh-native' }, bindings: { modelProfileId: 'one' } } };
   let allow = false, reloads = 0, saves = 0;
   const form = formHarness({ layout: 'workbench', initialAgent, onReload() { reloads++; } }, {
-    resources: async kind => ({ items: kind === 'model' ? ['one', 'two', 'three'].map(id => ({
+    resources: async query => ({ items: (query.kind ?? query) === 'model' ? ['one', 'two', 'three'].map(id => ({
       resourceId: id, name: '同名模型', contract: { connectionName: id === 'one' ? '连接 A' : '连接 B' },
     })) : [] }),
     updateAgent: async (_id, spec) => {
@@ -213,7 +213,10 @@ test('agent editor protects a changed binding when reloading a conflicting revis
   form.render();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(walk(picker()).filter(item => item.type === 'option' && item.props.value).map(item => item.children[0]),
-    ['同名模型 · 连接 A', '同名模型 · 连接 B · two', '同名模型 · 连接 B · three']);
+    ['同名模型 · 连接 A']);
+  form.render().find(node => node.props['aria-label'] === '模型来源').props.onChange({ target: { value: '连接 B' } });
+  assert.deepEqual(walk(picker()).filter(item => item.type === 'option' && item.props.value).map(item => item.children[0]),
+    ['同名模型 · 连接 B · two', '同名模型 · 连接 B · three']);
   picker().props.onChange({ target: { value: 'two' } });
   await button('确定').props.onClick();
   assert.equal(saves, 1);

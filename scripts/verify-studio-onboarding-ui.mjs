@@ -101,7 +101,7 @@ export async function verifyStudioOnboarding(page, screenshotPath) {
     const switchProvider=model.getByRole('button',{name:'使用其他提供商',exact:true});
     const keyLink=model.getByRole('link',{name:'获取 Key',exact:true});
     await expect(switchProvider).toHaveCSS('appearance','none');
-    await expect(keyLink).toHaveAttribute('href','https://ksp.console.ksyun.com/#/apiKey');
+    await expect(keyLink).toHaveAttribute('href','https://starflow.console.ksyun.com/#/apiKey');
     await expect(keyLink).toHaveAttribute('target','_blank');
     const keyInput=model.getByLabel('API Key',{exact:true});
     await expect(switchProvider).toBeEnabled({timeout:30000});

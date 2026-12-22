@@ -24,8 +24,9 @@ const FLUSH_HELP = '压缩前刷新在上下文压缩前提取记忆候选；轮
 const EXTRACTION_HELP = '按累计的新对话提炼长期事实与偏好，会产生额外模型用量，每个任务最多调用 5 次。需选择候选写入、轮次后刷新和评估或实际写入；运行与子任务面板可查看状态和额外用量。';
 const ROLLOUT_DESC = { shadow: '仅评估候选策略，不写入记忆库。', enabled: '实际写入本地记忆库，请确认后再开启。', off: '不写入记忆库，已写入事实仍可召回。' };
 
-async function harnessModels(hostRemote, signal) {
-  const query = { kind: 'model', runtimeType: 'harness', limit: 200 };
+async function authoringResources(hostRemote, kind, runtime, signal) {
+  const query = { kind, limit: 200, ...(kind === 'mcp' ? { catalog: 'custom-mcp' }
+    : runtime === 'harness' ? { runtimeType: runtime } : {}) };
   const first = await hostRemote.resources(query);
   const items = [...first.items];
   let cursor = first.nextCursor;
@@ -34,7 +35,7 @@ async function harnessModels(hostRemote, signal) {
     items.push(...page.items);
     cursor = page.nextCursor;
   }
-  return { items, defaultModel: first.defaultModel };
+  return { ...first, items };
 }
 
 // Labels are presentation only. Never identify or bind a model by its name.
@@ -98,6 +99,7 @@ export function createAgentForm({
     const [selectedModel, setSelectedModel] = useState(originalBindings.modelProfileId || '');
     const [selectedModels, setSelectedModels] = useState(originalBindings.modelProfileIds || (originalBindings.modelProfileId ? [originalBindings.modelProfileId] : []));
     const [selectedTools, setSelectedTools] = useState(idsOf(originalBindings.tools));
+    const [mcpKeys, setMcpKeys] = useState({});
     const [selectedMcp, setSelectedMcp] = useState(idsOf(originalBindings.mcpServers));
     const [selectedSkills, setSelectedSkills] = useState(idsOf(originalBindings.skills));
     const [platformBindings, setPlatformBindings] = useState(originalBindings.plugins || []);
@@ -238,7 +240,7 @@ export function createAgentForm({
         ? useKsxcEnvironment ? ksxcModelRequest && hostRemote.ksxcEnvironmentModels(ksxcModelRequest, request.signal)
           : hostRemote.ksxcModels(request.signal)
         : kind === 'model' && form.runtime === 'codex' ? hostRemote.codexModels()
-        : kind === 'model' && form.runtime === 'harness' ? harnessModels(hostRemote, request.signal)
+        : kind === 'model' || kind === 'mcp' ? authoringResources(hostRemote, kind, form.runtime, request.signal)
         : hostRemote.resources(kind === 'tool' ? { kind, runtimeType: form.runtime }
           : kind === 'skill' ? { kind, source: 'local' } : kind)))
         .then(results => {
@@ -248,6 +250,7 @@ export function createAgentForm({
             next[kind] = results[index]?.status === 'fulfilled' && Array.isArray(results[index].value?.items)
               ? results[index].value.items : [];
           });
+          next.mcpWarning = results[2].status === 'rejected' ? 'MCP 目录读取失败，请刷新后重试' : results[2].value?.warnings?.[0]?.message;
           next.model = distinguishModels(next.model);
           setCatalog(next);
           if (!editing && form.runtime === 'harness' && !Object.hasOwn(originalBindings, 'tools'))
@@ -304,6 +307,8 @@ export function createAgentForm({
     const canSaveWorkbench = canNext && (cloudEditing || ((editing || Boolean(form.prompt.trim())) && catalogStatus === 'ready' && Boolean(selectedModel)));
     const showAdvanced = step => { setStep(step); if (workbenchForm) setAdvancedOpen(true); };
 
+    const protectedMcps = catalog.mcp.filter(item => selectedMcp.includes(item.resourceId) &&
+      item.catalog === 'custom-mcp' && item.credentialRef);
     const create = async (saveForDelivery = false) => {
       if (idError) { setStep(0); return; }
       if (!creatableRuntime(form.runtime)) { setError(`请先${runtimeSetupHint(form.runtime)}。`); setStep(0); return; }
@@ -327,6 +332,14 @@ export function createAgentForm({
       setSaving(true); setError(''); setConflict(false);
       const slug = form.id.trim();
       try {
+        if (protectedMcps.some(item => !item.configured && !mcpKeys[item.credentialRef]?.trim())) {
+          showAdvanced(1);
+          throw new Error('请填写自定义 MCP 的访问凭证或取消绑定');
+        }
+        for (const item of protectedMcps) {
+          const value = mcpKeys[item.credentialRef]?.trim();
+          if (value) await hostRemote.putCredential(item.credentialRef, value);
+        }
         const prompt = cloudEditing ? form.prompt : form.prompt.trim() || form.description.trim() || templates.find(item => item[0] === form.template)?.[3] || templates[0][3];
         // The managed Harness executes through the local host process. Its
         // runtime admission contract requires this capability explicitly;
@@ -355,6 +368,9 @@ export function createAgentForm({
             ...(boundPolicy ? { policyTemplate: policy, nativeAgentPolicy: boundPolicy } : {}),
             tools: selectedTools.map(resourceId => (originalBindings.tools || []).find(item => item.resourceId === resourceId) || { resourceId }),
             mcpServers: selectedMcp.map(resourceId => {
+              const custom = catalog.mcp.find(item => item.resourceId === resourceId && item.catalog === 'custom-mcp');
+              if (custom) return { resourceId, catalog: custom.catalog,
+                ...(custom.credentialRef ? { credentialRef: custom.credentialRef } : {}) };
               const existing = (originalBindings.mcpServers || []).find(item => bindingId(item) === resourceId);
               return typeof existing === 'object' ? { ...existing, resourceId } : { resourceId };
             }),
@@ -512,7 +528,8 @@ export function createAgentForm({
       !workbenchForm && !cloudEditing ? Field({ label: '任务说明（可选）' }, TextArea({ value: taskPrompt, onChange: event => setTaskPrompt(event.target.value), rows: 3 })) : null);
 
     const modelSource = resource => resource.contract?.provider === 'ksyun' ? STARFLOW_SOURCE
-      : resource.source || (form.runtime === 'ksxc' ? 'KSXC 企业模型' : '已配置模型');
+      : resource.contract?.connectionName && resource.contract.connectionName !== STARFLOW_SOURCE
+        ? resource.contract.connectionName : resource.source || (form.runtime === 'ksxc' ? 'KSXC 企业模型' : '已配置模型');
     const chosenModel = catalog.model.find(item => item.resourceId === selectedModel);
     const needsCredential = chosenModel?.status === 'credential-missing';
     const selectedSource = chosenModel ? modelSource(chosenModel) : '';
@@ -589,6 +606,11 @@ export function createAgentForm({
           Collapsible({ summary: '高级：调整工具范围', style: { marginBottom: 0 } }, capabilitySummary(), capabilityPicker('tool', '', selectedTools, changeTools)))
         : !cloudEditing ? FormSection({ title: '工具', meta: `${selectedTools.length} 已选择` }, capabilityPicker('tool', '工具', selectedTools, changeTools)) : null,
       !cloudEditing ? capabilityPicker('mcp', 'MCP 服务', selectedMcp, setSelectedMcp) : null,
+      !cloudEditing && catalog.mcpWarning ? Note({}, catalog.mcpWarning) : null,
+      !cloudEditing ? protectedMcps.map(item => Field({ key: item.credentialRef, label: item.name + ' · MCP 访问凭证' },
+        Input({ type: 'password', autoComplete: 'off', value: mcpKeys[item.credentialRef] || '',
+          placeholder: item.configured ? '已配置，留空保留' : '填写此 MCP 的 API Key',
+          onChange: event => { const value = event.target.value; setMcpKeys(keys => ({ ...keys, [item.credentialRef]: value })); } }))) : null,
       !cloudEditing ? capabilityPicker('skill', workbenchForm ? '本地技能' : '技能', selectedSkills, setSelectedSkills) : null,
       missingRequirements.length ? Note({ role: 'status', tone: 'warn' }, '此模板需要：' + missingRequirements.map(item => item.label).join('、')) : null,
       h(PlatformResourcePicker, { compact: workbenchForm, value: platformBindings, onChange: setPlatformBindings,

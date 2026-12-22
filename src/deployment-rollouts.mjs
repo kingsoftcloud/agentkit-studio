@@ -217,6 +217,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
           }
           const { data } = await cloud.update({
             ...change,
+            Description: rollout.plan.agentDescription,
             DeploymentType: 'ManagedRuntime',
             ManagedRuntimeConfig: { Manifest: rollout.plan.managedManifest, RuntimeName: rollout.plan.runtime, RuntimeVersion: rollout.plan.runtimeVersion },
             ...(Object.keys(environment).length ? { EnvironmentVariablePatch: environment } : {}),
@@ -257,6 +258,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
         await store.update(id, { rollout });
         const image = rollout.plan.image;
         await client.forAgent(record.cloudAgentId, { values }).update({
+          Description: rollout.plan.agentDescription,
           ContainerConfig: { ImageType: 'Personal', NameSpace: image.namespace, ImageRepo: image.repository, ImageVersion: image.version,
             ImageAddr: image.image, Visibility: 'public', RequireCredential: false, Port: image.port },
           EnvironmentVariablePatch: { Upsert: environment, Delete: deleted },
