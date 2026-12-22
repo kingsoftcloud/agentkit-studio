@@ -1,17 +1,17 @@
 ---
 title: "控制协议"
-description: "184 个 operation id 的完整清单，按 26 个域分组，每条给出 Host 侧处理器位置。"
+description: "185 个 operation id 的完整清单，按 26 个域分组，每条给出 Host 侧处理器位置。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 传输约定
 
-控制通道固定为 `/agentkit`，共 184 个 operation id，分布在 26 个域。
+控制通道固定为 `/agentkit`，共 185 个 operation id，分布在 26 个域。
 
 | 约定 | 值 | 源码 |
 | --- | --- | --- |
-| 控制通道 | `/agentkit` | `src/contracts/operations.mjs:193` |
+| 控制通道 | `/agentkit` | `src/contracts/operations.mjs:194` |
 | 请求信封 | `{ operationId, payload }`，payload 必须是可序列化 JSON | `src/contracts/wire.mjs` |
 | 响应信封 | `{ ok: true, value }` 或 `{ ok: false, error }` | `src/contracts/wire.mjs` |
 | 取消 | 第四个参数 `AbortSignal`；取消后只回一个终态信封，不重试未知副作用 | `src/contracts/definitions.mjs:8` |
@@ -35,7 +35,7 @@ description: "184 个 operation id 的完整清单，按 26 个域分组，每�
 | `models` | 10 | 模型目录、凭证同步与 Codex 模型目录。 |
 | `resources` | 2 | 资源目录的列出与删除。 |
 | `mcp` | 4 | MCP Server 的创建、更新、探测与删除。 |
-| `credentials` | 1 | 凭证写入。 |
+| `credentials` | 2 | 凭证写入。 |
 | `settings` | 2 | 全局设置的读取与更新。 |
 | `skills` | 5 | Skill 的发现、预览、提交与安装预览。 |
 | `plugins` | 4 | DSH 与 Codex 插件的安装、启用、禁用与移除。 |
@@ -65,7 +65,7 @@ description: "184 个 operation id 的完整清单，按 26 个域分组，每�
 | `templates` | `templates/summon-plan` | 生成召唤计划 | `src/host/routes/templates.mjs:13` |
 | `templates` | `templates/summon` | 召唤 | `src/host/routes/templates.mjs:14` |
 | `platform` | `platform/resources` | 列出资源 | `src/host/routes/templates.mjs:24` |
-| `platform` | `platform/manage` | manage | `src/host/routes/http.mjs:109` |
+| `platform` | `platform/manage` | manage | `src/host/routes/http.mjs:133` |
 | `template-resources` | `template-resources/list` | 列出 | `src/host/routes/templates.mjs:10`（前缀分发） |
 | `template-resources` | `template-resources/prepare` | 准备 | `src/host/routes/templates.mjs:10`（前缀分发） |
 | `template-resources` | `template-resources/install` | 安装 | `src/host/routes/templates.mjs:10`（前缀分发） |
@@ -154,6 +154,7 @@ description: "184 个 operation id 的完整清单，按 26 个域分组，每�
 | `mcp` | `mcp/probe` | 探测 | `src/host/routes/resources.mjs:32` |
 | `mcp` | `mcp/delete` | 删除 | `src/host/routes/resources.mjs:40` |
 | `credentials` | `credentials/put` | 写入 | `src/host/routes/credentials.mjs:2` |
+| `credentials` | `credentials/delete` | 删除 | `src/contracts/operations.mjs`（仅契约，无 Host 处理器） |
 | `settings` | `settings/get` | 读取 | `src/host/routes/models.mjs:12` |
 | `settings` | `settings/update` | 更新 | `src/host/routes/models.mjs:14` |
 | `skills` | `skills/discover` | 发现 | `src/host/routes/skills.mjs:4` |
@@ -245,7 +246,7 @@ description: "184 个 operation id 的完整清单，按 26 个域分组，每�
 
 有 21 个 id 仍然保留在契约里，但 Host 分发会直接抛 `STUDIO_LEGACY_HARNESS_RETIRED`（`src/host/routes/sessions.mjs:8`）。这是**故意的**：老客户端拿到可识别的错误码，而不是 404。
 
-其余 4 个 id（`mobile-remote/status` · `mobile-remote/set-enabled` · `mobile-remote/pair` · `mobile-remote/manage`）没有独立 Host 处理器，由所在域的统一入口处理。
+其余 5 个 id（`credentials/delete` · `mobile-remote/status` · `mobile-remote/set-enabled` · `mobile-remote/pair` · `mobile-remote/manage`）没有独立 Host 处理器，由所在域的统一入口处理。
 
 <Callout type="warn" title="不要依赖退役 id">
 `sessions/native-*` 属于已移除的进程内 Harness。新集成请改用对应运行时的原生会话接口，见[会话事件](./session-events.mdx)。
@@ -255,7 +256,7 @@ description: "184 个 operation id 的完整清单，按 26 个域分组，每�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| operation id 数 | `184` | 新增或删除都是破坏性变更 |
+| operation id 数 | `185` | 新增或删除都是破坏性变更 |
 | 域数 | `26` | 新增域需要同步本页与路由 |
 | 通道 | `/agentkit` | 客户端硬编码，不可配置 |
 

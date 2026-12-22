@@ -1,13 +1,13 @@
 ---
 title: "错误码"
-description: "239 个错误码。前 30 项列出处理建议，其余按 44 个命名空间给含义与排查入口。"
+description: "240 个错误码。前 30 项列出处理建议，其余按 44 个命名空间给含义与排查入口。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 错误码口径
 
-共 239 个错误码：234 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
+共 240 个错误码：235 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
 
 错误码是**稳定契约**：它出现在客户端分支、日志与排障文档里，改名就是破坏性变更。
 
@@ -61,7 +61,7 @@ description: "239 个错误码。前 30 项列出处理建议，其余按 44 个
 
 ## 命名空间索引
 
-其余 213 个码按命名空间分组，每组的含义与首个排查入口如下。
+其余 214 个码按命名空间分组，每组的含义与首个排查入口如下。
 
 | 命名空间 | 条数 | 含义 | 排查入口 |
 | --- | --- | --- | --- |
@@ -85,15 +85,15 @@ description: "239 个错误码。前 30 项列出处理建议，其余按 44 个
 | `DSH` | 4 | DSH 基座与插件索引。 | `src/agent-preset-admission.mjs:450` |
 | `RESOURCE` | 4 | 资源目录与适配器。 | `src/host/services/optional-resource.mjs:10` |
 | `RESPONSES` | 4 | Responses 协议投影。 | `src/frozen-build-runtime.mjs:104` |
-| `STAR` | 4 | 本机 StarOrigin Harness 的安装、版本与工作区绑定。 | `src/host/routes/http.mjs:114` |
+| `STAR` | 4 | 本机 StarOrigin Harness 的安装、版本与工作区绑定。 | `src/host/routes/http.mjs:138` |
 | `TEAM` | 4 | 专家团角色与模板。 | `src/providers/codex-resource-context.mjs:19` |
 | `AGENTKIT` | 3 | 未归入命名空间的独立错误码。 | `src/contracts/definitions.mjs:17` |
 | `BUILTIN` | 3 | 内置 Skill 清单。 | `src/builtin-skills.mjs:44` |
+| `CREDENTIAL` | 3 | 凭证引用与取值。 | `src/host/routes/credentials.mjs:31` |
 | `EVALUATION` | 3 | 评测目标与执行。 | `src/host/routes/evaluations.mjs:10` |
 | `MEMORY` | 3 | 记忆库写入结果。 | `src/memory-identity.mjs:53` |
 | `UPSTREAM` | 3 | 上游流式传输。 | `src/model-proxy-handler.mjs:237` |
 | `BUILD` | 2 | 构建与冻结运行时。 | `src/agent-preset-admission.mjs:432` |
-| `CREDENTIAL` | 2 | 凭证引用与取值。 | `src/host/routes/credentials.mjs:6` |
 | `HISTORY` | 2 | 原生会话的请求历史。 | `src/native-request-history.mjs:18` |
 | `REQUEST` | 2 | 请求体与取消。 | `src/model-proxy-handler.mjs:77` |
 | `RUN` | 2 | 运行标识。 | `src/providers/dsh-runtime.mjs:44` |
@@ -101,7 +101,7 @@ description: "239 个错误码。前 30 项列出处理建议，其余按 44 个
 | `A2A` | 1 | Agent-to-Agent 控制面。 | `src/providers/native-a2a-tool-activity.mjs:175` |
 | `BOUND` | 1 | 资源绑定解析。 | `src/providers/codex-resource-context.mjs:154` |
 | `GATEWAY` | 1 | 未归入命名空间的独立错误码。 | `src/host/routes/dispatcher.mjs:28` |
-| `LOCAL` | 1 | 本地 Harness 生命周期。 | `src/host/routes/http.mjs:67` |
+| `LOCAL` | 1 | 本地 Harness 生命周期。 | `src/host/routes/http.mjs:91` |
 | `OBSERVABILITY` | 1 | 可观测性导出。 | `src/host/routes/traces.mjs:31` |
 | `SCHEDULE` | 1 | 计划任务。 | `src/host/services/automation.mjs:30` |
 | `SCHEDULER` | 1 | Host 调度器。 | `src/host/routes/schedules.mjs:11` |
@@ -162,6 +162,8 @@ description: "239 个错误码。前 30 项列出处理建议，其余按 44 个
 
 **BUILTIN** (3) — `BUILTIN_META_TOOL_FORBIDDEN` · `BUILTIN_SKILL_MANIFEST_EMPTY` · `BUILTIN_SKILL_MANIFEST_MISSING`
 
+**CREDENTIAL** (3) — `CREDENTIAL_DELETE_UNAVAILABLE` · `CREDENTIAL_NAME_INVALID` · `CREDENTIAL_VALUE_MISSING`
+
 **EVALUATION** (3) — `EVALUATION_CASE_TRACE_UNAVAILABLE` · `EVALUATION_TARGET_NOT_FOUND` · `EVALUATION_UNAVAILABLE`
 
 **MEMORY** (3) — `MEMORY_BINDING_INVALID` · `MEMORY_PARTITION_VERSION_UNSUPPORTED` · `MEMORY_SUBJECT_REQUIRED`
@@ -169,8 +171,6 @@ description: "239 个错误码。前 30 项列出处理建议，其余按 44 个
 **UPSTREAM** (3) — `UPSTREAM_EVENT_TOO_LARGE` · `UPSTREAM_STREAM_ERROR` · `UPSTREAM_STREAM_TRUNCATED`
 
 **BUILD** (2) — `BUILD_NOT_READY` · `BUILD_RUNTIME_UNSUPPORTED`
-
-**CREDENTIAL** (2) — `CREDENTIAL_NAME_INVALID` · `CREDENTIAL_VALUE_MISSING`
 
 **HISTORY** (2) — `HISTORY_REQUEST_NOT_FOUND` · `HISTORY_TURN_INCOMPLETE`
 
@@ -206,7 +206,7 @@ description: "239 个错误码。前 30 项列出处理建议，其余按 44 个
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 错误码总数 | `239` | 新增只增不改；改名要留别名 |
+| 错误码总数 | `240` | 新增只增不改；改名要留别名 |
 | wire 码 | `5` | `src/contracts/definitions.mjs` |
 | 命名空间 | `44` | 首段下划线前缀 |
 | 非错误码排除 | `ENOTFOUND · UNKNOWN · CLOUD` | Node errno / A2A 信封 / 工具标签，不是 Studio 错误码 |
