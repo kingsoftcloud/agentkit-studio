@@ -25,6 +25,8 @@
  * | team                | may an expert-team role run on it?                       | dsh-native, harness              |
  * | process             | does it run in its own process behind the stream seam?   | codex, native-engine, ksxc       |
  * | nativeTurn          | does it use the native DSH turn port?                    | harness, native-engine           |
+ * | oauthPause          | pause the native turn for OAuth?                         | harness, ksxc |
+ * | oauthReplay         | reuse the interrupted tool receipt on OAuth resume?      | dsh-native, harness, ksxc |
  * | invocationContext   | does it need a bound tool-invocation context?            | dsh-native, codex, native-engine, ksxc |
  *
  * Relations between the sets are asserted by `tests/runtime-registry.test.mjs`.
@@ -59,6 +61,12 @@ export const STUDIO_PROCESS_RUNTIME_TYPES = Object.freeze(['codex', 'native-engi
 /** Runtimes that use the native DSH turn port instead of Studio's own loop. */
 export const STUDIO_NATIVE_TURN_RUNTIME_TYPES = Object.freeze(['harness', 'native-engine']);
 
+/** Which runtimes pause the native turn for OAuth? */
+export const STUDIO_OAUTH_PAUSE_RUNTIME_TYPES = Object.freeze(['harness', 'ksxc']);
+
+/** Which runtimes reuse the interrupted tool receipt on OAuth resume? */
+export const STUDIO_OAUTH_REPLAY_RUNTIME_TYPES = Object.freeze(['dsh-native', 'harness', 'ksxc']);
+
 /** Runtimes that need a bound tool-invocation context to attribute tool calls. */
 export const STUDIO_INVOCATION_CONTEXT_RUNTIME_TYPES = Object.freeze(['dsh-native', 'codex', 'native-engine', 'ksxc']);
 
@@ -77,6 +85,8 @@ export const STUDIO_RUNTIME_SETS = Object.freeze({
   team: STUDIO_TEAM_RUNTIME_TYPES,
   process: STUDIO_PROCESS_RUNTIME_TYPES,
   nativeTurn: STUDIO_NATIVE_TURN_RUNTIME_TYPES,
+  oauthPause: STUDIO_OAUTH_PAUSE_RUNTIME_TYPES,
+  oauthReplay: STUDIO_OAUTH_REPLAY_RUNTIME_TYPES,
   invocationContext: STUDIO_INVOCATION_CONTEXT_RUNTIME_TYPES,
 });
 
@@ -121,4 +131,12 @@ export function isNativeTurnRuntimeType(value) {
 /** True for a runtime type that needs a bound tool-invocation context. */
 export function isInvocationContextRuntimeType(value) {
   return STUDIO_INVOCATION_CONTEXT_RUNTIME_TYPES.includes(value);
+}
+
+export function isOAuthPauseRuntimeType(value) {
+  return STUDIO_OAUTH_PAUSE_RUNTIME_TYPES.includes(value);
+}
+
+export function isOAuthReplayRuntimeType(value) {
+  return STUDIO_OAUTH_REPLAY_RUNTIME_TYPES.includes(value);
 }

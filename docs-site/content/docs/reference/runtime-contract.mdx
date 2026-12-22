@@ -44,9 +44,9 @@ description: "`agentkit.studio.runtime/v1` 的 4 种运行时、能力矩阵、�
 
 | 错误码 | 触发条件 | 源码 |
 | --- | --- | --- |
-| `RUNTIME_UNSUPPORTED` | `runtime.type` 不在公开或实验列表中 | `src/runtime-contract.mjs:74` |
-| `RUN_IDENTITY_INVALID` | `agentId` / `sessionId` / `runId` / `buildId` 缺失，或 `revision` 不是正整数 | `src/runtime-contract.mjs:81` |
-| `RUN_IDENTITY_MISMATCH` | 运行身份与绑定的路由不一致 | `src/runtime-contract.mjs:95` |
+| `RUNTIME_UNSUPPORTED` | `runtime.type` 不在公开或实验列表中 | `src/runtime-contract.mjs:78` |
+| `RUN_IDENTITY_INVALID` | `agentId` / `sessionId` / `runId` / `buildId` 缺失，或 `revision` 不是正整数 | `src/runtime-contract.mjs:85` |
+| `RUN_IDENTITY_MISMATCH` | 运行身份与绑定的路由不一致 | `src/runtime-contract.mjs:99` |
 
 `studioRunIdentity()` 会先补齐字段再校验，因此空白字符串与缺字段等价；`revision` 会被强制转成数字。
 

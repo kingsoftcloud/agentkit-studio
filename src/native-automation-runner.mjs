@@ -1,3 +1,4 @@
+import { isOAuthPauseRuntimeType } from './runtime-types.mjs';
 import { currentOAuth, MCP_AUTHORIZATION_SUSPENDED } from './oauth-harness/managed.mjs';
 /** Run automated work through the same public DSH Session/Agent API as native chats. */
 import { UNATTENDED_EXECUTION_POLICY, readExecutionMode } from './execution-policy.mjs';
@@ -39,7 +40,7 @@ export function createNativeAutomationRunner({ getService, admit, observe, selec
     const expiry = AbortSignal.timeout(timeoutSeconds ? Math.max(1000, Number(timeoutSeconds) * 1000) : timeoutMs);
     const executionSignal = callerSignal ? AbortSignal.any([callerSignal, expiry]) : expiry;
     const oauth = currentOAuth();
-    const pause = ['harness', 'ksxc'].includes(oauth?.service.runtime.identity.runtimeName) ? new AbortController() : null;
+    const pause = isOAuthPauseRuntimeType(oauth?.service.runtime.identity.runtimeName) ? new AbortController() : null;
     const signal = pause ? AbortSignal.any([executionSignal, pause.signal]) : executionSignal;
     signal.throwIfAborted();
     const existing = reuseSession && await controller.projections({ sessionId }, signal);

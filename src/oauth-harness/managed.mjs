@@ -1,3 +1,4 @@
+import { isOAuthReplayRuntimeType } from '../runtime-types.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
@@ -152,7 +153,7 @@ export class ManagedOAuth {
     context.continuation={native:context.native,result,callId:context.call.callId};
     // Retain the interrupted operation's receipt across directory discovery.
     // Consume it only when the continuation retries that exact operation.
-    if (['dsh-native', 'harness', 'ksxc'].includes(this.runtime.identity.runtimeName))
+    if (isOAuthReplayRuntimeType(this.runtime.identity.runtimeName))
       context.recoveredCall = {binding:context.binding,args:context.call.args,result};
     context.phase='continuing'; this.save(context);
   }
