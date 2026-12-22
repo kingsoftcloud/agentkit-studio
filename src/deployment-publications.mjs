@@ -4,7 +4,7 @@ import { submitAgentBuild } from './build-operation.mjs';
 import { rolloutIdForRequest } from './deployment-rollouts.mjs';
 import { importedDeclaration, inspectImportedTarget } from './deployment-adoption.mjs';
 import { deploymentIdForRequest } from './deployment-store.mjs';
-import { currentDeployment, deploymentVersionId, observedManagedDeployment, observedReceiptVersion, pendingRollout } from './deployment-versions.mjs';
+import { currentDeployment, deploymentVersionId, observedManagedDeployment, observedReceiptVersion, pendingRollout, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
 import { admitDeploymentStorage } from './deployment-storage.mjs';
 import { portableError, sha256 } from './portable-resources.mjs';
 
@@ -47,7 +47,16 @@ export function createDeploymentPublications({ localStore, store, operations, bu
         throw portableError('PUBLICATION_TARGET_NOT_READY', '所选云端实例尚不可更新，请先核对当前部署');
       }
       await client.checkDeploymentPermission('update', record.cloudAgentId, { signal });
-      const remote = await detail(record, { allowHistory: true, includeApiKey: false });
+      let remote;
+      try {
+        remote = await detail(record, { allowHistory: true, includeApiKey: false });
+      } catch (error) {
+        if (cloudAgentGone(error)) {
+          await store.update(record.id, { state: 'DELETED', failure: null, lastCheckedAt: new Date().toISOString() });
+          throw portableError('DEPLOYMENT_CLOUD_DELETED', CLOUD_AGENT_GONE_FAILURE.message);
+        }
+        throw error;
+      }
       if (remote.Basic.Status !== 'RUNNING' || (current.plan.deploymentType !== 'ManagedRuntime' && !(remote.Basic.ReadyReplicas > 0))) {
         throw portableError('PUBLICATION_TARGET_NOT_READY', '所选云端实例尚未就绪');
       }

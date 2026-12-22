@@ -328,6 +328,20 @@ test('leaving a mobile session link aborts its in-flight ownership check', async
   await assert.rejects(remote.cloudSessionSummary({ agentId, sessionId: 's1' }, caller.signal), { name: 'AbortError' });
 });
 
+test('mobile desktop launches stay on the paired device origin even when another target is returned', async () => {
+  const createMobileRemote = await loadMobileRemote();
+  const id = 'pc-' + 'a'.repeat(48);
+  const other = 'pc-' + 'b'.repeat(48);
+  const computer = { kind: 'studio', id, origin: 'https://' + id + '.studio.example.test:8443' };
+  const legacy = { kind: 'studio', id: 'office', origin: 'https://office.example.test' };
+  const remote = createMobileRemote({ origin: 'https://mobile.example.test:8443', doFetch: async url =>
+    url.pathname.endsWith('/targets') ? Response.json({ targets: [computer, legacy, { ...computer, id: other }] })
+      : Response.json({ url: legacy.origin + '/_studio/launch#' + 'c'.repeat(43) }) });
+  assert.deepEqual(await remote.targets(), [computer, legacy]);
+  await assert.rejects(remote.launchStudio(other), { status: 404 });
+  await assert.rejects(remote.launchStudio(id), { status: 502 });
+});
+
 test('mobile sandbox reads recover from temporary bootstrap faults without replaying writes or ignoring cancellation', async () => {
   const createMobileRemote = await loadMobileRemote();
   const agentId = 'ar-cloud';

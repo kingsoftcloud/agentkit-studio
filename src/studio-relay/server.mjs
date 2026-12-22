@@ -2,7 +2,9 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
 import { WebSocket, WebSocketServer } from 'ws';
-import { bridgeSocket, controlPath, credential, dataPrefix, healthPath, hostHeader, hostIdPattern, maxFrameBytes, ticketPattern } from './transport.mjs';
+import { desktopHostPattern } from './pairing-contract.mjs';
+import { bridgeSocket, controlPath, credential, dataPrefix, desktopHostId,
+  healthPath, hostHeader, hostIdPattern, maxFrameBytes, ticketPattern } from './transport.mjs';
 
 function rejectSocket(socket, status) {
   if (socket) socket.end('HTTP/1.1 ' + status + '\r\nContent-Length: 0\r\nConnection: close\r\n\r\n', () => socket.destroy());
@@ -29,28 +31,32 @@ function listen(server, host, port) {
 }
 
 export async function startStudioRelay({ token, hosts, gatewayToken, host = '0.0.0.0', controlPort = 8787, edgePort = 8788,
-  attachTimeoutMs = 7000, maxConnections = 128 } = {}) {
+  attachTimeoutMs = 7000, maxConnections = 128, allowDesktopPairing = false } = {}) {
   const scoped = hosts !== undefined;
+  if (typeof allowDesktopPairing !== 'boolean' || (allowDesktopPairing && !scoped)) {
+    throw new Error('Studio desktop pairing requires scoped routing');
+  }
   const routes = new Map();
+  const reserved = new Set([gatewayToken]);
   let gatewayCredential;
   if (scoped) {
     if (token !== undefined || !hosts || typeof hosts !== 'object' || Array.isArray(hosts)) {
       throw new Error('Studio Relay scoped routing requires a Host credential map');
     }
     gatewayCredential = Buffer.from('Bearer ' + credential(gatewayToken));
-    const credentials = new Set([gatewayToken]);
     for (const [hostId, hostToken] of Object.entries(hosts)) {
-      if (!hostIdPattern.test(hostId) || credentials.has(hostToken)) {
+      if (!hostIdPattern.test(hostId) || reserved.has(hostToken) || (allowDesktopPairing && desktopHostPattern.test(hostId))) {
         throw new Error('Studio Relay requires valid Host IDs and distinct credentials');
       }
       routes.set(hostId, createRoute(hostToken));
-      credentials.add(hostToken);
+      reserved.add(hostToken);
     }
-    if (!routes.size) throw new Error('Studio Relay requires at least one Host');
+    if (!routes.size && !allowDesktopPairing) throw new Error('Studio Relay requires at least one Host');
   } else {
     if (gatewayToken !== undefined) throw new Error('Studio Relay gateway credential requires scoped routing');
     routes.set('', createRoute(token));
   }
+  const staticCount = routes.size;
   const mux = new WebSocketServer({ noServer: true, maxPayload: maxFrameBytes, perMessageDeflate: false });
   const pending = new Map();
   const clients = new Map();
@@ -130,7 +136,19 @@ export async function startStudioRelay({ token, hosts, gatewayToken, host = '0.0
 
   controlServer.on('upgrade', (request, socket, head) => {
     socket.on('error', () => socket.destroy());
-    const route = routes.get(request.headers[hostHeader] ?? '');
+    const id = request.headers[hostHeader] ?? '';
+    let route = routes.get(id);
+    const dynamic = allowDesktopPairing && desktopHostPattern.test(id);
+    if (!route && dynamic && request.url === controlPath && request.headers.origin === undefined) {
+      const secret = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.authorization)?.[1];
+      if (secret && !reserved.has(secret) && desktopHostId(secret) === id) {
+        if (routes.size - staticCount >= maxConnections) {
+          rejectSocket(socket, '503 Service Unavailable');
+          return;
+        }
+        route = createRoute(secret);
+      }
+    }
     if (!matchesCredential(request.headers.authorization, route?.expected)) {
       rejectSocket(socket, '401 Unauthorized');
       return;
@@ -141,6 +159,7 @@ export async function startStudioRelay({ token, hosts, gatewayToken, host = '0.0
         return;
       }
       mux.handleUpgrade(request, socket, head, websocket => {
+        if (dynamic) routes.set(id, route);
         route.connector = websocket;
         route.alive = true;
         websocket.on('error', () => websocket.terminate());
@@ -148,6 +167,7 @@ export async function startStudioRelay({ token, hosts, gatewayToken, host = '0.0
         websocket.on('message', () => websocket.close(1008));
         websocket.once('close', () => {
           if (route.connector !== websocket) return;
+          if (dynamic) routes.delete(id);
           route.connector = null;
           for (const [ticket, entry] of pending) {
             if (entry.route === route) rejectSocket(removePending(ticket).socket, '503 Service Unavailable');

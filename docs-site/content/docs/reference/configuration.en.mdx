@@ -70,26 +70,28 @@ The DSH base pin. Raw commit SHAs and digests are internal, so this page shows p
 
 ## `cordis.patch.yml`
 
-16 named entries and 1 insert blocks. `disabled: true` turns an official module off; `false` keeps it.
+18 named entries and 1 insert blocks. `disabled: true` turns an official module off; `false` keeps it.
 
 | Entry | disabled | Package | config | Location |
 | --- | --- | --- | --- | --- |
 | `ui-settings-account` | `true` | — | — | `cordis.patch.yml:2` |
 | `ui-account-notifications` | `true` | — | — | `cordis.patch.yml:7` |
-| `ui-settings-models` | `false` | — | `credentialOnboarding=false` | `cordis.patch.yml:11` |
-| `llm-pi-ai` | — | `DeepSeek V4.1 Flash 1214` | `displayName=金山云模型服务` · `baseURL=https://kspmas.ksyun.com/v1` · `api=openai-completions` · `apiKeyEnv=AGENTKIT_KSYUN_MODEL_API_KEY` · `supportsDeveloperRole=false` · `contextWindow=1048576` · `maxTokens=393216` · `input=[text, image]` · `reasoningEfforts={ low: low, high: high, max: max }` · `defaultReasoningEffort=high` | `cordis.patch.yml:16` |
-| `ui-sidebar-documentpreview` | — | — | `newFilePreview=true` | `cordis.patch.yml:36` |
-| `session-log-deepseek` | — | — | `enabled=false` | `cordis.patch.yml:39` |
-| `ui-cua` | — | — | `enabled=true` | `cordis.patch.yml:43` |
-| `ui-settings-general` | — | `@deepseek-ai/dsh-client-ui-settings-general` | `welcomeNoticeVersion=2026-09-28.1` | `cordis.patch.yml:48` |
-| `ui-sidebar-browser` | `false` | — | — | `cordis.patch.yml:55` |
-| `ui-brand-official` | `true` | — | — | `cordis.patch.yml:60` |
-| `time-context` | `false` | — | — | `cordis.patch.yml:63` |
-| `schedule` | `false` | — | — | `cordis.patch.yml:66` |
-| `ui-schedule` | `false` | — | — | `cordis.patch.yml:69` |
-| `ui-agent-preset` | `false` | — | — | `cordis.patch.yml:77` |
-| `agent-preset-registry` | — | — | `default=standard` | `cordis.patch.yml:82` |
-| `ui-model-selection` | `false` | — | — | `cordis.patch.yml:87` |
+| `ui-settings-models` | `true` | — | — | `cordis.patch.yml:11` |
+| `llm-pi-ai` | — | `DeepSeek V4.1 Flash 1214` | `displayName=金山云模型服务` · `baseURL=https://kspmas.ksyun.com/v1` · `api=openai-completions` · `apiKeyEnv=AGENTKIT_KSYUN_MODEL_API_KEY` · `supportsDeveloperRole=false` · `contextWindow=1048576` · `maxTokens=393216` · `input=[text, image]` · `reasoningEfforts={ low: low, high: high, max: max }` · `defaultReasoningEffort=high` | `cordis.patch.yml:14` |
+| `ui-sidebar-documentpreview` | — | — | `newFilePreview=true` | `cordis.patch.yml:35` |
+| `session-log-deepseek` | — | — | `enabled=false` | `cordis.patch.yml:38` |
+| `ui-cua` | — | — | `enabled=true` | `cordis.patch.yml:42` |
+| `ui-settings-general` | — | `@deepseek-ai/dsh-client-ui-settings-general` | `welcomeNoticeVersion=2026-09-28.1` | `cordis.patch.yml:47` |
+| `ui-sidebar-browser` | `false` | — | — | `cordis.patch.yml:54` |
+| `ui-brand-official` | `true` | — | — | `cordis.patch.yml:59` |
+| `time-context` | `false` | — | — | `cordis.patch.yml:62` |
+| `schedule` | `false` | — | — | `cordis.patch.yml:65` |
+| `ui-schedule` | `false` | — | — | `cordis.patch.yml:68` |
+| `ui-agent-preset` | `false` | — | — | `cordis.patch.yml:76` |
+| `agent-preset-registry` | — | — | `default=standard` | `cordis.patch.yml:81` |
+| `ui-model-selection` | `false` | — | — | `cordis.patch.yml:86` |
+| `connection` | — | — | — | `cordis.patch.yml:91` |
+| `remote-connection` | — | — | — | `cordis.patch.yml:93` |
 
 ## Version and compatibility
 

@@ -220,15 +220,14 @@
     },
     {
       "id": "109",
-      "reason": "Apply strict callback, profile and fixture types in the corresponding owners.",
+      "reason": "Apply strict callback, profile and fixture types in the corresponding owners. The model editor fixtures retired with the Studio model page migration.",
       "equivalence": {
         "replacements": [
           "017",
           "085",
           "086",
           "088",
-          "090",
-          "107"
+          "090"
         ],
         "patchedTree": "a27db51da58a9618224865ac0639ce4520d7bb59"
       }
@@ -365,6 +364,10 @@
         "evidence": "docs-site/content/docs/contributing/patches.mdx",
         "patchedTree": "b1eca7858e074406428f0bfe2e0f237502c37880"
       }
+    },
+    {
+      "id": "107",
+      "reason": "Studio owns the model editor and gateway probes. Cordis isolates pi-ai discovery from saved credentials while native adapters continue serving inference."
     }
   ],
   "verificationProfiles": {
@@ -1162,7 +1165,7 @@
       "file": "032-windows-studio-product.patch",
       "category": "packaging",
       "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
-      "sha256": "fa312ce22435926efa0afb64d50da5ce6ebf35dff7bd29c14912e272d1e6fdb8",
+      "sha256": "db4566608396efd484fbb8d14c37134f270b0952db392301d7415b28e3ccd00c",
       "dependsOn": [
         "009",
         "019",
@@ -1170,12 +1173,19 @@
       ],
       "affectedFiles": [
         "apps/desktop/electron-builder.config.d.mts",
+        "apps/desktop/installer/restart-banner.h",
+        "apps/desktop/installer/restart-status.h",
         "apps/desktop/scripts/electron-builder-config.mjs",
         "apps/desktop/scripts/prepare-windows-installer.ps1",
+        "apps/desktop/scripts/restart-banner.nsh",
+        "apps/desktop/scripts/test-windows-installer.mjs",
         "apps/desktop/src/paths.ts",
+        "apps/desktop/tests/fixtures/restart-status-owner.nsi",
+        "apps/desktop/tests/installer-restart-status.spec.ts",
         "apps/desktop/tests/product-branding.spec.ts",
         "apps/desktop/tests/studio-paths.spec.ts",
         "apps/desktop/tests/windows-asar-unpack.spec.ts",
+        "apps/desktop/tests/windows-restart-status.ps1",
         "packages/computer-use/app-cast/native/build.mjs",
         "packages/computer-use/cua-windows/native/entry/packages.lock.json",
         "packages/computer-use/cua-windows/native/protocol/CuaProtocol.csproj",
@@ -1191,6 +1201,7 @@
       "contracts": [
         "Windows 产品 App ID、用户数据目录、NSIS 品牌与安装完成后启动输入，保留 DSH 默认产品路径",
         "托盘图标独立使用产品输入，Studio 不再复制官方鲸鱼 ICO；保留官方默认值",
+        "Windows 更新状态窗口和横幅使用 NSIS 安装器的实际产品名，默认 DSH 与 Studio 品牌分别保持一致",
         "The Windows Studio Generic Provider requests one byte range at a time. Other products keep their native defaults.",
         "The Windows app-cast helper builds with standard C++20 coroutines on current MSVC. The Windows CUA protocol uses the serviced System.Text.Json 11.0.1 release with locked dependencies."
       ],
@@ -1198,14 +1209,15 @@
       "maintainerRole": "Studio Desktop maintainers",
       "upstreamStatus": {
         "state": "unverified",
-        "evidence": "Windows ASAR, product branding and Studio paths tests cover native defaults and Studio overrides."
+        "evidence": "Windows ASAR, product branding, Studio paths and native restart-status source checks cover native defaults and Studio overrides. The pinned native helper previously hardcoded DeepSeek Harness in the update status window."
       },
-      "removeWhen": "Windows product packaging supplies isolated paths, tray artwork, installer branding and single-range provider settings. The bundled Windows helpers also compile with standard coroutines and carry a serviced JSON runtime.",
+      "removeWhen": "Windows product packaging supplies isolated paths, tray artwork, installer branding and single-range provider settings. The native update status helper receives and renders the installer product name. The bundled Windows helpers also compile with standard coroutines and carry a serviced JSON runtime.",
       "verification": {
         "hostTests": [
           "apps/desktop/tests/product-branding.spec.ts",
           "apps/desktop/tests/studio-paths.spec.ts",
           "apps/desktop/tests/windows-asar-unpack.spec.ts",
+          "apps/desktop/tests/installer-restart-status.spec.ts",
           "packages/computer-use/app-cast/tests/helper.host.spec.ts"
         ],
         "integrations": [
@@ -2680,7 +2692,8 @@
         "Expose the RouteMind Auto model in the Studio catalog.",
         "Dispatch model-backed search for the exact active provider and model.",
         "Group catalog aliases by their upstream connection without changing the actual provider on a selection.",
-        "Preserve adapter-provided model supplier metadata through catalog discovery."
+        "Preserve adapter-provided model supplier metadata through catalog discovery.",
+        "Filter the model directory by the active Session binding, preserve configured provider names, and keep Agent selections out of the global default."
       ],
       "affectedPackages": [
         "packages/client/ui-model-selection",
@@ -2696,11 +2709,16 @@
         "packages/api/settings-controller/src/models.ts",
         "packages/api/settings-controller/src/types.ts",
         "packages/api/settings-controller/tests/models.host.spec.ts",
+        "packages/client/ui-model-selection/README.i18n.yaml",
+        "packages/client/ui-model-selection/README.md",
+        "packages/client/ui-model-selection/README.zh.md",
         "packages/client/ui-model-selection/src/client/ModelSelect.tsx",
+        "packages/client/ui-model-selection/src/client/directory.ts",
         "packages/client/ui-model-selection/src/client/index.ts",
         "packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts",
         "packages/client/ui-model-selection/tests/model-select.client.spec.tsx",
         "packages/llm/llm-pi-ai/src/adapter.ts",
+        "packages/llm/llm-pi-ai/tests/adapter.spec.ts",
         "packages/llm/llm/src/index.ts",
         "packages/llm/llm/src/types.ts",
         "packages/llm/llm/tests/service.spec.ts",
@@ -2730,7 +2748,8 @@
           "packages/web/web/tests/web.spec.ts",
           "packages/api/settings-controller/tests/models.host.spec.ts",
           "packages/web/tool-web/tests/tool-web.spec.ts",
-          "packages/llm/llm/tests/service.spec.ts"
+          "packages/llm/llm/tests/service.spec.ts",
+          "packages/llm/llm-pi-ai/tests/adapter.spec.ts"
         ],
         "integrations": [
           "source",
@@ -2738,7 +2757,7 @@
         ]
       },
       "sequence": 41,
-      "sha256": "45cd27a36c94234070b6bd336c2d7ed267e9d2ca1f6b5211ce76766981e97568"
+      "sha256": "ca42a39a0d16e9a36611a41cbc390b270833d294477944946c0bcaca4f6ad270"
     },
     {
       "id": "096",
@@ -3074,47 +3093,6 @@
       "sha256": "9886b9df0df1bba6aac98e534321573c82dfd4fc956b6a2864164e1111205e12"
     },
     {
-      "id": "107",
-      "file": "107-studio-model-preset-discovery.patch",
-      "category": "product",
-      "risk": "medium",
-      "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
-      "dependsOn": [],
-      "affectedPackages": [
-        "@deepseek-ai/dsh-client-ui-settings-models",
-        "@deepseek-ai/dsh-llm-pi-ai"
-      ],
-      "contracts": [
-        "The native Kingsoft Cloud provider uses its existing route and validates a typed key against the gateway before saving. Model discovery reads chat capabilities and preserves explicit user model lists, limits and defaults."
-      ],
-      "maintainerRole": "Studio Desktop maintainers",
-      "upstreamStatus": {
-        "state": "not-submitted",
-        "evidence": "Native provider editor and discovery regressions cover key validation, live limits, rotation, and a rejected key."
-      },
-      "removeWhen": "The pinned Host supports key-only setup and chat capability discovery for the Studio provider through its native extension API.",
-      "verification": {
-        "hostTests": [
-          "packages/client/ui-settings-models/tests/components.client.spec.tsx",
-          "packages/llm/llm-pi-ai/tests/discovery.spec.ts"
-        ],
-        "integrations": [
-          "source"
-        ]
-      },
-      "affectedFiles": [
-        "packages/client/ui-settings-models/src/client/ModelListEditor.tsx",
-        "packages/client/ui-settings-models/src/client/ModelsSection.tsx",
-        "packages/client/ui-settings-models/src/client/ProviderEditor.tsx",
-        "packages/client/ui-settings-models/src/client/store.ts",
-        "packages/client/ui-settings-models/tests/components.client.spec.tsx",
-        "packages/llm/llm-pi-ai/src/discovery.ts",
-        "packages/llm/llm-pi-ai/tests/discovery.spec.ts"
-      ],
-      "sequence": 49,
-      "sha256": "25bb02624b3ba8fb3203d89df5a3834cc0e60aa7b3e16d4b14643a770ae2f237"
-    },
-    {
       "id": "108",
       "file": "108-generated-host-contracts.patch",
       "category": "generated-docs",
@@ -3189,7 +3167,7 @@
           "electron"
         ]
       },
-      "sequence": 50,
+      "sequence": 49,
       "sha256": "6665f38e780b534c6bf3cb7826a08478795ca29aeac277d30645495a115570c8"
     },
     {
@@ -3229,7 +3207,7 @@
           "installed-update"
         ]
       },
-      "sequence": 51,
+      "sequence": 50,
       "sha256": "f612ff0171ed29b2e67013efcf15a1bc612321753ee6498d70ea008552992a74"
     },
     {
@@ -3264,14 +3242,14 @@
           "dsh-web"
         ]
       },
-      "sequence": 52,
+      "sequence": 51,
       "sha256": "55303f2e1fc215cf9be1b7f230a7127adc8c05ae4282b5122898c5119c3a84f9"
     }
   ],
-  "patchedTree": "d218ffd92698ddc51eb50138382066a62a0e3a4f",
-  "patchedSourceSha256": "b482bbab5ed94a876fc7df85c6cc3f4a3c71288d6ce1f6279defb438d161f7f7",
+  "patchedTree": "2b211ea4600e7f9fc8a344a7cc189e6e4d800c12",
+  "patchedSourceSha256": "0acacd9b66be08b1313f54c2c1802a96f2e2efeba6f2b1fedc1c1c83207da351",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "5226c8c2279f686786ed709b87a3c644c5d72689b7b100071d66be2f344945a9"
+    "sha256": "55d18e2b378f40dd4ff3e2406e37438030b12d4a01ea9fba94641cdf14a29aee"
   }
 }

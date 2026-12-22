@@ -538,3 +538,61 @@ test('orphan-receipt normalization is lenient about shapes it does not own', () 
   assert.equal(dropOrphanToolReceipts(callOnly), 0);
   assert.equal(callOnly.input.length, 1);
 });
+
+test('repairing an incomplete built-in Kingsoft save restores its saved credential and known effort without resetting the model', async () => {
+  const route = 'agentkit-studio-ksyun-http-kspmas-ksyun-com-v1';
+  const key = 'AGENTKIT_STUDIO_KSYUN_HTTP_KSPMAS_KSYUN_COM_V1_API_KEY';
+  const baseURL = 'https://kspmas.ksyun.com/v1';
+  const seed = { id: 'flash', reasoningEfforts: { low: 'low', high: 'high', max: 'max' }, defaultReasoningEffort: 'high' };
+  const preset = { api: 'openai-completions', apiKeyEnv: 'PRESET_KEY', baseURL, displayName: '金山云模型服务', models: [seed] };
+  const old = { id: 'flash', contextWindow: 1024, name: 'Work', reasoningEfforts: { low: 'low', medium: 'medium', high: 'high' } };
+  const profile = { api: 'openai-responses', baseURL, models: [old, { id: 'custom' }] };
+  const namespace = { ns: 'llm-pi-ai', revision: 4, base: { providers: { [route]: preset } }, user: { providers: { [route]: profile } } };
+  const writes = [];
+  let orphaned = true;
+  const bridge = createModelBridge({}).createDshModelBridge({ remote: {
+    settings: { mutate: async (ns, ops, revision) => {
+      assert.equal(ns, namespace.ns);
+      assert.equal(revision, 4);
+      for (const { op, path, value } of ops) {
+        assert.equal(op, 'set');
+        assert.deepEqual(path.slice(0, 2), ['providers', route]);
+        writes.push(path[2]);
+        profile[path[2]] = value;
+      }
+      return { ok: true };
+    } },
+    credentials: { describe: async () => ({ ok: true, value: { [key]: { configured: orphaned, source: 'file' } } }) },
+  } });
+  await bridge.migrateKingsoftCompat(namespace);
+  assert.equal(profile.displayName, preset.displayName);
+  assert.equal(profile.apiKeyEnv, key);
+  assert.equal(profile.api, 'openai-responses');
+  assert.deepEqual(profile.models[0], { ...old, reasoningEfforts: { ...old.reasoningEfforts, max: 'max' }, defaultReasoningEffort: 'high' });
+  assert.deepEqual(profile.models[1], { id: 'custom' });
+  writes.length = 0;
+  await bridge.migrateKingsoftCompat(namespace);
+  assert.deepEqual(writes, []);
+
+  // Loss of the effort map could occur independently of the credential reference.
+  profile.models = [old, { id: 'custom' }];
+  await bridge.migrateKingsoftCompat(namespace);
+  assert.deepEqual(writes, ['models']);
+  assert.equal(profile.models[0].reasoningEfforts.max, 'max');
+  assert.equal(profile.apiKeyEnv, key);
+  writes.length = 0;
+  profile.models = [{ id: 'flash' }, { id: 'custom' }];
+  await bridge.migrateKingsoftCompat(namespace);
+  assert.deepEqual(writes, [], 'leave reasoning off with an intact credential');
+  orphaned = false;
+  delete profile.apiKeyEnv;
+  profile.displayName = 'My gateway';
+  profile.baseURL = 'https://other.example/v1';
+  await bridge.migrateKingsoftCompat(namespace);
+  assert.deepEqual(writes, []);
+  profile.baseURL = baseURL;
+  profile.models = [{ ...old, reasoningEfforts: { high: 'custom' } }, { id: 'other' }];
+  await bridge.migrateKingsoftCompat(namespace);
+  assert.deepEqual(writes, ['apiKeyEnv']);
+  assert.equal(profile.apiKeyEnv, preset.apiKeyEnv);
+});

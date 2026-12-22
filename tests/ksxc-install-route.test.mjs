@@ -24,7 +24,7 @@ test('status only refreshes the release catalog when the caller asks for it', as
   assert.equal(refreshed.value.gateway.reachable, true);
 });
 
-test('only the settings page asks the bridge for a refresh', async () => {
+test('the bridge can request a fresh gateway check independently of release and account reads', async () => {
   const calls = [];
   const client = createProductClient({ rpc: { call: async (_channel, operation, payload) => {
     calls.push([operation, payload]);
@@ -34,7 +34,9 @@ test('only the settings page asks the bridge for a refresh', async () => {
   await client.ksxcStatus(undefined, { refresh: false });
   await client.ksxcStatus(new AbortController().signal, { refresh: true });
   await client.ksxcStatus(undefined, { gatewayOnly: true });
-  assert.deepEqual(calls, [['ksxc/status', {}], ['ksxc/status', {}], ['ksxc/status', { refresh: true }], ['ksxc/status', { gatewayOnly: true }]]);
+  await client.ksxcStatus(undefined, { gatewayOnly: true, refresh: true });
+  assert.deepEqual(calls, [['ksxc/status', {}], ['ksxc/status', {}], ['ksxc/status', { refresh: true }],
+    ['ksxc/status', { gatewayOnly: true }], ['ksxc/status', { gatewayOnly: true, refresh: true }]]);
 });
 
 test('gateway-only polling avoids release and credential reads', async () => {

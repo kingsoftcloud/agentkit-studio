@@ -15,11 +15,13 @@ async function main() {
     let routing;
     if (routingFile) {
       routing = JSON.parse(await readFile(routingFile, 'utf8'));
-      if (!routing || !Object.hasOwn(routing, 'hosts') || !Object.hasOwn(routing, 'gatewayToken') || Object.keys(routing).length !== 2) {
+      if (!routing || !Object.hasOwn(routing, 'hosts') || !Object.hasOwn(routing, 'gatewayToken')
+        || Object.keys(routing).some(key => !['hosts', 'gatewayToken', 'allowDesktopPairing'].includes(key))) {
         throw new Error('Invalid Studio Relay routing file');
       }
     }
-    relay = await startStudioRelay({ token, hosts: routing?.hosts, gatewayToken: routing?.gatewayToken });
+    relay = await startStudioRelay({ token, hosts: routing?.hosts, gatewayToken: routing?.gatewayToken,
+      allowDesktopPairing: routing?.allowDesktopPairing });
     console.log('Studio Relay is listening');
   } else if (command === 'connect') {
     const { values } = parseArgs({ args, options: { url: { type: 'string' }, port: { type: 'string' },

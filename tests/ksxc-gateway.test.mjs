@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createKsxcGatewayStatus } from '../src/host/services/ksxc-gateway.mjs';
-import { installKsxcVisibility } from '../src/client/dsh/ksxc-visibility.mjs';
+import { createKsxcVisibility } from '../src/client/dsh/ksxc-visibility.mjs';
 
 const companyConfig = { baseUrl: 'http://mgw.proxy.ksyun.com', code: 'kc' };
 const response = status => ({ status, body: null });
@@ -37,35 +37,51 @@ test('gateway probing reports network failures and refreshes after the cache exp
   assert.equal(calls, 2);
 });
 
-test('settings stay hidden during the first probe and register or unregister as reachability changes', async () => {
+test('KSXC starts hidden and follows gateway reachability and offline events without stale reveals', async () => {
   let current = { supported: true, gateway: { reachable: false } };
   let poll;
-  const statusOptions = [];
-  const registered = [], removed = [], events = [];
-  const ctx = { slots: {
-    inject(_name, register) { const entry = register(); registered.push(entry.id); return () => removed.push(entry.id); },
-    register(options) { return options; },
-  } };
-  const window = {
+  const statusOptions = [], events = [];
+  const window = Object.assign(new EventTarget(), {
     setInterval(callback) { poll = callback; return 1; },
     clearInterval() {},
-    dispatchEvent(event) { events.push(event.type); },
-  };
-  const dispose = installKsxcVisibility({ ctx, window, CustomEvent: class { constructor(type) { this.type = type; } },
-    hostRemote: { ksxcStatus: async (_signal, options) => { statusOptions.push(options); return current; } }, render: () => null });
-  assert.deepEqual(registered, [], 'KSXC must not flash before the first result');
+  });
+  const visibility = createKsxcVisibility({ window, CustomEvent,
+    hostRemote: { ksxcStatus: async (_signal, options) => { statusOptions.push(options); return current; } } });
+  const unsubscribe = visibility.subscribe(() => events.push(visibility.getSnapshot()));
+  const dispose = visibility.start();
+  assert.equal(visibility.getSnapshot(), false, 'KSXC must not flash before the first result');
   await flush();
-  assert.deepEqual(registered, []);
+  assert.deepEqual(events, []);
 
-  current = { supported: true, gateway: { reachable: true } };
+  const reachable = { supported: true, gateway: { reachable: true } };
+  current = reachable;
   poll(); await flush();
-  assert.deepEqual(registered, ['agentkit-ksxc']);
-  assert.deepEqual(events, ['agentkit-studio:ksxc-changed']);
+  assert.deepEqual(events, [true]);
 
   current = { supported: true, gateway: { reachable: false } };
   poll(); await flush();
-  assert.deepEqual(removed, ['agentkit-ksxc']);
-  assert.deepEqual(events, ['agentkit-studio:ksxc-changed', 'agentkit-studio:ksxc-changed']);
-  assert.ok(statusOptions.every(options => options?.gatewayOnly === true));
+  assert.deepEqual(events, [true, false]);
+
+  const late = Promise.withResolvers();
+  current = late.promise;
+  poll();
+  window.dispatchEvent(new Event('offline'));
+  late.resolve(reachable);
+  await flush();
+  assert.equal(visibility.getSnapshot(), false);
+  const count = statusOptions.length;
+  poll(); await flush();
+  assert.equal(statusOptions.length, count);
+
+  current = reachable;
+  window.dispatchEvent(new Event('online'));
+  await flush();
+  assert.equal(statusOptions.at(-1).refresh, true);
+  assert.ok(statusOptions.every(options => options.gatewayOnly === true));
+  window.dispatchEvent(new Event('offline'));
+  assert.deepEqual(events, [true, false, true, false]);
+  unsubscribe();
   dispose();
+  window.dispatchEvent(new Event('online'));
+  assert.equal(statusOptions.length, count + 1);
 });

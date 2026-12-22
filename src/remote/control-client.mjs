@@ -310,6 +310,7 @@ export function createProductClient(connection, { window = globalThis.window } =
             })()
             : request('/api/v1/agents/' + encodeURIComponent(id)),
         ensureDshPreset,
+        presetModels: (presetId, cwd, signal) => studioBridgeOperation('agents/preset-models', { presetId, cwd }, signal),
         cloudChatReadiness: (sessionId, signal) => studioBridgeOperation('agents/cloud-chat-readiness', { sessionId, recover: true }, signal),
         cloudChatInteraction: (payload, signal) => studioBridgeOperation('agents/cloud-chat-interaction', payload, signal),
         syncModelCredential,
@@ -439,6 +440,8 @@ export function createProductClient(connection, { window = globalThis.window } =
                 params.set('source', value.source);
             if (value.sort)
                 params.set('sort', value.sort);
+            if (value.kind === 'model' && value.runtimeType)
+                params.set('runtimeType', value.runtimeType);
             return request('/api/v1/catalog/resources?' + params.toString());
         },
         // Resource lifecycle routes intentionally stay Host-owned.  The
@@ -496,7 +499,7 @@ export function createProductClient(connection, { window = globalThis.window } =
         // compatibility-methods-only keys would be missing at runtime.
         // `refresh` re-reads the release catalog for Settings. `gatewayOnly`
         // keeps background visibility polling off credential and payload I/O.
-        ksxcStatus: (signal, { refresh = false, gatewayOnly = false } = {}) => studioBridgeOperation('ksxc/status', gatewayOnly ? { gatewayOnly: true } : refresh ? { refresh: true } : {}, signal),
+        ksxcStatus: (signal, { refresh = false, gatewayOnly = false } = {}) => studioBridgeOperation('ksxc/status', { ...(gatewayOnly && { gatewayOnly }), ...(refresh && { refresh }) }, signal),
         ksxcInstallStart: version => studioBridgeOperation('ksxc/install-start', { version }),
         ksxcInstallStatus: requestId => studioBridgeOperation('ksxc/install-status', { requestId }),
         ksxcActivate: version => studioBridgeOperation('ksxc/activate', { version }),

@@ -4,7 +4,7 @@ import { createStudioSettingsRows } from '../src/client/pages/studio-settings.mj
 import { readProductVersions } from '../src/client/state/product-versions.mjs';
 function settingsHarness(remote, updates, versions = {}, telemetry) {
   const states = [], effects = [], cleanups = [];
-  let cursor = 0, dirty = true, tree;
+  let cursor = 0, dirty = true, tree, about = false;
   const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat() });
   const useState = initial => {
     const index = cursor++;
@@ -25,19 +25,20 @@ function settingsHarness(remote, updates, versions = {}, telemetry) {
   const render = () => {
     cursor = 0;
     dirty = false;
-    tree = h('main', {}, rows.StudioPromptPrediction(), rows.StudioVersionDetails(), telemetry && rows.StudioPrivacySettings());
+    tree = h('main', {}, rows.StudioPromptPrediction(), updates && rows.StudioUpdate(), telemetry && rows.StudioPrivacySettings(),
+      about && rows.StudioAbout({}));
     for (const callback of effects.splice(0)) cleanups.push(callback());
   };
   const settle = async () => { render(); for (let i = 0; i < 12; i++) { await Promise.resolve(); if (dirty) render(); } return tree; };
   const walk = node => node && typeof node === 'object' ? [node, ...(node.children || []).flatMap(walk)] : [];
-  return { settle, events, storage, text: () => JSON.stringify(tree), find: predicate => walk(tree).find(predicate),
+  return { settle, openAbout() { about = true; return settle(); }, events, storage, text: () => JSON.stringify(tree), find: predicate => walk(tree).find(predicate),
     updateButton: () => walk(tree).find(node => node.type === 'button' && node.props.onClick?.name === 'checkDesktopUpdate'), dispose: () => cleanups.forEach(cleanup => cleanup?.()) };
 }
 test('settings show installed desktop identity separately from the plugin and available update', async () => {
   const ui = settingsHarness({ settings: async () => ({}) }, {
     status: async () => ({ phase: 'available', version: '0.2.0-rc.2.20261013.17' }), subscribe: () => () => {},
   }, { version: '0.2.0-rc.2.20261013.16', pluginVersion: '0.0.2', dshVersion: '0.2.0-rc.2' });
-  await ui.settle();
+  await ui.openAbout();
   assert.match(ui.text(), /0\.2\.0-rc\.2\.20261013\.16/);
   assert.match(ui.text(), /Studio 插件版本/);
   assert.match(ui.text(), /0\.0\.2/);
@@ -46,16 +47,13 @@ test('settings show installed desktop identity separately from the plugin and av
 });
 test('web settings without desktop identity do not guess a desktop build number', async () => {
   const ui = settingsHarness({ settings: async () => ({}) }, undefined, { version: null, pluginVersion: '0.0.2' });
-  await ui.settle();
+  await ui.openAbout();
   assert.match(ui.text(), /Web 模式/);
   assert.doesNotMatch(ui.text(), /0\.0\.1/);
 });
 async function renderSettings(remote) {
   const ui = settingsHarness(remote);
-  await ui.settle();
-  const details = { open: true };
-  ui.find(node => node.type === 'details').props.onToggle({ target: details, currentTarget: details });
-  await ui.settle();
+  await ui.openAbout();
   return ui.text();
 }
 test('general settings preserve prediction preference and do not repeat native version or inactive defaults', async () => {

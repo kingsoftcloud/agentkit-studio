@@ -5,7 +5,7 @@ import { syncGlobalModelCredential } from './model-credential-sync.mjs';
 import { STUDIO_REASONING_LEVELS, studioReasoning } from './model-reasoning.mjs';
 import { catalogReasoningMetadata } from './model-catalog-reasoning.mjs';
 import { modelCard } from './model-cards.mjs';
-import { DEFAULT_KSYUN_MODEL, dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER, isNativeModelProfileId, KSYUN_DEFAULT_ROUTE } from './model-route.mjs';
+import { dshModelRoute, HARNESS_SERVICE_MODEL_PROVIDER, isNativeModelProfileId, legacyKingsoftDefault } from './model-route.mjs';
 import { autoScoresFromBenchmarkCatalog, autoScoresFromModelDirectory, scoresFromBenchmarkCatalog } from './routemind-preview.mjs';
 import { createHash } from 'node:crypto';
 import { modelCatalogLimits, admitModelCapabilities } from './model-capabilities.mjs';
@@ -13,7 +13,7 @@ import { hasConfiguredAuthentication, modelProtocol, providerWireApi, requestHea
 import { normalizeModelEndpoint } from './model-endpoint.mjs';
 import { diagnoseModelEfforts, untestedEfforts } from './model-effort-probe.mjs';
 import { inspectModelWire, probeModelWire, probeModelWires } from './model-wire-probe.mjs';
-import { inputModalities, modelInput } from './model-input.mjs';
+import { inputModalities, isChatModel, modelInput } from './model-input.mjs';
 export { modelInput };
 
 export function createModelService({ configuration, storedConfiguration = configuration, credentials, fetchImpl = hostFetch, routeMindActive = () => false, routeMindGateway = async () => null }) {
@@ -23,6 +23,11 @@ export function createModelService({ configuration, storedConfiguration = config
   let benchmarkRead;
   const sync = () => syncGlobalModelCredential({ configuration, credentials });
   const settings = () => configuration.describe();
+  // A native route without an explicit key must not borrow the Studio default.
+  const resolveKey = profile => {
+    if (profile?.dshProvider && !profile.credentialName) return;
+    return credentials.resolve(profile?.credentialName || 'AGENTKIT_MODEL_API_KEY');
+  };
   const save = async patch => {
     await configuration.update(patch);
     catalogs.clear();
@@ -77,11 +82,7 @@ export function createModelService({ configuration, storedConfiguration = config
     const nativeId = isNativeModelProfileId(effectiveId);
     let selected = profiles.find(item => item.id === effectiveId && item.enabled !== false)
       || (!nativeId && profiles.find(item => item.modelName === effectiveId && item.enabled !== false));
-    if (!selected && effectiveId === 'default' && !profiles.some(item => item.id === 'default')) {
-      // Native setup stores a generated id. Keep its saved selection when the bundled preset changes.
-      const kingsoft = profiles.filter(item => item.enabled !== false && item.dshProvider === KSYUN_DEFAULT_ROUTE);
-      selected = kingsoft.find(item => item.default) || kingsoft.find(item => item.modelName === DEFAULT_KSYUN_MODEL);
-    }
+    if (!selected && effectiveId === 'default') selected = legacyKingsoftDefault(profiles);
     if (!selected) {
       if (nativeId) throw Object.assign(new Error('当前 Studio 找不到绑定的模型连接。请使用原配置打开会话，或在智能体设置中重新绑定可用模型后新建会话。'), { code: 'MODEL_NOT_FOUND', status: 404 });
       const missing = () => Object.assign(new Error('模型配置不存在、已停用或不在网关目录中'), { code: 'MODEL_NOT_FOUND', status: 404 });
@@ -93,7 +94,7 @@ export function createModelService({ configuration, storedConfiguration = config
       return { ...gateway, modelName: effectiveId };
     }
     let resolved;
-    try { resolved = await credentials.resolve(selected.credentialName || 'AGENTKIT_MODEL_API_KEY'); }
+    try { resolved = await resolveKey(selected); }
     catch { resolved = undefined; }
     const key = resolved?.value || selected.apiKey;
     if (!key && !hasConfiguredAuthentication(selected.headers)) throw Object.assign(new Error('请先在「模型」中配置 API Key，或配置 Authorization/X-API-Key 请求头'), { code: 'MODEL_CREDENTIAL_MISSING', status: 409 });
@@ -117,21 +118,26 @@ export function createModelService({ configuration, storedConfiguration = config
     const configured = requestHeaders(selected.headers);
     const fingerprint = Object.keys(configured).length
       ? '\0' + JSON.stringify(Object.entries(configured).sort(([left], [right]) => left.localeCompare(right))) : '';
-    const key = createHash('sha256').update(selected.baseUrl + '\0' + (selected.apiKey || '') + fingerprint).digest('hex');
+    const anthropic = selected.protocol === 'anthropic-messages';
+    const key = createHash('sha256').update(selected.baseUrl + '\0' + (selected.apiKey || '') + fingerprint + (anthropic ? '\0anthropic' : '')).digest('hex');
     const cached = catalogs.get(key);
     if (!refresh && cached && cached.expires > Date.now()) return cached;
     if (pendingCatalogs.has(key)) return pendingCatalogs.get(key);
     const operation = (async () => {
-      const headers = { ...configured, ...(selected.apiKey && !Object.keys(configured).some(name => name.toLowerCase() === 'authorization') ? { Authorization: `Bearer ${selected.apiKey}` } : {}) };
+      const headers = anthropic
+        ? { 'anthropic-version': '2023-06-01', ...(selected.apiKey && !hasConfiguredAuthentication(configured) && { 'x-api-key': selected.apiKey }), ...configured }
+        : { ...configured, ...(selected.apiKey && !Object.keys(configured).some(name => name.toLowerCase() === 'authorization') ? { Authorization: `Bearer ${selected.apiKey}` } : {}) };
       const response = await fetchImpl(`${selected.baseUrl}/models`, { headers, signal: AbortSignal.timeout(15000), redirect: 'error' });
       if (!response.ok) throw Object.assign(new Error(`读取模型目录失败（${response.status}）`), { code: 'MODEL_CATALOG_FAILED' });
       const data = await response.json();
-      const entries = data?.data ?? data?.models;
+      const entries = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models :
+        Object.entries(data?.models || {}).filter(([, model]) => model && typeof model === 'object' && !Array.isArray(model))
+          .map(([id, model]) => ({ ...model, id }));
       const raw = Array.isArray(entries) ? entries.filter(item => typeof item?.id === 'string' && item.id.trim()) : [];
       const items = raw.map(item => {
         const protocol = modelProtocol(item.protocol);
         return {
-          id: item.id, name: typeof item.name === 'string' && item.name.trim() ? item.name : item.id, input: modelInput(item),
+          id: item.id, name: [item.name, item.display_name, item.displayName].find(name => typeof name === 'string' && name.trim()) || item.id, input: modelInput(item),
           ...(protocol ? { protocol } : {}),
           ...modelCatalogLimits(item),
           ...catalogReasoningMetadata(item),
@@ -286,12 +292,21 @@ export function createModelService({ configuration, storedConfiguration = config
   async function catalog(id, { includeCards = false } = {}) {
     const selected = await profile(id);
     const items = await (includeCards ? catalogForDisplay(selected) : gatewayModels(selected, true));
+    if (selected.dshProvider) {
+      const { values } = await configuration.resolve();
+      const disabled = new Set(values.modelProfiles?.filter(item => item.dshProvider === selected.dshProvider && item.enabled === false)
+        .map(item => item.modelName));
+      return { defaultModel: selected.modelName, items: items.filter(item => !disabled.has(item.id)) };
+    }
     return { defaultModel: selected.modelName, items };
   }
   /** Resolve a saved credential with the endpoint it belongs to, or use the draft's own key. */
   async function probeConnection(candidate) {
     const { connectionId, profileId } = candidate;
-    if (connectionId || profileId) {
+    if (candidate.nativeRoute) {
+      if (!configuration.probeNativeRoute) throw new Error('当前环境不支持本地模型设置');
+      candidate = await configuration.probeNativeRoute(candidate);
+    } else if (connectionId || profileId) {
       const { values } = await configuration.resolve();
       const saved = connectionId
         ? values.modelConnections?.find(item => item.id === connectionId)
@@ -301,7 +316,7 @@ export function createModelService({ configuration, storedConfiguration = config
           });
       if (!saved) throw Object.assign(new Error('找不到已保存的模型或提供商'), { code: 'MODEL_CONNECTION_NOT_FOUND', status: 404 });
       let resolved;
-      try { resolved = await credentials.resolve(saved.credentialName || 'AGENTKIT_MODEL_API_KEY'); }
+      try { resolved = await resolveKey(saved); }
       catch { resolved = undefined; }
       // A saved credential can only be sent to the saved endpoint and headers.
       const envKey = ['env', 'user-env', 'project-env'].includes(resolved?.source) && resolved.value;
@@ -321,7 +336,12 @@ export function createModelService({ configuration, storedConfiguration = config
   }
   async function probe(candidate = {}) {
     const target = await probeConnection(candidate);
-    const items = await catalogForDisplay(target);
+    let items;
+    if (candidate.chatOnly) {
+      const catalog = await gatewayCatalog(target, true);
+      const seen = new Set();
+      items = catalog.items.filter(({ id }, i) => isChatModel(catalog.raw[i]) && !seen.has(id) && seen.add(id));
+    } else items = await catalogForDisplay(target);
     const { provider, baseUrl } = target;
     const modelName = String(target.modelName || '').trim();
     return {
@@ -362,19 +382,27 @@ export function createModelService({ configuration, storedConfiguration = config
       });
       return { items };
     }
-    if (candidate.connectionId || candidate.profileId || candidate.apiKey || hasConfiguredAuthentication(candidate.headers)) {
+    if (candidate.nativeRoute || candidate.connectionId || candidate.profileId || candidate.apiKey || hasConfiguredAuthentication(candidate.headers)) {
       const target = await probeConnection(candidate);
-      const report = await inspectModelWire({ ...target, modelName, fetchImpl, signal });
+      const report = await inspectModelWire({ ...target, modelName, fetchImpl, signal, onlyProtocol: candidate.onlyProtocol });
       return { baseUrl: target.baseUrl, modelName, ...report };
     }
-    // Keep the original direct-address operation available to existing callers.
+    // A bare address may be probed anonymously. Older clients can still name
+    // a credential, but only for a connection already bound to that address.
     const baseUrl = normalizeModelEndpoint(candidate.baseUrl || '', candidate.provider || 'custom');
     if (!baseUrl || !modelName)
       throw Object.assign(new Error('探测需要模型地址与模型名'), { code: 'MODEL_PROBE_INPUT_INVALID', status: 400 });
-    let apiKey;
-    try { apiKey = (await credentials.resolve(candidate.credentialName || 'AGENTKIT_MODEL_API_KEY'))?.value; }
-    catch { /* Allow gateways that do not require authentication. */ }
-    const report = await inspectModelWire({ baseUrl, modelName, apiKey, headers: requestHeaders(candidate.headers), fetchImpl, signal });
+    let headers = requestHeaders(candidate.headers), apiKey;
+    if (candidate.credentialName) {
+      const { values } = await configuration.resolve();
+      const saved = [...(values.modelConnections || []), ...(values.modelProfiles || [])].find(item =>
+        item.enabled !== false && item.credentialName === candidate.credentialName
+        && normalizeModelEndpoint(item.baseUrl, item.provider) === baseUrl);
+      if (!saved) throw Object.assign(new Error('请使用已保存的模型连接'), { code: 'MODEL_CONNECTION_CHANGED', status: 409 });
+      headers = requestHeaders(saved.headers);
+      apiKey = (await credentials.resolve(saved.credentialName))?.value;
+    }
+    const report = await inspectModelWire({ baseUrl, modelName, apiKey, headers, fetchImpl, signal, onlyProtocol: candidate.onlyProtocol });
     return { baseUrl, modelName, ...report };
   }
   async function capabilities(selected, signal) {
@@ -394,7 +422,7 @@ export function createModelService({ configuration, storedConfiguration = config
     const baseUrl = String(candidate?.baseUrl || '').replace(/\/$/, '');
     let apiKey = candidate?.apiKey;
     if (!apiKey) {
-      try { apiKey = (await credentials.resolve(candidate?.credentialName || 'AGENTKIT_MODEL_API_KEY'))?.value; }
+      try { apiKey = (await resolveKey(candidate))?.value; }
       catch { signal?.throwIfAborted(); apiKey = null; }
     }
     if ((!apiKey && !hasConfiguredAuthentication(candidate?.headers)) || !baseUrl) return admitModelCapabilities(candidate);

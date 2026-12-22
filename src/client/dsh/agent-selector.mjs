@@ -1,6 +1,7 @@
 import { agentFromSessionPreset } from '../state/conversation-agent.mjs';
 import { locationIcon, sessionLocation } from './session-location.mjs';
 import { RUNTIME_LABELS as DEFAULT_RUNTIME_LABELS } from '../theme.mjs';
+import { isStudioPreset, restoreOrdinaryModel, scopeSessionModels } from './agent-model-scope.mjs';
 import { selectSessionModel } from './session-entry.mjs';
 import { createRunFailureDetails } from '../components/run-failure-details.mjs';
 
@@ -26,11 +27,12 @@ export function createWelcomeHeading({ React, window, readConversationAgentName 
 const agentName = agent => agent?.metadata?.name || agent?.name;
 
 export function createAgentSelector({
-  ui: { React: { createElement: h, useEffect, useState }, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconCloseOutlineRegular, Menu, RUNTIME_LABELS = DEFAULT_RUNTIME_LABELS },
+  ui: { React: { createElement: h, useEffect, useLayoutEffect, useRef, useState }, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconCloseOutlineRegular, Menu, RUNTIME_LABELS = DEFAULT_RUNTIME_LABELS },
   hostRemote, authoring, readConversationAgent, writeConversationAgent
 }) {
   const FailureDetails = createRunFailureDetails({ React: { createElement: h, useState } });
-  function AgentContextSelector({ sessionId, session, studioRemote, inputActions } = {}) {
+  function AgentContextSelector({ sessionId, session, studioRemote, inputActions, directory } = {}) {
+    const ordinaryModel = useRef(null);
     const [agents, setAgents] = useState([]);
     const [selected, setSelected] = useState(() => readConversationAgent(sessionId));
     const [busy, setBusy] = useState(false);
@@ -115,6 +117,7 @@ export function createAgentSelector({
           }
           setSelected(null);
           writeConversationAgent(null, sessionId);
+          if (directory) await restoreOrdinaryModel(studioRemote, sessionId, ordinaryModel.current);
           setNotice('已恢复 DSH 原生会话');
         } catch (error) {
           setNotice(error?.message || 'DSH 默认会话恢复失败');
@@ -141,6 +144,7 @@ export function createAgentSelector({
       }
       setBusy(true);
       try {
+        if (!isStudioPreset(presetId)) ordinaryModel.current = directory?.store.getSnapshot().current;
         const admission = await hostRemote.ensureDshPreset(value, '', undefined, session?.cwd ?? null);
         const selectedPreset = await studioRemote.agentPresets.select(sessionId, admission.presetId);
         // The public DSH Remote returns {ok,value}; direct registry
@@ -213,10 +217,10 @@ export function createAgentSelector({
         notice, bindingFailure ? h(FailureDetails, bindingFailure) : null) : null);
   }
   return function WelcomeAgentPicker(props) {
-    const session = props.useSessions(state => {
-      const current = state?.byId?.[props.sessionId];
-      return current?.blank === true ? current : null;
-    });
-    return session ? h(AgentContextSelector, { ...props, session }) : null;
-  }
+    const session = props.useSessions(state => state?.byId?.[props.sessionId]);
+    const preset = session?.projectionValues?.agentPreset;
+    const directory = session && props.modelDirectories?.directoryFor(props.sessionId);
+    useLayoutEffect(() => scopeSessionModels(directory, hostRemote, preset, session?.cwd), [directory, preset, session?.cwd]);
+    return session?.blank === true ? h(AgentContextSelector, { ...props, session, directory, key: props.sessionId }) : null;
+  };
 }

@@ -140,23 +140,12 @@ test('overview zero-agent onboarding avoids empty workspace widgets and keeps re
   }
 });
 
-test('runtime catalog renders disabled StarOrigin Harness and existing Codex availability as rows', () => {
-  const Page = createRuntimeCatalogPage({ ui: ui(['ready', [{ runtimeType: 'harness' }, { runtimeType: 'codex' }, { runtimeType: 'dsh-native' }], false, false, '']), hostRemote: {}, window: {} });
-  const rows = nodes(Page({})).filter(node => node.props.className === 'studio-row studio-runtime-row');
-  assert.equal(rows.length, 3);
-  assert.equal(rows[0].props['aria-disabled'], true);
-  assert.equal(rows[0].props.title, '在插件页安装并启用 StarOrigin Harness');
-  assert.match(text(rows[0]), /未启用/);
-  assert.doesNotMatch(text(rows[0]), /可选/);
-  assert.match(text(rows[1]), /Provider 未注册/);
-  assert.ok(nodes(rows[0]).some(node => node.type === 'button' && text(node) === '打开插件中心'));
-});
-
 test('runtime catalog empty and failed reads keep existing recovery', () => {
   for (const [status, title] of [['ready', '没有可用运行目标'], ['error', '运行目标不可用']]) {
-    const Page = createRuntimeCatalogPage({ ui: ui([status, [], false, false, 'Catalog offline']), hostRemote: {}, window: {} });
+    const Page = createRuntimeCatalogPage({ ui: ui([{ status, types: [], ksxcVisible: false, error: 'Catalog offline' }]), hostRemote: {}, window: {} });
     const empty = nodes(Page({})).find(node => node.type === 'EmptyState');
     assert.equal(empty.props.title, title);
+    assert.equal(text(empty.props.action), '重新读取');
     if (status === 'error') assert.equal(empty.props.detail, 'Catalog offline');
   }
 });

@@ -218,7 +218,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const localState = localPublicationStatus(displayLocal, displayedDeployments, displayedCloudStatus, displayCloud);
     const missingDraft = view === 'local' && verified && !local && Boolean(cloud);
     const publishing = ['publishing', 'deleting'].includes(cloudState);
-    const publishDisabled = !verified || deleting || localState === 'pending' || (targets.length === 1 && (localState === 'current' || publishing));
+    const publishDisabled = !verified || deleting || localState === 'pending'
+      || (targets.length <= 1 && (publishing || (targets.length === 1 && localState === 'current')));
     const cloudStatus = pending ? '正在核对' : cloud && !local ? '云端存在' : agentCloudLabel(error ? 'unknown' : detail?.cloudStatus);
     const builds = (local?.builds || []).filter(item => String(item.status).toUpperCase() === 'SUCCEEDED');
     const currentBuild = builds.find(item => Number(item.revision) === Number(local?.metadata?.revision));
@@ -450,6 +451,22 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
         setDeleting(false);
       }
     };
+    const regenerateFromCloud = async ({ deploymentId = null } = {}) => {
+      if (!localId || !cloudId) return;
+      if (!await actions.confirm({ title: '重新生成草稿', danger: true, confirmLabel: '重新生成',
+        detail: '将删除当前本地草稿，并按云端当前版本重新生成本地草稿。本地修改会丢失，云端实例不受影响。' })) return;
+      setActionError('');
+      try {
+        const preview = await hostRemote.previewCloudDraftRestore(cloudId, deploymentId);
+        if (!preview?.proof) throw new Error('未能核对云端当前版本，请稍后重试。');
+        if ((await hostRemote.deleteLocalAgent(localId)) === false) return;
+        const restored = await hostRemote.restoreCloudDraft(cloudId, deploymentId, preview.proof);
+        setDeliveryReview(null);
+        if (restored?.localAgentId) onRestored?.({ localAgentId: restored.localAgentId });
+      } catch (reason) {
+        setActionError(reason?.message || '重新生成草稿失败，请重试。');
+      }
+    };
     const options = missingDraft ? [] : [
       verified && view === 'cloud' && localId && onDeleteLocal ? h(MenuItemButton, { key: 'local-delete', onSelect: () => deleteAgent('local', onDeleteLocal, localId) }, '删除本地草稿') : null,
       cloud?.managedRuntime && !target && onEditManaged ? h(MenuItemButton, { key: 'cloud-config', onSelect: () => { setMenuOpen(false); onEditManaged(cloudId); } }, '管理托管配置') : null,
@@ -643,7 +660,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       missingDraft ? body : h('div', { className: 'ak-workbench-content', role: 'tabpanel', 'aria-label': (view === 'local' ? localTabs : cloudTabs).find(item => item.id === tab)?.label }, body),
       deliveryReview && oneClick ? h(PublishConfirm, { key: JSON.stringify([localId, deliveryReview.revision, deliveryReview.sourceCloudAgentId]), agentId: localId, agentName: display?.metadata?.name || localId,
         revision: deliveryReview.revision, targets: deliveryTargets, initialTarget: deliveryReview.deploymentId, sourceCloudAgentId: deliveryReview.sourceCloudAgentId,
-        onStarted: publicationStarted, onClose: () => setDeliveryReview(null) })
+        onStarted: publicationStarted, onClose: () => setDeliveryReview(null),
+        ...(hostRemote.previewCloudDraftRestore && hostRemote.restoreCloudDraft && hostRemote.deleteLocalAgent ? { onRegenerateDraft: regenerateFromCloud } : {}) })
         : deliveryReview ? h(ResourceDialog, { title: '核对云端交付', manageFocus: true, onClose: () => setDeliveryReview(null) },
         h('div', { className: 'ak-workbench-delivery-review' },
           Summary({ rows: [['Agent', display?.metadata?.name || localId], ['草稿修订', `r${deliveryReview.revision}`],

@@ -49,7 +49,7 @@ Choose a runtime for the task.
 
 <Callout type="warn" title="The runtime choice is irreversible">
   The runtime radio group is disabled in edit mode, so switching runtimes means creating a new agent.
-  For StarOrigin Harness, install and enable it and bind a workspace. For KSXC, check **Settings → KSXC**, gateway reachability and the selected authentication method.
+  For StarOrigin Harness, install and enable it and bind a workspace. For KSXC, check **Settings → Models → Providers → KSXC**, gateway reachability and the selected authentication method.
 </Callout>
 
 **When Next becomes clickable**: both Agent ID and name are non-empty. No other field blocks it (`src/client/pages/agent-form.mjs:137-138`).
@@ -60,10 +60,10 @@ Choose a runtime for the task.
 
 **Models** (required)
 
-- **Default model**: used by new sessions, drawn from the merged local profile and model gateway catalog.
-- **Available models**: the set a conversation can switch to. The default model is always included — switching the dropdown adds it to the list automatically (`src/client/pages/agent-form.mjs:289`).
+- The **default model** starts new sessions. Selecting one adds it to the available models.
+- **Available models** determine which models you can switch to in a conversation.
 
-If the catalog read fails, the page shows only configured profiles and warns with `MODEL_CATALOG_UNAVAILABLE`. It blocks only when not a single model is readable.
+For StarOrigin Harness managed by Studio, only locally enabled models appear here. Add and save gateway models in **Settings → Models**, then refresh the list. To switch models in a session, set child roles to inherit the parent model.
 
 **Tools**, varying by runtime:
 

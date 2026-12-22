@@ -1,6 +1,7 @@
 /** Real full Studio web profile, controlled local provider, browser reconnect and history.
  * Retains its isolated temporary root as evidence; the final report prints its path.
  */
+import { openStudioSettings } from './verify-studio-settings-menu.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
@@ -154,7 +155,10 @@ try {
   await page.locator('.studio-agent-trigger').waitFor({ state: 'visible', timeout: 30000 });
   stage = 'preset-visibility';
   const button = name => page.getByRole('button', { name, exact: true });
-  await button('设置').click();
+  await openStudioSettings(page, /^关于/);
+  assert.equal(await button('Agent 预设').count(), 0);
+  await page.getByText('高级设置', { exact: true }).click();
+  await page.getByRole('switch', { name: '显示 Agent 预设', exact: true }).click();
   await button('Agent 预设').click();
   await page.locator('li[data-agent-preset-id="standard"]').waitFor({ state: 'visible' });
   const generated = page.locator(`li[data-agent-preset-id="${admission.presetId}"]`);
@@ -313,7 +317,7 @@ try {
   assert.equal(removed.deleted, true);
   assert.equal(registry.defaultId, formerDefault);
   check('deleting the selected Agent restores the built-in new-session default');
-  await button('设置').click();
+  await openStudioSettings(page);
   await button('Agent 预设').click();
   await page.locator('li[data-agent-preset-id="standard"]').waitFor({ state: 'visible' });
   await generated.waitFor({ state: 'detached', timeout: 5000 });

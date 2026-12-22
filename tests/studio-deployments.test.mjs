@@ -35,7 +35,7 @@ import { validateDesktopKsxcAgent } from '../src/host/services/ksxc.mjs';
 import { managedResourceBindings } from '../src/managed-resource-contract.mjs';
 import { createMcpLoopbackService } from './fixtures/mcp-loopback-service.mjs';
 
-async function fixture(t, { runtime = 'harness', deploymentType = 'Container', versionedManaged = false, credentialName = 'MODEL_KEY', bindings: bindingOverrides = {}, systemPrompt = 'You are a helpful assistant.', createError, responseLost = false, health = true, gatewayHealth = false, authReady = true, initialStatus = 'RUNNING', uploadDelayMs = 0, customMcp } = {}) {
+async function fixture(t, { runtime = 'harness', deploymentType = 'Container', versionedManaged = false, credentialName = 'MODEL_KEY', bindings: bindingOverrides = {}, systemPrompt = 'You are a helpful assistant.', studioDeployment, createError, responseLost = false, health = true, gatewayHealth = false, authReady = true, initialStatus = 'RUNNING', uploadDelayMs = 0, customMcp } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'studio-deploy-')); t.after(() => rm(root, { force: true, recursive: true }));
   const agentId = 'ar-local-1234567890abcdef', cloudAgentId = 'ar-cloud-test';
   const values = { cloudServerUrl: 'https://aicp.api.ksyun.com', cloudRegion: 'pre-online', cloudAccessKey: 'test-ak', cloudSecretKey: 'test-sk', cloudBucket: deploymentType === 'ManagedRuntime' ? '' : 'private-test' };
@@ -64,7 +64,7 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
     adapters = createLocalResourceAdapters({ resourceStore, skillDiscovery, credentials });
     t.after(() => adapters.close());
   }
-  const built = await build.build({ agentId, revision: 2, metadata: { id: agentId, name: 'Agent', local: true, revision: 2 }, spec: { runtime: { type: runtime }, instructions: { system: systemPrompt }, bindings }, bindings });
+  const built = await build.build({ agentId, revision: 2, metadata: { id: agentId, name: 'Agent', local: true, revision: 2 }, spec: { runtime: { type: runtime }, instructions: { system: systemPrompt }, bindings, ...(studioDeployment ? { studioDeployment } : {}) }, bindings });
   const portableBundles = createPortableBundles({ storeDir: root, build, models, adapters, configuration });
   const ksxc = runtime === 'ksxc';
   const release = { id: '0.0.1-test', version: '0.0.1-test', label: 'Test', channel: 'preview', enabled: true, runtimeIdentity: true, image: `hub-vpc-cn-beijing-6.kce.ksyun.com/test/runtime@sha256:${'a'.repeat(64)}`,
@@ -228,6 +228,7 @@ test('one-click publication confirms history and can republish to the same insta
   assert.deepEqual(created.events.map(event => event.stage), ['build', 'deploy']);
   assert.match(writes()[0][1].ManagedRuntimeConfig.Manifest, /First publication/);
   assert.deepEqual(writes().map(([action]) => action), ['create']);
+  assert.equal(writes()[0][1].Name, 'Publication test');
   await assert.rejects(confirmation(null), { code: 'PUBLICATION_TARGET_REQUIRED' });
 
   draft.metadata.revision = 4;
@@ -309,6 +310,44 @@ test('one-click publication confirms history and can republish to the same insta
 
   f.values.cloudAccessKey = 'other-account';
   assert.deepEqual(await read(), []);
+});
+
+test('a deleted cloud target is retired before a publication can be recreated', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const { agentId } = f.input;
+  const draft = { metadata: { id: agentId, local: true, name: 'Deleted target test', revision: 3 },
+    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'Deleted target' }, bindings: { modelProfileId: 'model', mcpServers: ['search'] } } };
+  const localStore = { get: async id => id === agentId ? draft : null,
+    getRevision: async (id, revision) => id === agentId && revision === draft.metadata.revision ? draft : null };
+  const created = await f.service.create(f.request);
+  await f.settled();
+  const service = createStudioDeployments({ ...f.options, localStore });
+  await service.refresh(created.id);
+  const checked = await service.preparePublication({ agentId, revision: draft.metadata.revision, deploymentId: created.id });
+  f.control.failNextDetail = Object.assign(new Error('GetAgent 请求失败（404）'), { code: 'SERVER_ACTION_FAILED', status: 404, action: 'GetAgent' });
+  await assert.rejects(() => service.preparePublication({ agentId, revision: draft.metadata.revision, deploymentId: created.id }), { code: 'DEPLOYMENT_CLOUD_DELETED' });
+  assert.equal((await service.get(created.id)).state, 'DELETED');
+  const recreated = await service.preparePublication({ agentId, revision: draft.metadata.revision });
+  assert.equal(recreated.deploymentId, null);
+  assert.notEqual(recreated.previewId, checked.previewId);
+});
+
+test('DSH Native KSMem publication records the manifest and request component binding', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', bindings: {
+    mcpServers: [],
+    plugins: [{ enabled: true, config: { binding: { resource: {
+      kind: 'memory-instance', id: 'ksmem-1221', region: 'cn-beijing-6', memory_type: 'ksmem',
+    } } } }],
+  } });
+  await f.service.create(f.request);
+  await f.settled();
+  const payload = f.calls.find(([action]) => action === 'create')[1];
+  const manifest = parseManagedRuntimeManifest(payload.ManagedRuntimeConfig.Manifest, {
+    runtimeName: payload.ManagedRuntimeConfig.RuntimeName,
+    runtimeVersion: payload.ManagedRuntimeConfig.RuntimeVersion,
+  });
+  assert.deepEqual(manifest.resources.memory, { id: 'ksmem-1221', region: 'cn-beijing-6' });
+  assert.deepEqual(payload.ComponentConfig, { Memory: { Id: 'ksmem-1221' } });
 });
 
 test('one-click publication reconciles a lost create response without a second cloud write', async t => {
@@ -418,6 +457,15 @@ test('recovering an exact active managed deployment restores one local draft und
   assert.equal((await f.options.build.list(localAgentId)).length, 2);
   assert.equal(f.calls.length, calls);
   assert.equal((await store.listRevisions(localAgentId)).length, 1);
+});
+
+test('restore accepts a workbench frozen definition that carries studioDeployment', async t => {
+  const bindings = { modelProfileId: 'ksxc-preference', mcpServers: [] };
+  const f = await fixture(t, { runtime: 'ksxc', deploymentType: 'ManagedRuntime', bindings, systemPrompt: 'Frozen behavior', studioDeployment: { cpu: 2, memoryGiB: 4 } });
+  const { id: deploymentId } = await f.service.create(f.request);
+  await f.settled();
+  const candidate = await f.service.draftRestoreSource({ cloudAgentId: f.remote.Basic.AgentId, deploymentId });
+  assert.deepEqual(candidate.definition.spec.studioDeployment, { cpu: 2, memoryGiB: 4 });
 });
 
 test('restore rejects a Studio frozen definition with an inline credential', async t => {

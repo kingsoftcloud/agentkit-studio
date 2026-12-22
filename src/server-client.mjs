@@ -29,8 +29,8 @@ const OBSERVATION_ERRORS = new Map([
 const MANAGED_AGENT_READ_ROUTE_TTL_MS = 60_000;
 
 const KSXC_WPS_FAILURES = new Map([
-  ['KSXC_WPS_CONNECTION_REQUIRED', { status: 409, message: '请先在「设置 → KSXC → 托管 Agent」登录 WPS 企业账号。' }],
-  ['KSXC_WPS_AUTH_REJECTED', { status: 403, message: 'WPS 企业账号授权已失效，请在「设置 → KSXC → 托管 Agent」重新登录。' }],
+  ['KSXC_WPS_CONNECTION_REQUIRED', { status: 409, message: '请先在「设置 → 模型 → 提供商 → KSXC → 托管 Agent」登录 WPS 企业账号。' }],
+  ['KSXC_WPS_AUTH_REJECTED', { status: 403, message: 'WPS 企业账号授权已失效，请在「设置 → 模型 → 提供商 → KSXC → 托管 Agent」重新登录。' }],
   ['KSXC_CALLER_IDENTITY_REQUIRED', { status: 403, message: '请使用有此 Agent 管理权限的个人账号关联 WPS 授权。' }],
   ['VERSION_CONFLICT', { status: 409, code: 'KSXC_AUTH_VERSION_CHANGED', message: '云端实例版本已变化，请重新读取凭据状态后提交。' }],
 ]);

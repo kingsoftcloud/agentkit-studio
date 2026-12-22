@@ -1,17 +1,17 @@
 ---
 title: "环境变量参考"
-description: "Studio 读取的 171 个环境变量名，按「可配置 / 平台注入 / 禁止修改」三档与命名空间分组。"
+description: "Studio 读取的 172 个环境变量名，按「可配置 / 平台注入 / 禁止修改」三档与命名空间分组。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 三档口径
 
-Studio 从进程环境读取 171 个变量名：其中 14 个是直接 `process.env.X` 读取，其余经注入的 `env` 参数或 `*_ENV_NAMES` 常量数组转发。
+Studio 从进程环境读取 172 个变量名：其中 14 个是直接 `process.env.X` 读取，其余经注入的 `env` 参数或 `*_ENV_NAMES` 常量数组转发。
 
 | 档位 | 标识 | 条数 | 含义 |
 | --- | --- | --- | --- |
-| 可配置 | `configurable` | 66 | 运维或开发者可以显式设置，未设置时走代码默认值。 |
+| 可配置 | `configurable` | 67 | 运维或开发者可以显式设置，未设置时走代码默认值。 |
 | 平台注入 | `platform` | 91 | 由容器、托管运行时或桌面外壳注入，手工设置通常会被覆盖或不生效。 |
 | 禁止修改 | `forbidden` | 14 | Studio 会读取，但值必须由凭证服务或设置界面持有；不要写进 shell profile、`.env` 或 CI 变量。 |
 
@@ -23,7 +23,7 @@ Studio 从进程环境读取 171 个变量名：其中 14 个是直接 `process.
 
 | 命名空间 | 条数 | 说明 |
 | --- | --- | --- |
-| `AGENTKIT` | 73 | Studio 自身的配置项。 |
+| `AGENTKIT` | 74 | Studio 自身的配置项。 |
 | `KSADK` | 32 | Skill、沙箱、记忆库与知识库的运行参数。 |
 | `OTHER` | 31 | 未归入命名空间的独立变量。 |
 | `AGENTENGINE` | 13 | AgentEngine 控制面注入的运行时身份与端点。 |
@@ -71,6 +71,7 @@ Studio 从进程环境读取 171 个变量名：其中 14 个是直接 `process.
 | `AGENTKIT_KSXC_COMPANY_CONFIG_PATH` | 可配置 | `src/host/services/ksxc.mjs` | — |
 | `AGENTKIT_KSXC_WPS_GATEWAY` | 可配置 | `src/host/services/ksxc.mjs` | — |
 | `AGENTKIT_KSXC_RELEASES_PATH` | 可配置 | `src/host/services/ksxc.mjs` | — |
+| `AGENTKIT_STUDIO_MOBILE_ORIGIN` | 可配置 | `src/host/services/mobile-origin.mjs` | — |
 | `AGENTKIT_STUDIO_INHERIT_LEGACY_CONFIG` | 可配置 | `src/host/services/platform.mjs` | — |
 | `AGENTKIT_STUDIO_NATIVE_DSH_CONFIG_FILE` | 平台注入 | `src/host/services/platform.mjs` | — |
 | `AGENTKIT_MCP_INVOCATION_IDENTITY` | 可配置 | `src/host/services/resources.mjs` | — |
@@ -233,7 +234,7 @@ Studio 从进程环境读取 171 个变量名：其中 14 个是直接 `process.
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 环境变量名 | `171` | 改名即破坏性变更 |
+| 环境变量名 | `172` | 改名即破坏性变更 |
 | 直读 | `14` | `process.env.X` 字面量 |
 | Host 转发 | `40` | `*_ENV_NAMES` 常量数组声明 |
 | 平台注入 | `91` | 手工设置会被覆盖 |

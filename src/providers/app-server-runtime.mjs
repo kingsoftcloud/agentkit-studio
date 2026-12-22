@@ -219,6 +219,14 @@ export function createAppServerRuntime(options, { id, label, ErrorClass, command
     const deltaItems = new Set();
     const reasoningItems = new Set();
     const commandFallback = createCodexCommandFallback(id);
+    // A commandExecution completion can arrive before its model-visible
+    // function_call_output. Hold the completion until the raw output is known so
+    // a sanitized aggregatedOutput never replaces the executor output.
+    const pendingCommandCompletions = new Map();
+    const flushPendingCommandCompletions = function* () {
+      for (const pending of pendingCommandCompletions.values()) yield pending.tool;
+      pendingCommandCompletions.clear();
+    };
     const finish = error => {
       if (closed) return;
       closed = true;
@@ -556,6 +564,12 @@ export function createAppServerRuntime(options, { id, label, ErrorClass, command
         }
         if (method === 'rawResponseItem/completed') {
           commandFallback.observeRaw(params.item);
+          const callId = String(params.item?.call_id || '');
+          const pending = pendingCommandCompletions.get(callId);
+          if (pending && params.item?.type === 'function_call_output' && typeof params.item.output === 'string') {
+            pendingCommandCompletions.delete(callId);
+            yield codexItemToolChunk(pending.item, 'completed', id, params.item.output);
+          }
           continue;
         }
         if (method === 'agentkit/tool/status') {
@@ -586,9 +600,13 @@ export function createAppServerRuntime(options, { id, label, ErrorClass, command
         if (method === 'item/completed') {
           const item = object(params.item || {}, 'completed item');
           if (item.id) phases.set(String(item.id), item.phase);
-          const tool = codexItemToolChunk(item, 'completed', id);
+          const rawOutput = item.type === 'commandExecution' ? commandFallback.rawOutput(String(item.id)) : undefined;
+          const tool = codexItemToolChunk(item, 'completed', id, rawOutput);
           commandFallback.observeNative(tool);
-          if (tool) yield tool;
+          if (tool) {
+            if (item.type === 'commandExecution' && rawOutput === undefined) pendingCommandCompletions.set(String(item.id), { item, tool });
+            else yield tool;
+          }
           if (item.type === 'reasoning' && !reasoningItems.has(String(item.id || ''))) {
             const text = completedReasoningText(item);
             if (text) yield { type: 'reasoning', text, phase: 'reasoning' };
@@ -599,6 +617,7 @@ export function createAppServerRuntime(options, { id, label, ErrorClass, command
           continue;
         }
         if (method === 'turn/completed') {
+          yield* flushPendingCommandCompletions();
           yield* commandFallback.flush();
           const turnResult = object(params.turn || {}, 'completed turn');
           if (turnResult.status !== 'completed') {
@@ -614,6 +633,7 @@ export function createAppServerRuntime(options, { id, label, ErrorClass, command
         }
       }
     } catch (error) {
+      yield* flushPendingCommandCompletions();
       yield* commandFallback.flush();
       throw asError(error);
     } finally {

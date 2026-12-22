@@ -123,7 +123,21 @@ openssl s_client -connect "$host:443" -servername "$host" </dev/null 2>/dev/null
 curl --fail --silent --show-error "https://$host/manifest.webmanifest"
 ```
 
-## Pair a local Studio with the mobile entry
+## Pair a desktop over the Internet
+
+Desktop owners can use **设置 → 远程连接 → 开启手机远控** without requesting a hostname or installing a registration file. Once connected, choose **生成手机配对二维码**. Scan it in the phone browser, enter the six digits shown on the computer, then select the paired Studio. The phone can use mobile data. The computer needs an Internet connection and Studio must stay open. Turning the switch off disconnects the tunnel. Use **查看配对记录 → 撤销设备授权** to remove a phone permanently.
+
+This requires coordinated support in the desktop, mobile site, Relay and Gateway. Self-service pairing is off by default. To prepare an environment with the feature enabled, use the following settings.
+
+1. Use a portal directly under the configured domain, for example `phone.example.com`. Route `*.studio.example.com` to the same ingress with a dedicated wildcard TLS certificate. Set `desktopPairing.enabled=true` and `desktopPairing.tlsSecret` on the mobile chart. The portal still needs its own certificate. Keep the private CONNECT listener off the public ingress.
+2. Set `allowDesktopPairing` to the boolean `true` in both the scoped Relay routing JSON and Gateway registry JSON. Retain the existing gateway bearer, private edge and cookie key. Both files require a `hosts` object, which may be empty in this mode. The chart's `studioHosts` list may also be empty. Reserve IDs matching `pc-[a-f0-9]{48}` for these desktops. Rate-limit new control connections and pairing requests at the Internet edge. The Relay keeps at most 128 dynamic routes by default.
+3. The default desktop portal is `https://agentkit-remote.agent.kspmas.ksyun.com`. For a separate test environment, set `AGENTKIT_STUDIO_MOBILE_ORIGIN` to its HTTPS portal origin before starting the test desktop. Pairings are specific to that portal and profile. The desktop initiates the outbound connection. No inbound port or local network discovery is needed.
+
+At first opt-in, Studio saves a random connector secret and private TLS key in the Host credential store. The public ID comes from the secret digest. Gateway verifies that binding and pins the desktop's self-signed certificate for the native login and later requests. The QR contains a single-use invitation. It omits the confirmation code, connector secret and private key. Changing the certificate invalidates the old pin and the phone needs to pair again.
+
+To roll back, turn off self-service in both services and remove the wildcard route and frame origin. If there are no static Hosts, disable the mobile entry as well. Existing installations with explicit Host registration continue using the configuration below.
+
+## Pair a preconfigured Studio with the mobile entry
 
 Route each registered Studio hostname and the mobile entry to the same ingress with trusted HTTPS. Use sibling hostnames under the same DNS suffix. Set `AGENTKIT_STUDIO_REMOTE_HOSTS` to the space-separated Studio hostnames and `AGENTKIT_STUDIO_REMOTE_FRAME_ORIGINS` to their HTTPS origins. Set `AGENTKIT_STUDIO_RELAY_CONTROL` to the scoped Relay control Service address. The Relay edge port stays private and Gateway uses it to select a registered Host.
 

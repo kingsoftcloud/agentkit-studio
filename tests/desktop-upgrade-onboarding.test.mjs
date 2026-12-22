@@ -13,7 +13,7 @@ test('desktop qualification follows localized Host settings and reads the build 
     const browser = await chromium.launch({ executablePath, headless: true });
     t.after(() => browser.close());
     const version = '0.3.0-rc.2.20260101.1';
-    for (const en of [true, false]) {
+    for (const en of [true, false]) for (const legacy of [true, false]) {
       const page = await browser.newPage();
       page.setDefaultTimeout(3000);
       await page.setContent(`
@@ -22,19 +22,31 @@ test('desktop qualification follows localized Host settings and reads the build 
           <nav>
             <button onclick="general.hidden=false; models.hidden=true">${en ? 'General' : '通用设置'}</button>
             <button onclick="models.hidden=false; general.hidden=true">${en ? 'Models' : '模型'}</button>
+            <button onclick="about.hidden=false; general.hidden=true">关于</button>
           </nav>
-          <div id="models" hidden><button>${en ? 'Edit' : '编辑'} 金山云模型服务</button></div>
+          <div id="models" hidden>
+            ${legacy ? `<button>${en ? 'Edit' : '编辑'} 金山云模型服务</button>` : `
+              <button onclick="providers.hidden=false">提供商</button>
+              <div id="providers" hidden>
+                <button>金山云模型服务</button>
+                <button onclick="actions.hidden=false">管理 金山云模型服务</button>
+                <div id="actions" hidden><button role="menuitem">编辑提供商</button></div>
+              </div>`}
+          </div>
           <div id="general" hidden>
             <span>隐私与数据</span>
             <button role="switch" aria-checked="true">下一句提示</button>
             <button role="switch" aria-checked="false">${en ? 'Upload session log when using the official model API' : '在使用官方模型 API 时上传 Session Log'}</button>
             <button role="switch" aria-checked="true">${en ? 'Enable new file preview' : '启用新版文件预览'}</button>
             <div>${en ? 'Current version: ' : '当前版本：'}AgentKit Studio 0.0.36 (${version})</div>
-            <details class="studio-version-details"><summary>组件与连接信息</summary><span>已连接</span></details>
+          </div>
+          <div class="studio-about" id="about" hidden>
+            <header><span>${version}</span></header>
+            <section class="studio-version-details"><h3>组件与连接信息</h3><span>${version}</span><span>已连接</span></section>
           </div>
         </div>`);
       await verifyDesktopGeneralSettings(page, version);
-      assert.equal(await page.locator('details').evaluate(el => el.open), true);
+      assert.equal(await page.locator('#about').isVisible(), true);
       await page.close();
     }
   });

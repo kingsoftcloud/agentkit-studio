@@ -1,4 +1,5 @@
 /** Launch the actually installed Windows app and verify rendered onboarding and build identity. */
+import { openStudioSettings } from './verify-studio-settings-menu.mjs';
 import { _electron as electron, expect } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -61,7 +62,7 @@ try {
   await page.screenshot({path:join(evidence,'windows-installed-ui.png'),fullPage:true});
   // Windows exposes both the brand row and the separate new-session button.
   await expect(page.getByRole('button',{name:/^(新会话|新建会话|New session|New chat)$/}).first()).toBeVisible({timeout:120000});
-  await page.getByRole('button',{name:/^(设置|Settings)$/}).click();
+  await openStudioSettings(page);
   Object.assign(onboardingProof, await verifyDesktopRemoteSettings(page, join(evidence, 'windows-remote.png')));
   Object.assign(onboardingProof, await verifyDesktopGeneralSettings(page, expectedVersion));
   await page.screenshot({path:join(evidence,'windows-version-settings.png'),fullPage:true});

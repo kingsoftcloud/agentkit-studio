@@ -21,8 +21,20 @@ export function desktopModelsButton(page) {
 export async function verifyDesktopGeneralSettings(page, version) {
   const dialog = page.getByRole('dialog', { name: /^(设置|Settings)$/ });
   await desktopModelsButton(page).click();
-  await expect(dialog.getByRole('button', { name: /^(编辑|Edit) 金山云模型服务/ })).toBeVisible({ timeout: 30000 });
-  await expect(dialog.getByRole('button', { name: /^(删除|Delete) 金山云模型服务/ })).toHaveCount(0);
+  // Qualification can also run against an older signed build with DSH's editor.
+  const providers = dialog.getByRole('button', { name: '提供商', exact: true });
+  const legacy = dialog.getByRole('button', { name: /^(编辑|Edit) 金山云模型服务/ });
+  await expect(providers.or(legacy)).toBeVisible({ timeout: 30000 });
+  if (await providers.isVisible()) {
+    await providers.click();
+    await expect(dialog.getByRole('button', { name: '金山云模型服务', exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: '管理 金山云模型服务', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: '编辑提供商', exact: true })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: '删除提供商', exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+  } else {
+    await expect(dialog.getByRole('button', { name: /^(删除|Delete) 金山云模型服务/ })).toHaveCount(0);
+  }
   await dialog.getByRole('button', { name: /^(通用设置|General)$/ }).click();
   await expect(dialog.getByText('隐私与数据', { exact: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'AgentKit Studio', exact: true })).toHaveCount(0);
@@ -32,7 +44,10 @@ export async function verifyDesktopGeneralSettings(page, version) {
   const installed = dialog.getByText(/^(当前版本：|Current version: )AgentKit Studio \S+ \(/);
   await expect(installed).toBeVisible({ timeout: 30000 });
   await expect(installed).toContainText(`(${version})`);
-  await dialog.getByText('组件与连接信息', { exact: true }).click();
+  const nav = dialog.getByRole('navigation');
+  await expect(nav.getByRole('button', { name: /^(Agent 预设|Agent presets)$/i })).toHaveCount(0);
+  await nav.getByRole('button', { name: '关于', exact: true }).click();
+  await expect(dialog.locator('.studio-about header').getByText(version, { exact: true })).toBeVisible();
   await expect(dialog.locator('.studio-version-details').getByText('已连接', { exact: true })).toBeVisible();
   return { desktopGeneralSettingsVisible: true, hostConnected: true, builtInKsyunVisible: true,
     desktopPrivacyVisible: true, officialSessionLogUploadDefault: false, newFilePreviewDefault: true };
@@ -42,11 +57,13 @@ export async function verifyDesktopGeneralSettings(page, version) {
 export async function verifyDesktopRemoteSettings(page, screenshotPath) {
   await page.getByRole('button', { name: '远程连接', exact: true }).click();
   const panel = page.getByRole('region', { name: '手机远控', exact: true });
-  await expect(panel).toContainText('尚未登记', { timeout: 15000 });
-  await expect(panel.getByRole('checkbox')).toHaveCount(0);
+  const toggle = panel.getByRole('switch', { name: '开启手机远控' });
+  await expect(toggle).toBeVisible({ timeout: 15000 });
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await expect(panel.getByRole('button', { name: '生成手机配对二维码' })).toHaveCount(0);
   await panel.screenshot({ path: screenshotPath });
-  return { desktopRemoteSettingsVisible: true, unregisteredPairingDisabled: true };
+  return { desktopRemoteSettingsVisible: true, mobilePairingOptIn: true };
 }
 
 /**

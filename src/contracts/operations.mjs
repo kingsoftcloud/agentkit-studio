@@ -64,6 +64,7 @@ export const STUDIO_OPERATION_IDS = /* @__PURE__ */ Object.freeze(/** @type {con
   "agents/create-local",
   "agents/update-cloud",
   "agents/ensure-preset",
+  "agents/preset-models",
   "agents/cloud-chat-readiness",
   "agents/cloud-chat-interaction",
   "agents/managed-delete",

@@ -12,6 +12,8 @@ const root = process.cwd();
 assert.ok(process.env.AGENTKIT_DSH_ROOT && process.env.DSH_HOME && process.env.AGENTKIT_HOME);
 // Keep the isolated Web profile from reading legacy cloud credentials during preset recovery.
 process.env.AGENTKIT_STUDIO_INHERIT_LEGACY_CONFIG = '0';
+// runProfile runs inside this verifier, so argv alone cannot identify the Host modules.
+process.env.AGENTKIT_DSH_HOST_ENTRY = join(process.env.AGENTKIT_DSH_ROOT, 'apps/cli/lib/bin.js');
 const output = join(root, '.artifacts/public-web');
 await mkdir(output, { recursive: true });
 await mkdir(process.env.AGENTKIT_HOME, { recursive: true });
@@ -86,7 +88,7 @@ try {
   const ui = JSON.parse(await readFile(join(output, 'real-web-ui.json'), 'utf8'));
   assert.equal(ui.passed, true); assert.equal(ui.rendererErrors, 0);
   const checks = ['checks', 'stateChecks', 'pageChecks', 'routeFailureChecks'].flatMap(key => ui[key] || []);
-  assert.equal(checks.length, 31);
+  assert.equal(checks.length, 32);
   assert.ok(checks.every(check => check.passed));
   assert.ok(requests >= 3);
   const report = { evidence: 'real-installed-dsh-web-controlled-loopback-model', passed: true, checks: checks.length, rendererErrors: 0, modelRequests: requests, externalProviderUsed: false, cloudMutations: false };

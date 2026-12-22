@@ -145,7 +145,9 @@ test('native DSH projects existing and edited Starliu Responses routes for the l
     hooks.get('llm-pi-ai/request-headers')({ baseURL: projected['agentkit-studio-shared'].baseURL }, headers, () => headers);
     assert.ok(headers.has('x-agentkit-local-model-proxy'));
     const changed = { providers: { 'agentkit-studio-new': { ...gateway, baseURL: 'https://kspmas.ksyun.com/v1/' } } };
-    assert.match(hooks.get('internal/config')(provider, () => changed).providers['agentkit-studio-new'].baseURL, /\/https\/v1$/);
+    const httpsURL = hooks.get('internal/config')(provider, () => changed).providers['agentkit-studio-new'].baseURL;
+    assert.match(httpsURL, /\/https\/v1$/);
+    assert.equal(changed.providers['agentkit-studio-new'].baseURL, 'https://kspmas.ksyun.com/v1/');
   } finally { await dispose(); }
   assert.equal(provider.effective, raw);
 });

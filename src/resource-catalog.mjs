@@ -44,8 +44,14 @@ export async function listStudioResources({ query = {}, models, localMcpStore, s
   if (kind === 'model') {
     const settings = !query.profileId && models.settings ? await models.settings() : {};
     const profiles = (settings.modelProfiles || []).filter(item => item.enabled !== false);
+    const defaultProfile = profiles.find(item => item.default) || profiles[0];
     let catalog, warnings = [];
-    try { catalog = await models.catalog(String(query.profileId || '')); }
+    // StarOrigin Harness needs an installed profile for each turn.
+    try {
+      catalog = query.runtimeType === 'harness'
+        ? { items: [], defaultModel: defaultProfile?.id }
+        : await models.catalog(String(query.profileId || ''));
+    }
     catch (error) {
       if (!profiles.length) throw error;
       catalog = {items:[],defaultModel:profiles.find(item=>item.default)?.id || profiles[0].id};
@@ -63,7 +69,6 @@ export async function listStudioResources({ query = {}, models, localMcpStore, s
       };
       return profile?.connectionName ? { connectionName: profile.connectionName } : {};
     };
-    const defaultProfile = profiles.find(item => item.default) || profiles[0];
     const configured = profiles.map(item => ({
       resourceId: item.id, name: item.displayName || item.modelName || item.id, source: '本地模型配置',
       status: item.credentialConfigured === false ? 'credential-missing' : 'configured', kind,

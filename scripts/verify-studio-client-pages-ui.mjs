@@ -1,3 +1,4 @@
+import { openStudioSettings } from './verify-studio-settings-menu.mjs';
 import assert from 'node:assert/strict';
 
 /** Synthetic Agent only, exercised through the actual installed product UI. */
@@ -37,7 +38,7 @@ export async function verifyStudioClientPages(page) {
 
     // A signed-out account can show a deployment warning even for local drafts.
     // Check the same content in the default window and in a window tall enough to fit it.
-    const viewport = page.viewportSize();
+    const viewport = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
     const tallHeight = Math.max(900, viewport.height);
     try {
       for (const windowHeight of new Set([viewport.height, tallHeight])) {
@@ -57,8 +58,29 @@ export async function verifyStudioClientPages(page) {
     } finally {
       await page.setViewportSize(viewport);
     }
-    await search.fill('');
     checks.push({ name: 'short-agent-directory-has-no-vertical-overflow', passed: true });
+
+    phase = 'runtime-catalog-return';
+    const targets = directory.getByRole('button', { name: '运行目标', exact: true });
+    await targets.click();
+    const catalogPage = directory.getByRole('region', { name: '运行目标' });
+    const back = catalogPage.getByRole('button', { name: '返回智能体列表' });
+    await back.waitFor();
+    // A renderer click alone succeeds even when the desktop title bar takes the real click.
+    assert.ok(await back.evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      const strip = document.querySelector('[data-studio-macos-drag-strip], [data-studio-window-drag-strip]');
+      return rect.top >= (strip?.getBoundingClientRect().bottom || 0)
+        && button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    }), 'the return control must be visible below the desktop drag strip');
+    await catalogPage.getByRole('button', { name: '使用 Codex Agent 新建智能体' }).click();
+    assert.equal(await page.getByRole('radio', { name: 'Codex Agent' }).getAttribute('aria-checked'), 'true');
+    await page.getByRole('button', { name: '返回运行目标' }).click();
+    await back.click();
+    await targets.waitFor();
+    assert.equal(await search.inputValue(), `NO_AGENT_${suffix}`);
+    await search.fill('');
+    checks.push({ name: 'runtime-selection-returns-to-filtered-directory', passed: true });
 
     phase = 'open-agent-create-form';
     await page.getByRole('button', { name: '新建', exact: true }).click();
@@ -264,11 +286,12 @@ export async function verifyStudioClientPages(page) {
 
     phase = 'settings';
     for (let cycle = 0; cycle < 2; cycle++) {
-      await page.getByRole('button', { name: '设置', exact: true }).click();
+      await openStudioSettings(page);
       const dialog = page.getByRole('dialog');
       await dialog.getByRole('button', { name: '通用设置', exact: true }).click();
       assert.equal(await dialog.getByRole('button', { name: 'AgentKit Studio', exact: true }).count(), 0);
-      await dialog.getByText('组件与连接信息', { exact: true }).click();
+      assert.equal(await dialog.getByRole('button', { name: 'Agent 预设', exact: true }).count(), 0);
+      await dialog.getByRole('navigation').getByRole('button', { name: '关于', exact: true }).click();
       await dialog.locator('.studio-version-details').getByText('已连接', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden', timeout: 10000 });
@@ -276,15 +299,14 @@ export async function verifyStudioClientPages(page) {
     checks.push({ name: 'migrated-settings-reopen-host-ready', passed: true, cycles: 2 });
 
     phase = 'credential-guide';
-    await page.getByRole('button', { name: '设置', exact: true }).click();
+    await openStudioSettings(page, /^模型$/);
     const settings = page.getByRole('dialog');
-    await settings.getByRole('button', { name: '模型', exact: true }).click();
-    await settings.getByRole('button', { name: '重新打开凭证引导', exact: true }).click();
+    await settings.getByRole('button', { name: '重新打开配置向导', exact: true }).click();
     const guide = page.getByRole('dialog').filter({ has: page.locator('[data-studio-onboarding-stage]') });
     await guide.getByText('可以开始对话了', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
     await guide.getByRole('button', { name: '更换模型', exact: true }).click();
     await guide.waitFor({ state: 'hidden', timeout: 10000 });
-    await page.getByRole('button', { name: '添加模型提供商', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
+    await page.getByRole('dialog').getByRole('button', { name: '提供商', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
     await page.keyboard.press('Escape');
     checks.push({ name: 'credential-guide-reopen-configured-native-model-settings', passed: true, credentialsWritten: false });
     return checks;

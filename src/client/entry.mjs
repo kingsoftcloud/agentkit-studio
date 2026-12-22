@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     }) };
     return {
       name: 'agentkit-studio',
-      inject: ['slots', 'layout', 'sidebarRight', 'sidebarRightTabs', 'theme', 'connection', 'remote', 'remote.session', 'remote.settings', 'remote.credentials', 'remote.llm', 'remote.agentPresets', 'remote.commands', 'sessions', 'modelDirectories', 'uiConversation'],
+      inject: ['slots', 'layout', 'sidebarRight', 'sidebarRightTabs', 'theme', 'connection', 'remote', 'remote.session', 'remote.settings', 'remote.credentials', 'remote.llm', 'remote.models', 'remote.agentPresets', 'remote.commands', 'sessions', 'modelDirectories', 'uiConversation'],
       async apply(ctx) {
         let harnessUIError = false;
         const active = await loadActiveStarHarnessUI().catch(error => {
@@ -31,6 +31,9 @@ window.__ModuleLoader__.load({
         });
         // Retain the actual descriptor for reloads even when DSH owns the transcript.
         mountStudio(ctx, createStudioApp({ ...runtime, DshConnectorLinks: createDshConnectorLinks(ctx, runtime.React),
+          presetVisibility: require('@deepseek-ai/dsh-client-store').createSnapshotStore(false, {
+            persist: { name: 'agentkit-studio.settings.show-agent-presets' },
+          }),
           harnessUI: compatibleHarnessUI(ctx.slots, active?.module), harnessUIDescriptor: active?.descriptor, harnessUIError }));
         ctx.effect(() => watchStarHarnessUI(window, active?.descriptor));
       },

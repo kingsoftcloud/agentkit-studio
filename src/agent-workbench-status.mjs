@@ -49,10 +49,16 @@ export function localPublicationStatus(localAgent, deployments = [], cloudStatus
     if (revision > (localAgent.metadata.restoreSource.localRevision ?? 1)) return 'changed';
     if (cloudStatus === 'available' || cloudStatus === 'linked') return 'imported';
   }
-  if (cloudStatus === 'unknown') return 'unknown';
+  const deployed = active.filter(record => ready.has(record.state) && Number.isSafeInteger(record.revision));
+  // A confirmed local READY receipt is enough to report local changes, even
+  // when the cloud catalog is temporarily unavailable. Keep cloud status
+  // unknown so callers cannot mistake this for a live cloud observation.
+  if (cloudStatus === 'unknown') {
+    const readyMatch = active.length === 1 && deployed.length === 1 && deployed[0].revision === revision;
+    return readyMatch && !servingVersionChanged(deployed[0], cloudAgent) ? 'current' : 'unknown';
+  }
   if (active.some(record => (publishing.has(record.state) || record.state === 'UPDATE_UNKNOWN')
     && (record.rollout?.revision ?? record.revision) === revision)) return 'pending';
-  const deployed = active.filter(record => ready.has(record.state) && Number.isSafeInteger(record.revision));
   if (deployed.some(record => record.revision !== revision)) return 'changed';
   if (active.length !== deployed.length) return 'unknown';
   if (deployed.length === 1 && servingVersionChanged(deployed[0], cloudAgent)) return 'changed';

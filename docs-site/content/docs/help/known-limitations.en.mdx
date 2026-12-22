@@ -28,7 +28,7 @@ The [runtime comparison](../deployment/runtimes-compare.mdx) lists the requireme
 | DSH Native | `dsh-native` | Default for new Agents. Configure a model before use. |
 | StarOrigin Harness | `harness` | [Install, enable and bind a workspace](../guides/star-harness.mdx). |
 | Codex | `codex` | Check the plugin and provider. |
-| KSXC | `ksxc` | Check **Settings → KSXC**, model access and the gateway. |
+| KSXC | `ksxc` | Check **Settings → Models → Providers → KSXC**, model access and the gateway. |
 
 In addition, the **in-process Harness is retired**:
 
@@ -96,7 +96,7 @@ See [Interface tour · Why there is no URL](../getting-started/interface.mdx#why
 | Item | Status |
 | --- | --- |
 | Host version must **match exactly** | `engines.dsh = 0.3.0-rc.2` (`package.json#engines.dsh`); a mismatch is refused at startup |
-| Product version and host version differ | Check the desktop version under **Settings → General → Version and updates**. Expand **Component and connection details** for plugin and host versions. |
+| Product version and host version differ | Check all three versions under **Settings → About AgentKit Studio**. In builds without **About**, expand **General → Version and updates → Component and connection details**. |
 | `engines.node` matches the DSH baseline | Both require `^24.22.3 \|\| >=26.13.1`; Node 22 and 25 are unsupported. Local development uses 24.22.3 from `.node-version` |
 | `dist/` is not committed | Generated locally; `make dev` and `make pack` rebuild it |
 

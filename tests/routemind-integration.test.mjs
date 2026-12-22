@@ -51,7 +51,9 @@ test('custom anonymous search accepts public HTTPS and local HTTP and rejects in
 
 test('matching model names retain their upstream supplier identity', () => {
   const profile = { modelName: 'deepseek-flash' };
-  assert.equal(modelPresentationProvider({ ...profile, baseUrl: 'http://kspmas.ksyun.com/v1' }).name, '星流');
+  const kingsoft = { ...profile, baseUrl: 'https://kspmas.ksyun.com/v1', provider: 'ksyun', id: 'default' };
+  assert.deepEqual(modelPresentationProvider(kingsoft), { id: 'agentkit-studio-ksyun-http-kspmas-ksyun-com-v1', name: '金山云模型服务' });
+  assert.deepEqual(modelPresentationProvider({ ...kingsoft, connectionName: '团队', dshProvider: 'team' }), { id: 'team', name: '团队' });
   assert.equal(modelPresentationProvider({ ...profile, baseUrl: 'https://api.deepseek.com/v1' }).name, 'DeepSeek 官方');
 });
 

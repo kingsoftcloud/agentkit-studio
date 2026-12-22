@@ -1,11 +1,37 @@
 export default String.raw`
+.agentkit-settings-anchor { flex: 1; min-width: 0; }
+.agentkit-settings-menu[role="menu"] { width: min(216px, calc(100vw - 24px)); }
+/* Keep the Host's settings seats and compact layout. Style the shared
+   desktop rail through the accessible dialog and navigation landmarks. */
+@media (min-width: 768px) {
+  [role="dialog"][data-shortcut-modal="settings"] {
+    --studio-settings-accent: #495fdf;
+    --studio-settings-link: #4056d3;
+    --dsw-specific-sidebar-nav-item-active: color-mix(in srgb, var(--studio-settings-accent) 10%, transparent);
+    width: 914px; height: min(690px, calc(100vh - 2 * max(24px, var(--dsh-frame-overlay-top, 24px))));
+    grid-template-columns: 182px minmax(0, 1fr);
+    border-radius: 16px;
+  }
+  body[data-ds-dark-theme] [role="dialog"][data-shortcut-modal="settings"] {
+    --studio-settings-link: #a2b2ff;
+    --dsw-specific-sidebar-nav-item-active: color-mix(in srgb, var(--studio-settings-link) 12%, transparent);
+  }
+  [data-shortcut-modal="settings"] > nav {
+    background: color-mix(in srgb, var(--dsw-alias-label-primary) 2.5%, transparent);
+    border-inline-end: 1px solid var(--dsw-alias-border-l3); padding: 12px 10px;
+  }
+  [data-shortcut-modal="settings"] > nav button { height: 36px; border-radius: 8px; font-size: 13px; }
+  [data-shortcut-modal="settings"] > nav button[aria-current="true"] { color: var(--studio-settings-link); font-weight: 500; }
+}
+.agentkit-settings-launcher[data-wide="true"] > svg:last-child { margin-inline-start: auto; color: var(--dsw-alias-label-tertiary); }
+.agentkit-settings-launcher[data-wide="true"][aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
 .agentkit-settings-launcher {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
   height: 42px; padding: 0 10px 0 8px; margin: 0; box-sizing: border-box;
   border: 0; border-radius: var(--dsw-radius-md, 12px); background: transparent;
   color: var(--dsw-alias-label-primary); cursor: pointer; font: inherit; font-size: 14px;
 }
-.agentkit-settings-launcher:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.agentkit-settings-launcher:hover, .agentkit-settings-launcher[aria-expanded="true"] { background: var(--dsw-alias-interactive-bg-hover); }
 .agentkit-settings-launcher:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #4b73e8); outline-offset: 2px; }
 .agentkit-settings-launcher[data-wide="false"] { flex: none; width: 36px; height: 36px; padding: 0; gap: 0; justify-content: center; }
 /* Secondary buttons keep their own label color on the neutral hover surface.

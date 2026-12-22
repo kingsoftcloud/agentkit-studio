@@ -1,3 +1,4 @@
+import { isStudioPreset } from './agent-model-scope.mjs';
 import { createTemplateCacheRow } from './template-cache-row.mjs';
 import { installSessionLocations } from './session-location.mjs';
 import { selectCloudPermissionPresentation } from './cloud-permission.mjs';
@@ -12,16 +13,19 @@ import { installProductCopy } from '../../product-copy.mjs';
 import { installNativeToolViews } from './native-tool-view.mjs';
 import { installTaskTimeline } from './task-timeline.mjs';
 import { installPromptPrediction } from './prompt-prediction.mjs';
+import { createTurnWaitStatus } from './turn-wait-status.mjs';
 import { installModelLabel } from './model-label.mjs';
 import { routeMindOverview } from '../pages/routemind-detail.mjs';
-import { installKsxcVisibility } from './ksxc-visibility.mjs';
+import { createKsxcVisibility } from './ksxc-visibility.mjs';
 import { installMobileRemoteSettings } from './mobile-remote-settings.mjs';
 import { installAgentShortcuts } from './agent-shortcuts.mjs';
 import { mountTurnExecutionView } from './turn-execution-view.mjs';
+import { createModelEditor } from './model-editor.mjs';
+import { createModelsPage } from '../pages/models.mjs';
 
 export function mountStudio(ctx, app) {
   const { ui, authoring, connectionOwner, hostRemote, actions, documentEffects, createDshModelBridge, writeConversationAgent, window, CustomEvent } = app;
-  const { React, BRAND, PANELS, StudioMark, StudioWordmark, AgentContextSelector, CloudPermissionPresentation, CloudSessionStatus, CodexPluginMarketItem, StarHarnessItem, KsxcSettings, CredentialOnboarding, ModelSettingsSection, StudioShell, StudioPanelIcon, StudioSettingsLauncher } = ui;
+  const { React, BRAND, PANELS, StudioMark, StudioWordmark, AgentContextSelector, CloudPermissionPresentation, CloudSessionStatus, CodexPluginMarketItem, StarHarnessItem, CredentialOnboarding, ModelSettingsSection, StudioShell, StudioPanelIcon, StudioSettingsLauncher } = ui;
   const { createElement: h } = React;
   const mobileRemoteHostOrigin = window.__AGENTKIT_STUDIO__?.mobileRemoteHostOrigin;
   const pairedMobileView = Boolean(mobileRemoteHostOrigin && window.location?.origin === mobileRemoteHostOrigin);
@@ -29,6 +33,9 @@ export function mountStudio(ctx, app) {
   installNativeToolViews(ctx, React);
   installTaskTimeline(ctx, { ui, hostRemote }, ui.installHarnessTimeline);
   installPromptPrediction(ctx, { React, h, window });
+  ctx.slots.inject('conversation.input.dock', () => ctx.slots.register(
+    { name: 'conversation.input.dock', id: 'agentkit-studio-turn-wait', order: 90 }, createTurnWaitStatus(React),
+  ));
   installModelLabel(ctx, { React, ReactDOM: ui.ReactDOM, Tag: ui.Tag, hostRemote, window, pairedMobileView });
   const { adoptProductDocumentTitle, adoptProductDocumentBrand, installResponsiveStyles, installStudioFormStyles, installWindowDragRegion } = documentEffects;
   const { openAgentAuthoring } = authoring;
@@ -59,7 +66,9 @@ export function mountStudio(ctx, app) {
     window.dispatchEvent(new CustomEvent('agentkit-studio:credential-recheck'));
     return release;
   }, 'agentkit-studio:remote-connection');
-  if (!pairedMobileView && typeof hostRemote.mobileRemoteStatus === 'function') installMobileRemoteSettings(ctx, { React, hostRemote, window });
+  if (!pairedMobileView && typeof hostRemote.mobileRemoteStatus === 'function') {
+    installMobileRemoteSettings(ctx, { React, Switch: ui.Switch, hostRemote, window });
+  }
   ctx.on('connection/reset', () => { window.dispatchEvent(new CustomEvent('agentkit-studio:credential-recheck')); window.dispatchEvent(new CustomEvent('agentkit-studio:connection-reset')); });
   // DSH owns the single global plugin center: its own 已安装 / 发现 tabs are the
   // market, so Studio contributes no market row of its own. Codex stays an
@@ -101,11 +110,16 @@ export function mountStudio(ctx, app) {
   // applies an Agent's model and permission defaults. Observe the same
   // public selection event and project the Agent binding onto the blank
   // Session after DSH has accepted the preset.
+  const applying = new Map();
   const applyNativeAgentDefaults = async (sessionId, selectedPreset) => {
-    if (app.closed()) return;
+    applying.delete(sessionId);
+    if (app.closed() || !isStudioPreset(selectedPreset)) return;
+    const token = {};
+    applying.set(sessionId, token);
+    const superseded = () => app.closed() || applying.get(sessionId) !== token;
     try {
       const roster = await hostRemote.agents();
-      if (app.closed()) return;
+      if (superseded()) return;
       const session = ctx.sessions?.list?.getSnapshot?.().byId?.[sessionId];
       const presetId = String(selectedPreset || session?.projectionValues?.agentPreset || '');
       const agent = (roster?.items || []).find(item => {
@@ -115,16 +129,18 @@ export function mountStudio(ctx, app) {
       if (!agent) return;
       const agentId = String(agent?.metadata?.id || agent?.id || '').trim();
       const admission = await hostRemote.ensureDshPreset(agentId, '', presetId, session?.cwd ?? null);
-      if (app.closed()) return;
+      if (superseded()) return;
       if (admission.modelSelection) {
         const selected = await selectSessionModel(ctx.remote, { sessionId, ...admission.modelSelection, saveDefault: false });
-        if (app.closed()) return;
+        if (superseded()) return;
         if (!selected?.ok) console.warn('[agentkit-studio] Agent model selection failed:', selected.error?.message || selected.error);
       }
       const permission = await ctx.remote?.commands?.execute?.(sessionId, '/permission workspace-write', []);
       if (permission && permission.ok === false) console.warn('[agentkit-studio] Agent permission default was not applied:', permission.error?.message || permission.error);
     } catch (error) {
       console.warn('[agentkit-studio] Native Agent session defaults unavailable:', error?.message || error);
+    } finally {
+      if (applying.get(sessionId) === token) applying.delete(sessionId);
     }
   };
   if (studioPresets) {
@@ -149,10 +165,12 @@ export function mountStudio(ctx, app) {
   ctx.slots.inject('settings.general.group.data.item', () => ctx.slots.register(
     { name: 'settings.general.group.data.item', id: 'agentkit-template-cache', order: 95 }, createTemplateCacheRow(React, hostRemote),
   ));
-  // The public launcher owns only the entry button. DSH retains settings
-  // state, shortcuts and the original modal, including Studio's sections.
+  // Only the launcher changes. DSH owns the dialog, keyboard shortcut and section registry.
   ctx.slots.inject('settings.launcher', () => ctx.slots.register(
-    { name: 'settings.launcher', locale: 'settings', priority: -20 }, StudioSettingsLauncher,
+    {
+      name: 'settings.launcher', locale: 'settings', priority: -20,
+      inject: () => ({ getSections: () => ctx.slots.entries('settings.section').map(entry => entry.options) }),
+    }, StudioSettingsLauncher,
   ));
   // DSH owns the official composer and its native session.prompt path.
   // Studio does not inject a sink or bridge into InputHub. The authoring
@@ -189,7 +207,7 @@ export function mountStudio(ctx, app) {
     ));
     ctx.slots.inject('conversation.input.left', () => ctx.slots.register(
       { name: 'conversation.input.left', id: 'agentkit-studio-welcome-agent', order: -10 },
-      props => h(AgentContextSelector, { ...props, studioRemote: ctx.remote }),
+      props => h(AgentContextSelector, { ...props, studioRemote: ctx.remote, modelDirectories: ctx.get('modelDirectories') }),
     ));
   }
   ctx.slots.inject('conversation.input.permission.presentation', () => ctx.slots.register({
@@ -327,22 +345,37 @@ export function mountStudio(ctx, app) {
     ctx.slots.inject('settings.section', () => ctx.slots.register({
       name: 'settings.section', id: 'agentkit-cloud-credentials', order: 190, label: '云端凭证',
     }, () => h(ModelSettingsSection, { mode: 'cloud' })));
-    ctx.effect(() => installKsxcVisibility({
-      ctx, hostRemote, window, CustomEvent, render: () => h(KsxcSettings),
-    }), 'agentkit-studio: KSXC gateway visibility');
+    const ksxc = createKsxcVisibility({ hostRemote, window, CustomEvent });
+    ctx.effect(ksxc.start, 'agentkit-studio: KSXC gateway visibility');
     ctx.slots.inject('settings.general.group.interaction.item', () => ctx.slots.register(
       { name: 'settings.general.group.interaction.item', id: 'agentkit-prompt-prediction', order: 95 }, ui.StudioPromptPrediction,
     ));
     if (window.dshDesktop?.telemetry) ctx.slots.inject('settings.general.group.data.item', () => ctx.slots.register(
       { name: 'settings.general.group.data.item', id: 'agentkit-privacy', order: 96 }, ui.StudioPrivacySettings,
     ));
-    ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register(
-      { name: 'settings.general.group.updates.item', id: 'agentkit-version-details', order: 102 }, ui.StudioVersionDetails,
+    ctx.slots.inject('settings.section', () => ctx.slots.register({
+      name: 'settings.section', id: 'agentkit-about', order: 1000, label: '关于',
+    }, () => h(ui.StudioAbout, { studioPresets })));
+    ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+      name: 'settings.section.icon', id: 'agentkit-about',
+    }, ({ size }) => h(ui.InfoIcon, { size })));
+    if (studioPresets) ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+      name: 'settings.section.icon', id: 'agent-presets', priority: -20,
+    }, ui.StudioPresetIcon));
+    if (window.dshDesktop?.updates) ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register(
+      { name: 'settings.general.group.updates.item', id: 'agentkit-update', order: 102 }, ui.StudioUpdate,
     ));
-    ctx.slots.inject('settings.models.footer', () => ctx.slots.register(
-      { name: 'settings.models.footer', id: 'agentkit-credential-guide', order: 100 },
-      () => h('button', { type: 'button', style: ui.buttonStyle(),
-        onClick: () => window.dispatchEvent(new CustomEvent('agentkit-studio:credential-onboarding')) }, '重新打开凭证引导'),
-    ));
+    for (const [id, Icon] of [
+      ['agentkit-cloud-credentials', ui.settingsIcons?.IconShieldOutlineRegular],
+      ['agentkit-studio-mobile-remote', ui.settingsIcons?.IconRemoteConnectionOutlineRegular],
+    ]) {
+      if (Icon) ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+        name: 'settings.section.icon', id,
+      }, ({ size }) => h(Icon, { size })));
+    }
+    const ModelsPage = createModelsPage(ui, createModelEditor({ remote: ctx.remote, hostRemote }), window, ksxc);
+    ctx.slots.inject('settings.section', () => ctx.slots.register({
+      name: 'settings.section', id: 'models', order: 10, label: '模型',
+    }, ModelsPage));
   }
 }

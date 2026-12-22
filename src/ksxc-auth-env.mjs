@@ -30,7 +30,7 @@ export function changedKsxcGatewayOrigin(previous, next) {
 }
 
 const wpsRequired = {
-  code: 'KSXC_CONNECTION_REQUIRED', message: '请在「设置 → KSXC → 托管 Agent」绑定 WPS 企业账号。',
+  code: 'KSXC_CONNECTION_REQUIRED', message: '请在「设置 → 模型 → 提供商 → KSXC → 托管 Agent」绑定 WPS 企业账号。',
 };
 const ksxcChatFailures = new Map([
   ['KSXC_EXPLICIT_AUTH_REJECTED', {

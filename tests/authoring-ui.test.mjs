@@ -68,7 +68,7 @@ test('the Agent picker keeps creation separate from search results and only offe
   const React = {
     createElement: (type, props, ...children) => ({ type, props, children }),
     useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
-    useEffect() {},
+    useEffect() {}, useLayoutEffect() {}, useRef: current => ({ current }),
   };
   const render = selected => {
     const Picker = createAgentSelector({ ui: { React, Menu: 'menu' }, authoring: { request }, readConversationAgent: () => selected });
@@ -89,7 +89,7 @@ test('the Agent picker keeps creation separate from search results and only offe
 });
 
 test('only a blank session mounts the welcome picker and its authoring entry', () => {
-  const React = { createElement: (type, props) => ({ type, props }) };
+  const React = { createElement: (type, props) => ({ type, props }), useLayoutEffect() {} };
   const Picker = createAgentSelector({ ui: { React } });
   const byId = { blank: { blank: true }, active: { blank: false } };
   const useSessions = select => select({ byId });

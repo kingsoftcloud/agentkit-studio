@@ -1,74 +1,111 @@
 import { KSXC_CHANGED } from './ksxc-settings.mjs';
 import { STAR_HARNESS_CHANGED } from './star-harness.mjs';
-import { createStatusText } from '../components/status-text.mjs';
-import { ALLOWED_RUNTIME_TYPES as DEFAULT_ALLOWED_RUNTIME_TYPES, BRAND as DEFAULT_BRAND, RUNTIME_LABELS as DEFAULT_RUNTIME_LABELS } from '../theme.mjs';
+import { agentIcon, agentStatus, createAgentTableControls } from '../components/agent-table.mjs';
+import { createFormKit } from '../components/form-kit.mjs';
+import { ksxcAuthoringAccess, ksxcGatewayReachable } from '../dsh/ksxc-visibility.mjs';
+import { ALLOWED_RUNTIME_TYPES, RUNTIME_DESCRIPTIONS, RUNTIME_LABELS } from '../theme.mjs';
 
-export function createRuntimeCatalogPage({
-  ui: { React: { createElement: h, useEffect, useState, useRef }, EmptyState, SectionHeading, buttonStyle, ALLOWED_RUNTIME_TYPES = DEFAULT_ALLOWED_RUNTIME_TYPES, BRAND = DEFAULT_BRAND, RUNTIME_LABELS = DEFAULT_RUNTIME_LABELS },
-  hostRemote, window = globalThis.window, CustomEvent = globalThis.CustomEvent
-}) {
-  const Pill = createStatusText(h);
-  function RuntimeCatalogPage({ onNavigate }) {
-    const [status, setStatus] = useState('loading');
-    const [items, setItems] = useState([]);
-    const [codexProviderReady, setCodexProviderReady] = useState(true);
-    const [starHarnessReady, setStarHarnessReady] = useState(false);
-    const [error, setError] = useState('');
-    const [ksxcReady, setKsxcReady] = useState(false);
-    const loadRevision = useRef(0);
-    const directServerMode = Boolean(window.__AGENTKIT_STUDIO__?.controlPlane === 'agentengine-server');
-    const load = async () => {
-      const revision = ++loadRevision.current;
-      setStatus('loading'); setError('');
+export function createRuntimeCatalogPage({ ui, icons = {}, hostRemote, window = globalThis.window, CustomEvent = globalThis.CustomEvent }) {
+  const { React: { createElement: h, useEffect, useState, useRef }, EmptyState } = ui;
+  const { Button } = createFormKit(ui);
+  const { Refresh } = createAgentTableControls(ui);
+  const symbols = {
+    'dsh-native': icons.IconLayersOutlineRegular, harness: icons.IconUsersOutlineRegular,
+    codex: icons.IconTerminalOutlineRegular, ksxc: icons.IconDatabaseOutlineRegular,
+  };
+
+  function RuntimeCatalogPage({ onBack, onCreate }) {
+    const { serverEnvironment } = ksxcAuthoringAccess(hostRemote, window);
+    const [catalog, setCatalog] = useState({ status: 'loading' });
+    const pending = useRef(null);
+    const load = async (refresh = false) => {
+      pending.current?.abort();
+      const request = new AbortController();
+      pending.current = request;
+      const { signal } = request;
+      const update = fields => {
+        if (!signal.aborted) setCatalog(previous => ({ ...previous, ...fields }));
+      };
+      setCatalog({ status: 'loading' });
       try {
-        const [result, pluginResult, star, ksxc] = await Promise.all([
-          hostRemote.runtimes(),
-          directServerMode ? Promise.resolve(null) : hostRemote.dshPlugins().catch(() => null),
-          directServerMode ? null : hostRemote.starHarnessStatus?.({ includeWorkspaces: false }).catch(() => null),
-          directServerMode ? null : hostRemote.ksxcStatus?.().catch(() => null),
-        ]);
-        if (revision !== loadRevision.current) return;
-        const rows = (result?.items || []).filter(item => ALLOWED_RUNTIME_TYPES.includes(item.runtimeType) && item.runtimeType !== 'ksxc');
-        const ksxcEnvironment = directServerMode && Boolean(hostRemote.ksxcEnvironmentModels);
-        if (ksxcEnvironment) rows.push({ runtimeType: 'ksxc', description: '云端环境变量认证；桌面使用 WPS 企业账号。' });
-        if (ksxc?.supported && ksxc.gateway?.reachable === true) rows.push({ runtimeType: 'ksxc', description: '在 Studio 设置中管理桌面版本和 WPS 企业账号。' });
-        setItems(rows);
-        setKsxcReady(ksxcEnvironment || ksxc?.release?.ready === true);
-        if (!directServerMode && pluginResult) {
-          const codex = (pluginResult.items || []).find(item => String(item.pluginId || item.id || item.name || '').includes('subagent-codex'));
-          setCodexProviderReady(Boolean(codex?.installed && codex?.enabled !== false));
-        }
-        setStarHarnessReady(star?.canCreate === true);
-        setStatus('ready');
-      } catch (reason) {
-        if (revision === loadRevision.current) { setError(reason?.message || 'Host 尚未连接'); setStatus('error'); }
+        // Neither an enterprise gateway timeout nor a plugin check should block local creation.
+        const checkStar = async () => {
+          const star = await hostRemote.starHarnessStatus?.({ includeWorkspaces: false }, signal).catch(() => null);
+          update({ starReady: star?.canCreate === true });
+        };
+        const checkKsxc = async () => {
+          const ksxc = serverEnvironment || window.navigator?.onLine === false
+            ? null : await hostRemote.ksxcStatus?.(signal, { refresh }).catch(() => null);
+          update({ ksxcVisible: serverEnvironment || ksxcGatewayReachable(ksxc, window),
+            ksxcReady: serverEnvironment || (ksxc?.release?.ready === true && ksxc.connection?.connected === true) });
+        };
+        void checkStar();
+        void checkKsxc();
+        const result = await hostRemote.runtimes(signal);
+
+        // In DSH the catalog reports the native session runtime only. Studio owns
+        // the other authoring choices, including its built-in Codex adapter.
+        const types = (ui.ALLOWED_RUNTIME_TYPES || ALLOWED_RUNTIME_TYPES).filter(type =>
+          type !== 'ksxc' && (result?.source === 'dsh' || result?.items?.some(item => item.runtimeType === type)));
+        update({ status: 'ready', types });
+      } catch (error) {
+        update({ status: 'error', error: error?.message || '无法连接工作区' });
       }
     };
     useEffect(() => {
-      void load();
-      window.addEventListener(STAR_HARNESS_CHANGED, load);
-      window.addEventListener(KSXC_CHANGED, load);
+      const reload = () => void load();
+      reload();
+      window.addEventListener(STAR_HARNESS_CHANGED, reload);
+      window.addEventListener(KSXC_CHANGED, reload);
       return () => {
-        loadRevision.current++;
-        window.removeEventListener(STAR_HARNESS_CHANGED, load);
-        window.removeEventListener(KSXC_CHANGED, load);
+        pending.current?.abort();
+        window.removeEventListener(STAR_HARNESS_CHANGED, reload);
+        window.removeEventListener(KSXC_CHANGED, reload);
       };
     }, []);
-    return h('div', null,
-      h(SectionHeading, { compact: true, title: '运行目标', detail: '当前 Host 可用的 Agent 执行目标，创建 Agent 时在「运行时」中选择。', action: h(Pill, { tone: status === 'ready' ? 'accent' : 'signal' }, status === 'ready' ? '目录已读取' : 'Host 待接入') }),
-      status === 'loading' ? h(EmptyState, { icon: '·', title: '正在读取运行目标', detail: directServerMode ? '从 AgentEngine Server 读取已注册的运行时能力。' : '从本地 Host 读取可用 Harness capability。' }) : null,
-      status === 'error' ? h(EmptyState, { icon: '!', title: '运行目标不可用', detail: error, action: h('button', { type: 'button', onClick: load, style: buttonStyle() }, '重新读取') }) : null,
-      status === 'ready' && !items.length ? h(EmptyState, { icon: '⌁', title: '没有可用运行目标', detail: 'Host 没有返回 DSH Native、AgentKit Harness 或 Codex capability。' }) : null,
-      status === 'ready' && items.length ? h('div', { className: 'studio-rows' }, items.map(item => {
-        const codexUnavailable = item.runtimeType === 'codex' && !codexProviderReady;
-        const unopened = item.runtimeType === 'harness' && !starHarnessReady || item.runtimeType === 'ksxc' && !ksxcReady;
-        return h('article', { key: item.runtimeType, className: 'studio-row studio-runtime-row', 'aria-disabled': unopened || undefined, title: unopened ? item.runtimeType === 'harness' ? '在插件页安装并启用 StarOrigin Harness' : item.description : undefined },
-        h('span', { className: 'studio-tile', 'aria-hidden': 'true' }, '⌁'),
-        h('div', { className: 'studio-row-main' }, h('strong', { className: 'studio-row-title' }, RUNTIME_LABELS[item.runtimeType] || item.runtimeType, h('code', { className: 'studio-row-id' }, item.runtimeType)),
-          h('div', { className: 'studio-row-meta', title: item.description }, codexUnavailable ? '请在插件中心安装并启用官方 @deepseek-ai/dsh-subagent-codex。' : item.description || '由 Host 提供的 Agent 执行目标。')),
-        unopened ? h('span', { className: 'studio-runtime-tag' }, '未启用') : h('span', { className: 'studio-st', 'data-tone': codexUnavailable ? 'warn' : 'ok' }, codexUnavailable ? 'Provider 未注册' : '可选'),
-        codexUnavailable || unopened && item.runtimeType === 'harness' ? h('button', { type: 'button', onClick: () => { window.dispatchEvent(new CustomEvent('agentkit-studio:open-plugin-center')); }, style: { ...buttonStyle(), marginTop: '12px' } }, '打开插件中心') : null);
-      })) : null);
+
+    const types = catalog.ksxcVisible ? [...(catalog.types || []), 'ksxc'] : catalog.types || [];
+    const loading = catalog.status === 'loading'
+      || (catalog.status === 'ready' && !types.length && catalog.ksxcVisible === undefined);
+    const retry = () => load(true);
+    const openPlugins = () => window.dispatchEvent(new CustomEvent('agentkit-studio:open-plugin-center'));
+    const openModels = () => window.dispatchEvent(new CustomEvent('agentkit-studio:open-settings', { detail: 'models' }));
+    function row(type) {
+      const name = RUNTIME_LABELS[type];
+      const Icon = symbols[type];
+      const checking = type === 'harness' && catalog.starReady === undefined;
+      const needsPlugin = type === 'harness' && !catalog.starReady;
+      const configure = type === 'ksxc' && !catalog.ksxcReady;
+      const setup = needsPlugin || configure;
+      const detail = configure ? '在模型设置的「提供商」中安装 KSXC 并连接企业账号。' : RUNTIME_DESCRIPTIONS[type];
+      const action = needsPlugin ? '打开插件中心' : configure ? '模型设置' : '新建智能体';
+      return h('article', { key: type, className: 'ak-runtime-row', 'data-runtime': type, 'aria-label': name },
+        h('span', { className: 'ak-runtime-icon', 'aria-hidden': true }, Icon && h(Icon, { size: 21 })),
+        h('div', { className: 'ak-runtime-info' },
+          h('h2', null, name), h('p', null, detail)),
+        agentStatus(h, checking ? ['检查中', 'loading'] : setup ? [configure ? '待配置' : '未启用', 'warn'] : ['可选', 'ok']),
+        Button({ variant: 'outline', disabled: checking, onClick: needsPlugin ? openPlugins : configure ? openModels : () => onCreate(type),
+          'aria-label': setup ? name + ' · ' + action : '使用 ' + name + ' 新建智能体' }, action));
+    }
+
+    return h('section', { className: 'ak-runtime-catalog', 'aria-label': '运行目标',
+      onKeyDown: event => {
+        if (event.key === 'Escape' && !event.defaultPrevented) {
+          event.preventDefault();
+          onBack();
+        }
+      } },
+      h('nav', { className: 'ak-runtime-nav', 'aria-label': '返回列表' },
+        Button({ variant: 'ghost', autoFocus: true, 'data-studio-no-drag': true, 'aria-label': '返回智能体列表', onClick: onBack },
+          agentIcon(h, 'back'), '我的智能体')),
+      h('header', null, h('h1', null, '运行目标'), Refresh({ label: '刷新运行目标', disabled: loading, onClick: retry })),
+      h('p', null, '为新智能体选择运行时，创建后不可更改。'),
+      loading ? h(EmptyState, { icon: agentIcon(h, 'loading'), title: '正在读取运行目标' }) : null,
+      catalog.status === 'error' ? h(EmptyState, { icon: '!', title: '运行目标不可用', detail: catalog.error,
+        action: Button({ onClick: retry }, '重新读取') }) : null,
+      catalog.status === 'ready' && !loading && !types.length ? h(EmptyState, { icon: agentIcon(h, 'information'),
+        title: '没有可用运行目标', detail: '当前工作区暂时没有可选的运行时。', action: Button({ onClick: retry }, '重新读取') }) : null,
+      catalog.status === 'ready' && types.length ? h('div', { className: 'ak-runtime-list' }, types.map(row)) : null);
   }
   return RuntimeCatalogPage;
 }

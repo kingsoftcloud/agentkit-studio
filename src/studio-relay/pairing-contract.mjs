@@ -1,6 +1,16 @@
 export const mobilePairingCodePattern = /^[A-Za-z0-9_-]{43}$/;
 export const mobileConfirmationPattern = /^[0-9]{6}$/;
 export const mobileRecordIdPattern = /^[a-f0-9]{64}$/;
+export const desktopHostPattern = /^pc-[a-f0-9]{48}$/;
+
+// The portal, desktop and Gateway agree on a dedicated, per-device origin.
+// Never follow a different target returned in a dynamic desktop listing.
+export function desktopHostOrigin(hostId, portalOrigin) {
+  const url = new URL(portalOrigin);
+  if (!desktopHostPattern.test(hostId) || url.protocol !== 'https:' || url.origin !== portalOrigin
+    || !/^[a-z0-9-]+(?:\.[a-z0-9-]+){2,}$/.test(url.hostname)) return null;
+  return 'https://' + hostId + '.studio.' + url.host.slice(url.host.indexOf('.') + 1);
+}
 
 function timestamp(value) {
   return Number.isSafeInteger(value) && value > 0 && value <= 8_640_000_000_000;

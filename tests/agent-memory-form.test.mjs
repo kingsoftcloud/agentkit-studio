@@ -236,7 +236,7 @@ function formHarness(props = {}, options = {}) {
     SectionHeading: 'heading', PlatformResourcePicker: 'platform', Pill: 'pill' };
   const captured = options.captured || {};
   const hostRemote = options.hostRemote || {
-    resources: kind => Promise.resolve(kind === 'model' ? { items: [{ resourceId: 'model-1', displayName: 'Model 1' }], defaultModel: 'model-1' } : { items: [] }),
+    resources: query => Promise.resolve((query.kind ?? query) === 'model' ? { items: [{ resourceId: 'model-1', displayName: 'Model 1' }], defaultModel: 'model-1' } : { items: [] }),
     starHarnessStatus: options.starHarnessStatus,
     codexModels: () => Promise.resolve({ items: [{ resourceId: 'model-1', displayName: 'Model 1' }], defaultModel: 'model-1' }),
     quickAuthorAgent: async payload => { captured.create = payload; return { metadata: { id: payload.slug, name: payload.name, revision: 1 } }; },
@@ -286,6 +286,48 @@ test('form: new local authoring defaults to DSH Native and enables StarOrigin Ha
   const editSelect = findBy(editTree, node => node.props.role === 'radio' && node.props['data-runtime'] === 'harness');
   assert.equal(editSelect.props['aria-checked'], true, 'editing an existing harness Agent keeps its runtime visible');
   assert.equal(editSelect.props.disabled, true);
+});
+
+for (const runtime of ['dsh-native', 'codex', 'harness']) test(`workbench creation hides permission and memory panels for ${runtime}`, async () => {
+  const form = formHarness({ layout: 'workbench', presetRuntime: runtime, allowHarnessRuntime: true });
+  const advanced = form.render().find(node => node.props.className?.includes('ak-agent-form-advanced'));
+  advanced.props.onToggle({ currentTarget: { open: true } });
+  await form.flush();
+  const tree = form.render();
+  const headings = tree.filter(node => node.type === 'h3').map(node => node.children[0]);
+  assert.ok(headings.includes('任务提示词（可选）'));
+  assert.ok(!headings.includes('权限') && !headings.includes('记忆'));
+  assert.equal(findBy(tree, byAria('启用跨会话记忆')), undefined);
+  assert.equal(Boolean(findBy(tree, byAria('Native 子任务角色'))), runtime === 'harness');
+});
+
+test('workbench editing keeps the existing Agent policy and memory controls', () => {
+  const initialAgent = { metadata: { id: 'existing-agent', name: 'Existing Agent', revision: 1 },
+    spec: { runtime: { type: 'harness' }, bindings: { modelProfileId: 'model-1' } } };
+  const form = formHarness({ layout: 'workbench', initialAgent });
+  const advanced = form.render().find(node => node.props.className?.includes('ak-agent-form-advanced'));
+  advanced.props.onToggle({ currentTarget: { open: true } });
+  const tree = form.render();
+  assert.ok(tree.some(node => node.type === 'h3' && node.children.includes('权限')));
+  assert.ok(findBy(tree, byAria('启用跨会话记忆')));
+});
+
+test('form: the local skill picker requests only local skills', async () => {
+  const calls = [];
+  const harness = formHarness({}, {
+    hostRemote: {
+      resources: query => {
+        calls.push(query);
+        return Promise.resolve({ items: query?.kind === 'model' ? [{ resourceId: 'model-1', displayName: 'Model 1' }] : [] });
+      },
+      quickAuthorAgent: async () => ({ metadata: { id: 'created', name: 'Created', revision: 1 } }),
+      updateAgent: async () => ({ metadata: { id: 'updated', name: 'Updated', revision: 2 } }),
+    },
+  });
+  harness.render();
+  await harness.flush();
+  assert.ok(calls.some(query => query?.kind === 'skill' && query.source === 'local'));
+  assert.equal(calls.some(query => query === 'skill'), false);
 });
 
 test('form: harness blank create offers the local memory source and needs no binding', async () => {
@@ -542,7 +584,7 @@ test('form seed roundtrip: a harness memory template seed supports local-default
     resources: async () => ({ items: [{ resourceId: 'model-1' }] }),
     platformResources: async kind => ({ connectionRef: 'conn', pluginRef: 'p', componentId: kind, pluginSnapshotDigest: 's', items: [] }) });
   const hostRemote = {
-    resources: kind => Promise.resolve(kind === 'model' ? { items: [{ resourceId: 'model-1', displayName: 'Model 1' }], defaultModel: 'model-1' } : { items: [] }),
+    resources: query => Promise.resolve((query.kind ?? query) === 'model' ? { items: [{ resourceId: 'model-1', displayName: 'Model 1' }], defaultModel: 'model-1' } : { items: [] }),
     codexModels: () => Promise.resolve({ items: [{ resourceId: 'model-1' }], defaultModel: 'model-1' }),
     quickAuthorAgent: async payload => service.create({ templateSource: payload.templateSource, name: payload.name, runtimeType: payload.runtimeType, description: payload.description, spec: payload.spec, bindings: payload.spec?.bindings || {} }),
     updateAgent: async (id, spec, revision, name) => ({ metadata: { id, name, revision: (revision || 1) + 1 } }),

@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parse } from 'yaml';
+import { Context } from '@deepseek-ai/cordis';
+import StudioModelRegistration from '../src/host/services/model-registration.mjs';
+import { createModelEditor, modelFromListing } from '../src/client/dsh/model-editor.mjs';
 import { DEFAULT_KSYUN_MODEL, dshModelRoute, KSYUN_DEFAULT_ROUTE } from '../src/model-route.mjs';
 import { storedModelProfiles } from '../src/global-config.mjs';
 import { createModelService } from '../src/model-service.mjs';
@@ -22,19 +25,20 @@ test('first-use Kingsoft setup discovers with the typed key, respects an existin
   const writes = [];
   const stored = new Map();
   let models = [];
-  const bridge = createModelBridge({ hostRemote: {} }).createDshModelBridge({ remote: {
+  const bridge = createModelBridge({ hostRemote: {
+    probeModelEndpoint: async probe => {
+      assert.equal(probe.chatOnly, true); assert.equal(probe.apiKey, 'test-catalog-key');
+      assert.equal(probe.baseUrl, 'https://kspmas.ksyun.com/v1'); return { items: models };
+    },
+  } }).createDshModelBridge({ remote: {
     settings: { describe: async () => ({ ok: true, value: { namespaces: docs } }),
       mutate: async (ns, ops) => { writes.push([ns, ops]); return { ok: true, value: { revision: 2 } }; } },
     credentials: { set: async (name, value) => { stored.set(name, value); return { ok: true }; },
       describe: async names => ({ ok: true, value: Object.fromEntries(names.map(name => [name, { configured: stored.has(name) }])) }) },
-    llm: { discoverModels: async (ns, probe) => {
-      assert.equal(ns, 'llm-pi-ai'); assert.equal(probe.apiKey, 'test-catalog-key');
-      assert.equal(probe.baseURL, 'https://kspmas.ksyun.com/v1'); return { ok: true, value: models };
-    } },
   } });
   await assert.rejects(bridge.connectKingsoftPreset('test-catalog-key'), /暂无可用的对话模型/);
   assert.equal(writes.length, 0); assert.equal(stored.size, 0);
-  models = [{ id: 'another-chat', name: 'Another chat', inputModalities: ['text', 'image'], contextWindow: 65536, maxTokens: 8192 }];
+  models = [{ id: 'another-chat', name: 'Another chat', input: ['text', 'image'], contextWindow: 65536, maxOutputTokens: 8192 }];
   await bridge.connectKingsoftPreset('test-catalog-key');
   assert.deepEqual(writes.map(([ns]) => ns), ['llm-pi-ai']);
   const value = writes[0][1][0].value;
@@ -65,6 +69,158 @@ test('first-use Kingsoft setup discovers with the typed key, respects an existin
 const original = { baseURL: legacy.baseUrl, api: 'openai-completions', apiKeyEnv: legacy.credentialName, models: [{ id: 'chat' }] };
 const namespaces = providers => [{ ns: 'llm-pi-ai', user: { providers }, value: { providers: { [route]: { baseURL: 'http://localhost:1' } } } },
   { ns: 'agent-default-model', value: { provider: route, model: 'chat' } }];
+
+test('Studio allows only the offline pi-ai catalog on the native discovery surface', async t => {
+  let invoke;
+  const ctx = new Context();
+  ctx.provide('studioModelRegistry', { native: { registerModelDiscovery(ns, callback) { invoke = callback; } } });
+  const fiber = ctx.plugin(StudioModelRegistration);
+  await fiber.await();
+  t.after(() => fiber.dispose());
+  const calls = [];
+  ctx.get('llm').registerModelDiscovery('llm-pi-ai', request => calls.push(request));
+  for (const baseURL of [original.baseURL, 'https://other.test/v1'])
+    assert.throws(() => invoke({ provider: route, baseURL }), /Studio/);
+  invoke({ provider: 'openai', apiKey: 'draft', headers: { Authorization: 'draft' } });
+  assert.deepEqual(calls, [{ provider: 'openai' }]);
+});
+
+test('Studio probes only the persisted gateway, never the inference relay or an address supplied with a saved key', async () => {
+  const docs = namespaces({ [route]: { ...original, headers: { 'X-Team': 'local' } } });
+  docs[0].revision = 4;
+  const calls = [];
+  let resolutions = 0;
+  const configuration = useNativeModelConfiguration({}, {
+    settings: () => ({ describe: () => docs }),
+    credentials: { resolve: async () => { resolutions++; return { value: 'stored' }; } },
+  });
+  const models = createModelService({ configuration, fetchImpl: async (url, options) => {
+    calls.push([url, new Headers(options.headers).get('authorization'), options.headers['X-Team'], options.redirect]);
+    return Response.json({ data: [
+      { id: 'chat', context_length: '1024k', max_completion_tokens: '384k', architecture: { input_modalities: ['文字', '图片'], output_modalities: ['文字'] } },
+      { id: 'chat' }, { id: 'bge-m3' }, { id: 'qwen3-embedding-8b' }, { id: 'reranker' }, { id: 'pictures', output_modalities: ['image'] },
+    ] });
+  } });
+  const request = { nativeRoute: route, baseUrl: original.baseURL, revision: 4, chatOnly: true };
+  for (const change of [{ revision: 3 }, { baseUrl: 'https://other.test/v1' }, { nativeRoute: 'missing' }]) {
+    await assert.rejects(models.probe({ ...request, ...change }), { code: 'MODEL_CONNECTION_CHANGED' });
+    await assert.rejects(models.probeWire({ ...request, ...change, modelName: 'chat' }), { code: 'MODEL_CONNECTION_CHANGED' });
+  }
+  assert.equal(resolutions, 0);
+  const { items } = await models.probe(request);
+  assert.deepEqual(items.map(m => [m.id, m.input, m.contextWindow, m.maxOutputTokens]), [['chat', ['text', 'image'], 1048576, 393216]]);
+  await models.probe({ ...request, apiKey: 'typed' });
+  assert.equal(resolutions, 1);
+  assert.deepEqual(calls, ['stored', 'typed'].map(key => [original.baseURL + '/models', 'Bearer ' + key, 'local', 'error']));
+});
+
+test('saved Anthropic routes use the same versioned model and message paths as pi-ai', async () => {
+  const api = 'anthropic-messages';
+  const root = 'https://gateway.test/team';
+  for (const baseURL of [root, root + '/v1']) {
+    const docs = namespaces({ [route]: { ...original, baseURL, api } });
+    docs[0].revision = 1;
+    const configuration = useNativeModelConfiguration({}, {
+      settings: () => ({ describe: () => docs }), credentials: { resolve: async () => ({ value: 'fixture' }) },
+    });
+    const requests = [];
+    const service = createModelService({ configuration, fetchImpl: async (url, options) => {
+      requests.push([String(url), new Headers(options.headers).get('x-api-key')]);
+      return Response.json(options.method === 'POST' ? { type: 'message', content: [] } : { data: [{ id: 'chat' }] });
+    } });
+    const saved = { nativeRoute: route, baseUrl: baseURL, revision: 1, chatOnly: true };
+    await service.probe(saved);
+    assert.equal((await service.probeWire({ ...saved, modelName: 'chat', onlyProtocol: api })).wire, api);
+    assert.deepEqual(requests, ['models', 'messages'].map(path => [root + '/v1/' + path, 'fixture']));
+    assert.equal(nativeModelProfiles(docs)[0].baseUrl, root + '/v1');
+  }
+});
+
+test('a header-only route does not adopt a derived key when renamed, discovered or used for inference', async () => {
+  const headers = { 'X-API-Key': 'header-fixture' };
+  const team = { ...original, displayName: 'Team', headers };
+  delete team.apiKeyEnv;
+  const docs = namespaces({ team });
+  const ok = value => ({ ok: true, value });
+  const editor = createModelEditor({ remote: {
+    settings: { describe: async () => ok({ namespaces: docs }), mutate: async (ns, ops) => {
+      for (const op of ops) team[op.path.at(-1)] = op.value;
+      return ok();
+    } },
+    llm: { listConfigurableProviders: async () => ok([]) }, models: { catalog: async () => ok({ groups: [] }) },
+  } });
+  const state = await editor.read();
+  await editor.save(state, { ...state.providers[0], displayName: 'Renamed' });
+  assert.equal(team.displayName, 'Renamed');
+  assert.equal(team.apiKeyEnv, undefined);
+  const reads = [];
+  const credentials = { resolve: async name => { reads.push(name); return { value: 'unrelated' }; } };
+  const configuration = useNativeModelConfiguration({ resolve: async () => ({ values: {} }), describe: async () => ({}) },
+    { settings: () => ({ describe: () => docs }), credentials });
+  const service = createModelService({ configuration, credentials, fetchImpl: async (_, options) => {
+    assert.deepEqual(options.headers, headers);
+    return Response.json({ models: { alias: { limit: { context: '32K', output: '4K' } }, small: { context_length: 4096 }, revision: 17, unavailable: null } });
+  } });
+  const { items } = await service.probe({ nativeRoute: 'team', baseUrl: original.baseURL, revision: docs[0].revision, chatOnly: true });
+  const models = items.map(item => modelFromListing(item, state.providers[0]));
+  assert.deepEqual(models.map(m => [m.id, m.contextWindow, m.maxTokens]), [['alias', 32768, 4096], ['small', 4096, 4096]]);
+  assert.deepEqual((await service.profile('chat')).headers, headers);
+  assert.ok(!JSON.stringify(await service.settings()).includes('header-fixture'));
+  assert.deepEqual(reads, []);
+});
+
+test('disabled native models cannot re-enter a legacy binding via the default catalog', async () => {
+  const docs = namespaces({ [route]: { ...original, models: [{ id: 'chat' }, { id: 'paused' }] } });
+  docs.push({ ns: 'agentkit-model-registry', user: { disabled: { [route]: ['paused'] } } });
+  const credentials = { resolve: async () => ({ value: 'local' }) };
+  const configuration = useNativeModelConfiguration({ resolve: async () => ({ values: {} }) },
+    { settings: () => ({ describe: () => docs }), credentials });
+  const service = createModelService({ configuration, credentials, fetchImpl: async () => Response.json({ data: [{ id: 'chat' }, { id: 'paused' }] }) });
+  const active = await service.profile('');
+  await assert.rejects(service.profile('paused'), { code: 'MODEL_NOT_FOUND' });
+  await assert.rejects(service.profile('paused', { admittedModel: { profileId: active.id, modelName: 'paused' } }), { code: 'MODEL_NOT_FOUND' });
+  assert.deepEqual((await service.catalog('')).items.map(m => m.id), ['chat']);
+  docs.at(-1).user.disabled = {};
+  assert.equal((await service.profile('paused')).modelName, 'paused');
+});
+
+test('changing provider endpoint stages an independent key and removes only that key on a write conflict', async () => {
+  const provider = { route, displayName: 'Gateway', ...original, headers: { 'X-Team': 'old' } };
+  const docs = namespaces({ [route]: provider });
+  const keys = new Map([[original.apiKeyEnv, 'stored']]);
+  const editor = createModelEditor({ hostRemote: { probeModelEndpoint: () => assert.fail() }, remote: {
+    settings: {
+      describe: async () => ({ ok: true, value: { namespaces: docs } }),
+      mutate: async (ns, ops) => {
+        const ref = ops.find(op => op.path.at(-1) === 'apiKeyEnv').value;
+        assert.notEqual(ref, original.apiKeyEnv);
+        assert.equal(keys.get(ref), 'typed');
+        assert.equal(ops.find(op => op.path.at(-1) === 'headers').op, 'unset');
+        return { ok: false, error: { code: 'settings/conflict' } };
+      },
+    },
+    credentials: {
+      set: async (ref, value) => ({ ok: true, value: keys.set(ref, value) }),
+      unset: async ref => ({ ok: true, value: keys.delete(ref) }),
+    },
+  } });
+  const state = { ns: docs[0], providers: [provider] };
+  const moved = { ...provider, baseURL: 'https://other.test/v1' };
+  await assert.rejects(editor.discover(state, moved, ''), /单独填写/);
+  await assert.rejects(editor.save(state, moved, 'typed'), /已经变更/);
+  assert.deepEqual([...keys], [[original.apiKeyEnv, 'stored']]);
+});
+
+test('a replacement endpoint cannot inherit either the built-in key or a derived key from the old route', () => {
+  const replacement = { baseURL: 'https://gateway.example/v1', api: 'openai-completions', models: [{ id: 'custom' }] };
+  const docs = namespaces({ [KSYUN_DEFAULT_ROUTE]: replacement });
+  docs[0].base = { providers: { [KSYUN_DEFAULT_ROUTE]: { baseURL: 'https://kspmas.ksyun.com/v1', apiKeyEnv: 'KSYUN_KEY' } } };
+  assert.deepEqual(nativeModelProfiles(docs), []);
+  replacement.apiKeyEnv = 'NEW_GATEWAY_KEY';
+  const [custom] = nativeModelProfiles(docs);
+  assert.equal(custom.credentialName, 'NEW_GATEWAY_KEY');
+  assert.equal(custom.baseUrl, replacement.baseURL);
+});
 
 test('native provider edits retain Agent resource IDs while endpoints and keys follow current settings', async () => {
   let provider = original;

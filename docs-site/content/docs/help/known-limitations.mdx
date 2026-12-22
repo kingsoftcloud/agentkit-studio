@@ -28,7 +28,7 @@ Intel Mac 请改用[作为 DSH 插件](../getting-started/install.mdx#c-作为-d
 | DSH 原生 | `dsh-native` | 新建默认，使用前连接模型 |
 | StarOrigin Harness | `harness` | [安装、启用并绑定工作区](../guides/star-harness.mdx) |
 | Codex | `codex` | 检查插件与 Provider |
-| KSXC | `ksxc` | 核对 **设置 → KSXC**、模型权限与网关 |
+| KSXC | `ksxc` | 核对 **设置 → 模型 → 提供商 → KSXC**、模型权限与网关 |
 
 另外，**进程内 Harness 已经退役**：
 
@@ -96,7 +96,7 @@ Intel Mac 请改用[作为 DSH 插件](../getting-started/install.mdx#c-作为-d
 | 项 | 现状 |
 | --- | --- |
 | 宿主版本必须**精确匹配** | `engines.dsh = 0.3.0-rc.2`（`package.json#engines.dsh`），不匹配会在启动阶段被拒绝 |
-| 产品版本与宿主版本不同步 | 在 **设置 → 通用设置 → 版本与更新** 核对桌面版本，展开 **组件与连接信息** 核对插件和宿主版本 |
+| 产品版本与宿主版本不同步 | 在 **设置 → 关于 AgentKit Studio** 核对桌面、插件和宿主版本。没有「关于」入口时，展开 **通用设置 → 版本与更新 → 组件与连接信息** |
 | `engines.node` 与 DSH 基线一致 | 两者均为 `^24.22.3 \|\| >=26.13.1`，不支持 Node 22 和 25；本地统一用 `.node-version` 的 24.22.3 |
 | `dist/` 不入 Git | 本地生成，`make dev` / `make pack` 会自动重建 |
 

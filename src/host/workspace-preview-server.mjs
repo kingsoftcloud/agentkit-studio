@@ -109,8 +109,11 @@ export async function createBrowserWorkspaceServer({ root, path, maxFileBytes = 
 
   const initialRevision = interactivePreview ? null : revision();
   const frameAncestors = previewHost ? `http://${previewHost} https://${previewHost}` : "'none'";
+  // A popup may start navigating before the inspection browser reports its new page.
+  // Block it at document load, without restricting the user's interactive preview.
+  const sandbox = interactivePreview ? '' : '; sandbox allow-scripts allow-same-origin allow-forms';
   const previewHeaders = {
-    'content-security-policy': `default-src 'none'; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' https: data: blob:; font-src 'self' https: data:; media-src 'self' https: data: blob:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors ${frameAncestors}; base-uri 'self'; form-action 'none'`,
+    'content-security-policy': `default-src 'none'; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' https: data: blob:; font-src 'self' https: data:; media-src 'self' https: data: blob:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors ${frameAncestors}; base-uri 'self'; form-action 'none'${sandbox}`,
     'cross-origin-opener-policy': 'same-origin', 'cross-origin-resource-policy': 'same-origin', 'referrer-policy': 'no-referrer',
   };
   const server = createServer((request, response) => {

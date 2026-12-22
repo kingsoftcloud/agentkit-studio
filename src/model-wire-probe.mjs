@@ -17,7 +17,7 @@ export async function probeModelWire(options) {
   catch { return 'unknown'; }
 }
 
-export async function inspectModelWire({ baseUrl, modelName, apiKey, headers = {}, fetchImpl = fetch, timeoutMs = PROBE_TIMEOUT_MS, signal }) {
+export async function inspectModelWire({ baseUrl, modelName, apiKey, headers = {}, fetchImpl = fetch, timeoutMs = PROBE_TIMEOUT_MS, signal, onlyProtocol }) {
   const model = String(modelName ?? '').trim();
   const root = String(baseUrl ?? '').trim().replace(/\/+$/, '');
   if (!model || !root || signal?.aborted) return { wire: 'unknown' };
@@ -45,17 +45,22 @@ export async function inspectModelWire({ baseUrl, modelName, apiKey, headers = {
     const failure = status === 429 ? 'rate_limit' : status === 401 || status === 403 ? 'authentication' : reason;
     return { wire: 'unknown', ...(failure ? { reason: failure } : {}) };
   };
-  const responses = await request('/responses', {
-    model,
-    max_output_tokens: PROBE_MAX_OUTPUT_TOKENS,
-    input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: PROBE_PROMPT }] }],
-  });
-  if (!routeUnavailable(responses)) return result(responses,
-    Array.isArray(responses.body?.output) && !responses.body.error, 'openai-responses');
-  const anthropic = await request('/messages', { model, max_tokens: PROBE_MAX_OUTPUT_TOKENS,
-    messages: [{ role: 'user', content: PROBE_PROMPT }] }, 'anthropic');
-  if (!routeUnavailable(anthropic)) return result(anthropic,
-    anthropic.body?.type === 'message' && Array.isArray(anthropic.body.content), 'anthropic-messages');
+  if (!onlyProtocol || onlyProtocol === 'openai-responses') {
+    const responses = await request('/responses', {
+      model,
+      max_output_tokens: PROBE_MAX_OUTPUT_TOKENS,
+      input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: PROBE_PROMPT }] }],
+    });
+    if (onlyProtocol || !routeUnavailable(responses)) return result(responses,
+      Array.isArray(responses.body?.output) && !responses.body.error, 'openai-responses');
+  }
+  if (!onlyProtocol || onlyProtocol === 'anthropic-messages') {
+    const anthropic = await request('/messages', { model, max_tokens: PROBE_MAX_OUTPUT_TOKENS,
+      messages: [{ role: 'user', content: PROBE_PROMPT }] }, 'anthropic');
+    if (onlyProtocol || !routeUnavailable(anthropic)) return result(anthropic,
+      anthropic.body?.type === 'message' && Array.isArray(anthropic.body.content), 'anthropic-messages');
+  }
+  if (onlyProtocol && onlyProtocol !== 'openai-completions') return { wire: 'unknown' };
   const chat = await request('/chat/completions', {
     model, max_tokens: PROBE_MAX_OUTPUT_TOKENS, messages: [{ role: 'user', content: PROBE_PROMPT }],
   });

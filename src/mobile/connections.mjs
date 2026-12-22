@@ -45,7 +45,7 @@ export function TargetList({ targets, active, onSelect }) {
 
 export function Guide({ installed }) {
   const [kind, setKind] = useState('studio');
-  const steps = kind === 'studio' ? ['在电脑的 Studio 中打开「设置 → 远程连接」。', '开启手机远控，生成配对二维码。']
+  const steps = kind === 'studio' ? ['在电脑的 Studio 中打开「设置 → 远程连接」。', '开启手机远控并生成二维码。电脑保持在线即可，手机可用移动网络。']
     : ['在电脑上打开云端 Agent 的私有访问页。', '在「配对云端 Agent」中生成手机配对二维码。'];
   return h('div', { className: 'remote-guide' },
     h('div', { className: 'remote-segment', role: 'group', 'aria-label': '选择配对方式' },

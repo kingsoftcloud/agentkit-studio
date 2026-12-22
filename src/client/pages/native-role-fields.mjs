@@ -7,7 +7,7 @@ export function readNativeRoleDrafts(spec) {
     Object.entries(role).map(([key, value]) => [key.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase()), value])));
 }
 
-export function validateNativeRoleDrafts(roles, { modelIds, toolIds, hasMcp, toolResources = [] }) {
+export function validateNativeRoleDrafts(roles, { modelIds, defaultModelId, toolIds, hasMcp, toolResources = [] }) {
   if (roles.length > 32) return '最多配置 32 个子任务角色。';
   const names = new Set();
   for (const role of roles) {
@@ -16,6 +16,8 @@ export function validateNativeRoleDrafts(roles, { modelIds, toolIds, hasMcp, too
     names.add(role.name);
     if (typeof role.instructions !== 'string' || !role.instructions.trim() || role.instructions.length > 32768)
       return `请填写 ${role.name} 的任务说明（最多 32768 字符）。`;
+    if (role.modelProfileId && defaultModelId && role.modelProfileId !== defaultModelId)
+      return role.name + ' 的模型与默认模型不一致，请选择「沿用父任务模型」。';
     if (role.modelProfileId && !modelIds.includes(role.modelProfileId)) return `${role.name} 的模型不在本 Agent 的可用模型中。`;
     if ((role.tools ?? []).some(id => !toolIds.includes(id))) return `${role.name} 使用了未绑定到本 Agent 的工具，请重新选择。`;
     if (role.concurrentSafe && (role.tools ?? []).some(id => {
@@ -34,7 +36,7 @@ export function validateNativeRoleDrafts(roles, { modelIds, toolIds, hasMcp, too
 export function createNativeRoleFields({ React, kit }) {
   const { createElement: h } = React;
   const { Section, Row, Field, Input, TextArea, Select, Switch, CheckCard, Button, HelpTip } = kit;
-  return function fields({ roles, onChange, models, selectedModels, tools, selectedTools, hasMcp }) {
+  return function fields({ roles, onChange, models, defaultModelId, tools, selectedTools, hasMcp }) {
     const toolRows = new Map(tools.map(tool => [tool.resourceId, tool]));
     const workspaceTools = selectedTools.filter(id => toolRows.get(id)?.contract?.childWorkspace ?? NATIVE_CHILD_WORKSPACE_TOOLS.includes(id));
     const update = (index, patch) => onChange(roles.map((role, at) => at === index ? { ...role, ...patch } : role));
@@ -51,10 +53,10 @@ export function createNativeRoleFields({ React, kit }) {
           Field({ label: '使用模型' }, Select({ 'aria-label': `角色 ${index + 1} 模型`, value: role.modelProfileId ?? '',
             onChange: e => update(index, { modelProfileId: e.target.value || null }) },
             h('option', { value: '' }, '沿用父任务模型'),
-            ...(role.modelProfileId && !selectedModels.includes(role.modelProfileId)
-              ? [h('option', { value: role.modelProfileId, disabled: true }, `${role.modelProfileId}（未绑定）`)] : []),
-            ...models.filter(model => selectedModels.includes(model.resourceId)).map(model => h('option', { key: model.resourceId,
-              value: model.resourceId }, model.displayName || model.resourceId))))),
+            ...(role.modelProfileId && role.modelProfileId !== defaultModelId
+              ? [h('option', { value: role.modelProfileId, disabled: true }, `${role.modelProfileId}（与默认模型不一致）`)] : []),
+            ...models.filter(model => model.resourceId === defaultModelId).map(model => h('option', { key: model.resourceId,
+              value: model.resourceId }, (model.displayName || model.resourceId) + '（固定后不可切换模型）'))))),
         Field({ label: '任务说明' }, TextArea({ 'aria-label': `角色 ${index + 1} 任务说明`, value: role.instructions ?? '', rows: 3, maxLength: 32768,
           onChange: e => update(index, { instructions: e.target.value }) })),
         h('div', { className: 'af-field-label' }, '角色工具', HelpTip('选择父任务已绑定的工作区工具；MCP 和 Skills 通过下方开关继承。')),

@@ -134,7 +134,9 @@ export function providerDisplayName(profile = {}) {
 export function modelPresentationProvider(profile) {
   if (!profile) return undefined;
   const hostname = URL.canParse(profile.baseUrl) ? new URL(profile.baseUrl).hostname : '';
-  if (hostname === 'kspmas.ksyun.com') return { id: 'starflow', name: '星流' };
+  if (hostname === 'kspmas.ksyun.com') return {
+    id: dshModelRoute(profile), name: profile.connectionName?.trim() || PROVIDER_DISPLAY_NAMES.ksyun,
+  };
   if (hostname === 'api.deepseek.com') return { id: 'deepseek-official', name: 'DeepSeek 官方' };
   return profile.baseUrl || profile.connectionId
     ? { id: dshModelRoute(profile), name: providerDisplayName(profile) }
