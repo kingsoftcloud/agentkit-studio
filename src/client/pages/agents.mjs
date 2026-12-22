@@ -194,6 +194,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     const [catalog, setCatalog] = useState(null);
     const [request, setRequest] = useState(null);
     const [createMenuOpen, setCreateMenuOpen] = useState(false);
+    const createMenuCloseTimer = useRef(null);
     const [feedback, setFeedback] = useState(null);
     const [renaming, setRenaming] = useState(null);
     const renamePending = useRef(false);
@@ -208,6 +209,25 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     const rows = current?.items || [];
     const total = current?.total || 0;
     const warnings = current?.warnings || [];
+
+    const cancelCreateMenuClose = () => {
+      if (createMenuCloseTimer.current !== null) {
+        clearTimeout(createMenuCloseTimer.current);
+        createMenuCloseTimer.current = null;
+      }
+    };
+    const openCreateMenu = () => {
+      cancelCreateMenuClose();
+      setCreateMenuOpen(true);
+    };
+    const scheduleCreateMenuClose = () => {
+      cancelCreateMenuClose();
+      createMenuCloseTimer.current = setTimeout(() => {
+        createMenuCloseTimer.current = null;
+        setCreateMenuOpen(false);
+      }, 220);
+    };
+    useEffect(() => () => cancelCreateMenuClose(), []);
 
     async function load(background = false) {
       active.current?.abort();
@@ -370,11 +390,14 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
           '运行目标', agentIcon(h, 'pager-chevron')) : null),
       h('div', { className: 'ak-agents-toolbar' },
         visible ? h(Menu, { open: createMenuOpen, portal: true, align: 'start',
-          listClassName: 'studio-menu ak-agent-create-menu', onClose: () => setCreateMenuOpen(false),
+          listClassName: 'studio-menu ak-agent-create-menu', onClose: () => { cancelCreateMenuClose(); setCreateMenuOpen(false); },
           anchor: Button({ variant: 'primary', className: 'ak-agent-create', 'aria-haspopup': 'menu',
-            'aria-expanded': createMenuOpen, 'aria-label': '新建', title: '新建 Agent', onClick: () => setCreateMenuOpen(open => !open) }, agentIcon(h, 'add'), '新建') },
+            'aria-expanded': createMenuOpen, 'aria-label': '新建', title: '新建 Agent',
+            onMouseEnter: openCreateMenu, onMouseLeave: scheduleCreateMenuClose, onFocus: openCreateMenu,
+            onClick: () => { cancelCreateMenuClose(); setCreateMenuOpen(open => !open); } }, agentIcon(h, 'add'), '新建') },
         [['智能新建', onSmartCreate], ['手动新建', onManualCreate], ['从专家模板创建', onOpenTemplates]].map(([label, run]) =>
-          h(MenuItemButton, { key: label, onSelect: () => { setCreateMenuOpen(false); run?.(); } }, label))) : null,
+          h(MenuItemButton, { key: label, onMouseEnter: cancelCreateMenuClose, onMouseLeave: scheduleCreateMenuClose,
+            onSelect: () => { cancelCreateMenuClose(); setCreateMenuOpen(false); run?.(); } }, label))) : null,
         visible && nativeTarget && onOpenNativeDsh ? Button({ variant: 'ghost', onClick: () => onOpenNativeDsh(nativeTarget) }, '打开 DEV 原生 DSH 会话') : null,
         h('div', { className: 'ak-agent-directory-tools' },
           Search({ label: '搜索 Agent', placeholder: '请输入名称或 ID 关键词', value: query,
