@@ -1,16 +1,10 @@
+import { formatShare } from './trace/span-model.mjs';
+
 const exact = value => Number.isFinite(value) ? value.toLocaleString() : '—';
 const timestamp = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
   second: '2-digit', fractionalSecondDigits: 3, hourCycle: 'h23',
 });
-const percent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 2 });
-
-export function localRunShare(count, total) {
-  const share = count / total;
-  if (count > 0 && share < 0.0001) return '<0.01%';
-  if (count < total && share > 0.9999) return '>99.99%';
-  return percent.format(share);
-}
 
 export function localRunCount(value) {
   if (value >= 1_000_000_000) return exact(value / 1_000_000) + 'm';
@@ -57,7 +51,7 @@ export function localTraceSummary(h, trace, status, location) {
         (hasCount(input) || hasCount(output)) && h('ul', { className: 'ak-summary-token-breakdown', 'aria-label': 'Token 用量分布' },
           breakdown.map(([kind, label, count]) => h('li', { key: kind, 'data-kind': kind },
             h('span', null, label), h('b', null, hasCount(count) ? exact(count) : '—'),
-            hasDistribution && h('small', null, localRunShare(count, total)))))))),
+            hasDistribution && h('small', null, formatShare(count, total)))))))),
     h('div', { className: 'ak-summary-details' },
       fields('运行信息', [['执行位置', location], ['开始时间', time(trace.startedAt)], ['结束时间', time(trace.completedAt)],
         ['工具调用', hasCount(toolCalls) && hasCount(toolResults) ? exact(toolCalls) + ' 次，收到 ' + exact(toolResults) + ' 个结果' : null],

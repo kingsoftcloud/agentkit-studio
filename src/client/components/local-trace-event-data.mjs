@@ -1,7 +1,11 @@
-import { SPAN_LABELS } from './local-trace-spans.mjs';
+export const SPAN_LABELS = {
+  run: 'Agent 运行', 'turn.input': '用户输入', 'turn.text': '文本输出', 'turn.reasoning': '推理',
+  'model.request': '模型请求', 'model.usage': '模型用量', 'tool.started': '开始工具调用',
+  'tool.completed': '工具调用完成', 'tool.failed': '工具调用失败', 'resource.checked': '资源检查',
+};
 
 const labels = {
-  ...SPAN_LABELS, 'run.started': '运行开始', 'run.completed': '运行完成', 'run.failed': '运行失败',
+  ...SPAN_LABELS, 'assistant/message': '模型回复', 'assistant/attempt': '模型尝试结束', 'run.started': '运行开始', 'run.completed': '运行完成', 'run.failed': '运行失败',
   'run.canceled': '运行取消', 'run.interrupted': '运行中断', exception: '异常',
 };
 const number = new Intl.NumberFormat('zh-CN');
@@ -79,7 +83,7 @@ function summary(type, payload, failed) {
   return bits.filter(Boolean).join(' · ');
 }
 
-function readEvent(raw, key, span, scope, index) {
+export function readEvent(raw, key, span, scope, index) {
   const type = string(raw?.event_type ?? raw?.type ?? raw?.name ?? raw);
   const data = raw?.payload;
   const payload = data == null ? attributes(raw?.attributes ?? raw?.data) : typeof data === 'object' ? data : { value: data };
@@ -153,6 +157,42 @@ export function findToolCall(conversation, { callId, name, step, event, trace })
   if (matches.length === 1) return matches[0];
 }
 
+export const isSegmentedCall = span => span?.kind === 'LLM' && ['usage', 'item'].includes(span.attributes?.timing);
+
+// For old, anonymous tool events use the verified session's own start/end
+// pairs. Never guess a call ID from ordering or from a shared tool name.
+function recoverCallEvents(records, calls, trace, turn, append) {
+  const tools = calls.filter(s => s.kind === 'TOOL' && Number.isSafeInteger(s.sourceSeq));
+  const old = records.filter(e => e.type.startsWith('tool.'));
+  const scoped = e => matchesEventTurn(e, trace, turn) && !e.spanId;
+  if (tools.length && old.length === tools.length * 2 && tools.every(s => s.endedAt)
+    && old.every(e => scoped(e) && !e.payload.callId && !e.raw.callId && !e.payload.call_id && !e.raw.call_id)) {
+    const cards = tools.flatMap(s => {
+      const payload = { name: s.name, callId: s.attributes.callId };
+      return [{ event_type: 'tool.started', at: s.startedAt, payload },
+        { event_type: s.status === 'ERROR' ? 'tool.failed' : 'tool.completed', at: s.endedAt, payload }];
+    });
+    const fingerprint = list => list.map(e => e.event_type + ':' + e.payload?.name).sort().join('|');
+    if (fingerprint(old.map(e => e.raw)) === fingerprint(cards)) {
+      for (const e of old) records.splice(records.indexOf(e), 1);
+      append(cards, 'session');
+    }
+  }
+  const models = calls.filter(isSegmentedCall);
+  if (!models.length) return;
+  for (const type of ['model.usage', 'turn.reasoning']) {
+    const facts = models.flatMap(s => list(s.events).filter(e => e.event_type === type));
+    if (!facts.length) continue;
+    const previous = records.filter(e => e.type === type);
+    const allSegmented = calls.every(s => s.kind !== 'LLM' || isSegmentedCall(s));
+    if (!previous.every(e => scoped(e) && (e.payload.sourceSeq == null
+      ? allSegmented
+      : models.some(s => s.sourceSeq === e.payload.sourceSeq)))) continue;
+    for (const e of previous) records.splice(records.indexOf(e), 1);
+    append(facts, 'session');
+  }
+}
+
 export function buildLocalTraceEvents(trace, conversation) {
   const records = [];
   const sessionBodies = new Map((conversation?.eventBodies || []).map(body => [body.eventIndex, body]));
@@ -167,9 +207,11 @@ export function buildLocalTraceEvents(trace, conversation) {
   }
   append(list(trace?.events).length ? trace.events : trace?.event, 'trace');
   list(trace?.spans).forEach((span, index) => append(span?.events, 'span:' + index, span));
-  const calls = trace.executionLocation === 'local' && trace.traceId?.startsWith('dsh_')
+  const verified = trace.executionLocation === 'local' && trace.traceId?.startsWith('dsh_')
     && conversation?.traceId === trace.traceId && conversation.agentId === trace.agentId && Number.isSafeInteger(conversation.turn)
-    ? list(conversation.calls).filter(s => s.kind === 'LLM' && Number.isSafeInteger(s.sourceSeq)) : [];
+    ? list(conversation.calls) : [];
+  if (verified.length) recoverCallEvents(records, verified, trace, conversation.turn, append);
+  const calls = verified.filter(s => s.kind === 'LLM' && Number.isSafeInteger(s.sourceSeq));
   // Direct native turns used to have no reasoning event at all.
   if (!records.some(e => e.type === 'turn.reasoning')) {
     append(calls.filter(s => s.reasoning).map(s => ({ event_type: 'turn.reasoning', at: s.endedAt,

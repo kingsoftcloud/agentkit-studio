@@ -126,6 +126,8 @@ export default String.raw`
 .af-btn[data-variant="primary"] { border-color: transparent; background: var(--dsw-alias-button-primary-fill,#0b0b0d); color: var(--dsw-alias-label-primary-foreground,#fff); }
 .af-btn[data-variant="primary"]:not(:disabled):hover { background: var(--dsw-alias-button-primary-hover, var(--dsw-alias-button-primary-fill)); }
 .af-btn[data-variant="ghost"] { border-color: transparent; color: var(--dsw-alias-label-secondary); }
+.af-btn[data-variant="link"] { display: inline-block; height: auto; min-width: 0; padding: 0; border: 0; font: inherit; text-align: start; color: var(--agent-blue, var(--dsw-alias-brand-primary)); }
+.af-btn[data-variant="link"]:enabled:is(:hover,:focus-visible) { background: transparent; color: var(--dsw-alias-button-primary-hover); text-decoration: underline; text-underline-offset: 3px; }
 .af-btn[data-variant="primary"]:disabled { border-color: transparent; background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); opacity: .4; }
 .af-btn[data-size="sm"] { height: 28px; padding: 0 10px; font-size: 12px; font-weight: 400; border-radius: var(--studio-button-radius, 8px); }
 .af-fieldset { margin: 0 0 12px; padding: 4px 16px 16px; border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md,12px); }

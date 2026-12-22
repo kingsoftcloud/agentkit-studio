@@ -1,3 +1,7 @@
+import { createTraceContent } from './trace/trace-content.mjs';
+import { agentStatus, createAgentTableControls } from './agent-table.mjs';
+import { createFormKit } from './form-kit.mjs';
+import { evaluationStates } from '../../evaluation-run-list.mjs';
 import { createLocalTraceConversation } from './local-trace-conversation.mjs';
 import { createLocalTraceFacts } from './local-trace-facts.mjs';
 
@@ -9,7 +13,7 @@ const rules = {
   'runtime.maxInputTokens': '输入 Token 数不超过阈值', 'runtime.maxOutputTokens': '输出 Token 数不超过阈值',
   'tool.called': '调用了指定工具', 'tool.notCalled': '未调用指定工具', 'tool.sequence': '工具调用顺序一致',
 };
-const statuses = { passed: '通过', failed: '失败', skipped: '跳过', running: '运行中', pending: '等待中' };
+const caseStates = { ...evaluationStates, passed: ['通过', 'ok'], skipped: ['跳过', 'neutral'] };
 const toolNames = calls => calls.map(call => typeof call === 'string' ? call : call?.name).filter(Boolean);
 const pageSize = 20;
 const detailTabs = [{ id: 'cases', label: '用例详情' }, { id: 'assertions', label: '断言' }, { id: 'trace', label: '执行轨迹' }];
@@ -28,15 +32,16 @@ function recordedInputs(trace, turn) {
 
 export function createLocalEvaluationCases(ui, hostRemote) {
   const { React: { createElement: h, Fragment, useState, useEffect, useRef, useId }, StudioPageTabs, OperationalPager } = ui;
+  const { Button } = createFormKit(ui);
+  const { Table } = createAgentTableControls(ui);
   const { useTraceConversation } = createLocalTraceConversation(ui.React, hostRemote);
   const { TraceTrajectory } = createLocalTraceFacts(ui, hostRemote);
   const note = value => h('p', { className: 'ak-eval-note' }, value);
   const tokenCount = n => Number.isSafeInteger(n) && n >= 0 ? n.toLocaleString('zh-CN') : '—';
 
+  const { valueBlock: content, fields } = createTraceContent(ui.React);
   function valueBlock(label, value, missing = '未记录', detail) {
-    const text = typeof value === 'string' ? value || '（空字符串）' : JSON.stringify(value, null, 2);
-    return h('section', { className: 'ak-eval-value', 'aria-label': label }, h('h4', null, label),
-      value == null ? note(missing) : h('pre', null, text), detail && note(detail));
+    return content(label, value, { className: 'ak-eval-value', missing: note(missing), detail: detail && note(detail) });
   }
 
   function Output({ row, request }) {
@@ -64,11 +69,11 @@ export function createLocalEvaluationCases(ui, hostRemote) {
       : row.outputMayBeTruncated ? '旧运行最多保留 2,048 个字符，这段输出可能已截断。' : null;
     return h('div', { className: 'ak-eval-output' },
       valueBlock('实际输出', text, row.status === 'skipped' ? '用例已跳过。' : '本次运行未记录输出。', notice),
-      row.fullOutputAvailable && h('button', { type: 'button', 'aria-expanded': expanded, onClick: () => setExpanded(!expanded) },
+      row.fullOutputAvailable && Button({ variant: 'link', 'aria-expanded': expanded, onClick: () => setExpanded(!expanded) },
         expanded ? '收起全文' : '查看完整输出'),
       expanded && !full && h('span', { role: 'status' }, '正在读取全文…'),
       expanded && full?.error && h('span', { role: 'alert' }, '完整输出读取失败。 ',
-        h('button', { type: 'button', onClick: () => { setFull(null); setAttempt(n => n + 1); } }, '重试')));
+        Button({ variant: 'outline', size: 'sm', onClick: () => { setFull(null); setAttempt(n => n + 1); } }, '重试')));
   }
 
   function Sample({ row, run }) {
@@ -82,19 +87,18 @@ export function createLocalEvaluationCases(ui, hostRemote) {
     return h('section', { className: 'ak-eval-sample', 'aria-label': '评测样本' },
       h('header', null, h('h3', null, '评测样本'), h('span', null, archived ? '运行时样本' : '当前评测集'), sample.sourceFormat && h('code', null, sample.sourceFormat)),
       !archived && note('旧运行没有保存样本快照。这里展示当前评测集中的同名用例。'),
-      h('dl', { className: 'ak-eval-sample-fields' }, [
+      fields([
         ['评测集', run.evalsetName || run.evalsetId], ['样本 ID', row.caseId || row.id],
         ['断言配置', sample.assertions?.map(item => item.type).join('、')],
         ...Object.entries(sample.metadata || {}),
-      ].filter(([, v]) => v != null && v !== '').map(([k, v], i) => h('div', { key: i },
-        h('dt', null, k), h('dd', null, typeof v === 'string' ? v : JSON.stringify(v))))),
+      ].filter(([, v]) => v != null && v !== ''), 'ak-eval-sample-fields'),
       !archived && valueBlock('当前样本输入', sample.input),
       turns.length > 1 && h('details', null, h('summary', null, '样本轮次 · ' + turns.length),
         note('本地评测将这些轮次的输入按顺序合并为一次请求。'),
         h('ol', null, turns.map((turn, i) => h('li', { key: i }, valueBlock('第 ' + (i + 1) + ' 轮输入', turn?.input),
           (turn?.expectedOutput ?? turn?.expected_output) != null && valueBlock('该轮参考答案', turn.expectedOutput ?? turn.expected_output))))),
       h('details', { onToggle: e => setShowRaw(e.currentTarget.open) }, h('summary', null, sample.raw ? '查看原始样本' : '查看样本字段'),
-        showRaw && h('pre', null, JSON.stringify(original, null, 2))));
+        showRaw && h('pre', { className: 'ak-span-message-text' }, JSON.stringify(original, null, 2))));
   }
 
   function assertionMeasured(assertion, row) {
@@ -109,9 +113,8 @@ export function createLocalEvaluationCases(ui, hostRemote) {
     return h('details', { open, onToggle: event => setOpen(event.currentTarget.open) },
       h('summary', null, h('strong', null, Object.hasOwn(rules, item.type) ? rules[item.type] : item.type),
         h('small', null, item.required === false ? '可选' : '必需'),
-        h('span', { className: 'ak-eval-outcome', 'data-status': item.passed === true ? 'passed' : item.passed === false ? 'failed' : undefined },
-          item.passed === true ? '通过' : item.passed === false ? '失败' : '未记录')),
-      open && h(Fragment, null, h('code', null, item.type), h('div', { className: 'ak-eval-comparison' },
+        agentStatus(h, item.passed === true ? caseStates.passed : item.passed === false ? caseStates.failed : ['未记录', 'neutral'])),
+      open && h(Fragment, null, h('code', null, item.type), h('div', { className: 'ak-eval-assertion-pair' },
         valueBlock('断言目标', item.value), item.type?.startsWith('response.') ? h(Output, { row, request })
           : valueBlock('实际值', assertionMeasured(item, row))), item.message && note(item.message)));
   }
@@ -125,7 +128,7 @@ export function createLocalEvaluationCases(ui, hostRemote) {
         : assertions.map((item, i) => h(Assertion, { key: i, item, row, request, expanded })));
   }
 
-  function useCaseTrace(run, row, caseIndex, agentId, needsTrace) {
+  function useCaseTrace(run, row, caseIndex, agentId, needsTrace, needsInput = needsTrace) {
     const [lookup, setLookup] = useState(null), [attempt, setAttempt] = useState(0);
     const canRead = Boolean(row.sessionId && (row.runId || row.traceId));
     useEffect(() => {
@@ -144,19 +147,19 @@ export function createLocalEvaluationCases(ui, hostRemote) {
       return () => controller.abort();
     }, [needsTrace, canRead, run.id, agentId, caseIndex, row.sessionId, attempt, lookup]);
     const trace = lookup?.trace;
-    const turn = useTraceConversation(trace?.traceId, agentId, Boolean(trace && needsTrace));
+    const turn = useTraceConversation(trace?.traceId, agentId, Boolean(trace && needsInput));
     return { trace, turn, loading: canRead && lookup?.attempt !== attempt, failed: lookup?.error, retry: () => setAttempt(n => n + 1) };
   }
 
   function CaseContent({ run, row, caseIndex, agentId, tab }) {
     const request = { runId: run.id, agentId, caseIndex };
     const archived = row.sample?.source === 'run';
-    const { trace, turn, loading, failed, retry } = useCaseTrace(run, row, caseIndex, agentId, tab === 'trace' || (tab === 'cases' && !archived));
+    const { trace, turn, loading, failed, retry } = useCaseTrace(run, row, caseIndex, agentId, tab === 'trace' || (tab === 'cases' && !archived), tab === 'cases' && !archived);
     const problem = loading ? h('p', { role: 'status' }, '正在读取用例轨迹…') : failed
-      ? h('p', { role: 'alert' }, '用例轨迹读取失败。 ', h('button', { type: 'button', onClick: retry }, '重试')) : null;
+      ? h('p', { role: 'alert' }, '用例轨迹读取失败。 ', Button({ variant: 'outline', size: 'sm', onClick: retry }, '重试')) : null;
     if (tab === 'trace') return h('section', { 'aria-label': '用例执行轨迹', className: 'ak-eval-trace' },
       h('header', null, h('h3', null, '执行轨迹'), trace?.traceId && h('code', { title: trace.traceId }, trace.traceId)),
-      problem || (trace ? h(TraceTrajectory, { trace, turn })
+      problem || (trace ? h(TraceTrajectory, { trace, agentId })
         : h(Fragment, null, note(row.status === 'skipped' ? '该用例已跳过，没有执行轨迹。' : '本机没有可关联到本次用例的 Trace。'),
           row.toolCalls?.length > 0 && h(Fragment, null, h('h4', null, '已记录的工具调用'),
             h('ol', null, toolNames(row.toolCalls).map((name, i) => h('li', { key: i }, name)))))));
@@ -166,7 +169,7 @@ export function createLocalEvaluationCases(ui, hostRemote) {
     const oldInput = inputs.length ? inputs.map((m, i) => h('div', { key: m.seq ?? i },
       valueBlock('用例输入', m.text, undefined, m.truncated ? '已显示正文预览。' : undefined)))
       : problem || (trace && !turn.conversation && !turn.failed ? note('正在读取本轮输入…') : turn.failed
-        ? h('p', null, '本轮输入读取失败。 ', h('button', { type: 'button', onClick: turn.retry }, '重试'))
+        ? h('p', null, '本轮输入读取失败。 ', Button({ variant: 'outline', size: 'sm', onClick: turn.retry }, '重试'))
         : valueBlock('用例输入', null, '本机没有可核对的本次执行输入。'));
     return h(Fragment, null,
       row.error && h('p', { className: 'ak-eval-error' }, row.error),
@@ -185,17 +188,14 @@ export function createLocalEvaluationCases(ui, hostRemote) {
     return loading || (trace && !turn.conversation) ? '正在读取输入…' : '未记录输入';
   }
 
-  function CaseRow({ run, row, index, agentId, onOpen, buttonRef }) {
+  function CaseInput({ run, row, index, agentId, onOpen, buttonRef }) {
     const input = row.sample?.input;
     const inputId = useId();
-    return h('tr', { onClick: event => {
-      if (!event.target.closest('button') && !window.getSelection()?.toString()) onOpen(index);
-    } }, h('td', null,
-      h('button', { type: 'button', ref: buttonRef, className: 'ak-eval-case-link', 'aria-label': '查看第 ' + (index + 1) + ' 条用例',
+    return h(Fragment, null,
+      Button({ variant: 'link', ref: buttonRef, className: 'ak-eval-case-link', 'aria-label': '查看第 ' + (index + 1) + ' 条用例',
         'aria-describedby': inputId, onClick: () => onOpen(index) }, h('span', { id: inputId, className: 'ak-eval-preview' }, input != null ? preview(input)
           : h(HistoricalInput, { run, row, index, agentId }))),
-      input != null && row.sample.source === 'current-evalset' && h('small', { className: 'ak-eval-source' }, '当前评测集')),
-      h('td', null, h('span', { className: 'ak-eval-preview' }, preview(row.output, row.status === 'skipped' ? '已跳过' : '未记录输出'))));
+      input != null && row.sample.source === 'current-evalset' && h('small', { className: 'ak-eval-source' }, '当前评测集'));
   }
 
   return function LocalEvaluationCases({ run, agentId, runSummary }) {
@@ -210,9 +210,9 @@ export function createLocalEvaluationCases(ui, hostRemote) {
     const open = i => { lastOpened.current = i; setTab('cases'); setIndex(i); };
     if (row) return h('div', { className: 'ak-eval-case' },
       h('div', { className: 'ak-eval-case-heading' },
-        h('button', { ref: focusTarget, type: 'button', className: 'ak-eval-back', onClick: () => { setIndex(null); setTab('cases'); } }, '返回用例列表'),
+        Button({ ref: focusTarget, variant: 'link', className: 'ak-eval-back', onClick: () => { setIndex(null); setTab('cases'); } }, '返回用例列表'),
         h('strong', null, row.caseId || row.id || '用例 ' + (index + 1)),
-        h('span', { className: 'ak-eval-outcome', 'data-status': row.status }, statuses[row.status] || row.status),
+        agentStatus(h, caseStates[row.status] || [row.status, 'neutral']),
         Number.isFinite(row.durationMs) && h('small', null, tokenCount(row.durationMs) + ' ms')),
       h(StudioPageTabs, { items: detailTabs, value: tab, onChange: setTab, ariaLabel: '用例详情视图' }),
       h(CaseContent, { key: JSON.stringify([index, row.runId, row.status]), run, row, caseIndex: index, agentId, tab }));
@@ -221,13 +221,18 @@ export function createLocalEvaluationCases(ui, hostRemote) {
         h('h3', null, '运行摘要'), runSummary),
       h('section', { className: 'ak-eval-case-results', 'aria-label': '用例列表' }, h('h3', null, '用例列表'),
         !cases.length ? note('暂无用例执行结果。') :
-        h('table', { className: 'ak-eval-case-list', 'aria-label': '评测用例列表' },
-          h('thead', null, h('tr', null, h('th', { scope: 'col' }, '输入'), h('th', { scope: 'col' }, '实际输出'))),
-          h('tbody', null, cases.slice(start, start + pageSize).map((item, offset) => {
-            const i = start + offset;
-            return h(CaseRow, { key: JSON.stringify([i, item.runId, item.sessionId]), run, row: item, index: i, agentId,
-              onOpen: open, buttonRef: lastOpened.current === i ? focusTarget : undefined });
-          }))),
+        Table({
+          label: '评测用例列表', className: 'studio-tbl ak-eval-case-list',
+          rows: cases.slice(start, start + pageSize).map((row, offset) => ({ row, index: start + offset })),
+          rowKey: ({ row, index }) => JSON.stringify([index, row.runId, row.sessionId]),
+          onRowClick: ({ index }) => open(index),
+          columns: [
+            ['输入', ({ row, index }) => h(CaseInput, { run, row, index, agentId, onOpen: open,
+              buttonRef: lastOpened.current === index ? focusTarget : undefined })],
+            ['实际输出', ({ row }) => h('span', { className: 'ak-eval-preview' },
+              preview(row.output, row.status === 'skipped' ? '已跳过' : '未记录输出'))],
+          ],
+        }),
         cases.length > pageSize && h(OperationalPager, { page: currentPage, pageSize, total: cases.length, onChange: setPage })));
   };
 }

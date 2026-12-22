@@ -4,7 +4,8 @@ export default String.raw`
   --studio-button-radius: 6px;
 }
 /* Agent Kit light/dark colors for the Agent workspace within the DSH shell. */
-[data-studio-page="agents"], [data-studio-page="overview"] {
+[data-studio-page="agents"], [data-studio-page="overview"],
+.ak-local-eval-form, .ak-local-eval-detail, .ak-observe-drawer-layout, .ak-span-dialog {
   --agent-canvas: light-dark(#fff, #151517);
   --agent-panel: light-dark(#fff, #19191a);
   --agent-surface: light-dark(#f3f5f6, #232324);
@@ -196,6 +197,7 @@ tr:is(:hover,:focus-within) .ak-agent-name-line > button[aria-label] { opacity: 
   border-radius: 50%;
   background: var(--status-dot, var(--agent-neutral-dot));
 }
+.ak-workbench-status[data-tone="active"] { --status-dot: var(--agent-blue); }
 :is(.ak-agent-row-status, .ak-workbench-status)[data-tone="ok"], .ak-agent-row-status [data-tone="ok"] { --status-dot: var(--agent-green-dot); }
 :is(.ak-agent-row-status, .ak-workbench-status)[data-tone="warn"], .ak-agent-row-status [data-tone="warn"] { --status-dot: var(--agent-orange-dot); }
 :is(.ak-agent-row-status, .ak-workbench-status)[data-tone="danger"], .ak-agent-row-status [data-tone="danger"] { --status-dot: var(--agent-danger-text); }
@@ -272,17 +274,17 @@ tr:is(:hover,:focus-within) .ak-agent-name-line > button[aria-label] { opacity: 
 .ak-workbench > .studio-tabs { padding: 0; margin-block-end: 16px; border: 0; background: transparent; }
 .ak-workbench > .studio-tabs > button { min-height: 32px; border-radius: 6px; padding-inline: 16px; font-size: 12px; }
 .ak-workbench > .studio-tabs > button[aria-selected="true"] { background: var(--agent-surface); color: var(--agent-body); box-shadow: none; }
-.ak-workbench-cloud-run { min-width: 0; padding: 0 16px 16px; border: 1px solid var(--agent-divider); border-radius: 10px; background: var(--agent-panel); }
-.ak-workbench-cloud-run .ak-observe-workbench > :is(.ak-observe-table, .ak-observe-native) { padding: 0; border: 0; border-radius: 0; }
-.ak-workbench-cloud-run > .studio-chips, .ak-cloud-run-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--agent-divider); margin-bottom: 14px; }
-.ak-cloud-run-header > .studio-chips { min-width: 0; margin: 0 auto 0 0; }
-:is(.ak-workbench-cloud-run, .ak-cloud-run-header) > .studio-chips { column-gap: 20px; }
-:is(.ak-workbench-cloud-run, .ak-cloud-run-header) > .studio-chips > button { position: relative; height: 44px; padding: 0 2px; color: var(--agent-caption); font-size: 12px; }
-:is(.ak-workbench-cloud-run, .ak-cloud-run-header) > .studio-chips > button:hover { color: var(--agent-body); }
-:is(.ak-workbench-cloud-run, .ak-cloud-run-header) > .studio-chips > button[aria-current="page"] { background: transparent; color: var(--agent-blue-text); font-weight: 500; }
-:is(.ak-workbench-cloud-run, .ak-cloud-run-header) > .studio-chips > button[aria-current="page"]::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: var(--agent-blue); border-radius: 2px; }
-.ak-workbench-local-run > .studio-chips { gap: 2px; margin-bottom: 16px; }
-.ak-workbench-local-run > .studio-chips > button { height: 24px; border-radius: 6px; font-size: 12px; }
+.ak-workbench-run { min-width: 0; }
+.ak-workbench-run > .studio-chips > button {
+  height: 24px;
+  padding-inline: 8px;
+  border-radius: 6px;
+  color: light-dark(#868a9c, var(--agent-caption));
+  font-size: 12px;
+  line-height: 18px;
+}
+.ak-workbench-run > .studio-chips > button:hover { background: var(--agent-hover); }
+.ak-workbench-run > .studio-chips > button[aria-current="page"] { color: var(--agent-heading); }
 .ak-workbench-definition, .ak-workbench-sections, .ak-release-detail { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
 .ak-workbench-definition, .ak-release-detail { min-width: 0; font-size: 12px; line-height: 18px; color: var(--agent-body); }
 .ak-workbench :is(.ak-workbench-definition,.ak-release-detail) > .af-section, .ak-release-pipeline, .ak-workbench .ak-release-history {
@@ -334,21 +336,55 @@ tr:is(:hover,:focus-within) .ak-agent-name-line > button[aria-label] { opacity: 
 .ak-publication-steps > li[data-progress="waiting"] strong { color: var(--agent-caption); }
 .ak-publication-steps .af-progress { width: min(100%, 80px); margin-top: 3px; }
 
+/* Agent Kit Button (24:40). Keep icon controls and pagination at their own sizes. */
+:is(.ak-observe, .ak-observed-session, .ak-local-eval-form, .ak-local-eval-detail, .ak-observe-drawer-layout, .ak-span-dialog) {
+  --studio-button-radius: 6px;
+  --dsw-alias-button-primary-fill: var(--agent-blue);
+  --dsw-alias-button-primary-hover: light-dark(#7596ff, #9cbdff);
+  --observe-primary: var(--agent-blue);
+  --observe-primary-ink: var(--agent-blue-text);
+  --observe-ink: var(--agent-heading);
+  --observe-secondary: var(--agent-body);
+  --observe-muted: var(--agent-caption);
+  --observe-line: var(--agent-divider);
+  --observe-page: var(--agent-surface);
+  --observe-surface: var(--agent-panel);
+  --observe-selection: var(--agent-blue-wash);
+  --observe-selection-border: var(--agent-outline);
+}
+:is(.ak-observe, .ak-observed-session, .ak-local-eval-form, .ak-local-eval-detail, .ak-observe-drawer-layout, .ak-span-dialog) .af-btn:is([data-variant="primary"], [data-variant="outline"]) {
+  height: 32px;
+  padding-inline: 16px;
+  font-size: 12px;
+  line-height: 18px;
+  &[data-size="sm"] { height: 24px; padding-inline: 8px; }
+  &[data-variant="primary"]:enabled:active { background: var(--agent-blue-text); }
+  &[data-variant="primary"]:disabled { background: light-dark(#c2d8ff, #354679); color: light-dark(#fff, #c2c2ca); opacity: 1; }
+  &[data-variant="outline"] {
+    border: 1px solid var(--agent-outline);
+    color: var(--agent-body);
+    background: var(--agent-panel);
+    &:enabled:is(:hover, :active) { border-color: var(--agent-blue); color: var(--agent-blue); background: var(--agent-panel); }
+    &:enabled:active { background: var(--agent-blue-wash); }
+    &:disabled { color: light-dark(#c2c2ca, #868a9c); background: var(--agent-divider); }
+  }
+}
+.ak-observe .ak-agent-text-action:enabled { color: var(--agent-blue); }
+.ak-observe .ak-agent-text-action:enabled:hover { color: var(--dsw-alias-button-primary-hover); }
+
 .ak-observe-workbench { gap: 16px; }
 .ak-observe-workbench .ak-observe-metrics { gap: 16px; }
 .ak-observe-workbench .ak-observe-metrics article { display: grid; align-content: center; gap: 8px; box-sizing: border-box; min-height: 114px; line-height: 18px; padding: 16px 8px; text-align: center; border-color: var(--agent-outline); border-radius: 6px; }
 .ak-observe-workbench .ak-observe-metrics strong { margin: 0; font-size: 24px; line-height: 30px; }
 .ak-observe-workbench > .ak-observe-table { padding: 24px; border-color: var(--agent-divider); border-radius: 12px; }
 .ak-observe-workbench .ak-observe-workbench-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-bottom: 16px; }
-.ak-observe-ranges { display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; background: var(--agent-surface); }
-.ak-observe-ranges > button { height: 28px; padding: 0 12px; border: 0; border-radius: 5px !important; background: transparent; color: var(--agent-body); font: inherit; font-size: 12px; cursor: pointer; }
-.ak-observe-ranges > button[aria-pressed="true"] { color: var(--agent-blue-text); background: var(--agent-panel); box-shadow: 0 0 0 .5px var(--agent-outline); }
 .ak-observe-workbench .ak-observe-table .ak-agent-text-action { border: 0; background: transparent; padding-inline: 0; }
 .ak-observe-workbench .ak-observe-table [data-studio-pager] { margin-top: 16px !important; }
 .ak-observe-workbench .ak-observe-table .studio-tbl { min-width: 400px; }
-.ak-local-evaluation .ak-segmented { gap: 2px; margin-bottom: 16px; padding: 2px; border-radius: 6px; background: var(--agent-surface); }
-.ak-local-evaluation .ak-segmented > button[aria-current="page"] { color: var(--agent-blue-text); background: var(--agent-panel); }
-.ak-local-evaluation .ak-segmented > button { height: 28px; padding-inline: 16px; border-radius: 5px !important; font-size: 12px; }
+.ak-observe-workbench .ak-segmented { gap: 2px; margin-bottom: 16px; padding: 2px; border-radius: 6px; background: var(--agent-surface); }
+.ak-observe-workbench .ak-segmented > button[aria-current="page"] { color: var(--agent-blue-text); background: var(--agent-panel); }
+.ak-observe-workbench .ak-segmented > button { height: 28px; padding-inline: 16px; border-radius: 5px !important; font-size: 12px; }
+.ak-observe-workbench-toolbar .ak-segmented { margin-bottom: 0; }
 .ak-local-evaluation .ak-workbench-table-scroll { overflow-x: auto; }
 .ak-local-evaluation .ak-observe-table table[aria-label="运行记录"] { min-width: 650px; table-layout: fixed; width: 100%; }
 .ak-local-evaluation .ak-observe-table th { height: 40px; box-sizing: border-box; }
@@ -425,7 +461,7 @@ tr:is(:hover,:focus-within) .ak-agent-name-line > button[aria-label] { opacity: 
   .ak-workbench-viewline .ak-workbench-actions .af-btn[data-variant="primary"] { grid-column: 1 / -1; }
   .ak-workbench-viewline .ak-workbench-target { flex: 1 0 100%; max-width: 100%; order: 1; }
   .ak-workbench > .studio-tabs > button { min-height: 36px; padding-inline: 10px; }
-  .ak-workbench-local-run > .studio-chips > button { height: 36px; }
+  .ak-workbench-run > .studio-chips > button { height: 36px; }
   .ak-observe-workbench-toolbar .ak-agent-tools { flex: 1 1 100%; }
   .ak-observe-workbench .ak-observe-metrics strong { font-size: 22px; }
   .ak-workbench .ak-publication-records .af-section-side { flex-basis: 100%; }

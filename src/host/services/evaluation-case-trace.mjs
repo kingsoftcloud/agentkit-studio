@@ -39,8 +39,11 @@ export async function readEvaluationCaseTrace({ evaluation, observability, listL
   if (typeof sessionId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(sessionId)) return null;
   const caseRunId = item.runId, prefix = 'dsh:' + sessionId + ':';
   const endSeq = typeof caseRunId === 'string' && caseRunId.startsWith(prefix) ? Number(caseRunId.slice(prefix.length)) : NaN;
-  if (!Number.isSafeInteger(endSeq) || endSeq < 1 || caseRunId !== prefix + endSeq) return null;
   let start = item.turnStartSeq;
+  // Some local replays used the Trace ID as the run ID. Accept only a stored
+  // start sequence that reproduces both IDs for this exact session.
+  const traceAsRun = typeof caseRunId === 'string' && caseRunId === item.traceId && Number.isSafeInteger(start);
+  if (!traceAsRun && (!Number.isSafeInteger(endSeq) || endSeq < 1 || caseRunId !== prefix + endSeq)) return null;
   if (start === undefined) {
     try {
       signal?.throwIfAborted();
@@ -54,7 +57,7 @@ export async function readEvaluationCaseTrace({ evaluation, observability, listL
       throw Object.assign(new Error('暂时无法读取用例关联的本地会话'), { code: 'EVALUATION_CASE_TRACE_UNAVAILABLE' });
     }
   }
-  if (!Number.isSafeInteger(start) || start < 0 || start >= endSeq) return null;
+  if (!Number.isSafeInteger(start) || start < 0 || (!traceAsRun && start >= endSeq)) return null;
   const traceId = dshTurnTraceId(sessionId, start);
   if (item.traceId !== undefined && item.traceId !== traceId) return null;
   signal?.throwIfAborted();

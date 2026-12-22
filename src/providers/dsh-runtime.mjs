@@ -598,11 +598,17 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
             const type = String(chunk?.type || '');
             const at = new Date().toISOString();
             if (type === 'usage') {
+              toolRecorder?.finishModel();
               codexUsage = totalUsage;
               traceEvents.push({ event_type: 'model.usage', at, run_id: traceId, payload: { source: runtime === 'ksxc' ? 'ksxc-app-server' : 'codex-app-server', usage: chunk.usage } });
             }
             else if (type === 'request-metrics') traceEvents.push({ event_type: 'model.request', at, run_id: traceId, payload: chunk.metrics });
-            else if (type === 'tool') traceEvents.push({ event_type: `tool.${String(chunk.phase || 'update')}`, at, run_id: traceId, payload: { name: String(chunk.name || 'bound tool') } });
+            else if (type === 'tool') traceEvents.push({ event_type: `tool.${String(chunk.phase || 'update')}`,
+              at: Number.isSafeInteger(chunk.itemTime) && chunk.itemTime > 0 && chunk.itemTime <= Date.now() ? new Date(chunk.itemTime).toISOString() : at,
+              run_id: traceId, payload: {
+              name: String(chunk.name || 'bound tool'),
+              ...(runtime === 'codex' && options.studioTurn && toolRecorder && { callId: traceIdentifier(toolRecorder.callId(chunk.id)) }),
+            } });
             else if (type === 'reasoning') traceEvents.push({ event_type: 'turn.reasoning', at, run_id: traceId, payload: { chars: String(chunk.text || '').length, operation: 'append' } });
             else if (type === 'text') {
               const text = String(chunk.text || '');
@@ -640,6 +646,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
             : resources.toolHandler;
           try {
             yield* codexFrames(processRuntime, {
+              ...(runtime === 'codex' && options.studioTurn && { onTurnStarted: toolRecorder?.startTurn }),
               turnId: String(options.turnId || options.runId || ''),
               agentId,
               ...(runtime === 'ksxc' ? { userId, onRuntimeVerified: identity => traceEvents.push({

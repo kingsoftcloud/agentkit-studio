@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import traceStyles from '../src/client/styles/trace-components.css.mjs';
+import formStyles from '../src/client/styles/agent-form.css.mjs';
+import agentTheme from '../src/client/styles/agent-theme.css.mjs';
 import cloudTraceStyles from '../src/client/styles/cloud-trace-detail.css.mjs';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
@@ -29,7 +32,7 @@ async function detailPage(t) {
   page.setDefaultTimeout(5000);
   await page.setContent('<div id="root"></div>');
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  await page.addStyleTag({ content: cloudTraceStyles });
+  await page.addStyleTag({ content: formStyles + agentTheme + traceStyles + cloudTraceStyles });
   return page;
 }
 
@@ -37,7 +40,7 @@ test('cloud detail joins observation pages, retries partial trees and reads only
   skip: executablePath ? false : 'No installed browser executable', timeout: 30000,
 }, async t => {
   const page = await detailPage(t);
-  const first = [{ ...span('child', '01-root'), Type: 'EVENT' }, span('orphan', 'missing'), ...Array.from({ length: 98 }, (_, i) => span('z-' + i))];
+  const first = [{ ...span('child', '01-root'), Type: 'EVENT', Level: 'WARNING' }, span('orphan', 'missing'), ...Array.from({ length: 98 }, (_, i) => span('z-' + i))];
   const last = [span('01-root'), { ...span('child', '01-root'), Name: 'duplicate' }];
   await page.evaluate(({ first, last, start }) => {
     let failSecond = true;
@@ -81,6 +84,7 @@ test('cloud detail joins observation pages, retries partial trees and reads only
   assert.match(await tree.locator('[data-span-id="orphan"]').innerText(), /父节点未上报/);
   assert.equal(await tree.locator('[data-span-id]').count(), 20);
   assert.match(await child.innerText(), /0 ms/);
+  assert.equal(await child.locator('.ak-workbench-status[data-tone="warn"] .ak-agent-status-dot').count(), 1);
   assert.equal(await tree.getByText('duplicate').count(), 0);
   assert.deepEqual(await page.evaluate(() => window.calls), [['good', 1, false], ['good', 2, false], ['good', 2, false]]);
 
@@ -94,6 +98,7 @@ test('cloud detail joins observation pages, retries partial trees and reads only
   const inspector = page.getByRole('dialog', { name: 'Span 详情 · 01-root' });
   await inspector.getByRole('tab', { name: '事件' }).click();
   await inspector.getByText('child', { exact: true }).waitFor();
+  assert.equal(await inspector.locator('.ak-workbench-status[data-tone="warn"] .ak-agent-status-dot').count(), 1);
   await inspector.getByRole('tab', { name: '属性' }).click();
   await inspector.getByText('Span ID').waitFor();
   assert.equal(await page.evaluate(() => window.calls.length), 3);
@@ -131,6 +136,30 @@ test('cloud detail joins observation pages, retries partial trees and reads only
   await page.getByRole('alert').filter({ hasText: '不匹配' }).waitFor();
   assert.equal(await tree.count(), 0);
   assert.equal(await metadata.count(), 0);
+});
+
+test('cloud trace summary keeps long IDs readable across desktop widths', {
+  skip: executablePath ? false : 'No installed browser executable',
+}, async t => {
+  const page = await detailPage(t);
+  const id = '12345678-1234-1234-1234-123456789abc';
+  await page.evaluate(({ id, start }) => {
+    window.read = async ({ AgentId, TraceId }) => ({
+      AgentId, Page: 1, PageSize: 100, NextPage: null, Total: 0, Observations: [], ContentIncluded: false,
+      Trace: { TraceId, SessionId: 'session-' + TraceId, Name: 'run ' + id, InvocationId: id, StartedAt: start, DurationMs: 250 },
+    });
+    window.mount('a'.repeat(32));
+  }, { id, start });
+  await page.getByRole('button', { name: '链路信息' }).click();
+  const info = page.getByRole('region', { name: '链路信息' });
+  await info.getByText(id, { exact: true }).waitFor();
+  assert.equal((await info.innerText()).split(id).length, 2);
+  for (const [width, columns] of [[864, 2], [520, 1]]) {
+    await page.setViewportSize({ width, height: 720 });
+    const positions = await info.locator('dl + dl dd').evaluateAll(items => items.map(item => item.offsetLeft));
+    assert.equal(new Set(positions).size, columns);
+    assert.ok(await info.evaluate(el => el.scrollWidth <= el.clientWidth));
+  }
 });
 
 test('cloud observation picks a session on page two, opens the scoped trace and clears its filter', {
@@ -303,4 +332,61 @@ test('cloud Span dialog scrolls each tab within the window while keeping header,
   }
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
+});
+
+test('cloud waterfall anchors every page to the trace and expands event metadata without reading content', {
+  skip: executablePath ? false : 'No installed browser executable', timeout: 30000,
+}, async t => {
+  const page = await detailPage(t);
+  const at = offset => new Date(Date.parse(start) + offset).toISOString();
+  const rows = [
+    { ...span('agent'), Type: 'AGENT', EndedAt: at(1000) },
+    { ...span('model', 'agent'), Type: 'GENERATION', StartedAt: at(250), EndedAt: at(750) },
+    { ...span('tool', 'agent'), Type: 'TOOL', StartedAt: at(600), EndedAt: at(900) },
+    { ...span('event', 'model'), Type: 'EVENT', StartedAt: at(350), EndedAt: at(350), StepNumber: 4 },
+    { ...span('00-missing'), EndedAt: null },
+    ...Array.from({ length: 15 }, (_, i) => span('short-' + i, 'agent')),
+    { ...span('last', 'agent'), StartedAt: at(950), EndedAt: at(1000) },
+  ];
+  await page.evaluate(({ rows, start }) => {
+    window.requests = [];
+    window.read = async ({ TraceId, AgentId, Page, PageSize, IncludeContent }) => {
+      window.requests.push(IncludeContent);
+      return { AgentId, Page, PageSize, NextPage: null, Total: rows.length, ContentIncluded: IncludeContent,
+        Trace: { TraceId, SessionId: 'session-' + TraceId, StartedAt: start, DurationMs: TraceId === 'unknown' ? null : 1000 },
+        Observations: rows };
+    };
+    window.mount('timed');
+  }, { rows, start });
+  const tree = page.getByRole('table', { name: '云端 Span 调用树' });
+  const row = id => tree.locator('[data-span-id="' + id + '"]');
+  const bar = id => row(id).locator('.ak-trace-span-track i');
+  await page.setViewportSize({ width: 864, height: 760 });
+  await bar('model').waitFor();
+  assert.match(await row('agent').innerText(), /自身 300 ms/);
+  assert.match(await row('model').innerText(), /50%/);
+  const geometry = await bar('model').evaluate(el => {
+    const track = el.parentElement.getBoundingClientRect(), fill = el.getBoundingClientRect();
+    return [Math.round((fill.left - track.left) / track.width * 100), Math.round(fill.width / track.width * 100)];
+  });
+  assert.deepEqual(geometry, [25, 50]);
+  assert.equal(await row('00-missing').count(), 1);
+  assert.equal(await bar('00-missing').count(), 0);
+  await tree.getByRole('button', { name: 'model', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('tab', { name: '事件' }).click();
+  const timeline = dialog.getByRole('list', { name: '事件时间线' });
+  assert.match(await timeline.innerText(), /\+100 ms/);
+  assert.doesNotMatch(await timeline.innerText(), /步骤/);
+  await timeline.getByRole('button', { name: 'event' }).click();
+  await timeline.getByText('步骤', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Span 下一页' }).click();
+  assert.match(await bar('last').getAttribute('style'), /95%.*width: 5%/);
+  assert.match(await row('last').innerText(), /父节点 · agent/);
+  await page.evaluate(() => window.mount('unknown'));
+  await row('model').waitFor();
+  assert.match(await row('model').innerText(), /500 ms/);
+  assert.equal(await tree.locator('.ak-trace-span-track').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.requests), [false, false]);
 });

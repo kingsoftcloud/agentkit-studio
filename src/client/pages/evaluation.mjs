@@ -1,3 +1,4 @@
+import { createFormKit } from '../components/form-kit.mjs';
 import { createLocalEvaluationView } from './local-evaluation-view.mjs';
 import { createLocalEvaluationRunQuery } from './local-evaluation-run-query.mjs';
 import { evaluationActive } from '../../evaluation-run-list.mjs';
@@ -10,6 +11,7 @@ export function createEvaluationPage({
   ui, hostRemote, window = globalThis.window, document = globalThis.document
 }) {
   const { React: { createElement: h, useEffect, useState, useRef, Fragment }, EmptyState, Metric, OperationalPageHeading, OperationalPager, OperationalTable, OperationalToolbar, ResourceDialog, StudioPageTabs, buttonStyle, inputStyle, operationalStatus, BRAND = DEFAULT_BRAND } = ui;
+  const { Button, Select, Input, CheckCard, Switch } = createFormKit(ui);
   const LocalEvaluationView = createLocalEvaluationView(ui);
   const useLocalRunQuery = createLocalEvaluationRunQuery({ React: ui.React, hostRemote, window, document });
   const LocalEvaluationCases = createLocalEvaluationCases(ui, hostRemote);
@@ -205,23 +207,32 @@ export function createEvaluationPage({
           detailTab === 'assertions' ? h(OperationalTable, { columns: [{ id: 'name', label: '断言', cell: row => h('strong', null, operationalLabel(row, row?.path || '—')) }, { id: 'status', label: '状态', cell: row => operationalStatus(row?.status || (row?.passed ? 'passed' : 'failed')) }, { id: 'message', label: '说明', cell: row => row?.message || row?.detail || '—' }], rows: operationalCollection(selected.assertions || selected.evaluatorResults), empty: '运行详情未返回断言结果。' }) : null,
           detailTab === 'trace' ? h('pre', { style: { margin: '12px 0 0', whiteSpace: 'pre-wrap', color: BRAND.ink, fontSize: '11px', lineHeight: 1.55 } }, JSON.stringify(selected.trace || selected.trajectory || selected.events || [], null, 2)) : null))) : null;
 
-    const createDialog = createOpen ? h(ResourceDialog, { manageFocus: true, title: '新建评测', detail: '选择 EvalSet、目标和评估器，提交后由 Host 在后台执行。', onClose: () => { if (!creating && !evalsetUploading) setCreateOpen(false); } }, h('form', { onSubmit: startCreate, style: { display: 'grid', gap: '14px' } },
+    const createDialog = createOpen ? h(ResourceDialog, { manageFocus: true, title: '新建评测', detail: '选择 EvalSet、目标和评估器，提交后由 Host 在后台执行。', onClose: () => { if (!creating && !evalsetUploading) setCreateOpen(false); } }, h('form', { className: agentId ? 'ak-local-eval-form' : undefined, onSubmit: startCreate, style: { display: 'grid', gap: '14px' } },
           h('div', { className: agentId ? 'ak-local-eval-form-row' : undefined, style: agentId ? undefined : { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '12px' } },
-            h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, agentId ? '评测集' : 'EvalSet 文件', agentId ? h('select', { 'aria-label': '选择评测集', value: evalsetFile, onChange: event => setEvalsetFile(event.target.value), style: inputStyle(), required: true },
-              h('option', { value: '' }, '选择已导入的评测集'), evalsets.map(item => h('option', { key: operationalId(item), value: operationalId(item) }, operationalLabel(item, operationalId(item))))) : h('input', { value: evalsetFile, onChange: event => setEvalsetFile(event.target.value), placeholder: '.agentkit/evaluations/example.yaml', style: inputStyle(), required: true }), h('input', { type: 'file', 'aria-label': agentId ? '导入评测集文件' : undefined, accept: '.yaml,.yml,.json', onChange: importEvalset, disabled: evalsetUploading, style: { ...inputStyle(), marginTop: '6px', padding: '6px' } }), evalsetUploading ? h('span', { style: { color: BRAND.inkMuted, fontSize: '10px' } }, '正在导入…') : null),
-            h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '评测目标类型', h('select', { value: targetKind, onChange: event => { setTargetKind(event.target.value); setTarget(''); }, style: inputStyle() }, h('option', { value: 'studio_build' }, 'Studio Build'), h('option', { value: 'a2a', disabled: true }, 'A2A Agent（尚未接入）'), h('option', { value: 'local_source', disabled: true }, '本地源码（尚未接入）')))),
+            h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, agentId ? '评测集' : 'EvalSet 文件', agentId ? Select({ 'aria-label': '选择评测集', value: evalsetFile, onChange: event => setEvalsetFile(event.target.value), style: agentId ? undefined : inputStyle(), required: true },
+              h('option', { value: '' }, '选择已导入的评测集'), evalsets.map(item => h('option', { key: operationalId(item), value: operationalId(item) }, operationalLabel(item, operationalId(item))))) : Input({ value: evalsetFile, onChange: event => setEvalsetFile(event.target.value), placeholder: '.agentkit/evaluations/example.yaml', style: agentId ? undefined : inputStyle(), required: true }), h('input', { type: 'file', 'aria-label': agentId ? '导入评测集文件' : undefined, accept: '.yaml,.yml,.json', onChange: importEvalset, disabled: evalsetUploading, style: { ...inputStyle(), marginTop: '6px', padding: '6px' } }), evalsetUploading ? h('span', { style: { color: BRAND.inkMuted, fontSize: '10px' } }, '正在导入…') : null),
+            h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '评测目标类型', Select({ value: targetKind, onChange: event => { setTargetKind(event.target.value); setTarget(''); }, style: agentId ? undefined : inputStyle() }, h('option', { value: 'studio_build' }, 'Studio Build'), h('option', { value: 'a2a', disabled: true }, 'A2A Agent（尚未接入）'), h('option', { value: 'local_source', disabled: true }, '本地源码（尚未接入）')))),
           h('div', { className: agentId ? 'ak-local-eval-form-row' : undefined, style: agentId ? undefined : { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 150px), 1fr))', gap: '12px', alignItems: 'end' } },
             h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, targetKindLabel, targetKind === 'studio_build'
-              ? h('select', { value: target, onChange: event => setTarget(event.target.value), style: inputStyle(), required: true }, h('option', { value: '' }, '选择可用 Build'), targets.map(item => h('option', { key: operationalId(item), value: operationalId(item) }, `${operationalLabel(item, operationalId(item))} · ${operationalId(item)}`)))
-              : h('input', { value: target, onChange: event => setTarget(event.target.value), placeholder: targetKind === 'a2a' ? 'https://agent.example.test/a2a' : '.', style: inputStyle(), required: true })),
-            h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '超时（秒）', h('input', { type: 'number', min: 1, max: 3600, value: timeoutSeconds, onChange: event => setTimeoutSeconds(event.target.value), style: inputStyle(), required: true })),
-            h('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', minHeight: '36px', color: BRAND.ink, fontSize: '12px', fontWeight: 500 } }, h('input', { type: 'checkbox', checked: failFast, onChange: event => setFailFast(event.target.checked) }), h('span', null, '失败时停止'))),
+              ? Select({ value: target, onChange: event => setTarget(event.target.value), style: agentId ? undefined : inputStyle(), required: true }, h('option', { value: '' }, '选择可用 Build'), targets.map(item => h('option', { key: operationalId(item), value: operationalId(item) }, `${operationalLabel(item, operationalId(item))} · ${operationalId(item)}`)))
+              : Input({ value: target, onChange: event => setTarget(event.target.value), placeholder: targetKind === 'a2a' ? 'https://agent.example.test/a2a' : '.', style: agentId ? undefined : inputStyle(), required: true })),
+            h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '超时（秒）', Input({ type: 'number', min: 1, max: 3600, value: timeoutSeconds, onChange: event => setTimeoutSeconds(event.target.value), style: agentId ? undefined : inputStyle(), required: true })),
+            Switch({ label: '失败时停止', checked: failFast, onChange: event => setFailFast(event.target.checked) })),
           agentId && !targets.length ? h('p', { role: 'status' }, '当前 Agent 没有可用于评测的本地 Build，请先完成本地构建。') : null,
           formError ? h('p', { role: 'alert', style: { color: BRAND.danger } }, formError) : null,
           h('fieldset', { style: { border: '.5px solid ' + BRAND.border, borderRadius: '10px', padding: '10px 12px', margin: 0 } },
             h('legend', { style: { padding: '0 5px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '评估器（至少选择一个）'),
-            h('div', { style: { display: 'flex', gap: '10px 18px', flexWrap: 'wrap' } }, evaluatorOptions.map(([id, label]) => h('label', { key: id, style: { display: 'inline-flex', alignItems: 'center', gap: '6px', color: BRAND.ink, fontSize: '12px' } }, h('input', { type: 'checkbox', checked: evaluators.includes(id), onChange: event => setEvaluators(current => event.target.checked ? [...new Set([...current, id])] : current.filter(item => item !== id)) }), label)))),
-          h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px' } }, h('button', { type: 'button', onClick: () => setCreateOpen(false), disabled: creating || evalsetUploading, style: { ...buttonStyle(), background: BRAND.surface } }, '取消'), h('button', { type: 'submit', disabled: creating || evalsetUploading || !evaluators.length || (agentId && (!target || !evalsetFile)), style: { ...buttonStyle(), background: BRAND.primaryFill, color: BRAND.primaryText, borderColor: 'transparent' } }, creating ? '提交中…' : '开始评测')))) : null;
+            h('div', { style: { display: 'flex', gap: '10px 18px', flexWrap: 'wrap' } }, evaluatorOptions.map(([id, label]) =>
+              CheckCard({ key: id, title: label, checked: evaluators.includes(id),
+                onChange: event => {
+                  const checked = event.target.checked;
+                  setEvaluators(current => checked ? [...new Set([...current, id])] : current.filter(item => item !== id));
+                } })))),
+          h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px' } },
+            Button({ variant: 'outline', onClick: () => setCreateOpen(false), disabled: creating || evalsetUploading,
+              style: agentId ? undefined : { ...buttonStyle(), background: BRAND.surface } }, '取消'),
+            Button({ type: 'submit', variant: 'primary', disabled: creating || evalsetUploading || !evaluators.length || (agentId && (!target || !evalsetFile)),
+              style: agentId ? undefined : { ...buttonStyle(), background: BRAND.primaryFill, color: BRAND.primaryText, borderColor: 'transparent' } }, creating ? '提交中…' : '开始评测')))) : null;
 
     if (agentId) return h(LocalEvaluationView, { key: createdRunId, runList: localRuns, evalsets, targets, unavailable, busy, error, message, refresh: load, onOpen: openRun,
       onCreate: () => {

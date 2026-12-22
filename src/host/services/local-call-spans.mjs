@@ -1,3 +1,5 @@
+import { CODEX_TOOL_EVENT } from '../../providers/codex-tool-events.mjs';
+import { codexSegments } from './codex-call-segments.mjs';
 import { createHash } from 'node:crypto';
 import { traceIdentifier } from '../../cloud-chat-contract.mjs';
 import { traceTextPreview } from '../../observability-content.mjs';
@@ -79,6 +81,92 @@ export function createLocalCallSpans(traceId, { previews = false, includeReasoni
     attempt.parentSpanId = step.node.spanId;
     return attempt;
   }
+  function attachSummary(span, event) {
+    if (!previews || !includeReasoning || summaryBudget <= 0
+      || event.data.step !== step.number || !Number.isSafeInteger(event.data.turn)) return;
+    const summary = visibleReasoning(event);
+    if (!summary) return;
+    span.reasoning = { ...traceTextPreview(summary), chars: summary.length };
+    summaryBudget -= span.reasoning.text.length;
+  }
+  function toolSpan(callId, name, time, seq, data) {
+    const span = add('TOOL', name, time, 'tool:' + seq, { step: step.number, callId });
+    span.parentSpanId = step.node.spanId;
+    if (previews) span.inputs = preview('工具参数', data.arguments);
+    tools.set(callId, span);
+    return span;
+  }
+  function codexTool({ data, seq, time }) {
+    const callId = traceToolCallId(data.callId);
+    if (!callId || typeof data.name !== 'string' || !/^[\w.:-]+(?:\/[\w.:-]+)?$/.test(data.name) || data.name.length > 128) return;
+    const { phase, name, itemTime, turnStartedAt, modelIndex } = data;
+    const at = Number.isSafeInteger(itemTime) && itemTime >= step.time && itemTime <= time ? itemTime : time;
+    if (phase === 'started' && !tools.has(callId) && !full()) {
+      const span = toolSpan(callId, name, at, seq, data);
+      span.sourceSeq = seq;
+      if (itemTime == null) span.attributes.timing = 'card';
+      step.cards.push({ span, time, turnStartedAt, modelIndex });
+      return;
+    }
+    const span = tools.get(callId);
+    if (!span || span.endedAt || span.name !== name || !['completed', 'failed'].includes(phase)
+      || !step.cards.some(card => card.span === span)) {
+      step.ambiguous = true;
+      return;
+    }
+    // Original command cards stored the executor duration in their second,
+    // structured block. The first block is untrusted stdout.
+    let end = at;
+    if (name === 'codex/command' && span.attributes.timing === 'card' && data.content?.length === 2) {
+      const metadata = data.content[1]?.text;
+      if (typeof metadata === 'string' && metadata.length < 512) {
+        try {
+          const { durationMs } = JSON.parse(metadata);
+          const start = Date.parse(span.startedAt);
+          if (Number.isSafeInteger(durationMs) && durationMs >= 0 && start + durationMs <= at) {
+            end = start + durationMs;
+            delete span.attributes.timing;
+          }
+        } catch { /* No typed duration on older cards. */ }
+      }
+    }
+    finish(span, end, phase === 'failed' ? 'ERROR' : 'OK');
+    if (previews) {
+      const blocks = Array.isArray(data.content) ? data.content : [];
+      span.outputs = preview('工具结果', blocks.filter(b => b?.type === 'text').map(b => b.text).join('\n'));
+    }
+  }
+  function splitCodex(event) {
+    if (attempt || !step.cards.length || step.ambiguous || step.cards.length !== tools.size) return false;
+    const segments = codexSegments(event, step, step.cards);
+    if (!segments || spans.length + segments.length > MAX_CALL_DETAILS) return false;
+    const { message } = event.data;
+    for (const part of segments) {
+      const span = model(part.start, step.cards[0].turnStartedAt == null ? 'usage' : 'item');
+      span.name = traceIdentifier(message.source.model) || span.name;
+      span.sourceSeq = event.seq;
+      Object.assign(span.attributes, part.usage);
+      finish(span, part.end, 'OK');
+      if (previews) {
+        span.events = [{ event_type: 'model.usage', spanId: span.spanId, at: iso(part.time),
+          payload: { sourceSeq: event.seq, usage: part.usage } }];
+        const partial = { ...message, content: part.content };
+        span.inputs = inputs;
+        span.outputs = preview('模型输出', textOf(partial));
+        attachSummary(span, { ...event, data: { ...event.data, message: partial } });
+        if (span.reasoning) span.events.push({ event_type: 'turn.reasoning', spanId: span.spanId, at: iso(part.summaryAt ?? part.end),
+          payload: { sourceSeq: event.seq, chars: span.reasoning.chars, operation: 'snapshot' } });
+        inputs = [];
+        for (const tool of part.tools) {
+          span.outputs.push({ label: '请求工具', text: tool.name, toolCallId: tool.attributes.callId });
+          if (tool.outputs?.length) inputs.push({ ...tool.outputs[0], label: tool.name + ' 返回' });
+        }
+      }
+    }
+    attempt = undefined;
+    step.time = event.time;
+    return true;
+  }
   function observe(event) {
     const { type, data = {}, time, seq } = event;
     if (!Number.isFinite(time) || Math.abs(time) > 8.64e15 || !Number.isSafeInteger(seq) || (event.surfaceOp && event.surfaceOp !== 'append')) return;
@@ -86,7 +174,7 @@ export function createLocalCallSpans(traceId, { previews = false, includeReasoni
       step = undefined;
       if (!Number.isSafeInteger(data.step) || full()) return;
       const node = add('STEP', '第 ' + data.step + ' 步', time, 'step:' + seq, { step: data.step });
-      step = { number: data.step, time, count: 0, node };
+      step = { number: data.step, time, count: 0, node, cards: [] };
       attempt = undefined;
       tools.clear();
       return;
@@ -96,7 +184,9 @@ export function createLocalCallSpans(traceId, { previews = false, includeReasoni
       return;
     }
     if (!step || (data.step !== undefined && data.step !== step.number)) return;
-    if (type === 'step/end') {
+    if (type === CODEX_TOOL_EVENT) {
+      codexTool(event);
+    } else if (type === 'step/end') {
       const children = spans.filter(s => s.parentSpanId === step.node.spanId);
       const status = children.some(s => s.status === 'ERROR') ? 'ERROR'
         : children.length && children.every(s => s.status === 'OK') ? 'OK' : 'UNSET';
@@ -104,6 +194,7 @@ export function createLocalCallSpans(traceId, { previews = false, includeReasoni
       step = undefined;
     } else if (type === 'assistant/message' || type === 'assistant/attempt') {
       if (!attempt && full()) return;
+      if (splitCodex(event)) return;
       const span = attempt ?? model(step.time, 'step');
       const message = data.message;
       const status = data.interrupted ? '中断' : type === 'assistant/attempt' ? '未提交' : 'OK';
@@ -127,13 +218,7 @@ export function createLocalCallSpans(traceId, { previews = false, includeReasoni
           if (type === 'assistant/message') request.toolCallId = traceToolCallId(block.id ?? block.callId);
           span.outputs.push(request);
         }
-        if (includeReasoning && summaryBudget > 0 && data.step === step.number && Number.isSafeInteger(data.turn)) {
-          const summary = visibleReasoning(event);
-          if (summary) {
-            span.reasoning = { ...traceTextPreview(summary), chars: summary.length };
-            summaryBudget -= span.reasoning.text.length;
-          }
-        }
+        attachSummary(span, event);
       }
       if (type === 'assistant/message') inputs = [];
       attempt = undefined;
@@ -141,10 +226,7 @@ export function createLocalCallSpans(traceId, { previews = false, includeReasoni
     } else if (type === 'tool/call' && !full()) {
       const callId = traceToolCallId(data.callId);
       if (!callId || tools.has(callId)) return;
-      const span = add('TOOL', traceIdentifier(data.name) || '工具调用', time, 'tool:' + seq, { step: step.number, callId });
-      span.parentSpanId = step.node.spanId;
-      if (previews) span.inputs = preview('工具参数', data.arguments);
-      tools.set(callId, span);
+      toolSpan(callId, traceIdentifier(data.name) || '工具调用', time, seq, data);
     } else if (type === 'tool/result') {
       const message = data.message;
       const span = tools.get(resultCallId(data));
@@ -160,6 +242,8 @@ export function createLocalCallSpans(traceId, { previews = false, includeReasoni
   }
   function result() {
     if (!spans.some(s => s.kind !== 'STEP')) return [];
+    if (spans.some(s => s.attributes.timing === 'usage' || s.attributes.timing === 'item'))
+      return spans.toSorted((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
     return spans;
   }
   return { observe, beginRequest, result, get truncated() { return truncated; } };
