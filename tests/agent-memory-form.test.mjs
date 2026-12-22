@@ -604,3 +604,43 @@ test('form seed roundtrip: a harness memory template seed supports local-default
   assert.equal(spec.context.rollout.memoryWrite, 'enabled', 'rollout preserved');
   assert.equal((spec.bindings.plugins || []).some(b => b?.config?.binding?.resource?.kind === 'memory-instance'), false, 'no cloud binding required');
 });
+
+for (const runtime of ['harness', 'dsh-native']) test(runtime + ' refreshes model sources and saves custom MCP references without keys', async () => {
+  const writes = [], saved = [];
+  const form = formHarness({ layout: 'workbench', presetRuntime: runtime, allowHarnessRuntime: true, onCreated() {} },
+    { hostRemote: {
+      resources: async query => {
+        if (query.kind === 'model') {
+          assert.equal(query.runtimeType, runtime === 'harness' ? 'harness' : undefined);
+          return query.cursor ? { items: [{ resourceId: 'ds', contract: { connectionName: 'DeepSeek API' } }] }
+            : { items: [{ resourceId: 'base', contract: { provider: 'ksyun', connectionId: 'base' } }], nextCursor: 'second' };
+        }
+        if (query.catalog === 'custom-mcp') return { items: [{ resourceId: 'abc123', name: 'Cloud search',
+          catalog: 'custom-mcp', credentialRef: 'AGENTKIT_MCP_TEST', description: '云端自定义 MCP' }] };
+        return { items: [] };
+      },
+      putCredential: async (...args) => writes.push(args),
+      quickAuthorAgent: async payload => { saved.push(payload); return { metadata: { id: 'saved' } }; },
+    } });
+  form.render().find(node => node.props.className?.includes('ak-agent-form-advanced')).props.onToggle({ currentTarget: { open: true } });
+  await form.flush();
+  const field = label => findBy(form.render(), byAria(label));
+  field('模型来源').props.onChange({ target: { value: 'DeepSeek API' } });
+  field('刷新模型').props.onClick();
+  form.render(); await form.flush();
+  assert.equal(field('默认模型').props.value, 'ds');
+  const fill = (placeholder, value) => form.render().find(node => node.props.placeholder === placeholder).props.onChange({ target: { value } });
+  fill('请输入名称，最多 128 个字符', 'Test Agent');
+  fill('描述 Agent 的身份、边界和回答方式', 'Reply briefly');
+  const card = form.render().find(node => node.props.title === '云端自定义 MCP');
+  card.children[0].props.onChange({ target: { checked: true } });
+  const submit = () => findBy(form.render(), byButtonText('确定')).props.onClick();
+  await submit();
+  assert.equal(saved.length, 0);
+  fill('填写此 MCP 的 API Key', 'test-only-value');
+  await submit();
+  assert.deepEqual(writes, [['AGENTKIT_MCP_TEST', 'test-only-value']]);
+  assert.equal(saved[0].spec.bindings.modelProfileId, 'ds');
+  assert.deepEqual(saved[0].spec.bindings.mcpServers, [{ resourceId: 'abc123', catalog: 'custom-mcp', credentialRef: 'AGENTKIT_MCP_TEST' }]);
+  assert.ok(!JSON.stringify(saved).includes('test-only-value'));
+});

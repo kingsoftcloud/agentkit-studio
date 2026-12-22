@@ -169,6 +169,14 @@ export function createLocalResourceAdapters({ serverClient, skillDiscovery, cred
     if (!key) throw new LocalResourceError('MCP_ID_MISSING', 'MCP 资源 ID 不能为空');
     const config = binding && typeof binding === 'object' ? binding : {};
     const missing = () => new LocalResourceError('MCP_NOT_FOUND', `MCP ${key} 已不在资源目录，请在 Agent 编辑页取消绑定`, { resourceId: key });
+    if (config.catalog === 'custom-mcp') {
+      const current = await serverClient.customMcpServers?.({ id: key });
+      if (!current || current.resourceId !== key) throw missing();
+      if (current.credentialRef !== config.credentialRef) {
+        throw new LocalResourceError('MCP_CONNECTION_CHANGED', '自定义 MCP 的账号、地址或认证方式已变化，请重新绑定', { resourceId: key });
+      }
+      return current;
+    }
     let studioCredentialRef;
     let detail = config.endpoint || config.endpointUrl || config.url || config.server?.endpointUrl || config.server?.command
       ? config : await resourceStore?.get(key, { strict: true });

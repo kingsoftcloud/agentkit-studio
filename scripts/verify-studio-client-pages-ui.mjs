@@ -101,7 +101,7 @@ export async function verifyStudioClientPages(page) {
         await source.selectOption('通过星流 API-Key 选择');
         await page.getByLabel('星流 API-Key', { exact: true }).selectOption(item.contract.connectionId);
       } else {
-        await source.selectOption(item.source || '已配置模型');
+        await source.selectOption(item.contract?.connectionName || item.source || '已配置模型');
       }
       await model.selectOption(item.resourceId);
     };

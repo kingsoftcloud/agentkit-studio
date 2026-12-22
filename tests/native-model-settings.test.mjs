@@ -384,3 +384,35 @@ test('a resource-library create retries native registration without restoring re
   await assert.rejects(service.create(resource), { code: 'MODEL_PROFILE_EXISTS' });
   assert.equal(values.modelProfiles.length, 2);
 });
+
+test('Agent authoring resolves enabled DeepSeek API models from the separate native adapter on both runtimes', async () => {
+  const docs = [...namespaces({}), { ns: 'llm-deepseek', value: {} },
+    { ns: 'llm-deepseek-api-key', value: { apiKeyEnv: 'OFFICIAL_TEST_KEY' } },
+    { ns: 'agentkit-model-registry', user: { disabled: { 'deepseek-official': ['hidden'] } } }];
+  let ready = false;
+  const credentials = { describe: async key => ({ configured: ready && key === 'OFFICIAL_TEST_KEY' }),
+    resolve: async key => ({ value: key === 'OFFICIAL_TEST_KEY' && ready ? 'private-fixture' : '' }) };
+  const configuration = useNativeModelConfiguration({ resolve: async () => ({ values: {} }), describe: async () => ({}) },
+    { settings: () => ({ describe: () => docs }), credentials, env: {}, llm: () => ({ listModels: async provider => {
+      assert.equal(provider, 'deepseek-official');
+      return [{ id: 'new-chat', displayName: 'New chat' }, { id: 'hidden' }];
+    } }) });
+  const models = createModelService({ configuration, credentials, fetchImpl: async () => Response.json({ data: [] }) });
+  assert.equal((await models.settings()).modelProfiles.length, 0);
+  ready = true;
+  const { listStudioResources } = await import('../src/resource-catalog.mjs');
+  for (const runtimeType of ['harness', 'dsh-native']) {
+    const { items } = await listStudioResources({ query: { kind: 'model', runtimeType }, models });
+    assert.equal(items.length, 1);
+    assert.equal(items[0].contract.connectionName, 'DeepSeek API');
+    assert.ok(!JSON.stringify(items).includes('private-fixture'));
+    const profile = await models.profile(items[0].resourceId);
+    assert.equal(profile.modelName, 'new-chat');
+    assert.equal(profile.protocol, 'anthropic-messages');
+    assert.equal(profile.baseUrl, 'https://api.deepseek.com/anthropic/v1');
+    assert.equal(profile.apiKey, 'private-fixture');
+    assert.equal(dshModelRoute(profile), 'deepseek-official');
+  }
+  docs.find(item => item.ns === 'llm-deepseek-api-key').value.baseURL = 'https://other.example';
+  assert.equal((await models.settings()).modelProfiles.length, 0);
+});

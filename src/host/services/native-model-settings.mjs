@@ -71,7 +71,15 @@ export function nativeModelProfiles(namespaces, legacy = []) {
   return profiles;
 }
 
-export function useNativeModelConfiguration(configuration, { settings, credentials }) {
+const officialRoute = 'deepseek-official';
+const officialEndpoint = 'https://api.deepseek.com/anthropic';
+function deepSeekSettings(documents) {
+  const entry = documents.find(item => item.ns === 'llm-deepseek-api-key')
+    ?? documents.find(item => item.ns === 'llm-deepseek');
+  return entry && { ...entry.value, ...entry.user };
+}
+
+export function useNativeModelConfiguration(configuration, { settings, credentials, llm, env = process.env }) {
   const namespaces = (redactSecrets = true) => settings()?.describe?.({ redactSecrets }) || [];
   async function configuredNamespaces(legacy, redactSecrets = true) {
     const documents = namespaces(redactSecrets);
@@ -93,11 +101,33 @@ export function useNativeModelConfiguration(configuration, { settings, credentia
       const name = effectiveProvider(directory, route, provider)?.apiKeyEnv;
       return provider && name ? [[route, name]] : [];
     }));
-    const official = documents.find(entry => entry.ns === 'llm-deepseek' || entry.ns === 'llm-deepseek-api-key');
-    const officialRef = official?.user?.apiKeyEnv ?? official?.value?.apiKeyEnv;
-    if (officialRef) refs['deepseek-official'] = officialRef;
+    const officialRef = deepSeekSettings(documents)?.apiKeyEnv;
+    if (officialRef) refs[officialRoute] = officialRef;
     return refs;
   };
+  // DSH's built-in API-key adapter owns a separate, version-aware catalog.
+  // Project it read-only. Never persist a duplicate pi-ai provider or copy a key.
+  async function configuredProfiles(documents, legacy, hasLegacy) {
+    const profiles = nativeModelProfiles(documents, legacy);
+    const official = deepSeekSettings(documents);
+    const endpoint = official?.baseURL ?? env.DEEPSEEK_BASE_URL ?? officialEndpoint;
+    if (!official?.apiKeyEnv || !llm || directoryOf(documents)?.user?.providers?.[officialRoute]
+      || typeof endpoint !== 'string' || endpoint.replace(/\/+$/, '') !== officialEndpoint
+      || !(await credentials.describe?.(official.apiKeyEnv))?.configured) return profiles;
+    let models;
+    try { models = await llm()?.listModels?.(officialRoute); }
+    catch { return profiles; } // A disabled or unavailable adapter cannot block unrelated routes.
+    if (!Array.isArray(models) || !models.length) return profiles;
+    const provider = { api: 'anthropic-messages', baseURL: officialEndpoint,
+      displayName: 'DeepSeek API', apiKeyEnv: official.apiKeyEnv,
+      models: models.map(({ id, name, displayName, contextWindow, maxTokens }) =>
+        ({ id, name: displayName || name, contextWindow, maxTokens })) };
+    const builtIn = nativeModelProfiles([{ ns: 'llm-pi-ai', user: { providers: { [officialRoute]: provider } } }, ...documents], legacy);
+    // Before first-use migration, keep real legacy profiles but never
+    // turn the settings form's placeholder into an installed model.
+    const existing = profiles ?? (hasLegacy ? legacy.filter(item => dshModelRoute(item) !== officialRoute) : []);
+    return [...existing, ...builtIn];
+  }
   return {
     ...configuration,
     // Bind both discovery and test completions to a durable route. Never
@@ -117,7 +147,7 @@ export function useNativeModelConfiguration(configuration, { settings, credentia
       const resolved = await configuration.resolve();
       const legacy = storedModelProfiles(resolved.values);
       const documents = await configuredNamespaces(legacy, false);
-      const profiles = nativeModelProfiles(documents, legacy);
+      const profiles = await configuredProfiles(documents, legacy, Object.keys(resolved.values).some(key => key.startsWith('model')));
       const nativeModelCredentialNames = [...new Set(Object.values(providerReferences(documents)))];
       if (!profiles) return nativeModelCredentialNames.length
         ? { ...resolved, values: { ...resolved.values, nativeModelCredentialNames } } : resolved;
@@ -131,7 +161,7 @@ export function useNativeModelConfiguration(configuration, { settings, credentia
       const hasStoredModels = !stored.configurationSources || Object.keys(stored.configurationSources).some(key => key.startsWith('model'));
       const legacy = hasStoredModels ? stored.modelProfiles || [] : storedModelProfiles({});
       const documents = await configuredNamespaces(legacy);
-      const profiles = nativeModelProfiles(documents, legacy)?.filter(item => item.enabled);
+      const profiles = (await configuredProfiles(documents, legacy, hasStoredModels))?.filter(item => item.enabled);
       const providers = providerReferences(documents);
       if (!profiles && !Object.keys(providers).length) return stored;
       const refs = [...new Set(Object.values(providers))];
@@ -140,7 +170,7 @@ export function useNativeModelConfiguration(configuration, { settings, credentia
       const nativeModelProviders = Object.keys(providers).filter(route => configured.has(providers[route]));
       if (!profiles) return { ...stored, nativeModelProviders, modelConfigured: stored.modelConfigured || !!nativeModelProviders.length };
       const active = profiles.find(item => item.default) || profiles[0];
-      return { ...stored, nativeModelProviders, modelProfiles: profiles.map(({ headers, ...profile }) => ({
+      return { ...stored, nativeModelProviders, modelProfiles: profiles.map(({ headers, apiKey, ...profile }) => ({
         ...profile, credentialConfigured: configured.has(profile.credentialName) || hasConfiguredAuthentication(headers),
       })), modelConfigured: configured.size > 0 || profiles.some(p => hasConfiguredAuthentication(p.headers)), modelName: active?.modelName || '',
         modelBaseUrl: active?.baseUrl || '', modelProvider: active?.provider || '' };

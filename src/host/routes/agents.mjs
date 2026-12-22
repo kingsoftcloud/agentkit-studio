@@ -105,7 +105,7 @@ export function createAgentRoutes({ agentStorePromise, agentCatalogPromise, agen
                 if (endpoint === 'agents/local-get')
                     return { ok: true, value: await store.get(String(payload?.agentId || '')) };
                 const record = await store.update(String(payload?.agentId || ''), {
-                    name: payload?.name, description: payload?.description,
+                    name: payload?.name, description: payload?.description ?? spec?.description,
                     spec: payload?.spec, bindings: payload?.bindings,
                     ...(payload?.expectedRevision === undefined ? {} : { expectedRevision: payload.expectedRevision }),
                 }, { assertCurrent: () => !signal?.aborted });
