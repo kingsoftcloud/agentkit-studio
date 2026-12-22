@@ -372,7 +372,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         visible ? h(Menu, { open: createMenuOpen, portal: true, align: 'start',
           listClassName: 'studio-menu ak-agent-create-menu', onClose: () => setCreateMenuOpen(false),
           anchor: Button({ variant: 'primary', className: 'ak-agent-create', 'aria-haspopup': 'menu',
-            'aria-expanded': createMenuOpen, 'aria-label': '新建 Agent', title: '新建 Agent', onClick: () => setCreateMenuOpen(open => !open) }, agentIcon(h, 'add'), '新建') },
+            'aria-expanded': createMenuOpen, 'aria-label': '新建', title: '新建 Agent', onClick: () => setCreateMenuOpen(open => !open) }, agentIcon(h, 'add'), '新建') },
         [['智能新建', onSmartCreate], ['手动新建', onManualCreate], ['从专家模板创建', onOpenTemplates]].map(([label, run]) =>
           h(MenuItemButton, { key: label, onSelect: () => { setCreateMenuOpen(false); run?.(); } }, label))) : null,
         visible && nativeTarget && onOpenNativeDsh ? Button({ variant: 'ghost', onClick: () => onOpenNativeDsh(nativeTarget) }, '打开 DEV 原生 DSH 会话') : null,
