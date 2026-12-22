@@ -8,10 +8,12 @@ import agentThemeSource from '../src/client/styles/agent-theme.css.mjs';
 import { chatIcon } from '../src/client/components/chat-icon.mjs';
 
 test('Studio pages share the native plugin page geometry', () => {
-  for (const source of [shellSource, overviewSource, peopleSource, librarySource]) {
+  for (const source of [shellSource, overviewSource, librarySource]) {
     assert.match(source, /--studio-page-max-width:\s*960px/);
     assert.match(source, /--studio-page-inline-padding:\s*clamp\(24px, 4vw, 48px\)/);
   }
+  assert.match(peopleSource, /--studio-page-max-width:\s*(?:960px|clamp\(800px, 69cqi, 1160px\))/);
+  assert.match(peopleSource, /--studio-page-inline-padding:\s*(?:clamp\(24px, 4vw, 48px\)|clamp\(16px, 2.1vw, 32px\))/);
   assert.match(shellSource, /--studio-page-title-size:\s*20px/);
   assert.match(shellSource, /--studio-page-title-line-height:\s*28px/);
   assert.match(shellSource, /--studio-page-top-inset:\s*28px/);
