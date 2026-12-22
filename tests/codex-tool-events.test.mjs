@@ -16,6 +16,21 @@ function recorder() {
 }
 const started = { type: 'tool', id: 'call-1', name: 'plugin/search', phase: 'started', arguments: { query: 'test' } };
 
+test('a deferred result retains the original generation, native time and trace call id', () => {
+  const { instance, events } = recorder();
+  instance.startTurn(900);
+  instance.record({ ...started, itemTime: 1000 });
+  instance.finishModel();
+  instance.record({ ...started, id: 'call-2', itemTime: 1100 });
+  instance.finishModel();
+  instance.record({ ...started, itemTime: 1005, phase: 'completed' });
+  assert.deepEqual(events.map(({ data }) => [data.modelIndex, data.itemTime, data.turnStartedAt]), [
+    [1, 1000, 900], [2, 1100, 900], [1, 1005, 900],
+  ]);
+  assert.equal(events[2].data.callId, instance.callId('call-1'));
+  assert.notEqual(events[1].data.callId, events[2].data.callId);
+});
+
 test('Codex external calls persist input/output exactly once without model tool events', () => {
   const { instance, events } = recorder();
   instance.record(started);

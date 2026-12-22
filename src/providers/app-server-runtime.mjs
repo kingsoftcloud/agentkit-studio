@@ -144,7 +144,7 @@ export function createAppServerRuntime(options, { id, label, ErrorClass, command
   const streamIdleTimeoutMs = Math.max(1_000, Number(options.streamIdleTimeoutMs ?? baseEnv[`${envPrefix}_STREAM_IDLE_TIMEOUT_MS`]) || 900_000);
   async function* operation({ input, messages = [], imageInputs = [], signal, systemPrompt = '', dynamicTools = [],
     toolHandler, model: requestedModel, modelProvider, hostedWebSearch, reasoningEffort, cwd: requestedCwd, sandbox: requestedSandbox,
-    approvalPolicy: requestedApprovalPolicy, requestApproval, requestUserInput } = {}, catalog = false) {
+    approvalPolicy: requestedApprovalPolicy, requestApproval, requestUserInput, onTurnStarted } = {}, catalog = false) {
     const cwd = String(requestedCwd ?? options.cwd ?? tmpdir());
     if (!isAbsolute(cwd)) throw failure('WORKSPACE_INVALID', `${label} 工作目录必须是绝对路径`);
     const selectedModel = String(requestedModel || model || '').trim() || undefined;
@@ -535,6 +535,7 @@ export function createAppServerRuntime(options, { id, label, ErrorClass, command
         {type:'function_call', call_id:recovery.native.callId, name:recovery.native.tool, arguments:JSON.stringify(recovery.native.arguments)},
         {type:'function_call_output', call_id:recovery.native.callId, output:JSON.stringify(recovery.result)},
       ]});
+      onTurnStarted?.(Date.now());
       const turn = await request('turn/start', { threadId, summary: reasoningSummary,
         ...(recovery ? {parentTurnId:recovery.native.turnId, rootTurnId:recovery.native.turnId} : {}), input: recovery ? [] : [
         ...(context ? [{ type: 'text', text: context, text_elements: [] }] : []),
@@ -557,7 +558,7 @@ export function createAppServerRuntime(options, { id, label, ErrorClass, command
         if (method === 'item/started') {
           const item = object(params.item || {}, 'item');
           if (item.id) phases.set(String(item.id), item.phase);
-          const tool = codexItemToolChunk(item, 'started', id);
+          const tool = codexItemToolChunk(item, 'started', id, undefined, params.startedAtMs);
           commandFallback.observeNative(tool);
           if (tool) yield tool;
           continue;
@@ -568,7 +569,7 @@ export function createAppServerRuntime(options, { id, label, ErrorClass, command
           const pending = pendingCommandCompletions.get(callId);
           if (pending && params.item?.type === 'function_call_output' && typeof params.item.output === 'string') {
             pendingCommandCompletions.delete(callId);
-            yield codexItemToolChunk(pending.item, 'completed', id, params.item.output);
+            yield codexItemToolChunk(pending.item, 'completed', id, params.item.output, pending.tool.itemTime);
           }
           continue;
         }
@@ -601,7 +602,7 @@ export function createAppServerRuntime(options, { id, label, ErrorClass, command
           const item = object(params.item || {}, 'completed item');
           if (item.id) phases.set(String(item.id), item.phase);
           const rawOutput = item.type === 'commandExecution' ? commandFallback.rawOutput(String(item.id)) : undefined;
-          const tool = codexItemToolChunk(item, 'completed', id, rawOutput);
+          const tool = codexItemToolChunk(item, 'completed', id, rawOutput, params.completedAtMs);
           commandFallback.observeNative(tool);
           if (tool) {
             if (item.type === 'commandExecution' && rawOutput === undefined) pendingCommandCompletions.set(String(item.id), { item, tool });

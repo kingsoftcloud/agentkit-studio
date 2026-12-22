@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { createLocalTraceSpans, selfDuration } from '../src/client/components/local-trace-spans.mjs';
+import { selfDuration } from '../src/client/components/trace/span-model.mjs';
+import { createLocalTraceSpans } from '../src/client/components/local-trace-spans.mjs';
 import { createLocalTraceConversation } from '../src/client/components/local-trace-conversation.mjs';
 import { localCallTree } from '../src/client/components/local-call-tree.mjs';
 
@@ -126,4 +127,16 @@ test('a nested replay reports the fraction of the full run and marks estimated i
   assert.match(html, /99.86%/);
   assert.match(html, /99.64%/);
   assert.match(html, /data-estimated="true"/);
+});
+
+test('truncated local traces withhold self time and keep unpositioned durations textual', () => {
+  const html = render({ provenance: { spansTruncated: true }, spans: [
+    { name: 'agent', spanId: 'agent', startedAt: 0, durationMs: 1000 },
+    { name: 'child', parentSpanId: 'agent', startedAt: 125, durationMs: 375 },
+    { name: 'missing start', durationMs: 123 },
+  ] });
+  assert.match(html, /开始 \+125 ms · 耗时 375 ms · 占全程 37.5%/);
+  assert.match(html, /耗时 123 ms/);
+  assert.equal(html.match(/class="ak-trace-span-track"/g).length, 2);
+  assert.doesNotMatch(html, /自身|NaN|Infinity/);
 });

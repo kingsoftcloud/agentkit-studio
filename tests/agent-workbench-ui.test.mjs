@@ -94,7 +94,7 @@ function harness(initialAgent, agentWorkbench, extraProps, extraRemote, extraUi)
   }
   const walk = node => {
     if (node == null || typeof node !== 'object') return [];
-    if (['AgentPodLogs', 'PublishConfirm'].includes(node.type?.name)) return [node];
+    if (['AgentPodLogs', 'PublishConfirm', 'CloudTraceList', 'SessionPicker'].includes(node.type?.name)) return [node];
     const content = typeof node.type === 'function' ? [node.type(node.props)] : node.children;
     return [node, ...content.flatMap(walk)];
   };
@@ -312,6 +312,24 @@ test('stock DSH keeps draft editing and direct cloud sessions without offering p
   assert.deepEqual(opened, [targetA.cloudAgentId]);
 });
 
+test('cloud run tabs stay above the content when switching to the session directory', async () => {
+  const agent = { ...cloud(targetA), managedRuntime: true };
+  const ui = harness(agent, async () => ({ cloudAgent: agent, cloudStatus: 'available', deployments: [] }),
+    { onOpenObservedSession() {} },
+    { cloudAgentTraces() {}, cloudAgentTrace() {}, cloudAgentSessions() {}, runtimeLogs() {} });
+  await ui.settle();
+  ui.changeTab('cloud-run');
+  await ui.settle();
+  const tabs = () => ui.nodes().find(node => node.props.className === 'ak-workbench-run').children[0];
+  assert.deepEqual(tabs().props.items.map(item => item.label), ['观测', '云端会话', '本机留存凭据', 'Pod 日志']);
+  for (const value of ['sessions', 'receipts', 'logs', 'traces']) {
+    tabs().props.onChange(value);
+    await ui.settle();
+    assert.equal(tabs().type, 'nav');
+    assert.equal(tabs().props.value, value);
+  }
+});
+
 test('local workbench routes draft editing, chat, deployment and observation through the same Agent', async () => {
   const ui = harness(local, async () => ({ localAgent: local, deployments: [], cloudStatus: 'not-linked' }));
   await ui.settle();
@@ -337,7 +355,8 @@ test('local workbench routes draft editing, chat, deployment and observation thr
   assert.deepEqual(ui.find('observability').props, { embedded: true, focus: {
     tab: 'observability', agentId: localId, section: 'observe', source: 'local',
   } });
-  const runs = () => ui.nodes().find(node => node.props.ariaLabel === '本地运行功能');
+  const runs = () => ui.nodes().find(node => node.props.className === 'ak-workbench-run').children[0];
+  assert.equal(runs().props.ariaLabel, '本地运行功能');
   assert.deepEqual(runs().props.items.map(item => item.label), ['观测', '评测']);
   runs().props.onChange('evaluation');
   await ui.settle();

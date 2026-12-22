@@ -73,7 +73,7 @@ export function createCodexCommandFallback(runtime = 'codex') {
 /** Public App Server ThreadItem facts; Codex remains the executor.
  * `output` is the model-visible function_call_output for command items, which
  * replaces the sanitized aggregatedOutput when present. */
-export function codexItemToolChunk(item, phase, runtime = 'codex', output) {
+export function codexItemToolChunk(item, phase, runtime = 'codex', output, itemTime) {
   if (!item?.id || !['mcpToolCall', 'commandExecution', 'fileChange'].includes(item.type)) return null;
   const command = item.type === 'commandExecution', files = item.type === 'fileChange';
   const failed = item.status !== 'completed' || Boolean(item.error || item.result?.isError)
@@ -83,6 +83,7 @@ export function codexItemToolChunk(item, phase, runtime = 'codex', output) {
     structuredContent: { status: item.status, exitCode: item.exitCode ?? null, durationMs: item.durationMs ?? null },
   } : files ? { structuredContent: { status: item.status, changes: item.changes || [] } } : item.result ?? null;
   return { type: 'tool', phase: phase === 'started' ? 'started' : failed ? 'failed' : 'completed',
+    ...(Number.isSafeInteger(itemTime) && { itemTime }),
     id: String(item.id), name: command ? `${runtime}/command` : files ? `${runtime}/file-change` : `${item.server}/${item.tool}`,
     arguments: command ? { command: item.command, cwd: item.cwd } : files ? { changes: item.changes || [] } : item.arguments ?? {},
     ...(phase === 'started' ? {} : { result, ...(failed ? { error: item.error || { message: `Codex ${item.type}: ${item.status}${command && item.exitCode != null ? ` (exit ${item.exitCode})` : ''}` } } : {}) }),
@@ -93,8 +94,13 @@ export function codexItemToolChunk(item, phase, runtime = 'codex', output) {
 export function createCodexToolRecorder(session, { label = 'Codex', code = 'CODEX', recordModelContext = false } = {}) {
   if (typeof session?.append !== 'function') return null;
   const runId = randomUUID();
+  const callId = id => id ? runId + ':' + id : undefined;
   const calls = new Map();
+  let turnStartedAt, modelIndex = 1;
   return {
+    callId,
+    startTurn(time) { turnStartedAt = time; },
+    finishModel() { modelIndex++; },
     record(chunk) {
       if (chunk?.type !== 'tool' || !chunk.id || !chunk.name) return false;
       const key = String(chunk.id);
@@ -103,7 +109,11 @@ export function createCodexToolRecorder(session, { label = 'Codex', code = 'CODE
       if (!['started', 'completed', 'failed'].includes(chunk.phase)) return false;
       const args = chunk.arguments ?? previous?.arguments ?? {};
       const data = {
-        callId: `${runId}:${key}`, name: String(chunk.name), phase: chunk.phase,
+        callId: callId(key), name: String(chunk.name), phase: chunk.phase,
+        // Command output can arrive at turn end. Retain the native item clock,
+        // independently of when its user-visible card can be committed.
+        ...(turnStartedAt && { turnStartedAt, modelIndex: previous?.modelIndex ?? modelIndex,
+          itemTime: chunk.itemTime ?? Date.now() }),
         arguments: typeof args === 'string' ? args : JSON.stringify(args),
         ...(chunk.phase === 'started' ? {} : {
           content: toolContent(chunk.result),

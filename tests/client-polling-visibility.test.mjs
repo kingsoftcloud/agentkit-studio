@@ -505,7 +505,7 @@ test('cloud session picker retries the in-flight page after reconnect and ignore
 
 test('Agent detail opens observations for exactly the selected source and can clear the focus', async () => {
   const runtime = createHookRuntime();
-  const components = ['OperationalPageHeading', 'EmptyState', 'Metric', 'OperationalBars', 'OperationalPager', 'OperationalTable', 'OperationalToolbar', 'ResourceDialog', 'StudioPageTabs'];
+  const components = ['OperationalPageHeading', 'EmptyState', 'Metric', 'OperationalBars', 'OperationalPager', 'OperationalTable', 'OperationalToolbar', 'ResourceDialog', 'StudioPageTabs', 'StudioSubnav'];
   const cloud = { traceId: 'cloud-trace', agentId: 'agent-a', executionLocation: 'cloud', sessionId: 'cloud-session',
     runId: 'response-from-cloud', status: 'completed', provenance: { responseId: 'response-from-cloud' }, durationMs: 125,
     tokenUsage: { inputTokens: 0, outputTokens: 42, totalTokens: 42 } };
@@ -570,12 +570,12 @@ test('Agent detail opens observations for exactly the selected source and can cl
   assert.equal(find('OperationalBars'), undefined);
   assert.deepEqual(find('OperationalTable').props.columns.map(column => column.id), ['run', 'session', 'status', 'startedAt', 'duration', 'action']);
   assert.equal(find('OperationalTable').props.columns[0].cell(cloud).children[0], 'response-from-cloud');
-  const abnormalities = () => walk(runtime.tree()).find(node => node.props.role === 'switch');
-  abnormalities().props.onClick();
+  const abnormalities = () => walk(runtime.tree()).find(node => node.type === 'input' && node.props.type === 'checkbox');
+  abnormalities().props.onChange({ target: { checked: true } });
   await runtime.settle(Page, embedded);
-  assert.equal(abnormalities().props['aria-checked'], true);
+  assert.equal(abnormalities().props.checked, true);
   assert.deepEqual(find('OperationalTable').props.rows, []);
-  abnormalities().props.onClick();
+  abnormalities().props.onChange({ target: { checked: false } });
   await runtime.settle(Page, embedded);
   const openSelected = find('OperationalTable').props.columns.find(column => column.id === 'action').cell(cloud);
   assert.deepEqual(openSelected.children, ['查看详情']);
@@ -590,7 +590,7 @@ test('Agent detail opens observations for exactly the selected source and can cl
   assert.ok(find('StudioPageTabs').props.items.some(tab => tab.id === 'raw'));
   const facts = Object.fromEntries(walk(drawer).filter(node => node.children[0]?.type === 'dt').map(node => {
     const [label, value] = node.children.map(item => item.children[0]);
-    return [label, value?.type === 'span' ? value.children[0] : value];
+    return [label, value?.type === 'span' ? value.children.at(-1) : value];
   }));
   assert.deepEqual(facts, { 状态: '已完成', 执行位置: '云端 · 本机留存凭据', 'Agent ID': 'agent-a', 'Session ID': 'cloud-session', '云端响应 ID': 'response-from-cloud',
     耗时: '125 ms', '输入 Tokens': 0, '输出 Tokens': 42, '总 Tokens': 42 });
@@ -638,7 +638,7 @@ test('only the right dialog variant gets drawer alignment and keyboard focus beh
 
 test('scoped local observations offer the actual DSH session even without a Trace', async () => {
   const runtime = createHookRuntime();
-  const components = ['OperationalPageHeading', 'EmptyState', 'Metric', 'OperationalBars', 'OperationalPager', 'OperationalTable', 'OperationalToolbar', 'ResourceDialog', 'StudioPageTabs'];
+  const components = ['OperationalPageHeading', 'EmptyState', 'Metric', 'OperationalBars', 'OperationalPager', 'OperationalTable', 'OperationalToolbar', 'ResourceDialog', 'StudioPageTabs', 'StudioSubnav'];
   const agentId = 'ar-local-0123456789abcdef', id = 'actual-dsh-session';
   const row = { id, blank: false, displayTitle: '最近的本地会话', projectionValues: { agentPreset: `agentkit-studio-agent-${agentId}-r2` } };
   const opened = [];
@@ -665,7 +665,9 @@ test('scoped local observations offer the actual DSH session even without a Trac
     ['运行次数', '完成率', '平均耗时（s）', 'Token 用量']);
   assert.deepEqual(walk(localPanel).filter(node => node.type === 'th').map(node => node.children[0].children[0]),
     ['Trace ID', '状态', '耗时（s）', 'Tokens']);
-  walk(localPanel).find(node => node.type === 'button' && node.children.includes('近 30 天')).props.onClick();
+  const ranges = walk(localPanel).find(node => node.type === 'StudioSubnav' && node.props.ariaLabel === '时间范围').props;
+  assert.equal(ranges.variant, 'segmented');
+  ranges.onChange(ranges.items.find(item => item.label === '近 30 天').id);
   await runtime.settle(Page, props);
   assert.deepEqual(readRanges, ['24h', '30d']);
   snapshot = { phase: 'ready', ids: [id], byId: { [id]: row } };

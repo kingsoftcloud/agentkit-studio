@@ -1,4 +1,4 @@
-import { matchesEventTurn } from './local-trace-event-data.mjs';
+import { matchesEventTurn, isSegmentedCall } from './local-trace-event-data.mjs';
 
 // A Trace without a matching session may still contain a settled exchange.
 // Keep it on the run rather than implying a measured model call.
@@ -27,8 +27,19 @@ export function localCallTree(trace, conversation) {
     return { ...trace, spans: [{ ...root, kind: 'AGENT', status: trace.status, events, exchange, summaryOnly: true }] };
   }
   const byId = new Map(recovered.map(s => [s.spanId, s]));
-  const calls = saved ? spans.filter(s => ['STEP', 'LLM', 'TOOL'].includes(s.kind)) : recovered;
-  const projected = new Set(calls);
+  const savedCalls = spans.filter(s => ['STEP', 'LLM', 'TOOL'].includes(s.kind));
+  const projected = new Set(savedCalls);
+  // Earlier versions saved a single aggregate model span. Upgrade that
+  // step only when the same committed message and deterministic IDs match.
+  const calls = saved ? savedCalls.flatMap(span => {
+    if (span.kind !== 'LLM' || span.attributes?.timing !== 'step') return [span];
+    const model = byId.get(span.spanId);
+    if (!model || model.parentSpanId !== span.parentSpanId || model.sourceSeq !== span.sourceSeq
+      || model.attributes.step !== span.attributes.step || !Number.isSafeInteger(model.sourceSeq)
+      || savedCalls.some(s => s !== span && s.parentSpanId === span.parentSpanId)) return [span];
+    const children = recovered.filter(s => s.parentSpanId === span.parentSpanId);
+    return isSegmentedCall(model) ? children : [span, ...children.filter(s => s.kind === 'TOOL' && s.sourceSeq != null)];
+  }) : recovered;
   const other = spans.filter(s => s !== root && !projected.has(s) &&
     !(/^(turn|tool|model)\./.test(s.name) && s.startedAt === s.endedAt && s.parentSpanId === root.spanId));
   const result = [{ ...root, kind: 'AGENT', status: trace.status, exchange,
@@ -40,7 +51,7 @@ export function localCallTree(trace, conversation) {
     const attached = events.filter(e => {
       if (e.spanId || e.span_id) return (e.spanId ?? e.span_id) === span.spanId;
       if (span.kind === 'TOOL') return e.event_type?.startsWith('tool.') && e.payload?.callId === span.attributes.callId;
-      return span.kind === 'LLM' && Number.isSafeInteger(span.sourceSeq)
+      return span.kind === 'LLM' && !isSegmentedCall(span) && Number.isSafeInteger(span.sourceSeq)
         && ['model.usage', 'turn.reasoning'].includes(e.event_type) && e.payload?.sourceSeq === span.sourceSeq;
     });
     if (same && body.events) attached.push(...body.events);

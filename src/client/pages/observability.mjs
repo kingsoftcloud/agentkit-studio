@@ -2,7 +2,6 @@ import { createFormKit } from '../components/form-kit.mjs';
 import { agentStatus, createAgentTableControls } from '../components/agent-table.mjs';
 import { localRunCount, localRunMetrics, localTraceSummary } from '../components/local-run-metrics.mjs';
 import { createLocalTraceFacts } from '../components/local-trace-facts.mjs';
-import { createLocalTraceConversation } from '../components/local-trace-conversation.mjs';
 import { breadcrumb } from '../components/breadcrumb.mjs';
 import { publicFailureContent, redactDiagnosticText } from '../../diagnostic-text.mjs';
 import { createStatusText } from '../components/status-text.mjs';
@@ -41,14 +40,9 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
   const { React: { createElement: h, useEffect, useRef, useState, Fragment }, EmptyState, Metric, OperationalBars, OperationalPageHeading,
     OperationalPager, OperationalTable, OperationalToolbar, ResourceDialog, StudioPageTabs, buttonStyle, inputStyle, operationalStatus, BRAND = DEFAULT_BRAND } = ui;
   const Pill = createStatusText(h);
-  const { Button } = createFormKit(ui);
+  const { Button, Select, Input, Switch } = createFormKit(ui);
   const { Table, Search, Filter, Sort, Pager } = createAgentTableControls(ui);
   const { TraceEvents, TraceTrajectory } = createLocalTraceFacts(ui, hostRemote);
-  const { useTraceConversation } = createLocalTraceConversation(ui.React, hostRemote, { includeReasoning: true });
-  function LocalTrajectory({ trace, agentId }) {
-    const turn = useTraceConversation(operationalId(trace), agentId);
-    return h(TraceTrajectory, { trace, turn, localObservation: true });
-  }
   const FailureDetails = createRunFailureDetails({ React: { createElement: h, useState } });
   const locationLabel = row => row?.provenance?.actualLocation === 'none' ? '待确认'
     : row?.executionLocation === 'cloud' ? '云端 · 本机留存凭据' : '本地';
@@ -229,8 +223,8 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
     const tokenUsage = selected?.tokenUsage || selected?.usage;
     const statusDisplay = value => {
       const status = STATUS_LABELS[String(value || '').toUpperCase()];
-      if (localRun && status) return agentStatus(h, [status[1], status[0] === 'err' ? 'danger' : status[0]]);
-      return embedded && status ? h('span', { className: 'studio-st ak-observe-status', 'data-tone': status[0] }, status[1]) : operationalStatus(value);
+      if (embedded && status) return agentStatus(h, [status[1], status[0] === 'err' ? 'danger' : status[0]]);
+      return operationalStatus(value);
     };
     const runId = trace => trace?.executionLocation === 'cloud' && trace.runId === operationalId(trace) ? undefined : trace?.runId;
     const detailSummary = [
@@ -269,7 +263,7 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
       .filter(([, value]) => value !== undefined && value !== null && value !== '')
       .map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value))))
       : localRun ? (detailTab === 'trajectory'
-        ? h(LocalTrajectory, { key: operationalId(selected), trace: selected, agentId: scope.agentId })
+        ? h(TraceTrajectory, { key: operationalId(selected), trace: selected, agentId: scope.agentId })
         : h(TraceEvents, { key: operationalId(selected), trace: selected }))
       : detailTab === 'requests' ? requestDetail() : detailTab === 'raw'
       ? h(Fragment, null,
@@ -397,9 +391,9 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
         localRunMetrics(h, '运行指标', metrics),
         h('section', { className: 'ak-observe-table', 'aria-label': '本地 Trace' },
           h('div', { className: 'ak-observe-workbench-toolbar' },
-            h('div', { className: 'ak-observe-ranges', role: 'group', 'aria-label': '时间范围' },
-              EMBEDDED_RANGES.map(([id, label]) => h('button', { key: id, type: 'button', 'aria-pressed': id === range,
-                onClick: () => { setRange(id); setPage(0); } }, label))),
+            h(ui.StudioSubnav, { variant: 'segmented', ariaLabel: '时间范围', value: range,
+              items: EMBEDDED_RANGES.map(([id, label]) => ({ id, label })),
+              onChange: id => { setRange(id); setPage(0); } }),
             Search({ label: '搜索 Trace 或 Run', placeholder: '请输入 Trace ID', value: query, busy: status === 'loading',
               onChange: event => { setQuery(event.target.value); setPage(0); }, refreshLabel: '刷新观测', onRefresh: () => void load('') })),
           status === 'loading' ? h('p', { className: 'ak-observe-notice', role: 'status' }, '正在读取观测数据…') : null,
@@ -427,10 +421,9 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
       const updateStatus = value => { setStatusFilter(value); setPage(0); };
       return h('section', { className: 'studio-operational-surface ak-observe', 'data-observe-source': scope.source, 'aria-label': '云端运行' },
         h('div', { className: 'ak-observe-toolbar' },
-          h('button', { type: 'button', role: 'switch', className: 'ak-observe-switch', 'aria-checked': abnormalOnly, onClick: () => updateStatus(abnormalOnly ? 'all' : 'failed') },
-            h('span', { 'aria-hidden': 'true' }), '仅看异常'),
-          h('input', { type: 'search', value: query, onChange: event => { setQuery(event.target.value); setPage(0); }, placeholder: '搜索 Run ID / Session ID', 'aria-label': '搜索 Run 或 Session' }),
-          h('select', { value: range, onChange: event => { setRange(event.target.value); setPage(0); }, 'aria-label': '时间范围' },
+          Switch({ label: '仅看异常', checked: abnormalOnly, onChange: event => updateStatus(event.target.checked ? 'failed' : 'all') }),
+          Input({ type: 'search', value: query, onChange: event => { setQuery(event.target.value); setPage(0); }, placeholder: '搜索 Run ID / Session ID', 'aria-label': '搜索 Run 或 Session' }),
+          Select({ value: range, onChange: event => { setRange(event.target.value); setPage(0); }, 'aria-label': '时间范围' },
             EMBEDDED_RANGES.map(([id, label]) => h('option', { key: id, value: id }, label))),
           h('span', { className: 'ak-observe-source' }, '本机留存凭据'),
           Button({ variant: 'outline', disabled: status === 'loading', onClick: () => void load('') }, '刷新')),

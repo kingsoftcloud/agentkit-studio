@@ -16,9 +16,10 @@ const render = cases => renderToStaticMarkup(React.createElement(Cases, { run: {
 
 test('the default case list pairs each input with its actual output in two columns, even for duplicate case IDs', () => {
   const html = render([result(1), result(2)]);
+  assert.match(html, /ak-workbench-table-scroll/);
   assert.match(html, /aria-label="运行摘要".*?sample run information<\/section><section[^>]*aria-label="用例列表".*?<table/s);
   assert.doesNotMatch(html, /role="tablist"/);
-  assert.deepEqual(Array.from(html.matchAll(/<th\b[^>]*>([^<]+)<\/th>/g), match => match[1]), ['输入', '实际输出']);
+  assert.deepEqual(Array.from(html.matchAll(/<th\b[^>]*>(?:<div[^>]*>)?([^<]+)(?:<\/div>)?<\/th>/g), match => match[1]), ['输入', '实际输出']);
   const rows = html.match(/<tr\b[^>]*>.*?<\/tr>/gs);
   assert.equal(rows.length, 3);
   assert.match(rows[1], /<button\b[^>]*>.*?prompt-1.*?reply-1/s);
@@ -58,13 +59,20 @@ test('keyboard drill-down preserves pagination and opens assertions, long output
         async evaluationCaseOutput({ caseIndex }) { return { output: 'full reply for row ' + caseIndex }; },
         async evaluationCaseTrace({ caseIndex, agentId }) {
           window.traceReads.push(caseIndex);
-          return caseIndex === 23 ? { agentId, traceId: 'legacy-trace', sessionId: 'old-session' } : null;
+          return caseIndex === 23 ? { agentId, traceId: 'legacy-trace', sessionId: 'old-session',
+            spans: [
+              { spanId: 'r', name: 'run', startedAt: 0, endedAt: 200 },
+              { spanId: 't', name: 'turn.text', parentSpanId: 'r', startedAt: 100, endedAt: 150,
+                attributes: { text: 'recorded reply' }, events: [{ name: 'marker', at: 112, payload: { attempt: 2 } }] },
+            ] } : null;
         },
-        async traceConversation(traceId, agentId) {
+        async traceConversation(traceId, agentId, signal, includeReasoning) {
+          window.reasoningReads.push(includeReasoning);
           return { traceId, agentId, messages: [{ role: 'user', text: 'executed prompt' }] };
         },
       });
       window.traceReads = [];
+      window.reasoningReads = [];
       const root = createRoot(document.getElementById('root'));
       window.mount = cases => root.render(React.createElement(Cases, { run: { id: 'evaluation', cases }, agentId: 'agent', runSummary: 'summary data' }));
     ` }, bundle: true, format: 'iife', write: false, define: { 'process.env.NODE_ENV': '"production"' } });
@@ -94,6 +102,8 @@ test('keyboard drill-down preserves pagination and opens assertions, long output
     await page.getByText('full reply for row 20', { exact: true }).waitFor();
     await page.getByRole('tab', { name: /断言/ }).click();
     await page.getByText('1 / 3 通过', { exact: true }).waitFor();
+    assert.equal(await page.locator('.ak-eval-assertion-pair').count(), 3);
+    assert.equal(await page.locator('.ak-eval-checks .ak-eval-comparison').count(), 0);
     const measured = page.getByRole('region', { name: '实际值', exact: true });
     assert.match(await measured.nth(0).innerText(), /实际值\s+0/);
     assert.match(await measured.nth(1).innerText(), /实际值\s+未记录/);
@@ -113,4 +123,23 @@ test('keyboard drill-down preserves pagination and opens assertions, long output
     await rows.nth(2).getByRole('button').click();
     await page.getByRole('tab', { name: /执行轨迹/ }).click();
     await page.getByText(/已跳过，没有执行轨迹/).waitFor();
+    await back.click();
+    assert.ok((await page.evaluate(() => window.reasoningReads)).every(value => value === false));
+    await rows.nth(3).getByRole('button').click();
+    await page.getByRole('tab', { name: /执行轨迹/ }).click();
+    const tree = page.getByRole('table', { name: '执行轨迹' });
+    await tree.getByRole('button', { name: '收起 run' }).click();
+    assert.equal(await tree.locator('[data-span-id="t"]').count(), 0);
+    await tree.getByRole('button', { name: '展开 run' }).click();
+    assert.equal(await page.evaluate(() => window.reasoningReads.at(-1)), true);
+    await tree.getByRole('button', { name: 'turn.text', exact: true }).press('Enter');
+    assert.match(await tree.locator('[data-span-id="t"]').innerText(), /25%/);
+    const details = page.getByRole('complementary', { name: 'Span 详情' });
+    await details.getByRole('region', { name: 'Span 输出' }).getByText('recorded reply').waitFor();
+    await details.getByText('事件 · 1').click();
+    const timeline = details.getByRole('list', { name: '事件时间线' });
+    assert.match(await timeline.innerText(), /\+12 ms/);
+    assert.doesNotMatch(await timeline.innerText(), /attempt/);
+    await timeline.getByRole('button', { name: 'marker' }).click();
+    await timeline.getByText('attempt').waitFor();
   });

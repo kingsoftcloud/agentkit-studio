@@ -1,13 +1,10 @@
 export default String.raw`
 .ak-cloud-traces .ak-observe-workbench-toolbar > select { width: auto; min-width: 100px; }
-.ak-cloud-trace-abnormal { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; }
-.ak-cloud-trace-abnormal input { margin: 0; accent-color: var(--agent-blue-text); }
 .ak-cloud-scope { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 12px; color: var(--agent-caption); }
 .ak-cloud-scope span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ak-cloud-scope button { flex: none; }
 .ak-cloud-trace-search { display: flex; position: relative; margin-inline-start: auto; width: min(230px, 100%); }
-.ak-cloud-trace-search .af-input { width: 100%; padding-inline-end: 35px; }
-.ak-cloud-trace-search button { position: absolute; inset: 1px 1px 1px auto; display: grid; place-items: center; width: 32px; border: 0; border-radius: var(--studio-button-radius, 6px); background: transparent; cursor: pointer; }
+.ak-cloud-trace-search button { position: absolute; inset: 0 0 0 auto; width: 32px; padding: 0; }
 .ak-cloud-traces .ak-workbench-table-scroll { max-width: 100%; overflow-x: auto; }
 .ak-cloud-traces .ak-observe-table .studio-tbl { width: 100%; min-width: 710px; table-layout: fixed; }
 .ak-cloud-traces th:first-child { width: 22%; }
@@ -27,16 +24,14 @@ export default String.raw`
 .ak-cloud-traces td { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .ak-cloud-traces td small, .ak-cloud-trace-link { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ak-cloud-traces td small { color: var(--agent-caption); line-height: 1.5; }
-.ak-cloud-trace-link { background: transparent; border: 0; padding: 2px 0; font: inherit; text-align: start; cursor: pointer; color: var(--agent-blue-text); }
-.ak-cloud-trace-link:hover { text-decoration: underline; }
+.af-btn.ak-cloud-trace-link { display: block; padding-block: 2px; }
 .ak-cloud-id { display: flex; align-items: center; gap: 4px; }
-.ak-cloud-copy { border-radius: var(--studio-button-radius, 6px); flex: none; padding: 2px; border: none; background: transparent; color: var(--agent-caption); cursor: pointer; opacity: 0; }
+.af-btn.ak-cloud-copy { flex: none; padding: 2px; height: auto; opacity: 0; }
 .ak-cloud-traces tr:hover .ak-cloud-copy, .ak-cloud-copy:focus-visible { opacity: 1; }
 .ak-cloud-traces th { white-space: nowrap; }
 .ak-cloud-traces th[aria-sort] { color: var(--agent-blue-text); }
 .ak-cloud-traces th .ak-agent-table-filter, .ak-cloud-traces th .ak-agent-table-sort { vertical-align: middle; }
 .ak-cloud-tokens { cursor: help; font-variant-numeric: tabular-nums; }
-.ak-cloud-traces [data-tone="active"] { --status-dot: var(--agent-blue); }
 .ak-cloud-traces [data-anomaly="QUALITY_ANOMALY"] { color: var(--agent-warn-text) !important; }
 .ak-cloud-traces [data-anomaly="SYSTEM_FAILURE"] { color: var(--agent-danger-text) !important; }
 .ak-cloud-trace-message { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 24px 12px; color: var(--agent-caption); }
