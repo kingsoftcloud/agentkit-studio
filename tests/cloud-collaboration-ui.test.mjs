@@ -117,6 +117,27 @@ test('an imported draft displays the original target and requires a fresh matchi
   assert.deepEqual(published, { ...input, previewId: 'checked' });
 });
 
+test('a deleted publication target falls back to creating a new cloud instance', async () => {
+  const agentId = 'ar-local-0123456789abcdef';
+  const requests = [];
+  const view = mount(options => createAgentPublication(options).PublishConfirm, {
+    async preparePublication(request) {
+      requests.push(request);
+      if (request.deploymentId === 'dep-deleted') {
+        throw Object.assign(new Error('云端实例已不存在'), { code: 'DEPLOYMENT_CLOUD_DELETED' });
+      }
+      return { ...request, deploymentId: null, previewId: 'create-preview', resources: {} };
+    },
+    async publishAgent() { return { id: 'op-1' }; },
+  }, { agentId, agentName: '助手', revision: 1,
+    targets: [{ id: 'dep-deleted', cloudAgentId: 'ar-deleted', region: 'cn-beijing-6' }], initialTarget: 'dep-deleted' });
+  await view.settle();
+  await view.settle();
+  assert.deepEqual(requests.map(request => request.deploymentId), ['dep-deleted', null]);
+  assert.ok(view.contains('原云端实例已不存在，已切换为创建新的云端实例，请确认后发布。'));
+  assert.ok(view.contains('创建云端实例'));
+});
+
 test('business verification submits the selected deployment version once and retains an unconfirmed run', async () => {
   const record = { id: 'dep-selected', cloudAgentId: 'ar-selected', buildId: 'build-selected', versionId: 'local-v2', environment: 'production' };
   const pending = { id: 'verify-current', deploymentId: record.id, cloudAgentId: record.cloudAgentId,

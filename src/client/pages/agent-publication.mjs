@@ -69,6 +69,7 @@ export function createAgentPublication({ ui, hostRemote }) {
     const [acknowledged, setAcknowledged] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [fallbackMessage, setFallbackMessage] = useState('');
     const [retry, setRetry] = useState(0);
     const submitting = useRef(false);
     const requestId = useRef(null);
@@ -82,17 +83,25 @@ export function createAgentPublication({ ui, hostRemote }) {
           if (preview?.agentId !== agentId || preview.revision !== revision || preview.deploymentId !== target || (sourceCloudAgentId && preview.cloudAgentId !== sourceCloudAgentId) || !preview.previewId) {
             throw new Error('发布检查结果与当前草稿或目标不一致');
           }
-          if (!controller.signal.aborted) setResult({ ...key, preview });
+          if (!controller.signal.aborted) { setResult({ ...key, preview }); setError(''); }
         })
         .catch(reason => {
-          if (!controller.signal.aborted) setResult({ ...key, error: reason?.message || '发布检查失败', errorCode: reason?.code });
+          if (controller.signal.aborted) return;
+          if (reason?.code === 'DEPLOYMENT_CLOUD_DELETED' && !sourceCloudAgentId) {
+            setTarget(null);
+            setFallbackMessage('原云端实例已不存在，已切换为创建新的云端实例，请确认后发布。');
+            setError('');
+            setRetry(value => value + 1);
+            return;
+          }
+          setResult({ ...key, error: reason?.message || '发布检查失败', errorCode: reason?.code });
         });
       return () => controller.abort();
     }, [agentId, target, revision, retry, sourceCloudAgentId]);
 
     function select(next) {
       requestId.current = null;
-      setTarget(next); setAcknowledged(false); setError('');
+      setTarget(next); setAcknowledged(false); setError(''); setFallbackMessage('');
     }
     async function submit() {
       if (!current?.preview || !acknowledged || submitting.current) return;
@@ -126,7 +135,7 @@ export function createAgentPublication({ ui, hostRemote }) {
     const impact = updating ? '我已知晓本次发布将原地更新所选云端实例' : '我已知晓本次发布将创建云端实例';
     return h(ResourceDialog, { title: '确认发布至云端', manageFocus: true, onClose: () => { if (!submitting.current) onClose(); } },
       h('div', { className: 'ak-workbench-delivery-review' },
-        targets.length ? h('label', null, '目标实例', Select({ 'aria-label': '发布目标', value: target, disabled: busy,
+        targets.length && target !== null ? h('label', null, '目标实例', Select({ 'aria-label': '发布目标', value: target, disabled: busy,
           onChange: event => select(event.target.value) },
         h('option', { value: '', disabled: true }, '请选择目标实例'), targets.map(item => h('option', { key: item.id, value: item.id }, targetName(item))))) : null,
         Summary({ rows: [['Agent', agentName], ...(!preview?.comparison ? [['草稿版本', `r${revision}`]] : []),
@@ -146,6 +155,7 @@ export function createAgentPublication({ ui, hostRemote }) {
           : preview ? Note({ tone: updating ? 'warn' : undefined }, updating ? '更新可能短暂影响正在运行的会话。此操作会保留所选实例。'
           : '发布会创建云端实例，资源费用以平台计费为准。') : null,
         current?.error || error ? Note({ role: 'alert', tone: 'danger' }, error || current.error) : null,
+        fallbackMessage ? Note({ role: 'status', tone: 'warn' }, fallbackMessage) : null,
         preview ? h('label', { className: 'ak-publication-consent' },
           h('input', { type: 'checkbox', checked: acknowledged, disabled: busy, onChange: event => setAcknowledged(event.target.checked) }), impact) : null,
         h('div', { className: 'ak-workbench-row' },

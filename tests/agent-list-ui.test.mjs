@@ -295,6 +295,15 @@ test('a READY receipt does not stop following a cloud update or allow publishing
   assert.equal(ui.requests.length, 2);
 });
 
+test('an unconfirmed cloud catalog keeps a matching local READY publication current', async () => {
+  const receipt = { ...linked.deployments[0], deploymentType: 'ManagedRuntime', platformVersionId: 'v2' };
+  const ui = harness(async () => result([{ ...linked, cloudAgent: null, cloudStatus: 'unknown', deployments: [receipt] }]));
+  await ui.settle();
+  const row = ui.nodes().find(node => node.props['data-studio-agent-row'] === local.metadata.id);
+  assert.match(JSON.stringify(row), /状态未知/);
+  assert.match(JSON.stringify(row), /无未发布变更/);
+});
+
 test('row actions operate on the selected draft and never invoke a mutation on an unrelated cloud row', async () => {
   const edited = [], published = [], deleted = [];
   const ui = harness(async () => result([linked, cloudOnly]), {

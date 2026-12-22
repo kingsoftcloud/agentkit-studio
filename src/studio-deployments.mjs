@@ -423,8 +423,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     await client.checkDeploymentPermission('create');
     const prepared = await assemble(input, false, { creating: true });
     if (input.previewId !== prepared.fingerprint) throw portableError('DEPLOYMENT_PREVIEW_STALE', '部署版本、身份或环境已变化，请重新检查后确认');
-    const nameSuffix = sha256(String(input.idempotencyKey || '')).slice(0, 12);
-    const plan = { ...prepared.plan, name: `studio-${prepared.plan.runtime}-${nameSuffix}` };
+    const plan = { ...prepared.plan, name: prepared.plan.agentName };
     const { record, created } = await store.create(plan, input.idempotencyKey);
     if (created || record.state === 'PREPARED') {
       await operations.submit({ kind: 'deployment', resourceId: plan.agentId, idempotencyKey: `deploy-${record.id}`, requestFingerprint: record.fingerprint,
