@@ -1165,7 +1165,7 @@
       "file": "032-windows-studio-product.patch",
       "category": "packaging",
       "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
-      "sha256": "fa312ce22435926efa0afb64d50da5ce6ebf35dff7bd29c14912e272d1e6fdb8",
+      "sha256": "db4566608396efd484fbb8d14c37134f270b0952db392301d7415b28e3ccd00c",
       "dependsOn": [
         "009",
         "019",
@@ -1173,12 +1173,19 @@
       ],
       "affectedFiles": [
         "apps/desktop/electron-builder.config.d.mts",
+        "apps/desktop/installer/restart-banner.h",
+        "apps/desktop/installer/restart-status.h",
         "apps/desktop/scripts/electron-builder-config.mjs",
         "apps/desktop/scripts/prepare-windows-installer.ps1",
+        "apps/desktop/scripts/restart-banner.nsh",
+        "apps/desktop/scripts/test-windows-installer.mjs",
         "apps/desktop/src/paths.ts",
+        "apps/desktop/tests/fixtures/restart-status-owner.nsi",
+        "apps/desktop/tests/installer-restart-status.spec.ts",
         "apps/desktop/tests/product-branding.spec.ts",
         "apps/desktop/tests/studio-paths.spec.ts",
         "apps/desktop/tests/windows-asar-unpack.spec.ts",
+        "apps/desktop/tests/windows-restart-status.ps1",
         "packages/computer-use/app-cast/native/build.mjs",
         "packages/computer-use/cua-windows/native/entry/packages.lock.json",
         "packages/computer-use/cua-windows/native/protocol/CuaProtocol.csproj",
@@ -1194,6 +1201,7 @@
       "contracts": [
         "Windows 产品 App ID、用户数据目录、NSIS 品牌与安装完成后启动输入，保留 DSH 默认产品路径",
         "托盘图标独立使用产品输入，Studio 不再复制官方鲸鱼 ICO；保留官方默认值",
+        "Windows 更新状态窗口和横幅使用 NSIS 安装器的实际产品名，默认 DSH 与 Studio 品牌分别保持一致",
         "The Windows Studio Generic Provider requests one byte range at a time. Other products keep their native defaults.",
         "The Windows app-cast helper builds with standard C++20 coroutines on current MSVC. The Windows CUA protocol uses the serviced System.Text.Json 11.0.1 release with locked dependencies."
       ],
@@ -1201,14 +1209,15 @@
       "maintainerRole": "Studio Desktop maintainers",
       "upstreamStatus": {
         "state": "unverified",
-        "evidence": "Windows ASAR, product branding and Studio paths tests cover native defaults and Studio overrides."
+        "evidence": "Windows ASAR, product branding, Studio paths and native restart-status source checks cover native defaults and Studio overrides. The pinned native helper previously hardcoded DeepSeek Harness in the update status window."
       },
-      "removeWhen": "Windows product packaging supplies isolated paths, tray artwork, installer branding and single-range provider settings. The bundled Windows helpers also compile with standard coroutines and carry a serviced JSON runtime.",
+      "removeWhen": "Windows product packaging supplies isolated paths, tray artwork, installer branding and single-range provider settings. The native update status helper receives and renders the installer product name. The bundled Windows helpers also compile with standard coroutines and carry a serviced JSON runtime.",
       "verification": {
         "hostTests": [
           "apps/desktop/tests/product-branding.spec.ts",
           "apps/desktop/tests/studio-paths.spec.ts",
           "apps/desktop/tests/windows-asar-unpack.spec.ts",
+          "apps/desktop/tests/installer-restart-status.spec.ts",
           "packages/computer-use/app-cast/tests/helper.host.spec.ts"
         ],
         "integrations": [
@@ -3237,10 +3246,10 @@
       "sha256": "55303f2e1fc215cf9be1b7f230a7127adc8c05ae4282b5122898c5119c3a84f9"
     }
   ],
-  "patchedTree": "b22da62b0bac72c0823237d07194d920a196ff6e",
-  "patchedSourceSha256": "5dd9c7b1333d97d4117b4edcece012ec4f431165ea2c56f582e816170f4c6fbf",
+  "patchedTree": "2b211ea4600e7f9fc8a344a7cc189e6e4d800c12",
+  "patchedSourceSha256": "0acacd9b66be08b1313f54c2c1802a96f2e2efeba6f2b1fedc1c1c83207da351",
   "maintenanceSource": {
     "descriptor": "source.json",
-    "sha256": "178610af3bc41cb9297d54a58c35abcbd704796ac55b104d5e3ddc7d583454c9"
+    "sha256": "55d18e2b378f40dd4ff3e2406e37438030b12d4a01ea9fba94641cdf14a29aee"
   }
 }
