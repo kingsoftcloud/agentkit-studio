@@ -175,7 +175,7 @@ test('model settings keep multiple providers and profiles independently configur
   assert.match(clientSource, /移除提供商/);
   assert.match(clientSource, /从目录添加模型/);
   assert.match(clientSource, /modelProfileKeys/);
-  assert.match(clientSource, /ksp\.console\.ksyun\.com\/#\/apiKey/);
+  assert.match(clientSource, /starflow\.console\.ksyun\.com\/#\/apiKey/);
   assert.match(clientSource, /applyProfiles/);
   assert.match(clientSource, /input: profile\.input \|\| \[\'text\'\]/);
 });

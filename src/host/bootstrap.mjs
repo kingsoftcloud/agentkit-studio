@@ -232,7 +232,9 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     ctx.on('system-prompt/assemble', applyStudioIdentity);
   }
   const modelConfiguration = managedRuntime || portableRuntime || frozenRuntime ? storedModelConfiguration
-    : (await import('./services/native-model-settings.mjs')).useNativeModelConfiguration(storedModelConfiguration, { settings: () => ctx.get('settings'), credentials: credentialsService });
+    : (await import('./services/native-model-settings.mjs')).useNativeModelConfiguration(storedModelConfiguration, {
+      settings: () => ctx.get('settings'), credentials: credentialsService, llm: () => ctx.get('llm'), env: runtimeEnv,
+    });
 
   // Desktop records product defaults during profile creation. Reapplying
   // them here would undo a manual deactivation after a runtime upgrade.
@@ -384,7 +386,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
     };
     ctx.effect(() => storedModelConfiguration.onChange(refreshProfiles), 'agentkit-studio: StarOrigin Harness model settings');
     ctx.on('settings/document-updated', namespace => {
-      if (['llm-pi-ai', 'agentkit-model-registry', DSH_DEFAULT_MODEL_NAMESPACE].includes(namespace)) return refreshProfiles();
+      if (['llm-pi-ai', 'llm-deepseek', 'llm-deepseek-api-key', 'agentkit-model-registry', DSH_DEFAULT_MODEL_NAMESPACE].includes(namespace)) return refreshProfiles();
     });
     await starHarness.restoreClientAsset().catch(error => {
       console.warn('[agentkit-studio] StarOrigin Harness UI restore failed:', error?.code || 'STAR_HARNESS_UI_RESTORE_FAILED');

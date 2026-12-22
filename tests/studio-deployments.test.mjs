@@ -35,7 +35,7 @@ import { validateDesktopKsxcAgent } from '../src/host/services/ksxc.mjs';
 import { managedResourceBindings } from '../src/managed-resource-contract.mjs';
 import { createMcpLoopbackService } from './fixtures/mcp-loopback-service.mjs';
 
-async function fixture(t, { runtime = 'harness', deploymentType = 'Container', versionedManaged = false, credentialName = 'MODEL_KEY', bindings: bindingOverrides = {}, systemPrompt = 'You are a helpful assistant.', studioDeployment, createError, responseLost = false, health = true, gatewayHealth = false, authReady = true, initialStatus = 'RUNNING', uploadDelayMs = 0, customMcp } = {}) {
+async function fixture(t, { runtime = 'harness', deploymentType = 'Container', versionedManaged = false, credentialName = 'MODEL_KEY', bindings: bindingOverrides = {}, systemPrompt = 'You are a helpful assistant.', studioDeployment, createError, responseLost = false, health = true, gatewayHealth = false, authReady = true, initialStatus = 'RUNNING', uploadDelayMs = 0, customMcp, cloudMcp } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'studio-deploy-')); t.after(() => rm(root, { force: true, recursive: true }));
   const agentId = 'ar-local-1234567890abcdef', cloudAgentId = 'ar-cloud-test';
   const values = { cloudServerUrl: 'https://aicp.api.ksyun.com', cloudRegion: 'pre-online', cloudAccessKey: 'test-ak', cloudSecretKey: 'test-sk', cloudBucket: deploymentType === 'ManagedRuntime' ? '' : 'private-test' };
@@ -47,6 +47,11 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
   let adapters = { describeMcp: async () => mcp }, credentials;
   if (bindings.mcpServers.some(ref => ref?.authMode === 'oauth')) {
     adapters = createLocalResourceAdapters({ resourceStore: { get: async id => id === 'search' ? mcp : undefined } });
+    t.after(() => adapters.close());
+  } else if (cloudMcp) {
+    bindings.mcpServers = [cloudMcp.binding];
+    credentials = cloudMcp.credentials;
+    adapters = createLocalResourceAdapters({ serverClient: cloudMcp.serverClient, credentials });
     t.after(() => adapters.close());
   }
   if (customMcp) {
@@ -1910,3 +1915,64 @@ test('KSXC freezes the OAuth declaration alongside the existing API key binding'
   assert.equal(creation.Advanced.EnvironmentVariables.filter(row => row.Key.startsWith('MCP_STUDIO_')).length, 1);
   assert.ok(!config.Manifest.includes('search-private'));
 });
+
+for (const runtime of ['harness', 'dsh-native']) {
+  test(runtime + ' publishes a custom MCP with only its own sensitive credential', async t => {
+    const binding = { resourceId: 'custom-id', catalog: 'custom-mcp', credentialRef: 'AGENTKIT_MCP_TEST' };
+    const endpoint = 'https://custom.example/mcp';
+    const cloudMcp = { binding,
+      credentials: { resolve: async name => name === binding.credentialRef ? { value: 'private-mcp-fixture' } : null },
+      serverClient: { customMcpServers: async ({ id }) => id === binding.resourceId ? { ...binding, endpoint, transport: 'http' } : null } };
+    const f = await fixture(t, { runtime, deploymentType: 'ManagedRuntime', cloudMcp });
+    const created = await f.service.create(f.request);
+    await f.settled();
+    const payload = f.calls.find(([action]) => action === 'create')[1];
+    const config = payload.ManagedRuntimeConfig;
+    const declaration = parseManagedRuntimeManifest(config.Manifest, { runtimeName: runtime, runtimeVersion: config.RuntimeVersion });
+    const [mcp] = declaration.resources.mcp_servers;
+    assert.equal(mcp.id, binding.resourceId);
+    assert.equal(mcp.endpoint, endpoint);
+    const environment = payload.Advanced.EnvironmentVariables;
+    assert.deepEqual(environment.find(row => row.Key === mcp.env_refs.Authorization),
+      { Key: mcp.env_refs.Authorization, Value: 'Bearer private-mcp-fixture', IsSensitive: true });
+    assert.doesNotMatch(JSON.stringify([declaration, f.preview, await f.service.get(created.id)]), /private-mcp-fixture/);
+    assert.equal(f.calls.some(([action]) => action === 'upload'), false);
+  });
+
+  test(runtime + ' publishes a changed description with unchanged instructions and KSMem default region', async t => {
+    const f = await fixture(t, { runtime, deploymentType: 'ManagedRuntime', versionedManaged: true, bindings: { mcpServers: [] } });
+    const { agentId } = f.input;
+    const draft = { metadata: { id: agentId, local: true, name: 'Test agent', description: 'Old text', revision: 3 },
+      spec: { runtime: { type: runtime }, description: 'Old text', instructions: { system: 'Same prompt' },
+        bindings: { modelProfileId: 'model', plugins: [{ enabled: true, config: { binding: { resource: {
+          kind: 'memory-instance', id: 'ksmem-test', region: 'Default-CN', memory_type: 'ksmem',
+        } } } }] } } };
+    const service = createStudioDeployments({ ...f.options, localStore: { get: async () => draft, getRevision: async () => draft } });
+    const publish = async deploymentId => {
+      const input = { agentId, revision: draft.metadata.revision, deploymentId };
+      const preview = await service.preparePublication(input);
+      await service.publish({ ...input, previewId: preview.previewId, requestId: randomUUID() });
+      await f.settled();
+      if (deploymentId) await service.refresh(deploymentId);
+      const [receipt] = (await service.publications(agentId)).items;
+      assert.equal(receipt.state, 'succeeded', JSON.stringify(receipt.error));
+      return receipt.deploymentId;
+    };
+    const id = await publish(null);
+    await service.refresh(id);
+    draft.metadata.revision++;
+    draft.spec.description = 'New text';
+    await publish(id);
+    const writes = f.calls.filter(([action]) => ['create', 'update'].includes(action));
+    assert.deepEqual(writes.map(([, data]) => data.Description), ['Old text', 'New text']);
+    for (const [, data] of writes) {
+      const config = data.ManagedRuntimeConfig;
+      const declaration = parseManagedRuntimeManifest(config.Manifest, { runtimeName: config.RuntimeName, runtimeVersion: config.RuntimeVersion });
+      assert.deepEqual(declaration.resources.memory, { id: 'ksmem-test' });
+      assert.equal(declaration.description, data.Description);
+    }
+    draft.metadata.revision++;
+    draft.spec.bindings.plugins[0].config.binding.resource.region = 'invalid region';
+    await assert.rejects(fixture(t, { runtime, deploymentType: 'ManagedRuntime', bindings: draft.spec.bindings }), /记忆库/);
+  });
+}

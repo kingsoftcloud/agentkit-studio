@@ -45,8 +45,8 @@ Ordered by how soon a user hits them. Every action is directly executable withou
 | `TEAM_TEMPLATE_INVALID` | `src/team-template-audit.mjs:53` | Check `kind`, `id`, `version` and required text |
 | `TEAM_TEMPLATE_ROLE_INVALID` | `src/team-template-contract.mjs:59` | `roles[0].name` must be `lead`; role names must be unique |
 | `TEAM_RUNTIME_UNAVAILABLE` | `src/studio-team-runtime.mjs:105` | A role runtime must be `dsh-native` or `harness` |
-| `DEPLOYMENT_CREATE_INTERRUPTED` | `src/studio-deployments.mjs:469` | Reconcile the cloud side before retrying |
-| `DEPLOYMENT_UPDATE_INTERRUPTED` | `src/deployment-rollouts.mjs:315` | Same; do not retry the update repeatedly |
+| `DEPLOYMENT_CREATE_INTERRUPTED` | `src/studio-deployments.mjs:487` | Reconcile the cloud side before retrying |
+| `DEPLOYMENT_UPDATE_INTERRUPTED` | `src/deployment-rollouts.mjs:317` | Same; do not retry the update repeatedly |
 | `SESSION_NOT_FOUND` | `src/host/routes/sessions.mjs:27` | Confirm `sessionId` belongs to this Host |
 | `SESSION_ID_INVALID` | `src/prompt-prediction/host.mjs:204` | `sessionId` must not be empty |
 | `BUILD_NOT_READY` | `src/host-remote.mjs:166` | Wait for the build to become available before downloading |
@@ -68,7 +68,7 @@ The remaining 214 codes are grouped by namespace, with meaning and the first tri
 | `CLOUD` | 25 | Cloud execution modes and streaming responses. | `src/cloud-chat-contract.mjs:30` |
 | `STUDIO` | 23 | Studio host and routing. | `src/agent-preset-admission.mjs:193` |
 | `OTHER` | 21 | Standalone codes without a namespace prefix. | `src/client/components/cloud-trace-detail.mjs:44` |
-| `MODEL` | 14 | Model catalog, endpoints and credentials. | `src/host/services/native-model-settings.mjs:110` |
+| `MODEL` | 14 | Model catalog, endpoints and credentials. | `src/host/services/native-model-settings.mjs:140` |
 | `NATIVE` | 12 | Native engine, A2A and web authorization. | `src/agent-preset-admission.mjs:106` |
 | `CODEX` | 11 | Codex App Server and plugin market. | `src/client/dsh/codex-tool.mjs:37` |
 | `SKILL` | 11 | Skill download, authorization and runtime. | `src/host/routes/resources.mjs:37` |
@@ -77,7 +77,7 @@ The remaining 214 codes are grouped by namespace, with meaning and the first tri
 | `MCP` | 8 | MCP server binding and configuration. | `src/host/services/resource-tools.mjs:21` |
 | `RUNTIME` | 8 | Runtime routing and transport. | `src/cloud-runtime-fetch.mjs:6` |
 | `AGENT` | 6 | Agent catalog and revision resolution. | `src/host/routes/agents.mjs:20` |
-| `DEPLOYMENT` | 5 | Deployment interruption and recovery. | `src/deployment-rollouts.mjs:315` |
+| `DEPLOYMENT` | 5 | Deployment interruption and recovery. | `src/deployment-rollouts.mjs:317` |
 | `HOST` | 5 | Host connection and tool calls. | `src/host/services/host-esm-import.mjs:30` |
 | `SESSION` | 5 | Session identity and export. | `src/host/routes/sessions.mjs:19` |
 | `TEMPLATE` | 5 | Expert template service. | `src/public-template-catalog.mjs:22` |

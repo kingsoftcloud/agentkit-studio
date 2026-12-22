@@ -69,7 +69,11 @@ const managedMcpHeaderNames = new Set(['accept', 'content-type', 'mcp-protocol-v
 
 function resourceRef(resource) {
   if (!resource?.id) return null;
-  return { id: String(resource.id), ...(resource.region ? { region: String(resource.region) } : {}) };
+  // KSMem returns Default-CN in its own namespace. Omit only this alias
+  // so the managed resource proxy uses the verified deployment region.
+  const memory = resource.kind === 'memory-instance';
+  const inherit = memory && resource.memory_type !== 'mem0' && /^default-cn$/i.test(resource.region);
+  return { id: String(resource.id), ...(!inherit && resource.region ? { region: String(resource.region) } : {}) };
 }
 
 // A cloud Skill Center binding is resolved by the ManagedRuntime resource
@@ -144,6 +148,9 @@ async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runti
     const key = managedResourceKinds.get(resource?.kind);
     const ref = resourceRef(resource);
     if (!key || !ref) continue;
+    try { validateManagedResources({ [key]: ref }); }
+    catch { throw portableError('MANAGED_RESOURCE_INVALID', key === 'memory'
+      ? '记忆库的标识、区域或场景配置无效，请重新选择记忆库' : '知识库的标识或区域无效，请重新选择知识库'); }
     resources[key] = ref;
     componentConfig[key === 'knowledge_base' ? 'KnowledgeBase' : 'Memory'] = { Id: ref.id };
   }
@@ -197,10 +204,13 @@ async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runti
   const primaryProfile = manifest.resources.profiles.find(profile => profile.default) || manifest.resources.profiles[0];
   const modelName = runtime === 'ksxc' ? ksxcAgentPreference(frozen.spec) : primaryProfile?.modelName;
   if (!modelName) throw portableError('MANAGED_RUNTIME_MODEL_INVALID', 'ManagedRuntime 运行包缺少默认模型');
+  // Older Studio edits wrote only spec.description. Frozen metadata may
+  // still contain the initial text, even on a later revision.
+  const description = frozen.spec?.description ?? frozen.metadata.description;
   const declaration = {
     artifact_type: 'ManagedRuntime', framework: runtime,
     name: frozen.metadata.name || frozen.metadata.id,
-    ...(frozen.metadata.description ? { description: frozen.metadata.description } : {}),
+    ...(description ? { description } : {}),
     runtime: { name: runtime, version: image.version },
     model: modelName,
     prompt: frozen.spec?.instructions?.system || 'You are a helpful assistant.',
@@ -234,6 +244,13 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     const frozen = await build.resolve(agentId, buildId);
     if (!/^ar-local-[a-f0-9]{16}$/.test(agentId) || frozen.metadata.local === false) throw portableError('DEPLOYMENT_AGENT_UNSUPPORTED', '仅支持本地创建的 Agent Build 部署');
     const runtime = frozen.spec.runtime.type;
+    const agentDescription = frozen.spec.description ?? frozen.metadata.description ?? '';
+    // Agent metadata has a narrower contract than the runtime YAML. Give
+    // actionable feedback before any upload or billable create operation.
+    if (typeof agentDescription !== 'string' || agentDescription.length > 200 ||
+      /[^a-zA-Z0-9\u4e00-\u9fff\u3000-\u303f\uff00-\uffef _,.;:!?()\n"'“”‘’-]/u.test(agentDescription)) {
+      throw portableError('DEPLOYMENT_DESCRIPTION_INVALID', '云端 Agent 描述限 200 字，请使用中英文、数字及常用标点');
+    }
     const bundleRequired = !managed || managedBundleRequired(frozen);
     if (declarativeOnly && bundleRequired) throw portableError('DEPLOYMENT_UPDATE_BUNDLED_UNSUPPORTED', '当前托管实例升级仅支持声明式定义，含运行包的冻结版本暂不能原地升级');
     if (runtime === 'ksxc' && (!managed || bundleRequired)) {
@@ -271,7 +288,8 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       : null;
     const resolved = managed ? null : await resolveDeploymentCredentials({ zip, models, adapters, credentials, configuration, env });
     if (!managed) createContainerDeploymentEnvironment({ zip, expectedSha256: source.sha256, runtimeToken: randomBytes(32).toString('hex'), credentials: resolved, bundleSource: source });
-    const plan = { agentId, agentName: frozen.metadata.name || agentId, buildId, bundleId, bundleSha256: zip ? sha256(zip) : null,
+    const plan = { agentId, agentName: frozen.metadata.name || agentId,
+      agentDescription, buildId, bundleId, bundleSha256: zip ? sha256(zip) : null,
       revision: frozen.metadata.revision, runtime, image, catalogRevision: catalog.revision, region: catalog.region, environment: catalog.environment,
       deploymentType, ...(managed ? { bundleUploadId } : {}), runtimeVersion: image.version, managedManifest: managedDelivery?.manifest || null,
       managedManifestSha256: managedDelivery?.manifest ? sha256(managedDelivery.manifest) : null,
@@ -397,7 +415,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       if (!await store.claim(record.id, 'create')) return;
       await store.update(record.id, { state: 'CREATING' });
       const result = await client.createAgent(deploymentType === 'ManagedRuntime' ? {
-        Name: name, Description: `AgentKit Studio ${record.id}`, Framework: runtime,
+        Name: name, Description: record.plan.agentDescription, Framework: runtime,
         Region: record.plan.region, DeploymentType: 'ManagedRuntime',
         ManagedRuntimeConfig: { Manifest: record.plan.managedManifest, RuntimeName: runtime, RuntimeVersion: record.plan.runtimeVersion,
           ...(record.plan.bundleArtifact ? { StudioBundleArtifact: record.plan.bundleArtifact } : {}) },
@@ -409,7 +427,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
         Network: { EnablePublicAccess: true, EnableVpcAccess: false }, Access: { AuthType: 'ApiKey', IsPrivate: true },
         Advanced: { IsPrivate: true, EnableObservability: true, Tags: ['agentkit-studio', 'managed-runtime'], EnvironmentVariables: environment }, AutoPay: true,
       } : {
-        Name: name, Description: `AgentKit Studio ${record.id}`, Framework: runtime === 'codex' ? 'codex' : 'harness',
+        Name: name, Description: record.plan.agentDescription, Framework: runtime === 'codex' ? 'codex' : 'harness',
         Region: record.plan.region, DeploymentType: 'Container',
         ContainerConfig: { ImageType: 'Personal', NameSpace: image.namespace, ImageRepo: image.repository, ImageVersion: image.version,
           ImageAddr: image.image, Visibility: 'public', RequireCredential: false, Port: image.port },

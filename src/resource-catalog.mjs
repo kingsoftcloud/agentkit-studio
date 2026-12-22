@@ -67,7 +67,9 @@ export async function listStudioResources({ query = {}, models, localMcpStore, s
         provider: profile.provider, connectionId: profile.connectionId || profile.id,
         connectionName: profile.connectionName || '',
       };
-      return profile?.connectionName ? { connectionName: profile.connectionName } : {};
+      const connectionName = profile?.connectionName?.trim()
+        || (profile?.provider === 'deepseek' || (URL.canParse(profile?.baseUrl) && new URL(profile.baseUrl).hostname === 'api.deepseek.com') ? 'DeepSeek API' : '');
+      return connectionName ? { connectionName } : {};
     };
     const configured = profiles.map(item => ({
       resourceId: item.id, name: item.displayName || item.modelName || item.id, source: '本地模型配置',
@@ -82,7 +84,13 @@ export async function listStudioResources({ query = {}, models, localMcpStore, s
   }
   const local = query.source === 'cloud' ? [] : kind === 'mcp' ? await localMcpStore.list({ limit: Infinity }) : (await skillDiscovery.listInstalled()).items;
   let cloud = [], warnings = [];
-  try { if(query.source !== 'local') cloud = await cloudItems(serverClient, kind === 'skill' ? 'skill-space' : kind, signal); }
+  try {
+    if (query.source !== 'local') {
+      const custom = kind === 'mcp' && query.catalog === 'custom-mcp'
+        ? await serverClient.customMcpServers?.({ signal }) : null;
+      cloud = custom ?? await cloudItems(serverClient, kind === 'skill' ? 'skill-space' : kind, signal);
+    }
+  }
   catch (error) {
     if (signal?.aborted || query.source === 'cloud') throw error;
     const unconfigured = ['CLOUD_CREDENTIALS_MISSING', 'CLOUD_CONFIGURATION_REQUIRED'].includes(error?.code);

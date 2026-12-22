@@ -5,6 +5,7 @@ import { hostFetch } from './http-fetch.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import aws4 from 'aws4';
 import { createCloudIdentityResolver } from './cloud-identity.mjs';
+import { customMcpConnection } from './custom-mcp.mjs';
 import { cloudMcpCredential, createCloudResourceManager, managementActions } from './cloud-resource-management.mjs';
 import { createCloudEndpointPolicy } from './cloud-endpoints.mjs';
 import { ksxcChatFailure, KSXC_ORIGIN_CHANGE_FAILURE } from './ksxc-auth-env.mjs';
@@ -200,11 +201,14 @@ export function buildCloudAgentUpdate(agentId, { spec = {}, name = '', descripti
   return payload;
 }
 
+const customMcpActions = new Set(['DescribeMcpServers']);
+
 /** The general Studio client intentionally excludes deployment mutations. */
 export function createAgentEngineClient(options) {
   const client = createClient(options, SERVER_ACTIONS);
   const management = createClient(options, managementActions);
-  return { ...client, manageCloudResource: createCloudResourceManager(options, management) };
+  const { customMcpServers } = createClient(options, customMcpActions);
+  return { ...client, customMcpServers, manageCloudResource: createCloudResourceManager(options, management) };
 }
 
 /** Host-only KOP reader. The generic server/action bridge cannot call these actions. */
@@ -306,7 +310,7 @@ function actionDeadline(timeoutMs, signal) {
 }
 
 /** AK/SK stay in Node; redirects and implicit mutation retries are disabled. */
-function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000, streamTimeoutMs = Math.max(timeoutMs, 180000), sessionToken = '', serverUrl = '', innerKopUrl = '', innerIamUrl = '' }, allowedActions, resourceOrigin = null, resourceTrafficSource = null) {
+function createClient({ configuration, credentials, fetchImpl = hostFetch, timeoutMs = 15000, streamTimeoutMs = Math.max(timeoutMs, 180000), sessionToken = '', serverUrl = '', innerKopUrl = '', innerIamUrl = '' }, allowedActions, resourceOrigin = null, resourceTrafficSource = null) {
   let endpoints, deploymentIdentity, managedReadRoute;
   const supportsDeploymentIdentity = allowedActions.has('CreateAgentProduct');
   // Local Studio mounts these clients before using the optional cloud connection.
@@ -561,7 +565,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       }
       if (!envelope) throw new AgentEngineError('SERVER_INVALID_RESPONSE', 'Server 未返回有效 JSON', { status: response.status, action: name, requestId: responseRequestId });
       const nativeResource = ['RetrieveKnowledge', 'QueryMemorySdk', 'CreateMemorySdk', 'ListMemories', 'UpdateMemory', 'DeleteMemory'].includes(name)
-        || (allowedActions === managementActions && apiVersion === '2025-11-14')
+        || ((allowedActions === managementActions || allowedActions === customMcpActions) && apiVersion === '2025-11-14')
         || (preserveEnvelope && name === 'ListSessions');
       const codeValid = envelope?.Code == null ? nativeResource : [0, 200].includes(Number(envelope.Code));
       if (!response.ok || !envelope || !codeValid || envelope.Error || envelope.ResponseMetadata?.Error) {
@@ -828,6 +832,27 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
       throw error;
     }
   }
+  // The Web custom MCP catalog is account-scoped. Its ParamConfig may
+  // contain secrets. Only expose identity and availability to the renderer.
+  async function customMcpServers({ id, signal } = {}) {
+    const resolved = await configuration.resolve();
+    if (!resolveEndpointPolicy().isKop(resolveBase(resolved.values))) return null;
+    const { data } = await action('DescribeMcpServers', id ? { McpServerIds: [id] } : {},
+      { apiVersion: '2025-11-14', signal }, resolved);
+    if (!Array.isArray(data?.McpServers)) throw new AgentEngineError('SERVER_INVALID_RESPONSE', '自定义 MCP 目录返回格式不兼容');
+    const active = data.McpServers.filter(item => typeof item?.McpServerId === 'string' && item.McpServerId &&
+      (!id || item.McpServerId === id) && item.State === 'Active');
+    if (id) return active.length === 1 ? customMcpConnection(active[0], resolved.values, serverUrl) : null;
+    return Promise.all(active.map(async item => {
+      const connection = customMcpConnection(item, resolved.values, serverUrl);
+      const ref = connection?.credentialRef;
+      return { resourceId: item.McpServerId, name: item.McpServerName || item.McpServerId, catalog: 'custom-mcp',
+        description: '云端自定义 MCP',
+        ...(!connection ? { disabled: true, unavailableReason: '暂不支持此 MCP 的地址或认证方式' } : {}),
+        ...(ref ? { credentialRef: ref, configured: !!(await credentials?.describe?.(ref))?.configured } : {}) };
+    }));
+  }
+
   async function listResource(kind, payload = {}, options) {
     const actions = {
       'knowledge-base': 'ListKnowledgeBases',
@@ -913,6 +938,7 @@ function createClient({ configuration, fetchImpl = hostFetch, timeoutMs = 15000,
   return {
     getObservabilityOverview, listAgentRuntimeStats, action, skillAction, streamAction, bindMemoryWriter,
     ...(supportsDeploymentIdentity ? { inspectIdentity, checkDeploymentPermission: createDeploymentPermissionCheck(performAction, AgentEngineError, configuration) } : {}),
+    ...(allowedActions === customMcpActions ? { customMcpServers } : {}),
     listAgents, getAgent, listResource, listCatalogResources,
   };
 }

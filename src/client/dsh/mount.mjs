@@ -323,7 +323,7 @@ export function mountStudio(ctx, app) {
         if (settings?.configurationSources && !settings.modelConfigured
           && !Object.keys(settings.configurationSources).some(key => key.startsWith('model'))) return;
         const profiles = Array.isArray(settings?.modelProfiles) && settings.modelProfiles.length
-          ? settings.modelProfiles.map((profile, index) => ({ ...profile, credentialName: modelCredentialName(profile, index) }))
+          ? settings.modelProfiles.filter(profile => !profile.dshProvider).map((profile, index) => ({ ...profile, credentialName: modelCredentialName(profile, index) }))
           : [{ provider: settings?.modelProvider || 'ksyun', modelName: settings?.modelName || DEFAULT_KSYUN_MODEL, baseUrl: settings?.modelBaseUrl || DEFAULT_KSYUN_BASE_URL, credentialName: DSH_MODEL_CREDENTIAL }];
         const active = profiles.find(profile => profile.enabled !== false && profile.default === true && profile.modelName)
           || profiles.find(profile => profile.enabled !== false && profile.modelName);

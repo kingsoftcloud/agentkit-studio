@@ -2008,8 +2008,8 @@ function pageIndex(lang) {
     lang,
     ["参考", "Reference"],
     [
-      `由源码生成的契约参考：${data.operations.total} 个 operation、${data.errors.total} 个错误码、${data.environment.total} 个环境变量、${data.commands.targetTotal} 个 make 目标。`,
-      `Source-generated contract reference: ${data.operations.total} operations, ${data.errors.total} error codes, ${data.environment.total} environment names, ${data.commands.targetTotal} make targets.`,
+      "由源码生成的契约参考。",
+      "Source-generated contract reference.",
     ],
     sections,
   );

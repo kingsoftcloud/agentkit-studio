@@ -90,3 +90,12 @@ test('Host cancellation while a Studio save waits for the publication lock canno
     assert.deepEqual(await store.listRevisions(id), [original]);
   } finally { lock.close(); }
 });
+
+test('a description-only Studio edit updates draft metadata and its immutable revision together', async t => {
+  const { left, first, store } = await fixture(t);
+  const id = first.metadata.id;
+  const saved = await left.updateAgent(id, { ...first.spec, description: 'New text' }, 1);
+  assert.equal(saved.metadata.description, 'New text');
+  assert.equal((await store.getRevision(id, 2)).spec.description, 'New text');
+  assert.notEqual((await store.getRevision(id, 1)).metadata.description, 'New text');
+});
