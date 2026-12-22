@@ -1,3 +1,4 @@
+import { MCP_AUTHORIZATION, readManagedAdmission } from './oauth-harness/managed.mjs';
 /** AgentEngine metadata Actions over one installed DSH runtime. */
 import { assertKsxcCatalogModel } from './providers/ksxc-runtime.mjs';
 import { randomUUID } from 'node:crypto';
@@ -33,7 +34,7 @@ function approvalResponseItem(value) {
   return { requestId: item.approval_request_id, approve: item.approve };
 }
 
-export async function createManagedRuntimeActions({ ctx, runtime, admit, model, models, ksxcRuntime, managedResourceContext, directory, approval, executionPolicy, allowedPermissionModes, env = process.env }) {
+export async function createManagedRuntimeActions({ ctx, runtime, admit, model, models, ksxcRuntime, managedResourceContext, directory, approval, executionPolicy, allowedPermissionModes, oauth, env = process.env }) {
   const ksxc = runtime.identity.runtimeName === 'ksxc';
   const registry = await createManagedSessionRegistry(directory);
   const controller = ctx.get('sessionController'), sessions = ctx.get('sessions'), persistence = ctx.get('sessionPersistence');
@@ -228,7 +229,7 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
       // A cold DSH observation includes native interrupted-turn closers that
       // are absent from disk. Read events and their cursor from this same view.
       const handle = { read: async (offset, length) => ({ events: observation.events.slice(offset, offset + length) }) };
-      return await (events ? readManagedSessionEvents : readManagedSessionMessages)({ handle, session: record, latestSeq: observation.cursor + 1, request,
+      return await (events ? readManagedSessionEvents : readManagedSessionMessages)({ handle, session: record, latestSeq: observation.cursor + 1, request: {...request, _managedOAuthPending: oauth?.pendingRequestIds() || []},
         invocationId: registry.invocationId, signal });
     } finally { observation[Symbol.dispose](); }
   }
@@ -319,6 +320,7 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
         ? Object.fromEntries(Object.entries(payload).filter(([key]) => key !== BUSINESS_USER_INPUT && key !== BUSINESS_SESSION_INPUT))
         : payload;
       const inputPayload = publicPayload;
+      const admission = runAgent ? readManagedAdmission(payload?.[MCP_AUTHORIZATION], runtime, inputPayload) : undefined;
       const approvalInput = approvalResponseItem(inputPayload?.input);
       if (approvalInput) {
         if (agentKeyCaller) await authorizeAgentKey(caller, headers, signal);
@@ -363,6 +365,7 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
       if (!businessInvocation) throw runtimeError('RUNTIME_BUSINESS_INVOCATION_INVALID');
       await registry.request(record, input.runId, input.requestId);
       return { ...input, platformSession: record, principalDigest: owner.digest, businessInvocation,
+        ...(admission ? { [MCP_AUTHORIZATION]: admission } : {}),
         ...(agentKeyCaller ? { agentKeyCaller: true, permitSubjectDigest: caller.digest } : {}) };
     },
     async checkRun(input) {
@@ -394,10 +397,11 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
       return { ...identity, nativeCreatedAt: current.nativeCreatedAt, publicSessionId: current.sessionId };
     },
     responsesInput(request) {
-      const allowed = ['AgentId', 'SessionId', 'UserId', 'BusinessSessionId', 'AccountId', 'Messages', 'ResponsesInput', 'PreviousResponseId', 'InvocationId', 'Stream', 'ApiFormat', 'Metadata', 'Model', 'Background'];
+      const allowed = ['AgentId', 'SessionId', 'UserId', 'BusinessSessionId', 'AccountId', 'Messages', 'ResponsesInput', 'PreviousResponseId', 'InvocationId', 'Stream', 'ApiFormat', 'Metadata', 'Model', 'Background', 'McpAuthorizationPermit'];
       if (!request || typeof request !== 'object' || Array.isArray(request) || Object.keys(request).some(key => !allowed.includes(key))
         || (request.AgentId && request.AgentId !== runtime.identity.agentId) || (request.ApiFormat && request.ApiFormat !== 'responses') || request.Background === true) throw runtimeError('RUNTIME_RUN_INPUT_UNSUPPORTED');
       return { input: request.ResponsesInput ?? request.Messages, session_id: request.SessionId, previous_response_id: request.PreviousResponseId,
+        ...(request.McpAuthorizationPermit ? { [MCP_AUTHORIZATION]: request.McpAuthorizationPermit } : {}),
         request_id: request.InvocationId, stream: request.Stream, model: request.Model, metadata: request.Metadata,
         ...(request.UserId === undefined ? {} : { [BUSINESS_USER_INPUT]: request.UserId }),
         ...(request.BusinessSessionId === undefined ? {} : { [BUSINESS_SESSION_INPUT]: request.BusinessSessionId }) };
@@ -455,11 +459,11 @@ export async function createManagedRuntimeActions({ ctx, runtime, admit, model, 
         entries = entries.map(entry => ({ ...entry, inputModalities: ['text', 'image'] }));
         const current = entries.find(item => item.id === model) || null;
         if (action === 'ListAgentModels') return { Models: entries, Current: current?.id ?? null, Source: 'ksxc' };
-        return { ...managedRuntimeBootstrap(runtime, model, { executionPolicy, allowedPermissionModes }),
+        return { ...managedRuntimeBootstrap(runtime, model, { executionPolicy, allowedPermissionModes, oauth: Boolean(oauth) }),
           Model: current, Models: entries, ModelConnection: { Status: connectionStatus, Provider: 'ksxc' } };
       }
       if (agentKeyCaller) await authorizeAgentKey(caller, headers, signal);
-      if (action === 'GetAgentUiBootstrap') return managedRuntimeBootstrap(runtime, model, { executionPolicy, allowedPermissionModes });
+      if (action === 'GetAgentUiBootstrap') return managedRuntimeBootstrap(runtime, model, { executionPolicy, allowedPermissionModes, oauth: Boolean(oauth) });
       if (action === 'ListAgentModels') return { Models: models.map(name => ({ id: name, name, source: 'managed-manifest' })), Current: model, Source: 'managed-manifest' };
       if (action === 'CreateSession') {
         const id = request.SessionId || `sess-${randomUUID()}`;

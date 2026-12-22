@@ -75,8 +75,19 @@ export async function gatewayHistory(messages, { attachments, signal, includeNot
       const calls = Array.isArray(message.content) ? message.content.filter(block => block?.type === 'tool-call')
         .map(block => ({ id: String(block.id || ''), type: 'function', function: { name: String(block.name || ''), arguments: String(block.arguments || '{}') } }))
         .filter(call => call.id && call.function.name) : [];
+      const reasoning = Array.isArray(message.content)
+        ? message.content.filter(block => block?.type === 'reasoning' || block?.kind === 'reasoning')
+          .map(block => String(block.text || block.value || '')).join('')
+        : (typeof message.reasoning_content === 'string' ? message.reasoning_content : '');
       const content = await contentOf(message);
-      if (content || calls.length) history.push({ role: 'assistant', content: content || null, ...(calls.length ? { tool_calls: calls } : {}) });
+      if (content || calls.length || reasoning) {
+        history.push({
+          role: 'assistant',
+          content: content || null,
+          ...(reasoning ? { reasoning_content: reasoning } : {}),
+          ...(calls.length ? { tool_calls: calls } : {}),
+        });
+      }
     } else if (message?.role === 'tool' && message.toolCallId) {
       const content = await contentOf(message);
       if (content?.length) history.push({ role: 'tool', tool_call_id: String(message.toolCallId), content });

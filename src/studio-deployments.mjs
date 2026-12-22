@@ -156,6 +156,18 @@ async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runti
     if (detail.transport === 'stdio' || detail.command) {
       throw portableError('MANAGED_RUNTIME_MCP_LOCAL_UNSUPPORTED', 'ManagedRuntime 只接受可达的 MCP HTTP/SSE Endpoint，不能携带本地 MCP 进程');
     }
+    if (runtime === 'ksxc' && (detail.authMode === 'oauth' || binding?.authMode === 'oauth')) {
+      // Cloud OAuth is resolved by the caller at tool use, never by the publisher.
+      if (detail.transport === 'sse' || detail.apiKey || detail.credentialRef
+        || Object.keys(detail.headers || {}).length || Object.keys(detail.envRefs || {}).length) {
+        throw portableError('MANAGED_RUNTIME_MCP_AUTH_INVALID', 'OAuth MCP 只支持 HTTP，不能同时绑定静态凭证');
+      }
+      const { scopes, client_id } = detail.oauth || binding.oauth || {};
+      mcpServers.push({ id: String(detail.resourceId), endpoint: detail.endpoint, transport: 'http',
+        auth_mode: 'oauth', description: detail.description || binding.description || detail.resourceId,
+        oauth: { scopes, ...(client_id ? { client_id } : {}) } });
+      continue;
+    }
     const connection = await resolveMcpConnection(detail, credentials, env);
     const envRefs = {};
     for (const [header, value] of Object.entries(connection.headers || {})) {

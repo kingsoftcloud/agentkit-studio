@@ -1,3 +1,4 @@
+import { OAUTH_CAPABILITY } from './oauth-harness/managed.mjs';
 /** One conservative public surface for all three manifest executors. */
 export function managedRuntimeBootstrap(runtime, model, policy = {}) {
   const unavailable = () => ({ supported: false, mode: 'unavailable', reason: 'managed_surface_not_implemented' });
@@ -16,6 +17,7 @@ export function managedRuntimeBootstrap(runtime, model, policy = {}) {
       RuntimeName: runtime.identity.runtimeName, RuntimeVersion: runtime.identity.runtimeVersion },
     Modules: ['Chat'], ApiFormats: ['responses'], Stream: true,
     Capabilities: {
+      ...(policy.oauth ? {McpAuthorization: OAUTH_CAPABILITY} : {}),
       HostedChat: hostedChat, HistoryRead: { Protocol: 'ksadk.history/v2', SessionContractVersion: 2, SupportsEpoch: true, SupportsSnapshot: true },
       Attachments: false, WorkspaceFiles: false, Approval: true, Thinking: false,
       ApprovalPolicy: { Modes: ['ask', 'risk'], DefaultMode: 'risk', RuntimeOverride: true },

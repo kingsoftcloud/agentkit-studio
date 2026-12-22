@@ -206,3 +206,29 @@ test('Native Harness receives the selected Agent revision’s child roles', asyn
   const codex = await context({ agentId: 'demo', agentRevision: 5, runtime: 'codex' });
   assert.equal(codex.nativeChildRoles, undefined);
 });
+
+test('KSXC only exempts a declared OAuth directory lookup from business tool approval', async () => {
+  const bindings = { mcpServers: [{ resourceId:'cloud' }, { resourceId:'static' }] };
+  const calls = [], approvals = [];
+  const context = createCodexResourceContext({
+    agentStore: { get: async () => ({ spec:{ bindings } }) }, builds:{},
+    resources: {
+      oauth: { bindings: new Map([['cloud', {}]]) },
+      listMcpTools: async ref => [{ name: ref.resourceId, inputSchema: {type:'object'} }],
+      callMcpTool: async ref => calls.push(ref.resourceId),
+    },
+  });
+  const prepared = await context({ agentId:'agent', runtime:'ksxc',
+    authorizeTool: async request => { approvals.push(request); return 'rejected'; } });
+  const call = (index,operation,tool) => prepared.toolHandler({name:prepared.dynamicTools[index].name,
+    arguments:{operation,tool,arguments:{password:'must-not-be-displayed'}}});
+  await call(0,'list');
+  await assert.rejects(call(0,'call','get_vpc'),{code:'KSXC_TOOL_NOT_APPROVED'});
+  await assert.rejects(call(0,'call','unsafe\nname'),{code:'KSXC_TOOL_NOT_APPROVED'});
+  await assert.rejects(call(1,'list'),{code:'KSXC_TOOL_NOT_APPROVED'});
+  assert.deepEqual(calls,['cloud']);
+  assert.equal(approvals.length,3);
+  assert.equal(approvals[0].reason, '调用 MCP cloud 的工具 get_vpc');
+  assert.doesNotMatch(approvals[1].reason, /unsafe|password/);
+  assert.equal(approvals[2].reason, '执行已绑定的 KSXC 业务工具');
+});

@@ -57,7 +57,7 @@ export function ksxcEnvironment(home, token, env = process.env) {
   };
 }
 
-export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, companyConfigPath, stateRoot, env = process.env, ...options }) {
+export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, companyConfigPath, stateRoot, env = process.env, writableRoots = [], ...options }) {
   const verifiedModel = new AsyncLocalStorage();
   const toolPath = [...new Set([
     ...String(env.PATH || env.Path || '').split(delimiter).filter(isAbsolute),
@@ -91,6 +91,9 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
     try {
       let effectiveCompany = companyConfig;
       const turnConfigArgs = [...configArgs];
+      if (input.sandbox === 'workspace-write' && writableRoots.length) {
+        turnConfigArgs.push('-c', `sandbox_workspace_write.writable_roots=${JSON.stringify(writableRoots)}`);
+      }
       if (connection.companyCode) {
         const { baseUrl, installerUrl } = companyConfig ?? await readKsxcCompanyConfig({ companyConfigPath });
         effectiveCompany = { baseUrl, installerUrl, code: connection.companyCode };

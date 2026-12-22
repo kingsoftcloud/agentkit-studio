@@ -44,9 +44,9 @@ Six entities share one identifier vocabulary. A missing layer means an invalid i
 
 | Code | Trigger | Source |
 | --- | --- | --- |
-| `RUNTIME_UNSUPPORTED` | `runtime.type` is neither public nor experimental | `src/runtime-contract.mjs:74` |
-| `RUN_IDENTITY_INVALID` | `agentId` / `sessionId` / `runId` / `buildId` missing, or `revision` is not a positive integer | `src/runtime-contract.mjs:81` |
-| `RUN_IDENTITY_MISMATCH` | Run identity disagrees with the bound route | `src/runtime-contract.mjs:95` |
+| `RUNTIME_UNSUPPORTED` | `runtime.type` is neither public nor experimental | `src/runtime-contract.mjs:78` |
+| `RUN_IDENTITY_INVALID` | `agentId` / `sessionId` / `runId` / `buildId` missing, or `revision` is not a positive integer | `src/runtime-contract.mjs:85` |
+| `RUN_IDENTITY_MISMATCH` | Run identity disagrees with the bound route | `src/runtime-contract.mjs:99` |
 
 `studioRunIdentity()` normalizes before validating, so a blank string equals a missing field; `revision` is coerced to a number.
 

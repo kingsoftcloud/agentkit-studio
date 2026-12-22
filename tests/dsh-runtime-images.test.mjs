@@ -62,6 +62,81 @@ test('DSH continuation preserves prior images, assistant calls and image tool re
   ]);
 });
 
+test('gatewayHistory preserves assistant reasoning_content for thinking-mode multi-step tool calls', async () => {
+  const history = await gatewayHistory([
+    { role: 'user', content: [{ type: 'text', text: 'check workspace' }] },
+    {
+      role: 'assistant',
+      content: [
+        { type: 'reasoning', text: 'Let me inspect the workspace first.' },
+        { type: 'tool-call', id: 'call-1', name: 'bash', arguments: '{"command":"pwd"}' },
+      ],
+    },
+    { role: 'tool', toolCallId: 'call-1', content: [{ type: 'text', text: '/home/node/workspace' }] },
+  ]);
+  assert.deepEqual(history, [
+    { role: 'user', content: 'check workspace' },
+    {
+      role: 'assistant',
+      content: null,
+      reasoning_content: 'Let me inspect the workspace first.',
+      tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'bash', arguments: '{"command":"pwd"}' } }],
+    },
+    { role: 'tool', tool_call_id: 'call-1', content: '/home/node/workspace' },
+  ]);
+});
+
+test('dsh-native local handler forwards reasoning_content and backfills empty reasoning_content on thinking-mode 400', async t => {
+  const id = 'dsh-thinking-tool-continuation';
+  t.after(() => unbindDshAgentRoutes(id));
+  bindDshAgentRoute(id, { agentId: id, runtime: 'dsh-native', local: true, agentRevision: 1, nativeTools: true });
+  const requests = [];
+  const handler = createLocalConversationHandler({
+    agentStore: async () => ({ getRevision: async () => ({ spec: { instructions: { system: 'helper' }, bindings: {} } }) }),
+    modelService: { profile: async () => ({ modelName: 'deepseek-v4.1-flash-1017', baseUrl: 'https://model.test/v1', apiKey: 'test' }) },
+    fetchImpl: async (_url, init) => {
+      const body = JSON.parse(init.body);
+      requests.push(body);
+      const asst = body.messages.find(m => m.role === 'assistant');
+      if (asst && typeof asst.reasoning_content !== 'string') {
+        return new Response(JSON.stringify({ error: { message: 'The `reasoning_content` in the thinking mode must be passed back to the API.' } }), {
+          status: 400, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('data: {"choices":[{"delta":{"content":"42"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', {
+        status: 200, headers: { 'Content-Type': 'text/event-stream' },
+      });
+    },
+  });
+  const adapter = createDshRuntimeAdapter({ localHandler: async () => handler });
+
+  // Case 1: assistant step had reasoning block -> forwarded directly on attempt 1
+  for await (const _ of adapter.stream({
+    sessionId: id, model: `local:${id}`,
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: '17+25' }] },
+      { role: 'assistant', content: [{ type: 'reasoning', text: 'call add' }, { type: 'tool-call', id: 'c1', name: 'add', arguments: '{"a":17,"b":25}' }] },
+      { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: '42' }] },
+    ],
+  })) {}
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].messages.find(m => m.role === 'assistant').reasoning_content, 'call add');
+
+  // Case 2: assistant step had empty/missing reasoning block -> 400 triggers single retry with reasoning_content: ""
+  requests.length = 0;
+  for await (const _ of adapter.stream({
+    sessionId: id, model: `local:${id}`,
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: '17+25' }] },
+      { role: 'assistant', content: [{ type: 'tool-call', id: 'c2', name: 'add', arguments: '{"a":17,"b":25}' }] },
+      { role: 'tool', toolCallId: 'c2', content: [{ type: 'text', text: '42' }] },
+    ],
+  })) {}
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].messages.find(m => m.role === 'assistant').reasoning_content, undefined);
+  assert.equal(requests[1].messages.find(m => m.role === 'assistant').reasoning_content, '');
+});
+
 test('missing or canceled DSH image reads fail before a model call; offloaded images stay offloaded', async () => {
   await assert.rejects(() => gatewayHistory([{ role: 'user', content: [image] }]), { code: 'STUDIO_IMAGE_ATTACHMENT_UNAVAILABLE' });
   const controller = new AbortController(); controller.abort();

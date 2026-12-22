@@ -821,6 +821,7 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
           builtinContracts.push(...refs.map(ref => byRef.get(ref)));
         }
       }
+      const { disambiguateMcpToolName } = await import('../mcp-tool-names.mjs');
       const mcpContracts = [];
       const seenNames = new Set(builtinContracts.map(contract => String(contract?.name || '')));
       const adapters = mcpBindings.length ? await resourceAdaptersPromise : null;
@@ -839,21 +840,31 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
           if (!strictResources && !portableRuntime && !managedRuntime && error?.code === 'MCP_NOT_FOUND') continue;
           throw error;
         }
+        const authMode = typeof binding === 'object' && binding?.authMode === 'oauth' ? 'oauth' : 'api_key';
+        const displayLabel = typeof binding === 'object'
+          ? String(binding?.description || binding?.name || resourceId).trim()
+          : resourceId;
         for (const tool of listed || []) {
-          const name = String(tool?.name || '').trim();
-          if (!name) continue;
-          if (seenNames.has(name)) {
-            const error = new Error(`多个绑定资源暴露了同名工具：${name}`);
-            error.code = 'MCP_TOOL_NAME_COLLISION';
-            error.details = { name, resourceId };
-            throw error;
-          }
+          const rawName = String(tool?.name || '').trim();
+          if (!rawName) continue;
+          const name = disambiguateMcpToolName(rawName, resourceId, seenNames);
           seenNames.add(name);
+          const baseDescription = String(tool.description || '');
+          const hasMcpTag = baseDescription.includes('[MCP:');
+          const tag = resourceId
+            ? `[MCP: ${displayLabel && displayLabel !== resourceId ? `${displayLabel} / ${resourceId}` : resourceId}]`
+            : '';
+          const description = tag && !hasMcpTag
+            ? (baseDescription ? `${baseDescription} ${tag}` : `MCP Tool ${rawName} ${tag}`)
+            : baseDescription;
           mcpContracts.push({
             resourceId,
             mcpResourceId: resourceId,
+            mcpAuthMode: authMode,
+            mcpDisplayName: displayLabel || resourceId,
             name,
-            description: String(tool.description || ''),
+            mcpToolName: rawName,
+            description,
             parameters: tool.inputSchema || tool.parameters || { type: 'object', properties: {} },
             executor: 'mcp',
             timeoutSeconds: 120,

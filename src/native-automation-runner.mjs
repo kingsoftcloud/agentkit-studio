@@ -1,3 +1,5 @@
+import { isOAuthPauseRuntimeType } from './runtime-types.mjs';
+import { currentOAuth, MCP_AUTHORIZATION_SUSPENDED } from './oauth-harness/managed.mjs';
 /** Run automated work through the same public DSH Session/Agent API as native chats. */
 import { UNATTENDED_EXECUTION_POLICY, readExecutionMode } from './execution-policy.mjs';
 import { readNativeRequestEvents } from './native-request-history.mjs';
@@ -36,10 +38,13 @@ export function createNativeAutomationRunner({ getService, admit, observe, selec
     const startedAt = Date.now();
     const controller = service('sessionController');
     const expiry = AbortSignal.timeout(timeoutSeconds ? Math.max(1000, Number(timeoutSeconds) * 1000) : timeoutMs);
-    const signal = callerSignal ? AbortSignal.any([callerSignal, expiry]) : expiry;
+    const executionSignal = callerSignal ? AbortSignal.any([callerSignal, expiry]) : expiry;
+    const oauth = currentOAuth();
+    const pause = isOAuthPauseRuntimeType(oauth?.service.runtime.identity.runtimeName) ? new AbortController() : null;
+    const signal = pause ? AbortSignal.any([executionSignal, pause.signal]) : executionSignal;
     signal.throwIfAborted();
     const existing = reuseSession && await controller.projections({ sessionId }, signal);
-    if (existing && loadReplay) {
+    if (existing && loadReplay && !currentOAuth()?.continuation) {
       const replay = await loadReplay({ controller, sessionId, occurrenceId, input, images, model, requestFingerprint, signal });
       signal.throwIfAborted();
       if (replay) {
@@ -76,6 +81,13 @@ export function createNativeAutomationRunner({ getService, admit, observe, selec
     service('approval').setPolicy(agent, approvalPolicy ?? UNATTENDED_EXECUTION_POLICY.approvalPolicy, { actor: 'automation' });
     signal.throwIfAborted();
     const unobserve = onFrame ? observe?.(agent, onFrame) : undefined;
+    if (pause) {
+      oauth.nativeSignal = signal;
+      oauth.suspendForAuthorization = () => {
+        pause.abort(MCP_AUTHORIZATION_SUSPENDED);
+        throw MCP_AUTHORIZATION_SUSPENDED;
+      };
+    }
     try {
       let onAbort, submitted = false;
       const canceled = new Promise((_, reject) => {
@@ -90,9 +102,15 @@ export function createNativeAutomationRunner({ getService, admit, observe, selec
         // Dispatch can wait for Host preparation after work has started. Own
         // cancellation before awaiting its acknowledgement, not only when idle.
         signal.throwIfAborted(); submitted = true;
-        await Promise.race([controller.prompt({ sessionId, requestId: occurrenceId,
+        const continuation=currentOAuth()?.continuation;
+        const dispatch = continuation ? async () => {
+          const {createUserMessage}=await import('@deepseek-ai/dsh-llm');
+          agent.followup(createUserMessage({source:{kind:'mcp-oauth',rpcId:occurrenceId},content:[{
+            type:'text',text:'The pending MCP tool '+continuation.callId+' completed: '+JSON.stringify(continuation.result)+'. Continue the original request using this result; do not repeat completed tools.'}]}));
+        } : () => controller.prompt({ sessionId, requestId: occurrenceId,
           ...(requestFingerprint === undefined ? {} : { requestFingerprint }), mode: 'queue',
-          content: [...(input || !images?.length ? [{ type: 'text', text: String(input || '') }] : []), ...(images ?? [])], clientTimeZone: 'Asia/Shanghai' }, signal), canceled]);
+          content: [...(input || !images?.length ? [{ type: 'text', text: String(input || '') }] : []), ...(images ?? [])], clientTimeZone: 'Asia/Shanghai' }, signal);
+        await Promise.race([dispatch(), canceled]);
         signal.throwIfAborted();
         await Promise.race([agent.whenIdle(), canceled]);
         signal.throwIfAborted();
@@ -118,7 +136,17 @@ export function createNativeAutomationRunner({ getService, admit, observe, selec
         events = (page?.records || []).filter(item => item.type === 'event').map(item => item.event);
       }
       return nativeRunResult(events, sessionId, startedAt, traceIdForTurn);
-    } finally { unobserve?.(); }
+    } catch (error) {
+      if (error === MCP_AUTHORIZATION_SUSPENDED) {
+        // Never continue while the old native turn can still issue tools.
+        await agent.whenIdle();
+        await persistCompletedSession(persistence, agent.session, executionSignal);
+      }
+      throw error;
+    } finally {
+      if (pause) { delete oauth.suspendForAuthorization; delete oauth.nativeSignal; }
+      unobserve?.();
+    }
   });
   const runner = request => {
     const previous = lanes.get(request.sessionId) || Promise.resolve();

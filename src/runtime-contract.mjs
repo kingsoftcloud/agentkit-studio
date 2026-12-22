@@ -21,6 +21,8 @@ export {
   STUDIO_TEAM_RUNTIME_TYPES,
   STUDIO_PROCESS_RUNTIME_TYPES,
   STUDIO_NATIVE_TURN_RUNTIME_TYPES,
+  STUDIO_OAUTH_PAUSE_RUNTIME_TYPES,
+  STUDIO_OAUTH_REPLAY_RUNTIME_TYPES,
   STUDIO_INVOCATION_CONTEXT_RUNTIME_TYPES,
   STUDIO_RUNTIME_SETS,
   isStudioRuntimeType,
@@ -29,6 +31,8 @@ export {
   isTeamRuntimeType,
   isProcessRuntimeType,
   isNativeTurnRuntimeType,
+  isOAuthPauseRuntimeType,
+  isOAuthReplayRuntimeType,
   isInvocationContextRuntimeType,
 } from './runtime-types.mjs';
 

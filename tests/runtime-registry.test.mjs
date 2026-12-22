@@ -50,6 +50,8 @@ const {
   STUDIO_TEAM_RUNTIME_TYPES,
   STUDIO_PROCESS_RUNTIME_TYPES,
   STUDIO_NATIVE_TURN_RUNTIME_TYPES,
+  STUDIO_OAUTH_PAUSE_RUNTIME_TYPES,
+  STUDIO_OAUTH_REPLAY_RUNTIME_TYPES,
   STUDIO_INVOCATION_CONTEXT_RUNTIME_TYPES,
   STUDIO_RUNTIME_SETS,
   STUDIO_RUNTIME_CAPABILITY_MATRIX,
@@ -72,6 +74,8 @@ const EXPECTED_SETS = {
   team: STUDIO_TEAM_RUNTIME_TYPES,
   process: STUDIO_PROCESS_RUNTIME_TYPES,
   nativeTurn: STUDIO_NATIVE_TURN_RUNTIME_TYPES,
+  oauthPause: STUDIO_OAUTH_PAUSE_RUNTIME_TYPES,
+  oauthReplay: STUDIO_OAUTH_REPLAY_RUNTIME_TYPES,
   invocationContext: STUDIO_INVOCATION_CONTEXT_RUNTIME_TYPES,
 };
 
@@ -83,6 +87,8 @@ const PREDICATES = {
   team: contract.isTeamRuntimeType,
   process: contract.isProcessRuntimeType,
   nativeTurn: contract.isNativeTurnRuntimeType,
+  oauthPause: contract.isOAuthPauseRuntimeType,
+  oauthReplay: contract.isOAuthReplayRuntimeType,
   invocationContext: contract.isInvocationContextRuntimeType,
 };
 

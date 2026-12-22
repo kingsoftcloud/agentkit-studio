@@ -9,10 +9,41 @@ import { NATIVE_ENGINE_EVENT } from './providers/native-engine-runtime.mjs';
 const text = parts => (parts || []).filter(part => part.type === 'text').map(part => part.text || '').join('');
 const content = value => Array.isArray(value) ? value : [];
 const integer = (value, min = 0) => Number.isSafeInteger(value) && value >= min;
-const publicEventTypes = new Set(['turn/start', 'turn/end', 'user/message', 'assistant/message', 'tool/call', 'tool/result', CODEX_TOOL_EVENT, NATIVE_ENGINE_EVENT]);
+const publicEventTypes = new Set(['turn/start', 'turn/end', 'user/message', 'assistant/message', 'tool/call', 'tool/result', 'mcp.authorization.requested', 'mcp.authorization.updated', 'ksxc.oauth.interaction', CODEX_TOOL_EVENT, NATIVE_ENGINE_EVENT]);
 const groupRequest = group => group.requestId ?? group.events.find(event => event.type === 'user/message' && event.data?.source?.rpcId)?.data.source.rpcId;
 
+// A KSXC OAuth pause closes the native turn before tools/list returns. Only
+// reconcile that exact interrupt, preserving real failures and original cursors.
+function projectDiscovery(events) {
+  const pending = new Map();
+  return events.flatMap(event => {
+    const data = event.data;
+    if (event.type === 'turn/start') pending.clear();
+    if (event.type === 'ksxc.oauth.discovery') {
+      if (data.status === 'awaiting_authorization') {
+        if (pending.get(data.callId)?.waitId !== data.waitId) pending.set(data.callId, { waitId:data.waitId });
+        return [];
+      }
+      const entry = pending.get(data.callId);
+      if (!entry || entry.waitId !== data.waitId) return [];
+      pending.delete(data.callId);
+      if (!entry.closed) return [];
+      const result = data.status === 'resumed'
+        ? {callId:entry.closed.callId, name:entry.closed.name, phase:'completed', content:[{type:'text',text:'已获取 MCP 工具目录'}]}
+        : entry.closed;
+      return [{...event, type:CODEX_TOOL_EVENT, data:result}];
+    }
+    if (event.type === CODEX_TOOL_EVENT && data?.phase === 'failed' && typeof data.callId === 'string'
+        && data.error?.code === 'KSXC_TOOL_OUTCOME_UNKNOWN') {
+      const entry = pending.get(data.callId.slice(data.callId.indexOf(':') + 1));
+      if (entry) { entry.closed = data; return []; }
+    }
+    return [event];
+  });
+}
+
 function groupEvents(events, kind, after = -1) {
+  if (events.some(event => event.type === 'ksxc.oauth.discovery')) events = projectDiscovery(events);
   const groups = []; let group;
   for (const event of events) {
     if (event.type === 'turn/start') { group = { start: event.seq + 1, events: [], messages: 0, closed: false }; groups.push(group); }
@@ -20,6 +51,15 @@ function groupEvents(events, kind, after = -1) {
     group.events.push(event);
     if (event.type === 'turn/end') group.closed = true;
     if (kind === 'events' ? publicEventTypes.has(event.type) && event.seq + 1 > after : event.type === 'assistant/message' || (event.type === 'user/message' && event.data?.source?.rpcId)) group.messages++;
+  }
+  // A recovery is an internal continuation of the same public invocation.
+  // Keep native events immutable while retaining the original message anchor.
+  for (const current of groups) {
+    current.oauth = current.events.some(event => event.type.startsWith('mcp.authorization.')
+      || (event.type === 'user/message' && event.data?.source?.kind === 'mcp-oauth'));
+    if (!current.events.some(event => event.type === 'user/message' && event.data?.source?.kind === 'mcp-oauth')) continue;
+    const original = groups.find(candidate => candidate !== current && groupRequest(candidate) === groupRequest(current));
+    if (original) { current.start = original.start; original.oauth = true; original.continued = true; }
   }
   return groups;
 }
@@ -45,14 +85,22 @@ async function projectGroup(group, session, invocationId, options) {
     const base = { EventId: `${session.sessionId}:${event.seq + 1}`, SessionId: session.sessionId, SeqId: event.seq + 1,
       InvocationId: invocation, Timestamp: new Date(event.time).toISOString(), Author: event.type === 'user/message' ? 'user' : 'assistant',
       Content: { text: value, parts: value ? [{ text: value }] : [] }, Metadata: {} };
+    if (event.type.startsWith('mcp.authorization.')) return {...base,EventType:event.type,Content:{session_event:data}};
+    if (event.type === 'ksxc.oauth.interaction') {
+      if (data.session_id !== session.sessionId || data.run_id !== invocation || data.family !== 'interaction'
+        || !['interaction.requested', 'interaction.resolved', 'interaction.cancelled'].includes(data.event_type)) return [];
+      return { ...base, EventType: data.event_type, Content: { session_event: { ...data, seq: base.SeqId } } };
+    }
     if (event.type === NATIVE_ENGINE_EVENT) {
       const view = hostedHarnessView(event);
       return view ? { ...base, EventType: 'harness_view', Content: { harness_view: view } } : [];
     }
+    if (event.type === 'user/message' && (event.data?.source?.kind === 'mcp-oauth'
+      || (group.oauth && !event.data?.source?.rpcId))) return [];
     if (event.type === 'user/message' || event.type === 'assistant/message') return { ...base, EventType: event.type.replace('/', '_') };
     if (event.type === 'turn/start' || event.type === 'turn/end') {
       const reason = data.reason?.kind;
-      return { ...base, EventType: 'run_status', Metadata: { run_id: invocation, status: event.type === 'turn/start' ? 'in_progress'
+      return { ...base, EventType: 'run_status', Metadata: { run_id: invocation, status: event.type === 'turn/start' || group.continued || options._managedOAuthPending?.includes(invocation) ? 'in_progress'
         : reason === 'completed' ? 'completed' : reason === 'aborted' ? 'cancelled' : 'failed', ...(data.reason?.error?.code ? { error_code: data.reason.error.code } : {}) } };
     }
     const codex = event.type === CODEX_TOOL_EVENT;
@@ -79,7 +127,7 @@ async function projectGroup(group, session, invocationId, options) {
     }
   }
   return group.events.flatMap(event => {
-    const role = event.type === 'user/message' && event.data?.source?.rpcId ? 'user' : event.type === 'assistant/message' ? 'assistant' : null;
+    const role = event.type === 'user/message' && event.data?.source?.rpcId && event.data.source.kind !== 'mcp-oauth' ? 'user' : event.type === 'assistant/message' ? 'assistant' : null;
     if (!role) return [];
     const message = role === 'user' ? event.data : event.data?.message;
     const parts = content(message?.content);

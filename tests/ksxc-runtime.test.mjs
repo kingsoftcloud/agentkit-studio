@@ -9,10 +9,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createStudioWebTools } from '../src/providers/studio-public-web.mjs';
 import { createKsxcRuntime } from '../src/providers/ksxc-runtime.mjs';
 import { createKsxcAccounts } from '../src/host/services/ksxc-accounts.mjs';
-import { ksxcAgentPreference } from '../src/host/services/ksxc.mjs';
+import { ksxcAgentPreference, ksxcWritableMounts } from '../src/host/services/ksxc.mjs';
 import { createManagedKsxcConnectionClient } from '../src/host/services/ksxc-connection-client.mjs';
 
-async function fixture(t, { returnedModel, returnedProvider = 'ksxc', onTurn, beforeExit, onSpawn, modelListError, verifyCredentialFailure, connectionCompany } = {}) {
+async function fixture(t, { writableRoots, returnedModel, returnedProvider = 'ksxc', onTurn, beforeExit, onSpawn, modelListError, verifyCredentialFailure, connectionCompany } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'studio-ksxc-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const companyConfigPath = join(root, 'company.json');
@@ -22,6 +22,7 @@ async function fixture(t, { returnedModel, returnedProvider = 'ksxc', onTurn, be
   }));
   const events = [], children = [];
   const runtime = createKsxcRuntime({
+    writableRoots,
     commandFor: async () => ({ executable: '/fixture/ksxc', prefixArgs: [], version: '1.8.0',
       validate: async () => ({ integrityVerified: true, sha256: 'a'.repeat(64) }) }),
     connectionFor: async ({ userId }) => ({ accountId: userId, token: userId, verifyCredentialFailure,
@@ -109,6 +110,26 @@ test('ambiguous CLI errors only become a credential rejection when the relay ver
   }
   const { runtime } = await fixture(t, { verifyCredentialFailure: () => assert.fail('Forbidden model is a local catalog result') });
   await assert.rejects(Array.fromAsync(runtime.stream({ model: 'different', userId: 'a', input: 'hello' })), { code: 'KSXC_MODEL_FORBIDDEN' });
+});
+
+test('only writable s3fs mounts extend the managed KSXC workspace-write sandbox', async t => {
+  const writableRoots = ksxcWritableMounts(() => [
+    '1 2 0:1 / /mnt/custom\\040dir rw,nosuid shared:1 - fuse.s3fs s3fs rw,allow_other',
+    '2 3 0:2 / /mnt/ro ro - fuse.s3fs s3fs rw',
+    '3 4 0:3 / /mnt/backing rw - fuse.s3fs s3fs ro',
+    '4 5 0:4 / /app/code rw - ext4 /dev/sda rw',
+  ].join('\n'));
+  assert.deepEqual(writableRoots, ['/mnt/custom dir']);
+  assert.deepEqual(ksxcWritableMounts(() => { throw new Error('unavailable'); }), []);
+  for (const sandbox of ['read-only', 'workspace-write', undefined]) {
+    const { runtime } = await fixture(t, { writableRoots, onSpawn(args) {
+      assert.deepEqual(args.filter(arg => arg.startsWith('sandbox_workspace_write.')), sandbox === 'workspace-write'
+        ? ['sandbox_workspace_write.writable_roots=["/mnt/custom dir"]'] : []);
+    }, onTurn(emit) {
+      emit({ method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn', status: 'completed' } } });
+    } });
+    await Array.fromAsync(runtime.stream({ userId: 'a', model: 'a', input: 'hello', sandbox }));
+  }
 });
 
 test('KSXC attests its verified binary and effective model before sending the user turn', async t => {
