@@ -95,7 +95,6 @@ function harness(initialAgent, agentWorkbench, extraProps, extraRemote, extraUi)
   const walk = node => {
     if (node == null || typeof node !== 'object') return [];
     if (['AgentPodLogs', 'PublishConfirm', 'CloudTraceList', 'SessionPicker', 'ReleaseHistory'].includes(node.type?.name)) return [node];
-    if (['AgentPodLogs', 'PublishConfirm', 'ReleaseHistory'].includes(node.type?.name)) return [node];
     const content = typeof node.type === 'function' ? [node.type(node.props)] : node.children;
     return [node, ...content.flatMap(walk)];
   };

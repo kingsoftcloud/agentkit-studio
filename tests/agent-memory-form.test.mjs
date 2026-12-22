@@ -211,8 +211,10 @@ test('clampInt/clampFloat coerce invalid input back into the policy range', () =
   assert.equal(clampFloat(1.2, 0, 1, 0.45), 1);
 });
 
-// ====================================================================// Form rendering: a minimal React double with lazy useState + dep-tracked useEffect
-// ====================================================================function formHarness(props = {}, options = {}) {
+// ===========================================================================
+// Form rendering: a minimal React double with lazy useState + dep-tracked useEffect
+// ===========================================================================
+function formHarness(props = {}, options = {}) {
   const states = []; let cursor = 0;
   const useState = initial => {
     const index = cursor++;
