@@ -224,6 +224,7 @@ test('one-click publication confirms history and can republish to the same insta
   assert.deepEqual(created.events.map(event => event.stage), ['build', 'deploy']);
   assert.match(writes()[0][1].ManagedRuntimeConfig.Manifest, /First publication/);
   assert.deepEqual(writes().map(([action]) => action), ['create']);
+  assert.equal(writes()[0][1].Name, 'Publication test');
   await assert.rejects(confirmation(null), { code: 'PUBLICATION_TARGET_REQUIRED' });
 
   draft.metadata.revision = 4;
@@ -305,6 +306,44 @@ test('one-click publication confirms history and can republish to the same insta
 
   f.values.cloudAccessKey = 'other-account';
   assert.deepEqual(await read(), []);
+});
+
+test('a deleted cloud target is retired before a publication can be recreated', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const { agentId } = f.input;
+  const draft = { metadata: { id: agentId, local: true, name: 'Deleted target test', revision: 3 },
+    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'Deleted target' }, bindings: { modelProfileId: 'model', mcpServers: ['search'] } } };
+  const localStore = { get: async id => id === agentId ? draft : null,
+    getRevision: async (id, revision) => id === agentId && revision === draft.metadata.revision ? draft : null };
+  const created = await f.service.create(f.request);
+  await f.settled();
+  const service = createStudioDeployments({ ...f.options, localStore });
+  await service.refresh(created.id);
+  const checked = await service.preparePublication({ agentId, revision: draft.metadata.revision, deploymentId: created.id });
+  f.control.failNextDetail = Object.assign(new Error('GetAgent 请求失败（404）'), { code: 'SERVER_ACTION_FAILED', status: 404, action: 'GetAgent' });
+  await assert.rejects(() => service.preparePublication({ agentId, revision: draft.metadata.revision, deploymentId: created.id }), { code: 'DEPLOYMENT_CLOUD_DELETED' });
+  assert.equal((await service.get(created.id)).state, 'DELETED');
+  const recreated = await service.preparePublication({ agentId, revision: draft.metadata.revision });
+  assert.equal(recreated.deploymentId, null);
+  assert.notEqual(recreated.previewId, checked.previewId);
+});
+
+test('DSH Native KSMem publication records the manifest and request component binding', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', bindings: {
+    mcpServers: [],
+    plugins: [{ enabled: true, config: { binding: { resource: {
+      kind: 'memory-instance', id: 'ksmem-1221', region: 'cn-beijing-6', memory_type: 'ksmem',
+    } } } }],
+  } });
+  await f.service.create(f.request);
+  await f.settled();
+  const payload = f.calls.find(([action]) => action === 'create')[1];
+  const manifest = parseManagedRuntimeManifest(payload.ManagedRuntimeConfig.Manifest, {
+    runtimeName: payload.ManagedRuntimeConfig.RuntimeName,
+    runtimeVersion: payload.ManagedRuntimeConfig.RuntimeVersion,
+  });
+  assert.deepEqual(manifest.resources.memory, { id: 'ksmem-1221', region: 'cn-beijing-6' });
+  assert.deepEqual(payload.ComponentConfig, { Memory: { Id: 'ksmem-1221' } });
 });
 
 test('one-click publication reconciles a lost create response without a second cloud write', async t => {

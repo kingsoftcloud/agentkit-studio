@@ -239,7 +239,8 @@ export function createAgentForm({
           : hostRemote.ksxcModels(request.signal)
         : kind === 'model' && form.runtime === 'codex' ? hostRemote.codexModels()
         : kind === 'model' && form.runtime === 'harness' ? harnessModels(hostRemote, request.signal)
-        : hostRemote.resources(kind === 'tool' ? { kind, runtimeType: form.runtime } : kind)))
+        : hostRemote.resources(kind === 'tool' ? { kind, runtimeType: form.runtime }
+          : kind === 'skill' ? { kind, source: 'local' } : kind)))
         .then(results => {
           if (!alive) return;
           const next = {};
