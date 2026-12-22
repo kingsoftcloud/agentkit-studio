@@ -12,7 +12,7 @@ const setName = row => operationalLabel(row.evalset, row.evalsetName || row.eval
 const targetName = row => operationalLabel(row.target, row.targetId || row.target?.id);
 const caseCount = row => row.caseCount ?? row.cases?.length;
 const totalCases = row => row.summary?.totalCases ?? row.summary?.total ?? row.progress?.total;
-const missing = '—';
+const missing = '— —';
 
 function progress(row) {
   const sum = row.summary || {};

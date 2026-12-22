@@ -472,7 +472,7 @@ export function createCloudSessionPage({ ui, hostRemote, actions, pendingRuns = 
             browse ? null : h('span', null, agentLabel)),
           onSwitch ? h('button', { type: 'button', className: 'remote-icon-button', 'aria-label': '切换连接',
             onClick: onSwitch }, icon('switch')) : null,
-          browse ? Button({ variant: 'ghost', className: 'remote-list-refresh', 'aria-label': '刷新列表',
+          browse ? Button({ variant: 'ghost', className: 'remote-list-refresh studio-refresh-control', 'aria-label': '刷新列表',
             disabled: listState.loading, onClick: refreshList }, icon('refresh', 19)) : null),
         browse ? h('div', { className: 'remote-session-directory', ref: directory },
           h('div', { className: 'remote-directory-overview' },

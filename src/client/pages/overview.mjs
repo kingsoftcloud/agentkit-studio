@@ -10,14 +10,14 @@ function agentIdentity(agent) {
 }
 
 function formatDate(value) {
-  if (!value) return '—';
+  if (!value) return '— —';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  return Number.isNaN(date.getTime()) ? '— —' : date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
 function formatDuration(value) {
   const duration = Number(value);
-  if (!Number.isFinite(duration)) return '—';
+  if (!Number.isFinite(duration)) return '— —';
   return duration < 1000 ? `${Math.round(duration)} ms` : `${(duration / 1000).toFixed(1)} s`;
 }
 
@@ -153,10 +153,10 @@ export function createOverviewPage({ ui, hostRemote, actions, window = globalThi
           'data-primary': key === 'chat' || undefined, onClick }, icon(key), label))));
 
     const metrics = [
-      [partial ? '已加载智能体' : '智能体', connection.agents ?? '—'],
-      ['可用运行时', runtimes ?? '—'],
-      ['近 24 小时运行', runTotal ?? '—'],
-      ['运行完成率', successRate != null ? `${Math.round(Number(successRate) * 100)}%` : runTotal === 0 ? '暂无' : '—'],
+      [partial ? '已加载智能体' : '智能体', connection.agents ?? '— —'],
+      ['可用运行时', runtimes ?? '— —'],
+      ['近 24 小时运行', runTotal ?? '— —'],
+      ['运行完成率', successRate != null ? `${Math.round(Number(successRate) * 100)}%` : runTotal === 0 ? '暂无' : '— —'],
     ];
     const stats = h('section', { className: 'studio-overview-metrics', 'aria-label': '工作区统计' },
       metrics.map(([label, value], index) => h(index ? 'article' : 'button', index ? { key: label }

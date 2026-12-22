@@ -24,7 +24,7 @@ test('local Trace summary separates measured metrics from precise dates and comp
   assert.match(bounded, /仅保留部分明细/);
   assert.doesNotMatch(html, /明细上限/);
   assert.match(partial, /0 ms/);
-  assert.match(partial, /输入<\/span><b>—<\/b>/);
+  assert.match(partial, /输入<\/span><b>— —<\/b>/);
   assert.match(partial, /输出<\/span><b>0<\/b>/);
   assert.doesNotMatch(partial, /ak-summary-token-bar|结束时间|关联标识/);
 });
@@ -54,7 +54,7 @@ test('Span details show its exact identity, timestamps, duration and typed attri
   const html = render(SpanDetails, { node, trace: { attributes: { environment: 'outside-selected-span' } } });
   for (const value of [node.id, node.name, node.kind, node.service, '0 ms', 'UNSET', '9007199254740993']) assert.ok(html.includes(value));
   assert.match(html, />false</);
-  assert.match(html, /<dt>结束时间<\/dt><dd>—<\/dd>/);
+  assert.match(html, /<dt>结束时间<\/dt><dd>— —<\/dd>/);
   assert.doesNotMatch(html, /outside-selected-span/);
 });
 

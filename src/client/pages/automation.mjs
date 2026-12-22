@@ -417,9 +417,9 @@ export function createAutomationPage({
             notice, session, text, info);
         }
         return h('tr', props,
-          h('td', null, item.taskName && h('strong', null, item.taskName), h('div', null, item.occurrenceId || '—'), notice, session, info, text),
+          h('td', null, item.taskName && h('strong', null, item.taskName), h('div', null, item.occurrenceId || '— —'), notice, session, info, text),
           h('td', null, h(Pill, { tone: succeeded(state) ? 'accent' : ['failed', 'error', 'cancelled', 'rejected'].includes(state) ? 'signal' : 'neutral' }, statusLabel)),
-          h('td', null, timestamp ? new Date(timestamp).toLocaleString() : '—'));
+          h('td', null, timestamp ? new Date(timestamp).toLocaleString() : '— —'));
       });
       return embedded ? h('ul', { className: 'ak-executions', 'aria-label': '执行记录' }, rows)
         : h('div', { className: 'studio-table-scroll' }, h('table', { className: 'studio-tbl' },
@@ -443,7 +443,7 @@ export function createAutomationPage({
           h('strong', { className: 'studio-row-title' }, task.displayName || task.taskId),
           taskNotice(task),
           h('div', { className: 'studio-row-meta' }, embedded ? scheduleLabel(task) : `${target ? agentName(target) : task?.target?.agentId || '目标 Agent'} · ${scheduleLabel(task)}`),
-          h('div', { className: 'studio-row-meta', title: task?.command?.payload?.content }, task?.command?.payload?.content || '—'),
+          h('div', { className: 'studio-row-meta', title: task?.command?.payload?.content }, task?.command?.payload?.content || '— —'),
           h('small', { className: 'studio-row-meta' }, task.enabled && task.nextRunAt ? `下次执行：${new Date(task.nextRunAt).toLocaleString()}` : latest ? `最近执行：${new Date(latest.completedAt || latest.startedAt || latest.scheduledFor || Date.now()).toLocaleString()}` : '未安排下一次执行')),
         h(Pill, { tone: taskStatus(task) === 'attention' ? 'signal' : completedOnce(task) || task.enabled ? 'accent' : 'neutral' }, taskStateLabel(task)),
         h('div', { className: 'studio-row-actions' },
@@ -465,8 +465,8 @@ export function createAutomationPage({
       taskNotice(detailTask),
       occurrenceErrors[detailTask.taskId] ? h('div', { role: 'alert', style: { color: BRAND.danger, fontSize: '12px', marginTop: '8px' } }, '最近执行状态读取失败，请刷新重试。') : null,
       h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', marginTop: '14px' } },
-        [['任务 ID', detailTask.taskId], ['执行计划', scheduleLabel(detailTask)], ['会话方式', detailTask.continuity === 'continue_session' ? '继续已有会话' : '每次新建会话'], ['下次执行', detailTask.enabled && detailTask.nextRunAt ? new Date(detailTask.nextRunAt).toLocaleString() : '—']].map(([label, value]) => h('div', { key: label, style: { padding: '10px 11px', borderRadius: '10px', background: BRAND.canvas } }, h('div', { style: { color: BRAND.inkMuted, fontSize: '10px' } }, label), h('div', { style: { color: BRAND.ink, fontSize: '12px', marginTop: '4px', wordBreak: 'break-word' } }, value || '—')))),
-      h('div', { style: { marginTop: '12px', color: BRAND.ink, fontSize: '12px', lineHeight: 1.6, whiteSpace: 'pre-wrap' } }, detailTask?.command?.payload?.content || '—'),
+        [['任务 ID', detailTask.taskId], ['执行计划', scheduleLabel(detailTask)], ['会话方式', detailTask.continuity === 'continue_session' ? '继续已有会话' : '每次新建会话'], ['下次执行', detailTask.enabled && detailTask.nextRunAt ? new Date(detailTask.nextRunAt).toLocaleString() : '— —']].map(([label, value]) => h('div', { key: label, style: { padding: '10px 11px', borderRadius: '10px', background: BRAND.canvas } }, h('div', { style: { color: BRAND.inkMuted, fontSize: '10px' } }, label), h('div', { style: { color: BRAND.ink, fontSize: '12px', marginTop: '4px', wordBreak: 'break-word' } }, value || '— —')))),
+      h('div', { style: { marginTop: '12px', color: BRAND.ink, fontSize: '12px', lineHeight: 1.6, whiteSpace: 'pre-wrap' } }, detailTask?.command?.payload?.content || '— —'),
       h('div', { style: { display: 'flex', gap: '7px', flexWrap: 'wrap', marginTop: '13px' } }, h('button', { type: 'button', onClick: () => startEdit(detailTask), style: buttonStyle() }, '编辑'), h('button', { type: 'button', onClick: () => void toggle(detailTask), disabled: busyTask === detailTask.taskId, style: buttonStyle() }, detailTask.enabled === false ? '启用' : '暂停'), h('button', { type: 'button', onClick: () => void runNow(detailTask), disabled: busyTask === detailTask.taskId || detailTask.enabled === false, style: { ...buttonStyle(), color: BRAND.primaryText, background: BRAND.primaryFill, borderColor: 'transparent' } }, busyTask === detailTask.taskId ? '提交中…' : '立即运行'), h('button', { type: 'button', onClick: () => void remove(detailTask), disabled: busyTask === detailTask.taskId, style: { ...buttonStyle(), color: BRAND.danger } }, '删除')),
       h('div', { style: { marginTop: '14px', paddingTop: '12px', borderTop: '1px solid ' + BRAND.border } }, h('strong', { style: { color: BRAND.ink, fontSize: '12px' } }, '最近执行'), detailOccurrences.length ? occurrenceTable(detailOccurrences.slice(0, 10)) : occurrencePlaceholder(detailView))) : null;
 
@@ -484,14 +484,13 @@ export function createAutomationPage({
       h('div', { className: 'ak-schedule-status' },
         status === 'ready' && createAgents.length > 0 && h(Pill, { tone: availability?.triggerActive ? 'accent' : 'neutral' }, availability?.triggerActive ? '调度运行中' : '调度待就绪'),
         h('span', null, description)),
-      h('button', { type: 'button', className: 'ak-schedule-refresh', title: '刷新自动化', 'aria-label': '刷新自动化', onClick: () => void load() }, refreshIcon(h)),
+      h('button', { type: 'button', className: 'ak-schedule-refresh studio-refresh-control', title: '刷新自动化', 'aria-label': '刷新自动化', onClick: () => void load() }, refreshIcon(h)),
       createAgents.length > 0 && h('button', { type: 'button', className: 'ak-schedule-create', onClick: openEditor,
         disabled: status !== 'ready' }, scheduleIcon(h, 'add'), '新建自动化')) : h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
       status === 'ready' ? h(Pill, { tone: availability?.triggerActive ? 'accent' : 'neutral' }, availability?.triggerActive ? '调度运行中' : '调度待就绪') : null,
       !legacyLocalOnly ? h('button', { type: 'button', onClick: openEditor, disabled: status !== 'ready' || !createAgents.length,
         style: { ...buttonStyle(), background: BRAND.primaryFill, color: BRAND.primaryText, borderColor: 'transparent' } }, '新建自动化') : null,
-      h('button', { type: 'button', onClick: () => void load(), 'aria-label': '刷新', title: '刷新',
-        style: { ...buttonStyle(), width: '32px', padding: 0, border: 0, background: 'transparent' } }, refreshIcon(h)));
+      h('button', { type: 'button', className: 'studio-refresh-control', onClick: () => void load(), 'aria-label': '刷新', title: '刷新' }, refreshIcon(h)));
 
     const actionButton = (label, click) => h('button', { type: 'button', className: 'af-btn', onClick: click }, label);
     const retryButton = actionButton('重新加载', () => void load());
@@ -553,7 +552,7 @@ export function createAutomationPage({
           h('div', { style: { display: 'grid', gap: '10px', padding: '0 14px 14px' } },
             h('span', { style: { color: BRAND.inkMuted, fontSize: '11px' } }, '由对话中的 schedule_create 创建；与 Host Agent 自动化分开存储。'),
             nativeTasks.length ? nativeTasks.map(task => h('div', { key: `${task.sessionId}-${task.id}`, style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 150px 120px', gap: '12px', alignItems: 'center', border: '.5px solid ' + BRAND.border, borderRadius: '10px', padding: '10px 12px' } },
-              h('div', null, h('strong', { style: { color: BRAND.ink, fontSize: '12px' } }, task.title || '未命名任务'), h('div', { style: { color: BRAND.inkMuted, fontSize: '11px', marginTop: '3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, task.prompt || '—')),
+              h('div', null, h('strong', { style: { color: BRAND.ink, fontSize: '12px' } }, task.title || '未命名任务'), h('div', { style: { color: BRAND.inkMuted, fontSize: '11px', marginTop: '3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, task.prompt || '— —')),
               h('span', { style: { color: BRAND.inkMuted, fontSize: '11px' } }, scheduleLabel({ schedule: task })),
               h(Pill, { tone: task.status === 'active' ? 'accent' : 'neutral' }, task.status === 'active' ? '已启用' : '已结束'))) :
               h('div', { style: { border: '.5px solid ' + BRAND.border, borderRadius: '10px', padding: '13px 14px', color: BRAND.inkMuted, fontSize: '12px', lineHeight: 1.6 } },

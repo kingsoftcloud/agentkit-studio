@@ -6,6 +6,7 @@ import { breadcrumb } from '../components/breadcrumb.mjs';
 import { publicFailureContent, redactDiagnosticText } from '../../diagnostic-text.mjs';
 import { createStatusText } from '../components/status-text.mjs';
 import { createRunFailureDetails } from '../components/run-failure-details.mjs';
+import { refreshIcon } from '../components/refresh-icon.mjs';
 import { operationalCollection, operationalDate, operationalId, operationalLabel } from '../state/operational-data.mjs';
 import { recentAgentSessions } from '../state/observed-agent-sessions.mjs';
 import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
@@ -212,10 +213,10 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
     const requestDetail = () => h('div', { style: { display: 'grid', gap: '10px', maxHeight: '36vh', overflow: 'auto' } },
       h('p', { style: { color: BRAND.inkMuted, fontSize: '12px', margin: 0 } }, '字符数反映请求体大小，不等于 Token 用量；这里只保存统计，不保存提示词正文。'),
       requestMetrics.length ? requestMetrics.map((item, index) => h('div', { key: item.requestId || index, style: { padding: '12px', border: '.5px solid ' + BRAND.border, borderRadius: '10px' } },
-        h('strong', { style: { color: BRAND.ink, fontSize: '12px' } }, `请求 ${index + 1} · ${item.model || '—'}`),
+        h('strong', { style: { color: BRAND.ink, fontSize: '12px' } }, `请求 ${index + 1} · ${item.model || '— —'}`),
         h('div', { style: { color: BRAND.inkMuted, fontSize: '12px', marginTop: '8px', lineHeight: 1.8 } },
           `总计 ${Number(item.requestChars || 0).toLocaleString()} 字符 · ${Number(item.requestBytes || 0).toLocaleString()} 字节`,
-          h('br'), `工具定义 ${Number(item.toolsChars || 0).toLocaleString()} 字符（${item.toolCount ?? '—'} 个工具）`,
+          h('br'), `工具定义 ${Number(item.toolsChars || 0).toLocaleString()} 字符（${item.toolCount ?? '— —'} 个工具）`,
           h('br'), `系统提示词 ${Number(item.instructionsChars || 0).toLocaleString()} 字符 · 对话内容 ${Number(item.conversationChars || 0).toLocaleString()} 字符`)))
         : h('p', { style: { color: BRAND.inkMuted, fontSize: '12px' } }, '此记录没有请求体统计。当前仅新运行的 Codex Chat Completions 代理提供该统计；不代表请求大小为零。'));
     const cloudReceipt = selected?.executionLocation === 'cloud';
@@ -292,7 +293,7 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
                     },
                     h('div', null,
                       h('strong', { style: { color: BRAND.ink, fontSize: '12px' } }, span?.name || span?.spanName || 'Span'),
-                      h('div', { style: { color: BRAND.inkMuted, fontSize: '10px', marginTop: '3px' } }, `${span?.spanId || span?.id || '—'} · ${span?.durationMs ?? '—'} ms`)),
+                      h('div', { style: { color: BRAND.inkMuted, fontSize: '10px', marginTop: '3px' } }, `${span?.spanId || span?.id || '— —'} · ${span?.durationMs ?? '— —'} ms`)),
                     operationalStatus(span?.status || 'unknown'),
                   )));
 
@@ -359,19 +360,19 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
           shortened ? `${id.slice(0, 12)}…${id.slice(-8)}` : id);
         return shortened && ui.Tooltip ? h(ui.Tooltip, { label: id, side: 'top', portal: true }, button) : button;
       };
-      const number = value => Number.isFinite(value) ? value.toLocaleString() : '—';
+      const number = value => Number.isFinite(value) ? value.toLocaleString() : '— —';
       const count = value => {
-        if (!Number.isFinite(value)) return '—';
+        if (!Number.isFinite(value)) return '— —';
         const scale = value > 1e9 ? 1e6 : value > 1e6 ? 1e3 : 1;
         if (scale === 1) return number(value);
         const full = number(value);
         return h('abbr', { className: 'ak-observe-count', tabIndex: 0, title: full, 'aria-label': full },
           (value / scale).toLocaleString(undefined, { maximumFractionDigits: 1 }) + (scale === 1e6 ? 'm' : 'k'));
       };
-      const seconds = value => Number.isFinite(value) ? number(Math.round(value / 10) / 100) : '—';
+      const seconds = value => Number.isFinite(value) ? number(Math.round(value / 10) / 100) : '— —';
       const metrics = [
         ['运行次数', localRunCount(overview?.totalRuns ?? overview?.total), '本地运行', overview?.totalRuns ?? overview?.total],
-        ['完成率', Number.isFinite(overview?.successRate) ? `${(overview.successRate * 100).toFixed(1)}%` : '—', `失败 ${number(overview?.failedRuns)}`],
+        ['完成率', Number.isFinite(overview?.successRate) ? `${(overview.successRate * 100).toFixed(1)}%` : '— —', `失败 ${number(overview?.failedRuns)}`],
         ['平均耗时（s）', seconds(overview?.avgDurationMs), `P95 ${seconds(overview?.p95DurationMs)} s`],
         ['Token 用量', localRunCount(overview?.totalTokens), `输入 ${number(overview?.inputTokens)} · 输出 ${number(overview?.outputTokens)}`, overview?.totalTokens],
       ];
@@ -405,10 +406,10 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
             (error && !selected) || issue ? h('p', { className: 'ak-observe-notice', role: 'status' }, error && !selected ? error : issue) : null) : null),
         nativeEvidence, traceDetail);
     }
-    const durationColumn = { id: 'duration', label: '耗时', cell: row => row?.durationMs == null ? '—' : `${row.durationMs} ms` };
+    const durationColumn = { id: 'duration', label: '耗时', cell: row => row?.durationMs == null ? '— —' : `${row.durationMs} ms` };
     const startColumn = { id: 'startedAt', label: '开始时间', cell: row => operationalDate(row?.startedAt || row?.startTime || row?.createdAt) };
     if (cloudRun) {
-      const code = value => h('code', null, value || '—');
+      const code = value => h('code', null, value || '— —');
       const asDetail = row => Button({ variant: 'outline', size: 'sm', onClick: () => openTrace(row) }, '查看详情');
       const columns = [
         { id: 'run', label: 'Run / 响应 ID', cell: row => code(row?.provenance?.responseId || runId(row)) },
@@ -426,7 +427,7 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
           Select({ value: range, onChange: event => { setRange(event.target.value); setPage(0); }, 'aria-label': '时间范围' },
             EMBEDDED_RANGES.map(([id, label]) => h('option', { key: id, value: id }, label))),
           h('span', { className: 'ak-observe-source' }, '本机留存凭据'),
-          Button({ variant: 'outline', disabled: status === 'loading', onClick: () => void load('') }, '刷新')),
+          h('button', { type: 'button', className: 'studio-refresh-control', disabled: status === 'loading', onClick: () => void load(''), 'aria-label': '刷新观测', title: '刷新观测' }, refreshIcon(h))),
         status === 'loading' ? h('p', { className: 'ak-observe-notice', role: 'status' }, '正在读取本机留存的云端执行凭据…') : null,
         status === 'error' ? h(EmptyState, { icon: '!', title: '观测暂不可用', detail: issue }) : null,
         status === 'ready' ? h(Fragment, null,
@@ -437,17 +438,17 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
         traceDetail);
     }
     const summary = [
-      ['留存记录', overview?.total ?? overview?.totalRuns ?? '—', EMBEDDED_RANGES.find(([id]) => id === range)?.[1]],
-      ['完成率', overview?.successRate == null ? '—' : `${Math.round(Number(overview.successRate) * 100)}%`, '已完成运行'],
-      ['平均耗时', overview?.avgDurationMs == null ? '—' : `${Math.round(Number(overview.avgDurationMs))} ms`, '按记录的起止时间计算'],
-      ['Token 用量', overview?.totalTokens ?? overview?.tokens ?? '—', '输入与输出合计'],
+      ['留存记录', overview?.total ?? overview?.totalRuns ?? '— —', EMBEDDED_RANGES.find(([id]) => id === range)?.[1]],
+      ['完成率', overview?.successRate == null ? '— —' : `${Math.round(Number(overview.successRate) * 100)}%`, '已完成运行'],
+      ['平均耗时', overview?.avgDurationMs == null ? '— —' : `${Math.round(Number(overview.avgDurationMs))} ms`, '按记录的起止时间计算'],
+      ['Token 用量', overview?.totalTokens ?? overview?.tokens ?? '— —', '输入与输出合计'],
     ];
 
-    const tokensColumn = { id: 'tokens', label: 'Tokens', cell: row => row?.totalTokens ?? row?.usage?.totalTokens ?? '—' };
+    const tokensColumn = { id: 'tokens', label: 'Tokens', cell: row => row?.totalTokens ?? row?.usage?.totalTokens ?? '— —' };
     const columns = [
       { id: 'trace', label: 'Trace', cell: row => h('div', null, h('strong', null, row?.name || operationalId(row)), h('div', { style: { color: BRAND.inkMuted, fontSize: '10px', marginTop: '3px', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' } }, operationalId(row))) },
       { id: 'location', label: '执行位置', cell: locationLabel },
-      { id: 'agent', label: 'Agent / Run', cell: row => `${row?.agentId || '—'} · ${row?.runId || '—'}` },
+      { id: 'agent', label: 'Agent / Run', cell: row => `${row?.agentId || '— —'} · ${row?.runId || '— —'}` },
       { id: 'status', label: '状态', cell: row => operationalStatus(row?.status) },
       durationColumn, tokensColumn, startColumn,
     ];
@@ -462,7 +463,7 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
       status === 'ready' ? h(Fragment, null,
         h('div', { className: 'studio-stats studio-panel', style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px', marginBottom: '14px' } }, summary.map(item => h(Metric, { key: item[0], label: item[0], value: String(item[1]), detail: item[2] }))),
         overview?.buckets ? h(OperationalBars, { buckets: overview.buckets }) : null,
-        !scope && overview?.cloud ? h('div', { style: { color: BRAND.inkMuted, fontSize: '12px', marginBottom: '12px' } }, `云端账号汇总 · 会话 ${overview.cloud.sessionCount ?? '—'} · Tokens ${overview.cloud.tokenCount ?? '—'} · 错误 ${overview.cloud.errorCount ?? '—'}`) : null,
+        !scope && overview?.cloud ? h('div', { style: { color: BRAND.inkMuted, fontSize: '12px', marginBottom: '12px' } }, `云端账号汇总 · 会话 ${overview.cloud.sessionCount ?? '— —'} · Tokens ${overview.cloud.tokenCount ?? '— —'} · 错误 ${overview.cloud.errorCount ?? '— —'}`) : null,
         h(OperationalToolbar, { onRefresh: () => void load(), busy: status === 'loading' },
           h('input', { value: query, onChange: event => { setQuery(event.target.value); setPage(0); }, placeholder: '搜索 Trace、Run、Session 或 Agent', style: { ...inputStyle(), maxWidth: '300px' } }),
           h('select', { value: range, onChange: event => { setRange(event.target.value); setPage(0); }, style: { ...inputStyle(), width: '110px' } }, h('option', { value: '24h' }, '24 小时'), h('option', { value: '7d' }, '7 天')),

@@ -74,7 +74,7 @@ export function renderRadar(h, values, dimensions = SCORE_DIMENSIONS) {
       const [x, y] = point(axis.angle, r + 20);
       const anchor = Math.abs(Math.cos(axis.angle)) < 0.2 ? 'middle' : Math.cos(axis.angle) > 0 ? 'start' : 'end';
       return h('text', { key: axis.key, x, y: y + 4, textAnchor: anchor, className: 'ms-card-radar-label' },
-        `${axis.label} `, h('tspan', { className: 'ms-card-radar-value' }, axis.value === null ? '—' : Math.round(axis.value)));
+        `${axis.label} `, h('tspan', { className: 'ms-card-radar-value' }, axis.value === null ? '— —' : Math.round(axis.value)));
     }));
 }
 

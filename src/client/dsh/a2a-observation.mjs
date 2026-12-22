@@ -212,8 +212,8 @@ export function createA2aObservationView({ React } = {}) {
     return h('article', { 'aria-label': 'A2A 远端观察', style: box },
       h('strong', null, 'A2A 远端观察'),
       h('p', { style: muted }, `${entityLabel[entity] || '远端事件'}${status ? ` · ${stateLabel[status] || status}` : ''}`),
-      h('p', { style: muted }, `源序号 ${data.sourceSeq ?? '—'}（非全局序号） · 会话序号 ${data.anchorSeq ?? '—'}`),
-      h('p', { style: muted }, `来源 ${owner.kind || '—'} · ${owner.agentId ? redact(owner.agentId) : '—'}`),
+      h('p', { style: muted }, `源序号 ${data.sourceSeq ?? '— —'}（非全局序号） · 会话序号 ${data.anchorSeq ?? '— —'}`),
+      h('p', { style: muted }, `来源 ${owner.kind || '— —'} · ${owner.agentId ? redact(owner.agentId) : '— —'}`),
       renderContent(last, snapshot, entity),
       h('p', { style: muted }, '仅展示远端已提交事实，不发起调用、不替代审批，文件与链接引用不会自动访问。'));
   };

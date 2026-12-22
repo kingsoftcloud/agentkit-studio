@@ -1,7 +1,7 @@
 export default String.raw`
 :is([data-library-view="discover"], .studio-agent-hub) {
-  --studio-page-inline-padding: clamp(16px, 2.1vw, 32px);
-  --studio-page-max-width: 1540px;
+  --studio-page-inline-padding: clamp(24px, 4vw, 48px);
+  --studio-page-max-width: 960px;
   --studio-page-title-size: 20px;
   --ak-tint: var(--dsw-alias-interactive-bg-hover, #f4f4f5);
   --ak-line: color-mix(in srgb, currentColor 11%, transparent);

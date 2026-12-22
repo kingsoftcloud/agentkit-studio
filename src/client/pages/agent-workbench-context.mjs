@@ -4,7 +4,7 @@ import { readAgentMemoryConfig } from '../state/agent-memory-config.mjs';
 const writeModes = { off: '关闭', explicit_only: '仅显式写入', candidate: '候选记忆' };
 const rollouts = { off: '关闭', shadow: '影子模式', enabled: '已开启' };
 const scopeLabels = { workspace: '工作区', agent: 'Agent', user: '用户' };
-const count = value => Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString() : '—';
+const count = value => Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString() : '— —';
 
 export function createAgentWorkbenchContext({ ui, hostRemote }) {
   const { React: { createElement: h, useEffect, useState } } = ui;
@@ -32,11 +32,11 @@ export function createAgentWorkbenchContext({ ui, hostRemote }) {
     if (memory.enabled) {
       memoryRows.push(
         ['记忆来源', memory.source === 'cloud' ? '云端记忆库' : '本地记忆'],
-        ['记忆范围', memory.scopes.map(scope => scopeLabels[scope] || scope).join('、') || '—'],
+        ['记忆范围', memory.scopes.map(scope => scopeLabels[scope] || scope).join('、') || '— —'],
         ['记忆召回', memory.recallEnabled ? '已开启' : '未开启'],
-        ['写入策略', writeModes[memory.writeMode] || '—'],
+        ['写入策略', writeModes[memory.writeMode] || '— —'],
       );
-      if (memory.source === 'local') memoryRows.push(['写入开关', rollouts[memory.rollout] || '—']);
+      if (memory.source === 'local') memoryRows.push(['写入开关', rollouts[memory.rollout] || '— —']);
     }
 
     const current = snapshot?.localId === localId && snapshot?.retry === retry ? snapshot : null;
@@ -51,7 +51,7 @@ export function createAgentWorkbenchContext({ ui, hostRemote }) {
         ? Summary({ rows: [
             ['留存运行数', count(overview.totalRuns ?? overview.total)],
             ['已记录 Token', count(overview.totalTokens)],
-            ['平均耗时', typeof average === 'number' && Number.isFinite(average) && average >= 0 ? Math.round(average).toLocaleString() + ' ms' : '—'],
+            ['平均耗时', typeof average === 'number' && Number.isFinite(average) && average >= 0 ? Math.round(average).toLocaleString() + ' ms' : '— —'],
           ] })
         : Note({ role: 'status' }, '本机观测暂不可用')),
       Section({ title: '上下文配置', className: 'ak-workbench-card', action: localId && onEdit

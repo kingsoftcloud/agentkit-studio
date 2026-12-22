@@ -187,9 +187,9 @@ export function createEvaluationPage({
       ['评测集', operationalLabel(selected.evalset, selected.evalsetName || selected.evalsetId)], ['评测目标', operationalLabel(selected.target, selected.targetId)],
       ['结束时间', operationalDate(selected.completedAt)], ['Build ID', selected.targetId || selected.target?.id],
       ['评估器', selected.config?.evaluators?.map(id => evaluatorOptions.find(([key]) => key === id)?.[1] || id).join('、')],
-    ].map(([key, value]) => h('div', { key }, h('dt', null, key), h('dd', null, value || '—'))));
-    const metricValues = selected && [['总用例', selectedRunSummary.totalCases ?? selected.cases?.length ?? '—'], ['通过', selectedRunSummary.passedCases ?? '—'],
-      ['失败', selectedRunSummary.failedCases ?? '—'], ['耗时', selected.durationMs == null ? '—' : `${selected.durationMs} ms`]];
+    ].map(([key, value]) => h('div', { key }, h('dt', null, key), h('dd', null, value || '— —'))));
+    const metricValues = selected && [['总用例', selectedRunSummary.totalCases ?? selected.cases?.length ?? '— —'], ['通过', selectedRunSummary.passedCases ?? '— —'],
+      ['失败', selectedRunSummary.failedCases ?? '— —'], ['耗时', selected.durationMs == null ? '— —' : `${selected.durationMs} ms`]];
     const runMetrics = selected && (agentId ? h('dl', { className: 'ak-eval-run-metrics' },
       metricValues.map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value))))
       : h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '8px', marginBottom: '12px' } },
@@ -203,8 +203,8 @@ export function createEvaluationPage({
           runMetrics,
           h(StudioPageTabs, { value: detailTab, onChange: setDetailTab, items: [{ id: 'summary', label: '摘要' }, { id: 'cases', label: `用例 ${selected?.cases?.length || 0}` }, { id: 'assertions', label: `断言 ${selected?.assertions?.length || 0}` }, { id: 'trace', label: '执行轨迹' }], ariaLabel: '评测运行详情视图' }),
           detailTab === 'summary' ? h('pre', { style: { margin: '12px 0 0', whiteSpace: 'pre-wrap', color: BRAND.ink, fontSize: '11px', lineHeight: 1.55 } }, JSON.stringify(selected.report || selected.error || selected, null, 2)) : null,
-          detailTab === 'cases' ? h(OperationalTable, { columns: [{ id: 'name', label: '用例', cell: row => h('strong', null, operationalLabel(row, operationalId(row))) }, { id: 'status', label: '状态', cell: row => operationalStatus(row?.status || row?.result) }, { id: 'duration', label: '耗时', cell: row => row?.durationMs == null ? '—' : `${row.durationMs} ms` }, { id: 'error', label: '错误', cell: row => row?.error || row?.message || '—' }], rows: operationalCollection(selected.cases || selected.caseResults || selected.results), empty: '运行详情未返回用例结果。' }) : null,
-          detailTab === 'assertions' ? h(OperationalTable, { columns: [{ id: 'name', label: '断言', cell: row => h('strong', null, operationalLabel(row, row?.path || '—')) }, { id: 'status', label: '状态', cell: row => operationalStatus(row?.status || (row?.passed ? 'passed' : 'failed')) }, { id: 'message', label: '说明', cell: row => row?.message || row?.detail || '—' }], rows: operationalCollection(selected.assertions || selected.evaluatorResults), empty: '运行详情未返回断言结果。' }) : null,
+          detailTab === 'cases' ? h(OperationalTable, { columns: [{ id: 'name', label: '用例', cell: row => h('strong', null, operationalLabel(row, operationalId(row))) }, { id: 'status', label: '状态', cell: row => operationalStatus(row?.status || row?.result) }, { id: 'duration', label: '耗时', cell: row => row?.durationMs == null ? '— —' : `${row.durationMs} ms` }, { id: 'error', label: '错误', cell: row => row?.error || row?.message || '— —' }], rows: operationalCollection(selected.cases || selected.caseResults || selected.results), empty: '运行详情未返回用例结果。' }) : null,
+          detailTab === 'assertions' ? h(OperationalTable, { columns: [{ id: 'name', label: '断言', cell: row => h('strong', null, operationalLabel(row, row?.path || '— —')) }, { id: 'status', label: '状态', cell: row => operationalStatus(row?.status || (row?.passed ? 'passed' : 'failed')) }, { id: 'message', label: '说明', cell: row => row?.message || row?.detail || '— —' }], rows: operationalCollection(selected.assertions || selected.evaluatorResults), empty: '运行详情未返回断言结果。' }) : null,
           detailTab === 'trace' ? h('pre', { style: { margin: '12px 0 0', whiteSpace: 'pre-wrap', color: BRAND.ink, fontSize: '11px', lineHeight: 1.55 } }, JSON.stringify(selected.trace || selected.trajectory || selected.events || [], null, 2)) : null))) : null;
 
     const createDialog = createOpen ? h(ResourceDialog, { manageFocus: true, title: '新建评测', detail: '选择 EvalSet、目标和评估器，提交后由 Host 在后台执行。', onClose: () => { if (!creating && !evalsetUploading) setCreateOpen(false); } }, h('form', { className: agentId ? 'ak-local-eval-form' : undefined, onSubmit: startCreate, style: { display: 'grid', gap: '14px' } },
@@ -251,10 +251,10 @@ export function createEvaluationPage({
     ];
     const runColumns = [
       { id: 'name', label: '评测任务', cell: row => h('div', null, h('strong', null, operationalLabel(row?.evalset, operationalId(row))), h('div', { style: { color: BRAND.inkMuted, fontSize: '10px', marginTop: '3px', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' } }, operationalId(row))) },
-      { id: 'target', label: '目标', cell: row => operationalLabel(row?.target, row?.target?.kind || '—') },
+      { id: 'target', label: '目标', cell: row => operationalLabel(row?.target, row?.target?.kind || '— —') },
       { id: 'status', label: '状态', cell: row => operationalStatus(row?.status) },
       { id: 'progress', label: '结果', cell: row => row?.summary ? `${row.summary.passedCases ?? 0} / ${row.summary.totalCases ?? 0} 通过` : row?.progress ? `${row.progress.current ?? 0} / ${row.progress.total ?? 0}` : '等待开始' },
-      { id: 'duration', label: '耗时', cell: row => row?.durationMs == null ? '—' : `${row.durationMs} ms` },
+      { id: 'duration', label: '耗时', cell: row => row?.durationMs == null ? '— —' : `${row.durationMs} ms` },
       { id: 'createdAt', label: '创建时间', cell: row => operationalDate(row?.createdAt) },
     ];
     return h('div', { className: 'studio-operational-surface' },
@@ -270,8 +270,8 @@ export function createEvaluationPage({
           h(OperationalTable, { columns: runColumns, rows, empty: '还没有评测运行，点击“新建评测”提交一个真实任务。', onRowClick: openRun }),
           h(OperationalPager, { page, pageSize, total: filteredRuns.length, onChange: setPage }),
           message ? h('div', { role: 'status', style: { marginTop: '10px', color: BRAND.accentStrong, fontSize: '12px' } }, message) : null) : null,
-        tab === 'sets' ? h(Fragment, null, h(OperationalTable, { layout: 'rows', columns: [{ id: 'name', label: '评测集', cell: row => h('strong', null, operationalLabel(row)) }, { id: 'source', label: '来源', cell: row => row?.sourceFormat || row?.source || 'Host' }, { id: 'cases', label: '用例数', cell: row => row?.caseCount ?? row?.cases?.length ?? '—' }, { id: 'updatedAt', label: '更新时间', cell: row => operationalDate(row?.updatedAt || row?.createdAt) }], rows: visibleEvalsets, empty: '暂无已导入评测集。' }), h(OperationalPager, { page: evalsetPage, pageSize, total: evalsets.length, onChange: setEvalsetPage })) : null,
-        tab === 'targets' ? h(Fragment, null, h(OperationalTable, { layout: 'rows', columns: [{ id: 'name', label: '目标', cell: row => h('strong', null, operationalLabel(row, operationalId(row))) }, { id: 'kind', label: '类型', cell: row => row?.kind || row?.runtime || row?.type || 'Build' }, { id: 'agentId', label: 'Agent', cell: row => row?.agentId || row?.agent?.id || '—' }, { id: 'status', label: '状态', cell: row => operationalStatus(row?.status || 'ready') }], rows: visibleTargets, empty: '暂无可评测目标，请先完成 Agent Build。' }), h(OperationalPager, { page: targetPage, pageSize, total: targets.length, onChange: setTargetPage })) : null,
+        tab === 'sets' ? h(Fragment, null, h(OperationalTable, { layout: 'rows', columns: [{ id: 'name', label: '评测集', cell: row => h('strong', null, operationalLabel(row)) }, { id: 'source', label: '来源', cell: row => row?.sourceFormat || row?.source || 'Host' }, { id: 'cases', label: '用例数', cell: row => row?.caseCount ?? row?.cases?.length ?? '— —' }, { id: 'updatedAt', label: '更新时间', cell: row => operationalDate(row?.updatedAt || row?.createdAt) }], rows: visibleEvalsets, empty: '暂无已导入评测集。' }), h(OperationalPager, { page: evalsetPage, pageSize, total: evalsets.length, onChange: setEvalsetPage })) : null,
+        tab === 'targets' ? h(Fragment, null, h(OperationalTable, { layout: 'rows', columns: [{ id: 'name', label: '目标', cell: row => h('strong', null, operationalLabel(row, operationalId(row))) }, { id: 'kind', label: '类型', cell: row => row?.kind || row?.runtime || row?.type || 'Build' }, { id: 'agentId', label: 'Agent', cell: row => row?.agentId || row?.agent?.id || '— —' }, { id: 'status', label: '状态', cell: row => operationalStatus(row?.status || 'ready') }], rows: visibleTargets, empty: '暂无可评测目标，请先完成 Agent Build。' }), h(OperationalPager, { page: targetPage, pageSize, total: targets.length, onChange: setTargetPage })) : null,
         error ? h('div', { role: 'alert', style: { color: BRAND.danger, marginTop: '10px', fontSize: '12px' } }, error) : null,
         selectedDetail) : null);
   }

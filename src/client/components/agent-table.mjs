@@ -1,4 +1,5 @@
 import { createFormKit } from './form-kit.mjs';
+import { chatIcon } from './chat-icon.mjs';
 
 const assetPath = '/agentkit/assets/agent-workbench/';
 const layers = {
@@ -9,6 +10,15 @@ const layers = {
 };
 
 export function agentIcon(h, name) {
+  if (name === 'chat') {
+    return h('span', { className: 'ak-agent-icon', 'data-icon': name, 'aria-hidden': true }, chatIcon(h, 16));
+  }
+  if (name === 'back') {
+    return h('span', { className: 'ak-agent-icon', 'data-icon': name, 'aria-hidden': true },
+      h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' },
+        h('path', { d: 'M19 12H5' }),
+        h('path', { d: 'm12 19-7-7 7-7' })));
+  }
   return h('span', { className: 'ak-agent-icon', 'data-icon': name, 'aria-hidden': true },
     (layers[name] || [name]).map(layer => h('img', { key: layer, src: assetPath + layer + '.svg', alt: '', draggable: false })));
 }
@@ -35,7 +45,7 @@ export function createAgentTableControls(ui) {
   }
 
   function Refresh({ label, disabled, onClick }) {
-    return Button({ className: 'ak-agent-refresh', variant: 'ghost', 'aria-label': label, title: label, disabled, onClick },
+    return Button({ className: 'ak-agent-refresh studio-refresh-control', variant: 'ghost', 'aria-label': label, title: label, disabled, onClick },
       agentIcon(h, 'refresh'));
   }
 

@@ -1,3 +1,5 @@
+import { chatIcon } from './chat-icon.mjs';
+
 // Compact controls follow the workbench's type, color and menu conventions.
 const paths = {
   clock: 'M12 7v5l3 2M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9Z',
@@ -15,6 +17,7 @@ const paths = {
 };
 
 export function scheduleIcon(h, name, size = 16) {
+  if (name === 'chat') return chatIcon(h, size);
   return h('svg', { 'aria-hidden': true, viewBox: '0 0 24 24', width: size, height: size,
     fill: 'none', stroke: 'currentColor', strokeWidth: name === 'more' ? 3.5 : 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' },
   h('path', { d: paths[name] }));

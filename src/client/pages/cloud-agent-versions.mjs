@@ -53,7 +53,7 @@ export function createCloudAgentVersions({ ui, hostRemote, VersionDiff }) {
     const versions = data?.Versions || [];
     const pages = data ? Math.max(1, Math.ceil(data.TotalCount / data.PageSize)) : 1;
     const status = version => version.VersionId === observedVersionId ? '当前运行'
-      : version.Status === 'current' ? '平台当前版本' : version.Status === 'historical' ? '历史版本' : '—';
+      : version.Status === 'current' ? '平台当前版本' : version.Status === 'historical' ? '历史版本' : '— —';
     const skills = cloud?.spec?.bindings?.plugins?.map(plugin => plugin.config?.binding?.resource)
       .filter(resource => resource?.kind === 'skill-space').map(resource => resource.name || resource.id);
     const inspected = versions.find(version => version.VersionId === inspectedId);
@@ -79,7 +79,7 @@ export function createCloudAgentVersions({ ui, hostRemote, VersionDiff }) {
       return h('tr', { key: version.VersionId },
         h('td', null, h('strong', null, label),
           label !== version.VersionId ? h('small', null, version.VersionId) : null),
-        h('td', null, version.Location || '—'), h('td', null, version.Spec || '—'), h('td', null, status(version)), h('td', null, operationalDate(version.CreatedAt)),
+        h('td', null, version.Location || '— —'), h('td', null, version.Spec || '— —'), h('td', null, status(version)), h('td', null, operationalDate(version.CreatedAt)),
         h('td', null, Button({ size: 'sm', variant: 'ghost', onClick: () => setInspectedId(version.VersionId) }, '版本详情'),
           baseline && baseline.VersionId !== version.VersionId ? Button({ size: 'sm', variant: 'ghost', onClick: () => setComparison(version) }, '与基准对比') : null,
           rollbackAction(version)));

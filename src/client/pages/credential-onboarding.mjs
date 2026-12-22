@@ -2,6 +2,7 @@ import credentialOnboardingStyles from '../styles/credential-onboarding.css.mjs'
 import { resolvePaletteStyles } from '../styles/palette.mjs';
 import { leaseDocumentResource } from '../dsh/document-resource.mjs';
 import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
+import { bridgeStartupMessage } from '../../contracts/transport.mjs';
 
 /** Set once the user finishes or dismisses the guide, so it is not auto-shown again. */
 const ONBOARDING_DONE_KEY = 'agentkit-studio:onboarding-done';
@@ -46,7 +47,7 @@ export function createCredentialOnboarding({
       } catch {
         if (!lifetime.current.active || generation !== lifetime.current.generation) return;
         // Host 未连接且用户没跳过才显示「正在连接」；连接就绪后由 credential-recheck 重试。
-        setState({ status: 'error', configured: false, error: '正在连接 Studio Host，连接成功后继续…' });
+        setState({ status: 'error', configured: false, error: bridgeStartupMessage() });
         if (!lifetime.current.dismissed && (explicit || manual || !acknowledged)) setOpen(true);
       }
     };
@@ -54,7 +55,15 @@ export function createCredentialOnboarding({
       lifetime.current.active = true;
       const releaseStyles = ensureCredentialOnboardingStyles();
       void check();
-      const refresh = () => { void check(); };
+      const refresh = event => {
+        // A successful explicit key deletion invalidates the old "later"
+        // acknowledgement. The next launch must be allowed to show onboarding
+        // again instead of silently keeping an unusable workspace.
+        if (event?.detail?.configured === false) {
+          try { window.localStorage?.removeItem(ONBOARDING_DONE_KEY); } catch { /* storage unavailable */ }
+        }
+        void check();
+      };
       window.addEventListener('agentkit-studio:model-credential-changed', refresh);
       window.addEventListener('agentkit-studio:credential-recheck', refresh);
       return () => {
@@ -118,7 +127,13 @@ export function createCredentialOnboarding({
           ? h('p', { className: 'agentkit-onboarding-status', role: 'alert', style: { color: BRAND.danger } }, state.error)
           : loading ? h('p', { className: 'agentkit-onboarding-status', role: 'status' }, '正在检查本机模型配置…') : null,
         actions),
-      showForm ? h('section', { className: 'agentkit-onboarding-form', 'aria-label': '连接模型' }, h(ModelSettingsSection, { key: 'quickstart', dshModel, mode: 'model', simple: true, onSaved: close })) : null));
+      showForm ? h('section', { className: 'agentkit-onboarding-form', 'aria-label': '连接模型' }, h(ModelSettingsSection, {
+        key: state.status === 'error' ? 'full-settings-fallback' : 'quickstart', dshModel, mode: 'model',
+        // The PRD keeps the compact first-use form while the Host is ready.
+        // During startup failure it shows the disabled full model card so the
+        // user can see which configuration is waiting for the local service.
+        simple: state.status !== 'error', onSaved: close,
+      })) : null));
   }
   return { ensureCredentialOnboardingStyles, CredentialOnboarding };
 }

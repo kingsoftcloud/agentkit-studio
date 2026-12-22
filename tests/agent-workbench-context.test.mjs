@@ -43,5 +43,5 @@ test('Context shows real memory configuration and scopes observational metrics t
   assert.equal(value(cloud, '记忆来源'), '云端记忆库');
   assert.equal(value(cloud, '写入开关'), undefined);
   assert.equal(value(cloud, '留存运行数'), '0');
-  assert.equal(value(cloud, '已记录 Token'), '—');
+  assert.equal(value(cloud, '已记录 Token'), '— —');
 });

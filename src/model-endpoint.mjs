@@ -46,6 +46,18 @@ export function studioApiEndpoint(value, protocol) {
 }
 
 /** Harness appends `/messages` to an Anthropic API root with its version. */
+// pi-ai uses the Anthropic SDK, which supplies /v1/messages itself. The
+// Studio catalog, wire probes and engine use /models and /messages instead.
+export function piAiEndpoint(baseUrl, protocol) {
+  if (protocol !== 'anthropic-messages') return baseUrl;
+  return baseUrl.replace(/([^/])\/v1(?:\/messages)?\/*$/, '$1');
+}
+
+export function studioApiEndpoint(value, protocol) {
+  const baseUrl = normalizeModelEndpoint(value);
+  return baseUrl && protocol === 'anthropic-messages' ? piAiEndpoint(baseUrl, protocol) + '/v1' : baseUrl;
+}
+
 export function harnessModelEndpoint(baseUrl, protocol) {
   if (protocol !== 'anthropic-messages') return baseUrl;
   const url = new URL(baseUrl);

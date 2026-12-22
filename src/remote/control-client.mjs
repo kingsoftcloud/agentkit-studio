@@ -547,6 +547,9 @@ export function createProductClient(connection, { window = globalThis.window } =
         putCredential: (name, value) => bridgeAvailable()
             ? studioBridgeOperation('credentials/put', { name, value, persistence: 'session' })
             : request('/api/v1/credentials/' + encodeURIComponent(name), { method: 'PUT', body: JSON.stringify({ value, persistence: 'session' }) }),
+        deleteCredential: name => bridgeAvailable()
+            ? studioBridgeOperation('credentials/delete', { name })
+            : request('/api/v1/credentials/' + encodeURIComponent(name), { method: 'DELETE' }),
         evaluationSets: () => directServer() ? studioBridgeOperation('evaluations/evalsets', {}) : request('/api/v1/evaluation-files'),
         evaluationTargets: (query = '') => directServer() ? studioBridgeOperation('evaluations/targets', {}) : request('/api/v1/evaluation-targets' + (query ? '?' + query : '')),
         evaluation: id => directServer() ? studioBridgeOperation('evaluations/get', { runId: id }) : request('/api/v1/evaluations/' + encodeURIComponent(id)),

@@ -22,3 +22,14 @@ export function createCredentialRoute({ credentialsService }) {
       return { ok: true, value: { name, configured: true, persistence: 'managed-store' } };
   };
 }
+
+/** Remove a Studio-managed credential without ever returning its value. */
+export function createCredentialDeleteRoute({ credentialsService }) {
+  return async payload => {
+    const name = String(payload?.name || '').trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_./:-]{0,127}$/.test(name)) return { ok: false, error: { code: 'CREDENTIAL_NAME_INVALID', message: '凭证名称无效', details: {} } };
+    if (typeof credentialsService?.deleteRecord !== 'function') return { ok: false, error: { code: 'CREDENTIAL_DELETE_UNAVAILABLE', message: '当前 Host 不支持删除凭证', details: {} } };
+    await credentialsService.deleteRecord(name);
+    return { ok: true, value: { name, configured: false } };
+  };
+}

@@ -238,7 +238,7 @@ export function createDeliveryPages({
       } catch (reason) { setError(reason?.message || '部署操作失败'); }
       finally { setBusy(false); }
     };
-    const previewTitle = preview ? `${preview.deploymentId ? preview.rollbackVersionId ? '确认回滚' : '确认升级' : '检查通过'} · ${preview.agentName} · 版本 ${preview.revision ?? preview.rollbackPlatformVersionId ?? '—'}` : '';
+    const previewTitle = preview ? `${preview.deploymentId ? preview.rollbackVersionId ? '确认回滚' : '确认升级' : '检查通过'} · ${preview.agentName} · 版本 ${preview.revision ?? preview.rollbackPlatformVersionId ?? '— —'}` : '';
     const rollbackPlatformVersionId = preview?.rollbackPlatformVersionId;
     const rollbackLabel = rollbackRequest?.platformVersionId === rollbackPlatformVersionId ? rollbackRequest?.label : null;
     const previewRows = preview ? [
@@ -249,10 +249,10 @@ export function createDeliveryPages({
       ['部署位置', deploymentLocationLabel(preview)],
       ['实例规格', `${preview.resources.cpu} 核 / ${preview.resources.memoryGiB} GB · 1 个实例`],
       ['对话存储', storageSummary(preview.resources)],
-      ['运行时', `${preview.runtime} · 当前镜像 ${targetRecord?.imageVersion || '—'}`],
+      ['运行时', `${preview.runtime} · 当前镜像 ${targetRecord?.imageVersion || '— —'}`],
       // The immutable image tag and digest are the deployment identity an
       // operator checks before an upgrade rolls a frozen version.
-      ['目标运行镜像', `${preview.image.version || '—'}${preview.image.digest ? ` · ${preview.image.digest}` : ''}`],
+      ['目标运行镜像', `${preview.image.version || '— —'}${preview.image.digest ? ` · ${preview.image.digest}` : ''}`],
       ...(preview.resourceCounts ? [['已绑定资源', `${preview.resourceCounts.models} 个模型 · ${preview.resourceCounts.mcps} 个 MCP · ${preview.resourceCounts.skills} 个 Skill · ${preview.resourceCounts.remote} 个云端资源`]] : []),
       ['操作人', preview.identity.kind === 'subaccount' ? preview.identity.userName : '主账号'],
       ...(preview.ksxcWpsLink ? [['WPS 授权', '创建后，此 Agent 的 API Key 可使用当前 WPS 企业账号的模型授权。']] : []),
@@ -268,12 +268,12 @@ export function createDeliveryPages({
         blockedCreate ? Note({ role: 'status' }, '有一条创建结果待核对。请先在云端实例中核对，避免重复创建。') : null,
         alreadyDeployed ? Note({ role: 'status' }, '所选冻结版本已部署到当前实例。') : null,
         targetRecord
-          ? Row({ title: '运行镜像', desc: `当前 ${targetRecord.imageVersion || '—'}` },
+          ? Row({ title: '运行镜像', desc: `当前 ${targetRecord.imageVersion || '— —'}` },
             Switch({ 'aria-label': '使用推荐运行镜像', label: '使用当前推荐的运行镜像', checked: useRecommendedImage, disabled: busy, onChange: event => setUseRecommendedImage(event.target.checked) }))
           : Row({ title: '实例规格', desc: '默认 2 核 4 GB，可按需调整' },
             Select({ 'aria-label': '实例规格', value: spec, disabled: busy, onChange: event => setSpec(event.target.value) },
               DEPLOYMENT_SPEC_GROUPS.map(([label, options]) => h('optgroup', { key: label, label }, options.map(([value, text]) => h('option', { key: value, value }, text)))))),
-        targetRecord ? Row({ title: '实例规格' }, h('span', { className: 'ad-value' }, `${targetRecord.resources?.cpu || '—'} 核 / ${targetRecord.resources?.memoryGiB || '—'} GB`)) : null,
+        targetRecord ? Row({ title: '实例规格' }, h('span', { className: 'ad-value' }, `${targetRecord.resources?.cpu || '— —'} 核 / ${targetRecord.resources?.memoryGiB || '— —'} GB`)) : null,
         !targetRecord ? Row({ title: '运行镜像' }, h('span', { className: 'ad-value' }, preview?.image?.version || '检查部署后显示')) : null,
         newKsxc ? Collapsible({ summary: 'KSXC 环境变量' },
           Note(null, runtime.authMode === KSXC_ENV_AUTH
@@ -319,7 +319,7 @@ export function createDeliveryPages({
               h('td', null, h('strong', { className: 'ad-record-title' }, record.agentName)),
               h('td', null, record.revision ? `版本 ${record.revision}` : '云端定义'),
               h('td', null, h('span', { className: 'studio-st', 'data-tone': record.state === 'READY' ? 'ok' : record.failure ? 'err' : record.state === 'DELETED' ? 'neutral' : 'run' }, DEPLOYMENT_LABELS[record.state] || record.state)),
-              h('td', null, h('span', { className: 'ad-record-meta' }, `${deploymentLocationLabel(record)} · ${record.resources?.cpu || '—'} 核 / ${record.resources?.memoryGiB || '—'} GB · 镜像 ${record.imageVersion || '—'} · ${deliveryDate(record.createdAt)}`)),
+              h('td', null, h('span', { className: 'ad-record-meta' }, `${deploymentLocationLabel(record)} · ${record.resources?.cpu || '— —'} 核 / ${record.resources?.memoryGiB || '— —'} GB · 镜像 ${record.imageVersion || '— —'} · ${deliveryDate(record.createdAt)}`)),
               h('td', null, h('div', { className: 'ad-record-actions' },
                 record.state !== 'DELETED' ? h(Fragment, null,
                   Button({ size: 'sm', variant: 'ghost', disabled: busy, onClick: () => action(record, record.cloudAgentId ? 'refresh' : 'reconcile') }, record.cloudAgentId ? '刷新状态' : '核对创建结果'),
@@ -349,7 +349,7 @@ export function createDeliveryPages({
             details[record.id] ? h('dl', { className: 'ad-detail' },
               h('dt', null, '云端 Agent'), h('dd', null, record.cloudAgentId || record.name || '等待创建结果'),
               h('dt', null, '运行时'), h('dd', null, RUNTIME_LABELS[record.runtime] || record.runtime),
-              h('dt', null, '运行镜像'), h('dd', null, `${record.imageVersion || '—'}${record.imageDigest ? ` · ${record.imageDigest}` : ''}`),
+              h('dt', null, '运行镜像'), h('dd', null, `${record.imageVersion || '— —'}${record.imageDigest ? ` · ${record.imageDigest}` : ''}`),
               h('dt', null, '构建版本'), h('dd', null, record.buildId),
               h('dt', null, '对话存储'), h('dd', null, storageSummary(record.resources))) : null)) : null))))),
         pageCount > 1 ? h('div', { className: 'ad-pager' },
@@ -643,7 +643,7 @@ export function createDeliveryPages({
         return h('tr', { key: item.id, 'data-selected': selectedBuild === item.id ? 'true' : undefined },
           h('td', null, h('label', { className: 'ad-radio' },
             h('input', { type: 'radio', name: 'delivery-build', 'aria-label': `选择版本 ${item.revision} ${item.id.slice(-8)}`, checked: selectedBuild === item.id, disabled: Boolean(guided) || deliveryBusy || agentLoading || !succeeded, onChange: () => setSelectedBuild(item.id) }),
-            `版本 ${item.revision || '—'}`)),
+            `版本 ${item.revision || '— —'}`)),
           h('td', { title: item.id }, `${deliveryDate(item.createdAt)} · ${item.id.slice(-8)}`),
           h('td', null, h('span', { className: 'studio-st', 'data-tone': succeeded ? 'ok' : String(item.status).toUpperCase() === 'FAILED' ? 'err' : 'neutral' }, succeeded ? '构建成功' : item.status || 'UNKNOWN')),
           h('td', null, h('div', { className: 'ad-table-cell-actions' },
@@ -674,7 +674,7 @@ export function createDeliveryPages({
           h('span', { className: 'studio-tile', 'aria-hidden': 'true' }, '✦'),
           h('div', { className: 'studio-row-main' },
             h('div', { className: 'studio-row-title' }, currentAgent?.metadata?.name || currentAgent?.name || selectedAgent || '暂无本地 Agent', h('code', { className: 'studio-row-id' }, selectedAgent)),
-            currentAgent ? h('div', { className: 'studio-row-meta' }, `${RUNTIME_LABELS[currentAgent.spec?.runtime?.type] || currentAgent.spec?.runtime?.type || 'Agent'} · 当前配置 r${currentAgent.metadata?.revision || '—'}`) : null),
+            currentAgent ? h('div', { className: 'studio-row-meta' }, `${RUNTIME_LABELS[currentAgent.spec?.runtime?.type] || currentAgent.spec?.runtime?.type || 'Agent'} · 当前配置 r${currentAgent.metadata?.revision || '— —'}`) : null),
           Select({ className: 'ad-agent-picker', 'aria-label': '目标 Agent', value: selectedAgent, onChange: chooseAgent, disabled: deliveryBusy },
             agents.length ? agents.map(item => { const id = item?.metadata?.id || item?.id; return h('option', { key: id, value: id }, item?.metadata?.name || item?.name || id); }) : h('option', { value: '' }, '暂无本地 Agent'))),
         embedded && !deploymentsOnly ? h('ol', { className: 'ad-delivery-progress', 'aria-label': '构建与部署进度' },
@@ -714,7 +714,7 @@ export function createDeliveryPages({
             hasCurrentBuild: guided ? Boolean(selectedBuild) : hasCurrentBuild, onBusyChange: setDeploymentBusy, embedded, mode,
             rollbackRequest: deploymentsOnly ? focus?.rollbackRequest : undefined })
           : h(Fragment, null, deploymentsOnly ? null : Section({ id: 'sec-deploy', 'data-delivery-section': 'deploy', number: 2, done: hasLiveDeployment && hasCurrentBuild, current: hasCurrentBuild && !hasLiveDeployment, title: '部署', className: !selectedBuild ? 'ad-step-dimmed' : undefined, meta: !selectedBuild ? '构建成功后可以部署' : undefined, help: '当前 Host 没有连接 AgentEngine Server，云端发布不可用；已构建的版本仍可导出运行包或在独立 Host 中运行。' },
-            Row({ title: 'Build' }, Select({ value: selectedBuild, onChange: event => setSelectedBuild(event.target.value), disabled: directServerMode }, h('option', { value: '' }, readyBuilds.length ? '请选择 Build' : '暂无成功 Build'), readyBuilds.map(item => h('option', { key: item.id, value: item.id }, `${item.id} · Revision ${item.revision || '—'}`)))),
+            Row({ title: 'Build' }, Select({ value: selectedBuild, onChange: event => setSelectedBuild(event.target.value), disabled: directServerMode }, h('option', { value: '' }, readyBuilds.length ? '请选择 Build' : '暂无成功 Build'), readyBuilds.map(item => h('option', { key: item.id, value: item.id }, `${item.id} · Revision ${item.revision || '— —'}`)))),
             Row({ title: '区域' }, Input({ value: region, onChange: event => setRegion(event.target.value), disabled: directServerMode })),
             Row({ title: '环境' }, Input({ value: environment, onChange: event => setEnvironment(event.target.value), disabled: directServerMode })),
             h('div', { className: 'studio-cfoot' }, Button({ variant: hasCurrentBuild && !hasLiveDeployment ? 'primary' : 'outline', onClick: createDeployment, disabled: directServerMode || saving || !selectedBuild }, saving ? '提交中…' : '提交部署'))),
@@ -723,7 +723,7 @@ export function createDeliveryPages({
               ? h('table', { className: 'studio-tbl ad-local-records' },
                 h('thead', null, h('tr', null, h('th', null, '实例'), h('th', null, '状态'))),
                 h('tbody', null, deployments.slice(0, 8).map(item => h('tr', { key: item.id },
-                  h('td', null, item.id || '—'), h('td', null, h('span', { className: 'studio-st', 'data-tone': item.status === 'READY' ? 'ok' : 'neutral' }, item.status || 'UNKNOWN'))))))
+                  h('td', null, item.id || '— —'), h('td', null, h('span', { className: 'studio-st', 'data-tone': item.status === 'READY' ? 'ok' : 'neutral' }, item.status || 'UNKNOWN'))))))
               : Note(null, '暂无部署记录。'),
             deploymentsOnly ? null : Collapsible({ summary: `操作记录（${visibleOperations.length}）` },
               visibleOperations.length

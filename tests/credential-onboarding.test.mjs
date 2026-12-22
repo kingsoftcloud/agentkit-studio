@@ -60,9 +60,13 @@ test('first Studio overview checks the redacted Host credential status and offer
   assert.doesNotMatch(overview, /localStorage\.setItem\([^\n]*apiKey/i);
 });
 
-test('credential guide opens the official DSH settings surface', () => {
+test('credential guide and model shortcuts open the Studio-owned model settings surface', () => {
   assert.match(settings, /agentkit-studio:open-settings/);
   assert.match(settings, /openSettings\?\.\(\)/);
+  assert.match(settings, /settings\.section/);
+  assert.match(settings, /id: 'models'/);
+  assert.match(settings, /createModelsPage/);
+  assert.match(models, /className: 'ak-models'/);
 });
 
 test('credential guide is a DSH settings onboarding step with retry and deferred entry', () => {
@@ -106,6 +110,18 @@ test('first missing credential opens the guide, existing readiness stays quiet, 
   assert.equal(acked.modal(), null, 'dismissed first-run stays quiet');
 });
 
+test('explicit credential deletion clears the deferred-onboarding marker', async () => {
+  let marker = '1';
+  const storage = { getItem: () => marker, setItem: value => { marker = value; }, removeItem: () => { marker = null; } };
+  const ui = onboardingHarness({ statuses: [{ configured: false }], localStorage: storage });
+  await ui.settle();
+  assert.equal(ui.modal(), null);
+  ui.window.dispatchEvent({ type: 'agentkit-studio:model-credential-changed', detail: { configured: false } });
+  await ui.settle();
+  assert.equal(marker, null);
+  assert.ok(ui.modal(), 'the guide reopens after the key was explicitly removed');
+});
+
 test('the DSH onboarding coordinator owns completion and model settings navigation', () => {
   assert.match(onboarding, /complete\(\)/);
   assert.match(onboarding, /openSection\('models'\)/);
@@ -145,6 +161,10 @@ test('explicit onboarding shows a retryable Host error', async () => {
   await ui.settle();
   assert.ok(ui.modal());
   assert.ok(ui.footerButtons().some(button => button.children.includes('重试')));
+  const walk = node => node && typeof node === 'object' ? [node, ...(node.children || []).flatMap(walk)] : [];
+  const model = walk(ui.modal()).find(node => node.type === 'ModelSettingsSection');
+  assert.equal(model?.props.simple, false, 'Host startup failure keeps the full model card visible');
+  assert.match(JSON.stringify(ui.modal()), /正在启动本地服务，请稍候再试（本地服务仍在启动）/);
 });
 
 test('a Host reconnect rechecks readiness; transport failure shows a connecting state', async () => {

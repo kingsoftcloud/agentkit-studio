@@ -30,12 +30,16 @@ const MODEL_DRAFT_EDIT = 'edit';
 const MODEL_DRAFT_NEW = 'new';
 const MODEL_DRAFT_REMOVED = 'removed';
 const modelDrafts = new Map();
+// Secret inputs never display a stored value. Keep the user's explicit key
+// edit separate from the redacted profile draft so clearing a field can be
+// persisted as a deletion while an untouched blank field keeps its secret.
+const modelCredentialEdits = new Map();
 const CLOUD_FIELDS = ['cloudAccessKey', 'cloudSecretKey', 'cloudAccountId', 'cloudRegion', 'cloudServerUrl', 'cloudBucket'];
 let modelProfileSequence = 0;
 const newProfileId = () => `profile-${Date.now().toString(36)}-${++modelProfileSequence}`;
 
 /** Forget every in-memory draft (tests, and any surface that discards drafts). */
-export function clearModelSettingsDrafts() { modelDrafts.clear(); clearProviderDrafts(); }
+export function clearModelSettingsDrafts() { modelDrafts.clear(); modelCredentialEdits.clear(); clearProviderDrafts(); }
 
 /** The model ids that currently hold an in-memory draft (tests/diagnostics). */
 export function modelSettingsDraftKeys() { return [...modelDrafts.keys()]; }
@@ -234,6 +238,7 @@ export function createModelSettingsSection({
     };
     const setApiKey = (index, value) => {
       const name = form.profiles[index].credentialName;
+      if (name) modelCredentialEdits.set(name, String(value || '').trim() ? 'set' : 'clear');
       setSharedField(profile => profile.credentialName === name, 'apiKey', value);
     };
     // 请求头行也只活在内存草稿里：保存时才归一化成 `profile.headers` 的普通
@@ -360,10 +365,13 @@ export function createModelSettingsSection({
           if (mode === 'all') { setSelectedKey(incomplete.id); setEditing(true); }
           throw new Error(incomplete.modelName ? `模型 ${incomplete.modelName} 需要填写 API 地址` : '每个模型配置都需要填写模型名称');
         }
-        const keys = Object.fromEntries([...configuration.providers, ...configuration.profiles].map(item => [item.credentialName, String(item.apiKey || '').trim()]).filter(([, value]) => value));
+        const keys = Object.fromEntries([...configuration.providers, ...configuration.profiles]
+          .map(item => [item.credentialName, String(item.apiKey || '').trim()])
+          .filter(([name, value]) => value || modelCredentialEdits.get(name) === 'clear'));
         const profiles = rawProfiles.map((profile, index) => ({ ...profile, default: index === defaultIndex }));
         const first = profiles.find(profile => profile.default === true) || profiles[0];
-        if (mode === 'model' && !keys[first.credentialName] && !modelStatus[first.credentialName]?.configured) throw new Error('请填写模型 API Key');
+        const explicitlyCleared = modelCredentialEdits.get(first.credentialName) === 'clear';
+        if (mode === 'model' && !keys[first.credentialName] && !modelStatus[first.credentialName]?.configured && !explicitlyCleared) throw new Error('请填写模型 API Key');
         const payload = { modelProvider: first.provider, modelBaseUrl: first.baseUrl, modelName: first.modelName, modelProfiles: profiles, modelProfileKeys: keys, cloudAccountId: configuration.cloudAccountId.trim(), cloudRegion: configuration.cloudRegion.trim(), cloudServerUrl: configuration.cloudServerUrl.trim(), cloudBucket: configuration.cloudBucket.trim() };
         if (mode === 'all' || providerDraftCount()) payload.modelConnections = configuration.providers.map(providerMetadata).filter(Boolean);
         if (configuration.cloudAccessKey?.trim()) payload.cloudAccessKey = configuration.cloudAccessKey.trim();
@@ -379,7 +387,11 @@ export function createModelSettingsSection({
           cloudServerUrl: savedState.cloud?.cloudServerUrl ?? '', cloudBucket: savedState.cloud?.cloudBucket ?? '',
         };
         await hostRemote.updateSettings(payload);
-        await hostRemote.syncModelCredential();
+        const clearedCredentials = [...modelCredentialEdits].filter(([, action]) => action === 'clear').map(([name]) => name);
+        if (typeof hostRemote.deleteCredential === 'function') {
+          for (const name of clearedCredentials) await hostRemote.deleteCredential(name);
+        }
+        const credentialStatus = await hostRemote.syncModelCredential();
         const discoveredProfiles = await hydrateModelInputs(profiles, { admitProtocol: true });
         const persistedProfiles = runtimeProfiles(discoveredProfiles);
         await hostRemote.updateSettings({ modelProfiles: persistedProfiles });
@@ -389,7 +401,8 @@ export function createModelSettingsSection({
         setForm(current => ({ ...current, ...configuration,
           profiles: configuration.profiles.map(profile => ({ ...profile, apiKey: '' })),
           providers: configuration.providers.map(provider => ({ ...provider, apiKey: '' })), cloudAccessKey: '', cloudSecretKey: '' }));
-        window.dispatchEvent(new CustomEvent('agentkit-studio:model-credential-changed'));
+        const credentialDetail = typeof credentialStatus?.configured === 'boolean' ? { configured: credentialStatus.configured } : undefined;
+        window.dispatchEvent(new CustomEvent('agentkit-studio:model-credential-changed', credentialDetail ? { detail: credentialDetail } : undefined));
         setMessage([
           '模型配置已保存',
           clampedOutputs.length ? `最大输出已按上下文窗口折算：${clampedOutputs.join('、')}` : '',

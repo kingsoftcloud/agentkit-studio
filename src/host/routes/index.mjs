@@ -2,7 +2,7 @@ import { createKsxcRoute } from './ksxc.mjs';
 import { createHostRoutes } from './host.mjs';
 import { createTemplateRoutes } from './templates.mjs';
 import { createResourceRoutes } from './resources.mjs';
-import { createCredentialRoute } from './credentials.mjs';
+import { createCredentialDeleteRoute, createCredentialRoute } from './credentials.mjs';
 import { createBuildRoutes } from './builds.mjs';
 import { createDeploymentRoutes } from './deployments.mjs';
 import { createModelRoutes } from './models.mjs';
@@ -23,6 +23,7 @@ export function createStudioRoutes(ctx, services) {
   const deps = { ...createIntegrationServices(ctx), ...services, ctx };
   const resources = createResourceRoutes(deps);
   const credentials = createCredentialRoute(deps);
+  const deleteCredential = createCredentialDeleteRoute(deps);
   const builds = createBuildRoutes(deps);
   const models = createModelRoutes(deps);
   const templates = createTemplateRoutes(deps);
@@ -30,7 +31,7 @@ export function createStudioRoutes(ctx, services) {
     templates, platform: templates, teams: templates, 'team-templates': templates, 'template-resources': templates, 'template-workflows': templates,
     host: createHostRoutes(deps),
     resources, mcp: resources,
-    credentials: (_endpoint, payload) => credentials(payload),
+    credentials: (endpoint, payload) => endpoint === 'delete' ? deleteCredential(payload) : credentials(payload),
     builds, operations: builds,
     deployments: createDeploymentRoutes(deps),
     models, settings: models,

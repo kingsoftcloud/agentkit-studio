@@ -345,7 +345,7 @@ export function createResourceDialogs({
         onChange: () => toggle(candidate), 'aria-label': `选择 ${candidate.displayName || candidate.name}` }),
       h('div', { style: { flex: 1, minWidth: 0 } },
         h('strong', { style: { color: BRAND.ink, fontSize: '12px' } }, candidate.displayName || candidate.name),
-        h('div', { style: { color: BRAND.inkMuted, fontSize: '10px', marginTop: '3px' } }, `${candidate.path || '—'} · ${candidate.version || '未知版本'} · ${candidate.fileCount || 0} 文件`),
+        h('div', { style: { color: BRAND.inkMuted, fontSize: '10px', marginTop: '3px' } }, `${candidate.path || '— —'} · ${candidate.version || '未知版本'} · ${candidate.fileCount || 0} 文件`),
         candidate.risk?.requiresReview ? h('span', { style: { color: 'var(--dsw-alias-state-warn-primary, #8a5b13)', fontSize: '10px' } }, '包含脚本或网络标记，需人工复核') : null,
         candidate.diagnostics?.length ? h('div', { style: { color: BRAND.inkMuted, fontSize: '11px' } }, candidate.diagnostics[0]) : null),
       h(Pill, { tone: candidate.status === 'ready' ? 'accent' : 'signal' }, ({ conflict: '可覆盖', invalid: '无效', imported: '已导入' })[candidate.status] || '可导入'),

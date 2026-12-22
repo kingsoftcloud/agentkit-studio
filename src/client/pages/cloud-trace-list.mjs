@@ -27,11 +27,11 @@ export function createCloudTraceList({ ui, hostRemote }) {
   const hasDuration = trace => Number.isFinite(trace.DurationMs) && trace.DurationMs >= 0;
   function endTime(trace) {
     const end = hasDuration(trace) ? Date.parse(trace.StartedAt) + trace.DurationMs : NaN;
-    return h('span', { title: '按开始时间和耗时计算' }, Number.isFinite(end) ? operationalDate(new Date(end)) : '—');
+    return h('span', { title: '按开始时间和耗时计算' }, Number.isFinite(end) ? operationalDate(new Date(end)) : '— —');
   }
 
   function tokens({ TokenUsage: usage }) {
-    if (!usage) return '—';
+    if (!usage) return '— —';
     const fmt = n => n.toLocaleString('zh-CN');
     const breakdown = ['输入 ' + fmt(usage.Input), '缓存读取 ' + fmt(usage.CacheRead), '输出 ' + fmt(usage.Output)].join(' · ');
     return h('span', { title: breakdown, 'aria-label': fmt(usage.Total) + ' Tokens，' + breakdown,
@@ -144,7 +144,7 @@ export function createCloudTraceList({ ui, hostRemote }) {
         control: Filter({ label: '筛选运行状态', value: query.status,
           options: [['all', '全部状态'], ...statuses.map(id => [id, cloudRunStatus(id)[0]])],
           onChange: event => restart({ status: event.target.value }) }) }],
-      ['耗时（s）', trace => hasDuration(trace) ? seconds.format(trace.DurationMs / 1000) : '—', sortable('DurationMs', '耗时（s）')],
+      ['耗时（s）', trace => hasDuration(trace) ? seconds.format(trace.DurationMs / 1000) : '— —', sortable('DurationMs', '耗时（s）')],
       ['Tokens', tokens],
       ['开始时间', trace => operationalDate(trace.StartedAt), sortable('StartedAt', '开始时间')],
       ['结束时间', endTime, sortable('EndedAt', '结束时间')],

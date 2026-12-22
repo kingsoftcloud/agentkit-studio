@@ -145,6 +145,19 @@ test('global config supports multiple model profiles with separate redacted cred
   assert.equal(text.includes('sk-openai'), true);
 });
 
+test('clearing a model profile key removes the durable secret instead of retaining it', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'agentkit-global-clear-key-'));
+  const config = createGlobalConfiguration({ home, env: { AGENTKIT_HOME: home } });
+  await config.update({
+    modelProfiles: [{ id: 'clear-me', provider: 'custom', modelName: 'clear-me', baseUrl: 'https://gateway.test/v1', credentialName: 'CLEAR_ME_KEY', enabled: true }],
+    modelProfileKeys: { CLEAR_ME_KEY: 'secret-before-clear' },
+  });
+  await config.update({ modelProfileKeys: { CLEAR_ME_KEY: '' } });
+  assert.equal((await config.resolve()).values.modelProfiles[0].apiKey, '');
+  assert.equal((await config.describe()).modelProfiles[0].credentialConfigured, false);
+  assert.doesNotMatch(await readFile(join(home, 'config.yaml'), 'utf8'), /secret-before-clear/);
+});
+
 test('global config keeps exactly one explicit default when profiles are reordered or legacy-shaped', async () => {
   const home = await mkdtemp(join(tmpdir(), 'agentkit-global-default-'));
   const config = createGlobalConfiguration({ home, env: { AGENTKIT_HOME: home } });

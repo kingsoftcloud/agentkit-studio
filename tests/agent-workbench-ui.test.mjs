@@ -94,7 +94,8 @@ function harness(initialAgent, agentWorkbench, extraProps, extraRemote, extraUi)
   }
   const walk = node => {
     if (node == null || typeof node !== 'object') return [];
-    if (['AgentPodLogs', 'PublishConfirm', 'CloudTraceList', 'SessionPicker'].includes(node.type?.name)) return [node];
+    if (['AgentPodLogs', 'PublishConfirm', 'CloudTraceList', 'SessionPicker', 'ReleaseHistory'].includes(node.type?.name)) return [node];
+    if (['AgentPodLogs', 'PublishConfirm', 'ReleaseHistory'].includes(node.type?.name)) return [node];
     const content = typeof node.type === 'function' ? [node.type(node.props)] : node.children;
     return [node, ...content.flatMap(walk)];
   };
@@ -501,7 +502,11 @@ test('switching cloud targets suppresses the previous target and focuses the exa
     reads.push({ input, signal });
     if (input.deploymentId === targetB.id) return new Promise(resolve => { finishSecond = resolve; });
     return Promise.resolve({ localAgent: local, deployments: [targetA, targetB], selectedDeploymentId: targetA.id, cloudAgent: cloud(targetA), frozenAgent: frozen, cloudStatus: 'available' });
-  }, { onBack });
+  }, { onBack }, { listCloudAgentVersions: async (agentId, page) => ({
+    AgentId: agentId, Page: page, PageSize: 10, TotalCount: 2,
+    Versions: [{ VersionId: 'v-observed', VersionName: '当前版本', Status: 'current' },
+      { VersionId: 'v-previous', VersionName: '历史版本', Status: 'historical', CanRollback: true }],
+  }) });
   await ui.settle();
   assert.equal(ui.selector('选择云端部署目标').props.value, targetA.id);
   assert.ok(ui.text('冻结版本文本'));
@@ -537,19 +542,17 @@ test('switching cloud targets suppresses the previous target and focuses the exa
     { tab: 'observability', agentId: targetB.cloudAgentId, section: 'observe', source: 'cloud' });
   ui.changeTab('versions');
   await ui.settle();
-  const versions = ui.nodes().find(node => node.props.ariaLabel === '云端版本管理');
-  assert.equal(versions.props.value, 'platform');
+  const versions = ui.nodes().find(node => node.props.ariaLabel === '版本管理');
+  assert.deepEqual(versions.props.items.map(item => item.label), ['发布记录', '版本信息']);
+  assert.equal(versions.props.value, 'history');
   assert.equal(ui.find('delivery'), undefined);
-  versions.props.onChange('deployments');
+  versions.props.onChange('definition');
   await ui.settle();
-  assert.deepEqual(ui.find('delivery').props, { embedded: true, mode: 'deployments', focus: {
-    tab: 'delivery', agentId: localId, section: 'deploy', deploymentId: targetB.id, buildId: targetB.buildId,
-  } });
-  ui.nodes().find(node => node.props.ariaLabel === '云端版本管理').props.onChange('definition');
+  await new Promise(resolve => setImmediate(resolve));
   await ui.settle();
-  assert.ok(ui.text('当前云端定义'));
-  assert.ok(ui.text('当前运行版本'));
-  assert.ok(ui.text('v-observed'));
+  assert.ok(ui.text('云端版本'));
+  assert.ok(ui.nodes().some(node => node.type?.name === 'CloudAgentVersions'));
+  assert.equal(ui.text('当前云端定义'), false);
   assert.equal(ui.find('delivery'), undefined);
 });
 

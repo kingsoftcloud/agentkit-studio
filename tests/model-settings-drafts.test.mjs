@@ -136,6 +136,18 @@ test('saving persists the drafts, then clears the chip and the promoted save but
   assert.equal(unsavedChip(reopened), undefined, 'a later mount does not resurrect a saved draft');
 });
 
+test('an explicitly cleared API key is included as a deletion save', async () => {
+  const view = modelSettingsHarness();
+  await view.settle();
+  await selectModel(view, 0);
+  apiKey(view).props.onChange({ target: { value: 'temporary-key' } });
+  await view.settle();
+  apiKey(view).props.onChange({ target: { value: '' } });
+  await view.settle();
+  await view.save();
+  assert.deepEqual(view.writes[0].modelProfileKeys, { ALPHA_KEY: '' });
+});
+
 test('adding or cancelling a provider never creates an empty model', async () => {
   const view = modelSettingsHarness({ host: {
     probeModelEndpoint: async () => ({ items: [{ id: 'research-chat', input: ['text'] }] }),
