@@ -173,7 +173,7 @@ export function createCloudSessionStatus({
     const deployment = agent.deployment, bindings = agent.spec?.bindings || {}, plugins = bindings.plugins || [];
     const runtimeLabel = { codex: 'Codex', 'dsh-native': 'DSH Native' }[agent.spec?.runtime?.type] || agent.framework || agent.spec?.runtime?.type || 'ManagedRuntime';
     const modelNames = (deployment.models || [deployment.model]).filter(Boolean);
-    const environment = deployment.environment ? `${deployment.environment === 'pre-online' ? '预发' : deployment.environment} · ${deployment.region || '—'}` : '托管 Runtime';
+    const environment = deployment.environment ? `${deployment.environment === 'pre-online' ? '预发' : deployment.environment} · ${deployment.region || '— —'}` : '托管 Runtime';
     const pairs = managedRuntime
       ? [['云端 Agent', agent.metadata.id], ['Runtime', runtimeLabel], ['状态', deployment.state || agent.metadata.status || '未知'], ['当前绑定模型', modelNames.join('、') || '由托管 Runtime 决定']]
       : [['云端实例', agent.metadata.id], ['环境', environment], ['当前部署版本', `r${agent.metadata.revision} · ${deployment.buildId}`], ['当前绑定模型', modelNames.join('、')],
@@ -196,7 +196,7 @@ export function createCloudSessionStatus({
         taskView ? h('summary', { tabIndex: 0, style: { cursor: 'pointer', fontSize: 13, color: BRAND.inkMuted } }, '查看会话绑定与执行凭据') : null,
         h('dl', { style: { display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', gap: '10px 18px', overflowWrap: 'anywhere' } }, pairs.map(([key, value]) => h(Fragment, { key }, h('dt', null, key), h('dd', { style: { margin: 0 } }, value)))),
         showReceipt && receipt && !running && !state?.running && (!task?.traceId || task.traceId === receipt.traceId) ? h('div', null, h('h4', null, '本机留存 · 已核验响应来源'), h('p', null, `${receipt.status} · ${receipt.provenance.model} · ${operationalDate(receipt.completedAt)}`),
-          h('p', { style: { overflowWrap: 'anywhere', fontSize: '12px' } }, `本轮版本：r${receipt.provenance.revision || '—'} · ${receipt.provenance.buildId}`),
+          h('p', { style: { overflowWrap: 'anywhere', fontSize: '12px' } }, `本轮版本：r${receipt.provenance.revision || '— —'} · ${receipt.provenance.buildId}`),
           receipt.provenance.resourceBindings ? h('p', { style: { fontSize: '12px', overflowWrap: 'anywhere' } }, '本轮绑定：',
             [`MCP ${(receipt.provenance.resourceBindings.mcpServers || []).join('、') || '无'}`, `Skill ${(receipt.provenance.resourceBindings.skills || []).join('、') || '无'}`,
               ...(receipt.provenance.resourceBindings.platform || []).map(item => `${{ 'knowledge-base': '知识库', 'memory-instance': '记忆库', 'skill-space': 'Skill Center' }[item.kind] || item.kind} ${item.id}`)].join(' · ')) : null,

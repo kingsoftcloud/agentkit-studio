@@ -13,12 +13,12 @@ export function operationalId(item, fallback = '') {
   return String(item?.metadata?.id || item?.id || item?.Id || item?.caseId || item?.traceId || item?.TraceId || item?.runId || item?.RunId || fallback);
 }
 
-export function operationalLabel(item, fallback = '—') {
+export function operationalLabel(item, fallback = '— —') {
   return String(item?.metadata?.name || item?.name || item?.Name || item?.title || item?.Title || item?.displayName || item?.DisplayName || fallback);
 }
 
 export function operationalDate(value) {
-  if (!value) return '—';
+  if (!value) return '— —';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
 }

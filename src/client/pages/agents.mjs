@@ -11,6 +11,7 @@ import { createCloudSessionPage } from './cloud-session.mjs';
 
 const filters = [['all', '全部'], ['linked', '已关联云端'], ['local-only', '仅本地']];
 const columns = ['Agent 名称 / ID', '状态', '负责人', '最近更新时间', '操作'];
+const EMPTY_VALUE = '— —';
 const agentIdOf = agent => agent?.metadata?.id || agent?.id || '';
 const listDateFormat = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' });
 
@@ -19,7 +20,7 @@ const cloudStates = {
   deleting: ['删除中', 'loading'], failed: ['发布失败', 'danger'], unknown: ['状态未知', 'neutral'],
 };
 const localStates = {
-  imported: ['已从云端导入', 'neutral'], pending: ['发布待确认', 'loading'], current: ['无未发布变更', 'neutral'], changed: ['有未发布变更', 'warn'], unknown: ['状态未知', 'neutral'], none: ['—', 'neutral'],
+  imported: ['已从云端导入', 'neutral'], pending: ['发布待确认', 'loading'], current: ['无未发布变更', 'neutral'], changed: ['有未发布变更', 'warn'], unknown: ['状态未知', 'neutral'], none: [EMPTY_VALUE, 'neutral'],
 };
 
 export function createAgentPages({ ui, window = globalThis.window, hostRemote, actions }) {
@@ -193,6 +194,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     const [catalog, setCatalog] = useState(null);
     const [request, setRequest] = useState(null);
     const [createMenuOpen, setCreateMenuOpen] = useState(false);
+    const createMenuCloseTimer = useRef(null);
     const [feedback, setFeedback] = useState(null);
     const [renaming, setRenaming] = useState(null);
     const renamePending = useRef(false);
@@ -207,6 +209,25 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     const rows = current?.items || [];
     const total = current?.total || 0;
     const warnings = current?.warnings || [];
+
+    const cancelCreateMenuClose = () => {
+      if (createMenuCloseTimer.current !== null) {
+        clearTimeout(createMenuCloseTimer.current);
+        createMenuCloseTimer.current = null;
+      }
+    };
+    const openCreateMenu = () => {
+      cancelCreateMenuClose();
+      setCreateMenuOpen(true);
+    };
+    const scheduleCreateMenuClose = () => {
+      cancelCreateMenuClose();
+      createMenuCloseTimer.current = setTimeout(() => {
+        createMenuCloseTimer.current = null;
+        setCreateMenuOpen(false);
+      }, 220);
+    };
+    useEffect(() => () => cancelCreateMenuClose(), []);
 
     async function load(background = false) {
       active.current?.abort();
@@ -343,14 +364,14 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         h('td', { role: 'cell' }, h('div', { className: 'ak-agent-row-status' },
           stateLine('云端', cloudStates[publicationState], verifiedCloud),
           stateLine('本地', deleting?.id === id && deleting.scope === 'local' ? ['删除中', 'loading'] : localStates[localState]))),
-        h('td', { role: 'cell', className: 'ak-agent-owner' }, h('span', { className: 'ak-agent-mobile-label', 'aria-hidden': true }, '负责人'), owner || '—'),
+        h('td', { role: 'cell', className: 'ak-agent-owner' }, h('span', { className: 'ak-agent-mobile-label', 'aria-hidden': true }, '负责人'), owner || EMPTY_VALUE),
         h('td', { role: 'cell', className: 'ak-agent-updated' }, h('span', { className: 'ak-agent-mobile-label', 'aria-hidden': true }, '最近更新'),
-          date ? h('time', { dateTime: date.toISOString(), title: date.toLocaleString('zh-CN') }, listDateFormat.format(date)) : '—'),
+          date ? h('time', { dateTime: date.toISOString(), title: date.toLocaleString('zh-CN') }, listDateFormat.format(date)) : EMPTY_VALUE),
         h('td', { role: 'cell' }, h('div', { className: 'ak-agent-row-actions' },
           editable && onEdit ? action('编辑', () => onEdit(selected), !!deleting) : null,
           canDelete && onDelete ? action('删除', () => remove(row), !!deleting) : null,
           row.localAgent && onPublish ? action('发布云端', () => onPublish(selected), !!deleting || localState === 'pending' || (linked.length === 1 && localState === 'current') || ['publishing', 'deleting'].includes(publicationState)) : null,
-          !editable && !canDelete ? '—' : null)));
+          !editable && !canDelete ? EMPTY_VALUE : null)));
     };
     const skeletons = [0, 1, 2].map(row => h('tr', { key: row, 'aria-hidden': true }, columns.map(column => h('td', { key: column }, h('span', { className: 'ak-agent-skeleton' })))));
     const ready = status === 'ready' || status === 'refreshing' || status === 'stale';
@@ -369,11 +390,14 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
           '运行目标', agentIcon(h, 'pager-chevron')) : null),
       h('div', { className: 'ak-agents-toolbar' },
         visible ? h(Menu, { open: createMenuOpen, portal: true, align: 'start',
-          listClassName: 'studio-menu ak-agent-create-menu', onClose: () => setCreateMenuOpen(false),
+          listClassName: 'studio-menu ak-agent-create-menu', onClose: () => { cancelCreateMenuClose(); setCreateMenuOpen(false); },
           anchor: Button({ variant: 'primary', className: 'ak-agent-create', 'aria-haspopup': 'menu',
-            'aria-expanded': createMenuOpen, onClick: () => setCreateMenuOpen(open => !open) }, agentIcon(h, 'add'), '新建') },
+            'aria-expanded': createMenuOpen, 'aria-label': '新建', title: '新建 Agent',
+            onMouseEnter: openCreateMenu, onMouseLeave: scheduleCreateMenuClose, onFocus: openCreateMenu,
+            onClick: () => { cancelCreateMenuClose(); setCreateMenuOpen(true); } }, agentIcon(h, 'add'), '新建') },
         [['智能新建', onSmartCreate], ['手动新建', onManualCreate], ['从专家模板创建', onOpenTemplates]].map(([label, run]) =>
-          h(MenuItemButton, { key: label, onSelect: () => { setCreateMenuOpen(false); run?.(); } }, label))) : null,
+          h(MenuItemButton, { key: label, onMouseEnter: cancelCreateMenuClose, onMouseLeave: scheduleCreateMenuClose,
+            onSelect: () => { cancelCreateMenuClose(); setCreateMenuOpen(false); run?.(); } }, label))) : null,
         visible && nativeTarget && onOpenNativeDsh ? Button({ variant: 'ghost', onClick: () => onOpenNativeDsh(nativeTarget) }, '打开 DEV 原生 DSH 会话') : null,
         h('div', { className: 'ak-agent-directory-tools' },
           Search({ label: '搜索 Agent', placeholder: '请输入名称或 ID 关键词', value: query,

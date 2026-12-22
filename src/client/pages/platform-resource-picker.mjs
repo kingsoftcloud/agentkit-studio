@@ -83,7 +83,7 @@ export function createPlatformResourcePicker({
           h('div', { className: 'ak-agent-field-head' },
             h('span', { className: 'af-field-label' }, compactLabel, HelpTip(description)),
             h('div', { className: 'ak-agent-field-actions' },
-              Button({ size: 'sm', variant: 'ghost', 'aria-label': `刷新${compactLabel}`, disabled: status === 'loading',
+              Button({ size: 'sm', variant: 'ghost', className: 'studio-refresh-control', 'aria-label': `刷新${compactLabel}`, title: `刷新${compactLabel}`, disabled: status === 'loading',
                 onClick: () => void load(kind) }, agentIcon(h, 'refresh')),
               externalLink(h, 'https://agentkit.console.ksyun.com/#' + consolePath, createLabel))),
           picker, statusNote);

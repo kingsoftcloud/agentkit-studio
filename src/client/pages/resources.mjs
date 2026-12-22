@@ -225,7 +225,7 @@ export function createResourcePages({
         h('button', { type: 'button', 'aria-label': '资源上一页', disabled: page <= 0 || status === 'loading', onClick: () => void previousPage(), style: pagerButtonStyle(page <= 0 || status === 'loading') }, '‹'),
         h('span', null, `${page + 1}/${pageCount}`),
         h('button', { type: 'button', 'aria-label': '资源下一页', disabled: !nextCursor || status === 'loading', onClick: () => void nextPage(), style: pagerButtonStyle(!nextCursor || status === 'loading') }, '›')));
-    const sourceLabel = item => isPlatform ? cloudKinds[cloudKind].provider : ({ local: '本地配置', 'local-import': '本地导入', 'catalog-import': '本地安装', 'agentengine-server': 'AgentKit 云端' })[item.source] || item.source || item.provider || item.origin || '—';
+    const sourceLabel = item => isPlatform ? cloudKinds[cloudKind].provider : ({ local: '本地配置', 'local-import': '本地导入', 'catalog-import': '本地安装', 'agentengine-server': 'AgentKit 云端' })[item.source] || item.source || item.provider || item.origin || '— —';
     const kindDetail = item => resourceKind === 'skill' && item.source === 'agentengine-server' ? '技能空间'
       : item.contract?.model || item.contract?.entrypoint || item.contract?.transport || item.server?.transport?.toUpperCase() || item.region || item.version;
     const needle = query.trim().toLowerCase();
@@ -368,7 +368,7 @@ export function createResourcePages({
         h('input', { type: 'search', value: query, onChange: event => setQuery(event.target.value), placeholder: `搜索${resourceLabel}`, 'aria-label': '搜索资源',
           style: { ...inputStyle(), marginTop: 0, marginLeft: 'auto', height: '32px', width: '220px', maxWidth: '100%' } }),
         h('div', { className: 'resource-toolbar-actions' },
-          h('button', { type: 'button', 'aria-label': '刷新', title: '刷新', onClick: () => void reloadCatalog(), style: { ...ghostButtonStyle(), width: '32px', minHeight: '32px', borderRadius: '50%' } }, h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': 'true' }, h('path', { d: 'M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1', strokeLinecap: 'round', strokeLinejoin: 'round' }))),
+          h('button', { type: 'button', className: 'studio-refresh-control', 'aria-label': '刷新', title: '刷新', onClick: () => void reloadCatalog() }, h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': 'true' }, h('path', { d: 'M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1', strokeLinecap: 'round', strokeLinejoin: 'round' }))),
           null)),
       status === 'loading' ? h(EmptyState, { icon: '·', title: '正在读取资源目录', detail: cloudOnly ? `正在读取云端${resourceLabel}。` : '' }) : null,
       status === 'unconfigured' && connect,

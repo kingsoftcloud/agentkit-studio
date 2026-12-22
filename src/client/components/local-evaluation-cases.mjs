@@ -37,7 +37,7 @@ export function createLocalEvaluationCases(ui, hostRemote) {
   const { useTraceConversation } = createLocalTraceConversation(ui.React, hostRemote);
   const { TraceTrajectory } = createLocalTraceFacts(ui, hostRemote);
   const note = value => h('p', { className: 'ak-eval-note' }, value);
-  const tokenCount = n => Number.isSafeInteger(n) && n >= 0 ? n.toLocaleString('zh-CN') : '—';
+  const tokenCount = n => Number.isSafeInteger(n) && n >= 0 ? n.toLocaleString('zh-CN') : '— —';
 
   const { valueBlock: content, fields } = createTraceContent(ui.React);
   function valueBlock(label, value, missing = '未记录', detail) {

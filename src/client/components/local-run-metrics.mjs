@@ -1,6 +1,6 @@
 import { formatShare } from './trace/span-model.mjs';
 
-const exact = value => Number.isFinite(value) ? value.toLocaleString() : '—';
+const exact = value => Number.isFinite(value) ? value.toLocaleString() : '— —';
 const timestamp = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
   second: '2-digit', fractionalSecondDigits: 3, hourCycle: 'h23',
@@ -29,7 +29,7 @@ export function localTraceSummary(h, trace, status, location) {
   const hasDistribution = combined > 0 && combined === total;
   const breakdown = [['input', '输入', input], ['output', '输出', output]];
   const ms = trace.durationMs;
-  const duration = Number.isFinite(ms) ? (ms >= 1000 ? exact(ms / 1000) + ' s' : exact(ms) + ' ms') : '—';
+  const duration = Number.isFinite(ms) ? (ms >= 1000 ? exact(ms / 1000) + ' s' : exact(ms) + ' ms') : '— —';
   const time = value => {
     if (value == null || value === '') return null;
     const date = new Date(value);
@@ -50,7 +50,7 @@ export function localTraceSummary(h, trace, status, location) {
           h('i', { style: { width: (100 * input / combined) + '%' } })),
         (hasCount(input) || hasCount(output)) && h('ul', { className: 'ak-summary-token-breakdown', 'aria-label': 'Token 用量分布' },
           breakdown.map(([kind, label, count]) => h('li', { key: kind, 'data-kind': kind },
-            h('span', null, label), h('b', null, hasCount(count) ? exact(count) : '—'),
+            h('span', null, label), h('b', null, hasCount(count) ? exact(count) : '— —'),
             hasDistribution && h('small', null, formatShare(count, total)))))))),
     h('div', { className: 'ak-summary-details' },
       fields('运行信息', [['执行位置', location], ['开始时间', time(trace.startedAt)], ['结束时间', time(trace.completedAt)],

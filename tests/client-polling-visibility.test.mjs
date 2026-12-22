@@ -732,7 +732,7 @@ test('local evaluation controls query the Host page and keep counts, scores and 
   await settle();
   assert.deepEqual(requests, [{ agentId: 'agent', view: 'summary', page: '1', pageSize: '20', order: 'desc' }]);
   assert.equal(cells().length, 20);
-  assert.deepEqual(cells().slice(0, 2).map(row => [row[0].children[0], row[4], row[5]]), [['new', '—', '1/2'], ['old', '0.0', '2/2']]);
+  assert.deepEqual(cells().slice(0, 2).map(row => [row[0].children[0], row[4], row[5]]), [['new', '— —', '1/2'], ['old', '0.0', '2/2']]);
   find('button', '运行记录 下一页').props.onClick();
   await settle();
   assert.equal(requests.at(-1).page, '2');

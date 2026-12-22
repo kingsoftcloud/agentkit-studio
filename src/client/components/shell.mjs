@@ -59,8 +59,8 @@ export function createStudioShell({
       ref: frame,
       style: { height: '100%', minHeight: 0, minWidth: 0, overflow: 'auto', background: 'var(--dsw-alias-bg-base, #ffffff)', color: BRAND.ink, fontFamily: 'inherit' },
     },
-    h('main', { 'data-studio-shell-main': 'true', className: 'studio-page', style: { minWidth: 0, maxWidth: `var(--studio-page-max-width, ${page === 'overview' ? '1180px' : '960px'})`, margin: '0 auto', padding: '0 var(--studio-page-inline-padding, clamp(24px, 4vw, 48px)) 72px' } },
-      page !== 'agents' && h('header', { 'data-studio-header': 'true', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', marginBottom: '24px' } },
+    h('main', { 'data-studio-shell-main': 'true', className: 'studio-page', style: { width: '100%', minWidth: 0, boxSizing: 'border-box', maxWidth: 'var(--studio-page-max-width, 960px)', margin: '0 auto', padding: '0 var(--studio-page-inline-padding, clamp(24px, 4vw, 48px)) var(--studio-page-bottom-padding, 48px)' } },
+      page !== 'agents' && h('header', { 'data-studio-header': 'true', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--studio-page-header-gap, 16px)', marginBottom: 'var(--studio-page-header-bottom, 24px)' } },
         library ? h('nav', { 'aria-label': '资源库视图', className: 'ak-library-switch' },
           h('button', { type: 'button', 'aria-pressed': !discover, onClick: () => showManaged() }, '我的资源'),
           h('button', { type: 'button', 'aria-pressed': !!discover, onClick: () => setDiscover('all') }, '发现'))
@@ -71,17 +71,18 @@ export function createStudioShell({
   }
 
   function StudioPanelIcon({ size, active, glyph, panelId }) {
-    const paths = {
-      'studio-overview': h('path', { d: 'M5 11 12 5l7 6v7h-5v-5h-4v5H5v-7Z', fill: 'none', stroke: 'currentColor', strokeWidth: '1.7', strokeLinejoin: 'round' }),
-      'studio-agents': h('path', { d: 'm12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Zm5.5 12.5.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z', fill: 'none', stroke: 'currentColor', strokeWidth: '1.5', strokeLinejoin: 'round' }),
-      'studio-resources': h('path', { d: 'm12 3 8 8-8 8-8-8 8-8Zm0 5 3 3-3 3-3-3 3-3Z', fill: 'none', stroke: 'currentColor', strokeWidth: '1.6', strokeLinejoin: 'round' }),
-      'studio-operations': h('path', { d: 'M5 19 19 5m0 0h-7m7 0v7', fill: 'none', stroke: 'currentColor', strokeWidth: '1.8', strokeLinecap: 'round', strokeLinejoin: 'round' }),
+    const icons = {
+      'studio-overview': ['ak-iconfont-kpc', 'k-icon-home'],
+      'studio-agents': ['ak-iconfont-starflow', 'k-icon-agentdevelopmentplatform'],
+      'studio-resources': ['ak-iconfont-starflow', 'k-icon-resouremanagement'],
+      'studio-operations': ['ak-iconfont-starflow', 'k-icon-agentengine'],
     };
+    const [fontClass, iconClass] = icons[panelId] || ['ak-iconfont-kpc', 'k-icon-home'];
     return h('span', {
       'aria-hidden': 'true',
       'data-studio-panel-id': panelId || undefined,
       style: { display: 'inline-grid', placeItems: 'center', width: String(size) + 'px', height: String(size) + 'px', borderRadius: '5px', color: active ? BRAND.accentStrong : 'currentColor', background: active ? BRAND.accentSoft : 'transparent', fontSize: size >= 18 ? '16px' : '14px', fontWeight: 700 },
-    }, h('svg', { width: Math.max(14, Number(size || 18) - 1), height: Math.max(14, Number(size || 18) - 1), viewBox: '0 0 24 24', fill: 'none' }, paths[panelId] || h('path', { d: 'M5 12h14', stroke: 'currentColor', strokeWidth: '1.7', strokeLinecap: 'round' })));
+    }, h('span', { className: `ak-iconfont ${fontClass} ${iconClass}`, style: { width: '100%', height: '100%', fontSize: size >= 18 ? '16px' : '14px' } }));
   }
 
   function SettingsRow({ label, value, detail, tone = 'neutral' }) {

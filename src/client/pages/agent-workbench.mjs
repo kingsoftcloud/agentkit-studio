@@ -17,6 +17,7 @@ import { createCloudAgentVersions } from './cloud-agent-versions.mjs';
 import { createCloudDraftRestore } from './cloud-draft-restore.mjs';
 import { createCloudSessionTurns } from './cloud-session-turns.mjs';
 import { createCloudTraceList } from './cloud-trace-list.mjs';
+import { createAgentAvatar } from '../components/agent-avatar.mjs';
 
 const localTabs = [
   { id: 'define', label: '定义' }, { id: 'delivery', label: '发布' }, { id: 'local-run', label: '本地运行' },
@@ -27,7 +28,7 @@ const localRunTabs = [
 const cloudTabs = [
   { id: 'overview', label: '概览' }, { id: 'versions', label: '版本管理' }, { id: 'cloud-run', label: '云端运行' }, { id: 'automation', label: '自动化' },
 ];
-const versionTabs = [{ id: 'platform', label: '云端版本' }, { id: 'history', label: '云端发布记录' }, { id: 'deployments', label: '部署记录' }, { id: 'definition', label: '版本信息' }];
+const versionTabs = [{ id: 'history', label: '发布记录' }, { id: 'definition', label: '版本信息' }];
 const cloudLabels = { available: '已关联', linked: '已关联', 'not-linked': '未关联', 'selection-required': '待选部署目标', unknown: '状态未知' };
 export const agentCloudLabel = status => cloudLabels[status] || cloudLabels.unknown;
 const cloudBadges = {
@@ -53,6 +54,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
   const { React: { createElement: h, useEffect, useMemo, useRef, useState }, EmptyState, Pill, StudioSubnav, StudioPageTabs,
     RUNTIME_LABELS, DEPLOYMENT_LABELS, Menu, MenuItemButton, DeliveryPage, ObservabilityPage, AutomationPage, EvaluationPage, ResourceDialog } = ui;
   const { Button, Collapsible, Note, Section, Select, Summary, Switch } = createFormKit(ui);
+  const AgentAvatar = createAgentAvatar(ui);
   const ExpandableText = createExpandableText(ui);
   const AgentBuildComparison = createAgentBuildComparison({ ui, hostRemote });
   const { ReleaseHistory, VersionDiff, CurrentVersion } = createCloudReleaseViews({ ui, hostRemote });
@@ -97,7 +99,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       Section({ title: '基本信息' }, fields([
         ['运行时', RUNTIME_LABELS[runtime] || runtime], ['更新时间', metadata.updatedAt && operationalDate(metadata.updatedAt)],
         ['当前运行版本', runningVersion],
-        ['描述', spec.description || metadata.description ? h(ExpandableText, { key: agentId(agent), text: spec.description || metadata.description, label: '描述' }) : '—'],
+        ['描述', spec.description || metadata.description ? h(ExpandableText, { key: agentId(agent), text: spec.description || metadata.description, label: '描述' }) : '— —'],
       ])),
       prompts.map(([label, value]) => Section({ key: label, title: label, className: 'ak-workbench-prompt' },
         h(ExpandableText, { key: agentId(agent), text: value, label }))),
@@ -109,13 +111,13 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       ])),
       Section({ title: '能力与资源' }, h('div', { className: 'ak-workbench-resource-grid' },
         h('div', null, h('h4', null, '本地资源与能力'), fields([
-          ['Native 工具', runtime === 'dsh-native' ? '由运行时管理' : bindingSummary(bindings.tools) || '—'],
-          ['MCP 服务', bindingSummary(bindings.mcpServers) || '—'], ['本地技能', bindingSummary(bindings.skills) || '—'],
+          ['Native 工具', runtime === 'dsh-native' ? '由运行时管理' : bindingSummary(bindings.tools) || '— —'],
+          ['MCP 服务', bindingSummary(bindings.mcpServers) || '— —'], ['本地技能', bindingSummary(bindings.skills) || '— —'],
         ])),
         h('div', null, h('h4', null, '云端资源与能力'), fields([
-          ['知识库', bindingSummary(resources.filter(resource => resource.kind === 'knowledge-base')) || '—'],
-          ['记忆库', bindingSummary(resources.filter(resource => resource.kind === 'memory-instance')) || '—'],
-          ['云端技能空间', bindingSummary(resources.filter(resource => resource.kind === 'skill-space')) || '—'],
+          ['知识库', bindingSummary(resources.filter(resource => resource.kind === 'knowledge-base')) || '— —'],
+          ['记忆库', bindingSummary(resources.filter(resource => resource.kind === 'memory-instance')) || '— —'],
+          ['云端技能空间', bindingSummary(resources.filter(resource => resource.kind === 'skill-space')) || '— —'],
           ['跨会话记忆', remote && typeof spec.memory?.enabled !== 'boolean' ? '云端未返回' : spec.memory?.enabled ? '已开启' : '未开启'],
         ])))),
       target || resourcesForDeploy ? Section({ title: '云上部署' }, fields([
@@ -135,9 +137,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const [view, setView] = useState(initialCloud ? 'cloud' : 'local');
     const initialTabs = initialCloud ? cloudTabs : localTabs;
     const [tab, setTab] = useState(initialTabs.find(item => item.id === initialTab)?.id || initialTabs[0].id);
-    const [versionTab, setVersionTab] = useState('platform');
+    const [versionTab, setVersionTab] = useState('history');
     const [release, setRelease] = useState(null);
-    const [rollbackRequest, setRollbackRequest] = useState(null);
     const [turnsAgent, setTurnsAgent] = useState(null);
     const [runTab, setRunTab] = useState(runTabs[0].id);
     const [localRunTab, setLocalRunTab] = useState('observe');
@@ -146,7 +147,6 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const [retry, setRetry] = useState(0);
     const [backgroundRead, setBackgroundRead] = useState(0);
     const readingDetail = useRef(false);
-    const [cloudRollback, setCloudRollback] = useState(null);
     const opening = useRef({ selection, refreshKey, preferCached: !publishOnOpen && !deliveryAfterSave });
     const [menuOpen, setMenuOpen] = useState(false);
     const [deliveryIntent, setDeliveryIntent] = useState(deliveryIntents.get(initialCloud ? initialAgent?.deployment?.agentId : id) || null);
@@ -236,34 +236,14 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const targetId = target?.id;
     const watchKey = deploymentWatchKey(targets);
     const pendingManagedRollout = target?.deploymentType === 'ManagedRuntime' && !['READY', 'AVAILABLE_UPDATING'].includes(target.state);
-    const rollback = cloudRollback?.selection === selection && cloudRollback.refreshKey === refreshKey ? cloudRollback : null;
-    const rollbackPending = rollback?.status === 'submitted';
     const observedVersionId = cloud?.deployment?.observedVersionId;
-    const servingStatus = cloud?.metadata?.status;
-    const rollbackObserved = rollback && rollback.agentId === cloudId && observedVersionId === rollback.targetVersionId;
-    useEffect(() => {
-      if (!rollbackPending) return;
-      const finish = status => setCloudRollback(previous => previous === rollback ? { ...previous, status } : previous);
-      if (rollbackObserved) { finish('ready'); return; }
-      if (rollback.agentId === cloudId && (['FAILED', 'DELETING', 'DELETED'].includes(servingStatus)
-        || (observedVersionId && observedVersionId !== rollback.expectedVersionId))) { finish('unconfirmed'); return; }
-      const timeout = setTimeout(() => finish('unconfirmed'), Math.max(0, rollback.deadline - Date.now()));
-      return () => clearTimeout(timeout);
-    }, [rollback, rollbackPending, rollbackObserved, cloudId, observedVersionId, servingStatus]);
-    const canChat = verified && (view === 'local' ? localId : cloudId && !pendingManagedRollout && !rollbackPending && !versionChanged && !publishing && cloud?.deployment?.available !== false);
-    const watchCloud = rollbackPending || Boolean(verified && cloud && publishing);
+    const canChat = verified && (view === 'local' ? localId : cloudId && !pendingManagedRollout && !versionChanged && !publishing && cloud?.deployment?.available !== false);
+    const watchCloud = Boolean(verified && cloud && publishing);
     useEffect(() => {
       if (!visible || !verified || !hostRemote.refreshDeployment) return;
       return followDeployments(watchKey, { refresh: hostRemote.refreshDeployment, document: window?.document,
         watchCloud, reload: () => { if (!readingDetail.current) setBackgroundRead(value => value + 1); } });
     }, [visible, verified, watchKey, watchCloud, selection]);
-    const ownerId = target?.agentId;
-    const deployedBuildId = target?.buildId;
-    const scopedRollback = rollbackRequest?.deploymentId === targetId && rollbackRequest?.cloudAgentId === cloudId ? rollbackRequest : null;
-    const cloudDelivery = useMemo(() => ({
-      tab: 'delivery', agentId: ownerId, section: 'deploy', deploymentId: targetId, buildId: deployedBuildId,
-      ...(scopedRollback ? { rollbackRequest: scopedRollback } : {}),
-    }), [ownerId, targetId, deployedBuildId, scopedRollback]);
     const localRun = useMemo(() => ({ tab: 'observability', section: 'observe', source: 'local', agentId: localId }), [localId]);
     const cloudRun = useMemo(() => ({ tab: 'observability', section: 'observe', source: 'cloud', agentId: cloudId }), [cloudId]);
     useEffect(() => {
@@ -283,29 +263,21 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       setMenuOpen(false);
       setView(next);
       setTab(next === 'local' ? 'define' : 'overview');
-      setVersionTab('platform');
+      setVersionTab('history');
       setRelease(null);
-      setRollbackRequest(null);
       setCopyStatus('');
     };
     const chooseTarget = event => {
       const selected = targets.find(item => item.id === event.target.value);
       if (selected) {
         setRelease(null);
-        setRollbackRequest(null);
         setSelection({ agentId: selected.agentId, deploymentId: selected.id });
       }
     };
     const chooseVersionTab = next => {
       if (next === versionTab) return;
       setRelease(null);
-      setRollbackRequest(null);
       setVersionTab(next);
-      if (next === 'platform' && targetId) setRetry(value => value + 1);
-    };
-    const reviewRollback = request => {
-      setRollbackRequest(request);
-      setVersionTab('deployments');
     };
     const chat = async prompt => {
       const chatId = view === 'local' ? localId : cloudId;
@@ -323,7 +295,6 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const deliveryTargets = targets.filter(item => item.cloudAgentId);
     const chooseTab = next => {
       if (next === 'delivery') setDeliveryIntent(deliveryIntents.get(localId) || null);
-      if (next !== tab) setRollbackRequest(null);
       setTab(next);
     };
     const startDelivery = (deploymentId, buildId) => {
@@ -409,10 +380,9 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     };
     const onViewDeployment = record => {
       if (record?.agentId !== localId || !record.id || !record.cloudAgentId) return;
-      setRollbackRequest(null);
       setSelection({ agentId: localId, deploymentId: record.id });
       setView('cloud');
-      setVersionTab('deployments');
+      setVersionTab('history');
       setTab('versions');
     };
     const onViewCloudPublications = record => {
@@ -430,6 +400,12 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const openRelease = record => {
       setRelease(record ? { agentId: cloudId, record } : null);
       setVersionTab('history');
+    };
+    const onCloudRollback = result => {
+      if (result?.agentId && result.agentId !== cloudId) return;
+      setRelease(null);
+      setActionError('');
+      setRetry(value => value + 1);
     };
     const copyId = async () => {
       try { await window.navigator.clipboard.writeText(displayId); setCopyStatus('已复制'); }
@@ -515,11 +491,11 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
             h('li', null, linkedDraftRestore
               ? '仅支持恢复当前线上版本对应的已发布构建，不支持历史版本、云端草稿或已构建但未发布的版本。'
               : '仅从当前线上版本导入名称、描述和系统提示词。模型和资源需在本地重新绑定。'))
-            : h('p', null, '当前没有可验证的线上版本，请先查看云端版本和部署状态。'),
+            : h('p', null, '当前没有可验证的线上版本，请先查看发布记录和版本信息。'),
           restore && hostRemote.listCloudAgentVersions
             ? h(CurrentVersion, { agentId: cloudId, refreshKey: [refreshKey, retry, observedVersionId], recovery: true, observedVersionId })
             : restore && observedVersionId && h('p', { className: 'ak-draft-version' }, '恢复版本：' + observedVersionId + '（线上）'),
-          restore || Button({ variant: 'outline', onClick: () => { pickView('cloud'); setTab('versions'); } }, '查看云端版本')));
+          restore || Button({ variant: 'outline', onClick: () => { pickView('cloud'); setTab('versions'); } }, '查看发布记录')));
       else if (tab === 'define' && displayLocal) body = h(Definition, { agent: displayLocal, target: displayTarget, runningVersion: displayCloud?.deployment?.observedVersionId,
         modelResources: modelResources?.runtime === runtime ? modelResources?.items : null });
       else if (!local) body = h(EmptyState, { title: pending ? '正在读取本地定义' : '当前工作区没有此 Agent 的本地草稿' });
@@ -573,26 +549,18 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
         content = h(ReleaseHistory, { key: cloudId, agentId: cloudId, refreshKey: JSON.stringify([refreshKey, retry]),
           selected: release?.agentId === cloudId ? release.record : null, onSelect: openRelease,
           cloud, visible, onLogs: canReadPodLogs ? openPodLogs : null });
-      } else if (cloudId && versionTab === 'platform') {
-        content = h(CloudAgentVersions, { key: cloudId, agentId: cloudId,
-          cloud, observedVersionId, refreshKey, refreshAttempt: retry, rollbackPending,
-          deployment: target, onRelease: openRelease, onRollback: hostRemote.prepareDeploymentUpdate && hostRemote.applyDeploymentUpdate ? reviewRollback : null,
-          onCloudRollback: cloud.managedRuntime && isManagedRuntimeType(cloud.spec?.runtime?.type) && hostRemote.prepareCloudRollback && hostRemote.applyCloudRollback
-            ? result => {
-              setCloudRollback({ ...result, expectedVersionId: observedVersionId, selection, refreshKey, deadline: Date.now() + 120000, status: 'submitted' });
-              setBackgroundRead(value => value + 1);
-            } : null });
-      } else if (cloudId && versionTab === 'deployments') {
-        content = targetId && ownerId ? h(DeliveryPage, { focus: cloudDelivery, embedded: true, mode: 'deployments' })
-          : h(EmptyState, { title: '暂无可读取的 Studio 部署版本' });
-      } else if (cloud) {
-        content = h('div', { className: 'ak-workbench-sections' },
-          Section({ title: frozen ? '部署使用的冻结定义' : '当前云端定义', className: 'ak-workbench-card ak-workbench-version-summary',
-            action: frozen && local ? h(AgentBuildComparison, { agent: local, selectedBuildId: target?.buildId }) : null }, cloudFacts),
-          h(Definition, { agent: frozen || cloud, target }));
+      } else if (cloud && hostRemote.listCloudAgentVersions) {
+        content = h(CloudAgentVersions, { key: cloudId, agentId: cloudId, cloud,
+          observedVersionId, refreshKey: JSON.stringify([refreshKey, retry]), refreshAttempt: retry,
+          deployment: target || null, rollbackPending: publishing || pendingManagedRollout,
+          onCloudRollback, onRelease: version => {
+            if (!version?.ReleaseId) return;
+            openRelease({ AgentId: cloudId, ReleaseId: version.ReleaseId, VersionId: version.VersionId,
+              VersionName: version.VersionName, ReleaseState: version.Status });
+          } });
       }
       body = h('div', { className: 'ak-workbench-subview' },
-        h(StudioSubnav, { variant: 'segmented', items: versionTabs, value: versionTab, onChange: chooseVersionTab, ariaLabel: '云端版本管理' }), content);
+        h(StudioSubnav, { variant: 'segmented', items: versionTabs, value: versionTab, onChange: chooseVersionTab, ariaLabel: '版本管理' }), content);
     } else {
       body = h('div', { className: 'ak-workbench-sections' },
         displayCloud ? h('div', { className: 'ak-workbench-view-hint' }, displayFrozen && displayTarget?.revision ? `部署版本 r${displayTarget.revision} · 只读` : '当前云端定义 · 只读') : null,
@@ -606,12 +574,13 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const draftDisabled = !localId || !verified || deleting;
     const displayName = display?.metadata?.name || displayId;
     return h('div', { className: 'ak-workbench', 'data-studio-agent-workbench': id, 'data-view': view, 'data-missing-draft': missingDraft || undefined, 'aria-busy': pending || undefined },
-      h('nav', { className: 'ak-workbench-back', 'aria-label': '返回列表' },
-        Button({ variant: 'ghost', 'aria-label': personal ? '返回我的专家' : '返回智能体列表', onClick: onBack, autoFocus: true },
+      h('nav', { className: 'ak-workbench-back', 'aria-label': '返回列表', 'data-studio-no-drag': true,
+        style: { WebkitAppRegion: 'no-drag', pointerEvents: 'auto' } },
+        Button({ variant: 'ghost', 'aria-label': personal ? '返回我的专家' : '返回智能体列表', onClick: onBack, autoFocus: true, 'data-studio-no-drag': true,
+          style: { WebkitAppRegion: 'no-drag', pointerEvents: 'auto' } },
           agentIcon(h, 'back')), h('span', { 'aria-current': 'page' }, displayName)),
       h('header', { className: 'studio-page-header ak-workbench-heading' },
-        expertPortrait(h, display, 56) || h('span', { className: 'ak-workbench-cloud-icon' },
-          h('img', { alt: '', src: '/agentkit/assets/agent-workbench/welcome-mascot.png', width: 36, height: 36 })),
+        expertPortrait(h, display, 56) || AgentAvatar({ agent: display || initialAgent, avatarId: displayId, size: 56 }),
         h('div', { className: 'ak-workbench-title' },
           h('div', { className: 'ak-workbench-row ak-workbench-name' },
             h('h1', null, displayName),
@@ -621,18 +590,18 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
           h('div', { className: 'ak-workbench-meta' },
             h('span', { className: 'ak-workbench-id' }, h('code', null, displayId),
               Button({ size: 'sm', variant: 'ghost', onClick: copyId, 'aria-label': '复制 Agent ID', title: '复制 Agent ID' }, agentIcon(h, 'copy')),
-              copyStatus ? h('span', { role: 'status' }, copyStatus) : null),
+              copyStatus ? h('span', { className: 'studio-toast', role: 'status' }, copyStatus) : null),
             !missingDraft && displayCloud?.metadata?.creationSource && h('span', null, { studio: 'Studio 创建', console: '控制台创建' }[displayCloud.metadata.creationSource]),
             !missingDraft && cloudId && hostRemote.listCloudAgentVersions && h(CurrentVersion, { agentId: cloudId, refreshKey: [refreshKey, retry, observedVersionId] }),
             local?.metadata?.restoreSource ? h(Pill, null, local.metadata.restoreSource.kind === 'cloud-declaration' ? '从云端定义导入' : '已从云端恢复') : null)),
-        Button({ className: 'ak-workbench-refresh', size: 'sm', variant: 'ghost', disabled: pending, 'aria-label': '刷新 Agent 详情', title: '刷新',
-          onClick: () => { setRollbackRequest(null); setRetry(value => value + 1); } }, refreshIcon(h))),
+        Button({ className: 'ak-workbench-refresh studio-refresh-control', size: 'sm', variant: 'ghost', disabled: pending, 'aria-label': '刷新 Agent 详情', title: '刷新',
+          onClick: () => { setRetry(value => value + 1); } }, refreshIcon(h))),
       h('div', { className: 'ak-workbench-viewline' },
         h(StudioSubnav, { variant: 'segmented', items: [{ id: 'local', label: '本地 Agent' }, { id: 'cloud', label: '云端 Agent' }], value: view, onChange: pickView, ariaLabel: 'Agent 视角' }),
         cloudTarget || (view === 'cloud' && target ? h('span', { className: 'ak-workbench-target-label' }, deploymentLocationLabel(target)) : null),
         h('div', { className: 'studio-page-actions ak-workbench-actions' },
           ui.agentPresetsUnavailable && canChat && !canOpenCloudSession && h(Pill, null, '智能体对话需使用 Studio 桌面端'),
-          !ui.agentPresetsUnavailable && Button({ size: 'sm', variant: draftActions ? 'outline' : 'primary', 'aria-label': view === 'local' ? '对话 · 本地 Agent' : undefined,
+          !ui.agentPresetsUnavailable && Button({ size: 'sm', className: 'ak-workbench-chat-action', variant: draftActions ? 'outline' : 'primary', 'aria-label': view === 'local' ? '对话 · 本地 Agent' : undefined,
             disabled: !canChat || binding || deleting, onClick: () => chat() },
             agentIcon(h, 'chat'), binding ? '正在打开对话…' : view === 'local' ? '对话' : '对话 · 云端 Agent'),
           canOpenCloudSession ? Button({ size: 'sm', variant: 'outline', disabled: binding || deleting,
@@ -642,13 +611,10 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
             deleting ? '删除中…' : '删除') : null,
           draftActions ? Button({ size: 'sm', variant: 'outline', disabled: draftDisabled, onClick: () => onEdit(localId) }, '编辑') : null,
           draftActions ? Button({ size: 'sm', variant: 'primary', disabled: draftDisabled || publishDisabled, title: localState === 'current' ? '当前草稿已发布' : undefined, onClick: prepareDelivery }, missingDraft ? '发布至云端' : deliveryLabel) : null,
-          options.length ? h(Menu, { open: menuOpen, align: 'end', portal: true, compact: true, onClose: () => setMenuOpen(false),
+          options.length ? h(Menu, { open: menuOpen, align: 'end', portal: true, compact: true, listClassName: 'studio-menu ak-agent-detail-menu', onClose: () => setMenuOpen(false),
             anchor: Button({ size: 'sm', variant: 'ghost', 'aria-label': '更多操作', 'aria-haspopup': 'menu', 'aria-expanded': menuOpen, onClick: () => setMenuOpen(!menuOpen) }, '···') }, options) : null)),
       !missingDraft && h(StudioPageTabs, { items: view === 'local' ? localTabs : cloudTabs, value: tab, onChange: chooseTab, ariaLabel: view === 'local' ? '本地 Agent 功能' : '云端 Agent 功能' }),
       error ? Note({ role: 'alert', tone: 'warn' }, cached ? `刷新失败，当前显示上次读取的详情。${error}` : error) : null,
-      view === 'cloud' && rollback && (rollbackPending || (rollback.status === 'unconfirmed' && !rollbackObserved))
-        ? Note({ role: 'status', tone: rollbackPending ? undefined : 'warn' }, rollbackPending
-          ? `已提交回滚至 ${rollback.label}，正在核对云端运行版本…` : `尚未确认 ${rollback.label} 已生效，请刷新云端版本或查看云端发布记录。`) : null,
       actionError ? Note({ role: 'alert', tone: 'danger' }, actionError) : null,
       pending ? Note({ role: 'status' }, cached ? '正在刷新 Agent 详情…' : '正在读取 Agent 详情…') : null,
       view === 'cloud' && isCurrent && !error ? detail?.warnings?.map(warning => Note({ key: warning.code || warning.message, tone: 'warn' }, warning.message)) : null,

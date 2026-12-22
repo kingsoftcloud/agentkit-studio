@@ -282,9 +282,9 @@ export function createCloudSessionTurns({ ui, hostRemote, navigator = globalThis
                 disabled: typeof navigator?.clipboard?.writeText !== 'function', onClick: () => copyRun(turn.runId) }, '复制')) : null),
             h('td', null, h('code', null, sessionId)),
             h('td', null, badge(turn?.status)),
-            h('td', null, abnormal.has(turn?.status) ? [turn.stage, turn.errorCode].filter(Boolean).join(' · ') || '待核对' : '—'),
-            h('td', null, turn?.startedAt ? '开始 ' + operationalDate(turn.startedAt) : turn?.updatedAt ? '更新 ' + operationalDate(turn.updatedAt) : '—'),
-            h('td', null, Number.isFinite(turn?.durationMs) ? turn.durationMs + ' ms' : '—'),
+            h('td', null, abnormal.has(turn?.status) ? [turn.stage, turn.errorCode].filter(Boolean).join(' · ') || '待核对' : '— —'),
+            h('td', null, turn?.startedAt ? '开始 ' + operationalDate(turn.startedAt) : turn?.updatedAt ? '更新 ' + operationalDate(turn.updatedAt) : '— —'),
+            h('td', null, Number.isFinite(turn?.durationMs) ? turn.durationMs + ' ms' : '— —'),
             h('td', null, Button({ variant: 'ghost', size: 'sm', onClick: () => open(sessionId, turn?.runId) }, abnormal.has(turn?.status) ? '查看异常 Turn' : '查看 Turn')))))))
           : h(EmptyState, { title: emptyTitle, action: directoryItems.length && (onlyAbnormal || keyword)
             ? Button({ variant: 'outline', onClick: () => { setOnlyAbnormal(false); setQuery(''); } }, '查看本页全部运行') : null }),

@@ -1,11 +1,11 @@
 export default String.raw`
 [data-studio-page="overview"] {
   container: studio-overview / inline-size;
-  --studio-page-inline-padding: clamp(16px, 2.1vw, 32px);
-  --studio-page-title-size: 24px;
-  --studio-page-title-line-height: 36px;
+  --studio-page-inline-padding: clamp(24px, 4vw, 48px);
+  --studio-page-title-size: 20px;
+  --studio-page-title-line-height: 28px;
 }
-[data-studio-page="overview"] .studio-page { --studio-page-max-width: clamp(860px, 74cqi, 1160px); }
+[data-studio-page="overview"] .studio-page { --studio-page-max-width: 960px; }
 [data-studio-page="overview"] [data-studio-header] { flex-wrap: wrap; }
 .studio-overview { color: var(--agent-body); font-size: 14px; line-height: 1.55; }
 .studio-overview :is(h2, p, ol), .studio-overview-actions button { margin: 0; }

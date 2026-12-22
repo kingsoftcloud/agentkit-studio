@@ -280,8 +280,8 @@ export function createAgentPublication({ ui, hostRemote }) {
               h('td', null, h(Pill, { tone: 'accent' }, '本地发布')),
               h('td', null, versionLabel(item), runningVersion?.cloudAgentId === item.cloudAgentId && item.platformVersionId
                 && runningVersion?.versionId === item.platformVersionId ? h('small', { className: 'ak-publication-version' }, '当前运行') : null),
-              h('td', null, item.previousPlatformVersionId || '—'), h('td', null, operationalDate(item.createdAt)),
-              h('td', null, operationalDate(completedAt(item))), h('td', null, item.operator || '—')))
+              h('td', null, item.previousPlatformVersionId || '— —'), h('td', null, operationalDate(item.createdAt)),
+              h('td', null, operationalDate(completedAt(item))), h('td', null, item.operator || '— —')))
             : h('tr', null, h('td', { colSpan: recordColumns.length, className: 'ak-agent-table-empty' },
               error && !result ? '发布记录暂不可读' : !result ? '正在读取发布记录…' : rows.length ? '没有匹配的发布记录' : '暂无发布记录'))))),
         result?.total > rows.length ? Note(null, `显示最近 ${rows.length} 条 Studio 发布记录`) : null,

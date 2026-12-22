@@ -15,6 +15,8 @@ import cloudTraceListStyles from '../styles/cloud-trace-list.css.mjs';
 import cloudTraceDetailStyles from '../styles/cloud-trace-detail.css.mjs';
 import localEvaluationCasesStyles from '../styles/local-evaluation-cases.css.mjs';
 import dragRegionStyles from '../styles/drag-region.css.mjs';
+import agentAvatarStyles from '../styles/agent-avatar.css.mjs';
+import iconfontStyles from '../styles/iconfont.css.mjs';
 import { leaseDocumentResource } from './document-resource.mjs';
 import { AGENTKIT_STUDIO_BRAND as PRODUCT_BRAND, AGENTKIT_STUDIO_MARK_SVG as STUDIO_MARK_SVG } from '../../brand.js';
 
@@ -139,7 +141,7 @@ export function createProductDocumentEffects({ window = globalThis.window, docum
       if (ownerDocument.querySelector('style[data-agentkit-studio-forms]')) return () => {};
       const style = ownerDocument.createElement('style');
       style.setAttribute('data-agentkit-studio-forms', 'true');
-      style.textContent = formsStyles + overviewStyles + agentFormStyles + agentWorkbenchStyles
+      style.textContent = iconfontStyles + formsStyles + overviewStyles + agentFormStyles + agentWorkbenchStyles + agentAvatarStyles
         + `.ak-agent-avatar{background-image:url("${agentAvatarSheet}")}` + deliveryStyles + observabilityStyles + agentThemeStyles + automationStyles
         + traceComponentStyles + localTraceFactsStyles + localEvaluationCasesStyles + cloudTraceListStyles + cloudTraceDetailStyles + welcomeStyles;
       ownerDocument.head.append(style);

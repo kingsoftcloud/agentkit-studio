@@ -176,7 +176,7 @@ test('owner cells show the cloud creator for linked and cloud-only rows, and onl
   ]));
   await ui.settle();
   assert.deepEqual(ui.nodes().filter(node => node.props.className === 'ak-agent-owner').map(node => node.children.at(-1)),
-    ['云端创建人', '云端创建人', '本地作者', '—']);
+    ['云端创建人', '云端创建人', '本地作者', '— —']);
 });
 
 test('unified listing applies search and scope in the Host before paging; emptiness can be cleared', async () => {
@@ -250,6 +250,12 @@ test('the new menu opens the three creation modes and keeps runtime targets sepa
   const items = () => ui.nodes().filter(node => node.type === 'menuitem');
   assert.equal(ui.button('新建').props['data-variant'], 'primary');
   const modes = ['智能新建', '手动新建', '从专家模板创建'];
+  ui.button('新建').props.onMouseEnter();
+  await ui.settle();
+  assert.equal(menu().props.open, true);
+  menu().props.onClose();
+  await ui.settle();
+  assert.equal(menu().props.open, false);
   assert.deepEqual(items().map(item => item.children[0]), modes);
   for (const label of modes) {
     ui.button('新建').props.onClick();

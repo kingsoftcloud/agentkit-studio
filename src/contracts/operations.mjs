@@ -99,6 +99,7 @@ export const STUDIO_OPERATION_IDS = /* @__PURE__ */ Object.freeze(/** @type {con
   "mcp/probe",
   "mcp/delete",
   "credentials/put",
+  "credentials/delete",
   "settings/get",
   "settings/update",
   "skills/discover",

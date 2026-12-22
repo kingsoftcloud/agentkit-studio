@@ -45,7 +45,6 @@ export function studioApiEndpoint(value, protocol) {
   return baseUrl && protocol === 'anthropic-messages' ? piAiEndpoint(baseUrl, protocol) + '/v1' : baseUrl;
 }
 
-/** Harness appends `/messages` to an Anthropic API root with its version. */
 export function harnessModelEndpoint(baseUrl, protocol) {
   if (protocol !== 'anthropic-messages') return baseUrl;
   const url = new URL(baseUrl);

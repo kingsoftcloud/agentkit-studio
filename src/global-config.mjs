@@ -276,7 +276,11 @@ export function createGlobalConfiguration({ env = process.env, home = homedir(),
       for (const [field, value] of Object.entries(patch)) {
         if (field === 'modelProfileKeys') {
           const current = record(document.secrets.modelProfileKeys) ? document.secrets.modelProfileKeys : {};
-          for (const [name, key] of Object.entries(value)) if (String(key).trim()) current[name] = String(key).trim();
+          for (const [name, key] of Object.entries(value)) {
+            const normalized = String(key).trim();
+            if (normalized) current[name] = normalized;
+            else delete current[name];
+          }
           document.secrets.modelProfileKeys = current;
         } else if (SECRET_FIELDS.has(field)) {
           if (value.trim()) document.secrets[FIELDS[field][0]] = value.trim();

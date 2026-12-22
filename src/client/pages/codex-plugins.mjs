@@ -21,7 +21,7 @@ export function createCodexPluginPages({
     }, [pluginId, revision]);
     const labels = { callable: '可调用', disabled: '已禁用', 'not-callable': '尚不可调用', 'not-loaded': '未连接或未加载', unknown: '状态未确认' };
     return h('section', { style: { borderTop: '1px solid ' + BRAND.border, paddingTop: '16px', marginTop: '16px' } },
-      h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } }, h('h3', { style: { margin: 0, fontSize: '15px', color: BRAND.ink } }, '能力与连接状态'), h('button', { type: 'button', disabled: state.loading, onClick: () => setRevision(value => value + 1), 'aria-label': '刷新连接状态', title: '刷新连接状态', style: { ...buttonStyle(), width: '32px', padding: 0, border: 0 } }, refreshIcon(h))),
+      h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } }, h('h3', { style: { margin: 0, fontSize: '15px', color: BRAND.ink } }, '能力与连接状态'), h('button', { type: 'button', className: 'studio-refresh-control', disabled: state.loading, onClick: () => setRevision(value => value + 1), 'aria-label': '刷新连接状态', title: '刷新连接状态' }, refreshIcon(h))),
       state.loading ? h('p', { role: 'status' }, '正在读取插件能力和连接状态…') : null,
       state.error ? h('p', { role: 'alert', style: { color: BRAND.danger } }, state.error) : null,
       state.value ? h('div', { style: { fontSize: '12px', lineHeight: 1.7, color: BRAND.inkMuted } },
@@ -117,7 +117,7 @@ export function createCodexPluginPages({
         h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } }, h(Pill, { tone: !lifecycleAvailable(selected) ? 'signal' : 'accent' }, stateLabel(selected)), lifecycleButton(selected))),
       selected.description ? h('p', { style: { margin: 0, color: BRAND.ink, lineHeight: 1.65, fontSize: '12px', whiteSpace: 'pre-wrap' } }, selected.description) : null,
       h('dl', { style: { margin: 0, padding: '10px 0', borderTop: '1px solid ' + BRAND.border, borderBottom: '.5px solid ' + BRAND.border, display: 'grid', gap: '6px' } },
-        [['版本', selected.version], ['市场', selected.marketplaceName || selected.marketplace], ['来源', selected.source], ['分类', selected.category], ['状态', stateLabel(selected)]].map(([key, value]) => h('div', { key, style: { display: 'grid', gridTemplateColumns: '70px minmax(0, 1fr)', gap: '10px', fontSize: '11px' } }, h('dt', { style: { color: BRAND.inkMuted } }, key), h('dd', { style: { margin: 0, color: BRAND.ink, wordBreak: 'break-word' } }, value || '—')))),
+        [['版本', selected.version], ['市场', selected.marketplaceName || selected.marketplace], ['来源', selected.source], ['分类', selected.category], ['状态', stateLabel(selected)]].map(([key, value]) => h('div', { key, style: { display: 'grid', gridTemplateColumns: '70px minmax(0, 1fr)', gap: '10px', fontSize: '11px' } }, h('dt', { style: { color: BRAND.inkMuted } }, key), h('dd', { style: { margin: 0, color: BRAND.ink, wordBreak: 'break-word' } }, value || '— —')))),
       selected.error ? h('p', { role: 'alert', style: { margin: 0, color: BRAND.danger, whiteSpace: 'pre-wrap', fontSize: '12px' } }, selected.error.message || selected.error.diagnostic || selected.error.code || 'Codex 目录错误') : null,
       h('p', { style: { margin: 0, color: BRAND.inkMuted, fontSize: '12px', lineHeight: 1.6 } }, '插件在新建的 Codex Agent 会话中加载。需要登录的连接器沿用 Codex 授权状态。'),
       installed(selected) && selected.lifecycleAvailable !== false ? h(CodexPluginCapabilities, { key: `${id(selected)}:${revision}`, pluginId: id(selected) }) : null) : null;
@@ -130,7 +130,7 @@ export function createCodexPluginPages({
         h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
           h('input', { type: 'search', value: query, onChange: event => setQuery(event.target.value), placeholder: '搜索 Codex 插件', 'aria-label': '搜索 Codex 插件', style: { ...inputStyle(), marginTop: 0, flex: '1 1 260px' } }),
           h('button', { type: 'button', onClick: openInstall, disabled: Boolean(busyId), style: { ...buttonStyle(), background: BRAND.primaryFill, color: BRAND.primaryText, borderColor: 'transparent' } }, '添加 Codex 插件'),
-          h('button', { type: 'button', onClick: () => void load(), disabled: status === 'loading' || Boolean(busyId), 'aria-label': status === 'loading' ? '读取中…' : '刷新', title: '刷新', style: { ...buttonStyle(), width: '32px', padding: 0, border: 0 } }, refreshIcon(h))),
+          h('button', { type: 'button', className: 'studio-refresh-control', onClick: () => void load(), disabled: status === 'loading' || Boolean(busyId), 'aria-label': status === 'loading' ? '读取中…' : '刷新', title: '刷新' }, refreshIcon(h))),
         h('p', { style: { margin: 0, color: BRAND.inkMuted, fontSize: '12px', lineHeight: 1.6 } }, '安装状态与当前 Codex 配置共享。新建 Codex Agent 会话后加载插件，连接器仍需完成服务授权。'),
         status === 'loading' ? h(EmptyState, { icon: '·', title: '正在读取 Codex 插件目录', detail: '读取可用插件和当前安装状态。' }) : null,
         status !== 'loading' && visible.length ? h('div', { style: { maxHeight: 'min(65vh, 620px)', overflow: 'auto' } },

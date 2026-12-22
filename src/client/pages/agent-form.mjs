@@ -570,7 +570,7 @@ export function createAgentForm({
             h('div', { className: 'ak-agent-field-head' },
             h('span', { className: 'af-field-label' }, starflowSelected ? '星流 API-Key' : '模型凭证'),
             h('div', { className: 'ak-agent-field-actions' },
-            Button({ variant: 'ghost', size: 'sm', 'aria-label': '刷新模型', onClick: () => refreshKsxc(value => value + 1) }, agentIcon(h, 'refresh')),
+            Button({ variant: 'ghost', size: 'sm', className: 'studio-refresh-control', 'aria-label': '刷新模型', title: '刷新模型', onClick: () => refreshKsxc(value => value + 1) }, agentIcon(h, 'refresh')),
             form.runtime !== 'ksxc' ? externalLink(h, KSYUN_API_KEY_URL, '新建 API-Key') : null)),
             starflowSelected ? Select({ 'aria-label': '星流 API-Key', value: selectedConnection, onChange: event => {
               const sameModel = sourceModels.find(item => item.contract.connectionId === event.target.value && item.contract.model === chosenModel.contract.model);
