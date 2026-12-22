@@ -26,6 +26,87 @@ index 153d020f0833b9980bf03cb2b3024e893b8a0d00..2c063f997aa802a7ffbfa9f99eef76a7
  }
  
  /**
+diff --git a/apps/desktop/installer/restart-banner.h b/apps/desktop/installer/restart-banner.h
+index e9d403b514cbb1c501cf152811a0b161fe21a16a..646b44d71eed01cf3c139f0c91fc3dedd0d02b4c 100644
+--- a/apps/desktop/installer/restart-banner.h
++++ b/apps/desktop/installer/restart-banner.h
+@@ -56,7 +56,7 @@ inline INT_PTR CALLBACK DialogProc(HWND window, UINT message, WPARAM wp, LPARAM
+ }
+ 
+ // Size the localized paragraph with the font and wrapping used by its static control.
+-static void InstallerStyleRestartBanner(HWND window, LPCWSTR text,
++static void InstallerStyleRestartBanner(HWND window, LPCWSTR text, LPCWSTR productName,
+     LPCWSTR locale, LPCWSTR face, int logicalFontSize, COLORREF background, COLORREF foreground) {
+     const HWND label = GetDlgItem(window, restart_banner::bodyId);
+     const HWND icon = GetDlgItem(window, restart_banner::iconId);
+@@ -113,7 +113,7 @@ static void InstallerStyleRestartBanner(HWND window, LPCWSTR text,
+         (outer.top + outer.bottom - newHeight) / 2, newWidth, newHeight, SWP_NOACTIVATE | SWP_NOZORDER);
+     const HWND title = GetDlgItem(window, restart_banner::titleId);
+     SetWindowLongPtrW(title, GWL_STYLE, (GetWindowLongPtrW(title, GWL_STYLE) & ~SS_TYPEMASK) | SS_LEFT | SS_NOPREFIX);
+-    SetWindowTextW(title, L"DeepSeek Harness");
++    SetWindowTextW(title, productName);
+     SendMessageW(title, WM_SETFONT, reinterpret_cast<WPARAM>(state->titleFont), FALSE);
+     SetWindowPos(title, nullptr, padding + iconSize + gap, (height - textHeight) / 2,
+         width - 2 * padding - gap - iconSize, titleHeight, SWP_NOZORDER | SWP_SHOWWINDOW);
+diff --git a/apps/desktop/installer/restart-status.h b/apps/desktop/installer/restart-status.h
+index d19ea79921ed5b81d1495ac7f057d005a4f43fd7..ab5f0ddde6fc3f628204119de3120ff7e0d2dff9 100644
+--- a/apps/desktop/installer/restart-status.h
++++ b/apps/desktop/installer/restart-status.h
+@@ -52,7 +52,7 @@ static INT_PTR CALLBACK Dialog(HWND window, UINT message, WPARAM, LPARAM) {
+ // The shell host is a member of a private job from its first instruction. Parent exit
+ // terminates even a stuck window, without a child-to-installer IPC or acknowledgment.
+ extern "C" __declspec(dllexport) HANDLE __cdecl InstallerStartRestartStatus(LPCWSTR installer, LPCWSTR theme,
+-        int language, LPCWSTR text) noexcept {
++        int language, LPCWSTR productName, LPCWSTR text) noexcept {
+     try {
+         HMODULE module{};
+         if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+@@ -66,7 +66,7 @@ extern "C" __declspec(dllexport) HANDLE __cdecl InstallerStartRestartStatus(LPCW
+         launch->directory = system;
+         launch->program = std::wstring(system) + L"\\rundll32.exe";
+         launch->command = L"\"" + launch->program + L"\" \"" + dll + L"\",ShowRestartStatus \"" +
+-            installer + L"\" " + std::to_wstring(language) + L" " + theme + L" " + text;
++            installer + L"\" " + std::to_wstring(language) + L" " + theme + L" \"" + productName + L"\" " + text;
+         HANDLE owner = CreateJobObjectW(nullptr, nullptr);
+         if (!owner) return nullptr;
+         if (!DuplicateHandle(GetCurrentProcess(), owner, GetCurrentProcess(), &launch->job, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+@@ -103,9 +103,15 @@ extern "C" void CALLBACK ShowRestartStatusW(HWND, HINSTANCE instance, LPWSTR raw
+     wchar_t* theme{};
+     const long language = wcstol(end + 2, &theme, 10);
+     if (*theme != L' ') return;
+-    wchar_t* text = wcschr(++theme, L' ');
+-    if (!text) return;
+-    *text++ = 0;
++    wchar_t* productName = wcschr(++theme, L' ');
++    if (!productName) return;
++    *productName++ = 0;
++    if (*productName != L'"') return;
++    ++productName;
++    wchar_t* productEnd = wcschr(productName, L'"');
++    if (!productEnd || productEnd[1] != L' ') return;
++    *productEnd = 0;
++    const wchar_t* text = productEnd + 2;
+     const bool dark = wcscmp(theme, L"dark") == 0;
+     wchar_t locale[LOCALE_NAME_MAX_LENGTH]{};
+     LCIDToLocaleName(MAKELCID(language, SORT_DEFAULT), locale, ARRAYSIZE(locale), 0);
+@@ -122,7 +128,7 @@ extern "C" void CALLBACK ShowRestartStatusW(HWND, HINSTANCE instance, LPWSTR raw
+     layout.dialog.cy = 50;
+     HWND window = CreateDialogIndirectParamW(instance, &layout.dialog, nullptr, restart_status::Dialog, 0);
+     if (!window) return;
+-    SetWindowTextW(window, L"DeepSeek Harness");
++    SetWindowTextW(window, productName);
+     const DWORD style = WS_CHILD | WS_VISIBLE;
+     HWND image = CreateWindowW(L"STATIC", L"", style | SS_ICON, 0,0,0,0, window,
+         reinterpret_cast<HMENU>(restart_banner::iconId), instance, nullptr);
+@@ -134,7 +140,7 @@ extern "C" void CALLBACK ShowRestartStatusW(HWND, HINSTANCE instance, LPWSTR raw
+     SendMessageW(image, STM_SETICON, reinterpret_cast<WPARAM>(large), 0);
+     SendMessageW(window, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(large));
+     SendMessageW(window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
+-    InstallerStyleRestartBanner(window, text, locale, L"Microsoft YaHei UI", 14,
++    InstallerStyleRestartBanner(window, text, productName, locale, L"Microsoft YaHei UI", 14,
+         dark ? RGB(21,21,23) : RGB(255,255,255), dark ? RGB(255,255,255) : RGB(15,17,21));
+     if (GetPropW(window, restart_banner::stateKey)) {
+         ShowWindow(window, SW_SHOWNOACTIVATE);
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
 index 5789f2a007128e189f517ae77dcaa7a6837a583d..d2487030ce54abc2efd4f0dacb4d14de0e95e2e9 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
@@ -118,6 +199,39 @@ index e073e169260edaa4058a31e0443ab4fce8975a36..cf1558d3ca9fce1a685f3e3c8ffaec26
              } finally { $graphics.Dispose() }
              $bitmap.Save((Join-Path $output "$asset.bmp"), [Drawing.Imaging.ImageFormat]::Bmp)
          } finally { $bitmap.Dispose() }
+diff --git a/apps/desktop/scripts/restart-banner.nsh b/apps/desktop/scripts/restart-banner.nsh
+index cb8cd95c60da35898ece67918eab846d2a00e102..5d237eb173626a5a08576532ad82cbd47f4a4728 100644
+--- a/apps/desktop/scripts/restart-banner.nsh
++++ b/apps/desktop/scripts/restart-banner.nsh
+@@ -13,7 +13,7 @@ Var RestartStatusJob
+   Push $2
+   StrCpy $1 0
+   StrCpy $2 "$(INSTALLER_UPDATE_WAIT)"
+-  System::Call '$PLUGINSDIR\window-frame.dll::InstallerStartRestartStatus(w "$EXEPATH", w "$InstallerTheme", i $LANGUAGE, w r2) p.r1 ?c'
++  System::Call '$PLUGINSDIR\window-frame.dll::InstallerStartRestartStatus(w "$EXEPATH", w "$InstallerTheme", i $LANGUAGE, w "$(^Name)", w r2) p.r1 ?c'
+   StrCpy $RestartStatusJob $1
+   Pop $2
+   Pop $1
+diff --git a/apps/desktop/scripts/test-windows-installer.mjs b/apps/desktop/scripts/test-windows-installer.mjs
+index 894d252c266d47c340f626611499b489ad7cf54d..48882d352ebffa53487bfe6782bafd667e70a2b1 100644
+--- a/apps/desktop/scripts/test-windows-installer.mjs
++++ b/apps/desktop/scripts/test-windows-installer.mjs
+@@ -114,13 +114,14 @@ SectionEnd
+   if (!uninstallOnly && !process.argv.includes('--compile-only')) {
+     const owner = join(output, 'restart-status-owner.exe')
+     await execute(compiler.path, ['/V2', `/DOWNER_EXE=${owner}`,
++      `/DPRODUCT_NAME=${productName}`,
+       `/DBANNER_INCLUDE=${join(appRoot, 'scripts', 'restart-banner.nsh')}`,
+       `/DSTATUS_DLL=${join(output, 'ui', 'window-frame.dll')}`,
+       join(appRoot, 'tests', 'fixtures', 'restart-status-owner.nsi')],
+     { ...childOptions, env: { ...childOptions.env, ...compiler.env } })
+     if (sign) await sign({ path: owner, hash: 'sha256', isNest: false })
+     await execute('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+-      join(appRoot, 'tests', 'windows-restart-status.ps1'), '-OwnerExe', owner], childOptions)
++      join(appRoot, 'tests', 'windows-restart-status.ps1'), '-OwnerExe', owner, '-ExpectedTitle', productName], childOptions)
+   }
+   for (const locale of readInstallerLocales()) {
+     const language = locale.id
 diff --git a/apps/desktop/src/paths.ts b/apps/desktop/src/paths.ts
 index cf03e38c3653773c307f128aca3aaced15caaa93..dd8339f38182972c368c0164e33698b2d8985907 100644
 --- a/apps/desktop/src/paths.ts
@@ -138,6 +252,45 @@ index cf03e38c3653773c307f128aca3aaced15caaa93..dd8339f38182972c368c0164e33698b2
 +    lock: join(dshHome, 'profiles', profileName, 'lock'),
    }
  }
+diff --git a/apps/desktop/tests/fixtures/restart-status-owner.nsi b/apps/desktop/tests/fixtures/restart-status-owner.nsi
+index d81b9dcc372f6f82a67aa38e259c1fdce9677561..096c02331b53e507aeedcfe5562fe8c7100645b8 100644
+--- a/apps/desktop/tests/fixtures/restart-status-owner.nsi
++++ b/apps/desktop/tests/fixtures/restart-status-owner.nsi
+@@ -2,6 +2,10 @@
+ Unicode true
+ RequestExecutionLevel user
+ SilentInstall silent
++!ifndef PRODUCT_NAME
++!define PRODUCT_NAME "DeepSeek Harness"
++!endif
++Name "${PRODUCT_NAME}"
+ OutFile "${OWNER_EXE}"
+ !include "LogicLib.nsh"
+ !include "${BANNER_INCLUDE}"
+diff --git a/apps/desktop/tests/installer-restart-status.spec.ts b/apps/desktop/tests/installer-restart-status.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..67e5c9171e940baf643c5115ea69d95422f15e17
+--- /dev/null
++++ b/apps/desktop/tests/installer-restart-status.spec.ts
+@@ -0,0 +1,18 @@
++import { readFileSync } from 'node:fs'
++import { expect, it } from 'vitest'
++
++const read = (relativePath: string) => readFileSync(new URL(relativePath, import.meta.url), 'utf8')
++
++it('passes the NSIS product name into the native Windows update status banner', () => {
++  const script = read('../scripts/restart-banner.nsh')
++  const status = read('../installer/restart-status.h')
++  const banner = read('../installer/restart-banner.h')
++
++  expect(script).toContain('i $LANGUAGE, w "$(^Name)", w r2')
++  expect(status).toContain('int language, LPCWSTR productName, LPCWSTR text')
++  expect(status).toContain('InstallerStyleRestartBanner(window, text, productName, locale')
++  expect(status).toContain('SetWindowTextW(window, productName)')
++  expect(status).not.toContain('SetWindowTextW(window, L"DeepSeek Harness")')
++  expect(banner).toContain('SetWindowTextW(title, productName)')
++  expect(banner).not.toContain('SetWindowTextW(title, L"DeepSeek Harness")')
++})
 diff --git a/apps/desktop/tests/product-branding.spec.ts b/apps/desktop/tests/product-branding.spec.ts
 index 66059ec07c5a400d657672549181ca51f8430d8a..bd1ad1e6ea7f62b4aca73a77b181227830d3a141 100644
 --- a/apps/desktop/tests/product-branding.spec.ts
@@ -219,6 +372,28 @@ index 3c44444a0b64b0fc84ebe5862cbfdaf47e15ce3b..cb4c8aad33ce00d31104e6a9f4b55854
  async function fixture(external: boolean) {
    const root = await mkdtemp(join(tmpdir(), 'windows-asar-'))
    roots.push(root)
+diff --git a/apps/desktop/tests/windows-restart-status.ps1 b/apps/desktop/tests/windows-restart-status.ps1
+index a2a39a727d2c287e679db0334c1b39b52787b052..5353f7052ccfaeb03b101ec33445c8888228c5a9 100644
+--- a/apps/desktop/tests/windows-restart-status.ps1
++++ b/apps/desktop/tests/windows-restart-status.ps1
+@@ -1,5 +1,5 @@
+ <# The private NSIS owner must finish after its window dies, and reap the window on owner death. #>
+-param([Parameter(Mandatory)][string]$OwnerExe)
++param([Parameter(Mandatory)][string]$OwnerExe, [Parameter(Mandatory)][string]$ExpectedTitle)
+ $ErrorActionPreference = 'Stop'
+ $marker = Join-Path (Split-Path $OwnerExe) 'finish-owner'
+ $release = Join-Path (Split-Path $OwnerExe) 'release-directory'
+@@ -14,8 +14,8 @@ foreach ($interrupt in 'window', 'owner') {
+         do {
+             $row = Get-CimInstance Win32_Process -Filter ("ParentProcessId={0} AND Name='rundll32.exe'" -f $owner.Id)
+             if ($row) { $window = Get-Process -Id $row.ProcessId -ErrorAction SilentlyContinue }
+-            if ($window -and $window.MainWindowHandle -ne 0) { break }
+-            if ($owner.HasExited -or $timer.Elapsed.TotalSeconds -gt 12) { throw 'No status window under the private owner' }
++            if ($window -and $window.MainWindowHandle -ne 0 -and $window.MainWindowTitle -eq $ExpectedTitle) { break }
++            if ($owner.HasExited -or $timer.Elapsed.TotalSeconds -gt 12) { throw "No status window titled '$ExpectedTitle' under the private owner" }
+             Start-Sleep -Milliseconds 40
+         } while ($true)
+         New-Item -ItemType File -Path $release | Out-Null
 diff --git a/packages/computer-use/app-cast/native/build.mjs b/packages/computer-use/app-cast/native/build.mjs
 index ab798e1c980d213055cfa413d78695b110bf4b19..55fc0c82dd565e453a16f5f7373c5ac7a2839bba 100644
 --- a/packages/computer-use/app-cast/native/build.mjs
