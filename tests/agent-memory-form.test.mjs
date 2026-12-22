@@ -288,6 +288,30 @@ test('form: new local authoring defaults to DSH Native and enables StarOrigin Ha
   assert.equal(editSelect.props.disabled, true);
 });
 
+for (const runtime of ['dsh-native', 'codex', 'harness']) test(`workbench creation hides permission and memory panels for ${runtime}`, async () => {
+  const form = formHarness({ layout: 'workbench', presetRuntime: runtime, allowHarnessRuntime: true });
+  const advanced = form.render().find(node => node.props.className?.includes('ak-agent-form-advanced'));
+  advanced.props.onToggle({ currentTarget: { open: true } });
+  await form.flush();
+  const tree = form.render();
+  const headings = tree.filter(node => node.type === 'h3').map(node => node.children[0]);
+  assert.ok(headings.includes('任务提示词（可选）'));
+  assert.ok(!headings.includes('权限') && !headings.includes('记忆'));
+  assert.equal(findBy(tree, byAria('启用跨会话记忆')), undefined);
+  assert.equal(Boolean(findBy(tree, byAria('Native 子任务角色'))), runtime === 'harness');
+});
+
+test('workbench editing keeps the existing Agent policy and memory controls', () => {
+  const initialAgent = { metadata: { id: 'existing-agent', name: 'Existing Agent', revision: 1 },
+    spec: { runtime: { type: 'harness' }, bindings: { modelProfileId: 'model-1' } } };
+  const form = formHarness({ layout: 'workbench', initialAgent });
+  const advanced = form.render().find(node => node.props.className?.includes('ak-agent-form-advanced'));
+  advanced.props.onToggle({ currentTarget: { open: true } });
+  const tree = form.render();
+  assert.ok(tree.some(node => node.type === 'h3' && node.children.includes('权限')));
+  assert.ok(findBy(tree, byAria('启用跨会话记忆')));
+});
+
 test('form: harness blank create offers the local memory source and needs no binding', async () => {
   const harness = formHarness({ allowHarnessRuntime: true, onBack: () => {}, onCreated: () => {} });
   let tree = harness.render(); await harness.flush(); tree = harness.render();

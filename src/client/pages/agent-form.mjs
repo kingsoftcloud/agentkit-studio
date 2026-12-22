@@ -592,7 +592,7 @@ export function createAgentForm({
       missingRequirements.length ? Note({ role: 'status', tone: 'warn' }, '此模板需要：' + missingRequirements.map(item => item.label).join('、')) : null,
       h(PlatformResourcePicker, { compact: workbenchForm, value: platformBindings, onChange: setPlatformBindings,
         onMemory: value => updateMemory({ enabled: value, source: value ? 'cloud' : (memoryCtx.canLocal ? 'local' : 'cloud') }) }));
-    const policySections = h(Fragment, null,
+    const policySections = editing || !workbenchForm ? h(Fragment, null,
       Section({ title: '权限' },
         form.runtime === 'harness' && !cloudEditing
           ? Row({ title: 'Agent 工具约束', help: POLICY_HELP }, Select({ value: policy, onChange: event => setPolicy(event.target.value) }, h('option', { value: 'strict' }, '严格：写入和未知副作用需审批'), h('option', { value: 'loose' }, '遵循会话与 Host 权限'), h('option', { value: 'custom' }, '自定义：默认拒绝未知副作用')))
@@ -602,10 +602,12 @@ export function createAgentForm({
         form.runtime === 'harness' && !cloudEditing && policy === 'custom' ? Field({ label: '逐工具规则（JSON）', hint: '例如 {"read_workspace_file":"inherit","save_crm":"ask"}；未列出的只读工具遵循 Host，其他工具拒绝。', style: { marginTop: '12px' } },
           TextArea({ 'data-mono': true, value: policyRules, onChange: event => setPolicyRules(event.target.value), rows: 5, 'aria-label': '逐工具权限规则' })) : null),
       Section({ title: '记忆' },
-        Row({ title: '跨会话记忆' }, Switch({ 'aria-label': '启用跨会话记忆', checked: memoryEnabled, disabled: cloudEditing, onChange: event => updateMemory({ enabled: event.target.checked }) })), memoryConfigPanel()),
-      form.runtime === 'harness' && !cloudEditing ? nativeRoleFields({ roles: nativeRoles, onChange: setNativeRoles,
-        models: catalog.model, defaultModelId: selectedModel,
-        tools: catalog.tool, selectedTools, hasMcp: selectedMcp.length > 0 }) : null);
+        Row({ title: '跨会话记忆' }, Switch({ 'aria-label': '启用跨会话记忆', checked: memoryEnabled, disabled: cloudEditing, onChange: event => updateMemory({ enabled: event.target.checked }) })), memoryConfigPanel())) : null;
+    const roleSection = form.runtime === 'harness' && !cloudEditing ? nativeRoleFields({
+      roles: nativeRoles, onChange: setNativeRoles,
+      models: catalog.model, defaultModelId: selectedModel,
+      tools: catalog.tool, selectedTools, hasMcp: selectedMcp.length > 0,
+    }) : null;
     const confirmationSection =
       Section({ title: '确认配置' },
         capabilitySummary(),
@@ -614,7 +616,7 @@ export function createAgentForm({
           ['模板', templateName || templates.find(item => item[0] === form.template)?.[1]]] }),
         editing ? Note({ style: { marginTop: '12px' } }, cloudEditing ? '保存后调用 AgentEngine UpdateAgent；云端已有会话继续使用旧快照，新运行使用更新后的组件绑定。' : `保存后创建新的配置版本（当前 r${initialAgent.metadata.revision}）；已有会话和构建不会被自动切换。`) : null);
     const stepContent = step === 0 ? h(Fragment, null, templateCards, basicFields, authFields, promptFields)
-      : step === 1 ? h(Fragment, null, modelSection, resourceSection) : h(Fragment, null, policySections, confirmationSection);
+      : step === 1 ? h(Fragment, null, modelSection, resourceSection) : h(Fragment, null, policySections, roleSection, confirmationSection);
 
     if (simple) return h('div', { 'data-studio-agent-form': true, className: 'ak-quick-expert' },
       h('header', { className: 'ak-agent-form-back' }, Button({ variant: 'ghost', disabled: saving,
@@ -654,7 +656,7 @@ export function createAgentForm({
           Field({ label: '对话存储' }, Input({ readOnly: true, value: `${DEPLOYMENT_STORAGE.storageGiB} GiB 持久化云盘` })),
           Field({ label: '挂载路径' }, Input({ readOnly: true, value: DEPLOYMENT_STORAGE.mountPath })))),
         Section({ title: '任务提示词（可选）' }, Field({ label: '任务说明（可选）' }, TextArea({ value: taskPrompt, onChange: event => setTaskPrompt(event.target.value), rows: 3 }))),
-        policySections) : null),
+        policySections, roleSection) : null),
       error ? Note({ role: 'alert', tone: 'danger' }, error) : null,
       conflict && onReload ? Button({ disabled: saving, onClick: () => leave(true) }, '读取最新版本') : null,
       h('div', { className: 'af-footer' },
