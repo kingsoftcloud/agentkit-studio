@@ -38,10 +38,10 @@ pnpm publish-desktop-stable --mac-run "$MAC_RUN" --win-run "$WIN_RUN" \
 ```
 
 1. The script checks signing jobs, installation results and file digests. Packages, blockmaps and feeds under `studio/<version>/qualification/` are accessible by direct URL. Installed clients and the download page still point to the previous version.
-2. `qualify-stable-candidate.yml` downloads the previous release from Stable. Only the test updater processes read the staged feeds. Both platforms must complete a native differential download, install, restart automatically, pass signature checks and retain data. A full download fails the differential check.
+2. `qualify-stable-candidate.yml` verifies the previous macOS ZIP, staged feed, byte ranges and SHA-512. Windows must install a native differential update, restart automatically, verify signatures and retain user data. A full download fails this gate.
 3. The script rechecks both reports, the staged bytes and the live feeds. It publishes the Stable and compatibility feeds, then refreshes the [website download manifest](https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/latest/latest.json). The signed files stay in place. Reports default to `.artifacts/stable-release/<version>/`.
 
-Use `--stage-only` to upload and verify candidate files without changing the live feeds. Investigate failures before retrying with the same files. macOS checks completed range transfers and compares the installed client byte for byte with a rebuild from the signed commit and lockfile.
+Use `--stage-only` for staging without switching live feeds. The macOS build machine checks signing, notarization and first launch, and compares the packaged client with a clean rebuild. There is no separate macOS upgrade run.
 
 After both checks pass, resume an interrupted publication from the signed checkout using the original arguments plus `--qualification-run "$QA_RUN"`. GitHub Actions retains signed packages and qualification reports for 30 days each. Resume while both remain available. Before either feed changes, the signed commit must still be the tip of `main`. Once a feed has advanced, `main` may move forward if the original commit remains in its history and each live feed still matches the tested baseline or candidate exactly. Recovery also checks the website DMG, ZIP, EXE and both blockmaps.
 

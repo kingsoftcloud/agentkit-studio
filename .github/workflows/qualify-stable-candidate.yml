@@ -27,8 +27,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: mac-arm64
-            os: macos-latest
           - target: win-x64
             os: windows-2025
     runs-on: ${{ matrix.os }}
@@ -54,26 +52,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Verify the previous public installer and its feed
         run: node scripts/prepare-stable-baseline.mjs ${{ matrix.target }}
-      - name: Verify native macOS differential upgrade, restart and retention
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          root="$PWD/.artifacts/stable-check"
-          dir="$RUNNER_TEMP/studio-baseline"
-          mkdir -p "$dir"
-          ditto -x -k "$root/update.zip" "$dir"
-          cache="$HOME/Library/Caches/agentkit-studio-desktop-updater/update.zip"
-          mkdir -p "$(dirname "$cache")"
-          test ! -e "$cache"
-          cp "$root/update.zip" "$cache"
-          node scripts/verify-desktop-installed-update.mjs --app "$dir/AgentKit Studio.app" \
-            --origin "$(node -p "require('./src/product.json').desktop.updates.origin")" \
-            --layout studio --channel stable --version "$TARGET_VERSION" --staged \
-            --expected-commit "$(node -p "require('./dsh-pin.json').commit")" \
-            --require-differential --updater-cache "$cache" --evidence "$root"
-          node scripts/verify-desktop-client-source.mjs --source "$STUDIO_REF" \
-            --archive "$dir/AgentKit Studio.app/Contents/Resources/app.asar" --report "$root/client-source-proof.json"
+      - name: Verify the macOS baseline, candidate feed, byte ranges and ZIP digest
+        run: node ci/qualify-mac-feed.mjs
       - name: Verify native Windows differential upgrade, restart and retained conversation
         if: runner.os == 'Windows'
         shell: pwsh

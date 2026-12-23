@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs';
 import { publish } from './desktop-release.mjs';
 import { publishWindowsCandidate } from './publish-windows-candidate.mjs';
-import { assertUpgrade, origin, targets } from './stable-candidate-feed.mjs';
+import { assertUpgrade, origin } from './stable-candidate-feed.mjs';
 import { checkEvidence, checkLiveFeeds, signedInputs, stage, transferPair, verifyStagedFiles } from './stable-desktop-qualification.mjs';
 
 const repo = 'kingsoftcloud/agentkit-studio';
@@ -78,20 +78,18 @@ export function qualificationArtifact(artifacts, target) {
   return latest.name;
 }
 
-async function nativeEvidence(id, source, output) {
+async function nativeEvidence(id, source, output, macDirectory) {
   const record = await api(`actions/runs/${runId(id)}`);
   checkRun(record, source, workflow);
   const dest = await mkdtemp(join(output, `qualification-${id}-`));
   await writeFile(join(dest, 'run.json'), JSON.stringify(record, null, 2));
-  const mac = join(dest, 'mac-arm64'), win = join(dest, 'win-x64');
+  const win = join(dest, 'win-x64');
   const { artifacts } = await api(`actions/runs/${id}/artifacts?per_page=100`);
-  await transferPair(targets, async target => {
-    await run('gh', ['run', 'download', id, '--repo', repo, '--name', qualificationArtifact(artifacts, target), '-D', join(dest, target)]);
-  });
+  await run('gh', ['run', 'download', id, '--repo', repo, '--name', qualificationArtifact(artifacts, 'win-x64'), '-D', win]);
+  const mac = await json(join(win, 'mac-feed.json'));
   return {
-    baselines: { 'mac-arm64': await json(join(mac, 'baseline.json')), 'win-x64': await json(join(win, 'baseline.json')) },
-    mac: await json(join(mac, 'installed-update.json')),
-    client: await json(join(mac, 'client-source-proof.json')),
+    baselines: { 'mac-arm64': mac.baseline, 'win-x64': await json(join(win, 'baseline.json')) },
+    mac, client: await json(join(macDirectory, 'client-source-proof.json')),
     windows: await json(join(win, 'windows-online-update.json')),
     successor: await json(join(win, 'windows-updated-app.json')),
     cleanup: await json(join(win, 'windows-update-cleanup.json')),
@@ -142,7 +140,7 @@ async function main() {
   } });
   if (values.help) {
     console.log(`pnpm publish-desktop-stable --mac-run ID --win-run ID --studio-ref SHA --version NEW --expected-previous-version OLD
-  Default   Stage signed files, wait for macOS and Windows differential checks, then update the public feeds and downloads.
+  Default   Stage signed files, wait for macOS feed verification and Windows differential checks, then update the public feeds and downloads.
   --dry-run                Verify inputs without dispatching or publishing.
   --stage-only             Upload and verify versioned files without changing public feeds.
   --qualification-run ID   Resume using a completed native check of these exact files.
@@ -177,7 +175,7 @@ async function main() {
     console.log(JSON.stringify(plan, null, 2));
     if (!resume) await checkLiveFeeds(input);
     if (values['dry-run']) {
-      if (resume) await checkPromotion(input, await nativeEvidence(resume, source, output));
+      if (resume) await checkPromotion(input, await nativeEvidence(resume, source, output, macDirectory));
       return;
     }
     const credentials = resolveKs3OriginCredentials(process.env, origin);
@@ -191,7 +189,7 @@ async function main() {
       }
     }
     const id = resume || await dispatch(input);
-    const evidence = await nativeEvidence(id, source, output);
+    const evidence = await nativeEvidence(id, source, output, macDirectory);
     await promote(input, evidence);
     console.log(`Published verified stable ${version} from qualification ${id}. Evidence: ${output}`);
   } finally {

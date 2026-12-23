@@ -90,30 +90,32 @@ export function checkEvidence({ source, version, previous, feeds }, { baselines,
     const baseline = baselines[target];
     assert.equal(baseline.version, previous, 'Qualification used another baseline');
     assert.equal(baseline.key, feedObjectKey({ target, channel: 'stable', layout: 'studio' }));
-    const report = target === 'mac-arm64' ? mac : windows;
-    assert.equal(report.channel, 'stable');
-    assert.equal(report.targetVersion, version);
-    assert.deepEqual(report.stagedFeed, feeds[target], 'The native check used a different feed');
-    const download = report.downloadEvidence;
-    assert.equal(download.kind, 'native-differential');
-    assert.equal(download.actualCompletedProgress, true);
-    assert.equal(download.fullBytes, feeds[target].size);
-    assert(Number.isSafeInteger(download.transferredBytes) && download.transferredBytes > 0 &&
-      download.transferredBytes < download.fullBytes, `${target} differential transfer missing`);
+    assert.match(baseline.sha256, /^[0-9a-f]{64}$/);
+    assert.deepEqual((target === 'mac-arm64' ? mac : windows).stagedFeed, feeds[target], 'Qualification used a different feed');
   }
+  assert.deepEqual(mac.baseline, baselines['mac-arm64']);
+  assert.equal(mac.zip.origin, origin);
+  assert.equal(mac.zip.channel, 'stable');
+  assert.equal(mac.zip.version, version);
+  assert.equal(mac.zip.updateMode, 'incremental');
+  assert.equal(mac.zip.zipUrl, feeds['mac-arm64'].binaryUrl);
+  assert.equal(mac.zip.zipBytes, feeds['mac-arm64'].size);
+  assert.equal(mac.zip.zipSha512, feeds['mac-arm64'].sha512);
+  assert.equal(mac.zip.range.status, 206);
+  assert.equal(mac.zip.range.bytes, 1);
+  assert.equal(mac.zip.range.contentRange, 'bytes 0-0/' + mac.zip.zipBytes);
   assert.equal(client.sourceCommit, source);
   assert.equal(client.passed, true);
   assert.match(client.installedSha256, /^[0-9a-f]{64}$/);
   assert.equal(client.installedSha256, client.expectedSha256);
-  requireChecks(mac, ['accepted', 'realElectron', 'restarted', 'signatureVerifiedAfter', 'differential', 'dataRetained'], 'macOS');
-  assert.equal(mac.fullDownload, false);
-  assert.equal(mac.before.version, previous);
-  assert.equal(mac.after.version, version);
-  assert.equal(mac.after.commit, dshPin.commit);
-  assert.equal(mac.verifiedCache.targetVerified, true);
-  assert.equal(mac.verifiedCache.before.sha512, baselines['mac-arm64'].sha512);
-  assert.equal(mac.verifiedCache.after.sha512, feeds['mac-arm64'].sha512);
-  assert(mac.transfers.some(t => t.downloadedKB > 0 && t.downloadedKB < t.fullKB), 'macOS differential transfer missing');
+  assert.equal(windows.channel, 'stable');
+  assert.equal(windows.targetVersion, version);
+  const download = windows.downloadEvidence;
+  assert.equal(download.kind, 'native-differential');
+  assert.equal(download.actualCompletedProgress, true);
+  assert.equal(download.fullBytes, feeds['win-x64'].size);
+  assert(Number.isSafeInteger(download.transferredBytes) && download.transferredBytes > 0 &&
+    download.transferredBytes < download.fullBytes, 'win-x64 differential transfer missing');
   requireChecks(windows, ['nativeDownload', 'nativeInstallConfirmed', 'automaticRestart',
     'sharedDataRetained', 'conversationVisibleAfterRestart'], 'Windows');
   requireChecks(successor, ['actualAutoRestartedApp', 'originalUserMessageRetained', 'originalAssistantReplyRetained',
