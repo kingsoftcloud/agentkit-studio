@@ -54,6 +54,13 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
   const active = new Map();
   const writes = new Map(), reads = new Set();
 
+  // Reuse the turn lifetime, including the handoff to the atomic Trace write.
+  // Only expose identity after forRequest has resolved a local Agent binding.
+  observability?.setRunningLocalTraceReader?.(() => [...active.values(), ...writes.values()]
+    .filter(turn => turn.target === 'local' && turn.agentId && !turn.unbound)
+    .map(turn => ({ traceId: turn.traceId, sessionId: turn.session.id, agentId: turn.agentId,
+      runId: turn.runId || turn.traceId, startedAt: turn.startedAt })));
+
   function onSessionEvent(session, event) {
     if (!session?.id) return;
     const sessionId = session.id, data = event?.data || {};
@@ -194,7 +201,7 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
         startedAt: turn.startedAt, completedAt, events, measuredTokenUsage: turn.usage,
         ...(turn.target === 'local' && !turn.unbound && turn.agentId && { localCalls: turn.calls?.result() }) });
     }).catch(error => warn('[agentkit-studio] turn trace failed:', error?.code || 'TRACE_UNAVAILABLE'));
-    writes.set(write, turn.session.id);
+    writes.set(write, turn);
     void write.finally(() => writes.delete(write));
   }
 
@@ -297,7 +304,7 @@ export function createDshTurnObservation({ observability, cloudAgentIdForSession
       const read = { sessionId, stale: false };
       reads.add(read);
       try {
-        await Promise.all([...writes].filter(([, id]) => id === sessionId).map(([write]) => write));
+        await Promise.all([...writes].filter(([, pending]) => pending.session.id === sessionId).map(([write]) => write));
         const result = await observability?.list({ range: '30d', agentId, sessionId, executionLocation: 'cloud', limit: 1 });
         signal?.throwIfAborted();
         if (read.stale) return { status: 'settling' };

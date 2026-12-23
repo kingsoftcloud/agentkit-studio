@@ -63,6 +63,73 @@ test('old DSH turns recover steps, retries, visible messages and parallel tools 
   assert.equal(localCallTree(cloud, conversation), cloud);
 });
 
+test('bound local turns are visible before the first chunk and settle under the same Trace ID', async t => {
+  const storeDir = await mkdtemp(join(tmpdir(), 'studio-running-'));
+  const bridge = createRuntimeBridge();
+  t.after(async () => { await bridge.close(); await rm(storeDir, { recursive: true, force: true }); });
+  const observability = createStudioObservability({ storeDir });
+  const turnObservation = createDshTurnObservation({ observability });
+  const scope = { agentId, executionLocation: 'local', retained: true };
+  const list = async (extra = {}) => (await observability.list({ ...scope, ...extra })).items;
+  bridge.bindRoute(session.id, { agentId, runtime: 'dsh-native', local: true });
+  const started = Date.now() - 2000;
+  turnObservation.onSessionEvent(session, { ...events[0], time: started });
+  turnObservation.onSessionEvent(session, { ...events[2], time: started + 1 });
+  assert.deepEqual(await list(), []);
+  const frames = routeDshRuntime({ sessionId: session.id, provider: 'ksxc' }, async function* () {
+    const [row] = await list({ query: traceId });
+    assert.ok(row);
+    assert.equal(row.traceId, traceId);
+    assert.equal(row.sessionId, session.id);
+    assert.equal(row.status, 'running');
+    assert.equal(row.completedAt, null);
+    assert.ok(row.durationMs >= 2000);
+    assert.equal(row.totalTokens, null);
+    const live = await observability.get(traceId);
+    assert.equal(live.provenance.localConversationUnavailable, true);
+    assert.doesNotMatch(JSON.stringify(live), /question/);
+    assert.equal(await observability.getOtlp(traceId), null);
+    assert.deepEqual(await list({ agentId: 'other' }), []);
+    assert.deepEqual(await list({ executionLocation: 'cloud' }), []);
+    assert.deepEqual(await list({ sessionId: 'other' }), []);
+    assert.deepEqual((await createStudioObservability({ storeDir }).list(scope)).items, []);
+    const overview = await observability.overview(scope);
+    assert.equal(overview.totalRuns, 1);
+    assert.equal(overview.successRate, null);
+    assert.equal(overview.avgDurationMs, null);
+    yield { type: 'finish', reason: { kind: 'tool-calls' } };
+  }, bridge, () => true, { turnObservation });
+  for await (const frame of frames) assert.equal(frame.type, 'finish');
+  turnObservation.forRequest(session.id, bridge.getRoute(session.id));
+  assert.equal((await list()).length, 1);
+  turnObservation.onSessionEvent(session, { type: 'turn/end', seq: 3, time: started + 2200, data: { turn: 1, reason: { kind: 'aborted' } } });
+  assert.deepEqual((await list()).map(row => row.traceId), [traceId]);
+  await turnObservation.flush();
+  assert.deepEqual((await list()).map(row => [row.traceId, row.status, row.durationMs]), [[traceId, 'canceled', 2200]]);
+  assert.equal((await observability.get(traceId)).events.at(-1).event_type, 'run.canceled');
+});
+
+test('running Trace summaries follow native binding, replacement and disposal', async t => {
+  const storeDir = await mkdtemp(join(tmpdir(), 'studio-running-'));
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  const observability = createStudioObservability({ storeDir });
+  const observer = createDshTurnObservation({ observability, nativeAgentIdForSession: () => agentId });
+  const list = async () => (await observability.list({ agentId, executionLocation: 'local' })).items.map(row => row.traceId);
+  const begin = seq => {
+    observer.onSessionEvent(session, { ...events[0], seq, time: Date.now() });
+    observer.forRequest(session.id);
+  };
+  begin(0);
+  assert.deepEqual(await list(), [traceId]);
+  begin(4);
+  assert.deepEqual(await list(), [dshTurnTraceId(session.id, 4)]);
+  observer.forRequest(session.id, { local: true, agentId: 'other' });
+  assert.deepEqual(await list(), []);
+  begin(8);
+  observer.release(session);
+  assert.deepEqual(await list(), []);
+});
+
 test('local provider lifetime persists independently of step timing and chat-only bodies', async t => {
   const storeDir = await mkdtemp(join(tmpdir(), 'studio-call-'));
   const bridge = createRuntimeBridge();

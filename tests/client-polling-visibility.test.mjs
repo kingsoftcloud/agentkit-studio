@@ -684,6 +684,86 @@ test('scoped local observations offer the actual DSH session even without a Trac
   assert.equal(runtime.tree().props.title, 'Agent 观测范围不可用');
 });
 
+test('local status filtering follows running turns through cancellation, including an open drawer', async () => {
+  const runtime = createHookRuntime();
+  const agentId = 'ar-local-0123456789abcdef';
+  const props = { embedded: true, focus: { section: 'observe', agentId, source: 'local' } };
+  const document = { hidden: false }, timers = new Set(), details = [];
+  const row = (traceId, status) => ({ traceId, agentId, status, executionLocation: 'local' });
+  const history = [row('old-cancel', 'CANCELLED'), row('failed', 'failed'), row('done', 'completed')];
+  let items = history, notify, running = false, reads = 0, listUnavailable = false;
+  const Page = createObservabilityPage({
+    ui: { React: runtime.React, ResourceDialog: 'drawer', StudioPageTabs: 'tabs', operationalStatus: value => value },
+    actions: {
+      subscribeSessionList(fn) { notify = fn; return () => {}; },
+      sessionListSnapshot: () => ({ phase: 'ready', ids: ['s'], byId: { s: { id: 's', blank: false, running,
+        projectionValues: { agentPreset: 'agentkit-studio-agent-' + agentId + '-r1' } } } }),
+    },
+    window: { setInterval(fn) { timers.add(fn); return fn; }, clearInterval: fn => timers.delete(fn) }, document,
+    hostRemote: {
+      tracesOverview: async () => ({}),
+      traces: async () => {
+        reads++;
+        if (listUnavailable) throw new Error('List temporarily unavailable');
+        return { items };
+      },
+      trace: async id => { details.push(id); return { ...items.find(item => item.traceId === id), events: [{ event_type: 'run.canceled' }] }; },
+    },
+  });
+  const settle = () => runtime.settle(Page, props);
+  const find = label => walk(runtime.tree()).find(node => node.props['aria-label'] === label);
+  const filter = async value => { find('运行状态').props.onChange({ target: { value } }); await settle(); };
+  const visible = () => items.filter(item => find(item.traceId)).map(item => item.traceId);
+  await settle();
+  const canceled = find('运行状态').children.find(node => node.children.includes('已取消'));
+  assert.ok(canceled);
+  await filter(canceled.props.value);
+  assert.deepEqual(visible(), ['old-cancel']);
+  await filter('failed');
+  assert.deepEqual(visible(), ['failed']);
+  await filter('all');
+  assert.equal(timers.size, 0);
+  running = true;
+  notify();
+  await settle();
+  assert.equal(timers.size, 1);
+  const before = reads;
+  document.hidden = true;
+  for (const tick of timers) tick();
+  await settle();
+  assert.equal(reads, before);
+  items = [row('live-turn', 'running'), ...history];
+  document.hidden = false;
+  for (const tick of timers) tick();
+  await settle();
+  await filter('active');
+  assert.deepEqual(visible(), ['live-turn']);
+  await find('live-turn').props.onClick();
+  await settle();
+  walk(runtime.tree()).find(node => node.type === 'tabs').props.onChange('events');
+  await settle();
+  assert.match(JSON.stringify(runtime.tree()), /运行中.*结束后/);
+  items = [row('live-turn', 'canceled'), ...history];
+  // The final Session notification may race a transient host read failure.
+  running = false;
+  listUnavailable = true;
+  notify();
+  await settle();
+  assert.deepEqual(visible(), ['live-turn']);
+  assert.match(JSON.stringify(runtime.tree()), /暂时显示上次的观测数据/);
+  assert.equal(timers.size, 1);
+  listUnavailable = false;
+  for (const tick of timers) await tick();
+  await settle();
+  assert.deepEqual(visible(), []);
+  assert.doesNotMatch(JSON.stringify(runtime.tree()), /暂时显示上次的观测数据/);
+  assert.equal(details.at(-1), 'live-turn');
+  assert.equal(walk(runtime.tree()).find(node => node.props.trace)?.props.trace.events[0].event_type, 'run.canceled');
+  await filter(canceled.props.value);
+  assert.deepEqual(visible(), ['live-turn', 'old-cancel']);
+  assert.equal(timers.size, 0);
+});
+
 test('local trace links shorten long IDs while searching and opening the full trace', async () => {
   const runtime = createHookRuntime();
   const traceId = 'dsh_' + '1234567890abcdef'.repeat(4);

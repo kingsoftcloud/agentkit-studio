@@ -8,14 +8,23 @@ import { createStatusText } from '../components/status-text.mjs';
 import { createRunFailureDetails } from '../components/run-failure-details.mjs';
 import { refreshIcon } from '../components/refresh-icon.mjs';
 import { operationalCollection, operationalDate, operationalId, operationalLabel } from '../state/operational-data.mjs';
-import { recentAgentSessions } from '../state/observed-agent-sessions.mjs';
+import { recentAgentSessions, runningAgentSessionIds } from '../state/observed-agent-sessions.mjs';
 import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
 
 const EMBEDDED_RANGES = [['24h', '近 24 小时'], ['7d', '近 7 天'], ['30d', '近 30 天']];
 const LOCAL_TRACE_TABS = [
   { id: 'summary', label: '摘要' }, { id: 'events', label: '事件' }, { id: 'trajectory', label: '轨迹' },
 ];
-const STATUSES = [['all', '全部状态'], ['success', '已完成'], ['failed', '失败'], ['active', '运行中']];
+const STATUSES = [
+  ['all', '全部状态'],
+  ['success', '已完成', ['SUCCEEDED', 'COMPLETED', 'SUCCESS']],
+  ['failed', '失败', ['FAILED', 'ERROR', 'INTERRUPTED']],
+  ['canceled', '已取消', ['CANCELED', 'CANCELLED']],
+  ['active', '运行中', ['RUNNING', 'PENDING', 'QUEUED']],
+];
+const STATUS_GROUPS = new Map(STATUSES.flatMap(([group, , codes = []]) => codes.map(code => [code, group])));
+const statusGroup = trace => STATUS_GROUPS.get(String(trace?.status || '').toUpperCase());
+const isActive = trace => statusGroup(trace) === 'active';
 const STATUS_LABELS = {
   SUCCEEDED: ['ok', '成功'], SUCCESS: ['ok', '成功'], COMPLETED: ['ok', '已完成'],
   FAILED: ['err', '失败'], ERROR: ['err', '失败'], INTERRUPTED: ['err', '已中断'],
@@ -86,10 +95,12 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
       drawerTrigger.current = null;
     };
 
-    const load = async (search = query) => {
+    const load = async (search = query, background = false) => {
       const request = ++listRequest.current;
-      setSnapshot({ key: requestKey, status: 'loading' });
-      setError('');
+      if (!background) {
+        setSnapshot({ key: requestKey, status: 'loading' });
+        setError('');
+      }
       const filters = new URLSearchParams({ range });
       if (scope) {
         filters.set('agentId', scope.agentId);
@@ -105,6 +116,11 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
         scope ? Promise.resolve(null) : hostRemote.agents(),
       ]);
       if (request !== listRequest.current) return;
+      // Dropping the running row here would also stop polling for its final status.
+      if (localRun && background && result[1].status === 'rejected') {
+        setSnapshot({ ...current, issue: '刷新失败，暂时显示上次的观测数据。' });
+        return;
+      }
       if (result[1].status === 'rejected' && (cloudRun || result[0].status === 'rejected')) {
         setSnapshot({ key: requestKey, status: 'error', issue: (cloudRun ? result[1] : result[0]).reason?.message || '观测 Host 不可用' });
         return;
@@ -124,11 +140,12 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
       setQuery(''); setStatusFilter('all'); setPage(0); closeTrace();
       return () => { detailRequest.current++; };
     }, [scope]);
+    const runningSessions = localRun ? runningAgentSessionIds(sessionList, scope.agentId).join('\n') : '';
     useEffect(() => {
       if (embedded && !scope) return;
-      void load('');
+      void load('', localRun && status === 'ready');
       return () => { listRequest.current++; };
-    }, [embedded, requestKey, scope]);
+    }, [embedded, requestKey, scope, runningSessions]);
     useEffect(() => {
       if (scope?.source !== 'local' || !actions?.subscribeSessionList) {
         setSessionList(null);
@@ -140,19 +157,26 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
       return unsubscribe;
     }, [scope?.source]);
     useEffect(() => {
-      if (status !== 'ready' || !traces.some(trace => ['RUNNING', 'PENDING', 'QUEUED'].includes(String(trace?.status || '').toUpperCase()))) return undefined;
-      const timer = window.setInterval(() => { if (!document.hidden) void load(embedded ? '' : undefined); }, 5000);
+      // Session start can precede the first bound model request and hence the first Trace row.
+      const waiting = localRun && (runningSessions || (statusFilter === 'active' && sessionList?.phase !== 'ready'));
+      if (status !== 'ready' || (!waiting && !traces.some(isActive)) || !window?.setInterval) return;
+      let pending = false;
+      const timer = window.setInterval(async () => {
+        if (document.hidden || pending) return;
+        pending = true;
+        try { await load(embedded ? '' : undefined, true); }
+        finally { pending = false; }
+      }, localRun ? 2000 : 5000);
       return () => window.clearInterval(timer);
-    }, [status, traces]);
+    }, [status, traces, runningSessions, statusFilter, localRun, sessionList?.phase]);
 
     const filtered = traces.filter(trace => {
       const haystack = [operationalId(trace), trace?.runId, trace?.provenance?.responseId, trace?.sessionId, trace?.agentId, trace?.status, trace?.name, trace?.agentName]
         .join(' ')
         .toLowerCase();
-      const state = String(trace?.status || '').toUpperCase();
-      const statusMatch = statusFilter === 'all' || (statusFilter === 'active' ? ['RUNNING', 'PENDING', 'QUEUED'].includes(state) : statusFilter === 'failed' ? ['FAILED', 'ERROR', 'INTERRUPTED'].includes(state) : ['SUCCEEDED', 'COMPLETED', 'SUCCESS'].includes(state));
       const traceAgentId = String(trace?.agentId || trace?.AgentId || '');
-      return statusMatch && (agentFilter === 'all' || traceAgentId === agentFilter) && (!query.trim() || haystack.includes(query.trim().toLowerCase()));
+      return (statusFilter === 'all' || statusGroup(trace) === statusFilter)
+        && (agentFilter === 'all' || traceAgentId === agentFilter) && (!query.trim() || haystack.includes(query.trim().toLowerCase()));
     });
     if (localRun && traceSort) filtered.sort((a, b) => {
       const from = a[traceSort.key], to = b[traceSort.key];
@@ -163,16 +187,20 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
     const currentPage = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
     const rows = filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
 
-    const openTrace = async trace => {
+    const openTrace = async (trace, refresh = false) => {
       const request = ++detailRequest.current;
       const id = operationalId(trace);
-      if (embedded) drawerTrigger.current = document.activeElement;
+      if (embedded && !refresh) drawerTrigger.current = document.activeElement;
       setError('');
       setSelected(trace);
       setSelectedSpan(null);
       setSpanTab(null);
       setRaw(null);
-      setDetailTab(embedded ? 'summary' : 'spans');
+      if (!refresh) setDetailTab(embedded ? 'summary' : 'spans');
+      if (localRun && isActive(trace)) {
+        setDetailLoading(false);
+        return;
+      }
       setDetailLoading(true);
       try {
         const detail = await hostRemote.trace(id);
@@ -186,6 +214,15 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
         if (request === detailRequest.current) setDetailLoading(false);
       }
     };
+
+    useEffect(() => {
+      if (!localRun || !isActive(selected) || status !== 'ready' || current.listUnavailable) return;
+      // Track the unfiltered row even if the final status removes it from the current filter.
+      const row = traces.find(item => operationalId(item) === operationalId(selected));
+      if (!row) closeTrace();
+      else if (isActive(row)) setSelected(row);
+      else void openTrace(row, true);
+    }, [localRun, current, selected]);
 
     const loadRaw = async () => {
       if (!selected) return;
@@ -260,6 +297,7 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
     ];
     const detailContent = detailTab === 'summary' && localRun
       ? selected && localTraceSummary(h, selected, statusDisplay(selected.status), locationLabel(selected))
+      : localRun && isActive(selected) ? h('p', { className: 'ak-observe-notice', role: 'status' }, '本轮运行中，结束后可查看事件和轨迹。')
       : detailTab === 'summary' ? h('dl', { className: 'ak-observe-facts' }, detailSummary
       .filter(([, value]) => value !== undefined && value !== null && value !== '')
       .map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value))))
@@ -468,7 +506,8 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
           h('input', { value: query, onChange: event => { setQuery(event.target.value); setPage(0); }, placeholder: '搜索 Trace、Run、Session 或 Agent', style: { ...inputStyle(), maxWidth: '300px' } }),
           h('select', { value: range, onChange: event => { setRange(event.target.value); setPage(0); }, style: { ...inputStyle(), width: '110px' } }, h('option', { value: '24h' }, '24 小时'), h('option', { value: '7d' }, '7 天')),
           scope ? null : h('select', { value: agentFilter, onChange: event => { setAgentFilter(event.target.value); setPage(0); }, 'aria-label': '按 Agent 筛选', style: { ...inputStyle(), width: '170px' } }, h('option', { value: 'all' }, '全部 Agent'), agents.map(item => h('option', { key: operationalId(item), value: operationalId(item) }, operationalLabel(item, operationalId(item))))),
-          h('select', { value: statusFilter, onChange: event => { setStatusFilter(event.target.value); setPage(0); }, 'aria-label': '观测状态筛选', style: { ...inputStyle(), width: '110px' } }, h('option', { value: 'all' }, '全部状态'), h('option', { value: 'active' }, '进行中'), h('option', { value: 'success' }, '已完成'), h('option', { value: 'failed' }, '失败')),
+          h('select', { value: statusFilter, onChange: event => { setStatusFilter(event.target.value); setPage(0); }, 'aria-label': '观测状态筛选', style: { ...inputStyle(), width: '110px' } },
+            STATUSES.map(([value, label]) => h('option', { key: value, value }, label))),
           h(Pill, { tone: 'neutral' }, `${filtered.length} 条 Trace`)),
         h(OperationalTable, { columns, rows, empty: emptyTrace, onRowClick: openTrace }),
         h(OperationalPager, { page, pageSize, total: filtered.length, onChange: setPage }),
