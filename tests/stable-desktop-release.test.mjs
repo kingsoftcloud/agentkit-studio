@@ -254,3 +254,18 @@ test('qualification is restricted to a newer version and a successful manual run
     assert.throws(() => checkRun({ ...run, ...change }, source, file), /successful/);
   }
 });
+
+test('interrupted staging leaves no qualification feeds and resumes without repeating successful writes', async t => {
+  const { input, upload, writes } = await fixture(t);
+  input.files.reverse();
+  const failed = input.files.find(file => file.key.endsWith('.exe')).key;
+  await assert.rejects(stage(input, object => {
+    if (object.objectKey === failed) throw Error('upload interrupted');
+    return upload(object);
+  }), /upload interrupted/);
+  assert.ok(writes.length > 0);
+  assert.ok(writes.every(key => !key.includes('/qualification/')));
+  await stage(input, upload);
+  assert.deepEqual([...writes].sort(), input.files.map(file => file.key).sort());
+  assert.ok(writes.slice(-2).every(key => key.includes('/qualification/')));
+});

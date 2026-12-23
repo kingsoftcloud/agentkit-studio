@@ -3,14 +3,11 @@ import { execFile } from 'node:child_process';
 import { promisify, parseArgs } from 'node:util';
 import { readGitHubJobLogs } from './github-job-logs.mjs';
 import { verifyWindowsCandidateEvidence } from './windows-candidate-evidence.mjs';
-import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { createWriteStream } from 'node:fs';
-import { pipeline } from 'node:stream/promises';
-import { Readable, Transform } from 'node:stream';
 import { join, resolve } from 'node:path';
+import { candidateArchive } from '../ci/candidate-archive.mjs';
 const execute=promisify(execFile);
-const {values}=parseArgs({options:{...Object.fromEntries(['repository','run','source','version','output'].map(key=>[key,{type:'string'}])),
+const {values}=parseArgs({options:{...Object.fromEntries(['repository','run','source','version','output','cache'].map(key=>[key,{type:'string'}])),
   'require-ui':{type:'boolean',default:false},'telemetry-qualification':{type:'boolean',default:false}}});
 const {repository,run,source,version}=values;
 const telemetryQualification=values['telemetry-qualification'];
@@ -32,12 +29,6 @@ const artifactName=`agentkit-studio-${version}-win-x64${telemetryQualification?'
 const artifact=artifacts.artifacts.find(value=>value.name===artifactName&&!value.expired);
 if(!artifact||!/^sha256:[0-9a-f]{64}$/.test(artifact.digest||''))throw Error('Candidate artifact or GitHub SHA-256 digest unavailable');
 const root=resolve(values.output||'.artifacts/windows-candidate');await mkdir(root,{recursive:true});
-const archive=join(root,'candidate.zip');
-const response=await fetch(artifact.archive_download_url,{headers:{Authorization:`Bearer ${process.env.GH_TOKEN}`},signal:AbortSignal.timeout(900000)});
-if(!response.ok||!response.body)throw Error(`Candidate download failed: HTTP ${response.status}`);
-const hash=createHash('sha256');let bytes=0;
-await pipeline(Readable.fromWeb(response.body),new Transform({transform(chunk,_encoding,done){hash.update(chunk);bytes+=chunk.length;done(null,chunk)}}),createWriteStream(archive,{flags:'wx'}));
-const sha256=hash.digest('hex');
-if(artifact.digest!==`sha256:${sha256}`||bytes!==artifact.size_in_bytes)throw Error('Candidate transport digest or size differs from GitHub');
-await writeFile(join(root,'provenance.json'),JSON.stringify({sourceCommit:source,version,candidateRunId:Number(run),artifactId:artifact.id,sha256,bytes,originalSignedStagesVerified:true,signedCandidateReused:reused,installedUiVerified,telemetryQualification},null,2));
+const {sha256,bytes,cacheHit}=await candidateArchive({artifact,root,cache:values.cache});
+await writeFile(join(root,'provenance.json'),JSON.stringify({sourceCommit:source,version,candidateRunId:Number(run),artifactId:artifact.id,sha256,bytes,cacheHit,originalSignedStagesVerified:true,signedCandidateReused:reused,installedUiVerified,telemetryQualification},null,2));
 console.log('Signed candidate original source, version, signing stages and transport digest verified.');

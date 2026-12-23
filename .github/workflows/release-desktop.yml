@@ -133,24 +133,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  source-gate:
+  source-checks:
     # Playwright only ships browser deps for the LTS image; ubuntu-latest is 26.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    outputs:
-      name: ${{ steps.product.outputs.name }}
-      app_id: ${{ steps.product.outputs.app_id }}
-      channel: ${{ steps.product.outputs.channel }}
-      update_origin: ${{ steps.product.outputs.update_origin }}
-      storage_origin: ${{ steps.product.outputs.storage_origin }}
-      build_version: ${{ steps.product.outputs.build_version }}
-      update_environment: ${{ steps.product.outputs.update_environment }}
-      plugin_roots: ${{ steps.product.outputs.plugin_roots }}
-      plugin_bundles: ${{ steps.product.outputs.plugin_bundles }}
-      dsh_ref: ${{ steps.product.outputs.dsh_ref }}
-      dsh_commit: ${{ steps.product.outputs.dsh_commit }}
-      dsh_version: ${{ steps.product.outputs.dsh_version }}
-      dsh_patches: ${{ steps.product.outputs.dsh_patches }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/3', '2/3', '3/3']
     steps:
       - name: Keep new stable releases behind the two-platform qualification
         if: inputs.channel == 'stable' && (inputs.publish_feed || inputs.publish_from_runner) && (inputs.build_version == '' || inputs.expected_previous_version != inputs.build_version)
@@ -211,7 +201,38 @@ jobs:
           echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
           pnpm exec playwright install --with-deps chromium
           bash ci/install-gitleaks.sh "$RUNNER_TEMP/gitleaks"
-          GITLEAKS_BIN="$RUNNER_TEMP/gitleaks/gitleaks" bash ci/run-public-gate.sh
+          GITLEAKS_BIN="$RUNNER_TEMP/gitleaks/gitleaks" bash ci/run-public-gate.sh "${{ matrix.shard }}"
+  source-gate:
+    needs: [source-checks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      name: ${{ steps.product.outputs.name }}
+      app_id: ${{ steps.product.outputs.app_id }}
+      channel: ${{ steps.product.outputs.channel }}
+      update_origin: ${{ steps.product.outputs.update_origin }}
+      storage_origin: ${{ steps.product.outputs.storage_origin }}
+      build_version: ${{ steps.product.outputs.build_version }}
+      update_environment: ${{ steps.product.outputs.update_environment }}
+      plugin_roots: ${{ steps.product.outputs.plugin_roots }}
+      plugin_bundles: ${{ steps.product.outputs.plugin_bundles }}
+      dsh_ref: ${{ steps.product.outputs.dsh_ref }}
+      dsh_commit: ${{ steps.product.outputs.dsh_commit }}
+      dsh_version: ${{ steps.product.outputs.dsh_version }}
+      dsh_patches: ${{ steps.product.outputs.dsh_patches }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.studio_ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm the qualified commit before resolving product inputs
+        env:
+          STUDIO_SHA: ${{ inputs.studio_ref }}
+        run: test "$(git rev-parse HEAD)" = "$STUDIO_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
       - name: Checkout workflow-owned public product resolver
         uses: actions/checkout@v4
         with:

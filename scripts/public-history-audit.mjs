@@ -23,12 +23,38 @@ export function auditPublicHistory(root=process.cwd(), { allRefs = false } = {})
   const hits=[...historicalPaths].flatMap(auditPath);
   const rows=git(['rev-list','--objects',...revisions]).toString().trim().split('\n');
   const types=git(['cat-file','--batch-check=%(objectname) %(objecttype) %(objectsize)'],rows.map(row=>row.split(' ')[0]).join('\n')+'\n').toString().trim().split('\n');
-  let blobs=0;
-  for(let i=0;i<rows.length;i++) {
-    const [sha,type]=types[i].split(' ');
-    if(type!=='blob')continue;
-    hits.push(...auditHistoricalBlob(rows[i].slice(41),git(['cat-file','blob',sha])));blobs++;
+  if (types.length !== rows.length) throw Error('Incomplete Git object inventory');
+  // Keep the full history gate, but avoid launching Git once per blob.
+  // Use byte lengths, never newlines, to delimit arbitrary binary content.
+  let blobs = 0, batch = [], bytes = 0;
+  function flush() {
+    if (!batch.length) return;
+    const data = git(['cat-file', '--batch'], batch.map(item => item.sha).join('\n') + '\n');
+    let offset = 0;
+    for (const { sha, size, file } of batch) {
+      const header = Buffer.from(sha + ' blob ' + size + '\n');
+      if (!data.subarray(offset, offset + header.length).equals(header)) throw Error('Unexpected Git blob header');
+      offset += header.length;
+      if (data[offset + size] !== 10) throw Error('Truncated Git blob');
+      hits.push(...auditHistoricalBlob(file, data.subarray(offset, offset + size)));
+      offset += size + 1;
+      blobs++;
+    }
+    if (offset !== data.length) throw Error('Unexpected trailing Git data');
+    batch = [];
+    bytes = 0;
   }
+  for (const [index, row] of rows.entries()) {
+    const [sha, type, length] = types[index].split(' ');
+    const size = Number(length);
+    if (sha !== row.split(' ')[0] || !['commit', 'tree', 'tag', 'blob'].includes(type) ||
+        !Number.isSafeInteger(size) || size < 0) throw Error('Unexpected Git object metadata');
+    if (type !== 'blob') continue;
+    if (bytes + size > 8 * 1024 * 1024 || batch.length >= 512) flush();
+    batch.push({ sha, size, file: row.slice(sha.length + 1) });
+    bytes += size;
+  }
+  flush();
   return {commit:git(['rev-parse','HEAD']).toString().trim(),allRefs,blobs,historicalPaths:historicalPaths.size,hits};
 }
 
