@@ -158,7 +158,7 @@ async function main() {
     if (values['stage-only']) throw Error('Cannot stage and resume at the same time');
   }
   const macRun = runId(values['mac-run']), winRun = runId(values['win-run']);
-  await run('git', ['diff', '--exit-code', '--quiet', source, '--', 'scripts', 'src', 'dsh-pin.json', '.github/workflows']);
+  await run('git', ['diff', '--exit-code', '--quiet', source, '--', 'scripts', 'src', 'ci', 'dsh-pin.json', '.github/workflows']);
   await verifyMain(source, Boolean(resume));
   if (!process.env.GH_TOKEN) process.env.GH_TOKEN = await run('gh', ['auth', 'token']);
   const output = resolve(values.output || join(root, '.artifacts', 'stable-release', version));

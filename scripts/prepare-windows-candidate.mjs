@@ -5,7 +5,7 @@ import { readGitHubJobLogs } from './github-job-logs.mjs';
 import { verifyWindowsCandidateEvidence } from './windows-candidate-evidence.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { candidateArchive } from './candidate-archive.mjs';
+import { candidateArchive } from '../ci/candidate-archive.mjs';
 const execute=promisify(execFile);
 const {values}=parseArgs({options:{...Object.fromEntries(['repository','run','source','version','output','cache'].map(key=>[key,{type:'string'}])),
   'require-ui':{type:'boolean',default:false},'telemetry-qualification':{type:'boolean',default:false}}});

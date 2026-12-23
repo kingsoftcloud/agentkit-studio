@@ -6,8 +6,8 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
-import { candidateArchive } from '../scripts/candidate-archive.mjs';
-import { studioTestFiles } from '../scripts/studio-test-files.mjs';
+import { candidateArchive } from '../ci/candidate-archive.mjs';
+import { studioTestFiles } from '../ci/studio-test-files.mjs';
 import { transferPair } from '../scripts/stable-desktop-qualification.mjs';
 
 const jobs = name => parse(readFileSync('.github/workflows/' + name + '.yml', 'utf8')).jobs;

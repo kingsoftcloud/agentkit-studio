@@ -1,4 +1,4 @@
-import { studioTestFiles } from './studio-test-files.mjs';
+import { studioTestFiles } from '../ci/studio-test-files.mjs';
 import { spawnSync } from 'node:child_process';
 
 const shard = process.env.AGENTKIT_CI_TEST_SHARD;

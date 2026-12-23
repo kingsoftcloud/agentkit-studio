@@ -5,7 +5,7 @@ import {readGitHubJobLogs} from './github-job-logs.mjs';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {assertReleaseChannel, DEFAULT_RELEASE_CHANNEL} from '../src/desktop-release-channels.mjs';
-import { candidateArchive } from './candidate-archive.mjs';
+import { candidateArchive } from '../ci/candidate-archive.mjs';
 const execute=promisify(execFile);
 const {values}=parseArgs({options:Object.fromEntries(['repository','run','source','version','output','cache','channel'].map(key=>[key,{type:'string'}]))});
 const {repository,run,source,version}=values;
