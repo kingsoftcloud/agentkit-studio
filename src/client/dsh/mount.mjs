@@ -193,8 +193,12 @@ export function mountStudio(ctx, app) {
   if (!pairedMobileView) {
     ctx.slots.inject('conversation.hero.brand.mark', () => ctx.slots.register(
       { name: 'conversation.hero.brand.mark' },
-      () => h('img', { className: 'ak-welcome-mascot', src: '/agentkit/assets/agent-workbench/welcome-mascot.png',
-        width: 80, height: 80, alt: '', draggable: false }),
+      () => h('span', { className: 'ak-welcome-mascot-pair', 'aria-hidden': true },
+        h('img', { className: 'ak-welcome-mascot ak-welcome-mascot-light', src: '/agentkit/assets/agent-workbench/welcome-mascot.png',
+          width: 80, height: 80, alt: '', draggable: false }),
+        h('img', { className: 'ak-welcome-mascot ak-welcome-mascot-dark', src: '/agentkit/assets/agent-workbench/welcome-mascot-dark.png',
+          width: 80, height: 80, alt: '', draggable: false }),
+      ),
     ));
   }
   if (studioPresets) {
