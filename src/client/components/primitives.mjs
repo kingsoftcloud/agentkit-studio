@@ -20,6 +20,7 @@ export function createStudioPrimitives({ React, ReactDOM }) {
       width: size, height: size, viewBox: '0 0 64 64',
       role: title ? 'img' : 'presentation', 'aria-label': title || undefined,
       'aria-hidden': title ? undefined : 'true',
+      className: 'ak-studio-mark',
       style: { display: 'block', flex: '0 0 auto' },
       dangerouslySetInnerHTML: { __html: STUDIO_MARK_BODY },
     });

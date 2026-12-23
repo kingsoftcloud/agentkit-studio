@@ -64,7 +64,11 @@ button.ak-session-location-action:is(:hover, :focus-visible) {
     grid-row: 1;
     justify-self: center;
   }
-  & .ak-welcome-mascot { display: block; width: clamp(64px, 12cqi, 80px); height: auto; }
+  & .ak-welcome-mascot-pair { display: block; width: clamp(64px, 12cqi, 80px); height: auto; }
+  & .ak-welcome-mascot { display: block; width: 100%; height: auto; }
+  & .ak-welcome-mascot-dark { display: none; aspect-ratio: 1; place-items: center; border-radius: 22%; color: #f8f9fa;
+    background: linear-gradient(135deg, #00c8c8, #5370ff 56%, #712fff);
+    box-shadow: 0 12px 30px rgb(83 112 255 / 35%); }
   & span:has(> [data-slot="conversation.hero.brand.mark"]) + span { display: none; }
   & div:has(> [data-slot="conversation.hero.workspace"]) {
     grid-row: 2;
@@ -80,7 +84,7 @@ button.ak-session-location-action:is(:hover, :focus-visible) {
     order: -1;
     align-items: baseline;
     justify-content: center;
-    gap: 0 clamp(4px, 1cqi, 8px);
+    gap: 0;
     min-width: 0;
     margin: 0 0 clamp(12px, 2.5cqi, 20px);
     color: var(--dsw-alias-label-primary);
@@ -131,6 +135,9 @@ button.ak-session-location-action:is(:hover, :focus-visible) {
     &[aria-busy="false"] > svg > path:only-child { d: path("M14.34 1.67 9.9 14.34 8 8 1.67 6.1Z"); }
   }
 }
+body[data-ds-dark-theme] .ak-welcome-mascot-pair .ak-welcome-mascot-light { display: none; }
+body[data-ds-dark-theme] .ak-welcome-mascot-pair .ak-welcome-mascot-dark { display: grid; }
+body[data-ds-dark-theme] .ak-studio-mark { filter: brightness(1.18) saturate(1.15); }
 .ak-welcome-agent { order: -1; display: inline-flex; align-items: center; min-width: 0; }
 .studio-agent-trigger {
   display: inline-flex;
