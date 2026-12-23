@@ -31,6 +31,20 @@ jobs:
       - run: node --test tests/host-private-state.test.mjs
   test:
     name: public-gate
+    needs: [public-checks]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every isolated public check
+        env:
+          RESULT: ${{ needs.public-checks.result }}
+        run: test "$RESULT" = success
+  public-checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/3', '2/3', '3/3']
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -61,7 +75,7 @@ jobs:
       - run: |
           bash ci/install-gitleaks.sh "$RUNNER_TEMP/gitleaks"
           echo "GITLEAKS_BIN=$RUNNER_TEMP/gitleaks/gitleaks" >> "$GITHUB_ENV"
-      - run: bash ci/run-public-gate.sh
+      - run: bash ci/run-public-gate.sh "${{ matrix.shard }}"
   docs-site:
     name: docs-site
     runs-on: ubuntu-24.04

@@ -40,3 +40,19 @@ test('public history gate rejects private documentation even after its deletion'
     assert.ok(result.hits.some(hit=>hit.file==='docs/acceptance.md'&&hit.kind===kind));
   }
 });
+
+test('history batches scan every blob across binary, empty and multi-batch boundaries', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'studio-history-batch-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = args => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+  git(['init', '-q']);
+  await writeFile(join(root, 'a.bin'), Buffer.from([0, 10, 255, 10, 0]));
+  await writeFile(join(root, 'empty'), '');
+  for (let n = 0; n < 515; n++) await writeFile(join(root, 'file ' + n), 'record ' + n + '\n\n');
+  await writeFile(join(root, 'z last.md'), ['INTERNAL', '-ONLY'].join(''));
+  git(['add', '.']);
+  git(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixtures']);
+  const result = auditPublicHistory(root);
+  assert.equal(result.blobs, 518);
+  assert.ok(result.hits.some(hit => hit.file === 'z last.md' && hit.kind === 'private-classification-marker'));
+});

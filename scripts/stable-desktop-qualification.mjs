@@ -46,15 +46,28 @@ async function digest(stream) {
   return hash.digest('base64');
 }
 
+// Wait for in-flight work to settle before cleanup or the next batch. In
+// particular a failed upload must not let a qualification feed race ahead.
+export async function transferPair(items, transfer) {
+  const values = [];
+  for (let i = 0; i < items.length; i += 2) {
+    const batch = await Promise.allSettled(items.slice(i, i + 2).map(async item => transfer(item)));
+    const failed = batch.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
+    values.push(...batch.map(result => result.value));
+  }
+  return values;
+}
+
 // Recheck both sets of bytes before changing either public feed, including
 // assets such as the DMG and blockmaps that do not carry their own feed hash.
 export async function verifyStagedFiles(files, request = fetch) {
-  for (const { path, key } of files) {
+  await transferPair(files, async ({ path, key }) => {
     const response = await request(new URL(key, origin), { redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(900000) });
     if (!response.ok || !response.body || await digest(response.body) !== await digest(createReadStream(path))) {
       throw Error(`Staged object differs from the signed release: ${key}`);
     }
-  }
+  });
 }
 
 export async function stage({ files, version }, upload) {
@@ -62,9 +75,10 @@ export async function stage({ files, version }, upload) {
   const expected = ['AgentKit-Studio-mac-arm64.dmg', 'AgentKit-Studio-mac-arm64.zip', 'AgentKit-Studio-mac-arm64.zip.blockmap',
     'AgentKit-Studio-win-x64.exe', 'AgentKit-Studio-win-x64.exe.blockmap', 'qualification/stable-mac.yml', 'qualification/stable.yml'];
   assert.deepEqual(files.map(file => file.key).sort(), expected.map(name => root + name).sort(), 'Unexpected stable staging keys');
-  for (const { key: objectKey, path, contentType } of files) {
-    await upload({ origin, objectKey, path, contentType });
-  }
+  const put = ({ key: objectKey, path, contentType }) => upload({ origin, objectKey, path, contentType });
+  const feed = file => file.key.startsWith(root + 'qualification/');
+  await transferPair(files.filter(file => !feed(file)), put);
+  await transferPair(files.filter(feed), put);
 }
 
 function requireChecks(report, checks, platform) {

@@ -6,6 +6,11 @@ set -euo pipefail
 # Keep Native's limits intact and run the release gate with a dedicated owner.
 workspace="${GITHUB_WORKSPACE:?GitHub workspace is required}"
 scanner="${GITLEAKS_BIN:?Verified Gitleaks path is required}"
+shard="${1:-}"
+case "$shard" in
+  ''|1/3|2/3|3/3) ;;
+  *) echo 'Invalid Studio CI shard' >&2; exit 1 ;;
+esac
 original_uid="$(id -u)"
 original_gid="$(id -g)"
 gate_user=agentkit-ci
@@ -45,4 +50,4 @@ sudo -H -u "$gate_user" env PATH="$PATH" TMPDIR="$private_root/tmp" \
   XDG_CONFIG_HOME="$private_root/config" XDG_CACHE_HOME="$private_root/cache" \
   PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:?Installed browser directory is required}" \
   AGENTKIT_NATIVE_TEST_CHROMIUM="$browser" KSADK_BROWSER_EXECUTABLE_PATH="$browser" \
-  GITLEAKS_BIN="$private_root/gitleaks" AGENTKIT_TEST_CONCURRENCY=1 make public-gate
+  GITLEAKS_BIN="$private_root/gitleaks" AGENTKIT_CI_TEST_SHARD="$shard" AGENTKIT_TEST_CONCURRENCY=1 make public-gate
