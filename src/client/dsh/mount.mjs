@@ -22,7 +22,6 @@ import { installAgentShortcuts } from './agent-shortcuts.mjs';
 import { mountTurnExecutionView } from './turn-execution-view.mjs';
 import { createModelEditor } from './model-editor.mjs';
 import { createModelsPage } from '../pages/models.mjs';
-import { chatIcon } from '../components/chat-icon.mjs';
 
 export function mountStudio(ctx, app) {
   const { ui, authoring, connectionOwner, hostRemote, actions, documentEffects, createDshModelBridge, writeConversationAgent, window, CustomEvent } = app;
@@ -194,10 +193,8 @@ export function mountStudio(ctx, app) {
   if (!pairedMobileView) {
     ctx.slots.inject('conversation.hero.brand.mark', () => ctx.slots.register(
       { name: 'conversation.hero.brand.mark' },
-      () => h('span', { className: 'ak-welcome-mascot-pair', 'aria-hidden': true },
-        h('img', { className: 'ak-welcome-mascot ak-welcome-mascot-light', src: '/agentkit/assets/agent-workbench/welcome-mascot.png',
-          width: 80, height: 80, alt: '', draggable: false }),
-        h('span', { className: 'ak-welcome-mascot ak-welcome-mascot-dark' }, chatIcon(h, 80))),
+      () => h('img', { className: 'ak-welcome-mascot', src: '/agentkit/assets/agent-workbench/welcome-mascot.png',
+        width: 80, height: 80, alt: '', draggable: false }),
     ));
   }
   if (studioPresets) {

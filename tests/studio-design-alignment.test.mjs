@@ -37,11 +37,11 @@ test('Figma chat icon inherits the active theme color', () => {
   assert.equal(icon.children[0][3].props.fillRule, 'evenodd');
 });
 
-test('welcome and Studio marks have explicit dark-theme treatments', () => {
+test('welcome keeps the Figma mascot across themes and Studio marks stay identifiable', () => {
   const h = (type, props, ...children) => ({ type, props, children });
-  assert.match(peopleWelcomeSource, /ak-welcome-mascot-dark/);
-  assert.match(peopleWelcomeSource, /body\[data-ds-dark-theme\] \.ak-welcome-mascot-pair/);
-  assert.match(peopleWelcomeSource, /body\[data-ds-dark-theme\] \.ak-studio-mark/);
+  assert.match(peopleWelcomeSource, /\.ak-welcome-mascot \{ display: block; width: clamp\(64px, 12cqi, 80px\)/);
+  assert.doesNotMatch(peopleWelcomeSource, /ak-welcome-mascot-dark/);
+  assert.doesNotMatch(peopleWelcomeSource, /body\[data-ds-dark-theme\] \.ak-welcome-mascot/);
   const primitives = createStudioPrimitives({ React: { createElement: h } });
   assert.equal(primitives.StudioMark({ title: '' }).props.className, 'ak-studio-mark');
 });
