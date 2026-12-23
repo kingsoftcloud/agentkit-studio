@@ -68,6 +68,46 @@ test('real mounted React never paints the transport footer before Native hydrati
     assert.equal(await page.locator('#legacy-paints').textContent(), '0');assert.deepEqual(errors, []);
   });
 
+test('standard chat waits for confirmation and checks the catalog again after switching to an unknown Agent', browserTest, async t => {
+  const { page, origin, errors } = await openTimeline(t);
+  await page.goto(`${origin}?preset=standard&projection=loading&offline`);
+  const fallback = page.getByText('FOREIGN_RENDERER', { exact: true });
+  await page.getByTestId('task-runtime-loading').waitFor();
+  assert.equal(await fallback.isVisible(), false);
+
+  await page.getByText('确认会话配置').click();
+  await fallback.waitFor();
+  assert.equal(await page.evaluate(() => window.catalogReads), 0);
+
+  await page.getByText('选择本地智能体').click();
+  await page.getByTestId('task-runtime-error').waitFor();
+  assert.equal(await fallback.isVisible(), false);
+  assert.deepEqual(errors, []);
+});
+
+test('only the admitted session and preset can reuse the Host transcript for a non-Harness Agent', browserTest, async t => {
+  const { page, origin, errors } = await openTimeline(t);
+  const fallback = page.getByText('FOREIGN_RENDERER', { exact: true });
+  const error = page.getByTestId('task-runtime-error');
+  const cloud = 'agentkit-studio-agent-ar-20261118155600-e5f60708-r1';
+  for (const [runtime, preset] of [['dsh-native'], ['codex'], ['ksxc'], ['codex', cloud], ['ksxc', cloud]]) {
+    const query = new URLSearchParams({ runtime, offline: '1' });
+    if (preset) query.set('preset', preset);
+    await page.goto(`${origin}?${query}`);
+    await fallback.waitFor();
+    assert.equal(await page.evaluate(() => window.catalogReads), 0);
+    await page.getByText(preset ? '切换会话' : '切换版本').click();
+    await error.waitFor();
+    assert.equal(await fallback.isVisible(), false);
+  }
+  for (const runtime of ['harness', 'native-engine', 'unknown']) {
+    await page.goto(`${origin}?runtime=${runtime}&offline`);
+    await error.waitFor();
+    assert.equal(await fallback.isVisible(), false);
+  }
+  assert.deepEqual(errors, []);
+});
+
 test('Studio displays cloud and team role history without hiding missing local presets', browserTest, async t => {
   const { page, origin, errors } = await openTimeline(t);
   const fallback = page.getByText('FOREIGN_RENDERER', { exact: true });

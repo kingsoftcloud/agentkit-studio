@@ -31,7 +31,7 @@ export function mountStudio(ctx, app) {
   const pairedMobileView = Boolean(mobileRemoteHostOrigin && window.location?.origin === mobileRemoteHostOrigin);
   const studioPresets = !pairedMobileView && !ui.agentPresetsUnavailable;
   installNativeToolViews(ctx, React);
-  installTaskTimeline(ctx, { ui, hostRemote }, ui.installHarnessTimeline);
+  const onPresetAdmitted = installTaskTimeline(ctx, { ui, hostRemote }, ui.installHarnessTimeline);
   installPromptPrediction(ctx, { React, h, window });
   ctx.slots.inject('conversation.input.dock', () => ctx.slots.register(
     { name: 'conversation.input.dock', id: 'agentkit-studio-turn-wait', order: 90 }, createTurnWaitStatus(React),
@@ -130,6 +130,7 @@ export function mountStudio(ctx, app) {
       const agentId = String(agent?.metadata?.id || agent?.id || '').trim();
       const admission = await hostRemote.ensureDshPreset(agentId, '', presetId, session?.cwd ?? null);
       if (superseded()) return;
+      onPresetAdmitted?.(sessionId, admission);
       if (admission.modelSelection) {
         const selected = await selectSessionModel(ctx.remote, { sessionId, ...admission.modelSelection, saveDefault: false });
         if (superseded()) return;
@@ -207,11 +208,19 @@ export function mountStudio(ctx, app) {
     // The session-scoped hero slot shares its confirmed selection with the heading.
     ctx.slots.inject('conversation.hero.agentPreset', () => ctx.slots.register(
       { name: 'conversation.hero.agentPreset', locale: 'conversation', priority: -20 },
-      props => h(ui.WelcomeHeading, { ...props, key: props.sessionId }),
+      function Welcome(props) {
+        React.useEffect(() => {
+          // The Host coalesces reads by session. Start while the composer is
+          // empty and leave any failure or retry to the timeline on send.
+          if (ui.installHarnessTimeline && props.sessionId)
+            void ctx.sessions.refreshProjections?.(props.sessionId).catch(() => {});
+        }, [props.sessionId]);
+        return h(ui.WelcomeHeading, { ...props, key: props.sessionId });
+      },
     ));
     ctx.slots.inject('conversation.input.left', () => ctx.slots.register(
       { name: 'conversation.input.left', id: 'agentkit-studio-welcome-agent', order: -10 },
-      props => h(AgentContextSelector, { ...props, studioRemote: ctx.remote, modelDirectories: ctx.get('modelDirectories') }),
+      props => h(AgentContextSelector, { ...props, studioRemote: ctx.remote, modelDirectories: ctx.get('modelDirectories'), onPresetAdmitted }),
     ));
   }
   ctx.slots.inject('conversation.input.permission.presentation', () => ctx.slots.register({
@@ -257,7 +266,7 @@ export function mountStudio(ctx, app) {
   // composer visible from the first frame and makes binding an explicit
   // action rather than a side effect of opening a custom chat page.
   ctx.inject(['uiWorkspace', 'sessions', 'modelDirectories', 'workspaces', 'conversation'], navCtx => {
-    const binding = createNativeSessionBinding({ navCtx, remote: ctx.remote, layout: ctx.layout, hostRemote, writeConversationAgent, actions, isActive: () => !app.closed() });
+    const binding = createNativeSessionBinding({ navCtx, remote: ctx.remote, layout: ctx.layout, hostRemote, writeConversationAgent, onPresetAdmitted, actions, isActive: () => !app.closed() });
     const release = actions.registerBinding(binding.bindAgent);
     const releaseSession = actions.registerSessionOpener(sessionId => { if (app.closed()) return; navCtx.uiWorkspace.openSession(sessionId); ctx.layout.selectPanel(null); }, navCtx.sessions.list);
     return () => { binding.dispose(); release(); releaseSession(); };

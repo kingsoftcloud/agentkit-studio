@@ -29,7 +29,7 @@ export async function selectSessionModel(remote, request = {}) {
 }
 
 /** Admit a revision/build through the durable DSH APIs before native navigation. */
-export function createNativeSessionBinding({ navCtx, remote, layout, hostRemote, writeConversationAgent, actions, isActive = () => true, console = globalThis.console }) {
+export function createNativeSessionBinding({ navCtx, remote, layout, hostRemote, writeConversationAgent, onPresetAdmitted, actions, isActive = () => true, console = globalThis.console }) {
   let disposed = false, choosingWorkspace = false;
   const active = () => !disposed && isActive();
   const bindAgent = async (agentOrOptions, requestedBuildId = '') => {
@@ -102,6 +102,7 @@ export function createNativeSessionBinding({ navCtx, remote, layout, hostRemote,
         }) === 'blocked') throw new Error('暂时无法填入示例任务，请重试。');
         writeConversationAgent(value, sessionId);
         navCtx.uiWorkspace.openSession(sessionId);
+        if (admission) onPresetAdmitted?.(sessionId, admission);
       } finally { draft?.release(); }
       layout.selectPanel(null);
     } catch (error) {

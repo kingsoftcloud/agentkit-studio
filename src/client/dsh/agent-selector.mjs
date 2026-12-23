@@ -31,7 +31,7 @@ export function createAgentSelector({
   hostRemote, authoring, readConversationAgent, writeConversationAgent
 }) {
   const FailureDetails = createRunFailureDetails({ React: { createElement: h, useState } });
-  function AgentContextSelector({ sessionId, session, studioRemote, inputActions, directory } = {}) {
+  function AgentContextSelector({ sessionId, session, studioRemote, inputActions, directory, onPresetAdmitted } = {}) {
     const ordinaryModel = useRef(null);
     const [agents, setAgents] = useState([]);
     const [selected, setSelected] = useState(() => readConversationAgent(sessionId));
@@ -156,6 +156,7 @@ export function createAgentSelector({
           refusal.details = selectedPreset?.error?.details;
           throw refusal;
         }
+        onPresetAdmitted?.(sessionId, admission);
         if (admission.modelSelection) {
           const selectedModel = await selectSessionModel(studioRemote, { sessionId, ...admission.modelSelection, saveDefault: false });
           if (!selectedModel?.ok) throw new Error(selectedModel?.error?.message || 'Agent 绑定的模型不可用');
