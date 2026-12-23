@@ -18,12 +18,17 @@ const LOCAL_TRACE_TABS = [
 const STATUSES = [
   ['all', '全部状态'],
   ['success', '已完成', ['SUCCEEDED', 'COMPLETED', 'SUCCESS']],
-  ['failed', '失败', ['FAILED', 'ERROR', 'INTERRUPTED']],
+  ['failed', '失败', ['FAILED', 'ERROR']],
   ['canceled', '已取消', ['CANCELED', 'CANCELLED']],
   ['active', '运行中', ['RUNNING', 'PENDING', 'QUEUED']],
 ];
 const STATUS_GROUPS = new Map(STATUSES.flatMap(([group, , codes = []]) => codes.map(code => [code, group])));
-const statusGroup = trace => STATUS_GROUPS.get(String(trace?.status || '').toUpperCase());
+function statusGroup(trace, cloudReceipt = false) {
+  const code = String(trace?.status || '').toUpperCase();
+  // The local status menu groups interruptions with failures. Receipts show them as 已中断.
+  if (!cloudReceipt && code === 'INTERRUPTED') return 'failed';
+  return STATUS_GROUPS.get(code);
+}
 const isActive = trace => statusGroup(trace) === 'active';
 const STATUS_LABELS = {
   SUCCEEDED: ['ok', '成功'], SUCCESS: ['ok', '成功'], COMPLETED: ['ok', '已完成'],
@@ -107,7 +112,7 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
         filters.set('executionLocation', scope.source);
       }
       const qs = new URLSearchParams(filters);
-      if (localRun) qs.set('retained', 'true');
+      if (localRun || cloudRun) qs.set('retained', 'true');
       else qs.set('limit', '200');
       if (search.trim()) qs.set('query', search.trim());
       const result = await Promise.allSettled([
@@ -175,7 +180,7 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
         .join(' ')
         .toLowerCase();
       const traceAgentId = String(trace?.agentId || trace?.AgentId || '');
-      return (statusFilter === 'all' || statusGroup(trace) === statusFilter)
+      return (statusFilter === 'all' || statusGroup(trace, cloudRun) === statusFilter)
         && (agentFilter === 'all' || traceAgentId === agentFilter) && (!query.trim() || haystack.includes(query.trim().toLowerCase()));
     });
     if (localRun && traceSort) filtered.sort((a, b) => {
@@ -456,11 +461,10 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
         startColumn, durationColumn,
         { id: 'action', label: '操作', cell: asDetail },
       ];
-      const abnormalOnly = statusFilter === 'failed';
-      const updateStatus = value => { setStatusFilter(value); setPage(0); };
       return h('section', { className: 'studio-operational-surface ak-observe', 'data-observe-source': scope.source, 'aria-label': '云端运行' },
         h('div', { className: 'ak-observe-toolbar' },
-          Switch({ label: '仅看异常', checked: abnormalOnly, onChange: event => updateStatus(event.target.checked ? 'failed' : 'all') }),
+          Switch({ label: '仅看异常', title: '只显示运行失败的记录', checked: statusFilter === 'failed',
+            onChange: event => { setStatusFilter(event.target.checked ? 'failed' : 'all'); setPage(0); } }),
           Input({ type: 'search', value: query, onChange: event => { setQuery(event.target.value); setPage(0); }, placeholder: '搜索 Run ID / Session ID', 'aria-label': '搜索 Run 或 Session' }),
           Select({ value: range, onChange: event => { setRange(event.target.value); setPage(0); }, 'aria-label': '时间范围' },
             EMBEDDED_RANGES.map(([id, label]) => h('option', { key: id, value: id }, label))),

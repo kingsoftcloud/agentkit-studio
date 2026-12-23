@@ -252,7 +252,7 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
       && (!cloudSessionId || cloudTraceRunId(record, agentId, cloudSessionId))
       && (!query || `${record.agentName} ${record.agentId} ${record.traceId} ${record.runId} ${record.sessionId} ${record.status}`.toLowerCase().includes(String(query).toLowerCase())));
     records.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-    const scoped = agentId && executionLocation === 'local' && String(retained) === 'true' ? records : records.slice(0, Number(limit));
+    const scoped = agentId && ['local', 'cloud'].includes(executionLocation) && String(retained) === 'true' ? records : records.slice(0, Number(limit));
     return { items: scoped.map(record => ({ executionLocation: record.executionLocation || 'local', provenance: record.provenance, runId: record.runId, durationMs: record.durationMs, totalTokens: record.totalTokens, traceId: record.traceId, agentId: record.agentId, agentName: record.agentName, sessionId: record.sessionId, status: record.status, startedAt: record.startedAt, completedAt: record.completedAt, tokenUsage: record.tokenUsage, spanCount: record.spanCount })) };
   }
 
