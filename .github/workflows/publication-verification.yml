@@ -1,0 +1,55 @@
+name: Studio dialog Windows desktop verification
+on:
+  push:
+    branches: [codex/verify-publication-win-1223]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  desktop:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - name: Build candidate and restore pinned Windows preload
+        run: |
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE) {throw 'Install failed'}
+          node scripts/build-client.mjs
+          if ($LASTEXITCODE) {throw 'Client build failed'}
+          git init -q .artifacts/base
+          git -C .artifacts/base fetch --depth=1 https://github.com/deepseek-ai/deepseek-harness.git 3c8592f5417a5cb74e52832ac656260f3a3b58ee
+          git -C .artifacts/base checkout -q -b base FETCH_HEAD
+          node scripts/dsh-maintenance-source.mjs import --source "$PWD/.artifacts/base" --output "$PWD/.artifacts/host"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51269653787
+          name: agentkit-studio-0.3.0-rc.2.20261223.1-win-x64
+          path: .artifacts/stable
+      - name: Install signed Studio on temporary acceptance VM
+        run: |
+          $installer = @(Get-ChildItem .artifacts/stable -Filter '*.exe' -Recurse | Where-Object {$_.Length -gt 200MB})
+          if ($installer.Count -ne 1) {throw "Expected one installer, got $($installer.Count)"}
+          $sig = Get-AuthenticodeSignature $installer[0].FullName
+          if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) {throw 'Invalid signature'}
+          $proc = Start-Process -FilePath $installer[0].FullName -ArgumentList @('/S', '/D=D:\StudioProof') -Wait -PassThru
+          if ($proc.ExitCode -ne 0) {throw 'Installer failed'}
+          if ((Get-AuthenticodeSignature 'D:\StudioProof\AgentKit Studio.exe').Status -ne 'Valid') {throw 'App signature invalid'}
+      - name: Load candidate client and preload into disposable Studio install and exercise native window
+        run: node win-proof/run.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-publication-screens
+          path: evidence/
+          retention-days: 3
