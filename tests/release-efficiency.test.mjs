@@ -110,3 +110,65 @@ test('parallel transfers preserve order, drain failures and stop before the next
   }), values);
   assert.equal(peak, 2);
 });
+
+test('one Windows upgrade gate still requires both feeds, Mac build proof and native checks', () => {
+  const gate = jobs('qualify-stable-candidate')['native-upgrade'];
+  assert.deepEqual(gate.strategy.matrix.include, [{ target: 'win-x64', os: 'windows-2025' }]);
+  assert.match(gate.if, /github.sha == inputs.studio_ref/);
+  assert.ok(gate.steps.some(s => s.run?.includes('ci/qualify-mac-feed.mjs') && !s.if));
+  assert.ok(gate.steps.some(s => s.run?.includes('verify-windows-online-update.mjs') && s.run.includes('Get-AuthenticodeSignature')));
+  const mac = release['macos-arm64'].steps;
+  for (const name of ['verify-desktop-client-source.mjs', 'client-source-proof.json" "$staging/', 'Build, sign and notarize Studio', 'Verify native Studio first-use configuration']) {
+    assert.ok(mac.some(s => (s.run?.includes(name) || s.name === name) && !s['continue-on-error']), name);
+  }
+  const publish = jobs('publish-stable').publish;
+  assert.equal(publish.environment, 'studio-signing');
+  assert.match(publish.if, /refs\/heads\/main.*github.sha == inputs.studio_ref/);
+  const steps = publish.steps.filter(s => JSON.stringify(s).includes('KS3_SECRET_KEY'));
+  assert.equal(steps.length, 1);
+  assert.match(steps[0].run, /promote\).*--qualification-run "\$QA"/);
+  assert.match(steps[0].run, /node scripts\/publish-stable.mjs/);
+});
+
+test('release signing caches are scoped to stable main and saved only after cleanup and audit', () => {
+  for (const job of [release['macos-arm64'], jobs('release-windows')['windows-x64']]) {
+    const steps = job.steps;
+    const cache = steps.filter(s => s.with?.path === '${{ runner.temp }}/studio-signature-cache');
+    assert.deepEqual(cache.map(s => s.uses), ['actions/cache/restore@v4', 'actions/cache/save@v4']);
+    assert.equal(cache[0].with.key, cache[1].with.key);
+    for (const s of cache) {
+      assert.match(s.if, /refs\/heads\/main.*github.sha == inputs.studio_ref.*stable/);
+      assert.doesNotMatch(s.if, /always\(/);
+    }
+    const at = steps.indexOf(cache[1]);
+    assert.match(steps[at - 1].run, /check-signature-cache.mjs/);
+    assert.match(steps[at - 2].name, /Remove .*signing/);
+  }
+});
+
+test('cache export rejects extra files, wrong payloads and linked files on both platforms', async t => {
+  const { checkCache } = await import('../ci/check-signature-cache.mjs');
+  const { mkdir, link } = await import('node:fs/promises');
+  for (const mac of [true, false]) {
+    const root = await mkdtemp(join(tmpdir(), 'studio-signatures-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const key = 'b'.repeat(64);
+    const entry = join(root, key);
+    const file = join(entry, mac ? 'code' : 'payload');
+    const sha256 = createHash('sha256').update('artifact').digest('hex');
+    await mkdir(entry);
+    await writeFile(join(entry, 'record.json'), JSON.stringify(mac ? { key, sha256 } :
+      { version: 1, key, identity: 'signer', inputDigest: 'd'.repeat(64), signedDigest: sha256 }));
+    await writeFile(file, 'artifact');
+    assert.equal(await checkCache(root, mac), 1);
+    await writeFile(join(entry, '.env'), 'unexpected');
+    await assert.rejects(checkCache(root, mac));
+    await rm(join(entry, '.env'));
+    await writeFile(file, 'changed');
+    await assert.rejects(checkCache(root, mac));
+    await writeFile(file, 'artifact');
+    const duplicate = root + '-linked';
+    await link(file, duplicate);
+    try { await assert.rejects(checkCache(root, mac)); } finally { await rm(duplicate); }
+  }
+});

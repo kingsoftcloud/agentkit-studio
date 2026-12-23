@@ -161,6 +161,20 @@ jobs:
         with:
           version: 10.33.2
           package_json_file: package.json
+      - name: Locate package store
+        id: deps
+        if: github.ref == 'refs/heads/main' && github.sha == inputs.studio_ref && inputs.channel == 'stable' && !inputs.qualify_telemetry && inputs.candidate_run_id == '' && !inputs.diagnostic_only
+        shell: bash
+        run: echo "store=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+      - name: Restore locked desktop dependencies
+        if: github.ref == 'refs/heads/main' && github.sha == inputs.studio_ref && inputs.channel == 'stable' && !inputs.qualify_telemetry && inputs.candidate_run_id == '' && !inputs.diagnostic_only
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.deps.outputs.store }}
+            ~/AppData/Local/electron/Cache
+          key: studio-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'dsh-source/pnpm-lock.yaml', '.node-version') }}
+
       - name: Select the Electron download mirror
         if: ${{ inputs.candidate_run_id == '' }}
         # Probe both assets because the checksum manifest and archive can fail independently.
@@ -224,6 +238,17 @@ jobs:
           }
           "DSH_DESKTOP_PLUGIN_INPUTS=$inputRoot" | Out-File $env:GITHUB_ENV -Append
           "STUDIO_PACKAGE_VERSION=$version" | Out-File $env:GITHUB_ENV -Append
+      - name: Create private Certum signature cache directory
+        if: github.ref == 'refs/heads/main' && github.sha == inputs.studio_ref && inputs.channel == 'stable' && !inputs.qualify_telemetry && inputs.candidate_run_id == '' && !inputs.diagnostic_only
+        shell: pwsh
+        run: "& ./dsh-source/apps/desktop/scripts/windows-signature-cache-directory.ps1 -CachePath (Join-Path $env:RUNNER_TEMP 'studio-signature-cache')"
+      - name: Restore standalone signatures for verification by DSH
+        if: github.ref == 'refs/heads/main' && github.sha == inputs.studio_ref && inputs.channel == 'stable' && !inputs.qualify_telemetry && inputs.candidate_run_id == '' && !inputs.diagnostic_only
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/studio-signature-cache
+          key: studio-sig-v1-win-x64-${{ hashFiles('dsh-pin.json', 'scripts/package-desktop.mjs', 'pnpm-lock.yaml', 'scripts/prepare-windows-signing.ps1') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: studio-sig-v1-win-x64-${{ hashFiles('dsh-pin.json', 'scripts/package-desktop.mjs', 'pnpm-lock.yaml', 'scripts/prepare-windows-signing.ps1') }}-
       - name: Prepare fresh Certum authentication URI
         if: ${{ ! inputs.diagnostic_only && inputs.candidate_run_id == '' }}
         id: certum
@@ -442,3 +467,12 @@ jobs:
         run: |
           Remove-Item dsh-source/apps/desktop/.env.windows -Force -ErrorAction SilentlyContinue
           Remove-Item "$env:RUNNER_TEMP/studio-code-signing.cer" -Force -ErrorAction SilentlyContinue
+      - name: Check standalone signature cache contents
+        if: github.ref == 'refs/heads/main' && github.sha == inputs.studio_ref && inputs.channel == 'stable' && !inputs.qualify_telemetry && inputs.candidate_run_id == '' && !inputs.diagnostic_only
+        run: node ci/check-signature-cache.mjs
+      - name: Retain only verified standalone signatures
+        if: github.ref == 'refs/heads/main' && github.sha == inputs.studio_ref && inputs.channel == 'stable' && !inputs.qualify_telemetry && inputs.candidate_run_id == '' && !inputs.diagnostic_only
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/studio-signature-cache
+          key: studio-sig-v1-win-x64-${{ hashFiles('dsh-pin.json', 'scripts/package-desktop.mjs', 'pnpm-lock.yaml', 'scripts/prepare-windows-signing.ps1') }}-${{ github.run_id }}-${{ github.run_attempt }}

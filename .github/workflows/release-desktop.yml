@@ -328,6 +328,20 @@ jobs:
         with:
           package_json_file: dsh-source/package.json
 
+      - name: Locate package store
+        id: deps
+        if: github.ref == 'refs/heads/main' && github.sha == inputs.studio_ref && inputs.channel == 'stable' && !inputs.qualify_telemetry
+        shell: bash
+        run: echo "store=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+      - name: Restore locked desktop dependencies
+        if: github.ref == 'refs/heads/main' && github.sha == inputs.studio_ref && inputs.channel == 'stable' && !inputs.qualify_telemetry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.deps.outputs.store }}
+            ~/Library/Caches/electron
+          key: studio-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('studio/pnpm-lock.yaml', 'dsh-source/pnpm-lock.yaml', 'studio/.node-version') }}
+
       - name: Select the Electron download mirror
         # Probe both assets because the checksum manifest and archive can fail independently.
         shell: bash
@@ -387,6 +401,13 @@ jobs:
             exit 1
           }
 
+      - name: Restore standalone signatures for verification by DSH
+        if: github.ref == 'refs/heads/main' && github.sha == inputs.studio_ref && inputs.channel == 'stable' && !inputs.qualify_telemetry
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/studio-signature-cache
+          key: studio-sig-v1-mac-arm64-${{ hashFiles('studio/dsh-pin.json', 'studio/scripts/package-desktop.mjs', 'studio/pnpm-lock.yaml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: studio-sig-v1-mac-arm64-${{ hashFiles('studio/dsh-pin.json', 'studio/scripts/package-desktop.mjs', 'studio/pnpm-lock.yaml') }}-
       - name: Prepare temporary Apple signing keychain
         shell: bash
         env:
@@ -401,6 +422,8 @@ jobs:
           set -euo pipefail
           test -n "$P12_BASE64" -a -n "$P12_PASSWORD" -a -n "$APPLE_ID_VALUE" -a -n "$APPLE_APP_PASSWORD_VALUE" -a -n "$APPLE_TEAM_ID_VALUE"
           umask 077
+          mkdir -p -m 700 "$RUNNER_TEMP/studio-signature-cache"
+          cache_dir="$(cd "$RUNNER_TEMP/studio-signature-cache" && pwd -P)"
           certificate_path="$RUNNER_TEMP/agentkit-studio-signing.p12"
           keychain_path="$RUNNER_TEMP/agentkit-studio-signing.keychain-db"
           existing_keychains_file="$RUNNER_TEMP/agentkit-studio-existing-keychains"
@@ -439,6 +462,7 @@ jobs:
               "DSH_DESKTOP_UPDATE_ORIGIN=$UPDATE_ORIGIN_VALUE" \
               "DSH_DESKTOP_UPDATE_CHANNEL=$UPDATE_CHANNEL_VALUE" \
               "DSH_DESKTOP_MACOS_SIGNING_IDENTITY=$identity" \
+              "DSH_DESKTOP_MACOS_SIGNATURE_CACHE_DIR=$cache_dir" \
               "DSH_DESKTOP_MACOS_TEAM_ID=$APPLE_TEAM_ID_VALUE" \
               "CSC_LINK=$certificate_path" \
               "CSC_KEY_PASSWORD=$P12_PASSWORD" \
@@ -605,6 +629,7 @@ jobs:
           rm -rf "$staging"
           mkdir -p "$staging"
           cp "$dmg" "$zip" "$blockmap" "$metadata" "$release_record" "$staging/"
+          cp "$GITHUB_WORKSPACE/studio/.artifacts/client-source-proof.json" "$staging/"
           (cd "$staging" && shasum -a 256 ./* > SHA256SUMS)
           printf 'staging=%s\n' "$staging" >> "$GITHUB_STEP_SUMMARY"
 
@@ -641,6 +666,15 @@ jobs:
             rm -f "$keychain_path" || cleanup_failed=1
           fi
           exit "$cleanup_failed"
+      - name: Check standalone signature cache contents
+        if: github.ref == 'refs/heads/main' && github.sha == inputs.studio_ref && inputs.channel == 'stable' && !inputs.qualify_telemetry
+        run: node studio/ci/check-signature-cache.mjs
+      - name: Retain only verified standalone signatures
+        if: github.ref == 'refs/heads/main' && github.sha == inputs.studio_ref && inputs.channel == 'stable' && !inputs.qualify_telemetry
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/studio-signature-cache
+          key: studio-sig-v1-mac-arm64-${{ hashFiles('studio/dsh-pin.json', 'studio/scripts/package-desktop.mjs', 'studio/pnpm-lock.yaml') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # Emergency path only: a GitHub-hosted runner cannot reach the KS3 origin, so
   # this job exists for a network that happens to work. Normal releases publish
@@ -947,6 +981,12 @@ jobs:
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: .ci-dsh/package.json
+      - name: Restore pinned Host dependencies
+        if: github.ref == 'refs/heads/main' && github.sha == inputs.studio_ref
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('studio/pnpm-lock.yaml', '.ci-dsh/pnpm-lock.yaml') }}
       - run: pnpm install --frozen-lockfile
       - name: Prepare Linux libc and workflow sandbox tests
         if: runner.os == 'Linux'
@@ -956,8 +996,15 @@ jobs:
         env:
           DSH_PATCHES: ${{ needs.source-gate.outputs.dsh_patches }}
         run: node scripts/verify-patched-dsh-host.mjs --source ../.ci-dsh --patches "$DSH_PATCHES" --output .artifacts/patched-host --report .artifacts/patched-host-acceptance.json
+      - name: Restore Chromium for real Host verification
+        if: github.ref == 'refs/heads/main' && github.sha == inputs.studio_ref
+        uses: actions/cache@v4
+        id: browsers
+        with:
+          path: ${{ runner.temp }}/studio-native-browsers
+          key: playwright-${{ runner.os }}-${{ hashFiles('studio/pnpm-lock.yaml') }}
       - name: Install Chromium
-        run: pnpm exec playwright install --with-deps chromium
+        run: bash ci/install-playwright-chromium.sh "${{ steps.browsers.outputs.cache-hit }}"
       - name: Install accepted plugin in an isolated test profile
         run: |
           set -euo pipefail

@@ -38,10 +38,10 @@ pnpm publish-desktop-stable --mac-run "$MAC_RUN" --win-run "$WIN_RUN" \
 ```
 
 1. 脚本检查原始签名任务、安装验收和文件摘要。上传的安装包、差分索引和 `studio/<版本>/qualification/` 下的清单可通过具体地址下载，现有客户端和下载页仍使用旧版。
-2. `qualify-stable-candidate.yml` 从当前正式通道下载旧版。只有验收机上的更新进程临时读取候选清单。两端都必须通过原生差分、安装、自动重启、签名和数据保留检查。整包回退不算差分通过。
+2. `qualify-stable-candidate.yml` 校验 macOS 旧版 ZIP、候选清单、文件摘要和分段下载。Windows 必须通过原生差分、安装、自动重启、签名和数据保留检查。整包回退不算差分通过。
 3. 脚本核对验收记录、远端文件和正式通道，随后更新正式及兼容清单，最后刷新[官网下载清单](https://agentkit.ks3-cn-beijing.ksyuncs.com/studio/latest/latest.json)。使用的仍是已验收的文件。验收报告默认保存在 `.artifacts/stable-release/<版本>/`。
 
-使用 `--stage-only` 可以只上传和核对候选文件。验收失败时，先排查原因，再用同一份包重试。macOS 验收会根据实际完成的分段请求核对下载量，并从签名提交和锁文件重新构建客户端，与升级后的应用逐字节比对。
+使用 `--stage-only` 仅暂存并校验，不切换线上清单。macOS 构建机检查签名、公证和首次启动，并将包内客户端与指定提交的重建结果逐字节比对，不再另起 macOS 验收机运行升级。
 
 两端验收成功后如发布中断，在原签名提交上使用原参数并加 `--qualification-run "$QA_RUN"`。签名包和验收记录在 GitHub Actions 各保留 30 天，请在两者都有效时恢复。若两个平台都还没切换，签名提交必须仍为 `main` 最新提交。若已有一端切换，脚本允许 `main` 向前推进，但原提交必须仍在主线上，每份正式清单也必须与验收时的旧版或候选清单逐字节一致。恢复时仍会核对官网 DMG、ZIP、EXE 和两份差分索引。
 
