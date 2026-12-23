@@ -42,10 +42,31 @@ export function compatibleHarnessUI(slots, module) {
   if (topology.some(node => node.type === 'slot' && node.name === name && node.kind === 'single')) return module;
 }
 
+// The signed renderer registers a single presentation for every conversation.
+// Only wrap that registration, leaving its session hooks and sidebar slots intact.
+function timelineContext(ctx, React) {
+  const slots = {
+    inject: (...args) => ctx.slots.inject(...args),
+    register(definition, View) {
+      if (definition.name !== 'conversation.chat.presentation') return ctx.slots.register(definition, View);
+      return ctx.slots.register(definition, function ConversationPresentation(props) {
+        const open = props.useSession(session => session.openState === 'open');
+        const ready = props.useSessions(state => state.projectionsBySession?.[props.sessionId]?.state === 'ready');
+        const preset = props.useProjection('agentPreset');
+        // A list hint can lag behind a preset selection. Only the current,
+        // open Session's confirmed standard preset can skip the local catalog.
+        if (open && ready && preset === 'standard') return props.fallback;
+        return React.createElement(View, props);
+      });
+    },
+  };
+  return Object.create(ctx, { slots: { value: slots } });
+}
+
 /** The active plugin owns its timeline; the Host's transcript is available without it. */
 export function installTaskTimeline(ctx, options, installRenderer) {
   if (!installRenderer) return;
-  return installRenderer(ctx, { ...options, loadDeliveryEvidence, resolveWebDelivery: (...args) => resolveWebDelivery(ctx, ...args),
+  return installRenderer(timelineContext(ctx, options.ui.React), { ...options, loadDeliveryEvidence, resolveWebDelivery: (...args) => resolveWebDelivery(ctx, ...args),
     isIndependentPreset: presetId => typeof presetId === 'string' && presetId.endsWith(HARNESS_SERVICE_PRESET_SUFFIX),
     resolveAgentFromPreset: (presetId, agents) => {
       const id = agentFromSessionPreset(presetId, agents);

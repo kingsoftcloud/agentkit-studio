@@ -207,7 +207,15 @@ export function mountStudio(ctx, app) {
     // The session-scoped hero slot shares its confirmed selection with the heading.
     ctx.slots.inject('conversation.hero.agentPreset', () => ctx.slots.register(
       { name: 'conversation.hero.agentPreset', locale: 'conversation', priority: -20 },
-      props => h(ui.WelcomeHeading, { ...props, key: props.sessionId }),
+      function Welcome(props) {
+        React.useEffect(() => {
+          // The Host coalesces reads by session. Start while the composer is
+          // empty and leave any failure or retry to the timeline on send.
+          if (ui.installHarnessTimeline && props.sessionId)
+            void ctx.sessions.refreshProjections?.(props.sessionId).catch(() => {});
+        }, [props.sessionId]);
+        return h(ui.WelcomeHeading, { ...props, key: props.sessionId });
+      },
     ));
     ctx.slots.inject('conversation.input.left', () => ctx.slots.register(
       { name: 'conversation.input.left', id: 'agentkit-studio-welcome-agent', order: -10 },

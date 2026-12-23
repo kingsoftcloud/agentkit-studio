@@ -6,7 +6,9 @@ import { installTaskTimeline as installRenderer } from '@kingsoftcloud/agentkit-
 
 const gates = new Map(), slots = new Map();let current = 'alpha', failReads = false;
 const localAgentId = 'ar-20261118155500-a1b2c3d4';
-const presetId = new URLSearchParams(location.search).get('preset') ?? `agentkit-studio-agent-${localAgentId}-r1`;
+const query = new URLSearchParams(location.search);
+const presetId = query.get('preset') ?? `agentkit-studio-agent-${localAgentId}-r1`;
+window.catalogReads = 0;
 const gate = () => { let resolve;const promise = new Promise(done => { resolve = done; });return { promise, resolve }; };
 const data = sessionId => {
   if (!gates.has(sessionId)) gates.set(sessionId, { status: gate(), children: gate() });
@@ -25,6 +27,8 @@ const context = { theme: { getTheme: () => ({ active: { colorScheme: 'dark' } })
   } } };
 const hostRemote = {
   agents: async ({ source }) => {
+    window.catalogReads++;
+    if (query.has('offline')) throw Error('本地目录不可用');
     if (source !== 'local') throw Error('云端目录不可用');
     return { items: [{ metadata: { id: localAgentId }, spec: { runtime: { type: 'harness' } } }], total: 1 };
   },
@@ -43,9 +47,13 @@ const windowFor = sessionId => ({ revision: 1, entries: [entry(1, 'turn/start', 
   entry(4, 'turn/end', { reason: { kind: 'error', error: { code: 'RAW_TRANSPORT', message: 'LEGACY_TRANSPORT_FOOTER' } } })] });
 function App() {
   const [sessionId, setSessionId] = React.useState(current);
-  const manager = { byId: { [sessionId]: {} }, projectionsBySession: { [sessionId]: { state: 'ready' } } };
+  const [projection, setProjection] = React.useState(query.get('projection') ?? 'ready');
+  const [preset, setPreset] = React.useState(presetId);
+  const manager = { byId: { [sessionId]: {} }, projectionsBySession: { [sessionId]: { state: projection } } };
   return React.createElement(React.Fragment, null,
     React.createElement('nav', null,
+      React.createElement('button', { onClick: () => setProjection('ready') }, '确认会话配置'),
+      React.createElement('button', { onClick: () => setPreset(`agentkit-studio-agent-${localAgentId}-r1`) }, '选择本地智能体'),
       React.createElement('button', { onClick: () => data(current).status.resolve() }, '释放运行状态'),
       React.createElement('button', { onClick: () => data(current).children.resolve() }, '释放子任务目录'),
       React.createElement('button', { onClick: () => { failReads = true; } }, '模拟同步失败'),
@@ -55,7 +63,7 @@ function App() {
     React.createElement('main', { id: 'presentation' }, React.createElement(View, { sessionId, cwd: '/fixture', openFile() {},
       useHarnessEvents: select => select(windowFor(sessionId)),
       useSession: select => select({ running: true, pendingSubmissions: [], openState: 'open' }),
-      useSessions: select => select(manager), useProjection: () => presetId,
+      useSessions: select => select(manager), useProjection: () => preset,
       fallback: React.createElement('p', null, 'FOREIGN_RENDERER') })),
     React.createElement('output', { id: 'legacy-paints' }, '0'));
 }
