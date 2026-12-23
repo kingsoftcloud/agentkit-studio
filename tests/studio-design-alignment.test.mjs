@@ -46,3 +46,21 @@ test('welcome switches to the Figma dark mascot and Studio marks stay identifiab
   const primitives = createStudioPrimitives({ React: { createElement: h } });
   assert.equal(primitives.StudioMark({ title: '' }).props.className, 'ak-studio-mark');
 });
+
+test('Agent header stays below the scrim and nested dialogs restore Windows caption fill on last close', async () => {
+  const { createResourceDialog } = await import('../src/client/components/resource-dialog.mjs');
+  const Dialog = createResourceDialog({ React: { createElement: (type, props) => ({ type, props }) }, buttonStyle: () => ({}) });
+  const { props } = Dialog({ title: '确认发布至云端' });
+  const z = agentThemeSource.match(/\.ak-workbench > \.ak-workbench-back\s*\{[^}]*z-index:\s*(\d+)/);
+  assert.ok(z && Number(z[1]) < props.style.zIndex);
+  const values = new Map([['--studio-window-controls-fill', 'original']]);
+  const style = { getPropertyPriority: () => '', getPropertyValue: key => values.get(key), setProperty: (key, value) => values.set(key, value) };
+  const doc = { body: { style }, documentElement: { hasAttribute: () => false }, querySelector: () => true };
+  assert.equal(props.ref({ ownerDocument: doc }), undefined);
+  doc.documentElement.hasAttribute = key => key === 'data-windows-titlebar';
+  const first = props.ref({ ownerDocument: doc }), second = props.ref({ ownerDocument: doc });
+  first();
+  assert.match(values.get('--studio-window-controls-fill'), /--studio-agent-dim/);
+  second();
+  assert.equal(values.get('--studio-window-controls-fill'), 'original');
+});

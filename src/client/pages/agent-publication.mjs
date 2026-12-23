@@ -37,28 +37,32 @@ export function createAgentPublication({ ui, hostRemote }) {
   const { Search, Filter, Sort, Pager } = createAgentTableControls(ui);
   const PublicationLog = createAgentPublicationLog({ ui, hostRemote });
 
-  function PublicationComparison({ comparison }) {
+  function PublicationComparison({ comparison, updating }) {
     const { running, candidate } = comparison;
     const version = value => value && [value.versionId, value.revision ? `r${value.revision}` : null, value.buildId].filter(Boolean).join(' · ');
+    const creating = !updating && !running;
+    const bindings = [
+      ['MCP', 'mcpServers'], ['技能', 'skills'], ['工具', 'tools'], ['平台资源', 'platform'],
+    ];
     const rows = [
-      ['版本', version(running), version(candidate)],
+      [creating ? '草稿版本' : '版本', version(running), version(candidate)],
       ['模型', running?.model, candidate.model],
       ['实例资源', resourceText(running?.resources), resourceText(candidate.resources)],
-      ['MCP', listText(running?.bindings?.mcpServers), listText(candidate.bindings?.mcpServers)],
-      ['技能', listText(running?.bindings?.skills), listText(candidate.bindings?.skills)],
-      ['工具', listText(running?.bindings?.tools), listText(candidate.bindings?.tools)],
-      ['平台资源', listText(running?.bindings?.platform), listText(candidate.bindings?.platform)],
+      ...(creating && bindings.every(([, key]) => candidate.bindings?.[key]?.length === 0)
+        ? [['资源绑定', null, '未绑定 MCP、技能、工具或平台资源']]
+        : bindings.map(([label, key]) => [label, listText(running?.bindings?.[key]), listText(candidate.bindings?.[key])])),
       ['执行权限', permissionText(running?.permissions), permissionText(candidate.permissions)],
       ...(running?.permissions?.modelAuthorization || candidate.permissions?.modelAuthorization ? [
         ['模型授权方式', authorizationModes[running?.permissions?.modelAuthorization], authorizationModes[candidate.permissions?.modelAuthorization]],
       ] : []),
     ];
-    return h('section', { 'aria-label': '发布前配置对比', className: 'ak-publication-comparison' },
-      h('table', null,
-        h('thead', null, h('tr', null, ['项目', '当前云端', '待发布'].map(label => h('th', { key: label, scope: 'col' }, label)))),
-        h('tbody', null, rows.map(([label, before, after]) => h('tr', { key: label, 'data-changed': Boolean(before && after && before !== after) },
-          h('th', { scope: 'row' }, label), h('td', null, before || (running ? '待核对' : '尚未部署')), h('td', null, after || '待核对'))))),
-      h('p', null, '待发布的执行权限按镜像默认策略显示，实际部署权限以运行时回读为准。'));
+    return h('section', { 'aria-label': creating ? '待发布配置' : '发布前配置对比', className: 'ak-publication-comparison' },
+      creating ? Summary({ rows: rows.map(([label, , value]) => [label, value || '待核对']) })
+        : h('table', null,
+          h('thead', null, h('tr', null, ['项目', '当前云端', '待发布'].map(label => h('th', { key: label, scope: 'col' }, label)))),
+          h('tbody', null, rows.map(([label, before, after]) => h('tr', { key: label, 'data-changed': Boolean(before && after && before !== after) },
+            h('th', { scope: 'row' }, label), h('td', null, before || '待核对'), h('td', null, after || '待核对'))))),
+      h('p', null, '执行权限按镜像默认策略展示，以部署后实际生效的权限为准。'));
   }
 
   function PublishConfirm({ agentId, agentName, revision, targets, initialTarget, sourceCloudAgentId, onClose, onStarted, onRegenerateDraft }) {
@@ -134,22 +138,23 @@ export function createAgentPublication({ ui, hostRemote }) {
     const preview = current?.preview;
     const impact = updating ? '我已知晓本次发布将原地更新所选云端实例' : '我已知晓本次发布将创建云端实例';
     return h(ResourceDialog, { title: '确认发布至云端', manageFocus: true, onClose: () => { if (!submitting.current) onClose(); } },
-      h('div', { className: 'ak-workbench-delivery-review' },
+      h('div', { className: 'ak-workbench-delivery-review ak-publication-confirm' },
         targets.length && target !== null ? h('label', null, '目标实例', Select({ 'aria-label': '发布目标', value: target, disabled: busy,
           onChange: event => select(event.target.value) },
         h('option', { value: '', disabled: true }, '请选择目标实例'), targets.map(item => h('option', { key: item.id, value: item.id }, targetName(item))))) : null,
-        Summary({ rows: [['Agent', agentName], ...(!preview?.comparison ? [['草稿版本', `r${revision}`]] : []),
+        h('div', { className: 'ak-publication-target' },
+          h('div', null, h('strong', null, agentName), preview ? h('span', null, updating ? '原地全量更新' : '创建云端实例') : null),
+          preview ? h('div', null, deploymentLocationLabel(preview)) : null),
+        Summary({ rows: [...(!preview?.comparison ? [['草稿版本', `r${revision}`]] : []),
           ...(preview ? [
-            ['部署位置', deploymentLocationLabel(preview)],
             ...(sourceCloudAgentId ? [['原云端实例', sourceCloudAgentId]] : []),
-            ['发布方式', updating ? '原地全量更新' : '创建云端实例'],
             ...(preview.releaseId ? [['运行时版本', preview.releaseId]] : []),
             ...(!preview.comparison ? [
               ['实例规格', resourceText(preview.resources)],
               ...(preview.platformVersionId ? [['当前运行版本', preview.platformVersionId]] : []),
             ] : []),
           ] : [])] }),
-        preview?.comparison ? h(PublicationComparison, { comparison: preview.comparison }) : null,
+        preview?.comparison ? h(PublicationComparison, { comparison: preview.comparison, updating }) : null,
         target !== '' && !current ? Note({ role: 'status' }, '正在核对发布目标…') : null,
         preview && sourceCloudAgentId ? Note({ tone: 'warn' }, '将按本地草稿全量更新原实例。云端定义未导入模型和资源绑定，请核对本地绑定，避免覆盖云端配置。')
           : preview ? Note({ tone: updating ? 'warn' : undefined }, updating ? '更新可能短暂影响正在运行的会话。此操作会保留所选实例。'

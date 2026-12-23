@@ -264,7 +264,7 @@ tr:is(:hover,:focus-within) .ak-agent-name-line > button[aria-label] { opacity: 
   --studio-page-inline-padding: clamp(24px, 4vw, 48px);
 }
 .ak-workbench > .ak-workbench-back {
-  position: sticky; z-index: 2147483647; top: 0; align-self: flex-start;
+  position: sticky; z-index: 20; top: 0; align-self: flex-start;
   display: flex; align-items: center; gap: 8px; margin: 0 0 40px; padding: 8px 0;
   color: var(--agent-heading); font-size: var(--studio-page-title-size, 20px); line-height: var(--studio-page-title-line-height, 28px);
   font-weight: 500; overflow-wrap: anywhere;
@@ -829,9 +829,15 @@ body:has([data-studio-page="agents"]) [data-studio-model-preview],
   border-color: var(--agent-outline);
   color: var(--agent-caption);
 }
+/* Keep the native caption and the modal scrim on the same tint. */
+body:has([data-studio-page="agents"]) { --studio-agent-dim: #0b0b0f 38%; }
+html[data-windows-titlebar]:not([data-fullscreen]) .studio-dialog-backdrop:has(> [data-studio-dialog] > .ak-publication-confirm) {
+  --studio-dialog-viewport: calc(100dvh - var(--dsh-windows-titlebar-height, 40px));
+  padding-top: calc(var(--studio-dialog-gutter, 24px) + var(--dsh-windows-titlebar-height, 40px)) !important;
+}
 body:has([data-studio-page="agents"]) .studio-dialog-backdrop,
 [data-studio-page="agents"] .studio-dialog-backdrop {
-  background: rgb(11 11 15 / .38) !important;
+  background: color-mix(in srgb, transparent, var(--studio-agent-dim)) !important;
 }
 body:has([data-studio-page="agents"]) .studio-dialog-backdrop [data-studio-dialog],
 [data-studio-page="agents"] .studio-dialog-backdrop [data-studio-dialog] {
