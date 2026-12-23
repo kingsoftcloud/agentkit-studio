@@ -1,8 +1,4 @@
 export default String.raw`
-[data-studio-page="agents"]:has(.ak-personal, .ak-library, [data-agent-workspace-view="list"], .ak-runtime-catalog) {
-  --studio-page-max-width: clamp(800px, 69cqi, 1160px);
-  --studio-page-inline-padding: clamp(16px, 2.1vw, 32px);
-}
 .studio-agent-hub { container: ak-people / inline-size; }
 .ak-runtime-nav {
   position: sticky; top: 0; z-index: 1; background: var(--agent-canvas);
@@ -43,9 +39,8 @@ export default String.raw`
 }
 .studio-agent-hub:has([data-studio-agent-form]) > .ak-agent-hub-navigation { display: none; }
 [data-studio-page="agents"] .studio-agent-hub > .ak-agent-hub-navigation {
-  --header-space: clamp(28px, 14vh - 56px, 84px);
-  padding-top: calc(var(--header-space) + var(--dsh-frame-top-clearance, 0px));
-  padding-bottom: 16px;
+  padding-top: calc(var(--studio-page-top-inset, 28px) + var(--dsh-frame-top-clearance, 0px));
+  padding-bottom: 24px;
 }
 @container ak-people (width >= 660px) {
   .studio-agent-hub:has(.ak-library) > .ak-agent-hub-navigation {
@@ -57,7 +52,13 @@ export default String.raw`
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
 }
 .ak-agent-hub-title { margin-bottom: 24px; }
-.ak-agent-hub-title h1 { margin: 0; font: inherit; font-size: 24px; line-height: 36px; font-weight: 600; color: var(--agent-heading); }
+.ak-agent-hub-title h1 {
+  margin: 0;
+  color: var(--agent-heading);
+  font-size: var(--studio-page-title-size, 20px);
+  line-height: var(--studio-page-title-line-height, 28px);
+  font-weight: 500;
+}
 .ak-agent-hub-switch .studio-tabs { flex: none; }
 .ak-agent-hub-switch .studio-tabs > button { min-width: 92px; }
 .ak-agent-hub-navigation .studio-page-actions { min-width: 0; flex-wrap: wrap; }
@@ -159,7 +160,7 @@ export default String.raw`
   .ak-personal .ak-starters button { min-height: 86px; padding: 16px; }
   .ak-agent-hub-title { margin-bottom: 16px; }
   [data-studio-page="agents"] .studio-agent-hub > .ak-agent-hub-navigation {
-    --header-space: 20px; margin-bottom: 0 !important;
+    padding-top: calc(20px + var(--dsh-frame-top-clearance, 0px)); margin-bottom: 0 !important;
   }
   .ak-agent-hub-switch .studio-page-actions:not(:empty),
   .ak-agent-hub-switch :is(.ak-library-tools,.ak-people-tools) { width: 100%; }
