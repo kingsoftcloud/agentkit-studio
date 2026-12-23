@@ -1,5 +1,6 @@
 import { agentFromSessionPreset, cloudAgentIdFromSessionPreset } from '../state/conversation-agent.mjs';
 import { HARNESS_SERVICE_PRESET_SUFFIX } from '../../harness-service-preset.mjs';
+import { isNativeTurnRuntimeType, isStudioRuntimeType } from '../../runtime-types.mjs';
 
 const deliveryUrl = params => 'api/agentkit.native-web-delivery?' + new URLSearchParams(params);
 
@@ -44,7 +45,7 @@ export function compatibleHarnessUI(slots, module) {
 
 // The signed renderer registers a single presentation for every conversation.
 // Only wrap that registration, leaving its session hooks and sidebar slots intact.
-function timelineContext(ctx, React) {
+function timelineContext(ctx, React, hostPresets) {
   const slots = {
     inject: (...args) => ctx.slots.inject(...args),
     register(definition, View) {
@@ -53,9 +54,10 @@ function timelineContext(ctx, React) {
         const open = props.useSession(session => session.openState === 'open');
         const ready = props.useSessions(state => state.projectionsBySession?.[props.sessionId]?.state === 'ready');
         const preset = props.useProjection('agentPreset');
-        // A list hint can lag behind a preset selection. Only the current,
-        // open Session's confirmed standard preset can skip the local catalog.
-        if (open && ready && preset === 'standard') return props.fallback;
+        // Only trust the live preset of this retained session. List hints and
+        // the UI's last selection can lag a revision or a session switch.
+        if (open && ready && preset && (preset === 'standard'
+          || hostPresets.get(ctx.sessions.binding(props.sessionId)) === preset)) return props.fallback;
         return React.createElement(View, props);
       });
     },
@@ -66,7 +68,8 @@ function timelineContext(ctx, React) {
 /** The active plugin owns its timeline; the Host's transcript is available without it. */
 export function installTaskTimeline(ctx, options, installRenderer) {
   if (!installRenderer) return;
-  return installRenderer(timelineContext(ctx, options.ui.React), { ...options, loadDeliveryEvidence, resolveWebDelivery: (...args) => resolveWebDelivery(ctx, ...args),
+  const hostPresets = new WeakMap();
+  installRenderer(timelineContext(ctx, options.ui.React, hostPresets), { ...options, loadDeliveryEvidence, resolveWebDelivery: (...args) => resolveWebDelivery(ctx, ...args),
     isIndependentPreset: presetId => typeof presetId === 'string' && presetId.endsWith(HARNESS_SERVICE_PRESET_SUFFIX),
     resolveAgentFromPreset: (presetId, agents) => {
       const id = agentFromSessionPreset(presetId, agents);
@@ -77,4 +80,12 @@ export function installTaskTimeline(ctx, options, installRenderer) {
         throw Error('当前会话的智能体配置暂不可用，请重试读取');
       return null;
     } });
+  // The Host already resolves the runtime when admitting a local or cloud
+  // Agent. Forget that answer with the binding, including on history reopen.
+  return (sessionId, { presetId, runtime }) => {
+    const binding = ctx.sessions.binding(sessionId);
+    if (!binding) return;
+    if (isStudioRuntimeType(runtime) && !isNativeTurnRuntimeType(runtime)) hostPresets.set(binding, presetId);
+    else hostPresets.delete(binding);
+  };
 }
