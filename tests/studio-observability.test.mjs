@@ -200,17 +200,25 @@ test('retains only recent traces within the configured count', async () => {
   } finally { await rm(store, { recursive: true, force: true }); }
 });
 
-test('the local workbench can search and page all retained traces for one Agent', async t => {
+test('the workbench can filter all retained traces for one Agent and execution location', async t => {
   const store = await makeStore();
   t.after(() => rm(store, { recursive: true, force: true }));
   const obs = createStudioObservability({ storeDir: store });
-  const recent = new Date().toISOString();
-  const records = Array.from({ length: 201 }, (_, i) => ({ traceId: 'local-' + i, agentId: 'agent-a' }));
-  records.push({ traceId: 'cloud', agentId: 'agent-a', executionLocation: 'cloud' }, { traceId: 'other-agent', agentId: 'agent-b' });
-  await Promise.all(records.map(record => writeFile(join(store, record.traceId + '.json'), JSON.stringify({ ...record, startedAt: recent }))));
-  const query = { range: '7d', agentId: 'agent-a', executionLocation: 'local' };
-  assert.equal((await obs.list(query)).items.length, 200);
-  const rows = (await obs.list({ ...query, retained: 'true' })).items;
-  assert.equal(rows.length, 201);
-  assert.ok(rows.every(row => row.traceId.startsWith('local-')));
+  const now = Date.now();
+  for (const executionLocation of ['local', 'cloud']) {
+    const records = Array.from({ length: 201 }, (_, i) => ({
+      traceId: executionLocation + '-' + i, agentId: 'agent-a', executionLocation: executionLocation === 'cloud' ? 'cloud' : undefined,
+      startedAt: new Date(now - i * 1000).toISOString(), status: i === 200 ? 'failed' : 'completed',
+    }));
+    records.push({ ...records[200], traceId: executionLocation + '-other', agentId: 'agent-b' });
+    await Promise.all(records.map(record => writeFile(join(store, record.traceId + '.json'), JSON.stringify(record))));
+    const query = { range: '7d', agentId: 'agent-a', executionLocation };
+    assert.equal((await obs.list(query)).items.length, 200);
+    const rows = (await obs.list({ ...query, retained: 'true' })).items;
+    assert.equal(rows.length, 201);
+    assert.ok(rows.every(row => row.agentId === query.agentId && row.executionLocation === executionLocation));
+    assert.equal(rows.at(-1).status, 'failed');
+  }
+  assert.equal((await obs.list({ retained: true, executionLocation: 'cloud' })).items.length, 200);
+  assert.equal((await obs.list({ retained: true, agentId: 'agent-a' })).items.length, 200);
 });

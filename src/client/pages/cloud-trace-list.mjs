@@ -45,7 +45,7 @@ export function createCloudTraceList({ ui, hostRemote }) {
   }
 
   return function CloudTraceList({ agentId, agentName, onOpenTrace, visible = true, session, period, onRefresh }) {
-    const [query, setQuery] = useState({ page: 1, pageSize: 20, range: 'LAST_7_DAYS', session: session?.SessionId || '', traceId: '', abnormal: false, status: 'all', sort: 'StartedAt', order: 'DESC', window: null });
+    const [query, setQuery] = useState({ page: 1, pageSize: 20, range: 'LAST_7_DAYS', session: session?.SessionId || '', traceId: '', status: 'all', sort: 'StartedAt', order: 'DESC', window: null });
     const [picking, setPicking] = useState(false);
     const [input, setInput] = useState('');
     const [result, setResult] = useState(null);
@@ -62,7 +62,8 @@ export function createCloudTraceList({ ui, hostRemote }) {
 
     useEffect(() => {
       const controller = new AbortController();
-      const request = { AgentId: agentId, Page: query.page, PageSize: query.pageSize, OnlyAbnormal: query.abnormal,
+      // OnlyAbnormal filters anomaly tags, which can be absent even on failed runs.
+      const request = { AgentId: agentId, Page: query.page, PageSize: query.pageSize, OnlyAbnormal: false,
         IncludeUsage: true, SortBy: query.sort, SortOrder: query.order,
         ...(query.status === 'all' ? {} : { RunStatus: query.status }),
         ...(query.window ?? period ?? { TimeRange: query.range }) };
@@ -157,7 +158,8 @@ export function createCloudTraceList({ ui, hostRemote }) {
           !session && Select({ 'aria-label': '时间范围', title: '今天和昨天按北京时间计算', value: query.range,
             onChange: event => restart({ range: event.target.value }) },
           Object.entries(ranges).map(([value, label]) => h('option', { key: value, value }, label))),
-          Switch({ label: '仅看异常', checked: query.abnormal, onChange: event => restart({ abnormal: event.target.checked }) }),
+          Switch({ label: '仅看异常', title: '只显示运行失败的记录', checked: query.status === 'FAILED',
+            onChange: event => restart({ status: event.target.checked ? 'FAILED' : 'all' }) }),
           h('form', { className: 'ak-cloud-trace-search', onSubmit: event => {
             event.preventDefault();
             restart({ traceId: input.trim() });

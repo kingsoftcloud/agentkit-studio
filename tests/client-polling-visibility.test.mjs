@@ -102,12 +102,56 @@ test('cloud traces pin the service window across pages, retain the selected page
   find(node => node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
   await runtime.settle(Page, props);
   assert.equal(requests[3].signal.aborted, true);
-  assert.deepEqual(requests[4].payload, { AgentId: agentId, Page: 1, PageSize: 10, IncludeUsage: true, SortBy: 'StartedAt', SortOrder: 'DESC', OnlyAbnormal: true, SessionId: 's-1', TimeRange: 'LAST_7_DAYS' });
+  assert.deepEqual(requests[4].payload, { AgentId: agentId, Page: 1, PageSize: 10, IncludeUsage: true, SortBy: 'StartedAt', SortOrder: 'DESC', OnlyAbnormal: false, RunStatus: 'FAILED', SessionId: 's-1', TimeRange: 'LAST_7_DAYS' });
   respond(requests[4], 'trace-abnormal');
   respond(requests[3], 'stale');
   await runtime.settle(Page, props);
   assert.ok(traceButton('trace-abnormal'));
   assert.equal(traceButton('stale'), undefined);
+});
+
+test('cloud abnormal shortcut and status filter select the same failed runs before pagination', async () => {
+  const runtime = createHookRuntime();
+  const props = { agentId: 'cloud-a' };
+  const traces = [
+    { TraceId: 'quality', RunStatus: 'SUCCEEDED', AnomalyStatus: 'QUALITY_ANOMALY' },
+    { TraceId: 'timeout', RunStatus: 'TIMEOUT', AnomalyStatus: 'SYSTEM_FAILURE' },
+    ...Array.from({ length: 21 }, (_, i) => ({ TraceId: 'failure-' + i, RunStatus: 'FAILED', AnomalyStatus: 'UNKNOWN' })),
+  ];
+  const Page = createCloudTraceList({ ui: { React: runtime.React }, hostRemote: {
+    cloudAgentTraces: async ({ AgentId, RunStatus, OnlyAbnormal, Page, PageSize }) => {
+      const rows = traces.filter(row => (!RunStatus || row.RunStatus === RunStatus)
+        && (!OnlyAbnormal || row.AnomalyStatus !== 'UNKNOWN'));
+      return { AgentId, Page, PageSize, Total: rows.length, Traces: rows.slice((Page - 1) * PageSize, Page * PageSize),
+        StartTime: '2026-12-03T00:00:00Z', EndTime: '2026-12-10T00:00:00Z' };
+    },
+  } });
+  const find = pred => walk(runtime.tree()).find(node => pred(node.props))?.props;
+  const toggle = () => find(p => p.type === 'checkbox');
+  const status = () => find(p => p['aria-label'] === '筛选运行状态');
+  const pager = () => find(p => p.label === '云端链路');
+  await runtime.settle(Page, props);
+  toggle().onChange({ target: { checked: true } });
+  await runtime.settle(Page, props);
+  assert.equal(status().value, 'FAILED');
+  assert.equal(pager().total, 21);
+  assert.ok(find(p => p['aria-label'] === 'failure-0'));
+  assert.equal(find(p => p['aria-label'] === 'quality'), undefined);
+  pager().onChange(2);
+  await runtime.settle(Page, props);
+  assert.ok(find(p => p['aria-label'] === 'failure-20'));
+  status().onChange({ target: { value: 'SUCCEEDED' } });
+  await runtime.settle(Page, props);
+  assert.equal(toggle().checked, false);
+  assert.equal(pager().page, 1);
+  assert.ok(find(p => p['aria-label'] === 'quality'));
+  status().onChange({ target: { value: 'FAILED' } });
+  await runtime.settle(Page, props);
+  assert.equal(toggle().checked, true);
+  toggle().onChange({ target: { checked: false } });
+  await runtime.settle(Page, props);
+  assert.equal(status().value, 'all');
+  assert.equal(pager().total, traces.length);
 });
 
 test('local conversation reads discard late responses and reject a different trace or agent', async () => {
@@ -512,6 +556,7 @@ test('Agent detail opens observations for exactly the selected source and can cl
   const local = { traceId: 'local-trace', agentId: 'agent-a', executionLocation: 'local', sessionId: 'local-session' };
   const unrelated = { traceId: 'other-trace', agentId: 'agent-b', executionLocation: 'cloud' };
   const requests = [], opened = [];
+  const receipts = [cloud, local, unrelated];
   let sessionIds = ['local-session'];
   const capture = (kind, query, result) => {
     requests.push([kind, Object.fromEntries(new URLSearchParams(query))]);
@@ -520,7 +565,7 @@ test('Agent detail opens observations for exactly the selected source and can cl
   const Page = createObservabilityPage({
     ui: { React: runtime.React, BRAND: {}, buttonStyle: () => ({}), inputStyle: () => ({}), operationalStatus: value => value, ...Object.fromEntries(components.map(name => [name, name])) },
     hostRemote: {
-      traces: query => capture('list', query, { items: [cloud, local, unrelated] }),
+      traces: query => capture('list', query, { items: receipts }),
       tracesOverview: query => capture('overview', query, { total: 1, cloud: { sessionCount: 999 } }),
       agents: async () => ({ items: [] }),
       trace: async id => [cloud, local].find(row => row.traceId === id),
@@ -560,10 +605,15 @@ test('Agent detail opens observations for exactly the selected source and can cl
   assert.equal(requests.at(-1)[1].agentId, undefined);
 
   const embedded = { ...cloudProps, embedded: true };
+  const failure = { ...cloud, traceId: 'failed-cloud', status: 'failed' };
+  const error = { ...cloud, traceId: 'error-cloud', status: 'ERROR' };
+  receipts.push(failure, error, { ...cloud, traceId: 'canceled-cloud', status: 'canceled' },
+    { ...cloud, traceId: 'interrupted-cloud', status: 'interrupted' },
+    { ...cloud, traceId: 'pending-cloud', status: 'unconfirmed' });
   const beforeCloudPanel = requests.length;
   await runtime.settle(Page, embedded);
   assert.deepEqual(requests.slice(beforeCloudPanel), [
-    ['list', { range: '24h', agentId: 'agent-a', executionLocation: 'cloud', limit: '200' }],
+    ['list', { range: '24h', agentId: 'agent-a', executionLocation: 'cloud', retained: 'true' }],
   ]);
   assert.equal(find('OperationalTable').props.onRowClick, undefined);
   assert.equal(find('Metric'), undefined);
@@ -574,9 +624,10 @@ test('Agent detail opens observations for exactly the selected source and can cl
   abnormalities().props.onChange({ target: { checked: true } });
   await runtime.settle(Page, embedded);
   assert.equal(abnormalities().props.checked, true);
-  assert.deepEqual(find('OperationalTable').props.rows, []);
+  assert.deepEqual(find('OperationalTable').props.rows, [failure, error]);
   abnormalities().props.onChange({ target: { checked: false } });
   await runtime.settle(Page, embedded);
+  assert.equal(find('OperationalTable').props.rows.length, 6);
   const openSelected = find('OperationalTable').props.columns.find(column => column.id === 'action').cell(cloud);
   assert.deepEqual(openSelected.children, ['查看详情']);
   await openSelected.props.onClick();
@@ -682,6 +733,86 @@ test('scoped local observations offer the actual DSH session even without a Trac
   assert.equal(notify, undefined);
   await runtime.settle(Page, { embedded: true });
   assert.equal(runtime.tree().props.title, 'Agent 观测范围不可用');
+});
+
+test('local status filtering follows running turns through cancellation, including an open drawer', async () => {
+  const runtime = createHookRuntime();
+  const agentId = 'ar-local-0123456789abcdef';
+  const props = { embedded: true, focus: { section: 'observe', agentId, source: 'local' } };
+  const document = { hidden: false }, timers = new Set(), details = [];
+  const row = (traceId, status) => ({ traceId, agentId, status, executionLocation: 'local' });
+  const history = [row('old-cancel', 'CANCELLED'), row('failed', 'failed'), row('done', 'completed')];
+  let items = history, notify, running = false, reads = 0, listUnavailable = false;
+  const Page = createObservabilityPage({
+    ui: { React: runtime.React, ResourceDialog: 'drawer', StudioPageTabs: 'tabs', operationalStatus: value => value },
+    actions: {
+      subscribeSessionList(fn) { notify = fn; return () => {}; },
+      sessionListSnapshot: () => ({ phase: 'ready', ids: ['s'], byId: { s: { id: 's', blank: false, running,
+        projectionValues: { agentPreset: 'agentkit-studio-agent-' + agentId + '-r1' } } } }),
+    },
+    window: { setInterval(fn) { timers.add(fn); return fn; }, clearInterval: fn => timers.delete(fn) }, document,
+    hostRemote: {
+      tracesOverview: async () => ({}),
+      traces: async () => {
+        reads++;
+        if (listUnavailable) throw new Error('List temporarily unavailable');
+        return { items };
+      },
+      trace: async id => { details.push(id); return { ...items.find(item => item.traceId === id), events: [{ event_type: 'run.canceled' }] }; },
+    },
+  });
+  const settle = () => runtime.settle(Page, props);
+  const find = label => walk(runtime.tree()).find(node => node.props['aria-label'] === label);
+  const filter = async value => { find('运行状态').props.onChange({ target: { value } }); await settle(); };
+  const visible = () => items.filter(item => find(item.traceId)).map(item => item.traceId);
+  await settle();
+  const canceled = find('运行状态').children.find(node => node.children.includes('已取消'));
+  assert.ok(canceled);
+  await filter(canceled.props.value);
+  assert.deepEqual(visible(), ['old-cancel']);
+  await filter('failed');
+  assert.deepEqual(visible(), ['failed']);
+  await filter('all');
+  assert.equal(timers.size, 0);
+  running = true;
+  notify();
+  await settle();
+  assert.equal(timers.size, 1);
+  const before = reads;
+  document.hidden = true;
+  for (const tick of timers) tick();
+  await settle();
+  assert.equal(reads, before);
+  items = [row('live-turn', 'running'), ...history];
+  document.hidden = false;
+  for (const tick of timers) tick();
+  await settle();
+  await filter('active');
+  assert.deepEqual(visible(), ['live-turn']);
+  await find('live-turn').props.onClick();
+  await settle();
+  walk(runtime.tree()).find(node => node.type === 'tabs').props.onChange('events');
+  await settle();
+  assert.match(JSON.stringify(runtime.tree()), /运行中.*结束后/);
+  items = [row('live-turn', 'canceled'), ...history];
+  // The final Session notification may race a transient host read failure.
+  running = false;
+  listUnavailable = true;
+  notify();
+  await settle();
+  assert.deepEqual(visible(), ['live-turn']);
+  assert.match(JSON.stringify(runtime.tree()), /暂时显示上次的观测数据/);
+  assert.equal(timers.size, 1);
+  listUnavailable = false;
+  for (const tick of timers) await tick();
+  await settle();
+  assert.deepEqual(visible(), []);
+  assert.doesNotMatch(JSON.stringify(runtime.tree()), /暂时显示上次的观测数据/);
+  assert.equal(details.at(-1), 'live-turn');
+  assert.equal(walk(runtime.tree()).find(node => node.props.trace)?.props.trace.events[0].event_type, 'run.canceled');
+  await filter(canceled.props.value);
+  assert.deepEqual(visible(), ['live-turn', 'old-cancel']);
+  assert.equal(timers.size, 0);
 });
 
 test('local trace links shorten long IDs while searching and opening the full trace', async () => {

@@ -132,6 +132,20 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
   const traceLimit = Number.isInteger(maxTraces) && maxTraces > 0 ? maxTraces : 500;
   async function ensureDir() { await mkdir(storeDir, { recursive: true, mode: 0o700 }); }
 
+  // Running turns are a read-only overlay. Never persist unfinished local turns
+  // or expose their partial messages, model payloads or tool arguments.
+  let readRunningLocalTraces = () => [];
+  function setRunningLocalTraceReader(read) { readRunningLocalTraces = read; }
+  function runningTraces() {
+    const now = Date.now();
+    return readRunningLocalTraces().map(turn => ({
+      ...turn, agentName: turn.agentId, executionLocation: 'local', status: 'running',
+      completedAt: null, durationMs: Math.max(0, now - Date.parse(turn.startedAt)),
+      provenance: { localConversationUnavailable: true },
+      spanCount: 0, spans: [], events: [], totalTokens: null, tokenUsage: extractTokenUsage([]),
+    }));
+  }
+
   // Write the identity before crossing the network boundary. syncTrace
   // atomically replaces this same file at turn/end and handles retention.
   async function checkpointCloudTurn({ traceId, sessionId, agentId, startedAt, provenance }) {
@@ -181,13 +195,18 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
   }
 
   async function loadAll() {
+    // Snapshot before I/O so a turn finishing during the read appears exactly
+    // once, with the on-disk result taking precedence as soon as it exists.
+    const records = new Map(runningTraces().map(record => [record.traceId, record]));
     let names;
-    try { names = await readdir(storeDir); } catch { return []; }
-    const records = [];
+    try { names = await readdir(storeDir); } catch { return [...records.values()]; }
     for (const name of names.filter(item => item.endsWith('.json')).sort()) {
-      try { records.push(normalizeTrace(JSON.parse(await readFile(join(storeDir, name), 'utf8')))); } catch { /* skip */ }
+      try {
+        const record = normalizeTrace(JSON.parse(await readFile(join(storeDir, name), 'utf8')));
+        records.set(record.traceId, record);
+      } catch { /* skip */ }
     }
-    return records;
+    return [...records.values()];
   }
 
   async function overview({ range = '24h', agentId, executionLocation } = {}) {
@@ -207,12 +226,13 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
     }
     const agentMap = {};
     for (const record of records) { const key = record.agentId || 'unknown'; if (!agentMap[key]) agentMap[key] = { agentId: key, agentName: record.agentName || key, runs: 0 }; agentMap[key].runs++; }
-    const completed = records.filter(record => ['completed', 'succeeded'].includes(record.status)).length;
-    const durations = records.map(record => record.durationMs).filter(Number.isFinite).sort((a, b) => a - b);
+    const settled = records.filter(record => record.status !== 'running');
+    const completed = settled.filter(record => ['completed', 'succeeded'].includes(record.status)).length;
+    const durations = settled.map(record => record.durationMs).filter(Number.isFinite).sort((a, b) => a - b);
     const usage = records.filter(record => Number.isFinite(record.totalTokens));
     return {
       total: records.length, totalRuns: records.length,
-      successRate: records.length ? completed / records.length : null,
+      successRate: settled.length ? completed / settled.length : null,
       failedRuns: records.filter(record => record.status === 'failed').length,
       avgDurationMs: durations.length ? durations.reduce((sum, value) => sum + value, 0) / durations.length : null,
       p95DurationMs: durations[Math.ceil(durations.length * 0.95) - 1] ?? null,
@@ -232,12 +252,14 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
       && (!cloudSessionId || cloudTraceRunId(record, agentId, cloudSessionId))
       && (!query || `${record.agentName} ${record.agentId} ${record.traceId} ${record.runId} ${record.sessionId} ${record.status}`.toLowerCase().includes(String(query).toLowerCase())));
     records.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-    const scoped = agentId && executionLocation === 'local' && String(retained) === 'true' ? records : records.slice(0, Number(limit));
+    const scoped = agentId && ['local', 'cloud'].includes(executionLocation) && String(retained) === 'true' ? records : records.slice(0, Number(limit));
     return { items: scoped.map(record => ({ executionLocation: record.executionLocation || 'local', provenance: record.provenance, runId: record.runId, durationMs: record.durationMs, totalTokens: record.totalTokens, traceId: record.traceId, agentId: record.agentId, agentName: record.agentName, sessionId: record.sessionId, status: record.status, startedAt: record.startedAt, completedAt: record.completedAt, tokenUsage: record.tokenUsage, spanCount: record.spanCount })) };
   }
 
   async function get(traceId) {
-    try { return normalizeTrace(JSON.parse(await readFile(join(storeDir, `${traceStorageId(traceId)}.json`), 'utf8'))); } catch { return null; }
+    const running = runningTraces().find(record => record.traceId === traceId);
+    try { return normalizeTrace(JSON.parse(await readFile(join(storeDir, `${traceStorageId(traceId)}.json`), 'utf8'))); }
+    catch (error) { return error.code === 'ENOENT' ? running ?? null : null; }
   }
 
   async function getOtlp(traceId) {
@@ -245,5 +267,5 @@ export function createStudioObservability({ storeDir, retentionDays = 30, maxTra
     return trace?.otlp || null;
   }
 
-  return { checkpointCloudTurn, syncTrace, overview, list, get, getOtlp };
+  return { setRunningLocalTraceReader, checkpointCloudTurn, syncTrace, overview, list, get, getOtlp };
 }
