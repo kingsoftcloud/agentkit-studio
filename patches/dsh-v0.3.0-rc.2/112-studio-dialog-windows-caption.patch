@@ -1,0 +1,49 @@
+diff --git a/apps/desktop/src/preload-windows.ts b/apps/desktop/src/preload-windows.ts
+index 5b9ed75661ccc406c1530ed746cd41ade9e27e5b..936129e5cfe4411f58c87ccff9558a1b6ac539e7 100644
+--- a/apps/desktop/src/preload-windows.ts
++++ b/apps/desktop/src/preload-windows.ts
+@@ -19,7 +19,7 @@ export function syncWindowsAppearance(): void {
+     const root = document.documentElement
+     const menu = installWindowsMenu()
+     const probe = document.createElement('span')
+-    probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;background-color:var(--dsw-specific-sidebar-fill);color:var(--dsw-alias-label-primary)'
++    probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;background-color:var(--studio-window-controls-fill,var(--dsw-specific-sidebar-fill));color:var(--dsw-alias-label-primary)'
+     document.body.append(probe)
+     const canvas = document.createElement('canvas')
+     canvas.width = canvas.height = 1
+diff --git a/apps/desktop/tests/preload-windows.client.spec.ts b/apps/desktop/tests/preload-windows.client.spec.ts
+index e59b7ebbeb877227dfdbe2aace7652ad697de469..41fe143809cceaf5c5b482f938c3c5170f5e2db0 100644
+--- a/apps/desktop/tests/preload-windows.client.spec.ts
++++ b/apps/desktop/tests/preload-windows.client.spec.ts
+@@ -13,6 +13,7 @@ afterEach(() => {
+   document.documentElement.style.removeProperty('--dsh-windows-titlebar-height')
+   document.documentElement.lang = 'en'
+   document.body.removeAttribute('data-ds-dark-theme')
++  document.body.style.removeProperty('--studio-window-controls-fill')
+   vi.restoreAllMocks()
+   send.mockClear()
+ })
+@@ -27,8 +28,10 @@ it.each(['darwin', 'linux'] as const)('does not install Windows controls on %s',
+ it('synchronizes live language and palette changes and stops observing a closed document', async () => {
+   vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+   vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading')
+-  vi.spyOn(globalThis, 'getComputedStyle').mockImplementation(() => ({
+-    backgroundColor: document.body.hasAttribute('data-ds-dark-theme') ? 'oklch(0.2 0 0)' : 'hsl(0 0% 100%)',
++  vi.spyOn(globalThis, 'getComputedStyle').mockImplementation((probe) => ({
++    backgroundColor: ((probe as HTMLElement).style.backgroundColor.includes('--studio-window-controls-fill')
++      && document.body.style.getPropertyValue('--studio-window-controls-fill'))
++      || (document.body.hasAttribute('data-ds-dark-theme') ? 'oklch(0.2 0 0)' : 'hsl(0 0% 100%)'),
+     color: 'black',
+   }) as CSSStyleDeclaration)
+   const context = {
+@@ -44,6 +47,10 @@ it('synchronizes live language and palette changes and stops observing a closed
+   window.dispatchEvent(new Event('DOMContentLoaded'))
+   expect(document.documentElement.style.getPropertyValue('--dsh-windows-titlebar-height')).toBe('40px')
+   expect(send).toHaveBeenLastCalledWith(DESKTOP_IPC.windowsAppearance, 'en', 'rgba(255, 255, 255, 1)', 'rgba(0, 0, 0, 1)')
++  document.body.style.setProperty('--studio-window-controls-fill', 'black')
++  await vi.waitFor(() => { expect(send).toHaveBeenLastCalledWith(DESKTOP_IPC.windowsAppearance, 'en', 'rgba(0, 0, 0, 1)', 'rgba(0, 0, 0, 1)') })
++  document.body.style.removeProperty('--studio-window-controls-fill')
++  await vi.waitFor(() => { expect(send).toHaveBeenLastCalledWith(DESKTOP_IPC.windowsAppearance, 'en', 'rgba(255, 255, 255, 1)', 'rgba(0, 0, 0, 1)') })
+   document.documentElement.lang = 'zh-CN'
+   document.body.setAttribute('data-ds-dark-theme', '')
+   await vi.waitFor(() => { expect(send).toHaveBeenLastCalledWith(DESKTOP_IPC.windowsAppearance, 'zh-CN', 'rgba(27, 27, 28, 1)', 'rgba(0, 0, 0, 1)') })

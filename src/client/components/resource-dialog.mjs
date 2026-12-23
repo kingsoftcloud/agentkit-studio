@@ -1,4 +1,20 @@
+import { leaseDocumentResource } from '../dsh/document-resource.mjs';
 import { BRAND } from '../theme.mjs';
+
+// Windows paints its native caption above the web view. The desktop preload
+// observes body style changes and resolves this fill against the live palette.
+function syncAgentCaption(backdrop) {
+  const doc = backdrop?.ownerDocument;
+  if (!doc?.documentElement.hasAttribute('data-windows-titlebar') || !doc.querySelector('[data-studio-page="agents"]')) return;
+  return leaseDocumentResource(doc, 'agentkit-studio:agent-caption', () => {
+    const { style } = doc.body;
+    const key = '--studio-window-controls-fill';
+    const previous = style.getPropertyValue(key);
+    const priority = style.getPropertyPriority(key);
+    style.setProperty(key, 'color-mix(in srgb, var(--dsw-specific-sidebar-fill), var(--studio-agent-dim))');
+    return () => style.setProperty(key, previous, priority);
+  });
+}
 
 export function createResourceDialog({ React, buttonStyle }) {
   const { createElement: h } = React;
@@ -19,6 +35,7 @@ export function createResourceDialog({ React, buttonStyle }) {
     return h('div', {
       role: 'presentation',
       className: 'studio-dialog-backdrop',
+      ref: syncAgentCaption,
       onMouseDown: event => { if (event.target === event.currentTarget) onClose(); },
       style: { position: 'fixed', inset: 0, zIndex: 50, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)',
         placeItems: right ? 'stretch end' : 'center', padding: right ? 0 : 'var(--studio-dialog-gutter, 24px)',

@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "exportFormat": 1,
   "baseCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
-  "headCommit": "40f863c2c3c48126fcb2583025c7ca7bc9648b27",
+  "headCommit": "e8cbbdea83c119eb0826ffd235833aeef519b2aa",
   "branchRef": "refs/heads/codex/studio-dsh-v0.3.0-rc.2",
-  "tree": "2b211ea4600e7f9fc8a344a7cc189e6e4d800c12",
-  "sourceSha256": "0acacd9b66be08b1313f54c2c1802a96f2e2efeba6f2b1fedc1c1c83207da351",
+  "tree": "83b959916b7c9d357b45e75d2203c1c3dc0125bb",
+  "sourceSha256": "974a1021018b9a5d5af1e7aae39974115a98008c3789831a0d785ac22bbfdc8a",
   "bundle": {
     "file": "../../host-source/dsh-v0.3.0-rc.2/maintenance.bundle",
-    "sha256": "ea25ffcc8a9ca8b8786ecc381cb7a11c299196b0b9bd7b76c34521b2b7617190"
+    "sha256": "2db033f8b3c5a04ece4a58f3c9297ca7299ef36f8914a753ad3c623d4fe819ae"
   },
   "commits": [
     {
@@ -316,6 +316,12 @@
       "file": "111-composer-modal-focus.patch",
       "commit": "40f863c2c3c48126fcb2583025c7ca7bc9648b27",
       "sha256": "55303f2e1fc215cf9be1b7f230a7127adc8c05ae4282b5122898c5119c3a84f9"
+    },
+    {
+      "id": "112",
+      "file": "112-studio-dialog-windows-caption.patch",
+      "commit": "e8cbbdea83c119eb0826ffd235833aeef519b2aa",
+      "sha256": "f666c5d739b724f1fe327329c8b9a4413cd6d58063635d8322b51dcdacc41620"
     }
   ]
 }

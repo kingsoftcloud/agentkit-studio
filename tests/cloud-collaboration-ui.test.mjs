@@ -830,3 +830,43 @@ test('a stale imported draft offers regeneration after the cloud declaration cha
   button.props.onClick();
   assert.equal(regenerated, 1);
 });
+
+test('first publication summarizes only confirmed empty bindings and keeps the consent gate', async () => {
+  const candidate = { revision: 2, model: 'deepseek-v4.1-flash', bindings: { tools: [], mcpServers: [], skills: [], platform: [] } };
+  const preview = bindings => mount(options => createAgentPublication(options).PublishConfirm, {
+    async preparePublication(request) {
+      return { ...request, previewId: 'test', comparison: { candidate: { ...candidate, bindings } } };
+    },
+  }, { agentId: 'agent', agentName: '助手', revision: 2, targets: [], initialTarget: null }, { renderChild: 'PublicationComparison' });
+  const empty = preview(candidate.bindings);
+  await empty.settle();
+  assert.ok(empty.contains('创建云端实例'));
+  assert.ok(empty.contains('deepseek-v4.1-flash'));
+  assert.ok(empty.contains('未绑定 MCP、技能、工具或平台资源'));
+  assert.equal(empty.contains('当前云端'), false);
+  assert.equal(empty.contains('尚未部署'), false);
+  assert.equal(empty.button('确认发布').props.disabled, true);
+  const partial = preview({ tools: ['search'], skills: [] });
+  await partial.settle();
+  assert.ok(partial.contains('search'));
+  assert.ok(partial.contains('待核对'));
+  assert.equal(partial.contains('未绑定 MCP、技能、工具或平台资源'), false);
+});
+
+test('existing deployments retain both comparison columns even without a running snapshot', async () => {
+  for (const running of [null, { revision: 1, model: 'old' }]) {
+    const review = mount(options => createAgentPublication(options).PublishConfirm, {
+      async preparePublication(request) {
+        return { ...request, previewId: 'test', comparison: { running, candidate: { revision: 2, model: 'new' } } };
+      },
+    }, { agentId: 'agent', agentName: '助手', revision: 2, targets: [], initialTarget: 'deployment' }, { renderChild: 'PublicationComparison' });
+    await review.settle();
+    assert.ok(review.contains('原地全量更新'));
+    assert.ok(review.contains('当前云端'));
+    assert.ok(review.contains('待发布'));
+    assert.ok(review.contains('new'));
+    assert.ok(review.contains(running ? 'old' : '待核对'));
+    assert.equal(review.contains('尚未部署'), false);
+    if (running) assert.ok(review.elements().some(node => node.props['data-changed']));
+  }
+});
