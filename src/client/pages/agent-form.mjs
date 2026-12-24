@@ -304,7 +304,7 @@ export function createAgentForm({
     const canNext = !idError && creatableRuntime(form.runtime) && (!useKsxcEnvironment || hasKsxcInput) && (step === 0
       ? Boolean(form.name.trim())
       : cloudEditing || (catalogStatus === 'ready' && Boolean(selectedModel) && bindingReady));
-    const canSaveWorkbench = canNext && (cloudEditing || ((editing || Boolean(form.prompt.trim())) && catalogStatus === 'ready' && Boolean(selectedModel)));
+    const canSaveWorkbench = canNext && (cloudEditing || (Boolean(form.prompt.trim()) && catalogStatus === 'ready' && Boolean(selectedModel)));
     const showAdvanced = step => { setStep(step); if (workbenchForm) setAdvancedOpen(true); };
 
     const protectedMcps = catalog.mcp.filter(item => selectedMcp.includes(item.resourceId) &&
@@ -356,7 +356,9 @@ export function createAgentForm({
         const spec = {
           ...originalSpec,
           ...(workbenchForm && !cloudEditing ? { studioDeployment: { cpu, memoryGiB: cpu * ratio } } : {}),
-          description: cloudEditing ? form.description.trim() : form.description.trim() || '由 AgentKit Studio 本地创建',
+          // Editing keeps an intentionally cleared description empty; the
+          // placeholder default only applies to first creation.
+          description: cloudEditing || editing ? form.description.trim() : form.description.trim() || '由 AgentKit Studio 本地创建',
           runtime: form.runtime === 'ksxc' && !cloudEditing
             ? { type: 'ksxc', ...(useKsxcEnvironment ? { authMode: KSXC_ENV_AUTH } : {}) }
             : { ...originalSpec.runtime, type: form.runtime },
@@ -391,8 +393,10 @@ export function createAgentForm({
           ...(environmentInput ? { ksxcCredentials: environmentInput } : {}),
         });
         const metadata = created?.metadata || {};
+        // A confirm-without-changes save legitimately returns the same
+        // revision; only an older one means the draft moved backwards.
         if (saveForDelivery && (!metadata.id || !Number.isSafeInteger(metadata.revision)
-          || (editing && (metadata.id !== initialAgent.metadata.id || metadata.revision <= initialAgent.metadata.revision)))) {
+          || (editing && (metadata.id !== initialAgent.metadata.id || metadata.revision < initialAgent.metadata.revision)))) {
           setConflict(true);
           setError('无法确认保存后的配置版本，请读取最新版本后继续部署。');
           return;
@@ -521,9 +525,9 @@ export function createAgentForm({
       cloudEditing && initialAgent.managedRuntime && form.runtime === 'ksxc'
         ? h(KsxcCloudAuthForm, { agentId: initialAgent.metadata.id }) : null);
     const promptFields = h(Fragment, null,
-      Field({ label: workbenchForm ? '系统提示词' : cloudEditing ? '云端系统 Prompt' : '角色与系统 Prompt', 'data-required': workbenchForm && !editing || undefined },
+      Field({ label: workbenchForm ? '系统提示词' : cloudEditing ? '云端系统 Prompt' : '角色与系统 Prompt', 'data-required': workbenchForm && !cloudEditing || undefined },
         TextArea({ value: form.prompt, onChange: e => update('prompt', e.target.value), placeholder: '描述 Agent 的身份、边界和回答方式',
-          rows: workbenchForm ? 3 : 6, maxLength: workbenchForm && !cloudEditing && (originalSpec.instructions?.system?.length || 0) <= 1000 ? 1000 : undefined, required: workbenchForm && !editing }),
+          rows: workbenchForm ? 3 : 6, maxLength: workbenchForm && !cloudEditing && (originalSpec.instructions?.system?.length || 0) <= 1000 ? 1000 : undefined, required: workbenchForm && !cloudEditing }),
         workbenchForm && !cloudEditing ? h('small', { className: 'ak-agent-form-count' }, `${form.prompt.length}/1000`) : null),
       !workbenchForm && !cloudEditing ? Field({ label: '任务说明（可选）' }, TextArea({ value: taskPrompt, onChange: event => setTaskPrompt(event.target.value), rows: 3 })) : null);
 
