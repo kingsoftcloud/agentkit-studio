@@ -1,6 +1,6 @@
 import { matchesLocalAgentPreset } from '../../harness-service-preset.mjs';
 
-// A running Session can be older than the five recent links shown below the table.
+// Trace polling must include running sessions on every page.
 export function runningAgentSessionIds(snapshot, agentId) {
   if (snapshot?.phase !== 'ready') return [];
   return snapshot.ids.filter(id => {
@@ -18,7 +18,6 @@ export function recentAgentSessions(snapshot, agentId) {
     const preset = row?.projectionValues?.agentPreset;
     if (row?.id !== id || row.blank !== false || row.origin === 'subagent' || !matchesLocalAgentPreset(preset, agentId)) continue;
     sessions.push(row);
-    if (sessions.length === 5) break;
   }
   return sessions;
 }
