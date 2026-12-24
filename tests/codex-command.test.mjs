@@ -42,3 +42,29 @@ test('Windows keeps the wrapper fallback only when no native binary is packaged'
   });
   assert.deepEqual(resolved, { executable: 'C:\\Program Files\\AgentKit\\AgentKit Studio.exe', prefixArgs: [script] });
 });
+
+test('Windows prefers the physical unpacked binary when the in-archive path also exists (#23618)', () => {
+  const script = 'C:\\Product\\resources\\app.asar\\dsh\\node_modules\\@openai\\codex\\bin\\codex.js';
+  const packageJson = 'C:\\Product\\resources\\app.asar\\dsh\\node_modules\\@openai\\codex-win32-x64\\package.json';
+  const virtual = 'C:\\Product\\resources\\app.asar\\dsh\\node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe';
+  const native = 'C:\\Product\\resources\\app.asar.unpacked\\dsh\\node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe';
+  const resolved = resolveCodexCommand({
+    env: {}, platform: 'win32', arch: 'x64', node: 'C:\\Product\\AgentKit Studio.exe',
+    resolve: spec => { if (spec === '@openai/codex/bin/codex.js') return script; if (spec === '@openai/codex-win32-x64/package.json') return packageJson; throw new Error('unused'); },
+    // Electron's asar-aware existsSync answers true for the in-archive path
+    // of an unpacked file; spawning that path fails with ENOENT.
+    exists: value => value === virtual || value === native,
+  });
+  assert.deepEqual(resolved, { executable: native, prefixArgs: [] });
+});
+
+test('Windows falls back to the sibling package candidate when the platform package is not resolvable', () => {
+  const script = 'C:\\Product\\resources\\app.asar\\dsh\\node_modules\\@openai\\codex\\bin\\codex.js';
+  const native = 'C:\\Product\\resources\\app.asar.unpacked\\dsh\\node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe';
+  const resolved = resolveCodexCommand({
+    env: {}, platform: 'win32', arch: 'x64', node: 'C:\\Product\\AgentKit Studio.exe',
+    resolve: spec => { if (spec === '@openai/codex/bin/codex.js') return script; throw new Error('missing platform package'); },
+    exists: value => value === native,
+  });
+  assert.deepEqual(resolved, { executable: native, prefixArgs: [] });
+});

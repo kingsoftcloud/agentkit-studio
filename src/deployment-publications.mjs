@@ -46,7 +46,18 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       if (current.plan.agentId !== agentId || current.plan.runtime !== runtime || record.state !== 'READY' || pendingRollout(record)) {
         throw portableError('PUBLICATION_TARGET_NOT_READY', '所选云端实例尚不可更新，请先核对当前部署');
       }
-      await client.checkDeploymentPermission('update', record.cloudAgentId, { signal });
+      try {
+        await client.checkDeploymentPermission('update', record.cloudAgentId, { signal });
+      } catch (error) {
+        // The dry run evaluates the target resource, so a definitive 404 here is
+        // the same proof of deletion as the GetAgent below and must open the same
+        // recreate fallback instead of a dead end.
+        if (cloudAgentGone(error)) {
+          await store.update(record.id, { state: 'DELETED', failure: null, lastCheckedAt: new Date().toISOString() });
+          throw portableError('DEPLOYMENT_CLOUD_DELETED', CLOUD_AGENT_GONE_FAILURE.message);
+        }
+        throw error;
+      }
       let remote;
       try {
         remote = await detail(record, { allowHistory: true, includeApiKey: false });

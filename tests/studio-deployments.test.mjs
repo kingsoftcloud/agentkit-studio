@@ -337,6 +337,30 @@ test('a deleted cloud target is retired before a publication can be recreated', 
   assert.notEqual(recreated.previewId, checked.previewId);
 });
 
+test('a deleted cloud target is also retired when the update dry run answers 404', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const { agentId } = f.input;
+  const draft = { metadata: { id: agentId, local: true, name: 'Deleted target test', revision: 3 },
+    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'Deleted target' }, bindings: { modelProfileId: 'model', mcpServers: ['search'] } } };
+  const localStore = { get: async id => id === agentId ? draft : null,
+    getRevision: async (id, revision) => id === agentId && revision === draft.metadata.revision ? draft : null };
+  const created = await f.service.create(f.request);
+  await f.settled();
+  const service = createStudioDeployments({ ...f.options, localStore });
+  await service.refresh(created.id);
+  f.options.client.checkDeploymentPermission = async (operation, target) => {
+    if (operation === 'update' && target === 'ar-cloud-test') {
+      throw Object.assign(new Error('UpdateAgent 请求失败（404）'), { code: 'SERVER_ACTION_FAILED', status: 404, action: 'UpdateAgent' });
+    }
+    return {};
+  };
+  await assert.rejects(() => service.preparePublication({ agentId, revision: draft.metadata.revision, deploymentId: created.id }),
+    { code: 'DEPLOYMENT_CLOUD_DELETED' });
+  assert.equal((await service.get(created.id)).state, 'DELETED');
+  const recreated = await service.preparePublication({ agentId, revision: draft.metadata.revision });
+  assert.equal(recreated.deploymentId, null);
+});
+
 test('DSH Native KSMem publication records the manifest and request component binding', async t => {
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', bindings: {
     mcpServers: [],
@@ -841,6 +865,76 @@ for (const signed of [true, false]) test(`Studio checks managed identity over ${
   f.remote.DeploymentState.ObservedVersionId = 'stale-version';
   await assert.rejects(run, { code: 'DEPLOYMENT_NOT_READY' });
   assert.equal(requests.length, previousRequests);
+});
+
+test('pre-online codex conversations stay on the signed Server transport with the same identity checks (#23618)', async t => {
+  const f = await fixture(t, { runtime: 'codex', deploymentType: 'ManagedRuntime' });
+  await f.service.create(f.request);
+  await f.settled();
+  const agentId = f.remote.Basic.AgentId;
+  const versionId = 'managed-target-version-1';
+  const { Manifest } = f.calls.find(([action]) => action === 'create')[1].ManagedRuntimeConfig;
+  const manifestSha256 = sha256(Manifest);
+  Object.assign(f.remote.Deployment.RuntimeConfig, { ManifestFormat: 'agentengine.dsh-manifest/v1', ManifestSha256: manifestSha256 });
+  f.remote.DeploymentState = { DesiredVersionId: versionId, ObservedVersionId: versionId, Ready: true };
+  const identity = { agentId, versionId, manifestSha256 };
+  const requests = [], traces = [];
+  let responseIdentity = identity;
+  const fetchImpl = async () => { throw new Error('codex pre-online chat must not dial the private runtime endpoint'); };
+  const reply = body => {
+    const contract = createRuntimeResponsesContract({ agentId: responseIdentity.agentId, versionId: responseIdentity.versionId,
+      definitionId: responseIdentity.manifestSha256, model: 'bound-model', token: 'test-managed-runtime-deployment-token' });
+    const events = [];
+    const writer = createRuntimeResponsesStream({ ...contract.parse(body), publicSessionId: body.session_id }, (_type, value) => events.push(value));
+    writer.start();
+    writer.frame({ kind: 'assistant', value: { type: 'chunk', attemptId: 'first', chunk: { type: 'text-delta', index: 0, text: 'OK' } } });
+    writer.frame({ kind: 'assistant', value: { type: 'end', attemptId: 'first', outcome: { kind: 'committed', eventType: 'assistant/message' } } });
+    writer.complete({ output: 'OK' });
+    return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } });
+  };
+  const signedClient = {
+    async action(name, payload) {
+      if (name === 'CancelRun') return;
+      assert.equal(name, 'GetAgentUiBootstrap');
+      assert.deepEqual(payload, { AgentId: agentId });
+      requests.push(name);
+      return { data: { Agent: { AgentId: agentId }, AuthorizationScopeKey: 'test-scope',
+        Stream: true, Modules: ['Chat'], ApiFormats: ['responses'], Capabilities: {
+          ExecutionPolicy: { Format: 'agentkit.execution-policy/v1', Modes: ['read-only', 'workspace-write'] },
+        } } };
+    },
+    async streamAction(name, payload) {
+      requests.push(name);
+      assert.equal(name, 'RunAgent');
+      assert.equal(payload.ApiFormat, 'responses');
+      return reply({ input: payload.ResponsesInput, session_id: payload.SessionId, request_id: payload.InvocationId,
+        model: payload.Model, stream: payload.Stream });
+    },
+  };
+  const service = createStudioDeployments({ ...f.options, fetchImpl, serverClientPromise: Promise.resolve(signedClient) });
+  const stream = createDeploymentConversation({ agents: async () => service.agents, fetchImpl,
+    observability: { syncTrace: async trace => traces.push(trace) } });
+  const deltas = [];
+  for await (const frame of stream({ agentId, provider: CLOUD_PROVIDER, model: 'bound-model', input: 'Reply OK',
+    userMessage: { id: 'message-1' }, sessionId: 'studio-session' })) {
+    if (frame.type === 'text-delta') deltas.push(frame.text);
+  }
+  assert.equal(deltas.join(''), 'OK');
+  assert.deepEqual(requests, ['GetAgentUiBootstrap', 'RunAgent']);
+  assert.equal(traces[0].provenance.runtimeVersionId, versionId);
+  for (const mismatched of [{ versionId: 'other-version' }, { manifestSha256: 'f'.repeat(64) }]) {
+    responseIdentity = { ...identity, ...mismatched };
+    await assert.rejects(async () => {
+      for await (const frame of stream({ agentId, provider: CLOUD_PROVIDER, model: 'bound-model', input: 'Reply OK',
+        userMessage: { id: 'message-2' }, sessionId: 'studio-session' })) void frame;
+    }, { code: 'DEPLOYMENT_RESPONSE_MISMATCH' });
+  }
+  responseIdentity = identity;
+  f.remote.DeploymentState.ObservedVersionId = 'stale-version';
+  await assert.rejects(async () => {
+    for await (const frame of stream({ agentId, provider: CLOUD_PROVIDER, model: 'bound-model', input: 'Reply OK',
+      userMessage: { id: 'message-3' }, sessionId: 'studio-session' })) void frame;
+  }, { code: 'DEPLOYMENT_NOT_READY' });
 });
 
 test('ManagedRuntime maps Skill Center, knowledge base and memory without a bundle artifact', async t => {
