@@ -247,6 +247,9 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
       throw new AgentStoreError('AGENT_EXPECTED_REVISION_CONFLICT', 'Agent 已更新，请重新核对绑定', {
         agentId, expectedRevision: patch.expectedRevision, actualRevision: record.metadata.revision,
       });
+    // Confirming an editor without changes must not spend a revision: keep the
+    // pre-update record so the post-normalization state can be compared.
+    const unchanged = structuredClone({ metadata: record.metadata, spec: record.spec, bindings: record.bindings });
     await captureRevision(record);
     guard();
     if (patch.name) record.metadata.name = String(patch.name);
@@ -266,6 +269,11 @@ export function createAgentStore({ storeDir, validateAgent } = {}) {
     const importedMetadataOnly = record.metadata.restoreSource?.kind === 'cloud-declaration'
       && patch.spec === undefined && patch.bindings === undefined;
     await validateAgent?.(record, { fromCloudDeclaration: importedMetadataOnly });
+    if (isDeepStrictEqual({ metadata: record.metadata, spec: record.spec, bindings: record.bindings }, unchanged)) {
+      // Identical normalized content: revision, updatedAt and the published
+      // pointer stay exactly as they were.
+      return record;
+    }
     record.metadata.revision = (Number(record.metadata.revision) || 1) + 1;
     record.metadata.updatedAt = new Date().toISOString();
     guard();

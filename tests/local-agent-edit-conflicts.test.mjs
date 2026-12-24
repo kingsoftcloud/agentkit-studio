@@ -99,3 +99,19 @@ test('a description-only Studio edit updates draft metadata and its immutable re
   assert.equal((await store.getRevision(id, 2)).spec.description, 'New text');
   assert.notEqual((await store.getRevision(id, 1)).metadata.description, 'New text');
 });
+
+test('confirming an edit without changes keeps the revision, timestamp and publication record', async t => {
+  const { left, first, store } = await fixture(t);
+  const id = first.metadata.id;
+  const before = await store.get(id);
+  const resaved = await left.updateAgent(id, { ...before.spec }, before.metadata.revision, before.metadata.name);
+  assert.equal(resaved.metadata.revision, before.metadata.revision);
+  assert.equal(resaved.metadata.updatedAt, before.metadata.updatedAt);
+  assert.deepEqual(await store.listRevisions(id), [before]);
+  // A real change still spends exactly one revision.
+  const changed = await left.updateAgent(id, { instructions: { system: 'changed' } }, resaved.metadata.revision, 'Renamed');
+  assert.equal(changed.metadata.revision, before.metadata.revision + 1);
+  assert.equal(changed.metadata.name, 'Renamed');
+  assert.equal(changed.spec.instructions.system, 'changed');
+  assert.deepEqual((await store.listRevisions(id)).map(row => row.metadata.revision), [1, 2]);
+});
