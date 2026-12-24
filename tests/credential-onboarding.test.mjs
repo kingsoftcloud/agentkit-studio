@@ -4,12 +4,14 @@ import { readFile } from 'node:fs/promises';
 
 import { createCredentialOnboarding } from '../src/client/pages/credential-onboarding.mjs';
 import onboardingStyles from '../src/client/styles/credential-onboarding.css.mjs';
+import onboardingFormStyles from '../src/client/styles/onboarding-model-form.css.mjs';
 
 const overview = await readFile(new URL('../src/client/pages/overview.mjs', import.meta.url), 'utf8');
 const models = await readFile(new URL('../src/client/pages/models.mjs', import.meta.url), 'utf8');
 const onboarding = await readFile(new URL('../src/client/pages/credential-onboarding.mjs', import.meta.url), 'utf8');
+const onboardingForm = await readFile(new URL('../src/client/pages/onboarding-model-form.mjs', import.meta.url), 'utf8');
 
-function onboardingHarness({ statuses, localStorage = {}, props = {} } = {}) {
+function onboardingHarness({ statuses, localStorage = {}, props = {}, matchMedia } = {}) {
   const states = [];
   let cursor = 0;
   let dirty = true;
@@ -18,6 +20,7 @@ function onboardingHarness({ statuses, localStorage = {}, props = {} } = {}) {
   const dispatched = [];
   const window = {
     localStorage,
+    ...(matchMedia ? { matchMedia } : {}),
     addEventListener: (name, fn) => { const set = listeners.get(name) || new Set(); set.add(fn); listeners.set(name, set); },
     removeEventListener: (name, fn) => listeners.get(name)?.delete(fn),
     dispatchEvent: event => { dispatched.push(event.type); for (const fn of listeners.get(event.type) || []) fn(event); return true; },
@@ -40,7 +43,7 @@ function onboardingHarness({ statuses, localStorage = {}, props = {} } = {}) {
   const hostRemote = { modelCredentialStatus: async () => statuses[Math.min(statusIndex++, statuses.length - 1)] };
   class CustomEvent { constructor(type) { this.type = type; } }
   const { CredentialOnboarding: Component } = createCredentialOnboarding({
-    ui: { React: { createElement: h, useState, useEffect, useRef }, Modal: 'Modal', buttonStyle: () => ({ type: 'button' }), BRAND: { danger: 'red', ink: 'black', inkMuted: 'gray', surface: 'white', primaryFill: 'teal' }, StudioMark: 'StudioMark', ModelSettingsSection: 'ModelSettingsSection' }, hostRemote, window, document: undefined,
+    ui: { React: { createElement: h, useState, useEffect, useRef }, Modal: 'Modal', buttonStyle: () => ({ type: 'button' }), BRAND: { danger: 'red', ink: 'black', inkMuted: 'gray', surface: 'white', primaryFill: 'teal' }, StudioMark: 'StudioMark', SecretInput: 'SecretInput' }, hostRemote, window, document: undefined,
   });
   let tree;
   const render = () => { cursor = 0; dirty = false; tree = Component(props); for (const effect of effects.splice(0)) effect(); return tree; };
@@ -78,6 +81,24 @@ test('credential guide is a DSH settings onboarding step with retry and deferred
   assert.match(onboarding, /localStorage/); // 用户确认后记 localStorage 标记，避免重复弹
   assert.match(onboardingStyles, /agentkitCredentialOnboardingIn/);
   assert.match(onboardingStyles, /prefers-reduced-motion/);
+  assert.match(onboarding, /createNeonGlyphs/);
+  assert.match(onboarding, /ONBOARDING_GLYPH_PROPS/);
+  assert.match(onboarding, /agentkit-onboarding-stage/);
+  assert.match(onboarding, /agentkit-onboarding-scene/);
+  assert.match(onboarding, /agentkit-onboarding-scrim/);
+  assert.match(onboarding, /'aria-hidden': 'true'/);
+  assert.match(onboardingStyles, /\.agentkit-onboarding-stage/);
+  assert.match(onboardingStyles, /\.agentkit-onboarding-scrim/);
+  assert.match(onboarding, /createOnboardingModelForm/);
+  assert.match(onboardingForm, /金山云模型服务/);
+  assert.match(onboardingForm, /星流 API-Key/);
+  assert.match(onboardingForm, /获取可用模型/);
+  assert.match(onboardingForm, /选择模型/);
+  assert.match(onboardingForm, /供应商名称/);
+  assert.match(onboardingForm, /API 地址/);
+  assert.match(onboardingForm, /API Key/);
+  assert.match(onboardingForm, /模型 ID/);
+  assert.match(onboardingForm, /保存并检查/);
 });
 
 test('Studio settings exposes the DSH desktop update action', () => {
@@ -128,20 +149,20 @@ test('the DSH onboarding coordinator owns completion and model settings navigati
   assert.match(settings, /id: 'agentkit-studio-credential'/);
 });
 
-test('first run shows a simple model form, saves, closes, and can reopen', async () => {
+test('first run shows the focused model form, saves, closes, and can reopen', async () => {
   const actions = [];
   const props = { explicit: true, complete: () => actions.push('complete'), openSection: id => actions.push(id) };
   const ui = onboardingHarness({ statuses: [{ configured: false }], props });
   await ui.settle();
   assert.ok(ui.modal(), 'first run opens the guide');
   const walk = node => node && typeof node === 'object' ? [node, ...(node.children || []).flatMap(walk)] : [];
-  // 首屏就是可填的简洁表单（simple），不是先欢迎页再跳复杂表单。
-  const model = walk(ui.modal()).find(node => node.type === 'ModelSettingsSection');
-  assert.ok(model, 'the simple model form is shown directly');
-  assert.equal(model.props.mode, 'model');
-  assert.equal(model.props.simple, true);
+  // 首屏就是 Figma 的紧凑表单，不是先欢迎页再跳完整设置。
+  const form = walk(ui.modal()).find(node => typeof node.type === 'function' && typeof node.props.onSaved === 'function' && typeof node.props.onOpenFullSettings === 'function');
+  assert.ok(form, 'the focused onboarding model form is shown directly');
+  assert.equal(form.props.onSkip, form.props.onSaved, 'the skip path still closes the guide');
+  assert.equal(typeof form.props.onOpenFullSettings, 'function', 'full settings keeps its navigation path');
   assert.deepEqual(actions, [], 'model setup must not prematurely complete onboarding');
-  model.props.onSaved();
+  form.props.onSaved();
   await ui.settle();
   assert.equal(ui.modal(), null, 'saving closes the guide');
   assert.deepEqual(actions, ['complete']);
@@ -162,8 +183,10 @@ test('explicit onboarding shows a retryable Host error', async () => {
   assert.ok(ui.modal());
   assert.ok(ui.footerButtons().some(button => button.children.includes('重试')));
   const walk = node => node && typeof node === 'object' ? [node, ...(node.children || []).flatMap(walk)] : [];
-  const model = walk(ui.modal()).find(node => node.type === 'ModelSettingsSection');
-  assert.equal(model?.props.simple, false, 'Host startup failure keeps the full model card visible');
+  const form = walk(ui.modal()).find(node => typeof node.type === 'function' && typeof node.props.onSaved === 'function');
+  assert.equal(form, undefined, 'Host startup failure does not mount the editable model form');
+  assert.match(onboarding, /errorState/);
+  assert.match(onboarding, /role: 'alert'|errorState \? state.error/);
   assert.match(JSON.stringify(ui.modal()), /正在启动本地服务，请稍候再试（本地服务仍在启动）/);
 });
 
@@ -186,4 +209,70 @@ test('the first-run dialog carries its own macOS title-band drag strip', () => {
   assert.match(onboarding, /dataset\?\.platform !== 'darwin'/);
   assert.match(onboarding, /left:80px/, 'the strip must clear the traffic lights');
   assert.match(onboarding, /pointer-events:none/, 'the strip must not swallow content clicks');
+});
+
+test('the first-run scene is decorative and sits behind the unchanged onboarding content', async () => {
+  const ui = onboardingHarness({ statuses: [{ configured: false }, { configured: false }] });
+  await ui.settle();
+  const walk = node => node && typeof node === 'object' ? [node, ...(node.children || []).flatMap(walk)] : [];
+  const nodes = walk(ui.modal());
+  const scene = nodes.find(node => node.type === 'div' && node.props.className === 'agentkit-onboarding-scene');
+  assert.ok(scene, 'the decorative scene is rendered with the first-run dialog');
+  assert.equal(scene.props['aria-hidden'], 'true');
+  const glyphs = nodes.find(node => typeof node.type === 'function' && Array.isArray(node.props.colors));
+  assert.ok(glyphs, 'the WebGL glyph layer is rendered inside the scene');
+  assert.deepEqual(glyphs.props.colors, ['#b8a6fa', '#6f90ea', '#60bdf5']);
+  assert.equal(glyphs.props.mouseInteraction, true);
+  assert.equal(glyphs.props.burstOnClick, false);
+  assert.equal(glyphs.props.dpr, 1.25, 'dpr is a numeric cap, never the string auto');
+  const content = nodes.find(node => node.type === 'div' && node.props.className === 'agentkit-credential-onboarding-content');
+  assert.ok(content, 'the existing content class is retained for layout and acceptance selectors');
+  const stage = nodes.find(node => node.type === 'div' && node.props.className === 'agentkit-onboarding-stage');
+  assert.equal(stage?.children?.[0], scene);
+  assert.equal(stage?.children?.[1], content);
+});
+
+test('the first-run scene leaves WebGL unmounted for reduced-motion users', async () => {
+  const query = { matches: true, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {} };
+  const ui = onboardingHarness({ statuses: [{ configured: false }], matchMedia: () => query });
+  await ui.settle();
+  const walk = node => node && typeof node === 'object' ? [node, ...(node.children || []).flatMap(walk)] : [];
+  const nodes = walk(ui.modal());
+  assert.ok(nodes.some(node => node.type === 'div' && node.props.className === 'agentkit-onboarding-scene'));
+  assert.ok(!nodes.some(node => typeof node.type === 'function' && Array.isArray(node.props?.colors)), 'no WebGL component for reduced motion');
+  assert.ok(nodes.some(node => node.type === 'div' && node.props.className === 'agentkit-onboarding-scrim'));
+});
+
+test('the custom onboarding card keeps a fixed 500px height while only its field region scrolls', () => {
+  assert.match(onboardingStyles, /:has\(.ako-panel\[data-onboarding-tab="custom"\]\)/);
+  assert.match(onboardingStyles, /height: 500px;/);
+  assert.match(onboardingFormStyles, /\.ako-panel \{[^}]*gap: 24px;/, 'field groups use the 24px design spacing');
+  assert.match(onboardingStyles, /--dsw-alias-label-secondary: #868a9c/);
+  assert.match(onboardingFormStyles, /stroke='%23868a9c'/);
+  assert.match(onboardingFormStyles, /\.ako-remove \{[^}]*color: #868a9c/);
+  assert.match(onboardingFormStyles, /\.agentkit-onboarding-form-wrap \{[^}]*flex: 1 1 auto/);
+  assert.match(onboardingFormStyles, /\.ako-form \{[^}]*min-height: 0/);
+  assert.match(onboardingFormStyles, /\.ako-panel \{[^}]*overflow-y: auto/);
+  assert.match(onboardingFormStyles, /\.ako-footer \{[^}]*flex: 0 0 auto/);
+  assert.match(onboardingForm, /ref: panelRef/);
+  assert.match(onboardingForm, /panel\.scrollTop = panel\.scrollHeight/);
+});
+
+test('the onboarding card keeps 40px gutters, consistent icon opacity, and accessible field errors', () => {
+  assert.match(onboardingStyles, /\.agentkit-credential-onboarding-content \{[\s\S]*?padding: clamp\(20px, 4vh, 44px\) 40px;/);
+  assert.match(onboardingStyles, /\.agentkit-onboarding-card \{[\s\S]*?width: 600px;/);
+  assert.doesNotMatch(onboardingStyles, /@media \(max-width: 640px\)/, 'the card must not jump to a different padding/radius at a width breakpoint');
+  assert.doesNotMatch(onboardingFormStyles, /@media \(max-width: 520px\)/, 'key and footer rows must not switch to a stacked layout');
+  assert.match(onboardingStyles, /\.agentkit-credential-onboarding-content \{[\s\S]*?container-type: inline-size;/);
+  assert.match(onboardingStyles, /\.agentkit-onboarding-card \{[\s\S]*?zoom: min\(1, calc\(100cqw \/ 600px\)\);/,
+    'the 600px design card scales natively with the content container, without JS state updates during resize');
+  assert.doesNotMatch(onboarding, /ResizeObserver|cardScale/, 'resize scaling must not wait for a React state update');
+  assert.match(onboardingStyles, /\.agentkit-onboarding-card \.studio-secret-input > button:disabled \{ opacity: 1 !important; \}/);
+  assert.doesNotMatch(onboardingStyles, /\.agentkit-credential-onboarding-content \{ padding: 18px 12px; \}/, 'the old mobile gutter override must not shrink the 40px boundary');
+  assert.match(onboardingFormStyles, /\.ako-remove:hover \{[^}]*color: #868a9c/, 'the delete glyph keeps the shared icon colour while hovered');
+  assert.match(onboardingFormStyles, /\.ako-field-error \{[^}]*color: #e5484d/, 'field error text is red');
+  assert.match(onboardingFormStyles, /\.ako-input\[aria-invalid="true"\][^}]*border-color: #e5484d/s);
+  assert.match(onboardingForm, /data-error-key/);
+  assert.match(onboardingForm, /wrapper\.scrollIntoView\?\.\(\{ block: 'center'/);
+  assert.match(onboardingForm, /target\?\.focus\?\.\(\{ preventScroll: true \}\)/);
 });

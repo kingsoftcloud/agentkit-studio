@@ -1,23 +1,54 @@
 import credentialOnboardingStyles from '../styles/credential-onboarding.css.mjs';
+import neonGlyphsStyles from '../styles/neon-glyphs.css.mjs';
+import onboardingFormStyles from '../styles/onboarding-model-form.css.mjs';
 import { resolvePaletteStyles } from '../styles/palette.mjs';
 import { leaseDocumentResource } from '../dsh/document-resource.mjs';
 import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
 import { bridgeStartupMessage } from '../../contracts/transport.mjs';
+import { createNeonGlyphs } from '../components/neon-glyphs.mjs';
+import { createOnboardingModelForm } from './onboarding-model-form.mjs';
 
 /** Set once the user finishes or dismisses the guide, so it is not auto-shown again. */
 const ONBOARDING_DONE_KEY = 'agentkit-studio:onboarding-done';
+const ONBOARDING_GLYPH_PROPS = Object.freeze({
+  colors: Object.freeze(['#b8a6fa', '#6f90ea', '#60bdf5']),
+  cellSize: 15,
+  depth: 12,
+  tilt: 25,
+  turn: 0,
+  perspective: 60,
+  sway: 0.5,
+  density: 0.1,
+  speed: 0.15,
+  trails: 0.25,
+  glow: 0.75,
+  scramble: 0.5,
+  fade: 0.75,
+  aberration: 0.5,
+  lightMode: false,
+  // Cap the canvas backing store at 1.25x. The full-screen ray-marched scene is
+  // GPU-heavy; on a 1.5x desktop the default DPR dropped ambient motion to ~17 fps.
+  dpr: 1.25,
+  mouseInteraction: true,
+  // The tutorial's default click burst fires from empty modal space; in a
+  // first-run credential form that is distraction rather than feedback.
+  burstOnClick: false,
+});
 
 export function createCredentialOnboarding({
-  ui: { React: { createElement: h, useEffect, useRef, useState }, Modal, ModelSettingsSection, StudioMark, buttonStyle, BRAND = DEFAULT_BRAND },
+  ui: { React: { createElement: h, useEffect, useRef, useState }, Modal, StudioMark, SecretInput, BRAND = DEFAULT_BRAND },
   hostRemote, window = globalThis.window, document = globalThis.document
 }) {
+  const NeonGlyphs = createNeonGlyphs({ React: { createElement: h, useEffect, useRef, useState }, window, document });
+  const OnboardingModelForm = createOnboardingModelForm({ React: { createElement: h, useEffect, useRef, useState }, SecretInput, window });
+
   function ensureCredentialOnboardingStyles() {
     if (!document?.head) return () => {};
     return leaseDocumentResource(document, 'agentkit-studio:onboarding', () => {
       if (document.getElementById('agentkit-credential-onboarding-motion')) return () => {};
       const style = document.createElement('style');
       style.id = 'agentkit-credential-onboarding-motion';
-      style.textContent = resolvePaletteStyles(credentialOnboardingStyles, { ...BRAND, controlBorder: BRAND.controlBorder || BRAND.border });
+      style.textContent = resolvePaletteStyles(credentialOnboardingStyles + '\n' + onboardingFormStyles + '\n' + neonGlyphsStyles, { ...BRAND, controlBorder: BRAND.controlBorder || BRAND.border });
       document.head.appendChild(style);
       return () => style.remove();
     });
@@ -26,6 +57,7 @@ export function createCredentialOnboarding({
   function CredentialOnboarding({ explicit = false, complete = () => {}, openSection = () => {}, dshModel } = {}) {
     const [state, setState] = useState({ status: 'loading', configured: false });
     const [open, setOpen] = useState(false);
+    const [reduceMotion, setReduceMotion] = useState(() => Boolean(window?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches));
     const lifetime = useRef({ active: true, generation: 0, dismissed: false, completed: false });
     const check = async ({ manual = false } = {}) => {
       const generation = ++lifetime.current.generation;
@@ -73,6 +105,17 @@ export function createCredentialOnboarding({
         window.removeEventListener('agentkit-studio:credential-recheck', refresh);
       };
     }, []);
+    useEffect(() => {
+      const query = window?.matchMedia?.('(prefers-reduced-motion: reduce)');
+      if (!query) return undefined;
+      const sync = () => setReduceMotion(Boolean(query.matches));
+      query.addEventListener?.('change', sync);
+      query.addListener?.(sync);
+      return () => {
+        query.removeEventListener?.('change', sync);
+        query.removeListener?.(sync);
+      };
+    }, []);
     // The welcome dialog is a full-screen modal that starts below the traffic
     // lights, so the blank macOS title band above it has no drag surface: DSH's
     // chrome drag rows and product-document's Studio strip both only exist for
@@ -102,38 +145,39 @@ export function createCredentialOnboarding({
     const loading = state.status === 'loading';
     // 未配置默认就是可填的简洁表单；已配置显示「可以开始对话了」，点更换模型才进表单。
     const showForm = !state.configured;
+    const errorState = state.status === 'error';
+    const formState = showForm && !errorState;
     const openModels = () => { close(); openSection('models'); };
-    const primary = { ...buttonStyle(), height: '44px', color: BRAND.primaryText, background: BRAND.primaryFill };
-    const actions = h('div', { className: 'agentkit-onboarding-actions', 'data-studio-controls': true },
-      state.status === 'error' ? h('button', { key: 'retry', type: 'button', onClick: () => check({ manual: true }), className: 'studio-inline-action' }, '重试') : null,
-      showForm
+    const actions = formState ? null : h('div', { className: 'agentkit-onboarding-actions', 'data-studio-controls': true },
+      errorState
         ? [
-          state.configured ? h('button', { key: 'chat', type: 'button', onClick: close, className: 'agentkit-onboarding-primary', style: primary }, '开始对话') : null,
-          h('button', { key: 'later', type: 'button', onClick: close, className: 'studio-inline-action' }, '稍后设置'),
-          h('button', { key: 'full', type: 'button', onClick: openModels, className: 'studio-inline-action' }, '打开完整设置'),
+          h('button', { key: 'retry', type: 'button', 'data-variant': 'primary', onClick: () => check({ manual: true }), className: 'ako-btn ako-btn-primary' }, '重试'),
+          h('button', { key: 'later', type: 'button', onClick: close, className: 'ako-btn ako-btn-secondary' }, '稍后设置'),
+          h('button', { key: 'full', type: 'button', onClick: openModels, className: 'ako-btn ako-btn-secondary' }, '前往完整设置'),
         ]
         : [
-          h('button', { key: 'chat', type: 'button', 'data-modal-autofocus': true, onClick: close, className: 'agentkit-onboarding-primary', style: primary }, '开始对话'),
-          h('button', { key: 'change', type: 'button', onClick: openModels, className: 'studio-inline-action' }, '更换模型'),
+          h('button', { key: 'chat', type: 'button', 'data-modal-autofocus': true, 'data-variant': 'primary', onClick: close, className: 'ako-btn ako-btn-primary' }, '开始对话'),
+          h('button', { key: 'change', type: 'button', onClick: openModels, className: 'ako-btn ako-btn-secondary' }, '更换模型'),
         ]);
+    const brand = h('div', { className: 'agentkit-onboarding-brand' }, h(StudioMark, { size: 24, title: '' }), h('span', null, 'AgentKit Studio'));
+    const card = formState
+      ? h('section', { className: 'agentkit-onboarding-card', 'aria-label': '连接模型' },
+        brand,
+        h('h1', { className: 'agentkit-onboarding-sr-only' }, '连接你的模型'),
+        h(OnboardingModelForm, { dshModel, onSaved: close, onSkip: close, onOpenFullSettings: openModels }))
+      : h('section', { className: 'agentkit-onboarding-card agentkit-onboarding-card-summary' },
+        brand,
+        h('h1', { className: 'agentkit-onboarding-summary-title' }, showForm ? '连接你的模型' : '可以开始对话了'),
+        h('p', { className: 'agentkit-onboarding-intro' }, errorState ? state.error : (loading ? '正在检查本机模型配置…' : '已检测到可用模型凭证。')),
+        actions);
     return h(Modal, {
-      open, onClose: close, headless: true, className: 'agentkit-onboarding-dialog', title: showForm ? '连接你的模型' : '模型凭证已就绪', footer: actions,
-    }, h('div', { className: 'agentkit-credential-onboarding-content', 'data-studio-onboarding-stage': 'welcome' },
-      h('section', { className: 'agentkit-onboarding-copy' },
-        h('div', { className: 'agentkit-onboarding-brand' }, h(StudioMark, { size: 32, title: '' }), h('span', null, 'AgentKit Studio')),
-        h('h1', null, showForm ? '连接你的模型' : '可以开始对话了'),
-        h('p', { className: 'agentkit-onboarding-intro' }, showForm ? '选一个提供商，粘贴 API Key，保存后即可开始对话。' : '已检测到可用模型凭证。'),
-        state.status === 'error'
-          ? h('p', { className: 'agentkit-onboarding-status', role: 'alert', style: { color: BRAND.danger } }, state.error)
-          : loading ? h('p', { className: 'agentkit-onboarding-status', role: 'status' }, '正在检查本机模型配置…') : null,
-        actions),
-      showForm ? h('section', { className: 'agentkit-onboarding-form', 'aria-label': '连接模型' }, h(ModelSettingsSection, {
-        key: state.status === 'error' ? 'full-settings-fallback' : 'quickstart', dshModel, mode: 'model',
-        // The PRD keeps the compact first-use form while the Host is ready.
-        // During startup failure it shows the disabled full model card so the
-        // user can see which configuration is waiting for the local service.
-        simple: state.status !== 'error', onSaved: close,
-      })) : null));
+      open, onClose: close, headless: true, className: 'agentkit-onboarding-dialog', title: showForm ? '连接你的模型' : '模型凭证已就绪', footer: formState ? undefined : actions,
+    }, h('div', { className: 'agentkit-onboarding-stage' },
+      h('div', { className: 'agentkit-onboarding-scene', 'aria-hidden': 'true', 'data-studio-onboarding-scene': true },
+        reduceMotion ? null : h(NeonGlyphs, ONBOARDING_GLYPH_PROPS),
+        h('div', { className: 'agentkit-onboarding-scrim' })),
+      h('div', { className: 'agentkit-credential-onboarding-content', 'data-studio-onboarding-stage': 'welcome' },
+        card)));
   }
   return { ensureCredentialOnboardingStyles, CredentialOnboarding };
 }

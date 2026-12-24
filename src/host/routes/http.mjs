@@ -11,6 +11,12 @@ const iconfontFiles = new Map([
   ['starflow-color.woff2', 'font/woff2'], ['starflow-color.woff', 'font/woff'],
   ['kpc.woff2', 'font/woff2'], ['kpc.woff', 'font/woff'],
 ]);
+const kpc2IconPath = '/agentkit/assets/kpc2-icons/font_3978367_inj3qwyca0i/';
+const kpc2IconFiles = new Map([
+  ['iconfont.css', 'text/css; charset=utf-8'],
+  ['iconfont.woff2', 'font/woff2'], ['iconfont.woff', 'font/woff'],
+  ['iconfont.ttf', 'font/ttf'], ['iconfont.eot', 'application/vnd.ms-fontobject'], ['iconfont.svg', 'image/svg+xml'],
+]);
 const icons = new Set(['add', 'add-cross', 'back', 'chat', 'check', 'chevron', 'copy', 'deepseek', 'edit-box', 'edit-stroke',
   'filter-chevron', 'information', 'loading', 'pager-chevron', 'refresh-top', 'refresh-bottom', 'search', 'sort', 'status-filter']);
 
@@ -26,6 +32,23 @@ async function serveWorkbenchAsset(request, response) {
   const contents = await readFile(new URL(`../../../assets/agent-workbench/${file}`, import.meta.url)).catch(() => null);
   if (!contents) { response.writeHead(404).end(); return; }
   response.writeHead(200, { 'content-type': webp ? 'image/webp' : png ? 'image/png' : 'image/svg+xml', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' });
+  response.end(request.method === 'HEAD' ? undefined : contents);
+}
+
+async function serveKpc2IconAsset(request, response) {
+  const file = String(request.url || '').slice(kpc2IconPath.length).split('?')[0];
+  const contentType = kpc2IconFiles.get(file);
+  if (!contentType || !['GET', 'HEAD'].includes(request.method)) {
+    response.writeHead(404).end();
+    return;
+  }
+  const contents = await readFile(new URL(`../../../assets/kpc2-icons/font_3978367_inj3qwyca0i/${file}`, import.meta.url)).catch(() => null);
+  if (!contents) { response.writeHead(404).end(); return; }
+  response.writeHead(200, {
+    'content-type': contentType,
+    'cache-control': file === 'iconfont.css' ? 'public, max-age=300' : 'public, max-age=31536000, immutable',
+    'x-content-type-options': 'nosniff',
+  });
   response.end(request.method === 'HEAD' ? undefined : contents);
 }
 
@@ -85,6 +108,7 @@ export async function registerControlPlaneRoutes(ctx, { models, dispatch, server
         }
         if (request.url?.startsWith(iconPath)) return serveWorkbenchAsset(request, response);
         if (request.url?.startsWith(iconfontPath)) return serveIconfontAsset(request, response);
+        if (request.url?.startsWith(kpc2IconPath)) return serveKpc2IconAsset(request, response);
         // Retired URLs must not fall through this prefix into the control RPC.
         if (String(request.url || '').startsWith('/agentkit/local-conversation')) {
           response.writeHead(410, { 'content-type': 'application/json' });

@@ -1,0 +1,17 @@
+export default String.raw`
+/* React Bits NeonGlyphs (JavaScript + CSS), adapted for AgentKit Studio. */
+.neon-glyphs-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.neon-glyphs-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+`;

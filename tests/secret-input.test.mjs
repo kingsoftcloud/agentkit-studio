@@ -11,7 +11,11 @@ test('eye toggles only typed input and resets visibility after save clears it',(
   const render=()=>{tree=Component({value,label:'API Key'});effects.splice(0).forEach(fn=>fn());return tree;};
   render();assert.equal(tree.children[0].props.type,'password');
   assert.equal(tree.children[1].props['aria-label'],'显示 API Key');
+  assert.match(tree.children[1].children[0].props.className, /\bkpc-font\b/);
+  assert.match(tree.children[1].children[0].props.className, /\bk-icon-visible\b/);
   tree.children[1].props.onClick();render();assert.equal(tree.children[0].props.type,'text');
+  assert.match(tree.children[1].children[0].props.className, /\bk-icon-hidden\b/);
+  assert.equal(tree.children[1].children[0].props['aria-hidden'], true);
   assert.equal(tree.children[1].props['aria-pressed'],true);
   value='';render();render();assert.equal(tree.children[0].props.type,'password');
   assert.equal(tree.children[1].props.disabled,true);

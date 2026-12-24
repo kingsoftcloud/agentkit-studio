@@ -36,6 +36,7 @@ export default String.raw`
 .studio-external-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 :is(.studio-inline-action, .studio-external-link):focus-visible { outline: 2px solid var(--dsw-focus-ring-color, #4272db); outline-offset: 2px; }
 .resource-more { min-width: 32px; font-size: 18px; }
+.studio-secret-input > button .kpc-font { display: inline-block; font-size: 18px; line-height: 1; }
 @media (pointer: coarse) {
   .studio-inline-action, .studio-external-link { min-height: 44px; }
   .resource-more { min-width: 44px; }
