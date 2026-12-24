@@ -53,7 +53,7 @@ Ordered by how soon a user hits them. Every action is directly executable withou
 | `RUNTIME_UNSUPPORTED` | `src/runtime-contract.mjs:78` | `runtime.type` is not one of `STUDIO_RUNTIME_TYPES` |
 | `RUN_IDENTITY_INVALID` | `src/providers/dsh-runtime.mjs:44` | Fill in `agentId` / `sessionId` / `runId` / `buildId` |
 | `REQUEST_TOO_LARGE` | `src/model-proxy-handler.mjs:77` | Shrink the request body or switch to chunked upload |
-| `INVALID_QUERY` | `src/agent-catalog.mjs:16` | Check the query string types and enum values |
+| `INVALID_QUERY` | `src/agent-catalog.mjs:18` | Check the query string types and enum values |
 | `CREDENTIAL_VALUE_MISSING` | `src/host/routes/credentials.mjs:7` | Fill in the value for that credential reference |
 | `EVALUATION_TARGET_NOT_FOUND` | `src/host/services/automation.mjs:48` | Register the evaluation target first |
 | `STUDIO_HOST_INCOMPATIBLE` | `src/host/compatibility.mjs:42` | Upgrade the DSH base to the version `studio.plugin.json` requires |
@@ -72,7 +72,7 @@ The remaining 214 codes are grouped by namespace, with meaning and the first tri
 | `NATIVE` | 12 | Native engine, A2A and web authorization. | `src/agent-preset-admission.mjs:106` |
 | `CODEX` | 11 | Codex App Server and plugin market. | `src/client/dsh/codex-tool.mjs:37` |
 | `SKILL` | 11 | Skill download, authorization and runtime. | `src/host/routes/resources.mjs:37` |
-| `INVALID` | 9 | Input validation. | `src/agent-catalog.mjs:16` |
+| `INVALID` | 9 | Input validation. | `src/agent-catalog.mjs:18` |
 | `MANAGED` | 9 | Managed runtime, resources and input conflicts. | `src/host/bootstrap.mjs:184` |
 | `MCP` | 8 | MCP server binding and configuration. | `src/host/services/resource-tools.mjs:21` |
 | `RUNTIME` | 8 | Runtime routing and transport. | `src/cloud-runtime-fetch.mjs:6` |
