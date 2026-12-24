@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { cloudDeclarationDraftId, importedCloudAgentId } from '../../agent-draft-recovery.mjs';
-import { servingVersionChanged } from '../../agent-workbench-status.mjs';
+import { agentPublicationStatus, localPublicationStatus, servingVersionChanged } from '../../agent-workbench-status.mjs';
 import { credentialScopes } from '../../deployment-store.mjs';
 import { isManagedRuntimeType } from '../../runtime-contract.mjs';
 import { cloudSummary, listAgentWorkbench, summarizeDeployment } from './agent-workbench-projection.mjs';
@@ -88,6 +88,34 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     }
   }
 
+  async function confirmListedVersions(rows, signal, configuration) {
+    const pending = rows.filter(row => {
+      const target = row.deployments.find(active);
+      return row.cloudStatus === 'linked' && row.cloudAgent?.managedRuntime
+        && cloudIdPattern.test(target?.cloudAgentId) && target.state === 'READY'
+        && target.platformVersionId && !row.cloudAgent.deployment?.observedVersionId
+        && agentPublicationStatus(row) === 'published'
+        && localPublicationStatus(row.localAgent, row.deployments, row.cloudStatus, row.cloudAgent) === 'unknown';
+    });
+    if (!pending.length) return;
+    const server = await serverClientPromise;
+    // The cloud list can omit DeploymentState. Read only affected visible rows,
+    // with a short shared deadline so optional lookups cannot stall the page.
+    const deadline = AbortSignal.timeout(3000);
+    const lookupSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    for (let start = 0; start < pending.length && !lookupSignal.aborted; start += 4) {
+      await Promise.all(pending.slice(start, start + 4).map(async row => {
+        const id = row.cloudAgent.metadata.id;
+        const observed = await server.getAgent(id, { signal: lookupSignal, workbenchDetail: true }, configuration).catch(() => null);
+        const version = observed?.deployment?.observedVersionId;
+        if (lookupSignal.aborted || observed?.metadata?.id !== id || !observed?.managedRuntime
+          || typeof version !== 'string' || !version.trim() || agentPublicationStatus({ cloudAgent: observed }) !== 'published') return;
+        row.cloudAgent.deployment.observedVersionId = version;
+      }));
+    }
+    signal?.throwIfAborted();
+  }
+
   async function readList(options, signal, configuration) {
     const { page, limit, query, source } = options;
     const catalog = await agentCatalogPromise;
@@ -102,7 +130,9 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
       ]);
       const unlinkedDrafts = await unlinkedDraftsWhenUnscoped(receipts, inventory.local, signal);
       signal?.throwIfAborted();
-      return listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options });
+      const result = await listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options });
+      await confirmListedVersions(result.items, signal, configuration);
+      return result;
     }
     const [result, receipts] = await Promise.all([
       catalog.list({ source: 'local', page, limit, query }),
