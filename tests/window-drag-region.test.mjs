@@ -28,7 +28,7 @@ const WINDOWS_DRAG_STRIP = 'data-studio-window-drag-strip';
 /** The only selectors allowed to declare a drag region. */
 const DRAG_SUBJECTS = [...MACOS_DRAG_SUBJECTS, `[${WINDOWS_DRAG_STRIP}]`];
 
-/** The marker DSH sets on the document element, which can only ever be no-drag. */
+/** The marker DSH sets on the document element; it must not carry an app-region. */
 const WINDOWS_ROOT_MARKER = 'data-windows-titlebar';
 
 /** Scope of the macOS chrome rows. */
@@ -150,12 +150,14 @@ test('the Windows titlebar marker never becomes a drag region', () => {
   }
 });
 
-test('the Windows document element and body subtract themselves from any drag region', () => {
-  const rootGuard = noDragSelectors.filter(selector => subjectOf(selector) === `html[${WINDOWS_ROOT_MARKER}]`);
-  assert.equal(rootGuard.length, 1,
-    `expected exactly one html[${WINDOWS_ROOT_MARKER}] no-drag rule, found ${rootGuard.length}`);
-  assert.ok(noDragSelectors.includes(`html[${WINDOWS_ROOT_MARKER}] body`),
-    'the body still inherits a draggable root box');
+test('the Windows document element and body never carry a root-wide drag or no-drag box', () => {
+  for (const selector of noDragSelectors) {
+    const subject = subjectOf(selector);
+    assert.notEqual(subject, `html[${WINDOWS_ROOT_MARKER}]`,
+      'a root no-drag box subtracts every child drag region, including the caption strip');
+    assert.notEqual(subject, `html[${WINDOWS_ROOT_MARKER}] body`,
+      'a body no-drag box also cancels the caption strip');
+  }
 });
 
 test('a control inside every macOS drag region keeps its own clicks', () => {

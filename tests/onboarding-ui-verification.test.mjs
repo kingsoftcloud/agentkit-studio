@@ -6,6 +6,7 @@ import { createStudioPrimitives } from '../src/client/components/primitives.mjs'
 
 const settings = await readFile(new URL('../src/client/pages/model-settings.mjs', import.meta.url), 'utf8');
 const verification = await readFile(new URL('../scripts/verify-studio-onboarding-ui.mjs', import.meta.url), 'utf8');
+const onboardingForm = await readFile(new URL('../src/client/pages/onboarding-model-form.mjs', import.meta.url), 'utf8');
 const walk = node => node && typeof node === 'object' ? [node, ...(node.children || []).flatMap(walk)] : [];
 
 function modelSettingsHarness() {
@@ -95,25 +96,40 @@ test('the onboarding acceptance script locates controls by their shipped accessi
   assert.ok(view.nodes().some(node => node.type === 'strong' && node.children.includes('onboarding-proof')), 'the profile card reflects the selected model');
 });
 
-test('the acceptance script drives the shipped five-step model form and asserts its real constraints', () => {
+test('the acceptance script drives the shipped Figma onboarding card and asserts its real constraints', () => {
   for (const locator of [
-    "getByRole('combobox',{name:'提供商'",
+    "getByRole('tab',{name:'自定义'",
+    "getByLabel('星流 API-Key'",
+    "getByRole('button',{name:'获取可用模型'",
+    "getByRole('combobox',{name:'选择模型'",
+    "getByLabel('供应商名称'",
+    "getByLabel('API 协议'",
     "getByLabel('API 地址'",
     "getByLabel('API Key'",
-    "getByLabel('模型名称'",
-    "getByRole('combobox',{name:'选择模型'",
-    "getByRole('button',{name:'读取模型'",
-    "getByRole('button',{name:'保存并继续'",
+    "getByLabel('模型 ID'",
+    "getByRole('button',{name:'+ 添加模型'",
+    "getByRole('button',{name:'保存并检查'",
   ]) assert.ok(verification.includes(locator), `the acceptance script must keep using ${locator}`);
-  assert.doesNotMatch(settings, /'aria-label':\s*'[^']*自定义/, 'no accessible name carries the 自定义 wording');
-  assert.doesNotMatch(settings, /'aria-label':\s*catalogItems\.length/, 'no accessible name may depend on whether the catalog loaded');
-  assert.match(verification, /每个模型配置都需要填写模型名称/, 'model name validation is asserted');
-  assert.match(verification, /请先填写 API Key/, 'the catalog probe must block without an API key');
-  assert.match(verification, /toHaveValue\('onboarding-proof'\)/, 'the selected model value is asserted');
-  assert.match(verification, /\[data-onboarding-mode=cloud\]/, 'saving must advance to the cloud step');
-  assert.match(verification, /\[data-desktop-onboarding\]/, 'the official first-use surface stays excluded');
-  assert.doesNotMatch(verification, /欢迎使用 DeepSeek Harness/, 'the removed welcome-copy branch is gone');
-  for (const label of [...verification.matchAll(/getByLabel\('([^']+)'/g)].map(match => match[1])) {
-    assert.ok(settings.includes(`'${label}'`), `${label} is not rendered by model settings`);
+  assert.match(verification, /const customTab = model\.getByRole\('tab'/, 'the new guide opens through its custom tab');
+  assert.match(verification, /const ready = model\.getByRole\('button'/, 'the helper keeps its legacy upgrade-form fallback');
+  assert.match(verification, /请填写星流 API-Key/, 'empty-key validation is asserted');
+  assert.match(verification, /aria-selected/, 'tab selection is asserted');
+  assert.match(verification, /data-error-key/, 'per-field error placement is asserted');
+  assert.match(verification, /toBeFocused\(\)/, 'focusing the first invalid field is asserted');
+  assert.match(verification, /toBeInViewport\(\)/, 'locating a deeper error field is asserted');
+  assert.match(verification, /请填写供应商名称/, 'supplier validation is asserted');
+  assert.match(verification, /请填写 API 地址/, 'address validation is asserted');
+  assert.match(verification, /请填写模型 ID/, 'per-row model validation is asserted');
+  assert.match(verification, /onboarding-proof-secondary/, 'multiple model IDs are asserted');
+  assert.match(verification, /\/v1\/models/, 'the custom check must reach the model directory before saving');
+  assert.doesNotMatch(onboardingForm, /下载|使用其他提供商|保存并继续/, 'the rendered form keeps only the new Figma controls');
+  for (const label of ['星流 API-Key', '选择模型', '供应商名称', 'API 协议', 'API 地址', 'API Key', '模型 ID']) {
+    assert.ok(onboardingForm.includes(label), `the new onboarding form must render ${label}`);
   }
+  assert.match(onboardingForm, /保存并检查/);
+  assert.match(onboardingForm, /OpenAI Chat Completions/);
+  assert.match(onboardingForm, /Gemini API/);
+  assert.match(onboardingForm, /kpc-font k-icon-delete/);
+  assert.match(onboardingForm, /protocol: 'openai-chat'/);
+  assert.match(verification, /\[data-desktop-onboarding\]/, 'the official first-use surface stays excluded');
 });

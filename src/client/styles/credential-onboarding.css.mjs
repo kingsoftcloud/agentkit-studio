@@ -1,119 +1,157 @@
 export default String.raw`
 @keyframes agentkitCredentialOnboardingIn { from { opacity: 0; } to { opacity: 1; } }
-.agentkit-onboarding-dialog { position: fixed; inset: var(--dsh-frame-chrome-top, 0px) 0 0; width: 100%; height: calc(100% - var(--dsh-frame-chrome-top, 0px)); max-height: none; border-radius: 0; padding: 0; overflow: auto; background: var(--studio-theme-surface); }
-.agentkit-credential-onboarding-content {
+.agentkit-onboarding-dialog { position: fixed; inset: var(--dsh-frame-chrome-top, 0px) 0 0; width: 100%; height: calc(100% - var(--dsh-frame-chrome-top, 0px)); max-height: none; border-radius: 0; padding: 0; overflow: auto; background: #070a1b; }
+.agentkit-onboarding-stage {
+  position: relative;
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
-  align-items: center;
-  align-content: center;
-  gap: clamp(32px, 6vw, 80px);
-  width: min(100%, 1080px);
+  grid-template: 1fr / 1fr;
+  flex: 1 0 auto;
   min-height: 100%;
-  margin-inline: auto;
-  padding: clamp(32px, 5vw, 64px);
-  font-family: inherit;
-  color: var(--studio-theme-ink);
-  animation: agentkitCredentialOnboardingIn 180ms ease-out both;
+  width: 100%;
+  isolation: isolate;
+  background:
+    radial-gradient(92% 108% at 50% 43%, #1a2152 0%, rgb(11 16 40 / .7) 48%, rgb(8 12 30 / 0) 78%),
+    linear-gradient(125deg, #070a1a 0%, #0c112b 55%, #050713 100%);
 }
-.agentkit-onboarding-copy { min-width: 0; }
-.agentkit-onboarding-copy:only-child { grid-column: 1 / -1; justify-self: center; width: min(100%, 360px); }
-.agentkit-onboarding-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 26px; font-size: 14px; font-weight: 600; }
-.agentkit-onboarding-copy h1 { margin: 0; font-size: clamp(26px, 2.6vw, 34px); line-height: 1.3; font-weight: 600; letter-spacing: -.025em; }
-.agentkit-onboarding-intro { margin: 12px 0 0; font-size: 15px; line-height: 1.7; color: var(--studio-theme-inkMuted); }
-.agentkit-onboarding-status { margin: 12px 0 0; font-size: 13px; line-height: 1.6; color: var(--studio-theme-inkMuted); }
-.agentkit-onboarding-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 24px; }
-.agentkit-onboarding-actions > .studio-inline-action:first-child { margin-inline-start: -8px; }
-.agentkit-onboarding-actions .agentkit-onboarding-primary { height: 42px; border-radius: 10px; font-size: 14px; }
-.agentkit-onboarding-form {
-  box-sizing: border-box;
+.agentkit-onboarding-scene,
+.agentkit-credential-onboarding-content { grid-area: 1 / 1; }
+.agentkit-onboarding-scene {
+  position: relative;
+  z-index: 0;
   min-width: 0;
-  padding: clamp(20px, 2.6vw, 32px);
-  border: 1px solid var(--dsw-alias-border-l2, var(--studio-theme-border));
-  border-radius: 18px;
-  background: var(--studio-theme-surface);
-  box-shadow: 0 6px 24px -8px light-dark(rgb(22 32 54 / .13), rgb(0 0 0 / .32));
+  min-height: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
-[data-studio-model-settings] .ms-quick-setup {
-  display: grid;
-  gap: 24px;
+.agentkit-onboarding-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(118% 100% at 50% 47%, rgb(4 7 17 / .02) 0%, rgb(4 7 17 / .25) 48%, rgb(3 6 16 / .7) 100%),
+    linear-gradient(180deg, rgb(4 7 17 / .08) 0%, rgb(4 7 17 / .26) 100%);
 }
-[data-studio-model-settings] .ms-quick-heading {
+.agentkit-credential-onboarding-content {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-[data-studio-model-settings] .ms-quick-heading h2 {
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
   margin: 0;
-  font-size: 18px;
+  padding: clamp(20px, 4vh, 44px) 40px;
+  container-type: inline-size;
+  font-family: inherit;
+  color: #161b26;
+  animation: agentkitCredentialOnboardingIn 180ms ease-out both;
+}
+/* The card is a 600px design unit. Scale the whole card (type, controls, gaps,
+   shadows) as one unit from the content container's inline size, so narrow
+   windows never reflow rows or jump at a breakpoint. This is native CSS zoom:
+   no resize listener, ResizeObserver or React state update runs during a window
+   maximize/restore, so the card follows the window in the same paint. */
+.agentkit-onboarding-card {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  width: 600px;
+  min-width: 0;
+  zoom: min(1, calc(100cqw / 600px));
+  padding: clamp(28px, 4.2vh, 42px) 28px clamp(24px, 3.4vh, 34px);
+  border-radius: 20px;
+  background: #fff;
+  color: #161b26;
+  box-shadow: 0 34px 90px -38px rgb(0 0 0 / .78), 0 0 0 1px rgb(255 255 255 / .08);
+  --dsw-alias-label-secondary: #868a9c;
+  --dsw-alias-interactive-bg-hover: #f5f7fb;
+  --dsw-alias-button-primary-fill: #5370ff;
+  --dsw-alias-button-primary-hover: #4664f5;
+  --dsw-alias-label-primary-foreground: #fff;
+}
+.agentkit-onboarding-card .studio-secret-input > button:disabled { opacity: 1 !important; }
+.agentkit-onboarding-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin: 0 0 clamp(15px, 2.2vh, 20px);
+  color: #1a2130;
+  font-size: 20px;
   font-weight: 600;
-  line-height: 26px;
+  line-height: 28px;
+  letter-spacing: -.02em;
 }
-[data-studio-model-settings] .ms-provider-switch {
-  background: var(--ms-fill);
+.agentkit-onboarding-card-summary {
+  align-items: center;
+  padding-top: clamp(34px, 5vh, 48px);
+  padding-bottom: clamp(30px, 4vh, 40px);
+  text-align: center;
 }
-[data-studio-model-settings] .ms-provider-switch::after {
-  content: '';
-  width: 5px;
-  height: 5px;
-  margin-inline: 2px;
-  border: solid currentColor;
-  border-width: 1.5px 1.5px 0 0;
-  transform: rotate(45deg);
+.agentkit-onboarding-summary-title {
+  margin: 4px 0 0;
+  color: #161b26;
+  font-size: clamp(24px, 2.6vw, 28px);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -.02em;
 }
-@container ms (max-width: 290px) {
-  [data-studio-model-settings] .ms-quick-heading { column-gap: 8px; }
-  [data-studio-model-settings] .ms-quick-heading h2 { font-size: 16px; }
-  [data-studio-model-settings] .ms-provider-switch { padding-inline: 6px; font-size: 12px; }
+.agentkit-onboarding-intro {
+  max-width: 460px;
+  margin: 10px 0 0;
+  color: #6b7485;
+  font-size: 14px;
+  line-height: 1.7;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
-[data-studio-model-settings] .ms-quick-setup .ms-field { gap: 8px; }
-[data-studio-model-settings] .ms-quick-setup .ms-input { height: 42px; padding-inline-start: 12px; }
-[data-studio-model-settings] .ms-form[data-quick-setup] { gap: 20px; }
-[data-studio-model-settings] [data-quick-setup] .ms-footer {
-  justify-content: space-between;
+.agentkit-onboarding-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 24px;
+}
+.agentkit-onboarding-card .agentkit-onboarding-actions .ako-btn-primary {
+  flex: 0 0 auto;
+  min-width: 120px;
+}
+.agentkit-onboarding-card-summary .agentkit-onboarding-brand { margin-bottom: clamp(14px, 2vh, 20px); }
+.agentkit-onboarding-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
   border: 0;
 }
-[data-studio-model-settings] [data-quick-setup] .ms-footer-notes { flex-basis: 100%; }
-[data-studio-model-settings] [data-quick-setup] .ms-footer-notes:empty { display: none; }
-[data-studio-model-settings] [data-quick-setup] .ms-footer .studio-external-link { margin-inline-start: -8px; }
-[data-studio-model-settings] [data-quick-setup] .ms-btn { min-height: 40px; padding-inline: 16px; }
-@media (pointer: coarse) {
-  [data-studio-model-settings] .ms-quick-setup .ms-input,
-  [data-studio-model-settings] [data-quick-setup] .ms-btn { min-height: 44px; }
-  [data-studio-model-settings] .ms-quick-setup .ms-input { font-size: 16px; }
+/* 600×500 is the fixed design unit for the custom-provider card. The whole
+   card is zoomed as one unit by the container-width rule above, so the fixed
+   24px field gaps and this 500px height shrink proportionally with the width.
+   Only the middle field region (.ako-panel) scrolls; tabs and footer stay
+   pinned. At the DSH minimum window height (600px) the card plus its 48px
+   vertical gutters still fits. */
+.agentkit-onboarding-card:has(.ako-panel[data-onboarding-tab="custom"]) {
+  height: 500px;
 }
-
-.agentkit-credential-guide { display: flex; flex-direction: column; justify-content: center; gap: 24px; padding: 40px; background: var(--studio-theme-canvas); border-left: .5px solid var(--studio-theme-border); }
-.agentkit-credential-guide ol { display: flex; gap: 16px; list-style: none; padding: 0; margin: 0; }
-.agentkit-credential-guide li { flex: 1; }
-.agentkit-guide-step { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; padding: 0; border: 0; background: transparent; color: var(--studio-theme-inkMuted); text-align: left; font: inherit; font-size: 12px; cursor: pointer; }
-.agentkit-guide-step[aria-current=step] { color: var(--studio-theme-ink); }
-.agentkit-guide-number { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--studio-theme-border); border-radius: 50%; font-size: 12px; }
-.agentkit-guide-step[aria-current=step] .agentkit-guide-number { border-color: var(--studio-theme-primaryFill); background: var(--studio-theme-primaryFill); color: var(--studio-theme-primaryText); }
-.agentkit-guide-preview { padding: 0 16px; border: .5px solid var(--studio-theme-border); border-radius: 16px; background: var(--studio-theme-surface); }
-.agentkit-guide-preview .studio-srow { display: grid; grid-template-columns: minmax(80px,1fr) minmax(0,2fr); align-items: center; gap: 16px; min-height: 56px; padding: 12px 0; border-bottom: .5px solid var(--studio-theme-border); }
-.agentkit-guide-preview .studio-srow:last-child { border-bottom: 0; }
-.agentkit-guide-preview .studio-srow label { margin: 0; font-size: 14px; font-weight: 500; }
-.agentkit-guide-preview-header { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; padding: 16px 0; }
-.agentkit-guide-preview label { display: block; font-size: 12px; color: var(--studio-theme-inkMuted); margin: 16px 0 8px; }
-.agentkit-guide-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; border: .5px solid var(--studio-theme-controlBorder); border-radius: 10px; padding: 0 12px; font-size: 13px; }
-.agentkit-guide-field[data-active=true] { border-color: var(--dsw-alias-state-business-primary); outline: 2px solid var(--dsw-alias-state-business-tertiary); }
-.agentkit-guide-caption { margin: 0; color: var(--studio-theme-inkMuted); font-size: 12px; line-height: 1.7; }
-.agentkit-guide-next { align-self: flex-start; color: var(--studio-theme-ink); background: transparent; border: 0; padding: 0; font: inherit; font-size: 12px; cursor: pointer; }
-.agentkit-onboarding-dialog button:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, #1858d6); outline-offset: 4px; }
-@media (max-width: 760px) {
-  .agentkit-credential-onboarding-content {
-    grid-template-columns: minmax(0, 1fr);
-    max-width: 560px;
-    gap: 24px;
-    padding: 32px clamp(16px, 4vw, 28px);
-  }
-  .agentkit-onboarding-brand { margin-bottom: 18px; }
-  .agentkit-onboarding-actions { margin-top: 12px; }
-  .agentkit-credential-guide { padding: 28px; border-left: 0; border-top: .5px solid var(--studio-theme-border); }
+.agentkit-onboarding-card .ako-tab:focus-visible,
+.agentkit-onboarding-card .ako-add-model:focus-visible,
+.agentkit-onboarding-card .ako-remove:focus-visible,
+.agentkit-onboarding-card .studio-external-link:focus-visible {
+  outline: 2px solid #5370ff;
+  outline-offset: 2px;
+  border-radius: 6px;
 }
-@media (prefers-reduced-motion: reduce) { .agentkit-credential-onboarding-content { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .agentkit-credential-onboarding-content { animation: none; }
+}
 `;

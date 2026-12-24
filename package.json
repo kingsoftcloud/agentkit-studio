@@ -29,6 +29,7 @@
   "files": [
     "THIRD_PARTY_NOTICES.md",
     "third-party/ZCode-LICENSE",
+    "third-party/ReactBits-LICENSE.md",
     "src",
     "packages/expert-catalog/src",
     "packages/expert-catalog/package.json",

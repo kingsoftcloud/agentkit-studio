@@ -208,12 +208,10 @@ for (const directory of directories) {
         || entry.selector.startsWith(MACOS_SCOPE)),
       drag.map(entry => entry.selector).filter(selector => selector !== `html[${WINDOWS_ROOT_MARKER}] [${DRAG_STRIP_MARKER}]`
         && !selector.startsWith(MACOS_SCOPE)).join(', '));
-    check(`html[${WINDOWS_ROOT_MARKER}] subtracts the root box (${directory})`,
-      noDrag.some(entry => subjectOf(entry.selector) === `html[${WINDOWS_ROOT_MARKER}]`),
-      noDrag.map(entry => entry.selector).join(', '));
-    check(`the Windows body also subtracts itself (${directory})`,
-      noDrag.some(entry => entry.selector === `html[${WINDOWS_ROOT_MARKER}] body`),
-      noDrag.map(entry => entry.selector).join(', '));
+    const rootNoDrag = noDrag.filter(entry => /(^|[^\w-])(?:html|body)(?![\w-])/.test(subjectOf(entry.selector)));
+    check(`the Windows root/body carry no no-drag box (${directory})`,
+      rootNoDrag.length === 0,
+      rootNoDrag.map(entry => entry.selector).join(', '));
     const macStripHidden = rules(css).filter(rule => rule.selectors.some(selector =>
       selector.includes(`[${MACOS_DRAG_STRIP_MARKER}]`) && selector.includes('[data-fullscreen]')));
     check(`the macOS title-band strip hides in fullscreen (${directory})`,
@@ -234,13 +232,17 @@ for (const directory of directories) {
     check(`product-document source (${directory})`, false, error.message);
   }
   if (doc !== undefined) {
-    check(`runtime inline no-drag override (${directory})`,
-      /setProperty\(\s*['"]-webkit-app-region['"]\s*,\s*['"]no-drag['"]\s*\)/.test(doc)
-      && doc.includes(WINDOW_REGION_MARKER),
-      'product-document must write -webkit-app-region: no-drag on the document elements');
-    check(`runtime drag strip implementation (${directory})`,
-      doc.includes(DRAG_STRIP_MARKER) && /left:320px/.test(doc) && /right:160px/.test(doc) && /height:40px/.test(doc),
-      'the explicit caption strip is missing or its blank-band geometry changed');
+    check(`runtime leaves the Windows root/body without a no-drag override (${directory})`,
+      !/\.setProperty\(\s*['"]-webkit-app-region['"]\s*,\s*['"]no-drag['"]\s*\)/.test(doc),
+      'a root-wide no-drag override subtracts the full-width native caption band on Electron 44');
+    check(`runtime drag strip follows the measured caption band (${directory})`,
+      doc.includes(DRAG_STRIP_MARKER) && /data-windows-menu/.test(doc) && /getBoundingClientRect/.test(doc)
+      && /windowControlsOverlay/.test(doc) && /getTitlebarAreaRect/.test(doc) && /height:40px/.test(doc)
+      && /-webkit-app-region:drag/.test(doc),
+      'the caption strip must be a native drag surface measured from the live menu and window controls');
+    check(`runtime caption strip tracks post-mount menu and overlay changes (${directory})`,
+      /ResizeObserver/.test(doc) && /MutationObserver/.test(doc) && /geometrychange/.test(doc),
+      'startup-only geometry would leave the caption strip stale when the sidebar or locale changes');
     check(`drag strip only mounts on Windows (${directory})`,
       /isWindowsDesktopDocument/.test(doc) && /Electron/i.test(doc) && /Windows/i.test(doc),
       'the strip must not mount on macOS or in a plain browser');
@@ -266,20 +268,25 @@ for (const directory of directories) {
   }
   if (bundle !== undefined) {
     check(`client bundle is not a stub (${directory})`, bundle.length > MIN_BUNDLE_BYTES, `${bundle.length} bytes`);
-    check(`bundle ships the runtime no-drag override (${directory})`, bundle.includes(WINDOW_REGION_MARKER));
+    check(`bundle ships the macOS window-region marker (${directory})`, bundle.includes(WINDOW_REGION_MARKER));
     check(`bundle ships the drag strip (${directory})`, bundle.includes(DRAG_STRIP_MARKER));
-    check(`bundle ships the root no-drag rule (${directory})`,
-      new RegExp(`html\\[${WINDOWS_ROOT_MARKER}\\]`).test(bundle)
-      && /(?:-webkit-)?app-region\s*:\s*no-drag/.test(bundle),
-      'the minified stylesheet lost the html[data-windows-titlebar] no-drag rule');
+    check(`bundle leaves the Windows root/body without a no-drag box (${directory})`,
+      !new RegExp(`html\\[${WINDOWS_ROOT_MARKER}\\](?:\\s+body)?[^{}]*\\{[^{}]*(?:-webkit-)?app-region\\s*:\\s*no-drag`).test(bundle),
+      'the minified stylesheet restored the root-wide no-drag box that erases the native caption band');
     check(`bundle never makes [${WINDOWS_ROOT_MARKER}] a drag subject (${directory})`,
       !new RegExp(`(?<!html)\\[${WINDOWS_ROOT_MARKER}\\][^{}]*\\{[^{}]*(?:-webkit-)?app-region\\s*:\\s*drag`).test(bundle),
       'the old whole-client-area caption rule is still in the shipped bundle');
     check(`bundle never captions the html root (${directory})`,
       !new RegExp(`html\\[${WINDOWS_ROOT_MARKER}\\]\\s*\\{[^{}]*(?:-webkit-)?app-region\\s*:\\s*drag`).test(bundle),
       'a drag rule on <html> covers the whole client area');
-    check(`bundle carries the blank-band strip geometry (${directory})`,
-      /left:320px/.test(bundle) && /right:160px/.test(bundle) && /height:40px/.test(bundle));
+    check(`bundle ships live caption-band measurement (${directory})`,
+      bundle.includes('data-windows-menu') && bundle.includes('windowControlsOverlay')
+      && bundle.includes('getTitlebarAreaRect') && bundle.includes('getBoundingClientRect')
+      && /height:40px/.test(bundle),
+      'the bundle must derive the strip geometry from the live menu and native window controls');
+    check(`bundle ships dynamic caption-band tracking (${directory})`,
+      bundle.includes('ResizeObserver') && bundle.includes('MutationObserver') && bundle.includes('geometrychange'),
+      'a startup-only strip leaves stale pixels when the menu moves after the sidebar or locale changes');
     check(`bundle ships the macOS title-band strip (${directory})`, bundle.includes(MACOS_DRAG_STRIP_MARKER));
     check(`bundle carries the macOS title-band geometry (${directory})`,
       /left:80px/.test(bundle) && /right:0/.test(bundle) && /height:40px/.test(bundle) && /pointer-events:none/.test(bundle));

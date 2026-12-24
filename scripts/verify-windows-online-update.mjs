@@ -92,23 +92,24 @@ try {
  await expect(guide).toBeVisible({timeout:120000});
  await expect(page.locator('[data-desktop-onboarding]')).toHaveCount(0);
  const baseUrl=`http://127.0.0.1:${server.address().port}/v1`;
- const quickstart=guide.locator('[data-onboarding-mode="model"]');
+ const quickstart=guide.locator('.agentkit-onboarding-card');
  if (await quickstart.isVisible()) {
-  // The new profile can save its first default model in one transaction.
-  // Adding a provider and immediately changing its default contends with
-  // the baseline Host's profile reconciliation on Windows.
+  // The Figma onboarding card can register a custom provider and save its first
+  // model in one transaction. The custom tab now exposes API 地址 and API Key as
+  // separate fields, plus the supplier name and API protocol.
   await openOnboardingConnection(quickstart);
-  await quickstart.getByRole('combobox',{name:'提供商',exact:true}).selectOption('custom');
+  await quickstart.getByLabel('供应商名称',{exact:true}).fill('Windows Update Qualification');
+  await quickstart.getByLabel('API 协议',{exact:true}).selectOption('openai-chat');
   await quickstart.getByLabel('API 地址',{exact:true}).fill(baseUrl);
   await quickstart.getByLabel('API Key',{exact:true}).fill('qualification-local-only');
-  await quickstart.getByLabel('模型名称',{exact:true}).fill('upgrade-proof');
-  const save=quickstart.getByRole('button',{name:'保存并继续',exact:true});
+  await quickstart.getByLabel('模型 ID',{exact:true}).fill('upgrade-proof');
+  const save=quickstart.getByRole('button',{name:'保存并检查',exact:true});
   await expect(save).toBeEnabled({timeout:90000});
   await save.click();
   await expect(guide).toBeHidden({timeout:90000});
  } else {
   // Older baselines use full model settings to register the native DSH provider.
-  await guide.getByRole('button',{name:/^(打开完整设置|开始设置|去配置模型凭证)$/}).click();
+  await guide.getByRole('button',{name:/^(打开完整设置|前往完整设置|开始设置|去配置模型凭证)$/}).click();
   await expect(guide).toBeHidden({timeout:30000});
   // Configure through the installed product's settings. A Studio config file
   // alone does not register the native DSH provider/model preference namespace.

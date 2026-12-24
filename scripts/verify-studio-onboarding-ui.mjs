@@ -4,14 +4,24 @@ import {expect} from '@playwright/test';
 
 /** Wait for the Host to choose the first-use form before opening its provider details. */
 export async function openOnboardingConnection(model) {
-  // The placeholder can already contain a connection summary while settings
-  // are loading. The first enabled action belongs to the resolved form.
+  // The first-use Figma card opens on the Kingsoft tab. Callers whose fixture
+  // endpoint is local switch this card to the custom-provider tab.
+  const customTab = model.getByRole('tab', { name: '自定义', exact: true });
+  if (await customTab.count()) {
+    await expect(customTab).toBeVisible({ timeout: 90000 });
+    await customTab.click();
+    await expect(customTab).toHaveAttribute('aria-selected', 'true');
+    return;
+  }
+  // Upgrade qualification still opens an older model-settings form. Wait for
+  // its first enabled action, then reveal the custom provider fields.
   const ready = model.getByRole('button', { name: /^(使用其他提供商|保存并继续)$/, disabled: false });
   await expect(ready.first()).toBeVisible({ timeout: 90000 });
   const switchProvider = model.getByRole('button', { name: '使用其他提供商', exact: true });
   if (await switchProvider.isVisible()) await switchProvider.click();
   await model.locator('summary', { hasText: '连接' }).first().click();
 }
+
 
 // Native settings use the runner's language. Studio's own controls retain their labels.
 export function desktopModelsButton(page) {
@@ -67,11 +77,10 @@ export async function verifyDesktopRemoteSettings(page, screenshotPath) {
 }
 
 /**
- * First use walks the shipped five-step model form:
- * provider → API address → 1. API Key → 2. choose a model (catalog select or
- * manual name) → save and continue. The form is driven through its accessible
- * names so the check fails when a control loses its label, not only when the
- * visible layout changes.
+ * First use walks the Figma-based onboarding card: the default Kingsoft tab
+ * validates the key inline, the custom tab collects both API fields and model
+ * IDs, and saving probes the local fixture endpoint before closing the guide.
+ * Controls are driven through their accessible names so label regressions fail.
  */
 export async function verifyStudioOnboarding(page, screenshotPath) {
   const requests=[];
@@ -87,129 +96,79 @@ export async function verifyStudioOnboarding(page, screenshotPath) {
   try {
     const guide=page.locator('.agentkit-credential-onboarding-content');
     await expect(guide).toBeVisible({timeout:120000});
-    // The product bundle suppresses the official DeepSeek first-use surface
-    // (needsWelcome=false in patch 009). [data-desktop-onboarding] is still
-    // shipped by dsh-client-ui-settings-account and wraps both its welcome and
-    // credit/recharge steps, so this keeps the publication flags honest.
     await expect(page.locator('[data-desktop-onboarding]')).toHaveCount(0);
-    // 首次启动是单步表单：引导直接内嵌「连接模型」，不再有单独的欢迎步骤。
-    await expect(guide.getByRole('heading',{name:'连接你的模型',exact:true})).toBeVisible({timeout:60000});
-    const model=guide.locator('[data-onboarding-mode=model]');
-    await expect(model).toBeVisible();
-    await expect(model.getByLabel('API Key',{exact:true})).toBeVisible();
-    await expect(model.getByRole('button',{name:'保存并继续',exact:true})).toBeDisabled();
-    const switchProvider=model.getByRole('button',{name:'使用其他提供商',exact:true});
-    const keyLink=model.getByRole('link',{name:'获取 Key',exact:true});
-    await expect(switchProvider).toHaveCSS('appearance','none');
-    await expect(keyLink).toHaveAttribute('href','https://starflow.console.ksyun.com/#/apiKey');
+    const card=guide.locator('.agentkit-onboarding-card');
+    await expect(card).toBeVisible();
+    await expect(page.getByRole('dialog',{name:'连接你的模型'})).toBeVisible();
+    await expect(card.getByRole('heading',{name:'连接你的模型',exact:true})).toHaveCount(1);
+    const ksyunTab=card.getByRole('tab',{name:'金山云模型服务',exact:true});
+    const customTab=card.getByRole('tab',{name:'自定义',exact:true});
+    await expect(ksyunTab).toHaveAttribute('aria-selected','true');
+    await expect(customTab).toHaveAttribute('aria-selected','false');
+    const ksyunKey=card.getByLabel('星流 API-Key',{exact:true});
+    await expect(ksyunKey).toBeVisible();
+    await expect(ksyunKey).toHaveAttribute('type','password');
+    const keyLink=card.getByRole('link',{name:'新建 API-Key',exact:true});
+    await expect(keyLink).toHaveAttribute('href','https://starflow.console.ksyun.com/#apiKey');
     await expect(keyLink).toHaveAttribute('target','_blank');
-    const keyInput=model.getByLabel('API Key',{exact:true});
-    await expect(switchProvider).toBeEnabled({timeout:30000});
-    await expect(keyInput).toBeEnabled();
-    await page.bringToFront();
-    try {
-      await switchProvider.focus();
-      await expect(switchProvider).toBeFocused();
-      await page.keyboard.press('Tab');
-      await expect(keyInput).toBeFocused();
-      await page.keyboard.press('Tab');
-      await expect(keyLink).toBeFocused();
-    } catch (error) {
-      const focus=await page.evaluate(()=>({
-        windowFocused:document.hasFocus(),
-        element:document.activeElement?.tagName,
-        label:document.activeElement?.getAttribute('aria-label'),
-        text:document.activeElement?.innerText?.trim().slice(0,60),
-        type:document.activeElement?.getAttribute('type'),
-      }));
-      const controls=await model.locator('button, input, a[href]').evaluateAll(nodes=>nodes.map(node=>({
-        element:node.tagName, label:node.getAttribute('aria-label') || node.textContent?.trim().slice(0,40),
-        tabIndex:node.tabIndex, disabled:node.matches(':disabled'), visible:node.checkVisibility(),
-        inert:Boolean(node.closest('[inert]')), width:Math.round(node.getBoundingClientRect().width),
-      })));
-      console.error('First-use keyboard focus',JSON.stringify({...focus,controls}));
-      throw error;
+    await expect(card.getByRole('button',{name:'获取可用模型',exact:true})).toBeEnabled();
+    await expect(card.getByRole('combobox',{name:'选择模型',exact:true})).toBeVisible();
+    const save=card.getByRole('button',{name:'保存并检查',exact:true});
+    await expect(save).toBeEnabled();
+    await expect(card.getByRole('button',{name:'前往完整设置',exact:true})).toBeVisible();
+    await expect(card.getByRole('button',{name:'稍后设置',exact:true})).toBeVisible();
+
+    // An empty key is reported inside the card and must not advance the flow.
+    await save.click();
+    await expect(card.locator('[data-error-key="ksyunKey"]').getByRole('alert')).toHaveText('请填写星流 API-Key');
+    await expect(ksyunKey).toBeFocused();
+    await expect(guide).toBeVisible();
+    await expect(page.locator('[data-desktop-onboarding]')).toHaveCount(0);
+
+    // Tabs expose tab semantics and support arrow-key switching.
+    await customTab.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(ksyunTab).toBeFocused();
+    await expect(ksyunTab).toHaveAttribute('aria-selected','true');
+    await ksyunTab.press('ArrowRight');
+    await expect(customTab).toBeFocused();
+    await expect(customTab).toHaveAttribute('aria-selected','true');
+
+    // Custom tab: invalid fields get red text directly beneath them; the first one is focused.
+    await expect(card.getByLabel('供应商名称',{exact:true})).toBeVisible();
+    await save.click();
+    for (const [key, message] of [['supplier','请填写供应商名称'],['baseUrl','请填写 API 地址'],['apiKey','请填写 API Key'],['models-0','请填写模型 ID']]) {
+      await expect(card.locator('[data-error-key="'+key+'"]').getByRole('alert')).toHaveText(message);
     }
-    await expect(keyLink).toHaveCSS('outline-style','solid');
-    await openOnboardingConnection(model);
-    const save=model.getByRole('button',{name:'保存并继续',exact:true});
-    await expect(save).toBeEnabled({timeout:90000});
-
-    // 1. Provider, then 2. the API address it reveals for custom providers.
-    const provider=model.getByRole('combobox',{name:'提供商',exact:true});
-    await expect(provider).toBeVisible();
-    await provider.selectOption('custom');
-    await expect(provider).toHaveValue('custom');
-    const base=`http://127.0.0.1:${server.address().port}/v1`;
-    const endpoint=model.getByLabel('API 地址',{exact:true});
-    await endpoint.fill(base.replace('http://','')+'/chat/completions');
-    await endpoint.press('Tab');
-    await expect(endpoint).toHaveValue(base);
-
-    // 3. Reading the catalog needs the API key; the probe reports the missing
-    // key inline instead of submitting the form.
-    const manual=model.getByLabel('模型名称',{exact:true});
-    await expect(manual).toBeVisible();
-    await model.getByRole('button',{name:'读取模型',exact:true}).click();
-    await expect(model.getByText('请先填写 API Key',{exact:true})).toBeVisible();
-    const key=model.getByLabel('API Key',{exact:true});
+    await expect(card.getByLabel('供应商名称',{exact:true})).toBeFocused();
+    await card.getByLabel('供应商名称',{exact:true}).fill('Onboarding QA');
+    await expect(card.getByLabel('API 协议',{exact:true})).toHaveValue('openai-chat');
+    await card.getByLabel('API 协议',{exact:true}).selectOption('openai-chat');
+    const base='http://127.0.0.1:'+server.address().port+'/v1';
+    await card.getByLabel('API 地址',{exact:true}).fill(base);
+    const key=card.getByLabel('API Key',{exact:true});
     await key.fill('onboarding-local-fixture');
     await expect(key).toHaveAttribute('type','password');
-    await model.getByRole('button',{name:'显示 API Key',exact:true}).click();
+    await card.getByRole('button',{name:'显示 API Key',exact:true}).click();
     await expect(key).toHaveAttribute('type','text');
-    await model.getByRole('button',{name:'隐藏 API Key',exact:true}).click();
+    await card.getByRole('button',{name:'隐藏 API Key',exact:true}).click();
     await expect(key).toHaveAttribute('type','password');
-
-    // 4. Read the real catalog from the fixture endpoint and choose a model.
-    await model.getByRole('button',{name:'读取模型',exact:true}).click();
-    await expect(model.getByText('已读取 2 个模型',{exact:true})).toBeVisible({timeout:60000});
-    const select=model.getByRole('combobox',{name:'选择模型',exact:true});
-    await expect(select).toBeVisible();
-    await expect(select.locator('option[value="onboarding-proof"]')).toHaveCount(1);
-    // Reading the catalog must not silently replace a model that is absent from
-    // it; the manual field keeps its value until a pick is made.
-    await expect(select).toHaveValue('__custom__');
-    await expect(manual).not.toHaveValue('');
-
-    // Selecting a catalog model writes the value into the model field.
-    await select.selectOption('onboarding-proof');
-    await expect(select).toHaveValue('onboarding-proof');
-    await expect(manual).toHaveCount(0);
-    const card=model.locator('[data-model-profile-card]').first();
-    await expect(card.locator('strong').first()).toHaveText('onboarding-proof');
-    await select.selectOption('onboarding-proof-secondary');
-    await expect(select).toHaveValue('onboarding-proof-secondary');
-    await expect(card.locator('strong').first()).toHaveText('onboarding-proof-secondary');
-
-    // 5. The manual branch stays available for models outside the catalog.
-    await select.selectOption('__custom__');
-    await expect(manual).toBeVisible();
-    await expect(manual).toHaveValue('');
-    await manual.fill('onboarding-proof-manual');
-    await expect(manual).toHaveValue('onboarding-proof-manual');
-    await expect(select).toHaveValue('__custom__');
-    await select.selectOption('onboarding-proof');
-    await expect(select).toHaveValue('onboarding-proof');
-    await expect(manual).toHaveCount(0);
+    await card.getByLabel('模型 ID',{exact:true}).fill('onboarding-proof');
+    await card.getByRole('button',{name:'+ 添加模型',exact:true}).click();
+    await save.click();
+    await expect(card.locator('[data-error-key="models-1"]').getByRole('alert')).toHaveText('请填写模型 ID');
+    await expect(card.getByLabel('模型 ID 2',{exact:true})).toBeFocused();
+    await expect(card.getByLabel('模型 ID 2',{exact:true})).toBeInViewport();
+    await card.getByLabel('模型 ID 2',{exact:true}).fill('onboarding-proof-secondary');
     await page.screenshot({path:screenshotPath,fullPage:true});
 
-    // A missing model name blocks the step instead of advancing it.
-    await select.selectOption('__custom__');
-    await expect(manual).toHaveValue('');
+    // Saving probes the real fixture catalog before persisting the provider.
     await save.click();
-    await expect(model.getByRole('alert')).toHaveText('每个模型配置都需要填写模型名称');
-    await expect(guide.locator('[data-onboarding-mode=cloud]')).toHaveCount(0);
-    await select.selectOption('onboarding-proof');
-    await expect(select).toHaveValue('onboarding-proof');
-    await save.click();
-
-    // 保存即完成：单步表单关闭引导，不再有独立的云端步骤。
     await expect(guide).toBeHidden({timeout:90000});
-    if(!requests.includes('/v1/models')) throw new Error('Configured endpoint did not reach the actual model directory');
-    return {officialWelcomeAbsent:true,officialRechargeAbsent:true,fullscreenModelSetupVerified:true,
-      modelProviderSelected:true,endpointCompletionVerified:true,apiKeyRequirementVerified:true,
-      apiKeyVisibilityVerified:true,requiredValidationVerified:true,modelCatalogReadVerified:true,
-      modelSelectionVerified:true,manualModelNameVerified:true,quickstartGuideClosed:true,
+    if(!requests.some(url=>url==='/v1/models')) throw new Error('Custom provider check did not reach the model directory');
+    return {officialWelcomeAbsent:true,officialRechargeAbsent:true,onboardingCardVerified:true,tabsVerified:true,
+      kingsoftKeyHelpVerified:true,emptyKeyValidationVerified:true,customFieldsVerified:true,
+      apiKeyVisibilityVerified:true,multipleModelIdsVerified:true,quickstartGuideClosed:true,
       modelDirectoryReached:true};
   } finally { server.closeAllConnections(); await new Promise(done=>server.close(done)); }
 }

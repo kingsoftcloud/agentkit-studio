@@ -6,9 +6,11 @@ export default String.raw`
    substrings swallowed the buttons inside those rows.
    data-windows-titlebar is deliberately not one of them. DSH sets it on the
    document element (apps/desktop preload-windows.ts), and the root box is the
-   whole client area: declaring drag for it made the window caption cover every
-   pixel, so pointer events never reached the page and a click became a caption
-   drag (and a repeated click a maximize).
+   whole client area: declaring drag for it would caption every pixel. A
+   root-wide no-drag guard is equally wrong: app-region is inherited and
+   composed in DOM order, so the guard propagates into DSH's later chrome and
+   subtracts DSH's own full-width frame::before caption band. Leave the
+   Windows root/body at the initial none value.
    Studio chrome rows stay a macOS drag surface, like DSH's own drag rows
    (ui-web base.css gates every app-region rule to data-platform='darwin').
    Windows keeps one drag surface only — the explicit caption strip below, which
@@ -39,15 +41,14 @@ html[data-platform='darwin'] :is(
   -webkit-app-region: no-drag;
 }
 [data-studio-no-drag] { -webkit-app-region: no-drag; }
-/* The Windows root box is never draggable. product-document also writes the same
-   value inline (the strongest source), so no later sheet can re-caption the
-   window by targeting the document element. */
-html[data-windows-titlebar],
-html[data-windows-titlebar] body { -webkit-app-region: no-drag; }
+/* Keep the Windows document root and body free of app-region. Drag would
+   caption the whole client; an inherited no-drag would subtract DSH's native
+   caption band in later subtrees. Caption controls and content provide their
+   own no-drag holes where needed. */
 /* The one Windows drag surface: product-document mounts this fixed strip over
-   the blank caption band only. It starts after the caption menu (which reserves
-   up to 84px and grows with the locale) and stops before the native window
-   buttons, so it never covers a clickable control. Fullscreen has no caption. */
+   the blank caption band only. It starts after the measured caption menu and
+   stops before the native window buttons, so it never covers a clickable
+   control. Fullscreen has no caption. */
 html[data-windows-titlebar] [data-studio-window-drag-strip] {
   -webkit-app-region: drag;
 }

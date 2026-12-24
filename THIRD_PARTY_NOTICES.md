@@ -71,3 +71,10 @@ source layout, including plan-mode rules, MCP destructive hints, local context
 pruning thresholds, model continuation and workspace rewind. Their comments
 identify the relevant reference; the attribution above names retained or
 adapted source more directly.
+`src/client/components/neon-glyphs.mjs` and `src/client/styles/neon-glyphs.css.mjs` adapt React Bits
+`NeonGlyphs` (JavaScript + CSS), retrieved 2026-12-23 from
+`https://reactbits.dev/r/NeonGlyphs-JS-CSS.json`. The local adaptation changes only the runtime
+wiring: React hooks and DOM access are injected, JSX is rewritten to `createElement`, and `dpr`
+accepts `auto`/numeric input. The GLSL and rendering behavior are unchanged. React Bits is
+copyright (c) 2026 David Haz and licensed under MIT + Commons Clause; the original license is
+preserved in `third-party/ReactBits-LICENSE.md`.

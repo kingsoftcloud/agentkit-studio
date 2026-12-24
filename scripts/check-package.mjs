@@ -31,7 +31,7 @@ try {
   }
   for (const target of Object.values(metadata.exports ?? {}))
     if (typeof target !== 'string' || !target.startsWith('./') || !files.has(target.slice(2))) throw Error('Missing Studio export: ' + target);
-  for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'third-party/ZCode-LICENSE', 'dist/client.js',
+  for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'third-party/ZCode-LICENSE', 'third-party/ReactBits-LICENSE.md', 'dist/client.js',
     'dist/native-mcp-client.mjs', 'dist/native-mcp-client.json', 'dist/native-mcp-client.LICENSE.txt',
     'scripts/start-agent-bundle.mjs', 'scripts/start-agent-manifest.mjs', 'scripts/verify-agent-manifest.mjs'])
     if (!files.has(file)) throw Error('Missing runtime entry: ' + file);

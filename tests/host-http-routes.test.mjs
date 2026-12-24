@@ -277,3 +277,23 @@ test('Connection Fetch download keeps GET/HEAD registration and late portable ow
   assert.equal(portableReads, 1);
   assert.deepEqual(calls, [['build', 'fixture', 'build_aaaaaaaaaaaaaaaaaaaa'], ['portable', 'fixture', 'build_aaaaaaaaaaaaaaaaaaaa', 'portable-fixture']]);
 });
+
+test('the Studio route serves the packaged KPC2.0 stylesheet and its relative fonts', async t => {
+  const host = await harness(t);
+  const base = '/agentkit/assets/kpc2-icons/font_3978367_inj3qwyca0i/';
+  const css = await host.request(base + 'iconfont.css', undefined, 'GET');
+  assert.equal(css.status, 200);
+  assert.equal(css.headers.get('content-type'), 'text/css; charset=utf-8');
+  const text = await css.text();
+  assert.match(text, /\.kpc-font \{/);
+  assert.match(text, /\.k-icon-visible:before \{[^}]*content: "\\e986"/s);
+  assert.match(text, /\.k-icon-hidden:before \{[^}]*content: "\\e985"/s);
+  assert.match(text, /\.k-icon-delete:before \{[^}]*content: "\\e990"/s);
+  const font = await host.request(base + 'iconfont.woff2?t=1798021727169', undefined, 'GET');
+  assert.equal(font.status, 200);
+  assert.equal(font.headers.get('content-type'), 'font/woff2');
+  assert.equal(Buffer.from(await font.arrayBuffer()).toString('ascii', 0, 4), 'wOF2');
+  assert.equal((await host.request(base + 'demo_index.html', undefined, 'GET')).status, 404);
+  assert.equal((await host.request(base + 'not-a-font.woff2', undefined, 'GET')).status, 404);
+  assert.equal(host.calls.length, 0);
+});

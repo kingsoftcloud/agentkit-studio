@@ -3,7 +3,7 @@ import { dshGatewayCompatibility, isKingsoftModelEndpoint, normalizeModelEndpoin
 import { admitModelCapabilities } from '../../model-capabilities.mjs';
 import { catalogReasoningMetadata, importedModelReasoning } from '../../model-catalog-reasoning.mjs';
 import { hostSupportsModelDefaults, modelPresentationProvider, providerDisplayName, routeReasoningDefault, studioReasoning } from '../../model-reasoning.mjs';
-import { dshConnectionHeaders, dshConnectionProtocol } from '../../model-profile-contract.mjs';
+import { dshConnectionHeaders, dshConnectionProtocol, modelProtocol } from '../../model-profile-contract.mjs';
 import { dshModelRoute, KSYUN_DEFAULT_ROUTE, providerCredentialRef } from '../../model-route.mjs';
 export const MODEL_CREDENTIAL_NAMES = ['AGENTKIT_MODEL_API_KEY', 'OPENAI_API_KEY'];
 
@@ -206,6 +206,21 @@ export function createModelBridge({ hostRemote }) {
       if (!defaultResponse?.ok) { await rollback(defaultNamespace); throw new Error(defaultResponse?.error?.message || 'DSH 默认模型保存失败'); }
       return { provider: first.provider, route: first.route, model: first.modelName, profiles: operations.map(({ operation, ...item }) => item) };
     };
+    const kingsoftPreset = async () => {
+      const { namespaces } = await describe();
+      const directory = namespaces.find(item => item.ns === DSH_MODEL_SETTINGS_NS);
+      const preset = directory?.base?.providers?.[KSYUN_DEFAULT_ROUTE];
+      if (!preset?.baseURL || !preset.apiKeyEnv || Object.hasOwn(directory.user || {}, 'providers'))
+        throw new Error('请在完整模型设置中选择要配置的提供商');
+      return preset;
+    };
+    const readKingsoftModels = async (preset, apiKey) => {
+      const { items } = await hostRemote.probeModelEndpoint({
+        provider: 'ksyun', baseUrl: preset.baseURL, apiKey, chatOnly: true,
+      });
+      const preferred = preset.models?.find(seed => items.some(model => model.id === seed.id));
+      return { items, preferred, preferredId: preferred?.id || items[0]?.id || '' };
+    };
     return {
       describe,
       applyProfiles,
@@ -225,36 +240,87 @@ export function createModelBridge({ hostRemote }) {
           namespace = (await describe()).namespaces.find(item => item.ns === DSH_MODEL_SETTINGS_NS);
         }
       },
-      async connectKingsoftPreset(apiKey) {
-        const { namespaces } = await describe();
-        const directory = namespaces.find(item => item.ns === DSH_MODEL_SETTINGS_NS);
-        const preset = directory?.base?.providers?.[KSYUN_DEFAULT_ROUTE];
-        if (!preset?.baseURL || !preset.apiKeyEnv || Object.hasOwn(directory.user || {}, 'providers'))
-          throw new Error('请在完整模型设置中选择要配置的提供商');
-        const { items: models } = await hostRemote.probeModelEndpoint({
-          provider: 'ksyun', baseUrl: preset.baseURL, apiKey, chatOnly: true,
-        });
+      async listKingsoftModels(apiKey) {
+        const key = String(apiKey || '').trim();
+        if (!key) throw new Error('请填写星流 API-Key');
+        const preset = await kingsoftPreset();
+        const { items, preferredId } = await readKingsoftModels(preset, key);
         checkActive();
-        const preferred = preset.models?.find(seed => models.some(model => model.id === seed.id));
-        const model = models.find(item => item.id === preferred?.id) || models[0];
+        return { models: items, preferredId };
+      },
+      async connectKingsoftPreset(apiKey, selectedModelId) {
+        const key = String(apiKey || '').trim();
+        if (!key) throw new Error('请填写星流 API-Key');
+        const preset = await kingsoftPreset();
+        const { items: models, preferred: preferredSeed, preferredId } = await readKingsoftModels(preset, key);
+        checkActive();
+        if (!models.length) throw new Error('这个 Key 暂无可用的对话模型，请检查模型服务权限');
+        const wanted = String(selectedModelId || '').trim();
+        if (wanted && !models.some(item => item.id === wanted)) throw new Error('所选模型已不可用，请重新获取可用模型');
+        const preferredModel = preferredSeed ? models.find(item => item.id === preferredSeed.id) : undefined;
+        const model = (wanted && models.find(item => item.id === wanted)) || preferredModel || models[0];
         if (!model) throw new Error('这个 Key 暂无可用的对话模型，请检查模型服务权限');
         const connection = { provider: 'ksyun', baseUrl: preset.baseURL };
         const declared = catalogReasoningMetadata(model);
-        const reasoning = preferred?.reasoningEfforts !== undefined && declared.reasoningLevels === undefined && !model.reasoningLevels
-          ? { reasoningEfforts: preferred.reasoningEfforts, defaultReasoningEffort: declared.defaultReasoningEffort ?? preferred.defaultReasoningEffort }
+        const reasoning = preferredSeed?.reasoningEfforts !== undefined && declared.reasoningLevels === undefined && !model.reasoningLevels
+          ? { reasoningEfforts: preferredSeed.reasoningEfforts, defaultReasoningEffort: declared.defaultReasoningEffort ?? preferredSeed.defaultReasoningEffort }
           : importedModelReasoning(model, connection);
         // A first install can bind its first conversation without storing another copy of the key in Studio.
         const profile = { id: 'default', dshProvider: KSYUN_DEFAULT_ROUTE, ...connection,
           connectionName: preset.displayName, modelName: model.id,
-          displayName: model.name !== model.id ? model.name : preferred?.name || model.name,
+          displayName: model.name !== model.id ? model.name : preferredSeed?.name || model.name,
           credentialName: preset.apiKeyEnv, input: model.input, contextWindow: model.contextWindow,
           maxOutputTokens: model.maxOutputTokens, default: true,
           ...reasoning,
         };
-        await applyProfiles({ profiles: [profile], keys: { [preset.apiKeyEnv]: apiKey }, initialize: true,
+        await applyProfiles({ profiles: [profile], keys: { [preset.apiKeyEnv]: key }, initialize: true,
           discoveredModels: [{ ...profile, id: model.id }] });
         const status = await ctx.remote.credentials.describe([preset.apiKeyEnv]);
         if (!status.ok || !status.value?.[preset.apiKeyEnv]?.configured) throw new Error('模型设置已变化，请重新打开完整模型设置');
+        checkActive();
+        return { models, modelId: model.id, preferredId };
+      },
+      async connectOnboardingCustomProvider({ connectionName, protocol, baseUrl, apiKey, modelIds } = {}) {
+        checkActive();
+        const name = String(connectionName || '').trim();
+        // DSH exposes three wire adapters. The Figma option "Gemini API" uses
+        // the existing OpenAI-compatible Chat Completions transport.
+        const selectedProtocol = modelProtocol(String(protocol || '').trim() === 'gemini-api' ? 'openai-chat' : protocol);
+        const key = String(apiKey || '').trim();
+        const ids = [...new Set((Array.isArray(modelIds) ? modelIds : []).map(item => String(item || '').trim()).filter(Boolean))];
+        if (!name) throw new Error('请填写供应商名称');
+        if (!selectedProtocol) throw new Error('请选择 API 协议');
+        const endpoint = normalizeModelEndpoint(baseUrl, 'custom');
+        if (!endpoint) throw new Error('请填写 API 地址');
+        if (!key) throw new Error('请填写 API Key');
+        if (!ids.length) throw new Error('请填写至少一个模型 ID');
+        const probe = await hostRemote.probeModelEndpoint({ provider: 'custom', baseUrl: endpoint, apiKey: key, chatOnly: true, modelName: ids[0] });
+        checkActive();
+        const items = Array.isArray(probe?.items) ? probe.items : [];
+        if (!items.length) throw new Error('没有读取到可用模型，请检查 API 地址或账号权限');
+        const route = dshModelRoute({ provider: 'custom', baseUrl: endpoint });
+        const credentialName = providerCredentialRef(route);
+        const profiles = ids.map((id, index) => {
+          const item = items.find(model => model.id === id);
+          return {
+            id: `custom:${id}`,
+            provider: 'custom',
+            baseUrl: endpoint,
+            connectionName: name,
+            modelName: id,
+            displayName: item?.name && item.name !== id ? item.name : id,
+            credentialName,
+            protocol: selectedProtocol,
+            enabled: true,
+            default: index === 0,
+            ...(item ? { input: item.input || ['text'] } : {}),
+          };
+        });
+        await applyProfiles({ profiles, keys: { [credentialName]: key }, initialize: true, discoveredModels: items });
+        const status = await ctx.remote.credentials.describe([credentialName]);
+        if (!status.ok || !status.value?.[credentialName]?.configured) throw new Error('模型设置已变化，请重新打开完整模型设置');
+        checkActive();
+        return { connectionName: name, credentialName, modelIds: ids };
       },
       apply: async ({ provider, baseUrl, modelName, apiKey }) => applyProfiles({
         profiles: [{ provider, baseUrl, modelName, credentialName: DSH_MODEL_CREDENTIAL }],

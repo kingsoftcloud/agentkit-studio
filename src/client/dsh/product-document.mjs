@@ -146,38 +146,46 @@ export function createProductDocumentEffects({ window = globalThis.window, docum
         + `.ak-agent-avatar{background-image:url("${agentAvatarSheet}")}` + deliveryStyles + observabilityStyles + agentThemeStyles + automationStyles
         + traceComponentStyles + localTraceFactsStyles + localEvaluationCasesStyles + cloudTraceListStyles + cloudTraceDetailStyles + welcomeStyles;
       ownerDocument.head.append(style);
-      return () => style.remove();
+      const kpc2Stylesheet = ownerDocument.createElement('link');
+      kpc2Stylesheet.rel = 'stylesheet';
+      kpc2Stylesheet.href = '/agentkit/assets/kpc2-icons/font_3978367_inj3qwyca0i/iconfont.css';
+      kpc2Stylesheet.setAttribute('data-agentkit-studio-kpc2-icons', 'true');
+      ownerDocument.head.append(kpc2Stylesheet);
+      return () => { style.remove(); kpc2Stylesheet.remove(); };
     });
   }
   /**
-   * Make the Windows client area non-draggable and give the window one explicit
-   * drag surface.
+   * Give the Windows window one explicit drag surface over the blank caption
+   * band.
    *
-   * The inline `-webkit-app-region` on `<html>` and `<body>` is the strongest
-   * source on the page: no stylesheet, priority or later marker can turn the
-   * root box back into the window caption. The strip is a real element mounted
-   * at the end of `<body>`, because Chromium composes drag regions from element
-   * geometry in document order — a later drag box beats the root no-drag boxes.
-   * Its geometry covers the blank 40px caption band only: `left: 320px` clears
-   * the caption menu (which starts at 48/84px and widens with the locale) and
-   * `right: 160px` clears the native window buttons. Fullscreen is excluded by
-   * the sheet because the caption band does not exist there.
+   * Do NOT put `-webkit-app-region: no-drag` on <html> or <body>. App-region is
+   * inherited and composed in DOM order: a root-wide no-drag region is carried
+   * into later DSH subtrees and subtracts DSH's own full-width `.frame::before`
+   * caption band. Leaving root/body neutral keeps that native band intact; this
+   * late strip only re-adds the measured blank portion over it. DSH's caption
+   * menu and controls carry their own no-drag boxes.
+   *
+   * Geometry: the strip is mounted over the blank 40px caption band, starting
+   * after the measured DSH caption menu and ending where the native window
+   * buttons begin. The menu moves with the sidebar state and changes width with
+   * its locale, so a single startup measurement is not enough: a resize observer
+   * follows the menu box, and a mutation observer re-measures when DSH mounts or
+   * repositions it. Fullscreen is hidden by the sheet because the caption band
+   * does not exist there.
    * @param ownerDocument - Windows desktop document to update.
-   * @returns disposer restoring the document exactly.
+   * @returns disposer removing the strip and its listeners.
    */
   function installWindowsWindowRegion(ownerDocument) {
     const root = ownerDocument.documentElement;
     if (!root) return () => {};
-    const applied = [];
-    for (const element of [root, ownerDocument.body]) {
-      if (!element?.style?.setProperty) continue;
-      const previousRegion = element.style.getPropertyValue('-webkit-app-region');
-      const previousMark = element.getAttribute?.(WINDOW_REGION_ATTRIBUTE) ?? null;
-      element.style.setProperty('-webkit-app-region', 'no-drag');
-      element.setAttribute?.(WINDOW_REGION_ATTRIBUTE, 'no-drag');
-      applied.push({ element, previousRegion, previousMark });
-    }
     let strip = null;
+    let removeResize = null;
+    let removeOverlayGeometry = null;
+    let cancelFrame = null;
+    let menuMutations = null;
+    let menuResize = null;
+    let trackedMenu = null;
+    const view = ownerDocument.defaultView || null;
     if (ownerDocument.body) {
       strip = ownerDocument.createElement('div');
       strip.setAttribute(WINDOW_DRAG_STRIP_ATTRIBUTE, 'true');
@@ -185,15 +193,81 @@ export function createProductDocumentEffects({ window = globalThis.window, docum
       strip.style.cssText = 'position:fixed;top:0;left:320px;right:160px;height:40px;margin:0;padding:0;'
         + 'border:0;background:transparent;z-index:2147483000;-webkit-app-region:drag;app-region:drag';
       ownerDocument.body.append(strip);
+      const readMenu = () => {
+        const menu = ownerDocument.querySelector?.('[data-windows-menu]');
+        const right = Number(menu?.getBoundingClientRect?.().right) || 0;
+        return right > 0 ? { menu, right } : null;
+      };
+      const trackMenu = menu => {
+        if (menu === trackedMenu) return;
+        menuResize?.disconnect();
+        trackedMenu = menu;
+        if (typeof view?.ResizeObserver !== 'function') return;
+        menuResize = new view.ResizeObserver(() => place());
+        menuResize.observe(menu);
+      };
+      const place = () => {
+        const width = Number(view?.innerWidth) || Number(root.clientWidth) || 0;
+        if (!(width > 0)) return;
+        const measured = readMenu();
+        const menuRight = measured?.right || 0;
+        if (measured) trackMenu(measured.menu);
+        let rightEdge = width - 160;
+        const overlay = view?.navigator?.windowControlsOverlay;
+        if (overlay?.visible) {
+          const area = overlay.getTitlebarAreaRect?.();
+          if (area && Number(area.width) > 0 && Number.isFinite(Number(area.x))) rightEdge = Number(area.x) + Number(area.width);
+        }
+        rightEdge = Math.max(0, Math.min(width, rightEdge));
+        let left = menuRight > 0 ? Math.ceil(menuRight + 1) : 320;
+        if (rightEdge - left < 24) left = Math.max(0, rightEdge - 24);
+        strip.style.setProperty('left', `${Math.round(left)}px`);
+        strip.style.setProperty('right', `${Math.round(width - rightEdge)}px`);
+      };
+      place();
+      if (typeof view?.addEventListener === 'function') {
+        const onResize = () => place();
+        view.addEventListener('resize', onResize);
+        removeResize = () => view.removeEventListener?.('resize', onResize);
+      }
+      const overlay = view?.navigator?.windowControlsOverlay;
+      if (typeof overlay?.addEventListener === 'function') {
+        const onOverlayGeometry = () => place();
+        overlay.addEventListener('geometrychange', onOverlayGeometry);
+        removeOverlayGeometry = () => overlay.removeEventListener?.('geometrychange', onOverlayGeometry);
+      }
+      if (typeof view?.requestAnimationFrame === 'function') {
+        let attempts = 0;
+        const followMenu = () => {
+          place();
+          attempts += 1;
+          if (attempts < 120 && !readMenu()) {
+            cancelFrame = view.requestAnimationFrame(followMenu);
+          }
+        };
+        cancelFrame = view.requestAnimationFrame(followMenu);
+      }
+      if (typeof MutationObserver === 'function') {
+        menuMutations = new MutationObserver(() => { if (readMenu()) place(); });
+        menuMutations.observe(ownerDocument.body, {
+          childList: true,
+          attributes: true,
+          attributeFilter: ['style', 'class'],
+        });
+        menuMutations.observe(root, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['lang', 'data-sidebar-collapsed', 'data-rightbar-collapsed'],
+        });
+      }
     }
     return () => {
+      if (cancelFrame !== null && typeof view?.cancelAnimationFrame === 'function') view.cancelAnimationFrame(cancelFrame);
+      menuMutations?.disconnect();
+      menuResize?.disconnect();
+      removeOverlayGeometry?.();
+      removeResize?.();
       strip?.remove();
-      for (const { element, previousRegion, previousMark } of applied) {
-        if (previousRegion) element.style.setProperty('-webkit-app-region', previousRegion);
-        else element.style.removeProperty('-webkit-app-region');
-        if (previousMark === null) element.removeAttribute?.(WINDOW_REGION_ATTRIBUTE);
-        else element.setAttribute?.(WINDOW_REGION_ATTRIBUTE, previousMark);
-      }
     };
   }
 
