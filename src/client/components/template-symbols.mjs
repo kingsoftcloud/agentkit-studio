@@ -60,7 +60,10 @@ const fallbacks = [
 export function expertPortrait(h, agent, size) {
   if (!agent || agent.metadata?.local === false || agent.deployment) return null;
   const source = agent.metadata?.templateSource;
-  return templateSymbol(h, { id: source?.id || agent.metadata?.id || agent.id, portrait: source?.portrait }, 'agent', size);
+  // #23854: without an explicitly designed template portrait, the detail
+  // avatar falls through to the one fixed product image — never a per-ID pick.
+  if (!source || !Number.isInteger(source.portrait)) return null;
+  return templateSymbol(h, { id: source.id || agent.metadata?.id || agent.id, portrait: source.portrait }, 'agent', size);
 }
 
 export function templateSymbol(h, item, kind = item.kind, size = 48) {

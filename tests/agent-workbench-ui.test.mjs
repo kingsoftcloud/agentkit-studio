@@ -106,26 +106,28 @@ function harness(initialAgent, agentWorkbench, extraProps, extraRemote, extraUi)
   return { settle, nodes, text, button, selector, calls, find, changeView: value => nodes().find(node => node.type === 'nav' && node.props.ariaLabel === 'Agent 视角').props.onChange(value), changeTab: value => find('tabs').props.onChange(value) };
 }
 
-test('an available native DSH cloud target opens its own remote session view', async () => {
+test('the cloud action bar keeps only conversation and deletion (#23859/#23623)', async () => {
   const base = cloud(targetA);
   const managed = { ...base, source: 'agentengine-managed-runtime', managedRuntime: true,
     spec: { runtime: { type: 'dsh-native' } } };
-  const opened = [];
-  const show = async (cloudAgent, detail = {}) => {
-    const ui = harness(cloudAgent, async () => ({ cloudAgent, cloudStatus: 'available', deployments: [], ...detail }),
-      { onOpenCloudSession: agent => opened.push(agent) });
+  const show = async (cloudAgent, detail = {}, props = {}) => {
+    const ui = harness(cloudAgent, async () => ({ cloudAgent, cloudStatus: 'available', deployments: [], ...detail }), props);
     await ui.settle();
-    return ui.button('云端会话');
+    return ui;
   };
 
-  (await show(managed)).props.onClick();
-  assert.deepEqual(opened, [{ id: targetA.cloudAgentId, name: base.metadata.name }]);
-  assert.equal(await show({ ...managed, deployment: { available: false } }), undefined);
-  assert.equal(await show({ ...managed, spec: base.spec }), undefined);
-  assert.equal(await show({ ...managed, source: 'studio-deployment' }), undefined);
-  assert.equal(await show(managed, { stale: true }), undefined);
-  assert.equal(await show(managed, { selectedDeploymentId: targetA.id,
-    deployments: [{ ...targetA, deploymentType: 'ManagedRuntime' }] }), undefined);
+  const ui = await show(managed, {}, { onDeleteManaged: async () => {} });
+  ui.changeView('cloud');
+  await ui.settle();
+  assert.ok(ui.button('对话 · 云端 Agent'));
+  assert.ok(ui.nodes().some(node => node.type === 'button' && node.children.includes('删除')), 'delete targets the cloud instance');
+  assert.equal(ui.button('云端会话'), undefined, 'the dedicated session shortcut is gone (#23859)');
+  assert.equal(ui.button('Pod 日志'), undefined, 'the header Pod log shortcut is gone (#23621/#23859)');
+  assert.equal(ui.button('编辑'), undefined);
+  assert.equal(ui.button('发布至云端'), undefined);
+  // Deletion is unavailable without a handler or in the missing-draft view.
+  assert.equal((await show(managed)).nodes().some(node => node.type === 'button' && node.children.includes('删除')), false);
+  assert.equal((await show(managed, { stale: true })).button('对话 · 云端 Agent').props.disabled, true);
 });
 
 test('the local publication tab offers a single publish action that opens draft review', async () => {
@@ -164,6 +166,47 @@ test('workbench binds publication of a restored draft to its verified remote ID 
       assert.ok(ui.text('当前无法确认原部署目标，请核对账号、区域和部署记录后再发布。'));
     }
   }
+});
+
+test('an unpublished-change hint sits under the view switch and follows the real local state (#23857)', async () => {
+  // Edited local draft beside a published target: warn hint.
+  const edited = { ...local, metadata: { ...local.metadata, revision: 4 } };
+  const changedUi = harness(edited, async () => ({ localAgent: edited, deployments: [targetB], selectedDeploymentId: targetB.id, frozenAgent: null, cloudAgent: cloud(targetB), cloudStatus: 'available', warnings: [] }));
+  await changedUi.settle();
+  assert.ok(changedUi.text('本地有未发布变更'));
+  // Once the draft is published, the hint clears.
+  const currentUi = harness(local, async () => ({ localAgent: local, deployments: [targetB], selectedDeploymentId: targetB.id, frozenAgent: null, cloudAgent: cloud(targetB), cloudStatus: 'available', warnings: [] }));
+  await currentUi.settle();
+  assert.equal(currentUi.text('本地有未发布变更'), false);
+  // Unknown cloud state never masquerades as unpublished changes.
+  const failing = { ...targetB, state: 'FAILED' };
+  const unknownUi = harness(local, async () => ({ localAgent: local, deployments: [failing], selectedDeploymentId: failing.id, frozenAgent: null, cloudAgent: null, cloudStatus: 'unknown', warnings: [] }));
+  await unknownUi.settle();
+  assert.ok(unknownUi.text('本地发布状态未知'));
+  assert.equal(unknownUi.text('本地有未发布变更'), false);
+});
+
+test('a stale READY receipt for a deleted cloud instance still opens publication review', async () => {
+  // The instance was deleted outside the deployment flow (managed-delete or
+  // console), so the receipt stays READY until the publication preview retires
+  // it. The workbench must not dead-end before that preview runs.
+  const stale = { id: 'dep_stale', agentId: localId, cloudAgentId: 'ar-cloud-gone', environment: 'online',
+    region: 'cn-beijing-6', revision: 2, buildId: 'build_previous', state: 'READY', deploymentType: 'ManagedRuntime' };
+  const ui = harness({ ...local, deployment: { id: 'dep_stale' } },
+    async () => ({ localAgent: local, deployments: [stale], selectedDeploymentId: 'dep_stale',
+      frozenAgent: null, cloudAgent: null, cloudStatus: 'unknown',
+      warnings: [{ code: 'CLOUD_AGENT_UNAVAILABLE', message: '云端 Agent 状态暂不可读取' }] }),
+    {}, { preparePublication() {}, publishAgent() {}, agentPublications: async () => ({ items: [], total: 0 }) });
+  await ui.settle();
+  assert.ok(ui.text('云端状态未知'));
+  const publish = ui.button('发布至云端');
+  assert.ok(publish);
+  assert.equal(publish.props.disabled, false);
+  publish.props.onClick();
+  await ui.settle();
+  const review = ui.nodes().find(node => node.type?.name === 'PublishConfirm');
+  assert.equal(review.props.initialTarget, 'dep_stale');
+  assert.equal(review.props.revision, local.metadata.revision);
 });
 
 test('cloud-only managed runtimes offer draft creation on the cloud detail', async () => {
@@ -242,17 +285,23 @@ test('a READY deployment watches platform updates and stops showing stale build 
   assert.equal(ui.button('部署到云端').props.disabled, false);
 });
 
-test('the detail header opens Pod logs for the same managed cloud Agent from either view', async () => {
+test('the header Pod log shortcut is gone while the cloud-run log view stays reachable (#23621/#23859)', async () => {
   const agent = { ...cloud(targetB), managedRuntime: true };
-  for (const initial of [local, agent]) {
-    const ui = harness(initial, async () => ({ localAgent: local, cloudAgent: agent, cloudStatus: 'available', deployments: [] }), {},
-      { runtimeLogs: async () => ({ agentId: agent.metadata.id, instance: '', instances: [], lines: [] }) });
-    await ui.settle();
-    ui.button('Pod 日志').props.onClick();
-    await ui.settle();
-    assert.equal(ui.find('tabs').props.value, 'cloud-run');
-    assert.equal(ui.nodes().find(node => node.type?.name === 'AgentPodLogs')?.props.agentId, agent.metadata.id);
-  }
+  const ui = harness(local, async () => ({ localAgent: local, cloudAgent: agent, cloudStatus: 'available', deployments: [] }), {},
+    { runtimeLogs: async () => ({ agentId: agent.metadata.id, instance: '', instances: [], lines: [] }) });
+  await ui.settle();
+  assert.equal(ui.button('Pod 日志'), undefined, 'no Pod log shortcut in the local view');
+  ui.changeView('cloud');
+  await ui.settle();
+  assert.equal(ui.button('Pod 日志'), undefined, 'no Pod log shortcut in the cloud view either');
+  // Other log entries remain available: the cloud-run tab still lists Pod logs.
+  ui.changeTab('cloud-run');
+  await ui.settle();
+  const runNav = ui.nodes().find(node => node.type === 'nav' && node.props.ariaLabel === '云端运行记录来源');
+  assert.ok(runNav, 'cloud run sources include the log view');
+  runNav.props.onChange('logs');
+  await ui.settle();
+  assert.equal(ui.nodes().find(node => node.type?.name === 'AgentPodLogs')?.props.agentId, agent.metadata.id);
 });
 
 test('cloud workbench reconciles a managed rollback after leaving the deployment records', async () => {
@@ -294,7 +343,7 @@ test('the workbench follows the first deployment to readiness without manually r
   assert.ok(ui.text('云端已发布'));
 });
 
-test('stock DSH keeps draft editing and direct cloud sessions without offering preset-bound conversations', async () => {
+test('stock DSH keeps draft editing and offers no preset-bound conversations', async () => {
   const host = { agentPresetsUnavailable: true };
   const draft = harness(local, async () => ({ localAgent: local, deployments: [], cloudStatus: 'not-linked' }), {}, {}, host);
   await draft.settle();
@@ -303,13 +352,12 @@ test('stock DSH keeps draft editing and direct cloud sessions without offering p
   assert.deepEqual(draft.calls.edited, [localId]);
   const managed = { ...cloud(targetA), source: 'agentengine-managed-runtime', managedRuntime: true,
     spec: { runtime: { type: 'dsh-native' } } };
-  const opened = [];
-  const remote = harness(managed, async () => ({ cloudAgent: managed, cloudStatus: 'available', deployments: [] }),
-    { onOpenCloudSession: agent => opened.push(agent.id) }, {}, host);
+  const remote = harness(managed, async () => ({ cloudAgent: managed, cloudStatus: 'available', deployments: [] }), {}, {}, host);
+  await remote.settle();
+  remote.changeView('cloud');
   await remote.settle();
   assert.equal(remote.button('对话 · 云端 Agent'), undefined);
-  remote.button('云端会话').props.onClick();
-  assert.deepEqual(opened, [targetA.cloudAgentId]);
+  assert.equal(remote.button('云端会话'), undefined, 'the dedicated session shortcut is gone (#23859)');
 });
 
 test('cloud run tabs stay above the content when switching to the session directory', async () => {
@@ -335,7 +383,8 @@ test('local workbench routes draft editing, chat, deployment and observation thr
   await ui.settle();
   assert.deepEqual(ui.find('tabs').props.items.map(item => item.label), ['定义', '发布', '本地运行']);
   assert.ok(ui.text('本地草稿文本'));
-  assert.equal(ui.nodes().some(node => node.type === 'img' && node.props.src === local.avatarUrl), false);
+  // A custom avatar outranks the default portrait in the detail header (#23854).
+  assert.ok(ui.nodes().some(node => node.type === 'img' && node.props.src === local.avatarUrl));
   ui.button('编辑').props.onClick();
   assert.deepEqual(ui.calls.edited, [localId]);
   await ui.button('对话').props.onClick();
