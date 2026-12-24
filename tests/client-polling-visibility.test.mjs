@@ -735,6 +735,59 @@ test('scoped local observations offer the actual DSH session even without a Trac
   assert.equal(runtime.tree().props.title, 'Agent 观测范围不可用');
 });
 
+test('local sessions page independently of traces and keep older sessions accessible', async () => {
+  const runtime = createHookRuntime();
+  const agentId = 'ar-local-0123456789abcdef';
+  const props = { embedded: true, focus: { section: 'observe', agentId, source: 'local' } };
+  const sessions = Array.from({ length: 23 }, (_, index) => ({
+    id: 'session-' + index, blank: false, projectionValues: { agentPreset: 'agentkit-studio-agent-' + agentId + '-r1' },
+  }));
+  const byId = Object.fromEntries(sessions.map(row => [row.id, row]));
+  let snapshot = { phase: 'ready', ids: sessions.map(row => row.id), byId };
+  let notify, opened, reads = 0;
+  const Page = createObservabilityPage({
+    ui: { React: runtime.React, OperationalTable: 'table', operationalStatus: value => value },
+    actions: {
+      sessionListSnapshot: () => snapshot, subscribeSessionList(fn) { notify = fn; return () => {}; },
+      openSession(id) { opened = id; },
+    },
+    hostRemote: {
+      tracesOverview: async () => ({}),
+      traces: async () => { reads++; return { items: sessions.map(row => ({ agentId, traceId: 'trace-' + row.id })) }; },
+    },
+    window: {}, document: {},
+  });
+  const region = () => walk(runtime.tree()).find(node => node.props['aria-label'] === '关联的本地会话');
+  const table = () => walk(region()).find(node => node.type === 'table').props;
+  const pager = () => walk(region()).find(node => node.props.label === '本地会话').props;
+  await runtime.settle(Page, props);
+  assert.deepEqual(table().rows, sessions.slice(0, 20));
+  assert.equal(pager().total, 23);
+  pager().onChange(2);
+  await runtime.settle(Page, props);
+  assert.deepEqual(table().rows, sessions.slice(20));
+  table().columns.find(column => column.id === 'open').cell(table().rows[0]).props.onClick();
+  assert.equal(opened, 'session-20');
+  assert.ok(walk(runtime.tree()).some(node => node.props['aria-label'] === 'trace-session-0'));
+  pager().onSizeChange(10);
+  await runtime.settle(Page, props);
+  assert.deepEqual(table().rows, sessions.slice(0, 10));
+  pager().onChange(3);
+  await runtime.settle(Page, props);
+  snapshot = { ...snapshot, ids: snapshot.ids.slice(0, 17) };
+  notify();
+  await runtime.settle(Page, props);
+  assert.equal(pager().page, 2);
+  assert.equal(pager().total, 17);
+  assert.deepEqual(table().rows, sessions.slice(10, 17));
+  snapshot = { ...snapshot, ids: sessions.map(row => row.id) };
+  notify();
+  await runtime.settle(Page, props);
+  assert.equal(pager().page, 2);
+  assert.deepEqual(table().rows, sessions.slice(10, 20));
+  assert.equal(reads, 1);
+});
+
 test('local status filtering follows running turns through cancellation, including an open drawer', async () => {
   const runtime = createHookRuntime();
   const agentId = 'ar-local-0123456789abcdef';

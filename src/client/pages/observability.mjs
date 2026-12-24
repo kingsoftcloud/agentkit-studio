@@ -69,6 +69,8 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
     const localRun = embedded && scope?.source === 'local';
     const [snapshot, setSnapshot] = useState(null);
     const [sessionList, setSessionList] = useState(null);
+    const [sessionPage, setSessionPage] = useState(1);
+    const [sessionPageSize, setSessionPageSize] = useState(20);
     const [error, setError] = useState('');
     const [range, setRange] = useState(cloudRun ? '7d' : '24h');
     const [query, setQuery] = useState('');
@@ -142,7 +144,7 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
     };
 
     useEffect(() => {
-      setQuery(''); setStatusFilter('all'); setPage(0); closeTrace();
+      setQuery(''); setStatusFilter('all'); setPage(0); setSessionPage(1); closeTrace();
       return () => { detailRequest.current++; };
     }, [scope]);
     const runningSessions = localRun ? runningAgentSessionIds(sessionList, scope.agentId).join('\n') : '';
@@ -161,6 +163,12 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
       update();
       return unsubscribe;
     }, [scope?.source]);
+    const nativeSessions = scope?.source === 'local' ? recentAgentSessions(sessionList, scope.agentId) : [];
+    const currentSessionPage = Math.min(sessionPage, Math.max(1, Math.ceil(nativeSessions.length / sessionPageSize)));
+    useEffect(() => {
+      // If the last page disappears, stay on the previous page when new sessions arrive.
+      if (sessionPage !== currentSessionPage) setSessionPage(currentSessionPage);
+    }, [sessionPage, currentSessionPage]);
     useEffect(() => {
       // Session start can precede the first bound model request and hence the first Trace row.
       const waiting = localRun && (runningSessions || (statusFilter === 'active' && sessionList?.phase !== 'ready'));
@@ -385,14 +393,16 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
       setAgentFilter('all');
       onClearFocus?.();
     };
-    const nativeSessions = scope?.source === 'local' ? recentAgentSessions(sessionList, scope.agentId) : [];
+    const sessionOffset = (currentSessionPage - 1) * sessionPageSize;
     const nativeEvidence = nativeSessions.length ? h('section', { className: embedded ? 'ak-observe-native' : 'studio-panel studio-panel-padded', 'aria-label': '关联的本地会话' },
       h('h3', { style: { margin: '0 0 10px', fontSize: '14px' } }, '关联的本地会话'),
-      h(OperationalTable, { rows: nativeSessions, columns: [
+      h(OperationalTable, { rows: nativeSessions.slice(sessionOffset, sessionOffset + sessionPageSize), columns: [
         { id: 'session', label: '会话', cell: row => row.displayTitle || row.id },
         { id: 'updated', label: '最近活动', cell: row => operationalDate(row.updatedAt) },
         { id: 'open', label: '操作', cell: row => Button({ variant: 'outline', size: embedded ? 'sm' : undefined, style: embedded ? undefined : buttonStyle(), onClick: () => openLocalSession(row.id) }, '打开会话') },
-      ] })) : null;
+      ] }),
+      h(Pager, { label: '本地会话', page: currentSessionPage, pageSize: sessionPageSize, total: nativeSessions.length,
+        onChange: setSessionPage, onSizeChange: size => { setSessionPageSize(size); setSessionPage(1); } })) : null;
     if (embedded && !scope) return h(EmptyState, { icon: '!', title: 'Agent 观测范围不可用' });
     if (localRun) {
       const traceLink = row => {

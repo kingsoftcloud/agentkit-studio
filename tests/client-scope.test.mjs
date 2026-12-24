@@ -35,7 +35,7 @@ test('the native Agent session catalog uses exact durable presets and excludes u
     row('frozen-harness', `5-${frozenBuild}-harness-service`), row('fifth', '7'), row('sixth', '8')];
   const retained = row('retained-only', '9');
   const snapshot = { phase: 'ready', ids: catalogued.map(item => item.id), byId: Object.fromEntries([...catalogued, retained].map(item => [item.id, item])) };
-  assert.deepEqual(recentAgentSessions(snapshot, agentId).map(item => item.id), ['draft', 'frozen', 'harness', 'frozen-harness', 'fifth']);
+  assert.deepEqual(recentAgentSessions(snapshot, agentId).map(item => item.id), ['draft', 'frozen', 'harness', 'frozen-harness', 'fifth', 'sixth']);
   assert.deepEqual(recentAgentSessions({ ...snapshot, phase: 'pending' }, agentId), []);
   assert.deepEqual(recentAgentSessions(snapshot, 'ar-cloud-0123456789abcdef'), []);
 });
