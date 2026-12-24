@@ -53,7 +53,7 @@ export function confirmAgentDeletion(actions, local, target = '') {
 export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
   const { React: { createElement: h, useEffect, useMemo, useRef, useState }, EmptyState, Pill, StudioSubnav, StudioPageTabs,
     RUNTIME_LABELS, DEPLOYMENT_LABELS, DeliveryPage, ObservabilityPage, AutomationPage, EvaluationPage, ResourceDialog } = ui;
-  const { Button, Collapsible, Note, Section, Select, Summary, Switch } = createFormKit(ui);
+  const { Button, Note, Section, Select, Summary, Switch } = createFormKit(ui);
   const AgentAvatar = createAgentAvatar(ui);
   const ExpandableText = createExpandableText(ui);
   const AgentBuildComparison = createAgentBuildComparison({ ui, hostRemote });
@@ -130,7 +130,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       ])) : null);
   }
 
-  function AgentWorkbenchPage({ initialAgent, personal, refreshKey, onBack, onEdit, onEditManaged, onDeleteLocal, onDeleteManaged, onRestored,
+  function AgentWorkbenchPage({ initialAgent, personal, refreshKey, onBack, onEdit, onDeleteLocal, onDeleteManaged, onRestored,
     deliveryAfterSave, onDeliveryAfterSaveConsumed, onPublicationStarted, publishOnOpen, onPublishOnOpenConsumed, initialTab, onOpenTrace, onOpenObservedSession, visible = true }) {
     const id = agentId(initialAgent);
     const initialCloud = !initialAgent?.metadata?.local;
