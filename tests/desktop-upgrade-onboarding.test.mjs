@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { resolveNativeBrowserExecutable } from '@kingsoftcloud/agentkit-harness-node/native/browser-availability';
-import { openOnboardingConnection, verifyDesktopGeneralSettings } from '../scripts/verify-studio-onboarding-ui.mjs';
+import { configureUpgradeOnboarding, openOnboardingConnection, verifyDesktopGeneralSettings } from '../scripts/verify-studio-onboarding-ui.mjs';
 
 const executablePath = resolveNativeBrowserExecutable();
 
@@ -97,6 +97,23 @@ test('upgrade setup waits for saved settings before choosing the provider form',
       await provider.selectOption('custom');
       assert.equal(await provider.inputValue(), 'custom');
       assert.equal(await model.getByLabel('API 地址', {exact: true}).isVisible(), true);
+      await page.reload();
+      await page.setContent('<main></main>');
+      await page.addScriptTag({ content: bundle.outputFiles[0].text });
+      await page.evaluate(preset => {
+        window.mount(preset);
+        window.finishLoading();
+      }, preset);
+      const guide = page.locator('main');
+      await model.getByRole('button', {name: '保存并继续', exact: true}).evaluate(el => {
+        el.addEventListener('click', event => {
+          event.preventDefault();
+          event.stopPropagation();
+          document.querySelector('main').hidden = true;
+        }, {capture: true});
+      });
+      assert.equal(await configureUpgradeOnboarding(guide, 'http://127.0.0.1:1234/v1'), true);
+      assert.equal(await model.getByLabel('模型名称', {exact: true}).inputValue(), 'upgrade-proof');
       await page.close();
     }
   });
