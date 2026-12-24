@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { verifyStudioNativeSidebar } from './verify-studio-native-sidebar-ui.mjs';
 import { verifyStudioAgentShortcuts, verifyStudioClientState } from './verify-studio-client-state-ui.mjs';
 import { verifyStudioClientPages } from './verify-studio-client-pages-ui.mjs';
+import { verifyStudioPluginLayout } from './verify-studio-plugin-layout.mjs';
 import { verifyStudioRouteFailures } from './verify-studio-route-failures-ui.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require(require.resolve('playwright', { paths: [dirname(require.resolve('@playwright/test/package.json'))] }));
@@ -48,9 +49,10 @@ try {
   if (process.env.STUDIO_VERIFY_SHORTCUTS === '1') {
     checks.push(...await verifyStudioAgentShortcuts(page, seed));
   }
+  const pluginLayout = process.env.STUDIO_VERIFY_CLIENT_PAGES === '1' ? await verifyStudioPluginLayout(page) : undefined;
   assert.equal(rendererErrors.length, 0, 'the real renderer must complete without uncaught errors');
   await page.screenshot({ path: output.replace(/\.json$/, '.png'), fullPage: true });
-  const report = { evidence: routeOnly ? 'real-dsh-web-installed-studio-negative-rpc' : 'real-dsh-web-installed-studio-native-sidebar', checks, rendererErrors: rendererErrors.length, ...(stateChecks ? { stateChecks } : {}), ...(pageChecks ? { pageChecks } : {}), ...(routeFailureChecks ? { routeFailureChecks } : {}), passed: true };
+  const report = { evidence: routeOnly ? 'real-dsh-web-installed-studio-negative-rpc' : 'real-dsh-web-installed-studio-native-sidebar', checks, rendererErrors: rendererErrors.length, pluginLayout, ...(stateChecks ? { stateChecks } : {}), ...(pageChecks ? { pageChecks } : {}), ...(routeFailureChecks ? { routeFailureChecks } : {}), passed: true };
   await writeFile(output, JSON.stringify(report, null, 2) + '\n'); console.log(JSON.stringify(report));
 } catch (error) {
   await page?.screenshot({ path: output.replace(/\.json$/, '-failure.png'), fullPage: true }).catch(() => {});
