@@ -9,7 +9,9 @@ import { operationalDate } from '../state/operational-data.mjs';
 const states = { success: '发布成功', rolled: '已回滚', failed: '失败', publishing: '发布中', rolling: '回滚中', pending: '等待中' };
 const statusLabels = { ...states, succeeded: '成功', running: '进行中', skipped: '已跳过', built: '已构建' };
 const instanceLabels = { running: '运行中', stopped: '已停止', failed: '失败', pending: '等待中', terminating: '停止中' };
-const sources = { studio: 'Studio', console: '控制台' };
+// #23868: the source column speaks in product terms — Studio-initiated
+// releases are 本地发布, console-initiated ones are 云端发布.
+const sources = { studio: '本地发布', console: '云端发布' };
 const kinds = { text: '文本', json: '结构化配置', value: '配置值' };
 const text = value => typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 const duration = ms => !Number.isFinite(ms) ? null : ms < 1000 ? ms + ' ms' : ms / 1000 + 's';
@@ -40,7 +42,7 @@ function displayValue(field, value, limit) {
 export function createCloudReleaseViews({ ui, hostRemote }) {
   const { React: { createElement: h, useState, useEffect }, ResourceDialog, EmptyState } = ui;
   const { Button, Note, Section, Select } = createFormKit(ui);
-  const { Pager } = createAgentTableControls(ui);
+  const { Filter, Pager, Sort } = createAgentTableControls(ui);
   function useRead(key, read, fallback, refreshKey) {
     const [result, setResult] = useState(null);
     const [attempt, setAttempt] = useState(0);
@@ -72,7 +74,7 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
   }
   const table = (label, columns, rows) => h('div', { className: 'studio-table-scroll ak-workbench-version-table ak-workbench-table-scroll' },
     h('table', { className: 'studio-tbl', 'aria-label': label }, h('thead', null, h('tr', null,
-      columns.map(col => h('th', { scope: 'col', key: col }, col)))), h('tbody', null, rows)));
+      columns.map((col, index) => h('th', { scope: 'col', key: typeof col === 'object' ? index : col }, col)))), h('tbody', null, rows)));
   const facts = (entries, className = 'ak-workbench-facts') => h('dl', { className }, entries.filter(([, v]) => v !== undefined && v !== null && v !== '')
     .map(([k, v]) => h('div', { key: k }, h('dt', null, k), h('dd', null, v))));
   function statusBadge(value, labels = statusLabels) {
@@ -145,8 +147,9 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
   }
 
   const PodLogs = createAgentPodLogs({ ui, hostRemote });
-  function Instances({ agentId, onLogs }) {
+  function Instances({ agentId }) {
     const [instance, setInstance] = useState(null);
+    const [statusFilter, setStatusFilter] = useState('all');
     const { data, message } = useRead(agentId, async signal => {
       const value = await hostRemote.runtimeInstances(agentId, signal);
       if (value?.agentId !== agentId || !Array.isArray(value.records) || !value.records.every(row => typeof row?.name === 'string' && row.name)) {
@@ -154,11 +157,21 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
       }
       return value.records;
     });
-    return Section({ title: '实例记录', className: 'ak-release-instances', meta: '仅显示当前运行环境',
-      action: Button({ size: 'sm', variant: 'outline', onClick: onLogs }, '查看日志') }, message,
-      data && (data.length ? table('实例记录', ['实例', '状态', '版本', '规格', '创建时间', '重启次数', '操作'], data.map(row =>
-        h('tr', { key: row.name }, h('td', null, row.name), h('td', null, statusBadge(row.Status, instanceLabels)), h('td', null, text(row.Version)),
-          h('td', null, text(row.Spec)), h('td', null, operationalDate(row.CreatedAt)), h('td', null, text(row.Restarts)),
+    // #23889: the instance table keeps 实例/状态/开始时间 and the inline log
+    // action; 版本、规格、重启次数 move out of the table and the header-level
+    // 「查看日志」 shortcut is removed.
+    const records = data || [];
+    const statuses = [...new Set(records.map(row => text(row.Status).toLowerCase()).filter(Boolean))];
+    const filtered = records.filter(row => statusFilter === 'all' || text(row.Status).toLowerCase() === statusFilter);
+    return Section({ title: '实例记录', className: 'ak-release-instances', meta: '仅显示当前运行环境' }, message,
+      data && (filtered.length ? table('实例记录', [
+        h('div', { className: 'ak-agent-column-heading' }, '实例'),
+        h('div', { className: 'ak-agent-column-heading' }, '状态', Filter({ label: '筛选实例状态', value: statusFilter,
+          onChange: event => setStatusFilter(event.target.value),
+          options: [['all', '全部状态'], ...statuses.map(value => [value, name(instanceLabels, value)])] })),
+        '开始时间', '操作'], filtered.map(row =>
+        h('tr', { key: row.name }, h('td', null, row.name), h('td', null, statusBadge(row.Status, instanceLabels)),
+          h('td', null, operationalDate(row.CreatedAt)),
           h('td', null, Button({ className: 'ak-agent-text-action', size: 'sm', variant: 'ghost', onClick: () => setInstance(row.name) }, '日志')))))
         : Note(null, '暂无实例记录')),
       instance && h(ResourceDialog, { title: '实例日志', manageFocus: true, wide: true, onClose: () => setInstance(null) },
@@ -331,7 +344,7 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
           onClick: () => setDetailTab('instances') }, '实例记录'),
         h('button', { type: 'button', role: 'tab', 'aria-selected': detailTab === 'diff',
           disabled: !distinct, onClick: () => { setDetailTab('diff'); if (distinct) setDiff(true); } }, '变更对比')),
-      detailTab === 'instances' && onLogs && (data && hostRemote.runtimeInstances ? h(Instances, { agentId, onLogs })
+      detailTab === 'instances' && onLogs && (data && hostRemote.runtimeInstances ? h(Instances, { agentId })
         : Button({ variant: 'ghost', onClick: onLogs }, '查看当前 Pod 日志')),
       detailTab === 'diff' && !distinct && Note({ role: 'status' }, '当前版本没有可用的变更对比。'),
       diff && distinct && h(VersionDiff, { key: JSON.stringify([agentId, from, to]), agentId, from, to,
@@ -378,13 +391,16 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
             value: query, onChange: e => setQuery(e.target.value) }),
           agentIcon(h, 'search')),
         filter('本页发布状态', '全部状态', states, state, setState), filter('本页发布来源', '全部来源', sources, source, setSource)) }, message,
-      data && (rows.length ? table('云端发布记录', ['发布 ID / 版本', '发布状态', '来源', '发布人', '开始 / 结束时间', '操作'], rows.map((row, i) =>
+      // #23868: the record ID itself opens the detail; the trailing action
+      // column is gone and the target version gets its own column.
+      data && (rows.length ? table('云端发布记录', ['发布 ID', '目标版本', '发布状态', '来源', '发布人', '开始 / 结束时间'], rows.map((row, i) =>
         h('tr', { key: row.ReleaseId || i },
-          h('td', null, text(row.ReleaseId) || '— —', h('small', null, text(row.VersionName || row.VersionId) || '— —')),
+          h('td', null, row.ReleaseId ? Button({ className: 'ak-agent-text-action', size: 'sm', variant: 'ghost', onClick: () => onSelect(row) }, text(row.ReleaseId))
+            : '— —'),
+          h('td', null, text(row.VersionName || row.VersionId) || '— —'),
           h('td', null, statusBadge(row.ReleaseState)),
           h('td', null, name(sources, row.ReleaseSource)), h('td', null, text(row.Publisher) || '— —'),
-          h('td', null, operationalDate(row.StartAt), h('small', null, operationalDate(row.EndAt))),
-          h('td', null, row.ReleaseId ? Button({ className: 'ak-agent-text-action', size: 'sm', variant: 'ghost', onClick: () => onSelect(row) }, '查看发布详情') : '暂无发布详情'))))
+          h('td', null, operationalDate(row.StartAt), h('small', null, operationalDate(row.EndAt))))))
         : h(EmptyState, { title: data.Items.length ? '本页没有匹配的发布记录' : data.Total ? '此页暂无发布记录' : '暂无云端发布记录' })),
       data && pager(data.Total, '发布记录'));
   }

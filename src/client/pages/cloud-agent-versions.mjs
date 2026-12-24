@@ -1,6 +1,7 @@
 import { redactDiagnosticText } from '../../diagnostic-text.mjs';
 import { createCloudRollbackDialog } from './cloud-version-rollback.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
+import { createAgentTableControls } from '../components/agent-table.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
 
 export function cloudRollbackAvailability(version, { agentId, deployment, observedVersionId, onRollback, onCloudRollback, rollbackPending }) {
@@ -16,6 +17,7 @@ export function cloudRollbackAvailability(version, { agentId, deployment, observ
 export function createCloudAgentVersions({ ui, hostRemote, VersionDiff }) {
   const { React: { createElement: h, useEffect, useState }, EmptyState, ResourceDialog } = ui;
   const { Button, Note, Section } = createFormKit(ui);
+  const { Sort } = createAgentTableControls(ui);
 
   const CloudRollbackDialog = createCloudRollbackDialog({ ui, hostRemote });
 
@@ -27,6 +29,9 @@ export function createCloudAgentVersions({ ui, hostRemote, VersionDiff }) {
     const [comparison, setComparison] = useState(null);
     const [inspectedId, setInspectedId] = useState(null);
     const [result, setResult] = useState(null);
+    // #23868: current-page sorting for 规格 and 时间.
+    const [sort, setSort] = useState(null);
+    const toggleSort = key => setSort(current => current?.key === key ? (current.ascending ? { key, ascending: false } : null) : { key, ascending: true });
     const current = result?.agentId === agentId && result.page === page && result.attempt === attempt && result.refreshKey === refreshKey
       && result.refreshAttempt === refreshAttempt ? result : null;
     useEffect(() => {
@@ -50,7 +55,21 @@ export function createCloudAgentVersions({ ui, hostRemote, VersionDiff }) {
     }, [agentId, page, attempt, refreshKey, refreshAttempt, observedVersionId]);
 
     const { data, error } = current || {};
-    const versions = data?.Versions || [];
+    const specRank = value => (String(value || '').match(/\d+/g) || []).map(Number);
+    const compareRanks = (left, right) => {
+      const length = Math.max(left.length, right.length);
+      for (let index = 0; index < length; index++) {
+        const delta = (left[index] || 0) - (right[index] || 0);
+        if (delta) return delta;
+      }
+      return 0;
+    };
+    const versions = data?.Versions ? [...data.Versions].sort((left, right) => {
+      if (!sort) return 0;
+      const delta = sort.key === 'spec' ? compareRanks(specRank(left.Spec), specRank(right.Spec))
+        : (Date.parse(left.CreatedAt) || 0) - (Date.parse(right.CreatedAt) || 0);
+      return (delta || String(left.VersionId).localeCompare(String(right.VersionId))) * (sort.ascending ? 1 : -1);
+    }) : [];
     const pages = data ? Math.max(1, Math.ceil(data.TotalCount / data.PageSize)) : 1;
     const status = version => version.VersionId === observedVersionId ? '当前运行'
       : version.Status === 'current' ? '平台当前版本' : version.Status === 'historical' ? '历史版本' : '— —';
@@ -77,16 +96,25 @@ export function createCloudAgentVersions({ ui, hostRemote, VersionDiff }) {
     const rows = versions.map(version => {
       const label = version.VersionName || version.VersionId;
       return h('tr', { key: version.VersionId },
-        h('td', null, h('strong', null, label),
-          label !== version.VersionId ? h('small', null, version.VersionId) : null),
-        h('td', null, version.Location || '— —'), h('td', null, version.Spec || '— —'), h('td', null, status(version)), h('td', null, operationalDate(version.CreatedAt)),
-        h('td', null, Button({ size: 'sm', variant: 'ghost', onClick: () => setInspectedId(version.VersionId) }, '版本详情'),
-          baseline && baseline.VersionId !== version.VersionId ? Button({ size: 'sm', variant: 'ghost', onClick: () => setComparison(version) }, '与基准对比') : null,
-          rollbackAction(version)));
+        // #23868: the version identity itself opens the details; the trailing
+        // action column is gone and its actions live in the details dialog.
+        h('td', null, Button({ className: 'ak-agent-text-action ak-release-version-id', size: 'sm', variant: 'ghost', onClick: () => setInspectedId(version.VersionId) },
+          h('strong', null, label), label !== version.VersionId ? h('small', null, version.VersionId) : null)),
+        h('td', null, version.Location || '— —'), h('td', null, version.Spec || '— —'), h('td', null, status(version)), h('td', null, operationalDate(version.CreatedAt)));
     });
     const table = h('div', { className: 'studio-table-scroll ak-workbench-version-table' },
       h('table', { className: 'studio-tbl', 'aria-label': '云端版本列表' },
-        h('thead', null, h('tr', null, ['版本', '部署位置', '规格', '状态', '时间', '操作'].map(label => h('th', { scope: 'col', key: label }, label)))),
+        h('thead', null, h('tr', null, [
+          h('div', { key: 'version', className: 'ak-agent-column-heading' }, '版本'),
+          h('div', { key: 'location', className: 'ak-agent-column-heading' }, '部署位置'),
+          h('div', { key: 'spec', className: 'ak-agent-column-heading' }, '规格',
+            Sort({ label: '按规格排序', ascending: sort?.key === 'spec' ? sort.ascending : undefined,
+              onClick: () => toggleSort('spec') })),
+          h('div', { key: 'status', className: 'ak-agent-column-heading' }, '状态'),
+          h('div', { key: 'time', className: 'ak-agent-column-heading' }, '时间',
+            Sort({ label: '按创建时间排序', ascending: sort?.key === 'time' ? sort.ascending : undefined,
+              onClick: () => toggleSort('time') })),
+        ].map((label, index) => h('th', { scope: 'col', key: index }, label)))),
         h('tbody', null, rows)));
     return Section({ title: '云端版本', className: 'ak-workbench-card ak-workbench-version-card',
       meta: data ? `${data.TotalCount} 个版本` : null,

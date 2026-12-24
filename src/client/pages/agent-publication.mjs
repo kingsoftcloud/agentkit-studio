@@ -220,8 +220,13 @@ export function createAgentPublication({ ui, hostRemote }) {
     const cursor = Math.max(0, stages.findIndex(([id]) => id === latest?.stage));
     const successful = latest?.state === 'succeeded';
     const versions = [...new Set(rows.map(versionLabel))];
+    // #23858: "待核对云端结果" is surfaced inside "发布中" so stock records in
+    // the internal unknown state stay findable; the state itself and the
+    // 核对部署结果 action are untouched.
+    const statusMatches = (item, filter) => filter === 'all'
+      || (filter === 'running' ? item.state === 'running' || item.state === 'unknown' : item.state === filter);
     const filtered = rows.filter(item => item.id.toLowerCase().includes(query.trim().toLowerCase())
-      && (statusFilter === 'all' || item.state === statusFilter)
+      && statusMatches(item, statusFilter)
       && (versionFilter === 'all' || versionLabel(item) === versionFilter));
     const dateFor = item => sort.key === 'ended' ? completedAt(item) : item.createdAt;
     const sorted = filtered.sort((a, b) => {
@@ -236,7 +241,8 @@ export function createAgentPublication({ ui, hostRemote }) {
     const cloudRecords = onViewCloud ? Button({ variant: 'outline', size: 'sm', onClick: () => onViewCloud(latest) }, '查看云端发布记录') : null;
     const recordColumns = [
       ['发布 ID'], ['状态', Filter({ label: '筛选发布状态', value: statusFilter,
-        onChange: event => { setStatusFilter(event.target.value); setPage(1); }, options: [['all', '全部状态'], ...Object.entries(statusLabels)] })],
+        onChange: event => { setStatusFilter(event.target.value); setPage(1); },
+        options: [['all', '全部状态'], ...Object.entries(statusLabels).filter(([id]) => id !== 'unknown')] })],
       ['发布来源'], ['目标版本', Filter({ label: '筛选目标版本', value: versionFilter,
         onChange: event => { setVersionFilter(event.target.value); setPage(1); }, options: [['all', '全部版本'], ...versions.map(version => [version, version])] })],
       ['历史版本'], ['开始时间', timelineSort('started', '按发布时间排序'), 'started'], ['结束时间', timelineSort('ended', '按结束时间排序'), 'ended'], ['发布人'],
