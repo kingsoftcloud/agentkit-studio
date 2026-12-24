@@ -67,6 +67,7 @@ body[data-ds-dark-theme] .ak-empty-illustration { background-image: url('/agentk
 .ak-workbench-id .af-btn { height: 22px; padding-inline: 4px; }
 .ak-workbench-actions { flex-wrap: wrap; margin-inline-start: auto; }
 .ak-workbench-viewline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.ak-workbench-draft-hint { flex-basis: 100%; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .ak-workbench-viewline .studio-tabs, .ak-workbench-subview .studio-tabs { margin-bottom: 0; }
 .ak-workbench-subview > .studio-tabs { margin-bottom: 14px; }
 .ak-workbench-target { width: auto; max-width: min(100%, 320px); min-width: 0; text-overflow: ellipsis; }

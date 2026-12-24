@@ -37,9 +37,13 @@ export async function prepareAgentAvatar(file, document) {
   }
 }
 
+// #23854: the default avatar is one product-designated portrait (sprite cell
+// 0), identical for every Agent. Custom uploads (avatarUrl) keep priority.
+const DEFAULT_AVATAR_CELL = 0;
+
 export function createAgentAvatar({ React: { createElement: h } }) {
   return function AgentAvatar({ agent, avatarId, size = 40, onClick, label = '更换 Agent 头像', buttonRef }) {
-    const cell = agentAvatarCell(avatarId || agent?.deployment?.agentId || agentIdOf(agent));
+    const cell = DEFAULT_AVATAR_CELL;
     const url = avatarUrlOf(agent);
     const position = `${(cell % 4) * 100 / 3}% ${Math.floor(cell / 4) * 100 / 3}%`;
     return h(onClick ? 'button' : 'span', {

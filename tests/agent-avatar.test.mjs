@@ -30,6 +30,10 @@ test('default agent avatars are stable across a local row and its linked deploym
   const linked = Avatar({ agent: { metadata: { id: 'ar-cloud-id' }, deployment: { agentId: id } } });
   assert.deepEqual(local.props.style, linked.props.style);
   assert.match(local.props.style.backgroundPosition, /^\d+(?:\.\d+)?% \d+(?:\.\d+)?%$/);
+  // #23854: every default avatar is the same product-designated portrait.
+  assert.equal(local.props.style.backgroundPosition, '0% 0%');
+  const other = Avatar({ agent: { metadata: { id: 'ar-totally-different' } } });
+  assert.equal(other.props.style.backgroundPosition, local.props.style.backgroundPosition);
   assert.deepEqual(local.children, []);
   assert.equal(local.props['aria-hidden'], 'true');
   const sample = Array.from({ length: 64 }, (_, index) => agentAvatarCell(`agent-${index}`));
