@@ -109,7 +109,7 @@ export async function verifyStudioOnboarding(page, screenshotPath) {
     await expect(ksyunKey).toBeVisible();
     await expect(ksyunKey).toHaveAttribute('type','password');
     const keyLink=card.getByRole('link',{name:'新建 API-Key',exact:true});
-    await expect(keyLink).toHaveAttribute('href','https://starflow.console.ksyun.com/#apiKey');
+    await expect(keyLink).toHaveAttribute('href','https://starflow.console.ksyun.com/#/apiKey');
     await expect(keyLink).toHaveAttribute('target','_blank');
     await expect(card.getByRole('button',{name:'获取可用模型',exact:true})).toBeEnabled();
     await expect(card.getByRole('combobox',{name:'选择模型',exact:true})).toBeVisible();

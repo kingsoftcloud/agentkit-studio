@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createModelSettingsSection } from '../src/client/pages/model-settings.mjs';
+import { KSYUN_API_KEY_URL } from '../src/client/components/external-link.mjs';
 import { createStudioPrimitives } from '../src/client/components/primitives.mjs';
 
 const settings = await readFile(new URL('../src/client/pages/model-settings.mjs', import.meta.url), 'utf8');
@@ -113,6 +114,8 @@ test('the acceptance script drives the shipped Figma onboarding card and asserts
   assert.match(verification, /const customTab = model\.getByRole\('tab'/, 'the new guide opens through its custom tab');
   assert.match(verification, /const ready = model\.getByRole\('button'/, 'the helper keeps its legacy upgrade-form fallback');
   assert.match(verification, /请填写星流 API-Key/, 'empty-key validation is asserted');
+  assert.ok(verification.includes("toHaveAttribute('href','" + KSYUN_API_KEY_URL + "')"),
+    'the installed app check must use the same StarFlow API key route as the onboarding form');
   assert.match(verification, /aria-selected/, 'tab selection is asserted');
   assert.match(verification, /data-error-key/, 'per-field error placement is asserted');
   assert.match(verification, /toBeFocused\(\)/, 'focusing the first invalid field is asserted');
