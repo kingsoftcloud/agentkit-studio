@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { _electron as electron } from '@playwright/test';
+
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const root=await mkdtemp(join(tmpdir(),'studio-qa-'));
@@ -32,27 +32,51 @@ const fixture=createServer(async(req,res)=>{
 });
 await new Promise(done=>fixture.listen(0,'127.0.0.1',done));
 let app;
+const diagnostics=async(_app,{root,baseUrl,model,marker,mode})=>{
+    const path=process.getBuiltinModule('node:path');
+    const fs=process.getBuiltinModule('node:fs');
+    const {spawn}=process.getBuiltinModule('node:child_process');
+    const req=process.getBuiltinModule('node:module').createRequire(path.join(process.resourcesPath||process.cwd(),'app.asar','dsh','package.json'));
+    const plugin=mode==='installed'?path.join(process.resourcesPath,'app.asar','dsh','node_modules','@kingsoftcloud','agentkit-studio'):process.cwd();
+    const {resolveCodexCommand}=req(path.join(plugin,'src','providers','codex-command.mjs'));
+    const cmd=resolveCodexCommand();
+    const native=cmd.executable.toLowerCase().endsWith('codex.exe') && !cmd.executable.includes('app.asar\\') && fs.existsSync(cmd.executable);
+    if(!native)throw Error('Installed Codex binary is not executable outside the ASAR');
+    const {createCodexRuntime}=req(path.join(plugin,'src','providers','codex-runtime.mjs'));
+    const logs=[];
+    const spawnImpl=(exe,args,opts)=>{
+      const child=spawn(exe,args,opts);
+      child.stderr.on('data',x=>logs.push(String(x).slice(0,650)));
+      child.on('exit',(code,signal)=>logs.push('exit '+code+' '+signal));
+      return child;
+    };
+    const runtime=createCodexRuntime({spawnImpl,cwd:root,env:{CODEX_HOME:path.join(root,'codex')},sandbox:'read-only',timeoutMs:90000,startupTimeoutMs:35000});
+    let text='';
+    try{
+      for await (const event of runtime.stream({model,input:'Reply with the verification marker.',systemPrompt:'Respond with one sentence.',modelProvider:{api:'responses',baseUrl,apiKey:'isolated-fixture-key'}}))if(event.type==='text')text+=event.text;
+    }catch(error){
+      await new Promise(resolve=>setTimeout(resolve,200));
+      return {error:error.code,logs:logs.join('').slice(-1300).replaceAll(/(api_key|token|secret|authorization|password)[^,\r\n]*/ig,'[redacted]')};
+    }
+    return {native,reply:text.includes(marker)};
+};
 try{
+  const mode=process.env.STUDIO_INSTALLED_APP?'installed':'quick';
+  if(mode==='installed'){
+  const { _electron:electron }=await import('@playwright/test');
   app=await electron.launch({executablePath:process.env.STUDIO_INSTALLED_APP,args:['--user-data-dir='+join(root,'electron')],env:{...process.env,DSH_HOME:join(root,'dsh'),AGENTKIT_HOME:join(root,'agentkit'),DSH_TELEMETRY_DISABLED:'1',AGENTKIT_TELEMETRY_DISABLED:'1'},timeout:120000});
   const page=await app.firstWindow({timeout:120000});
   await page.getByText('AgentKit Studio',{exact:false}).first().waitFor({timeout:90000});
   console.log('installed Electron started');
-  const result=await app.evaluate(async({app},{root,baseUrl,model,marker})=>{
-    const path=process.getBuiltinModule('node:path');
-    const fs=process.getBuiltinModule('node:fs');
-    const req=process.getBuiltinModule('node:module').createRequire(path.join(process.resourcesPath,'app.asar','dsh','package.json'));
-    const plugin=path.join(process.resourcesPath,'app.asar','dsh','node_modules','@kingsoftcloud','agentkit-studio');
-    const {resolveCodexCommand}=req(path.join(plugin,'src','providers','codex-command.mjs'));
-    const cmd=resolveCodexCommand();
-    console.log('checked installed resolver',path.basename(cmd.executable),cmd.prefixArgs.length);
-    const native=cmd.executable.toLowerCase().endsWith('codex.exe') && !cmd.executable.includes('app.asar\\') && fs.existsSync(cmd.executable);
-    if(!native)throw Error('Installed Codex binary is not executable outside the ASAR');
-    const {createCodexRuntime}=req(path.join(plugin,'src','providers','codex-runtime.mjs'));
-    const runtime=createCodexRuntime({cwd:root,env:{CODEX_HOME:path.join(root,'codex')},sandbox:'read-only',timeoutMs:90000,startupTimeoutMs:35000});
-    let text='';
-    for await (const event of runtime.stream({model,input:'Reply with the verification marker.',systemPrompt:'Respond with one sentence.',modelProvider:{api:'responses',baseUrl,apiKey:'isolated-fixture-key'}}))if(event.type==='text')text+=event.text;
-    return {native,reply:text.includes(marker),version:app.getVersion()};
-  },{root,marker,model,baseUrl:'http://127.0.0.1:'+fixture.address().port+'/v1'});
+  }
+  const params={root,marker,model,mode,baseUrl:'http://127.0.0.1:'+fixture.address().port+'/v1'};
+  let result=app?await app.evaluate(diagnostics,params):await diagnostics(null,params);
+  console.log('Test result',result,requests);
+  if(result.error){
+    await mkdir(join(root,'codex'),{recursive:true});
+    result=app?await app.evaluate(diagnostics,params):await diagnostics(null,params);
+    console.log('With initialized profile',result,requests);
+  }
   assert.ok(result.native&&result.reply&&requests>0);
-  console.log(JSON.stringify({installedWindows:true,actualCodex:true,loopbackModel:true,requests,...result}));
+  console.log(JSON.stringify({installedWindows:mode==='installed',actualCodex:true,loopbackModel:true,requests,...result}));
 }finally{await app?.close();fixture.closeAllConnections();fixture.close()}
