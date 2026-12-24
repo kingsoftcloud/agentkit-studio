@@ -61,7 +61,8 @@ const diagnostics=async(_app,{root,baseUrl,model,marker,mode})=>{
     return {native,reply:text.includes(marker)};
 };
 try{
-  const mode=process.env.STUDIO_INSTALLED_APP?'installed':'quick';
+  const mode='installed';
+  assert.ok(process.env.STUDIO_INSTALLED_APP);
   if(mode==='installed'){
   const { _electron:electron }=await import('@playwright/test');
   app=await electron.launch({executablePath:process.env.STUDIO_INSTALLED_APP,args:['--user-data-dir='+join(root,'electron')],env:{...process.env,DSH_HOME:join(root,'dsh'),AGENTKIT_HOME:join(root,'agentkit'),DSH_TELEMETRY_DISABLED:'1',AGENTKIT_TELEMETRY_DISABLED:'1'},timeout:120000});
@@ -69,14 +70,10 @@ try{
   await page.getByText('AgentKit Studio',{exact:false}).first().waitFor({timeout:90000});
   console.log('installed Electron started');
   }
+  await mkdir(join(root,'codex'),{recursive:true});
   const params={root,marker,model,mode,baseUrl:'http://127.0.0.1:'+fixture.address().port+'/v1'};
-  let result=app?await app.evaluate(diagnostics,params):await diagnostics(null,params);
+  const result=app?await app.evaluate(diagnostics,params):await diagnostics(null,params);
   console.log('Test result',result,requests);
-  if(result.error){
-    await mkdir(join(root,'codex'),{recursive:true});
-    result=app?await app.evaluate(diagnostics,params):await diagnostics(null,params);
-    console.log('With initialized profile',result,requests);
-  }
   assert.ok(result.native&&result.reply&&requests>0);
   console.log(JSON.stringify({installedWindows:mode==='installed',actualCodex:true,loopbackModel:true,requests,...result}));
 }finally{await app?.close();fixture.closeAllConnections();fixture.close()}
