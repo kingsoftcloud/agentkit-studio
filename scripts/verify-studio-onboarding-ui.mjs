@@ -28,6 +28,33 @@ export function desktopModelsButton(page) {
   return page.getByRole('dialog').getByRole('navigation').getByRole('button', { name: /^(模型|Models)$/ });
 }
 
+// The installed baseline can predate the new onboarding card. Configure the
+// first model in one transaction on either form before starting the upgrade.
+export async function configureUpgradeOnboarding(guide, baseUrl) {
+  const card = guide.locator('.agentkit-onboarding-card');
+  const legacy = guide.locator('[data-onboarding-mode="model"]');
+  const fallback = guide.getByRole('button', { name: /^(打开完整设置|前往完整设置|开始设置|去配置模型凭证)$/ });
+  await expect(card.or(legacy).or(fallback).first()).toBeVisible({ timeout: 90000 });
+  const modern = await card.isVisible();
+  if (!modern && !(await legacy.isVisible())) return false;
+  const model = modern ? card : legacy;
+  await openOnboardingConnection(model);
+  if (modern) {
+    await model.getByLabel('供应商名称', { exact: true }).fill('Windows Update Qualification');
+    await model.getByLabel('API 协议', { exact: true }).selectOption('openai-chat');
+  } else {
+    await model.getByRole('combobox', { name: '提供商', exact: true }).selectOption('custom');
+  }
+  await model.getByLabel('API 地址', { exact: true }).fill(baseUrl);
+  await model.getByLabel('API Key', { exact: true }).fill('qualification-local-only');
+  await model.getByLabel(modern ? '模型 ID' : '模型名称', { exact: true }).fill('upgrade-proof');
+  const save = model.getByRole('button', { name: modern ? '保存并检查' : '保存并继续', exact: true });
+  await expect(save).toBeEnabled({ timeout: 90000 });
+  await save.click();
+  await expect(guide).toBeHidden({ timeout: 90000 });
+  return true;
+}
+
 export async function verifyDesktopGeneralSettings(page, version) {
   const dialog = page.getByRole('dialog', { name: /^(设置|Settings)$/ });
   await desktopModelsButton(page).click();

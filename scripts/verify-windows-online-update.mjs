@@ -9,7 +9,7 @@ import { parseArgs, promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import asar from '@electron/asar';
 import { selectQualificationChannel } from './installed-update-successor.mjs';
-import { openOnboardingConnection } from './verify-studio-onboarding-ui.mjs';
+import { configureUpgradeOnboarding } from './verify-studio-onboarding-ui.mjs';
 import { DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
 import { feedObjectKey, verifyMirroredFeed } from '../src/desktop-release-feed.mjs';
 import { nativeDownloadEvidence } from '../src/desktop-update-evidence.mjs';
@@ -92,22 +92,7 @@ try {
  await expect(guide).toBeVisible({timeout:120000});
  await expect(page.locator('[data-desktop-onboarding]')).toHaveCount(0);
  const baseUrl=`http://127.0.0.1:${server.address().port}/v1`;
- const quickstart=guide.locator('.agentkit-onboarding-card');
- if (await quickstart.isVisible()) {
-  // The Figma onboarding card can register a custom provider and save its first
-  // model in one transaction. The custom tab now exposes API 地址 and API Key as
-  // separate fields, plus the supplier name and API protocol.
-  await openOnboardingConnection(quickstart);
-  await quickstart.getByLabel('供应商名称',{exact:true}).fill('Windows Update Qualification');
-  await quickstart.getByLabel('API 协议',{exact:true}).selectOption('openai-chat');
-  await quickstart.getByLabel('API 地址',{exact:true}).fill(baseUrl);
-  await quickstart.getByLabel('API Key',{exact:true}).fill('qualification-local-only');
-  await quickstart.getByLabel('模型 ID',{exact:true}).fill('upgrade-proof');
-  const save=quickstart.getByRole('button',{name:'保存并检查',exact:true});
-  await expect(save).toBeEnabled({timeout:90000});
-  await save.click();
-  await expect(guide).toBeHidden({timeout:90000});
- } else {
+ if (!(await configureUpgradeOnboarding(guide, baseUrl))) {
   // Older baselines use full model settings to register the native DSH provider.
   await guide.getByRole('button',{name:/^(打开完整设置|前往完整设置|开始设置|去配置模型凭证)$/}).click();
   await expect(guide).toBeHidden({timeout:30000});
