@@ -218,7 +218,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const missingDraft = view === 'local' && verified && !local && Boolean(cloud);
     const draftHint = localState === 'changed' ? ['本地有未发布变更', 'warn']
       : localState === 'pending' ? ['正在发布，待核对结果', 'loading']
-      : localState === 'unknown' ? ['本地发布状态未知', 'neutral'] : null;    const publishing = ['publishing', 'deleting'].includes(cloudState);
+      : localState === 'unknown' ? ['本地发布状态未知', 'neutral'] : null;
+    const publishing = ['publishing', 'deleting'].includes(cloudState);
     const publishDisabled = !verified || deleting || localState === 'pending'
       || (targets.length <= 1 && (publishing || (targets.length === 1 && localState === 'current')));
     const cloudStatus = pending ? '正在核对' : cloud && !local ? '云端存在' : agentCloudLabel(error ? 'unknown' : detail?.cloudStatus);
