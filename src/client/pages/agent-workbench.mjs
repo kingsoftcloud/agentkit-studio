@@ -44,16 +44,16 @@ const targetLabel = target => [deploymentLocationLabel(target), target.cloudAgen
 const bindingLabel = item => typeof item === 'string' ? item : item?.name || item?.resourceId || item?.id;
 const bindingSummary = items => (Array.isArray(items) ? items : []).map(bindingLabel).filter(Boolean).join('、');
 
-export function confirmAgentDeletion(actions, local) {
+export function confirmAgentDeletion(actions, local, target = '') {
   return actions.confirm({ title: '确定要删除该智能体吗？', detail: local
     ? '将删除此 Agent 的本地草稿，已有关联的云端实例会保留。'
-    : '将删除当前云端托管实例。实例和访问凭据都会失效。', confirmLabel: '删除', danger: true });
+    : `将删除当前云端托管实例${target ? `（${target}）` : ''}。实例和访问凭据都会失效。`, confirmLabel: '删除', danger: true });
 }
 
 export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
   const { React: { createElement: h, useEffect, useMemo, useRef, useState }, EmptyState, Pill, StudioSubnav, StudioPageTabs,
-    RUNTIME_LABELS, DEPLOYMENT_LABELS, Menu, MenuItemButton, DeliveryPage, ObservabilityPage, AutomationPage, EvaluationPage, ResourceDialog } = ui;
-  const { Button, Collapsible, Note, Section, Select, Summary, Switch } = createFormKit(ui);
+    RUNTIME_LABELS, DEPLOYMENT_LABELS, DeliveryPage, ObservabilityPage, AutomationPage, EvaluationPage, ResourceDialog } = ui;
+  const { Button, Note, Section, Select, Summary, Switch } = createFormKit(ui);
   const AgentAvatar = createAgentAvatar(ui);
   const ExpandableText = createExpandableText(ui);
   const AgentBuildComparison = createAgentBuildComparison({ ui, hostRemote });
@@ -130,7 +130,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       ])) : null);
   }
 
-  function AgentWorkbenchPage({ initialAgent, personal, refreshKey, onBack, onEdit, onEditManaged, onDeleteLocal, onDeleteManaged, onRestored, onOpenCloudSession,
+  function AgentWorkbenchPage({ initialAgent, personal, refreshKey, onBack, onEdit, onDeleteLocal, onDeleteManaged, onRestored,
     deliveryAfterSave, onDeliveryAfterSaveConsumed, onPublicationStarted, publishOnOpen, onPublishOnOpenConsumed, initialTab, onOpenTrace, onOpenObservedSession, visible = true }) {
     const id = agentId(initialAgent);
     const initialCloud = !initialAgent?.metadata?.local;
@@ -148,7 +148,6 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const [backgroundRead, setBackgroundRead] = useState(0);
     const readingDetail = useRef(false);
     const opening = useRef({ selection, refreshKey, preferCached: !publishOnOpen && !deliveryAfterSave });
-    const [menuOpen, setMenuOpen] = useState(false);
     const [deliveryIntent, setDeliveryIntent] = useState(deliveryIntents.get(initialCloud ? initialAgent?.deployment?.agentId : id) || null);
     const [deliveryReview, setDeliveryReview] = useState(null);
     const [publicationId, setPublicationId] = useState('');
@@ -217,6 +216,9 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const cloudState = agentPublicationStatus({ cloudAgent: displayCloud, deployments: displayedDeployments, cloudStatus: displayedCloudStatus });
     const localState = localPublicationStatus(displayLocal, displayedDeployments, displayedCloudStatus, displayCloud);
     const missingDraft = view === 'local' && verified && !local && Boolean(cloud);
+    const draftHint = localState === 'changed' ? ['本地有未发布变更', 'warn']
+      : localState === 'pending' ? ['正在发布，待核对结果', 'loading']
+      : localState === 'unknown' ? ['本地发布状态未知', 'neutral'] : null;
     const publishing = ['publishing', 'deleting'].includes(cloudState);
     const publishDisabled = !verified || deleting || localState === 'pending'
       || (targets.length <= 1 && (publishing || (targets.length === 1 && localState === 'current')));
@@ -260,7 +262,6 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
 
     const pickView = next => {
       if (next === view) return;
-      setMenuOpen(false);
       setView(next);
       setTab(next === 'local' ? 'define' : 'overview');
       setVersionTab('history');
@@ -414,10 +415,12 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const deleteAgent = async (kind, remove, removeId) => {
       if (deletion.current) return;
       deletion.current = true;
-      setMenuOpen(false);
       setActionError('');
       try {
-        if (!await confirmAgentDeletion(actions, kind === 'local')) return;
+        // #23859: the cloud confirm names the exact instance being removed.
+        const targetRecord = kind === 'cloud' ? targets.find(item => item.cloudAgentId === removeId) : null;
+        const targetText = targetRecord ? [deploymentLocationLabel(targetRecord), removeId].filter(Boolean).join(' · ') : removeId;
+        if (!await confirmAgentDeletion(actions, kind === 'local', kind === 'cloud' ? targetText : '')) return;
         setDeleting(true);
         if ((await remove(removeId)) !== false) onBack();
       } catch (reason) {
@@ -443,11 +446,12 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
         setActionError(reason?.message || '重新生成草稿失败，请重试。');
       }
     };
-    const options = missingDraft ? [] : [
-      verified && view === 'cloud' && localId && onDeleteLocal ? h(MenuItemButton, { key: 'local-delete', onSelect: () => deleteAgent('local', onDeleteLocal, localId) }, '删除本地草稿') : null,
-      cloud?.managedRuntime && !target && onEditManaged ? h(MenuItemButton, { key: 'cloud-config', onSelect: () => { setMenuOpen(false); onEditManaged(cloudId); } }, '管理托管配置') : null,
-      cloud?.managedRuntime && !target && onDeleteManaged ? h(MenuItemButton, { key: 'cloud-delete', onSelect: () => deleteAgent('cloud', onDeleteManaged, cloudId) }, '删除云端 Agent') : null,
-    ].filter(Boolean);
+    // #23859/#23623: the cloud detail keeps only conversation and deletion —
+    // the delete targets the currently selected cloud instance and names it in
+    // its confirm dialog. Draft editing/publication stay on the local view.
+    const cloudDelete = view === 'cloud' && !missingDraft && verified && cloudId && onDeleteManaged
+      ? Button({ size: 'sm', variant: 'outline', disabled: deleting, onClick: () => deleteAgent('cloud', onDeleteManaged, cloudId) },
+        deleting ? '删除中…' : '删除') : null;
 
     const cloudTarget = targets.length > 1 ? Select({
       'aria-label': '选择云端部署目标', className: 'ak-workbench-target', value: selectedId, onChange: chooseTarget,
@@ -511,9 +515,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
               refreshedPublication.current = id;
               setBackgroundRead(value => value + 1);
             }, onView: onViewDeployment, onViewCloud: onViewCloudPublications,
-            runningVersion: cloudId ? { cloudAgentId: cloudId, versionId: cloud.deployment?.observedVersionId } : null }),
-          Collapsible({ summary: '高级构建与部署', open: advancedDelivery, onToggle: event => setAdvancedDelivery(event.currentTarget.open) },
-            advancedDelivery ? tools : null)) : tools;
+            runningVersion: cloudId ? { cloudAgentId: cloudId, versionId: cloud.deployment?.observedVersionId } : null })) : tools;
       }
       else if (tab === 'local-run') {
         const panels = {
@@ -568,8 +570,6 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
         displayTarget || displayCloud ? Section({ title: '云端状态', meta: cloudStatus, className: 'ak-workbench-card ak-workbench-version-summary' }, cloudFacts) : cloudEmpty);
     }
 
-    const canOpenCloudSession = view === 'cloud' && canChat && cloud?.source === 'agentengine-managed-runtime'
-      && cloud.spec?.runtime?.type === 'dsh-native' && onOpenCloudSession;
     const draftActions = view === 'local' && (displayLocal || missingDraft);
     const draftDisabled = !localId || !verified || deleting;
     const displayName = display?.metadata?.name || displayId;
@@ -599,20 +599,20 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       h('div', { className: 'ak-workbench-viewline' },
         h(StudioSubnav, { variant: 'segmented', items: [{ id: 'local', label: '本地 Agent' }, { id: 'cloud', label: '云端 Agent' }], value: view, onChange: pickView, ariaLabel: 'Agent 视角' }),
         cloudTarget || (view === 'cloud' && target ? h('span', { className: 'ak-workbench-target-label' }, deploymentLocationLabel(target)) : null),
+        // #23857: an unpublished-change hint sits directly under the local/cloud
+        // switch. It follows the real local state, so an unknown cloud status
+        // never masquerades as "unpublished changes".
+        !missingDraft && draftHint ? h('div', { className: 'ak-workbench-draft-hint', role: 'status' }, badge(draftHint)) : null,
         h('div', { className: 'studio-page-actions ak-workbench-actions' },
-          ui.agentPresetsUnavailable && canChat && !canOpenCloudSession && h(Pill, null, '智能体对话需使用 Studio 桌面端'),
+          ui.agentPresetsUnavailable && canChat && h(Pill, null, '智能体对话需使用 Studio 桌面端'),
           !ui.agentPresetsUnavailable && Button({ size: 'sm', className: 'ak-workbench-chat-action', variant: draftActions ? 'outline' : 'primary', 'aria-label': view === 'local' ? '对话 · 本地 Agent' : undefined,
             disabled: !canChat || binding || deleting, onClick: () => chat() },
             agentIcon(h, 'chat'), binding ? '正在打开对话…' : view === 'local' ? '对话' : '对话 · 云端 Agent'),
-          canOpenCloudSession ? Button({ size: 'sm', variant: 'outline', disabled: binding || deleting,
-            onClick: () => onOpenCloudSession({ id: cloudId, name: cloud.metadata?.name || cloudId }) }, '云端会话') : null,
-          canReadPodLogs && !missingDraft ? Button({ size: 'sm', variant: 'outline', onClick: openPodLogs, title: '查看云端 Pod 运行日志' }, 'Pod 日志') : null,
-          draftActions && onDeleteLocal ? Button({ size: 'sm', variant: 'outline', disabled: draftDisabled, onClick: () => deleteAgent('local', onDeleteLocal, localId) },
+          cloudDelete,
+          view === 'local' && draftActions && onDeleteLocal ? Button({ size: 'sm', variant: 'outline', disabled: draftDisabled, onClick: () => deleteAgent('local', onDeleteLocal, localId) },
             deleting ? '删除中…' : '删除') : null,
-          draftActions ? Button({ size: 'sm', variant: 'outline', disabled: draftDisabled, onClick: () => onEdit(localId) }, '编辑') : null,
-          draftActions ? Button({ size: 'sm', variant: 'primary', disabled: draftDisabled || publishDisabled, title: localState === 'current' ? '当前草稿已发布' : undefined, onClick: prepareDelivery }, missingDraft ? '发布至云端' : deliveryLabel) : null,
-          options.length ? h(Menu, { open: menuOpen, align: 'end', portal: true, compact: true, listClassName: 'studio-menu ak-agent-detail-menu', onClose: () => setMenuOpen(false),
-            anchor: Button({ size: 'sm', variant: 'ghost', 'aria-label': '更多操作', 'aria-haspopup': 'menu', 'aria-expanded': menuOpen, onClick: () => setMenuOpen(!menuOpen) }, '···') }, options) : null)),
+          view === 'local' && draftActions ? Button({ size: 'sm', variant: 'outline', disabled: draftDisabled, onClick: () => onEdit(localId) }, '编辑') : null,
+          view === 'local' && draftActions ? Button({ size: 'sm', variant: 'primary', disabled: draftDisabled || publishDisabled, title: localState === 'current' ? '当前草稿已发布' : undefined, onClick: prepareDelivery }, missingDraft ? '发布至云端' : deliveryLabel) : null)),
       !missingDraft && h(StudioPageTabs, { items: view === 'local' ? localTabs : cloudTabs, value: tab, onChange: chooseTab, ariaLabel: view === 'local' ? '本地 Agent 功能' : '云端 Agent 功能' }),
       error ? Note({ role: 'alert', tone: 'warn' }, cached ? `刷新失败，当前显示上次读取的详情。${error}` : error) : null,
       actionError ? Note({ role: 'alert', tone: 'danger' }, actionError) : null,

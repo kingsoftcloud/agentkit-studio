@@ -114,10 +114,12 @@ export function createDeploymentAgents({ store, build, portableBundles, configur
     // A console-side delete leaves this binding stale; take the operator to the
     // recoverable meaning instead of a raw GetAgent 404.
     const current = currentDeployment(record);
-    // Preproduction runtime endpoints use a private CA. For managed DSH chat
-    // keep both admission and streaming on the authenticated Server transport.
+    // Preproduction runtime endpoints use a private CA. Keep admission and
+    // streaming for every managed runtime — DSH Native, Codex, Harness, KSXC —
+    // on the authenticated Server transport instead of a direct TLS dial the
+    // desktop cannot trust (#23618). Identity and version checks are unchanged.
     const signedChat = conversation && Boolean(serverClientPromise) && current.plan.environment === 'pre-online'
-      && current.plan.deploymentType === 'ManagedRuntime' && current.plan.runtime === 'dsh-native';
+      && current.plan.deploymentType === 'ManagedRuntime';
     let remote;
     try { remote = await detail(record, { includeApiKey: !signedChat }); }
     catch (error) {

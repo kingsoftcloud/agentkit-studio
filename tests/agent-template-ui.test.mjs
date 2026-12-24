@@ -196,7 +196,7 @@ test('both Agent editors confirm discard, preserve refused edits and skip untouc
 
 test('agent editor protects a changed binding when reloading a conflicting revision', async () => {
   const initialAgent = { source: 'local-studio', metadata: { id: 'ar-local-agent', name: 'Agent', revision: 1 },
-    spec: { runtime: { type: 'dsh-native' }, bindings: { modelProfileId: 'one' } } };
+    spec: { instructions: { system: '请回答用户的问题' }, runtime: { type: 'dsh-native' }, bindings: { modelProfileId: 'one' } } };
   let allow = false, reloads = 0, saves = 0;
   const form = formHarness({ layout: 'workbench', initialAgent, onReload() { reloads++; } }, {
     resources: async query => ({ items: (query.kind ?? query) === 'model' ? ['one', 'two', 'three'].map(id => ({

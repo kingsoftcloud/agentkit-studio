@@ -370,7 +370,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
         h('td', { role: 'cell' }, h('div', { className: 'ak-agent-row-actions' },
           editable && onEdit ? action('编辑', () => onEdit(selected), !!deleting) : null,
           canDelete && onDelete ? action('删除', () => remove(row), !!deleting) : null,
-          row.localAgent && onPublish ? action('发布云端', () => onPublish(selected), !!deleting || localState === 'pending' || (linked.length === 1 && localState === 'current') || ['publishing', 'deleting'].includes(publicationState)) : null,
+          // #23853: publication lives on the detail page; the list column no longer offers it.
           !editable && !canDelete ? EMPTY_VALUE : null)));
     };
     const skeletons = [0, 1, 2].map(row => h('tr', { key: row, 'aria-hidden': true }, columns.map(column => h('td', { key: column }, h('span', { className: 'ak-agent-skeleton' })))));

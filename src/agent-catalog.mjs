@@ -4,8 +4,10 @@ function createdAt(item) {
   return Date.parse(String(item.metadata?.createdAt || item.createdAt || '').replace(/([+-]\d{2}:\d{2})Z$/, '$1')) || 0;
 }
 export const catalogAgentId = item => item.metadata?.id || item.id;
+// Search matches name and ID only (#23852): a keyword unique to the
+// description must not surface the Agent.
 export const catalogAgentMatches = (item, needle) => !needle || [
-  catalogAgentId(item), item.metadata?.slug, item.metadata?.name, item.metadata?.description, item.spec?.description,
+  catalogAgentId(item), item.metadata?.slug, item.metadata?.name,
 ].filter(Boolean).join(' ').toLowerCase().includes(needle);
 export const compareCatalogAgents = (a, b) => createdAt(b) - createdAt(a) || String(a.metadata?.id).localeCompare(String(b.metadata?.id));
 export const catalogPagination = ({ page, limit }) => ({

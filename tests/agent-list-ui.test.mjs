@@ -289,13 +289,13 @@ test('a READY receipt does not stop following a cloud update or allow publishing
     ...cloud, managedRuntime: true, metadata: { ...cloud.metadata, status }, deployment: { observedVersionId: 'v2' },
   } }]), { onPublish() {} }, 'AgentsPage', { remote: { refreshDeployment: () => assert.fail('no pending receipt') } });
   await ui.settle();
-  assert.equal(ui.button('发布云端').props.disabled, true);
+  assert.equal(ui.button('发布云端'), undefined, 'list column no longer offers publication (#23853)');
   status = 'RUNNING';
   t.mock.timers.tick(5000);
   await ui.settle();
   assert.equal(ui.requests.length, 2);
   assert.ok(ui.nodes().some(node => node.children.includes('已发布')));
-  assert.equal(ui.button('发布云端').props.disabled, true);
+  assert.equal(ui.button('发布云端'), undefined);
   t.mock.timers.tick(10000);
   await ui.settle();
   assert.equal(ui.requests.length, 2);
@@ -311,19 +311,19 @@ test('an unconfirmed cloud catalog keeps a matching local READY publication curr
 });
 
 test('row actions operate on the selected draft and never invoke a mutation on an unrelated cloud row', async () => {
-  const edited = [], published = [], deleted = [];
+  const edited = [], deleted = [];
   const ui = harness(async () => result([linked, cloudOnly]), {
-    onEdit: agent => edited.push(agent), onPublish: agent => published.push(agent),
+    onEdit: agent => edited.push(agent), onPublish: agent => assert.fail('list must not offer publication (#23853)'),
     onDelete: async (row, allowCloud, onConfirmed) => { deleted.push([row, allowCloud]); onConfirmed(); },
   });
   await ui.settle();
-  for (const label of ['编辑', '发布云端', '删除']) {
+  for (const label of ['编辑', '删除']) {
     assert.equal(ui.nodes().filter(node => node.type === 'button' && node.children.includes(label)).length, 1);
     ui.button(label).props.onClick({ stopPropagation() {} });
   }
   await ui.settle();
+  assert.equal(ui.button('发布云端'), undefined);
   assert.deepEqual(edited, [local]);
-  assert.deepEqual(published, [local]);
   assert.deepEqual(deleted, [[linked, true]]);
 });
 

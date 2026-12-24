@@ -117,6 +117,55 @@ test('an imported draft displays the original target and requires a fresh matchi
   assert.deepEqual(published, { ...input, previewId: 'checked' });
 });
 
+test('release instance records drop the header log shortcut and keep per-instance fields (#23868)', async () => {
+  // renderChild invokes the nested Instances component inside the parent
+  // render, so it shares this harness's hooks and effects.
+  const view = mount(deps => {
+    const { ReleaseHistory } = createCloudReleaseViews(deps);
+    return props => { const detail = ReleaseHistory(props); return detail.type(detail.props); };
+  }, {
+    cloudReleaseDetail: async () => ({ AgentId: 'ar-a', ReleaseId: 'pub-a', VersionId: 'rev-a', Status: 'success',
+      StartedAt: '2026-12-20T10:00:00+08:00', FinishedAt: '2026-12-20T10:03:00+08:00', DurationMs: 180000,
+      Stages: [{ Title: '启动服务', Status: 'succeeded', SubSteps: [] }] }),
+    runtimeInstances: async agentId => {
+      assert.equal(agentId, 'ar-a');
+      return { agentId, records: [{ name: 'pod-a', Status: 'running', CreatedAt: '2026-12-20T10:01:00Z', Restarts: 2 },
+        { name: 'pod-b', Status: 'failed' }] };
+    },
+  }, { agentId: 'ar-a', selected: { ReleaseId: 'pub-a', VersionId: 'rev-a' }, onLogs: () => assert.fail('header log shortcut must be gone') },
+  { renderChild: 'Instances' });
+  const nodes = () => view.elements();
+  await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle();
+  for (let round = 0; round < 4 && !nodes().some(node => node.children.includes('pod-a')); round++) {
+    await view.settle();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  // No section-level log shortcut, and no bare fallback button either.
+  assert.equal(nodes().some(node => node.type === 'button' && node.children.includes('查看日志')), false,
+    'the section-level 查看日志 shortcut is removed');
+  assert.equal(nodes().some(node => node.type === 'button' && node.children.includes('查看当前 Pod 日志')), false);
+  // #23889: the table keeps 实例/状态/开始时间 and hides 版本、规格、重启次数.
+  assert.ok(nodes().some(node => node.children.includes('pod-a')));
+  assert.ok(nodes().some(node => node.children.includes('运行中')));
+  assert.ok(nodes().some(node => node.children.includes('开始时间')));
+  assert.equal(nodes().some(node => node.children.includes('重启次数')), false, 'restarts stay out of the table');
+  const statusFilter = nodes().find(node => node.type === 'select' && node.props['aria-label'] === '筛选实例状态');
+  assert.ok(statusFilter, 'the status dropdown exists');
+  assert.deepEqual(statusFilter.children.map(node => node.children[0]), ['全部状态', '运行中', '失败'],
+    'options use the product status labels');
+  // Filtering keeps only matching instances.
+  statusFilter.props.onChange({ target: { value: 'running' } });
+  await view.settle();
+  assert.equal(nodes().some(node => node.children.includes('pod-b')), false);
+  statusFilter.props.onChange({ target: { value: 'all' } });
+  await view.settle();
+  assert.ok(nodes().some(node => node.children.includes('pod-b')));
+  // Per-instance logs keep working.
+  nodes().find(node => node.type === 'button' && node.children.includes('日志')).props.onClick();
+  await view.settle();
+  assert.equal(nodes().find(node => node.type?.name === 'AgentPodLogs')?.props.agentId, 'ar-a');
+});
+
 test('a deleted publication target falls back to creating a new cloud instance', async () => {
   const agentId = 'ar-local-0123456789abcdef';
   const requests = [];
@@ -136,6 +185,36 @@ test('a deleted publication target falls back to creating a new cloud instance',
   assert.deepEqual(requests.map(request => request.deploymentId), ['dep-deleted', null]);
   assert.ok(view.contains('原云端实例已不存在，已切换为创建新的云端实例，请确认后发布。'));
   assert.ok(view.contains('创建云端实例'));
+});
+
+test('the publication status filter folds unconfirmed records into 发布中 (#23858)', async () => {
+  // No item in the live "running" state: the panel must not leave a polling
+  // timer behind in this offline harness.
+  const items = [
+    { id: 'pub-unknown', agentId: 'ar-local-0123456789abcdef', revision: 2, state: 'unknown', stage: 'verify', createdAt: '2026-12-21T10:00:00Z', deploymentId: 'dep_x', deploymentState: 'CREATE_UNKNOWN' },
+    { id: 'pub-done', agentId: 'ar-local-0123456789abcdef', revision: 1, state: 'succeeded', createdAt: '2026-12-19T10:00:00Z', platformVersionId: 'v1', confirmedAt: '2026-12-19T10:05:00Z' },
+    { id: 'pub-failed', agentId: 'ar-local-0123456789abcdef', revision: 1, state: 'failed', createdAt: '2026-12-18T10:00:00Z', failedAt: '2026-12-18T10:04:00Z' },
+  ];
+  const view = mount(options => createAgentPublication(options).PublicationPanel, {
+    agentPublications: async () => ({ items, total: items.length }),
+  }, { agentId: 'ar-local-0123456789abcdef' });
+  await view.settle(); await view.settle();
+  const filter = view.elements().find(node => node.type === 'select' && node.props['aria-label'] === '筛选发布状态');
+  assert.ok(filter, 'status filter exists');
+  assert.deepEqual(filter.children.map(node => node.children[0]), ['全部状态', '发布中', '发布成功', '发布失败'],
+    '待核对云端结果 is no longer a separate option');
+  // Stock records in the internal unknown state remain findable under 发布中…
+  filter.props.onChange({ target: { value: 'running' } });
+  await view.settle();
+  let states = view.elements().filter(node => node.props['data-publication-state']).map(node => node.props['data-publication-state']);
+  assert.deepEqual(states, ['unknown']);
+  assert.ok(view.contains('待核对云端结果'), 'unknown records keep their own label');
+  assert.ok(view.button('核对部署结果'), 'the reconciliation action survives');
+  // …and the other filters stay exact.
+  filter.props.onChange({ target: { value: 'succeeded' } });
+  await view.settle();
+  states = view.elements().filter(node => node.props['data-publication-state']).map(node => node.props['data-publication-state']);
+  assert.deepEqual(states, ['succeeded']);
 });
 
 test('business verification submits the selected deployment version once and retains an unconfirmed run', async () => {
@@ -532,7 +611,9 @@ test('release history filters the returned page and opens its exact release', as
   search.props.onChange({ target: { value: 'pub-b' } });
   await view.settle();
   assert.equal(view.contains('pub-a'), false); assert.ok(view.contains('pub-b'));
-  view.button('查看发布详情').props.onClick();
+  assert.equal(view.button('查看发布详情'), undefined, 'the trailing action column is gone (#23868)');
+  // Clicking the record ID opens the exact release.
+  view.elements().find(node => node.type === 'button' && node.children.includes('pub-b')).props.onClick();
   assert.deepEqual(selected, ['pub-b']);
   assert.deepEqual(calls, [['ar-a', 1, 10]]);
 });
@@ -546,7 +627,8 @@ test('the version drawer reuses the row rollback review and cannot submit a roll
     deployment: { id: 'deploy-a', cloudAgentId: 'ar-a', state: 'READY', versionId: 'receipt-2',
       versions: [{ id: 'receipt-1', platformVersionId: 'older' }] } });
   await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle();
-  view.button('版本详情').props.onClick();
+  // #23868: the version identity itself opens the details.
+  view.elements().find(node => node.type === 'button' && JSON.stringify(node.children).includes('older')).props.onClick();
   await view.settle();
   assert.equal(requests.length, 0);
   const dialog = view.elements().find(node => node.type === 'dialog');

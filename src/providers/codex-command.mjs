@@ -21,7 +21,13 @@ function windowsNativeCodex({ script, platformPackage, resolve, exists, arch }) 
   candidates.push(path.join(packageRoot, '..', platformPackage, 'vendor', triple, 'bin', 'codex.exe'));
   candidates.push(path.join(packageRoot, 'vendor', triple, 'bin', 'codex.exe'));
   for (const candidate of candidates) {
-    for (const value of [candidate, unpackedPath(candidate)]) if (exists(value)) return value;
+    // Electron's asar-aware existsSync reports the virtual in-archive path of
+    // an unpacked file as existing, but the OS cannot execute a path inside
+    // the archive (#23618). Always prefer the physical app.asar.unpacked
+    // location before trusting the in-archive spelling.
+    const unpacked = unpackedPath(candidate);
+    if (unpacked !== candidate && exists(unpacked)) return unpacked;
+    if (exists(candidate)) return candidate;
   }
   return null;
 }

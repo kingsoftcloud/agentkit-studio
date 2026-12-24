@@ -69,6 +69,16 @@ test('cloud rows come only from deployment receipts, share sorting and never loa
   assert.deepEqual((await catalog.list({ source: 'local' })).warnings, []);
 });
 
+test('search matches name and ID only: a description-only keyword finds nothing (#23852)', async () => {
+  const agent = { metadata: { id: 'ar-local-abc', name: '工单助手', description: '企业知识库问答与资料检索' },
+    spec: { runtime: { type: 'dsh-native' }, description: '检索排障专用描述词' } };
+  const catalog = createAgentCatalog({ store: store([agent]) });
+  assert.equal((await catalog.list({ query: '工单助手' })).total, 1);
+  assert.equal((await catalog.list({ query: 'AR-LOCAL-ABC' })).total, 1);
+  assert.equal((await catalog.list({ query: '知识库' })).total, 0, 'description keyword must not match');
+  assert.equal((await catalog.list({ query: '检索排障' })).total, 0, 'spec description keyword must not match');
+});
+
 test('cloud catalog admits API-created Codex and DSH ManagedRuntime rows without treating them as Studio deployments', async () => {
   const managed = id => ({ id, metadata: { id, name: id, createdAt: '2026-10-09T00:00:00Z', local: false },
     spec: { runtime: { type: id === 'managed-codex' ? 'codex' : 'dsh-native' } },
