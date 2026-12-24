@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAgentCatalog } from '../src/agent-catalog.mjs';
+import { localPublicationStatus } from '../src/agent-workbench-status.mjs';
 import { createDeploymentStore } from '../src/deployment-store.mjs';
 import { createAgentRoutes } from '../src/host/routes/agents.mjs';
 import { createAgentServices } from '../src/host/services/agents.mjs';
@@ -84,6 +85,41 @@ test('managed receipts preserve live version and safe cloud fields without inven
   assert.equal(missing.items[0].cloudStatus, 'unknown');
   assert.equal(missing.statusCounts.unknown, 1);
   assert.equal(missing.items[0].deployments[0].cloudAgentId, cloudId);
+});
+
+test('the list verifies an omitted running version for a published local draft, like the detail page', async () => {
+  const managed = receipt(1, { deploymentType: 'ManagedRuntime', revision: 2, platformVersionId: 'cloud-v2' });
+  let observedVersionId = 'cloud-v2';
+  let observedId = cloudId;
+  let verify = true;
+  const { remote, calls } = setup({
+    receipts: async () => [managed],
+    managedAgents: async () => ({ items: [cloud], warnings: [] }),
+    getAgent: async () => {
+      if (!verify) throw Error('GetAgent unavailable');
+      return { ...cloud, metadata: { ...cloud.metadata, id: observedId },
+        deployment: { ...cloud.deployment, observedVersionId } };
+    },
+  });
+  const state = ({ localAgent, deployments, cloudStatus, cloudAgent }) =>
+    localPublicationStatus(localAgent, deployments, cloudStatus, cloudAgent);
+  const list = async () => (await remote.agentWorkbenchList({ source: 'all', filter: 'linked' })).items[0];
+  const listed = await list();
+  assert.equal(state(listed), 'current');
+  assert.deepEqual(calls.cloud, [cloudId]);
+  assert.equal(state(await remote.agentWorkbench({ agentId: localId })), 'current');
+
+  observedVersionId = 'cloud-v1';
+  assert.equal(state(await list()), 'changed');
+  assert.equal(state(await remote.agentWorkbench({ agentId: localId })), 'changed');
+
+  observedId = 'ar-another-agent';
+  assert.equal(state(await list()), 'unknown');
+
+  verify = false;
+  const unchecked = await list();
+  assert.equal(state(unchecked), 'unknown');
+  assert.equal(unchecked.cloudAgent.metadata.status, 'RUNNING');
 });
 
 test('workbench list batches scoped receipts and preserves local history, without a cloud detail request', async () => {
