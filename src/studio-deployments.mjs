@@ -133,37 +133,21 @@ function declaredAuth(spec) {
  * and direct MCP endpoints live in the manifest so the runtime has one
  * authoritative mapping.
  */
-async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runtime, image, adapters, credentials, env }) {
-  const bindings = definition.spec?.bindings || definition.bindings || {};
-  const resources = {};
-  const componentConfig = {};
-  const skillSpaces = [];
-  for (const plugin of bindings.plugins || []) {
-    const resource = plugin?.config?.binding?.resource;
-    if (resource?.kind === 'skill-space') {
-      const ref = resourceRef(resource);
-      if (ref && !skillSpaces.some(item => item.id === ref.id)) skillSpaces.push(ref);
-      continue;
-    }
-    const key = managedResourceKinds.get(resource?.kind);
-    const ref = resourceRef(resource);
-    if (!key || !ref) continue;
-    try { validateManagedResources({ [key]: ref }); }
-    catch { throw portableError('MANAGED_RESOURCE_INVALID', key === 'memory'
-      ? '记忆库的标识、区域或场景配置无效，请重新选择记忆库' : '知识库的标识或区域无效，请重新选择知识库'); }
-    resources[key] = ref;
-    componentConfig[key === 'knowledge_base' ? 'KnowledgeBase' : 'Memory'] = { Id: ref.id };
-  }
-  if (skillSpaces.length) resources.skill_spaces = skillSpaces;
-
+/**
+ * Project Agent MCP bindings into ManagedRuntime declarations. Shared by the
+ * publication preview and delivery assembly so unsupported bindings fail the
+ * preview before the operator confirms a doomed publish, and OAuth
+ * authorization travels with any managed runtime instead of being dropped.
+ */
+async function resolveManagedMcpServers(runtime, bindings, { adapters, credentials, env }) {
   const environment = new Map();
   const mcpServers = [];
   for (const binding of bindings.mcpServers || []) {
     const detail = await adapters.describeMcp(binding);
     if (detail.transport === 'stdio' || detail.command) {
-      throw portableError('MANAGED_RUNTIME_MCP_LOCAL_UNSUPPORTED', 'ManagedRuntime 只接受可达的 MCP HTTP/SSE Endpoint，不能携带本地 MCP 进程');
+      throw portableError('MANAGED_RUNTIME_MCP_LOCAL_UNSUPPORTED', '云端实例无法启动本机安装的 MCP 进程，请改用可达的 MCP HTTP/SSE Endpoint，或移除该绑定后重新发布');
     }
-    if (runtime === 'ksxc' && (detail.authMode === 'oauth' || binding?.authMode === 'oauth')) {
+    if (detail.authMode === 'oauth' || binding?.authMode === 'oauth') {
       // Cloud OAuth is resolved by the caller at tool use, never by the publisher.
       if (detail.transport === 'sse' || detail.apiKey || detail.credentialRef
         || Object.keys(detail.headers || {}).length || Object.keys(detail.envRefs || {}).length) {
@@ -197,6 +181,33 @@ async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runti
       transport: detail.transport === 'sse' ? 'sse' : 'http',
       ...(Object.keys(envRefs).length ? { env_refs: envRefs } : {}) });
   }
+  return { mcpServers, environment };
+}
+
+async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runtime, image, adapters, credentials, env }) {
+  const bindings = definition.spec?.bindings || definition.bindings || {};
+  const resources = {};
+  const componentConfig = {};
+  const skillSpaces = [];
+  for (const plugin of bindings.plugins || []) {
+    const resource = plugin?.config?.binding?.resource;
+    if (resource?.kind === 'skill-space') {
+      const ref = resourceRef(resource);
+      if (ref && !skillSpaces.some(item => item.id === ref.id)) skillSpaces.push(ref);
+      continue;
+    }
+    const key = managedResourceKinds.get(resource?.kind);
+    const ref = resourceRef(resource);
+    if (!key || !ref) continue;
+    try { validateManagedResources({ [key]: ref }); }
+    catch { throw portableError('MANAGED_RESOURCE_INVALID', key === 'memory'
+      ? '记忆库的标识、区域或场景配置无效，请重新选择记忆库' : '知识库的标识或区域无效，请重新选择知识库'); }
+    resources[key] = ref;
+    componentConfig[key === 'knowledge_base' ? 'KnowledgeBase' : 'Memory'] = { Id: ref.id };
+  }
+  if (skillSpaces.length) resources.skill_spaces = skillSpaces;
+
+  const { mcpServers, environment } = await resolveManagedMcpServers(runtime, bindings, { adapters, credentials, env });
   if (mcpServers.length) resources.mcp_servers = mcpServers;
   try { validateManagedResources(resources); }
   catch { throw portableError('MANAGED_RESOURCE_INVALID', '云部署资源配置无效，请检查 MCP 地址、Header 名称及资源数量（每个 MCP 最多 16 个 Header）'); }
@@ -771,6 +782,9 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
   }
   async function describeCandidate(definition, resources) {
     const { spec } = definition;
+    // The publication preview must reject unsupported MCP bindings before the
+    // operator confirms, never after the frozen build inside the runner.
+    await resolveManagedMcpServers(spec.runtime.type, spec.bindings || {}, { adapters, credentials, env });
     const { profiles } = (await managedManifestSnapshot(definition, models)).resources;
     const primary = profiles.find(profile => profile.default) || profiles[0];
     const model = spec.runtime.type === 'ksxc' ? ksxcAgentPreference(spec) : primary?.modelName;
