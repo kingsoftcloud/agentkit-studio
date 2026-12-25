@@ -369,8 +369,11 @@ tr:is(:hover,:focus-within) .ak-agent-name-line > button[aria-label] { opacity: 
 .ak-publication-records :is(th,td) { padding-inline: 9px; vertical-align: middle; }
 .ak-publication-records .ak-publication-id { justify-content: flex-start; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .ak-publication-flow-card .ak-publication-flow { padding: 0; }
-.ak-publication-header { gap: 6px; }
+/* 发布状态与动作按钮同行对齐：状态文本、查看部署/核对结果按钮共享一行，
+   窄窗或长文本时按钮整组换行，不再各自散落。 */
+.ak-publication-header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .ak-publication-header > strong { font-size: 12px; color: var(--agent-caption); }
+.ak-publication-header > .af-btn { flex: none; }
 .ak-publication-steps > li { grid-template-columns: 32px minmax(0, 1fr); gap: 4px 12px; padding: 0 8px 0 0; text-align: start; justify-items: start; }
 .ak-publication-steps > li:not(:last-child)::after { top: 15px; left: 83%; right: 3%; }
 .ak-publication-steps .ak-publication-node { grid-row: span 2; width: 32px; height: 32px; font-size: 16px; border: 1px solid var(--agent-outline); background: var(--agent-panel); }
