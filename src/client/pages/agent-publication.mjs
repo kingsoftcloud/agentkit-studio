@@ -132,39 +132,40 @@ export function createAgentPublication({ ui, hostRemote }) {
       }
     }
     const preview = current?.preview;
-    const impact = updating ? '我已知晓本次发布将原地更新所选云端实例' : '我已知晓本次发布将创建云端实例，资源费用以平台计费为准';
+    const impact = updating ? '我已知晓本次发布将原地更新所选云端实例' : '我已阅读并知晓上述发布影响';
     const creating = target === null && !sourceCloudAgentId;
     const title = creating ? '服务发布确认：' + agentName : '确认发布至云端';
     return h(ResourceDialog, { title, manageFocus: true, onClose: () => { if (!submitting.current) onClose(); } },
-      h('div', { className: 'ak-workbench-delivery-review ak-publication-confirm', 'data-first-publish': creating || undefined },
-        targets.length && target !== null ? h('label', null, '目标实例', Select({ 'aria-label': '发布目标', value: target, disabled: busy,
-          onChange: event => select(event.target.value) },
-        h('option', { value: '', disabled: true }, '请选择目标实例'), targets.map(item => h('option', { key: item.id, value: item.id }, targetName(item))))) : null,
-        creating ? preview && h('div', { className: 'ak-first-publication' },
-          [['部署位置', deploymentLocationLabel(preview)], ['实例资源', resourceText(preview.resources || preview.comparison?.candidate?.resources)]]
-            .map(([label, value]) => h('div', { key: label }, h('strong', null, label), h('div', null, value || '待核对'))))
-          : h('div', { className: 'ak-publication-update' },
-            h('div', { className: 'ak-publication-target' },
-              h('div', null, h('strong', null, agentName), preview ? h('span', null, '原地全量更新') : null),
-              preview ? h('div', null, deploymentLocationLabel(preview)) : null),
-            Summary({ rows: [...(!preview?.comparison ? [['草稿版本', `r${revision}`]] : []),
-              ...(preview ? [
-                ...(sourceCloudAgentId ? [['原云端实例', sourceCloudAgentId]] : []),
-                ...(preview.releaseId ? [['运行时版本', preview.releaseId]] : []),
-                ...(!preview.comparison ? [
-                  ['实例规格', resourceText(preview.resources)],
-                  ...(preview.platformVersionId ? [['当前运行版本', preview.platformVersionId]] : []),
-                ] : []),
-              ] : [])] }),
-            preview?.comparison ? h(PublicationComparison, { comparison: preview.comparison }) : null),
-        target !== '' && !current ? Note({ role: 'status' }, '正在核对发布目标…') : null,
-        preview && sourceCloudAgentId ? Note({ tone: 'warn' }, '将按本地草稿全量更新原实例。云端定义未导入模型和资源绑定，请核对本地绑定，避免覆盖云端配置。')
-          : preview ? Note({ tone: updating ? 'warn' : undefined }, updating ? '更新可能短暂影响正在运行的会话。此操作会保留所选实例。'
-          : '发布会创建云端实例，资源费用以平台计费为准。') : null,
-        current?.error || error ? Note({ role: 'alert', tone: 'danger' }, error || current.error) : null,
-        fallbackMessage ? Note({ role: 'status', tone: 'warn' }, fallbackMessage) : null,
-        preview ? h('label', { className: 'ak-publication-consent' },
-          h('input', { type: 'checkbox', checked: acknowledged, disabled: busy, onChange: event => setAcknowledged(event.target.checked) }), impact) : null,
+      h('div', { className: 'ak-publication-confirm', 'data-first-publish': creating || undefined },
+        h('div', { className: 'ak-workbench-delivery-review ak-publication-fields', 'aria-busy': target !== '' && !current },
+          targets.length && target !== null ? h('label', null, '目标实例', Select({ 'aria-label': '发布目标', value: target, disabled: busy,
+            onChange: event => select(event.target.value) },
+          h('option', { value: '', disabled: true }, '请选择目标实例'), targets.map(item => h('option', { key: item.id, value: item.id }, targetName(item))))) : null,
+          creating ? preview && h('div', { className: 'ak-first-publication' },
+            [['部署位置', deploymentLocationLabel(preview)], ['实例资源', resourceText(preview.resources || preview.comparison?.candidate?.resources)]]
+              .map(([label, value]) => h('div', { key: label }, h('strong', null, label), h('div', null, value || '待核对'))))
+            : h('div', { className: 'ak-publication-update' },
+              h('div', { className: 'ak-publication-target' },
+                h('div', null, h('strong', null, agentName), preview ? h('span', null, '原地全量更新') : null),
+                preview ? h('div', null, deploymentLocationLabel(preview)) : null),
+              Summary({ rows: [...(!preview?.comparison ? [['草稿版本', `r${revision}`]] : []),
+                ...(preview ? [
+                  ...(sourceCloudAgentId ? [['原云端实例', sourceCloudAgentId]] : []),
+                  ...(preview.releaseId ? [['运行时版本', preview.releaseId]] : []),
+                  ...(!preview.comparison ? [
+                    ['实例规格', resourceText(preview.resources)],
+                    ...(preview.platformVersionId ? [['当前运行版本', preview.platformVersionId]] : []),
+                  ] : []),
+                ] : [])] }),
+              preview?.comparison ? h(PublicationComparison, { comparison: preview.comparison }) : null),
+          target !== '' && !current ? Note({ role: 'status' }, '正在核对发布目标…') : null,
+          preview && sourceCloudAgentId ? Note({ tone: 'warn' }, '将按本地草稿全量更新原实例。云端定义未导入模型和资源绑定，请核对本地绑定，避免覆盖云端配置。')
+            : preview ? Note({ tone: updating ? 'warn' : undefined }, updating ? '更新可能短暂影响正在运行的会话。此操作会保留所选实例。'
+            : '发布会创建云端实例，资源费用以平台计费为准。') : null,
+          current?.error || error ? Note({ role: 'alert', tone: 'danger' }, error || current.error) : null,
+          fallbackMessage ? Note({ role: 'status', tone: 'warn' }, fallbackMessage) : null),
+        h('label', { className: 'ak-publication-consent' },
+          h('input', { type: 'checkbox', checked: acknowledged, disabled: busy || !preview, onChange: event => setAcknowledged(event.target.checked) }), impact),
         h('div', { className: 'ak-workbench-row' },
           Button({ variant: 'outline', disabled: busy, onClick: onClose }, '取消'),
           current?.error ? Button({ variant: 'ghost', disabled: busy, onClick: () => { setError(''); setRetry(value => value + 1); } }, '重新检查') : null,
