@@ -9,6 +9,7 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 | Version | Date | In one line | Breaking |
 | --- | --- | --- | --- |
+| [0.0.41](#v0041) | 2026-12-25 | In-place updates, first publication and Windows controls | None |
 | [0.0.40](#v0040) | 2026-12-24 | Agent publication, Codex conversations and model setup | None |
 | [0.0.39](#v0039) | 2026-12-24 | Windows publication dialog and local traces | None |
 | [0.0.38](#v0038) | 2026-12-23 | Simpler Agent creation and fixes for model discovery, MCP and cloud publication | None |
@@ -32,6 +33,12 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 | [0.0.13](#v0013-and-earlier) | — | Personal assistant runtime removed; Studio returns to being a generic DSH plugin | ⚠️ Yes |
 | [0.0.12](#v0013-and-earlier) | — | DSH baseline moves to `0.2.2-rc.1`; prompt prediction | Yes |
 | 0.0.11 and earlier | — | Desktop plugin alignment and cloud-instance tolerance | — |
+
+## v0.0.41
+
+- Studio tracks the target version during an in-place update. If confirmation takes more than three minutes, use the publication page to check the result without submitting again.
+- The first publication shows the deployment location, instance resources and cost confirmation. Updates still show the version and configuration differences. The dialog and confirmation button stay in place while Studio loads the preview.
+- On Windows, the window controls now match the drawer or dimmed background when you open publication logs, traces and session details.
 
 ## v0.0.40
 
