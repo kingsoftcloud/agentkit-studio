@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { consumeAgentDetail, requestAgentDetail } from '../src/client/state/agent-detail-intent.mjs';
 import { createAgentPages } from '../src/client/pages/agents.mjs';
+import { agentPublicationStatus } from '../src/agent-workbench-status.mjs';
 
 const local = { metadata: { id: 'ar-local-0123456789abcdef', name: '工单助手', local: true, revision: 3, updatedAt: '2026-11-30T10:00:00Z' }, spec: { runtime: { type: 'codex' } }, avatarUrl: 'data:image/png;base64,iVBORw0KGgo=' };
 const cloud = { metadata: { id: 'ar-cloud-id', name: '云端工单助手', updatedAt: '2026-11-30T11:00:00Z', status: 'RUNNING' } };
@@ -406,4 +407,16 @@ test('a sidebar 「智能体」 selection returns detail and drill-downs to the 
   ui.window.dispatchEvent(reset);
   await ui.settle();
   assert.equal(workspaceView(), 'edit', 'an open edit form keeps its unsaved-change protection');
+});
+
+test('publication failures surface as 发布失败 for first publish and failed updates (#23851)', async () => {
+  const firstFailure = { deployments: [{ state: 'FAILED' }], cloudStatus: 'unknown' };
+  const updateFailure = { deployments: [{ state: 'ACTION_REQUIRED', rollout: { status: 'FAILED' }, revision: 2 }],
+    cloudAgent: { metadata: { id: 'ar-cloud-one', status: 'RUNNING' }, deployment: { state: 'RUNNING', available: true } } };
+  const uncertain = { deployments: [{ state: 'UPDATE_UNKNOWN', rollout: { status: 'UNKNOWN' } }], cloudStatus: 'unknown' };
+  assert.equal(agentPublicationStatus(firstFailure), 'failed', 'a failed first publish is findable by the 发布失败 filter');
+  assert.equal(agentPublicationStatus(updateFailure), 'failed', 'a failed update is reported while the old version still serves');
+  assert.equal(agentPublicationStatus(uncertain), 'unknown', 'an uncertain apply keeps 状态未知');
+  const serving = { deployments: [{ state: 'READY', revision: 2 }], cloudStatus: 'unknown' };
+  assert.equal(agentPublicationStatus(serving), 'unknown', 'a plain READY receipt without a failed rollout is unchanged');
 });

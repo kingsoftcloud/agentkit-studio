@@ -20,6 +20,11 @@ export function agentPublicationStatus({ cloudAgent, deployments = [], cloudStat
   const states = [...active.map(record => record.state),
     cloudAgent?.deployment?.state, cloudAgent?.metadata?.status].map(state => String(state || '').toUpperCase());
   if (states.includes('DELETING')) return 'deleting';
+  // A definitive publication failure is the most recent outcome, even when an
+  // older version still serves. Report it before link uncertainty so the
+  // 发布失败 filter, counts and refreshed rows agree (#23851); an uncertain
+  // apply (UPDATE_UNKNOWN) stays 状态未知.
+  if (states.includes('FAILED') || active.some(record => record.rollout?.status === 'FAILED')) return 'failed';
   const selected = active.length === 1 ? active[0] : null;
   if (cloudStatus !== 'unknown' && (selected?.deploymentType === 'ManagedRuntime' || cloudAgent?.managedRuntime)) {
     const status = String(cloudAgent?.metadata?.status || selected?.cloudStatus || '').toUpperCase();
