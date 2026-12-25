@@ -11,9 +11,13 @@ body[data-ds-dark-theme] .ak-empty-illustration { background-image: url('/agentk
 [data-studio-dialog]:has(> .ak-publication-confirm) {
   --studio-dialog-title-size: 19px;
   --studio-dialog-padding: clamp(16px, 3vw, 24px);
-  scroll-padding-bottom: 88px;
+  /* Reserve the final dialog bounds before the asynchronous preview arrives. */
+  height: 760px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden !important;
 }
-[data-studio-dialog]:has(> .ak-publication-confirm[data-first-publish]) { max-width: 665px; }
+[data-studio-dialog]:has(> .ak-publication-confirm[data-first-publish]) { max-width: 665px; height: 412px; }
 .ak-first-publication, .ak-publication-update { display: grid; min-width: 0; gap: 16px; }
 .ak-first-publication { gap: 24px; font-size: 14px; line-height: 20px; }
 .ak-first-publication strong { display: block; font-weight: 500; color: var(--agent-caption); }
@@ -22,9 +26,20 @@ body[data-ds-dark-theme] .ak-empty-illustration { background-image: url('/agentk
   background: var(--agent-surface); color: var(--agent-body);
 }
 .ak-publication-confirm {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr) auto auto;
   grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
   color: var(--dsw-alias-label-primary);
+}
+.ak-publication-fields {
+  min-height: 0;
+  align-content: start;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px 2px 8px;
 }
 .ak-publication-target {
   display: grid; gap: 6px; padding: 14px 16px; border-radius: 8px;
@@ -41,14 +56,13 @@ body[data-ds-dark-theme] .ak-empty-illustration { background-image: url('/agentk
 }
 .ak-publication-confirm .af-summary-row > strong { text-align: left; font-weight: 400; }
 .ak-publication-confirm .ak-workbench-row {
-  position: sticky; bottom: calc(-1 * var(--studio-dialog-padding));
-  margin: 4px 0 calc(-1 * var(--studio-dialog-padding)); padding: 16px 0 var(--studio-dialog-padding);
+  justify-content: flex-end;
+  margin: 16px 0 calc(-1 * var(--studio-dialog-padding)); padding: 16px 0 var(--studio-dialog-padding);
   background: var(--dsw-alias-bg-layer-1); border-top: 1px solid var(--dsw-alias-border-l2);
 }
 .ak-publication-confirm .ak-workbench-row .af-btn { min-height: 36px; padding-inline: 18px; font-size: 14px; }
-.ak-publication-confirm .ak-publication-consent { cursor: pointer; font-size: 14px; }
+.ak-publication-confirm .ak-publication-consent { padding-top: 12px; cursor: pointer; font-size: 14px; }
 .ak-publication-confirm[data-first-publish] .ak-workbench-row {
-  justify-content: flex-end;
   margin-inline: calc(-1 * var(--studio-dialog-padding));
   padding-inline: var(--studio-dialog-padding);
   background: var(--agent-surface);
