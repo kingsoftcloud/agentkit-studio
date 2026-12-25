@@ -9,7 +9,7 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 | Version | Date | In one line | Breaking |
 | --- | --- | --- | --- |
-| [0.0.41](#v0041) | 2026-12-25 | In-place updates, first publication and Windows controls | None |
+| [0.0.41](#v0041) | 2026-12-25 | Agent publication, evaluation datasets and trace events | None |
 | [0.0.40](#v0040) | 2026-12-24 | Agent publication, Codex conversations and model setup | None |
 | [0.0.39](#v0039) | 2026-12-24 | Windows publication dialog and local traces | None |
 | [0.0.38](#v0038) | 2026-12-23 | Simpler Agent creation and fixes for model discovery, MCP and cloud publication | None |
@@ -39,6 +39,8 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 - Studio tracks the target version during an in-place update. If confirmation takes more than three minutes, use the publication page to check the result without submitting again.
 - The first publication shows the deployment location, instance resources and cost confirmation. Updates still show the version and configuration differences. The dialog and confirmation button stay in place while Studio loads the preview.
 - On Windows, the window controls now match the drawer or dimmed background when you open publication logs, traces and session details.
+- Manage local evaluation datasets per Agent. Import versions, inspect samples, copy datasets and download examples. Past runs keep their sample snapshots.
+- Local and cloud traces share an event timeline with full-trace and individual Span views. DSH reports run, model and tool events. Cloud monitoring links records by Runtime ID.
 
 ## v0.0.40
 
