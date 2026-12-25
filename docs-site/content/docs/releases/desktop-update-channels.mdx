@@ -30,7 +30,7 @@ description: 如何切换正式版和开发版、升级旧客户端，以及核�
 - `harness_upgrade_from` 和 `harness_upgrade_to` 填两个已发布的不同 Harness 版本，供 Windows 验证组件升级。两者都可复用。
 - 保持 `publish_feed`、`publish_from_runner` 和 `create_github_release` 关闭，避免提前发布。两端签名成功后分别记下运行 ID，作为下方的 `MAC_RUN` 和 `WIN_RUN`。
 
-在维护者本机的同一提交下运行下方命令。需要 GitHub Actions 的运行权限，以及 `studio/` 和 `dsh-desk/feeds/` 的发布权限。加上 `--dry-run` 可以只核对候选包和当前版本。
+在维护者本机检出签名时的提交，通过 GitHub CLI 登录并运行下方命令。GitHub Actions 负责签名和升级验收，本机直接上传 KS3。命令优先使用环境中完整的发布凭据，未配置时读取 Studio 宿主的全局配置。账号需要有 `studio/` 和 `dsh-desk/feeds/` 的发布权限。加上 `--dry-run` 可在无需发布凭据的情况下核对候选包和当前版本。
 
 ```sh
 pnpm publish-desktop-stable --mac-run "$MAC_RUN" --win-run "$WIN_RUN" \

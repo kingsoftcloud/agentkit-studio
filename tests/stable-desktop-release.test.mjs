@@ -14,7 +14,7 @@ import { candidateKey, checkMirrorSource, origin, targets, assertUpgrade, requir
 import { prepareBaseline } from '../scripts/prepare-stable-baseline.mjs';
 import { publishWindowsRelease } from '../scripts/publish-windows-release.mjs';
 import { signedInputs, stage } from '../scripts/stable-desktop-qualification.mjs';
-import { checkRun, promote, publishFeeds, qualificationArtifact, verifyMain } from '../scripts/publish-stable.mjs';
+import { checkRun, localReleaseEnvironment, promote, publishFeeds, qualificationArtifact, verifyMain } from '../scripts/publish-stable.mjs';
 
 const previous = '0.3.0-rc.2.20261215.3', version = '0.3.0-rc.2.20261216.9', source = 'a'.repeat(40);
 const sha = bytes => createHash('sha512').update(bytes).digest('base64');
@@ -118,6 +118,21 @@ test('single-platform repair requires both stable feeds and the exact published 
   }
 });
 
+test('local publication uses one complete credential pair and rejects runner writes', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'studio-release-home-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await assert.rejects(localReleaseEnvironment({}, home), /complete KS3 credential pair/);
+  const legacy = join(home, '.agentengine');
+  await mkdir(legacy);
+  await writeFile(join(legacy, 'settings.json'), JSON.stringify({ cloudAccessKey: 'host', cloudSecretKey: 'host-secret' }));
+  const pair = { STUDIO_DOWNLOAD_PROD_KS3_ACCESS_KEY: 'host', STUDIO_DOWNLOAD_PROD_KS3_SECRET_KEY: 'host-secret' };
+  assert.deepEqual(await localReleaseEnvironment({}, home), pair);
+  const selected = { ...pair, STUDIO_DOWNLOAD_PROD_KS3_ACCESS_KEY: 'explicit' };
+  assert.deepEqual(await localReleaseEnvironment({ ...selected, GH_TOKEN: 'unrelated' }, home), selected);
+  await assert.rejects(localReleaseEnvironment({ KS3_ACCESS_KEY: 'partial' }, home), /Incomplete KS3/);
+  await assert.rejects(localReleaseEnvironment({ ...pair, GITHUB_ACTIONS: 'true' }, home), /maintainer machine/);
+});
+
 test('one stable build per OS, immutable staging then metadata-only promotion after both receipts', async t => {
   const { input, evidence, objects, writes, request, upload } = await fixture(t);
   await stage(input, upload);
@@ -128,14 +143,10 @@ test('one stable build per OS, immutable staging then metadata-only promotion af
   const staged = new Map(objects);
   writes.length = 0;
   t.mock.method(globalThis, 'fetch', request);
-  const env = ['STUDIO_DOWNLOAD_PROD_KS3_ACCESS_KEY', 'STUDIO_DOWNLOAD_PROD_KS3_SECRET_KEY'];
-  for (const key of env) {
-    const before = process.env[key];
-    process.env[key] = 'fixture';
-    t.after(() => { if (before === undefined) delete process.env[key]; else process.env[key] = before; });
-  }
+  const environment = await localReleaseEnvironment({ KS3_ACCESS_KEY: 'fixture', KS3_SECRET_KEY: 'fixture' });
   let aliases = 0;
-  const refresh = async () => {
+  const refresh = async credentials => {
+    assert.equal(credentials, environment);
     for (const target of targets) {
       const bytes = staged.get(candidateKey(target, version));
       assert.deepEqual(objects.get(live(target)), bytes);
@@ -149,7 +160,7 @@ test('one stable build per OS, immutable staging then metadata-only promotion af
       win: { ...input.feeds['win-x64'], url: win, blockmap: win + '.blockmap' } };
   };
   const options = { request, verify: (sha, partial) => { assert.equal(sha, source); assert.equal(partial, aliases > 0); },
-    publishBoth: (...args) => publishFeeds(...args, refresh) };
+    publishBoth: (...args) => publishFeeds(...args, refresh, environment) };
   await promote(input, evidence, options);
   // Resume a partial metadata write without making or replacing any assets.
   objects.set(live('win-x64'), staged.get(live('win-x64')));
@@ -157,11 +168,11 @@ test('one stable build per OS, immutable staging then metadata-only promotion af
   assert.equal(aliases, 2);
   assert(writes.every(key => key.includes('/feeds/')), 'no re-upload or re-signing on promotion');
   await assert.rejects(promote(input, evidence, { ...options, publishBoth: (...args) =>
-    publishFeeds(...args, async () => {
-      const missing = await refresh();
+    publishFeeds(...args, async credentials => {
+      const missing = await refresh(credentials);
       delete missing.mac.dmg;
       return missing;
-    }) }), /Download links/);
+    }, environment) }), /Download links/);
 });
 
 test('stable rejects a signed Mac candidate from a custom update origin', async t => {
