@@ -50,11 +50,11 @@ function projectSpans(events, calls) {
     const type = String(event.event_type || event.type || '');
     if ((!calls?.length && /^(tool|turn|model)\./.test(type)) || type === 'resource.checked') {
       const attributes = { seq: event.seq || 0, ...event.payload };
-      const span = { spanId: randomUUID().replace(/-/g, '').slice(0, 16), parentSpanId: rootSpanId, name: type, kind: 'INTERNAL', startedAt: event.at, endedAt: event.at, attributes };
+      const span = { spanId: randomUUID().replace(/-/g, '').slice(0, 16), parentSpanId: rootSpanId, name: type, kind: 'INTERNAL',
+        startedAt: event.at, endedAt: event.at, attributes, eventIndex: index };
       if (hasLocalTurnBody(event)) {
         // Keep the preview once, on its local event. The OTLP projection uses only attributes.
         delete attributes.text;
-        span.eventIndex = index;
       }
       spans.push(span);
     }

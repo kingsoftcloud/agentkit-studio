@@ -44,6 +44,7 @@ const SCOPE_VERSION = '1'
 const FLUSH_INTERVAL_MILLIS = 3000
 const REQUEST_TIMEOUT_MILLIS = 5000
 const MAX_BATCH_SPANS = 64
+const MAX_STEP_EVENTS = 32
 const FAILURE_LOG_INTERVAL_MILLIS = 60000
 const MAX_RUN_IDENTITIES = 256
 // A platform InvocationId is `hh-<32 hex>` in production; that hex doubles as
@@ -198,6 +199,9 @@ export function buildOtlpPayload(spans, { serviceName, resourceAttributes = {} }
           kind: 1,
           startTimeUnixNano: String(span.startTimeUnixNano),
           endTimeUnixNano: String(span.endTimeUnixNano),
+          ...(span.events?.length && { events: span.events.map(({ name, time }) => ({
+            name, timeUnixNano: String(time),
+          })) }),
           attributes: attributesToOtel(span.attributes || {}).concat(includeContent && span.content
             ? contentAttributes(span.content, span.attributes['langfuse.observation.type'] === 'generation') : []),
           status: { code: span.error ? 2 : 1 },
@@ -205,6 +209,24 @@ export function buildOtlpPayload(spans, { serviceName, resourceAttributes = {} }
       }],
     }],
   }
+}
+
+// Langfuse exposes point observations as zero-duration child spans. Keep the
+// parent intact and never copy model usage, message bodies or tool data to events.
+function langfuseSpans(spans) {
+  return spans.flatMap(({ events, ...span }) => {
+    const attributes = {
+      ...span.identity,
+      'langfuse.observation.type': 'event',
+      'dsh.turn.number': span.attributes['dsh.turn.number'],
+      'dsh.step.number': span.attributes['dsh.step.number'],
+    }
+    return [span, ...events.map(({ name, time }) => ({
+      traceId: span.traceId, spanId: randomBytes(8).toString('hex'), parentSpanId: span.spanId,
+      name, startTimeUnixNano: time, endTimeUnixNano: time, attributes,
+      error: name.endsWith('.failed') || (name === 'run.interrupted' && span.error),
+    }))]
+  })
 }
 
 // CloudMonitor indexes span attributes. Only the platform resource identifies
@@ -319,6 +341,7 @@ function normalizeRunIdentity(value) {
  */
 export function createOtelExporter(config, { now = () => Date.now(), send = postJson, logger = console } = {}) {
   const pending = []
+  let pendingObservations = 0
   const inFlight = new Set()
   let timer = null
   let scheduled = false
@@ -338,10 +361,11 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
     if (timer) { clearTimeout(timer); timer = null }
     if (pending.length === 0) return
     const spans = pending.splice(0, pending.length)
+    pendingObservations = 0
     const delivery = Promise.all(targets.map(async target => {
       try {
         const payload = target === config.primary
-          ? buildOtlpPayload(spans, config, config.captureContent === true)
+          ? buildOtlpPayload(langfuseSpans(spans), config, config.captureContent === true)
           : buildCloudMonitorPayload(spans, config)
         const result = await send(target.url, target.headers, payload, config.caPem)
         if (!result.ok) warn(`trace export rejected by ${target.url}`, result.status ? `status ${result.status}` : result.error)
@@ -362,8 +386,11 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
   }
 
   const push = span => {
+    const count = 1 + span.events.length
+    if (pendingObservations + count > MAX_BATCH_SPANS) dispatch()
     pending.push(span)
-    if (pending.length >= MAX_BATCH_SPANS) return dispatch()
+    pendingObservations += count
+    if (pendingObservations >= MAX_BATCH_SPANS) return dispatch()
     if (!timer) {
       timer = setTimeout(dispatch, FLUSH_INTERVAL_MILLIS)
       timer.unref?.()
@@ -372,21 +399,33 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
 
   const nanos = milliseconds => milliseconds * 1e6
 
-  const startSpan = (state, spanName, startMs, parentSpanId, attributes) => ({
-    traceId: state.identity?.traceId || state.traceId,
-    spanId: randomBytes(8).toString('hex'),
-    parentSpanId,
-    name: spanName,
-    startTimeUnixNano: nanos(startMs),
-    endTimeUnixNano: 0,
-    attributes: { ...identityAttributes(state.identity), ...attributes },
-  })
+  const startSpan = (state, name, startMs, parentSpanId, attributes, firstEvent) => {
+    const identity = identityAttributes(state.identity)
+    return {
+      traceId: state.identity?.traceId || state.traceId,
+      spanId: randomBytes(8).toString('hex'),
+      parentSpanId, name, identity,
+      startTimeUnixNano: nanos(startMs),
+      endTimeUnixNano: 0,
+      events: [{ name: firstEvent, time: nanos(startMs) }],
+      attributes: { ...identity, ...attributes },
+    }
+  }
 
-  const finishSpan = (span, endMs, extraAttributes = {}, error = false) => {
+  const finishSpan = (span, endMs, lastEvent, extraAttributes = {}, error = false) => {
     span.endTimeUnixNano = nanos(Math.max(endMs, span.startTimeUnixNano / 1e6))
+    if (span.events.at(-1)?.name !== lastEvent) span.events.push({ name: lastEvent, time: span.endTimeUnixNano })
     Object.assign(span.attributes, extraAttributes)
     if (error) span.error = true
     push(span)
+  }
+
+  // A cancelled request can close the turn without a tool/result or step/end.
+  const interruptOpenCalls = (state, time) => {
+    for (const { span } of state.tools.values()) finishSpan(span, time, 'tool.interrupted')
+    state.tools.clear()
+    if (state.step) finishSpan(state.step.span, time, 'model.interrupted')
+    state.step = null
   }
 
   const stateFor = sessionId => {
@@ -432,7 +471,8 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
         if (typeof data.provider === 'string') state.provider = data.provider
         return
       case 'turn/start': {
-        if (state.turn) finishSpan(state.turn.span, eventTime)
+        interruptOpenCalls(state, eventTime)
+        if (state.turn) finishSpan(state.turn.span, eventTime, 'run.interrupted')
         const identity = state.identity
         state.turn = { span: startSpan(state, 'dsh.turn', eventTime, '', {
           'langfuse.observation.type': 'span',
@@ -441,7 +481,7 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
           'langfuse.session.id': identity?.platformSessionId || sessionId,
           'dsh.turn.number': data.turn,
           ...(identity?.invocationId ? { 'langfuse.trace.name': `run ${identity.invocationId}` } : {}),
-        }), startMs: eventTime }
+        }, 'run.started'), startMs: eventTime }
         if (identity?.content) state.turn.span.content = { user: identity.content.user }
         return
       }
@@ -453,7 +493,7 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
             'gen_ai.operation.name': 'chat',
             'dsh.turn.number': data.turn,
             'dsh.step.number': data.step,
-          }),
+          }, 'model.request'),
           startMs: eventTime,
           usage: undefined,
         }
@@ -465,9 +505,25 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
         }
         return
       }
+      case 'llm/retry-started':
+      case 'assistant/attempt':
       case 'assistant/message': {
         if (state.step && state.step.span.attributes['dsh.step.number'] === data.step
           && (data.turn === undefined || state.step.span.attributes['dsh.turn.number'] === data.turn)) {
+          const { events } = state.step.span
+          if (event.type !== 'assistant/message') {
+            const name = event.type === 'llm/retry-started' ? 'model.retry' : 'model.attempt.ended'
+            if (!state.step.responded && events.length < MAX_STEP_EVENTS - 3) events.push({ name, time: nanos(eventTime) })
+            return
+          }
+          // Only the first timed delta matters. Never export the stream itself.
+          const first = Array.isArray(data.stream) && data.stream.find(item =>
+            ['text-chunks', 'reasoning-chunks', 'tool-call-chunks'].includes(item?.type))
+          if (!state.step.responded && Number.isSafeInteger(first?.time0) && first.time0 >= state.step.startMs && first.time0 <= eventTime) {
+            events.push({ name: 'model.first_token', time: nanos(first.time0) })
+          }
+          if (!state.step.responded) events.push({ name: data.interrupted ? 'model.interrupted' : 'model.response', time: nanos(eventTime) })
+          state.step.responded = true
           state.step.usage = data.usage
           if (state.step.span.content) {
             const output = assistantTraceText(data.message)
@@ -480,14 +536,14 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
         return
       }
       case 'tool/call': {
-        const parentSpanId = state.step?.span.spanId || ''
+        const parentSpanId = state.step?.span.spanId || state.turn?.span.spanId || ''
         state.tools.set(data.callId, {
           span: startSpan(state, `execute_tool ${data.name || 'tool'}`, eventTime, parentSpanId, {
             'langfuse.observation.type': 'tool',
             'gen_ai.operation.name': 'execute_tool',
             'gen_ai.tool.name': data.name || '',
             'dsh.tool.call_id': data.callId,
-          }),
+          }, 'tool.started'),
           startMs: eventTime,
         })
         return
@@ -497,8 +553,15 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
         const call = state.tools.get(callId)
         if (!call) return
         state.tools.delete(callId)
+        // DSH repairs an interrupted tool with a synthetic error result. The
+        // actual outcome is unknown, so this is not evidence of a tool failure.
+        if (data.error?.code === 'TOOL_OUTCOME_UNKNOWN') {
+          finishSpan(call.span, eventTime, 'tool.interrupted')
+          return
+        }
         const failed = Boolean(data.error) || data.message?.isError === true
-        finishSpan(call.span, eventTime, failed && data.error?.code ? { 'error.type': data.error.code } : {}, failed)
+        finishSpan(call.span, eventTime, failed ? 'tool.failed' : 'tool.completed',
+          failed && data.error?.code ? { 'error.type': data.error.code } : {}, failed)
         return
       }
       case CODEX_TOOL_EVENT: {
@@ -515,7 +578,7 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
               'gen_ai.tool.name': data.name || '',
               'dsh.tool.call_id': callId,
               'dsh.tool.phase': 'started',
-            }),
+            }, 'tool.started'),
             startMs: eventTime,
           })
           return
@@ -526,7 +589,7 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
         state.tools.delete(callId)
         const failed = data.phase === 'failed'
         const errorType = failed ? data.error?.code || data.error?.name : ''
-        finishSpan(call.span, eventTime, {
+        finishSpan(call.span, eventTime, failed ? 'tool.failed' : 'tool.completed', {
           'dsh.tool.phase': data.phase,
           ...(errorType ? { 'error.type': errorType } : {}),
         }, failed)
@@ -560,20 +623,21 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
             attributes['gen_ai.usage.cache_creation.input_tokens'] = step.usage.cacheWriteTokens
         }
         if (state.model) attributes['langfuse.observation.model.name'] = state.model
-        finishSpan(step.span, eventTime, attributes)
+        finishSpan(step.span, eventTime, 'model.step.ended', attributes)
         flushSoon()
         return
       }
       case 'turn/end': {
+        interruptOpenCalls(state, eventTime)
         if (state.turn) {
           const reason = typeof data.reason === 'string' ? data.reason : data.reason?.kind
-          const failed = reason === 'error'
-          finishSpan(state.turn.span, eventTime, { 'dsh.turn.reason': reason || '',
-            ...(failed ? { 'error.type': publicErrorCode(data.reason?.error, 'MODEL_ERROR') } : {}) }, failed)
+          const failed = ['error', 'blocked', 'max-tokens', 'interrupted'].includes(reason)
+          const lastEvent = failed && reason !== 'interrupted' ? 'run.failed' : ['aborted', 'cancelled', 'canceled'].includes(reason)
+            ? 'run.canceled' : ['success', 'completed'].includes(reason) ? 'run.completed' : 'run.interrupted'
+          finishSpan(state.turn.span, eventTime, lastEvent, { 'dsh.turn.reason': reason || '',
+            ...(failed ? { 'error.type': publicErrorCode(data.reason?.error, reason === 'error' ? 'MODEL_ERROR' : reason) } : {}) }, failed)
           state.turn = null
         }
-        state.step = null
-        state.tools.clear()
         flushSoon()
         return
       }

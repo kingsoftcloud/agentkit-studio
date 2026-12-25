@@ -110,6 +110,8 @@ const emit = (exporter, type, data, time) => exporter.onSessionEvent(session, { 
 const emitOn = (exporter, sessionId, type, data, time) => exporter.onSessionEvent({ id: sessionId }, { type, seq: 0, time, data })
 const allSpans = sent => sent.flatMap(item => item.payload.resourceSpans[0].scopeSpans[0].spans)
 const attributesOf = span => Object.fromEntries(span.attributes.map(item => [item.key, item.value]))
+const isEvent = span => attributesOf(span)['langfuse.observation.type']?.stringValue === 'event'
+const calls = sent => allSpans(sent).filter(span => !isEvent(span))
 
 test('only CloudMonitor indexes every DSH span by Runtime ID and retains the Agent name', async t => {
   const config = resolveObservabilityConfig({
@@ -140,7 +142,7 @@ test('only CloudMonitor indexes every DSH span by Runtime ID and retains the Age
     assert.equal(resource['agentengine.agent_id'].stringValue, 'ar-runtime')
     assert.equal(resource['agentengine.region'].stringValue, 'cn-beijing-6')
   }
-  const original = allSpans(primary)
+  const original = calls(primary)
   assert.deepEqual(original.map(span => span.name), ['execute_tool lookup', 'chat', 'dsh.turn'])
   assert.equal(allSpans(monitor).length, original.length)
   assert.doesNotMatch(JSON.stringify(primary), /gen_ai\.agentengine\.agent_(id|name)/)
@@ -149,7 +151,10 @@ test('only CloudMonitor indexes every DSH span by Runtime ID and retains the Age
     assert.equal(attrs['gen_ai.agentengine.agent_id'].stringValue, 'ar-runtime')
     assert.equal(attrs['gen_ai.agentengine.agent_name'].stringValue, 'test-ZF')
     assert.equal(attrs['agentengine.agent_id'].stringValue, 'ar-logical')
-    assert.deepEqual({ ...span, attributes: span.attributes.filter(a => !a.key.startsWith('gen_ai.agentengine.')) }, original[index])
+    const { events, ...parent } = span
+    assert.deepEqual({ ...parent, attributes: span.attributes.filter(a => !a.key.startsWith('gen_ai.agentengine.')) }, original[index])
+    const points = allSpans(primary).filter(s => s.parentSpanId === span.spanId && isEvent(s))
+    assert.deepEqual(events, points.map(s => ({ name: s.name, timeUnixNano: s.startTimeUnixNano })))
   }
 })
 
@@ -203,10 +208,12 @@ test('flush waits for both routes and a burst of finished steps keeps every span
   const primary = sent.filter(item => item.url === config.primary.url)
   const secondary = sent.filter(item => item.url === config.secondary.url)
   assert.ok(primary.length < 600, 'synchronous steps share requests')
-  const ids = batches => allSpans(batches).map(span => span.spanId)
+  assert.ok(primary.every(batch => allSpans([batch]).length <= 64), 'the batch limit includes event observations')
+  const ids = batches => calls(batches).map(span => span.spanId)
   assert.equal(ids(primary).length, 601)
   assert.equal(new Set(ids(primary)).size, 601)
   assert.deepEqual(ids(secondary), ids(primary))
+  assert.equal(allSpans(primary).filter(isEvent).length, 601 * 2)
 })
 
 test('managed runtime content is scoped to its invocation and primary OTLP route', async () => {
@@ -238,8 +245,9 @@ test('managed runtime content is scoped to its invocation and primary OTLP route
   exporter.stop()
   const primary = allSpans(sent.filter(item => item.url === config.primary.url))
   const secondary = allSpans(sent.filter(item => item.url === config.secondary.url))
-  assert.deepEqual(primary.map(span => span.spanId), secondary.map(span => span.spanId))
+  assert.deepEqual(primary.filter(s => !isEvent(s)).map(span => span.spanId), secondary.map(span => span.spanId))
   assert.doesNotMatch(JSON.stringify(sent), /PRIVATE_(TOKEN|REASONING|IMAGE|TOOL_BODY)|QUJDRA==|OTHER_RUNTIME/)
+  assert.doesNotMatch(JSON.stringify(primary.filter(isEvent)), /observation\.(input|output)|gen_ai\.|业务提示词|回答1|问题1|🧪/)
   assert.doesNotMatch(JSON.stringify(secondary), /observation\.(input|output)|gen_ai\.(input.messages|output.messages|system_instructions)|业务提示词|回答1|问题1|🧪/)
   const generation = primary.find(span => span.name === 'chat')
   const attrs = attributesOf(generation)
@@ -306,7 +314,7 @@ test('projects real session events into a turn, generation and tool span', async
   assert.deepEqual(sent.map(item => item.url).sort(), [
     'https://cloudmonitor.example/v1/traces', 'https://langfuse.example/api/public/otel/v1/traces',
   ])
-  const spans = sent[0].payload.resourceSpans[0].scopeSpans[0].spans
+  const spans = calls([sent[0]])
   assert.equal(spans.length, 2, 'tool span and generation span (turn still open)')
   const generation = spans.find(span => span.name === 'chat')
   assert.equal(generation.parentSpanId.length, 16)
@@ -343,11 +351,16 @@ test('keeps failed tool results and never emits content attributes', async () =>
   emit(exporter, 'step/start', { turn: 1, step: 1 }, 110)
   emit(exporter, 'tool/call', { turn: 1, step: 1, callId: 'c2', name: 'shell', arguments: '{"secret":"x"}' }, 120)
   emit(exporter, 'tool/result', { turn: 1, step: 1, message: { toolCallId: 'c2', isError: true }, error: { name: 'ToolError', code: 'TOOL_FAILED' } }, 130)
+  emit(exporter, 'turn/end', { turn: 1, reason: { kind: 'error', error: { message: 'secret' } } }, 140)
   await exporter.flush()
   exporter.stop()
   const spans = sent[0].payload.resourceSpans[0].scopeSpans[0].spans
   const tool = spans.find(span => span.name === 'execute_tool shell')
   assert.deepEqual(tool.status, { code: 2 })
+  const failures = spans.filter(span => isEvent(span) && span.status.code === 2)
+  assert.deepEqual(failures.map(span => span.name), ['tool.failed', 'run.failed'])
+  assert.equal(failures[0].parentSpanId, tool.spanId)
+  assert.equal(failures[1].parentSpanId, spans.find(span => span.name === 'dsh.turn').spanId)
   const serialized = JSON.stringify(sent[0].payload)
   assert.ok(!serialized.includes('secret'), 'arguments are never exported')
   assert.ok(!serialized.includes('messages'), 'message content is never exported')
@@ -440,7 +453,8 @@ test('associates spans with the run identity and uses the InvocationId hex as th
   exporter.stop()
 
   const spans = [...new Map(allSpans(sent).map(span => [span.spanId, span])).values()]
-  assert.equal(spans.length, 3, 'turn, generation and tool spans')
+  assert.equal(spans.filter(s => !isEvent(s)).length, 3, 'turn, generation and tool spans')
+  assert.equal(spans.filter(isEvent).length, 6)
   for (const span of spans) {
     assert.equal(span.traceId, invocationTraceId, 'every run span shares the InvocationId hex trace id')
     const attributes = attributesOf(span)
@@ -540,6 +554,77 @@ test('keeps the session trace id and exports no identity attributes without a ru
   assert.ok(!keys.some(key => key.startsWith('agentengine.')))
   assert.ok(!keys.includes('langfuse.trace.name'))
   assert.equal(attributesOf(turn)['langfuse.session.id'].stringValue, 'session-1')
+})
+
+test('retries, timed output and cancelled tools stay attached to their call without copying content', async t => {
+  const config = resolveObservabilityConfig(baseEnv)
+  const sent = []
+  const exporter = createOtelExporter(config, {
+    send: async (url, headers, payload) => { sent.push({ url, payload }); return { ok: true } },
+  })
+  t.after(() => exporter.stop())
+  const step = { turn: 1, step: 1 }
+  emit(exporter, 'turn/start', { turn: 1 }, 100)
+  emit(exporter, 'step/start', step, 101)
+  emit(exporter, 'assistant/attempt', { ...step, error: 'private-error' }, 103)
+  emit(exporter, 'llm/retry-started', step, 104)
+  emit(exporter, 'llm/retry-started', { ...step, step: 2 }, 105)
+  emit(exporter, 'assistant/message', {
+    ...step, stream: [
+      { type: 'reasoning-chunks', time0: 106, text: 'private-stream' },
+      { type: 'tool-call-chunks', time0: 108, text: 'private-tool' },
+    ], usage: { inputTokens: 10, outputTokens: 2 },
+  }, 109)
+  emit(exporter, 'tool/call', { ...step, callId: 'a', name: 'lookup', arguments: 'private-args' }, 110)
+  emit(exporter, 'turn/end', { turn: 1, reason: { kind: 'aborted' } }, 115)
+  await exporter.flush()
+  const primary = sent.filter(item => item.url === config.primary.url)
+  const points = allSpans(primary).filter(isEvent)
+  const timeline = name => {
+    const parent = calls(primary).find(s => s.name === name)
+    return points.filter(s => s.parentSpanId === parent.spanId).map(s => s.name)
+  }
+  assert.deepEqual(timeline('chat'), [
+    'model.request', 'model.attempt.ended', 'model.retry', 'model.first_token', 'model.response', 'model.interrupted',
+  ])
+  assert.deepEqual(timeline('execute_tool lookup'), ['tool.started', 'tool.interrupted'])
+  assert.deepEqual(timeline('dsh.turn'), ['run.started', 'run.canceled'])
+  assert.equal(Number(points.find(s => s.name === 'model.first_token').startTimeUnixNano), 106e6)
+  assert.ok(points.every(s => s.startTimeUnixNano === s.endTimeUnixNano))
+  assert.doesNotMatch(JSON.stringify(points), /usage|private-|tool\.arguments/)
+  assert.doesNotMatch(JSON.stringify(sent), /private-/)
+})
+
+test('DSH terminal failures and repaired tool results retain their distinct outcomes', async t => {
+  const sent = []
+  const config = resolveObservabilityConfig(baseEnv)
+  const exporter = createOtelExporter(config, {
+    send: async (url, headers, payload) => { sent.push({ url, payload }); return { ok: true } },
+  })
+  t.after(() => exporter.stop())
+  for (const [index, kind] of ['blocked', 'max-tokens', 'interrupted', 'aborted'].entries()) {
+    const turn = index + 1
+    const time = turn * 10
+    emit(exporter, 'turn/start', { turn }, time)
+    if (kind === 'aborted') {
+      emit(exporter, 'step/start', { turn, step: 1 }, time + 1)
+      emit(exporter, 'tool/call', { turn, step: 1, name: 'lookup', callId: 'pending' }, time + 2)
+      emit(exporter, 'tool/result', { turn, step: 1, message: { toolCallId: 'pending', isError: true },
+        error: { code: 'TOOL_OUTCOME_UNKNOWN' } }, time + 3)
+      emit(exporter, 'step/end', { turn, step: 1 }, time + 4)
+    }
+    emit(exporter, 'turn/end', { turn, reason: { kind } }, time + 5)
+  }
+  await exporter.flush()
+  const primary = allSpans(sent.filter(item => item.url === config.primary.url))
+  const turns = primary.filter(span => span.name === 'dsh.turn')
+  assert.deepEqual(turns.map(span => span.status.code), [2, 2, 2, 1])
+  assert.deepEqual(primary.filter(s => isEvent(s) && s.name !== 'run.started' && s.name.startsWith('run.'))
+    .map(s => [s.name, s.status.code]), [['run.failed', 2], ['run.failed', 2], ['run.interrupted', 2], ['run.canceled', 1]])
+  const tool = primary.find(s => s.name === 'execute_tool lookup')
+  assert.equal(tool.status.code, 1)
+  assert.equal(attributesOf(tool)['error.type'], undefined)
+  assert.deepEqual(primary.filter(s => s.parentSpanId === tool.spanId).map(s => s.name), ['tool.started', 'tool.interrupted'])
 })
 
 test('installManagedObservability self-gates and registers a session listener', () => {

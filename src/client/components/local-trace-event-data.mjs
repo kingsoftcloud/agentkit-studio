@@ -7,6 +7,9 @@ export const SPAN_LABELS = {
 const labels = {
   ...SPAN_LABELS, 'assistant/message': '模型回复', 'assistant/attempt': '模型尝试结束', 'run.started': '运行开始', 'run.completed': '运行完成', 'run.failed': '运行失败',
   'run.canceled': '运行取消', 'run.interrupted': '运行中断', exception: '异常',
+  'model.first_token': '首个输出片段', 'model.response': '模型响应', 'model.retry': '模型重试',
+  'model.attempt.ended': '模型尝试结束', 'model.step.ended': '模型步骤结束', 'model.interrupted': '模型响应中断',
+  'tool.interrupted': '工具调用中断',
 };
 const number = new Intl.NumberFormat('zh-CN');
 const list = value => Array.isArray(value) ? value : [];
@@ -191,6 +194,35 @@ function recoverCallEvents(records, calls, trace, turn, append) {
     for (const e of previous) records.splice(records.indexOf(e), 1);
     append(facts, 'session');
   }
+}
+
+// A stored receipt may have only the run's event stream and projected point
+// spans. Match those by their recorded identity, never by time alone.
+export function eventsForSpan(trace, span) {
+  if (list(span.events).length) return span.events;
+  const id = span.spanId || span.id;
+  const events = list(trace.events).length ? trace.events : list(trace.event);
+  const legacy = [];
+  const matches = events.filter((event, index) => {
+    if (!event || !matchesEventTurn({ raw: event, payload: event.payload }, trace)) return false;
+    const linked = event.spanId || event.span_id || event.payload?.spanId || event.payload?.span_id;
+    if (linked) return linked === id;
+    const type = event.event_type || event.type;
+    if (span.name === 'run' && !span.parentSpanId && string(type).startsWith('run.')) {
+      return event.run_id && event.run_id === span.attributes?.['run.id']
+        && event.session_id && event.session_id === span.attributes?.['session.id'];
+    }
+    if (type !== span.name || event.at == null || event.at !== span.startedAt) return false;
+    if (Number.isInteger(span.eventIndex)) return span.eventIndex === index;
+    if (event.seq != null) return event.seq === span.attributes?.seq;
+    // Older point spans defaulted a missing seq to zero. Require the exact
+    // projection, including callId when present, and reject ambiguous matches.
+    if (span.kind === 'INTERNAL' && span.startedAt === span.endedAt && span.attributes?.seq === 0
+      && event.run_id && event.session_id
+      && JSON.stringify({ seq: 0, ...event.payload }) === JSON.stringify(span.attributes)) legacy.push(event);
+    return false;
+  });
+  return !matches.length && legacy.length === 1 ? legacy : matches;
 }
 
 export function buildLocalTraceEvents(trace, conversation) {

@@ -84,7 +84,7 @@ test('syncTrace projects events into OTLP and persists', async () => {
     });
     const trace = await obs.get('trace_abc');
     assert.equal(trace.agentId, 'ar-1');
-    assert.ok(trace.spans.length >= 1);
+    assert.deepEqual(trace.spans.slice(1).map(span => span.eventIndex), [0, 1, 2, 3]);
     assert.equal(trace.tokenUsage.totalTokens, 150);
     assert.ok(trace.otlp?.resourceSpans?.length > 0);
     const listed = await obs.list({});

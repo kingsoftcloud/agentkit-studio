@@ -9,6 +9,41 @@ import { localTraceSummary } from '../src/client/components/local-run-metrics.mj
 const { TraceEvents, SpanDetails } = createLocalTraceFacts({ React });
 const render = (Component, props) => renderToStaticMarkup(React.createElement(Component, props));
 
+test('receipt events use the timeline without exposing dialogue, provider payloads or credentials', () => {
+  const trace = { executionLocation: 'cloud', traceId: 'dsh_test', agentId: 'agent', events: [
+    { event_type: 'turn.input', payload: { chars: 9, text: 'input-canary' } },
+    { event_type: 'turn.reasoning', payload: { text: 'private-canary' } },
+    { event_type: 'tool.started', payload: { name: 'lookup token=secret-canary', arguments: 'args-canary' } },
+    { event_type: 'model.usage', payload: { usage: { inputTokens: 7, outputTokens: 2 } } },
+  ] };
+  for (const row of [trace, { ...trace, executionLocation: 'local', provenance: { actualLocation: 'cloud' } }]) {
+    const html = render(TraceEvents, { trace: row });
+    assert.match(html, /事件时间线.*用户输入.*9 字符.*开始工具调用.*lookup.*9 Tokens/);
+    assert.doesNotMatch(html, /-canary|ak-event-trigger/);
+  }
+});
+
+test('receipt Span timeline uses exact associations and never falls back to the whole Trace', () => {
+  const root = { spanId: 'root', name: 'run', attributes: { 'run.id': 'run-1', 'session.id': 's' } };
+  const child = { spanId: 'tool', name: 'tool.started', startedAt: 80, attributes: { seq: 8 }, events: [] };
+  const trace = { executionLocation: 'cloud', runId: 'run-1', sessionId: 's', spans: [root, child], events: [
+    { event_type: 'run.started', run_id: 'run-1', session_id: 's' },
+    { event_type: 'run.failed', run_id: 'run-2', session_id: 's' },
+    { event_type: 'tool.started', at: 80, seq: 8 },
+    { event_type: 'tool.completed', at: 100, span_id: 'tool' },
+    { event_type: 'tool.failed', span_id: 'other' },
+    { event_type: 'turn.input' },
+  ] };
+  const html = span => render(TraceEvents, { trace, span });
+  assert.match(html(root), /运行开始/);
+  assert.doesNotMatch(html(root), /运行失败|工具调用|用户输入/);
+  assert.match(html(child), /开始工具调用.*工具调用完成/);
+  assert.doesNotMatch(html(child), /工具调用失败|运行开始|用户输入/);
+  assert.match(html({ spanId: 'unknown' }), /此 Span 暂无关联事件/);
+  assert.match(html({ spanId: 'a', events: [{ name: 'own-event' }] }), /own-event/);
+  assert.match(html(), /运行开始.*工具调用失败.*用户输入/);
+});
+
 test('local Trace summary separates measured metrics from precise dates and complete related IDs', () => {
   const trace = { agentId: 'agent', sessionId: 'session', runId: 'run_' + 'b'.repeat(64),
     startedAt: '2026-12-10T03:15:58.280Z', completedAt: '2026-12-10T03:15:59.517Z', durationMs: 1237,
