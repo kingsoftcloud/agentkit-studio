@@ -1,4 +1,10 @@
 export default String.raw`
+.ak-set-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.ak-local-evaluation table[aria-label="评测集"] { width: 100%; min-width: 620px; table-layout: fixed; }
+.ak-local-evaluation table[aria-label="评测集"] :is(th, td):nth-child(2),
+.ak-local-evaluation table[aria-label="评测集"] :is(th, td):nth-child(3) { width: 12%; }
+.ak-local-evaluation table[aria-label="评测集"] :is(th, td):last-child { width: 174px; }
+.ak-eval-case-heading .af-select.ak-set-choice { width: auto; max-width: 100%; min-width: 0; margin-inline-end: auto; }
 .ak-eval-case { display: grid; gap: 14px; container-type: inline-size; font-size: 13px; color: var(--observe-ink); }
 .ak-eval-case > .studio-tabs { margin-bottom: 0; }
 .ak-eval-case :is(h3,h4,p,pre,dl,dd) { margin: 0; }
@@ -42,6 +48,7 @@ export default String.raw`
 .ak-eval-sample details pre { margin-top: 8px; font: 12px/1.6 ui-monospace, monospace; }
 .ak-eval-sample-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 8px 24px; }
 .ak-eval-sample-fields > div { display: grid; grid-template-columns: minmax(60px, 6em) minmax(0, 1fr); gap: 8px; }
+.ak-eval-sample-fields.ak-set-rules > div { grid-template-columns: fit-content(55%) minmax(0, 1fr); gap: 16px; }
 .ak-eval-sample-fields dt { color: var(--observe-secondary); }
 .ak-eval-sample-fields :is(dd,dt) { overflow-wrap: anywhere; }
 .ak-eval-sample summary, .ak-eval-checks summary { cursor: pointer; }

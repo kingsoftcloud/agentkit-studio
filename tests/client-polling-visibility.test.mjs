@@ -927,7 +927,7 @@ test('local evaluation controls query the Host page and keep counts, scores and 
       requests.push(query);
       return pageEvaluationRuns(runs.filter(row => row.agentId === query.agentId), query);
     } } });
-  const props = { evalsets: [{ id: 'suite', name: '回归集', caseCount: 2 }], targets: [], unavailable: [] };
+  const props = { evalsets: [{ id: 'suite', name: '回归集', version: 2, caseCount: 2 }], sets: { tools() {}, actions() {} }, targets: [], unavailable: [] };
   const Page = () => View({ ...props, runList: useRuns('agent', props.targets) });
   const settle = () => runtime.settle(Page);
   const find = (type, label) => walk(runtime.tree()).find(node => node.type === type && node.props['aria-label'] === label);
@@ -957,6 +957,16 @@ test('local evaluation controls query the Host page and keep counts, scores and 
   await settle();
   assert.equal(requests.at(-1).order, 'asc');
   assert.equal(cells()[0][0].children[0], 'archive-0');
+  const statusOptions = () => walk(find('select', '评测状态')).filter(node => node.type === 'option');
+  const expectedStatuses = ['all', 'pending', 'queued', 'admitting', 'running', 'succeeded', 'passed',
+    'completed', 'partial', 'failed', 'error', 'skipped', 'interrupted'];
+  assert.deepEqual(statusOptions().map(option => option.props.value), expectedStatuses);
+  assert.equal(new Set(statusOptions().map(option => option.children[0])).size, expectedStatuses.length);
+  find('select', '评测状态').props.onChange({ target: { value: 'pending' } });
+  await settle();
+  assert.equal(requests.at(-1).status, 'pending');
+  assert.equal(cells()[0][0], '没有符合条件的记录。');
+  assert.deepEqual(statusOptions().map(option => option.props.value), expectedStatuses);
   find('select', '评测状态').props.onChange({ target: { value: 'failed' } });
   await settle();
   assert.equal(cells().length, 1);
@@ -970,7 +980,8 @@ test('local evaluation controls query the Host page and keep counts, scores and 
   assert.equal(cells()[0][0], '没有符合条件的记录。');
   walk(runtime.tree()).find(node => node.type === 'nav').props.onChange('sets');
   await settle();
-  assert.equal(cells()[0][0], '回归集');
+  assert.equal(cells()[0][0].children[0], '回归集');
+  assert.equal(cells()[0][1], 'v2');
 });
 
 test('changing pages discards late evaluation responses and keeps the new page visible', async () => {

@@ -1,10 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createHostRemote } from '../src/client/remote/host-client.mjs';
 import { createStudioHostRemote } from '../src/host-remote.mjs';
+import { createStudioEvaluation } from '../src/studio-evaluation.mjs';
 import { createEvaluationRoutes } from '../src/host/routes/evaluations.mjs';
 import { dshTurnTraceId } from '../src/host/services/dsh-turn-observation.mjs';
 import { readEvaluationCaseTrace } from '../src/host/services/evaluation-case-trace.mjs';
+
+async function evalsetRemote(t) {
+  const storeDir = await mkdtemp(join(tmpdir(), 'studio-remote-sets-'));
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  const evaluation = createStudioEvaluation({ storeDir, resolveTarget: async () => ({ agentId: 'A' }) });
+  const route = createEvaluationRoutes({
+    studioEvaluationPromise: Promise.resolve(evaluation),
+    agentStorePromise: Promise.resolve({ get: async id => ['A', 'B'].includes(id) ? { id } : null }),
+  });
+  return createHostRemote({ rpc: { call: (_channel, endpoint, payload, signal) => route(endpoint, payload, signal) } },
+    { window: { location: { hash: '' } } });
+}
+
+function evalsetFile(input) {
+  const body = new FormData();
+  body.append('file', new Blob([`name: qa\ncases:\n  - input: ${input}\n    reference_output: answer`]), 'qa.yaml');
+  return body;
+}
+
 test('a real FormData file reaches the Host as its content and filename', async () => {
   let sent;
   const remote = createHostRemote({ rpc: { call: async (_channel, endpoint, payload) => { sent = { endpoint, payload }; return { ok: true, value: { id: 'evalset-test' } }; } } }, { window: { location: { origin: 'http://localhost', hash: '' } } });
@@ -12,6 +35,54 @@ test('a real FormData file reaches the Host as its content and filename', async 
   const result = await remote.importEvaluationFile(form);
   assert.deepEqual(sent, { endpoint: 'evaluations/import', payload: { content: 'cases:\n - input: test', fileName: 'acceptance.yaml' } });
   assert.equal(result.id, 'evalset-test');
+});
+
+test('desktop evalsets keep Agent ownership, conflict details and pinned run samples through deletion', async t => {
+  const remote = await evalsetRemote(t);
+  const scope = { agentId: 'A' }, selected = { ...scope, evalsetId: 'qa' };
+  const first = await remote.importEvaluationFile(evalsetFile('original'), scope);
+  assert.deepEqual((await remote.evaluationSets(scope)).items, [first]);
+  assert.equal(first.cases, undefined);
+  assert.deepEqual((await remote.evaluationSets({ agentId: 'B' })).items, []);
+  await assert.rejects(remote.importEvaluationFile(evalsetFile('changed'), scope), {
+    code: 'EVALSET_EXISTS', details: { id: 'qa', name: 'qa', version: 1, revision: first.revision },
+  });
+  const latest = await remote.importEvaluationFile(evalsetFile('changed'), { ...scope, expectedRevision: first.revision });
+  const detail = await remote.evaluationSet({ ...selected, revision: first.revision });
+  assert.deepEqual(detail.versions.map(v => v.revision), [latest.revision, first.revision]);
+  assert.equal(detail.cases[0].input, 'original');
+  const create = { ...scope, evalsetFile: 'qa', target: { kind: 'studio_build', locator: 'build-A' } };
+  await assert.rejects(remote.createEvaluation(create), { code: 'EVALSET_REVISION_REQUIRED' });
+  const run = await remote.createEvaluation({ ...create, evalsetRevision: first.revision });
+  assert.equal(run.evalsetVersion, 1);
+  const copy = await remote.copyEvaluationSet({ sourceAgentId: 'A', targetAgentId: 'B', evalsetId: 'qa', revision: first.revision });
+  assert.equal(copy.agentId, 'B');
+  assert.notEqual(copy.revision, first.revision);
+  await assert.rejects(remote.createEvaluation({ ...create, evalsetRevision: copy.revision }), { code: 'EVALSET_REVISION_CONFLICT' });
+  await assert.rejects(remote.copyEvaluationSet({ sourceAgentId: 'A', targetAgentId: 'B', evalsetId: 'qa', revision: latest.revision }),
+    { code: 'EVALSET_EXISTS', details: { id: 'qa', name: 'qa', version: 1, revision: copy.revision } });
+  await assert.rejects(remote.deleteEvaluationSet({ ...selected, expectedRevision: first.revision }), { code: 'EVALSET_REVISION_CONFLICT' });
+  await remote.deleteEvaluationSet({ ...selected, expectedRevision: latest.revision });
+  assert.deepEqual((await remote.evaluationSets(scope)).items, []);
+  assert.equal((await remote.evaluationSet({ agentId: 'B', evalsetId: 'qa' })).cases[0].input, 'original');
+  const history = await remote.evaluationRun(run.id);
+  assert.equal(history.evalsetRevision, first.revision);
+  assert.equal(history.cases[0].sample.input, 'original');
+});
+
+test('desktop evalset actions reject missing Agents and unsafe identifiers', async t => {
+  const remote = await evalsetRemote(t);
+  const missing = { agentId: 'missing', evalsetId: 'qa' };
+  const invalidAgent = { code: 'EVALUATION_AGENT_NOT_FOUND' };
+  await assert.rejects(remote.evaluationSets({}), invalidAgent);
+  await assert.rejects(remote.importEvaluationFile(evalsetFile('invalid'), missing), invalidAgent);
+  await assert.rejects(remote.evaluationSet(missing), invalidAgent);
+  await assert.rejects(remote.deleteEvaluationSet(missing), invalidAgent);
+  await assert.rejects(remote.copyEvaluationSet({ sourceAgentId: 'missing', targetAgentId: 'B' }), invalidAgent);
+  await assert.rejects(remote.copyEvaluationSet({ sourceAgentId: 'A', targetAgentId: 'missing' }), invalidAgent);
+  await assert.rejects(remote.evaluationSet({ agentId: 'A', evalsetId: '../qa' }), { code: 'EVALSET_ID_INVALID' });
+  await assert.rejects(remote.evaluationSet({ evalsetId: 'qa' }), invalidAgent);
+  await assert.rejects(remote.copyEvaluationSet({ targetAgentId: 'B', evalsetId: 'qa' }), invalidAgent);
 });
 
 test('the workbench requests evaluation summaries from the Host for its own Agent', async () => {

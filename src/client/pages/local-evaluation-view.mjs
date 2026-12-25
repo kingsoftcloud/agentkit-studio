@@ -1,5 +1,6 @@
 import { agentStatus, createAgentTableControls, agentIcon } from '../components/agent-table.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
+import { versionLabel } from '../components/evaluation-sets.mjs';
 import { localRunCount, localRunMetrics } from '../components/local-run-metrics.mjs';
 import { operationalDate, operationalId, operationalLabel } from '../state/operational-data.mjs';
 import { evaluationStates as states } from '../../evaluation-run-list.mjs';
@@ -8,7 +9,9 @@ const tabs = [
   { id: 'runs', label: '运行记录' }, { id: 'sets', label: '评测集' }, { id: 'targets', label: '评测目标' },
 ];
 const stateOf = row => String(row?.status || '').toLowerCase();
-const setName = row => operationalLabel(row.evalset, row.evalsetName || row.evalsetId);
+const runStates = Object.keys(states).filter(id => id !== 'ready'); // ready 仅用于评测目标
+const filterLabels = { succeeded: '执行成功', error: '执行错误' };
+const setName = row => row.evalset?.version ? versionLabel(row.evalset) : operationalLabel(row.evalset, row.evalsetName || row.evalsetId);
 const targetName = row => operationalLabel(row.target, row.targetId || row.target?.id);
 const caseCount = row => row.caseCount ?? row.cases?.length;
 const totalCases = row => row.summary?.totalCases ?? row.summary?.total ?? row.progress?.total;
@@ -33,7 +36,7 @@ export function createLocalEvaluationView(ui) {
   const { Table, Search, Filter, Sort, Pager } = createAgentTableControls(ui);
   const status = row => agentStatus(h, states[stateOf(row)] || [row.status || missing, 'neutral']);
 
-  return function LocalEvaluationView({ runList, evalsets, targets, unavailable, busy, error, message, refresh, onCreate, onOpen, dialogs }) {
+  return function LocalEvaluationView({ runList, evalsets, sets, targets, unavailable, busy, error, message, refresh, onCreate, onOpen, dialogs }) {
     const [tab, setTab] = useState('runs');
     const [catalogSearch, setCatalogSearch] = useState('');
     const [page, setPage] = useState(1);
@@ -41,9 +44,9 @@ export function createLocalEvaluationView(ui) {
     const isRuns = tab === 'runs';
     const label = tabs.find(item => item.id === tab).label;
     const { status: state, order } = runList.query;
-    const availableStates = new Set(runList.statuses);
+    const availableStates = new Set([...runStates, ...runList.statuses]);
     if (state !== 'all') availableStates.add(state);
-    const statusOptions = Array.from(availableStates, id => [id, states[id]?.[0] || id]);
+    const statusOptions = Array.from(availableStates, id => [id, filterLabels[id] || states[id]?.[0] || id]);
     const ascending = order === 'asc';
     const columns = {
       runs: [
@@ -57,8 +60,10 @@ export function createLocalEvaluationView(ui) {
           control: Sort({ label: '按开始时间排序', ascending, onClick: () => runList.change({ order: ascending ? 'desc' : 'asc' }) }) }],
       ],
       sets: [
-        ['评测集', row => operationalLabel(row, operationalId(row))], ['格式', row => row.sourceFormat || missing],
+        ['评测集', row => Button({ className: 'ak-agent-text-action', title: row.name, onClick: () => sets.open('detail', row) }, row.name)],
+        ['版本', row => 'v' + row.version],
         ['用例数', row => caseCount(row) ?? missing], ['更新时间', row => operationalDate(row.updatedAt || row.createdAt)],
+        ['操作', row => sets.actions(row)],
       ],
       targets: [
         ['评测目标', row => operationalLabel(row, operationalId(row))], ['Build ID', row => operationalId(row)],
@@ -81,7 +86,7 @@ export function createLocalEvaluationView(ui) {
       ['进行中', stats?.active, '失败 ' + localRunCount(stats?.failed), 'runs'],
     ].map(([name, value, detail, key]) => (key === 'runs' ? !stats : unavailable.includes(key))
       ? [name, missing, (key === 'runs' ? runList.loading : busy) ? '读取中…' : '暂不可用'] : [name, localRunCount(value), detail, value]);
-    const empty = { runs: '暂无评测记录，可点击“新建评测”开始。', sets: '暂无评测集，可在新建评测时导入 JSON 或 YAML 文件。', targets: '暂无可用目标，请先为当前 Agent 完成本地构建。' };
+    const empty = { runs: '暂无评测记录，可点击“新建评测”开始。', sets: '当前 Agent 暂无评测集，可导入 YAML 或 JSON 文件。', targets: '暂无可用目标，请先为当前 Agent 完成本地构建。' };
 
     return h('section', { className: 'studio-operational-surface ak-observe ak-observe-workbench ak-local-evaluation', 'aria-label': '本地评测' },
       localRunMetrics(h, '评测指标', metrics),
@@ -89,7 +94,7 @@ export function createLocalEvaluationView(ui) {
         h(StudioSubnav, { variant: 'segmented', items: tabs, value: tab, ariaLabel: '本地评测视图',
           onChange: next => { setTab(next); setCatalogSearch(''); setPage(1); } }),
         h('div', { className: 'ak-observe-workbench-toolbar' },
-          Button({ variant: 'primary', 'aria-label': '新建评测', onClick: onCreate, disabled: unavailable.includes('targets') }, agentIcon(h, 'add'), '新建'),
+          tab === 'sets' ? sets.tools() : Button({ variant: 'primary', 'aria-label': '新建评测', onClick: () => onCreate(), disabled: unavailable.includes('targets') }, agentIcon(h, 'add'), '新建'),
           Search({ label: '搜索' + label, placeholder: '请输入关键词', value: query, busy: isRuns ? runList.loading : busy,
             onChange: event => { if (isRuns) runList.change({ q: event.target.value }); else { setCatalogSearch(event.target.value); setPage(1); } },
             refreshLabel: '刷新评测', onRefresh: isRuns ? runList.refresh : refresh })),

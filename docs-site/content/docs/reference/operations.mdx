@@ -1,17 +1,17 @@
 ---
 title: "控制协议"
-description: "185 个 operation id 的完整清单，按 26 个域分组，每条给出 Host 侧处理器位置。"
+description: "190 个 operation id 的完整清单，按 26 个域分组，每条给出 Host 侧处理器位置。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 传输约定
 
-控制通道固定为 `/agentkit`，共 185 个 operation id，分布在 26 个域。
+控制通道固定为 `/agentkit`，共 190 个 operation id，分布在 26 个域。
 
 | 约定 | 值 | 源码 |
 | --- | --- | --- |
-| 控制通道 | `/agentkit` | `src/contracts/operations.mjs:194` |
+| 控制通道 | `/agentkit` | `src/contracts/operations.mjs:199` |
 | 请求信封 | `{ operationId, payload }`，payload 必须是可序列化 JSON | `src/contracts/wire.mjs` |
 | 响应信封 | `{ ok: true, value }` 或 `{ ok: false, error }` | `src/contracts/wire.mjs` |
 | 取消 | 第四个参数 `AbortSignal`；取消后只回一个终态信封，不重试未知副作用 | `src/contracts/definitions.mjs:8` |
@@ -46,7 +46,7 @@ description: "185 个 operation id 的完整清单，按 26 个域分组，每�
 | `operations` | 2 | 长操作的列出与取消。 |
 | `schedules` | 7 | 计划任务的增删改查、手动触发与执行记录。 |
 | `traces` | 11 | 调用链概览、列表、详情与 OTLP 接收。 |
-| `evaluations` | 8 | 评测创建、查询、目标、评测集与导入。 |
+| `evaluations` | 13 | 评测运行、目标与评测集版本管理。 |
 | `server` | 1 | 服务端动作入口。 |
 | `deployments` | 17 | 部署的准备、创建、更新、对账、日志与删除。 |
 
@@ -215,14 +215,19 @@ description: "185 个 operation id 的完整清单，按 26 个域分组，每�
 | `traces` | `traces/cloud-agent-trace` | cloud-agent-trace | `src/host/routes/traces.mjs:16` |
 | `traces` | `traces/cloud-turns` | cloud-turns | `src/host/routes/traces.mjs:13` |
 | `traces` | `traces/cloud-turn-diagnosis` | cloud-turn-diagnosis | `src/host/routes/traces.mjs:12` |
-| `evaluations` | `evaluations/list` | 列出 | `src/host/routes/evaluations.mjs:11` |
-| `evaluations` | `evaluations/create` | 创建 | `src/host/routes/evaluations.mjs:32` |
-| `evaluations` | `evaluations/get` | 读取 | `src/host/routes/evaluations.mjs:15` |
-| `evaluations` | `evaluations/case-trace` | case-trace | `src/host/routes/evaluations.mjs:17` |
-| `evaluations` | `evaluations/case-output` | case-output | `src/host/routes/evaluations.mjs:20` |
-| `evaluations` | `evaluations/targets` | 列出目标 | `src/host/routes/evaluations.mjs:26` |
-| `evaluations` | `evaluations/evalsets` | 读取评测集 | `src/host/routes/evaluations.mjs:28` |
-| `evaluations` | `evaluations/import` | 导入 | `src/host/routes/evaluations.mjs:30` |
+| `evaluations` | `evaluations/list` | 列出 | `src/host/routes/evaluations.mjs:16` |
+| `evaluations` | `evaluations/create` | 创建 | `src/host/routes/evaluations.mjs:56` |
+| `evaluations` | `evaluations/get` | 读取 | `src/host/routes/evaluations.mjs:20` |
+| `evaluations` | `evaluations/case-trace` | case-trace | `src/host/routes/evaluations.mjs:22` |
+| `evaluations` | `evaluations/case-output` | case-output | `src/host/routes/evaluations.mjs:25` |
+| `evaluations` | `evaluations/targets` | 列出目标 | `src/host/routes/evaluations.mjs:31` |
+| `evaluations` | `evaluations/evalsets` | 读取评测集 | `src/host/routes/evaluations.mjs:33` |
+| `evaluations` | `evaluations/import` | 导入 | `src/host/routes/evaluations.mjs:35` |
+| `evaluations` | `evaluations/agent-evalsets` | 列出 Agent 评测集 | `src/host/routes/evaluations.mjs:37` |
+| `evaluations` | `evaluations/agent-import` | 导入 Agent 评测集版本 | `src/host/routes/evaluations.mjs:43` |
+| `evaluations` | `evaluations/evalset` | 读取评测集版本和样本 | `src/host/routes/evaluations.mjs:37` |
+| `evaluations` | `evaluations/copy-evalset` | 复制评测集到本地 Agent | `src/host/routes/evaluations.mjs:50` |
+| `evaluations` | `evaluations/delete-evalset` | 删除 Agent 评测集 | `src/host/routes/evaluations.mjs:43` |
 | `server` | `server/action` | 执行动作 | `src/host/routes/server.mjs:15` |
 | `deployments` | `deployments/prepare` | 准备 | `src/host/routes/deployments.mjs:4`（前缀分发） |
 | `deployments` | `deployments/preparePublication` | preparePublication | `src/host/routes/deployments.mjs:4`（前缀分发） |
@@ -256,7 +261,7 @@ description: "185 个 operation id 的完整清单，按 26 个域分组，每�
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| operation id 数 | `185` | 新增或删除都是破坏性变更 |
+| operation id 数 | `190` | 新增或删除都是破坏性变更 |
 | 域数 | `26` | 新增域需要同步本页与路由 |
 | 通道 | `/agentkit` | 客户端硬编码，不可配置 |
 

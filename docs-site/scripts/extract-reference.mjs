@@ -171,6 +171,11 @@ const OPERATION_VERBS = {
   overview: ["读取概览", "Read overview"],
   otlp: ["接收 OTLP", "Ingest OTLP"],
   evalsets: ["读取评测集", "Read eval sets"],
+  "agent-evalsets": ["列出 Agent 评测集", "List Agent evaluation sets"],
+  "agent-import": ["导入 Agent 评测集版本", "Import an Agent evaluation set version"],
+  evalset: ["读取评测集版本和样本", "Get evaluation set versions and samples"],
+  "copy-evalset": ["复制评测集到本地 Agent", "Copy an evaluation set to a local Agent"],
+  "delete-evalset": ["删除 Agent 评测集", "Delete an Agent evaluation set"],
   import: ["导入", "Import"],
   targets: ["列出目标", "List targets"],
   action: ["执行动作", "Run action"],
@@ -295,8 +300,8 @@ const OPERATION_DOMAIN_SUMMARY = {
     "Trace overview, list, detail and OTLP ingest.",
   ],
   evaluations: [
-    "评测创建、查询、目标、评测集与导入。",
-    "Evaluation create, read, targets, eval sets and import.",
+    "评测运行、目标与评测集版本管理。",
+    "Evaluation runs, targets and evaluation set version management.",
   ],
   server: ["服务端动作入口。", "Server action entry point."],
   deployments: [

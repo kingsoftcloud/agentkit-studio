@@ -7,14 +7,16 @@
  * RunAgent Action); until then runs are recorded as pending and the runner
  * reports the gap.
  */
-import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, stat, writeFile, rename, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { closeSync, constants } from 'node:fs';
+import { mkdir, readdir, readFile, realpath, stat, writeFile, rename, rm } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import YAML from 'yaml';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import { pageEvaluationRuns } from './evaluation-run-list.mjs';
+import { openPrivate, privateDirectory, privateFile } from './host/private-state.mjs';
 const jsonSchema = new AjvJsonSchemaValidator();
 
 export class EvaluationError extends Error {
@@ -64,24 +66,29 @@ function parseEvalsetSource(raw, fileName = '') {
   throw new EvaluationError('EVALSET_FORMAT_INVALID', '无法识别的评测集格式', { hints: ['native: [{ id, input, assertions }]', 'studio_suite/v0: { apiVersion, metadata, cases }'] });
 }
 
-function normalizeNativeCase(raw, index) {
-  const item = raw || {};
-  const id = String(item.id || `case-${index + 1}`);
-  const input = String(item.input || item.prompt || '');
-  if (!input) throw new EvaluationError('EVALSET_CASE_INVALID', `用例 ${id} 缺少 input`, { caseId: id });
-  if (input.length > MAX_CASE_INPUT_CHARS) throw new EvaluationError('EVALSET_CASE_TOO_LARGE', `用例 ${id} 的 input 过大`, { caseId: id });
-  return { id, input, expectedOutput: item.expectedOutput ?? item.expected_output ?? null, assertions: normalizeAssertions(item.assertions || []), metadata: item.metadata || {}, raw: item };
+const answerOf = item => item?.expectedOutput ?? item?.expected_output ?? item?.reference_output ?? null;
+const studioTurns = item => Array.isArray(item?.turns) ? item.turns : [];
+
+// Older records kept some reference fields only in the original case. Project
+// them on read, without changing old scores or rewriting the archived sample.
+function withStoredReference(sample) {
+  if (!Array.isArray(sample.assertions)) sample = { ...sample, assertions: [] };
+  if (sample.expectedOutput != null || !sample.raw) return sample;
+  const turns = sample.sourceFormat === 'studio_suite/v0' ? studioTurns(sample.raw) : [];
+  return { ...sample, expectedOutput: answerOf(turns.at(-1)) ?? answerOf(sample.raw) };
 }
 
-function normalizeStudioCase(raw, index) {
+function normalizeCase(raw, index, turns) {
   const item = raw || {};
   const id = String(item.id || `case-${index + 1}`);
-  const turns = Array.isArray(item.turns) ? item.turns : [{ input: String(item.input || '') }];
-  const input = turns.map(turn => String(turn.input || turn?.input || '')).join('\n') || String(item.input || '');
+  const input = turns.map(turn => String(turn?.input || '')).join('\n') || String(item.input || item.prompt || '');
   if (!input) throw new EvaluationError('EVALSET_CASE_INVALID', `用例 ${id} 缺少 input`, { caseId: id });
   if (input.length > MAX_CASE_INPUT_CHARS) throw new EvaluationError('EVALSET_CASE_TOO_LARGE', `用例 ${id} 的 input 过大`, { caseId: id });
-  return { id, input, expectedOutput: turns[turns.length - 1]?.expectedOutput || turns[turns.length - 1]?.expected_output || null, assertions: normalizeAssertions(item.assertions || []), metadata: item.metadata || {}, raw: item };
+  return { id, input, expectedOutput: answerOf(turns.at(-1)) ?? answerOf(item), assertions: normalizeAssertions(item.assertions || []), metadata: item.metadata || {}, raw: item };
 }
+
+const normalizeNativeCase = (item, index) => normalizeCase(item, index, []);
+const normalizeStudioCase = (item, index) => normalizeCase(item, index, studioTurns(item));
 
 function normalizeAssertions(raw) {
   const items = Array.isArray(raw) ? raw : [];
@@ -166,9 +173,10 @@ function publicRun(record, currentSet) {
   }
   const cases = (record.caseResults || record.cases || []).map(item => {
     const id = item.caseId || item.id, current = byId.get(id);
+    const sample = item.sample || (current && matchesLegacyAssertions(current, item, record.config?.evaluators)
+      && caseSample(current, currentSet.sourceFormat, 'current-evalset'));
     return { ...item, id, name: item.caseId || item.name, durationMs: item.durationMs ?? item.latencyMs,
-      ...(!item.sample && current && matchesLegacyAssertions(current, item, record.config?.evaluators)
-        && { sample: caseSample(current, currentSet.sourceFormat, 'current-evalset') }),
+      ...(sample && { sample: withStoredReference(sample) }),
       ...(item.outputChars === undefined && item.output?.length === LEGACY_OUTPUT_LIMIT && { outputMayBeTruncated: true }) };
   });
   const assertions = cases.flatMap(item => (item.assertions || []).map(assertion => ({ ...assertion, name: `${item.caseId || item.id} · ${assertion.type}`, caseId: item.caseId || item.id })));
@@ -185,9 +193,50 @@ function runMetrics(record) {
 }
 
 function runSummary(run) {
-  const { id, agentId, target, targetId, evalset, evalsetId, evalsetName, status, startedAt, createdAt, completedAt, progress, score } = run;
-  return { id: id || run.runId, agentId, target, targetId, evalset, evalsetId, evalsetName,
+  const { id, agentId, target, targetId, evalset, evalsetId, evalsetName, evalsetRevision, evalsetVersion, status, startedAt, createdAt, completedAt, progress, score } = run;
+  return { id: id || run.runId, agentId, target, targetId, evalset, evalsetId, evalsetName, evalsetRevision, evalsetVersion,
     status, startedAt, createdAt, completedAt, progress, score, ...runMetrics(run) };
+}
+
+const evalsetKey = id => storageId(id, 'EVALSET_ID_INVALID', '评测集');
+const agentKey = id => storageId(id, 'INVALID_AGENT_ID', 'Agent');
+const missingSet = () => new EvaluationError('EVALSET_NOT_FOUND', '评测集不存在，请刷新列表');
+const staleSet = () => new EvaluationError('EVALSET_REVISION_CONFLICT', '评测集已变更，请刷新后重试');
+
+// Agent-owned versions never overwrite the global JSON files used by legacy reports.
+// One transaction checks the reviewed revision and publishes or deletes the set.
+async function withLibrary(storeDir, write, operation) {
+  // Older installations may have a non-private evalsets directory. Leave it
+  // alone and check for symlinks before creating the new private directory.
+  await mkdir(dirname(storeDir), { recursive: true, mode: 0o700 });
+  const directory = join(await realpath(dirname(storeDir)), basename(storeDir), 'evalsets', 'scoped');
+  privateDirectory(directory, true);
+  const path = join(directory, 'library.sqlite');
+  closeSync(openPrivate(path, constants.O_RDWR | constants.O_CREAT));
+  for (const suffix of ['-journal', '-wal', '-shm']) privateFile(path + suffix, true);
+  const db = new DatabaseSync(path);
+  try {
+    db.exec(`PRAGMA busy_timeout=2000;
+      CREATE TABLE IF NOT EXISTS versions (
+        agent TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL,
+        summary TEXT NOT NULL, samples TEXT NOT NULL, PRIMARY KEY(agent, id, version)
+      );`);
+    db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
+    const result = operation(db);
+    db.exec('COMMIT');
+    return result;
+  } finally { db.close(); }
+}
+
+function checkedHead(db, agentId, id, expectedRevision) {
+  const row = db.prepare('SELECT summary FROM versions WHERE agent=? AND id=? ORDER BY version DESC LIMIT 1').get(agentId, id);
+  const head = row && JSON.parse(row.summary);
+  if (head && expectedRevision === undefined) {
+    const { name, version, revision } = head;
+    throw new EvaluationError('EVALSET_EXISTS', '已存在同名评测集，请确认是否导入为新版本', { id, name, version, revision });
+  }
+  if (head?.revision !== expectedRevision) throw staleSet();
+  return head;
 }
 
 export function createStudioEvaluation({ storeDir, runner, resolveTarget, listBuilds } = {}) {
@@ -210,23 +259,50 @@ export function createStudioEvaluation({ storeDir, runner, resolveTarget, listBu
     await Promise.all([mkdir(evalsetsDir, { recursive: true, mode: 0o700 }), mkdir(runsDir, { recursive: true, mode: 0o700 }), mkdir(targetsDir, { recursive: true, mode: 0o700 })]);
   }
 
-  async function importEvalset({ content, fileName }) {
-    await ensureDirs();
+  async function saveVersion(owner, { id, name, description, sourceFormat, cases }, expectedRevision) {
+    const agentId = agentKey(owner);
+    const samples = JSON.stringify(cases);
+    return withLibrary(storeDir, true, db => {
+      const head = checkedHead(db, agentId, id, expectedRevision);
+      const now = new Date().toISOString();
+      const summary = { id, name, description, sourceFormat, agentId, caseCount: cases.length,
+        version: (head?.version || 0) + 1, revision: randomUUID(), createdAt: head?.createdAt || now, updatedAt: now,
+        digest: createHash('sha256').update(samples).digest('hex') };
+      db.prepare('INSERT INTO versions (agent, id, version, summary, samples) VALUES (?,?,?,?,?)')
+        .run(agentId, id, summary.version, JSON.stringify(summary), samples);
+      return summary;
+    });
+  }
+
+  async function importEvalset({ content, fileName, agentId, expectedRevision }) {
     const parsed = parseEvalsetSource(content, fileName);
-    const id = storageId(parsed.evalsetId, 'EVALSET_ID_INVALID', '评测集');
+    const id = evalsetKey(parsed.evalsetId);
     if (parsed.cases.length > MAX_EVALSET_CASES) throw new EvaluationError('EVALSET_TOO_LARGE', `评测集最多支持 ${MAX_EVALSET_CASES} 个用例`);
+    if (agentId !== undefined || expectedRevision !== undefined) {
+      if (!parsed.cases.length) throw new EvaluationError('EVALSET_CASE_INVALID', '评测集至少需要一个用例');
+      return saveVersion(agentId, { ...parsed, id }, expectedRevision);
+    }
+    await ensureDirs();
     const record = { ...parsed, id, caseCount: parsed.cases.length, updatedAt: new Date().toISOString(), createdAt: new Date().toISOString() };
     await publish(join(evalsetsDir, `${id}.json`), record);
     return record;
   }
 
-  async function listEvalsets() {
+  async function listEvalsets({ agentId } = {}) {
+    if (agentId !== undefined) {
+      const owner = agentKey(agentId);
+      return withLibrary(storeDir, false, db => ({ items: db.prepare(`
+        SELECT summary FROM versions WHERE agent=? AND (id, version) IN
+          (SELECT id, max(version) FROM versions WHERE agent=? GROUP BY id)
+        ORDER BY id`).all(owner, owner).map(row => JSON.parse(row.summary)) }));
+    }
     await ensureDirs();
     let names;
     try { names = await readdir(evalsetsDir); } catch { return { items: [] }; }
     const items = [];
     for (const name of names.filter(item => item.endsWith('.json')).sort()) {
-      try { items.push(JSON.parse(await readFile(join(evalsetsDir, name), 'utf8'))); } catch { /* skip corrupt */ }
+      const record = await readEvalset(name.slice(0, -5));
+      if (record) items.push(record);
     }
     return { items };
   }
@@ -237,6 +313,39 @@ export function createStudioEvaluation({ storeDir, runner, resolveTarget, listBu
       const value = JSON.parse(await readFile(join(evalsetsDir, `${id}.json`), 'utf8'));
       return value?.id === id && Array.isArray(value.cases) ? value : null;
     } catch { return null; }
+  }
+
+  async function getEvalset({ agentId, evalsetId, revision }) {
+    const id = evalsetKey(evalsetId);
+    const owner = agentKey(agentId);
+    return withLibrary(storeDir, false, db => {
+      const versions = db.prepare('SELECT summary FROM versions WHERE agent=? AND id=? ORDER BY version DESC')
+        .all(owner, id).map(row => JSON.parse(row.summary));
+      if (!versions.length) throw missingSet();
+      const selected = revision === undefined ? versions[0] : versions.find(item => item.revision === revision);
+      if (!selected) throw staleSet();
+      const { samples } = db.prepare('SELECT samples FROM versions WHERE agent=? AND id=? AND version=?').get(owner, id, selected.version);
+      return { ...selected, versions, cases: JSON.parse(samples) };
+    });
+  }
+
+  async function copyEvalset({ sourceAgentId, evalsetId, revision, targetAgentId, expectedRevision }) {
+    const owner = agentKey(targetAgentId);
+    if (!revision) throw staleSet();
+    if (agentKey(sourceAgentId) === owner)
+      throw new EvaluationError('EVALSET_COPY_TARGET_INVALID', '请选择其他 Agent');
+    const source = await getEvalset({ agentId: sourceAgentId, evalsetId, revision });
+    return saveVersion(owner, source, expectedRevision);
+  }
+
+  async function deleteEvalset({ agentId, evalsetId, expectedRevision }) {
+    const owner = agentKey(agentId), id = evalsetKey(evalsetId);
+    if (!expectedRevision) throw staleSet();
+    return withLibrary(storeDir, true, db => {
+      checkedHead(db, owner, id, expectedRevision);
+      db.prepare('DELETE FROM versions WHERE agent=? AND id=?').run(owner, id);
+      return { id, agentId: owner, deleted: true };
+    });
   }
 
   async function listTargets({ builds = [] } = {}) {
@@ -293,7 +402,7 @@ export function createStudioEvaluation({ storeDir, runner, resolveTarget, listBu
     const run = await readRun(runId);
     if (!run) return null;
     const needsSample = (run.caseResults || run.cases || []).some(item => !item.sample);
-    const currentSet = needsSample ? await readEvalset(run.evalsetId) : null;
+    const currentSet = needsSample && !run.evalsetRevision ? await readEvalset(run.evalsetId) : null;
     return publicRun(run, currentSet);
   }
 
@@ -321,7 +430,7 @@ export function createStudioEvaluation({ storeDir, runner, resolveTarget, listBu
     } catch { return null; }
   }
 
-  async function createEvaluation({ evalsetId, evalsetFile, target, agentId, config = {} }) {
+  async function createEvaluation({ evalsetId, evalsetFile, evalsetRevision, target, agentId, config = {} }) {
     evalsetId ||= evalsetFile;
     if (typeof target === 'object' && target?.kind !== 'studio_build') throw new EvaluationError('EVALUATION_TARGET_UNSUPPORTED', '当前评测执行支持 Studio Build；A2A 和本地源码尚未接入运行合同');
     const targetId = typeof target === 'object' ? String(target.locator || '') : String(target || '');
@@ -329,12 +438,16 @@ export function createStudioEvaluation({ storeDir, runner, resolveTarget, listBu
     if (agentId && resolved?.agentId && agentId !== resolved.agentId)
       throw new EvaluationError('EVALUATION_TARGET_MISMATCH', '所选 Build 不属于当前 Agent');
     agentId = resolved?.agentId || agentId;
-    await ensureDirs();
-    const evalset = await readEvalset(evalsetId);
+    const evalset = evalsetRevision === undefined ? await readEvalset(evalsetId)
+      : await getEvalset({ agentId, evalsetId, revision: evalsetRevision });
     if (!evalset) throw new EvaluationError('EVALSET_NOT_FOUND', '评测集不存在', { evalsetId });
+    await ensureDirs();
     const runId = `eval_${randomUUID().replace(/-/g, '')}`;
     const run = {
-      id: runId, evalsetId, evalsetName: evalset.name, evalset: { id: evalsetId, name: evalset.name }, target: { id: targetId, name: resolved?.name || targetId, kind: 'studio_build' }, targetId, agentId,
+      id: runId, evalsetId, evalsetName: evalset.name,
+      evalset: { id: evalsetId, name: evalset.name, ...(evalsetRevision && { revision: evalsetRevision, version: evalset.version, digest: evalset.digest }) },
+      ...(evalsetRevision && { evalsetRevision, evalsetVersion: evalset.version }),
+      target: { id: targetId, name: resolved?.name || targetId, kind: 'studio_build' }, targetId, agentId,
       status: 'pending', createdAt: new Date().toISOString(), completedAt: null,
       config: { timeoutSeconds: Number(config.timeoutSeconds || 120), failFast: Boolean(config.failFast), evaluators: Array.isArray(config.evaluators) ? config.evaluators : [] },
       caseResults: [], summary: { total: evalset.cases.length, passed: 0, failed: 0, skipped: 0 },
@@ -401,5 +514,5 @@ export function createStudioEvaluation({ storeDir, runner, resolveTarget, listBu
     await publish(join(runsDir, `${runId}.json`), completed);
   }
 
-  return { importEvalset, listEvalsets, listTargets, listRuns, getRun, getCaseOutput, createEvaluation };
+  return { importEvalset, listEvalsets, getEvalset, copyEvalset, deleteEvalset, listTargets, listRuns, getRun, getCaseOutput, createEvaluation };
 }

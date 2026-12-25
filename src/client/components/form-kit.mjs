@@ -2,7 +2,7 @@
 // `(props, ...children)` rather than a React component, so the Agent form
 // renders native DOM elements that both React and the source behavior tests
 // see directly. Styling lives in styles/agent-form.css.mjs on DSH alias tokens.
-export function createFormKit({ React: { createElement: h } }) {
+export function createFormKit({ React: { createElement: h, createRef, Fragment } }) {
   const cx = (...names) => names.filter(Boolean).join(' ');
   const own = props => props || {};
 
@@ -65,6 +65,18 @@ export function createFormKit({ React: { createElement: h } }) {
     return h('button', { type: 'button', ...rest, className: cx('af-btn', className), 'data-variant': variant, 'data-size': size }, ...children);
   }
 
+  function FileButton({ accept, onFile, ...props }, ...children) {
+    const picker = createRef();
+    return h(Fragment, null,
+      h('input', { ref: picker, type: 'file', accept, hidden: true, tabIndex: -1, disabled: props.disabled,
+        onChange: event => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = ''; // Allow selecting the same file again after editing it.
+          if (file) onFile(file);
+        } }),
+      Button({ ...props, onClick: () => picker.current.click() }, ...children));
+  }
+
   const Note = (props, ...children) => { const { tone, className, ...rest } = own(props); return h('p', { className: cx('af-note', className), 'data-tone': tone, ...rest }, ...children); };
 
   /** A spinner for work with no known duration. */
@@ -87,5 +99,5 @@ export function createFormKit({ React: { createElement: h } }) {
   const Summary = ({ rows }) => h('div', { className: 'af-summary' }, rows.map(([label, value]) =>
     h('div', { key: label, className: 'af-summary-row' }, h('span', null, label), h('strong', null, value))));
 
-  return { cx, HelpTip, Section, Row, Field, Input, TextArea, Select, Switch, Choice, CheckCard, Button, Note, Spinner, Progress, Collapsible, Summary };
+  return { cx, HelpTip, Section, Row, Field, Input, TextArea, Select, Switch, Choice, CheckCard, Button, FileButton, Note, Spinner, Progress, Collapsible, Summary };
 }

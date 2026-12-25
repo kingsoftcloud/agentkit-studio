@@ -3,18 +3,20 @@ import { createLocalEvaluationView } from './local-evaluation-view.mjs';
 import { createLocalEvaluationRunQuery } from './local-evaluation-run-query.mjs';
 import { evaluationActive } from '../../evaluation-run-list.mjs';
 import { createLocalEvaluationCases } from '../components/local-evaluation-cases.mjs';
+import { createEvaluationSets, versionLabel } from '../components/evaluation-sets.mjs';
 import { createStatusText } from '../components/status-text.mjs';
 import { operationalCollection, operationalDate, operationalId, operationalLabel } from '../state/operational-data.mjs';
 import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
 
 export function createEvaluationPage({
-  ui, hostRemote, window = globalThis.window, document = globalThis.document
+  ui, hostRemote, actions, window = globalThis.window, document = globalThis.document
 }) {
   const { React: { createElement: h, useEffect, useState, useRef, Fragment }, EmptyState, Metric, OperationalPageHeading, OperationalPager, OperationalTable, OperationalToolbar, ResourceDialog, StudioPageTabs, buttonStyle, inputStyle, operationalStatus, BRAND = DEFAULT_BRAND } = ui;
-  const { Button, Select, Input, CheckCard, Switch } = createFormKit(ui);
+  const { Button, FileButton, Field, Select, Input, CheckCard, Switch, Note, Spinner } = createFormKit(ui);
   const LocalEvaluationView = createLocalEvaluationView(ui);
   const useLocalRunQuery = createLocalEvaluationRunQuery({ React: ui.React, hostRemote, window, document });
   const LocalEvaluationCases = createLocalEvaluationCases(ui, hostRemote);
+  const useEvaluationSets = createEvaluationSets(ui, hostRemote, actions);
   const Pill = createStatusText(h);
   function EvaluationPage({ agentId } = {}) {
     const [status, setStatus] = useState('loading');
@@ -41,7 +43,7 @@ export function createEvaluationPage({
     const [creating, setCreating] = useState(false);
     const [message, setMessage] = useState('');
     const [createdRunId, setCreatedRunId] = useState('');
-    const [evalsetUploading, setEvalsetUploading] = useState(false);
+    const [pinned, setPinned] = useState(null);
     const [runFilter, setRunFilter] = useState('all');
     const [unavailable, setUnavailable] = useState(['runs', 'sets', 'targets']);
     const [busy, setBusy] = useState(true);
@@ -57,7 +59,7 @@ export function createEvaluationPage({
       setBusy(true); if (!background) setError('');
       const result = await Promise.allSettled([
         hostRemote.evaluationTargets(),
-        hostRemote.evaluationSets(),
+        hostRemote.evaluationSets(agentId ? { agentId } : undefined),
         ...(!agentId ? [hostRemote.evaluationRuns('limit=200')] : []),
       ]);
       if (request !== listRequest.current) return;
@@ -73,7 +75,8 @@ export function createEvaluationPage({
       const scopedTargets = operationalCollection(targetPayload, ['items', 'builds', 'targets'])
         .filter(item => !agentId || item.agentId === agentId);
       setTargets(scopedTargets);
-      setEvalsets(operationalCollection(evalPayload, ['items', 'evalsets', 'evaluationSets']));
+      setEvalsets(operationalCollection(evalPayload, ['items', 'evalsets', 'evaluationSets'])
+        .filter(item => !agentId || (item.agentId === agentId && item.revision)));
       if (!agentId) setRuns(operationalCollection(result[2]?.value, ['items', 'runs', 'evaluationRuns']));
       setStatus('ready');
       setError(firstError ? '部分评测目录暂不可用，已展示可读取的数据。' : '');
@@ -135,17 +138,48 @@ export function createEvaluationPage({
     const openRun = run => {
       setSelected(run); setDetailTab('summary'); setDetailLoading(true); setDetailError('');
     };
+    // When opening a previous version from the details drawer, keep it alongside the latest versions.
+    const choices = pinned && !evalsets.some(item => item.revision === pinned.revision) ? [pinned, ...evalsets] : evalsets;
+    const chosenSet = agentId && choices.find(item => item.revision === evalsetFile);
+    const openCreate = item => {
+      setFormError(''); setMessage('');
+      if (!targets.some(row => operationalId(row) === target)) setTarget(targets.length === 1 ? operationalId(targets[0]) : '');
+      setPinned(item || null);
+      setEvalsetFile(item?.revision || (evalsets.length === 1 ? evalsets[0].revision : ''));
+      setCreateOpen(true);
+    };
+    const sets = useEvaluationSets({
+      agentId, onCreate: openCreate,
+      onStart: () => { setFormError(''); setError(''); setMessage(''); },
+      onError: createOpen ? setFormError : setError,
+      onChanged: async (result, kind, destination) => {
+        if (kind === 'import') {
+          const value = agentId ? result?.revision : result?.evalsetId || result?.id || result?.path || result?.file?.path || result?.locator;
+          if (!value) throw new Error('Host 未返回评测集标识');
+          setEvalsetFile(value); setPinned(null);
+          setMessage('已导入评测集 ' + (agentId ? versionLabel(result) : value));
+        } else if (kind === 'delete') setMessage('已删除评测集 ' + result.id);
+        else setMessage('已复制 ' + versionLabel(result) + ' 到 ' + destination);
+        if (kind !== 'copy') await load(true);
+      },
+    });
+    const formBusy = creating || sets.busy;
+    const closeCreate = () => {
+      if (formBusy) return;
+      setFormError('');
+      setCreateOpen(false);
+    };
     const startCreate = async event => {
       event.preventDefault();
-      if (!evalsetFile.trim() || !target.trim() || creating) return;
-      if (agentId && !targets.some(item => operationalId(item) === target && item.agentId === agentId)) return;
+      if (!evalsetFile.trim() || !target.trim() || formBusy) return;
+      if (agentId && (!chosenSet || !targets.some(item => operationalId(item) === target && item.agentId === agentId))) return;
       setCreating(true); setMessage(''); setFormError('');
       try {
         if (!evaluators.length) throw new Error('至少选择一个评估器');
         const created = await hostRemote.createEvaluation({
-          evalsetFile: evalsetFile.trim(),
+          evalsetFile: agentId ? chosenSet.id : evalsetFile.trim(),
           target: { kind: targetKind, locator: target.trim() },
-          ...(agentId ? { agentId } : {}),
+          ...(agentId ? { agentId, evalsetRevision: chosenSet.revision } : {}),
           config: {
             timeoutSeconds: Math.max(1, Number(timeoutSeconds) || 120),
             failFast,
@@ -157,23 +191,8 @@ export function createEvaluationPage({
         if (agentId) { setCreatedRunId(operationalId(created)); localRuns.reset(); }
         setMessage(agentId ? '评测已提交。' : '评测已提交，正在读取运行记录。');
         await load();
-      } catch (reason) { (agentId ? setFormError : setError)(reason?.message || '评测创建失败'); }
+      } catch (reason) { setFormError(reason?.message || '评测创建失败'); }
       finally { setCreating(false); }
-    };
-    const importEvalset = async event => {
-      const file = event.target.files?.[0];
-      event.target.value = '';
-      if (!file || evalsetUploading) return;
-      setEvalsetUploading(true); setFormError('');
-      try {
-        const body = new FormData();
-        body.append('file', file);
-        const payload = await hostRemote.importEvaluationFile(body);
-        const path = payload?.evalsetId || payload?.id || payload?.path || payload?.file?.path || payload?.locator;
-        if (!path) throw new Error('Host 未返回 EvalSet 标识');
-        setEvalsetFile(path); setMessage(`已导入 EvalSet：${path}`); void load();
-      } catch (reason) { (agentId ? setFormError : setError)(reason?.message || 'EvalSet 文件导入失败'); }
-      finally { setEvalsetUploading(false); }
     };
     const evaluatorOptions = [
       ['response_contract@v1', '响应契约'],
@@ -184,7 +203,7 @@ export function createEvaluationPage({
     const targetKindLabel = targetKind === 'a2a' ? 'Agent 地址' : targetKind === 'local_source' ? 'Agent 源码目录' : 'Build';
     const selectedRunSummary = selected?.summary || selected?.report?.summary || {};
     const localFacts = selected && agentId && h('dl', { className: 'ak-eval-run-facts' }, [
-      ['评测集', operationalLabel(selected.evalset, selected.evalsetName || selected.evalsetId)], ['评测目标', operationalLabel(selected.target, selected.targetId)],
+      ['评测集', selected.evalset?.version ? versionLabel(selected.evalset) : operationalLabel(selected.evalset, selected.evalsetName || selected.evalsetId)], ['评测目标', operationalLabel(selected.target, selected.targetId)],
       ['结束时间', operationalDate(selected.completedAt)], ['Build ID', selected.targetId || selected.target?.id],
       ['评估器', selected.config?.evaluators?.map(id => evaluatorOptions.find(([key]) => key === id)?.[1] || id).join('、')],
     ].map(([key, value]) => h('div', { key }, h('dt', null, key), h('dd', null, value || '— —'))));
@@ -207,41 +226,50 @@ export function createEvaluationPage({
           detailTab === 'assertions' ? h(OperationalTable, { columns: [{ id: 'name', label: '断言', cell: row => h('strong', null, operationalLabel(row, row?.path || '— —')) }, { id: 'status', label: '状态', cell: row => operationalStatus(row?.status || (row?.passed ? 'passed' : 'failed')) }, { id: 'message', label: '说明', cell: row => row?.message || row?.detail || '— —' }], rows: operationalCollection(selected.assertions || selected.evaluatorResults), empty: '运行详情未返回断言结果。' }) : null,
           detailTab === 'trace' ? h('pre', { style: { margin: '12px 0 0', whiteSpace: 'pre-wrap', color: BRAND.ink, fontSize: '11px', lineHeight: 1.55 } }, JSON.stringify(selected.trace || selected.trajectory || selected.events || [], null, 2)) : null))) : null;
 
-    const createDialog = createOpen ? h(ResourceDialog, { manageFocus: true, title: '新建评测', detail: '选择 EvalSet、目标和评估器，提交后由 Host 在后台执行。', onClose: () => { if (!creating && !evalsetUploading) setCreateOpen(false); } }, h('form', { className: agentId ? 'ak-local-eval-form' : undefined, onSubmit: startCreate, style: { display: 'grid', gap: '14px' } },
-          h('div', { className: agentId ? 'ak-local-eval-form-row' : undefined, style: agentId ? undefined : { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '12px' } },
-            h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, agentId ? '评测集' : 'EvalSet 文件', agentId ? Select({ 'aria-label': '选择评测集', value: evalsetFile, onChange: event => setEvalsetFile(event.target.value), style: agentId ? undefined : inputStyle(), required: true },
-              h('option', { value: '' }, '选择已导入的评测集'), evalsets.map(item => h('option', { key: operationalId(item), value: operationalId(item) }, operationalLabel(item, operationalId(item))))) : Input({ value: evalsetFile, onChange: event => setEvalsetFile(event.target.value), placeholder: '.agentkit/evaluations/example.yaml', style: agentId ? undefined : inputStyle(), required: true }), h('input', { type: 'file', 'aria-label': agentId ? '导入评测集文件' : undefined, accept: '.yaml,.yml,.json', onChange: importEvalset, disabled: evalsetUploading, style: { ...inputStyle(), marginTop: '6px', padding: '6px' } }), evalsetUploading ? h('span', { style: { color: BRAND.inkMuted, fontSize: '10px' } }, '正在导入…') : null),
-            h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '评测目标类型', Select({ value: targetKind, onChange: event => { setTargetKind(event.target.value); setTarget(''); }, style: agentId ? undefined : inputStyle() }, h('option', { value: 'studio_build' }, 'Studio Build'), h('option', { value: 'a2a', disabled: true }, 'A2A Agent（尚未接入）'), h('option', { value: 'local_source', disabled: true }, '本地源码（尚未接入）')))),
-          h('div', { className: agentId ? 'ak-local-eval-form-row' : undefined, style: agentId ? undefined : { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 150px), 1fr))', gap: '12px', alignItems: 'end' } },
-            h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, targetKindLabel, targetKind === 'studio_build'
-              ? Select({ value: target, onChange: event => setTarget(event.target.value), style: agentId ? undefined : inputStyle(), required: true }, h('option', { value: '' }, '选择可用 Build'), targets.map(item => h('option', { key: operationalId(item), value: operationalId(item) }, `${operationalLabel(item, operationalId(item))} · ${operationalId(item)}`)))
-              : Input({ value: target, onChange: event => setTarget(event.target.value), placeholder: targetKind === 'a2a' ? 'https://agent.example.test/a2a' : '.', style: agentId ? undefined : inputStyle(), required: true })),
-            h('label', { style: { color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '超时（秒）', Input({ type: 'number', min: 1, max: 3600, value: timeoutSeconds, onChange: event => setTimeoutSeconds(event.target.value), style: agentId ? undefined : inputStyle(), required: true })),
-            Switch({ label: '失败时停止', checked: failFast, onChange: event => setFailFast(event.target.checked) })),
-          agentId && !targets.length ? h('p', { role: 'status' }, '当前 Agent 没有可用于评测的本地 Build，请先完成本地构建。') : null,
-          formError ? h('p', { role: 'alert', style: { color: BRAND.danger } }, formError) : null,
-          h('fieldset', { style: { border: '.5px solid ' + BRAND.border, borderRadius: '10px', padding: '10px 12px', margin: 0 } },
-            h('legend', { style: { padding: '0 5px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 500 } }, '评估器（至少选择一个）'),
-            h('div', { style: { display: 'flex', gap: '10px 18px', flexWrap: 'wrap' } }, evaluatorOptions.map(([id, label]) =>
-              CheckCard({ key: id, title: label, checked: evaluators.includes(id),
-                onChange: event => {
-                  const checked = event.target.checked;
-                  setEvaluators(current => checked ? [...new Set([...current, id])] : current.filter(item => item !== id));
-                } })))),
-          h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: '8px' } },
-            Button({ variant: 'outline', onClick: () => setCreateOpen(false), disabled: creating || evalsetUploading,
-              style: agentId ? undefined : { ...buttonStyle(), background: BRAND.surface } }, '取消'),
-            Button({ type: 'submit', variant: 'primary', disabled: creating || evalsetUploading || !evaluators.length || (agentId && (!target || !evalsetFile)),
-              style: agentId ? undefined : { ...buttonStyle(), background: BRAND.primaryFill, color: BRAND.primaryText, borderColor: 'transparent' } }, creating ? '提交中…' : '开始评测')))) : null;
+    const createDialog = createOpen ? h(ResourceDialog, {
+      manageFocus: true, title: '新建评测', detail: '支持导入 YAML 或 JSON 格式的评测集。评测将在后台运行。', onClose: closeCreate,
+    }, h('form', { className: 'ak-local-eval-form', onSubmit: startCreate, 'aria-busy': formBusy },
+      h('div', { className: 'ak-local-eval-import' },
+        Field({ label: agentId ? '评测集' : 'EvalSet 文件' },
+          agentId
+            ? Select({ 'aria-label': '选择评测集', value: evalsetFile, onChange: event => setEvalsetFile(event.target.value), required: true, disabled: formBusy },
+              h('option', { value: '' }, '选择已导入的评测集'),
+              choices.map(item => h('option', { key: item.revision, value: item.revision }, versionLabel(item))))
+            : Input({ value: evalsetFile, onChange: event => setEvalsetFile(event.target.value), placeholder: '.agentkit/evaluations/example.yaml', required: true, disabled: formBusy })),
+        FileButton({ variant: 'outline', accept: '.yaml,.yml,.json', onFile: sets.importFile, disabled: formBusy },
+          sets.busy ? Spinner({ label: '正在导入评测集' }) : null, sets.busy ? '导入中…' : '导入文件')),
+      h('div', { className: 'ak-local-eval-form-row' },
+        Field({ label: '评测目标类型' },
+          Select({ value: targetKind, onChange: event => { setTargetKind(event.target.value); setTarget(''); }, disabled: formBusy },
+            h('option', { value: 'studio_build' }, 'Studio Build'),
+            h('option', { value: 'a2a', disabled: true }, 'A2A Agent（尚未接入）'),
+            h('option', { value: 'local_source', disabled: true }, '本地源码（尚未接入）'))),
+        Field({ label: targetKindLabel }, targetKind === 'studio_build'
+          ? Select({ value: target, onChange: event => setTarget(event.target.value), required: true, disabled: formBusy },
+            h('option', { value: '' }, '选择可用 Build'),
+            targets.map(item => h('option', { key: operationalId(item), value: operationalId(item) }, `${operationalLabel(item, operationalId(item))} · ${operationalId(item)}`)))
+          : Input({ value: target, onChange: event => setTarget(event.target.value), placeholder: targetKind === 'a2a' ? 'https://agent.example.test/a2a' : '.', required: true, disabled: formBusy })),
+        Field({ label: '超时（秒）' },
+          Input({ type: 'number', min: 1, max: 3600, value: timeoutSeconds, onChange: event => setTimeoutSeconds(event.target.value), required: true, disabled: formBusy })),
+        Switch({ label: '失败时停止', checked: failFast, onChange: event => setFailFast(event.target.checked), disabled: formBusy })),
+      agentId && !targets.length ? Note({ role: 'status' }, '当前 Agent 没有可用于评测的本地 Build，请先完成本地构建。') : null,
+      h('fieldset', { className: 'af-fieldset', disabled: formBusy },
+        h('legend', null, '评估器（至少选择一个）'),
+        h('div', { className: 'af-choices' }, evaluatorOptions.map(([id, label]) =>
+          CheckCard({ key: id, title: label, checked: evaluators.includes(id),
+            onChange: event => {
+              const checked = event.target.checked;
+              setEvaluators(current => checked ? [...new Set([...current, id])] : current.filter(item => item !== id));
+            } })))),
+      formError ? Note({ role: 'alert', tone: 'danger' }, formError) : null,
+      h('div', { className: 'af-footer-actions' },
+        Button({ variant: 'outline', onClick: closeCreate, disabled: formBusy }, '取消'),
+        Button({ type: 'submit', variant: 'primary', disabled: formBusy || !evaluators.length || !target.trim() || (agentId ? !chosenSet : !evalsetFile.trim()) },
+          creating ? '提交中…' : '开始评测')))) : null;
 
     if (agentId) return h(LocalEvaluationView, { key: createdRunId, runList: localRuns, evalsets, targets, unavailable, busy, error, message, refresh: load, onOpen: openRun,
-      onCreate: () => {
-        setFormError(''); setMessage('');
-        if (!targets.some(item => operationalId(item) === target)) setTarget(targets.length === 1 ? operationalId(targets[0]) : '');
-        if (!evalsets.some(item => operationalId(item) === evalsetFile)) setEvalsetFile(evalsets.length === 1 ? operationalId(evalsets[0]) : '');
-        setCreateOpen(true);
-      },
-      dialogs: h(Fragment, null, createDialog, selectedDetail),
+      onCreate: openCreate, sets,
+      dialogs: h(Fragment, null, createDialog, selectedDetail, sets.modal),
     });
     const summary = [
       ['运行记录', runs.length, '真实 Host evaluation-runs'],
