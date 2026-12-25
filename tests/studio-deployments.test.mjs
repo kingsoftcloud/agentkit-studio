@@ -2148,3 +2148,17 @@ for (const runtime of ['harness', 'dsh-native']) {
     await assert.rejects(fixture(t, { runtime, deploymentType: 'ManagedRuntime', bindings: draft.spec.bindings }), /记忆库/);
   });
 }
+
+test('KSXC publication preview names the local-file bindings that cannot deploy declaratively (#23920)', async t => {
+  const f = await fixture(t, { runtime: 'ksxc', deploymentType: 'ManagedRuntime', health: false,
+    bindings: { modelProfileId: 'ksxc-preference', mcpServers: [] } });
+  const agentId = f.input.agentId;
+  const draft = { metadata: { id: agentId, local: true, name: 'KSXC local skill', revision: 3 },
+    spec: { runtime: { type: 'ksxc' }, instructions: { system: 'prompt' },
+      bindings: { modelProfileId: 'ksxc-preference', skills: ['skill-local-1'] } } };
+  const service = createStudioDeployments({ ...f.options, localStore: { get: async () => draft, getRevision: async () => draft } });
+  await assert.rejects(service.preparePublication({ agentId, revision: 3, deploymentId: null }),
+    { code: 'KSXC_DEPLOYMENT_UNSUPPORTED', message: /KSXC 仅支持声明式托管部署：本地技能（1 个）需要运行包/ });
+  assert.equal(f.calls.some(([action]) => ['create', 'update', 'upload'].includes(action)), false,
+    'a rejected preview must not freeze a build or touch the cloud target');
+});

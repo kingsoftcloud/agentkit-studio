@@ -91,6 +91,19 @@ function managedBundleRequired(definition) {
   return false;
 }
 
+/** Name the bindings that force a bundle so a rejected KSXC publish is actionable. */
+function ksxcBundleBlockers(definition) {
+  const bindings = definition?.spec?.bindings || definition?.bindings || {};
+  const blockers = [];
+  if (Array.isArray(bindings.skills) && bindings.skills.length) blockers.push(`本地技能（${bindings.skills.length} 个）`);
+  for (const plugin of bindings.plugins || []) {
+    const kind = plugin?.config?.binding?.resource?.kind;
+    if (kind && !['knowledge-base', 'memory-instance', 'skill-space'].includes(kind)) blockers.push(`扩展插件 ${kind}`);
+    if (!kind && plugin?.enabled !== false) blockers.push('未识别的平台资源绑定');
+  }
+  return blockers.length ? blockers : ['本地文件绑定'];
+}
+
 async function managedManifestSnapshot(definition, models) {
   const bindings = definition?.spec?.bindings || definition?.bindings || {};
   const ids = [...new Set([bindings.modelProfileId, ...(bindings.modelProfileIds || [])].filter(Boolean).map(String))];
@@ -785,6 +798,13 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     // The publication preview must reject unsupported MCP bindings before the
     // operator confirms, never after the frozen build inside the runner.
     await resolveManagedMcpServers(spec.runtime.type, spec.bindings || {}, { adapters, credentials, env });
+    // KSXC only accepts declarative deployments. Name the local-file bindings
+    // that would force a bundle at preview time; assemble keeps the authority.
+    if (spec.runtime.type === 'ksxc' && managedBundleRequired(definition)) {
+      const blockers = ksxcBundleBlockers(definition);
+      throw portableError('KSXC_DEPLOYMENT_UNSUPPORTED',
+        `KSXC 仅支持声明式托管部署：${blockers.join('、')}需要运行包，暂不能随 KSXC 发布。请移除该绑定后重新发布。`);
+    }
     const { profiles } = (await managedManifestSnapshot(definition, models)).resources;
     const primary = profiles.find(profile => profile.default) || profiles[0];
     const model = spec.runtime.type === 'ksxc' ? ksxcAgentPreference(spec) : primary?.modelName;
