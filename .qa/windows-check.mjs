@@ -25,6 +25,9 @@ try{
     await page.setContent('<html data-windows-titlebar><head><style>body{--dsw-specific-sidebar-fill:#eee;color-scheme:light;}</style></head><body></body></html>');
   }else{
     await page.getByText('AgentKit Studio',{exact:false}).first().waitFor({timeout:120000});
+    const onboarding=page.getByRole('dialog',{name:'连接你的模型'});
+    await onboarding.getByRole('button',{name:'稍后设置',exact:true}).click({timeout:60000});
+    await onboarding.waitFor({state:'hidden'});
     win=await app.browserWindow(page);
     await win.evaluate(w=>{w.unmaximize();w.setSize(1180,760);w.center();w.show();w.focus();w.webContents.focus()});
     await page.waitForFunction(()=>document.documentElement.hasAttribute('data-windows-titlebar')&&navigator.windowControlsOverlay?.visible);
@@ -34,8 +37,9 @@ try{
   const initial=await page.evaluate(()=>document.body.style.getPropertyValue('--studio-window-controls-fill'));
   await page.evaluate(bundle.outputFiles[0].text);
   const mount=mode=>page.evaluate(mode=>window.qaMount(mode),mode);
-  const button=name=>page.getByRole('button',{name,exact:true});
-  const dialog=page.getByRole('dialog');
+  const fixture=page.locator('main[data-studio-page="agents"]');
+  const button=name=>fixture.getByRole('button',{name,exact:true});
+  const dialog=fixture.getByRole('dialog');
   const check=async(name,type)=>{
     await page.waitForFunction(([type,initial])=>{
       const fill=document.body.style.getPropertyValue('--studio-window-controls-fill');
