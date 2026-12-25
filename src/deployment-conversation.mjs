@@ -9,6 +9,20 @@ import { hostedHarnessView, HOSTED_HARNESS_VIEW_EVENT, HOSTED_HARNESS_VIEW_PATH 
 import { ENGINE_VIEW_CONTRACT, NATIVE_ENGINE_EVENT } from './providers/native-engine-runtime.mjs';
 import { fetchEngineServiceView } from './providers/engine-service-client.mjs';
 import { cloudStreamGuard, traceIdentifier } from './cloud-chat-contract.mjs';
+import { cloudInvocationStatus, readCloudTurnHistory } from './host/services/cloud-observability.mjs';
+
+/**
+ * A transport failure after dispatch is ambiguous: the hosted gateway may have
+ * admitted the run before the response failed. Reconcile the exact invocation
+ * read-only; a submission is never replayed from here. `unconfirmed` covers
+ * both a failed read and an invocation not yet visible to run history.
+ */
+async function reconcileDispatchedRun(signedClient, { agentId, sessionId, invocationId }, signal) {
+  try {
+    const { data } = await readCloudTurnHistory(Promise.resolve(signedClient), { agentId, sessionId }, signal);
+    return cloudInvocationStatus(data, invocationId) || 'unconfirmed';
+  } catch { return 'unconfirmed'; }
+}
 
 export function createDeploymentHarnessView({ agents, fetchImpl }) {
   return async (agentId, sha256) => {
@@ -148,7 +162,20 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
       status = options.signal?.aborted ? 'canceled' : 'failed';
       recordEvent(`run.${status}`, { code: error?.code || 'DEPLOYMENT_CONNECTION_FAILED' });
       if (options.signal?.aborted) throw portableError('CLOUD_RUN_CANCELLED', '云端运行已取消');
+      if (error?.code === 'SERVER_UNAVAILABLE' && dispatched && signedClient) {
+        // The gateway may have admitted the run before the response failed.
+        // Reconcile read-only and prompt the pending state; never replay the
+        // submission or cancel a run this client can no longer observe.
+        const outcome = await reconcileDispatchedRun(signedClient, { agentId: options.agentId,
+          sessionId: request.session_id, invocationId: request.request_id }, options.signal);
+        throw portableError(outcome === 'unconfirmed' ? 'CLOUD_TURN_UNCONFIRMED' : 'CLOUD_TURN_DISCONNECTED',
+          outcome === 'unconfirmed'
+            ? '未能确认云端是否已受理本轮消息；请稍后刷新核对结果，勿重复发送。'
+            : '云端已受理本轮消息，连接已中断；请稍后刷新查看结果，勿重复发送。');
+      }
       if (error?.code) throw error;
+      if (dispatched && verified) throw portableError('CLOUD_TURN_DISCONNECTED',
+        '云端已受理本轮消息，连接已中断；请稍后刷新查看结果，勿重复发送。');
       throw portableError('DEPLOYMENT_CONNECTION_FAILED', '云端对话连接失败，请检查网络和运行状态');
     } finally {
       exchange?.close();
