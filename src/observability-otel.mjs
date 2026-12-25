@@ -207,6 +207,24 @@ export function buildOtlpPayload(spans, { serviceName, resourceAttributes = {} }
   }
 }
 
+// CloudMonitor indexes span attributes. Only the platform resource identifies
+// the Runtime; the run's agentengine.agent_id can refer to a different Agent.
+function buildCloudMonitorPayload(spans, { serviceName, resourceAttributes = {} }) {
+  const runtimeId = resourceAttributes['agentengine.agent_id']?.trim()
+  if (!runtimeId) return buildOtlpPayload(spans, { serviceName, resourceAttributes })
+  const agentName = resourceAttributes['agentengine.agent_name']
+    || [resourceAttributes['service.name'], serviceName].find(name => name && name !== runtimeId && name !== SCOPE_NAME)
+  const cloudSpans = spans.map(span => ({
+    ...span,
+    attributes: {
+      ...span.attributes,
+      'gen_ai.agentengine.agent_id': runtimeId,
+      'gen_ai.agentengine.agent_name': agentName,
+    },
+  }))
+  return buildOtlpPayload(cloudSpans, { resourceAttributes: { ...resourceAttributes, 'service.name': runtimeId } })
+}
+
 function postJson(url, headers, body, caPem) {
   return new Promise(resolve => {
     let parsed
@@ -322,7 +340,9 @@ export function createOtelExporter(config, { now = () => Date.now(), send = post
     const spans = pending.splice(0, pending.length)
     const delivery = Promise.all(targets.map(async target => {
       try {
-        const payload = buildOtlpPayload(spans, config, target === config.primary && config.captureContent === true)
+        const payload = target === config.primary
+          ? buildOtlpPayload(spans, config, config.captureContent === true)
+          : buildCloudMonitorPayload(spans, config)
         const result = await send(target.url, target.headers, payload, config.caPem)
         if (!result.ok) warn(`trace export rejected by ${target.url}`, result.status ? `status ${result.status}` : result.error)
       } catch (error) {

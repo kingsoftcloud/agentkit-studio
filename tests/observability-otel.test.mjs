@@ -111,6 +111,71 @@ const emitOn = (exporter, sessionId, type, data, time) => exporter.onSessionEven
 const allSpans = sent => sent.flatMap(item => item.payload.resourceSpans[0].scopeSpans[0].spans)
 const attributesOf = span => Object.fromEntries(span.attributes.map(item => [item.key, item.value]))
 
+test('only CloudMonitor indexes every DSH span by Runtime ID and retains the Agent name', async t => {
+  const config = resolveObservabilityConfig({
+    ...baseEnv, AGENTENGINE_AGENT_ID: 'ar-logical', OTEL_SERVICE_NAME: 'test-ZF',
+    OTEL_RESOURCE_ATTRIBUTES: 'agentengine.agent_id=ar-runtime,agentengine.region=cn-beijing-6',
+  })
+  const sent = []
+  const exporter = createOtelExporter(config, {
+    send: async (url, _, payload) => { sent.push({ url, payload }); return { ok: true } },
+  })
+  t.after(() => exporter.stop())
+  exporter.setRunIdentity({ nativeSessionId: session.id, agentId: 'ar-logical', runtimeName: 'dsh-native' })
+  emit(exporter, 'turn/start', { turn: 1 }, 100)
+  emit(exporter, 'step/start', { turn: 1, step: 1 }, 110)
+  emit(exporter, 'tool/call', { turn: 1, step: 1, callId: 'c1', name: 'lookup' }, 120)
+  emit(exporter, 'tool/result', { turn: 1, step: 1, message: { toolCallId: 'c1' } }, 130)
+  emit(exporter, 'step/end', { turn: 1, step: 1 }, 140)
+  await exporter.flush()
+  emit(exporter, 'turn/end', { turn: 1, reason: 'success' }, 150)
+  await exporter.flush()
+
+  const primary = sent.filter(item => item.url === config.primary.url)
+  const monitor = sent.filter(item => item.url === config.secondary.url)
+  assert.equal(monitor.length, 2)
+  for (const { url, payload } of sent) {
+    const resource = attributesOf(payload.resourceSpans[0].resource)
+    assert.equal(resource['service.name'].stringValue, url === config.primary.url ? 'test-ZF' : 'ar-runtime')
+    assert.equal(resource['agentengine.agent_id'].stringValue, 'ar-runtime')
+    assert.equal(resource['agentengine.region'].stringValue, 'cn-beijing-6')
+  }
+  const original = allSpans(primary)
+  assert.deepEqual(original.map(span => span.name), ['execute_tool lookup', 'chat', 'dsh.turn'])
+  assert.equal(allSpans(monitor).length, original.length)
+  assert.doesNotMatch(JSON.stringify(primary), /gen_ai\.agentengine\.agent_(id|name)/)
+  for (const [index, span] of allSpans(monitor).entries()) {
+    const attrs = attributesOf(span)
+    assert.equal(attrs['gen_ai.agentengine.agent_id'].stringValue, 'ar-runtime')
+    assert.equal(attrs['gen_ai.agentengine.agent_name'].stringValue, 'test-ZF')
+    assert.equal(attrs['agentengine.agent_id'].stringValue, 'ar-logical')
+    assert.deepEqual({ ...span, attributes: span.attributes.filter(a => !a.key.startsWith('gen_ai.agentengine.')) }, original[index])
+  }
+})
+
+test('CloudMonitor prefers an explicit Agent name and never substitutes a logical ID for a missing Runtime ID', async () => {
+  for (const [resource, expectedService, expectedId, expectedName] of [
+    ['agentengine.agent_id=ar-runtime,service.name=alias,agentengine.agent_name=test-ZF', 'ar-runtime', 'ar-runtime', 'test-ZF'],
+    ['agentengine.agent_id=ar-runtime,service.name=alias', 'ar-runtime', 'ar-runtime', 'alias'],
+    ['agentengine.agent_id=  ,service.name=alias', 'alias', undefined, undefined],
+  ]) {
+    const config = resolveObservabilityConfig({ ...baseEnv, OTEL_RESOURCE_ATTRIBUTES: resource })
+    const sent = []
+    const exporter = createOtelExporter(config, {
+      send: async (url, _, payload) => { sent.push({ url, payload }); return { ok: true } },
+    })
+    emit(exporter, 'turn/start', { turn: 1 }, 100)
+    emit(exporter, 'turn/end', { turn: 1, reason: 'success' }, 110)
+    await exporter.flush()
+    exporter.stop()
+    const batch = sent.find(item => item.url === config.secondary.url).payload.resourceSpans[0]
+    const attrs = attributesOf(batch.scopeSpans[0].spans[0])
+    assert.equal(attributesOf(batch.resource)['service.name'].stringValue, expectedService)
+    assert.equal(attrs['gen_ai.agentengine.agent_id']?.stringValue, expectedId)
+    assert.equal(attrs['gen_ai.agentengine.agent_name']?.stringValue, expectedName)
+  }
+})
+
 test('flush waits for both routes and a burst of finished steps keeps every span once', async () => {
   const config = resolveObservabilityConfig(baseEnv)
   const sent = []
