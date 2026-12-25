@@ -5,6 +5,9 @@ import traceStyles from '../src/client/styles/trace-components.css.mjs';
 import formStyles from '../src/client/styles/agent-form.css.mjs';
 import agentTheme from '../src/client/styles/agent-theme.css.mjs';
 import cloudTraceStyles from '../src/client/styles/cloud-trace-detail.css.mjs';
+import cloudListStyles from '../src/client/styles/cloud-trace-list.css.mjs';
+import observabilityStyles from '../src/client/styles/observability.css.mjs';
+import tableStyles from '../src/client/styles/forms.css.mjs';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { resolveNativeBrowserExecutable } from '@kingsoftcloud/agentkit-harness-node/native/browser-availability';
@@ -40,7 +43,9 @@ test('cloud detail joins observation pages, retries partial trees and reads only
   skip: executablePath ? false : 'No installed browser executable', timeout: 30000,
 }, async t => {
   const page = await detailPage(t);
-  const first = [{ ...span('child', '01-root'), Type: 'EVENT', Level: 'WARNING' }, span('orphan', 'missing'), ...Array.from({ length: 98 }, (_, i) => span('z-' + i))];
+  const first = [{ ...span('child', '01-root'), Level: 'WARNING' }, span('orphan', 'missing'),
+    { ...span('child-event', '01-root'), Type: 'EVENT', Level: 'WARNING' },
+    ...Array.from({ length: 97 }, (_, i) => span('z-' + i))];
   const last = [span('01-root'), { ...span('child', '01-root'), Name: 'duplicate' }];
   await page.evaluate(({ first, last, start }) => {
     let failSecond = true;
@@ -86,6 +91,7 @@ test('cloud detail joins observation pages, retries partial trees and reads only
   assert.match(await child.innerText(), /父节点尚未加载/);
   await page.getByRole('button', { name: '重试' }).click();
   await tree.locator('[data-span-id="child"][data-depth="1"]').waitFor();
+  assert.equal(await tree.locator('[data-span-id="child-event"]').count(), 0);
   assert.match(await tree.locator('[data-span-id="orphan"]').innerText(), /父节点未上报/);
   assert.equal(await tree.locator('[data-span-id]').count(), 20);
   assert.match(await child.innerText(), /0 ms/);
@@ -103,7 +109,7 @@ test('cloud detail joins observation pages, retries partial trees and reads only
   const inspector = page.getByRole('dialog', { name: 'Span 详情 · 01-root' });
   await inspector.getByRole('tab', { name: '事件' }).click();
   assert.match(await caption(), /--studio-agent-dim/);
-  await inspector.getByText('child', { exact: true }).waitFor();
+  await inspector.getByText('child-event', { exact: true }).waitFor();
   assert.equal(await inspector.locator('.ak-workbench-status[data-tone="warn"] .ak-agent-status-dot').count(), 1);
   await inspector.getByRole('tab', { name: '属性' }).click();
   await inspector.getByText('Span ID').waitFor();
@@ -125,7 +131,7 @@ test('cloud detail joins observation pages, retries partial trees and reads only
   await child.getByRole('button', { name: 'child' }).click();
   const eventDialog = page.getByRole('dialog');
   await eventDialog.getByRole('tab', { name: '事件' }).click();
-  await eventDialog.getByText('暂无关联事件').waitFor();
+  await eventDialog.getByText('该节点未上报独立事件。').waitFor();
   await eventDialog.getByRole('button', { name: '关闭', exact: true }).click();
   assert.equal(await page.evaluate(() => window.calls.length), 5);
   await page.evaluate(() => window.mount('old'));
@@ -201,6 +207,8 @@ test('cloud observation picks a session on page two, opens the scoped trace and 
   await page.setContent('<div id="root"></div>');
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const button = name => page.getByRole('button', { name, exact: true });
+  await button('all-traces').waitFor();
+  assert.match(await button('all-traces').getAttribute('class'), /\bak-agent-text-action\b/);
   await button('选择会话').click();
   await button('观测会话 下一页').click();
   await button('session-2').click();
@@ -239,14 +247,12 @@ test('observed sessions page retains pagination and shows only session metadata 
     import { createRoot } from 'react-dom/client';
     import { createObservationSessions } from './src/client/pages/observation-sessions.mjs';
     import { createObservedSessionPage } from './src/client/pages/cloud-trace-list.mjs';
-    import { createNavigation } from './src/client/components/navigation.mjs';
-    import { createOperationalComponents } from './src/client/components/operational.mjs';
-    const ui = { React, ...createNavigation({ ui: { React } }), ...createOperationalComponents({ ui: { React } }) };
+    const ui = { React };
     const date = new Date(Date.now() - 5000).toISOString();
     window.reads = [];
     const hostRemote = {
       cloudAgentSessions: async request => ({ ...request, Total: 21, Sessions: [
-        { SessionId: 's' + request.Page, CreatedAt: date, UpdatedAt: date, Title: request.Page === 1 ? 'first' : null }
+        { SessionId: request.Page === 1 ? 'session-' + 'a'.repeat(64) : 's2', CreatedAt: date, UpdatedAt: date }
       ] }),
       cloudAgentTraces: async request => {
         window.reads.push(request);
@@ -269,15 +275,28 @@ test('observed sessions page retains pagination and shows only session metadata 
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
-  await page.setContent('<div id="root"></div>');
+  await page.setViewportSize({ width: 864, height: 720 });
+  await page.setContent('<div id="root" data-studio-page="agents" style="color:var(--agent-blue)"></div>');
+  await page.addStyleTag({ content: tableStyles + formStyles + observabilityStyles + agentTheme + cloudListStyles });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const click = name => page.getByRole('button', { name, exact: true }).click();
+  const table = page.getByRole('table', { name: '云端会话列表' });
+  const id = table.getByRole('button', { name: 'session-' + 'a'.repeat(64) });
+  await id.waitFor();
+  assert.deepEqual(await table.getByRole('columnheader').allTextContents(), ['会话 ID', '创建时间', '最近活动']);
+  assert.equal(await table.getByRole('button').count(), 1);
+  assert.equal(await id.getAttribute('title'), 'session-' + 'a'.repeat(64));
+  assert.ok(await id.evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis'));
+  const sessionColor = await id.evaluate(el => getComputedStyle(el).color);
+  assert.equal(sessionColor, await page.locator('#root').evaluate(el => getComputedStyle(el).color));
   await click('云端会话 下一页');
   await page.getByText('s2', { exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.reads), []);
-  await click('查看详情');
+  await click('s2');
   await page.getByText('会话基本信息').waitFor();
-  await page.getByRole('button', { name: 't', exact: true }).waitFor();
+  const trace = page.getByRole('button', { name: 't', exact: true });
+  await trace.waitFor();
+  assert.equal(await trace.evaluate(el => getComputedStyle(el).color), sessionColor);
   const requests = await page.evaluate(() => window.reads);
   assert.equal(requests.length, 1);
   assert.equal(requests[0].SessionId, 's2');
@@ -286,8 +305,8 @@ test('observed sessions page retains pagination and shows only session metadata 
   await click('t');
   assert.equal(await page.evaluate(() => window.selected), 't');
   await click('返回云端会话');
-  await click('s2');
-  await page.getByText('会话基本信息').waitFor();
+  await table.getByRole('button', { name: 's2', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '第 2 页' }).getAttribute('aria-current'), 'page');
 });
 
 test('cloud Span dialog scrolls each tab within the window while keeping header, tabs and close controls visible', {
@@ -341,6 +360,43 @@ test('cloud Span dialog scrolls each tab within the window while keeping header,
   await dialog.waitFor({ state: 'detached' });
 });
 
+test('trace and node timelines order simultaneous events and isolate tool calls without fetching content', {
+  skip: executablePath ? false : 'No installed browser executable', timeout: 30000,
+}, async t => {
+  const page = await detailPage(t);
+  const rows = [
+    { ...span('agent'), EndedAt: new Date(Date.parse(start) + 2000).toISOString() },
+    { ...span('tool', 'agent'), Type: 'TOOL' },
+    { ...span('a', 'agent'), Type: 'EVENT', Name: 'run.completed' },
+    { ...span('b', 'tool'), Type: 'EVENT', Name: 'tool.completed' },
+    { ...span('c', 'tool'), Type: 'EVENT', Name: 'tool.started' },
+    { ...span('d', 'agent'), Type: 'EVENT', Name: 'run.started' },
+  ];
+  await page.evaluate(({ rows, start }) => {
+    window.requests = [];
+    window.read = async ({ TraceId, AgentId, Page, PageSize, IncludeContent }) => {
+      window.requests.push(IncludeContent);
+      return { AgentId, Page, PageSize, NextPage: null, Total: rows.length, ContentIncluded: IncludeContent,
+        Trace: { TraceId, SessionId: 'session-' + TraceId,
+          StartedAt: new Date(Date.parse(start) + 1000).toISOString(), DurationMs: 2000 }, Observations: rows };
+    };
+    window.mount('events');
+  }, { rows, start });
+  const types = region => region.locator('[data-event-type]').evaluateAll(rows => rows.map(row => row.dataset.eventType));
+  const tree = page.getByRole('table', { name: '云端 Span 调用树' });
+  await page.getByRole('button', { name: '事件 (4)' }).click();
+  const timeline = page.getByRole('region', { name: '链路事件' });
+  assert.deepEqual(await types(timeline), ['run.started', 'tool.started', 'tool.completed', 'run.completed']);
+  assert.equal(await timeline.locator('.ak-event-offset').first().innerText(), '+0 ms');
+  assert.match(await tree.locator('[data-span-id="agent"]').innerText(), /100%/);
+  assert.equal(await tree.locator('[data-span-id]').count(), 2);
+  await tree.getByRole('button', { name: 'tool', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('tab', { name: '事件' }).click();
+  assert.deepEqual(await types(dialog), ['tool.started', 'tool.completed']);
+  assert.deepEqual(await page.evaluate(() => window.requests), [false]);
+});
+
 test('cloud waterfall anchors every page to the trace and expands event metadata without reading content', {
   skip: executablePath ? false : 'No installed browser executable', timeout: 30000,
 }, async t => {
@@ -352,7 +408,7 @@ test('cloud waterfall anchors every page to the trace and expands event metadata
     { ...span('tool', 'agent'), Type: 'TOOL', StartedAt: at(600), EndedAt: at(900) },
     { ...span('event', 'model'), Type: 'EVENT', StartedAt: at(350), EndedAt: at(350), StepNumber: 4 },
     { ...span('00-missing'), EndedAt: null },
-    ...Array.from({ length: 15 }, (_, i) => span('short-' + i, 'agent')),
+    ...Array.from({ length: 16 }, (_, i) => span('short-' + i, 'agent')),
     { ...span('last', 'agent'), StartedAt: at(950), EndedAt: at(1000) },
   ];
   await page.evaluate(({ rows, start }) => {

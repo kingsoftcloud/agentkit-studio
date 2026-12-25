@@ -550,22 +550,29 @@ export function createProductClient(connection, { window = globalThis.window } =
         deleteCredential: name => bridgeAvailable()
             ? studioBridgeOperation('credentials/delete', { name })
             : request('/api/v1/credentials/' + encodeURIComponent(name), { method: 'DELETE' }),
-        evaluationSets: () => directServer() ? studioBridgeOperation('evaluations/evalsets', {}) : request('/api/v1/evaluation-files'),
+        evaluationSets: (scope, signal) => scope
+            ? studioBridgeOperation('evaluations/agent-evalsets', scope, signal)
+            : directServer() ? studioBridgeOperation('evaluations/evalsets', {}) : request('/api/v1/evaluation-files'),
+        evaluationSet: (payload, signal) => studioBridgeOperation('evaluations/evalset', payload, signal),
+        copyEvaluationSet: payload => studioBridgeOperation('evaluations/copy-evalset', payload),
+        deleteEvaluationSet: payload => studioBridgeOperation('evaluations/delete-evalset', payload),
         evaluationTargets: (query = '') => directServer() ? studioBridgeOperation('evaluations/targets', {}) : request('/api/v1/evaluation-targets' + (query ? '?' + query : '')),
         evaluation: id => directServer() ? studioBridgeOperation('evaluations/get', { runId: id }) : request('/api/v1/evaluations/' + encodeURIComponent(id)),
         evaluationRun: id => directServer() ? studioBridgeOperation('evaluations/get', { runId: id }) : request('/api/v1/evaluation-runs/' + encodeURIComponent(id)),
         evaluationCaseTrace: (payload, signal) => studioBridgeOperation('evaluations/case-trace', payload, signal),
         evaluationCaseOutput: (payload, signal) => studioBridgeOperation('evaluations/case-output', payload, signal),
         evaluationRuns: (query = '', signal) => directServer() ? studioBridgeOperation('evaluations/list', Object.fromEntries(new URLSearchParams(query)), signal) : request('/api/v1/evaluation-runs' + (query ? '?' + query : ''), { signal }),
-        createEvaluation: (payload, idempotencyKey) => directServer() ? studioBridgeOperation('evaluations/create', payload) : request('/api/v1/evaluations', { method: 'POST', headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined, body: JSON.stringify(payload) }),
-        importEvaluationFile: async (body) => {
-            if (!directServer())
+        createEvaluation: (payload, idempotencyKey) => (payload?.evalsetRevision || directServer()) ? studioBridgeOperation('evaluations/create', payload) : request('/api/v1/evaluations', { method: 'POST', headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined, body: JSON.stringify(payload) }),
+        importEvaluationFile: async (body, scope) => {
+            if (!scope && !directServer())
                 return request('/api/v1/evaluation-files', { method: 'POST', body });
             const file = typeof body?.get === 'function' ? body.get('file') : null;
             if (file?.size > 1024 * 1024)
                 throw new Error('EvalSet 文件超过 1 MiB 上限');
             const content = file?.text ? await file.text() : typeof body === 'string' ? body : JSON.stringify(body);
-            return studioBridgeOperation('evaluations/import', { content, fileName: file?.name || 'uploaded.yaml' });
+            const payload = { content, fileName: file?.name || 'uploaded.yaml' };
+            return scope ? studioBridgeOperation('evaluations/agent-import', { ...scope, ...payload })
+                : studioBridgeOperation('evaluations/import', payload);
         },
         tracesOverview: (query = '', signal) => directServer() ? studioBridgeOperation('traces/overview', Object.fromEntries(new URLSearchParams(query)), signal) : request('/api/v1/traces/overview' + (query ? '?' + query : ''), { signal }),
         traces: (query = '', signal) => directServer() ? studioBridgeOperation('traces/list', Object.fromEntries(new URLSearchParams(query)), signal) : request('/api/v1/traces' + (query ? '?' + query : ''), { signal }),

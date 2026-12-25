@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStudioEvaluation } from '../src/studio-evaluation.mjs';
@@ -326,4 +326,138 @@ test('run pages scope totals before filtering and return stable lightweight rows
   assert.deepEqual(updated.items.map(row => row.id), ['run-d']);
   assert.deepEqual(updated.stats, { total: 3, thisWeek: 2, active: 0, failed: 1 });
   await assert.rejects(evaluation.listRuns({ page: '1' }, AbortSignal.abort()), { name: 'AbortError' });
+});
+
+const dataset = input => JSON.stringify({ name: 'support', cases: [{ input, reference_output: input }] });
+
+test('Agent libraries keep independent versions, reject stale mutations and copy a selected revision', async t => {
+  const storeDir = await makeStore();
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  const ev = createStudioEvaluation({ storeDir });
+  const otherHost = createStudioEvaluation({ storeDir });
+  const a = { agentId: 'A', evalsetId: 'support' }, b = { ...a, agentId: 'B' };
+  const first = await ev.importEvalset({ ...a, content: dataset('alpha') });
+  assert.equal(first.version, 1);
+  assert.ok(first.revision);
+  assert.deepEqual((await ev.listEvalsets(b)).items, []);
+  assert.deepEqual((await ev.listEvalsets()).items, []);
+  const second = await ev.importEvalset({ ...b, content: dataset('bravo') });
+  assert.notEqual(second.revision, first.revision);
+  await assert.rejects(ev.importEvalset({ ...a, content: dataset('new') }), {
+    code: 'EVALSET_EXISTS', details: { id: 'support', name: 'support', version: 1, revision: first.revision },
+  });
+  const replace = host => host.importEvalset({ ...a, content: dataset('new'), expectedRevision: first.revision });
+  const writes = await Promise.allSettled([replace(ev), replace(otherHost)]);
+  assert.equal(writes.filter(r => r.status === 'fulfilled').length, 1);
+  assert.equal(writes.find(r => r.status === 'rejected').reason.code, 'EVALSET_REVISION_CONFLICT');
+  const [current] = (await otherHost.listEvalsets(a)).items;
+  assert.equal(current.version, 2);
+  assert.equal(current.cases, undefined);
+  const detail = await otherHost.getEvalset(a);
+  assert.equal(detail.cases[0].input, 'new');
+  assert.deepEqual(detail.versions, [current, first]);
+  assert.equal((await ev.getEvalset({ ...a, revision: first.revision })).cases[0].expectedOutput, 'alpha');
+  await assert.rejects(ev.deleteEvalset({ ...a, expectedRevision: first.revision }), { code: 'EVALSET_REVISION_CONFLICT' });
+  const copy = { sourceAgentId: 'A', targetAgentId: 'B', evalsetId: a.evalsetId, revision: first.revision };
+  await assert.rejects(ev.copyEvalset(copy), { code: 'EVALSET_EXISTS' });
+  const copied = await ev.copyEvalset({ ...copy, expectedRevision: second.revision });
+  assert.equal(copied.agentId, 'B');
+  assert.equal(copied.version, 2);
+  assert.notEqual(copied.revision, first.revision);
+  assert.equal((await ev.getEvalset({ ...b, revision: second.revision })).cases[0].input, 'bravo');
+  await ev.deleteEvalset({ ...a, expectedRevision: current.revision });
+  assert.deepEqual((await ev.listEvalsets(a)).items, []);
+  await assert.rejects(ev.getEvalset({ ...a, revision: first.revision }), { code: 'EVALSET_NOT_FOUND' });
+  assert.equal((await ev.getEvalset(b)).cases[0].input, 'alpha');
+  const recreated = await ev.importEvalset({ ...a, content: dataset('new') });
+  assert.notEqual(recreated.revision, current.revision);
+  await assert.rejects(ev.deleteEvalset({ ...a, expectedRevision: current.revision }), { code: 'EVALSET_REVISION_CONFLICT' });
+});
+
+test('Agent libraries never expose standalone sets and historical reports keep their own samples', async t => {
+  const storeDir = await makeStore();
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  await mkdir(join(storeDir, 'evalsets'), { mode: 0o755 });
+  const ev = createStudioEvaluation({ storeDir });
+  const file = await ev.importEvalset({ content: dataset('original') });
+  file.cases[0].expectedOutput = null; // File from before reference_output was recognized.
+  delete file.cases[0].assertions;
+  const path = join(storeDir, 'evalsets', file.id + '.json');
+  await writeFile(path, JSON.stringify(file));
+  const report = join(storeDir, 'runs', 'legacy.json');
+  const run = { id: 'legacy', evalsetId: file.id, status: 'failed', caseResults: [
+    { caseId: 'case-1', status: 'failed', sample: { ...file.cases[0], source: 'run' } },
+  ] };
+  await writeFile(report, JSON.stringify(run));
+  const scope = { agentId: 'A', evalsetId: file.id };
+  assert.deepEqual((await ev.listEvalsets(scope)).items, []);
+  await assert.rejects(ev.getEvalset(scope), { code: 'EVALSET_NOT_FOUND' });
+  await ev.importEvalset({ agentId: 'A', content: dataset('replacement') });
+  assert.equal(await readFile(path, 'utf8'), JSON.stringify(file));
+  const oldReport = await ev.getRun('legacy');
+  assert.equal(oldReport.cases[0].sample.expectedOutput, 'original');
+  assert.equal(oldReport.status, 'failed');
+  assert.equal(await readFile(report, 'utf8'), JSON.stringify(run));
+});
+
+test('runs bind the selected version and preserve its samples through replacement and deletion', async t => {
+  const storeDir = await makeStore();
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  const release = Promise.withResolvers();
+  const ev = createStudioEvaluation({ storeDir, runner: async ({ input }) => {
+    await release.promise;
+    return { output: input };
+  } });
+  const a = { agentId: 'A', evalsetId: 'support' };
+  await ev.importEvalset({ content: dataset('legacy') });
+  const old = await ev.importEvalset({ ...a, content: dataset('v1') });
+  const latest = await ev.importEvalset({ ...a, content: dataset('v2'), expectedRevision: old.revision });
+  const args = { ...a, target: 'target', evalsetRevision: old.revision, config: { evaluators: ['reference_match@v1'] } };
+  await ev.importEvalset({ ...a, agentId: 'B', content: dataset('unrelated') });
+  await assert.rejects(ev.createEvaluation({ ...args, agentId: 'B' }), { code: 'EVALSET_REVISION_CONFLICT' });
+  const run = await ev.createEvaluation(args);
+  try {
+    await ev.deleteEvalset({ ...a, expectedRevision: latest.revision });
+  } finally { release.resolve(); }
+  const done = await waitForPublishedRun(ev, run.id);
+  assert.equal(done.status, 'succeeded');
+  assert.equal(done.evalset.version, 1);
+  assert.equal(done.evalsetRevision, old.revision);
+  assert.equal(done.cases[0].sample.input, 'v1');
+  assert.equal(done.cases[0].sample.expectedOutput, 'v1');
+  assert.equal((await ev.listRuns({ agentId: 'A', view: 'summary' })).items[0].evalsetVersion, 1);
+  await assert.rejects(ev.createEvaluation(args), { code: 'EVALSET_NOT_FOUND' });
+});
+
+test('scoped evalsets validate identifiers, confirmation and references in studio_suite documents', async t => {
+  const storeDir = await makeStore();
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  const ev = createStudioEvaluation({ storeDir });
+  const content = JSON.stringify({ kind: 'EvalSet', metadata: { name: 'suite' }, cases: [
+    { input: 'first', expectedOutput: 'answer' }, { turns: [{ input: 'second', expected_output: false }] },
+    { input: 'third', reference_output: 0 }, { turns: [{ input: 'last', expectedOutput: 'last' }], expectedOutput: 'ignore' },
+  ] });
+  const a = { agentId: 'A', evalsetId: 'suite' };
+  const saved = await ev.importEvalset({ ...a, content });
+  assert.deepEqual((await ev.getEvalset(a)).cases.map(c => c.expectedOutput), ['answer', false, 0, 'last']);
+  await assert.rejects(ev.deleteEvalset(a), { code: 'EVALSET_REVISION_CONFLICT' });
+  await assert.rejects(ev.importEvalset({ agentId: '../B', content }), { code: 'INVALID_AGENT_ID' });
+  await assert.rejects(ev.getEvalset({ agentId: 'A', evalsetId: '../suite' }), { code: 'EVALSET_ID_INVALID' });
+  await assert.rejects(ev.copyEvalset({ sourceAgentId: 'A', targetAgentId: 'A', evalsetId: 'suite', revision: saved.revision }));
+  await assert.rejects(ev.copyEvalset({ sourceAgentId: 'A', targetAgentId: 'B', evalsetId: 'suite' }));
+  assert.equal((await ev.getEvalset(a)).revision, saved.revision);
+});
+
+test('a symlink in the evalset path cannot redirect Agent storage', async t => {
+  const storeDir = await makeStore();
+  t.after(() => rm(storeDir, { recursive: true, force: true }));
+  const outside = join(storeDir, 'elsewhere');
+  await mkdir(outside);
+  const link = join(storeDir, 'evalsets');
+  await symlink(outside, link, 'junction');
+  for (const path of [storeDir, link]) {
+    const ev = createStudioEvaluation({ storeDir: path });
+    await assert.rejects(ev.importEvalset({ agentId: 'A', content: dataset('private') }), { code: 'background_state_symlink' });
+  }
+  assert.deepEqual(await readdir(outside), []);
 });

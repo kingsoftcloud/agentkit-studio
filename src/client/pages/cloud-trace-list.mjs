@@ -139,7 +139,7 @@ export function createCloudTraceList({ ui, hostRemote }) {
     const statuses = ['SUCCEEDED', 'FAILED', 'RUNNING', 'QUEUED', 'TIMEOUT', 'CANCELLED', 'UNKNOWN'];
     const columns = [
       ['Trace ID', trace => h('div', { className: 'ak-cloud-id' },
-        Button({ variant: 'link', className: 'ak-cloud-trace-link', title: trace.TraceId, 'aria-label': trace.TraceId,
+        Button({ className: 'ak-agent-text-action ak-cloud-trace-link', title: trace.TraceId, 'aria-label': trace.TraceId,
           onClick: event => openTrace(trace, event.currentTarget) }, trace.TraceId), h(CopyTrace, { id: trace.TraceId }))],
       [query.status === 'all' ? '状态' : cloudRunStatus(query.status)[0], status, {
         control: Filter({ label: '筛选运行状态', value: query.status,
