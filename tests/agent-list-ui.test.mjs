@@ -373,3 +373,37 @@ test('deleting from a linked row uses the chosen deployment and preserves the ot
   assert.deepEqual(confirmed, ['cloud']);
   assert.deepEqual(calls, [['deployment','dep-two']]);
 });
+
+test('a sidebar 「智能体」 selection returns detail and drill-downs to the list, forms keep their guard (#23919)', async () => {
+  const reset = { type: 'agentkit-studio:agent-nav-reset' };
+  const ui = harness(async () => result([cloudOnly]), {}, 'AgentWorkspace');
+  const workspaceView = () => ui.nodes()[0].props['data-agent-workspace-view'];
+  await ui.settle();
+  ui.nodes().find(node => typeof node.props.onOpen === 'function').props.onOpen(cloud);
+  await ui.settle();
+  assert.equal(workspaceView(), 'detail');
+  ui.window.dispatchEvent(reset);
+  await ui.settle();
+  assert.equal(workspaceView(), 'list', 'the sidebar re-selection returns the detail to the list');
+  assert.equal(ui.nodes().find(node => typeof node.props.onOpen === 'function').props.visible, true,
+    'the list stays mounted with its own filters');
+
+  ui.nodes().find(node => typeof node.props.onOpen === 'function').props.onOpen(cloud);
+  await ui.settle();
+  const workbench = ui.nodes().find(node => Object.hasOwn(node.props, 'deliveryAfterSave')).props;
+  workbench.onOpenTrace({ agentId: cloud.metadata.id, agentName: cloud.metadata.name, trace: { TraceId: 't-1', SessionId: 's-1' } });
+  await ui.settle();
+  assert.equal(workspaceView(), 'cloud-trace', 'a deep drill-down is active');
+  ui.window.dispatchEvent(reset);
+  await ui.settle();
+  assert.equal(workspaceView(), 'list', 'the sidebar re-selection also leaves a deep drill-down');
+
+  ui.nodes().find(node => typeof node.props.onOpen === 'function').props.onOpen(cloud);
+  await ui.settle();
+  ui.nodes().find(node => Object.hasOwn(node.props, 'deliveryAfterSave')).props.onEdit(cloud.metadata.id);
+  await ui.settle();
+  assert.equal(workspaceView(), 'edit');
+  ui.window.dispatchEvent(reset);
+  await ui.settle();
+  assert.equal(workspaceView(), 'edit', 'an open edit form keeps its unsaved-change protection');
+});
