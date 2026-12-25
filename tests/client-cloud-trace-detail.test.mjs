@@ -77,6 +77,11 @@ test('cloud detail joins observation pages, retries partial trees and reads only
     };
     window.mount('good');
   }, { first, last, start });
+  await page.evaluate(() => {
+    document.documentElement.setAttribute('data-windows-titlebar', '');
+    document.getElementById('root').dataset.studioPage = 'agents';
+  });
+  const caption = () => page.evaluate(() => document.body.style.getPropertyValue('--studio-window-controls-fill'));
   const tree = page.getByRole('table', { name: '云端 Span 调用树' });
   const child = tree.locator('[data-span-id="child"]');
   await page.getByRole('alert').filter({ hasText: '上游暂不可用' }).waitFor();
@@ -100,6 +105,7 @@ test('cloud detail joins observation pages, retries partial trees and reads only
   await tree.getByRole('button', { name: '01-root', exact: true }).click();
   const inspector = page.getByRole('dialog', { name: 'Span 详情 · 01-root' });
   await inspector.getByRole('tab', { name: '事件' }).click();
+  assert.match(await caption(), /--studio-agent-dim/);
   await inspector.getByText('child-event', { exact: true }).waitFor();
   assert.equal(await inspector.locator('.ak-workbench-status[data-tone="warn"] .ak-agent-status-dot').count(), 1);
   await inspector.getByRole('tab', { name: '属性' }).click();
@@ -118,6 +124,7 @@ test('cloud detail joins observation pages, retries partial trees and reads only
   await inspector.getByText('false', { exact: true }).waitFor();
   await page.keyboard.press('Escape');
   await inspector.waitFor({ state: 'detached' });
+  assert.equal(await caption(), '');
   await child.getByRole('button', { name: 'child' }).click();
   const eventDialog = page.getByRole('dialog');
   await eventDialog.getByRole('tab', { name: '事件' }).click();

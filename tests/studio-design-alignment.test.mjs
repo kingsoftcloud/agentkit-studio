@@ -58,6 +58,14 @@ test('Agent header stays below the scrim and nested dialogs restore Windows capt
   const doc = { body: { style }, documentElement: { hasAttribute: () => false }, querySelector: () => true };
   assert.equal(props.ref({ ownerDocument: doc }), undefined);
   doc.documentElement.hasAttribute = key => key === 'data-windows-titlebar';
+  const drawer = Dialog({ title: '发布日志', placement: 'right' }).props.ref({ ownerDocument: doc });
+  assert.equal(values.get('--studio-window-controls-fill'), 'var(--studio-agent-panel)');
+  const modal = props.ref({ ownerDocument: doc });
+  assert.match(values.get('--studio-window-controls-fill'), /--studio-agent-panel.*--studio-agent-dim/);
+  modal();
+  assert.equal(values.get('--studio-window-controls-fill'), 'var(--studio-agent-panel)');
+  drawer();
+  assert.equal(values.get('--studio-window-controls-fill'), 'original');
   const first = props.ref({ ownerDocument: doc }), second = props.ref({ ownerDocument: doc });
   first();
   assert.match(values.get('--studio-window-controls-fill'), /--studio-agent-dim/);

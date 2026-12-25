@@ -39,18 +39,29 @@ test('Pod output reads the latest 200 chronological lines in one time window', a
   await assert.rejects(readDeploymentLogs(other, remote, 'ar-a-0'), { code: 'DEPLOYMENT_LOGS_INVALID' });
 });
 
-test('returning to the list while a submitted build still has a previously ready receipt follows the operation', async () => {
+test('returning to the list while a submitted build still has a previously ready receipt follows the operation', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const submitted = new Map([['ar-local-a', 'publication-a']]);
   const done = Promise.withResolvers();
+  let reads = 0;
   const stop = followDeployments('[]', {
     submittedPublications: submitted, document: { hidden: false }, refresh: () => assert.fail('no pending receipt yet'),
     readPublications: async (id, signal, limit) => {
       assert.equal(id, 'ar-local-a');
       assert.equal(signal.aborted, false);
       assert.equal(limit, 1);
-      return { items: [{ id: 'publication-a', state: 'succeeded' }] };
+      reads++;
+      return { items: [{ id: reads === 1 ? 'previous' : 'publication-a', state: 'succeeded' }] };
     },
-    reload: () => done.resolve(),
+    reload: () => {
+      if (reads > 1) done.resolve();
+    },
   });
-  try { await done.promise; assert.equal(submitted.size, 0); } finally { stop(); }
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(submitted.size, 1);
+    t.mock.timers.tick(5000);
+    await done.promise;
+    assert.equal(submitted.size, 0);
+  } finally { stop(); }
 });

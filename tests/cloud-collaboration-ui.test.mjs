@@ -184,7 +184,7 @@ test('a deleted publication target falls back to creating a new cloud instance',
   await view.settle();
   assert.deepEqual(requests.map(request => request.deploymentId), ['dep-deleted', null]);
   assert.ok(view.contains('原云端实例已不存在，已切换为创建新的云端实例，请确认后发布。'));
-  assert.ok(view.contains('创建云端实例'));
+  assert.ok(view.contains('部署位置'));
 });
 
 test('the publication status filter folds unconfirmed records into 发布中 (#23858)', async () => {
@@ -913,26 +913,26 @@ test('a stale imported draft offers regeneration after the cloud declaration cha
   assert.equal(regenerated, 1);
 });
 
-test('first publication summarizes only confirmed empty bindings and keeps the consent gate', async () => {
-  const candidate = { revision: 2, model: 'deepseek-v4.1-flash', bindings: { tools: [], mcpServers: [], skills: [], platform: [] } };
-  const preview = bindings => mount(options => createAgentPublication(options).PublishConfirm, {
+test('first publication shows only location, resources and consent even with bound tools', async () => {
+  const view = mount(options => createAgentPublication(options).PublishConfirm, {
     async preparePublication(request) {
-      return { ...request, previewId: 'test', comparison: { candidate: { ...candidate, bindings } } };
+      return { ...request, previewId: 'test', releaseId: 'runtime-v1', environment: 'pre-online', region: 'cn-beijing-6',
+        resources: { cpu: 2, memoryGiB: 4, replicas: 1, storageGiB: 20 },
+        comparison: { candidate: { revision: 2, model: 'deepseek-v4.1-flash', bindings: { tools: ['search'] } } } };
     },
   }, { agentId: 'agent', agentName: '助手', revision: 2, targets: [], initialTarget: null }, { renderChild: 'PublicationComparison' });
-  const empty = preview(candidate.bindings);
-  await empty.settle();
-  assert.ok(empty.contains('创建云端实例'));
-  assert.ok(empty.contains('deepseek-v4.1-flash'));
-  assert.ok(empty.contains('未绑定 MCP、技能、工具或平台资源'));
-  assert.equal(empty.contains('当前云端'), false);
-  assert.equal(empty.contains('尚未部署'), false);
-  assert.equal(empty.button('确认发布').props.disabled, true);
-  const partial = preview({ tools: ['search'], skills: [] });
-  await partial.settle();
-  assert.ok(partial.contains('search'));
-  assert.ok(partial.contains('待核对'));
-  assert.equal(partial.contains('未绑定 MCP、技能、工具或平台资源'), false);
+  await view.settle();
+  assert.equal(view.elements().find(node => node.type === 'dialog').props.title, '服务发布确认：助手');
+  for (const text of ['部署位置', '预发环境 · cn-beijing-6', '实例资源', '2 核 · 4 GiB · 1 副本 · 20 GiB 云盘']) {
+    assert.ok(view.contains(text), text);
+  }
+  for (const text of ['运行时版本', 'runtime-v1', 'deepseek-v4.1-flash', 'search', '当前云端', '执行权限']) {
+    assert.equal(view.contains(text), false, text);
+  }
+  assert.equal(view.button('确认发布').props.disabled, true);
+  view.elements().find(node => node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
+  await view.settle();
+  assert.equal(view.button('确认发布').props.disabled, false);
 });
 
 test('existing deployments retain both comparison columns even without a running snapshot', async () => {

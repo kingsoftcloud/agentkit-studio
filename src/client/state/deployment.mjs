@@ -25,9 +25,11 @@ export function followDeployments(key, { refresh, reload, document, watchCloud =
           const { items } = await readPublications(agentId, signal, 1);
           if (signal.aborted || submittedPublications.get(agentId) !== operationId) return;
           const latest = items.find(item => item.id === operationId);
-          if (latest?.state === 'running') return;
+          // The first list read can still show the previous operation. A missing
+          // receipt is not a terminal result for the submission we are tracking.
+          if (!latest || latest.state === 'running') return;
           submittedPublications.delete(agentId);
-          if (latest?.state === 'failed') onFailure?.(latest);
+          if (latest.state === 'failed') onFailure?.(latest);
         } catch { /* Retry the read while the list remains visible. */ }
       }));
       const changes = await Promise.all(records.map(async ([id, state]) => {

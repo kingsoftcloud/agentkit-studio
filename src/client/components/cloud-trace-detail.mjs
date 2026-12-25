@@ -1,3 +1,4 @@
+import { syncAgentCaption } from './resource-dialog.mjs';
 import { createNavigation } from './navigation.mjs';
 import { agentStatus, createAgentTableControls } from './agent-table.mjs';
 import { createFormKit } from './form-kit.mjs';
@@ -138,7 +139,8 @@ export function createCloudTraceDetail(ui, hostRemote) {
     useEffect(() => {
       const dialog = ref.current;
       dialog.showModal();
-      return () => dialog.close();
+      const restoreCaption = syncAgentCaption(dialog);
+      return () => { dialog.close(); restoreCaption?.(); };
     }, []);
     const node = entry.span;
     const tabs = ['基本信息', '事件', '属性'];

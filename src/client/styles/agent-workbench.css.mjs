@@ -13,7 +13,14 @@ body[data-ds-dark-theme] .ak-empty-illustration { background-image: url('/agentk
   --studio-dialog-padding: clamp(16px, 3vw, 24px);
   scroll-padding-bottom: 88px;
 }
-[data-studio-dialog]:has(> .ak-publication-confirm .ak-publication-comparison > .af-summary) { max-width: 620px; }
+[data-studio-dialog]:has(> .ak-publication-confirm[data-first-publish]) { max-width: 665px; }
+.ak-first-publication, .ak-publication-update { display: grid; min-width: 0; gap: 16px; }
+.ak-first-publication { gap: 24px; font-size: 14px; line-height: 20px; }
+.ak-first-publication strong { display: block; font-weight: 500; color: var(--agent-caption); }
+.ak-first-publication > div > div {
+  margin-top: 8px; padding: 10px 14px; border-radius: 6px;
+  background: var(--agent-surface); color: var(--agent-body);
+}
 .ak-publication-confirm {
   grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
@@ -33,7 +40,6 @@ body[data-ds-dark-theme] .ak-empty-illustration { background-image: url('/agentk
   gap: 12px; padding: 7px 0; border: 0; font-size: 14px; line-height: 21px;
 }
 .ak-publication-confirm .af-summary-row > strong { text-align: left; font-weight: 400; }
-.ak-publication-confirm > .af-summary:has(+ .ak-publication-comparison > .af-summary) { margin-bottom: -12px; }
 .ak-publication-confirm .ak-workbench-row {
   position: sticky; bottom: calc(-1 * var(--studio-dialog-padding));
   margin: 4px 0 calc(-1 * var(--studio-dialog-padding)); padding: 16px 0 var(--studio-dialog-padding);
@@ -41,6 +47,13 @@ body[data-ds-dark-theme] .ak-empty-illustration { background-image: url('/agentk
 }
 .ak-publication-confirm .ak-workbench-row .af-btn { min-height: 36px; padding-inline: 18px; font-size: 14px; }
 .ak-publication-confirm .ak-publication-consent { cursor: pointer; font-size: 14px; }
+.ak-publication-confirm[data-first-publish] .ak-workbench-row {
+  justify-content: flex-end;
+  margin-inline: calc(-1 * var(--studio-dialog-padding));
+  padding-inline: var(--studio-dialog-padding);
+  background: var(--agent-surface);
+}
+.ak-publication-confirm[data-first-publish] .ak-publication-consent { align-items: flex-start; }
 .ak-publication-comparison { overflow: auto; }
 .ak-publication-comparison thead { background: var(--dsw-alias-bg-layer-2); }
 .ak-publication-comparison table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; line-height: 20px; }
