@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { cloudDeclarationDraftId, importedCloudAgentId } from '../../agent-draft-recovery.mjs';
 import { agentPublicationStatus, localPublicationStatus, servingVersionChanged } from '../../agent-workbench-status.mjs';
 import { credentialScopes } from '../../deployment-store.mjs';
+import { cloudAgentGone } from '../../deployment-versions.mjs';
 import { isManagedRuntimeType } from '../../runtime-contract.mjs';
 import { cloudSummary, listAgentWorkbench, summarizeDeployment } from './agent-workbench-projection.mjs';
 
@@ -258,6 +259,14 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
         signal?.throwIfAborted();
         const status = error?.status || error?.details?.status;
         const transient = status ? [408, 429, 502, 503, 504].includes(status) : error?.code === 'SERVER_UNAVAILABLE';
+        // A definitive 404 proves the cloud Agent was deleted elsewhere (e.g. the
+        // Web console). Retire the stale receipt through the deployment ledger and
+        // re-read, so the workbench offers a fresh publication instead of keeping
+        // 「发布至云端」 disabled forever. Uncertain failures leave the receipt alone.
+        if (cloudAgentGone(error) && selected && active(selected)) {
+          const refreshed = await deployments().then(service => service.refresh(selected.id)).catch(() => null);
+          if (refreshed?.state === 'DELETED') return readDetail(agentId, deploymentId, isLocal, signal, configuration);
+        }
         warnings.push({ code: transient ? 'CLOUD_AGENT_TEMPORARILY_UNAVAILABLE' : 'CLOUD_AGENT_UNAVAILABLE', message: '云端 Agent 状态暂不可读取' });
       }
       if (observed && observed.metadata?.id !== cloudAgentId) {
