@@ -9,6 +9,7 @@ import { admitDeploymentStorage } from './deployment-storage.mjs';
 import { portableError, sha256 } from './portable-resources.mjs';
 
 const kind = 'publication';
+const versionCheckWindowMs = 180_000;
 const isActive = status => status === 'queued' || status === 'running';
 const retained = record => record.state !== 'DELETED' && (record.state !== 'FAILED' || record.cloudAgentId);
 const findRollout = (record, id) => record?.rollout?.id === id ? record.rollout : record?.rolloutHistory?.find(item => item.id === id);
@@ -249,9 +250,14 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       const activeRollout = rolloutId ? findRollout(record, rolloutId) : null;
       const verifying = record?.cloudAgentId && (!rolloutId || activeRollout?.targetVersion || versionConfirmed);
       const missingPlatformVersion = record?.state === 'READY' && !rolloutId && !versionConfirmed;
-      const unknown = unknownReceiptStates.has(record?.state) || missingPlatformVersion;
+      // RUNNING can precede the version receipt. Keep checking the same submission,
+      // but never let a stale or missing target keep the progress indicator active forever.
+      const checkingVersion = missingPlatformVersion || (activeRollout?.status === 'APPLYING' && activeRollout.plan.deploymentType === 'ManagedRuntime');
+      const checkStartedAt = activeRollout?.startedAt || row.updatedAt;
+      const checkExpired = checkingVersion && Date.now() - Date.parse(checkStartedAt) >= versionCheckWindowMs;
+      const unknown = unknownReceiptStates.has(record?.state) || checkExpired;
       const failed = record ? activeRollout?.status === 'FAILED' || failedReceiptStates.has(record.state) : row.status === 'failed' || row.status === 'cancelled';
-      const state = versionConfirmed ? 'succeeded' : activeRollout?.status === 'FAILED' ? 'failed' : unknown ? 'unknown' : failed ? 'failed' : 'running';
+      const state = versionConfirmed ? 'succeeded' : failed ? 'failed' : unknown ? 'unknown' : 'running';
       const events = operationEvents.filter(event => event.type === 'operation.progress')
         .map(event => ({ at: event.at, stage: event.data.stage }));
       const plan = actualVersion?.plan || activeRollout?.plan;
@@ -266,8 +272,9 @@ export function createDeploymentPublications({ localStore, store, operations, bu
         targetPlatformVersionId: platformId || activeRollout?.targetVersion,
         ...(record ? { deploymentId: targetId, cloudAgentId: record.cloudAgentId, deploymentState: record.state } : {}),
         ...(versionConfirmed ? { platformVersionId: platformId || null } : {}),
-        failure: state === 'succeeded' ? null : activeRollout?.failure || record?.failure
-          || (missingPlatformVersion ? { message: '实例已启动，平台尚未返回对应的运行版本。请核对云端结果。' } : null)
+        failure: state === 'succeeded' ? null : activeRollout?.failure
+          || (state === 'unknown' && checkExpired ? { message: '云端尚未确认目标版本。请核对部署结果，避免重复发布。' } : null)
+          || record?.failure
           || (row.status === 'failed' ? row.result : refreshError) || null };
     }));
     return { items, total: history.length };
