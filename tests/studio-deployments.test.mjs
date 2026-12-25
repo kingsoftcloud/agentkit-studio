@@ -106,6 +106,7 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
           : { DeploymentType: 'Container', ArtifactPath: payload.ContainerConfig.ImageAddr, Storage: payload.Storage }, Advanced: { EnvironmentVariables: payload.Advanced.EnvironmentVariables },
         Network: { PublicEndpoint: `https://${cloudAgentId}.agent-pre.kspmas.ksyun.com` }, QuickAccess: { ApiKey: key } });
       if (managed && (ksxc || versionedManaged)) setManagedReceipt(payload.ManagedRuntimeConfig, 'v1');
+      if (control.deferInitialVersion) remote.DeploymentState = { Ready: false };
       if (createError) throw createError;
       return { data: { AgentId: cloudAgentId } };
     },
@@ -220,9 +221,17 @@ test('one-click publication confirms history and can republish to the same insta
     assert.equal(candidate.permissions.execution, 'workspace-write');
   });
   assert.equal(writes().length, 0);
+  f.control.deferInitialVersion = true;
   const first = await Promise.all([publish(create), publish(create)]);
   assert.equal(first[0].id, first[1].id);
   await f.settled();
+  f.control.deferInitialVersion = false;
+  const [waiting] = await read();
+  assert.equal(waiting.deploymentState, 'READY');
+  assert.equal(waiting.state, 'running', 'the instance can start before its version receipt arrives');
+  assert.equal(waiting.platformVersionId, undefined);
+  f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'v1', ObservedVersionId: 'v1' };
+  await service.refresh(waiting.deploymentId);
   const [created] = await read();
   assert.equal(created.state, 'succeeded');
   assert.equal(created.platformVersionId, 'v1');
@@ -272,6 +281,16 @@ test('one-click publication confirms history and can republish to the same insta
   assert.equal(pending.platformVersionId, undefined);
   assert.equal(writes()[1][1].ExpectedVersionId, 'v1');
   assert.match(writes()[1][1].ManagedRuntimeConfig.Manifest, /Updated publication/);
+  const now = Date.now();
+  const clock = t.mock.method(Date, 'now', () => now + 181_000);
+  try {
+    const [expired] = await read();
+    assert.equal(expired.id, submitted.id);
+    assert.equal(expired.state, 'unknown');
+    assert.equal(expired.platformVersionId, undefined);
+    assert.match(expired.failure.message, /核对部署结果/);
+    assert.equal(writes().length, 2);
+  } finally { clock.mock.restore(); }
 
   f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'v2', ObservedVersionId: 'v2' };
   await service.refresh(created.deploymentId);

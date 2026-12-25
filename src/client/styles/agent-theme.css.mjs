@@ -7,7 +7,7 @@ export default String.raw`
 [data-studio-page="agents"], [data-studio-page="overview"],
 .ak-local-eval-form, .ak-local-eval-detail, .ak-observe-drawer-layout, .ak-span-dialog {
   --agent-canvas: light-dark(#fff, #151517);
-  --agent-panel: light-dark(#fff, #19191a);
+  --agent-panel: var(--studio-agent-panel, light-dark(#fff, #19191a));
   --agent-surface: light-dark(#f3f5f6, #232324);
   --agent-hover: light-dark(#f3f5f6, #232324);
   --agent-divider: light-dark(#f0f2f4, #323233);
@@ -830,7 +830,10 @@ body:has([data-studio-page="agents"]) [data-studio-model-preview],
   color: var(--agent-caption);
 }
 /* Keep the native caption and the modal scrim on the same tint. */
-body:has([data-studio-page="agents"]) { --studio-agent-dim: #0b0b0f 38%; }
+body:has([data-studio-page="agents"]) {
+  --studio-agent-dim: #0b0b0f 38%;
+  --studio-agent-panel: light-dark(#fff, #19191a);
+}
 html[data-windows-titlebar]:not([data-fullscreen]) .studio-dialog-backdrop:has(> [data-studio-dialog] > .ak-publication-confirm) {
   --studio-dialog-viewport: calc(100dvh - var(--dsh-windows-titlebar-height, 40px));
   padding-top: calc(var(--studio-dialog-gutter, 24px) + var(--dsh-windows-titlebar-height, 40px)) !important;
