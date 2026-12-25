@@ -177,8 +177,8 @@ export default String.raw`
 .studio-toast { padding: 12px 16px; font-size: 13px; }
 .studio-help { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; border: .5px solid var(--dsw-alias-border-l3, #d4d4d4); border-radius: 50%; color: var(--dsw-alias-label-tertiary, #999); font-size: 11px; line-height: 1; font-style: normal; cursor: help; }
 .studio-operational-surface { min-width: 0; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 22px; }
-.studio-operational-surface form label { font-size: 14px !important; font-weight: 500 !important; }
-.studio-operational-surface form :is(input:not([type=checkbox]):not([type=radio]),select,textarea) { border-radius: 10px !important; border-width: .5px !important; margin-top: 8px !important; }
+.studio-operational-surface form:where(:not(.ak-local-eval-form)) label { font-size: 14px !important; font-weight: 500 !important; }
+.studio-operational-surface form:where(:not(.ak-local-eval-form)) :is(input:not([type=checkbox]):not([type=radio]),select,textarea) { border-radius: 10px !important; border-width: .5px !important; margin-top: 8px !important; }
 .studio-operational-surface button, .studio-operational-table button { border-radius: var(--studio-button-radius, 12px) !important; font-weight: 400; }
 .studio-operational-table tbody tr:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .studio-task-row.studio-row:hover, .studio-plugin-row:hover { background: var(--dsw-alias-interactive-bg-hover) !important; }

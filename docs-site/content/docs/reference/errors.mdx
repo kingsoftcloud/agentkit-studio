@@ -1,13 +1,13 @@
 ---
 title: "错误码"
-description: "240 个错误码。前 30 项列出处理建议，其余按 44 个命名空间给含义与排查入口。"
+description: "242 个错误码。前 30 项列出处理建议，其余按 44 个命名空间给含义与排查入口。"
 ---
 
 {/* 本页由 docs-site/scripts/extract-reference.mjs 生成，请勿手工编辑。 */}
 
 ## 错误码口径
 
-共 240 个错误码：235 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
+共 242 个错误码：237 个来自 `src/**` 的 `code: '...'` 字面量，5 个来自 wire 边界的 `STUDIO_WIRE_ERRORS`（两者有重叠，取并集）。
 
 错误码是**稳定契约**：它出现在客户端分支、日志与排障文档里，改名就是破坏性变更。
 
@@ -61,13 +61,13 @@ description: "240 个错误码。前 30 项列出处理建议，其余按 44 个
 
 ## 命名空间索引
 
-其余 214 个码按命名空间分组，每组的含义与首个排查入口如下。
+其余 216 个码按命名空间分组，每组的含义与首个排查入口如下。
 
 | 命名空间 | 条数 | 含义 | 排查入口 |
 | --- | --- | --- | --- |
 | `CLOUD` | 25 | 云端执行模式与流式响应。 | `src/cloud-chat-contract.mjs:30` |
 | `STUDIO` | 23 | Studio 宿主与路由。 | `src/agent-preset-admission.mjs:193` |
-| `OTHER` | 21 | 未归入命名空间的独立错误码。 | `src/client/components/cloud-trace-detail.mjs:45` |
+| `OTHER` | 22 | 未归入命名空间的独立错误码。 | `src/client/components/cloud-trace-detail.mjs:61` |
 | `MODEL` | 14 | 模型目录、端点与凭证。 | `src/host/services/native-model-settings.mjs:140` |
 | `NATIVE` | 12 | 原生引擎、A2A 与 Web 授权。 | `src/agent-preset-admission.mjs:106` |
 | `CODEX` | 11 | Codex App Server 与插件市场。 | `src/client/dsh/codex-tool.mjs:37` |
@@ -83,6 +83,7 @@ description: "240 个错误码。前 30 项列出处理建议，其余按 44 个
 | `TEMPLATE` | 5 | 专家模板服务。 | `src/public-template-catalog.mjs:22` |
 | `AUTOMATION` | 4 | 自动化任务执行。 | `src/native-automation-runner.mjs:23` |
 | `DSH` | 4 | DSH 基座与插件索引。 | `src/agent-preset-admission.mjs:450` |
+| `EVALUATION` | 4 | 评测目标与执行。 | `src/host/routes/evaluations.mjs:15` |
 | `RESOURCE` | 4 | 资源目录与适配器。 | `src/host/services/optional-resource.mjs:10` |
 | `RESPONSES` | 4 | Responses 协议投影。 | `src/frozen-build-runtime.mjs:104` |
 | `STAR` | 4 | 本机 StarOrigin Harness 的安装、版本与工作区绑定。 | `src/host/routes/http.mjs:162` |
@@ -90,7 +91,6 @@ description: "240 个错误码。前 30 项列出处理建议，其余按 44 个
 | `AGENTKIT` | 3 | 未归入命名空间的独立错误码。 | `src/contracts/definitions.mjs:17` |
 | `BUILTIN` | 3 | 内置 Skill 清单。 | `src/builtin-skills.mjs:44` |
 | `CREDENTIAL` | 3 | 凭证引用与取值。 | `src/host/routes/credentials.mjs:31` |
-| `EVALUATION` | 3 | 评测目标与执行。 | `src/host/routes/evaluations.mjs:10` |
 | `MEMORY` | 3 | 记忆库写入结果。 | `src/memory-identity.mjs:53` |
 | `UPSTREAM` | 3 | 上游流式传输。 | `src/model-proxy-handler.mjs:237` |
 | `BUILD` | 2 | 构建与冻结运行时。 | `src/agent-preset-admission.mjs:432` |
@@ -118,7 +118,7 @@ description: "240 个错误码。前 30 项列出处理建议，其余按 44 个
 
 **STUDIO** (23) — `STUDIO_AGENT_REQUIRED` · `STUDIO_BUILD_ENGINE_UNSUPPORTED` · `STUDIO_DEPLOYMENT_REQUIRED` · `STUDIO_DSH_A2A_UNAVAILABLE` · `STUDIO_HOST_INCOMPATIBLE` · `STUDIO_IMAGE_ATTACHMENT_UNAVAILABLE` · `STUDIO_INPUT_REQUIRED` · `STUDIO_LEGACY_HARNESS_RETIRED` · `STUDIO_MOBILE_LOCAL_OWNER_REQUIRED` · `STUDIO_NATIVE_AGENT_POLICY_INVALID` · `STUDIO_NATIVE_AGENT_POLICY_UNAVAILABLE` · `STUDIO_NATIVE_APPROVAL_DECISION_INVALID` · `STUDIO_NATIVE_MCP_SCHEMA_ENGINE_REQUIRED` · `STUDIO_NATIVE_TURN_REQUIRED` · `STUDIO_PRESET_AGENT_ID_MISSING` · `STUDIO_PRESET_REGISTRY_RETIRED` · `STUDIO_PRESET_RESOURCES_UNAVAILABLE` · `STUDIO_PRESET_RUNTIME_UNSUPPORTED` · `STUDIO_PRESET_SCOPE_CLOSED` · `STUDIO_REQUEST_INVALID` · `STUDIO_RESPONSE_INVALID` · `STUDIO_ROUTE_MISSING` · `STUDIO_SCOPE_DISPOSED`
 
-**OTHER** (21) — `ACTION_NOT_ALLOWED` · `FROZEN_BUILD_UNAVAILABLE` · `KSXC` · `KSXC_AGENT_MODEL_REQUIRED` · `KSXC_AUTH_CLEAR_CONFLICT` · `KSXC_AUTH_TOKEN_REQUIRED_FOR_ORIGIN_CHANGE` · `KSXC_AUTH_UPDATE_EMPTY` · `KSXC_AUTH_VERSION_CHANGED` · `KSXC_CALLER_IDENTITY_REQUIRED` · `KSXC_CALLER_PERMIT_REQUIRED` · `KSXC_CONNECTION_REQUIRED` · `KSXC_EXPLICIT_AUTH_REJECTED` · `KSXC_EXPLICIT_AUTH_REQUIRED` · `KSXC_HOST_UNAVAILABLE` · `KSXC_MODEL_FORBIDDEN` · `KSXC_TOOL_NOT_APPROVED` · `ROUTEMIND_DISABLED` · `ROUTEMIND_GATEWAY_UNAVAILABLE` · `TRACE_CONVERSATION_UNAVAILABLE` · `TRACE_SCOPE_MISMATCH` · `TRAFFIC_SOURCE_INVALID`
+**OTHER** (22) — `ACTION_NOT_ALLOWED` · `EVALSET_REVISION_REQUIRED` · `FROZEN_BUILD_UNAVAILABLE` · `KSXC` · `KSXC_AGENT_MODEL_REQUIRED` · `KSXC_AUTH_CLEAR_CONFLICT` · `KSXC_AUTH_TOKEN_REQUIRED_FOR_ORIGIN_CHANGE` · `KSXC_AUTH_UPDATE_EMPTY` · `KSXC_AUTH_VERSION_CHANGED` · `KSXC_CALLER_IDENTITY_REQUIRED` · `KSXC_CALLER_PERMIT_REQUIRED` · `KSXC_CONNECTION_REQUIRED` · `KSXC_EXPLICIT_AUTH_REJECTED` · `KSXC_EXPLICIT_AUTH_REQUIRED` · `KSXC_HOST_UNAVAILABLE` · `KSXC_MODEL_FORBIDDEN` · `KSXC_TOOL_NOT_APPROVED` · `ROUTEMIND_DISABLED` · `ROUTEMIND_GATEWAY_UNAVAILABLE` · `TRACE_CONVERSATION_UNAVAILABLE` · `TRACE_SCOPE_MISMATCH` · `TRAFFIC_SOURCE_INVALID`
 
 **MODEL** (14) — `MODEL_CATALOG_FAILED` · `MODEL_CONNECTION_CHANGED` · `MODEL_CONNECTION_NOT_FOUND` · `MODEL_CONNECTION_PROTOCOL_CONFLICT` · `MODEL_CREDENTIAL_MISSING` · `MODEL_ENDPOINT_INVALID` · `MODEL_NOT_FOUND` · `MODEL_PROBE_INPUT_INVALID` · `MODEL_PROFILE_EXISTS` · `MODEL_PROFILE_INVALID` · `MODEL_REASONING_OUTPUT_LIMIT` · `MODEL_REPETITIVE_OUTPUT` · `MODEL_UPSTREAM_ERROR` · `MODEL_URL_INVALID`
 
@@ -150,6 +150,8 @@ description: "240 个错误码。前 30 项列出处理建议，其余按 44 个
 
 **DSH** (4) — `DSH_PRESET_COMPOSITION_UNAVAILABLE` · `DSH_PRESET_REGISTRY_UNAVAILABLE` · `DSH_PRESET_ROUTE_UNAVAILABLE` · `DSH_TURN_FAILED`
 
+**EVALUATION** (4) — `EVALUATION_AGENT_NOT_FOUND` · `EVALUATION_CASE_TRACE_UNAVAILABLE` · `EVALUATION_TARGET_NOT_FOUND` · `EVALUATION_UNAVAILABLE`
+
 **RESOURCE** (4) — `RESOURCE_ADAPTER_MISSING` · `RESOURCE_CATALOG_INVALID_RESPONSE` · `RESOURCE_CATALOG_TOO_LARGE` · `RESOURCE_SERVICE_UNAVAILABLE`
 
 **RESPONSES** (4) — `RESPONSES_FROZEN_MODEL_MISMATCH` · `RESPONSES_PREVIOUS_NOT_COMPLETED` · `RESPONSES_PREVIOUS_NOT_FOUND` · `RESPONSES_PROJECTION_NOT_JSON`
@@ -163,8 +165,6 @@ description: "240 个错误码。前 30 项列出处理建议，其余按 44 个
 **BUILTIN** (3) — `BUILTIN_META_TOOL_FORBIDDEN` · `BUILTIN_SKILL_MANIFEST_EMPTY` · `BUILTIN_SKILL_MANIFEST_MISSING`
 
 **CREDENTIAL** (3) — `CREDENTIAL_DELETE_UNAVAILABLE` · `CREDENTIAL_NAME_INVALID` · `CREDENTIAL_VALUE_MISSING`
-
-**EVALUATION** (3) — `EVALUATION_CASE_TRACE_UNAVAILABLE` · `EVALUATION_TARGET_NOT_FOUND` · `EVALUATION_UNAVAILABLE`
 
 **MEMORY** (3) — `MEMORY_BINDING_INVALID` · `MEMORY_PARTITION_VERSION_UNSUPPORTED` · `MEMORY_SUBJECT_REQUIRED`
 
@@ -206,7 +206,7 @@ description: "240 个错误码。前 30 项列出处理建议，其余按 44 个
 
 | 项 | 值 | 说明 |
 | --- | --- | --- |
-| 错误码总数 | `240` | 新增只增不改；改名要留别名 |
+| 错误码总数 | `242` | 新增只增不改；改名要留别名 |
 | wire 码 | `5` | `src/contracts/definitions.mjs` |
 | 命名空间 | `44` | 首段下划线前缀 |
 | 非错误码排除 | `ENOTFOUND · UNKNOWN · CLOUD` | Node errno / A2A 信封 / 工具标签，不是 Studio 错误码 |

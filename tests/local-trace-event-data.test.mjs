@@ -1,6 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLocalTraceEvents, eventTokenUsage } from '../src/client/components/local-trace-event-data.mjs';
+import { buildLocalTraceEvents, eventsForSpan, eventTokenUsage } from '../src/client/components/local-trace-event-data.mjs';
+
+test('unsequenced point spans match only a unique projection in the same session and run', () => {
+  const event = { event_type: 'tool.started', run_id: 'r', session_id: 's', at: 123, payload: { name: 'lookup', callId: 'b' } };
+  const span = { kind: 'INTERNAL', name: 'tool.started', startedAt: 123, endedAt: 123, attributes: { seq: 0, ...event.payload } };
+  const trace = { runId: 'r', sessionId: 's', events: [
+    { ...event, payload: { ...event.payload, callId: 'a' } }, event, { ...event, run_id: 'other' }, { ...event, session_id: 'other' },
+  ] };
+  assert.deepEqual(eventsForSpan(trace, span), [event]);
+  assert.deepEqual(eventsForSpan(trace, { ...span, endedAt: 124 }), []);
+  trace.events.push({ ...event });
+  assert.deepEqual(eventsForSpan(trace, span), []);
+  assert.deepEqual(eventsForSpan(trace, { ...span, eventIndex: 1 }), [event]);
+  assert.deepEqual(eventsForSpan(trace, { ...span, eventIndex: 2 }), []);
+});
 
 test('legacy events attach verified session text by original index even with identical lengths and timestamps', () => {
   const events = [2, 2, 4].map(chars => ({ event_type: 'turn.text', at: 1, payload: { chars } }));

@@ -96,7 +96,7 @@ export function createStudioApp({ DshConnectorLinks, React, ReactDOM, primitives
   ui.StarHarnessItem = createStarHarnessPage({ ui, hostRemote, window, Switch: primitives.Switch, Button: primitives.Button, RefreshIcon: primitives.IconRefreshOutlineRegular });
   Object.assign(ui, createDeliveryPages({ ui, hostRemote, actions, window, document }));
   Object.assign(ui, createAutomationPage({ ui, hostRemote, actions, window, document }));
-  ui.EvaluationPage = createEvaluationPage({ ui, hostRemote, window, document });
+  ui.EvaluationPage = createEvaluationPage({ ui, hostRemote, actions, window, document });
   ui.ObservabilityPage = createObservabilityPage({ ui, hostRemote, actions, window, document });
   Object.assign(ui, createOperationsWorkspace({ ui, window }));
   const documentEffects = createProductDocumentEffects({ window, document, MutationObserver });

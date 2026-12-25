@@ -11,7 +11,6 @@ export default String.raw`
 .ak-cloud-traces th:nth-last-child(-n+2) { width: 18%; }
 .ak-cloud-traces .ak-cloud-session-table th:first-child { width: 44%; }
 .ak-cloud-traces .ak-cloud-session-table th:nth-last-child(-n+2) { width: 28%; }
-.ak-cloud-session-title { max-width: min(30vw, 310px); }
 .ak-observed-session h2 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
 .ak-observed-session .ak-workbench-card { container-type: inline-size; padding: 16px 20px; border: 1px solid var(--workbench-divider); border-radius: 10px; }
 .ak-observed-session > .ak-workbench-row { margin: 24px 0 12px; gap: 8px 14px; }
@@ -21,14 +20,14 @@ export default String.raw`
 .ak-session-facts dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 @container (max-width: 680px) { .ak-session-facts { grid-template-columns: 1fr; } }
 .ak-cloud-session-hint { flex: 1; color: var(--agent-caption); font-size: 12px; }
-.ak-cloud-traces td { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.ak-cloud-traces td small, .ak-cloud-trace-link { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ak-cloud-traces td { box-sizing: border-box; height: 60px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.ak-cloud-traces td small, .af-btn.ak-cloud-trace-link { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
 .ak-cloud-traces td small { color: var(--agent-caption); line-height: 1.5; }
-.af-btn.ak-cloud-trace-link { display: block; padding-block: 2px; }
 .ak-cloud-id { display: flex; align-items: center; gap: 4px; }
 .af-btn.ak-cloud-copy { flex: none; padding: 2px; height: auto; opacity: 0; }
 .ak-cloud-traces tr:hover .ak-cloud-copy, .ak-cloud-copy:focus-visible { opacity: 1; }
 .ak-cloud-traces th { white-space: nowrap; }
+.ak-cloud-traces .ak-agent-column-heading { min-height: 32px; }
 .ak-cloud-traces th[aria-sort] { color: var(--agent-blue-text); }
 .ak-cloud-traces th .ak-agent-table-filter, .ak-cloud-traces th .ak-agent-table-sort { vertical-align: middle; }
 .ak-cloud-tokens { cursor: help; font-variant-numeric: tabular-nums; }

@@ -552,8 +552,11 @@ test('Agent detail opens observations for exactly the selected source and can cl
   const components = ['OperationalPageHeading', 'EmptyState', 'Metric', 'OperationalBars', 'OperationalPager', 'OperationalTable', 'OperationalToolbar', 'ResourceDialog', 'StudioPageTabs', 'StudioSubnav'];
   const cloud = { traceId: 'cloud-trace', agentId: 'agent-a', executionLocation: 'cloud', sessionId: 'cloud-session',
     runId: 'response-from-cloud', status: 'completed', provenance: { responseId: 'response-from-cloud' }, durationMs: 125,
+    spans: [{ spanId: 'root', name: 'run' }, { spanId: 'tool', name: 'lookup' }],
+    events: [{ event_type: 'run.started' }, { event_type: 'tool.started', spanId: 'tool' }],
     tokenUsage: { inputTokens: 0, outputTokens: 42, totalTokens: 42 } };
-  const local = { traceId: 'local-trace', agentId: 'agent-a', executionLocation: 'local', sessionId: 'local-session' };
+  const local = { traceId: 'local-trace', agentId: 'agent-a', executionLocation: 'local', sessionId: 'local-session',
+    spans: [{ spanId: 'root', name: 'run' }], events: [{ event_type: 'turn.input' }] };
   const unrelated = { traceId: 'other-trace', agentId: 'agent-b', executionLocation: 'cloud' };
   const requests = [], opened = [];
   const receipts = [cloud, local, unrelated];
@@ -593,6 +596,11 @@ test('Agent detail opens observations for exactly the selected source and can cl
   assert.equal(find('ResourceDialog'), undefined);
   await find('OperationalTable').props.onRowClick(local);
   await runtime.settle(Page, localProps);
+  const eventFeed = () => walk(find('ResourceDialog')).find(node => node.type?.name === 'TraceEvents');
+  find('StudioPageTabs').props.onChange('events');
+  await runtime.settle(Page, localProps);
+  assert.equal(eventFeed().props.trace, local);
+  assert.equal(eventFeed().props.span, undefined);
   const openLocal = walk(find('ResourceDialog')).find(node => node.children.includes('打开本地会话'));
   openLocal.props.onClick();
   sessionIds = [];
@@ -645,6 +653,17 @@ test('Agent detail opens observations for exactly the selected source and can cl
   }));
   assert.deepEqual(facts, { 状态: '已完成', 执行位置: '云端 · 本机留存凭据', 'Agent ID': 'agent-a', 'Session ID': 'cloud-session', '云端响应 ID': 'response-from-cloud',
     耗时: '125 ms', '输入 Tokens': 0, '输出 Tokens': 42, '总 Tokens': 42 });
+  find('StudioPageTabs').props.onChange('spans');
+  await runtime.settle(Page, embedded);
+  walk(find('ResourceDialog')).find(node => node.type === 'button' && walk(node).some(child => child.children.includes('lookup'))).props.onClick();
+  await runtime.settle(Page, embedded);
+  walk(find('ResourceDialog')).find(node => node.props.ariaLabel === 'Span 详情视图').props.onChange('events');
+  await runtime.settle(Page, embedded);
+  assert.equal(eventFeed().props.span, cloud.spans[1]);
+  find('StudioPageTabs').props.onChange('events');
+  await runtime.settle(Page, embedded);
+  assert.equal(eventFeed().props.trace, cloud);
+  assert.equal(eventFeed().props.span, undefined);
 
   const localWorkbench = { focus: { ...localProps.focus }, embedded: true };
   await runtime.settle(Page, localWorkbench);
@@ -908,7 +927,7 @@ test('local evaluation controls query the Host page and keep counts, scores and 
       requests.push(query);
       return pageEvaluationRuns(runs.filter(row => row.agentId === query.agentId), query);
     } } });
-  const props = { evalsets: [{ id: 'suite', name: '回归集', caseCount: 2 }], targets: [], unavailable: [] };
+  const props = { evalsets: [{ id: 'suite', name: '回归集', version: 2, caseCount: 2 }], sets: { tools() {}, actions() {} }, targets: [], unavailable: [] };
   const Page = () => View({ ...props, runList: useRuns('agent', props.targets) });
   const settle = () => runtime.settle(Page);
   const find = (type, label) => walk(runtime.tree()).find(node => node.type === type && node.props['aria-label'] === label);
@@ -938,6 +957,16 @@ test('local evaluation controls query the Host page and keep counts, scores and 
   await settle();
   assert.equal(requests.at(-1).order, 'asc');
   assert.equal(cells()[0][0].children[0], 'archive-0');
+  const statusOptions = () => walk(find('select', '评测状态')).filter(node => node.type === 'option');
+  const expectedStatuses = ['all', 'pending', 'queued', 'admitting', 'running', 'succeeded', 'passed',
+    'completed', 'partial', 'failed', 'error', 'skipped', 'interrupted'];
+  assert.deepEqual(statusOptions().map(option => option.props.value), expectedStatuses);
+  assert.equal(new Set(statusOptions().map(option => option.children[0])).size, expectedStatuses.length);
+  find('select', '评测状态').props.onChange({ target: { value: 'pending' } });
+  await settle();
+  assert.equal(requests.at(-1).status, 'pending');
+  assert.equal(cells()[0][0], '没有符合条件的记录。');
+  assert.deepEqual(statusOptions().map(option => option.props.value), expectedStatuses);
   find('select', '评测状态').props.onChange({ target: { value: 'failed' } });
   await settle();
   assert.equal(cells().length, 1);
@@ -951,7 +980,8 @@ test('local evaluation controls query the Host page and keep counts, scores and 
   assert.equal(cells()[0][0], '没有符合条件的记录。');
   walk(runtime.tree()).find(node => node.type === 'nav').props.onChange('sets');
   await settle();
-  assert.equal(cells()[0][0], '回归集');
+  assert.equal(cells()[0][0].children[0], '回归集');
+  assert.equal(cells()[0][1], 'v2');
 });
 
 test('changing pages discards late evaluation responses and keeps the new page visible', async () => {

@@ -248,7 +248,19 @@ test('RunAgent exports the business UserId on both OTLP routes', async t => {
     for (const target of ['langfuse', 'cloud-monitor']) {
       const spans = batches.filter(batch => batch.url === target)
         .flatMap(batch => batch.payload.resourceSpans[0].scopeSpans[0].spans);
-      assert.deepEqual(spans.map(span => span.name).sort(), ['chat', 'dsh.turn']);
+      const isEvent = span => span.attributes.some(attr =>
+        attr.key === 'langfuse.observation.type' && attr.value.stringValue === 'event');
+      const calls = spans.filter(span => !isEvent(span));
+      const events = spans.filter(isEvent);
+      assert.deepEqual(calls.map(span => span.name).sort(), ['chat', 'dsh.turn']);
+      assert.equal(events.length, target === 'langfuse' ? 4 : 0);
+      for (const call of calls) {
+        const points = target === 'langfuse'
+          ? events.filter(event => event.parentSpanId === call.spanId)
+          : call.events;
+        assert.deepEqual(points.map(event => event.name), call.name === 'chat'
+          ? ['model.request', 'model.step.ended'] : ['run.started', 'run.interrupted']);
+      }
       for (const span of spans) {
         assert.equal(span.traceId, traceId);
         for (const key of ['user.id', 'langfuse.user.id']) {

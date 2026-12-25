@@ -37,20 +37,6 @@ const STATUS_LABELS = {
   RUNNING: ['run', '运行中'], PENDING: ['warn', '等待中'], QUEUED: ['warn', '排队中'],
 };
 
-// Older local traces store the originating event separately from its projected Span.
-function eventsForSpan(trace, span) {
-  if (Array.isArray(span.events)) return span.events;
-  if (!Array.isArray(trace?.events)) return [];
-  const id = span.spanId || span.id;
-  return trace.events.filter(event => {
-    if (!event) return false;
-    const eventSpanId = event.spanId || event.span_id;
-    if (eventSpanId) return id === eventSpanId;
-    return event.seq != null && event.seq === span.attributes?.seq && event.at === span.startedAt
-      && (event.event_type || event.type) === span.name;
-  }).map(event => ({ name: event.event_type || event.type, at: event.at, seq: event.seq }));
-}
-
 export function createObservabilityPage({ ui, hostRemote, actions, window = globalThis.window, document = globalThis.document }) {
   const { React: { createElement: h, useEffect, useRef, useState, Fragment }, EmptyState, Metric, OperationalBars, OperationalPageHeading,
     OperationalPager, OperationalTable, OperationalToolbar, ResourceDialog, StudioPageTabs, buttonStyle, inputStyle, operationalStatus, BRAND = DEFAULT_BRAND } = ui;
@@ -296,7 +282,8 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
       breadcrumb(h, { parent: 'Span 列表', current: selectedSpan.name || selectedSpan.spanName || 'Span', onBack: () => setSpanTab(null) }),
       h(StudioPageTabs, { value: spanTab, onChange: setSpanTab, items: [{ id: 'basic', label: '基本信息' }, { id: 'events', label: '事件' },
         { id: 'attrs', label: '属性' }], ariaLabel: 'Span 详情视图' }),
-      spanTab === 'events' ? evidence(eventsForSpan(selected, selectedSpan), '此 Span 暂无事件') : spanTab === 'attrs' ? evidence(selectedSpan.attributes, '此 Span 暂无属性')
+      spanTab === 'events' ? h(TraceEvents, { key: selectedSpan.spanId || selectedSpan.id, trace: selected, span: selectedSpan })
+        : spanTab === 'attrs' ? evidence(selectedSpan.attributes, '此 Span 暂无属性')
         : h('dl', { className: 'ak-observe-facts' }, [['Span ID', selectedSpan.spanId || selectedSpan.id], ['父 Span', selectedSpan.parentSpanId],
           ['Span 类型', selectedSpan.kind], ['状态', typeof selectedSpan.status === 'object' ? selectedSpan.status?.code : selectedSpan.status],
           ['开始时间', selectedSpan.startedAt && operationalDate(selectedSpan.startedAt)], ['结束时间', (selectedSpan.endedAt || selectedSpan.completedAt) && operationalDate(selectedSpan.endedAt || selectedSpan.completedAt)],
@@ -314,17 +301,14 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
       : detailTab === 'summary' ? h('dl', { className: 'ak-observe-facts' }, detailSummary
       .filter(([, value]) => value !== undefined && value !== null && value !== '')
       .map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value))))
-      : localRun ? (detailTab === 'trajectory'
-        ? h(TraceTrajectory, { key: operationalId(selected), trace: selected, agentId: scope.agentId })
-        : h(TraceEvents, { key: operationalId(selected), trace: selected }))
+      : detailTab === 'events' ? h(TraceEvents, { key: operationalId(selected), trace: selected })
+      : localRun ? h(TraceTrajectory, { key: operationalId(selected), trace: selected, agentId: scope.agentId })
       : detailTab === 'requests' ? requestDetail() : detailTab === 'raw'
       ? h(Fragment, null,
           h('button', { type: 'button', onClick: loadRaw, style: buttonStyle() }, '读取 OTLP'),
           raw
             ? h('pre', { style: { maxHeight: '32vh', overflow: 'auto', whiteSpace: 'pre-wrap', color: BRAND.ink, fontSize: '11px', lineHeight: 1.5 } }, JSON.stringify(raw, null, 2))
             : h('p', { style: { color: BRAND.inkMuted, fontSize: '12px' } }, '点击读取 Studio 生成的 OTLP 投影。'))
-      : detailTab === 'events'
-        ? evidence(selectedSpan ? eventsForSpan(selected, selectedSpan) : selected?.events || selected?.event, '暂无事件')
         : detailTab === 'attributes'
           ? evidence(selectedSpan?.attributes, '暂无属性')
           : detailTab === 'resource'
@@ -339,7 +323,7 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
                       type: 'button',
                       className: embedded ? 'ak-observe-span' : undefined,
                       'aria-pressed': embedded ? selectedSpan === span : undefined,
-                      onClick: () => { setSelectedSpan(span); if (embedded) setSpanTab('basic'); },
+                      onClick: () => { setSelectedSpan(span); setSpanTab('basic'); },
                       style: { border: '.5px solid ' + BRAND.border, borderRadius: '9px', padding: '9px 10px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '10px', textAlign: 'left', color: BRAND.ink, background: selectedSpan === span ? BRAND.accentSoft : BRAND.surface, cursor: 'pointer' },
                     },
                     h('div', null,
@@ -361,7 +345,7 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
         detail: embedded ? responseId || operationalId(selected) : `${operationalDate(selected.startedAt || selected.createdAt)} · ${String(selected.status || 'unknown').toLowerCase()}`,
         wide: true, placement: embedded ? 'right' : undefined, onClose: closeTrace,
       },
-          h('div', { className: embedded ? 'ak-observe-drawer-layout' : undefined, style: { display: 'grid', gap: '10px' } },
+          h('div', { className: embedded ? 'ak-observe-drawer-layout' : 'ak-observe', style: { display: 'grid', gap: '10px' } },
             h('div', { className: 'ak-trace-toolbar' },
               localRun && traceTabs,
               h('div', { className: 'ak-trace-actions' },

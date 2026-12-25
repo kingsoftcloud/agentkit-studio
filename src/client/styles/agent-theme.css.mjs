@@ -435,8 +435,24 @@ tr:is(:hover,:focus-within) .ak-agent-name-line > button[aria-label] { opacity: 
 .ak-local-evaluation .ak-observe-table td { height: 58px; overflow-wrap: anywhere; box-sizing: border-box; }
 .ak-local-evaluation .ak-agent-text-action { display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ak-local-evaluation .ak-observe-notice { margin-top: 12px; }
-.ak-local-eval-form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); align-items: end; gap: 12px; }
-.ak-local-eval-form-row :is(input, select) { min-width: 0; max-width: 100%; }
+.ak-local-eval-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; container-type: inline-size; }
+.ak-local-eval-form :is(.af-field, .af-note, .af-fieldset) { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.ak-local-eval-form .af-select { max-width: 100%; }
+.ak-local-eval-import { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; }
+.ak-local-eval-form-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: end; gap: 16px; }
+.ak-local-eval-form-row .af-switch { min-height: 32px; justify-self: start; }
+.ak-local-eval-form .af-fieldset { padding-inline: 12px; }
+.ak-local-eval-form .af-choices { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 8px; }
+.ak-local-eval-form .af-footer-actions { justify-content: flex-end; }
+@container (max-width: 580px) {
+  .ak-local-eval-form .af-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 460px) {
+  .ak-local-eval-form-row { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 295px) {
+  .ak-local-eval-import, .ak-local-eval-form .af-choices { grid-template-columns: minmax(0, 1fr); }
+}
 
 
 [data-studio-agent-form].ak-agent-form-workbench {

@@ -1,7 +1,12 @@
 import { readEvaluationCaseTrace } from '../services/evaluation-case-trace.mjs';
 
 /** evaluations operations; authentication and lifetime belong to the dispatcher. */
-export function createEvaluationRoutes({ studioEvaluationPromise, studioObservabilityPromise, listLocalBuildTargets, ctx }) {
+export function createEvaluationRoutes({ studioEvaluationPromise, studioObservabilityPromise, listLocalBuildTargets, agentStorePromise, ctx }) {
+    async function requireAgent(id) {
+        if (typeof id !== 'string' || !id || !(await (await agentStorePromise).get(id)))
+            throw Object.assign(new Error('本地 Agent 不存在，请刷新后重试。'), { code: 'EVALUATION_AGENT_NOT_FOUND' });
+    }
+
     return async (endpoint, payload, signal) => {
         try {
             if (endpoint.startsWith('evaluations/')) {
@@ -29,8 +34,30 @@ export function createEvaluationRoutes({ studioEvaluationPromise, studioObservab
                     return { ok: true, value: await evaluation.listEvalsets() };
                 if (endpoint === 'evaluations/import')
                     return { ok: true, value: await evaluation.importEvalset({ content: payload?.content, fileName: payload?.fileName }) };
-                if (endpoint === 'evaluations/create')
+                if (endpoint === 'evaluations/agent-evalsets' || endpoint === 'evaluations/evalset') {
+                    await requireAgent(payload?.agentId);
+                    const value = endpoint === 'evaluations/agent-evalsets'
+                        ? await evaluation.listEvalsets(payload) : await evaluation.getEvalset(payload);
+                    return { ok: true, value };
+                }
+                if (endpoint === 'evaluations/agent-import' || endpoint === 'evaluations/delete-evalset') {
+                    await requireAgent(payload?.agentId);
+                    signal?.throwIfAborted();
+                    const value = endpoint === 'evaluations/agent-import'
+                        ? await evaluation.importEvalset(payload) : await evaluation.deleteEvalset(payload);
+                    return { ok: true, value };
+                }
+                if (endpoint === 'evaluations/copy-evalset') {
+                    await requireAgent(payload?.sourceAgentId);
+                    await requireAgent(payload?.targetAgentId);
+                    signal?.throwIfAborted();
+                    return { ok: true, value: await evaluation.copyEvalset(payload) };
+                }
+                if (endpoint === 'evaluations/create') {
+                    if (payload?.agentId && (payload.evalsetId || payload.evalsetFile) && !payload.evalsetRevision)
+                        return { ok: false, error: { code: 'EVALSET_REVISION_REQUIRED', message: '请重新选择当前 Agent 的评测集版本。' } };
                     return { ok: true, value: await evaluation.createEvaluation(payload || {}) };
+                }
             }
         }
         catch (error) {
