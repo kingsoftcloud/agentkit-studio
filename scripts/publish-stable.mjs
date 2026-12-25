@@ -2,10 +2,11 @@
 /** One signed version for both platforms, with a read-only native upgrade gate. */
 import { execFile } from 'node:child_process';
 import { join, resolve } from 'node:path';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { parseArgs, promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { createGlobalConfiguration } from '../src/global-config.mjs';
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs';
 import { publish } from './desktop-release.mjs';
 import { publishWindowsCandidate } from './publish-windows-candidate.mjs';
@@ -20,6 +21,24 @@ const run = async (command, args, options) => (await execute(command, args,
   { cwd: root, maxBuffer: 32 * 1024 * 1024, ...options })).stdout.trim();
 const api = async path => JSON.parse(await run('gh', ['api', `repos/${repo}/${path}`]));
 const json = async file => JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
+
+// Resolve one complete pair for all KS3 writes. Never inherit a workspace's
+// account or put Host credentials into the environment of git, gh or pnpm.
+export async function localReleaseEnvironment(env = process.env, home) {
+  if (env.GITHUB_ACTIONS === 'true') throw Error('Run stable publication on the maintainer machine');
+  for (const prefix of ['STUDIO_DOWNLOAD_PROD_KS3', 'DOWNLOAD_PROD_KS3', 'KS3', 'KSYUN']) {
+    const access = env[prefix + '_ACCESS_KEY'];
+    const secret = env[prefix + '_SECRET_KEY'];
+    if (!access && !secret) continue;
+    if (!access?.trim() || !secret?.trim()) throw Error('Incomplete KS3 credential pair: ' + prefix);
+    return { STUDIO_DOWNLOAD_PROD_KS3_ACCESS_KEY: access, STUDIO_DOWNLOAD_PROD_KS3_SECRET_KEY: secret };
+  }
+  const { values, sources } = await createGlobalConfiguration({ env, home }).resolve();
+  if (!values.cloudAccessKey || !values.cloudSecretKey || sources.cloudAccessKey !== sources.cloudSecretKey) {
+    throw Error('A complete KS3 credential pair is required in the local Studio Host configuration');
+  }
+  return { STUDIO_DOWNLOAD_PROD_KS3_ACCESS_KEY: values.cloudAccessKey, STUDIO_DOWNLOAD_PROD_KS3_SECRET_KEY: values.cloudSecretKey };
+}
 
 function runId(value) {
   if (!/^[1-9][0-9]*$/.test(value || '')) throw Error('Expected a numeric GitHub Actions run ID');
@@ -96,15 +115,18 @@ async function nativeEvidence(id, source, output, macDirectory) {
   };
 }
 
-export async function publishFeeds(input, current, output, refreshAlias = async () =>
-  JSON.parse(await run(process.execPath, ['scripts/publish-download-alias.mjs', '--origin', origin, '--channel', 'stable', '--stable-promotion']))) {
-  const mac = await publish({ candidate: input.mac, feedOrigin: origin, selectedChannel: 'stable', reuseAssets: true,
+async function refreshDownloadAlias(env) {
+  return JSON.parse(await run(process.execPath, ['scripts/publish-download-alias.mjs', '--origin', origin, '--channel', 'stable', '--stable-promotion'], { env }));
+}
+
+export async function publishFeeds(input, current, output, refreshAlias = refreshDownloadAlias, environment = process.env) {
+  const mac = await publish({ candidate: input.mac, feedOrigin: origin, selectedChannel: 'stable', reuseAssets: true, environment,
     expectedPreviousVersion: current['mac-arm64'], layout: 'studio', storageOrigin: origin, mode: 'incremental',
     compatibilityOrigin: origin, compatEnabled: true, compatLayouts: ['studio', 'legacy'] });
   await writeFile(join(output, 'mac-publication.json'), JSON.stringify(mac, null, 2));
-  const win = await publishWindowsCandidate({ ...input.win, reuseAssets: true });
+  const win = await publishWindowsCandidate({ ...input.win, reuseAssets: true, environment });
   await writeFile(join(output, 'win-publication.json'), JSON.stringify(win, null, 2));
-  const alias = await refreshAlias();
+  const alias = await refreshAlias(environment);
   const macUrl = origin + '/studio/latest/AgentKit-Studio-mac-arm64.zip';
   const winUrl = origin + '/studio/latest/AgentKit-Studio-win-x64.exe';
   if (alias.stage !== 'alias-updated' || alias.mac?.version !== input.version || alias.win?.version !== input.version ||
@@ -140,7 +162,8 @@ async function main() {
   } });
   if (values.help) {
     console.log(`pnpm publish-desktop-stable --mac-run ID --win-run ID --studio-ref SHA --version NEW --expected-previous-version OLD
-  Default   Stage signed files, wait for macOS feed verification and Windows differential checks, then update the public feeds and downloads.
+  Default   Upload from this machine to KS3, run the native upgrade gate and publish both feeds and downloads.
+            Use a complete release credential pair or the local Studio Host configuration.
   --dry-run                Verify inputs without dispatching or publishing.
   --stage-only             Upload and verify versioned files without changing public feeds.
   --qualification-run ID   Resume using a completed native check of these exact files.
@@ -156,6 +179,17 @@ async function main() {
     if (values['stage-only']) throw Error('Cannot stage and resume at the same time');
   }
   const macRun = runId(values['mac-run']), winRun = runId(values['win-run']);
+  const environment = values['dry-run'] ? undefined : await localReleaseEnvironment();
+  const lock = join(tmpdir(), 'studio-stable-publication.lock');
+  if (environment) await mkdir(lock, { mode: 0o700 });
+  try {
+    await publishStable({ source, version, previous, macRun, winRun, resume, values, environment });
+  } finally {
+    if (environment) await rmdir(lock);
+  }
+}
+
+async function publishStable({ source, version, previous, macRun, winRun, resume, values, environment }) {
   await run('git', ['diff', '--exit-code', '--quiet', source, '--', 'scripts', 'src', 'ci', 'dsh-pin.json', '.github/workflows']);
   await verifyMain(source, Boolean(resume));
   if (!process.env.GH_TOKEN) process.env.GH_TOKEN = await run('gh', ['auth', 'token']);
@@ -178,7 +212,7 @@ async function main() {
       if (resume) await checkPromotion(input, await nativeEvidence(resume, source, output, macDirectory));
       return;
     }
-    const credentials = resolveKs3OriginCredentials(process.env, origin);
+    const credentials = resolveKs3OriginCredentials(environment, origin);
     if (!resume) {
       await stage(input, object => uploadKs3ReleaseArtifact({ ...credentials, ...object }));
       if (values['stage-only']) {
@@ -190,7 +224,8 @@ async function main() {
     }
     const id = resume || await dispatch(input);
     const evidence = await nativeEvidence(id, source, output, macDirectory);
-    await promote(input, evidence);
+    await promote(input, evidence, { publishBoth: (input, current, output) =>
+      publishFeeds(input, current, output, refreshDownloadAlias, environment) });
     console.log(`Published verified stable ${version} from qualification ${id}. Evidence: ${output}`);
   } finally {
     await rm(directory, { recursive: true, force: true });

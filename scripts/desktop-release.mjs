@@ -175,7 +175,7 @@ export async function verifyFeed({ staged = false, feedOrigin, selectedChannel, 
  * repeated publication or mirror leaves an already-current object untouched and
  * records no duplicate upload evidence.
  */
-async function mirrorCompatFeeds({ version, sourceChannel, sourceFeed, seedMap, feedOrigin, storageOrigin, compatibilityOrigin, channels, layouts, output }) {
+async function mirrorCompatFeeds({ version, sourceChannel, sourceFeed, seedMap, feedOrigin, storageOrigin, compatibilityOrigin, channels, layouts, output, credentialsFor }) {
   const plan = compatMirrorPlan({ version, sourceChannel, target: TARGET, channels, layouts })
   if (plan.mirrors.length === 0) return []
   const origins = [...new Set([feedOrigin, storageOrigin, compatibilityOrigin].filter(Boolean))]
@@ -200,7 +200,7 @@ async function mirrorCompatFeeds({ version, sourceChannel, sourceFeed, seedMap, 
         await seedMap(prior.version, prior.files?.[0])
       }
       for (const upload of uploads.filter(candidate => candidate.objectKey === mirror.objectKey)) {
-        uploaded.push({ origin: upload.origin, ...await uploadKs3ReleaseArtifact({ ...resolveKs3OriginCredentials(process.env, upload.origin), origin: upload.origin,
+        uploaded.push({ origin: upload.origin, ...await uploadKs3ReleaseArtifact({ ...credentialsFor(upload.origin), origin: upload.origin,
           objectKey: upload.objectKey, path: localPath, contentType: upload.contentType }) })
       }
       const published = await fetchBytes(feedUrl)
@@ -212,11 +212,11 @@ async function mirrorCompatFeeds({ version, sourceChannel, sourceFeed, seedMap, 
   return mirrors
 }
 
-export async function publish({ reuseAssets = false, candidate, feedOrigin, selectedChannel, expectedPreviousVersion, layout, storageOrigin, mode, compatibilityOrigin, compatEnabled, compatChannels, compatLayouts }) {
+export async function publish({ reuseAssets = false, candidate, feedOrigin, selectedChannel, expectedPreviousVersion, layout, storageOrigin, mode, compatibilityOrigin, compatEnabled, compatChannels, compatLayouts, environment = process.env }) {
   // Fail before uploading anything: historical latest clients reject
   // prereleases; all native channels and the preview mirror accept them.
   assertChannelSupportsVersion(selectedChannel, candidate.metadata.version, 'candidate version')
-  const credentialsFor = selectedOrigin => resolveKs3OriginCredentials(process.env, selectedOrigin)
+  const credentialsFor = selectedOrigin => resolveKs3OriginCredentials(environment, selectedOrigin)
   const output = join(candidate.root, '.desktop-release')
   await mkdir(output, { recursive: true })
   if (compatEnabled) compatMirrorPlan({ version: candidate.metadata.version, sourceChannel: selectedChannel, channels: compatChannels, layouts: compatLayouts })
@@ -258,7 +258,7 @@ export async function publish({ reuseAssets = false, candidate, feedOrigin, sele
     try {
       compatMirrors = await mirrorCompatFeeds({ version: candidate.metadata.version, sourceChannel: selectedChannel,
         sourceFeed: await readFile(publishedFeed), seedMap, feedOrigin, storageOrigin, compatibilityOrigin,
-        channels: compatChannels, layouts: compatLayouts, output })
+        channels: compatChannels, layouts: compatLayouts, output, credentialsFor })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       const permissionHint = /403|forbidden|access ?denied|not authorized|permission/iu.test(message)

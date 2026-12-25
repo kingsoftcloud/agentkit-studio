@@ -121,13 +121,17 @@ test('one Windows upgrade gate still requires both feeds, Mac build proof and na
   for (const name of ['verify-desktop-client-source.mjs', 'client-source-proof.json" "$staging/', 'Build, sign and notarize Studio', 'Verify native Studio first-use configuration']) {
     assert.ok(mac.some(s => (s.run?.includes(name) || s.name === name) && !s['continue-on-error']), name);
   }
-  const publish = jobs('publish-stable').publish;
+  const workflow = parse(readFileSync('.github/workflows/publish-stable.yml', 'utf8'));
+  const publish = workflow.jobs.publish;
   assert.equal(publish.environment, 'studio-signing');
   assert.match(publish.if, /refs\/heads\/main.*github.sha == inputs.studio_ref/);
-  const steps = publish.steps.filter(s => JSON.stringify(s).includes('KS3_SECRET_KEY'));
-  assert.equal(steps.length, 1);
-  assert.match(steps[0].run, /promote\).*--qualification-run "\$QA"/);
-  assert.match(steps[0].run, /node scripts\/publish-stable.mjs/);
+  assert.deepEqual(workflow.on.workflow_dispatch.inputs.mode.options, ['dry-run']);
+  assert.doesNotMatch(JSON.stringify(publish), /KS3_|secrets\.|--stage-only/);
+  const preview = publish.steps.find(s => s.run?.includes('node scripts/publish-stable.mjs'));
+  assert.match(preview.run, /test "\$MODE" = dry-run/);
+  assert.match(preview.run, /args=\(--dry-run\)/);
+  assert.match(preview.run, /args\+=\(--qualification-run "\$QA"\)/);
+  assert.match(preview.run, /--no-cache "\${args\[@\]}"/);
 });
 
 test('release signing caches are scoped to stable main and saved only after cleanup and audit', () => {

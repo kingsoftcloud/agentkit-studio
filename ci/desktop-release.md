@@ -13,4 +13,15 @@ PRs, merge groups and main pushes run three isolated `public-checks` jobs. Each 
 
 Only stable builds of the selected main revision reuse standalone signatures. DSH checks signing policy, file digest and actual signatures on reuse. New files still require fresh signatures. Save only digest records and distributable binaries after signer cleanup. Keep Host build and lifecycle checks on every release, even with warm dependency and browser caches.
 
-When publishing through the studio-signing environment, dispatch publish-stable.yml on the exact main revision. Use stage-only with the successful signing run IDs, run qualify-stable-candidate.yml for the same revision and versions, then use promote with the qualification run ID. The default dry-run makes no writes. The publisher revalidates main checks and original artifacts on every invocation. If the runner cannot access storage, use the same release script on an authorized maintenance machine.
+Run stable publication on the maintainer machine from the signed main checkout. GitHub Actions builds, signs and qualifies the release. The local publisher handles KS3 uploads, compatibility feeds and website downloads. The optional `publish-stable.yml` workflow only runs a dry-run and receives no KS3 credentials.
+
+```sh
+pnpm publish-desktop-stable --mac-run "$MAC_RUN" --win-run "$WIN_RUN" \
+  --studio-ref "$SHA" --version "$VERSION" --expected-previous-version "$PREVIOUS"
+```
+
+Use a local GitHub CLI login with Actions access. The publisher uses a complete release credential pair from the environment when supplied. Otherwise it reads the local Studio Host global configuration, including legacy settings. It rejects partial pairs, never reads project settings and derives the bucket from the pinned production origin. The same pair covers `studio/`, `dsh-desk/feeds/` and `studio/latest/`. Keep credentials out of command arguments and release records.
+
+The default command stages the signed files, dispatches `qualify-stable-candidate.yml`, waits for success and verifies the evidence before switching the feeds. Use `--dry-run` for read-only checks without KS3 credentials or `--stage-only` to upload and verify the seven candidate files before separate qualification. Resume with the same arguments plus `--qualification-run "$QA_RUN"` after successful qualification. Each invocation revalidates main checks and original artifacts.
+
+Only one local publication may run at a time. After a forced termination, confirm the previous process has stopped before removing the empty `studio-stable-publication.lock` directory under the OS temporary directory. Check the live feeds and resume with the original signed runs and qualification ID if a feed has already advanced.
