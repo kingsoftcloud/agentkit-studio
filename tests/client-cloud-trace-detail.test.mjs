@@ -5,6 +5,9 @@ import traceStyles from '../src/client/styles/trace-components.css.mjs';
 import formStyles from '../src/client/styles/agent-form.css.mjs';
 import agentTheme from '../src/client/styles/agent-theme.css.mjs';
 import cloudTraceStyles from '../src/client/styles/cloud-trace-detail.css.mjs';
+import cloudListStyles from '../src/client/styles/cloud-trace-list.css.mjs';
+import observabilityStyles from '../src/client/styles/observability.css.mjs';
+import tableStyles from '../src/client/styles/forms.css.mjs';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { resolveNativeBrowserExecutable } from '@kingsoftcloud/agentkit-harness-node/native/browser-availability';
@@ -204,6 +207,8 @@ test('cloud observation picks a session on page two, opens the scoped trace and 
   await page.setContent('<div id="root"></div>');
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const button = name => page.getByRole('button', { name, exact: true });
+  await button('all-traces').waitFor();
+  assert.match(await button('all-traces').getAttribute('class'), /\bak-agent-text-action\b/);
   await button('选择会话').click();
   await button('观测会话 下一页').click();
   await button('session-2').click();
@@ -242,14 +247,12 @@ test('observed sessions page retains pagination and shows only session metadata 
     import { createRoot } from 'react-dom/client';
     import { createObservationSessions } from './src/client/pages/observation-sessions.mjs';
     import { createObservedSessionPage } from './src/client/pages/cloud-trace-list.mjs';
-    import { createNavigation } from './src/client/components/navigation.mjs';
-    import { createOperationalComponents } from './src/client/components/operational.mjs';
-    const ui = { React, ...createNavigation({ ui: { React } }), ...createOperationalComponents({ ui: { React } }) };
+    const ui = { React };
     const date = new Date(Date.now() - 5000).toISOString();
     window.reads = [];
     const hostRemote = {
       cloudAgentSessions: async request => ({ ...request, Total: 21, Sessions: [
-        { SessionId: 's' + request.Page, CreatedAt: date, UpdatedAt: date, Title: request.Page === 1 ? 'first' : null }
+        { SessionId: request.Page === 1 ? 'session-' + 'a'.repeat(64) : 's2', CreatedAt: date, UpdatedAt: date }
       ] }),
       cloudAgentTraces: async request => {
         window.reads.push(request);
@@ -272,15 +275,28 @@ test('observed sessions page retains pagination and shows only session metadata 
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
-  await page.setContent('<div id="root"></div>');
+  await page.setViewportSize({ width: 864, height: 720 });
+  await page.setContent('<div id="root" data-studio-page="agents" style="color:var(--agent-blue)"></div>');
+  await page.addStyleTag({ content: tableStyles + formStyles + observabilityStyles + agentTheme + cloudListStyles });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   const click = name => page.getByRole('button', { name, exact: true }).click();
+  const table = page.getByRole('table', { name: '云端会话列表' });
+  const id = table.getByRole('button', { name: 'session-' + 'a'.repeat(64) });
+  await id.waitFor();
+  assert.deepEqual(await table.getByRole('columnheader').allTextContents(), ['会话 ID', '创建时间', '最近活动']);
+  assert.equal(await table.getByRole('button').count(), 1);
+  assert.equal(await id.getAttribute('title'), 'session-' + 'a'.repeat(64));
+  assert.ok(await id.evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis'));
+  const sessionColor = await id.evaluate(el => getComputedStyle(el).color);
+  assert.equal(sessionColor, await page.locator('#root').evaluate(el => getComputedStyle(el).color));
   await click('云端会话 下一页');
   await page.getByText('s2', { exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.reads), []);
-  await click('查看详情');
+  await click('s2');
   await page.getByText('会话基本信息').waitFor();
-  await page.getByRole('button', { name: 't', exact: true }).waitFor();
+  const trace = page.getByRole('button', { name: 't', exact: true });
+  await trace.waitFor();
+  assert.equal(await trace.evaluate(el => getComputedStyle(el).color), sessionColor);
   const requests = await page.evaluate(() => window.reads);
   assert.equal(requests.length, 1);
   assert.equal(requests[0].SessionId, 's2');
@@ -289,8 +305,8 @@ test('observed sessions page retains pagination and shows only session metadata 
   await click('t');
   assert.equal(await page.evaluate(() => window.selected), 't');
   await click('返回云端会话');
-  await click('s2');
-  await page.getByText('会话基本信息').waitFor();
+  await table.getByRole('button', { name: 's2', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '第 2 页' }).getAttribute('aria-current'), 'page');
 });
 
 test('cloud Span dialog scrolls each tab within the window while keeping header, tabs and close controls visible', {
