@@ -64,7 +64,7 @@ function receiptAgent(receipt, observed) {
   };
 }
 
-export async function listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options, failures }) {
+export async function listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options, failures, observeHarness }) {
   const filter = options.filter || 'all';
   const publication = options.publication || 'all';
   const sort = options.sort;
@@ -85,6 +85,19 @@ export async function listAgentWorkbench({ catalog, inventory, receipts, scope, 
     const group = activeReceiptsByCloud.get(receipt.cloudAgentId) || [];
     group.push(receipt);
     activeReceiptsByCloud.set(receipt.cloudAgentId, group);
+  }
+  // The managed catalog intentionally excludes cloud-only Harness entries.
+  // An account-scoped Studio receipt can still point to a deployed Harness.
+  // Resolve those exact IDs before applying publication filters and counts.
+  if (filter !== 'local-only' && observeHarness) {
+    const targets = [];
+    for (const [id, group] of activeReceiptsByCloud) {
+      const [receipt] = group;
+      if (group.length !== 1 || receipt.runtime !== 'harness' || receipt.deploymentType !== 'ManagedRuntime') continue;
+      cloud.delete(id);
+      if (receipt.state === 'READY') targets.push(receipt);
+    }
+    await observeHarness(targets, cloud);
   }
   let conflictingReceipt = false;
   for (const [cloudId, group] of activeReceiptsByCloud) {

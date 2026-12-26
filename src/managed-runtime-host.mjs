@@ -347,6 +347,13 @@ export async function prepareManagedRuntimeHost({ manifest, state, installation,
     'AGENTENGINE_AGENT_ID', 'AGENTENGINE_AGENT_VERSION_ID', 'AGENTENGINE_RESOURCE_SERVER_URL', ...credentialNames,
     ...MANAGED_OBSERVABILITY_ENV_NAMES];
   const childEnv = Object.fromEntries(names.filter(name => env[name] !== undefined).map(name => [name, env[name]]));
+  // Forward only validated policy fields of a declared memory binding. The
+  // per-turn resource permit stays with the caller and never enters the env.
+  const memoryContract = runtime.agent.spec.memory?.contract;
+  if (memoryContract) {
+    const { format, partition_version, subject_policy } = memoryContract;
+    childEnv.AGENTENGINE_MEMORY_CONTRACT = JSON.stringify({ format, partition_version, subject_policy });
+  }
   Object.assign(childEnv, { HOME: userHome, DSH_HOME: dshHome, ...(codexHome ? { CODEX_HOME: codexHome } : {}),
     XDG_CONFIG_HOME: join(userHome, '.config'), XDG_CACHE_HOME: join(userHome, '.cache'), XDG_STATE_HOME: join(userHome, '.local/state'),
     AGENTKIT_HOME: home, AGENTKIT_MANAGED_SESSIONS: managedSessions,

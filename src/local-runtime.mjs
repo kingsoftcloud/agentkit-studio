@@ -187,6 +187,12 @@ export function boundMemoryWritePolicy(record, input) {
     mode: String(record?.spec?.memory?.write?.mode || 'candidate').trim().toLowerCase(), flush: explicitMemoryIntent(input) };
 }
 
+// A managed definition runs locally inside its Host, but memory identity
+// comes from the cloud resource permit, never the Host's desktop profile.
+export function boundMemoryDomain(record) {
+  return record?.metadata?.local === true && record.source !== 'managed-runtime' ? 'local' : 'cloud';
+}
+
 function memoryRuntimeOptions({ base, memoryContract, memoryDomain, profileId } = {}) {
   const options = { ...base };
   if (memoryContract) {
@@ -294,7 +300,7 @@ export async function prepareLocalResourceContext({ record, input, resourceAdapt
     const memoryContract = record?.spec?.memory?.contract;
     const hits = await checkedResource({ kind: 'memory-instance', resourceId, action: 'recall', agent, onResource }, () => resourceAdapter.searchMemory(resourceId, input, userId,
       memoryRuntimeOptions({ base: { agentId, ...(sceneId ? { sceneId } : {}) }, memoryContract,
-        memoryDomain: record?.metadata?.local === true ? 'local' : 'cloud',
+        memoryDomain: boundMemoryDomain(record),
         profileId: record?.metadata?.profileId || userId })));
     resourceContext += '\n\nMemory binding contract: 当前 Agent 绑定了长期记忆库，下文的 Memory 召回及后续写入由 Host 管理，与上面的 Knowledge 检索片段和 MCP 专题目录分开，不需要模型调用独立记忆工具。';
     resourceContext += memoryWriteEnabled(record, memory, input)
@@ -648,7 +654,7 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
         try {
           const result = await writeBoundMemory({ binding: preparedMemoryWrite, resourceAdapter, input, assistantText: text, userId: parsed.userId, sessionId: parsed.sessionId, agentId: record.metadata?.teamRole?.sourceAgentId || agentId, agent, onResource: check => noteTrace('resource.checked', check),
             memoryContract: record?.spec?.memory?.contract,
-            memoryDomain: record?.metadata?.local === true ? 'local' : 'cloud',
+            memoryDomain: boundMemoryDomain(record),
             profileId: record?.metadata?.profileId || parsed.userId });
           noteTrace('memory.write', { accepted: result?.accepted === true });
         } catch (error) {

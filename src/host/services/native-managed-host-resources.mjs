@@ -7,7 +7,7 @@ import { nativeAgentPolicyDecision, nativeAgentPolicyFromSpec } from '../../nati
 import { engineHostTools, nativeHostToolCallId } from '../../providers/native-engine-runtime.mjs';
 import { MANAGED_SESSION_DELIVERY_LIMIT } from './native-managed-session-delivery.mjs';
 import { businessInvocationFor } from '../../providers/business-invocation-context.mjs';
-import { nativeMcpInvocation } from '../../providers/native-mcp-invocation.mjs';
+import { nativeMcpInvocation, nativeMcpSource } from '../../providers/native-mcp-invocation.mjs';
 
 const PATH = '/_agentkit/managed-host/v1';
 const CONTRACT = 'agentkit.managed-host-resources/v1';
@@ -190,7 +190,7 @@ export function registerStudioManagedHostResources(ctx, { scope, token, resolveB
       // the identity bound to this Session and forward it to the MCP server.
       const content = await resources.adapter.callMcpTool(route._resourceId, route.boundName || route.name, args, { signal,
         invocation: nativeMcpInvocation({ scope, agent: current.agent, agentId: scope.agentId, runId, callId,
-          business: businessInvocationFor(sessionId) }) });
+          source: nativeMcpSource(current.record, 'dsh-native'), business: businessInvocationFor(sessionId) }) });
       return { status: 'ok', content: content ?? null };
     } catch {
       return { status: 'uncertain', content: { code: 'managed_host_mcp_outcome_unknown' } };

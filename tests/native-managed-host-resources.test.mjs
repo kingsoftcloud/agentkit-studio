@@ -77,7 +77,7 @@ for (const scenario of ['mcp', 'a2a', 'lost-host-reply', 'known-remote-task', 'u
     t.after(() => close(peer));
   }
   const sessionId = 'managed-resources-session';
-  const record = { metadata: { id: scope.agentId, revision: 2 }, spec: { bindings: {
+  const record = { metadata: { id: scope.agentId, revision: 2 }, spec: { runtime: { type: 'harness' }, bindings: {
     mcpServers: ['bound-mcp'], skills: ['bound-skill'], tools: ['dsh-ignored'],
     ...(useA2a ? { a2a: [a2aSpec] } : {}),
     plugins: [{ config: { binding: { resource: { kind: 'memory-instance', id: 'not-admitted-by-this-route' } } } }],
@@ -116,8 +116,8 @@ for (const scenario of ['mcp', 'a2a', 'lost-host-reply', 'known-remote-task', 'u
         name, description: 'Fixture tool', inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
       }));
     },
-    async callMcpTool(id, name, args) {
-      calls.push({ id, name, args });
+    async callMcpTool(id, name, args, { invocation }) {
+      calls.push({ id, name, args, source: invocation.source });
       return { evidence: 'verified managed MCP result' };
     },
   } });
@@ -300,7 +300,7 @@ for (const scenario of ['mcp', 'a2a', 'lost-host-reply', 'known-remote-task', 'u
     }
   }
   await waitForPhase('completed');
-  assert.deepEqual(calls, useA2a ? [] : [{ id: 'bound-mcp', name: 'bound_lookup', args: { query: 'managed evidence' } }]);
+  assert.deepEqual(calls, useA2a ? [] : [{ id: 'bound-mcp', name: 'bound_lookup', source: 'harness', args: { query: 'managed evidence' } }]);
   assert.equal(skillLoads, 1);
   assert.equal(requests, useA2a ? 3 : 2);
   if (useA2a) {
