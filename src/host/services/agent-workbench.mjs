@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { cloudDeclarationDraftId, importedCloudAgentId } from '../../agent-draft-recovery.mjs';
 import { agentPublicationStatus, localPublicationStatus, servingVersionChanged } from '../../agent-workbench-status.mjs';
 import { credentialScopes } from '../../deployment-store.mjs';
-import { cloudAgentGone } from '../../deployment-versions.mjs';
 import { isManagedRuntimeType } from '../../runtime-contract.mjs';
 import { cloudSummary, listAgentWorkbench, summarizeDeployment } from './agent-workbench-projection.mjs';
 
@@ -38,18 +37,9 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
   const detailCache = new Map();
   let recentList;
 
-  async function readReceipts(warnings, signal, configuration, failures) {
+  async function readReceipts(warnings, signal, configuration) {
     try {
-      const service = await deployments();
-      const receipts = await service.workbenchReceipts(configuration);
-      if (failures && service.workbenchPublicationFailures) {
-        const failed = await service.workbenchPublicationFailures(configuration).catch(() => {
-          warnings.push({ code: 'PUBLICATION_HISTORY_UNAVAILABLE', message: '暂时无法核对最近的发布记录' });
-          return [];
-        });
-        for (const id of failed) failures.add(id);
-      }
-      return receipts;
+      return await (await deployments()).workbenchReceipts(configuration);
     } catch {
       signal?.throwIfAborted();
       warnings.push({ code: 'DEPLOYMENT_SCOPE_UNAVAILABLE', message: '当前云端范围的部署记录暂不可读取' });
@@ -134,14 +124,13 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     const scope = declarationScope(configuration);
     if (source === 'all') {
       const inventorySource = options.filter === 'local-only' ? 'local' : 'all';
-      const failures = new Set();
       const [inventory, receipts] = await Promise.all([
         catalog.inventory({ source: inventorySource, includeDeploymentProjections: false, signal, configuration }),
-        readReceipts(warnings, signal, configuration, failures),
+        readReceipts(warnings, signal, configuration),
       ]);
       const unlinkedDrafts = await unlinkedDraftsWhenUnscoped(receipts, inventory.local, signal);
       signal?.throwIfAborted();
-      const result = await listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options, failures });
+      const result = await listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options });
       await confirmListedVersions(result.items, signal, configuration);
       return result;
     }
@@ -216,10 +205,9 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     }
   }
 
-  async function readDetail(agentId, deploymentId, isLocal, signal, configuration, rechecked = false) {
+  async function readDetail(agentId, deploymentId, isLocal, signal, configuration) {
     const warnings = [];
-    const failures = new Set();
-    const receipts = await readReceipts(warnings, signal, configuration, failures);
+    const receipts = await readReceipts(warnings, signal, configuration);
     const matching = (receipts || []).filter(row => (isLocal ? row.agentId : row.cloudAgentId) === agentId);
     const requested = deploymentId ? matching.find(row => row.id === deploymentId) : null;
     if (deploymentId && !requested) {
@@ -270,14 +258,6 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
         signal?.throwIfAborted();
         const status = error?.status || error?.details?.status;
         const transient = status ? [408, 429, 502, 503, 504].includes(status) : error?.code === 'SERVER_UNAVAILABLE';
-        // A definitive 404 proves the cloud Agent was deleted elsewhere (e.g. the
-        // Web console). Retire the stale receipt through the deployment ledger and
-        // re-read, so the workbench offers a fresh publication instead of keeping
-        // 「发布至云端」 disabled forever. Uncertain failures leave the receipt alone.
-        if (cloudAgentGone(error) && selected && active(selected) && !rechecked) {
-          const refreshed = await deployments().then(service => service.refresh(selected.id)).catch(() => null);
-          if (refreshed?.state === 'DELETED') return readDetail(agentId, deploymentId, isLocal, signal, configuration, true);
-        }
         warnings.push({ code: transient ? 'CLOUD_AGENT_TEMPORARILY_UNAVAILABLE' : 'CLOUD_AGENT_UNAVAILABLE', message: '云端 Agent 状态暂不可读取' });
       }
       if (observed && observed.metadata?.id !== cloudAgentId) {
@@ -297,8 +277,7 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
       cloudStatus = 'not-linked';
     }
     signal?.throwIfAborted();
-    return { localAgent, deployments: related, selectedDeploymentId: selected?.id || null, frozenAgent, cloudAgent, cloudStatus, warnings,
-      ...(failures.has(localAgentId) && { publicationFailed: true }) };
+    return { localAgent, deployments: related, selectedDeploymentId: selected?.id || null, frozenAgent, cloudAgent, cloudStatus, warnings };
   }
 
   function invalidate() {

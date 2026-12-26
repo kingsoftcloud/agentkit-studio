@@ -15,16 +15,11 @@ export function servingVersionChanged(record, cloudAgent) {
   return Boolean(serving && expected && serving !== expected);
 }
 
-export function agentPublicationStatus({ cloudAgent, deployments = [], cloudStatus, publicationFailed }) {
+export function agentPublicationStatus({ cloudAgent, deployments = [], cloudStatus }) {
   const active = deployments.filter(record => record.state !== 'DELETED');
   const states = [...active.map(record => record.state),
     cloudAgent?.deployment?.state, cloudAgent?.metadata?.status].map(state => String(state || '').toUpperCase());
   if (states.includes('DELETING')) return 'deleting';
-  // A definitive publication failure is the most recent outcome, even when an
-  // older version still serves. Report it before link uncertainty so the
-  // 发布失败 filter, counts and refreshed rows agree (#23851); an uncertain
-  // apply (UPDATE_UNKNOWN) stays 状态未知.
-  if (publicationFailed || states.includes('FAILED') || active.some(record => record.rollout?.status === 'FAILED')) return 'failed';
   const selected = active.length === 1 ? active[0] : null;
   if (cloudStatus !== 'unknown' && (selected?.deploymentType === 'ManagedRuntime' || cloudAgent?.managedRuntime)) {
     const status = String(cloudAgent?.metadata?.status || selected?.cloudStatus || '').toUpperCase();
@@ -36,6 +31,7 @@ export function agentPublicationStatus({ cloudAgent, deployments = [], cloudStat
   if (cloudStatus === 'unknown' || states.some(state => uncertain.has(state))) return 'unknown';
   if (states.some(state => publishing.has(state))) return 'publishing';
   if (states.some(state => ready.has(state)) || cloudAgent?.deployment?.observedVersionId) return 'published';
+  if (states.includes('FAILED')) return 'failed';
   if (active.length || cloudAgent) return 'unknown';
   return 'unpublished';
 }

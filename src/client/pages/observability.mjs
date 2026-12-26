@@ -62,7 +62,6 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
     const [query, setQuery] = useState('');
     const [agentFilter, setAgentFilter] = useState('all');
     const [statusFilter, setStatusFilter] = useState('all');
-    const [onlyAbnormal, setOnlyAbnormal] = useState(false);
     const [page, setPage] = useState(0);
     const [localPageSize, setLocalPageSize] = useState(20);
     const [traceSort, setTraceSort] = useState(null);
@@ -176,7 +175,6 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
         .toLowerCase();
       const traceAgentId = String(trace?.agentId || trace?.AgentId || '');
       return (statusFilter === 'all' || statusGroup(trace, cloudRun) === statusFilter)
-        && (!onlyAbnormal || statusGroup(trace, cloudRun) === 'failed')
         && (agentFilter === 'all' || traceAgentId === agentFilter) && (!query.trim() || haystack.includes(query.trim().toLowerCase()));
     });
     if (localRun && traceSort) filtered.sort((a, b) => {
@@ -371,7 +369,7 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
 
     let emptyTrace = '这台设备还没有观测记录。';
     if (current?.listUnavailable) emptyTrace = '观测列表暂不可用，请重新读取。';
-    else if (query.trim() || onlyAbnormal || statusFilter !== 'all' || (!scope && agentFilter !== 'all')) emptyTrace = '未找到符合筛选条件的观测记录。';
+    else if (query.trim() || statusFilter !== 'all' || (!scope && agentFilter !== 'all')) emptyTrace = '未找到符合筛选条件的观测记录。';
     else if (scope?.source === 'cloud') emptyTrace = '这台设备还没有该云端 Agent 的执行凭据。';
     else if (scope) emptyTrace = '这台设备还没有该本地 Agent 的观测记录。';
     const clearScope = () => {
@@ -459,8 +457,8 @@ export function createObservabilityPage({ ui, hostRemote, actions, window = glob
       ];
       return h('section', { className: 'studio-operational-surface ak-observe', 'data-observe-source': scope.source, 'aria-label': '云端运行' },
         h('div', { className: 'ak-observe-toolbar' },
-          Switch({ label: '仅看异常', title: '只显示运行失败的记录', checked: onlyAbnormal,
-            onChange: event => { setOnlyAbnormal(event.target.checked); setPage(0); } }),
+          Switch({ label: '仅看异常', title: '只显示运行失败的记录', checked: statusFilter === 'failed',
+            onChange: event => { setStatusFilter(event.target.checked ? 'failed' : 'all'); setPage(0); } }),
           Input({ type: 'search', value: query, onChange: event => { setQuery(event.target.value); setPage(0); }, placeholder: '搜索 Run ID / Session ID', 'aria-label': '搜索 Run 或 Session' }),
           Select({ value: range, onChange: event => { setRange(event.target.value); setPage(0); }, 'aria-label': '时间范围' },
             EMBEDDED_RANGES.map(([id, label]) => h('option', { key: id, value: id }, label))),

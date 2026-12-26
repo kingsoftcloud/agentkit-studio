@@ -608,20 +608,9 @@ test('release history filters the returned page and opens its exact release', as
   }, args);
   await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle();
   const search = view.elements().find(node => node.props.type === 'search');
-  const filter = () => view.elements().find(node => node.props['aria-label'] === '本页发布状态');
-  assert.ok(view.elements().find(node => node.type === 'th' && node.children[0]?.children?.[0] === '状态'));
-  filter().props.onChange({ target: { value: 'failed' } });
-  await view.settle();
-  assert.ok(view.contains('pub-a'));
-  assert.ok(view.contains('本地发布'));
-  assert.equal(view.contains('pub-b'), false);
   search.props.onChange({ target: { value: 'pub-b' } });
   await view.settle();
-  assert.ok(view.contains('本页没有匹配的发布记录'));
-  filter().props.onChange({ target: { value: 'all' } });
-  await view.settle();
   assert.equal(view.contains('pub-a'), false); assert.ok(view.contains('pub-b'));
-  assert.ok(view.contains('云端发布'));
   assert.equal(view.button('查看发布详情'), undefined, 'the trailing action column is gone (#23868)');
   // Clicking the record ID opens the exact release.
   view.elements().find(node => node.type === 'button' && node.children.includes('pub-b')).props.onClick();

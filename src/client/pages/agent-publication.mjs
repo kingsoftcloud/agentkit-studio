@@ -1,8 +1,8 @@
-import { createAgentTableControls } from '../components/agent-table.mjs';
+import { agentIcon, createAgentTableControls } from '../components/agent-table.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { deploymentLocationLabel } from '../state/deployment.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
-import { createAgentPublicationLog, publicationStages as stages, publicationTrack } from './agent-publication-log.mjs';
+import { createAgentPublicationLog, publicationStages as stages, publicationStepState } from './agent-publication-log.mjs';
 
 const names = Object.fromEntries(stages.map(([id, name]) => [id, name]));
 const publicationTone = { succeeded: 'success', failed: 'danger', unknown: 'signal' };
@@ -33,7 +33,7 @@ export function publicationJustSucceeded(previous, latest, startedId) {
 
 export function createAgentPublication({ ui, hostRemote }) {
   const { React: { createElement: h, useEffect, useRef, useState }, Pill, ResourceDialog } = ui;
-  const { Button, Note, Section, Select, Summary } = createFormKit(ui);
+  const { Button, Note, Section, Select, Summary, Progress } = createFormKit(ui);
   const { Search, Filter, Sort, Pager } = createAgentTableControls(ui);
   const PublicationLog = createAgentPublicationLog({ ui, hostRemote });
 
@@ -220,6 +220,7 @@ export function createAgentPublication({ ui, hostRemote }) {
     }, [latest, startedId, onComplete]);
 
     const log = rows.find(item => item.id === logId);
+    const cursor = Math.max(0, stages.findIndex(([id]) => id === latest?.stage));
     const successful = latest?.state === 'succeeded';
     const versions = [...new Set(rows.map(versionLabel))];
     // #23858: "待核对云端结果" is surfaced inside "发布中" so stock records in
@@ -271,7 +272,12 @@ export function createAgentPublication({ ui, hostRemote }) {
               onClick: () => onView({ ...latest, id: latest.deploymentId }) }, '查看云端部署') : null,
             latest?.state === 'unknown' && latest.deploymentId ? Button({ variant: 'outline', size: 'sm', onClick: reconcile, disabled: reconciling }, '核对部署结果') : null) : null,
           latest?.state === 'unknown' && latest.failure?.message ? Note({ role: 'status', tone: 'warn' }, latest.failure.message) : null,
-          publicationTrack(ui, latest || (startedId ? { state: 'running', stage: 'check' } : null)),
+          h('ol', { className: 'ak-publication-steps', 'aria-label': '发布阶段' }, stages.map(([id, name, detail], index) => {
+            const step = latest || startedId ? publicationStepState(latest, index) : 'waiting';
+            return h('li', { key: id, 'data-stage': id, 'data-progress': step, 'aria-current': (latest || startedId) && index === cursor && !successful ? 'step' : undefined },
+              h('span', { className: 'ak-publication-node', 'aria-hidden': true }, step === 'done' ? agentIcon(h, 'check') : step === 'failed' ? '!' : step === 'unknown' ? '…' : index + 1),
+              h('strong', null, name), step === 'running' ? Progress({ indeterminate: true, label: name }) : h('small', null, detail));
+          })),
           latest?.failure?.message ? Note({ tone: latest.state === 'failed' ? 'danger' : 'warn' }, latest.failure.message) : null,
           error ? Note({ role: 'alert', tone: 'warn' }, error) : null)),
       Section({ title: '发布记录', className: 'ak-workbench-card ak-publication-records',

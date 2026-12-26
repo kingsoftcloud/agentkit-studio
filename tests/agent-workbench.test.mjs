@@ -179,20 +179,6 @@ test('an imported declaration and its managed Agent stay one scoped row across b
   assert.equal(calls.cloud.length, before);
 });
 
-test('a failed attempt before the first receipt is filterable and agrees with detail (#23851)', async () => {
-  const { remote } = setup({ deploymentService: {
-    workbenchReceipts: async () => [],
-    workbenchPublicationFailures: async () => new Set([localId]),
-  } });
-  const list = await remote.agentWorkbenchList({ source: 'all', publication: 'failed', pageSize: 1 });
-  assert.equal(list.total, 1);
-  assert.equal(list.statusCounts.failed, 1);
-  assert.equal(list.items[0].publicationFailed, true);
-  const detail = await remote.agentWorkbench({ agentId: localId });
-  assert.equal(detail.publicationFailed, true);
-  assert.equal(detail.deployments.length, 0);
-});
-
 test('publication filters and updated-time ordering apply to the entire scoped catalog', async () => {
   const withDate = (id, updatedAt) => ({ ...local, metadata: { ...local.metadata, id, updatedAt } });
   const { remote } = setup({
@@ -350,40 +336,6 @@ test('unavailable receipt scope and failed cloud reads never look like a confirm
   assert.equal(detail.warnings[0].code, 'CLOUD_AGENT_UNAVAILABLE');
   assert.equal(detail.frozenAgent.buildId, 'build-1');
   assert.deepEqual(linked.calls.cloud, [cloudId]);
-});
-
-test('a Web-deleted cloud Agent retires its receipt on detail read and re-opens publication (#23497)', async () => {
-  const configuration = { resolve: async () => ({ values: { cloudServerUrl: 'https://test.example', cloudRegion: 'cn-beijing-6', cloudAccessKey: 'fake-key', cloudSecretKey: 'fake-secret' } }) };
-  const gone = status => () => { throw Object.assign(new Error(`GetAgent 请求失败（${status}）`), { status }); };
-
-  const records = [receipt(1, { revision: 2 })];
-  const deploymentService = {
-    workbenchReceipts: async () => records.map(row => ({ ...row })),
-    refresh: async id => {
-      const record = records.find(row => row.id === id);
-      if (!record) return null;
-      record.state = 'DELETED';
-      return { ...record };
-    },
-  };
-  const deleted = setup({ deploymentService, getAgent: gone(404), configuration });
-  const detail = await deleted.remote.agentWorkbench({ agentId: localId });
-  assert.equal(detail.deployments[0].state, 'DELETED', 'a definitive 404 retires the stale receipt');
-  assert.equal(detail.cloudStatus, 'not-linked');
-  assert.deepEqual(detail.warnings, [], 'the retired read reports the reconciled state without a cloud warning');
-  assert.equal(localPublicationStatus(detail.localAgent, detail.deployments, detail.cloudStatus, detail.cloudAgent), 'changed',
-    'the draft becomes publishable again instead of staying gray');
-  assert.deepEqual(deleted.calls.cloud, [cloudId], 'the reconciled re-read skips the dead cloud target');
-
-  for (const status of [403, 503]) {
-    const uncertain = setup({ receipts: async () => [receipt(1, { revision: 2 })], getAgent: gone(status), configuration });
-    const stale = await uncertain.remote.agentWorkbench({ agentId: localId });
-    assert.equal(stale.deployments[0].state, 'READY', `a ${status} answer must not retire the receipt`);
-    assert.equal(stale.cloudStatus, 'unknown');
-    assert.match(JSON.stringify(stale.warnings), /云端 Agent 状态暂不可读取/);
-    assert.equal(localPublicationStatus(stale.localAgent, stale.deployments, stale.cloudStatus, stale.cloudAgent), 'current',
-      'an uncertain cloud answer keeps the conservative published state');
-  }
 });
 
 test('standalone cloud view enforces the catalog runtime policy and never treats cloud identity as local', async () => {

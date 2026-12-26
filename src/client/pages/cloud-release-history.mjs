@@ -41,7 +41,7 @@ function displayValue(field, value, limit) {
 
 export function createCloudReleaseViews({ ui, hostRemote }) {
   const { React: { createElement: h, useState, useEffect }, ResourceDialog, EmptyState } = ui;
-  const { Button, Note, Section } = createFormKit(ui);
+  const { Button, Note, Section, Select } = createFormKit(ui);
   const { Filter, Pager, Sort } = createAgentTableControls(ui);
   function useRead(key, read, fallback, refreshKey) {
     const [result, setResult] = useState(null);
@@ -382,31 +382,26 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
     const needle = query.trim().toLocaleLowerCase();
     const rows = data?.Items.filter(row => (state === 'all' || state === row.ReleaseState) && (source === 'all' || source === row.ReleaseSource)
       && [row.ReleaseId, row.VersionId, row.VersionName, row.Publisher].some(value => text(value).toLocaleLowerCase().includes(needle))) || [];
-    const filter = (title, label, all, choices, value, update) => h('div', { className: 'ak-agent-column-heading' }, title,
-      Filter({ label, value, onChange: e => update(e.target.value), options: [['all', all], ...Object.entries(choices)] }));
-    const columns = ['发布 ID', filter('状态', '本页发布状态', '全部状态', states, state, setState),
-      filter('发布来源', '本页发布来源', '全部来源', sources, source, setSource),
-      '目标版本', '原版本', '开始时间', '结束时间', '发布人'];
-    const empty = h('tr', null, h('td', { colSpan: columns.length, className: 'ak-agent-table-empty' },
-      data?.Items.length ? '本页没有匹配的发布记录' : data?.Total ? '此页暂无发布记录' : '暂无云端发布记录'));
+    const filter = (label, all, choices, value, update) => Select({ 'aria-label': label, value, onChange: e => update(e.target.value) },
+      h('option', { value: 'all' }, all), Object.entries(choices).map(([key, option]) => h('option', { key, value: key }, option)));
     return Section({ title: '云端发布记录', className: 'ak-release-history',
       action: data && data.Items.length > 0 && h('div', { className: 'ak-workbench-row ak-release-filters' },
         h('label', { className: 'ak-agent-search-box' },
           h('input', { type: 'search', className: 'af-input ak-agent-search', 'aria-label': '搜索本页发布记录', placeholder: '本页搜索发布 ID、版本或发布人',
             value: query, onChange: e => setQuery(e.target.value) }),
-          agentIcon(h, 'search'))) }, message,
+          agentIcon(h, 'search')),
+        filter('本页发布状态', '全部状态', states, state, setState), filter('本页发布来源', '全部来源', sources, source, setSource)) }, message,
       // #23868: the record ID itself opens the detail; the trailing action
       // column is gone and the target version gets its own column.
-      data && table('云端发布记录', columns, rows.length ? rows.map((row, i) =>
+      data && (rows.length ? table('云端发布记录', ['发布 ID', '目标版本', '发布状态', '来源', '发布人', '开始 / 结束时间'], rows.map((row, i) =>
         h('tr', { key: row.ReleaseId || i },
-          h('td', null, row.ReleaseId ? Button({ className: 'ak-agent-text-action ak-publication-id', size: 'sm', variant: 'ghost', onClick: () => onSelect(row) }, text(row.ReleaseId))
+          h('td', null, row.ReleaseId ? Button({ className: 'ak-agent-text-action', size: 'sm', variant: 'ghost', onClick: () => onSelect(row) }, text(row.ReleaseId))
             : '— —'),
-          h('td', null, statusBadge(row.ReleaseState)),
-          h('td', null, name(sources, row.ReleaseSource)),
           h('td', null, text(row.VersionName || row.VersionId) || '— —'),
-          h('td', null, text(row.FromVersionName || row.FromVersionId) || '— —'),
-          h('td', null, operationalDate(row.StartAt)), h('td', null, operationalDate(row.EndAt)),
-          h('td', null, text(row.Publisher) || '— —'))) : [empty]),
+          h('td', null, statusBadge(row.ReleaseState)),
+          h('td', null, name(sources, row.ReleaseSource)), h('td', null, text(row.Publisher) || '— —'),
+          h('td', null, operationalDate(row.StartAt), h('small', null, operationalDate(row.EndAt))))))
+        : h(EmptyState, { title: data.Items.length ? '本页没有匹配的发布记录' : data.Total ? '此页暂无发布记录' : '暂无云端发布记录' })),
       data && pager(data.Total, '发布记录'));
   }
   return { ReleaseHistory, VersionDiff, CurrentVersion };

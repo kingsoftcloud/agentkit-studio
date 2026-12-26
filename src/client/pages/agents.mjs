@@ -64,17 +64,6 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     const list = () => { setSelectedAgent(null); setDeliveryAfterSave(null); setPublishOnOpen(false); setView('list'); };
     const open = (agent, publish = false) => { setSelectedAgent(agent); setPublishOnOpen(publish); setView('detail'); };
     const edit = id => { setEditingAgent(id); setView('edit'); };
-    // #23919: selecting 「智能体」 in the sidebar returns the detail and its
-    // drill-downs to the list (keeping list filters). Form views own their
-    // unsaved-change protection and are left untouched.
-    useEffect(() => {
-      const reset = () => {
-        if (!['detail', 'cloud-session', 'observed-session', 'cloud-trace'].includes(view)) return;
-        list();
-      };
-      window.addEventListener('agentkit-studio:agent-nav-reset', reset);
-      return () => window.removeEventListener('agentkit-studio:agent-nav-reset', reset);
-    }, [view]);
     const dispatch = (name, detail) => window.dispatchEvent(new (window.CustomEvent || globalThis.CustomEvent)(name, { detail }));
     const notifyChanged = agentId => {
       const scope = String(agentId).startsWith('ar-local-') ? 'local' : 'cloud';
