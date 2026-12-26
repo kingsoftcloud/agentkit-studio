@@ -2,6 +2,12 @@ const ready = new Set(['READY', 'RUNNING', 'AVAILABLE', 'AVAILABLE_UPDATING']);
 const publishing = new Set(['PREPARED', 'UPLOADING', 'UPLOADED', 'CREATING', 'PROVISIONING', 'CONFIGURING', 'TOKEN_PENDING', 'STARTING', 'UPDATING']);
 const uncertain = new Set(['CREATE_UNKNOWN', 'UPLOAD_UNKNOWN', 'UPDATE_UNKNOWN', 'DELETE_UNKNOWN', 'ACTION_REQUIRED']);
 
+// A definite create failure with no remote instance is history, not a target.
+// Uncertain creates and failures with a remote ID must still block a new create.
+export function isDeploymentTarget(record) {
+  return record.state !== 'DELETED' && (record.state !== 'FAILED' || Boolean(record.cloudAgentId));
+}
+
 // A public receipt's root platformVersionId describes the initial deployment.
 // Subsequent versions carry their own platform identity.
 export function receiptPlatformVersionId(record) {
@@ -15,11 +21,17 @@ export function servingVersionChanged(record, cloudAgent) {
   return Boolean(serving && expected && serving !== expected);
 }
 
-export function agentPublicationStatus({ cloudAgent, deployments = [], cloudStatus }) {
-  const active = deployments.filter(record => record.state !== 'DELETED');
+export function agentPublicationStatus({ cloudAgent, deployments = [], cloudStatus, publicationFailed }) {
+  const active = deployments.filter(isDeploymentTarget);
   const states = [...active.map(record => record.state),
     cloudAgent?.deployment?.state, cloudAgent?.metadata?.status].map(state => String(state || '').toUpperCase());
   if (states.includes('DELETING')) return 'deleting';
+  // A definitive publication failure is the most recent outcome, even when an
+  // older version still serves. Report it before link uncertainty so the
+  // 发布失败 filter, counts and refreshed rows agree (#23851); an uncertain
+  // apply (UPDATE_UNKNOWN) stays 状态未知.
+  if (publicationFailed || (!active.length && deployments[0]?.state === 'FAILED')
+    || states.includes('FAILED') || active.some(record => record.rollout?.status === 'FAILED')) return 'failed';
   const selected = active.length === 1 ? active[0] : null;
   if (cloudStatus !== 'unknown' && (selected?.deploymentType === 'ManagedRuntime' || cloudAgent?.managedRuntime)) {
     const status = String(cloudAgent?.metadata?.status || selected?.cloudStatus || '').toUpperCase();
@@ -31,7 +43,6 @@ export function agentPublicationStatus({ cloudAgent, deployments = [], cloudStat
   if (cloudStatus === 'unknown' || states.some(state => uncertain.has(state))) return 'unknown';
   if (states.some(state => publishing.has(state))) return 'publishing';
   if (states.some(state => ready.has(state)) || cloudAgent?.deployment?.observedVersionId) return 'published';
-  if (states.includes('FAILED')) return 'failed';
   if (active.length || cloudAgent) return 'unknown';
   return 'unpublished';
 }
@@ -39,7 +50,7 @@ export function agentPublicationStatus({ cloudAgent, deployments = [], cloudStat
 export function localPublicationStatus(localAgent, deployments = [], cloudStatus, cloudAgent) {
   const revision = localAgent?.metadata?.revision;
   if (!Number.isSafeInteger(revision)) return 'none';
-  const active = deployments.filter(record => record.state !== 'DELETED');
+  const active = deployments.filter(isDeploymentTarget);
   // A newer local draft cannot be part of an older frozen publication, even
   // when that publication is still starting or switching versions.
   if (active.some(record => Number.isSafeInteger(record.revision) && revision > record.revision

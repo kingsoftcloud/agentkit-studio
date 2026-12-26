@@ -187,6 +187,24 @@ test('a deleted publication target falls back to creating a new cloud instance',
   assert.ok(view.contains('部署位置'));
 });
 
+test('the publication panel refreshes the submitted result once and reports the confirmed deployment only on success', async () => {
+  for (const state of ['succeeded', 'failed', 'unknown']) {
+    const item = { id: 'pub-new', agentId: 'ar-local-0123456789abcdef', revision: 3, state,
+      createdAt: '2026-12-21T10:00:00Z', deploymentId: 'dep-new',
+      ...(state === 'unknown' && { failure: { message: '等待运行版本确认' } }) };
+    const completions = [];
+    const view = mount(options => createAgentPublication(options).PublicationPanel, {
+      agentPublications: async () => ({ items: [item], total: 1 }),
+    }, { agentId: item.agentId, startedId: item.id, onComplete: (...args) => completions.push(args) });
+    await view.settle();
+    await view.settle();
+    if (state === 'unknown') {
+      assert.deepEqual(completions, []);
+      assert.equal(view.elements().filter(node => node.children.includes(item.failure.message)).length, 1);
+    } else assert.deepEqual(completions, [state === 'failed' ? [item.id] : [item.id, item.deploymentId]]);
+  }
+});
+
 test('the publication status filter folds unconfirmed records into 发布中 (#23858)', async () => {
   // No item in the live "running" state: the panel must not leave a polling
   // timer behind in this offline harness.
@@ -608,9 +626,20 @@ test('release history filters the returned page and opens its exact release', as
   }, args);
   await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle();
   const search = view.elements().find(node => node.props.type === 'search');
+  const filter = () => view.elements().find(node => node.props['aria-label'] === '本页发布状态');
+  assert.ok(view.elements().find(node => node.type === 'th' && node.children[0]?.children?.[0] === '状态'));
+  filter().props.onChange({ target: { value: 'failed' } });
+  await view.settle();
+  assert.ok(view.contains('pub-a'));
+  assert.ok(view.contains('本地发布'));
+  assert.equal(view.contains('pub-b'), false);
   search.props.onChange({ target: { value: 'pub-b' } });
   await view.settle();
+  assert.ok(view.contains('本页没有匹配的发布记录'));
+  filter().props.onChange({ target: { value: 'all' } });
+  await view.settle();
   assert.equal(view.contains('pub-a'), false); assert.ok(view.contains('pub-b'));
+  assert.ok(view.contains('云端发布'));
   assert.equal(view.button('查看发布详情'), undefined, 'the trailing action column is gone (#23868)');
   // Clicking the record ID opens the exact release.
   view.elements().find(node => node.type === 'button' && node.children.includes('pub-b')).props.onClick();

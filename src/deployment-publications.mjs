@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { submitAgentBuild } from './build-operation.mjs';
+import { isDeploymentTarget } from './agent-workbench-status.mjs';
 import { rolloutIdForRequest } from './deployment-rollouts.mjs';
 import { importedDeclaration, inspectImportedTarget } from './deployment-adoption.mjs';
 import { deploymentIdForRequest } from './deployment-store.mjs';
@@ -11,7 +12,6 @@ import { portableError, sha256 } from './portable-resources.mjs';
 const kind = 'publication';
 const versionCheckWindowMs = 180_000;
 const isActive = status => status === 'queued' || status === 'running';
-const retained = record => record.state !== 'DELETED' && (record.state !== 'FAILED' || record.cloudAgentId);
 const findRollout = (record, id) => record?.rollout?.id === id ? record.rollout : record?.rolloutHistory?.find(item => item.id === id);
 const unknownReceiptStates = new Set(['CREATE_UNKNOWN', 'UPLOAD_UNKNOWN', 'UPDATE_UNKNOWN']);
 const failedReceiptStates = new Set(['FAILED', 'DELETED', 'ACTION_REQUIRED']);
@@ -93,7 +93,7 @@ export function createDeploymentPublications({ localStore, store, operations, bu
     } else {
       const previous = (await store.list()).filter(row => row.plan.agentId === agentId);
       const related = previous.filter(row => scopes.includes(row.plan.credentialScope));
-      if (previous.some(retained) || local.metadata.restoreSource?.cloudAgentId) {
+      if (previous.some(isDeploymentTarget) || local.metadata.restoreSource?.cloudAgentId) {
         throw portableError('PUBLICATION_TARGET_REQUIRED', '此草稿已有部署或云端来源，请在原账号和区域核对更新目标。');
       }
       await client.checkDeploymentPermission('create', null, { signal });

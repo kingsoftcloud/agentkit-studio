@@ -20,7 +20,12 @@ export async function* readCloudEvents(body, signal) {
       async *[Symbol.asyncIterator]() {
         for (;;) {
           if (signal?.aborted) throw cloudCancelledError(signal.reason);
-          const { done, value } = await reader.read();
+          // Only the transport read is ambiguous. Keep malformed frames,
+          // explicit cloud failures and identity rejections distinguishable.
+          let chunk;
+          try { chunk = await reader.read(); }
+          catch { throw Object.assign(new Error('云端 Agent 流连接中断'), { code: 'SERVER_UNAVAILABLE' }); }
+          const { done, value } = chunk;
           if (signal?.aborted) throw cloudCancelledError(signal.reason);
           if (done) break;
           yield value;

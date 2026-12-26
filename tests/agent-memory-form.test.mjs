@@ -644,3 +644,22 @@ for (const runtime of ['harness', 'dsh-native']) test(runtime + ' refreshes mode
   assert.deepEqual(saved[0].spec.bindings.mcpServers, [{ resourceId: 'abc123', catalog: 'custom-mcp', credentialRef: 'AGENTKIT_MCP_TEST' }]);
   assert.ok(!JSON.stringify(saved).includes('test-only-value'));
 });
+
+for (const runtime of ['harness', 'dsh-native']) test(runtime + ' clears the empty catalog alert after enabling DeepSeek and refreshing (#23545)', async () => {
+  let configured = false;
+  const form = formHarness({ layout: 'workbench', presetRuntime: runtime, allowHarnessRuntime: true, onCreated() {} },
+    { hostRemote: { resources: async query => ({ items: configured && query.kind === 'model'
+      ? [{ resourceId: 'ds', contract: { connectionName: 'DeepSeek API' } }] : [] }) } });
+  form.render();
+  await form.flush();
+  const field = label => findBy(form.render(), byAria(label));
+  const alerts = () => form.render().filter(node => node.props.role === 'alert').flatMap(node => node.children).join('');
+  assert.match(alerts(), /启用模型|目录读取失败/);
+  configured = true;
+  field('刷新模型').props.onClick();
+  form.render();
+  await form.flush();
+  assert.equal(field('模型来源').props.value, 'DeepSeek API');
+  assert.equal(field('默认模型').props.value, 'ds');
+  assert.equal(alerts(), '');
+});

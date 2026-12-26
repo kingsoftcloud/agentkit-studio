@@ -1,7 +1,8 @@
 import { createObservationSessions } from './observation-sessions.mjs';
 import { expertPortrait } from '../components/template-symbols.mjs';
-import { agentPublicationStatus, localPublicationStatus, servingVersionChanged } from '../../agent-workbench-status.mjs';
+import { agentPublicationStatus, isDeploymentTarget, localPublicationStatus, servingVersionChanged } from '../../agent-workbench-status.mjs';
 import { isManagedRuntimeType } from '../../runtime-types.mjs';
+import { ksxcUsesCloudAuth } from '../../ksxc-auth-env.mjs';
 import { createExpandableText } from '../components/expandable-text.mjs';
 import { agentStatus, agentIcon } from '../components/agent-table.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
@@ -151,6 +152,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const [deliveryIntent, setDeliveryIntent] = useState(deliveryIntents.get(initialCloud ? initialAgent?.deployment?.agentId : id) || null);
     const [deliveryReview, setDeliveryReview] = useState(null);
     const [publicationId, setPublicationId] = useState('');
+    const publicationSelection = useRef(null);
     const refreshedPublication = useRef('');
     const [advancedDelivery, setAdvancedDelivery] = useState(false);
     const [completedBuild, setCompletedBuild] = useState(null);
@@ -199,7 +201,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const detail = verified ? request.value : null;
     const local = detail?.localAgent;
     const localId = agentId(local);
-    const targets = (detail?.deployments || []).filter(item => item.state !== 'DELETED');
+    const targets = (detail?.deployments || []).filter(isDeploymentTarget);
     const selectedId = selection.deploymentId || (verified ? detail?.selectedDeploymentId : '') || '';
     const target = verified ? targets.find(item => item.id === detail?.selectedDeploymentId) : null;
     const cloud = verified && detail?.cloudStatus === 'available' ? detail.cloudAgent : null;
@@ -211,9 +213,10 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const displayCloud = snapshot?.cloudAgent || cloud;
     const displayTarget = snapshot?.deployments?.find(item => item.id === snapshot.selectedDeploymentId) || target;
     const displayFrozen = servingVersionChanged(displayTarget, displayCloud) ? null : snapshot?.frozenAgent || frozen;
-    const displayedDeployments = displayTarget ? [displayTarget] : snapshot?.deployments || targets;
+    const displayedDeployments = displayTarget ? [displayTarget] : (snapshot || detail)?.deployments || [];
     const displayedCloudStatus = snapshot?.cloudStatus || (verified ? detail?.cloudStatus : 'unknown');
-    const cloudState = agentPublicationStatus({ cloudAgent: displayCloud, deployments: displayedDeployments, cloudStatus: displayedCloudStatus });
+    const cloudState = agentPublicationStatus({ cloudAgent: displayCloud, deployments: displayedDeployments, cloudStatus: displayedCloudStatus,
+      publicationFailed: (snapshot || detail)?.publicationFailed });
     const localState = localPublicationStatus(displayLocal, displayedDeployments, displayedCloudStatus, displayCloud);
     const missingDraft = view === 'local' && verified && !local && Boolean(cloud);
     const draftHint = localState === 'changed' ? ['本地有未发布变更', 'warn']
@@ -239,7 +242,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const watchKey = deploymentWatchKey(targets);
     const pendingManagedRollout = target?.deploymentType === 'ManagedRuntime' && !['READY', 'AVAILABLE_UPDATING'].includes(target.state);
     const observedVersionId = cloud?.deployment?.observedVersionId;
-    const canChat = verified && (view === 'local' ? localId : cloudId && !pendingManagedRollout && !versionChanged && !publishing && cloud?.deployment?.available !== false);
+    const cloudOnlyKsxc = view === 'local' && runtime === 'ksxc' && ksxcUsesCloudAuth(displayLocal?.spec?.runtime?.authMode);
+    const canChat = verified && (view === 'local' ? localId && !cloudOnlyKsxc : cloudId && !pendingManagedRollout && !versionChanged && !publishing && cloud?.deployment?.available !== false);
     const watchCloud = Boolean(verified && cloud && publishing);
     useEffect(() => {
       if (!visible || !verified || !hostRemote.refreshDeployment) return;
@@ -358,6 +362,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const deliveryLabel = oneClick ? '发布至云端' : currentIntent ? '继续交付' : reviewedBuildId ? '部署到云端' : '构建并部署';
     const publicationStarted = id => {
       onPublicationStarted?.(localId, id);
+      publicationSelection.current = selection;
       setPublicationId(id);
       setDeliveryReview(null);
       setView('local');
@@ -510,10 +515,14 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
           h(DeliveryPage, { focus: localDelivery, embedded: true, mode: 'delivery', onBuildCompleted, onBuildRetry, onViewDeployment }));
         body = oneClick ? h('div', { className: 'ak-workbench-subview' },
           h(PublicationPanel, { key: localId, agentId: localId, startedId: publicationId,
-            onComplete: id => {
+            onComplete: (id, deploymentId) => {
               if (refreshedPublication.current === id) return;
               refreshedPublication.current = id;
-              setBackgroundRead(value => value + 1);
+              // Preview can retire a deleted instance and switch to a new one.
+              if (id === publicationId && publicationSelection.current === selection
+                && deploymentId && selection.deploymentId && deploymentId !== selection.deploymentId) {
+                setSelection({ agentId: localId, deploymentId });
+              } else setBackgroundRead(value => value + 1);
             }, onView: onViewDeployment, onViewCloud: onViewCloudPublications,
             runningVersion: cloudId ? { cloudAgentId: cloudId, versionId: cloud.deployment?.observedVersionId } : null })) : tools;
       }
@@ -580,7 +589,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
           style: { WebkitAppRegion: 'no-drag', pointerEvents: 'auto' } },
           agentIcon(h, 'back')), h('span', { 'aria-current': 'page' }, displayName)),
       h('header', { className: 'studio-page-header ak-workbench-heading' },
-        expertPortrait(h, display, 56) || AgentAvatar({ agent: display || initialAgent, avatarId: displayId, size: 56 }),
+        expertPortrait(h, display, 56) || AgentAvatar({ agent: display || initialAgent, size: 56 }),
         h('div', { className: 'ak-workbench-title' },
           h('div', { className: 'ak-workbench-row ak-workbench-name' },
             h('h1', null, displayName),
@@ -604,6 +613,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
         // never masquerades as "unpublished changes".
         !missingDraft && draftHint ? h('div', { className: 'ak-workbench-draft-hint', role: 'status' }, badge(draftHint)) : null,
         h('div', { className: 'studio-page-actions ak-workbench-actions' },
+          cloudOnlyKsxc && h(Pill, null, '此 KSXC 认证仅支持云端对话，请发布后切换到云端 Agent。'),
           ui.agentPresetsUnavailable && canChat && h(Pill, null, '智能体对话需使用 Studio 桌面端'),
           !ui.agentPresetsUnavailable && Button({ size: 'sm', className: 'ak-workbench-chat-action', variant: draftActions ? 'outline' : 'primary', 'aria-label': view === 'local' ? '对话 · 本地 Agent' : undefined,
             disabled: !canChat || binding || deleting, onClick: () => chat() },

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentAvatarCell, createAgentAvatar, createAgentAvatarEditor, prepareAgentAvatar } from '../src/client/components/agent-avatar.mjs';
+import { createAgentAvatar, createAgentAvatarEditor, prepareAgentAvatar } from '../src/client/components/agent-avatar.mjs';
+import avatarStyles from '../src/client/styles/agent-avatar.css.mjs';
 
 const id = 'ar-local-0123456789abcdef';
 const avatarUrl = 'data:image/webp;base64,UklGRg==';
@@ -29,16 +30,11 @@ test('default agent avatars are stable across a local row and its linked deploym
   const local = Avatar({ agent: { metadata: { id } } });
   const linked = Avatar({ agent: { metadata: { id: 'ar-cloud-id' }, deployment: { agentId: id } } });
   assert.deepEqual(local.props.style, linked.props.style);
-  assert.match(local.props.style.backgroundPosition, /^\d+(?:\.\d+)?% \d+(?:\.\d+)?%$/);
-  // #23854: every default avatar is the same product-designated portrait.
-  assert.equal(local.props.style.backgroundPosition, '0% 0%');
+  assert.match(avatarStyles, /agent-default\.svg"\) center \/ 36px 36px no-repeat/);
   const other = Avatar({ agent: { metadata: { id: 'ar-totally-different' } } });
-  assert.equal(other.props.style.backgroundPosition, local.props.style.backgroundPosition);
+  assert.deepEqual(other.props.style, local.props.style);
   assert.deepEqual(local.children, []);
   assert.equal(local.props['aria-hidden'], 'true');
-  const sample = Array.from({ length: 64 }, (_, index) => agentAvatarCell(`agent-${index}`));
-  assert.equal(sample.every(cell => Number.isInteger(cell) && cell >= 0 && cell < 16), true);
-  assert.ok(new Set(sample).size >= 12);
 });
 
 test('custom avatars only accept supported inline image data and preserve the default behind the image', () => {

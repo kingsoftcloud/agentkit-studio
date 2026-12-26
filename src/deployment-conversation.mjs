@@ -9,6 +9,7 @@ import { hostedHarnessView, HOSTED_HARNESS_VIEW_EVENT, HOSTED_HARNESS_VIEW_PATH 
 import { ENGINE_VIEW_CONTRACT, NATIVE_ENGINE_EVENT } from './providers/native-engine-runtime.mjs';
 import { fetchEngineServiceView } from './providers/engine-service-client.mjs';
 import { cloudStreamGuard, traceIdentifier } from './cloud-chat-contract.mjs';
+import { cloudDisconnectError } from './host/services/cloud-observability.mjs';
 
 export function createDeploymentHarnessView({ agents, fetchImpl }) {
   return async (agentId, sha256) => {
@@ -148,6 +149,11 @@ export function createDeploymentConversation({ agents, fetchImpl = fetch, observ
       status = options.signal?.aborted ? 'canceled' : 'failed';
       recordEvent(`run.${status}`, { code: error?.code || 'DEPLOYMENT_CONNECTION_FAILED' });
       if (options.signal?.aborted) throw portableError('CLOUD_RUN_CANCELLED', '云端运行已取消');
+      const transportLost = error?.code === 'SERVER_UNAVAILABLE' && (signedClient || verified);
+      if (dispatched && (transportLost || (!error?.code && verified))) {
+        throw await cloudDisconnectError(signedClient, { agentId: options.agentId,
+          sessionId: request.session_id, invocationId: request.request_id, accepted: verified }, options.signal);
+      }
       if (error?.code) throw error;
       throw portableError('DEPLOYMENT_CONNECTION_FAILED', '云端对话连接失败，请检查网络和运行状态');
     } finally {

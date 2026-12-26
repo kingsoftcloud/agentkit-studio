@@ -8,12 +8,6 @@ const dataPattern = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$
 const agentIdOf = agent => agent?.metadata?.id || agent?.id || '';
 const avatarUrlOf = agent => dataPattern.test(agent?.avatarUrl) ? agent.avatarUrl : '';
 
-export function agentAvatarCell(agentId) {
-  let hash = 2166136261;
-  for (const character of String(agentId || 'agent')) hash = Math.imul(hash ^ character.codePointAt(0), 16777619);
-  return hash & 15;
-}
-
 export async function prepareAgentAvatar(file, document) {
   if (!file || !acceptedTypes.includes(file.type) || !file.size) throw new Error('请选择 PNG、JPEG 或 WebP 图片。');
   if (file.size > maxInputBytes) throw new Error('请选择 8 MB 以内的图片。');
@@ -37,18 +31,12 @@ export async function prepareAgentAvatar(file, document) {
   }
 }
 
-// #23854: the default avatar is one product-designated portrait (sprite cell
-// 0), identical for every Agent. Custom uploads (avatarUrl) keep priority.
-const DEFAULT_AVATAR_CELL = 0;
-
 export function createAgentAvatar({ React: { createElement: h } }) {
-  return function AgentAvatar({ agent, avatarId, size = 40, onClick, label = '更换 Agent 头像', buttonRef }) {
-    const cell = DEFAULT_AVATAR_CELL;
+  return function AgentAvatar({ agent, size = 40, onClick, label = '更换 Agent 头像', buttonRef }) {
     const url = avatarUrlOf(agent);
-    const position = `${(cell % 4) * 100 / 3}% ${Math.floor(cell / 4) * 100 / 3}%`;
     return h(onClick ? 'button' : 'span', {
       className: 'ak-agent-avatar',
-      style: { width: size, height: size, backgroundPosition: position },
+      style: { width: size, height: size },
       ...(onClick ? { type: 'button', onClick, ref: buttonRef, 'aria-label': label, 'aria-haspopup': 'dialog', title: label } : { 'aria-hidden': 'true' }),
     }, url ? h('img', { key: url, src: url, alt: '', draggable: false, onError: event => { event.currentTarget.hidden = true; } }) : null);
   };
@@ -59,7 +47,7 @@ export function createAgentAvatarEditor({ ui, hostRemote, document = globalThis.
   const AgentAvatar = createAgentAvatar(ui);
   const { Button, Note } = createFormKit(ui);
 
-  function Editor({ agent, agentId, avatarId, size, onUpdated }) {
+  function Editor({ agent, agentId, size, onUpdated }) {
     const [open, setOpen] = useState(false);
     const [preview, setPreview] = useState('');
     const [status, setStatus] = useState('idle');
@@ -132,12 +120,12 @@ export function createAgentAvatarEditor({ ui, hostRemote, document = globalThis.
     };
 
     const idle = status === 'idle';
-    const display = h(AgentAvatar, { agent, avatarId, size, buttonRef: trigger, onClick: () => setOpen(true) });
+    const display = h(AgentAvatar, { agent, size, buttonRef: trigger, onClick: () => setOpen(true) });
     return h('div', { className: 'ak-agent-avatar-editor' }, display, open ? h(ResourceDialog, {
       title: '更换 Agent 头像',
       onClose: () => { if (!request.current) close(); },
     }, h('div', { className: 'ak-agent-avatar-chooser' },
-      h(AgentAvatar, { agent: preview ? { ...agent, avatarUrl: preview } : agent, avatarId, size: 96 }),
+      h(AgentAvatar, { agent: preview ? { ...agent, avatarUrl: preview } : agent, size: 96 }),
       h('label', { className: 'ak-agent-avatar-picker' },
         h('span', null, '选择图片'),
         h('input', { type: 'file', accept: acceptedTypes.join(','), autoFocus: true, disabled: !idle, onChange: chooseFile }),

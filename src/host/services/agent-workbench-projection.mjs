@@ -1,6 +1,6 @@
 import { importedCloudAgentId } from '../../agent-draft-recovery.mjs';
 import { catalogAgentId, catalogAgentMatches, catalogPagination, compareCatalogAgents } from '../../agent-catalog.mjs';
-import { agentPublicationStatus, receiptPlatformVersionId, workbenchUpdatedAt } from '../../agent-workbench-status.mjs';
+import { agentPublicationStatus, isDeploymentTarget, receiptPlatformVersionId, workbenchUpdatedAt } from '../../agent-workbench-status.mjs';
 import { isStudioRuntimeType } from '../../runtime-contract.mjs';
 
 const liveReceiptStates = new Set(['PROVISIONING', 'CONFIGURING', 'TOKEN_PENDING', 'STARTING', 'READY', 'AVAILABLE_UPDATING', 'UPDATING']);
@@ -64,7 +64,7 @@ function receiptAgent(receipt, observed) {
   };
 }
 
-export async function listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options }) {
+export async function listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options, failures }) {
   const filter = options.filter || 'all';
   const publication = options.publication || 'all';
   const sort = options.sort;
@@ -103,7 +103,7 @@ export async function listAgentWorkbench({ catalog, inventory, receipts, scope, 
   for (const localAgent of inventory.local) {
     const localId = catalogAgentId(localAgent);
     const related = receiptsByLocal.get(localId) || [];
-    const active = related.filter(receipt => receipt.state !== 'DELETED');
+    const active = related.filter(isDeploymentTarget);
     const confirmed = active.flatMap(receipt => {
       const agent = cloud.get(receipt.cloudAgentId);
       return agent?.source === 'studio-deployment' && agent.deployment.agentId === localId ? [agent] : [];
@@ -119,7 +119,8 @@ export async function listAgentWorkbench({ catalog, inventory, receipts, scope, 
       : confirmed.length ? 'linked' : presence === 'unknown' ? 'unknown' : 'not-linked';
     if ([localAgent, ...confirmed].some(agent => catalogAgentMatches(agent, needle)) ||
       active.some(receipt => catalogAgentMatches({ id: receipt.cloudAgentId, metadata: { name: receipt.agentName } }, needle))) {
-      rows.push({ agent: localAgent, localAgent, cloudAgent, deployments: related.map(summarizeDeployment), cloudStatus, presence });
+      rows.push({ agent: localAgent, localAgent, cloudAgent, deployments: related.map(summarizeDeployment), cloudStatus, presence,
+        ...(failures?.has(localId) && { publicationFailed: true }) });
     }
   }
   for (const cloudAgent of cloud.values()) {

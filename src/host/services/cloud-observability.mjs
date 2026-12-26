@@ -138,6 +138,23 @@ export function cloudInvocationStatus({ Events, SnapshotSeqId }, invocationId) {
   return statuses.get(Math.max(...statuses.keys()));
 }
 
+// Both managed and signed RunAgent transports can lose the response after
+// admission. Before the first verified event, reconcile only this invocation.
+// Never submit a second turn or cancel a detached one on transport loss.
+export async function cloudDisconnectError(client, { agentId, sessionId, invocationId, accepted }, signal) {
+  if (!accepted && client) {
+    try {
+      const timeout = AbortSignal.timeout(5000);
+      const { data } = await readCloudTurnHistory(Promise.resolve(client), { agentId, sessionId },
+        signal ? AbortSignal.any([signal, timeout]) : timeout);
+      accepted = Boolean(cloudInvocationStatus(data, invocationId));
+    } catch { /* Unavailable history cannot prove admission. */ }
+  }
+  return accepted
+    ? issue('CLOUD_TURN_DISCONNECTED', '云端已受理本轮消息，连接已中断；请稍后刷新查看结果，勿重复发送。')
+    : issue('CLOUD_TURN_UNCONFIRMED', '未能确认云端是否已受理本轮消息；请稍后刷新核对结果，勿重复发送。');
+}
+
 // Host-only. The recovery reader needs the exact history window to fetch
 // messages. Neither raw events nor cursors are part of the diagnostics RPC.
 export async function readCloudTurnHistory(serverClientPromise, payload, signal) {
