@@ -1,10 +1,10 @@
 /** Materialize Codex-bound resources while keeping DSH delivery execution authoritative. */
-import { prepareLocalResourceContext, codexToolBindings, writeBoundMemory } from '../local-runtime.mjs';
+import { prepareLocalResourceContext, codexToolBindings, writeBoundMemory, boundMemoryDomain } from '../local-runtime.mjs';
 import { codexPresentationBindings } from './dsh-presentation-tools.mjs';
 import { harnessServiceHostBindings } from './dsh-node-builtin-catalog.mjs';
 import { nativeAgentPolicyFromSpec } from '../native-agent-policy.mjs';
 import { nativeHostToolCallId } from './native-engine-runtime.mjs';
-import { nativeMcpInvocation } from './native-mcp-invocation.mjs';
+import { nativeMcpInvocation, nativeMcpSource } from './native-mcp-invocation.mjs';
 import { isManagedAgentKeyInvocation } from '../managed-resource-context.mjs';
 
 export function createCodexResourceContext({ agentStore: agentStorePromise, builds: studioBuildPromise, resources: resourceAdaptersPromise, augmentContext }) {
@@ -28,6 +28,8 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
       throw error;
     }
     if (!record) throw Object.assign(new Error('本地 Codex Agent 不存在'), { code: 'AGENT_NOT_FOUND' });
+    const mcpSource = runtime === 'native-engine' ? nativeMcpSource(record, 'codex')
+      : runtime === 'ksxc' ? 'ksxc' : 'codex';
     const teamRole = independent && record.metadata?.teamRole;
     let resourceRecord = runtime === 'native-engine'
       ? { ...record, spec: { ...record.spec, bindings: harnessServiceHostBindings(record.spec?.bindings || record.bindings) } }
@@ -141,7 +143,7 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
           sessionId,
           agentId,
           memoryContract: record?.spec?.memory?.contract,
-          memoryDomain: record?.metadata?.local === true ? 'local' : 'cloud',
+          memoryDomain: boundMemoryDomain(record),
           profileId: record?.metadata?.profileId || userId,
         })
         : null,
@@ -181,7 +183,7 @@ export function createCodexResourceContext({ agentStore: agentStorePromise, buil
         // correlation id is never fabricated from the invocation id.
         return resourceAdapter.callMcpTool(binding.tool._resourceId, boundName, args || {}, { signal,
           invocation: nativeMcpInvocation({ scope: { userId }, agent: { session: { id: sessionId } },
-            agentId, callId, source: runtime === 'ksxc' ? 'ksxc' : 'codex' }) });
+            agentId, callId, source: mcpSource }) });
       },
     };
     return augmentContext ? augmentContext(context, skipPersonalMemory ? resourceRecord.spec.bindings : bindings) : context;

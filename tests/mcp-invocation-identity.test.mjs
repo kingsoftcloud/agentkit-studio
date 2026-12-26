@@ -4,6 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLocalResourceAdapters } from '../src/local-resource-adapters.mjs';
+import { createCodexResourceContext } from '../src/providers/codex-resource-context.mjs';
+import { managedResourceBindings } from '../src/managed-resource-contract.mjs';
 import { createBoundResourceToolExecutor } from '../src/host/services/resource-tools.mjs';
 import { createMcpLoopbackService } from './fixtures/mcp-loopback-service.mjs';
 import {
@@ -262,4 +264,37 @@ test('the Host resource tool executor forwards the Host-bound invocation and dro
   assert.deepEqual(actual[3].invocation, invocation);
   assert.equal(actual[3].userId, undefined);
   assert.equal(actual[3].sessionId, undefined);
+});
+
+for (const transport of ['http', 'sse']) test(`MCP ${transport} attributes shared resource dispatch to the bound runtime`, async t => {
+  const seen = [];
+  const service = await createMcpLoopbackService({ transport, getCredential: () => 'loopback-token',
+    onCall: (request, extra) => seen.push({ meta: request.params._meta[MCP_INVOCATION_META_KEY], headers: extra.requestInfo.headers }) });
+  const resources = createLocalResourceAdapters({ credentials: { resolve: async () => ({ value: 'loopback-token' }) } });
+  t.after(async () => { await resources.close(); await service.close(); });
+  const bindings = managedResourceBindings({ mcp_servers: [{ id: 'fixture', endpoint: service.endpoint, transport,
+    env_refs: { Authorization: 'MCP_LOOPBACK_TOKEN' } }] });
+  for (const { type, nativeService, managed, business, expected } of [
+    { type: 'harness', expected: 'harness' },
+    { type: 'harness', nativeService: true, expected: 'harness' },
+    { type: 'native-engine', nativeService: true, managed: true, expected: 'harness' },
+    { type: 'native-engine', nativeService: true, expected: 'codex' },
+    { type: 'codex', expected: 'codex' },
+    { type: 'harness', nativeService: true, business: true, expected: 'run-agent' },
+  ]) {
+    const record = { spec: { runtime: { type }, bindings },
+      ...(managed ? { source: 'managed-runtime', managedRuntime: { runtimeName: 'harness' } } : {}) };
+    const context = createCodexResourceContext({ agentStore: { get: async () => record }, builds: {}, resources });
+    const turn = await context({ agentId: IDENTITY.agentId, userId: IDENTITY.userId, sessionId: IDENTITY.sessionId,
+      runtime: type === 'codex' ? 'codex' : 'native-engine', nativeService });
+    const call = () => turn.toolHandler({ name: turn.dynamicTools[0].name, callId: 'call-1', arguments: { source: 'forged' } });
+    const result = business ? await runWithBusinessInvocation({ requestId: 'request-1', userId: 'business-user' }, call) : await call();
+    assert.equal(result[0].text, service.receipt);
+    const { meta, headers } = seen.shift();
+    assert.equal(meta.source, expected);
+    assert.equal(headers['x-agentkit-invocation-source'], expected);
+    assert.equal(meta.sessionId, IDENTITY.sessionId);
+    assert.equal(meta.userId, IDENTITY.userId);
+    assert.equal(meta.businessUserId, business ? 'business-user' : undefined);
+  }
 });

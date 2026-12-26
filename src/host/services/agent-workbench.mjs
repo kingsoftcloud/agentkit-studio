@@ -15,6 +15,11 @@ const pendingStates = new Set(['CREATE_UNKNOWN', 'UPLOAD_UNKNOWN', 'UPDATE_UNKNO
 const workbenchError = (code, message) => Object.assign(new Error(message), { code });
 const notFound = () => workbenchError('AGENT_WORKBENCH_NOT_FOUND', '当前工作区或云端范围内找不到该 Agent 或部署');
 
+function matchesHarnessTarget(receipt, observed) {
+  return observed?.metadata?.id === receipt.cloudAgentId && observed.managedRuntime === true
+    && observed.source === 'agentengine-managed-runtime' && observed.spec?.runtime?.type === 'harness';
+}
+
 function declarationScope(configuration) {
   const values = configuration?.values;
   return values?.cloudAccessKey && values.cloudSecretKey ? credentialScopes(values) : null;
@@ -97,32 +102,36 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     }
   }
 
+  // Both list enrichments use the same account snapshot and time budget.
+  // A partial or timed-out lookup must never prove that an Agent is running.
+  async function observeTargets(targets, lookupSignal, configuration, apply) {
+    if (!targets.length || !serverClientPromise) return;
+    const server = await serverClientPromise;
+    for (let start = 0; start < targets.length && !lookupSignal.aborted; start += 4) {
+      await Promise.all(targets.slice(start, start + 4).map(async target => {
+        const id = target.cloudAgentId;
+        const observed = await server.getAgent(id, { signal: lookupSignal, workbenchDetail: true }, configuration).catch(() => null);
+        if (!lookupSignal.aborted && observed?.metadata?.id === id && observed.managedRuntime) apply(target, observed);
+      }));
+    }
+  }
+
   async function confirmListedVersions(rows, signal, configuration) {
     const pending = rows.filter(row => {
       const target = row.deployments.find(active);
-      return row.cloudStatus === 'linked' && row.cloudAgent?.managedRuntime
+      return row.cloudStatus === 'linked' && row.cloudAgent?.managedRuntime && row.cloudAgent.spec?.runtime?.type !== 'harness'
         && cloudIdPattern.test(target?.cloudAgentId) && target.state === 'READY'
         && target.platformVersionId && !row.cloudAgent.deployment?.observedVersionId
         && agentPublicationStatus({ cloudAgent: row.cloudAgent }) === 'published'
         && localPublicationStatus(row.localAgent, row.deployments, row.cloudStatus, row.cloudAgent) === 'unknown';
     });
-    if (!pending.length) return;
-    const server = await serverClientPromise;
-    // The cloud list can omit DeploymentState. Read only affected visible rows,
-    // with a short shared deadline so optional lookups cannot stall the page.
-    const deadline = AbortSignal.timeout(3000);
-    const lookupSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
-    for (let start = 0; start < pending.length && !lookupSignal.aborted; start += 4) {
-      await Promise.all(pending.slice(start, start + 4).map(async row => {
-        const id = row.cloudAgent.metadata.id;
-        const observed = await server.getAgent(id, { signal: lookupSignal, workbenchDetail: true }, configuration).catch(() => null);
-        const version = observed?.deployment?.observedVersionId;
-        if (lookupSignal.aborted || observed?.metadata?.id !== id || !observed?.managedRuntime
-          || typeof version !== 'string' || !version.trim() || agentPublicationStatus({ cloudAgent: observed }) !== 'published') return;
-        row.cloudAgent.deployment.observedVersionId = version;
-      }));
-    }
-    signal?.throwIfAborted();
+    await observeTargets(pending.map(row => ({ row, cloudAgentId: row.cloudAgent.metadata.id })), signal, configuration,
+      ({ row }, observed) => {
+        const version = observed.deployment?.observedVersionId;
+        if (typeof version === 'string' && version.trim() && agentPublicationStatus({ cloudAgent: observed }) === 'published') {
+          row.cloudAgent.deployment.observedVersionId = version;
+        }
+      });
   }
 
   async function readList(options, signal, configuration) {
@@ -140,8 +149,17 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
       ]);
       const unlinkedDrafts = await unlinkedDraftsWhenUnscoped(receipts, inventory.local, signal);
       signal?.throwIfAborted();
-      const result = await listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options, failures });
-      await confirmListedVersions(result.items, signal, configuration);
+      const deadline = AbortSignal.timeout(3000);
+      const lookupSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      const observeHarness = async (targets, cloud) => {
+        if (!configuration) return;
+        await observeTargets(targets, lookupSignal, configuration, (target, observed) => {
+          if (matchesHarnessTarget(target, observed)) cloud.set(target.cloudAgentId, cloudSummary(observed));
+        });
+      };
+      const result = await listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options, failures, observeHarness });
+      await confirmListedVersions(result.items, lookupSignal, configuration);
+      signal?.throwIfAborted();
       return result;
     }
     const [result, receipts] = await Promise.all([
@@ -279,7 +297,8 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
         }
         warnings.push({ code: transient ? 'CLOUD_AGENT_TEMPORARILY_UNAVAILABLE' : 'CLOUD_AGENT_UNAVAILABLE', message: '云端 Agent 状态暂不可读取' });
       }
-      if (observed && observed.metadata?.id !== cloudAgentId) {
+      const linkedHarness = selected?.runtime === 'harness' && selected.deploymentType === 'ManagedRuntime';
+      if (observed && (observed.metadata?.id !== cloudAgentId || (linkedHarness && !matchesHarnessTarget(selected, observed)))) {
         warnings.push({ code: 'CLOUD_AGENT_ID_MISMATCH', message: '云端返回的 Agent 身份与所选对象不一致' });
       } else if (observed) {
         if (cloudOnly && (observed.source !== 'agentengine-managed-runtime' || observed.managedRuntime !== true || !isManagedRuntimeType(observed.spec?.runtime?.type))) throw notFound();
