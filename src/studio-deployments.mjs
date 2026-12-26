@@ -91,6 +91,19 @@ function managedBundleRequired(definition) {
   return false;
 }
 
+/** Name the bindings that force a bundle so a rejected KSXC publish is actionable. */
+function ksxcBundleBlockers(definition) {
+  const bindings = definition?.spec?.bindings || definition?.bindings || {};
+  const blockers = [];
+  if (Array.isArray(bindings.skills) && bindings.skills.length) blockers.push(`本地技能（${bindings.skills.length} 个）`);
+  for (const plugin of bindings.plugins || []) {
+    const kind = plugin?.config?.binding?.resource?.kind;
+    if (kind && !['knowledge-base', 'memory-instance', 'skill-space'].includes(kind)) blockers.push(`扩展插件 ${kind}`);
+    if (!kind && plugin?.enabled !== false) blockers.push('未识别的平台资源绑定');
+  }
+  return blockers.length ? blockers : ['本地文件绑定'];
+}
+
 async function managedManifestSnapshot(definition, models) {
   const bindings = definition?.spec?.bindings || definition?.bindings || {};
   const ids = [...new Set([bindings.modelProfileId, ...(bindings.modelProfileIds || [])].filter(Boolean).map(String))];
@@ -133,37 +146,21 @@ function declaredAuth(spec) {
  * and direct MCP endpoints live in the manifest so the runtime has one
  * authoritative mapping.
  */
-async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runtime, image, adapters, credentials, env }) {
-  const bindings = definition.spec?.bindings || definition.bindings || {};
-  const resources = {};
-  const componentConfig = {};
-  const skillSpaces = [];
-  for (const plugin of bindings.plugins || []) {
-    const resource = plugin?.config?.binding?.resource;
-    if (resource?.kind === 'skill-space') {
-      const ref = resourceRef(resource);
-      if (ref && !skillSpaces.some(item => item.id === ref.id)) skillSpaces.push(ref);
-      continue;
-    }
-    const key = managedResourceKinds.get(resource?.kind);
-    const ref = resourceRef(resource);
-    if (!key || !ref) continue;
-    try { validateManagedResources({ [key]: ref }); }
-    catch { throw portableError('MANAGED_RESOURCE_INVALID', key === 'memory'
-      ? '记忆库的标识、区域或场景配置无效，请重新选择记忆库' : '知识库的标识或区域无效，请重新选择知识库'); }
-    resources[key] = ref;
-    componentConfig[key === 'knowledge_base' ? 'KnowledgeBase' : 'Memory'] = { Id: ref.id };
-  }
-  if (skillSpaces.length) resources.skill_spaces = skillSpaces;
-
+/**
+ * Project Agent MCP bindings into ManagedRuntime declarations. Shared by the
+ * publication preview and delivery assembly so unsupported bindings fail the
+ * preview before the operator confirms a doomed publish, and OAuth
+ * authorization travels with any managed runtime instead of being dropped.
+ */
+async function resolveManagedMcpServers(runtime, bindings, { adapters, credentials, env }) {
   const environment = new Map();
   const mcpServers = [];
   for (const binding of bindings.mcpServers || []) {
     const detail = await adapters.describeMcp(binding);
     if (detail.transport === 'stdio' || detail.command) {
-      throw portableError('MANAGED_RUNTIME_MCP_LOCAL_UNSUPPORTED', 'ManagedRuntime 只接受可达的 MCP HTTP/SSE Endpoint，不能携带本地 MCP 进程');
+      throw portableError('MANAGED_RUNTIME_MCP_LOCAL_UNSUPPORTED', '云端实例无法启动本机安装的 MCP 进程，请改用可达的 MCP HTTP/SSE Endpoint，或移除该绑定后重新发布');
     }
-    if (runtime === 'ksxc' && (detail.authMode === 'oauth' || binding?.authMode === 'oauth')) {
+    if (detail.authMode === 'oauth' || binding?.authMode === 'oauth') {
       // Cloud OAuth is resolved by the caller at tool use, never by the publisher.
       if (detail.transport === 'sse' || detail.apiKey || detail.credentialRef
         || Object.keys(detail.headers || {}).length || Object.keys(detail.envRefs || {}).length) {
@@ -197,6 +194,33 @@ async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runti
       transport: detail.transport === 'sse' ? 'sse' : 'http',
       ...(Object.keys(envRefs).length ? { env_refs: envRefs } : {}) });
   }
+  return { mcpServers, environment };
+}
+
+async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runtime, image, adapters, credentials, env }) {
+  const bindings = definition.spec?.bindings || definition.bindings || {};
+  const resources = {};
+  const componentConfig = {};
+  const skillSpaces = [];
+  for (const plugin of bindings.plugins || []) {
+    const resource = plugin?.config?.binding?.resource;
+    if (resource?.kind === 'skill-space') {
+      const ref = resourceRef(resource);
+      if (ref && !skillSpaces.some(item => item.id === ref.id)) skillSpaces.push(ref);
+      continue;
+    }
+    const key = managedResourceKinds.get(resource?.kind);
+    const ref = resourceRef(resource);
+    if (!key || !ref) continue;
+    try { validateManagedResources({ [key]: ref }); }
+    catch { throw portableError('MANAGED_RESOURCE_INVALID', key === 'memory'
+      ? '记忆库的标识、区域或场景配置无效，请重新选择记忆库' : '知识库的标识或区域无效，请重新选择知识库'); }
+    resources[key] = ref;
+    componentConfig[key === 'knowledge_base' ? 'KnowledgeBase' : 'Memory'] = { Id: ref.id };
+  }
+  if (skillSpaces.length) resources.skill_spaces = skillSpaces;
+
+  const { mcpServers, environment } = await resolveManagedMcpServers(runtime, bindings, { adapters, credentials, env });
   if (mcpServers.length) resources.mcp_servers = mcpServers;
   try { validateManagedResources(resources); }
   catch { throw portableError('MANAGED_RESOURCE_INVALID', '云部署资源配置无效，请检查 MCP 地址、Header 名称及资源数量（每个 MCP 最多 16 个 Header）'); }
@@ -692,6 +716,16 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     const [scopes, records] = await Promise.all([workbenchScopes(resolved), store.list()]);
     return records.filter(record => scopes.includes(record.plan.credentialScope)).map(publicRecord);
   }
+  // A build or an authorization failure can precede the first deployment
+  // receipt. Read the latest scoped operation once, before list pagination.
+  async function workbenchPublicationFailures(resolved) {
+    const [scopes, jobs] = await Promise.all([workbenchScopes(resolved), operations.list({ kind: 'publication' })]);
+    const latest = new Map();
+    for (const job of jobs) {
+      if (scopes.includes(job.metadata?.scope) && !latest.has(job.resourceId)) latest.set(job.resourceId, job);
+    }
+    return new Set([...latest.values()].filter(job => job.status === 'failed').map(job => job.resourceId));
+  }
   async function draftsWithoutActiveReceipts(localIds) {
     const unlinked = new Set(localIds);
     for (const { plan, state } of await store.list()) {
@@ -771,6 +805,16 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
   }
   async function describeCandidate(definition, resources) {
     const { spec } = definition;
+    // The publication preview must reject unsupported MCP bindings before the
+    // operator confirms, never after the frozen build inside the runner.
+    await resolveManagedMcpServers(spec.runtime.type, spec.bindings || {}, { adapters, credentials, env });
+    // KSXC only accepts declarative deployments. Name the local-file bindings
+    // that would force a bundle at preview time; assemble keeps the authority.
+    if (spec.runtime.type === 'ksxc' && managedBundleRequired(definition)) {
+      const blockers = ksxcBundleBlockers(definition);
+      throw portableError('KSXC_DEPLOYMENT_UNSUPPORTED',
+        `KSXC 仅支持声明式托管部署：${blockers.join('、')}需要运行包，暂不能随 KSXC 发布。请移除该绑定后重新发布。`);
+    }
     const { profiles } = (await managedManifestSnapshot(definition, models)).resources;
     const primary = profiles.find(profile => profile.default) || profiles[0];
     const model = spec.runtime.type === 'ksxc' ? ksxcAgentPreference(spec) : primary?.modelName;
@@ -812,6 +856,6 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     owned, detail, prepare, create, rollouts, refresh, exclusive, describeCandidate, describeRunning, publicationBindings });
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, runtimeLogs, remove, agents, get: async id => publicRecord(await owned(id)),
     ...publication, ...cloudRollback,
-    workbenchReceipts, draftsWithoutActiveReceipts, workbenchScope, draftRestoreSource, verify: verification.verify, verifications: verification.list,
+    workbenchReceipts, workbenchPublicationFailures, draftsWithoutActiveReceipts, workbenchScope, draftRestoreSource, verify: verification.verify, verifications: verification.list,
     list: async () => ({ items: (await store.list()).map(publicRecord) }) };
 }

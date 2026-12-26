@@ -64,7 +64,7 @@ function receiptAgent(receipt, observed) {
   };
 }
 
-export async function listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options }) {
+export async function listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options, failures }) {
   const filter = options.filter || 'all';
   const publication = options.publication || 'all';
   const sort = options.sort;
@@ -119,7 +119,8 @@ export async function listAgentWorkbench({ catalog, inventory, receipts, scope, 
       : confirmed.length ? 'linked' : presence === 'unknown' ? 'unknown' : 'not-linked';
     if ([localAgent, ...confirmed].some(agent => catalogAgentMatches(agent, needle)) ||
       active.some(receipt => catalogAgentMatches({ id: receipt.cloudAgentId, metadata: { name: receipt.agentName } }, needle))) {
-      rows.push({ agent: localAgent, localAgent, cloudAgent, deployments: related.map(summarizeDeployment), cloudStatus, presence });
+      rows.push({ agent: localAgent, localAgent, cloudAgent, deployments: related.map(summarizeDeployment), cloudStatus, presence,
+        ...(failures?.has(localId) && { publicationFailed: true }) });
     }
   }
   for (const cloudAgent of cloud.values()) {

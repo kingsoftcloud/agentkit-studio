@@ -37,7 +37,7 @@ function hookHarness() {
   return { React, begin() { stateCursor = 0; effectCursor = 0; refCursor = 0; } };
 }
 
-function formHarness(status, props = {}, platform = {}) {
+function formHarness(status, props = {}, platform = {}, models) {
   const hooks = hookHarness();
   const listeners = new Set();
   let currentStatus = status;
@@ -51,7 +51,7 @@ function formHarness(status, props = {}, platform = {}) {
     ksxcEnvironmentModels: async () => ({ items: [] }),
     ksxcModels: async () => {
       if (!currentStatus.gateway.reachable) throw new Error('gateway offline');
-      return { items: [{ resourceId: 'model-ksxc', displayName: 'KSXC model' }], defaultModel: 'model-ksxc' };
+      return models || { items: [{ resourceId: 'model-ksxc', displayName: 'KSXC model' }], defaultModel: 'model-ksxc' };
     },
     resources: async kind => ({ items: kind === 'model' ? [{ resourceId: 'model-native' }] : [] }),
   };
@@ -80,6 +80,18 @@ test('desktop waits for KSXC access while the Web server can create with environ
   const nodes = web.render();
   assert.equal(nodes.find(node => node.props['data-runtime'] === 'ksxc').props['aria-checked'], true);
   assert.equal(nodes.find(node => node.props['aria-label'] === 'KSXC 认证方式').props.value, 'environment');
+});
+
+test('a WPS catalog with several models and no server default enables desktop creation (#23920)', async () => {
+  const form = formHarness(available, { layout: 'workbench', presetRuntime: 'ksxc',
+    creationSeed: { name: '企业助手', spec: { runtime: { type: 'ksxc' }, instructions: { system: '回答问题' } } },
+  }, desktop, { items: [{ resourceId: 'model-a' }, { resourceId: 'model-b' }] });
+  form.render();
+  await form.flush();
+  const nodes = form.render();
+  assert.equal(nodes.find(node => node.props['aria-label'] === 'KSXC 认证方式').props.value, 'wps');
+  assert.equal(nodes.find(node => node.props['aria-label'] === '默认模型').props.value, 'model-a');
+  assert.equal(nodes.find(node => node.type === 'button' && node.children.includes('确定')).props.disabled, false);
 });
 
 test('new Agent creation hides KSXC until the model gateway is reachable', async () => {

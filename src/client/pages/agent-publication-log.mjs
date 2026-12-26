@@ -2,12 +2,13 @@ import { createFormKit } from '../components/form-kit.mjs';
 import { createLogOutput } from '../components/log-output.mjs';
 import { DEPLOYMENT_LABELS, deploymentLocationLabel } from '../state/deployment.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
+import { agentIcon } from '../components/agent-table.mjs';
 
 export const publicationStages = [
   ['check', '发布检查', '核对草稿和发布目标'],
   ['build', '构建版本', '冻结本次发布的草稿定义'],
   ['deploy', '部署服务', '创建或更新云端实例'],
-  ['verify', '核对生效', '确认新版本已在云端运行'],
+  ['verify', '发布服务', '确认新版本已在云端运行'],
 ];
 
 const stageLabels = { done: '已完成', running: '进行中', waiting: '未开始', failed: '失败', unknown: '待核对' };
@@ -25,6 +26,24 @@ function duration(start, end) {
   if (!Number.isFinite(seconds) || seconds < 0) return null;
   if (seconds === 0) return '不到 1 秒';
   return seconds < 60 ? `${seconds} 秒` : `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
+}
+
+export function publicationTrack(ui, record, selected, onSelect) {
+  const { createElement: h } = ui.React;
+  const { Progress } = createFormKit(ui);
+  const active = record && record.state !== 'succeeded' ? Math.max(0, publicationStages.findIndex(([id]) => id === record.stage)) : -1;
+  return h('ol', { className: 'ak-publication-steps', 'aria-label': onSelect ? '发布日志阶段' : '发布阶段' },
+    publicationStages.map(([id, label, description], index) => {
+      const phase = record ? publicationStepState(record, index) : 'waiting';
+      const props = { key: id, 'data-stage': id, 'data-progress': phase, 'aria-current': !onSelect && index === active ? 'step' : undefined };
+      const node = h('span', { className: 'ak-publication-node', 'aria-hidden': true },
+        phase === 'done' ? agentIcon(h, 'check') : phase === 'failed' ? '!' : phase === 'unknown' ? '…' : index + 1);
+      const title = h('strong', null, label);
+      const detail = phase === 'running' && !onSelect ? Progress({ indeterminate: true, label }) : h('small', null, onSelect ? stageLabels[phase] : description);
+      return onSelect
+        ? h('li', props, h('button', { type: 'button', 'aria-current': id === selected ? 'step' : undefined, onClick: () => onSelect(id) }, node, title, detail))
+        : h('li', props, node, title, detail);
+    }));
 }
 
 function stageDetails(log, stage) {
@@ -123,12 +142,7 @@ export function createAgentPublicationLog({ ui, hostRemote }) {
         summary([['开始时间', operationalDate(log.createdAt)], ['结束时间', finishedAt && operationalDate(finishedAt)],
           ['耗时', duration(log.createdAt, finishedAt)]]),
         h('div', { className: 'ak-publication-log-grid' },
-          h('nav', { className: 'ak-publication-log-nav', 'aria-label': '发布日志阶段' },
-            publicationStages.map(([id, label], position) => {
-              const phase = publicationStepState(log, position);
-              return Button({ key: id, variant: 'ghost', 'aria-current': stage === id ? 'step' : undefined, onClick: () => select(id) },
-                h('span', null, label), h('small', { 'data-phase': phase }, stageLabels[phase]));
-            })),
+          publicationTrack(ui, log, stage, select),
           h('section', { className: 'ak-publication-log-stage', 'aria-label': name },
             h('h3', null, name),
             step !== 'waiting' ? summary(facts) : null,
