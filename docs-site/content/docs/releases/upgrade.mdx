@@ -46,7 +46,7 @@ node --version
 npm view @kingsoftcloud/agentkit-studio@latest version engines --json
 ```
 
-2. 在[兼容表](./compatibility.mdx)核对目标版本。由 0.0.34 升级时，先匹配新的 DSH 基线和 Node.js 版本。0.0.35 至 0.0.41 使用相同的基线。更早版本如曾依赖进程内 Harness，请先检查[历史变更](./release-notes.mdx#v0016)和[当前执行方式](../guides/star-harness.mdx)。
+2. 在[兼容表](./compatibility.mdx)核对目标版本。由 0.0.34 升级时，先匹配新的 DSH 基线和 Node.js 版本。0.0.35 至 0.0.42 使用相同的基线。更早版本如曾依赖进程内 Harness，请先检查[历史变更](./release-notes.mdx#v0016)和[当前执行方式](../guides/star-harness.mdx)。
 3. 在原来的 DSH 配置中按[安装指南](../getting-started/install.mdx)加载匹配的插件，重启宿主后打开普通会话并核验所需功能。源码树的插件版本可能先于 npm 发布。
 
 ## 升级前有自定义集成

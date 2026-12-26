@@ -259,7 +259,7 @@ export function createAgentForm({
           if (form.runtime === 'ksxc') {
             setSelectedModel(current => next.model.some(item => item.resourceId === current) ? current
               : editing && results[0]?.status === 'rejected' ? current
-                : editing ? '' : results[0]?.value?.defaultModel || '');
+                : editing ? '' : useKsxcEnvironment ? results[0]?.value?.defaultModel || '' : defaultId);
             setSelectedModels([]);
             if (next.model.length) setError('');
           } else if (!editing || form.runtime === 'codex') {
@@ -560,6 +560,8 @@ export function createAgentForm({
     const modelSettings = () => window?.dispatchEvent(new window.CustomEvent('agentkit-studio:open-settings', { detail: 'models' }));
     const modelSection = h(Fragment, null,
       cloudEditing ? Note({ role: 'status' }, '保存后更新当前云端 Agent 的基本信息、系统提示词和平台资源绑定。') : null,
+      !cloudEditing && form.runtime === 'ksxc' && !useKsxcEnvironment && ksxcGateway.checked && !ksxcReady
+        ? Note({ role: 'status', tone: 'warn' }, '请先在「设置 → 模型」中安装并启用 KSXC，再刷新企业模型目录。') : null,
       !cloudEditing && form.runtime === 'ksxc' ? Row({ title: '企业模型目录', desc: useKsxcEnvironment ? '由 AgentEngine 使用输入的环境变量查询。' : '使用 Studio 设置中已连接的 WPS 企业账号。' },
         Button({ size: 'sm', onClick: useKsxcEnvironment ? loadKsxcEnvironment : () => refreshKsxc(value => value + 1) }, '刷新目录')) : null,
       !cloudEditing && form.runtime === 'codex' ? Note({ role: 'status' }, '可选 Codex 账户模型或已配置的网关模型；网关模型使用对应提供商的凭证和 API 设置。导出运行包时只支持网关模型。') : null,

@@ -94,9 +94,7 @@ body[data-ds-dark-theme] .ak-empty-illustration { background-image: url('/agentk
 .ak-workbench-id .af-btn { height: 22px; padding-inline: 4px; }
 .ak-workbench-actions { flex-wrap: wrap; margin-inline-start: auto; }
 .ak-workbench-viewline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-// The hint flows inline with the local/cloud switch so the action buttons keep
-// one aligned row; a forced full-width basis left a mostly blank line and
-// shifted the buttons whenever the hint appeared.
+/* Keep the hint inline with the local/cloud switch and action buttons. */
 .ak-workbench-draft-hint { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .ak-workbench-draft-hint > * { max-width: 100%; overflow-wrap: anywhere; }
 .ak-workbench-viewline .studio-tabs, .ak-workbench-subview .studio-tabs { margin-bottom: 0; }
@@ -158,13 +156,11 @@ body[data-ds-dark-theme] .ak-empty-illustration { background-image: url('/agentk
 .ak-publication-log { display: grid; gap: 14px; min-width: 0; overflow-wrap: anywhere; }
 .ak-publication-log-title { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
 .ak-publication-log-title code, .ak-publication-log time { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
-.ak-publication-log-grid { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 14px; align-items: start; }
-.ak-publication-log-nav { display: grid; gap: 4px; }
-.ak-publication-log-nav .af-btn { height: auto; padding: 9px 10px; justify-content: space-between; gap: 8px; text-align: start; white-space: normal; }
-.ak-publication-log-nav [aria-current="step"] { background: var(--workbench-wash); border-color: var(--workbench-divider); }
-.ak-publication-log-nav small { color: var(--workbench-muted); white-space: nowrap; }
-.ak-publication-log-nav [data-phase="failed"] { color: var(--dsw-alias-state-error-primary, #b42318); }
-.ak-publication-log-nav [data-phase="unknown"] { color: var(--dsw-alias-state-warn-primary, #946200); }
+.ak-publication-log-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.ak-publication-log-grid .ak-publication-steps { margin: 0; }
+.ak-publication-steps > li > button { display: grid; grid-template-columns: inherit; grid-column: 1 / -1; justify-items: inherit; gap: inherit; width: 100%; text-align: inherit; border: 0; padding: 0; background: transparent; font: inherit; color: inherit; cursor: pointer; }
+.ak-publication-steps > li > button:is(:hover,[aria-current="step"]) strong { color: var(--agent-blue-text); text-decoration: underline; text-underline-offset: 4px; }
+.ak-publication-steps > li > button:focus-visible { outline: 2px solid var(--agent-blue); outline-offset: 2px; }
 .ak-publication-log-stage { display: grid; gap: 12px; min-width: 0; padding: 14px 16px; border: .5px solid var(--workbench-divider); border-radius: var(--dsw-radius-md,12px); }
 .ak-publication-log-stage :is(h3,h4,.af-summary,.af-note) { margin: 0; }
 .ak-publication-log-stage h3 { font-size: 14px; }
@@ -217,8 +213,8 @@ body[data-ds-dark-theme] .ak-empty-illustration { background-image: url('/agentk
   .ak-log-ranges button, .ak-log-output-bar .af-btn { min-width: 44px; min-height: 44px; }
 }
 @media (max-width: 620px) {
-  .ak-publication-log-grid { grid-template-columns: minmax(0, 1fr); }
-  .ak-publication-log-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ak-publication-log-grid .ak-publication-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .ak-publication-log-grid .ak-publication-steps > li::after { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ak-publication-node > .af-spinner { animation: none; }

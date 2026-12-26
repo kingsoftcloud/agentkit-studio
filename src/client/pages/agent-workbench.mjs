@@ -2,6 +2,7 @@ import { createObservationSessions } from './observation-sessions.mjs';
 import { expertPortrait } from '../components/template-symbols.mjs';
 import { agentPublicationStatus, localPublicationStatus, servingVersionChanged } from '../../agent-workbench-status.mjs';
 import { isManagedRuntimeType } from '../../runtime-types.mjs';
+import { ksxcUsesCloudAuth } from '../../ksxc-auth-env.mjs';
 import { createExpandableText } from '../components/expandable-text.mjs';
 import { agentStatus, agentIcon } from '../components/agent-table.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
@@ -213,7 +214,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const displayFrozen = servingVersionChanged(displayTarget, displayCloud) ? null : snapshot?.frozenAgent || frozen;
     const displayedDeployments = displayTarget ? [displayTarget] : snapshot?.deployments || targets;
     const displayedCloudStatus = snapshot?.cloudStatus || (verified ? detail?.cloudStatus : 'unknown');
-    const cloudState = agentPublicationStatus({ cloudAgent: displayCloud, deployments: displayedDeployments, cloudStatus: displayedCloudStatus });
+    const cloudState = agentPublicationStatus({ cloudAgent: displayCloud, deployments: displayedDeployments, cloudStatus: displayedCloudStatus,
+      publicationFailed: (snapshot || detail)?.publicationFailed });
     const localState = localPublicationStatus(displayLocal, displayedDeployments, displayedCloudStatus, displayCloud);
     const missingDraft = view === 'local' && verified && !local && Boolean(cloud);
     const draftHint = localState === 'changed' ? ['本地有未发布变更', 'warn']
@@ -239,7 +241,8 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const watchKey = deploymentWatchKey(targets);
     const pendingManagedRollout = target?.deploymentType === 'ManagedRuntime' && !['READY', 'AVAILABLE_UPDATING'].includes(target.state);
     const observedVersionId = cloud?.deployment?.observedVersionId;
-    const canChat = verified && (view === 'local' ? localId : cloudId && !pendingManagedRollout && !versionChanged && !publishing && cloud?.deployment?.available !== false);
+    const cloudOnlyKsxc = view === 'local' && runtime === 'ksxc' && ksxcUsesCloudAuth(displayLocal?.spec?.runtime?.authMode);
+    const canChat = verified && (view === 'local' ? localId && !cloudOnlyKsxc : cloudId && !pendingManagedRollout && !versionChanged && !publishing && cloud?.deployment?.available !== false);
     const watchCloud = Boolean(verified && cloud && publishing);
     useEffect(() => {
       if (!visible || !verified || !hostRemote.refreshDeployment) return;
@@ -604,6 +607,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
         // never masquerades as "unpublished changes".
         !missingDraft && draftHint ? h('div', { className: 'ak-workbench-draft-hint', role: 'status' }, badge(draftHint)) : null,
         h('div', { className: 'studio-page-actions ak-workbench-actions' },
+          cloudOnlyKsxc && h(Pill, null, '此 KSXC 认证仅支持云端对话，请发布后切换到云端 Agent。'),
           ui.agentPresetsUnavailable && canChat && h(Pill, null, '智能体对话需使用 Studio 桌面端'),
           !ui.agentPresetsUnavailable && Button({ size: 'sm', className: 'ak-workbench-chat-action', variant: draftActions ? 'outline' : 'primary', 'aria-label': view === 'local' ? '对话 · 本地 Agent' : undefined,
             disabled: !canChat || binding || deleting, onClick: () => chat() },

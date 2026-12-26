@@ -245,10 +245,6 @@ export function mountStudio(ctx, app) {
   // A direct jump can choose an initial tab. Subsequent sidebar visits always
   // use that panel's own default. Keep this transient selection in this view.
   let pendingEntry;
-  // Sidebar activations must return the Agents hub to its list even from a
-  // deep workbench drill-down. Programmatic jumps carry an entry instead, so
-  // they are excluded from the reset for a short settling window.
-  let programmaticAgentsNav = 0;
   const navigateStudio = (target, kind) => {
     if (target === 'experts') { target = 'agents'; kind = 'square'; }
     if (target === 'agents') {
@@ -259,7 +255,6 @@ export function mountStudio(ctx, app) {
     if (discover) target = 'resource-hub';
     const next = PANELS.find(item => item.page === target || item.id === target);
     if (next) {
-      if (next.page === 'agents') programmaticAgentsNav = Date.now();
       pendingEntry = { page: next.page, kind: discover ? undefined : kind, discover: discover ? kind || 'all' : undefined };
       ctx.layout.selectPanel(next.id);
     }
@@ -296,20 +291,6 @@ export function mountStudio(ctx, app) {
     function StudioPanel({ panel }) {
       const [entry] = React.useState(() => pendingEntry);
       React.useEffect(() => { if (entry === pendingEntry) pendingEntry = undefined; }, [entry]);
-      // #23919: selecting 「智能体」 in the sidebar — including a re-click while
-      // the panel is already open — tells the Agents hub to fall back to its
-      // list. Programmatic navigation is excluded by the settling window.
-      React.useEffect(() => {
-        if (panel.page !== 'agents' || !ctx.layout?.panelInfo?.subscribe?.()) return;
-        return ctx.layout.panelInfo.subscribe(() => {
-          const info = ctx.layout.panelInfo.getSnapshot?.();
-          const id = String(info?.activePanelId || '');
-          // Only a selection into (or a re-click on) the Agents panel resets.
-          if (id !== panel.id) return;
-          if (Date.now() - programmaticAgentsNav < 500) return;
-          window.dispatchEvent(new CustomEvent('agentkit-studio:agent-nav-reset'));
-        });
-      }, [panel.page]);
       return h(StudioShell, { page: panel.page, onNavigate: navigateStudio, scheduleRemote, dshModel,
         initialEntry: entry?.page === panel.page ? entry : undefined });
     }

@@ -376,14 +376,32 @@ test('deleting from a linked row uses the chosen deployment and preserves the ot
 });
 
 test('a sidebar 「智能体」 selection returns detail and drill-downs to the list, forms keep their guard (#23919)', async () => {
-  const reset = { type: 'agentkit-studio:agent-nav-reset' };
   const ui = harness(async () => result([cloudOnly]), {}, 'AgentWorkspace');
+  const { registerPanelNavigation } = await import('../src/client/dsh/panel-navigation.mjs');
+  const document = new EventTarget();
+  Object.assign(ui.window, { document, CustomEvent });
+  let close;
+  const ctx = { effect: install => { close = install(); }, layout: { panelInfo: { getSnapshot: () => ({ activePanelId: 'studio-agents' }) } } };
+  registerPanelNavigation(ctx, { window: ui.window });
+  const click = (label = '智能体') => {
+    const button = {
+      closest: selector => selector === 'nav' ? {} : null,
+      getAttribute: key => key === 'aria-label' ? label : 'page',
+      querySelector: () => null,
+    };
+    const event = new Event('click');
+    Object.defineProperty(event, 'target', { value: { closest: () => button } });
+    document.dispatchEvent(event);
+  };
   const workspaceView = () => ui.nodes()[0].props['data-agent-workspace-view'];
   await ui.settle();
   ui.nodes().find(node => typeof node.props.onOpen === 'function').props.onOpen(cloud);
   await ui.settle();
   assert.equal(workspaceView(), 'detail');
-  ui.window.dispatchEvent(reset);
+  click('资源库');
+  await ui.settle();
+  assert.equal(workspaceView(), 'detail');
+  click();
   await ui.settle();
   assert.equal(workspaceView(), 'list', 'the sidebar re-selection returns the detail to the list');
   assert.equal(ui.nodes().find(node => typeof node.props.onOpen === 'function').props.visible, true,
@@ -395,7 +413,7 @@ test('a sidebar 「智能体」 selection returns detail and drill-downs to the 
   workbench.onOpenTrace({ agentId: cloud.metadata.id, agentName: cloud.metadata.name, trace: { TraceId: 't-1', SessionId: 's-1' } });
   await ui.settle();
   assert.equal(workspaceView(), 'cloud-trace', 'a deep drill-down is active');
-  ui.window.dispatchEvent(reset);
+  click();
   await ui.settle();
   assert.equal(workspaceView(), 'list', 'the sidebar re-selection also leaves a deep drill-down');
 
@@ -404,9 +422,10 @@ test('a sidebar 「智能体」 selection returns detail and drill-downs to the 
   ui.nodes().find(node => Object.hasOwn(node.props, 'deliveryAfterSave')).props.onEdit(cloud.metadata.id);
   await ui.settle();
   assert.equal(workspaceView(), 'edit');
-  ui.window.dispatchEvent(reset);
+  click();
   await ui.settle();
   assert.equal(workspaceView(), 'edit', 'an open edit form keeps its unsaved-change protection');
+  close();
 });
 
 test('publication failures surface as 发布失败 for first publish and failed updates (#23851)', async () => {

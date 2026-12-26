@@ -716,6 +716,16 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     const [scopes, records] = await Promise.all([workbenchScopes(resolved), store.list()]);
     return records.filter(record => scopes.includes(record.plan.credentialScope)).map(publicRecord);
   }
+  // A build or an authorization failure can precede the first deployment
+  // receipt. Read the latest scoped operation once, before list pagination.
+  async function workbenchPublicationFailures(resolved) {
+    const [scopes, jobs] = await Promise.all([workbenchScopes(resolved), operations.list({ kind: 'publication' })]);
+    const latest = new Map();
+    for (const job of jobs) {
+      if (scopes.includes(job.metadata?.scope) && !latest.has(job.resourceId)) latest.set(job.resourceId, job);
+    }
+    return new Set([...latest.values()].filter(job => job.status === 'failed').map(job => job.resourceId));
+  }
   async function draftsWithoutActiveReceipts(localIds) {
     const unlinked = new Set(localIds);
     for (const { plan, state } of await store.list()) {
@@ -846,6 +856,6 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     owned, detail, prepare, create, rollouts, refresh, exclusive, describeCandidate, describeRunning, publicationBindings });
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, runtimeLogs, remove, agents, get: async id => publicRecord(await owned(id)),
     ...publication, ...cloudRollback,
-    workbenchReceipts, draftsWithoutActiveReceipts, workbenchScope, draftRestoreSource, verify: verification.verify, verifications: verification.list,
+    workbenchReceipts, workbenchPublicationFailures, draftsWithoutActiveReceipts, workbenchScope, draftRestoreSource, verify: verification.verify, verifications: verification.list,
     list: async () => ({ items: (await store.list()).map(publicRecord) }) };
 }

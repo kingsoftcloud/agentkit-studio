@@ -106,6 +106,15 @@ function harness(initialAgent, agentWorkbench, extraProps, extraRemote, extraUi)
   return { settle, nodes, text, button, selector, calls, find, changeView: value => nodes().find(node => node.type === 'nav' && node.props.ariaLabel === 'Agent 视角').props.onChange(value), changeTab: value => find('tabs').props.onChange(value) };
 }
 
+test('KSXC cloud credentials cannot start a desktop conversation (#23920)', async () => {
+  const agent = { ...local, spec: { ...local.spec, runtime: { type: 'ksxc', authMode: 'environment' } } };
+  const ui = harness(agent, async () => ({ localAgent: agent, deployments: [], cloudStatus: 'not-linked' }));
+  await ui.settle();
+  const chat = ui.nodes().find(node => node.props['aria-label'] === '对话 · 本地 Agent');
+  assert.equal(chat.props.disabled, true);
+  assert.ok(ui.text('此 KSXC 认证仅支持云端对话，请发布后切换到云端 Agent。'));
+});
+
 test('the cloud action bar keeps only conversation and deletion (#23859/#23623)', async () => {
   const base = cloud(targetA);
   const managed = { ...base, source: 'agentengine-managed-runtime', managedRuntime: true,
@@ -598,7 +607,7 @@ test('switching cloud targets suppresses the previous target and focuses the exa
   await ui.settle();
   await new Promise(resolve => setImmediate(resolve));
   await ui.settle();
-  assert.ok(ui.text('云端版本'));
+  assert.ok(ui.text('版本信息'));
   assert.ok(ui.nodes().some(node => node.type?.name === 'CloudAgentVersions'));
   assert.equal(ui.text('当前云端定义'), false);
   assert.equal(ui.find('delivery'), undefined);

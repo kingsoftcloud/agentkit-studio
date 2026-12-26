@@ -102,7 +102,7 @@ test('cloud traces pin the service window across pages, retain the selected page
   find(node => node.props.type === 'checkbox').props.onChange({ target: { checked: true } });
   await runtime.settle(Page, props);
   assert.equal(requests[3].signal.aborted, true);
-  assert.deepEqual(requests[4].payload, { AgentId: agentId, Page: 1, PageSize: 10, IncludeUsage: true, SortBy: 'StartedAt', SortOrder: 'DESC', OnlyAbnormal: false, RunStatus: 'FAILED', SessionId: 's-1', TimeRange: 'LAST_7_DAYS' });
+  assert.deepEqual(requests[4].payload, { AgentId: agentId, Page: 1, PageSize: 10, IncludeUsage: true, SortBy: 'StartedAt', SortOrder: 'DESC', OnlyAbnormal: true, SessionId: 's-1', TimeRange: 'LAST_7_DAYS' });
   respond(requests[4], 'trace-abnormal');
   respond(requests[3], 'stale');
   await runtime.settle(Page, props);
@@ -110,7 +110,7 @@ test('cloud traces pin the service window across pages, retain the selected page
   assert.equal(traceButton('stale'), undefined);
 });
 
-test('cloud abnormal shortcut and status filter select the same failed runs before pagination', async () => {
+test('cloud status and anomaly filters are independent in both trace and session views (#24017)', async () => {
   const runtime = createHookRuntime();
   const props = { agentId: 'cloud-a' };
   const traces = [
@@ -131,27 +131,25 @@ test('cloud abnormal shortcut and status filter select the same failed runs befo
   const status = () => find(p => p['aria-label'] === '筛选运行状态');
   const pager = () => find(p => p.label === '云端链路');
   await runtime.settle(Page, props);
-  toggle().onChange({ target: { checked: true } });
+  status().onChange({ target: { value: 'FAILED' } });
   await runtime.settle(Page, props);
-  assert.equal(status().value, 'FAILED');
+  assert.equal(toggle().checked, false);
   assert.equal(pager().total, 21);
-  assert.ok(find(p => p['aria-label'] === 'failure-0'));
-  assert.equal(find(p => p['aria-label'] === 'quality'), undefined);
   pager().onChange(2);
   await runtime.settle(Page, props);
   assert.ok(find(p => p['aria-label'] === 'failure-20'));
+  toggle().onChange({ target: { checked: true } });
+  await runtime.settle(Page, props);
+  assert.equal(status().value, 'FAILED');
+  assert.equal(pager().page, 1);
+  assert.equal(pager().total, 0);
   status().onChange({ target: { value: 'SUCCEEDED' } });
   await runtime.settle(Page, props);
-  assert.equal(toggle().checked, false);
-  assert.equal(pager().page, 1);
-  assert.ok(find(p => p['aria-label'] === 'quality'));
-  status().onChange({ target: { value: 'FAILED' } });
-  await runtime.settle(Page, props);
   assert.equal(toggle().checked, true);
+  assert.ok(find(p => p['aria-label'] === 'quality'));
   toggle().onChange({ target: { checked: false } });
   await runtime.settle(Page, props);
-  assert.equal(status().value, 'all');
-  assert.equal(pager().total, traces.length);
+  assert.equal(status().value, 'SUCCEEDED');
 });
 
 test('local conversation reads discard late responses and reject a different trace or agent', async () => {

@@ -179,6 +179,20 @@ test('an imported declaration and its managed Agent stay one scoped row across b
   assert.equal(calls.cloud.length, before);
 });
 
+test('a failed attempt before the first receipt is filterable and agrees with detail (#23851)', async () => {
+  const { remote } = setup({ deploymentService: {
+    workbenchReceipts: async () => [],
+    workbenchPublicationFailures: async () => new Set([localId]),
+  } });
+  const list = await remote.agentWorkbenchList({ source: 'all', publication: 'failed', pageSize: 1 });
+  assert.equal(list.total, 1);
+  assert.equal(list.statusCounts.failed, 1);
+  assert.equal(list.items[0].publicationFailed, true);
+  const detail = await remote.agentWorkbench({ agentId: localId });
+  assert.equal(detail.publicationFailed, true);
+  assert.equal(detail.deployments.length, 0);
+});
+
 test('publication filters and updated-time ordering apply to the entire scoped catalog', async () => {
   const withDate = (id, updatedAt) => ({ ...local, metadata: { ...local.metadata, id, updatedAt } });
   const { remote } = setup({
