@@ -127,7 +127,12 @@ export function createModelService({ configuration, storedConfiguration = config
       const headers = anthropic
         ? { 'anthropic-version': '2023-06-01', ...(selected.apiKey && !hasConfiguredAuthentication(configured) && { 'x-api-key': selected.apiKey }), ...configured }
         : { ...configured, ...(selected.apiKey && !Object.keys(configured).some(name => name.toLowerCase() === 'authorization') ? { Authorization: `Bearer ${selected.apiKey}` } : {}) };
-      const response = await fetchImpl(`${selected.baseUrl}/models`, { headers, signal: AbortSignal.timeout(15000), redirect: 'error' });
+      // DSH's official DeepSeek adapter lists at the origin. The /anthropic
+      // prefix belongs to Messages only. Preserve custom gateways' base paths.
+      const catalogUrl = anthropic && (selected.baseUrl === 'https://api.deepseek.com/anthropic'
+        || selected.baseUrl === 'https://api.deepseek.com/anthropic/v1')
+        ? 'https://api.deepseek.com/models' : `${selected.baseUrl}/models`;
+      const response = await fetchImpl(catalogUrl, { headers, signal: AbortSignal.timeout(15000), redirect: 'error' });
       if (!response.ok) throw Object.assign(new Error(`读取模型目录失败（${response.status}）`), { code: 'MODEL_CATALOG_FAILED' });
       const data = await response.json();
       const entries = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models :

@@ -56,6 +56,29 @@ test('model service resolves independent provider credentials and catalog capabi
   assert.equal(byModelName.modelName, 'gpt');
 });
 
+test('DeepSeek lists models at the official origin without changing Messages or custom endpoints (#23545)', async () => {
+  for (const [baseUrl, expected] of [
+    ['https://api.deepseek.com/anthropic', 'https://api.deepseek.com/models'],
+    ['https://api.deepseek.com/anthropic/v1', 'https://api.deepseek.com/models'],
+    ['https://api.deepseek.com.test/anthropic', 'https://api.deepseek.com.test/anthropic/models'],
+    ['https://gateway.test/team/anthropic/v1', 'https://gateway.test/team/anthropic/v1/models'],
+  ]) {
+    const calls = [];
+    const service = createModelService({
+      configuration: configuration({ modelProfiles: [{ id: 'chat', provider: 'custom', modelName: 'flash', baseUrl,
+        protocol: 'anthropic-messages', credentialName: 'TEST_MODEL_KEY' }] }),
+      credentials: { resolve: async () => ({ value: 'fixture-key' }) },
+      fetchImpl: async (url, init) => {
+        calls.push([url, init.headers['x-api-key'], init.redirect]);
+        return Response.json({ data: [{ id: 'flash' }] });
+      },
+    });
+    assert.equal((await service.catalog('chat')).items[0].id, 'flash');
+    assert.deepEqual(calls, [[expected, 'fixture-key', 'error']]);
+    assert.equal((await service.profile('chat')).baseUrl, baseUrl);
+  }
+});
+
 test('model endpoint probe reads an unsaved catalog with the candidate key and does not persist it', async () => {
   const values = { modelProfiles: [{ id: 'existing', provider: 'ksyun', modelName: 'old', baseUrl: 'https://old.test/v1', credentialName: 'OLD_KEY', default: true }] };
   const calls = [];
