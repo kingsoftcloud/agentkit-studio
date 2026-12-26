@@ -3,6 +3,7 @@ import { buildCloudHeaders, resolveTrafficSource, STUDIO_SOURCE_HEADERS } from '
 import { hostFetch } from './http-fetch.mjs';
 /** Node client for the existing AgentEngine public Action API. */
 import { randomUUID, createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import aws4 from 'aws4';
 import { createCloudIdentityResolver } from './cloud-identity.mjs';
 import { customMcpConnection } from './custom-mcp.mjs';
@@ -293,6 +294,23 @@ export function createAgentEngineDeploymentClient(options) {
   };
 }
 
+// Admission is read-only. Never apply this policy to a turn, a tool or a write.
+const transientBootstrapTransport = new Set([
+  'ECONNRESET', 'EPIPE', 'EAI_AGAIN', 'ETIMEDOUT', 'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT',
+]);
+
+function bootstrapBackoff(response, envelope) {
+  const status = response.ok ? Number(envelope?.Code) : response.status;
+  if (![429, 502, 503, 504].includes(status)) return null;
+  const retryAfter = response.headers.get('retry-after');
+  if (retryAfter === null) return status === 429 ? null : 250;
+  // Never shorten the server's cooldown to fit an interactive request.
+  if (!/^\d+$/.test(retryAfter)) return null;
+  const seconds = Number(retryAfter);
+  return seconds <= 2 ? Math.max(250, seconds * 1000) : null;
+}
+
 // JSON actions need the deadline through body consumption, but must release
 // the timer when a response or a cancelled Host scope ends the request early.
 function actionDeadline(timeoutMs, signal) {
@@ -438,8 +456,19 @@ function createClient({ configuration, credentials, fetchImpl = hostFetch, timeo
         values.cloudAccessKey, values.cloudSecretKey, values.cloudSessionToken, values.cloudAccountId,
         values.cloudRegion, values.cloudCustomSource])).digest('hex')
       : null;
-    // Managed workbench reads share one deadline across public/inner fallback.
-    const readDeadline = routeKey ? actionDeadline(timeoutMs, signal) : null;
+    // Resolve credentials once. A signed bootstrap and its possible inner-account
+    // fallback share the same deadline and at most one transient retry.
+    const bootstrap = name === 'GetAgentUiBootstrap';
+    const readDeadline = routeKey || bootstrap ? actionDeadline(timeoutMs, signal) : null;
+    const expiresAt = Date.now() + timeoutMs;
+    let retried = false;
+    const waitToRetry = async ms => {
+      if (ms === null || retried || readDeadline.signal.aborted || Date.now() + ms >= expiresAt) return false;
+      retried = true;
+      try { await delay(ms, undefined, { signal: readDeadline.signal }); }
+      catch { return false; }
+      return !readDeadline.signal.aborted && Date.now() < expiresAt;
+    };
     const requestAgainst = async (requestBase, allowInnerFallback = true) => {
       const kop = endpoints.isKop(requestBase) || Boolean(resourceOrigin && requestBase.origin === resourceOrigin.origin);
       // `pre-online` is a logical environment, not a signing region: KOP and
@@ -508,7 +537,16 @@ function createClient({ configuration, credentials, fetchImpl = hostFetch, timeo
       try {
         response = await fetchImpl(url, { method: 'POST', headers, body, redirect: 'error', signal: deadline.signal });
         responseText = await response.text();
-      } catch {
+      } catch (error) {
+        if (bootstrap && !deadline.signal.aborted) {
+          const cause = error?.cause?.code || error?.code;
+          if (/^(CERT_|ERR_TLS_|UNABLE_TO_(GET|VERIFY)_|SELF_SIGNED_CERT|DEPTH_ZERO_SELF_SIGNED_CERT)/.test(cause || '')) {
+            throw new AgentEngineError('DEPLOYMENT_TLS_UNTRUSTED', '无法验证云端对话入口证书', { action: name, requestId });
+          }
+          if ((!response || response.ok) && transientBootstrapTransport.has(cause) && await waitToRetry(250)) {
+            return requestAgainst(requestBase, allowInnerFallback);
+          }
+        }
         if ((permissionCheck || name === 'CheckIamRole') && !signal?.aborted) {
           const code = permissionCheck ? 'DEPLOYMENT_PERMISSION_UNVERIFIED' : 'DEPLOYMENT_IAM_ROLE_UNVERIFIED';
           throw new AgentEngineError(code, deploymentPermissionMessages[code], { action: name, requestId });
@@ -520,6 +558,13 @@ function createClient({ configuration, credentials, fetchImpl = hostFetch, timeo
       }
       try { envelope = responseText ? JSON.parse(responseText) : null; }
       catch { envelope = null; }
+      if (bootstrap && await waitToRetry(bootstrapBackoff(response, envelope))) {
+        return requestAgainst(requestBase, allowInnerFallback);
+      }
+      if (bootstrap && deadline.signal.aborted) {
+        throw new AgentEngineError(signal?.aborted ? 'REQUEST_CANCELLED' : 'SERVER_UNAVAILABLE',
+          signal?.aborted ? '请求已取消' : '云端对话检查超时', { action: name, requestId });
+      }
       // KOP emits XML for the same inner-account transport denial on both
       // regular Actions and streaming Actions. Keep the fallback symmetric so
       // a fresh cloud Session can be admitted before its first RunAgent.
