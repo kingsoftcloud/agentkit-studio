@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { cloudDeclarationDraftId, importedCloudAgentId } from '../../agent-draft-recovery.mjs';
-import { agentPublicationStatus, localPublicationStatus, servingVersionChanged } from '../../agent-workbench-status.mjs';
+import { agentPublicationStatus, isDeploymentTarget as active, localPublicationStatus, servingVersionChanged } from '../../agent-workbench-status.mjs';
 import { credentialScopes } from '../../deployment-store.mjs';
+import { cloudAgentGone } from '../../deployment-versions.mjs';
 import { isManagedRuntimeType } from '../../runtime-contract.mjs';
 import { cloudSummary, listAgentWorkbench, summarizeDeployment } from './agent-workbench-projection.mjs';
 
@@ -13,7 +14,17 @@ const DETAIL_CACHE_LIMIT = 24;
 const pendingStates = new Set(['CREATE_UNKNOWN', 'UPLOAD_UNKNOWN', 'UPDATE_UNKNOWN', 'DELETE_UNKNOWN', 'DELETING']);
 const workbenchError = (code, message) => Object.assign(new Error(message), { code });
 const notFound = () => workbenchError('AGENT_WORKBENCH_NOT_FOUND', '当前工作区或云端范围内找不到该 Agent 或部署');
-const active = row => row.state !== 'DELETED';
+
+function matchesHarnessTarget(receipt, observed) {
+  return observed?.metadata?.id === receipt.cloudAgentId && observed.managedRuntime === true
+    && observed.source === 'agentengine-managed-runtime' && observed.spec?.runtime?.type === 'harness';
+}
+
+// An old local receipt is evidence of what was sent, not of current availability.
+function hasHarnessObservation(agent) {
+  return [agent.metadata.status, agent.deployment?.state, agent.deployment?.observedVersionId]
+    .some(value => typeof value === 'string' && value.trim());
+}
 
 function declarationScope(configuration) {
   const values = configuration?.values;
@@ -37,9 +48,18 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
   const detailCache = new Map();
   let recentList;
 
-  async function readReceipts(warnings, signal, configuration) {
+  async function readReceipts(warnings, signal, configuration, failures) {
     try {
-      return await (await deployments()).workbenchReceipts(configuration);
+      const service = await deployments();
+      const receipts = await service.workbenchReceipts(configuration);
+      if (failures && service.workbenchPublicationFailures) {
+        const failed = await service.workbenchPublicationFailures(configuration, receipts).catch(() => {
+          warnings.push({ code: 'PUBLICATION_HISTORY_UNAVAILABLE', message: '暂时无法核对最近的发布记录' });
+          return [];
+        });
+        for (const id of failed) failures.add(id);
+      }
+      return receipts;
     } catch {
       signal?.throwIfAborted();
       warnings.push({ code: 'DEPLOYMENT_SCOPE_UNAVAILABLE', message: '当前云端范围的部署记录暂不可读取' });
@@ -88,32 +108,36 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     }
   }
 
+  // Both list enrichments use the same account snapshot and time budget.
+  // A partial or timed-out lookup must never prove that an Agent is running.
+  async function observeTargets(targets, lookupSignal, configuration, apply) {
+    if (!targets.length || !serverClientPromise) return;
+    const server = await serverClientPromise;
+    for (let start = 0; start < targets.length && !lookupSignal.aborted; start += 4) {
+      await Promise.all(targets.slice(start, start + 4).map(async target => {
+        const id = target.cloudAgentId;
+        const observed = await server.getAgent(id, { signal: lookupSignal, workbenchDetail: true }, configuration).catch(() => null);
+        if (!lookupSignal.aborted && observed?.metadata?.id === id && observed.managedRuntime) apply(target, observed);
+      }));
+    }
+  }
+
   async function confirmListedVersions(rows, signal, configuration) {
     const pending = rows.filter(row => {
       const target = row.deployments.find(active);
-      return row.cloudStatus === 'linked' && row.cloudAgent?.managedRuntime
+      return row.cloudStatus === 'linked' && row.cloudAgent?.managedRuntime && row.cloudAgent.spec?.runtime?.type !== 'harness'
         && cloudIdPattern.test(target?.cloudAgentId) && target.state === 'READY'
         && target.platformVersionId && !row.cloudAgent.deployment?.observedVersionId
-        && agentPublicationStatus(row) === 'published'
+        && agentPublicationStatus({ cloudAgent: row.cloudAgent }) === 'published'
         && localPublicationStatus(row.localAgent, row.deployments, row.cloudStatus, row.cloudAgent) === 'unknown';
     });
-    if (!pending.length) return;
-    const server = await serverClientPromise;
-    // The cloud list can omit DeploymentState. Read only affected visible rows,
-    // with a short shared deadline so optional lookups cannot stall the page.
-    const deadline = AbortSignal.timeout(3000);
-    const lookupSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
-    for (let start = 0; start < pending.length && !lookupSignal.aborted; start += 4) {
-      await Promise.all(pending.slice(start, start + 4).map(async row => {
-        const id = row.cloudAgent.metadata.id;
-        const observed = await server.getAgent(id, { signal: lookupSignal, workbenchDetail: true }, configuration).catch(() => null);
-        const version = observed?.deployment?.observedVersionId;
-        if (lookupSignal.aborted || observed?.metadata?.id !== id || !observed?.managedRuntime
-          || typeof version !== 'string' || !version.trim() || agentPublicationStatus({ cloudAgent: observed }) !== 'published') return;
-        row.cloudAgent.deployment.observedVersionId = version;
-      }));
-    }
-    signal?.throwIfAborted();
+    await observeTargets(pending.map(row => ({ row, cloudAgentId: row.cloudAgent.metadata.id })), signal, configuration,
+      ({ row }, observed) => {
+        const version = observed.deployment?.observedVersionId;
+        if (typeof version === 'string' && version.trim() && agentPublicationStatus({ cloudAgent: observed }) === 'published') {
+          row.cloudAgent.deployment.observedVersionId = version;
+        }
+      });
   }
 
   async function readList(options, signal, configuration) {
@@ -124,14 +148,24 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     const scope = declarationScope(configuration);
     if (source === 'all') {
       const inventorySource = options.filter === 'local-only' ? 'local' : 'all';
+      const failures = new Set();
       const [inventory, receipts] = await Promise.all([
         catalog.inventory({ source: inventorySource, includeDeploymentProjections: false, signal, configuration }),
-        readReceipts(warnings, signal, configuration),
+        readReceipts(warnings, signal, configuration, failures),
       ]);
       const unlinkedDrafts = await unlinkedDraftsWhenUnscoped(receipts, inventory.local, signal);
       signal?.throwIfAborted();
-      const result = await listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options });
-      await confirmListedVersions(result.items, signal, configuration);
+      const deadline = AbortSignal.timeout(3000);
+      const lookupSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      const observeHarness = async (targets, cloud) => {
+        if (!configuration) return;
+        await observeTargets(targets, lookupSignal, configuration, (target, observed) => {
+          if (matchesHarnessTarget(target, observed) && hasHarnessObservation(observed)) cloud.set(target.cloudAgentId, cloudSummary(observed));
+        });
+      };
+      const result = await listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options, failures, observeHarness });
+      await confirmListedVersions(result.items, lookupSignal, configuration);
+      signal?.throwIfAborted();
       return result;
     }
     const [result, receipts] = await Promise.all([
@@ -205,9 +239,10 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
     }
   }
 
-  async function readDetail(agentId, deploymentId, isLocal, signal, configuration) {
+  async function readDetail(agentId, deploymentId, isLocal, signal, configuration, rechecked = false) {
     const warnings = [];
-    const receipts = await readReceipts(warnings, signal, configuration);
+    const failures = new Set();
+    const receipts = await readReceipts(warnings, signal, configuration, failures);
     const matching = (receipts || []).filter(row => (isLocal ? row.agentId : row.cloudAgentId) === agentId);
     const requested = deploymentId ? matching.find(row => row.id === deploymentId) : null;
     if (deploymentId && !requested) {
@@ -258,10 +293,21 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
         signal?.throwIfAborted();
         const status = error?.status || error?.details?.status;
         const transient = status ? [408, 429, 502, 503, 504].includes(status) : error?.code === 'SERVER_UNAVAILABLE';
+        // A definitive 404 proves the cloud Agent was deleted elsewhere (e.g. the
+        // Web console). Retire the stale receipt through the deployment ledger and
+        // re-read, so the workbench offers a fresh publication instead of keeping
+        // 「发布至云端」 disabled forever. Uncertain failures leave the receipt alone.
+        if (cloudAgentGone(error) && selected && active(selected) && !rechecked) {
+          const refreshed = await deployments().then(service => service.refresh(selected.id)).catch(() => null);
+          if (refreshed?.state === 'DELETED') return readDetail(agentId, deploymentId, isLocal, signal, configuration, true);
+        }
         warnings.push({ code: transient ? 'CLOUD_AGENT_TEMPORARILY_UNAVAILABLE' : 'CLOUD_AGENT_UNAVAILABLE', message: '云端 Agent 状态暂不可读取' });
       }
-      if (observed && observed.metadata?.id !== cloudAgentId) {
+      const linkedHarness = selected?.runtime === 'harness' && selected.deploymentType === 'ManagedRuntime';
+      if (observed && (observed.metadata?.id !== cloudAgentId || (linkedHarness && !matchesHarnessTarget(selected, observed)))) {
         warnings.push({ code: 'CLOUD_AGENT_ID_MISMATCH', message: '云端返回的 Agent 身份与所选对象不一致' });
+      } else if (observed && linkedHarness && !hasHarnessObservation(observed)) {
+        warnings.push({ code: 'CLOUD_AGENT_UNAVAILABLE', message: '云端未返回运行状态或已生效版本' });
       } else if (observed) {
         if (cloudOnly && (observed.source !== 'agentengine-managed-runtime' || observed.managedRuntime !== true || !isManagedRuntimeType(observed.spec?.runtime?.type))) throw notFound();
         cloudAgent = cloudSummary(observed);
@@ -277,7 +323,8 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
       cloudStatus = 'not-linked';
     }
     signal?.throwIfAborted();
-    return { localAgent, deployments: related, selectedDeploymentId: selected?.id || null, frozenAgent, cloudAgent, cloudStatus, warnings };
+    return { localAgent, deployments: related, selectedDeploymentId: selected?.id || null, frozenAgent, cloudAgent, cloudStatus, warnings,
+      ...(failures.has(localAgentId) && { publicationFailed: true }) };
   }
 
   function invalidate() {

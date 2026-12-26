@@ -6,6 +6,14 @@ import { DshPresetAdmission, dshModelSelection, dshPresetEligibility, dshPresetI
 import { createDshRuntimeAdapter, setDshResourceToolExecutor, setDshRuntimeAdapter, streamDshRuntime, routeDshRuntime, unbindDshAgentRoutes } from '../src/providers/dsh-runtime.mjs';
 import { apply as applyDshRuntimePlugin } from '../src/providers/dsh-runtime-plugin.mjs';
 
+test('new local chats cannot bind KSXC drafts that require deployed credentials', async () => {
+  for (const authMode of ['cloud-wps', 'environment']) {
+    const draft = agent({ spec: { runtime: { type: 'ksxc', authMode } } });
+    const admission = new DshPresetAdmission({ registry: { register: () => assert.fail('must not register a local route') }, getAgent: async () => draft });
+    await assert.rejects(admission.ensure(draft.id), { code: 'KSXC_AUTH_DEPLOYMENT_REQUIRED' });
+  }
+});
+
 function agent(overrides = {}) {
   return {
     id: 'demo/agent',

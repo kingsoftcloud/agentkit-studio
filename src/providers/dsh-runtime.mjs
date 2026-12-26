@@ -21,6 +21,7 @@ import { createCodexToolRecorder, createResponsesToolRecorder } from './codex-to
 import { gatewayHistory, isDshUserInput, isDshAgentNotice, textOf } from './dsh-messages.mjs';
 import { nativeSessionRunOptions } from './dsh-native-run.mjs';
 import { assertStudioRuntimeType, assertStudioRunBinding, isProcessRuntimeType } from '../runtime-contract.mjs';
+import { cloudDisconnectError } from '../host/services/cloud-observability.mjs';
 import { resolveRuntimeBridge } from '../host/runtime-bridge.mjs';
 import { createStudioWebTools } from './studio-public-web.mjs';
 import { createUserQuestionTool } from './user-question-tool.mjs';
@@ -861,7 +862,7 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       }
       const toolRecorder = runtime === 'ksxc' || managedRoute
         ? createResponsesToolRecorder(toolAgent?.session, studioTurn?.event) : null;
-      let dispatched = false, streamOpened = false, terminal = false, cancellation, exchange, lost = false;
+      let dispatched = false, streamOpened = false, accepted = false, terminal = false, cancellation, exchange, lost = false;
       const cancelCloudRun = () => {
         if (!dispatched || terminal || typeof cloudClient.action !== 'function') return;
         cancellation ??= Promise.resolve().then(() => cloudClient.action('CancelRun', {
@@ -898,8 +899,9 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
           const type = event?.type || event?.event || '';
           const response = event?.response;
           verify(event);
-          if (studioTurn && ['response.created', 'response.in_progress', 'response.completed'].includes(type) && traceIdentifier(response?.id)) {
-            studioTurn.cloud({ runId: invocationId, requestId: event.RequestId || event.request_id });
+          if (['response.created', 'response.in_progress', 'response.completed'].includes(type) && traceIdentifier(response?.id)) {
+            accepted = true;
+            studioTurn?.cloud({ runId: invocationId, requestId: event.RequestId || event.request_id });
           }
           exchange?.observe(event);
           terminal ||= /^(?:response\.(?:completed|failed|error|incomplete|cancel(?:ed|led))|error)$/i.test(type);
@@ -938,6 +940,9 @@ export function createDshRuntimeAdapter({ cloudClient, cloudRuntime, localHandle
       } catch (error) {
         lost = streamOpened && !terminal && !options.signal?.aborted;
         studioTurn?.failure(error);
+        if (dispatched && !terminal && !options.signal?.aborted && error?.code === 'SERVER_UNAVAILABLE') {
+          throw await cloudDisconnectError(cloudClient, { agentId, sessionId, invocationId, accepted }, options.signal);
+        }
         if (runtime === 'ksxc' && error?.status === 403 && !options.signal?.aborted) {
           const failure = ksxcChatFailure(error.code);
           if (failure) {

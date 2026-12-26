@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { cloudChatError, cloudRouteUnavailable, traceIdentifier } from '../../cloud-chat-contract.mjs';
 import { MANAGED_APPROVAL_MODES } from '../../managed-runtime-approval.mjs';
-import { cloudInvocationStatus, readCloudTurnHistory } from './cloud-observability.mjs';
+import { cloudInvocationStatus, readCloudTurnHistory, runtimePage } from './cloud-observability.mjs';
 
 const stale = () => cloudChatError('CLOUD_INTERACTION_STALE', '交互已变化或不属于当前会话，请重新核对。', 'routing');
 const uncertain = () => cloudChatError('CLOUD_INTERACTION_UNCONFIRMED', '未能核实提交结果，请刷新任务状态，勿重复提交。', 'dispatch');
@@ -137,12 +137,6 @@ export function createCloudExchange({ sessionId, agentId, invocationId, scope, s
   };
 }
 
-function runtimePage(data, agentId, sessionId) {
-  return data?.DataSource === 'runtime' && data.SessionId === sessionId && (data.AgentId == null || data.AgentId === agentId)
-    && data.Degraded !== true && data.PersistenceDegraded !== true && data.CursorCompatibleWithRuntime !== false
-    && (data.CursorSource == null || data.CursorSource === 'runtime');
-}
-
 // Only a locally incomplete invocation needs remote reconciliation. The
 // native transcript owns all committed replies. Never append history into it.
 export async function recoverCloudTrace(trace, server, signal, sessionId) {
@@ -155,14 +149,10 @@ export async function recoverCloudTrace(trace, server, signal, sessionId) {
   if (!invocationId || provenance.cloudSessionId !== sessionId) return unknown;
   try {
     const report = await readCloudTurnHistory(server, { agentId, sessionId }, signal);
-    if (!runtimePage(report.data, agentId, sessionId)) return unknown;
-    // Older services may omit both fields. A partial cursor cannot even
-    // confirm the terminal event, so do not release the send guard.
-    const { HistoryEpoch, SnapshotSeqId } = report.data;
-    const pinned = HistoryEpoch != null || SnapshotSeqId != null;
-    if (pinned && (!text(HistoryEpoch, 256) || !Number.isSafeInteger(SnapshotSeqId) || SnapshotSeqId < 0)) return unknown;
-    const status = cloudInvocationStatus(report.data, invocationId);
+    const status = cloudInvocationStatus(report, invocationId);
     if (!status) return unknown;
+    const { HistoryEpoch, SnapshotSeqId } = report.data;
+    const pinned = HistoryEpoch != null;
     const result = { ...unknown, status, reconciled: true };
     if (!['completed', 'succeeded', 'success'].includes(status)) return result;
     try {

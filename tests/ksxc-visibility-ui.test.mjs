@@ -37,7 +37,7 @@ function hookHarness() {
   return { React, begin() { stateCursor = 0; effectCursor = 0; refCursor = 0; } };
 }
 
-function formHarness(status, props = {}, platform = {}) {
+function formHarness(status, props = {}, platform = {}, models) {
   const hooks = hookHarness();
   const listeners = new Set();
   let currentStatus = status;
@@ -49,9 +49,11 @@ function formHarness(status, props = {}, platform = {}) {
   const hostRemote = {
     ksxcStatus: async () => currentStatus,
     ksxcEnvironmentModels: async () => ({ items: [] }),
+    ksxcCloudWpsModels: async () => ({ items: [{ resourceId: 'cloud-ksxc' }] }),
+    quickAuthorAgent: async ({ spec }) => ({ metadata: { id: 'created-agent' }, spec }),
     ksxcModels: async () => {
       if (!currentStatus.gateway.reachable) throw new Error('gateway offline');
-      return { items: [{ resourceId: 'model-ksxc', displayName: 'KSXC model' }], defaultModel: 'model-ksxc' };
+      return models || { items: [{ resourceId: 'model-ksxc', displayName: 'KSXC model' }], defaultModel: 'model-ksxc' };
     },
     resources: async kind => ({ items: kind === 'model' ? [{ resourceId: 'model-native' }] : [] }),
   };
@@ -59,6 +61,7 @@ function formHarness(status, props = {}, platform = {}) {
     RUNTIME_LABELS: { ksxc: 'KSXC' }, buttonStyle: () => ({}), inputStyle: () => ({}), SectionHeading: 'heading', PlatformResourcePicker: 'platform' }, hostRemote, window });
   return {
     render() { hooks.begin(); return walk(Form(props)); },
+    hostRemote,
     changeGateway(next) { currentStatus = next; assert.ok(listeners.size, 'the form subscribes to reachability changes'); listeners.forEach(listener => listener()); },
     flush,
   };
@@ -80,6 +83,49 @@ test('desktop waits for KSXC access while the Web server can create with environ
   const nodes = web.render();
   assert.equal(nodes.find(node => node.props['data-runtime'] === 'ksxc').props['aria-checked'], true);
   assert.equal(nodes.find(node => node.props['aria-label'] === 'KSXC 认证方式').props.value, 'environment');
+});
+
+test('a WPS catalog with several models and no server default enables desktop creation (#23920)', async () => {
+  const form = formHarness(available, { layout: 'workbench', presetRuntime: 'ksxc',
+    creationSeed: { name: '企业助手', spec: { runtime: { type: 'ksxc' }, instructions: { system: '回答问题' } } },
+  }, desktop, { items: [{ resourceId: 'model-a' }, { resourceId: 'model-b' }] });
+  form.render();
+  await form.flush();
+  const nodes = form.render();
+  assert.equal(nodes.find(node => node.props['aria-label'] === 'KSXC 认证方式').props.value, 'wps');
+  assert.equal(nodes.find(node => node.props['aria-label'] === '默认模型').props.value, 'model-a');
+  assert.equal(nodes.find(node => node.type === 'button' && node.children.includes('确定')).props.disabled, false);
+});
+
+test('switching WPS scope reads the matching directory and persists only the chosen cloud authorization (#23920)', async () => {
+  const form = formHarness({ ...available, release: { ready: false } }, {
+    layout: 'workbench', presetRuntime: 'ksxc', onCreated() {},
+    creationSeed: { name: 'WPS', spec: { instructions: { system: 'prompt' } } },
+  }, desktop);
+  let saved;
+  form.hostRemote.quickAuthorAgent = async payload => {
+    saved = payload;
+    return { metadata: { id: 'created-agent' } };
+  };
+  const byLabel = label => form.render().find(node => node.props['aria-label'] === label);
+  const submit = () => form.render().find(node => node.type === 'button' && node.children.includes('确定'));
+  form.render();
+  await form.flush();
+  assert.equal(submit().props.disabled, true);
+  byLabel('KSXC 认证方式').props.onChange({ target: { value: 'cloud-wps' } });
+  assert.equal(submit().props.disabled, true);
+  await form.flush();
+  assert.equal(byLabel('默认模型').props.value, 'cloud-ksxc');
+  assert.equal(submit().props.disabled, false);
+  await submit().props.onClick();
+  assert.deepEqual(saved.spec.runtime, { type: 'ksxc', authMode: 'cloud-wps' });
+  assert.equal(saved.spec.bindings.modelProfileId, 'cloud-ksxc');
+  assert.equal(saved.ksxcCredentials, undefined);
+  byLabel('KSXC 认证方式').props.onChange({ target: { value: 'wps' } });
+  form.render();
+  await form.flush();
+  assert.equal(byLabel('默认模型').props.value, 'model-ksxc');
+  assert.equal(submit().props.disabled, true);
 });
 
 test('new Agent creation hides KSXC until the model gateway is reachable', async () => {
@@ -232,4 +278,61 @@ test('a slow gateway does not block native creation or restore KSXC after an off
   await flush();
   hooks.begin();
   assert.equal(walk(Page({})).some(node => node.props['data-runtime'] === 'ksxc'), false, 'the stale response cannot restore KSXC');
+});
+
+test('the model refresh action reads the latest manual KSXC credentials and drops them on WPS switch (#23920)', async () => {
+  const form = formHarness(available, {
+    layout: 'workbench', presetRuntime: 'ksxc', onCreated() {},
+    creationSeed: { name: 'KSXC', spec: { instructions: { system: 'prompt' } } },
+  }, desktop);
+  const calls = [], saved = [];
+  form.hostRemote.ksxcEnvironmentModels = async request => {
+    calls.push(request);
+    return { items: [{ resourceId: 'env-a' }, { resourceId: 'env-b' }] };
+  };
+  form.hostRemote.quickAuthorAgent = async payload => {
+    saved.push(payload);
+    return { metadata: { id: 'created-agent' } };
+  };
+  const byLabel = label => form.render().find(node => node.props['aria-label'] === label);
+  const change = (label, value) => byLabel(label).props.onChange({ target: { value } });
+  const submit = () => form.render().find(node => node.type === 'button' && node.children.includes('确定'));
+  const flushCatalog = async () => { form.render(); await form.flush(); };
+  await flushCatalog();
+  change('KSXC 认证方式', 'environment');
+  await flushCatalog();
+  change('KSXC_AUTH_TOKEN', 'test-only-token');
+  byLabel('刷新模型').props.onClick();
+  await flushCatalog();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].credentials.token, 'test-only-token');
+  change('默认模型', 'env-b');
+  assert.equal(submit().props.disabled, false);
+  await submit().props.onClick();
+  assert.deepEqual(saved[0].spec.runtime, { type: 'ksxc', authMode: 'environment' });
+  assert.deepEqual(saved[0].spec.bindings.modelProfileIds, ['env-b']);
+  assert.equal(saved[0].ksxcCredentials.token, 'test-only-token');
+  assert.doesNotMatch(JSON.stringify(saved[0].spec), /test-only-token/);
+  change('KSXC 认证方式', 'wps');
+  await flushCatalog();
+  await submit().props.onClick();
+  assert.deepEqual(saved[1].spec.runtime, { type: 'ksxc' });
+  assert.deepEqual(saved[1].spec.bindings.modelProfileIds, ['model-ksxc']);
+  assert.equal(saved[1].ksxcCredentials, undefined);
+});
+
+test('a slow WPS switch cannot offer another account’s models while loading (#23920)', async () => {
+  const form = formHarness(available, { layout: 'workbench', presetRuntime: 'ksxc' }, desktop);
+  let finish;
+  form.hostRemote.ksxcCloudWpsModels = () => new Promise(resolve => { finish = resolve; });
+  const byLabel = label => form.render().find(node => node.props['aria-label'] === label);
+  const modelIds = () => byLabel('默认模型').children.map(node => node.props.value).filter(Boolean);
+  form.render(); await form.flush();
+  assert.deepEqual(modelIds(), ['model-ksxc']);
+  byLabel('KSXC 认证方式').props.onChange({ target: { value: 'cloud-wps' } });
+  form.render(); await form.flush();
+  assert.deepEqual(modelIds(), []);
+  finish({ items: [{ resourceId: 'cloud-ksxc' }] });
+  await form.flush();
+  assert.deepEqual(modelIds(), ['cloud-ksxc']);
 });

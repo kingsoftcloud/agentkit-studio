@@ -1,5 +1,5 @@
 import { createObservedSessionPage } from './cloud-trace-list.mjs';
-import { agentPublicationStatus, localPublicationStatus, workbenchUpdatedAt } from '../../agent-workbench-status.mjs';
+import { agentPublicationStatus, isDeploymentTarget, localPublicationStatus, workbenchUpdatedAt } from '../../agent-workbench-status.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { createCloudTraceDetail } from '../components/cloud-trace-detail.mjs';
 import { agentIcon, createAgentTableControls } from '../components/agent-table.mjs';
@@ -64,6 +64,17 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
     const list = () => { setSelectedAgent(null); setDeliveryAfterSave(null); setPublishOnOpen(false); setView('list'); };
     const open = (agent, publish = false) => { setSelectedAgent(agent); setPublishOnOpen(publish); setView('detail'); };
     const edit = id => { setEditingAgent(id); setView('edit'); };
+    // #23919: selecting 「智能体」 in the sidebar returns the detail and its
+    // drill-downs to the list (keeping list filters). Form views own their
+    // unsaved-change protection and are left untouched.
+    useEffect(() => {
+      const reset = () => {
+        if (!['detail', 'cloud-session', 'observed-session', 'cloud-trace'].includes(view)) return;
+        list();
+      };
+      window.addEventListener('agentkit-studio:agent-nav-reset', reset);
+      return () => window.removeEventListener('agentkit-studio:agent-nav-reset', reset);
+    }, [view]);
     const dispatch = (name, detail) => window.dispatchEvent(new (window.CustomEvent || globalThis.CustomEvent)(name, { detail }));
     const notifyChanged = agentId => {
       const scope = String(agentId).startsWith('ar-local-') ? 'local' : 'cloud';
@@ -342,7 +353,7 @@ export function createAgentPages({ ui, window = globalThis.window, hostRemote, a
       const timestamp = workbenchUpdatedAt(row);
       const date = timestamp ? new Date(timestamp) : null;
       const editable = row.localAgent || (row.presence === 'cloud-only' && agent.managedRuntime && !agent.deployment?.id && status !== 'stale');
-      const linked = (row.deployments || []).filter(record => record.state !== 'DELETED');
+      const linked = (row.deployments || []).filter(isDeploymentTarget);
       const canDelete = row.localAgent || (status === 'ready' && (editable ||
         linked.some(item => item.deploymentType === 'ManagedRuntime' && item.cloudAgentId && !['DELETING', 'DELETE_UNKNOWN'].includes(item.state))));
       const selected = row.localAgent && linked.length === 1 ? { ...row.localAgent, deployment: { id: linked[0].id } } : agent;

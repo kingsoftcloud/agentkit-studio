@@ -78,7 +78,9 @@ export async function resolveMcpConnection(detail, credentials, env = process.en
   }
   const apiKey = inlineApiKey || await resolveCredential(credentials, credentialRef, env);
   if (credentialRef && !apiKey && !Object.keys(headers).some(name => name.toLowerCase() === 'authorization' && String(headers[name] || '').trim())) throw new LocalResourceError('MCP_CREDENTIAL_MISSING', 'MCP 缺少访问凭证，请在 Host 设置中配置后重新探测', { resourceId, reference: String(credentialRef) });
-  if (apiKey && !Object.keys(headers).some(name => name.toLowerCase() === 'authorization')) headers.Authorization = `Bearer ${apiKey}`;
+  if (apiKey && !Object.keys(headers).some(name => name.toLowerCase() === 'authorization')) {
+    headers.Authorization = /^Bearer\s+/i.test(apiKey) ? apiKey : `Bearer ${apiKey}`;
+  }
   return { resourceId, endpoint, headers };
 }
 

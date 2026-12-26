@@ -438,6 +438,33 @@ test('a symlinked Agent DSH home is refused instead of adopted', async t => {
   await assert.rejects(prepareManagedRuntimeHost(f), { code: 'MANAGED_HOST_STATE_INVALID' });
 });
 
+test('a managed Harness child receives only validated fields of the bound memory contract', async t => {
+  const f = await fixture(t);
+  const raw = stringify({ ...parse(f.raw), framework: 'harness', runtime: { name: 'harness', version: 'studio-test.1' },
+    resources: { memory: { id: 'mem-fixture' } } });
+  await writeFile(f.manifest, raw);
+  const contract = { format: 'agentengine.memory-contract/v1', partition_version: 'v2', subject_policy: 'agent' };
+  const env = { ...f.env, AGENTENGINE_MANAGED_RUNTIME_NAME: 'harness', AGENTENGINE_MANIFEST_SHA256: hash(raw),
+    AGENTKIT_ENGINE_SERVICE_URL: 'https://harness.test:8787', AGENTKIT_ENGINE_SERVICE_TOKEN: 'fixture-harness-service-token',
+    AGENTKIT_ENGINE_SERVICE_WORKSPACE: join(f.env.AGENTKIT_USER_HOME, 'workspace'),
+    AGENTENGINE_RESOURCE_SERVER_URL: 'https://private-control.example.test',
+    AGENTENGINE_MEMORY_CONTRACT: JSON.stringify({ ...contract, unknown: 'must-not-leak' }) };
+  await assert.rejects(prepareManagedRuntimeHost({ ...f, env: { ...env,
+    AGENTENGINE_MEMORY_CONTRACT: JSON.stringify({ ...contract, subject_policy: 'unknown' }) } }), { code: 'MEMORY_BINDING_INVALID' });
+  const plan = await prepareManagedRuntimeHost({ ...f, env });
+  assert.deepEqual(JSON.parse(plan.env.AGENTENGINE_MEMORY_CONTRACT), contract);
+  const child = await loadManagedRuntimeDefinition({ manifest: f.manifest, env: plan.env });
+  assert.deepEqual(child.agent.spec.memory.contract, contract);
+});
+
+test('an unbound managed Agent does not inherit a deployment memory contract', async t => {
+  const f = await fixture(t);
+  const env = { ...f.env, AGENTENGINE_MEMORY_CONTRACT: JSON.stringify({
+    format: 'agentengine.memory-contract/v1', partition_version: 'v1', subject_policy: 'per-user' }) };
+  const plan = await prepareManagedRuntimeHost({ ...f, env });
+  assert.equal(plan.env.AGENTENGINE_MEMORY_CONTRACT, undefined);
+});
+
 test('a cloud resource binding requires its private Server root before creating native state', async t => {
   const f = await fixture(t), declaration = parse(f.raw);
   declaration.resources = { memory: { id: 'mem-fixture' } };

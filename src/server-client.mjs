@@ -3,6 +3,7 @@ import { buildCloudHeaders, resolveTrafficSource, STUDIO_SOURCE_HEADERS } from '
 import { hostFetch } from './http-fetch.mjs';
 /** Node client for the existing AgentEngine public Action API. */
 import { randomUUID, createHash } from 'node:crypto';
+import { bootstrapStatus, createBootstrapRetry } from './cloud-bootstrap-retry.mjs';
 import aws4 from 'aws4';
 import { createCloudIdentityResolver } from './cloud-identity.mjs';
 import { customMcpConnection } from './custom-mcp.mjs';
@@ -438,8 +439,11 @@ function createClient({ configuration, credentials, fetchImpl = hostFetch, timeo
         values.cloudAccessKey, values.cloudSecretKey, values.cloudSessionToken, values.cloudAccountId,
         values.cloudRegion, values.cloudCustomSource])).digest('hex')
       : null;
-    // Managed workbench reads share one deadline across public/inner fallback.
-    const readDeadline = routeKey ? actionDeadline(timeoutMs, signal) : null;
+    // Resolve credentials once. A signed bootstrap and its possible inner-account
+    // fallback share the same deadline and at most one transient retry.
+    const bootstrap = name === 'GetAgentUiBootstrap';
+    const readDeadline = routeKey || bootstrap ? actionDeadline(timeoutMs, signal) : null;
+    const retry = bootstrap ? createBootstrapRetry(readDeadline.signal, timeoutMs) : null;
     const requestAgainst = async (requestBase, allowInnerFallback = true) => {
       const kop = endpoints.isKop(requestBase) || Boolean(resourceOrigin && requestBase.origin === resourceOrigin.origin);
       // `pre-online` is a logical environment, not a signing region: KOP and
@@ -508,7 +512,22 @@ function createClient({ configuration, credentials, fetchImpl = hostFetch, timeo
       try {
         response = await fetchImpl(url, { method: 'POST', headers, body, redirect: 'error', signal: deadline.signal });
         responseText = await response.text();
-      } catch {
+      } catch (error) {
+        // Once the gateway has rejected admission, a broken error body
+        // cannot turn that decision into a retryable socket failure.
+        if (bootstrap && response && !response.ok && !signal?.aborted) {
+          throw new AgentEngineError(response.status === 429 ? 'SERVER_RATE_LIMITED' : 'SERVER_ACTION_FAILED',
+            `${name} 请求失败（${response.status}）`, { action: name, requestId: response.headers.get('x-request-id') || requestId, status: response.status });
+        }
+        if (bootstrap && !deadline.signal.aborted) {
+          const cause = error?.cause?.code || error?.code;
+          if (/^(CERT_|ERR_TLS_|UNABLE_TO_(GET|VERIFY)_|SELF_SIGNED_CERT|DEPTH_ZERO_SELF_SIGNED_CERT)/.test(cause || '')) {
+            throw new AgentEngineError('DEPLOYMENT_TLS_UNTRUSTED', '无法验证云端对话入口证书', { action: name, requestId });
+          }
+          if (await retry.afterTransportError(cause)) {
+            return requestAgainst(requestBase, allowInnerFallback);
+          }
+        }
         if ((permissionCheck || name === 'CheckIamRole') && !signal?.aborted) {
           const code = permissionCheck ? 'DEPLOYMENT_PERMISSION_UNVERIFIED' : 'DEPLOYMENT_IAM_ROLE_UNVERIFIED';
           throw new AgentEngineError(code, deploymentPermissionMessages[code], { action: name, requestId });
@@ -520,6 +539,13 @@ function createClient({ configuration, credentials, fetchImpl = hostFetch, timeo
       }
       try { envelope = responseText ? JSON.parse(responseText) : null; }
       catch { envelope = null; }
+      if (bootstrap && await retry.afterResponse(response, envelope)) {
+        return requestAgainst(requestBase, allowInnerFallback);
+      }
+      if (bootstrap && retry.expired()) {
+        throw new AgentEngineError(signal?.aborted ? 'REQUEST_CANCELLED' : 'SERVER_UNAVAILABLE',
+          signal?.aborted ? '请求已取消' : '云端对话检查超时', { action: name, requestId });
+      }
       // KOP emits XML for the same inner-account transport denial on both
       // regular Actions and streaming Actions. Keep the fallback symmetric so
       // a fresh cloud Session can be admitted before its first RunAgent.
@@ -567,6 +593,9 @@ function createClient({ configuration, credentials, fetchImpl = hostFetch, timeo
       const nativeResource = ['RetrieveKnowledge', 'QueryMemorySdk', 'CreateMemorySdk', 'ListMemories', 'UpdateMemory', 'DeleteMemory'].includes(name)
         || ((allowedActions === managementActions || allowedActions === customMcpActions) && apiVersion === '2025-11-14')
         || (preserveEnvelope && name === 'ListSessions');
+      if (bootstrap && response.ok && bootstrapStatus(envelope.Code) === null) {
+        throw new AgentEngineError('SERVER_INVALID_RESPONSE', '云端对话检查返回无效状态', info);
+      }
       const codeValid = envelope?.Code == null ? nativeResource : [0, 200].includes(Number(envelope.Code));
       if (!response.ok || !envelope || !codeValid || envelope.Error || envelope.ResponseMetadata?.Error) {
         const status = !response.ok ? response.status : Number(envelope?.Code) || 502;

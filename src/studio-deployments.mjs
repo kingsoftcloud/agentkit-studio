@@ -2,6 +2,7 @@ import { deploymentPermissionMessages } from './deployment-permission.mjs';
 /** Node orchestration for Studio-owned ManagedRuntime deployments. */
 import { ksxcAgentPreference } from './host/services/ksxc.mjs';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { BlockList } from 'node:net';
 import { stringify } from 'yaml';
 import { createDeploymentStore, credentialScope, credentialScopes } from './deployment-store.mjs';
 import { createDeploymentImages } from './deployment-images.mjs';
@@ -91,6 +92,19 @@ function managedBundleRequired(definition) {
   return false;
 }
 
+/** Name the bindings that force a bundle so a rejected KSXC publish is actionable. */
+function ksxcBundleBlockers(definition) {
+  const bindings = definition?.spec?.bindings || definition?.bindings || {};
+  const blockers = [];
+  if (Array.isArray(bindings.skills) && bindings.skills.length) blockers.push(`本地技能（${bindings.skills.length} 个）`);
+  for (const plugin of bindings.plugins || []) {
+    const kind = plugin?.config?.binding?.resource?.kind;
+    if (kind && !['knowledge-base', 'memory-instance', 'skill-space'].includes(kind)) blockers.push(`扩展插件 ${kind}`);
+    if (!kind && plugin?.enabled !== false) blockers.push('未识别的平台资源绑定');
+  }
+  return blockers.length ? blockers : ['本地文件绑定'];
+}
+
 async function managedManifestSnapshot(definition, models) {
   const bindings = definition?.spec?.bindings || definition?.bindings || {};
   const ids = [...new Set([bindings.modelProfileId, ...(bindings.modelProfileIds || [])].filter(Boolean).map(String))];
@@ -127,6 +141,80 @@ function declaredAuth(spec) {
   return [KSXC_ENV_AUTH, KSXC_CLOUD_WPS_AUTH].includes(spec.runtime.authMode) ? spec.runtime.authMode : null;
 }
 
+// URL normalizes abbreviated IPv4 addresses. BlockList also recognizes
+// IPv4-mapped IPv6 addresses without confusing domain prefixes with IPs.
+const desktopMcpAddresses = new BlockList();
+desktopMcpAddresses.addSubnet('127.0.0.0', 8);
+desktopMcpAddresses.addAddress('0.0.0.0');
+desktopMcpAddresses.addAddress('::1', 'ipv6');
+desktopMcpAddresses.addAddress('::', 'ipv6');
+
+function desktopOnlyMcpEndpoint(endpoint) {
+  if (!URL.canParse(endpoint)) return false;
+  const { hostname } = new URL(endpoint);
+  if (hostname.startsWith('[')) return desktopMcpAddresses.check(hostname.slice(1, -1), 'ipv6');
+  return /(?:^|\.)localhost\.?$/i.test(hostname) || desktopMcpAddresses.check(hostname);
+}
+
+/**
+ * Project Agent MCP bindings into ManagedRuntime declarations. Shared by the
+ * publication preview and delivery assembly so unsupported bindings fail the
+ * preview before the operator confirms a doomed publish, and OAuth
+ * authorization travels with any managed runtime instead of being dropped.
+ */
+async function resolveManagedMcpServers(bindings, { adapters, credentials, env }) {
+  const environment = new Map();
+  const mcpServers = [];
+  for (const binding of bindings.mcpServers || []) {
+    const detail = await adapters.describeMcp(binding);
+    if (detail.transport === 'stdio' || detail.command) {
+      throw portableError('MANAGED_RUNTIME_MCP_LOCAL_UNSUPPORTED', '云端实例无法启动本机安装的 MCP 进程，请改用可达的 MCP HTTP/SSE Endpoint，或移除该绑定后重新发布');
+    }
+    if (desktopOnlyMcpEndpoint(detail.endpoint)) {
+      throw portableError('MANAGED_RUNTIME_MCP_LOCAL_UNSUPPORTED', '云端实例无法访问本机回环地址上的 MCP，请使用云端可访问的 HTTP/SSE 服务地址，或移除该绑定后重新发布');
+    }
+    if (detail.authMode === 'oauth' || binding?.authMode === 'oauth') {
+      // Cloud OAuth is resolved by the caller at tool use, never by the publisher.
+      if (detail.transport === 'sse' || detail.apiKey || detail.credentialRef
+        || Object.keys(detail.headers || {}).length || Object.keys(detail.envRefs || {}).length) {
+        throw portableError('MANAGED_RUNTIME_MCP_AUTH_INVALID', 'OAuth MCP 只支持 HTTP，不能同时绑定静态凭证');
+      }
+      const { scopes, client_id } = detail.oauth || binding.oauth || {};
+      mcpServers.push({ id: String(detail.resourceId), endpoint: detail.endpoint, transport: 'http',
+        auth_mode: 'oauth', description: detail.description || binding.description || detail.resourceId,
+        oauth: { scopes, ...(client_id ? { client_id } : {}) } });
+      continue;
+    }
+    const connection = await resolveMcpConnection(detail, credentials, env);
+    const envRefs = {};
+    for (const [header, value] of Object.entries(connection.headers || {})) {
+      if (managedMcpHeaderNames.has(header.toLowerCase())) {
+        if (Object.keys(detail.envRefs || {}).some(name => name.toLowerCase() === header.toLowerCase())) {
+          throw portableError('MANAGED_RUNTIME_MCP_HEADER_INVALID', `MCP Header ${header} 由传输层管理，请更换凭证 Header`);
+        }
+        continue;
+      }
+      if (!validManagedMcpCredential(value)) throw portableError('MCP_CREDENTIAL_INVALID', `MCP Header ${header} 的凭证格式无效，请更新本地凭证后重新检查部署`);
+      const envName = mcpDeploymentCredentialName(detail.resourceId, header);
+      envRefs[header] = envName;
+      const previous = environment.get(envName);
+      if (previous && previous !== value) throw portableError('DEPLOYMENT_ENV_CONFLICT', '多个 MCP 绑定生成了冲突的凭证环境变量');
+      environment.set(envName, value);
+    }
+    const endpoint = String(detail.endpoint || '');
+    if (!/^https?:\/\/[^/]+/.test(endpoint) || /[\\?#]/.test(endpoint)) throw portableError('MCP_ENDPOINT_UNAVAILABLE', 'ManagedRuntime MCP 没有可用的 HTTP Endpoint');
+    mcpServers.push({ id: String(detail.resourceId), endpoint,
+      transport: detail.transport === 'sse' ? 'sse' : 'http',
+      ...(Object.keys(envRefs).length ? { env_refs: envRefs } : {}) });
+  }
+  return { mcpServers, environment };
+}
+
+function validateDeploymentResources(resources) {
+  try { validateManagedResources(resources); }
+  catch { throw portableError('MANAGED_RESOURCE_INVALID', '云部署资源配置无效，请检查 MCP 地址、Header 名称及资源数量（每个 MCP 最多 16 个 Header）'); }
+}
+
 /**
  * Project a frozen Studio build into the ManagedRuntime declaration. Local
  * Skills remain in the optional KS3 bundle; Skill Center, platform resources
@@ -156,50 +244,9 @@ async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runti
   }
   if (skillSpaces.length) resources.skill_spaces = skillSpaces;
 
-  const environment = new Map();
-  const mcpServers = [];
-  for (const binding of bindings.mcpServers || []) {
-    const detail = await adapters.describeMcp(binding);
-    if (detail.transport === 'stdio' || detail.command) {
-      throw portableError('MANAGED_RUNTIME_MCP_LOCAL_UNSUPPORTED', 'ManagedRuntime 只接受可达的 MCP HTTP/SSE Endpoint，不能携带本地 MCP 进程');
-    }
-    if (runtime === 'ksxc' && (detail.authMode === 'oauth' || binding?.authMode === 'oauth')) {
-      // Cloud OAuth is resolved by the caller at tool use, never by the publisher.
-      if (detail.transport === 'sse' || detail.apiKey || detail.credentialRef
-        || Object.keys(detail.headers || {}).length || Object.keys(detail.envRefs || {}).length) {
-        throw portableError('MANAGED_RUNTIME_MCP_AUTH_INVALID', 'OAuth MCP 只支持 HTTP，不能同时绑定静态凭证');
-      }
-      const { scopes, client_id } = detail.oauth || binding.oauth || {};
-      mcpServers.push({ id: String(detail.resourceId), endpoint: detail.endpoint, transport: 'http',
-        auth_mode: 'oauth', description: detail.description || binding.description || detail.resourceId,
-        oauth: { scopes, ...(client_id ? { client_id } : {}) } });
-      continue;
-    }
-    const connection = await resolveMcpConnection(detail, credentials, env);
-    const envRefs = {};
-    for (const [header, value] of Object.entries(connection.headers || {})) {
-      if (managedMcpHeaderNames.has(header.toLowerCase())) {
-        if (Object.keys(detail.envRefs || {}).some(name => name.toLowerCase() === header.toLowerCase())) {
-          throw portableError('MANAGED_RUNTIME_MCP_HEADER_INVALID', `MCP Header ${header} 由传输层管理，请更换凭证 Header`);
-        }
-        continue;
-      }
-      if (!validManagedMcpCredential(value)) throw portableError('MCP_CREDENTIAL_INVALID', `MCP Header ${header} 的凭证格式无效，请更新本地凭证后重新检查部署`);
-      const envName = mcpDeploymentCredentialName(detail.resourceId, header);
-      envRefs[header] = envName;
-      const previous = environment.get(envName);
-      if (previous && previous !== value) throw portableError('DEPLOYMENT_ENV_CONFLICT', '多个 MCP 绑定生成了冲突的凭证环境变量');
-      environment.set(envName, value);
-    }
-    const endpoint = String(detail.endpoint || '').replace(/\/$/, '');
-    if (!/^https?:\/\/[^/]+/.test(endpoint) || /[\\?#]/.test(endpoint)) throw portableError('MCP_ENDPOINT_UNAVAILABLE', 'ManagedRuntime MCP 没有可用的 HTTP Endpoint');
-    mcpServers.push({ id: String(detail.resourceId), endpoint,
-      transport: detail.transport === 'sse' ? 'sse' : 'http',
-      ...(Object.keys(envRefs).length ? { env_refs: envRefs } : {}) });
-  }
+  const { mcpServers, environment } = await resolveManagedMcpServers(bindings, { adapters, credentials, env });
   if (mcpServers.length) resources.mcp_servers = mcpServers;
-  try { validateManagedResources(resources); }
-  catch { throw portableError('MANAGED_RESOURCE_INVALID', '云部署资源配置无效，请检查 MCP 地址、Header 名称及资源数量（每个 MCP 最多 16 个 Header）'); }
+  validateDeploymentResources(resources);
 
   const primaryProfile = manifest.resources.profiles.find(profile => profile.default) || manifest.resources.profiles[0];
   const modelName = runtime === 'ksxc' ? ksxcAgentPreference(frozen.spec) : primaryProfile?.modelName;
@@ -771,6 +818,17 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
   }
   async function describeCandidate(definition, resources) {
     const { spec } = definition;
+    // The publication preview must reject unsupported MCP bindings before the
+    // operator confirms, never after the frozen build inside the runner.
+    const { mcpServers } = await resolveManagedMcpServers(spec.bindings || {}, { adapters, credentials, env });
+    if (mcpServers.length) validateDeploymentResources({ mcp_servers: mcpServers });
+    // KSXC only accepts declarative deployments. Name the local-file bindings
+    // that would force a bundle at preview time; assemble keeps the authority.
+    if (spec.runtime.type === 'ksxc' && managedBundleRequired(definition)) {
+      const blockers = ksxcBundleBlockers(definition);
+      throw portableError('KSXC_DEPLOYMENT_UNSUPPORTED',
+        `KSXC 仅支持声明式托管部署：${blockers.join('、')}需要运行包，暂不能随 KSXC 发布。请移除该绑定后重新发布。`);
+    }
     const { profiles } = (await managedManifestSnapshot(definition, models)).resources;
     const primary = profiles.find(profile => profile.default) || profiles[0];
     const model = spec.runtime.type === 'ksxc' ? ksxcAgentPreference(spec) : primary?.modelName;

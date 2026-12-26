@@ -68,6 +68,10 @@ test('the Studio route serves packaged workbench icons through the existing HTTP
   const head = await host.request(icon, undefined, 'HEAD');
   assert.equal(head.status, 200);
   assert.equal(await head.text(), '');
+  const avatar = await host.request(icon.replace('search.svg', 'agent-default.svg'), undefined, 'GET');
+  assert.equal(avatar.status, 200);
+  assert.equal(avatar.headers.get('content-type'), 'image/svg+xml');
+  assert.match(await avatar.text(), /^<svg width="36" height="36"/);
   for (const sheet of ['library-symbols.webp', 'library-portraits.webp']) {
     const asset = await host.request(icon.replace('search.svg', sheet), undefined, 'GET');
     assert.equal(asset.headers.get('content-type'), 'image/webp');

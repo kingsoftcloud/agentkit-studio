@@ -209,10 +209,10 @@ In KCMem, deletion removes an instance. The AICP action with the same name delet
 | Templates | `GetStudioTemplate` | AgentEngine Action (POST) | Read one template | — | `src/server-client.mjs` |
 | Templates | `GetStudioTemplateDownload` | AgentEngine Action (POST) | Resolve the template download URL | — | `src/server-client.mjs` |
 | Templates | `GetStudioTemplateCatalogCapabilities` | AgentEngine Action (POST) | Capabilities the template catalog declares | — | `src/server-client.mjs` |
-| Agents | `ListAgents` | AgentEngine Action (POST) | List Agents in the account | `Page, PageSize` | `src/server-client.mjs:250` |
-| Agents | `GetAgent` | AgentEngine Action (POST) | Read an Agent and its deployment record | `AgentId` | `src/server-client.mjs:270` |
-| Agents | `UpdateAgent` | AgentEngine Action (POST) | Update an Agent declaration | `AgentId` | `src/server-client.mjs:271` |
-| Agents | `ListVersions` | AgentEngine Action (POST) | Page through an Agent's platform versions | `AgentId, Page, PageSize` | `src/server-client.mjs:272` |
+| Agents | `ListAgents` | AgentEngine Action (POST) | List Agents in the account | `Page, PageSize` | `src/server-client.mjs:251` |
+| Agents | `GetAgent` | AgentEngine Action (POST) | Read an Agent and its deployment record | `AgentId` | `src/server-client.mjs:271` |
+| Agents | `UpdateAgent` | AgentEngine Action (POST) | Update an Agent declaration | `AgentId` | `src/server-client.mjs:272` |
+| Agents | `ListVersions` | AgentEngine Action (POST) | Page through an Agent's platform versions | `AgentId, Page, PageSize` | `src/server-client.mjs:273` |
 | Agents | `ListAgentActivations` | AgentEngine Action (POST) | Page through cloud release events | `AgentId, Page, PageSize` | `src/server-client.mjs` |
 | Agents | `GetAgentDelivery` | AgentEngine Action (POST) | Read the stages and steps of a selected release | `AgentId, ReleaseId` | `src/server-client.mjs` |
 | Agents | `GetAgentVersionDiff` | AgentEngine Action (POST) | Page through configuration changes between two platform versions | `AgentId, FromVersionId, ToVersionId, Page, PageSize` | `src/server-client.mjs` |
@@ -232,14 +232,14 @@ In KCMem, deletion removes an instance. The AICP action with the same name delet
 | Agents | `ListAgentModels` | AgentEngine Action (POST) | List models available to the Agent | — | `src/server-client.mjs` |
 | Agents | `GetAgentUiBootstrap` | AgentEngine Action (POST) | Check chat availability for the current identity and Agent | `AgentId` | `src/server-client.mjs` |
 | Sessions | `ListSessions` | AgentEngine Action (POST) | List sessions | — | `src/server-client.mjs` |
-| Sessions | `GetSession` | AgentEngine Action (POST) | Read one session | `AgentId` | `src/server-client.mjs:280` |
-| Sessions | `ListSessionMessages` | AgentEngine Action (POST) | Page through session messages | `AgentId` | `src/server-client.mjs:281` |
+| Sessions | `GetSession` | AgentEngine Action (POST) | Read one session | `AgentId` | `src/server-client.mjs:281` |
+| Sessions | `ListSessionMessages` | AgentEngine Action (POST) | Page through session messages | `AgentId` | `src/server-client.mjs:282` |
 | Sessions | `ListSessionEvents` | AgentEngine Action (POST) | Read the session event stream | — | `src/server-client.mjs` |
-| Schedules | `ListAgentSchedules` | AgentEngine Action (POST) | List schedules for the Agent | `AgentId` | `src/server-client.mjs:277` |
-| Schedules | `GetAgentSchedule` | AgentEngine Action (POST) | Read one schedule | `AgentId` | `src/server-client.mjs:278` |
-| Schedules | `ListAgentScheduleOccurrences` | AgentEngine Action (POST) | List schedule occurrences | `AgentId` | `src/server-client.mjs:279` |
-| Observability | `GetObservabilityOverview` | AgentEngine Action (POST) | Observability overview for a window | `StartTime, EndTime` | `src/server-client.mjs:785` |
-| Observability | `ListAgentRuntimeStats` | AgentEngine Action (POST) | Per-Agent runtime statistics | `StartTime, EndTime` | `src/server-client.mjs:791` |
+| Schedules | `ListAgentSchedules` | AgentEngine Action (POST) | List schedules for the Agent | `AgentId` | `src/server-client.mjs:278` |
+| Schedules | `GetAgentSchedule` | AgentEngine Action (POST) | Read one schedule | `AgentId` | `src/server-client.mjs:279` |
+| Schedules | `ListAgentScheduleOccurrences` | AgentEngine Action (POST) | List schedule occurrences | `AgentId` | `src/server-client.mjs:280` |
+| Observability | `GetObservabilityOverview` | AgentEngine Action (POST) | Observability overview for a window | `StartTime, EndTime` | `src/server-client.mjs:814` |
+| Observability | `ListAgentRuntimeStats` | AgentEngine Action (POST) | Per-Agent runtime statistics | `StartTime, EndTime` | `src/server-client.mjs:820` |
 | Run control | `RunAgent` | AgentEngine Action (POST) | Send one turn, optionally streamed | `AgentId, SessionId, Messages, Stream, ApiFormat, InvocationId` | `src/server-client.mjs` |
 | Run control | `CancelRun` | AgentEngine Action (POST) | Cancel the current Run | — | `src/server-client.mjs` |
 | Run control | `ResumeRun` | AgentEngine Action (POST) | Resume a Run (declared unsupported) | — | `src/server-client.mjs` |

@@ -115,9 +115,20 @@ function projectTurns(events) {
   return { items: items.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')), incomplete };
 }
 
+export function runtimePage(data, agentId, sessionId) {
+  return data?.DataSource === 'runtime' && data.SessionId === sessionId && (data.AgentId == null || data.AgentId === agentId)
+    && data.Degraded !== true && data.PersistenceDegraded !== true && data.CursorCompatibleWithRuntime !== false
+    && (data.CursorSource == null || data.CursorSource === 'runtime');
+}
+
 // Diagnostics can show a partial timeline. Re-enabling the composer instead
 // requires an unambiguous order and identity for this invocation's statuses.
-export function cloudInvocationStatus({ Events, SnapshotSeqId }, invocationId) {
+export function cloudInvocationStatus({ agentId, sessionId, data }, invocationId) {
+  if (!runtimePage(data, agentId, sessionId)) return;
+  const { Events, HistoryEpoch, SnapshotSeqId } = data;
+  // Older runtimes omit both fields. A partial cursor is never authoritative.
+  if ((HistoryEpoch != null || SnapshotSeqId != null) && (typeof HistoryEpoch !== 'string'
+    || !HistoryEpoch.trim() || HistoryEpoch.length > 256 || !Number.isSafeInteger(SnapshotSeqId) || SnapshotSeqId < 0)) return;
   const rows = Events.filter(row => row.EventType === 'run_status'
     && (row.InvocationId === invocationId || row.Metadata?.run_id === invocationId));
   if (!rows.length) return;
@@ -136,6 +147,23 @@ export function cloudInvocationStatus({ Events, SnapshotSeqId }, invocationId) {
     statuses.set(position, status);
   }
   return statuses.get(Math.max(...statuses.keys()));
+}
+
+// Both managed and signed RunAgent transports can lose the response after
+// admission. Before the first verified event, reconcile only this invocation.
+// Never submit a second turn or cancel a detached one on transport loss.
+export async function cloudDisconnectError(client, { agentId, sessionId, invocationId, accepted }, signal) {
+  if (!accepted && client) {
+    try {
+      const timeout = AbortSignal.timeout(5000);
+      const report = await readCloudTurnHistory(Promise.resolve(client), { agentId, sessionId },
+        signal ? AbortSignal.any([signal, timeout]) : timeout);
+      accepted = Boolean(cloudInvocationStatus(report, invocationId));
+    } catch { /* Unavailable history cannot prove admission. */ }
+  }
+  return accepted
+    ? issue('CLOUD_TURN_DISCONNECTED', '云端已受理本轮消息，连接已中断；请稍后刷新查看结果，勿重复发送。')
+    : issue('CLOUD_TURN_UNCONFIRMED', '未能确认云端是否已受理本轮消息；请稍后刷新核对结果，勿重复发送。');
 }
 
 // Host-only. The recovery reader needs the exact history window to fetch

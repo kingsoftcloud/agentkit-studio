@@ -106,6 +106,15 @@ function harness(initialAgent, agentWorkbench, extraProps, extraRemote, extraUi)
   return { settle, nodes, text, button, selector, calls, find, changeView: value => nodes().find(node => node.type === 'nav' && node.props.ariaLabel === 'Agent 视角').props.onChange(value), changeTab: value => find('tabs').props.onChange(value) };
 }
 
+test('KSXC cloud credentials cannot start a desktop conversation (#23920)', async () => {
+  const agent = { ...local, spec: { ...local.spec, runtime: { type: 'ksxc', authMode: 'environment' } } };
+  const ui = harness(agent, async () => ({ localAgent: agent, deployments: [], cloudStatus: 'not-linked' }));
+  await ui.settle();
+  const chat = ui.nodes().find(node => node.props['aria-label'] === '对话 · 本地 Agent');
+  assert.equal(chat.props.disabled, true);
+  assert.ok(ui.text('此 KSXC 认证仅支持云端对话，请发布后切换到云端 Agent。'));
+});
+
 test('the cloud action bar keeps only conversation and deletion (#23859/#23623)', async () => {
   const base = cloud(targetA);
   const managed = { ...base, source: 'agentengine-managed-runtime', managedRuntime: true,
@@ -207,6 +216,46 @@ test('a stale READY receipt for a deleted cloud instance still opens publication
   const review = ui.nodes().find(node => node.type?.name === 'PublishConfirm');
   assert.equal(review.props.initialTarget, 'dep_stale');
   assert.equal(review.props.revision, local.metadata.revision);
+});
+
+test('republishing in place follows the new receipt instead of reloading the deleted instance (#23497)', async () => {
+  const deleted = { ...targetA, state: 'DELETED' };
+  const requests = [];
+  const ui = harness({ ...local, deployment: { id: deleted.id } }, async query => {
+    requests.push(query.deploymentId);
+    return query.deploymentId === targetB.id
+      ? { localAgent: local, deployments: [targetB, deleted], selectedDeploymentId: targetB.id, cloudAgent: cloud(targetB), cloudStatus: 'available' }
+      : { localAgent: local, deployments: [deleted], selectedDeploymentId: deleted.id, cloudStatus: 'not-linked' };
+  }, {}, { preparePublication() {}, publishAgent() {}, agentPublications: async () => ({
+    items: [{ id: 'op-new', state: 'succeeded', deploymentId: targetB.id }], total: 1,
+  }) });
+  await ui.settle();
+  ui.button('发布至云端').props.onClick();
+  await ui.settle();
+  ui.nodes().find(node => node.type?.name === 'PublishConfirm').props.onStarted('op-new');
+  await ui.settle();
+  ui.nodes().find(node => node.type?.name === 'PublicationPanel').props.onComplete('op-new', targetB.id);
+  await ui.settle();
+  assert.deepEqual(requests, [deleted.id, targetB.id]);
+  assert.ok(ui.text('本地已发布'));
+  assert.ok(ui.text('云端已发布'));
+});
+
+test('retry an unbound failed create, but never create over an uncertain result (#23851)', async () => {
+  for (const state of ['FAILED', 'CREATE_UNKNOWN']) {
+    const failed = { ...targetA, state, cloudAgentId: null };
+    const ui = harness(local, async () => ({ localAgent: local, deployments: [failed],
+      selectedDeploymentId: null, cloudStatus: state === 'FAILED' ? 'not-linked' : 'unknown' }),
+    {}, { preparePublication() {}, publishAgent() {}, agentPublications() {} });
+    await ui.settle();
+    ui.button('发布至云端').props.onClick();
+    await ui.settle();
+    const review = ui.nodes().find(node => node.type?.name === 'PublishConfirm');
+    if (state === 'FAILED') {
+      assert.ok(ui.text('云端发布失败'));
+      assert.equal(review.props.initialTarget, null);
+    } else assert.equal(review, undefined);
+  }
 });
 
 test('cloud-only managed runtimes offer draft creation on the cloud detail', async () => {
@@ -598,7 +647,7 @@ test('switching cloud targets suppresses the previous target and focuses the exa
   await ui.settle();
   await new Promise(resolve => setImmediate(resolve));
   await ui.settle();
-  assert.ok(ui.text('云端版本'));
+  assert.ok(ui.text('版本信息'));
   assert.ok(ui.nodes().some(node => node.type?.name === 'CloudAgentVersions'));
   assert.equal(ui.text('当前云端定义'), false);
   assert.equal(ui.find('delivery'), undefined);

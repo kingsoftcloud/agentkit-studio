@@ -15,6 +15,17 @@ const react = values => {
 };
 const ui = values => ({ React: react(values), BRAND: {}, buttonStyle: () => ({}), SectionHeading: 'SectionHeading', EmptyState: 'EmptyState', StartChecks: 'StartChecks', Pill: 'Pill' });
 
+test('overview keeps cloud-only KSXC drafts out of local chat while allowing local WPS and deployed sessions', () => {
+  const agentItems = ['cloud-wps', 'environment', undefined, 'cloud-wps'].map((authMode, i) => ({
+    metadata: { id: 'agent-' + i, name: '助手' + i, local: i !== 3 },
+    spec: { runtime: { type: 'ksxc', authMode } },
+  }));
+  const Page = createOverviewPage({ ui: ui([{ status: 'ready', catalogStatus: 'ready', agentItems }, { status: 'ready' }, '']), actions: {}, hostRemote: {}, window: {} });
+  const buttons = nodes(Page({})).filter(node => node.props.className === 'studio-overview-row-action');
+  assert.deepEqual(buttons.map(node => node.props.disabled), [true, true, false, false]);
+  assert.match(buttons[0].props.title, /云端/);
+});
+
 test('overview populated workspace renders real agents, activity and creation actions', () => {
   const events = [], routes = [], bound = [];
   const agents = [

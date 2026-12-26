@@ -11,6 +11,7 @@ import { createAgentStore } from '../src/agent-store.mjs';
 import { createPortableBundles, verifyPortableBundle } from '../src/portable-bundle.mjs';
 import { createOperationManager } from '../src/studio-operations.mjs';
 import { createStudioDeployments } from '../src/studio-deployments.mjs';
+import { createDeploymentPublications } from '../src/deployment-publications.mjs';
 import { createStudioRoutes } from '../src/host/routes/index.mjs';
 import { createAgentRoutes } from '../src/host/routes/agents.mjs';
 import { createDeploymentRoutes } from '../src/host/routes/deployments.mjs';
@@ -398,6 +399,37 @@ test('DSH Native KSMem publication records the manifest and request component bi
   assert.deepEqual(payload.ComponentConfig, { Memory: { Id: 'ksmem-1221' } });
 });
 
+test('failure filter reconciles interrupted submissions against the same scoped receipt as history', async () => {
+  const agentId = 'ar-local-0123456789abcdef';
+  const job = { id: 'op', resourceId: agentId, createdAt: '2026-01-01T10:00:00Z', status: 'failed',
+    metadata: { scope: 'a', targetId: 'target' }, progress: { buildId: 'build' } };
+  const receipt = { id: 'target', plan: { agentId, credentialScope: 'a', buildId: 'build' },
+    createdAt: '2026-01-01T10:01:00Z', lastCheckedAt: new Date().toISOString() };
+  const service = createDeploymentPublications({
+    scopesFor: async () => ['a'], store: { get: async () => receipt },
+    operations: { list: async () => [{ ...job, metadata: { scope: 'other' } }, job],
+      events: async () => [{ type: 'operation.interrupted', at: '2026-01-01T10:02:00Z' }] },
+    refresh: () => assert.fail('filter must not refresh cloud state'),
+  });
+  const check = async state => {
+    assert.equal((await service.workbenchPublicationFailures()).has(agentId), state === 'failed');
+    assert.equal((await service.publications(agentId)).items[0].state, state);
+  };
+  Object.assign(receipt, { state: 'READY', platformVersionId: 'v1' });
+  await check('succeeded');
+  delete receipt.platformVersionId;
+  receipt.state = 'CREATE_UNKNOWN';
+  await check('unknown');
+  receipt.createdAt = '2026-01-01T10:03:00Z';
+  await check('failed');
+  job.status = 'succeeded';
+  job.result = { deploymentId: receipt.id };
+  receipt.state = 'ACTION_REQUIRED';
+  await check('failed');
+  receipt.plan.buildId = 'different';
+  assert.equal((await service.workbenchPublicationFailures()).has(agentId), false);
+});
+
 test('one-click publication reconciles a lost create response without a second cloud write', async t => {
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true,
     createError: Object.assign(new Error('transport lost the response'), { code: 'ECONNRESET' }), responseLost: true });
@@ -763,7 +795,9 @@ for (const deploymentType of ['ManagedRuntime', 'Container']) test(`${deployment
   const customMcp = { value: 'fixture-only-service-value' };
   const loopback = await createMcpLoopbackService({ transport: 'http', credentialHeader: 'x-service-token', getCredential: () => customMcp.value });
   t.after(() => loopback.close());
-  customMcp.endpoint = loopback.endpoint;
+  // The published address must be reachable from the managed instance.
+  // Route the fixture's HTTP transport to the local test server only at call time.
+  customMcp.endpoint = 'https://fixture.example/mcp';
   const f = await fixture(t, { deploymentType, customMcp });
   assert.equal(f.preview.resourceCounts.mcps, 1);
   assert.equal(f.preview.resourceCounts.skills, 1);
@@ -792,7 +826,14 @@ for (const deploymentType of ['ManagedRuntime', 'Container']) test(`${deployment
   assert.deepEqual(environment.find(row => row.Key === envName), { Key: envName, Value: customMcp.value, IsSensitive: true });
   assert.ok(!JSON.stringify(manifestConfig || {}).includes(customMcp.value));
   assert.ok(!(await readFile(join(f.root, 'deployments', `${created.id}.json`), 'utf8')).includes(customMcp.value));
-  const served = createLocalResourceAdapters({ credentials: { resolve: async name => ({ value: environment.find(row => row.Key === name)?.Value }) } });
+  assert.equal(binding.endpointUrl, customMcp.endpoint);
+  const served = createLocalResourceAdapters({
+    credentials: { resolve: async name => ({ value: environment.find(row => row.Key === name)?.Value }) },
+    fetchImpl: (url, options) => {
+      assert.equal(String(url), customMcp.endpoint);
+      return fetch(loopback.endpoint, options);
+    },
+  });
   try { assert.equal((await served.callMcpTool(binding, loopback.toolName, {}))[0].text, loopback.receipt); }
   finally { await served.close(); }
   assert.equal(loopback.counts.authenticated, loopback.counts.requests);
@@ -2030,11 +2071,88 @@ test('KSXC freezes the OAuth declaration alongside the existing API key binding'
 });
 
 for (const runtime of ['harness', 'dsh-native']) {
+  test(runtime + ' publication preview rejects an installed local MCP before confirming (#24014)', async t => {
+    const storeDir = await mkdtemp(join(tmpdir(), 'local-mcp-24014-'));
+    t.after(() => rm(storeDir, { force: true, recursive: true }));
+    const store = createLocalMcpStore({ storeDir });
+    const record = await store.create({ name: 'installed-stdio-mcp', server: { name: 'installed-stdio-mcp', transport: 'stdio', command: 'npx', args: ['-y', 'fixture-mcp'] } });
+    const adapters = createLocalResourceAdapters({ resourceStore: store });
+    t.after(() => adapters.close());
+    const f = await fixture(t, { runtime, deploymentType: 'ManagedRuntime', versionedManaged: true });
+    f.options.adapters = adapters;
+    const agentId = f.input.agentId;
+    const draft = { metadata: { id: agentId, local: true, name: 'Local MCP', revision: 3 },
+      spec: { runtime: { type: runtime }, instructions: { system: 'prompt' }, bindings: { modelProfileId: 'model', mcpServers: [record.resourceId] } } };
+    const service = createStudioDeployments({ ...f.options, localStore: { get: async () => draft, getRevision: async () => draft } });
+    await assert.rejects(service.preparePublication({ agentId, revision: 3, deploymentId: null }),
+      { code: 'MANAGED_RUNTIME_MCP_LOCAL_UNSUPPORTED', message: /本机安装的 MCP 进程/ });
+    for (const endpointUrl of ['http://127.1:8080/mcp', 'http://localhost:8888/sse', 'http://[::1]/mcp',
+      'http://[::ffff:127.0.0.2]/mcp', 'http://[::ffff:0.0.0.0]/mcp', 'https://service.localhost./mcp']) {
+      const local = await store.create({ name: 'desktop-http', server: { name: 'desktop-http', transport: 'http', endpointUrl } });
+      draft.spec.bindings.mcpServers = [local.resourceId];
+      await assert.rejects(service.preparePublication({ agentId, revision: 3, deploymentId: null }),
+        { code: 'MANAGED_RUNTIME_MCP_LOCAL_UNSUPPORTED', message: /本机回环地址/ });
+    }
+    for (const endpointUrl of ['https://mcp.example/service', 'https://localhost-api.example/mcp', 'https://127.example/mcp']) {
+      const remote = await store.create({ name: 'remote-http', server: { name: 'remote-http', transport: 'http', endpointUrl } });
+      draft.spec.bindings.mcpServers = [remote.resourceId];
+      assert.ok((await service.preparePublication({ agentId, revision: 3, deploymentId: null })).previewId);
+    }
+    assert.equal(f.calls.some(([action]) => ['create', 'update', 'upload'].includes(action)), false,
+      'a rejected preview must not freeze a build or touch the cloud target');
+  });
+
+  test(runtime + ' publication keeps OAuth cloud MCP authorization instead of dropping it silently (#24014)', async t => {
+    const binding = { resourceId: 'mcp-oauth-cloud' };
+    const detail = { mcp_id: 'mcp-oauth-cloud', name: 'oauth cloud mcp', mcp_endpoint: 'https://cloud.example/mcp',
+      auth_mode: 'oauth', oauth: { scopes: ['mcp:read'] } };
+    const adapters = createLocalResourceAdapters({ serverClient: { action: async () => ({ data: detail }) },
+      credentials: { resolve: async () => null } });
+    t.after(() => adapters.close());
+    const f = await fixture(t, { runtime, deploymentType: 'ManagedRuntime', versionedManaged: true, bindings: { mcpServers: [binding] } });
+    f.options.adapters = adapters;
+    const agentId = f.input.agentId;
+    const draft = { metadata: { id: agentId, local: true, name: 'OAuth MCP', revision: 3 },
+      spec: { runtime: { type: runtime }, instructions: { system: 'prompt' }, bindings: { modelProfileId: 'model', mcpServers: [binding] } } };
+    const service = createStudioDeployments({ ...f.options, localStore: { get: async () => draft, getRevision: async () => draft } });
+    const preview = await service.preparePublication({ agentId, revision: 3, deploymentId: null });
+    await service.publish({ agentId, revision: 3, deploymentId: null, previewId: preview.previewId, requestId: randomUUID() });
+    await f.settled();
+    const [receipt] = (await service.publications(agentId)).items;
+    assert.equal(receipt.state, 'succeeded', JSON.stringify(receipt.failure));
+    const creation = f.calls.find(([action]) => action === 'create')[1];
+    const config = creation.ManagedRuntimeConfig;
+    const declaration = parseManagedRuntimeManifest(config.Manifest, { runtimeName: runtime, runtimeVersion: config.RuntimeVersion });
+    assert.deepEqual(declaration.resources.mcp_servers, [{ id: 'mcp-oauth-cloud', endpoint: 'https://cloud.example/mcp',
+      transport: 'http', auth_mode: 'oauth', description: 'mcp-oauth-cloud', oauth: { scopes: ['mcp:read'] } }]);
+    assert.equal((creation.Advanced.EnvironmentVariables || []).some(row => row.Key.startsWith('MCP_STUDIO_')), false);
+  });
+
+  test(runtime + ' publication preview rejects an OAuth MCP mixed with static credentials (#24014)', async t => {
+    const binding = { resourceId: 'mcp-oauth-mixed', endpointUrl: 'https://cloud.example/mcp', authMode: 'oauth', oauth: { scopes: ['read'] } };
+    const adapters = createLocalResourceAdapters({ resourceStore: { get: async () => null } });
+    t.after(() => adapters.close());
+    const f = await fixture(t, { runtime, deploymentType: 'ManagedRuntime', versionedManaged: true });
+    f.options.adapters = adapters;
+    const agentId = f.input.agentId;
+    const draft = { metadata: { id: agentId, local: true, name: 'Mixed OAuth', revision: 3 },
+      spec: { runtime: { type: runtime }, instructions: { system: 'prompt' }, bindings: { modelProfileId: 'model', mcpServers: [{ ...binding, credentialRef: 'env://legacy-token' }] } } };
+    const service = createStudioDeployments({ ...f.options, localStore: { get: async () => draft, getRevision: async () => draft }, credentials: { resolve: async () => ({ value: 'legacy' }) } });
+    await assert.rejects(service.preparePublication({ agentId, revision: 3, deploymentId: null }),
+      { code: 'MANAGED_RUNTIME_MCP_AUTH_INVALID' });
+    draft.spec.bindings.mcpServers = [{ ...binding, oauth: { scopes: [] } }];
+    await assert.rejects(service.preparePublication({ agentId, revision: 3, deploymentId: null }),
+      { code: 'MANAGED_RESOURCE_INVALID' });
+    assert.deepEqual(f.calls, []);
+  });
+
   test(runtime + ' publishes a custom MCP with only its own sensitive credential', async t => {
     const binding = { resourceId: 'custom-id', catalog: 'custom-mcp', credentialRef: 'AGENTKIT_MCP_TEST' };
-    const endpoint = 'https://custom.example/mcp';
+    const endpoint = 'https://custom.example/mcp/';
+    const token = 'private-mcp-fixture';
+    const value = runtime === 'dsh-native' ? `Bearer ${token}` : token;
     const cloudMcp = { binding,
-      credentials: { resolve: async name => name === binding.credentialRef ? { value: 'private-mcp-fixture' } : null },
+      credentials: { resolve: async name => name === binding.credentialRef ? { value } : null },
       serverClient: { customMcpServers: async ({ id }) => id === binding.resourceId ? { ...binding, endpoint, transport: 'http' } : null } };
     const f = await fixture(t, { runtime, deploymentType: 'ManagedRuntime', cloudMcp });
     const created = await f.service.create(f.request);
@@ -2050,6 +2168,19 @@ for (const runtime of ['harness', 'dsh-native']) {
       { Key: mcp.env_refs.Authorization, Value: 'Bearer private-mcp-fixture', IsSensitive: true });
     assert.doesNotMatch(JSON.stringify([declaration, f.preview, await f.service.get(created.id)]), /private-mcp-fixture/);
     assert.equal(f.calls.some(([action]) => action === 'upload'), false);
+    const server = await createMcpLoopbackService({ transport: 'http', getCredential: () => token });
+    const served = createLocalResourceAdapters({
+      credentials: { resolve: async name => ({ value: environment.find(row => row.Key === name)?.Value }) },
+      fetchImpl: (url, options) => {
+        assert.equal(String(url), endpoint);
+        return fetch(server.endpoint, options);
+      },
+    });
+    t.after(async () => { await served.close(); await server.close(); });
+    const [resource] = managedResourceBindings(declaration.resources).mcpServers;
+    assert.equal((await served.callMcpTool(resource, server.toolName, {}))[0].text, server.receipt);
+    assert.equal(server.counts.called, 1);
+    assert.equal(server.counts.authenticated, server.counts.requests);
   });
 
   test(runtime + ' publishes a changed description with unchanged instructions and KSMem default region', async t => {
@@ -2089,3 +2220,17 @@ for (const runtime of ['harness', 'dsh-native']) {
     await assert.rejects(fixture(t, { runtime, deploymentType: 'ManagedRuntime', bindings: draft.spec.bindings }), /记忆库/);
   });
 }
+
+test('KSXC publication preview names the local-file bindings that cannot deploy declaratively (#23920)', async t => {
+  const f = await fixture(t, { runtime: 'ksxc', deploymentType: 'ManagedRuntime', health: false,
+    bindings: { modelProfileId: 'ksxc-preference', mcpServers: [] } });
+  const agentId = f.input.agentId;
+  const draft = { metadata: { id: agentId, local: true, name: 'KSXC local skill', revision: 3 },
+    spec: { runtime: { type: 'ksxc' }, instructions: { system: 'prompt' },
+      bindings: { modelProfileId: 'ksxc-preference', skills: ['skill-local-1'] } } };
+  const service = createStudioDeployments({ ...f.options, localStore: { get: async () => draft, getRevision: async () => draft } });
+  await assert.rejects(service.preparePublication({ agentId, revision: 3, deploymentId: null }),
+    { code: 'KSXC_DEPLOYMENT_UNSUPPORTED', message: /KSXC 仅支持声明式托管部署：本地技能（1 个）需要运行包/ });
+  assert.equal(f.calls.some(([action]) => ['create', 'update', 'upload'].includes(action)), false,
+    'a rejected preview must not freeze a build or touch the cloud target');
+});

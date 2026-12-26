@@ -17,7 +17,7 @@ const kpc2IconFiles = new Map([
   ['iconfont.woff2', 'font/woff2'], ['iconfont.woff', 'font/woff'],
   ['iconfont.ttf', 'font/ttf'], ['iconfont.eot', 'application/vnd.ms-fontobject'], ['iconfont.svg', 'image/svg+xml'],
 ]);
-const icons = new Set(['add', 'add-cross', 'back', 'chat', 'check', 'chevron', 'copy', 'deepseek', 'edit-box', 'edit-stroke',
+const icons = new Set(['add', 'add-cross', 'agent-default', 'back', 'chat', 'check', 'chevron', 'copy', 'deepseek', 'edit-box', 'edit-stroke',
   'filter-chevron', 'information', 'loading', 'pager-chevron', 'refresh-top', 'refresh-bottom', 'search', 'sort', 'status-filter']);
 
 async function serveWorkbenchAsset(request, response) {

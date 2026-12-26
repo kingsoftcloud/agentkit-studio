@@ -187,6 +187,24 @@ test('a deleted publication target falls back to creating a new cloud instance',
   assert.ok(view.contains('部署位置'));
 });
 
+test('the publication panel refreshes the submitted result once and reports the confirmed deployment only on success', async () => {
+  for (const state of ['succeeded', 'failed', 'unknown']) {
+    const item = { id: 'pub-new', agentId: 'ar-local-0123456789abcdef', revision: 3, state,
+      createdAt: '2026-12-21T10:00:00Z', deploymentId: 'dep-new',
+      ...(state === 'unknown' && { failure: { message: '等待运行版本确认' } }) };
+    const completions = [];
+    const view = mount(options => createAgentPublication(options).PublicationPanel, {
+      agentPublications: async () => ({ items: [item], total: 1 }),
+    }, { agentId: item.agentId, startedId: item.id, onComplete: (...args) => completions.push(args) });
+    await view.settle();
+    await view.settle();
+    if (state === 'unknown') {
+      assert.deepEqual(completions, []);
+      assert.equal(view.elements().filter(node => node.children.includes(item.failure.message)).length, 1);
+    } else assert.deepEqual(completions, [state === 'failed' ? [item.id] : [item.id, item.deploymentId]]);
+  }
+});
+
 test('the publication status filter folds unconfirmed records into 发布中 (#23858)', async () => {
   // No item in the live "running" state: the panel must not leave a polling
   // timer behind in this offline harness.
@@ -595,22 +613,44 @@ test('an original cloud declaration restored after rollback still requires local
 });
 
 test('release history filters the returned page and opens its exact release', async () => {
-  const selected = [], calls = [];
-  const args = { agentId: 'ar-a', onSelect: row => selected.push(row.ReleaseId) };
+  const selected = [], calls = [], copied = [];
+  const args = { agentId: 'ar-a', cloud: { deployment: { observedVersionId: 'online' } }, onSelect: row => selected.push(row.ReleaseId) };
   const view = mount(deps => createCloudReleaseViews(deps).ReleaseHistory, {
     cloudReleaseHistory: async (id, page, size, signal) => {
       calls.push([id, page, size]); assert.ok(signal instanceof AbortSignal);
       return { Page: page, PageSize: size, Total: 13, Items: [
-        { AgentId: id, ReleaseId: 'pub-a', ReleaseState: 'failed', ReleaseSource: 'studio' },
-        { AgentId: id, ReleaseId: 'pub-b', ReleaseState: 'success', ReleaseSource: 'console' },
+        { AgentId: id, ReleaseId: 'pub-a', ReleaseState: 'failed', ReleaseSource: 'studio', StartAt: '2026-02-02', VersionId: 'older' },
+        { AgentId: id, ReleaseId: 'pub-b', ReleaseState: 'success', ReleaseSource: 'console', StartAt: '2026-01-01', VersionId: 'online' },
       ] };
     },
-  }, args);
+  }, args, { window: { navigator: { clipboard: { writeText: async id => copied.push(id) } } } });
   await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle();
+  const ids = () => view.elements().filter(node => node.props.className?.includes('ak-publication-id')).map(node => node.children[0]);
+  const sort = () => view.elements().find(node => node.props['aria-label'] === '按开始时间排序').props.onClick();
+  assert.equal(view.elements().filter(node => node.type === 'th').length, 7);
+  assert.equal(view.elements().filter(node => node.children.includes('线上')).length, 1);
+  sort(); await view.settle();
+  assert.deepEqual(ids(), ['pub-b', 'pub-a']);
+  sort(); await view.settle();
+  assert.deepEqual(ids(), ['pub-a', 'pub-b']);
+  await view.elements().find(node => node.props['aria-label'] === '复制发布 ID pub-a').props.onClick();
+  assert.deepEqual(copied, ['pub-a']);
+  assert.deepEqual(selected, []);
   const search = view.elements().find(node => node.props.type === 'search');
+  const filter = () => view.elements().find(node => node.props['aria-label'] === '本页发布状态');
+  assert.ok(view.elements().find(node => node.type === 'th' && node.children[0]?.children?.[0] === '状态'));
+  filter().props.onChange({ target: { value: 'failed' } });
+  await view.settle();
+  assert.ok(view.contains('pub-a'));
+  assert.ok(view.contains('本地发布'));
+  assert.equal(view.contains('pub-b'), false);
   search.props.onChange({ target: { value: 'pub-b' } });
   await view.settle();
+  assert.ok(view.contains('本页没有匹配的发布记录'));
+  filter().props.onChange({ target: { value: 'all' } });
+  await view.settle();
   assert.equal(view.contains('pub-a'), false); assert.ok(view.contains('pub-b'));
+  assert.ok(view.contains('云端发布'));
   assert.equal(view.button('查看发布详情'), undefined, 'the trailing action column is gone (#23868)');
   // Clicking the record ID opens the exact release.
   view.elements().find(node => node.type === 'button' && node.children.includes('pub-b')).props.onClick();
@@ -638,6 +678,35 @@ test('the version drawer reuses the row rollback review and cannot submit a roll
   assert.equal(view.elements().some(node => node.type === 'dialog'), false);
   assert.deepEqual(requests, [{ deploymentId: 'deploy-a', cloudAgentId: 'ar-a', versionId: 'receipt-1',
     platformVersionId: 'older', expectedPlatformVersionId: 'running', label: 'v1' }]);
+});
+
+test('version details compare a second version to the selected baseline without replacing it', async () => {
+  function VersionDiff() {}
+  const view = mount(createCloudAgentVersions, {
+    listCloudAgentVersions: async () => ({ Page: 1, PageSize: 10, TotalCount: 2,
+      Versions: [{ VersionId: 'old', VersionName: 'v1' }, { VersionId: 'new', VersionName: 'v2' }] }),
+  }, { agentId: 'ar-a' }, { VersionDiff });
+  const open = async id => {
+    view.elements().find(node => node.type === 'button' && node.children.some(child => child.type === 'small' && child.children.includes(id))).props.onClick();
+    await view.settle();
+  };
+  await view.settle();
+  await open('old');
+  view.button('设为对比基准').props.onClick();
+  await view.settle();
+  await open('old');
+  assert.equal(view.button('与基准版本对比'), undefined);
+  view.elements().find(node => node.type === 'dialog').props.onClose();
+  await view.settle();
+  await open('new');
+  view.button('与基准版本对比').props.onClick();
+  await view.settle();
+  const diff = view.elements().find(node => node.type === VersionDiff);
+  assert.deepEqual([diff.props.agentId, diff.props.from, diff.props.to], ['ar-a', 'old', 'new']);
+  assert.ok(!view.elements().some(node => node.type === 'dialog'));
+  diff.props.onClose();
+  await view.settle();
+  assert.ok(view.contains('基准版本：v1'));
 });
 
 test('version diffs retain direction, highlight Unicode text, and hide credentials including a bare field value', async () => {
@@ -798,6 +867,25 @@ test('release detail follows server progress, keeps failure evidence and opens t
   assert.ok(running.contains('2/4 · 注入配置与环境变量'));
   assert.equal(running.contains('代码包校验失败'), false);
   assert.equal(running.contains('查看目标版本的部署步骤'), false);
+});
+
+test('settled release details retain the main failure with or without child steps', async () => {
+  for (const SubSteps of [[], [{ Title: '健康检查', Status: 'failed', Message: '实例未就绪' }]]) {
+    const view = mount(deps => {
+      const { ReleaseHistory } = createCloudReleaseViews(deps);
+      return props => { const detail = ReleaseHistory(props); return detail.type(detail.props); };
+    }, { cloudReleaseDetail: async () => ({ AgentId: 'ar-a', ReleaseId: 'pub-a', VersionId: 'v1', Status: 'failed',
+      Stages: [{ Title: '部署服务', Status: 'failed', Message: '部署超时', ErrorCode: 'TIMEOUT',
+        Detail: { token: 'private-fixture' }, SubSteps }] }) },
+    { agentId: 'ar-a', selected: { ReleaseId: 'pub-a', VersionId: 'v1' } });
+    await view.settle(); await new Promise(resolve => setImmediate(resolve)); await view.settle();
+    assert.ok(view.contains('部署超时') && view.contains('TIMEOUT'));
+    assert.equal(view.contains('实例未就绪'), Boolean(SubSteps.length));
+    assert.doesNotMatch(JSON.stringify(view.elements()), /private-fixture/);
+    view.elements().find(node => node.props['aria-expanded'] === true).props.onClick();
+    await view.settle();
+    assert.equal(view.contains('TIMEOUT'), false);
+  }
 });
 
 test('release pipeline uses the returned stages and labels a version parent separately from release history', async () => {

@@ -1,6 +1,6 @@
 import { importedCloudAgentId } from '../../agent-draft-recovery.mjs';
 import { catalogAgentId, catalogAgentMatches, catalogPagination, compareCatalogAgents } from '../../agent-catalog.mjs';
-import { agentPublicationStatus, receiptPlatformVersionId, workbenchUpdatedAt } from '../../agent-workbench-status.mjs';
+import { agentPublicationStatus, isDeploymentTarget, receiptPlatformVersionId, workbenchUpdatedAt } from '../../agent-workbench-status.mjs';
 import { isStudioRuntimeType } from '../../runtime-contract.mjs';
 
 const liveReceiptStates = new Set(['PROVISIONING', 'CONFIGURING', 'TOKEN_PENDING', 'STARTING', 'READY', 'AVAILABLE_UPDATING', 'UPDATING']);
@@ -64,7 +64,7 @@ function receiptAgent(receipt, observed) {
   };
 }
 
-export async function listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options }) {
+export async function listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options, failures, observeHarness }) {
   const filter = options.filter || 'all';
   const publication = options.publication || 'all';
   const sort = options.sort;
@@ -86,6 +86,19 @@ export async function listAgentWorkbench({ catalog, inventory, receipts, scope, 
     group.push(receipt);
     activeReceiptsByCloud.set(receipt.cloudAgentId, group);
   }
+  // The managed catalog intentionally excludes cloud-only Harness entries.
+  // An account-scoped Studio receipt can still point to a deployed Harness.
+  // Resolve those exact IDs before applying publication filters and counts.
+  if (filter !== 'local-only' && observeHarness) {
+    const targets = [];
+    for (const [id, group] of activeReceiptsByCloud) {
+      const [receipt] = group;
+      if (group.length !== 1 || receipt.runtime !== 'harness' || receipt.deploymentType !== 'ManagedRuntime') continue;
+      cloud.delete(id);
+      if (receipt.state === 'READY') targets.push(receipt);
+    }
+    await observeHarness(targets, cloud);
+  }
   let conflictingReceipt = false;
   for (const [cloudId, group] of activeReceiptsByCloud) {
     if (group.length > 1) { conflictingReceipt = true; continue; }
@@ -103,7 +116,7 @@ export async function listAgentWorkbench({ catalog, inventory, receipts, scope, 
   for (const localAgent of inventory.local) {
     const localId = catalogAgentId(localAgent);
     const related = receiptsByLocal.get(localId) || [];
-    const active = related.filter(receipt => receipt.state !== 'DELETED');
+    const active = related.filter(isDeploymentTarget);
     const confirmed = active.flatMap(receipt => {
       const agent = cloud.get(receipt.cloudAgentId);
       return agent?.source === 'studio-deployment' && agent.deployment.agentId === localId ? [agent] : [];
@@ -119,7 +132,8 @@ export async function listAgentWorkbench({ catalog, inventory, receipts, scope, 
       : confirmed.length ? 'linked' : presence === 'unknown' ? 'unknown' : 'not-linked';
     if ([localAgent, ...confirmed].some(agent => catalogAgentMatches(agent, needle)) ||
       active.some(receipt => catalogAgentMatches({ id: receipt.cloudAgentId, metadata: { name: receipt.agentName } }, needle))) {
-      rows.push({ agent: localAgent, localAgent, cloudAgent, deployments: related.map(summarizeDeployment), cloudStatus, presence });
+      rows.push({ agent: localAgent, localAgent, cloudAgent, deployments: related.map(summarizeDeployment), cloudStatus, presence,
+        ...(failures?.has(localId) && { publicationFailed: true }) });
     }
   }
   for (const cloudAgent of cloud.values()) {

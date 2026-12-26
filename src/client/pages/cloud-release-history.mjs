@@ -6,8 +6,8 @@ import { agentIcon, agentStatus, createAgentTableControls } from '../components/
 import { createFormKit } from '../components/form-kit.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
 
-const states = { success: '发布成功', rolled: '已回滚', failed: '失败', publishing: '发布中', rolling: '回滚中', pending: '等待中' };
-const statusLabels = { ...states, succeeded: '成功', running: '进行中', skipped: '已跳过', built: '已构建' };
+const states = { success: '发布成功', rolled: '已回滚', failed: '发布失败', publishing: '发布中', rolling: '回滚中', pending: '等待中' };
+const statusLabels = { ...states, failed: '失败', succeeded: '成功', running: '进行中', skipped: '已跳过', built: '已构建' };
 const instanceLabels = { running: '运行中', stopped: '已停止', failed: '失败', pending: '等待中', terminating: '停止中' };
 // #23868: the source column speaks in product terms — Studio-initiated
 // releases are 本地发布, console-initiated ones are 云端发布.
@@ -39,9 +39,9 @@ function displayValue(field, value, limit) {
   return limit === undefined ? redactSensitiveText(rendered) : redactDiagnosticText(rendered, limit);
 }
 
-export function createCloudReleaseViews({ ui, hostRemote }) {
+export function createCloudReleaseViews({ ui, hostRemote, window = globalThis.window }) {
   const { React: { createElement: h, useState, useEffect }, ResourceDialog, EmptyState } = ui;
-  const { Button, Note, Section, Select } = createFormKit(ui);
+  const { Button, Note, Section } = createFormKit(ui);
   const { Filter, Pager, Sort } = createAgentTableControls(ui);
   function useRead(key, read, fallback, refreshKey) {
     const [result, setResult] = useState(null);
@@ -180,10 +180,10 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
 
   function pipelineView({ stages, elapsed, expanded, setExpanded, showLogs, hasWindow, onLogs, timeline }) {
     // Keep a failed sub-step visible without expanding every later failed stage.
-    const active = expanded ?? stages.findIndex(stage => stage.Status === 'failed');
+    const status = item => item.Status || item.ReleaseState || 'pending';
+    const active = expanded ?? stages.findIndex(stage => status(stage) === 'failed');
     const stage = stages[active];
     const steps = stage?.SubSteps || stage?.Steps || [];
-    const status = item => item.Status || item.ReleaseState || 'pending';
     const stageFacts = item => facts([
       ['开始时间', item.StartedAt && operationalDate(item.StartedAt)], ['结束时间', item.FinishedAt && operationalDate(item.FinishedAt)],
       ['耗时', duration(item.DurationMs)],
@@ -195,9 +195,9 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
       ['尝试次数', item.Attempt], ['允许重试', typeof item.Retryable === 'boolean' ? (item.Retryable ? '是' : '否') : null],
     ]);
     const detail = stage && !stage.missing && h('section', { className: 'ak-release-stage-detail', 'aria-label': text(stage.Title) + '详情' },
-      !timeline && h('div', { className: 'ak-workbench-row' }, h('strong', null, text(stage.Title)),
+      h('div', { className: 'ak-workbench-row' }, h('strong', null, text(stage.Title)),
         statusBadge(status(stage)), text(stage.Description)),
-      !timeline && stageFacts(stage),
+      stageFacts(stage),
       steps.length > 0 && h('ol', { className: 'ak-release-steps' }, steps.map((step, i) => h('li',
         { key: step.Code || i }, h('div', { className: 'ak-workbench-row' },
           h('strong', null, text(step.Title || step.Code) || '步骤 ' + (i + 1)),
@@ -222,8 +222,7 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
         const caption = current ? progress.Index + '/' + progress.Total + ' · ' + current : text(item.Description);
         const symbol = ['succeeded', 'success', 'rolled', 'built'].includes(state) ? '✓'
           : state === 'failed' ? '×' : state === 'skipped' ? '–' : ['running', 'publishing', 'rolling'].includes(state) ? '' : index + 1;
-        const canExpand = !item.missing && (!timeline || Boolean(item.SubSteps?.length || item.Steps?.length)
-          || (state === 'failed' && !showLogs && onLogs));
+        const canExpand = !item.missing && (!timeline || item.SubSteps?.length > 0 || item.Steps?.length > 0 || state === 'failed');
         const stageControl = canExpand ? { type: 'button', className: 'ak-release-stage',
           'aria-label': title + ' · ' + name(statusLabels, state),
           'aria-expanded': index === active, onClick: () => setExpanded(index === active ? -1 : index) }
@@ -233,10 +232,9 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
           h('span', { className: 'ak-release-marker', 'aria-hidden': true }, symbol),
           h('strong', null, title), timeline && !item.missing && statusBadge(state),
           (!timeline || item.missing || caption) && h('span', { className: 'ak-release-caption' }, item.missing ? '暂无阶段记录'
-            : !timeline && state === 'skipped' ? '已跳过' : caption || name(statusLabels, state))),
-          timeline && canExpand && index === active && detail);
+            : !timeline && state === 'skipped' ? '已跳过' : caption || name(statusLabels, state))));
       })),
-      !timeline && detail);
+      detail);
   }
 
   function ReleaseDetail({ agentId, record, onBack, onLogs, cloud, refreshKey, visible }) {
@@ -329,7 +327,8 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
         ['目标版本', record.VersionName || to], ['开始时间', started && operationalDate(started)],
         ['发布人', text(event?.Actor || record.Publisher || event?.Release?.Actor)], ['结束时间', ended && operationalDate(ended)],
         ['发布来源', record.ReleaseSource && name(sources, record.ReleaseSource)], ['耗时', duration(elapsed)],
-        ['版本 ID', record.VersionName && record.VersionName !== to ? to : null], ...environment,
+        ['版本 ID', record.VersionName && record.VersionName !== to ? to : null],
+        ['原版本', record.FromVersionName || previous], ...environment,
       ], 'ak-workbench-fields'), message, lookup && version.message,
       data?.summaryOnly && Note({ role: 'status' }, '云端未开放分阶段详情，仅展示已读取的记录摘要。')),
       failed && Note({ role: 'alert', tone: 'warn', className: 'ak-release-warning' }, '本次发布失败。当前服务状态请查看「云端运行」。'),
@@ -356,6 +355,17 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
     const [query, setQuery] = useState('');
     const [state, setState] = useState('all');
     const [source, setSource] = useState('all');
+    const [sort, setSort] = useState(null);
+    const [copyStatus, setCopyStatus] = useState('');
+    useEffect(() => {
+      if (!copyStatus) return;
+      const timer = setTimeout(() => setCopyStatus(''), 1800);
+      return () => clearTimeout(timer);
+    }, [copyStatus]);
+    const copyId = async id => {
+      try { await window.navigator.clipboard.writeText(id); setCopyStatus('发布 ID 已复制'); }
+      catch { setCopyStatus('复制失败，请手动复制发布 ID'); }
+    };
     const { data, message } = useRead(selected?.ReleaseId ? null : JSON.stringify([agentId, refreshKey, page, size]), async signal => {
       const value = await hostRemote.cloudReleaseHistory(agentId, page, size, signal);
       if (!belongs(value, agentId) || !validPage(value, page, size, 'Items') || !value.Items.every(item => belongs(item, agentId))) {
@@ -382,26 +392,41 @@ export function createCloudReleaseViews({ ui, hostRemote }) {
     const needle = query.trim().toLocaleLowerCase();
     const rows = data?.Items.filter(row => (state === 'all' || state === row.ReleaseState) && (source === 'all' || source === row.ReleaseSource)
       && [row.ReleaseId, row.VersionId, row.VersionName, row.Publisher].some(value => text(value).toLocaleLowerCase().includes(needle))) || [];
-    const filter = (label, all, choices, value, update) => Select({ 'aria-label': label, value, onChange: e => update(e.target.value) },
-      h('option', { value: 'all' }, all), Object.entries(choices).map(([key, option]) => h('option', { key, value: key }, option)));
+    const filter = (title, label, all, choices, value, update) => h('div', { className: 'ak-agent-column-heading' }, title,
+      Filter({ label, value, onChange: e => update(e.target.value), options: [['all', all], ...Object.entries(choices)] }));
+    if (sort) rows.sort((a, b) => {
+      const left = Date.parse(a[sort.key]), right = Date.parse(b[sort.key]);
+      if (!Number.isFinite(left) || !Number.isFinite(right)) return Number.isFinite(right) - Number.isFinite(left);
+      return sort.ascending ? left - right : right - left;
+    });
+    const timeColumn = (title, key) => h('div', { className: 'ak-agent-column-heading' }, title,
+      Sort({ label: '按' + title + '排序', ascending: sort?.key === key ? sort.ascending : undefined,
+        onClick: () => setSort(current => current?.key !== key ? { key, ascending: true } : current.ascending ? { key, ascending: false } : null) }));
+    const columns = ['发布 ID', filter('状态', '本页发布状态', '全部状态', states, state, setState),
+      filter('发布来源', '本页发布来源', '全部来源', sources, source, setSource),
+      '目标版本', '发布人', timeColumn('开始时间', 'StartAt'), timeColumn('结束时间', 'EndAt')];
+    const empty = h('tr', { key: 'empty' }, h('td', { colSpan: columns.length, className: 'ak-agent-table-empty' },
+      data?.Items.length ? '本页没有匹配的发布记录' : data?.Total ? '此页暂无发布记录' : '暂无云端发布记录'));
     return Section({ title: '云端发布记录', className: 'ak-release-history',
       action: data && data.Items.length > 0 && h('div', { className: 'ak-workbench-row ak-release-filters' },
         h('label', { className: 'ak-agent-search-box' },
           h('input', { type: 'search', className: 'af-input ak-agent-search', 'aria-label': '搜索本页发布记录', placeholder: '本页搜索发布 ID、版本或发布人',
             value: query, onChange: e => setQuery(e.target.value) }),
-          agentIcon(h, 'search')),
-        filter('本页发布状态', '全部状态', states, state, setState), filter('本页发布来源', '全部来源', sources, source, setSource)) }, message,
-      // #23868: the record ID itself opens the detail; the trailing action
-      // column is gone and the target version gets its own column.
-      data && (rows.length ? table('云端发布记录', ['发布 ID', '目标版本', '发布状态', '来源', '发布人', '开始 / 结束时间'], rows.map((row, i) =>
+          agentIcon(h, 'search'))) }, message,
+      copyStatus && h('span', { className: 'studio-toast', role: 'status' }, copyStatus),
+      data && table('云端发布记录', columns, rows.length ? rows.map((row, i) =>
         h('tr', { key: row.ReleaseId || i },
-          h('td', null, row.ReleaseId ? Button({ className: 'ak-agent-text-action', size: 'sm', variant: 'ghost', onClick: () => onSelect(row) }, text(row.ReleaseId))
+          h('td', null, row.ReleaseId ? h('div', { className: 'ak-release-identity' },
+            Button({ className: 'ak-agent-text-action ak-publication-id', size: 'sm', variant: 'ghost', onClick: () => onSelect(row), title: text(row.ReleaseId) }, text(row.ReleaseId)),
+            Button({ size: 'sm', variant: 'ghost', 'aria-label': '复制发布 ID ' + row.ReleaseId, title: '复制发布 ID',
+              onClick: () => copyId(text(row.ReleaseId)) }, agentIcon(h, 'copy')))
             : '— —'),
-          h('td', null, text(row.VersionName || row.VersionId) || '— —'),
-          h('td', null, statusBadge(row.ReleaseState)),
-          h('td', null, name(sources, row.ReleaseSource)), h('td', null, text(row.Publisher) || '— —'),
-          h('td', null, operationalDate(row.StartAt), h('small', null, operationalDate(row.EndAt))))))
-        : h(EmptyState, { title: data.Items.length ? '本页没有匹配的发布记录' : data.Total ? '此页暂无发布记录' : '暂无云端发布记录' })),
+          h('td', null, statusBadge(row.ReleaseState, states)),
+          h('td', null, h('span', { className: 'ak-release-origin', 'data-source': row.ReleaseSource }, name(sources, row.ReleaseSource))),
+          h('td', { title: text(row.VersionId) }, text(row.VersionName || row.VersionId) || '— —',
+            row.VersionId && row.VersionId === cloud?.deployment?.observedVersionId && h('span', { className: 'ak-release-live' }, '线上')),
+          h('td', null, text(row.Publisher) || '— —'),
+          h('td', null, operationalDate(row.StartAt)), h('td', null, operationalDate(row.EndAt)))) : [empty]),
       data && pager(data.Total, '发布记录'));
   }
   return { ReleaseHistory, VersionDiff, CurrentVersion };
