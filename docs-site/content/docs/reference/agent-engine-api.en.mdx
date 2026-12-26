@@ -238,8 +238,8 @@ In KCMem, deletion removes an instance. The AICP action with the same name delet
 | Schedules | `ListAgentSchedules` | AgentEngine Action (POST) | List schedules for the Agent | `AgentId` | `src/server-client.mjs:278` |
 | Schedules | `GetAgentSchedule` | AgentEngine Action (POST) | Read one schedule | `AgentId` | `src/server-client.mjs:279` |
 | Schedules | `ListAgentScheduleOccurrences` | AgentEngine Action (POST) | List schedule occurrences | `AgentId` | `src/server-client.mjs:280` |
-| Observability | `GetObservabilityOverview` | AgentEngine Action (POST) | Observability overview for a window | `StartTime, EndTime` | `src/server-client.mjs:843` |
-| Observability | `ListAgentRuntimeStats` | AgentEngine Action (POST) | Per-Agent runtime statistics | `StartTime, EndTime` | `src/server-client.mjs:849` |
+| Observability | `GetObservabilityOverview` | AgentEngine Action (POST) | Observability overview for a window | `StartTime, EndTime` | `src/server-client.mjs:814` |
+| Observability | `ListAgentRuntimeStats` | AgentEngine Action (POST) | Per-Agent runtime statistics | `StartTime, EndTime` | `src/server-client.mjs:820` |
 | Run control | `RunAgent` | AgentEngine Action (POST) | Send one turn, optionally streamed | `AgentId, SessionId, Messages, Stream, ApiFormat, InvocationId` | `src/server-client.mjs` |
 | Run control | `CancelRun` | AgentEngine Action (POST) | Cancel the current Run | — | `src/server-client.mjs` |
 | Run control | `ResumeRun` | AgentEngine Action (POST) | Resume a Run (declared unsupported) | — | `src/server-client.mjs` |
