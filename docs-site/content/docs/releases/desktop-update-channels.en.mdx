@@ -30,7 +30,7 @@ Check that both Stable feeds have the same previous version and that the checks 
 - Set `harness_upgrade_from` and `harness_upgrade_to` to two distinct published Harness versions. The Windows component upgrade check reuses these releases.
 - Leave `publish_feed`, `publish_from_runner`, and `create_github_release` off to prevent early publication. After both signing workflows pass, record their run IDs as `MAC_RUN` and `WIN_RUN` below.
 
-Run the following command from that commit on the maintainer machine. It needs permission to dispatch Actions and publish to `studio/` and `dsh-desk/feeds/`. Add `--dry-run` to check the candidates and baseline without publishing.
+Check out the signed commit on the maintainer machine, sign in with GitHub CLI and run the command below. GitHub Actions handles signing and upgrade checks. The maintainer machine uploads directly to KS3. The command uses a complete release credential pair from the environment or, when absent, the global Studio Host configuration. The account needs publish access to `studio/` and `dsh-desk/feeds/`. Add `--dry-run` to check the candidates and baseline without release credentials.
 
 ```sh
 pnpm publish-desktop-stable --mac-run "$MAC_RUN" --win-run "$WIN_RUN" \
