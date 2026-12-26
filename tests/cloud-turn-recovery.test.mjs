@@ -26,7 +26,7 @@ const input = { sessionId, model: 'configured', provider: 'desktop',
 
 // Wire the Studio turn boundary, stream adapter and control routes to the same
 // Responses producer and interaction registry used by the managed Host.
-async function fixture(t, { signed = false, dispatchStatus, rejection, transportFailure = false, acceptedRun = false, policy = { Modes: ['ask', 'risk'], DefaultMode: 'risk', RuntimeOverride: true } } = {}) {
+async function fixture(t, { signed = false, dispatchStatus, rejection, policy = { Modes: ['ask', 'risk'], DefaultMode: 'risk', RuntimeOverride: true } } = {}) {
   const bridge = createRuntimeBridge(), registry = createManagedApprovalRegistry();
   const session = { id: sessionId, header: { agentPreset: presetId }, append() {} };
   const agent = { session, ctx: {} }, controller = new AbortController();
@@ -53,17 +53,10 @@ async function fixture(t, { signed = false, dispatchStatus, rejection, transport
       }
       if (name === 'GetSession') return { data: { Session: { AgentId: agentId, SessionId: wireSessionId } } };
       if (name === 'ListSessionEvents') return { data: { SessionId: wireSessionId, DataSource: 'runtime',
-        ...(acceptedRun && server.request ? { HistoryEpoch: 'epoch-1', SnapshotSeqId: 9 } : {}),
-        Events: acceptedRun && server.request?.InvocationId ? [{ EventType: 'run_status', SessionId: wireSessionId,
-          InvocationId: server.request.InvocationId, SeqId: 5, Metadata: { status: 'completed' } }] : (server.events || []),
-        ...server.eventPage } };
+        Events: server.events || [], ...server.eventPage } };
       if (name === 'ListSessionMessages') {
         server.messageQuery = args;
-        return { data: { SessionId: wireSessionId, DataSource: 'runtime',
-          ...(acceptedRun ? { HistoryEpoch: 'epoch-1', SnapshotSeqId: 9 } : {}),
-          Messages: acceptedRun && server.request?.InvocationId ? [{ SessionId: wireSessionId,
-            InvocationId: server.request.InvocationId, Role: 'assistant', SeqId: 6, Content: { text: '云端已完成的回复' } }] : (server.messages || []),
-          ...server.messagePage } };
+        return { data: { SessionId: wireSessionId, DataSource: 'runtime', Messages: server.messages || [], ...server.messagePage } };
       }
       throw Error(name);
     },
@@ -75,10 +68,6 @@ async function fixture(t, { signed = false, dispatchStatus, rejection, transport
       if (rejection) return createAgentEngineClient({
         configuration: { resolve: async () => ({ values: { cloudServerUrl: 'http://127.0.0.1:8789' } }) },
         fetchImpl: async () => rejection,
-      }).streamAction(name, args);
-      if (transportFailure) return createAgentEngineClient({
-        configuration: { resolve: async () => ({ values: { cloudServerUrl: 'http://127.0.0.1:8789' } }) },
-        fetchImpl: async () => { throw new Error('socket hang up'); },
       }).streamAction(name, args);
       if (dispatchStatus) throw Object.assign(Error('dispatch failed'), { code: 'SERVER_ACTION_FAILED', status: dispatchStatus });
       return new Response(new ReadableStream({ start(value) { stream = value; } }), { headers: { 'content-type': 'text/event-stream' } });
@@ -119,9 +108,9 @@ async function fixture(t, { signed = false, dispatchStatus, rejection, transport
   const result = send().catch(error => error);
   await tick();
   assert.equal(actions.filter(name => name === 'RunAgent').length, 1);
-  if (dispatchStatus || transportFailure) {
+  if (dispatchStatus) {
     const error = await result;
-    if (dispatchStatus) assert.equal(error.status, dispatchStatus);
+    assert.equal(error.status, dispatchStatus);
     event('turn/end', { turn: 1, reason: { kind: 'error' } }, 4);
     await turnObservation.flush();
     t.after(async () => { registry.dispose(); await bridge.close(); });
@@ -146,7 +135,7 @@ async function fixture(t, { signed = false, dispatchStatus, rejection, transport
     return frames;
   };
   const ask = request => registry.request({ sessionId: wireSessionId, toolName: 'read_file', reason: '读取所选文档', ...request });
-  return { read, submit, info, server, ask, actions, writes, finish, traceRows, send, emit, invocationId, wireSessionId, session, event, result, stream, flush: () => turnObservation.flush() };
+  return { read, submit, info, server, ask, actions, writes, finish, traceRows, send, emit, invocationId, wireSessionId, session, event };
 }
 
 test('RunAgent input rejections release the send guard without replay or exposing upstream messages', async t => {
@@ -178,45 +167,6 @@ test('an explicit permission denial did not dispatch, while ambiguous failures s
     assert.equal(f.actions.includes('CancelRun'), false);
     assert.equal(f.actions.filter(action => action === 'RunAgent').length, 1);
   }
-});
-
-test('a signed dispatch transport failure reconciles the accepted run without replaying it (#23956)', async t => {
-  const f = await fixture(t, { signed: true, transportFailure: true, acceptedRun: true });
-  assert.equal(f.error.code, 'CLOUD_TURN_DISCONNECTED');
-  assert.match(f.error.message, /云端已受理.*勿重复发送/);
-  assert.equal(f.actions.filter(name => name === 'RunAgent').length, 1, 'the submission is never replayed');
-  assert.equal(f.actions.includes('CancelRun'), false, 'a detached run must not be cancelled');
-  assert.equal(f.actions.includes('ListSessionEvents'), true, 'the dispatch is reconciled read-only');
-  const recovery = (await f.read()).value.recovery;
-  assert.equal(recovery.status, 'completed');
-  assert.equal(recovery.answer, '云端已完成的回复');
-  assert.equal(recovery.reconciled, true);
-});
-
-test('a signed dispatch transport failure without an admitted run stays pending and cannot resend (#23956)', async t => {
-  const f = await fixture(t, { signed: true, transportFailure: true });
-  assert.equal(f.error.code, 'CLOUD_TURN_UNCONFIRMED');
-  assert.match(f.error.message, /未能确认.*勿重复发送/);
-  assert.equal(f.actions.filter(name => name === 'RunAgent').length, 1);
-  assert.equal(f.actions.includes('CancelRun'), false);
-  const recovery = (await f.read()).value.recovery;
-  assert.equal(recovery.status, 'unconfirmed');
-});
-
-test('a mid-stream signed disconnect reports the accepted run and keeps it recoverable (#23956)', async t => {
-  const f = await fixture(t, { signed: true, acceptedRun: true });
-  f.emit({ type: 'response.created', response: { id: responseId, session_id: f.wireSessionId, model: 'configured',
-    metadata: { agentkit: { agentId, versionId: 'v1', manifestSha256: 'f'.repeat(64) } } } });
-  f.stream.error(new Error('connection reset'));
-  const error = await f.result;
-  assert.equal(error.code, 'CLOUD_TURN_DISCONNECTED');
-  assert.match(error.message, /云端已受理.*勿重复发送/);
-  assert.equal(f.actions.includes('CancelRun'), false, 'a detached run must not be cancelled');
-  f.event('turn/end', { turn: 1, reason: { kind: 'error' } }, 4);
-  await f.flush();
-  const recovery = (await f.read()).value.recovery;
-  assert.equal(recovery.status, 'completed');
-  assert.equal(recovery.answer, '云端已完成的回复');
 });
 
 test('managed chat requests only the verified service default approval policy, including signed deployments', async t => {

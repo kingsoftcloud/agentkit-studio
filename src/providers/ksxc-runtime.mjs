@@ -78,7 +78,7 @@ export function createKsxcRuntime({ commandFor, connectionFor, companyConfig, co
   async function* withConnection(input, operation) {
     if (!isAbsolute(stateRoot)) throw new TypeError('KSXC state root must be absolute');
     input.signal?.throwIfAborted();
-    const command = await commandFor({ agentId: input.agentId });
+    const command = await commandFor();
     const payload = await command.validate();
     const connection = await requireConnection(input);
     const scope = createHash('sha256').update(JSON.stringify([input.userId, connection.accountId, input.agentId, input.cwd])).digest('hex');

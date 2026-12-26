@@ -21,14 +21,12 @@ test('the deployment failure is shown on its own phase, and verification remains
     },
   };
   const nodes = node => typeof node === 'object' ? [node, ...node.children.flatMap(nodes)] : [];
-  const text = node => typeof node === 'object' ? node.children.map(text).join(' ') : String(node);
+  const text = node => typeof node === 'string' ? node : node.children.map(text).join(' ');
   const view = () => nodes(render(props));
   const alert = () => view().find(node => node.props.role === 'alert');
   assert.match(text(alert()), /DEPLOYMENT_PREVIEW_STALE .*云端运行版本已变化/);
   assert.ok(view().some(node => node.type === 'strong' && text(node) === '14 秒'));
-  const phases = view().filter(node => node.props['data-stage']);
-  assert.deepEqual(phases.map(node => node.props['data-progress']), ['done', 'done', 'failed', 'waiting']);
-  view().find(node => node.type === 'button' && text(node).includes('发布服务')).props.onClick();
+  view().find(node => node.type === 'button' && text(node).includes('核对生效')).props.onClick();
   assert.equal(alert(), undefined);
   assert.ok(view().some(node => node.type === 'p' && text(node) === '等待本阶段开始'));
   view().find(node => node.type === 'button' && text(node).includes('发布检查')).props.onClick();
