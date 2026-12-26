@@ -300,8 +300,12 @@ const transientBootstrapTransport = new Set([
   'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT',
 ]);
 
+function bootstrapStatus(code) {
+  return (typeof code === 'number' || typeof code === 'string') && /^(0|[1-5][0-9]{2})$/.test(code) ? Number(code) : null;
+}
+
 function bootstrapBackoff(response, envelope) {
-  const status = response.ok ? Number(envelope?.Code) : response.status;
+  const status = response.ok ? bootstrapStatus(envelope?.Code) : response.status;
   if (![429, 502, 503, 504].includes(status)) return null;
   const retryAfter = response.headers.get('retry-after');
   if (retryAfter === null) return status === 429 ? null : 250;
@@ -538,12 +542,18 @@ function createClient({ configuration, credentials, fetchImpl = hostFetch, timeo
         response = await fetchImpl(url, { method: 'POST', headers, body, redirect: 'error', signal: deadline.signal });
         responseText = await response.text();
       } catch (error) {
+        // Once the gateway has rejected admission, a broken error body
+        // cannot turn that decision into a retryable socket failure.
+        if (bootstrap && response && !response.ok && !signal?.aborted) {
+          throw new AgentEngineError(response.status === 429 ? 'SERVER_RATE_LIMITED' : 'SERVER_ACTION_FAILED',
+            `${name} 请求失败（${response.status}）`, { action: name, requestId: response.headers.get('x-request-id') || requestId, status: response.status });
+        }
         if (bootstrap && !deadline.signal.aborted) {
           const cause = error?.cause?.code || error?.code;
           if (/^(CERT_|ERR_TLS_|UNABLE_TO_(GET|VERIFY)_|SELF_SIGNED_CERT|DEPTH_ZERO_SELF_SIGNED_CERT)/.test(cause || '')) {
             throw new AgentEngineError('DEPLOYMENT_TLS_UNTRUSTED', '无法验证云端对话入口证书', { action: name, requestId });
           }
-          if ((!response || response.ok) && transientBootstrapTransport.has(cause) && await waitToRetry(250)) {
+          if (transientBootstrapTransport.has(cause) && await waitToRetry(250)) {
             return requestAgainst(requestBase, allowInnerFallback);
           }
         }
@@ -561,7 +571,7 @@ function createClient({ configuration, credentials, fetchImpl = hostFetch, timeo
       if (bootstrap && await waitToRetry(bootstrapBackoff(response, envelope))) {
         return requestAgainst(requestBase, allowInnerFallback);
       }
-      if (bootstrap && deadline.signal.aborted) {
+      if (bootstrap && (deadline.signal.aborted || Date.now() >= expiresAt)) {
         throw new AgentEngineError(signal?.aborted ? 'REQUEST_CANCELLED' : 'SERVER_UNAVAILABLE',
           signal?.aborted ? '请求已取消' : '云端对话检查超时', { action: name, requestId });
       }
@@ -612,6 +622,9 @@ function createClient({ configuration, credentials, fetchImpl = hostFetch, timeo
       const nativeResource = ['RetrieveKnowledge', 'QueryMemorySdk', 'CreateMemorySdk', 'ListMemories', 'UpdateMemory', 'DeleteMemory'].includes(name)
         || ((allowedActions === managementActions || allowedActions === customMcpActions) && apiVersion === '2025-11-14')
         || (preserveEnvelope && name === 'ListSessions');
+      if (bootstrap && response.ok && bootstrapStatus(envelope.Code) === null) {
+        throw new AgentEngineError('SERVER_INVALID_RESPONSE', '云端对话检查返回无效状态', info);
+      }
       const codeValid = envelope?.Code == null ? nativeResource : [0, 200].includes(Number(envelope.Code));
       if (!response.ok || !envelope || !codeValid || envelope.Error || envelope.ResponseMetadata?.Error) {
         const status = !response.ok ? response.status : Number(envelope?.Code) || 502;
