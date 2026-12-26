@@ -77,3 +77,15 @@ test('the receipt lookup does not admit cloud-only Harness agents or look up loc
   assert.deepEqual(reads, []);
   await assert.rejects(workbench.get({ agentId: cloudAgentId }), { code: 'AGENT_WORKBENCH_NOT_FOUND' });
 });
+
+test('an empty managed response cannot turn an old Harness READY receipt into a live publication', async () => {
+  const { workbench } = fixture({ observe: () => ({ ...serving, metadata: { id: cloudAgentId },
+    deployment: { state: '', available: false, observedVersionId: null } }) });
+  const list = await workbench.list({ source: 'all', filter: 'linked' });
+  const detail = await workbench.get({ agentId });
+  assert.equal(list.statusCounts.unknown, 1);
+  for (const row of [list.items[0], detail]) {
+    assert.equal(agentPublicationStatus(row), 'unknown');
+    assert.equal(localPublicationStatus(row.localAgent, row.deployments, row.cloudStatus, row.cloudAgent), 'current');
+  }
+});

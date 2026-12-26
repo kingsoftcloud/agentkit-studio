@@ -20,6 +20,12 @@ function matchesHarnessTarget(receipt, observed) {
     && observed.source === 'agentengine-managed-runtime' && observed.spec?.runtime?.type === 'harness';
 }
 
+// An old local receipt is evidence of what was sent, not of current availability.
+function hasHarnessObservation(agent) {
+  return [agent.metadata.status, agent.deployment?.state, agent.deployment?.observedVersionId]
+    .some(value => typeof value === 'string' && value.trim());
+}
+
 function declarationScope(configuration) {
   const values = configuration?.values;
   return values?.cloudAccessKey && values.cloudSecretKey ? credentialScopes(values) : null;
@@ -154,7 +160,7 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
       const observeHarness = async (targets, cloud) => {
         if (!configuration) return;
         await observeTargets(targets, lookupSignal, configuration, (target, observed) => {
-          if (matchesHarnessTarget(target, observed)) cloud.set(target.cloudAgentId, cloudSummary(observed));
+          if (matchesHarnessTarget(target, observed) && hasHarnessObservation(observed)) cloud.set(target.cloudAgentId, cloudSummary(observed));
         });
       };
       const result = await listAgentWorkbench({ catalog, inventory, receipts, scope, unlinkedDrafts, warnings, options, failures, observeHarness });
@@ -300,6 +306,8 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
       const linkedHarness = selected?.runtime === 'harness' && selected.deploymentType === 'ManagedRuntime';
       if (observed && (observed.metadata?.id !== cloudAgentId || (linkedHarness && !matchesHarnessTarget(selected, observed)))) {
         warnings.push({ code: 'CLOUD_AGENT_ID_MISMATCH', message: '云端返回的 Agent 身份与所选对象不一致' });
+      } else if (observed && linkedHarness && !hasHarnessObservation(observed)) {
+        warnings.push({ code: 'CLOUD_AGENT_UNAVAILABLE', message: '云端未返回运行状态或已生效版本' });
       } else if (observed) {
         if (cloudOnly && (observed.source !== 'agentengine-managed-runtime' || observed.managedRuntime !== true || !isManagedRuntimeType(observed.spec?.runtime?.type))) throw notFound();
         cloudAgent = cloudSummary(observed);
