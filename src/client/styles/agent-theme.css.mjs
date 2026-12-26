@@ -609,6 +609,15 @@ tr:is(:hover,:focus-within) .ak-agent-name-line > button[aria-label] { opacity: 
 .ak-release-history > .af-section-head > .af-section-side { min-width: 0; max-width: 100%; flex: 0 1 512px; }
 .ak-release-filters { width: 100%; }
 .ak-release-filters .ak-agent-search-box { flex: 1 1 236px; }
+.ak-release-filters .ak-agent-search-box .ak-agent-search { width: 100%; }
+.ak-release-identity { display: flex; align-items: center; gap: 4px; min-width: 108px; }
+.ak-release-identity .af-btn[title="复制发布 ID"] { padding: 2px; flex: none; }
+.ak-release-history .ak-release-identity .ak-publication-id { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: clamp(90px, 11vw, 160px); }
+.ak-workbench-version-table .af-btn:is(.ak-publication-id,.ak-release-version-id) { color: var(--agent-blue-text); }
+.ak-release-origin, .ak-release-live { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 12px; white-space: nowrap; }
+.ak-release-origin[data-source="studio"] { color: light-dark(#6941b8, #c8adff); background: light-dark(#f4efff, #392d53); }
+.ak-release-origin[data-source="console"], .ak-release-live { color: var(--agent-blue-text); background: light-dark(#edf3ff, #233452); }
+.ak-release-live { margin-inline-start: 6px; }
 .ak-release-history .ak-workbench-version-table table { min-width: 680px; }
 .ak-release-history .ak-workbench-version-table table[aria-label="云端发布记录"] { min-width: 780px; }
 .ak-workbench-version-card .ak-workbench-version-table table { min-width: 620px; }

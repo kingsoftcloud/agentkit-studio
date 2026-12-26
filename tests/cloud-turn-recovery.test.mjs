@@ -206,11 +206,17 @@ for (const signed of [false, true]) {
   });
 
   test(`a ${route} reset before the first event reconciles the exact invocation (#23956)`, async t => {
-    for (const acceptedRun of [false, true]) {
+    for (const [acceptedRun, eventPage, confirmed] of [[false, {}, false], [true, {}, true],
+      [true, { DataSource: 'control' }, false], [true, { HistoryEpoch: undefined }, false],
+      [true, { PersistenceDegraded: true }, false], [true, { CursorCompatibleWithRuntime: false }, false]]) {
       const f = await fixture(t, { signed, acceptedRun, startStream: false });
+      f.server.eventPage = eventPage;
       f.stream.error(new TypeError('private transport error'));
       const error = await f.result;
-      assert.equal(error.code, acceptedRun ? 'CLOUD_TURN_DISCONNECTED' : 'CLOUD_TURN_UNCONFIRMED');
+      assert.equal(error.code, confirmed ? 'CLOUD_TURN_DISCONNECTED' : 'CLOUD_TURN_UNCONFIRMED');
+      f.event('turn/end', { turn: 1, reason: { kind: 'error' } }, 4);
+      await f.flush();
+      if (!confirmed) assert.equal((await f.read()).value.recovery.status, 'unconfirmed');
       assert.match(error.message, /勿重复发送/);
       assert.equal(f.actions.filter(name => name === 'RunAgent').length, 1);
       assert.equal(f.actions.includes('CancelRun'), false);

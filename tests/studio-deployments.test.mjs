@@ -11,6 +11,7 @@ import { createAgentStore } from '../src/agent-store.mjs';
 import { createPortableBundles, verifyPortableBundle } from '../src/portable-bundle.mjs';
 import { createOperationManager } from '../src/studio-operations.mjs';
 import { createStudioDeployments } from '../src/studio-deployments.mjs';
+import { createDeploymentPublications } from '../src/deployment-publications.mjs';
 import { createStudioRoutes } from '../src/host/routes/index.mjs';
 import { createAgentRoutes } from '../src/host/routes/agents.mjs';
 import { createDeploymentRoutes } from '../src/host/routes/deployments.mjs';
@@ -396,6 +397,37 @@ test('DSH Native KSMem publication records the manifest and request component bi
   });
   assert.deepEqual(manifest.resources.memory, { id: 'ksmem-1221', region: 'cn-beijing-6' });
   assert.deepEqual(payload.ComponentConfig, { Memory: { Id: 'ksmem-1221' } });
+});
+
+test('failure filter reconciles interrupted submissions against the same scoped receipt as history', async () => {
+  const agentId = 'ar-local-0123456789abcdef';
+  const job = { id: 'op', resourceId: agentId, createdAt: '2026-01-01T10:00:00Z', status: 'failed',
+    metadata: { scope: 'a', targetId: 'target' }, progress: { buildId: 'build' } };
+  const receipt = { id: 'target', plan: { agentId, credentialScope: 'a', buildId: 'build' },
+    createdAt: '2026-01-01T10:01:00Z', lastCheckedAt: new Date().toISOString() };
+  const service = createDeploymentPublications({
+    scopesFor: async () => ['a'], store: { get: async () => receipt },
+    operations: { list: async () => [{ ...job, metadata: { scope: 'other' } }, job],
+      events: async () => [{ type: 'operation.interrupted', at: '2026-01-01T10:02:00Z' }] },
+    refresh: () => assert.fail('filter must not refresh cloud state'),
+  });
+  const check = async state => {
+    assert.equal((await service.workbenchPublicationFailures()).has(agentId), state === 'failed');
+    assert.equal((await service.publications(agentId)).items[0].state, state);
+  };
+  Object.assign(receipt, { state: 'READY', platformVersionId: 'v1' });
+  await check('succeeded');
+  delete receipt.platformVersionId;
+  receipt.state = 'CREATE_UNKNOWN';
+  await check('unknown');
+  receipt.createdAt = '2026-01-01T10:03:00Z';
+  await check('failed');
+  job.status = 'succeeded';
+  job.result = { deploymentId: receipt.id };
+  receipt.state = 'ACTION_REQUIRED';
+  await check('failed');
+  receipt.plan.buildId = 'different';
+  assert.equal((await service.workbenchPublicationFailures()).has(agentId), false);
 });
 
 test('one-click publication reconciles a lost create response without a second cloud write', async t => {
