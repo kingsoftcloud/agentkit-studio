@@ -20,6 +20,7 @@ import { legacyMemoryBindings } from './legacy-memory-tools.mjs';
 import { isRoutableRuntimeType, isNativeTurnRuntimeType } from './runtime-contract.mjs';
 import { cloudAgentModels, CLOUD_PROVIDER } from './cloud-chat-contract.mjs';
 import { CODEX_PROVIDER } from './providers/codex-models.mjs';
+import { ksxcUsesCloudAuth } from './ksxc-auth-env.mjs';
 import { dshModelRoute, isNativeModelProfileId, legacyKingsoftDefault } from './model-route.mjs';
 
 export { dshModelRoute } from './model-route.mjs';
@@ -425,6 +426,12 @@ export class DshPresetAdmission {
       error.code = eligibility.code;
       error.details = { agentId, ...(eligibility.unsupported ? { unsupported: eligibility.unsupported } : {}), ...(eligibility.runtime ? { runtime: eligibility.runtime } : {}) };
       throw error;
+    }
+    // Restored definitions still identify earlier transcripts. A new local
+    // session, however, cannot execute with credentials owned by the cloud.
+    if (eligibility.local && eligibility.runtime === 'ksxc' && ksxcUsesCloudAuth(agent.spec?.runtime?.authMode)
+        && (!allowUnavailableResources || requireModelSelection)) {
+      throw Object.assign(new Error('此 Agent 使用云端 KSXC 凭据，请部署后从云端实例对话。'), { code: 'KSXC_AUTH_DEPLOYMENT_REQUIRED' });
     }
     const buildId = agent.buildId || '';
     if (buildId) {

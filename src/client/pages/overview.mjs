@@ -4,6 +4,7 @@ import { requestManualAgentCreate } from '../state/agent-create-intent.mjs';
 import { operationalId } from '../state/operational-data.mjs';
 import { readOverview } from '../state/overview-data.mjs';
 import { requestAgentDetail } from '../state/agent-detail-intent.mjs';
+import { ksxcUsesCloudAuth } from '../../ksxc-auth-env.mjs';
 
 function agentIdentity(agent) {
   return String(agent?.metadata?.id || agent?.id || '');
@@ -192,6 +193,7 @@ export function createOverviewPage({ ui, hostRemote, actions, window = globalThi
         const metadata = agent?.metadata || agent || {};
         const id = agentIdentity(agent);
         const runtime = agent?.spec?.runtime?.type || agent?.runtime?.type || 'harness';
+        const cloudOnly = runtime === 'ksxc' && metadata.local !== false && ksxcUsesCloudAuth(agent.spec?.runtime?.authMode);
         const revision = Number(metadata.revision || 1);
         const built = agent?.builds?.some(build => String(build?.status || '').toUpperCase() === 'SUCCEEDED' && Number(build?.revision || 1) === revision);
         return h('article', { key: id, className: 'studio-overview-agent-row', 'data-overview-agent': id },
@@ -202,7 +204,8 @@ export function createOverviewPage({ ui, hostRemote, actions, window = globalThi
               h('strong', null, metadata.name || '未命名智能体'),
               h('span', { className: 'studio-overview-row-meta' }, `${RUNTIME_LABELS[runtime] || runtime} · r${revision} · ${formatDate(metadata.updatedAt || agent?.updatedAt || metadata.createdAt || agent?.createdAt)}`))),
           state(built ? '已构建' : '配置中', built ? 'ok' : 'neutral'),
-          !ui.agentPresetsUnavailable && h('button', { type: 'button', className: 'studio-overview-row-action', disabled: !id || Boolean(bindingAgent),
+          !ui.agentPresetsUnavailable && h('button', { type: 'button', className: 'studio-overview-row-action', disabled: !id || cloudOnly || Boolean(bindingAgent),
+            title: cloudOnly ? '请在智能体详情中切换到已发布的云端 Agent 对话。' : undefined,
             onClick: () => void bindAgent(id) }, bindingAgent === id ? '绑定中…' : '对话'));
       })) : empty(connection.catalogStatus === 'loading' ? '正在读取智能体…' : !catalogReady ? '暂时无法读取智能体'
         : partial ? '暂时没有可显示的智能体' : '还没有创建智能体', catalogReady && link('浏览模板', () => onNavigate?.('experts'))));

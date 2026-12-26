@@ -58,7 +58,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
   const AgentAvatar = createAgentAvatar(ui);
   const ExpandableText = createExpandableText(ui);
   const AgentBuildComparison = createAgentBuildComparison({ ui, hostRemote });
-  const { ReleaseHistory, VersionDiff, CurrentVersion } = createCloudReleaseViews({ ui, hostRemote });
+  const { ReleaseHistory, VersionDiff, CurrentVersion } = createCloudReleaseViews({ ui, hostRemote, window });
   const CloudAgentVersions = createCloudAgentVersions({ ui, hostRemote, VersionDiff });
   const CloudDraftRestore = createCloudDraftRestore({ ui, hostRemote });
   const Sessions = createObservationSessions({ ui, hostRemote });
@@ -567,7 +567,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
           onCloudRollback, onRelease: version => {
             if (!version?.ReleaseId) return;
             openRelease({ AgentId: cloudId, ReleaseId: version.ReleaseId, VersionId: version.VersionId,
-              VersionName: version.VersionName, ReleaseState: version.Status });
+              VersionName: version.VersionName });
           } });
       }
       body = h('div', { className: 'ak-workbench-subview' },

@@ -42,7 +42,7 @@ export function createAgentWorkbench({ agentStorePromise, agentCatalogPromise, s
       const service = await deployments();
       const receipts = await service.workbenchReceipts(configuration);
       if (failures && service.workbenchPublicationFailures) {
-        const failed = await service.workbenchPublicationFailures(configuration).catch(() => {
+        const failed = await service.workbenchPublicationFailures(configuration, receipts).catch(() => {
           warnings.push({ code: 'PUBLICATION_HISTORY_UNAVAILABLE', message: '暂时无法核对最近的发布记录' });
           return [];
         });

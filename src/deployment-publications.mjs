@@ -208,6 +208,64 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       || record.versions?.some(version => version.id === rolloutId && version.plan.buildId === buildId);
   }
 
+  async function publicationReceipt(row, scopes, events) {
+    const { targetId, rolloutId } = row.metadata;
+    const buildId = row.progress?.buildId;
+    if (!buildId || !targetId) return null;
+    const record = await store.get(targetId);
+    if (!matchesPublication(record, { agentId: row.resourceId, scopes, rolloutId, buildId })) return null;
+    // Retries may share a creation key. A receipt without a recorded handoff
+    // belongs to this job only if it was created within its execution window.
+    if (!rolloutId && row.result?.deploymentId !== targetId) {
+      const receiptAt = Date.parse(record.createdAt);
+      if (!(receiptAt >= Date.parse(row.createdAt))) return null;
+      if (!isActive(row.status)) {
+        const interruptedAt = (events ?? await operations.events(row.id)).find(event => event.type === 'operation.interrupted')?.at;
+        if (!(receiptAt <= Date.parse(interruptedAt))) return null;
+      }
+    }
+    return record;
+  }
+
+  function publicationOutcome(row, record) {
+    const { rolloutId } = row.metadata;
+    const actualVersion = rolloutId ? record?.versions?.find(item => item.id === rolloutId) : record;
+    const platformId = actualVersion?.platformVersionId;
+    const versionConfirmed = Boolean(platformId || (rolloutId && actualVersion?.plan.deploymentType === 'Container'));
+    const activeRollout = rolloutId ? findRollout(record, rolloutId) : null;
+    const verifying = record?.cloudAgentId && (!rolloutId || activeRollout?.targetVersion || versionConfirmed);
+    const missingPlatformVersion = record?.state === 'READY' && !rolloutId && !versionConfirmed;
+    // RUNNING can precede the version receipt. Keep checking the same submission,
+    // but never let a stale or missing target keep the progress indicator active forever.
+    const checkingVersion = missingPlatformVersion || (activeRollout?.status === 'APPLYING' && activeRollout.plan.deploymentType === 'ManagedRuntime');
+    const checkStartedAt = activeRollout?.startedAt || row.updatedAt;
+    const checkExpired = checkingVersion && Date.now() - Date.parse(checkStartedAt) >= versionCheckWindowMs;
+    const unknown = unknownReceiptStates.has(record?.state) || checkExpired;
+    const failed = record ? activeRollout?.status === 'FAILED' || failedReceiptStates.has(record.state) : row.status === 'failed' || row.status === 'cancelled';
+    const state = versionConfirmed ? 'succeeded' : failed ? 'failed' : unknown ? 'unknown' : 'running';
+    return { actualVersion, platformId, versionConfirmed, activeRollout, verifying, checkExpired, state };
+  }
+
+  // Use the same evidence as the publication history without polling cloud
+  // state for every list row. Only failures or unresolved receipts need a read.
+  async function workbenchPublicationFailures(resolved, receipts) {
+    const [scopes, history] = await Promise.all([scopesFor(resolved), operations.list({ kind })]);
+    const latest = new Map();
+    for (const row of history) {
+      if (scopes.includes(row.metadata?.scope) && !latest.has(row.resourceId)) latest.set(row.resourceId, row);
+    }
+    const targets = receipts && new Map(receipts.map(item => [item.id, item]));
+    const failures = new Set();
+    await Promise.all([...latest.values()].map(async row => {
+      const target = targets?.get(row.metadata.targetId);
+      if (targets && !['failed', 'cancelled'].includes(row.status)
+          && !failedReceiptStates.has(target?.state) && target?.rollout?.status !== 'FAILED') return;
+      const record = await publicationReceipt(row, scopes);
+      if (record?.state !== 'DELETED' && publicationOutcome(row, record).state === 'failed') failures.add(row.resourceId);
+    }));
+    return failures;
+  }
+
   async function publications(agentId, signal, limit = 15) {
     if (!/^ar-local-[a-f0-9]{16}$/.test(agentId || '')) return { items: [] };
     const scopes = await scopesFor();
@@ -217,20 +275,7 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       const { targetId, rolloutId, revision, agentName, previousPlatformVersionId, operator } = row.metadata;
       const { buildId, buildReused, stage = 'check' } = row.progress || {};
       const operationEvents = await operations.events(row.id);
-      let record = buildId ? await store.get(targetId) : null;
-      // Never infer the result of this publication from an unrelated update
-      // to the same instance, or from a cached status for a different build.
-      const intent = { agentId, scopes, rolloutId, buildId };
-      if (!matchesPublication(record, intent)) record = null;
-      // First-publish retries share the creation key for the same target.
-      // Without a recorded handoff, only recover a receipt created while this
-      // operation was running. A later retry cannot turn a failure into success.
-      if (record && !rolloutId && row.result?.deploymentId !== targetId) {
-        const receiptAt = Date.parse(record.createdAt);
-        const interruptedAt = operationEvents.find(event => event.type === 'operation.interrupted')?.at;
-        const inFlight = isActive(row.status) || receiptAt <= Date.parse(interruptedAt);
-        if (!(inFlight && receiptAt >= Date.parse(row.createdAt))) record = null;
-      }
+      let record = await publicationReceipt(row, scopes, operationEvents);
       let refreshError;
       if (index === 0 && record && !failedReceiptStates.has(record.state)
         && (record.cloudAgentId || !isActive(row.status))
@@ -238,26 +283,12 @@ export function createDeploymentPublications({ localStore, store, operations, bu
         && !(Date.now() - Date.parse(record.lastCheckedAt || '') < 2500)) {
         try {
           await refresh(targetId);
-          const latest = await store.get(targetId);
-          record = matchesPublication(latest, intent) ? latest : null;
+          record = await publicationReceipt(row, scopes, operationEvents);
         }
         catch (error) { refreshError = { code: error.code, message: '暂未读到云端结果，稍后会自动核对' }; }
       }
       signal?.throwIfAborted();
-      const actualVersion = rolloutId ? record?.versions?.find(item => item.id === rolloutId) : record;
-      const platformId = actualVersion?.platformVersionId;
-      const versionConfirmed = Boolean(platformId || (rolloutId && actualVersion?.plan.deploymentType === 'Container'));
-      const activeRollout = rolloutId ? findRollout(record, rolloutId) : null;
-      const verifying = record?.cloudAgentId && (!rolloutId || activeRollout?.targetVersion || versionConfirmed);
-      const missingPlatformVersion = record?.state === 'READY' && !rolloutId && !versionConfirmed;
-      // RUNNING can precede the version receipt. Keep checking the same submission,
-      // but never let a stale or missing target keep the progress indicator active forever.
-      const checkingVersion = missingPlatformVersion || (activeRollout?.status === 'APPLYING' && activeRollout.plan.deploymentType === 'ManagedRuntime');
-      const checkStartedAt = activeRollout?.startedAt || row.updatedAt;
-      const checkExpired = checkingVersion && Date.now() - Date.parse(checkStartedAt) >= versionCheckWindowMs;
-      const unknown = unknownReceiptStates.has(record?.state) || checkExpired;
-      const failed = record ? activeRollout?.status === 'FAILED' || failedReceiptStates.has(record.state) : row.status === 'failed' || row.status === 'cancelled';
-      const state = versionConfirmed ? 'succeeded' : failed ? 'failed' : unknown ? 'unknown' : 'running';
+      const { actualVersion, platformId, versionConfirmed, activeRollout, verifying, checkExpired, state } = publicationOutcome(row, record);
       const events = operationEvents.filter(event => event.type === 'operation.progress')
         .map(event => ({ at: event.at, stage: event.data.stage }));
       const plan = actualVersion?.plan || activeRollout?.plan;
@@ -268,7 +299,7 @@ export function createDeploymentPublications({ localStore, store, operations, bu
         submittedAt: row.status === 'succeeded' ? row.updatedAt : undefined,
         confirmedAt: versionConfirmed ? (rolloutId ? actualVersion.completedAt : record.platformVersionConfirmedAt) : undefined,
         checkedAt: !versionConfirmed ? record?.lastCheckedAt : undefined,
-        failedAt: failed && (row.status === 'failed' || row.status === 'cancelled') ? row.updatedAt : undefined,
+        failedAt: state === 'failed' && (row.status === 'failed' || row.status === 'cancelled') ? row.updatedAt : undefined,
         targetPlatformVersionId: platformId || activeRollout?.targetVersion,
         ...(record ? { deploymentId: targetId, cloudAgentId: record.cloudAgentId, deploymentState: record.state } : {}),
         ...(versionConfirmed ? { platformVersionId: platformId || null } : {}),
@@ -280,5 +311,5 @@ export function createDeploymentPublications({ localStore, store, operations, bu
     return { items, total: history.length };
   }
 
-  return { preparePublication, publish, publications };
+  return { preparePublication, publish, publications, workbenchPublicationFailures };
 }

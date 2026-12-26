@@ -129,6 +129,8 @@ export function createCloudAgentVersions({ ui, hostRemote, VersionDiff }) {
         .filter(([,value]) => typeof value === 'string' && value.length).map(([label, value]) => h('div', { key: label },
           h('dt', null, label), h('dd', null, redactDiagnosticText(value))))),
       h('div', { className: 'ak-workbench-row' },
+        VersionDiff && baseline && baseline.VersionId !== inspected.VersionId
+          && Button({ size: 'sm', variant: 'outline', onClick: () => { setInspectedId(null); setComparison(inspected); } }, '与基准版本对比'),
         VersionDiff && Button({ size: 'sm', variant: 'outline', onClick: () => { setBaseline(inspected); setInspectedId(null); } }, '设为对比基准'),
         inspected.ReleaseId && onRelease ? Button({ size: 'sm', variant: 'outline', onClick: () => { setInspectedId(null); onRelease(inspected); } }, '查看发布详情') : null,
         rollbackAction(inspected))),
