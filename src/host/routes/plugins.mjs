@@ -1,6 +1,6 @@
 /** plugins operations; authentication and lifetime belong to the dispatcher.
  *
- * DSH owns the DSH plugin market (its official 已安装 / 发现 tabs read the plugin
+ * DSH owns the DSH plugin market (its official 我的 / 发现 tabs read the plugin
  * index), so Studio only contributes the independent Codex ecosystem here.
  */
 export function createPluginRoutes({ getCodexPlugins }) {

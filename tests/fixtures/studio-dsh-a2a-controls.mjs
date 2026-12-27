@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createAgentStore } from '../../src/agent-store.mjs';
 import { mountStudioHost } from '../../src/host/bootstrap.mjs';
+import { executeNativeDshToolCall } from '../../src/providers/native-dsh-tool-call.mjs';
 import { createNativeA2aTaskState } from '../../src/client/state/native-a2a.mjs';
 export const name = 'studio-dsh-a2a-controls-proof';
 export const inject = ['loader', 'llm', 'sessions', 'agents', 'agentPresets', 'credentials', 'connection', 'webServer', 'sessionController'];
@@ -113,7 +114,8 @@ export async function apply(ctx, options) {
           await agent.externalTurns.start(async ({ turn }) => ({ contract: 'dsh.external-turn/v1', turn,
             engine: 'test-original-dsh-tool/v1', binding: callId }), async ({ signal }) => {
             assert.equal(await ctx.sessions.flush(agent.session), true);
-            result = await registry.execute({ agent, name: 'call_a2a_agent', callId, arguments: { agent: 'remote', message }, signal });
+            result = await executeNativeDshToolCall(registry, { agent, name: 'call_a2a_agent', callId,
+              arguments: { agent: 'remote', message }, signal });
             return { reason: { kind: 'completed' } };
           });
           assert.equal(await ctx.sessions.flush(agent.session), true);

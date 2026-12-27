@@ -13,7 +13,7 @@ test('paged request lookup returns the exact older turn, never the latest answer
   const events = [...turn(1, 'request-1', 'first'), ...turn(2, 'request-2', 'second')].map((event, seq) => ({ ...event, seq }));
   const controller = {
     projections: async () => ({ asOfSeq: 7 }),
-    page: async ({ beforeSeq = 8 }) => ({ records: events.slice(Math.max(0, beforeSeq - 3), beforeSeq).map(event => ({ type: 'event', event })), hasMore: beforeSeq > 3 }),
+    events: async ({ beforeSeq = 8 }) => ({ records: events.slice(Math.max(0, beforeSeq - 3), beforeSeq).map(event => ({ type: 'event', event })), hasMore: beforeSeq > 3 }),
   };
   const result = await readNativeRequestEvents(controller, 'session', 'request-1', new AbortController().signal);
   assert.equal(result[2].data.message.content[0].text, 'first');
@@ -33,7 +33,7 @@ test('native continuation keeps the existing preset/model and deduplicates throu
       prompts++;
       for (const event of turn(prompts, requestId, content[0].text)) events.push({ ...event, seq: events.length });
     },
-    page: async () => ({ records: events.map(event => ({ type: 'event', event })) }),
+    events: async () => ({ records: events.map(event => ({ type: 'event', event })) }),
   };
   const services = { sessionController: controller, sessions: { flush: async actual => { assert.equal(actual, session); flushes++; return true; } },
     agents: { withoutInitiator: work => work() }, permissionPresets: { set() {} }, approval: { setPolicy: (_agent, policy) => assert.equal(policy, 'never') } };
@@ -54,7 +54,7 @@ test('legacy request lookup finds an inherited native header on an earlier histo
   const pages = [];
   const controller = {
     projections: async () => ({ asOfSeq: events.length - 1 }),
-    page: async ({ beforeSeq = events.length }) => {
+    events: async ({ beforeSeq = events.length }) => {
       pages.push(beforeSeq);
       return { records: events.slice(Math.max(0, beforeSeq - 4), beforeSeq).map(event => ({ type: 'event', event })), hasMore: beforeSeq > 4 };
     },
@@ -76,7 +76,7 @@ test('a failed turn that recorded no user message surfaces the recorded failure 
       events.push({ type: 'turn/start', data: { turn: 1 }, seq: events.length });
       events.push({ type: 'turn/end', data: { turn: 1, reason: { kind: 'failed', error: { code: 'MANAGED_RESOURCE_SERVER_UNAVAILABLE', message: 'resource server unavailable' } } }, seq: events.length });
     },
-    page: async () => ({ records: events.map(event => ({ type: 'event', event })) }),
+    events: async () => ({ records: events.map(event => ({ type: 'event', event })) }),
   };
   const services = { sessionController: controller, sessions: { flush: async () => true }, agents: { withoutInitiator: work => work() }, permissionPresets: { set() {} }, approval: { setPolicy() {} } };
   const run = createNativeAutomationRunner({ reuseSession: true, getService: name => services[name], admit: async () => ({ presetId: 'frozen-r1' }) });
@@ -91,7 +91,7 @@ test('an absent request keeps the missing-request code when the session ended cl
     create: async () => {}, selectModel: async () => {},
     resolveAgent: async () => ({ agent: { whenIdle: async () => {}, cancel() {} } }),
     prompt: async () => {},
-    page: async () => ({ records: events.map(event => ({ type: 'event', event })) }),
+    events: async () => ({ records: events.map(event => ({ type: 'event', event })) }),
   };
   const services = { sessionController: controller, sessions: { flush: async () => true }, agents: { withoutInitiator: work => work() }, permissionPresets: { set() {} }, approval: { setPolicy() {} } };
   const run = createNativeAutomationRunner({ reuseSession: true, getService: name => services[name], admit: async () => ({ presetId: 'frozen-r1' }) });
@@ -107,7 +107,7 @@ for (const pageSize of [3, 200]) test(`OAuth replay keeps original request ident
   const events = [...original, ...resumed].map((event, seq) => ({ ...event, seq }));
   const controller = {
     projections: async () => ({ asOfSeq: events.length - 1 }),
-    page: async ({ beforeSeq = events.length }) => ({ records: events.slice(Math.max(0, beforeSeq - pageSize), beforeSeq).map(event => ({ type: 'event', event })), hasMore: beforeSeq > pageSize }),
+    events: async ({ beforeSeq = events.length }) => ({ records: events.slice(Math.max(0, beforeSeq - pageSize), beforeSeq).map(event => ({ type: 'event', event })), hasMore: beforeSeq > pageSize }),
   };
   const result = await readNativeRequestEvents(controller, 'session', 'request', new AbortController().signal, { includeRequestHeader: true });
   assert.equal(result.find(event => event.type === 'user/message').data.source.requestFingerprint, 'original-fingerprint');
@@ -120,7 +120,7 @@ test('OAuth replay fails closed when the original request identity is missing', 
   const events = turn(2, 'request', 'completed result').map((event, seq) => ({ ...event, seq }));
   events[1].data.source.kind = 'mcp-oauth';
   const controller = { projections: async () => ({ asOfSeq: events.length - 1 }),
-    page: async () => ({ records: events.map(event => ({ type: 'event', event })) }) };
+    events: async () => ({ records: events.map(event => ({ type: 'event', event })) }) };
   await assert.rejects(readNativeRequestEvents(controller, 'session', 'request', new AbortController().signal, { includeRequestHeader: true }),
     { code: 'RUNTIME_REQUEST_HISTORY_UNAVAILABLE' });
 });

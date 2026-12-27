@@ -140,7 +140,7 @@ for (const scenario of ['chat', 'key', 'oauth', 'mixed', 'waiting']) test(`indep
       approval: { setPolicy() {} }, permissionPresets: { set() {} },
       sessionController: { create: async () => {}, resolveAgent: async () => ({ agent }),
         projections: async () => ({ asOfSeq: nativeEvents.length }),
-        page: async () => ({ records: nativeEvents.map(event => ({ type: 'event', event })) }),
+        events: async () => ({ records: nativeEvents.map(event => ({ type: 'event', event })) }),
         prompt: async request => { prompts++; launch(request.content[0].text); } } };
     const runner = createNativeAutomationRunner({ getService: name => services[name], timeoutMs: 5000,
       admit: async () => ({ presetId: 'fixture' }) });

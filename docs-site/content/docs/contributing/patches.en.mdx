@@ -17,18 +17,26 @@ approach: **keep changes on a maintenance branch and treat the patches as that b
 
 | Fact | Value | Source |
 | --- | --- | --- |
-| Pinned baseline version | `0.3.0-rc.2` | `version` in `dsh-pin.json` |
-| Baseline commit | `3c8592f5…` (full SHA) | `commit` / `baseCommit` in `dsh-pin.json` |
-| Upstream ref | `dsh-v0.3.0-rc.2` | `ref` in `dsh-pin.json` |
-| Current patch series | Entries in `patches` | `patches/dsh-v0.3.0-rc.2/manifest.json` |
+| Pinned baseline version | `0.4.0-rc.1` | `version` in `dsh-pin.json` |
+| Baseline commit | `a27af8b2…` (full SHA) | `commit` / `baseCommit` in `dsh-pin.json` |
+| Upstream ref | `dsh-v0.4.0-rc.1` | `ref` in `dsh-pin.json` |
+| Current patch series | Entries in `patches` | `patches/dsh-v0.4.0-rc.1/manifest.json` |
 | Retired patches | See the retired entries in the current manifest | `retired` in the same file |
-| Patch directory | `patches/dsh-v0.3.0-rc.2/` | `patchDirectory` in `dsh-pin.json` |
+| Patch directory | `patches/dsh-v0.4.0-rc.1/` | `patchDirectory` in `dsh-pin.json` |
 
 <Callout type="warn" title="Do not write version numbers from memory">
   Historical directories retain the source and checksums for each baseline. Use the `patchDirectory` field in `dsh-pin.json` to select the active series.
 </Callout>
 
-## RC.2 integration
+## DSH 0.4.0-rc.1 and Codex 0.180.0
+
+Studio now reads session history through `sessionController.events`. Patch `080` resumes interrupted external turns through `agents.resume`. Patch `081` reports the position of a malformed credential reference and keeps its key and value out of logs.
+
+The native plugin manager now lists RouteMind under built-ins and puts its switch in the detail pane. Patches `091` and `092` preserve Studio-managed actions there. Patch `085` keeps a closing global panel from hiding the returning session’s sidebar.
+
+Patch `004` stays retired. With the new baseline, the native sidebar handles panel selection and keyboard navigation. All 23 panel list tests and 47 sidebar root tests passed against the exported Host.
+
+## Changes retained from DSH 0.3.0-rc.2
 
 Studio registers the model page through the DSH `settings.section` slot. The page uses the native provider catalog, settings and credential services. Online discovery goes through `models/probe`. Cordis scopes the pi-ai discovery registration to its offline catalog so a direct `llm.discoverModels` call cannot send a stored key to a supplied endpoint. This replaces patch `107`.
 
@@ -46,7 +54,7 @@ For client integration, look up the [official DSH extension points](../reference
 
 ```text
 dsh-pin.json                       Pinned baseline: version / commit / ref / patchDirectory / digests
-patches/dsh-v0.3.0-rc.2/
+patches/dsh-v0.4.0-rc.1/
 ├─ 009-desktop-product-package.patch   Sequence number + name + .patch
 ├─ 080-native-owned-turn-recovery-and-dispatch.patch
 ├─ …                                   Applied in ascending order
@@ -59,12 +67,12 @@ patches/dsh-v0.3.0-rc.2/
 ├─ 108-generated-host-contracts.patch
 ├─ manifest.json                       Review metadata: category, risk, dependencies, verification, exit condition
 └─ source.json                         Export descriptor: commit sequence, tree, bundle digest
-host-source/dsh-v0.3.0-rc.2/
+host-source/dsh-v0.4.0-rc.1/
 └─ maintenance.bundle                  Git bundle with the baseline prerequisite and the maintenance branch
 ```
 
 `PATCH_ROOT` is derived by the `Makefile` from `patchDirectory` in `dsh-pin.json`, defaulting to
-`patches/dsh-v0.3.0-rc.2`. `DSH_MAINTENANCE_ROOT` is your own maintenance checkout and must be set
+`patches/dsh-v0.4.0-rc.1`. `DSH_MAINTENANCE_ROOT` is your own maintenance checkout and must be set
 explicitly.
 
 ## The four-step workflow

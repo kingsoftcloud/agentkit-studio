@@ -223,7 +223,7 @@ test('managed native Mux uses a one-use loopback grant and revokes the session P
       const lifetime = new AbortController();
       return { ...options, signal: lifetime.signal, dispose: async () => lifetime.abort() };
     } },
-    'connection.authentication': { register: value => { provider = value; } },
+    'connection:authentication': { register: value => { provider = value; } },
     remoteAccess: { registerPolicy: (_, value) => { policy = value; } },
     webServer: { getOrigin: () => 'http://127.0.0.1:' + backend.address().port },
     typertGateway: { invoke() {}, stream() {} },

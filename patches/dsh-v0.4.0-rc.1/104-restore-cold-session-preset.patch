@@ -1,0 +1,172 @@
+diff --git a/docs/config-catalog.md b/docs/config-catalog.md
+index f08af8cfff645223f7ee4221a598f32ab8915d75..8569cd27c7c99b4b8cce54dc17af5fec69e1b1db 100644
+--- a/docs/config-catalog.md
++++ b/docs/config-catalog.md
+@@ -3226,6 +3226,8 @@ export interface PiAiModelProfile {
+    * declares the offered levels and their wire spellings.
+    */
+   reasoningEfforts?: false | PiAiReasoningEfforts
++  /** Supported effort used for this model before the route's reasoning default. */
++  defaultReasoningEffort?: ModelThinkingLevel
+   /** pi-ai wire-compatibility switches for this model, winning over the route's per field; one its protocol does not declare is refused. */
+   compat?: PiAiCompatProfile
+ }
+diff --git a/docs/config-catalog.zh.md b/docs/config-catalog.zh.md
+index b56cd2e463deb1d7d7d69c89ea9454a51bc3cba1..84df9c02c1245037be1c5d2a8540bce2627fdfa7 100644
+--- a/docs/config-catalog.zh.md
++++ b/docs/config-catalog.zh.md
+@@ -3228,6 +3228,8 @@ export interface PiAiModelProfile {
+    * declares the offered levels and their wire spellings.
+    */
+   reasoningEfforts?: false | PiAiReasoningEfforts
++  /** Supported effort used for this model before the route's reasoning default. */
++  defaultReasoningEffort?: ModelThinkingLevel
+   /** pi-ai wire-compatibility switches for this model, winning over the route's per field; one its protocol does not declare is refused. */
+   compat?: PiAiCompatProfile
+ }
+diff --git a/packages/api/session-controller/README.i18n.yaml b/packages/api/session-controller/README.i18n.yaml
+index 567d453d08b22c82b49f9d66951ba21a715f3b63..4e2c4ec42fc5c8e6562ad3052f1be375bde74c06 100644
+--- a/packages/api/session-controller/README.i18n.yaml
++++ b/packages/api/session-controller/README.i18n.yaml
+@@ -15,8 +15,8 @@
+   en: 1fdf707322fb6996
+   zh: 0204f7e9d4aa3cce
+ /session-controller/use-this-package:
+-  en: 9c92ca87cae136c7
+-  zh: d2259f8b07f2e0d0
++  en: 906cc59bfb6b1b02
++  zh: fe054cf11863af2a
+ /session-controller/client-references:
+   en: 7bb567b231e39e74
+   zh: b3f4db3e8b353e48
+diff --git a/packages/api/session-controller/README.md b/packages/api/session-controller/README.md
+index 922adfe879d8d50a2d792d4dc6bb618bb7c065c1..6017d2cc9e45433df9782c2ad99d30080dd5be7c 100644
+--- a/packages/api/session-controller/README.md
++++ b/packages/api/session-controller/README.md
+@@ -74,6 +74,8 @@ Fork copies the exact inclusive event prefix selected by `atSeq`, including a cu
+ 
+ A resume blocked by an existing write handle returns `session/writer-held` with the Session id; other resume failures retain `gateway/internal`.
+ 
++If a cold Session's saved Agent preset is missing, the Host can register that exact preset through `api-session/restore-agent-preset`. The controller awaits the listeners and retries the lookup before resuming. Session creation still requires the requested preset to be registered.
++
+ `loadThrough(seq)` retains older pages privately until its shared target is covered or loading ends, then publishes the successful pages as one ordered prepend. Live events remain visible while history loads. A later page failure retains the successful prefix; replacing the history window discards buffered pages from the replaced window. Ordinary `loadOlder()` prepares and consumes one Host-selected page; `{ deferConsumption: true }` retains that page until `consumeOlder()` publishes it synchronously. A retained page blocks another ordinary request without blocking live events. `historyLoadStatus` distinguishes `idle`, `loading`, `pendingConsumption`, and `error`; `loadingOlder` is derived from `loading`, including Turn jumps. Failures and pages without progress permit explicit retry rather than claiming exhaustion. `historyWasPartial` remembers an incomplete visible window for the Client Session lifetime, including reconnects, without persisting presentation state.
+ 
+ The Client's initial `follow`, reconnect openings, and `loadOlder()` request at least 50 append-origin `user/message` and `assistant/message` events and cross at least two `turn/start` events, including the partial Turn at the loaded window's beginning. The Host stops at the first Turn start satisfying both minima, or at 500 counted messages or history exhaustion, whichever comes first. Steering does not add a Turn boundary. Intervening events accompany the page without counting toward the message budget. The optional `turnWindow` on page and follow requests supplies these minima under `maxMessages`. `loadThrough()` uses the same rules with a 200-message minimum per page; the 500-message cap does not limit the whole jump. Requests without `turnWindow` retain message-aligned paging.
+diff --git a/packages/api/session-controller/README.zh.md b/packages/api/session-controller/README.zh.md
+index 3471f0a1cac830c0f9009182e05698c8938fb54d..ad130cdf4bdd0c7ca3bea42db029b39a0b6d2b98 100644
+--- a/packages/api/session-controller/README.zh.md
++++ b/packages/api/session-controller/README.zh.md
+@@ -74,6 +74,8 @@ Fork 将 `atSeq` 选定的含边界事件前缀（包括开放轮次内的截点
+ 
+ 恢复会话时若已有写句柄占用，返回 `session/writer-held`，并携带会话 id；其他恢复失败仍返回 `gateway/internal`。
+ 
++如果冷 Session 已保存的 Agent preset 未注册，Host 可以通过 `api-session/restore-agent-preset` 注册同一个 preset。控制器等待监听器完成，再查找该 preset 并恢复会话。创建会话仍要求请求的 preset 已注册。
++
+ `loadThrough(seq)` 在共享目标被覆盖或加载结束前私下保留较早页面，随后把成功取得的页面按顺序作为一次前插发布。历史加载期间实时事件仍然可见。后续页面失败时保留已成功取得的部分；历史窗口被替换时丢弃被替换窗口的暂存页面。普通 `loadOlder()` 准备并消费 Host 选取的一页；传入 `{ deferConsumption: true }` 时保留这一页，直到 `consumeOlder()` 同步发布。暂存页阻止重复普通请求，但不阻止实时事件。`historyLoadStatus` 区分 `idle`、`loading`、`pendingConsumption` 和 `error`；`loadingOlder` 从 `loading` 派生，包含 Turn 跳转。失败和无进展页面允许明确重试，不伪装成历史耗尽。`historyWasPartial` 在客户端 Session 生命周期内记住可见窗口曾不完整，重连保留，但不持久化呈现状态。
+ 
+ Client 的首次 `follow`、重连首屏与 `loadOlder()` 至少请求 50 条以 append 方式追加的 `user/message` 和 `assistant/message` 事件，并向前跨过至少两个 `turn/start`，其中包含已加载窗口开头尚未补齐的轮次。Host 在首次同时满足两个下限的轮次开头停止；若先达到 500 条计数消息或历史已耗尽，则立即返回。Steering 不增加轮次分界。区间内的其他事件随页返回，但不计入消息预算。分页和 follow 请求可选的 `turnWindow` 在 `maxMessages` 上限内指定这两个下限。`loadThrough()` 复用相同规则，仅将每页消息数下限设为 200；500 条上限不限制整次跳转。不带 `turnWindow` 的请求保留按消息对齐的分页方式。
+diff --git a/packages/api/session-controller/src/agent.ts b/packages/api/session-controller/src/agent.ts
+index bf764c72735c3b0033fe247c4a2b82f7305adb3e..cf305305fe3185728ea1a9bfa1b6045a5251d0d4 100644
+--- a/packages/api/session-controller/src/agent.ts
++++ b/packages/api/session-controller/src/agent.ts
+@@ -14,6 +14,17 @@ import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-ses
+ import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
+ import type {} from '@deepseek-ai/dsh-typert-registry'
+ 
++declare module '@deepseek-ai/cordis' {
++  interface Events {
++    /**
++     * Give the Host a chance to register a missing preset before a cold Session resumes.
++     * @mode parallel
++     * @param presetId - effective preset recorded in the stored Session.
++     */
++    'api-session/restore-agent-preset'(presetId: string): void | Promise<void>
++  }
++}
++
+ /** Cold Session identity absent from persistence. */
+ export class ApiSessionNotFound extends Error {}
+ 
+@@ -258,14 +269,22 @@ export class ApiSessionAgentController {
+   /**
+    * Resolve the preset id and pre-publication Agent setup for a create or resume.
+    * @param presetId - requested preset or the configured default when omitted.
++   * @param restoreMissing - allow restoration when the preset id came from the stored Session.
+    * @returns the resolved preset identity and Agent setup callback.
+    */
+-  async composeAgent(presetId: string | undefined): Promise<ApiSessionComposition> {
++  async composeAgent(presetId: string | undefined, restoreMissing = false): Promise<ApiSessionComposition> {
+     const presets = this.ctx.get('agentPresets')
+     if (presets === undefined) {
+       return { setup: (agentCtx) => { installModelSelection(agentCtx) } }
+     }
+-    const resolvedId = (await presets.resolve(presetId)).id
++    const resolved = await presets.resolve(presetId).catch(async (error: unknown) => {
++      if (!restoreMissing || presetId === undefined || remoteErrorOf(error)?.code !== 'agent-preset/not-found') {
++        throw error
++      }
++      await this.ctx.parallel('api-session/restore-agent-preset', presetId)
++      return presets.resolve(presetId)
++    })
++    const resolvedId = resolved.id
+     return {
+       agentPreset: resolvedId,
+       setup: async (agentCtx) => {
+@@ -307,7 +326,7 @@ export class ApiSessionAgentController {
+     if (hasApiSessionSubagentOwner({ header: observation.header })) {
+       throw new ApiSessionSubagentOwnership(sessionId)
+     }
+-    const composition = await this.composeAgent(this.presetForObservation(observation))
++    const composition = await this.composeAgent(this.presetForObservation(observation), true)
+     const published = this.ctx.sessions.get(sessionId)
+     if (published !== undefined && hasApiSessionSubagentOwner(published)) {
+       throw new ApiSessionSubagentOwnership(sessionId)
+diff --git a/packages/api/session-controller/tests/session-presets.host.spec.ts b/packages/api/session-controller/tests/session-presets.host.spec.ts
+index d019ac3e470d56d48fa07bfe16f9d5485ebe566e..427addf26bdfdd2f26afc7a54749473d2d73e412 100644
+--- a/packages/api/session-controller/tests/session-presets.host.spec.ts
++++ b/packages/api/session-controller/tests/session-presets.host.spec.ts
+@@ -20,6 +20,7 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+ import { afterEach, describe, expect, it, vi } from 'vitest'
+ import { createSessionTestRemote, mountTestPersistence, storeSession } from './test-remote.ts'
+ import { brandString } from '@deepseek-ai/dsh-brand'
++import { ApiSessionAgentController } from '../src/agent.ts'
+ 
+ /** Booted contexts and their temp roots, torn down after each test. */
+ const contexts: Context[] = []
+@@ -491,6 +492,36 @@ describe('session.create reuse of a live blank Session', () => {
+   })
+ })
+ 
++describe('cold Session Agent preset recovery', () => {
++  it('restores the saved selection once before concurrent resumes attach the same Session', async () => {
++    const sessionId = brandString<SessionId>('stored-conversation')
++    const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-session-preset-stored-')))
++    tempDirs.push(cwd)
++    const savedPreset = 'saved-cloud-agent'
++    const presets = ['standard']
++    const { ctx, remote, resumed, presetOf } = await harness({
++      presets,
++      stored: new Map([[sessionId, {
++        header: storedHeader(sessionId, cwd, { agentPreset: 'standard' }),
++        events: [presetSelection(0, savedPreset), ...completedTurn(1)],
++      }]]),
++    })
++    const restore = vi.fn((presetId: string) => Promise.resolve().then(() => { presets.push(presetId) }))
++    ctx.on('api-session/restore-agent-preset', restore)
++    expect(await remote.create({ agentPreset: savedPreset }))
++      .toMatchObject({ ok: false, error: { code: 'agent-preset/not-found' } })
++    expect(restore).not.toHaveBeenCalled()
++
++    const controller = new ApiSessionAgentController(ctx)
++    const results = await Promise.all([controller.resolveAgent(sessionId), controller.resolveAgent(sessionId)])
++
++    expect(results).toEqual([{ agent: ctx.agents.get(sessionId) }, { agent: ctx.agents.get(sessionId) }])
++    expect(restore).toHaveBeenCalledExactlyOnceWith(savedPreset)
++    expect(resumed).toEqual([sessionId])
++    expect(presetOf(sessionId)).toBe(savedPreset)
++  })
++})
++
+ describe('session.create reuse of a stored blank Session', () => {
+   it('resumes a blank Session whose header records the canonical spelling of a symlinked request', async () => {
+     const draft = brandString<SessionId>('linked-draft')

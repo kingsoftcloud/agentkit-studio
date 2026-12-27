@@ -31,7 +31,8 @@ test('all shipped patches have exact content, paths, ordered dependencies and ve
   assert.ok(report.hostTests.includes('apps/desktop/tests/local-macos-package.spec.ts'));
   assert.ok(report.hostTests.includes('apps/desktop/tests/product-branding.spec.ts'));
   assert.ok(report.hostTests.includes('packages/context/agent-instructions/tests/agent-instructions.spec.ts'));
-  assert.ok(report.hostTests.includes('packages/workflow/workflow-ptc/tests/source-runtime.compat.spec.ts'));
+  assert.ok(report.hostTests.includes('packages/core/tool-registry-ptc/tests/ptc-calls.spec.ts'));
+  assert.ok(report.hostTests.includes('packages/core/tool-registry-ptc/tests/ptc.spec.ts'));
   assert.ok(report.hostTests.includes('packages/util/values/tests/raw-number.spec.ts'));
   assert.ok(report.hostTests.includes('apps/desktop/tests/studio-telemetry.spec.ts'));
   assert.ok(report.hostTests.includes('packages/client/ui-workspace/tests/apply.client.spec.ts'));

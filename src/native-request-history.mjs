@@ -5,7 +5,7 @@ export async function readNativeRequestEvents(controller, sessionId, requestId, 
   let beforeSeq, events = [];
   while (true) {
     signal.throwIfAborted();
-    const page = await controller.page({ address: { kind: 'session', sessionId }, throughSeq, maxMessages: 200, ...(beforeSeq === undefined ? {} : { beforeSeq }) }, signal);
+    const page = await controller.events({ address: { kind: 'session', sessionId }, throughSeq, maxMessages: 200, ...(beforeSeq === undefined ? {} : { beforeSeq }) }, signal);
     const batch = (page?.records || []).filter(item => item.type === 'event').map(item => item.event);
     events = [...batch, ...events];
     const continuationIndex = events.findLastIndex(event => event.type === 'user/message' && event.data?.source?.kind === 'mcp-oauth' && event.data.source.rpcId === requestId);

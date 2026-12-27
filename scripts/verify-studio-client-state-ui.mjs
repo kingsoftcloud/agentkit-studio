@@ -48,8 +48,11 @@ export async function verifyStudioAgentShortcuts(page, seed) {
     const slash = async (query, label) => (await command(query, label)).click();
     phase = 'resume';
     await slash('恢复会话', '恢复会话');
-    await page.getByPlaceholder('搜索会话', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
-    await page.getByRole('option').filter({ has: page.getByText(seed.sessions[0].title, { exact: true }) }).click({ timeout: 10000 });
+    // The collapsed sidebar search has the same placeholder as the command popup.
+    await page.getByRole('textbox', { name: '筛选选项', exact: true })
+      .and(page.getByPlaceholder('搜索会话', { exact: true })).waitFor({ state: 'visible', timeout: 10000 });
+    await page.getByRole('listbox', { name: '/resume 匹配项', exact: true })
+      .getByRole('option').filter({ has: page.getByText(seed.sessions[0].title, { exact: true }) }).click({ timeout: 10000 });
     const original = page.locator(`[data-conversation-session="${seed.sessions[0].sessionId}"]`);
     await original.waitFor({ state: 'visible', timeout: 10000 });
     phase = 'builtins';

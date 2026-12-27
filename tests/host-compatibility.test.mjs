@@ -16,7 +16,7 @@ function host(options = {}) {
   const unused = () => { throw new Error('Inspection must not invoke a Host operation'); };
   const services = {
     agentPresets: { register: unused, pluginsFor: unused },
-    sessionController: { promptFingerprintVersion: 1, ...Object.fromEntries(['create', 'selectModel', 'resolveAgent', 'prompt', 'page', 'projections'].map(name => [name, unused])) },
+    sessionController: { promptFingerprintVersion: 1, ...Object.fromEntries(['create', 'selectModel', 'resolveAgent', 'prompt', 'events', 'projections'].map(name => [name, unused])) },
     agents: { withoutInitiator: unused }, commands: { execute: unused }, permissionPresets: { set: unused }, approval: { setPolicy: unused },
   };
   return { services, compatibility: createHostCompatibility({ getService: name => services[name], requiredDsh: '0.2.0-rc.2', dshVersion: '0.2.0-rc.2', requestIsAgentLoop: () => true, ...options }) };

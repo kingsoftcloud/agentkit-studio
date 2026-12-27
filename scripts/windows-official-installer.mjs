@@ -7,9 +7,9 @@ import { pipeline } from 'node:stream/promises';
 // Copy the URL and size from https://download.deepseek.com/dsh-desk/feeds/win-x64/nightly.yml
 // after checking its SHA-512 against the download. Keep the reviewed SHA-256 pinned offline.
 const published = Object.freeze({
-  url: 'https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.3.0-rc.2-win-x64.exe',
-  size: 312603688,
-  sha256: '4fe6938d392f2620ef1b80542ddbff8ad6a23893356a255e5ef1e495cb7b2dd9',
+  url: 'https://download.deepseek.com/dsh-desk/bin/win-x64/stable/deepseek-harness-0.4.0-rc.1-win-x64.exe',
+  size: 313304568,
+  sha256: '7c958eaca7f116af43b3a22cfefa0f432dbddcbb7db39c7ac277cfe906792a24',
 });
 
 export function officialWindowsInstaller(version) {

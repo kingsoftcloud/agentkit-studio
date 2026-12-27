@@ -141,8 +141,9 @@ export function mountDshStreamLoopGuard(ctx, { env, isEligible }) {
     });
   }, { prepend: true });
 
-  if (mode === 'enforce') ctx.on('agent/request-error', async ({ failure }, next) => {
-    if (failure.code === REPETITIVE_OUTPUT.code || failure.code === REASONING_OUTPUT_LIMIT.code) return undefined;
+  if (mode === 'enforce') ctx.on('agent/request-finish', async ({ reason }, next) => {
+    if (reason.kind === 'error'
+      && (reason.failure.code === REPETITIVE_OUTPUT.code || reason.failure.code === REASONING_OUTPUT_LIMIT.code)) return undefined;
     return next();
   }, { prepend: true });
 }

@@ -162,7 +162,7 @@ async function nativeFixture(rootDir, { failActivation = false, failCreate = fal
       Object.defineProperty(team, 'members', { enumerable: true, get() { throw new Error('agentTeam.members must not be read'); } });
       return { asOfSeq: 1, values: { agentTeam: team } };
     },
-    async page({ address }) {
+    async events({ address }) {
       const id = address.kind === 'subagent' ? address.childSessionId : address.sessionId;
       if (address.kind === 'subagent' && !catalogs.get(address.parentSessionId)?.some(row => row.id === id))
         throw new Error('unknown direct child');

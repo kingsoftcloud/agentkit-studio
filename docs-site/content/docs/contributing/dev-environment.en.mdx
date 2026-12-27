@@ -55,6 +55,8 @@ checkout under `agent-sdk`.
 | 6 | `make profile-install` | Pack the current plugin and install it into the `DSH_PROFILE` profile |
 | 7 | `make doctor` | Re-check baseline, patches, artifacts, and the installed profile |
 
+On macOS, `make setup` builds the local Computer Use helper when you have no Developer ID configured. It keeps the official client profile. To work without Computer Use, run `DSH_SKIP_CUA_HELPER_BUILD=1 make setup`. Desktop packaging verifies the signed helper from the pinned npm package separately.
+
 ## Keep the DSH checkout outside the repository
 
 `dsh-bootstrap` does exactly two things: clone when the checkout is missing, then verify `HEAD` equals

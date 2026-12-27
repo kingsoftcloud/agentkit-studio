@@ -75,7 +75,7 @@ export async function registerControlPlaneRoutes(ctx, { models, dispatch, server
   // boundary directly so this optional control plane can coexist with DSH's
   // single shared /api Typert interceptor.
   const { createModelProxyHandler } = await import('../../model-proxy-handler.mjs');
-  ctx.inject(['connection', 'connection.authentication', 'webServer'], (webCtx) => {
+  ctx.inject(['connection', 'connection:authentication', 'webServer'], (webCtx) => {
     const lifetime = new AbortController();
     webCtx.effect(() => () => lifetime.abort(), 'agentkit-studio: HTTP request lifetime');
     let mobileNative;

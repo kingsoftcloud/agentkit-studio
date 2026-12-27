@@ -18,7 +18,12 @@ const { verified, ...identity } = inputs;
 const result = { evidence: 'isolated-patched-dsh-build-and-affected-host-tests', ...identity, manifestVerified: verified, passed: false };
 const started = Date.now();
 const manager = packageManagerInvocation(process.platform, process.env);
-const environment = { ...packageManagerEnvironment(process.env), DSH_HOME: join(output, 'dsh-home'), AGENTKIT_HOME: join(output, 'agentkit-home') };
+// This gate builds the source Host. Desktop packaging verifies the signed helper separately.
+const environment = {
+  DSH_SKIP_CUA_HELPER_BUILD: '1',
+  ...packageManagerEnvironment(process.env),
+  DSH_HOME: join(output, 'dsh-home'), AGENTKIT_HOME: join(output, 'agentkit-home'),
+};
 function run(args, cwd) {
   return new Promise((accept, reject) => {
     const child = spawn(manager.command, [...manager.args, ...args], { cwd, stdio: 'inherit', env: environment });

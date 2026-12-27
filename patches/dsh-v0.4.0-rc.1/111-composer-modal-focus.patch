@@ -1,0 +1,46 @@
+diff --git a/packages/client/ui-conversation/src/client/skeleton/InputBar.tsx b/packages/client/ui-conversation/src/client/skeleton/InputBar.tsx
+index bea761a6e3148a56306b3efd359ae487b2fb9dc3..83e94bb7fb92725835c7cf548218df7d2264a434 100644
+--- a/packages/client/ui-conversation/src/client/skeleton/InputBar.tsx
++++ b/packages/client/ui-conversation/src/client/skeleton/InputBar.tsx
+@@ -8,7 +8,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
+ import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react'
+ import clsx from 'clsx'
+ import {
+-  focusWithoutRing, IconPlusOutlineMedium, IconTriangleRightFillRegular, IconWarningOutlineRegular, Toast, Tooltip,
++  focusWithoutRing, IconPlusOutlineMedium, IconTriangleRightFillRegular, IconWarningOutlineRegular, isBehindModal, Toast, Tooltip,
+ } from '@deepseek-ai/dsh-client-ui-primitives/client'
+ // Type-only: the `useMobile` standard prop merge.
+ import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
+@@ -184,7 +184,7 @@ export const InputBar = memo(function InputBar({
+   // scrolling the conversation.
+   useEffect(() => {
+     if (locked || editor === null) return
+-    if (mobile) return
++    if (mobile || isBehindModal(cardRef.current)) return
+     focusDraftEditor(editor, revealSelection)
+   }, [locked, sessionId, editor, mobile])
+ 
+diff --git a/packages/client/ui-conversation/tests/input-bar.client.spec.tsx b/packages/client/ui-conversation/tests/input-bar.client.spec.tsx
+index 2c7d03dd2e808449291fb27179b4c22bd9b96385..f13ee499d593b1be723fa271e1acb56597c06ca4 100644
+--- a/packages/client/ui-conversation/tests/input-bar.client.spec.tsx
++++ b/packages/client/ui-conversation/tests/input-bar.client.spec.tsx
+@@ -1704,6 +1704,19 @@ describe('running and lock semantics', () => {
+     expect(empty.button.disabled).toBe(true)
+   })
+ 
++  it('keeps keyboard focus in an open dialog when the composer becomes editable', () => {
++    const { session } = bench({ disabled: true })
++    const dialog = render(
++      <uiPrimitives.Modal open headless onClose={vi.fn()} title="Connect">
++        <input type="password" aria-label="API Key" />
++      </uiPrimitives.Modal>,
++    )
++    const key = dialog.getByLabelText('API Key')
++    expect(document.activeElement).toBe(key)
++    act(() => { session.set(snapshotOf({ removed: false })) })
++    expect(document.activeElement).toBe(key)
++  })
++
+   it('unlock refocuses the surface; mousedown on the button keeps focus', () => {
+     const first = bench({ disabled: true, draft: 'x' })
+     const textarea = first.view.container.querySelector<HTMLDivElement>('[data-composer-input]')!

@@ -1,0 +1,49 @@
+diff --git a/apps/desktop/src/preload-windows.ts b/apps/desktop/src/preload-windows.ts
+index 6342c55073621b1a2eed12f7f34e0ec8d07bfd6d..12d8a692621e13a4135d8bc90f559d8a3102e823 100644
+--- a/apps/desktop/src/preload-windows.ts
++++ b/apps/desktop/src/preload-windows.ts
+@@ -5,7 +5,7 @@ import { DESKTOP_IPC } from './ipc.ts'
+ /** Mirror the workspace palette to the Windows native title bar overlay. */
+ export function syncWindowsAppearance(): void {
+   const probe = document.createElement('span')
+-  probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;background-color:var(--dsw-specific-sidebar-fill);color:var(--dsw-alias-label-primary)'
++  probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;background-color:var(--studio-window-controls-fill,var(--dsw-specific-sidebar-fill));color:var(--dsw-alias-label-primary)'
+   document.body.append(probe)
+   const canvas = document.createElement('canvas')
+   canvas.width = canvas.height = 1
+diff --git a/apps/desktop/tests/preload-windows.client.spec.ts b/apps/desktop/tests/preload-windows.client.spec.ts
+index 9a1e3e4ecb2adcd7ae71c05ee829fc95ec97e17f..fc2141aec051fcd17672effe3fbbbd1a79767de6 100644
+--- a/apps/desktop/tests/preload-windows.client.spec.ts
++++ b/apps/desktop/tests/preload-windows.client.spec.ts
+@@ -14,6 +14,7 @@ afterEach(() => {
+   document.documentElement.style.removeProperty('--dsh-windows-titlebar-height')
+   document.documentElement.lang = 'en'
+   document.body.removeAttribute('data-ds-dark-theme')
++  document.body.style.removeProperty('--studio-window-controls-fill')
+   vi.restoreAllMocks()
+   send.mockClear()
+   linuxControls.mockClear()
+@@ -47,8 +48,10 @@ it('shares the workspace menu on Linux without sending native overlay colors', a
+ it('synchronizes live language and palette changes and stops observing a closed document', async () => {
+   vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+   vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading')
+-  vi.spyOn(globalThis, 'getComputedStyle').mockImplementation(() => ({
+-    backgroundColor: document.body.hasAttribute('data-ds-dark-theme') ? 'oklch(0.2 0 0)' : 'hsl(0 0% 100%)',
++  vi.spyOn(globalThis, 'getComputedStyle').mockImplementation((probe) => ({
++    backgroundColor: ((probe as HTMLElement).style.backgroundColor.includes('--studio-window-controls-fill')
++      && document.body.style.getPropertyValue('--studio-window-controls-fill'))
++      || (document.body.hasAttribute('data-ds-dark-theme') ? 'oklch(0.2 0 0)' : 'hsl(0 0% 100%)'),
+     color: 'black',
+   }) as CSSStyleDeclaration)
+   const context = {
+@@ -65,6 +68,10 @@ it('synchronizes live language and palette changes and stops observing a closed
+   expect(document.documentElement.style.getPropertyValue('--dsh-windows-titlebar-height')).toBe('40px')
+   expect(linuxControls).not.toHaveBeenCalled()
+   expect(send).toHaveBeenLastCalledWith(DESKTOP_IPC.windowsAppearance, 'rgba(255, 255, 255, 1)', 'rgba(0, 0, 0, 1)')
++  document.body.style.setProperty('--studio-window-controls-fill', 'black')
++  await vi.waitFor(() => { expect(send).toHaveBeenLastCalledWith(DESKTOP_IPC.windowsAppearance, 'rgba(0, 0, 0, 1)', 'rgba(0, 0, 0, 1)') })
++  document.body.style.removeProperty('--studio-window-controls-fill')
++  await vi.waitFor(() => { expect(send).toHaveBeenLastCalledWith(DESKTOP_IPC.windowsAppearance, 'rgba(255, 255, 255, 1)', 'rgba(0, 0, 0, 1)') })
+   send.mockClear()
+   document.documentElement.lang = 'zh-CN'
+   await Promise.resolve()

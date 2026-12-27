@@ -235,7 +235,7 @@ async function verifyReasoningGuard() {
     assert.ok(events.every(event => event.type !== 'assistant/message' && event.type !== 'llm/retry'));
     const signal = AbortSignal.timeout(10000);
     const projection = await controller.projections({ sessionId }, signal);
-    const page = await controller.page({ address: { kind: 'session', sessionId }, throughSeq: projection.asOfSeq, maxMessages: 20 }, signal);
+    const page = await controller.events({ address: { kind: 'session', sessionId }, throughSeq: projection.asOfSeq, maxMessages: 20 }, signal);
     assert.ok(page.records.some(item => item.type === 'event' && item.event.type === 'turn/end' && item.event.data.reason.error?.code === reason));
     const followup = `${input}-followup`;
     guardCases.set(followup, { requests: 0, followup: true });
@@ -367,7 +367,7 @@ try {
   assert.equal(second.output_text, 'SECOND_FROZEN_OK'); assert.equal(second.session_id, first.session_id); assert.equal(toolCalls, 1);
   const historySignal = AbortSignal.timeout(10000);
   const projection = await running.ctx.sessionController.projections({ sessionId }, historySignal);
-  const history = await running.ctx.sessionController.page({ address: { kind: 'session', sessionId }, throughSeq: projection.asOfSeq, maxMessages: 200 }, historySignal);
+  const history = await running.ctx.sessionController.events({ address: { kind: 'session', sessionId }, throughSeq: projection.asOfSeq, maxMessages: 200 }, historySignal);
   const events = history.records.filter(item => item.type === 'event').map(item => item.event);
   assert.equal(events.filter(item => item.type === 'turn/end' && item.data.reason.kind === 'completed').length, 2);
   assert.equal(events.filter(item => item.type === 'agentkit/native-engine-event'

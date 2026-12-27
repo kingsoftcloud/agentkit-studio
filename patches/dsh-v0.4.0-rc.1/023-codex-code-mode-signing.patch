@@ -1,0 +1,100 @@
+diff --git a/apps/desktop/scripts/codex-code-mode-host-entitlements.plist b/apps/desktop/scripts/codex-code-mode-host-entitlements.plist
+new file mode 100644
+index 0000000000000000000000000000000000000000..26b12f28868c0dca58d8163ebd3112bcd081616b
+--- /dev/null
++++ b/apps/desktop/scripts/codex-code-mode-host-entitlements.plist
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>com.apple.security.cs.allow-jit</key>
++	<true/>
++	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
++	<true/>
++</dict>
++</plist>
+diff --git a/apps/desktop/scripts/macos-runtime.ts b/apps/desktop/scripts/macos-runtime.ts
+index bc1c846b762c31a6e32551880c46c8d660f69fd6..4809e83d278619ca59c4e05e6017ca56f048a6da 100644
+--- a/apps/desktop/scripts/macos-runtime.ts
++++ b/apps/desktop/scripts/macos-runtime.ts
+@@ -18,6 +18,13 @@ const MACH_O_MAGICS = new Set(['cafebabe', 'cafebabf', 'cefaedfe', 'cffaedfe', '
+  */
+ const CUA_HELPER_BUNDLE = /^(node_modules\/@deepseek-ai\/dsh-cua-macos\/native\/bin\/darwin-[^/]+\/[^/]+\/[^/]+\.app)\//u
+ 
++// This nested application comes from the pinned upstream provider, independently
++// notarized by DeepSeek. Studio signs all other runtime code with its own identity.
++const CUA_PUBLISHER = {
++  signingIdentity: 'Hangzhou DeepSeek Artificial Intelligence Co., Ltd (NAN929V4UM)',
++  teamId: 'NAN929V4UM',
++}
++
+ function magic(path: string): string {
+   const descriptor = openSync(path, 'r')
+   try {
+@@ -64,7 +71,7 @@ export async function signMacOSRuntime(
+     if (bundle !== undefined) bundles.add(bundle)
+     else if (MACH_O_MAGICS.has(magic(join(root, path)))) files.push(path)
+   }
+-  for (const bundle of [...bundles].sort()) verifyMacOSNotarizedApplication(join(root, bundle), expected)
++  for (const bundle of [...bundles].sort()) verifyMacOSNotarizedApplication(join(root, bundle), CUA_PUBLISHER)
+   const policy = cacheDirectory === undefined ? undefined : macOSCachePolicy(process.env.DSH_DESKTOP_MACOS_SIGNING_PROBE ?? '')
+   let hits = 0
+   let misses = 0
+@@ -75,10 +82,16 @@ export async function signMacOSRuntime(
+       if (path === undefined) return
+       const identifier = `${appId}.runtime.${createHash('sha256').update(path).digest('hex')}`
+       const isNode = path === 'dependencies/node/bin/node'
+-      const needsJit = isNode
++      // Codex Code Mode embeds V8. Its official macOS release requires both
++      // JIT and unsigned executable memory; generic runtime signing strips them.
++      const isCodexCodeModeHost =
++        /^node_modules\/@openai\/codex-darwin-(?:arm64|x64)\/vendor\/(?:aarch64|x86_64)-apple-darwin\/bin\/codex-code-mode-host$/u.test(
++          path,
++        )
++      const needsJit = isNode || isCodexCodeModeHost
+         || /^node_modules\/@deepseek-ai\/libreoffice-kit-darwin-(?:arm64|x64)\/bin\/[^/]+$/u.test(path)
+-      const entitlementsFile = isNode && arch === 'x64'
+-        ? 'node-x64-entitlements.plist' : 'jit-entitlements.plist'
++      const entitlementsFile = isCodexCodeModeHost ? 'codex-code-mode-host-entitlements.plist'
++        : isNode && arch === 'x64' ? 'node-x64-entitlements.plist' : 'jit-entitlements.plist'
+       const entitlements = needsJit ? join(import.meta.dirname, entitlementsFile) : undefined
+       const file = join(root, path)
+       const thin = ['cefaedfe', 'cffaedfe', 'feedface', 'feedfacf'].includes(magic(file))
+diff --git a/apps/desktop/tests/macos-runtime.spec.ts b/apps/desktop/tests/macos-runtime.spec.ts
+index 187bdf75061c0d592ce7518df80464c416e102b3..de8abd8ccecc43a8e4ae35a0db6e07b88def9170 100644
+--- a/apps/desktop/tests/macos-runtime.spec.ts
++++ b/apps/desktop/tests/macos-runtime.spec.ts
+@@ -43,7 +43,11 @@ it('verifies the notarized Computer Use helper as a bundle and signs other bundl
+   machO(office)
+   machO(join(path, 'addon.node'))
+   await expect(signMacOSRuntime(path, 'com.example.app', identity, 'arm64')).resolves.toBe(2)
+-  expect(verifyMacOSNotarizedApplication).toHaveBeenCalledExactlyOnceWith(join(path, helperBundle), identity)
++  expect(verifyMacOSNotarizedApplication).toHaveBeenCalledExactlyOnceWith(join(path, helperBundle), {
++    signingIdentity: 'Hangzhou DeepSeek Artificial Intelligence Co., Ltd (NAN929V4UM)',
++    teamId: 'NAN929V4UM',
++  })
++  expect(verifyMacOSRuntimeCode).toHaveBeenCalledWith(office, identity)
+   expect(vi.mocked(signMacOSRuntimeCode).mock.calls.map(([file]) => file).sort()).toEqual([join(path, 'addon.node'), office].sort())
+ })
+ 
+@@ -135,6 +139,19 @@ it.each(['arm64', 'x64'] as const)('selects %s Node entitlements and keeps helpe
+   expect(signMacOSRuntimeCode).toHaveBeenCalledWith(library, expect.any(String), identity, undefined)
+ })
+ 
++it.each([['arm64', 'aarch64'], ['x64', 'x86_64']] as const)('grants Codex Code Mode V8 entitlements on %s', async (arch, vendorArch) => {
++  const path = root()
++  const host = join(path, `node_modules/@openai/codex-darwin-${arch}/vendor/${vendorArch}-apple-darwin/bin/codex-code-mode-host`)
++  machO(host)
++  await signMacOSRuntime(path, 'com.example.app', identity, arch)
++  const entitlements = join(import.meta.dirname, '../scripts/codex-code-mode-host-entitlements.plist')
++  expect(signMacOSRuntimeCode).toHaveBeenCalledExactlyOnceWith(host, expect.any(String), identity, entitlements)
++  expect(verifyMacOSRuntimeCode).toHaveBeenCalledExactlyOnceWith(host, identity)
++  const xml = readFileSync(entitlements, 'utf8')
++  expect(xml).toMatch(/<key>com\.apple\.security\.cs\.allow-jit<\/key>\s*<true\s*\/>/u)
++  expect(xml).toMatch(/<key>com\.apple\.security\.cs\.allow-unsigned-executable-memory<\/key>\s*<true\s*\/>/u)
++})
++
+ it('grants JIT to every Mach-O executable directly under a darwin Kit engine bin directory regardless of its name', async () => {
+   const path = root()
+   const helpers = ['dsoffice', 'renamed-helper'].map(name => join(path, 'node_modules/@deepseek-ai/libreoffice-kit-darwin-arm64/bin', name))

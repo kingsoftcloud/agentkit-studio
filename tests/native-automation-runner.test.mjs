@@ -15,7 +15,7 @@ function harness(reason = { kind: 'completed' }, extraEvents = [], traceIdForTur
       resolveAgent: async () => ({ agent: { session, whenIdle: async () => { done = true; }, cancel() {} } }),
       prompt: async value => calls.push(['prompt', value]),
       projections: async () => ({ asOfSeq: 9 }),
-      page: async request => { assert.equal(done, true); assert.equal(durable, true); assert.equal(request.throughSeq, 9); return { records: [...extraEvents.map(event => ({ type: 'event', event })), { type: 'event', event: { type: 'turn/end', seq: 9, data: { turn: 1, reason } } }] }; },
+      events: async request => { assert.equal(done, true); assert.equal(durable, true); assert.equal(request.throughSeq, 9); return { records: [...extraEvents.map(event => ({ type: 'event', event })), { type: 'event', event: { type: 'turn/end', seq: 9, data: { turn: 1, reason } } }] }; },
     },
   };
   return { calls, services, run: createNativeAutomationRunner({ getService: name => services[name], traceIdForTurn, admit: async () => ({ presetId: 'frozen-preset', modelSelection: { provider: 'bound', model: 'model-a' } }) }) };
@@ -75,7 +75,7 @@ test('an idle SDK turn cannot complete delivery before its actual Session flush 
 for (const result of [false, undefined, 1]) test(`flush ${String(result)} is not durable completion`, async () => {
   const { run, services } = harness(); let historyReads = 0;
   services.sessions.flush = async () => result;
-  services.sessionController.page = async () => { historyReads++; assert.fail('No success from unflushed history'); };
+  services.sessionController.events = async () => { historyReads++; assert.fail('No success from unflushed history'); };
   await assert.rejects(run({ agentId: 'a', sessionId: 's', input: 'probe' }), { code: 'AUTOMATION_SESSION_NOT_DURABLE' });
   assert.equal(historyReads, 0);
 });

@@ -194,6 +194,13 @@ export async function verifyStudioClientPages(page) {
     await page.getByText('没有匹配的资源', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
     checks.push({ name: 'resource-tabs-source-search-and-empty-state', passed: true });
 
+    phase = 'connector-navigation';
+    await resourceTabs.getByRole('tab', { name: 'MCP', exact: true }).click();
+    await page.getByRole('button', { name: '发现连接器', exact: true }).click();
+    await page.getByRole('button', { name: '打开插件页 ↗', exact: true }).click();
+    await page.getByRole('navigation', { name: '插件导航' }).getByRole('heading', { name: '连接器', exact: true }).waitFor();
+    checks.push({ name: 'mcp-discovery-opens-native-connectors', passed: true });
+
     phase = 'build-and-deployment-view';
     await page.getByRole('button', { name: '总览', exact: true }).click();
     await page.getByRole('button', { name: '运行工具', exact: true }).click();

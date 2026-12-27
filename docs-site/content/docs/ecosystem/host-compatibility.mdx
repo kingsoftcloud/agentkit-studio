@@ -20,7 +20,7 @@ status: new
 
 ```json
 {
-  "requiredDsh": "0.3.0-rc.2",
+  "requiredDsh": "0.4.0-rc.1",
   "requiredHostContract": 1,
   "capabilities": [
     "studio.agent.catalog",
@@ -46,7 +46,7 @@ status: new
 | --- | --- | --- |
 | `preset-composition` | Agent 预设注册表 | `agentPresets.register` 与 `agentPresets.pluginsFor` 都是函数 |
 | `agent-loop-origin` | 请求来源判定 | `isAgentLoopRequest` 是函数 |
-| `session-controller` | 会话控制器 | `create`/`selectModel`/`resolveAgent`/`prompt`/`page`/`projections` 六个方法齐全 |
+| `session-controller` | 会话控制器 | `create`/`selectModel`/`resolveAgent`/`prompt`/`events`/`projections` 六个方法齐全 |
 | `automation-policy` | 自动化策略闸门 | `agents.withoutInitiator` + `permissionPresets.set` + `approval.setPolicy` |
 | `request-fingerprint` | 请求指纹 | `promptFingerprintVersion === 1` 且 `prompt` 是函数 |
 
@@ -75,7 +75,7 @@ status: new
 ```js
 const report = hostCompatibility.inspect();
 // {
-//   baseline: { required: '0.3.0-rc.2', actual: '0.3.0-rc.2', compatible: true },
+//   baseline: { required: '0.4.0-rc.1', actual: '0.4.0-rc.1', compatible: true },
 //   contract: { required: 1, actual: 1, compatible: true },
 //   capabilities: { 'preset-composition': 1, 'agent-loop-origin': 1, ... },
 //   features: {
@@ -106,7 +106,7 @@ const report = hostCompatibility.inspect();
   "details": {
     "status": 503,
     "feature": "frozen-runtime",
-    "baseline": { "required": "0.3.0-rc.2", "actual": "0.2.1-rc.2", "compatible": false },
+    "baseline": { "required": "0.4.0-rc.1", "actual": "0.2.1-rc.2", "compatible": false },
     "contract": { "required": 1, "actual": 1, "compatible": true },
     "missingCapabilities": []
   }
