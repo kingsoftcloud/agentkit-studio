@@ -687,3 +687,61 @@ test('a cloud publish in progress disables the publish action for an imported dr
   await ui.settle();
   assert.equal(ui.button('发布至云端').props.disabled, true);
 });
+
+test('local and frozen cloud definitions resolve MCP names in binding order across catalog pages (#24084)', async () => {
+  const calls = [];
+  const bindings = [{ resourceId: 'mcp-local-42' }, { resourceId: 'uuid-cloud', catalog: 'custom-mcp', credentialRef: 'private-ref' }];
+  const agent = { ...local, spec: { ...local.spec, bindings: { mcpServers: bindings } } };
+  const published = { ...frozen, spec: { ...frozen.spec, bindings: { mcpServers: ['uuid-cloud', { id: 'mcp-local-42' }] } } };
+  const ui = harness(agent, async () => ({ localAgent: agent, deployments: [targetA], selectedDeploymentId: targetA.id,
+    cloudAgent: cloud(targetA), frozenAgent: published, cloudStatus: 'available' }), {}, {
+    resources: async query => {
+      calls.push(query);
+      return query.cursor ? { items: [{ resourceId: 'mcp-local-42', name: '本地文档' }] }
+        : { items: [{ resourceId: 'uuid-cloud', name: '客户服务' }], nextCursor: 'second' };
+    },
+  });
+  await ui.settle();
+  await new Promise(resolve => setImmediate(resolve));
+  await ui.settle();
+  assert.ok(ui.text('本地文档、客户服务'));
+  const query = { kind: 'mcp', catalog: 'custom-mcp', limit: 200 };
+  assert.deepEqual(calls, [query, { ...query, cursor: 'second' }]);
+  ui.changeView('cloud');
+  await ui.settle();
+  await new Promise(resolve => setImmediate(resolve));
+  await ui.settle();
+  assert.ok(ui.text('客户服务、本地文档'));
+  assert.equal(ui.nodes().some(node => node.children.some(child => typeof child === 'string' && /mcp-local-42|uuid-cloud|private-ref/.test(child))), false);
+  assert.equal(bindings[1].credentialRef, 'private-ref');
+  assert.equal(bindings[1].name, undefined);
+});
+
+test('MCP lookup never displays stale results, raw IDs or errors on the live cloud overview (#24084)', async () => {
+  let resolveDraft;
+  const agent = { ...local, spec: { ...local.spec, bindings: { mcpServers: ['draft-only'] } } };
+  const live = { ...cloud(targetA), spec: { bindings: { mcpServers: [{ resourceId: 'live', name: '已存名称' }, { id: 'gone', name: 'gone' }] } } };
+  const ui = harness(agent, async () => ({ localAgent: agent, cloudAgent: live, cloudStatus: 'available', deployments: [] }), {}, {
+    resources: async () => {
+      if (!resolveDraft) return new Promise(resolve => { resolveDraft = resolve; });
+      throw new Error('private-catalog-error');
+    },
+  });
+  await ui.settle();
+  assert.equal(ui.text('draft-only'), false);
+  ui.changeView('cloud');
+  await ui.settle();
+  resolveDraft({ items: [{ resourceId: 'live', name: '过期名称' }] });
+  await new Promise(resolve => setImmediate(resolve));
+  await ui.settle();
+  assert.ok(ui.text('已存名称、服务名称暂不可用'));
+  assert.equal(ui.text('private-catalog-error'), false);
+});
+
+test('no extra MCP catalog read for an agent without bindings (#24084)', async () => {
+  let reads = 0;
+  const ui = harness(local, async () => ({ localAgent: local, cloudStatus: 'not-linked', deployments: [] }), {},
+    { resources: async () => { reads++; return { items: [] }; } });
+  await ui.settle();
+  assert.equal(reads, 0);
+});
