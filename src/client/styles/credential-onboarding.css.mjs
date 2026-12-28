@@ -48,10 +48,13 @@ export default String.raw`
   color: #161b26;
   animation: agentkitCredentialOnboardingIn 180ms ease-out both;
 }
-/* The card is a 600px design unit. Scale the whole card (type, controls, gaps,
-   shadows) as one unit from the content container's inline size, so narrow
-   windows never reflow rows or jump at a breakpoint. This is native CSS zoom:
-   no resize listener, ResizeObserver or React state update runs during a window
+/* The card is a 600px-wide design unit on a 760px-tall design canvas. Scale the
+   whole card (type, controls, gaps, shadows) as one unit by the smaller of the
+   available inline width and the available block height, so narrow windows
+   never reflow rows or jump at a breakpoint and short windows never clip the
+   taller custom form. Both onboarding tabs share this zoom, so switching tabs
+   keeps the same card width and font scale. This is native CSS zoom: no resize
+   listener, ResizeObserver or React state update runs during a window
    maximize/restore, so the card follows the window in the same paint. */
 .agentkit-onboarding-card {
   position: relative;
@@ -61,7 +64,7 @@ export default String.raw`
   flex-direction: column;
   width: 600px;
   min-width: 0;
-  zoom: min(1, calc(100cqw / 600px));
+  zoom: min(1, calc(100cqw / 600px), calc((100dvh - var(--dsh-frame-chrome-top, 0px) - 2 * clamp(20px, 4vh, 44px)) / 760px));
   padding: clamp(28px, 4.2vh, 42px) 28px clamp(24px, 3.4vh, 34px);
   border-radius: 20px;
   background: #fff;
@@ -134,14 +137,15 @@ export default String.raw`
   white-space: nowrap;
   border: 0;
 }
-/* 600×500 is the fixed design unit for the custom-provider card. The whole
-   card is zoomed as one unit by the container-width rule above, so the fixed
-   24px field gaps and this 500px height shrink proportionally with the width.
-   Only the middle field region (.ako-panel) scrolls; tabs and footer stay
-   pinned. At the DSH minimum window height (600px) the card plus its 48px
-   vertical gutters still fits. */
+/* The custom provider fills the 760px design canvas: two model rows fit without
+   scrolling at every DSH-supported window size; from a third row the middle
+   field region still scrolls and tabs/footer stay pinned. Width, 24px field
+   gaps, font sizes and relative positions stay on the same 600px skeleton; the
+   Kingsoft tab uses the same shared zoom and only its shorter content height.
+   At a typical 1280×752 window the shared zoom is ~0.86 (custom card about
+   515×652; Kingsoft card about 515×348). */
 .agentkit-onboarding-card:has(.ako-panel[data-onboarding-tab="custom"]) {
-  height: 500px;
+  height: 760px;
 }
 .agentkit-onboarding-card .ako-tab:focus-visible,
 .agentkit-onboarding-card .ako-add-model:focus-visible,

@@ -243,9 +243,11 @@ test('the first-run scene leaves WebGL unmounted for reduced-motion users', asyn
   assert.ok(nodes.some(node => node.type === 'div' && node.props.className === 'agentkit-onboarding-scrim'));
 });
 
-test('the custom onboarding card keeps a fixed 500px height while only its field region scrolls', () => {
+test('the custom onboarding card is tall enough for two model rows while only its field region scrolls', () => {
   assert.match(onboardingStyles, /:has\(.ako-panel\[data-onboarding-tab="custom"\]\)/);
-  assert.match(onboardingStyles, /height: 500px;/);
+  assert.match(onboardingStyles, /height: 760px;/);
+  assert.doesNotMatch(onboardingStyles, /:has\(\.ako-panel\[data-onboarding-tab="custom"\]\) \{[^}]*zoom:/,
+    'the height-aware zoom is shared by every onboarding tab rather than only the taller custom card');
   assert.match(onboardingFormStyles, /\.ako-panel \{[^}]*gap: 24px;/, 'field groups use the 24px design spacing');
   assert.match(onboardingStyles, /--dsw-alias-label-secondary: #868a9c/);
   assert.match(onboardingFormStyles, /stroke='%23868a9c'/);
@@ -264,8 +266,8 @@ test('the onboarding card keeps 40px gutters, consistent icon opacity, and acces
   assert.doesNotMatch(onboardingStyles, /@media \(max-width: 640px\)/, 'the card must not jump to a different padding/radius at a width breakpoint');
   assert.doesNotMatch(onboardingFormStyles, /@media \(max-width: 520px\)/, 'key and footer rows must not switch to a stacked layout');
   assert.match(onboardingStyles, /\.agentkit-credential-onboarding-content \{[\s\S]*?container-type: inline-size;/);
-  assert.match(onboardingStyles, /\.agentkit-onboarding-card \{[\s\S]*?zoom: min\(1, calc\(100cqw \/ 600px\)\);/,
-    'the 600px design card scales natively with the content container, without JS state updates during resize');
+  assert.match(onboardingStyles, /\.agentkit-onboarding-card \{[\s\S]*?zoom: min\(1, calc\(100cqw \/ 600px\), calc\(\(100dvh - var\(--dsh-frame-chrome-top, 0px\) - 2 \* clamp\(20px, 4vh, 44px\)\) \/ 760px\)\);/,
+    'both onboarding tabs share the width/height-aware native CSS zoom, keeping their width and font scale in sync');
   assert.doesNotMatch(onboarding, /ResizeObserver|cardScale/, 'resize scaling must not wait for a React state update');
   assert.match(onboardingStyles, /\.agentkit-onboarding-card \.studio-secret-input > button:disabled \{ opacity: 1 !important; \}/);
   assert.doesNotMatch(onboardingStyles, /\.agentkit-credential-onboarding-content \{ padding: 18px 12px; \}/, 'the old mobile gutter override must not shrink the 40px boundary');
