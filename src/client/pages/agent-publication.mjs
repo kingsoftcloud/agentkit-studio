@@ -4,7 +4,7 @@ import { deploymentLocationLabel } from '../state/deployment.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
 import { createAgentPublicationLog, publicationStages as stages, publicationTrack } from './agent-publication-log.mjs';
 
-import { pipelineTitle, publicationStage } from './release-stages.mjs';
+import { publicationTitle, publicationStage } from './release-stages.mjs';
 
 const names = Object.fromEntries(stages.map(([id, name]) => [id, name]));
 const publicationTone = { succeeded: 'success', failed: 'danger', unknown: 'signal' };
@@ -266,8 +266,7 @@ export function createAgentPublication({ ui, hostRemote }) {
     }
 
     return h('div', { className: 'ak-publication-sections' },
-      Section({ title: pipelineTitle(latest && (Date.parse(completedAt(latest) || (latest.state === 'running'
-        ? new Date().toISOString() : latest.checkedAt)) - Date.parse(latest.createdAt))), className: 'ak-workbench-card ak-publication-flow-card', 'data-studio-publication': latest?.id || undefined,
+      Section({ title: publicationTitle(latest), className: 'ak-workbench-card ak-publication-flow-card', 'data-studio-publication': latest?.id || undefined,
         action: h('div', { className: 'ak-workbench-row' }, cloudRecords,
           latest ? Button({ variant: 'outline', size: 'sm', onClick: () => setLogId(latest.id) }, '查看日志') : null) },
         h('div', { className: 'ak-publication-flow' },

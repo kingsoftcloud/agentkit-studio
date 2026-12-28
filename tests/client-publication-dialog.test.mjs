@@ -134,3 +134,86 @@ test('the four publication steps fit the panel and drill into the same log on wi
     await log.waitFor({ state: 'detached' });
   }
 });
+
+test('publication IDs open aligned tracks for the selected local log and cloud release (#23959)', {
+  skip: executablePath ? false : 'No installed browser executable', timeout: 30000,
+}, async t => {
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import React, { createElement as h } from 'react';
+    import { createRoot } from 'react-dom/client';
+    import { createResourceDialog } from './src/client/components/resource-dialog.mjs';
+    import { createAgentPublication } from './src/client/pages/agent-publication.mjs';
+    import { createCloudReleaseViews } from './src/client/pages/cloud-release-history.mjs';
+    const ui = { React, Pill: 'span', ResourceDialog: createResourceDialog({ React, buttonStyle: () => ({}) }) };
+    const record = { id: 'op_earlier', agentId: 'ar-local-test', revision: 2, state: 'succeeded', stage: 'verify',
+      createdAt: '2026-12-08T10:00:00Z', confirmedAt: '2026-12-08T10:00:43Z', platformVersionId: 'v2' };
+    const release = { AgentId: 'ar-a', ReleaseId: 'pub_earlier', VersionId: 'v2', ReleaseState: 'success' };
+    const hostRemote = {
+      agentPublications: async () => ({ items: [
+        { ...record, id: 'op_latest', revision: 3, confirmedAt: '2026-12-08T10:00:51Z' }, record], total: 2 }),
+      cloudReleaseHistory: async (id, page, size) => ({ Page: page, PageSize: size, Total: 1, Items: [release] }),
+      cloudReleaseDetail: async () => ({ ...release, Status: 'success', StartedAt: record.createdAt,
+        FinishedAt: record.confirmedAt, DurationMs: 43000, Stages: [
+          ['构建对象','打包代码为运行镜像'], ['准备资源','分配云端部署资源'],
+          ['启动服务','启动容器并注入配置'], ['开通访问','切换流量并对外可用']
+        ].map(([Title, Description]) => ({ Title, Description, Status: 'succeeded',
+          SubSteps: [{ Title: Title + '子步骤', Status: 'succeeded' }] })) }),
+    };
+    const { PublicationPanel } = createAgentPublication({ ui, hostRemote });
+    const { ReleaseHistory } = createCloudReleaseViews({ ui, hostRemote, window });
+    function Cloud() {
+      const [selected, onSelect] = React.useState(null);
+      return h(ReleaseHistory, { agentId: release.AgentId, selected, onSelect });
+    }
+    createRoot(document.getElementById('root')).render(h(React.Fragment, null,
+      h(PublicationPanel, { agentId: record.agentId }), h(Cloud)));
+  ` }, bundle: true, write: false, format: 'iife', define: { 'process.env.NODE_ENV': '"production"' } });
+  const browser = await chromium.launch({ executablePath, headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  await page.setContent('<main data-studio-page="agents" data-studio-shell-main><section id="root" class="ak-workbench" style="container: studio-agent-workbench / inline-size"></section></main>');
+  await page.addStyleTag({ content: forms + agentForm + workbench + observability + agentTheme + responsive });
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const check = async track => {
+    const metrics = await track.locator('.ak-release-stage').evaluateAll(stages => stages.map(stage => {
+      const rect = selector => stage.querySelector(selector).getBoundingClientRect();
+      const marker = rect('.ak-release-marker'), title = rect('strong'), caption = rect('.ak-release-caption');
+      return { top: marker.y, center: marker.y + marker.height / 2 - title.y - title.height / 2,
+        gap: title.x - marker.right, indent: title.x - caption.x, caption: caption.width, size: marker.width,
+        overflow: stage.scrollWidth - stage.clientWidth };
+    }));
+    assert.equal(metrics.length, 4);
+    assert.ok(await track.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    for (const row of metrics) {
+      assert.equal(row.size, 32);
+      assert.ok(Math.abs(row.center) <= 1 && row.gap >= 10 && Math.abs(row.indent) <= 1);
+      assert.ok(row.caption >= 96 && row.overflow <= 1);
+    }
+    if (page.viewportSize().width >= 864) assert.equal(new Set(metrics.map(row => row.top)).size, 1);
+    else assert.equal(new Set(metrics.map(row => row.top)).size, 4);
+  };
+  await page.getByRole('button', { name: 'pub_earlier', exact: true }).click();
+  const cloud = page.locator('.ak-release-pipeline');
+  await cloud.getByText('发布流水线 · 本次已耗时：43s').waitFor();
+  await cloud.getByRole('button', { name: /启动服务/ }).click();
+  await cloud.getByText('启动服务子步骤').waitFor();
+  for (const width of [1280, 864, 520, 375]) {
+    await page.setViewportSize({ width, height: 820 });
+    await check(cloud.locator('.ak-release-track'));
+    await check(page.locator('.ak-publication-flow .ak-release-track'));
+    await page.getByText('发布流水线 · 本次已耗时：51s').waitFor();
+    await page.getByRole('button', { name: 'op_earlier', exact: true }).click();
+    const drawer = page.getByRole('dialog');
+    await drawer.getByText('发布流水线 · 本次已耗时：43s').waitFor();
+    await check(drawer.locator('.ak-release-track'));
+    assert.deepEqual(await drawer.locator('.ak-release-stage strong').allTextContents(),
+      await page.locator('.ak-publication-flow .ak-release-stage strong').allTextContents());
+    for (const title of ['构建镜像', '准备资源', '启动服务', '开通访问']) {
+      await drawer.getByRole('button', { name: new RegExp(title) }).click();
+      await drawer.getByRole('heading', { name: title, exact: true }).waitFor();
+    }
+    await page.keyboard.press('Escape');
+    await drawer.waitFor({ state: 'detached' });
+  }
+});

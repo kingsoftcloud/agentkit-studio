@@ -23,6 +23,13 @@ export function pipelineTitle(ms) {
     + (seconds < 60 || seconds % 60 ? seconds % 60 + 's' : '');
 }
 
+export function publicationTitle(record) {
+  if (!record) return pipelineTitle();
+  const end = record.confirmedAt || record.failedAt;
+  const until = !end && record.state === 'running' ? Date.now() : Date.parse(end || record.checkedAt);
+  return pipelineTitle(until - Date.parse(record.createdAt));
+}
+
 export function cloudStages(data) {
   if (data?.Stages?.length) return data.Stages;
   const steps = data?.Deploy?.Steps || [];
