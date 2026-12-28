@@ -10,7 +10,7 @@ import { studioWindowsPublication } from '../src/desktop-release-metadata.mjs';
 import { isProductionOrigin, requireStableRepair } from './stable-candidate-feed.mjs';
 import { seedPreviousBlockmap } from './desktop-previous-blockmap.mjs';
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs';
-import { assertChannelSupportsVersion, assertStudioReleaseChannel, DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
+import { assertChannelSupportsVersion, assertStudioReleaseChannel, DEFAULT_PUBLISH_CHANNEL } from '../src/desktop-release-channels.mjs';
 import { compatMirrorEvidence, compatMirrorIsCurrent, compatMirrorStatus, compatMirrorPlan } from '../src/desktop-release-feed.mjs';
 
 async function digest(body, algorithm = 'sha512', encoding = 'base64') {
@@ -45,7 +45,7 @@ export async function readWindowsCandidate({ candidate, proof, origin, version, 
   return { plan, output, installer, blockmap, actual, mapDigest, sha256 };
 }
 
-export async function publishWindowsCandidate({ candidate, proof, origin, source, version, previous, channel = DEFAULT_RELEASE_CHANNEL,
+export async function publishWindowsCandidate({ candidate, proof, origin, source, version, previous, channel = DEFAULT_PUBLISH_CHANNEL,
   reuseAssets = false, environment = process.env, fetchImpl = fetch, upload = uploadKs3ReleaseArtifact }) {
   if (!/^[0-9a-f]{40}$/.test(source || '') || !previous) throw Error('Source and previous feed state are required');
   assertStudioReleaseChannel(channel, 'channel');
@@ -125,7 +125,7 @@ export async function publishWindowsCandidate({ candidate, proof, origin, source
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({ options: Object.fromEntries(['candidate', 'proof', 'origin', 'source', 'version', 'previous', 'channel'].map(key => [key, { type: 'string' }])) });
-  const channel = values.channel ?? DEFAULT_RELEASE_CHANNEL;
+  const channel = values.channel ?? DEFAULT_PUBLISH_CHANNEL;
   if (channel === 'stable' && isProductionOrigin(values.origin)) {
     if (values.previous !== values.version) throw Error('Use pnpm publish-desktop-stable to advance production feeds');
     const metadata = YAML.parse(await readFile(join(values.candidate, 'stable.yml'), 'utf8'));

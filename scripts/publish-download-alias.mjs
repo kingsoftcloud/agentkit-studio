@@ -10,7 +10,6 @@ import { createHash, createHmac } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import YAML from 'yaml';
 import { createGlobalConfiguration } from '../src/global-config.mjs';
-import { DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
 import { resolveKs3OriginCredentials } from '../src/ks3-release-store.mjs';
 
 const { values } = parseArgs({ options: {
@@ -23,7 +22,7 @@ const { values } = parseArgs({ options: {
 const origin = new URL(values.origin ?? 'https://agentkit.ks3-cn-beijing.ksyuncs.com');
 if (origin.protocol !== 'https:' || origin.pathname !== '/' || origin.search || origin.username || origin.password) throw new Error('--origin must be a bare HTTPS origin');
 const fromEnvironment = (...names) => names.map(name => process.env[name]).find(Boolean) ?? '';
-const channel = values.channel ?? DEFAULT_RELEASE_CHANNEL;
+const channel = values.channel;
 if (channel !== 'stable') throw new Error('The public download alias only accepts the stable channel');
 // Promotion must use the same bucket and environment credentials as both feed writers.
 const release = values['stable-promotion'] ? resolveKs3OriginCredentials(process.env, origin.origin) : undefined;

@@ -78,6 +78,15 @@ test('public binary corruption cannot advance the canonical or compatibility fee
   assert.equal(f.uploads.some(key => key.endsWith('.yml')), false);
 });
 
+test('omitted Windows channel publishes only the development build and feeds', async t => {
+  const f = await fixture(t, 'develop');
+  const { channel, ...options } = f.options;
+  const result = await publishWindowsCandidate(options);
+  assert.deepEqual(result.compatMirrors, []);
+  assert.ok(f.uploads.length > 0);
+  assert.deepEqual(f.uploads.filter(key => !key.includes('/develop/') && !key.includes('/win-x64/develop')), []);
+});
+
 test('development publication isolates the installer, receipt and feeds from stable and legacy users', async t => {
   const f = await fixture(t, 'develop');
   const result = await publishWindowsCandidate(f.options);
@@ -145,10 +154,12 @@ test('stable publication leaves a newer development release untouched in each la
   }
 });
 
-test('stable is the default Windows publication and seeds development and both prior Studio feeds', async t => {
+test('explicit stable Windows publication seeds development and both prior Studio feeds', async t => {
   const f = await fixture(t, 'stable');
   const { channel, ...defaults } = f.options;
-  const result = await publishWindowsCandidate(defaults);
+  await assert.rejects(publishWindowsCandidate(defaults), /develop\.yml/);
+  assert.deepEqual(f.uploads, []);
+  const result = await publishWindowsCandidate(f.options);
   assert.equal(result.compatMirrors.length, 6);
   const stable = f.objects.get('studio/feeds/win-x64/stable.yml');
   assert.ok(stable);

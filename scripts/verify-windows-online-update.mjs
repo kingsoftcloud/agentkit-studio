@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import asar from '@electron/asar';
 import { selectQualificationChannel } from './installed-update-successor.mjs';
 import { configureUpgradeOnboarding } from './verify-studio-onboarding-ui.mjs';
-import { DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
+import { DEFAULT_PUBLISH_CHANNEL } from '../src/desktop-release-channels.mjs';
 import { feedObjectKey, verifyMirroredFeed } from '../src/desktop-release-feed.mjs';
 import { nativeDownloadEvidence } from '../src/desktop-update-evidence.mjs';
 import { assertCandidateRequested, candidateKey, directUpdaterToCandidate, identifyFeed } from './stable-candidate-feed.mjs';
@@ -19,7 +19,7 @@ if (process.platform !== 'win32') throw new Error('Native Windows updater qualif
 if (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_OS !== 'Windows') throw new Error('Native default-profile update qualification requires a disposable Windows Actions Runner');
 const { values } = parseArgs({ options: { ...Object.fromEntries(['baseline', 'version', 'channel', 'output'].map(key=>[key,{type:'string'}])), 'allow-full-fallback':{type:'boolean',default:false}, staged:{type:'boolean'} } });
 const executablePath = resolve(values.baseline), targetVersion=values.version;
-const channel = values.channel ?? DEFAULT_RELEASE_CHANNEL;
+const channel = values.channel ?? DEFAULT_PUBLISH_CHANNEL;
 if (!['stable', 'develop'].includes(channel)) throw new Error('Expected a stable or develop channel');
 const origin = 'https://agentkit.ks3-cn-beijing.ksyuncs.com';
 if (values.staged && (channel !== 'stable' || values['allow-full-fallback'])) throw new Error('Staged updates require a stable differential check');

@@ -156,20 +156,25 @@ export async function promote(input, evidence, { request, verify, publishBoth = 
 
 async function main() {
   const { values } = parseArgs({ options: {
-    ...Object.fromEntries(['mac-run', 'win-run', 'studio-ref', 'version', 'expected-previous-version', 'output', 'qualification-run']
+    ...Object.fromEntries(['mac-run', 'win-run', 'studio-ref', 'version', 'expected-previous-version', 'output', 'qualification-run', 'channel']
       .map(key => [key, { type: 'string' }])), 'stage-only': { type: 'boolean' }, 'dry-run': { type: 'boolean' },
     'no-cache': { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) {
-    console.log(`pnpm publish-desktop-stable --mac-run ID --win-run ID --studio-ref SHA --version NEW --expected-previous-version OLD
-  Default   Upload from this machine to KS3, run the native upgrade gate and publish both feeds and downloads.
-            Use a complete release credential pair or the local Studio Host configuration.
+    console.log(`pnpm publish-desktop-stable --channel stable --mac-run ID --win-run ID --studio-ref SHA --version NEW --expected-previous-version OLD
+  --channel stable         Required for all writes, including staging and resume.
+                           Upload from this machine to KS3, run the native upgrade gate and publish both feeds and downloads.
+                           Use a complete release credential pair or the local Studio Host configuration.
   --dry-run                Verify inputs without dispatching or publishing.
   --stage-only             Upload and verify versioned files without changing public feeds.
   --qualification-run ID   Resume using a completed native check of these exact files.
   --no-cache               Do not read or retain verified local archives.
   --output DIR             Keep release evidence here.`);
     return;
+  }
+  const readOnlyPreview = values['dry-run'] && values.channel === undefined;
+  if (values.channel !== 'stable' && !readOnlyPreview) {
+    throw Error('Stable publication requires explicit --channel stable. Use publish-locally.mjs for development.');
   }
   const { 'studio-ref': source, version, 'expected-previous-version': previous, 'qualification-run': resume } = values;
   assertUpgrade(previous, version);

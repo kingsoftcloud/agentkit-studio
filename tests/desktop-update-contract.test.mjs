@@ -203,7 +203,8 @@ test('desktop update contract rejects a Studio startup channel without its succe
 test('the product definition defaults to stable while native stable accepts the pinned prerelease', () => {
   assert.equal(product.desktop.updates.channel, 'stable');
   const outputs = resolveWorkflowProductOutputs({});
-  assert.equal(outputs.channel, 'stable');
+  assert.equal(resolveProductInputs().settings.DSH_DESKTOP_UPDATE_CHANNEL, 'stable');
+  assert.equal(outputs.channel, 'develop');
   assert.equal(outputs.build_version, dshPin.version, 'an omitted build version falls back to the pinned DSH version');
   assert.equal(resolveWorkflowProductOutputs({ channel: 'stable', buildVersion: '0.2.2-rc.1.20261109.1' }).channel, 'stable');
   assert.equal(resolveWorkflowProductOutputs({ channel: 'develop' }).channel, 'develop');
