@@ -66,7 +66,15 @@ export function createStarHarnessManager({ root, env, externalRoutes, profile, s
     } finally { await rm(temp, { force: true }); }
   }
   const managedBinding = workspace => configuration.bindings.find(item => item.workspace === workspace);
-  const registeredWorkspaces = () => workspaceRegistry?.()?.list?.() ?? [];
+  function registeredWorkspaces() {
+    const registry = workspaceRegistry?.();
+    // DSH 0.4 keeps the directory on the default environment. Only the
+    // client projection and older hosts expose it directly on the workspace.
+    return (registry?.list?.() ?? []).map(row => ({
+      path: row.defaultEnvironmentId == null ? row.path : registry.environments.mainDirectory(row.defaultEnvironmentId),
+      title: row.title,
+    }));
+  }
   const defaultProfile = profiles => profiles.find(row => row.enabled !== false && row.default)
     ?? profiles.find(row => row.enabled !== false);
   const configuredProfile = id => configuredProfiles.find(row => row.enabled !== false && row.id === id);
@@ -298,7 +306,7 @@ export function createStarHarnessManager({ root, env, externalRoutes, profile, s
             ? 'rollback' : newer(release.version, version) ? 'upgrade' : 'history',
         })) ?? null,
         canCreate: Boolean(version && enabled && !clientError), repairNeeded: Boolean(clientError),
-        workspaceChoices: (workspaceRegistry?.()?.list?.() ?? []).map(({ path, title }) => ({ path, title })),
+        workspaceChoices: registeredWorkspaces(),
         models: (configuredModels.modelProfiles ?? []).filter(item => item.enabled !== false).map(item => ({
           id: item.id, label: item.displayName || item.modelName || item.id,
         })),
