@@ -1,3 +1,4 @@
+import { releaseStageControl } from './release-track.mjs';
 import { cloudVersionPages } from '../state/cloud-version-pages.mjs';
 import { createAgentPodLogs } from './agent-pod-logs.mjs';
 import { breadcrumb } from '../components/breadcrumb.mjs';
@@ -218,19 +219,13 @@ export function createCloudReleaseViews({ ui, hostRemote, window = globalThis.wi
           && Number.isSafeInteger(progress?.Index) && Number.isSafeInteger(progress?.Total)
           && progress.Index > 0 && progress.Index <= progress.Total && text(progress.Title);
         const caption = current ? progress.Index + '/' + progress.Total + ' · ' + current : text(item.Description);
-        const symbol = ['succeeded', 'success', 'rolled', 'built'].includes(state) ? '✓'
-          : state === 'failed' ? '×' : state === 'skipped' ? '–' : ['running', 'publishing', 'rolling'].includes(state) ? '' : index + 1;
+        const phase = ['succeeded', 'success', 'rolled', 'built'].includes(state) ? 'done'
+          : ['running', 'publishing', 'rolling'].includes(state) ? 'running' : state;
         const canExpand = !item.missing && (!timeline || item.SubSteps?.length > 0 || item.Steps?.length > 0 || state === 'failed');
-        const stageControl = canExpand ? { type: 'button', className: 'ak-release-stage',
-          'aria-label': title + ' · ' + name(statusLabels, state),
-          'aria-expanded': index === active, onClick: () => setExpanded(index === active ? -1 : index) }
-          : { className: 'ak-release-stage' };
         return h('li', { key: item.Code || index, 'data-status': state },
-          h(canExpand ? 'button' : 'div', stageControl,
-          h('span', { className: 'ak-release-marker', 'aria-hidden': true }, symbol),
-          h('strong', null, title), timeline && !item.missing && statusBadge(state),
-          (!timeline || item.missing || caption) && h('span', { className: 'ak-release-caption' }, item.missing ? '暂无阶段记录'
-            : !timeline && state === 'skipped' ? '已跳过' : caption || name(statusLabels, state))));
+          releaseStageControl(h, { title, index, phase, status: name(statusLabels, state),
+            caption: item.missing ? '暂无阶段记录' : state === 'skipped' ? '已跳过' : caption || name(statusLabels, state),
+            control: canExpand && { 'aria-expanded': index === active, onClick: () => setExpanded(index === active ? -1 : index) } }));
       })),
       detail);
   }

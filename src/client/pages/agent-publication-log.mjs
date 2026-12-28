@@ -1,8 +1,9 @@
+import { releaseStageControl } from './release-track.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { createLogOutput } from '../components/log-output.mjs';
 import { DEPLOYMENT_LABELS, deploymentLocationLabel } from '../state/deployment.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
-import { releaseStages as publicationStages, publicationStage } from './release-stages.mjs';
+import { releaseStages as publicationStages, publicationStage, publicationTitle } from './release-stages.mjs';
 export { publicationStages };
 
 const stageLabels = { done: '已完成', running: '进行中', waiting: '未开始', failed: '失败', unknown: '待核对' };
@@ -16,7 +17,7 @@ export function publicationStepState(record, index) {
 }
 
 function duration(start, end) {
-  const seconds = Math.floor((Date.parse(end) - Date.parse(start)) / 1000);
+  const seconds = Math.round((Date.parse(end) - Date.parse(start)) / 1000);
   if (!Number.isFinite(seconds) || seconds < 0) return null;
   if (seconds === 0) return '不到 1 秒';
   return seconds < 60 ? `${seconds} 秒` : `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
@@ -25,21 +26,13 @@ function duration(start, end) {
 export function publicationTrack(ui, record, selected, onSelect) {
   const { createElement: h } = ui.React;
   const active = record && record.state !== 'succeeded' ? Math.max(0, publicationStages.findIndex(([id]) => id === publicationStage(record))) : -1;
-  return h('ol', { className: 'ak-publication-steps', 'aria-label': onSelect ? '发布日志阶段' : '发布阶段' },
+  return h('ol', { className: 'ak-release-track ak-publication-steps', 'aria-label': onSelect ? '发布日志阶段' : '发布阶段' },
     publicationStages.map(([id, label, description], index) => {
       const phase = record ? publicationStepState(record, index) : 'waiting';
       const props = { key: id, 'data-stage': id, 'data-progress': phase, 'aria-current': !onSelect && index === active ? 'step' : undefined };
-      const node = h('span', { className: 'ak-publication-node', 'aria-hidden': true },
-        phase === 'running' ? h('span', { className: 'af-spinner' }) : phase === 'done'
-          ? h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' },
-            h('path', { d: 'M3 8l3 3 7-7' }))
-          : phase === 'failed' ? '!' : phase === 'unknown' ? '…' : index + 1);
-      const title = h('strong', null, label);
       const caption = phase === 'running' ? record.stepLabel || description : description;
-      const detail = h('small', null, onSelect ? stageLabels[phase] : caption);
-      return onSelect
-        ? h('li', props, h('button', { type: 'button', 'aria-current': id === selected ? 'step' : undefined, onClick: () => onSelect(id) }, node, title, detail))
-        : h('li', props, node, title, detail);
+      return h('li', props, releaseStageControl(h, { title: label, caption, phase, status: stageLabels[phase], index,
+        control: onSelect && { 'aria-current': id === selected ? 'step' : undefined, onClick: () => onSelect(id) } }));
     }));
 }
 
@@ -143,9 +136,10 @@ export function createAgentPublicationLog({ ui, hostRemote }) {
         summary([['开始时间', operationalDate(log.createdAt)], ['结束时间', finishedAt && operationalDate(finishedAt)],
           ['耗时', duration(log.createdAt, finishedAt)]]),
         h('div', { className: 'ak-publication-log-grid' },
+          h('div', { className: 'ak-release-toolbar' }, h('h3', null, publicationTitle(log))),
           publicationTrack(ui, log, stage, select),
           h('section', { className: 'ak-publication-log-stage', 'aria-label': name },
-            h('h3', null, name),
+            h('div', { className: 'ak-workbench-row' }, h('h3', null, name), h('span', null, stageLabels[step])),
             step !== 'waiting' ? summary(facts) : null,
             entries.length ? h('ol', { className: 'ak-publication-log-entries' }, entries.map(([at, message]) =>
               h('li', { key: message }, at ? h('time', { dateTime: at }, operationalDate(at)) : null, h('span', null, message)))) : null,
