@@ -154,7 +154,10 @@ test('a native lane verifies its own feed file and refuses unknown lanes before 
     /channel must be one of nightly, stable, develop, latest, preview/);
 });
 
-test('the public download alias refuses development builds before requesting credentials', async () => {
+test('the public download alias requires explicit stable before requesting credentials', async () => {
+  await assert.rejects(run(process.execPath, ['scripts/publish-download-alias.mjs'], {
+    cwd: root, env: { HOME: tmpdir() },
+  }), /only accepts the stable channel/);
   await assert.rejects(run(process.execPath, ['scripts/publish-download-alias.mjs', '--channel', 'develop'], {
     cwd: root, env: { PATH: process.env.PATH, HOME: tmpdir() },
   }), /only accepts the stable channel/);
@@ -166,6 +169,7 @@ test('the download page stays on the previous pair until both stable feeds agree
   // Let the real CLI read and publish against an isolated in-memory bucket.
   const fixture = `
     let latest
+    process.argv.push('--channel', 'stable')
     if (process.env.STRICT_ALIAS) process.argv.push('--stable-promotion')
     globalThis.fetch = async (url, {method = 'GET', body, headers} = {}) => {
       if (process.env.STRICT_ALIAS && headers?.authorization && !headers.authorization.startsWith('KSS selected:')) {
@@ -203,11 +207,29 @@ test('the download page stays on the previous pair until both stable feeds agree
   }
 })
 
-test('single-platform commands cannot advance production even when stable is implicit', async () => {
+test('the stable publisher needs explicit stable for staging, promotion and resume', async () => {
+  const preview = (...args) => run(process.execPath, ['scripts/publish-stable.mjs', ...args], { cwd: root, env: { HOME: tmpdir() } })
+  for (const args of [[], ['--stage-only'], ['--qualification-run', '123'], ['--channel', 'develop']]) {
+    await assert.rejects(preview(...args), /--channel stable/)
+  }
+  for (const args of [['--dry-run'], ['--channel', 'stable']]) {
+    await assert.rejects(preview(...args), /must be newer than the installed baseline/)
+  }
+})
+
+test('single-platform commands still cannot advance explicit stable', async () => {
   for (const platform of ['mac', 'win']) {
-    await assert.rejects(run(process.execPath, ['scripts/publish-locally.mjs', platform, '--version', '1.2.4',
+    await assert.rejects(run(process.execPath, ['scripts/publish-locally.mjs', platform, '--channel', 'stable', '--version', '1.2.4',
       '--expected-previous-version', '1.2.3'], { cwd: root, env: { HOME: tmpdir() } }), /publish-desktop-stable/)
   }
+})
+
+test('local Windows publishing defaults to develop and cannot implicitly update the website', async () => {
+  const preview = (...args) => run(process.execPath, ['scripts/publish-locally.mjs', ...args, '--dry-run'],
+    { cwd: root, env: { HOME: tmpdir(), GH_TOKEN: 'fixture', STUDIO_PRODUCT_CHANNEL: 'stable' } })
+  const result = await preview('win', '--run', '123', '--studio-ref', 'a'.repeat(40), '--version', '1.2.4', '--expected-previous-version', '1.2.3')
+  assert.equal(JSON.parse(result.stdout).channel, 'develop')
+  await assert.rejects(preview('alias'), /only accepts the stable channel/)
 })
 
 test('the local macOS publisher previews legacy feeds only for opted-in stable releases', async t => {
@@ -222,6 +244,9 @@ test('the local macOS publisher previews legacy feeds only for opted-in stable r
       { cwd: root, env: { HOME: directory, GH_TOKEN: 'fixture' } })
     return JSON.parse(stdout.slice(stdout.indexOf('{')))
   }
+  await assert.rejects(preview(), /develop-mac.yml/)
+  await writeFile(join(directory, 'develop-mac.yml'), record)
+  assert.equal((await preview()).channel, 'develop')
   assert.equal((await preview('--channel', 'stable')).legacyFeeds, false)
   assert.equal((await preview('--channel', 'stable', '--legacy-feeds')).legacyFeeds, true)
   await assert.rejects(preview('--channel', 'develop', '--legacy-feeds'), /only.*macOS stable/)

@@ -9,7 +9,7 @@ import YAML from 'yaml';
 import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks3-release-store.mjs';
 import { studioWindowsPublication } from '../src/desktop-release-metadata.mjs';
 import { isProductionOrigin, requireStableRepair } from './stable-candidate-feed.mjs';
-import { assertChannelSupportsVersion, assertStudioReleaseChannel, DEFAULT_RELEASE_CHANNEL } from '../src/desktop-release-channels.mjs';
+import { assertChannelSupportsVersion, assertStudioReleaseChannel, DEFAULT_PUBLISH_CHANNEL } from '../src/desktop-release-channels.mjs';
 import { compatMirrorEvidence, compatMirrorIsCurrent, compatMirrorStatus, compatMirrorPlan } from '../src/desktop-release-feed.mjs';
 
 async function digest(path, algorithm = 'sha512') {
@@ -26,7 +26,7 @@ async function readOptionalFeed(url) {
   return Buffer.from(await response.arrayBuffer());
 }
 
-export async function publishWindowsRelease({ candidate, evidence, origin, channel = DEFAULT_RELEASE_CHANNEL, sourceCommit, credentials }) {
+export async function publishWindowsRelease({ candidate, evidence, origin, channel = DEFAULT_PUBLISH_CHANNEL, sourceCommit, credentials }) {
   if (!/^[0-9a-f]{40}$/.test(sourceCommit || '')) throw new Error('The actual signed Studio source commit is required');
   assertStudioReleaseChannel(channel, 'channel');
   const root = resolve(candidate), proofRoot = resolve(evidence);

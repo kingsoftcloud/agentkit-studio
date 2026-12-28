@@ -33,8 +33,8 @@ on:
       channel:
         description: Studio update channel to verify
         type: choice
-        options: [stable, develop]
-        default: stable
+        options: [develop, stable]
+        default: develop
       require_differential:
         description: Require completed native download bytes smaller than the full installer
         type: boolean

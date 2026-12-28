@@ -46,6 +46,9 @@ export const RELEASE_FEED_TARGETS = Object.freeze(['mac-arm64', 'win-x64']);
 /** New installations follow stable until the user opts into development builds. */
 export const DEFAULT_RELEASE_CHANNEL = 'stable';
 
+/** Operator defaults must not inherit the installed client's channel. */
+export const DEFAULT_PUBLISH_CHANNEL = 'develop';
+
 /** True for DSH's native runtime channels. */
 export function isNativeReleaseChannel(value) {
   return NATIVE_RELEASE_CHANNELS.includes(value);

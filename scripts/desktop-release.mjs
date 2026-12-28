@@ -11,7 +11,7 @@ import { resolveKs3OriginCredentials, uploadKs3ReleaseArtifact } from '../src/ks
 import { publishedDesktopMetadata, studioDesktopPublication, assertPublishedBundleVersion, packagedBundleVersion } from '../src/desktop-release-metadata.mjs'
 import { desktopReleaseUploads } from '../src/desktop-release-uploads.mjs'
 import { seedPreviousBlockmap } from './desktop-previous-blockmap.mjs'
-import { assertChannelSupportsVersion, assertReleaseChannel, assertStudioReleaseChannel, STUDIO_RELEASE_CHANNELS, channelMetadataFilename, COMPATIBILITY_RELEASE_CHANNELS, isNativeReleaseChannel, NATIVE_RELEASE_CHANNELS, parseReleaseChannelList, RELEASE_CHANNELS } from '../src/desktop-release-channels.mjs'
+import { assertChannelSupportsVersion, assertReleaseChannel, assertStudioReleaseChannel, DEFAULT_PUBLISH_CHANNEL, STUDIO_RELEASE_CHANNELS, channelMetadataFilename, COMPATIBILITY_RELEASE_CHANNELS, isNativeReleaseChannel, NATIVE_RELEASE_CHANNELS, parseReleaseChannelList, RELEASE_CHANNELS } from '../src/desktop-release-channels.mjs'
 import { assertFeedLayout, compatMirrorEvidence, compatMirrorIsCurrent, compatMirrorStatus, compatMirrorPlan, compatMirrorUploads, feedObjectKey, FEED_LAYOUTS, parseFeedLayoutList, verifyMirroredFeed } from '../src/desktop-release-feed.mjs'
 
 const STUDIO_ROOT = resolve(new URL('..', import.meta.url).pathname)
@@ -328,7 +328,7 @@ async function mirrorFeed({ feedOrigin, storageOrigin, layout, targetChannel, so
 
 function usage() {
   console.error(`usage: desktop-release.mjs verify-feed --origin <https-origin> --channel <${RELEASE_CHANNELS.join('|')}> --version <version> [--output dir] [--allow-loopback]\n`
-    + `       desktop-release.mjs publish --candidate dir --origin <https-origin> --channel <${STUDIO_RELEASE_CHANNELS.join('|')}> [--expected-previous-version version|absent]\n`
+    + `       desktop-release.mjs publish --candidate dir --origin <https-origin> [--channel <${STUDIO_RELEASE_CHANNELS.join('|')}>] [--expected-previous-version version|absent]\n`
     + `         [--compat-channels ${COMPATIBILITY_RELEASE_CHANNELS.join(',')}] [--compat-layouts ${FEED_LAYOUTS.join(',')}] [--no-compat-mirror]\n`
     + `       desktop-release.mjs mirror-feed --origin <https-origin> --channel <${RELEASE_CHANNELS.join('|')}> --version <version> (--from-channel <channel> | --from-file <path>) [--layout studio]`)
 }
@@ -347,7 +347,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   else {
     try {
       const feedOrigin = origin(values.origin, values['allow-loopback'] === true)
-      const selectedChannel = channel(values.channel)
+      const selectedChannel = channel(values.channel ?? (command === 'publish' ? DEFAULT_PUBLISH_CHANNEL : undefined))
       if (!isNativeReleaseChannel(selectedChannel)) {
         console.warn(`desktop release: ${selectedChannel} is a legacy feed channel; native runtime channels are ${NATIVE_RELEASE_CHANNELS.join(', ')}`)
       }

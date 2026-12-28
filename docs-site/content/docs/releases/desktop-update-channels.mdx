@@ -22,6 +22,19 @@ description: 如何切换正式版和开发版、升级旧客户端，以及核�
 
 合入 `main` 的站点变更会触发 Pages 构建。桌面更新另行发布，合并代码不会直接把新安装包推给用户。
 
+维护者的发布工具默认选择开发版。仅当本次明确要求发正式版时，才选择 `stable`。正式发布、暂存和中断恢复都需要显式传入 `--channel stable`。已安装客户端的更新渠道保持不变。
+
+### 单独发布开发版
+
+日常发版时，两端使用同一提交、同一版本号和 `develop` 渠道签名。保留签名、公证、安装及升级验收，由本机上传 KS3。开发版不更新官网、正式通道或 npm 包。以下为试运行，确认参数后移除 `--dry-run`。首次发布该通道时将对应的旧版本设为 `absent`。
+
+```sh
+node scripts/publish-locally.mjs mac --run "$MAC_RUN" --studio-ref "$SHA" \
+  --channel develop --version "$VERSION" --expected-previous-version "$MAC_PREVIOUS" --dry-run
+node scripts/publish-locally.mjs win --run "$WIN_RUN" --studio-ref "$SHA" \
+  --channel develop --version "$VERSION" --expected-previous-version "$WIN_PREVIOUS" --dry-run
+```
+
 ### 正式版只构建一个版本
 
 确认两个平台的正式通道指向同一个旧版本，且 `main` 检查已通过。在 GitHub Actions 里从 `main` 运行一次 **Release AgentKit Studio Desktop**，开启 `queue_windows`。工作流会用同一个提交和版本号同时安排 macOS 和 Windows 签名，无需提前发开发版或再手动启动 Windows 构建。
@@ -33,7 +46,7 @@ description: 如何切换正式版和开发版、升级旧客户端，以及核�
 在维护者本机检出签名时的提交，通过 GitHub CLI 登录并运行下方命令。GitHub Actions 负责签名和升级验收，本机直接上传 KS3。命令优先使用环境中完整的发布凭据，未配置时读取 Studio 宿主的全局配置。账号需要有 `studio/` 和 `dsh-desk/feeds/` 的发布权限。加上 `--dry-run` 可在无需发布凭据的情况下核对候选包和当前版本。
 
 ```sh
-pnpm publish-desktop-stable --mac-run "$MAC_RUN" --win-run "$WIN_RUN" \
+pnpm publish-desktop-stable --channel stable --mac-run "$MAC_RUN" --win-run "$WIN_RUN" \
   --studio-ref "$SHA" --version "$VERSION" --expected-previous-version "$PREVIOUS"
 ```
 
@@ -46,17 +59,6 @@ pnpm publish-desktop-stable --mac-run "$MAC_RUN" --win-run "$WIN_RUN" \
 两端验收成功后如发布中断，在原签名提交上使用原参数并加 `--qualification-run "$QA_RUN"`。签名包和验收记录在 GitHub Actions 各保留 30 天，请在两者都有效时恢复。若两个平台都还没切换，签名提交必须仍为 `main` 最新提交。若已有一端切换，脚本允许 `main` 向前推进，但原提交必须仍在主线上，每份正式清单也必须与验收时的旧版或候选清单逐字节一致。恢复时仍会核对官网 DMG、ZIP、EXE 和两份差分索引。
 
 原有单端发布命令只能修复两端都已上线的同一份正式清单。生产环境的手动镜像只接受与现有正式清单逐字节相同的文件，避免误用曾经验收失败的旧候选。需要恢复旧功能时，用更高版本号发布修复包，已升级的客户端不会自动降级。发布新版本和恢复中断的发布都使用上面的双端命令。官网和更新清单共用同一套发布凭据。
-
-### 单独发布开发版
-
-只有需要提前试用时，才使用 `develop` 签名构建。以下为试运行，确认参数后移除 `--dry-run`。首次发布该通道时将对应的旧版本设为 `absent`。
-
-```sh
-node scripts/publish-locally.mjs mac --run "$MAC_RUN" --studio-ref "$SHA" \
-  --channel develop --version "$VERSION" --expected-previous-version "$MAC_PREVIOUS" --dry-run
-node scripts/publish-locally.mjs win --run "$WIN_RUN" --studio-ref "$SHA" \
-  --channel develop --version "$VERSION" --expected-previous-version "$WIN_PREVIOUS" --dry-run
-```
 
 ### 更新地址
 

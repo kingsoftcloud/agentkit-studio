@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** Publish a single platform from an operator machine (development and recovery).
- * For normal stable releases use pnpm publish-desktop-stable, which gates
+ * Defaults to develop. Only use pnpm publish-desktop-stable --channel stable
+ * for an explicitly requested stable release. It gates
  * both public feeds on native qualification of the same two signed packages.
  *
  * GitHub-hosted runners cannot reliably reach the KS3 origin, so a maintainer
@@ -14,7 +15,7 @@
  *
  * The command only reuses artifacts that already carry CI signing evidence: it
  * downloads the signed candidate, verifies SHA-256 sums, publishes the feed and
- * then refreshes the stable `studio/latest` alias. Credentials come from the
+ * refreshes the website alias only for an explicit stable repair. Credentials come from the
  * Host configuration or KSYUN_* environment variables, never from the shell
  * history.
  */
@@ -28,7 +29,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import YAML from 'yaml';
 import product from '../src/product.json' with { type: 'json' };
-import { assertStudioReleaseChannel } from '../src/desktop-release-channels.mjs';
+import { assertStudioReleaseChannel, DEFAULT_PUBLISH_CHANNEL } from '../src/desktop-release-channels.mjs';
 
 const execute = promisify(execFile);
 const root = resolve(import.meta.dirname, '..');
@@ -41,7 +42,7 @@ const { values, positionals } = parseArgs({
     run: { type: 'string' },
     'studio-ref': { type: 'string' },
     version: { type: 'string' },
-    channel: { type: 'string', default: product.desktop.updates.channel },
+    channel: { type: 'string', default: DEFAULT_PUBLISH_CHANNEL },
     'expected-previous-version': { type: 'string' },
     candidate: { type: 'string' },
     output: { type: 'string', default: '.artifacts/local-publish' },
@@ -52,6 +53,7 @@ const { values, positionals } = parseArgs({
 const [command] = positionals;
 if (!['mac', 'win', 'alias'].includes(command)) throw new Error('usage: publish-locally.mjs <mac|win|alias> [options]');
 const channel = assertStudioReleaseChannel(values.channel, '--channel');
+if (command === 'alias' && channel !== 'stable') throw new Error('The public download alias only accepts the stable channel');
 if (command !== 'alias' && channel === 'stable' && !values['dry-run'] &&
     (!values.version || values.version !== values['expected-previous-version'])) {
   throw new Error('Use pnpm publish-desktop-stable to advance stable. Single-platform recovery needs the same published version.');
@@ -64,7 +66,7 @@ if (legacyFeeds && (command !== 'mac' || channel !== 'stable')) {
 // The candidate download and the original Windows build logs are read with the
 // GitHub CLI token; fall back to the logged-in CLI so an operator only needs
 // `gh auth login` once.
-if (!process.env.GH_TOKEN) {
+if (values.run && !process.env.GH_TOKEN) {
   try {
     const { stdout } = await execute('gh', ['auth', 'token'], { maxBuffer: 1024 * 1024 });
     if (stdout.trim()) process.env.GH_TOKEN = stdout.trim();
@@ -122,6 +124,7 @@ async function publishMac() {
   if (!values.candidate) await downloadArtifact(values.run, new RegExp(`-${channel}-mac-arm64$`, 'u'), directory);
   await verifySums(directory);
   const record = JSON.parse(await readFile(join(directory, 'mac-arm64-release.json'), 'utf8'));
+  if (record.channel !== undefined && record.channel !== channel) throw new Error('Candidate release channel differs from the selected channel');
   if (record.version !== values.version && values.version) throw new Error(`candidate version ${record.version} differs from --version ${values.version}`);
   const feed = YAML.parse(await readFile(join(directory, `${channel}-mac.yml`), 'utf8'));
   if (feed.version !== record.version) throw new Error('candidate feed and release record disagree');
@@ -162,7 +165,6 @@ async function publishWin() {
 }
 
 async function publishAlias() {
-  if (channel !== 'stable') throw new Error('The public download alias only accepts the stable channel');
   if (values['dry-run']) { console.log(JSON.stringify({ stage: 'dry-run', platform: 'alias', channel, updateOrigin }, null, 2)); return; }
   console.log(await runNode(['scripts/publish-download-alias.mjs', '--origin', updateOrigin, '--channel', channel]));
 }

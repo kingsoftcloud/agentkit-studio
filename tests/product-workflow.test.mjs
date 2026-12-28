@@ -7,13 +7,25 @@ import { tmpdir } from 'node:os';
 import { parse } from 'yaml';
 import { resolveProductInputs, resolveWorkflowDshOutputs, resolveWorkflowProductOutputs, resolveWorkflowSourceOutputs } from '../scripts/product-config.mjs';
 
-test('empty workflow fields resolve from the product definition and explicit release fields override them', () => {
+test('desktop release and qualification workflows default to development', () => {
+  for (const workflow of ['release-desktop', 'release-windows', 'publish-windows', 'qualify-windows-update', 'qualify-macos-onboarding']) {
+    const inputs = parse(readFileSync('.github/workflows/' + workflow + '.yml', 'utf8')).on.workflow_dispatch.inputs;
+    const channel = inputs.channel ?? inputs.candidate_channel;
+    assert.equal(channel.default, 'develop', workflow);
+    assert.ok(channel.options.includes('stable'), workflow);
+  }
+});
+
+test('release inputs default to develop independently of the installed client', () => {
   const defaults = resolveWorkflowProductOutputs({ buildVersion: '', updateOrigin: '', storageOrigin: '', channel: '' });
   const product = resolveProductInputs();
   assert.equal(defaults.name, product.name);
   assert.equal(defaults.app_id, product.appId);
   assert.equal(defaults.update_origin, product.settings.DSH_DESKTOP_UPDATE_ORIGIN);
-  assert.equal(defaults.channel, product.settings.DSH_DESKTOP_UPDATE_CHANNEL);
+  assert.equal(product.settings.DSH_DESKTOP_UPDATE_CHANNEL, 'stable');
+  assert.equal(defaults.channel, 'develop');
+  assert.equal(resolveWorkflowProductOutputs().channel, 'develop');
+  assert.equal(resolveWorkflowProductOutputs({ channel: 'stable' }).channel, 'stable');
   assert.equal(defaults.storage_origin, defaults.update_origin);
   const release = resolveWorkflowProductOutputs({ buildVersion: '0.2.0-rc.2.20261015.3', channel: 'develop', updateOrigin: 'https://updates.example.org', storageOrigin: 'https://binaries.example.org' });
   assert.equal(release.channel, 'develop');

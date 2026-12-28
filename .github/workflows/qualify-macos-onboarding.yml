@@ -29,8 +29,8 @@ on:
       candidate_channel:
         description: Channel sealed into the signed artifact name
         type: choice
-        default: stable
-        options: [stable, develop]
+        default: develop
+        options: [develop, stable]
         required: false
 permissions:
   contents: read

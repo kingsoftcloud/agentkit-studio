@@ -48,8 +48,8 @@ on:
       channel:
         description: Studio update channel
         type: choice
-        default: stable
-        options: [stable, develop]
+        default: develop
+        options: [develop, stable]
       update_origin:
         description: HTTPS origin; empty uses the qualified product definition
         type: string

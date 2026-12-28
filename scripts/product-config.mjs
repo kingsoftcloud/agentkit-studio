@@ -3,7 +3,7 @@ import product from '../src/product.json' with { type: 'json' };
 import legacyWorkflowProduct from '../src/legacy-workflow-product.json' with { type: 'json' };
 import { resolveProductCopy } from '../src/product-copy.mjs';
 import { AGENTKIT_STUDIO_MARK_SVG } from '../src/brand.js';
-import { isReleaseChannel, STUDIO_RELEASE_CHANNELS, assertChannelSupportsVersion } from '../src/desktop-release-channels.mjs';
+import { isReleaseChannel, DEFAULT_PUBLISH_CHANNEL, STUDIO_RELEASE_CHANNELS, assertChannelSupportsVersion } from '../src/desktop-release-channels.mjs';
 import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -88,7 +88,7 @@ export function resolveWorkflowProductOutputs(values = {}, { directory = root, c
   const historicalChannel = values.reuseCandidate && isReleaseChannel(values.channel) && !STUDIO_RELEASE_CHANNELS.includes(values.channel)
     ? values.channel : undefined;
   const inputs = resolveProductInputs({ dshVersion, buildVersion: values.buildVersion || undefined,
-    updateOrigin: values.updateOrigin || undefined, updateChannel: historicalChannel ? undefined : values.channel || undefined, directory, configuration });
+    updateOrigin: values.updateOrigin || undefined, updateChannel: historicalChannel ? undefined : values.channel || DEFAULT_PUBLISH_CHANNEL, directory, configuration });
   if (historicalChannel) assertVersionChannelPair(historicalChannel, inputs.desktopVersion);
   return {
     name: inputs.name, app_id: inputs.appId, plugin_version: inputs.pluginVersion, build_version: inputs.desktopVersion,

@@ -23,8 +23,8 @@ on:
       channel:
         description: Studio update channel
         type: choice
-        default: stable
-        options: [stable, develop]
+        default: develop
+        options: [develop, stable]
       update_origin:
         description: "HTTPS origin that will serve the Studio feed"
         required: false

@@ -21,8 +21,8 @@ on:
       channel:
         description: Development or repair of the currently published stable pair only
         type: choice
-        default: stable
-        options: [stable, develop]
+        default: develop
+        options: [develop, stable]
 permissions:
   contents: read
   actions: read
@@ -79,9 +79,7 @@ jobs:
           mapfile -t proofs < <(find "$RUNNER_TEMP/candidate/unpacked" -type f -name windows-install.json)
           test "${#releases[@]}" = 1
           test "${#proofs[@]}" = 1
-          # The accepted candidate is sealed to its own lane; the product lane is the fallback.
-          channel="${CHANNEL:-$(node scripts/product-config.mjs channel)}"
-          node scripts/publish-windows-candidate.mjs --candidate "${releases[0]}" --proof "${proofs[0]}" --source "$SOURCE_SHA" --version "$BUILD_VERSION" --previous "$PREVIOUS" --origin https://agentkit.ks3-cn-beijing.ksyuncs.com --channel "$channel"
+          node scripts/publish-windows-candidate.mjs --candidate "${releases[0]}" --proof "${proofs[0]}" --source "$SOURCE_SHA" --version "$BUILD_VERSION" --previous "$PREVIOUS" --origin https://agentkit.ks3-cn-beijing.ksyuncs.com --channel "${CHANNEL:?Missing publication channel}"
       - name: Refresh the stable studio/latest download alias
         if: inputs.channel == 'stable'
         env:
@@ -91,8 +89,7 @@ jobs:
           STUDIO_DOWNLOAD_PROD_KS3_SECRET_KEY: ${{ secrets.STUDIO_DOWNLOAD_PROD_KS3_SECRET_KEY }}
         run: |
           set -euo pipefail
-          channel="${CHANNEL:-$(node scripts/product-config.mjs channel)}"
-          node scripts/publish-download-alias.mjs --origin https://agentkit.ks3-cn-beijing.ksyuncs.com --channel "$channel"
+          node scripts/publish-download-alias.mjs --origin https://agentkit.ks3-cn-beijing.ksyuncs.com --channel "${CHANNEL:?Missing publication channel}"
       - uses: actions/upload-artifact@v4
         with:
           name: windows-feed-publication-${{ inputs.build_version }}

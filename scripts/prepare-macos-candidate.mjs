@@ -4,13 +4,13 @@ import {promisify,parseArgs} from 'node:util';
 import {readGitHubJobLogs} from './github-job-logs.mjs';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
-import {assertReleaseChannel, DEFAULT_RELEASE_CHANNEL} from '../src/desktop-release-channels.mjs';
+import {assertReleaseChannel, DEFAULT_PUBLISH_CHANNEL} from '../src/desktop-release-channels.mjs';
 import { candidateArchive } from '../ci/candidate-archive.mjs';
 const execute=promisify(execFile);
 const {values}=parseArgs({options:Object.fromEntries(['repository','run','source','version','output','cache','channel'].map(key=>[key,{type:'string'}]))});
 const {repository,run,source,version}=values;
 // The signed artifact name carries the lane; validate before selecting it.
-const channel=assertReleaseChannel(values.channel ?? DEFAULT_RELEASE_CHANNEL,'--channel');
+const channel=assertReleaseChannel(values.channel ?? DEFAULT_PUBLISH_CHANNEL,'--channel');
 if(!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository||'')||!/^\d+$/.test(run||'')||!/^[0-9a-f]{40}$/.test(source||'')) throw Error('Invalid candidate identity');
 const api=async path=>JSON.parse((await execute('gh',['api',`repos/${repository}/${path}`],{maxBuffer:32*1024*1024})).stdout);
 const original=await api(`actions/runs/${run}`);

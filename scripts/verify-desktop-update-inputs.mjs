@@ -7,7 +7,7 @@ import { dshPin, dshPatchRoot } from './dsh-pin.mjs';
 import { channelMetadataFilename, NATIVE_RELEASE_CHANNELS, STUDIO_RELEASE_CHANNELS, windowsChannelMetadataFilename } from '../src/desktop-release-channels.mjs';
 import { compatMirrorPlan, feedObjectKey } from '../src/desktop-release-feed.mjs';
 import { studioDesktopPublication, studioWindowsPublication } from '../src/desktop-release-metadata.mjs';
-import { resolveWorkflowProductOutputs } from './product-config.mjs';
+import { resolveProductInputs, resolveWorkflowProductOutputs } from './product-config.mjs';
 
 const studioRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dshRoot = resolve(process.env.AGENTKIT_DSH_ROOT || join(studioRoot, '../../deepseek-harness'));
@@ -103,7 +103,8 @@ async function verifyStudioUpdateContinuity(source, nativeChannel) {
   const { selectUpdateChannel } = await loadPolicy(nativeChannel);
   check(typeof resolveDesktopDefaultUpdateChannel === 'function', 'DSH updater does not resolve a packaged Studio default');
   const defaults = resolveWorkflowProductOutputs();
-  check(defaults.channel === 'stable', 'New Studio installations must follow the stable feed by default');
+  check(resolveProductInputs().settings.DSH_DESKTOP_UPDATE_CHANNEL === 'stable', 'New Studio installations must follow the stable feed by default');
+  check(defaults.channel === 'develop', 'Desktop publication must default to the development feed');
   check(resolveDesktopDefaultUpdateChannel({ dshDesktopAppId: defaults.app_id, dshDesktopUpdateChannel: 'nightly' }) === 'stable',
     'old Studio defaults must migrate to stable');
   const incoming = `${dshPin.version}.20261212.1`;

@@ -22,6 +22,19 @@ Switching back to Stable keeps the installed development build until a newer sta
 
 Site changes merged into `main` trigger the Pages workflow. Desktop publication is a separate step.
 
+The release tools default to Development. Select Stable only when the current release explicitly calls for it. Stable writes, including staging and resuming a release, require `--channel stable`. This setting leaves installed clients’ update preferences unchanged.
+
+### Publish Development separately
+
+Use the same commit, version and `develop` channel for both signed builds. Keep signing, notarization, installation and upgrade checks, and upload to KS3 from the maintainer machine. Development leaves website downloads, Stable feeds and npm packages unchanged. Remove `--dry-run` after reviewing the inputs. Use `absent` for a first publication to that channel.
+
+```sh
+node scripts/publish-locally.mjs mac --run "$MAC_RUN" --studio-ref "$SHA" \
+  --channel develop --version "$VERSION" --expected-previous-version "$MAC_PREVIOUS" --dry-run
+node scripts/publish-locally.mjs win --run "$WIN_RUN" --studio-ref "$SHA" \
+  --channel develop --version "$VERSION" --expected-previous-version "$WIN_PREVIOUS" --dry-run
+```
+
 ### Build one version for Stable
 
 Check that both Stable feeds have the same previous version and that the checks on `main` passed. In GitHub Actions, run **Release AgentKit Studio Desktop** once from `main` with `queue_windows` enabled. This schedules macOS and Windows signing for the same commit and version. Skip the Development release and the manual Windows dispatch.
@@ -33,7 +46,7 @@ Check that both Stable feeds have the same previous version and that the checks 
 Check out the signed commit on the maintainer machine, sign in with GitHub CLI and run the command below. GitHub Actions handles signing and upgrade checks. The maintainer machine uploads directly to KS3. The command uses a complete release credential pair from the environment or, when absent, the global Studio Host configuration. The account needs publish access to `studio/` and `dsh-desk/feeds/`. Add `--dry-run` to check the candidates and baseline without release credentials.
 
 ```sh
-pnpm publish-desktop-stable --mac-run "$MAC_RUN" --win-run "$WIN_RUN" \
+pnpm publish-desktop-stable --channel stable --mac-run "$MAC_RUN" --win-run "$WIN_RUN" \
   --studio-ref "$SHA" --version "$VERSION" --expected-previous-version "$PREVIOUS"
 ```
 
@@ -46,17 +59,6 @@ Use `--stage-only` for staging without switching live feeds. The macOS build mac
 After both checks pass, resume an interrupted publication from the signed checkout using the original arguments plus `--qualification-run "$QA_RUN"`. GitHub Actions retains signed packages and qualification reports for 30 days each. Resume while both remain available. Before either feed changes, the signed commit must still be the tip of `main`. Once a feed has advanced, `main` may move forward if the original commit remains in its history and each live feed still matches the tested baseline or candidate exactly. Recovery also checks the website DMG, ZIP, EXE and both blockmaps.
 
 Single-platform commands can only repair an identical Stable feed after both platforms have published that version. Manual production mirrors require a byte-for-byte copy of the current Stable feed, since older candidates may have failed qualification. To restore previous behavior, ship a higher version. Installed clients do not downgrade automatically. Use the two-platform command above for a new Stable release or an interrupted promotion. Website downloads and update feeds use the same release credentials.
-
-### Publish Development separately
-
-Build for `develop` when users need early access. Remove `--dry-run` after reviewing the inputs. Use `absent` for a first publication to that channel.
-
-```sh
-node scripts/publish-locally.mjs mac --run "$MAC_RUN" --studio-ref "$SHA" \
-  --channel develop --version "$VERSION" --expected-previous-version "$MAC_PREVIOUS" --dry-run
-node scripts/publish-locally.mjs win --run "$WIN_RUN" --studio-ref "$SHA" \
-  --channel develop --version "$VERSION" --expected-previous-version "$WIN_PREVIOUS" --dry-run
-```
 
 ### Feed paths
 
