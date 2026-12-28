@@ -223,7 +223,7 @@ function validateDeploymentResources(resources) {
  * and direct MCP endpoints live in the manifest so the runtime has one
  * authoritative mapping.
  */
-async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runtime, image, adapters, credentials, env }) {
+async function buildManagedRuntimeDelivery({ frozen, agentDescription, definition, manifest, runtime, image, adapters, credentials, env }) {
   const bindings = definition.spec?.bindings || definition.bindings || {};
   const resources = {};
   const componentConfig = {};
@@ -253,9 +253,9 @@ async function buildManagedRuntimeDelivery({ frozen, definition, manifest, runti
   const primaryProfile = manifest.resources.profiles.find(profile => profile.default) || manifest.resources.profiles[0];
   const modelName = runtime === 'ksxc' ? ksxcAgentPreference(frozen.spec) : primaryProfile?.modelName;
   if (!modelName) throw portableError('MANAGED_RUNTIME_MODEL_INVALID', 'ManagedRuntime 运行包缺少默认模型');
-  // Older Studio edits wrote only spec.description. Frozen metadata may
-  // still contain the initial text, even on a later revision.
-  const description = frozen.spec?.description ?? frozen.metadata.description;
+  // The public Agent description supports LF; the runtime declaration forbids
+  // control characters outside prompt. Only flatten this derived field.
+  const description = agentDescription.replaceAll('\n', ' ');
   const declaration = {
     artifact_type: 'ManagedRuntime', framework: runtime,
     name: frozen.metadata.name || frozen.metadata.id,
@@ -293,9 +293,10 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     const frozen = await build.resolve(agentId, buildId);
     if (!/^ar-local-[a-f0-9]{16}$/.test(agentId) || frozen.metadata.local === false) throw portableError('DEPLOYMENT_AGENT_UNSUPPORTED', '仅支持本地创建的 Agent Build 部署');
     const runtime = frozen.spec.runtime.type;
-    const agentDescription = frozen.spec.description ?? frozen.metadata.description ?? '';
-    // Agent metadata has a narrower contract than the runtime YAML. Give
-    // actionable feedback before any upload or billable create operation.
+    // Older edits only wrote spec.description. Normalize platform line endings
+    // before applying the cloud metadata limit, without rewriting the draft.
+    const rawDescription = frozen.spec.description ?? frozen.metadata.description ?? '';
+    const agentDescription = typeof rawDescription === 'string' ? rawDescription.replace(/\r\n?/g, '\n') : rawDescription;
     if (typeof agentDescription !== 'string' || agentDescription.length > 200 ||
       /[^a-zA-Z0-9\u4e00-\u9fff\u3000-\u303f\uff00-\uffef _,.;:!?()\n"'“”‘’-]/u.test(agentDescription)) {
       throw portableError('DEPLOYMENT_DESCRIPTION_INVALID', '云端 Agent 描述限 200 字，请使用中英文、数字及常用标点');
@@ -333,7 +334,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       ? planKs3BundleUpload(zip, { endpoint: ks3BundleEndpoint(catalog.region), bucket, uploadId: bundleUploadId || randomUUID() })
       : null;
     const managedDelivery = managed
-      ? await buildManagedRuntimeDelivery({ frozen, definition, manifest, runtime, image, adapters, credentials, env })
+      ? await buildManagedRuntimeDelivery({ frozen, agentDescription, definition, manifest, runtime, image, adapters, credentials, env })
       : null;
     const resolved = managed ? null : await resolveDeploymentCredentials({ zip, models, adapters, credentials, configuration, env });
     if (!managed) createContainerDeploymentEnvironment({ zip, expectedSha256: source.sha256, runtimeToken: randomBytes(32).toString('hex'), credentials: resolved, bundleSource: source });

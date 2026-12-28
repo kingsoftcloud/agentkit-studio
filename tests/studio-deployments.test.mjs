@@ -2373,3 +2373,94 @@ test('a failed target stops the spinner even when Basic still says CREATING', as
   assert.doesNotMatch(JSON.stringify(record), /upstream private details/);
   assert.equal(record.cloudAgentId, created.cloudAgentId || f.remote.Basic.AgentId);
 });
+
+for (const runtime of ['dsh-native', 'harness', 'codex']) {
+  test(runtime + ' preserves multiline Agent metadata while publishing a valid manifest (#23553)', async t => {
+    const f = await fixture(t, { runtime, deploymentType: 'ManagedRuntime', versionedManaged: true, bindings: { mcpServers: [] } });
+    const { agentId } = f.input;
+    const prompt = 'First instruction\nSecond instruction';
+    const draft = { metadata: { id: agentId, local: true, name: 'Description test', revision: 3, description: 'Old metadata' },
+      spec: { runtime: { type: runtime }, instructions: { system: prompt }, bindings: { modelProfileId: 'model', mcpServers: [] } } };
+    const service = createStudioDeployments({ ...f.options, localStore: { get: async () => draft, getRevision: async () => draft } });
+    let deploymentId = null;
+    for (const [raw, expected] of [
+      ['第一行\r\n第二行', '第一行\n第二行'],
+      ['1. 发布后编辑，修改描述\n2. 保留原实例，再次发布', '1. 发布后编辑，修改描述\n2. 保留原实例，再次发布'],
+      ['First\rLast', 'First\nLast'],
+      ['First Last', 'First Last'],
+    ]) {
+      draft.spec.description = raw;
+      const input = { agentId, revision: draft.metadata.revision, deploymentId };
+      const { previewId } = await service.preparePublication(input);
+      await service.publish({ ...input, previewId, requestId: randomUUID() });
+      await f.settled();
+      if (deploymentId) await service.refresh(deploymentId);
+      const [receipt] = (await service.publications(agentId)).items;
+      assert.equal(receipt.state, 'succeeded', JSON.stringify(receipt.failure));
+      if (!deploymentId) deploymentId = receipt.deploymentId;
+      assert.equal(receipt.deploymentId, deploymentId);
+      const [, payload] = f.calls.findLast(([action]) => ['create', 'update'].includes(action));
+      assert.equal(payload.Description, expected);
+      assert.equal(draft.spec.description, raw);
+      const config = payload.ManagedRuntimeConfig;
+      const manifest = parseManagedRuntimeManifest(config.Manifest, { runtimeName: config.RuntimeName, runtimeVersion: config.RuntimeVersion });
+      assert.equal(manifest.description, expected.replaceAll('\n', ' '));
+      assert.equal(manifest.prompt, prompt);
+      draft.metadata.revision++;
+    }
+    assert.deepEqual(f.calls.map(([action]) => action).filter(x => ['create', 'update'].includes(x)), ['create', 'update', 'update', 'update']);
+  });
+}
+
+test('a legacy multiline 400 can be resubmitted only after verifying its unchanged base (#23553)', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true, bindings: { mcpServers: [] } });
+  const { agentId } = f.input;
+  const draft = { metadata: { id: agentId, name: 'Test agent', local: true, revision: 3 },
+    spec: { runtime: { type: 'dsh-native' }, description: 'Before', instructions: { system: 'Same prompt' },
+      bindings: { modelProfileId: 'model', mcpServers: [] } } };
+  const options = { ...f.options, localStore: { get: async () => draft, getRevision: async () => draft } };
+  const service = createStudioDeployments(options);
+  const submit = async (api, deploymentId) => {
+    const input = { agentId, revision: draft.metadata.revision, deploymentId };
+    const { previewId } = await api.preparePublication(input);
+    await api.publish({ ...input, previewId, requestId: randomUUID() });
+    await f.settled();
+  };
+  await submit(service, null);
+  const [{ deploymentId }] = (await service.publications(agentId)).items;
+  await service.refresh(deploymentId);
+  draft.metadata.revision++;
+  draft.spec.description = 'One\nTwo';
+  const requestId = randomUUID();
+  f.access.updateError = new AgentEngineError('SERVER_ACTION_FAILED', 'upstream', { action: 'UpdateAgent', status: 400, requestId });
+  await submit(service, deploymentId);
+  const restart = createStudioDeployments(options);
+  const store = createDeploymentStore({ storeDir: options.storeDir });
+  const { rollout } = await store.get(deploymentId);
+  assert.equal((await restart.refresh(deploymentId)).state, 'UPDATE_UNKNOWN', 'generic 400 with valid manifest remains uncertain');
+  const managedManifest = rollout.plan.managedManifest.replace('description: One Two', 'description: "One\\nTwo"');
+  assert.notEqual(managedManifest, rollout.plan.managedManifest);
+  const legacy = { ...rollout, plan: { ...rollout.plan, managedManifest, managedManifestSha256: sha256(managedManifest) } };
+  for (const change of [{ targetVersion: 'v2' }, { failure: { ...rollout.failure, status: 503 } }, { base: { ...rollout.base, manifestSha256: 'bad' } }]) {
+    await store.update(deploymentId, { rollout: { ...legacy, ...change } });
+    assert.equal((await restart.refresh(deploymentId)).state, 'UPDATE_UNKNOWN');
+  }
+  await store.update(deploymentId, { rollout: legacy });
+  f.remote.DeploymentState.Ready = false;
+  assert.equal((await restart.refresh(deploymentId)).state, 'UPDATE_UNKNOWN');
+  f.remote.DeploymentState.Ready = true;
+  assert.equal((await restart.refresh(deploymentId)).state, 'READY');
+  const [rejected] = (await restart.publications(agentId)).items;
+  assert.equal(rejected.state, 'failed');
+  assert.equal(rejected.failure.code, 'DEPLOYMENT_DESCRIPTION_REJECTED');
+  assert.equal(rejected.failure.requestId, requestId);
+  assert.equal(f.calls.filter(([action]) => action === 'update').length, 1, 'never replay the old write on refresh');
+  f.access.updateError = null;
+  await submit(restart, deploymentId);
+  await restart.refresh(deploymentId);
+  const [retried, old] = (await restart.publications(agentId)).items;
+  assert.equal(retried.state, 'succeeded');
+  assert.equal(retried.platformVersionId, 'v2');
+  assert.equal(old.state, 'failed');
+  assert.equal(f.calls.filter(([action]) => action === 'update').length, 2);
+});

@@ -966,3 +966,26 @@ test('only confirmed input rejection is actionable after CreateAgentProduct (#23
     await assert.rejects(client.createAgent({ Name: 'agent' }), error => error.code === code && !error.message.includes('hidden secret'));
   }
 });
+
+test('managed description rejections require a matching action without a target (#23553)', async () => {
+  const message = 'MANAGED_MANIFEST_INVALID: invalid description';
+  for (const action of ['UpdateAgent', 'CreateAgentProduct']) {
+    for (const [change, expected] of [
+      [{}, 'DEPLOYMENT_DESCRIPTION_REJECTED'],
+      [{ Message: 'private detail', Data: { Error: { Code: 'MANAGED_MANIFEST_INVALID' } } }, 'MANAGED_MANIFEST_INVALID'],
+      [{ Message: 'private detail' }, 'SERVER_ACTION_FAILED'],
+      [{ Data: { TargetVersionId: 'v2' } }, 'SERVER_ACTION_FAILED'],
+      [{ Action: 'GetAgent' }, 'SERVER_ACTION_FAILED'],
+      [{ Code: 503 }, 'SERVER_ACTION_FAILED'],
+    ]) {
+      const body = { Code: 400, Action: action, RequestId: 'write-1', Message: message, ...change };
+      const client = createAgentEngineDeploymentClient({
+        configuration: configuration({ cloudServerUrl: 'http://127.0.0.1:8789', cloudServiceToken: 'local-token' }),
+        fetchImpl: async () => Response.json(body, { status: body.Code }),
+      });
+      const payload = { DeploymentType: 'ManagedRuntime' };
+      await assert.rejects(action === 'UpdateAgent' ? client.forAgent('ar-managed-test').update(payload) : client.createAgent(payload),
+        error => error.code === expected && error.requestId === 'write-1' && !error.message.includes('private detail'));
+    }
+  }
+});

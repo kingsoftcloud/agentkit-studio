@@ -631,6 +631,14 @@ function createClient({ configuration, credentials, fetchImpl = hostFetch, timeo
           if (status === 409 && envelope.Data?.Error?.Code === 'AGENT_LIFECYCLE_BUSY') {
             throw new AgentEngineError('AGENT_LIFECYCLE_BUSY', deploymentRejections.AGENT_LIFECYCLE_BUSY, { ...info, status });
           }
+          if (envelope.Action === name && ['CreateAgentProduct', 'UpdateAgent'].includes(name)
+            && payload.DeploymentType === 'ManagedRuntime' && [400, 422].includes(status)) {
+            const reason = envelope.Data?.Error?.Code ?? envelope.ReasonCode ?? gatewayCode;
+            const code = envelope.Message === 'MANAGED_MANIFEST_INVALID: invalid description'
+              ? 'DEPLOYMENT_DESCRIPTION_REJECTED'
+              : reason === 'MANAGED_MANIFEST_INVALID' ? reason : null;
+            if (code) throw new AgentEngineError(code, deploymentRejections[code], { ...info, status });
+          }
           if (envelope.Action === name && [400, 422].includes(status)
             && ['INVALID_PARAMETER', 'INVALID_ARGUMENT', 'VALIDATION_ERROR'].includes(envelope.Data?.Error?.Code)) {
             throw new AgentEngineError('DEPLOYMENT_INPUT_REJECTED', deploymentRejections.DEPLOYMENT_INPUT_REJECTED, { ...info, status });
