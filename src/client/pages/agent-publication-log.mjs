@@ -2,19 +2,13 @@ import { createFormKit } from '../components/form-kit.mjs';
 import { createLogOutput } from '../components/log-output.mjs';
 import { DEPLOYMENT_LABELS, deploymentLocationLabel } from '../state/deployment.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
-import { agentIcon } from '../components/agent-table.mjs';
-
-export const publicationStages = [
-  ['check', '发布检查', '核对草稿和发布目标'],
-  ['build', '构建版本', '冻结本次发布的草稿定义'],
-  ['deploy', '部署服务', '创建或更新云端实例'],
-  ['verify', '发布服务', '确认新版本已在云端运行'],
-];
+import { releaseStages as publicationStages, publicationStage } from './release-stages.mjs';
+export { publicationStages };
 
 const stageLabels = { done: '已完成', running: '进行中', waiting: '未开始', failed: '失败', unknown: '待核对' };
 
 export function publicationStepState(record, index) {
-  const current = Math.max(0, publicationStages.findIndex(([id]) => id === record?.stage));
+  const current = Math.max(0, publicationStages.findIndex(([id]) => id === publicationStage(record)));
   if (record?.state === 'succeeded' || index < current) return 'done';
   if (index > current) return 'waiting';
   if (record?.state === 'failed' || record?.state === 'unknown') return record.state;
@@ -30,16 +24,19 @@ function duration(start, end) {
 
 export function publicationTrack(ui, record, selected, onSelect) {
   const { createElement: h } = ui.React;
-  const { Progress } = createFormKit(ui);
-  const active = record && record.state !== 'succeeded' ? Math.max(0, publicationStages.findIndex(([id]) => id === record.stage)) : -1;
+  const active = record && record.state !== 'succeeded' ? Math.max(0, publicationStages.findIndex(([id]) => id === publicationStage(record))) : -1;
   return h('ol', { className: 'ak-publication-steps', 'aria-label': onSelect ? '发布日志阶段' : '发布阶段' },
     publicationStages.map(([id, label, description], index) => {
       const phase = record ? publicationStepState(record, index) : 'waiting';
       const props = { key: id, 'data-stage': id, 'data-progress': phase, 'aria-current': !onSelect && index === active ? 'step' : undefined };
       const node = h('span', { className: 'ak-publication-node', 'aria-hidden': true },
-        phase === 'done' ? agentIcon(h, 'check') : phase === 'failed' ? '!' : phase === 'unknown' ? '…' : index + 1);
+        phase === 'running' ? h('span', { className: 'af-spinner' }) : phase === 'done'
+          ? h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' },
+            h('path', { d: 'M3 8l3 3 7-7' }))
+          : phase === 'failed' ? '!' : phase === 'unknown' ? '…' : index + 1);
       const title = h('strong', null, label);
-      const detail = phase === 'running' && !onSelect ? Progress({ indeterminate: true, label }) : h('small', null, onSelect ? stageLabels[phase] : description);
+      const caption = phase === 'running' ? record.stepLabel || description : description;
+      const detail = h('small', null, onSelect ? stageLabels[phase] : caption);
       return onSelect
         ? h('li', props, h('button', { type: 'button', 'aria-current': id === selected ? 'step' : undefined, onClick: () => onSelect(id) }, node, title, detail))
         : h('li', props, node, title, detail);
@@ -51,19 +48,16 @@ function stageDetails(log, stage) {
   const buildAt = timestamps.get('build');
   const deployAt = timestamps.get('deploy');
   switch (stage) {
-    case 'check':
-      return {
-        entries: [[log.createdAt, 'Studio 已登记发布请求'], ...(buildAt ? [[buildAt, '发布检查通过，进入构建阶段']] : [])],
-        facts: [['部署位置', deploymentLocationLabel(log)],
-          ['发布方式', ({ create: '首次创建云端实例', update: '原地更新当前实例' })[log.mode]]],
-      };
     case 'build':
       return {
         entries: [
+          [log.createdAt, 'Studio 已登记发布请求'],
           ...(buildAt ? [[buildAt, '开始准备本次发布的冻结定义']] : []),
           ...(log.buildId ? [[deployAt, log.buildReused ? '已复用现有冻结构建' : '已取得冻结构建']] : []),
         ],
-        facts: [['草稿版本', `r${log.revision}`], ['构建版本', log.buildId]],
+        facts: [['部署位置', deploymentLocationLabel(log)],
+          ['发布方式', ({ create: '首次创建云端实例', update: '原地更新当前实例' })[log.mode]],
+          ['草稿版本', `r${log.revision}`], ['构建版本', log.buildId]],
       };
     case 'deploy':
       return {
@@ -72,6 +66,12 @@ function stageDetails(log, stage) {
           ...(log.submittedAt ? [[log.submittedAt, '部署任务已提交给 Studio Host']] : []),
         ],
         facts: [['云端 Agent ID', log.cloudAgentId], ['部署回执', log.deploymentId], ['运行镜像', log.image]],
+      };
+    case 'start':
+      return {
+        entries: log.checkedAt ? [[log.checkedAt, log.stepLabel || 'Studio 已读取云端实例状态']] : [],
+        facts: [['云端 Agent ID', log.cloudAgentId], ['目标运行版本', log.targetPlatformVersionId],
+          ['运行镜像', log.image], ['最近核对状态', DEPLOYMENT_LABELS[log.deploymentState]]],
       };
     case 'verify':
       return {
@@ -130,12 +130,13 @@ export function createAgentPublicationLog({ ui, hostRemote }) {
 
   return function AgentPublicationLog({ log, status, onClose }) {
     const [selected, select] = useState(null);
-    const index = Math.max(0, publicationStages.findIndex(([id]) => id === (selected || log.stage)));
+    const index = Math.max(0, publicationStages.findIndex(([id]) => id === (selected || publicationStage(log))));
     const [stage, name] = publicationStages[index];
     const step = publicationStepState(log, index);
-    const { entries, facts } = stageDetails(log, stage);
+    const { entries, facts } = step === 'waiting' ? { entries: [], facts: [] } : stageDetails(log, stage);
     const finishedAt = log.confirmedAt || log.failedAt;
-    const failure = stage === log.stage ? log.failure : null;
+    const failure = stage === publicationStage(log) ? log.failure : null;
+    if (failure) facts.push(['云端操作', failure.action], ['HTTP 状态', failure.status], ['请求 ID', failure.requestId]);
     return h(ResourceDialog, { title: '发布日志', detail: [log.agentName, `草稿 r${log.revision}`].filter(Boolean).join(' · '), placement: 'right', onClose },
       h('div', { className: 'ak-publication-log' },
         h('div', { className: 'ak-publication-log-title' }, h('strong', { role: 'status' }, status), h('code', null, log.id)),
@@ -152,7 +153,7 @@ export function createAgentPublicationLog({ ui, hostRemote }) {
               log.failedAt ? h('time', { dateTime: log.failedAt }, operationalDate(log.failedAt) + ' ') : null,
               failure.code ? h('code', null, failure.code + ' ') : null, failure.message) : null,
             !entries.length && !failure?.message ? Note(null, step === 'waiting' ? '等待本阶段开始' : '正在等待状态回报') : null,
-            stage === 'deploy' && log.deploymentId && log.cloudAgentId && hostRemote.deploymentLogs
+            ['deploy', 'start'].includes(stage) && log.deploymentId && log.cloudAgentId && hostRemote.deploymentLogs
               ? h(InstanceLogs, { key: log.deploymentId, deploymentId: log.deploymentId }) : null))));
   };
 }

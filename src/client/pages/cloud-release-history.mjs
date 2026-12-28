@@ -6,6 +6,8 @@ import { agentIcon, agentStatus, createAgentTableControls } from '../components/
 import { createFormKit } from '../components/form-kit.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
 
+import { cloudStages, pipelineTitle } from './release-stages.mjs';
+
 const states = { success: '发布成功', rolled: '已回滚', failed: '发布失败', publishing: '发布中', rolling: '回滚中', pending: '等待中' };
 const statusLabels = { ...states, failed: '失败', succeeded: '成功', running: '进行中', skipped: '已跳过', built: '已构建' };
 const instanceLabels = { running: '运行中', stopped: '已停止', failed: '失败', pending: '等待中', terminating: '停止中' };
@@ -15,14 +17,6 @@ const sources = { studio: '本地发布', console: '云端发布' };
 const kinds = { text: '文本', json: '结构化配置', value: '配置值' };
 const text = value => typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 const duration = ms => !Number.isFinite(ms) ? null : ms < 1000 ? ms + ' ms' : ms / 1000 + 's';
-const elapsedLabel = ms => {
-  if (!Number.isFinite(ms) || ms < 0) return null;
-  const seconds = Math.round(ms / 1000);
-  if (seconds < 60) return seconds + 's';
-  const minutes = Math.floor(seconds / 60);
-  const rest = seconds % 60;
-  return minutes + 'm' + (rest ? ' ' + rest + 's' : '');
-};
 const name = (labels, value) => Object.hasOwn(labels, value) ? labels[value] : text(value) || '— —';
 const recordObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const belongs = (data, agentId) => recordObject(data) && (!data.AgentId || data.AgentId === agentId);
@@ -157,23 +151,27 @@ export function createCloudReleaseViews({ ui, hostRemote, window = globalThis.wi
       }
       return value.records;
     });
-    // #23889: the instance table keeps 实例/状态/开始时间 and the inline log
-    // action; 版本、规格、重启次数 move out of the table and the header-level
-    // 「查看日志」 shortcut is removed.
+    const [ascending, setAscending] = useState(false);
     const records = data || [];
-    const statuses = [...new Set(records.map(row => text(row.Status).toLowerCase()).filter(Boolean))];
-    const filtered = records.filter(row => statusFilter === 'all' || text(row.Status).toLowerCase() === statusFilter);
+    const statuses = [...new Set([...Object.keys(instanceLabels), ...records.map(row => text(row.Status).toLowerCase()).filter(Boolean)])];
+    const filtered = records.filter(row => statusFilter === 'all' || text(row.Status).toLowerCase() === statusFilter)
+      .sort((a, b) => ((Date.parse(a.CreatedAt) || 0) - (Date.parse(b.CreatedAt) || 0)) * (ascending ? 1 : -1));
+    const hasVersion = records.some(row => text(row.Version));
     return Section({ title: '实例记录', className: 'ak-release-instances', meta: '仅显示当前运行环境' }, message,
-      data && (filtered.length ? table('实例记录', [
-        h('div', { className: 'ak-agent-column-heading' }, '实例'),
+      data && table('实例记录', [
+        '实例名称',
         h('div', { className: 'ak-agent-column-heading' }, '状态', Filter({ label: '筛选实例状态', value: statusFilter,
           onChange: event => setStatusFilter(event.target.value),
           options: [['all', '全部状态'], ...statuses.map(value => [value, name(instanceLabels, value)])] })),
-        '开始时间', '操作'], filtered.map(row =>
+        ...(hasVersion ? ['版本'] : []),
+        h('div', { className: 'ak-agent-column-heading' }, '开始时间', Sort({ label: '按实例开始时间排序', ascending,
+          onClick: () => setAscending(value => !value) })), '操作'], filtered.length ? filtered.map(row =>
         h('tr', { key: row.name }, h('td', null, row.name), h('td', null, statusBadge(row.Status, instanceLabels)),
-          h('td', null, operationalDate(row.CreatedAt)),
-          h('td', null, Button({ className: 'ak-agent-text-action', size: 'sm', variant: 'ghost', onClick: () => setInstance(row.name) }, '日志')))))
-        : Note(null, '暂无实例记录')),
+          hasVersion && h('td', null, text(row.Version) || '— —'), h('td', null, operationalDate(row.CreatedAt)),
+          h('td', null, Button({ className: 'ak-agent-text-action', size: 'sm', variant: 'ghost', onClick: () => setInstance(row.name) }, '日志'))))
+        : h('tr', null, h('td', { colSpan: hasVersion ? 5 : 4, className: 'ak-agent-table-empty' }, statusFilter === 'all'
+          ? '暂无实例记录' : '没有匹配的实例', statusFilter !== 'all' &&
+          Button({ className: 'ak-agent-text-action', variant: 'ghost', size: 'sm', onClick: () => setStatusFilter('all') }, '清空筛选')))),
       instance && h(ResourceDialog, { title: '实例日志', manageFocus: true, wide: true, onClose: () => setInstance(null) },
         h(PodLogs, { agentId, initialInstance: instance, onClose: () => setInstance(null) })));
   }
@@ -210,7 +208,7 @@ export function createCloudReleaseViews({ ui, hostRemote, window = globalThis.wi
       !showLogs && onLogs && status(stage) === 'failed' && Button({ size: 'sm', variant: 'outline', onClick: onLogs }, '查看当前运行日志'));
     return h('section', { 'aria-label': '发布流程', className: 'ak-release-pipeline', 'data-timeline': timeline || undefined },
       h('div', { className: 'ak-release-toolbar' },
-        h('h3', null, elapsed != null ? '发布流水线 · 本次已耗时：' + elapsedLabel(elapsed) : '发布流水线'),
+        h('h3', null, pipelineTitle(elapsed)),
         hasWindow && showLogs && Button({ size: 'sm', variant: 'outline', onClick: () => showLogs() }, '查看日志')),
       h('ol', { className: 'ak-release-track' }, stages.map((item, index) => {
         const progress = item.Progress;
@@ -287,8 +285,7 @@ export function createCloudReleaseViews({ ui, hostRemote, window = globalThis.wi
     // A revision parent is not necessarily the previous live version of a release.
     const from = previous || version.data?.ParentVersionId;
     const distinct = typeof from === 'string' && typeof to === 'string' && from && to && from !== to;
-    const stages = data?.Stages?.length ? data.Stages : [['Build', '构建镜像'], ['Deploy', '部署实例'], ['Release', '发布版本']]
-      .map(([key, Title]) => ({ ...data?.[key], Title, Code: key, missing: !data?.[key] }));
+    const stages = cloudStages(data);
     // The activation header can be exact even when the server picks the latest
     // deployment by VersionId. A retry must not change a past event's outcome.
     const stepFailed = stages.some(stage => stage.Status === 'failed');

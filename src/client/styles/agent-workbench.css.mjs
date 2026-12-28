@@ -156,8 +156,10 @@ body[data-ds-dark-theme] .ak-empty-illustration { background-image: url('/agentk
 .ak-publication-log { display: grid; gap: 14px; min-width: 0; overflow-wrap: anywhere; }
 .ak-publication-log-title { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
 .ak-publication-log-title code, .ak-publication-log time { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
-.ak-publication-log-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.ak-publication-log-grid .ak-publication-steps { margin: 0; }
+.ak-publication-log-grid { display: grid; grid-template-columns: 156px minmax(0, 1fr); gap: 14px; }
+.ak-publication-log-grid .ak-publication-steps { margin: 0; grid-template-columns: 1fr; align-content: start; gap: 10px; }
+.ak-publication-log-grid .ak-publication-steps > li { grid-template-columns: 28px minmax(0,1fr); text-align: start; justify-items: start; gap: 3px 10px; padding: 0; }
+.ak-publication-log-grid .ak-publication-node { grid-row: span 2; align-self: center; }
 .ak-publication-steps > li > button { display: grid; grid-template-columns: inherit; grid-column: 1 / -1; justify-items: inherit; gap: inherit; width: 100%; text-align: inherit; border: 0; padding: 0; background: transparent; font: inherit; color: inherit; cursor: pointer; }
 .ak-publication-steps > li > button:is(:hover,[aria-current="step"]) strong { color: var(--agent-blue-text); text-decoration: underline; text-underline-offset: 4px; }
 .ak-publication-steps > li > button:focus-visible { outline: 2px solid var(--agent-blue); outline-offset: 2px; }
@@ -212,9 +214,10 @@ body[data-ds-dark-theme] .ak-empty-illustration { background-image: url('/agentk
 @media (pointer: coarse) {
   .ak-log-ranges button, .ak-log-output-bar .af-btn { min-width: 44px; min-height: 44px; }
 }
-@media (max-width: 620px) {
-  .ak-publication-log-grid .ak-publication-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-  .ak-publication-log-grid .ak-publication-steps > li::after { display: none; }
+.ak-publication-log { container-type: inline-size; }
+@container (max-width: 500px) {
+  .ak-publication-log-grid { grid-template-columns: minmax(0, 1fr); }
+  .ak-publication-log-grid .ak-publication-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ak-publication-node > .af-spinner { animation: none; }

@@ -55,6 +55,11 @@ export function deploymentRoleError(status, envelope, gatewayCode) {
   return unknown;
 }
 
+export const deploymentRejections = Object.freeze(Object.assign(Object.create(null), {
+  AGENT_LIFECYCLE_BUSY: '实例正在执行其他操作，请等待操作完成后刷新。',
+  DEPLOYMENT_INPUT_REJECTED: '云端拒绝了发布参数，请检查实例配置后重新发布。',
+}));
+
 export function deploymentGatewayError(code, status) {
   if (status === 403 && code === 'AccessDenied') return 'DEPLOYMENT_PERMISSION_DENIED';
   if ([401, 403].includes(status) && ['InvalidClientTokenId', 'ExpiredToken', 'SignatureDoesNotMatch', 'MissingAuthenticationToken'].includes(code)) return 'CLOUD_CREDENTIALS_INVALID';

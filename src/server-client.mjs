@@ -1,4 +1,4 @@
-import { createDeploymentPermissionCheck, deploymentGatewayError, deploymentPermissionMessages, deploymentRoleError } from './deployment-permission.mjs';
+import { deploymentRejections, createDeploymentPermissionCheck, deploymentGatewayError, deploymentPermissionMessages, deploymentRoleError } from './deployment-permission.mjs';
 import { buildCloudHeaders, resolveTrafficSource, STUDIO_SOURCE_HEADERS } from './cloud-headers.mjs';
 import { hostFetch } from './http-fetch.mjs';
 /** Node client for the existing AgentEngine public Action API. */
@@ -621,6 +621,19 @@ function createClient({ configuration, credentials, fetchImpl = hostFetch, timeo
             const known = KSXC_WPS_FAILURES.get(reason);
             if (known?.status === status) throw new AgentEngineError(known.code ?? reason, known.message,
               { status, requestId: responseRequestId, action: name });
+          }
+        }
+        // Only explicit rejections from the matching write may unlock a new attempt.
+        // Gateway timeouts, generic conflicts and responses carrying a target remain ambiguous.
+        if (['CreateAgentProduct', 'UpdateAgent', 'DeleteAgent'].includes(name) && !permissionCheck
+          && !envelope.Data?.AgentId && !envelope.Data?.TargetVersionId && !envelope.Data?.InstanceId
+          && (!envelope.Action || envelope.Action === name) && Number(envelope.Code) === status) {
+          if (status === 409 && envelope.Data?.Error?.Code === 'AGENT_LIFECYCLE_BUSY') {
+            throw new AgentEngineError('AGENT_LIFECYCLE_BUSY', deploymentRejections.AGENT_LIFECYCLE_BUSY, { ...info, status });
+          }
+          if (envelope.Action === name && [400, 422].includes(status)
+            && ['INVALID_PARAMETER', 'INVALID_ARGUMENT', 'VALIDATION_ERROR'].includes(envelope.Data?.Error?.Code)) {
+            throw new AgentEngineError('DEPLOYMENT_INPUT_REJECTED', deploymentRejections.DEPLOYMENT_INPUT_REJECTED, { ...info, status });
           }
         }
         // Upstream messages can echo input or credentials. Keep the renderer error bounded and metadata-only.
