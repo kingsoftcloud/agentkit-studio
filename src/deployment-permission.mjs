@@ -58,6 +58,8 @@ export function deploymentRoleError(status, envelope, gatewayCode) {
 export const deploymentRejections = Object.freeze(Object.assign(Object.create(null), {
   AGENT_LIFECYCLE_BUSY: '实例正在执行其他操作，请等待操作完成后刷新。',
   DEPLOYMENT_INPUT_REJECTED: '云端拒绝了发布参数，请检查实例配置后重新发布。',
+  DEPLOYMENT_DESCRIPTION_REJECTED: '云端未接受运行清单中的描述，原发布未生效。请检查描述后重新发布。',
+  MANAGED_MANIFEST_INVALID: '云端拒绝了托管运行清单，请检查智能体配置后重新发布。',
 }));
 
 export function deploymentGatewayError(code, status) {

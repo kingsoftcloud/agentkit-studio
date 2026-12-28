@@ -16,6 +16,26 @@ const bundled = plan => plan.bundleRequired || plan.bundleArtifact || plan.bundl
 const unsupportedBundle = () => portableError('DEPLOYMENT_UPDATE_BUNDLED_UNSUPPORTED', '当前托管实例升级仅支持声明式定义，含运行包的部署暂不能原地升级');
 export const rolloutIdForRequest = key => `upd_${sha256(key).slice(0, 32)}`;
 
+// Older clients recorded a rejected multiline manifest as an uncertain write.
+// A plain 400 or a still-running old version alone cannot rule out a lost receipt.
+function rejectedMultilineUpdate(record, remote) {
+  const { rollout } = record, { plan, failure, base } = rollout;
+  if (rollout.status !== 'UNKNOWN' || rollout.kind !== 'upgrade' || rollout.targetVersion
+    || failure?.code !== 'SERVER_ACTION_FAILED' || failure.action !== 'UpdateAgent' || failure.status !== 400
+    || !plan.agentDescription?.includes('\n') || typeof plan.managedManifest !== 'string'
+    || sha256(plan.managedManifest) !== plan.managedManifestSha256
+    || remote.Basic.Status !== 'RUNNING' || !base || rollout.previousVersion !== base.platformVersionId) return false;
+  const serving = observedReceiptVersion(record, remote);
+  if (!serving || serving.id !== deploymentVersionId(record) || serving.platformVersionId !== base.platformVersionId
+    || serving.manifestSha256 !== base.manifestSha256) return false;
+  try {
+    parseManagedRuntimeManifest(plan.managedManifest, { runtimeName: plan.runtime, runtimeVersion: plan.runtimeVersion });
+    return false;
+  } catch (error) {
+    return error.code === 'MANAGED_MANIFEST_INVALID' && error.message === 'invalid description';
+  }
+}
+
 function managedEnvironmentPatch(current, upsert) {
   const { runtime, manifest } = managedDeclaration(current);
   const declaration = parseManagedRuntimeManifest(manifest, { runtimeName: runtime.Name, runtimeVersion: runtime.Version });
@@ -150,6 +170,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
     // because both sides were null.
     const sameContent = prepared.plan.deploymentType === 'ManagedRuntime'
       ? prepared.plan.managedManifestSha256 === current.plan.managedManifestSha256
+        && (prepared.plan.agentDescription ?? '') === (current.plan.agentDescription ?? '')
         && (prepared.plan.bundleSha256 ?? null) === (current.plan.bundleSha256 ?? null)
       : prepared.plan.bundleSha256 === current.plan.bundleSha256;
     // A repair targets the verified serving declaration, which has drifted from the local receipt.
@@ -318,6 +339,12 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       }
     }
     if (rollout.plan.deploymentType === 'ManagedRuntime' && ['APPLYING', 'UNKNOWN'].includes(rollout.status)) {
+      if (rejectedMultilineUpdate(record, remote)) {
+        const code = 'DEPLOYMENT_DESCRIPTION_REJECTED';
+        const rejection = { ...rollout.failure, code, message: deploymentRejections[code] };
+        // Keep the failed attempt in history. A new submit still needs user confirmation.
+        return store.update(record.id, { ...common, state: 'READY', rollout: { ...rollout, status: 'FAILED', failure: rejection } });
+      }
       const receipt = readyManagedDeployment(remote, rollout.plan), ksxc = rollout.plan.runtime === 'ksxc';
       // A transport failure can lose TargetVersionId after a successful write.
       // Require a *new*, fully observed version of the exact frozen declaration,
