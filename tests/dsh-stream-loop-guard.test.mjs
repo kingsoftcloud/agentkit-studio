@@ -115,7 +115,7 @@ test('mounting uses a front-of-waterfall veto only in enforce mode and bypasses 
   assert.equal(listeners.size, 0);
 
   mountDshStreamLoopGuard(ctx, { env: {}, isEligible });
-  assert.equal(listeners.has('agent/request-error'), false);
+  assert.equal(listeners.has('agent/request-finish'), false);
   const source = asStream([success]);
   assert.equal(listeners.get('llm/stream').listener({}, () => source), source);
   listeners.clear();
@@ -126,11 +126,16 @@ test('mounting uses a front-of-waterfall veto only in enforce mode and bypasses 
   const output = await Array.fromAsync(stream.listener({ eligible: true, sessionId: 'session' }, () => asStream([delta('review')])));
   assert.equal(reasonOf(output).failure.code, limit);
   assert.ok(!JSON.stringify(warnings).includes('review'));
-  const { listener, option } = listeners.get('agent/request-error');
+  const { listener, option } = listeners.get('agent/request-finish');
   assert.equal(option.prepend, true);
   for (const code of [repetition, limit]) {
-    assert.equal(await listener({ failure: { code } }, () => assert.fail('veto must short-circuit')), undefined);
+    assert.equal(await listener({ reason: { kind: 'error', failure: { code } } }, () => assert.fail('veto must short-circuit')), undefined);
   }
   const retry = { kind: 'retry' };
-  assert.equal(await listener({ failure: { code: 'SERVER' } }, () => retry), retry);
+  assert.equal(await listener({ reason: { kind: 'error', failure: { code: 'SERVER' } } }, () => retry), retry);
+  for (const reason of [success.reason, { kind: 'aborted', failure: { code: 'ABORTED' } }]) {
+    let forwarded = 0;
+    await listener({ reason }, () => { forwarded++; });
+    assert.equal(forwarded, 1);
+  }
 });

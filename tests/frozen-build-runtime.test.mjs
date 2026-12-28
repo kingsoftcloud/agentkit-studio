@@ -34,7 +34,7 @@ test('Responses selects each bound model on the native session and preserves its
         { type: 'turn/end', data: { turn, reason: { kind: 'completed' } } },
       ]) events.push({ ...event, seq: events.length });
     },
-    page: async ({ address }) => ({ records: history.get(address.sessionId).map(event => ({ type: 'event', event })) }),
+    events: async ({ address }) => ({ records: history.get(address.sessionId).map(event => ({ type: 'event', event })) }),
   };
   const services = { sessionController: controller, sessions: { flush: async () => true }, agents: { withoutInitiator: work => work() }, permissionPresets: { set() {} }, approval: { setPolicy() {} } };
   const frozen = { spec: { bindings: { modelProfileId: 'profile-a', modelProfileIds: ['profile-a', 'profile-b'] } } };
@@ -86,7 +86,7 @@ test('frozen runtime preserves build admission, durable replay and request-input
         { type: 'turn/end', data: { turn, reason: { kind: 'completed' } } },
       ]) events.push({ ...event, seq: events.length });
     },
-    page: async ({ address }) => ({ records: history.get(address.sessionId).map(event => ({ type: 'event', event })) }),
+    events: async ({ address }) => ({ records: history.get(address.sessionId).map(event => ({ type: 'event', event })) }),
   };
   const services = { sessionController: controller, agents: { withoutInitiator: work => work() },
     sessions: { flush: async session => { assert.equal(history.get(session.id).at(-1).type, 'turn/end'); return true; } },
@@ -161,7 +161,7 @@ test('completed OAuth continuation replays with the original input fingerprint w
         { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
       ]) events.push({ ...event, seq: events.length });
     },
-    page: async () => ({ records: events.map(event => ({ type: 'event', event })) }),
+    events: async () => ({ records: events.map(event => ({ type: 'event', event })) }),
   };
   const services = { sessionController: controller, sessions: { flush: async () => true },
     agents: { withoutInitiator: work => work() }, permissionPresets: { set() {} }, approval: { setPolicy() {} } };

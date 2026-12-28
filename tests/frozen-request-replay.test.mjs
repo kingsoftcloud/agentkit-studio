@@ -27,7 +27,7 @@ async function fixture(t, { rejectPermissionOnce = false } = {}) {
         { type: 'turn/end', data: { turn, reason: { kind: 'completed' } } },
       ]) events.push({ ...event, seq: events.length });
     },
-    page: async ({ address }) => ({ records: history.get(address.sessionId).map(event => ({ type: 'event', event })) }),
+    events: async ({ address }) => ({ records: history.get(address.sessionId).map(event => ({ type: 'event', event })) }),
   };
   const services = { sessionController: controller, sessions: { flush: async () => true }, agents: { withoutInitiator: work => work() },
     permissionPresets: { set: () => { mutations.push('permission'); if (rejectPermissionOnce) { rejectPermissionOnce = false; throw Object.assign(new Error('permission unavailable'), { code: 'AUTOMATION_PERMISSION_UNAVAILABLE' }); } } },

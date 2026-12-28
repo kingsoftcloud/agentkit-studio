@@ -349,7 +349,7 @@ test('Studio preserves the Codex plugin lifecycle adapter', () => {
 });
 
 test('the official DSH plugin center is the only market', () => {
-  // DSH owns the market: its 已安装 / 发现 tabs read the official plugin index.
+  // DSH owns the market: its 我的 / 发现 tabs read the official plugin index.
   // Studio contributes no market row of its own, so no DSH plugin surface may
   // appear in the client.
   assert.doesNotMatch(clientSource, /agentkit-dsh-plugin-market/);

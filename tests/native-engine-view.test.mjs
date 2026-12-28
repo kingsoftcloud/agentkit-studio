@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { accessSync, constants, readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, readFileSync, realpathSync, mkdtempSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer, get } from 'node:http';
 import { join } from 'node:path';
@@ -65,6 +65,52 @@ test('cold managed Session views are fetched by digest and remain cached after t
   assert.deepEqual(requests, [['/v1/views/' + sha256, 'Bearer ' + token]]);
 });
 
+
+test('delivery evidence uses local Workspace locations and excludes screenshots outside the session root', async t => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'native-evidence-')));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const root = join(base, 'workspace');
+  mkdirSync(root);
+  const file = join(root, 'result.png');
+  const bytes = Buffer.from([137, 80, 78, 71]);
+  writeFileSync(file, bytes);
+  writeFileSync(join(base, 'private.png'), bytes);
+  symlinkSync(join(base, 'private.png'), join(root, 'outside.png'));
+  const event = e(1, 'run.terminal', { title: 'completed', deliveryEvidence: {
+    basis: 'run-net-diff/v1', files: [{ path: 'result.png' }], screenshots: ['result.png', 'outside.png', '../private.png'],
+  } });
+  let route;
+  const calls = [];
+  registerNativeWebDelivery({
+    effect() {},
+    connection: { fetch: { register: value => { route = value; } } },
+    sessionQuery: { readEvent: async () => ({ session: { cwd: root }, target: sessionEvent(1, event) }) },
+    workspaceFiles: {
+      async stat(scope, location) {
+        calls.push({ scope, location });
+        return { absolutePath: location.path, bytes: bytes.length };
+      },
+      async readBytes(scope, location) {
+        calls.push({ scope, location });
+        return { absolutePath: location.path, data: readFileSync(location.path) };
+      },
+    },
+  }, {});
+  const request = (mode, path) => route.fetch(new Request('http://localhost' + route.path + '?' +
+    new URLSearchParams({ sessionId: 'session', seq: '1', mode, path }), { headers: { host: 'localhost' } }));
+  assert.deepEqual(await (await request('summary', '')).json(), {
+    files: [{ path: 'result.png' }], screenshots: ['result.png'], truncated: false,
+  });
+  const image = await request('image', 'result.png');
+  assert.equal(image.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), bytes);
+  assert.equal((await request('image', 'outside.png')).status, 404);
+  assert.equal((await request('image', '../private.png')).status, 404);
+  for (const call of calls) assert.deepEqual(call, {
+    scope: { sessionId: 'session', roots: [{ host: { kind: 'local' }, rootDir: root }] },
+    location: { path: file },
+  });
+});
 
 test('a completed run opens its host-bound application and rejects other entries', async t => {
   const workspaceRoot = mkdtempSync(join(tmpdir(), 'native-web-delivery-'));

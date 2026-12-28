@@ -541,8 +541,13 @@ export function createLocalConversationHandler({ agentStore, buildStore, modelSe
             if (catalog.items?.some(item => item.id === selection.model)) matches.push({ ...candidate, modelName: selection.model });
           }
         }
-        if (matches.length !== 1) throw new LocalRuntimeError('BOUND_MODEL_SELECTION_UNAVAILABLE', '所选模型不在此 Agent 的绑定模型中，请重新选择');
-        profile = matches[0];
+        // A draft can bind both a profile ID and the gateway model name
+        // that resolves to it. Distinct profiles must still be unambiguous.
+        const [selected, ...others] = matches;
+        if (!selected || others.some(item => !draft || !selected.id || item.id !== selected.id)) {
+          throw new LocalRuntimeError('BOUND_MODEL_SELECTION_UNAVAILABLE', '所选模型不在此 Agent 的绑定模型中，请重新选择');
+        }
+        profile = selected;
       } else profile = await (modelService.profileForAgent || modelService.profile)(modelId);
     } catch (error) {
       response.writeHead(409); response.end(JSON.stringify({ error: { code: error?.code || 'MODEL_CREDENTIAL_MISSING', message: error?.message || '模型配置不可用' } }));

@@ -45,7 +45,7 @@ function fixture(t, { ready = false, timeoutMs = 500, grantDelay = 750, runtimeN
             }
           }, () => {});
       },
-      page: async () => ({ records: events.map(event => ({ type: 'event', event })) }),
+      events: async () => ({ records: events.map(event => ({ type: 'event', event })) }),
     },
   };
   oauth = new ManagedOAuth({ runtime: { identity: { runtimeName },

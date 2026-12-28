@@ -320,7 +320,7 @@ export async function apply(ctx, options) {
       agent.session.append('turn/start', { turn: 1 });
       setSandboxMode(agent.session, 'workspace-write');
       const registry = agent.ctx.get('tools');
-      const builtinNames = registry.schemas(agent).map(tool => tool.name)
+      const builtinNames = registry.getAll(agent).map(tool => tool.name)
         .filter(name => DSH_NODE_BUILTIN_NAMES.includes(name)).sort();
       assert.deepEqual(builtinNames, [...DSH_NODE_BUILTIN_NAMES].sort());
       const call = async (name, args, signal = new AbortController().signal) => {

@@ -1,0 +1,1532 @@
+diff --git a/apps/web/tests/expected/agent-preset-selection/hero.expected.md b/apps/web/tests/expected/agent-preset-selection/hero.expected.md
+index 2fe7ad2c8f5d683c6951b41aff467d68180dc812..59a7ecebd5148887a9bec9ac622aaef71e6acba4 100644
+--- a/apps/web/tests/expected/agent-preset-selection/hero.expected.md
++++ b/apps/web/tests/expected/agent-preset-selection/hero.expected.md
+@@ -1,2 +1,3 @@
++- button "Clear workspace"
+ - button "Choose workspace": workspace
+ - button "Standard mode"
+diff --git a/apps/web/tests/lifecycle-chrome.e2e.ts b/apps/web/tests/lifecycle-chrome.e2e.ts
+index c3a66847a1d5e3d710bf82e5f7d97461628aa308..77902aa67ac30f021b08bc6ffd74834e15d99408 100644
+--- a/apps/web/tests/lifecycle-chrome.e2e.ts
++++ b/apps/web/tests/lifecycle-chrome.e2e.ts
+@@ -319,6 +319,11 @@ describe('web e2e: lifecycle & chrome (workspace flow / reload / dark mode)', ()
+     const input = page.locator('[data-composer-input]').first()
+     await input.waitFor({ timeout: 10_000 })
+     if (MODE !== 'record') {
++      // Lexical's untouched root and an edited empty paragraph have different ARIA output.
++      await writeComposerDraft(page, input, 'x')
++      await input.press('Backspace')
++      await expect.poll(() => input.textContent()).toBe('')
++      await expect.poll(() => input.locator('p').count()).toBe(1)
+       await page.getByText('Into the Unknown', { exact: false }).hover()
+       await expect.poll(() => page.getByRole('tooltip').count()).toBe(0)
+       // Golden of the hero's stable waiting state (captured before any send;
+diff --git a/packages/api/session-controller/tests/sessions-service.client.spec.ts b/packages/api/session-controller/tests/sessions-service.client.spec.ts
+index 3202e8a52fcf87b9f6b4a6623549635e55a44515..a203e64b84d9d91aea736308f5ed8227a066bf9b 100644
+--- a/packages/api/session-controller/tests/sessions-service.client.spec.ts
++++ b/packages/api/session-controller/tests/sessions-service.client.spec.ts
+@@ -1007,8 +1007,8 @@ describe('create', () => {
+   it('passes a preallocated id and preserves it on ordinary failure', async ({ bench }) => {
+     const b = bench()
+     b.mock.remote.session.create.mockResolvedValue(ok({ sessionId: sid('fresh') }))
+-    await expect(b.svc.create({ cwd: '/w', sessionId: sid('fresh') })).resolves.toBe('fresh')
+-    expect(b.mock.remote.session.create).toHaveBeenCalledExactlyOnceWith({ cwd: '/w', sessionId: 'fresh' })
++    await expect(b.svc.create({ cwd: '/w', sessionId: sid('fresh'), agentPreset: 'chosen-preset' })).resolves.toBe('fresh')
++    expect(b.mock.remote.session.create).toHaveBeenCalledExactlyOnceWith({ cwd: '/w', sessionId: 'fresh', agentPreset: 'chosen-preset' })
+     b.mock.remote.session.create.mockResolvedValue(err(new RemoteError('gateway/internal', '爆了', {})))
+     const failure = await b.svc.create({ sessionId: sid('candidate') }).catch((error: unknown) => error)
+     expect(failure).toBeInstanceOf(SessionCreateError)
+diff --git a/packages/client/ui-conversation/README.i18n.yaml b/packages/client/ui-conversation/README.i18n.yaml
+index 06506440f91ea1ec18c60dd69044bfbd86173a5f..940765e0236dd2a4cca66959a50ea9ef68fbb857 100644
+--- a/packages/client/ui-conversation/README.i18n.yaml
++++ b/packages/client/ui-conversation/README.i18n.yaml
+@@ -21,8 +21,8 @@
+   en: ff591930a2641a96
+   zh: dbbfe361392fe9be
+ /deepseek-ai-dsh-client-ui-conversation/shell-and-standard-props:
+-  en: 2d687e491d67f73b
+-  zh: 72252628ce6aa0bd
++  en: dd9ebe846175b3a8
++  zh: dd2fcf8147eee636
+ /deepseek-ai-dsh-client-ui-conversation/shell-and-standard-props/control-geometry:
+   en: 876be274c65b56d9
+   zh: c3adbf5a16e0e38e
+diff --git a/packages/client/ui-conversation/README.md b/packages/client/ui-conversation/README.md
+index e7aa26a5eeeedc92090704717fc378a2e419116c..43772ace7ffe3e450f69370d731288009037e58c 100644
+--- a/packages/client/ui-conversation/README.md
++++ b/packages/client/ui-conversation/README.md
+@@ -116,9 +116,9 @@ Drafts retain text and reference chips across Session switching and reload. The
+ 
+ A claimed command is one atomic chip at the start of the draft, and the claim lasts exactly as long as that chip. Deleting the arguments and separator keeps the claim. At the chip's edge, the first Backspace or Delete selects the whole chip and the next one removes it and releases the claim, leaving the arguments as plain text; any other key, a click, or a caret move clears the selection. Text or a line break inserted before the chip turns it back into its literal token and releases the claim, and undo restores a deleted chip together with its claim. The persisted draft records the chip's token, so a reload rebuilds the chip once the command catalog resolves the claim; editing the draft first keeps the literal token, which Enter still submits as the command. The same rules apply to every command and locale, including `/goal`, `/目标`, `/plan`, and `/计划`. Command hints and ordinary placeholders remain hidden throughout IME composition and reappear only after the editor commits the final text and the corresponding input is empty.
+ 
+-Workspace selection uses `uiWorkspace.openWorkspace` to prepare the target and commit navigation. Draft content, including structured references, and attachments move in its synchronous preparation callback only while that request is current and no submission is in flight; later navigation, owner disposal, or a submission in flight leaves the original draft in its Session.
++Workspace selection uses `uiWorkspace.openWorkspace` to prepare the target and commit navigation. Draft content, including structured references, and attachments move in its synchronous preparation callback only while that request is current and no submission is in flight; later navigation, owner disposal, or a submission in flight leaves the original draft in its Session. Before the first message, the main Conversation's close button beside the Workspace name calls `openWorkspace(null, adopt, { settingsFrom })` to create an ungrouped Session and carry the draft through the same guarded callback. It does not remove the Workspace or alter existing conversation history.
+ 
+-The package occupies the root-scoped `main` key `conversation`. Its `main.conversation` shell keeps the resident `conversation.header` outside the optional-Session `conversation.content` Component Factory. The header hosts root-scoped navigation without a selected Session; titles, actions, and View tabs remain in its strict Session child. The Factory owns the shared body and Composer, reads the current Session through its standard Hook, and exposes strict-Session `views` plus root-scoped `widthControls` local positions. Its default adapter renders the existing `conversation.session` entry, while the main occurrence selects the width handles; an embedded occurrence can replace `views` and omit those handles without rendering the main Header. Every occurrence passes `onWorkspaceSelected`, which decides what a Workspace picked in the Hero does. It receives the Workspace and an `adopt` function, resolves that Workspace's blank Session, shows it in place of the Session shown before, and calls `adopt` with it in the same step while it retains both Sessions; `adopt` moves the draft. The main occurrence opens the blank as the main Session, and an embedded owner may show it itself. A pick the owner no longer wants resolves without calling `adopt`; a failed pick rejects, its owner reports the failure, and the Hero returns to the Workspace it showed. An embedded occurrence may also pass `headline`, which replaces the Hero headline and preview badge. The shared body and Composer register the queue and Todo docks. The Todo dock uses the shared panel elevation above the composer; its rows use the shared idle, ongoing, and done markers for pending, in-progress, and completed items. `ctx.uiSession.provide()` materializes the Conversation and input sources from the same Session binding and supplies `inputActions` as a stable standard prop.
++The package occupies the root-scoped `main` key `conversation`. Its `main.conversation` shell keeps the resident `conversation.header` outside the optional-Session `conversation.content` Component Factory. The header hosts root-scoped navigation without a selected Session; titles, actions, and View tabs remain in its strict Session child. The Factory owns the shared body and Composer, reads the current Session through its standard Hook, and exposes strict-Session `views` plus root-scoped `widthControls` local positions. Its default adapter renders the existing `conversation.session` entry, while the main occurrence selects the width handles; an embedded occurrence can replace `views` and omit those handles without rendering the main Header. Every occurrence passes `onWorkspaceSelected`, which decides what a Workspace picked in the Hero does. It receives the Workspace and an `adopt` function, resolves that Workspace's blank Session, shows it in place of the Session shown before, and calls `adopt` with it in the same step while it retains both Sessions; `adopt` moves the draft. The main occurrence opens the blank as the main Session, and an embedded owner may show it itself. The main occurrence also supplies `onWorkspaceCleared`; embedded occurrences omit it and do not render the clear button. A pick the owner no longer wants resolves without calling `adopt`; a failed pick rejects, its owner reports the failure, and the Hero returns to the Workspace it showed. An embedded occurrence may also pass `headline`, which replaces the Hero headline and preview badge. The shared body and Composer register the queue and Todo docks. The Todo dock uses the shared panel elevation above the composer; its rows use the shared idle, ongoing, and done markers for pending, in-progress, and completed items. `ctx.uiSession.provide()` materializes the Conversation and input sources from the same Session binding and supplies `inputActions` as a stable standard prop.
+ 
+ A blank Session retains the header's leading and corner controls, including the right-sidebar opener, while hiding its title, actions, utilities, and View tabs. Selecting a Workspace creates the Session needed by these controls; the first message is not required. Without a selected Session, the strict header is absent; the resident header keeps the blank-Session 40px row on every platform, so the Hero input card sits at the same height before and after a Workspace is bound; on macOS desktop that row is also the window drag row. Sidebar entries retain their own data and execution prerequisites. A started Session header uses one row when fewer than two Views are available; the tab row reserves space only while rendered. When the title and actions do not fit, the title area clips them and fades its trailing edge before the utilities, which stay fully visible and clickable; overlays in the title and actions slots portal to stay outside that clip.
+ 
+diff --git a/packages/client/ui-conversation/README.zh.md b/packages/client/ui-conversation/README.zh.md
+index 4f9ee889638c22d7ee5dc1e7826dd8c772fc40d6..24ebd7ec0db0061edd27a3c7a97e6ba9fda2a24c 100644
+--- a/packages/client/ui-conversation/README.zh.md
++++ b/packages/client/ui-conversation/README.zh.md
+@@ -116,9 +116,9 @@ root 作用域的 `conversation.session.header.views.actions` list 有注册项
+ 
+ 已认领的命令是草稿开头的一个原子 chip，认领与该 chip 同生共灭。删除参数和分隔空格不影响认领。光标到达 chip 边缘时，第一次 Backspace 或 Delete 选中整个 chip，再按一次才删除它并释放认领，参数保留为普通文字；按其他键、点击或移动光标会取消选中。在 chip 前插入文字或换行会把它还原为字面 token 并释放认领，撤销会连同认领一起恢复被删除的 chip。持久化的草稿记录 chip 的 token，刷新后命令目录解析出认领即重建 chip；在此之前先编辑了草稿则保留字面 token，Enter 仍会把它作为命令提交。所有命令和语言使用相同规则，包括 `/goal`、`/目标`、`/plan` 和 `/计划`。输入法组合输入期间，命令提示和普通占位文字持续隐藏，直到编辑器提交最终文字且对应输入为空时才重新显示。
+ 
+-工作区选择使用 `uiWorkspace.openWorkspace` 准备目标并提交导航。草稿内容（包括结构化引用）和附件仅在该请求仍为当前请求、且没有在途提交时，通过它的同步准备回调搬移；后续导航、所有者释放或在途提交都会把原草稿留在它的 Session 中。
++工作区选择使用 `uiWorkspace.openWorkspace` 准备目标并提交导航。草稿内容（包括结构化引用）和附件仅在该请求仍为当前请求、且没有在途提交时，通过它的同步准备回调搬移；后续导航、所有者释放或在途提交都会把原草稿留在它的 Session 中。首轮消息发送前，主 Conversation 中工作区名称旁的叉号调用 `openWorkspace(null, adopt, { settingsFrom })` 创建未分组会话，通过同一个受导航生命周期保护的回调搬移草稿；不会删除工作区或修改已有会话历史。
+ 
+-本包占据 root 作用域 `main` 中的 `conversation` key。其 `main.conversation` 外壳将常驻的 `conversation.header` 放在可选 Session 的 `conversation.content` Component Factory 外。未选中 Session 时，头部仍承载根作用域导航；标题、操作和 View 标签保留在严格 Session 子组件中。Factory 拥有共享正文与 Composer，通过其标准 Hook 读取当前 Session，并公开 strict-Session `views` 与 root-scoped `widthControls` 两个局部位置。默认 adapter 渲染现有 `conversation.session` entry，主 occurrence 选择宽度拖拽条；嵌入式 occurrence 可以替换 `views`、省略拖拽条，且不渲染主 Header。每个 occurrence 都传入 `onWorkspaceSelected`，由它决定在 Hero 中选择工作区后做什么。它接收工作区和一个 `adopt` 函数：解析该工作区的空白 Session，用它替换此前显示的 Session，并在同一步、仍保留两个 Session 时以它调用 `adopt`；`adopt` 负责移动草稿。主 occurrence 把这个空白 Session 打开为主 Session，嵌入方可以自己显示它。属主不再需要的选择在不调用 `adopt` 的情况下完成；失败的选择会 reject，由属主报告失败，Hero 回到此前显示的工作区。嵌入式 occurrence 也可以传入 `headline`，用来替换 Hero 的标题与预览徽标。共享正文与 Composer 注册 queue dock 和 Todo dock。Todo dock 在 composer 上方使用共享面板 elevation；其中的行分别以共享 idle、ongoing 与 done 标记表示待处理、进行中与已完成。`ctx.uiSession.provide()` 从同一个 Session binding 物化 Conversation 与 input source，并将 `inputActions` 作为稳定标准 prop 提供。
++本包占据 root 作用域 `main` 中的 `conversation` key。其 `main.conversation` 外壳将常驻的 `conversation.header` 放在可选 Session 的 `conversation.content` Component Factory 外。未选中 Session 时，头部仍承载根作用域导航；标题、操作和 View 标签保留在严格 Session 子组件中。Factory 拥有共享正文与 Composer，通过其标准 Hook 读取当前 Session，并公开 strict-Session `views` 与 root-scoped `widthControls` 两个局部位置。默认 adapter 渲染现有 `conversation.session` entry，主 occurrence 选择宽度拖拽条；嵌入式 occurrence 可以替换 `views`、省略拖拽条，且不渲染主 Header。每个 occurrence 都传入 `onWorkspaceSelected`，由它决定在 Hero 中选择工作区后做什么。它接收工作区和一个 `adopt` 函数：解析该工作区的空白 Session，用它替换此前显示的 Session，并在同一步、仍保留两个 Session 时以它调用 `adopt`；`adopt` 负责移动草稿。主 occurrence 把这个空白 Session 打开为主 Session，嵌入方可以自己显示它。主 occurrence 还传入 `onWorkspaceCleared`；嵌入式 occurrence 省略该回调，因此不渲染清除按钮。属主不再需要的选择在不调用 `adopt` 的情况下完成；失败的选择会 reject，由属主报告失败，Hero 回到此前显示的工作区。嵌入式 occurrence 也可以传入 `headline`，用来替换 Hero 的标题与预览徽标。共享正文与 Composer 注册 queue dock 和 Todo dock。Todo dock 在 composer 上方使用共享面板 elevation；其中的行分别以共享 idle、ongoing 与 done 标记表示待处理、进行中与已完成。`ctx.uiSession.provide()` 从同一个 Session binding 物化 Conversation 与 input source，并将 `inputActions` 作为稳定标准 prop 提供。
+ 
+ blank Session 保留 header 的 leading 与 corner 控件，包括右侧栏展开入口，同时隐藏标题、actions、utilities 和 View tabs。选择 Workspace 会创建这些控件所需的 Session，无需先发送消息。没有选中 Session 时，strict header 不挂载；常驻 header 在所有平台都保留与 blank Session 相同的 40px 行，因此绑定 Workspace 前后 Hero 输入卡片的高度位置不变；在 macOS 桌面上，这一行同时是窗口拖拽行。侧栏各入口仍遵循自身的数据与执行环境要求。 已开始的 Session 在可用 View 少于两个时使用单行标题栏，仅在渲染标签行时保留其高度。标题与 actions 放不下时，标题区域会裁剪它们，并在 utilities 之前渐隐其末端；utilities 始终完整可见且可点击；标题与 actions slot 中的浮层通过 portal 渲染，不受该裁剪影响。
+ 
+diff --git a/packages/client/ui-conversation/src/client/apply.ts b/packages/client/ui-conversation/src/client/apply.ts
+index 51bd13862d69d16344cd8a90179eb16bac3f6a87..dfc0a504c84ee82499fe6d533938d9f059d8bad5 100644
+--- a/packages/client/ui-conversation/src/client/apply.ts
++++ b/packages/client/ui-conversation/src/client/apply.ts
+@@ -9,6 +9,7 @@ import { IconPaperclipOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitiv
+ import { createSnapshotStore, type BoundActions } from '@deepseek-ai/dsh-client-store'
+ import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
+ import type { SessionId } from '@deepseek-ai/dsh-session/types'
++import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+ // Type-only service and declaration merges used by this assembly.
+ import type {} from '@deepseek-ai/dsh-client-commands/client'
+ import type {} from '@deepseek-ai/dsh-client-locale/client'
+@@ -116,8 +117,9 @@ function hostPathBridge(): HostPathBridge | undefined {
+ interface WorkspaceNavigation {
+   openSession(sessionId: SessionId): void
+   openWorkspace(
+-    workspaceId: Parameters<ConversationShellInjected['openWorkspace']>[0],
++    workspaceId: WorkspaceId | null,
+     beforeOpen: (sessionId: SessionId) => void,
++    options?: { readonly settingsFrom?: SessionId },
+   ): Promise<void>
+ }
+ 
+@@ -323,7 +325,12 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
+   })
+ 
+   const shellInjected: ConversationShellInjected = {
+-    openWorkspace: (workspaceId, adopt) => workspaceNavigation.openWorkspace(workspaceId, adopt),
++    openWorkspace: (workspaceId, adopt, settingsFrom) => workspaceNavigation.openWorkspace(
++      workspaceId, adopt, settingsFrom === undefined ? undefined : { settingsFrom },
++    ),
++    clearWorkspace: (settingsFrom, adopt) => workspaceNavigation.openWorkspace(
++      null, adopt, settingsFrom === undefined ? undefined : { settingsFrom },
++    ),
+   }
+ 
+   const registerConversationRoot = () => slots.register({
+diff --git a/packages/client/ui-conversation/src/client/contract/slots.ts b/packages/client/ui-conversation/src/client/contract/slots.ts
+index 40258300d97dc1f4206805f6cbf4bd3824fcd6a8..19977f70b96d24c9ff7254669ae06b523c56ab90 100644
+--- a/packages/client/ui-conversation/src/client/contract/slots.ts
++++ b/packages/client/ui-conversation/src/client/contract/slots.ts
+@@ -539,13 +539,29 @@ export type WorkspaceSessionAdopter = (sessionId: SessionId) => void
+  * Handles a Workspace the Hero's picker chose: resolves that Workspace's blank Session, shows it in place of the
+  * Session shown before, and calls `adopt` with it in the same step. A pick the owner no longer wants resolves
+  * without calling `adopt`; a pick that failed rejects, and the owner reports the failure.
++ * `settingsFrom` identifies the displayed blank Session whose Agent preset carries over.
+  */
+-export type WorkspaceSelectedHandler = (workspaceId: WorkspaceId, adopt: WorkspaceSessionAdopter) => Promise<void>
++export type WorkspaceSelectedHandler = (
++  workspaceId: WorkspaceId,
++  adopt: WorkspaceSessionAdopter,
++  settingsFrom?: SessionId,
++) => Promise<void>
++
++/**
++ * Clears the Hero's Workspace by opening a new ungrouped Session and adopting the displayed draft. `settingsFrom`
++ * names the blank Session whose preset, model, and access mode carry over; undefined creates with the Host defaults.
++ */
++export type WorkspaceClearedHandler = (
++  settingsFrom: SessionId | undefined,
++  adopt: WorkspaceSessionAdopter,
++) => Promise<void>
+ 
+ /** Business callbacks injected into the main Conversation shell. */
+ export interface ConversationShellInjected {
+   /** Open the Workspace's blank Session as the main Session. */
+   openWorkspace: WorkspaceSelectedHandler
++  /** Clear the Workspace and open an ungrouped Session as the main Session. */
++  clearWorkspace: WorkspaceClearedHandler
+ }
+ 
+ /** Business callbacks injected into the shared Conversation content. */
+@@ -805,6 +821,8 @@ export interface ConversationContentInputProps {
+   hero: boolean
+   /** What a Workspace picked in the Hero does in this occurrence; the main occurrence opens it as the main Session. */
+   onWorkspaceSelected: WorkspaceSelectedHandler
++  /** Clear the Workspace in the main occurrence. Embedded occurrences omit this callback and its clear button. */
++  onWorkspaceCleared?: WorkspaceClearedHandler | undefined
+   /** Text the blank-session Hero shows instead of its default headline and preview badge. */
+   headline?: string | undefined
+ }
+diff --git a/packages/client/ui-conversation/src/client/index.ts b/packages/client/ui-conversation/src/client/index.ts
+index 2ba63d6820c89296997aa38d190414617c78af1e..c8d9ae647c6367e998272dbde665f3f34655ed27 100644
+--- a/packages/client/ui-conversation/src/client/index.ts
++++ b/packages/client/ui-conversation/src/client/index.ts
+@@ -96,7 +96,7 @@ export type {
+   HeroAgentPresetOwnerProps, HeroBrandMarkOwnerProps, HeroFrameOwnerProps, InputControlOwnerProps, InputPlaceholderOwnerProps, InputZone,
+   MessageImageLabels, MessageImageLoader, MessageImageSource, MessageImagesContentInput, MessageImagesOwnerProps, UseConversation,
+   UserTextInput, UserTextInjected, UserTextNodeOwnerProps, UserTextNodeProps,
+-  WorkspaceSelectedHandler, WorkspaceSessionAdopter,
++  WorkspaceClearedHandler, WorkspaceSelectedHandler, WorkspaceSessionAdopter,
+   UseConversationViews,
+ } from './contract/slots.ts'
+ export type {
+diff --git a/packages/client/ui-conversation/src/client/locales.ts b/packages/client/ui-conversation/src/client/locales.ts
+index 64774be7a09c2eb73b614709530d0e525faefea8..417ba40fcda35552e5345b11c095a5c642f7a18c 100644
+--- a/packages/client/ui-conversation/src/client/locales.ts
++++ b/packages/client/ui-conversation/src/client/locales.ts
+@@ -81,6 +81,7 @@ export const zh = {
+   'hero.preview': '预览版',
+   'hero.chooseWorkspace': '选择工作区',
+   'header.more': '更多操作',
++  'hero.clearWorkspace': '取消工作区',
+   'session.hierarchy': '会话层级',
+   'session.moreViews': '更多会话视图',
+   'todo.title': '任务',
+@@ -503,6 +504,7 @@ export const en = {
+   'hero.preview': 'Preview',
+   'hero.chooseWorkspace': 'Choose workspace',
+   'header.more': 'More actions',
++  'hero.clearWorkspace': 'Clear workspace',
+   'session.hierarchy': 'Session hierarchy',
+   'session.moreViews': 'More conversation views',
+   'todo.title': 'To-dos',
+@@ -924,6 +926,7 @@ export const ja = {
+   'hero.preview': 'プレビュー',
+   'hero.chooseWorkspace': 'ワークスペースを選択',
+   'header.more': 'その他の操作',
++  'hero.clearWorkspace': 'ワークスペースを解除',
+   'session.hierarchy': 'セッション階層',
+   'session.moreViews': 'その他の会話ビュー',
+   'todo.title': 'ToDo',
+@@ -1343,6 +1346,7 @@ export const es = {
+   'hero.preview': 'Vista previa',
+   'hero.chooseWorkspace': 'Elige espacio de trabajo',
+   'header.more': 'Más acciones',
++  'hero.clearWorkspace': 'Quitar espacio de trabajo',
+   'session.hierarchy': 'Jerarquía de sesiones',
+   'session.moreViews': 'Más vistas de conversación',
+   'todo.title': 'Tareas pendientes',
+@@ -1764,6 +1768,7 @@ export const fr = {
+   'hero.preview': 'Aperçu',
+   'hero.chooseWorkspace': 'Choisir un espace de travail',
+   'header.more': 'Autres actions',
++  'hero.clearWorkspace': 'Effacer l’espace de travail',
+   'session.hierarchy': 'Hiérarchie des sessions',
+   'session.moreViews': 'Plus de vues de conversations',
+   'todo.title': 'À faire',
+@@ -2185,6 +2190,7 @@ export const de = {
+   'hero.preview': 'Vorschau',
+   'hero.chooseWorkspace': 'Wählen Sie einen Arbeitsbereich',
+   'header.more': 'Weitere Aktionen',
++  'hero.clearWorkspace': 'Arbeitsbereich löschen',
+   'session.hierarchy': 'Sitzungshierarchie',
+   'session.moreViews': 'Weitere Konversationsansichten',
+   'todo.title': 'Aufgaben',
+@@ -2606,6 +2612,7 @@ export const ru = {
+   'hero.preview': 'Предварительная версия',
+   'hero.chooseWorkspace': 'Выбрать рабочее пространство',
+   'header.more': 'Другие действия',
++  'hero.clearWorkspace': 'Очистить рабочую область',
+   'session.hierarchy': 'Иерархия сессий',
+   'session.moreViews': 'Другие представления диалога',
+   'todo.title': 'Задачи',
+@@ -3027,6 +3034,7 @@ export const pt = {
+   'hero.preview': 'Visualização',
+   'hero.chooseWorkspace': 'Escolha o espaço de trabalho',
+   'header.more': 'Mais ações',
++  'hero.clearWorkspace': 'Limpar espaço de trabalho',
+   'session.hierarchy': 'Hierarquia de sessão',
+   'session.moreViews': 'Mais visualizações de conversas',
+   'todo.title': 'Tarefas',
+diff --git a/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx b/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx
+index 8ddbba868846f1357b2cb8a1a68729fc6464d122..106b0b86f304588e304652700f2162cd5f1c9e33 100644
+--- a/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx
++++ b/packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx
+@@ -40,7 +40,7 @@ export function ConversationContent(props: ConversationContentProps) {
+   const marked = useWorkspaceMark(registered => registered)
+ 
+   const [pickerOpen, setPickerOpen] = useState(false)
+-  const [pendingWorkspaceId, setPendingWorkspaceId] = useState<WorkspaceId | undefined>()
++  const [pendingWorkspaceId, setPendingWorkspaceId] = useState<WorkspaceId | null | undefined>()
+   const pickerAnchor = useRef<HTMLButtonElement>(null)
+ 
+   // Publish viewport and composer sizes for floating controls. Include scrollport padding so the
+@@ -92,8 +92,9 @@ export function ConversationContent(props: ConversationContentProps) {
+   // workspace disappears from a ready list (deleted from the sidebar).
+   useEffect(() => {
+     if (pendingWorkspaceId === undefined) return
+-    if (sessionWorkspace?.workspaceId === pendingWorkspaceId
+-      || (workspaces.phase === 'ready' && pendingWorkspace === undefined)) {
++    if ((pendingWorkspaceId === null && sessionWorkspace === undefined)
++      || sessionWorkspace?.workspaceId === pendingWorkspaceId
++      || (pendingWorkspaceId !== null && workspaces.phase === 'ready' && pendingWorkspace === undefined)) {
+       setPendingWorkspaceId(undefined)
+     }
+   }, [pendingWorkspaceId, sessionWorkspace?.workspaceId, workspaces.phase, pendingWorkspace])
+@@ -103,7 +104,7 @@ export function ConversationContent(props: ConversationContentProps) {
+ 
+   // Prefer a pending choice. Use the directory name only while workspace data loads. Once loaded, show
+   // the placeholder for a missing workspace so a deleted name cannot reappear.
+-  const storedChipTitle = pendingWorkspace?.title
++  const storedChipTitle = pendingWorkspaceId === null ? undefined : pendingWorkspace?.title
+     ?? (sessionId === undefined
+       ? undefined
+       : sessionWorkspace?.title
+@@ -115,6 +116,15 @@ export function ConversationContent(props: ConversationContentProps) {
+     : workspaceDisplayTitle(storedChipTitle, t('workspace.defaultName'))
+ 
+   const toggleWorkspacePicker = useCallback((): void => { setPickerOpen(open => !open) }, [])
++  const clearWorkspace = props.onWorkspaceCleared
++  const handleClearWorkspace = useCallback((): void => {
++    if (clearWorkspace === undefined) return
++    setPickerOpen(false)
++    setPendingWorkspaceId(null)
++    void clearWorkspace(sessionId, moveDraft).catch(() => {
++      setPendingWorkspaceId(current => current === null ? undefined : current)
++    })
++  }, [clearWorkspace, sessionId, moveDraft])
+   const heroWorkspaceRow = (
+     <div className={css.heroWorkspaceRow}>
+       <WorkspaceChip
+@@ -126,6 +136,7 @@ export function ConversationContent(props: ConversationContentProps) {
+         marked={marked && sessionId !== undefined && chipTitle !== undefined && pendingWorkspace === undefined}
+         menuOpen={pickerOpen}
+         onClick={toggleWorkspacePicker}
++        {...(clearWorkspace === undefined ? {} : { onClear: handleClearWorkspace })}
+         t={t}
+       />
+       {renderSlot('conversation.hero.workspace', {
+@@ -146,15 +157,15 @@ export function ConversationContent(props: ConversationContentProps) {
+     </div>
+   )
+ 
+-  // The placeholder chip ("Choose workspace") and the Workspace-trigger input travel
+-  // together: no workspace picked yet (cold start, no session at all), or a
+-  // blank session whose workspace vanished (deleted from the sidebar). The
+-  // bar is ONE session-maybe slot rendered unconditionally — inert is a prop,
+-  // not a different tree, so the textarea DOM survives the transition.
+-  const inert = sessionId === undefined || (hero && chipTitle === undefined)
++  // A retained Session is enough to drive the native composer. Workspace is
++  // optional context for an Agent conversation: it may provide cwd/file tools,
++  // but it must not gate a selected Agent or a model-only DSH turn. Only the
++  // cold-start surface (where no Session exists yet) remains inert.
++  const inert = sessionId === undefined
+   // A raised block is the same inert posture with the blocker's own reason:
+-  // one disabled textarea, never a second tree. The no-workspace state wins
+-  // when both hold — picking a workspace is the earlier prerequisite.
++  // one disabled textarea, never a second tree. A model/composer blocker is
++  // evaluated only after the Session exists, so the Agent can remain usable
++  // without a workspace.
+   const blocked = !inert && composerBlock !== undefined
+   const inputBar = renderSlot('conversation.composer.bar', {
+     variant: hero ? 'hero' : 'composer',
+diff --git a/packages/client/ui-conversation/src/client/skeleton/ConversationMainPanel.tsx b/packages/client/ui-conversation/src/client/skeleton/ConversationMainPanel.tsx
+index 645423bf3abd43e683cf68329d63f0a8cd49ef0a..b2950c393cd45f4225feba1e28192636955c7364 100644
+--- a/packages/client/ui-conversation/src/client/skeleton/ConversationMainPanel.tsx
++++ b/packages/client/ui-conversation/src/client/skeleton/ConversationMainPanel.tsx
+@@ -11,7 +11,9 @@ const CONTENT_SLOTS = { widthControls: ConversationWidthControls }
+  * @returns the unchanged root, Header, content, and width-control subtree.
+  */
+ export function ConversationMainPanel(props: ConversationSlotProps) {
+-  const { sessionId, useSession, useSessions, useConversation, renderSlot, renderFactorySlot, openWorkspace } = props
++  const {
++    sessionId, useSession, useSessions, useConversation, renderSlot, renderFactorySlot, openWorkspace, clearWorkspace,
++  } = props
+   const session = useSession(s => s)
+   const conversation = useConversation(s => s)
+   const shellPhase = session === undefined || conversation === undefined
+@@ -35,7 +37,8 @@ export function ConversationMainPanel(props: ConversationSlotProps) {
+         variant: 'main',
+         phase,
+         hero,
+-        onWorkspaceSelected: openWorkspace,
++        onWorkspaceSelected: (workspaceId, adopt) => openWorkspace(workspaceId, adopt, sessionId),
++        onWorkspaceCleared: clearWorkspace,
+       }, {
+         slots: CONTENT_SLOTS,
+       })}
+diff --git a/packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx b/packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx
+index ce4da7d9cdb2826479a2e301f54c60278830aa90..35955e2d85945f178453a3a3d44f8159d8697fc1 100644
+--- a/packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx
++++ b/packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx
+@@ -4,7 +4,8 @@
+ import { useId, useState } from 'react'
+ import type { ReactNode, Ref } from 'react'
+ import {
+-  FISH_LOGO_PATH, FISH_LOGO_VIEWBOX, IconChevronDownOutlineRegular, IconFolderCloseRegular, IconFolderOpenRegular,
++  FISH_LOGO_PATH, FISH_LOGO_VIEWBOX, IconChevronDownOutlineRegular, IconCloseOutlineRegular,
++  IconFolderCloseRegular, IconFolderOpenRegular,
+ } from '@deepseek-ai/dsh-client-ui-primitives/client'
+ import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
+ import type { ConversationContentProps } from '../contract/slots.ts'
+@@ -37,38 +38,53 @@ export function workspaceLabel(cwd: string): string {
+  * @param props.marked - true while a mark is registered, which the caller derives; the button renders the list then.
+  * @param props.menuOpen - menu expansion echo.
+  * @param props.onClick - menu toggle.
+- * @returns the chip button element.
++ * @param props.onClear - cancel the chosen Workspace before the first message.
++ * @returns the selector and its separate accessible clear button.
+  */
+-export function WorkspaceChip({ buttonRef, label, renderSlot, marked = false, menuOpen = false, onClick, t }: {
++export function WorkspaceChip({ buttonRef, label, renderSlot, marked = false, menuOpen = false, onClick, onClear, t }: {
+   buttonRef?: Ref<HTMLButtonElement>
+   label?: string | undefined
+   renderSlot: ConversationContentProps['renderSlot']
+   marked?: boolean
+   menuOpen?: boolean
+   onClick?: () => void
++  onClear?: () => void
+   t: HeroTranslate
+ }) {
+   const id = useId()
+   const markId = `${id}-mark`
+   return (
+-    <button
+-      ref={buttonRef}
+-      type="button"
+-      className={css.workspace}
+-      aria-label={t('hero.chooseWorkspace')}
+-      // The name reads the marks and then the button's own label; a list whose marks render nothing adds nothing.
+-      {...marked ? { id, 'aria-labelledby': `${markId} ${id}` } : {}}
+-      aria-haspopup="menu"
+-      aria-expanded={menuOpen}
+-      onClick={onClick}
+-    >
+-      {marked && <span id={markId} className={css.workspaceMarks}>{renderSlot('conversation.hero.workspace.mark', {})}</span>}
+-      {label === undefined
+-        ? <IconFolderCloseRegular className={css.folder} size={16} />
+-        : <IconFolderOpenRegular className={css.folder} size={16} />}
+-      <span className={css.workspaceLabel}>{label ?? t('hero.chooseWorkspace')}</span>
+-      <IconChevronDownOutlineRegular className={css.chevron} size={12} />
+-    </button>
++    <span className={css.workspaceGroup}>
++      {label !== undefined && onClear !== undefined && (
++        <button
++          type="button"
++          className={css.clearWorkspace}
++          aria-label={t('hero.clearWorkspace')}
++          title={t('hero.clearWorkspace')}
++          onClick={onClear}
++        >
++          <IconCloseOutlineRegular size={12} />
++        </button>
++      )}
++      <button
++        ref={buttonRef}
++        type="button"
++        className={css.workspace}
++        aria-label={t('hero.chooseWorkspace')}
++        // The name reads the marks and then the button's own label; a list whose marks render nothing adds nothing.
++        {...marked ? { id, 'aria-labelledby': `${markId} ${id}` } : {}}
++        aria-haspopup="menu"
++        aria-expanded={menuOpen}
++        onClick={onClick}
++      >
++        {marked && <span id={markId} className={css.workspaceMarks}>{renderSlot('conversation.hero.workspace.mark', {})}</span>}
++        {label === undefined
++          ? <IconFolderCloseRegular className={css.folder} size={16} />
++          : <IconFolderOpenRegular className={css.folder} size={16} />}
++        <span className={css.workspaceLabel}>{label ?? t('hero.chooseWorkspace')}</span>
++        <IconChevronDownOutlineRegular className={css.chevron} size={12} />
++      </button>
++    </span>
+   )
+ }
+ 
+diff --git a/packages/client/ui-conversation/src/client/skeleton/HeroShell.module.css b/packages/client/ui-conversation/src/client/skeleton/HeroShell.module.css
+index 98147369b977971faecd01849b111e1cf89baaaa..c33c3b78c319ce1ec37a764c239083a6bffc1ec4 100644
+--- a/packages/client/ui-conversation/src/client/skeleton/HeroShell.module.css
++++ b/packages/client/ui-conversation/src/client/skeleton/HeroShell.module.css
+@@ -149,6 +149,41 @@
+    Overflow-driven degradation, no breakpoint: the label shrinks with an
+    ellipsis down to nothing, so folder and chevron always sit snug against
+    whatever text remains — full text, ellipsized text, or none. */
++.workspaceGroup {
++  display: inline-flex;
++  align-items: center;
++  min-width: 0;
++  max-width: 360px;
++}
++
++.clearWorkspace {
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  flex: none;
++  width: 18px;
++  height: 18px;
++  padding: 0;
++  margin-left: 6px;
++  border: none;
++  border-radius: 50%;
++  corner-shape: round;
++  background: var(--dsw-alias-label-secondary);
++  color: var(--dsw-alias-label-primary-foreground);
++  cursor: pointer;
++}
++
++@media (hover: hover) {
++  .clearWorkspace:hover {
++    background: var(--dsw-alias-label-primary);
++  }
++}
++
++.clearWorkspace:focus-visible {
++  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
++  outline-offset: 2px;
++}
++
+ .workspace {
+   display: inline-flex;
+   align-items: center;
+diff --git a/packages/client/ui-conversation/tests/apply-inject.client.spec.tsx b/packages/client/ui-conversation/tests/apply-inject.client.spec.tsx
+index df53c12742c02b54a262cd7b6ee6412cf34d6fbb..ec15c16fa11c271b8bbdc3a7dccdda5b58698e61 100644
+--- a/packages/client/ui-conversation/tests/apply-inject.client.spec.tsx
++++ b/packages/client/ui-conversation/tests/apply-inject.client.spec.tsx
+@@ -93,11 +93,16 @@ async function bench(renderQuote = false) {
+     opened(id)
+   }
+   const openSession = vi.fn((id: SessionId) => { replaceMain(id) })
++  const openWorkspace = vi.fn(async (
++    _workspaceId: WorkspaceId | null,
++    beforeOpen: (id: SessionId) => void,
++    _options?: { readonly settingsFrom?: SessionId },
++  ) => {
++    const id = await connectWorkspace()
++    replaceMain(id, beforeOpen)
++  })
+   runtime.ctx.provide('uiWorkspace', {
+-    openWorkspace: async (_workspaceId: WorkspaceId, beforeOpen: (id: SessionId) => void) => {
+-      const id = await connectWorkspace()
+-      replaceMain(id, beforeOpen)
+-    },
++    openWorkspace,
+     openSession,
+   } as never)
+   const sessionFake = sessionFakeFor()
+@@ -147,6 +152,11 @@ async function bench(renderQuote = false) {
+     const shell = runtime.slots.spec('main.conversation') as { inject: ConversationShellInjected }
+     return shell.inject.openWorkspace(workspaceId, residentApi(id).moveDraft)
+   }
++  /** Clear the main occurrence's Workspace through its separate shell action. */
++  const clearWorkspace = (id: SessionId | undefined): Promise<void> => {
++    const shell = runtime.slots.spec('main.conversation') as { inject: ConversationShellInjected }
++    return shell.inject.clearWorkspace(id, residentApi(id).moveDraft)
++  }
+   const headerApi = (id: SessionId) => {
+     const entry = entryOf('conversation.session.header')
+     const instance = runtime.storeOf('conversation.session.header', references.get(id)) as ConversationInstance
+@@ -167,7 +177,8 @@ async function bench(renderQuote = false) {
+   const viewSource = (id: SessionId): ObservableSnapshot<readonly ViewTab[]> =>
+     conversationApi(id).injected.hooks.conversationViews
+   return {
+-    runtime, feature, slots: runtime.slots, entryOf, conversationApi, headerApi, residentApi, composerApi, selectWorkspace,
++    runtime, feature, slots: runtime.slots, entryOf, conversationApi, headerApi, residentApi, composerApi,
++    selectWorkspace, clearWorkspace, openWorkspace,
+     inputApi, viewSource, sessionFake, connectWorkspace, rootUpload, uploads, rootReference, references, opened,
+   }
+ }
+@@ -751,6 +762,18 @@ describe('Conversation inject API', () => {
+     await b.runtime.dispose()
+   })
+ 
++  it('forwards Workspace clearing with settings inheritance only for a source Session', async () => {
++    const b = await bench()
++    b.inputApi(ROOT).actions.setDraft('keep while clearing')
++    await b.clearWorkspace(ROOT)
++    expect(b.openWorkspace).toHaveBeenLastCalledWith(null, expect.any(Function), { settingsFrom: ROOT })
++    expect(b.inputApi(ROOT).state.getSnapshot().draft).toBe('keep while clearing')
++
++    await b.clearWorkspace(undefined)
++    expect(b.openWorkspace).toHaveBeenLastCalledWith(null, expect.any(Function), undefined)
++    await b.runtime.dispose()
++  })
++
+   it('leaves a draft whose message is still being sent with its Session', async () => {
+     const b = await bench()
+     const pending = Promise.withResolvers<Awaited<ReturnType<ISession['prompt']>>>()
+diff --git a/packages/client/ui-conversation/tests/skeleton.client.spec.tsx b/packages/client/ui-conversation/tests/skeleton.client.spec.tsx
+index 4796759fef1196ecf598d87bd143cb583019c8cc..0f946b0b2b4dc3578f7da3d2d5e7d353e8e213cb 100644
+--- a/packages/client/ui-conversation/tests/skeleton.client.spec.tsx
++++ b/packages/client/ui-conversation/tests/skeleton.client.spec.tsx
+@@ -32,7 +32,7 @@ import { InputBar } from '../src/client/skeleton/InputBar.tsx'
+ import type { InputBarProps } from '../src/client/skeleton/InputBar.tsx'
+ import type {
+   ComposerBarOwnerProps, ConversationContentInputProps, ConversationContentProps,
+-  WorkspaceSelectedHandler, WorkspaceSessionAdopter,
++  WorkspaceClearedHandler, WorkspaceSelectedHandler, WorkspaceSessionAdopter,
+   ConversationHeaderLineageOwnerProps, ConversationSessionHeaderSlotProps, ConversationSessionSlotProps, ConversationSlotProps,
+   ConversationViewActionsOwnerProps, ConversationViewsProps, HeroFrameOwnerProps,
+ } from '../src/client/contract/slots.ts'
+@@ -154,6 +154,8 @@ function mount(
+     unpinnedViews?: readonly string[]
+     /** Whether the View actions list has registrations. */
+     entryActions?: boolean
++    /** Main-shell Workspace clearing behavior; embedded occurrences omit the callback. */
++    clearWorkspace?: WorkspaceClearedHandler
+     /** Isolate header capability checks from the composer's required layout observers. */
+     headerOnly?: boolean
+     /** Render the content as an embedded occurrence instead of the main one. */
+@@ -368,6 +370,7 @@ function mount(
+   )) as ConversationContentProps['renderSlotChain']
+   const SessionProvider: ConversationContentProps['SessionProvider'] = ({ children }) => children
+   const moveDraft = vi.fn<WorkspaceSessionAdopter>()
++  const clearWorkspace = options.clearWorkspace ?? vi.fn<WorkspaceClearedHandler>(async () => {})
+   const renderFactorySlot = ((_name: string, input: ConversationContentInputProps, factoryOptions?: {
+     slots?: Record<string, (props: never) => ReactNode>
+   }) => {
+@@ -415,6 +418,7 @@ function mount(
+     sessionId,
+     SessionProvider,
+     openWorkspace: retargetWorkspace,
++    clearWorkspace,
+     useSession: sessionId === undefined ? () => undefined : useSession,
+     useConversation: sessionId === undefined ? () => undefined : useConversation,
+     useSessions: bindSnapshotSelector(sessions),
+@@ -432,8 +436,8 @@ function mount(
+   const props: ConversationSlotProps = { ...runtimeProps, renderSlot, renderFactorySlot }
+   const view = render(<ConversationMainPanel {...props} />)
+   return {
+-    view, store, wiring, sink, retargetWorkspace, moveDraft, session, conversation, slotCalls, headerFactory, lineageOwners, seatOwners,
+-    open,
++    view, store, wiring, sink, retargetWorkspace, clearWorkspace, moveDraft, session, conversation, slotCalls,
++    headerFactory, lineageOwners, seatOwners, open,
+     pickerOwner: () => pickerOwner,
+     frameOwner: () => frameOwners.at(-1),
+     setPinned,
+@@ -531,20 +535,16 @@ describe('ConversationRoot resident composer', () => {
+     expect(seat('conversation.input.plan')).toEqual({ locked: true })
+   })
+ 
+-  it('lets the no-workspace posture win over a block', () => {
+-    // Picking a workspace is the earlier prerequisite; naming a model first
+-    // would send the user somewhere they cannot act yet.
++  it('keeps the model selector usable when an ungrouped Session has a model blocker', () => {
+     const b = mount(sessionSnapshotOf({ blank: true }), [], undefined, {
+       summaryBlank: true,
+       composerBlock: { reason: 'select a model first' },
+     })
+     const box = b.view.getByRole('textbox')
+-    expect(box.getAttribute('aria-disabled')).not.toBe('true')
+-    expect(box.getAttribute('contenteditable')).not.toBe('true')
+-    expect(box.getAttribute('aria-haspopup')).toBe('menu')
+-    expect(box.getAttribute('data-placeholder')).not.toBe('select a model first')
++    expect(box.getAttribute('aria-disabled')).toBe('true')
++    expect(box.getAttribute('data-placeholder')).toBe('select a model first')
+     const modelSeat = b.seatOwners.filter(call => call.key === 'conversation.input.model').at(-1)?.owner
+-    expect(modelSeat).toEqual({ locked: true })
++    expect(modelSeat).toEqual({ locked: false })
+   })
+ 
+   it('keeps composer text in the machine, mirrors to the Conversation store, and submits through the sink', () => {
+@@ -662,10 +662,36 @@ describe('ConversationRoot resident composer', () => {
+     const owner = b.pickerOwner() as { open: boolean; onPick(id: WorkspaceId): void }
+     expect(owner.open).toBe(true)
+     act(() => { owner.onPick(wid('second')) })
+-    expect(b.retargetWorkspace).toHaveBeenCalledWith(wid('second'), b.moveDraft)
++    expect(b.retargetWorkspace).toHaveBeenCalledWith(wid('second'), b.moveDraft, SID)
+     expect(b.view.getByText('Selected Folder')).toBeTruthy()
+   })
+ 
++  it('clears the Workspace through its compact close button without opening the picker', async () => {
++    const b = mount(sessionSnapshotOf({ blank: true }), [{ ...workspace('one'), sessionIds: [SID] }])
++    act(() => { b.wiring.setDraft('keep my unsent draft') })
++    await act(async () => { fireEvent.click(b.view.getByRole('button', { name: '取消工作区' })) })
++    expect(b.clearWorkspace).toHaveBeenCalledExactlyOnceWith(SID, b.moveDraft)
++    expect((b.pickerOwner() as { open: boolean }).open).toBe(false)
++    expect(b.wiring.snapshot.draft).toBe('keep my unsent draft')
++    expect(b.view.queryByRole('button', { name: '取消工作区' })).toBeNull()
++    expect(b.view.getByRole('textbox').getAttribute('contenteditable')).toBe('true')
++  })
++
++  it('restores the Workspace chip and keeps the draft when clearing fails', async () => {
++    const clearWorkspace = vi.fn<WorkspaceClearedHandler>(async () => { throw new Error('host unavailable') })
++    const b = mount(
++      sessionSnapshotOf({ blank: true }),
++      [{ ...workspace('one'), sessionIds: [SID] }],
++      undefined,
++      { clearWorkspace },
++    )
++    act(() => { b.wiring.setDraft('retry later') })
++    await act(async () => { fireEvent.click(b.view.getByRole('button', { name: '取消工作区' })) })
++    expect(b.view.getByRole('button', { name: '取消工作区' })).toBeTruthy()
++    expect(b.view.getByText('one')).toBeTruthy()
++    expect(b.wiring.snapshot.draft).toBe('retry later')
++  })
++
+   it('keeps a rejected first prompt engaging instead of returning to the Hero', () => {
+     const failed = sessionSnapshotOf({
+       blank: true,
+@@ -966,7 +992,7 @@ describe('ConversationRoot resident composer', () => {
+     fireEvent.click(b.view.getByRole('button', { name: '选择工作区' }))
+     const owner = b.pickerOwner() as { onPick(id: WorkspaceId): void }
+     await act(async () => { owner.onPick(wid('second')); await Promise.resolve() })
+-    expect(selectWorkspace).toHaveBeenCalledWith(wid('second'), b.moveDraft)
++    expect(selectWorkspace).toHaveBeenCalledWith(wid('second'), b.moveDraft, SID)
+     expect(b.view.queryByText('Selected Folder')).toBeNull()
+     expect(b.view.getByText('one')).toBeTruthy()
+   })
+diff --git a/packages/client/ui-workspace/README.i18n.yaml b/packages/client/ui-workspace/README.i18n.yaml
+index 78461d5c3f572a97c01dd6b7daaa4d9283060bf7..75ac76a5978e0bb05fc2c1e5520ea94d44b8ad6f 100644
+--- a/packages/client/ui-workspace/README.i18n.yaml
++++ b/packages/client/ui-workspace/README.i18n.yaml
+@@ -78,5 +78,5 @@
+   en: c8b2e7016b78b8ea
+   zh: 939439338d58ddb7
+ /deepseek-ai-dsh-client-ui-workspace/known-limitations-and-deferred-work/dev-note:
+-  en: e67f633dc6fe7773
+-  zh: 3bb0c20c93f16f98
++  en: d3dd8ed5bd1a11a3
++  zh: 34b3d8c5bbea5283
+diff --git a/packages/client/ui-workspace/README.md b/packages/client/ui-workspace/README.md
+index 8499608ba040050c6d4fc9b9f4de5b36c367e1d4..c8816046926b09b33c47ccf35fbe6d9c115f6650 100644
+--- a/packages/client/ui-workspace/README.md
++++ b/packages/client/ui-workspace/README.md
+@@ -333,3 +333,5 @@ These limits cover search, navigation, archival, fork placement, Workspace folde
+ None.
+ 
+ </details>
++
++The Ungrouped header’s **+** calls `startSession(null)` to create a fresh Session without inheriting a Workspace. Choosing a different Workspace for a blank Session keeps its Agent preset and uses the destination Session’s model and access policy. Clearing the Workspace through `openWorkspace(null, beforeOpen, { settingsFrom })` carries over the preset, selected model and named access policy. A Workspace-scoped custom policy uses the new Session’s default. Drafts and attachments transfer after the destination is ready.
+diff --git a/packages/client/ui-workspace/README.zh.md b/packages/client/ui-workspace/README.zh.md
+index 103eb7ebb4bc0ba3f6c4217f52dd7279ea3796d3..0678a9d25088766ae7384b2d763acb0f985c52eb 100644
+--- a/packages/client/ui-workspace/README.zh.md
++++ b/packages/client/ui-workspace/README.zh.md
+@@ -335,3 +335,5 @@ Workspace 与 Session 悬浮卡片会复制对应行被截断的值：激活 Wor
+ 无。
+ 
+ </details>
++
++未分组标题的 **+** 调用 `startSession(null)` 创建不继承工作区的新会话。为空白会话选择其他工作区时，保留 Agent 预设，使用目标会话的模型和访问策略。通过 `openWorkspace(null, beforeOpen, { settingsFrom })` 清除工作区时，保留预设、所选模型和具名访问策略。工作区作用域的自定义策略改用新会话的默认策略。目标会话准备完成后再搬移草稿和附件。
+diff --git a/packages/client/ui-workspace/src/client/contract/slots.ts b/packages/client/ui-workspace/src/client/contract/slots.ts
+index 27026cd785d60a371f400628f6bb373e999316f3..ed755e6c3f92fe5c04870260a2f79026eb4b4dbc 100644
+--- a/packages/client/ui-workspace/src/client/contract/slots.ts
++++ b/packages/client/ui-workspace/src/client/contract/slots.ts
+@@ -350,9 +350,9 @@ export type WorkspaceBrowserInjected = {
+   /**
+    * Create a fresh Session, or preserve a reusable blank with explicit draft options.
+    * Without an explicit Workspace, inherit the current Session Workspace,
+-   * then the recent Workspace, or clear into the New Session view.
++   * then the recent Workspace, or clear into the New Session view. Pass null to create an ungrouped Session.
+    */
+-  startSession: (workspaceId?: WorkspaceId, options?: StartSessionOptions) => void
++  startSession: (workspaceId?: WorkspaceId | null, options?: StartSessionOptions) => void
+   /** Open a real Session. */
+   open: (sessionId: SessionId) => void
+   /**
+diff --git a/packages/client/ui-workspace/src/client/index.ts b/packages/client/ui-workspace/src/client/index.ts
+index bd6a8798e672afdffcaede05a84aae6bf5bd62b6..5f1aa40cf278ae09d955c41886e43bc3a9659477 100644
+--- a/packages/client/ui-workspace/src/client/index.ts
++++ b/packages/client/ui-workspace/src/client/index.ts
+@@ -138,7 +138,7 @@ const NS = 'workspace'
+  * and reloads with it.
+  */
+ export const inject = ['contextMenus',
+-  'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote:directoryPicker', 'layout', 'shortcuts', 'remoteAccess',
++  'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote:session', 'remote:commands', 'remote:directoryPicker', 'layout', 'shortcuts', 'remoteAccess',
+   'uiSession', 'uiSession:sessionStatus',
+ ]
+ 
+@@ -170,6 +170,8 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
+   const uiWorkspace = new UiWorkspaceService(
+     ctx, ctx.remote.directoryPicker, workspaces, sessions, viewInstance.actions, notify, config.recentViewLimit,
+     requestProjectEdit,
++    input => ctx.remote.session.selectModel(input),
++    (sessionId, input, attachments) => ctx.remote.commands.execute(sessionId, input, attachments),
+   )
+   ctx.slots.provideRoot({
+     hooks: { workspaces: workspaces.list },
+diff --git a/packages/client/ui-workspace/src/client/navigation.ts b/packages/client/ui-workspace/src/client/navigation.ts
+index 4a13fecee4a792a535327d4272fe0178ce764f81..b4695670d8ef8f3df904996de7b334c4730a055e 100644
+--- a/packages/client/ui-workspace/src/client/navigation.ts
++++ b/packages/client/ui-workspace/src/client/navigation.ts
+@@ -47,7 +47,7 @@ export interface UiWorkspace {
+   openSession(target: SessionTarget): void
+   /**
+    * Connect a Workspace and open its Session unless a later navigation supersedes it.
+-   * @param workspaceId - target Workspace.
++   * @param workspaceId - target Workspace; null opens a new ungrouped Session.
+    * @param beforeOpen - optional synchronous preparation for the selected Session,
+    * skipped after supersession; a throw aborts the open and releases the retained reference.
+    * @param options - choices for the Session the connection creates or reuses.
+@@ -56,9 +56,9 @@ export interface UiWorkspace {
+    * notice unless a later navigation or disposal superseded the request.
+    */
+   openWorkspace(
+-    workspaceId: WorkspaceId,
++    workspaceId: WorkspaceId | null,
+     beforeOpen?: (sessionId: SessionId) => void,
+-    options?: Pick<StartSessionOptions, 'agentPreset'>,
++    options?: Pick<StartSessionOptions, 'agentPreset'> & { readonly settingsFrom?: SessionId },
+   ): Promise<void>
+   /**
+    * Open the Edit workspace dialog of one Workspace: its name and its folders.
+@@ -88,14 +88,14 @@ export interface UiWorkspace {
+    */
+   connectWorkspace(workspaceId: WorkspaceId, options?: Pick<StartSessionOptions, 'agentPreset'>): Promise<SessionId>
+   /**
+-   * Open the Workspace blank `connectWorkspace` resolves, so New Session returns to that blank's
+-   * unsent draft. A creation the Host refuses is shown through the Workspace notice and leaves the
+-   * selection as it was.
+-   * @param workspaceId - explicit target; absent inherits the current or most recent Workspace.
+-   * @param options - initial content, the blank's preset, and `whenDraftExists`, which decides
+-   * whether existing text or attachments are kept, replaced, or followed by the prompt.
++   * Open the Workspace blank `connectWorkspace` resolves, or create an ungrouped Session when `workspaceId` is null,
++   * so New Session returns to that blank's unsent draft. A creation the Host refuses is shown through the Workspace notice
++   * and leaves the selection as it was.
++   * @param workspaceId - explicit target; null creates an ungrouped Session; absent inherits the current or most recent Workspace.
++   * @param options - initial content, the blank's preset, and `whenDraftExists`, which decides whether
++   * existing text or attachments are kept, replaced, or followed by the prompt.
+    */
+-  startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void
++  startSession(workspaceId?: WorkspaceId | null, options?: StartSessionOptions): void
+   /**
+    * Archive a Session and clear it when it is the current selection.
+    * @param sessionId - Session to archive.
+@@ -189,6 +189,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+   )
+   private mainReference: SessionReference | undefined
+   private readonly recentViews: RecentSessionViews
++  private initialSelectionPending = true
+   private restorationNavigation: AbortSignal | undefined
+ 
+   /**
+@@ -201,6 +202,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+    * @param recentViewLimit - Host-synced count of recently viewed Sessions needing no attention kept
+    * besides the main-view Session; absent until a value arrives, and followed while it changes.
+    * @param openEditProject - ask the plugin's dialog entry for one Workspace's Edit workspace dialog.
++   * @param selectModel - restore the source blank's model on a newly created ungrouped Session.
++   * @param executeCommand - restore a named access mode on the new ungrouped Session.
+    */
+   constructor(
+     ctx: Context,
+@@ -211,6 +214,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+     private readonly notify: (toast: RowToast) => void,
+     recentViewLimit: ObservableSnapshot<number | undefined>,
+     private readonly openEditProject: (workspaceId: WorkspaceId) => void,
++    private readonly selectModel: ClientRemote['session']['selectModel'],
++    private readonly executeCommand: ClientRemote['commands']['execute'],
+   ) {
+     super(ctx, 'uiWorkspace')
+     this.recentViews = new RecentSessionViews(sessions, workspaces, ctx.uiSession.sessionStatus, recentViewLimit)
+@@ -354,29 +359,66 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+   }
+ 
+   openWorkspace(
+-    workspaceId: WorkspaceId,
++    workspaceId: WorkspaceId | null,
+     beforeOpen?: (sessionId: SessionId) => void,
+-    options: Pick<StartSessionOptions, 'agentPreset'> = {},
++    options: Pick<StartSessionOptions, 'agentPreset'> & { readonly settingsFrom?: SessionId } = {},
+   ): Promise<void> {
+-    return this.openWorkspaceSession(workspaceId, beforeOpen, options)
++    // A Workspace row can be clicked before the Session list arrives. Its
++    // pending creation owns navigation even before it has a main reference.
++    this.initialSelectionPending = false
++    const { settingsFrom, ...reuse } = options
++    return this.openWorkspaceSession(workspaceId, beforeOpen, reuse, settingsFrom)
+   }
+ 
+   private async openWorkspaceSession(
+-    workspaceId: WorkspaceId,
++    workspaceId: WorkspaceId | null,
+     beforeOpen: ((sessionId: SessionId) => void) | undefined,
+     reuse: Pick<StartSessionOptions, 'agentPreset'>,
++    settingsFrom?: SessionId,
+   ): Promise<void> {
+     const navigation = AbortSignal.any([this.ctx.layout.beginNavigation(), this.lifetime.signal])
++    // Cancellation can change while an awaited operation settles.
++    const cancelled = (): boolean => navigation.aborted
+     let sessionId: SessionId
+     try {
+-      sessionId = await this.connectBlank(workspaceId, reuse)
++      if (settingsFrom !== undefined) await this.sessions.refreshProjections(settingsFrom)
++      if (cancelled()) return
++      const source = settingsFrom === undefined ? undefined : this.sessions.list.getSnapshot().byId[settingsFrom]
++      if (settingsFrom !== undefined && source?.blank !== true) throw new Error('Workspace changes require a blank source Session')
++      if (source !== undefined && workspaceId !== null) {
++        const workspace = this.workspaces.list.getSnapshot().items.find(item => item.workspaceId === workspaceId)
++        if (workspace !== undefined && workspace.path === source.cwd && workspace.sessionIds.includes(source.id)) return
++      }
++      const permissions = workspaceId === null ? source?.projectionValues?.permissions : undefined
++      const permission = permissions && typeof permissions === 'object' && 'currentValue' in permissions ? permissions.currentValue : undefined
++      // A custom access policy is scoped to the Workspace. Clearing the
++      // Workspace must still create a usable ungrouped Session; let the new
++      // Session use its default named policy instead of aborting navigation.
++      const preset = source?.projectionValues?.agentPreset
++      const model = workspaceId === null ? source?.projectionValues?.modelSelection?.next : undefined
++      const destinationPreset = reuse.agentPreset ?? (typeof preset === 'string' ? preset : undefined)
++      sessionId = await (workspaceId === null
++        ? this.sessions.create(typeof preset === 'string' ? { agentPreset: preset } : reuse)
++        : this.connectBlank(workspaceId, destinationPreset === undefined ? reuse : { agentPreset: destinationPreset }))
++      if (cancelled()) return
++      if (model !== undefined && model !== null) {
++        const result = await this.selectModel({ sessionId, ...model, saveDefault: false })
++        if (!result.ok) throw new Error(result.error.message)
++      }
++      if (cancelled()) return
++      if (typeof permission === 'string' && permission !== 'custom') {
++        const result = await this.executeCommand(sessionId, `/permission ${permission}`, [])
++        if (!result.ok) throw new Error(result.error.message)
++        if (result.value === undefined) throw new Error('Host cannot restore the access mode')
++        if (result.value.result.kind === 'error') throw new Error(result.value.result.text)
++      }
+     } catch (error: unknown) {
+       // Reported here, not in connectWorkspace: startup restoration calls that
+       // directly and stays console-only.
+-      if (!navigation.aborted) this.notify({ kind: 'createFailed', message: creationFailureMessage(error) })
++      if (!cancelled()) this.notify({ kind: 'createFailed', message: creationFailureMessage(error) })
+       throw error
+     }
+-    if (navigation.aborted) return
++    if (cancelled()) return
+     this.replaceMain(sessionId, navigation, 'reveal', beforeOpen)
+   }
+ 
+@@ -413,7 +455,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+     )
+   }
+ 
+-  startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void {
++  startSession(workspaceId?: WorkspaceId | null, options?: StartSessionOptions): void {
+     const { agentPreset, ...draft } = options ?? {}
+     const draftOptions = options === undefined ? undefined : draft
+     const initializeDraft = draftOptions !== undefined && (draftOptions.prompt !== undefined
+@@ -427,7 +469,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+     const recent = workspace.phase === 'ready' && sessions.phase === 'ready'
+       ? recentWorkspace(workspace.items, sessions.byId)
+       : undefined
+-    const target = workspaceId ?? currentWorkspaceId ?? recent
++    const target = workspaceId === null ? null : workspaceId ?? currentWorkspaceId ?? recent
+     if (target === undefined) {
+       if (initializeDraft) {
+         this.notify({ kind: 'createFailed', message: this.ctx.locale.bind('workspace')('draft.workspaceRequired') })
+@@ -515,27 +557,20 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+   }
+ 
+   private watchNavigation(): () => void {
+-    let initial: 'waiting' | 'connecting' | 'done' = 'waiting'
+     const reconcile = (): void => {
+       if (this.lifetime.signal.aborted) return
+       if (this.clearArchivedCurrent()) return
+-      if (initial !== 'waiting' || this.restorationNavigation?.aborted === true) return
++      if (!this.initialSelectionPending || this.restorationNavigation?.aborted === true) return
+       const workspace = this.workspaces.list.getSnapshot()
+       const sessions = this.sessions.list.getSnapshot()
+       if (workspace.phase !== 'ready' || sessions.phase !== 'ready') return
+-      if (this.mainReference !== undefined) {
+-        initial = 'done'
+-        return
+-      }
+-      initial = 'connecting'
+-      void this.restoreSelection(workspace, sessions).then(
+-        () => { initial = 'done' },
+-        (reason: unknown) => {
+-          if (this.lifetime.signal.aborted) return
+-          initial = 'waiting'
+-          console.warn('initial Session restoration failed:', reason)
+-        },
+-      )
++      this.initialSelectionPending = false
++      if (this.mainReference !== undefined) return
++      void this.restoreSelection(workspace, sessions).catch((reason: unknown) => {
++        if (this.lifetime.signal.aborted) return
++        this.initialSelectionPending = true
++        console.warn('initial Session restoration failed:', reason)
++      })
+     }
+ 
+     const disposeWorkspaces = this.workspaces.list.subscribe(reconcile)
+diff --git a/packages/client/ui-workspace/src/client/rows/Rows.tsx b/packages/client/ui-workspace/src/client/rows/Rows.tsx
+index 31b1055383139f1ce0fb846df49f8d15be10f4f0..09b5deae1a521f03ba68558351d3a5862a3bfee9 100644
+--- a/packages/client/ui-workspace/src/client/rows/Rows.tsx
++++ b/packages/client/ui-workspace/src/client/rows/Rows.tsx
+@@ -131,13 +131,13 @@ type ProjectRowItemProps = {
+   newShortcut?: ShortcutCatalogEntry | undefined
+   containsCurrentDescendant?: boolean
+   onToggle: () => void
+-  onCreate: (workspaceId: WorkspaceId) => void
++  onCreate: (workspaceId: WorkspaceId | null) => void
+   /** Present only for real Workspace rows in the grouped view. */
+   drag?: WorkspaceRowDragProps | undefined
+   /** Host account home; POSIX home-rooted hover paths display as `~`. */
+   home?: string | undefined
+   t: RowTranslate
+-} & Pick<WorkspaceBrowserProps, 'useWorkspaceAccess' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'>
++} & Pick<WorkspaceBrowserProps, 'useRemoteAccess' | 'useWorkspaceAccess' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'>
+ 
+ /** The header actions one row offers; an absent create offers no New Session button. */
+ interface ProjectRowActions {
+@@ -149,14 +149,15 @@ interface ProjectRowActions {
+  * Project (workspace) header row: folder + title;
+  * hover reveals the chevron and, on a real Workspace, the create button;
+  * dwelling on a real Workspace shows its hover card. The ungrouped bucket
+- * has neither, because it has no backing Workspace to start a Session in.
++ * offers creation only through the global Session access answer and has no
++ * Workspace menu, drag, or hover card.
+  * `containsCurrent` arrives on the node (derivation fact, no renderer scan).
+- * Create and drag follow the Workspace access snapshot. Menu providers own
+- * their access checks; the ungrouped bucket has no Workspace menu.
++ * Create and drag follow their respective access snapshots. Menu providers own
++ * their access checks.
+  * @param props.group - derived group node.
+  * @param props.containsCurrentDescendant - highlight an ancestor even when its subtree is collapsed.
+  * @param props.onToggle - expand/collapse the group.
+- * @param props.onCreate - start a frontend Session inside the given Workspace.
++ * @param props.onCreate - start a Session in a real Workspace, or an ungrouped Session for null.
+  * @param props.drag - optional workspace-row drag wiring.
+  * @param props.home - host account home for POSIX hover-path abbreviation.
+  * @param props.t - the browser root's locale seat.
+@@ -169,9 +170,10 @@ export function ProjectRowItem(props: ProjectRowItemProps) {
+     : <WorkspaceProjectRow {...props} workspaceId={workspaceId} />
+ }
+ 
+-/** The ungrouped bucket's header: no backing Workspace to start a Session in or reorder. */
++/** The ungrouped bucket's header: global Session creation is independent of a Workspace resource. */
+ function UngroupedProjectRow(props: ProjectRowItemProps) {
+-  return <ProjectRow {...props} actions={{ reorder: false }} />
++  const create = props.useRemoteAccess('session/create')
++  return <ProjectRow {...props} actions={{ create: create ? () => { props.onCreate(null) } : undefined, reorder: false }} />
+ }
+ 
+ /** A real Workspace's header: every action asks that Workspace's resource. */
+diff --git a/packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx b/packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx
+index e735db8625f75157385a6e8b04e139996a197ff6..524cdd1db1c1a32ba8f8c5af71600d4d0af508e4 100644
+--- a/packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx
++++ b/packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx
+@@ -244,7 +244,7 @@ type SessionTreeProps = Pick<
+   WorkspaceBrowserProps,
+   'useSessionStatus' | 'startSession' | 'open' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'
+   | 'insertWorkspaceBefore' | 't' | 'usePanelInfo'
+-  | 'useSessionAccess' | 'useWorkspaceAccess'
++  | 'useSessionAccess' | 'useWorkspaceAccess' | 'useRemoteAccess'
+ > & PropsRenderSlots<
+   | 'sidebar.workspaces.session.row.action'
+   | 'sidebar.session.row.trailing'
+@@ -321,13 +321,13 @@ Omit<ComponentProps<typeof ProjectRowItem>, 'group' | 'onToggle' | 'onCreate'> &
+   readonly parents: ReadonlyMap<string, WorkspaceId | undefined>
+   readonly dropWatermarks: (drop: (key: string) => boolean) => void
+   readonly setGroupExpanded: (key: string, expanded: boolean) => void
+-  readonly startSession: (workspaceId: WorkspaceId) => void
++  readonly startSession: (workspaceId: WorkspaceId | null) => void
+ }) {
+   const toggle = useCallback((): void => {
+     if (group.expanded) dropWatermarks(key => withinGroupOf(parents, key, group.key))
+     setGroupExpanded(group.key, !group.expanded)
+   }, [dropWatermarks, group.expanded, group.key, parents, setGroupExpanded])
+-  const create = useCallback((workspaceId: WorkspaceId): void => {
++  const create = useCallback((workspaceId: WorkspaceId | null): void => {
+     setGroupExpanded(group.key, true)
+     startSession(workspaceId)
+   }, [group.key, setGroupExpanded, startSession])
+@@ -338,7 +338,7 @@ Omit<ComponentProps<typeof ProjectRowItem>, 'group' | 'onToggle' | 'onCreate'> &
+ function SessionTree({
+   list, useSessionStatus, startSession, open, workspaces, ungroupedSessionIds,
+   rowState, onLeaveArchivedOnly,
+-  workspaceReady, animationResetKey, usePanelInfo, useSessionAccess, useWorkspaceAccess,
++  workspaceReady, animationResetKey, usePanelInfo, useSessionAccess, useWorkspaceAccess, useRemoteAccess,
+   onSessionRenameRequest,
+   renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu,
+   insertWorkspaceBefore,
+@@ -575,6 +575,7 @@ function SessionTree({
+           group={group}
+           renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu} useContextMenuOpener={useContextMenuOpener}
+           useWorkspaceAccess={useWorkspaceAccess}
++          useRemoteAccess={useRemoteAccess}
+           containsCurrentDescendant={currentAncestors.has(group.key)}
+           home={home}
+           t={t}
+@@ -955,6 +956,7 @@ export function WorkspaceBrowser({
+   useSessionStatus,
+   useSessionAccess,
+   useWorkspaceAccess,
++  useRemoteAccess,
+   useWorkspaces,
+   useStore,
+   actions,
+@@ -1534,6 +1536,7 @@ export function WorkspaceBrowser({
+             <SessionTree
+               useSessionAccess={useSessionAccess}
+               useWorkspaceAccess={useWorkspaceAccess}
++              useRemoteAccess={useRemoteAccess}
+               usePanelInfo={usePanelInfo}
+               list={list}
+               shortcuts={shortcuts}
+diff --git a/packages/client/ui-workspace/tests/access-assembly.client.spec.tsx b/packages/client/ui-workspace/tests/access-assembly.client.spec.tsx
+index 5247a8dce06f1ac3b6d7aa5069c8791e7eb527f3..f36cb597a1a7b0f431eb8b05a75635cc21ec1ff3 100644
+--- a/packages/client/ui-workspace/tests/access-assembly.client.spec.tsx
++++ b/packages/client/ui-workspace/tests/access-assembly.client.spec.tsx
+@@ -67,7 +67,9 @@ async function bench(access: ClientAccessState, options: { ungroupedSession?: Se
+   runtime.ctx.provide('uiConversation', {})
+   runtime.ctx.provide('layout', { selectPanel: vi.fn(), beginNavigation: () => new AbortController().signal })
+   runtime.releaseWorkspaceSource()
+-  runtime.remote.provideNamespaces({ directoryPicker: {} })
++  runtime.remote.provideNamespaces({
++    directoryPicker: {}, session: { selectModel: vi.fn() }, commands: { execute: vi.fn() },
++  })
+   const locale = new LocaleRuntime(runtime.ctx)
+   // The locale plugin's apply registers the shared vocabulary the dialogs read.
+   locale.register('common', { zh: commonZh, en: commonEn })
+@@ -78,6 +80,7 @@ async function bench(access: ClientAccessState, options: { ungroupedSession?: Se
+       id: options.ungroupedSession,
+       summary: { title: 'Loose', displayTitle: 'Loose', cwd: '/elsewhere' },
+     })
++    await runtime.sessions.add({ id: 'ungrouped-created' })
+   }
+   await runtime.workspaces.update((draft) => {
+     draft.items = [{
+@@ -85,6 +88,10 @@ async function bench(access: ClientAccessState, options: { ungroupedSession?: Se
+       sessionIds: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+     }]
+   })
++  runtime.sessions.stubCreate(async (input) => {
++    if (input?.workspaceId !== undefined) return new Promise<SessionId>(() => {})
++    return 'ungrouped-created' as SessionId
++  })
+   await runtime.root.declare(
+     {
+       'sidebar.workspaces': { kind: 'single', scope: 'root', inject: SECTION_INJECT },
+@@ -157,7 +164,7 @@ describe('Workspace header actions under the page access snapshot', () => {
+     }
+   })
+ 
+-  it('never offers New Session on the Ungrouped header, even under a global grant', async () => {
++  it('offers New Session on the Ungrouped header only with a global grant and creates without a Workspace', async () => {
+     const access = new ClientAccessState({ type: 'baseline', owner: false, grants: [] })
+     const runtime = await bench(access, { ungroupedSession: 'loose' as SessionId })
+     try {
+@@ -167,7 +174,10 @@ describe('Workspace header actions under the page access snapshot', () => {
+       act(() => {
+         access.update({ type: 'upsert', grant: { resource: { kind: 'global' }, actions: ['session/create'] } })
+       })
+-      expect(screen.queryByRole('button', { name: '在“未分组”中新建会话' })).toBeNull()
++      fireEvent.click(screen.getByRole('button', { name: '在“未分组”中新建会话' }))
++      await vi.waitFor(() => {
++        expect(runtime.sessions.calls).toContainEqual({ method: 'create', args: [{}] })
++      })
+     } finally {
+       await runtime.dispose()
+     }
+diff --git a/packages/client/ui-workspace/tests/apply.client.spec.ts b/packages/client/ui-workspace/tests/apply.client.spec.ts
+index 776da4d970ee9dd9766e4775831b6744678877df..7e75eb7f5f47d24dfa876cca937f99de6ecb78bc 100644
+--- a/packages/client/ui-workspace/tests/apply.client.spec.ts
++++ b/packages/client/ui-workspace/tests/apply.client.spec.ts
+@@ -183,7 +183,11 @@ async function bench(access: 'fake' | 'static' = 'fake') {
+   } as never)
+   const pickDirectory = vi.fn(() => Promise.resolve({ ok: true as const, value: '/projects/picked' }))
+   const directoryPicker = { pick: pickDirectory }
+-  Object.assign(new TestRemote(ctx), { directoryPicker })
++  const remoteSession = { selectModel: vi.fn() }
++  const remoteCommands = { execute: vi.fn() }
++  Object.assign(new TestRemote(ctx), { directoryPicker, session: remoteSession, commands: remoteCommands })
++  ctx.provide('remote:session', remoteSession as never)
++  ctx.provide('remote:commands', remoteCommands as never)
+   ctx.provide('remote:directoryPicker', directoryPicker as never)
+   const locale = new LocaleRuntime(ctx)
+   // These specs assert the shipped Chinese copy. There is no jsdom `window`
+@@ -265,7 +269,7 @@ const settled = (): Promise<void> => new Promise((resolve) => { setTimeout(resol
+ describe('ui-workspace apply', () => {
+   it('declares the services it drives', () => {
+     expect(inject).toEqual(['contextMenus',
+-      'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote:directoryPicker', 'layout', 'shortcuts', 'remoteAccess',
++      'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote:session', 'remote:commands', 'remote:directoryPicker', 'layout', 'shortcuts', 'remoteAccess',
+       'uiSession', 'uiSession:sessionStatus',
+     ])
+   })
+diff --git a/packages/client/ui-workspace/tests/host-home-staleness.client.spec.tsx b/packages/client/ui-workspace/tests/host-home-staleness.client.spec.tsx
+index 38c965f295252558bb981087f7406e07d8569089..1f3219ae3d8542cf15a5ca84b5beedcb82f3fb33 100644
+--- a/packages/client/ui-workspace/tests/host-home-staleness.client.spec.tsx
++++ b/packages/client/ui-workspace/tests/host-home-staleness.client.spec.tsx
+@@ -38,7 +38,7 @@ async function bench() {
+   runtime.releaseWorkspaceSource()
+   const directoryPicker = {}
+   const { remote } = runtime
+-  remote.provideNamespaces({ directoryPicker })
++  remote.provideNamespaces({ directoryPicker, session: { selectModel: vi.fn() }, commands: { execute: vi.fn() } })
+   const locale = new LocaleRuntime(runtime.ctx)
+   runtime.ctx.provide('locale', locale)
+   runtime.slots.installLocale(locale)
+diff --git a/packages/client/ui-workspace/tests/rename-assembly.client.spec.tsx b/packages/client/ui-workspace/tests/rename-assembly.client.spec.tsx
+index 37c5bcba61920ee5c0340705a19b1adfdac00edd..8727c3a5577d7b60f84b354d036d5381897db2e5 100644
+--- a/packages/client/ui-workspace/tests/rename-assembly.client.spec.tsx
++++ b/packages/client/ui-workspace/tests/rename-assembly.client.spec.tsx
+@@ -46,7 +46,7 @@ async function createRuntime(): Promise<SlotTestRuntime> {
+   // The rename flow never picks a directory; the namespace only has to be there
+   // for ui-workspace's inject to settle.
+   const directoryPicker = {}
+-  runtime.remote.provideNamespaces({ directoryPicker })
++  runtime.remote.provideNamespaces({ directoryPicker, session: { selectModel: vi.fn() }, commands: { execute: vi.fn() } })
+   const locale = new LocaleRuntime(runtime.ctx)
+   runtime.ctx.provide('locale', locale)
+   runtime.slots.installLocale(locale)
+diff --git a/packages/client/ui-workspace/tests/rows.client.spec.tsx b/packages/client/ui-workspace/tests/rows.client.spec.tsx
+index 432170f3a5a21629ce694fa3bbd9df5bc5f4b33b..c3c155f525fb6efdf7a3a962722293065a889254 100644
+--- a/packages/client/ui-workspace/tests/rows.client.spec.tsx
++++ b/packages/client/ui-workspace/tests/rows.client.spec.tsx
+@@ -74,11 +74,12 @@ function SearchResultItem({ renderSlot = renderNoRowEntries, now = 0, result, ..
+ 
+ // Direct header specs hold every access answer unless the case refuses one.
+ function ProjectRowItem({
++  useRemoteAccess = allowAllAccess.useRemoteAccess,
+   useWorkspaceAccess = allowAllAccess.useWorkspaceAccess,
+   renderFactorySlot = renderMenuButton, useContextMenuOpener = select => select(null), ...props
+-}: Omit<ProjectRowItemProps, 'useWorkspaceAccess' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'>
+-  & Partial<Pick<ProjectRowItemProps, 'useWorkspaceAccess' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'>>) {
+-  return <ProjectRowItemComponent {...props} useWorkspaceAccess={useWorkspaceAccess}
++}: Omit<ProjectRowItemProps, 'useRemoteAccess' | 'useWorkspaceAccess' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'>
++  & Partial<Pick<ProjectRowItemProps, 'useRemoteAccess' | 'useWorkspaceAccess' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'>>) {
++  return <ProjectRowItemComponent {...props} useRemoteAccess={useRemoteAccess} useWorkspaceAccess={useWorkspaceAccess}
+     useContextMenu={props.useContextMenu ?? contextMenuHook()} renderFactorySlot={renderFactorySlot}
+     useContextMenuOpener={useContextMenuOpener} />
+ }
+@@ -760,17 +761,26 @@ describe('workspace browser rows', () => {
+     expect(props.onCreate).toHaveBeenCalledExactlyOnceWith(props.group.workspaceId)
+   })
+ 
+-  it('ungrouped bucket offers no New Session and asks no access', () => {
++  it('ungrouped bucket offers New Session only with global create access and never asks a Workspace resource', () => {
+     const group: GroupNode = {
+       key: 'ungrouped', workspaceId: undefined, cwd: undefined, createdAt: undefined, label: '',
+       sessionCount: 0, expanded: false, containsCurrent: false, sessions: [],
+     }
++    const onCreate = vi.fn()
++    const useRemoteAccess = vi.fn(() => false)
+     const useWorkspaceAccess = vi.fn(() => true)
+-    render(<ProjectRowItem group={group} onToggle={vi.fn()} onCreate={vi.fn()} t={t}
+-      useWorkspaceAccess={useWorkspaceAccess} />)
++    const props = { group, onToggle: vi.fn(), onCreate, t }
++    const view = render(<ProjectRowItem {...props} useRemoteAccess={useRemoteAccess} useWorkspaceAccess={useWorkspaceAccess} />)
++    expect(useRemoteAccess).toHaveBeenCalledWith('session/create')
+     expect(useWorkspaceAccess).not.toHaveBeenCalled()
+     expect(screen.queryByRole('button', { name: /新建会话/ })).toBeNull()
+     expect(fireEvent.contextMenu(screen.getByRole('treeitem'))).toBe(true)
++
++    useRemoteAccess.mockReturnValue(true)
++    view.rerender(<ProjectRowItem {...props} useRemoteAccess={useRemoteAccess} useWorkspaceAccess={useWorkspaceAccess} />)
++    fireEvent.click(screen.getByRole('button', { name: '在“未分组”中新建会话' }))
++    expect(onCreate).toHaveBeenCalledExactlyOnceWith(null)
++    expect(useWorkspaceAccess).not.toHaveBeenCalled()
+   })
+ 
+   it('session row drags and renames from its title only while its access snapshot allows each', () => {
+diff --git a/packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx b/packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx
+index 0e25768cd8b4cddcf626cb0aa04dd733ce10dfcb..e1665247fc508bee33e319f8029108b6a7b001de 100644
+--- a/packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx
++++ b/packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx
+@@ -1413,15 +1413,18 @@ describe('WorkspaceBrowser', () => {
+     expect(startSession).toHaveBeenCalledWith(wid('alpha'))
+   })
+ 
+-  it('auto-expands the Ungrouped bucket for a loose current session; its header has neither menu nor ＋', () => {
++  it('starts a workspace-free Session from the Ungrouped header while keeping it expanded', () => {
++    const startSession = vi.fn()
+     mount({
+       useSessions: hook(sessionState([summary('loose', 1)], { main: sid('loose') })),
+       useWorkspaces: hook(workspaceState([workspace('alpha', [])])),
++      startSession,
+     })
+     // The loose session's group is UNGROUPED_KEY: expanded by the effect.
+     expect(screen.getByText('loose')).toBeTruthy()
+     expect(screen.queryByRole('button', { name: '工作区“未分组”的操作' })).toBeNull()
+-    expect(screen.queryByRole('button', { name: '在“未分组”中新建会话' })).toBeNull()
++    fireEvent.click(screen.getByRole('button', { name: '在“未分组”中新建会话' }))
++    expect(startSession).toHaveBeenCalledExactlyOnceWith(null)
+   })
+ 
+   it('keeps an already-expanded group when the selection moves within it', () => {
+diff --git a/packages/client/ui-workspace/tests/workspace-picker-factory.client.spec.tsx b/packages/client/ui-workspace/tests/workspace-picker-factory.client.spec.tsx
+index 46b60e8fdfd3603579f786679d453c71417c731b..6f3dc2a3ed41d2a643ef057da1ae61df75f1dfc6 100644
+--- a/packages/client/ui-workspace/tests/workspace-picker-factory.client.spec.tsx
++++ b/packages/client/ui-workspace/tests/workspace-picker-factory.client.spec.tsx
+@@ -83,7 +83,9 @@ async function bench(): Promise<SlotTestRuntime> {
+   runtime.releaseWorkspaceSource()
+   // Directory picking goes through the probe occupant; the namespace only has
+   // to be there for ui-workspace's inject to settle.
+-  runtime.remote.provideNamespaces({ directoryPicker: {} })
++  runtime.remote.provideNamespaces({
++    directoryPicker: {}, session: { selectModel: vi.fn() }, commands: { execute: vi.fn() },
++  })
+   const locale = new LocaleRuntime(runtime.ctx)
+   runtime.ctx.provide('locale', locale)
+   runtime.slots.installLocale(locale)
+diff --git a/packages/client/ui-workspace/tests/workspaces-service.client.spec.ts b/packages/client/ui-workspace/tests/workspaces-service.client.spec.ts
+index 8ab38b8aca7cde433fc703a2536ecbe0cca55c02..9c5c1089932ae03d9085e0e87019eb3cee58e339 100644
+--- a/packages/client/ui-workspace/tests/workspaces-service.client.spec.ts
++++ b/packages/client/ui-workspace/tests/workspaces-service.client.spec.ts
+@@ -11,6 +11,7 @@ import type {
+   IWorkspaces, EnvironmentId, EnvironmentView, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
+ } from '@deepseek-ai/dsh-api-workspace-controller/client'
+ import type { ClientRemote, DirectoryListing } from '@deepseek-ai/dsh-api-remotes/client'
++import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+ import { RemoteError, SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
+ import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
+ import type { SessionId } from '@deepseek-ai/dsh-session/types'
+@@ -329,6 +330,8 @@ function bench(options: BenchOptions = {}) {
+   const status = new MutableSource<SessionStatusSnapshot>(new Map())
+   ctx.provide('uiSession', { sessionStatus: status } as never)
+   const openEditProject = vi.fn<(workspaceId: WorkspaceId) => void>()
++  const selectModel = vi.fn<ClientRemote['session']['selectModel']>(async input => ({ ok: true, value: { selected: { provider: input.provider, model: input.model } } }))
++  const executeCommand = vi.fn<ClientRemote['commands']['execute']>(async () => ({ ok: true, value: { commandId: 'permission-copy' as never, result: { kind: 'success' } } }))
+   const uiWorkspace = new UiWorkspaceService(
+     ctx,
+     directoryPicker.remote,
+@@ -338,10 +341,12 @@ function bench(options: BenchOptions = {}) {
+     notify,
+     createSnapshotStore<number | undefined>(10),
+     openEditProject,
++    selectModel,
++    executeCommand,
+   )
+   return {
+-    ctx, directoryPicker, sessions, uiWorkspace, workspaces, layout, selectPanel, view, notify, requestDraftInitialization, status,
+-    openEditProject,
++    ctx, directoryPicker, sessions, uiWorkspace, workspaces, layout, selectPanel, view, notify, requestDraftInitialization,
++    status, openEditProject, selectModel, executeCommand,
+   }
+ }
+ 
+@@ -518,7 +523,7 @@ describe('UiWorkspaceService', () => {
+     owner.provide('uiSession', { sessionStatus: b.status } as never)
+     const uiWorkspace = new UiWorkspaceService(
+       owner, b.directoryPicker.remote, b.workspaces, sessions, b.view.actions, b.notify,
+-      createSnapshotStore<number | undefined>(10), b.openEditProject,
++      createSnapshotStore<number | undefined>(10), b.openEditProject, b.selectModel, b.executeCommand,
+     )
+     uiWorkspace.openSession(sid('a'))
+     const binding = sessions.binding('a')
+@@ -651,6 +656,25 @@ describe('UiWorkspaceService', () => {
+     expect(warning).not.toHaveBeenCalled()
+   })
+ 
++  it('reveals an explicitly opened Workspace when the startup Session list arrives during creation', async () => {
++    persistSelection({ sessionId: sid('saved') })
++    const b = bench({
++      workspaces: workspaceState([workspace('a', [sid('saved')])]),
++      sessions: sessionState([], 'pending'),
++    })
++    b.layout.selectPanel('other-panel' as MainPanelId)
++    const created = Promise.withResolvers<SessionId>()
++    b.sessions.create.mockReturnValueOnce(created.promise)
++    const opening = b.uiWorkspace.openWorkspace(wid('a'))
++    b.sessions.list.set(sessionState([summary('saved', { blank: true, cwd: '/w/a' })]))
++    created.resolve(sid('chosen'))
++    await opening
++
++    expect(b.selectPanel).toHaveBeenLastCalledWith(null)
++    expect(b.sessions.retain).toHaveBeenCalledExactlyOnceWith(sid('chosen'), { source: 'mainView', facets: { conversation: true } })
++    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({ workspaceId: wid('a') })
++  })
++
+   it('does not run startup selection after a main Session was chosen while catalogs loaded', () => {
+     const b = bench()
+     b.uiWorkspace.openSession(sid('chosen'))
+@@ -1000,6 +1024,141 @@ describe('UiWorkspaceService', () => {
+     expect(b.notify).toHaveBeenCalledTimes(3)
+   })
+ 
++  it('creates an explicitly ungrouped Session without inheriting the current Workspace', async () => {
++    const b = bench({ workspaces: workspaceState([workspace('a')]), sessions: sessionState() })
++    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
++    b.sessions.create.mockClear().mockResolvedValueOnce(sid('workspace-free'))
++
++    b.uiWorkspace.startSession(null)
++
++    await vi.waitFor(() => {
++      expect(b.sessions.retain).toHaveBeenLastCalledWith(sid('workspace-free'), { source: 'mainView', facets: { conversation: true } })
++    })
++    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({})
++    expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
++  })
++
++  it('preserves the Agent preset, model and access mode when cancelling a Workspace', async () => {
++    const current = summary('source', { blank: true, projectionValues: {
++      agentPreset: 'studio-test-preset', modelSelection: { next: { provider: 'gateway', model: 'chosen', reasoningEffort: ReasoningEffortId('high') }, lastUsed: null },
++      permissions: { currentValue: 'read-only' },
++    } })
++    const b = bench({ workspaces: workspaceState([workspace('a', [current.id])]), sessions: sessionState([current]) })
++    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
++    b.sessions.create.mockClear().mockResolvedValueOnce(sid('no-folder'))
++    const prepare = vi.fn()
++    await b.uiWorkspace.openWorkspace(null, prepare, { settingsFrom: current.id })
++    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({ agentPreset: 'studio-test-preset' })
++    expect(b.selectModel).toHaveBeenCalledExactlyOnceWith({ sessionId: 'no-folder', provider: 'gateway', model: 'chosen', reasoningEffort: 'high', saveDefault: false })
++    expect(b.executeCommand).toHaveBeenCalledExactlyOnceWith(sid('no-folder'), '/permission read-only', [])
++    expect(prepare).toHaveBeenCalledExactlyOnceWith(sid('no-folder'))
++  })
++
++  it('keeps the bound Agent when choosing a different Workspace for a draft', async () => {
++    const current = summary('source', { blank: true, cwd: '/w/a', projectionValues: {
++      agentPreset: 'studio-test-preset',
++      modelSelection: { next: { provider: 'gateway', model: 'chosen' }, lastUsed: null },
++      permissions: { currentValue: 'read-only' },
++    } })
++    const b = bench({ workspaces: workspaceState([workspace('a', [current.id]), workspace('b')]), sessions: sessionState([current]) })
++    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
++    const prepare = vi.fn()
++    b.sessions.create.mockClear().mockResolvedValueOnce(sid('bound-b'))
++    await b.uiWorkspace.openWorkspace(wid('a'), prepare, { settingsFrom: current.id })
++    expect(b.sessions.create).not.toHaveBeenCalled()
++    expect(prepare).not.toHaveBeenCalled()
++
++    await b.uiWorkspace.openWorkspace(wid('b'), prepare, { settingsFrom: current.id })
++    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({ workspaceId: wid('b'), agentPreset: 'studio-test-preset' })
++    expect(prepare).toHaveBeenCalledExactlyOnceWith(sid('bound-b'))
++    expect(b.selectModel).not.toHaveBeenCalled()
++    expect(b.executeCommand).not.toHaveBeenCalled()
++  })
++
++  it('keeps the old Session and draft when restoring the model fails', async () => {
++    const current = summary('source', { blank: true, projectionValues: {
++      modelSelection: { next: { provider: 'gateway', model: 'chosen' }, lastUsed: null },
++    } })
++    const b = bench({ workspaces: workspaceState([workspace('a', [current.id])]), sessions: sessionState([current]) })
++    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
++    b.selectModel.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'model unavailable', {}) })
++    const prepare = vi.fn()
++    await expect(b.uiWorkspace.openWorkspace(null, prepare, { settingsFrom: current.id })).rejects.toThrow('model unavailable')
++    expect(prepare).not.toHaveBeenCalled()
++    expect(b.sessions.retained[0]!.release).not.toHaveBeenCalled()
++  })
++
++  it('does not move the draft after navigation supersedes model restoration', async () => {
++    const current = summary('source', { blank: true, projectionValues: {
++      modelSelection: { next: { provider: 'gateway', model: 'chosen' }, lastUsed: null },
++    } })
++    const b = bench({ workspaces: workspaceState([workspace('a', [current.id])]), sessions: sessionState([current]) })
++    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
++    const result = Promise.withResolvers<Awaited<ReturnType<ClientRemote['session']['selectModel']>>>()
++    b.selectModel.mockReturnValueOnce(result.promise)
++    const prepare = vi.fn()
++    const opening = b.uiWorkspace.openWorkspace(null, prepare, { settingsFrom: current.id })
++    await vi.waitFor(() => { expect(b.selectModel).toHaveBeenCalledOnce() })
++    b.uiWorkspace.openSession(sid('override'))
++    result.resolve({ ok: true, value: { selected: { provider: 'gateway', model: 'chosen' } } })
++    await opening
++    expect(prepare).not.toHaveBeenCalled()
++    expect(b.sessions.retain).toHaveBeenLastCalledWith(sid('override'), { source: 'mainView', facets: { conversation: true } })
++  })
++
++  it('drops a Workspace-scoped custom access mode while clearing the Workspace', async () => {
++    const current = summary('source', { blank: true, projectionValues: { permissions: { currentValue: 'custom' } } })
++    const b = bench({ workspaces: workspaceState([workspace('a', [current.id])]), sessions: sessionState([current]) })
++    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
++    b.executeCommand.mockClear()
++    const prepare = vi.fn()
++    b.sessions.create.mockClear().mockResolvedValueOnce(sid('no-folder'))
++    await b.uiWorkspace.openWorkspace(null, prepare, { settingsFrom: current.id })
++    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({})
++    expect(b.executeCommand).not.toHaveBeenCalled()
++    expect(prepare).toHaveBeenCalledExactlyOnceWith(sid('no-folder'))
++  })
++
++  it('prepares an ungrouped Session before opening it through the Workspace clear action', async () => {
++    const b = bench({ workspaces: workspaceState([workspace('a')]), sessions: sessionState() })
++    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
++    b.sessions.create.mockClear().mockResolvedValueOnce(sid('cleared-workspace'))
++    const prepare = vi.fn()
++    await b.uiWorkspace.openWorkspace(null, prepare)
++    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({})
++    expect(prepare).toHaveBeenCalledExactlyOnceWith(sid('cleared-workspace'))
++    expect(b.sessions.retain).toHaveBeenLastCalledWith(sid('cleared-workspace'), { source: 'mainView', facets: { conversation: true } })
++  })
++
++  it.each(['session', 'disposal'] as const)('does not select a late ungrouped Session after %s', async (kind) => {
++    const b = bench({ workspaces: workspaceState([workspace('a')]), sessions: sessionState() })
++    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
++    const created = Promise.withResolvers<SessionId>()
++    b.sessions.create.mockClear().mockReturnValueOnce(created.promise)
++    b.uiWorkspace.startSession(null)
++    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({})
++    if (kind === 'session') b.uiWorkspace.openSession(sid('override'))
++    else await b.ctx.fiber.dispose()
++    created.resolve(sid('late-free'))
++    await setImmediate()
++    expect(b.sessions.retain).not.toHaveBeenCalledWith(sid('late-free'), expect.anything())
++    expect(b.notify).not.toHaveBeenCalled()
++  })
++
++  it('reports a failed ungrouped creation without replacing the current Session', async () => {
++    const b = bench({ workspaces: workspaceState([workspace('a')]), sessions: sessionState() })
++    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledOnce() })
++    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
++    b.sessions.create.mockClear().mockRejectedValueOnce(new Error('creation refused'))
++    b.uiWorkspace.startSession(null)
++    await vi.waitFor(() => {
++      expect(b.notify).toHaveBeenCalledExactlyOnceWith({ kind: 'createFailed', message: 'creation refused' })
++    })
++    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({})
++    expect(b.sessions.retained[0]!.release).not.toHaveBeenCalled()
++    expect(warning).toHaveBeenCalledOnce()
++  })
++
+   it('uses only an explicit Workspace or the recent-Workspace policy for new Sessions', async () => {
+     const current = summary('current', { cwd: '/w/current-home', updatedAt: 1 })
+     const recent = summary('recent', { cwd: '/w/recent-home', updatedAt: 2 })
+diff --git a/snapshots/web/fresh-round-trip/blank-reload.expected.md b/snapshots/web/fresh-round-trip/blank-reload.expected.md
+index 89d0cacb3cfae84526f9478e370679b43ae4159b..f6f1bf5ed4b8649b680d891c74c66e770e17265c 100644
+--- a/snapshots/web/fresh-round-trip/blank-reload.expected.md
++++ b/snapshots/web/fresh-round-trip/blank-reload.expected.md
+@@ -1,6 +1,7 @@
+ - banner:
+   - button "Open right sidebar"
+ - text: Into the Unknown Preview
++- button "Clear workspace"
+ - button "Choose workspace": workspace
+ - button "Standard mode"
+ - textbox "Describe what you want to build, / commands, @ files or sessions"
+diff --git a/snapshots/web/lifecycle-chrome/hero.expected.md b/snapshots/web/lifecycle-chrome/hero.expected.md
+index 91a01bbb38adfd39a031e3b2fa6792a0ca91b8ad..6b443fc01157b5a63f96cc889117ca6c69368f13 100644
+--- a/snapshots/web/lifecycle-chrome/hero.expected.md
++++ b/snapshots/web/lifecycle-chrome/hero.expected.md
+@@ -18,6 +18,7 @@
+ - banner:
+   - button "Open right sidebar"
+ - text: Into the Unknown Preview
++- button "Clear workspace"
+ - button "Choose workspace": workspace
+ - button "Standard mode"
+ - textbox "Describe what you want to build, / commands, @ files or sessions":
+diff --git a/snapshots/web/lifecycle-chrome/plan-active-zh.expected.md b/snapshots/web/lifecycle-chrome/plan-active-zh.expected.md
+index 41027be057d8be898c6149322b87f9f33634ccec..9b81ceb6bc42c2ecac86ffd23f49886394ddcbc5 100644
+--- a/snapshots/web/lifecycle-chrome/plan-active-zh.expected.md
++++ b/snapshots/web/lifecycle-chrome/plan-active-zh.expected.md
+@@ -18,6 +18,7 @@
+ - banner:
+   - button "打开右侧边栏"
+ - text: 探索未至之境 预览版
++- button "取消工作区"
+ - button "选择工作区": workspace
+ - button "标准模式"
+ - textbox "描述你想要构建的内容, / 调用指令, @ 文件或对话"
+diff --git a/snapshots/web/lifecycle-chrome/plan-active.expected.md b/snapshots/web/lifecycle-chrome/plan-active.expected.md
+index a2fe28987254eb9bd01cb61dd765fb99cc4d36e0..fa7707e719c91b5208b82f22f846fb96bff1a9d6 100644
+--- a/snapshots/web/lifecycle-chrome/plan-active.expected.md
++++ b/snapshots/web/lifecycle-chrome/plan-active.expected.md
+@@ -18,6 +18,7 @@
+ - banner:
+   - button "Open right sidebar"
+ - text: Into the Unknown Preview
++- button "Clear workspace"
+ - button "Choose workspace": workspace
+ - button "Standard mode"
+ - textbox "Describe what you want to build, / commands, @ files or sessions"
+diff --git a/snapshots/web/voice-input/ui.expected.md b/snapshots/web/voice-input/ui.expected.md
+index 94222502c54e52368ea348c228194580ccf2a320..ad35250c89db937862874fa291a3687b1c05d900 100644
+--- a/snapshots/web/voice-input/ui.expected.md
++++ b/snapshots/web/voice-input/ui.expected.md
+@@ -1,6 +1,7 @@
+ - banner:
+   - button "Open right sidebar"
+ - text: Into the Unknown Preview
++- button "Clear workspace"
+ - button "Choose workspace": workspace
+ - button "Standard mode"
+ - textbox "Describe what you want to build, / commands, @ files or sessions":

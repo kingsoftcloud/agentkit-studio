@@ -53,6 +53,8 @@ make dev DSH_ROOT=../deepseek-harness
 | 6 | `make profile-install` | 把当前插件打包并装入 `DSH_PROFILE` 指定的 Profile |
 | 7 | `make doctor` | 复核基线、补丁、产物与已安装 Profile |
 
+在 macOS 上，未配置 Developer ID 时，`make setup` 会保留官方客户端配置，并单独构建本地开发用的电脑操作助手。如果不需要电脑操作，可以运行 `DSH_SKIP_CUA_HELPER_BUILD=1 make setup`。桌面打包会另外验证固定版本 npm 包中的已签名助手。
+
 ## DSH 检出放在仓库外
 
 `dsh-bootstrap` 只做两件事：缺检出就 clone，然后校验 `HEAD` 等于 `dsh-pin.json` 的 `commit`。

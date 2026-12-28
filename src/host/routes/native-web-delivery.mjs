@@ -20,17 +20,22 @@ async function deliveryEvidenceResponse(ctx, runtime, { target, sessionId, root,
   const refreshed = saved?.basis === 'run-net-diff/v1' ? null
     : await runtime.readDeliveryEvidence({ sessionId, runId, cwd: root, signal: request.signal }).catch(() => null);
   const evidence = refreshed?.basis === 'run-net-diff/v1' ? refreshed : saved ?? refreshed;
-  const workspaceRoot = await realpath(root), scope = { sessionId, workspaceRoot };
-  const exists = async (file, maxBytes) => {
+  const workspaceRoot = await realpath(root);
+  const scope = { sessionId, roots: [{ host: { kind: 'local' }, rootDir: workspaceRoot }] };
+  const checkedLocation = async (file, maxBytes) => {
     try {
-      const fact = await ctx.workspaceFiles.stat(scope, file, request.signal);
-      return isWorkspaceFile(workspaceRoot, fact.absolutePath) && (maxBytes === undefined || fact.bytes <= maxBytes);
-    } catch { return false; }
+      // DSH accepts absolute file locations. Confine the resolved target before calling the Host.
+      const location = { path: await realpath(resolve(workspaceRoot, file)) };
+      if (!isWorkspaceFile(workspaceRoot, location.path)) return null;
+      const fact = await ctx.workspaceFiles.stat(scope, location, request.signal);
+      return isWorkspaceFile(workspaceRoot, fact.absolutePath) && (maxBytes === undefined || fact.bytes <= maxBytes) ? location : null;
+    } catch { return null; }
   };
   const images = (Array.isArray(evidence?.screenshots) ? evidence.screenshots : []).slice(0, 8).filter(imageType);
   if (mode === 'image') {
-    if (!images.includes(path) || !await exists(path, imageLimit)) return new Response(null, { status: 404, headers });
-    const file = await ctx.workspaceFiles.readBytes(scope, path, {}, request.signal);
+    const location = images.includes(path) && await checkedLocation(path, imageLimit);
+    if (!location) return new Response(null, { status: 404, headers });
+    const file = await ctx.workspaceFiles.readBytes(scope, location, {}, request.signal);
     if (!isWorkspaceFile(workspaceRoot, file.absolutePath) || file.data.byteLength > imageLimit)
       return new Response(null, { status: 404, headers });
     return new Response(request.method === 'HEAD' ? null : file.data, { headers: { ...headers,
@@ -38,8 +43,8 @@ async function deliveryEvidenceResponse(ctx, runtime, { target, sessionId, root,
   }
   const files = (Array.isArray(evidence?.files) ? evidence.files : []).slice(0, 96).filter(file => relativeDeliveryPath(file?.path));
   const [checkedFiles, checkedImages] = await Promise.all([
-    Promise.all(files.map(async file => file.deleted === true || await exists(file.path) ? file : null)),
-    Promise.all(images.map(async file => await exists(file, imageLimit) ? file : null)),
+    Promise.all(files.map(async file => file.deleted === true || await checkedLocation(file.path) ? file : null)),
+    Promise.all(images.map(async file => await checkedLocation(file, imageLimit) ? file : null)),
   ]);
   return Response.json({ files: checkedFiles.filter(Boolean), screenshots: checkedImages.filter(Boolean),
     truncated: evidence?.truncated === true, ...(application ? { application: { path: application.path } } : {}) }, { headers });

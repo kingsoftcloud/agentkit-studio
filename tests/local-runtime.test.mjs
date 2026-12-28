@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
+import { createModelService } from '../src/model-service.mjs';
 import { createLocalConversationHandler, prepareLocalResourceContext, writeBoundMemory } from '../src/local-runtime.mjs';
 
 test('memory context explains Host persistence and does not promise writes in read-only mode', async () => {
@@ -153,6 +154,38 @@ test('a draft can explicitly select a remaining bound route without substituting
   assert.equal(await check(), 409);
   assert.deepEqual(lookups, ['kept']);
   assert.deepEqual(requests, [['kept.test', 'primary'], ['kept.test', 'alternate']]);
+});
+
+test('a DSH draft accepts two bindings for the same profile but rejects ambiguous routes', async () => {
+  const profile = { id: 'default', provider: 'ksyun', connectionId: 'primary', modelName: 'model-a',
+    baseUrl: 'https://model.test/v1', apiKey: 'first', default: true };
+  const requests = [];
+  const profiles = [profile, { ...profile, id: 'another', default: false, apiKey: 'other' }];
+  const modelService = createModelService({ configuration: { resolve: async () => ({ values: { modelProfiles: profiles } }) },
+    credentials: { resolve: async () => null } });
+  const ask = async (second, buildId) => {
+    const record = { metadata: { local: true }, spec: { bindings: { modelProfileId: 'default', modelProfileIds: ['default', second] } } };
+    const handler = createLocalConversationHandler({
+      agentStore: async () => ({ getRevision: async () => record }), buildStore: { resolve: async () => record }, modelService,
+      fetchImpl: async (_url, init) => {
+        requests.push({ model: JSON.parse(init.body).model, auth: init.headers.Authorization });
+        return new Response('data: {"choices":[{"delta":{"content":"answer"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+      },
+    });
+    const response = responseSink();
+    const payload = { agentId: 'draft', agentRevision: 1, buildId, nativeTools: true, input: 'hello',
+      modelSelection: { provider: 'agentkit-studio-primary', model: profile.modelName } };
+    await handler(Readable.from([JSON.stringify(payload)]), response);
+    return response;
+  };
+  const alias = await ask('model-a');
+  assert.equal(alias.status, 200, alias.chunks.join(''));
+  assert.deepEqual(requests, [{ model: 'model-a', auth: 'Bearer first' }]);
+  for (const denied of [await ask('another'), await ask('model-a', 'build_11111111111111111111')]) {
+    assert.equal(denied.status, 409);
+    assert.match(denied.chunks.join(''), /BOUND_MODEL_SELECTION_UNAVAILABLE/);
+  }
+  assert.equal(requests.length, 1);
 });
 
 test('native model selection reaches the actual frozen gateway and rejects an unbound route', async () => {

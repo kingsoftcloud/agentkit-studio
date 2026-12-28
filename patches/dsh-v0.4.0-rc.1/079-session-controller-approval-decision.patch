@@ -1,0 +1,863 @@
+diff --git a/apps/desktop/src/project-manager.ts b/apps/desktop/src/project-manager.ts
+index ffe7f9b89e9a6df0c22eeb261aad41b07038b660..7e016b4270b3da6ca65ecb1e12f8fe51dea0ae36 100644
+--- a/apps/desktop/src/project-manager.ts
++++ b/apps/desktop/src/project-manager.ts
+@@ -114,8 +114,8 @@ export class DesktopProjectManager {
+   private inspectMigration(): {
+     copies: readonly AlignmentLogCopy[]
+     outcomes: readonly PluginMigrationOutcome[]
+-    bundledVersion?: string
+-    loadedVersion?: string
++    bundledVersion: string | undefined
++    loadedVersion: string | undefined
+   } {
+     const products = readRuntimeProfileBundles(this.runtime.dsh).filter(name => !DESKTOP_BUNDLES.includes(name))
+     const history = activationHistory(this.paths.profile)
+diff --git a/docs/subsystems/approval.md b/docs/subsystems/approval.md
+index 5a2513775a5841819e1218a5dc0e30425af0d81c..ead4d2fd2ea78d3936dc9c3c3c8b4535818ec1e6 100644
+--- a/docs/subsystems/approval.md
++++ b/docs/subsystems/approval.md
+@@ -132,6 +132,16 @@ setPolicy(agent: Agent, policy: ApprovalPolicy): void
+ async request(req: ApprovalRequest): Promise<ApprovalOutcome>
+ 
+ /**
++ * Resolve one live request for the exact Agent that owns it. A Session
++ * Controller uses this method after its resource admission; the approval
++ * service still owns the pending map and the final audit outcome.
++ * @param agent - exact Agent whose pending request may be decided.
++ * @param request - service-issued request identity and one-shot external decision.
++ * @returns acceptance only after the paired decided audit settles, or a stale/unavailable result.
++ */
++async decide( agent: Agent, request: { readonly requestId: ApprovalRequestId; readonly decision: ApprovalDecision }, ): Promise<ApprovalDecisionResult>
++
++/**
+  * Read the session override without applying the configured default.
+  * @param session - session whose log supplies the override.
+  * @returns the last logged policy, or `undefined` without one.
+@@ -147,6 +157,24 @@ Source: [`packages/interaction/user-approval/src/index.ts`](../../packages/inter
+ 
+ ### `approval/*` events
+ 
++<a id="approvaldecision--waterfall"></a>
++
++#### `approval/decision` — waterfall
++
++Resolve one live request owned by this scoped Agent.
++
++```ts cordis-catalog
++/** Resolve one live request owned by this scoped Agent.
++ * @mode waterfall
++ * @param request - service-issued request identity and the one-shot external decision.
++ */
++'approval/decision'( this: Scoped<Agent>, request: { readonly requestId: ApprovalRequestId; readonly decision: ApprovalDecision }, next: () => Promise<ApprovalDecisionResult | undefined>, ): Promise<ApprovalDecisionResult | undefined>
++```
++
++Types: [Agent](core.md) · [Scoped](scope.md)
++
++Source: [`packages/interaction/user-approval/src/types.ts`](../../packages/interaction/user-approval/src/types.ts)
++
+ <a id="approvalrequest--waterfall"></a>
+ 
+ #### `approval/request` — waterfall
+diff --git a/docs/subsystems/approval.zh.md b/docs/subsystems/approval.zh.md
+index 74aa7fbfc12afa5e063ad3bc34c665850139e76e..660a124e76188829295671620fb59ade7ea87ec0 100644
+--- a/docs/subsystems/approval.zh.md
++++ b/docs/subsystems/approval.zh.md
+@@ -132,6 +132,16 @@ setPolicy(agent: Agent, policy: ApprovalPolicy): void
+ async request(req: ApprovalRequest): Promise<ApprovalOutcome>
+ 
+ /**
++ * Resolve one live request for the exact Agent that owns it. A Session
++ * Controller uses this method after its resource admission; the approval
++ * service still owns the pending map and the final audit outcome.
++ * @param agent - exact Agent whose pending request may be decided.
++ * @param request - service-issued request identity and one-shot external decision.
++ * @returns acceptance only after the paired decided audit settles, or a stale/unavailable result.
++ */
++async decide( agent: Agent, request: { readonly requestId: ApprovalRequestId; readonly decision: ApprovalDecision }, ): Promise<ApprovalDecisionResult>
++
++/**
+  * Read the session override without applying the configured default.
+  * @param session - session whose log supplies the override.
+  * @returns the last logged policy, or `undefined` without one.
+@@ -147,6 +157,24 @@ Source: [`packages/interaction/user-approval/src/index.ts`](../../packages/inter
+ 
+ ### `approval/*` events
+ 
++<a id="approvaldecision--waterfall"></a>
++
++#### `approval/decision` — waterfall
++
++Resolve one live request owned by this scoped Agent.
++
++```ts cordis-catalog
++/** Resolve one live request owned by this scoped Agent.
++ * @mode waterfall
++ * @param request - service-issued request identity and the one-shot external decision.
++ */
++'approval/decision'( this: Scoped<Agent>, request: { readonly requestId: ApprovalRequestId; readonly decision: ApprovalDecision }, next: () => Promise<ApprovalDecisionResult | undefined>, ): Promise<ApprovalDecisionResult | undefined>
++```
++
++Types: [Agent](core.zh.md) · [Scoped](scope.zh.md)
++
++Source: [`packages/interaction/user-approval/src/types.ts`](../../packages/interaction/user-approval/src/types.ts)
++
+ <a id="approvalrequest--waterfall"></a>
+ 
+ #### `approval/request` — waterfall
+diff --git a/packages/api/session-controller/package.json b/packages/api/session-controller/package.json
+index 7216f903bfa4bede3c905310fc144ef05d3c8818..115ee5e174f506deebfa178e2e7ac1d00bf272bc 100644
+--- a/packages/api/session-controller/package.json
++++ b/packages/api/session-controller/package.json
+@@ -105,6 +105,7 @@
+     "@deepseek-ai/dsh-subagent": "workspace:*",
+     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
+     "@deepseek-ai/dsh-typert-registry": "workspace:*",
++    "@deepseek-ai/dsh-user-approval": "workspace:*",
+     "@deepseek-ai/dsh-util-time": "workspace:*",
+     "@deepseek-ai/dsh-util-values": "workspace:*",
+     "@deepseek-ai/dsh-util-workspace-path": "workspace:*",
+@@ -113,6 +114,9 @@
+     "@deepseek-ai/dsh-session-search": "workspace:*"
+   },
+   "peerDependenciesMeta": {
++    "@deepseek-ai/dsh-user-approval": {
++      "optional": true
++    },
+     "@deepseek-ai/dsh-session-persistence": {
+       "optional": true
+     }
+@@ -156,6 +160,7 @@
+     "@deepseek-ai/dsh-subagent": "workspace:*",
+     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
+     "@deepseek-ai/dsh-typert-registry": "workspace:*",
++    "@deepseek-ai/dsh-user-approval": "workspace:*",
+     "@deepseek-ai/dsh-util-crypto": "workspace:*",
+     "@deepseek-ai/dsh-util-time": "workspace:*",
+     "@deepseek-ai/dsh-util-values": "workspace:*",
+diff --git a/packages/api/session-controller/src/index.ts b/packages/api/session-controller/src/index.ts
+index 369b7056c024f8094238d62d91fb024e4734a963..363149d2c5689b09f9abd9a78e8f1bf3ecb1d62e 100644
+--- a/packages/api/session-controller/src/index.ts
++++ b/packages/api/session-controller/src/index.ts
+@@ -11,6 +11,7 @@ import { Remote, RemoteError, TypertRemoteService, principalOf } from '@deepseek
+ import { canonicalClientTimeZone } from '@deepseek-ai/dsh-util-time'
+ import { assertNever } from '@deepseek-ai/dsh-util-values'
+ import type {} from '@deepseek-ai/dsh-api-remote-access'
++import type {} from '@deepseek-ai/dsh-user-approval'
+ import {
+   ApiSessionAgentController,
+   type ApiSessionAgentResult,
+@@ -28,6 +29,8 @@ import { ArchivedSessionGate } from './archived-session-gate.ts'
+ import type {
+   SessionAttachmentRequest,
+   SessionAttachmentValue,
++  SessionApprovalDecisionRequest,
++  SessionApprovalDecisionValue,
+   SessionCancelRequest,
+   SessionCancelValue,
+   SessionControlFrame,
+@@ -386,6 +389,30 @@ export class SessionController extends TypertRemoteService {
+   }
+ 
+   /**
++   * Submit a decision for one live approval request owned by this Session.
++   * The approval service retains request identity, validates that the request
++   * is still pending for the resolved Agent, and appends the paired audit
++   * outcome before the waiting tool call continues.
++   * @param request - Session identity, service-issued approval request id, and decision.
++   * @returns whether the live request accepted the decision, or a stale/unavailable result.
++   * @throws RemoteError when the Session cannot be resolved or approval is not composed.
++   */
++  @Remote({ name: 'approvalDecision', resources: { session: request => request.sessionId } })
++  async approvalDecision(request: SessionApprovalDecisionRequest): Promise<SessionApprovalDecisionValue> {
++    const found = await this.agents.resolveAgent(request.sessionId)
++    if ('error' in found) throw found.error
++    const approval = this.ctx.get('approval')
++    if (approval === undefined) {
++      throw new RemoteError(
++        'session/approval-unavailable',
++        'approval decision service is not available in this deployment',
++        {},
++      )
++    }
++    return await approval.decide(found.agent, request)
++  }
++
++  /**
+    * Read one cold-safe, message-aligned Session history page.
+    * @param request - durable address, optional fixed cut, backward cursor, and page budget.
+    * @param signal - cancellation for persistence reads.
+diff --git a/packages/api/session-controller/src/types.ts b/packages/api/session-controller/src/types.ts
+index b5bf96d8df13d79bb32e0cb23e37d7772e6252b8..171fedf49730f6b52b2d916a441ab346eb2dd7c7 100644
+--- a/packages/api/session-controller/src/types.ts
++++ b/packages/api/session-controller/src/types.ts
+@@ -13,6 +13,7 @@ import type { SessionSearchField, SessionSearchHighlightSpan, SessionSearchStrea
+ import type { Principal } from '@deepseek-ai/dsh-typert-protocol'
+ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
++import type { ApprovalDecision, ApprovalDecisionResult, ApprovalRequestId } from '@deepseek-ai/dsh-user-approval/types'
+ 
+ export type { SessionListMetadata } from '@deepseek-ai/dsh-session-query/types'
+ 
+@@ -154,6 +155,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
+       readonly requestedPreset: string
+     }
+     'session/attachment-invalid': { readonly reason: string }
++    'session/approval-unavailable': Record<string, never>
+     'session/queue-item-not-found': { readonly itemId: MessageId }
+     'session/steer-unavailable': { readonly itemId: MessageId }
+     'session/title-invalid': { readonly sessionId: SessionId }
+@@ -366,6 +368,16 @@ export interface SessionCancelValue {
+   readonly accepted: true
+ }
+ 
++/** Decision submitted for one live approval request in a Session turn. */
++export interface SessionApprovalDecisionRequest {
++  readonly sessionId: SessionId
++  readonly requestId: ApprovalRequestId
++  readonly decision: ApprovalDecision
++}
++
++/** Result after the approval service accepts or rejects the submitted decision. */
++export type SessionApprovalDecisionValue = ApprovalDecisionResult
++
+ /** Client-minted prompt identity used to reconcile optimistic and durable messages. */
+ export type SessionRequestId = Branded<'session-request-id'>
+ 
+diff --git a/packages/api/session-controller/tests/approval-decision.host.spec.ts b/packages/api/session-controller/tests/approval-decision.host.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d125e2fd22cf347ebd1d0c5aae920a0dbd327b94
+--- /dev/null
++++ b/packages/api/session-controller/tests/approval-decision.host.spec.ts
+@@ -0,0 +1,97 @@
++import { Context } from '@deepseek-ai/cordis'
++import type { Agent } from '@deepseek-ai/dsh-agent'
++import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
++import { SessionId } from '@deepseek-ai/dsh-session'
++import type { ApprovalOutcome, ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
++import ApprovalService, { ApprovalRequestId } from '@deepseek-ai/dsh-user-approval'
++import { describe, expect, it, onTestFinished, vi } from 'vitest'
++import SessionController from '../src/index.ts'
++import { createSessionTestController, createSessionTestRemote, type TestSessionRemote } from './test-remote.ts'
++
++const defaults = {
++  defaultModelSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
++  cwd: '/tmp',
++}
++
++async function fixture(withApproval = true): Promise<{
++  ctx: Context
++  controller: SessionController
++  agent: Agent
++  sessionId: SessionId
++  remote: TestSessionRemote
++}> {
++  const ctx = new Context()
++  onTestFinished(() => ctx.fiber.dispose())
++  await mountAgentLoopTestDependencies(ctx)
++  await mountAgentLoopTestHarness(ctx)
++  if (withApproval) await ctx.plugin(ApprovalService)
++  const sessionId = SessionId(`approval-rpc-${Math.random().toString(16).slice(2)}`)
++  const { agent } = await ctx.agents.create({ sessionId, meta: { cwd: defaults.cwd } })
++  agent.session.append('turn/start', { turn: 1 })
++  const controller = await createSessionTestController(ctx, defaults)
++  const remote = await createSessionTestRemote(ctx, defaults)
++  return { ctx, controller, agent, sessionId, remote }
++}
++
++describe('SessionController.approvalDecision', () => {
++  it('routes the public Session RPC to the live approval service and completes the request', async () => {
++    const { ctx, remote, agent, sessionId } = await fixture()
++    let received: ApprovalRequest | undefined
++    let answer!: (outcome: ApprovalOutcome) => void
++    ctx.on('approval/request', (request) => {
++      received = request
++      return new Promise<ApprovalOutcome>((resolve) => { answer = resolve })
++    })
++
++    const waiting = ctx.approval.request({ agent, toolName: 'write_workspace_file' })
++    await vi.waitFor(() => { expect(received?.requestId).toBeDefined() })
++    const requestId = received?.requestId
++    expect(requestId).toBeDefined()
++    if (requestId === undefined) throw new Error('approval request id was not published')
++    const result = await remote.approvalDecision({
++      sessionId,
++      requestId,
++      decision: 'allowed-once',
++    })
++
++    expect(result).toEqual({ ok: true, value: { accepted: true, outcome: 'allowed-once' } })
++    await expect(waiting).resolves.toBe('allowed-once')
++    await expect(remote.approvalDecision({ sessionId, requestId, decision: 'rejected' }))
++      .resolves.toEqual({ ok: true, value: { accepted: false, reason: 'request-stale' } })
++    answer('rejected')
++  })
++
++  it('returns stale for a foreign Session or an unknown approval request', async () => {
++    const { ctx, remote, agent, sessionId } = await fixture()
++    let received: ApprovalRequest | undefined
++    let answer!: (outcome: ApprovalOutcome) => void
++    ctx.on('approval/request', (request) => {
++      received = request
++      return new Promise<ApprovalOutcome>((resolve) => { answer = resolve })
++    })
++    const waiting = ctx.approval.request({ agent, toolName: 'write_workspace_file' })
++    await vi.waitFor(() => { expect(received?.requestId).toBeDefined() })
++    const requestId = received!.requestId!
++    const foreignId = SessionId('approval-rpc-foreign')
++    const { agent: foreign } = await ctx.agents.create({ sessionId: foreignId, meta: { cwd: defaults.cwd } })
++    foreign.session.append('turn/start', { turn: 1 })
++
++    await expect(remote.approvalDecision({ sessionId: foreignId, requestId, decision: 'rejected' }))
++      .resolves.toEqual({ ok: true, value: { accepted: false, reason: 'request-stale' } })
++    await expect(remote.approvalDecision({ sessionId, requestId: ApprovalRequestId('missing'), decision: 'rejected' }))
++      .resolves.toEqual({ ok: true, value: { accepted: false, reason: 'request-stale' } })
++    answer('rejected')
++    await expect(waiting).resolves.toBe('rejected')
++  })
++
++  it('returns a typed unavailable error when the Host does not compose approval', async () => {
++    const { controller, sessionId } = await fixture(false)
++    await expect(controller.approvalDecision({
++      sessionId,
++      requestId: ApprovalRequestId('missing'),
++      decision: 'rejected',
++    })).rejects.toMatchObject({
++      code: 'session/approval-unavailable',
++    })
++  })
++})
+diff --git a/packages/api/session-controller/tests/test-remote.ts b/packages/api/session-controller/tests/test-remote.ts
+index 43ecb01439606262d85349d3a725f9463832026f..2b43bb7f21154f103249b1667ac9eb3fb36fffbe 100644
+--- a/packages/api/session-controller/tests/test-remote.ts
++++ b/packages/api/session-controller/tests/test-remote.ts
+@@ -44,6 +44,8 @@ import SessionController from '../src/index.ts'
+ import type {
+   SessionAttachmentRequest,
+   SessionAttachmentValue,
++  SessionApprovalDecisionRequest,
++  SessionApprovalDecisionValue,
+   SessionCancelRequest,
+   SessionCancelValue,
+   SessionControlFrame,
+@@ -86,6 +88,7 @@ export interface TestSessionRemote {
+   updateQueue(request: SessionUpdateQueueRequest): Promise<RemoteResult<SessionUpdateQueueValue>>
+   resumeQueue(request: SessionResumeQueueRequest): Promise<RemoteResult<SessionResumeQueueValue>>
+   cancel(request: SessionCancelRequest): Promise<RemoteResult<SessionCancelValue>>
++  approvalDecision(request: SessionApprovalDecisionRequest): Promise<RemoteResult<SessionApprovalDecisionValue>>
+   events(request: SessionPageRequest, signal?: AbortSignal): Promise<RemoteResult<SessionEventsPage>>
+   projections(request: SessionProjectionsRequest, signal?: AbortSignal): Promise<RemoteResult<SessionProjectionsValue>>
+   follow(request: SessionFollowRequest, signal?: AbortSignal): AsyncIterable<SessionFollowFrame>
+@@ -460,6 +463,7 @@ export async function createSessionTestRemote(
+     updateQueue: request => remoteResult(() => direct.updateQueue(request)),
+     resumeQueue: request => remoteResult(() => direct.resumeQueue(request)),
+     cancel: request => remoteResult(() => direct.cancel(request)),
++    approvalDecision: request => remoteResult(() => direct.approvalDecision(request)),
+     events: (request, signal = new AbortController().signal) => remoteResult(
+       () => direct.events(request, signal),
+       signal,
+diff --git a/packages/api/session-controller/tsconfig.client.json b/packages/api/session-controller/tsconfig.client.json
+index 71444e196895474c46c6e056f6075618f2ba6318..d486038ffb1a3487427a80d9a5ebd8740f6b86fc 100644
+--- a/packages/api/session-controller/tsconfig.client.json
++++ b/packages/api/session-controller/tsconfig.client.json
+@@ -28,6 +28,7 @@
+     { "path": "../../session-search/session-search" },
+     { "path": "../../subagent/subagent" },
+     { "path": "../../util/brand" },
++    { "path": "../../interaction/user-approval" },
+     { "path": "../../util/crypto" },
+     { "path": "../../util/workspace-path" },
+     { "path": "../../workspace/workspace" },
+diff --git a/packages/api/session-controller/tsconfig.host.json b/packages/api/session-controller/tsconfig.host.json
+index fd01e002af8321f0d1084b75de0938c5e8cb1624..39cd533ba0cc6081c358caac46ab94ac2704c7e8 100644
+--- a/packages/api/session-controller/tsconfig.host.json
++++ b/packages/api/session-controller/tsconfig.host.json
+@@ -131,6 +131,9 @@
+     },
+     {
+       "path": "../../util/brand"
++    },
++    {
++      "path": "../../interaction/user-approval"
+     }
+   ]
+ }
+diff --git a/packages/experimental/liveshare/src/endpoint-classification.ts b/packages/experimental/liveshare/src/endpoint-classification.ts
+index bbae7b59799e942c6db8d9f69d56ce5b3aefdda2..494bd737e562d7f8f066b7cc97b2e83b5dc60043 100644
+--- a/packages/experimental/liveshare/src/endpoint-classification.ts
++++ b/packages/experimental/liveshare/src/endpoint-classification.ts
+@@ -115,6 +115,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
+   'desktopFiles/open': 'owner-only', // owner opens or reveals a Host path on the desktop
+   'session/searchStream': 'owner-only', // owner searches across Sessions
+   'session/selectModel': 'owner-only', // owner selects a Session model
++  'session/approvalDecision': 'owner-only', // owner resolves a pending approval
+   'session/updateQueue': 'owner-only', // owner edits queued input
+   'session/resumeQueue': 'owner-only', // owner resumes queued input
+   'desktopFiles/applications': 'owner-only', // owner lists a Host file's desktop applications
+diff --git a/packages/experimental/liveshare/tests/endpoint-classification.client.spec.ts b/packages/experimental/liveshare/tests/endpoint-classification.client.spec.ts
+index ec47e869a5127b79ce8c95d18f708ef5f4a81497..b725c7c1878e87887270c41770b8ac28c340651d 100644
+--- a/packages/experimental/liveshare/tests/endpoint-classification.client.spec.ts
++++ b/packages/experimental/liveshare/tests/endpoint-classification.client.spec.ts
+@@ -32,4 +32,9 @@ describe('viewer endpoint classification', () => {
+       .toThrow('liveshare: VIEWER_ENDPOINT_CLASSES must name exactly the same actions; '
+         + 'missing []; unexpected ["newPlugin/endpoint"]')
+   })
++
++  it('keeps external approval decisions owner-only in the compiled client face', () => {
++    expect(VIEWER_ENDPOINT_CLASSES['session/approvalDecision']).toBe('owner-only')
++    expect(COMPLETE_VIEWER_ENDPOINT_CLASSES['session/approvalDecision']).toBe('owner-only')
++  })
+ })
+diff --git a/packages/experimental/liveshare/tests/endpoint-classification.spec.ts b/packages/experimental/liveshare/tests/endpoint-classification.spec.ts
+index 728bd1f7d328835d2eed148c72495b3b69fbae92..4f2338eeade900c4494801c292a6ae9cbb0d422a 100644
+--- a/packages/experimental/liveshare/tests/endpoint-classification.spec.ts
++++ b/packages/experimental/liveshare/tests/endpoint-classification.spec.ts
+@@ -51,4 +51,8 @@ describe('owner-only namespaces', () => {
+     expect(writes).toMatchObject({ 'workspace/updateEnvironment': 'owner-only', 'workspace/checkResources': 'owner-only' })
+     for (const [endpoint, classOf] of Object.entries(writes)) expect(classOf, endpoint).toBe('owner-only')
+   })
++
++  it('keeps external approval decisions owner-only', () => {
++    expect(VIEWER_ENDPOINT_CLASSES['session/approvalDecision']).toBe('owner-only')
++  })
+ })
+diff --git a/packages/interaction/user-approval/src/index.ts b/packages/interaction/user-approval/src/index.ts
+index 8f2d828423ff9f52ecb78dfc9efd6f849c867dce..e90757ff04c7eee5da5d005e1cc086ab79ea22a3 100644
+--- a/packages/interaction/user-approval/src/index.ts
++++ b/packages/interaction/user-approval/src/index.ts
+@@ -47,11 +47,17 @@ declare module '@deepseek-ai/dsh-session/types' {
+ }
+ 
+ import { brandString } from '@deepseek-ai/dsh-brand'
+-import type { ApprovalRequestId } from './types.ts'
+-import type { ApprovalOutcome, ApprovalRequestEvent } from './types.ts'
++import { ApprovalRequestId } from './types.ts'
++import type {
++  ApprovalDecision,
++  ApprovalDecisionResult,
++  ApprovalOutcome,
++  ApprovalRequestEvent,
++} from './types.ts'
+ 
+ export { ApprovalRequestId } from './types.ts'
+ export type { ApprovalOutcome } from './types.ts'
++export type { ApprovalDecision, ApprovalDecisionResult } from './types.ts'
+ 
+ /** Every {@link ApprovalOutcome}, for runtime normalization of answerer returns. */
+ const OUTCOMES: readonly ApprovalOutcome[] = ['allowed-once', 'rejected', 'cancelled', 'unavailable']
+@@ -166,6 +172,13 @@ export interface Config {
+  * changes to the model through the runtime-context snapshot and switch notices.
+  */
+ export class ApprovalService extends Service {
++  private readonly pending = new Map<ApprovalRequestId, {
++    readonly agent: Agent
++    readonly resolve: (outcome: ApprovalDecision) => void
++    /** The committed audit outcome, or undefined when the append failed. */
++    readonly settlement: Promise<ApprovalOutcome | undefined>
++  }>()
++
+   static inject = ['sessionProjections']
+ 
+   static Config: z<Config> = z.object({
+@@ -249,16 +262,79 @@ export class ApprovalService extends Service {
+         + 'Ask from inside the turn that needs the decision.',
+       )
+     }
+-    const id = brandString<ApprovalRequestId>(randomUUID())
++    const id = ApprovalRequestId(randomUUID())
+     session.append('approval/asked', {
+       id,
+       toolName: req.toolName,
+       ...req.callId !== undefined ? { callId: req.callId } : {},
+       ...req.reason !== undefined ? { reason: req.reason } : {},
+     })
+-    const outcome = await this.decide(req, session)
+-    session.append('approval/decided', { id, outcome })
+-    return outcome
++    const settlement = Promise.withResolvers<ApprovalOutcome | undefined>()
++    const external = Promise.withResolvers<ApprovalDecision>()
++    // Preserve the exact request object for existing answerers whenever it is
++    // extensible, while exposing the service-issued live identity to a public
++    // decision bridge. Frozen callers receive a shallow request copy.
++    let dispatchRequest: ApprovalRequest
++    try {
++      Object.defineProperty(req, 'requestId', { value: id, enumerable: true, configurable: true })
++      dispatchRequest = req
++    } catch {
++      dispatchRequest = { ...req, requestId: id }
++    }
++    this.pending.set(id, { agent: req.agent, resolve: external.resolve, settlement: settlement.promise })
++    try {
++      const outcome = await Promise.race([this.dispatch(dispatchRequest, session), external.promise])
++      this.pending.delete(id)
++      // The asked/decided audit, not the external decision result, owns the outcome.
++      session.append('approval/decided', { id, outcome })
++      settlement.resolve(outcome)
++      return outcome
++    } catch (error) {
++      settlement.resolve(undefined)
++      throw error
++    } finally {
++      this.pending.delete(id)
++    }
++  }
++
++  /**
++   * Resolve one live request for the exact Agent that owns it. A Session
++   * Controller uses this method after its resource admission; the approval
++   * service still owns the pending map and the final audit outcome.
++   * @param agent - exact Agent whose pending request may be decided.
++   * @param request - service-issued request identity and one-shot external decision.
++   * @returns acceptance only after the paired decided audit settles, or a stale/unavailable result.
++   */
++  async decide(
++    agent: Agent,
++    request: { readonly requestId: ApprovalRequestId; readonly decision: ApprovalDecision },
++  ): Promise<ApprovalDecisionResult> {
++    const entry = this.pending.get(request.requestId)
++    if (!entry || entry.agent !== agent) return { accepted: false, reason: 'request-stale' }
++    let result: ApprovalDecisionResult | undefined
++    try {
++      result = await this.ctx.waterfall(
++        scopeTarget(agent, agent), 'approval/decision', request,
++        () => Promise.resolve<ApprovalDecisionResult | undefined>(undefined),
++      )
++    } catch {
++      return { accepted: false, reason: 'unavailable' }
++    }
++    if (result?.accepted === false) return result
++    if (result?.accepted === true && result.outcome !== request.decision) {
++      return { accepted: false, reason: 'unavailable' }
++    }
++    if (this.pending.get(request.requestId) !== entry) {
++      return { accepted: false, reason: 'request-stale' }
++    }
++    this.pending.delete(request.requestId)
++    entry.resolve(request.decision)
++    // The original answerer or an abort can win the race while the decision
++    // waterfall runs. A successful append alone does not confirm this answer.
++    const committed = await entry.settlement
++    if (committed === undefined) return { accepted: false, reason: 'unavailable' }
++    if (committed !== request.decision) return { accepted: false, reason: 'request-stale' }
++    return result ?? { accepted: true, outcome: request.decision }
+   }
+ 
+   /**
+@@ -291,7 +367,7 @@ export class ApprovalService extends Service {
+    * @param session - the request agent's session used for policy lookup.
+    * @returns the normalized closed outcome.
+    */
+-  private async decide(req: ApprovalRequest, session: Session): Promise<ApprovalOutcome> {
++  private async dispatch(req: ApprovalRequest, session: Session): Promise<ApprovalOutcome> {
+     const signal = req.signal
+     if (signal?.aborted) return 'cancelled'
+     // The 'never' policy is decided HERE, before any dispatch: a listener
+diff --git a/packages/interaction/user-approval/src/types.ts b/packages/interaction/user-approval/src/types.ts
+index ba01acfdc64d375c466a901a1e81f99c9ec0679b..0e5d4b7fd1f2d8b100b1f7291778f86c0f965ddd 100644
+--- a/packages/interaction/user-approval/src/types.ts
++++ b/packages/interaction/user-approval/src/types.ts
+@@ -31,6 +31,14 @@ export function ApprovalRequestId(id: string): ApprovalRequestId {
+  */
+ export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'unavailable'
+ 
++/** Decisions that an authenticated SessionController caller may submit. */
++export type ApprovalDecision = 'allowed-once' | 'rejected'
++
++/** Result returned by a live approval decision attempt. */
++export type ApprovalDecisionResult =
++  | { readonly accepted: true; readonly outcome: ApprovalDecision }
++  | { readonly accepted: false; readonly reason: 'request-stale' | 'unavailable' }
++
+ declare module '@deepseek-ai/dsh-session/types' {
+   interface SessionEventMap {
+     /**
+@@ -73,6 +81,8 @@ export interface ApprovalRequestEvent {
+   readonly displayReason?: { readonly en: string; readonly [locale: string]: string }
+   /** Cancellation lifetime of the pending request. */
+   readonly signal?: AbortSignal
++  /** Service-issued live identity; absent from historical audit events. */
++  readonly requestId?: ApprovalRequestId
+ }
+ 
+ declare module '@deepseek-ai/cordis' {
+@@ -89,5 +99,14 @@ declare module '@deepseek-ai/cordis' {
+       req: ApprovalRequestEvent,
+       next: () => Promise<ApprovalOutcome>,
+     ): Promise<ApprovalOutcome>
++    /** Resolve one live request owned by this scoped Agent.
++     * @mode waterfall
++     * @param request - service-issued request identity and the one-shot external decision.
++     */
++    'approval/decision'(
++      this: Scoped<Agent>,
++      request: { readonly requestId: ApprovalRequestId; readonly decision: ApprovalDecision },
++      next: () => Promise<ApprovalDecisionResult | undefined>,
++    ): Promise<ApprovalDecisionResult | undefined>
+   }
+ }
+diff --git a/packages/interaction/user-approval/tests/approval.spec.ts b/packages/interaction/user-approval/tests/approval.spec.ts
+index 3f313a7760c662f9712d24422d93a0cd08613fe0..50bc879ac9392d7ac0f6175e273abb93ca88d3e7 100644
+--- a/packages/interaction/user-approval/tests/approval.spec.ts
++++ b/packages/interaction/user-approval/tests/approval.spec.ts
+@@ -11,7 +11,7 @@ import type { SessionEvent } from '@deepseek-ai/dsh-session'
+ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+-import ApprovalService, { ApprovalOutcome, ApprovalRequest, setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
++import ApprovalService, { ApprovalOutcome, ApprovalRequest, ApprovalRequestId, setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
+ import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+ 
+ // Keep the Agent structural while exercising committed events on a real managed Session.
+@@ -356,6 +356,216 @@ describe('ApprovalService.request', () => {
+   })
+ })
+ 
++describe('ApprovalService.decide', () => {
++  it('accepts one live decision for its owning Agent and completes the audit pair', async () => {
++    const ctx = await mounted()
++    const { agent, appended } = await fakeAgent(ctx)
++    let received: ApprovalRequest | undefined
++    let answer!: (outcome: ApprovalOutcome) => void
++    ctx.on('approval/request', (req) => {
++      received = req
++      return new Promise<ApprovalOutcome>((resolve) => { answer = resolve })
++    })
++
++    const request = requestOf(agent, { toolName: 'write_workspace_file' })
++    const waiting = ctx.approval.request(request)
++    await vi.waitFor(() => { expect(received?.requestId).toBeDefined() })
++    const requestId = received?.requestId
++    expect(requestId).toBeDefined()
++    if (requestId === undefined) throw new Error('approval request id was not published')
++    expect(Object.keys(received ?? {})).toContain('requestId')
++    expect(received).toBe(request)
++    const result = await ctx.approval.decide(agent, { requestId, decision: 'allowed-once' })
++
++    expect(result).toEqual({ accepted: true, outcome: 'allowed-once' })
++    await expect(waiting).resolves.toBe('allowed-once')
++    expect(appended.map(event => event.type)).toEqual(['approval/asked', 'approval/decided'])
++    expect(appended[1]?.data).toMatchObject({ outcome: 'allowed-once', id: appended[0]?.data['id'] })
++
++    // The answerer promise may finish after the public decision; it cannot
++    // overwrite the already accepted one-shot outcome.
++    answer('rejected')
++    await Promise.resolve()
++    expect(appended.filter(event => event.type === 'approval/decided')).toHaveLength(1)
++  })
++
++  it('rejects foreign and duplicate decisions as stale while allowing a decision waterfall handler', async () => {
++    const ctx = await mounted()
++    const { agent: owner } = await fakeAgent(ctx)
++    const foreign = { ...owner }
++    let received: ApprovalRequest | undefined
++    ctx.on('approval/request', (req) => {
++      received = req
++      return new Promise<ApprovalOutcome>(() => {})
++    })
++    ctx.on('approval/decision', async request => ({ accepted: true, outcome: request.decision }))
++
++    const waiting = ctx.approval.request(requestOf(owner))
++    await vi.waitFor(() => { expect(received?.requestId).toBeDefined() })
++    const requestId = received?.requestId
++    expect(requestId).toBeDefined()
++    if (requestId === undefined) throw new Error('approval request id was not published')
++    await expect(ctx.approval.decide(owner, { requestId: ApprovalRequestId('missing'), decision: 'rejected' }))
++      .resolves.toEqual({ accepted: false, reason: 'request-stale' })
++    await expect(ctx.approval.decide(foreign, { requestId, decision: 'rejected' }))
++      .resolves.toEqual({ accepted: false, reason: 'request-stale' })
++    await expect(ctx.approval.decide(owner, { requestId, decision: 'rejected' }))
++      .resolves.toEqual({ accepted: true, outcome: 'rejected' })
++    await expect(waiting).resolves.toBe('rejected')
++    await expect(ctx.approval.decide(owner, { requestId, decision: 'allowed-once' }))
++      .resolves.toEqual({ accepted: false, reason: 'request-stale' })
++  })
++
++  it('keeps the live request pending for waterfall mismatch or unavailable outcomes', async () => {
++    const ctx = await mounted()
++    const { agent, appended } = await fakeAgent(ctx)
++    let received: ApprovalRequest | undefined
++    let answer!: (outcome: ApprovalOutcome) => void
++    ctx.on('approval/request', (req) => {
++      received = req
++      return new Promise<ApprovalOutcome>((resolve) => { answer = resolve })
++    })
++    let mode: 'mismatch' | 'refuse' | 'throw' = 'mismatch'
++    ctx.on('approval/decision', async (request) => {
++      if (mode === 'mismatch') return { accepted: true as const, outcome: request.decision === 'allowed-once' ? 'rejected' as const : 'allowed-once' as const }
++      if (mode === 'refuse') return { accepted: false as const, reason: 'unavailable' as const }
++      throw new Error('decision listener failed')
++    })
++
++    const waiting = ctx.approval.request(requestOf(agent))
++    await vi.waitFor(() => { expect(received?.requestId).toBeDefined() })
++    const requestId = received!.requestId!
++    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
++      .resolves.toEqual({ accepted: false, reason: 'unavailable' })
++    mode = 'refuse'
++    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
++      .resolves.toEqual({ accepted: false, reason: 'unavailable' })
++    mode = 'throw'
++    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
++      .resolves.toEqual({ accepted: false, reason: 'unavailable' })
++    expect(appended.filter(event => event.type === 'approval/decided')).toHaveLength(0)
++
++    answer('rejected')
++    await expect(waiting).resolves.toBe('rejected')
++    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
++      .resolves.toEqual({ accepted: false, reason: 'request-stale' })
++  })
++
++  it('copies a frozen request only when adding its live identity requires it', async () => {
++    const ctx = await mounted()
++    const { agent } = await fakeAgent(ctx)
++    const request = Object.freeze(requestOf(agent, { toolName: 'frozen-tool' }))
++    let received: ApprovalRequest | undefined
++    let answer!: (outcome: ApprovalOutcome) => void
++    ctx.on('approval/request', (req) => {
++      received = req
++      return new Promise<ApprovalOutcome>((resolve) => { answer = resolve })
++    })
++
++    const waiting = ctx.approval.request(request)
++    await vi.waitFor(() => { expect(received?.requestId).toBeDefined() })
++    const requestId = received!.requestId!
++    expect(received).not.toBe(request)
++    expect(received).toMatchObject({ toolName: 'frozen-tool', requestId })
++    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
++      .resolves.toEqual({ accepted: true, outcome: 'allowed-once' })
++    await expect(waiting).resolves.toBe('allowed-once')
++    answer('rejected')
++  })
++
++  it('returns stale for a decision that arrives after the answerer settles', async () => {
++    const ctx = await mounted()
++    const { agent } = await fakeAgent(ctx)
++    let received: ApprovalRequest | undefined
++    let answer!: (outcome: ApprovalOutcome) => void
++    ctx.on('approval/request', (req) => {
++      received = req
++      return new Promise<ApprovalOutcome>((resolve) => { answer = resolve })
++    })
++
++    const waiting = ctx.approval.request(requestOf(agent))
++    await vi.waitFor(() => { expect(received?.requestId).toBeDefined() })
++    const requestId = received!.requestId!
++    answer('rejected')
++    await expect(waiting).resolves.toBe('rejected')
++    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
++      .resolves.toEqual({ accepted: false, reason: 'request-stale' })
++  })
++
++  it('rejects decisions after cancellation and keeps one cancelled audit outcome', async () => {
++    const ctx = await mounted()
++    const { agent, appended } = await fakeAgent(ctx)
++    const controller = new AbortController()
++    let received: ApprovalRequest | undefined
++    let answer!: (outcome: ApprovalOutcome) => void
++    ctx.on('approval/request', (req) => {
++      received = req
++      return new Promise<ApprovalOutcome>((resolve) => { answer = resolve })
++    })
++
++    const waiting = ctx.approval.request(requestOf(agent, { signal: controller.signal }))
++    await vi.waitFor(() => { expect(received?.requestId).toBeDefined() })
++    const requestId = received!.requestId!
++    controller.abort()
++    await expect(waiting).resolves.toBe('cancelled')
++    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
++      .resolves.toEqual({ accepted: false, reason: 'request-stale' })
++    answer('allowed-once')
++    await Promise.resolve()
++    expect(appended.filter(event => event.type === 'approval/decided')).toHaveLength(1)
++    expect(appended[1]?.data).toMatchObject({ outcome: 'cancelled' })
++  })
++
++  it('reports cancellation when the decision callback races the original cancellation signal', async () => {
++    const ctx = await mounted()
++    const { agent, appended } = await fakeAgent(ctx)
++    const controller = new AbortController()
++    const live = Promise.withResolvers<ApprovalRequestId>()
++    ctx.on('approval/request', (request) => {
++      if (request.requestId !== undefined) live.resolve(request.requestId)
++      return new Promise<ApprovalOutcome>(() => {})
++    })
++    ctx.on('approval/decision', async (request) => {
++      controller.abort()
++      return { accepted: true, outcome: request.decision }
++    })
++    const waiting = ctx.approval.request(requestOf(agent, { signal: controller.signal }))
++    const requestId = await live.promise
++    const result = await ctx.approval.decide(agent, { requestId, decision: 'allowed-once' })
++    await expect(waiting).resolves.toBe('cancelled')
++    expect(appended.filter(event => event.type === 'approval/decided').map(event => event.data.outcome)).toEqual(['cancelled'])
++    expect(result).toEqual({ accepted: false, reason: 'request-stale' })
++  })
++
++  it('returns unavailable instead of accepting when the decided audit append fails', async () => {
++    const ctx = await mounted()
++    const failure = new Error('decided append failed')
++    const { agent, appended } = await fakeAgent(ctx)
++    const append = agent.session.append.bind(agent.session)
++    vi.spyOn(agent.session, 'append').mockImplementation((type: string, data: unknown, ...opts: unknown[]) => {
++      if (type === 'approval/decided') throw failure
++      return Reflect.apply(append, agent.session, [type, data, ...opts]) as never
++    })
++    let received: ApprovalRequest | undefined
++    let answer!: (outcome: ApprovalOutcome) => void
++    ctx.on('approval/request', (req) => {
++      received = req
++      return new Promise<ApprovalOutcome>((resolve) => { answer = resolve })
++    })
++
++    const waiting = ctx.approval.request(requestOf(agent))
++    await vi.waitFor(() => { expect(received?.requestId).toBeDefined() })
++    const requestId = received!.requestId!
++    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
++      .resolves.toEqual({ accepted: false, reason: 'unavailable' })
++    await expect(waiting).rejects.toBe(failure)
++    expect(appended.map(event => event.type)).toEqual(['approval/asked'])
++    await expect(ctx.approval.decide(agent, { requestId, decision: 'allowed-once' }))
++      .resolves.toEqual({ accepted: false, reason: 'request-stale' })
++    answer('rejected')
++  })
++})
++
+ describe('approval policy (the approval/policy fold)', () => {
+   const NEVER_SENTENCE = 'Approval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).'
+   const ASK_SENTENCE = 'Approval prompts are enabled in this session: operations that require approval may ask through the configured answerers; without an available answerer, the request fails closed.'
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 8247417ef87959a8dadebdb0d449b8bb10337070..a518232f5ba0e85784c702ea0b09f5a771dddcba 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -2226,6 +2226,9 @@ importers:
+       '@deepseek-ai/dsh-typert-registry':
+         specifier: workspace:*
+         version: link:../../typert/registry
++      '@deepseek-ai/dsh-user-approval':
++        specifier: workspace:*
++        version: link:../../interaction/user-approval
+       '@deepseek-ai/dsh-util-crypto':
+         specifier: workspace:*
+         version: link:../../util/crypto
+diff --git a/scripts/gen-cordis-catalog.ts b/scripts/gen-cordis-catalog.ts
+index 3b929170d648ab65f8c3d1b09c194fdba5ba7bac..5e3ea158c630f0bfc085aa82d3f5c941419c7365 100644
+--- a/scripts/gen-cordis-catalog.ts
++++ b/scripts/gen-cordis-catalog.ts
+@@ -733,6 +733,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
+   SessionSearchStreamRequest: 'session.md',
+   SessionSelectModelRequest: 'session.md',
+   SessionSelectModelValue: 'session.md',
++  SessionApprovalDecisionRequest: 'session.md',
++  SessionApprovalDecisionValue: 'session.md',
+   SessionSummary: 'session.md',
+   SessionMessageProjection: 'session.md',
+   SessionUpdateQueueRequest: 'session.md',
+@@ -751,6 +753,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
+   SessionLogSnapshot: 'session-query.md',
+   SessionSurfaceSnapshot: 'session-query.md',
+   ApprovalOutcome: 'approval.md',
++  ApprovalDecision: 'approval.md',
++  ApprovalDecisionResult: 'approval.md',
+   ApprovalPolicy: 'approval.md',
+   ApprovalRequest: 'approval.md',
+   ApprovalRequestEvent: 'approval.md',

@@ -57,7 +57,7 @@ export function createManagedDshRemote(ctx) {
   } });
   const socketScopes = new Map();
   const grants = new Map();
-  const authentication = ctx.get('connection.authentication'), web = ctx.get('webServer');
+  const authentication = ctx.get('connection:authentication'), web = ctx.get('webServer');
   if (typeof authentication?.register === 'function') authentication.register({ authenticate(request) {
     const credential = typeof request.headers?.get === 'function' ? request.headers.get(localGrantHeader) : request.headers?.[localGrantHeader];
     if (!credential || request.method !== 'GET' || request.transport !== 'upgrade') return;

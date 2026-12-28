@@ -132,7 +132,7 @@ export function createNativeAutomationRunner({ getService, admit, observe, selec
       }
       else {
         const projection = await controller.projections({ sessionId }, signal);
-        const page = await controller.page({ address: { kind: 'session', sessionId }, throughSeq: projection?.asOfSeq ?? -1, maxMessages: 200 }, signal);
+        const page = await controller.events({ address: { kind: 'session', sessionId }, throughSeq: projection?.asOfSeq ?? -1, maxMessages: 200 }, signal);
         events = (page?.records || []).filter(item => item.type === 'event').map(item => item.event);
       }
       return nativeRunResult(events, sessionId, startedAt, traceIdForTurn);
@@ -178,7 +178,7 @@ function replayNativeRequestFrames(events, onFrame) {
 /** Trailing session events; used when a failed turn recorded no accepted request. */
 async function readNativeTailEvents(controller, sessionId, signal) {
   const projection = await controller.projections({ sessionId }, signal);
-  const page = await controller.page({ address: { kind: 'session', sessionId }, throughSeq: projection?.asOfSeq ?? -1, maxMessages: 200 }, signal);
+  const page = await controller.events({ address: { kind: 'session', sessionId }, throughSeq: projection?.asOfSeq ?? -1, maxMessages: 200 }, signal);
   return (page?.records || []).filter(item => item.type === 'event').map(item => item.event);
 }
 

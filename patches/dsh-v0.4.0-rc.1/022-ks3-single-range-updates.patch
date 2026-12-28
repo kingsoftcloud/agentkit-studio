@@ -1,0 +1,60 @@
+diff --git a/apps/desktop/scripts/macos-app-update-config.d.mts b/apps/desktop/scripts/macos-app-update-config.d.mts
+index 4bc131b0b0bf1c5dd4cb49c9017c60620e0ab316..2e3a03ecfce7f450e70f03e01fc4dd487b476c06 100644
+--- a/apps/desktop/scripts/macos-app-update-config.d.mts
++++ b/apps/desktop/scripts/macos-app-update-config.d.mts
+@@ -7,6 +7,7 @@ export interface MacOSAppUpdateFeed {
+ /** Packaged electron-updater configuration for macOS. */
+ export interface MacOSAppUpdateConfig {
+   readonly provider: 'generic'
++  readonly useMultipleRangeRequest: false
+   readonly url: string
+   readonly channel: 'nightly' | 'stable' | 'develop'
+   readonly updaterCacheDirName: string
+diff --git a/apps/desktop/scripts/macos-app-update-config.mjs b/apps/desktop/scripts/macos-app-update-config.mjs
+index e3e494e11e472308d07e5bb0df8189245d035b1c..2e86a85a4c13c95a04de9f7f74a0c780a82cbe28 100644
+--- a/apps/desktop/scripts/macos-app-update-config.mjs
++++ b/apps/desktop/scripts/macos-app-update-config.mjs
+@@ -46,6 +46,8 @@ export function resolveMacOSAppUpdateFeed(publish) {
+ export function createMacOSAppUpdateConfig(update, updaterCacheDirName) {
+   return {
+     provider: 'generic',
++    // KS3 accepts single byte ranges but rejects multipart Range requests.
++    useMultipleRangeRequest: false,
+     url: nonEmptyString(update.publicUrl, 'public URL'),
+     channel: resolveDesktopUpdateChannel({ DSH_DESKTOP_UPDATE_CHANNEL: update.channel }),
+     updaterCacheDirName: nonEmptyString(updaterCacheDirName, 'updater cache directory'),
+@@ -81,6 +83,9 @@ export async function verifyMacOSAppUpdateConfig(appPath, update, updaterCacheDi
+     throw new Error(`desktop macOS update config: cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`)
+   }
+   const config = object(parsed, CONFIG_FILENAME)
++  if (config.useMultipleRangeRequest !== false) {
++    throw new Error('desktop macOS update config: single byte ranges must be sealed before signing')
++  }
+   if (config.provider !== 'generic' || config.url !== update.publicUrl || config.channel !== resolveDesktopUpdateChannel({ DSH_DESKTOP_UPDATE_CHANNEL: update.channel })) {
+     throw new Error(`desktop macOS update config: ${path} does not match ${update.publicUrl}`)
+   }
+diff --git a/apps/desktop/tests/macos-app-update-config.spec.ts b/apps/desktop/tests/macos-app-update-config.spec.ts
+index dc5a041b67c5d59215c84ef6c7972f82f5912213..8abbc49913828c712d8c6e434250fc3f1c5a8a3a 100644
+--- a/apps/desktop/tests/macos-app-update-config.spec.ts
++++ b/apps/desktop/tests/macos-app-update-config.spec.ts
+@@ -39,6 +39,7 @@ describe('macOS packaged updater configuration', () => {
+     const paths = await fixture()
+     expect(createMacOSAppUpdateConfig(update, 'deepseek-harness-updater')).toEqual({
+       provider: 'generic',
++      useMultipleRangeRequest: false,
+       url: update.publicUrl,
+       channel: 'stable',
+       updaterCacheDirName: 'deepseek-harness-updater',
+@@ -63,6 +64,12 @@ describe('macOS packaged updater configuration', () => {
+     await expect(verifyMacOSAppUpdateConfig(paths.appPath, update, 'deepseek-harness-updater'))
+       .rejects.toThrow(/expected deepseek-harness-updater/u)
+   })
++
++  it('rejects the multipart Range default unsupported by KS3', async () => {
++    const paths = await fixture()
++    await writeFile(join(paths.resourcesDir, 'app-update.yml'), ['provider: generic', 'url: ' + update.publicUrl, 'channel: stable', 'updaterCacheDirName: fixture', 'useMultipleRangeRequest: true'].join('\n'))
++    await expect(verifyMacOSAppUpdateConfig(paths.appPath, update)).rejects.toThrow(/single byte ranges/u)
++  })
+ })
+ 
+ 

@@ -1,8 +1,8 @@
 /** The bundled community plugin index DSH's official market reads.
  *
- * DSH 0.2.2-rc.1 owns the plugin market: a static `format: 1` index document,
+ * DSH owns the plugin market: a static `format: 1` index document,
  * the Host's `pluginMarket` service that fetches, validates, caches, searches
- * and pages it, and the official 已安装 / 发现 tabs. Studio renders no market of
+ * and pages it, and the official 我的 / 发现 tabs. Studio renders no market of
  * its own; it only makes sure a profile has something to show, by serving the
  * community index bundled with the product and adding it as the default source
  * when the user has configured none.

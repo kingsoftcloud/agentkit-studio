@@ -70,7 +70,7 @@ export function mountStudio(ctx, app) {
     installMobileRemoteSettings(ctx, { React, Switch: ui.Switch, hostRemote, window });
   }
   ctx.on('connection/reset', () => { window.dispatchEvent(new CustomEvent('agentkit-studio:credential-recheck')); window.dispatchEvent(new CustomEvent('agentkit-studio:connection-reset')); });
-  // DSH owns the single global plugin center: its own 已安装 / 发现 tabs are the
+  // DSH owns the single global plugin center: its own 我的 / 发现 tabs are the
   // market, so Studio contributes no market row of its own. Codex stays an
   // official plugin item through the same public plugin-manager slot.
   ctx.slots.inject('plugins.item', () => ctx.slots.register({
@@ -90,11 +90,10 @@ export function mountStudio(ctx, app) {
     window.addEventListener('agentkit-studio:open-plugin-center', open);
     return () => window.removeEventListener('agentkit-studio:open-plugin-center', open);
   }, 'agentkit-studio:plugin-center-navigation');
-  // Schedule is a capability, not a hard requirement for the fixed
-  // dsh-v0.2.2-rc.1 host. Older profiles can still expose the Studio
+  // Older profiles without scheduling can still expose the Studio
   // product surface and all model/agent/resource surfaces while the automation
   // panel reports that its host service is unavailable.
-  // `remote.schedule` is optional across pinned DSH hosts. Cordis proxies
+  // The schedule remote is optional across pinned DSH hosts. Cordis proxies
   // reject reading an undeclared property, so keep the optional remote
   // behind the explicit host capability boundary instead of probing it.
   const scheduleRemote = null;

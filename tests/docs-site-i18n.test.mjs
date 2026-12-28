@@ -378,7 +378,13 @@ test('both release guides match the changelog, pinned host and source package ve
       'Missing release date in release-notes' + extension);
     const rows = page => read(page).split('\n').filter(line => line.startsWith('|'))
       .map(line => line.split('|').slice(1, -1).map(cell => cell.replaceAll('`', '').trim()));
-    const current = rows('releases/compatibility').find(([version]) => version === pkg.version);
+    // The source Host can advance before the next npm release. Keep published compatibility intact.
+    const compatibility = rows('releases/compatibility');
+    const published = compatibility.find(([version]) => version === pkg.version);
+    assert.ok(published?.[1], 'Missing released Studio version in ' + extension);
+    assert.equal(published[2], 'dsh-native/' + published[1], 'Published Host API drift in ' + extension);
+    const sourceLabel = extension === '.en.mdx' ? 'Source (unreleased)' : '当前源码（未发布）';
+    const current = compatibility.find(([version]) => version === sourceLabel);
     assert.deepEqual(current?.slice(1, 4), [plugin.requiredDsh, plugin.requiredHostApi, String(plugin.requiredHostContract)],
       'Host compatibility drift in ' + extension);
     const packages = new Map(rows('ecosystem/npm-packages'));

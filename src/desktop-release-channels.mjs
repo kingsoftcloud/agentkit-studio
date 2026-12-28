@@ -1,6 +1,6 @@
 /** Update channels shared by the Studio release tools and the DSH updater.
  *
- * DSH 0.3.0-rc.2 native runtime channels are `nightly`, `stable` and `develop`.
+ * DSH 0.4.0-rc.1 native runtime channels are `nightly`, `stable` and `develop`.
  * The packaging channel selects the publication feed and the initial channel
  * for Studio installations without a saved choice. All native channels accept
  * prereleases and explicitly disable downgrade.
@@ -20,7 +20,7 @@ export function assertStudioReleaseChannel(value, label = 'channel') {
   return value;
 }
 
-/** Native runtime channels supported by DSH 0.3.0-rc.2. */
+/** Native runtime channels supported by DSH 0.4.0-rc.1. */
 export const NATIVE_RELEASE_CHANNELS = Object.freeze(['nightly', ...STUDIO_RELEASE_CHANNELS]);
 
 /** Historical feed and candidate channels retained for backward compatibility. */

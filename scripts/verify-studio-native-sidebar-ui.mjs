@@ -150,7 +150,7 @@ export async function verifyStudioNativeSidebar(page, seed) {
   const nativeTitles = [];
   for (const row of rows) nativeTitles.push((await historyRow(row).locator(':scope > span').nth(1).textContent()).trim());
   await page.getByRole('button', { name: '搜索会话', exact: true }).click();
-  const search = page.getByPlaceholder('搜索会话名称', { exact: true });
+  const search = page.getByPlaceholder('搜索会话', { exact: true });
   await search.fill('SIDEBAR_');
   const results = page.getByRole('tree', { name: '搜索结果', exact: true });
   for (const title of nativeTitles) await results.getByRole('treeitem').filter({ hasText: title }).first().waitFor({ state: 'visible', timeout: 10000 });

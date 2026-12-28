@@ -15,18 +15,26 @@ DSH 是官方宿主，我们不改它的源码树。但产品需要的一些行�
 
 | 事实 | 值 | 依据 |
 | --- | --- | --- |
-| 固定基线版本 | `0.3.0-rc.2` | `dsh-pin.json` 的 `version` |
-| 基线 commit | `3c8592f5…`（完整 SHA） | `dsh-pin.json` 的 `commit` / `baseCommit` |
-| 上游 ref | `dsh-v0.3.0-rc.2` | `dsh-pin.json` 的 `ref` |
-| 当前补丁序列 | 以 `patches` 数组为准 | `patches/dsh-v0.3.0-rc.2/manifest.json` |
+| 固定基线版本 | `0.4.0-rc.1` | `dsh-pin.json` 的 `version` |
+| 基线 commit | `a27af8b2…`（完整 SHA） | `dsh-pin.json` 的 `commit` / `baseCommit` |
+| 上游 ref | `dsh-v0.4.0-rc.1` | `dsh-pin.json` 的 `ref` |
+| 当前补丁序列 | 以 `patches` 数组为准 | `patches/dsh-v0.4.0-rc.1/manifest.json` |
 | 已退役补丁 | 以清单中的退役记录为准 | 同上 `retired` |
-| 补丁目录 | `patches/dsh-v0.3.0-rc.2/` | `dsh-pin.json` 的 `patchDirectory` |
+| 补丁目录 | `patches/dsh-v0.4.0-rc.1/` | `dsh-pin.json` 的 `patchDirectory` |
 
 <Callout type="warn" title="版本号不要凭记忆写">
   历史目录保留各版的源码和校验信息。当前生效的补丁目录由 `dsh-pin.json` 中的 `patchDirectory` 指定。
 </Callout>
 
-## RC.2 适配
+## DSH 0.4.0-rc.1 与 Codex 0.180.0
+
+Studio 通过 `sessionController.events` 读取会话历史。补丁 `080` 通过 `agents.resume` 恢复被中断的外部回合。补丁 `081` 只报告无效凭证引用的位置，避免把引用名或值写入日志。
+
+新版插件管理页把 RouteMind 列在内置分组，开关移到详情页。补丁 `091` 和 `092` 在这里保留 Studio 管理的操作。补丁 `085` 防止全局面板关闭时把刚恢复的会话侧栏一起收起。
+
+补丁 `004` 继续保留在退役清单中。新版仍由原生侧栏处理面板选择与键盘导航。使用导出补丁构建的 Host 通过了 23 项面板列表测试和 47 项侧栏根组件测试。
+
+## 沿用 DSH 0.3.0-rc.2 的适配
 
 Studio 通过 DSH 的 `settings.section` 注册模型页，复用原生提供商目录、设置和凭证服务。在线查询走 `models/probe`。通过 Cordis 限定 pi-ai 注册的发现能力，只允许查询离线目录，避免直调 `llm.discoverModels` 时把已存密钥发往传入的地址。补丁 `107` 已退役。
 
@@ -44,7 +52,7 @@ Studio 在 `cordis.patch.yml` 里通过 `ui-cua.config.enabled` 默认开启自�
 
 ```text
 dsh-pin.json                       固定基线：version / commit / ref / patchDirectory / 摘要
-patches/dsh-v0.3.0-rc.2/
+patches/dsh-v0.4.0-rc.1/
 ├─ 009-desktop-product-package.patch   编号 + 名称 + .patch
 ├─ 080-native-owned-turn-recovery-and-dispatch.patch
 ├─ …                                   按编号升序应用
@@ -57,12 +65,12 @@ patches/dsh-v0.3.0-rc.2/
 ├─ 108-generated-host-contracts.patch
 ├─ manifest.json                       评审元数据：类别、风险、依赖、验证矩阵、退出条件
 └─ source.json                         导出物描述符：commit 序列、tree、bundle 摘要
-host-source/dsh-v0.3.0-rc.2/
+host-source/dsh-v0.4.0-rc.1/
 └─ maintenance.bundle                  Git bundle，含基线前置与维护分支
 ```
 
 `PATCH_ROOT` 由 `Makefile` 从 `dsh-pin.json` 的 `patchDirectory` 解析，默认
-`patches/dsh-v0.3.0-rc.2`。`DSH_MAINTENANCE_ROOT` 是你自己的维护检出目录，必须显式指定。
+`patches/dsh-v0.4.0-rc.1`。`DSH_MAINTENANCE_ROOT` 是你自己的维护检出目录，必须显式指定。
 
 ## 四步工作流
 

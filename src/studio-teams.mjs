@@ -717,7 +717,7 @@ export function createStudioTeams({ ctx, directory, agents, getAdmission, runtim
         const address = id === sessionId
           ? { kind: 'session', sessionId }
           : { kind: 'subagent', parentSessionId: sessionId, childSessionId: id, mode: 'unknown' };
-        const page = await controller.page?.({ address, maxMessages: 40 }, AbortSignal.timeout(5000)).catch(() => null);
+        const page = await controller.events?.({ address, maxMessages: 40 }, AbortSignal.timeout(5000)).catch(() => null);
         return (page?.records || []).filter(row => row.type === 'event').map(row => row.event);
       }
       const events = await sessionEvents(sessionId);
