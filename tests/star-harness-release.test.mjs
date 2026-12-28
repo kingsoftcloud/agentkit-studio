@@ -301,3 +301,44 @@ test('StarOrigin Harness changes automatic model bindings without replacing a le
   assert.deepEqual(events.at(-1), ['stop', 'Model B']);
   await assert.rejects(adapter.resolveModel('managed', 'Model A'), { code: 'NATIVE_ENGINE_MODEL_UNAVAILABLE' });
 });
+
+test('DSH 0.4 resolves the default environment after unbinding, including directory changes', async t => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'studio-star-environment-')));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const workspace = join(directory, 'workspace'), next = join(directory, 'next');
+  await Promise.all([mkdir(workspace), mkdir(next)]);
+  let main;
+  const registry = {
+    create(path) { main = path; },
+    list: () => main ? [{ title: 'Project', defaultEnvironmentId: 'env' }] : [],
+    environments: { mainDirectory(id) { assert.equal(id, 'env'); return main; } },
+  };
+  const profile = { id: 'default', modelName: 'Model A', default: true };
+  const started = [];
+  const manager = createStarHarnessManager({
+    root: join(directory, 'manager'), externalRoutes: new Map(), modelProfiles: [profile],
+    settings: async () => ({ modelProfiles: [profile] }), profile: async () => profile,
+    workspaceRegistry: () => registry,
+    releases: { entry: async () => directory, install: async () => directory },
+    probe: async () => {},
+    start: async ({ workspaceRoot }) => {
+      started.push(workspaceRoot);
+      return { alive: true, stop: async () => {} };
+    },
+  });
+  t.after(() => manager.close());
+  await manager.install(version);
+  await manager.bind(workspace, profile.id);
+  await manager.unbind(workspace);
+  await manager.setEnabled(true);
+  assert.deepEqual(started, [workspace]);
+  assert.deepEqual((await manager.status()).workspaceChoices, [{ path: workspace, title: 'Project' }]);
+  assert.equal(manager.route(workspace).workspaceRoot, workspace);
+  assert.equal(manager.route(next), undefined);
+  await manager.setEnabled(false);
+  main = next;
+  await manager.setEnabled(true);
+  assert.deepEqual(started, [workspace, next]);
+  assert.equal(manager.route(workspace), undefined);
+  assert.deepEqual((await manager.status()).workspaceChoices, [{ path: next, title: 'Project' }]);
+});
