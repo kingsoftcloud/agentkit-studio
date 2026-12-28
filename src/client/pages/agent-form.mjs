@@ -1,3 +1,4 @@
+import { authoringResources } from './agent-authoring-resources.mjs';
 import { externalLink, KSYUN_API_KEY_URL } from '../components/external-link.mjs';
 import { KSXC_CHANGED } from './ksxc-settings.mjs';
 import { ksxcAuthoringAccess, ksxcGatewayReachable } from '../dsh/ksxc-visibility.mjs';
@@ -23,20 +24,6 @@ const RECALL_HELP = '本地按词项覆盖率检索，置信度非语义相关�
 const FLUSH_HELP = '压缩前刷新在上下文压缩前提取记忆候选；轮次后刷新在本轮完成后提取当前用户消息中的候选。实际写入由写入方式与开关决定。';
 const EXTRACTION_HELP = '按累计的新对话提炼长期事实与偏好，会产生额外模型用量，每个任务最多调用 5 次。需选择候选写入、轮次后刷新和评估或实际写入；运行与子任务面板可查看状态和额外用量。';
 const ROLLOUT_DESC = { shadow: '仅评估候选策略，不写入记忆库。', enabled: '实际写入本地记忆库，请确认后再开启。', off: '不写入记忆库，已写入事实仍可召回。' };
-
-async function authoringResources(hostRemote, kind, runtime, signal) {
-  const query = { kind, limit: 200, ...(kind === 'mcp' ? { catalog: 'custom-mcp' }
-    : runtime === 'harness' ? { runtimeType: runtime } : {}) };
-  const first = await hostRemote.resources(query);
-  const items = [...first.items];
-  let cursor = first.nextCursor;
-  while (cursor && !signal.aborted) {
-    const page = await hostRemote.resources({ ...query, cursor });
-    items.push(...page.items);
-    cursor = page.nextCursor;
-  }
-  return { ...first, items };
-}
 
 // Labels are presentation only. Never identify or bind a model by its name.
 function distinguishModels(models) {

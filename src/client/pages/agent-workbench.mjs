@@ -1,3 +1,4 @@
+import { authoringResources } from './agent-authoring-resources.mjs';
 import { createObservationSessions } from './observation-sessions.mjs';
 import { expertPortrait } from '../components/template-symbols.mjs';
 import { agentPublicationStatus, isDeploymentTarget, localPublicationStatus, servingVersionChanged } from '../../agent-workbench-status.mjs';
@@ -45,6 +46,16 @@ const targetLabel = target => [deploymentLocationLabel(target), target.cloudAgen
 const bindingLabel = item => typeof item === 'string' ? item : item?.name || item?.resourceId || item?.id;
 const bindingSummary = items => (Array.isArray(items) ? items : []).map(bindingLabel).filter(Boolean).join('、');
 
+const mcpId = item => typeof item === 'string' ? item : item?.resourceId || item?.id;
+function mcpName(item) {
+  return [item?.name, item?.displayName].find(value => typeof value === 'string' && value.trim() && value !== mcpId(item));
+}
+function mcpSummary(bindings, names) {
+  if (!Array.isArray(bindings) || !bindings.length) return '— —';
+  return bindings.map(item => names?.get(mcpId(item)) || mcpName(item)
+    || (names ? '服务名称暂不可用' : '正在加载服务名称…')).join('、');
+}
+
 export function confirmAgentDeletion(actions, local, target = '') {
   return actions.confirm({ title: '确定要删除该智能体吗？', detail: local
     ? '将删除此 Agent 的本地草稿，已有关联的云端实例会保留。'
@@ -82,7 +93,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     .map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value))));
   const badge = (status, title) => agentStatus(h, status, title);
 
-  function Definition({ agent, target, modelResources, runningVersion }) {
+  function Definition({ agent, target, modelResources, mcpNames, runningVersion }) {
     const { metadata = {}, spec = {} } = agent;
     const bindings = spec.bindings || {};
     const runtime = spec.runtime?.type;
@@ -113,7 +124,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       Section({ title: '能力与资源' }, h('div', { className: 'ak-workbench-resource-grid' },
         h('div', null, h('h4', null, '本地资源与能力'), fields([
           ['Native 工具', runtime === 'dsh-native' ? '由运行时管理' : bindingSummary(bindings.tools) || '— —'],
-          ['MCP 服务', bindingSummary(bindings.mcpServers) || '— —'], ['本地技能', bindingSummary(bindings.skills) || '— —'],
+          ['MCP 服务', mcpSummary(bindings.mcpServers, mcpNames)], ['本地技能', bindingSummary(bindings.skills) || '— —'],
         ])),
         h('div', null, h('h4', null, '云端资源与能力'), fields([
           ['知识库', bindingSummary(resources.filter(resource => resource.kind === 'knowledge-base')) || '— —'],
@@ -263,6 +274,26 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       }).catch(() => {});
       return () => { active = false; };
     }, [localId, runtime, view, tab, refreshKey]);
+
+    // Resolve labels against the same catalog as the form, without changing stored bindings or the published snapshot.
+    const definition = view === 'local' ? tab === 'define' && displayLocal
+      : tab === 'overview' && displayCloud && (displayFrozen || displayCloud);
+    const servers = definition?.spec?.bindings?.mcpServers;
+    const mcpKey = visible && Array.isArray(servers) && servers.length ? JSON.stringify(servers.map(mcpId)) : '';
+    const [mcpCatalog, setMcpCatalog] = useState(null);
+    const mcpNames = mcpCatalog?.key === mcpKey && mcpCatalog.selection === selection
+      && mcpCatalog.refreshKey === refreshKey && mcpCatalog.retry === retry ? mcpCatalog.names : null;
+    useEffect(() => {
+      if (!mcpKey) return;
+      const controller = new AbortController();
+      const finish = names => {
+        if (!controller.signal.aborted) setMcpCatalog({ key: mcpKey, selection, refreshKey, retry, names });
+      };
+      authoringResources(hostRemote, 'mcp', runtime, controller.signal)
+        .then(({ items }) => finish(new Map(items.map(item => [mcpId(item), mcpName(item)]))))
+        .catch(() => finish(new Map()));
+      return () => controller.abort();
+    }, [mcpKey, selection, refreshKey, retry, runtime]);
 
     const pickView = next => {
       if (next === view) return;
@@ -505,7 +536,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
             ? h(CurrentVersion, { agentId: cloudId, refreshKey: [refreshKey, retry, observedVersionId], recovery: true, observedVersionId })
             : restore && observedVersionId && h('p', { className: 'ak-draft-version' }, '恢复版本：' + observedVersionId + '（线上）'),
           restore || Button({ variant: 'outline', onClick: () => { pickView('cloud'); setTab('versions'); } }, '查看发布记录')));
-      else if (tab === 'define' && displayLocal) body = h(Definition, { agent: displayLocal, target: displayTarget, runningVersion: displayCloud?.deployment?.observedVersionId,
+      else if (tab === 'define' && displayLocal) body = h(Definition, { agent: displayLocal, mcpNames, target: displayTarget, runningVersion: displayCloud?.deployment?.observedVersionId,
         modelResources: modelResources?.runtime === runtime ? modelResources?.items : null });
       else if (!local) body = h(EmptyState, { title: pending ? '正在读取本地定义' : '当前工作区没有此 Agent 的本地草稿' });
       else if (tab === 'delivery') {
@@ -575,7 +606,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     } else {
       body = h('div', { className: 'ak-workbench-sections' },
         displayCloud ? h('div', { className: 'ak-workbench-view-hint' }, displayFrozen && displayTarget?.revision ? `部署版本 r${displayTarget.revision} · 只读` : '当前云端定义 · 只读') : null,
-        displayCloud ? h(Definition, { agent: displayFrozen || displayCloud, target: displayTarget, runningVersion: displayCloud?.deployment?.observedVersionId }) : null,
+        displayCloud ? h(Definition, { agent: displayFrozen || displayCloud, mcpNames, target: displayTarget, runningVersion: displayCloud?.deployment?.observedVersionId }) : null,
         displayTarget || displayCloud ? Section({ title: '云端状态', meta: cloudStatus, className: 'ak-workbench-card ak-workbench-version-summary' }, cloudFacts) : cloudEmpty);
     }
 
