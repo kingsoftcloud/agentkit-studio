@@ -27,10 +27,26 @@ test('the deployment failure is shown on its own phase, and verification remains
   assert.match(text(alert()), /DEPLOYMENT_PREVIEW_STALE .*云端运行版本已变化/);
   assert.ok(view().some(node => node.type === 'strong' && text(node) === '14 秒'));
   const phases = view().filter(node => node.props['data-stage']);
-  assert.deepEqual(phases.map(node => node.props['data-progress']), ['done', 'done', 'failed', 'waiting']);
-  view().find(node => node.type === 'button' && text(node).includes('发布服务')).props.onClick();
+  assert.deepEqual(phases.map(node => node.props['data-progress']), ['done', 'failed', 'waiting', 'waiting']);
+  view().find(node => node.type === 'button' && text(node).includes('开通访问')).props.onClick();
   assert.equal(alert(), undefined);
   assert.ok(view().some(node => node.type === 'p' && text(node) === '等待本阶段开始'));
-  view().find(node => node.type === 'button' && text(node).includes('发布检查')).props.onClick();
+  view().find(node => node.type === 'button' && text(node).includes('构建镜像')).props.onClick();
   assert.ok(view().some(node => node.type === 'strong' && text(node) === '预发环境 · cn-beijing-6'));
+});
+
+test('cloud deployment groups the reported substeps without fabricating receipt progress', async () => {
+  const { cloudStages, publicationStage, pipelineTitle } = await import('../src/client/pages/release-stages.mjs');
+  const stages = cloudStages({ Build: { Status: 'built' }, Deploy: { Steps: [
+    { Title: '开始部署', Status: 'success' }, { Title: '准备阶段', Status: 'success' },
+    { Title: '初始化容器', Status: 'success' }, { Title: '网络准备', Status: 'success' },
+    { Title: '工作负载启动', Status: 'running' }, { Title: '健康检查', Status: 'pending' },
+  ] }, Release: { Steps: [{ Title: '发布成功', Status: 'pending' }] } });
+  assert.deepEqual(stages.map(item => item.Title), ['构建镜像', '准备资源', '启动服务', '开通访问']);
+  assert.deepEqual(stages.map(item => item.Steps.length), [0, 2, 3, 2]);
+  assert.equal(stages[2].Status, 'running');
+  assert.equal(pipelineTitle(53000), '发布流水线 · 本次已耗时：53s');
+  assert.equal(publicationStage({ stage: 'verify', cloudPhase: 'PENDING' }), 'deploy');
+  assert.equal(publicationStage({ stage: 'verify', cloudPhase: 'DEPLOYING' }), 'start');
+  assert.equal(publicationStage({ stage: 'verify', cloudPhase: 'HEALTH_CHECKING' }), 'verify');
 });

@@ -203,7 +203,7 @@ test('UpdateAgent maps only a structured ManagedRuntime version rejection to a s
     { status: 409, error: { Data: { Error: conflict, CurrentVersionId: 'new-version' } }, code: 'DEPLOYMENT_PREVIEW_STALE' },
     { status: 200, error: { Error: conflict }, code: 'DEPLOYMENT_PREVIEW_STALE' },
     { status: 409, error: { Message: 'VERSION_CONFLICT' }, code: 'SERVER_ACTION_FAILED' },
-    { status: 409, error: { Data: { Error: { ...conflict, Code: 'AGENT_LIFECYCLE_BUSY' } } }, code: 'SERVER_ACTION_FAILED' },
+    { status: 409, error: { Data: { Error: { ...conflict, Code: 'AGENT_LIFECYCLE_BUSY' } } }, code: 'AGENT_LIFECYCLE_BUSY' },
   ];
   for (const { status, error: body, code } of cases) {
     const client = createAgentEngineDeploymentClient({
@@ -948,4 +948,21 @@ test('cloud MCP list preserves the resource identity without sending a creation 
   assert.equal(result.items[0].resourceId, 'mcp-one');
   assert.equal(result.items[0].status, 'running');
   assert.equal(JSON.stringify(result).includes('creation-only'), false);
+});
+
+test('only confirmed input rejection is actionable after CreateAgentProduct (#23702)', async () => {
+  const responses = [
+    [{ Action: 'CreateAgentProduct', Code: 400, Data: { Error: { Code: 'INVALID_PARAMETER' } } }, 'DEPLOYMENT_INPUT_REJECTED'],
+    [{ Action: 'Other', Code: 400, Data: { Error: { Code: 'INVALID_PARAMETER' } } }, 'SERVER_ACTION_FAILED'],
+    [{ Action: 'CreateAgentProduct', Code: 400, Data: { AgentId: 'ar-1', Error: { Code: 'INVALID_PARAMETER' } } }, 'SERVER_ACTION_FAILED'],
+    [{ Code: 409, Data: { Error: { Code: 'AGENT_LIFECYCLE_BUSY' } } }, 'AGENT_LIFECYCLE_BUSY'],
+    [{ Code: 409 }, 'SERVER_ACTION_FAILED'],
+  ];
+  for (const [body, code] of responses) {
+    const client = createAgentEngineDeploymentClient({
+      configuration: configuration({ cloudServerUrl: 'http://127.0.0.1:8789', cloudServiceToken: 'local-token' }),
+      fetchImpl: async () => Response.json({ ...body, Message: 'hidden secret' }, { status: body.Code }),
+    });
+    await assert.rejects(client.createAgent({ Name: 'agent' }), error => error.code === code && !error.message.includes('hidden secret'));
+  }
 });

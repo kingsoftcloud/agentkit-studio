@@ -18,7 +18,7 @@ const failedReceiptStates = new Set(['FAILED', 'DELETED', 'ACTION_REQUIRED']);
 const changed = () => portableError('PUBLICATION_PREVIEW_CHANGED', '草稿、云端目标或发布配置已变化，请重新确认发布');
 
 export function createDeploymentPublications({ localStore, store, operations, build, images, client, scopeFor, scopesFor = async () => [await scopeFor()], defaultResources, managedBundleRequired, sign,
-  owned, detail, prepare, create, rollouts, refresh, exclusive, describeCandidate, describeRunning, publicationBindings }) {
+  owned, detail, prepare, create, rollouts, refresh, reconcile, exclusive, describeCandidate, describeRunning, publicationBindings }) {
   const jobs = resourceId => operations.list({ kind, resourceId });
   const successfulBuild = async (agentId, revision) => (await build.list(agentId))
     .find(item => item.revision === revision && item.status === 'SUCCEEDED');
@@ -237,7 +237,8 @@ export function createDeploymentPublications({ localStore, store, operations, bu
     const missingPlatformVersion = record?.state === 'READY' && !rolloutId && !versionConfirmed;
     // RUNNING can precede the version receipt. Keep checking the same submission,
     // but never let a stale or missing target keep the progress indicator active forever.
-    const checkingVersion = missingPlatformVersion || (activeRollout?.status === 'APPLYING' && activeRollout.plan.deploymentType === 'ManagedRuntime');
+    const waitingForRecord = !rolloutId && record?.state === 'PROVISIONING' && record.cloudPhase === 'WAITING_FOR_RECORD';
+    const checkingVersion = waitingForRecord || missingPlatformVersion || (activeRollout?.status === 'APPLYING' && activeRollout.plan.deploymentType === 'ManagedRuntime');
     const checkStartedAt = activeRollout?.startedAt || row.updatedAt;
     const checkExpired = checkingVersion && Date.now() - Date.parse(checkStartedAt) >= versionCheckWindowMs;
     const unknown = unknownReceiptStates.has(record?.state) || checkExpired;
@@ -276,13 +277,17 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       const { buildId, buildReused, stage = 'check' } = row.progress || {};
       const operationEvents = await operations.events(row.id);
       let record = await publicationReceipt(row, scopes, operationEvents);
+      const retryReadUntil = Date.parse(row.updatedAt) + versionCheckWindowMs;
+      const lostCreate = !rolloutId && record?.state === 'CREATE_UNKNOWN' && !record.cloudAgentId
+        && record.plan.deploymentType === 'ManagedRuntime';
       let refreshError;
       if (index === 0 && record && !failedReceiptStates.has(record.state)
         && (record.cloudAgentId || !isActive(row.status))
         && (record.state !== 'READY' || (!rolloutId && !record.platformVersionId))
         && !(Date.now() - Date.parse(record.lastCheckedAt || '') < 2500)) {
         try {
-          await refresh(targetId);
+          if (lostCreate && Date.now() < retryReadUntil) await reconcile(targetId, true);
+          else await refresh(targetId);
           record = await publicationReceipt(row, scopes, operationEvents);
         }
         catch (error) { refreshError = { code: error.code, message: '暂未读到云端结果，稍后会自动核对' }; }
@@ -294,6 +299,9 @@ export function createDeploymentPublications({ localStore, store, operations, bu
       const plan = actualVersion?.plan || activeRollout?.plan;
       return { id: row.id, agentId, agentName, revision, buildId, buildReused, state, stage: verifying ? 'verify' : stage, events,
         mode: rolloutId ? 'update' : 'create', createdAt: row.createdAt,
+        ...(index === 0 && state === 'unknown' && (lostCreate || record?.state === 'UPDATE_UNKNOWN')
+          && Date.now() < retryReadUntil ? { retryReadUntil } : {}),
+        ...(index === 0 && record && !versionConfirmed ? { cloudPhase: record.cloudPhase, stepLabel: record.stepLabel } : {}),
         environment: row.metadata.environment || plan?.environment, region: row.metadata.region || plan?.region,
         image: row.metadata.image || plan?.image?.image, previousPlatformVersionId, operator,
         submittedAt: row.status === 'succeeded' ? row.updatedAt : undefined,

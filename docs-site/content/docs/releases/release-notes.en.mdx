@@ -9,6 +9,7 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 
 | Version | Date | In one line | Breaking |
 | --- | --- | --- | --- |
+| [0.0.43](#v0043) | 2026-12-28 | Publication recovery and DSH 0.4.0-rc.1 | Host upgrade |
 | [0.0.42](#v0042) | 2026-12-26 | Agent publication, cloud traces and KSXC | None |
 | [0.0.41](#v0041) | 2026-12-25 | Agent publication, evaluation datasets and trace events | None |
 | [0.0.40](#v0040) | 2026-12-24 | Agent publication, Codex conversations and model setup | None |
@@ -34,6 +35,12 @@ description: Changes to the Agent workbench, cloud conversations and local runti
 | [0.0.13](#v0013-and-earlier) | — | Personal assistant runtime removed; Studio returns to being a generic DSH plugin | ⚠️ Yes |
 | [0.0.12](#v0013-and-earlier) | — | DSH baseline moves to `0.2.2-rc.1`; prompt prediction | Yes |
 | 0.0.11 and earlier | — | Desktop plugin alignment and cloud-instance tolerance | — |
+
+## v0.0.43
+
+- Studio verifies the serving version and frozen configuration after a description edit. If a connection drops during recreation, Studio checks the cloud record before allowing another submission.
+- Publication now shows image build, resource allocation, service startup and access. Unconfirmed results appear under in-progress releases with a separate check in details. Instance filters keep all supported states.
+- The desktop app includes DSH 0.4.0-rc.1 and Codex 0.180.0. Match the host version before installing the standalone plugin.
 
 ## v0.0.42
 

@@ -1,5 +1,5 @@
 import { credentialScopes } from './deployment-store.mjs';
-import { deploymentPermissionMessages } from './deployment-permission.mjs';
+import { deploymentRejections, deploymentPermissionMessages } from './deployment-permission.mjs';
 /** Single-attempt in-place updates; acceptance requires the serving bundle's identity. */
 import { randomUUID } from 'node:crypto';
 import { mcpDeploymentCredentialName, sha256, portableError } from './portable-resources.mjs';
@@ -268,7 +268,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
           && ['UpdateAgent', 'RollbackVersion'].includes(error?.action) && error.status === 409 && error.code === 'DEPLOYMENT_PREVIEW_STALE';
         const rollbackUnavailable = error?.action === 'RollbackVersion' && error.code === 'SERVER_ACTION_NOT_REGISTERED';
         const authorizationFailure = Boolean(deploymentPermissionMessages[error?.code]);
-        const uncertain = rollout.status === 'APPLYING' && !versionRejected && !rollbackUnavailable && !authorizationFailure;
+        const uncertain = rollout.status === 'APPLYING' && !versionRejected && !rollbackUnavailable && !authorizationFailure && !deploymentRejections[error?.code];
         rollout = { ...rollout, status: uncertain ? 'UNKNOWN' : 'FAILED' };
         const result = failure(error);
         if (versionRejected) result.message = '云端运行版本已变化，请重新检查部署';
@@ -319,12 +319,21 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
     }
     if (rollout.plan.deploymentType === 'ManagedRuntime' && ['APPLYING', 'UNKNOWN'].includes(rollout.status)) {
       const receipt = readyManagedDeployment(remote, rollout.plan), ksxc = rollout.plan.runtime === 'ksxc';
+      // A transport failure can lose TargetVersionId after a successful write.
+      // Require a *new*, fully observed version of the exact frozen declaration,
+      // not just RUNNING, a stale version or the previous manifest.
+      const recovered = receipt && !rollout.targetVersion && rollout.kind === 'upgrade'
+        && rollout.previousVersion === rollout.base?.platformVersionId && rollout.base?.manifestSha256
+        && receipt.manifestSha256 !== rollout.base.manifestSha256
+        && !deploymentVersions(record).some(item => item.platformVersionId === receipt.platformVersionId)
+        && remote.Basic.Description === rollout.plan.agentDescription;
       if (receipt && receipt.platformVersionId !== rollout.previousVersion
-        && (rollout.targetVersion ? receipt.platformVersionId === rollout.targetVersion : ksxc)
+        && (rollout.targetVersion ? receipt.platformVersionId === rollout.targetVersion : ksxc || recovered)
         && remote.Basic.Status === 'RUNNING') {
         const version = { id: rollout.id, plan: rollout.plan, source: null, completedAt: new Date().toISOString(), ...receipt };
         return store.update(record.id, { ...common, state: 'READY', activeVersion: version,
-          versions: [...deploymentVersions(record), version], rollout: { ...rollout, status: 'SUCCEEDED' }, endpoint, tokenBound: false });
+          versions: [...deploymentVersions(record), version],
+          rollout: { ...rollout, targetVersion: receipt.platformVersionId, failure: null, status: 'SUCCEEDED' }, endpoint, tokenBound: false });
       }
       return store.update(record.id, { ...common, state: rollout.status === 'UNKNOWN' ? 'UPDATE_UNKNOWN' : 'UPDATING', tokenBound: false });
     }

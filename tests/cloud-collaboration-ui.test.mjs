@@ -129,7 +129,7 @@ test('release instance records drop the header log shortcut and keep per-instanc
       Stages: [{ Title: '启动服务', Status: 'succeeded', SubSteps: [] }] }),
     runtimeInstances: async agentId => {
       assert.equal(agentId, 'ar-a');
-      return { agentId, records: [{ name: 'pod-a', Status: 'running', CreatedAt: '2026-12-20T10:01:00Z', Restarts: 2 },
+      return { agentId, records: [{ name: 'pod-a', Version: 'v42', Status: 'running', CreatedAt: '2026-12-20T10:01:00Z', Restarts: 2 },
         { name: 'pod-b', Status: 'failed' }] };
     },
   }, { agentId: 'ar-a', selected: { ReleaseId: 'pub-a', VersionId: 'rev-a' }, onLogs: () => assert.fail('header log shortcut must be gone') },
@@ -144,15 +144,22 @@ test('release instance records drop the header log shortcut and keep per-instanc
   assert.equal(nodes().some(node => node.type === 'button' && node.children.includes('查看日志')), false,
     'the section-level 查看日志 shortcut is removed');
   assert.equal(nodes().some(node => node.type === 'button' && node.children.includes('查看当前 Pod 日志')), false);
-  // #23889: the table keeps 实例/状态/开始时间 and hides 版本、规格、重启次数.
+  assert.ok(nodes().some(node => node.children.includes('v42')));
   assert.ok(nodes().some(node => node.children.includes('pod-a')));
   assert.ok(nodes().some(node => node.children.includes('运行中')));
   assert.ok(nodes().some(node => node.children.includes('开始时间')));
   assert.equal(nodes().some(node => node.children.includes('重启次数')), false, 'restarts stay out of the table');
   const statusFilter = nodes().find(node => node.type === 'select' && node.props['aria-label'] === '筛选实例状态');
   assert.ok(statusFilter, 'the status dropdown exists');
-  assert.deepEqual(statusFilter.children.map(node => node.children[0]), ['全部状态', '运行中', '失败'],
+  assert.deepEqual(statusFilter.children.map(node => node.children[0]), ['全部状态', '运行中', '已停止', '失败', '等待中', '停止中'],
     'options use the product status labels');
+  statusFilter.props.onChange({ target: { value: 'stopped' } });
+  await view.settle();
+  assert.ok(view.contains('没有匹配的实例'));
+  assert.ok(nodes().some(node => node.props['aria-label'] === '筛选实例状态'));
+  view.button('清空筛选').props.onClick();
+  await view.settle();
+  assert.ok(view.contains('pod-a'));
   // Filtering keeps only matching instances.
   statusFilter.props.onChange({ target: { value: 'running' } });
   await view.settle();
@@ -226,7 +233,10 @@ test('the publication status filter folds unconfirmed records into 发布中 (#2
   await view.settle();
   let states = view.elements().filter(node => node.props['data-publication-state']).map(node => node.props['data-publication-state']);
   assert.deepEqual(states, ['unknown']);
-  assert.ok(view.contains('待核对云端结果'), 'unknown records keep their own label');
+  assert.ok(view.contains('待核对云端结果'), 'detail retains the actual uncertainty');
+  const row = view.elements().find(node => node.props['data-publication-state'] === 'unknown');
+  assert.match(JSON.stringify(row.children[1]), /发布中/);
+  assert.doesNotMatch(JSON.stringify(row.children[1]), /待核对/);
   assert.ok(view.button('核对部署结果'), 'the reconciliation action survives');
   // …and the other filters stay exact.
   filter.props.onChange({ target: { value: 'succeeded' } });

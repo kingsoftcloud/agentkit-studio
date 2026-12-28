@@ -4,6 +4,8 @@ import { deploymentLocationLabel } from '../state/deployment.mjs';
 import { operationalDate } from '../state/operational-data.mjs';
 import { createAgentPublicationLog, publicationStages as stages, publicationTrack } from './agent-publication-log.mjs';
 
+import { pipelineTitle, publicationStage } from './release-stages.mjs';
+
 const names = Object.fromEntries(stages.map(([id, name]) => [id, name]));
 const publicationTone = { succeeded: 'success', failed: 'danger', unknown: 'signal' };
 const statusLabels = { running: '发布中', succeeded: '发布成功', failed: '发布失败', unknown: '待核对云端结果' };
@@ -11,7 +13,7 @@ const completedAt = item => item.confirmedAt || item.failedAt;
 const versionLabel = item => item.platformVersionId || item.targetPlatformVersionId || `r${item.revision}`;
 const statusText = item => item.state === 'succeeded' ? '发布成功'
   : item.state === 'failed' ? '发布失败'
-    : item.state === 'unknown' ? '待核对云端结果' : `正在发布 · ${names[item.stage] || names.check}`;
+    : item.state === 'unknown' ? '待核对云端结果' : `正在发布 · ${names[publicationStage(item)]}`;
 const targetName = target => [deploymentLocationLabel(target), target.cloudAgentId].filter(Boolean).join(' · ');
 const permissionModes = { 'read-only': '只读', 'workspace-write': '工作区内修改', 'danger-full-access': '完全访问' };
 const authorizationModes = { 'cloud-wps': 'WPS 企业授权', environment: '实例凭证' };
@@ -199,6 +201,7 @@ export function createAgentPublication({ ui, hostRemote }) {
           if (controller.signal.aborted) return;
           setResult({ agentId, items, total });
           if (items.some(item => item.state === 'running') || (startedId && !items.some(item => item.id === startedId))) interval = 850;
+          else if (items[0]?.state === 'unknown' && items[0].retryReadUntil > Date.now()) interval = 5000;
           setError('');
         } catch (reason) {
           if (!controller.signal.aborted) {
@@ -263,7 +266,8 @@ export function createAgentPublication({ ui, hostRemote }) {
     }
 
     return h('div', { className: 'ak-publication-sections' },
-      Section({ title: '发布流程', className: 'ak-workbench-card ak-publication-flow-card', 'data-studio-publication': latest?.id || undefined,
+      Section({ title: pipelineTitle(latest && (Date.parse(completedAt(latest) || (latest.state === 'running'
+        ? new Date().toISOString() : latest.checkedAt)) - Date.parse(latest.createdAt))), className: 'ak-workbench-card ak-publication-flow-card', 'data-studio-publication': latest?.id || undefined,
         action: h('div', { className: 'ak-workbench-row' }, cloudRecords,
           latest ? Button({ variant: 'outline', size: 'sm', onClick: () => setLogId(latest.id) }, '查看日志') : null) },
         h('div', { className: 'ak-publication-flow' },
@@ -287,7 +291,7 @@ export function createAgentPublication({ ui, hostRemote }) {
             h('tr', { key: item.id, 'data-publication-state': item.state },
               h('td', null, Button({ variant: 'ghost', size: 'sm', className: 'ak-agent-text-action ak-publication-id',
                 title: item.id, onClick: () => setLogId(item.id) }, item.id)),
-              h('td', null, h(Pill, { tone: publicationTone[item.state] }, statusLabels[item.state])),
+              h('td', null, h(Pill, { tone: publicationTone[item.state] }, statusLabels[item.state === 'unknown' ? 'running' : item.state])),
               h('td', null, h(Pill, { tone: 'accent' }, '本地发布')),
               h('td', null, versionLabel(item), runningVersion?.cloudAgentId === item.cloudAgentId && item.platformVersionId
                 && runningVersion?.versionId === item.platformVersionId ? h('small', { className: 'ak-publication-version' }, '当前运行') : null),

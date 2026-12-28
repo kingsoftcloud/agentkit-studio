@@ -1468,6 +1468,20 @@ function cloudAgentGone() {
   return Object.assign(new Error('GetAgent 请求失败（404）'), { code: 'SERVER_ACTION_FAILED', status: 404, action: 'GetAgent' });
 }
 
+test('GetAgent can briefly return 404 after an accepted creation without losing the ID or replaying the write', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  f.control.failNextDetail = cloudAgentGone();
+  const record = await f.service.create(f.request); await f.settled();
+  const pending = await f.service.get(record.id);
+  assert.equal(pending.state, 'PROVISIONING');
+  assert.equal(pending.failure, null);
+  assert.ok(pending.cloudAgentId);
+  const ready = await f.service.refresh(record.id);
+  assert.equal(ready.cloudAgentId, pending.cloudAgentId);
+  assert.equal(ready.state, 'READY');
+  assert.equal(f.calls.filter(([action]) => action === 'create').length, 1);
+});
+
 test('deleting a receipt whose cloud Agent was deleted elsewhere retires it locally', async t => {
   const f = await fixture(t);
   const record = await f.service.create(f.request); await f.settled();
@@ -2233,4 +2247,129 @@ test('KSXC publication preview names the local-file bindings that cannot deploy 
     { code: 'KSXC_DEPLOYMENT_UNSUPPORTED', message: /KSXC 仅支持声明式托管部署：本地技能（1 个）需要运行包/ });
   assert.equal(f.calls.some(([action]) => ['create', 'update', 'upload'].includes(action)), false,
     'a rejected preview must not freeze a build or touch the cloud target');
+});
+
+async function publishDescriptionChange(t, runtime, loseResponse) {
+  const f = await fixture(t, { runtime, deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const { agentId } = f.input;
+  const draft = { metadata: { id: agentId, local: true, name: 'Edit test', revision: 3 },
+    spec: { runtime: { type: runtime }, description: 'Before', instructions: { system: 'Same prompt' },
+      bindings: { modelProfileId: 'model', mcpServers: ['search'] } } };
+  const options = { ...f.options, localStore: { get: async () => draft, getRevision: async () => draft } };
+  const service = createStudioDeployments(options);
+  const submit = async deploymentId => {
+    const input = { agentId, revision: draft.metadata.revision, deploymentId };
+    const { previewId } = await service.preparePublication(input);
+    await service.publish({ ...input, previewId, requestId: randomUUID() });
+    await f.settled();
+  };
+  await submit(null);
+  const [first] = (await service.publications(agentId)).items;
+  assert.equal(first.state, 'succeeded');
+  draft.metadata.revision++;
+  draft.spec.description = 'After';
+  f.control.deferManagedReady = true;
+  if (loseResponse) {
+    f.access.responseLost = true;
+    f.access.updateError = Object.assign(new Error('secret upstream payload'), { code: 'ECONNRESET' });
+  }
+  await submit(first.deploymentId);
+  return { f, first, agentId, restart: createStudioDeployments(options) };
+}
+
+test('a failed update to v2 is reported without failing the still-running v1 or replaying the update', async t => {
+  const { f, first, agentId, restart } = await publishDescriptionChange(t, 'dsh-native', false);
+  assert.equal(f.remote.Basic.Status, 'RUNNING');
+  assert.equal(f.remote.DeploymentState.ObservedVersionId, 'v1');
+  Object.assign(f.remote.DeploymentState, { Phase: 'FAILED', Error: { Code: 'RUNTIME_DEPLOYMENT_FAILED' } });
+  assert.equal((await restart.refresh(first.deploymentId)).state, 'ACTION_REQUIRED');
+  const [failed, previous] = (await restart.publications(agentId)).items;
+  assert.equal(failed.state, 'failed');
+  assert.equal(failed.failure.code, 'RUNTIME_DEPLOYMENT_FAILED');
+  assert.equal(failed.targetPlatformVersionId, 'v2');
+  assert.equal(previous.state, 'succeeded');
+  assert.equal(previous.platformVersionId, 'v1');
+  assert.equal(f.calls.filter(([action]) => action === 'update').length, 1);
+});
+
+for (const runtime of ['dsh-native', 'harness', 'codex']) {
+  test(runtime + ' recovers an unacknowledged description-only update from a new frozen version (#23553)', async t => {
+    const { f, first, agentId, restart } = await publishDescriptionChange(t, runtime, true);
+    const [pending] = (await restart.publications(agentId)).items;
+    assert.equal(pending.state, 'unknown');
+    assert.ok(pending.retryReadUntil > Date.now());
+    assert.equal(JSON.stringify(pending).includes('secret upstream payload'), false);
+    const refresh = async () => (await restart.refresh(first.deploymentId)).state;
+    f.remote.Basic.Description = 'After';
+    assert.equal(await refresh(), 'UPDATE_UNKNOWN', 'old serving version');
+    Object.assign(f.remote.DeploymentState, { Ready: true, ObservedVersionId: 'v2', DesiredVersionId: 'v3' });
+    f.remote.DeploymentState.Phase = 'FAILED';
+    assert.equal(await refresh(), 'UPDATE_UNKNOWN', 'unrelated failed target is not this operation');
+    f.remote.DeploymentState.Phase = 'READY';
+    f.remote.DeploymentState.DesiredVersionId = 'v2';
+    f.remote.Basic.Description = 'Before';
+    assert.equal(await refresh(), 'UPDATE_UNKNOWN', 'wrong description');
+    f.remote.Basic.Description = 'After';
+    assert.equal(await refresh(), 'READY');
+    const [confirmed, original] = (await restart.publications(agentId)).items;
+    assert.equal(confirmed.platformVersionId, 'v2');
+    assert.equal(confirmed.state, 'succeeded');
+    assert.equal(confirmed.cloudAgentId, first.cloudAgentId);
+    assert.equal(confirmed.failure, null);
+    assert.equal(original.platformVersionId, 'v1');
+    assert.equal(f.calls.filter(([kind]) => kind === 'update').length, 1);
+  });
+}
+
+test('recreation after deleting the old instance requires a fresh, unique matching receipt (#23702)', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
+  const { agentId } = f.input;
+  const initial = await f.service.create(f.request);
+  await f.settled();
+  const draft = { metadata: { id: agentId, local: true, name: 'New name', revision: 4 },
+    spec: { runtime: { type: 'dsh-native' }, description: 'New description', instructions: { system: 'New instructions' },
+      bindings: { modelProfileId: 'model', mcpServers: ['search'] } } };
+  const localStore = { get: async () => draft, getRevision: async () => draft };
+  const client = { ...f.options.client, createAgent: async payload => {
+    await f.options.client.createAgent(payload);
+    Object.assign(f.remote.Basic, { Description: payload.Description, Creator: 'operator', CreatedAt: new Date().toISOString() });
+    throw new Error('lost response');
+  }, forAgent: id => id === 'ar-cloud-new' ? { get: async () => ({ data: f.remote }) } : f.options.client.forAgent(id) };
+  const service = createStudioDeployments({ ...f.options, localStore, client });
+  f.control.failNextDetail = Object.assign(new Error('Gone'), { status: 404, action: 'GetAgent' });
+  await assert.rejects(service.preparePublication({ agentId, revision: 4, deploymentId: initial.id }), { code: 'DEPLOYMENT_CLOUD_DELETED' });
+  const { previewId } = await service.preparePublication({ agentId, revision: 4 });
+  await service.publish({ agentId, revision: 4, previewId, requestId: randomUUID() });
+  await f.settled();
+  const read = async () => (await service.publications(agentId)).items[0];
+  assert.equal((await read()).state, 'unknown', 'cannot reuse a retired ID');
+  f.remote.Basic.AgentId = 'ar-cloud-new';
+  f.remote.Network.PublicEndpoint = 'https://ar-cloud-new.agent-pre.kspmas.ksyun.com';
+  f.remote.Basic.Creator = 'someone-else';
+  assert.equal((await read()).state, 'unknown');
+  f.remote.Basic.Creator = 'operator';
+  const time = f.remote.Basic.CreatedAt;
+  f.remote.Basic.CreatedAt = '2000-01-01T00:00:00Z';
+  assert.equal((await read()).state, 'unknown');
+  f.remote.Basic.CreatedAt = time;
+  const result = await read();
+  assert.equal(result.state, 'succeeded');
+  assert.equal(result.cloudAgentId, 'ar-cloud-new');
+  assert.equal(f.remote.Basic.Name, draft.metadata.name);
+  const requests = f.calls.filter(([kind]) => kind === 'create');
+  assert.equal(requests.length, 2);
+  assert.match(requests[1][1].ManagedRuntimeConfig.Manifest, /New instructions/);
+});
+
+test('a failed target stops the spinner even when Basic still says CREATING', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true, initialStatus: 'CREATING' });
+  const created = await f.service.create(f.request);
+  await f.settled();
+  Object.assign(f.remote.DeploymentState, { Ready: false, Phase: 'FAILED', ObservedVersionId: null,
+    Error: { Code: 'RUNTIME_DEPLOYMENT_FAILED', Message: 'upstream private details' } });
+  const record = await f.service.refresh(created.id);
+  assert.equal(record.state, 'FAILED');
+  assert.equal(record.failure.code, 'RUNTIME_DEPLOYMENT_FAILED');
+  assert.doesNotMatch(JSON.stringify(record), /upstream private details/);
+  assert.equal(record.cloudAgentId, created.cloudAgentId || f.remote.Basic.AgentId);
 });

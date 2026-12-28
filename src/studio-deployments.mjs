@@ -1,4 +1,4 @@
-import { deploymentPermissionMessages } from './deployment-permission.mjs';
+import { deploymentRejections, deploymentPermissionMessages } from './deployment-permission.mjs';
 /** Node orchestration for Studio-owned ManagedRuntime deployments. */
 import { ksxcAgentPreference } from './host/services/ksxc.mjs';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
@@ -45,7 +45,9 @@ const transientRefreshError = error => {
   return !markers.length || markers.some(marker => /^(?:TypeError|AbortError|FetchError|E(?:CONN|TIMEDOUT|AI_AGAIN|NETUNREACH|NOTFOUND|NAME|PIPE|CONNRESET|HOSTUNREACH|ADDRNOTAVAIL)|UND_ERR_|ABORT_ERR|ERR_(?:NETWORK|TLS))/i.test(marker));
 };
 const failure = error => ({ code: untrustedTls(error) ? 'DEPLOYMENT_TLS_UNTRUSTED' : /^[A-Z][A-Z0-9_]{2,80}$/.test(error?.code || '') ? error.code : 'DEPLOYMENT_FAILED',
-  message: deploymentPermissionMessages[error?.code] ?? (untrustedTls(error) ? '云端入口的 TLS 证书校验失败；请检查证书链，或为 Host 配置经核验的可信 CA 后刷新' : error?.code === 'DEPLOYMENT_STORAGE_MISMATCH' ? '云端存储与所选配置不符，暂不可对话；请核对实例配置' : '操作未完成，请查看部署状态并核对云端结果；不会自动重试云端写操作'),
+  ...(Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599 ? { status: error.status } : {}),
+  ...(['CreateAgentProduct', 'UpdateAgent', 'RollbackVersion', 'DeleteAgent', 'GetAgent'].includes(error?.action) ? { action: error.action } : {}),
+  message: deploymentPermissionMessages[error?.code] ?? deploymentRejections[error?.code] ?? (untrustedTls(error) ? '云端入口的 TLS 证书校验失败；请检查证书链，或为 Host 配置经核验的可信 CA 后刷新' : error?.code === 'DEPLOYMENT_STORAGE_MISMATCH' ? '云端存储与所选配置不符，暂不可对话；请核对实例配置' : '操作未完成，请查看部署状态并核对云端结果；不会自动重试云端写操作'),
   ...(typeof error?.requestId === 'string' && /^[a-f0-9-]{36}$/.test(error.requestId) ? { requestId: error.requestId } : {}) });
 const shapeOf = input => {
   const cpu = input?.cpu ?? 2, memoryGiB = input?.memoryGiB ?? cpu * 2;
@@ -490,7 +492,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       await refresh(record.id);
     } catch (error) {
       const latest = await store.get(record.id);
-      const state = latest.state === 'CREATING' && !deploymentPermissionMessages[error?.code] ? 'CREATE_UNKNOWN' : latest.cloudAgentId ? 'ACTION_REQUIRED' : latest.state === 'UPLOADING' ? 'UPLOAD_UNKNOWN' : 'FAILED';
+      const state = latest.state === 'CREATING' && !deploymentPermissionMessages[error?.code] && !deploymentRejections[error?.code] ? 'CREATE_UNKNOWN' : latest.cloudAgentId ? 'ACTION_REQUIRED' : latest.state === 'UPLOADING' ? 'UPLOAD_UNKNOWN' : 'FAILED';
       await store.update(record.id, { state, failure: failure(error) });
       throw portableError(failure(error).code, failure(error).message);
     }
@@ -540,7 +542,29 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     try {
       const managed = record.plan.deploymentType === 'ManagedRuntime';
       const remote = await detail(record, { includeApiKey: !managed, allowHistory: managed }), basic = remote.Basic;
-      const common = { cloudStatus: String(basic.Status || ''), cloudPhase: String(basic.Phase || ''), readyReplicas: Number(basic.ReadyReplicas || 0), lastCheckedAt: new Date().toISOString(), failure: null };
+      const phase = remote.DeploymentState?.Phase;
+      const checking = /^\d+\/\d+ pods running, waiting for readiness$/i.test(basic.Message);
+      const cloudPhase = checking ? 'HEALTH_CHECKING' : String(phase || basic.Phase || '');
+      const stepLabel = checking ? '正在检查服务健康状态' : phase === 'PENDING' ? '等待云端分配资源'
+        : basic.Message === 'Waiting for replicas to be ready' ? '等待实例就绪'
+          : phase === 'DEPLOYING' ? '等待目标版本生效' : null;
+      const common = { cloudStatus: String(basic.Status || ''), cloudPhase, stepLabel,
+        readyReplicas: Number(basic.ReadyReplicas || 0), lastCheckedAt: new Date().toISOString(), failure: null };
+      // Basic can still report CREATING (or RUNNING on v1) after the platform
+      // fails the desired revision. Never attribute an old error to a new apply.
+      const desired = remote.DeploymentState?.DesiredVersionId;
+      const updating = pendingRollout(record);
+      const applies = updating ? desired === record.rollout.targetVersion
+        : !record.platformVersionId && !record.activeVersion && !remote.DeploymentState?.ObservedVersionId;
+      if (managed && phase === 'FAILED' && remote.DeploymentState.Ready === false && desired && applies
+        && !['DELETING', 'DELETE_UNKNOWN', 'DELETED'].includes(record.state) && !['DELETING', 'DELETED'].includes(basic.Status)) {
+        const failed = { code: remote.DeploymentState.Error?.Code === 'RUNTIME_DEPLOYMENT_FAILED'
+          ? 'RUNTIME_DEPLOYMENT_FAILED' : 'DEPLOYMENT_TARGET_FAILED',
+          message: '云端报告目标版本部署失败，请查看实例状态和启动日志。' };
+        return publicRecord(await store.update(id, { ...common, stepLabel: null, failure: failed,
+          state: updating ? 'ACTION_REQUIRED' : 'FAILED',
+          ...(updating ? { rollout: { ...record.rollout, status: 'FAILED', failure: failed } } : {}) }));
+      }
       if (['FAILED', 'DELETED'].includes(basic.Status)) return publicRecord(await store.update(id, { ...common, state: basic.Status }));
       if (['DELETING', 'DELETE_UNKNOWN'].includes(record.state)) return publicRecord(await store.update(id, { ...common, failure: record.failure }));
       if (['RUNNING', 'UPDATING'].includes(basic.Status) && common.readyReplicas > 0) {
@@ -595,6 +619,11 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       // with an actionable failure so the UI can prompt a re-bind instead of showing
       // an unexplained 404. Records still being created are left alone: a 404 right
       // after creation is a provisioning race, not a deletion.
+      if (record.state === 'PROVISIONING' && record.cloudAgentId && cloudAgentGone(error)) {
+        return publicRecord(await store.update(id, { lastCheckedAt: new Date().toISOString(),
+          cloudPhase: 'WAITING_FOR_RECORD', stepLabel: '已收到实例 ID，等待云端同步',
+          failure: null }));
+      }
       const bindingStates = new Set(['READY', 'AVAILABLE', 'AVAILABLE_UPDATING', 'STARTING', 'TOKEN_PENDING',
         'CONFIGURING', 'ACTION_REQUIRED', 'UPDATING']);
       if (cloudAgentGone(error) && record.cloudAgentId && bindingStates.has(record.state) && !transientRefreshError(error)) {
@@ -665,10 +694,16 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       return refreshState(id);
     });
   }
-  async function reconcile(id) {
-    const record = await owned(id);
-    if (record.cloudAgentId) return refresh(id);
-    if (!['CREATE_UNKNOWN', 'CREATING'].includes(record.state)) return publicRecord(record);
+  async function reconcile(id, automatic = false) {
+    return exclusive(id, async () => {
+      const record = await owned(id);
+      if (record.cloudAgentId) return refreshState(id);
+      if (!['CREATE_UNKNOWN', 'CREATING'].includes(record.state)) return publicRecord(record);
+      await bindLostCreation(record, automatic);
+      return refreshState(id);
+    });
+  }
+  async function bindLostCreation(record, automatic) {
     const response = await client.findByName(record.plan.name);
     const agents = response.data?.Agents;
     if (!Array.isArray(agents) || Number(response.data?.Total || 0) > agents.length) throw portableError('DEPLOYMENT_CREATE_UNCONFIRMED', '创建记录查询不完整，请保留记录并核对云端结果');
@@ -677,9 +712,19 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     const cloudAgentId = matches[0].Basic?.AgentId || matches[0].AgentId;
     if (!cloudId(cloudAgentId)) throw portableError('DEPLOYMENT_CREATE_UNCONFIRMED', '候选创建记录缺少有效身份');
     const candidate = { ...record, cloudAgentId };
-    await detail(candidate);
-    await store.update(id, { cloudAgentId, state: 'PROVISIONING', failure: null });
-    return refresh(id);
+    const remote = await detail(candidate, { includeApiKey: false });
+    // Never adopt a retired instance or another workspace's binding on a name match.
+    const taken = (await store.list()).some(item => item.id !== record.id && item.cloudAgentId === cloudAgentId);
+    const created = Date.parse(remote.Basic.CreatedAt), started = Date.parse(record.createdAt);
+    const stale = created < started - 1000 || ['DELETED', 'DELETING'].includes(remote.Basic.Status);
+    if (taken || stale || (automatic && !(created >= started - 1000 && created <= started + 180_000
+      && remote.Basic.Creator && remote.Basic.Creator === record.plan.identity.userName
+      && remote.Basic.Description === record.plan.agentDescription
+      && remote.Basic.Status === 'RUNNING' && readyManagedDeployment(remote, record.plan)))) {
+      throw portableError('DEPLOYMENT_CREATE_UNCONFIRMED', '无法确认该实例属于本次创建，请核对发布时间、版本和创建人。');
+    }
+    await owned(record.id);
+    await store.update(record.id, { cloudAgentId, state: 'PROVISIONING', failure: null });
   }
   async function logs(id, signal) {
     const record = await owned(id), remote = await remoteOrRetire(record);
@@ -867,7 +912,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
   const cloudRollback = createCloudVersionRollback({ configuration, client, scopeFor: workbenchScope, sign });
   const publication = createDeploymentPublications({ localStore, store, operations, build, images, client, scopeFor: workbenchScope,
     scopesFor: workbenchScopes, defaultResources: shapeOf, managedBundleRequired, sign,
-    owned, detail, prepare, create, rollouts, refresh, exclusive, describeCandidate, describeRunning, publicationBindings });
+    owned, detail, prepare, create, rollouts, refresh, reconcile, exclusive, describeCandidate, describeRunning, publicationBindings });
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, runtimeLogs, remove, agents, get: async id => publicRecord(await owned(id)),
     ...publication, ...cloudRollback,
     workbenchReceipts, draftsWithoutActiveReceipts, workbenchScope, draftRestoreSource, verify: verification.verify, verifications: verification.list,
