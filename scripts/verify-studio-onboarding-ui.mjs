@@ -1,4 +1,7 @@
 /** Exercise the actual installed Studio guide with a local, non-billable model endpoint. */
+import {randomUUID} from 'node:crypto';
+import {writeFile,unlink} from 'node:fs/promises';
+import {basename,isAbsolute,join} from 'node:path';
 import {createServer} from 'node:http';
 import {expect} from '@playwright/test';
 
@@ -55,6 +58,53 @@ export async function configureUpgradeOnboarding(guide, baseUrl) {
   return true;
 }
 
+const legacyPreview = version => /^0\.[0-3]\./.test(version);
+
+// Starting with DSH 0.4 the switch is gone. Exercise the actual code renderer
+// in the fresh desktop profile, including its file browser and lazy chunk.
+export async function verifyDesktopFilePreview(page, version, screenshotPath) {
+  if (legacyPreview(version)) return {};
+  const workspace = page.getByRole('treeitem').filter({ hasText: /Default workspace|默认工作区/ }).first();
+  await expect(workspace).toBeVisible({ timeout: 30000 });
+  const directory = await page.evaluate(async () => {
+    for (const url of ['/agentkit', '/api/agentkit']) {
+      const method = 'star-harness/status';
+      const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ method, payload: { includeWorkspaces: true }, rpcId: method }) });
+      if (!response.ok) continue;
+      const message = await response.json().catch(() => null);
+      if (!message?.result?.ok) continue;
+      return message.result.value.workspaceChoices.find(row => row.title === 'default-workspace')?.path;
+    }
+  });
+  if (!directory || !isAbsolute(directory) || basename(directory) !== 'default-workspace') {
+    throw Error('The disposable desktop profile did not register its default workspace');
+  }
+  const name = 'studio-preview-' + randomUUID() + '.ts';
+  const file = join(directory, name);
+  const source = 'export const studioPreview = 43;';
+  await writeFile(file, source, { flag: 'wx', mode: 0o600 });
+  try {
+    const create = workspace.getByRole('button', { name: /New session in Default workspace|在“默认工作区”中新建会话/ });
+    await expect.poll(async () => {
+      await workspace.hover({ timeout: 5000 });
+      return create.isVisible();
+    }, { timeout: 15000 }).toBe(true);
+    await create.click();
+    await page.locator('[data-sidebar-right-expand]:visible').click({ timeout: 30000 });
+    await page.locator('[data-sidebar-right-guide-entry="files"]').click({ timeout: 15000 });
+    await page.locator('[data-files-entry="file"]').getByRole('button', { name, exact: true }).click({ timeout: 20000 });
+    const code = page.locator('[data-textpreview-url] [data-code-viewer] .cm-content');
+    await expect(code).toBeVisible({ timeout: 30000 });
+    await expect(code).toContainText(source);
+    await expect(code).toHaveAttribute('contenteditable', 'false');
+    await page.screenshot({ path: screenshotPath });
+    return { codePreviewRendered: true, codePreviewReadOnly: true };
+  } finally {
+    await unlink(file);
+  }
+}
+
 export async function verifyDesktopGeneralSettings(page, version) {
   const dialog = page.getByRole('dialog', { name: /^(设置|Settings)$/ });
   await desktopModelsButton(page).click();
@@ -77,7 +127,9 @@ export async function verifyDesktopGeneralSettings(page, version) {
   await expect(dialog.getByRole('button', { name: 'AgentKit Studio', exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('switch', { name: '下一句提示', exact: true })).toBeVisible();
   await expect(dialog.getByRole('switch', { name: /上传 Session Log|Upload session log/ })).toHaveAttribute('aria-checked', 'false');
-  await expect(dialog.getByRole('switch', { name: /^(启用新版文件预览|Enable new file preview)$/ })).toHaveAttribute('aria-checked', 'true');
+  const preview = dialog.getByRole('switch', { name: /^(启用新版文件预览|Enable new file preview)$/ });
+  if (legacyPreview(version)) await expect(preview).toHaveAttribute('aria-checked', 'true');
+  else await expect(preview).toHaveCount(0);
   const installed = dialog.getByText(/^(当前版本：|Current version: )AgentKit Studio \S+ \(/);
   await expect(installed).toBeVisible({ timeout: 30000 });
   await expect(installed).toContainText(`(${version})`);
@@ -87,7 +139,7 @@ export async function verifyDesktopGeneralSettings(page, version) {
   await expect(dialog.locator('.studio-about header').getByText(version, { exact: true })).toBeVisible();
   await expect(dialog.locator('.studio-version-details').getByText('已连接', { exact: true })).toBeVisible();
   return { desktopGeneralSettingsVisible: true, hostConnected: true, builtInKsyunVisible: true,
-    desktopPrivacyVisible: true, officialSessionLogUploadDefault: false, newFilePreviewDefault: true };
+    desktopPrivacyVisible: true, officialSessionLogUploadDefault: false, ...(legacyPreview(version) ? { newFilePreviewDefault: true } : { legacyPreviewSwitchAbsent: true }) };
 }
 
 /** The release qualification profile has no device registration or relay credentials. */

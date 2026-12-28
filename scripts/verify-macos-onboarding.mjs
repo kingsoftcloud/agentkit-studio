@@ -7,7 +7,7 @@ import {mkdir,mkdtemp,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {verifyStudioCatalogUi} from './verify-studio-catalog-ui.mjs';
-import {desktopModelsButton,verifyDesktopGeneralSettings,verifyDesktopRemoteSettings,verifyStudioOnboarding} from './verify-studio-onboarding-ui.mjs';
+import {desktopModelsButton,verifyDesktopFilePreview, verifyDesktopGeneralSettings,verifyDesktopRemoteSettings,verifyStudioOnboarding} from './verify-studio-onboarding-ui.mjs';
 import {verifyDesktopTemplateId} from './verify-desktop-template-id.mjs';
 if(process.platform!=='darwin') throw new Error('Native macOS onboarding verification requires macOS');
 const {values}=parseArgs({options:Object.fromEntries(['app','version','output'].map(key=>[key,{type:'string'}]))});
@@ -24,6 +24,7 @@ try {
   if(version!==values.version) throw new Error('Signed macOS candidate version mismatch');
   const proof=await verifyStudioOnboarding(page,join(evidence,'macos-onboarding-model.png'));
   await expect(page.getByRole('button',{name:'智能体',exact:true})).toBeVisible();
+  Object.assign(proof, await verifyDesktopFilePreview(page, version, join(evidence, 'macos-code-preview.png')));
   await openStudioSettings(page);
   Object.assign(proof, await verifyDesktopRemoteSettings(page, join(evidence, 'macos-remote.png')));
   Object.assign(proof, await verifyDesktopGeneralSettings(page, version));

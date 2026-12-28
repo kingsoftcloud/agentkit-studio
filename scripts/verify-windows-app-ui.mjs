@@ -12,7 +12,7 @@ import YAML from 'yaml';
 import { verifyDesktopModuleGraph } from './desktop-module-graph.mjs';
 import { verifyWindowsCoexistence } from './verify-windows-coexistence.mjs';
 import { verifyOfficialDshCoexistence } from './verify-windows-official-dsh.mjs';
-import { verifyDesktopGeneralSettings, verifyDesktopRemoteSettings, verifyStudioOnboarding } from './verify-studio-onboarding-ui.mjs';
+import { verifyDesktopFilePreview, verifyDesktopGeneralSettings, verifyDesktopRemoteSettings, verifyStudioOnboarding } from './verify-studio-onboarding-ui.mjs';
 import { verifyDesktopTemplateId } from './verify-desktop-template-id.mjs';
 import { verifyDesktopUpgradedPreset } from './verify-desktop-upgraded-preset.mjs';
 
@@ -62,6 +62,7 @@ try {
   await page.screenshot({path:join(evidence,'windows-installed-ui.png'),fullPage:true});
   // Windows exposes both the brand row and the separate new-session button.
   await expect(page.getByRole('button',{name:/^(新会话|新建会话|New session|New chat)$/}).first()).toBeVisible({timeout:120000});
+  Object.assign(onboardingProof, await verifyDesktopFilePreview(page, expectedVersion, join(evidence, 'windows-code-preview.png')));
   await openStudioSettings(page);
   Object.assign(onboardingProof, await verifyDesktopRemoteSettings(page, join(evidence, 'windows-remote.png')));
   Object.assign(onboardingProof, await verifyDesktopGeneralSettings(page, expectedVersion));
