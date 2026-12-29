@@ -13,6 +13,8 @@ import { verifyPortableBundle } from './portable-bundle.mjs';
 import { mcpDeploymentCredentialName, portableError, sha256 } from './portable-resources.mjs';
 import { resolveMcpConnection } from './local-resource-adapters.mjs';
 import { managedRuntimeModelConfig } from './managed-runtime-model.mjs';
+import { isKingsoftModelEndpoint, normalizeModelEndpoint } from './model-endpoint.mjs';
+import { isMaskedSecret } from './secret-mask.mjs';
 import { createDeploymentAgents } from './deployment-agents.mjs';
 import { currentDeployment, pendingRollout, publicDeployment as publicRecord, verifyDeploymentRemote, verifyDeploymentIdentity,
   probeDeploymentVersion, deploymentVersionId, managedDeclaration, readyManagedDeployment, observedReceiptVersion, cloudAgentGone, CLOUD_AGENT_GONE_FAILURE } from './deployment-versions.mjs';
@@ -146,17 +148,17 @@ function declaredAuth(spec) {
 
 // URL normalizes abbreviated IPv4 addresses. BlockList also recognizes
 // IPv4-mapped IPv6 addresses without confusing domain prefixes with IPs.
-const desktopMcpAddresses = new BlockList();
-desktopMcpAddresses.addSubnet('127.0.0.0', 8);
-desktopMcpAddresses.addAddress('0.0.0.0');
-desktopMcpAddresses.addAddress('::1', 'ipv6');
-desktopMcpAddresses.addAddress('::', 'ipv6');
+const desktopAddresses = new BlockList();
+desktopAddresses.addSubnet('127.0.0.0', 8);
+desktopAddresses.addAddress('0.0.0.0');
+desktopAddresses.addAddress('::1', 'ipv6');
+desktopAddresses.addAddress('::', 'ipv6');
 
-function desktopOnlyMcpEndpoint(endpoint) {
+function desktopOnlyEndpoint(endpoint) {
   if (!URL.canParse(endpoint)) return false;
   const { hostname } = new URL(endpoint);
-  if (hostname.startsWith('[')) return desktopMcpAddresses.check(hostname.slice(1, -1), 'ipv6');
-  return /(?:^|\.)localhost\.?$/i.test(hostname) || desktopMcpAddresses.check(hostname);
+  if (hostname.startsWith('[')) return desktopAddresses.check(hostname.slice(1, -1), 'ipv6');
+  return /(?:^|\.)localhost\.?$/i.test(hostname) || desktopAddresses.check(hostname);
 }
 
 /**
@@ -173,7 +175,7 @@ async function resolveManagedMcpServers(bindings, { adapters, credentials, env }
     if (detail.transport === 'stdio' || detail.command) {
       throw portableError('MANAGED_RUNTIME_MCP_LOCAL_UNSUPPORTED', '云端实例无法启动本机安装的 MCP 进程，请改用可达的 MCP HTTP/SSE Endpoint，或移除该绑定后重新发布');
     }
-    if (desktopOnlyMcpEndpoint(detail.endpoint)) {
+    if (desktopOnlyEndpoint(detail.endpoint)) {
       throw portableError('MANAGED_RUNTIME_MCP_LOCAL_UNSUPPORTED', '云端实例无法访问本机回环地址上的 MCP，请使用云端可访问的 HTTP/SSE 服务地址，或移除该绑定后重新发布');
     }
     if (detail.authMode === 'oauth' || binding?.authMode === 'oauth') {
@@ -286,6 +288,41 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     void settled.then(() => { if (locks.get(id) === settled) locks.delete(id); });
     return next;
   }
+  // Resolve only the explicitly selected profile. The model service also accepts
+  // model-name lookups on a default gateway, which must never pick a different key.
+  async function resolveCreateModel(definition, modelName) {
+    const { spec } = definition;
+    if (spec.runtime.type === 'ksxc' || spec.studioDeployment?.useLocalModel !== true) return null;
+    const id = spec.bindings?.modelProfileId;
+    const profile = id && await models.profile(id);
+    if (!profile || profile.id !== id || profile.enabled === false || profile.modelName !== modelName) {
+      throw portableError('MANAGED_RUNTIME_MODEL_INVALID', '默认模型连接已变化，请重新选择本机模型后发布');
+    }
+    const key = profile.apiKey?.trim();
+    if (!key || isMaskedSecret(key) || /[•●\r\n\0]/u.test(key)) {
+      throw portableError('MODEL_CREDENTIAL_MISSING', '本机模型连接缺少有效 API Key，请在模型设置中更新');
+    }
+    if (Object.keys(profile.headers || {}).length || profile.protocol === 'anthropic-messages') {
+      throw portableError('MANAGED_RUNTIME_MODEL_INVALID', '云端复用仅支持无需额外请求头的 OpenAI 兼容模型连接');
+    }
+    // AgentEngine's runtime selects the wire. It has no field to override it
+    // with a local proxy or a provider-specific protocol.
+    if (spec.runtime.type === 'codex' ? profile.codexApi === 'chat-completions' : profile.protocol === 'openai-responses') {
+      throw portableError('MANAGED_RUNTIME_MODEL_INVALID', '所选模型连接的接口协议与云端运行时不匹配，请切换模型连接');
+    }
+    const endpoint = normalizeModelEndpoint(profile.baseUrl, profile.provider);
+    const starflow = isKingsoftModelEndpoint(endpoint);
+    if (!starflow && (!endpoint.startsWith('https://') || desktopOnlyEndpoint(endpoint))) {
+      throw portableError('MANAGED_RUNTIME_MODEL_INVALID', '请使用云端可访问的 HTTPS 模型服务地址');
+    }
+    // Omit the public Starflow URL so AgentEngine selects the internal
+    // inference endpoint for its own environment. Never persist the wire body.
+    const config = { ...managedRuntimeModelConfig(modelName), ApiKey: key,
+      ...(!starflow ? { Mode: 'custom', Endpoint: endpoint } : {}) };
+    const destination = starflow ? '星流内网' : new URL(endpoint).origin;
+    const label = [profile.connectionName, modelName, destination].filter(Boolean).join(' · ');
+    return { config, label, proof: sign([id, config, label]) };
+  }
   async function assemble(input, prepareBundle = false, { creating = false } = {}) {
     const agentId = String(input?.agentId || ''), buildId = String(input?.buildId || '');
     const deploymentType = String(input?.deploymentType || env.AGENTKIT_STUDIO_DEPLOYMENT_TYPE || 'Container');
@@ -336,6 +373,10 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     const managedDelivery = managed
       ? await buildManagedRuntimeDelivery({ frozen, agentDescription, definition, manifest, runtime, image, adapters, credentials, env })
       : null;
+    const localModel = managed && creating ? await resolveCreateModel(frozen, managedDelivery.modelConfig.Model) : null;
+    if (input.expectedModelProof !== undefined && input.expectedModelProof !== (localModel?.proof ?? null)) {
+      throw portableError('PUBLICATION_PREVIEW_CHANGED', '模型连接已变化，请重新确认发布');
+    }
     const resolved = managed ? null : await resolveDeploymentCredentials({ zip, models, adapters, credentials, configuration, env });
     if (!managed) createContainerDeploymentEnvironment({ zip, expectedSha256: source.sha256, runtimeToken: randomBytes(32).toString('hex'), credentials: resolved, bundleSource: source });
     const plan = { agentId, agentName: frozen.metadata.name || agentId,
@@ -343,7 +384,8 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       revision: frozen.metadata.revision, runtime, image, catalogRevision: catalog.revision, region: catalog.region, environment: catalog.environment,
       deploymentType, ...(managed ? { bundleUploadId } : {}), runtimeVersion: image.version, managedManifest: managedDelivery?.manifest || null,
       managedManifestSha256: managedDelivery?.manifest ? sha256(managedDelivery.manifest) : null,
-      managedModelConfig: managedDelivery?.modelConfig || null, managedComponentConfig: managedDelivery?.componentConfig || null,
+      managedModelConfig: localModel ? { Model: localModel.config.Model, Mode: localModel.config.Mode } : managedDelivery?.modelConfig || null,
+      managedComponentConfig: managedDelivery?.componentConfig || null,
       bundleArtifact: managed && bundleRequired ? {
         Format: 'agentkit.ks3-bundle/v1', Bucket: source.bucket, ObjectKey: source.objectKey, Region: catalog.region,
         SHA256: source.sha256, Bytes: source.bytes, AgentId: source.agentId, BuildId: source.buildId, BundleId: source.bundleId,
@@ -378,17 +420,18 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     const managedEnvironment = [...(managedDelivery?.environment || []), ...ksxcEnvironment];
     // Bind confirmation to the credentials inspected by this Host without
     // putting their values or an unkeyed digest on disk or in the Renderer.
-    const fingerprint = managed ? createHmac('sha256', previewKey).update(JSON.stringify([plan, managedEnvironment])).digest('hex')
+    const fingerprint = managed ? createHmac('sha256', previewKey).update(JSON.stringify([plan, managedEnvironment, localModel?.proof])).digest('hex')
       : sha256(JSON.stringify(plan));
-    return { plan, zip, source, resolved, managedEnvironment, values, fingerprint, ksxcDraft };
+    return { plan, zip, source, resolved, managedEnvironment, values, fingerprint, ksxcDraft, localModel };
   }
   async function prepare(input) {
     await client.checkDeploymentPermission('create');
     await store.preflight();
-    const { plan, fingerprint } = await assemble(input, true, { creating: true });
+    const { plan, fingerprint, localModel } = await assemble(input, true, { creating: true });
     const { credentialScope: _, bucket, storageEndpoint, ...preview } = plan;
     return { ...preview, previewId: fingerprint, releaseId: plan.image.id,
       warnings: [...plan.image.notices,
+        ...(localModel ? [`将本机连接的 API Key 提交给云端（${localModel.label}）`] : []),
         '单副本按所选规格创建；费用以平台实际计费为准', plan.resources.storageGiB
           ? `持久化存储 ${plan.resources.storageGiB} GiB；按天计费，删除实例前请备份需要保留的历史`
           : '使用临时存储，实例重建会丢失对话历史'] };
@@ -472,7 +515,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
         Region: record.plan.region, DeploymentType: 'ManagedRuntime',
         ManagedRuntimeConfig: { Manifest: record.plan.managedManifest, RuntimeName: runtime, RuntimeVersion: record.plan.runtimeVersion,
           ...(record.plan.bundleArtifact ? { StudioBundleArtifact: record.plan.bundleArtifact } : {}) },
-        ...(record.plan.managedModelConfig ? { ModelConfig: record.plan.managedModelConfig } : {}),
+        ...(record.plan.managedModelConfig ? { ModelConfig: prepared.localModel?.config ?? record.plan.managedModelConfig } : {}),
         ...(record.plan.managedComponentConfig ? { ComponentConfig: record.plan.managedComponentConfig } : {}),
         ...(record.plan.ksxcWpsLink ? { KsxcWpsLink: { Action: 'link' } } : {}),
         Resource: { Cpu: resources.cpu, Memory: resources.memoryGiB }, Scaling: { MinReplicas: 1, MaxReplicas: 1, QpsPerInstance: 10 },
@@ -922,7 +965,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
   const cloudRollback = createCloudVersionRollback({ configuration, client, scopeFor: workbenchScope, sign });
   const publication = createDeploymentPublications({ localStore, store, operations, build, images, client, scopeFor: workbenchScope,
     scopesFor: workbenchScopes, defaultResources: shapeOf, sign,
-    owned, detail, prepare, create, rollouts, refresh, reconcile, exclusive, describeCandidate, describeRunning, publicationBindings });
+    owned, detail, prepare, create, rollouts, refresh, reconcile, exclusive, describeCandidate, describeRunning, publicationBindings, resolveCreateModel });
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, runtimeLogs, remove, agents, get: async id => publicRecord(await owned(id)),
     ...publication, ...cloudRollback,
     workbenchReceipts, draftsWithoutActiveReceipts, workbenchScope, draftRestoreSource, verify: verification.verify, verifications: verification.list,
