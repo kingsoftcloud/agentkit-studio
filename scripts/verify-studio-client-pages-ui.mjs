@@ -91,7 +91,7 @@ export async function verifyStudioClientPages(page) {
     // runtime, and StarOrigin Harness creation stays paused for new Agents.
     await page.getByRole('radio', { name: 'DSH Native Harness', exact: true }).click();
     await page.getByPlaceholder('描述 Agent 的身份、边界和回答方式', { exact: true }).fill('Synthetic UI refactoring verification.');
-    const model = page.getByLabel('默认模型');
+    const model = page.getByLabel('默认模型', { exact: true });
     const modelChoices = catalog.items.filter(item => item.resourceId && !item.disabled && item.status !== 'credential-missing').slice(0, 2);
     const modelIds = modelChoices.map(item => item.resourceId);
     assert.ok(modelIds.length >= 2, 'the real catalog must offer two models to verify a binding edit');
@@ -106,6 +106,11 @@ export async function verifyStudioClientPages(page) {
       await model.selectOption(item.resourceId);
     };
     await chooseModel(modelChoices[0]);
+    const reuse = page.getByRole('checkbox', { name: /使用本机模型连接/ });
+    assert.equal(await reuse.isVisible(), false);
+    await page.getByText('云端模型凭证（默认自动申请）', { exact: true }).click();
+    assert.equal(await reuse.isChecked(), false);
+    await reuse.check();
     phase = 'save-local-draft';
     await page.getByRole('button', { name: '保存并发布', exact: true }).waitFor({ state: 'visible' });
     await page.getByRole('button', { name: '确定', exact: true }).click();
@@ -144,6 +149,9 @@ export async function verifyStudioClientPages(page) {
     phase = 'edit-bindings';
     await page.getByRole('button', { name: '编辑', exact: true }).click();
     await page.getByPlaceholder('描述 Agent 的身份、边界和回答方式', { exact: true }).fill('Synthetic updated prompt.');
+    await page.getByText('云端模型凭证（使用本机连接）', { exact: true }).click();
+    assert.equal(await reuse.isChecked(), true);
+    await reuse.uncheck();
     await chooseModel(modelChoices[1]);
     await page.getByRole('button', { name: '确定', exact: true }).click();
     await page.locator('[data-studio-agent-workbench]').waitFor({ state: 'visible', timeout: 30000 });
@@ -151,9 +159,10 @@ export async function verifyStudioClientPages(page) {
       const response = await fetch('/agentkit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ method: 'agents/local-get', payload: { agentId }, rpcId: 'ui-read' }) });
       const result = (await response.json()).result;
       const agent = result?.value;
-      return { ok: result?.ok, id: agent?.metadata?.id, revision: agent?.metadata?.revision, prompt: agent?.spec?.instructions?.system, model: agent?.spec?.bindings?.modelProfileId, models: agent?.spec?.bindings?.modelProfileIds };
+      return { ok: result?.ok, id: agent?.metadata?.id, revision: agent?.metadata?.revision, reuse: agent?.spec?.studioDeployment?.useLocalModel, prompt: agent?.spec?.instructions?.system, model: agent?.spec?.bindings?.modelProfileId, models: agent?.spec?.bindings?.modelProfileIds };
     }, local[0].id);
     assert.equal(saved.ok, true); assert.equal(saved.id, local[0].id);
+    assert.equal(saved.reuse, undefined);
     assert.ok(saved.revision >= 2); assert.equal(saved.prompt, 'Synthetic updated prompt.'); assert.equal(saved.model, modelIds[1]);
     assert.ok(saved.models.includes(modelIds[0]) && saved.models.includes(modelIds[1]), 'editing the primary model must preserve the resource allowlist');
     checks.push({ name: 'edit-prompt-and-model-binding-durable-revision', passed: true });

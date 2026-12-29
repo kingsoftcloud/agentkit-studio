@@ -16,6 +16,7 @@ import { createDeploymentPublications } from '../src/deployment-publications.mjs
 import { createStudioRoutes } from '../src/host/routes/index.mjs';
 import { createAgentRoutes } from '../src/host/routes/agents.mjs';
 import { createDeploymentRoutes } from '../src/host/routes/deployments.mjs';
+import { createModelService } from '../src/model-service.mjs';
 import { createAgentModelSelection } from '../src/host/services/model-selection.mjs';
 import { cloudAgentModels, MANAGED_CLOUD_MODEL } from '../src/cloud-chat-contract.mjs';
 import { localPublicationStatus } from '../src/agent-workbench-status.mjs';
@@ -38,12 +39,12 @@ import { validateDesktopKsxcAgent } from '../src/host/services/ksxc.mjs';
 import { managedResourceBindings } from '../src/managed-resource-contract.mjs';
 import { createMcpLoopbackService } from './fixtures/mcp-loopback-service.mjs';
 
-async function fixture(t, { runtime = 'harness', deploymentType = 'Container', versionedManaged = false, credentialName = 'MODEL_KEY', bindings: bindingOverrides = {}, systemPrompt = 'You are a helpful assistant.', studioDeployment, createError, responseLost = false, health = true, gatewayHealth = false, authReady = true, initialStatus = 'RUNNING', uploadDelayMs = 0, customMcp, cloudMcp } = {}) {
+async function fixture(t, { runtime = 'harness', deploymentType = 'Container', versionedManaged = false, credentialName = 'MODEL_KEY', bindings: bindingOverrides = {}, systemPrompt = 'You are a helpful assistant.', studioDeployment, modelProfile, createError, responseLost = false, health = true, gatewayHealth = false, authReady = true, initialStatus = 'RUNNING', uploadDelayMs = 0, customMcp, cloudMcp } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'studio-deploy-')); t.after(() => rm(root, { force: true, recursive: true }));
   const agentId = 'ar-local-1234567890abcdef', cloudAgentId = 'ar-cloud-test';
   const values = { cloudServerUrl: 'https://aicp.api.ksyun.com', cloudRegion: 'pre-online', cloudAccessKey: 'test-ak', cloudSecretKey: 'test-sk', cloudBucket: deploymentType === 'ManagedRuntime' ? '' : 'private-test' };
   const configuration = { resolve: async () => ({ values }) };
-  const profile = { id: 'model', provider: 'ksyun', modelName: 'bound-model', baseUrl: 'https://model.example/v1', credentialName, apiKey: 'model-private' };
+  const profile = { id: 'model', provider: 'ksyun', modelName: 'bound-model', baseUrl: 'https://model.example/v1', credentialName, apiKey: 'model-private', ...modelProfile };
   const mcp = { resourceId: 'search', endpoint: 'https://search.example/mcp', apiKey: 'search-private' };
   const models = { profile: async () => profile };
   const build = createStudioBuild({ storeDir: root }), bindings = { modelProfileId: 'model', mcpServers: ['search'], ...bindingOverrides };
@@ -197,6 +198,68 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
   }
   return { root, service, options, input, preview, request, calls, remote, profile, mcp, values, settled, release, access, control };
 }
+
+test('first publication can reuse an explicitly confirmed Starflow connection without passing its public endpoint', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true,
+    modelProfile: { connectionName: 'Selected gateway', baseUrl: 'https://kspmas.ksyun.com/v1/' } });
+  const { agentId } = f.input;
+  const draft = { metadata: { id: agentId, local: true, name: 'Publication test', revision: 3 },
+    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'First publication' }, bindings: { modelProfileId: 'model' },
+      studioDeployment: { cpu: 2, memoryGiB: 8, useLocalModel: true } } };
+  // Both connections expose the same model. The default must never supply the selected connection's credential.
+  const profiles = [{ ...f.profile, id: 'other', credentialName: 'OTHER', default: true }, f.profile];
+  const models = createModelService({ configuration: { resolve: async () => ({ values: { modelProfiles: profiles } }) },
+    credentials: { resolve: async name => ({ value: name === 'OTHER' ? 'other-private' : f.profile.apiKey }) } });
+  const service = createStudioDeployments({ ...f.options, models, localStore: { get: async () => draft, getRevision: async () => draft } });
+  const selection = { agentId, revision: 3, deploymentId: null };
+  const publish = preview => service.publish({ ...selection, previewId: preview.previewId, requestId: randomUUID() });
+  const preview = await service.preparePublication(selection);
+  assert.match(preview.localModel, /Selected gateway.*星流内网/);
+  assert.ok(!JSON.stringify(preview).includes(f.profile.apiKey));
+  f.profile.apiKey = 'rotated-private';
+  await assert.rejects(publish(preview), { code: 'PUBLICATION_PREVIEW_CHANGED' });
+  assert.ok(!f.calls.some(([action]) => action === 'create'));
+  await publish(await service.preparePublication(selection));
+  await f.settled();
+  const [[, payload]] = f.calls.filter(([action]) => action === 'create');
+  assert.deepEqual(payload.ModelConfig, { Model: 'bound-model', Mode: 'aicp', ApiKey: f.profile.apiKey });
+  assert.equal(parse(payload.ManagedRuntimeConfig.Manifest).model, payload.ModelConfig.Model);
+  const [record] = (await service.publications(agentId)).items;
+  draft.metadata.revision++;
+  draft.spec.instructions.system = 'Edited publication';
+  const edit = { ...selection, revision: draft.metadata.revision, deploymentId: record.deploymentId };
+  const update = await service.preparePublication(edit);
+  assert.equal(update.localModel, undefined);
+  await service.publish({ ...edit, previewId: update.previewId, requestId: randomUUID() });
+  await f.settled();
+  const [[, patch]] = f.calls.filter(([action]) => action === 'update');
+  assert.equal(patch.ModelConfig, undefined);
+  for (const file of await readdir(f.root, { recursive: true, withFileTypes: true })) {
+    if (file.isFile()) assert.ok(!(await readFile(join(file.parentPath, file.name))).includes(f.profile.apiKey), file.name);
+  }
+});
+
+test('custom model reuse binds the endpoint and key to the preview and refuses an invalid or substituted profile', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime',
+    studioDeployment: { cpu: 2, memoryGiB: 8, useLocalModel: true },
+    modelProfile: { provider: 'openai-compatible', baseUrl: 'https://model.example/team/v1/' } });
+  assert.ok(!JSON.stringify(f.preview).includes(f.profile.apiKey));
+  assert.ok(f.preview.warnings.some(item => item.includes('https://model.example')));
+  const original = { enabled: true, headers: {}, protocol: 'openai-chat', ...f.profile };
+  for (const invalid of [{ id: 'default' }, { enabled: false }, { headers: { Authorization: 'custom' } },
+    { protocol: 'anthropic-messages' }, { protocol: 'openai-responses' }, { baseUrl: 'https://localhost/v1' }, { baseUrl: 'http://model.example/v1' },
+    { apiKey: '********' }, { apiKey: '' }]) {
+    Object.assign(f.profile, original, invalid);
+    await assert.rejects(f.service.prepare(f.input), { code: 'apiKey' in invalid ? 'MODEL_CREDENTIAL_MISSING' : 'MANAGED_RUNTIME_MODEL_INVALID' });
+  }
+  Object.assign(f.profile, original, { baseUrl: 'https://model.example/different/v1' });
+  await assert.rejects(f.service.create(f.request), { code: 'DEPLOYMENT_PREVIEW_STALE' });
+  Object.assign(f.profile, original);
+  await f.service.create(f.request);
+  await f.settled();
+  const [[, payload]] = f.calls.filter(([action]) => action === 'create');
+  assert.deepEqual(payload.ModelConfig, { Mode: 'custom', Endpoint: 'https://model.example/team/v1', Model: 'bound-model', ApiKey: f.profile.apiKey });
+});
 
 test('one-click publication confirms history and can republish to the same instance after an external rollback', async t => {
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
@@ -871,7 +934,7 @@ test('ManagedRuntime delivery skips KS3 for prompt and direct MCP-only bindings'
   assert.match(payload.ManagedRuntimeConfig.Manifest, /artifact_type: ManagedRuntime/);
   assert.match(payload.ManagedRuntimeConfig.Manifest, /mcp_servers:/);
   assert.match(payload.ManagedRuntimeConfig.Manifest, /endpoint: https:\/\/search\.example\/mcp/);
-  assert.equal(payload.ModelConfig.Model, 'bound-model');
+  assert.deepEqual(payload.ModelConfig, { Mode: 'aicp', Model: 'bound-model' });
   assert.equal(payload.Advanced.EnvironmentVariables.filter(row => row.Key.startsWith('MCP_STUDIO_')).length, 1);
   assert.equal(f.calls.filter(([action]) => action === 'upload').length, 0);
   assert.equal((await f.service.get(created.id)).state, 'READY');

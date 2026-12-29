@@ -73,6 +73,7 @@ export function createAgentForm({
     const idsOf = items => [...new Set((items || []).map(bindingId).filter(Boolean))];
     const [step, setStep] = useState(0);
     const [advancedOpen, setAdvancedOpen] = useState(false);
+    const [useLocalModel, setUseLocalModel] = useState(() => editing && originalSpec.studioDeployment?.useLocalModel === true);
     const [deploymentSpec, setDeploymentSpec] = useState(() => {
       const current = originalSpec.studioDeployment;
       const key = current?.cpu ? `${current.cpu}:${current.memoryGiB / current.cpu}` : '';
@@ -133,7 +134,7 @@ export function createAgentForm({
     const [ksxcCredentials, setKsxcCredentials] = useState(emptyKsxcCredentials);
     // Only persisted fields count. Opening a section or loading catalogue
     // defaults must not turn an untouched form into an unsaved edit.
-    const fields = { form, deploymentSpec, selectedMcp, selectedSkills, platformBindings, memoryConfig,
+    const fields = { form, deploymentSpec, useLocalModel, selectedMcp, selectedSkills, platformBindings, memoryConfig,
       taskPrompt, nativeRoles, policy, policyRules, ksxcAuthMode };
     const [initialFields] = useState(fields);
     const choices = { selectedModel, selectedModels, selectedTools };
@@ -224,7 +225,10 @@ export function createAgentForm({
         prompt: !previous.prompt.trim() || previous.prompt === old?.[3] ? next[3] : previous.prompt };
     });
     const steps = ['基本信息', '绑定能力', '策略与确认'];
-    const update = (key, value) => setForm(previous => ({ ...previous, [key]: value }));
+    const update = (key, value) => {
+      if (key === 'runtime' && value !== form.runtime) setUseLocalModel(false);
+      setForm(previous => ({ ...previous, [key]: value }));
+    };
 
     useEffect(() => {
       if (form.runtime === 'dsh-native' && !editing) setSelectedTools([]);
@@ -273,7 +277,8 @@ export function createAgentForm({
                 : editing ? '' : useKsxcEnvironment ? results[0]?.value?.defaultModel || '' : defaultId);
             setSelectedModels([]);
           } else if (!editing || form.runtime === 'codex') {
-            setSelectedModel(current => next.model.some(item => item.resourceId === current) ? current : defaultId);
+            // Refreshing a missing connection must not silently select a different key.
+            setSelectedModel(current => (useLocalModel && current) || next.model.some(item => item.resourceId === current) ? current : defaultId);
             setSelectedModels(current => { const valid = current.filter(id => next.model.some(item => item.resourceId === id)); return valid.length ? valid : (defaultId ? [defaultId] : []); });
           }
           if (next.model.length) setCatalogStatus('ready');
@@ -324,6 +329,10 @@ export function createAgentForm({
     const create = async (saveForDelivery = false) => {
       if (idError) { setStep(0); return; }
       if (!creatableRuntime(form.runtime)) { setError(`请先${runtimeSetupHint(form.runtime)}。`); setStep(0); return; }
+      if (workbenchForm && !cloudEditing && form.runtime !== 'ksxc' && useLocalModel && !localModelReady) {
+        setError('请为云端选择已配置 API Key 的本机模型，或关闭「使用本机模型连接」。');
+        return;
+      }
       if (!cloudEditing && !bindingReady) { setError(requiresCloudBinding && !memoryInstanceBound ? '启用云记忆前，请选择记忆库。' : (missingRequirements.map(item => item.label).join('、') || '启用长期记忆前请选择记忆库')); showAdvanced(1); return; }
       const memoryValidation = validateAgentMemoryConfig({ ...memoryConfig, source: effectiveMemorySource });
       if (!memoryValidation.ok) { setError(memoryValidation.errors.map(item => item.message).join('；')); showAdvanced(2); return; }
@@ -367,7 +376,8 @@ export function createAgentForm({
         const [cpu, ratio] = deploymentSpec.split(':').map(Number);
         const spec = {
           ...originalSpec,
-          ...(workbenchForm && !cloudEditing ? { studioDeployment: { cpu, memoryGiB: cpu * ratio } } : {}),
+          ...(workbenchForm && !cloudEditing ? { studioDeployment: { cpu, memoryGiB: cpu * ratio,
+            ...(useLocalModel && form.runtime !== 'ksxc' ? { useLocalModel: true } : {}) } } : {}),
           // Editing keeps an intentionally cleared description empty; the
           // placeholder default only applies to first creation.
           description: cloudEditing || editing ? form.description.trim() : form.description.trim() || '由 AgentKit Studio 本地创建',
@@ -549,6 +559,7 @@ export function createAgentForm({
       : resource.contract?.connectionName && resource.contract.connectionName !== STARFLOW_SOURCE
         ? resource.contract.connectionName : resource.source || (form.runtime === 'ksxc' ? 'KSXC 企业模型' : '已配置模型');
     const chosenModel = catalog.model.find(item => item.resourceId === selectedModel);
+    const localModelReady = chosenModel?.contract?.profileId === selectedModel && chosenModel?.status === 'configured';
     const needsCredential = chosenModel?.status === 'credential-missing';
     const selectedSource = chosenModel ? modelSource(chosenModel) : '';
     const modelSources = [...new Set(catalog.model.map(modelSource))];
@@ -568,7 +579,7 @@ export function createAgentForm({
     };
     const modelPicker = (options, label) => Select({ 'aria-label': label, value: selectedModel, onChange: event => setDefaultModel(event.target.value) },
       h('option', { value: '' }, catalogStatus === 'loading' ? '正在读取模型…' : '请选择模型'),
-      editing && selectedModel && !chosenModel
+      (editing || useLocalModel) && selectedModel && !chosenModel
         ? h('option', { value: selectedModel }, `${selectedModel}（当前绑定，目录暂不可用）`) : null,
       options.map(resource => h('option', { key: resource.resourceId, value: resource.resourceId }, resource.displayName || resource.name || resource.resourceId)));
     const modelSettings = () => window?.dispatchEvent(new window.CustomEvent('agentkit-studio:open-settings', { detail: 'models' }));
@@ -610,6 +621,15 @@ export function createAgentForm({
           : Row({ title: '默认模型' }, modelPicker(catalog.model, '默认模型'),
             needsCredential
               ? Button({ variant: 'ghost', size: 'sm', onClick: modelSettings }, '配置模型凭证') : null),
+        workbenchForm && form.runtime !== 'ksxc' ? Collapsible({
+          summary: useLocalModel ? '云端模型凭证（使用本机连接）' : '云端模型凭证（默认自动申请）',
+        }, CheckCard({
+          title: '使用本机模型连接', checked: useLocalModel, disabled: !useLocalModel && !localModelReady,
+          onChange: event => setUseLocalModel(event.target.checked),
+          desc: localModelReady
+            ? '首次发布时，将上方所选连接的 API Key 提交给云端，不再申请新 Key。星流使用内网地址。更新已有实例时保留云端凭证。'
+            : '请在模型设置中配置提供商和 API Key，再选择对应的模型。',
+        })) : null,
         form.runtime === 'ksxc' ? null : Row({ title: '可用模型', help: '对话中可切换到这些模型；默认模型始终可用。' },
           h('div', { className: 'af-selected-chips' }, catalog.model.filter(resource => selectedModels.includes(resource.resourceId)).map(resource => h('span', { key: resource.resourceId, className: 'af-runtime-tag' }, resource.displayName || resource.name || resource.resourceId))),
           Collapsible({ summary: '添加', className: 'af-binding-picker' }, h('div', { className: 'af-choices' }, catalog.model.map(resource => CheckCard({ key: resource.resourceId, checked: selectedModels.includes(resource.resourceId), title: resource.displayName || resource.name || resource.resourceId,

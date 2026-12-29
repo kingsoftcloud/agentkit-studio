@@ -134,7 +134,8 @@ export function createAgentPublication({ ui, hostRemote }) {
       }
     }
     const preview = current?.preview;
-    const impact = updating ? '我已知晓本次发布将原地更新所选云端实例' : '我已阅读并知晓上述发布影响';
+    const impact = updating ? '我已知晓本次发布将原地更新所选云端实例'
+      : preview?.localModel ? '我同意将所选连接的 API Key 提交给云端，并知晓发布影响' : '我已阅读并知晓上述发布影响';
     const creating = target === null && !sourceCloudAgentId;
     const title = creating ? '服务发布确认：' + agentName : '确认发布至云端';
     return h(ResourceDialog, { title, manageFocus: true, onClose: () => { if (!submitting.current) onClose(); } },
@@ -144,7 +145,8 @@ export function createAgentPublication({ ui, hostRemote }) {
             onChange: event => select(event.target.value) },
           h('option', { value: '', disabled: true }, '请选择目标实例'), targets.map(item => h('option', { key: item.id, value: item.id }, targetName(item))))) : null,
           creating ? preview && h('div', { className: 'ak-first-publication' },
-            [['部署位置', deploymentLocationLabel(preview)], ['实例资源', resourceText(preview.resources || preview.comparison?.candidate?.resources)]]
+            [['部署位置', deploymentLocationLabel(preview)], ['实例资源', resourceText(preview.resources || preview.comparison?.candidate?.resources)],
+              ...(preview.localModel ? [['模型连接', preview.localModel]] : [])]
               .map(([label, value]) => h('div', { key: label }, h('strong', null, label), h('div', null, value || '待核对'))))
             : h('div', { className: 'ak-publication-update' },
               h('div', { className: 'ak-publication-target' },

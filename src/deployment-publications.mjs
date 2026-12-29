@@ -18,7 +18,7 @@ const failedReceiptStates = new Set(['FAILED', 'DELETED', 'ACTION_REQUIRED']);
 const changed = () => portableError('PUBLICATION_PREVIEW_CHANGED', '草稿、云端目标或发布配置已变化，请重新确认发布');
 
 export function createDeploymentPublications({ localStore, store, operations, build, images, client, scopeFor, scopesFor = async () => [await scopeFor()], defaultResources, sign,
-  owned, detail, prepare, create, rollouts, refresh, reconcile, exclusive, describeCandidate, describeRunning, publicationBindings }) {
+  owned, detail, prepare, create, rollouts, refresh, reconcile, exclusive, describeCandidate, describeRunning, publicationBindings, resolveCreateModel }) {
   const jobs = resourceId => operations.list({ kind, resourceId });
   const successfulBuild = async (agentId, revision) => (await build.list(agentId))
     .find(item => item.revision === revision && item.status === 'SUCCEEDED');
@@ -108,6 +108,7 @@ export function createDeploymentPublications({ localStore, store, operations, bu
     const existingBuild = await successfulBuild(agentId, revision);
     const definition = existingBuild ? await build.resolve(agentId, existingBuild.id) : local;
     const candidate = await describeCandidate(definition, resource);
+    const localModel = cloudAgentId ? null : await resolveCreateModel(definition, candidate.model);
     if (adoption && !candidate.model) {
       throw portableError('MANAGED_RUNTIME_MODEL_INVALID', '请先编辑草稿并绑定可用模型，再更新原实例。');
     }
@@ -116,9 +117,11 @@ export function createDeploymentPublications({ localStore, store, operations, bu
     const summary = { agentId, revision, agentName: local.metadata.name, runtime, deploymentId, cloudAgentId,
       currentVersionId, platformVersionId, environment: catalog.environment, region: catalog.region,
       resources: resource, releaseId: image.id, image: image.image, operator: identity.userName || '',
+      ...(localModel ? { localModel: localModel.label } : {}),
       comparison: { running, candidate: { revision, ...candidate } } };
-    const previewId = sign([scope, identity.accountId, identity.userUuid, summary, createKey, adoption?.record]);
-    return { scope, createKey, adoption, summary: { ...summary, previewId } };
+    const modelProof = localModel?.proof ?? null;
+    const previewId = sign([scope, identity.accountId, identity.userUuid, summary, createKey, adoption?.record, modelProof]);
+    return { scope, createKey, adoption, modelProof, summary: { ...summary, previewId } };
   }
 
   async function preparePublication(input, signal) {
@@ -177,7 +180,8 @@ export function createDeploymentPublications({ localStore, store, operations, bu
           const compared = await describeCandidate(frozen, summary.resources);
           if (!isDeepStrictEqual({ revision: frozen.metadata.revision, ...compared }, summary.comparison.candidate)) throw changed();
           await report({ stage: 'deploy', buildId, buildReused });
-          const buildInput = { agentId, buildId, deploymentType: 'ManagedRuntime', releaseId: summary.releaseId, resources: summary.resources };
+          const buildInput = { agentId, buildId, deploymentType: 'ManagedRuntime', releaseId: summary.releaseId, resources: summary.resources,
+            expectedModelProof: checked.modelProof };
           const preview = updateId ? await rollouts.prepare({ deploymentId: updateId, buildId, releaseId: summary.releaseId }, adoption)
             : await prepare(buildInput);
           if (preview.agentId !== agentId || preview.revision !== revision || preview.buildId !== buildId
