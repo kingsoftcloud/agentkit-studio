@@ -1,3 +1,4 @@
+import { reportFailure } from '../components/action-error.mjs';
 import { authoringResources } from './agent-authoring-resources.mjs';
 import { externalLink, KSYUN_API_KEY_URL } from '../components/external-link.mjs';
 import { KSXC_CHANGED } from './ksxc-settings.mjs';
@@ -46,7 +47,7 @@ function distinguishModels(models) {
 }
 
 export function createAgentForm({
-  ui: { React, BRAND, ALLOWED_RUNTIME_TYPES, RUNTIME_LABELS, buttonStyle, inputStyle, SectionHeading, PlatformResourcePicker },
+  ui: { showError, React, BRAND, ALLOWED_RUNTIME_TYPES, RUNTIME_LABELS, buttonStyle, inputStyle, SectionHeading, PlatformResourcePicker },
   hostRemote, actions, window
 }) {
   const { createElement: h, useState, useEffect, Fragment } = React;
@@ -56,7 +57,7 @@ export function createAgentForm({
   const Row = ({ help, title, ...props }, ...children) => FormRow({ ...props, title: help ? h('span', { title: help }, title) : title, className: 'af-row studio-srow' }, ...children);
   const Note = (props, ...children) => FormNote({ title: children.every(child => typeof child === 'string') ? children.join('') : undefined, ...props }, ...children);
   const nativeRoleFields = createNativeRoleFields({ React, kit });
-  const KsxcCloudAuthForm = createKsxcCloudAuthForm({ React, hostRemote });
+  const KsxcCloudAuthForm = createKsxcCloudAuthForm({ React, showError, hostRemote });
   function AgentCreatePage({ initialAgent = null, creationSeed = null, presetRuntime, layout, onBack, onCreated, onSavedForDelivery, onReload,
     allowHarnessRuntime = false, oneClickPublication = false, quickExpert = false, personalExpert = false, dshModel, ModelSettingsSection }) {
     const editing = Boolean(initialAgent);
@@ -434,7 +435,7 @@ export function createAgentForm({
       } catch (reason) {
         if (reason?.code === 'DRAFT_ID_TAKEN' || reason?.code === 'INVALID_DRAFT_ID') setStep(0);
         setConflict(reason?.code === 'AGENT_EXPECTED_REVISION_CONFLICT');
-        setError(reason?.code === 'AGENT_EXPECTED_REVISION_CONFLICT'
+        reportFailure(showError, setError, reason?.code === 'AGENT_EXPECTED_REVISION_CONFLICT'
           ? 'Agent 已被其他窗口更新。当前未保存的内容仍保留；读取最新版本会替换这些内容，请重新核对后保存。'
           : reason?.message || '创建 Agent 失败');
       }

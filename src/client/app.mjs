@@ -1,4 +1,5 @@
 import { createStudioPrimitives } from "./components/primitives.mjs";
+import { createActionError } from "./components/action-error.mjs";
 import { BRAND, PANELS, ALLOWED_RUNTIME_TYPES, RUNTIME_LABELS } from "./theme.mjs";
 import { createProductClient } from "./remote/product-client.mjs";
 import { createConfirmation } from "./components/confirmation.mjs";
@@ -62,6 +63,8 @@ export function createStudioApp({ DshConnectorLinks, React, ReactDOM, primitives
   const { readConversationAgent, readConversationAgentName, writeConversationAgent } = createConversationAgentState({ events: window, storage: () => window.localStorage, createEvent: (type, detail) => new CustomEvent(type, { detail }) });
 
   const confirmation = createConfirmation({ document });
+  const actionError = createActionError({ document });
+  ui.showError = actionError.show;
   const actions = createStudioActions({ confirm: confirmation.confirm });
   const authoring = createNativeAuthoring({ writeConversationAgent, events: window, createEvent: type => new CustomEvent(type) });
   const PlatformResourcePicker = createPlatformResourcePicker({ ui, hostRemote, window });
@@ -89,7 +92,7 @@ export function createStudioApp({ DshConnectorLinks, React, ReactDOM, primitives
   Object.assign(ui, createResourceDialogs({ ui, hostRemote, window, CustomEvent }));
   Object.assign(ui, createResourcePages({ ui, hostRemote, actions, window }));
   Object.assign(ui, createCodexPluginPages({ ui, hostRemote }));
-  ui.KsxcSettings = createKsxcSettings({ React, hostRemote, window });
+  ui.KsxcSettings = createKsxcSettings({ React, hostRemote, window, showError: ui.showError });
   ui.ModelsPage = null;
   ui.Switch = primitives.Switch;
   ui.settingsIcons = primitives;
@@ -118,6 +121,6 @@ export function createStudioApp({ DshConnectorLinks, React, ReactDOM, primitives
   return {
     ui: Object.freeze(ui), window, CustomEvent, authoring, connectionOwner, hostRemote, actions, documentEffects, createDshModelBridge, writeConversationAgent,
     closed: () => closed,
-    dispose() { if (closed) return; closed = true; actions.dispose(); confirmation.dispose(); authoring.dispose(); connectionOwner.dispose(); },
+    dispose() { if (closed) return; closed = true; actions.dispose(); confirmation.dispose(); actionError.dispose(); authoring.dispose(); connectionOwner.dispose(); },
   };
 }

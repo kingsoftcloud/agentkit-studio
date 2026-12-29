@@ -1,10 +1,11 @@
+import { reportFailure } from '../components/action-error.mjs';
 import { externalLink } from '../components/external-link.mjs';
 import { createStatusText } from '../components/status-text.mjs';
 import { refreshIcon } from '../components/refresh-icon.mjs';
 import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
 
 export function createCodexPluginPages({
-  ui: { React: { createElement: h, useEffect, useState, Fragment }, buttonStyle, EmptyState, ResourceDialog, inputStyle, BRAND = DEFAULT_BRAND },
+  ui: { showError, React: { createElement: h, useEffect, useState, Fragment }, buttonStyle, EmptyState, ResourceDialog, inputStyle, BRAND = DEFAULT_BRAND },
   hostRemote
 }) {
   const Pill = createStatusText(h);
@@ -87,13 +88,13 @@ export function createCodexPluginPages({
         setAuthApps(result?.appsNeedingAuth || []);
         setRevision(value => value + 1);
         return true;
-      } catch (reason) { setError(reason?.message || 'Codex 插件操作失败'); return false; }
+      } catch (reason) { reportFailure(showError, setError, reason?.message || 'Codex 插件操作失败'); return false; }
       finally { setBusyId(''); }
     };
     const openInstall = () => { setInstallSource(''); setError(''); setInstallOpen(true); };
     const lifecycleButton = (item, compact = false) => lifecycleAvailable(item) ? h('button', {
       type: 'button', disabled: Boolean(busyId), onClick: () => void mutate(item, installed(item) ? 'uninstall' : 'install'),
-      style: { ...buttonStyle(), padding: compact ? '5px 9px' : '7px 12px', fontSize: compact ? '10px' : '12px', color: installed(item) ? BRAND.danger : compact ? BRAND.ink : BRAND.primaryText, background: compact ? 'transparent' : installed(item) ? BRAND.surface : BRAND.primaryFill, borderColor: installed(item) ? BRAND.border : 'transparent' },
+      style: { ...buttonStyle(), padding: compact ? '5px 9px' : '7px 12px', fontSize: compact ? '10px' : '12px', color: installed(item) || compact ? BRAND.ink : BRAND.primaryText, background: compact ? 'transparent' : installed(item) ? BRAND.surface : BRAND.primaryFill, borderColor: installed(item) ? BRAND.border : 'transparent' },
     }, busyId === id(item) ? '处理中…' : installed(item) ? '卸载' : '安装') : null;
     const iconSquare = item => {
       const icon = item?.iconDataUrl || item?.iconUrl || item?.icon;

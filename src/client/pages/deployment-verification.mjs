@@ -1,3 +1,4 @@
+import { reportFailure } from '../components/action-error.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { deliveryDate, deploymentEnvironmentLabel } from '../state/deployment.mjs';
 
@@ -68,7 +69,7 @@ export function createDeploymentVerificationPanel({ ui, hostRemote }) {
         setInput('');
         setExpected('');
       } catch (reason) {
-        if (!controller.signal.aborted) setError(reason?.message || '验证结果暂无法确认，请刷新记录核对。');
+        if (!controller.signal.aborted) reportFailure(ui.showError, setError, reason?.message || '验证结果暂无法确认，请刷新记录核对。');
       } finally {
         if (request.current === controller) { request.current = null; setRunning(false); }
       }

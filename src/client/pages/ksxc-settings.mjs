@@ -1,3 +1,4 @@
+import { reportFailure } from '../components/action-error.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 import { beginCloudWpsLogin, pollCloudWpsLogin } from '../components/ksxc-wps-login.mjs';
 
@@ -19,7 +20,7 @@ export function installProgressText(progress, version) {
   return '正在准备安装…';
 }
 
-export function createKsxcSettings({ React, hostRemote, window }) {
+export function createKsxcSettings({ React, showError, hostRemote, window }) {
   const { createElement: h, useEffect, useRef, useState } = React;
   const { Button, Note, Progress, Row, Section, Select, Spinner } = createFormKit({ React });
   const cloudConnection = value => ({ connected: value?.Status === 'connected', account: value?.Account });
@@ -74,7 +75,7 @@ export function createKsxcSettings({ React, hostRemote, window }) {
           } else timer = window.setTimeout(poll, 2000);
         } catch (reason) {
           if (controller.signal.aborted) return;
-          setError(reason.message);
+          reportFailure(showError, setError, reason.message);
           if (reason.code !== 'KSXC_AUTH_SERVICE_UNAVAILABLE') setPending(null);
           else timer = window.setTimeout(poll, 3000);
         }
@@ -102,7 +103,7 @@ export function createKsxcSettings({ React, hostRemote, window }) {
         }
         await readStatus();
         changed();
-      } catch (reason) { if (mounted.current) setError(reason.message || 'KSXC 安装失败。'); }
+      } catch (reason) { if (mounted.current) reportFailure(showError, setError, reason.message || 'KSXC 安装失败。'); }
       finally { if (mounted.current) { setBusy(false); setProgress(null); } }
     }
     async function apply(operation, { login = false, disconnect = false } = {}) {
@@ -119,7 +120,7 @@ export function createKsxcSettings({ React, hostRemote, window }) {
           await readStatus();
           changed();
         }
-      } catch (reason) { setError(reason.message || 'KSXC 操作失败。'); }
+      } catch (reason) { reportFailure(showError, setError, reason.message || 'KSXC 操作失败。'); }
       finally { setBusy(false); }
     }
     const { release, connection } = status || {};

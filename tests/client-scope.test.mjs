@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createStudioApp } from '../src/client/app.mjs';
 import { createStudioActions } from '../src/client/state/actions.mjs';
 import { createConfirmation } from '../src/client/components/confirmation.mjs';
+import { createActionError } from '../src/client/components/action-error.mjs';
 import { createModelBridge } from '../src/client/dsh/model-bridge.mjs';
 import { createProductDocumentEffects } from '../src/client/dsh/product-document.mjs';
 import { leaseDocumentResource } from '../src/client/dsh/document-resource.mjs';
@@ -66,7 +67,7 @@ function documentFixture() {
     children: [], style: {}, attributes: new Map(), parent: null,
     append(...children) { children.forEach(child => { child.parent = this; this.children.push(child); }); },
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); this.parent = null; },
-    setAttribute(name, value) { this.attributes.set(name, value); }, addEventListener() {}, focus() {},
+    setAttribute(name, value) { this.attributes.set(name, value); }, addEventListener() {}, focus() {}, matches() { return false; },
   });
   return {
     body: element(), createElement: element, listeners,
@@ -74,6 +75,32 @@ function documentFixture() {
     removeEventListener(type, listener) { listeners.get(type)?.delete(listener); },
   };
 }
+
+test('action errors replace the previous notice, render as text and leave no pending notice after disposal', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const document = documentFixture(), errors = createActionError({ document });
+  const closeOld = errors.show('old');
+  t.mock.timers.tick(4000);
+  errors.show('删除失败 <img>');
+  closeOld();
+  t.mock.timers.tick(2500);
+  assert.equal(document.body.children.length, 1);
+  const notice = document.body.children[0], [text, close] = notice.children;
+  assert.equal(text.attributes.get('role'), 'alert');
+  assert.equal(text.textContent, '删除失败 <img>');
+  notice.onmouseenter();
+  t.mock.timers.tick(7000);
+  assert.equal(document.body.children.length, 1);
+  close.onclick();
+  assert.equal(document.body.children.length, 0);
+  errors.show('again');
+  t.mock.timers.tick(6000);
+  assert.equal(document.body.children.length, 0);
+  errors.show('last');
+  errors.dispose();
+  errors.show('late');
+  assert.equal(document.body.children.length, 0);
+});
 
 test('closing one scope cancels its dialog and key listener while another remains open', async () => {
   const document = documentFixture();
@@ -92,7 +119,7 @@ test('closing one scope cancels its dialog and key listener while another remain
   assert.equal(await first.confirm({ title: 'late' }), false);
 });
 
-test('information confirmations use the primary action while destructive confirmations stay danger styled', async () => {
+test('confirmations use the same primary action without losing destructive intent', async () => {
   const document = documentFixture();
   const confirmation = createConfirmation({ document });
   const info = confirmation.confirm({ title: 'Agent 绑定失败', confirmLabel: '知道了' });
@@ -105,6 +132,9 @@ test('information confirmations use the primary action while destructive confirm
   const destructive = destructiveConfirmation.confirm({ title: '删除 Agent', confirmLabel: '删除', danger: true });
   const dangerButton = document.body.children[0].children[0].children[1].children[1];
   assert.equal(dangerButton.attributes.get('data-confirmation-variant'), 'danger');
+  assert.equal(dangerButton.attributes.get('data-variant'), 'primary');
+  assert.equal(dangerButton.className, infoButton.className);
+  assert.equal(dangerButton.textContent, '删除');
   destructiveConfirmation.dispose();
   await destructive;
 });

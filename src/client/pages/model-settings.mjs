@@ -1,3 +1,4 @@
+import { reportFailure } from '../components/action-error.mjs';
 import { externalLink, KSYUN_API_KEY_URL } from '../components/external-link.mjs';
 import { DEFAULT_KSYUN_BASE_URL, DEFAULT_KSYUN_MODEL, DSH_MODEL_CREDENTIAL, modelCredentialName, modelProfileId } from '../dsh/model-bridge.mjs';
 import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
@@ -60,7 +61,7 @@ function restoreModelDrafts(profiles) {
 }
 
 export function createModelSettingsSection({
-  ui: { React: { createElement: h, useEffect, useState, useRef }, SecretInput, DisclosureRow, Tag, InfoIcon, BRAND = DEFAULT_BRAND },
+  ui: { showError, React: { createElement: h, useEffect, useState, useRef }, SecretInput, DisclosureRow, Tag, InfoIcon, BRAND = DEFAULT_BRAND },
   hostRemote, window = globalThis.window, document = globalThis.document, CustomEvent = globalThis.CustomEvent
 }) {
   const Chip = ({ children, tone = 'neutral', ...rest }) => h('span', { className: 'ms-chip', 'data-tone': tone, ...rest }, children);
@@ -408,7 +409,7 @@ export function createModelSettingsSection({
         onSaved?.();
         return true;
       } catch (reason) {
-        setError(failure(reason));
+        reportFailure(showError, setError, failure(reason));
         return false;
       } finally {
         saveLock.current = false;
@@ -772,7 +773,7 @@ export function createModelSettingsSection({
               onChange: event => setHeaderRow(index, 'value', event.target.value),
             }),
             h('button', {
-              type: 'button', className: 'ms-btn', 'data-size': 'sm', 'data-variant': 'danger',
+              type: 'button', className: 'ms-btn', 'data-size': 'sm',
               'aria-label': `删除请求头 ${index + 1}`, onClick: () => removeHeaderRow(index),
             }, '删除')))
           : h('p', { className: 'ms-hint' }, '还没有自定义请求头。'),
@@ -800,7 +801,7 @@ export function createModelSettingsSection({
           h('button', { type: 'button', 'data-size': 'sm', className: 'ms-btn', onClick: () => toggleProfileEnabled(selectedIndex) }, selected.enabled === false ? '启用' : '停用'),
           selectedDirty && !selectedDraft ? h('button', { type: 'button', 'data-size': 'sm', className: 'ms-btn', onClick: () => revertProfile(selectedIndex) }, '撤销修改') : null,
           selectedDraft
-            ? h('button', { type: 'button', 'data-size': 'sm', 'data-variant': 'danger', className: 'ms-btn', onClick: () => removeProfile(selectedIndex) }, '取消')
+            ? h('button', { type: 'button', 'data-size': 'sm', className: 'ms-btn', onClick: () => removeProfile(selectedIndex) }, '取消')
             : renderRemoveButton(h, {
               lastEnabled: selected.enabled !== false && form.profiles.filter(profile => profile.enabled !== false).length <= 1,
               onClick: () => removeProfile(selectedIndex),
@@ -869,7 +870,7 @@ export function createModelSettingsSection({
                         ...clearModelEffortRange(selected), ...(moved ? separateCredential() : {}) });
                     }
                     setError('');
-                  } catch (reason) { setError(reason.message); }
+                  } catch (reason) { reportFailure(showError, setError, reason.message); }
                 },
               })),
         h('div', { className: 'ms-field' },

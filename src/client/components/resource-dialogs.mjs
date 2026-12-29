@@ -1,9 +1,10 @@
+import { reportFailure } from './action-error.mjs';
 import { parseMcpJsonImport } from '../state/mcp-json-import.mjs';
 import { buildSkillFileTree, formatResourceSize } from '../state/skill-files.mjs';
 import { BRAND as DEFAULT_BRAND } from '../theme.mjs';
 
 export function createResourceDialogs({
-  ui: { React: { createElement: h, useState }, ResourceDialog, SecretInput, buttonStyle, inputStyle, Pill, BRAND = DEFAULT_BRAND },
+  ui: { showError, React: { createElement: h, useState }, ResourceDialog, SecretInput, buttonStyle, inputStyle, Pill, BRAND = DEFAULT_BRAND },
   hostRemote, window = globalThis.window, CustomEvent = globalThis.CustomEvent
 }) {
   function McpResourceDialog({ resource, onClose, onCreated, onProbed, initialError }) {
@@ -166,11 +167,11 @@ export function createResourceDialogs({
         // real probe and persisted its tool contract. The probe stays on the
         // Host; the browser never connects.
         try { await hostRemote.probeMcpResource(id); }
-        catch (reason) { setError(`配置已保存，探测失败：${reason?.message || 'MCP 连接不可用'}。修改后重试会更新同一资源。`); return; }
+        catch (reason) { reportFailure(showError, setError, `配置已保存，探测失败：${reason?.message || 'MCP 连接不可用'}。修改后重试会更新同一资源。`); return; }
         onCreated?.(saved);
         onProbed?.();
         onClose();
-      } catch (reason) { setError(reason?.message || (editing ? 'MCP 更新失败' : 'MCP 创建失败')); }
+      } catch (reason) { reportFailure(showError, setError, reason?.message || (editing ? 'MCP 更新失败' : 'MCP 创建失败')); }
       finally { setSaving(false); }
     };
     const field = (label, key, placeholder, type = 'text') => h('label', { style: { display: 'grid', gap: '5px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 700 } }, label, h('input', { type, value: form[key], placeholder, onChange: event => setField(key, event.target.value), style: inputStyle() }));
@@ -300,7 +301,7 @@ export function createResourceDialogs({
         setDiscovery(await hostRemote.discoverSkills(paths, { fromInstalled: installed }));
         setStatus('ready');
       }
-      catch (reason) { setStatus('error'); setError(reason?.message || 'Skill 扫描失败'); }
+      catch (reason) { setStatus('error'); reportFailure(showError, setError, reason?.message || 'Skill 扫描失败'); }
     };
     const toggle = candidate => {
       setOverwrite(false);
@@ -314,12 +315,12 @@ export function createResourceDialogs({
     };
     const showPreview = async candidate => {
       try { const files = await hostRemote.previewDiscoveredSkill(discovery.inspectionToken, candidate.candidateId); setPreview({ title: candidate.displayName || candidate.name, files, candidate }); setPreviewFile(null); }
-      catch (reason) { setError(reason?.message || 'Skill 预览失败'); }
+      catch (reason) { reportFailure(showError, setError, reason?.message || 'Skill 预览失败'); }
     };
     const selectFile = async path => {
       if (!preview) return;
       try { setPreviewFile(await hostRemote.previewDiscoveredSkill(discovery.inspectionToken, preview.candidate.candidateId, path)); }
-      catch (reason) { setError(reason?.message || 'Skill 文件读取失败'); }
+      catch (reason) { reportFailure(showError, setError, reason?.message || 'Skill 文件读取失败'); }
     };
     const commit = async () => {
       if (!discovery?.inspectionToken || !canCommit) return;
@@ -338,7 +339,7 @@ export function createResourceDialogs({
       setSelected(current => current.filter(id => !imported.has(id)));
       setOverwrite(false);
       setStatus('ready');
-      setError([imported.size ? `已更新 ${imported.size} 项。` : '', ...failures].filter(Boolean).join(' '));
+      reportFailure(showError, setError, [imported.size ? `已更新 ${imported.size} 项。` : '', ...failures].filter(Boolean).join(' '));
     };
     const candidateRow = candidate => h('div', { key: candidate.candidateId, style: { display: 'flex', alignItems: 'center', gap: '9px', padding: '10px', border: '1px solid ' + BRAND.border, borderRadius: '9px', background: BRAND.surface } },
       h('input', { type: 'checkbox', checked: selected.includes(candidate.candidateId), disabled: busy || !selectable.includes(candidate),
@@ -398,7 +399,7 @@ export function createResourceDialogs({
           spec: { provider: 'openai-compatible', model: form.model.trim(), endpointUrl: form.endpointUrl.trim(), credentialRef: form.credentialRef.trim() || undefined, wireApi: 'chat' },
         });
         onCreated?.(result); onClose();
-      } catch (reason) { setError(reason?.message || '模型创建失败'); }
+      } catch (reason) { reportFailure(showError, setError, reason?.message || '模型创建失败'); }
       finally { setSaving(false); }
     };
     const field = (label, key, placeholder, type = 'text') => h('label', { style: { display: 'grid', gap: '5px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 700 } }, label, h('input', { type, value: form[key], placeholder, onChange: event => setField(key, event.target.value), style: inputStyle() }));
@@ -435,7 +436,7 @@ export function createResourceDialogs({
       try {
         const result = await hostRemote.createToolResource({ displayName: form.displayName.trim(), category: form.category.trim() || 'custom', contract: { name, version: '1.0.0', description: form.description.trim(), inputSchema: { type: 'object', properties: {} }, outputSchema: { type: 'object' }, executor: form.executor } });
         onCreated?.(result); onClose();
-      } catch (reason) { setError(reason?.message || 'Tool 创建失败'); }
+      } catch (reason) { reportFailure(showError, setError, reason?.message || 'Tool 创建失败'); }
       finally { setSaving(false); }
     };
     const field = (label, key, placeholder) => h('label', { style: { display: 'grid', gap: '5px', color: BRAND.inkMuted, fontSize: '11px', fontWeight: 700 } }, label, h('input', { value: form[key], placeholder, onChange: event => setField(key, event.target.value), style: inputStyle() }));

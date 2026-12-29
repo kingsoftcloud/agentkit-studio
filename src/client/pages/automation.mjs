@@ -1,3 +1,4 @@
+import { reportFailure } from '../components/action-error.mjs';
 import { cloudAutomationEmpty, cloudAutomationIssue } from '../state/cloud-automation-status.mjs';
 import { cloudScheduleGuidance } from '../../cloud-schedule-guidance.mjs';
 import { createStatusText } from '../components/status-text.mjs';
@@ -22,7 +23,7 @@ const templates = [
 ];
 
 export function createAutomationPage({
-  ui: { React: { useEffect, useState, createElement: h, useRef, Fragment }, Menu, MenuItemButton, EmptyState, OperationalPageHeading, OperationalPager, ResourceDialog, StudioPageTabs, buttonStyle, inputStyle, BRAND = DEFAULT_BRAND },
+  ui: { showError, React: { useEffect, useState, createElement: h, useRef, Fragment }, Menu, MenuItemButton, EmptyState, OperationalPageHeading, OperationalPager, ResourceDialog, StudioPageTabs, buttonStyle, inputStyle, BRAND = DEFAULT_BRAND },
   hostRemote, actions, window = globalThis.window, document = globalThis.document
 }) {
   const Pill = createStatusText(h);
@@ -237,7 +238,7 @@ export function createAutomationPage({
         setEditingTask(null);
         setForm(previous => ({ ...previous, displayName: '', prompt: '' }));
         await load();
-      } catch (reason) { if (scopeIsCurrent()) setError(reason?.message || '自动化保存失败'); }
+      } catch (reason) { if (scopeIsCurrent()) reportFailure(showError, setError, reason?.message || '自动化保存失败'); }
       finally { if (scopeIsCurrent()) setSaving(false); }
     };
     const startEdit = task => {
@@ -283,7 +284,7 @@ export function createAutomationPage({
         if (!scopeIsCurrent()) return;
         setMessage(task.enabled === false ? '自动化已启用。' : '自动化已暂停。');
         await load();
-      } catch (reason) { if (scopeIsCurrent()) setError(reason?.message || '更新自动化状态失败'); }
+      } catch (reason) { if (scopeIsCurrent()) reportFailure(showError, setError, reason?.message || '更新自动化状态失败'); }
       finally { if (scopeIsCurrent()) setBusyTask(''); }
     };
     const runNow = async task => {
@@ -295,7 +296,7 @@ export function createAutomationPage({
         if (!scopeIsCurrent()) return;
         setMessage(`已提交立即运行：${task.displayName || task.taskId}`);
         await load();
-      } catch (reason) { if (scopeIsCurrent()) setError(reason?.message || '立即运行失败'); }
+      } catch (reason) { if (scopeIsCurrent()) reportFailure(showError, setError, reason?.message || '立即运行失败'); }
       finally { if (scopeIsCurrent()) setBusyTask(''); }
     };
     const remove = async task => {
@@ -310,7 +311,7 @@ export function createAutomationPage({
         setMessage('自动化已删除。');
         if (detailTask?.taskId === task.taskId) setDetailTask(null);
         await load();
-      } catch (reason) { if (scopeIsCurrent()) setError(reason?.message || '自动化删除失败'); }
+      } catch (reason) { if (scopeIsCurrent()) reportFailure(showError, setError, reason?.message || '自动化删除失败'); }
       finally { if (scopeIsCurrent()) setBusyTask(''); }
     };
     const showHistory = task => {
@@ -451,7 +452,7 @@ export function createAutomationPage({
           h('button', { type: 'button', className: 'af-btn', 'data-size': 'sm', 'data-variant': 'ghost', onClick: () => void showHistory(task) }, active ? '收起记录' : '执行记录'),
           h('button', { type: 'button', className: 'af-btn studio-hover-action', 'data-size': 'sm', 'data-variant': 'ghost', onClick: () => startEdit(task) }, '编辑'),
           h('button', { type: 'button', className: 'af-btn studio-hover-action', 'data-size': 'sm', 'data-variant': 'ghost', onClick: () => void runNow(task), disabled: busyTask === task.taskId || task.enabled === false }, busyTask === task.taskId ? '提交中…' : '执行一次'),
-          h('button', { type: 'button', className: 'af-btn studio-hover-action', 'data-size': 'sm', 'data-variant': 'ghost', onClick: () => void remove(task), disabled: busyTask === task.taskId, style: { color: BRAND.danger } }, '删除'),
+          h('button', { type: 'button', className: 'af-btn studio-hover-action', 'data-size': 'sm', 'data-variant': 'ghost', onClick: () => void remove(task), disabled: busyTask === task.taskId }, '删除'),
           h('button', { type: 'button', role: 'switch', 'aria-checked': task.enabled !== false, 'aria-label': `启用自动化 ${task.displayName || task.taskId}`, className: 'studio-task-switch', onClick: () => void toggle(task), disabled: busyTask === task.taskId }, h('span', { className: 'studio-sr-only' }, task.enabled === false ? '启用' : '暂停'))),
         active ? h('div', { className: 'studio-task-history' }, history.length ? occurrenceTable(history.slice(0, 8)) : occurrencePlaceholder(historyView)) : null);
     };
@@ -467,7 +468,7 @@ export function createAutomationPage({
       h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', marginTop: '14px' } },
         [['任务 ID', detailTask.taskId], ['执行计划', scheduleLabel(detailTask)], ['会话方式', detailTask.continuity === 'continue_session' ? '继续已有会话' : '每次新建会话'], ['下次执行', detailTask.enabled && detailTask.nextRunAt ? new Date(detailTask.nextRunAt).toLocaleString() : '— —']].map(([label, value]) => h('div', { key: label, style: { padding: '10px 11px', borderRadius: '10px', background: BRAND.canvas } }, h('div', { style: { color: BRAND.inkMuted, fontSize: '10px' } }, label), h('div', { style: { color: BRAND.ink, fontSize: '12px', marginTop: '4px', wordBreak: 'break-word' } }, value || '— —')))),
       h('div', { style: { marginTop: '12px', color: BRAND.ink, fontSize: '12px', lineHeight: 1.6, whiteSpace: 'pre-wrap' } }, detailTask?.command?.payload?.content || '— —'),
-      h('div', { style: { display: 'flex', gap: '7px', flexWrap: 'wrap', marginTop: '13px' } }, h('button', { type: 'button', onClick: () => startEdit(detailTask), style: buttonStyle() }, '编辑'), h('button', { type: 'button', onClick: () => void toggle(detailTask), disabled: busyTask === detailTask.taskId, style: buttonStyle() }, detailTask.enabled === false ? '启用' : '暂停'), h('button', { type: 'button', onClick: () => void runNow(detailTask), disabled: busyTask === detailTask.taskId || detailTask.enabled === false, style: { ...buttonStyle(), color: BRAND.primaryText, background: BRAND.primaryFill, borderColor: 'transparent' } }, busyTask === detailTask.taskId ? '提交中…' : '立即运行'), h('button', { type: 'button', onClick: () => void remove(detailTask), disabled: busyTask === detailTask.taskId, style: { ...buttonStyle(), color: BRAND.danger } }, '删除')),
+      h('div', { style: { display: 'flex', gap: '7px', flexWrap: 'wrap', marginTop: '13px' } }, h('button', { type: 'button', onClick: () => startEdit(detailTask), style: buttonStyle() }, '编辑'), h('button', { type: 'button', onClick: () => void toggle(detailTask), disabled: busyTask === detailTask.taskId, style: buttonStyle() }, detailTask.enabled === false ? '启用' : '暂停'), h('button', { type: 'button', onClick: () => void runNow(detailTask), disabled: busyTask === detailTask.taskId || detailTask.enabled === false, style: { ...buttonStyle(), color: BRAND.primaryText, background: BRAND.primaryFill, borderColor: 'transparent' } }, busyTask === detailTask.taskId ? '提交中…' : '立即运行'), h('button', { type: 'button', onClick: () => void remove(detailTask), disabled: busyTask === detailTask.taskId, style: buttonStyle() }, '删除')),
       h('div', { style: { marginTop: '14px', paddingTop: '12px', borderTop: '1px solid ' + BRAND.border } }, h('strong', { style: { color: BRAND.ink, fontSize: '12px' } }, '最近执行'), detailOccurrences.length ? occurrenceTable(detailOccurrences.slice(0, 10)) : occurrencePlaceholder(detailView))) : null;
 
     const description = scope === 'cloud'

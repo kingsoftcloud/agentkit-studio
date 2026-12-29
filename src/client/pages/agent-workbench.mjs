@@ -1,3 +1,4 @@
+import { reportFailure } from '../components/action-error.mjs';
 import { authoringResources } from './agent-authoring-resources.mjs';
 import { createObservationSessions } from './observation-sessions.mjs';
 import { expertPortrait } from '../components/template-symbols.mjs';
@@ -260,7 +261,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const awaitingRollback = trackingRollback && !rollbackFailed && reportedState !== 'deleting' && displayedCloudStatus !== 'not-linked'
       && (!observedVersionId || observedVersionId === rollback.from || (observedVersionId === rollback.targetVersionId && verifyingHistory));
     useEffect(() => {
-      if (rollbackFailed) setActionError('云端回滚失败，请检查目标版本的实例状态和启动日志。');
+      if (rollbackFailed) reportFailure(ui.showError, setActionError, '云端回滚失败，请检查目标版本的实例状态和启动日志。');
       if (rollback && !awaitingRollback) setRollback(null);
     }, [rollback, awaitingRollback, rollbackFailed]);
     const cloudState = awaitingRollback ? 'publishing' : reportedState;
@@ -379,7 +380,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
         return;
       }
       if (!deliveryTargets.length && (requireTargetSelection || targets.length)) {
-        setActionError('当前无法确认原部署目标，请核对账号、区域和部署记录后再发布。');
+        reportFailure(ui.showError, setActionError, '当前无法确认原部署目标，请核对账号、区域和部署记录后再发布。');
         return;
       }
       if (oneClick) {
@@ -402,7 +403,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       consumedDeliverySave.current = deliveryAfterSave;
       onDeliveryAfterSaveConsumed?.(deliveryAfterSave);
       if (error || deliveryAfterSave.revision !== revision) {
-        setActionError('保存后的草稿版本暂未核对，请刷新后重新发起交付。');
+        reportFailure(ui.showError, setActionError, '保存后的草稿版本暂未核对，请刷新后重新发起交付。');
         return;
       }
       prepareDelivery();
@@ -411,7 +412,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
       if (!publishOnOpen || pending) return;
       onPublishOnOpenConsumed?.();
       if (error || !localId) {
-        setActionError(error || '未找到可发布的本地草稿。');
+        reportFailure(ui.showError, setActionError, error || '未找到可发布的本地草稿。');
         return;
       }
       prepareDelivery();
@@ -451,7 +452,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
     const onViewCloudPublications = record => {
       const next = record?.deploymentId && targets.find(item => item.id === record.deploymentId);
       if (record?.deploymentId && !next) {
-        setActionError('此发布的部署目标在当前范围内不可读取。');
+        reportFailure(ui.showError, setActionError, '此发布的部署目标在当前范围内不可读取。');
         return;
       }
       if (next && next.id !== selectedId) setSelection({ agentId: localId, deploymentId: next.id });
@@ -487,7 +488,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
         setDeleting(true);
         if ((await remove(removeId)) !== false) onBack();
       } catch (reason) {
-        setActionError(reason?.message || '删除失败，请重试。');
+        reportFailure(ui.showError, setActionError, reason?.message || '删除失败，请重试。');
       } finally {
         deletion.current = false;
         setDeleting(false);
@@ -506,7 +507,7 @@ export function createAgentWorkbenchPage({ ui, window, hostRemote, actions }) {
         setDeliveryReview(null);
         if (restored?.localAgentId) onRestored?.({ localAgentId: restored.localAgentId });
       } catch (reason) {
-        setActionError(reason?.message || '重新生成草稿失败，请重试。');
+        reportFailure(ui.showError, setActionError, reason?.message || '重新生成草稿失败，请重试。');
       }
     };
     // #23859/#23623: the cloud detail keeps only conversation and deletion —

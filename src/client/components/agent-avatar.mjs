@@ -1,3 +1,4 @@
+import { reportFailure } from './action-error.mjs';
 import { createFormKit } from './form-kit.mjs';
 
 const acceptedTypes = ['image/png', 'image/jpeg', 'image/webp'];
@@ -92,7 +93,7 @@ export function createAgentAvatarEditor({ ui, hostRemote, document = globalThis.
         const next = await prepareAgentAvatar(file, document);
         if (version === fileVersion.current) setPreview(next);
       } catch (reason) {
-        if (version === fileVersion.current) setError(reason?.message || '无法读取图片，请换一张。');
+        if (version === fileVersion.current) reportFailure(ui.showError, setError, reason?.message || '无法读取图片，请换一张。');
       } finally {
         if (version === fileVersion.current) setStatus('idle');
       }
@@ -112,7 +113,7 @@ export function createAgentAvatarEditor({ ui, hostRemote, document = globalThis.
         close();
       } catch (reason) {
         if (controller.signal.aborted) return;
-        setError(reason?.message || '头像更新失败，请重试。');
+        reportFailure(ui.showError, setError, reason?.message || '头像更新失败，请重试。');
         setStatus('idle');
       } finally {
         request.current = null;

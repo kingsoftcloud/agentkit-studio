@@ -1,3 +1,4 @@
+import { reportFailure } from '../components/action-error.mjs';
 import { externalLink } from '../components/external-link.mjs';
 import { refreshStarHarnessUI } from '../dsh/star-harness-ui.mjs';
 import { STAR_HARNESS_INTRODUCTION_PATH } from '../../star-harness-detail.mjs';
@@ -131,7 +132,7 @@ export function createStarHarnessPage({ ui, hostRemote, window, Switch, Button, 
           refreshStarHarnessUI(window, ui.harnessUIDescriptor, next.clientUI, ui.harnessUIError);
         }
       } catch (reason) {
-        setError(reason?.message || 'StarOrigin Harness 操作失败。');
+        reportFailure(ui.showError, setError, reason?.message || 'StarOrigin Harness 操作失败。');
         try { setStatus(await hostRemote.starHarnessStatus()); } catch { /* keep the last known state */ }
       } finally { pending.current = false; setBusy(''); }
     }

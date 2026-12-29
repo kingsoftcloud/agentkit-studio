@@ -105,7 +105,7 @@ body[data-ds-dark-theme] .ak-models { --link: var(--studio-settings-link, #a2b2f
 .ak-models .ak-confirm, .ak-models .ak-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
 .ak-models .ak-feedback { margin-top: 12px; font-size: 12px; color: var(--muted); }
 .ak-models .ak-footer .ak-feedback { position: static; padding: 0 0 8px; border: 0; margin: 0; }
-.ak-models .ak-feedback[role=alert], .ak-models .ak-btn.ak-danger { color: var(--dsw-alias-state-error-primary, #dc4646); }
+.ak-models .ak-feedback[role=alert] { color: var(--dsw-alias-state-error-primary, #dc4646); }
 @container (max-width: 500px) {
   .ak-models .ak-grid { grid-template-columns: minmax(0,1fr); }
   .ak-models .ak-limit .ak-line, .ak-models .ak-option { flex-wrap: wrap; }

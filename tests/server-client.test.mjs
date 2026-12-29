@@ -197,6 +197,27 @@ test('inner-account denial uses the official default KOP fallback without runtim
   assert.deepEqual(urls, [defaults.publicKop.origin, defaults.innerKop.origin]);
 });
 
+test('DeleteAgent explains a rejected request without leaking upstream content or releasing an ambiguous write', async () => {
+  for (const [status, body, code, message] of [
+    [400, { Data: null }, 'DEPLOYMENT_DELETE_REJECTED', /拒绝.*核对关联组件/],
+    [400, { Data: { AgentId: 'ar-test' } }, 'SERVER_ACTION_FAILED', /无法确认删除结果/],
+    [400, { Action: 'UpdateAgent' }, 'SERVER_ACTION_FAILED', /无法确认删除结果/],
+    [409, { Data: { Error: { Code: 'AGENT_LIFECYCLE_BUSY' } } }, 'DEPLOYMENT_DELETE_BUSY', /暂时无法删除/],
+    [409, { Data: { Accepted: true, Error: { Code: 'AGENT_LIFECYCLE_BUSY' } } }, 'SERVER_ACTION_FAILED', /核对删除结果/],
+    [403, {}, 'SERVER_ACTION_FAILED', /无权删除/],
+    [504, {}, 'SERVER_ACTION_FAILED', /无法确认删除结果/],
+  ]) {
+    const client = createAgentEngineDeploymentClient({
+      configuration: configuration({ cloudServerUrl: 'http://127.0.0.1:8789', cloudServiceToken: 'local-token' }),
+      fetchImpl: async () => Response.json({ Code: status, RequestId: 'delete-req', Action: 'DeleteAgent',
+        Message: 'private upstream detail', ...body }, { status }),
+    });
+    await assert.rejects(() => client.forAgent('ar-test').remove(), error => error.code === code && error.status === status
+      && error.action === 'DeleteAgent' && error.requestId === 'delete-req' && message.test(error.message)
+      && !error.message.includes('private'));
+  }
+});
+
 test('UpdateAgent maps only a structured ManagedRuntime version rejection to a stale deployment preview', async () => {
   const conflict = { Code: 'VERSION_CONFLICT', Message: 'private upstream detail' };
   const cases = [

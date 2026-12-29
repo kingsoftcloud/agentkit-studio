@@ -64,8 +64,7 @@ export function scheduleCard({ h, Menu, MenuItemButton, task, status, label, lat
       title: '更多操作', 'aria-label': '更多操作 ' + name, 'aria-haspopup': 'menu', 'aria-expanded': menuOpen,
       onClick: () => setMenuOpen(!menuOpen) }, scheduleIcon(h, 'more', 18)) },
     [['详情', onDetail], ['编辑', onEdit], ['删除', onDelete]].map(([text, action]) =>
-      h(MenuItemButton, { key: text, onSelect: () => { setMenuOpen(false); action(); } },
-        h('span', { className: text === '删除' ? 'ak-schedule-delete' : undefined }, text))));
+      h(MenuItemButton, { key: text, onSelect: () => { setMenuOpen(false); action(); } }, text)));
   return h('section', { key: task.taskId, className: 'studio-task-row ak-schedule-card', 'aria-label': name },
     h('div', { className: 'ak-schedule-head' },
       h('span', { className: 'ak-schedule-clock' }, scheduleIcon(h, 'clock', 20)),

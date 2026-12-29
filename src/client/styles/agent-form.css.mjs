@@ -121,6 +121,8 @@ export default String.raw`
 .af-help:hover { color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-label-secondary); }
 .af-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .af-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; height: 32px; padding: 0 12px; border: .5px solid var(--dsw-alias-border-l3); border-radius: var(--studio-button-radius, 12px); background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; font-weight: 400; line-height: 20px; white-space: nowrap; cursor: pointer; }
+.ak-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.ak-confirm-actions .af-btn { min-width: 64px; }
 .af-btn:not(:disabled):hover { background: var(--dsw-alias-interactive-bg-hover); }
 .af-btn:disabled { color: var(--dsw-alias-label-tertiary); cursor: not-allowed; }
 .af-btn[data-variant="primary"] { border-color: transparent; background: var(--dsw-alias-button-primary-fill,#0b0b0d); color: var(--dsw-alias-label-primary-foreground,#fff); }

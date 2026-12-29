@@ -1,3 +1,4 @@
+import { reportFailure } from './action-error.mjs';
 import { needsTemplateInput } from '../../../packages/expert-catalog/src/client.mjs';
 
 export const labels = { team: '专家团', agent: '专家', mcp: '连接器', skill: '技能' };
@@ -158,7 +159,7 @@ export function createLibraryAction({ ui, hostRemote, actions }) {
 
     async function cancel() {
       try { await hostRemote.cancelTemplateWorkflow(progress.requestId); }
-      catch (reason) { setError(reason.message); }
+      catch (reason) { reportFailure(ui.showError, setError, reason.message); }
     }
     const editor = connection && h(ui.McpResourceDialog, {
       resource: connection.preset, initialError: connection.failure, onClose: () => setConnection(null),

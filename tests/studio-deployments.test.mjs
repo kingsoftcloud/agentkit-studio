@@ -1412,6 +1412,24 @@ test('updating deployment rejects deletion before claiming the action and can be
   assert.equal((await f.service.remove(record.id)).state, 'DELETED');
 });
 
+test('a rejected delete preserves the existing deployment and allows a new explicit attempt after the service recovers', async t => {
+  const f = await fixture(t);
+  const record = await f.service.create(f.request); await f.settled();
+  const before = await f.service.get(record.id);
+  const forAgent = f.options.client.forAgent;
+  let attempts = 0;
+  f.options.client.forAgent = id => ({ ...forAgent(id), remove: async () => {
+    attempts++;
+    throw Object.assign(Error('private'), { code: 'DEPLOYMENT_DELETE_REJECTED', action: 'DeleteAgent', status: 400 });
+  } });
+  await assert.rejects(() => f.service.remove(record.id), { code: 'DEPLOYMENT_DELETE_REJECTED', message: /云端拒绝/ });
+  assert.equal((await f.service.get(record.id)).state, before.state);
+  await f.service.refresh(record.id);
+  assert.equal(attempts, 1);
+  f.options.client.forAgent = forAgent;
+  assert.equal((await f.service.remove(record.id)).state, 'DELETED');
+});
+
 test('refresh preserves an unknown deletion error without resubmitting deletion', async t => {
   const f = await fixture(t);
   const record = await f.service.create(f.request); await f.settled();

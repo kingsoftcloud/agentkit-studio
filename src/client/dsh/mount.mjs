@@ -352,8 +352,18 @@ export function mountStudio(ctx, app) {
     return modelSyncInFlight;
   };
   if (!pairedMobileView) {
-    void syncModelFromStudioHost();
-    ctx.on('connection/reset', () => { void syncModelFromStudioHost(); });
+    const editor = createModelEditor({ remote: ctx.remote, hostRemote, directories: () => ctx.get('modelDirectories') });
+    const warmModels = async () => {
+      await syncModelFromStudioHost();
+      if (!app.closed()) await editor.read().catch(() => {}); // Opening settings retries and reports failures.
+    };
+    void warmModels();
+    ctx.on('connection/reset', () => { editor.invalidate(); void warmModels(); });
+    ctx.effect(() => {
+      const off = ['settings/document-updated', 'credentials/record-updated', 'credentials/reference-updated', 'llm/adapters-updated']
+        .map(event => ctx.remote.$on?.(event, editor.invalidate));
+      return () => { off.forEach(remove => remove?.()); editor.invalidate(); };
+    }, 'agentkit-studio: model settings cache');
     ctx.slots.inject('settings.section', () => ctx.slots.register({
       name: 'settings.section', id: 'agentkit-cloud-credentials', order: 190, label: '云端凭证',
     }, () => h(ModelSettingsSection, { mode: 'cloud' })));
@@ -385,7 +395,7 @@ export function mountStudio(ctx, app) {
         name: 'settings.section.icon', id,
       }, ({ size }) => h(Icon, { size })));
     }
-    const ModelsPage = createModelsPage(ui, createModelEditor({ remote: ctx.remote, hostRemote }), window, ksxc);
+    const ModelsPage = createModelsPage(ui, editor, window, ksxc);
     ctx.slots.inject('settings.section', () => ctx.slots.register({
       name: 'settings.section', id: 'models', order: 10, label: '模型',
     }, ModelsPage));

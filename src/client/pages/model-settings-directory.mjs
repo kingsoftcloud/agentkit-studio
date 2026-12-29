@@ -370,7 +370,7 @@ export function createModelSettingsDirectory({ h, useState, useEffect, useRef, u
             : '此提供商包含最后一个已启用模型。请先在其他提供商添加或启用模型。'),
           h('div', { className: 'ms-actions' },
             button('取消', () => setConfirmRemove(false)),
-            button('确认移除', () => { if (removeProvider(group)) setExpandedProviderId(''); }, 'danger', { disabled: !canRemove }))) : null,
+            button('确认移除', () => { if (removeProvider(group)) setExpandedProviderId(''); }, 'primary', { disabled: !canRemove }))) : null,
         group.models.length > 6 ? h('div', { className: 'ms-directory-toolbar' }, searchField('搜索这个提供商的模型', modelQuery, setModelQuery)) : null,
         matches.length ? h('ul', { className: 'ms-model-list ms-group-list', 'aria-label': '已添加模型' }, matches.map(renderModelRow))
           : note(group.models.length ? '没有匹配的模型' : '暂未添加模型'));
@@ -406,7 +406,7 @@ export function createModelSettingsDirectory({ h, useState, useEffect, useRef, u
                     h('span', { className: 'ms-chevron', 'aria-hidden': 'true' }, expanded ? '▾' : '▸')),
                   h('div', { className: 'ms-actions' },
                     button('编辑提供商', () => editProvider(group), undefined, { 'data-size': 'sm' }),
-                    button('移除提供商', () => { setExpandedProviderId(group.id); setConfirmRemove(true); }, 'danger', { 'data-size': 'sm' }),
+                    button('移除提供商', () => { setExpandedProviderId(group.id); setConfirmRemove(true); }, 'outline', { 'data-size': 'sm' }),
                     button('添加模型', () => openImport(group), 'primary', { 'data-size': 'sm' }))),
                 expanded ? renderProviderBody(group) : null);
             }))) : status === 'loading' ? note('正在读取模型配置…') : null,

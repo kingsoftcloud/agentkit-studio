@@ -1,3 +1,4 @@
+import { reportFailure } from '../components/action-error.mjs';
 import { createFormKit } from '../components/form-kit.mjs';
 
 const versionText = (label, id) => label && label !== id ? `${label} · ${id}` : id;
@@ -39,7 +40,7 @@ export function createCloudRollbackDialog({ ui, hostRemote }) {
         }
         onSubmitted({ ...receipt, label: preview.label });
       } catch (reason) {
-        if (!signal.aborted) setError(reason?.message || '暂时无法确认回滚结果，请刷新版本核对');
+        if (!signal.aborted) reportFailure(ui.showError, setError, reason?.message || '暂时无法确认回滚结果，请刷新版本核对');
       } finally {
         submitting.current = false;
         if (!signal.aborted) setBusy(false);

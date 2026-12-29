@@ -61,7 +61,6 @@ export default String.raw`
 .ak-schedule-controls .ak-schedule-run:not(:disabled):hover { background: var(--agent-hover); color: var(--agent-heading); }
 .ak-schedule-controls .studio-task-switch { padding: 0; }
 .ak-schedule-controls .studio-task-switch:not([aria-checked=true]) { background: light-dark(#b8becb,#565864); }
-.ak-schedule-delete { color: var(--dsw-alias-state-error, light-dark(#b62e31,#ff9999)); }
 .ak-schedule-head .ak-schedule-prompt { grid-column: 2 / -1; margin: 0; font-size: 13px; line-height: 21px; color: var(--agent-body); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .ak-schedule-card > .af-note { margin: 10px 18px 0; }
 .ak-schedule-foot { padding: 5px 18px 12px 66px; gap: 4px 12px; color: var(--agent-caption); font-size: 12px; font-variant-numeric: tabular-nums; }

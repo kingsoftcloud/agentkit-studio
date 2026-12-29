@@ -1,3 +1,4 @@
+import { reportFailure } from './action-error.mjs';
 import { BRAND } from '../theme.mjs';
 import { externalLink } from './external-link.mjs';
 
@@ -92,7 +93,7 @@ export function createCloudResourceDialog({ ui, hostRemote }) {
         });
         onSaved(receipt, label);
       } catch (reason) {
-        setError(reason?.message || '操作未完成，请刷新核对');
+        reportFailure(ui.showError, setError, reason?.message || '操作未完成，请刷新核对');
         if (reason?.code !== 'CLOUD_RESOURCE_INVALID') setNeedsRefresh(true);
       } finally {
         submitting.current = false; setBusy(false);
@@ -145,8 +146,8 @@ export function createCloudResourceDialog({ ui, hostRemote }) {
           'KCMem 使用 Mem0 接口。智能体编辑页的 KSMem 绑定仅适用于 KSMem 记忆库。'),
         kind === 'skill-space' && h('p', { className: 'resource-note' }, '可在智能体编辑页的「云端技能空间」中绑定此空间。'));
     };
-    const button = (name, onClick, variant = 'outline', danger = false) => h('button', {
-      type: 'button', style: { ...buttonStyle(variant), ...(danger && { color: BRAND.danger }) }, disabled: busy, onClick,
+    const button = (name, onClick, variant = 'outline') => h('button', {
+      type: 'button', style: buttonStyle(variant), disabled: busy, onClick,
     }, name);
     return h(ResourceDialog, { title, detail: scope, manageFocus: true, onClose: close },
       h('form', { className: 'resource-cloud-form', onSubmit: submit },
@@ -158,11 +159,11 @@ export function createCloudResourceDialog({ ui, hostRemote }) {
           needsCredentials ? button('配置凭证', () => { close(); onConfigure(); }, 'primary')
             : button('重新读取', () => { setConfirmCost(false); setConfirmName(''); setCycle(cycle + 1); }, 'primary'))
           : detail && !detail.limited && h('div', { className: 'resource-form-actions' },
-            viewing ? h(Fragment, null, button('删除', () => changeMode('delete'), 'ghost', true),
+            viewing ? h(Fragment, null, button('删除', () => changeMode('delete'), 'ghost'),
               h('span', { style: { flex: 1 } }), button('编辑', () => changeMode('update'), 'primary'))
               : h(Fragment, null, button('取消', !creating && initialMode === 'inspect' ? () => changeMode('inspect') : close),
                 h('button', { type: 'submit', disabled: !canSubmit,
-                  style: { ...buttonStyle('primary'), ...(deleting && { background: BRAND.danger, color: '#fff' }) } },
+                  style: buttonStyle('primary') },
                 busy ? '提交中…' : deleting ? '确认删除' : creating ? '创建' : '保存修改')))));
   };
 }
