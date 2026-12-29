@@ -329,7 +329,7 @@ export async function prepareManagedRuntimeHost({ manifest, state, installation,
     profileIdentity: { agentId: runtime.identity.agentId }, dshVersion, prefix: 'MANAGED_HOST',
     patchContent: dshSettings ?? undefined });
   const names = ['PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS',
-    'KSADK_SANDBOX_BACKEND',
+    'KSADK_SANDBOX_BACKEND', ...(!ksxc ? ['AGENTKIT_STUDIO_BUNDLE_DIR'] : []),
     ...(ksxc
       ? ['AGENTKIT_KSXC_EXECUTABLE', 'AGENTKIT_KSXC_SHA256', 'AGENTKIT_KSXC_PROTOCOL_PROFILE', 'AGENTKIT_KSXC_COMPANY_CONFIG_PATH',
         'AGENTKIT_KSXC_VERSION', 'AGENTKIT_KSXC_ALLOW_HTTP']

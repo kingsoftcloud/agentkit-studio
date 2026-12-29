@@ -61,8 +61,13 @@ export function createResourceServices(ctx, { storeDir: studioStoreDir, portable
             adapters.oauth = oauth;
             ctx.effect(() => () => oauth.close(), 'agentkit-studio: managed OAuth lifetime');
         }
-        if (portableRuntime)
+        if (portableRuntime && managedRuntime) {
+            const loadCloudSkill = adapters.loadSkill.bind(adapters);
+            adapters.loadSkill = id => portableRuntime.localSkillIds.includes(id)
+                ? portableRuntime.loadSkill(id) : loadCloudSkill(id);
+        } else if (portableRuntime) {
             adapters.loadSkill = portableRuntime.loadSkill;
+        }
         return adapters;
     })), 'agentkit-studio: resource adapter lifetime');
     return { skillDiscoveryPromise, localMcpStorePromise, mcpProbePromise, resourceAdaptersPromise };

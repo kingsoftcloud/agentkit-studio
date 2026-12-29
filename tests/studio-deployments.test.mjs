@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { parse } from 'yaml';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -80,10 +81,11 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
   const control = { failNextDetail: null, managedLifecycleEnabled: versionedManaged || ksxc };
   let deleted = false;
   const setManagedReceipt = (config, version) => {
+    if (!Object.hasOwn(config, 'StudioBundleArtifact')) config = { ...config, StudioBundleArtifact: remote.Deployment.RuntimeConfig.StudioBundleArtifact ?? null };
     managedVersions.set(version, config);
     const Manifest = '# normalized by platform fixture\n' + config.Manifest;
     Object.assign(remote.Deployment, { ManagedRuntimeConfig: { Manifest }, RuntimeConfig: { ...remote.Deployment.RuntimeConfig,
-      Name: config.RuntimeName, Version: config.RuntimeVersion, ImageDigest: release.image,
+      Name: config.RuntimeName, Version: config.RuntimeVersion, ImageDigest: release.image, StudioBundleArtifact: config.StudioBundleArtifact,
       ManifestFormat: 'agentengine.dsh-manifest/v1', ManifestSha256: sha256(Manifest),
     } });
     remote.DeploymentState = { Ready: true, ObservedVersionId: version, DesiredVersionId: version };
@@ -103,7 +105,7 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
       const managed = payload.DeploymentType === 'ManagedRuntime';
       Object.assign(remote, { Basic: { AgentId: cloudAgentId, Name: payload.Name, Status: initialStatus, ReadyReplicas: initialStatus === 'RUNNING' ? 1 : 0 },
         Deployment: managed
-          ? { DeploymentType: 'ManagedRuntime', ArtifactPath: payload.ManagedRuntimeConfig && release.image, RuntimeConfig: { Name: payload.ManagedRuntimeConfig.RuntimeName, Version: payload.ManagedRuntimeConfig.RuntimeVersion, ...(payload.ManagedRuntimeConfig.StudioBundleArtifact ? { StudioBundleArtifact: { SHA256: payload.ManagedRuntimeConfig.StudioBundleArtifact.SHA256 } } : {}) }, Storage: payload.Storage }
+          ? { DeploymentType: 'ManagedRuntime', ArtifactPath: payload.ManagedRuntimeConfig && release.image, RuntimeConfig: { Name: payload.ManagedRuntimeConfig.RuntimeName, Version: payload.ManagedRuntimeConfig.RuntimeVersion, ...(payload.ManagedRuntimeConfig.StudioBundleArtifact ? { StudioBundleArtifact: payload.ManagedRuntimeConfig.StudioBundleArtifact } : {}) }, Storage: payload.Storage }
           : { DeploymentType: 'Container', ArtifactPath: payload.ContainerConfig.ImageAddr, Storage: payload.Storage }, Advanced: { EnvironmentVariables: payload.Advanced.EnvironmentVariables },
         Network: { PublicEndpoint: `https://${cloudAgentId}.agent-pre.kspmas.ksyun.com` }, QuickAccess: { ApiKey: key } });
       if (managed && (ksxc || versionedManaged)) setManagedReceipt(payload.ManagedRuntimeConfig, 'v1');
@@ -127,6 +129,7 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
             const previous = remote.DeploymentState.ObservedVersionId;
             assert.equal(patch.ExpectedVersionId, previous);
             const target = 'v' + (Number(previous.slice(1)) + 1);
+            remote.Basic.Description = patch.Description;
             setManagedReceipt(patch.ManagedRuntimeConfig, target);
             if (control.deferManagedReady) Object.assign(remote.DeploymentState, { Ready: false, ObservedVersionId: previous });
             if (access.updateError) throw access.updateError;
@@ -160,6 +163,7 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
     storageFactory: () => ({ upload: async (zip, reference) => {
       calls.push(['upload', reference]);
       if (uploadDelayMs) await new Promise(resolve => setTimeout(resolve, uploadDelayMs));
+      await control.onUpload?.();
       return reference;
     } }),
     fetchImpl: async (url, init) => {
@@ -1676,6 +1680,126 @@ test('a platform-canonicalized declaration keeps managed provenance for non-KSXC
   assert.equal(mismatched.failure.code, 'DEPLOYMENT_PROVENANCE_MISMATCH');
 });
 
+test('one-click updates add, replace, remove and roll back a managed local Skill with remote resources (#24271)', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true,
+    customMcp: { endpoint: 'https://mcp.example/mcp', value: 'fixture-only' } });
+  const { agentId } = f.input;
+  const { skills, mcpServers } = (await f.options.build.resolve(agentId, f.input.buildId)).spec.bindings;
+  const draft = { metadata: { id: agentId, local: true, name: 'Skill update', revision: 3 },
+    spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'First\nSecond' }, bindings: { modelProfileId: 'model' } } };
+  const service = createStudioDeployments({ ...f.options, localStore: { get: async () => draft, getRevision: async () => draft } });
+  let deploymentId;
+  async function publish(bindings) {
+    draft.spec.bindings = { modelProfileId: 'model', ...bindings };
+    const input = { agentId, revision: draft.metadata.revision, deploymentId };
+    const { previewId } = await service.preparePublication(input);
+    await service.publish({ ...input, previewId, requestId: randomUUID() });
+    await f.settled();
+    const [latest] = (await service.publications(agentId)).items;
+    deploymentId ??= latest.deploymentId;
+    assert.equal(latest.deploymentId, deploymentId);
+    const ready = await service.refresh(deploymentId);
+    assert.equal(ready.state, 'READY', JSON.stringify(ready.failure));
+    assert.equal(ready.cloudAgentId, f.remote.Basic.AgentId);
+    draft.metadata.revision++;
+    return ready;
+  }
+  await publish({});
+  const added = await publish({ skills });
+  const previous = f.remote.Deployment.RuntimeConfig.StudioBundleArtifact;
+  assert.ok(previous?.ObjectKey);
+  const resources = [{ kind: 'knowledge-base', id: 'kb-example' }, { kind: 'memory-instance', id: 'ksmem-example', memory_type: 'ksmem' },
+    { kind: 'skill-space', id: 'sp-remote' }];
+  const plugins = resources.map(resource => ({ enabled: true, config: { binding: { resource } } }));
+  draft.spec.description = '第一行\r\n第二行';
+  await publish({ skills, mcpServers, plugins });
+  const patch = f.calls.filter(([action]) => action === 'update').at(-1)[1];
+  assert.equal(patch.Description, '第一行\n第二行');
+  const manifest = parse(patch.ManagedRuntimeConfig.Manifest);
+  assert.equal(manifest.description, '第一行 第二行');
+  assert.equal(manifest.prompt, 'First\nSecond');
+  assert.equal(manifest.resources.knowledge_base.id, 'kb-example');
+  assert.equal(manifest.resources.memory.id, 'ksmem-example');
+  assert.equal(manifest.resources.skill_spaces[0].id, 'sp-remote');
+  assert.equal(manifest.resources.mcp_servers[0].endpoint, 'https://mcp.example/mcp');
+  assert.notEqual(patch.ManagedRuntimeConfig.StudioBundleArtifact.ObjectKey, previous.ObjectKey);
+  const uploads = f.calls.filter(([name]) => name === 'upload');
+  assert.equal(uploads.length, 2);
+  assert.equal(uploads[1][1].objectKey, patch.ManagedRuntimeConfig.StudioBundleArtifact.ObjectKey);
+  await publish({ mcpServers, plugins });
+  assert.equal(f.calls.filter(([name]) => name === 'update').at(-1)[1].ManagedRuntimeConfig.StudioBundleArtifact, null);
+  const rollback = await service.prepareUpdate({ deploymentId, rollbackVersionId: added.versions.at(-1).id });
+  await service.applyUpdate({ ...rollback, idempotencyKey: randomUUID() });
+  await f.settled();
+  assert.equal((await service.refresh(deploymentId)).state, 'READY');
+  assert.deepEqual(f.remote.Deployment.RuntimeConfig.StudioBundleArtifact, previous);
+  assert.equal(f.calls.filter(([name]) => name === 'upload').length, 2);
+  assert.equal(f.calls.filter(([name]) => name === 'create').length, 1);
+});
+
+test('managed updates wait for the exact artifact when only the local Skill changes', async t => {
+  const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true,
+    customMcp: { endpoint: 'https://mcp.example/mcp', value: 'fixture-only' } });
+  const { id } = await f.service.create(f.request);
+  await f.settled();
+  const first = await f.service.refresh(id);
+  assert.equal(first.state, 'READY', JSON.stringify(first.failure));
+  const original = f.remote.Deployment.RuntimeConfig.StudioBundleArtifact;
+  const frozen = await f.options.build.resolve(f.input.agentId, f.input.buildId);
+  const directory = await createSkillDiscovery({ storeDir: join(f.root, 'skills') }).resolveInstalled(frozen.spec.bindings.skills[0]);
+  await writeFile(join(directory, 'SKILL.md'), '---\nname: demo-skill\ndescription: Deployment fixture\n---\nUpdated instructions\n');
+  const next = await f.options.build.build({ agentId: f.input.agentId, revision: 3,
+    metadata: { ...frozen.metadata, revision: 3 }, spec: frozen.spec, bindings: frozen.spec.bindings });
+  const preview = await f.service.prepareUpdate({ deploymentId: id, buildId: next.id });
+  const { base64 } = await f.options.portableBundles.download(f.input.agentId, next.id, preview.bundleId);
+  const skill = verifyPortableBundle(Buffer.from(base64, 'base64')).files.find(file => file.name.endsWith('/SKILL.md'));
+  assert.match(skill.data.toString(), /Updated instructions/);
+  await assert.rejects(f.service.applyUpdate({ ...preview, bundleUploadId: randomUUID(), idempotencyKey: randomUUID() }),
+    { code: 'DEPLOYMENT_PREVIEW_STALE' });
+  const request = { ...preview, idempotencyKey: randomUUID() };
+  f.access.updateError = Error('response lost');
+  f.access.responseLost = true;
+  await f.service.applyUpdate(request);
+  await f.settled();
+  const current = f.remote.Deployment.RuntimeConfig;
+  const target = current.StudioBundleArtifact;
+  for (const stale of [null, original, { ...target, ObjectKey: original.ObjectKey }]) {
+    current.StudioBundleArtifact = stale;
+    assert.notEqual((await f.service.refresh(id)).state, 'READY');
+  }
+  current.StudioBundleArtifact = target;
+  assert.equal((await f.service.refresh(id)).state, 'READY');
+  await f.service.applyUpdate(request);
+  assert.equal(f.calls.filter(([name]) => name === 'upload').length, 2);
+  assert.equal(f.calls.filter(([name]) => name === 'update').length, 1);
+});
+
+for (const reason of ['upload failed', 'serving version changed']) {
+  test(`managed Skill update stops before UpdateAgent when ${reason} during upload`, async t => {
+    const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true,
+      customMcp: { endpoint: 'https://mcp.example/mcp', value: 'fixture-only' } });
+    const { id } = await f.service.create(f.request);
+    await f.settled();
+    const first = await f.service.refresh(id);
+    const { agentId } = f.input;
+    const frozen = await f.options.build.resolve(agentId, f.input.buildId);
+    const next = await f.options.build.build({ agentId, revision: 3, metadata: { ...frozen.metadata, revision: 3 },
+      spec: { ...frozen.spec, description: 'new description' }, bindings: frozen.spec.bindings });
+    const preview = await f.service.prepareUpdate({ deploymentId: id, buildId: next.id });
+    f.control.onUpload = () => {
+      if (reason === 'upload failed') throw new Error('interrupted upload');
+      f.remote.DeploymentState = { Ready: true, DesiredVersionId: 'external', ObservedVersionId: 'external' };
+    };
+    await f.service.applyUpdate({ ...preview, idempotencyKey: randomUUID() });
+    await f.settled();
+    const stopped = await f.service.get(id);
+    assert.equal(stopped.state, 'ACTION_REQUIRED');
+    assert.equal(stopped.platformVersionId, first.platformVersionId);
+    assert.equal(f.calls.filter(([action]) => action === 'upload').length, 2);
+    assert.ok(!f.calls.some(([action]) => action === 'update'));
+  });
+}
+
 test('managed Native update keeps its instance, uses exact version CAS and waits for the new declaration to serve', async t => {
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true });
   const creation = await f.service.create(f.request); await f.settled(); await f.service.refresh(creation.id);
@@ -1726,11 +1850,6 @@ test('managed Native update keeps its instance, uses exact version CAS and waits
   assert.equal(rollback.buildId, f.input.buildId);
   assert.equal(rollback.deploymentType, 'ManagedRuntime');
   assert.equal(rollback.rollbackPlatformVersionId, 'v1');
-  const bundledBindings = { ...input.spec.bindings, skills: ['needs-bundle'] };
-  const bundled = await f.options.build.build({ ...input, revision: 4, metadata: { ...input.metadata, revision: 4 },
-    spec: { ...input.spec, bindings: bundledBindings }, bindings: bundledBindings });
-  await assert.rejects(f.service.prepareUpdate({ deploymentId: creation.id, buildId: bundled.id }),
-    { code: 'DEPLOYMENT_UPDATE_BUNDLED_UNSUPPORTED' });
   const restore = { ...rollback, idempotencyKey: 'rollback-platform-version' };
   f.access.rollbackError = Error('the response was lost');
   assert.equal((await f.service.applyUpdate(restore)).state, 'UPDATING');

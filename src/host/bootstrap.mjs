@@ -176,11 +176,12 @@ export async function mountStudioHost(ctx, { env: runtimeEnv = process.env, conf
   // load this Host bootstrap or its Node-only configuration dependencies.
   const { loadPortableRuntime, loadPortableRuntimeDirectory, createPortableBundles } = await import('../portable-bundle.mjs');
   const portableRuntime = await loadPortableRuntime(runtimeEnv.AGENTKIT_HOME, runtimeEnv);
+  const managedBundleRuntime = runtimeEnv.AGENTENGINE_MANIFEST_PATH && runtimeEnv.AGENTKIT_STUDIO_BUNDLE_DIR
+    ? await loadPortableRuntimeDirectory(runtimeEnv.AGENTKIT_STUDIO_BUNDLE_DIR, runtimeEnv) : null;
   const managedRuntime = runtimeEnv.AGENTENGINE_MANIFEST_PATH
-    ? await import('../managed-runtime-definition.mjs').then(({ loadManagedRuntimeDefinition }) => loadManagedRuntimeDefinition({ manifest: runtimeEnv.AGENTENGINE_MANIFEST_PATH, env: runtimeEnv })) : null;
-  const managedBundleRuntime = managedRuntime && runtimeEnv.AGENTKIT_STUDIO_BUNDLE_DIR
-    ? await loadPortableRuntimeDirectory(runtimeEnv.AGENTKIT_STUDIO_BUNDLE_DIR, runtimeEnv)
-    : null;
+    ? await import('../managed-runtime-definition.mjs').then(({ loadManagedRuntimeDefinition }) => loadManagedRuntimeDefinition({
+      manifest: runtimeEnv.AGENTENGINE_MANIFEST_PATH, env: runtimeEnv, localSkillIds: managedBundleRuntime?.localSkillIds,
+    })) : null;
   if (portableRuntime && managedRuntime) throw Object.assign(new Error('运行输入不能同时包含声明和 portable bundle'), { code: 'MANAGED_HOST_INPUT_CONFLICT' });
   const resourceBundleRuntime = portableRuntime || managedBundleRuntime;
   const managedResourceContext = managedRuntime

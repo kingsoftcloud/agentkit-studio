@@ -2,6 +2,7 @@ import { credentialScopes } from './deployment-store.mjs';
 import { deploymentRejections, deploymentPermissionMessages } from './deployment-permission.mjs';
 /** Single-attempt in-place updates; acceptance requires the serving bundle's identity. */
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { mcpDeploymentCredentialName, sha256, portableError } from './portable-resources.mjs';
 import { verifyPortableBundle } from './portable-bundle.mjs';
 import { planKs3BundleUpload } from './ks3-bundle-store.mjs';
@@ -12,8 +13,6 @@ import { currentDeployment, deploymentVersions, deploymentVersionId, managedDecl
 import { parseManagedRuntimeManifest } from './managed-runtime-manifest.mjs';
 
 const managed = ['AGENTKIT_BUNDLE_SHA256', 'AGENTKIT_BUNDLE_SOURCE', 'AGENTKIT_RUNTIME_TOKEN', 'AGENTKIT_DEPLOYMENT_VERSION', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_MODEL_NAME'];
-const bundled = plan => plan.bundleRequired || plan.bundleArtifact || plan.bundleSha256;
-const unsupportedBundle = () => portableError('DEPLOYMENT_UPDATE_BUNDLED_UNSUPPORTED', '当前托管实例升级仅支持声明式定义，含运行包的部署暂不能原地升级');
 export const rolloutIdForRequest = key => `upd_${sha256(key).slice(0, 32)}`;
 
 // Older clients recorded a rejected multiline manifest as an uncertain write.
@@ -36,6 +35,12 @@ function rejectedMultilineUpdate(record, remote) {
   }
 }
 
+function managedBase(remote) {
+  const observed = observedManagedDeployment(remote);
+  const { artifact } = managedDeclaration(remote);
+  return observed && artifact ? { ...observed, bundleObjectKey: artifact.ObjectKey } : observed;
+}
+
 function managedEnvironmentPatch(current, upsert) {
   const { runtime, manifest } = managedDeclaration(current);
   const declaration = parseManagedRuntimeManifest(manifest, { runtimeName: runtime.Name, runtimeVersion: runtime.Version });
@@ -47,7 +52,7 @@ function managedEnvironmentPatch(current, upsert) {
 }
 
 export function createDeploymentRollouts({ store, owned, detail, images, assemble, portableBundles, models, adapters,
-  credentials, configuration, env, client, operations, fetchImpl, storageFactory, exclusive, failure, endpointFor }) {
+  credentials, configuration, env, client, operations, fetchImpl, uploadBundle, exclusive, failure, endpointFor }) {
   async function archive(plan) {
     const zip = Buffer.from((await portableBundles.download(plan.agentId, plan.buildId, plan.bundleId)).base64, 'base64');
     if (sha256(zip) !== plan.bundleSha256) throw portableError('DEPLOYMENT_BUNDLE_MISMATCH', '历史冻结包已变化，请核对后重试');
@@ -79,7 +84,6 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
   async function prepareTarget(input, exporting, adoption) {
     const record = adoption?.record ?? await owned(String(input.deploymentId || '')), current = currentDeployment(record);
     const declarative = current.plan.deploymentType === 'ManagedRuntime';
-    if (declarative && bundled(current.plan)) throw unsupportedBundle();
     // A failed application cannot become READY until its frozen package is repaired.
     // Still require the same owned, running cloud instance and no unresolved rollout.
     if (!['READY', 'STARTING', 'ACTION_REQUIRED'].includes(record.state) || pendingRollout(record)) throw portableError('DEPLOYMENT_UPDATE_UNAVAILABLE', '请等待云端实例运行且当前更新已确认后再升级或回滚');
@@ -108,8 +112,10 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       throw error;
     }
     if (remote.Basic.Status !== 'RUNNING' || (!declarative && !(remote.Basic.ReadyReplicas > 0))) throw portableError('DEPLOYMENT_UPDATE_UNAVAILABLE', '云端实例当前不允许更新');
-    if (declarative && managedDeclaration(remote).runtime.StudioBundleArtifact) throw unsupportedBundle();
-    const base = declarative ? observedManagedDeployment(remote) : null;
+    if (declarative && managedDeclaration(remote).artifact && !observedReceiptVersion(record, remote)) {
+      throw portableError('DEPLOYMENT_PROVENANCE_MISMATCH', '当前运行包没有匹配的发布记录，请核对云端版本');
+    }
+    const base = declarative ? managedBase(remote) : null;
     if (adoption && (base?.platformVersionId !== record.platformVersionId || base?.manifestSha256 !== record.manifestSha256)) {
       throw portableError('DEPLOYMENT_PREVIEW_STALE', '导入后云端实例已变化，请重新检查。');
     }
@@ -118,7 +124,6 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
     if (declarative) await assertManagedLifecycle(current.plan);
     let prepared, rollbackPlatformVersionId;
     if (version) {
-      if (declarative && bundled(version.plan)) throw unsupportedBundle();
       if (platformRollback) {
         rollbackPlatformVersionId = version.platformVersionId;
         prepared = { plan: version.plan };
@@ -128,8 +133,9 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
           throw portableError('DEPLOYMENT_PREVIEW_STALE', '历史镜像目录已变化，不能回滚到未核验的镜像');
         }
         if (declarative) {
+          if (version.plan.bundleRequired) throw portableError('DEPLOYMENT_VERSION_NOT_FOUND', '此运行包缺少平台版本记录，无法安全回滚');
           prepared = await assemble({ deploymentType: 'ManagedRuntime', agentId: version.plan.agentId, buildId: version.plan.buildId,
-            releaseId: image.id, resources: version.plan.resources }, false, { declarativeOnly: true });
+            releaseId: image.id, resources: version.plan.resources });
         } else {
           const { zip } = await archive(version.plan), { values } = await configuration.resolve();
           prepared = { plan: { ...version.plan, image, catalogRevision: catalog.revision }, zip, values,
@@ -144,9 +150,10 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       // plan whose bucket and storage endpoint are set where the receipt has null
       // and answered DEPLOYMENT_UPDATE_SCOPE_CHANGED for every managed deployment.
       prepared = await assemble({ ...input, deploymentType: current.plan.deploymentType, ...(sameBuild ? { bundleId: current.plan.bundleId } : {}),
+        ...(exporting && { bundleUploadId: undefined }),
         releaseId: input.releaseId || (!input.useRecommendedImage && current.plan.image.runtimeIdentity ? current.plan.image.id : undefined),
         agentId: current.plan.agentId, resources: { ...current.plan.resources, storageGiB: current.plan.resources.storageGiB ?? 0 } },
-      exporting && !sameBuild, { declarativeOnly: declarative });
+      exporting && !sameBuild);
     }
     if (!rollbackPlatformVersionId && current.plan.runtime !== 'ksxc' && !prepared.plan.image.runtimeIdentity) throw portableError('DEPLOYMENT_IMAGE_UPGRADE_REQUIRED', '目标镜像尚未声明版本探测能力，请先发布支持升级回滚的 Studio 镜像');
     prepared.plan = { ...prepared.plan, name: current.plan.name };
@@ -154,7 +161,12 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
     // leaves the operator guessing which setting to restore, and every one of these
     // fields is silent until the frozen receipt is compared with a fresh resolution.
     const scope = [['agentId', 'Agent'], ['runtime', '运行时'], ['credentialScope', '账号'], ['region', '区域'],
-      ['environment', '环境'], ['bucket', '存储桶'], ['storageEndpoint', '存储地址']];
+      ['environment', '环境']];
+    // Declarative versions have no storage coordinates. Managed uploads always
+    // derive them from the verified account and physical region in assemble().
+    if (!declarative || (current.plan.bundleRequired && prepared.plan.bundleRequired)) {
+      scope.push(['bucket', '存储桶'], ['storageEndpoint', '存储地址']);
+    }
     const drift = scope.filter(([field]) => field === 'credentialScope'
       ? !verifiedScopes.includes(prepared.plan[field]) || !verifiedScopes.includes(current.plan[field])
       : (prepared.plan[field] ?? null) !== (current.plan[field] ?? null));
@@ -215,12 +227,26 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
           throw portableError('DEPLOYMENT_UPDATE_UNAVAILABLE', '实例尚未就绪');
         }
         if (rollout.plan.deploymentType === 'ManagedRuntime') {
-          const receipt = observedManagedDeployment(remote);
-          if (!receipt || receipt.platformVersionId !== rollout.base?.platformVersionId || receipt.manifestSha256 !== rollout.base?.manifestSha256) {
-            throw portableError('DEPLOYMENT_PREVIEW_STALE', '云端运行版本已变化，请重新检查部署');
-          }
+          const assertBase = () => {
+            if (remote.Basic.Status !== 'RUNNING' || !rollout.base || !isDeepStrictEqual(managedBase(remote), rollout.base)) {
+              throw portableError('DEPLOYMENT_PREVIEW_STALE', '云端运行版本已变化，请重新检查部署');
+            }
+          };
+          assertBase();
           await assertManagedLifecycle(rollout.plan);
           const rollback = rollout.rollbackPlatformVersionId;
+          if (!rollback && rollout.plan.bundleArtifact) {
+            if (!await store.claim(id, attemptId + '-upload')) return;
+            rollout = { ...rollout, status: 'UPLOADING', source: prepared.source };
+            await store.update(id, { rollout });
+            await uploadBundle(prepared.zip, prepared.source, values);
+            // Upload may take long enough for a different version to start serving.
+            await identity(record);
+            await client.checkDeploymentPermission('update', record.cloudAgentId, { configuration: { values } });
+            remote = await detail(record, { repair: rollout.repair === true, allowHistory: true });
+            assertBase();
+          }
+          const receipt = rollout.base;
           const environment = rollback ? null : managedEnvironmentPatch(remote, prepared.managedEnvironment);
           if (!await store.claim(id, `${attemptId}-apply`)) return;
           rollout = { ...rollout, status: 'APPLYING', previousVersion: receipt.platformVersionId,
@@ -240,7 +266,9 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
             ...change,
             Description: rollout.plan.agentDescription,
             DeploymentType: 'ManagedRuntime',
-            ManagedRuntimeConfig: { Manifest: rollout.plan.managedManifest, RuntimeName: rollout.plan.runtime, RuntimeVersion: rollout.plan.runtimeVersion },
+            ManagedRuntimeConfig: { Manifest: rollout.plan.managedManifest, RuntimeName: rollout.plan.runtime, RuntimeVersion: rollout.plan.runtimeVersion,
+              // An omitted artifact inherits the serving one. Explicit null removes it.
+              ...(rollout.plan.bundleArtifact || managedDeclaration(remote).artifact ? { StudioBundleArtifact: rollout.plan.bundleArtifact ?? null } : {}) },
             ...(Object.keys(environment).length ? { EnvironmentVariablePatch: environment } : {}),
           }, request);
           if (typeof data?.TargetVersionId === 'string' && data.TargetVersionId && data.TargetVersionId !== rollout.previousVersion) {
@@ -259,8 +287,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
         rollout = { ...rollout, status: 'UPLOADING', source };
         if (!await store.claim(id, `${attemptId}-upload`)) return;
         await store.update(id, { rollout, state: 'UPDATING' });
-        const storage = storageFactory({ accessKey: values.cloudAccessKey, secretKey: values.cloudSecretKey, sessionToken: values.cloudSessionToken, fetchImpl });
-        await storage.upload(prepared.zip, source);
+        await uploadBundle(prepared.zip, source, values);
         const environment = createContainerDeploymentEnvironment({ zip: prepared.zip, expectedSha256: source.sha256,
           runtimeToken: token, credentials: prepared.resolved, bundleSource: source }).filter(item => !PLATFORM_CREDENTIAL_NAMES.has(item.Key));
         environment.push({ Key: 'AGENTKIT_DEPLOYMENT_VERSION', Value: rollout.id, IsSensitive: false });
@@ -351,7 +378,7 @@ export function createDeploymentRollouts({ store, owned, detail, images, assembl
       // not just RUNNING, a stale version or the previous manifest.
       const recovered = receipt && !rollout.targetVersion && rollout.kind === 'upgrade'
         && rollout.previousVersion === rollout.base?.platformVersionId && rollout.base?.manifestSha256
-        && receipt.manifestSha256 !== rollout.base.manifestSha256
+        && (receipt.manifestSha256 !== rollout.base.manifestSha256 || rollout.plan.bundleArtifact?.ObjectKey !== rollout.base.bundleObjectKey)
         && !deploymentVersions(record).some(item => item.platformVersionId === receipt.platformVersionId)
         && remote.Basic.Description === rollout.plan.agentDescription;
       if (receipt && receipt.platformVersionId !== rollout.previousVersion

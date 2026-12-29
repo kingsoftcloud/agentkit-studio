@@ -52,7 +52,8 @@ export function publicDeployment(record) {
 }
 export function managedDeclaration(detail) {
   const deployment = detail?.Deployment || {};
-  return { deployment, runtime: deployment.RuntimeConfig || detail?.RuntimeConfig || {},
+  const runtime = deployment.RuntimeConfig || detail?.RuntimeConfig || {};
+  return { deployment, runtime, artifact: runtime.StudioBundleArtifact ?? runtime.studioBundleArtifact ?? null,
     manifest: (deployment.ManagedRuntimeConfig || detail?.ManagedRuntimeConfig)?.Manifest };
 }
 
@@ -69,8 +70,8 @@ export function managedDeclaration(detail) {
  * spans more than one line.
  */
 export function managedRuntimeReceipt(detail, plan) {
-  const { deployment, runtime, manifest } = managedDeclaration(detail);
-  if (runtime.Name !== plan.runtime || runtime.Version !== plan.runtimeVersion
+  const { deployment, runtime, manifest, artifact } = managedDeclaration(detail);
+  if (!isDeepStrictEqual(artifact, plan.bundleArtifact ?? null) || runtime.Name !== plan.runtime || runtime.Version !== plan.runtimeVersion
     || (runtime.ImageDigest || deployment.ArtifactPath) !== plan.image.image) return null;
   const receipt = { manifestSha256: runtime.ManifestSha256, runtimeVersion: runtime.Version };
   // An adopted declaration has no local manifest. Require the exact bytes the
@@ -113,7 +114,7 @@ export function observedReceiptVersion(record, detail) {
   if (record.plan.deploymentType !== 'ManagedRuntime') return null;
   const live = observedManagedDeployment(detail);
   return live && deploymentVersions(record).find(item => item.platformVersionId === live.platformVersionId
-    && item.manifestSha256 === live.manifestSha256);
+    && item.manifestSha256 === live.manifestSha256 && isDeepStrictEqual(item.plan.bundleArtifact ?? null, managedDeclaration(detail).artifact));
 }
 
 export function readyManagedDeployment(detail, plan) {
@@ -145,13 +146,11 @@ export function verifyDeploymentIdentity(detail, record) {
 export function verifyDeploymentRemote(detail, record) {
   if (record.plan?.deploymentType === 'ManagedRuntime') {
     const runtime = detail.Deployment?.RuntimeConfig || detail.RuntimeConfig || {};
-    const artifact = runtime.StudioBundleArtifact || runtime.studioBundleArtifact || {};
     if (detail.Basic?.AgentId !== record.cloudAgentId || detail.Basic.Name !== record.plan.name
       || detail.Deployment?.DeploymentType !== 'ManagedRuntime'
       || (detail.Deployment?.ArtifactPath && detail.Deployment.ArtifactPath !== record.plan.image.image)
       || runtime.Name && runtime.Name !== record.plan.runtime
       || runtime.Version && runtime.Version !== record.plan.runtimeVersion
-      || artifact.SHA256 && artifact.SHA256 !== record.plan.bundleSha256
       || (record.plan.runtime === 'ksxc' ? !ksxcDeploymentReceipt(detail, record.plan)
         : !managedRuntimeReceipt(detail, record.plan))) {
       throw portableError('DEPLOYMENT_PROVENANCE_MISMATCH', '云端 ManagedRuntime Agent 与冻结部署记录不一致，已停止管理操作');

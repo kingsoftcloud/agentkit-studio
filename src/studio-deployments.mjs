@@ -22,6 +22,7 @@ import { createCloudVersionRollback } from './cloud-version-rollback.mjs';
 import { createDeploymentPublications } from './deployment-publications.mjs';
 import { readDeploymentLogs } from './deployment-logs.mjs';
 import { isManagedRuntimeType } from './runtime-types.mjs';
+import { boundSkillResources } from './skill-bindings.mjs';
 import { storageSize, deploymentStorage, admitDeploymentStorage, verifyDeploymentStorage } from './deployment-storage.mjs';
 import { validManagedMcpCredential, validateManagedResources } from './managed-resource-contract.mjs';
 import { KSXC_CLOUD_WPS_AUTH, KSXC_ENV_AUTH, ksxcAuthEnvironment } from './ksxc-auth-env.mjs';
@@ -85,7 +86,7 @@ function resourceRef(resource) {
 // kinds remain bundle-backed until their cloud delivery contract is explicit.
 function managedBundleRequired(definition) {
   const bindings = definition?.spec?.bindings || definition?.bindings || {};
-  if (Array.isArray(bindings.skills) && bindings.skills.length) return true;
+  if (boundSkillResources({ skills: bindings.skills }).length) return true;
   for (const plugin of bindings.plugins || []) {
     const kind = plugin?.config?.binding?.resource?.kind;
     if (kind && !['knowledge-base', 'memory-instance', 'skill-space'].includes(kind)) return true;
@@ -285,7 +286,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     void settled.then(() => { if (locks.get(id) === settled) locks.delete(id); });
     return next;
   }
-  async function assemble(input, prepareBundle = false, { creating = false, declarativeOnly = false } = {}) {
+  async function assemble(input, prepareBundle = false, { creating = false } = {}) {
     const agentId = String(input?.agentId || ''), buildId = String(input?.buildId || '');
     const deploymentType = String(input?.deploymentType || env.AGENTKIT_STUDIO_DEPLOYMENT_TYPE || 'Container');
     if (!['ManagedRuntime', 'Container'].includes(deploymentType)) throw portableError('DEPLOYMENT_TYPE_INVALID', 'Studio 云端部署类型无效');
@@ -302,13 +303,12 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       throw portableError('DEPLOYMENT_DESCRIPTION_INVALID', '云端 Agent 描述限 200 字，请使用中英文、数字及常用标点');
     }
     const bundleRequired = !managed || managedBundleRequired(frozen);
-    if (declarativeOnly && bundleRequired) throw portableError('DEPLOYMENT_UPDATE_BUNDLED_UNSUPPORTED', '当前托管实例升级仅支持声明式定义，含运行包的冻结版本暂不能原地升级');
     if (runtime === 'ksxc' && (!managed || bundleRequired)) {
       throw portableError('KSXC_DEPLOYMENT_UNSUPPORTED', 'KSXC 仅支持声明式托管部署，请移除需打包本地文件的绑定。');
     }
     let bundleId = null, zip = null, manifest, definition;
     if (bundleRequired) {
-      bundleId = prepareBundle ? (await portableBundles.prepare(agentId, buildId)).bundleId : input.bundleId;
+      bundleId = prepareBundle ? (await portableBundles.prepare(agentId, buildId, { managed })).bundleId : input.bundleId;
       zip = Buffer.from((await portableBundles.download(agentId, buildId, bundleId)).base64, 'base64');
       ({ manifest, definition } = verifyPortableBundle(zip));
     } else {
@@ -329,7 +329,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     const resources = shapeOf(input.resources);
     admitDeploymentStorage(resources, catalog, runtime);
     // Validate storage and environment before the user commits to a billable create.
-    const bundleUploadId = managed && bundleRequired ? String(input?.bundleUploadId || randomUUID()) : null;
+    const bundleUploadId = managed && bundleRequired ? String(prepareBundle ? randomUUID() : input?.bundleUploadId || randomUUID()) : null;
     const source = bundleRequired
       ? planKs3BundleUpload(zip, { endpoint: ks3BundleEndpoint(catalog.region), bucket, uploadId: bundleUploadId || randomUUID() })
       : null;
@@ -380,7 +380,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     // putting their values or an unkeyed digest on disk or in the Renderer.
     const fingerprint = managed ? createHmac('sha256', previewKey).update(JSON.stringify([plan, managedEnvironment])).digest('hex')
       : sha256(JSON.stringify(plan));
-    return { plan, zip, resolved, managedEnvironment, values, fingerprint, ksxcDraft };
+    return { plan, zip, source, resolved, managedEnvironment, values, fingerprint, ksxcDraft };
   }
   async function prepare(input) {
     await client.checkDeploymentPermission('create');
@@ -436,6 +436,10 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       throw portableError('DEPLOYMENT_CLOUD_DELETED', CLOUD_AGENT_GONE_FAILURE.message);
     }
   }
+  async function uploadBundle(zip, source, values) {
+    const storage = storageFactory({ accessKey: values.cloudAccessKey, secretKey: values.cloudSecretKey, sessionToken: values.cloudSessionToken, fetchImpl });
+    await storage.upload(zip, source);
+  }
   async function advance(record, prepared) {
     try {
       const identity = await client.inspectIdentity({ forceRefresh: true });
@@ -448,10 +452,9 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
       let source = null;
       if (record.plan.bundleRequired) {
         if (!await store.claim(record.id, 'upload')) return;
-        source = planKs3BundleUpload(prepared.zip, { endpoint: record.plan.storageEndpoint, bucket: record.plan.bucket, uploadId: record.plan.deploymentType === 'ManagedRuntime' ? record.plan.bundleUploadId : randomUUID() });
+        source = prepared.source;
         await store.update(record.id, { state: 'UPLOADING', source });
-        const storage = storageFactory({ accessKey: prepared.values.cloudAccessKey, secretKey: prepared.values.cloudSecretKey, sessionToken: prepared.values.cloudSessionToken, fetchImpl });
-        await storage.upload(prepared.zip, source);
+        await uploadBundle(prepared.zip, source, admission.values);
         await store.update(record.id, { state: 'UPLOADED' });
       }
       const { values } = await configuration.resolve();
@@ -770,7 +773,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     return listOnly ? { agentId, records } : { agentId, instance, instances, unavailable, ...tail };
   }
   const rollouts = createDeploymentRollouts({ store, owned, detail, images, assemble, portableBundles, models, adapters, credentials, configuration, env,
-    client, operations, fetchImpl, storageFactory, exclusive, failure, endpointFor });
+    client, operations, fetchImpl, uploadBundle, exclusive, failure, endpointFor });
   const agents = createDeploymentAgents({ store, build, portableBundles, configuration, owned, detail, endpointFor, fetchImpl, serverClientPromise });
   const verification = createDeploymentVerification({ store, owned, detail, agents, client, configuration, fetchImpl });
   async function workbenchScopes(resolved) {
@@ -912,7 +915,7 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
   const sign = intent => createHmac('sha256', previewKey).update(JSON.stringify(intent)).digest('hex');
   const cloudRollback = createCloudVersionRollback({ configuration, client, scopeFor: workbenchScope, sign });
   const publication = createDeploymentPublications({ localStore, store, operations, build, images, client, scopeFor: workbenchScope,
-    scopesFor: workbenchScopes, defaultResources: shapeOf, managedBundleRequired, sign,
+    scopesFor: workbenchScopes, defaultResources: shapeOf, sign,
     owned, detail, prepare, create, rollouts, refresh, reconcile, exclusive, describeCandidate, describeRunning, publicationBindings });
   return { prepare, create, prepareUpdate: rollouts.prepare, applyUpdate: rollouts.apply, refresh, repairAccess, reconcile, logs, runtimeLogs, remove, agents, get: async id => publicRecord(await owned(id)),
     ...publication, ...cloudRollback,

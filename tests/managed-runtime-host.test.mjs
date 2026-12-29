@@ -83,6 +83,14 @@ test('managed Harness boots with a service binding and no model credentials in S
   assert.equal(withUnusedModel.env.OPENAI_BASE_URL, undefined);
 });
 
+test('managed launcher passes the platform Skill mount to the DSH child without inheriting arbitrary environment', async t => {
+  const f = await fixture(t);
+  const directory = join(f.root, 'studio-bundle');
+  const { env } = await prepareManagedRuntimeHost({ ...f, env: { ...f.env, AGENTKIT_STUDIO_BUNDLE_DIR: directory } });
+  assert.equal(env.AGENTKIT_STUDIO_BUNDLE_DIR, directory);
+  assert.equal(env.UNRELATED_SECRET, undefined);
+});
+
 test('managed launch forwards the bundled Harness engine launch contract to the child Host', async t => {
   const f = await fixture(t);
   const raw = stringify({ ...parse(f.raw), framework: 'harness', runtime: { name: 'harness', version: 'studio-test.1' } });
