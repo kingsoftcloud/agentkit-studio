@@ -18,7 +18,7 @@ export default String.raw`
   border: 0; border-radius: 5px; padding: 0; color: inherit; background: transparent;
   opacity: .8; font: 17px/1 sans-serif; cursor: pointer;
 }
-.ak-action-error > button:is(:hover, :focus-visible) { background: #ffffff24; opacity: 1; }
+.ak-action-error > button:is(:hover, :focus-visible) { color: inherit; background: #ffffff24; opacity: 1; }
 .agentkit-settings-anchor { flex: 1; min-width: 0; }
 .agentkit-settings-menu[role="menu"] { width: min(216px, calc(100vw - 24px)); }
 /* Keep the Host's settings seats and compact layout. Style the shared
