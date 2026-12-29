@@ -201,7 +201,7 @@ async function fixture(t, { runtime = 'harness', deploymentType = 'Container', v
 
 test('first publication can reuse an explicitly confirmed Starflow connection without passing its public endpoint', async t => {
   const f = await fixture(t, { runtime: 'dsh-native', deploymentType: 'ManagedRuntime', versionedManaged: true,
-    modelProfile: { connectionName: 'Selected gateway', baseUrl: 'https://kspmas.ksyun.com/v1/' } });
+    modelProfile: { connectionName: 'Selected gateway', baseUrl: 'https://kspmas.ksyun.com/v1/', protocol: 'openai-responses' } });
   const { agentId } = f.input;
   const draft = { metadata: { id: agentId, local: true, name: 'Publication test', revision: 3 },
     spec: { runtime: { type: 'dsh-native' }, instructions: { system: 'First publication' }, bindings: { modelProfileId: 'model' },

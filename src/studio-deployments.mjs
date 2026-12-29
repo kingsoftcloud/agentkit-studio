@@ -305,13 +305,13 @@ export function createStudioDeployments({ storeDir, localStore, build, portableB
     if (Object.keys(profile.headers || {}).length || profile.protocol === 'anthropic-messages') {
       throw portableError('MANAGED_RUNTIME_MODEL_INVALID', '云端复用仅支持无需额外请求头的 OpenAI 兼容模型连接');
     }
-    // AgentEngine's runtime selects the wire. It has no field to override it
-    // with a local proxy or a provider-specific protocol.
-    if (spec.runtime.type === 'codex' ? profile.codexApi === 'chat-completions' : profile.protocol === 'openai-responses') {
-      throw portableError('MANAGED_RUNTIME_MODEL_INVALID', '所选模型连接的接口协议与云端运行时不匹配，请切换模型连接');
-    }
     const endpoint = normalizeModelEndpoint(profile.baseUrl, profile.provider);
     const starflow = isKingsoftModelEndpoint(endpoint);
+    // The desktop Starflow preset uses Responses locally. The cloud runtime
+    // selects its own protocol on Starflow's internal gateway.
+    if (spec.runtime.type === 'codex' ? profile.codexApi === 'chat-completions' : !starflow && profile.protocol === 'openai-responses') {
+      throw portableError('MANAGED_RUNTIME_MODEL_INVALID', '所选模型连接的接口协议与云端运行时不匹配，请切换模型连接');
+    }
     if (!starflow && (!endpoint.startsWith('https://') || desktopOnlyEndpoint(endpoint))) {
       throw portableError('MANAGED_RUNTIME_MODEL_INVALID', '请使用云端可访问的 HTTPS 模型服务地址');
     }

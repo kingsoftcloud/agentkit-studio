@@ -139,7 +139,8 @@ export function createAgentPublication({ ui, hostRemote }) {
     const creating = target === null && !sourceCloudAgentId;
     const title = creating ? '服务发布确认：' + agentName : '确认发布至云端';
     return h(ResourceDialog, { title, manageFocus: true, onClose: () => { if (!submitting.current) onClose(); } },
-      h('div', { className: 'ak-publication-confirm', 'data-first-publish': creating || undefined },
+      h('div', { className: 'ak-publication-confirm', 'data-first-publish': creating || undefined,
+        'data-local-model': preview?.localModel ? true : undefined },
         h('div', { className: 'ak-workbench-delivery-review ak-publication-fields', 'aria-busy': target !== '' && !current },
           targets.length && target !== null ? h('label', null, '目标实例', Select({ 'aria-label': '发布目标', value: target, disabled: busy,
             onChange: event => select(event.target.value) },

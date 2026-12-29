@@ -18,6 +18,7 @@ body[data-ds-dark-theme] .ak-empty-illustration { background-image: url('/agentk
   overflow: hidden !important;
 }
 [data-studio-dialog]:has(> .ak-publication-confirm[data-first-publish]) { max-width: 665px; height: 412px; }
+[data-studio-dialog]:has(> .ak-publication-confirm[data-first-publish][data-local-model]) { height: 520px; }
 .ak-first-publication, .ak-publication-update { display: grid; min-width: 0; gap: 16px; }
 .ak-first-publication { gap: 24px; font-size: 14px; line-height: 20px; }
 .ak-first-publication strong { display: block; font-weight: 500; color: var(--agent-caption); }
